@@ -289,8 +289,8 @@ def join_bands_on_one_raw_trajectory(
     that line, no further beyond the fragment than the fragment itself spans,
     and on no other fragment's line. The line is fitted to the absorbing
     fragment alone, so the absorbed peaks test it rather than shape it.
-    "On the line" is within half a link step: bands that linking keeps apart
-    lie more than one step apart, so no peak is that close to two of them.
+    "On the line" is within half a link step. A parallel band that shares the
+    smaller fragment's injections is not compared with it.
     """
     rows = []
     for index, band in enumerate(bands):
