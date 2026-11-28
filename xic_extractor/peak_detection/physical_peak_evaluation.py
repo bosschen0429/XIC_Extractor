@@ -62,6 +62,7 @@ from xic_extractor.peak_detection.signal_quality import (
 _BACKFILL_POLICIES = frozenset(
     {PHYSICAL_PEAK_BACKFILL_POLICY, PHYSICAL_PEAK_UNLOCATED_BACKFILL_POLICY}
 )
+_LOCATED_BACKFILL_MIN_ISOLATED_SCANS = 1
 
 
 def prepare_physical_signal(
@@ -737,6 +738,11 @@ def _physical_segment_support_failure(
     left, right, apex = (selected.start_index, selected.end_index, selected.apex_index)
     signal = np.asarray(prepared.positive_signal[left:right], dtype=float)
     apex_offset = apex - left
+    if (
+        selection_policy_version == PHYSICAL_PEAK_BACKFILL_POLICY
+        and _apex_in_isolated_reported_run(prepared.raw, selected)
+    ):
+        return ""
     if failure := _original_top_support_failure(original, signal, apex_offset):
         return failure
     prominence = local_apex_prominence(signal, apex_offset)
@@ -747,11 +753,6 @@ def _physical_segment_support_failure(
         BACKFILL_MIN_CONTRAST_SIGMA if backfill else DISCOVERY_MIN_CONTRAST_SIGMA
     )
     if prominence < minimum_contrast * noise_sigma:
-        if (
-            selection_policy_version == PHYSICAL_PEAK_BACKFILL_POLICY
-            and _apex_in_isolated_reported_cluster(prepared.raw, selected)
-        ):
-            return ""
         return (
             "insufficient_backfill_peak_contrast"
             if backfill
@@ -760,14 +761,14 @@ def _physical_segment_support_failure(
     return ""
 
 
-def _apex_in_isolated_reported_cluster(raw: object, selected: PhysicalSegment) -> bool:
-    """A located revisit accepts a short isolated run of reported scans.
+def _apex_in_isolated_reported_run(raw: object, selected: PhysicalSegment) -> bool:
+    """A located revisit accepts reported scans that stand alone.
 
-    The instrument reports a scan only above its own threshold, so three or
-    more reported scans standing between unreported ones are signal even when
-    they are too few for their own noise to give contrast. A single
-    unreported scan inside the run does not end it; two on each side do, and
-    the segment must hold the whole run.
+    The instrument reports a scan only above its own threshold, so reported
+    scans standing between unreported ones at the predicted position are
+    signal, even when they are too few to have a top, continuity or contrast
+    of their own. A single unreported scan inside the run does not end it;
+    two on each side do, and the segment must hold the whole run.
     """
     trace = np.asarray(raw, dtype=float)
     first = last = selected.apex_index
@@ -788,7 +789,8 @@ def _apex_in_isolated_reported_cluster(raw: object, selected: PhysicalSegment) -
         else:
             break
     return (
-        int(np.count_nonzero(trace[first : last + 1])) >= 3
+        int(np.count_nonzero(trace[first : last + 1]))
+        >= _LOCATED_BACKFILL_MIN_ISOLATED_SCANS
         and first >= 2
         and last + 2 < len(trace)
         and selected.start_index <= first
