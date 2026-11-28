@@ -747,12 +747,53 @@ def _physical_segment_support_failure(
         BACKFILL_MIN_CONTRAST_SIGMA if backfill else DISCOVERY_MIN_CONTRAST_SIGMA
     )
     if prominence < minimum_contrast * noise_sigma:
+        if (
+            selection_policy_version == PHYSICAL_PEAK_BACKFILL_POLICY
+            and _apex_in_isolated_reported_cluster(prepared.raw, selected)
+        ):
+            return ""
         return (
             "insufficient_backfill_peak_contrast"
             if backfill
             else "insufficient_local_peak_contrast"
         )
     return ""
+
+
+def _apex_in_isolated_reported_cluster(raw: object, selected: PhysicalSegment) -> bool:
+    """A located revisit accepts a short isolated run of reported scans.
+
+    The instrument reports a scan only above its own threshold, so three or
+    more reported scans standing between unreported ones are signal even when
+    they are too few for their own noise to give contrast. A single
+    unreported scan inside the run does not end it; two on each side do, and
+    the segment must hold the whole run.
+    """
+    trace = np.asarray(raw, dtype=float)
+    first = last = selected.apex_index
+    if trace[first] <= 0.0:
+        return False
+    while True:
+        if first >= 1 and trace[first - 1] > 0.0:
+            first -= 1
+        elif first >= 2 and trace[first - 2] > 0.0:
+            first -= 2
+        else:
+            break
+    while True:
+        if last + 1 < len(trace) and trace[last + 1] > 0.0:
+            last += 1
+        elif last + 2 < len(trace) and trace[last + 2] > 0.0:
+            last += 2
+        else:
+            break
+    return (
+        int(np.count_nonzero(trace[first : last + 1])) >= 3
+        and first >= 2
+        and last + 2 < len(trace)
+        and selected.start_index <= first
+        and last < selected.end_index
+    )
 
 
 def _original_top_support_failure(

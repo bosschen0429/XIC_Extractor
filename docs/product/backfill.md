@@ -55,6 +55,10 @@ their limits.
   calibrated confidence intervals or identity decisions.
 - The background screen (local prominence above three robust noise SDs) is
   conservative, not a measured blank false-positive rate or an absence claim.
+  A reliably located revisit also accepts an isolated run of at least three
+  instrument-reported scans that fails it: such a peak has too few points for
+  its own noise to give contrast. The run length is product policy chosen on
+  one 85-injection batch; its false-positive rate is not measured.
 - The physical-view tolerance is a comparison tolerance, not an error
   estimate; nearby RT, overlapping bounds, similar area or high correlation
   prove neither identity nor separation.

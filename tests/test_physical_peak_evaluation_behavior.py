@@ -148,6 +148,44 @@ def test_background_contrast_rejects_weak_peak_for_capture_and_backfill(
         )
 
 
+def test_located_backfill_accepts_an_isolated_run_of_three_reported_scans() -> None:
+    """Too few points for their own noise to give contrast, yet reported signal.
+
+    Initial detection and an unlocated revisit keep the contrast requirement;
+    two reported scans are not a run.
+    """
+    rt = np.linspace(0.0, 2.0, 201)
+
+    def states(run: list[float]) -> tuple[str, str, str]:
+        raw = np.zeros(len(rt))
+        raw[100 : 100 + len(run)] = run
+        prepared = prepare_physical_signal(rt, raw)
+        query = float(rt[100 + int(np.argmax(run))])
+        window = (query - 0.1, query + 0.1)
+        return (
+            evaluate_physical_peak(prepared, query_rt_min=query).reason,
+            evaluate_physical_peak(
+                prepared,
+                query_rt_min=query,
+                search_rt_window=window,
+                selection_policy_version=PHYSICAL_PEAK_BACKFILL_POLICY,
+            ).state,
+            evaluate_physical_peak(
+                prepared,
+                query_rt_min=query,
+                search_rt_window=window,
+                selection_policy_version=PHYSICAL_PEAK_UNLOCATED_BACKFILL_POLICY,
+            ).reason,
+        )
+
+    assert states([400.0, 900.0, 500.0, 0.0, 300.0]) == (
+        "insufficient_local_peak_contrast",
+        "available",
+        "insufficient_backfill_peak_contrast",
+    )
+    assert states([800.0, 900.0])[1] == "unavailable"
+
+
 @pytest.mark.parametrize("query_rt", [0.8, 1.2])
 def test_backfill_recovers_the_complete_peak_containing_the_query(
     query_rt: float,
