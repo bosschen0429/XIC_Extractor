@@ -83,6 +83,15 @@ method support, and a found peak no writable value
 - **Drift seeds merge first** when one joint fit explains them; relinking
   uses the seed's frozen drift, never a fit refitted to the peaks it would
   add.
+- **Fragments on one raw trajectory join.** A compound's raw RT follows its
+  own trajectory along the injections, which the batch calibration need not
+  flatten, and a run of injections without an accepted peak can exceed the
+  link gap. Two directly supported fragments with no common injection join
+  when every peak of the smaller lies on the larger's straight raw-RT line,
+  no further out than the larger itself spans, and on no other fragment's
+  line. The line is fitted to the larger fragment alone. Straightness, the
+  distance and the reach are operational bounds chosen on one 85-injection
+  batch, not a calibrated error rate.
 
 ### Join groups and consolidate split bands
 

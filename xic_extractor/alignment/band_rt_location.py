@@ -41,7 +41,10 @@ class BackfillPeakLocation:
 
 @dataclass(frozen=True, slots=True)
 class BandRtLocator:
+    """``raw_trajectory`` fits the band in raw RT, bypassing the batch calibration."""
+
     sample_apices: tuple[tuple[str, float], ...]
+    raw_trajectory: bool = False
     _positions: Mapping[str, float] = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
@@ -193,7 +196,7 @@ class BandRtLocator:
                 for cohort, orders in reference_orders.items()
                 if len(orders) >= 3
             }
-            reference = BandRtLocator(reference_points)
+            reference = BandRtLocator(reference_points, self.raw_trajectory)
             reference_tolerances = reference._empirical_tolerances(
                 reference_samples=reference_samples,
                 needed_cohorts=comparable_cohorts,
@@ -247,7 +250,7 @@ class BandRtLocator:
             )
             if not peers:
                 continue
-            held_out = BandRtLocator(peers).locate(
+            held_out = BandRtLocator(peers, self.raw_trajectory).locate(
                 sample,
                 rt_frame=rt_frame,
                 backfill_half_window_min=backfill_half_window_min,
@@ -323,8 +326,14 @@ class BandRtLocator:
                 float(np.median([rt for _, rt in self.sample_apices])),
                 "trajectory_reference",
             )
-        common = [rt_frame.estimate_rt(sample, rt) for sample, rt in nearest]
-        common_available = all(value is not None for value in common)
+        common = (
+            []
+            if self.raw_trajectory
+            else [rt_frame.estimate_rt(sample, rt) for sample, rt in nearest]
+        )
+        common_available = not self.raw_trajectory and all(
+            value is not None for value in common
+        )
         if not common_available:
             offsets = None
         coordinates = (

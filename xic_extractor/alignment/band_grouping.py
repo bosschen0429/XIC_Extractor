@@ -29,6 +29,7 @@ from xic_extractor.alignment.peak_band_linking import (
     LinkedPeakBand,
     band_extension_distance,
     competing_band_members,
+    join_bands_on_one_raw_trajectory,
     link_peak_bands,
     link_with_band_drift,
 )
@@ -106,6 +107,13 @@ def group_peak_bands(
             batch_state_lookup=lookup,
             unite_seeds=stage == "final",
         )
+        if stage == "final":
+            bands = join_bands_on_one_raw_trajectory(
+                bands,
+                injections=injections,
+                has_direct_support=has_cid_nl_activation_support,
+                precursor_ppm=precursor_ppm,
+            )
     groups = []
     for label, members in sorted(known.items()):
         mzs = [owner.peak.mz for owner in members]
@@ -200,7 +208,7 @@ def _group(
         members,
         disposition="established" if established else "provisional",
         evidence="known_identity" if label is not None else "peak_band",
-        inference_basis=BandInference(label, band.coefficients),
+        inference_basis=BandInference(label, band.coefficients, band.raw_trajectory),
         drift_reference=band.drift_reference,
         member_risks=risks,
     )

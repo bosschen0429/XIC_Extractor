@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from math import isclose
-from statistics import median
+from statistics import linear_regression, median
 
 from xic_extractor.alignment.ownership_models import SampleLocalMS1Owner
 from xic_extractor.alignment.rt_drift import (
@@ -23,6 +23,7 @@ INJECTION_GAP_WEIGHT_MIN = 0.005
 MAX_CALIBRATED_RT_STEP_MIN = 0.4
 MAX_BOOTSTRAP_RT_STEP_MIN = 0.6
 MAX_BAND_PRECURSOR_SPAN_PPM = 10.0
+MAX_TRAJECTORY_RESIDUAL_MIN = MAX_CALIBRATED_RT_STEP_MIN / 2
 
 
 def _within_link_step(step: float, limit: float) -> bool:
@@ -105,11 +106,16 @@ def link_peak_bands(
 
 @dataclass(frozen=True, slots=True)
 class LinkedPeakBand:
-    """Members and the fit that authorized their link, if any."""
+    """Members and the fit that authorized their link, if any.
+
+    ``raw_trajectory`` marks a band whose fragments were joined on their raw
+    RT trajectory; its missing injections are located in raw RT.
+    """
 
     members: tuple[SampleLocalMS1Owner, ...]
     coefficients: DriftCoefficients = DriftCoefficients()
     drift_reference: tuple[tuple[str, ...], float] | None = None
+    raw_trajectory: bool = False
 
 
 def link_with_band_drift(
@@ -264,6 +270,121 @@ def _united_seeds(
     for k, seed in enumerate(seeds):
         united.setdefault(root(k), []).extend(seed)
     return tuple(tuple(members) for members in united.values())
+
+
+def join_bands_on_one_raw_trajectory(
+    bands: Sequence[LinkedPeakBand],
+    *,
+    injections: InjectionSequence,
+    has_direct_support: Callable[[SampleLocalMS1Owner], bool],
+    precursor_ppm: float = MAX_BAND_PRECURSOR_SPAN_PPM,
+) -> tuple[LinkedPeakBand, ...]:
+    """Join directly supported fragments that one raw-RT trajectory explains.
+
+    A compound's raw apex RT follows its own trajectory along the injections,
+    which the batch calibration need not flatten, and a run of injections
+    without an accepted peak can exceed the link gap. A fragment whose raw RT
+    is a straight line in injection position therefore absorbs a smaller one
+    that shares none of its injections when every peak of the smaller lies on
+    that line, no further beyond the fragment than the fragment itself spans,
+    and on no other fragment's line. The line is fitted to the absorbing
+    fragment alone, so the absorbed peaks test it rather than shape it.
+    "On the line" is within half a link step: bands that linking keeps apart
+    lie more than one step apart, so no peak is that close to two of them.
+    """
+    rows = []
+    for index, band in enumerate(bands):
+        positions = [
+            position
+            for owner in band.members
+            if (position := injections.position(owner.sample_stem)) is not None
+        ]
+        if (
+            len(positions) < len(band.members)
+            or sum(has_direct_support(owner) for owner in band.members) < 2
+        ):
+            continue
+        rts = [owner.peak.rt_apex_min for owner in band.members]
+        mzs = [owner.peak.mz for owner in band.members]
+        rows.append(
+            (
+                (len(band.members), -median(rts), -min(mzs), -min(positions)),
+                index,
+                positions,
+                rts,
+                (min(mzs), max(mzs)),
+            )
+        )
+    matches: dict[int, list[tuple[float, int]]] = defaultdict(list)
+    for rank, index, positions, rts, (low, high) in rows:
+        first, last = min(positions), max(positions)
+        if len(positions) < MIN_COEFFICIENT_MEMBERS or first == last:
+            continue
+        line = linear_regression(positions, rts)
+        if _line_residual(line, positions, rts) > MAX_TRAJECTORY_RESIDUAL_MIN:
+            continue
+        occupied = set(positions)
+        for other_rank, other, xs, ys, (other_low, other_high) in rows:
+            if (
+                other_rank >= rank
+                or occupied.intersection(xs)
+                or not within_ppm(
+                    max(high, other_high), min(low, other_low), precursor_ppm
+                )
+                or max(max(first - x, x - last) for x in xs) > last - first
+            ):
+                continue
+            distance = _line_residual(line, xs, ys)
+            if distance <= MAX_TRAJECTORY_RESIDUAL_MIN:
+                matches[other].append((distance, index))
+    absorbed_by: dict[int, int] = {}
+    occupied_by = {index: set(positions) for _, index, positions, _, _ in rows}
+    ranks = {index: rank for rank, index, *_ in rows}
+    for _, _, _, other, index in sorted(
+        (distance, ranks[other], ranks[index], other, index)
+        for other, candidates in matches.items()
+        if len(candidates) == 1
+        for distance, index in candidates
+    ):
+        if (
+            index in absorbed_by
+            or other in absorbed_by.values()
+            or occupied_by[index] & occupied_by[other]
+        ):
+            continue
+        absorbed_by[other] = index
+        occupied_by[index] |= occupied_by[other]
+    if not absorbed_by:
+        return tuple(bands)
+    return tuple(
+        replace(
+            band,
+            members=(
+                *band.members,
+                *(
+                    owner
+                    for other, target in sorted(absorbed_by.items())
+                    if target == index
+                    for owner in bands[other].members
+                ),
+            ),
+            raw_trajectory=True,
+        )
+        if index in absorbed_by.values()
+        else band
+        for index, band in enumerate(bands)
+        if index not in absorbed_by
+    )
+
+
+def _line_residual(
+    line: tuple[float, float], positions: Sequence[int], rts: Sequence[float]
+) -> float:
+    slope, intercept = line
+    return max(
+        abs(rt - (slope * position + intercept))
+        for position, rt in zip(positions, rts, strict=True)
+    )
 
 
 def competing_band_members(

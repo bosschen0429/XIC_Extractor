@@ -7,7 +7,9 @@ from xic_extractor.alignment.band_grouping import band_shift_rows, group_peak_ba
 from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.alignment.peak_band_linking import (
     MAX_BOOTSTRAP_RT_STEP_MIN,
+    LinkedPeakBand,
     competing_band_members,
+    join_bands_on_one_raw_trajectory,
     link_peak_bands,
     link_with_band_drift,
 )
@@ -321,3 +323,54 @@ def test_final_rows_unite_seeds_that_one_fit_explains_but_vote_rows_do_not():
     (row,) = group_peak_bands(owners, config=AlignmentConfig(), rt_frame=frame)
     assert row.owners == owners
     assert band_shift_rows(owners, config=AlignmentConfig(), rt_frame=frame) == ()
+
+
+def test_final_rows_join_fragments_on_one_raw_trajectory_across_a_long_gap():
+    """One steep band interrupted for longer than a link reaches is one row.
+
+    The parallel band beside it shares its injections and stays its own row.
+    """
+
+    def band(name, positions, offset):
+        return tuple(
+            cid_nl_owner(f"S{i}", name, apex_rt=20.0 + offset + 0.09 * i)
+            for i in positions
+        )
+
+    early, late = band("early", range(12), 0.0), band("late", (20, 21, 22), 0.0)
+    parallel = band("parallel", range(0, 40, 2), 1.5)
+    frame = SampleRtFrame(injections=InjectionSequence({f"S{i}": i for i in range(40)}))
+    owners = early + late + parallel
+    for population in (owners, tuple(reversed(owners))):
+        groups = group_peak_bands(population, config=AlignmentConfig(), rt_frame=frame)
+        assert {
+            (frozenset(group.owner_ids), group.inference_basis.raw_trajectory)
+            for group in groups
+        } == {
+            (frozenset(owner.owner_id for owner in early + late), True),
+            (frozenset(owner.owner_id for owner in parallel), False),
+        }
+
+
+def test_a_raw_trajectory_reaches_no_further_than_the_fragment_spans():
+    lead = tuple(
+        cid_nl_owner(f"S{i}", "lead", apex_rt=20.0 + 0.09 * i) for i in range(6)
+    )
+    injections = InjectionSequence({f"S{i}": i for i in range(30)})
+
+    def joined(positions, offset=0.0):
+        fragment = tuple(
+            cid_nl_owner(f"S{i}", "fragment", apex_rt=20.0 + offset + 0.09 * i)
+            for i in positions
+        )
+        bands = join_bands_on_one_raw_trajectory(
+            (LinkedPeakBand(lead), LinkedPeakBand(fragment)),
+            injections=injections,
+            has_direct_support=lambda owner: True,
+        )
+        return len(bands) == 1
+
+    assert joined((9, 10))
+    assert not joined((15, 16))
+    assert not joined((9, 10), offset=0.25)
+    assert not joined((5, 10))

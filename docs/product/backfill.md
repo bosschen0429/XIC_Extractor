@@ -32,8 +32,10 @@ their limits.
 
 - **Query RT, not group RT.** Each sample is searched at an RT forecast from
   its same-cohort neighbors in injection order, so steep drift is followed
-  rather than lagged. The group center stays a reference and display
-  coordinate, not an identity key.
+  rather than lagged. A band joined on its
+  [raw trajectory](alignment.md#why-it-works-this-way) is forecast in raw RT,
+  without the batch calibration or drift fit. The group center stays a
+  reference and display coordinate, not an identity key.
 - **Unreliable localization does not block.** When held-out residuals are too
   large, Backfill still evaluates qualified candidates inside the acquired
   window, flagged as low confidence, rather than guessing a peak or widening

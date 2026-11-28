@@ -33,10 +33,15 @@ GroupDestination: TypeAlias = Literal["matrix", "archive"]
 
 @dataclass(frozen=True, slots=True)
 class BandInference:
-    """The frozen drift fit and any independently known identity of a band."""
+    """What places a band's missing injections, and any independently known identity.
+
+    A band is placed by its frozen drift fit in calibrated RT, unless its
+    fragments were joined on their raw RT trajectory.
+    """
 
     known_identity_label: str | None = None
     rt_drift: DriftCoefficients = DriftCoefficients()
+    raw_trajectory: bool = False
 
 
 @dataclass(frozen=True)

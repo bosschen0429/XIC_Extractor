@@ -112,7 +112,9 @@ def plan_grouped_cid_nl_backfills(
                 tuple(
                     (owner.sample_stem, owner.peak.rt_apex_min)
                     for owner in group.owners
-                )
+                ),
+                raw_trajectory=group.inference_basis is not None
+                and group.inference_basis.raw_trajectory,
             )
             locations = locator.backfill_locations(
                 tuple(samples[sample_id].raw_stem for sample_id in sorted(target_ids)),
@@ -184,7 +186,12 @@ def _group_drift_offsets(
     """The settled group's modeled drift; Backfill never refits it."""
     drift = rt_frame.drift_model
     basis = group.inference_basis
-    if drift is None or basis is None or not basis.rt_drift.nonzero_count:
+    if (
+        drift is None
+        or basis is None
+        or basis.raw_trajectory
+        or not basis.rt_drift.nonzero_count
+    ):
         return None
     reference = group.drift_reference
     if reference is None:

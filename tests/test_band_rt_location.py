@@ -178,3 +178,26 @@ def test_backfill_frame_scope_does_not_borrow_an_outside_population_reference():
     assert location.query_rt == 11.0
     assert location.basis == "trajectory_fit"
     assert not location.observed
+
+
+def test_raw_trajectory_band_is_located_in_raw_rt_not_through_batch_calibration(
+    monkeypatch,
+):
+    def unused_calibration(*args, **kwargs):
+        raise AssertionError("a raw trajectory does not consult the calibration")
+
+    monkeypatch.setattr(SampleRtFrame, "estimate_rt", unused_calibration)
+    apices = tuple((f"s{i}", 20.0 + 0.09 * i) for i in (0, 1, 2, 3, 4, 5, 12, 13, 14))
+    orders = {f"s{i}": i for i in range(15)}
+    result = BandRtLocator(apices, raw_trajectory=True).backfill_locations(
+        ("s8",),
+        reference_samples=frozenset(sample for sample, _ in apices),
+        rt_frame=SampleRtFrame(
+            injections=InjectionSequence(orders),
+            sample_cohorts={sample: "batch" for sample in orders},
+        ),
+        backfill_half_window_min=0.5,
+    )["s8"]
+    assert result.location.query_rt == pytest.approx(20.72, abs=0.01)
+    assert result.location.basis == "trajectory_fit"
+    assert result.reliable
