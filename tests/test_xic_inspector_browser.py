@@ -464,6 +464,15 @@ def test_curve_review_states_origin_competition_and_outliers_by_marks(review_pag
         }
     )
     payload["samples"].append({"id": "E", "label": "E"})
+    payload["items"][0]["samples"].append(
+        {
+            "sample_id": "F",
+            "quantitative_value": 9,
+            "support_origin": {"kind": "detected"},
+            "risk_labels": ["RT 支持弱", "配對有矛盾證據", "低 SNR"],
+        }
+    )
+    payload["samples"].append({"id": "F", "label": "Breast_Cancer_Tissue_pooled_QC5"})
     page = review_page
     page.set_content('<div id="host"></div>')
     _load_view_assets(page)
@@ -491,7 +500,6 @@ def test_curve_review_states_origin_competition_and_outliers_by_marks(review_pag
         "",
         "樣本",
         "Area",
-        "曲線",
     ]
     row = {
         sid: table.locator(f'.curve-sample-row[data-sample-id="{sid}"]')
@@ -508,6 +516,10 @@ def test_curve_review_states_origin_competition_and_outliers_by_marks(review_pag
     expect(row["D"].locator(".competition-mark")).to_have_count(0)
     assert row["A"].bounding_box()["height"] == row["D"].bounding_box()["height"]
     assert row["E"].bounding_box()["height"] == row["D"].bounding_box()["height"]
+    heights = table.locator(".curve-sample-row").evaluate_all(
+        "rows => rows.map(row => Math.round(row.getBoundingClientRect().height))"
+    )
+    assert len(heights) == 6 and len(set(heights)) == 1
     expect(row["E"].locator(".sr-only")).to_have_text(empty_reason)
     row["E"].hover()
     expect(root.get_by_role("tooltip")).to_have_text(empty_reason)
