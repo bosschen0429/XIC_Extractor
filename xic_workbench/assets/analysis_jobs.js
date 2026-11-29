@@ -57,8 +57,6 @@ const jobPage = { targeted: "targeted", curation: "untargeted" };
 export const pageOf = (job) => job?.page || jobPage[job?.kind] || "untargeted";
 function prepareStart(kind, values) {
   if (isBusy()) throw new Error("請等待目前工作完成或先停止。");
-  if (kind === "targeted" && !values.targets.length)
-    throw new Error("目標清單是空的：匯入清單、從範例開始，或按「新增目標」。");
   return kind === "samples" ? sampleMetadata.prepareJob(values) : null;
 }
 
@@ -103,10 +101,7 @@ function renderActivity() {
   pill.onclick = () => selectView(page);
 }
 const curationResultShown = () =>
-  showingResult() &&
-  !$("result-curation").hidden &&
-  $("result-curation").open &&
-  !$("curation-result").hidden;
+  showingResult() && $("curation-result").checkVisibility();
 export function renderJob() {
   const snapshot = analysis.snapshot;
   const job = snapshot.job;
@@ -188,12 +183,8 @@ function completeJob(snapshot, job) {
     sampleMetadata.completeJob(job, snapshot.results.samples);
   if (job.status === "succeeded") {
     if (job.kind === "samples") {
-      const result = snapshot.results.samples;
-      const page = result.page || "untargeted";
-      if (samplesApplied) {
-        if (page === "untargeted") dirty("untargeted");
-        done(`已讀取 ${result.samples.length} 個樣本。`);
-      }
+      const page = snapshot.results.samples.page || "untargeted";
+      if (samplesApplied && page === "untargeted") dirty("untargeted");
     } else if (job.kind === "curation") {
       renderResults();
       curationPublished(snapshot.results.curation);

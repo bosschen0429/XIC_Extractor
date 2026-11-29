@@ -2,9 +2,9 @@
 
 Workbench and Inspector organize the interface around the user's question and
 next decision, rather than the controls or internal data available to display.
-The direction is less to read, find and decide, with every useful capability
-kept: remove what repeats, let position do the explaining, and let the
-interface take the steps that need no judgement.
+The direction is less to guess, remember and find, and no unnecessary
+decisions, with every useful capability kept: remove what repeats, let position
+do the explaining, and let the interface take the steps that need no judgement.
 Implementation and review use these principles:
 
 - **Answer → evidence → details.** Define the minimum workflow by the answer
@@ -15,7 +15,9 @@ Implementation and review use these principles:
 - **Remove before hiding.** Delete redundant labels, counts and explanations
   before moving useful secondary information into details. State a fact once
   and give an action one entry. Collapsing clutter alone does not simplify the
-  workflow.
+  workflow. Keep what the user would otherwise have to remember or guess:
+  field names, units, the current filter and selection scope, and settings
+  that affect the result.
 - **Place it where it is used.** Put a control or value beside what it acts on
   or describes, so position replaces explanation: a sample's curve is requested
   from that sample's row, not from a separate panel that lists the samples

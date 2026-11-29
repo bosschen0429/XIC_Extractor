@@ -21,6 +21,7 @@ from tests.workbench_browser_fixtures import DEADLINE_SCALE as DEADLINE_SCALE
 from tests.workbench_browser_fixtures import browser as browser
 from tests.workbench_browser_fixtures import browser_errors as browser_errors
 from tests.workbench_browser_fixtures import config_dir as config_dir
+from tests.workbench_browser_fixtures import reader_ready as reader_ready
 from tests.workbench_browser_fixtures import workbench as workbench
 from tests.workbench_browser_fixtures import workbench_defaults as workbench_defaults
 from xic_extractor.alignment_explanation.storage import encode_review_curve
@@ -128,6 +129,7 @@ def test_help_opens_task_guide_without_changing_the_analysis(
 
 @pytest.mark.parametrize("theme", ["light", "dark"])
 @pytest.mark.parametrize("workbench_defaults", [{"dll_dir": "missing-launch-reader"}])
+@pytest.mark.parametrize("reader_ready", [False])
 def test_reader_setup_acceptance_install_and_reload(
     workbench, config_dir, tmp_path, monkeypatch, theme
 ):
@@ -178,34 +180,32 @@ def test_reader_setup_acceptance_install_and_reload(
     assert page.locator("#t-dll_dir").input_value() == str(installed)
 
 
-def test_dll_readiness_follows_validation_not_just_a_nonempty_path(workbench, tmp_path):
-    from xic_extractor.raw_reader import EXPECTED_THERMO_DLLS
+@pytest.mark.parametrize("reader_ready", [False])
+def test_dll_readiness_follows_validation_not_just_a_nonempty_path(
+    workbench, tmp_path, monkeypatch
+):
+    from xic_extractor import raw_reader
 
+    monkeypatch.setattr(raw_reader, "dotnet_runtime_errors", lambda: [])
     page = workbench
     item = page.locator("#target-checklist li").filter(has_text="RAW 讀取環境")
-    expect(item).not_to_have_class("ok")
     valid = tmp_path / "valid-reader"
     valid.mkdir()
-    for name in EXPECTED_THERMO_DLLS:
+    for name in raw_reader.EXPECTED_THERMO_DLLS:
         (valid / name).write_bytes(b"test assembly")
-    page.locator("#t-dll_dir").evaluate(
-        "(node, value) => {node.value = value; "
-        "node.dispatchEvent(new Event('input', {bubbles: true}));}",
-        str(valid),
-    )
-    expect(item).to_have_class("ok")
+    _set_reader_path(page, str(valid))
+    expect(item).to_have_count(0)
     expect(page.locator("#reader-setup-dll")).to_be_hidden()
-    page.locator("#t-dll_dir").evaluate(
-        "(node, value) => {node.value = value; "
-        "node.dispatchEvent(new Event('input', {bubbles: true}));}",
-        str(tmp_path / "not-installed"),
-    )
-    expect(item).not_to_have_class("ok")
+    _set_reader_path(page, str(tmp_path / "not-installed"))
     expect(item).to_have_class("todo")
     expect(page.locator("#reader-setup-dll")).to_be_visible()
+    page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+    item.get_by_role("button").click()
+    expect(page.locator("#reader-setup")).to_be_in_viewport()
 
 
 @pytest.mark.parametrize("workbench_defaults", [{"dll_dir": "missing-launch-reader"}])
+@pytest.mark.parametrize("reader_ready", [False])
 def test_existing_reader_can_be_selected_without_downloading_or_accepting_again(
     workbench, config_dir, tmp_path
 ):
@@ -736,7 +736,6 @@ def test_targeted_reports_sequence_warnings_before_analysis_and_after_reload(
 
     page = workbench
     raw = tmp_path / "raw"
-    raw.mkdir()
     (tmp_path / "dll").mkdir()
     for name in ("A.raw", "B.raw"):
         (raw / name).touch()
@@ -1163,7 +1162,7 @@ def test_unchanged_delta_mass_method_keeps_the_base_ion_roles(workbench, tmp_pat
     )
     page = workbench
     _view(page, "untargeted")
-    _expand_section(page, "#method-file-tools")
+    page.locator("#method-edit").click()
     page.locator("#method-import").click()
     page.locator("#path-dialog-value").fill(str(original))
     with page.expect_response("**/api/method"):
@@ -1185,7 +1184,7 @@ def test_new_untargeted_delta_mass_method_restores_easy_ic(workbench, tmp_path):
 
     page = workbench
     _view(page, "untargeted")
-    _expand_section(page, "#method-file-tools")
+    page.locator("#method-edit").click()
     page.locator("#method-new").click()
     page.locator("#method-name").fill("Iso + dR")
     with page.expect_response("**/api/method"):
@@ -1256,6 +1255,38 @@ def test_untargeted_method_apply_is_draft_until_saved(workbench, config_dir, tmp
     assert not _unsaved(page, "untargeted")
 
 
+def test_method_editor_tuning_keeps_the_selected_method(fake_runs, workbench):
+    page = workbench
+    _view(page, "untargeted")
+    dialog = page.locator("#method-editor")
+    tolerance = page.locator("#tune-nl_tolerance_ppm")
+    page.locator("#method-edit").click()
+    tolerance.fill("99")
+    dialog.get_by_role("button", name="關閉").click()
+    page.locator("#method-edit").click()
+    expect(tolerance).not_to_have_value("99")
+    tolerance.fill("0")
+    page.locator("#method-apply").click()
+    expect(dialog).to_be_visible()
+    tolerance.fill("17")
+    page.locator("#u-rt-crop").check()
+    page.locator("#tune-rt_min").fill("2")
+    page.locator("#tune-rt_max").fill("20")
+    page.locator("#method-apply").click()
+    expect(dialog).not_to_be_visible()
+    expect(page.locator("#method-preview")).to_have_text("RT 2–20 min")
+    with page.expect_request("**/api/analysis/start") as started:
+        _start(page, "untargeted")
+    values = started.value.post_data_json["values"]
+    assert values["preset"] == "dna_dr"
+    tuned = {"nl_tolerance_ppm": 17, "rt_min": 2, "rt_max": 20}
+    assert {key: values["overrides"][key] for key in tuned} == tuned
+    snapshot = values["preset_snapshot"]["overrides"]
+    assert {key: snapshot[key] for key in tuned} == tuned
+    fake_runs.release.set()
+    _wait_for_analysis_status(page, "已完成")
+
+
 def test_switching_method_discards_the_unsaved_applied_choice(workbench):
     page = workbench
     _view(page, "untargeted")
@@ -1274,7 +1305,9 @@ def test_switching_method_discards_the_unsaved_applied_choice(workbench):
     assert not _unsaved(page, "untargeted")
     page.reload()
     expect(page.locator("#u-preset")).to_have_value("rna_ribose")
-    expect(page.locator("#method-preview")).to_contain_text("RNA_ribose")
+    expect(page.locator("#u-preset option:checked")).to_have_text(
+        "R · RNA · 132.0423 Da"
+    )
 
 
 def test_untargeted_method_edit_keeps_hidden_values_and_start_saves_draft(
@@ -1292,16 +1325,17 @@ def test_untargeted_method_edit_keeps_hidden_values_and_start_saves_draft(
     original = imported.read_bytes()
     page = workbench
     _view(page, "untargeted")
-    _expand_section(page, "#method-file-tools")
+    page.locator("#method-edit").click()
     page.locator("#method-import").click()
     page.locator("#path-dialog-value").fill(str(imported))
     page.locator("#path-dialog").get_by_role("button", name="確定").click()
     expect(page.locator("#u-preset")).to_have_value(str(imported))
+    expect(page.locator("#method-editor")).not_to_be_visible()
+    expect(page.locator("#method-preview")).to_contain_text("CID-NL DNA_dR")
     expect(page.get_by_text("Imported recipe note", exact=True)).to_have_count(0)
-    page.get_by_text("調整本次方法參數", exact=True).click()
+    page.locator("#method-edit").click()
     page.locator("#tune-nl_tolerance_ppm").fill("17")
     page.locator("#u-rt-crop").uncheck()
-    page.locator("#method-edit").click()
     expect(page.get_by_role("textbox", name="說明", exact=True)).to_have_count(0)
     page.locator("#method-name").fill("Edited method")
     page.locator("#method-apply").click()
@@ -1310,6 +1344,7 @@ def test_untargeted_method_edit_keeps_hidden_values_and_start_saves_draft(
     expect(page.locator("#tune-nl_tolerance_ppm")).to_have_value("17")
     expect(page.locator("#u-rt-crop")).not_to_be_checked()
 
+    (tmp_path / "next-batch").mkdir()
     page.locator("#u-raw_dir").fill(str(tmp_path / "next-batch"))
     fake_runs.release.set()
     _start(page, "untargeted")
@@ -1381,8 +1416,10 @@ def test_new_batch_preserves_method_but_uses_the_new_folders_samples(
     if kind == "untargeted":
         with page.expect_response("**/api/method"):
             page.locator("#u-preset").select_option("rna_ribose")
-        page.get_by_text("調整本次方法參數", exact=True).click()
+        page.locator("#method-edit").click()
         page.locator("#tune-nl_tolerance_ppm").fill("17")
+        page.locator("#method-apply").click()
+        expect(page.locator("#method-editor")).not_to_be_visible()
     istd = page.locator("#u-targets_csv").input_value()
     page.locator(f"#{output}").fill(str(tmp_path / "deliveries"))
     page.locator(f"#{raw}").fill(str(previous))
@@ -1537,7 +1574,7 @@ def test_analysis_pages_share_path_rows_and_targeted_output_is_kept(
     )
 
 
-def test_empty_targeted_run_explains_where_to_add_a_target(workbench):
+def test_start_with_an_empty_target_list_goes_to_the_import(workbench):
     page = workbench
     page.locator("#target-edit").click()
     page.get_by_role("button", name="刪除第 1 列", exact=True).click()
@@ -1553,22 +1590,56 @@ def test_empty_targeted_run_explains_where_to_add_a_target(workbench):
             else None
         ),
     )
+    expect(page.locator("#target-checklist")).to_contain_text("目標清單")
     _start(page, "targeted")
-    error = page.locator("#toasts .toast.error")
-    expect(error).to_have_text(
-        "目標清單是空的：匯入清單、從範例開始，或按「新增目標」。"
-    )
+    expect(page.locator("#target-import")).to_be_focused()
+    expect(page.locator("#toasts .toast.error")).to_have_count(0)
     assert requests == []
 
 
-def test_readiness_lists_analysis_inputs_without_blocking_submit(workbench):
+def test_start_goes_to_the_first_unfinished_field_and_runs_once_ready(
+    fake_runs, workbench, tmp_path
+):
     page = workbench
     _view(page, "untargeted")
     checklist = page.locator("#untargeted-checklist")
+    heading = page.locator(".run-card h2:has(+ #untargeted-checklist)")
+    expect(checklist.locator("li")).to_have_count(0)
+    expect(heading).to_be_hidden()
+    requests = []
+    page.on(
+        "request",
+        lambda request: (
+            requests.append(request.post_data_json)
+            if request.url.endswith("/api/analysis/start")
+            else None
+        ),
+    )
+    page.locator("#u-raw_dir").fill("")
+    expect(checklist.locator("li")).to_have_count(1)
     expect(checklist).to_contain_text("RAW 資料夾")
-    expect(checklist).to_contain_text("RAW 讀取環境")
-    expect(checklist).to_contain_text("結果存放位置")
-    expect(page.locator("button[form=untargeted-form][type=submit]")).to_be_enabled()
+    expect(heading).to_have_text("執行前確認")
+    page.locator("#u-output_dir").focus()
+    _start(page, "untargeted")
+    expect(page.locator("#u-raw_dir")).to_be_focused()
+    expect(page.locator("#toasts .toast.error")).to_have_count(0)
+    assert requests == []
+    page.locator("#u-raw_dir").fill(str(tmp_path / "raw"))
+    page.locator("#u-raw_dir").press("Tab")
+    _wait_for_analysis_status(page, "讀取樣本資訊 · 已完成")
+    expect(checklist.locator("li")).to_have_count(0)
+    expect(heading).to_be_hidden()
+    page.locator("#u-output_dir").fill(str(tmp_path / "typed-output"))
+    _start(page, "untargeted")
+    expect(page.locator("#analysis-job-message")).to_contain_text(
+        "Browser fake progress"
+    )
+    started = [request for request in requests if request["kind"] == "untargeted"]
+    assert len(started) == 1
+    assert started[0]["values"]["output_dir"] == str(tmp_path / "typed-output")
+    expect(checklist.locator("li")).to_have_count(0)
+    fake_runs.release.set()
+    _wait_for_analysis_status(page, "Untargeted 分析 · 已完成")
 
 
 @pytest.fixture
@@ -1905,8 +1976,9 @@ def test_saved_result_needs_no_curve_source_until_requested(workbench, tmp_path)
     page.locator("#open-form button[type=submit]").click()
     expect(page.locator("#result-download")).to_be_visible()
     page.get_by_role("button", name="瀏覽矩陣 feature").click()
-    expect(page.locator("#selection-empty h2")).to_have_text("從清單選一筆查看")
-    page.locator("#item-list button").first.click()
+    expect(page.locator("#item-list button").first).to_have_attribute(
+        "aria-current", "true"
+    )
     expect(page.locator("#recorded-review")).to_be_visible()
     expect(page.locator("#raw-dir")).not_to_be_visible()
     page.locator(".acquisition-panel > summary").click()
@@ -2181,11 +2253,11 @@ def test_untargeted_review_starts_with_results_and_explains_missing_curves(
     expect(saved.locator("[data-request-curve]").first).to_be_visible()
     expect(saved.locator(".curve-sample-row").first).to_contain_text("4.000e+2")
     expect(saved.locator("[data-inspector-id='svg-raw']")).to_have_count(0)
-    page.locator("#back-to-overview").click()
+    page.locator("#batch-title").click()
     expect(overview).to_be_visible()
     overview.get_by_role("button", name="瀏覽矩陣 feature").click()
     expect(page.locator("#item-list button")).to_have_count(3)
-    page.locator("#back-to-overview").click()
+    page.locator("#batch-title").click()
     overview.locator("summary").click()
     overview.get_by_role("button", name="1 個未採用").click()
     expect(page.locator("#list-summary strong")).to_have_text("未採用的 feature")
@@ -2250,7 +2322,6 @@ def test_untargeted_curves_and_saved_values_share_one_review(
     page.locator("#open-form button[type=submit]").click()
     page.get_by_role("button", name="瀏覽矩陣 feature").click()
     if sample_count > 1:
-        page.locator("#item-list button").first.click()
         _wait_for_curve_report(page, inline=True)
         expect(
             page.locator("#inline-curve-review").locator(
@@ -2340,7 +2411,7 @@ def test_raw_curve_read_never_locks_review_and_a_new_action_replaces_it(
     page.locator("#group-filter > summary").click()
     page.locator("#group-id").press("Enter")
     expect(page.locator("#item-list button")).to_have_count(3)
-    expect(page.locator("#selection-empty h2")).to_have_text("從清單選一筆查看")
+    expect(page.locator("#selection")).to_be_visible()
     complete_item = page.locator("#item-list button").filter(has_text="3 / 3")
     partial_item = page.locator("#item-list button").filter(has_text="1 / 3").first
     complete_item.click()
@@ -2497,12 +2568,15 @@ def test_saved_curves_show_without_raw_and_unsaved_items_wait_for_a_request(
     page.locator("#source").fill(str(report))
     page.locator("#open-form button[type=submit]").click()
     page.get_by_role("button", name="瀏覽矩陣 feature").click()
+    expect(page.locator("#item-list .item[aria-current=true]")).to_have_count(1)
+    _wait_for_curve_report(page, inline=True)
+    curve_requests.clear()
     page.locator("#item-list button").filter(has_text="3 / 3").click()
     review = _wait_for_curve_report(page, inline=True)
     expect(review.locator("[data-inspector-id='svg-raw'] polyline")).to_have_count(3)
     assert len(curve_requests) == 1
     _configure_curve_sources(page, tmp_path, tmp_path)
-    page.locator("#back-to-overview").click()
+    page.locator("#batch-title").click()
     overview = page.locator("#targeted-overview")
     overview.locator("summary").click()
     overview.get_by_role("button", name="1 筆未分組候選").click()
@@ -3272,7 +3346,7 @@ def test_review_back_forward_preserves_target_and_filters(workbench, tmp_path):
     expect(
         page.locator("#recorded-review").locator(".tgt-table tbody tr:not([hidden])")
     ).to_have_count(1)
-    page.locator("#back-to-overview").click()
+    page.locator("#batch-title").click()
     expect(page.locator("#targeted-overview")).to_be_visible()
     page.go_forward()
     expect(page.locator("#item-title")).to_contain_text("Analyte")
@@ -3361,7 +3435,7 @@ def test_review_overview_button_skips_workspace_tab_history(workbench, tmp_path)
     expect(page.locator("#item-title")).to_contain_text("Analyte")
     _view(page, "targeted")
     _open_results(page)
-    page.locator("#back-to-overview").click()
+    page.locator("#batch-title").click()
     expect(page.locator("#analysis-result")).to_be_visible()
     expect(page.locator("#targeted-overview")).to_be_visible()
     page.go_forward()
@@ -3499,6 +3573,8 @@ def test_read_first_opens_on_minority_rows_and_clearing_lists_all(workbench, tmp
     _open_results(page)
     page.locator("#source").fill(str(workbook))
     page.locator("#open-form button[type=submit]").click()
+    analyte = page.locator("#targeted-overview tbody tr").filter(has_text="Analyte")
+    expect(analyte.locator(".focus-link")).to_have_text("1 筆 · 是否抓錯峰")
     page.locator("#targeted-overview .overview-actions .primary").click()
     review = page.locator("#recorded-review")
     rows = review.locator(".tgt-table tbody tr:not([hidden])")
@@ -3506,11 +3582,18 @@ def test_read_first_opens_on_minority_rows_and_clearing_lists_all(workbench, tmp
     expect(review.locator(".tgt-filter button")).to_have_text(
         ["全部（5）", "需先看（1）"]
     )
+    expect(review.locator(".tgt-filter [aria-pressed=true]")).to_have_text(
+        "需先看（1）"
+    )
+    expect(review.locator(".tgt-focus-banner")).to_have_count(0)
+    expect(review.locator(".tgt-badge.attention:visible")).to_have_count(0)
+    expect(page.locator(".item .chip")).to_have_count(0)
     target = page.locator(".item[aria-current=true] .item-top strong").inner_text()
     page.locator("#target-attention").uncheck()
-    expect(page.locator("#selection-empty h2")).to_have_text("從清單選一筆查看")
+    expect(page.locator("#selection-empty")).to_be_hidden()
     page.locator(".item").filter(has_text=target).first.click()
     expect(rows).to_have_count(5)
+    expect(review.locator(".tgt-badge.attention:visible")).to_have_count(1)
 
 
 @pytest.mark.parametrize(
@@ -4092,7 +4175,7 @@ def test_targeted_role_history_and_reset_restore_available_targets(role_review):
     expect(page.locator("#target-attention")).not_to_be_checked()
     role.select_option("ISTD")
     expect(names).to_have_text(["全部目標", "Gamma"])
-    page.locator("#back-to-overview").click()
+    page.locator("#batch-title").click()
     page.locator("#targeted-overview td button", has_text="Alpha").click()
     expect(role).to_have_value("")
     expect(names).to_have_text(["全部目標", "Alpha", "Beta", "Gamma"])
@@ -4122,7 +4205,7 @@ def test_targeted_zero_results_explain_applied_filters_and_restore_one_condition
     empty = page.locator("#selection-empty")
     expect(empty).to_be_visible()
     expect(empty.locator("h2")).to_have_text("沒有符合的結果")
-    for condition in ("目標：ISTD", "樣本：S3", "優先檢閱"):
+    for condition in ("目標：ISTD", "樣本：S3", "需先看"):
         expect(empty).to_contain_text(condition)
     expect(page.locator("#page-label")).to_have_text("0 筆")
     expect(page.locator("#selection")).to_be_hidden()
@@ -4192,7 +4275,8 @@ def test_untargeted_zero_results_keep_search_mode_and_remaining_bounds(
         page.locator("#review-range-filters summary").click()
     page.locator("#rt-min").fill("")
     page.locator("#query-form button[type=submit]").click()
-    expect(empty.locator("h2")).to_have_text("從清單選一筆查看")
+    expect(empty).to_be_hidden()
+    expect(page.locator("#item-list .item[aria-current=true]")).to_have_count(1)
     expect(page.locator("#untargeted-search-mode")).to_have_value(mode)
     titles = page.locator("#item-list .item-top strong")
     if mode == "nearest":
@@ -4243,7 +4327,7 @@ def test_zero_result_history_discards_pending_query_feedback(
     browser_errors.remove(expected_http_error)
     expect(empty.locator("h2")).to_have_text("沒有符合的結果")
     expect(empty).to_contain_text("目標：ISTD")
-    expect(empty).to_contain_text("優先檢閱")
+    expect(empty).to_contain_text("需先看")
     expect(page.locator("#status")).not_to_contain_text("Discarded query failure")
 
 
@@ -4917,6 +5001,27 @@ def test_reselecting_same_curation_metadata_refreshes_preview(
     expect(page.locator("#curation-export")).to_be_enabled()
 
 
+def test_run_card_curation_returns_a_feature_list_to_the_overview(
+    workbench, tmp_path, fake_runs
+):
+    from tests.inspector_fixtures import create_review_batch
+    from tests.matrix_curation_fixtures import alignment_output
+
+    page = workbench
+    report, _ = create_review_batch(alignment_output(tmp_path / "reviewed"))
+    _open_results(page)
+    page.locator("#source").fill(str(report))
+    page.locator("#open-form button[type=submit]").click()
+    page.get_by_role("button", name="瀏覽矩陣 feature").click()
+    expect(page.locator("#selection")).to_be_visible()
+    expect(page.locator("#result-curation")).to_be_hidden()
+    page.locator("#result-back").click()
+    output = _open_curation_folder(page, tmp_path, fake_runs)
+    expect(page.locator("#targeted-overview")).to_be_visible()
+    expect(page.locator("#result-curation")).to_be_visible()
+    expect(page.locator("#curation-source_dir")).to_have_value(str(output))
+
+
 def test_editing_curation_source_invalidates_steps_before_blur(
     workbench, tmp_path, fake_runs
 ):
@@ -5069,11 +5174,17 @@ def test_matrix_curation_from_a_run_and_from_an_existing_folder(
     expect(page.locator("#analysis-job-title")).to_contain_text("整理矩陣 · 已完成")
     expect(page.locator("#analysis-job")).to_be_visible()
     expect(step).to_be_disabled()
-    expect(page.locator("#curation-steps")).to_contain_text("找不到本次分析的樣本資訊")
+    source_row = page.locator("#curation-source li").filter(has_text="樣本資料")
+    expect(source_row).to_contain_text("找不到本次分析的樣本資訊")
+    expect(source_row.locator("#curation-sample_metadata")).to_be_visible()
+    curation = page.locator("#result-curation").inner_text()
+    assert curation.count("找不到本次分析的樣本資訊") == 1
     samples = tmp_path / "samples.tsv"
     write_tsv(samples, sample_rows(), SAMPLE_METADATA_COLUMNS)
-    page.locator("#curation-sample_metadata").fill(str(samples))
-    page.locator("#curation-sample_metadata").press("Tab")
+    field = source_row.locator("#curation-sample_metadata")
+    field.fill(str(samples))
+    expect(field).to_be_focused()
+    field.press("Tab")
     expect(step).to_be_enabled()
     expect(page.locator("#curation-finite_fraction-min_finite_fraction")).to_have_value(
         "0.6"
@@ -5154,7 +5265,7 @@ def test_results_stay_in_analysis_page_without_raw(
     expect(page.locator("#analysis-root")).to_be_hidden()
     expect(page.locator("#batch-title")).to_be_focused()
     expect(page.locator("#targeted-overview")).to_be_in_viewport()
-    expect(page.locator("#source-settings")).not_to_have_attribute("open", "")
+    expect(page.locator("#open-form")).to_be_hidden()
     started = len(fake_runs.requests)
     page.evaluate("""() => {
         window.analysisSubmissions = [];
@@ -5168,6 +5279,12 @@ def test_results_stay_in_analysis_page_without_raw(
         expect(page.locator("#targeted-overview")).not_to_contain_text("HIGH")
         expect(page.locator("#result-curation")).to_have_attribute("open", "")
         expect(page.locator("#curation-source_dir")).to_have_value(str(source.parent))
+        page.get_by_role("button", name="瀏覽矩陣 feature").click()
+        expect(page.locator("#result-scope")).to_have_text("矩陣 feature")
+        expect(page.locator("#result-curation")).to_be_hidden()
+        page.locator("#batch-title").click()
+        expect(page.locator("#targeted-overview")).to_be_visible()
+        expect(page.locator("#result-curation")).to_be_visible()
     else:
         expect(page.locator("#result-curation")).not_to_be_visible()
     before = page.locator("#targeted-overview").text_content()

@@ -272,7 +272,7 @@
       if (payload.items.length > 1) section.append(element('h2', item.title));
       const context = [target.Role, target['ISTD Pair'] ? `配對 ISTD：${target['ISTD Pair']}` : null, rtSetting(target['RT min'], target['RT max'])].filter(Boolean);
       section.append(element('p', context.join(' · '), 'tgt-context'));
-      const banner = focusBanner(focus);
+      const banner = offline && focusBanner(focus);
       if (banner) section.append(banner);
       const records = item.details.records;
       const filters = [
@@ -315,9 +315,11 @@
         }
         sampleCell.append(button);
         if (grouped && 'group' in grouped) sampleCell.append(element('span', grouped.group || 'Other', 'sample-group'));
+        let badge = null;
         if (focusSet.has(record.SampleName)) {
           row.classList.add('focus');
-          sampleCell.append(element('span', focus.kind === 'mixed' ? '需先看' : '與多數不同', 'tgt-badge attention'));
+          badge = element('span', focus.kind === 'mixed' ? '需先看' : '與多數不同', 'tgt-badge attention');
+          sampleCell.append(badge);
         }
         row.append(sampleCell, element('td', value(record.RT), 'tgt-number'), element('td', scientific(record.Area), 'tgt-number'), element('td', counted(record['Counted Detection']), 'tgt-counted'));
         if (paired) {
@@ -349,11 +351,14 @@
           openRow = {row, detail, button};
         });
         body.append(row);
-        return {record, row};
+        return {record, row, badge};
       });
       const applyFilter = active => {
         closeDetail();
-        for (const {record, row} of rows) row.hidden = !active.keep(record);
+        for (const {record, row, badge} of rows) {
+          row.hidden = !active.keep(record);
+          if (badge) badge.hidden = active.key === 'focus';
+        }
         for (const button of bar.children) button.setAttribute('aria-pressed', String(button.dataset.filter === active.key));
       };
       for (const filter of filters) {

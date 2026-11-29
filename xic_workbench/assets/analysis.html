@@ -98,7 +98,6 @@
         >
           <svg class="icon"><use href="#i-save" /></svg>保存批次設定
         </button>
-        <p class="hint"><kbd>Ctrl</kbd> <kbd>Enter</kbd> 開始</p>
       </section>
       <div class="job-slot" data-job-slot="targeted"></div>
     </aside>
@@ -146,19 +145,6 @@
               >方法<select id="u-preset" data-analysis-idle></select
             ></label>
             <div id="method-preview" class="chip-row method-preview"></div>
-            <details class="method-section">
-              <summary>調整本次方法參數</summary>
-              <div id="method-tuning" class="settings-grid"></div>
-            </details>
-            <details id="method-file-tools" class="setup-tools">
-              <summary>方法檔案工具</summary>
-              <div class="button-row">
-                <button type="button" id="method-import" data-analysis-idle>匯入方法</button>
-                <button type="button" id="method-new" data-analysis-idle>
-                  <svg class="icon"><use href="#i-plus" /></svg>新增方法
-                </button>
-              </div>
-            </details>
           </div>
         </section>
         <section class="card step">
@@ -206,7 +192,6 @@
         >
           <svg class="icon"><use href="#i-save" /></svg>保存批次設定
         </button>
-        <p class="hint"><kbd>Ctrl</kbd> <kbd>Enter</kbd> 開始</p>
       </section>
       <div class="job-slot" data-job-slot="untargeted"></div>
     </aside>
@@ -433,10 +418,17 @@
       <label class="evidence-toggle"><input id="method-dm-on" type="checkbox" /> <strong>Delta Mass</strong> <span class="subtle">同一 RT 一起出現的 MS1 離子</span></label>
       <div id="method-dm-body"></div>
     </section>
+    <section id="method-tuning-card" class="evidence-card">
+      <strong>容差與 RT 範圍</strong>
+      <div id="method-tuning" class="settings-grid"></div>
+    </section>
     <p id="method-error" class="inline-status error" hidden></p>
   </div>
   <div class="dialog-foot">
-    <button id="method-save-as" type="button" class="spacer">另存方法檔…</button
+    <button id="method-import" type="button" data-analysis-idle>匯入方法…</button
+    ><button id="method-new" type="button" data-analysis-idle>
+      <svg class="icon"><use href="#i-plus" /></svg>新增方法</button
+    ><button id="method-save-as" type="button" class="spacer">另存方法檔…</button
     ><button id="method-apply" type="button" class="primary">
       套用至批次設定
     </button>

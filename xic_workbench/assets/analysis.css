@@ -95,15 +95,6 @@
   padding: 2px 0;
   font-size: 13px;
 }
-.method-section {
-  padding-top: 2px;
-}
-.method-section > summary + * {
-  margin-top: 12px;
-}
-.method-section .button-row {
-  margin-top: 10px;
-}
 .setup-tools {
   padding-top: 10px;
   border-top: 1px solid var(--line);
@@ -252,6 +243,10 @@
 .run-card h2 {
   font-size: 15px;
 }
+.checklist:empty,
+.run-card > h2:has(+ .checklist:empty) {
+  display: none;
+}
 .checklist {
   display: flex;
   flex-direction: column;
@@ -320,11 +315,6 @@
 }
 .checklist .todo small {
   color: var(--warn);
-}
-.hint {
-  color: var(--subtle);
-  font-size: 11px;
-  text-align: center;
 }
 
 .job-card {
@@ -829,6 +819,10 @@
 }
 .method-advanced {
   justify-self: stretch;
+}
+.evidence-card > .settings-grid {
+  gap: 16px 14px;
+  justify-items: stretch;
 }
 .method-role-table th.center,
 .method-role-table td.center {

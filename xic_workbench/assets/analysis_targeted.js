@@ -8,7 +8,7 @@ import {
   parseOffsets,
 } from "./analysis_delta_mass.js";
 import { createRowSelection } from "./analysis_row_selection.js";
-import { checklist, dirty } from "./analysis_setup.js";
+import { blockedStart, checklist, dirty } from "./analysis_setup.js";
 import {
   addTarget,
   analysis,
@@ -548,6 +548,7 @@ export function bindTargeted() {
 
   $("targeted-form").addEventListener("submit", (event) => {
     event.preventDefault();
+    if (blockedStart("targeted")) return;
     act(() =>
       analysis.start("targeted", {
         settings: settingsValues(),

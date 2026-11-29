@@ -1,6 +1,7 @@
 import { createCurationSession } from "./analysis_curation_session.js";
 import { showResult } from "./analysis_setup.js";
 import { analysis, state, updateConfig } from "./analysis_state.js";
+import { showBatchOverview } from "./workspace.js";
 import {
   $,
   act,
@@ -13,6 +14,12 @@ import {
 } from "./analysis_ui.js";
 
 export let curation = null;
+let sampleLine = null;
+const SAMPLE_STEP = "finite_fraction";
+const shownReason = (step, detection) =>
+  detection.sample_source || step.key !== SAMPLE_STEP
+    ? step.unavailable_reason
+    : "";
 
 export function loadCurationSource(sourceDir, samples) {
   $("curation-source_dir").value = sourceDir;
@@ -33,6 +40,7 @@ export function showCurationResult() {
 }
 export function openCuration(sourceDir, samples) {
   showResult();
+  showBatchOverview();
   $("result-curation").hidden = false;
   $("result-curation").open = true;
   $("result-curation").scrollIntoView({ behavior: "smooth" });
@@ -52,9 +60,7 @@ export function prepareResult(page) {
   panel.ontoggle = () => panel.open && load();
   if (page.curatable) load();
 }
-function renderCuration(snapshot) {
-  const { detection, sourceError: error } = snapshot;
-  const list = $("curation-source");
+function renderSources(list, detection, error) {
   list.replaceChildren();
   const item = (tone, label, detail) => {
     const line = el("li", undefined, tone);
@@ -67,21 +73,24 @@ function renderCuration(snapshot) {
     );
     line.append(body);
     list.append(line);
+    return line;
   };
+  $("curation-source_dir-row").after(sampleLine);
   if (error) item("todo", "Alignment 輸出", error);
   else if (detection) {
     const source = detection.sample_source;
-    item(
+    const samples = item(
       source ? "ok" : "todo",
       "樣本資料",
       !source
-        ? "尚無樣本資訊；請在「改用其他來源」補入"
+        ? "找不到本次分析的樣本資訊"
         : {
             file: `選擇的檔案 ${pathTail(source.label)}`,
             run: `${source.label}（${detection.sample_count} 個樣本，${detection.study_sample_count} 個未排除研究樣本）`,
             confirmed: "RAW 資料夾已確認的樣本資訊",
           }[source.kind],
     );
+    if (!source) samples.append(sampleLine);
     const istd = detection.istd_source;
     item(
       istd ? "ok" : "todo",
@@ -91,6 +100,12 @@ function renderCuration(snapshot) {
         : `${istd.kind === "file" ? `選擇的檔案 ${pathTail(istd.label)}` : istd.label}（${detection.istd_count} 個 ISTD，一律保留）`,
     );
   }
+}
+function renderCuration(snapshot) {
+  const { detection, sourceError: error } = snapshot;
+  const list = $("curation-source");
+  if (detection || error || !list.contains(sampleLine))
+    renderSources(list, detection, error);
   $("curation-source-step").classList.toggle(
     "carried",
     Boolean(
@@ -116,6 +131,7 @@ function renderCuration(snapshot) {
   for (const [index, step] of detection.steps.entries()) {
     const remembered = snapshot.settings[step.key];
     const unavailable = Boolean(step.unavailable_reason);
+    const reason = shownReason(step, detection);
     const block = el("div", undefined, "curation-step");
     block.dataset.step = step.key;
     const toggle = el("label", undefined, "field checkbox");
@@ -150,13 +166,10 @@ function renderCuration(snapshot) {
       );
       block.append(field);
     }
-    if (unavailable) {
-      const reason = el("p", undefined, "result-warning");
-      reason.append(
-        ui.icon("alert"),
-        `目前無法使用：${step.unavailable_reason}`,
-      );
-      block.append(reason);
+    if (reason) {
+      const warning = el("p", undefined, "result-warning");
+      warning.append(ui.icon("alert"), `目前無法使用：${reason}`);
+      block.append(warning);
     }
     container.append(block);
   }
@@ -218,14 +231,16 @@ function renderPreview(snapshot) {
   for (const step of preview.steps) host.append(...removalCauses(step));
   for (const step of snapshot.detection.steps.filter(
     (step) => step.unavailable_reason,
-  ))
+  )) {
+    const reason = shownReason(step, snapshot.detection);
     host.append(
       el(
         "p",
-        `${step.label}：未執行，${preview.feature_count} 列無法判定；${step.unavailable_reason}`,
+        `${step.label}：未執行，${preview.feature_count} 列無法判定${reason ? `；${reason}` : "。"}`,
         "subtle",
       ),
     );
+  }
 }
 
 export function bindCuration() {
@@ -246,12 +261,13 @@ export function bindCuration() {
   pathField(
     $("curation-overrides"),
     "sample_metadata",
-    "樣本資料 TSV（選填）",
+    "樣本資料 TSV",
     "samples",
     "",
     "curation-",
     "預設沿用該次分析的樣本角色、注射順序與排除。",
   );
+  sampleLine = $("curation-sample_metadata-row");
   pathField(
     $("curation-overrides"),
     "istd",

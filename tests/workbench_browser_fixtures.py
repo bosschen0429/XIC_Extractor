@@ -15,13 +15,24 @@ from xic_extractor.settings_schema import CANONICAL_SETTINGS_DEFAULTS
 from xic_workbench.application import create_workspace
 from xic_workbench.config_io import write_settings, write_targets
 from xic_workbench.server import create_server
+from xic_workbench.untargeted_config import write_untargeted_config
 from xic_workbench.user_guide import read_user_guide
 
 
 @pytest.fixture
 def config_dir(tmp_path):
+    """A batch ready to start: every folder the start button checks exists."""
     config = tmp_path / "config"
     config.mkdir()
+    (tmp_path / "raw").mkdir()
+    (tmp_path / "untargeted-raw").mkdir()
+    write_untargeted_config(
+        {
+            "raw_dir": str(tmp_path / "untargeted-raw"),
+            "output_dir": str(tmp_path / "output"),
+        },
+        config_dir=config,
+    )
     write_settings(
         {
             **CANONICAL_SETTINGS_DEFAULTS,
@@ -57,16 +68,35 @@ def workbench_defaults():
 
 
 @pytest.fixture
+def reader_ready():
+    """Report the RAW reader as usable; parametrize False to see the real check."""
+    return True
+
+
+@pytest.fixture
 def workbench(
     browser,
     config_dir,
     browser_errors,
     browser_diagnostics,
     workbench_defaults,
+    reader_ready,
     monkeypatch,
 ):
     from xic_extractor import thermo_reader_install
+    from xic_workbench.analysis_workspace import AnalysisWorkspace
 
+    if reader_ready:
+        status = AnalysisWorkspace.thermo_reader_status
+        monkeypatch.setattr(
+            AnalysisWorkspace,
+            "thermo_reader_status",
+            lambda self, dll_dir: {
+                **status(self, dll_dir),
+                "dll_errors": [],
+                "dotnet_errors": [],
+            },
+        )
     monkeypatch.setattr(
         thermo_reader_install,
         "default_thermo_reader_dir",
