@@ -137,7 +137,13 @@ def test_workbench_curves_open_on_the_counted_peaks_not_the_saved_window(
         "bound_left_rt": None,
         "bound_right_rt": None,
     }
-    samples = [*samples, {"id": "C", "label": "C"}]
+    viewed = {
+        **curve("D", 6.0),
+        "bound_left_rt": None,
+        "bound_right_rt": None,
+        "view_rt_span": [5.4, 6.4],
+    }
+    samples = [*samples, {"id": "C", "label": "C"}, {"id": "D", "label": "D"}]
     payload = {
         "samples": samples,
         "items": [
@@ -149,8 +155,9 @@ def test_workbench_curves_open_on_the_counted_peaks_not_the_saved_window(
                     {"sample_id": "A", "quantitative_value": 1},
                     {"sample_id": "B", "quantitative_value": 2},
                     {"sample_id": "C", "quantitative_value": 3},
+                    {"sample_id": "D", "quantitative_value": 4},
                 ],
-                "curves": [curve("A", 6.0), curve("B", 6.2), unbounded],
+                "curves": [curve("A", 6.0), curve("B", 6.2), unbounded, viewed],
                 "review_rt_window": [0, 10],
             }
         ],
@@ -165,11 +172,14 @@ def test_workbench_curves_open_on_the_counted_peaks_not_the_saved_window(
     root = page.locator("#host")
     chart = _control(root, "svg-raw").locator("svg")
     expect(chart).to_have_attribute("aria-label", "峰頂置中層析圖")
-    assert float(chart.get_attribute("data-domain-start")) == pytest.approx(-19.5)
-    assert float(chart.get_attribute("data-domain-end")) == pytest.approx(19.5)
+    assert float(chart.get_attribute("data-domain-start")) == pytest.approx(-45)
+    assert float(chart.get_attribute("data-domain-end")) == pytest.approx(45)
     assert float(chart.get_attribute("data-signal-high")) < 200
     expect(chart.locator('line[data-marker="peak-center"]')).to_have_count(1)
     expect(chart.locator('polyline[data-sample-id="C"]')).to_have_count(1)
+    expect(chart.locator("[data-curve-bounds]")).to_have_count(2)
+    root.get_by_role("button", name="聚焦 D", exact=True).hover()
+    expect(chart.locator('[data-sample-id="D"][data-curve-bounds]')).to_have_count(0)
 
 
 @pytest.mark.parametrize("theme", ["light", "dark"])

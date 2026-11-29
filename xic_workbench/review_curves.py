@@ -42,7 +42,6 @@ from xic_inspector.sources.curve_bundle import (
     CurveBundleSource,
     CurveBundleTrace,
     CurveIntegration,
-    PeakBounds,
     SampleQuantification,
     TransitionCurves,
 )
@@ -369,21 +368,19 @@ def _trace(
         producer_version="1",
         raw=raw,
         gaussian15=ChromatogramCurve(prepared.rt, prepared.smoothed),
-        peak_bounds=_peak_region(location),
+        view_rt_span=_view_rt_span(location),
         quality_flags=flags,
     )
 
 
-def _peak_region(location: ReviewCurveLocation) -> PeakBounds | None:
-    """The recorded region of the peak this curve shows; it sets the view only."""
+def _view_rt_span(location: ReviewCurveLocation) -> tuple[float, float] | None:
+    """RT the peak's recorded region spans; it sets the default view, not bounds."""
     span = (
         physical_peak_trace_span(location.physical_peak_key)
         if location.physical_peak_key is not None
         else None
     )
-    if span is None or not span[0] <= location.rt_apex_min <= span[1]:
-        return None
-    return PeakBounds(span[0], location.rt_apex_min, span[1])
+    return span if span is not None and span[0] < span[1] else None
 
 
 def _check_cancel(is_cancelled: Callable[[], bool]) -> None:

@@ -912,7 +912,8 @@
   function windowValue(value,axis){return axis==='centered'?fixed(value,1):drt(value);}
   function timeValue(value,axis){return `${windowValue(value,axis)} ${axis==='centered'?'秒':'min'}`;}
   function curvePeakWindow(curve,axis){
-    const left=curveTime(curve,axis,'bound_left_rt'),right=curveTime(curve,axis,'bound_right_rt');
+    const span=Array.isArray(curve.view_rt_span)&&axis!=='aligned'?curve.view_rt_span.map(v=>axis==='centered'&&finite(curveCenter(curve))?(v-curveCenter(curve))*60:v):null;
+    const [left,right]=span||[curveTime(curve,axis,'bound_left_rt'),curveTime(curve,axis,'bound_right_rt')];
     if(!finite(left)||!finite(right)||right<=left)return null;
     const margin=Math.max((right-left)*.15,axis==='centered'?3:.05);
     return [left-margin,right+margin];
