@@ -274,7 +274,8 @@ function selectionEmpty(title, description) {
   $("selection-empty-description").textContent = description;
 }
 const scopeLabel = (page) => [reviewScopes[page.review_scope] || "所有紀錄",
-  page.curation_cause && state.causeLabel].filter(Boolean).join(" · ");
+  page.curation_causes?.find(cause => cause.key === page.curation_cause)?.label,
+].filter(Boolean).join(" · ");
 const reviewScopes = {matrix: "矩陣 feature", unresolved: "多峰留空的 feature", archive: "未採用的 feature", curation_removed: "整理時移除", candidates: "未分組候選"};
 function emptyResultGuidance() {
   const filters = state.filters, parts = [];
@@ -322,7 +323,7 @@ export function showBatchOverview() {
 }
 navigation.register("review", {
   capture: () => ({
-    page: state.page, detail: state.detail, filters: state.filters, causeLabel: state.causeLabel,
+    page: state.page, detail: state.detail, filters: state.filters,
     fields: [...$("query-form").elements].filter(input => input.id).map(input =>
       [input.id, input.value, input.checked]),
     overview: !$("targeted-overview").hidden,
@@ -338,7 +339,6 @@ navigation.register("review", {
           $(id).checked = checked;
         }
         state.filters = saved.filters;
-        state.causeLabel = saved.causeLabel;
         renderPage(saved.page);
         if (saved.detail) restoreDetail(saved.detail);
       }
@@ -533,13 +533,14 @@ function coverageChart(summary) {
   figure.append(caption, plot);
   return figure;
 }
-function renderUntargetedOverview(summary) {
+function renderUntargetedOverview(summary, causes = []) {
   const host = $("targeted-overview");
   host.replaceChildren();
-  const openScope = (label, scope, parent, className = "") => {
+  const openScope = (label, scope, parent, className = "", cause = "") => {
     const button = node("button", label, className); button.type = "button"; button.dataset.idle = "";
     button.addEventListener("click", () => action(async () => {
-      navigation.push(); $("query-form").reset(); await query(0, {review_scope: scope});
+      navigation.push(); $("query-form").reset();
+      await query(0, cause ? {review_scope: scope, curation_cause: cause} : {review_scope: scope});
     })); parent.append(button);
   };
   const lead = node("div", undefined, "overview-lead");
@@ -565,10 +566,15 @@ function renderUntargetedOverview(summary) {
   const more = node("details", undefined, "overview-more"); more.append(node("summary", "未進入矩陣的紀錄"));
   const archived = node("div", undefined, "overview-actions");
   openScope(`${count(summary.archive_count)} 個未採用`, "archive", archived);
-  if (summary.curation_removed_count)
-    openScope(`${count(summary.curation_removed_count)} 個整理時移除`, "curation_removed", archived);
   openScope(`${count(summary.candidate_count)} 筆未分組候選`, "candidates", archived);
   more.append(archived);
+  if (summary.curation_removed_count) {
+    const removed = node("div", undefined, "overview-actions");
+    removed.append(node("span", `${count(summary.curation_removed_count)} 個整理時移除：`));
+    for (const cause of causes)
+      openScope(`${cause.label} ${count(cause.count)}`, "curation_removed", removed, "", cause.key);
+    more.append(removed);
+  }
   host.append(more);
 }
 function renderPage(page) {
@@ -587,7 +593,7 @@ function renderPage(page) {
   }
   const noun = targeted ? "目標" : "項目";
   $("targeted-overview").hidden = true;
-  if (page.overview?.kind === "untargeted") renderUntargetedOverview(page.overview);
+  if (page.overview?.kind === "untargeted") renderUntargetedOverview(page.overview, page.curation_causes);
   else renderTargetedOverview(page.overview);
   $("targeted-filters").hidden = !targeted;
   $("review-range-filters").open = false;
@@ -1148,15 +1154,6 @@ export function openReview(source, reviewPaths) {
     $("raw-dir").value = "";
   }
   action(openBatch, "正在讀取分析結果…");
-}
-export function openCurationRemoved(cause, label) {
-  action(async () => {
-    navigation.push();
-    $("query-form").reset();
-    state.causeLabel = label;
-    if (await query(0, {review_scope: "curation_removed", curation_cause: cause}))
-      $("source-card").scrollIntoView({ block: "start" });
-  });
 }
 export function curationPreviewed() {
   state.curationPreviewed = true;

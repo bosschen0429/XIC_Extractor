@@ -475,6 +475,14 @@ def test_review_follows_the_preview_of_an_unpublished_curation(tmp_path):
             ("b-missing", "a-complete 的 13C 同位素")
         ]
         assert page["overview"]["curation_removed_count"] == 2
+        assert [(c["key"], c["count"]) for c in page["curation_causes"]] == [
+            ("isotope", 1),
+            ("cation_adduct", 1),
+        ]
+        with pytest.raises(ValueError, match="沒有這個移除原因"):
+            workspace.query(
+                {"review_scope": "curation_removed", "curation_cause": "multimer"}
+            )
     finally:
         workspace.close()
 

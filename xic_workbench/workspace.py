@@ -10,6 +10,7 @@ import copy
 import json
 import threading
 import uuid
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from dataclasses import replace
@@ -270,6 +271,11 @@ class ReviewWorkspace:
             sample_id = values.get("sample_id", "")
             removed = self._removals()
             cause = values.get("curation_cause") or ""
+            caused = tuple(
+                sorted(key for key, value in removed.items() if value.cause == cause)
+            )
+            if cause and not caused:
+                raise ValueError("目前的整理結果沒有這個移除原因；請回總覽重新選擇。")
             request = SelectionRequest(
                 strategy="query",
                 review_scope=values.get(
@@ -287,13 +293,7 @@ class ReviewWorkspace:
                 if values.get("target_role") == ""
                 else values.get("target_role"),
                 curation_removed_ids=tuple(sorted(removed)),
-                group_ids=tuple(
-                    sorted(
-                        key for key, value in removed.items() if value.cause == cause
-                    )
-                )
-                if cause
-                else (),
+                group_ids=caused,
                 **{
                     key: value
                     for key, value in values.items()
@@ -342,6 +342,7 @@ class ReviewWorkspace:
             else None,
             "curation_preview": self._curation is None and self._preview is not None,
             "curation_cause": self._cause,
+            "curation_causes": _cause_counts(self._removals()),
             "result_artifact": self._result_artifact,
             "curatable": isinstance(page.source, EvidenceLocator)
             and _curatable(page.source.matrix_path.parent),
@@ -753,6 +754,22 @@ class ReviewWorkspace:
         self._cancel.set()
         self._executor.shutdown(wait=True, cancel_futures=True)
         self._temporary.cleanup()
+
+
+def _cause_counts(removed: dict[str, Removal]) -> list[dict[str, Any]]:
+    """How many rows each removal cause took, in the curation's display order."""
+    if not removed:
+        return []
+    from xic_extractor.matrix_curation.export import STEPS
+    from xic_extractor.matrix_curation.same_compound import REMOVAL_CAUSES
+
+    counts = Counter(removal.cause for removal in removed.values())
+    labels = [*REMOVAL_CAUSES, *((step.key, step.label) for step in STEPS)]
+    return [
+        {"key": key, "label": label, "count": counts[key]}
+        for key, label in labels
+        if counts[key]
+    ]
 
 
 def _load_review_curves() -> None:

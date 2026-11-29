@@ -3497,8 +3497,11 @@ def test_curated_result_names_its_curation_and_lists_removed_rows(workbench, tmp
     expect(page.locator("#result-download")).to_contain_text("下載整理後矩陣")
     expect(page.locator("#targeted-overview h2")).to_have_text("2 個 feature 進入矩陣")
     page.locator("#targeted-overview .overview-more > summary").click()
-    page.locator("#targeted-overview button", has_text="1 個整理時移除").click()
-    expect(page.locator("#list-summary")).to_contain_text("整理時移除")
+    expect(page.locator("#targeted-overview .overview-more")).to_contain_text(
+        "1 個整理時移除"
+    )
+    page.locator("#targeted-overview button", has_text="同位素峰 1").click()
+    expect(page.locator("#list-summary")).to_contain_text("整理時移除 · 同位素峰")
     expect(page.locator("#item-list .item-reason")).to_have_text(
         ["b-missing 的 13C 同位素"]
     )
@@ -5155,7 +5158,7 @@ def test_matrix_curation_from_a_run_and_from_an_existing_folder(
         assert released.wait(HANDSHAKE_TIMEOUT_S)
         result = preview(*args, **kwargs)
         result.preview["steps"][0] |= {
-            "causes": [{"key": "isotope", "label": "同位素峰", "count": 2}],
+            "causes": [{"label": "同位素峰", "count": 2}],
         }
         return result
 

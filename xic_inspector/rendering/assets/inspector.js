@@ -287,7 +287,7 @@
       const paired = Object.keys(istdRecords).length > 0;
       const canLoadCurves = Boolean(onRequestCurves);
       const titles = ['樣本', 'RT (min)', '面積', '結果', ...(paired ? ['ISTD RT (min)', 'ISTD 面積'] : []), '依據', '疑點', ...(canLoadCurves ? ['操作'] : [])];
-      for (const title of titles) head.append(element('th', title));
+      for (const title of titles) head.append(element('th', title, title === '操作' ? 'tgt-action' : ''));
       const thead = element('thead');thead.append(head);
       const body = element('tbody');
       let openRow = null;
@@ -330,7 +330,7 @@
         }
         row.append(labelCell(record['依據'] || '—'), labelCell(record['疑點'] || ''));
         if (canLoadCurves) {
-          const cell = element('td');
+          const cell = element('td', undefined, 'tgt-action');
           const view = element('button', '看 XIC', 'tgt-xic');
           view.type = 'button';view.setAttribute('aria-label', `看 ${record.SampleName} 的 ${item.title} XIC`);
           view.addEventListener('click', () => {
