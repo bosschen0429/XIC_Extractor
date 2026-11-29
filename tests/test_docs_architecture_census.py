@@ -602,6 +602,7 @@ def test_import_linter_config_owns_the_static_dependency_contracts() -> None:
         "inner-layers-do-not-import-applications",
         "targeted-untargeted-independent",
         "explanation-readers-stay-readonly",
+        "published-curation-reader-stays-light",
         "main-chain-layers",
         "acquisition-stays-inner",
         "extraction-backends-delegate",

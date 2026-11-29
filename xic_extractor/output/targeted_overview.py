@@ -7,9 +7,13 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from math import isfinite
 from statistics import median
+from typing import TYPE_CHECKING
 
 from xic_extractor.output.result_labels import needs_look
-from xic_extractor.sample_groups import is_study_group
+from xic_extractor.sample_groups import is_study_group, resolve_sample_group
+
+if TYPE_CHECKING:
+    from xic_extractor.sample_metadata import SampleRole
 
 MINORITY_SHARE = 0.2
 
@@ -68,24 +72,39 @@ def summarize_targeted_results(
     look_rows: Sequence[Mapping[str, object]],
     *,
     istd_targets: Collection[str],
+    roles: Mapping[str, SampleRole] | None = None,
 ) -> TargetedOverview:
     """Count recorded decisions once; never infer missing decisions from values.
 
     Only study samples are counted: QC, STD, Blank and Other rows are expected
-    to differ and are reported as counts per group instead. A role belongs to
-    the target, so the caller names its ISTD targets.
+    to differ and are reported as counts per group instead. A sample's recorded
+    role (``recorded_sample_roles``) decides, else its recorded group; a target
+    with no study result stays listed with none. A role belongs to the target,
+    so the caller names its ISTD targets.
     """
+    roles = roles or {}
     groups: dict[str, str] = {}
     for row in rows:
-        groups.setdefault(str(row["SampleName"]), str(row.get("Group") or ""))
-    studied = {name for name, group in groups.items() if is_study_group(group)}
-    if studied:
-        rows = [row for row in rows if str(row["SampleName"]) in studied]
-        look_rows = [row for row in look_rows if str(row["SampleName"]) in studied]
+        name = str(row["SampleName"])
+        groups.setdefault(
+            name,
+            resolve_sample_group(sample_role=roles[name])
+            if name in roles
+            else str(row.get("Group") or ""),
+        )
+    studied = {
+        name
+        for name, group in groups.items()
+        if (roles[name] == "sample" if name in roles else is_study_group(group))
+    }
+    result_count = len(rows)
+    labels = list(dict.fromkeys(str(row["Target"]) for row in rows))
+    rows = [row for row in rows if str(row["SampleName"]) in studied]
+    look_rows = [row for row in look_rows if str(row["SampleName"]) in studied]
     other_samples = Counter(
-        group for name, group in groups.items() if studied and name not in studied
+        group for name, group in groups.items() if name not in studied
     )
-    by_target: dict[str, list[Mapping[str, object]]] = defaultdict(list)
+    by_target: dict[str, list[Mapping[str, object]]] = {label: [] for label in labels}
     look_by_target: dict[str, list[Mapping[str, object]]] = defaultdict(list)
     for row in rows:
         by_target[str(row["Target"])].append(row)
@@ -119,8 +138,8 @@ def summarize_targeted_results(
         )
     targets.sort(key=lambda target: not target.focus_samples)
     return TargetedOverview(
-        sample_count=len({row["SampleName"] for row in rows}),
-        result_count=len(rows),
+        sample_count=len(studied),
+        result_count=result_count,
         counted_count=sum(target.counted for target in targets),
         count_unknown=sum(target.count_unknown for target in targets),
         needs_look_count=len(look_rows),

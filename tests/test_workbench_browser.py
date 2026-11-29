@@ -3422,6 +3422,89 @@ def test_review_overview_button_skips_workspace_tab_history(workbench, tmp_path)
     expect(page.locator("#item-title")).to_contain_text("Analyte")
 
 
+def test_a_lapsed_curation_preview_returns_the_review_to_the_matrix(
+    workbench, tmp_path, monkeypatch
+):
+    """Without a valid preview, counts and list are the run's Matrix again."""
+    from tests.inspector_fixtures import create_review_batch
+    from xic_extractor.matrix_curation.export import CurationEvaluation
+    from xic_extractor.matrix_curation.steps import StepTable
+    from xic_workbench import matrix_curation, workspace
+
+    report, _ = create_review_batch(tmp_path)
+    monkeypatch.setattr(workspace, "_curatable", lambda folder: True)
+    step = {
+        "key": "same_compound",
+        "label": "同化合物收斂",
+        "description": "",
+        "parameters": [],
+        "unavailable_reason": None,
+    }
+    monkeypatch.setattr(
+        matrix_curation,
+        "describe_source",
+        lambda config_dir, values: {
+            "source_dir": str(tmp_path),
+            "sample_source": None,
+            "sample_count": 0,
+            "study_sample_count": 0,
+            "istd_source": None,
+            "istd_count": 0,
+            "steps": [step],
+            "output_dir": str(tmp_path / "matrix_curation_x"),
+        },
+    )
+    dropped = {
+        "feature_id": "b-missing",
+        "same_compound_reason": "",
+        "same_compound_representative_feature_id": "a-complete",
+        "same_compound_relation": "13C_M+1",
+        "same_compound_via_feature_ids": "",
+        "decision": "drop",
+        "decision_reason": "dropped_by:same_compound",
+    }
+    monkeypatch.setattr(
+        matrix_curation,
+        "preview_curation",
+        lambda config_dir, values: CurationEvaluation(
+            {"feature_decisions.tsv": StepTable((), (dropped,))},
+            {
+                "steps": [{"key": "same_compound", "parameters": {}}],
+                "inputs": {"source_dir": str(tmp_path.resolve())},
+            },
+            {
+                "feature_count": 3,
+                "kept": 2,
+                "removed": 1,
+                "protected": 0,
+                "istd_count": 0,
+                "steps": [
+                    {
+                        "key": "same_compound",
+                        "label": "同化合物收斂",
+                        "input": 3,
+                        "kept": 2,
+                        "removed": 1,
+                        "protected": 0,
+                        "undetermined": 0,
+                    }
+                ],
+            },
+        ),
+    )
+    page = workbench
+    _open_results(page)
+    page.locator("#source").fill(str(report))
+    page.locator("#open-form button[type=submit]").click()
+    heading = page.locator("#targeted-overview h2")
+    expect(heading).to_have_text("矩陣 3 個 feature，整理後剩 2 個")
+    page.locator("#curation-step-same_compound").uncheck()
+    expect(page.locator("#curation-preview")).to_contain_text("請至少啟用")
+    expect(heading).to_have_text("3 個 feature 進入矩陣")
+    page.get_by_role("button", name="瀏覽矩陣 feature").click()
+    expect(page.locator("#item-list .item")).to_have_count(3)
+
+
 def test_unpreviewable_result_shows_its_matrix_instead_of_waiting(
     workbench, tmp_path, monkeypatch
 ):

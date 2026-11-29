@@ -778,8 +778,124 @@ def test_first_look_counts_study_samples_and_names_the_rest(tmp_path):
         path, SelectionRequest(strategy="query", target_ids=("Analyte",))
     )
     overview = report.payload["summary"]["overview"]
-    assert (overview["focus_count"], overview["result_count"]) == (0, 5)
+    assert (overview["focus_count"], overview["sample_count"]) == (0, 5)
     assert overview["other_samples"] == {"Blank": 2}
     [item] = report.payload["items"]
     assert item["details"]["focus"]["samples"] == []
     assert len(item["details"]["records"]) == 7
+
+
+def _written_workbook(tmp_path, results, *, istd=(), samples=None):
+    """A workbook from the Targeted writer; `samples` is its sample metadata."""
+    from xic_extractor.configuration.execution_profile import ExecutionProfile
+    from xic_extractor.configuration.models import ExtractionConfig, Target
+    from xic_extractor.output.workbook_builder import write_workbook_from_rows
+    from xic_extractor.sample_metadata import SAMPLE_METADATA_COLUMNS
+    from xic_extractor.tabular_io import write_tsv
+
+    sequence = None
+    if samples is not None:
+        sequence = tmp_path / "samples.tsv"
+        write_tsv(
+            sequence,
+            [
+                {"schema_version": "sample_metadata", "sample_name": name}
+                | {"raw_stem": name, "sample_role": role, "group": group}
+                for name, role, group in samples
+            ],
+            SAMPLE_METADATA_COLUMNS,
+        )
+    labels = list(dict.fromkeys(target for _, _, target, _ in results))
+    config = ExtractionConfig(
+        data_dir=tmp_path / "raw",
+        dll_dir=tmp_path / "dll",
+        output_csv=tmp_path / "xic_results.csv",
+        diagnostics_csv=tmp_path / "xic_diagnostics.csv",
+        ms2_precursor_tol_da=0.5,
+        nl_min_intensity_ratio=0.01,
+        execution=ExecutionProfile(backend="thread"),
+        injection_order_source=sequence,
+    )
+    rows = [
+        {
+            "SampleName": sample,
+            "Group": group,
+            "Target": target,
+            "Role": "ISTD" if target in istd else "Analyte",
+            "ISTD Pair": "",
+            "RT": "9.0" if counted else "",
+            "Area": "100" if counted else "ND",
+            "Counted Detection": "TRUE" if counted else "FALSE",
+            "Product State": "detected_clean" if counted else "not_counted",
+            "依據": "NL 確認" if counted else "未見 NL",
+            "疑點": "",
+        }
+        for sample, group, target, counted in results
+    ]
+    path = tmp_path / "written.xlsx"
+    write_workbook_from_rows(
+        config,
+        [
+            Target(label, 258.1, 8, 10, 20, 116.0, 20, 50, label in istd, "")
+            for label in labels
+        ],
+        rows,
+        diagnostics=[],
+        output_path=path,
+    )
+    return path
+
+
+def _first_look(path):
+    book = load_workbook(path, read_only=True)
+    try:
+        excel = [row[0] for row in book["摘要"].iter_rows(max_row=2, values_only=True)]
+    finally:
+        book.close()
+    overview = prepare_report(
+        path, SelectionRequest(strategy="query", attention_only=True)
+    ).payload["summary"]["overview"]
+    return excel, overview
+
+
+def test_a_target_measured_only_in_blanks_stays_listed_with_no_study_result(tmp_path):
+    path = _written_workbook(
+        tmp_path,
+        [
+            ("Blank_1", "Blank", "Analyte", False),
+            ("Blank_2", "Blank", "Analyte", True),
+            ("S1", "Sample", "ISTD", True),
+            ("S2", "Sample", "ISTD", True),
+        ],
+        istd=("ISTD",),
+    )
+    (a1, a2), overview = _first_look(path)
+    assert a1 == "沒有需要先看的結果"
+    assert "未納入：Blank 2 針 · 2 個目標" in a2
+    analyte = {target["label"]: target for target in overview["targets"]}["Analyte"]
+    assert (analyte["total"], list(analyte["focus_samples"])) == (0, [])
+    assert overview["other_samples"] == {"Blank": 2}
+
+
+def test_a_batch_of_blanks_has_nothing_to_look_at_first(tmp_path):
+    path = _written_workbook(
+        tmp_path,
+        [(f"Blank_{i}", "Blank", "Analyte", i == 1) for i in range(1, 6)],
+    )
+    (a1, a2), overview = _first_look(path)
+    assert a1 == "沒有需要先看的結果"
+    assert a2.startswith("0 個樣本 · 未納入：Blank 5 針")
+    assert (overview["focus_count"], overview["other_samples"]) == (0, {"Blank": 5})
+
+
+def test_a_recorded_qc_role_is_not_a_study_sample_whatever_its_group(tmp_path):
+    studies = [(f"S{i}", "Tumor", "Analyte", True) for i in range(1, 5)]
+    path = _written_workbook(
+        tmp_path,
+        [*studies, ("QC1", "Pool", "Analyte", False)],
+        samples=[*((s, "sample", "Tumor") for s, *_ in studies), ("QC1", "qc", "Pool")],
+    )
+    (a1, a2), overview = _first_look(path)
+    assert a1 == "沒有需要先看的結果"
+    assert a2.startswith("4 個樣本 · 未納入：QC 1 針")
+    assert (overview["focus_count"], overview["other_samples"]) == (0, {"QC": 1})

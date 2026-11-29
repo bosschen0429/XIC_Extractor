@@ -27,16 +27,16 @@ from xic_extractor.matrix_curation.published import (
     CURATED_MATRIX_NAME,
     DECISIONS_NAME,
     FOLDER_PREFIX,
-    SUMMARY_NAME,
-)
-from xic_extractor.matrix_curation.same_compound import (
     REMOVAL_CAUSES,
-    SAME_COMPOUND_STEP,
-    group_outcome_review,
+    SUMMARY_NAME,
     removal_cause,
 )
 from xic_extractor.matrix_curation.same_compound import (
     REVIEW_NAME as SAME_COMPOUND_REVIEW_NAME,
+)
+from xic_extractor.matrix_curation.same_compound import (
+    SAME_COMPOUND_STEP,
+    group_outcome_review,
 )
 from xic_extractor.matrix_curation.source import (
     CurationSource,

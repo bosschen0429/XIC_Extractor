@@ -15,7 +15,7 @@ CURATED_MATRIX_NAME = "analysis_matrix.tsv"
 DECISIONS_NAME = "feature_decisions.tsv"
 FOLDER_PREFIX = "matrix_curation_"
 
-_RELATION_NAMES = {
+ISOTOPE_NAMES = {
     "13C_M+1": "13C 同位素",
     "13C2_M+2": "13C₂ 同位素",
     "15N_M+1": "15N 同位素",
@@ -23,6 +23,48 @@ _RELATION_NAMES = {
     "41K": "41K 同位素",
     "M+2_unassigned": "M+2 同位素（元素未定）",
 }
+"""The same-compound isotope relations, by the names review shows."""
+
+REMOVAL_CAUSES = (
+    ("isotope", "同位素峰"),
+    ("cation_adduct", "鈉、鉀或銨加成"),
+    ("metal_complex", "鎂、鈣或鐵錯合物"),
+    ("salt_cluster", "鈉鹽簇"),
+    ("solvent", "溶劑造成的加成或還原"),
+    ("multimer", "聚集離子"),
+    ("recurring", "重複出現的質量差"),
+    ("several", "同時符合多種關係"),
+    ("ion_family", "沒有質子化離子的離子家族"),
+)
+"""Why a row was removed, each row counted once, in display order."""
+
+
+def removal_cause(relations: str) -> str:
+    """The cause shared by a removed row's ``|``-joined relations."""
+    causes = set()
+    for relation in filter(None, relations.split("|")):
+        key = relation.removeprefix("ion_family:")
+        if key in ISOTOPE_NAMES:
+            causes.add("isotope")
+        elif key.startswith("delta_mz="):
+            causes.add("recurring")
+        elif key.startswith(("[2M", "[3M")):
+            causes.add("multimer")
+        elif key.startswith("+Na"):
+            causes.add("salt_cluster")
+        elif key.startswith("+"):
+            causes.add("solvent")
+        elif any(metal in key for metal in ("Mg", "Ca", "Fe")):
+            causes.add("metal_complex")
+        else:
+            causes.add("cation_adduct")
+    if not causes:
+        return "ion_family"
+    return causes.pop() if len(causes) == 1 else "several"
+
+
+STEP_LABELS = {"known_nucleosides": "排除清單核苷", "finite_fraction": "有效值比例篩選"}
+"""Labels of the steps that remove rows for a reason other than same-compound."""
 
 
 @dataclass(frozen=True)
@@ -86,8 +128,6 @@ def _removal_cause(row: dict[str, str]) -> str:
     step = row["decision_reason"].removeprefix("dropped_by:").split(",")[0]
     if step != "same_compound":
         return step
-    from xic_extractor.matrix_curation.same_compound import removal_cause
-
     return removal_cause(row["same_compound_relation"])
 
 
@@ -95,7 +135,7 @@ def _removal_reason(row: dict[str, str], parameters: dict[str, dict]) -> str:
     step = row["decision_reason"].removeprefix("dropped_by:").split(",")[0]
     if step == "same_compound":
         relations = "、".join(
-            _RELATION_NAMES.get(token, token)
+            ISOTOPE_NAMES.get(token, token)
             for token in row["same_compound_relation"]
             .replace("ion_family:", "")
             .split("|")

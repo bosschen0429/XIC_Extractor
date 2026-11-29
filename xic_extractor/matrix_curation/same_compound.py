@@ -149,45 +149,6 @@ RELATIONS: tuple[Relation, ...] = (
 )
 
 
-REMOVAL_CAUSES = (
-    ("isotope", "同位素峰"),
-    ("cation_adduct", "鈉、鉀或銨加成"),
-    ("metal_complex", "鎂、鈣或鐵錯合物"),
-    ("salt_cluster", "鈉鹽簇"),
-    ("solvent", "溶劑造成的加成或還原"),
-    ("multimer", "聚集離子"),
-    ("recurring", "重複出現的質量差"),
-    ("several", "同時符合多種關係"),
-    ("ion_family", "沒有質子化離子的離子家族"),
-)
-"""Why a row was removed, each row counted once, in display order."""
-
-
-def removal_cause(relations: str) -> str:
-    """The cause shared by a removed row's ``|``-joined relations."""
-    isotopes = {r.key for r in RELATIONS if r.kind == "isotope"}
-    causes = set()
-    for relation in filter(None, relations.split("|")):
-        key = relation.removeprefix("ion_family:")
-        if key in isotopes:
-            causes.add("isotope")
-        elif key.startswith("delta_mz="):
-            causes.add("recurring")
-        elif key.startswith(("[2M", "[3M")):
-            causes.add("multimer")
-        elif key.startswith("+Na"):
-            causes.add("salt_cluster")
-        elif key.startswith("+"):
-            causes.add("solvent")
-        elif any(metal in key for metal in ("Mg", "Ca", "Fe")):
-            causes.add("metal_complex")
-        else:
-            causes.add("cation_adduct")
-    if not causes:
-        return "ion_family"
-    return causes.pop() if len(causes) == 1 else "several"
-
-
 @dataclass(frozen=True)
 class PairEvidence:
     both_direct: int

@@ -712,3 +712,12 @@ def test_reopening_a_result_reuses_its_preview_until_an_input_changes(
     matrix.write_text(matrix.read_text(encoding="utf-8") + "\n", encoding="utf-8")
     matrix_curation.preview_curation(tmp_path / "config", values)
     assert len(calls) == 2
+
+
+def test_review_labels_each_removing_step_as_the_step_names_itself():
+    from xic_extractor.matrix_curation.export import STEPS
+    from xic_extractor.matrix_curation.published import STEP_LABELS
+
+    assert STEP_LABELS == {
+        step.key: step.label for step in STEPS if step.key != "same_compound"
+    }

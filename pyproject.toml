@@ -239,6 +239,21 @@ forbidden_modules = [
 allow_indirect_imports = false
 
 [[tool.importlinter.contracts]]
+id = "published-curation-reader-stays-light"
+name = "Reading a published curation does not load curation computation"
+type = "forbidden"
+source_modules = ["xic_extractor.matrix_curation.published"]
+forbidden_modules = [
+    "xic_extractor.matrix_curation.export",
+    "xic_extractor.matrix_curation.same_compound",
+    "xic_extractor.matrix_curation.steps",
+    "xic_extractor.matrix_curation.finite_fraction",
+    "xic_extractor.matrix_curation.known_nucleosides",
+    "numpy",
+]
+allow_indirect_imports = false
+
+[[tool.importlinter.contracts]]
 id = "main-chain-layers"
 name = "Main processing chain layers"
 type = "layers"

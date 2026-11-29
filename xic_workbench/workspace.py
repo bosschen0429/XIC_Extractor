@@ -29,6 +29,8 @@ from xic_extractor.alignment_explanation.reader import (
 from xic_extractor.evidence_artifacts import EvidenceLocator
 from xic_extractor.matrix_curation.published import (
     DECISIONS_NAME,
+    REMOVAL_CAUSES,
+    STEP_LABELS,
     PublishedCuration,
     Removal,
     is_curation,
@@ -272,6 +274,9 @@ class ReviewWorkspace:
                 raise ValueError("請先開啟一個批次。")
             target_id = values.get("target_id", "")
             sample_id = values.get("sample_id", "")
+            if values.get("without_curation_preview") and self._report is not None:
+                self._previews.pop(self._report, None)
+                self._preview = None
             removed = self._removals()
             cause = values.get("curation_cause") or ""
             caused = tuple(
@@ -307,6 +312,7 @@ class ReviewWorkspace:
                         "sample_id",
                         "review_scope",
                         "curation_cause",
+                        "without_curation_preview",
                     }
                 },
             )
@@ -763,11 +769,8 @@ def _cause_counts(removed: dict[str, Removal]) -> list[dict[str, Any]]:
     """How many rows each removal cause took, in the curation's display order."""
     if not removed:
         return []
-    from xic_extractor.matrix_curation.export import STEPS
-    from xic_extractor.matrix_curation.same_compound import REMOVAL_CAUSES
-
     counts = Counter(removal.cause for removal in removed.values())
-    labels = [*REMOVAL_CAUSES, *((step.key, step.label) for step in STEPS)]
+    labels = [*REMOVAL_CAUSES, *STEP_LABELS.items()]
     return [
         {"key": key, "label": label, "count": counts[key]}
         for key, label in labels

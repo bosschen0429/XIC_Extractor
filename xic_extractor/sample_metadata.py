@@ -752,6 +752,34 @@ def load_sample_metadata(path: Path) -> tuple[SampleMetadata, ...]:
     return parse_sequence_file(path)
 
 
+def recorded_sample_roles(
+    table: Sequence[Sequence[object]], sample_names: Sequence[str]
+) -> dict[str, SampleRole]:
+    """The roles a saved sample-metadata table records for these result samples.
+
+    Only the sample-metadata layout records a role outright; a table in another
+    layout, or a sample it does not match by RAW stem, records none.
+    """
+    if not table:
+        return {}
+    header = [_clean_text(value) for value in table[0]]
+    if not {"schema_version", "sample_name"} <= set(header):
+        return {}
+    try:
+        parsed = parse_sample_metadata(
+            [dict(zip(header, row, strict=False)) for row in table[1:]]
+        )
+    except SampleMetadataError:
+        return {}
+    report = match_sample_metadata(parsed, sample_names, exact_raw_stems=True)
+    matched = set(report.matched_raw_stems)
+    return {
+        row.raw_stem: row.sample_role
+        for row in report.rows
+        if row.raw_stem in matched and row.sample_role is not None
+    }
+
+
 def is_sample_metadata_source(path: Path) -> bool:
     suffix = path.suffix.lower()
     if suffix in {".docx", ".xlsx", ".xls"}:

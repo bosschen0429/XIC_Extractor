@@ -195,9 +195,26 @@ function applyCurationPreview() {
     showTargetedOverview();
   });
 }
+function applyLostPreview() {
+  if (!state.previewLost || locked()) return;
+  state.previewLost = false;
+  state.awaitingPreview = false;
+  const overview = !$("targeted-overview").hidden;
+  const removed = state.page.review_scope === "curation_removed";
+  action(async () => {
+    const page = await requestPage("/api/query", {
+      ...(removed ? {} : state.filters), review_scope: removed ? "matrix" : state.page.review_scope,
+      offset: 0, limit: state.page.limit, without_curation_preview: true,
+    });
+    if (removed) state.filters = {review_scope: "matrix"};
+    renderPage(page);
+    if (overview) showTargetedOverview();
+  });
+}
 function controls() {
   applyPublishedCuration();
   applyCurationPreview();
+  applyLostPreview();
   const busy = locked(), analysisBusy = Boolean(analysis?.snapshot.busy);
   document
     .querySelectorAll("[data-idle]")
@@ -1104,10 +1121,15 @@ export function openReview(source, reviewPaths) {
   action(openBatch, "正在讀取分析結果…");
 }
 export function curationPreviewSettled(sourceDir) {
-  if (!state.awaitingPreview || folderKey(resultFolder(state.page)) !== folderKey(sourceDir)) return;
-  state.awaitingPreview = false;
-  renderPage(state.page);
-  showTargetedOverview();
+  if (!state.page || folderKey(resultFolder(state.page)) !== folderKey(sourceDir)) return;
+  if (state.page.curation_preview) {
+    state.previewLost = true;
+    applyLostPreview();
+  } else if (state.awaitingPreview) {
+    state.awaitingPreview = false;
+    renderPage(state.page);
+    showTargetedOverview();
+  }
 }
 export function curationPreviewed() {
   state.curationPreviewed = true;
