@@ -165,6 +165,11 @@ class InjectionSequence:
         return dict(self._orders)
 
 
+def extrapolation_distance(order: int, first: int, last: int) -> int:
+    """Acquisition ordinals beyond the fitted support; zero inside it."""
+    return max(first - order, order - last, 0)
+
+
 def _gap(left: int | None, right: int | None) -> int | None:
     return abs(right - left) if left is not None and right is not None else None
 

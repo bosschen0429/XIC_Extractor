@@ -87,9 +87,13 @@ method support, and a found peak no writable value
   own trajectory along the injections, which the batch calibration need not
   flatten, and a run of injections without an accepted peak can exceed the
   link gap. Two directly supported fragments with no common injection join
-  when every peak of the smaller lies on the larger's straight raw-RT line,
-  no further out than the larger itself spans, and on no other fragment's
-  line. The line is fitted to the larger fragment alone. Straightness, the
+  when every peak of the smaller lies on the larger's straight raw-RT line
+  against actual acquisition order, no further out than the larger itself
+  spans. The line is fitted to the larger fragment alone. A second compatible
+  line rules out a unique join even if it already has peaks in those injections.
+  Every addition must preserve the full band's precursor mass span. Competition
+  is assessed against the same frozen line, not a previous fragment's calibrated
+  drift. Straightness, the
   distance and the reach are operational bounds chosen on one 85-injection
   batch, not a calibrated error rate.
 
