@@ -94,7 +94,7 @@ def discover_sample(
                     is_blank=_blank_background_test(settings, acquisition_input),
                 )
             except Exception:
-                _observe_unfinished_xic_reads(timing_recorder, raw, raw_path.stem)
+                _observe_unfinished_xic_reads(timing_recorder, raw_path.stem)
                 raise
             mass_recalibration_result = raw.mass_recalibration_result
     finally:
@@ -156,9 +156,6 @@ def search_cid_nl_sample(
                 batch.logical_xic_request_count for batch in batches
             ),
             xic_batch_count=len(batches),
-            adapter_chromatogram_call_count=sum(
-                batch.adapter_chromatogram_call_count for batch in batches
-            ),
             trace_point_count=sum(batch.trace_point_count for batch in batches),
         )
         return capture
@@ -187,18 +184,10 @@ def _open_source_bound_raw(
 
 
 def _observe_unfinished_xic_reads(
-    timing_recorder: TimingRecorder, raw: CidNlSearchSource, sample_stem: str
+    timing_recorder: TimingRecorder, sample_stem: str
 ) -> None:
-    """A search that did not finish reports the vendor calls it made; the XIC
-    counts it never completed stay unavailable with the reason."""
+    """A search that did not finish leaves its XIC counts unavailable."""
     source = "xic_extractor.discovery.cid_nl_search"
-    timing_recorder.observe(
-        "adapter_chromatogram_call_count",
-        value=raw.raw_chromatogram_call_count,
-        scope=sample_stem,
-        unit="calls",
-        source=source,
-    )
     for metric, unit in (
         ("logical_xic_request_count", "requests"),
         ("xic_batch_count", "batches"),

@@ -118,7 +118,6 @@ class RawFileHandle:
     __slots__ = (
         "_raw_file",
         "_thermo",
-        "_raw_chromatogram_call_count",
         "_precursor_trailer_indices",
         "_acquisition_rt_bounds",
         "_mass_recalibration",
@@ -137,7 +136,6 @@ class RawFileHandle:
     ) -> None:
         self._raw_file = raw_file
         self._thermo = thermo
-        self._raw_chromatogram_call_count = 0
         self._precursor_trailer_indices: dict[str, int] | None = None
         self._acquisition_rt_bounds: tuple[float, float] | None = None
         self._mass_recalibration = resolve_mass_recalibration(mass_recalibration)
@@ -239,10 +237,6 @@ class RawFileHandle:
             if index is not None and index < len(values)
             else None
         )
-
-    @property
-    def raw_chromatogram_call_count(self) -> int:
-        return self._raw_chromatogram_call_count
 
     @property
     def sample_header(self) -> RawSampleHeader:

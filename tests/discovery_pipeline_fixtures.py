@@ -110,7 +110,6 @@ class _OwnerBoundFakeRawHandle:
         self._events = events
         self._rt = rt
         self._intensity = intensity
-        self.raw_chromatogram_call_count = 0
         self.entered = False
         self.closed = False
 
@@ -132,9 +131,6 @@ class _OwnerBoundFakeRawHandle:
         self,
         requests: Sequence[XICRequest],
     ) -> tuple[XICTrace, ...]:
-        self.raw_chromatogram_call_count += len(
-            {self.scan_window_for_request(request) for request in requests}
-        )
         return tuple(
             XICTrace.from_arrays(self._rt, self._intensity) for _request in requests
         )
@@ -171,13 +167,8 @@ class _FakeRawHandle:
             [] if intensity is None else intensity, dtype=float
         )
         self.acquisition_source = fake_acquisition_source()
-        self._chromatogram_call_count = 0
         self.entered = False
         self.closed = False
-
-    @property
-    def raw_chromatogram_call_count(self) -> int:
-        return self._chromatogram_call_count
 
     def __enter__(self) -> "_FakeRawHandle":
         self.entered = True
@@ -193,9 +184,6 @@ class _FakeRawHandle:
         self,
         requests: Sequence[XICRequest],
     ) -> tuple[XICTrace, ...]:
-        self._chromatogram_call_count += len(
-            {self.scan_window_for_request(request) for request in requests}
-        )
         return tuple(
             XICTrace.from_arrays(self._rt, self._intensity) for _request in requests
         )

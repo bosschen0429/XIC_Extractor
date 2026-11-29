@@ -261,10 +261,6 @@ class _FakeRaw:
         )
         self.batch_calls = 0
 
-    @property
-    def raw_chromatogram_call_count(self) -> int:
-        return self.batch_calls
-
     def extract_xic(
         self,
         mz: float,

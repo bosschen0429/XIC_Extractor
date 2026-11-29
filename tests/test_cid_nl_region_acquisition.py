@@ -45,7 +45,6 @@ class _Raw:
             self.ions.append((500.0, 125_000 * (self.rt == 16.0)))
         self.acquisition_source = fake_acquisition_source()
         self.fail = fail
-        self.raw_chromatogram_call_count = 0
 
     def acquisition_rt_bounds(self):
         return 0.0, 20.0
@@ -62,7 +61,6 @@ class _Raw:
     def extract_xic_many(self, requests: Sequence[XICRequest]):
         if self.fail:
             raise RawReaderError("lost native chromatogram")
-        self.raw_chromatogram_call_count += 1
         traces = []
         for request in requests:
             left, right = self.scan_window_for_request(request)
@@ -151,7 +149,6 @@ def test_batch_seed_search_retains_local_competition_without_local_cid(monkeypat
     b_raw = _Raw(((500.001, 3.1, 2.3e5), (499.996, 12.9, 1.7e5)))
     (a,) = _capture("A", a_raw, regions, events)
     (b,) = _capture("B", b_raw, regions, events)
-    assert a_raw.raw_chromatogram_call_count == b_raw.raw_chromatogram_call_count == 1
     for result, expected in (
         (a, [(3.0, 500.002, 1.1e6), (13.0, 499.997, 3.1e5)]),
         (b, [(3.1, 500.001, 2.3e5), (12.9, 499.996, 1.7e5)]),

@@ -60,10 +60,6 @@ _MEASUREMENT_FIELDS: dict[str, tuple[str, ...]] = {
         "extract_xic_count",
     ),
     "xic_batch_count": ("xic_batch_count", "extract_xic_batch_count"),
-    "adapter_chromatogram_call_count": (
-        "adapter_chromatogram_call_count",
-        "raw_chromatogram_call_count",
-    ),
     "trace_point_count": ("trace_point_count", "point_count"),
 }
 
@@ -258,7 +254,6 @@ def _raw_xic_locality_summary(
             for field in (
                 "extract_xic_count",
                 "extract_xic_batch_count",
-                "raw_chromatogram_call_count",
                 "point_count",
             )
         ):
@@ -271,7 +266,6 @@ def _raw_xic_locality_summary(
             stage_records,
             "extract_xic_batch_count",
         )
-        raw_call_count = _sum_metric(stage_records, "raw_chromatogram_call_count")
         point_count = _sum_metric(stage_records, "point_count")
         elapsed_sec = sum(record.elapsed_sec for record in stage_records)
         rows.append(
@@ -281,15 +275,7 @@ def _raw_xic_locality_summary(
                 "total_elapsed_sec": elapsed_sec,
                 "extract_xic_count": extract_xic_count,
                 "extract_xic_batch_count": extract_xic_batch_count,
-                "raw_chromatogram_call_count": raw_call_count,
                 "point_count": point_count,
-                "raw_calls_per_xic": _ratio_or_none(
-                    raw_call_count,
-                    extract_xic_count,
-                ),
-                "mean_xic_per_raw_chromatogram_call": (
-                    None if raw_call_count == 0 else extract_xic_count / raw_call_count
-                ),
                 "mean_xic_per_extract_batch": (
                     None
                     if extract_xic_batch_count == 0
@@ -305,12 +291,6 @@ def _raw_xic_locality_summary(
 
 def _summary_sort_key(row: Mapping[str, object]) -> tuple[float, str]:
     return (-_float_value(row.get("total_elapsed_sec")), text_value(row.get("stage")))
-
-
-def _ratio_or_none(numerator: int, denominator: int) -> float | None:
-    if denominator == 0:
-        return None
-    return numerator / denominator
 
 
 def _sum_metric(records: Iterable[TimingRecordView], field: str) -> int:

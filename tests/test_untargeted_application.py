@@ -708,7 +708,6 @@ def test_reduced_discovery_persistence_keeps_inferred_peak_and_qualifies_alignme
 
     class SelectiveTraceRaw(_OwnerBoundFakeRawHandle):
         def extract_xic_many(self, requests):
-            self.raw_chromatogram_call_count += len(requests)
             return tuple(
                 XICTrace.from_arrays(
                     self._rt,

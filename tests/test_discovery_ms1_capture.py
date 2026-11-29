@@ -45,7 +45,6 @@ def _acquisition_totals(batches):
     """Sum the per-batch acquisition counts that timing reports."""
     names = (
         "logical_xic_request_count",
-        "adapter_chromatogram_call_count",
         "trace_point_count",
     )
     return SimpleNamespace(
@@ -499,7 +498,6 @@ def test_owner_acquisition_shares_identical_contexts_and_preserves_separate_wind
     runtime_metrics = _acquisition_totals(result.acquisition_batches)
     assert runtime_metrics.logical_xic_request_count == 2
     assert runtime_metrics.xic_batch_count == 1
-    assert runtime_metrics.adapter_chromatogram_call_count == 2
     assert runtime_metrics.trace_point_count == 42
     assert [len(batch) for batch in raw.request_batches] == [2]
     assert raw.request_batches[0][0] != raw.request_batches[0][1]
@@ -539,7 +537,6 @@ def test_owner_acquisition_batches_distinct_contexts_at_256(
     assert [len(batch) for batch in raw.request_batches] == [256, 1]
     assert metrics.logical_xic_request_count == 257
     assert metrics.xic_batch_count == 2
-    assert metrics.adapter_chromatogram_call_count == 2
     assert metrics.trace_point_count == 5397
 
 
@@ -582,7 +579,6 @@ def test_owner_acquisition_reads_overlapping_windows_once_with_exact_traces(
     acquired = [trace for batch in batches for trace in batch.traces]
     assert [len(batch.traces) for batch in batches] == [2, 2]
     assert runtime_metrics.logical_xic_request_count == 4
-    assert runtime_metrics.adapter_chromatogram_call_count == 2
     for item in acquired:
         exact = raw.exact_trace(item.coordinate.request)
         assert item.trace.rt.tolist() == exact.rt.tolist()
@@ -620,15 +616,11 @@ class _ScanGridRaw:
 
     def __init__(self, source: AcquisitionSourceIdentity) -> None:
         self.acquisition_source = source
-        self.raw_chromatogram_call_count = 0
 
     def extract_xic_many(
         self,
         requests: Sequence[XICRequest],
     ) -> tuple[XICTrace, ...]:
-        self.raw_chromatogram_call_count += len(
-            {self.scan_window_for_request(request) for request in requests}
-        )
         return tuple(self.exact_trace(request) for request in requests)
 
     def exact_trace(self, request: XICRequest) -> XICTrace:

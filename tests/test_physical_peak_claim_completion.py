@@ -298,13 +298,10 @@ def test_one_measured_lobe_keeps_one_direct_claim_or_one_backfill_winner(
         shifted_rt = full_rt + 8.06 - 9.8
 
         class ComparisonRaw:
-            raw_chromatogram_call_count = 0
-
             def scan_window_for_request(self, request):
                 return (101, 401)
 
             def extract_xic_many(self, requests):
-                self.raw_chromatogram_call_count += 1
                 result = []
                 for request in requests:
                     raw = full_raw.copy()

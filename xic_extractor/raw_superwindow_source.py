@@ -38,10 +38,6 @@ class RawSuperWindowSource:
         self._superwindow_span_factor = superwindow_span_factor
         self._retention_time_cache: dict[int, float] = {}
 
-    @property
-    def raw_chromatogram_call_count(self) -> int:
-        return self._source.raw_chromatogram_call_count
-
     def extract_xic_many(
         self,
         requests: Sequence[XICRequest],
