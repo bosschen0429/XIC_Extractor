@@ -685,6 +685,7 @@ def test_peer_alternate_band_cannot_replace_unquantifiable_target(
         assert control.reported_peak_area == pytest.approx(expected_area, rel=0.08)
 
 
+@pytest.mark.filterwarnings("error:invalid value encountered in divide:RuntimeWarning")
 @pytest.mark.parametrize("neutral_loss", [None, 116.0474])
 def test_many_background_regions_do_not_erase_a_clear_targeted_body(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, neutral_loss: float | None
