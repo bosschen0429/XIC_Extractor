@@ -2341,20 +2341,11 @@ def test_untargeted_curves_and_saved_values_share_one_review(
     expect(review.locator("[data-inspector-id='svg-raw'] polyline")).to_have_count(
         sample_count
     )
-    expect(review.get_by_role("button", name="峰頂置中", exact=True)).to_have_attribute(
-        "aria-pressed", "true"
-    )
+    expect(review.locator("[data-time-axis]")).to_have_count(0)
     expect(review.locator("[data-inspector-id='svg-raw'] svg")).to_contain_text(
         "距中心時間（秒）"
     )
     saved = review.locator(".curve-sample-table")
-    saved_results = saved.inner_text()
-    review.get_by_role("button", name="原始 RT", exact=True).click()
-    expect(review.locator("[data-inspector-id='svg-raw'] svg")).to_have_attribute(
-        "aria-label", "原始時間層析圖"
-    )
-    review.get_by_role("button", name="峰頂置中", exact=True).click()
-    assert saved.inner_text() == saved_results
     expect(page.locator("#xic-dialog")).to_be_hidden()
     expect(saved.locator(".curve-sample-row")).to_have_count(sample_count)
     expect(page.locator("#recorded-review")).to_be_empty()

@@ -423,6 +423,14 @@
 .xic-inspector .curve-unavailable :is(.curve-sample-focus,input) { opacity:.5;cursor:default; }
 .xic-inspector .cell-curve { color:var(--subtle); }
 .xic-inspector .curve-list-empty { padding:18px 4px;color:var(--muted);font-size:12px; }
+.xic-inspector .curve-views { display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);grid-template-rows:auto auto;gap:0 24px; }
+.xic-inspector .curve-views > section { display:grid;grid-row:span 2;grid-template-rows:subgrid;min-width:0; }
+.xic-inspector .curve-views > section:only-child { grid-column:1 / -1; }
+.xic-inspector .trajectory .same-mz-legend { align-self:end;margin-bottom:10px; }
+.xic-inspector .trajectory .svg-container { height:420px; }
+.xic-inspector .trajectory svg text { fill:var(--muted); }
+.xic-inspector .trajectory svg path { stroke:var(--border); }
+.xic-inspector [data-trajectory-sample].is-pinned .trajectory-mark { stroke-width:3.5; }
 .xic-inspector .curve-main { min-width:0; }
 .xic-inspector .curve-plot-tools { display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-height:32px;margin-bottom:10px; }
 .xic-inspector .curve-plot-tools .rt-range { margin:0; }
@@ -437,6 +445,11 @@
 .xic-inspector .curve-main .empty-state { display:flex;flex-direction:column;justify-content:center;min-height:420px; }
 .xic-inspector .curve-tooltip { position:absolute;z-index:10;display:flex;flex-direction:column;gap:3px;max-width:min(360px,calc(100% - 16px));padding:8px 11px;border:1px solid var(--border);border-radius:7px;background:var(--surface);box-shadow:0 4px 16px #0002;color:var(--muted);font-size:12px;overflow-wrap:anywhere;pointer-events:none; }
 .xic-inspector .curve-tooltip strong { color:var(--ink);font-weight:600; }
+@container (max-width:900px) {
+  .xic-inspector .curve-views { grid-template-columns:minmax(0,1fr); }
+  .xic-inspector .curve-views > section { grid-row:auto;grid-template-rows:auto auto; }
+  .xic-inspector .trajectory .svg-container { height:220px; }
+}
 @container (max-width:660px) {
   .xic-inspector .curve-group-option { max-width:180px;font-size:12px; }
   .xic-inspector .curve-sample-table tr { grid-template-columns:28px minmax(0,1fr) 64px 56px 72px; }
@@ -509,10 +522,8 @@
 .xic-inspector .same-mz { margin:14px 0 18px; }
 .xic-inspector .same-mz h3 { margin:0 0 2px;font-size:15px; }
 .xic-inspector .same-mz-legend { display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin:0 0 4px;color:var(--muted);font-size:12px; }
-.xic-inspector .same-mz-dot { display:inline-block;width:7px;height:7px;margin-left:10px;border-radius:50%;background:var(--subtle);opacity:.45; }
-.xic-inspector .same-mz-dot:first-child { margin-left:0; }
-.xic-inspector .same-mz-dot.own { background:var(--accent);opacity:1; }
-.xic-inspector .same-mz-dot.far { width:11px;height:11px;background:none;border:1.4px solid var(--warn);opacity:1; }
+.xic-inspector .same-mz-legend > span { display:inline-flex;align-items:center;gap:3px;margin-right:10px; }
+.xic-inspector .trajectory-glyph { flex:none;width:14px;height:14px; }
 .xic-inspector .same-mz-panel { margin-top:6px; }
 .xic-inspector .same-mz-panel-head { display:flex;align-items:baseline;gap:8px;font-size:13px; }
 .xic-inspector .same-mz-shift { color:var(--muted);font-variant-numeric:tabular-nums; }

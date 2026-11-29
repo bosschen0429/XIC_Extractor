@@ -105,62 +105,6 @@ def _sample_table_payload():
     }, samples + [missing]
 
 
-def test_workbench_curve_plot_uses_saved_aligned_coordinates_and_labels_raw_fallback(
-    review_page,
-):
-    page = review_page
-    payload, catalog = _sample_table_payload()
-    payload["summary"] = {"sample_rt_calibration": {"schema": "sample_rt_calibration"}}
-    for index, curve in enumerate(payload["items"][0]["curves"]):
-        shift = index + 10 if index < 7 else 0
-        curve["aligned_rts"] = [rt + shift for rt in curve["raw_rts"]]
-        for key in ("apex_rt", "bound_left_rt", "bound_right_rt"):
-            curve[f"aligned_{key}"] = curve[key] + shift
-        curve["rt_alignment_methods"] = ["loess" if index < 7 else "raw_fallback"]
-        curve["rt_alignment_label"] = (
-            "校正 RT：loess" if index < 7 else "無 RT 估計；顯示原始 RT"
-        )
-        for processed in curve["processed_curves"]:
-            processed["aligned_rts"] = [rt + shift for rt in processed["rts"]]
-    page.set_content('<div id="host"></div>')
-    _load_view_assets(page)
-    page.evaluate(
-        """({payload,catalog})=>XicInspector.mount(
-        document.getElementById('host'),payload,{mode:'curves',samples:catalog})""",
-        {"payload": payload, "catalog": catalog},
-    )
-    root = page.locator("#host")
-    chart = _control(root, "svg-raw").locator("svg")
-    root.get_by_role("button", name="校正 RT", exact=True).click()
-    expect(chart).to_have_attribute("aria-label", "對齊時間層析圖")
-    expect(root).to_contain_text(
-        "無 RT 估計，顯示原始 RT：long_shared_sample_filename_7_QC7"
-    )
-    plotted = chart.evaluate("""svg=>Object.fromEntries(
-        [...svg.querySelectorAll('polyline')].map(line=>{
-          const d=svg.dataset,x=line.points[2].x;
-          return [line.dataset.sampleId,+d.domainStart+
-            (x-Number(d.chartLeft))/Number(d.chartWidth)*
-            (Number(d.domainEnd)-Number(d.domainStart))];
-        }))""")
-    assert plotted == pytest.approx(
-        {f"sample-{i}": 11.5 + i if i < 7 else 1.5 for i in range(8)}
-    )
-    root.get_by_role("button", name="聚焦 long_shared_sample_filename_0_QC0").hover()
-    expect(root.get_by_role("tooltip")).to_contain_text("校正 RT：loess")
-    root.get_by_role("button", name="放大層析圖").click()
-    expect(_control(root, "zoom-title")).to_contain_text("對齊時間")
-    expect(_control(root, "zoom-container").locator("svg")).to_have_attribute(
-        "aria-label", "對齊時間層析圖"
-    )
-    _control(root, "zoom-close").click()
-    root.get_by_label("顯示 RT 起點").fill("11")
-    root.get_by_label("顯示 RT 終點").fill("14")
-    root.get_by_role("button", name="套用範圍").click()
-    expect(chart).to_have_attribute("data-domain-start", "11")
-    expect(chart).to_have_attribute("data-domain-end", "14")
-
-
 def test_workbench_curves_open_on_the_counted_peaks_not_the_saved_window(
     review_page,
 ):
@@ -218,14 +162,11 @@ def test_workbench_curves_open_on_the_counted_peaks_not_the_saved_window(
     assert float(chart.get_attribute("data-domain-end")) == pytest.approx(19.5)
     assert float(chart.get_attribute("data-signal-high")) < 200
     expect(chart.locator('line[data-marker="peak-center"]')).to_have_count(1)
-    root.get_by_role("button", name="原始 RT", exact=True).click()
-    apexes = chart.locator('line[data-marker="value-apex"]')
-    expect(apexes).to_have_count(2)
-    expect(apexes.first.locator("title")).to_have_text("A 計入峰頂 6.000 min")
     root.get_by_role("button", name="完整已載入範圍").click()
     chart = _control(root, "svg-raw").locator("svg")
-    expect(chart).to_have_attribute("data-domain-start", "0")
-    expect(chart).to_have_attribute("data-domain-end", "10")
+    expect(chart).not_to_have_attribute("data-domain-end", "19.5")
+    assert float(chart.get_attribute("data-domain-start")) == pytest.approx(-372)
+    assert float(chart.get_attribute("data-domain-end")) == pytest.approx(372)
 
 
 @pytest.mark.parametrize("theme", ["light", "dark"])
@@ -246,9 +187,7 @@ def test_peak_centering_preserves_full_shape_intensity_and_rt_evidence(
     )
     root = page.locator("#host")
     chart = _control(root, "svg-raw").locator("svg")
-    expect(root.get_by_role("button", name="峰頂置中", exact=True)).to_have_attribute(
-        "aria-pressed", "true"
-    )
+    expect(root.locator("[data-time-axis]")).to_have_count(0)
     expect(chart).to_contain_text("距中心時間（秒）")
 
     def coordinates():
@@ -274,7 +213,7 @@ def test_peak_centering_preserves_full_shape_intensity_and_rt_evidence(
     )
     root.get_by_role("button", name="聚焦 B", exact=True).click()
     expect(root.get_by_role("tooltip")).to_contain_text("原始 RT 7.000 min")
-    expect(root.get_by_role("tooltip")).to_contain_text("校正 RT 10.200 min")
+    expect(root.get_by_role("tooltip")).not_to_contain_text("校正")
     expect(root.get_by_role("tooltip")).to_contain_text("正式面積：4.560e+2")
     bounds = chart.locator('[data-curve-bounds][data-sample-id="B"] line')
     expect(bounds).to_have_count(2)
@@ -291,11 +230,6 @@ def test_peak_centering_preserves_full_shape_intensity_and_rt_evidence(
     root.get_by_label("顯示距中心終點（秒）").fill("100")
     root.get_by_role("button", name="套用範圍").click()
     expect(chart).to_have_attribute("data-domain-start", "-50")
-    root.get_by_role("button", name="校正 RT", exact=True).click()
-    assert [coordinates()[sid][3][0] for sid in ("A", "B")] == pytest.approx([10, 10.2])
-    root.get_by_role("button", name="原始 RT", exact=True).click()
-    assert [coordinates()[sid][3][0] for sid in ("A", "B")] == pytest.approx([5, 7])
-    root.get_by_role("button", name="峰頂置中", exact=True).click()
     root.get_by_role("button", name="完整已載入範圍").click()
     assert float(chart.get_attribute("data-domain-end")) == pytest.approx(114)
     assert page.evaluate("window.peakPayload") == payload
@@ -360,8 +294,155 @@ def test_peak_centering_does_not_invent_apexes_or_missing_tails(review_page):
         )
         == 3
     )
-    root.get_by_role("button", name="原始 RT", exact=True).click()
-    expect(chart.locator("polyline")).to_have_count(5)
+
+
+def _trajectory_payload():
+    """Four samples of one row whose calibrated apexes differ from the raw ones."""
+    payload = build_peak_comparison_payload()
+    item = payload["items"][0]
+    item["samples"][0]["support_origin"] = {"kind": "detected"}
+    item["samples"][1]["support_origin"] = {"kind": "backfilled"}
+    item["samples"] += [
+        {
+            "sample_id": "C",
+            "quantitative_value": 7,
+            "support_origin": {"kind": "detected"},
+        },
+        {
+            "sample_id": "D",
+            "quantitative_value": 8,
+            "support_origin": {"kind": "detected"},
+        },
+    ]
+    payload["samples"] += [{"id": "C", "label": "C"}, {"id": "D", "label": "D"}]
+    from copy import deepcopy
+
+    far = deepcopy(item["curves"][0])
+    far.update(sample_id="C")
+    item["curves"].append(far)
+    item["same_mz"] = {
+        "row": "F1",
+        "rows": ["F1", "F2"],
+        "points": [
+            {
+                "sample_key": sid,
+                "sample_stem": sid,
+                "feature_id": row,
+                "apex_rt_min": raw,
+                "aligned_apex_rt_min": aligned,
+                "injection_order": order,
+            }
+            for sid, row, raw, aligned, order in (
+                ("A", "F1", 5.0, 10.0, 1),
+                ("B", "F1", 7.0, 10.2, 2),
+                ("C", "F1", 5.0, 10.0, 3),
+                ("D", "F1", 6.0, 10.1, 4),
+                ("A", "F2", 9.0, 14.0, 1),
+            )
+        ],
+        "far": [{"sample_id": "C", "deviation_min": -4.2}],
+        "expanded": ["C"],
+        "typical_sample_id": None,
+        "threshold_min": 3.5,
+        "curves": {},
+    }
+    return payload
+
+
+def _trajectory_values(root):
+    return root.locator("svg[data-trajectory]").evaluate("""svg=>{
+      const d=svg.dataset,out={};
+      for(const g of svg.querySelectorAll('[data-trajectory-sample]')){
+        const c=g.querySelector('.trajectory-mark');
+        out[g.dataset.trajectorySample]=[
+          +d.orderLow+(c.cx.baseVal.value-d.chartLeft)/d.chartWidth*(d.orderHigh-d.orderLow),
+          +d.rtLow+(+d.chartTop+Number(d.chartHeight)-c.cy.baseVal.value)/d.chartHeight*(d.rtHigh-d.rtLow),
+        ];
+      }
+      return out;
+    }""")
+
+
+def test_curve_review_shows_raw_rt_trajectory_beside_the_centered_overlay(
+    review_page,
+):
+    page = review_page
+    page.set_content('<div id="host"></div>')
+    _load_view_assets(page)
+    page.evaluate(
+        "payload=>XicInspector.mount(document.getElementById('host'),payload,{mode:'curves',samples:payload.samples})",
+        _trajectory_payload(),
+    )
+    root = page.locator("#host")
+    track = root.locator("svg[data-trajectory]")
+    expect(track).to_be_visible()
+    expect(_control(root, "svg-raw").locator("svg")).to_have_attribute(
+        "aria-label", "峰頂置中層析圖"
+    )
+    expect(root.locator("[data-time-axis]")).to_have_count(0)
+    values = _trajectory_values(root)
+    assert sorted(values) == ["A", "B", "C", "D"]
+    for sid, expected in {
+        "A": (1, 5.0),
+        "B": (2, 7.0),
+        "C": (3, 5.0),
+        "D": (4, 6.0),
+    }.items():
+        assert values[sid] == pytest.approx(expected)
+    expect(track.locator('[data-same-mz-row="F2"]')).to_have_count(1)
+    expect(track.locator('[data-same-mz-far="true"]')).to_have_attribute(
+        "data-trajectory-sample", "C"
+    )
+    marks = track.locator(".trajectory-mark")
+    detect = track.locator('[data-trajectory-sample="A"] .trajectory-mark')
+    backfill = track.locator('[data-trajectory-sample="B"] .trajectory-mark')
+    assert detect.get_attribute("fill") == detect.get_attribute("stroke")
+    assert backfill.get_attribute("fill") == "var(--surface)"
+    expect(marks).to_have_count(4)
+
+    track.locator('[data-trajectory-sample="D"]').hover()
+    expect(root.get_by_role("tooltip")).to_contain_text("原始 RT 6.000 min")
+    track.locator('[data-trajectory-sample="B"]').hover()
+    expect(root.get_by_role("tooltip")).to_contain_text("原始 RT 7.000 min")
+    assert "校正" not in root.inner_text()
+
+    track.locator('[data-trajectory-sample="B"]').click()
+    expect(root.get_by_role("button", name="聚焦 B", exact=True)).to_have_attribute(
+        "aria-pressed", "true"
+    )
+    page.mouse.move(0, 0)
+    opacity = (
+        _control(root, "svg-raw")
+        .locator("polyline")
+        .evaluate_all(
+            "lines=>Object.fromEntries(lines.map(l=>[l.dataset.sampleId,l.style.opacity]))"
+        )
+    )
+    assert opacity == {"A": "0.15", "B": "1", "C": "0.15"}
+
+    root.get_by_label("在圖中顯示 A", exact=True).uncheck()
+    expect(track.locator('[data-trajectory-sample="A"]')).to_have_count(0)
+    expect(
+        _control(root, "svg-raw").locator('polyline[data-sample-id="A"]')
+    ).to_have_count(0)
+    expect(track.locator('[data-trajectory-sample="D"]')).to_have_count(1)
+
+
+def test_curve_review_without_injection_order_keeps_only_the_overlay(review_page):
+    payload = _trajectory_payload()
+    for point in payload["items"][0]["same_mz"]["points"]:
+        point["injection_order"] = None
+    page = review_page
+    page.set_content('<div id="host"></div>')
+    _load_view_assets(page)
+    page.evaluate(
+        "payload=>XicInspector.mount(document.getElementById('host'),payload,{mode:'curves',samples:payload.samples})",
+        payload,
+    )
+    root = page.locator("#host")
+    expect(_control(root, "svg-raw").locator("polyline")).to_have_count(3)
+    expect(root.locator("svg[data-trajectory]")).to_have_count(0)
+    expect(root.locator(".trajectory")).to_have_count(0)
 
 
 def test_inspector_reads_injection_order_from_final_calibration_summary(review_page):
