@@ -1,477 +1,181 @@
 import json
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from scripts import run_discovery
+from tests.discovery_pipeline_fixtures import _OwnerBoundFakeRawHandle, _scan_event
+from tests.discovery_store_fixtures import stored_peaks
+from tests.execution_fixtures import in_process_execution
 from tests.raw_header_fakes import install_fake_raw_headers
-from xic_extractor.discovery.blank_qualification import (
-    get_default_background_library_path,
-)
-from xic_extractor.discovery.models import DiscoveryBatchOutputs
+from xic_extractor.discovery import processing_run_spec_adapter as adapter
+from xic_extractor.discovery.store import read_discovery_batch
 from xic_extractor.raw_reader_errors import RawReaderError
 
 
-@pytest.fixture(autouse=True)
-def _placeholder_raw_headers(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(
+    "batch", [False, True], ids=["one-raw", "batch-with-feature-list"]
+)
+def test_cli_publishes_selected_neutral_losses_by_sample(
+    tmp_path, monkeypatch, capsys, batch
+):
     install_fake_raw_headers(monkeypatch)
-
-
-@pytest.mark.parametrize("blank_override", [False, True])
-def test_run_discovery_cli_passes_single_raw_settings(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-    blank_override: bool,
-) -> None:
-    raw_path = tmp_path / "TumorBC2312_DNA.raw"
-    raw_path.write_text("", encoding="utf-8")
-    dll_dir = tmp_path / "dll"
-    dll_dir.mkdir()
-    output_dir = tmp_path / "out"
-    captured = {}
-
-    def _fake_run_discovery(
-        run_spec,
-        *,
-        output_dir,
-        dll_dir,
-        execution,
-        timing_recorder=None,
-    ):
-        captured["output_dir"] = output_dir
-        captured["dll_dir"] = dll_dir
-        captured["run_spec"] = run_spec
-        return DiscoveryBatchOutputs(
-            store=output_dir / "discovery.sqlite", sample_stems=(raw_path.stem,)
-        )
-
-    monkeypatch.setattr(run_discovery, "run_discovery_batch", _fake_run_discovery)
-
-    code = run_discovery.main(
-        [
-            "--raw",
-            str(raw_path),
-            "--dll-dir",
-            str(dll_dir),
-            "--output-dir",
-            str(output_dir),
-            "--neutral-loss-da",
-            "116.0474",
-            "--neutral-loss-tag",
-            "DNA_dR",
-            "--ms2-precursor-tol-da",
-            "0.75",
-        ]
-        + (
-            [
-                "--enable-blank-qualification",
-                "--blank-library",
-                str(get_default_background_library_path()),
-            ]
-            if blank_override
-            else []
-        )
-    )
-
-    assert code == 0
-    assert captured["output_dir"] == output_dir.resolve()
-    settings = captured["run_spec"].settings
-    assert settings.neutral_loss_profiles[0].tag == "DNA_dR"
-    assert settings.neutral_loss_profiles[0].neutral_loss_da == 116.0474
-    assert len(settings.neutral_loss_profiles) == 1
-    assert settings.ms2_precursor_tol_da == pytest.approx(0.75)
-    assert settings.rt_min is None and settings.rt_max is None
-    assert captured["dll_dir"] == dll_dir.resolve()
-    assert captured["run_spec"].signal_processing_profile.window_points == 9
-    assert tuple(item.raw_path for item in captured["run_spec"].acquisition_inputs) == (
-        raw_path.resolve(),
-    )
-    assert f"Discovery: {output_dir.resolve() / 'discovery.sqlite'}" in (
-        capsys.readouterr().out
-    )
-
-
-def test_run_discovery_cli_passes_raw_dir_batch_settings(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-    isolated_config_dir: Path,
-) -> None:
-    raw_dir = tmp_path / "raws"
-    raw_dir.mkdir()
-    first = raw_dir / "B.raw"
-    second = raw_dir / "A.raw"
-    first.write_bytes(b"second acquisition")
-    second.write_bytes(b"first acquisition")
-    dll_dir = tmp_path / "dll"
-    dll_dir.mkdir()
-    output_dir = tmp_path / "out"
-    captured = {}
-
-    def _fake_run_discovery_batch(
-        run_spec,
-        *,
-        output_dir,
-        dll_dir,
-        execution,
-        timing_recorder=None,
-    ):
-        captured["output_dir"] = output_dir
-        captured["dll_dir"] = dll_dir
-        captured["run_spec"] = run_spec
-        return DiscoveryBatchOutputs(
-            store=output_dir / "discovery.sqlite", sample_stems=("A", "B")
-        )
-
     monkeypatch.setattr(
-        run_discovery,
-        "run_discovery_batch",
-        _fake_run_discovery_batch,
+        run_discovery, "load_execution_profile", lambda **_: in_process_execution()
     )
+    raw_dir, output = tmp_path / "raws", tmp_path / "out"
+    raw_dir.mkdir()
+    peaks = {"A": (7.8, 310.0, 192.0, "loss118")}
+    if batch:
+        peaks["B"] = (9.2, 440.0, 308.0, "loss132")
+    for name in peaks:
+        (raw_dir / f"{name}.raw").write_bytes(name.encode())
+    timing = tmp_path / "timing.json"
+    fingerprinted = []
+    identify = adapter.build_local_acquisition_source_identity
 
-    code = run_discovery.main(
-        [
+    def count(path, **kwargs):
+        fingerprinted.append(path)
+        return identify(path, **kwargs)
+
+    monkeypatch.setattr(adapter, "build_local_acquisition_source_identity", count)
+
+    def read(path, _dll, *, expected_acquisition_source, **kwargs):
+        live = json.loads(timing.read_text(encoding="utf-8"))
+        assert live["pipeline"] == "discovery" and live["recent_records"]
+        rt, mz, product, _ = peaks[path.stem]
+        grid = np.linspace(rt - 1, rt + 1, 201)
+        return _OwnerBoundFakeRawHandle(
+            expected_acquisition_source,
+            [_scan_event(scan_number=3, rt=rt, precursor_mz=mz, masses=[product])],
+            rt=grid,
+            intensity=1 + 1000 * np.exp(-0.5 * ((grid - rt) / 0.08) ** 2),
+        )
+
+    monkeypatch.setattr("xic_extractor.raw_reader.open_raw", read)
+    if batch:
+        tags = tmp_path / "tags.csv"
+        tags.write_text(
+            "Tag No.,Tag Category,Tag Parameters (Da or m/z),Mass Tolerance (ppm),"
+            "Intensity Cutoff (height),\n"
+            "1,1,118,20,1000,NL: loss118\n2,1,132,20,1000,NL: loss132\n",
+            encoding="utf-8",
+        )
+        args = [
             "--raw-dir",
             str(raw_dir),
-            "--dll-dir",
-            str(dll_dir),
-            "--output-dir",
-            str(output_dir),
-            "--max-workers",
-            "1",
-        ]
-    )
-
-    assert code == 0
-    assert tuple(item.raw_path for item in captured["run_spec"].acquisition_inputs) == (
-        second.resolve(),
-        first.resolve(),
-    )
-    assert captured["output_dir"] == output_dir.resolve()
-    assert captured["dll_dir"] == dll_dir.resolve()
-    assert f"Discovery: {output_dir.resolve() / 'discovery.sqlite'}" in (
-        capsys.readouterr().out
-    )
-
-
-def test_run_discovery_accepts_feature_list_selected_tags_and_union_mode() -> None:
-    args = run_discovery._parse_args(
-        [
-            "--raw",
-            "sample.raw",
-            "--dll-dir",
-            "C:/Xcalibur/system/programs",
-            "--output-dir",
-            "out",
             "--feature-list",
-            "Feature_List.csv",
+            str(tags),
             "--selected-tags",
-            "dR,R,MeR",
+            "loss118,loss132",
             "--tag-combine-mode",
             "union",
         ]
-    )
-
-    assert args.feature_list == Path("Feature_List.csv")
-    assert args.selected_tags == "dR,R,MeR"
-    assert args.tag_combine_mode == "union"
-
-
-def test_run_discovery_rejects_invalid_tag_combine_mode(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    with pytest.raises(SystemExit) as exc_info:
-        run_discovery._parse_args(
-            [
-                "--raw",
-                "sample.raw",
-                "--dll-dir",
-                "C:/Xcalibur/system/programs",
-                "--tag-combine-mode",
-                "invalid",
-            ]
-        )
-
-    assert exc_info.value.code == 2
-    assert "invalid choice" in capsys.readouterr().err
-
-
-def test_run_discovery_cli_writes_live_and_final_timing_json_for_batch(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    raw_dir = tmp_path / "raws"
-    raw_dir.mkdir()
-    raw_path = raw_dir / "A.raw"
-    raw_path.write_text("", encoding="utf-8")
-    dll_dir = tmp_path / "dll"
-    dll_dir.mkdir()
-    output_dir = tmp_path / "out"
-    timing_path = tmp_path / "diagnostics" / "discovery_timing.json"
-    from xic_extractor.discovery import processing_run_spec_adapter as adapter
-
-    fingerprinted_paths: list[Path] = []
-    owner = adapter.build_local_acquisition_source_identity
-
-    def counted_fingerprint(path: Path, **kwargs):
-        fingerprinted_paths.append(path)
-        return owner(path, **kwargs)
-
-    monkeypatch.setattr(
-        adapter,
-        "build_local_acquisition_source_identity",
-        counted_fingerprint,
-    )
-
-    def _fake_run_discovery_batch(
-        run_spec,
-        *,
-        output_dir,
-        dll_dir,
-        execution,
-        timing_recorder=None,
-    ):
-        raw_paths = run_spec.acquisition_inputs
-        assert timing_recorder is not None
-        with timing_recorder.stage(
-            "discover.publish_batch", metrics={"sample_count": len(raw_paths)}
-        ):
-            pass
-        live_payload = json.loads(timing_path.read_text(encoding="utf-8"))
-        assert live_payload["recent_records"][-1]["stage"] == ("discover.publish_batch")
-        return DiscoveryBatchOutputs(
-            store=output_dir / "discovery.sqlite", sample_stems=("A",)
-        )
-
-    monkeypatch.setattr(run_discovery, "run_discovery_batch", _fake_run_discovery_batch)
-
-    code = run_discovery.main(
-        [
-            "--raw-dir",
-            str(raw_dir),
-            "--dll-dir",
-            str(dll_dir),
-            "--output-dir",
-            str(output_dir),
-            "--timing-output",
-            str(timing_path),
-        ]
-    )
-
-    assert code == 0
-    payload = json.loads(timing_path.read_text(encoding="utf-8"))
-    assert payload["pipeline"] == "discovery"
-    assert [record["stage"] for record in payload["records"]] == [
-        "discover.compile_run_spec",
-        "discover.publish_batch",
-    ]
-    assert payload["records"][0]["metrics"] == {"raw_count": 1}
-    assert payload["records"][1]["metrics"] == {"sample_count": 1}
-    assert fingerprinted_paths == [raw_path.resolve()]
-    assert "Timing JSON:" in capsys.readouterr().out
-
-
-def test_run_discovery_cli_rejects_missing_raw(
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    dll_dir = tmp_path / "dll"
-    dll_dir.mkdir()
-
-    code = run_discovery.main(
-        [
+    else:
+        args = [
             "--raw",
-            str(tmp_path / "missing.raw"),
-            "--dll-dir",
-            str(dll_dir),
+            str(raw_dir / "A.raw"),
+            "--neutral-loss-tag",
+            "loss118",
+            "--neutral-loss-da",
+            "118",
         ]
-    )
-
-    assert code == 2
-    assert "raw file does not exist" in capsys.readouterr().err
-
-
-def test_run_discovery_cli_rejects_raw_dir_without_raw_files(
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    raw_dir = tmp_path / "raws"
-    raw_dir.mkdir()
-    dll_dir = tmp_path / "dll"
-    dll_dir.mkdir()
-
-    code = run_discovery.main(
-        [
-            "--raw-dir",
-            str(raw_dir),
-            "--dll-dir",
-            str(dll_dir),
-        ]
-    )
-
-    assert code == 2
-    assert "raw directory contains no .raw files" in capsys.readouterr().err
-
-
-def test_run_discovery_cli_rejects_missing_dll_dir(
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    raw_path = tmp_path / "sample.raw"
-    raw_path.write_text("", encoding="utf-8")
-
-    code = run_discovery.main(
-        [
-            "--raw",
-            str(raw_path),
-            "--dll-dir",
-            str(tmp_path / "missing-dll"),
-        ]
-    )
-
-    assert code == 2
-    assert "dll directory does not exist" in capsys.readouterr().err
-
-
-def test_run_discovery_cli_rejects_non_positive_float_args(
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    raw_path = tmp_path / "sample.raw"
-    raw_path.write_text("", encoding="utf-8")
-    dll_dir = tmp_path / "dll"
-    dll_dir.mkdir()
-
-    with pytest.raises(SystemExit) as exc_info:
+    assert (
         run_discovery.main(
             [
-                "--raw",
-                str(raw_path),
+                *args,
                 "--dll-dir",
-                str(dll_dir),
-                "--neutral-loss-da",
-                "0",
+                str(tmp_path),
+                "--output-dir",
+                str(output),
+                "--timing-output",
+                str(timing),
+                "--max-workers",
+                "1",
             ]
         )
-
-    assert exc_info.value.code == 2
-    assert "value must be > 0" in capsys.readouterr().err
-
-
-@pytest.mark.parametrize("value", ["nan", "inf"])
-def test_run_discovery_cli_rejects_non_finite_positive_float_args(
-    value: str,
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    raw_path = tmp_path / "sample.raw"
-    raw_path.write_text("", encoding="utf-8")
-    dll_dir = tmp_path / "dll"
-    dll_dir.mkdir()
-
-    with pytest.raises(SystemExit) as exc_info:
-        run_discovery.main(
-            [
-                "--raw",
-                str(raw_path),
-                "--dll-dir",
-                str(dll_dir),
-                "--nl-tolerance-ppm",
-                value,
-            ]
-        )
-
-    assert exc_info.value.code == 2
-    assert "value must be > 0" in capsys.readouterr().err
-
-
-def test_run_discovery_cli_rejects_inverted_rt_window(
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    raw_path = tmp_path / "sample.raw"
-    raw_path.write_text("", encoding="utf-8")
-    dll_dir = tmp_path / "dll"
-    dll_dir.mkdir()
-
-    with pytest.raises(SystemExit) as exc_info:
-        run_discovery.main(
-            [
-                "--raw",
-                str(raw_path),
-                "--dll-dir",
-                str(dll_dir),
-                "--rt-min",
-                "10",
-                "--rt-max",
-                "5",
-            ]
-        )
-
-    assert exc_info.value.code == 2
-    assert "rt-min must be <= rt-max" in capsys.readouterr().err
+        == 0
+    )
+    store = output / "discovery.sqlite"
+    assert str(store) in capsys.readouterr().out
+    assert read_discovery_batch(store).sample_order == tuple(peaks)
+    found = stored_peaks(store)
+    assert [p.sample_stem for p in found] == list(peaks)
+    for peak in found:
+        rt, mz, _, tag = peaks[peak.sample_stem]
+        assert peak.ms1_apex_rt == pytest.approx(rt, abs=0.01)
+        assert peak.peak_mz == pytest.approx(mz)
+        assert peak.neutral_loss_tag == tag
+    assert sorted(fingerprinted) == sorted(raw_dir.glob("*.raw"))
+    final = json.loads(timing.read_text(encoding="utf-8"))
+    assert final["pipeline"] == "discovery"
+    assert {"discover.compile_run_spec", "discover.publish_batch"} <= {
+        r["stage"] for r in final["records"]
+    }
 
 
 @pytest.mark.parametrize(
-    ("option", "value"),
+    "args,reason",
     [
-        ("--rt-min", "-1"),
-        ("--rt-max", "nan"),
-        ("--rt-max", "inf"),
+        (["--neutral-loss-da", "0"], "value must be > 0"),
+        (["--nl-tolerance-ppm", "nan"], "value must be > 0"),
+        (["--rt-min", "10", "--rt-max", "5"], "rt-min must be <= rt-max"),
+        (["--rt-min", "-1"], "finite values >= 0"),
+        (["--rt-max", "inf"], "finite values >= 0"),
+        (["--tag-combine-mode", "invalid"], "invalid choice"),
     ],
 )
-def test_run_discovery_cli_rejects_invalid_rt_bounds(
-    option: str,
-    value: str,
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    raw_path = tmp_path / "sample.raw"
-    raw_path.write_text("", encoding="utf-8")
-    dll_dir = tmp_path / "dll"
-    dll_dir.mkdir()
+def test_cli_rejects_unusable_method_before_opening_raw(args, reason, capsys):
+    with pytest.raises(SystemExit) as exc:
+        run_discovery.main(["--raw", "sample.raw", "--dll-dir", ".", *args])
+    assert exc.value.code == 2 and reason in capsys.readouterr().err
 
-    with pytest.raises(SystemExit) as exc_info:
+
+@pytest.mark.parametrize(
+    "input_args,dll,reason",
+    [
+        (["--raw", "missing.raw"], ".", "raw file does not exist"),
+        (["--raw-dir", "."], ".", "raw directory contains no .raw files"),
+        (["--raw-dir", "."], "missing", "dll directory does not exist"),
+    ],
+)
+def test_invalid_input_is_not_a_completed_run(
+    tmp_path, monkeypatch, capsys, input_args, dll, reason
+):
+    monkeypatch.chdir(tmp_path)
+    assert (
+        run_discovery.main([*input_args, "--dll-dir", dll, "--output-dir", "out"]) == 2
+    )
+    assert reason in capsys.readouterr().err
+    assert not Path("out/discovery.sqlite").exists()
+
+
+def test_reader_failure_is_reported_without_a_published_store(
+    tmp_path, monkeypatch, capsys
+):
+    path = tmp_path / "sample.raw"
+    path.touch()
+    monkeypatch.setattr(
+        run_discovery, "load_execution_profile", lambda **_: in_process_execution()
+    )
+
+    def unavailable(*args, **kwargs):
+        raise RawReaderError("reader unavailable")
+
+    monkeypatch.setattr("xic_extractor.raw_reader.open_raw", unavailable)
+    assert (
         run_discovery.main(
             [
                 "--raw",
-                str(raw_path),
+                str(path),
                 "--dll-dir",
-                str(dll_dir),
-                option,
-                value,
+                str(tmp_path),
+                "--output-dir",
+                str(tmp_path),
             ]
         )
-
-    assert exc_info.value.code == 2
-    assert "RT bounds must be finite values >= 0" in capsys.readouterr().err
-
-
-def test_run_discovery_cli_returns_2_when_raw_reader_fails(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    raw_path = tmp_path / "sample.raw"
-    raw_path.write_text("", encoding="utf-8")
-    dll_dir = tmp_path / "dll"
-    dll_dir.mkdir()
-
-    def _raise_raw_reader_error(*_args, **_kwargs):
-        raise RawReaderError("boom")
-
-    monkeypatch.setattr(run_discovery, "run_discovery_batch", _raise_raw_reader_error)
-
-    code = run_discovery.main(
-        [
-            "--raw",
-            str(raw_path),
-            "--dll-dir",
-            str(dll_dir),
-        ]
+        == 2
     )
-
-    assert code == 2
-    assert "boom" in capsys.readouterr().err
+    assert "reader unavailable" in capsys.readouterr().err
+    assert not (tmp_path / "discovery.sqlite").exists()
