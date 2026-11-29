@@ -2696,8 +2696,8 @@ def test_group_position_curves_are_labelled_and_leave_saved_empty_cell_unchanged
         "stroke-width", "1"
     )
     review.get_by_role("button", name="聚焦 S3", exact=True).hover()
-    expect(review.get_by_role("tooltip")).to_contain_text("空值樣本的檢閱曲線")
     expect(review.get_by_role("tooltip")).to_contain_text("以讀取位置")
+    expect(review.get_by_role("tooltip")).not_to_contain_text("空值樣本的檢閱曲線")
     review.get_by_role("checkbox", name="顯示 Sample 整組", exact=True).uncheck()
     expect(curves).to_have_count(1)
     expect(curves).to_have_attribute("data-sample-id", "S3")

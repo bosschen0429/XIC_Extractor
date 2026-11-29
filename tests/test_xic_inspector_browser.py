@@ -225,9 +225,7 @@ def test_peak_centering_preserves_full_shape_intensity_and_rt_evidence(
         -float(chart.get_attribute("data-domain-end"))
     )
     root.get_by_role("button", name="聚焦 B", exact=True).click()
-    expect(root.get_by_role("tooltip")).to_contain_text("原始 RT 7.000 min")
-    expect(root.get_by_role("tooltip")).not_to_contain_text("校正")
-    expect(root.get_by_role("tooltip")).to_contain_text("正式面積：4.560e+2")
+    expect(root.get_by_role("tooltip")).to_have_text("原始 RT 7.000 min")
     bounds = chart.locator('[data-curve-bounds][data-sample-id="B"] line')
     expect(bounds).to_have_count(2)
     assert bounds.evaluate_all("""lines=>lines.map(line=>{
@@ -293,7 +291,7 @@ def test_peak_centering_does_not_invent_apexes_or_missing_tails(review_page):
     }""") == pytest.approx(-6, abs=1e-4)
     root.get_by_role("button", name="聚焦 No apex", exact=True).hover()
     expect(root.get_by_role("tooltip")).to_contain_text("峰界中點置中")
-    expect(root.get_by_role("tooltip")).to_contain_text("正式面積：空值")
+    expect(root.get_by_role("tooltip")).not_to_contain_text("正式面積")
     assert missing["apex_rt"] is None
     assert (
         chart.locator('polyline[data-sample-id="B"]').evaluate(
@@ -778,7 +776,8 @@ def test_sample_table_focus_names_and_colours_stay_bound_to_each_sample(review_p
     expect(_control(root, "svg-raw").locator("polyline")).to_have_count(8)
     expect(row.locator(".curve-sample-name")).to_have_text(catalog[3]["label"])
     button.focus()
-    expect(root.get_by_role("tooltip")).to_contain_text(catalog[3]["label"])
+    expect(root.get_by_role("tooltip")).to_contain_text("原始 RT")
+    expect(root.get_by_role("tooltip")).not_to_contain_text(catalog[3]["label"])
     fourth = _control(root, "svg-raw").locator('polyline[data-sample-id="sample-4"]')
     point = fourth.evaluate("""line=>{
         const svg=line.ownerSVGElement, point=svg.createSVGPoint();

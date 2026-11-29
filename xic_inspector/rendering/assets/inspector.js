@@ -868,30 +868,33 @@
     curveUi.describedElement=null;
     curveUi.hover=null;applyCurveEmphasis();
   }
-  function showCurveTooltip(id,event,element,detail='',origin=''){
+  function showCurveTooltip(id,event,element,detail='',origin='',fromRow=false){
     const row=curveUi.model.rows.find(row=>row.id===id),tip=$('curve-tooltip');
     if(!row||!tip)return;
     const host=element.closest('dialog[open]')||$('curve-workspace');
     if(tip.parentElement!==host)host.append(tip);
     curveUi.hover=row.plotted?id:null;applyCurveEmphasis();
-    const name=document.createElement('strong'),note=document.createElement('span');
-    name.textContent=row.name;
-    note.textContent=origin||(row.available?[...new Set(row.curves.map(curveAcquisitionLabel))].join(' / '):'無曲線');
-    tip.replaceChildren(name,note);
-    const m=curveUi.model.item.same_mz,apex=m?.points.find(p=>p.sample_key===id&&p.feature_id===m.row)?.apex_rt_min;
-    if(!row.available&&finite(apex)){const evidence=document.createElement('span');evidence.textContent=`原始 RT ${timeValue(apex,'raw')}`;tip.append(evidence);}
-    if(row.available){
-      const evidence=document.createElement('span'),published=itemRows(curveUi.model.item).find(r=>r.sample_id===id)||{};
-      setHTML(evidence,[...new Set(row.curves.map(c=>`原始 RT ${finite(c.apex_rt)?timeValue(c.apex_rt,'raw'):'未記錄'}`)),`正式面積：${areaText(published)}`].join(' · '));
-      tip.append(evidence);
-      for(const text of new Set(row.curves.map(centerNote).filter(Boolean))){
-        const basis=document.createElement('span');basis.textContent=text;tip.append(basis);
-      }
+    const line=(text,className='')=>{const span=document.createElement('span');span.textContent=text;if(className)span.className=className;return span;};
+    const lines=[];
+    if(!fromRow){
+      const name=document.createElement('strong');name.textContent=row.name;
+      lines.push(name,line(origin||(row.available?[...new Set(row.curves.map(curveAcquisitionLabel))].join(' / '):'無曲線')));
     }
-    if(detail){const value=document.createElement('span');value.textContent=detail;tip.append(value);}
-    for(const entry of competition(row.result)){const text=document.createElement('span');text.className='curve-tooltip-risk';text.textContent=`${entry.peers.length?'◇ ':''}${entry.label}`;tip.append(text);}
-    tip.hidden=false;
+    const m=curveUi.model.item.same_mz,apex=m?.points.find(p=>p.sample_key===id&&p.feature_id===m.row)?.apex_rt_min;
+    if(!row.available&&finite(apex))lines.push(line(`原始 RT ${timeValue(apex,'raw')}`));
+    if(row.available){
+      const rts=[...new Set(row.curves.filter(c=>!fromRow||finite(c.apex_rt)).map(c=>`原始 RT ${finite(c.apex_rt)?timeValue(c.apex_rt,'raw'):'未記錄'}`))];
+      if(fromRow)rts.forEach(text=>lines.push(line(text)));
+      else{const evidence=document.createElement('span'),published=itemRows(curveUi.model.item).find(r=>r.sample_id===id)||{};setHTML(evidence,[...rts,`正式面積：${areaText(published)}`].join(' · '));lines.push(evidence);}
+      for(const text of new Set(row.curves.map(centerNote).filter(Boolean)))lines.push(line(text));
+    }
+    if(detail)lines.push(line(detail));
+    for(const entry of competition(row.result))lines.push(line(`${entry.peers.length?'◇ ':''}${entry.label}`,'curve-tooltip-risk'));
+    tip.replaceChildren(...lines);
     curveUi.describedElement?.removeAttribute('aria-describedby');
+    curveUi.describedElement=null;
+    tip.hidden=!lines.length;
+    if(!lines.length)return;
     curveUi.describedElement=element;element.setAttribute('aria-describedby',tip.id);
     const bounds=host.getBoundingClientRect(),anchor=element.getBoundingClientRect();
     const left=(event?.clientX??anchor.right)-bounds.left+12,top=(event?.clientY??anchor.top)-bounds.top+16;
@@ -1066,7 +1069,7 @@
     });
     root.addEventListener('pointerover',event=>{
       const row=event.target.closest('.curve-sample-row:not(.curve-unavailable)');
-      if(row)showCurveTooltip(row.dataset.sampleId,event,row.querySelector('[data-curve-focus]'));
+      if(row)showCurveTooltip(row.dataset.sampleId,event,row.querySelector('[data-curve-focus]'),'','',true);
       const point=event.target.closest('[data-trajectory-sample]');
       if(!point)return;
       const id=point.dataset.trajectorySample,m=curveUi.model.item.same_mz,p=m.points.find(p=>p.sample_key===id&&p.feature_id===m.row);
@@ -1084,7 +1087,7 @@
     });
     root.addEventListener('focusin',event=>{
       const row=event.target.closest('.curve-sample-row:not(.curve-unavailable)');
-      if(row)showCurveTooltip(row.dataset.sampleId,null,event.target);else hideCurveTooltip();
+      if(row)showCurveTooltip(row.dataset.sampleId,null,event.target,'','',true);else hideCurveTooltip();
     });
     root.addEventListener('focusout',event=>{
       const row=event.target.closest('.curve-sample-row');
