@@ -19,7 +19,6 @@ from xic_extractor.alignment.rt_drift import (
     _row_voted_shift,
     candidate_coefficients,
 )
-from xic_extractor.alignment.rt_frame import SampleRtFrame
 from xic_extractor.injection_timeline import InjectionSequence
 
 SAMPLES = tuple(f"s{i:02}" for i in range(12))
@@ -32,22 +31,6 @@ SHIFT = dict(
     )
 )
 FLAT = dict.fromkeys(SAMPLES, 0.0)
-
-
-def _frame(model: RtDriftModel) -> SampleRtFrame:
-    identity = calibration_from_knots(
-        tuple((sample, ((0.0, 0.0), (60.0, 60.0))) for sample in SAMPLES)
-    )
-    return SampleRtFrame(
-        injections=InjectionSequence(ORDERS),
-        sample_cohorts=dict.fromkeys(SAMPLES, ""),
-        sample_universe=frozenset(SAMPLES),
-    ).with_sample_calibration(identity, model)
-
-
-def _model(shift=SHIFT) -> RtDriftModel:
-    anchor = DriftAnchor("anchor", 30.0, 0, FLAT)
-    return RtDriftModel((anchor,), dict(shift), "samples")
 
 
 def test_coefficients_need_enough_members_and_regressor_spread():

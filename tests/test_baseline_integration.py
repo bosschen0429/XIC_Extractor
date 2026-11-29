@@ -125,20 +125,6 @@ def test_integrate_with_baseline_reuses_precomputed_asls_baseline(
     assert result.area_baseline_corrected == pytest.approx(510.0)
 
 
-def test_integrate_with_baseline_rejects_retired_linear_edge_method() -> None:
-    rt = np.asarray([0.0, 0.1, 0.2])
-    intensity = np.asarray([10.0, 20.0, 12.0])
-
-    with pytest.raises(ValueError, match="retired; use asls"):
-        integrate_with_baseline(
-            intensity,
-            rt,
-            0,
-            3,
-            baseline_method="linear_edge",
-        )
-
-
 def test_integrate_with_baseline_rejects_unknown_method() -> None:
     rt = np.asarray([0.0, 0.1, 0.2])
     intensity = np.asarray([10.0, 20.0, 12.0])

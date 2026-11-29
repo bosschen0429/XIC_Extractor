@@ -84,14 +84,6 @@ def test_apply_to_discovery_merges_preset_then_explicit_tuning() -> None:
     assert settings.ms2_precursor_tol_da == pytest.approx(0.75)
 
 
-def test_apply_to_alignment_returns_default_config() -> None:
-    preset = load_preset("dna_dr")
-
-    alignment_config = apply_to_alignment(preset)
-
-    assert alignment_config == AlignmentConfig()
-
-
 @pytest.mark.parametrize(
     ("field", "value", "message"),
     [
@@ -114,37 +106,6 @@ def test_apply_to_alignment_rejects_invalid_runtime_options(
     )
 
     with pytest.raises(PresetError, match=message):
-        apply_to_alignment(preset)
-
-
-@pytest.mark.parametrize(
-    "field",
-    [
-        "standard_peak_backfill",
-        "standard_peak_backfill_chunk_size",
-        "standard_peak_backfill_publication_mode",
-        "standard_peak_backfill_write_gallery",
-        "standard_peak_backfill_reuse_existing",
-        "standard_peak_backfill_min_shape_r",
-        "backfill_expansion_productization",
-        "backfill_expansion_reuse_existing_raw_overlay",
-        "backfill_expansion_reuse_existing_shift_aware",
-        "backfill_expansion_render_shift_aware_images",
-        "backfill_expansion_min_shape_r",
-    ],
-)
-def test_apply_to_alignment_rejects_retired_normal_route_fields(field: str) -> None:
-    preset = Preset(
-        name="Retired route",
-        description="Retired route",
-        tags=(PresetTag(strategy="neutral_loss", name="DNA_dR", value=116.0474),),
-        combine_mode="single",
-        discovery_overrides={},
-        alignment_overrides={field: True},
-        source="test",
-    )
-
-    with pytest.raises(PresetError, match=f"{field}.*diagnostic-only"):
         apply_to_alignment(preset)
 
 

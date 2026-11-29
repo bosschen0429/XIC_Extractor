@@ -140,8 +140,6 @@ def test_analysis_failure_and_cancel_retain_previous_published_results(
             raise ValueError("second.raw 無法讀取")
 
     monkeypatch.setattr(targeted, "TargetedRun", Run)
-    monkeypatch.setattr("xic_workbench.config_io.write_settings", lambda *a, **kw: None)
-    monkeypatch.setattr("xic_workbench.config_io.write_targets", lambda *a, **kw: None)
     workspace = create_workspace(config_dir=tmp_path)
     jobs = workspace.analysis.jobs
     with workbench_client(workspace) as request:
@@ -193,42 +191,69 @@ def test_analysis_failure_and_cancel_retain_previous_published_results(
             proceed.set()
 
 
-def test_http_analysis_configuration_roundtrip_without_qt(tmp_path):
-    workspace = create_workspace(config_dir=tmp_path / "config")
-    with workbench_client(workspace) as request:
-        status, config, _ = request("/api/config")
-        assert status == 200
-        assert config["targeted_form"]["settings"]
-        settings = config["settings"] | {
-            "data_dir": "C:/new batch",
-        }
-        targets = [
-            sample_target_rows()[0]
-            | {
-                "label": "precise",
-                "mz": "501.1234567890123",
-                "extra": "keep-me",
-                "role": "istd",
-                "istd_pair": "",
-            }
-        ]
-        assert (
-            request("/api/targeted/save", {"settings": settings, "targets": targets})[0]
-            == 200
-        )
-        _, saved, _ = request("/api/config")
-        assert saved["settings"]["data_dir"] == "C:/new batch"
-        assert saved["targets"] == targets
-        assert (
-            request("/api/targets/import", {"path": str(tmp_path / "missing.csv")})[0]
-            == 400
-        )
-        assert request("/api/config")[1]["targets"] == targets
+def test_saved_workbench_method_is_the_next_cli_run(isolated_config_dir, monkeypatch):
+    from contextlib import closing
+
+    from openpyxl import load_workbook
+
+    from scripts import run_extraction
+    from tests.targeted_cli_fixtures import TARGET, synthetic_batch
+
+    base = isolated_config_dir.parent
+    synthetic_batch(
+        base, monkeypatch, {"NewBatch": 1000}, configured_dir=base / "previous"
+    )
+    monkeypatch.setenv("USERPROFILE", str(base))
+    monkeypatch.setenv("HOME", str(base))
+    row = {
+        **TARGET,
+        "label": "Edited",
+        "mz": "258.108500000",
+        "expected_rt_min": "9.000",
+        "operator_note": "keep-me",
+        "annotation": "lot B",
+    }
+    method = {"targets": [row], "settings": {"data_dir": "~/raw", "dll_dir": "~/dll"}}
+    with workbench_client(create_workspace()) as request:
+        status, saved, _ = request("/api/targeted/save", method)
+        assert status == 200, saved
+        saved_config = request("/api/config")[1]
+        assert saved_config["targets"] == [row]
+        assert list(saved_config["targets"][0])[-2:] == ["operator_note", "annotation"]
+        assert saved_config["targeted_form"]["settings"]
+        before = (isolated_config_dir / "workspace.json").read_bytes()
+        for invalid in (
+            {
+                **method,
+                "settings": {"data_dir": "wrong batch", "dirty_matrix_mode": "true"},
+            },
+            {
+                **method,
+                "settings": {"data_dir": "wrong batch"},
+                "targets": [{**row, "mz": "not a mass"}],
+            },
+        ):
+            assert request("/api/targeted/save", invalid)[0] == 400
+            assert (isolated_config_dir / "workspace.json").read_bytes() == before
+        malformed = base / "broken.csv"
+        malformed.write_text("label,mz\nBroken\n", encoding="utf-8")
+        status, error, _ = request("/api/targets/import", {"path": str(malformed)})
+        assert status == 400 and "fewer values than columns" in str(error)
+        assert request("/api/config")[1]["targets"] == [row]
         assert (
             request("/api/preferences", {"theme": "dark", "view": "targeted"})[0] == 200
         )
-    persisted = json.loads((tmp_path / "config" / "workbench.json").read_text())
-    assert persisted == {"theme": "dark", "view": "targeted"}
+    assert json.loads((isolated_config_dir / "workbench.json").read_bytes()) == {
+        "theme": "dark",
+        "view": "targeted",
+    }
+    assert run_extraction.main(["--base-dir", str(base)]) == 0
+    (path,) = (base / "output").glob("*.xlsx")
+    with closing(load_workbook(path, read_only=True, data_only=True)) as book:
+        header, values = book["XIC Results"].values
+        result = dict(zip(header, values, strict=True))
+        assert (result["Target"], result["SampleName"]) == ("Edited", "NewBatch")
+        assert result["RT"] == pytest.approx(9.0, abs=0.004)
 
 
 def test_artifact_urls_serve_only_registered_published_files(tmp_path):

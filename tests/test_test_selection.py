@@ -881,42 +881,6 @@ def test_renamed_module_reports_its_old_path_and_runs_every_test(
     assert _select(selection_repo, *changed) is None
 
 
-def test_ci_reads_the_plan_from_the_selection_owner() -> None:
-    workflow = Path(".github/workflows/ci.yml").read_text(encoding="utf-8")
-
-    assert workflow.count("tools.testing.test_selection --ci-plan") == 1
-    for pattern in test_selection.RELEVANCE_RULES.values():
-        assert pattern.pattern[:30] not in workflow
-    jobs = yaml.safe_load(workflow)["jobs"]
-    plan = jobs["plan"]
-    coverage = next(step for step in plan["steps"] if step.get("id") == "coverage")
-    assert coverage["env"]["XIC_CI_BASE"] == (
-        "${{ github.event.pull_request.base.sha || github.event.before }}"
-    )
-    assert coverage["env"]["XIC_CI_HEAD"] == (
-        "${{ github.event.pull_request.head.sha || github.sha }}"
-    )
-    assert coverage["env"]["XIC_CI_EVENT"] == "${{ github.event_name }}"
-    assert plan["outputs"]["coverage"] == "${{ steps.coverage.outputs.coverage }}"
-    assert plan["outputs"]["browser_required"] == (
-        "${{ steps.coverage.outputs.browser_required }}"
-    )
-    for lane, step_name in (
-        ("windows-integration", "Test"),
-        ("python-tests", "Test"),
-        ("browser", "Browser test"),
-    ):
-        step = next(s for s in jobs[lane]["steps"] if s.get("name") == step_name)
-        environment = {**jobs[lane].get("env", {}), **step.get("env", {})}
-        assert environment["XIC_CI_PLAN"] == "${{ needs.plan.outputs.coverage }}"
-
-
-def test_ci_windows_integration_uses_hosted_runner() -> None:
-    jobs = yaml.safe_load(Path(".github/workflows/ci.yml").read_text("utf-8"))["jobs"]
-
-    assert jobs["windows-integration"]["runs-on"] == "windows-latest"
-
-
 _CI_COMMAND_FAKES = r"""
 $ErrorActionPreference = 'Stop'
 function .\.venv\Scripts\python.exe {

@@ -18,20 +18,6 @@ def explanation_summary(values):
     return summary
 
 
-def curve_provenance():
-    return {
-        "profile_version": None,
-        "acquisition_source_id": None,
-        "processing_attempt_id": None,
-        "selected_trace_indices": None,
-        "proposal_sources": None,
-        "method_subject_id": None,
-        "profile": None,
-        "physical_state": None,
-        "physical_reason": None,
-    }
-
-
 def run_alignment_fixture(tmp_path, monkeypatch, scenario):
     """Run a two-sample synthetic Alignment; metadata-only users load no runtime."""
     from tests.cid_nl_raw_fixture import (
@@ -113,19 +99,6 @@ def explanation_discovery_facts(completed) -> dict[str, object]:
     return {
         "precursor_mz_by_candidate": inputs.precursor_mz_by_candidate,
         "neutral_loss_by_tag": inputs.neutral_loss_by_tag,
-    }
-
-
-def plan_discovery_facts(plan) -> dict[str, object]:
-    """The same Discovery facts, from the plan's persisted Discovery tables."""
-    from tests.cid_nl_runtime_fixtures import (
-        load_plan_inputs,
-        representative_precursors,
-    )
-
-    return {
-        "precursor_mz_by_candidate": representative_precursors(load_plan_inputs(plan)),
-        "neutral_loss_by_tag": plan.context.settings.neutral_loss_by_tag,
     }
 
 

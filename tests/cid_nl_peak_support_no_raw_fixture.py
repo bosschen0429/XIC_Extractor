@@ -7,6 +7,7 @@ from tests.processing_identity_no_raw_fixture import (
     PRODUCT_MZ,
     ProcessingIdentityNoRawFixture,
 )
+from tests.untargeted_cid_nl_no_raw_fixture import UntargetedCidNlNoRawFixture
 from xic_extractor.peak_detection.cid_nl_candidate_set_relation import (
     DdaCidNlCandidateSetRelation,
 )
@@ -30,7 +31,7 @@ from xic_extractor.precursor_evidence import CidNlScan
 
 
 def cid_nl_peak(
-    fixture: ProcessingIdentityNoRawFixture,
+    fixture: ProcessingIdentityNoRawFixture | UntargetedCidNlNoRawFixture,
     sample_stem: str,
     *,
     mz: float = PRECURSOR_MZ,
@@ -80,7 +81,7 @@ def cid_nl_peak(
 
 
 def cid_nl_evidence(
-    fixture: ProcessingIdentityNoRawFixture,
+    fixture: ProcessingIdentityNoRawFixture | UntargetedCidNlNoRawFixture,
     sample_stem: str,
     *,
     scan_number: int,
@@ -103,7 +104,7 @@ def cid_nl_evidence(
 
 
 def cid_nl_unique_support(
-    fixture: ProcessingIdentityNoRawFixture,
+    fixture: ProcessingIdentityNoRawFixture | UntargetedCidNlNoRawFixture,
     sample_stem: str,
     *,
     peak: PeakObservation,
@@ -121,7 +122,7 @@ def cid_nl_unique_support(
 
 
 def cid_nl_set_relation(
-    fixture: ProcessingIdentityNoRawFixture,
+    fixture: ProcessingIdentityNoRawFixture | UntargetedCidNlNoRawFixture,
     sample_stem: str,
     *,
     evidence: CidNlEvidenceObservation,

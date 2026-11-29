@@ -19,14 +19,6 @@ from xic_extractor.presets.loader import DISCOVERY_TUNING_OVERRIDE_KEYS
 from xic_extractor.presets.serialization import save_preset
 
 
-def test_save_builtin_neutral_loss_preset_roundtrips(tmp_path: Path) -> None:
-    destination = tmp_path / "dna_dr.toml"
-
-    saved = save_preset(load_preset("dna_dr"), destination)
-
-    assert saved == load_preset(destination)
-
-
 @pytest.mark.parametrize(
     "preset_name",
     ("dna_dr", "pt_pattern", "pt_pattern_cid_nl_dr"),

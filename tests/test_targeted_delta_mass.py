@@ -9,7 +9,6 @@ from tests.targeted_delta_mass_fixtures import PatternRaw
 from xic_extractor.configuration.models import ConfigError
 from xic_extractor.configuration.target_list_files import (
     create_target_list,
-    load_target_list,
     save_target_list,
 )
 
@@ -52,21 +51,6 @@ def details(*ions, label="custom target", **settings):
             ]
         },
     }
-
-
-def test_delta_mass_round_trip_keeps_target_as_the_quantitation_ion(tmp_path):
-    method = create_target_list([target_row()], delta_mass=details())
-    path = tmp_path / "custom.xlsx"
-    save_target_list(method, path)
-    loaded = load_target_list(path)
-    assert loaded.targets == method.targets
-    assert loaded.delta_mass == method.delta_mass
-    target = loaded.targets[0]
-    condition = target.identification.delta_mass
-    assert condition.quant_position == "base"
-    assert [(ion.label, ion.offset_mz) for ion in condition.ions] == [("light", -2.0)]
-    assert target.ppm_tol == 12.0
-    assert target.neutral_loss_da is None
 
 
 def test_new_ions_are_named_by_offset_and_default_to_record_only_ratios():

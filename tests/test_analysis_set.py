@@ -8,7 +8,7 @@ from tests.analysis_set_fixtures import (
 )
 from tests.execution_fixtures import in_process_execution
 from xic_extractor import raw_reader_errors
-from xic_extractor.analysis_set import discover_raw_files, select_analysis_set
+from xic_extractor.analysis_set import select_analysis_set
 from xic_extractor.injection_timeline import (
     build_injection_timeline,
 )
@@ -324,15 +324,6 @@ def test_distinct_analyzed_injections_sharing_a_stem_are_rejected() -> None:
     roles[third.raw_path] = "sample"
     result = resolve([first, second, third], roles)
     assert [row.sample_name for row in result.sample_metadata] == ["S", "S__3", "S__2"]
-
-
-def test_discover_raw_files_is_recursive(tmp_path: Path) -> None:
-    (tmp_path / "Blank").mkdir()
-    for rel in ("S.RAW", "Blank/B.raw", "notes.txt"):
-        (tmp_path / rel).write_bytes(b"")
-    assert [
-        p.relative_to(tmp_path).as_posix() for p in discover_raw_files(tmp_path)
-    ] == ["Blank/B.raw", "S.RAW"]
 
 
 def test_unreadable_raw_stops_only_when_it_would_be_analyzed() -> None:

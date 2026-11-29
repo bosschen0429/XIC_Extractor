@@ -753,51 +753,6 @@ def test_extract_xic_returns_empty_arrays_when_chromatogram_is_empty() -> None:
     assert len(intensity) == 0
 
 
-def test_extract_xic_sets_trace_type_when_supported() -> None:
-    from xic_extractor.raw_reader import RawFileHandle
-
-    settings = SimpleNamespace(MassRanges=None, Filter=None, TraceType=None)
-    thermo = _fake_thermo(_FakeRaw())
-    thermo.trace_settings_factory = lambda: settings
-    raw = _FakeRaw(chromatogram=_FakeChromatogram([8.1], [10.0]))
-    handle = RawFileHandle(raw, thermo)
-
-    handle.extract_xic(mz=258.0, rt_min=8.0, rt_max=10.0, ppm_tol=20.0)
-
-    assert settings.TraceType == "MassRange"
-
-
-def test_extract_xic_prefers_mass_range_trace_type_constructor() -> None:
-    from xic_extractor.raw_reader import RawFileHandle
-
-    calls: list[str] = []
-
-    def _trace_settings(trace_type: str):
-        calls.append(trace_type)
-        return SimpleNamespace(MassRanges=None, Filter=None, TraceType=None)
-
-    raw = _FakeRaw(chromatogram=_FakeChromatogram([8.1], [10.0]))
-    thermo = _fake_thermo(raw)
-    thermo.trace_settings_factory = _trace_settings
-    handle = RawFileHandle(raw, thermo)
-
-    handle.extract_xic(mz=258.0, rt_min=8.0, rt_max=10.0, ppm_tol=20.0)
-
-    assert calls == ["MassRange"]
-
-
-def test_extract_xic_returns_positions_and_intensities() -> None:
-    from xic_extractor.raw_reader import RawFileHandle
-
-    raw = _FakeRaw(chromatogram=_FakeChromatogram([8.1, 8.2], [10.0, 20.0]))
-    handle = RawFileHandle(raw, _fake_thermo(raw))
-
-    rt, intensity = handle.extract_xic(mz=258.0, rt_min=8.0, rt_max=10.0, ppm_tol=20.0)
-
-    assert rt.tolist() == [8.1, 8.2]
-    assert intensity.tolist() == [10.0, 20.0]
-
-
 def test_ms1_centroid_reads_the_most_intense_centroid_in_range() -> None:
     from xic_extractor.raw_reader import RawFileHandle
 
@@ -818,71 +773,53 @@ def test_ms1_centroid_reads_the_most_intense_centroid_in_range() -> None:
     assert handle.ms1_centroid(8.1, 714.35, 714.38) is None
 
 
-def test_extract_xic_many_batches_shared_scan_window() -> None:
+def test_xic_reads_requested_ms1_mass_and_scan_windows_in_request_order() -> None:
     from xic_extractor.raw_reader import RawFileHandle
     from xic_extractor.xic_models import XICRequest
 
-    raw = _FakeRaw(
-        chromatogram=_FakeChromatogram(
-            positions=[[8.1, 8.2], [8.1, 8.2]],
-            intensities=[[10.0, 20.0], [30.0, 40.0]],
-        )
-    )
-    handle = RawFileHandle(raw, _fake_thermo(raw))
+    scans = {
+        1: (8.0, [(199.997, 10), (200.005, 900), (400.003, 20)]),
+        2: (8.1, [(200.003, 30), (399.997, 40), (400.005, 800)]),
+    }
+    reads = []
 
-    traces = handle.extract_xic_many(
-        (
-            XICRequest(mz=258.0, rt_min=8.0, rt_max=10.0, ppm_tol=20.0),
-            XICRequest(mz=259.0, rt_min=8.0, rt_max=10.0, ppm_tol=20.0),
-        )
-    )
-
-    assert len(traces) == 2
-    assert traces[0].rt.tolist() == [8.1, 8.2]
-    assert traces[0].intensity.tolist() == [10.0, 20.0]
-    assert traces[1].rt.tolist() == [8.1, 8.2]
-    assert traces[1].intensity.tolist() == [30.0, 40.0]
-    assert raw.chromatogram_calls == [((1, 2), 2)]
-    assert handle.raw_chromatogram_call_count == 1
-
-
-def test_extract_xic_many_preserves_order_for_mixed_scan_windows() -> None:
-    from xic_extractor.raw_reader import RawFileHandle
-    from xic_extractor.xic_models import XICRequest
-
-    raw = _FakeRaw(
-        chromatogram_by_window={
-            (1, 2): _FakeChromatogram([[8.1], [8.1]], [[10.0], [10.0]]),
-            (2, 2): _FakeChromatogram([[8.2]], [[20.0]]),
-        }
-    )
-    handle = RawFileHandle(raw, _fake_thermo(raw))
-
-    traces = handle.extract_xic_many(
-        (
-            XICRequest(mz=258.0, rt_min=8.0, rt_max=10.0, ppm_tol=20.0),
-            XICRequest(mz=259.0, rt_min=8.5, rt_max=10.0, ppm_tol=20.0),
-            XICRequest(mz=260.0, rt_min=8.0, rt_max=10.0, ppm_tol=20.0),
-        )
-    )
-
-    assert [trace.intensity.tolist() for trace in traces] == [[10.0], [20.0], [10.0]]
-    assert raw.chromatogram_calls == [((1, 2), 2), ((2, 2), 1)]
-    assert handle.raw_chromatogram_call_count == 2
-
-
-def test_scan_window_for_request_uses_raw_scan_numbers() -> None:
-    from xic_extractor.raw_reader import RawFileHandle
-    from xic_extractor.xic_models import XICRequest
+    def chromatograms(settings, first, last):
+        reads.append((first, last))
+        times, signals = [], []
+        for setting in settings:
+            assert (setting.TraceType, setting.Filter) == ("MassRange", "ms")
+            ((low, high),) = setting.MassRanges
+            window = [scans[i] for i in range(first, last + 1)]
+            times.append([rt for rt, _ in window])
+            signals.append(
+                [sum(h for mz, h in ions if low <= mz <= high) for _, ions in window]
+            )
+        return _FakeChromatogram(times, signals)
 
     raw = _FakeRaw()
-    handle = RawFileHandle(raw, _fake_thermo(raw))
-
-    window = handle.scan_window_for_request(
-        XICRequest(mz=258.0, rt_min=8.0, rt_max=10.0, ppm_tol=20.0)
+    raw.GetChromatogramData = chromatograms
+    thermo = _fake_thermo(raw)
+    thermo.trace_settings_factory = lambda trace_type: SimpleNamespace(
+        TraceType=trace_type
     )
+    handle = RawFileHandle(raw, thermo)
+    requests = (
+        XICRequest(mz=200, rt_min=8.0, rt_max=8.1, ppm_tol=20),
+        XICRequest(mz=400, rt_min=8.09, rt_max=8.1, ppm_tol=10),
+        XICRequest(mz=400, rt_min=8.0, rt_max=8.1, ppm_tol=10),
+    )
+    traces = handle.extract_xic_many(requests)
+    assert [(t.rt.tolist(), t.intensity.tolist()) for t in traces] == [
+        ([8.0, 8.1], [10, 30]),
+        ([8.1], [40]),
+        ([8.0, 8.1], [20, 40]),
+    ]
+    assert sorted(reads) == [(1, 2), (2, 2)]
+    assert handle.raw_chromatogram_call_count == len(reads)
 
-    assert window == (1, 2)
+    thermo.trace_settings_factory = lambda: SimpleNamespace(TraceType=None)
+    rt, intensity = handle.extract_xic(mz=200, rt_min=8.0, rt_max=8.1, ppm_tol=20)
+    assert (rt.tolist(), intensity.tolist()) == ([8.0, 8.1], [10, 30])
 
 
 def test_iter_ms2_scans_yields_parsed_scans() -> None:
@@ -1192,15 +1129,12 @@ class _FakeRaw:
         self,
         *,
         chromatogram: _FakeChromatogram | None = None,
-        chromatogram_by_window: dict[tuple[int, int], _FakeChromatogram] | None = None,
         filters: dict[int, object] | None = None,
         scans: dict[int, object] | None = None,
         scan_errors: dict[int, Exception] | None = None,
     ) -> None:
         self.disposed = False
         self.chromatogram = chromatogram or _FakeChromatogram([8.1], [10.0])
-        self.chromatogram_by_window = chromatogram_by_window or {}
-        self.chromatogram_calls: list[tuple[tuple[int, int], int]] = []
         self.filters = filters or {}
         self.scans = scans or {}
         self.scan_errors = scan_errors or {}
@@ -1220,11 +1154,7 @@ class _FakeRaw:
         return 8.0 + (scan_number - 1) * 0.1
 
     def GetChromatogramData(self, settings, start_scan, end_scan):
-        self.chromatogram_calls.append(((start_scan, end_scan), len(settings)))
-        return self.chromatogram_by_window.get(
-            (start_scan, end_scan),
-            self.chromatogram,
-        )
+        return self.chromatogram
 
     def GetFilterForScanNumber(self, scan_number: int):
         return self.filters[scan_number]

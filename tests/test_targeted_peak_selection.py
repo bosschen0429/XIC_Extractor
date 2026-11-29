@@ -75,27 +75,6 @@ def test_build_production_peak_hypotheses_maps_selected_ms2_only(tmp_path) -> No
     assert rejected_hypothesis.evidence.nl_status == ""
 
 
-def test_selected_peak_hypothesis_returns_none_without_selected_candidate(
-    tmp_path,
-) -> None:
-    hypotheses = targeted_peak_selection.build_production_peak_hypotheses(
-        config=_config(tmp_path),
-        sample_name="SampleA",
-        target=_target(),
-        peak_result=PeakDetectionResult(
-            status="PEAK_NOT_FOUND",
-            selected_candidate=None,
-            n_points=5,
-            max_smoothed=10.0,
-            n_prominent_peaks=0,
-            candidates=(),
-        ),
-    )
-
-    assert hypotheses == ()
-    assert targeted_peak_selection.selected_peak_hypothesis(hypotheses) is None
-
-
 def test_build_production_peak_hypotheses_passes_no_ms2_detection_policy(
     tmp_path,
 ) -> None:
@@ -390,35 +369,6 @@ def test_no_selected_candidate_preserves_window_and_unavailability(has_signal) -
     )
     assert evaluation.integration is None
     assert evaluation.answer.selected_segment is None
-
-
-def test_build_production_peak_hypotheses_uses_config_baseline_method(
-    tmp_path,
-) -> None:
-    candidate = _candidate(8.50)
-    rt = np.asarray([8.3, 8.5, 8.7])
-    intensity = np.asarray([10.0, 100.0, 20.0])
-    peak_result = PeakDetectionResult(
-        status="OK",
-        selected_candidate=candidate,
-        n_points=3,
-        max_smoothed=1200.0,
-        n_prominent_peaks=1,
-        candidates=(candidate,),
-    )
-
-    with pytest.raises(ValueError, match="retired; use asls"):
-        targeted_peak_selection.build_production_peak_hypotheses(
-            config=replace(
-                _config(tmp_path),
-                baseline_integration_method="linear_edge",
-            ),
-            sample_name="SampleA",
-            target=_target(),
-            peak_result=peak_result,
-            rt=rt,
-            intensity=intensity,
-        )
 
 
 def _target() -> Target:

@@ -7,7 +7,7 @@ import pytest
 
 from tests.cid_nl_assessment_fixtures import (
     _completed_receipt,
-    _truth_table_fixture,
+    cid_nl_assessment_cohort,
 )
 from tests.cid_nl_peak_support_no_raw_fixture import (
     cid_nl_evidence,
@@ -296,19 +296,18 @@ def test_inferred_evidence_rejects_unbound_or_crossed_precursor_provenance(
         )
 
 
-def test_s1_to_s5_truth_table_preserves_orthogonal_axes(tmp_path: Path) -> None:
-    fixture, assessments = _truth_table_fixture(tmp_path)
-
-    by_sample = {assessment.sample_key: assessment for assessment in assessments}
-
-    assert by_sample[fixture.sample("s1").sample_name].method_result == ("SUPPORT")
-    assert by_sample[fixture.sample("s2").sample_name].method_result == ("HOLD")
-    assert by_sample[fixture.sample("s3").sample_name].method_result == ("REJECT")
-    assert by_sample[fixture.sample("s4").sample_name].method_result == ("HOLD")
-    s5 = by_sample[fixture.sample("s5").sample_name]
-    assert s5.technical_state == "unsupported"
-    assert s5.method_result is None
-    assert all(not hasattr(assessment, "peak_hypothesis") for assessment in assessments)
+def test_cid_nl_support_needs_a_scan_on_one_peak(tmp_path):
+    _, assessments = cid_nl_assessment_cohort(tmp_path)
+    assert {
+        a.sample_key: (a.technical_state, a.method_result) for a in assessments
+    } == {
+        "direct": ("evaluated", "SUPPORT"),
+        "peak_only": ("evaluated", "HOLD"),
+        "scan_only": ("evaluated", "REJECT"),
+        "ambiguous": ("evaluated", "HOLD"),
+        "unavailable": ("unsupported", None),
+        "empty": ("evaluated", "HOLD"),
+    }
 
 
 def test_set_relation_is_order_neutral_and_never_votes_twice(tmp_path: Path) -> None:

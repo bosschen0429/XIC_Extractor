@@ -8,7 +8,7 @@ import pytest
 import xic_extractor.processing_identity as processing_identity_module
 from tests.execution_fixtures import in_process_execution
 from tests.raw_header_fakes import install_fake_raw_headers
-from xic_extractor.configuration.models import ExtractionConfig, Target
+from xic_extractor.configuration.models import ExtractionConfig
 from xic_extractor.extraction.targeted_inputs import (
     build_targeted_acquisition_sources,
     resolve_targeted_inputs,
@@ -82,21 +82,6 @@ def test_fingerprint_observer_reports_measured_calls_bytes_and_time(
         }
     ]
     assert isinstance(observations[0]["elapsed_sec"], float)
-
-
-def test_fingerprint_without_observer_skips_diagnostic_timer(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    path = _raw(tmp_path / "sample.raw", b"content")
-    monkeypatch.setattr(
-        "xic_extractor.processing_identity.perf_counter",
-        lambda: (_ for _ in ()).throw(AssertionError("timer must stay opt-in")),
-    )
-
-    fingerprint = fingerprint_file_content(path)
-
-    assert fingerprint.byte_size == len(b"content")
 
 
 def test_fingerprint_cancellation_is_checked_between_chunks(tmp_path: Path) -> None:
@@ -443,19 +428,4 @@ def _config(tmp_path: Path) -> ExtractionConfig:
         ms2_precursor_tol_da=0.5,
         nl_min_intensity_ratio=0.01,
         execution=in_process_execution(),
-    )
-
-
-def _target() -> Target:
-    return Target(
-        label="Analyte",
-        mz=250.0,
-        rt_min=1.0,
-        rt_max=2.0,
-        ppm_tol=20.0,
-        neutral_loss_da=116.0,
-        nl_ppm_warn=20.0,
-        nl_ppm_max=40.0,
-        is_istd=False,
-        istd_pair="",
     )

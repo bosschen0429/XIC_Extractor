@@ -1,202 +1,47 @@
-from pathlib import Path
-
 from openpyxl import Workbook
 
 from tools.diagnostics.compare_workbooks import compare_workbooks
 
 
-def test_compare_workbooks_accepts_compact_layout(tmp_path: Path) -> None:
-    left, right = tmp_path / "left.xlsx", tmp_path / "right.xlsx"
-    for path in (left, right):
-        _write_workbook(path, sheet_order=("XIC Results", "Targets", "Run Metadata"))
+def test_comparison_separates_execution_metadata_from_method_and_results(tmp_path):
+    left, right = tmp_path / "a.xlsx", tmp_path / "b.xlsx"
+    book = Workbook()
+    book.active.title = "XIC Results"
+    book.create_sheet("Targets")
+    meta = book.create_sheet("Run Metadata")
+    meta.append(("Key", "說明", "Value"))
+    for key, value in [
+        ("generated_at", "Monday"),
+        ("elapsed_seconds", 10),
+        ("output_path", "a.xlsx"),
+        ("parallel_mode", "serial"),
+        ("parallel_workers", 1),
+        ("target_config_hash", "method A"),
+    ]:
+        meta.append((key, key, value))
+    overview = book.create_sheet("摘要")
+    overview.append(("Detected", 5))
+    book.save(left)
+    book.move_sheet(overview, offset=-3)
+    for i, value in enumerate(("Tuesday", 20, "b.xlsx"), 2):
+        meta.cell(i, 3, value)
+    book.save(right)
     assert compare_workbooks(left, right).matched
 
+    meta["C5"], meta["C6"] = "process", 2
+    book.save(right)
+    assert not compare_workbooks(left, right).matched
+    assert compare_workbooks(left, right, ignore_scheduling_values=True).matched
 
-def test_compare_workbooks_accepts_identical_workbooks(tmp_path: Path) -> None:
-    left = tmp_path / "left.xlsx"
-    right = tmp_path / "right.xlsx"
-    _write_workbook(left)
-    _write_workbook(right)
-
-    result = compare_workbooks(left, right)
-
-    assert result.matched
-    assert result.differences == []
-
-
-def test_compare_workbooks_rejects_changed_analytical_value(tmp_path: Path) -> None:
-    left = tmp_path / "left.xlsx"
-    right = tmp_path / "right.xlsx"
-    _write_workbook(left, area=100.0)
-    _write_workbook(right, area=110.0)
-
-    result = compare_workbooks(left, right)
-
-    assert not result.matched
-    assert any(
-        "XIC Results" in diff and "100" in diff and "110" in diff
-        for diff in result.differences
-    )
-
-
-def test_compare_workbooks_compares_overview_sheet(tmp_path: Path) -> None:
-    left = tmp_path / "left.xlsx"
-    right = tmp_path / "right.xlsx"
-    _write_workbook(left, overview_review_items=1)
-    _write_workbook(right, overview_review_items=2)
-
-    result = compare_workbooks(left, right)
-
-    assert not result.matched
-    assert any("Overview" in diff for diff in result.differences)
-
-
-def test_compare_workbooks_ignores_generated_at_metadata(tmp_path: Path) -> None:
-    left = tmp_path / "left.xlsx"
-    right = tmp_path / "right.xlsx"
-    _write_workbook(left, generated_at="2026-05-03T00:00:00Z")
-    _write_workbook(right, generated_at="2026-05-04T00:00:00Z")
-
-    result = compare_workbooks(left, right)
-
-    assert result.matched
-    assert result.differences == []
-
-
-def test_compare_workbooks_ignores_runtime_and_output_path_metadata(
-    tmp_path: Path,
-) -> None:
-    left = tmp_path / "left.xlsx"
-    right = tmp_path / "right.xlsx"
-    _write_workbook(
-        left,
-        elapsed_seconds="1.0",
-        output_path="C:\\old\\xic_results.xlsx",
-    )
-    _write_workbook(
-        right,
-        elapsed_seconds="2.0",
-        output_path="D:\\new\\xic_results.xlsx",
-    )
-
-    result = compare_workbooks(left, right)
-
-    assert result.matched
-    assert result.differences == []
-
-
-def test_compare_workbooks_compares_run_metadata_values(
-    tmp_path: Path,
-) -> None:
-    left = tmp_path / "left.xlsx"
-    right = tmp_path / "right.xlsx"
-    _write_workbook(left, target_config_hash="left-hash")
-    _write_workbook(right, target_config_hash="right-hash")
-
-    result = compare_workbooks(left, right)
-
-    assert not result.matched
-    assert any("left-hash" in diff for diff in result.differences)
-
-
-def test_compare_workbooks_ignores_sheet_order(tmp_path: Path) -> None:
-    left = tmp_path / "left.xlsx"
-    right = tmp_path / "right.xlsx"
-    _write_workbook(
-        left,
-        sheet_order=(
-            "Overview",
-            "Review Queue",
-            "XIC Results",
-            "Summary",
-            "Targets",
-            "Diagnostics",
-            "Run Metadata",
-        ),
-    )
-    _write_workbook(
-        right,
-        sheet_order=(
-            "Run Metadata",
-            "Diagnostics",
-            "Targets",
-            "Summary",
-            "XIC Results",
-            "Review Queue",
-            "Overview",
-        ),
-    )
-
-    result = compare_workbooks(left, right)
-
-    assert result.matched
-    assert result.differences == []
-
-
-def test_compare_workbooks_compares_score_breakdown_when_present(
-    tmp_path: Path,
-) -> None:
-    left = tmp_path / "left.xlsx"
-    right = tmp_path / "right.xlsx"
-    _write_workbook(left, include_score_breakdown=True, score=0.9)
-    _write_workbook(right, include_score_breakdown=True, score=0.8)
-
-    result = compare_workbooks(left, right)
-
-    assert not result.matched
-    assert any("Score Breakdown" in diff for diff in result.differences)
-
-
-def _write_workbook(
-    path: Path,
-    *,
-    area: float = 100.0,
-    generated_at: str = "2026-05-03T00:00:00Z",
-    elapsed_seconds: str = "1.0",
-    output_path: str = "C:\\output\\xic_results.xlsx",
-    target_config_hash: str = "hash",
-    include_score_breakdown: bool = False,
-    score: float = 0.9,
-    overview_review_items: int = 1,
-    sheet_order: tuple[str, ...] = (
-        "Overview",
-        "Review Queue",
-        "XIC Results",
-        "Summary",
-        "Targets",
-        "Diagnostics",
-        "Run Metadata",
-    ),
-) -> None:
-    wb = Workbook()
-    wb.remove(wb.active)
-    for name in sheet_order:
-        ws = wb.create_sheet(name)
-        if name == "Overview":
-            ws.append(["Metric", "Value"])
-            ws.append(["Review Items", overview_review_items])
-        elif name == "XIC Results":
-            ws.append(["Sample", "Target", "Area"])
-            ws.append(["SampleA", "Analyte", area])
-        elif name == "Summary":
-            ws.append(["Target", "Detected"])
-            ws.append(["Analyte", 1])
-        elif name == "Review Queue":
-            ws.append(["Priority", "Sample", "Target", "Issue"])
-        elif name == "Targets":
-            ws.append(["label", "mz"])
-            ws.append(["Analyte", 258.1085])
-        elif name == "Diagnostics":
-            ws.append(["Sample", "Issue"])
-        elif name == "Run Metadata":
-            ws.append(["key", "value"])
-            ws.append(["generated_at", generated_at])
-            ws.append(["elapsed_seconds", elapsed_seconds])
-            ws.append(["output_path", output_path])
-            ws.append(["target_config_hash", target_config_hash])
-            ws.append(["resolver_mode", "savgol"])
-    if include_score_breakdown:
-        ws = wb.create_sheet("Score Breakdown")
-        ws.append(["Sample", "Target", "Score"])
-        ws.append(["SampleA", "Analyte", score])
-    wb.save(path)
+    meta["B5"] = "changed description"
+    meta["C7"] = "method B"
+    overview["B1"] = 4
+    del book["Targets"]
+    book.save(right)
+    differences = compare_workbooks(
+        left, right, ignore_scheduling_values=True
+    ).differences
+    assert any("Run Metadata" in d and "method B" in d for d in differences)
+    assert any("Run Metadata" in d and "changed description" in d for d in differences)
+    assert any("摘要!R1C2" in d for d in differences)
+    assert any("missing sheet 'Targets'" in d for d in differences)

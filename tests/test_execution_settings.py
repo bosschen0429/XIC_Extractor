@@ -1,12 +1,8 @@
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 
-from tests.execution_fixtures import in_process_execution
 from xic_extractor.configuration import execution_profile as execution_settings
-from xic_extractor.configuration.models import ExtractionConfig
 
 
 def test_canonical_profile_uses_cpu_budget_and_parallel_alignment(
@@ -49,23 +45,3 @@ def test_worker_counts_are_internal_unless_a_caller_overrides(monkeypatch):
     assert execution_settings.load_execution_profile(
         parallel_workers=3, alignment_workers=2
     ) == execution_settings.ExecutionProfile(3, 2)
-
-
-def test_extraction_config_default_factory_uses_shared_parallel_budget(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-) -> None:
-    monkeypatch.setattr(execution_settings.os, "cpu_count", lambda: 5)
-    config = ExtractionConfig(
-        data_dir=tmp_path,
-        dll_dir=tmp_path,
-        output_csv=tmp_path / "out.csv",
-        diagnostics_csv=tmp_path / "diagnostics.csv",
-        ms2_precursor_tol_da=1.6,
-        nl_min_intensity_ratio=0.01,
-        execution=in_process_execution(),
-    )
-
-    assert config.execution == execution_settings.ExecutionProfile(
-        parallel_workers=4, backend="thread"
-    )

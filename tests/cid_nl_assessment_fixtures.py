@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 from tests.cid_nl_peak_support_no_raw_fixture import (
@@ -11,8 +12,8 @@ from tests.cid_nl_peak_support_no_raw_fixture import (
     cid_nl_support_policy,
     cid_nl_unique_support,
 )
-from tests.processing_identity_no_raw_fixture import (
-    build_processing_identity_no_raw_fixture,
+from tests.untargeted_cid_nl_no_raw_fixture import (
+    build_untargeted_cid_nl_no_raw_fixture,
 )
 from xic_extractor.peak_detection.cid_nl_method_assessment import (
     CidNlEvaluationReceipt,
@@ -20,114 +21,72 @@ from xic_extractor.peak_detection.cid_nl_method_assessment import (
 )
 
 
-def _truth_table_fixture(tmp_path: Path):
-    fixture = build_processing_identity_no_raw_fixture(
-        tmp_path,
-        sample_stems=("s1", "s2", "s3", "s4", "s5"),
+def cid_nl_assessment_cohort(tmp_path: Path):
+    stems = ("direct", "peak_only", "scan_only", "ambiguous", "unavailable", "empty")
+    fixture = build_untargeted_cid_nl_no_raw_fixture(
+        tmp_path, sample_roles=dict.fromkeys(stems, "sample")
     )
+    completed = _completed_receipt()
 
-    s1_peak = cid_nl_peak(fixture, "s1")
-    s1_evidence = cid_nl_evidence(
-        fixture,
-        "s1",
-        scan_number=41,
-        scan_rt_min=8.0,
-    )
-    s1_support = cid_nl_unique_support(
-        fixture,
-        "s1",
-        peak=s1_peak,
-        evidence=s1_evidence,
-    )
-    s1 = mint_cid_nl_method_assessment(
-        sample=fixture.sample("s1"),
-        acquisition_source=fixture.source(fixture.sample("s1")),
-        target=fixture.target,
-        detector_invocation_id="gaussian15:s1",
-        evaluation_receipt=_completed_receipt(),
-        candidate_peaks=(s1_peak,),
-        evidence_refs=(s1_evidence,),
-        individual_support_refs=(s1_support,),
-    )
+    def assess(stem, *, receipt=completed, **facts):
+        sample = fixture.sample(stem)
+        return mint_cid_nl_method_assessment(
+            sample=sample,
+            acquisition_source=fixture.source(sample),
+            method_subject=fixture.method_subject,
+            detector_invocation_id=f"gaussian15:{stem}",
+            evaluation_receipt=receipt,
+            **facts,
+        )
 
-    s2_peak = cid_nl_peak(fixture, "s2")
-    s2 = mint_cid_nl_method_assessment(
-        sample=fixture.sample("s2"),
-        acquisition_source=fixture.source(fixture.sample("s2")),
-        target=fixture.target,
-        detector_invocation_id="gaussian15:s2",
-        evaluation_receipt=_completed_receipt(),
-        candidate_peaks=(s2_peak,),
-    )
-
-    s3_evidence = cid_nl_evidence(
-        fixture,
-        "s3",
-        scan_number=43,
-        scan_rt_min=8.0,
-    )
-    s3 = mint_cid_nl_method_assessment(
-        sample=fixture.sample("s3"),
-        acquisition_source=fixture.source(fixture.sample("s3")),
-        target=fixture.target,
-        detector_invocation_id="gaussian15:s3",
-        evaluation_receipt=_completed_receipt(),
-        evidence_refs=(s3_evidence,),
-    )
-
-    s4_left = cid_nl_peak(
-        fixture,
-        "s4",
-        apex_rt=7.9,
-        rt_left_min=7.8,
-        rt_right_min=8.0,
-    )
-    s4_right = cid_nl_peak(
-        fixture,
-        "s4",
-        apex_rt=8.1,
-        rt_left_min=8.0,
-        rt_right_min=8.2,
-    )
-    s4_evidence = cid_nl_evidence(
-        fixture,
-        "s4",
-        scan_number=44,
-        scan_rt_min=8.0,
-    )
-    s4_relation = cid_nl_set_relation(
-        fixture,
-        "s4",
-        evidence=s4_evidence,
-        candidate_peaks=(s4_left, s4_right),
-    )
-    s4 = mint_cid_nl_method_assessment(
-        sample=fixture.sample("s4"),
-        acquisition_source=fixture.source(fixture.sample("s4")),
-        target=fixture.target,
-        detector_invocation_id="gaussian15:s4",
-        evaluation_receipt=_completed_receipt(),
-        candidate_peaks=(s4_left, s4_right),
-        evidence_refs=(s4_evidence,),
-        set_relation_refs=(s4_relation,),
-    )
-
-    s5 = mint_cid_nl_method_assessment(
-        sample=fixture.sample("s5"),
-        acquisition_source=fixture.source(fixture.sample("s5")),
-        target=fixture.target,
-        detector_invocation_id="gaussian15:s5",
-        evaluation_receipt=CidNlEvaluationReceipt(
-            query_rt_min=7.5,
-            query_rt_max=8.6,
-            support_policy=cid_nl_support_policy(),
-            acquisition_supported=False,
-            search_completed=False,
-            reason_code="dda_not_available",
+    peak = cid_nl_peak(fixture, "direct")
+    scan = cid_nl_evidence(fixture, "direct", scan_number=41, scan_rt_min=8.0)
+    support = cid_nl_unique_support(fixture, "direct", peak=peak, evidence=scan)
+    pair = (
+        cid_nl_peak(
+            fixture, "ambiguous", apex_rt=7.9, rt_left_min=7.8, rt_right_min=8.0
         ),
-        technical_state="unsupported",
+        cid_nl_peak(
+            fixture, "ambiguous", apex_rt=8.1, rt_left_min=8.0, rt_right_min=8.2
+        ),
     )
-    return fixture, (s1, s2, s3, s4, s5)
+    between = cid_nl_evidence(fixture, "ambiguous", scan_number=44, scan_rt_min=8.0)
+    relation = cid_nl_set_relation(
+        fixture, "ambiguous", evidence=between, candidate_peaks=pair
+    )
+    assessments = (
+        assess(
+            "direct",
+            candidate_peaks=(peak,),
+            evidence_refs=(scan,),
+            individual_support_refs=(support,),
+        ),
+        assess("peak_only", candidate_peaks=(cid_nl_peak(fixture, "peak_only"),)),
+        assess(
+            "scan_only",
+            evidence_refs=(
+                cid_nl_evidence(fixture, "scan_only", scan_number=43, scan_rt_min=8.0),
+            ),
+        ),
+        assess(
+            "ambiguous",
+            candidate_peaks=pair,
+            evidence_refs=(between,),
+            set_relation_refs=(relation,),
+        ),
+        assess(
+            "unavailable",
+            receipt=replace(
+                completed,
+                acquisition_supported=False,
+                search_completed=False,
+                reason_code="dda_not_available",
+            ),
+            technical_state="unsupported",
+        ),
+        assess("empty"),
+    )
+    return fixture, assessments
 
 
 def _completed_receipt() -> CidNlEvaluationReceipt:

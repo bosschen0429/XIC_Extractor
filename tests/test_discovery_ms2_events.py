@@ -15,61 +15,6 @@ NEUTRAL_LOSS_DA = 116.0474
 RAW_FILE = Path("C:/data/TumorBC2312_DNA.raw")
 
 
-def test_observed_loss_within_tolerance_produces_discovery_seed() -> None:
-    product_mz = _product_for_loss_ppm(precursor_mz=258.1085, ppm=5.0)
-    raw = _FakeRaw(
-        [
-            _scan_event(
-                precursor_mz=258.1085,
-                masses=[product_mz],
-                intensities=[12000.0],
-                scan_number=6095,
-                rt=7.83,
-            )
-        ]
-    )
-
-    seeds = collect_strict_nl_events(
-        raw,
-        raw_file=RAW_FILE,
-        settings=_settings(nl_tolerance_ppm=10.0),
-    )
-
-    assert len(seeds) == 1
-    seed = seeds[0]
-    assert seed.raw_file == RAW_FILE
-    assert seed.sample_stem == "TumorBC2312_DNA"
-    assert seed.scan.scan_number == 6095
-    assert seed.scan.rt_min == 7.83
-    assert seed.scan.precursor_mz == 258.1085
-    assert seed.scan.product_mz == pytest.approx(product_mz)
-    assert seed.scan.product_intensity == 12000.0
-    assert seed.neutral_loss_tag == "DNA_dR"
-    assert seed.scan.configured_neutral_loss_da == NEUTRAL_LOSS_DA
-    assert seed.scan.observed_neutral_loss_da == pytest.approx(258.1085 - product_mz)
-    assert seed.scan.observed_loss_error_ppm == pytest.approx(5.0)
-
-
-def test_out_of_neutral_loss_tolerance_product_is_rejected() -> None:
-    raw = _FakeRaw(
-        [
-            _scan_event(
-                precursor_mz=258.1085,
-                masses=[_product_for_loss_ppm(precursor_mz=258.1085, ppm=30.0)],
-                intensities=[12000.0],
-            )
-        ]
-    )
-
-    seeds = collect_strict_nl_events(
-        raw,
-        raw_file=RAW_FILE,
-        settings=_settings(nl_tolerance_ppm=10.0, product_search_ppm=50.0),
-    )
-
-    assert seeds == ()
-
-
 def test_quadrature_window_accepts_forty_ppm_loss_and_rejects_outside_product() -> None:
     precursor_mz = 482.0
     product_inside = _product_for_loss_ppm(precursor_mz=precursor_mz, ppm=40.0)

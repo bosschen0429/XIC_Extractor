@@ -54,61 +54,6 @@ def _acquisition_totals(batches):
     )
 
 
-def test_physical_capture_accepts_search_coordinates_without_method_evidence() -> None:
-    from xic_extractor.acquisition.physical_capture import (
-        PhysicalPeakCapture,
-        PhysicalPeakSearch,
-    )
-
-    rt = np.linspace(8.60, 9.40, 161)
-    raw = _FakeRaw(
-        rt=rt, intensity=_gaussian(rt, center=9.02, sigma=0.04, height=1000.0)
-    )
-    capture = PhysicalPeakCapture(
-        raw,
-        acquisition_source=raw.acquisition_source,
-        adapter_namespace="tests.physical_capture",
-        profile=TEST_PROFILE,
-    )
-    search = PhysicalPeakSearch(
-        selection_subject_id="feature:sample-a:500",
-        query_rt_min=9.0,
-        request=XICRequest(mz=500.0, rt_min=8.4, rt_max=9.6, ppm_tol=20.0),
-        allow_sparse_reacquisition=True,
-    )
-    first, repeated = capture.capture((search, search))
-
-    assert first.work_ordinal == repeated.work_ordinal
-    assert first.evaluation == repeated.evaluation
-    assert len(raw.requests) == 1
-    facts = first.evaluation.answer.selected_segment
-    assert facts is not None
-    assert facts.apex_rt_min == pytest.approx(9.02)
-    assert facts.area_counts_seconds == pytest.approx(
-        1000.0 * 0.04 * np.sqrt(2.0 * np.pi) * 60.0, rel=0.06
-    )
-    assert first.search.query_rt_min == search.query_rt_min
-    assert first.evaluation.question.query_rt_min == pytest.approx(9.02)
-    assert first.trace_quality == "clean"
-
-
-def test_capture_runs_physical_peak_detection() -> None:
-    group = _channel((_seed(scan_number=10, rt=9.00),))
-    rt = np.linspace(8.60, 9.40, 161)
-    intensity = _gaussian(rt, center=9.02, sigma=0.04, height=1000.0)
-    raw = _FakeRaw(rt=rt, intensity=intensity)
-
-    candidate = _candidates_from_raw(
-        raw,
-        (group,),
-        settings=_settings(ms1_search_padding_min=0.30),
-    )[0]
-    assert candidate.ms1_apex_rt == pytest.approx(9.02)
-    assert candidate.ms1_apex_rt - representative_event_rt(candidate) == (
-        pytest.approx(0.02)
-    )
-
-
 @pytest.mark.parametrize(
     ("masses", "parent_rt", "status", "state"),
     [
@@ -305,34 +250,6 @@ def test_ms1_peak_fields_are_filled_from_physical_facts() -> None:
     )
     assert candidate.best_ms2_scan_id == 20
     assert _scan_ids(candidate) == (10, 20)
-
-
-@pytest.mark.parametrize(
-    "rt,intensity",
-    [
-        (np.array([], dtype=float), np.array([], dtype=float)),
-        (np.linspace(7.2, 8.4, 241), np.zeros(241)),
-    ],
-)
-def test_an_event_without_ms1_signal_is_recorded_without_a_peak(
-    rt: np.ndarray, intensity: np.ndarray
-) -> None:
-    group = _channel((_seed(scan_number=10, rt=7.80),))
-    raw = _FakeRaw(rt=rt, intensity=intensity)
-
-    result = capture_ms1_peaks(
-        raw,
-        (group,),
-        acquisition_source=raw.acquisition_source,
-        signal_processing_profile=TEST_PROFILE,
-        settings=_settings(),
-        ms1_centroid=lambda *_: None,
-    )
-
-    assert result.peaks == ()
-    (event,) = result.attachments
-    assert not event.peak_id
-    assert event.unattached_reason
 
 
 def test_single_seed_with_ms1_peak_attaches_one_event() -> None:

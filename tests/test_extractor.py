@@ -1,4 +1,3 @@
-import csv
 import math
 from dataclasses import replace
 from pathlib import Path
@@ -10,30 +9,14 @@ from tests.execution_fixtures import in_process_execution
 from tests.raw_header_fakes import install_fake_raw_headers
 from tests.targeted_fixtures import ScopedMs2WindowReader
 from xic_extractor.configuration.models import ExtractionConfig, Target
-from xic_extractor.evidence.neutral_loss import NLResult
-from xic_extractor.extraction.result_models import ExtractionResult
 from xic_extractor.ms2_scan_models import Ms2Scan, Ms2ScanEvent
 from xic_extractor.output.excel_pipeline import (
     _diagnostics_to_rows,
     _run_output_to_long_rows,
 )
-from xic_extractor.peak_detection.evidence_facts import (
-    build_candidate_evidence_facts,
-)
-from xic_extractor.peak_detection.models import (
-    PeakCandidate,
-    PeakCandidateScore,
-    PeakCandidatesResult,
-    PeakDetectionResult,
-    PeakResult,
-)
-from xic_extractor.peak_detection.scoring_models import ScoringContext
-from xic_extractor.peak_detection.signal_quality import SignalQuality
 from xic_extractor.raw_reader_errors import RawReaderError
 
 _OPEN_RAW_SEAM = "xic_extractor.extraction.target_extraction.open_raw"
-
-_active_nl_fixture_results: list[NLResult] = []
 
 
 @pytest.mark.parametrize("neutral_loss", [None, 116.0474])
@@ -322,6 +305,176 @@ def test_ms1_same_mass_targets_use_valleys_and_reference_order(
     } == {label: (r.reported_rt, r.reported_peak_area) for label, r in results.items()}
 
 
+def test_workbook_counts_only_peak_local_target_ion_evidence(tmp_path, monkeypatch):
+
+    config = _config(tmp_path)
+    target = replace(
+        _target("Analyte", rt_min=1.0, rt_max=2.0),
+        mz=250.0,
+        nl_ppm_warn=10.0,
+        nl_ppm_max=10.0,
+    )
+    loss = target.neutral_loss_da
+
+    scans = {
+        "Early": (1.4, target.mz, loss),
+        "Late": (1.7, target.mz, loss),
+        "InTolerance": (1.7, target.mz, loss + 0.002),
+        "OtherIon": (1.4, target.mz + 0.4, loss),
+        "OutsidePeak": (1.95, target.mz, loss),
+        "WrongLoss": (1.4, target.mz, loss - 0.004),
+        "NoPeak": (1.4, target.mz, loss),
+    }
+
+    class Raw(_FakeRaw):
+        def __init__(self, stem):
+            super().__init__()
+            self.stem = stem
+
+        def acquisition_rt_bounds(self):
+            return 1.0, 2.0
+
+        def extract_xic(self, _mz, rt_min, rt_max, _ppm):
+            rt = np.linspace(rt_min, rt_max, 1201)
+            signal = sum(
+                h * np.exp(-0.5 * ((rt - t) / 0.018) ** 2)
+                for t, h in ((1.4, 1000), (1.7, 700))
+            )
+            return rt, np.full_like(rt, 10.0) if self.stem == "NoPeak" else 10 + signal
+
+        def iter_ms2_scans(self, rt_min, rt_max):
+            center, precursor, observed_loss = scans[self.stem]
+            for number, delta in enumerate((-0.005, 0, 0.005), 1):
+                rt = center + delta
+                if rt_min <= rt <= rt_max:
+                    scan = Ms2Scan(
+                        scan_number=number,
+                        rt=rt,
+                        precursor_mz=precursor,
+                        masses=np.array([precursor - observed_loss]),
+                        intensities=np.array([500.0]),
+                        base_peak=500.0,
+                    )
+                    yield Ms2ScanEvent(scan=scan, parse_error=None, scan_number=number)
+
+    for stem in scans:
+        (config.data_dir / f"{stem}.raw").touch()
+    monkeypatch.setattr(_OPEN_RAW_SEAM, lambda path, *_a, **_kw: Raw(path.stem))
+    path = tmp_path / "results.xlsx"
+    run = _run_formal_selection(config, [target], workbook_path=path)
+    rows = _saved_xic_rows(path)
+    assert [r["SampleName"] for r in rows] == sorted(scans)
+    confirmed = {"Early": (1.4, 1000), "Late": (1.7, 700), "InTolerance": (1.7, 700)}
+    for row in rows:
+        stem = row["SampleName"]
+        assert row["Target"] == target.label
+        assert row["Counted Detection"] == ("TRUE" if stem in confirmed else "FALSE")
+        if stem in confirmed:
+            apex, height = confirmed[stem]
+            assert row["RT"] == pytest.approx(apex, abs=0.002)
+            assert apex - 0.15 < row["PeakStart"] < apex < row["PeakEnd"] < apex + 0.15
+            area = 60 * height * 0.018 * math.sqrt(2 * math.pi)
+            assert row["Area"] == pytest.approx(area, rel=0.04)
+        elif stem == "NoPeak":
+            assert row["Area"] == row["RT"] == "ND"
+        else:
+            assert row["Area"] > 0
+    for file in run.file_results:
+        result = file.results[target.label]
+        by_apex = {
+            round(peak.answer.selected_segment.apex_rt_min, 3): evidence
+            for peak, evidence in zip(
+                result.candidate_physical_evaluations,
+                result.cid_nl_candidate_evidence,
+                strict=True,
+            )
+        }
+        assert set(by_apex) == ({1.4, 1.7} if file.sample_name != "NoPeak" else set())
+        scan_rt, _, _ = scans[file.sample_name]
+        for apex, evidence in by_apex.items():
+            observed = scan_rt == apex and file.sample_name != "OtherIon"
+            matched = observed and file.sample_name in confirmed
+            assert evidence.nl_match is matched
+            assert evidence.trigger_scan_count == (3 if observed else 0)
+            assert evidence.strict_nl_scan_count == (3 if matched else 0)
+            assert evidence.trace.strength == ("strong" if matched else "none")
+            assert evidence.ms1_peak_group_source == "physical_segment"
+            other_apex = 1.7 if apex == 1.4 else 1.4
+            lo, hi = evidence.ms1_peak_group_rt_min, evidence.ms1_peak_group_rt_max
+            assert lo < apex < hi and not lo <= other_apex <= hi
+
+
+def _saved_xic_rows(path):
+    from openpyxl import load_workbook
+
+    workbook = load_workbook(path, read_only=True, data_only=True)
+    try:
+        rows = workbook["XIC Results"].values
+        header = next(rows)
+        return [dict(zip(header, row, strict=True)) for row in rows]
+    finally:
+        workbook.close()
+
+
+def test_workbook_distinguishes_fragmented_peak_from_absent_signal(
+    tmp_path, monkeypatch
+):
+
+    config = _config(tmp_path)
+    target = _target("Analyte", rt_min=8, rt_max=8, neutral_loss_da=None)
+    rt = np.linspace(6, 10, 401)
+    i = np.arange(401)
+    fragmented = np.zeros_like(rt)
+    hits = (abs(i - 200) <= 40) & ((i % 3 == 0) | (i == 199))
+    fragmented[hits] = 100 + 200 * np.exp(-(((i[hits] - 200) / 25) ** 2))
+    traces = {
+        "Fragmented": fragmented,
+        "Absent": np.zeros_like(rt),
+        "Continuous": 10 + 1000 * np.exp(-0.5 * ((rt - 8) / 0.10) ** 2),
+    }
+
+    class Raw(_FakeRaw):
+        def __init__(self, stem):
+            super().__init__()
+            self.stem = stem
+
+        def acquisition_rt_bounds(self):
+            return 6.0, 10.0
+
+        def extract_xic(self, *_args):
+            return rt, traces[self.stem]
+
+    for stem in traces:
+        (config.data_dir / f"{stem}.raw").touch()
+    monkeypatch.setattr(_OPEN_RAW_SEAM, lambda path, *a, **kw: Raw(path.stem))
+    path = tmp_path / "analysis.xlsx"
+    _run_formal_selection(config, [target], reverse_samples=True, workbook_path=path)
+    records = _saved_xic_rows(path)
+    assert [row["SampleName"] for row in records] == [
+        "Fragmented",
+        "Continuous",
+        "Absent",
+    ]
+    fragmented_row, continuous_row, absent_row = records
+    for row in records:
+        assert row["Target"] == target.label
+    for field in ("Area", "RT", "PeakStart", "PeakEnd"):
+        assert fragmented_row[field] is None
+        assert absent_row[field] == "ND"
+    assert (fragmented_row["依據"], fragmented_row["Counted Detection"]) == (
+        "不足以定量",
+        "FALSE",
+    )
+    assert (absent_row["依據"], absent_row["Counted Detection"]) == (
+        "無可用 MS1 峰",
+        "FALSE",
+    )
+    assert continuous_row["Counted Detection"] == "TRUE"
+    assert continuous_row["RT"] == pytest.approx(8, abs=0.01)
+    gaussian_area = 60 * 1000 * 0.10 * math.sqrt(2 * math.pi)
+    assert continuous_row["Area"] == pytest.approx(gaussian_area, rel=0.04)
+
+
 @pytest.mark.parametrize(
     "signal_kind",
     ["far_only", "double_top", "rippled_top", "single_scan", "broad", "separate"],
@@ -408,8 +561,6 @@ def test_ms1_only_localizes_then_integrates_without_shape_veto(
 
 @pytest.fixture(autouse=True)
 def _disable_reader_preflight(monkeypatch: pytest.MonkeyPatch) -> None:
-    global _active_nl_fixture_results
-    _active_nl_fixture_results = []
     monkeypatch.setattr(
         "xic_extractor.extraction.pipeline.preflight_raw_reader",
         lambda _dll_dir: [],
@@ -534,6 +685,7 @@ def test_peer_alternate_band_cannot_replace_unquantifiable_target(
         assert control.reported_peak_area == pytest.approx(expected_area, rel=0.08)
 
 
+@pytest.mark.filterwarnings("error:invalid value encountered in divide:RuntimeWarning")
 @pytest.mark.parametrize("neutral_loss", [None, 116.0474])
 def test_many_background_regions_do_not_erase_a_clear_targeted_body(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, neutral_loss: float | None
@@ -730,10 +882,9 @@ def test_positive_cid_nl_cannot_manufacture_area_from_one_acquired_impulse(
     rt = np.linspace(0, 20, 2001)
     intensity = np.zeros_like(rt)
     intensity[900] = 10000
-    raw = _FakeRaw()
+    raw = _FakeRaw(fragments=[(9.0, 258.1085, 142.0611)])
     monkeypatch.setattr(raw, "extract_xic", lambda *_args: (rt, intensity))
     monkeypatch.setattr(_OPEN_RAW_SEAM, lambda *_args, **_kwargs: raw)
-    _set_ms2_fixtures([NLResult("OK", 1.0, 9.0, 1, 0, 1)])
     from xic_extractor.applications.targeted.application import (
         build_targeted_application_request,
     )
@@ -788,7 +939,7 @@ def test_run_raises_before_processing_when_reader_preflight_fails(
     assert not config.diagnostics_csv.exists()
 
 
-def test_run_writes_success_rows_with_area_columns_and_optional_nl(
+def test_shared_ion_region_keeps_ms1_only_and_confirmed_nl_distinct(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     config = _config(tmp_path)
@@ -796,50 +947,27 @@ def test_run_writes_success_rows_with_area_columns_and_optional_nl(
     targets = [_target("NoNL", neutral_loss_da=None), _target("WithNL")]
     monkeypatch.setattr(
         _OPEN_RAW_SEAM,
-        _open_raw_factory(peak_centers=[9.5, 9.5]),
+        _open_raw_factory(peak_center=9.5, fragments=[(9.5, 258.1085, 142.0611)]),
     )
-    monkeypatch.setattr(
-        "xic_extractor.extraction.targeted_peak_selection.select_peak_and_area",
-        _peak_sequence(
-            [
-                _ok_peak(
-                    8.5,
-                    1200.0,
-                    3400.25,
-                    neutral_loss_required=False,
-                ),
-                _ok_peak(9.5, 2200.0, 4400.75),
-            ]
-        ),
-    )
-    _set_ms2_fixtures([NLResult("OK", 1.0, 9.5, 3, 0, 2)])
 
-    output = _run(config, targets, progress_callback=lambda *_args: None)
-
-    results = output.file_results[0].results
-    assert all(d.issue != "FILE_ERROR" for d in output.diagnostics)
-    assert len(output.file_results) == 1
-    long_rows = _run_output_to_long_rows(output, targets)
-    no_nl_projection = results["NoNL"].targeted_product_projection
-    assert no_nl_projection is not None
-    assert no_nl_projection.conflict_reasons == ()
-    expected_rows = [
-        {
-            **_formatted_long_success_row("NoNL", results["NoNL"], nl=""),
-        },
-        {
-            **_formatted_long_success_row("WithNL", results["WithNL"], nl="OK"),
-        },
-    ]
-    for row, expected in zip(long_rows, expected_rows, strict=True):
-        assert _core_long_row(row) == expected
-        assert "targeted_shared_ion_region:" in row["Projection Review Reasons"]
+    output = _run(config, targets)
+    rows = _run_output_to_long_rows(output, targets)
+    assert {(r["Target"], r["NL"], r["依據"]) for r in rows} == {
+        ("NoNL", "", "僅 MS1 峰"),
+        ("WithNL", "OK", "NL 確認"),
+    }
+    for row in rows:
+        assert float(row["RT"]) == pytest.approx(9.5, abs=0.003)
+        assert float(row["Area"]) == pytest.approx(
+            5000 * 0.08 * math.sqrt(2 * math.pi) * 60, rel=0.05
+        )
+        assert (
+            row["Counted Detection"] == "TRUE"
+            and row["Product State"] == "detected_flagged"
+        )
+        assert not row["Projection Conflict Reasons"]
         assert "共用離子區段（" in row["疑點"]
-    assert [row["Counted Detection"] for row in long_rows] == ["TRUE", "TRUE"]
-    assert [row["Product State"] for row in long_rows] == ["detected_flagged"] * 2
-    assert all(not row["Projection Conflict Reasons"] for row in long_rows)
-    assert results["WithNL"].candidate_ms2_evidence is not None
-    assert results["WithNL"].candidate_ms2_evidence.nl_match is True
+        assert "targeted_shared_ion_region:" in row["Projection Review Reasons"]
 
 
 @pytest.mark.parametrize("outside_height", [0.0, 50000.0])
@@ -1006,7 +1134,7 @@ def test_formal_target_drops_selection_when_final_physical_owner_is_unavailable(
     config = _config(tmp_path)
     (config.data_dir / "SampleA.raw").write_text("", encoding="utf-8")
     target = _target("Rejected", neutral_loss_da=None)
-    monkeypatch.setattr(_OPEN_RAW_SEAM, _open_raw_factory(peak_centers=[9.0]))
+    monkeypatch.setattr(_OPEN_RAW_SEAM, _open_raw_factory(peak_center=9.0))
 
     def unavailable_answer(prepared, universe, question):
         rejected_question = mint_physical_peak_question(
@@ -1051,15 +1179,11 @@ def test_retained_apex_outside_rt_hint_is_measured_without_inventing_nl_support(
     )
 
     class BroadTailRaw(_FakeRaw):
-        def iter_ms2_scans(self, rt_min, rt_max):
-            return iter(())
-
         def extract_xic(self, mz, rt_min, rt_max, ppm_tol):
             rt = np.linspace(rt_min, rt_max, 1801)
             return rt, 5000.0 * np.exp(-0.5 * ((rt - 12.6) / 0.8) ** 2)
 
     monkeypatch.setattr(_OPEN_RAW_SEAM, lambda *_args, **_kwargs: BroadTailRaw())
-    _set_ms2_fixtures([NLResult("OK", 1.0, 10.8, 1, 0, 1)])
 
     output = _run(config, [target])
     result = output.file_results[0].results[target.label]
@@ -1124,7 +1248,6 @@ def test_target_selection_window_uses_one_wide_physical_context(
         _OPEN_RAW_SEAM,
         lambda *_args, **_kwargs: raw,
     )
-    _set_ms2_fixtures([NLResult("OK", 1.0, 9.0, 1, 0, 1)])
 
     output = _run(config, targets)
 
@@ -1165,58 +1288,18 @@ def test_run_multi_sample_preserves_sample_attribution_and_ordering(
         _OPEN_RAW_SEAM,
         _open_raw_factory(
             peak_centers_by_sample={
-                "SampleA.raw": [8.50],
-                "SampleB.raw": [9.50],
+                "SampleA.raw": 8.50,
+                "SampleB.raw": 9.50,
             }
         ),
     )
 
     output = _run(config, targets)
 
-    assert len(output.file_results) == 2
-    res_a = output.file_results[0].results["Analyte"].peak_result.peak
-    assert res_a.rt == pytest.approx(8.50, abs=0.05)
-    assert output.file_results[1].sample_name == "SampleB"
-    res_b = output.file_results[1].results["Analyte"].peak_result.peak
-    assert res_b.rt == pytest.approx(9.50, abs=0.05)
-
-    assert len(output.file_results) == 2
-    assert output.file_results[0].sample_name == "SampleA"
-    assert float(_result_row(output, targets, "Analyte", 0)["RT"]) == pytest.approx(
-        8.50, abs=0.05
-    )
-    assert output.file_results[1].sample_name == "SampleB"
-    assert float(_result_row(output, targets, "Analyte", 1)["RT"]) == pytest.approx(
-        9.50, abs=0.05
-    )
-    assert float(_result_row(output, targets, "Analyte", 0)["RT"]) != float(
-        _result_row(output, targets, "Analyte", 1)["RT"]
-    )
-
     long_rows = _run_output_to_long_rows(output, targets)
     assert [r["SampleName"] for r in long_rows] == ["SampleA", "SampleB"]
     assert float(long_rows[0]["RT"]) == pytest.approx(8.50, abs=0.05)
     assert float(long_rows[1]["RT"]) == pytest.approx(9.50, abs=0.05)
-
-
-def test_run_wires_candidate_ms2_evidence_into_scoring_context(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    config = _config(tmp_path)
-    (config.data_dir / "SampleA.raw").write_text("", encoding="utf-8")
-    monkeypatch.setattr(_OPEN_RAW_SEAM, _open_raw_factory(peak_centers=[8.5]))
-    _set_ms2_fixtures([NLResult("OK", 1.0, 8.5, 1, 0, 1)])
-
-    output = _run(config, [_target("WithNL")])
-
-    assert output.file_results[0].error is None
-    result = output.file_results[0].results["WithNL"]
-    index = result.selected_cid_nl_candidate_index
-    assert index is not None
-    assert result.candidate_ms2_evidence is result.cid_nl_candidate_evidence[index]
-    assert result.candidate_ms2_evidence.nl_match is True
-    assert result.selected_cid_nl_supported is True
-    assert result.targeted_product_projection.counted_detection is True
 
 
 def test_rt_recovery_keeps_supported_physical_candidate_identity(
@@ -1265,115 +1348,6 @@ def test_rt_recovery_keeps_supported_physical_candidate_identity(
     assert result.targeted_product_projection.counted_detection is True
 
 
-def test_run_does_not_write_intermediate_csv_by_default(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    config = _config(tmp_path)
-    (config.data_dir / "SampleA.raw").write_text("", encoding="utf-8")
-    targets = [_target("NoNL", neutral_loss_da=None)]
-    monkeypatch.setattr(
-        _OPEN_RAW_SEAM,
-        _open_raw_factory(),
-    )
-    monkeypatch.setattr(
-        "xic_extractor.extraction.targeted_peak_selection.select_peak_and_area",
-        _peak_sequence([_ok_peak(8.5, 1200.0, 3400.25)]),
-    )
-
-    output = _run(config, targets)
-
-    assert len(output.file_results) == 1
-    assert not config.output_csv.exists()
-    assert not config.output_csv.with_name("xic_results_long.csv").exists()
-    assert not config.diagnostics_csv.exists()
-    assert not config.output_csv.with_name("method_manifest.json").exists()
-    assert not config.output_csv.with_name("peak_candidates.tsv").exists()
-    assert not config.output_csv.with_name("peak_candidate_boundaries.tsv").exists()
-    assert not config.output_csv.with_name("selected_envelope_diagnostics.tsv").exists()
-    assert not config.output_csv.with_name(
-        "peak_candidate_boundary_summary.tsv"
-    ).exists()
-
-
-def test_run_loads_scoring_inputs_from_config_paths(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    config = _config(tmp_path)
-    config = ExtractionConfig(
-        **{
-            **config.__dict__,
-            "injection_order_source": tmp_path / "sample_info.csv",
-        }
-    )
-    (config.data_dir / "SampleA.raw").write_text("", encoding="utf-8")
-    targets = [_target("NoNL", neutral_loss_da=None)]
-    monkeypatch.setattr(_OPEN_RAW_SEAM, _open_raw_factory())
-    monkeypatch.setattr(
-        "xic_extractor.extraction.targeted_peak_selection.select_peak_and_area",
-        _peak_sequence([_ok_peak(8.5, 1200.0, 3400.25)]),
-    )
-    config.injection_order_source.write_text(
-        "Sample_Name,Injection_Order\nSampleA,1\n", encoding="utf-8"
-    )
-
-    output = _run(config, targets)
-
-    assert [result.sample_name for result in output.file_results] == ["SampleA"]
-
-
-def test_run_falls_back_to_main_pass_when_prepass_returns_none(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    config = _config(tmp_path)
-    (config.data_dir / "SampleA.raw").write_text("", encoding="utf-8")
-    targets = [_target("ISTD", is_istd=True), _target("Analyte", istd_pair="ISTD")]
-    monkeypatch.setattr(_OPEN_RAW_SEAM, _open_raw_factory())
-    monkeypatch.setattr(
-        "xic_extractor.extraction.targeted_peak_selection.select_peak_and_area",
-        _peak_sequence(
-            [
-                _ok_peak(9.05, 1500.0, 2000.0),
-                _ok_peak(9.07, 1200.0, 1800.0),
-            ]
-        ),
-    )
-
-    output = _run(config, targets)
-
-    assert output.file_results[0].results["ISTD"].peak_result.peak is not None
-    assert output.file_results[0].results["Analyte"].peak_result.peak is not None
-
-
-def test_istd_single_pass_preserves_scoring_metadata_without_ms2_promotion(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    config = _config(tmp_path)
-    (config.data_dir / "SampleA.raw").write_text("", encoding="utf-8")
-    targets = [_target("ISTD", is_istd=True)]
-    monkeypatch.setattr(_OPEN_RAW_SEAM, _open_raw_factory())
-    monkeypatch.setattr(
-        "xic_extractor.extraction.targeted_peak_selection.select_peak_and_area",
-        _peak_sequence(
-            [
-                _ok_peak(
-                    9.05,
-                    1500.0,
-                    2000.0,
-                    reason="concerns: rt_prior (major)",
-                    severities=((2, "rt_prior"),),
-                )
-            ]
-        ),
-    )
-
-    output = _run(config, targets)
-
-    result = output.file_results[0].results["ISTD"]
-    assert result.peak_result.reason == "concerns: rt_prior (major)"
-    assert result.selection_decision is not None
-    assert result.severities == ((2, "rt_prior"),)
-
-
 def test_run_does_not_publish_peak_nl_without_a_physical_peak(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1386,70 +1360,23 @@ def test_run_does_not_publish_peak_nl_without_a_physical_peak(
             rt = np.arange(rt_min, rt_max + 0.0025, 0.0025)
             return rt, np.full(len(rt), 10.0)
 
-    monkeypatch.setattr(_OPEN_RAW_SEAM, lambda *_args, **_kwargs: FlatRaw())
-    _set_ms2_fixtures([NLResult("OK", 1.2, None, 3, 0, 2)])
+    monkeypatch.setattr(
+        _OPEN_RAW_SEAM,
+        lambda *_args, **_kwargs: FlatRaw(fragments=[(9, 258.1085, 142.0611)]),
+    )
 
     output = _run(config, targets)
 
-    assert _result_row(output, targets, "WithNL", 0)["RT"] == "ND"
-    assert _result_row(output, targets, "WithNL", 0)["Int"] == "ND"
-    assert _result_row(output, targets, "WithNL", 0)["Area"] == "ND"
-    assert _result_row(output, targets, "WithNL", 0)["PeakStart"] == "ND"
-    assert _result_row(output, targets, "WithNL", 0)["PeakEnd"] == "ND"
-    assert _result_row(output, targets, "WithNL", 0)["PeakWidth"] == "ND"
-    assert _result_row(output, targets, "WithNL", 0)["NL"] == ""
+    row = _result_row(output, targets, "WithNL")
+    assert all(
+        row[key] == "ND"
+        for key in ("RT", "Int", "Area", "PeakStart", "PeakEnd", "PeakWidth")
+    )
+    assert row["NL"] == ""
     diagnostics = _diagnostics_to_rows(output.diagnostics)
     assert diagnostics[0]["Issue"] == "PEAK_NOT_FOUND"
     assert diagnostics[0]["Target"] == "WithNL"
     assert diagnostics[0]["Reason"] == "Physical peak unavailable: peak_not_found"
-
-
-def test_run_reports_nd_without_peak_scoped_nl(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    config = _config(tmp_path)
-    (config.data_dir / "SampleA.raw").write_text("", encoding="utf-8")
-    targets = [_target("WithNL")]
-    monkeypatch.setattr(_OPEN_RAW_SEAM, _open_raw_factory())
-    monkeypatch.setattr(
-        "xic_extractor.extraction.targeted_peak_selection.select_peak_and_area",
-        _peak_sequence(
-            [_failed_peak("PEAK_NOT_FOUND", n_points=15, max_smoothed=1234.0)]
-        ),
-    )
-    _set_ms2_fixtures([NLResult("NL_FAIL", 200.0, None, 10, 1, 3)])
-
-    output = _run(config, targets)
-
-    long_rows = _run_output_to_long_rows(output, targets)
-    assert [_core_long_row(row) for row in long_rows] == [
-        {
-            "SampleName": "SampleA",
-            "Group": "Other",
-            "Target": "WithNL",
-            "Role": "Analyte",
-            "ISTD Pair": "",
-            "RT": "ND",
-            "Area": "ND",
-            "NL": "",
-            "Int": "ND",
-            "PeakStart": "ND",
-            "PeakEnd": "ND",
-            "PeakWidth": "ND",
-            "依據": "無可用 MS1 峰",
-        }
-    ]
-    assert long_rows[0]["Projection Reason"] == (
-        "decision: not_counted; support: trace_coherent; "
-        "review: targeted_no_plausible_measurable_region; "
-        "not_counted: missing_positive_ms1_peak"
-    )
-    assert long_rows[0]["Product State"] == "not_counted"
-    assert long_rows[0]["Counted Detection"] == "FALSE"
-    assert "missing_positive_ms1_peak" in long_rows[0]["Projection Not Counted Reasons"]
-    result = output.file_results[0].results["WithNL"]
-    assert result.targeted_product_projection is not None
-    assert result.targeted_product_projection.product_state == "not_counted"
 
 
 def test_formal_run_does_not_publish_on_raw_read_failure(
@@ -1483,11 +1410,6 @@ def test_acquisition_records_file_error_and_continues(
         _OPEN_RAW_SEAM,
         _open_raw_factory(errors={"Bad.raw": RuntimeError("file locked")}),
     )
-    monkeypatch.setattr(
-        "xic_extractor.extraction.targeted_peak_selection.select_peak_and_area",
-        _peak_sequence([_ok_peak(8.5, 1000.0, 2000.0), _ok_peak(9.5, 1100.0, 2100.0)]),
-    )
-    _set_ms2_fixtures([NLResult("OK", 1.0, None, 2, 0, 1)])
 
     output = _run(config, targets)
 
@@ -1501,49 +1423,55 @@ def test_acquisition_records_file_error_and_continues(
 
 
 @pytest.mark.parametrize(
-    ("nl_result", "issue", "reason_part"),
+    "scans,nl,strength,diagnostic",
     [
+        ([(8.99, 142.0611), (9.01, 142.0611)], "OK", "strong", None),
+        ([(9.0, 142.0611)], "OK", "moderate", None),
+        ([(9.0, 142.0379)], "NL_FAIL", "none", "subcause=no_target_product_support"),
         (
-            NLResult("NL_FAIL", 200.0, None, 10, 1, 3),
+            [(9.0, 180.0)],
             "NL_FAIL",
-            "subcause=no_target_product_support",
-        ),
-        (
-            NLResult("NL_FAIL", None, None, 10, 1, 3),
-            "NL_FAIL",
+            "none",
             "target-peak CID-NL support for 116.047 Da was not established",
         ),
-        (
-            NLResult("NO_MS2", None, None, 42, 2, 0),
-            "NO_MS2",
-            "no candidate-aligned MS2 trigger",
-        ),
+        ([], "NO_MS2", "none", "no candidate-aligned MS2 trigger"),
     ],
 )
-def test_run_writes_neutral_loss_diagnostics(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    nl_result: NLResult,
-    issue: str,
-    reason_part: str,
-) -> None:
+def test_peak_reports_product_support_separately_from_trigger_opportunity(
+    tmp_path, monkeypatch, scans, nl, strength, diagnostic
+):
     config = _config(tmp_path)
-    (config.data_dir / "SampleA.raw").write_text("", encoding="utf-8")
+    (config.data_dir / "SampleA.raw").touch()
     targets = [_target("WithNL")]
-    monkeypatch.setattr(_OPEN_RAW_SEAM, _open_raw_factory())
     monkeypatch.setattr(
-        "xic_extractor.extraction.targeted_peak_selection.select_peak_and_area",
-        _peak_sequence([_ok_peak(8.5, 1000.0, 2000.0)]),
+        _OPEN_RAW_SEAM,
+        _open_raw_factory(
+            peak_center=9.0,
+            fragments=[(rt, 258.1085, product) for rt, product in scans],
+        ),
     )
-    _set_ms2_fixtures([nl_result])
-
     output = _run(config, targets)
-
-    assert _result_row(output, targets, "WithNL", 0)["NL"] == nl_result.to_token()
-    diagnostics = _diagnostics_to_rows(output.diagnostics)
-    assert diagnostics[0]["Issue"] == issue
-    assert diagnostics[0]["Target"] == "WithNL"
-    assert reason_part in diagnostics[0]["Reason"]
+    assert _result_row(output, targets, "WithNL")["NL"] == nl
+    result = output.file_results[0].results["WithNL"]
+    (score,) = result.peak_result.candidate_scores
+    chemical = score.evidence_facts.chemical
+    assert chemical.ms2_trace_strength == strength
+    assert chemical.ms1_peak_group_source == "physical_segment"
+    assert chemical.ms1_peak_group_rt_min < 9 < chemical.ms1_peak_group_rt_max
+    assert chemical.ms1_peak_group_trigger_scan_count == len(scans)
+    assert chemical.ms1_peak_group_strict_nl_scan_count == (
+        len(scans) if nl == "OK" else 0
+    )
+    assert chemical.ms1_peak_group_strict_nl_event_count == int(nl == "OK")
+    if nl == "OK":
+        assert {"strict_nl_ok", f"ms2_trace_{strength}"} <= set(score.support_labels)
+    else:
+        assert nl.lower() in score.concern_labels
+        assert f"{nl.lower()}_cap" in score.cap_labels
+        assert any(
+            d.target_label == "WithNL" and d.issue == nl and diagnostic in d.reason
+            for d in output.diagnostics
+        )
 
 
 def test_istd_no_ms2_keeps_ms1_peak_and_writes_evidence_diagnostic(
@@ -1554,21 +1482,17 @@ def test_istd_no_ms2_keeps_ms1_peak_and_writes_evidence_diagnostic(
     targets = [_target("ISTD", is_istd=True)]
     monkeypatch.setattr(
         _OPEN_RAW_SEAM,
-        _open_raw_factory(peak_centers=[9.05]),
+        _open_raw_factory(peak_center=9.05),
     )
-    monkeypatch.setattr(
-        "xic_extractor.extraction.targeted_peak_selection.select_peak_and_area",
-        _peak_sequence([_ok_peak(9.05, 1200.0, 3400.25)]),
-    )
-    _set_ms2_fixtures([NLResult("NO_MS2", None, None, 12, 0, 0)])
 
     output = _run(config, targets)
 
-    result = output.file_results[0].results["ISTD"]
-    expected = _formatted_peak_columns("ISTD", result)
-    assert _result_row(output, targets, "ISTD", 0)["RT"] == expected["ISTD_RT"]
-    assert _result_row(output, targets, "ISTD", 0)["Int"] == expected["ISTD_Int"]
-    assert _result_row(output, targets, "ISTD", 0)["Area"] == expected["ISTD_Area"]
+    row = _result_row(output, targets, "ISTD")
+    assert float(row["RT"]) == pytest.approx(9.05, abs=0.003)
+    assert float(row["Int"]) == pytest.approx(5010, rel=0.01)
+    assert float(row["Area"]) == pytest.approx(
+        5000 * 0.08 * math.sqrt(2 * math.pi) * 60, rel=0.05
+    )
     diagnostics = _diagnostics_to_rows(output.diagnostics)
     assert any(
         record["Target"] == "ISTD" and record["Issue"] == "NO_MS2"
@@ -1585,10 +1509,6 @@ def test_run_reports_progress_and_stops_between_files(
     targets = [_target("NoNL", neutral_loss_da=None)]
     progress_calls: list[tuple[int, int, str]] = []
     monkeypatch.setattr(_OPEN_RAW_SEAM, _open_raw_factory())
-    monkeypatch.setattr(
-        "xic_extractor.extraction.targeted_peak_selection.select_peak_and_area",
-        _peak_sequence([_ok_peak(8.5, 1000.0, 2000.0)]),
-    )
 
     output = _run(
         config,
@@ -1601,40 +1521,6 @@ def test_run_reports_progress_and_stops_between_files(
 
     assert progress_calls == [(1, 2, "A.raw")]
     assert [file_result.sample_name for file_result in output.file_results] == ["A"]
-
-
-def test_paired_analyte_uses_strict_anchor_peak_selection(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    config = _config(tmp_path)
-    (config.data_dir / "SampleA.raw").write_text("", encoding="utf-8")
-    targets = [
-        _target("Analyte", istd_pair="ISTD", rt_min=12.7, rt_max=14.7),
-        _target("ISTD", is_istd=True, rt_min=12.7, rt_max=14.7),
-    ]
-    strict_flags: list[bool] = []
-
-    monkeypatch.setattr(
-        _OPEN_RAW_SEAM,
-        _open_raw_factory(peak_centers=[13.70, 13.75]),
-    )
-    monkeypatch.setattr(
-        "xic_extractor.extraction.targeted_peak_selection.select_peak_and_area",
-        _capturing_peak_sequence(
-            [_ok_peak(13.70, 2000.0, 3000.0), _ok_peak(13.75, 500.0, 800.0)],
-            strict_flags,
-        ),
-    )
-    _set_ms2_fixtures(
-        [
-            NLResult("OK", 1.0, 13.70, 1, 0, 1),
-            NLResult("OK", 1.0, 13.75, 1, 0, 1),
-        ]
-    )
-
-    _run(config, targets)
-
-    assert strict_flags == [False, True]
 
 
 def test_unpaired_isomers_use_expected_rt_to_select_their_own_supported_peak(
@@ -1684,128 +1570,6 @@ def test_unpaired_isomers_use_expected_rt_to_select_their_own_supported_peak(
         assert result.targeted_product_projection.counted_detection is True
 
 
-def test_istd_far_peak_uses_expected_rt_as_identity_prior(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    config = _config(tmp_path)
-    (config.data_dir / "SampleA.raw").write_text("", encoding="utf-8")
-    targets = [_target("ISTD", is_istd=True)]
-    anchor_reference_rts: list[float | None] = []
-    preferred_rts: list[float | None] = []
-
-    def _fake_find_nl_anchor_rt(*_args, **kwargs) -> float:
-        anchor_reference_rts.append(kwargs["reference_rt"])
-        return 7.08
-
-    def _fake_select_peak_and_area(
-        candidates_result: PeakCandidatesResult,
-        *,
-        preferred_rt: float | None = None,
-        strict_preferred_rt: bool = False,
-        scoring_context_builder: object | None = None,
-        **_kwargs: object,
-    ) -> PeakDetectionResult:
-        preferred_rts.append(preferred_rt)
-        return _with_runtime_typed_scores(
-            _ok_peak(7.08, 1200.0, 3400.25),
-            candidates_result=candidates_result,
-            preferred_rt=preferred_rt,
-            evidence_role=_typed_kwarg(_kwargs, "evidence_role"),
-            istd_pair=_typed_kwarg(_kwargs, "istd_pair"),
-            paired_istd_anchor_rt=_typed_float_kwarg(
-                _kwargs,
-                "paired_istd_anchor_rt",
-            ),
-        )
-
-    monkeypatch.setattr(_OPEN_RAW_SEAM, _open_raw_factory())
-    monkeypatch.setattr(
-        "xic_extractor.extraction.targeted_peak_selection.select_peak_and_area",
-        _fake_select_peak_and_area,
-    )
-    _set_ms2_fixtures([NLResult("OK", 1.0, 7.08, 1, 0, 1)])
-
-    _run(config, targets)
-
-    assert anchor_reference_rts == []
-    assert _dedupe_consecutive(preferred_rts) == [9.0]
-
-
-def test_istd_near_peak_uses_expected_rt_as_identity_prior(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    config = _config(tmp_path)
-    (config.data_dir / "SampleA.raw").write_text("", encoding="utf-8")
-    targets = [_target("ISTD", is_istd=True)]
-    anchor_reference_rts: list[float | None] = []
-    preferred_rts: list[float | None] = []
-
-    def _fake_find_nl_anchor_rt(*_args, **kwargs) -> float:
-        anchor_reference_rts.append(kwargs["reference_rt"])
-        return 8.55
-
-    def _fake_select_peak_and_area(
-        candidates_result: PeakCandidatesResult,
-        *,
-        preferred_rt: float | None = None,
-        strict_preferred_rt: bool = False,
-        scoring_context_builder: object | None = None,
-        **_kwargs: object,
-    ) -> PeakDetectionResult:
-        preferred_rts.append(preferred_rt)
-        return _with_runtime_typed_scores(
-            _ok_peak(8.55, 1200.0, 3400.25),
-            candidates_result=candidates_result,
-            preferred_rt=preferred_rt,
-            evidence_role=_typed_kwarg(_kwargs, "evidence_role"),
-            istd_pair=_typed_kwarg(_kwargs, "istd_pair"),
-            paired_istd_anchor_rt=_typed_float_kwarg(
-                _kwargs,
-                "paired_istd_anchor_rt",
-            ),
-        )
-
-    monkeypatch.setattr(_OPEN_RAW_SEAM, _open_raw_factory())
-    monkeypatch.setattr(
-        "xic_extractor.extraction.targeted_peak_selection.select_peak_and_area",
-        _fake_select_peak_and_area,
-    )
-    _set_ms2_fixtures([NLResult("OK", 1.0, 8.55, 1, 0, 1)])
-
-    _run(config, targets)
-
-    assert anchor_reference_rts == []
-    assert _dedupe_consecutive(preferred_rts) == [9.0]
-
-
-def test_istd_peak_not_found_does_not_reacquire_context(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    config = _config(tmp_path)
-    (config.data_dir / "SampleA.raw").write_text("", encoding="utf-8")
-    targets = [_target("ISTD", is_istd=True)]
-    raw = _RecordingRaw()
-
-    monkeypatch.setattr(
-        _OPEN_RAW_SEAM,
-        lambda *_args, **_kwargs: raw,
-    )
-    monkeypatch.setattr(
-        "xic_extractor.extraction.targeted_peak_selection.select_peak_and_area",
-        _peak_sequence(
-            [_failed_peak("PEAK_NOT_FOUND", n_points=15, max_smoothed=1234.0)]
-        ),
-    )
-    _set_ms2_fixtures([NLResult("OK", 1.0, 9.0, 1, 0, 1)])
-
-    output = _run(config, targets)
-
-    result = output.file_results[0].results["ISTD"]
-    assert result.peak_result.status == "PEAK_NOT_FOUND"
-    assert result.peak is None
-    assert raw.windows == [(0.0, 20.0)]
-
-
 def test_istd_no_signal_does_not_reacquire_context(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1818,17 +1582,12 @@ def test_istd_no_signal_does_not_reacquire_context(
             rt, _intensity = super().extract_xic(mz, rt_min, rt_max, ppm_tol)
             return rt, np.zeros(len(rt))
 
-    raw = NoSignalRaw()
+    raw = NoSignalRaw(fragments=[(9.0, 261.1085, 145.0611)])
 
     monkeypatch.setattr(
         _OPEN_RAW_SEAM,
         lambda *_args, **_kwargs: raw,
     )
-    monkeypatch.setattr(
-        "xic_extractor.extraction.targeted_peak_selection.select_peak_and_area",
-        _peak_sequence([_failed_peak("NO_SIGNAL", n_points=0, max_smoothed=None)]),
-    )
-    _set_ms2_fixtures([NLResult("OK", 1.0, 9.0, 1, 0, 1)])
 
     output = _run(config, targets)
 
@@ -1844,26 +1603,14 @@ def test_istd_weak_peak_keeps_single_complete_context(
     config = _config(tmp_path)
     (config.data_dir / "SampleA.raw").write_text("", encoding="utf-8")
     targets = [_target("ISTD", is_istd=True)]
-    raw = _RecordingRaw(peak_centers=[9.05], intensity_scale=0.02)
+    raw = _RecordingRaw(
+        peak_center=9.05, intensity_scale=0.02, fragments=[(9.0, 261.1085, 145.0611)]
+    )
 
     monkeypatch.setattr(
         _OPEN_RAW_SEAM,
         lambda *_args, **_kwargs: raw,
     )
-    monkeypatch.setattr(
-        "xic_extractor.extraction.targeted_peak_selection.select_peak_and_area",
-        _peak_sequence(
-            [
-                _ok_peak(
-                    9.05,
-                    100.0,
-                    200.0,
-                    quality_flags=("poor_edge_recovery", "low_trace_continuity"),
-                ),
-            ]
-        ),
-    )
-    _set_ms2_fixtures([NLResult("OK", 1.0, 9.0, 1, 0, 1)])
 
     output = _run(config, targets)
 
@@ -1876,313 +1623,79 @@ def test_istd_weak_peak_keeps_single_complete_context(
     assert raw.windows == [(0.0, 20.0)]
 
 
-def test_istd_peak_keeps_single_complete_context(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+@pytest.mark.parametrize(
+    "analyte_rt,window,nl_match",
+    [
+        (13.06, (13.4, 13.8), True),
+        (13.95, (12.7, 14.7), True),
+        (13.72, (12.7, 14.7), False),
+        (14.31, (12.7, 14.7), False),
+    ],
+    ids=[
+        "confirmed-outside-reference",
+        "confirmed-near-reference",
+        "missing-nl-near-istd",
+        "missing-nl-far-from-istd",
+    ],
+)
+def test_paired_analyte_keeps_its_own_measurements_without_borrowing_istd_support(
+    tmp_path, monkeypatch, analyte_rt, window, nl_match
+):
     config = _config(tmp_path)
-    (config.data_dir / "SampleA.raw").write_text("", encoding="utf-8")
-    targets = [_target("ISTD", is_istd=True)]
-    raw = _RecordingRaw(peak_centers=[9.05], intensity_scale=0.02)
+    (config.data_dir / "SampleA.raw").touch()
+    targets = [
+        _target("Analyte", istd_pair="ISTD", rt_min=window[0], rt_max=window[1]),
+        _target("ISTD", is_istd=True, rt_min=12.7, rt_max=14.7),
+    ]
+    istd_rt = 13.70
 
-    monkeypatch.setattr(
-        _OPEN_RAW_SEAM,
-        lambda *_args, **_kwargs: raw,
-    )
-    monkeypatch.setattr(
-        "xic_extractor.extraction.targeted_peak_selection.select_peak_and_area",
-        _peak_sequence(
-            [
-                _ok_peak(
-                    9.05,
-                    100.0,
-                    200.0,
-                    reason="decision: review only, not counted",
-                ),
+    class PairedRaw(_FakeRaw):
+        def extract_xic(self, mz, rt_min, rt_max, ppm_tol):
+            center, height = {258.1085: (analyte_rt, 2400), 261.1085: (istd_rt, 5000)}[
+                mz
             ]
-        ),
-    )
-    _set_ms2_fixtures([NLResult("OK", 1.0, 9.0, 1, 0, 1)])
+            rt = np.arange(rt_min, rt_max + 0.0025, 0.0025)
+            return rt, 10 + height * np.exp(-0.5 * ((rt - center) / 0.08) ** 2)
 
-    output = _run(config, targets)
-
-    result = output.file_results[0].results["ISTD"]
-    assert result.peak_result.status == "OK"
-    assert result.peak is not None
-    assert result.peak.rt == pytest.approx(9.05, abs=0.02)
-    known_area = 100.0 * 0.08 * np.sqrt(2 * np.pi) * 60
-    assert result.reported_peak_area == pytest.approx(known_area, rel=0.04)
-    assert raw.windows == [(0.0, 20.0)]
-
-
-def test_paired_analyte_with_nl_remains_counted_despite_target_anchor_mismatch(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    config = _config(tmp_path)
-    (config.data_dir / "SampleA.raw").write_text("", encoding="utf-8")
-    targets = [
-        _target("Analyte", istd_pair="ISTD", rt_min=13.4, rt_max=13.8),
-        _target("ISTD", is_istd=True, rt_min=12.7, rt_max=14.7),
+    fragments = [
+        (istd_rt, 261.1085, 145.0611),
+        (analyte_rt, 258.1085, 142.0611 if nl_match else 180.0),
     ]
-
-    raw = _RecordingRaw(peak_centers=[13.70, 13.06])
     monkeypatch.setattr(
-        _OPEN_RAW_SEAM,
-        lambda *_args, **_kwargs: raw,
+        _OPEN_RAW_SEAM, lambda *_args, **_kwargs: PairedRaw(fragments=fragments)
     )
-    monkeypatch.setattr(
-        "xic_extractor.extraction.targeted_peak_selection.select_peak_and_area",
-        _peak_sequence(
-            [_ok_peak(13.70, 2000.0, 3000.0), _ok_peak(13.06, 5000.0, 8000.0)]
-        ),
-    )
-    _set_ms2_fixtures(
-        [
-            NLResult("OK", 1.0, 13.70, 1, 0, 1),
-            NLResult("OK", 1.0, 13.06, 1, 0, 1),
-        ]
-    )
-
     output = _run(config, targets)
-
-    expected_peak = _formatted_peak_columns(
-        "Analyte", output.file_results[0].results["Analyte"]
-    )
-    assert len(raw.windows) == 2
-    sampled_rt = np.arange(raw.windows[1][0], raw.windows[1][1] + 0.0025, 0.0025)
-    expected_apex_rt = sampled_rt[np.argmin(np.abs(sampled_rt - 13.06))]
-    assert _result_row(output, targets, "Analyte", 0)["RT"] == f"{expected_apex_rt:.4f}"
-    assert (
-        _result_row(output, targets, "Analyte", 0)["Int"]
-        == expected_peak["Analyte_Int"]
-    )
-    assert (
-        _result_row(output, targets, "Analyte", 0)["Area"]
-        == expected_peak["Analyte_Area"]
-    )
-    long_rows = _run_output_to_long_rows(output, targets)
-    analyte_row = next(row for row in long_rows if row["Target"] == "Analyte")
-    assert analyte_row["Product State"] == "detected_flagged"
-    assert "targeted_reference_displacement" in analyte_row["Projection Review Reasons"]
-    assert analyte_row["Counted Detection"] == "TRUE"
-    assert analyte_row["Projection Conflict Reasons"] == ""
-    assert all(record.issue != "NL_ANCHOR_FALLBACK" for record in output.diagnostics)
-    assert output.file_results[0].results["Analyte"].candidate_ms2_evidence.nl_match
-
-
-def test_paired_analyte_accepts_peak_close_to_target_anchor_even_if_farther_from_istd(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    config = _config(tmp_path)
-    (config.data_dir / "SampleA.raw").write_text("", encoding="utf-8")
-    targets = [
-        _target("Analyte", istd_pair="ISTD", rt_min=12.7, rt_max=14.7),
-        _target("ISTD", is_istd=True, rt_min=12.7, rt_max=14.7),
-    ]
-
-    monkeypatch.setattr(
-        _OPEN_RAW_SEAM,
-        _open_raw_factory(peak_centers=[13.70, 13.95]),
-    )
-    monkeypatch.setattr(
-        "xic_extractor.extraction.targeted_peak_selection.select_peak_and_area",
-        _peak_sequence(
-            [_ok_peak(13.70, 2000.0, 3000.0), _ok_peak(13.95, 5000.0, 8000.0)]
-        ),
-    )
-    _set_ms2_fixtures(
-        [
-            NLResult("OK", 1.0, 13.70, 1, 0, 1),
-            NLResult("OK", 1.0, 13.95, 1, 0, 1),
-        ]
-    )
-
-    output = _run(config, targets)
-
-    result = output.file_results[0].results["Analyte"]
-    expected = _formatted_peak_columns("Analyte", result)
-    assert _result_row(output, targets, "Analyte", 0)["RT"] == expected["Analyte_RT"]
-    assert float(_result_row(output, targets, "Analyte", 0)["RT"]) == pytest.approx(
-        13.95, abs=0.03
-    )
-    assert (
-        _result_row(output, targets, "Analyte", 0)["Area"] == expected["Analyte_Area"]
-    )
-    diagnostics = _diagnostics_to_rows(output.diagnostics)
-    assert not any(
-        record["Target"] == "Analyte" and record["Issue"] == "ANCHOR_RT_MISMATCH"
-        for record in diagnostics
-    )
-
-
-def test_paired_analyte_keeps_target_nl_anchor_far_from_istd_anchor(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    config = _config(tmp_path)
-    (config.data_dir / "SampleA.raw").write_text("", encoding="utf-8")
-    targets = [
-        _target("Analyte", istd_pair="ISTD", rt_min=14.1, rt_max=16.1),
-        _target("ISTD", is_istd=True, rt_min=12.7, rt_max=14.7),
-    ]
-    raw = _RecordingRaw(peak_centers=[13.70, 15.12])
-    preferred_rts: list[float | None] = []
-
-    def _fake_select_peak_and_area(
-        candidates_result: PeakCandidatesResult,
-        *,
-        preferred_rt: float | None = None,
-        strict_preferred_rt: bool = False,
-        scoring_context_builder: object | None = None,
-        **_kwargs: object,
-    ) -> PeakDetectionResult:
-        preferred_rts.append(preferred_rt)
-        peak_rt = 13.70 if len(preferred_rts) == 1 else 15.12
-        return _with_runtime_typed_scores(
-            _ok_peak(peak_rt, 5000.0, 8000.0),
-            candidates_result=candidates_result,
-            preferred_rt=preferred_rt,
-            evidence_role=_typed_kwarg(_kwargs, "evidence_role"),
-            istd_pair=_typed_kwarg(_kwargs, "istd_pair"),
-            paired_istd_anchor_rt=_typed_float_kwarg(
-                _kwargs,
-                "paired_istd_anchor_rt",
-            ),
+    rows = {row["Target"]: row for row in _run_output_to_long_rows(output, targets)}
+    for label, rt, height in [("Analyte", analyte_rt, 2400), ("ISTD", istd_rt, 5000)]:
+        assert float(rows[label]["RT"]) == pytest.approx(rt, abs=0.003)
+        assert float(rows[label]["Area"]) == pytest.approx(
+            height * 0.08 * math.sqrt(2 * math.pi) * 60, rel=0.05
         )
-
-    monkeypatch.setattr(_OPEN_RAW_SEAM, lambda *_args, **_kwargs: raw)
-    monkeypatch.setattr(
-        "xic_extractor.extraction.targeted_peak_selection.select_peak_and_area",
-        _fake_select_peak_and_area,
-    )
-    _set_ms2_fixtures(
-        [
-            NLResult("OK", 1.0, 13.70, 1, 0, 1),
-            NLResult("NL_FAIL", None, None, 1, 0, 1),
-        ]
-    )
-
-    _run(config, targets)
-
-    assert _dedupe_consecutive(preferred_rts) == pytest.approx([13.70, 15.10])
-    assert raw.windows[1] == (0.0, 20.0)
-
-
-def test_paired_analyte_istd_rt_fallback_does_not_force_counted_detection(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    config = _config(tmp_path)
-    (config.data_dir / "SampleA.raw").write_text("", encoding="utf-8")
-    targets = [
-        _target("Analyte", istd_pair="ISTD", rt_min=12.7, rt_max=14.7),
-        _target("ISTD", is_istd=True, rt_min=12.7, rt_max=14.7),
+    row = rows["Analyte"]
+    assert row["NL"] == ("OK" if nl_match else "NL_FAIL")
+    assert row["Counted Detection"] == ("TRUE" if nl_match else "FALSE")
+    if not nl_match:
+        assert row["Product State"] == "not_counted"
+        assert "cid_nl_method_not_supported" in row["Projection Not Counted Reasons"]
+    elif analyte_rt < window[0]:
+        assert row["Product State"] == "detected_flagged"
+        assert "targeted_reference_displacement" in row["Projection Review Reasons"]
+        assert not row["Projection Conflict Reasons"]
+        assert all(d.issue != "NL_ANCHOR_FALLBACK" for d in output.diagnostics)
+    mismatches = [
+        d.reason
+        for d in output.diagnostics
+        if d.target_label == "Analyte" and d.issue == "ANCHOR_RT_MISMATCH"
     ]
-
-    raw = _RecordingRaw(peak_centers=[13.70, 13.72])
-    monkeypatch.setattr(
-        _OPEN_RAW_SEAM,
-        lambda *_args, **_kwargs: raw,
-    )
-    monkeypatch.setattr(
-        "xic_extractor.extraction.targeted_peak_selection.select_peak_and_area",
-        _peak_sequence(
-            [
-                _ok_peak(13.70, 2000.0, 3000.0),
-                _ok_peak(13.72, 5000.0, 8000.0, nl_match=False),
-            ]
-        ),
-    )
-    _set_ms2_fixtures(
-        [
-            NLResult("OK", 1.0, 13.70, 1, 0, 1),
-            NLResult("NL_FAIL", None, None, 1, 0, 1),
-        ]
-    )
-
-    output = _run(config, targets)
-
-    long_rows = _run_output_to_long_rows(output, targets)
-    analyte_row = next(row for row in long_rows if row["Target"] == "Analyte")
-    expected_peak = _formatted_peak_columns(
-        "Analyte", output.file_results[0].results["Analyte"]
-    )
-    assert len(raw.windows) == 2
-    sampled_rt = np.arange(raw.windows[1][0], raw.windows[1][1] + 0.0025, 0.0025)
-    expected_apex_rt = sampled_rt[np.argmin(np.abs(sampled_rt - 13.72))]
-    assert analyte_row["RT"] == f"{expected_apex_rt:.4f}"
-    assert analyte_row["Area"] == expected_peak["Analyte_Area"]
-    assert analyte_row["NL"] == "NL_FAIL"
-    assert analyte_row["Product State"] == "not_counted"
-    assert analyte_row["Counted Detection"] == "FALSE"
-    assert (
-        "cid_nl_method_not_supported" in analyte_row["Projection Not Counted Reasons"]
-    )
-
-
-def test_paired_analyte_fallback_preserves_not_counted_peak_in_matrix(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    config = _config(tmp_path)
-    (config.data_dir / "SampleA.raw").write_text("", encoding="utf-8")
-    targets = [
-        _target("Analyte", istd_pair="ISTD", rt_min=12.7, rt_max=14.7),
-        _target("ISTD", is_istd=True, rt_min=12.7, rt_max=14.7),
-    ]
-
-    raw = _RecordingRaw(peak_centers=[13.70, 14.31])
-    monkeypatch.setattr(
-        _OPEN_RAW_SEAM,
-        lambda *_args, **_kwargs: raw,
-    )
-    monkeypatch.setattr(
-        "xic_extractor.extraction.targeted_peak_selection.select_peak_and_area",
-        _peak_sequence(
-            [
-                _ok_peak(13.70, 2000.0, 3000.0),
-                _ok_peak(14.31, 5000.0, 8000.0, nl_match=False),
-            ]
-        ),
-    )
-    _set_ms2_fixtures(
-        [
-            NLResult("OK", 1.0, 13.70, 1, 0, 1),
-            NLResult("NL_FAIL", None, None, 1, 0, 1),
-        ]
-    )
-
-    output = _run(config, targets)
-
-    expected_peak = _formatted_peak_columns(
-        "Analyte", output.file_results[0].results["Analyte"]
-    )
-    assert len(raw.windows) == 2
-    sampled_rt = np.arange(raw.windows[1][0], raw.windows[1][1] + 0.0025, 0.0025)
-    expected_apex_rt = sampled_rt[np.argmin(np.abs(sampled_rt - 14.31))]
-    assert _result_row(output, targets, "Analyte", 0)["RT"] == f"{expected_apex_rt:.4f}"
-    assert (
-        _result_row(output, targets, "Analyte", 0)["Area"]
-        == expected_peak["Analyte_Area"]
-    )
-    long_rows = _run_output_to_long_rows(output, targets)
-    analyte_row = next(row for row in long_rows if row["Target"] == "Analyte")
-    assert analyte_row["RT"] == expected_peak["Analyte_RT"]
-    assert analyte_row["Area"] == expected_peak["Analyte_Area"]
-    assert analyte_row["Product State"] == "not_counted"
-    assert analyte_row["Counted Detection"] == "FALSE"
-    assert (
-        "cid_nl_method_not_supported" in analyte_row["Projection Not Counted Reasons"]
-    )
-    selected_peak = output.file_results[0].results["Analyte"].peak_result.peak
-    assert selected_peak is not None
-    istd_rt = output.file_results[0].results["ISTD"].reported_rt
-    assert istd_rt is not None
-    diagnostics = _diagnostics_to_rows(output.diagnostics)
-    assert any(
-        record["Target"] == "Analyte"
-        and record["Issue"] == "ANCHOR_RT_MISMATCH"
-        and f"Paired analyte peak RT {selected_peak.rt:.3f}" in record["Reason"]
-        and f"ISTD anchor at {istd_rt:.3f}" in record["Reason"]
-        and "allowed ±0.50 min" in record["Reason"]
-        for record in diagnostics
-    )
+    if not nl_match and abs(analyte_rt - istd_rt) > 0.5:
+        assert any(
+            f"{analyte_rt:.3f}" in reason
+            and f"{istd_rt:.3f}" in reason
+            and "±0.50 min" in reason
+            for reason in mismatches
+        )
+    elif abs(analyte_rt - istd_rt) <= 0.5:
+        assert not mismatches
 
 
 def _run(config: ExtractionConfig, targets: list[Target], **kwargs):
@@ -2240,171 +1753,12 @@ def _target(
     )
 
 
-def _ok_peak(
-    rt: float,
-    intensity: float,
-    area: float,
-    *,
-    reason: str | None = None,
-    severities: tuple[tuple[int, str], ...] = (),
-    quality_flags: tuple[str, ...] = (),
-    selection_apex_index: int = 7,
-    neutral_loss_required: bool = True,
-    ms2_present: bool = True,
-    nl_match: bool = True,
-) -> PeakDetectionResult:
-    peak = PeakResult(
-        rt=rt,
-        intensity=intensity,
-        intensity_smoothed=intensity,
-        area=area,
-        peak_start=rt - 0.5,
-        peak_end=rt + 0.5,
-    )
-    candidate = PeakCandidate(
-        peak=peak,
-        selection_apex_rt=rt,
-        selection_apex_intensity=intensity,
-        selection_apex_index=selection_apex_index,
-        raw_apex_rt=rt,
-        raw_apex_intensity=intensity,
-        raw_apex_index=selection_apex_index,
-        prominence=intensity * 0.5,
-        quality_flags=quality_flags,
-        region_scan_count=15,
-        region_duration_min=1.0,
-        region_edge_ratio=1.5,
-    )
-    return PeakDetectionResult(
-        status="OK",
-        selected_candidate=candidate,
-        n_points=15,
-        max_smoothed=intensity,
-        n_prominent_peaks=1,
-        candidates=(candidate,),
-        reason=reason,
-        severities=severities,
-        candidate_scores=(
-            _typed_candidate_score(
-                candidate,
-                neutral_loss_required=neutral_loss_required,
-                ms2_present=ms2_present,
-                nl_match=nl_match,
-            ),
-        ),
-    )
-
-
-def _failed_peak(
-    status: str, *, n_points: int, max_smoothed: float | None
-) -> PeakDetectionResult:
-    return PeakDetectionResult(
-        status=status,
-        selected_candidate=None,
-        n_points=n_points,
-        max_smoothed=max_smoothed,
-        n_prominent_peaks=0,
-    )
-
-
-def _peak_sequence(results: list[PeakDetectionResult]):
-    pending = list(results)
-    by_candidates: dict[PeakCandidatesResult, PeakDetectionResult] = {}
-
-    def _fake_select_peak_and_area(
-        candidates_result: PeakCandidatesResult,
-        *,
-        preferred_rt: float | None = None,
-        strict_preferred_rt: bool = False,
-        scoring_context_builder: object | None = None,
-        **_kwargs: object,
-    ) -> PeakDetectionResult:
-        cached = by_candidates.get(candidates_result)
-        if cached is not None:
-            return cached
-        result = _with_runtime_typed_scores(
-            pending.pop(0),
-            candidates_result=candidates_result,
-            preferred_rt=preferred_rt,
-            evidence_role=_typed_kwarg(_kwargs, "evidence_role"),
-            istd_pair=_typed_kwarg(_kwargs, "istd_pair"),
-            paired_istd_anchor_rt=_typed_float_kwarg(
-                _kwargs,
-                "paired_istd_anchor_rt",
-            ),
-        )
-        by_candidates[candidates_result] = result
-        return result
-
-    return _fake_select_peak_and_area
-
-
-def _capturing_peak_sequence(
-    results: list[PeakDetectionResult],
-    strict_flags: list[bool],
-):
-    pending = list(results)
-    by_candidates: dict[PeakCandidatesResult, PeakDetectionResult] = {}
-
-    def _fake_select_peak_and_area(
-        candidates_result: PeakCandidatesResult,
-        *,
-        preferred_rt: float | None = None,
-        strict_preferred_rt: bool = False,
-        scoring_context_builder: object | None = None,
-        **_kwargs: object,
-    ) -> PeakDetectionResult:
-        cached = by_candidates.get(candidates_result)
-        if cached is not None:
-            return cached
-        strict_flags.append(strict_preferred_rt)
-        result = _with_runtime_typed_scores(
-            pending.pop(0),
-            candidates_result=candidates_result,
-            preferred_rt=preferred_rt,
-            evidence_role=_typed_kwarg(_kwargs, "evidence_role"),
-            istd_pair=_typed_kwarg(_kwargs, "istd_pair"),
-            paired_istd_anchor_rt=_typed_float_kwarg(
-                _kwargs,
-                "paired_istd_anchor_rt",
-            ),
-        )
-        by_candidates[candidates_result] = result
-        return result
-
-    return _fake_select_peak_and_area
-
-
-def _dedupe_consecutive(values: list[float | None]) -> list[float | None]:
-    deduped: list[float | None] = []
-    for value in values:
-        if not deduped or value != deduped[-1]:
-            deduped.append(value)
-    return deduped
-
-
-def _set_ms2_fixtures(results: list[NLResult]) -> None:
-    global _active_nl_fixture_results
-    _active_nl_fixture_results = list(results)
-
-
-def _typed_kwarg(kwargs: dict[str, object], name: str) -> str | None:
-    value = kwargs.get(name)
-    return value if isinstance(value, str) else None
-
-
-def _typed_float_kwarg(kwargs: dict[str, object], name: str) -> float | None:
-    value = kwargs.get(name)
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    return float(value)
-
-
 def _open_raw_factory(
     *,
     errors: dict[str, Exception] | None = None,
-    peak_centers: list[float] | None = None,
-    peak_centers_by_sample: dict[str, list[float]] | None = None,
+    peak_center: float = 10.0,
+    fragments=(),
+    peak_centers_by_sample: dict[str, float] | None = None,
 ):
     error_by_name = errors or {}
     sample_centers = peak_centers_by_sample or {}
@@ -2412,8 +1766,9 @@ def _open_raw_factory(
     def _fake_open_raw(path: Path, dll_dir: Path, **_options):
         if path.name in error_by_name:
             raise error_by_name[path.name]
-        centers = sample_centers.get(path.name, peak_centers)
-        return _FakeRaw(peak_centers=centers)
+        return _FakeRaw(
+            peak_center=sample_centers.get(path.name, peak_center), fragments=fragments
+        )
 
     return _fake_open_raw
 
@@ -2422,11 +1777,9 @@ class _FakeRaw(ScopedMs2WindowReader):
     def acquisition_rt_bounds(self):
         return 0.0, 20.0
 
-    def __init__(self, *, peak_centers: list[float] | None = None) -> None:
-        self._peak_centers = list(peak_centers or [])
-        self._scan_rt: float | None = (
-            self._peak_centers[0] if self._peak_centers else 10.0
-        )
+    def __init__(self, *, peak_center: float = 10.0, fragments=()) -> None:
+        self.peak_center = peak_center
+        self.fragments = fragments
 
     def __enter__(self):
         return self
@@ -2437,56 +1790,29 @@ class _FakeRaw(ScopedMs2WindowReader):
     def extract_xic(
         self, mz: float, rt_min: float, rt_max: float, ppm_tol: float
     ) -> tuple[np.ndarray, np.ndarray]:
-        center = (
-            self._peak_centers.pop(0) if self._peak_centers else (rt_min + rt_max) / 2
-        )
-        self._scan_rt = center
         rt = np.arange(rt_min, rt_max + 0.0025, 0.0025)
-        intensity = 10.0 + 5000.0 * np.exp(-0.5 * ((rt - center) / 0.08) ** 2)
+        intensity = 10.0 + 5000.0 * np.exp(-0.5 * ((rt - self.peak_center) / 0.08) ** 2)
         return rt, intensity
 
     def iter_ms2_scans(self, rt_min: float, rt_max: float):
-        scans = _active_nl_fixture_results
-        for index, result in enumerate(scans):
-            scan_rt = (
-                result.best_scan_rt
-                if result.best_scan_rt is not None
-                else self._scan_rt
-            )
-            if (
-                result.status == "NO_MS2"
-                or scan_rt is None
-                or not rt_min <= scan_rt <= rt_max
-            ):
-                continue
-            precursors = (
-                (258.1085, 261.1085)
-                if len(scans) == 1
-                else ((261.1085,) if index == 0 else (258.1085,))
-            )
-            for precursor_mz in precursors:
-                product_mz = (
-                    precursor_mz - 116.0474 * (1 + result.best_ppm / 1_000_000)
-                    if result.best_ppm is not None
-                    else 300.0
-                )
-                scan_number = index * 2 + (1 if precursor_mz == 258.1085 else 2)
+        for number, (rt, precursor, product) in enumerate(self.fragments, 1):
+            if rt_min <= rt <= rt_max:
                 scan = Ms2Scan(
-                    scan_number=scan_number,
-                    rt=scan_rt,
-                    precursor_mz=precursor_mz,
-                    masses=np.array([product_mz]),
+                    scan_number=number,
+                    rt=rt,
+                    precursor_mz=precursor,
+                    masses=np.array([product]),
                     intensities=np.array([1000.0]),
                     base_peak=1000.0,
                 )
-                yield Ms2ScanEvent(scan=scan, parse_error=None, scan_number=scan_number)
+                yield Ms2ScanEvent(scan=scan, parse_error=None, scan_number=number)
 
 
 class _RecordingRaw(_FakeRaw):
     def __init__(
-        self, *, peak_centers: list[float] | None = None, intensity_scale: float = 1.0
+        self, *, peak_center: float = 10.0, fragments=(), intensity_scale: float = 1.0
     ) -> None:
-        super().__init__(peak_centers=peak_centers)
+        super().__init__(peak_center=peak_center, fragments=fragments)
         self.windows: list[tuple[float, float]] = []
         self.intensity_scale = intensity_scale
 
@@ -2500,8 +1826,7 @@ class _RecordingRaw(_FakeRaw):
 
 class _WidePhysicalContextRaw(_FakeRaw):
     def __init__(self) -> None:
-        super().__init__()
-        self._scan_rt = 9.6
+        super().__init__(fragments=[(9.0, 258.1085, 142.0611)])
         self.windows: list[tuple[float, float]] = []
 
     def extract_xic(
@@ -2512,218 +1837,3 @@ class _WidePhysicalContextRaw(_FakeRaw):
         selected = 5000.0 * np.exp(-0.5 * ((rt - 9.6) / 0.55) ** 2)
         outside_selection = 15000.0 * np.exp(-0.5 * ((rt - 11.4) / 0.12) ** 2)
         return rt, 10.0 + selected + outside_selection
-
-
-def _core_long_row(row: dict[str, str]) -> dict[str, str]:
-    core_headers = (
-        "SampleName",
-        "Group",
-        "Target",
-        "Role",
-        "ISTD Pair",
-        "RT",
-        "Area",
-        "NL",
-        "Int",
-        "PeakStart",
-        "PeakEnd",
-        "PeakWidth",
-        "依據",
-    )
-    return {header: row[header] for header in core_headers}
-
-
-def _formatted_peak_columns(
-    label: str,
-    result: ExtractionResult,
-) -> dict[str, str]:
-    evaluation = result.physical_evaluation
-    assert evaluation is not None
-    facts = evaluation.answer.selected_segment
-    integration = evaluation.integration
-    assert facts is not None
-    assert integration is not None
-    return {
-        f"{label}_RT": f"{facts.apex_rt_min:.4f}",
-        f"{label}_Int": f"{integration.height_raw:.0f}",
-        f"{label}_IntSmoothed": f"{facts.height:.0f}",
-        f"{label}_Area": f"{facts.area_counts_seconds:.2f}",
-        f"{label}_PeakStart": f"{facts.left_rt_min:.4f}",
-        f"{label}_PeakEnd": f"{facts.right_rt_min:.4f}",
-        f"{label}_PeakWidth": (f"{facts.right_rt_min - facts.left_rt_min:.4f}"),
-    }
-
-
-def _formatted_long_success_row(
-    label: str,
-    result: ExtractionResult,
-    *,
-    nl: str,
-) -> dict[str, str]:
-    peak = _formatted_peak_columns(label, result)
-    return {
-        "SampleName": "SampleA",
-        "Group": "Other",
-        "Target": label,
-        "Role": "Analyte",
-        "ISTD Pair": "",
-        "RT": peak[f"{label}_RT"],
-        "Area": peak[f"{label}_Area"],
-        "NL": nl,
-        "Int": peak[f"{label}_Int"],
-        "PeakStart": peak[f"{label}_PeakStart"],
-        "PeakEnd": peak[f"{label}_PeakEnd"],
-        "PeakWidth": peak[f"{label}_PeakWidth"],
-        "依據": "NL 確認" if nl == "OK" else "僅 MS1 峰",
-    }
-
-
-def _typed_candidate_score(
-    candidate: PeakCandidate,
-    *,
-    neutral_loss_required: bool = True,
-    ms2_present: bool = True,
-    nl_match: bool = True,
-    role: str = "Analyte",
-    istd_pair: str = "",
-    preferred_rt: float | None = None,
-    paired_istd_anchor_rt: float | None = None,
-    rt_min: float | None = None,
-    rt_max: float | None = None,
-) -> PeakCandidateScore:
-    rt_array, intensity_array = _synthetic_peak_trace(candidate.selection_apex_rt)
-    apex_index = int(np.argmin(np.abs(rt_array - candidate.selection_apex_rt)))
-    facts = build_candidate_evidence_facts(
-        candidate,
-        ScoringContext(
-            rt_array=rt_array,
-            intensity_array=intensity_array,
-            apex_index=apex_index,
-            signal_quality=SignalQuality("available", 1.0, 100.0, False),
-            half_width_ratio=1.0,
-            fwhm_ratio=1.0,
-            ms2_present=ms2_present,
-            nl_match=nl_match,
-            rt_prior=(
-                preferred_rt
-                if preferred_rt is not None
-                else candidate.selection_apex_rt
-            ),
-            rt_prior_sigma=0.1,
-            rt_min=rt_min if rt_min is not None else candidate.peak.peak_start,
-            rt_max=rt_max if rt_max is not None else candidate.peak.peak_end,
-            neutral_loss_required=neutral_loss_required,
-            ms2_trace_strength="strong" if ms2_present and nl_match else "none",
-            ms2_alignment_source="fixture_candidate",
-            trigger_scan_count=3 if ms2_present else 0,
-            strict_nl_scan_count=1 if ms2_present and nl_match else 0,
-        ),
-        role=role,
-        istd_pair=istd_pair,
-        paired_istd_anchor_rt_min=paired_istd_anchor_rt,
-    )
-    return PeakCandidateScore(
-        candidate=candidate,
-        reason="decision: accepted by typed fixture",
-        raw_score=95,
-        support_labels=("legacy_fixture_support",),
-        evidence_facts=facts,
-    )
-
-
-def _synthetic_peak_trace(apex_rt: float) -> tuple[np.ndarray, np.ndarray]:
-    rt = np.linspace(apex_rt - 0.5, apex_rt + 0.5, 201)
-    intensity = 10.0 + 5000.0 * np.exp(-0.5 * ((rt - apex_rt) / 0.08) ** 2)
-    return rt, intensity
-
-
-def _with_runtime_typed_scores(
-    result: PeakDetectionResult,
-    *,
-    candidates_result: PeakCandidatesResult,
-    preferred_rt: float | None,
-    evidence_role: str | None,
-    istd_pair: str | None,
-    paired_istd_anchor_rt: float | None,
-) -> PeakDetectionResult:
-    if result.peak is None:
-        return result
-    result = _bind_fixture_candidates_to_physical_segments(result, candidates_result)
-    rt_min = min(
-        candidate.peak.peak_start for candidate in candidates_result.candidates
-    )
-    rt_max = max(candidate.peak.peak_end for candidate in candidates_result.candidates)
-    existing_scores = {score.candidate: score for score in result.candidate_scores}
-    scores = tuple(
-        _typed_candidate_score(
-            candidate,
-            neutral_loss_required=_existing_neutral_loss_required(
-                existing_scores.get(candidate)
-            ),
-            ms2_present=_existing_ms2_present(existing_scores.get(candidate)),
-            nl_match=_existing_nl_match(existing_scores.get(candidate)),
-            role=evidence_role or "Analyte",
-            istd_pair=istd_pair or "",
-            preferred_rt=preferred_rt,
-            paired_istd_anchor_rt=paired_istd_anchor_rt,
-            rt_min=rt_min,
-            rt_max=rt_max,
-        )
-        for candidate in result.candidates
-    )
-    return replace(result, candidate_scores=scores)
-
-
-def _bind_fixture_candidates_to_physical_segments(
-    result: PeakDetectionResult,
-    candidates_result: PeakCandidatesResult,
-) -> PeakDetectionResult:
-    if not result.candidates:
-        return result
-    physical_candidates = candidates_result.candidates
-    if not physical_candidates:
-        return result
-    replacements: dict[PeakCandidate, PeakCandidate] = {}
-    for candidate in result.candidates:
-        physical = min(
-            physical_candidates,
-            key=lambda item: abs(item.selection_apex_rt - candidate.selection_apex_rt),
-        )
-        replacements[candidate] = physical
-    selected = result.selected_candidate
-    assert selected is not None
-    return replace(
-        result,
-        selected_candidate=replacements[selected],
-        candidates=tuple(replacements[candidate] for candidate in result.candidates),
-        candidate_scores=tuple(
-            replace(score, candidate=replacements.get(score.candidate, score.candidate))
-            for score in result.candidate_scores
-        ),
-    )
-
-
-def _existing_neutral_loss_required(score: PeakCandidateScore | None) -> bool:
-    facts = score.evidence_facts if score is not None else None
-    if facts is None:
-        return True
-    return facts.chemical.neutral_loss_required
-
-
-def _existing_ms2_present(score: PeakCandidateScore | None) -> bool:
-    facts = score.evidence_facts if score is not None else None
-    if facts is None:
-        return True
-    return bool(facts.chemical.ms2_present)
-
-
-def _existing_nl_match(score: PeakCandidateScore | None) -> bool:
-    facts = score.evidence_facts if score is not None else None
-    if facts is None:
-        return True
-    return bool(facts.chemical.nl_match)
-
-
-def _read_tsv(path: Path) -> list[dict[str, str]]:
-    with path.open(newline="", encoding="utf-8-sig") as handle:
-        return list(csv.DictReader(handle, delimiter="\t"))

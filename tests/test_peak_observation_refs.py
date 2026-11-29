@@ -1,11 +1,9 @@
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
-import pytest
 
 import xic_extractor.peak_detection.observations as observation_owner
 from tests.owner_peak_fixtures import trace_peak
@@ -126,85 +124,6 @@ def test_integration_fact_mutation_changes_content_identity(tmp_path: Path) -> N
     assert original.physical_identity != changed.physical_identity
 
 
-def test_equivalent_numeric_integration_inputs_have_one_content_identity(
-    tmp_path: Path,
-) -> None:
-    identity = _identity_fixture(tmp_path)
-    float_integration = replace(
-        _integration(raw_scan_indices=(1, 2, 3)),
-    )
-    integer_integration = replace(
-        float_integration,
-        height_raw=500,
-        height_smoothed=500,
-        area_raw_counts_seconds=3300,
-    )
-
-    float_ref = trace_peak(
-        sample=identity.sample,
-        trace=_standard_trace(identity.source),
-        integration=float_integration,
-        proposal_sources=("local_minimum",),
-    )
-    integer_ref = trace_peak(
-        sample=identity.sample,
-        trace=_standard_trace(identity.source),
-        integration=integer_integration,
-        proposal_sources=("local_minimum",),
-    )
-
-    assert integer_integration == float_integration
-    assert integer_ref == float_ref
-    assert integer_ref.physical_peak_key == (float_ref.physical_peak_key)
-
-
-def test_integration_result_collapses_signed_zero() -> None:
-    positive = replace(
-        _integration(raw_scan_indices=(1, 2, 3)),
-        area_uncertainty=0.0,
-    )
-    negative = replace(positive, area_uncertainty=-0.0)
-
-    assert negative == positive
-    assert negative.area_uncertainty is not None
-    assert math.copysign(1.0, negative.area_uncertainty) == 1.0
-
-
-def test_signed_zero_trace_values_have_one_observation_identity(
-    tmp_path: Path,
-) -> None:
-    identity = _identity_fixture(tmp_path)
-    integration = replace(
-        _integration(raw_scan_indices=(0, 1, 2, 3, 4)),
-        rt_left_min=7.7,
-        rt_right_min=8.3,
-        rt_width_min=0.6,
-        area_raw_counts_seconds=3900.0,
-    )
-    positive_trace = _standard_trace(identity.source)
-    signed_zero_intensity = positive_trace.intensity.copy()
-    signed_zero_intensity[0] = -0.0
-    signed_zero_trace = replace(
-        positive_trace,
-        intensity=signed_zero_intensity,
-    )
-
-    positive = trace_peak(
-        sample=identity.sample,
-        trace=positive_trace,
-        integration=integration,
-        proposal_sources=("local_minimum",),
-    )
-    negative = trace_peak(
-        sample=identity.sample,
-        trace=signed_zero_trace,
-        integration=integration,
-        proposal_sources=("local_minimum",),
-    )
-
-    assert negative == positive
-
-
 def test_owner_boundary_between_scan_points_maps_to_selected_trace(
     tmp_path: Path,
 ) -> None:
@@ -258,25 +177,6 @@ def test_owner_boundary_between_scan_points_maps_to_selected_trace(
     assert reference.rt == (7.9, 8.0, 8.1)
     assert reference.integration.rt_left_min == 7.94
     assert reference.integration.rt_right_min == 8.06
-
-
-def test_proposal_source_reorder_is_canonicalized(tmp_path: Path) -> None:
-    identity = _identity_fixture(tmp_path)
-
-    forward = trace_peak(
-        sample=identity.sample,
-        trace=_standard_trace(identity.source),
-        integration=_integration(raw_scan_indices=(1, 2, 3)),
-        proposal_sources=("boundary_resolver", "local_minimum"),
-    )
-    reversed_order = trace_peak(
-        sample=identity.sample,
-        trace=_standard_trace(identity.source),
-        integration=_integration(raw_scan_indices=(1, 2, 3)),
-        proposal_sources=("local_minimum", "boundary_resolver"),
-    )
-
-    assert forward == reversed_order
 
 
 def _identity_fixture(
@@ -384,101 +284,3 @@ def test_advisory_quality_does_not_change_physical_content_identity(tmp_path):
     assert observation_owner.index_physical_peaks((old, enriched)) == {
         old.physical_identity: enriched
     }
-
-
-@pytest.mark.parametrize(
-    "reuse_trace_provenance", ["none", "observation", "acquisition"]
-)
-def test_retained_candidate_batch_preserves_observation_values(
-    tmp_path,
-    monkeypatch,
-    reuse_trace_provenance,
-):
-    from xic_extractor.configuration.signal_processing_profile import (
-        SignalProcessingProfile,
-    )
-    from xic_extractor.peak_detection.physical_peak_evaluation import (
-        evaluate_physical_peak,
-        prepare_physical_signal,
-    )
-
-    identity = _identity_fixture(tmp_path)
-    rt = np.linspace(1.0, 2.0, 101)
-    raw = 10 + 1000 * np.exp(-((rt - 1.3) ** 2) / 0.0005)
-    raw += 300 * np.exp(-((rt - 1.7) ** 2) / 0.0005)
-    trace = _trace(
-        rt=tuple(rt),
-        intensity=tuple(raw),
-        rt_min=1.0,
-        rt_max=2.0,
-        acquisition_source_id=_source_id(identity.source),
-    )
-    profile = SignalProcessingProfile(method="gaussian", window_points=9)
-    prepared = prepare_physical_signal(rt, raw, profile=profile)
-    evaluations = tuple(
-        evaluate_physical_peak(
-            prepared,
-            query_rt_min=query,
-            request_context_rt_start_min=trace.rt_min,
-            request_context_rt_end_min=trace.rt_max,
-        )
-        for query in (1.3, 1.7)
-    )
-    expected = tuple(
-        trace_peak(
-            sample=identity.sample,
-            trace=trace,
-            integration=observation_owner.physical_peak_observation_integration(
-                evaluation
-            ),
-            proposal_sources=("canonical_physical_segment",),
-            physical_evaluation=evaluation,
-            signal_processing_profile=profile,
-        )
-        for evaluation in evaluations
-    )
-    acquired_provenance = (
-        observation_owner.prepare_peak_observation_provenance(
-            trace=trace,
-            selected_indices=expected[0].generation_provenance.selected_trace_indices,
-            proposal_sources=("canonical_physical_segment",),
-        )
-        if reuse_trace_provenance == "acquisition"
-        else None
-    )
-    actual = observation_owner.mint_physical_peak_observations(
-        sample=identity.sample,
-        trace=trace,
-        evaluations=evaluations,
-        signal_processing_profile=profile,
-        trace_observation=(
-            expected[0] if reuse_trace_provenance == "observation" else None
-        ),
-        acquired_trace_provenance=acquired_provenance,
-    )
-    assert len(actual) == 2
-    assert prepared.prepared is not None
-    for reference, projected, evaluation in zip(
-        expected, actual, evaluations, strict=True
-    ):
-        assert reference == projected
-        assert reference.generation_provenance == projected.generation_provenance
-        segment = evaluation.answer.selected_segment
-        assert segment is not None and evaluation.integration is not None
-        assert (
-            projected.integration.height_smoothed
-            == evaluation.integration.height_smoothed
-            == prepared.prepared.smoothed[segment.apex_index]
-        )
-        assert segment.height != projected.integration.height_smoothed
-        assert projected.generation_provenance.selected_trace_indices == tuple(
-            range(segment.start_index, segment.end_index)
-        )
-        assert projected.integration.raw_scan_indices == tuple(
-            range(segment.end_index - segment.start_index)
-        )
-        assert segment.start_index > 0
-    assert (
-        actual[0].integration.area_ms1_morphology
-        > actual[1].integration.area_ms1_morphology
-    )

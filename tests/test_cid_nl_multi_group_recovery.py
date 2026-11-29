@@ -492,14 +492,14 @@ def test_rejected_discovery_input_cannot_supply_backfill_support(
 
 
 @pytest.mark.parametrize(
-    "recovery_peaks",
-    [(8.0, 12.0), (8.0,), ()],
-    ids=["positive-positive", "positive-empty", "empty-empty"],
-)
-@pytest.mark.parametrize(
-    "shared_support",
-    ["separate", "shared", "below-quorum"],
-    ids=["separate-support", "multi-hypothesis-support", "one-unauthorized-group"],
+    "shared_support,recovery_peaks",
+    [
+        ("separate", (8.0, 12.0)),
+        ("shared", (8.0,)),
+        ("shared", ()),
+        ("below-quorum", (8.0, 12.0)),
+        ("below-quorum", ()),
+    ],
 )
 def test_backfill_recovers_every_authorized_rt_group(
     tmp_path, monkeypatch, recovery_peaks, shared_support
@@ -518,6 +518,8 @@ def test_backfill_recovers_every_authorized_rt_group(
         stem: _gaussian_raw(values, rt_range=(7.4, 12.7, 2121))
         for stem, values in centers.items()
     }
+    missing_raw = raws["Missing"]
+    missing_raw.intensity[missing_raw.rt > 10.0] *= 2
     peaks = {stem: discover(raws[stem], paths[stem], settings) for stem in support}
     held = recovery_peaks == (8.0, 12.0) and shared_support == "separate"
     peaks["Missing"] = (
@@ -542,15 +544,23 @@ def test_backfill_recovers_every_authorized_rt_group(
     missing = _cells_at_supported_rt(output, "Missing")
     assert set(missing) == {8.0, 12.0}
     assert all(cell["source_candidate_id"] == "" for cell in missing.values())
+    matrix = {
+        round(float(row["RT"]), 1): row["Missing"]
+        for row in published_matrix(output).values()
+    }
+    assert set(matrix) == set(authorized)
     for center in authorized:
         cell = missing[center]
         if center in recovery_peaks:
             assert cell["status"] == "backfilled"
-            assert float(cell["area"]) > 0
+            assert float(matrix[center]) > 0
+            assert float(matrix[center]) == pytest.approx(float(cell["area"]), rel=1e-5)
             assert float(cell["apex_rt"]) == pytest.approx(center, abs=0.01)
         else:
             assert cell["status"] == "unavailable"
-            assert cell["area"] == ""
+            assert cell["area"] == matrix[center] == ""
+    if set(matrix) == set(recovery_peaks) == {8.0, 12.0}:
+        assert float(matrix[12.0]) == pytest.approx(2 * float(matrix[8.0]), rel=1e-3)
     if shared_support == "below-quorum":
         assert missing[12.0]["area"] == ""
         assert missing[12.0]["status"] == (

@@ -98,12 +98,11 @@ selection and `AuditTrail` before any Matrix change; activation rules are in
 - `peak_detection.evidence_semantics` is role-neutral and shared by candidate
   selection, product projection and Alignment, so changes there reach both
   paths. Targeted role policy is in `extraction.targeted_product_projection`;
-  writers consume `output.targeted_product_model`. Resolution order is owned by
-  `select_candidate_by_evidence`.
-- Peak detection has one path: physical segments from
-  `peak_detection.physical_peak_evaluation`.
-  `peak_detection/peak_selection.py` scores a supplied candidate set; Targeted
-  passes its physical candidates straight to selection.
+  writers consume `output.targeted_product_model`.
+- Targeted chooses a physical segment with `TargetedBatchContext.select`.
+  `TargetedCandidateAssessment.score_selected_segment` scores the measurable
+  candidates but keeps that chosen segment; the standalone evidence ranking
+  does not choose the reported peak.
 - Targeted selection consumes the selected physical answer from
   `physical_peak_candidate_adapter.answer_selected_physical_candidate`, which owns
   candidate-to-segment binding and reuse of prepared evaluations.

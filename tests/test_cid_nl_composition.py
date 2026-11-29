@@ -46,7 +46,6 @@ from xic_extractor.discovery.processing_run_spec_adapter import (
     compile_discovery_processing_run_spec,
 )
 from xic_extractor.discovery.store import read_discovery_batch
-from xic_extractor.precursor_evidence import CidNlScan
 from xic_extractor.presets.apply import apply_to_discovery
 from xic_extractor.presets.loader import load_preset
 from xic_extractor.sample_metadata import SampleMetadata
@@ -222,46 +221,6 @@ def _assert_unsupported_exclusion_closes_exact_coverage(completed):
         and len(item.composite_assessments) == 2
         for item in exclusions
     )
-
-
-def _assert_duplicate_loss_evidence_rejected(batch, runtime):
-    from xic_extractor.peak_detection.cid_nl_evidence import cid_nl_evidence_observation
-    from xic_extractor.peak_detection.cid_nl_method_assessment import (
-        CidNlMethodAssessmentContractError,
-        mint_cid_nl_method_assessment,
-    )
-
-    result = runtime.sample_results[0]
-    assessment = fixture_assessment(result)
-    measured = assessment.evidence_observations[0]
-    duplicate = cid_nl_evidence_observation(
-        scan=CidNlScan(
-            scan_number=measured.scan_number,
-            precursor_mz=measured.precursor_mz,
-            product_mz=measured.product_mz,
-            configured_neutral_loss_da=measured.configured_neutral_loss_da,
-            observed_neutral_loss_da=measured.observed_neutral_loss_da,
-            observed_loss_error_ppm=measured.observed_loss_error_ppm,
-            rt_min=measured.scan_rt_min,
-            product_intensity=measured.product_intensity + 1,
-        ),
-        sample=result.job.sample,
-        acquisition_source=result.job.acquisition_source_expectation.source,
-    )
-    with pytest.raises(
-        CidNlMethodAssessmentContractError, match="duplicate acquisition scan"
-    ):
-        mint_cid_nl_method_assessment(
-            sample=result.job.sample,
-            acquisition_source=result.job.acquisition_source_expectation.source,
-            method_subject=assessment.method_subject,
-            detector_invocation_id=assessment.detector_invocation_id,
-            evaluation_receipt=assessment.evaluation_receipt,
-            candidate_peaks=assessment.candidate_peaks,
-            evidence_refs=(*assessment.evidence_observations, duplicate),
-            individual_support_refs=assessment.individual_support_refs,
-            set_relation_refs=assessment.set_relation_refs,
-        )
 
 
 def test_composite_requirement_identity_distinguishes_each_composition():

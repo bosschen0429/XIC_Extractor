@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -9,22 +10,51 @@ import pytest
 import xic_extractor.discovery.processing_run_spec_adapter as processing_spec_adapter
 import xic_extractor.processing_identity as identity_owner
 import xic_extractor.raw_source_binding as raw_source_binding_owner
+from tests.cid_nl_raw_fixture import TEST_PROFILE, _settings
 from tests.cid_nl_runtime_fixtures import (
     install_runtime_raws,
     prepare_persisted_discovery_plan,
 )
 from tests.execution_fixtures import in_process_execution
-from tests.untargeted_cid_nl_production_batch_fixtures import (
-    _source_verification_inputs,
-)
+from tests.untargeted_cid_nl_batch_runtime_fixtures import _nearby_subject_candidates
 from tests.untargeted_partition_fixtures import project_composed_child
 from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.discovery.processing_run_spec_adapter import (
     fingerprint_acquisition_sources,
 )
+from xic_extractor.sample_metadata import SampleMetadata
 from xic_extractor.untargeted_execution.execution import (
     execute_untargeted_plan,
 )
+
+
+def _source_verification_inputs(tmp_path: Path):
+    path = tmp_path / "S1.synthetic"
+    path.write_bytes(b"source-verification:S1")
+    settings = replace(_settings(), precursor_mz_tolerance_ppm=1.0)
+    raw, candidates = _nearby_subject_candidates(
+        path,
+        settings=settings,
+    )
+    return (
+        path,
+        raw,
+        dict(
+            raw_paths=(path,),
+            sample_metadata=(
+                SampleMetadata(
+                    sample_name="S1",
+                    raw_stem="S1",
+                    injection_order=1,
+                    sample_role="sample",
+                ),
+            ),
+            settings=settings,
+            peaks_by_sample={"S1": candidates},
+            dll_dir=tmp_path,
+            signal_processing_profile=TEST_PROFILE,
+        ),
+    )
 
 
 def test_production_reuses_source_verification_across_runtime_opens(
@@ -62,7 +92,8 @@ def test_run_spec_expectation_rejects_change_after_fingerprint(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    path, _raw, _arguments = _source_verification_inputs(tmp_path)
+    path = tmp_path / "S1.synthetic"
+    path.write_bytes(b"original")
     build_source = processing_spec_adapter.build_local_acquisition_source_identity
 
     def change_after_fingerprint(source_path, **kwargs):

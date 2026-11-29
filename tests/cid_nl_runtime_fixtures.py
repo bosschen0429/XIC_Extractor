@@ -131,58 +131,6 @@ def load_plan_inputs(
     return candidates
 
 
-def install_runtime_raw(
-    monkeypatch,
-    *,
-    source_raw: _FakeRaw,
-    raw_path: Path,
-    tmp_path: Path,
-) -> _FakeThermoRaw:
-    monkeypatch.setattr(runtime_module, "ensure_assemblies_loaded", lambda *_: None)
-    for filename in EXPECTED_THERMO_DLLS:
-        (tmp_path / filename).write_bytes(b"dll")
-    vendor_raw = _FakeThermoRaw(source_raw)
-
-    def _open_runtime_raw(
-        path,
-        dll_dir,
-        *,
-        mass_recalibration="none",
-        expected_acquisition_source,
-        _expected_path_identity=None,
-        prepared_mass_recalibration=None,
-        timing_recorder=None,
-    ):
-        assert path == raw_path
-        return open_raw(
-            path,
-            dll_dir,
-            mass_recalibration=mass_recalibration,
-            expected_acquisition_source=expected_acquisition_source,
-            _expected_path_identity=_expected_path_identity,
-            prepared_mass_recalibration=prepared_mass_recalibration,
-            timing_recorder=timing_recorder,
-            _import_module=_working_imports,
-            _thermo=SimpleNamespace(
-                raw_file_reader_adapter=SimpleNamespace(
-                    FileFactory=lambda _path: vendor_raw
-                ),
-                device_ms="MS",
-                mass_range_factory=lambda low, high: (low, high),
-                trace_settings_factory=lambda *_args: SimpleNamespace(
-                    MassRanges=None,
-                    Filter=None,
-                ),
-                mass_range_trace_type="MassRange",
-                ms2_order="Ms2",
-                ms1_order="Ms1",
-            ),
-        )
-
-    monkeypatch.setattr(partition_workers, "open_raw", _open_runtime_raw)
-    return vendor_raw
-
-
 def install_runtime_raws(
     monkeypatch,
     *,
@@ -256,3 +204,59 @@ def representative_precursors(
         for peaks in candidates_by_sample.values()
         for peak in peaks
     }
+
+
+def single_ion_discovery(tmp_path, monkeypatch, raw_paths, heights):
+    """Publish Discovery peaks and serve the same spectra to Alignment."""
+    from dataclasses import replace
+
+    import numpy as np
+
+    from tests.discovery_pipeline_fixtures import (
+        _OwnerBoundFakeRawHandle,
+        _scan_event,
+        _settings,
+    )
+    from tests.execution_fixtures import in_process_execution
+    from xic_extractor.discovery.pipeline import run_discovery_batch
+    from xic_extractor.discovery.processing_run_spec_adapter import (
+        compile_discovery_processing_run_spec,
+    )
+
+    settings = _settings()
+    spec = compile_discovery_processing_run_spec(raw_paths, discovery_settings=settings)
+    raw_spectra = {path: _FakeRaw((7.8,)) for path in raw_paths}
+    for path, raw in raw_spectra.items():
+        raw.rt = np.linspace(7.2, 8.4, 25)
+        raw.intensity = 100.0 + heights[path.stem] * np.exp(
+            -0.5 * ((raw.rt - 7.8) / 0.08) ** 2
+        )
+        raw.scans = tuple(replace(scan, scan_number=13) for scan in raw.scans)
+    handles = {
+        path: _OwnerBoundFakeRawHandle(
+            spec.acquisition_inputs[index].acquisition_source,
+            [
+                _scan_event(
+                    scan_number=13,
+                    rt=7.8,
+                    precursor_mz=500.0,
+                    masses=[383.9526],
+                    intensities=[10_000.0],
+                )
+            ],
+            rt=raw_spectra[path].rt,
+            intensity=raw_spectra[path].intensity,
+        )
+        for index, path in enumerate(raw_paths)
+    }
+    discovery = run_discovery_batch(
+        spec,
+        output_dir=tmp_path / "discovery",
+        dll_dir=tmp_path,
+        raw_opener=lambda path, _dll: handles[path],
+        execution=in_process_execution(),
+    )
+    opened = install_runtime_raws(
+        monkeypatch, sources_by_path=raw_spectra, tmp_path=tmp_path
+    )
+    return discovery.store, opened

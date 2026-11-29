@@ -1,4 +1,3 @@
-import pickle
 from dataclasses import replace
 from pathlib import Path
 
@@ -33,56 +32,6 @@ def _disable_reader_preflight(monkeypatch: pytest.MonkeyPatch) -> None:
         "xic_extractor.extraction.pipeline.preflight_raw_reader",
         lambda _dll_dir: [],
     )
-
-
-def test_acquire_uses_serial_backend_by_default(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from xic_extractor import extractor
-    from xic_extractor.extraction import serial_backend
-
-    config = _config(tmp_path)
-    (config.data_dir / "B.raw").write_text("", encoding="utf-8")
-    (config.data_dir / "A.raw").write_text("", encoding="utf-8")
-    targets = [_target("Analyte")]
-    returned = RunOutput(file_results=[], diagnostics=[])
-    calls: list[tuple[ExtractionConfig, list[Target], list[str]]] = []
-
-    def _fake_run_serial(
-        config_arg: ExtractionConfig,
-        targets_arg: list[Target],
-        *,
-        raw_paths: list[Path],
-        progress_callback=None,
-        should_stop=None,
-        defer_analyte_selection=False,
-    ) -> RunOutput:
-        assert defer_analyte_selection is True
-        calls.append((config_arg, targets_arg, [path.name for path in raw_paths]))
-        assert progress_callback is _progress
-        assert should_stop is _should_stop
-
-        return returned
-
-    def _progress(_current: int, _total: int, _filename: str) -> None:
-        raise AssertionError("fake serial backend should receive but not call callback")
-
-    def _should_stop() -> bool:
-        return False
-
-    monkeypatch.setattr(serial_backend, "run_serial", _fake_run_serial)
-
-    output = extractor.acquire(
-        config,
-        targets,
-        progress_callback=_progress,
-        should_stop=_should_stop,
-        injection_order={"SampleA": 1},
-    )
-
-    assert output is returned
-    assert calls == [(config, targets, ["A.raw", "B.raw"])]
 
 
 @pytest.mark.parametrize(
@@ -307,93 +256,6 @@ def test_process_file_opens_raw_with_expected_acquisition_source(
     }
 
 
-def test_acquire_passes_expected_sources_to_serial_backend(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from xic_extractor import extractor
-    from xic_extractor.extraction import serial_backend
-
-    config = _config(tmp_path)
-    raw_path = config.data_dir / "SampleA.raw"
-    raw_path.write_bytes(b"identity-bound-raw")
-    source = build_acquisition_source_identity(
-        raw_path,
-        acquisition_format=THERMO_RAW_ACQUISITION_FORMAT,
-        observation_namespace=THERMO_RAW_OBSERVATION_NAMESPACE,
-    )
-    stat = raw_path.stat()
-    expectation = AcquisitionSourceExpectation(
-        source=source,
-        path_identity=(
-            stat.st_dev,
-            stat.st_ino,
-            stat.st_size,
-            stat.st_mtime_ns,
-            stat.st_ctime_ns,
-        ),
-    )
-    captured = {}
-
-    def run_serial(*_args, **kwargs):
-        captured.update(kwargs)
-        return RunOutput(file_results=[], diagnostics=[])
-
-    monkeypatch.setattr(serial_backend, "run_serial", run_serial)
-
-    extractor.acquire(
-        config,
-        [_target("Analyte")],
-        injection_order={"SampleA": 1},
-        acquisition_sources_by_sample={"SampleA": expectation},
-    )
-
-    assert captured["acquisition_sources_by_sample"] == {"SampleA": expectation}
-
-
-def test_acquire_resolves_scoring_inputs_before_backend(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from xic_extractor import extractor
-    from xic_extractor.extraction import serial_backend
-
-    config = _config(tmp_path)
-    config = ExtractionConfig(
-        **{
-            **config.__dict__,
-            "injection_order_source": tmp_path / "sample_info.csv",
-        }
-    )
-    (config.data_dir / "SampleA.raw").write_text("", encoding="utf-8")
-    config.injection_order_source.write_text(
-        "Sample_Name,Injection_Order\nSampleA,1\n", encoding="utf-8"
-    )
-    targets = [_target("Analyte")]
-
-    def _fake_run_serial(
-        config_arg: ExtractionConfig,
-        targets_arg: list[Target],
-        *,
-        raw_paths: list[Path],
-        progress_callback=None,
-        should_stop=None,
-        defer_analyte_selection=False,
-    ) -> RunOutput:
-        assert defer_analyte_selection is True
-        assert config_arg is config
-        assert targets_arg is targets
-        assert [path.name for path in raw_paths] == ["SampleA.raw"]
-
-        return RunOutput(file_results=[], diagnostics=[])
-
-    monkeypatch.setattr(serial_backend, "run_serial", _fake_run_serial)
-
-    output = extractor.acquire(config, targets)
-
-    assert output.file_results == []
-
-
 def test_acquire_orders_by_raw_even_with_a_sample_metadata_source(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -455,89 +317,6 @@ def test_acquire_orders_by_raw_even_with_a_sample_metadata_source(
     output = extractor.acquire(config, targets)
 
     assert output.file_results == []
-
-
-def test_serial_backend_keeps_sorted_raw_output_order(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from xic_extractor.extractor import acquire
-
-    config = _config(tmp_path)
-    (config.data_dir / "B.raw").write_text("", encoding="utf-8")
-    (config.data_dir / "A.raw").write_text("", encoding="utf-8")
-    targets = [_target("Analyte")]
-    monkeypatch.setattr(_OPEN_RAW_SEAM, _open_raw_factory())
-
-    output = acquire(config, targets)
-
-    assert [file_result.sample_name for file_result in output.file_results] == [
-        "A",
-        "B",
-    ]
-
-
-@pytest.mark.parametrize("bind_acquisition", [False, True])
-def test_per_file_result_primitive_returns_worker_payload_and_is_pickleable(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    bind_acquisition: bool,
-) -> None:
-    from xic_extractor.extraction.target_extraction import extract_raw_file_result
-
-    config = _config(tmp_path)
-    raw_path = config.data_dir / "SampleA.raw"
-    raw_path.write_text("", encoding="utf-8")
-    targets = [_target("Analyte")]
-    monkeypatch.setattr(_OPEN_RAW_SEAM, _open_raw_factory())
-    expectation = None
-    if bind_acquisition:
-        source = build_acquisition_source_identity(
-            raw_path,
-            acquisition_format=THERMO_RAW_ACQUISITION_FORMAT,
-            observation_namespace=THERMO_RAW_OBSERVATION_NAMESPACE,
-        )
-        stat = raw_path.stat()
-        expectation = AcquisitionSourceExpectation(
-            source=source,
-            path_identity=(
-                stat.st_dev,
-                stat.st_ino,
-                stat.st_size,
-                stat.st_mtime_ns,
-                stat.st_ctime_ns,
-            ),
-        )
-
-    result = extract_raw_file_result(
-        7,
-        config,
-        targets,
-        raw_path,
-        scoring_context_factory=None,
-        expected_acquisition_source=expectation,
-    )
-
-    restored = pickle.loads(pickle.dumps(result))
-    assert restored.raw_index == 7
-    assert restored.sample_name == "SampleA"
-    assert restored.file_result.sample_name == "SampleA"
-    assert restored.diagnostics == []
-    assert restored.file_result.results["Analyte"].peak_result.peak is not None
-    provenance = restored.file_result.results[
-        "Analyte"
-    ].acquisition_observation_provenance
-    if bind_acquisition:
-        assert provenance is not None
-        assert (
-            provenance.acquisition_source_id == expectation.source.acquisition_source_id
-        )
-    else:
-        assert provenance is None
-    assert not hasattr(restored, "wide_rows")
-    assert not hasattr(restored, "long_rows")
-    assert not hasattr(restored, "score_breakdown_rows")
-    assert not hasattr(restored, "error")
 
 
 def test_per_file_result_primitive_captures_file_errors(

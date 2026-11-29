@@ -40,6 +40,7 @@ def compare_workbooks(
     right_path: Path,
     *,
     numeric_tolerance: float = DEFAULT_NUMERIC_TOLERANCE,
+    ignore_scheduling_values: bool = False,
 ) -> WorkbookCompareResult:
     left = load_workbook(left_path, data_only=True)
     right = load_workbook(right_path, data_only=True)
@@ -57,8 +58,8 @@ def compare_workbooks(
         differences.extend(
             _compare_sheet(
                 sheet_name,
-                _sheet_rows(left[sheet_name], sheet_name),
-                _sheet_rows(right[sheet_name], sheet_name),
+                _sheet_rows(left[sheet_name], sheet_name, ignore_scheduling_values),
+                _sheet_rows(right[sheet_name], sheet_name, ignore_scheduling_values),
                 numeric_tolerance,
             )
         )
@@ -75,12 +76,29 @@ def _sheets_to_compare(
     return (*COMPARE_SHEETS, *additional)
 
 
-def _sheet_rows(sheet, sheet_name: str) -> list[tuple[Any, ...]]:
+def _sheet_rows(
+    sheet, sheet_name: str, ignore_scheduling_values: bool
+) -> list[tuple[Any, ...]]:
     rows: list[tuple[Any, ...]] = []
+    schedule_value_column = None
     for raw_row in sheet.iter_rows(values_only=True):
         row = _trim_trailing_empty(raw_row)
         if sheet_name == "Run Metadata" and _is_ignored_metadata_row(row):
             continue
+        if ignore_scheduling_values and sheet_name == "Run Metadata" and row:
+            if not rows and "Value" in row:
+                schedule_value_column = row.index("Value")
+            elif (
+                row[0] in ("parallel_mode", "parallel_workers")
+                and schedule_value_column is not None
+                and schedule_value_column < len(row)
+                and row[schedule_value_column] is not None
+            ):
+                row = (
+                    *row[:schedule_value_column],
+                    "<schedule>",
+                    *row[schedule_value_column + 1 :],
+                )
         rows.append(row)
     while rows and not rows[-1]:
         rows.pop()

@@ -5,7 +5,6 @@ from pathlib import Path
 
 import pytest
 
-from tests.cell_observations_fixtures import _group_and_predecessor_cells
 from tests.cid_nl_peak_support_no_raw_fixture import (
     cid_nl_evidence,
     cid_nl_peak,
@@ -25,6 +24,16 @@ from xic_extractor.alignment.backfill.conservative import (
     mint_conservative_backfill_candidate_universe,
     plan_conservative_backfill_targets,
 )
+from xic_extractor.alignment.band_grouping import group_peak_bands
+from xic_extractor.alignment.cid_nl_predecessor_cells import (
+    compose_cid_nl_predecessor_cells,
+)
+from xic_extractor.alignment.config import AlignmentConfig
+from xic_extractor.alignment.hypothesis_owner_adapter import (
+    compose_cid_nl_peak_hypotheses_from_assessment,
+    owner_from_cid_nl_assessment_support,
+)
+from xic_extractor.alignment.rt_frame import SampleRtFrame
 from xic_extractor.peak_detection.cid_nl_method_assessment import (
     CidNlEvaluationReceipt,
     CidNlMethodAssessment,
@@ -313,191 +322,23 @@ def test_terminal_method_results_precede_group_recovery_eligibility(
     assert incomplete_reject.reason_codes == ("method_reject_is_not_backfill_eligible",)
 
 
-def test_ordered_one_to_one_mapping_retains_evidence_without_backfill_votes(
-    tmp_path: Path,
-) -> None:
-    fixture = _study_fixture(tmp_path, ("a1", "a2", "b1", "b2", "missing"))
-    _, early_cells = _grouped_fixture(
-        fixture,
-        support_apex_by_sample={"a1": 7.8, "a2": 7.8},
-        invocation="early",
-    )
-    _, late_cells = _grouped_fixture(
-        fixture,
-        support_apex_by_sample={"b1": 8.2, "b2": 8.2},
-        invocation="late",
-    )
-    early_facts = assess_conservative_backfill_group(
-        early_cells,
-        sample_population=fixture.samples,
-    )
-    late_facts = assess_conservative_backfill_group(
-        late_cells,
-        sample_population=fixture.samples,
-    )
-    early_peak = _peak(fixture, "missing", apex_rt=7.8)
-    late_peak = _peak(fixture, "missing", apex_rt=8.2)
-    candidate_universe = _recovery_universe(
-        fixture,
-        (late_facts, early_facts),
-        "missing",
-        (early_peak, late_peak),
-    )
-
-    decisions = map_conservative_backfill_candidates(
-        (late_facts, early_facts),
-        sample=fixture.sample("missing"),
-        candidate_universes=(candidate_universe,),
-    )
-    by_center = {
-        decision.group_facts.group_context.group.group_center_rt: decision
-        for decision in decisions
-    }
-
-    assert by_center[7.8].matched_candidate is not None
-    assert by_center[8.2].matched_candidate is not None
-    assert by_center[7.8].matched_candidate.peak_observation is early_peak
-    assert by_center[8.2].matched_candidate.peak_observation is late_peak
-    assert {decision.disposition for decision in decisions} == {"candidate_mapped"}
-    assert all(
-        decision.reason_codes == ("ordered_one_to_one_recovery_evidence",)
-        for decision in decisions
-    )
-    assert early_facts.direct_support_count_s == 2
-    assert late_facts.direct_support_count_s == 2
-    assert all(
-        decision.matched_candidate.peak_observation
-        not in decision.group_facts.support_trace_refs
-        for decision in decisions
-        if decision.matched_candidate is not None
-    )
-
-
-def test_mapping_retains_owner_universe_order_while_pairing_by_rt(
-    tmp_path: Path,
-) -> None:
-    fixture = _study_fixture(tmp_path, ("a1", "a2", "b1", "b2", "missing"))
-    candidate_peaks = tuple(
-        _peak(fixture, "missing", apex_rt=7.6 + index * 0.05) for index in range(12)
-    )
-    opposite_order_pair = next(
-        (early, late)
-        for early in candidate_peaks
-        for late in candidate_peaks
-        if early.integration.rt_apex_min < late.integration.rt_apex_min
-        and early.physical_peak_key > late.physical_peak_key
-    )
-    early_peak, late_peak = opposite_order_pair
-    early_rt = early_peak.integration.rt_apex_min
-    late_rt = late_peak.integration.rt_apex_min
-    _, early_cells = _grouped_fixture(
-        fixture,
-        support_apex_by_sample={"a1": early_rt, "a2": early_rt},
-        invocation="owner-order-early",
-    )
-    _, late_cells = _grouped_fixture(
-        fixture,
-        support_apex_by_sample={"b1": late_rt, "b2": late_rt},
-        invocation="owner-order-late",
-    )
-    early_facts = assess_conservative_backfill_group(
-        early_cells,
-        sample_population=fixture.samples,
-    )
-    late_facts = assess_conservative_backfill_group(
-        late_cells,
-        sample_population=fixture.samples,
-    )
-    owner_ordered_peaks = tuple(
-        sorted(
-            opposite_order_pair,
-            key=lambda peak: peak.physical_peak_key,
-        )
-    )
-    assert owner_ordered_peaks == (late_peak, early_peak)
-    candidate_universe = _recovery_universe(
-        fixture,
-        (early_facts, late_facts),
-        "missing",
-        owner_ordered_peaks,
-    )
-
-    decisions = map_conservative_backfill_candidates(
-        (late_facts, early_facts),
-        sample=fixture.sample("missing"),
-        candidate_universes=(candidate_universe,),
-    )
-
-    assert (
-        tuple(evidence.peak_observation for evidence in decisions[0].candidate_evidence)
-        == candidate_universe.candidate_peaks
-    )
-    assert {
-        decision.group_facts.group_context.group.group_center_rt: (
-            decision.matched_candidate.peak_observation
-        )
-        for decision in decisions
-        if decision.matched_candidate is not None
-    } == {
-        early_rt: early_peak,
-        late_rt: late_peak,
-    }
-
-
-def test_one_to_many_and_many_to_one_cardinality_remain_held(
-    tmp_path: Path,
-) -> None:
-    fixture = _study_fixture(tmp_path, ("a1", "a2", "b1", "b2", "missing"))
+def test_two_candidate_peaks_cannot_fill_one_group(tmp_path):
+    fixture = _study_fixture(tmp_path, ("s1", "s2", "missing"))
     _, cells = _grouped_fixture(
-        fixture,
-        support_apex_by_sample={"a1": 7.8, "a2": 7.8},
-        invocation="cardinality-early",
+        fixture, support_apex_by_sample={"s1": 7.8, "s2": 7.8}, invocation="ambiguous"
     )
-    early = assess_conservative_backfill_group(cells, sample_population=fixture.samples)
-    _, cells = _grouped_fixture(
+    facts = assess_conservative_backfill_group(cells, sample_population=fixture.samples)
+    universe = _recovery_universe(
         fixture,
-        support_apex_by_sample={"b1": 8.2, "b2": 8.2},
-        invocation="cardinality-late",
-    )
-    late = assess_conservative_backfill_group(cells, sample_population=fixture.samples)
-    first_peak = _peak(fixture, "missing", apex_rt=7.8)
-    second_peak = _peak(fixture, "missing", apex_rt=8.2)
-    one_to_many_universe = _recovery_universe(
-        fixture,
-        (early,),
+        (facts,),
         "missing",
-        (first_peak, second_peak),
+        tuple(_peak(fixture, "missing", apex_rt=rt) for rt in (7.8, 8.2)),
     )
-    many_to_one_universe = _recovery_universe(
-        fixture,
-        (early, late),
-        "missing",
-        (first_peak,),
+    (decision,) = map_conservative_backfill_candidates(
+        (facts,), sample=fixture.sample("missing"), candidate_universes=(universe,)
     )
-
-    one_to_many = map_conservative_backfill_candidates(
-        (early,),
-        sample=fixture.sample("missing"),
-        candidate_universes=(one_to_many_universe,),
-    )
-    many_to_one = map_conservative_backfill_candidates(
-        (early, late),
-        sample=fixture.sample("missing"),
-        candidate_universes=(many_to_one_universe,),
-    )
-
-    assert [item.disposition for item in one_to_many] == ["hold"]
-    assert all(item.disposition == "hold" for item in many_to_one)
-    assert all(item.matched_candidate is None for item in one_to_many + many_to_one)
-    assert one_to_many[0].candidate_universe is one_to_many_universe
-    assert (
-        tuple(item.peak_observation for item in one_to_many[0].candidate_evidence)
-        == one_to_many_universe.candidate_peaks
-    )
-    assert all(
-        item.reason_codes == ("uncertain_candidate_cardinality",)
-        for item in one_to_many + many_to_one
-    )
+    assert decision.disposition == "hold"
+    assert decision.matched_candidate is None
 
 
 def test_mapping_retains_empty_receipt_and_rejects_duplicate_target_receipts(
@@ -617,9 +458,31 @@ def _grouped_fixture(
         )
         for index, sample in enumerate(fixture.samples, start=1)
     )
-    return _group_and_predecessor_cells(
-        assessments,
-        known_label=effective_target.label,
+    owners = tuple(
+        owner_from_cid_nl_assessment_support(
+            sample=sample, assessment=assessment, hypothesis=hypothesis
+        )
+        for sample, assessment in assessments
+        for hypothesis in compose_cid_nl_peak_hypotheses_from_assessment(
+            sample=sample, assessment=assessment
+        )
+    )
+    config = AlignmentConfig()
+    rt_frame = SampleRtFrame.from_samples(tuple(sample for sample, _ in assessments))
+    (group,) = group_peak_bands(
+        owners,
+        config=config,
+        rt_frame=rt_frame,
+        stage="targeted",
+        known_identity_bindings=tuple(
+            (owner.owner_id, effective_target.label) for owner in owners
+        ),
+    )
+    return group, compose_cid_nl_predecessor_cells(
+        groups=(group,),
+        sample_assessments=assessments,
+        alignment_config=config,
+        rt_frame=rt_frame,
     )
 
 

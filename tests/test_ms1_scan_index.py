@@ -8,12 +8,6 @@ from xic_extractor.ms1_scan_index import (
     build_ms1_scan_index,
     validate_ms1_scan_index,
 )
-from xic_extractor.xic_models import XICRequest
-
-
-class _Source:
-    def scan_window_for_request(self, request: XICRequest) -> tuple[int, int]:
-        return 1, 3
 
 
 def test_build_ms1_scan_index_prefers_segmented_scan_api() -> None:

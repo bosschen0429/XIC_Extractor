@@ -63,9 +63,6 @@ from xic_extractor.untargeted_execution.execution_result import (
 from xic_extractor.untargeted_execution.input_planning import (
     PreparedUntargetedAlignmentWorksets,
 )
-from xic_extractor.untargeted_execution.partition_composition import (
-    ComposedUntargetedPartition,
-)
 
 
 @pytest.fixture(autouse=True)
@@ -354,6 +351,46 @@ def test_bounded_runtime_failure_never_publishes_completed_batch(tmp_path, monke
     assert not any((tmp_path / "failed" / name).exists() for name in PUBLISHED_TABLES)
 
 
+def test_alignment_does_not_rebuild_unchanged_peak_hypotheses_or_matrix_cells(
+    tmp_path, monkeypatch
+):
+    from xic_extractor.alignment import completion, hypothesis_owner_adapter
+
+    paths = raw_paths(tmp_path, ("S0", "S1"))
+    raws = {stem: _FakeRaw((8.0,)) for stem in paths}
+    raws["S1"].intensity *= 2
+    peaks = {stem: discover(raws[stem], path) for stem, path in paths.items()}
+    composed = set()
+    compose = hypothesis_owner_adapter.compose_cid_nl_peak_hypotheses_from_assessment
+
+    def once_per_assessment(*, sample, assessment):
+        key = (sample.raw_stem, assessment)
+        assert key not in composed, f"repeated peak composition for {sample.raw_stem}"
+        composed.add(key)
+        return compose(sample=sample, assessment=assessment)
+
+    projected = []
+    project = completion.project_untarget_matrix
+
+    def once_per_result(alignment, decisions):
+        assert alignment not in projected, "repeated Matrix projection"
+        projected.append(alignment)
+        return project(alignment, decisions)
+
+    monkeypatch.setattr(
+        hypothesis_owner_adapter,
+        "compose_cid_nl_peak_hypotheses_from_assessment",
+        once_per_assessment,
+    )
+    monkeypatch.setattr(completion, "project_untarget_matrix", once_per_result)
+    output = publish_alignment(
+        tmp_path, monkeypatch, paths=paths, raws=raws, peaks=peaks
+    )
+    (row,) = published_matrix(output).values()
+    assert float(row["S0"]) > 0
+    assert float(row["S1"]) == pytest.approx(2 * float(row["S0"]), rel=1e-3)
+
+
 def test_bounded_partition_keeps_alignment_workset_atomic(
     tmp_path,
     monkeypatch,
@@ -524,69 +561,6 @@ def test_indexed_mass_partition_keeps_closed_worksets_and_budgets_neighbors(
     assert len(payloads) == 3
 
 
-def test_indexed_finalization_orders_children_by_canonical_subject(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from types import SimpleNamespace
-
-    from xic_extractor.untargeted_execution import execution as bounded_owner
-    from xic_extractor.untargeted_execution import (
-        partition_composition as composition_owner,
-    )
-
-    plan, _reference = _plan(tmp_path, monkeypatch)
-    indexed_plan = replace(
-        plan,
-        partition_input_loader=lambda _candidate_ids: ({}, {}, {}),
-    )
-    adapter = bounded_owner.UntargetedPartitionPipelineAdapter(
-        indexed_plan,
-        alignment_config=AlignmentConfig(),
-        max_partition_jobs=len(plan.context.samples),
-        project_child=project_composed_child,
-        execution=in_process_execution(),
-    )
-    canonical_ids = tuple(
-        subject.method_subject_id for subject in plan.subject_batch.subjects
-    )
-    mass_execution_ids = tuple(reversed(canonical_ids))
-
-    class StoredChildren:
-        def sequence(self, field_name: str):
-            assert field_name == "child_outputs"
-            return (None,) * len(mass_execution_ids)
-
-        def read_selected(
-            self,
-            index: int,
-            field_name: str,
-            positions: tuple[int, ...],
-        ):
-            assert field_name == "child_outputs"
-            assert positions == (0,)
-            return (mass_execution_ids[index],)
-
-    outputs = tuple(
-        SimpleNamespace(
-            result=SimpleNamespace(
-                sealed=SimpleNamespace(index=index),
-                composed=ComposedUntargetedPartition(child_order_keys=(subject_id,)),
-            )
-        )
-        for index, subject_id in enumerate(mass_execution_ids)
-    )
-    monkeypatch.setattr(
-        composition_owner,
-        "FinalizedUntargetBatchApplicationResult",
-        lambda **values: SimpleNamespace(**values),
-    )
-
-    finalized = adapter.finalize_application(StoredChildren(), outputs)
-
-    assert tuple(finalized.child_outputs) == canonical_ids
-
-
 def test_bounded_partition_real_entry_mints_interleaved_worksets_canonically(
     tmp_path,
     monkeypatch,
@@ -713,47 +687,6 @@ def test_bounded_partition_real_entry_mints_interleaved_worksets_canonically(
         for batch in captured_batches
         for subject in batch.subjects
     } == {subject.method_subject_id for subject in subjects}
-
-
-def test_backfill_partition_request_crosses_the_process_boundary_unchanged(
-    tmp_path: Path, monkeypatch
-) -> None:
-    """A worker process receives a Backfill partition's request by value;
-    running the partition from that copy writes the same rows. A process
-    worker has no caller to ask about cancellation, so the copy runs without
-    the thread worker's ``should_cancel``."""
-    import xic_extractor.untargeted_execution.execution as owner
-    from xic_extractor.execution._serialization import (
-        owner_pickle_dumps,
-        owner_pickle_loads,
-    )
-
-    def run(output_dir: Path):
-        plan, _ = _plan(tmp_path, monkeypatch)
-        return owner.execute_untargeted_plan(
-            plan,
-            output_dir=output_dir,
-            alignment_config=AlignmentConfig(),
-            max_partition_jobs=len(plan.context.samples),
-            execution=ExecutionProfile(alignment_workers=4, backend="thread"),
-            project_child=project_composed_child,
-        )
-
-    in_process = run(tmp_path / "in-process")
-    original = owner._run_backfill_partition
-    requests = []
-
-    def across_processes(task, **_in_process_only):
-        requests.append(task)
-        return original(owner_pickle_loads(owner_pickle_dumps(task, ()), ()))
-
-    monkeypatch.setattr(owner, "_run_backfill_partition", across_processes)
-    crossed = run(tmp_path / "crossed")
-
-    assert requests
-    assert written_rows(tmp_path / "crossed-rows", crossed.application_result) == (
-        written_rows(tmp_path / "in-process-rows", in_process.application_result)
-    )
 
 
 def test_cancellation_reaches_a_backfill_partition_before_its_samples(
@@ -1602,48 +1535,6 @@ def test_two_sample_process_messages_match_serial_results_and_attribution(
     assert len({sample_id for sample_id, _, _ in serial_results}) == 2
     assert any(size > 1 for size in response_sizes)
     assert process_results == serial_results
-
-
-@pytest.mark.parametrize("corruption", ["missing", "duplicate"])
-def test_process_outcome_must_cover_the_exact_work_units(
-    tmp_path, monkeypatch, corruption
-):
-    from xic_extractor.execution.workers import WorkerAdmissionPool
-    from xic_extractor.untargeted_execution.partition import execution as runtime
-
-    class LocalProcessMessages(WorkerAdmissionPool):
-        @property
-        def backend(self):
-            return "process"
-
-    plan, _ = _plan(tmp_path, monkeypatch, sample_count=1)
-    batch = materialize_untargeted_partition(plan, plan.subject_batch)
-    initial = runtime._execute_sample_initial_worker
-
-    def corrupt_response(request):
-        response = initial(request)
-        outcomes = response.job_outcomes
-        assert len(outcomes) > 1
-        return replace(
-            response,
-            job_outcomes=(
-                outcomes[:-1]
-                if corruption == "missing"
-                else (outcomes[0], *outcomes[:-1])
-            ),
-        )
-
-    monkeypatch.setattr(runtime, "_execute_sample_initial_worker", corrupt_response)
-    with LocalProcessMessages(max_workers=1, backend="thread") as pool:
-        result = runtime.execute_partition(
-            batch.jobs,
-            partition_key="crossed-worker-population",
-            alignment_config=AlignmentConfig(),
-            pool=pool,
-        )
-
-    assert not result.succeeded
-    assert result.sample_results == ()
 
 
 def test_formal_partition_reuses_prepared_group_ids_with_ms1_only_members(

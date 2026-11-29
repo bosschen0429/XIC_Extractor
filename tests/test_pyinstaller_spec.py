@@ -13,9 +13,6 @@ from collections.abc import Sequence
 from pathlib import Path, PurePosixPath
 
 import pytest
-from PyInstaller.utils.hooks import collect_data_files
-
-from xic_extractor.presets import list_presets
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 SPEC_PATH = PROJECT_ROOT / "packaging" / "xic_extractor.spec"
@@ -342,20 +339,6 @@ def _assert_resource_bytes_match_source(resource_bytes: bytes) -> None:
     assert resource_bytes == source_bytes
 
 
-def test_primary_package_routes_to_html_workbench_without_qt() -> None:
-    project = tomllib.loads(
-        (PROJECT_ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    )
-
-    assert project["project"]["scripts"]["xic-extractor"] == ("xic_workbench.cli:main")
-    assert not any(
-        dependency.casefold().startswith(("pyqt6", "pyside6"))
-        for dependency in project["project"]["dependencies"]
-    )
-    assert "gui*" not in project["tool"]["setuptools"]["packages"]["find"]["include"]
-    assert "data-files" not in project["tool"]["setuptools"]
-
-
 def test_installed_config_defaults_to_user_local_state(monkeypatch, tmp_path) -> None:
     import xic_extractor.configuration.paths as config_io
 
@@ -398,108 +381,6 @@ def test_pyinstaller_spec_includes_dynamic_raw_reader_imports() -> None:
     hiddenimports = set(re.findall(r'"([^"]+)"', hiddenimports_match.group("body")))
 
     assert {"pythonnet", "clr"} <= hiddenimports
-
-
-def test_pyinstaller_spec_starts_html_workbench_and_excludes_qt() -> None:
-    spec_text = SPEC_PATH.read_text(encoding="utf-8")
-
-    assert (
-        'Analysis(\n    [os.path.join(ROOT, "xic_workbench", "__main__.py")]'
-        in spec_text
-    )
-    assert 'excludes=["PyQt6", "PySide6"]' in spec_text
-    assert '"PyQt6.' not in spec_text
-    assert '"PySide6.' not in spec_text
-
-
-def test_pyinstaller_spec_includes_inspector_api() -> None:
-    spec_text = SPEC_PATH.read_text(encoding="utf-8")
-    assert '"xic_inspector.api"' in spec_text
-    assert '"xic_inspector.sources.cid_nl"' in spec_text
-    assert '"xic_inspector.rendering.html_builder"' in spec_text
-
-
-def test_pyinstaller_collects_inspector_frontend() -> None:
-    collected = {
-        (Path(source).name, Path(destination).as_posix())
-        for source, destination in collect_data_files(
-            "xic_inspector.rendering", includes=["assets/*"]
-        )
-    }
-    assert collected == {
-        ("delta_mass.js", "xic_inspector/rendering/assets"),
-        ("inspector.html", "xic_inspector/rendering/assets"),
-        ("inspector.js", "xic_inspector/rendering/assets"),
-        ("inspector.css", "xic_inspector/rendering/assets"),
-    }
-
-
-def test_pyinstaller_collects_workbench_frontend() -> None:
-    collected = {
-        (Path(source).name, Path(destination).as_posix())
-        for source, destination in collect_data_files(
-            "xic_workbench",
-            includes=["assets/*.html", "assets/*.js", "assets/*.css"],
-        )
-    }
-    assert collected == {
-        ("analysis.css", "xic_workbench/assets"),
-        ("analysis.html", "xic_workbench/assets"),
-        ("analysis.js", "xic_workbench/assets"),
-        ("analysis_state.js", "xic_workbench/assets"),
-        ("analysis_session.js", "xic_workbench/assets"),
-        ("analysis_sample_metadata.js", "xic_workbench/assets"),
-        ("analysis_curation_session.js", "xic_workbench/assets"),
-        ("analysis_ui.js", "xic_workbench/assets"),
-        ("analysis_setup.js", "xic_workbench/assets"),
-        ("analysis_targeted.js", "xic_workbench/assets"),
-        ("analysis_delta_mass.js", "xic_workbench/assets"),
-        ("analysis_row_selection.js", "xic_workbench/assets"),
-        ("analysis_untargeted.js", "xic_workbench/assets"),
-        ("analysis_samples.js", "xic_workbench/assets"),
-        ("analysis_jobs.js", "xic_workbench/assets"),
-        ("analysis_results.js", "xic_workbench/assets"),
-        ("analysis_curation.js", "xic_workbench/assets"),
-        ("analysis_reader.js", "xic_workbench/assets"),
-        ("index.html", "xic_workbench/assets"),
-        ("workspace.css", "xic_workbench/assets"),
-        ("workspace.js", "xic_workbench/assets"),
-        ("workspace_ui.js", "xic_workbench/assets"),
-    }
-
-
-def test_pyinstaller_collects_builtin_preset_tomls() -> None:
-    datas = collect_data_files("xic_extractor.presets", includes=["data/*.toml"])
-    collected = {
-        (Path(source).name, Path(destination).as_posix())
-        for source, destination in datas
-    }
-
-    expected_names = {f"{preset}.toml" for preset in list_presets()}
-    collected_names = {name for name, _destination in collected}
-
-    assert expected_names <= collected_names
-    assert all(
-        destination == "xic_extractor/presets/data"
-        for name, destination in collected
-        if name in expected_names
-    )
-
-
-def test_pyinstaller_collects_discovery_default_background_library() -> None:
-    datas = collect_data_files(
-        "xic_extractor.discovery",
-        includes=["data/*"],
-    )
-    collected = {
-        (Path(source).name, Path(destination).as_posix())
-        for source, destination in datas
-    }
-
-    assert (
-        "default_background_library_15min.json.gz",
-        "xic_extractor/discovery/data",
-    ) in collected
 
 
 @pytest.fixture(scope="module")

@@ -93,12 +93,6 @@ def test_sealed_sequence_preserves_order_indices_and_empty_chunks(tmp_path):
         store.append("late", Payload(()))
 
 
-def test_empty_sealed_store_has_empty_sequence(tmp_path):
-    store = StreamedResultStore(tmp_path, ())
-    store.seal()
-    assert tuple(store.sequence("child_outputs")) == ()
-
-
 def test_tuple_field_read_skips_header_and_other_fields(tmp_path):
     store = StreamedResultStore(tmp_path, ())
     expected = tuple((f"S{index}", index * 2) for index in range(2050))

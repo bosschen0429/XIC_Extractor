@@ -72,11 +72,16 @@ def describe_targeted_region(
     longest_fraction = longest / len(acquired)
     signal = np.asarray(prepared.positive_signal[left:right])
     rt = np.asarray(prepared.rt[left:right])
-    half_height = signal >= segment.height / 2
-    width = float(np.ptp(rt[half_height])) if np.count_nonzero(half_height) > 1 else 0.0
-    span = segment.right_rt_min - segment.left_rt_min
-    positions = (rt - segment.left_rt_min) / span
-    contour = np.interp(np.linspace(0, 1, 33), positions, signal) / segment.height
+    width = 0.0
+    contour: tuple[float, ...] = ()
+    if segment.height > 0:
+        half_height_rt = rt[signal >= segment.height / 2]
+        if half_height_rt.size > 1:
+            width = float(np.ptp(half_height_rt))
+        span = segment.right_rt_min - segment.left_rt_min
+        positions = (rt - segment.left_rt_min) / span
+        samples = np.interp(np.linspace(0, 1, 33), positions, signal)
+        contour = tuple(float(v) for v in samples / segment.height)
     return TargetedRegionContext(
         segment=segment,
         acquired_positive_count=int(np.count_nonzero(acquired)),
@@ -93,7 +98,7 @@ def describe_targeted_region(
         ),
         body_support=segment.height * coverage * longest_fraction,
         width_min=width,
-        contour=tuple(float(v) for v in contour),
+        contour=contour,
         measurement_available=measurement_available,
         chemical_support=chemical_support,
         chemical_set_membership=chemical_set_membership,
@@ -558,11 +563,12 @@ class TargetedBatchContext:
             reference += median(
                 r.segment.apex_rt_min - self.reference_rt(p) for p, r in peers
             )
+        shape_peers = tuple(peer for _, peer in peers if peer.contour)
         return TargetedRegionSelection(
             min(
                 candidates,
                 key=lambda r: (
-                    self._match_cost(r, reference, tuple(peer for _, peer in peers)),
+                    self._match_cost(r, reference, shape_peers),
                     -r.body_support,
                     r.segment.apex_rt_min,
                     r.segment.left_rt_min,

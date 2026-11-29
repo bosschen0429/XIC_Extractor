@@ -198,59 +198,6 @@ def test_not_counted_product_projection_preserves_matrix_peak_values() -> None:
     assert long_row["Counted Detection"] == "FALSE"
 
 
-def test_long_rows_use_targeted_product_projection() -> None:
-    target = _target("WithNL")
-    result = replace(
-        _result(nl=NLResult("NL_FAIL", 125.0, None, 1, 0, 1)),
-        reason="decision: review only, not counted; cap: VERY_LOW due to nl fail",
-        targeted_product_projection=TargetedProductProjection(
-            product_state="detected_flagged",
-            counted_detection=True,
-            review_state="flagged",
-            projection_reason=(
-                "decision: detected_flagged; support: paired_istd_identity; "
-                "review: plausible_nl_dropout_review"
-            ),
-            support_reasons=("ms1_peak_present", "paired_istd_identity"),
-            review_reasons=("plausible_nl_dropout_review",),
-        ),
-    )
-    file_result = FileResult(sample_name="SampleA", results={"WithNL": result})
-
-    long_row = _long_output_rows(file_result, [target])[0]
-
-    assert long_row["NL"] == "NL_FAIL"
-    assert (long_row["依據"], long_row["疑點"]) == ("ISTD 位置", "未見 NL")
-    assert long_row["Product State"] == "detected_flagged"
-    assert long_row["Counted Detection"] == "TRUE"
-    assert long_row["Projection Review Reasons"] == "plausible_nl_dropout_review"
-
-
-def test_long_row_labels_follow_not_counted_projection() -> None:
-    target = _target("WithNL")
-    result = replace(
-        _result(nl=NLResult("OK", 125.0, 0.5, 1, 1, 1)),
-        reason="decision: accepted",
-        targeted_product_projection=TargetedProductProjection(
-            product_state="not_counted",
-            counted_detection=False,
-            review_state="review_required",
-            projection_reason=(
-                "decision: not_counted; not_counted: missing_positive_ms1_peak"
-            ),
-            support_reasons=("candidate_aligned_ms2_nl",),
-            not_counted_reasons=("missing_positive_ms1_peak",),
-        ),
-    )
-    file_result = FileResult(sample_name="SampleA", results={"WithNL": result})
-
-    long_row = _long_output_rows(file_result, [target])[0]
-
-    assert long_row["Product State"] == "not_counted"
-    assert long_row["Counted Detection"] == "FALSE"
-    assert (long_row["依據"], long_row["疑點"]) == ("無可用 MS1 峰", "")
-
-
 def test_long_labels_name_a_conflict_without_repeating_support() -> None:
     target = _target("WithNL")
     projection = TargetedProductProjection(
