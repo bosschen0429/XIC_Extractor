@@ -1386,79 +1386,25 @@ th.num {
   overflow: auto;
   padding: 2px 0 10px;
 }
-.sample-option {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  max-width: 100%;
-  padding: 5px 11px 5px 9px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--surface);
-  font-size: 12px;
-  overflow-wrap: anywhere;
-  cursor: pointer;
-}
-.sample-option:has(input:checked) {
-  border-color: var(--accent-line);
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-.sample-option.unavailable {
-  border-style: dashed;
-  color: var(--subtle);
-  cursor: not-allowed;
-}
-.sample-option small {
-  margin-left: 4px;
-  color: var(--subtle);
-  font-size: 11px;
-}
-.acquisition-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 9px;
-  padding-top: 12px;
-  border-top: 1px solid var(--line);
-}
-.parameters {
-  margin-right: auto;
-}
-.parameters > div {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 14px;
-  margin-top: 8px;
-  color: var(--muted);
-  font-size: 12px;
-}
-.parameters label {
+.curve-padding {
   display: flex;
   align-items: center;
   gap: 6px;
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: 12px;
 }
-.parameters input {
+.curve-padding input {
   width: 80px;
   min-height: 30px;
   padding: 4px 7px;
   font-size: 13px;
 }
-.acquisition-hint {
-  margin-top: 8px;
-  color: var(--subtle);
-  font-size: 12px;
-  text-align: right;
-}
-.acquisition-hint:empty {
-  display: none;
-}
 .job-progress {
   display: flex;
   align-items: center;
   gap: 12px;
-  margin-top: 12px;
+  margin-bottom: 8px;
   color: var(--muted);
   font-size: 12px;
 }

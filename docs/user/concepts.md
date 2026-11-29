@@ -58,7 +58,7 @@ Untargeted 整理矩陣時，ISTD 對應的列一律保留。
 
 | 詞 | 意思 | 畫面或檔案上的名稱 |
 | --- | --- | --- |
-| XIC | 指定 m/z 的強度隨時間變化的曲線 | **看 XIC**、**載入 XIC** |
+| XIC | 指定 m/z 的強度隨時間變化的曲線 | **看 XIC**、**讀 RAW** |
 | 中性丟失 | 前驅離子與產物離子的質量差（Da），由碰撞誘導解離（CID）產生，用來找特定結構的離子 | CID-NL（方法名稱）、`cid_nl_loss_da`、標籤裡的 NL |
 | Delta Mass | 同一 RT 一起出現的 MS1 離子之間的質量差型態 | `delta_mass_mz` |
 | 基準 | Delta Mass 的參考離子；Targeted 是該列的 m/z，Untargeted 是最輕的離子 | |

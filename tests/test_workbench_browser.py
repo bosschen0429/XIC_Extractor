@@ -465,9 +465,11 @@ def _wait_for_analysis_status(page, status):
     )
 
 
-def _check_curve_samples(page):
-    for box in page.locator('#sample-list input[data-available="true"]').all():
-        box.check()
+def _read_unread_curves(page):
+    review = page.locator("#inline-curve-review")
+    expect(review.locator(".curve-sample-row").first).to_be_visible()
+    every = review.locator("[data-request-curve-all]")
+    (every if every.count() else review.locator("[data-request-curve]")).click()
 
 
 def _wait_for_curve_report(page, *, inline=False):
@@ -2100,11 +2102,11 @@ def test_review_search_and_saved_results_keep_one_scroll_and_visible_evidence(
         lambda response: response.url.endswith("/api/detail")
     ) as detail:
         page.locator("#item-list button").first.click()
-    expect(page.locator("#recorded-review")).to_have_attribute(
+    expect(page.locator("#inline-curve-review")).to_have_attribute(
         "data-view-id", detail.value.json()["view_id"]
     )
-    review = page.locator("#recorded-review")
-    expect(review.locator(".cell-table")).to_be_visible()
+    review = page.locator("#inline-curve-review")
+    expect(review.locator(".curve-sample-table")).to_be_visible()
     expect(review.locator("[data-inspector-id='svg-raw']")).to_have_count(0)
     expect(page.locator("#review iframe, #xic-dialog iframe")).to_have_count(0)
     assert review.evaluate(
@@ -2175,9 +2177,9 @@ def test_untargeted_review_starts_with_results_and_explains_missing_curves(
     expect(page.locator("#review")).to_be_hidden()
     overview.get_by_role("button", name="1 部分樣本多峰留空").click()
     expect(page.locator("#item-list button")).to_have_count(1)
-    expect(page.locator("#inline-curve-status")).to_contain_text("勾選樣本後按")
-    saved = page.locator("#recorded-review")
-    expect(saved.locator(".cell-table tbody tr").first).to_contain_text("4.000e+2")
+    saved = page.locator("#inline-curve-review")
+    expect(saved.locator("[data-request-curve]").first).to_be_visible()
+    expect(saved.locator(".curve-sample-row").first).to_contain_text("4.000e+2")
     expect(saved.locator("[data-inspector-id='svg-raw']")).to_have_count(0)
     page.locator("#back-to-overview").click()
     expect(overview).to_be_visible()
@@ -2189,12 +2191,12 @@ def test_untargeted_review_starts_with_results_and_explains_missing_curves(
     expect(page.locator("#list-summary strong")).to_have_text("未採用的 feature")
     expect(page.locator("#list-summary")).to_contain_text("1 筆")
     expect(
-        page.locator("#recorded-review").locator(".cell-table tbody tr").first
+        page.locator("#inline-curve-review").locator(".curve-sample-row").first
     ).to_contain_text("5.000e+2")
 
 
 @pytest.mark.parametrize("sample_count", (1, 6))
-def test_untargeted_curves_open_beside_saved_report_and_reuse_loaded_view(
+def test_untargeted_curves_and_saved_values_share_one_review(
     workbench, tmp_path, monkeypatch, sample_count
 ):
     from dataclasses import replace
@@ -2247,7 +2249,6 @@ def test_untargeted_curves_open_beside_saved_report_and_reuse_loaded_view(
     page.locator("#source").fill(str(db))
     page.locator("#open-form button[type=submit]").click()
     page.get_by_role("button", name="瀏覽矩陣 feature").click()
-    selected_view = None
     if sample_count > 1:
         page.locator("#item-list button").first.click()
         _wait_for_curve_report(page, inline=True)
@@ -2256,26 +2257,15 @@ def test_untargeted_curves_open_beside_saved_report_and_reuse_loaded_view(
                 "[data-inspector-id='svg-raw'] polyline"
             )
         ).to_have_count(1)
-        previous_view = page.locator("#recorded-review").get_attribute("data-view-id")
+        shown = page.locator("#inline-curve-review")
+        previous_view = shown.get_attribute("data-view-id")
         try:
-            with page.expect_response("**/api/detail") as selected:
-                page.locator("#item-list button").filter(has_text="6 / 6").click()
-                assert detail_entered.wait(HANDSHAKE_TIMEOUT_S)
-                expect(page.locator("#recorded-review")).to_have_attribute(
-                    "data-view-id", previous_view
-                )
-                release_detail.set()
-            selected_view = selected.value.json()["view_id"]
+            page.locator("#item-list button").filter(has_text="6 / 6").click()
+            assert detail_entered.wait(HANDSHAKE_TIMEOUT_S)
+            expect(shown).to_have_attribute("data-view-id", previous_view)
         finally:
             release_detail.set()
-    _expand_section(page, "#curve-settings")
-    page.locator(".acquisition-panel > summary").click()
-    expect(page.locator(".acquisition-panel > summary")).to_be_visible()
-    expect(page.locator("#sample-list")).to_be_hidden()
-    page.locator(".acquisition-panel > summary").click()
-    saved = page.locator("#recorded-review")
-    expect(saved).to_have_attribute("data-view-id", selected_view or re.compile(r".+"))
-    recorded = saved.get_attribute("data-view-id")
+        expect(shown).not_to_have_attribute("data-view-id", previous_view)
     review = _wait_for_curve_report(page, inline=True)
     expect(review.locator("[data-inspector-id='svg-raw'] polyline")).to_have_count(
         sample_count
@@ -2286,6 +2276,7 @@ def test_untargeted_curves_open_beside_saved_report_and_reuse_loaded_view(
     expect(review.locator("[data-inspector-id='svg-raw'] svg")).to_contain_text(
         "距中心時間（秒）"
     )
+    saved = review.locator(".curve-sample-table")
     saved_results = saved.inner_text()
     review.get_by_role("button", name="原始 RT", exact=True).click()
     expect(review.locator("[data-inspector-id='svg-raw'] svg")).to_have_attribute(
@@ -2294,18 +2285,8 @@ def test_untargeted_curves_open_beside_saved_report_and_reuse_loaded_view(
     review.get_by_role("button", name="峰頂置中", exact=True).click()
     assert saved.inner_text() == saved_results
     expect(page.locator("#xic-dialog")).to_be_hidden()
-    expect(saved.locator(".cell-table")).to_be_visible()
-    expect(saved.locator("[data-inspector-id='svg-raw']")).to_have_count(0)
-    assert (
-        page.locator("#recorded-review").evaluate(
-            "container => container.dataset.viewId"
-        )
-        == recorded
-    )
-    page.locator("#load-curves").click()
-    expect(review.locator("[data-inspector-id='svg-raw'] polyline")).to_have_count(
-        sample_count
-    )
+    expect(saved.locator(".curve-sample-row")).to_have_count(sample_count)
+    expect(page.locator("#recorded-review")).to_be_empty()
     assert set(calls[-1]) == {f"S{i + 1}" for i in range(sample_count)}
     assert len(calls) == (1 if sample_count == 1 else 2)
     review.locator("button[data-zoom]").click()
@@ -2343,8 +2324,7 @@ def test_raw_curve_read_never_locks_review_and_a_new_action_replaces_it(
         return len(cancelled)
 
     def load_from_raw():
-        _check_curve_samples(page)
-        page.locator("#load-curves").click()
+        _read_unread_curves(page)
         assert started.acquire(timeout=HANDSHAKE_TIMEOUT_S)
         expect(page.locator("#cancel")).to_be_visible()
 
@@ -2403,9 +2383,8 @@ def test_cancel_confirmation_only_updates_the_current_curve_job(
     next_item = page.locator('#item-list button[data-item-id*="z-priority"]')
     first.click()
     _configure_curve_sources(page, tmp_path, tmp_path)
-    _check_curve_samples(page)
     with page.expect_response("**/api/curves") as started:
-        page.locator("#load-curves").click()
+        _read_unread_curves(page)
     job_url = f"**/api/jobs/{started.value.json()['id']}"
     cancel_url = f"{job_url}/cancel"
     cancellations = []
@@ -2438,7 +2417,7 @@ def test_cancel_confirmation_only_updates_the_current_curve_job(
             expect(cancel).to_be_hidden()
         else:
             expect(progress).to_be_visible()
-            expect(page.locator("#job-message")).to_contain_text("正在停止讀取")
+            expect(page.locator("#inline-curve-status")).to_contain_text("正在停止讀取")
             expect(cancel).to_be_visible()
             expect(cancel).to_be_disabled()
     finally:
@@ -2471,8 +2450,7 @@ def test_starting_analysis_ends_the_curve_job_and_its_poll(
     page.get_by_role("button", name="瀏覽矩陣 feature").click()
     page.locator("#item-list button").first.click()
     _configure_curve_sources(page, tmp_path, tmp_path)
-    _check_curve_samples(page)
-    page.locator("#load-curves").click()
+    _read_unread_curves(page)
     assert entered.wait(HANDSHAKE_TIMEOUT_S)
     expect(page.locator("#cancel")).to_be_visible()
     page.evaluate(
@@ -2496,7 +2474,7 @@ def test_starting_analysis_ends_the_curve_job_and_its_poll(
     assert review["job"] is None
 
 
-def test_saved_curves_show_without_raw_and_unsaved_items_wait_for_load(
+def test_saved_curves_show_without_raw_and_unsaved_items_wait_for_a_request(
     workbench, tmp_path
 ):
     from tests.inspector_fixtures import create_review_batch
@@ -2525,8 +2503,11 @@ def test_saved_curves_show_without_raw_and_unsaved_items_wait_for_load(
     overview = page.locator("#targeted-overview")
     overview.locator("summary").click()
     overview.get_by_role("button", name="1 筆未分組候選").click()
-    expect(page.locator("#inline-curve-status")).to_contain_text("勾選樣本後按")
-    expect(page.locator("#load-curves")).to_be_disabled()
+    review = page.locator("#inline-curve-review")
+    rows = review.locator(".curve-sample-row")
+    expect(rows).to_have_count(1)
+    expect(rows.get_by_role("button", name="讀 S1 的 RAW", exact=True)).to_be_visible()
+    expect(review.locator("[data-inspector-id='svg-raw']")).to_have_count(0)
     assert len(curve_requests) == 1
 
 
@@ -2561,12 +2542,8 @@ def test_group_position_curves_are_labelled_and_leave_saved_empty_cell_unchanged
     page.locator("#open-form button[type=submit]").click()
     page.get_by_role("button", name="瀏覽矩陣 feature").click()
     _configure_curve_sources(page, tmp_path, tmp_path)
-    expect(page.locator('#sample-list input[value="S3"]')).not_to_be_checked()
-    for box in page.locator("#sample-list input:checked").all():
-        box.uncheck()
-    page.locator('#sample-list input[value="S3"]').check()
-    page.locator("#load-curves").click()
     review = _wait_for_curve_report(page, inline=True)
+    review.get_by_role("button", name="讀 S3 的 RAW", exact=True).click()
     curves = review.locator("[data-inspector-id='svg-raw'] polyline")
     expect(review).to_contain_text("未記錄峰頂或完整峰界，無法置中")
     review.get_by_role("button", name="原始 RT", exact=True).click()
@@ -2574,14 +2551,13 @@ def test_group_position_curves_are_labelled_and_leave_saved_empty_cell_unchanged
     expect(curves).to_have_attribute("data-sample-id", "S3")
     assert opened == ["S3.raw"]
     opened.clear()
-    _check_curve_samples(page)
-    page.locator("#load-curves").click()
+    review.get_by_role("button", name="讀其餘 2 個 RAW", exact=True).click()
     expect(review.get_by_role("button", name="峰頂置中", exact=True)).to_have_attribute(
         "aria-pressed", "true"
     )
     review.get_by_role("button", name="原始 RT", exact=True).click()
     expect(curves).to_have_count(3)
-    expect(page.locator("#recorded-review .summary-line")).to_have_text(
+    expect(review.locator(".summary-line")).to_have_text(
         "3 個樣本1 detect1 backfill1 空值"
     )
     expect(review.locator('polyline[data-sample-id="S1"]')).to_have_attribute(
@@ -2610,10 +2586,12 @@ def test_group_position_curves_are_labelled_and_leave_saved_empty_cell_unchanged
     expect(curves).to_have_count(2)
     review.get_by_role("checkbox", name="顯示 QC 整組", exact=True).check()
     expect(curves).to_have_count(3)
-    saved = page.locator("#recorded-review .cell-table tbody tr")
+    saved = review.locator(".curve-sample-row")
     expect(saved.filter(has_text="S1")).to_contain_text("1.000e+2")
     expect(saved.filter(has_text="S2")).to_contain_text("2.000e+2")
     expect(saved.filter(has_text="S3")).to_contain_text("空值")
+    expect(saved.filter(has_text="S3")).to_contain_text("空值樣本的檢閱曲線")
+    expect(review.locator("[data-request-curve]")).to_have_count(0)
     assert opened == ["S1.raw", "S2.raw", "S3.raw"]
     assert [path.read_bytes() for path in (report, matrix)] == originals
     view_id = review.get_attribute("data-view-id")
@@ -2651,7 +2629,11 @@ def test_group_position_curves_are_labelled_and_leave_saved_empty_cell_unchanged
         offline.locator('[data-inspector-id="svg-raw"] polyline[data-sample-id="S1"]')
     ).to_have_count(1)
     offline.close()
-    expect(saved.get_by_role("button")).to_have_count(0)
+    with page.expect_request("**/api/curves") as reread:
+        page.locator("#padding").fill("0.25")
+        page.locator("#padding").blur()
+    assert reread.value.post_data_json["padding_min"] == 0.25
+    expect(review).not_to_have_attribute("data-view-id", view_id)
 
 
 def test_targeted_nd_row_opens_its_paired_curves_without_changing_results(
@@ -3355,7 +3337,7 @@ def test_review_history_restores_server_query_before_loading_xic(
         release.set()
     expect(page.locator("#analysis-result")).to_be_visible()
     expect(page.locator("#item-title")).to_contain_text("Analyte")
-    expect(page.locator("#load-curves")).to_be_enabled()
+    expect(page.locator("#target-id")).to_be_enabled()
     with page.expect_response("**/api/curves") as response:
         analyte_xic.click()
     assert response.value.status == 202, response.value.json()
@@ -3464,11 +3446,16 @@ def test_curated_result_names_its_curation_and_lists_removed_rows(workbench, tmp
     expect(page.locator("#analysis-result")).to_be_hidden()
 
 
-def test_targeted_row_xic_without_raw_points_at_the_missing_folder(workbench, tmp_path):
+def test_targeted_row_xic_without_raw_asks_once_and_opens_when_the_folder_is_set(
+    workbench, tmp_path, monkeypatch
+):
     from tests.xic_inspector_targeted_workbook_fixtures import (
+        install_targeted_raws,
         write_rare_detection_workbook,
     )
 
+    raw_dir = tmp_path / "review-raw"
+    install_targeted_raws(monkeypatch, raw_dir, {"S5": 1000}, pair_scale=1000)
     page = workbench
     page.set_viewport_size({"width": 1280, "height": 480})
     workbook = write_rare_detection_workbook(tmp_path / "rare.xlsx")
@@ -3485,11 +3472,19 @@ def test_targeted_row_xic_without_raw_points_at_the_missing_folder(workbench, tm
     expect(page.locator("#xic-dialog")).to_be_hidden()
     expect(page.locator("#raw-dir")).to_be_focused()
     expect(page.locator("#raw-dir")).to_be_in_viewport()
-    expect(page.locator("#status")).to_contain_text("看 XIC 需要 RAW 資料夾")
     expect(page.locator("#curve-source-status")).to_contain_text(
         "看 XIC 需要 RAW 資料夾"
     )
     expect(page.locator("#curve-source-status")).to_be_in_viewport()
+    expect(
+        page.locator("#analysis-result").get_by_text("看 XIC 需要 RAW 資料夾")
+    ).to_have_count(1)
+    page.locator("#dll-dir").fill(str(tmp_path))
+    page.locator("#raw-dir").fill(str(raw_dir))
+    page.locator("#raw-dir").blur()
+    review = _wait_for_curve_report(page)
+    expect(review.locator(".tx-chart-title")).to_have_text(["Analyte", "ISTD"])
+    expect(page.locator("#xic-sample")).to_have_value("S5")
 
 
 def test_read_first_opens_on_minority_rows_and_clearing_lists_all(workbench, tmp_path):
@@ -3724,7 +3719,7 @@ def test_analysis_review_uses_run_paths_even_after_batch_edit(
     ).click()
     review = _wait_for_curve_report(page)
     expect(review.locator('.tx-chart polyline[data-kind="smoothed"]')).to_have_count(2)
-    expect(page.locator("#status")).not_to_contain_text("看 XIC 需要 RAW 資料夾")
+    expect(page.locator("#curve-source-status")).to_be_empty()
 
 
 @pytest.mark.parametrize("extension,drop", [("xlsx", True), ("tsv", False)])
