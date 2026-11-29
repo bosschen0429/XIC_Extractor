@@ -4,15 +4,17 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
 from xic_extractor.alignment.rt_frame import RtFrame
+from xic_extractor.injection_timeline import extrapolation_distance
 
 _TRAJECTORY_NEIGHBORS = 12
 _TREND_SCALE_FLOOR_MIN = 0.5 / 60.0
 _TREND_TOLERANCE_MIN = 1e-8 / 60.0
+MIN_APEX_TOLERANCE_SEC = 12.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,10 +43,17 @@ class BackfillPeakLocation:
 
 @dataclass(frozen=True, slots=True)
 class BandRtLocator:
-    """``raw_trajectory`` fits the band in raw RT, bypassing the batch calibration."""
+    """Forecast a band's missing injections from its member apices.
+
+    ``raw_trajectory`` fits the band in raw RT, bypassing the batch calibration
+    and the band's drift fit. A lane can limit how far a forecast from
+    the actual fitted neighbors authorizes a reliably located revisit.
+    """
 
     sample_apices: tuple[tuple[str, float], ...]
     raw_trajectory: bool = False
+    tolerance_floor_sec: float = MIN_APEX_TOLERANCE_SEC
+    max_extrapolation_injections: int | None = None
     _positions: Mapping[str, float] = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
@@ -92,7 +101,7 @@ class BandRtLocator:
             residual_p90 = float(np.quantile(residuals_sec, 0.9))
             paired_summaries[cohort] = (
                 float(np.median(offsets)),
-                min(max(12.0, residual_p90), half_window_sec)
+                min(max(self.tolerance_floor_sec, residual_p90), half_window_sec)
                 if residual_p90 <= half_window_sec
                 else None,
             )
@@ -117,6 +126,7 @@ class BandRtLocator:
         backfill_half_window_min: float,
         paired_istd_rts: Mapping[str, float] | None = None,
         drift_offsets: Mapping[str, float] | None = None,
+        compare_coordinates: bool = False,
     ) -> Mapping[str, BackfillPeakLocation]:
         """Prepare row residuals once, not once per missing sample.
 
@@ -142,37 +152,60 @@ class BandRtLocator:
             if paired_istd_rts is not None
             else {}
         )
-        locations = {
-            sample: self.locate(
+        pending = tuple(
+            sample for sample in sample_stems if sample not in paired_locations
+        )
+        unobserved = [s for s in pending if s not in self._positions]
+        cohorts = {
+            rt_frame.sample_cohorts[s]
+            for s in (
+                self._positions if compare_coordinates and unobserved else unobserved
+            )
+            if s in rt_frame.sample_cohorts
+        }
+
+        def score(locator: BandRtLocator) -> dict[str, float]:
+            return (
+                locator._held_out_p90(
+                    reference_samples=reference_samples,
+                    needed_cohorts=cohorts,
+                    rt_frame=rt_frame,
+                    backfill_half_window_min=backfill_half_window_min,
+                    drift_offsets=drift_offsets,
+                )
+                if cohorts
+                else {}
+            )
+
+        locator = self
+        p90 = score(locator)
+        if compare_coordinates and p90:
+            alternate = replace(self, raw_trajectory=not self.raw_trajectory)
+            alternative_p90 = score(alternate)
+            if alternative_p90 and max(alternative_p90.values()) < max(p90.values()):
+                locator, p90 = alternate, alternative_p90
+        forecasts = {
+            sample: locator._forecast(
                 sample,
                 rt_frame=rt_frame,
                 backfill_half_window_min=backfill_half_window_min,
                 drift_offsets=drift_offsets,
             )
-            for sample in sample_stems
-            if sample not in paired_locations
+            for sample in pending
         }
-        needed_cohorts = {
-            rt_frame.sample_cohorts[sample]
-            for sample, location in locations.items()
-            if not location.observed and sample in rt_frame.sample_cohorts
-        }
-        tolerance_by_cohort = self._empirical_tolerances(
-            reference_samples=reference_samples,
-            needed_cohorts=needed_cohorts,
-            rt_frame=rt_frame,
-            backfill_half_window_min=backfill_half_window_min,
-            drift_offsets=drift_offsets,
-        )
-        result = {
-            sample: BackfillPeakLocation(
-                location,
-                min(12.0, backfill_half_window_min * 60.0)
-                if location.observed
-                else tolerance_by_cohort.get(rt_frame.sample_cohorts.get(sample, "")),
-            )
-            for sample, location in locations.items()
-        }
+        tolerance_by_cohort = self._tolerances(p90, backfill_half_window_min)
+        result = {}
+        for sample, (location, distance) in forecasts.items():
+            tolerance = tolerance_by_cohort.get(rt_frame.sample_cohorts.get(sample, ""))
+            if location.observed:
+                tolerance = min(
+                    self.tolerance_floor_sec, backfill_half_window_min * 60.0
+                )
+            elif self.max_extrapolation_injections is not None and (
+                distance is None or distance > self.max_extrapolation_injections
+            ):
+                tolerance = None
+            result[sample] = BackfillPeakLocation(location, tolerance)
         reference_points = tuple(
             point for point in self.sample_apices if point[0] in reference_samples
         )
@@ -196,13 +229,16 @@ class BandRtLocator:
                 for cohort, orders in reference_orders.items()
                 if len(orders) >= 3
             }
-            reference = BandRtLocator(reference_points, self.raw_trajectory)
-            reference_tolerances = reference._empirical_tolerances(
+            reference = replace(locator, sample_apices=reference_points)
+            reference_p90 = reference._held_out_p90(
                 reference_samples=reference_samples,
                 needed_cohorts=comparable_cohorts,
                 rt_frame=rt_frame,
                 backfill_half_window_min=backfill_half_window_min,
                 drift_offsets=drift_offsets,
+            )
+            reference_tolerances = reference._tolerances(
+                reference_p90, backfill_half_window_min
             )
             for sample, localized in result.items():
                 reference_tolerance = reference_tolerances.get(
@@ -227,7 +263,7 @@ class BandRtLocator:
         result.update(paired_locations)
         return {sample: result[sample] for sample in sample_stems}
 
-    def _empirical_tolerances(
+    def _held_out_p90(
         self,
         *,
         reference_samples: frozenset[str],
@@ -236,7 +272,7 @@ class BandRtLocator:
         backfill_half_window_min: float,
         drift_offsets: Mapping[str, float] | None = None,
     ) -> dict[str, float]:
-        """Bound each cohort once using held-out direct-reference residuals."""
+        """Per-cohort 90th percentile of held-out direct apex errors in seconds."""
         residuals: dict[str, list[float]] = defaultdict(list)
         for sample, observed_rt in self.sample_apices:
             cohort = rt_frame.sample_cohorts.get(sample)
@@ -250,7 +286,7 @@ class BandRtLocator:
             )
             if not peers:
                 continue
-            held_out = BandRtLocator(peers, self.raw_trajectory).locate(
+            held_out = replace(self, sample_apices=peers).locate(
                 sample,
                 rt_frame=rt_frame,
                 backfill_half_window_min=backfill_half_window_min,
@@ -258,15 +294,23 @@ class BandRtLocator:
             )
             assert cohort is not None
             residuals[cohort].append(abs(held_out.query_rt - observed_rt) * 60.0)
-        tolerances = {}
-        for cohort, values in residuals.items():
-            if len(values) < 2:
-                continue
-            residual_p90 = float(np.quantile(values, 0.9))
-            half_window_sec = backfill_half_window_min * 60.0
-            if residual_p90 <= half_window_sec:
-                tolerances[cohort] = min(max(12.0, residual_p90), half_window_sec)
-        return tolerances
+        return {
+            cohort: float(np.quantile(values, 0.9))
+            for cohort, values in residuals.items()
+            if len(values) >= 2
+        }
+
+    def _tolerances(
+        self,
+        p90: Mapping[str, float],
+        half_window_min: float,
+    ) -> dict[str, float]:
+        half_window_sec = half_window_min * 60.0
+        return {
+            cohort: min(max(self.tolerance_floor_sec, error), half_window_sec)
+            for cohort, error in p90.items()
+            if error <= half_window_sec
+        }
 
     def locate(
         self,
@@ -282,29 +326,34 @@ class BandRtLocator:
         positions. The query stays in the target sample's RT coordinates;
         fitting never supplies method eligibility.
         """
-        if sample_stem in self._positions:
-            return PeakLocation(
-                self._positions[sample_stem], "trajectory_observed", True
-            )
-        return self._estimate(
+        location, _ = self._forecast(
             sample_stem,
             rt_frame=rt_frame,
             backfill_half_window_min=backfill_half_window_min,
             drift_offsets=drift_offsets,
         )
+        return location
 
-    def _estimate(
+    def _forecast(
         self,
         sample_stem: str,
         *,
         rt_frame: RtFrame,
         backfill_half_window_min: float,
         drift_offsets: Mapping[str, float] | None = None,
-    ) -> PeakLocation:
+    ) -> tuple[PeakLocation, int | None]:
+        if sample_stem in self._positions:
+            return PeakLocation(
+                self._positions[sample_stem], "trajectory_observed", True
+            ), 0
         order = rt_frame.injections.order(sample_stem)
         cohort = rt_frame.sample_cohorts.get(sample_stem)
         offsets = (
-            drift_offsets if drift_offsets and sample_stem in drift_offsets else None
+            drift_offsets
+            if drift_offsets
+            and sample_stem in drift_offsets
+            and not self.raw_trajectory
+            else None
         )
         positions = self._positions
         nearest = [
@@ -325,7 +374,7 @@ class BandRtLocator:
             return PeakLocation(
                 float(np.median([rt for _, rt in self.sample_apices])),
                 "trajectory_reference",
-            )
+            ), None
         common = (
             []
             if self.raw_trajectory
@@ -345,8 +394,10 @@ class BandRtLocator:
             if common_available
             else [rt for _, rt in nearest]
         )
+        orders = [rt_frame.injections.required_order(sample) for sample, _ in nearest]
+        distance = extrapolation_distance(order, min(orders), max(orders))
         fitted = _fit_rt_trajectory(
-            [rt_frame.injections.required_order(sample) for sample, _ in nearest],
+            orders,
             coordinates,
             order,
             backfill_half_window_min=backfill_half_window_min,
@@ -364,14 +415,14 @@ class BandRtLocator:
                 return PeakLocation(
                     max(0.0, target_estimate.rt_min),
                     f"{'estimated' if weak else 'calibrated'}_{fitted.basis}",
-                )
+                ), distance
             fitted = _fit_rt_trajectory(
-                [rt_frame.injections.required_order(sample) for sample, _ in nearest],
+                orders,
                 [rt for _, rt in nearest],
                 order,
                 backfill_half_window_min=backfill_half_window_min,
             )
-        return PeakLocation(max(0.0, fitted.query_rt), fitted.basis)
+        return PeakLocation(max(0.0, fitted.query_rt), fitted.basis), distance
 
 
 def _fit_rt_trajectory(

@@ -201,3 +201,145 @@ def test_raw_trajectory_band_is_located_in_raw_rt_not_through_batch_calibration(
     assert result.location.query_rt == pytest.approx(20.72, abs=0.01)
     assert result.location.basis == "trajectory_fit"
     assert result.reliable
+
+
+def test_apex_tolerance_has_a_floor_and_a_far_forecast_is_not_a_reliable_location():
+    apices = tuple((f"s{i}", 20.0 + 0.09 * i) for i in range(12))
+    orders = {f"s{i}": i for i in range(40)}
+    frame = SampleRtFrame(
+        injections=InjectionSequence(orders),
+        sample_cohorts=dict.fromkeys(orders, "batch"),
+    )
+
+    def located(floor_sec):
+        return BandRtLocator(
+            apices, tolerance_floor_sec=floor_sec, max_extrapolation_injections=8
+        ).backfill_locations(
+            ("s15", "s25"),
+            reference_samples=frozenset(sample for sample, _ in apices),
+            rt_frame=frame,
+            backfill_half_window_min=1.0,
+        )
+
+    assert located(12.0)["s15"].apex_tolerance_sec == 12.0
+    assert located(20.0)["s15"].apex_tolerance_sec == 20.0
+    assert not located(12.0)["s25"].reliable
+
+
+def test_band_is_forecast_in_the_coordinate_that_predicts_its_own_peaks_better():
+    from xic_extractor.alignment.sample_rt_calibration import (
+        RtCalibrationPolicy,
+        build_batch_rt_calibration,
+    )
+
+    stems = tuple(f"s{i}" for i in range(12))
+    shift = {stem: 0.3 if i % 2 else -0.3 for i, stem in enumerate(stems)}
+    calibration = build_batch_rt_calibration(
+        {
+            "early": {stem: 10 + shift[stem] for stem in stems},
+            "late": {stem: 20 + shift[stem] for stem in stems},
+        },
+        sample_stems=stems,
+        policy=RtCalibrationPolicy(),
+    )
+    frame = SampleRtFrame(
+        injections=InjectionSequence({stem: i for i, stem in enumerate(stems)}),
+        sample_cohorts=dict.fromkeys(stems, "batch"),
+    ).with_sample_calibration(calibration)
+    missing = "s5"
+    peers = tuple(stem for stem in stems if stem != missing)
+    moves_with_anchors = BandRtLocator(
+        tuple((stem, 15 + shift[stem]) for stem in peers)
+    )
+    keeps_its_own_line = BandRtLocator(
+        tuple((stem, 15 + 0.05 * i) for i, stem in enumerate(stems) if stem != missing)
+    )
+    for band, expected in (
+        (moves_with_anchors, 15 + shift[missing]),
+        (keeps_its_own_line, 15.25),
+    ):
+        recovered = band.backfill_locations(
+            (missing,),
+            reference_samples=frozenset(peers),
+            rt_frame=frame,
+            backfill_half_window_min=1.0,
+            compare_coordinates=True,
+        )[missing]
+        assert recovered.reliable
+        assert recovered.location.query_rt == pytest.approx(expected)
+
+
+def test_unused_far_side_of_a_gap_does_not_authorize_untargeted_extrapolation():
+    from tests.membership_fixtures import cid_nl_owner
+    from xic_extractor.alignment.backfill.cid_nl_planning import _band_locator
+    from xic_extractor.alignment.band_grouping import group_peak_bands
+    from xic_extractor.alignment.config import AlignmentConfig
+
+    orders = {f"s{i}": i for i in range(123)}
+    frame = SampleRtFrame(
+        injections=InjectionSequence(orders), sample_cohorts=dict.fromkeys(orders, "B")
+    )
+    early = tuple(cid_nl_owner(f"s{i}", "lead", apex_rt=20.0) for i in range(76))
+    late = tuple(cid_nl_owner(f"s{i}", "tail", apex_rt=20.18) for i in (120, 121, 122))
+    for population in (early, early + late):
+        (group,) = group_peak_bands(
+            population, config=AlignmentConfig(), rt_frame=frame
+        )
+        results = _band_locator(group).backfill_locations(
+            ("s83", "s84", "s90"),
+            reference_samples=frozenset(owner.sample_stem for owner in group.owners),
+            rt_frame=frame,
+            backfill_half_window_min=1.0,
+        )
+        assert results["s83"].reliable
+        for stem in ("s84", "s90"):
+            assert results[stem].location.query_rt == pytest.approx(20.0)
+            assert not results[stem].reliable
+
+
+def test_unverified_calibration_cannot_move_a_raw_join_to_another_peak():
+    from tests.membership_fixtures import cid_nl_owner
+    from xic_extractor.alignment.backfill.cid_nl_planning import _band_locator
+    from xic_extractor.alignment.band_grouping import group_peak_bands
+    from xic_extractor.alignment.config import AlignmentConfig
+    from xic_extractor.alignment.sample_rt_calibration import (
+        BatchRtCalibration,
+        RtCalibrationPolicy,
+        SampleRtCalibration,
+    )
+
+    orders = {f"s{i}": i for i in range(43)}
+    target = "s30"
+    frame = SampleRtFrame(
+        injections=InjectionSequence(orders), sample_cohorts=dict.fromkeys(orders, "B")
+    ).with_sample_calibration(
+        BatchRtCalibration(
+            policy=RtCalibrationPolicy(),
+            knots=(),
+            samples={
+                s: SampleRtCalibration(
+                    s,
+                    "calibrated",
+                    ((1.0, 2.0), (39.0, 40.0))
+                    if s == target
+                    else ((2.0, 2.0), (40.0, 40.0)),
+                )
+                for s in orders
+            },
+        )
+    )
+    owners = tuple(
+        cid_nl_owner(s, "band", apex_rt=20.0)
+        for s, i in orders.items()
+        if i < 25 or 34 <= i <= 36
+    )
+    (group,) = group_peak_bands(owners, config=AlignmentConfig(), rt_frame=frame)
+    result = _band_locator(group).backfill_locations(
+        (target,),
+        reference_samples=frozenset(o.sample_stem for o in owners),
+        rt_frame=frame,
+        backfill_half_window_min=1,
+        compare_coordinates=True,
+    )[target]
+    assert result.reliable
+    assert result.location.query_rt == pytest.approx(20.0)

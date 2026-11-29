@@ -32,10 +32,18 @@ their limits.
 
 - **Query RT, not group RT.** Each sample is searched at an RT forecast from
   its same-cohort neighbors in injection order, so steep drift is followed
-  rather than lagged. A band joined on its
-  [raw trajectory](alignment.md#why-it-works-this-way) is forecast in raw RT,
-  without the batch calibration or drift fit. The group center stays a
-  reference and display coordinate, not an identity key.
+  rather than lagged. In Untargeted CID-NL, each band is forecast in the coordinate that predicts
+  its own held-out peaks better: calibrated RT with its drift fit, or raw RT
+  when the band does not move with the batch's anchors. In a tie, the coordinate
+  that established the band's membership is retained. Backfill fits its local
+  forecast to accepted observations, never to newly filled cells. The apex tolerance is
+  based on those held-out residuals, with a floor of 12 seconds or the band's
+  median peak half-width, whichever is larger, capped by the acquisition window.
+  A narrow peak alone does not establish a more accurate cross-sample location.
+  More than eight acquisition ordinals beyond the neighbors actually used to fit
+  an Untargeted forecast means unreliable localization, even inside a long gap.
+  This limit is not used for Targeted ISTDs. The group center stays a reference and
+  display coordinate, not an identity key.
 - **Unreliable localization does not block.** When held-out residuals are too
   large, Backfill still evaluates qualified candidates inside the acquired
   window, flagged as low confidence, rather than guessing a peak or widening
