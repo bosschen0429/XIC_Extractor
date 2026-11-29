@@ -1,252 +1,84 @@
-from __future__ import annotations
-
-import pickle
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import replace
-from pathlib import Path
+from threading import Event
 
 import pytest
 
-from tests.execution_fixtures import in_process_execution
-from xic_extractor.configuration.execution_profile import (
-    ExecutionProfile,
+from tests.targeted_cli_fixtures import TARGET, _GaussianRaw
+from tests.targeted_peak_selection_fixtures import _config
+from xic_extractor.configuration.targets import parse_target_rows
+from xic_extractor.extraction import jobs
+from xic_extractor.extraction.process_backend import collect_raw_file_results_process
+
+
+@pytest.mark.parametrize(
+    "stop_after", [0, 1, None], ids=["already-stopped", "after-first", "complete"]
 )
-from xic_extractor.configuration.models import ExtractionConfig, Target
-from xic_extractor.output.messages import DiagnosticRecord
-
-
-def test_worker_job_and_result_objects_are_pickleable(tmp_path: Path) -> None:
-    from xic_extractor.extraction.jobs import (
-        RawFileJob,
-        WorkerError,
-        validate_job_payload,
-    )
-    from xic_extractor.extraction.result_models import RawFileExtractionResult
-
-    job = RawFileJob(
-        raw_index=3,
-        raw_path=tmp_path / "SampleA.raw",
-        config=_config(tmp_path),
-        targets=(_target("Analyte"),),
-    )
-    validate_job_payload(job)
-    restored_job = pickle.loads(pickle.dumps(job))
-
-    assert restored_job.raw_index == 3
-    assert restored_job.targets == job.targets
-
-    worker_error = WorkerError(raw_index=3, raw_name="SampleA.raw", message="boom")
-    restored_error = pickle.loads(pickle.dumps(worker_error))
-    assert restored_error.raw_name == "SampleA.raw"
-    assert restored_error.message == "boom"
-
-    result = RawFileExtractionResult(
-        raw_index=3,
-        sample_name="SampleA",
-        file_result=None,
-        diagnostics=[],
-    )
-    restored_result = pickle.loads(pickle.dumps(result))
-    assert restored_result.raw_index == 3
-
-
-def test_job_payload_rejects_callables_and_open_file_handles(tmp_path: Path) -> None:
-    from xic_extractor.extraction.jobs import (
-        RawFileJob,
-        validate_job_payload,
-    )
-
-    job = RawFileJob(
-        raw_index=1,
-        raw_path=tmp_path / "SampleA.raw",
-        config=_config(tmp_path),
-        targets=(_target("Analyte"),),
-    )
-    with pytest.raises(TypeError, match="callable"):
-        validate_job_payload(replace(job, targets=(lambda: None,)))
-
-    handle = (tmp_path / "payload.txt").open("w", encoding="utf-8")
-    try:
-        with pytest.raises(TypeError, match="file handle"):
-            validate_job_payload(replace(job, targets=(handle,)))
-    finally:
-        handle.close()
-
-
-def test_parallel_full_extraction_submits_pickleable_scoring_jobs_and_sorts(
-    tmp_path: Path,
-) -> None:
-    from xic_extractor.extraction.jobs import (
-        validate_job_payload,
-    )
-    from xic_extractor.extraction.process_backend import (
-        collect_raw_file_results_process,
-    )
-    from xic_extractor.extraction.result_models import (
-        FileResult,
-        RawFileExtractionResult,
-    )
-
-    config = replace(_config(tmp_path), execution=ExecutionProfile(parallel_workers=2))
-    raw_paths = [tmp_path / "A.raw", tmp_path / "B.raw"]
-    targets = (_target("Analyte"),)
-    submitted = []
-
-    def _runner(jobs, *, max_workers, **_kwargs):
-        submitted.extend(jobs)
-        for job in jobs:
-            validate_job_payload(job)
-        return [
-            RawFileExtractionResult(
-                raw_index=2,
-                sample_name="B",
-                file_result=FileResult(sample_name="B", results={}),
-                diagnostics=[DiagnosticRecord("B", "Analyte", "B_DIAG", "kept")],
-            ),
-            RawFileExtractionResult(
-                raw_index=1,
-                sample_name="A",
-                file_result=FileResult(sample_name="A", results={}),
-                diagnostics=[DiagnosticRecord("A", "Analyte", "A_DIAG", "kept")],
-            ),
-        ]
-
-    ordered = collect_raw_file_results_process(
-        config,
-        targets,
-        raw_paths,
-        runner=_runner,
-    )
-
-    assert [(job.raw_index, job.raw_path.name) for job in submitted] == [
-        (1, "A.raw"),
-        (2, "B.raw"),
-    ]
-    assert [result.sample_name for result in ordered] == ["A", "B"]
-    assert ordered[0].diagnostics[0].issue == "A_DIAG"
-    assert not hasattr(ordered[1], "score_breakdown_rows")
-
-
-def test_parallel_full_extraction_worker_error_fails_with_raw_name(
-    tmp_path: Path,
-) -> None:
-    from xic_extractor.extraction.jobs import (
-        ParallelExecutionError,
-        WorkerError,
-    )
-    from xic_extractor.extraction.process_backend import (
-        collect_raw_file_results_process,
-    )
-
-    config = replace(_config(tmp_path), execution=ExecutionProfile(parallel_workers=2))
-    raw_paths = [tmp_path / "A.raw"]
-
-    def _runner(jobs, *, max_workers, **_kwargs):
-        return [WorkerError(raw_index=1, raw_name="A.raw", message="worker died")]
-
-    with pytest.raises(ParallelExecutionError, match="A.raw"):
-        collect_raw_file_results_process(
-            config,
-            (_target("Analyte"),),
-            raw_paths,
-            runner=_runner,
-        )
-
-
-def test_raw_worker_rebuilds_scoring_factory_inside_worker(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from xic_extractor.extraction.jobs import (
-        RawFileJob,
-        extract_raw_file_job,
-    )
-
+def test_targeted_progress_reports_released_raws_and_stop_admits_no_more_work(
+    tmp_path, monkeypatch, stop_after
+):
+    raw_paths = [tmp_path / f"{name}.raw" for name in ("A", "B", "C")]
     config = _config(tmp_path)
-    raw_path = tmp_path / "SampleA.raw"
-    target = _target("Analyte")
-    rebuilt = {}
+    config = replace(config, execution=replace(config.execution, parallel_workers=1))
+    targets = parse_target_rows([TARGET])
+    released, progress, shutdown_waits = [], [], []
+    stop = Event()
+    if stop_after == 0:
+        stop.set()
 
-    def _fake_build_factory(**kwargs):
-        rebuilt.update(kwargs)
+    @contextmanager
+    def reader(path, *_, **kwargs):
+        try:
+            yield _GaussianRaw(1000)
+        finally:
+            released.append(path.name)
 
-        def _factory(**_factory_kwargs):
-            return None
+    class Pool(ThreadPoolExecutor):
+        def __init__(self, *, max_workers, mp_context):
+            super().__init__(max_workers=max_workers)
 
-        return _factory
+        def shutdown(self, wait=True, **kwargs):
+            shutdown_waits.append(wait)
+            super().shutdown(wait=wait, **kwargs)
 
-    def _fake_extract_raw_file_result(
-        raw_index,
-        config_arg,
-        targets_arg,
-        raw_path_arg,
-        *,
-        scoring_context_factory,
+    def completed(current, total, filename):
+        assert filename in released
+        progress.append((current, total, filename))
+        if current == stop_after:
+            stop.set()
+
+    monkeypatch.setattr("xic_extractor.extraction.target_extraction.open_raw", reader)
+    monkeypatch.setattr("xic_extractor.execution.workers.ProcessPoolExecutor", Pool)
+    results = collect_raw_file_results_process(
+        config, targets, raw_paths, should_stop=stop.is_set, progress_callback=completed
+    )
+    expected = raw_paths[:stop_after]
+    assert released == [p.name for p in expected]
+    assert progress == [(i, 3, p.name) for i, p in enumerate(expected, 1)]
+    assert [r.sample_name for r in results] == [p.stem for p in expected]
+    assert all(r.file_result.error is None for r in results)
+    if stop_after != 0:
+        assert shutdown_waits == [stop_after is not None]
+    else:
+        assert not shutdown_waits
+
+
+def test_pool_failure_identifies_raw_instead_of_returning_partial_success(tmp_path):
+    class BrokenPool(ThreadPoolExecutor):
+        def __init__(self, *, max_workers, mp_context):
+            super().__init__(max_workers=max_workers)
+
+        def submit(self, fn, job):
+            raise RuntimeError("worker unavailable")
+
+    job = jobs.RawFileJob(
+        1, tmp_path / "Sample.raw", _config(tmp_path), parse_target_rows([TARGET])
+    )
+    with pytest.raises(
+        jobs.ParallelExecutionError,
+        match="Sample.raw: RuntimeError: worker unavailable",
     ):
-        rebuilt["worker_factory"] = scoring_context_factory
-        from xic_extractor.extraction.result_models import (
-            FileResult,
-            RawFileExtractionResult,
+        jobs.collect_ordered_results(
+            jobs.run_raw_file_jobs([job], max_workers=1, executor_factory=BrokenPool)
         )
-
-        return RawFileExtractionResult(
-            raw_index=raw_index,
-            sample_name=raw_path_arg.stem,
-            file_result=FileResult(sample_name=raw_path_arg.stem, results={}),
-            diagnostics=[],
-        )
-
-    monkeypatch.setattr(
-        "xic_extractor.extraction.jobs.build_scoring_context_factory",
-        _fake_build_factory,
-    )
-    monkeypatch.setattr(
-        "xic_extractor.extraction.target_extraction.extract_raw_file_result",
-        _fake_extract_raw_file_result,
-    )
-
-    result = extract_raw_file_job(
-        RawFileJob(
-            raw_index=7,
-            raw_path=raw_path,
-            config=config,
-            targets=(target,),
-        )
-    )
-
-    assert result.raw_index == 7
-    assert rebuilt["config"] == config
-
-    assert rebuilt["worker_factory"] is not None
-
-
-def _config(tmp_path: Path) -> ExtractionConfig:
-    data_dir = tmp_path / "raw"
-    output_dir = tmp_path / "output"
-    dll_dir = tmp_path / "dll"
-    data_dir.mkdir(exist_ok=True)
-    output_dir.mkdir(exist_ok=True)
-    dll_dir.mkdir(exist_ok=True)
-    return ExtractionConfig(
-        data_dir=data_dir,
-        dll_dir=dll_dir,
-        output_csv=output_dir / "xic_results.csv",
-        diagnostics_csv=output_dir / "xic_diagnostics.csv",
-        ms2_precursor_tol_da=0.5,
-        nl_min_intensity_ratio=0.01,
-        execution=in_process_execution(),
-    )
-
-
-def _target(label: str, *, is_istd: bool = False) -> Target:
-    return Target(
-        label=label,
-        mz=258.1085,
-        rt_min=8.0,
-        rt_max=10.0,
-        ppm_tol=20.0,
-        neutral_loss_da=None,
-        nl_ppm_warn=None,
-        nl_ppm_max=None,
-        is_istd=is_istd,
-        istd_pair="",
-    )

@@ -1,14 +1,16 @@
 """Compare serial and process scheduling for complete Targeted application runs.
 
 Uses the shared Targeted validation run owner and compares the published
-workbooks. Elapsed time includes finalization and publication, not only
-acquisition.
+workbooks, allowing only the scheduling values to differ beyond the normal
+dynamic metadata exclusions. Elapsed time includes acquisition, finalization
+and publication.
 """
 
 import argparse
 import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from time import perf_counter
 
@@ -46,6 +48,9 @@ class BenchmarkRunResult:
 Runner = Callable[..., Path]
 Comparer = Callable[[Path, Path], WorkbookCompareResult]
 Timer = Callable[[], float]
+_compare_scheduled_workbooks: Comparer = partial(
+    compare_workbooks, ignore_scheduling_values=True
+)
 
 
 def build_run_specs(
@@ -70,7 +75,7 @@ def run_benchmark(
     workers: Sequence[int],
     output_dir: Path,
     runner: Runner | None = None,
-    comparer: Comparer = compare_workbooks,
+    comparer: Comparer = _compare_scheduled_workbooks,
     timer: Timer = perf_counter,
 ) -> list[BenchmarkRunResult]:
     output_dir.mkdir(parents=True, exist_ok=True)

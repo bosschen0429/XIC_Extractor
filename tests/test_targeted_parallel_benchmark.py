@@ -1,181 +1,131 @@
+import csv
+import math
+import os
+from concurrent.futures import ProcessPoolExecutor
+from contextlib import closing
 from pathlib import Path
 
 import pytest
+from openpyxl import load_workbook
 
-from tools.diagnostics.compare_workbooks import WorkbookCompareResult
-from tools.diagnostics.targeted_parallel_benchmark import (
-    build_run_specs,
-    run_benchmark,
+from tests.targeted_cli_fixtures import install_gaussian_reader, synthetic_batch
+from tools.diagnostics import targeted_parallel_benchmark as benchmark
+from tools.diagnostics.compare_workbooks import compare_workbooks
+from xic_extractor.execution import workers
+
+
+def _worker_raw_reader(heights, opened):
+    def height(path):
+        (opened / path.name).write_text(str(os.getpid()))
+        return heights[path.read_text()]
+
+    install_gaussian_reader(pytest.MonkeyPatch(), height)
+
+
+@pytest.mark.parametrize(
+    "swap_first_process_run", [False, True], ids=["match", "swapped-samples"]
 )
-from xic_extractor.applications.targeted.output_boundary import (
-    TargetedOutputBoundaryError,
-)
+def test_benchmark_compares_each_spawn_run_to_serial_measurements(
+    tmp_path, monkeypatch, swap_first_process_run
+):
+    heights = {"A": 1000, "B": 2200}
+    raw = synthetic_batch(tmp_path, monkeypatch, heights)
+    opened = tmp_path / "worker_reads"
+    opened.mkdir()
+
+    def spawn(**kwargs):
+        measured = (
+            {"A": 2200, "B": 1000}
+            if swap_first_process_run and kwargs["max_workers"] == 1
+            else heights
+        )
+        return ProcessPoolExecutor(
+            **kwargs, initializer=_worker_raw_reader, initargs=(measured, opened)
+        )
+
+    monkeypatch.setattr(workers, "ProcessPoolExecutor", spawn)
+    out = tmp_path / "benchmark"
+    args = [
+        "--data-dir",
+        str(raw),
+        "--base-dir",
+        str(tmp_path),
+        "--workers",
+        "1,2" if swap_first_process_run else "2",
+        "--output-dir",
+        str(out),
+    ]
+    assert benchmark.main(args) == int(swap_first_process_run)
+    with (out / "benchmark_summary.csv").open(encoding="utf-8-sig", newline="") as f:
+        baseline, *candidates = csv.DictReader(f)
+    assert (baseline["mode"], baseline["workers"], baseline["compare_result"]) == (
+        "serial",
+        "1",
+        "baseline",
+    )
+    assert [
+        (row["mode"], row["workers"], row["compare_result"]) for row in candidates
+    ] == (
+        ([("process", "1", "fail")] if swap_first_process_run else [])
+        + [("process", "2", "pass")]
+    )
+    assert all(row["raw_count"] == "2" for row in (baseline, *candidates))
+    if swap_first_process_run:
+        assert "XIC Results!" in candidates[0]["compare_differences"]
+    reference, control = (
+        Path(baseline["workbook_path"]),
+        Path(candidates[-1]["workbook_path"]),
+    )
+    assert not compare_workbooks(reference, control).matched
+    for path in (reference, control):
+        with closing(load_workbook(path, read_only=True, data_only=True)) as book:
+            header, *rows = book["XIC Results"].values
+            areas = {
+                r[header.index("SampleName")]: r[header.index("Area")] for r in rows
+            }
+            assert len(rows) == len(areas) == len(heights)
+            for name, height in heights.items():
+                expected = height * 0.08 * math.sqrt(2 * math.pi) * 60
+                assert areas[name] == pytest.approx(expected, rel=0.05)
+    assert {p.stem for p in opened.iterdir()} == set(heights)
+    assert all(int(p.read_text()) != os.getpid() for p in opened.iterdir())
 
 
-def test_parallel_benchmark_reports_publication_rejection(
+def test_benchmark_reports_refused_publication_without_overwriting_it(
     tmp_path, monkeypatch, capsys
 ):
-    from tools.diagnostics import targeted_parallel_benchmark as benchmark
-
-    def fail(**_kwargs):
-        raise TargetedOutputBoundaryError("finalized output unavailable")
-
-    monkeypatch.setattr(benchmark, "run_benchmark", fail)
-    result = benchmark.main(
-        [
-            "--base-dir",
-            str(tmp_path),
-            "--data-dir",
-            str(tmp_path),
-            "--output-dir",
-            str(tmp_path / "out"),
-            "--workers",
-            "1",
-        ]
-    )
-    assert result == 2
-    assert capsys.readouterr().err.strip() == "finalized output unavailable"
-
-
-def test_build_run_specs_uses_expected_mode_worker_matrix_and_output_dirs(
-    tmp_path: Path,
-) -> None:
-    specs = build_run_specs(tmp_path / "parallel_benchmark", workers=(2, 4))
-
-    assert [(spec.mode, spec.workers) for spec in specs] == [
-        ("serial", 1),
-        ("process", 2),
-        ("process", 4),
-    ]
-    assert [spec.output_dir.name for spec in specs] == [
-        "serial_w1",
-        "process_w2",
-        "process_w4",
-    ]
-
-
-def test_run_benchmark_compares_exact_returned_workbook_paths(tmp_path: Path) -> None:
-    data_dir = tmp_path / "validation"
-    data_dir.mkdir()
-    for name in ("A.raw", "B.raw", "C.raw"):
-        (data_dir / name).mkdir()
-    returned_paths: dict[tuple[str, int], Path] = {}
-    runner_calls: list[tuple[str, int, Path]] = []
-    compare_calls: list[tuple[Path, Path]] = []
-
-    def fake_runner(
-        *,
-        base_dir: Path,
-        data_dir: Path,
-        mode: str,
-        workers: int,
-        output_dir: Path,
-    ) -> Path:
-        runner_calls.append((mode, workers, output_dir))
-        workbook_path = output_dir / f"actual_{mode}_w{workers}.xlsx"
-        returned_paths[(mode, workers)] = workbook_path
-        return workbook_path
-
-    def fake_compare(left: Path, right: Path) -> WorkbookCompareResult:
-        compare_calls.append((left, right))
-        return WorkbookCompareResult(matched=True, differences=[])
-
-    results = run_benchmark(
-        base_dir=tmp_path,
-        data_dir=data_dir,
-        workers=(2, 4),
-        output_dir=tmp_path / "parallel_benchmark",
-        runner=fake_runner,
-        comparer=fake_compare,
-        timer=_fake_timer(),
-    )
-
-    assert runner_calls == [
-        ("serial", 1, tmp_path / "parallel_benchmark" / "serial_w1"),
-        ("process", 2, tmp_path / "parallel_benchmark" / "process_w2"),
-        ("process", 4, tmp_path / "parallel_benchmark" / "process_w4"),
-    ]
-    assert compare_calls == [
-        (returned_paths[("serial", 1)], returned_paths[("process", 2)]),
-        (returned_paths[("serial", 1)], returned_paths[("process", 4)]),
-    ]
-    assert [(result.mode, result.workers, result.raw_count) for result in results] == [
-        ("serial", 1, 3),
-        ("process", 2, 3),
-        ("process", 4, 3),
-    ]
-    assert [result.compare_result for result in results] == [
-        "baseline",
-        "pass",
-        "pass",
-    ]
-
-
-def test_run_benchmark_writes_summary_csv(tmp_path: Path) -> None:
-    data_dir = tmp_path / "validation"
-    data_dir.mkdir()
-    (data_dir / "A.raw").mkdir()
-
-    def fake_runner(
-        *,
-        base_dir: Path,
-        data_dir: Path,
-        mode: str,
-        workers: int,
-        output_dir: Path,
-    ) -> Path:
-        return output_dir / f"{mode}_w{workers}.xlsx"
-
-    run_benchmark(
-        base_dir=tmp_path,
-        data_dir=data_dir,
-        workers=(2,),
-        output_dir=tmp_path / "parallel_benchmark",
-        runner=fake_runner,
-        comparer=lambda _left, _right: WorkbookCompareResult(
-            matched=False,
-            differences=["XIC Results!R2C3: 1 != 2"],
-        ),
-        timer=_fake_timer(),
-    )
-
-    summary_path = tmp_path / "parallel_benchmark" / "benchmark_summary.csv"
-    raw_summary = summary_path.read_bytes()
-    assert raw_summary.startswith(b"\xef\xbb\xbf")
-    assert b"\r\n" in raw_summary
-    summary = summary_path.read_text(encoding="utf-8-sig")
-    assert summary.splitlines()[0].split(",") == [
-        "mode",
-        "workers",
-        "raw_count",
-        "elapsed_seconds",
-        "workbook_path",
-        "compare_result",
-        "compare_differences",
-    ]
-
+    raw = synthetic_batch(tmp_path, monkeypatch, {"A": 1000})
+    path = tmp_path / "benchmark/serial_w1/xic_results_serial_w1.xlsx"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"previous run")
     assert (
-        "mode,workers,raw_count,elapsed_seconds,workbook_path,compare_result" in summary
+        benchmark.main(
+            [
+                "--base-dir",
+                str(tmp_path),
+                "--data-dir",
+                str(raw),
+                "--output-dir",
+                str(path.parent.parent),
+            ]
+        )
+        == 2
     )
-    assert "serial,1,1,1.000," in summary
-    assert "baseline" in summary
-    assert "process,2,1,2.000," in summary
-    assert "fail" in summary
-    assert "XIC Results!R2C3: 1 != 2" in summary
+    assert "already exists" in capsys.readouterr().err
+    assert path.read_bytes() == b"previous run"
 
 
-@pytest.mark.parametrize("workers", ["0", "bad"])
-def test_benchmark_parallel_rejects_invalid_workers(
-    tmp_path: Path, workers: str
-) -> None:
-    import tools.diagnostics.targeted_parallel_benchmark as module
-
-    with pytest.raises(SystemExit) as exc_info:
-        module.main(["--data-dir", str(tmp_path), "--workers", workers])
-
-    assert exc_info.value.code == 2
-
-
-def _fake_timer():
-    values = iter([0.0, 1.0, 1.0, 3.0, 3.0, 6.0])
-    return lambda: next(values)
+def test_invalid_worker_list_does_not_launch_a_partial_benchmark(tmp_path):
+    with pytest.raises(SystemExit) as exc:
+        benchmark.main(
+            [
+                "--data-dir",
+                str(tmp_path),
+                "--workers",
+                "2,0",
+                "--output-dir",
+                str(tmp_path / "out"),
+            ]
+        )
+    assert exc.value.code == 2
+    assert not (tmp_path / "out").exists()
