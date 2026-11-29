@@ -202,12 +202,12 @@ def test_peak_centering_preserves_full_shape_intensity_and_rt_evidence(
 
     points = coordinates()
     for sid, expected_x, expected_y in (
-        ("A", [-60, -36, -12, 0, 18, 54, 72], [10, 15, 60, 100, 65, 20, 10]),
-        ("B", [-66, -36, -12, 0, 36, 90, 114], [30, 35, 95, 200, 110, 50, 30]),
+        ("A", [-60, -30, -12, 0, 12, 42, 60], [10, 15, 60, 100, 65, 20, 10]),
+        ("B", [-60, -30, -12, 0, 24, 60, 84], [30, 35, 95, 200, 110, 50, 30]),
     ):
         assert [p[0] for p in points[sid]] == pytest.approx(expected_x, abs=1e-4)
         assert [p[1] for p in points[sid]] == pytest.approx(expected_y, abs=1e-4)
-    assert float(chart.get_attribute("data-domain-end")) > 90
+    assert float(chart.get_attribute("data-domain-end")) == pytest.approx(73.5)
     assert float(chart.get_attribute("data-domain-start")) == pytest.approx(
         -float(chart.get_attribute("data-domain-end"))
     )
@@ -221,7 +221,7 @@ def test_peak_centering_preserves_full_shape_intensity_and_rt_evidence(
       const d=line.ownerSVGElement.dataset;
       return +d.domainStart+(line.x1.baseVal.value-d.chartLeft)/d.chartWidth*
         (d.domainEnd-d.domainStart);
-    })""") == pytest.approx([-36, 90])
+    })""") == pytest.approx([-30, 60])
     expect(chart.locator('[data-curve-bounds][data-sample-id="B"]')).to_be_visible()
     root.get_by_role("button", name="放大層析圖").click()
     expect(_control(root, "zoom-container")).to_contain_text("距中心時間（秒）")
@@ -231,7 +231,7 @@ def test_peak_centering_preserves_full_shape_intensity_and_rt_evidence(
     root.get_by_role("button", name="套用範圍").click()
     expect(chart).to_have_attribute("data-domain-start", "-50")
     root.get_by_role("button", name="完整已載入範圍").click()
-    assert float(chart.get_attribute("data-domain-end")) == pytest.approx(114)
+    assert float(chart.get_attribute("data-domain-end")) == pytest.approx(84)
     assert page.evaluate("window.peakPayload") == payload
 
 
@@ -283,7 +283,7 @@ def test_peak_centering_does_not_invent_apexes_or_missing_tails(review_page):
       const d=line.ownerSVGElement.dataset;
       return +d.domainStart+(line.points[3].x-d.chartLeft)/d.chartWidth*
         (d.domainEnd-d.domainStart);
-    }""") == pytest.approx(-9, abs=1e-4)
+    }""") == pytest.approx(-6, abs=1e-4)
     root.get_by_role("button", name="聚焦 No apex", exact=True).hover()
     expect(root.get_by_role("tooltip")).to_contain_text("峰界中點置中")
     expect(root.get_by_role("tooltip")).to_contain_text("正式面積：空值")
@@ -426,6 +426,47 @@ def test_curve_review_shows_raw_rt_trajectory_beside_the_centered_overlay(
         _control(root, "svg-raw").locator('polyline[data-sample-id="A"]')
     ).to_have_count(0)
     expect(track.locator('[data-trajectory-sample="D"]')).to_have_count(1)
+
+
+def test_empty_cell_read_from_raw_is_centred_on_its_read_position(review_page):
+    from copy import deepcopy
+
+    payload = _trajectory_payload()
+    item = payload["items"][0]
+    empty = deepcopy(item["curves"][0])
+    for key in ("apex_rt", "bound_left_rt", "bound_right_rt"):
+        empty[key] = None
+    empty.update(
+        sample_id="E",
+        quality_flags={
+            "new_diagnostic_extraction": True,
+            "acquired_at_group_position": True,
+        },
+        provenance={"rt_window": [4.4, 5.4]},
+    )
+    item["curves"].append(empty)
+    item["samples"].append({"sample_id": "E", "quantitative_value": None})
+    payload["samples"].append({"id": "E", "label": "E"})
+    page = review_page
+    page.set_content('<div id="host"></div>')
+    _load_view_assets(page)
+    page.evaluate(
+        "payload=>XicInspector.mount(document.getElementById('host'),payload,{mode:'curves',samples:payload.samples})",
+        payload,
+    )
+    root = page.locator("#host")
+    line = _control(root, "svg-raw").locator('polyline[data-sample-id="E"]')
+    expect(line).to_have_attribute("stroke", "var(--curve-empty)")
+    assert line.evaluate("""line=>{
+      const d=line.ownerSVGElement.dataset;
+      return +d.domainStart+(line.points[3].x-d.chartLeft)/d.chartWidth*
+        (d.domainEnd-d.domainStart);
+    }""") == pytest.approx(6, abs=1e-4)
+    expect(root.locator('[data-curve-bounds][data-sample-id="E"]')).to_have_count(0)
+    expect(root.locator('[data-trajectory-sample="E"]')).to_have_count(0)
+    expect(root).not_to_contain_text("無法置中")
+    root.get_by_role("button", name="聚焦 E", exact=True).hover()
+    expect(root.get_by_role("tooltip")).to_contain_text("以讀取位置 4.900 min 置中")
 
 
 def test_curve_review_without_injection_order_keeps_only_the_overlay(review_page):

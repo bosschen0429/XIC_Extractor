@@ -2613,25 +2613,22 @@ def test_group_position_curves_are_labelled_and_leave_saved_empty_cell_unchanged
     review = _wait_for_curve_report(page, inline=True)
     review.get_by_role("button", name="讀 S3 的 RAW", exact=True).click()
     curves = review.locator("[data-inspector-id='svg-raw'] polyline")
-    expect(review).to_contain_text("未記錄峰頂或完整峰界，無法置中")
-    review.get_by_role("button", name="原始 RT", exact=True).click()
     expect(curves).to_have_count(1)
     expect(curves).to_have_attribute("data-sample-id", "S3")
+    expect(review).not_to_contain_text("無法置中")
     assert opened == ["S3.raw"]
     opened.clear()
     review.get_by_role("button", name="讀其餘 2 個 RAW", exact=True).click()
-    expect(review.get_by_role("button", name="峰頂置中", exact=True)).to_have_attribute(
-        "aria-pressed", "true"
-    )
-    review.get_by_role("button", name="原始 RT", exact=True).click()
-    expect(curves).to_have_count(3)
+    expect(review).to_contain_text("未記錄峰頂或完整峰界，無法置中：S1、S2")
+    expect(curves).to_have_count(1)
     expect(review.locator(".summary-line")).to_have_text(
         "3 個樣本1 detect1 backfill1 空值"
     )
-    expect(review.locator('polyline[data-sample-id="S1"]')).to_have_attribute(
+    swatch = "tr[data-sample-id='{}'] .curve-swatch line"
+    expect(review.locator(swatch.format("S1"))).to_have_attribute(
         "stroke-dasharray", ""
     )
-    expect(review.locator('polyline[data-sample-id="S2"]')).to_have_attribute(
+    expect(review.locator(swatch.format("S2"))).to_have_attribute(
         "stroke-dasharray", "6 4"
     )
     expect(review.locator('polyline[data-sample-id="S3"]')).to_have_attribute(
@@ -2645,15 +2642,14 @@ def test_group_position_curves_are_labelled_and_leave_saved_empty_cell_unchanged
     )
     review.get_by_role("button", name="聚焦 S3", exact=True).hover()
     expect(review.get_by_role("tooltip")).to_contain_text("空值樣本的檢閱曲線")
+    expect(review.get_by_role("tooltip")).to_contain_text("以讀取位置")
     review.get_by_role("checkbox", name="顯示 Sample 整組", exact=True).uncheck()
     expect(curves).to_have_count(1)
     expect(curves).to_have_attribute("data-sample-id", "S3")
     review.get_by_role("checkbox", name="顯示 QC 整組", exact=True).uncheck()
     expect(curves).to_have_count(0)
-    review.get_by_role("checkbox", name="顯示 Sample 整組", exact=True).check()
-    expect(curves).to_have_count(2)
     review.get_by_role("checkbox", name="顯示 QC 整組", exact=True).check()
-    expect(curves).to_have_count(3)
+    expect(curves).to_have_count(1)
     saved = review.locator(".curve-sample-row")
     expect(saved.filter(has_text="S1")).to_contain_text("1.000e+2")
     expect(saved.filter(has_text="S2")).to_contain_text("2.000e+2")

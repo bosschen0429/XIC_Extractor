@@ -611,24 +611,30 @@
     if(!state.sample)state.capture='';
     else if(!curves.some(c=>curveKey(c,all.indexOf(c))===state.capture))state.capture=curves[0]?curveKey(curves[0],all.indexOf(curves[0])):'';
   }
-  function curveTimeBasis(curve,axis){
-    return axis==='centered'?(curve.aligned_rts?.length?'aligned':'raw'):axis;
+  function curveTimeBasis(curve,axis){return axis==='centered'?'raw':axis;}
+  function centerSource(curve){
+    if(finite(curve.apex_rt))return 'apex';
+    if(finite(curve.bound_left_rt)&&finite(curve.bound_right_rt)&&curve.bound_right_rt>curve.bound_left_rt)return 'bounds';
+    const read=curve.quality_flags?.acquired_at_group_position?curve.provenance?.rt_window:null;
+    return Array.isArray(read)&&finite(read[0])&&finite(read[1])?'read':null;
   }
-  function curveCenter(curve,basis){
-    const prefix=basis==='aligned'?'aligned_':'',apex=curve[`${prefix}apex_rt`];
-    if(finite(apex))return apex;
-    const left=curve[`${prefix}bound_left_rt`],right=curve[`${prefix}bound_right_rt`];
-    return finite(left)&&finite(right)&&right>left?(left+right)/2:null;
+  function curveCenter(curve){
+    const source=centerSource(curve),read=curve.provenance?.rt_window;
+    return source==='apex'?curve.apex_rt:source==='bounds'?(curve.bound_left_rt+curve.bound_right_rt)/2:source==='read'?(read[0]+read[1])/2:null;
+  }
+  function centerNote(curve){
+    const source=centerSource(curve);
+    return source==='bounds'?'峰界中點置中':source==='read'?`以讀取位置 ${drt(curveCenter(curve))} min 置中`:'';
   }
   function curveTime(curve,axis,name){
     const basis=curveTimeBasis(curve,axis),value=curve[basis==='aligned'?`aligned_${name}`:name];
     if(axis!=='centered')return value;
-    const center=curveCenter(curve,basis);
+    const center=curveCenter(curve);
     return finite(value)&&finite(center)?(value-center)*60:null;
   }
   function seriesList(curve,axis,signal=display.signal){
     const basis=curveTimeBasis(curve,axis);
-    const center=curveCenter(curve,basis);
+    const center=axis==='centered'?curveCenter(curve):null;
     if(axis==='centered'&&!finite(center))return [];
     const project=values=>axis==='centered'?values?.map(v=>finite(v)?(v-center)*60:null):values;
     const rts=project(basis==='aligned'?curve.aligned_rts:curve.raw_rts);
@@ -851,8 +857,8 @@
       const evidence=document.createElement('span'),published=itemRows(curveUi.model.item).find(r=>r.sample_id===id)||{};
       setHTML(evidence,[...new Set(row.curves.map(c=>`原始 RT ${finite(c.apex_rt)?timeValue(c.apex_rt,'raw'):'未記錄'}`)),`正式面積：${areaText(published)}`].join(' · '));
       tip.append(evidence);
-      if(row.curves.some(c=>!finite(curveTime(c,curveTimeBasis(c,'centered'),'apex_rt'))&&finite(curveCenter(c,curveTimeBasis(c,'centered'))))){
-        const basis=document.createElement('span');basis.textContent='峰界中點置中';tip.append(basis);
+      for(const text of new Set(row.curves.map(centerNote).filter(Boolean))){
+        const basis=document.createElement('span');basis.textContent=text;tip.append(basis);
       }
     }
     if(detail){const value=document.createElement('span');value.textContent=detail;tip.append(value);}
@@ -902,12 +908,11 @@
     const notes=new Map(),axis='centered';
     const add=(message,curve)=>{if(!notes.has(message))notes.set(message,new Set());notes.get(message).add(sampleName(curve.sample_id));};
     for(const curve of curvesForPlot(item)){
-      const basis=curveTimeBasis(curve,axis);
-      if(!finite(curveCenter(curve,basis))){add('未記錄峰頂或完整峰界，無法置中',curve);continue;}
-      if(!finite(curveTime(curve,basis,'apex_rt')))add('峰界中點置中',curve);
+      const source=centerSource(curve);
+      if(!source){add('未記錄峰頂或完整峰界，無法置中',curve);continue;}
+      if(source==='bounds')add('峰界中點置中',curve);
       const series=seriesList(curve,axis);
       if(!series.length)continue;
-      if(curve.rt_alignment_methods?.includes('raw_fallback')||!curve.aligned_rts?.length)add('無 RT 估計，以原始時間置中',curve);
       const left=curveTime(curve,axis,'bound_left_rt'),right=curveTime(curve,axis,'bound_right_rt');
       if(!finite(left)||!finite(right)||right<=left)continue;
       for(const s of series){
@@ -1067,7 +1072,7 @@
     const shown=curvesForPlot(item,peer),drawable=shown.flatMap(curve=>seriesList(curve,axis,signal).map(series=>({curve,series})));
     const extra=drawable.length?[...display.overlays].filter(k=>overlays(item).includes(k)).flatMap(kind=>shown.flatMap(curve=>seriesList(curve,axis,kind).map(series=>({curve,series})))):[];
     if(!drawable.length&&presentation.emptyMessage)return `<div class="empty-state">${esc(presentation.emptyMessage)}</div>`;
-    if(!drawable.length){const chosen=signal==='raw'?'原始訊號':'平滑訊號',noCenter=axis==='centered'&&shown.some(c=>!finite(curveCenter(c,curveTimeBasis(c,axis))));return `<div class="empty-state"><strong>${noCenter?'未記錄峰頂或完整峰界，無法置中':axis==='aligned'?'所選資料未提供對齊座標':shown.length?`所選來源未保存${chosen}`:'目前沒有可顯示的曲線'}</strong>${noCenter?'':`<p>${axis==='aligned'?'請切回原始時間。':shown.length?'可在上方切換訊號。':'請勾選樣本，或確認來源有保存曲線。'}</p>`}</div>`;}
+    if(!drawable.length){const chosen=signal==='raw'?'原始訊號':'平滑訊號',noCenter=axis==='centered'&&shown.some(c=>!finite(curveCenter(c)));return `<div class="empty-state"><strong>${noCenter?'未記錄峰頂或完整峰界，無法置中':axis==='aligned'?'所選資料未提供對齊座標':shown.length?`所選來源未保存${chosen}`:'目前沒有可顯示的曲線'}</strong>${noCenter?'':`<p>${axis==='aligned'?'請切回原始時間。':shown.length?'可在上方切換訊號。':'請勾選樣本，或確認來源有保存曲線。'}</p>`}</div>`;}
     const savedWindow=axis==='raw'&&Array.isArray(item.review_rt_window)?item.review_rt_window:null;
     const reviewWindow=mode==='curves'?state.plotWindow||curveViewWindow(item,axis):axis==='raw'?(state.plotWindow||savedWindow):null;
     let lo=reviewWindow?.[0]??Infinity,hi=reviewWindow?.[1]??-Infinity,lowY=0,highY=0;
