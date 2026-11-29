@@ -73,12 +73,13 @@ function checkItem(tone, label, detail, focus) {
   return { tone, label, detail, focus };
 }
 function pathItem(label, id, missing) {
-  const value = $(id)?.value.trim() || "";
-  if (value && $(id)?.dataset.validatedPath === value) return null;
+  const input = $(id);
+  const value = input?.value.trim() || "";
+  if (value && input.dataset.validatedPath !== "") return null;
   return checkItem(
     "todo",
     label,
-    value ? $(`${id}-problem`)?.textContent || "尚未驗證" : missing,
+    value ? $(`${id}-problem`)?.textContent || missing : missing,
     id,
   );
 }
@@ -161,16 +162,7 @@ export function checklist(kind) {
     }),
   );
 }
-export async function blockedStart(kind) {
-  await Promise.all(
-    setupPaths[kind]
-      .map(([, id]) => $(id))
-      .filter((input) => {
-        const value = input.value.trim();
-        return value && input.dataset.validatedPath !== value;
-      })
-      .map((input) => input.validate()),
-  );
+export function blockedStart(kind) {
   checklist(kind);
   const first = unfinished[kind]?.[0];
   if (first) focusField(first.focus);

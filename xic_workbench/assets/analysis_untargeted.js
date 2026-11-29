@@ -751,10 +751,8 @@ export function bindUntargeted() {
 
   $("untargeted-form").addEventListener("submit", (event) => {
     event.preventDefault();
-    act(async () => {
-      if (await blockedStart("untargeted")) return;
-      await analysis.start("untargeted", untargetedValues());
-    });
+    if (blockedStart("untargeted")) return;
+    act(() => analysis.start("untargeted", untargetedValues()));
   });
 
   $("untargeted-save").onclick = () => act(() => saveUntargeted());

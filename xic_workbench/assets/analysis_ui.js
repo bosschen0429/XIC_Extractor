@@ -166,7 +166,6 @@ export function pathField(
     page.pathChanged(view);
     return result.usable;
   };
-  input.validate = validate;
   const view = prefix === "t-" ? "targeted" : "untargeted";
   input.addEventListener("input", () => {
     delete input.dataset.validatedPath;

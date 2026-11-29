@@ -548,14 +548,14 @@ export function bindTargeted() {
 
   $("targeted-form").addEventListener("submit", (event) => {
     event.preventDefault();
-    act(async () => {
-      if (await blockedStart("targeted")) return;
-      await analysis.start("targeted", {
+    if (blockedStart("targeted")) return;
+    act(() =>
+      analysis.start("targeted", {
         settings: settingsValues(),
         ...targetedListValues(),
         output_dir: $("t-output_dir").value,
-      });
-    });
+      }),
+    );
   });
 
   $("target-save").onclick = () => act(() => saveTargeted());

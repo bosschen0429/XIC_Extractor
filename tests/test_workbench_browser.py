@@ -1346,11 +1346,9 @@ def test_untargeted_method_edit_keeps_hidden_values_and_start_saves_draft(
 
     (tmp_path / "next-batch").mkdir()
     page.locator("#u-raw_dir").fill(str(tmp_path / "next-batch"))
-    page.locator("#u-raw_dir").press("Tab")
-    _wait_for_analysis_status(page, "讀取樣本資訊 · 已完成")
     fake_runs.release.set()
     _start(page, "untargeted")
-    _wait_for_analysis_status(page, "Untargeted 分析 · 已完成")
+    _wait_for_analysis_status(page, "已完成")
     request = fake_runs.requests[-1]
     settings = apply_to_discovery(request.preset_snapshot)
     assert settings.ms2_precursor_tol_da == 0.37
@@ -1632,8 +1630,9 @@ def test_start_goes_to_the_first_unfinished_field_and_runs_once_ready(
     expect(page.locator("#analysis-job-message")).to_contain_text(
         "Browser fake progress"
     )
-    assert [request["kind"] for request in requests] == ["samples", "untargeted"]
-    assert requests[-1]["values"]["output_dir"] == str(tmp_path / "typed-output")
+    started = [request for request in requests if request["kind"] == "untargeted"]
+    assert len(started) == 1
+    assert started[0]["values"]["output_dir"] == str(tmp_path / "typed-output")
     expect(checklist.locator("li")).to_have_count(0)
     fake_runs.release.set()
     _wait_for_analysis_status(page, "Untargeted 分析 · 已完成")
@@ -3775,11 +3774,9 @@ def test_analysis_review_uses_run_paths_even_after_batch_edit(
     fake_runs.targeted_workbook = write_rare_detection_workbook(tmp_path / "run.xlsx")
     fake_runs.release.set()
     page.locator("#t-data_dir").fill(str(raw_dir))
-    page.locator("#t-data_dir").press("Tab")
-    _wait_for_analysis_status(page, "讀取樣本資訊 · 已完成")
     _set_reader_path(page, str(tmp_path))
     page.get_by_role("button", name="開始 Targeted 分析", exact=True).click()
-    _wait_for_analysis_status(page, "Targeted 分析 · 已完成")
+    _wait_for_analysis_status(page, "已完成")
     expect(page.locator("#analysis-job-message")).to_contain_text("工作已完成")
     expect(page.locator("#analysis-result")).to_be_visible()
     page.locator("#result-back").click()

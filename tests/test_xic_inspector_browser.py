@@ -1191,6 +1191,31 @@ def test_targeted_rows_keep_rare_detection_and_labels_in_place(review_page, tmp_
     expect(detail).not_to_contain_text("檢閱註記")
 
 
+def test_offline_targeted_report_states_the_question_once(review_page, tmp_path):
+    from tests.xic_inspector_targeted_workbook_fixtures import (
+        write_rare_detection_workbook,
+    )
+
+    page = review_page
+    workbook = write_rare_detection_workbook(tmp_path / "rare.xlsx")
+    payload = prepare_report(workbook, SelectionRequest(strategy="attention")).payload
+    page.set_content('<div id="host"></div>')
+    _load_view_assets(page)
+    page.evaluate(
+        """payload => XicInspector.mount(
+        document.getElementById('host'), payload, {mode:'offline'})""",
+        payload,
+    )
+    review = page.locator("#host")
+    expect(review.locator(".tgt-focus-banner")).to_have_text(re.compile("是否抓錯峰"))
+    expect(review.locator(".tgt-filter [aria-pressed=true]")).to_have_text(
+        "需先看（1）"
+    )
+    expect(review.locator(".tgt-badge.attention:visible")).to_have_count(0)
+    review.locator(".tgt-filter [data-filter=all]").click()
+    expect(review.locator(".tgt-badge.attention:visible")).to_have_text(["與多數不同"])
+
+
 def test_low_snr_hint_is_sample_scoped_and_does_not_replace_matrix_value(
     review_page, tmp_path
 ):
