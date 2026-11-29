@@ -10,9 +10,12 @@ import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from xic_workbench.json_transport import json_value
+
+if TYPE_CHECKING:
+    from xic_extractor.matrix_curation.export import CurationEvaluation
 
 
 def _file_revision(stat: os.stat_result) -> tuple[int, ...]:
@@ -68,7 +71,7 @@ class CurationOperations(Protocol):
 
     def preview_curation(
         self, config_dir: Path, values: dict[str, Any]
-    ) -> dict[str, Any]: ...
+    ) -> CurationEvaluation: ...
 
 
 def targeted_specificity_choices() -> dict[str, Any]:

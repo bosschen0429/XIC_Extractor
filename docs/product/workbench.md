@@ -45,9 +45,13 @@ arguments, and the code and its tests own layout, views and interactions.
 
 - **Reading order starts with the minority outcome** of each Target: a rare
   counted result may be a wrong peak and a rare not-counted one a missed peak,
-  while an outcome every sample shares is a batch fact. For Untargeted the
-  overview leads with the Matrix; unresolved cells are context, and ordinary
-  missing values are not treated as abnormal. Sort orders and m/z search are
+  while an outcome every sample shares is a batch fact. Only study samples
+  enter that count; Blank, QC, STD and unassigned rows are expected to differ.
+  For Untargeted the overview leads with the Matrix and its rows most samples
+  quantify; unresolved cells are context, and ordinary missing values are not
+  treated as abnormal. Before a curation is published, the open result's
+  curation preview scopes the review, so its list is the Matrix the preview
+  keeps; downloads stay what the run published. Sort orders and m/z search are
   not scientific scores or identity confirmation.
 - **No recorded risk is not acceptance.** Ordinary MS1-only backfill and a
   related method HOLD are not risks by themselves; recorded competition names
@@ -57,7 +61,9 @@ arguments, and the code and its tests own layout, views and interactions.
   sample's raw apex RT against injection order, the coordinate grouping joins
   drifting rows on, beside an overlay centred on each curve's own raw apex.
   Batch calibration does not flatten one compound's own drift, so the slope is
-  information. Results without injection order show only the overlay. An
+  information, so the trajectory's range follows the row's own points; other
+  rows at the same m/z appear only where they fall inside it. Results without
+  injection order show only the overlay. An
   empty cell read from RAW has no apex and is centred on its read position.
   The overlay spans every recorded peak region; a curve without one does not
   widen it.

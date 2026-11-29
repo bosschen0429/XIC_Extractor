@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import math
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass
 from io import BytesIO
 from pathlib import Path
@@ -18,6 +18,7 @@ from xic_extractor.output.targeted_overview import (
     rows_needing_look,
     summarize_targeted_results,
 )
+from xic_extractor.sample_groups import is_study_group
 from xic_inspector.selection.canonical import CanonicalItem, build_canonical_ref
 from xic_inspector.selection.sampler import sample_cross_sample_sha256
 
@@ -183,14 +184,21 @@ class TargetedWorkbookSource:
         istd_targets = frozenset(
             row["Label"] for row in self.targets if _role(row) == "istd"
         )
-        overview = summarize_targeted_results(
-            self.records,
-            rows_needing_look(self.records, istd_targets),
-            istd_targets=istd_targets,
-        )
         sample_groups: dict[str, str] = {}
         for row in self.records:
             sample_groups.setdefault(row["SampleName"], str(row.get("Group") or ""))
+        study = [
+            row
+            for row in self.records
+            if is_study_group(sample_groups[row["SampleName"]])
+        ] or self.records
+        overview = summarize_targeted_results(
+            study, rows_needing_look(study, istd_targets), istd_targets=istd_targets
+        )
+        studied = {row["SampleName"] for row in study}
+        other_samples = Counter(
+            group for name, group in sample_groups.items() if name not in studied
+        )
         self._focus = {target.label: target for target in overview.targets}
         self._records_by_key = {
             (row["SampleName"], row["Target"]): row for row in self.records
@@ -203,7 +211,7 @@ class TargetedWorkbookSource:
             "processing_attempt_id": digest,
             "method_context": metadata,
             "target_names": labels,
-            "overview": asdict(overview),
+            "overview": {**asdict(overview), "other_samples": dict(other_samples)},
             "samples": [
                 {
                     "sample_key": name,

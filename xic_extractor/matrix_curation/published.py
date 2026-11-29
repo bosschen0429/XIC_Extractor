@@ -1,10 +1,12 @@
-"""A completed curation as review reads it: which features left and why."""
+"""A curation as review reads it: which features left and why."""
 
 from __future__ import annotations
 
 import json
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from xic_extractor.tabular_io import read_delimited_rows
 
@@ -24,11 +26,18 @@ _RELATION_NAMES = {
 
 
 @dataclass(frozen=True)
+class Removal:
+    reason: str
+    cause: str
+    """A same-compound removal cause, else the key of the step that removed it."""
+
+
+@dataclass(frozen=True)
 class PublishedCuration:
     folder: Path
     source_dir: Path
     matrix_path: Path
-    removed: dict[str, str]
+    removed: dict[str, Removal]
 
 
 def is_curation(folder: Path) -> bool:
@@ -44,7 +53,6 @@ def latest_curation(result_dir: Path) -> Path | None:
 
 def read_published_curation(folder: Path) -> PublishedCuration:
     summary = json.loads((folder / SUMMARY_NAME).read_text(encoding="utf-8"))
-    parameters = {step["key"]: step["parameters"] for step in summary["steps"]}
     rows = read_delimited_rows(
         folder / DECISIONS_NAME,
         required_columns=("feature_id", "decision", "decision_reason"),
@@ -53,12 +61,34 @@ def read_published_curation(folder: Path) -> PublishedCuration:
         folder,
         Path(summary["inputs"]["source_dir"]),
         folder / CURATED_MATRIX_NAME,
-        {
-            row["feature_id"]: _removal_reason(row, parameters)
-            for row in rows
-            if row["decision"] == "drop"
-        },
+        removals(rows, summary),
     )
+
+
+def removals(
+    rows: Iterable[Mapping[str, object]], summary: Mapping[str, Any]
+) -> dict[str, Removal]:
+    """The dropped features of one set of decisions, published or previewed."""
+    parameters = {step["key"]: step["parameters"] for step in summary["steps"]}
+    removed = {}
+    for decision in rows:
+        row = {
+            key: "" if value is None else str(value) for key, value in decision.items()
+        }
+        if row["decision"] == "drop":
+            removed[row["feature_id"]] = Removal(
+                _removal_reason(row, parameters), _removal_cause(row)
+            )
+    return removed
+
+
+def _removal_cause(row: dict[str, str]) -> str:
+    step = row["decision_reason"].removeprefix("dropped_by:").split(",")[0]
+    if step != "same_compound":
+        return step
+    from xic_extractor.matrix_curation.same_compound import removal_cause
+
+    return removal_cause(row["same_compound_relation"])
 
 
 def _removal_reason(row: dict[str, str], parameters: dict[str, dict]) -> str:

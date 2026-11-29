@@ -327,7 +327,7 @@ def _trajectory_payload():
     item["curves"].append(far)
     item["same_mz"] = {
         "row": "F1",
-        "rows": ["F1", "F2"],
+        "rows": ["F1", "F2", "F3"],
         "points": [
             {
                 "sample_key": sid,
@@ -342,7 +342,8 @@ def _trajectory_payload():
                 ("B", "F1", 7.0, 10.2, 2),
                 ("C", "F1", 5.0, 10.0, 3),
                 ("D", "F1", 6.0, 10.1, 4),
-                ("A", "F2", 9.0, 14.0, 1),
+                ("A", "F2", 7.5, 12.5, 1),
+                ("B", "F3", 12.0, 15.0, 2),
             )
         ],
         "far": [{"sample_id": "C", "deviation_min": -4.2}],
@@ -371,15 +372,24 @@ def test_curve_review_shows_raw_rt_trajectory_beside_the_centered_overlay(
     review_page,
 ):
     page = review_page
+    payload = _trajectory_payload()
+    for row, area in zip(payload["items"][0]["samples"], (1, 9), strict=False):
+        row["quantitative_value"] = area
     page.set_content('<div id="host"></div>')
     _load_view_assets(page)
     page.evaluate(
         "payload=>XicInspector.mount(document.getElementById('host'),payload,{mode:'curves',samples:payload.samples})",
-        _trajectory_payload(),
+        payload,
     )
     root = page.locator("#host")
     track = root.locator("svg[data-trajectory]")
     expect(track).to_be_visible()
+    listed = root.locator(".curve-sample-row")
+    order = "rows=>rows.map(row=>row.dataset.sampleId)"
+    assert listed.evaluate_all(order) == ["A", "B", "C", "D"]
+    root.get_by_role("button", name="Area", exact=True).click()
+    assert listed.evaluate_all(order) == ["B", "C", "A", "D"]
+    root.get_by_role("button", name="樣本", exact=True).click()
     expect(_control(root, "svg-raw").locator("svg")).to_have_attribute(
         "aria-label", "峰頂置中層析圖"
     )
@@ -394,6 +404,8 @@ def test_curve_review_shows_raw_rt_trajectory_beside_the_centered_overlay(
     }.items():
         assert values[sid] == pytest.approx(expected)
     expect(track.locator('[data-same-mz-row="F2"]')).to_have_count(1)
+    expect(track.locator('[data-same-mz-row="F3"]')).to_have_count(0)
+    assert float(track.get_attribute("data-rt-high")) < 12.0
     expect(track.locator('[data-same-mz-far="true"]')).to_have_attribute(
         "data-trajectory-sample", "C"
     )
@@ -457,7 +469,7 @@ def test_curve_review_states_origin_competition_and_outliers_by_marks(review_pag
                 "label": moved,
                 "peers": [
                     {"sample_id": sid, "sample_label": sid, "rt_min": rt}
-                    for sid, rt in (("D", 6.0), ("A", 8.0), ("Z", 6.5))
+                    for sid, rt in (("D", 6.0), ("A", 7.5), ("Z", 6.5))
                 ],
             }
         ],
@@ -552,7 +564,7 @@ def test_curve_review_states_origin_competition_and_outliers_by_marks(review_pag
     assert [c[0] for c in centers] == ["D", "A"]
     assert [c[1:] for c in centers] == [
         pytest.approx([4, 6.0]),
-        pytest.approx([1, 8.0]),
+        pytest.approx([1, 7.5]),
     ]
     page.mouse.move(0, 0)
     expect(peers).to_have_count(0)
@@ -910,7 +922,7 @@ def test_enlarged_curves_pin_and_unpin_samples_without_hiding_other_curves(revie
     ).to_have_attribute("aria-pressed", "false")
 
 
-def test_sample_table_bounds_many_samples_below_a_full_width_plot(review_page):
+def test_sample_table_lists_many_samples_below_a_full_width_plot(review_page):
     from copy import deepcopy
 
     page = review_page
@@ -948,13 +960,9 @@ def test_sample_table_bounds_many_samples_below_a_full_width_plot(review_page):
         table = sample_list.bounding_box()
         assert abs(chart["width"] - root.bounding_box()["width"]) < 1
         assert table["y"] >= chart["y"] + chart["height"]
-        assert table["height"] <= 420
-        assert sample_list.evaluate("node=>node.scrollHeight>node.clientHeight")
-        assert sample_list.evaluate("node=>node.scrollWidth<=node.clientWidth")
-        sample_list.evaluate("node=>node.scrollTop=node.scrollHeight")
-        expect(
-            root.get_by_role("checkbox", name="顯示 Benign 整組", exact=True)
-        ).to_be_in_viewport()
+        assert sample_list.evaluate(
+            "node=>node.scrollHeight<=node.clientHeight&&node.scrollWidth<=node.clientWidth"
+        )
         expect(_control(root, "svg-raw").locator("polyline")).to_have_count(85)
 
 

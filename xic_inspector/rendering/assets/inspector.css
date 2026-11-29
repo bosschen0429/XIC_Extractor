@@ -308,7 +308,7 @@
 .xic-inspector .tgt-filter button[aria-pressed="true"] { background:var(--accent);border-color:var(--accent);color:var(--surface); }
 .xic-inspector .tgt-table tr.focus .tgt-badge { margin-left:8px; }
 .xic-inspector .tgt-istd { color:var(--muted); }
-.xic-inspector .tgt-istd .tgt-badge { margin-left:8px; }
+.xic-inspector .tgt-istd .tgt-badge { display:block;width:fit-content;margin:4px auto 0; }
 .xic-inspector .tgt-detail-row > td { padding:0 12px 12px;background:var(--accent-soft); }
 .xic-inspector .tgt-detail-row .tgt-evidence { margin:0;background:var(--surface); }
 .xic-inspector .tgt-method, .xic-inspector .tgt-provenance { border-top:1px solid var(--line);padding:14px 0; }
@@ -396,10 +396,11 @@
 .xic-inspector .curve-list-tools { display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:8px; }
 .xic-inspector .curve-list-tools input[type="search"] { width:220px;min-width:0;min-height:34px;padding:6px 10px;border:1px solid var(--field-border,var(--border));border-radius:var(--radius-sm,6px);background:var(--field,var(--surface));color:var(--ink);font-size:13px; }
 .xic-inspector .curve-list-tools [data-curve-clear] { flex:none;padding:3px 7px;border-color:transparent;background:transparent;color:var(--accent);font-size:18px; }
-.xic-inspector .curve-sample-list { max-height:420px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin; }
+.xic-inspector .curve-sort { min-height:0;padding:0;border:0;background:none;color:inherit;font:inherit;cursor:pointer; }
+.xic-inspector .curve-sort[aria-pressed="true"]::after { content:" ▾"; }
 .xic-inspector .curve-sample-table { --cell-name-w:calc(min(var(--cell-name,24ch) * .8,340px) + 52px);--cell-col:calc(var(--cell-name-w) + 208px);--cell-gap:28px;display:block;max-width:max(640px,calc(var(--cell-max,6) * (var(--cell-col) + var(--cell-gap)) * 1.4));font-size:12px; }
 .xic-inspector .curve-sample-table :is(thead,tbody) { display:block;columns:var(--cell-col) var(--cell-max,6);column-gap:var(--cell-gap); }
-.xic-inspector .curve-sample-table thead { position:sticky;top:0;z-index:1;column-fill:auto;height:33px;overflow:hidden;background:var(--surface); }
+.xic-inspector .curve-sample-table thead { column-fill:auto;height:33px;overflow:hidden;background:var(--surface); }
 .xic-inspector .curve-sample-table tr { display:grid;grid-template-columns:28px minmax(0,1fr) 68px;align-items:center;min-height:32px;border-bottom:1px solid var(--line);break-inside:avoid; }
 .xic-inspector .curve-sample-table :is(td,th) { min-width:0;padding:3px 8px;border:0;background:none; }
 .xic-inspector .curve-sample-table :is(td.num,th:nth-child(n+3)) { text-align:center; }

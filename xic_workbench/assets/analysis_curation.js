@@ -1,7 +1,7 @@
 import { createCurationSession } from "./analysis_curation_session.js";
 import { showResult } from "./analysis_setup.js";
 import { analysis, state, updateConfig } from "./analysis_state.js";
-import { showBatchOverview } from "./workspace.js";
+import { curationPreviewed, openCurationRemoved, showBatchOverview } from "./workspace.js";
 import {
   $,
   act,
@@ -174,11 +174,26 @@ function renderCuration(snapshot) {
     container.append(block);
   }
 }
-export function removalCauses(step) {
-  if (!step.causes?.length) return [];
+const removedLink = (text, key, label) => {
+  const button = el("button", text, "text-button");
+  button.type = "button";
+  button.addEventListener("click", () => openCurationRemoved(key, label));
+  return button;
+};
+export function removalCauses(step, linked = false) {
+  if (!step.causes?.length) {
+    if (!linked || !step.removed) return [];
+    const line = el("p");
+    line.append(removedLink(`${step.label}移除的 ${step.removed} 列`, step.key, step.label));
+    return [line];
+  }
   const list = el("ul", undefined, "removal-causes");
-  for (const cause of step.causes)
-    list.append(el("li", `${cause.label}：${cause.count} 列`));
+  for (const cause of step.causes) {
+    const text = `${cause.label}：${cause.count} 列`;
+    const line = el("li", linked ? undefined : text);
+    if (linked) line.append(removedLink(text, cause.key, cause.label));
+    list.append(line);
+  }
   return [el("p", `${step.label}移除的 ${step.removed} 列，依原因：`), list];
 }
 function renderPreview(snapshot) {
@@ -228,7 +243,8 @@ function renderPreview(snapshot) {
       );
   }
   host.append(table);
-  for (const step of preview.steps) host.append(...removalCauses(step));
+  for (const step of preview.steps)
+    host.append(...removalCauses(step, preview.review_follows));
   for (const step of snapshot.detection.steps.filter(
     (step) => step.unavailable_reason,
   )) {
@@ -282,7 +298,12 @@ export function bindCuration() {
   ).placeholder = "留白使用方法預設";
   let displayedDetection;
   let displayedError;
+  let followedPreview;
   curation.subscribe((snapshot) => {
+    if (snapshot.preview?.review_follows && snapshot.preview !== followedPreview) {
+      followedPreview = snapshot.preview;
+      curationPreviewed();
+    }
     if (
       snapshot.detection !== displayedDetection ||
       snapshot.sourceError !== displayedError

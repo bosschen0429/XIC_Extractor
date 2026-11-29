@@ -744,3 +744,42 @@ def test_samples_carry_their_recorded_group_colour(workbook):
             "group_color": colors[""],
         }
     ]
+
+
+def test_first_look_counts_study_samples_and_names_the_rest(tmp_path):
+    """Undetected Blanks are expected; they must not make a target need a look."""
+    path = tmp_path / "roles.xlsx"
+    book = Workbook()
+    targets = book.active
+    targets.title = "Targets"
+    targets.append(["Label", "Role", "ISTD Pair", "m/z", "RT min", "RT max"])
+    targets.append(["Analyte", "Analyte", None, 258.1085, 8, 10])
+    results = book.create_sheet("XIC Results")
+    results.append(
+        ["SampleName", "Group", "Target", "RT", "Area", "PeakStart", "PeakEnd"]
+        + ["依據", "疑點", "Counted Detection"]
+    )
+    for sample in ("S1", "S2", "S3", "S4", "S5"):
+        results.append(
+            [sample, "Tumor", "Analyte", 9.1, 100, 9, 9.2, "NL 確認", None, "TRUE"]
+        )
+    for sample in ("Blank_1", "Blank_2"):
+        results.append(
+            [sample, "Blank", "Analyte", "ND", "ND", None, None, "未見 NL", None]
+            + ["FALSE"]
+        )
+    metadata = book.create_sheet("Run Metadata")
+    metadata.append(["Key", "Value"])
+    metadata.append(["targeted_output_schema_version", "targeted_output"])
+    book.save(path)
+    book.close()
+
+    report = prepare_report(
+        path, SelectionRequest(strategy="query", target_ids=("Analyte",))
+    )
+    overview = report.payload["summary"]["overview"]
+    assert (overview["focus_count"], overview["result_count"]) == (0, 5)
+    assert overview["other_samples"] == {"Blank": 2}
+    [item] = report.payload["items"]
+    assert item["details"]["focus"]["samples"] == []
+    assert len(item["details"]["records"]) == 7

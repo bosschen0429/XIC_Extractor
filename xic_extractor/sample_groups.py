@@ -33,6 +33,12 @@ _ROLE_GROUPS = {
 }
 
 
+def is_study_group(group: str) -> bool:
+    """Whether a recorded group can be a study sample: not QC, STD, Blank or
+    Other. A blank cell records no group and excludes nothing."""
+    return " ".join(group.split()).casefold() not in {"other", "qc", "std", "blank"}
+
+
 def resolve_sample_group(
     metadata: SampleMetadata | None = None, *, sample_role: SampleRole | None = None
 ) -> str:

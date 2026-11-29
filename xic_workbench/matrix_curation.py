@@ -133,9 +133,9 @@ def run_curation(config_dir: Path, values: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def preview_curation(config_dir: Path, values: dict[str, Any]) -> dict[str, Any]:
+def preview_curation(config_dir: Path, values: dict[str, Any]) -> CurationEvaluation:
     source = locate_curation_source(Path(str(values.get("source_dir") or "")))
-    return _evaluate(config_dir, source, values).preview
+    return _evaluate(config_dir, source, values)
 
 
 def _evaluate(

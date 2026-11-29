@@ -610,7 +610,10 @@ def test_preview_matches_export_without_writing_or_changing_inputs(tmp_path, pro
 
 
 def test_published_curation_reads_the_export_and_says_why_each_row_left(tmp_path):
-    from xic_extractor.matrix_curation.published import read_published_curation
+    from xic_extractor.matrix_curation.published import (
+        Removal,
+        read_published_curation,
+    )
 
     source, samples = _inputs(tmp_path)
     output = tmp_path / "curated"
@@ -621,14 +624,17 @@ def test_published_curation_reads_the_export_and_says_why_each_row_left(tmp_path
     assert curation.source_dir == source.resolve()
     assert curation.matrix_path == output / "analysis_matrix.tsv"
     assert curation.removed == {
-        "F000002": "有效值比例 1/3，低於門檻 0.5",
-        "F000004": "有效值比例 0/3，低於門檻 0.5",
+        "F000002": Removal("有效值比例 1/3，低於門檻 0.5", "finite_fraction"),
+        "F000004": Removal("有效值比例 0/3，低於門檻 0.5", "finite_fraction"),
     }
 
 
 def test_same_compound_reasons_name_the_representative_and_source_rows(tmp_path):
     from tests.matrix_curation_fixtures import published_curation
-    from xic_extractor.matrix_curation.published import read_published_curation
+    from xic_extractor.matrix_curation.published import (
+        Removal,
+        read_published_curation,
+    )
 
     def removed(feature_id, reason, representative, relation, via):
         return {
@@ -668,8 +674,10 @@ def test_same_compound_reasons_name_the_representative_and_source_rows(tmp_path)
     )
 
     assert read_published_curation(folder).removed == {
-        "F2": "F1 的 13C 同位素、[M+Na]+（來自 F4、F56）",
-        "F3": "[M+Mg+HCOO]+、[M+Na]+，代表特徵未定（來自 F20、F181）",
-        "F5": "F72 的 [3M-H+Mg]+（來自 F822）",
-        "F6": "[M+Na]+，沒有保留的 [M+H]+（來自 F181、F225）",
+        "F2": Removal("F1 的 13C 同位素、[M+Na]+（來自 F4、F56）", "several"),
+        "F3": Removal(
+            "[M+Mg+HCOO]+、[M+Na]+，代表特徵未定（來自 F20、F181）", "several"
+        ),
+        "F5": Removal("F72 的 [3M-H+Mg]+（來自 F822）", "multimer"),
+        "F6": Removal("[M+Na]+，沒有保留的 [M+H]+（來自 F181、F225）", "cation_adduct"),
     }

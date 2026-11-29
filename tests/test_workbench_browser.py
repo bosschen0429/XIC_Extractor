@@ -2019,9 +2019,9 @@ def test_nearest_mz_search_ranks_before_paging_and_keeps_optional_rt(
         page.locator("#query-form button[type=submit]").click()
     titles = page.locator("#item-list .item-top strong")
     expect(titles).to_have_count(25)
-    expect(titles.nth(0)).to_have_text("m/z 123.3980")
-    expect(titles.nth(1)).to_have_text("m/z 123.4200")
-    expect(titles.nth(2)).to_have_text("m/z 123.4567")
+    expect(titles.nth(0)).to_have_text("m/z 123.3998")
+    expect(titles.nth(1)).to_have_text("m/z 123.4003")
+    expect(titles.nth(2)).to_have_text("m/z 123.4005")
     distance = query.value.json()["items"][0]["mz_distance"] / 123.4 * 1e6
     expect(page.locator("#item-list .item-distance").first).to_have_text(
         f"Δ {distance:.1f} ppm" if distance < 10 else f"Δ {round(distance):,} ppm"
@@ -2030,16 +2030,16 @@ def test_nearest_mz_search_ranks_before_paging_and_keeps_optional_rt(
     expect(page.locator("#list-summary")).to_contain_text("32")
     page.locator("#next").click()
     expect(titles).to_have_count(7)
-    expect(titles.last).to_have_text("m/z 350.0000")
+    expect(titles.last).to_have_text("m/z 123.4012")
     page.locator("#previous").click()
-    expect(titles.nth(0)).to_have_text("m/z 123.3980")
+    expect(titles.nth(0)).to_have_text("m/z 123.3998")
 
     page.locator("#rt-min").fill("0.5")
     page.locator("#query-form button[type=submit]").click()
-    expect(titles.nth(0)).to_have_text("m/z 123.4200")
+    expect(titles.nth(0)).to_have_text("m/z 123.4003")
     page.locator("#next").click()
     expect(titles).to_have_count(6)
-    expect(titles.last).to_have_text("m/z 350.0000")
+    expect(titles.last).to_have_text("m/z 123.4012")
     page.locator("#reset-query").click()
     expect(page.locator("#nearest-mz")).to_have_value("")
     expect(page.locator("#rt-min")).to_have_value("")
@@ -2067,7 +2067,7 @@ def test_nearest_mode_ignores_exact_filters_and_rejects_invalid_input(
     page.locator("#mz-max").fill("123.4")
     page.locator("#query-form button[type=submit]").click()
     expect(page.locator("#item-list button")).to_have_count(1)
-    expect(page.locator("#item-list .item-top strong")).to_have_text("m/z 350.0000")
+    expect(page.locator("#item-list .item-top strong")).to_have_text("m/z 123.4012")
     expect(page.locator("#nearest-results-note")).to_be_hidden()
     page.locator("#untargeted-search-mode").select_option("nearest")
     expect(page.locator("#mz-min")).to_be_disabled()
@@ -2082,7 +2082,7 @@ def test_nearest_mode_ignores_exact_filters_and_rejects_invalid_input(
     }
     expect(page.locator("#item-list button")).to_have_count(25)
     expect(page.locator("#item-list .item-top strong").first).to_have_text(
-        "m/z 123.3980"
+        "m/z 123.3998"
     )
     for invalid in ("abc", "Infinity", "NaN", "0", "-1"):
         page.locator("#nearest-mz").fill(invalid)
@@ -2094,7 +2094,7 @@ def test_nearest_mode_ignores_exact_filters_and_rejects_invalid_input(
     expect(page.locator("#nearest-mz-error")).to_be_hidden()
     page.locator("#query-form button[type=submit]").click()
     expect(page.locator("#item-list .item-top strong").first).to_have_text(
-        "m/z 123.3980"
+        "m/z 123.3998"
     )
 
 
@@ -2306,11 +2306,12 @@ def test_untargeted_curves_and_saved_values_share_one_review(
 
     calls = []
     detail_entered, release_detail = threading.Event(), threading.Event()
+    armed = threading.Event()
     detail = ReviewWorkspace.detail
 
     def held_detail(workspace, item_id):
         result = detail(workspace, item_id)
-        if sample_count == 6 and result["item"]["group_id"] == "a-complete":
+        if armed.is_set() and result["item"]["group_id"] == "a-complete":
             detail_entered.set()
             assert release_detail.wait(HANDSHAKE_TIMEOUT_S)
         return result
@@ -2349,14 +2350,14 @@ def test_untargeted_curves_and_saved_values_share_one_review(
     page.locator("#open-form button[type=submit]").click()
     page.get_by_role("button", name="瀏覽矩陣 feature").click()
     if sample_count > 1:
-        _wait_for_curve_report(page, inline=True)
-        expect(
-            page.locator("#inline-curve-review").locator(
-                "[data-inspector-id='svg-raw'] polyline"
-            )
-        ).to_have_count(1)
         shown = page.locator("#inline-curve-review")
+        polylines = shown.locator("[data-inspector-id='svg-raw'] polyline")
+        _wait_for_curve_report(page, inline=True)
+        expect(polylines).to_have_count(sample_count)
+        page.locator("#item-list button").filter(has_text="多峰留空").click()
+        expect(polylines).to_have_count(1)
         previous_view = shown.get_attribute("data-view-id")
+        armed.set()
         try:
             page.locator("#item-list button").filter(has_text="6 / 6").click()
             assert detail_entered.wait(HANDSHAKE_TIMEOUT_S)
@@ -2377,7 +2378,7 @@ def test_untargeted_curves_and_saved_values_share_one_review(
     expect(saved.locator(".curve-sample-row")).to_have_count(sample_count)
     expect(page.locator("#recorded-review")).to_be_empty()
     assert set(calls[-1]) == {f"S{i + 1}" for i in range(sample_count)}
-    assert len(calls) == (1 if sample_count == 1 else 2)
+    assert len(calls) == (1 if sample_count == 1 else 3)
     review.locator("button[data-zoom]").click()
     expect(review.locator("[data-inspector-id='zoom-dialog']")).to_be_visible()
     page.wait_for_function("""() => {
@@ -4305,13 +4306,13 @@ def test_untargeted_zero_results_keep_search_mode_and_remaining_bounds(
     if mode == "nearest":
         expect(page.locator("#nearest-mz")).to_have_value("123.4")
         expect(titles).to_have_count(25)
-        expect(titles.nth(0)).to_have_text("m/z 123.3980")
-        expect(titles.nth(1)).to_have_text("m/z 123.4200")
+        expect(titles.nth(0)).to_have_text("m/z 123.3998")
+        expect(titles.nth(1)).to_have_text("m/z 123.4003")
         expect(page.locator("#list-summary")).to_contain_text("32")
     else:
         expect(page.locator("#mz-min")).to_have_value("123.4")
         expect(page.locator("#mz-max")).to_have_value("123.4")
-        expect(titles).to_have_text(["m/z 350.0000"])
+        expect(titles).to_have_text(["m/z 123.4012"])
     assert [path.read_bytes() for path in (report, matrix)] == original
 
 
@@ -5153,8 +5154,8 @@ def test_matrix_curation_from_a_run_and_from_an_existing_folder(
         entered.set()
         assert released.wait(HANDSHAKE_TIMEOUT_S)
         result = preview(*args, **kwargs)
-        result["steps"][0] |= {
-            "causes": [{"label": "同位素峰", "count": 2}],
+        result.preview["steps"][0] |= {
+            "causes": [{"key": "isotope", "label": "同位素峰", "count": 2}],
         }
         return result
 
