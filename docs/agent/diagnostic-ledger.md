@@ -434,14 +434,23 @@ model.
 
 ### Acquisition source
 
-`diagnostic_only` (#124, 2026-07-24).
+`exact_safe` (#124, 2026-07-24; #1346, 2026-11-30).
 
-- **Conclusion:** Thermo vendor XIC stays the acquisition oracle. The local MS1
-  scan index is diagnostic only: 77/100 apexes within 0.05 min, a 1,048% p95
-  area delta, and an index 1.64 times the RAW size. mzML is not an acquisition
-  adapter; `.mzML Peak area` columns do not show RAW-to-mzML fidelity.
-- **Reopen:** run a RAW-to-mzML crosswalk only when a real consumer needs mzML
-  input.
+- **Conclusion:** XIC has one algorithm: MS1 centroids (`GetCentroidStream`)
+  summed in each request's mass window, with the EASY-IC restoration as a scale
+  that is 1 when it does not apply. It equals the former vendor
+  `GetChromatogramData` XIC point for point: 3,608 tissue 8RAW traces (Lumos, no
+  EASY-IC) and 5,934 QC_sample_1–8 traces (EASY-IC on; restored and unrestored,
+  including empty, run-edge and single-MS2-scan windows); the 8RAW
+  `alignment_matrix.tsv` is byte-identical. The #124 1,048% p95 area delta came
+  from a scan index summing profile points, about 2.5–3.5 times the centroid
+  sum at 10 ppm. Per scan, `GetFilterForScanNumber` costs about 73 µs and
+  dominates the read (3,001 scans: 0.22 s filter, 0.03 s centroids); the
+  super-window still saves about 6% (in-process replay 16.5 vs 17.4 s; quiet
+  8RAW acquisition 38.3 vs 62.2 s). mzML is not an acquisition adapter:
+  msconvert drops `LM Correction (ppm)` and adds reference and exception peaks.
+- **Reopen:** negative-mode or non-Lumos data, which were not compared; a real
+  consumer needing mzML input.
 
 ### Targeted batch preparation and MS2 acquisition
 

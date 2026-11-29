@@ -175,12 +175,6 @@ def install_runtime_raws(
                     FileFactory=lambda _path: vendor_raw
                 ),
                 device_ms="MS",
-                mass_range_factory=lambda low, high: (low, high),
-                trace_settings_factory=lambda *_args: SimpleNamespace(
-                    MassRanges=None,
-                    Filter=None,
-                ),
-                mass_range_trace_type="MassRange",
                 ms2_order="Ms2",
                 ms1_order="Ms1",
             ),
@@ -227,17 +221,18 @@ def single_ion_discovery(tmp_path, monkeypatch, raw_paths, heights):
     spec = compile_discovery_processing_run_spec(raw_paths, discovery_settings=settings)
     raw_spectra = {path: _FakeRaw((7.8,)) for path in raw_paths}
     for path, raw in raw_spectra.items():
-        raw.rt = np.linspace(7.2, 8.4, 25)
+        ms1_rt = np.linspace(7.2, 8.4, 25)
+        raw.rt = np.insert(ms1_rt, 13, (ms1_rt[12] + ms1_rt[13]) / 2)
         raw.intensity = 100.0 + heights[path.stem] * np.exp(
             -0.5 * ((raw.rt - 7.8) / 0.08) ** 2
         )
-        raw.scans = tuple(replace(scan, scan_number=13) for scan in raw.scans)
+        raw.scans = tuple(replace(scan, scan_number=14) for scan in raw.scans)
     handles = {
         path: _OwnerBoundFakeRawHandle(
             spec.acquisition_inputs[index].acquisition_source,
             [
                 _scan_event(
-                    scan_number=13,
+                    scan_number=14,
                     rt=7.8,
                     precursor_mz=500.0,
                     masses=[383.9526],

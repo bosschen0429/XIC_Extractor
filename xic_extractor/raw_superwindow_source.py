@@ -1,8 +1,8 @@
 """Acquire overlapping XIC requests through shared super-window reads.
 
-Requests whose scan windows overlap share one chromatogram call over their
-union window, and each returned trace is cropped back to its own request's scan
-window. Requests for the same mass window in one call are read once.
+Requests whose scan windows overlap are summed in one pass over their union
+window, and each returned trace is cropped back to its own request's scan
+window. Requests for the same mass window in one pass are read once.
 """
 
 from __future__ import annotations

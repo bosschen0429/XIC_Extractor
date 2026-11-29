@@ -107,7 +107,7 @@ def _gaussian_raw(
         np.zeros_like(raw.rt),
     )
     raw.scans = tuple(
-        replace(scan, scan_number=int(np.argmin(np.abs(raw.rt - scan.rt))) + 1)
+        replace(scan, scan_number=int(np.argmin(np.abs(raw.rt - scan.rt))) + 2)
         for scan in raw.scans
     )
     return raw
@@ -445,14 +445,14 @@ def test_rejected_discovery_input_cannot_supply_backfill_support(
         ),
     )
     if outcome == "failed":
-        read = _FakeThermoRaw.GetChromatogramData
+        read = _FakeThermoRaw.GetCentroidStream
 
         def fail_rejected(self, *args):
             if self.source is raws["Rejected"]:
                 raise OSError("recovery acquisition failed")
             return read(self, *args)
 
-        monkeypatch.setattr(_FakeThermoRaw, "GetChromatogramData", fail_rejected)
+        monkeypatch.setattr(_FakeThermoRaw, "GetCentroidStream", fail_rejected)
     opened: set[str] = set()
     run = dict(
         paths=paths,
@@ -816,7 +816,7 @@ def test_batch_ms1_only_publishes_only_one_selected_peak_in_the_established_row(
         if composition == "intersection" and stem != "Missing":
             dual = _FakeRaw((7.98, 8.02), neutral_loss_das=(116.0474, 132.0423))
             raw.scans = tuple(
-                replace(scan, scan_number=int(np.argmin(np.abs(raw.rt - scan.rt))) + 1)
+                replace(scan, scan_number=int(np.argmin(np.abs(raw.rt - scan.rt))) + 2)
                 for scan in dual.scans
             )
         raws[stem] = raw
@@ -904,7 +904,7 @@ def test_alignment_uses_configured_recovery_groups(tmp_path, monkeypatch):
             replace(
                 raws[stem].scans[0],
                 rt=rt,
-                scan_number=int(np.argmin(np.abs(raws[stem].rt - rt))) + 1,
+                scan_number=int(np.argmin(np.abs(raws[stem].rt - rt))) + 2,
             )
             for rt in (7.99, 8.01)
         )
