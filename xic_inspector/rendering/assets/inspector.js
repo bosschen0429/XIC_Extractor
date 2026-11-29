@@ -798,7 +798,7 @@
         const risks=(result.risk_labels||[]).filter(label=>!contested.some(entry=>entry.label===label));
         const diagnostic=[...new Set(row.curves.filter(c=>c.quality_flags?.acquired_at_group_position||c.quality_flags?.new_diagnostic_extraction).map(curveAcquisitionLabel))].join(' / ');
         const curve=row.requestable?`<button type="button" class="row-action" data-request-curve="${esc(row.id)}" aria-label="讀 ${esc(row.name)} 的 RAW">讀 RAW</button>`:row.available?esc(diagnostic):esc(missingCurveLabels[row.id]||'無曲線');
-        return `<tr class="curve-sample-row${row.plotted?'':' curve-unavailable'}" data-sample-id="${esc(row.id)}"><td><input type="checkbox" data-sample-visible="${esc(row.id)}" aria-label="在圖中顯示 ${esc(row.name)}" ${state.visible.has(row.id)?'checked':''} ${row.plotted?'':'disabled'}></td><td class="cell-sample"><button type="button" class="curve-sample-focus" data-curve-focus="${esc(row.id)}" aria-label="聚焦 ${esc(row.name)}" aria-pressed="false" ${row.plotted?'':'disabled'}><svg class="curve-swatch" aria-hidden="true" viewBox="0 0 28 8">${row.available?`<line x1="1" y1="4" x2="27" y2="4" stroke="${curveColor(item,row.id)}" stroke-width="${emptySample(item,row.id)?1:2.2}" stroke-dasharray="${row.dash}"/>`:''}</svg><span class="curve-sample-name" aria-hidden="true">${esc(row.name)}</span>${contested.length?'<svg class="competition-mark" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 11.5V1.2"/><path d="M2.5 1.2h7L7.7 3.8l1.8 2.6h-7z"/></svg>':''}</button>${valued?`<span class="sr-only">${esc(originLabel(result.support_origin))}</span>`:''}${cellExplain(result.note?[result.note]:[],risks)}</td><td class="num">${areaText(result)}</td><td class="cell-curve">${curve}</td></tr>`;
+        return `<tr class="curve-sample-row${row.plotted?'':' curve-unavailable'}" data-sample-id="${esc(row.id)}"><td><input type="checkbox" data-sample-visible="${esc(row.id)}" aria-label="在圖中顯示 ${esc(row.name)}" ${state.visible.has(row.id)?'checked':''} ${row.plotted?'':'disabled'}></td><td class="cell-sample"><button type="button" class="curve-sample-focus" data-curve-focus="${esc(row.id)}" aria-label="聚焦 ${esc(row.name)}" aria-pressed="false" ${row.plotted?'':'disabled'}><svg class="curve-swatch" aria-hidden="true" viewBox="0 0 28 8">${row.available?`<line x1="1" y1="4" x2="27" y2="4" stroke="${curveColor(item,row.id)}" stroke-width="${emptySample(item,row.id)?1:2.2}" stroke-dasharray="${row.dash}"/>`:''}</svg><span class="curve-sample-name" aria-hidden="true">${esc(row.name)}</span>${contested.length?'<svg class="competition-mark" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 11.5V1.2"/><path d="M2.5 1.2h7L7.7 3.8l1.8 2.6h-7z"/></svg>':''}</button>${valued?`<span class="sr-only">${esc(originLabel(result.support_origin))}</span>`:''}${result.note?`<span class="sr-only">${esc(result.note)}</span>`:''}${cellExplain([],risks)}</td><td class="num">${areaText(result)}</td><td class="cell-curve">${curve}</td></tr>`;
       }).join('')}</tbody>`;
     }).join('');
     return `<table class="curve-sample-table" style="--cell-name:${Math.max(...model.rows.map(row=>row.name.length))}ch;--cell-max:${columns}"><thead>${labels(true)}${labels(false).repeat(columns-1)}</thead>${body}</table>`;
@@ -876,6 +876,7 @@
     curveUi.hover=row.plotted?id:null;applyCurveEmphasis();
     const line=(text,className='')=>{const span=document.createElement('span');span.textContent=text;if(className)span.className=className;return span;};
     const lines=[];
+    if(fromRow&&row.result.note)lines.push(line(row.result.note));
     if(!fromRow){
       const name=document.createElement('strong');name.textContent=row.name;
       lines.push(name,line(origin||(row.available?[...new Set(row.curves.map(curveAcquisitionLabel))].join(' / '):'無曲線')));
@@ -1068,7 +1069,7 @@
       setHTML($('curve-sample-list'),curveSampleTable(curveUi.model));syncCurveSelection();
     });
     root.addEventListener('pointerover',event=>{
-      const row=event.target.closest('.curve-sample-row:not(.curve-unavailable)');
+      const row=event.target.closest('.curve-sample-row');
       if(row)showCurveTooltip(row.dataset.sampleId,event,row.querySelector('[data-curve-focus]'),'','',true);
       const point=event.target.closest('[data-trajectory-sample]');
       if(!point)return;
@@ -1086,7 +1087,7 @@
       if(region&&!region.contains(event.relatedTarget))hideCurveTooltip();
     });
     root.addEventListener('focusin',event=>{
-      const row=event.target.closest('.curve-sample-row:not(.curve-unavailable)');
+      const row=event.target.closest('.curve-sample-row');
       if(row)showCurveTooltip(row.dataset.sampleId,null,event.target,'','',true);else hideCurveTooltip();
     });
     root.addEventListener('focusout',event=>{

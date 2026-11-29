@@ -454,6 +454,16 @@ def test_curve_review_states_origin_competition_and_outliers_by_marks(review_pag
         risk_labels=["可能不併入本組"],
         competition=[{"label": "可能不併入本組", "peers": []}],
     )
+    empty_reason = "找過，沒有 MS1 峰也沒有 MS2 支持"
+    payload["items"][0]["samples"].append(
+        {
+            "sample_id": "E",
+            "quantitative_value": None,
+            "support_origin": {"kind": "unavailable"},
+            "note": empty_reason,
+        }
+    )
+    payload["samples"].append({"id": "E", "label": "E"})
     page = review_page
     page.set_content('<div id="host"></div>')
     _load_view_assets(page)
@@ -485,7 +495,7 @@ def test_curve_review_states_origin_competition_and_outliers_by_marks(review_pag
     ]
     row = {
         sid: table.locator(f'.curve-sample-row[data-sample-id="{sid}"]')
-        for sid in "ABCD"
+        for sid in "ABCDE"
     }
     expect(row["B"].locator(".sr-only")).to_have_text("backfill")
     expect(row["B"].locator(".curve-swatch line")).to_have_attribute(
@@ -497,6 +507,10 @@ def test_curve_review_states_origin_competition_and_outliers_by_marks(review_pag
     expect(row["A"].locator(".cell-explain")).to_have_count(0)
     expect(row["D"].locator(".competition-mark")).to_have_count(0)
     assert row["A"].bounding_box()["height"] == row["D"].bounding_box()["height"]
+    assert row["E"].bounding_box()["height"] == row["D"].bounding_box()["height"]
+    expect(row["E"].locator(".sr-only")).to_have_text(empty_reason)
+    row["E"].hover()
+    expect(root.get_by_role("tooltip")).to_have_text(empty_reason)
 
     track = root.locator("svg[data-trajectory]")
     peers = track.locator("[data-competition-peer]")
