@@ -38,6 +38,7 @@ from xic_inspector.sources.curve_bundle import (
     SAME_MZ_ROLE,
     ChromatogramCurve,
     CurveBundle,
+    CurveBundleSource,
     CurveBundleTrace,
     CurveIntegration,
     SampleQuantification,
@@ -185,10 +186,11 @@ def _with_published_values(
     traces: list[CurveBundleTrace],
     cells: Iterable[tuple[str, float | None, str, float | None]],
 ) -> list[CurveBundleTrace]:
-    """Attach each value's saved area and apex to the curve that gave it.
+    """Attach each value's saved area and apex to the curve of the peak that gave it.
 
-    The saved curve of a cell is the window of the peak that gave its value, so
-    the reviewer can see which peak was counted. Nothing is integrated here.
+    The saved curve of a cell, or the curve read again at that peak, is the
+    window of the peak that gave its value, so the reviewer can see which peak
+    was counted. Nothing is integrated here.
     """
     published = {
         sid: CurveIntegration(value, apex, PUBLISHED_VALUE_METHOD)
@@ -197,7 +199,7 @@ def _with_published_values(
     }
     return [
         replace(trace, integration=published[trace.sample_id])
-        if trace.role == SAVED_ROLE and trace.sample_id in published
+        if trace.role != SAME_MZ_ROLE and trace.sample_id in published
         else trace
         for trace in traces
     ]
@@ -286,6 +288,19 @@ def _raw_traces(
         if on_progress is not None:
             on_progress(completed + 1, len(by_stem), stem)
     return traces, unusable
+
+
+def review_same_mz(curves: ReviewCurves, key: str) -> dict[str, Any] | None:
+    """Every row's apexes at this row's m/z by injection order, before any read."""
+    transition = TransitionCurves(
+        key, (0.0, 0.0), {}, (), same_mz_peaks=curves.same_mz_peaks
+    )
+    bundle = CurveBundle(
+        (transition,),
+        sample_rt_calibration=curves.sample_rt_calibration,
+        injection_order=curves.injection_order,
+    )
+    return CurveBundleSource(bundle).same_mz(transition)
 
 
 def _curve_bundle(

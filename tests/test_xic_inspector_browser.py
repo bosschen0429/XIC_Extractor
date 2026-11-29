@@ -352,9 +352,8 @@ def _trajectory_payload():
 def _trajectory_values(root):
     return root.locator("svg[data-trajectory]").evaluate("""svg=>{
       const d=svg.dataset,out={};
-      for(const g of svg.querySelectorAll('[data-trajectory-sample]')){
-        const c=g.querySelector('.trajectory-mark');
-        out[g.dataset.trajectorySample]=[
+      for(const c of svg.querySelectorAll('.trajectory-mark')){
+        out[c.closest('[data-trajectory-sample]').dataset.trajectorySample]=[
           +d.orderLow+(c.cx.baseVal.value-d.chartLeft)/d.chartWidth*(d.orderHigh-d.orderLow),
           +d.rtLow+(+d.chartTop+Number(d.chartHeight)-c.cy.baseVal.value)/d.chartHeight*(d.rtHigh-d.rtLow),
         ];
@@ -400,13 +399,13 @@ def test_curve_review_shows_raw_rt_trajectory_beside_the_centered_overlay(
     assert backfill.get_attribute("fill") == "var(--surface)"
     expect(marks).to_have_count(4)
 
-    track.locator('[data-trajectory-sample="D"]').hover()
+    track.locator('[data-trajectory-sample="D"] .trajectory-mark').hover()
     expect(root.get_by_role("tooltip")).to_contain_text("原始 RT 6.000 min")
-    track.locator('[data-trajectory-sample="B"]').hover()
+    track.locator('[data-trajectory-sample="B"] .trajectory-mark').hover()
     expect(root.get_by_role("tooltip")).to_contain_text("原始 RT 7.000 min")
     assert "校正" not in root.inner_text()
 
-    track.locator('[data-trajectory-sample="B"]').click()
+    track.locator('[data-trajectory-sample="B"] .trajectory-mark').click()
     expect(root.get_by_role("button", name="聚焦 B", exact=True)).to_have_attribute(
         "aria-pressed", "true"
     )
@@ -425,7 +424,41 @@ def test_curve_review_shows_raw_rt_trajectory_beside_the_centered_overlay(
     expect(
         _control(root, "svg-raw").locator('polyline[data-sample-id="A"]')
     ).to_have_count(0)
-    expect(track.locator('[data-trajectory-sample="D"]')).to_have_count(1)
+    expect(
+        track.locator('[data-trajectory-sample="D"] .trajectory-mark')
+    ).to_have_count(1)
+
+
+def test_trajectory_point_without_a_curve_is_shown_hidden_and_focused_like_a_row(
+    review_page,
+):
+    payload = _trajectory_payload()
+    point = payload["items"][0]["same_mz"]["points"][3]
+    point.update(injection_order=1, apex_rt_min=5.06)
+    page = review_page
+    page.set_content('<div id="host"></div>')
+    _load_view_assets(page)
+    page.evaluate(
+        "payload=>XicInspector.mount(document.getElementById('host'),payload,{mode:'curves',samples:payload.samples})",
+        payload,
+    )
+    root = page.locator("#host")
+    track = root.locator("svg[data-trajectory]")
+    mark = track.locator('[data-trajectory-sample="A"] .trajectory-mark')
+    box = mark.bounding_box()
+    page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    expect(root.get_by_role("button", name="聚焦 A", exact=True)).to_have_attribute(
+        "aria-pressed", "true"
+    )
+    track.locator('[data-trajectory-sample="D"] .trajectory-mark').click()
+    expect(root.get_by_role("button", name="聚焦 D", exact=True)).to_have_attribute(
+        "aria-pressed", "true"
+    )
+    root.get_by_label("在圖中顯示全部樣本").uncheck()
+    expect(track.locator(".trajectory-mark")).to_have_count(0)
+    root.get_by_label("在圖中顯示 D", exact=True).check()
+    expect(track.locator(".trajectory-mark")).to_have_count(1)
+    expect(_control(root, "svg-raw").locator("polyline")).to_have_count(0)
 
 
 def test_empty_cell_read_from_raw_is_centred_on_its_read_position(review_page):

@@ -411,9 +411,6 @@ class ReviewWorkspace:
             self._require_open()
             item = self._item(item_id)
             assert self._page is not None and self._report is not None
-            payload = dict(self._page.payload, items=[item])
-            payload["selection"] = dict(payload["selection"], limit=1)
-            prepared = replace(self._page, payload=payload, selected_count=1)
             view_id = uuid.uuid4().hex
             summary = self._item_summary(item, self._page.source, None)
             curves = None
@@ -436,6 +433,15 @@ class ReviewWorkspace:
                         if location.curve is not None
                     }
                 )
+                if summary["group_id"]:
+                    from xic_workbench.review_curves import review_same_mz
+
+                    item = dict(
+                        item, same_mz=review_same_mz(curves, summary["group_id"])
+                    )
+            payload = dict(self._page.payload, items=[item])
+            payload["selection"] = dict(payload["selection"], limit=1)
+            prepared = replace(self._page, payload=payload, selected_count=1)
             self._store_view(view_id, prepared)
             self._replace_job()
             self._curves = curves

@@ -827,12 +827,12 @@ class CurveBundleSource:
                     "details": {"readable_records": records},
                     "review_summary": item.details["review_summary"],
                     "curves": projected_curves,
-                    "same_mz": self._same_mz(transition),
+                    "same_mz": self.same_mz(transition),
                 }
             )
         return rendered
 
-    def _same_mz(self, transition: TransitionCurves) -> dict[str, Any] | None:
+    def same_mz(self, transition: TransitionCurves) -> dict[str, Any] | None:
         """Every row's apexes at this m/z, and this row's samples far from theirs.
 
         A sample is far when its apex lies more than ``FAR_FROM_NEIGHBOURS_MIN``

@@ -6,8 +6,10 @@ import base64
 import json
 import os
 import re
+import sqlite3
 import threading
 import time
+from contextlib import closing
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -2612,6 +2614,11 @@ def test_group_position_curves_are_labelled_and_leave_saved_empty_cell_unchanged
     from xic_workbench.samples import save_batch_samples
 
     report, matrix = _group_with_missing_apex_review(tmp_path)
+    with closing(sqlite3.connect(report)) as db, db:
+        db.executemany(
+            "UPDATE samples SET injection_order=? WHERE sample_key=?",
+            [(1, "S1"), (2, "S2"), (3, "S3")],
+        )
     save_batch_samples(
         config_dir,
         tmp_path,
@@ -2634,6 +2641,9 @@ def test_group_position_curves_are_labelled_and_leave_saved_empty_cell_unchanged
     page.get_by_role("button", name="瀏覽矩陣 feature").click()
     _configure_curve_sources(page, tmp_path, tmp_path)
     review = _wait_for_curve_report(page, inline=True)
+    points = review.locator("svg[data-trajectory] .trajectory-mark")
+    expect(points).to_have_count(2)
+    assert opened == []
     review.get_by_role("button", name="讀 S3 的 RAW", exact=True).click()
     curves = review.locator("[data-inspector-id='svg-raw'] polyline")
     expect(curves).to_have_count(1)
@@ -2642,16 +2652,15 @@ def test_group_position_curves_are_labelled_and_leave_saved_empty_cell_unchanged
     assert opened == ["S3.raw"]
     opened.clear()
     review.get_by_role("button", name="讀其餘 2 個 RAW", exact=True).click()
-    expect(review).to_contain_text("未記錄峰頂或完整峰界，無法置中：S1、S2")
-    expect(curves).to_have_count(1)
+    expect(curves).to_have_count(3)
+    expect(review).not_to_contain_text("無法置中")
     expect(review.locator(".summary-line")).to_have_text(
         "3 個樣本1 detect1 backfill1 空值"
     )
-    swatch = "tr[data-sample-id='{}'] .curve-swatch line"
-    expect(review.locator(swatch.format("S1"))).to_have_attribute(
+    expect(review.locator('polyline[data-sample-id="S1"]')).to_have_attribute(
         "stroke-dasharray", ""
     )
-    expect(review.locator(swatch.format("S2"))).to_have_attribute(
+    expect(review.locator('polyline[data-sample-id="S2"]')).to_have_attribute(
         "stroke-dasharray", "6 4"
     )
     expect(review.locator('polyline[data-sample-id="S3"]')).to_have_attribute(
@@ -2671,8 +2680,10 @@ def test_group_position_curves_are_labelled_and_leave_saved_empty_cell_unchanged
     expect(curves).to_have_attribute("data-sample-id", "S3")
     review.get_by_role("checkbox", name="顯示 QC 整組", exact=True).uncheck()
     expect(curves).to_have_count(0)
+    review.get_by_role("checkbox", name="顯示 Sample 整組", exact=True).check()
+    expect(curves).to_have_count(2)
     review.get_by_role("checkbox", name="顯示 QC 整組", exact=True).check()
-    expect(curves).to_have_count(1)
+    expect(curves).to_have_count(3)
     saved = review.locator(".curve-sample-row")
     expect(saved.filter(has_text="S1")).to_contain_text("1.000e+2")
     expect(saved.filter(has_text="S2")).to_contain_text("2.000e+2")

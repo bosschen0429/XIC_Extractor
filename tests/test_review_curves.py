@@ -301,7 +301,14 @@ def test_empty_cell_reads_the_group_position_and_leaves_results_unchanged(
         assert traces["S2"].mz == 501.0
         assert traces["S2"].extraction_rt_window == (7.6, 8.6)
         assert not traces["S2"].quality_flags["acquired_at_group_position"]
-    assert all(trace.integration is None for trace in traces.values())
+        assert {
+            sid: (
+                traces[sid].integration.area_counts_seconds,
+                traces[sid].integration.apex_rt_min,
+            )
+            for sid in ("S1", "S2")
+        } == {"S1": (100, 7.9), "S2": (200, 8.1)}
+    assert traces["S3"].integration is None
     assert [path.read_bytes() for path in (review, matrix)] == originals
 
 
