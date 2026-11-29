@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from math import isfinite
 from statistics import median
 
 from xic_extractor.output.result_labels import needs_look
+from xic_extractor.sample_groups import is_study_group
 
 MINORITY_SHARE = 0.2
 
@@ -43,6 +44,8 @@ class TargetedOverview:
     istd_counted: int
     istd_total: int
     targets: tuple[TargetOverview, ...]
+    other_samples: dict[str, int]
+    """Samples left out of the counts, by their recorded group."""
 
 
 def rows_needing_look(
@@ -68,8 +71,20 @@ def summarize_targeted_results(
 ) -> TargetedOverview:
     """Count recorded decisions once; never infer missing decisions from values.
 
-    A role belongs to the target, so the caller names its ISTD targets.
+    Only study samples are counted: QC, STD, Blank and Other rows are expected
+    to differ and are reported as counts per group instead. A role belongs to
+    the target, so the caller names its ISTD targets.
     """
+    groups: dict[str, str] = {}
+    for row in rows:
+        groups.setdefault(str(row["SampleName"]), str(row.get("Group") or ""))
+    studied = {name for name, group in groups.items() if is_study_group(group)}
+    if studied:
+        rows = [row for row in rows if str(row["SampleName"]) in studied]
+        look_rows = [row for row in look_rows if str(row["SampleName"]) in studied]
+    other_samples = Counter(
+        group for name, group in groups.items() if studied and name not in studied
+    )
     by_target: dict[str, list[Mapping[str, object]]] = defaultdict(list)
     look_by_target: dict[str, list[Mapping[str, object]]] = defaultdict(list)
     for row in rows:
@@ -117,6 +132,7 @@ def summarize_targeted_results(
         istd_counted=sum(t.counted for t in targets if t.role == "ISTD"),
         istd_total=sum(t.total for t in targets if t.role == "ISTD"),
         targets=tuple(targets),
+        other_samples=dict(other_samples),
     )
 
 

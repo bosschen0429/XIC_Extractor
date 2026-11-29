@@ -426,7 +426,7 @@ function renderTargetedOverview(summary) {
   host.append(lead);
   if (summary.count_unknown) host.append(node("p", `${count(summary.count_unknown)} 筆未記錄偵測判定，未推測為未偵測`, "overview-unknown"));
   const others = Object.entries(summary.other_samples || {});
-  if (others.length) host.append(node("p", `未納入總覽：${others.map(([group, n]) => `${group} ${count(n)}`).join("、")} 針`, "subtle"));
+  if (others.length) host.append(node("p", `未納入：${others.map(([group, n]) => `${group} ${count(n)}`).join("、")} 針`, "subtle"));
   const table = node("table", undefined, "overview-table overview-targets");
   const head = node("thead");
   const header = node("tr");

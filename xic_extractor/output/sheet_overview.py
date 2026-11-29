@@ -61,6 +61,11 @@ def build_overview_sheet(
     ws["A1"].font = _font(INK, bold=True, size=16)
     ws.row_dimensions[1].height = 30
     facts = [f"{overview.sample_count} 個樣本", f"{len(overview.targets)} 個目標"]
+    if overview.other_samples:
+        others = "、".join(
+            f"{group} {n}" for group, n in overview.other_samples.items()
+        )
+        facts.insert(1, f"未納入：{others} 針")
     gaps = [
         f"{target.label} {target.counted}/{target.total}"
         for target in overview.targets
