@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 import numpy as np
 import pytest
 
@@ -50,11 +52,10 @@ def _make_flagged_candidate(
     )
 
 
-def test_score_candidate_returns_base_and_trace_quality_severities() -> None:
-    cand = _make_candidate(apex_rt=10.0, apex_intensity=1000)
+def _clean_peak_context() -> ScoringContext:
     x = np.linspace(9, 11, 201)
     y = 1000 * np.exp(-(((x - 10) / 0.1) ** 2)) + 5
-    ctx = ScoringContext(
+    return ScoringContext(
         rt_array=x,
         intensity_array=y,
         signal_quality=measure_signal_quality(
@@ -70,6 +71,11 @@ def test_score_candidate_returns_base_and_trace_quality_severities() -> None:
         rt_min=9.0,
         rt_max=11.0,
     )
+
+
+def test_supported_peak_score() -> None:
+    cand = _make_candidate(apex_rt=10.0, apex_intensity=1000)
+    ctx = _clean_peak_context()
     scored = score_candidate(cand, ctx, prior_rt=10.0)
     assert len(scored.severities) == 10
     assert scored.reason.startswith("decision: accepted")
@@ -77,85 +83,13 @@ def test_score_candidate_returns_base_and_trace_quality_severities() -> None:
     assert "role_aware_rt_support" in scored.reason
     assert "strict_nl_ok" in scored.evidence_score.support_labels
     assert "rt_prior_close" in scored.evidence_score.support_labels
-
-
-def test_score_candidate_records_positive_and_negative_evidence() -> None:
-    cand = _make_candidate(apex_rt=10.0, apex_intensity=1000)
-    x = np.linspace(9, 11, 201)
-    y = 1000 * np.exp(-(((x - 10) / 0.1) ** 2)) + 5
-    ctx = ScoringContext(
-        rt_array=x,
-        intensity_array=y,
-        signal_quality=measure_signal_quality(
-            x, y, baseline=np.full_like(y, 5.0), apex_index=100
-        ),
-        apex_index=100,
-        half_width_ratio=1.0,
-        fwhm_ratio=1.0,
-        ms2_present=True,
-        nl_match=True,
-        rt_prior=10.0,
-        rt_prior_sigma=0.1,
-        rt_min=9.0,
-        rt_max=11.0,
-    )
-
-    scored = score_candidate(cand, ctx, prior_rt=10.0)
-
     assert scored.evidence_score.raw_score >= 80
-    assert "strict_nl_ok" in scored.evidence_score.support_labels
-    assert "rt_prior_close" in scored.evidence_score.support_labels
     assert scored.evidence_score.concern_labels == ()
-
-
-def test_score_candidate_records_rt_review_support_without_pair_bonus() -> None:
-    cand = _make_candidate(apex_rt=10.0, apex_intensity=1000)
-    x = np.linspace(9, 11, 201)
-    y = 1000 * np.exp(-(((x - 10) / 0.1) ** 2)) + 5
-    ctx = ScoringContext(
-        rt_array=x,
-        intensity_array=y,
-        signal_quality=measure_signal_quality(
-            x, y, baseline=np.full_like(y, 5.0), apex_index=100
-        ),
-        apex_index=100,
-        half_width_ratio=1.0,
-        fwhm_ratio=1.0,
-        ms2_present=True,
-        nl_match=True,
-        rt_prior=10.0,
-        rt_prior_sigma=0.1,
-        rt_min=9.0,
-        rt_max=11.0,
-    )
-
-    scored = score_candidate(cand, ctx, prior_rt=10.0)
-
-    assert "rt_prior_close" in scored.evidence_score.support_labels
-    assert "role_aware_rt_support" in scored.reason
 
 
 def test_score_candidate_records_strong_ms2_trace_support() -> None:
     cand = _make_candidate(apex_rt=10.0, apex_intensity=1000)
-    x = np.linspace(9, 11, 201)
-    y = 1000 * np.exp(-(((x - 10) / 0.1) ** 2)) + 5
-    ctx = ScoringContext(
-        rt_array=x,
-        intensity_array=y,
-        signal_quality=measure_signal_quality(
-            x, y, baseline=np.full_like(y, 5.0), apex_index=100
-        ),
-        apex_index=100,
-        half_width_ratio=1.0,
-        fwhm_ratio=1.0,
-        ms2_present=True,
-        nl_match=True,
-        rt_prior=10.0,
-        rt_prior_sigma=0.1,
-        rt_min=9.0,
-        rt_max=11.0,
-        ms2_trace_strength="strong",
-    )
+    ctx = replace(_clean_peak_context(), ms2_trace_strength="strong")
 
     scored = score_candidate(cand, ctx, prior_rt=10.0)
 
@@ -171,23 +105,8 @@ def test_sparse_apex_fallback_ms2_does_not_count_as_strong_trace_support() -> No
         apex_intensity=1000,
         quality_flags=("low_scan_support",),
     )
-    x = np.linspace(9, 11, 201)
-    y = 1000 * np.exp(-(((x - 10) / 0.1) ** 2)) + 5
-    ctx = ScoringContext(
-        rt_array=x,
-        intensity_array=y,
-        signal_quality=measure_signal_quality(
-            x, y, baseline=np.full_like(y, 5.0), apex_index=100
-        ),
-        apex_index=100,
-        half_width_ratio=1.0,
-        fwhm_ratio=1.0,
-        ms2_present=True,
-        nl_match=True,
-        rt_prior=10.0,
-        rt_prior_sigma=0.1,
-        rt_min=9.0,
-        rt_max=11.0,
+    ctx = replace(
+        _clean_peak_context(),
         ms2_trace_strength="strong",
         ms2_alignment_source="apex_fallback",
         trigger_scan_count=2,
@@ -206,25 +125,7 @@ def test_sparse_apex_fallback_ms2_does_not_count_as_strong_trace_support() -> No
 
 def test_score_candidate_records_moderate_ms2_trace_support() -> None:
     cand = _make_candidate(apex_rt=10.0, apex_intensity=1000)
-    x = np.linspace(9, 11, 201)
-    y = 1000 * np.exp(-(((x - 10) / 0.1) ** 2)) + 5
-    ctx = ScoringContext(
-        rt_array=x,
-        intensity_array=y,
-        signal_quality=measure_signal_quality(
-            x, y, baseline=np.full_like(y, 5.0), apex_index=100
-        ),
-        apex_index=100,
-        half_width_ratio=1.0,
-        fwhm_ratio=1.0,
-        ms2_present=True,
-        nl_match=True,
-        rt_prior=10.0,
-        rt_prior_sigma=0.1,
-        rt_min=9.0,
-        rt_max=11.0,
-        ms2_trace_strength="moderate",
-    )
+    ctx = replace(_clean_peak_context(), ms2_trace_strength="moderate")
 
     scored = score_candidate(cand, ctx, prior_rt=10.0)
 
@@ -235,25 +136,7 @@ def test_score_candidate_records_moderate_ms2_trace_support() -> None:
 
 def test_weak_ms2_trace_concern_keeps_strict_nl_support() -> None:
     cand = _make_candidate(apex_rt=10.0, apex_intensity=1000)
-    x = np.linspace(9, 11, 201)
-    y = 1000 * np.exp(-(((x - 10) / 0.1) ** 2)) + 5
-    ctx = ScoringContext(
-        rt_array=x,
-        intensity_array=y,
-        signal_quality=measure_signal_quality(
-            x, y, baseline=np.full_like(y, 5.0), apex_index=100
-        ),
-        apex_index=100,
-        half_width_ratio=1.0,
-        fwhm_ratio=1.0,
-        ms2_present=True,
-        nl_match=True,
-        rt_prior=10.0,
-        rt_prior_sigma=0.1,
-        rt_min=9.0,
-        rt_max=11.0,
-        ms2_trace_strength="weak",
-    )
+    ctx = replace(_clean_peak_context(), ms2_trace_strength="weak")
 
     scored = score_candidate(cand, ctx, prior_rt=10.0)
 
@@ -265,24 +148,7 @@ def test_weak_ms2_trace_concern_keeps_strict_nl_support() -> None:
 
 def test_score_candidate_keeps_nl_failure_and_dropout_evidence() -> None:
     cand = _make_candidate(apex_rt=10.0, apex_intensity=1000)
-    x = np.linspace(9, 11, 201)
-    y = 1000 * np.exp(-(((x - 10) / 0.1) ** 2)) + 5
-    ctx = ScoringContext(
-        rt_array=x,
-        intensity_array=y,
-        signal_quality=measure_signal_quality(
-            x, y, baseline=np.full_like(y, 5.0), apex_index=100
-        ),
-        apex_index=100,
-        half_width_ratio=1.0,
-        fwhm_ratio=1.0,
-        ms2_present=True,
-        nl_match=False,
-        rt_prior=10.0,
-        rt_prior_sigma=0.1,
-        rt_min=9.0,
-        rt_max=11.0,
-    )
+    ctx = replace(_clean_peak_context(), nl_match=False)
 
     scored = score_candidate(cand, ctx, prior_rt=10.0)
 
@@ -324,23 +190,10 @@ def test_reason_text_leads_with_decision_then_support_concerns_and_caps() -> Non
 
 def test_score_candidate_no_nl_target_records_no_nl_support() -> None:
     cand = _make_candidate(apex_rt=10.0, apex_intensity=1000)
-    x = np.linspace(9, 11, 201)
-    y = 1000 * np.exp(-(((x - 10) / 0.1) ** 2)) + 5
-    ctx = ScoringContext(
-        rt_array=x,
-        intensity_array=y,
-        signal_quality=measure_signal_quality(
-            x, y, baseline=np.full_like(y, 5.0), apex_index=100
-        ),
-        apex_index=100,
-        half_width_ratio=1.0,
-        fwhm_ratio=1.0,
+    ctx = replace(
+        _clean_peak_context(),
         ms2_present=False,
         nl_match=False,
-        rt_prior=10.0,
-        rt_prior_sigma=0.1,
-        rt_min=9.0,
-        rt_max=11.0,
         neutral_loss_required=False,
     )
 
@@ -356,23 +209,10 @@ def test_score_candidate_no_nl_target_records_no_nl_support() -> None:
 
 def test_score_candidate_no_ms2_default_reason_is_not_counted() -> None:
     cand = _make_candidate(apex_rt=10.0, apex_intensity=1000)
-    x = np.linspace(9, 11, 201)
-    y = 1000 * np.exp(-(((x - 10) / 0.1) ** 2)) + 5
-    ctx = ScoringContext(
-        rt_array=x,
-        intensity_array=y,
-        signal_quality=measure_signal_quality(
-            x, y, baseline=np.full_like(y, 5.0), apex_index=100
-        ),
-        apex_index=100,
-        half_width_ratio=1.0,
-        fwhm_ratio=1.0,
+    ctx = replace(
+        _clean_peak_context(),
         ms2_present=False,
         nl_match=False,
-        rt_prior=10.0,
-        rt_prior_sigma=0.1,
-        rt_min=9.0,
-        rt_max=11.0,
         neutral_loss_required=True,
     )
 
@@ -386,23 +226,10 @@ def test_score_candidate_no_ms2_default_reason_is_not_counted() -> None:
 
 def test_score_candidate_no_ms2_allowed_reason_is_accepted() -> None:
     cand = _make_candidate(apex_rt=10.0, apex_intensity=1000)
-    x = np.linspace(9, 11, 201)
-    y = 1000 * np.exp(-(((x - 10) / 0.1) ** 2)) + 5
-    ctx = ScoringContext(
-        rt_array=x,
-        intensity_array=y,
-        signal_quality=measure_signal_quality(
-            x, y, baseline=np.full_like(y, 5.0), apex_index=100
-        ),
-        apex_index=100,
-        half_width_ratio=1.0,
-        fwhm_ratio=1.0,
+    ctx = replace(
+        _clean_peak_context(),
         ms2_present=False,
         nl_match=False,
-        rt_prior=10.0,
-        rt_prior_sigma=0.1,
-        rt_min=9.0,
-        rt_max=11.0,
         neutral_loss_required=True,
         count_no_ms2_as_detected=True,
     )
@@ -546,24 +373,7 @@ def test_score_candidate_penalizes_flagged_candidate_quality(
         apex_intensity=1000.0,
         quality_flags=("too_broad",),
     )
-    x = np.linspace(9, 11, 201)
-    y = 1000 * np.exp(-(((x - 10) / 0.1) ** 2)) + 5
-    ctx = ScoringContext(
-        rt_array=x,
-        intensity_array=y,
-        signal_quality=measure_signal_quality(
-            x, y, baseline=np.full_like(y, 5.0), apex_index=100
-        ),
-        apex_index=100,
-        half_width_ratio=1.0,
-        fwhm_ratio=1.0,
-        ms2_present=True,
-        nl_match=True,
-        rt_prior=10.0,
-        rt_prior_sigma=0.1,
-        rt_min=9.0,
-        rt_max=11.0,
-    )
+    ctx = _clean_peak_context()
 
     if evidence_context is None:
         scored = score_candidate(cand, ctx, prior_rt=ctx.rt_prior)
@@ -593,24 +403,7 @@ def test_score_candidate_formats_adap_like_quality_flags_as_minor_concerns() -> 
         apex_intensity=1000.0,
         quality_flags=("low_trace_continuity", "poor_edge_recovery"),
     )
-    x = np.linspace(9, 11, 201)
-    y = 1000 * np.exp(-(((x - 10) / 0.1) ** 2)) + 5
-    ctx = ScoringContext(
-        rt_array=x,
-        intensity_array=y,
-        signal_quality=measure_signal_quality(
-            x, y, baseline=np.full_like(y, 5.0), apex_index=100
-        ),
-        apex_index=100,
-        half_width_ratio=1.0,
-        fwhm_ratio=1.0,
-        ms2_present=True,
-        nl_match=True,
-        rt_prior=10.0,
-        rt_prior_sigma=0.1,
-        rt_min=9.0,
-        rt_max=11.0,
-    )
+    ctx = _clean_peak_context()
 
     scored = score_candidate(cand, ctx, prior_rt=10.0)
 
@@ -629,24 +422,7 @@ def test_single_trace_continuity_warning_does_not_cap_supported_peak() -> None:
         apex_intensity=1000.0,
         quality_flags=("low_trace_continuity",),
     )
-    x = np.linspace(9, 11, 201)
-    y = 1000 * np.exp(-(((x - 10) / 0.1) ** 2)) + 5
-    ctx = ScoringContext(
-        rt_array=x,
-        intensity_array=y,
-        signal_quality=measure_signal_quality(
-            x, y, baseline=np.full_like(y, 5.0), apex_index=100
-        ),
-        apex_index=100,
-        half_width_ratio=1.0,
-        fwhm_ratio=1.0,
-        ms2_present=True,
-        nl_match=True,
-        rt_prior=10.0,
-        rt_prior_sigma=0.1,
-        rt_min=9.0,
-        rt_max=11.0,
-    )
+    ctx = _clean_peak_context()
 
     scored = score_candidate(cand, ctx, prior_rt=10.0)
 
@@ -669,24 +445,7 @@ def test_score_candidate_does_not_double_penalize_adap_equivalent_legacy_flags()
             "poor_edge_recovery",
         ),
     )
-    x = np.linspace(9, 11, 201)
-    y = 1000 * np.exp(-(((x - 10) / 0.1) ** 2)) + 5
-    ctx = ScoringContext(
-        rt_array=x,
-        intensity_array=y,
-        signal_quality=measure_signal_quality(
-            x, y, baseline=np.full_like(y, 5.0), apex_index=100
-        ),
-        apex_index=100,
-        half_width_ratio=1.0,
-        fwhm_ratio=1.0,
-        ms2_present=True,
-        nl_match=True,
-        rt_prior=10.0,
-        rt_prior_sigma=0.1,
-        rt_min=9.0,
-        rt_max=11.0,
-    )
+    ctx = _clean_peak_context()
 
     scored = score_candidate(cand, ctx, prior_rt=10.0)
 

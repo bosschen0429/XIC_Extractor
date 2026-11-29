@@ -45,12 +45,6 @@ class CustomPayload:
 
 
 @dataclass(frozen=True)
-class RefPayload:
-    child_outputs: tuple
-    ref: object = None
-
-
-@dataclass(frozen=True)
 class SharedProcessTask:
     owner: object
     value: int

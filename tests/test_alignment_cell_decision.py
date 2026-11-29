@@ -46,9 +46,6 @@ from xic_extractor.alignment.cross_sample.association import (
     build_cross_sample_association_lineage_handoff,
 )
 from xic_extractor.alignment.projection.target.pre_cell import project_target_pre_cell
-from xic_extractor.alignment.projection.untarget import (
-    project_untarget_matrix,
-)
 from xic_extractor.configuration.signal_processing_profile import (
     SignalProcessingProfile,
 )
@@ -190,17 +187,6 @@ def test_group_population_preserves_complete_member_and_nonmember_positions(
         else:
             assert payload.variant == "not_searched"
             assert integration is None
-    group_cells = project_untarget_matrix(alignment, answers)
-    member = next(
-        d
-        for _group, cells in group_cells
-        for d in cells
-        if d.subject.member_subject is not None
-    )
-    integration = member.selected_integration
-    original_area = integration.area_raw_counts_seconds
-    object.__setattr__(integration, "area_raw_counts_seconds", original_area + 1.0)
-    object.__setattr__(integration, "area_raw_counts_seconds", original_area)
 
 
 def test_group_numeric_uses_real_primary_matrix_area(tmp_path, monkeypatch):

@@ -443,18 +443,6 @@ def _two_sample_matrix(*, center_mz: float = 500.123) -> object:
     )
 
 
-def _display_collision_matrix() -> object:
-    return _matrix(
-        ("sample-a", "sample-b"),
-        _row(owner_cell(area=100.0), owner_cell(area=110.0), center_mz=500.123441),
-        _row(
-            owner_cell(area=120.0),
-            owner_cell(area=130.0),
-            center_mz=500.123449,
-        ),
-    )
-
-
 def _integration(
     *,
     raw_area: float,

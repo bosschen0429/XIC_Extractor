@@ -51,7 +51,7 @@ def test_pipeline_rejects_stale_explanation_before_raw(
     assert report.read_bytes() == b"retained report"
 
 
-def test_pipeline_rejects_stale_output_pair_before_writer_or_raw(
+def test_stale_output_pair_is_unchanged_and_stops_before_acquisition(
     tmp_path: Path,
     monkeypatch,
 ) -> None:
@@ -93,48 +93,6 @@ def test_pipeline_rejects_stale_output_pair_before_writer_or_raw(
     assert matrix.read_text(encoding="utf-8") == "old matrix"
     assert not (output_dir / "alignment_review.tsv.tmp").exists()
     assert not (output_dir / "alignment_matrix.tsv.tmp").exists()
-    assert calls == []
-
-
-def test_pipeline_rejects_stale_output_pair_before_replace_or_raw(
-    tmp_path: Path,
-    monkeypatch,
-) -> None:
-    batch_index = _write_batch(tmp_path, ("Sample_A",))
-    raw_dir = tmp_path / "raw"
-    raw_dir.mkdir()
-    (raw_dir / "Sample_A.raw").write_text("raw", encoding="utf-8")
-    output_dir = tmp_path / "out"
-    output_dir.mkdir()
-    review = output_dir / "alignment_review.tsv"
-    matrix = output_dir / "alignment_matrix.tsv"
-    review.write_text("old review", encoding="utf-8")
-    matrix.write_text("old matrix", encoding="utf-8")
-
-    calls = []
-
-    def fail_completion(**kwargs):
-        calls.append(kwargs)
-        pytest.fail("collision reached retained acquisition")
-
-    monkeypatch.setattr(
-        application_module, "complete_untargeted_alignment", fail_completion
-    )
-    with pytest.raises(FileExistsError, match="owned artifact collisions"):
-        application_module.run_untargeted_application(
-            UntargetedRequest(
-                execution=UntargetedExecutionPolicy(profile=in_process_execution()),
-                discovery=batch_index,
-                raw_dir=raw_dir,
-                dll_dir=tmp_path / "dll",
-                output_dir=output_dir,
-                alignment_config=AlignmentConfig(),
-                discovery_settings=_settings(),
-            )
-        )
-
-    assert review.read_text(encoding="utf-8") == "old review"
-    assert matrix.read_text(encoding="utf-8") == "old matrix"
     assert calls == []
 
 

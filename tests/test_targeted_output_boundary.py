@@ -11,7 +11,7 @@ from typing import Any
 
 import numpy as np
 import pytest
-from openpyxl import load_workbook
+from openpyxl import Workbook, load_workbook
 
 from tests.execution_fixtures import in_process_execution
 from tests.raw_header_fakes import install_fake_raw_headers
@@ -893,6 +893,16 @@ def test_separate_process_commits_are_collision_atomic(tmp_path: Path) -> None:
     assert not (shared_final.parent / ".xic-targeted-publish.lock").exists()
 
 
+def _write_previous_workbook(path: Path) -> bytes:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    workbook = Workbook()
+    workbook.active.title = "XIC Results"
+    workbook.active.append(["Previous analysis", 123.0])
+    workbook.save(path)
+    workbook.close()
+    return path.read_bytes()
+
+
 @pytest.mark.parametrize("existing_output", [False, True])
 def test_render_failure_publishes_no_final_output(
     tmp_path: Path,
@@ -910,10 +920,7 @@ def test_render_failure_publishes_no_final_output(
         excel_output_path=excel_path,
     )
     finalized = execute_targeted_production_workflow(request, output)
-    previous = None
-    if existing_output:
-        publish_targeted_outputs(finalized, excel_output_path=excel_path)
-        previous = excel_path.read_bytes()
+    previous = _write_previous_workbook(excel_path) if existing_output else None
     monkeypatch.setattr(
         boundary,
         "write_excel_from_run_output",
@@ -1047,10 +1054,8 @@ def test_replay_commit_failure_restores_previous_workbook(
         injection_order={"SampleA": 1},
     )
     finalized = execute_targeted_production_workflow(request, output)
-    original_paths = publish_targeted_outputs(
-        finalized, excel_output_path=request.excel_output_path
-    ).paths
-    original_bytes = {path: path.read_bytes() for path in original_paths}
+    destination = request.excel_output_path
+    original_bytes = _write_previous_workbook(destination)
     original_replace = Path.replace
     commit_count = 0
 
@@ -1071,7 +1076,7 @@ def test_replay_commit_failure_restores_previous_workbook(
             replace_existing=True,
         )
 
-    assert {path: path.read_bytes() for path in original_paths} == original_bytes
+    assert destination.read_bytes() == original_bytes
 
 
 def test_failed_primary_restore_uses_fallback_to_restore_workbook(
@@ -1086,10 +1091,8 @@ def test_failed_primary_restore_uses_fallback_to_restore_workbook(
         injection_order={"SampleA": 1},
     )
     finalized = execute_targeted_production_workflow(request, output)
-    original_paths = publish_targeted_outputs(
-        finalized, excel_output_path=request.excel_output_path
-    ).paths
-    original_bytes = {path: path.read_bytes() for path in original_paths}
+    destination = request.excel_output_path
+    original_bytes = _write_previous_workbook(destination)
     original_replace = Path.replace
     commit_count = 0
     restore_failed = False
@@ -1117,7 +1120,7 @@ def test_failed_primary_restore_uses_fallback_to_restore_workbook(
             replace_existing=True,
         )
 
-    assert {path: path.read_bytes() for path in original_paths} == original_bytes
+    assert destination.read_bytes() == original_bytes
     assert not list(config.output_csv.parent.glob(".xic-targeted-publish-*"))
 
 
@@ -1945,8 +1948,7 @@ def test_post_replacement_cancellation_or_callback_failure_restores_workbook(
     )
     completed = execute_targeted_production_workflow(request, output)
     destination = tmp_path / "different-destination" / "report.xlsx"
-    publish_targeted_outputs(completed, excel_output_path=destination)
-    old = destination.read_bytes()
+    old = _write_previous_workbook(destination)
     published = False
     original_replace = Path.replace
 
@@ -1990,24 +1992,14 @@ def test_failed_publication_recovery_retains_the_only_previous_workbook(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, commit_succeeds: bool
 ) -> None:
     config, target, output = production_case(tmp_path)
-    request = build_targeted_application_request(
-        config, [target], injection_order={"SampleA": 1}
-    )
-    completed = execute_targeted_production_workflow(request, output)
-    destination = config.output_csv.with_suffix(".xlsx")
-    publish_targeted_outputs(completed, excel_output_path=destination)
-    old = destination.read_bytes()
-    new_root = tmp_path / "new-run"
-    new_root.mkdir()
-    new_config, new_target, new_output = production_case(
-        new_root, sample_peak_scales={"SampleA": 2.0}
-    )
     new_completed = execute_targeted_production_workflow(
         build_targeted_application_request(
-            new_config, [new_target], injection_order={"SampleA": 1}
+            config, [target], injection_order={"SampleA": 1}
         ),
-        new_output,
+        output,
     )
+    destination = config.output_csv.with_suffix(".xlsx")
+    old = _write_previous_workbook(destination)
     original_replace = Path.replace
     published = False
     saved = []
@@ -2046,7 +2038,7 @@ def test_failed_publication_recovery_retains_the_only_previous_workbook(
         area_index = rows[0].index("Area")
         assert rows[1][area_index] == round(
             new_completed.publication_output.file_results[0]
-            .results[new_target.label]
+            .results[target.label]
             .reported_peak_area,
             2,
         )
@@ -2071,8 +2063,7 @@ def test_windows_open_workbook_rejects_replacement_without_losing_previous_bytes
     )
     completed = execute_targeted_production_workflow(request, output)
     destination = config.output_csv.with_suffix(".xlsx")
-    publish_targeted_outputs(completed, excel_output_path=destination)
-    old = destination.read_bytes()
+    old = _write_previous_workbook(destination)
     with destination.open("rb"):
         with pytest.raises(TargetedOutputBoundaryError, match="commit failed"):
             publish_targeted_outputs(

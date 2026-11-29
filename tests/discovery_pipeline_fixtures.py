@@ -1,6 +1,5 @@
 """Helpers shared by test_discovery_pipeline and other test modules."""
 
-import csv
 from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import Any, cast
@@ -78,11 +77,6 @@ def _run_discovery(raw_path: Path, **kwargs: Any) -> DiscoveryBatchOutputs:
     return _pipeline.run_discovery_batch(
         spec, execution=in_process_execution(), **kwargs
     )
-
-
-def _read_csv(path: Path) -> list[dict[str, str]]:
-    with path.open(newline="", encoding="utf-8") as handle:
-        return list(csv.DictReader(handle))
 
 
 class _OwnerBoundFakeRawHandle:

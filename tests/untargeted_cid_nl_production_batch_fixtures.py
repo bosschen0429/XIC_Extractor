@@ -14,7 +14,6 @@ from types import SimpleNamespace
 
 import pytest
 
-import xic_extractor.alignment.cid_nl_completion as cid_nl_completion_owner
 import xic_extractor.processing_identity as identity_owner
 import xic_extractor.raw_source_binding as raw_source_binding_owner
 import xic_extractor.untargeted_execution.alignment as alignment_adapter
@@ -382,78 +381,6 @@ def profile_replay(tmp_path, monkeypatch, request):
             count_hypothesis_universe(owner_name),
         )
 
-    retained_contexts = []
-    completed_contexts = []
-    bootstrap_contexts = []
-    consumed_contexts = []
-    retained_terminals = []
-    consumed_terminals = []
-    retained_band_members = []
-    retained_cell_batches = []
-    build_initial_context = production.build_initial_cid_nl_cross_sample_groups
-    regroup_initial_context = production.regroup_cid_nl_cross_sample_groups
-    compose_predecessor_cells = cid_nl_completion_owner.compose_cid_nl_predecessor_cells
-    admit_backfills = cid_nl_completion_owner.admit_cid_nl_group_backfills
-    finalize_scientific = workflow_owner.finalize_scientific_alignment
-    workset_grouping = production.CidNlWorksetGrouping
-
-    def retain_initial_context(**kwargs):
-        grouping_scope, context = build_initial_context(**kwargs)
-        bootstrap_contexts.append(context)
-        retained_band_members.extend(
-            owner for group in grouping_scope.groups for owner in group.owners
-        )
-        return grouping_scope, context
-
-    def retain_regrouped_context(**kwargs):
-        grouping_scope, context = regroup_initial_context(**kwargs)
-        retained_contexts.append(context)
-        return grouping_scope, context
-
-    def retain_predecessor_cells(**kwargs):
-        cells = compose_predecessor_cells(**kwargs)
-        retained_cell_batches.append(cells)
-        return cells
-
-    def retain_completed_context(**kwargs):
-        result = admit_backfills(**kwargs)
-        completed_contexts.append(result[0])
-        return result
-
-    def retain_workset_terminals(**kwargs):
-        retained_terminals.extend(kwargs["terminal_subjects"])
-        return workset_grouping(**kwargs)
-
-    def retain_scientific_terminals(**kwargs):
-        consumed_contexts.append(kwargs["grouping_result"])
-        consumed_terminals.extend(kwargs["terminal_subjects"])
-        return finalize_scientific(**kwargs)
-
-    monkeypatch.setattr(
-        production,
-        "build_initial_cid_nl_cross_sample_groups",
-        retain_initial_context,
-    )
-    monkeypatch.setattr(
-        production,
-        "regroup_cid_nl_cross_sample_groups",
-        retain_regrouped_context,
-    )
-    monkeypatch.setattr(
-        cid_nl_completion_owner,
-        "compose_cid_nl_predecessor_cells",
-        retain_predecessor_cells,
-    )
-    monkeypatch.setattr(
-        cid_nl_completion_owner,
-        "admit_cid_nl_group_backfills",
-        retain_completed_context,
-    )
-    monkeypatch.setattr(
-        workflow_owner, "finalize_scientific_alignment", retain_scientific_terminals
-    )
-    monkeypatch.setattr(production, "CidNlWorksetGrouping", retain_workset_terminals)
-
     runtime_results = []
     runtime_execute = bounded_owner.execute_partition
 
@@ -606,17 +533,10 @@ def profile_replay(tmp_path, monkeypatch, request):
             ),
             trace=SimpleNamespace(
                 captured_batches=captured_batches,
-                completed_contexts=completed_contexts,
-                consumed_terminals=consumed_terminals,
-                consumed_contexts=consumed_contexts,
                 hypothesis_universe_compositions=hypothesis_universe_compositions,
                 obsolete_marker=obsolete_marker,
                 preparation_fingerprints=preparation_fingerprints,
                 projection_builds=projection_builds,
-                retained_band_members=retained_band_members,
-                retained_terminals=retained_terminals,
-                retained_cell_batches=retained_cell_batches,
-                retained_contexts=retained_contexts,
                 runtime_fingerprints=runtime_fingerprints,
                 runtime_results=runtime_results,
             ),

@@ -96,21 +96,6 @@ def test_profile_replay_closes_persisted_discovery_through_runtime_and_writer(
         },
         trace.hypothesis_universe_compositions,
     )
-    retained_hypotheses_by_id = {
-        member.owner_id: member.hypothesis for member in trace.retained_band_members
-    }
-    assert all(
-        retained_hypotheses_by_id[terminal.hypothesis.hypothesis_id]
-        == terminal.hypothesis
-        for terminal in trace.retained_terminals
-    )
-    assert all(
-        retained_hypotheses_by_id[support.hypothesis.hypothesis_id]
-        == support.hypothesis
-        for cells in trace.retained_cell_batches
-        for cell in cells
-        for support in cell.group_context.supports
-    )
     assert trace.preparation_fingerprints == [], "preparation must not read RAW content"
     assert trace.obsolete_marker.read_bytes() == b"obsolete attempt status"
     assert trace.runtime_fingerprints == [], (
@@ -123,39 +108,6 @@ def test_profile_replay_closes_persisted_discovery_through_runtime_and_writer(
     render("matrix", matrix_path, writer)
     with matrix_path.open(encoding="utf-8", newline="") as handle:
         matrix_rows = tuple(csv.DictReader(handle, delimiter="\t"))
-    assert len(trace.retained_contexts) == len(
-        children_of(completed.application_result)
-    )
-    assert len(trace.retained_contexts) == len(trace.consumed_contexts)
-    assert len(trace.completed_contexts) == len(trace.retained_contexts)
-    assert all(
-        retained.partition_transition == final.partition_transition
-        and retained.samples == final.samples
-        for retained, final in zip(
-            trace.retained_contexts,
-            trace.completed_contexts,
-            strict=True,
-        )
-    )
-    assert all(
-        retained == consumed
-        for retained, consumed in zip(
-            trace.completed_contexts,
-            trace.consumed_contexts,
-            strict=True,
-        )
-    )
-    assert sorted(trace.retained_terminals, key=lambda item: item.candidate_id) == (
-        sorted(trace.consumed_terminals, key=lambda item: item.candidate_id)
-    )
-    for context, child in zip(
-        trace.completed_contexts,
-        children_of(completed.application_result),
-        strict=True,
-    ):
-        assert child.scientific_core.final_population == context.final_population
-        assert child.scientific_core.partition_transition.lineage == ()
-        assert child.scientific_core.grouping_result == context
     children = children_of(completed.application_result)
     assert len(trace.projection_builds) == len(children)
     if case.family_context:

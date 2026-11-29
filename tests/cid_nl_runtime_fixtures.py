@@ -131,58 +131,6 @@ def load_plan_inputs(
     return candidates
 
 
-def install_runtime_raw(
-    monkeypatch,
-    *,
-    source_raw: _FakeRaw,
-    raw_path: Path,
-    tmp_path: Path,
-) -> _FakeThermoRaw:
-    monkeypatch.setattr(runtime_module, "ensure_assemblies_loaded", lambda *_: None)
-    for filename in EXPECTED_THERMO_DLLS:
-        (tmp_path / filename).write_bytes(b"dll")
-    vendor_raw = _FakeThermoRaw(source_raw)
-
-    def _open_runtime_raw(
-        path,
-        dll_dir,
-        *,
-        mass_recalibration="none",
-        expected_acquisition_source,
-        _expected_path_identity=None,
-        prepared_mass_recalibration=None,
-        timing_recorder=None,
-    ):
-        assert path == raw_path
-        return open_raw(
-            path,
-            dll_dir,
-            mass_recalibration=mass_recalibration,
-            expected_acquisition_source=expected_acquisition_source,
-            _expected_path_identity=_expected_path_identity,
-            prepared_mass_recalibration=prepared_mass_recalibration,
-            timing_recorder=timing_recorder,
-            _import_module=_working_imports,
-            _thermo=SimpleNamespace(
-                raw_file_reader_adapter=SimpleNamespace(
-                    FileFactory=lambda _path: vendor_raw
-                ),
-                device_ms="MS",
-                mass_range_factory=lambda low, high: (low, high),
-                trace_settings_factory=lambda *_args: SimpleNamespace(
-                    MassRanges=None,
-                    Filter=None,
-                ),
-                mass_range_trace_type="MassRange",
-                ms2_order="Ms2",
-                ms1_order="Ms1",
-            ),
-        )
-
-    monkeypatch.setattr(partition_workers, "open_raw", _open_runtime_raw)
-    return vendor_raw
-
-
 def install_runtime_raws(
     monkeypatch,
     *,

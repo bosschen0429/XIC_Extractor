@@ -2,7 +2,6 @@ import json
 import os
 import pstats
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -28,6 +27,16 @@ from xic_extractor.raw_reader_errors import RawReaderError
 
 def _write_empty_discovery(path: Path) -> None:
     _write_discovery_samples(path, [])
+
+
+def _empty_alignment_inputs(tmp_path):
+    batch_index = tmp_path / "discovery.sqlite"
+    _write_empty_discovery(batch_index)
+    raw_dir = tmp_path / "raws"
+    raw_dir.mkdir()
+    dll_dir = tmp_path / "dll"
+    dll_dir.mkdir()
+    return batch_index, raw_dir, dll_dir
 
 
 def _write_discovery_samples(
@@ -56,12 +65,7 @@ def test_run_alignment_cli_rejects_nondefault_profile_before_acquisition_or_outp
     capsys: pytest.CaptureFixture[str],
     output_level: str,
 ) -> None:
-    batch_index = tmp_path / "discovery.sqlite"
-    _write_empty_discovery(batch_index)
-    raw_dir = tmp_path / "raws"
-    raw_dir.mkdir()
-    dll_dir = tmp_path / "dll"
-    dll_dir.mkdir()
+    batch_index, raw_dir, dll_dir = _empty_alignment_inputs(tmp_path)
     output_dir = tmp_path / "alignment"
 
     def fail_alignment(request, context=None):
@@ -131,26 +135,25 @@ def test_run_alignment_cli_rejects_unsupported_signal_processing_method() -> Non
     assert exc_info.value.code == 2
 
 
-@pytest.mark.parametrize("raw_workers", [1, 2])
-def test_run_alignment_cli_accepts_output_level_debug(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-    raw_workers: int,
-) -> None:
-    batch_index = tmp_path / "discovery.sqlite"
-    _write_empty_discovery(batch_index)
-    raw_dir = tmp_path / "raws"
-    raw_dir.mkdir()
-    dll_dir = tmp_path / "dll"
-    dll_dir.mkdir()
-    captured = {}
+@pytest.mark.parametrize(
+    ("level", "workers", "backend"),
+    [
+        ("debug", 1, "thread"),
+        ("debug", 2, "process"),
+        ("validation-minimal", 1, "process"),
+    ],
+)
+def test_cli_routes_output_level_and_worker_profile(
+    tmp_path, monkeypatch, level, workers, backend
+):
+    batch_index, raw_dir, dll_dir = _empty_alignment_inputs(tmp_path)
+    requests = []
 
-    def fake_run_alignment(request, context=None):
-        captured.update(request=request, context=context)
+    def capture(request, context=None):
+        requests.append(request)
         return AlignmentRunOutputs()
 
-    monkeypatch.setattr(run_alignment, "run_untargeted_application", fake_run_alignment)
-
+    monkeypatch.setattr(run_alignment, "run_untargeted_application", capture)
     code = run_alignment.main(
         [
             "--preset",
@@ -162,95 +165,21 @@ def test_run_alignment_cli_accepts_output_level_debug(
             "--dll-dir",
             str(dll_dir),
             "--output-level",
-            "debug",
+            level,
             "--raw-workers",
-            str(raw_workers),
-        ],
-    )
-
-    assert code == 0
-    assert captured["request"].publication.output_level == "debug"
-    assert captured["request"].execution.profile == ExecutionProfile(
-        alignment_workers=raw_workers
-    )
-
-
-def test_run_alignment_cli_accepts_raw_worker_backend(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-) -> None:
-    batch_index = tmp_path / "discovery.sqlite"
-    _write_empty_discovery(batch_index)
-    raw_dir = tmp_path / "raws"
-    raw_dir.mkdir()
-    dll_dir = tmp_path / "dll"
-    dll_dir.mkdir()
-    captured = {}
-
-    def fake_run_alignment(request, context=None):
-        captured.update(request=request, context=context)
-        return AlignmentRunOutputs()
-
-    monkeypatch.setattr(run_alignment, "run_untargeted_application", fake_run_alignment)
-
-    code = run_alignment.main(
-        [
-            "--preset",
-            "dna_dr",
-            "--discovery",
-            str(batch_index),
-            "--raw-dir",
-            str(raw_dir),
-            "--dll-dir",
-            str(dll_dir),
-            "--raw-workers",
-            "2",
+            str(workers),
             "--raw-worker-backend",
-            "process",
-        ],
+            backend,
+        ]
     )
-
     assert code == 0
-    assert captured["request"].execution.profile == ExecutionProfile(
-        alignment_workers=2
+    (request,) = requests
+    assert request.publication.output_level == level
+    assert request.execution.profile == ExecutionProfile(
+        alignment_workers=workers, backend=backend
     )
-
-
-def test_run_alignment_cli_accepts_validation_minimal_output_level(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-) -> None:
-    batch_index = tmp_path / "discovery.sqlite"
-    _write_empty_discovery(batch_index)
-    raw_dir = tmp_path / "raws"
-    raw_dir.mkdir()
-    dll_dir = tmp_path / "dll"
-    dll_dir.mkdir()
-    captured = {}
-
-    def fake_run_alignment(request, context=None):
-        captured.update(request=request, context=context)
-        return AlignmentRunOutputs()
-
-    monkeypatch.setattr(run_alignment, "run_untargeted_application", fake_run_alignment)
-
-    code = run_alignment.main(
-        [
-            "--preset",
-            "dna_dr",
-            "--discovery",
-            str(batch_index),
-            "--raw-dir",
-            str(raw_dir),
-            "--dll-dir",
-            str(dll_dir),
-            "--output-level",
-            "validation-minimal",
-        ],
-    )
-
-    assert code == 0
-    assert captured["request"].publication.output_level == "validation-minimal"
+    if level == "validation-minimal":
+        assert not request.publication.emit_alignment_cells
 
 
 @pytest.mark.parametrize("backfill_enabled", (True, False))
@@ -259,12 +188,7 @@ def test_run_alignment_cli_dna_dr_preset_binds_retained_recipe(
     tmp_path: Path,
     backfill_enabled: bool,
 ) -> None:
-    batch_index = tmp_path / "discovery.sqlite"
-    _write_empty_discovery(batch_index)
-    raw_dir = tmp_path / "raws"
-    raw_dir.mkdir()
-    dll_dir = tmp_path / "dll"
-    dll_dir.mkdir()
+    batch_index, raw_dir, dll_dir = _empty_alignment_inputs(tmp_path)
     output_dir = tmp_path / "alignment"
     captured_alignment: dict[str, object] = {}
     bound_recipes: list[object] = []
@@ -340,12 +264,7 @@ nl_min_intensity_ratio = 0.37
 """.strip(),
         encoding="utf-8",
     )
-    batch_index = tmp_path / "discovery.sqlite"
-    _write_empty_discovery(batch_index)
-    raw_dir = tmp_path / "raws"
-    raw_dir.mkdir()
-    dll_dir = tmp_path / "dll"
-    dll_dir.mkdir()
+    batch_index, raw_dir, dll_dir = _empty_alignment_inputs(tmp_path)
     captured: dict[str, object] = {}
 
     def fake_run_alignment(request, context=None):
@@ -398,58 +317,13 @@ backfill_expansion_productization = "clean-target-selective"
 """.strip(),
         encoding="utf-8",
     )
-    batch_index = tmp_path / "discovery.sqlite"
-    _write_empty_discovery(batch_index)
-    raw_dir = tmp_path / "raws"
-    raw_dir.mkdir()
-    dll_dir = tmp_path / "dll"
-    dll_dir.mkdir()
+    batch_index, raw_dir, dll_dir = _empty_alignment_inputs(tmp_path)
     output_dir = tmp_path / "alignment"
-    captured_backfill_expansion: dict[str, object] = {}
-    call_order: list[str] = []
 
-    def fake_run_alignment(request, context=None):
-        call_order.append("alignment")
-        output_dir.mkdir(parents=True, exist_ok=True)
-        paths = {
-            "run_metadata_json": output_dir / "alignment_run_metadata.json",
-            "matrix_tsv": output_dir / "alignment_matrix.tsv",
-            "backfill_cell_evidence_tsv": (
-                output_dir / "alignment_backfill_cell_evidence.tsv"
-            ),
-        }
-        for path in paths.values():
-            path.write_text("x\n", encoding="utf-8")
-        return AlignmentRunOutputs(**paths)
+    def must_not_run(*args, **kwargs):
+        pytest.fail("invalid preset reached alignment")
 
-    def fake_backfill_expansion_runner(**kwargs):
-        call_order.append("backfill_expansion")
-        captured_backfill_expansion.update(kwargs)
-        return SimpleNamespace(
-            summary_json=(
-                output_dir
-                / "backfill_expansion_productization_preset"
-                / "backfill_expansion_productization_preset_summary.json"
-            ),
-            clean_target_activation_summary_json=(
-                output_dir
-                / "backfill_expansion_productization_preset"
-                / "docs"
-                / "backfill_expansion_clean_target_selective_product_activation"
-                / (
-                    "backfill_expansion_clean_target_selective_product_activation_"
-                    "summary.json"
-                )
-            ),
-            product_authority_scope=(
-                "backfill_expansion_clean_target_selective_activation_84_cells"
-            ),
-        )
-
-    def fail_product_ready_check(**_kwargs):
-        raise AssertionError("custom explicit replay preset is not built-in")
-
-    monkeypatch.setattr(run_alignment, "run_untargeted_application", fake_run_alignment)
+    monkeypatch.setattr(run_alignment, "run_untargeted_application", must_not_run)
 
     code = run_alignment.main(
         [
@@ -469,59 +343,7 @@ backfill_expansion_productization = "clean-target-selective"
     )
 
     assert code == 2
-    assert call_order == []
-    assert captured_backfill_expansion == {}
     assert "diagnostic-only" in capsys.readouterr().err
-
-
-def test_run_alignment_cli_dna_dr_preset_uses_light_cells_for_validation_minimal(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-) -> None:
-    batch_index = tmp_path / "discovery.sqlite"
-    _write_empty_discovery(batch_index)
-    raw_dir = tmp_path / "raws"
-    raw_dir.mkdir()
-    dll_dir = tmp_path / "dll"
-    dll_dir.mkdir()
-    output_dir = tmp_path / "alignment"
-    captured_alignment: dict[str, object] = {}
-
-    def fake_run_alignment(request, context=None):
-        captured_alignment.update(request=request, context=context)
-        output_dir.mkdir(parents=True, exist_ok=True)
-        run_metadata = output_dir / "alignment_run_metadata.json"
-        matrix = output_dir / "alignment_matrix.tsv"
-        light_cells = output_dir / "alignment_backfill_cell_evidence.tsv"
-        for path in (run_metadata, matrix, light_cells):
-            path.write_text("x\n", encoding="utf-8")
-        return AlignmentRunOutputs(
-            run_metadata_json=run_metadata,
-            matrix_tsv=matrix,
-            backfill_cell_evidence_tsv=light_cells,
-        )
-
-    monkeypatch.setattr(run_alignment, "run_untargeted_application", fake_run_alignment)
-
-    code = run_alignment.main(
-        [
-            "--discovery",
-            str(batch_index),
-            "--raw-dir",
-            str(raw_dir),
-            "--dll-dir",
-            str(dll_dir),
-            "--output-dir",
-            str(output_dir),
-            "--preset",
-            "dna_dr",
-            "--output-level",
-            "validation-minimal",
-        ]
-    )
-
-    assert code == 0
-    assert captured_alignment["request"].publication.emit_alignment_cells is False
 
 
 def test_run_alignment_cli_writes_timing_json(
@@ -529,12 +351,7 @@ def test_run_alignment_cli_writes_timing_json(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    batch_index = tmp_path / "discovery.sqlite"
-    _write_empty_discovery(batch_index)
-    raw_dir = tmp_path / "raws"
-    raw_dir.mkdir()
-    dll_dir = tmp_path / "dll"
-    dll_dir.mkdir()
+    batch_index, raw_dir, dll_dir = _empty_alignment_inputs(tmp_path)
     timing_path = tmp_path / "diagnostics" / "alignment_timing.json"
 
     def fake_run_alignment(request, context=None):
@@ -578,12 +395,7 @@ def test_run_alignment_cli_records_foreground_memory_and_stops_sampler(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    batch_index = tmp_path / "discovery.sqlite"
-    _write_empty_discovery(batch_index)
-    raw_dir = tmp_path / "raws"
-    raw_dir.mkdir()
-    dll_dir = tmp_path / "dll"
-    dll_dir.mkdir()
+    batch_index, raw_dir, dll_dir = _empty_alignment_inputs(tmp_path)
     timing_path = tmp_path / "timing.json"
     sampler = _FakeCliMemorySampler()
     monkeypatch.setattr(run_alignment, "ProcessTreeMemorySampler", lambda: sampler)
@@ -627,12 +439,7 @@ def test_run_alignment_cli_stops_memory_sampler_on_failure(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    batch_index = tmp_path / "discovery.sqlite"
-    _write_empty_discovery(batch_index)
-    raw_dir = tmp_path / "raws"
-    raw_dir.mkdir()
-    dll_dir = tmp_path / "dll"
-    dll_dir.mkdir()
+    batch_index, raw_dir, dll_dir = _empty_alignment_inputs(tmp_path)
     sampler = _FakeCliMemorySampler()
     monkeypatch.setattr(run_alignment, "ProcessTreeMemorySampler", lambda: sampler)
 
@@ -700,12 +507,7 @@ def test_run_alignment_cli_writes_live_timing_json(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    batch_index = tmp_path / "discovery.sqlite"
-    _write_empty_discovery(batch_index)
-    raw_dir = tmp_path / "raws"
-    raw_dir.mkdir()
-    dll_dir = tmp_path / "dll"
-    dll_dir.mkdir()
+    batch_index, raw_dir, dll_dir = _empty_alignment_inputs(tmp_path)
     live_path = tmp_path / "diagnostics" / "alignment_live_timing.json"
 
     def fake_run_alignment(request, context=None):
@@ -742,12 +544,7 @@ def test_run_alignment_cli_writes_cprofile_outputs(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    batch_index = tmp_path / "discovery.sqlite"
-    _write_empty_discovery(batch_index)
-    raw_dir = tmp_path / "raws"
-    raw_dir.mkdir()
-    dll_dir = tmp_path / "dll"
-    dll_dir.mkdir()
+    batch_index, raw_dir, dll_dir = _empty_alignment_inputs(tmp_path)
     profile_dir = tmp_path / "profile"
 
     monkeypatch.setattr(
@@ -1185,12 +982,7 @@ def test_run_alignment_cli_returns_2_for_user_visible_errors(
     capsys: pytest.CaptureFixture[str],
     exc: Exception,
 ) -> None:
-    batch_index = tmp_path / "discovery.sqlite"
-    _write_empty_discovery(batch_index)
-    raw_dir = tmp_path / "raws"
-    raw_dir.mkdir()
-    dll_dir = tmp_path / "dll"
-    dll_dir.mkdir()
+    batch_index, raw_dir, dll_dir = _empty_alignment_inputs(tmp_path)
 
     def fail_run_alignment(request, context=None):
         raise exc
@@ -1461,12 +1253,7 @@ def test_run_alignment_cli_rejects_invalid_sample_metadata_before_application(
     capsys: pytest.CaptureFixture[str],
     invalid_kind: str,
 ) -> None:
-    batch_index = tmp_path / "discovery.sqlite"
-    _write_empty_discovery(batch_index)
-    raw_dir = tmp_path / "raws"
-    raw_dir.mkdir()
-    dll_dir = tmp_path / "dll"
-    dll_dir.mkdir()
+    batch_index, raw_dir, dll_dir = _empty_alignment_inputs(tmp_path)
     metadata = tmp_path / "sample_metadata.tsv"
     if invalid_kind != "missing":
         row = (
@@ -1515,12 +1302,7 @@ def test_run_alignment_stop_after_grouping_outputs_results_without_publication(
     profile: str,
     save_inputs: bool,
 ) -> None:
-    batch_index = tmp_path / "discovery.sqlite"
-    _write_empty_discovery(batch_index)
-    raw_dir = tmp_path / "raws"
-    raw_dir.mkdir()
-    dll_dir = tmp_path / "dll"
-    dll_dir.mkdir()
+    batch_index, raw_dir, dll_dir = _empty_alignment_inputs(tmp_path)
     output_dir = tmp_path / "grouping"
     captured = {}
 

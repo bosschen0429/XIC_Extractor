@@ -9,6 +9,7 @@ those properties are not visible in published files, RAW reads or timing.
 
 from __future__ import annotations
 
+import os
 from dataclasses import replace
 from pathlib import Path
 from threading import Barrier, Event, Lock, get_ident
@@ -1375,6 +1376,57 @@ def test_sample_failure_drains_without_more_samples_or_partition_publication(
     else:
         assert len(opened) == 2
     assert list((tmp_path / "failed").glob(".cid_nl_partitions-*")) == []
+
+
+def _round_trip_partition_job(job):
+    return os.getpid(), job
+
+
+def test_sample_worker_transport_references_global_request_owners(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    from xic_extractor.execution._serialization import (
+        owner_pickle_dumps,
+        owner_pickle_loads,
+    )
+    from xic_extractor.execution.workers import WorkerAdmissionPool
+    from xic_extractor.untargeted_execution.execution import (
+        _sample_worker_shared_objects,
+    )
+
+    plan, _reference = _plan(tmp_path, monkeypatch, sample_count=2)
+    batch = materialize_untargeted_partition(plan, plan.subject_batch)
+    shared = _sample_worker_shared_objects(
+        plan.context.samples,
+        (batch.jobs[0]._request_subjects, batch.subject_batch),
+    )
+    source = batch.jobs[0]
+
+    restored = owner_pickle_loads(owner_pickle_dumps(source, shared), shared)
+
+    assert restored.sample is source.sample
+    assert restored._request_subjects is source._request_subjects
+    assert restored.candidates == source.candidates
+
+    transported = []
+    with WorkerAdmissionPool(
+        max_workers=2, backend="process", shared_objects=shared
+    ) as pool:
+        pool.run_windowed(
+            batch.jobs,
+            _round_trip_partition_job,
+            on_completed=lambda _done, _total, _job, result: transported.append(result),
+        )
+    assert all(pid != os.getpid() for pid, _job in transported)
+    expected = {job.sample.sample_name: job for job in batch.jobs}
+    assert len(expected) == 2
+    assert len(transported) == len(batch.jobs)
+    for _pid, job in transported:
+        original = expected[job.sample.sample_name]
+        assert job.sample is original.sample
+        assert job._request_subjects is original._request_subjects
+        assert job.candidates == original.candidates
 
 
 def test_two_sample_process_messages_match_serial_results_and_attribution(
