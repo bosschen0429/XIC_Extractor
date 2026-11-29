@@ -429,7 +429,7 @@ def test_curve_review_shows_raw_rt_trajectory_beside_the_centered_overlay(
 def test_curve_review_states_origin_competition_and_outliers_by_marks(review_page):
     payload = _trajectory_payload()
     rows = {row["sample_id"]: row for row in payload["items"][0]["samples"]}
-    moved = "可能改與 D 6.00 min、A 8.00 min、Z 6.50 min 同組"
+    moved = "可能改歸另一組：3 個峰，RT 6.0–8.0 min"
     rows["B"].update(
         risk_labels=["低 SNR", moved],
         competition=[
@@ -494,7 +494,8 @@ def test_curve_review_states_origin_competition_and_outliers_by_marks(review_pag
     peers = track.locator("[data-competition-peer]")
     expect(peers).to_have_count(0)
     row["B"].hover()
-    expect(root.get_by_role("tooltip")).to_contain_text(f"◇ {moved}")
+    risk = root.get_by_role("tooltip").locator(".curve-tooltip-risk")
+    expect(risk).to_have_text(f"◇ {moved}")
     expect(peers).to_have_count(2)
     centers = peers.evaluate_all("""paths=>paths.map(path=>{
       const d=path.ownerSVGElement.dataset,box=path.getBBox();
@@ -1541,15 +1542,17 @@ def test_accepted_competition_is_visible_only_on_its_sample(
         payload,
     )
     root = page.locator("#risk-view")
-    _control(root, "search").fill("同組")
+    _control(root, "search").fill("另一組")
     expect(_control(root, "record-list").locator(".record-button")).to_have_count(1)
     _control(root, "search").fill(flag)
     expect(_control(root, "record-list").locator(".record-button")).to_have_count(0)
     _control(root, "search").fill("")
     strong = page.locator('[data-sample-row="S1"]')
     competing = page.locator('[data-sample-row="S2"]')
-    expect(strong).not_to_contain_text("同組")
-    expect(competing.locator(".cell-risk")).to_contain_text("可能改與 S3 1.20 min 同組")
+    expect(strong).not_to_contain_text("另一組")
+    expect(competing.locator(".cell-risk")).to_contain_text(
+        "可能改歸另一組：1 個峰，RT 1.2 min"
+    )
     expect(strong).to_contain_text("1.000e+3")
     expect(competing).to_contain_text("2.000e+3")
     expect(root.locator(".evidence-panel")).to_have_count(0)

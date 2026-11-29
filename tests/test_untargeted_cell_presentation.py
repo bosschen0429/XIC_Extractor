@@ -4,7 +4,7 @@ import pytest
 
 from tests.inspector_fixtures import create_inspector_report
 from xic_inspector.api import SelectionRequest, prepare_report
-from xic_inspector.sources.cid_nl_presentation import blank_reason
+from xic_inspector.sources.cid_nl_presentation import blank_reason, competition_label
 
 
 def test_three_cell_questions_keep_origins_values_and_real_risks(tmp_path):
@@ -94,6 +94,26 @@ def test_empty_reasons_do_not_conflate_search_and_ambiguity(variant, states, rea
     )
 
 
+@pytest.mark.parametrize(
+    "peers,label",
+    [
+        (
+            [["SampleA", 348.2117, 13.472], ["SampleB", 348.2128, 14.194]]
+            + [["SampleC", 348.2116, 13.8]] * 9,
+            "可能改歸另一組：11 個峰，RT 13.5–14.2 min",
+        ),
+        ([["SampleA", 348.2117, 13.472]], "可能改歸另一組：1 個峰，RT 13.5 min"),
+        (
+            [["SampleA", 348.2117, 13.51], ["SampleB", 348.2117, 13.52]],
+            "可能改歸另一組：2 個峰，RT 13.5 min",
+        ),
+        ([], "可能不併入本組"),
+    ],
+)
+def test_competition_label_is_one_line_without_sample_names(peers, label):
+    assert competition_label(peers) == label
+
+
 def test_competition_names_the_other_group_by_sample_and_measured_rt(tmp_path):
     from tests.explanation_review_fixtures import _competition_review_report
 
@@ -102,10 +122,10 @@ def test_competition_names_the_other_group_by_sample_and_measured_rt(tmp_path):
         report, SelectionRequest(strategy="query", group_ids=("G1",))
     ).payload["items"][0]
     sample = next(s for s in item["samples"] if s["sample_id"] == "S2")
-    assert sample["risk_labels"] == ["低 SNR", "可能改與 S3 1.20 min 同組"]
+    assert sample["risk_labels"] == ["低 SNR", "可能改歸另一組：1 個峰，RT 1.2 min"]
     assert sample["competition"] == [
         {
-            "label": "可能改與 S3 1.20 min 同組",
+            "label": "可能改歸另一組：1 個峰，RT 1.2 min",
             "peers": [{"sample_id": "S3", "sample_label": "S3", "rt_min": 1.2}],
         }
     ]

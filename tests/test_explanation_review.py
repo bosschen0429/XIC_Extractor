@@ -290,7 +290,7 @@ def test_accepted_competition_roundtrip_keeps_sample_attribution_and_values(tmp_
     assert stored["G1", "S2"]["risk_flags"] == ["accepted_competition"]
     assert stored["G1", "S2"]["competition"] == [[["S3", 500.0, 1.2]]]
     assert rows["S1"]["risk_labels"] == []
-    assert "可能改與 S3 1.20 min 同組" in rows["S2"]["risk_labels"]
+    assert "可能改歸另一組：1 個峰，RT 1.2 min" in rows["S2"]["risk_labels"]
     assert rows["S1"]["quantitative_value"] == 1000.0
     assert rows["S2"]["quantitative_value"] == 2000.0
     assert matrix.read_bytes() == original

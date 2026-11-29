@@ -72,14 +72,19 @@ def cell_risks(cell: dict[str, Any]) -> list[str]:
     return labels
 
 
-def competition_label(peers: list[list[Any]], sample_labels: Mapping[str, str]) -> str:
-    """Name what one recorded alternative would do with this cell's peak."""
+def competition_label(peers: list[list[Any]]) -> str:
+    """One line on what one recorded alternative would do with this cell's peak.
+
+    It counts the peaks the alternative groups with it and spans their native
+    apex RT; where they are is drawn on the RT trajectory, not listed here.
+    """
     if not peers:
         return "可能不併入本組"
-    names = "、".join(
-        f"{sample_labels.get(owner[0], owner[0])} {owner[2]:.2f} min" for owner in peers
+    low, high = (
+        f"{rt:.1f}" for rt in (min(o[2] for o in peers), max(o[2] for o in peers))
     )
-    return f"可能改與 {names} 同組"
+    span = low if low == high else f"{low}–{high}"
+    return f"可能改歸另一組：{len(peers)} 個峰，RT {span} min"
 
 
 def competition_entry(
@@ -91,7 +96,7 @@ def competition_entry(
     trajectory plots.
     """
     return {
-        "label": competition_label(peers, sample_labels),
+        "label": competition_label(peers),
         "peers": [
             {
                 "sample_id": owner[0],
