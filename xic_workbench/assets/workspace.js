@@ -166,8 +166,6 @@ function syncQueryMode() {
   $("nearest-mz").disabled = busy || !nearest;
   $("exact-mz-range").hidden = nearest;
   for (const id of ["mz-min", "mz-max"]) $(id).disabled = busy || nearest;
-  $("group-filter").hidden = state.page?.source_kind === "targeted_workbook" || nearest;
-  $("group-id").disabled = busy || $("group-filter").hidden;
   $("review-range-filters").querySelector("summary").textContent = nearest
     ? "RT 範圍" : "m/z / RT 範圍";
   if (nearest) $("review-range-filters").open = true;
@@ -275,7 +273,6 @@ function emptyResultGuidance() {
     parts.push(`樣本：${sample?.label || filters.sample_id}`);
   }
   if (filters.attention_only) parts.push("需先看");
-  if (filters.group_id) parts.push(`分組 ID：${filters.group_id}`);
   if (filters.nearest_mz != null) parts.push(`約略 m/z：${filters.nearest_mz}`);
   for (const [key, label] of [["mz_min", "m/z ≥"], ["mz_max", "m/z ≤"], ["rt_min", "RT ≥"], ["rt_max", "RT ≤"]]) {
     if (filters[key] != null) parts.push(`${label} ${filters[key]}${key.startsWith("rt_") ? " min" : ""}`);
@@ -454,6 +451,69 @@ function renderTargetedOverview(summary) {
   quantities.append(values);
   host.append(quantities);
 }
+function coverageChart(summary) {
+  const figure = node("figure", undefined, "overview-coverage");
+  const caption = node("figcaption", "有定量值的 feature");
+  const plot = node("div", undefined, "coverage-plot");
+  const bars = node("div", undefined, "coverage-bars");
+  bars.setAttribute("role", "list");
+  bars.setAttribute("aria-label", "有定量值的 feature");
+  const tip = node("div", undefined, "coverage-tip");
+  tip.hidden = true;
+  tip.setAttribute("role", "tooltip");
+  tip.id = "coverage-tip";
+  const total = summary.matrix_count;
+  const show = (bar) => {
+    tip.replaceChildren(node("strong", bar.dataset.label), node("span", bar.dataset.value));
+    tip.hidden = false;
+    const left = bar.offsetLeft + bar.offsetWidth / 2 - tip.offsetWidth / 2;
+    tip.style.left = `${Math.max(0, Math.min(left, plot.clientWidth - tip.offsetWidth))}px`;
+    bars.querySelectorAll(".is-active").forEach((other) => other.classList.remove("is-active"));
+    bar.classList.add("is-active");
+  };
+  const hide = () => {
+    tip.hidden = true;
+    bars.querySelectorAll(".is-active").forEach((bar) => bar.classList.remove("is-active"));
+  };
+  summary.samples.forEach((sample, index) => {
+    const bar = node("span", undefined, "coverage-bar");
+    const value = `${count(sample.numeric_count)} / ${count(total)}`;
+    bar.setAttribute("role", "listitem");
+    bar.setAttribute("aria-label", `${sample.label} ${value}`);
+    bar.setAttribute("aria-describedby", tip.id);
+    bar.tabIndex = index ? -1 : 0;
+    bar.dataset.label = sample.label;
+    bar.dataset.value = value;
+    bar.style.setProperty("--share", total ? sample.numeric_count / total : 0);
+    bars.append(bar);
+  });
+  bars.addEventListener("pointerover", (event) => {
+    const bar = event.target.closest(".coverage-bar");
+    if (bar) show(bar);
+  });
+  bars.addEventListener("pointerleave", () => {
+    if (!bars.contains(document.activeElement)) hide();
+  });
+  bars.addEventListener("focusin", (event) => show(event.target));
+  bars.addEventListener("focusout", (event) => {
+    if (!bars.contains(event.relatedTarget)) hide();
+  });
+  bars.addEventListener("keydown", (event) => {
+    const all = [...bars.children], at = all.indexOf(document.activeElement);
+    const next = {ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: all.length - 1}[event.key];
+    if (next === undefined || at < 0) return;
+    event.preventDefault();
+    const target = all[Math.max(0, Math.min(all.length - 1, next))];
+    all[at].tabIndex = -1;
+    target.tabIndex = 0;
+    target.focus();
+  });
+  const axis = node("span", count(total), "coverage-axis");
+  axis.setAttribute("aria-hidden", "true");
+  plot.append(axis, bars, tip);
+  figure.append(caption, plot);
+  return figure;
+}
 function renderUntargetedOverview(summary) {
   const host = $("targeted-overview");
   host.replaceChildren();
@@ -482,14 +542,7 @@ function renderUntargetedOverview(summary) {
   }
   lead.append(heading, metrics);
   host.append(lead);
-  const table = node("table", undefined, "overview-table overview-coverage");
-  const head = node("tr"); head.append(node("th", "樣本"), node("th", "有定量值的 feature")); table.append(head);
-  for (const sample of summary.samples) {
-    const row = node("tr"), cell = node("td");
-    cell.append(meter(sample.numeric_count, summary.matrix_count));
-    row.append(node("td", sample.label), cell); table.append(row);
-  }
-  host.append(table);
+  host.append(coverageChart(summary));
   const more = node("details", undefined, "overview-more"); more.append(node("summary", "未進入矩陣的紀錄"));
   const archived = node("div", undefined, "overview-actions");
   openScope(`${count(summary.archive_count)} 個未採用`, "archive", archived);
@@ -518,7 +571,6 @@ function renderPage(page) {
   if (page.overview?.kind === "untargeted") renderUntargetedOverview(page.overview);
   else renderTargetedOverview(page.overview);
   $("targeted-filters").hidden = !targeted;
-  $("group-filter").hidden = targeted;
   $("review-range-filters").open = false;
   syncQueryMode();
   const selectedTarget = state.filters.target_id || "";
@@ -651,8 +703,6 @@ function restoreDetail(detail) {
   $("item-title").textContent = targeted
     ? `${item.title} · m/z ${fmt(item.precursor_mz, 4)}`
     : `m/z ${fmt(item.precursor_mz, 4)} · RT ${fmt(item.rt_apex_min, 2)} min`;
-  $("item-identity").textContent =
-    item.group_id || item.candidate_id || item.id;
   document
     .querySelectorAll(".item")
     .forEach((button) =>
@@ -758,7 +808,6 @@ function queryFields() {
     if (!validateNearestMz()) throw new Error($("nearest-mz-error").textContent);
     if ($("nearest-mz").value.trim()) filters.nearest_mz = Number($("nearest-mz").value);
   } else {
-    if (state.page?.source_kind !== "targeted_workbook") filters.group_id = $("group-id").value.trim();
     for (const [id, key] of [["mz-min", "mz_min"], ["mz-max", "mz_max"]])
       if ($(id).value.trim()) filters[key] = Number($(id).value);
   }

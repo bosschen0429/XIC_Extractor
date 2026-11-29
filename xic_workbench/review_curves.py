@@ -1,7 +1,7 @@
 """Review curves of one Untargeted item: saved curves, or a new read from RAW.
 
-A cell with a value shows the curve its run saved; smoothing and baseline are
-recomputed with the run's signal-processing settings. Other samples are read
+A cell with a value shows the curve its run saved; smoothing is recomputed
+with the run's signal-processing settings. Other samples are read
 from the RAW file of the same name, with the run's mass recalibration.
 """
 
@@ -367,8 +367,6 @@ def _trace(
         producer_version="1",
         raw=raw,
         gaussian15=ChromatogramCurve(prepared.rt, prepared.smoothed),
-        baseline=ChromatogramCurve(prepared.rt, prepared.baseline),
-        positive_signal=ChromatogramCurve(prepared.rt, prepared.positive_signal),
         quality_flags=flags,
     )
 

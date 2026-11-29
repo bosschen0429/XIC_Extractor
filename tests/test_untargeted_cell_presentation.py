@@ -103,6 +103,15 @@ def test_competition_names_the_other_group_by_sample_and_measured_rt(tmp_path):
     ).payload["items"][0]
     sample = next(s for s in item["samples"] if s["sample_id"] == "S2")
     assert sample["risk_labels"] == ["低 SNR", "可能改與 S3 1.20 min 同組"]
+    assert sample["competition"] == [
+        {
+            "label": "可能改與 S3 1.20 min 同組",
+            "peers": [{"sample_id": "S3", "sample_label": "S3", "rt_min": 1.2}],
+        }
+    ]
+    assert "competition" not in next(
+        s for s in item["samples"] if s["sample_id"] == "S1"
+    )
     assert item["badge_label"] == "需留意"
     assert "cost_gap" not in str(sample)
 

@@ -249,6 +249,21 @@ def test_review_overview_does_not_retain_decoded_cells_for_the_population(
     assert [sample["numeric_count"] for sample in overview["samples"]] == [3] + [1] * 31
 
 
+def test_review_overview_lists_samples_in_injection_order(tmp_path):
+    from xic_extractor.alignment_explanation import reader as alignment_explanation
+    from xic_inspector.sources.untargeted_overview import review_overview
+
+    report, _ = create_review_batch(tmp_path, sample_count=4)
+    with sqlite3.connect(report) as db:
+        db.executemany(
+            "UPDATE samples SET injection_order=? WHERE sample_key=?",
+            [(2, "S1"), (1, "S3"), (None, "S2"), (None, "S4")],
+        )
+    summary = alignment_explanation.read_alignment_explanation(report)
+    overview = review_overview(report, summary)
+    assert [s["id"] for s in overview["samples"]] == ["S3", "S1", "S2", "S4"]
+
+
 def test_review_overview_separates_matrix_priority_and_internal_evidence(tmp_path):
     report, matrix = create_review_batch(tmp_path)
     before = [p.read_bytes() for p in (report, matrix)]
@@ -599,7 +614,7 @@ def test_http_query_detail_export_and_invalid_open_preserve_source(tmp_path):
         assert (
             request("/api/open", {"source": str(tmp_path / "missing.sqlite")})[0] == 400
         )
-        _, page, _ = request("/api/query", {"group_id": "G1"})
+        _, page, _ = request("/api/query", {"mz_max": 501})
         assert page["items"][0]["id"] == item["id"]
         _, detail, _ = request("/api/detail", {"item_id": item["id"]})
         status, html, headers = request(f"/reports/{detail['view_id']}.html?download=1")
@@ -664,9 +679,7 @@ def test_interactive_views_keep_original_sample_snapshots_and_export_lazily(
         assert request("/api/open", {"source": str(report)})[0] == 200
         views = []
         for sample_id, expected_value in (("S1", 100), ("S2", 200)):
-            _, page, _ = request(
-                "/api/query", {"group_id": "a-complete", "sample_id": sample_id}
-            )
+            _, page, _ = request("/api/query", {"mz_max": 250, "sample_id": sample_id})
             _, detail, _ = request("/api/detail", {"item_id": page["items"][0]["id"]})
             assert rendered == [], "Interactive review must not render offline HTML"
             status, payload, _ = request(f"/api/views/{detail['view_id']}")

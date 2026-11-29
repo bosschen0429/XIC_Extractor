@@ -275,11 +275,10 @@ export function bindCuration() {
     "targets",
     "",
     "curation-",
-    "預設沿用該次分析的 ISTD 清單；找不到時才需選擇。",
   );
   pathField(
     $("curation-overrides"), "nucleosides", "自訂核苷清單 TSV（選填）",
-    "nucleosides", "", "curation-", "格式範例可在右上角「？」下載。",
+    "nucleosides", "", "curation-",
   ).placeholder = "留白使用方法預設";
   let displayedDetection;
   let displayedError;

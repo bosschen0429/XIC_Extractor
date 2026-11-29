@@ -63,10 +63,6 @@ def targeted_curve_bundle(
                     tuple(map(float, signal.trace.intensity)),
                 ),
                 gaussian15=ChromatogramCurve(prepared.rt, prepared.smoothed),
-                baseline=ChromatogramCurve(prepared.rt, prepared.baseline),
-                positive_signal=ChromatogramCurve(
-                    prepared.rt, prepared.positive_signal
-                ),
                 peak_bounds=bounds,
                 quality_flags={
                     "target_label": label,

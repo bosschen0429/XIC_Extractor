@@ -241,7 +241,6 @@ class ReviewWorkspace:
             self._require_open()
             if self._report is None or self._page is None:
                 raise ValueError("請先開啟一個批次。")
-            group_id = values.get("group_id", "")
             target_id = values.get("target_id", "")
             sample_id = values.get("sample_id", "")
             request = SelectionRequest(
@@ -256,7 +255,6 @@ class ReviewWorkspace:
                     sample["sample_key"]
                     for sample in self._page.payload["summary"]["samples"]
                 ),
-                group_ids=(group_id.strip(),) if group_id.strip() else (),
                 target_ids=(target_id.strip(),) if target_id.strip() else (),
                 target_role=None
                 if values.get("target_role") == ""
@@ -267,7 +265,6 @@ class ReviewWorkspace:
                     for key, value in values.items()
                     if key
                     not in {
-                        "group_id",
                         "target_id",
                         "target_role",
                         "sample_id",

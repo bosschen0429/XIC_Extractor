@@ -63,8 +63,9 @@ arguments, and the code and its tests own layout, views and interactions.
   never the bootstrap fit, so display matches grouping; display alignment
   cannot repair grouping built without the intended ISTD input.
 - **Neighbouring-row outliers only circle.** The trajectory circles samples
-  whose calibrated apex lies far from their row's local median and draws them
-  at their raw apex; the circle decides nothing.
+  whose calibrated apex lies far from their row's local median, draws them at
+  their raw apex and labels them with sample and offset beside the point; the
+  circle decides nothing.
 - **Delta Mass review** has its own sample-local source, not an Alignment
   result; the [candidate review contract](discovery.md#read-only-candidate-review)
   owns the new-read versus saved-answer distinction.

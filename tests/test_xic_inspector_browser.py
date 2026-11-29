@@ -132,6 +132,12 @@ def test_workbench_curves_open_on_the_counted_peaks_not_the_saved_window(
         }
 
     samples = [{"id": "A", "label": "A"}, {"id": "B", "label": "B"}]
+    unbounded = {
+        **curve("C", 6.1),
+        "bound_left_rt": None,
+        "bound_right_rt": None,
+    }
+    samples = [*samples, {"id": "C", "label": "C"}]
     payload = {
         "samples": samples,
         "items": [
@@ -142,8 +148,9 @@ def test_workbench_curves_open_on_the_counted_peaks_not_the_saved_window(
                 "samples": [
                     {"sample_id": "A", "quantitative_value": 1},
                     {"sample_id": "B", "quantitative_value": 2},
+                    {"sample_id": "C", "quantitative_value": 3},
                 ],
-                "curves": [curve("A", 6.0), curve("B", 6.2)],
+                "curves": [curve("A", 6.0), curve("B", 6.2), unbounded],
                 "review_rt_window": [0, 10],
             }
         ],
@@ -162,11 +169,7 @@ def test_workbench_curves_open_on_the_counted_peaks_not_the_saved_window(
     assert float(chart.get_attribute("data-domain-end")) == pytest.approx(19.5)
     assert float(chart.get_attribute("data-signal-high")) < 200
     expect(chart.locator('line[data-marker="peak-center"]')).to_have_count(1)
-    root.get_by_role("button", name="完整已載入範圍").click()
-    chart = _control(root, "svg-raw").locator("svg")
-    expect(chart).not_to_have_attribute("data-domain-end", "19.5")
-    assert float(chart.get_attribute("data-domain-start")) == pytest.approx(-372)
-    assert float(chart.get_attribute("data-domain-end")) == pytest.approx(372)
+    expect(chart.locator('polyline[data-sample-id="C"]')).to_have_count(1)
 
 
 @pytest.mark.parametrize("theme", ["light", "dark"])
@@ -226,12 +229,6 @@ def test_peak_centering_preserves_full_shape_intensity_and_rt_evidence(
     root.get_by_role("button", name="放大層析圖").click()
     expect(_control(root, "zoom-container")).to_contain_text("距中心時間（秒）")
     _control(root, "zoom-close").click()
-    root.get_by_label("顯示距中心起點（秒）").fill("-50")
-    root.get_by_label("顯示距中心終點（秒）").fill("100")
-    root.get_by_role("button", name="套用範圍").click()
-    expect(chart).to_have_attribute("data-domain-start", "-50")
-    root.get_by_role("button", name="完整已載入範圍").click()
-    assert float(chart.get_attribute("data-domain-end")) == pytest.approx(84)
     assert page.evaluate("window.peakPayload") == payload
 
 
@@ -427,6 +424,77 @@ def test_curve_review_shows_raw_rt_trajectory_beside_the_centered_overlay(
     expect(
         track.locator('[data-trajectory-sample="D"] .trajectory-mark')
     ).to_have_count(1)
+
+
+def test_curve_review_states_origin_competition_and_outliers_by_marks(review_page):
+    payload = _trajectory_payload()
+    rows = {row["sample_id"]: row for row in payload["items"][0]["samples"]}
+    moved = "可能改與 D 6.00 min 同組"
+    rows["B"].update(
+        risk_labels=["低 SNR", moved],
+        competition=[
+            {
+                "label": moved,
+                "peers": [{"sample_id": "D", "sample_label": "D", "rt_min": 6.0}],
+            }
+        ],
+    )
+    rows["A"].update(
+        risk_labels=["可能不併入本組"],
+        competition=[{"label": "可能不併入本組", "peers": []}],
+    )
+    page = review_page
+    page.set_content('<div id="host"></div>')
+    _load_view_assets(page)
+    page.evaluate(
+        "payload=>XicInspector.mount(document.getElementById('host'),payload,{mode:'curves',samples:payload.samples})",
+        payload,
+    )
+    root = page.locator("#host")
+    legend = root.locator(".curve-legend")
+    expect(legend).to_have_count(1)
+    expect(root.get_by_text("同 m/z 其他 1 列")).to_have_count(1)
+    detect = legend.locator("span", has_text="detect").first
+    backfill = legend.locator("span", has_text="backfill")
+    dot = detect.locator("circle")
+    assert dot.get_attribute("fill") == dot.get_attribute("stroke")
+    expect(detect.locator("line")).to_have_attribute("stroke-dasharray", "")
+    expect(backfill.locator("circle")).to_have_attribute("fill", "var(--surface)")
+    expect(backfill.locator("line")).to_have_attribute("stroke-dasharray", "6 4")
+    expect(legend.locator("span", has_text="離前後針").locator("circle")).to_have_count(
+        1
+    )
+
+    table = root.locator(".curve-sample-table")
+    assert table.locator("thead tr").first.locator("th").all_inner_texts() == [
+        "",
+        "樣本",
+        "Area",
+        "曲線",
+    ]
+    row = {
+        sid: table.locator(f'.curve-sample-row[data-sample-id="{sid}"]')
+        for sid in "ABCD"
+    }
+    expect(row["B"].locator(".sr-only")).to_have_text("backfill")
+    expect(row["B"].locator(".curve-swatch line")).to_have_attribute(
+        "stroke-dasharray", "6 4"
+    )
+    expect(row["B"].locator(".competition-mark")).to_have_count(1)
+    expect(row["B"].locator(".cell-risk")).to_have_text("低 SNR")
+    expect(row["A"].locator(".competition-mark")).to_have_count(1)
+    expect(row["A"].locator(".cell-explain")).to_have_count(0)
+    expect(row["D"].locator(".competition-mark")).to_have_count(0)
+    assert row["A"].bounding_box()["height"] == row["D"].bounding_box()["height"]
+
+    row["B"].hover()
+    expect(root.get_by_role("tooltip")).to_contain_text(moved)
+    root.get_by_role("button", name="聚焦 A", exact=True).focus()
+    expect(root.get_by_role("tooltip")).to_contain_text("可能不併入本組")
+
+    track = root.locator("svg[data-trajectory]")
+    expect(track.locator('[data-far-label="C"]')).to_have_text("C −4.2 min")
+    expect(root.locator("[data-same-mz-panel]")).to_have_count(0)
 
 
 def test_trajectory_point_without_a_curve_is_shown_hidden_and_focused_like_a_row(
@@ -1063,9 +1131,11 @@ def _signal_payload():
                     "support_origin": {"kind": "unavailable", "capture_refs": [ref]},
                 }
             )
-            processed = [{"kind": "baseline", "intensities": [0.0, 1.0, 0.0]}]
-            if smoothed:
-                processed.append({"kind": "smoothed", "intensities": [1.0, 6.0, 1.0]})
+            processed = (
+                [{"kind": "smoothed", "intensities": [1.0, 6.0, 1.0]}]
+                if smoothed
+                else []
+            )
             curves.append(
                 {
                     "sample_id": sample,
@@ -1133,20 +1203,18 @@ def test_offline_signal_choice_applies_to_every_item_and_view(review_page, tmp_p
     expect(raw).to_have_attribute("aria-pressed", "true")
     assert _drawn_kinds(root) == {"raw"}
     expect(lanes.first).to_have_attribute("data-kind", "raw")
-    root.get_by_role("checkbox", name="疊加基線").check()
-    assert _drawn_kinds(root) == {"raw", "baseline"}
 
     for title in ("Item 2", "Item 1"):
         root.locator(".record-button", has_text=title).click()
         expect(raw).to_have_attribute("aria-pressed", "true")
-        assert _drawn_kinds(root) == {"raw", "baseline"}
+        assert _drawn_kinds(root) == {"raw"}
         expect(lanes.first).to_have_attribute("data-kind", "raw")
     root.locator('[data-focus="S1"]').click()
-    assert _drawn_kinds(root) == {"raw", "baseline"}
+    assert _drawn_kinds(root) == {"raw"}
 
     root.locator(".record-button", has_text="Item 3").click()
     expect(raw).to_have_attribute("aria-pressed", "true")
-    assert _drawn_kinds(root) == {"raw", "baseline"}
+    assert _drawn_kinds(root) == {"raw"}
     smoothed.click()
     expect(smoothed).to_have_attribute("aria-pressed", "true")
     expect(_control(root, "svg-raw").locator("polyline")).to_have_count(0)
@@ -1154,7 +1222,7 @@ def test_offline_signal_choice_applies_to_every_item_and_view(review_page, tmp_p
     expect(lanes).to_have_count(0)
     expect(root.locator(".lane-missing").first).to_contain_text("沒有平滑曲線")
     root.locator(".record-button", has_text="Item 2").click()
-    assert _drawn_kinds(root) == {"smoothed", "baseline"}
+    assert _drawn_kinds(root) == {"smoothed"}
 
 
 def test_hosted_views_share_signal_choice_across_remounts(review_page):
