@@ -59,6 +59,8 @@ arguments, and the code and its tests own layout, views and interactions.
   Batch calibration does not flatten one compound's own drift, so the slope is
   information. Results without injection order show only the overlay. An
   empty cell read from RAW has no apex and is centred on its read position.
+  The overlay spans every recorded peak region; a curve without one does not
+  widen it.
 - **Aligned time in offline reports replays the final frozen calibration**,
   never the bootstrap fit, so display matches grouping; display alignment
   cannot repair grouping built without the intended ISTD input.

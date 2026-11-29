@@ -74,6 +74,11 @@ def test_query_provenance_does_not_change_selected_physical_content(
     assert narrow == wide
     assert narrow.physical_peak_key == (wide.physical_peak_key)
     assert narrow.generation_provenance != wide.generation_provenance
+    assert observation_owner.physical_peak_trace_span(narrow.physical_peak_key) == (
+        narrow.rt[0],
+        narrow.rt[-1],
+    )
+    assert observation_owner.physical_peak_trace_span("group-position") is None
 
 
 def test_selected_signal_mutation_changes_content(

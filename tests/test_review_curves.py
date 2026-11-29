@@ -117,6 +117,15 @@ def test_cells_with_values_show_their_run_curves_without_raw(tmp_path, monkeypat
         assert tuple(trace.raw.rt) == tuple(peak.source_trace.rt)
         assert tuple(trace.raw.intensity) == tuple(peak.source_trace.intensity)
         assert tuple(trace.gaussian15.intensity) == tuple(prepared.smoothed)
+        assert (trace.peak_bounds.start, trace.peak_bounds.end) == (
+            peak.rt[0],
+            peak.rt[-1],
+        )
+        assert trace.peak_bounds.apex == peak.rt_apex_min
+        assert (
+            peak.rt[0] > peak.source_trace.rt[0]
+            or peak.rt[-1] < (peak.source_trace.rt[-1])
+        )
 
 
 def test_saved_curves_stay_with_their_own_cell(tmp_path):

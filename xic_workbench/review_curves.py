@@ -30,6 +30,7 @@ from xic_extractor.configuration.signal_processing_profile import (
     deserialize_signal_processing_profile,
     resolve_signal_processing_profile,
 )
+from xic_extractor.peak_detection.observations import physical_peak_trace_span
 from xic_extractor.peak_detection.physical_peak_evaluation import (
     prepare_physical_signal,
 )
@@ -41,6 +42,7 @@ from xic_inspector.sources.curve_bundle import (
     CurveBundleSource,
     CurveBundleTrace,
     CurveIntegration,
+    PeakBounds,
     SampleQuantification,
     TransitionCurves,
 )
@@ -367,8 +369,21 @@ def _trace(
         producer_version="1",
         raw=raw,
         gaussian15=ChromatogramCurve(prepared.rt, prepared.smoothed),
+        peak_bounds=_peak_region(location),
         quality_flags=flags,
     )
+
+
+def _peak_region(location: ReviewCurveLocation) -> PeakBounds | None:
+    """The recorded region of the peak this curve shows; it sets the view only."""
+    span = (
+        physical_peak_trace_span(location.physical_peak_key)
+        if location.physical_peak_key is not None
+        else None
+    )
+    if span is None or not span[0] <= location.rt_apex_min <= span[1]:
+        return None
+    return PeakBounds(span[0], location.rt_apex_min, span[1])
 
 
 def _check_cancel(is_cancelled: Callable[[], bool]) -> None:
