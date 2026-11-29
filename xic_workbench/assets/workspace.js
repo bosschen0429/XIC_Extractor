@@ -254,11 +254,9 @@ function clearSelection() {
   $("job-progress").hidden = true;
 }
 function renderSelectionEmpty() {
-  if (state.page?.matched_count === 0) {
+  if (state.page?.matched_count === 0)
     selectionEmpty("沒有符合的結果", emptyResultGuidance());
-  } else {
-    selectionEmpty("從清單選一筆查看", "");
-  }
+  else selectionEmpty("", "");
 }
 function selectionEmpty(title, description) {
   $("selection-empty-title").textContent = title;
@@ -276,7 +274,7 @@ function emptyResultGuidance() {
     const sample = (state.page.all_samples || state.page.samples).find(s => s.id === filters.sample_id);
     parts.push(`樣本：${sample?.label || filters.sample_id}`);
   }
-  if (filters.attention_only) parts.push("優先檢閱");
+  if (filters.attention_only) parts.push("需先看");
   if (filters.group_id) parts.push(`分組 ID：${filters.group_id}`);
   if (filters.nearest_mz != null) parts.push(`約略 m/z：${filters.nearest_mz}`);
   for (const [key, label] of [["mz_min", "m/z ≥"], ["mz_max", "m/z ≤"], ["rt_min", "RT ≥"], ["rt_max", "RT ≤"]]) {
@@ -284,10 +282,31 @@ function emptyResultGuidance() {
   }
   return parts.join("；") || "全批結果";
 }
+function syncPath() {
+  const page = state.page, overview = !$("targeted-overview").hidden;
+  const scoped = Boolean(page?.overview) && !overview;
+  const title = $("batch-title");
+  if (scoped) title.removeAttribute("aria-current");
+  else title.setAttribute("aria-current", "page");
+  document.querySelector(".result-path-scope").hidden = !scoped;
+  $("result-scope").textContent = !scoped ? ""
+    : page.source_kind !== "targeted_workbook" ? reviewScopes[page.review_scope] || "所有紀錄"
+      : state.filters.attention_only ? "需先看" : state.filters.target_id || "全部目標";
+}
+export function showSourceForm(open) {
+  $("open-form").hidden = !open && Boolean(state.page);
+  $("batch-description").setAttribute("aria-expanded", String(!$("open-form").hidden));
+  if (open) $("source").focus();
+}
 function showTargetedOverview() {
   $("targeted-overview").hidden = false;
-  $("targeted-review-nav").hidden = true;
   $("review").hidden = true;
+  syncPath();
+}
+export function showBatchOverview() {
+  if ($("review").hidden || !state.page?.overview) return;
+  navigation.push();
+  showTargetedOverview();
 }
 navigation.register("review", {
   capture: () => ({
@@ -313,8 +332,8 @@ navigation.register("review", {
       if (saved.overview) showTargetedOverview();
       else {
         $("targeted-overview").hidden = true;
-        $("targeted-review-nav").hidden = !saved.page.overview;
         $("review").hidden = false;
+        syncPath();
         if (!state.detail) renderSelectionEmpty();
       }
     }
@@ -332,7 +351,7 @@ async function openTargetedResults(target = "", attentionOnly = false) {
   $("query-form").reset();
   $("target-attention").checked = attentionOnly;
   if (await query(0, {target_id: target, attention_only: attentionOnly}))
-    $("targeted-review-nav").scrollIntoView({ block: "start" });
+    $("source-card").scrollIntoView({ block: "start" });
 }
   const node = (tag, text, className = "") => {
     const element = document.createElement(tag);
@@ -392,17 +411,13 @@ function renderTargetedOverview(summary) {
   const table = node("table", undefined, "overview-table overview-targets");
   const head = node("thead");
   const header = node("tr");
-  for (const text of ["目標", "類型", "計入", "需先看", "要確認"]) header.append(node("th", text));
+  for (const text of ["目標", "類型", "計入", "需先看"]) header.append(node("th", text));
   head.append(header);
   const body = node("tbody");
-  const focusText = target => {
-    switch (target.focus_kind) {
-      case "minority_counted": return "是否抓錯峰";
-      case "minority_not_counted": return "是否漏抓";
-      case "mixed": return target.focus_samples.length ? "沒有明顯多數，看需要看的結果" : "";
-      default:
-        return target.counted && target.needs_look ? `${target.needs_look} 筆需要看` : "";
-    }
+  const question = {
+    minority_counted: "是否抓錯峰",
+    minority_not_counted: "是否漏抓",
+    mixed: "沒有明顯多數",
   };
   for (const target of summary.targets) {
     const row = node("tr");
@@ -412,8 +427,10 @@ function renderTargetedOverview(summary) {
     counted.append(meter(target.counted, target.total));
     if (target.count_unknown) counted.append(node("span", ` ${target.count_unknown} 未記錄`, "overview-unknown"));
     const focus = node("td");
-    if (target.focus_samples.length) focus.append(resultButton(`${target.focus_samples.length} 筆 →`, target.label, true, "text-button focus-link"));
-    row.append(name, node("td", target.role || "—"), counted, focus, node("td", focusText(target)));
+    if (target.focus_samples.length) focus.append(resultButton(
+      [`${target.focus_samples.length} 筆`, question[target.focus_kind]].filter(Boolean).join(" · "),
+      target.label, true, "text-button focus-link"));
+    row.append(name, node("td", target.role || "—"), counted, focus);
     body.append(row);
   }
   table.append(head, body);
@@ -498,7 +515,6 @@ function renderPage(page) {
   }
   const noun = targeted ? "目標" : "項目";
   $("targeted-overview").hidden = true;
-  $("targeted-review-nav").hidden = !page.overview;
   if (page.overview?.kind === "untargeted") renderUntargetedOverview(page.overview);
   else renderTargetedOverview(page.overview);
   $("targeted-filters").hidden = !targeted;
@@ -516,12 +532,10 @@ function renderPage(page) {
   $("target-sample").value = selectedSample;
   clearSelection();
   $("review").hidden = false;
-  $("review-empty").hidden = true;
   $("batch-title").textContent = targeted ? "Targeted 結果" : "Untargeted 結果";
   const sourceParts = page.source.split(/[\\/]/);
   $("batch-description").textContent = targeted ? sourceParts.at(-1) : sourceParts.at(-2) || sourceParts.at(-1);
-  $("batch-description").hidden = false;
-  $("batch-description").className = "mono";
+  document.querySelector(".result-path-name").hidden = false;
   $("batch-description").title = page.source;
   $("batch-curation").hidden = !page.curation;
   $("batch-curation").textContent = page.curation ? `依整理結果 ${page.curation.name}` : "";
@@ -551,6 +565,7 @@ function renderPage(page) {
       : filtered ? `${count(page.matched_count)} / ${count(page.run_total)}` : count(page.run_total)),
   );
   if (nearest) $("list-summary").append(node("span", `≈ m/z ${page.nearest_mz}`, "list-sort"));
+  syncPath();
   $("nearest-results-note").hidden = !(nearest && page.missing_mz_count);
   $("nearest-results-note").textContent = nearest && page.missing_mz_count
     ? `${count(page.missing_mz_count)} 筆缺少有效 m/z，未排序`
@@ -577,7 +592,7 @@ function renderPage(page) {
     if (targeted) bottom.append(node("span", `${item.review_summary.scope_sample_count} 樣本`));
     else bottom.append(meter(item.numeric_count, page.samples.length, "有值樣本"));
     const label = targeted
-      ? item.badge_label && item.badge_label !== "已記錄" ? item.badge_label : ""
+      ? item.badge_label && item.badge_label !== "已記錄" && !state.filters.attention_only ? item.badge_label : ""
       : item.unresolved_count ? `${item.unresolved_count} 多峰留空` : "";
     if (label) bottom.append(node("span", label, targeted ? `chip ${badgeTone[label] || "warn"}` : "chip"));
     button.append(top);
@@ -729,9 +744,9 @@ async function loadBatch() {
   state.filters = {};
   state.samples = new Set();
   renderPage(page);
-  $("source-settings").open = false;
+  showSourceForm(false);
   if (page.overview) showTargetedOverview();
-  else if (page.matched_count === 1) await selectItem(page.items[0]);
+  else if (page.items.length) await selectItem(page.items[0]);
   return page;
 }
 function queryFields() {
@@ -767,7 +782,7 @@ async function query(offset, filters = state.filters, select = null) {
   if (revision !== navigation.revision) return false;
   state.filters = filters;
   renderPage(page);
-  if (page.items.length && (select || page.matched_count === 1))
+  if (page.items.length)
     await selectItem(page.items[select === "last" ? page.items.length - 1 : 0]);
   return revision === navigation.revision;
 }
@@ -964,11 +979,16 @@ for (const id of ["target-id", "target-sample", "target-attention"]) {
     action(() => query(0, queryFields()), "正在更新結果…"),
   );
 }
-$("back-to-overview").addEventListener("click", () => navigation.back(
-  showTargetedOverview,
-  saved => saved.review?.overview &&
-    saved.review.page?.source === state.page?.source,
-));
+$("batch-title").addEventListener("click", () => {
+  if (!state.page?.overview || !$("targeted-overview").hidden || locked()) return;
+  navigation.back(
+    showTargetedOverview,
+    saved => saved.review?.overview &&
+      saved.review.page?.source === state.page?.source,
+  );
+});
+$("batch-description").addEventListener("click", () =>
+  showSourceForm($("open-form").hidden));
 $("reset-query").addEventListener("click", () =>
   action(async () => {
     $("query-form").reset();
@@ -1084,6 +1104,7 @@ export const ready = action(async () => {
   if (review.page) {
     $("source").value = review.page.source;
     renderPage(review.page);
+    showSourceForm(false);
     if (review.job) state.samples = new Set(review.job.sample_ids);
     if (review.page.overview) showTargetedOverview();
     else if (review.detail) restoreDetail(review.detail);

@@ -124,7 +124,7 @@ function renderSequenceLine(page) {
   $(sampleId(page, "sequence-name")).title = path;
   $(sampleId(page, "sequence-browse")).textContent = path ? "更換" : "選擇";
 }
-function roleSummary(page, rows) {
+export function roleSummary(page, rows) {
   const counts = new Map();
   for (const sample of rows.filter((row) => !row.excluded))
     counts.set(sample.sample_role, (counts.get(sample.sample_role) || 0) + 1);

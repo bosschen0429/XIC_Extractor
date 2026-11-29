@@ -1,6 +1,6 @@
 import { deltaMassEditor, ionsError } from "./analysis_delta_mass.js";
 import { sampleMetadata } from "./analysis_samples.js";
-import { checklist, dirty } from "./analysis_setup.js";
+import { blockedStart, checklist, dirty } from "./analysis_setup.js";
 import {
   analysis,
   setImporting,
@@ -27,15 +27,10 @@ import {
 } from "./analysis_ui.js";
 
 let methodDraft = null;
-function untargetedValues() {
-  const values = {
-    ...state.config.untargeted,
-    preset: state.method?.key || $("u-preset").value,
-    sequence_source: $("sequence-source").value,
-    overrides: {},
-  };
-  for (const [key] of pathFields) values[key] = $(`u-${key}`).value;
-  values.targets_csv = $("u-targets_csv").value;
+let editorBaseline = null;
+let editorSession = null;
+function tuningOverrides() {
+  const overrides = {};
   for (const control of state.method?.tuning_controls || []) {
     const input = $(`tune-${control.key}`);
     if (
@@ -43,9 +38,20 @@ function untargetedValues() {
       (!$("u-rt-crop").checked || input.value.trim() === "")
     )
       continue;
-    values.overrides[control.key] =
+    overrides[control.key] =
       input.type === "number" ? Number(input.value) : input.value;
   }
+  return overrides;
+}
+function untargetedValues() {
+  const values = {
+    ...state.config.untargeted,
+    preset: state.method?.key || $("u-preset").value,
+    sequence_source: $("sequence-source").value,
+    overrides: tuningOverrides(),
+  };
+  for (const [key] of pathFields) values[key] = $(`u-${key}`).value;
+  values.targets_csv = $("u-targets_csv").value;
   const rows = sampleMetadata.forPage("untargeted").rows;
   values.samples = rows.length ? rows : null;
   if (state.method) {
@@ -127,7 +133,6 @@ async function applyMethodDetails(data, preset, overrides = {}) {
   crop.addEventListener("change", () => {
     cropFields.hidden = !crop.checked;
     lock();
-    updateMethodPreview();
   });
   if (cropFields.childElementCount) tuning.append(cropLabel, cropNote, cropFields);
   lock();
@@ -137,9 +142,12 @@ async function applyMethodDetails(data, preset, overrides = {}) {
 function updateMethodPreview() {
   if (!state.method) return;
   const preview = state.method.preview;
-  const chips = preview.tags.map((tag) =>
-    el("span", `CID-NL ${tag.name} · ${tag.neutral_loss_da} Da`, "chip accent"),
-  );
+  const named = $("u-preset").selectedOptions[0]?.textContent || "";
+  const chips = preview.tags
+    .filter((tag) => !named.includes(String(tag.neutral_loss_da)))
+    .map((tag) =>
+      el("span", `CID-NL ${tag.name} · ${tag.neutral_loss_da} Da`, "chip accent"),
+    );
   if (preview.delta_mass_companions !== undefined)
     chips.push(
       el(
@@ -370,6 +378,13 @@ function editorError(editor) {
   return "";
 }
 const DELTA_MASS_LOSS = { name: "DNA_dR", neutral_loss_da: 116.0474 };
+const NEW_METHOD = {
+  name: "新方法",
+  description: "",
+  combine_mode: "single",
+  tags: [{ enabled: true, strategy: "neutral_loss", ...DELTA_MASS_LOSS }],
+  overrides: {},
+};
 const bothEvidence = () => methodDraft.dmOn && methodDraft.cidOn;
 function renderCombine() {
   const both = bothEvidence();
@@ -546,23 +561,51 @@ function renderRoles() {
   scroll.append(table);
   holder.replaceChildren(scroll);
 }
+const tuningInputs = () => [...$("method-tuning").querySelectorAll("input")];
+function restoreTuning(saved) {
+  for (const [input, value, checked] of saved) {
+    input.value = value;
+    input.checked = checked;
+  }
+  const crop = $("method-rt-crop-fields");
+  if (crop) crop.hidden = !$("u-rt-crop").checked;
+  lock();
+}
 function renderMethodEditor() {
   $("method-name").value = methodDraft.name;
   $("method-cid-on").checked = methodDraft.cidOn;
   $("method-dm-on").checked = methodDraft.dmOn;
   $("method-error").hidden = true;
+  $("method-tuning-card").hidden = methodDraft.dmOn || !tuningInputs().length;
   renderCombine();
   renderCidCard();
   renderDeltaCard();
 }
-function openMethodEditor(draft) {
+function editMethodDraft(draft) {
   methodDraft = editorFromDraft(draft);
   methodAdvancedOpen = false;
   renderMethodEditor();
+}
+function openMethodEditor() {
+  editMethodDraft(state.method ? untargetedValues().preset_snapshot : NEW_METHOD);
+  editorBaseline = state.method ? JSON.stringify(editorDraft(methodDraft)) : null;
+  editorSession = {
+    tuning: tuningInputs().map((input) => [input, input.value, input.checked]),
+    applied: false,
+  };
   $("method-editor").showModal();
+}
+function closeApplied() {
+  editorSession.applied = true;
+  $("method-editor").close();
 }
 async function saveMethod(apply) {
   methodDraft.name = $("method-name").value;
+  if (
+    !$("method-tuning-card").hidden &&
+    !tuningInputs().every((input) => input.reportValidity())
+  )
+    return;
   const problem = editorError(methodDraft);
   if (problem) {
     $("method-error").hidden = false;
@@ -570,6 +613,18 @@ async function saveMethod(apply) {
     return;
   }
   const draft = editorDraft(methodDraft);
+  if (apply && JSON.stringify(draft) === editorBaseline) {
+    updateMethodPreview();
+    dirty("untargeted");
+    closeApplied();
+    done("方法已套用至本批次，尚未保存。");
+    return;
+  }
+  if (!methodDraft.dmOn) {
+    delete draft.overrides.rt_min;
+    delete draft.overrides.rt_max;
+    Object.assign(draft.overrides, tuningOverrides());
+  }
   const path = apply
     ? null
     : await requestPath(
@@ -582,7 +637,7 @@ async function saveMethod(apply) {
       const result = await api("/api/method", { draft });
       await applyMethodDetails(result, result.path);
       dirty("untargeted");
-      $("method-editor").close();
+      closeApplied();
       done("方法已套用至本批次，尚未保存。");
     } else {
       const result = await api("/api/method/save", { draft, path });
@@ -696,7 +751,10 @@ export function bindUntargeted() {
 
   $("untargeted-form").addEventListener("submit", (event) => {
     event.preventDefault();
-    act(() => analysis.start("untargeted", untargetedValues()));
+    act(async () => {
+      if (await blockedStart("untargeted")) return;
+      await analysis.start("untargeted", untargetedValues());
+    });
   });
 
   $("untargeted-save").onclick = () => act(() => saveUntargeted());
@@ -708,25 +766,13 @@ export function bindUntargeted() {
       await loadMethod($("u-preset").value);
       dirty("untargeted");
     });
-  $("method-edit").onclick = () => {
-    if (!state.method) return;
-    openMethodEditor(untargetedValues().preset_snapshot);
-  };
-  $("method-new").onclick = () =>
-    openMethodEditor({
-      name: "新方法",
-      description: "",
-      combine_mode: "single",
-      tags: [
-        {
-          enabled: true,
-          strategy: "neutral_loss",
-          name: "DNA_dR",
-          neutral_loss_da: 116.0474,
-        },
-      ],
-      overrides: {},
-    });
+  $("method-edit").onclick = openMethodEditor;
+  $("method-editor").addEventListener("close", () => {
+    if (editorSession && !editorSession.applied)
+      restoreTuning(editorSession.tuning);
+    editorSession = null;
+  });
+  $("method-new").onclick = () => editMethodDraft(NEW_METHOD);
   $("method-name").oninput = () => (methodDraft.name = $("method-name").value);
   $("method-combine").onchange = () =>
     (methodDraft.combine = $("method-combine").value);
@@ -752,12 +798,12 @@ export function bindUntargeted() {
       if (path) {
         await loadMethod(path);
         dirty("untargeted");
+        closeApplied();
       }
     });
 
   $("istd-reload").onclick = () => act(reloadIstd);
   $("u-targets_csv").addEventListener("change", () => act(reloadIstd));
-  $("method-tuning").addEventListener("input", updateMethodPreview);
   $("istd-copy").onclick = () => act(copyIstd);
   $("istd-open").onclick = () =>
     act(async () => {

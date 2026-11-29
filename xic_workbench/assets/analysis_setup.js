@@ -1,4 +1,4 @@
-import { sampleId, sampleMetadata, samplePages } from "./analysis_samples.js";
+import { roleSummary, sampleId, sampleMetadata } from "./analysis_samples.js";
 import { setDirty, setView, state } from "./analysis_state.js";
 import {
   $,
@@ -7,10 +7,10 @@ import {
   api,
   el,
   focusField,
-  pathTail,
   status,
   ui,
 } from "./analysis_ui.js";
+import { showSourceForm } from "./workspace.js";
 import { navigation } from "./workspace_ui.js";
 
 export function dirty(kind, value = true) {
@@ -47,7 +47,6 @@ export function showResult() {
   if (!showingResult()) navigation.push();
   showMode("result");
   window.scrollTo(0, 0);
-  $("batch-title").tabIndex = -1;
   $("batch-title").focus({ preventScroll: true });
 }
 export function selectView(view, persist = true) {
@@ -70,84 +69,90 @@ export function registerNavigation() {
   });
 }
 
-function checkItem(tone, label, detail, focus, mono = false) {
-  return { tone, label, detail, focus, mono };
+function checkItem(tone, label, detail, focus) {
+  return { tone, label, detail, focus };
 }
 function pathItem(label, id, missing) {
   const value = $(id)?.value.trim() || "";
-  const usable = value && $(id)?.dataset.validatedPath === value;
+  if (value && $(id)?.dataset.validatedPath === value) return null;
   return checkItem(
-    usable ? "ok" : "todo",
+    "todo",
     label,
-    usable
-      ? pathTail(value)
-      : value
-        ? $(`${id}-problem`)?.textContent || "尚未驗證"
-        : missing,
+    value ? $(`${id}-problem`)?.textContent || "尚未驗證" : missing,
     id,
-    usable,
   );
 }
 function readerItem() {
   const reader = state.config.thermo_reader;
-  const ready = !reader.dll_errors.length && !reader.dotnet_errors.length;
+  if (!reader.dll_errors.length && !reader.dotnet_errors.length) return null;
+  return checkItem("todo", "RAW 讀取環境", "需要修復讀取環境", "reader-setup");
+}
+function sampleCountItem(page) {
+  const rows = sampleMetadata.forPage(page).rows;
+  if (!rows.length) return null;
   return checkItem(
-    ready ? "ok" : "todo",
-    "RAW 讀取環境",
-    ready ? "已備妥" : "需要修復讀取環境",
-    "reader-setup",
+    "ok",
+    "樣本角色",
+    roleSummary(page, rows),
+    sampleId(page, "samples-edit"),
   );
 }
+function excludedItem(page) {
+  const excluded = sampleMetadata.forPage(page).overview?.excluded;
+  if (!excluded?.length) return null;
+  return checkItem(
+    "info",
+    "排除的樣本",
+    `${excluded.length} 個：` + excluded.map((row) => row.raw_stem).join("、"),
+    sampleId(page, "samples-edit"),
+  );
+}
+const unfinished = {};
+const setupPaths = {
+  targeted: [
+    ["RAW 資料夾", "t-data_dir", "尚未選擇資料夾"],
+    [OUTPUT_LABEL, "t-output_dir", "尚未選擇位置"],
+  ],
+  untargeted: [
+    ["RAW 資料夾", "u-raw_dir", "尚未選擇資料夾"],
+    [OUTPUT_LABEL, "u-output_dir", "尚未選擇位置"],
+  ],
+};
 export function checklist(kind) {
   if (!state.config) return;
-  const items = [];
-  if (kind === "targeted") {
-    items.push(pathItem("RAW 資料夾", "t-data_dir", "尚未選擇資料夾"));
-    items.push(pathItem(OUTPUT_LABEL, "t-output_dir", "尚未選擇位置"));
-    items.push(readerItem("t-dll_dir"));
-    const istd = state.targets.filter((row) => row.role === "istd").length;
-    items.push(
-      checkItem(
-        state.targets.length ? "ok" : "todo",
-        "目標清單",
-        state.targets.length
-          ? `${state.targets.length} 個目標 · ${istd} 個 ISTD`
-          : "清單是空的，請匯入或新增目標",
-        "target-import",
-      ),
-    );
-    items.push(...sampleItems("targeted"));
-  } else {
-    items.push(pathItem("RAW 資料夾", "u-raw_dir", "尚未選擇資料夾"));
-    items.push(pathItem(OUTPUT_LABEL, "u-output_dir", "尚未選擇位置"));
-    items.push(readerItem("u-dll_dir"));
-    const preset = $("u-preset");
-    items.push(
-      checkItem(
-        state.method ? "ok" : "todo",
-        "分析方法",
-        preset.selectedOptions[0]?.textContent || "尚未選擇方法",
-        "u-preset",
-      ),
-    );
-    items.push(...sampleItems("untargeted"));
-  }
+  const paths = setupPaths[kind].map((spec) => pathItem(...spec));
+  const items =
+    kind === "targeted"
+      ? [
+          ...paths,
+          readerItem(),
+          !state.targets.length &&
+            checkItem(
+              "todo",
+              "目標清單",
+              "清單是空的，請匯入或新增目標",
+              "target-import",
+            ),
+          sampleCountItem(kind),
+        ]
+      : [
+          ...paths,
+          readerItem(),
+          !state.method &&
+            checkItem("todo", "分析方法", "尚未選擇方法", "u-preset"),
+        ];
+  const shown = [...items, excludedItem(kind)].filter(Boolean);
+  unfinished[kind] = shown.filter((item) => item.tone === "todo");
   const list = $(`${kind === "targeted" ? "target" : "untargeted"}-checklist`);
   list.replaceChildren(
-    ...items.map((item) => {
+    ...shown.map((item) => {
       const li = el("li", undefined, item.tone);
       const target = el("button", undefined, "check-item");
       target.type = "button";
       target.append(
-        ui.icon(
-          item.tone === "ok"
-            ? "check-circle"
-            : item.tone === "todo"
-              ? "dot"
-              : "info",
-        ),
+        ui.icon({ todo: "dot", ok: "check-circle" }[item.tone] || "info"),
         el("strong", item.label),
-        el("small", item.detail, item.mono ? "mono" : ""),
+        el("small", item.detail),
       );
       target.title = item.detail;
       target.addEventListener("click", () => focusField(item.focus));
@@ -156,39 +161,20 @@ export function checklist(kind) {
     }),
   );
 }
-function sampleItems(page) {
-  const set = sampleMetadata.forPage(page);
-  const edit = sampleId(page, "samples-edit");
-  if (!set.rows.length) {
-    const order = $(samplePages[page].sequence)?.value.trim();
-    return [
-      checkItem(
-        "info",
-        "樣本角色（選用）",
-        order
-          ? `上機資訊 ${pathTail(order)}；選好 RAW 資料夾後列出樣本`
-          : "選好 RAW 資料夾後列出樣本",
-        edit,
-      ),
-    ];
-  }
-  const items = [
-    checkItem("ok", "樣本角色", `${set.rows.length} 個樣本已讀取`, edit),
-  ];
-  const overview = set.overview;
-  if (!overview) return items;
-  if (overview.excluded.length) {
-    items.push(
-      checkItem(
-        "info",
-        "排除的樣本",
-        `${overview.excluded.length} 個：` +
-          overview.excluded.map((row) => row.raw_stem).join("、"),
-        edit,
-      ),
-    );
-  }
-  return items;
+export async function blockedStart(kind) {
+  await Promise.all(
+    setupPaths[kind]
+      .map(([, id]) => $(id))
+      .filter((input) => {
+        const value = input.value.trim();
+        return value && input.dataset.validatedPath !== value;
+      })
+      .map((input) => input.validate()),
+  );
+  checklist(kind);
+  const first = unfinished[kind]?.[0];
+  if (first) focusField(first.focus);
+  return Boolean(first);
 }
 
 export function bindSetup() {
@@ -228,8 +214,7 @@ export function bindSetup() {
 
   $("open-result").onclick = () => {
     showResult();
-    $("source-settings").open = true;
-    $("source").focus();
+    showSourceForm(true);
   };
   $("result-back").onclick = () => selectView(state.view);
 }

@@ -8,7 +8,7 @@ import {
   parseOffsets,
 } from "./analysis_delta_mass.js";
 import { createRowSelection } from "./analysis_row_selection.js";
-import { checklist, dirty } from "./analysis_setup.js";
+import { blockedStart, checklist, dirty } from "./analysis_setup.js";
 import {
   addTarget,
   analysis,
@@ -548,13 +548,14 @@ export function bindTargeted() {
 
   $("targeted-form").addEventListener("submit", (event) => {
     event.preventDefault();
-    act(() =>
-      analysis.start("targeted", {
+    act(async () => {
+      if (await blockedStart("targeted")) return;
+      await analysis.start("targeted", {
         settings: settingsValues(),
         ...targetedListValues(),
         output_dir: $("t-output_dir").value,
-      }),
-    );
+      });
+    });
   });
 
   $("target-save").onclick = () => act(() => saveTargeted());

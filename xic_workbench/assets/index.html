@@ -34,11 +34,6 @@
         />
         <path d="M14 3v5h5" />
       </symbol>
-      <symbol id="i-database" viewBox="0 0 24 24">
-        <ellipse cx="12" cy="5.5" rx="7.5" ry="2.5" />
-        <path d="M4.5 5.5v13c0 1.4 3.4 2.5 7.5 2.5s7.5-1.1 7.5-2.5v-13" />
-        <path d="M4.5 12c0 1.4 3.4 2.5 7.5 2.5s7.5-1.1 7.5-2.5" />
-      </symbol>
       <symbol id="i-target" viewBox="0 0 24 24">
         <circle cx="12" cy="12" r="8.5" />
         <circle cx="12" cy="12" r="4.5" />
@@ -268,21 +263,24 @@
     <div id="analysis-root"></div>
 
     <section id="analysis-result" class="page review-page" hidden>
-      <nav class="result-nav" aria-label="結果">
-        <button type="button" id="result-back" class="ghost back-link">
-          <svg class="icon"><use href="#i-chevron-right" /></svg>返回設定
-        </button>
-      </nav>
       <section class="source-card source-bar" id="source-card">
         <div class="source-summary">
-          <span class="source-glyph" aria-hidden="true"
-            ><svg class="icon"><use href="#i-database" /></svg
-          ></span>
-          <div class="source-text">
-            <h1 id="batch-title">開啟結果</h1>
-            <p id="batch-description" hidden></p>
-            <p id="batch-curation" class="mono" hidden></p>
-          </div>
+          <nav class="result-path" aria-label="結果位置">
+            <button type="button" id="result-back" class="back-link">
+              <svg class="icon"><use href="#i-chevron-right" /></svg>設定</button
+            ><span aria-hidden="true">／</span
+            ><button type="button" id="batch-title" aria-current="page">開啟結果</button
+            ><span class="result-path-name" hidden
+              ><span aria-hidden="true">·</span
+              ><button type="button" id="batch-description" class="mono"
+                aria-expanded="false" aria-controls="open-form"></button
+              ><span id="batch-curation" class="mono" hidden></span
+            ></span
+            ><span class="result-path-scope" hidden
+              ><span aria-hidden="true">／</span
+              ><span id="result-scope" aria-current="page"></span
+            ></span>
+          </nav>
           <div class="source-meta">
             <span id="batch-count" class="chip" hidden></span>
             <a id="result-download" class="button-link" hidden>
@@ -291,8 +289,6 @@
             </a>
           </div>
         </div>
-        <details id="source-settings">
-          <summary>結果位置</summary>
           <form id="open-form" class="path-line">
             <label for="source">結果</label
             ><input
@@ -324,9 +320,6 @@
               </button></span
             >
           </form>
-          <p class="subtle">檢閱與下載已完成的結果，不需 RAW 或 DLL。</p>
-
-        </details>
       </section>
       <div
         id="status"
@@ -334,24 +327,7 @@
         role="status"
         aria-live="polite"
       ></div>
-      <section id="review-empty" class="card review-empty">
-        <span class="empty-glyph" aria-hidden="true"
-          ><svg class="icon"><use href="#i-review" /></svg
-        ></span>
-        <p class="review-empty-links">
-          <button type="button" data-view="targeted" class="ghost">
-            前往 Targeted 分析<svg class="icon">
-              <use href="#i-chevron-right" /></svg></button
-          ><button type="button" data-view="untargeted" class="ghost">
-            前往 Untargeted 分析<svg class="icon">
-              <use href="#i-chevron-right" /></svg>
-          </button>
-        </p>
-      </section>
       <section id="targeted-overview" class="targeted-overview" aria-label="整批結果總覽" hidden></section>
-      <nav id="targeted-review-nav" class="targeted-review-nav" aria-label="結果閱讀層級" hidden>
-        <button id="back-to-overview" type="button" data-idle>← 返回整批總覽</button>
-      </nav>
       <section id="review" class="review-grid" hidden>
         <aside class="list-panel">
           <form id="query-form">
