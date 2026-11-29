@@ -434,24 +434,24 @@ def test_profile_replay_retains_positive_and_empty_backfill_evidence(
     )
     try:
         for offsets, reason in (
-            ((0,), "insufficient_original_xic_support"),
+            ((0,), ""),
             ((-2, 2), "insufficient_original_xic_continuity"),
         ):
             isolated = original_intensity * 0.0
             for offset in offsets:
                 isolated[len(isolated) // 2 + offset] = float(max(original_intensity))
             inputs.source_raws[inputs.paths[0]].intensity = isolated
-            unavailable = (
+            sparse = (
                 cid_nl_backfill_acquisition.backfill_untargeted_cid_nl_sample_subject(
                     **recovery_args
                 )
             )
-            assert unavailable.assessment.candidate_peaks == ()
-            assert unavailable.assessment.method_result == "HOLD"
-            assert unavailable.backfill_input is None
             assert recovery_evaluations[-1].reason == reason
-            assert recovery_evaluations[-1].answer.selected_segment is None
-            assert recovery_evaluations[-1].integration is None
+            assert len(sparse.assessment.candidate_peaks) == (not reason)
+            assert sparse.assessment.method_result == "HOLD"
+            assert (recovery_evaluations[-1].answer.selected_segment is None) is bool(
+                reason
+            )
             assert recovery_evaluations[-1].question.selection_policy_version == (
                 "sample_local_background_qualified_peak_in_context"
             )

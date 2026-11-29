@@ -232,6 +232,7 @@ def admit_cid_nl_group_backfills(
     alignment_config: AlignmentConfig,
     member_observations: Mapping[PeakObservation, PeakObservation],
     physical_peak_views: Mapping[PeakObservation, PhysicalPeakView] | None = None,
+    claim_bracketing: Mapping[tuple[str, str], bool] | None = None,
 ) -> tuple[
     CrossSampleGroupingResult,
     tuple[CrossSamplePeakGroupHypothesis, ...],
@@ -342,9 +343,10 @@ def admit_cid_nl_group_backfills(
         if group.owners
     }
     ranked = []
+    bracketing = {}
     group_keys = {}
     centers: dict[str, float] = {}
-    for i, (group_id, _, owner, hypothesis, _) in enumerate(eligible):
+    for i, (group_id, (sample_id, _), owner, hypothesis, _) in enumerate(eligible):
         group = by_id[group_id]
         if any(
             any(cid_nl_pair_failures(peer, owner, alignment_config))
@@ -378,6 +380,10 @@ def admit_cid_nl_group_backfills(
         mz = owner.peak.mz
         if not within_ppm(max(high, mz), min(low, mz), precursor_ppm):
             continue
+        if not unlocated and claim_bracketing is not None:
+            supported = claim_bracketing.get((group_id, sample_id))
+            if supported is not None:
+                bracketing[i] = supported
         ranked.append(
             (
                 unlocated,
@@ -394,10 +400,22 @@ def admit_cid_nl_group_backfills(
         if a in allowed and b in allowed:
             rivals[a].append(b)
             rivals[b].append(a)
+    order = _prefer_bracketed_claims(
+        [item[-1] for item in ranked],
+        bracketing,
+        [
+            (a, b)
+            for a, b in conflicts
+            if a in bracketing
+            and b in bracketing
+            and bracketing[a] != bracketing[b]
+            and eligible[a][0] != eligible[b][0]
+        ],
+    )
     selected: set[int] = set()
-    ranks_by_index = {item[-1]: rank for rank, item in enumerate(ranked)}
+    ranks_by_index = {i: rank for rank, i in enumerate(order)}
     accepted_by_group: dict[str, list[SampleLocalMS1Owner]] = defaultdict(list)
-    for _, _, _, _, i in ranked:
+    for i in order:
         group_id, _, owner, _, _ = eligible[i]
         if any(j in selected for j in rivals[i]):
             continue
@@ -524,6 +542,34 @@ def admit_cid_nl_group_backfills(
         retained,
         rejected_cells,
     )
+
+
+def _prefer_bracketed_claims(
+    order: list[int],
+    bracketing: Mapping[int, bool],
+    mixed_conflicts: list[tuple[int, int]],
+) -> list[int]:
+    """Reorder the rivals' slots without promoting independent claims."""
+    if not mixed_conflicts:
+        return order
+    neighbors: dict[int, set[int]] = defaultdict(set)
+    for a, b in mixed_conflicts:
+        neighbors[a].add(b)
+        neighbors[b].add(a)
+    positions = {claim: rank for rank, claim in enumerate(order)}
+    while neighbors:
+        pending = [next(iter(neighbors))]
+        slots = []
+        while pending:
+            claim = pending.pop()
+            if claim in neighbors:
+                slots.append(positions[claim])
+                pending.extend(neighbors.pop(claim))
+        slots.sort()
+        preferred = sorted((order[s] for s in slots), key=lambda i: not bracketing[i])
+        for s, claim in zip(slots, preferred, strict=True):
+            order[s] = claim
+    return order
 
 
 def contested_backfill_peaks(

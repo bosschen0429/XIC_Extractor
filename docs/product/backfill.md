@@ -32,8 +32,17 @@ their limits.
 
 - **Query RT, not group RT.** Each sample is searched at an RT forecast from
   its same-cohort neighbors in injection order, so steep drift is followed
-  rather than lagged. The group center stays a reference and display
-  coordinate, not an identity key.
+  rather than lagged. In Untargeted CID-NL, each band is forecast in the coordinate that predicts
+  its own held-out peaks better: calibrated RT with its drift fit, or raw RT
+  when the band does not move with the batch's anchors. In a tie, the coordinate
+  that established the band's membership is retained. Backfill fits its local
+  forecast to accepted observations, never to newly filled cells. The apex tolerance is
+  based on those held-out residuals, with a floor of 12 seconds or the band's
+  median peak half-width, whichever is larger, capped by the acquisition window.
+  A narrow peak alone does not establish a more accurate cross-sample location.
+  In Untargeted, the distance beyond those neighbors does not by itself
+  invalidate the fitted location. A group-center fallback is not a fitted
+  location. The center stays a reference and display coordinate, not an identity key.
 - **Unreliable localization does not block.** When held-out residuals are too
   large, Backfill still evaluates qualified candidates inside the acquired
   window, flagged as low confidence, rather than guessing a peak or widening
@@ -41,18 +50,26 @@ their limits.
 - **Missing Discovery events prove nothing.** The Discovery scan range can be
   narrower than a peak, so the absence of a Discovery event is not proof of
   missing local CID-NL.
-- **One claim per peak.** Two queries can resolve the same physical peak,
-  and only one claim wins. Same apex plus overlapping windows is not enough to block a recovery, because same-apex
-  windows can hold different ions.
+- **One claim per peak.** When two reliably located Untargeted rows claim
+  the same physical peak, a forecast bracketed by its fitted neighbors in
+  injection order takes precedence over a one-sided extrapolation. With equal
+  support, the smaller apex-to-query RT difference wins, with ties settled
+  by measured peak facts. A forecast cannot displace an existing owner.
+  Same apex plus overlapping windows is not enough to block a recovery,
+  because same-apex windows can hold different ions.
 - **REJECT survives.** A cell whose initial assessment rejected missing MS1
   keeps that `REJECT` until the normal relation owner grants SUPPORT.
 
 ## Limits
 
-- The extrapolation guard and the apex tolerance are operational bounds, not
-  calibrated confidence intervals or identity decisions.
+- The safeguard against extrapolating an unstable slope and the apex tolerance
+  are operational bounds, not calibrated confidence intervals or identity decisions.
 - The background screen (local prominence above three robust noise SDs) is
   conservative, not a measured blank false-positive rate or an absence claim.
+  A reliably located revisit also accepts instrument-reported scans that
+  stand alone between unreported ones, however few: they have too few points
+  for a top, continuity or contrast of their own. This is product policy
+  chosen on one 85-injection batch; its false-positive rate is not measured.
 - The physical-view tolerance is a comparison tolerance, not an error
   estimate; nearby RT, overlapping bounds, similar area or high correlation
   prove neither identity nor separation.

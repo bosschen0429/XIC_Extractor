@@ -2323,7 +2323,8 @@ def test_raw_curve_read_never_locks_review_and_a_new_action_replaces_it(
             time.sleep(0.01)
         return len(cancelled)
 
-    def load_from_raw():
+    def load_from_raw(item):
+        expect(item).to_have_attribute("aria-current", "true")
         _read_unread_curves(page)
         assert started.acquire(timeout=HANDSHAKE_TIMEOUT_S)
         expect(page.locator("#cancel")).to_be_visible()
@@ -2340,23 +2341,25 @@ def test_raw_curve_read_never_locks_review_and_a_new_action_replaces_it(
     page.locator("#group-id").press("Enter")
     expect(page.locator("#item-list button")).to_have_count(3)
     expect(page.locator("#selection-empty h2")).to_have_text("從清單選一筆查看")
-    page.locator("#item-list button").filter(has_text="3 / 3").click()
+    complete_item = page.locator("#item-list button").filter(has_text="3 / 3")
+    partial_item = page.locator("#item-list button").filter(has_text="1 / 3").first
+    complete_item.click()
     _configure_curve_sources(page, tmp_path, tmp_path)
-    load_from_raw()
-    page.locator("#item-list button").filter(has_text="1 / 3").first.click()
+    load_from_raw(complete_item)
+    partial_item.click()
     expect(page.locator("#cancel")).to_be_hidden()
     assert cancelled_reads(1) == 1 and cancelled[0] == ("S1", "S2", "S3")
-    load_from_raw()
+    load_from_raw(partial_item)
     page.locator("#group-id").fill("a-complete")
     page.locator("#group-id").press("Enter")
     expect(page.locator("#item-list button")).to_have_count(1)
     expect(page.locator("#cancel")).to_be_hidden()
-    assert cancelled_reads(2) == 2
-    load_from_raw()
+    assert cancelled_reads(2) == 2 and cancelled[1] == ("S1",)
+    load_from_raw(complete_item)
     page.locator("#cancel").click()
     expect(page.locator("#cancel")).to_be_hidden()
     expect(page.locator("#inline-curve-status")).to_contain_text("已取消")
-    assert cancelled_reads(3) == 3
+    assert cancelled_reads(3) == 3 and cancelled[2] == ("S1", "S2", "S3")
 
 
 @pytest.mark.parametrize("switch_item", [False, True], ids=["current", "replaced"])
@@ -2764,8 +2767,7 @@ def test_curve_history_restores_snapshot_after_pending_load(
     expect(page.locator("#status")).not_to_have_class(re.compile(r"\bworking\b"))
     page.go_forward()
     expect(dialog).to_be_visible()
-    expect(page.locator("#group-curve-settings")).to_be_hidden()
-    expect(page.locator("#load-curves")).to_be_hidden()
+    expect(page.locator("#curve-padding")).to_be_hidden()
     expect(page.locator("#xic-sample")).to_have_value("S3")
     _wait_for_curve_report(page)
     curves = review.locator(".tx-chart polyline")

@@ -378,8 +378,8 @@ def test_backfill_query_and_empty_completion_keep_sample_rt_separate_from_group(
             assert peak.integration.rt_apex_min == pytest.approx(expected)
             continue
         (attempt,) = sample_result.backfill_attempts
-        assert attempt.query_rt == pytest.approx(expected)
-        assert attempt.query_rt_basis == "calibrated_trajectory_fit"
+        assert attempt.localization.location.query_rt == pytest.approx(expected)
+        assert attempt.localization.location.basis == "calibrated_trajectory_fit"
         receipt = attempt.assessment.evaluation_receipt
         assert (receipt.query_rt_min, receipt.query_rt_max) == pytest.approx(
             (expected - BACKFILL_HALF_WINDOW_MIN, expected + BACKFILL_HALF_WINDOW_MIN)
@@ -622,6 +622,64 @@ def test_shared_physical_recovery_claim_is_not_assigned_to_two_groups(
     missing = list(_cells_of(output, "Missing").values())
     assert sorted(cell["status"] for cell in missing) == ["backfilled", "unresolved"]
     assert sum(bool(cell["area"]) for cell in missing) == 1
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("missing_order", [12, 8], ids=["bracketed", "both-one-sided"])
+def test_shared_backfill_peak_prefers_bracketing_then_apex_distance(
+    tmp_path, monkeypatch, reverse, missing_order
+):
+    """A sparse MS1 peak qualifies at Backfill, not as an initial band member."""
+    orders = {
+        "Left": 10,
+        "Missing": missing_order,
+        "Right": 14,
+        "Late1": 18,
+        "Late2": 19,
+    }
+    if reverse:
+        orders = dict(reversed(tuple(orders.items())))
+    paths = raw_paths(tmp_path, tuple(orders))
+    settings = replace(SETTINGS, rt_max=8.6)
+    raws, peaks = {}, {}
+    for stem in orders:
+        centers = (
+            (8.10,)
+            if stem == "Missing"
+            else (8.0, 8.14)
+            if stem.startswith("Late")
+            else (8.0,)
+        )
+        raw = _gaussian_raw(centers, () if stem == "Missing" else centers, width=0.018)
+        if stem == "Missing":
+            raw.intensity[np.abs(raw.rt - 8.10) > 0.001] = 0.0
+        raws[stem] = raw
+        found = discover(raw, paths[stem], settings) if stem != "Missing" else ()
+        peaks[stem] = tuple(reversed(found)) if reverse else found
+    output = publish_alignment(
+        tmp_path,
+        monkeypatch,
+        paths=paths,
+        raws=raws,
+        peaks=peaks,
+        settings=settings,
+        alignment_config=ALIGNMENT,
+        sample_metadata=tuple(
+            replace(s, injection_order=orders[s.raw_stem])
+            for s in sample_metadata_for(orders)
+        ),
+    )
+    cells = published_cells(output)
+    early, late = sorted(
+        _cells_of(output, "Late1"), key=lambda f: float(cells[f, "Late1"]["apex_rt"])
+    )
+    winner, loser = (early, late) if missing_order == 12 else (late, early)
+    assert [cells[f, "Missing"]["status"] for f in (winner, loser)] == [
+        "backfilled",
+        "unresolved",
+    ]
+    assert float(cells[winner, "Missing"]["apex_rt"]) == pytest.approx(8.10, abs=0.005)
+    assert cells[loser, "Missing"]["area"] == ""
 
 
 @pytest.mark.parametrize("mz_separation_ppm", [0.0, 6.0, 10.6])

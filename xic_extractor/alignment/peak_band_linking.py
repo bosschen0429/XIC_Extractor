@@ -6,8 +6,9 @@ from collections import defaultdict
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from math import isclose
-from statistics import median
+from statistics import linear_regression, median
 
+from xic_extractor.alignment.membership_risk import measured_members
 from xic_extractor.alignment.ownership_models import SampleLocalMS1Owner
 from xic_extractor.alignment.rt_drift import (
     MIN_COEFFICIENT_MEMBERS,
@@ -15,7 +16,7 @@ from xic_extractor.alignment.rt_drift import (
     RtDriftModel,
     _own_fit,
 )
-from xic_extractor.injection_timeline import InjectionSequence
+from xic_extractor.injection_timeline import InjectionSequence, extrapolation_distance
 from xic_extractor.mass_accuracy import within_ppm
 
 MAX_INJECTION_GAP = 8
@@ -23,6 +24,7 @@ INJECTION_GAP_WEIGHT_MIN = 0.005
 MAX_CALIBRATED_RT_STEP_MIN = 0.4
 MAX_BOOTSTRAP_RT_STEP_MIN = 0.6
 MAX_BAND_PRECURSOR_SPAN_PPM = 10.0
+MAX_TRAJECTORY_RESIDUAL_MIN = MAX_CALIBRATED_RT_STEP_MIN / 2
 
 
 def _within_link_step(step: float, limit: float) -> bool:
@@ -104,12 +106,45 @@ def link_peak_bands(
 
 
 @dataclass(frozen=True, slots=True)
+class RawRtLine:
+    """A fragment's frozen raw apex trend on the acquisition timeline."""
+
+    slope: float
+    intercept: float
+    first_order: int
+    last_order: int
+
+    def compatible_distance(self, order: int | None, rt: float) -> float | None:
+        if order is None or (
+            extrapolation_distance(order, self.first_order, self.last_order)
+            > self.last_order - self.first_order
+        ):
+            return None
+        distance = abs(rt - (self.intercept + self.slope * order))
+        return (
+            distance
+            if _within_link_step(distance, MAX_TRAJECTORY_RESIDUAL_MIN)
+            else None
+        )
+
+    def fragment_distance(self, points: Sequence[tuple[int, float]]) -> float | None:
+        worst = 0.0
+        for order, rt in points:
+            distance = self.compatible_distance(order, rt)
+            if distance is None:
+                return None
+            worst = max(worst, distance)
+        return worst
+
+
+@dataclass(frozen=True, slots=True)
 class LinkedPeakBand:
     """Members and the fit that authorized their link, if any."""
 
     members: tuple[SampleLocalMS1Owner, ...]
     coefficients: DriftCoefficients = DriftCoefficients()
     drift_reference: tuple[tuple[str, ...], float] | None = None
+    raw_line: RawRtLine | None = None
 
 
 def link_with_band_drift(
@@ -266,6 +301,103 @@ def _united_seeds(
     return tuple(tuple(members) for members in united.values())
 
 
+def join_bands_on_one_raw_trajectory(
+    bands: Sequence[LinkedPeakBand],
+    *,
+    injections: InjectionSequence,
+    has_direct_support: Callable[[SampleLocalMS1Owner], bool],
+    precursor_ppm: float = MAX_BAND_PRECURSOR_SPAN_PPM,
+) -> tuple[LinkedPeakBand, ...]:
+    """Join supported fragments only when one independent raw line explains them.
+
+    A line sharing an injection with the fragment can explain its position but
+    cannot absorb it. Test competing explanations before checking ownership.
+    Accepted fragments never refit or extend the source line's reach.
+    """
+    points: dict[int, tuple[tuple[int, float], ...]] = {}
+    lines: dict[int, RawRtLine] = {}
+    spans: dict[int, tuple[float, float]] = {}
+    for i, band in enumerate(bands):
+        members = band.members
+        if (
+            any(o.sample_stem not in injections for o in members)
+            or sum(has_direct_support(o) for o in members) < 2
+        ):
+            continue
+        samples = tuple(
+            (injections.required_order(o.sample_stem), o.peak.rt_apex_min)
+            for o in members
+        )
+        points[i] = samples
+        masses = [o.peak.mz for o in members]
+        spans[i] = min(masses), max(masses)
+        orders = [order for order, _ in samples]
+        first, last = min(orders), max(orders)
+        if len(orders) >= MIN_COEFFICIENT_MEMBERS and first < last:
+            slope, intercept = linear_regression(orders, [rt for _, rt in samples])
+            line = RawRtLine(slope, intercept, first, last)
+            if line.fragment_distance(samples) is not None:
+                lines[i] = line
+    if not lines:
+        return tuple(bands)
+    rank = {i: (-len(points[i]), measured_members(bands[i].members)) for i in points}
+    occupied = {i: {o.sample_stem for o in bands[i].members} for i in points}
+
+    def combined_span(i: int, j: int) -> tuple[float, float]:
+        return min(spans[i][0], spans[j][0]), max(spans[i][1], spans[j][1])
+
+    proposals: list[tuple[float, int, int]] = []
+    for fragment, samples in points.items():
+        explanations = []
+        for source, line in lines.items():
+            if source == fragment:
+                continue
+            lo, hi = combined_span(source, fragment)
+            if not within_ppm(hi, lo, precursor_ppm):
+                continue
+            distance = line.fragment_distance(samples)
+            if distance is not None:
+                explanations.append((distance, source))
+                if len(explanations) > 1:
+                    break
+        if len(explanations) == 1:
+            distance, source = explanations[0]
+            if rank[source] < rank[fragment] and occupied[source].isdisjoint(
+                occupied[fragment]
+            ):
+                proposals.append((distance, fragment, source))
+
+    children: dict[int, list[int]] = defaultdict(list)
+    absorbed: set[int] = set()
+    for _, fragment, source in sorted(
+        proposals, key=lambda p: (p[0], rank[p[1]], rank[p[2]])
+    ):
+        if (
+            source in absorbed
+            or fragment in children
+            or not occupied[source].isdisjoint(occupied[fragment])
+        ):
+            continue
+        lo, hi = combined_span(source, fragment)
+        if not within_ppm(hi, lo, precursor_ppm):
+            continue
+        spans[source] = lo, hi
+        occupied[source].update(occupied[fragment])
+        children[source].append(fragment)
+        absorbed.add(fragment)
+    return tuple(
+        LinkedPeakBand(
+            band.members
+            + tuple(o for fragment in children[i] for o in bands[fragment].members),
+            raw_line=lines[i],
+        )
+        if i in children
+        else band
+        for i, band in enumerate(bands)
+        if i not in absorbed
+    )
+
+
 def competing_band_members(
     members: Sequence[SampleLocalMS1Owner],
     coordinates: Sequence[tuple[SampleLocalMS1Owner, float]],
@@ -273,6 +405,7 @@ def competing_band_members(
     injections: InjectionSequence,
     has_direct_support: Callable[[SampleLocalMS1Owner], bool],
     precursor_ppm: float = MAX_BAND_PRECURSOR_SPAN_PPM,
+    raw_line: RawRtLine | None = None,
 ) -> tuple[tuple[SampleLocalMS1Owner, SampleLocalMS1Owner], ...]:
     """Give each selected member's admissible rivals without changing membership.
 
@@ -322,6 +455,15 @@ def competing_band_members(
             mz = rival.peak.mz
             if not within_ppm(max(high, mz), min(low, mz), precursor_ppm):
                 continue
+            if raw_line is not None:
+                if (
+                    raw_line.compatible_distance(
+                        injections.order(rival.sample_stem), rival_rt
+                    )
+                    is not None
+                ):
+                    result.append((selected, rival))
+                continue
             neighbors = {
                 owner_id
                 for owner_id, rt in neighbor_rts.items()
@@ -349,6 +491,7 @@ def band_extension_distance(
     *,
     injections: InjectionSequence,
     precursor_ppm: float,
+    raw_line: RawRtLine | None = None,
 ) -> float | None:
     """Closest admissible link into a band's otherwise empty injection."""
     owner, rt = candidate
@@ -362,10 +505,16 @@ def band_extension_distance(
         if gap == 0:
             return None
         lo, hi = min(lo, peer.peak.mz), max(hi, peer.peak.mz)
-        if gap is not None and gap <= MAX_INJECTION_GAP:
+        if raw_line is None and gap is not None and gap <= MAX_INJECTION_GAP:
             step = abs(peer_rt - rt)
             if _within_link_step(step, MAX_CALIBRATED_RT_STEP_MIN) and (
                 closest is None or step < closest
             ):
                 closest = step
-    return closest if within_ppm(hi, lo, precursor_ppm) else None
+    if not within_ppm(hi, lo, precursor_ppm):
+        return None
+    return (
+        closest
+        if raw_line is None
+        else raw_line.compatible_distance(injections.order(owner.sample_stem), rt)
+    )
