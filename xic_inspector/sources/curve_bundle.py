@@ -84,12 +84,11 @@ class CurveBundleTrace:
     producer_version: str
     raw: ChromatogramCurve | None
     gaussian15: ChromatogramCurve | None
-    baseline: ChromatogramCurve | None = None
     peak_bounds: PeakBounds | None = None
     unavailable_reason: str | None = None
     quality_flags: dict[str, Any] = field(default_factory=dict)
-    positive_signal: ChromatogramCurve | None = None
     integration: CurveIntegration | None = None
+    view_rt_span: tuple[float, float] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -344,6 +343,13 @@ def _decode_bundle(value: object) -> CurveBundle:
         trace_ids: set[str] = set()
         for trace_index, trace_raw in enumerate(traces_raw):
             loc = f"{where}.traces[{trace_index}]"
+            if isinstance(trace_raw, dict):
+                trace_raw = {
+                    "baseline": None,
+                    "positive_signal": None,
+                    "view_rt_span": None,
+                    **trace_raw,
+                }
             trace_obj = _mapping(
                 trace_raw,
                 loc,
@@ -366,6 +372,7 @@ def _decode_bundle(value: object) -> CurveBundle:
                     "peak_bounds",
                     "unavailable_reason",
                     "quality_flags",
+                    "view_rt_span",
                 },
             )
             trace_id = _text(trace_obj.get("trace_id"), f"{loc}.trace_id")
@@ -422,8 +429,6 @@ def _decode_bundle(value: object) -> CurveBundle:
                     ),
                     raw=raw,
                     gaussian15=gaussian15,
-                    baseline=baseline,
-                    positive_signal=positive,
                     integration=_integration(
                         trace_obj.get("integration"), f"{loc}.integration"
                     ),
@@ -431,6 +436,9 @@ def _decode_bundle(value: object) -> CurveBundle:
                         trace_obj.get("peak_bounds"), f"{loc}.peak_bounds"
                     ),
                     unavailable_reason=unavailable_reason,
+                    view_rt_span=None
+                    if trace_obj["view_rt_span"] is None
+                    else _window(trace_obj["view_rt_span"], f"{loc}.view_rt_span"),
                     quality_flags=_flags(
                         trace_obj.get("quality_flags", {}), f"{loc}.quality_flags"
                     ),
@@ -641,22 +649,6 @@ class CurveBundleSource:
                         "intensities": trace.gaussian15.intensity,
                     }
                 ]
-                if trace.baseline is not None:
-                    processed.append(
-                        {
-                            "kind": "baseline",
-                            "rts": trace.baseline.rt,
-                            "intensities": trace.baseline.intensity,
-                        }
-                    )
-                if trace.positive_signal is not None:
-                    processed.append(
-                        {
-                            "kind": "positive_signal",
-                            "rts": trace.positive_signal.rt,
-                            "intensities": trace.positive_signal.intensity,
-                        }
-                    )
                 projected_curves.append(
                     {
                         "sample_id": trace.sample_id,
@@ -685,6 +677,7 @@ class CurveBundleSource:
                         "bound_right_rt": trace.peak_bounds.end
                         if trace.peak_bounds
                         else None,
+                        "view_rt_span": trace.view_rt_span,
                         "provenance": {
                             "raw_identity": trace.raw_identity,
                             "mz": trace.mz,

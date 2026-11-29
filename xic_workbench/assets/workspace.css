@@ -1099,9 +1099,16 @@ body[data-mode="result"] #open-result {
 .overview-lead .overview-heading h2 { margin: 0 0 16px; }
 .overview-lead .overview-actions { margin: 0; }
 .overview-lead .overview-metrics { margin: 0; gap: 40px; }
-.overview-coverage { max-width: 720px; text-align: left; font-size: 14px; }
-.overview-coverage th, .overview-coverage td { padding: 9px 12px; }
-.overview-coverage .meter-bar { width: 220px; }
+.overview-coverage { margin: 0; }
+.overview-coverage figcaption { margin-bottom: 6px; color: var(--muted); font-size: 13px; }
+.coverage-plot { position: relative; padding-top: 30px; }
+.coverage-axis { position: absolute; top: 12px; left: 0; color: var(--subtle); font-size: 12px; font-variant-numeric: tabular-nums; }
+.coverage-bars { display: flex; align-items: flex-end; gap: 1px; height: 120px; border-top: 1px dashed var(--line); border-bottom: 1px solid var(--subtle); }
+.coverage-bar { flex: 1 1 0; min-width: 2px; height: calc(var(--share) * 100%); border-radius: 1px 1px 0 0; background: var(--accent); opacity: .72; outline: none; }
+.coverage-bar.is-active { opacity: 1; box-shadow: 0 0 0 1px var(--surface), 0 0 0 2px var(--ink); }
+.coverage-tip { position: absolute; top: 0; z-index: 2; display: flex; flex-direction: column; gap: 3px; padding: 8px 11px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface); color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; box-shadow: 0 4px 16px #0002; }
+.coverage-tip[hidden] { display: none; }
+.coverage-tip strong { color: var(--ink); font-weight: 600; }
 .overview-more { margin-top: 20px; }
 .overview-more summary { cursor: pointer; color: var(--muted); font-size: 13px; }
 .overview-more .overview-actions { margin: 12px 0 0; }
@@ -1126,7 +1133,7 @@ body[data-mode="result"] #open-result {
   top: calc(var(--topbar-h) + 16px);
   display: flex;
   flex-direction: column;
-  max-height: calc(100vh - var(--topbar-h) - 32px);
+  height: calc(100vh - var(--topbar-h) - 32px);
   overflow: hidden;
 }
 .list-panel form {
@@ -1177,17 +1184,14 @@ body[data-mode="result"] #open-result {
   color: var(--subtle);
   text-align: center;
 }
-.range-row input {
-  min-height: 32px;
-  padding: 5px 8px;
+#query-form :is(select, input:not([type="checkbox"])) {
+  min-height: 34px;
+  padding: 6px 10px;
   font-size: 13px;
 }
 .query-advanced > summary {
   color: var(--subtle);
   font-size: 12px;
-}
-.query-advanced > input {
-  margin-top: 8px;
 }
 .query-actions {
   display: flex;
@@ -1349,17 +1353,6 @@ body[data-mode="result"] #open-result {
   font-weight: 650;
   font-variant-numeric: tabular-nums;
 }
-.identity {
-  padding: 0 22px 14px;
-}
-.identity code {
-  display: block;
-  margin-top: 6px;
-  padding: 8px 10px;
-  border-radius: 6px;
-  background: var(--surface-2);
-  color: var(--muted);
-}
 .acquisition-panel {
   margin: 0 22px 18px;
   padding: 14px 16px;
@@ -1390,8 +1383,6 @@ body[data-mode="result"] #open-result {
 }
 .curve-padding input {
   width: 80px;
-  min-height: 30px;
-  padding: 4px 7px;
   font-size: 13px;
 }
 .job-progress {

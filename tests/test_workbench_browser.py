@@ -2090,15 +2090,12 @@ def test_nearest_mode_ignores_exact_filters_and_rejects_invalid_input(
     page.locator("#untargeted-search-mode").select_option("exact")
     page.locator("#mz-min").fill("123.4")
     page.locator("#mz-max").fill("123.4")
-    page.locator("#group-filter > summary").click()
-    page.locator("#group-id").fill("multi-witness")
     page.locator("#query-form button[type=submit]").click()
     expect(page.locator("#item-list button")).to_have_count(1)
     expect(page.locator("#item-list .item-top strong")).to_have_text("m/z 350.0000")
     expect(page.locator("#nearest-results-note")).to_be_hidden()
     page.locator("#untargeted-search-mode").select_option("nearest")
     expect(page.locator("#mz-min")).to_be_disabled()
-    expect(page.locator("#group-id")).to_be_disabled()
     page.locator("#nearest-mz").fill("123.4")
     with page.expect_request("**/api/query") as request:
         page.locator("#query-form button[type=submit]").click()
@@ -2151,31 +2148,17 @@ def test_review_search_and_saved_results_keep_one_scroll_and_visible_evidence(
     page.locator("#next").click()
     expect(page.locator("#item-list button")).to_have_count(1)
     off_page_id = page.locator("#item-list button").get_attribute("data-item-id")
-    off_page_group = json.loads(off_page_id)[-1]
     page.locator("#previous").click()
     expect(page.locator("#item-list button")).to_have_count(25)
     assert off_page_id not in page.locator("#item-list button").evaluate_all(
         "buttons => buttons.map(button => button.dataset.itemId)"
     )
-    page.locator("#untargeted-search-mode").select_option("exact")
-    page.locator("#group-filter > summary").click()
-    page.locator("#group-id").fill(off_page_group)
-    page.locator("#query-form button[type=submit]").click()
-    expect(page.locator("#item-list button")).to_have_count(1)
-    expect(page.locator("#item-list button")).to_have_attribute(
-        "data-item-id", off_page_id
-    )
-    page.locator("#reset-query").click()
-    expect(page.locator("#item-list button")).to_have_count(25)
-    page.locator("#untargeted-search-mode").select_option("exact")
-    page.locator("#group-id").fill("G1")
-    page.locator("#query-form button[type=submit]").click()
-    expect(page.locator("#item-list button")).to_have_count(1)
+    first = page.locator("#item-list button").first
     expect(page.locator("#query-form button[type=submit]")).to_be_enabled()
     with page.expect_response(
         lambda response: response.url.endswith("/api/detail")
     ) as detail:
-        page.locator("#item-list button").first.click()
+        first.click()
     expect(page.locator("#inline-curve-review")).to_have_attribute(
         "data-view-id", detail.value.json()["view_id"]
     )
@@ -2267,6 +2250,50 @@ def test_untargeted_review_starts_with_results_and_explains_missing_curves(
     expect(
         page.locator("#inline-curve-review").locator(".curve-sample-row").first
     ).to_contain_text("5.000e+2")
+
+
+def test_untargeted_overview_charts_each_sample_in_injection_order(workbench, tmp_path):
+    from tests.inspector_fixtures import create_review_batch
+
+    report, _ = create_review_batch(tmp_path, sample_count=3)
+    with closing(sqlite3.connect(report)) as db, db:
+        db.executemany(
+            "UPDATE samples SET injection_order=? WHERE sample_key=?",
+            [(3, "S1"), (1, "S2"), (2, "S3")],
+        )
+    page = workbench
+    _open_results(page)
+    page.locator("#source").fill(str(report))
+    page.locator("#open-form button[type=submit]").click()
+    chart = page.get_by_role("list", name="有定量值的 feature")
+    bars = chart.get_by_role("listitem")
+    expect(bars).to_have_count(3)
+    assert bars.evaluate_all("bars => bars.map(bar => bar.dataset.label)") == [
+        "S2",
+        "S3",
+        "S1",
+    ]
+    heights = bars.evaluate_all(
+        "bars => bars.map(bar => bar.getBoundingClientRect().height)"
+    )
+    assert heights[2] > heights[0] == pytest.approx(heights[1])
+    card = page.locator("#targeted-overview .overview-lead").bounding_box()
+    box = chart.bounding_box()
+    assert box["x"] == pytest.approx(card["x"], abs=1)
+    assert box["x"] + box["width"] == pytest.approx(card["x"] + card["width"], abs=1)
+    tip = page.get_by_role("tooltip")
+    bars.nth(2).hover()
+    expect(tip).to_have_text("S13 / 3")
+    page.mouse.move(0, 0)
+    expect(tip).to_be_hidden()
+    bars.first.focus()
+    expect(tip).to_have_text("S21 / 3")
+    page.keyboard.press("ArrowRight")
+    expect(bars.nth(1)).to_be_focused()
+    expect(tip).to_have_text("S31 / 3")
+    page.keyboard.press("End")
+    expect(bars.nth(2)).to_be_focused()
+    expect(page.locator("#targeted-overview table")).to_have_count(0)
 
 
 def test_reload_after_feature_curves_restores_the_result_without_a_selection(
@@ -2424,8 +2451,7 @@ def test_raw_curve_read_never_locks_review_and_a_new_action_replaces_it(
     page.locator("#open-form button[type=submit]").click()
     page.get_by_role("button", name="瀏覽矩陣 feature").click()
     page.locator("#untargeted-search-mode").select_option("exact")
-    page.locator("#group-filter > summary").click()
-    page.locator("#group-id").press("Enter")
+    page.locator("#mz-min").press("Enter")
     expect(page.locator("#item-list button")).to_have_count(3)
     expect(page.locator("#selection")).to_be_visible()
     complete_item = page.locator("#item-list button").filter(has_text="3 / 3")
@@ -2437,8 +2463,9 @@ def test_raw_curve_read_never_locks_review_and_a_new_action_replaces_it(
     expect(page.locator("#cancel")).to_be_hidden()
     assert cancelled_reads(1) == 1 and cancelled[0] == ("S1", "S2", "S3")
     load_from_raw(partial_item)
-    page.locator("#group-id").fill("a-complete")
-    page.locator("#group-id").press("Enter")
+    page.locator("#review-range-filters > summary").click()
+    page.locator("#mz-max").fill("250")
+    page.locator("#mz-max").press("Enter")
     expect(page.locator("#item-list button")).to_have_count(1)
     expect(page.locator("#cancel")).to_be_hidden()
     assert cancelled_reads(2) == 2 and cancelled[1] == ("S1",)
@@ -2673,8 +2700,8 @@ def test_group_position_curves_are_labelled_and_leave_saved_empty_cell_unchanged
         "stroke-width", "1"
     )
     review.get_by_role("button", name="聚焦 S3", exact=True).hover()
-    expect(review.get_by_role("tooltip")).to_contain_text("空值樣本的檢閱曲線")
     expect(review.get_by_role("tooltip")).to_contain_text("以讀取位置")
+    expect(review.get_by_role("tooltip")).not_to_contain_text("空值樣本的檢閱曲線")
     review.get_by_role("checkbox", name="顯示 Sample 整組", exact=True).uncheck()
     expect(curves).to_have_count(1)
     expect(curves).to_have_attribute("data-sample-id", "S3")

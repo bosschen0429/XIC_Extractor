@@ -41,9 +41,6 @@ def _fixture_bundle() -> CurveBundle:
                         gaussian15=ChromatogramCurve(
                             (4.0, 5.0, 6.0, 7.0), (1.0, 4.0, 7.0, 1.0)
                         ),
-                        baseline=ChromatogramCurve(
-                            (4.0, 5.0, 6.0, 7.0), (0.0, 1.0, 1.0, 0.0)
-                        ),
                         peak_bounds=PeakBounds(4.0, 6.0, 7.0),
                         quality_flags={"gate": "accepted"},
                     ),

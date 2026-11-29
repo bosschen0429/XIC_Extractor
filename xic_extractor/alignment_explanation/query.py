@@ -78,7 +78,10 @@ class ReviewQuery:
         return json.dumps([self._samples[sid] for sid in scope if sid in self._samples])
 
     def overview(self, removed: Sequence[str] = ()) -> dict[str, Any]:
-        """Counts of the published rows by destination and of their values."""
+        """Counts of the published rows by destination and of their values.
+
+        Samples follow injection order; those without one keep sample order.
+        """
         parameters = {"removed": json.dumps(list(removed))}
         rows = f"WITH {_SCOPED} "
         matrix, unresolved, complete, archive, curation_removed = self._db.execute(
@@ -105,7 +108,8 @@ class ReviewQuery:
                     "SELECT COUNT(*) FROM cells c JOIN scoped r ON r.item = c.group_id "
                     "WHERE c.sample = s.id AND c.variant = 'numeric' "
                     "AND r.kind = 'row' AND r.destination = 'matrix') "
-                    "FROM samples s ORDER BY s.id",
+                    "FROM samples s "
+                    "ORDER BY s.injection_order IS NULL, s.injection_order, s.id",
                     parameters,
                 )
             ],

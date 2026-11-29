@@ -21,7 +21,6 @@ from xic_inspector.api import (
 )
 from xic_inspector.sources import curve_bundle as bundle_source
 from xic_inspector.sources.curve_bundle import (
-    ChromatogramCurve,
     CurveBundle,
     CurveIntegration,
     SampleQuantification,
@@ -265,7 +264,6 @@ def test_saved_quantity_and_integration_reach_offline_readout(tmp_path, second_v
     first = replace(
         first,
         integration=CurveIntegration(120.5, 6.1, "raw_trapezoid"),
-        positive_signal=ChromatogramCurve(first.raw.rt, (0.0, 3.0, 6.0, 0.0)),
         quality_flags={"counted_detection": False, "formal_area": 9999},
     )
     paired = replace(
@@ -288,6 +286,12 @@ def test_saved_quantity_and_integration_reach_offline_readout(tmp_path, second_v
     )
     source, output = tmp_path / "curves.json", tmp_path / "review.html"
     write_curve_bundle(bundle, source)
+    saved = json.loads(source.read_text(encoding="utf-8"))
+    saved["transitions"][0]["traces"][0]["baseline"] = {
+        "rt": [4, 5, 6, 7],
+        "intensity": [0, 1, 1, 0],
+    }
+    source.write_text(json.dumps(saved), encoding="utf-8")
     assert read_curve_bundle(source) == bundle
     generate_report(source, SelectionRequest(), output)
     content = output.read_text(encoding="utf-8")
@@ -305,11 +309,7 @@ def test_saved_quantity_and_integration_reach_offline_readout(tmp_path, second_v
     assert curves["source-s1"]["area"] == 120.5
     assert curves["paired-istd"]["area"] == 999.0
     assert curves["source-s1"]["integration"]["apex_rt_min"] == 6.1
-    assert curves["source-s1"]["processed_curves"][-1] == {
-        "kind": "positive_signal",
-        "rts": [4, 5, 6, 7],
-        "intensities": [0, 3, 6, 0],
-    }
+    assert [s["kind"] for s in curves["source-s1"]["processed_curves"]] == ["smoothed"]
     assert curves["successor-s2"]["area"] is None
     rendered = _evaluate_report_functions(
         content,

@@ -1,7 +1,7 @@
 """Review curves of one Untargeted item: saved curves, or a new read from RAW.
 
-A cell with a value shows the curve its run saved; smoothing and baseline are
-recomputed with the run's signal-processing settings. Other samples are read
+A cell with a value shows the curve its run saved; smoothing is recomputed
+with the run's signal-processing settings. Other samples are read
 from the RAW file of the same name, with the run's mass recalibration.
 """
 
@@ -30,6 +30,7 @@ from xic_extractor.configuration.signal_processing_profile import (
     deserialize_signal_processing_profile,
     resolve_signal_processing_profile,
 )
+from xic_extractor.peak_detection.observations import physical_peak_trace_span
 from xic_extractor.peak_detection.physical_peak_evaluation import (
     prepare_physical_signal,
 )
@@ -367,10 +368,19 @@ def _trace(
         producer_version="1",
         raw=raw,
         gaussian15=ChromatogramCurve(prepared.rt, prepared.smoothed),
-        baseline=ChromatogramCurve(prepared.rt, prepared.baseline),
-        positive_signal=ChromatogramCurve(prepared.rt, prepared.positive_signal),
+        view_rt_span=_view_rt_span(location),
         quality_flags=flags,
     )
+
+
+def _view_rt_span(location: ReviewCurveLocation) -> tuple[float, float] | None:
+    """RT the peak's recorded region spans; it sets the default view, not bounds."""
+    span = (
+        physical_peak_trace_span(location.physical_peak_key)
+        if location.physical_peak_key is not None
+        else None
+    )
+    return span if span is not None and span[0] < span[1] else None
 
 
 def _check_cancel(is_cancelled: Callable[[], bool]) -> None:

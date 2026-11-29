@@ -72,14 +72,40 @@ def cell_risks(cell: dict[str, Any]) -> list[str]:
     return labels
 
 
-def competition_label(peers: list[list[Any]], sample_labels: Mapping[str, str]) -> str:
-    """Name what one recorded alternative would do with this cell's peak."""
+def competition_label(peers: list[list[Any]]) -> str:
+    """One line on what one recorded alternative would do with this cell's peak.
+
+    It counts the peaks the alternative groups with it and spans their native
+    apex RT; where they are is drawn on the RT trajectory, not listed here.
+    """
     if not peers:
         return "可能不併入本組"
-    names = "、".join(
-        f"{sample_labels.get(owner[0], owner[0])} {owner[2]:.2f} min" for owner in peers
+    low, high = (
+        f"{rt:.1f}" for rt in (min(o[2] for o in peers), max(o[2] for o in peers))
     )
-    return f"可能改與 {names} 同組"
+    span = low if low == high else f"{low}–{high}"
+    return f"可能改歸另一組：{len(peers)} 個峰，RT {span} min"
+
+
+def competition_entry(
+    peers: list[list[Any]], sample_labels: Mapping[str, str]
+) -> dict[str, Any]:
+    """One recorded alternative: its label and the peaks it names, for plotting.
+
+    Each peer keeps its sample and native apex RT, the coordinates the RT
+    trajectory plots.
+    """
+    return {
+        "label": competition_label(peers),
+        "peers": [
+            {
+                "sample_id": owner[0],
+                "sample_label": sample_labels.get(owner[0], owner[0]),
+                "rt_min": owner[2],
+            }
+            for owner in peers
+        ],
+    }
 
 
 def exclusion_record(
@@ -169,6 +195,11 @@ def build_sample(
     """One sample's saved value and what to read beside it."""
     cells = [c for c in view.cells if c["sample_key"] == sid]
     values = [c["quantitative_value"] for c in cells]
+    competition = [
+        competition_entry(peers, sample_labels)
+        for cell in cells
+        for peers in cell.get("competition", ())
+    ]
     note = None
     if view.item.kind == "row":
         note = "沒有單一定量結果" if len(cells) != 1 else blank_reason(cells[0])
@@ -180,12 +211,9 @@ def build_sample(
         **({"note": note} if note else {}),
         "risk_labels": [
             *(label for cell in cells for label in cell_risks(cell)),
-            *(
-                competition_label(peers, sample_labels)
-                for cell in cells
-                for peers in cell.get("competition", ())
-            ),
+            *(entry["label"] for entry in competition),
         ],
+        **({"competition": competition} if competition else {}),
         "decision_refs": decision_refs,
     }
 

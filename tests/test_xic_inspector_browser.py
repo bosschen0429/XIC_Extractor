@@ -132,6 +132,18 @@ def test_workbench_curves_open_on_the_counted_peaks_not_the_saved_window(
         }
 
     samples = [{"id": "A", "label": "A"}, {"id": "B", "label": "B"}]
+    unbounded = {
+        **curve("C", 6.1),
+        "bound_left_rt": None,
+        "bound_right_rt": None,
+    }
+    viewed = {
+        **curve("D", 6.0),
+        "bound_left_rt": None,
+        "bound_right_rt": None,
+        "view_rt_span": [5.4, 6.4],
+    }
+    samples = [*samples, {"id": "C", "label": "C"}, {"id": "D", "label": "D"}]
     payload = {
         "samples": samples,
         "items": [
@@ -142,8 +154,10 @@ def test_workbench_curves_open_on_the_counted_peaks_not_the_saved_window(
                 "samples": [
                     {"sample_id": "A", "quantitative_value": 1},
                     {"sample_id": "B", "quantitative_value": 2},
+                    {"sample_id": "C", "quantitative_value": 3},
+                    {"sample_id": "D", "quantitative_value": 4},
                 ],
-                "curves": [curve("A", 6.0), curve("B", 6.2)],
+                "curves": [curve("A", 6.0), curve("B", 6.2), unbounded, viewed],
                 "review_rt_window": [0, 10],
             }
         ],
@@ -158,15 +172,14 @@ def test_workbench_curves_open_on_the_counted_peaks_not_the_saved_window(
     root = page.locator("#host")
     chart = _control(root, "svg-raw").locator("svg")
     expect(chart).to_have_attribute("aria-label", "峰頂置中層析圖")
-    assert float(chart.get_attribute("data-domain-start")) == pytest.approx(-19.5)
-    assert float(chart.get_attribute("data-domain-end")) == pytest.approx(19.5)
+    assert float(chart.get_attribute("data-domain-start")) == pytest.approx(-45)
+    assert float(chart.get_attribute("data-domain-end")) == pytest.approx(45)
     assert float(chart.get_attribute("data-signal-high")) < 200
     expect(chart.locator('line[data-marker="peak-center"]')).to_have_count(1)
-    root.get_by_role("button", name="完整已載入範圍").click()
-    chart = _control(root, "svg-raw").locator("svg")
-    expect(chart).not_to_have_attribute("data-domain-end", "19.5")
-    assert float(chart.get_attribute("data-domain-start")) == pytest.approx(-372)
-    assert float(chart.get_attribute("data-domain-end")) == pytest.approx(372)
+    expect(chart.locator('polyline[data-sample-id="C"]')).to_have_count(1)
+    expect(chart.locator("[data-curve-bounds]")).to_have_count(2)
+    root.get_by_role("button", name="聚焦 D", exact=True).hover()
+    expect(chart.locator('[data-sample-id="D"][data-curve-bounds]')).to_have_count(0)
 
 
 @pytest.mark.parametrize("theme", ["light", "dark"])
@@ -212,9 +225,7 @@ def test_peak_centering_preserves_full_shape_intensity_and_rt_evidence(
         -float(chart.get_attribute("data-domain-end"))
     )
     root.get_by_role("button", name="聚焦 B", exact=True).click()
-    expect(root.get_by_role("tooltip")).to_contain_text("原始 RT 7.000 min")
-    expect(root.get_by_role("tooltip")).not_to_contain_text("校正")
-    expect(root.get_by_role("tooltip")).to_contain_text("正式面積：4.560e+2")
+    expect(root.get_by_role("tooltip")).to_have_text("原始 RT 7.000 min")
     bounds = chart.locator('[data-curve-bounds][data-sample-id="B"] line')
     expect(bounds).to_have_count(2)
     assert bounds.evaluate_all("""lines=>lines.map(line=>{
@@ -226,12 +237,6 @@ def test_peak_centering_preserves_full_shape_intensity_and_rt_evidence(
     root.get_by_role("button", name="放大層析圖").click()
     expect(_control(root, "zoom-container")).to_contain_text("距中心時間（秒）")
     _control(root, "zoom-close").click()
-    root.get_by_label("顯示距中心起點（秒）").fill("-50")
-    root.get_by_label("顯示距中心終點（秒）").fill("100")
-    root.get_by_role("button", name="套用範圍").click()
-    expect(chart).to_have_attribute("data-domain-start", "-50")
-    root.get_by_role("button", name="完整已載入範圍").click()
-    assert float(chart.get_attribute("data-domain-end")) == pytest.approx(84)
     assert page.evaluate("window.peakPayload") == payload
 
 
@@ -286,7 +291,7 @@ def test_peak_centering_does_not_invent_apexes_or_missing_tails(review_page):
     }""") == pytest.approx(-6, abs=1e-4)
     root.get_by_role("button", name="聚焦 No apex", exact=True).hover()
     expect(root.get_by_role("tooltip")).to_contain_text("峰界中點置中")
-    expect(root.get_by_role("tooltip")).to_contain_text("正式面積：空值")
+    expect(root.get_by_role("tooltip")).not_to_contain_text("正式面積")
     assert missing["apex_rt"] is None
     assert (
         chart.locator('polyline[data-sample-id="B"]').evaluate(
@@ -398,6 +403,18 @@ def test_curve_review_shows_raw_rt_trajectory_beside_the_centered_overlay(
     assert detect.get_attribute("fill") == detect.get_attribute("stroke")
     assert backfill.get_attribute("fill") == "var(--surface)"
     expect(marks).to_have_count(4)
+    geometry = """svg=>{
+      const box=svg.getBoundingClientRect(),d=svg.dataset;
+      const texts=[...svg.querySelectorAll('text')];
+      return [
+        Math.round(box.top+(+d.chartTop)+(+d.chartHeight)),
+        Math.round(box.bottom),
+        Math.max(...texts.map(t=>Math.round(t.getBoundingClientRect().bottom))),
+        [...new Set(texts.map(t=>getComputedStyle(t).fontSize))],
+      ];
+    }"""
+    overlay = _control(root, "svg-raw").locator("svg")
+    assert track.evaluate(geometry) == overlay.evaluate(geometry)
 
     track.locator('[data-trajectory-sample="D"] .trajectory-mark').hover()
     expect(root.get_by_role("tooltip")).to_contain_text("原始 RT 6.000 min")
@@ -427,6 +444,123 @@ def test_curve_review_shows_raw_rt_trajectory_beside_the_centered_overlay(
     expect(
         track.locator('[data-trajectory-sample="D"] .trajectory-mark')
     ).to_have_count(1)
+
+
+def test_curve_review_states_origin_competition_and_outliers_by_marks(review_page):
+    payload = _trajectory_payload()
+    rows = {row["sample_id"]: row for row in payload["items"][0]["samples"]}
+    moved = "可能改歸另一組：3 個峰，RT 6.0–8.0 min"
+    rows["B"].update(
+        risk_labels=["低 SNR", moved],
+        competition=[
+            {
+                "label": moved,
+                "peers": [
+                    {"sample_id": sid, "sample_label": sid, "rt_min": rt}
+                    for sid, rt in (("D", 6.0), ("A", 8.0), ("Z", 6.5))
+                ],
+            }
+        ],
+    )
+    rows["A"].update(
+        risk_labels=["可能不併入本組"],
+        competition=[{"label": "可能不併入本組", "peers": []}],
+    )
+    empty_reason = "找過，沒有 MS1 峰也沒有 MS2 支持"
+    payload["items"][0]["samples"].append(
+        {
+            "sample_id": "E",
+            "quantitative_value": None,
+            "support_origin": {"kind": "unavailable"},
+            "note": empty_reason,
+        }
+    )
+    payload["samples"].append({"id": "E", "label": "E"})
+    payload["items"][0]["samples"].append(
+        {
+            "sample_id": "F",
+            "quantitative_value": 9,
+            "support_origin": {"kind": "detected"},
+            "risk_labels": ["RT 支持弱", "配對有矛盾證據", "低 SNR"],
+        }
+    )
+    payload["samples"].append({"id": "F", "label": "Breast_Cancer_Tissue_pooled_QC5"})
+    page = review_page
+    page.set_content('<div id="host"></div>')
+    _load_view_assets(page)
+    page.evaluate(
+        "payload=>XicInspector.mount(document.getElementById('host'),payload,{mode:'curves',samples:payload.samples})",
+        payload,
+    )
+    root = page.locator("#host")
+    legend = root.locator(".curve-legend")
+    expect(legend).to_have_count(1)
+    expect(root.get_by_text("同 m/z 其他 1 列")).to_have_count(1)
+    detect = legend.locator("span", has_text="detect").first
+    backfill = legend.locator("span", has_text="backfill")
+    dot = detect.locator("circle")
+    assert dot.get_attribute("fill") == dot.get_attribute("stroke")
+    expect(detect.locator("line")).to_have_attribute("stroke-dasharray", "")
+    expect(backfill.locator("circle")).to_have_attribute("fill", "var(--surface)")
+    expect(backfill.locator("line")).to_have_attribute("stroke-dasharray", "6 4")
+    expect(legend.locator("span", has_text="離前後針").locator("circle")).to_have_count(
+        1
+    )
+
+    table = root.locator(".curve-sample-table")
+    assert table.locator("thead tr").first.locator("th").all_inner_texts() == [
+        "",
+        "樣本",
+        "Area",
+    ]
+    row = {
+        sid: table.locator(f'.curve-sample-row[data-sample-id="{sid}"]')
+        for sid in "ABCDE"
+    }
+    expect(row["B"].locator(".sr-only")).to_have_text("backfill")
+    expect(row["B"].locator(".curve-swatch line")).to_have_attribute(
+        "stroke-dasharray", "6 4"
+    )
+    expect(row["B"].locator(".competition-mark")).to_have_count(1)
+    expect(row["B"].locator(".cell-risk")).to_have_text("低 SNR")
+    expect(row["A"].locator(".competition-mark")).to_have_count(1)
+    expect(row["A"].locator(".cell-explain")).to_have_count(0)
+    expect(row["D"].locator(".competition-mark")).to_have_count(0)
+    assert row["A"].bounding_box()["height"] == row["D"].bounding_box()["height"]
+    assert row["E"].bounding_box()["height"] == row["D"].bounding_box()["height"]
+    heights = table.locator(".curve-sample-row").evaluate_all(
+        "rows => rows.map(row => Math.round(row.getBoundingClientRect().height))"
+    )
+    assert len(heights) == 6 and len(set(heights)) == 1
+    expect(row["E"].locator(".sr-only")).to_have_text(empty_reason)
+    row["E"].hover()
+    expect(root.get_by_role("tooltip")).to_have_text(empty_reason)
+
+    track = root.locator("svg[data-trajectory]")
+    peers = track.locator("[data-competition-peer]")
+    expect(peers).to_have_count(0)
+    row["B"].hover()
+    risk = root.get_by_role("tooltip").locator(".curve-tooltip-risk")
+    expect(risk).to_have_text(f"◇ {moved}")
+    expect(peers).to_have_count(2)
+    centers = peers.evaluate_all("""paths=>paths.map(path=>{
+      const d=path.ownerSVGElement.dataset,box=path.getBBox();
+      return [path.dataset.competitionPeer,
+        +d.orderLow+(box.x+box.width/2-d.chartLeft)/d.chartWidth*(d.orderHigh-d.orderLow),
+        +d.rtLow+(+d.chartTop+Number(d.chartHeight)-box.y-box.height/2)/d.chartHeight*(d.rtHigh-d.rtLow)];
+    })""")
+    assert [c[0] for c in centers] == ["D", "A"]
+    assert [c[1:] for c in centers] == [
+        pytest.approx([4, 6.0]),
+        pytest.approx([1, 8.0]),
+    ]
+    page.mouse.move(0, 0)
+    expect(peers).to_have_count(0)
+    root.get_by_role("button", name="聚焦 A", exact=True).focus()
+    expect(root.get_by_role("tooltip")).to_contain_text("可能不併入本組")
+
+    expect(track.locator('[data-far-label="C"]')).to_have_text("C −4.2 min")
+    expect(root.locator("[data-same-mz-panel]")).to_have_count(0)
 
 
 def test_trajectory_point_without_a_curve_is_shown_hidden_and_focused_like_a_row(
@@ -680,7 +814,8 @@ def test_sample_table_focus_names_and_colours_stay_bound_to_each_sample(review_p
     expect(_control(root, "svg-raw").locator("polyline")).to_have_count(8)
     expect(row.locator(".curve-sample-name")).to_have_text(catalog[3]["label"])
     button.focus()
-    expect(root.get_by_role("tooltip")).to_contain_text(catalog[3]["label"])
+    expect(root.get_by_role("tooltip")).to_contain_text("原始 RT")
+    expect(root.get_by_role("tooltip")).not_to_contain_text(catalog[3]["label"])
     fourth = _control(root, "svg-raw").locator('polyline[data-sample-id="sample-4"]')
     point = fourth.evaluate("""line=>{
         const svg=line.ownerSVGElement, point=svg.createSVGPoint();
@@ -1063,9 +1198,11 @@ def _signal_payload():
                     "support_origin": {"kind": "unavailable", "capture_refs": [ref]},
                 }
             )
-            processed = [{"kind": "baseline", "intensities": [0.0, 1.0, 0.0]}]
-            if smoothed:
-                processed.append({"kind": "smoothed", "intensities": [1.0, 6.0, 1.0]})
+            processed = (
+                [{"kind": "smoothed", "intensities": [1.0, 6.0, 1.0]}]
+                if smoothed
+                else []
+            )
             curves.append(
                 {
                     "sample_id": sample,
@@ -1133,20 +1270,18 @@ def test_offline_signal_choice_applies_to_every_item_and_view(review_page, tmp_p
     expect(raw).to_have_attribute("aria-pressed", "true")
     assert _drawn_kinds(root) == {"raw"}
     expect(lanes.first).to_have_attribute("data-kind", "raw")
-    root.get_by_role("checkbox", name="疊加基線").check()
-    assert _drawn_kinds(root) == {"raw", "baseline"}
 
     for title in ("Item 2", "Item 1"):
         root.locator(".record-button", has_text=title).click()
         expect(raw).to_have_attribute("aria-pressed", "true")
-        assert _drawn_kinds(root) == {"raw", "baseline"}
+        assert _drawn_kinds(root) == {"raw"}
         expect(lanes.first).to_have_attribute("data-kind", "raw")
     root.locator('[data-focus="S1"]').click()
-    assert _drawn_kinds(root) == {"raw", "baseline"}
+    assert _drawn_kinds(root) == {"raw"}
 
     root.locator(".record-button", has_text="Item 3").click()
     expect(raw).to_have_attribute("aria-pressed", "true")
-    assert _drawn_kinds(root) == {"raw", "baseline"}
+    assert _drawn_kinds(root) == {"raw"}
     smoothed.click()
     expect(smoothed).to_have_attribute("aria-pressed", "true")
     expect(_control(root, "svg-raw").locator("polyline")).to_have_count(0)
@@ -1154,7 +1289,7 @@ def test_offline_signal_choice_applies_to_every_item_and_view(review_page, tmp_p
     expect(lanes).to_have_count(0)
     expect(root.locator(".lane-missing").first).to_contain_text("沒有平滑曲線")
     root.locator(".record-button", has_text="Item 2").click()
-    assert _drawn_kinds(root) == {"smoothed", "baseline"}
+    assert _drawn_kinds(root) == {"smoothed"}
 
 
 def test_hosted_views_share_signal_choice_across_remounts(review_page):
@@ -1454,15 +1589,17 @@ def test_accepted_competition_is_visible_only_on_its_sample(
         payload,
     )
     root = page.locator("#risk-view")
-    _control(root, "search").fill("同組")
+    _control(root, "search").fill("另一組")
     expect(_control(root, "record-list").locator(".record-button")).to_have_count(1)
     _control(root, "search").fill(flag)
     expect(_control(root, "record-list").locator(".record-button")).to_have_count(0)
     _control(root, "search").fill("")
     strong = page.locator('[data-sample-row="S1"]')
     competing = page.locator('[data-sample-row="S2"]')
-    expect(strong).not_to_contain_text("同組")
-    expect(competing.locator(".cell-risk")).to_contain_text("可能改與 S3 1.20 min 同組")
+    expect(strong).not_to_contain_text("另一組")
+    expect(competing.locator(".cell-risk")).to_contain_text(
+        "可能改歸另一組：1 個峰，RT 1.2 min"
+    )
     expect(strong).to_contain_text("1.000e+3")
     expect(competing).to_contain_text("2.000e+3")
     expect(root.locator(".evidence-panel")).to_have_count(0)
