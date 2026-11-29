@@ -381,23 +381,27 @@ def test_workbook_counts_only_peak_local_target_ion_evidence(tmp_path, monkeypat
             assert row["Area"] > 0
     for file in run.file_results:
         result = file.results[target.label]
-        expected = (
-            {
-                rt: file.sample_name in confirmed
-                and confirmed[file.sample_name][0] == rt
-                for rt in (1.4, 1.7)
-            }
-            if file.sample_name != "NoPeak"
-            else {}
-        )
-        assert {
-            round(peak.answer.selected_segment.apex_rt_min, 3): evidence.nl_match
+        by_apex = {
+            round(peak.answer.selected_segment.apex_rt_min, 3): evidence
             for peak, evidence in zip(
                 result.candidate_physical_evaluations,
                 result.cid_nl_candidate_evidence,
                 strict=True,
             )
-        } == expected
+        }
+        assert set(by_apex) == ({1.4, 1.7} if file.sample_name != "NoPeak" else set())
+        scan_rt, _, _ = scans[file.sample_name]
+        for apex, evidence in by_apex.items():
+            observed = scan_rt == apex and file.sample_name != "OtherIon"
+            matched = observed and file.sample_name in confirmed
+            assert evidence.nl_match is matched
+            assert evidence.trigger_scan_count == (3 if observed else 0)
+            assert evidence.strict_nl_scan_count == (3 if matched else 0)
+            assert evidence.trace.strength == ("strong" if matched else "none")
+            assert evidence.ms1_peak_group_source == "physical_segment"
+            other_apex = 1.7 if apex == 1.4 else 1.4
+            lo, hi = evidence.ms1_peak_group_rt_min, evidence.ms1_peak_group_rt_max
+            assert lo < apex < hi and not lo <= other_apex <= hi
 
 
 def _saved_xic_rows(path):
@@ -1418,38 +1422,55 @@ def test_acquisition_records_file_error_and_continues(
 
 
 @pytest.mark.parametrize(
-    ("products", "issue", "reason_part"),
+    "scans,nl,strength,diagnostic",
     [
-        ([142.0379], "NL_FAIL", "subcause=no_target_product_support"),
+        ([(8.99, 142.0611), (9.01, 142.0611)], "OK", "strong", None),
+        ([(9.0, 142.0611)], "OK", "moderate", None),
+        ([(9.0, 142.0379)], "NL_FAIL", "none", "subcause=no_target_product_support"),
         (
-            [180.0],
+            [(9.0, 180.0)],
             "NL_FAIL",
+            "none",
             "target-peak CID-NL support for 116.047 Da was not established",
         ),
-        ([], "NO_MS2", "no candidate-aligned MS2 trigger"),
+        ([], "NO_MS2", "none", "no candidate-aligned MS2 trigger"),
     ],
 )
-def test_run_writes_neutral_loss_diagnostics(
-    tmp_path, monkeypatch, products, issue, reason_part
+def test_peak_reports_product_support_separately_from_trigger_opportunity(
+    tmp_path, monkeypatch, scans, nl, strength, diagnostic
 ):
     config = _config(tmp_path)
-    (config.data_dir / "SampleA.raw").write_text("", encoding="utf-8")
+    (config.data_dir / "SampleA.raw").touch()
     targets = [_target("WithNL")]
     monkeypatch.setattr(
         _OPEN_RAW_SEAM,
         _open_raw_factory(
             peak_center=9.0,
-            fragments=[(9.0, 258.1085, product) for product in products],
+            fragments=[(rt, 258.1085, product) for rt, product in scans],
         ),
     )
-
     output = _run(config, targets)
-
-    assert _result_row(output, targets, "WithNL", 0)["NL"] == issue
-    diagnostics = _diagnostics_to_rows(output.diagnostics)
-    assert diagnostics[0]["Issue"] == issue
-    assert diagnostics[0]["Target"] == "WithNL"
-    assert reason_part in diagnostics[0]["Reason"]
+    assert _result_row(output, targets, "WithNL")["NL"] == nl
+    result = output.file_results[0].results["WithNL"]
+    (score,) = result.peak_result.candidate_scores
+    chemical = score.evidence_facts.chemical
+    assert chemical.ms2_trace_strength == strength
+    assert chemical.ms1_peak_group_source == "physical_segment"
+    assert chemical.ms1_peak_group_rt_min < 9 < chemical.ms1_peak_group_rt_max
+    assert chemical.ms1_peak_group_trigger_scan_count == len(scans)
+    assert chemical.ms1_peak_group_strict_nl_scan_count == (
+        len(scans) if nl == "OK" else 0
+    )
+    assert chemical.ms1_peak_group_strict_nl_event_count == int(nl == "OK")
+    if nl == "OK":
+        assert {"strict_nl_ok", f"ms2_trace_{strength}"} <= set(score.support_labels)
+    else:
+        assert nl.lower() in score.concern_labels
+        assert f"{nl.lower()}_cap" in score.cap_labels
+        assert any(
+            d.target_label == "WithNL" and d.issue == nl and diagnostic in d.reason
+            for d in output.diagnostics
+        )
 
 
 def test_istd_no_ms2_keeps_ms1_peak_and_writes_evidence_diagnostic(
