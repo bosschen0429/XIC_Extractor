@@ -1,7 +1,7 @@
 import { createCurationSession } from "./analysis_curation_session.js";
 import { showResult } from "./analysis_setup.js";
 import { analysis, state, updateConfig } from "./analysis_state.js";
-import { curationPreviewed, showBatchOverview } from "./workspace.js";
+import { curationPreviewed, curationPreviewSettled, showBatchOverview } from "./workspace.js";
 import {
   $,
   act,
@@ -50,10 +50,10 @@ export function prepareResult(page) {
   const panel = $("result-curation");
   const load = () => {
     const folder = page.source.replace(/[\\/][^\\/]+$/, "");
-    if (curation.snapshot.runSource !== folder) {
-      const run = analysis.snapshot.results.untargeted;
+    const run = analysis.snapshot.results.untargeted;
+    if (curation.snapshot.runSource !== folder)
       act(() => loadCurationSource(folder, run?.output_dir === folder ? run.samples : null));
-    }
+    else curation.setSources(curation.snapshot.sources, { refresh: true });
   };
   panel.hidden = page.overview?.kind !== "untargeted";
   panel.open = Boolean(page.curatable);
@@ -287,7 +287,8 @@ export function bindCuration() {
     if (snapshot.preview?.review_follows && snapshot.preview !== followedPreview) {
       followedPreview = snapshot.preview;
       curationPreviewed();
-    }
+    } else if (snapshot.settled && !snapshot.preview?.review_follows)
+      curationPreviewSettled(snapshot.runSource);
     if (
       snapshot.detection !== displayedDetection ||
       snapshot.sourceError !== displayedError

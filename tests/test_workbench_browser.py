@@ -3466,6 +3466,37 @@ def test_review_overview_button_skips_workspace_tab_history(workbench, tmp_path)
     expect(page.locator("#item-title")).to_contain_text("Analyte")
 
 
+def test_unpreviewable_result_shows_its_matrix_instead_of_waiting(
+    workbench, tmp_path, monkeypatch
+):
+    """Counts wait for the curation preview; without one they are the run's."""
+    from tests.inspector_fixtures import create_review_batch
+    from xic_workbench import matrix_curation, workspace
+
+    report, _ = create_review_batch(tmp_path)
+    monkeypatch.setattr(workspace, "_curatable", lambda folder: True)
+    monkeypatch.setattr(
+        matrix_curation,
+        "describe_source",
+        lambda config_dir, values: {
+            "source_dir": str(tmp_path),
+            "sample_source": None,
+            "sample_count": 0,
+            "study_sample_count": 0,
+            "istd_source": None,
+            "istd_count": 0,
+            "steps": [],
+            "output_dir": str(tmp_path / "matrix_curation_x"),
+        },
+    )
+    page = workbench
+    _open_results(page)
+    page.locator("#source").fill(str(report))
+    page.locator("#open-form button[type=submit]").click()
+    expect(page.locator("#targeted-overview h2")).to_have_text("3 個 feature 進入矩陣")
+    expect(page.locator("#batch-count")).to_contain_text("3 個 feature")
+
+
 def test_curated_result_names_its_curation_and_lists_removed_rows(workbench, tmp_path):
     from tests.inspector_fixtures import create_review_batch
     from tests.matrix_curation_fixtures import published_curation
