@@ -3,6 +3,7 @@ import math
 import os
 from concurrent.futures import ProcessPoolExecutor
 from contextlib import closing
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -55,6 +56,12 @@ def test_benchmark_compares_each_spawn_run_to_serial_measurements(
         "--output-dir",
         str(out),
     ]
+    ticks = iter([10.0, 11.25, 20.0, 22.5, 30.0, 33.75])
+    monkeypatch.setattr(
+        benchmark,
+        "run_benchmark",
+        partial(benchmark.run_benchmark, timer=ticks.__next__),
+    )
     assert benchmark.main(args) == int(swap_first_process_run)
     with (out / "benchmark_summary.csv").open(encoding="utf-8-sig", newline="") as f:
         baseline, *candidates = csv.DictReader(f)
@@ -69,7 +76,11 @@ def test_benchmark_compares_each_spawn_run_to_serial_measurements(
         ([("process", "1", "fail")] if swap_first_process_run else [])
         + [("process", "2", "pass")]
     )
-    assert all(row["raw_count"] == "2" for row in (baseline, *candidates))
+    runs = [baseline, *candidates]
+    assert all(row["raw_count"] == "2" for row in runs)
+    assert [float(row["elapsed_seconds"]) for row in runs] == [1.25, 2.5, 3.75][
+        : len(runs)
+    ]
     if swap_first_process_run:
         assert "XIC Results!" in candidates[0]["compare_differences"]
     reference, control = (

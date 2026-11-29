@@ -64,7 +64,7 @@ def test_targeted_progress_reports_released_raws_and_stop_admits_no_more_work(
         assert not shutdown_waits
 
 
-def test_pool_failure_identifies_raw_instead_of_returning_partial_success(tmp_path):
+def test_pool_submission_failure_reports_the_affected_raw(tmp_path):
     class BrokenPool(ThreadPoolExecutor):
         def __init__(self, *, max_workers, mp_context):
             super().__init__(max_workers=max_workers)
