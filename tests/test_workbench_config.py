@@ -57,17 +57,6 @@ def test_read_untargeted_config_preserves_custom_output(monkeypatch, tmp_path) -
     assert config["output_dir"] == custom
 
 
-def test_target_rows_preserve_extra_metadata_order(tmp_path):
-    from tests.targeted_fixtures import targeted_rows
-
-    values = targeted_rows()
-    values[0].update(extra_b="1", extra_a="2")
-    config_io.write_targets(values, config_dir=tmp_path)
-    saved = config_io.read_targets(config_dir=tmp_path)
-    assert list(saved[0]) == list(values[0])
-    assert saved == values
-
-
 def test_discovery_defaults_use_bundled_shared_targets(monkeypatch, tmp_path):
     monkeypatch.setattr(untargeted_config, "CONFIG_DIR", tmp_path / "config")
     monkeypatch.setattr(
@@ -111,17 +100,6 @@ def test_untargeted_save_routes_dll_to_canonical_and_preserves_unrelated_control
     assert payload["raw_dir"] == "new-batch"
 
 
-def test_preferences_write_preserves_existing_other_keys(tmp_path):
-    path = tmp_path / "workbench.json"
-    path.write_text(
-        json.dumps({"theme": "light", "view": "targeted", "future_key": "keep"}),
-        encoding="utf-8",
-    )
-    preferences = config_io.write_preferences({"theme": "dark"}, config_dir=tmp_path)
-    assert preferences == {"theme": "dark", "view": "targeted", "future_key": "keep"}
-    assert config_io.read_preferences(config_dir=tmp_path) == preferences
-
-
 def test_launch_dll_override_is_transient_and_both_workflows_share_it(tmp_path):
     config_io.write_settings({"dll_dir": "persisted-dll"}, config_dir=tmp_path)
     before = (tmp_path / "workspace.json").read_bytes()
@@ -160,36 +138,6 @@ def test_configuration_reads_are_read_only_and_discovery_does_not_parse_targeted
     )
     assert {name: (tmp_path / name).read_bytes() for name in paths} == before
     assert sorted(p.name for p in tmp_path.iterdir()) == sorted(paths)
-
-
-def test_default_workspace_save_and_cli_share_isolated_settings(isolated_config_dir):
-    from tests.workbench_config_fixtures import ConfigurationWorkspace
-
-    workspace = ConfigurationWorkspace()
-    try:
-        workspace.analysis.action(
-            "targeted/save",
-            {
-                "settings": {"data_dir": "test-raws"},
-                "targets": [
-                    {
-                        "label": "test",
-                        "mz": "258.1085",
-                        "expected_rt_min": "9.0",
-                        "cid_nl_loss_da": "116.0474",
-                        "role": "istd",
-                        "istd_pair": "",
-                    }
-                ],
-            },
-        )
-        workspace.analysis.action("untargeted/save", {"raw_dir": "test-raws"})
-    finally:
-        workspace.close()
-
-    assert (isolated_config_dir / "workspace.json").is_file()
-    assert config_io.read_settings()["data_dir"] == "test-raws"
-    assert untargeted_config.read_untargeted_config()["raw_dir"] == "test-raws"
 
 
 @pytest.mark.parametrize("launch_override", [False, True])

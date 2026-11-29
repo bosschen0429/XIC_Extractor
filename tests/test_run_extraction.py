@@ -1,3 +1,4 @@
+import json
 import math
 import re
 from contextlib import closing
@@ -35,6 +36,10 @@ def test_default_cli_publishes_sample_measurements(tmp_path, monkeypatch, capsys
                 "signal_processing_window_points",
             )
         )
+        receipt = json.loads(meta["targeted_strategy"])
+        assert receipt["strategy"] == "cid-nl"
+        assert receipt["candidate_coverage"] == "complete_acquisition_exact_mass"
+        assert receipt["cid_nl_mass_policy"]["nl_tolerance_ppm"] == 10
         header, *values = book["XIC Results"].values
         assert {"依據", "疑點"} <= set(header)
         rows = [dict(zip(header, row, strict=True)) for row in values]
