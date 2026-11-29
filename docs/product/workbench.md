@@ -55,9 +55,10 @@ arguments, and the code and its tests own layout, views and interactions.
   published feature ID.
 - **Feature review shows one RT: the raw apex.** Its trajectory plots each
   sample's raw apex RT against injection order, the coordinate grouping joins
-  drifting rows on, beside an overlay centred on each curve's own apex. Batch
-  calibration does not flatten one compound's own drift, so the slope is
-  information. Results without injection order show only the overlay.
+  drifting rows on, beside an overlay centred on each curve's own raw apex.
+  Batch calibration does not flatten one compound's own drift, so the slope is
+  information. Results without injection order show only the overlay. An
+  empty cell read from RAW has no apex and is centred on its read position.
 - **Aligned time in offline reports replays the final frozen calibration**,
   never the bootstrap fit, so display matches grouping; display alignment
   cannot repair grouping built without the intended ISTD input.
