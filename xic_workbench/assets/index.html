@@ -481,12 +481,17 @@
             </div>
             <section id="inline-curves" hidden aria-label="feature XIC">
               <p id="inline-curve-status" role="status"></p>
-              <div id="inline-curve-review" aria-label="feature 樣本 XIC" hidden></div>
+              <div id="job-progress" class="job-progress" hidden>
+                <progress id="progress"></progress><span id="job-message"></span>
+                <button id="cancel" type="button" hidden>
+                  <svg class="icon"><use href="#i-stop" /></svg>取消載入
+                </button>
+              </div>
+              <div id="inline-curve-review" aria-label="feature 樣本 XIC"></div>
             </section>
             <details class="acquisition-panel" id="curve-settings">
               <summary class="section-heading">
-                <span><svg class="icon"><use href="#i-peak" /></svg>RAW 曲線</span>
-                <span id="sample-count" class="chip"></span>
+                <span><svg class="icon"><use href="#i-peak" /></svg>RAW 來源</span>
               </summary>
               <p id="curve-source-status" class="inline-status error"></p>
               <div class="path-line">
@@ -495,7 +500,6 @@
                   id="raw-dir"
                   type="text"
                   class="path"
-                  placeholder="看 XIC 時需要"
                   data-idle
                 /><button
                   type="button"
@@ -512,7 +516,6 @@
                   id="dll-dir"
                   type="text"
                   class="path"
-                  placeholder="看 XIC 時需要"
                   data-idle
                 /><button
                   type="button"
@@ -523,39 +526,18 @@
                   瀏覽
                 </button>
               </div>
-              <p id="targeted-curve-help" class="subtle" hidden>設定來源後，點選樣本列的「看 XIC」。</p>
-              <div id="group-curve-settings">
-                <div id="sample-list" class="sample-list"></div>
-                <div class="acquisition-actions">
-                  <details class="parameters">
-                    <summary>擷取範圍</summary>
-                    <div>
-                      <label
-                        >峰頂前後
-                        <input
-                          id="padding"
-                          type="number"
-                          min="0.0001"
-                          step="any"
-                          value="0.5"
-                          data-idle
-                        />
-                        min</label
-                      >
-                    </div>
-                  </details>
-                  <button id="cancel" type="button" hidden>
-                    <svg class="icon"><use href="#i-stop" /></svg>取消載入</button
-                  ><button id="load-curves" type="button" class="primary">
-                    <svg class="icon"><use href="#i-peak" /></svg>載入 XIC
-                  </button>
-                </div>
-                <p id="acquisition-hint" class="acquisition-hint"></p>
-                <div id="job-progress" class="job-progress" hidden>
-                  <progress id="progress"></progress
-                  ><span id="job-message"></span>
-                </div>
-              </div>
+              <label id="curve-padding" class="curve-padding"
+                >擷取範圍：峰頂前後
+                <input
+                  id="padding"
+                  type="number"
+                  min="0.0001"
+                  step="any"
+                  value="0.5"
+                  data-idle
+                />
+                min</label
+              >
             </details>
             <div id="recorded-review" aria-label="XIC Inspector 檢閱內容"></div>
             <details class="identity">

@@ -12,6 +12,8 @@ const state = {
   restoring: false,
   job: null,
   samples: new Set(),
+  viewSamples: new Set(),
+  pendingCurves: null,
   filters: {},
 };
 const fmt = (value, digits) =>
@@ -59,7 +61,7 @@ function clearReview(id) {
   $(id).replaceChildren();
   delete $(id).dataset.viewId;
 }
-async function mountReview(id, view, mode) {
+async function mountReview(id, view, mode, read = null) {
   const previous = reviewSlots.get(id);
   if (previous?.view === view && previous.handle) return true;
   clearReview(id);
@@ -72,10 +74,15 @@ async function mountReview(id, view, mode) {
       clearReview(id);
       return;
     }
+    const readable = state.item.curve_sample_ids;
+    const shown = read || state.item.saved_curve_sample_ids || [];
     slot.handle = window.XicInspector.mount($(id), payload, {
       mode,
       samples: state.page.all_samples,
       sampleIds: state.page.samples.map(sample => sample.id),
+      requestableSampleIds: readable.filter(id => !shown.includes(id)),
+      missingCurveLabels: Object.fromEntries(state.page.samples.map(({id}) =>
+        [id, !readable.includes(id) ? "無觀測座標" : read?.includes(id) ? "無可用訊號" : ""])),
       onRequestCurves: request => {
         if (reviewSlots.get(id) === slot && state.detail === slot.detail)
           requestCurves(request);
@@ -86,8 +93,9 @@ async function mountReview(id, view, mode) {
   } catch (error) {
     if (reviewSlots.get(id) !== slot || state.detail !== slot.detail) return;
     clearReview(id);
-    if (mode === "curves") curveMessage(error.message, true);
-    else status(error.message, "error");
+    if (mode !== "curves") status(error.message, "error");
+    else if (view === state.detail.view_id) curveStatus(error.message, "error");
+    else curveMessage(error.message, true);
   }
 }
 let serverPage = null;
@@ -184,25 +192,6 @@ function controls() {
   document
     .querySelectorAll(".item")
     .forEach((element) => (element.disabled = busy));
-  document
-    .querySelectorAll("#sample-list input")
-    .forEach(
-      (element) =>
-        (element.disabled = busy || element.dataset.available !== "true"),
-    );
-  $("load-curves").disabled =
-    busy || analysisBusy || !state.item || state.samples.size === 0;
-  const supported = document.querySelectorAll(
-    '#sample-list input[data-available="true"]',
-  ).length;
-  $("acquisition-hint").textContent = !state.item
-    ? ""
-    : !supported
-      ? "沒有樣本保留觀測座標，無法取得 XIC。"
-      : analysisBusy
-        ? "分析執行中；完成後才能讀取 RAW。"
-        : "";
-  $("sample-count").textContent = `${state.samples.size} / ${supported}`;
   const index = itemIndex();
   $("item-position").textContent = index < 0 ? ""
     : `${count(state.page.offset + index + 1)} / ${count(state.page.matched_count)}`;
@@ -521,9 +510,7 @@ function renderPage(page) {
   document.querySelector(".review-grid").classList.toggle("single-target", targeted && Boolean(selectedTarget) && page.matched_count === 1);
   $("target-id").replaceChildren(new Option("全部目標", ""), ...(page.target_names || []).map(name => new Option(name, name)));
   $("target-id").value = selectedTarget;
-  $("group-curve-settings").hidden = targeted;
-  $("sample-count").hidden = targeted;
-  $("targeted-curve-help").hidden = !targeted;
+  $("curve-padding").hidden = targeted;
   const selectedSample = $("target-sample").value;
   $("target-sample").replaceChildren(new Option("全部樣本", ""), ...(page.all_samples || page.samples).map(s => new Option(s.label, s.id)));
   $("target-sample").value = selectedSample;
@@ -622,13 +609,8 @@ async function selectItem(item) {
   const detail = await api("/api/detail", { item_id: item.id });
   if (revision === navigation.revision) {
     restoreDetail(detail);
-    if (state.page.source_kind !== "targeted_workbook") {
-      $("inline-curves").hidden = false;
-      const status = $("inline-curve-status");
-      if (!state.item.curve_sample_ids.length) status.textContent = "沒有觀測座標，無法取得 XIC。";
-      else if (!state.samples.size) status.textContent = "此項目沒有保存的曲線；勾選樣本後按「載入 XIC」從 RAW 讀取。";
-      else await startCurves();
-    }
+    if (state.page.source_kind !== "targeted_workbook" && state.samples.size)
+      await startCurves();
   }
 }
 function needsRaw() {
@@ -665,10 +647,11 @@ function restoreDetail(detail) {
       ),
     );
   const available = new Set(detail.item.curve_sample_ids);
-  const saved = new Set(detail.item.saved_curve_sample_ids || []);
   state.samples = targeted ? new Set(
     [...state.samples].filter((id) => available.has(id)),
-  ) : saved;
+  ) : new Set(detail.item.saved_curve_sample_ids || []);
+  state.viewSamples = new Set();
+  $("inline-curve-status").textContent = "";
   if (targeted && !state.samples.size)
     state.samples = new Set(
       state.page.samples
@@ -676,36 +659,6 @@ function restoreDetail(detail) {
         .slice(0, 2)
         .map((sample) => sample.id),
     );
-  const list = $("sample-list");
-  list.replaceChildren();
-  for (const sample of state.page.samples) {
-    const supported = available.has(sample.id);
-    const label = document.createElement("label");
-    label.className = `sample-option${supported ? "" : " unavailable"}`;
-    if (!supported) label.title = "缺少觀測座標，無法擷取";
-    const checkbox = document.createElement("input");
-    checkbox.type = "checkbox";
-    checkbox.value = sample.id;
-    checkbox.dataset.available = String(supported);
-    checkbox.checked = state.samples.has(sample.id);
-    checkbox.addEventListener("change", () => {
-      checkbox.checked
-        ? state.samples.add(sample.id)
-        : state.samples.delete(sample.id);
-      controls();
-    });
-    const text = document.createElement("span");
-    text.textContent = sample.label;
-    const noteText = !supported ? "無觀測座標"
-      : !targeted && !saved.has(sample.id) ? "讀 RAW" : "";
-    if (noteText) {
-      const note = document.createElement("small");
-      note.textContent = noteText;
-      text.append(note);
-    }
-    label.append(checkbox, text);
-    list.append(label);
-  }
   $("xic-sample").replaceChildren(...detail.item.curve_sample_ids.map(id => new Option(
     state.page.samples.find(sample => sample.id === id)?.label || id, id,
   )));
@@ -713,7 +666,10 @@ function restoreDetail(detail) {
   status("");
 }
 function showRecorded() {
-  mountReview("recorded-review", state.detail.view_id, "result");
+  const targeted = state.page.source_kind === "targeted_workbook";
+  $("inline-curves").hidden = targeted;
+  if (targeted) mountReview("recorded-review", state.detail.view_id, "result");
+  else if (!state.samples.size) mountReview("inline-curve-review", state.detail.view_id, "curves");
   $("download").href = `/reports/${state.detail.view_id}.html?download=1`;
   $("download").hidden = state.page.source_kind === "targeted_workbook";
 }
@@ -727,19 +683,19 @@ async function showCurveView(view) {
     return;
   }
   curveStatus("正在顯示所選樣本的診斷曲線…", "working");
-  $(targeted ? "xic-review" : "inline-curve-review").hidden = true;
   if (targeted) {
+    $("xic-review").hidden = true;
     $("xic-loading").hidden = false;
     $("xic-retry").hidden = true;
     $("xic-download").hidden = true;
   }
-  const mounted = await mountReview(targeted ? "xic-review" : "inline-curve-review", view.id, "curves");
+  const mounted = await mountReview(targeted ? "xic-review" : "inline-curve-review", view.id, "curves", view.samples);
   if (!mounted || state.curveView !== view) return;
   if (!targeted) {
+    state.viewSamples = new Set(view.samples);
     $("download").href = `/reports/${view.id}.html?download=1`;
     const labels = (view.unusable || []).join("、");
     curveStatus(labels ? `${labels} 在本次擷取範圍沒有可用訊號` : "");
-    $("inline-curve-review").hidden = false;
     return;
   }
   curveStatus(`${loadedLabel()} 的診斷曲線已載入`);
@@ -750,10 +706,9 @@ async function showCurveView(view) {
 }
 function curveMessage(message, retry = false, kind = retry ? "error" : "working", detail = "") {
   curveStatus(message, kind, detail);
-  if (state.page.source_kind !== "targeted_workbook") {
-    $("inline-curves").hidden = false;
-    $("inline-curve-review").hidden = true;
-  }
+  if (kind !== "working" && state.page.source_kind !== "targeted_workbook" &&
+      !reviewSlots.has("inline-curve-review"))
+    mountReview("inline-curve-review", state.detail.view_id, "curves");
   state.curveView = null;
   $("xic-loading").hidden = false;
   $("xic-review").hidden = true;
@@ -762,9 +717,6 @@ function curveMessage(message, retry = false, kind = retry ? "error" : "working"
 }
 function selectCurveSample(id) {
   state.samples = new Set([id]);
-  document.querySelectorAll("#sample-list input").forEach(input => {
-    input.checked = input.value === id;
-  });
   return startCurves();
 }
 async function openBatch() {
@@ -844,11 +796,12 @@ async function startCurves() {
     const missing = $(rawMissing ? "raw-dir" : "dll-dir");
     missing.scrollIntoView({ block: "center" });
     setTimeout(() => missing.focus({ preventScroll: true }));
-    const message = `看 XIC 需要${rawMissing ? " RAW 資料夾" : " RawFileReader DLL 資料夾"}。`;
-    $("curve-source-status").textContent = message;
-    curveStatus(message, "error");
+    $("curve-source-status").textContent =
+      `看 XIC 需要${rawMissing ? " RAW 資料夾" : " RawFileReader DLL 資料夾"}。`;
+    state.pendingCurves = state.detail;
     return;
   }
+  state.pendingCurves = null;
   $("curve-source-status").textContent = "";
   $("xic-title").textContent = targeted ? state.item.title : `XIC · m/z ${fmt(state.item.precursor_mz, 4)}`;
   $("xic-navigation").hidden = !targeted;
@@ -881,7 +834,7 @@ async function startCurves() {
   curveMessage(targeted || needsRaw() ? "正在讀取所選樣本的 RAW…"
     : "正在顯示保存的曲線…");
   clearReview("xic-review");
-  const view = state.curveView = {id: null, key};
+  const view = state.curveView = {id: null, key, samples: request.sample_ids};
   const detail = state.detail;
   try {
     const job = await api("/api/curves", request);
@@ -916,7 +869,7 @@ function updateProgress(job) {
     progress.value = job.completed;
   } else progress.removeAttribute("value");
   $("job-message").textContent =
-    `${job.phase}${job.total ? ` · ${job.completed}/${job.total}` : ""} · ${job.message}`;
+    `${job.phase}${job.total ? ` · ${job.completed}/${job.total}` : ""}`;
   curveStatus(job.message, job.status === "failed" ? "error" : "working");
 }
 async function pollJob(jobId, view) {
@@ -948,8 +901,21 @@ function curveSequence() {
   return state.curveSequence?.length ? state.curveSequence : state.item?.curve_sample_ids || [];
 }
 function requestCurves({item_id, sample_id, opener, sample_ids, notes}) {
-  if (item_id !== state.item?.id ||
-      !state.item.curve_sample_ids.includes(sample_id)) return;
+  if (item_id !== state.item?.id) return;
+  if (state.page.source_kind !== "targeted_workbook") {
+    action(() => {
+      const loading = state.curveView && !state.curveView.id;
+      const shown = state.viewSamples.size ? state.viewSamples
+        : state.item.saved_curve_sample_ids || [];
+      state.samples = new Set([
+        ...(loading ? state.samples : shown),
+        ...sample_ids.filter(id => state.item.curve_sample_ids.includes(id)),
+      ]);
+      return startCurves();
+    });
+    return;
+  }
+  if (!state.item.curve_sample_ids.includes(sample_id)) return;
   state.curveSequence = (sample_ids || []).filter(id => state.item.curve_sample_ids.includes(id));
   state.curveNotes = notes || {};
   state.curveOpener = opener;
@@ -1019,9 +985,15 @@ $("item-previous").addEventListener("click", () =>
   action(() => stepItem(-1), "正在開啟上一筆…"));
 $("item-next").addEventListener("click", () =>
   action(() => stepItem(1), "正在開啟下一筆…"));
-$("load-curves").addEventListener("click", () =>
-  action(startCurves, "正在準備所選樣本 XIC…"),
-);
+$("padding").addEventListener("change", () => {
+  if (state.page?.source_kind !== "targeted_workbook" && state.item && needsRaw())
+    action(startCurves);
+});
+for (const id of ["raw-dir", "dll-dir"])
+  $(id).addEventListener("change", () => {
+    if (state.pendingCurves && state.pendingCurves === state.detail && rawSourceSet())
+      action(startCurves);
+  });
 async function cancelCurves() {
   const jobId = state.job?.id;
   if (!jobId) return;

@@ -54,7 +54,7 @@ def _control(root, name):
     return root.locator(f'[data-inspector-id="{name}"]')
 
 
-def _sample_sidebar_payload():
+def _sample_table_payload():
     groups = ("Benign", "Normal", "Tumor", "QC")
     samples, curves, rows = [], [], []
     for index in range(8):
@@ -89,6 +89,7 @@ def _sample_sidebar_payload():
             }
         )
     missing = {"id": "without-curve", "label": "missing_sample", "group": "Tumor"}
+    rows.append({"sample_id": missing["id"], "quantitative_value": None})
     return {
         "samples": samples,
         "items": [
@@ -108,7 +109,7 @@ def test_workbench_curve_plot_uses_saved_aligned_coordinates_and_labels_raw_fall
     review_page,
 ):
     page = review_page
-    payload, catalog = _sample_sidebar_payload()
+    payload, catalog = _sample_table_payload()
     payload["summary"] = {"sample_rt_calibration": {"schema": "sample_rt_calibration"}}
     for index, curve in enumerate(payload["items"][0]["curves"]):
         shift = index + 10 if index < 7 else 0
@@ -398,26 +399,35 @@ def test_inspector_reads_injection_order_from_final_calibration_summary(review_p
 
 
 @pytest.mark.parametrize("theme", ["light", "dark"])
-def test_curve_sidebar_groups_are_additive_and_collapse_does_not_hide_curves(
+def test_sample_table_groups_are_additive_and_collapse_does_not_hide_curves(
     review_page, theme
 ):
     from itertools import combinations
 
     page = review_page
-    payload, catalog = _sample_sidebar_payload()
+    payload, catalog = _sample_table_payload()
     page.set_content('<div id="host"></div>')
     page.evaluate("theme=>document.documentElement.dataset.theme=theme", theme)
     _load_view_assets(page)
     page.evaluate(
         """({payload,catalog})=>XicInspector.mount(
         document.getElementById('host'),payload,{mode:'curves',samples:catalog})""",
-        {"payload": payload, "catalog": catalog},
+        {
+            "payload": payload,
+            "catalog": [
+                catalog[-1],
+                *catalog[:-1],
+                {"id": "elsewhere", "label": "other_batch_sample"},
+            ],
+        },
     )
     root = page.locator("#host")
     lines = _control(root, "svg-raw").locator("polyline[data-sample-id]")
     expect(lines).to_have_count(8)
+    everything = root.get_by_role("checkbox", name="在圖中顯示全部樣本", exact=True)
     for pair in combinations(("Benign", "Normal", "Tumor", "QC"), 2):
-        root.get_by_role("button", name="全部隱藏", exact=True).click()
+        everything.check()
+        everything.uncheck()
         for group in pair:
             root.get_by_role("checkbox", name=f"顯示 {group} 整組", exact=True).check()
         expect(lines).to_have_count(4)
@@ -428,7 +438,8 @@ def test_curve_sidebar_groups_are_additive_and_collapse_does_not_hide_curves(
             for sample in catalog
             if sample.get("group") in pair and sample["id"] != "without-curve"
         }
-    root.get_by_role("button", name="全部顯示", exact=True).click()
+    expect(everything).to_have_js_property("indeterminate", True)
+    everything.check()
     root.get_by_role("button", name="收合 Benign 組別", exact=True).click()
     expect(lines).to_have_count(8)
     root.get_by_role("checkbox", name="顯示 Benign 整組", exact=True).uncheck()
@@ -454,7 +465,17 @@ def test_curve_sidebar_groups_are_additive_and_collapse_does_not_hide_curves(
     root.get_by_role("checkbox", name="顯示 Benign 整組", exact=True).check()
     expect(lines).to_have_count(8)
     root.get_by_role("searchbox", name="搜尋樣本名稱").fill("")
-    expect(root.locator(".curve-sample-row")).to_have_count(9)
+    rows = root.locator(".curve-sample-row")
+    expect(rows).to_have_count(9)
+    expect(rows.filter(has_text="filename_3_QC3")).to_contain_text("1.300e+1")
+    expect(rows.filter(has_text="filename_4_QC4")).to_contain_text("1.400e+1")
+    assert rows.evaluate_all("rows=>rows.map(row=>row.dataset.sampleId)")[:3] == [
+        "sample-4",
+        "sample-5",
+        "without-curve",
+    ]
+    expect(rows.filter(has_text="missing_sample")).to_contain_text("空值")
+    expect(rows.filter(has_text="missing_sample")).to_contain_text("無曲線")
     assert (
         page.evaluate(
             "() => document.querySelector('#host').querySelectorAll('polyline').length"
@@ -463,9 +484,9 @@ def test_curve_sidebar_groups_are_additive_and_collapse_does_not_hide_curves(
     )
 
 
-def test_curve_sidebar_focus_names_and_colours_stay_bound_to_each_sample(review_page):
+def test_sample_table_focus_names_and_colours_stay_bound_to_each_sample(review_page):
     page = review_page
-    payload, catalog = _sample_sidebar_payload()
+    payload, catalog = _sample_table_payload()
     page.set_content('<div id="host"></div><div id="narrow"></div>')
     _load_view_assets(page)
     page.evaluate(
@@ -502,9 +523,7 @@ def test_curve_sidebar_focus_names_and_colours_stay_bound_to_each_sample(review_
     expect(root.get_by_role("button", name="解除聚焦", exact=True)).to_be_visible()
     root.get_by_role("button", name="解除聚焦", exact=True).click()
     expect(_control(root, "svg-raw").locator("polyline")).to_have_count(8)
-    name = row.locator(".curve-sample-name")
-    assert name.evaluate("name=>getComputedStyle(name).whiteSpace") == "nowrap"
-    expect(row.locator(".curve-name-tail")).to_contain_text("QC3")
+    expect(row.locator(".curve-sample-name")).to_have_text(catalog[3]["label"])
     button.focus()
     expect(root.get_by_role("tooltip")).to_contain_text(catalog[3]["label"])
     fourth = _control(root, "svg-raw").locator('polyline[data-sample-id="sample-4"]')
@@ -567,7 +586,7 @@ def test_curve_sidebar_focus_names_and_colours_stay_bound_to_each_sample(review_
 
 def test_enlarged_curves_pin_and_unpin_samples_without_hiding_other_curves(review_page):
     page = review_page
-    payload, catalog = _sample_sidebar_payload()
+    payload, catalog = _sample_table_payload()
     page.set_content('<div id="host"></div>')
     _load_view_assets(page)
     page.evaluate(
@@ -601,11 +620,11 @@ def test_enlarged_curves_pin_and_unpin_samples_without_hiding_other_curves(revie
     ).to_have_attribute("aria-pressed", "false")
 
 
-def test_curve_sidebar_bounds_many_samples_without_squeezing_the_plot(review_page):
+def test_sample_table_bounds_many_samples_below_a_full_width_plot(review_page):
     from copy import deepcopy
 
     page = review_page
-    payload, _ = _sample_sidebar_payload()
+    payload, _ = _sample_table_payload()
     prototype = payload["items"][0]["curves"]
     payload["samples"] = [
         {
@@ -634,15 +653,14 @@ def test_curve_sidebar_bounds_many_samples_without_squeezing_the_plot(review_pag
             return Math.abs(width-plot.clientWidth)<1;
         }""")
         assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
-        sidebar = root.locator(".curve-sidebar").bounding_box()
         chart = root.locator(".curve-main").bounding_box()
-        if width > 1000:
-            assert sidebar["width"] <= 240
-            assert chart["width"] > sidebar["width"] * 2
-        else:
-            assert chart["y"] >= sidebar["y"] + sidebar["height"]
         sample_list = root.locator(".curve-sample-list")
+        table = sample_list.bounding_box()
+        assert abs(chart["width"] - root.bounding_box()["width"]) < 1
+        assert table["y"] >= chart["y"] + chart["height"]
+        assert table["height"] <= 420
         assert sample_list.evaluate("node=>node.scrollHeight>node.clientHeight")
+        assert sample_list.evaluate("node=>node.scrollWidth<=node.clientWidth")
         sample_list.evaluate("node=>node.scrollTop=node.scrollHeight")
         expect(
             root.get_by_role("checkbox", name="顯示 Benign 整組", exact=True)
