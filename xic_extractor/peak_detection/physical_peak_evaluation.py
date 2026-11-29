@@ -62,6 +62,7 @@ from xic_extractor.peak_detection.signal_quality import (
 _BACKFILL_POLICIES = frozenset(
     {PHYSICAL_PEAK_BACKFILL_POLICY, PHYSICAL_PEAK_UNLOCATED_BACKFILL_POLICY}
 )
+_LOCATED_BACKFILL_MIN_ISOLATED_SCANS = 1
 
 
 def prepare_physical_signal(
@@ -737,6 +738,11 @@ def _physical_segment_support_failure(
     left, right, apex = (selected.start_index, selected.end_index, selected.apex_index)
     signal = np.asarray(prepared.positive_signal[left:right], dtype=float)
     apex_offset = apex - left
+    if (
+        selection_policy_version == PHYSICAL_PEAK_BACKFILL_POLICY
+        and _apex_in_isolated_reported_run(prepared.raw, selected)
+    ):
+        return ""
     if failure := _original_top_support_failure(original, signal, apex_offset):
         return failure
     prominence = local_apex_prominence(signal, apex_offset)
@@ -753,6 +759,43 @@ def _physical_segment_support_failure(
             else "insufficient_local_peak_contrast"
         )
     return ""
+
+
+def _apex_in_isolated_reported_run(raw: object, selected: PhysicalSegment) -> bool:
+    """A located revisit accepts reported scans that stand alone.
+
+    The instrument reports a scan only above its own threshold, so reported
+    scans standing between unreported ones at the predicted position are
+    signal, even when they are too few to have a top, continuity or contrast
+    of their own. A single unreported scan inside the run does not end it;
+    two on each side do, and the segment must hold the whole run.
+    """
+    trace = np.asarray(raw, dtype=float)
+    first = last = selected.apex_index
+    if trace[first] <= 0.0:
+        return False
+    while True:
+        if first >= 1 and trace[first - 1] > 0.0:
+            first -= 1
+        elif first >= 2 and trace[first - 2] > 0.0:
+            first -= 2
+        else:
+            break
+    while True:
+        if last + 1 < len(trace) and trace[last + 1] > 0.0:
+            last += 1
+        elif last + 2 < len(trace) and trace[last + 2] > 0.0:
+            last += 2
+        else:
+            break
+    return (
+        int(np.count_nonzero(trace[first : last + 1]))
+        >= _LOCATED_BACKFILL_MIN_ISOLATED_SCANS
+        and first >= 2
+        and last + 2 < len(trace)
+        and selected.start_index <= first
+        and last < selected.end_index
+    )
 
 
 def _original_top_support_failure(

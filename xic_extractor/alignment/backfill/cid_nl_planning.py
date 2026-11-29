@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from statistics import median
 from typing import TYPE_CHECKING, Literal
 
 from xic_extractor.alignment.backfill.cid_nl_evidence import (
@@ -13,7 +14,11 @@ from xic_extractor.alignment.backfill.conservative import (
     plan_conservative_backfill_targets,
 )
 from xic_extractor.alignment.band_grouping import group_peak_bands
-from xic_extractor.alignment.band_rt_location import BackfillPeakLocation, BandRtLocator
+from xic_extractor.alignment.band_rt_location import (
+    MIN_APEX_TOLERANCE_SEC,
+    BackfillPeakLocation,
+    BandRtLocator,
+)
 from xic_extractor.alignment.cell_observation.group_context import (
     select_cid_nl_group_backfill_subject,
 )
@@ -108,22 +113,19 @@ def plan_grouped_cid_nl_backfills(
                     }
                 ),
             )
-            locator = BandRtLocator(
-                tuple(
-                    (owner.sample_stem, owner.peak.rt_apex_min)
-                    for owner in group.owners
-                )
+            reference_samples = frozenset(
+                owner.sample_stem
+                for owner in group.owners
+                if has_cid_nl_activation_support(owner)
             )
-            locations = locator.backfill_locations(
+            drift_offsets = _group_drift_offsets(group, rt_frame)
+            locations = _band_locator(group).backfill_locations(
                 tuple(samples[sample_id].raw_stem for sample_id in sorted(target_ids)),
-                reference_samples=frozenset(
-                    owner.sample_stem
-                    for owner in group.owners
-                    if has_cid_nl_activation_support(owner)
-                ),
+                reference_samples=reference_samples,
                 rt_frame=rt_frame,
                 backfill_half_window_min=backfill_half_window_min,
-                drift_offsets=_group_drift_offsets(group, rt_frame),
+                drift_offsets=drift_offsets,
+                compare_coordinates=True,
             )
             questions.extend(
                 CidNlBackfillQuestion(
@@ -175,6 +177,27 @@ def plan_subject_cid_nl_backfills(
             groups, sample_population=sample_population
         )
         for sample_id in sorted(target_ids)
+    )
+
+
+def _band_locator(group: CrossSamplePeakGroupHypothesis) -> BandRtLocator:
+    """Member apices, with the apex tolerance floored at the band's peak half-width."""
+    apices = tuple(
+        (owner.sample_stem, owner.peak.rt_apex_min) for owner in group.owners
+    )
+    half_widths_sec = [
+        (integration.rt_right_min - integration.rt_left_min) * 30.0
+        for owner in group.owners
+        if (integration := owner.peak.integration) is not None
+    ]
+    return BandRtLocator(
+        apices,
+        raw_trajectory=group.inference_basis is not None
+        and group.inference_basis.raw_trajectory,
+        tolerance_floor_sec=max(MIN_APEX_TOLERANCE_SEC, median(half_widths_sec))
+        if half_widths_sec
+        else MIN_APEX_TOLERANCE_SEC,
+        require_fitted_location=True,
     )
 
 

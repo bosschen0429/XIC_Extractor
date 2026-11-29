@@ -2,12 +2,16 @@
 
 from dataclasses import replace
 
+import pytest
+
 from tests.membership_fixtures import cid_nl_owner
 from xic_extractor.alignment.band_grouping import band_shift_rows, group_peak_bands
 from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.alignment.peak_band_linking import (
     MAX_BOOTSTRAP_RT_STEP_MIN,
+    LinkedPeakBand,
     competing_band_members,
+    join_bands_on_one_raw_trajectory,
     link_peak_bands,
     link_with_band_drift,
 )
@@ -321,3 +325,155 @@ def test_final_rows_unite_seeds_that_one_fit_explains_but_vote_rows_do_not():
     (row,) = group_peak_bands(owners, config=AlignmentConfig(), rt_frame=frame)
     assert row.owners == owners
     assert band_shift_rows(owners, config=AlignmentConfig(), rt_frame=frame) == ()
+
+
+def test_final_rows_join_fragments_on_one_raw_trajectory_across_a_long_gap():
+    """One steep band interrupted for longer than a link reaches is one row.
+
+    The parallel band beside it shares its injections and stays its own row.
+    """
+
+    def band(name, positions, offset):
+        return tuple(
+            cid_nl_owner(f"S{i}", name, apex_rt=20.0 + offset + 0.09 * i)
+            for i in positions
+        )
+
+    early, late = band("early", range(12), 0.0), band("late", (20, 21, 22), 0.0)
+    parallel = band("parallel", range(0, 40, 2), 1.5)
+    frame = SampleRtFrame(injections=InjectionSequence({f"S{i}": i for i in range(40)}))
+    owners = early + late + parallel
+    for population in (owners, tuple(reversed(owners))):
+        groups = group_peak_bands(population, config=AlignmentConfig(), rt_frame=frame)
+        assert {frozenset(group.owner_ids) for group in groups} == {
+            frozenset(owner.owner_id for owner in early + late),
+            frozenset(owner.owner_id for owner in parallel),
+        }
+
+
+def test_a_raw_trajectory_reaches_no_further_than_the_fragment_spans():
+    lead = tuple(
+        cid_nl_owner(f"S{i}", "lead", apex_rt=20.0 + 0.09 * i) for i in range(6)
+    )
+    injections = InjectionSequence({f"S{i}": i for i in range(30)})
+
+    def joined(positions, offset=0.0):
+        fragment = tuple(
+            cid_nl_owner(f"S{i}", "fragment", apex_rt=20.0 + offset + 0.09 * i)
+            for i in positions
+        )
+        bands = join_bands_on_one_raw_trajectory(
+            (LinkedPeakBand(lead), LinkedPeakBand(fragment)),
+            injections=injections,
+            has_direct_support=lambda owner: True,
+        )
+        return len(bands) == 1
+
+    assert joined((9, 10))
+    assert not joined((15, 16))
+    assert not joined((9, 10), offset=0.25)
+    assert not joined((5, 10))
+
+
+def _raw_fragment(name, orders, rt, mz=500.0):
+    return tuple(
+        cid_nl_owner(f"S{i}", name, apex_rt=rt(i), precursor_mz=mz) for i in orders
+    )
+
+
+@pytest.mark.parametrize("offset,expected_sizes", [(0, [28]), (-0.6, [3, 25])])
+def test_raw_fragment_slope_uses_the_acquisition_ordinals(offset, expected_sizes):
+    orders = {f"S{i}": i + (10 if i >= 25 else 0) for i in range(47)}
+
+    def line(i):
+        return 20.0 + 0.06 * orders[f"S{i}"]
+
+    lead = _raw_fragment("lead", range(25), line)
+    tail = _raw_fragment("tail", (34, 35, 36), lambda i: line(i) + offset)
+    rows = group_peak_bands(
+        lead + tail,
+        config=AlignmentConfig(),
+        rt_frame=SampleRtFrame(injections=InjectionSequence(orders)),
+    )
+    assert sorted(len(row.owners) for row in rows) == expected_sizes
+
+
+def test_absorbing_two_raw_fragments_preserves_the_whole_band_mass_span():
+    mid = _raw_fragment("mid", range(12, 37), lambda i: 20.0)
+    low = _raw_fragment("low", range(3), lambda i: 20.0, 499.996)
+    high = _raw_fragment("high", (47, 48, 49), lambda i: 20.0, 500.004)
+    frame = SampleRtFrame(injections=InjectionSequence({f"S{i}": i for i in range(50)}))
+    owners = low + mid + high
+    partitions = []
+    renamed = tuple(
+        replace(o, hypothesis=replace(o.hypothesis, hypothesis_id=f"renamed-{i}"))
+        for i, o in enumerate(reversed(owners))
+    )
+    for population in (owners, renamed):
+        rows = group_peak_bands(population, config=AlignmentConfig(), rt_frame=frame)
+        partitions.append(
+            {
+                frozenset(
+                    (o.sample_stem, o.peak.mz, o.peak.rt_apex_min) for o in row.owners
+                )
+                for row in rows
+            }
+        )
+        assert sorted(len(row.owners) for row in rows) == [3, 28]
+        for row in rows:
+            mzs = [owner.peak.mz for owner in row.owners]
+            assert max(mzs) <= min(mzs) * (1 + 10e-6)
+    assert partitions[0] == partitions[1]
+
+
+def test_an_occupied_parallel_line_still_explains_the_short_fragment():
+    lead = _raw_fragment("lead", range(25), lambda i: 20.0)
+    parallel = _raw_fragment("parallel", range(43), lambda i: 20.16)
+    short = _raw_fragment("short", (34, 35, 36), lambda i: 20.15)
+    frame = SampleRtFrame(injections=InjectionSequence({f"S{i}": i for i in range(43)}))
+    rows = group_peak_bands(
+        lead + parallel + short, config=AlignmentConfig(), rt_frame=frame
+    )
+    assert {frozenset(row.owner_ids) for row in rows} == {
+        frozenset(o.owner_id for o in part) for part in (lead, parallel, short)
+    }
+    (small,) = (row for row in rows if len(row.owners) == 3)
+    assert {k for k, _ in small.member_risks} == set(small.owner_ids)
+
+
+def test_raw_join_with_missing_sample_shift_compares_competitors_in_raw_rt():
+    orders = {f"S{i}": i for i in range(42)}
+    lead = _raw_fragment("lead", range(25), lambda i: 20 + 0.06 * i)
+    short = _raw_fragment("short", (34, 35, 36), lambda i: 20 + 0.06 * i)
+    rival = _raw_fragment("rival", (35,), lambda i: 20 + 0.06 * i + 0.14)
+    early_rival = _raw_fragment("other", (10,), lambda i: 22.9)
+    frame = SampleRtFrame(injections=InjectionSequence(orders)).with_sample_calibration(
+        BatchRtCalibration(
+            policy=RtCalibrationPolicy(),
+            knots=(),
+            samples={
+                s: SampleRtCalibration(s, "calibrated", ((2.0, 2.0), (40.0, 40.0)))
+                for s in orders
+            },
+        ),
+        RtDriftModel(
+            anchors=(DriftAnchor("anchor", 20.7, 0, dict.fromkeys(orders, 0.0)),),
+            sample_shift_min={
+                o.sample_stem: 0.06 * orders[o.sample_stem] for o in lead
+            },
+        ),
+    )
+    rows = group_peak_bands(
+        lead + short + rival + early_rival, config=AlignmentConfig(), rt_frame=frame
+    )
+    (joined,) = (g for g in rows if len(g.owners) == 28)
+    assert set(joined.owner_ids) == {o.owner_id for o in lead + short}
+    assert joined.drift_reference is None
+    assert joined.inference_basis.raw_trajectory
+    risk = dict(joined.member_risks)[short[1].owner_id]
+    assert risk.rt_basis == "raw_trajectory"
+    assert (
+        rival[0].peak.sample_key,
+        500.0,
+        rival[0].peak.rt_apex_min,
+    ) in risk.alternative_partition[0]

@@ -1545,7 +1545,7 @@ def test_formal_targeted_backfill_uses_confirmed_peers_and_paired_istd(
         build_targeted_application_request(
             config,
             [analyte, istd],
-            injection_order={"SampleA": 1, "SampleB": 2, "SampleC": 3},
+            injection_order={"SampleA": 1, "SampleB": 2, "SampleC": 12},
             excel_output_path=workbook_path,
         )
     )

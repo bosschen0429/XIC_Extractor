@@ -506,7 +506,7 @@ def _build_production_composition_inputs(
                 group.group_hypothesis_id,
                 sample_result.job.sample.sample_name,
                 sample_result.job.method_subject.method_subject_id,
-            ): (sample_result.job.sample, backfill.assessment)
+            ): (sample_result.job.sample, backfill.assessment, backfill.localization)
             for subject in subject_workset
             for sample_result in results_by_subject.get(subject.method_subject_id, ())
             if sample_result.backfill_attempts
