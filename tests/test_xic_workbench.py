@@ -247,22 +247,6 @@ def test_review_overview_does_not_retain_decoded_cells_for_the_population(
     assert overview["complete_count"] == 1
     assert overview["unresolved_count"] == 1
     assert overview["archive_count"] == 1
-    assert [sample["numeric_count"] for sample in overview["samples"]] == [3] + [1] * 31
-
-
-def test_review_overview_lists_samples_in_injection_order(tmp_path):
-    from xic_extractor.alignment_explanation import reader as alignment_explanation
-    from xic_inspector.sources.untargeted_overview import review_overview
-
-    report, _ = create_review_batch(tmp_path, sample_count=4)
-    with sqlite3.connect(report) as db:
-        db.executemany(
-            "UPDATE samples SET injection_order=? WHERE sample_key=?",
-            [(2, "S1"), (1, "S3"), (None, "S2"), (None, "S4")],
-        )
-    summary = alignment_explanation.read_alignment_explanation(report)
-    overview = review_overview(report, summary)
-    assert [s["id"] for s in overview["samples"]] == ["S3", "S1", "S2", "S4"]
 
 
 def test_review_overview_separates_matrix_priority_and_internal_evidence(tmp_path):
@@ -279,7 +263,6 @@ def test_review_overview_separates_matrix_priority_and_internal_evidence(tmp_pat
             overview["archive_count"],
             overview["candidate_count"],
         ) == (3, 1, 1, 1, 1)
-        assert [s["numeric_count"] for s in overview["samples"]] == [3, 1]
         assert [i["group_id"] for i in page["items"]] == [
             "a-complete",
             "b-missing",
@@ -374,7 +357,6 @@ def test_review_follows_the_latest_curation_unless_one_is_opened(tmp_path):
             overview["complete_count"],
             overview["archive_count"],
             overview["curation_removed_count"],
-            [s["numeric_count"] for s in overview["samples"]],
         )
 
     def removed(workspace):
@@ -386,14 +368,14 @@ def test_review_follows_the_latest_curation_unless_one_is_opened(tmp_path):
         page = workspace.open(str(tmp_path))
         assert page["curation"]["name"] == newer.name
         assert page["result_artifact"]["path"] == str(newer / "analysis_matrix.tsv")
-        assert counts(page) == (2, 0, 1, 1, 1, [2, 1])
+        assert counts(page) == (2, 0, 1, 1, 1)
         assert [i["group_id"] for i in page["items"]] == ["a-complete", "b-missing"]
         assert removed(workspace) == [("z-priority", "b-missing 的 13C 同位素")]
 
         page = workspace.open(str(older))
         assert page["source"] == str(report)
         assert page["curation"]["name"] == older.name
-        assert counts(page) == (2, 1, 1, 1, 1, [2, 1])
+        assert counts(page) == (2, 1, 1, 1, 1)
         assert [i["group_id"] for i in page["items"]] == ["a-complete", "z-priority"]
         page = workspace.query({"review_scope": "matrix", "offset": 1, "limit": 1})
         assert page["curation"]["name"] == older.name

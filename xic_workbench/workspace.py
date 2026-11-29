@@ -89,6 +89,8 @@ class ReviewWorkspace:
         self._page: PreparedReport | None = None
         self._curation: PublishedCuration | None = None
         self._preview: dict[str, Removal] | None = None
+        self._previews: dict[Path, dict[str, Removal]] = {}
+        """The last preview each result followed, reused when it is reopened."""
         self._cause = ""
         self._result_artifact: dict[str, str] | None = None
         self._curves: ReviewCurves | None = None
@@ -187,7 +189,8 @@ class ReviewWorkspace:
                 and self._report.parent.resolve() == source
             )
             if follows:
-                self._preview = removals(
+                assert self._report is not None
+                self._preview = self._previews[self._report] = removals(
                     evaluation.tables[DECISIONS_NAME].rows, evaluation.summary
                 )
         return {**evaluation.preview, "review_follows": follows}
@@ -206,6 +209,8 @@ class ReviewWorkspace:
             curation = read_published_curation(folder) if folder else None
         with self._lock:
             self._require_open()
+            preview = None if curation else self._previews.get(path)
+            removed = curation.removed if curation else preview or {}
 
             def first_page(summary: dict[str, Any]) -> SelectionRequest:
                 sample_ids = tuple(
@@ -220,9 +225,7 @@ class ReviewWorkspace:
                     review_scope="matrix"
                     if path.suffix.lower() == ".sqlite"
                     else "all",
-                    curation_removed_ids=tuple(sorted(curation.removed))
-                    if curation
-                    else (),
+                    curation_removed_ids=tuple(sorted(removed)),
                 )
 
             try:
@@ -238,7 +241,7 @@ class ReviewWorkspace:
                     f"無法讀取這份結果（舊版本或已損壞）；請重新執行 {rerun}。"
                 ) from cause
             if page.payload["selection"].get("review_scope") != "matrix":
-                curation = None
+                curation = preview = None
             if isinstance(page.source, TargetedWorkbookLocator):
                 artifact = self.analysis.register_artifact(
                     page.source.workbook_path, sha256=page.source.workbook_sha256
@@ -254,7 +257,7 @@ class ReviewWorkspace:
                 artifact = None
             self._result_artifact = artifact
             self._report, self._page, self._curation = path, page, curation
-            self._preview, self._cause = None, ""
+            self._preview, self._cause = preview, ""
             self._targeted_raws = {}
             self._replace_job()
             self._detail, self._curves = None, None

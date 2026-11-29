@@ -473,70 +473,6 @@ function renderTargetedOverview(summary) {
   quantities.append(values);
   host.append(quantities);
 }
-function coverageChart(summary) {
-  const figure = node("figure", undefined, "overview-coverage");
-  const caption = node("figcaption", "有定量值的 feature");
-  const plot = node("div", undefined, "coverage-plot");
-  const bars = node("div", undefined, "coverage-bars");
-  bars.setAttribute("role", "list");
-  bars.setAttribute("aria-label", "有定量值的 feature");
-  const tip = node("div", undefined, "coverage-tip");
-  tip.hidden = true;
-  tip.setAttribute("role", "tooltip");
-  tip.id = "coverage-tip";
-  const total = summary.matrix_count;
-  const show = (bar) => {
-    tip.replaceChildren(node("strong", bar.dataset.label), node("span", bar.dataset.value));
-    tip.hidden = false;
-    const left = bar.offsetLeft + bar.offsetWidth / 2 - tip.offsetWidth / 2;
-    tip.style.left = `${Math.max(0, Math.min(left, plot.clientWidth - tip.offsetWidth))}px`;
-    tip.style.top = `${bar.offsetTop - tip.offsetHeight - 6}px`;
-    bars.querySelectorAll(".is-active").forEach((other) => other.classList.remove("is-active"));
-    bar.classList.add("is-active");
-  };
-  const hide = () => {
-    tip.hidden = true;
-    bars.querySelectorAll(".is-active").forEach((bar) => bar.classList.remove("is-active"));
-  };
-  summary.samples.forEach((sample, index) => {
-    const bar = node("span", undefined, "coverage-bar");
-    const value = `${count(sample.numeric_count)} / ${count(total)}`;
-    bar.setAttribute("role", "listitem");
-    bar.setAttribute("aria-label", `${sample.label} ${value}`);
-    bar.setAttribute("aria-describedby", tip.id);
-    bar.tabIndex = index ? -1 : 0;
-    bar.dataset.label = sample.label;
-    bar.dataset.value = value;
-    bar.style.setProperty("--share", total ? sample.numeric_count / total : 0);
-    bars.append(bar);
-  });
-  bars.addEventListener("pointerover", (event) => {
-    const bar = event.target.closest(".coverage-bar");
-    if (bar) show(bar);
-  });
-  bars.addEventListener("pointerleave", () => {
-    if (!bars.contains(document.activeElement)) hide();
-  });
-  bars.addEventListener("focusin", (event) => show(event.target));
-  bars.addEventListener("focusout", (event) => {
-    if (!bars.contains(event.relatedTarget)) hide();
-  });
-  bars.addEventListener("keydown", (event) => {
-    const all = [...bars.children], at = all.indexOf(document.activeElement);
-    const next = {ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: all.length - 1}[event.key];
-    if (next === undefined || at < 0) return;
-    event.preventDefault();
-    const target = all[Math.max(0, Math.min(all.length - 1, next))];
-    all[at].tabIndex = -1;
-    target.tabIndex = 0;
-    target.focus();
-  });
-  const axis = node("span", count(total), "coverage-axis");
-  axis.setAttribute("aria-hidden", "true");
-  plot.append(axis, bars, tip);
-  figure.append(caption, plot);
-  return figure;
-}
 function renderUntargetedOverview(summary, causes = []) {
   const host = $("targeted-overview");
   host.replaceChildren();
@@ -561,11 +497,12 @@ function renderUntargetedOverview(summary, causes = []) {
   openScope(preview ? "瀏覽整理後 feature" : "瀏覽矩陣 feature", "matrix", actions, "primary");
   heading.append(actions);
   const metrics = node("div", undefined, "overview-metrics");
-  const complete = node("div"); complete.append(node("strong", count(summary.complete_count)), node("span", "全部樣本都有值")); metrics.append(complete);
+  const share = (n) => `${count(n)} / ${count(summary.matrix_count)}`;
+  const complete = node("div"); complete.append(node("strong", share(summary.complete_count)), node("span", "全部樣本都有值")); metrics.append(complete);
   if (summary.unresolved_count) {
     const unresolved = node("button", undefined, "overview-metric-link"); unresolved.type = "button"; unresolved.dataset.idle = "";
     unresolved.title = "多峰無法判定，矩陣留空";
-    unresolved.append(node("strong", count(summary.unresolved_count)), node("span", "部分樣本多峰留空"));
+    unresolved.append(node("strong", share(summary.unresolved_count)), node("span", "部分樣本多峰留空"));
     unresolved.addEventListener("click", () => action(async () => {
       navigation.push(); $("query-form").reset(); await query(0, {review_scope: "unresolved"});
     }));
@@ -573,7 +510,6 @@ function renderUntargetedOverview(summary, causes = []) {
   }
   lead.append(heading, metrics);
   host.append(lead);
-  host.append(coverageChart(summary));
   const more = node("details", undefined, "overview-more"); more.append(node("summary", "未進入矩陣的紀錄"));
   const archived = node("div", undefined, "overview-actions");
   openScope(`${count(summary.archive_count)} 個未採用`, "archive", archived);
@@ -828,7 +764,8 @@ async function loadBatch() {
   $("query-form").reset();
   state.filters = {};
   state.samples = new Set();
-  state.awaitingPreview = page.overview?.kind === "untargeted" && page.curatable && !page.curation;
+  state.awaitingPreview = page.overview?.kind === "untargeted" && page.curatable &&
+    !page.curation && !page.curation_preview;
   renderPage(page);
   showSourceForm(false);
   if (page.overview) showTargetedOverview();

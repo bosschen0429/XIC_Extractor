@@ -80,10 +80,10 @@ function renderSources(list, detection, error) {
   else if (detection) {
     const source = detection.sample_source;
     const samples = item(
-      source ? "ok" : "todo",
+      source ? "ok" : "info",
       "樣本資料",
       !source
-        ? "找不到本次分析的樣本資訊"
+        ? "未找到；有效值比例篩選無法使用"
         : {
             file: `選擇的檔案 ${pathTail(source.label)}`,
             run: `${source.label}（${detection.sample_count} 個樣本，${detection.study_sample_count} 個未排除研究樣本）`,

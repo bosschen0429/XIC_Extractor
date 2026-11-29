@@ -80,21 +80,16 @@ class ReviewQuery:
         return json.dumps([self._samples[sid] for sid in scope if sid in self._samples])
 
     def overview(self, removed: Sequence[str] = ()) -> dict[str, Any]:
-        """Counts of the published rows by destination and of their values.
-
-        Samples follow injection order; those without one keep sample order.
-        """
-        parameters = {"removed": json.dumps(list(removed))}
-        rows = f"WITH {_SCOPED} "
+        """Counts of the published rows by destination and of their values."""
         matrix, unresolved, complete, archive, curation_removed = self._db.execute(
-            rows + "SELECT COUNT(*) FILTER (WHERE destination = 'matrix'),"
+            f"WITH {_SCOPED} SELECT COUNT(*) FILTER (WHERE destination = 'matrix'),"
             "COUNT(*) FILTER (WHERE destination = 'matrix' AND unresolved_count > 0),"
             "COUNT(*) FILTER (WHERE destination = 'matrix' "
             "AND numeric_count = (SELECT COUNT(*) FROM samples)),"
             "COUNT(*) FILTER (WHERE destination = 'archive'),"
             "COUNT(*) FILTER (WHERE destination = 'curation_removed') "
             "FROM scoped WHERE kind = 'row'",
-            parameters,
+            {"removed": json.dumps(list(removed))},
         ).fetchone()
         return {
             "kind": "untargeted",
@@ -103,18 +98,6 @@ class ReviewQuery:
             "complete_count": complete,
             "archive_count": archive,
             "curation_removed_count": curation_removed,
-            "samples": [
-                {"id": key, "label": stem, "numeric_count": numeric}
-                for key, stem, numeric in self._db.execute(
-                    rows + "SELECT s.sample_key, s.sample_stem, ("
-                    "SELECT COUNT(*) FROM cells c JOIN scoped r ON r.item = c.group_id "
-                    "WHERE c.sample = s.id AND c.variant = 'numeric' "
-                    "AND r.kind = 'row' AND r.destination = 'matrix') "
-                    "FROM samples s "
-                    "ORDER BY s.injection_order IS NULL, s.injection_order, s.id",
-                    parameters,
-                )
-            ],
         }
 
     def candidate_count(self) -> int:

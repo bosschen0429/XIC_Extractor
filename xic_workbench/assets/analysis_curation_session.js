@@ -180,7 +180,7 @@ export function createCurationSession(
       detection = owned(response);
       settings = stepSettingsFor(detection.steps);
       message = "正在更新預覽…";
-      schedule();
+      schedule(0);
       publish();
     } else {
       approved = draft;
@@ -217,6 +217,7 @@ export function createCurationSession(
         Object.keys(next).some((key) => next[key] !== sources[key])
       )
         replaceSources(next);
+      if (refresh) schedule(0);
     },
     setStep(key, values) {
       const step = detection?.steps.find((step) => step.key === key);

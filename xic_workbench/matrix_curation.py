@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import json
+from collections import OrderedDict
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 from xic_extractor.matrix_curation.export import (
     CurationEvaluation,
@@ -79,9 +82,65 @@ def _nucleoside_list(values: dict[str, Any]) -> Path | None:
     return Path(path) if path else None
 
 
+_T = TypeVar("_T")
+_REMEMBERED: OrderedDict[tuple[object, ...], Any] = OrderedDict()
+
+
+def _remembered(
+    kind: str,
+    config_dir: Path,
+    values: dict[str, Any],
+    compute: Callable[[CurationSource], _T],
+) -> _T:
+    """Reuse a result while its request and every input file it reads are unchanged.
+
+    Reopening a result recomputes nothing; editing an input file or a setting
+    does. Results live only as long as this Workbench process.
+    """
+    source = locate_curation_source(Path(str(values.get("source_dir") or "")))
+    inputs = [path for path in source.source_dir.iterdir() if path.is_file()]
+    inputs += [
+        Path(str(values[key]).strip())
+        for key in ("sample_metadata_path", "istd_path", "nucleoside_path")
+        if str(values.get(key) or "").strip()
+    ]
+    if source.raw_dir is not None:
+        inputs.append(sample_annotations_path(config_dir, source.raw_dir))
+    stamps = tuple(
+        (str(path), path.stat().st_mtime_ns, path.stat().st_size)
+        if path.is_file()
+        else (str(path), None, None)
+        for path in sorted(inputs)
+    )
+    key = (
+        kind,
+        str(config_dir),
+        json.dumps(values, sort_keys=True, default=str),
+        stamps,
+    )
+    if key in _REMEMBERED:
+        _REMEMBERED.move_to_end(key)
+        return _REMEMBERED[key]
+    result = compute(source)
+    _REMEMBERED[key] = result
+    while len(_REMEMBERED) > 8:
+        _REMEMBERED.popitem(last=False)
+    return result
+
+
 def describe_source(config_dir: Path, values: dict[str, Any]) -> dict[str, Any]:
     """What the page needs before a run: inputs found and which steps can run."""
-    source = locate_curation_source(Path(str(values.get("source_dir") or "")))
+    return _remembered(
+        "source",
+        config_dir,
+        values,
+        lambda source: _describe(config_dir, source, values),
+    )
+
+
+def _describe(
+    config_dir: Path, source: CurationSource, values: dict[str, Any]
+) -> dict[str, Any]:
     metadata, sample_source = resolve_samples(
         config_dir,
         source,
@@ -134,8 +193,12 @@ def run_curation(config_dir: Path, values: dict[str, Any]) -> dict[str, Any]:
 
 
 def preview_curation(config_dir: Path, values: dict[str, Any]) -> CurationEvaluation:
-    source = locate_curation_source(Path(str(values.get("source_dir") or "")))
-    return _evaluate(config_dir, source, values)
+    return _remembered(
+        "preview",
+        config_dir,
+        values,
+        lambda source: _evaluate(config_dir, source, values),
+    )
 
 
 def _evaluate(

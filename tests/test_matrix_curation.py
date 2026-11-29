@@ -681,3 +681,34 @@ def test_same_compound_reasons_name_the_representative_and_source_rows(tmp_path)
         "F5": Removal("F72 的 [3M-H+Mg]+（來自 F822）", "multimer"),
         "F6": Removal("[M+Na]+，沒有保留的 [M+H]+（來自 F181、F225）", "cation_adduct"),
     }
+
+
+def test_reopening_a_result_reuses_its_preview_until_an_input_changes(
+    tmp_path, monkeypatch
+):
+    from tests.matrix_curation_fixtures import sample_rows
+    from xic_extractor.sample_metadata import SAMPLE_METADATA_COLUMNS
+    from xic_extractor.tabular_io import write_tsv
+    from xic_workbench import matrix_curation
+
+    folder = alignment_output(tmp_path / "alignment")
+    write_tsv(folder / "sample_metadata.tsv", sample_rows(), SAMPLE_METADATA_COLUMNS)
+    calls = []
+    evaluate = matrix_curation.prepare_matrix_curation
+
+    def counted(**kwargs):
+        calls.append(1)
+        return evaluate(**kwargs)
+
+    monkeypatch.setattr(matrix_curation, "prepare_matrix_curation", counted)
+    values = {
+        "source_dir": str(folder),
+        "steps": {"finite_fraction": {"min_finite_fraction": 0.5}},
+    }
+    first = matrix_curation.preview_curation(tmp_path / "config", values)
+    assert matrix_curation.preview_curation(tmp_path / "config", values) is first
+    assert len(calls) == 1
+    matrix = folder / "alignment_matrix.tsv"
+    matrix.write_text(matrix.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+    matrix_curation.preview_curation(tmp_path / "config", values)
+    assert len(calls) == 2

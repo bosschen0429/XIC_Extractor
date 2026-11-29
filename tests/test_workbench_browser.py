@@ -2207,7 +2207,7 @@ def test_untargeted_review_starts_with_results_and_explains_missing_curves(
         "primary"
     )
     expect(page.locator("#review")).to_be_hidden()
-    overview.get_by_role("button", name="1 部分樣本多峰留空").click()
+    overview.get_by_role("button", name="1 / 3 部分樣本多峰留空").click()
     expect(page.locator("#item-list button")).to_have_count(1)
     saved = page.locator("#inline-curve-review")
     expect(saved.locator("[data-request-curve]").first).to_be_visible()
@@ -2225,50 +2225,6 @@ def test_untargeted_review_starts_with_results_and_explains_missing_curves(
     expect(
         page.locator("#inline-curve-review").locator(".curve-sample-row").first
     ).to_contain_text("5.000e+2")
-
-
-def test_untargeted_overview_charts_each_sample_in_injection_order(workbench, tmp_path):
-    from tests.inspector_fixtures import create_review_batch
-
-    report, _ = create_review_batch(tmp_path, sample_count=3)
-    with closing(sqlite3.connect(report)) as db, db:
-        db.executemany(
-            "UPDATE samples SET injection_order=? WHERE sample_key=?",
-            [(3, "S1"), (1, "S2"), (2, "S3")],
-        )
-    page = workbench
-    _open_results(page)
-    page.locator("#source").fill(str(report))
-    page.locator("#open-form button[type=submit]").click()
-    chart = page.get_by_role("list", name="有定量值的 feature")
-    bars = chart.get_by_role("listitem")
-    expect(bars).to_have_count(3)
-    assert bars.evaluate_all("bars => bars.map(bar => bar.dataset.label)") == [
-        "S2",
-        "S3",
-        "S1",
-    ]
-    heights = bars.evaluate_all(
-        "bars => bars.map(bar => bar.getBoundingClientRect().height)"
-    )
-    assert heights[2] > heights[0] == pytest.approx(heights[1])
-    card = page.locator("#targeted-overview .overview-lead").bounding_box()
-    box = chart.bounding_box()
-    assert box["x"] == pytest.approx(card["x"], abs=1)
-    assert box["x"] + box["width"] == pytest.approx(card["x"] + card["width"], abs=1)
-    tip = page.get_by_role("tooltip")
-    bars.nth(2).hover()
-    expect(tip).to_have_text("S13 / 3")
-    page.mouse.move(0, 0)
-    expect(tip).to_be_hidden()
-    bars.first.focus()
-    expect(tip).to_have_text("S21 / 3")
-    page.keyboard.press("ArrowRight")
-    expect(bars.nth(1)).to_be_focused()
-    expect(tip).to_have_text("S31 / 3")
-    page.keyboard.press("End")
-    expect(bars.nth(2)).to_be_focused()
-    expect(page.locator("#targeted-overview table")).to_have_count(0)
 
 
 def test_reload_after_feature_curves_restores_the_result_without_a_selection(
@@ -5233,10 +5189,10 @@ def test_matrix_curation_from_a_run_and_from_an_existing_folder(
     expect(page.locator("#analysis-job")).to_be_visible()
     expect(step).to_be_disabled()
     source_row = page.locator("#curation-source li").filter(has_text="樣本資料")
-    expect(source_row).to_contain_text("找不到本次分析的樣本資訊")
+    expect(source_row).to_contain_text("未找到；有效值比例篩選無法使用")
     expect(source_row.locator("#curation-sample_metadata")).to_be_visible()
     curation = page.locator("#result-curation").inner_text()
-    assert curation.count("找不到本次分析的樣本資訊") == 1
+    assert curation.count("有效值比例篩選無法使用") == 1
     samples = tmp_path / "samples.tsv"
     write_tsv(samples, sample_rows(), SAMPLE_METADATA_COLUMNS)
     field = source_row.locator("#curation-sample_metadata")
