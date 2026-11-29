@@ -2,6 +2,9 @@
 
 Workbench and Inspector organize the interface around the user's question and
 next decision, rather than the controls or internal data available to display.
+The direction is less to read, find and decide, with every useful capability
+kept: remove what repeats, let position do the explaining, and let the
+interface take the steps that need no judgement.
 Implementation and review use these principles:
 
 - **Answer → evidence → details.** Define the minimum workflow by the answer
@@ -10,8 +13,19 @@ Implementation and review use these principles:
   their evidence. Manual scan browsing serves additional investigation, not
   work the existing method can already do.
 - **Remove before hiding.** Delete redundant labels, counts and explanations
-  before moving useful secondary information into details. Collapsing clutter
-  alone does not simplify the workflow.
+  before moving useful secondary information into details. State a fact once
+  and give an action one entry. Collapsing clutter alone does not simplify the
+  workflow.
+- **Place it where it is used.** Put a control or value beside what it acts on
+  or describes, so position replaces explanation: a sample's curve is requested
+  from that sample's row, not from a separate panel that lists the samples
+  again and needs a sentence pointing to it.
+- **Absorb what has one answer.** When a step has one sensible outcome and no
+  cost, the interface takes it: it resumes the request that was waiting for a
+  missing folder, and lists plotted samples before the rest. A step that takes
+  noticeable time or has more than one reasonable answer stays the user's to
+  start. What the interface did on the user's behalf stays visible in the
+  result, such as a row that was read and had no usable signal.
 - **Concise, not ambiguous.** Omit relationships obvious from context, but keep
   the quantities and relationships needed for interpretation. A two-position
   comparison can say `Δm/z` without repeating both position names; a support
