@@ -53,12 +53,18 @@ arguments, and the code and its tests own layout, views and interactions.
   related method HOLD are not risks by themselves; recorded competition names
   what the alternative would do, and an unselected alternative gets no
   published feature ID.
-- **Aligned time replays the final frozen calibration**, never the bootstrap
-  fit, so display matches grouping; display alignment cannot repair grouping
-  built without the intended ISTD input.
-- **Neighbouring-row outliers only choose what opens first.** The
-  injection-order plot circles samples far from their row's local median; the
-  circle decides nothing.
+- **Feature review shows one RT: the raw apex.** Its trajectory plots each
+  sample's raw apex RT against injection order, the coordinate grouping joins
+  drifting rows on, beside an overlay centred on each curve's own raw apex.
+  Batch calibration does not flatten one compound's own drift, so the slope is
+  information. Results without injection order show only the overlay. An
+  empty cell read from RAW has no apex and is centred on its read position.
+- **Aligned time in offline reports replays the final frozen calibration**,
+  never the bootstrap fit, so display matches grouping; display alignment
+  cannot repair grouping built without the intended ISTD input.
+- **Neighbouring-row outliers only circle.** The trajectory circles samples
+  whose calibrated apex lies far from their row's local median and draws them
+  at their raw apex; the circle decides nothing.
 - **Delta Mass review** has its own sample-local source, not an Alignment
   result; the [candidate review contract](discovery.md#read-only-candidate-review)
   owns the new-read versus saved-answer distinction.

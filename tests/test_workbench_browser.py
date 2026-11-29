@@ -6,8 +6,10 @@ import base64
 import json
 import os
 import re
+import sqlite3
 import threading
 import time
+from contextlib import closing
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -2267,6 +2269,29 @@ def test_untargeted_review_starts_with_results_and_explains_missing_curves(
     ).to_contain_text("5.000e+2")
 
 
+def test_reload_after_feature_curves_restores_the_result_without_a_selection(
+    workbench, tmp_path
+):
+    """The finished curve job is restored before any feature is selected."""
+    from tests.inspector_fixtures import create_review_batch
+
+    db = create_review_batch(tmp_path, sample_count=2, keep_curves=True)[0]
+    page = workbench
+    _open_results(page)
+    page.locator("#source").fill(str(db))
+    page.locator("#open-form button[type=submit]").click()
+    page.get_by_role("button", name="瀏覽矩陣 feature").click()
+    review = _wait_for_curve_report(page, inline=True)
+    expect(
+        review.locator("[data-inspector-id='svg-raw'] polyline").first
+    ).to_be_attached()
+    with page.expect_response(lambda response: "/api/views/" in response.url):
+        page.reload()
+    page.wait_for_timeout(500)
+    expect(page.locator("#analysis-result")).to_be_visible()
+    expect(page.locator("#inline-curve-review")).to_be_empty()
+
+
 @pytest.mark.parametrize("sample_count", (1, 6))
 def test_untargeted_curves_and_saved_values_share_one_review(
     workbench, tmp_path, monkeypatch, sample_count
@@ -2341,20 +2366,11 @@ def test_untargeted_curves_and_saved_values_share_one_review(
     expect(review.locator("[data-inspector-id='svg-raw'] polyline")).to_have_count(
         sample_count
     )
-    expect(review.get_by_role("button", name="峰頂置中", exact=True)).to_have_attribute(
-        "aria-pressed", "true"
-    )
+    expect(review.locator("[data-time-axis]")).to_have_count(0)
     expect(review.locator("[data-inspector-id='svg-raw'] svg")).to_contain_text(
         "距中心時間（秒）"
     )
     saved = review.locator(".curve-sample-table")
-    saved_results = saved.inner_text()
-    review.get_by_role("button", name="原始 RT", exact=True).click()
-    expect(review.locator("[data-inspector-id='svg-raw'] svg")).to_have_attribute(
-        "aria-label", "原始時間層析圖"
-    )
-    review.get_by_role("button", name="峰頂置中", exact=True).click()
-    assert saved.inner_text() == saved_results
     expect(page.locator("#xic-dialog")).to_be_hidden()
     expect(saved.locator(".curve-sample-row")).to_have_count(sample_count)
     expect(page.locator("#recorded-review")).to_be_empty()
@@ -2598,6 +2614,11 @@ def test_group_position_curves_are_labelled_and_leave_saved_empty_cell_unchanged
     from xic_workbench.samples import save_batch_samples
 
     report, matrix = _group_with_missing_apex_review(tmp_path)
+    with closing(sqlite3.connect(report)) as db, db:
+        db.executemany(
+            "UPDATE samples SET injection_order=? WHERE sample_key=?",
+            [(1, "S1"), (2, "S2"), (3, "S3")],
+        )
     save_batch_samples(
         config_dir,
         tmp_path,
@@ -2620,20 +2641,19 @@ def test_group_position_curves_are_labelled_and_leave_saved_empty_cell_unchanged
     page.get_by_role("button", name="瀏覽矩陣 feature").click()
     _configure_curve_sources(page, tmp_path, tmp_path)
     review = _wait_for_curve_report(page, inline=True)
+    points = review.locator("svg[data-trajectory] .trajectory-mark")
+    expect(points).to_have_count(2)
+    assert opened == []
     review.get_by_role("button", name="讀 S3 的 RAW", exact=True).click()
     curves = review.locator("[data-inspector-id='svg-raw'] polyline")
-    expect(review).to_contain_text("未記錄峰頂或完整峰界，無法置中")
-    review.get_by_role("button", name="原始 RT", exact=True).click()
     expect(curves).to_have_count(1)
     expect(curves).to_have_attribute("data-sample-id", "S3")
+    expect(review).not_to_contain_text("無法置中")
     assert opened == ["S3.raw"]
     opened.clear()
     review.get_by_role("button", name="讀其餘 2 個 RAW", exact=True).click()
-    expect(review.get_by_role("button", name="峰頂置中", exact=True)).to_have_attribute(
-        "aria-pressed", "true"
-    )
-    review.get_by_role("button", name="原始 RT", exact=True).click()
     expect(curves).to_have_count(3)
+    expect(review).not_to_contain_text("無法置中")
     expect(review.locator(".summary-line")).to_have_text(
         "3 個樣本1 detect1 backfill1 空值"
     )
@@ -2654,6 +2674,7 @@ def test_group_position_curves_are_labelled_and_leave_saved_empty_cell_unchanged
     )
     review.get_by_role("button", name="聚焦 S3", exact=True).hover()
     expect(review.get_by_role("tooltip")).to_contain_text("空值樣本的檢閱曲線")
+    expect(review.get_by_role("tooltip")).to_contain_text("以讀取位置")
     review.get_by_role("checkbox", name="顯示 Sample 整組", exact=True).uncheck()
     expect(curves).to_have_count(1)
     expect(curves).to_have_attribute("data-sample-id", "S3")
