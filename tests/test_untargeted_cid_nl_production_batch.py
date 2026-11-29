@@ -128,6 +128,71 @@ def _nearby_subjects(tmp_path: Path):
     return settings, paths, source_raw, candidates
 
 
+def test_nearby_subjects_share_only_the_measured_ion_across_samples(
+    tmp_path, monkeypatch
+):
+    import numpy as np
+
+    base_mz = 307.1023254394531
+    sources = {
+        "Early": (13.26, 0.0),
+        "DirectA": (17.26, 0.0058),
+        "DirectB": (17.26, 0.0065),
+        "Neighbor": (17.26, 0.0300),
+    }
+    paths = raw_paths(tmp_path, tuple(sources))
+    settings = replace(SETTINGS, rt_min=12.5, rt_max=18.0, product_mz_tolerance_ppm=1.0)
+    raws, peaks = {}, {}
+    for stem, (rt, offset) in sources.items():
+        raw = _FakeRaw(
+            (rt,), scan_precursor_mz=base_mz + offset, neutral_loss_das=(116.0474,)
+        )
+        raw.rt = rt + np.linspace(-0.75, 0.75, 601)
+        raw.intensity = 250 + 1000 * np.exp(-0.5 * ((raw.rt - rt) / 0.15) ** 2)
+        raw.scans = tuple(
+            replace(raw.scans[0], rt=float(raw.rt[i]), scan_number=i + 1)
+            for i in (200, 320)
+        )
+        raw.additional_ms1_ions = (
+            {base_mz + 0.00615: 0.75 * raw.intensity} if stem == "Neighbor" else {}
+        )
+        raws[stem] = raw
+        peaks[stem] = discover(raw, paths[stem], settings)
+    out = publish_alignment(
+        tmp_path, monkeypatch, paths=paths, raws=raws, peaks=peaks, settings=settings
+    )
+    matrix = published_matrix(out)
+    cells = published_cells(out)
+    ((feature, row),) = matrix.items()
+    assert row["Early"] == ""
+    expected_area = 60 * 1000 * 0.15 * math.sqrt(2 * math.pi)
+    for stem in ("DirectA", "DirectB"):
+        assert float(row[stem]) == pytest.approx(expected_area, rel=0.06)
+        assert cells[feature, stem]["status"] == "detected"
+        assert cells[feature, stem]["source_candidate_id"] == peaks[stem][0].peak_id
+    assert float(row["Neighbor"]) == pytest.approx(
+        0.75 * float(row["DirectA"]), rel=1e-4
+    )
+    assert cells[feature, "Neighbor"]["status"] == "backfilled"
+    assert cells[feature, "Neighbor"]["source_candidate_id"] == ""
+    assert float(row["RT"]) == pytest.approx(17.26, abs=0.01)
+    assert len(cells) == 3 * len(sources)
+    for stem in ("Early", "Neighbor"):
+        assert any(
+            cell["source_candidate_id"] == peaks[stem][0].peak_id
+            and cell["status"] == "detected"
+            for (other, sample), cell in cells.items()
+            if other != feature and sample == stem
+        )
+    from xic_extractor.alignment_explanation.reader import read_review_curves
+
+    curves = read_review_curves(
+        out / "alignment_explanation.sqlite", feature_id=feature
+    )
+    (neighbor,) = [loc for loc in curves.locations if loc.sample_key == "Neighbor"]
+    assert neighbor.mz == pytest.approx(base_mz + 0.00615, abs=1e-6)
+
+
 def test_one_raw_serves_two_nearby_subjects_as_separate_rows(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

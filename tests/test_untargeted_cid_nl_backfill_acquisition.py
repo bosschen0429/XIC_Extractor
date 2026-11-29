@@ -704,3 +704,62 @@ def test_reused_hold_peak_needs_its_own_group_window(
             measured.integration
         )
         assert not is_ms1_only_cid_nl_backfill_assessment(original)
+
+
+@pytest.mark.parametrize(
+    "signal", ["gaussian", "one_hit", "separated_hits", "flat", "no_scans"]
+)
+def test_backfill_at_a_known_position_distinguishes_reported_hits_from_no_peak(
+    tmp_path, monkeypatch, signal
+):
+    fixture = build_sample_adapter_fixture(tmp_path)
+    sample = fixture.sample("S1")
+    source = _FakeRaw(())
+    source.rt = 8.0 + np.arange(-200, 201) * 0.005
+    source.intensity = np.zeros_like(source.rt)
+    if signal == "gaussian":
+        source.intensity = 250 + 1000 * np.exp(-0.5 * ((source.rt - 8) / 0.035) ** 2)
+    elif signal == "one_hit":
+        source.intensity[200] = 1000
+    elif signal == "separated_hits":
+        source.intensity[[198, 202]] = 1000
+    raw, vendor = _open_bound_raw(fixture, "S1", source, tmp_path=tmp_path)
+    if signal == "no_scans":
+        from types import SimpleNamespace
+
+        monkeypatch.setattr(
+            vendor,
+            "GetChromatogramData",
+            lambda *_: SimpleNamespace(PositionsArray=[[]], IntensitiesArray=[[]]),
+        )
+    with raw:
+        recovered = backfill_untargeted_cid_nl_sample_subject(
+            half_window_min=BACKFILL_HALF_WINDOW_MIN,
+            sample=sample,
+            acquisition_source=fixture.source(sample),
+            method_subject=fixture.method_subject,
+            group_center_rt=8.0,
+            group_hypothesis_id="feature",
+            group_center_mz=500.0,
+            support_policy=DdaCidNlPeakSupportPolicy(
+                precursor_tolerance_da=0.01, neutral_loss_tolerance_ppm=10.0
+            ),
+            raw=raw,
+            signal_processing_profile=TEST_PROFILE,
+        )
+    assert recovered.assessment.method_result == "HOLD"
+    if signal in {"one_hit", "gaussian"}:
+        (peak,) = recovered.assessment.candidate_peaks
+        assert peak.capture_stage == "method_backfill"
+        assert peak.integration.rt_apex_min == pytest.approx(8, abs=0.005)
+        if signal == "gaussian":
+            expected_area = 60 * 1000 * 0.035 * np.sqrt(2 * np.pi)
+            assert peak.integration.area_ms1_morphology == pytest.approx(
+                expected_area, rel=0.06
+            )
+    else:
+        assert not recovered.assessment.candidate_peaks
+        assert recovered.backfill_input is None
+        assert (recovered.acquisition.traces[0].coordinate.trace_point_count == 0) is (
+            signal == "no_scans"
+        )

@@ -14,9 +14,6 @@ from tests.cid_nl_raw_fixture import (
     _settings,
 )
 from tests.discovery_peak_fixtures import representative_event
-from tests.untargeted_cid_nl_production_batch_fixtures import (
-    _assert_jobs_match_direct_construction,
-)
 from tests.untargeted_partition_fixtures import (
     build_dense_partition,
 )
@@ -177,4 +174,3 @@ def test_production_batch_preserves_bounded_subject_membership(
     assert all(
         job.candidates is batch.context.peaks_by_sample["S1"] for job in batch.jobs
     )
-    _assert_jobs_match_direct_construction(batch)

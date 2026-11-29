@@ -351,6 +351,46 @@ def test_bounded_runtime_failure_never_publishes_completed_batch(tmp_path, monke
     assert not any((tmp_path / "failed" / name).exists() for name in PUBLISHED_TABLES)
 
 
+def test_alignment_does_not_rebuild_unchanged_peak_hypotheses_or_matrix_cells(
+    tmp_path, monkeypatch
+):
+    from xic_extractor.alignment import completion, hypothesis_owner_adapter
+
+    paths = raw_paths(tmp_path, ("S0", "S1"))
+    raws = {stem: _FakeRaw((8.0,)) for stem in paths}
+    raws["S1"].intensity *= 2
+    peaks = {stem: discover(raws[stem], path) for stem, path in paths.items()}
+    composed = set()
+    compose = hypothesis_owner_adapter.compose_cid_nl_peak_hypotheses_from_assessment
+
+    def once_per_assessment(*, sample, assessment):
+        key = (sample.raw_stem, assessment)
+        assert key not in composed, f"repeated peak composition for {sample.raw_stem}"
+        composed.add(key)
+        return compose(sample=sample, assessment=assessment)
+
+    projected = []
+    project = completion.project_untarget_matrix
+
+    def once_per_result(alignment, decisions):
+        assert alignment not in projected, "repeated Matrix projection"
+        projected.append(alignment)
+        return project(alignment, decisions)
+
+    monkeypatch.setattr(
+        hypothesis_owner_adapter,
+        "compose_cid_nl_peak_hypotheses_from_assessment",
+        once_per_assessment,
+    )
+    monkeypatch.setattr(completion, "project_untarget_matrix", once_per_result)
+    output = publish_alignment(
+        tmp_path, monkeypatch, paths=paths, raws=raws, peaks=peaks
+    )
+    (row,) = published_matrix(output).values()
+    assert float(row["S0"]) > 0
+    assert float(row["S1"]) == pytest.approx(2 * float(row["S0"]), rel=1e-3)
+
+
 def test_bounded_partition_keeps_alignment_workset_atomic(
     tmp_path,
     monkeypatch,
