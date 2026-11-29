@@ -243,7 +243,8 @@
 .run-card h2 {
   font-size: 15px;
 }
-.checklist:empty {
+.checklist:empty,
+.run-card > h2:has(+ .checklist:empty) {
   display: none;
 }
 .checklist {
