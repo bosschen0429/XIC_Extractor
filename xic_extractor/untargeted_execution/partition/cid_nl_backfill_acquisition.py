@@ -16,6 +16,7 @@ from xic_extractor.acquisition_contract import (
     mint_trace_acquisition_capability,
 )
 from xic_extractor.alignment.backfill.cid_nl_planning import CidNlBackfillQuestion
+from xic_extractor.alignment.band_rt_location import BackfillPeakLocation
 from xic_extractor.alignment.cid_nl_inputs import UntargetedCidNlBackfillInput
 from xic_extractor.configuration.signal_processing_profile import (
     SignalProcessingProfile,
@@ -90,8 +91,7 @@ class UntargetedCidNlBackfillAttemptResult:
     backfill_input: UntargetedCidNlBackfillInput | None
     acquisition: TraceAcquisitionBatch | None
     group_hypothesis_id: str
-    query_rt: float | None = None
-    query_rt_basis: str = "group_center"
+    localization: BackfillPeakLocation | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,10 +102,7 @@ class UntargetedCidNlBackfillTarget:
     method_subject: CidNlMethodSubject
     physical_mz: float
     center_rt: float
-    query_rt: float | None = None
-    query_rt_basis: str = "group_center"
-    query_rt_tolerance_sec: float | None = None
-    query_rt_reliable: bool = True
+    localization: BackfillPeakLocation | None = None
 
     @classmethod
     def from_question(
@@ -113,30 +110,29 @@ class UntargetedCidNlBackfillTarget:
     ) -> UntargetedCidNlBackfillTarget:
         """Adapt the complete scientific question to the acquisition contract."""
         group = question.group
-        localized = question.localization
         target = cls(
             group_hypothesis_id=group.group_hypothesis_id,
             method_subject=question.method_subject,
             physical_mz=group.group_center_mz,
             center_rt=group.group_center_rt,
-            query_rt=None if localized is None else localized.location.query_rt,
-            query_rt_basis=(
-                "group_center" if localized is None else localized.location.basis
-            ),
-            query_rt_tolerance_sec=(
-                None if localized is None else localized.apex_tolerance_sec
-            ),
-            query_rt_reliable=True if localized is None else localized.reliable,
+            localization=question.localization,
         )
         _validate_backfill_target(target)
         return target
 
     @property
     def sample_query_rt(self) -> float:
-        return self.center_rt if self.query_rt is None else self.query_rt
+        return (
+            self.center_rt
+            if self.localization is None
+            else self.localization.location.query_rt
+        )
 
 
 def _validate_backfill_target(model: UntargetedCidNlBackfillTarget) -> None:
+    tolerance = (
+        None if model.localization is None else model.localization.apex_tolerance_sec
+    )
     if (
         not math.isfinite(model.physical_mz)
         or model.physical_mz <= 0.0
@@ -145,11 +141,7 @@ def _validate_backfill_target(model: UntargetedCidNlBackfillTarget) -> None:
         or not math.isfinite(model.sample_query_rt)
         or model.sample_query_rt < 0.0
         or (
-            model.query_rt_tolerance_sec is not None
-            and (
-                not math.isfinite(model.query_rt_tolerance_sec)
-                or model.query_rt_tolerance_sec <= 0.0
-            )
+            tolerance is not None and (not math.isfinite(tolerance) or tolerance <= 0.0)
         )
     ):
         raise CidNlAcquisitionError(
@@ -338,10 +330,7 @@ def backfill_untargeted_cid_nl_sample_subject(
     method_subject: CidNlMethodSubject,
     group_center_rt: float,
     group_center_mz: float,
-    query_rt: float | None = None,
-    query_rt_basis: str = "group_center",
-    query_rt_tolerance_sec: float | None = None,
-    query_rt_reliable: bool = True,
+    localization: BackfillPeakLocation | None = None,
     group_hypothesis_id: str,
     support_policy: DdaCidNlPeakSupportPolicy,
     half_window_min: float,
@@ -363,7 +352,12 @@ def backfill_untargeted_cid_nl_sample_subject(
         raise CidNlAcquisitionError("backfill requires the exact missing-MS1 rejection")
     if not math.isfinite(group_center_rt) or group_center_rt < 0.0:
         raise CidNlAcquisitionError("group_center_rt must be finite and non-negative")
-    query_rt = group_center_rt if query_rt is None else query_rt
+    query_rt = (
+        group_center_rt if localization is None else localization.location.query_rt
+    )
+    query_rt_tolerance_sec = (
+        None if localization is None else localization.apex_tolerance_sec
+    )
     if not math.isfinite(query_rt) or query_rt < 0.0:
         raise CidNlAcquisitionError("query RT requires a finite non-negative value")
     physical_mz = group_center_mz
@@ -434,7 +428,7 @@ def backfill_untargeted_cid_nl_sample_subject(
             sample=sample,
             trace=trace,
             query_rt_min=float(query_rt),
-            location_reliable=query_rt_reliable,
+            location_reliable=localization is None or localization.reliable,
             search_rt_window=selection_window
             or (
                 (query_rt_min, query_rt_max)
@@ -485,8 +479,7 @@ def backfill_untargeted_cid_nl_sample_subject(
         source=source,
         method_subject=method_subject,
         group_hypothesis_id=group_hypothesis_id,
-        query_rt=query_rt,
-        query_rt_basis=query_rt_basis,
+        localization=localization,
         physical_mz=request.mz,
         query_rt_min=query_rt_min,
         query_rt_max=query_rt_max,
@@ -508,8 +501,7 @@ def _close_backfill_attempt(
     source: AcquisitionSourceIdentity,
     method_subject: CidNlMethodSubject,
     group_hypothesis_id: str,
-    query_rt: float,
-    query_rt_basis: str,
+    localization: BackfillPeakLocation | None,
     physical_mz: float,
     query_rt_min: float,
     query_rt_max: float,
@@ -570,8 +562,7 @@ def _close_backfill_attempt(
         backfill_input=backfill_input,
         acquisition=acquisition,
         group_hypothesis_id=group_hypothesis_id,
-        query_rt=float(query_rt),
-        query_rt_basis=query_rt_basis,
+        localization=localization,
     )
 
 
@@ -593,7 +584,12 @@ def reuse_cid_nl_backfill_peak(
         return None
     sample = capture.assessment_input.sample
     query = target.sample_query_rt
-    window = _backfill_window(query, half_window_min, target.query_rt_tolerance_sec)
+    location = target.localization
+    window = _backfill_window(
+        query,
+        half_window_min,
+        None if location is None else location.apex_tolerance_sec,
+    )
     matches = {}
     for record in capture.capture_evidence:
         peak = record.observation_ref
@@ -614,7 +610,9 @@ def reuse_cid_nl_backfill_peak(
             ev.prepared,
             ev.segment_universe,
             query_rt_min=query,
-            selection_policy_version=_backfill_policy(target.query_rt_reliable),
+            selection_policy_version=_backfill_policy(
+                location is None or location.reliable
+            ),
             search_rt_window=window,
         )
         answer = answer_physical_peak_question(
@@ -645,8 +643,7 @@ def reuse_cid_nl_backfill_peak(
         source=source,
         method_subject=target.method_subject,
         group_hypothesis_id=target.group_hypothesis_id,
-        query_rt=query,
-        query_rt_basis=target.query_rt_basis,
+        localization=location,
         physical_mz=target.physical_mz,
         query_rt_min=window[0],
         query_rt_max=window[1],

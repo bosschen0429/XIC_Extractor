@@ -31,10 +31,11 @@ class PeakLocation:
 
 @dataclass(frozen=True, slots=True)
 class BackfillPeakLocation:
-    """One trajectory location and its bounded empirical RT compatibility."""
+    """RT compatibility and whether the fitted neighbors bracket this injection."""
 
     location: PeakLocation
     apex_tolerance_sec: float | None
+    bracketed: bool = False
 
     @property
     def reliable(self) -> bool:
@@ -46,14 +47,13 @@ class BandRtLocator:
     """Forecast a band's missing injections from its member apices.
 
     ``raw_trajectory`` fits the band in raw RT, bypassing the batch calibration
-    and the band's drift fit. A lane can limit how far a forecast from
-    the actual fitted neighbors authorizes a reliably located revisit.
+    and the band's drift fit. A group-center fallback is not a fitted forecast.
     """
 
     sample_apices: tuple[tuple[str, float], ...]
     raw_trajectory: bool = False
     tolerance_floor_sec: float = MIN_APEX_TOLERANCE_SEC
-    max_extrapolation_injections: int | None = None
+    require_fitted_location: bool = False
     _positions: Mapping[str, float] = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
@@ -201,11 +201,11 @@ class BandRtLocator:
                 tolerance = min(
                     self.tolerance_floor_sec, backfill_half_window_min * 60.0
                 )
-            elif self.max_extrapolation_injections is not None and (
-                distance is None or distance > self.max_extrapolation_injections
-            ):
+            elif self.require_fitted_location and distance is None:
                 tolerance = None
-            result[sample] = BackfillPeakLocation(location, tolerance)
+            result[sample] = BackfillPeakLocation(
+                location, tolerance, bracketed=distance == 0
+            )
         reference_points = tuple(
             point for point in self.sample_apices if point[0] in reference_samples
         )
@@ -259,7 +259,7 @@ class BandRtLocator:
                 if abs(localized.location.query_rt - direct.query_rt) * 60.0 > max(
                     localized.apex_tolerance_sec, reference_tolerance
                 ):
-                    result[sample] = BackfillPeakLocation(localized.location, None)
+                    result[sample] = replace(localized, apex_tolerance_sec=None)
         result.update(paired_locations)
         return {sample: result[sample] for sample in sample_stems}
 

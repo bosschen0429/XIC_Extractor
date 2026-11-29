@@ -17,6 +17,7 @@ from tests.cid_nl_raw_fixture import (
 from tests.untargeted_cid_nl_real_data_adapter_fixtures import (
     build_sample_adapter_fixture,
 )
+from xic_extractor.alignment.band_rt_location import BackfillPeakLocation, PeakLocation
 from xic_extractor.peak_detection.cid_nl_peak_support import (
     DdaCidNlPeakSupportPolicy,
 )
@@ -33,11 +34,11 @@ from xic_extractor.untargeted_execution.partition.models import (
 
 
 @pytest.mark.parametrize(
-    "sample,query_rt,expected_apex,width,tolerance",
+    "sample,query_rt,expected_apex,width",
     [
-        ("S1", 7.8, 7.8, 0.035, None),
-        ("S2", 8.5, 8.5, 0.035, None),
-        ("S1", 7.55, 7.8, 0.15, 12.0),
+        ("S1", 7.8, 7.8, 0.035),
+        ("S2", 8.5, 8.5, 0.035),
+        ("S1", 7.55, 7.8, 0.15),
     ],
     ids=["first-sample", "second-sample", "query-containing-peak"],
 )
@@ -47,7 +48,6 @@ def test_backfill_uses_sample_pattern_location_without_claiming_method_support(
     query_rt: float,
     expected_apex: float,
     width: float,
-    tolerance: float | None,
 ) -> None:
     from xic_extractor.configuration.signal_processing_profile import (
         SignalProcessingProfile,
@@ -56,25 +56,24 @@ def test_backfill_uses_sample_pattern_location_without_claiming_method_support(
     fixture = build_sample_adapter_fixture(tmp_path, sample_stem=sample)
     profile = SignalProcessingProfile()
     source = _FakeRaw((7.8, 8.5))
-    if tolerance is not None:
+    observed = query_rt == expected_apex
+    if not observed:
         source.rt = np.linspace(6.5, 9.5, 1201)
     source.intensity = 450.0 * np.exp(
         -0.5 * ((source.rt - 7.8) / width) ** 2
     ) + 1200.0 * np.exp(-0.5 * ((source.rt - 8.5) / 0.035) ** 2)
     raw, _ = _open_bound_raw(fixture, sample, source, tmp_path=tmp_path)
-    query_basis = (
-        "trajectory_observed"
-        if query_rt == expected_apex
-        else "calibrated_trajectory_fit"
+    query_basis = "trajectory_observed" if observed else "calibrated_trajectory_fit"
+    localization = BackfillPeakLocation(
+        PeakLocation(query_rt, query_basis, observed=observed),
+        apex_tolerance_sec=12.0,
     )
     target = UntargetedCidNlBackfillTarget(
         "same-group",
         fixture.method_subject,
         500.0,
         8.1,
-        query_rt=query_rt,
-        query_rt_basis=query_basis,
-        query_rt_tolerance_sec=tolerance,
+        localization=localization,
     )
     batch = acquire_untargeted_cid_nl_backfill_trace_batch(
         half_window_min=BACKFILL_HALF_WINDOW_MIN,
@@ -96,9 +95,7 @@ def test_backfill_uses_sample_pattern_location_without_claiming_method_support(
         group_center_mz=500.0,
         group_center_rt=8.1,
         group_hypothesis_id="same-group",
-        query_rt=query_rt,
-        query_rt_basis=query_basis,
-        query_rt_tolerance_sec=tolerance,
+        localization=localization,
         support_policy=DdaCidNlPeakSupportPolicy(
             precursor_tolerance_da=0.5, neutral_loss_tolerance_ppm=20.0
         ),
@@ -107,8 +104,7 @@ def test_backfill_uses_sample_pattern_location_without_claiming_method_support(
         _preacquired_traces=batch,
     )
     assert result.group_hypothesis_id == "same-group"
-    assert result.query_rt == query_rt
-    assert result.query_rt_basis == query_basis
+    assert result.localization == localization
     assessment = result.assessment
     assert assessment.method_result == "HOLD"
     assert not assessment.individual_support_refs
@@ -116,7 +112,7 @@ def test_backfill_uses_sample_pattern_location_without_claiming_method_support(
     assert assessment.candidate_peaks[0].integration.rt_apex_min == pytest.approx(
         expected_apex, abs=0.005
     )
-    if tolerance is not None:
+    if not observed:
         evaluation = assessment.candidate_peaks[0].physical_evaluation
         assert evaluation.answer.selected_segment is not None
         assert evaluation.question.search_rt_window == pytest.approx((7.35, 7.75))
@@ -379,8 +375,12 @@ def test_physical_backfill_context_is_not_search_permission(
     assert batched.assessment == direct.assessment
     tolerance, reliable = query_gate
     gated_kwargs = kwargs | {
-        "query_rt_tolerance_sec": tolerance,
-        "query_rt_reliable": reliable,
+        "localization": None
+        if reliable and tolerance is None
+        else BackfillPeakLocation(
+            PeakLocation(8.0, "trajectory_fit"),
+            tolerance,
+        ),
     }
     gated = backfill_untargeted_cid_nl_sample_subject(
         **gated_kwargs,
@@ -681,7 +681,9 @@ def test_reused_hold_peak_needs_its_own_group_window(
             original.method_subject,
             500.0,
             query,
-            query_rt_tolerance_sec=6.0,
+            localization=BackfillPeakLocation(
+                PeakLocation(query, "trajectory_fit"), 6.0
+            ),
         ),
         capture=capture,
         source=acquisition_source,

@@ -203,27 +203,31 @@ def test_raw_trajectory_band_is_located_in_raw_rt_not_through_batch_calibration(
     assert result.reliable
 
 
-def test_apex_tolerance_has_a_floor_and_a_far_forecast_is_not_a_reliable_location():
+def test_a_supported_far_forecast_keeps_its_window_but_a_missing_order_does_not():
     apices = tuple((f"s{i}", 20.0 + 0.09 * i) for i in range(12))
     orders = {f"s{i}": i for i in range(40)}
     frame = SampleRtFrame(
         injections=InjectionSequence(orders),
-        sample_cohorts=dict.fromkeys(orders, "batch"),
+        sample_cohorts=dict.fromkeys((*orders, "unknown"), "batch"),
     )
 
     def located(floor_sec):
         return BandRtLocator(
-            apices, tolerance_floor_sec=floor_sec, max_extrapolation_injections=8
+            apices, tolerance_floor_sec=floor_sec, require_fitted_location=True
         ).backfill_locations(
-            ("s15", "s25"),
+            ("s15", "s25", "unknown"),
             reference_samples=frozenset(sample for sample, _ in apices),
             rt_frame=frame,
             backfill_half_window_min=1.0,
         )
 
-    assert located(12.0)["s15"].apex_tolerance_sec == 12.0
+    results = located(12.0)
+    assert results["s15"].apex_tolerance_sec == 12.0
     assert located(20.0)["s15"].apex_tolerance_sec == 20.0
-    assert not located(12.0)["s25"].reliable
+    assert results["s25"].location.query_rt == pytest.approx(22.25)
+    assert results["s25"].apex_tolerance_sec == 12.0
+    assert not results["s25"].bracketed
+    assert not results["unknown"].reliable
 
 
 def test_band_is_forecast_in_the_coordinate_that_predicts_its_own_peaks_better():
@@ -269,7 +273,7 @@ def test_band_is_forecast_in_the_coordinate_that_predicts_its_own_peaks_better()
         assert recovered.location.query_rt == pytest.approx(expected)
 
 
-def test_unused_far_side_of_a_gap_does_not_authorize_untargeted_extrapolation():
+def test_unused_far_side_of_a_gap_is_not_interpolation_support():
     from tests.membership_fixtures import cid_nl_owner
     from xic_extractor.alignment.backfill.cid_nl_planning import _band_locator
     from xic_extractor.alignment.band_grouping import group_peak_bands
@@ -294,7 +298,7 @@ def test_unused_far_side_of_a_gap_does_not_authorize_untargeted_extrapolation():
         assert results["s83"].reliable
         for stem in ("s84", "s90"):
             assert results[stem].location.query_rt == pytest.approx(20.0)
-            assert not results[stem].reliable
+            assert results[stem].reliable and not results[stem].bracketed
 
 
 def test_unverified_calibration_cannot_move_a_raw_join_to_another_peak():

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field, replace
 
 from xic_extractor.alignment.backfill.completion_evidence import (
@@ -21,6 +21,7 @@ from xic_extractor.alignment.backfill.evaluation_coverage import (
     BackfillPlanningPosition,
     BackfillPlanningReason,
 )
+from xic_extractor.alignment.band_rt_location import BackfillPeakLocation
 from xic_extractor.alignment.cell_observation.group_context import CidNlCellGroupContext
 from xic_extractor.alignment.cell_observation.observations import CellObservation
 from xic_extractor.alignment.cid_nl_predecessor_cells import (
@@ -80,7 +81,7 @@ class CidNlWorksetEvidence:
     initial_assessments: tuple[tuple[SampleMetadata, CidNlMethodAssessment], ...]
     group_backfills: Mapping[
         tuple[str, str, str],
-        tuple[SampleMetadata, CidNlMethodAssessment],
+        tuple[SampleMetadata, CidNlMethodAssessment, BackfillPeakLocation | None],
     ]
     physical_peak_views: Mapping[PeakObservation, PhysicalPeakView] = field(
         default_factory=dict
@@ -196,11 +197,13 @@ def _complete_cell_observations(
         )
         for group in grouping_scope.groups
     }
-    group_backfills = {
-        key: pair
-        for key, pair in evidence.group_backfills.items()
-        if key[1] not in members_by_group[key[0]]
-    }
+    group_backfills = {}
+    claim_bracketing = {}
+    for key, (sample, assessment, location) in evidence.group_backfills.items():
+        if key[1] not in members_by_group[key[0]]:
+            group_backfills[key] = (sample, assessment)
+            if location is not None and location.reliable:
+                claim_bracketing[(key[0], key[1])] = location.bracketed
     retained_cell_hypotheses: dict[
         CidNlMethodAssessment, list[MeasuredPeakHypothesis]
     ] = {}
@@ -227,6 +230,7 @@ def _complete_cell_observations(
         alignment_config=alignment_config,
         member_observations=member_observations,
         physical_peak_views=evidence.physical_peak_views,
+        claim_bracketing=claim_bracketing,
     )
     backfilled_positions = frozenset(
         (group_id, sample_id)
@@ -282,10 +286,7 @@ def _prepare_cell_coverage(
     grouping_result: CrossSampleGroupingResult,
     predecessor_cells: tuple[CellObservation, ...],
     backfilled_positions: frozenset[tuple[str, str]],
-    group_backfills: Mapping[
-        tuple[str, str, str],
-        tuple[SampleMetadata, CidNlMethodAssessment],
-    ],
+    group_backfills: Collection[tuple[str, str, str]],
     *,
     samples: tuple[SampleMetadata, ...],
     backfill_enabled: bool,

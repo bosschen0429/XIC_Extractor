@@ -40,10 +40,9 @@ their limits.
   based on those held-out residuals, with a floor of 12 seconds or the band's
   median peak half-width, whichever is larger, capped by the acquisition window.
   A narrow peak alone does not establish a more accurate cross-sample location.
-  More than eight acquisition ordinals beyond the neighbors actually used to fit
-  an Untargeted forecast means unreliable localization, even inside a long gap.
-  This limit is not used for Targeted ISTDs. The group center stays a reference and
-  display coordinate, not an identity key.
+  In Untargeted, the distance beyond those neighbors does not by itself
+  invalidate the fitted location. A group-center fallback is not a fitted
+  location. The center stays a reference and display coordinate, not an identity key.
 - **Unreliable localization does not block.** When held-out residuals are too
   large, Backfill still evaluates qualified candidates inside the acquired
   window, flagged as low confidence, rather than guessing a peak or widening
@@ -51,16 +50,20 @@ their limits.
 - **Missing Discovery events prove nothing.** The Discovery scan range can be
   narrower than a peak, so the absence of a Discovery event is not proof of
   missing local CID-NL.
-- **One claim per peak.** Two queries can resolve the same physical peak,
-  and only one claim wins. Same apex plus overlapping windows is not enough to block a recovery, because same-apex
-  windows can hold different ions.
+- **One claim per peak.** When two reliably located Untargeted rows claim
+  the same physical peak, a forecast bracketed by its fitted neighbors in
+  injection order takes precedence over a one-sided extrapolation. With equal
+  support, the smaller apex-to-query RT difference wins, with ties settled
+  by measured peak facts. A forecast cannot displace an existing owner.
+  Same apex plus overlapping windows is not enough to block a recovery,
+  because same-apex windows can hold different ions.
 - **REJECT survives.** A cell whose initial assessment rejected missing MS1
   keeps that `REJECT` until the normal relation owner grants SUPPORT.
 
 ## Limits
 
-- The extrapolation guard and the apex tolerance are operational bounds, not
-  calibrated confidence intervals or identity decisions.
+- The safeguard against extrapolating an unstable slope and the apex tolerance
+  are operational bounds, not calibrated confidence intervals or identity decisions.
 - The background screen (local prominence above three robust noise SDs) is
   conservative, not a measured blank false-positive rate or an absence claim.
   A reliably located revisit also accepts instrument-reported scans that

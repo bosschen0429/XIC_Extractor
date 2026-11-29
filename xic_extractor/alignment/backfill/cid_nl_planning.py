@@ -42,8 +42,6 @@ from xic_extractor.sample_metadata import SampleMetadata
 if TYPE_CHECKING:
     from xic_extractor.alignment.cid_nl_completion import CidNlWorksetGrouping
 
-_MAX_RELIABLE_EXTRAPOLATION_INJECTIONS = 8
-
 
 @dataclass(frozen=True, slots=True)
 class CidNlBackfillQuestion:
@@ -199,7 +197,7 @@ def _band_locator(group: CrossSamplePeakGroupHypothesis) -> BandRtLocator:
         tolerance_floor_sec=max(MIN_APEX_TOLERANCE_SEC, median(half_widths_sec))
         if half_widths_sec
         else MIN_APEX_TOLERANCE_SEC,
-        max_extrapolation_injections=_MAX_RELIABLE_EXTRAPOLATION_INJECTIONS,
+        require_fitted_location=True,
     )
 
 
