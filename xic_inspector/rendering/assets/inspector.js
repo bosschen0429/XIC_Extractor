@@ -756,7 +756,10 @@
       groups.get(row.group).push(row);
     }
     state.visible=new Set(rows.filter(row=>row.available).map(row=>row.id));
-    curveUi.model={item,rows,groups:[...groups].map(([name,rows])=>({name,rows,available:rows.filter(row=>row.available)}))};
+    curveUi.model={item,rows,groups:[...groups].map(([name,rows])=>{
+      const available=rows.filter(row=>row.available);
+      return {name,rows:[...available,...rows.filter(row=>!row.available)],available};
+    })};
     curveUi.pinned=null;curveUi.hover=null;
     return curveUi.model;
   }

@@ -414,7 +414,11 @@ def test_sample_table_groups_are_additive_and_collapse_does_not_hide_curves(
         document.getElementById('host'),payload,{mode:'curves',samples:catalog})""",
         {
             "payload": payload,
-            "catalog": [*catalog, {"id": "elsewhere", "label": "other_batch_sample"}],
+            "catalog": [
+                catalog[-1],
+                *catalog[:-1],
+                {"id": "elsewhere", "label": "other_batch_sample"},
+            ],
         },
     )
     root = page.locator("#host")
@@ -465,6 +469,11 @@ def test_sample_table_groups_are_additive_and_collapse_does_not_hide_curves(
     expect(rows).to_have_count(9)
     expect(rows.filter(has_text="filename_3_QC3")).to_contain_text("1.300e+1")
     expect(rows.filter(has_text="filename_4_QC4")).to_contain_text("1.400e+1")
+    assert rows.evaluate_all("rows=>rows.map(row=>row.dataset.sampleId)")[:3] == [
+        "sample-4",
+        "sample-5",
+        "without-curve",
+    ]
     expect(rows.filter(has_text="missing_sample")).to_contain_text("空值")
     expect(rows.filter(has_text="missing_sample")).to_contain_text("無曲線")
     assert (
