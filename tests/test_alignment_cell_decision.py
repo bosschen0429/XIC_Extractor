@@ -2,146 +2,28 @@
 
 from __future__ import annotations
 
-import pickle
 from dataclasses import replace
-from pathlib import Path
-from typing import Any
 
-import numpy as np
 import pytest
 
-from tests.alignment_cell_decision_fixtures import (
-    _numeric_peak,
+from tests.cid_nl_assessment_fixtures import (
+    cid_nl_assessment_cohort,
 )
-from tests.cell_observations_fixtures import (
-    _coverage_for_groups,
-    _final_receipt,
-    _group_and_predecessor_cells,
-    _owner_handoff,
-    _owner_handoff_for_cells,
-    _receipt_fixture,
-    _support_assessment,
-)
-from tests.cid_nl_assessment_fixtures import _completed_receipt
-from tests.cid_nl_peak_support_no_raw_fixture import PRECURSOR_MZ
-from tests.group_fixtures import group_from_members
-from tests.owner_peak_fixtures import trace_peak
-from tests.processing_identity_no_raw_fixture import (
-    build_processing_identity_no_raw_fixture,
-)
-from tests.target_pre_cell_projection_fixtures import _finalized_case
-from tests.untargeted_matrix_projection_fixtures import (
-    _untarget_projection_inputs,
-)
+from tests.discovery_peak_fixtures import _peak
 from xic_extractor.alignment.cell_decision import owner as decision_owner
-from xic_extractor.alignment.cell_decision.owner import (
-    decide_group_cell_population,
-    decide_target_cell_population,
+from xic_extractor.alignment.cid_nl_completion import (
+    CidNlWorksetEvidence,
+    prepare_cid_nl_workset,
 )
-from xic_extractor.alignment.cell_observation.observations import (
-    compose_final_group_cell_observation_population,
-    mint_cell_observation,
+from xic_extractor.alignment.cid_nl_initial_grouping import (
+    prepare_cid_nl_grouping,
+    regroup_cid_nl_grouping,
 )
-from xic_extractor.alignment.cross_sample.association import (
-    build_cross_sample_association_lineage_handoff,
+from xic_extractor.alignment.config import AlignmentConfig
+from xic_extractor.alignment.rt_frame import SampleRtFrame
+from xic_extractor.peak_detection.cid_nl_method_subject import (
+    mint_untargeted_cid_nl_method_subject_batch,
 )
-from xic_extractor.alignment.projection.target.pre_cell import project_target_pre_cell
-from xic_extractor.configuration.signal_processing_profile import (
-    SignalProcessingProfile,
-)
-from xic_extractor.peak_detection.cid_nl_method_assessment import (
-    mint_cid_nl_method_assessment,
-)
-from xic_extractor.peak_detection.observations import (
-    physical_peak_observation_integration,
-)
-from xic_extractor.peak_detection.physical_peak_evaluation import (
-    evaluate_physical_peak,
-    prepare_physical_signal,
-)
-from xic_extractor.peak_detection.traces import Trace
-
-
-def test_target_population_emits_one_numeric_or_no_write_per_exact_subject(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(
-        "tests.cell_observations_fixtures.cid_nl_peak",
-        _numeric_peak,
-    )
-    _fixture, _scope, alignment, _hypotheses = _finalized_case(
-        tmp_path,
-        sample_stems=("sample-a", "sample-b"),
-        observed_stems=("sample-a",),
-        group_specs=((("sample-a", "sample-b"), "provisional"),),
-    )
-    projection = project_target_pre_cell(alignment)
-
-    decisions = decide_target_cell_population(projection)
-
-    assert len(decisions) == len(projection.subjects) == 2
-    assert {item.variant for item in decisions} == {
-        "numeric",
-        "searched_no_observation",
-    }
-    numeric = next(item for item in decisions if item.variant == "numeric")
-    assert numeric.value is not None and numeric.value > 0
-    assert numeric.source
-    assert (
-        numeric.selected_integration
-        is numeric.subject.terminal_subject.hypothesis.peak.integration
-    )
-    assert (
-        next(
-            item for item in decisions if item.variant == "searched_no_observation"
-        ).selected_integration
-        is None
-    )
-    assert all(
-        item.subject is subject
-        for item, subject in zip(decisions, projection.subjects, strict=True)
-    )
-
-
-def test_target_fragmented_low_signal_keeps_evidence_without_numeric_output(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(
-        "tests.cell_observations_fixtures.cid_nl_peak",
-        _censored_peak,
-    )
-    _fixture, _scope, alignment, _hypotheses = _finalized_case(
-        tmp_path,
-        sample_stems=("sample-a", "sample-b"),
-        observed_stems=("sample-a",),
-        group_specs=((("sample-a", "sample-b"), "provisional"),),
-    )
-    projection = project_target_pre_cell(alignment)
-    decision = next(
-        item
-        for item in decide_target_cell_population(projection)
-        if item.variant != "searched_no_observation"
-    )
-    integration = decision.subject.terminal_subject.hypothesis.peak.integration
-    expected_area = integration.area_raw_counts_seconds
-
-    assert expected_area > 0
-    assert integration.signal_quality.low_signal_to_noise
-    assert decision.variant == "not_quantifiable"
-    assert decision.value is None
-    assert decision.source == ""
-    assert decision.selected_integration is integration
-    assert "near_detection_limit" in integration.boundary_sources
-    restored = pickle.loads(pickle.dumps(decision))
-    assert restored.value is None
-    assert restored.source == decision.source
-    assert restored.subject.terminal_subject.hypothesis.peak.integration == integration
-    assert (
-        restored.selected_integration
-        is restored.subject.terminal_subject.hypothesis.peak.integration
-    )
 
 
 @pytest.mark.parametrize(
@@ -168,296 +50,54 @@ def test_target_quantification_requires_joint_signal_and_support_failure(
     )
 
 
-def test_group_population_preserves_complete_member_and_nonmember_positions(
-    tmp_path, monkeypatch
-):
-    _, _, _, alignment = _untarget_projection_inputs(tmp_path, monkeypatch)
-    answers = decide_group_cell_population(alignment)
-    assert set(answers) == {item.key for item in alignment.cell_observations}
-    assert {payload.variant for payload, _ in answers.values()} == {
-        "not_quantifiable",
-        "not_searched",
+def test_single_direct_sample_does_not_authorize_a_backfill_search(tmp_path):
+    fixture, assessments = cid_nl_assessment_cohort(tmp_path)
+    inputs = tuple((fixture.sample(a.sample_key), a) for a in assessments)
+    direct = next(a for a in assessments if a.sample_key == "direct")
+    config = AlignmentConfig(backfill_enabled=True)
+    seed = _peak(
+        sample_stem="direct",
+        peak_id="direct@8",
+        peak_mz=fixture.method_subject.precursor_mz,
+        ms1_apex_rt=8.0,
+    )
+    batch = mint_untargeted_cid_nl_method_subject_batch(
+        subjects=(fixture.method_subject,),
+        candidate_memberships=(
+            (seed.peak_id, fixture.method_subject.method_subject_id),
+        ),
+    )
+    frame = SampleRtFrame.from_samples(fixture.samples)
+    grouping = prepare_cid_nl_grouping(
+        subject_batch=batch,
+        request_subjects=batch,
+        samples=fixture.samples,
+        candidates=(seed,),
+        observation_by_candidate={seed.peak_id: direct.candidate_peaks[0]},
+        sample_assessments=inputs,
+        alignment_config=config,
+        rt_frame=frame,
+    )
+    (workset,) = regroup_cid_nl_grouping(grouping, rt_frame=frame).worksets
+    evidence = CidNlWorksetEvidence(
+        sample_assessments=inputs, initial_assessments=inputs, group_backfills={}
+    )
+    prepared = prepare_cid_nl_workset(
+        workset, evidence, samples=fixture.samples, alignment_config=config
+    )
+    assert not prepared.completion_requests
+    result = prepared.complete(())
+    (cells,) = [
+        cells
+        for group, cells in result.group_cells
+        if any(m.sample_key == "direct" for m in group.member_subjects)
+    ]
+    decisions = {cell.subject.canonical_sample.raw_stem: cell.variant for cell in cells}
+    assert decisions == {
+        "direct": "not_quantifiable",
+        "peak_only": "unresolved",
+        "scan_only": "rejected_observation",
+        "ambiguous": "unresolved",
+        "empty": "not_searched",
+        "unavailable": "unavailable",
     }
-    for observation in alignment.cell_observations:
-        payload, integration = answers[observation.key]
-        if observation.evidence_state == "direct_observation":
-            assert payload.variant == "not_quantifiable"
-            assert integration is not None
-            assert integration is observation.value_peaks[0].integration
-        else:
-            assert payload.variant == "not_searched"
-            assert integration is None
-
-
-def test_group_numeric_uses_real_primary_matrix_area(tmp_path, monkeypatch):
-    monkeypatch.setattr(
-        "tests.untargeted_matrix_projection_fixtures.cid_nl_peak", _numeric_peak
-    )
-    _, _, _, alignment = _untarget_projection_inputs(tmp_path, monkeypatch)
-    answers = decide_group_cell_population(alignment)
-    numeric = next(
-        payload for payload, _ in answers.values() if payload.variant == "numeric"
-    )
-    assert numeric.value > 0
-    assert numeric.source
-
-
-def test_group_closed_state_table_maps_owner_observations_without_reason_parsing(
-    tmp_path,
-):
-    _, _, handoff = _owner_handoff(tmp_path)
-    observations = compose_final_group_cell_observation_population(handoff=handoff)
-    answers = tuple(
-        decision_owner._decide_group(
-            observation,
-            is_member=any(
-                member.sample_key == observation.sample_key
-                for member in observation.group.member_subjects
-            ),
-        )
-        for observation in observations
-    )
-    assert {payload.variant for payload, _ in answers} == {
-        "not_quantifiable",
-        "unresolved",
-        "rejected_observation",
-        "unavailable",
-    }
-    for observation, (payload, integration) in zip(observations, answers, strict=True):
-        if payload.variant == "not_quantifiable":
-            assert integration is not None
-            assert integration is observation.value_peaks[0].integration
-        else:
-            assert integration is None
-
-
-def test_group_hold_counterexample_distinguishes_observed_and_zero_candidate(
-    tmp_path: Path,
-) -> None:
-    fixture, source_cells, handoff = _owner_handoff(tmp_path)
-    observed_cells = compose_final_group_cell_observation_population(
-        handoff=handoff,
-    )
-    sample = fixture.sample("s4")
-    observed = next(item for item in observed_cells if item.canonical_sample is sample)
-    assert (
-        decision_owner._decide_group(observed, is_member=False)[0].variant
-        == "unresolved"
-    )
-
-    negative_assessment = mint_cid_nl_method_assessment(
-        sample=sample,
-        acquisition_source=fixture.source(sample),
-        target=fixture.target,
-        detector_invocation_id="gaussian15:s4:cell-decision-negative",
-        evaluation_receipt=_completed_receipt(),
-    )
-    source = next(
-        item for item in source_cells if item.sample_key == sample.sample_name
-    )
-    negative_cell = mint_cell_observation(
-        sample=sample,
-        target=fixture.target,
-        group_context=source.group_context,
-        method_assessment=negative_assessment,
-    )
-    predecessor_cells = tuple(
-        negative_cell if item is source else item for item in source_cells
-    )
-    handoff = _owner_handoff_for_cells(
-        fixture,
-        handoff.coverage.groups[0],
-        predecessor_cells,
-    )
-    negative_cells = compose_final_group_cell_observation_population(
-        handoff=handoff,
-    )
-    negative = next(item for item in negative_cells if item.canonical_sample is sample)
-    assert (
-        decision_owner._decide_group(negative, is_member=False)[0].variant
-        == "searched_no_observation"
-    )
-
-
-def test_group_reject_decides_rejected_observation(
-    tmp_path: Path,
-) -> None:
-    _, _, handoff = _owner_handoff(tmp_path)
-    cells = compose_final_group_cell_observation_population(
-        handoff=handoff,
-    )
-    reject = next(
-        item for item in cells if item.evidence_state == "rejected_observation"
-    )
-    assert (
-        decision_owner._decide_group(reject, is_member=False)[0].variant
-        == "rejected_observation"
-    )
-
-
-def test_group_merge_selects_one_direct_integration_among_lanes(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(
-        "tests.cell_observations_fixtures.cid_nl_peak",
-        _numeric_peak,
-    )
-    fixture = build_processing_identity_no_raw_fixture(
-        tmp_path,
-        sample_stems=("s1", "s2"),
-    )
-    samples = (fixture.sample("s1"), fixture.sample("s2"))
-    assessments = tuple(
-        _support_assessment(
-            fixture,
-            sample.raw_stem,
-            suffix="cell-decision-mixed-merge",
-            apex_rt=8.0 + index * 0.3,
-            scan_number=111 + index,
-        )
-        for index, sample in enumerate(samples)
-    )
-    left, left_cells = _group_and_predecessor_cells(
-        ((samples[0], assessments[0]),),
-        known_label=fixture.target.label,
-    )
-    right, right_cells = _group_and_predecessor_cells(
-        ((samples[1], assessments[1]),),
-        known_label=fixture.target.label,
-    )
-    merged = group_from_members(
-        member_subjects=left.member_subjects + right.member_subjects,
-    )
-    predecessor_cells = (left_cells[0], right_cells[0])
-    coverage = _coverage_for_groups(
-        fixture,
-        (left, right),
-        samples,
-        predecessor_cells=predecessor_cells,
-    )
-    receipt = _final_receipt(
-        _receipt_fixture(fixture, samples),
-        predecessors=(left, right),
-        successors=(merged,),
-    )
-    handoff = build_cross_sample_association_lineage_handoff(
-        coverage=coverage,
-        final_receipt=receipt,
-    )
-    observations = compose_final_group_cell_observation_population(
-        handoff=handoff,
-    )
-
-    assert all(
-        set(item.evidence_states) == {"direct_observation", "not_searched"}
-        and item.evidence_state == "mixed"
-        and sum(p.integration is not None for p in item.value_peaks) == 1
-        for item in observations
-    )
-    decisions = tuple(
-        decision_owner._decide_group(item, is_member=True) for item in observations
-    )
-    for observation, (payload, integration) in zip(
-        observations, decisions, strict=True
-    ):
-        assert payload.variant == "numeric" and payload.value > 0
-        assert integration is not None
-        assert integration is observation.value_peaks[0].integration
-
-
-def test_group_split_nonmember_maps_exact_not_searched_closure(
-    tmp_path: Path,
-) -> None:
-    fixture = build_processing_identity_no_raw_fixture(
-        tmp_path,
-        sample_stems=("s1", "s2"),
-    )
-    samples = (fixture.sample("s1"), fixture.sample("s2"))
-    assessments = tuple(
-        _support_assessment(
-            fixture,
-            sample.raw_stem,
-            suffix="cell-decision-split",
-            apex_rt=8.0,
-            scan_number=91 + index,
-            seed_count=2,
-        )
-        for index, sample in enumerate(samples)
-    )
-    predecessor, predecessor_cells = _group_and_predecessor_cells(
-        tuple(zip(samples, assessments, strict=True)),
-        known_label=fixture.target.label,
-    )
-    left = group_from_members(
-        member_subjects=(predecessor.member_subjects[0],),
-    )
-    right = group_from_members(
-        member_subjects=(predecessor.member_subjects[1],),
-    )
-    coverage = _coverage_for_groups(
-        fixture,
-        (predecessor,),
-        samples,
-        predecessor_cells=predecessor_cells,
-    )
-    receipt = _final_receipt(
-        _receipt_fixture(fixture, samples),
-        predecessors=(predecessor,),
-        successors=(left, right),
-    )
-    handoff = build_cross_sample_association_lineage_handoff(
-        coverage=coverage,
-        final_receipt=receipt,
-    )
-    cells = compose_final_group_cell_observation_population(
-        handoff=handoff,
-    )
-    not_searched = next(item for item in cells if item.evidence_state == "not_searched")
-    assert (
-        decision_owner._decide_group(not_searched, is_member=False)[0].variant
-        == "not_searched"
-    )
-
-
-def _censored_peak(
-    fixture: Any,
-    sample_stem: str,
-    *,
-    mz: float = PRECURSOR_MZ,
-    apex_rt: float = 8.0,
-    **_kwargs: Any,
-) -> Any:
-    sample = fixture.sample(sample_stem)
-    source = fixture.source(sample)
-    rt = np.arange(401, dtype=float) / 100.0 + apex_rt - 2.0
-    intensity = np.zeros(401)
-    positions = np.arange(160, 241)
-    positions = positions[(positions % 3 == 0) | (positions == 199)]
-    intensity[positions] = 100.0 + 200.0 * np.exp(-(((positions - 200) / 25.0) ** 2))
-    profile = SignalProcessingProfile()
-    prepared = prepare_physical_signal(rt, intensity, profile=profile)
-    assert prepared.prepared is not None
-    evaluation = evaluate_physical_peak(
-        prepared,
-        query_rt_min=apex_rt,
-    )
-    trace = Trace.from_arrays(
-        sample_name=sample_stem,
-        mz=mz,
-        rt=rt,
-        intensity=intensity,
-        rt_min=float(rt[0]),
-        rt_max=float(rt[-1]),
-        ppm_tol=10.0,
-        source="cell_decision_no_raw_fixture",
-        acquisition_source_id=source.acquisition_source_id,
-    )
-    return trace_peak(
-        sample=sample,
-        trace=trace,
-        integration=physical_peak_observation_integration(evaluation),
-        proposal_sources=("canonical_physical_segment",),
-        physical_evaluation=evaluation,
-        signal_processing_profile=profile,
-    )

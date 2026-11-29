@@ -15,7 +15,7 @@ from openpyxl import Workbook, load_workbook
 
 from tests.execution_fixtures import in_process_execution
 from tests.raw_header_fakes import install_fake_raw_headers
-from tests.targeted_fixtures import ScopedMs2WindowReader, physical_peak_result
+from tests.targeted_fixtures import ScopedMs2WindowReader
 from tests.targeted_production_workflow_fixtures import (
     production_case,
     with_method_universe,
@@ -34,9 +34,6 @@ from xic_extractor.applications.targeted.output_boundary import (
 from xic_extractor.applications.targeted.production_workflow import (
     execute_targeted_production_workflow,
 )
-from xic_extractor.configuration.signal_processing_profile import (
-    resolve_signal_processing_profile,
-)
 from xic_extractor.extraction.targeted_inputs import (
     THERMO_RAW_ACQUISITION_FORMAT,
     THERMO_RAW_OBSERVATION_NAMESPACE,
@@ -44,11 +41,6 @@ from xic_extractor.extraction.targeted_inputs import (
 from xic_extractor.extraction.targeted_product_projection import project_targeted_result
 from xic_extractor.output.excel_pipeline import _run_output_to_long_rows
 from xic_extractor.output.messages import DiagnosticRecord
-from xic_extractor.peak_detection.physical_peak_evaluation import (
-    evaluate_physical_peak,
-    prepare_physical_signal,
-)
-from xic_extractor.peak_detection.traces import Trace
 from xic_extractor.processing_identity import build_local_acquisition_source_identity
 
 
@@ -68,217 +60,6 @@ def _commit_staged_output_in_process(
     except TargetedOutputBoundaryError as exc:
         return ("error", str(exc))
     return ("success", str(final))
-
-
-@pytest.mark.parametrize(
-    "with_nl,with_signal,reverse_candidates",
-    [
-        (True, True, False),
-        (True, True, True),
-        (False, True, False),
-        (False, True, True),
-        (True, False, False),
-    ],
-)
-def test_formal_entry_retains_the_method_universe_and_publishes_its_decision(
-    tmp_path: Path,
-    monkeypatch,
-    with_nl: bool,
-    with_signal: bool,
-    reverse_candidates: bool,
-) -> None:
-    from contextlib import nullcontext
-
-    from xic_extractor.configuration.models import ExtractionConfig, Target
-    from xic_extractor.extraction import (
-        pipeline,
-        target_extraction,
-        targeted_cid_nl_assessment,
-        targeted_peak_selection,
-    )
-    from xic_extractor.ms2_scan_models import Ms2Scan, Ms2ScanEvent
-    from xic_extractor.peak_detection import cid_nl_method_assessment
-
-    data_dir = tmp_path / "data"
-    data_dir.mkdir()
-    scales = {"SampleA": 1.0, "SampleB": 2.0}
-    for name in scales:
-        (data_dir / f"{name}.raw").write_bytes(name.encode())
-    config = ExtractionConfig(
-        data_dir=data_dir,
-        dll_dir=tmp_path,
-        output_csv=tmp_path / "xic_results.csv",
-        diagnostics_csv=tmp_path / "diagnostics.csv",
-        ms2_precursor_tol_da=0.5,
-        nl_min_intensity_ratio=0.01,
-        count_no_ms2_as_detected=True,
-        execution=in_process_execution(),
-    )
-    target = Target(
-        label="Analyte",
-        mz=250.0,
-        rt_min=1.0,
-        rt_max=2.0,
-        ppm_tol=20.0,
-        neutral_loss_da=116.0474,
-        nl_ppm_warn=20.0,
-        nl_ppm_max=40.0,
-        is_istd=False,
-        istd_pair="",
-    )
-
-    class Raw(ScopedMs2WindowReader):
-        def __init__(self, scale: float) -> None:
-            self.scale = scale
-
-        def acquisition_rt_bounds(self):
-            return 1.0, 2.0
-
-        def extract_xic(self, _mz, rt_min, rt_max, _ppm):
-            rt = np.linspace(rt_min, rt_max, 1201)
-            intensity = 10.0 + (self.scale if with_signal else 0.0) * (
-                1000.0 * np.exp(-(((rt - 1.4) / 0.025) ** 2))
-                + 700.0 * np.exp(-(((rt - 1.7) / 0.025) ** 2))
-            )
-            return rt, intensity
-
-        def iter_ms2_scans(self, rt_min, rt_max):
-            for index, rt in enumerate((1.39, 1.4, 1.41, 1.69, 1.7, 1.71), 1):
-                if rt_min <= rt <= rt_max:
-                    yield Ms2ScanEvent(
-                        scan=Ms2Scan(
-                            scan_number=index,
-                            rt=rt,
-                            precursor_mz=250.0,
-                            masses=np.array([133.9526 if with_nl else 135.0]),
-                            intensities=np.array([500.0]),
-                            base_peak=500.0,
-                        ),
-                        parse_error=None,
-                        scan_number=index,
-                    )
-
-    monkeypatch.setattr(pipeline, "preflight_raw_reader", lambda _path: [])
-    physical_candidates = targeted_peak_selection.physical_candidates_result
-
-    def ordered_candidates(*args, **kwargs):
-        result = physical_candidates(*args, **kwargs)
-        return (
-            replace(result, candidates=tuple(reversed(result.candidates)))
-            if reverse_candidates
-            else result
-        )
-
-    monkeypatch.setattr(
-        targeted_peak_selection, "physical_candidates_result", ordered_candidates
-    )
-    monkeypatch.setattr(
-        target_extraction,
-        "open_raw",
-        lambda path, *_args, **_kwargs: nullcontext(Raw(scales[path.stem])),
-    )
-    assessments = []
-    relation_answers = []
-    evaluate_relations = cid_nl_method_assessment.evaluate_cid_nl_method_relations
-
-    def record_relations(**kwargs):
-        answer = evaluate_relations(**kwargs)
-        relation_answers.append(answer)
-        return answer
-
-    monkeypatch.setattr(
-        targeted_peak_selection, "evaluate_cid_nl_method_relations", record_relations
-    )
-    monkeypatch.setattr(
-        cid_nl_method_assessment, "evaluate_cid_nl_method_relations", record_relations
-    )
-    mint_assessment = targeted_cid_nl_assessment.mint_cid_nl_method_assessment
-
-    def record_assessment(**kwargs):
-        result = mint_assessment(**kwargs)
-        assessments.append(result)
-        return result
-
-    monkeypatch.setattr(
-        targeted_cid_nl_assessment,
-        "mint_cid_nl_method_assessment",
-        record_assessment,
-    )
-    workbook_path = tmp_path / "xic_results.xlsx"
-    execution = TargetedApplicationService(
-        runner=pipeline.run_pipeline
-    ).execute_application(
-        build_targeted_application_request(
-            config,
-            [target],
-            injection_order={"SampleA": 1, "SampleB": 2},
-            excel_output_path=workbook_path,
-        )
-    )
-
-    assert workbook_path.is_file(), (
-        "Targeted application must publish requested workbook"
-    )
-    assert len(assessments) == 2
-    assert len(relation_answers) == 2
-    assert all(
-        len(item.candidate_peaks) == (2 if with_signal else 0) for item in assessments
-    )
-    assert all(
-        len(item.evidence_observations) == (6 if with_nl else 0) for item in assessments
-    )
-    assert all(
-        item.method_result
-        == (
-            "SUPPORT"
-            if with_signal and with_nl
-            else "HOLD"
-            if with_signal
-            else "REJECT"
-        )
-        for item in assessments
-    )
-    rendered = {
-        file.sample_name: file.results[target.label]
-        for file in execution.active_output.file_results
-    }
-    if with_signal:
-        assert rendered["SampleA"].reported_peak_area > 0
-        assert rendered["SampleB"].reported_peak_area == pytest.approx(
-            rendered["SampleA"].reported_peak_area * 2.0, rel=0.01
-        )
-    for result in rendered.values():
-        assert result.targeted_product_projection.counted_detection is (
-            with_nl and with_signal
-        )
-        if with_signal:
-            assert result.reported_rt == pytest.approx(1.4, abs=0.01)
-            index = result.selected_cid_nl_candidate_index
-            assert index is not None
-            assert index == (1 if reverse_candidates else 0)
-            assert (
-                result.candidate_physical_evaluations[index]
-                is result.physical_evaluation
-            )
-        else:
-            assert result.selected_cid_nl_candidate_index is None
-            assert result.reported_peak_area is None
-            assert result.reported_rt is None
-    workbook = load_workbook(workbook_path, read_only=True, data_only=True)
-    rows = list(workbook["XIC Results"].values)
-    workbook.close()
-    headers = rows[0]
-    workbook_rows = {row[0]: dict(zip(headers, row, strict=True)) for row in rows[1:]}
-    assert set(workbook_rows) == set(scales)
-    for sample_name, result in rendered.items():
-        row = workbook_rows[sample_name]
-        assert row["Area"] == (
-            round(result.reported_peak_area, 2) if with_signal else "ND"
-        )
-        assert row["RT"] == (round(result.reported_rt, 4) if with_signal else "ND")
-        assert row["Counted Detection"] == (
-            "TRUE" if with_nl and with_signal else "FALSE"
-        )
 
 
 def test_finalized_method_hold_cannot_inherit_an_acquisition_detection_claim(tmp_path):
@@ -627,79 +408,6 @@ def test_service_publishes_finalized_numeric_values_without_counting_detection(
             assert workbook_rows[sample_name][field] == float(
                 long_rows[sample_name][field]
             )
-
-
-def test_service_publishes_no_numeric_for_finalized_no_observation(
-    tmp_path: Path,
-) -> None:
-    config, target, output = production_case(tmp_path)
-    target = replace(target, neutral_loss_da=None, nl_ppm_warn=None, nl_ppm_max=None)
-    extraction = output.file_results[0].results[target.label]
-    original_trace = extraction.acquisition_trace
-    assert original_trace is not None
-    rt = np.asarray(original_trace.rt)
-    trace = Trace.from_arrays(
-        sample_name="SampleA",
-        mz=target.mz,
-        rt=rt,
-        intensity=np.zeros_like(rt),
-        rt_min=target.rt_min,
-        rt_max=target.rt_max,
-        ppm_tol=target.ppm_tol,
-    )
-    profile = resolve_signal_processing_profile(
-        signal_processing_method=config.signal_processing_method,
-        signal_processing_window_points=config.signal_processing_window_points,
-    )
-    output.file_results[0].results[target.label] = with_method_universe(
-        replace(
-            extraction,
-            peak_result=physical_peak_result(
-                rt, trace.intensity, config, preferred_rt=1.5
-            ),
-            selected_hypothesis=None,
-            acquisition_trace=trace,
-            physical_evaluation=evaluate_physical_peak(
-                prepare_physical_signal(rt, trace.intensity, profile=profile),
-                query_rt_min=1.5,
-                request_context_rt_start_min=trace.rt_min,
-                request_context_rt_end_min=trace.rt_max,
-            ),
-        ),
-        target,
-    )
-    excel_path = config.output_csv.with_suffix(".xlsx")
-    request = build_targeted_application_request(
-        config,
-        [target],
-        injection_order={"SampleA": 1},
-        excel_output_path=excel_path,
-    )
-    execution = TargetedApplicationService(
-        lambda *_args, **_kwargs: output,
-    ).execute_application(request)
-    decision = execution.finalized_results[0].completed_projection.decisions[0]
-    assert decision.variant == "searched_no_observation"
-    assert decision.value is None
-    rendered = execution.active_output.file_results[0].results[target.label]
-    assert rendered.reported_peak_area is None
-    assert rendered.peak is None
-    long_row = _run_output_to_long_rows(execution.active_output, [target])[0]
-    workbook = load_workbook(excel_path, read_only=True, data_only=True)
-    try:
-        rows = workbook["XIC Results"].iter_rows(values_only=True)
-        workbook_row = dict(zip(next(rows), next(rows), strict=True))
-    finally:
-        workbook.close()
-    for field in ("RT", "Area", "PeakStart", "PeakEnd", "PeakWidth"):
-        assert long_row[field] == "ND"
-        if field != "PeakWidth":
-            assert workbook_row[field] == "ND"
-    for row in (long_row, workbook_row):
-        assert row["Counted Detection"] == "FALSE"
-    assert long_row["Review State"] == "review_required"
-    assert long_row["Projection Reason"] == "finalized_searched_no_observation"
-    assert workbook_row["依據"] == long_row["依據"] == "無可用 MS1 峰"
 
 
 def test_neutral_loss_disabled_target_publishes_ms1_backfill(

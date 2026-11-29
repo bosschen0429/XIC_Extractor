@@ -309,6 +309,172 @@ def test_ms1_same_mass_targets_use_valleys_and_reference_order(
     } == {label: (r.reported_rt, r.reported_peak_area) for label, r in results.items()}
 
 
+def test_workbook_counts_only_peak_local_target_ion_evidence(tmp_path, monkeypatch):
+
+    config = _config(tmp_path)
+    target = replace(
+        _target("Analyte", rt_min=1.0, rt_max=2.0),
+        mz=250.0,
+        nl_ppm_warn=10.0,
+        nl_ppm_max=10.0,
+    )
+    loss = target.neutral_loss_da
+
+    scans = {
+        "Early": (1.4, target.mz, loss),
+        "Late": (1.7, target.mz, loss),
+        "InTolerance": (1.7, target.mz, loss + 0.002),
+        "OtherIon": (1.4, target.mz + 0.4, loss),
+        "OutsidePeak": (1.95, target.mz, loss),
+        "WrongLoss": (1.4, target.mz, loss - 0.004),
+        "NoPeak": (1.4, target.mz, loss),
+    }
+
+    class Raw(_FakeRaw):
+        def __init__(self, stem):
+            super().__init__()
+            self.stem = stem
+
+        def acquisition_rt_bounds(self):
+            return 1.0, 2.0
+
+        def extract_xic(self, _mz, rt_min, rt_max, _ppm):
+            rt = np.linspace(rt_min, rt_max, 1201)
+            signal = sum(
+                h * np.exp(-0.5 * ((rt - t) / 0.018) ** 2)
+                for t, h in ((1.4, 1000), (1.7, 700))
+            )
+            return rt, np.full_like(rt, 10.0) if self.stem == "NoPeak" else 10 + signal
+
+        def iter_ms2_scans(self, rt_min, rt_max):
+            center, precursor, observed_loss = scans[self.stem]
+            for number, delta in enumerate((-0.005, 0, 0.005), 1):
+                rt = center + delta
+                if rt_min <= rt <= rt_max:
+                    scan = Ms2Scan(
+                        scan_number=number,
+                        rt=rt,
+                        precursor_mz=precursor,
+                        masses=np.array([precursor - observed_loss]),
+                        intensities=np.array([500.0]),
+                        base_peak=500.0,
+                    )
+                    yield Ms2ScanEvent(scan=scan, parse_error=None, scan_number=number)
+
+    for stem in scans:
+        (config.data_dir / f"{stem}.raw").touch()
+    monkeypatch.setattr(_OPEN_RAW_SEAM, lambda path, *_a, **_kw: Raw(path.stem))
+    path = tmp_path / "results.xlsx"
+    run = _run_formal_selection(config, [target], workbook_path=path)
+    rows = _saved_xic_rows(path)
+    assert [r["SampleName"] for r in rows] == sorted(scans)
+    confirmed = {"Early": (1.4, 1000), "Late": (1.7, 700), "InTolerance": (1.7, 700)}
+    for row in rows:
+        stem = row["SampleName"]
+        assert row["Target"] == target.label
+        assert row["Counted Detection"] == ("TRUE" if stem in confirmed else "FALSE")
+        if stem in confirmed:
+            apex, height = confirmed[stem]
+            assert row["RT"] == pytest.approx(apex, abs=0.002)
+            assert apex - 0.15 < row["PeakStart"] < apex < row["PeakEnd"] < apex + 0.15
+            area = 60 * height * 0.018 * math.sqrt(2 * math.pi)
+            assert row["Area"] == pytest.approx(area, rel=0.04)
+        elif stem == "NoPeak":
+            assert row["Area"] == row["RT"] == "ND"
+        else:
+            assert row["Area"] > 0
+    for file in run.file_results:
+        result = file.results[target.label]
+        expected = (
+            {
+                rt: file.sample_name in confirmed
+                and confirmed[file.sample_name][0] == rt
+                for rt in (1.4, 1.7)
+            }
+            if file.sample_name != "NoPeak"
+            else {}
+        )
+        assert {
+            round(peak.answer.selected_segment.apex_rt_min, 3): evidence.nl_match
+            for peak, evidence in zip(
+                result.candidate_physical_evaluations,
+                result.cid_nl_candidate_evidence,
+                strict=True,
+            )
+        } == expected
+
+
+def _saved_xic_rows(path):
+    from openpyxl import load_workbook
+
+    workbook = load_workbook(path, read_only=True, data_only=True)
+    try:
+        rows = workbook["XIC Results"].values
+        header = next(rows)
+        return [dict(zip(header, row, strict=True)) for row in rows]
+    finally:
+        workbook.close()
+
+
+def test_workbook_distinguishes_fragmented_peak_from_absent_signal(
+    tmp_path, monkeypatch
+):
+
+    config = _config(tmp_path)
+    target = _target("Analyte", rt_min=8, rt_max=8, neutral_loss_da=None)
+    rt = np.linspace(6, 10, 401)
+    i = np.arange(401)
+    fragmented = np.zeros_like(rt)
+    hits = (abs(i - 200) <= 40) & ((i % 3 == 0) | (i == 199))
+    fragmented[hits] = 100 + 200 * np.exp(-(((i[hits] - 200) / 25) ** 2))
+    traces = {
+        "Fragmented": fragmented,
+        "Absent": np.zeros_like(rt),
+        "Continuous": 10 + 1000 * np.exp(-0.5 * ((rt - 8) / 0.10) ** 2),
+    }
+
+    class Raw(_FakeRaw):
+        def __init__(self, stem):
+            super().__init__()
+            self.stem = stem
+
+        def acquisition_rt_bounds(self):
+            return 6.0, 10.0
+
+        def extract_xic(self, *_args):
+            return rt, traces[self.stem]
+
+    for stem in traces:
+        (config.data_dir / f"{stem}.raw").touch()
+    monkeypatch.setattr(_OPEN_RAW_SEAM, lambda path, *a, **kw: Raw(path.stem))
+    path = tmp_path / "analysis.xlsx"
+    _run_formal_selection(config, [target], reverse_samples=True, workbook_path=path)
+    records = _saved_xic_rows(path)
+    assert [row["SampleName"] for row in records] == [
+        "Fragmented",
+        "Continuous",
+        "Absent",
+    ]
+    fragmented_row, continuous_row, absent_row = records
+    for row in records:
+        assert row["Target"] == target.label
+    for field in ("Area", "RT", "PeakStart", "PeakEnd"):
+        assert fragmented_row[field] is None
+        assert absent_row[field] == "ND"
+    assert (fragmented_row["依據"], fragmented_row["Counted Detection"]) == (
+        "不足以定量",
+        "FALSE",
+    )
+    assert (absent_row["依據"], absent_row["Counted Detection"]) == (
+        "無可用 MS1 峰",
+        "FALSE",
+    )
+    assert continuous_row["Counted Detection"] == "TRUE"
+    assert continuous_row["RT"] == pytest.approx(8, abs=0.01)
+    gaussian_area = 60 * 1000 * 0.10 * math.sqrt(2 * math.pi)
+    assert continuous_row["Area"] == pytest.approx(gaussian_area, rel=0.04)
+
+
 @pytest.mark.parametrize(
     "signal_kind",
     ["far_only", "double_top", "rippled_top", "single_scan", "broad", "separate"],
