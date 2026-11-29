@@ -48,6 +48,11 @@ def synthetic_batch(base, monkeypatch, heights, *, configured_dir=None):
         settings={"data_dir": str(configured_dir or raw), "dll_dir": str(dll)},
         targets=[TARGET],
     )
+    install_gaussian_reader(monkeypatch, lambda path: heights[path.stem])
+    return raw
+
+
+def install_gaussian_reader(monkeypatch, height_for_raw):
     install_fake_raw_headers(monkeypatch)
     monkeypatch.setattr(
         "xic_extractor.configuration.settings.load_execution_profile",
@@ -58,6 +63,5 @@ def synthetic_batch(base, monkeypatch, heights, *, configured_dir=None):
     )
     monkeypatch.setattr(
         "xic_extractor.extraction.target_extraction.open_raw",
-        lambda path, *_args, **_kwargs: nullcontext(_GaussianRaw(heights[path.stem])),
+        lambda path, *_args, **_kwargs: nullcontext(_GaussianRaw(height_for_raw(path))),
     )
-    return raw
