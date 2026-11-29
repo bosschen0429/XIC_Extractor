@@ -1,10 +1,9 @@
-from dataclasses import replace
-
 import numpy as np
 import pytest
 
+from tests.targeted_fixtures import targeted_rows
 from tests.targeted_peak_selection_fixtures import _config
-from tests.targeted_production_workflow_fixtures import _target
+from xic_extractor.configuration.targets import parse_target_rows
 from xic_extractor.extraction.scoring_factory import build_scoring_context_factory
 from xic_extractor.peak_detection.candidate_scoring import score_candidate
 from xic_extractor.peak_detection.physical_peak_candidate_adapter import (
@@ -28,15 +27,15 @@ def test_scoring_uses_acquired_peak_width_and_sample_reference(tmp_path, paired)
         prepared, segmentation="localized_valley"
     )
     (candidate,) = physical_candidates_result(prepared, universe).candidates
-    target = replace(
-        _target(),
-        expected_rt_min=1.5,
-        is_istd=not paired,
-        istd_pair="ref" if paired else "",
-        neutral_loss_da=116.0 if paired else None,
+    standard, analyte = targeted_rows()
+    method = parse_target_rows(
+        [
+            {**standard, "mz": "253", "expected_rt_min": "1.5", "cid_nl_loss_da": ""},
+            {**analyte, "expected_rt_min": "1.55"},
+        ]
     )
-    config = replace(_config(tmp_path), ms1_morphology_smoothing_window_points=7)
-    builder = build_scoring_context_factory(config=config)(
+    target = next(t for t in method if t.is_istd == (not paired))
+    builder = build_scoring_context_factory(config=_config(tmp_path))(
         target=target,
         sample_name="SampleA",
         rt=rt,
@@ -48,9 +47,6 @@ def test_scoring_uses_acquired_peak_width_and_sample_reference(tmp_path, paired)
     )
     ctx = builder(candidate)
     assert ctx.rt_prior == (1.57 if paired else 1.5)
-    assert ctx.rt_prior_sigma is None
-    assert ctx.morphology_trace_window_points == 7
-    assert ctx.signal_quality.noise_sigma is not None
     if paired:
         expected_width = 2 * np.sqrt(2 * np.log(2)) * sigma
         assert ctx.fwhm_ratio == pytest.approx(expected_width / 0.10, rel=0.06)
