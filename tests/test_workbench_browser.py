@@ -2267,6 +2267,29 @@ def test_untargeted_review_starts_with_results_and_explains_missing_curves(
     ).to_contain_text("5.000e+2")
 
 
+def test_reload_after_feature_curves_restores_the_result_without_a_selection(
+    workbench, tmp_path
+):
+    """The finished curve job is restored before any feature is selected."""
+    from tests.inspector_fixtures import create_review_batch
+
+    db = create_review_batch(tmp_path, sample_count=2, keep_curves=True)[0]
+    page = workbench
+    _open_results(page)
+    page.locator("#source").fill(str(db))
+    page.locator("#open-form button[type=submit]").click()
+    page.get_by_role("button", name="瀏覽矩陣 feature").click()
+    review = _wait_for_curve_report(page, inline=True)
+    expect(
+        review.locator("[data-inspector-id='svg-raw'] polyline").first
+    ).to_be_attached()
+    with page.expect_response(lambda response: "/api/views/" in response.url):
+        page.reload()
+    page.wait_for_timeout(500)
+    expect(page.locator("#analysis-result")).to_be_visible()
+    expect(page.locator("#inline-curve-review")).to_be_empty()
+
+
 @pytest.mark.parametrize("sample_count", (1, 6))
 def test_untargeted_curves_and_saved_values_share_one_review(
     workbench, tmp_path, monkeypatch, sample_count

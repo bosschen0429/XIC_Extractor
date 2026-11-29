@@ -94,7 +94,7 @@ async function mountReview(id, view, mode, read = null) {
     if (reviewSlots.get(id) !== slot || state.detail !== slot.detail) return;
     clearReview(id);
     if (mode !== "curves") status(error.message, "error");
-    else if (view === state.detail.view_id) curveStatus(error.message, "error");
+    else if (view === state.detail?.view_id) curveStatus(error.message, "error");
     else curveMessage(error.message, true);
   }
 }
@@ -721,7 +721,7 @@ async function showCurveView(view) {
 }
 function curveMessage(message, retry = false, kind = retry ? "error" : "working", detail = "") {
   curveStatus(message, kind, detail);
-  if (kind !== "working" && state.page.source_kind !== "targeted_workbook" &&
+  if (kind !== "working" && state.detail && state.page.source_kind !== "targeted_workbook" &&
       !reviewSlots.has("inline-curve-review"))
     mountReview("inline-curve-review", state.detail.view_id, "curves");
   state.curveView = null;
