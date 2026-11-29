@@ -69,3 +69,16 @@ def install_raw_sample_headers(
             instrument_method="",
         ),
     )
+
+
+def write_sample_metadata(path: Path, rows):
+    import csv
+
+    from xic_extractor.sample_metadata import SAMPLE_METADATA_COLUMNS
+
+    with path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(
+            handle, fieldnames=SAMPLE_METADATA_COLUMNS, delimiter="\t"
+        )
+        writer.writeheader()
+        writer.writerows({"schema_version": "sample_metadata", **row} for row in rows)

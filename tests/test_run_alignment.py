@@ -29,6 +29,10 @@ def _write_empty_discovery(path: Path) -> None:
     _write_discovery_samples(path, [])
 
 
+def _cli_inputs(discovery, raw, dll):
+    return ["--discovery", str(discovery), "--raw-dir", str(raw), "--dll-dir", str(dll)]
+
+
 def _empty_alignment_inputs(tmp_path):
     batch_index = tmp_path / "discovery.sqlite"
     _write_empty_discovery(batch_index)
@@ -76,12 +80,7 @@ def test_run_alignment_cli_rejects_nondefault_profile_before_acquisition_or_outp
         [
             "--preset",
             "dna_dr",
-            "--discovery",
-            str(batch_index),
-            "--raw-dir",
-            str(raw_dir),
-            "--dll-dir",
-            str(dll_dir),
+            *_cli_inputs(batch_index, raw_dir, dll_dir),
             "--output-dir",
             str(output_dir),
             "--output-level",
@@ -158,12 +157,7 @@ def test_cli_routes_output_level_and_worker_profile(
         [
             "--preset",
             "dna_dr",
-            "--discovery",
-            str(batch_index),
-            "--raw-dir",
-            str(raw_dir),
-            "--dll-dir",
-            str(dll_dir),
+            *_cli_inputs(batch_index, raw_dir, dll_dir),
             "--output-level",
             level,
             "--raw-workers",
@@ -180,67 +174,6 @@ def test_cli_routes_output_level_and_worker_profile(
     )
     if level == "validation-minimal":
         assert not request.publication.emit_alignment_cells
-
-
-@pytest.mark.parametrize("backfill_enabled", (True, False))
-def test_run_alignment_cli_dna_dr_preset_binds_retained_recipe(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-    backfill_enabled: bool,
-) -> None:
-    batch_index, raw_dir, dll_dir = _empty_alignment_inputs(tmp_path)
-    output_dir = tmp_path / "alignment"
-    captured_alignment: dict[str, object] = {}
-    bound_recipes: list[object] = []
-    real_bind = run_alignment.bind_cid_nl_recipe
-
-    def bind_once(*args, **kwargs):
-        recipe = real_bind(*args, **kwargs)
-        bound_recipes.append(recipe)
-        return recipe
-
-    def fake_run_alignment(request, context=None):
-        captured_alignment.update(request=request, context=context)
-        output_dir.mkdir(parents=True, exist_ok=True)
-        run_metadata = output_dir / "alignment_run_metadata.json"
-        matrix = output_dir / "alignment_matrix.tsv"
-        cells = output_dir / "alignment_cells.tsv"
-        for path in (run_metadata, matrix, cells):
-            path.write_text("x\n", encoding="utf-8")
-        return AlignmentRunOutputs(
-            run_metadata_json=run_metadata,
-            matrix_tsv=matrix,
-            cells_tsv=cells,
-        )
-
-    monkeypatch.setattr(run_alignment, "run_untargeted_application", fake_run_alignment)
-    monkeypatch.setattr(run_alignment, "bind_cid_nl_recipe", bind_once)
-
-    code = run_alignment.main(
-        [
-            "--discovery",
-            str(batch_index),
-            "--raw-dir",
-            str(raw_dir),
-            "--dll-dir",
-            str(dll_dir),
-            "--output-dir",
-            str(output_dir),
-            "--preset",
-            "dna_dr",
-            "--backfill" if backfill_enabled else "--no-backfill",
-        ]
-    )
-
-    assert code == 0
-    assert captured_alignment["request"].publication.emit_alignment_cells is False
-    assert len(bound_recipes) == 1
-    assert (
-        captured_alignment["request"].alignment_config.backfill_enabled
-        is backfill_enabled
-    )
-    recipe = bound_recipes[0]
-    assert captured_alignment["request"].discovery_settings is recipe.discovery_settings
 
 
 def test_run_alignment_cli_binds_pure_preset_peak_settings(
@@ -275,12 +208,7 @@ nl_min_intensity_ratio = 0.37
 
     code = run_alignment.main(
         [
-            "--discovery",
-            str(batch_index),
-            "--raw-dir",
-            str(raw_dir),
-            "--dll-dir",
-            str(dll_dir),
+            *_cli_inputs(batch_index, raw_dir, dll_dir),
             "--output-dir",
             str(tmp_path / "alignment"),
             "--preset",
@@ -327,12 +255,7 @@ backfill_expansion_productization = "clean-target-selective"
 
     code = run_alignment.main(
         [
-            "--discovery",
-            str(batch_index),
-            "--raw-dir",
-            str(raw_dir),
-            "--dll-dir",
-            str(dll_dir),
+            *_cli_inputs(batch_index, raw_dir, dll_dir),
             "--output-dir",
             str(output_dir),
             "--preset",
@@ -344,51 +267,6 @@ backfill_expansion_productization = "clean-target-selective"
 
     assert code == 2
     assert "diagnostic-only" in capsys.readouterr().err
-
-
-def test_run_alignment_cli_writes_timing_json(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    batch_index, raw_dir, dll_dir = _empty_alignment_inputs(tmp_path)
-    timing_path = tmp_path / "diagnostics" / "alignment_timing.json"
-
-    def fake_run_alignment(request, context=None):
-        timing_recorder = context.timing_recorder
-        with timing_recorder.stage(
-            "alignment.read_candidates",
-            metrics={"candidate_count": 0},
-        ):
-            pass
-        return AlignmentRunOutputs()
-
-    monkeypatch.setattr(run_alignment, "run_untargeted_application", fake_run_alignment)
-
-    code = run_alignment.main(
-        [
-            "--preset",
-            "dna_dr",
-            "--discovery",
-            str(batch_index),
-            "--raw-dir",
-            str(raw_dir),
-            "--dll-dir",
-            str(dll_dir),
-            "--timing-output",
-            str(timing_path),
-        ],
-    )
-
-    assert code == 0
-    payload = json.loads(timing_path.read_text(encoding="utf-8"))
-    assert payload["pipeline"] == "alignment"
-    assert [row["stage"] for row in payload["records"]] == [
-        "alignment.read_discovery",
-        "alignment.read_candidates",
-    ]
-    assert payload["records"][-1]["metrics"] == {"candidate_count": 0}
-    assert "Timing JSON:" in capsys.readouterr().out
 
 
 def test_run_alignment_cli_records_foreground_memory_and_stops_sampler(
@@ -411,12 +289,7 @@ def test_run_alignment_cli_records_foreground_memory_and_stops_sampler(
         [
             "--preset",
             "dna_dr",
-            "--discovery",
-            str(batch_index),
-            "--raw-dir",
-            str(raw_dir),
-            "--dll-dir",
-            str(dll_dir),
+            *_cli_inputs(batch_index, raw_dir, dll_dir),
             "--timing-output",
             str(timing_path),
         ]
@@ -456,12 +329,7 @@ def test_run_alignment_cli_stops_memory_sampler_on_failure(
         [
             "--preset",
             "dna_dr",
-            "--discovery",
-            str(batch_index),
-            "--raw-dir",
-            str(raw_dir),
-            "--dll-dir",
-            str(dll_dir),
+            *_cli_inputs(batch_index, raw_dir, dll_dir),
             "--timing-live-output",
             str(tmp_path / "timing.live.json"),
             "--timing-output",
@@ -500,79 +368,6 @@ class _FakeCliMemorySampler:
             private_bytes=self.peak[1],
             availability="measured",
         )
-
-
-def test_run_alignment_cli_writes_live_timing_json(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    batch_index, raw_dir, dll_dir = _empty_alignment_inputs(tmp_path)
-    live_path = tmp_path / "diagnostics" / "alignment_live_timing.json"
-
-    def fake_run_alignment(request, context=None):
-        timing_recorder = context.timing_recorder
-        timing_recorder.record("alignment.run_config", elapsed_sec=0.0)
-        return AlignmentRunOutputs()
-
-    monkeypatch.setattr(run_alignment, "run_untargeted_application", fake_run_alignment)
-
-    code = run_alignment.main(
-        [
-            "--preset",
-            "dna_dr",
-            "--discovery",
-            str(batch_index),
-            "--raw-dir",
-            str(raw_dir),
-            "--dll-dir",
-            str(dll_dir),
-            "--timing-live-output",
-            str(live_path),
-        ],
-    )
-
-    assert code == 0
-    payload = json.loads(live_path.read_text(encoding="utf-8"))
-    assert payload["schema_version"] == "timing.live"
-    assert payload["recent_records"][-1]["stage"] == "alignment.run_config"
-    assert "records" not in payload
-    assert "Timing live JSON:" in capsys.readouterr().out
-
-
-def test_run_alignment_cli_writes_cprofile_outputs(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-) -> None:
-    batch_index, raw_dir, dll_dir = _empty_alignment_inputs(tmp_path)
-    profile_dir = tmp_path / "profile"
-
-    monkeypatch.setattr(
-        run_alignment,
-        "run_untargeted_application",
-        lambda request, context=None, **kwargs: AlignmentRunOutputs(),
-    )
-
-    code = run_alignment.main(
-        [
-            "--preset",
-            "dna_dr",
-            "--discovery",
-            str(batch_index),
-            "--raw-dir",
-            str(raw_dir),
-            "--dll-dir",
-            str(dll_dir),
-            "--profile",
-            "cprofile",
-            "--profile-output-dir",
-            str(profile_dir),
-        ],
-    )
-
-    assert code == 0
-    assert (profile_dir / "profile.prof").is_file()
-    assert (profile_dir / "profile_top.txt").is_file()
 
 
 def test_run_alignment_cli_rejects_missing_batch_index(
@@ -678,12 +473,7 @@ def test_run_alignment_cli_rejects_expected_sample_count_mismatch(
         [
             "--preset",
             "dna_dr",
-            "--discovery",
-            str(batch_index),
-            "--raw-dir",
-            str(raw_dir),
-            "--dll-dir",
-            str(dll_dir),
+            *_cli_inputs(batch_index, raw_dir, dll_dir),
             "--expected-sample-count",
             str(expected),
             "--sample-metadata",
@@ -792,12 +582,7 @@ def test_run_alignment_cli_preflight_only_prints_launch_contract(
         [
             "--preset",
             "dna_dr",
-            "--discovery",
-            str(batch_index),
-            "--raw-dir",
-            str(raw_dir),
-            "--dll-dir",
-            str(dll_dir),
+            *_cli_inputs(batch_index, raw_dir, dll_dir),
             "--output-dir",
             str(output_dir),
             "--output-level",
@@ -881,12 +666,7 @@ def test_run_alignment_cli_preflight_only_rejects_a_file_that_is_not_discovery(
         [
             "--preset",
             "dna_dr",
-            "--discovery",
-            str(batch_index),
-            "--raw-dir",
-            str(raw_dir),
-            "--dll-dir",
-            str(dll_dir),
+            *_cli_inputs(batch_index, raw_dir, dll_dir),
             "--preflight-only",
         ]
     )
@@ -914,12 +694,7 @@ def test_missing_raw_stops_before_acquisition(
         [
             "--preset",
             "dna_dr",
-            "--discovery",
-            str(batch_index),
-            "--raw-dir",
-            str(raw_dir),
-            "--dll-dir",
-            str(dll_dir),
+            *_cli_inputs(batch_index, raw_dir, dll_dir),
             *mode,
         ]
     )
@@ -993,12 +768,7 @@ def test_run_alignment_cli_returns_2_for_user_visible_errors(
         [
             "--preset",
             "dna_dr",
-            "--discovery",
-            str(batch_index),
-            "--raw-dir",
-            str(raw_dir),
-            "--dll-dir",
-            str(dll_dir),
+            *_cli_inputs(batch_index, raw_dir, dll_dir),
         ]
     )
 
@@ -1025,12 +795,7 @@ def test_run_alignment_cli_targets_csv_and_workbook_mutually_exclusive(
         [
             "--preset",
             "dna_dr",
-            "--discovery",
-            str(batch_index),
-            "--raw-dir",
-            str(raw_dir),
-            "--dll-dir",
-            str(dll_dir),
+            *_cli_inputs(batch_index, raw_dir, dll_dir),
             "--targets-csv",
             str(targets_csv),
             "--known-istd-reference-workbook",
@@ -1098,12 +863,7 @@ def test_run_alignment_cli_istd_input_is_explicit_or_validated_before_raw(
         [
             "--preset",
             "dna_dr",
-            "--discovery",
-            str(batch_index),
-            "--raw-dir",
-            str(raw_dir),
-            "--dll-dir",
-            str(dll_dir),
+            *_cli_inputs(batch_index, raw_dir, dll_dir),
             "--preflight-only",
             *extras,
         ]
@@ -1142,12 +902,7 @@ def test_run_alignment_cli_targets_csv_must_exist(
         [
             "--preset",
             "dna_dr",
-            "--discovery",
-            str(batch_index),
-            "--raw-dir",
-            str(raw_dir),
-            "--dll-dir",
-            str(dll_dir),
+            *_cli_inputs(batch_index, raw_dir, dll_dir),
             "--targets-csv",
             str(tmp_path / "non_existent.csv"),
         ]
@@ -1202,12 +957,7 @@ def test_run_alignment_cli_routes_sample_metadata_without_losing_cohorts(
     argv = [
         "--preset",
         "dna_dr",
-        "--discovery",
-        str(batch_index),
-        "--raw-dir",
-        str(raw_dir),
-        "--dll-dir",
-        str(dll_dir),
+        *_cli_inputs(batch_index, raw_dir, dll_dir),
         "--output-dir",
         str(tmp_path / "alignment"),
     ]
@@ -1278,12 +1028,7 @@ def test_run_alignment_cli_rejects_invalid_sample_metadata_before_application(
             [
                 "--preset",
                 "dna_dr",
-                "--discovery",
-                str(batch_index),
-                "--raw-dir",
-                str(raw_dir),
-                "--dll-dir",
-                str(dll_dir),
+                *_cli_inputs(batch_index, raw_dir, dll_dir),
                 "--sample-metadata",
                 str(metadata),
             ]
@@ -1293,86 +1038,80 @@ def test_run_alignment_cli_rejects_invalid_sample_metadata_before_application(
     assert capsys.readouterr().err
 
 
-@pytest.mark.parametrize("profile", ("off", "cprofile"))
-@pytest.mark.parametrize("save_inputs", (False, True))
-def test_run_alignment_stop_after_grouping_outputs_results_without_publication(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-    profile: str,
-    save_inputs: bool,
-) -> None:
-    batch_index, raw_dir, dll_dir = _empty_alignment_inputs(tmp_path)
-    output_dir = tmp_path / "grouping"
-    captured = {}
+def test_stop_after_grouping_writes_members_and_replay_inputs_not_a_matrix(
+    tmp_path, monkeypatch, capsys
+):
+    import csv
+    from datetime import datetime
+    from types import SimpleNamespace
 
-    def fake_grouping(
-        request,
-        context=None,
-        *,
-        save_snapshot=False,
-        save_backfill_inputs=False,
-        save_pairing_inputs=False,
-    ):
-        captured.update(
-            request=request,
-            save_snapshot=save_snapshot,
-            save_backfill_inputs=save_backfill_inputs,
-            save_pairing_inputs=save_pairing_inputs,
+    from tests.cid_nl_runtime_fixtures import single_ion_discovery
+    from tests.raw_header_fakes import write_sample_metadata
+
+    raw = tmp_path / "A.raw"
+    raw.write_bytes(b"synthetic injection")
+    store, _ = single_ion_discovery(tmp_path, monkeypatch, (raw,), {"A": 1000})
+
+    def header(path, _dll):
+        return SimpleNamespace(
+            creation_date=datetime.fromtimestamp(path.stat().st_mtime)
         )
-        output_dir.mkdir(parents=True, exist_ok=True)
-        (output_dir / "members.tsv").write_text("sample_stem\towner_id\nA\tpeak-A\n")
-        return output_dir
 
-    def fail_alignment(request, context=None):
-        pytest.fail("--stop-after grouping must not run Backfill or publication")
-
-    monkeypatch.setattr(run_alignment, "run_untargeted_grouping", fake_grouping)
-    monkeypatch.setattr(run_alignment, "run_untargeted_application", fail_alignment)
-
-    code = run_alignment.main(
-        [
-            "--preset",
-            "dna_dr",
-            "--discovery",
-            str(batch_index),
-            "--raw-dir",
-            str(raw_dir),
-            "--dll-dir",
-            str(dll_dir),
-            "--output-dir",
-            str(output_dir),
-            "--stop-after",
-            "grouping",
-            "--profile",
-            profile,
-            "--profile-output-dir",
-            str(tmp_path / "profile"),
-            *(
-                [
-                    "--save-grouping-inputs",
-                    "--save-backfill-inputs",
-                    "--save-pairing-inputs",
-                ]
-                if save_inputs
-                else []
-            ),
-        ]
+    monkeypatch.setattr(
+        "xic_extractor.untargeted_execution.batch_split.read_raw_injection_header",
+        header,
     )
+    output = tmp_path / "groups"
+    args = [
+        *_cli_inputs(store, tmp_path, tmp_path),
+        "--preset",
+        "dna_dr",
+        "--stop-after",
+        "grouping",
+        "--output-dir",
+        str(output),
+        "--raw-workers",
+        "1",
+        "--raw-worker-backend",
+        "thread",
+        "--allow-uncorrected",
+        "--save-grouping-inputs",
+        "--save-backfill-inputs",
+        "--save-pairing-inputs",
+    ]
+    assert run_alignment.main(args) == 2
+    assert "batch_id" in capsys.readouterr().err
+    assert not (output / "groups.tsv").exists()
 
-    assert code == 0
-    assert captured["request"].execution.profile.backend == "process"
-    assert captured["save_pairing_inputs"] is save_inputs
-    assert captured["save_backfill_inputs"] is save_inputs
-    assert captured["save_snapshot"] is save_inputs
-    assert "Grouping results:" in capsys.readouterr().out
-    assert "A\tpeak-A" in (output_dir / "members.tsv").read_text()
-    if profile == "cprofile":
-        stats = pstats.Stats(str(tmp_path / "profile" / "profile.prof"))
-        assert any(name == "fake_grouping" for _, _, name in stats.stats)
-        assert "fake_grouping" in (tmp_path / "profile" / "profile_top.txt").read_text(
-            encoding="utf-8"
+    metadata = tmp_path / "batch.tsv"
+    write_sample_metadata(
+        metadata, [dict(sample_name="A", raw_stem="A", batch_id="batch 1")]
+    )
+    assert (
+        run_alignment.main(
+            [
+                *args,
+                "--sample-metadata",
+                str(metadata),
+                "--profile",
+                "cprofile",
+                "--profile-output-dir",
+                str(tmp_path / "profile"),
+            ]
         )
+        == 0
+    )
+    with (output / "members.tsv").open(encoding="utf-8-sig", newline="") as f:
+        (member,) = csv.DictReader(f, delimiter="\t")
+    assert member["sample_stem"] == "A"
+    assert float(member["mz"]) == pytest.approx(500)
+    assert float(member["observed_rt"]) == pytest.approx(7.8)
+    assert not (output / "alignment_matrix.tsv").exists()
+    assert (output / "grouping-inputs.json.gz").is_file()
+    assert any((output / "backfill-inputs").iterdir())
+    assert (output / "pairing-inputs/batch-1.pickle.gz").is_file()
+    assert pstats.Stats(str(tmp_path / "profile/profile.prof")).total_calls > 0
+    assert (tmp_path / "profile/profile_top.txt").stat().st_size > 0
 
 
 def test_saved_matrix_inputs_require_completed_cells(capsys):

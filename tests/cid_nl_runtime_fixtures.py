@@ -204,3 +204,59 @@ def representative_precursors(
         for peaks in candidates_by_sample.values()
         for peak in peaks
     }
+
+
+def single_ion_discovery(tmp_path, monkeypatch, raw_paths, heights):
+    """Publish Discovery peaks and serve the same spectra to Alignment."""
+    from dataclasses import replace
+
+    import numpy as np
+
+    from tests.discovery_pipeline_fixtures import (
+        _OwnerBoundFakeRawHandle,
+        _scan_event,
+        _settings,
+    )
+    from tests.execution_fixtures import in_process_execution
+    from xic_extractor.discovery.pipeline import run_discovery_batch
+    from xic_extractor.discovery.processing_run_spec_adapter import (
+        compile_discovery_processing_run_spec,
+    )
+
+    settings = _settings()
+    spec = compile_discovery_processing_run_spec(raw_paths, discovery_settings=settings)
+    raw_spectra = {path: _FakeRaw((7.8,)) for path in raw_paths}
+    for path, raw in raw_spectra.items():
+        raw.rt = np.linspace(7.2, 8.4, 25)
+        raw.intensity = 100.0 + heights[path.stem] * np.exp(
+            -0.5 * ((raw.rt - 7.8) / 0.08) ** 2
+        )
+        raw.scans = tuple(replace(scan, scan_number=13) for scan in raw.scans)
+    handles = {
+        path: _OwnerBoundFakeRawHandle(
+            spec.acquisition_inputs[index].acquisition_source,
+            [
+                _scan_event(
+                    scan_number=13,
+                    rt=7.8,
+                    precursor_mz=500.0,
+                    masses=[383.9526],
+                    intensities=[10_000.0],
+                )
+            ],
+            rt=raw_spectra[path].rt,
+            intensity=raw_spectra[path].intensity,
+        )
+        for index, path in enumerate(raw_paths)
+    }
+    discovery = run_discovery_batch(
+        spec,
+        output_dir=tmp_path / "discovery",
+        dll_dir=tmp_path,
+        raw_opener=lambda path, _dll: handles[path],
+        execution=in_process_execution(),
+    )
+    opened = install_runtime_raws(
+        monkeypatch, sources_by_path=raw_spectra, tmp_path=tmp_path
+    )
+    return discovery.store, opened
