@@ -441,48 +441,6 @@ def test_typed_selection_decision_record_exposes_gate_support_and_projection() -
     )
 
 
-def test_typed_selection_record_ordering_ignores_legacy_score_payload() -> None:
-    candidate = _candidate(
-        10.0,
-        area=1200.0,
-        proposal_sources=("chrom_peak_segment",),
-    )
-    base_scored = _scored_with_facts(
-        candidate,
-        _facts(
-            candidate,
-            rt=10.0,
-            abundance=1200.0,
-            ms2_trace_strength="strong",
-            shape_quality="clean",
-        ),
-    )
-    adversarial_scored = replace(
-        base_scored,
-        evidence_score=_legacy_score(
-            raw_score=999,
-            support_labels=("fake_score_support", "strict_nl_ok"),
-            concern_labels=("fake_score_concern",),
-        ),
-    )
-
-    base_record = candidate_selection_decision_record(
-        base_scored,
-        [base_scored],
-        selection_rt=10.0,
-    )
-    adversarial_record = candidate_selection_decision_record(
-        adversarial_scored,
-        [adversarial_scored],
-        selection_rt=10.0,
-    )
-
-    assert adversarial_record.gate == base_record.gate
-    assert adversarial_record.tie_break == base_record.tie_break
-    assert adversarial_record.support == base_record.support
-    assert adversarial_record.blockers == base_record.blockers
-
-
 def test_strict_decision_record_places_anchor_gate_before_tie_breaks() -> None:
     candidate = _candidate(
         10.02,

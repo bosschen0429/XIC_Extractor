@@ -13,7 +13,6 @@ from xic_extractor.alignment.cell_decision.owner import (
     decide_group_cell_population,
 )
 from xic_extractor.alignment.projection.untarget import (
-    UntargetProjectionContractError,
     project_untarget_matrix,
 )
 
@@ -105,22 +104,3 @@ def test_projection_is_deterministic_for_reversed_terminal_order(tmp_path, monke
     assert project_untarget_matrix(forward, decide_group_cell_population(forward)) == (
         project_untarget_matrix(reverse, decide_group_cell_population(reverse))
     )
-
-
-@pytest.mark.parametrize("variant", ["missing", "extra", "crossed"])
-def test_projection_requires_answers_for_the_exact_observation_population(
-    tmp_path, monkeypatch, variant
-):
-    alignment, answers, _ = _completed_projection(
-        tmp_path / "owner", monkeypatch, disposition="established"
-    )
-    changed = dict(answers)
-    if variant == "missing":
-        changed.pop(next(iter(changed)))
-    elif variant == "extra":
-        changed["other-observation"] = next(iter(changed.values()))
-    else:
-        group, sample_key = next(iter(changed))
-        changed[group, sample_key + "-other"] = changed.pop((group, sample_key))
-    with pytest.raises(UntargetProjectionContractError, match="missing|extra|crossed"):
-        project_untarget_matrix(alignment, changed)

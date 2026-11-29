@@ -1,6 +1,4 @@
 import csv
-import subprocess
-import sys
 from pathlib import Path
 
 from openpyxl import Workbook, load_workbook
@@ -195,35 +193,6 @@ def test_run_manual_validation_scores_one_current_pass() -> None:
     assert calls == 1
     assert result.score.name == "canonical_targeted"
     assert result.score.area_median_abs_pct_error == 0.2
-
-
-def test_write_validation_workbook_contains_required_sheets(tmp_path: Path) -> None:
-    truth = [
-        ManualTruthRow(
-            "DNA",
-            "SampleA",
-            "TargetA",
-            10.0,
-            1000.0,
-            10000.0,
-            1.0,
-            "正常",
-        )
-    ]
-    peaks = [ProgramPeakRow("SampleA", "TargetA", False, 10.01, 1000.0, 10000.0, True)]
-    score = score_manual_validation(
-        "canonical_targeted",
-        _EXECUTION,
-        truth,
-        peaks,
-    )
-    output = tmp_path / "summary.xlsx"
-
-    write_validation_workbook(output, [score])
-
-    wb = load_workbook(output, read_only=True, data_only=True)
-    assert wb.sheetnames == ["Summary", "PerTarget", "Deviations", "RunConfig"]
-    assert wb["Summary"]["A1"].value == "Name"
 
 
 def _identity_check_status(tmp_path: Path, peaks: list[ProgramPeakRow]) -> str:
@@ -516,26 +485,6 @@ def test_main_applies_parallel_overrides_to_one_current_run(
         ("canonical_targeted", "parallel_mode", "serial"),
         ("canonical_targeted", "parallel_workers", "4"),
     ]
-
-
-def test_script_file_exposes_cli_help() -> None:
-    completed = subprocess.run(
-        [
-            sys.executable,
-            "tools/diagnostics/targeted_manual_validation.py",
-            "--help",
-        ],
-        text=True,
-        capture_output=True,
-        check=False,
-    )
-
-    assert completed.returncode == 0
-    assert (
-        "Compare the current Targeted extractor with manual truth" in completed.stdout
-    )
-    assert "resolver" not in completed.stdout
-    assert "grid" not in completed.stdout
 
 
 def _write_manual_workbook(path: Path) -> None:

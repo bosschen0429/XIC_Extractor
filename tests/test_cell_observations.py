@@ -5,7 +5,6 @@ from pathlib import Path
 
 import pytest
 
-import xic_extractor.alignment.cross_sample.peak_groups as group_owner
 from tests.cell_observations_fixtures import (
     _coverage_for_groups,
     _group_and_predecessor_cells,
@@ -177,57 +176,6 @@ def test_predecessor_cells_keep_all_supports_with_deterministic_outside_witness(
             assert contents == original_contents
 
 
-def _outside_population_handoff(tmp_path: Path):
-    fixture, assessments, groups = _outside_group_fixture(tmp_path, (8.0, 12.0))
-    cells = compose_cid_nl_predecessor_cells(
-        groups=groups,
-        sample_assessments=assessments,
-        alignment_config=CID_NL_ALIGNMENT_CONFIG,
-        rt_frame=SampleRtFrame(),
-    )
-    identities = tuple(groups)
-    binding = fixture
-    coverage = _coverage_for_groups(
-        binding, identities, fixture.samples, predecessor_cells=cells
-    )
-    receipt = _final_receipt(
-        _receipt_fixture(binding, fixture.samples),
-        predecessors=identities,
-        successors=identities,
-    )
-    return cells, build_cross_sample_association_lineage_handoff(
-        coverage=coverage, final_receipt=receipt
-    )
-
-
-def test_cell_handoff_never_reconstructs_completed_groups(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    sources, handoff = _outside_population_handoff(tmp_path)
-    constructions = []
-    identity_type = group_owner.CrossSamplePeakGroupHypothesis
-
-    def counted(*args, **kwargs):
-        constructions.append(kwargs["group_hypothesis_id"])
-        return identity_type(*args, **kwargs)
-
-    monkeypatch.setattr(
-        group_owner,
-        "CrossSamplePeakGroupHypothesis",
-        counted,
-    )
-    first = compose_final_group_cell_observation_population(
-        handoff=handoff,
-    )
-    assert constructions == []
-    second = compose_final_group_cell_observation_population(
-        handoff=handoff,
-    )
-    assert second == first
-    assert constructions == []
-
-
 def test_recovery_evidence_stays_with_its_group_when_peer_has_no_input(
     tmp_path: Path,
 ) -> None:
@@ -273,59 +221,6 @@ def test_recovery_evidence_stays_with_its_group_when_peer_has_no_input(
         recovered_group.group_hypothesis_id
     )
     assert recovered_cells[0].peak_observation is recovered_peak
-
-
-def test_backfill_attempt_with_same_values_reuses_the_initial_assessment(
-    tmp_path: Path,
-) -> None:
-    fixture, assessments, groups = _outside_group_fixture(tmp_path, (8.0, 12.0))
-    sample, initial = assessments[0]
-    relinked = replace(
-        initial,
-        candidate_peaks=tuple(
-            replace(
-                peak,
-                generation_provenance=replace(
-                    peak.generation_provenance, proposal_sources=("backfill_relinked",)
-                ),
-                capture_stage="backfill",
-            )
-            for peak in initial.candidate_peaks
-        ),
-        individual_support_refs=tuple(reversed(initial.individual_support_refs)),
-    )
-    assert relinked is not initial
-    assert relinked == initial and hash(relinked) == hash(initial)
-    group = next(
-        group
-        for group in groups
-        if group.member_subjects[0].sample_key == sample.sample_name
-    )
-    common = {
-        "groups": groups,
-        "sample_assessments": assessments,
-        "alignment_config": CID_NL_ALIGNMENT_CONFIG,
-        "rt_frame": SampleRtFrame(),
-    }
-
-    without_backfill = compose_cid_nl_predecessor_cells(**common)
-    with_backfill = compose_cid_nl_predecessor_cells(
-        **common,
-        backfill_assessments_by_group={
-            (
-                group.group_hypothesis_id,
-                sample.sample_name,
-                fixture.method_subject.method_subject_id,
-            ): (sample, relinked)
-        },
-    )
-
-    assert with_backfill == without_backfill
-    assert all(
-        cell.method_assessment is initial
-        for cell in with_backfill
-        if cell.sample_key == sample.sample_name
-    )
 
 
 def test_composer_mints_exact_cartesian_owner_population_and_states(

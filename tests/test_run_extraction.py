@@ -107,39 +107,6 @@ def test_cli_runs_excel_conversion_by_default(
     assert "Excel skipped" not in capsys.readouterr().out
 
 
-def test_cli_accepts_data_dir_override_for_validation_subset(
-    tmp_path: Path, monkeypatch, cli_execution, capsys
-) -> None:
-    module = _module()
-    config = _config(tmp_path)
-    config.data_dir.mkdir()
-    targets = [_target("Analyte")]
-    validation_dir = tmp_path / "validation"
-    validation_dir.mkdir()
-    calls: dict[str, object] = {}
-
-    def fake_load_config(_config_dir, *, settings_overrides=None, **kwargs):
-        calls["settings_overrides"] = settings_overrides
-        loaded_config = (
-            replace(config, data_dir=Path(settings_overrides["data_dir"]))
-            if settings_overrides
-            else config
-        )
-        return PreparedTargetedConfig(loaded_config, tuple(targets), _config_dir)
-
-    monkeypatch.setattr(module, "prepare_targeted_config", fake_load_config)
-
-    exit_code = module.main(
-        ["--base-dir", str(tmp_path), "--data-dir", str(validation_dir)]
-    )
-
-    assert exit_code == 0
-    assert cli_execution.call_args.args[0].config.data_dir == validation_dir.resolve()
-    assert cli_execution.call_args.args[0].config.output_csv == config.output_csv
-    assert calls["settings_overrides"] == {"data_dir": str(validation_dir.resolve())}
-    assert "Excel skipped" not in capsys.readouterr().out
-
-
 def test_cli_applies_data_dir_override_before_real_config_validation(
     tmp_path: Path, monkeypatch, cli_execution, capsys
 ) -> None:

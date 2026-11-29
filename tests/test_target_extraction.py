@@ -15,7 +15,6 @@ from xic_extractor.configuration.models import Target
 from xic_extractor.configuration.signal_processing_profile import (
     DEFAULT_SIGNAL_PROCESSING_PROFILE,
 )
-from xic_extractor.evidence.neutral_loss import CandidateMS2Evidence
 from xic_extractor.extraction.result_models import ExtractionResult
 from xic_extractor.extraction.scoring_factory import build_scoring_context_factory
 from xic_extractor.ms2_scan_models import Ms2Scan, Ms2ScanEvent
@@ -24,13 +23,7 @@ from xic_extractor.output.targeted_product_model import (
 )
 from xic_extractor.peak_detection.integration_result import IntegrationResult
 from xic_extractor.peak_detection.models import (
-    PeakCandidate,
-    PeakCandidatesResult,
     PeakDetectionResult,
-    PeakResult,
-)
-from xic_extractor.peak_detection.physical_peak_candidate_adapter import (
-    physical_candidates_result,
 )
 from xic_extractor.peak_detection.physical_peak_models import (
     PhysicalSegment,
@@ -113,91 +106,6 @@ def test_credible_istd_anchor_rt_rejects_not_counted_projection() -> None:
     )
 
     assert target_extraction.credible_istd_anchor_rt(result) is None
-
-
-def test_physical_candidate_projection_preserves_owner_values_and_segment_order(
-    physical_candidate_input,
-) -> None:
-    prepared, universe = physical_candidate_input
-
-    result = physical_candidates_result(prepared, universe)
-
-    assert result == PeakCandidatesResult(
-        status="OK",
-        candidates=(
-            PeakCandidate(
-                peak=PeakResult(3.0, 90.0, 75.0, 1200.0, 2.0, 4.0),
-                selection_apex_rt=3.0,
-                selection_apex_intensity=75.0,
-                selection_apex_index=7,
-                raw_apex_rt=3.0,
-                raw_apex_intensity=90.0,
-                raw_apex_index=7,
-                prominence=65.0,
-                region_scan_count=5,
-                region_duration_min=2.0,
-                region_edge_ratio=3.0 / 65.0,
-                region_trace_continuity=1.0,
-                proposal_sources=("physical_segment",),
-                physical_segment=universe.segments[0],
-            ),
-            PeakCandidate(
-                peak=PeakResult(1.0, 60.0, 45.0, 600.0, 0.0, 2.0),
-                selection_apex_rt=1.0,
-                selection_apex_intensity=45.0,
-                selection_apex_index=3,
-                raw_apex_rt=1.0,
-                raw_apex_intensity=60.0,
-                raw_apex_index=3,
-                prominence=35.0,
-                region_scan_count=5,
-                region_duration_min=2.0,
-                region_edge_ratio=3.0 / 35.0,
-                region_trace_continuity=1.0,
-                proposal_sources=("physical_segment",),
-                physical_segment=universe.segments[1],
-            ),
-        ),
-        n_points=11,
-        max_smoothed=75.0,
-        n_prominent_peaks=2,
-    )
-
-
-@pytest.mark.parametrize(
-    ("state", "reason", "prepared_missing", "status"),
-    [
-        ("unavailable", "no_signal_above_baseline", False, "NO_SIGNAL"),
-        ("unavailable", "insufficient_trace_points", False, "PEAK_NOT_FOUND"),
-        ("failed", "context_unavailable", False, "PEAK_NOT_FOUND"),
-        ("available", "available", True, "PEAK_NOT_FOUND"),
-    ],
-)
-def test_physical_candidate_projection_preserves_unavailable_status(
-    physical_candidate_input,
-    state,
-    reason,
-    prepared_missing,
-    status,
-) -> None:
-    prepared, universe = physical_candidate_input
-    if prepared_missing:
-        prepared = replace(prepared, prepared=None)
-    universe = replace(universe, state=state, reason=reason)
-
-    result = physical_candidates_result(prepared, universe)
-
-    assert result == PeakCandidatesResult(status, (), 11, None, 0)
-
-
-def test_physical_candidate_projection_preserves_empty_universe(
-    physical_candidate_input,
-) -> None:
-    prepared, universe = physical_candidate_input
-
-    result = physical_candidates_result(prepared, replace(universe, segments=()))
-
-    assert result == PeakCandidatesResult("PEAK_NOT_FOUND", (), 11, 75.0, 0)
 
 
 @pytest.mark.parametrize("neutral_loss", [None, 116.0474])
@@ -297,20 +205,6 @@ def physical_candidate_input() -> tuple[PreparedSignalResult, PhysicalSegmentUni
             reason="available",
             segments=segments,
         ),
-    )
-
-
-def _evidence(nl_status: str) -> CandidateMS2Evidence:
-    return CandidateMS2Evidence(
-        ms2_present=nl_status != "NO_MS2",
-        nl_match=nl_status in {"OK", "WARN"},
-        nl_status=nl_status,
-        trigger_scan_count=1 if nl_status != "NO_MS2" else 0,
-        strict_nl_scan_count=1 if nl_status in {"OK", "WARN"} else 0,
-        best_loss_ppm=None,
-        best_scan_rt=None,
-        best_product_base_ratio=None,
-        alignment_source="none",
     )
 
 

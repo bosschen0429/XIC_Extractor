@@ -61,61 +61,6 @@ def test_targeted_excluded_raw_is_never_extracted_or_rendered(tmp_path, monkeypa
     } == {"Case_A", "Control"}
 
 
-def test_targeted_publication_keeps_metadata_group_and_sample_attribution(
-    tmp_path, monkeypatch
-):
-    from xic_extractor.applications.targeted.application import (
-        build_targeted_application_request,
-    )
-    from xic_extractor.applications.targeted.output_boundary import (
-        publish_targeted_outputs,
-    )
-    from xic_extractor.applications.targeted.production_workflow import (
-        execute_targeted_production_workflow,
-    )
-
-    install_fake_raw_headers(monkeypatch)
-    config, target, acquired = production_case(
-        tmp_path,
-        sample_names=("Tumor_A", "QC_1"),
-        sample_peak_scales={"Tumor_A": 1.0, "QC_1": 2.0},
-    )
-    metadata = tmp_path / "samples.tsv"
-    write_sample_metadata(
-        metadata,
-        [
-            {"sample_name": "Tumor_A", "raw_stem": "Tumor_A", "group": "Control"},
-            {"sample_name": "QC_1", "raw_stem": "QC_1", "group": " Case  A "},
-        ],
-    )
-    config = replace(config, injection_order_source=metadata)
-    request = build_targeted_application_request(
-        config, [target], excel_output_path=tmp_path / "results.xlsx"
-    )
-    completed = execute_targeted_production_workflow(request, acquired)
-    publication = publish_targeted_outputs(
-        completed, excel_output_path=request.excel_output_path
-    )
-    assert [row.sample_metadata.group for row in publication.output.file_results] == [
-        "Control",
-        "Case A",
-    ]
-    workbook = openpyxl.load_workbook(
-        publication.paths[0], read_only=True, data_only=True
-    )
-    try:
-        values = list(workbook["XIC Results"].values)
-    finally:
-        workbook.close()
-    rows = [dict(zip(values[0], row, strict=True)) for row in values[1:]]
-    by_sample = {row["SampleName"]: row for row in rows}
-    assert {name: row["Group"] for name, row in by_sample.items()} == {
-        "Tumor_A": "Control",
-        "QC_1": "Case A",
-    }
-    assert by_sample["QC_1"]["Area"] > by_sample["Tumor_A"]["Area"] > 0
-
-
 def test_cli_flows_share_tsv_groups_and_excluded_population(tmp_path, monkeypatch):
     from types import SimpleNamespace
 

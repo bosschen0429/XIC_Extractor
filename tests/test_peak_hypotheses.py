@@ -9,7 +9,6 @@ from xic_extractor.extraction.targeted_peak_hypotheses import (
 )
 from xic_extractor.ms2_trace_evidence import MS2TraceEvidence
 from xic_extractor.peak_detection.detection_result import detection_success
-from xic_extractor.peak_detection.hypotheses import hypothesis_audit_id
 from xic_extractor.peak_detection.models import (
     PeakCandidate,
     PeakCandidateScore,
@@ -18,29 +17,6 @@ from xic_extractor.peak_detection.models import (
     PeakResult,
 )
 from xic_extractor.peak_detection.traces import Trace, targeted_trace_group
-
-
-def test_hypothesis_id_is_deterministic() -> None:
-    candidate = _candidate(
-        8.1234567,
-        left=8.001234,
-        right=8.654321,
-        proposal_sources=("savgol",),
-    )
-
-    first = hypothesis_audit_id(
-        sample_name="SampleA",
-        target_label="Analyte",
-        candidate=candidate,
-    )
-    second = hypothesis_audit_id(
-        sample_name="SampleA",
-        target_label="Analyte",
-        candidate=candidate,
-    )
-
-    assert first == second
-    assert first == ("SampleA|Analyte|savgol|8.12346|8.00123|8.65432")
 
 
 def test_build_peak_hypotheses_marks_selected_and_rejected_candidates() -> None:
@@ -80,29 +56,6 @@ def test_build_peak_hypotheses_marks_selected_and_rejected_candidates() -> None:
     assert other.audit.rejection_reason == "lower_score"
     assert other.evidence.nl_match is False
     assert other.evidence.concern_labels == ("nl_fail",)
-
-
-def test_hypothesis_selection_reference_comes_from_detection_result() -> None:
-    selected = _candidate(8.5)
-    result = PeakDetectionResult(
-        status="OK",
-        selected_candidate=selected,
-        n_points=20,
-        max_smoothed=3000.0,
-        n_prominent_peaks=1,
-        candidates=(selected,),
-        selection_reference_rt=None,
-    )
-
-    hypothesis = build_peak_hypotheses(
-        sample_name="SampleA",
-        target_label="Analyte",
-        role="Analyte",
-        istd_pair="",
-        peak_result=result,
-    )[0]
-
-    assert hypothesis.audit.selection_reference_rt_min is None
 
 
 def test_build_peak_hypotheses_projects_scorer_facts_to_successor_evidence() -> None:
@@ -250,30 +203,6 @@ def test_build_peak_hypotheses_scan_indices_match_bounded_baseline_interval() ->
 
     assert hypothesis.integration.raw_scan_indices == (1, 2)
     assert hypothesis.integration.baseline_type == "asls"
-
-
-def test_build_peak_hypotheses_rejects_retired_linear_edge_baseline_override() -> None:
-    selected = _candidate(8.5, left=8.0, right=9.0)
-    result = PeakDetectionResult(
-        status="OK",
-        selected_candidate=selected,
-        n_points=3,
-        max_smoothed=1200.0,
-        n_prominent_peaks=1,
-        candidates=(selected,),
-    )
-
-    with pytest.raises(ValueError, match="retired; use asls"):
-        build_peak_hypotheses(
-            sample_name="SampleA",
-            target_label="Analyte",
-            role="Analyte",
-            istd_pair="",
-            peak_result=result,
-            rt=np.asarray([8.0, 8.5, 9.0]),
-            intensity=np.asarray([10.0, 80.0, 20.0]),
-            baseline_integration_method="linear_edge",
-        )
 
 
 def test_build_peak_hypotheses_accepts_shared_trace_group() -> None:

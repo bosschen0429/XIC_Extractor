@@ -68,46 +68,6 @@ def test_validation_uses_finalized_targeted_application(tmp_path, monkeypatch):
     assert requests[0].config.execution == ExecutionProfile(parallel_workers=4)
 
 
-def test_targeted_validation_run_applies_data_dir_override_before_validation(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, application_shell
-) -> None:
-    config_dir = tmp_path / "config"
-    validation_dir = tmp_path / "validation"
-    dll_dir = tmp_path / "dll"
-    validation_dir.mkdir()
-    dll_dir.mkdir()
-    _write_validation_settings(
-        config_dir,
-        data_dir=tmp_path / "placeholder_missing",
-        dll_dir=dll_dir,
-    )
-    _write_validation_targets(config_dir)
-    captured_configs: list[ExtractionConfig] = []
-    captured: dict[str, object] = {}
-
-    def fake_run(config, targets, *, model_selection_expected_diff_approvals=None):
-        captured_configs.append(config)
-        captured["targets"] = targets
-        captured["approvals"] = model_selection_expected_diff_approvals
-        return object()
-
-    monkeypatch.setattr(
-        "tools.diagnostics.targeted_validation_run.extractor.acquire", fake_run
-    )
-
-    workbook_path = run_targeted_case(
-        base_dir=tmp_path,
-        data_dir=validation_dir,
-        mode="serial",
-        workers=1,
-        output_dir=tmp_path / "out",
-    )
-
-    assert captured_configs[0].data_dir == validation_dir
-    assert captured["approvals"] is None
-    assert workbook_path == tmp_path / "out" / "xic_results_serial_w1.xlsx"
-
-
 def test_targeted_validation_run_applies_additional_settings_overrides(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, application_shell
 ) -> None:

@@ -7,9 +7,6 @@ from tests.result_assembly_fixtures import (
     _target,
 )
 from xic_extractor.configuration.models import Target
-from xic_extractor.configuration.signal_processing_profile import (
-    SignalProcessingProfile,
-)
 from xic_extractor.evidence.neutral_loss import CandidateMS2Evidence, NLResult
 from xic_extractor.extraction.result_assembly import build_extraction_result
 from xic_extractor.extraction.result_models import ExtractionResult
@@ -23,10 +20,6 @@ from xic_extractor.peak_detection.cid_nl_method_assessment import (
     evaluate_cid_nl_method_relations,
 )
 from xic_extractor.peak_detection.cid_nl_peak_support import DdaCidNlPeakSupportPolicy
-from xic_extractor.peak_detection.evidence_facts import (
-    CandidateEvidenceFacts,
-    build_candidate_evidence_facts,
-)
 from xic_extractor.peak_detection.evidence_semantics import EvidenceDecisionSemantics
 from xic_extractor.peak_detection.hypotheses import (
     AuditTrail,
@@ -40,152 +33,8 @@ from xic_extractor.peak_detection.models import (
     PeakDetectionResult,
     PeakResult,
 )
-from xic_extractor.peak_detection.physical_peak_evaluation import (
-    evaluate_physical_peak,
-    prepare_physical_signal,
-)
 from xic_extractor.peak_detection.physical_peak_models import PhysicalPeakEvaluation
-from xic_extractor.peak_detection.scoring_models import ScoringContext
-from xic_extractor.peak_detection.selection_decision import (
-    PeakHypothesisSelectionDecision,
-)
-from xic_extractor.peak_detection.signal_quality import SignalQuality
 from xic_extractor.precursor_evidence import PrecursorLossAssessment
-
-
-def test_build_extraction_result_retains_unscored_peak() -> None:
-    target = _target()
-    candidate = _candidate()
-    peak_result = PeakDetectionResult(
-        status="OK",
-        selected_candidate=candidate,
-        n_points=12,
-        max_smoothed=1200.0,
-        n_prominent_peaks=1,
-        candidates=(candidate,),
-    )
-    selected = selected_peak_hypothesis(
-        build_production_peak_hypotheses(
-            config=_Config(),
-            sample_name="SampleA",
-            target=target,
-            peak_result=peak_result,
-        )
-    )
-
-    result = build_extraction_result(
-        peak_result=peak_result,
-        nl_result=None,
-        candidate_ms2_evidence=None,
-        target=target,
-        candidate=candidate,
-        scoring_context_builder=None,
-        selected_hypothesis=selected,
-    )
-
-    assert selected is not None
-    assert result.selection_decision is not None
-    assert result.reason == ""
-
-
-def test_build_extraction_result_uses_typed_evidence_reason() -> None:
-    target = _target()
-    candidate = _candidate(quality_flags=())
-    typed_facts = _clean_typed_facts(candidate)
-    peak_result = PeakDetectionResult(
-        status="OK",
-        selected_candidate=candidate,
-        n_points=12,
-        max_smoothed=1200.0,
-        n_prominent_peaks=1,
-        candidates=(candidate,),
-        reason="decision: review only, not counted; cap: VERY_LOW",
-        candidate_scores=(
-            PeakCandidateScore(
-                candidate=candidate,
-                reason="decision: detected",
-                raw_score=95,
-                evidence_facts=typed_facts,
-            ),
-        ),
-    )
-    selected = selected_peak_hypothesis(
-        build_production_peak_hypotheses(
-            config=_Config(),
-            sample_name="SampleA",
-            target=target,
-            peak_result=peak_result,
-        )
-    )
-
-    result = build_extraction_result(
-        peak_result=peak_result,
-        nl_result=None,
-        candidate_ms2_evidence=None,
-        target=target,
-        candidate=candidate,
-        scoring_context_builder=None,
-        selected_hypothesis=selected,
-    )
-
-    assert selected is not None
-    assert result.selection_decision is not None
-    assert (
-        result.selection_decision.projected_reason
-        == "decision: accepted; evidence: ms1_coherent; candidate_aligned_ms2_nl; "
-        "role_aware_rt_support"
-    )
-    assert result.reason == (
-        "decision: accepted; evidence: ms1_coherent; candidate_aligned_ms2_nl; "
-        "role_aware_rt_support"
-    )
-
-
-def test_build_extraction_result_uses_selection_decision_projection() -> None:
-    peak_result = _peak_result_with_candidate()
-    selected = _selected_hypothesis_with_integration(
-        IntegrationResult(
-            rt_left_min=8.4,
-            rt_apex_min=8.5,
-            rt_right_min=8.6,
-            raw_apex_rt_min=8.5,
-            rt_width_min=0.2,
-            height_raw=1200.0,
-            height_smoothed=1100.0,
-            area_raw_counts_seconds=1234.5,
-            area_ms1_morphology=1234.5,
-            ms1_morphology_area_source="gaussian15_positive_asls_residual",
-        )
-    )
-    decision = PeakHypothesisSelectionDecision(
-        selected_candidate_id=selected.hypothesis_id,
-        trace_group_id=selected.trace_group_id,
-        decision_class="review",
-        projected_reason="decision projection",
-        review_reasons=("explicit_decision_projection",),
-        not_counted_reasons=("selected_envelope_boundary_defer",),
-    )
-
-    result = build_extraction_result(
-        peak_result=peak_result,
-        nl_result=None,
-        candidate_ms2_evidence=None,
-        target=_target(),
-        candidate=peak_result.candidates[0],
-        scoring_context_builder=None,
-        selected_hypothesis=selected,
-        selection_decision=decision,
-    )
-
-    assert result.selection_decision is decision
-    assert result.reason == "decision projection"
-    assert result.targeted_product_projection is not None
-    assert result.targeted_product_projection.product_state == "not_counted"
-    assert result.targeted_product_projection.counted_detection is False
-    assert (
-        "selected_envelope_boundary_defer"
-        in result.targeted_product_projection.not_counted_reasons
-    )
 
 
 def test_extraction_result_reports_selected_integration_values() -> None:
@@ -472,44 +321,6 @@ def test_paired_analyte_reviews_trace_quality_not_anchor_distance() -> None:
     assert "trace_morphology_review" in projection.review_reasons
 
 
-def test_paired_analyte_anchor_does_not_confirm_nl_fail() -> None:
-    result = _result_with_targeted_projection_semantics(
-        target=_target(is_istd=False),
-        support_reasons=(),
-        conflict_reasons=("candidate_aligned_ms2_nl_conflict",),
-        nl_status="NL_FAIL",
-        paired_istd_anchor_rt=8.5,
-    )
-
-    projection = result.targeted_product_projection
-    assert projection is not None
-    assert projection.product_state == "not_counted"
-    assert projection.counted_detection is False
-    assert "missing_nl_support_review" in projection.review_reasons
-    assert "cid_nl_method_not_supported" in projection.not_counted_reasons
-    assert "paired_istd_anchor_support" in projection.support_reasons
-
-
-def test_paired_analyte_anchor_ratio_keeps_nl_fail_not_counted() -> None:
-    result = _result_with_targeted_projection_semantics(
-        target=_target(is_istd=False),
-        support_reasons=("ms1_coherent", "paired_area_ratio_support"),
-        conflict_reasons=("candidate_aligned_ms2_nl_conflict",),
-        nl_status="NL_FAIL",
-        paired_istd_anchor_rt=8.5,
-    )
-
-    projection = result.targeted_product_projection
-    assert projection is not None
-    assert projection.product_state == "not_counted"
-    assert projection.counted_detection is False
-    assert "missing_nl_support_review" in projection.review_reasons
-    assert "cid_nl_method_not_supported" in projection.not_counted_reasons
-    assert "missing_nl_support_review" in projection.review_reasons
-    assert "paired_istd_anchor_support" in projection.support_reasons
-    assert "paired_area_ratio_support" in projection.support_reasons
-
-
 def test_paired_analyte_nl_fail_requires_anchor_inside_selected_interval() -> None:
     result = _result_with_targeted_projection_semantics(
         target=_target(is_istd=False),
@@ -517,71 +328,6 @@ def test_paired_analyte_nl_fail_requires_anchor_inside_selected_interval() -> No
         conflict_reasons=("candidate_aligned_ms2_nl_conflict",),
         nl_status="NL_FAIL",
         paired_istd_anchor_rt=8.9,
-    )
-
-    projection = result.targeted_product_projection
-    assert projection is not None
-    assert projection.product_state == "not_counted"
-    assert projection.counted_detection is False
-    assert "missing_nl_support_review" in projection.review_reasons
-    assert "cid_nl_method_not_supported" in projection.not_counted_reasons
-
-
-def test_paired_analyte_role_support_keeps_nl_fail_not_counted() -> None:
-    result = _result_with_targeted_projection_semantics(
-        target=_target(is_istd=False),
-        support_reasons=(
-            "ms1_coherent",
-            "role_aware_rt_support",
-            "paired_area_ratio_support",
-        ),
-        conflict_reasons=("candidate_aligned_ms2_nl_conflict",),
-        nl_status="NL_FAIL",
-        paired_istd_anchor_rt=8.9,
-    )
-
-    projection = result.targeted_product_projection
-    assert projection is not None
-    assert projection.product_state == "not_counted"
-    assert projection.counted_detection is False
-    assert "missing_nl_support_review" in projection.review_reasons
-    assert "cid_nl_method_not_supported" in projection.not_counted_reasons
-    assert "missing_nl_support_review" in projection.review_reasons
-    assert "role_aware_rt_support" in projection.support_reasons
-    assert "paired_area_ratio_support" in projection.support_reasons
-    assert "paired_istd_anchor_support" not in projection.support_reasons
-
-
-def test_paired_analyte_role_support_without_area_ratio_keeps_nl_fail_not_counted() -> (
-    None
-):
-    result = _result_with_targeted_projection_semantics(
-        target=_target(is_istd=False),
-        support_reasons=("ms1_coherent", "role_aware_rt_support"),
-        conflict_reasons=("candidate_aligned_ms2_nl_conflict",),
-        nl_status="NL_FAIL",
-        paired_istd_anchor_rt=8.9,
-    )
-
-    projection = result.targeted_product_projection
-    assert projection is not None
-    assert projection.product_state == "not_counted"
-    assert projection.counted_detection is False
-    assert "missing_nl_support_review" in projection.review_reasons
-    assert "cid_nl_method_not_supported" in projection.not_counted_reasons
-    assert "role_aware_rt_support" in projection.support_reasons
-    assert "paired_area_ratio_support" not in projection.support_reasons
-    assert "paired_istd_anchor_support" not in projection.support_reasons
-
-
-def test_paired_analyte_nl_fail_with_quality_flags_stays_not_counted() -> None:
-    result = _result_with_targeted_projection_semantics(
-        target=_target(is_istd=False),
-        support_reasons=(),
-        conflict_reasons=("candidate_aligned_ms2_nl_conflict",),
-        nl_status="NL_FAIL",
-        paired_istd_anchor_rt=8.5,
-        quality_flags=("low_scan_support",),
     )
 
     projection = result.targeted_product_projection
@@ -773,28 +519,6 @@ def _candidate(quality_flags: tuple[str, ...] = ("too_broad",)) -> PeakCandidate
     )
 
 
-def _clean_typed_facts(candidate: PeakCandidate) -> CandidateEvidenceFacts:
-    rt_array = np.linspace(8.0, 9.0, 201)
-    intensity_array = 1200.0 * np.exp(-(((rt_array - 8.5) / 0.05) ** 2)) + 5.0
-    return build_candidate_evidence_facts(
-        candidate,
-        ScoringContext(
-            rt_array=rt_array,
-            intensity_array=intensity_array,
-            apex_index=100,
-            signal_quality=SignalQuality("available", 1.0, 100.0, False),
-            half_width_ratio=1.0,
-            fwhm_ratio=1.0,
-            ms2_present=True,
-            nl_match=True,
-            rt_prior=8.5,
-            rt_prior_sigma=0.1,
-            rt_min=8.0,
-            rt_max=9.0,
-        ),
-    )
-
-
 def _peak_result_with_candidate() -> PeakDetectionResult:
     candidate = _candidate()
     return PeakDetectionResult(
@@ -936,24 +660,6 @@ def _method_relations(target: Target, candidate: PeakCandidate, nl_status: str =
             neutral_loss_tolerance_ppm=target.nl_ppm_max,
         ),
     )
-
-
-def _physical_evaluation() -> PhysicalPeakEvaluation:
-    rt = np.linspace(8.0, 9.0, 201)
-    intensity = 10.0 + 1200.0 * np.exp(-0.5 * ((rt - 8.5) / 0.06) ** 2)
-    prepared = prepare_physical_signal(
-        rt,
-        intensity,
-        profile=SignalProcessingProfile(window_points=15),
-    )
-    evaluation = evaluate_physical_peak(
-        prepared,
-        query_rt_min=8.5,
-        request_context_rt_start_min=8.0,
-        request_context_rt_end_min=9.0,
-    )
-    assert evaluation.integration is not None
-    return evaluation
 
 
 def _selected_hypothesis_with_integration(

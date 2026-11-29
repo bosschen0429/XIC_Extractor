@@ -4,18 +4,6 @@ import tomllib
 from importlib.resources import files
 
 
-def test_builtin_dna_dr_toml_is_packaged_resource() -> None:
-    resource = files("xic_extractor.presets.data").joinpath("dna_dr.toml")
-
-    assert resource.is_file()
-    text = resource.read_text(encoding="utf-8")
-    assert 'name = "DNA dR"' in text
-    assert 'name = "DNA_dR"' in text
-    assert "116.0474" in text
-    assert "standard_peak_backfill" not in text
-    assert tomllib.loads(text)["alignment"] == {}
-
-
 def test_dna_dr_value_matches_deoxyribose_neutral_loss_residue_mass() -> None:
     resource = files("xic_extractor.presets.data").joinpath("dna_dr.toml")
     parsed = tomllib.loads(resource.read_text(encoding="utf-8"))

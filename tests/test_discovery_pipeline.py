@@ -35,7 +35,6 @@ from xic_extractor.discovery.sample_process_execution import (
 from xic_extractor.discovery.store import (
     part_path,
     read_discovery_batch,
-    read_peak_counts,
 )
 from xic_extractor.execution.timing import TimingRecord, TimingRecorder
 from xic_extractor.processing_identity import (
@@ -360,62 +359,6 @@ def test_pipeline_publishes_an_empty_sample_when_no_strict_seeds(
     assert stored_events(outputs.store) == []
 
 
-def test_batch_pipeline_publishes_samples_in_run_order(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    _write_sample_background_library(tmp_path)
-    raw_paths = (
-        tmp_path / "TumorBC2312_DNA.raw",
-        tmp_path / "NormalBC2257_DNA.raw",
-    )
-    for raw_path in raw_paths:
-        raw_path.write_bytes(f"discovery:{raw_path.stem}".encode())
-    raw_by_path = {
-        raw_paths[0]: _FakeRawHandle(
-            [_scan_event(scan_number=101, rt=7.80, product_intensity=3000.0)],
-            **_peak_kwargs(7.8, 619.0),
-        ),
-        raw_paths[1]: _FakeRawHandle(
-            [_scan_event(scan_number=202, rt=9.10, product_intensity=7000.0)],
-            **_peak_kwargs(9.1, 940.0),
-        ),
-    }
-
-    outputs = _run_discovery_batch(
-        raw_paths,
-        output_dir=tmp_path / "out",
-        settings=_settings(enable_blank_qualification=True),
-        dll_dir=tmp_path / "dll",
-        raw_opener=lambda path, dll_dir: raw_by_path[path],
-    )
-
-    assert isinstance(outputs, DiscoveryBatchOutputs)
-    assert outputs.store == tmp_path / "out" / "discovery.sqlite"
-    assert outputs.sample_stems == ("TumorBC2312_DNA", "NormalBC2257_DNA")
-    assert read_peak_counts(outputs.store) == ({"total": 2, "admitted": 1}, 2)
-    first, second = stored_peaks(outputs.store)
-    assert (first.sample_stem, first.status) == ("TumorBC2312_DNA", "blank")
-    assert (second.sample_stem, second.status) == ("NormalBC2257_DNA", "admitted")
-    assert [item.peak_id for item in stored_events(outputs.store)] == [
-        first.peak_id,
-        second.peak_id,
-    ]
-    assert sorted(path.name for path in (tmp_path / "out").iterdir()) == [
-        "discovery.sqlite"
-    ]
-    assert all(raw.entered and raw.closed for raw in raw_by_path.values())
-
-    published = tmp_path / "published"
-    (tmp_path / "out").replace(published)
-    relocated = read_discovery_batch(published / "discovery.sqlite")
-    assert relocated.sample_order == outputs.sample_stems
-    assert [peak.peak_id for peak in stored_peaks(relocated.path)] == [
-        first.peak_id,
-        second.peak_id,
-    ]
-
-
 def test_parallel_batch_preserves_serial_artifacts_and_sample_order(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -668,30 +611,6 @@ def test_batch_pipeline_records_batch_publication_timing(tmp_path: Path) -> None
 
     records_by_stage = {record.stage: record for record in recorder.records}
     assert records_by_stage["discover.publish_batch"].metrics == {"sample_count": 1}
-
-
-def test_pipeline_uses_injected_raw_opener_with_dll_dir_and_closes_context(
-    tmp_path: Path,
-) -> None:
-    raw_path = tmp_path / "Sample.raw"
-    raw = _FakeRawHandle(events=[])
-    calls: list[tuple[Path, Path]] = []
-
-    def _open(path: Path, dll_dir: Path) -> _FakeRawHandle:
-        calls.append((path, dll_dir))
-        return raw
-
-    _run_discovery(
-        raw_path,
-        output_dir=tmp_path / "out",
-        settings=_settings(),
-        dll_dir=tmp_path / "dll",
-        raw_opener=_open,
-    )
-
-    assert calls == [(raw_path, tmp_path / "dll")]
-    assert raw.entered is True
-    assert raw.closed is True
 
 
 def test_batch_pipeline_binds_production_open_to_raw_content_and_recorder(

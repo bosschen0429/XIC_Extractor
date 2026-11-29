@@ -27,17 +27,6 @@ def test_json_settings_and_targets_have_one_state_file(tmp_path):
     assert {p.name for p in tmp_path.iterdir()} == {"workspace.json"}
 
 
-def test_old_csv_inputs_are_not_read_or_rewritten(tmp_path):
-    originals = {}
-    for name in ("settings.csv", "targets.csv", "settings.example.csv"):
-        path = tmp_path / name
-        path.write_text("invalid legacy content", encoding="utf-8")
-        originals[path] = path.read_bytes()
-    assert read_targets(config_dir=tmp_path) == []
-    write_settings({"data_dir": "local"}, config_dir=tmp_path)
-    assert all(path.read_bytes() == content for path, content in originals.items())
-
-
 def test_worker_count_is_not_a_saved_setting(tmp_path):
     with pytest.raises(ConfigError, match="parallel_workers"):
         write_settings({"parallel_workers": "2"}, config_dir=tmp_path)

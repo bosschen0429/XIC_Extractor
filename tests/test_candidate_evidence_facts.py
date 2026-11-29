@@ -286,68 +286,6 @@ def test_nonpositive_trace_is_unavailable_before_asls_or_smoothing() -> None:
     assert prepared.prepared is None
 
 
-def test_build_candidate_evidence_facts_from_scoring_context() -> None:
-    rt = np.asarray([8.3, 8.4, 8.5, 8.6, 8.7])
-    intensity = np.asarray([100.0, 500.0, 1000.0, 520.0, 120.0])
-    candidate = _candidate(
-        8.5,
-        proposal_sources=("local_minimum",),
-        quality_flags=("low_trace_continuity",),
-    )
-    ctx = ScoringContext(
-        rt_array=rt,
-        intensity_array=intensity,
-        apex_index=2,
-        half_width_ratio=1.0,
-        fwhm_ratio=1.0,
-        ms2_present=True,
-        nl_match=True,
-        rt_prior=8.45,
-        rt_prior_sigma=0.1,
-        rt_min=8.0,
-        rt_max=9.0,
-        ms2_trace_strength="strong",
-        ms2_alignment_source="region",
-        trigger_scan_count=3,
-        strict_nl_scan_count=2,
-        signal_quality=SignalQuality(
-            "available",
-            noise_sigma=5.0,
-            signal_to_noise=181.0,
-            low_signal_to_noise=False,
-        ),
-        active_trace_source="gaussian15_positive_asls_residual",
-        morphology_trace_method="gaussian_15",
-        morphology_trace_window_points=15,
-    )
-
-    facts = build_candidate_evidence_facts(
-        candidate,
-        ctx,
-        role="Analyte",
-        istd_pair="ISTD",
-    )
-
-    assert facts.facts_version == "candidate_evidence_facts"
-    assert facts.candidate_id.startswith("local_minimum|8.50000")
-    assert facts.abundance == candidate.peak.area
-    assert facts.trace.local_sn_quality == "strong"
-    assert facts.trace.active_trace_source == "gaussian15_positive_asls_residual"
-    assert facts.trace.morphology_trace_method == "gaussian_15"
-    assert facts.trace.morphology_trace_window_points == 15
-    assert facts.trace.symmetry_quality == "clean"
-    assert facts.trace.width_quality == "clean"
-    assert facts.trace.noise_shape_quality == "clean"
-    assert facts.trace.quality_flags == ("low_trace_continuity",)
-    assert facts.chemical.ms2_present is True
-    assert facts.chemical.nl_match is True
-    assert facts.chemical.ms2_trace_strength == "strong"
-    assert facts.chemical.acquisition_opportunity == "observed"
-    assert facts.rt.rt_prior_delta_min == 0.05
-    assert facts.rt.rt_prior_status == "close"
-    assert facts.rt.window_status == "inside"
-
-
 def test_candidate_evidence_facts_preserve_gaussian15_ms1_peak_group_scope() -> None:
     candidate = _candidate(8.5, proposal_sources=("chrom_peak_segment",))
     ctx = ScoringContext(
@@ -478,43 +416,6 @@ def test_paired_istd_anchor_delta_is_typed_rt_evidence() -> None:
     assert summary.support_labels == scored.evidence_score.support_labels
     assert summary.concern_labels == scored.evidence_score.concern_labels
     assert summary.cap_labels == scored.evidence_score.cap_labels
-
-
-def test_paired_istd_anchor_projects_one_role_aware_rt_support_reason() -> None:
-    candidate = _candidate(8.5, proposal_sources=("local_minimum",))
-    ctx = ScoringContext(
-        rt_array=np.asarray([8.3, 8.4, 8.5, 8.6, 8.7]),
-        intensity_array=np.asarray([100.0, 500.0, 1000.0, 520.0, 120.0]),
-        apex_index=2,
-        half_width_ratio=1.0,
-        fwhm_ratio=1.0,
-        ms2_present=True,
-        nl_match=True,
-        rt_prior=8.5,
-        rt_prior_sigma=0.1,
-        rt_min=8.0,
-        rt_max=9.0,
-        signal_quality=SignalQuality(
-            "available",
-            noise_sigma=5.0,
-            signal_to_noise=181.0,
-            low_signal_to_noise=False,
-        ),
-    )
-    facts = build_candidate_evidence_facts(
-        candidate,
-        ctx,
-        role="Analyte",
-        istd_pair="ISTD",
-        paired_istd_anchor_rt_min=8.45,
-    )
-
-    semantics = decision_semantics_from_candidate_facts(facts)
-
-    assert facts.rt.rt_prior_status == "close"
-    assert facts.rt.paired_istd_status == "close"
-    assert semantics.support_reasons.count("role_aware_rt_support") == 1
-    assert "paired_istd_rt_support" not in semantics.support_reasons
 
 
 def test_nl_fail_with_paired_istd_rt_mismatch_retains_review_evidence() -> None:

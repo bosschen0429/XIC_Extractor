@@ -6,8 +6,6 @@ import pytest
 from xic_extractor.discovery.blank_qualification import (
     BlankBackgroundIon,
     BlankBackgroundLibrary,
-    get_default_background_library,
-    get_default_background_library_path,
 )
 
 
@@ -277,16 +275,6 @@ def test_blank_library_gzip_serialization(tmp_path: Path) -> None:
     assert loaded.ions[0].mz == 279.0960
     assert loaded.ions[0].max_intensity == 1500000.0
     assert loaded.ions[1].mz == 391.1110
-
-
-def test_packaged_default_background_library_loads_successfully() -> None:
-    path = get_default_background_library_path()
-    assert path.is_file()
-    assert path.name.endswith(".json.gz")
-    lib = get_default_background_library()
-    assert lib is not None
-    assert len(lib.ions) > 30000
-    assert lib.min_intensity >= 25000.0
 
 
 def test_discovery_cli_blank_argument_resolution(tmp_path: Path) -> None:

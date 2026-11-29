@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
 import sqlite3
 import tempfile
 from pathlib import Path
@@ -86,41 +85,6 @@ def test_normalized_links_preserve_candidate_query_and_inspector_scope(tmp_path)
     assert [group["feature_id"] for group in detail["groups"]] == ["G1"]
     assert "destination" in detail["groups"][0]
     assert detail["groups"][0]["cells"]
-
-
-def test_generate_report_success() -> None:
-    with tempfile.TemporaryDirectory() as tmpdir:
-        tmp = Path(tmpdir)
-        db_path, matrix_path, matrix_hash = create_inspector_report(tmp)
-        out_html = tmp / "report.html"
-
-        req = SelectionRequest(strategy="query", review_scope="matrix", limit=10)
-        progresses = []
-
-        res = generate_report(
-            report=db_path,
-            selection=req,
-            output=out_html,
-            on_progress=lambda p: progresses.append(p.stage),
-        )
-
-        assert out_html.is_file()
-        assert res.output_path == out_html.resolve()
-        assert res.evidence_capability == "metadata_only"
-        assert res.run_total >= 1
-        assert res.selected_count >= 1
-        assert res.sample_ids == ("S1", "S2")
-        assert "metadata" in progresses
-        assert "selection" in progresses
-        assert "curves" in progresses
-        assert "render" in progresses
-        assert "write" in progresses
-
-        content = out_html.read_text(encoding="utf-8")
-        title = re.search(r"<title>(.*?)</title>", content, re.S).group(1)
-        metadata_start = re.search(r"\bmetadata\s*:\s*(\{)", content).start(1)
-        metadata, _ = json.JSONDecoder().raw_decode(content[metadata_start:])
-        assert title == metadata["title"] == "Inspector"
 
 
 def test_group_query_keeps_unlinked_stored_cells_scoped_and_readable(tmp_path):

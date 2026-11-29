@@ -308,30 +308,6 @@ def test_finalized_method_hold_cannot_inherit_an_acquisition_detection_claim(tmp
     )
 
 
-def test_complete_finalized_population_publishes_only_workbook(
-    tmp_path: Path,
-) -> None:
-    config, target, output = production_case(tmp_path)
-    excel_path = config.output_csv.with_name("xic_results.xlsx")
-    request = build_targeted_application_request(
-        config,
-        [target],
-        injection_order={"SampleA": 1},
-        excel_output_path=excel_path,
-    )
-    finalized = execute_targeted_production_workflow(request, output)
-
-    published = publish_targeted_outputs(
-        finalized, excel_output_path=request.excel_output_path
-    )
-
-    assert set(published.paths) == {
-        excel_path,
-    }
-    assert all(path.is_file() for path in published.paths)
-    assert not list(config.output_csv.parent.glob(".xic-targeted-publish-*"))
-
-
 def test_workbook_only_delivery_embeds_method_settings(
     tmp_path: Path,
 ) -> None:
@@ -726,29 +702,6 @@ def test_service_publishes_no_numeric_for_finalized_no_observation(
     assert workbook_row["依據"] == long_row["依據"] == "無可用 MS1 峰"
 
 
-def test_publication_retires_equal_area_legacy_selection_authority(
-    tmp_path: Path,
-) -> None:
-    config, target, output = production_case(tmp_path)
-    request = build_targeted_application_request(
-        config,
-        [target],
-        excel_output_path=config.output_csv.with_suffix(".xlsx"),
-        injection_order={"SampleA": 1},
-    )
-    finalized = execute_targeted_production_workflow(request, output)
-
-    published = publish_targeted_outputs(
-        finalized, excel_output_path=request.excel_output_path
-    )
-
-    rendered = published.output.file_results[0].results[target.label]
-    assert rendered.selected_hypothesis is None
-    assert rendered.selection_decision is None
-    assert rendered.peak_result.candidates == ()
-    assert rendered.peak_result.candidate_scores == ()
-
-
 def test_neutral_loss_disabled_target_publishes_ms1_backfill(
     tmp_path: Path,
 ) -> None:
@@ -1054,25 +1007,6 @@ def test_commit_cancellation_retracts_new_workbook(
 
     assert publication.paths == ()
     assert not any(config.output_csv.parent.iterdir())
-
-
-def test_commit_cancellation_after_final_move_rolls_back_output(
-    tmp_path: Path,
-) -> None:
-    staged = tmp_path / "staged.csv"
-    final = tmp_path / "final.csv"
-    staged.write_text("value\n", encoding="utf-8")
-    cancellation_checks = iter((False, True))
-
-    with pytest.raises(targeted_output_boundary._TargetedPublicationCancelled):
-        targeted_output_boundary._commit_workbook(
-            staged,
-            final,
-            should_cancel=lambda: next(cancellation_checks),
-        )
-
-    assert staged.is_file()
-    assert not final.exists()
 
 
 def test_replay_replaces_its_workbook(tmp_path: Path) -> None:

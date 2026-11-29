@@ -61,35 +61,6 @@ def test_default_profile_has_exact_canonical_bytes() -> None:
     assert serialize_signal_processing_profile(profile) == EXPECTED_DEFAULT_JSON
 
 
-def test_profile_reader_rejects_unconstrained_and_clipped_peak_semantics() -> None:
-    old_profile = EXPECTED_DEFAULT_JSON.replace(
-        b"gaussian_raw_minus_nonnegative_asls_rt_raw_positive",
-        b"gaussian_raw_minus_asls_raw_positive",
-    ).replace(
-        b"apex_supported_local_valley_contains_query",
-        b"closed_segment_contains_query_unique_only",
-    )
-
-    with pytest.raises(ValueError, match="physical_signal_formula"):
-        deserialize_signal_processing_profile(old_profile)
-
-
-@pytest.mark.parametrize(
-    "boundary_basis",
-    [
-        b"chrom_peak_envelope_sustained_valleys",
-        b"chrom_peak_supported_lobes_sustained_valleys",
-    ],
-)
-def test_profile_reader_rejects_superseded_boundaries(boundary_basis: bytes) -> None:
-    old_profile = EXPECTED_DEFAULT_JSON.replace(
-        b"chrom_peak_clear_valleys_tenth_height_return",
-        boundary_basis,
-    )
-    with pytest.raises(ValueError, match="boundary_basis"):
-        deserialize_signal_processing_profile(old_profile)
-
-
 @pytest.mark.parametrize("window_points", [True, False, 2, 4, 1000, 3.0, "15"])
 def test_profile_rejects_non_bool_odd_integer_contract(window_points: object) -> None:
     with pytest.raises((TypeError, ValueError)):

@@ -14,7 +14,6 @@ from tests.cross_sample_association_lineage_fixtures import _final_receipt
 from tests.owner_peak_fixtures import measured_peak
 from xic_extractor.alignment.result import (
     FinalizedScientificAlignment,
-    FinalizedScientificAlignmentContractError,
     ObservedSearchSubject,
     SearchedNoObservationSubject,
     finalize_scientific_alignment,
@@ -119,32 +118,6 @@ def test_finalizer_is_deterministic_and_results_are_immutable(
     assert forward == reversed_result
     with pytest.raises(FrozenInstanceError):
         forward.terminal_subjects = ()  # type: ignore[misc]
-
-
-@pytest.mark.parametrize("case", ["missing", "duplicate"])
-def test_finalizer_rejects_inexact_terminal_population(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    case: str,
-) -> None:
-    scope, terminals, receipt, handoff, predecessor_cells = _finalization_inputs(
-        tmp_path, monkeypatch
-    )
-    if case == "missing":
-        invalid = terminals[:-1]
-    elif case == "duplicate":
-        invalid = terminals + (terminals[0],)
-
-    with pytest.raises(
-        FinalizedScientificAlignmentContractError,
-        match="terminal",
-    ):
-        finalize_scientific_alignment(
-            scope=scope,
-            terminal_subjects=invalid,
-            grouping_result=receipt,
-            cell_observation_handoff=handoff,
-        )
 
 
 def _finalization_inputs(

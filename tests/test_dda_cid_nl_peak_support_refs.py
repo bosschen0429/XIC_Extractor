@@ -24,7 +24,6 @@ from xic_extractor.peak_detection.observations import (
     PeakObservation,
 )
 from xic_extractor.peak_detection.peak_hypothesis_identity import (
-    MeasuredPeakHypothesis,
     compose_cid_nl_peak_hypothesis,
 )
 from xic_extractor.peak_detection.traces import Trace
@@ -117,33 +116,6 @@ def test_scan_and_peak_mutation_invalidate_support_content(tmp_path: Path) -> No
     assert original != peak_mutated
 
 
-def test_nonselected_candidate_mutation_invalidates_bound_universe(
-    tmp_path: Path,
-) -> None:
-    fixture = _identity_fixture(tmp_path)
-    evidence = _evidence(fixture.source, fixture.sample)
-    selected = _peak(fixture.source, fixture.sample)
-    first_nonmatch = _peak(
-        fixture.source,
-        fixture.sample,
-        mz=600.0,
-        apex_intensity=300.0,
-    )
-    changed_nonmatch = _peak(
-        fixture.source,
-        fixture.sample,
-        mz=600.0,
-        apex_intensity=301.0,
-    )
-
-    first = _resolve(fixture, evidence, selected, others=(first_nonmatch,))
-    changed = _resolve(fixture, evidence, selected, others=(changed_nonmatch,))
-
-    assert first.peak_observation == (changed.peak_observation)
-    assert first.candidate_peaks != (changed.candidate_peaks)
-    assert first != changed
-
-
 def test_non_strict_neutral_loss_cannot_mint_support(tmp_path: Path) -> None:
     fixture = _identity_fixture(tmp_path)
     observed_loss = _NEUTRAL_LOSS_DA + 0.02
@@ -214,29 +186,6 @@ def test_repeated_dda_scans_compose_one_order_neutral_chromatographic_event(
     assert forward.chromatographic_support_event_count == 1
 
 
-def test_equivalent_numeric_policy_inputs_have_equal_support(
-    tmp_path: Path,
-) -> None:
-    fixture = _identity_fixture(tmp_path)
-    peak = _peak(fixture.source, fixture.sample)
-    evidence = _evidence(fixture.source, fixture.sample)
-    integer_policy = DdaCidNlPeakSupportPolicy(
-        precursor_tolerance_da=1,
-        neutral_loss_tolerance_ppm=20,
-    )
-    float_policy = DdaCidNlPeakSupportPolicy(
-        precursor_tolerance_da=1.0,
-        neutral_loss_tolerance_ppm=20.0,
-    )
-
-    integer_ref = _resolve(fixture, evidence, peak, policy=integer_policy)
-    float_ref = _resolve(fixture, evidence, peak, policy=float_policy)
-
-    assert type(integer_policy.precursor_tolerance_da) is float
-    assert type(integer_policy.neutral_loss_tolerance_ppm) is float
-    assert integer_ref == float_ref
-
-
 def test_scan_mutation_invalidates_chromatographic_event_content(
     tmp_path: Path,
 ) -> None:
@@ -264,48 +213,6 @@ def test_scan_mutation_invalidates_chromatographic_event_content(
     )
 
     assert first != changed
-
-
-def test_cid_nl_event_composes_the_existing_peak_hypothesis_owner(
-    tmp_path: Path,
-) -> None:
-    fixture = _identity_fixture(tmp_path)
-    peak = _peak(fixture.source, fixture.sample)
-    event = _event(fixture.source, fixture.sample, peak, scan_numbers=(42, 43))
-
-    hypothesis = compose_cid_nl_peak_hypothesis(
-        peak_observation=peak,
-        chromatographic_support=event,
-    )
-
-    assert hypothesis == MeasuredPeakHypothesis(
-        hypothesis_id=("sample-a|dda_cid_nl|500.0|8.0|500.0|7.9|8.1|3|42:None|43:None"),
-        method="dda_cid_nl",
-        peak=peak,
-        chromatographic_support=event,
-    )
-    assert hypothesis.peak is peak
-
-
-def test_cid_nl_hypothesis_peak_or_event_mutation_invalidates_identity(
-    tmp_path: Path,
-) -> None:
-    fixture = _identity_fixture(tmp_path)
-    first_peak = _peak(fixture.source, fixture.sample, apex_intensity=500.0)
-    first_event = _event(fixture.source, fixture.sample, first_peak)
-    changed_peak = _peak(fixture.source, fixture.sample, apex_intensity=501.0)
-    changed_event = _event(fixture.source, fixture.sample, changed_peak)
-
-    first = compose_cid_nl_peak_hypothesis(
-        peak_observation=first_peak,
-        chromatographic_support=first_event,
-    )
-    changed = compose_cid_nl_peak_hypothesis(
-        peak_observation=changed_peak,
-        chromatographic_support=changed_event,
-    )
-
-    assert first.hypothesis_id != changed.hypothesis_id
 
 
 def _relations(

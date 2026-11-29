@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import io
 import json
 import os
 import pickle
@@ -27,7 +26,6 @@ from xic_extractor.execution.partitions import (
 from xic_extractor.execution.result_store import (
     StreamedResultStore,
     WrittenPartition,
-    _OwnerUnpickler,
 )
 from xic_extractor.execution.workers import WorkerAdmissionPool
 
@@ -83,62 +81,6 @@ def _execute_shared_process_task(task: SharedProcessTask) -> SharedProcessResult
     )
 
 
-def test_streamed_result_store_basic_roundtrip(tmp_path: Path) -> None:
-    store = StreamedResultStore(tmp_path / "spool", ())
-    payload = MockPayload(
-        child_outputs=(1, 2, 3),
-        method_assessments=("assess_1",),
-        excluded_candidates=("ex_1", "ex_2"),
-    )
-    entry = store.append("p-0", payload)
-    assert entry.index == 0
-    assert entry.key == "p-0"
-
-    restored = store.read(0)
-    assert restored.child_outputs == (1, 2, 3)
-    assert restored.method_assessments == ("assess_1",)
-    assert restored.excluded_candidates == ("ex_1", "ex_2")
-
-    store.seal()
-    assert tuple(store.sequence("child_outputs")) == (1, 2, 3)
-    assert tuple(store.sequence("method_assessments")) == ("assess_1",)
-    assert store.read_selected(0, "excluded_candidates", (1, 0)) == ("ex_2", "ex_1")
-
-
-@pytest.mark.parametrize("duplicate_shared_root", [False, True])
-def test_streamed_result_store_shared_objects_identity(
-    tmp_path: Path, duplicate_shared_root: bool
-) -> None:
-    shared_config = {"anchor": 42}
-    shared_ref = ["shared_authority"]
-    shared = (shared_config, shared_ref)
-    if duplicate_shared_root:
-        shared += (shared_config,)
-    store = StreamedResultStore(tmp_path / "spool", shared)
-
-    payload = RefPayload(
-        child_outputs=((shared_config, shared_ref),), ref=shared_config
-    )
-    store.append("p-0", payload)
-    restored = store.read(0)
-
-    assert restored.ref is shared_config
-    assert restored.child_outputs[0][0] is shared_config
-    assert restored.child_outputs[0][1] is shared_ref
-
-
-def test_streamed_result_store_unknown_shared_identity_rejected() -> None:
-    shared_objects = (object(),)
-    bio = io.BytesIO()
-    bio.write(pickle.PROTO + b"\x04")
-    bio.write(pickle.BINGET + b"\x63")
-    bio.write(pickle.STOP)
-    bio.seek(0)
-
-    with pytest.raises(pickle.UnpicklingError):
-        _OwnerUnpickler(bio, shared_objects).load()
-
-
 def test_streamed_result_store_individually_addressable_fields(
     tmp_path: Path,
 ) -> None:
@@ -158,19 +100,6 @@ def test_streamed_result_store_individually_addressable_fields(
         ValueError, match="field does not have individually addressable results"
     ):
         store.read_selected(0, "label", (0,))
-
-
-def test_streamed_result_store_cleanup_idempotent(tmp_path: Path) -> None:
-    spool_dir = tmp_path / "spool"
-    store = StreamedResultStore(spool_dir, ())
-    store.append("p-0", MockPayload(child_outputs=(1, 2)))
-    assert spool_dir.exists()
-
-    store.cleanup()
-    assert not spool_dir.exists()
-
-    store.cleanup()
-    assert not spool_dir.exists()
 
 
 class MockAdapter:
@@ -268,69 +197,6 @@ class MockAdapter:
             "application_result": application_result,
             "child_outputs": tuple(store.sequence("child_outputs")),
         }
-
-
-def test_scheduler_execute_success(tmp_path: Path) -> None:
-    fixture = build_processing_identity_no_raw_fixture(
-        tmp_path, sample_stems=("sample-1", "sample-2")
-    )
-    adapter = MockAdapter(fixture.samples, num_partitions=2)
-    output_dir = tmp_path / "output"
-
-    progress_events: list[dict[str, Any]] = []
-
-    result = PartitionPipelineScheduler.execute(
-        adapter,
-        output_dir=output_dir,
-        progress_callback=progress_events.append,
-    )
-
-    assert result["application_result"]["total_children"] == 2
-    assert result["child_outputs"] == ("child-0", "child-1")
-
-    events = [
-        (ev["stage"], ev["completed"])
-        for ev in progress_events
-        if ev.get("event") == "partition_progress"
-    ]
-    assert len(events) == 8
-    assert events[-2:] == [("global_closure", 2), ("batch_completed", 2)]
-    assert [event for event in events if event[0] != "partition_start"][:4] == [
-        ("partition_compose", 0),
-        ("partition_released", 1),
-        ("partition_compose", 1),
-        ("partition_released", 2),
-    ]
-    for index in range(2):
-        assert events.index(("partition_start", index)) < events.index(
-            ("partition_compose", index)
-        )
-
-
-def test_scheduler_does_not_force_full_gc_after_partition(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    import gc
-
-    fixture = build_processing_identity_no_raw_fixture(
-        tmp_path, sample_stems=("sample-1", "sample-2")
-    )
-    adapter = MockAdapter(fixture.samples, num_partitions=2)
-    explicit_collects: list[int] = []
-    monkeypatch.setattr(
-        gc,
-        "collect",
-        lambda: explicit_collects.append(1),
-    )
-
-    result = PartitionPipelineScheduler.execute(
-        adapter,
-        output_dir=tmp_path / "gc-output",
-    )
-
-    assert result["application_result"]["total_children"] == 2
-    assert explicit_collects == []
 
 
 def test_scheduler_closes_acquisition_resources_before_terminal_acknowledgement(

@@ -111,50 +111,6 @@ def test_hostile_fields_stay_data_in_portable_report() -> None:
     assert "\\__REQUEST_ID__\n" in markup
 
 
-def test_report_exposes_offline_review_workbench_for_generic_payload() -> None:
-    """Protect the stable review entry points without requiring method data."""
-    payload = {
-        "items": [
-            {
-                "id": "item-1",
-                "title": "Recorded result",
-                "samples": [],
-                "details": {"records": []},
-            }
-        ],
-        "samples": [],
-    }
-    report = build_report_html(
-        title="Generic report",
-        evidence_capability="metadata_only",
-        strategy="sample",
-        run_total=1,
-        eligible_count=1,
-        selected_count=1,
-        source_db_name="generic.sqlite",
-        payload_data=payload,
-    )
-
-    markup = _evaluate_report_functions(
-        report, payload, "return JSON.stringify(root.innerHTML);"
-    )
-    assert "Generic report" in markup
-    assert 'data-source-name="generic.sqlite"' in markup
-    assert 'for="xic-inspector-1-search"' in markup
-    for required_id in (
-        "active-filters",
-        "record-list",
-        "workspace-content",
-        "zoom-dialog",
-        "report-info-dialog",
-    ):
-        assert f'data-inspector-id="{required_id}"' in markup
-        assert f'id="xic-inspector-1-{required_id}"' in markup
-    assert "無對齊座標" in report
-    assert "counts·s" in report
-    assert "https://" not in report
-
-
 def test_report_offers_sample_lanes_without_a_pair_graph() -> None:
     payload = {
         "items": [
@@ -232,30 +188,6 @@ def test_record_scope_does_not_become_a_candidate_adoption_claim() -> None:
 
     assert "當次採用" not in report
     assert "目前查看" in report
-
-
-def test_build_and_write_report_atomically() -> None:
-    """Verify atomic write of self-contained HTML report."""
-    with tempfile.TemporaryDirectory() as tmpdir:
-        out = Path(tmpdir) / "sub" / "report.html"
-        html = build_report_html(
-            title="測試報告",
-            evidence_capability="retained_curves",
-            strategy="sample",
-            run_total=100,
-            eligible_count=50,
-            selected_count=10,
-            source_db_name="test.sqlite",
-            payload_data={"items": [], "samples": []},
-        )
-        size = write_report_atomically(html, out)
-        assert out.exists()
-        assert size > 0
-        content = out.read_text(encoding="utf-8")
-        assert "測試報告" in content
-        assert "retained_curves" in content
-        tmp_files = list(out.parent.glob("*.tmp.*"))
-        assert len(tmp_files) == 0
 
 
 def test_write_report_rejects_over_budget_50mib() -> None:

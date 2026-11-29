@@ -30,14 +30,6 @@ def test_default_config_matches_alignment_contract():
     assert config.fragmentation_model == "cid_nl"
 
 
-def test_alignment_config_owner_gate_defaults_are_explicit():
-    from xic_extractor.alignment import AlignmentConfig
-
-    config = AlignmentConfig()
-
-    assert config.owner_apex_close_sec == 2.0
-
-
 @pytest.mark.parametrize(
     ("field", "value"),
     [

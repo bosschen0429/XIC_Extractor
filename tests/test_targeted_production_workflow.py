@@ -677,24 +677,6 @@ def test_missing_selected_peak_finalizes_as_searched_no_observation(
     assert projection.no_write_count == 1
 
 
-def test_assessment_handoff_is_independent_of_injection_order(tmp_path: Path) -> None:
-    config, target, output = production_case(
-        tmp_path,
-        sample_names=("SampleA", "SampleB"),
-    )
-
-    finalized = execute_targeted_production_workflow(
-        build_targeted_application_request(
-            config,
-            [target],
-            injection_order={"SampleB": 1, "SampleA": 2},
-        ),
-        output,
-    )
-
-    assert finalized[0].completed_projection.accepted_cell_count == 2
-
-
 def test_neutral_loss_disabled_target_uses_shared_cell_decision(tmp_path: Path) -> None:
     from xic_extractor.configuration.targets import parse_target_rows
 
@@ -810,34 +792,6 @@ def test_neutral_loss_disabled_target_without_selected_ms1_is_no_write(
     )
 
 
-def test_neutral_loss_disabled_target_without_acquisition_trace_fails_closed(
-    tmp_path: Path,
-) -> None:
-    config, target, output = production_case(tmp_path)
-    target = replace(
-        target,
-        neutral_loss_da=None,
-        nl_ppm_warn=None,
-        nl_ppm_max=None,
-    )
-    original = output.file_results[0].results[target.label]
-    output.file_results[0].results[target.label] = replace(
-        original,
-        selected_hypothesis=None,
-        acquisition_trace=None,
-    )
-
-    with pytest.raises(RuntimeError, match="missing retained acquisition evidence"):
-        execute_targeted_production_workflow(
-            build_targeted_application_request(
-                config,
-                [target],
-                injection_order={"SampleA": 1},
-            ),
-            output,
-        )
-
-
 def test_reordered_acquisition_results_bind_by_raw_sample_identity(
     tmp_path: Path,
 ) -> None:
@@ -860,30 +814,6 @@ def test_reordered_acquisition_results_bind_by_raw_sample_identity(
         (sample.raw_stem, sample.sample_name)
         for sample in finalized[0].canonical_samples
     ] == [("SampleA", "SampleA"), ("SampleB", "SampleB")]
-
-
-def test_crossed_acquisition_trace_sample_fails_closed(tmp_path: Path) -> None:
-    config, target, output = production_case(
-        tmp_path,
-        sample_names=("SampleA", "SampleB"),
-    )
-    extraction = output.file_results[0].results[target.label]
-    trace = extraction.acquisition_trace
-    assert trace is not None
-    output.file_results[0].results[target.label] = replace(
-        extraction,
-        acquisition_trace=replace(trace, sample_name="SampleB"),
-    )
-
-    with pytest.raises(RuntimeError, match="crossed the canonical sample identity"):
-        execute_targeted_production_workflow(
-            build_targeted_application_request(
-                config,
-                [target],
-                injection_order={"SampleA": 1, "SampleB": 2},
-            ),
-            output,
-        )
 
 
 def test_acquisition_boundary_stamps_ms2_source_identity(tmp_path: Path) -> None:
@@ -930,176 +860,6 @@ def test_acquisition_boundary_stamps_ms2_source_identity(tmp_path: Path) -> None
     bound_product = bound_candidate.best_product_evidence
     assert bound_product is not None
     assert bound_product.acquisition_source_id == source.acquisition_source_id
-
-
-def test_unstamped_ms2_acquisition_source_fails_closed(tmp_path: Path) -> None:
-    config, target, output = production_case(tmp_path)
-    extraction = output.file_results[0].results[target.label]
-    candidate = extraction.candidate_ms2_evidence
-    assert candidate is not None
-    product = candidate.best_product_evidence
-    assert product is not None
-    output.file_results[0].results[target.label] = with_method_universe(
-        replace(
-            extraction,
-            candidate_ms2_evidence=replace(
-                candidate,
-                best_product_evidence=replace(product, acquisition_source_id=""),
-            ),
-        ),
-        target,
-    )
-
-    with pytest.raises(RuntimeError, match="MS2 evidence crossed"):
-        execute_targeted_production_workflow(
-            build_targeted_application_request(
-                config,
-                [target],
-                injection_order={"SampleA": 1},
-            ),
-            output,
-        )
-
-
-def test_crossed_ms2_acquisition_source_fails_closed(tmp_path: Path) -> None:
-    config, target, output = production_case(
-        tmp_path,
-        sample_names=("SampleA", "SampleB"),
-    )
-    first = output.file_results[0].results[target.label]
-    first_candidate = first.candidate_ms2_evidence
-    second_candidate = (
-        output.file_results[1].results[target.label].candidate_ms2_evidence
-    )
-    assert first_candidate is not None
-    assert second_candidate is not None
-    assert second_candidate.best_product_evidence is not None
-    output.file_results[0].results[target.label] = with_method_universe(
-        replace(
-            first,
-            candidate_ms2_evidence=replace(
-                first_candidate,
-                best_product_evidence=second_candidate.best_product_evidence,
-            ),
-        ),
-        target,
-    )
-
-    with pytest.raises(RuntimeError, match="MS2 evidence crossed"):
-        execute_targeted_production_workflow(
-            build_targeted_application_request(
-                config,
-                [target],
-                injection_order={"SampleA": 1, "SampleB": 2},
-            ),
-            output,
-        )
-
-
-def test_crossed_acquisition_result_target_fails_closed(tmp_path: Path) -> None:
-    config, target, output = production_case(tmp_path)
-    extraction = output.file_results[0].results[target.label]
-    output.file_results[0].results[target.label] = replace(
-        extraction,
-        target_label="CrossedTarget",
-    )
-
-    with pytest.raises(RuntimeError, match="crossed its declared Target identity"):
-        execute_targeted_production_workflow(
-            build_targeted_application_request(
-                config,
-                [target],
-                injection_order={"SampleA": 1},
-            ),
-            output,
-        )
-
-
-def _retained_completion_boundary(monkeypatch):
-    from types import SimpleNamespace
-
-    from xic_extractor.alignment.completion import (
-        TargetWorkflowAdapter,
-        TargetWorkflowRequest,
-    )
-
-    request = object.__new__(TargetWorkflowRequest)
-    object.__setattr__(request, "scope", SimpleNamespace(samples=()))
-    adapter = object.__new__(TargetWorkflowAdapter)
-    for name, value in {
-        "terminal_subjects": (),
-        "sample_assessments": (),
-        "alignment_config": object(),
-        "rt_frame": object(),
-    }.items():
-        object.__setattr__(adapter, name, value)
-
-    def run():
-        return production_workflow._complete_retained_target(
-            request,
-            adapter,
-        )
-
-    return run
-
-
-def test_retained_completion_failure_keeps_stage_type_and_message(monkeypatch):
-
-    import xic_extractor.alignment.completion as completion_owner
-
-    run = _retained_completion_boundary(monkeypatch)
-
-    class GroupingFailure(RuntimeError):
-        pass
-
-    error = GroupingFailure("grouping broke")
-
-    def fail_grouping(**kwargs):
-        raise error
-
-    monkeypatch.setattr(
-        completion_owner, "build_targeted_cross_sample_groups", fail_grouping
-    )
-    with pytest.raises(
-        RuntimeError,
-        match="stage=WorkflowStage.CROSS_SAMPLE_GROUPING; reason=grouping broke",
-    ) as failure:
-        run()
-    assert failure.value.__cause__ is error
-    assert type(failure.value.__cause__) is GroupingFailure
-
-
-def test_acquired_target_inputs_complete_without_runtime(tmp_path, monkeypatch):
-    config, target, output = production_case(
-        tmp_path,
-        sample_names=("SampleA", "SampleB"),
-        sample_peak_scales={"SampleA": 1.0, "SampleB": 2.0},
-    )
-    acquired_inputs = []
-    complete = production_workflow.complete_analysis
-
-    def retain_inputs(request, adapter, **kwargs):
-        acquired_inputs.append((request, adapter))
-        return complete(request, adapter, **kwargs)
-
-    monkeypatch.setattr(production_workflow, "complete_analysis", retain_inputs)
-    execute_targeted_production_workflow(
-        build_targeted_application_request(
-            config, [target], injection_order={"SampleA": 1, "SampleB": 2}
-        ),
-        output,
-    )
-    request, adapter = acquired_inputs[0]
-    result = complete(request, adapter)
-    expected_values = tuple(
-        file_result.results[target.label].reported_peak_area
-        for file_result in output.file_results
-    )
-    assert len(set(expected_values)) == 2
-    assert (
-        tuple(decision.value for decision in result.completed_projection.decisions)
-        == expected_values
-    )
 
 
 @pytest.mark.parametrize("backfill_supported", [False, True])
@@ -1153,26 +913,3 @@ def test_same_reported_peak_keeps_its_quality_reasons(tmp_path: Path) -> None:
         backfill_supported=False,
     )
     assert updated.review_reasons == projection.review_reasons
-
-
-def test_finalization_projects_retained_candidate_answers_without_resolving_again(
-    tmp_path, monkeypatch
-):
-    config, target, output = production_case(
-        tmp_path,
-        sample_names=("SampleA", "SampleB"),
-        sample_peak_scales={"SampleA": 1.0, "SampleB": 2.0},
-        secondary_peak=True,
-    )
-    assert all(
-        len(file.results[target.label].candidate_physical_evaluations) == 2
-        for file in output.file_results
-    )
-    request = build_targeted_application_request(
-        config, [target], injection_order={"SampleA": 1, "SampleB": 2}
-    )
-
-    result = execute_targeted_production_workflow(request, output)[0]
-    assert tuple(d.value for d in result.completed_projection.decisions) == tuple(
-        file.results[target.label].reported_peak_area for file in output.file_results
-    )

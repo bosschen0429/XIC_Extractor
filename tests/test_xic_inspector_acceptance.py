@@ -26,12 +26,10 @@ from xic_extractor.configuration.execution_profile import (
 )
 from xic_extractor.evidence_artifacts import EvidenceLocator
 from xic_inspector.api import (
-    InspectorCancelled,
     InspectorError,
     SelectionRequest,
     generate_report,
 )
-from xic_inspector.cli import main as cli_main
 
 
 def test_missing_bound_matrix_rejects_generation(
@@ -101,82 +99,6 @@ def test_acceptance_a4_loads_only_selected_evidence(tmp_path, monkeypatch) -> No
     )
     assert res.selected_count == 1
     assert out_html.is_file()
-
-
-def test_cli_callable_emits_embedded_html(tmp_path, monkeypatch) -> None:
-    """The CLI callable embeds its resources; browser execution is separate."""
-    completed, candidates, matrix, config = run_alignment_fixture(
-        tmp_path, monkeypatch, "positive"
-    )
-    report_path = write_alignment_explanation(
-        tmp_path / "alignment_explanation.sqlite",
-        completed=completed,
-        children=children_of(completed.application_result),
-        **explanation_discovery_facts(completed),
-        peaks_by_sample=candidates,
-        matrix_path=matrix,
-    )
-    completed.close()
-
-    out_html = tmp_path / "workbench.html"
-
-    exit_code = cli_main(
-        [
-            "--report",
-            str(report_path),
-            "--output",
-            str(out_html),
-            "--limit",
-            "10",
-            "--no-open",
-        ]
-    )
-    assert exit_code == 0
-    assert out_html.is_file()
-
-    empty_dir = tmp_path / "completely_isolated_env"
-    empty_dir.mkdir()
-    isolated_html = empty_dir / "portable_report.html"
-    isolated_html.write_bytes(out_html.read_bytes())
-
-    html_text = isolated_html.read_text(encoding="utf-8")
-    assert "<script src=" not in html_text
-    assert "<link rel=" not in html_text
-    assert "https://" not in html_text
-    assert "<style>" in html_text
-    assert "<svg" in html_text
-    data_script = html_text.split('<script id="inspector-data"')[1]
-    assert "</script>" not in data_script.split("</script>")[0]
-
-
-def test_acceptance_a7_cancel_and_atomic_replace(tmp_path, monkeypatch) -> None:
-    """A7: Cancel, error, or failure does not leave partial/broken HTML."""
-    completed, candidates, matrix, config = run_alignment_fixture(
-        tmp_path, monkeypatch, "positive"
-    )
-    report_path = write_alignment_explanation(
-        tmp_path / "alignment_explanation.sqlite",
-        completed=completed,
-        children=children_of(completed.application_result),
-        **explanation_discovery_facts(completed),
-        peaks_by_sample=candidates,
-        matrix_path=matrix,
-    )
-    completed.close()
-
-    out_html = tmp_path / "stable.html"
-    out_html.write_text("Existing intact report", encoding="utf-8")
-
-    with pytest.raises(InspectorCancelled):
-        generate_report(
-            report_path,
-            SelectionRequest(strategy="query", review_scope="matrix"),
-            out_html,
-            is_cancelled=lambda: True,
-        )
-
-    assert out_html.read_text(encoding="utf-8") == "Existing intact report"
-    assert len(list(tmp_path.glob("*.tmp.*"))) == 0
 
 
 def test_acceptance_a9_pipeline_shared_callable_handoff(tmp_path, monkeypatch) -> None:

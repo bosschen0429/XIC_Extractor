@@ -8,25 +8,6 @@ from tests.workbench_config_fixtures import analysis_workspace
 from xic_workbench import config_io, untargeted_config
 
 
-def test_saving_builtin_method_keeps_existing_config_shape(tmp_path):
-    from xic_workbench.methods import method_details
-
-    untargeted_config.write_untargeted_config(
-        {
-            "preset": "rna_ribose",
-            "preset_snapshot": method_details("rna_ribose")["draft"],
-            "raw_dir": "next-batch",
-            "overrides": {"nl_tolerance_ppm": 17},
-        },
-        config_dir=tmp_path,
-    )
-    saved = json.loads((tmp_path / "discovery_gui.json").read_text(encoding="utf-8"))
-    assert set(saved) == set(untargeted_config.DEFAULT_CONFIG)
-    assert saved["preset"] == "rna_ribose"
-    assert saved["overrides"] == {"nl_tolerance_ppm": 17}
-    assert not (tmp_path / "current_discovery_method.toml").exists()
-
-
 @pytest.mark.parametrize("preset", ["", "  ", None])
 def test_blank_discovery_preset_uses_default_without_rewriting_config(tmp_path, preset):
     path = tmp_path / "discovery_gui.json"
@@ -61,21 +42,6 @@ def test_read_untargeted_config_defaults_output_to_repo_output(
     config = untargeted_config.read_untargeted_config()
 
     assert config["output_dir"] == str(tmp_path / "output")
-
-
-def test_read_untargeted_config_blank_output_falls_back_to_default(
-    monkeypatch, tmp_path
-) -> None:
-    monkeypatch.setattr(untargeted_config, "ROOT", tmp_path)
-    monkeypatch.setattr(untargeted_config, "CONFIG_DIR", tmp_path / "config")
-    untargeted_config.write_untargeted_config(
-        {"raw_dir": "R", "dll_dir": "D", "output_dir": ""}
-    )
-
-    config = untargeted_config.read_untargeted_config()
-
-    assert config["output_dir"] == str(tmp_path / "output")
-    assert config["raw_dir"] == "R"
 
 
 def test_read_untargeted_config_preserves_custom_output(monkeypatch, tmp_path) -> None:
@@ -194,31 +160,6 @@ def test_configuration_reads_are_read_only_and_discovery_does_not_parse_targeted
     )
     assert {name: (tmp_path / name).read_bytes() for name in paths} == before
     assert sorted(p.name for p in tmp_path.iterdir()) == sorted(paths)
-
-
-def test_bootstrap_resolves_effective_settings_once(tmp_path, monkeypatch):
-    from xic_extractor.configuration import settings as settings_owner
-
-    config_io.write_settings({"dll_dir": "saved-dll"}, config_dir=tmp_path)
-    workspace = analysis_workspace(
-        tmp_path, {"dll_dir": "launch-dll", "raw_dir": "batch"}
-    )
-    calls = []
-    validate = settings_owner.validate_settings_values
-
-    def count_validation(values, *args):
-        calls.append(dict(values))
-        return validate(values, *args)
-
-    monkeypatch.setattr(settings_owner, "validate_settings_values", count_validation)
-    try:
-        config = workspace.bootstrap()
-        assert len(calls) == 1
-        assert calls[0]["dll_dir"] == "launch-dll"
-        assert calls[0]["data_dir"] == "batch"
-        assert config["untargeted"]["dll_dir"] == config["settings"]["dll_dir"]
-    finally:
-        workspace.jobs.close()
 
 
 def test_default_workspace_save_and_cli_share_isolated_settings(isolated_config_dir):

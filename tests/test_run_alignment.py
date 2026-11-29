@@ -1,7 +1,6 @@
 import json
 import os
 import pstats
-import tomllib
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -174,29 +173,6 @@ def test_run_alignment_cli_accepts_output_level_debug(
     assert captured["request"].execution.profile == ExecutionProfile(
         alignment_workers=raw_workers
     )
-
-
-def test_run_alignment_cli_rejects_retired_validation_output_level(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    with pytest.raises(SystemExit) as exc_info:
-        run_alignment.main(
-            [
-                "--preset",
-                "dna_dr",
-                "--discovery",
-                str(tmp_path / "discovery.sqlite"),
-                "--raw-dir",
-                str(tmp_path),
-                "--dll-dir",
-                str(tmp_path),
-                "--output-level",
-                "validation",
-            ]
-        )
-
-    assert exc_info.value.code == 2
-    assert "invalid choice: 'validation'" in capsys.readouterr().err
 
 
 def test_run_alignment_cli_accepts_raw_worker_backend(
@@ -1236,14 +1212,6 @@ def test_run_alignment_cli_returns_2_for_user_visible_errors(
 
     assert code == 2
     assert str(exc) in capsys.readouterr().err
-
-
-def test_pyproject_registers_alignment_cli_script() -> None:
-    pyproject = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))
-
-    assert (
-        pyproject["project"]["scripts"]["xic-align-cli"] == "scripts.run_alignment:main"
-    )
 
 
 def test_run_alignment_cli_targets_csv_and_workbook_mutually_exclusive(

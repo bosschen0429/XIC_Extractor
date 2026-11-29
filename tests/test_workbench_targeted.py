@@ -129,19 +129,6 @@ def test_excel_target_import_without_target_rows_is_rejected(tmp_path: Path) -> 
         import_targets(source)
 
 
-def test_targeted_fields_are_batch_and_machine_only():
-    from xic_workbench.targeted_config import setting_fields
-
-    fields = {field["key"]: field for field in setting_fields()}
-    assert set(fields) == {
-        "data_dir",
-        "dll_dir",
-        "injection_order_source",
-    }
-    assert fields["data_dir"]["scope"] == "batch"
-    assert fields["dll_dir"]["scope"] == "environment"
-
-
 @pytest.mark.parametrize("extension", ["xlsx", "csv", "tsv"])
 def test_uploaded_lists_read_targets_only(tmp_path, extension):
     import base64

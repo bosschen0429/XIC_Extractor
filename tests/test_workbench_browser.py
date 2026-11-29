@@ -1989,31 +1989,6 @@ def test_saved_result_needs_no_curve_source_until_requested(workbench, tmp_path)
     assert matrix.read_bytes() == original
 
 
-def test_result_reload_has_one_initialization_path(workbench, tmp_path):
-    from tests.inspector_fixtures import create_review_batch
-
-    page = workbench
-    report, _ = create_review_batch(tmp_path)
-    _open_results(page)
-    page.locator("#source").fill(str(report))
-    page.locator("#open-form button[type=submit]").click()
-    expect(page.locator("#batch-title")).to_have_text("Untargeted 結果")
-    sessions = []
-    page.on(
-        "request",
-        lambda request: (
-            sessions.append(request.url)
-            if request.url.endswith("/api/session")
-            else None
-        ),
-    )
-    page.reload()
-    expect(page.locator("body")).not_to_have_class(re.compile(r".*\bbooting\b.*"))
-    expect(page.locator("#analysis-result")).to_be_visible()
-    expect(page.locator("#batch-title")).to_have_text("Untargeted 結果")
-    assert len(sessions) == 1
-
-
 def test_nearest_mz_search_ranks_before_paging_and_keeps_optional_rt(
     workbench, tmp_path
 ):

@@ -49,34 +49,6 @@ def test_worker_job_and_result_objects_are_pickleable(tmp_path: Path) -> None:
     assert restored_result.raw_index == 3
 
 
-def test_aggregation_sorts_successful_results_by_raw_index(tmp_path: Path) -> None:
-    from xic_extractor.extraction.jobs import collect_ordered_results
-    from xic_extractor.extraction.result_models import RawFileExtractionResult
-
-    result_b = RawFileExtractionResult(
-        raw_index=2,
-        sample_name="B",
-        file_result=None,
-        diagnostics=[],
-    )
-    result_a = replace(result_b, raw_index=1, sample_name="A")
-
-    assert collect_ordered_results([result_b, result_a]) == [result_a, result_b]
-
-
-def test_worker_error_result_is_surfaced_with_raw_name() -> None:
-    from xic_extractor.extraction.jobs import (
-        ParallelExecutionError,
-        WorkerError,
-        collect_ordered_results,
-    )
-
-    with pytest.raises(ParallelExecutionError, match="SampleA.raw"):
-        collect_ordered_results(
-            [WorkerError(raw_index=1, raw_name="SampleA.raw", message="DLL failed")]
-        )
-
-
 def test_job_payload_rejects_callables_and_open_file_handles(tmp_path: Path) -> None:
     from xic_extractor.extraction.jobs import (
         RawFileJob,

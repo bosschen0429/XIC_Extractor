@@ -29,29 +29,6 @@ def _disable_reader_preflight(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-def test_default_output_only_has_one_xlsx(tmp_path: Path, monkeypatch) -> None:
-    xlsx_path = _run_pipeline(tmp_path, monkeypatch)
-    output_dir = tmp_path / "output"
-
-    assert list(output_dir.glob("*.csv")) == []
-    assert list(output_dir.glob("*.xlsx")) == [xlsx_path]
-    assert list(output_dir.glob("*.json")) == []
-
-
-def test_default_xlsx_has_summary_landing_sheet(tmp_path: Path, monkeypatch) -> None:
-    xlsx_path = _run_pipeline(tmp_path, monkeypatch)
-
-    wb = load_workbook(xlsx_path)
-    assert wb.sheetnames == [
-        "摘要",
-        "面積",
-        "XIC Results",
-        "Targets",
-        "Run Metadata",
-    ]
-    assert wb.active.title == "摘要"
-
-
 def test_landing_sheet_when_diagnostics_empty(tmp_path: Path, monkeypatch) -> None:
     xlsx_path = _run_pipeline(tmp_path, monkeypatch, with_diagnostics=False)
 

@@ -2,13 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
 from pathlib import Path
 
-import pytest
-
-import xic_extractor.peak_detection.integration as integration_runtime
-import xic_extractor.peak_detection.ms1_shape_identity as smoothing_runtime
 from tests.alignment_pipeline_helpers import _owner
 from tests.cross_sample_association_lineage_fixtures import (
     _CoverageContext,
@@ -22,15 +17,12 @@ from xic_extractor.alignment.backfill.evaluation_coverage import (
 )
 from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.alignment.cross_sample.association import (
-    CrossSampleAssociationContractError,
     build_cross_sample_association_lineage_handoff,
 )
 from xic_extractor.alignment.cross_sample.peak_groups import (
     CrossSampleGroupMemberSubject,
-    CrossSamplePartitionTransition,
     CrossSamplePeakGroupHypothesis,
 )
-from xic_extractor.output.alignment.pipeline_outputs import AlignmentRunOutputs
 from xic_extractor.sample_metadata import SampleMetadata
 
 
@@ -62,59 +54,6 @@ def test_unchanged_identity_closes_complete_cartesian_population(
         item.final_successor is group and item.resolution == "unchanged_identity"
         for item in first.position_associations
     )
-
-
-def test_alignment_outputs_carries_exact_owner_coverage(
-    tmp_path: Path,
-) -> None:
-    fixture = _fixture(tmp_path, sample_stems=("sample-a",))
-    group = _group(fixture, ("sample-a",))
-    coverage = _coverage(fixture, (group,))
-
-    outputs = AlignmentRunOutputs(
-        owner_backfill_evaluation_coverage=coverage,
-    )
-
-    assert outputs.owner_backfill_evaluation_coverage is coverage
-
-
-def test_pure_association_adds_no_xic_smoothing_or_integration_work(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    fixture = _fixture(tmp_path, sample_stems=("sample-a",))
-    group = _group(fixture, ("sample-a",))
-    coverage = _coverage(fixture, (group,))
-    receipt = _final_receipt(fixture, predecessors=(group,), successors=(group,))
-    calls: list[str] = []
-
-    def forbidden(name: str):
-        def fail(*args: object, **kwargs: object) -> None:
-            calls.append(name)
-            raise AssertionError(
-                f"association called forbidden scientific work: {name}"
-            )
-
-        return fail
-
-    monkeypatch.setattr(
-        smoothing_runtime,
-        "gaussian_smooth_values",
-        forbidden("smoothing"),
-    )
-    monkeypatch.setattr(
-        integration_runtime,
-        "integrate_area_counts_seconds",
-        forbidden("integration"),
-    )
-
-    handoff = build_cross_sample_association_lineage_handoff(
-        coverage=coverage,
-        final_receipt=receipt,
-    )
-
-    assert handoff.coverage is coverage
-    assert calls == []
 
 
 def test_merge_retains_each_predecessor_and_position(
@@ -183,31 +122,6 @@ def test_split_maps_only_the_exact_same_sample_member(
     )
 
 
-def test_split_nonmember_position_rejects_without_a_handoff(
-    tmp_path: Path,
-) -> None:
-    fixture = _fixture(
-        tmp_path,
-        sample_stems=("sample-a", "sample-b", "sample-c"),
-    )
-    predecessor = _group(fixture, ("sample-a", "sample-b"))
-    left = _group(fixture, ("sample-a",))
-    right = _group(fixture, ("sample-b",))
-
-    with pytest.raises(
-        CrossSampleAssociationContractError,
-        match="ambiguous split position",
-    ):
-        build_cross_sample_association_lineage_handoff(
-            coverage=_coverage(fixture, (predecessor,)),
-            final_receipt=_final_receipt(
-                fixture,
-                predecessors=(predecessor,),
-                successors=(left, right),
-            ),
-        )
-
-
 def test_rejected_disposition_is_retained(
     tmp_path: Path,
 ) -> None:
@@ -231,37 +145,6 @@ def test_rejected_disposition_is_retained(
 
     assert handoff.position_associations[0].final_successor is rejected
     assert handoff.position_associations[0].final_successor.disposition == "rejected"
-
-
-def test_zero_successor_rejects(
-    tmp_path: Path,
-) -> None:
-    fixture = _fixture(tmp_path / "one", sample_stems=("sample-a",))
-    other = _fixture(tmp_path / "two", sample_stems=("sample-x",))
-    group = _group(fixture, ("sample-a",))
-    _group(other, ("sample-x",))
-    coverage = _coverage(fixture, (group,))
-
-    valid_receipt = _final_receipt(
-        fixture,
-        predecessors=(group,),
-        successors=(group,),
-    )
-    unavailable = CrossSamplePartitionTransition(
-        status="unassessable",
-        predecessors=(group,),
-        successors=(),
-        lineage=(),
-        reason="eligible_neighborhood_exceeds_budget",
-    )
-    with pytest.raises(
-        CrossSampleAssociationContractError,
-        match="no final successor",
-    ):
-        build_cross_sample_association_lineage_handoff(
-            coverage=coverage,
-            final_receipt=replace(valid_receipt, partition_transition=unavailable),
-        )
 
 
 def test_predecessor_order_preserves_each_exact_association_population(

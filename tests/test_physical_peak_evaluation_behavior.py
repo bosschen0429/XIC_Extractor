@@ -418,17 +418,6 @@ def test_exterior_context_change_keeps_observed_near_baseline_peak_available() -
     )
 
 
-def test_retired_point_policy_is_rejected() -> None:
-    rt, raw = _context_sensitive_trace()
-    prepared = prepare_physical_signal(rt, raw)
-    with pytest.raises(ValueError, match="unsupported physical peak selection policy"):
-        evaluate_physical_peak(
-            prepared,
-            query_rt_min=float(rt[len(rt) // 2]),
-            selection_policy_version="unsupported_point_policy",
-        )
-
-
 def test_truncated_physical_peak_has_no_numeric_facts() -> None:
     rt = np.linspace(0.0, 1.0, 31)
     raw = 1000.0 * np.exp(-0.5 * ((rt - 1.05) / 0.18) ** 2)

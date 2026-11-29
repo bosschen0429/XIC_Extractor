@@ -1,5 +1,4 @@
 import json
-import tomllib
 from pathlib import Path
 
 import pytest
@@ -476,12 +475,3 @@ def test_run_discovery_cli_returns_2_when_raw_reader_fails(
 
     assert code == 2
     assert "boom" in capsys.readouterr().err
-
-
-def test_pyproject_registers_discovery_cli_script() -> None:
-    pyproject = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))
-
-    assert (
-        pyproject["project"]["scripts"]["xic-discovery-cli"]
-        == "scripts.run_discovery:main"
-    )

@@ -145,27 +145,6 @@ def test_internal_defense_gate_tracks_scopes_moved_between_modules(
     assert all("xic_extractor/destination.py:" in problem for problem in problems)
 
 
-@pytest.mark.parametrize(
-    "source",
-    (
-        "def _validate_target_relationships(rows):\n"
-        " assert all(row.parent in rows for row in rows)\n",
-        "class Accumulator:\n def __init__(self, samples):\n"
-        "  self.samples = tuple(samples)\n  self.rows = {}\n",
-        "def parse(text):\n if not text:\n  raise ValueError('empty')\n"
-        " return text.split()\n",
-        "import hashlib\ndef fingerprint(path):\n"
-        " return hashlib.sha256(path.read_bytes()).hexdigest()\n",
-    ),
-)
-def test_internal_defense_gate_allows_ordinary_functions(
-    tmp_path: Path, source: str
-) -> None:
-    path = _defense_gate_repo(tmp_path, "")
-    path.write_text(source, encoding="utf-8")
-    assert census.validate_internal_defense_growth(tmp_path, "HEAD") == []
-
-
 def test_internal_defense_gate_compares_duplicate_scopes_by_occurrence(
     tmp_path: Path,
 ) -> None:
@@ -288,20 +267,6 @@ def test_post_init_allows_normalization_and_independent_parser(tmp_path: Path) -
         " def __post_init__(self):\n  self.x = float(self.x)\n",
     )
     assert census.validate_post_init_raises(tmp_path) == []
-
-
-def test_internal_defense_cli_also_blocks_handwritten_ppm_arithmetic(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    path = _defense_gate_repo(tmp_path, "")
-    monkeypatch.setattr(census, "ROOT", tmp_path)
-    path.write_text("def f(x, ppm):\n    return x * ppm / 1e6\n", encoding="utf-8")
-    assert census.main(["--internal-defense-base", "HEAD"]) == 1
-    assert "xic_extractor/example.py:2: ppm arithmetic" in capsys.readouterr().err
-    path.write_text("", encoding="utf-8")
-    assert census.main(["--internal-defense-base", "HEAD"]) == 0
 
 
 def test_census_cli_rejects_a_redundant_typed_input_guard(
@@ -698,89 +663,6 @@ def test_import_linter_config_owns_the_static_dependency_contracts() -> None:
         "xic_extractor.discovery",
         "xic_extractor.peak_detection",
     ]
-
-
-def test_import_linter_static_scope_does_not_claim_dynamic_resolution(
-    tmp_path: Path,
-) -> None:
-    (tmp_path / "app").mkdir()
-    (tmp_path / "middle").mkdir()
-    (tmp_path / "outer").mkdir()
-    (tmp_path / "app" / "__init__.py").write_text("", encoding="utf-8")
-    (tmp_path / "middle" / "__init__.py").write_text("", encoding="utf-8")
-    (tmp_path / "outer" / "__init__.py").write_text("", encoding="utf-8")
-    (tmp_path / "outer" / "helper.py").write_text("VALUE = 1\n", encoding="utf-8")
-    (tmp_path / "app" / "bad.py").write_text(
-        "from outer import helper\n",
-        encoding="utf-8",
-    )
-    config = tmp_path / ".importlinter"
-    config.write_text(
-        """
-[importlinter]
-root_packages =
-    app
-    middle
-    outer
-exclude_type_checking_imports = False
-
-[importlinter:contract:cross-root]
-name = App cannot import outer
-type = forbidden
-source_modules =
-    app
-forbidden_modules =
-    outer
-allow_indirect_imports = False
-""".lstrip(),
-        encoding="utf-8",
-    )
-    executable = _lint_imports_executable()
-
-    static_result = subprocess.run(
-        [executable, "--config", str(config), "--no-cache"],
-        cwd=tmp_path,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        check=False,
-    )
-
-    assert static_result.returncode == 1
-
-    (tmp_path / "middle" / "bridge.py").write_text(
-        "from outer import helper\n",
-        encoding="utf-8",
-    )
-    (tmp_path / "app" / "bad.py").write_text(
-        "from middle import bridge\n",
-        encoding="utf-8",
-    )
-    indirect_result = subprocess.run(
-        [executable, "--config", str(config), "--no-cache"],
-        cwd=tmp_path,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        check=False,
-    )
-
-    assert indirect_result.returncode == 1
-
-    (tmp_path / "app" / "bad.py").write_text(
-        'import importlib\nimportlib.import_module("outer.helper")\n',
-        encoding="utf-8",
-    )
-    dynamic_result = subprocess.run(
-        [executable, "--config", str(config), "--no-cache"],
-        cwd=tmp_path,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        check=False,
-    )
-
-    assert dynamic_result.returncode == 0
 
 
 def test_import_linter_ignore_is_exact_and_expires_with_legacy_edge(

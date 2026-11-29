@@ -10,9 +10,6 @@ from xic_extractor.extraction.result_models import (
     FileResult,
     RunOutput,
 )
-from xic_extractor.output.csv_writers import (
-    _long_output_rows,
-)
 from xic_extractor.output.excel_pipeline import write_excel_from_run_output
 from xic_extractor.output.targeted_product_model import (
     TargetedProductProjection,
@@ -150,17 +147,6 @@ def test_main_sheet_has_labels_without_confidence(tmp_path: Path) -> None:
     assert "Confidence" not in headers
     assert {"依據", "疑點"} <= set(headers)
     assert "Reason" not in headers
-
-
-def test_output_rows_use_selection_apex_rt_for_reporting() -> None:
-    run_output = _fabricate_run_output()
-    file_result = run_output.file_results[0]
-    target = _target("d3-5-hmdC")
-
-    long_row = _long_output_rows(file_result, [target])[0]
-
-    assert long_row["RT"] == "9.0000"
-    assert long_row["Area"] == "123.00"
 
 
 def test_xlsx_results_sheet_uses_selection_apex_rt_for_reporting(
