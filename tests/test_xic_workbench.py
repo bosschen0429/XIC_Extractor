@@ -370,7 +370,7 @@ def test_review_follows_the_latest_curation_unless_one_is_opened(tmp_path):
         assert page["result_artifact"]["path"] == str(newer / "analysis_matrix.tsv")
         assert counts(page) == (2, 0, 1, 1, 1)
         assert [i["group_id"] for i in page["items"]] == ["a-complete", "b-missing"]
-        assert removed(workspace) == [("z-priority", "b-missing 的 13C 同位素")]
+        assert removed(workspace) == [("z-priority", "13C 同位素")]
 
         page = workspace.open(str(older))
         assert page["source"] == str(report)
@@ -454,7 +454,7 @@ def test_review_follows_the_preview_of_an_unpublished_curation(tmp_path):
             {"review_scope": "curation_removed", "curation_cause": "isotope"}
         )
         assert [(i["group_id"], i["curation_reason"]) for i in page["items"]] == [
-            ("b-missing", "a-complete 的 13C 同位素")
+            ("b-missing", "13C 同位素")
         ]
         assert page["overview"]["curation_removed_count"] == 2
         assert [(c["key"], c["count"]) for c in page["curation_causes"]] == [

@@ -438,6 +438,7 @@ def test_curve_review_shows_raw_rt_trajectory_beside_the_centered_overlay(
     expect(root.get_by_role("button", name="聚焦 B", exact=True)).to_have_attribute(
         "aria-pressed", "true"
     )
+    assert listed.evaluate_all(order)[0] == "B"
     page.mouse.move(0, 0)
     opacity = (
         _control(root, "svg-raw")
@@ -1108,7 +1109,7 @@ def test_targeted_hosts_share_saved_values_but_only_workbench_can_request_xic(
         assert online_rows.nth(index).locator("td").all_text_contents()[:-1] == saved
     expect(online_rows.nth(0).locator("td").nth(2)).to_have_text("ND")
     expect(online_rows.nth(2).locator("td").nth(2)).to_have_text("5.55E+01")
-    expect(online_rows.nth(2).locator("td").nth(4)).to_have_text("9.2")
+    expect(online_rows.nth(2).locator("td").nth(4)).to_contain_text("1.00E+03")
     expect(offline.locator(".tgt-xic")).to_have_count(0)
     online.get_by_role("button", name="看 S3 的 Analyte XIC", exact=True).click()
     assert page.evaluate("window.requests") == [
@@ -1479,7 +1480,7 @@ def test_targeted_rows_keep_rare_detection_and_labels_in_place(review_page, tmp_
     rows = review.locator(".tgt-table tbody tr")
     expect(rows.nth(2).locator(".tgt-sample")).to_have_text("S3")
     expect(rows.nth(2).locator(".tgt-badge")).to_have_text("與多數不同")
-    expect(rows.nth(2).locator(".tgt-istd").first).to_have_text("9.2")
+    expect(rows.nth(2).locator(".tgt-istd").first).to_contain_text("1.00E+03")
     rows.nth(2).locator(".tgt-sample").click()
     detail = review.locator(".tgt-table tbody tr:nth-child(4)")
     expect(detail).to_have_class("tgt-detail-row")

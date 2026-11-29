@@ -286,7 +286,7 @@
       const head = element('tr');
       const paired = Object.keys(istdRecords).length > 0;
       const canLoadCurves = Boolean(onRequestCurves);
-      const titles = ['樣本', 'RT (min)', '面積', '結果', ...(paired ? ['ISTD RT (min)', 'ISTD 面積'] : []), '依據', '疑點', ...(canLoadCurves ? ['操作'] : [])];
+      const titles = ['樣本', 'RT (min)', '面積', '結果', ...(paired ? ['ISTD 面積'] : []), '依據', '疑點', ...(canLoadCurves ? ['操作'] : [])];
       for (const title of titles) head.append(element('th', title, title === '操作' ? 'tgt-action' : ''));
       const thead = element('thead');thead.append(head);
       const body = element('tbody');
@@ -326,7 +326,7 @@
           const istd = istdRecords[record.SampleName];
           const istdArea = element('td', istd ? scientific(istd.Area) : '—', 'tgt-number tgt-istd');
           if (istd && counted(istd['Counted Detection']) !== '已計入') istdArea.append(element('span', 'ISTD 未計入', 'tgt-badge'));
-          row.append(element('td', istd ? value(istd.RT) : '—', 'tgt-number tgt-istd'), istdArea);
+          row.append(istdArea);
         }
         row.append(labelCell(record['依據'] || '—'), labelCell(record['疑點'] || ''));
         if (canLoadCurves) {
@@ -783,6 +783,7 @@
     state.visible=new Set(rows.filter(row=>row.plotted).map(row=>row.id));
     curveUi.model={item,rows,groups:[...groups].map(([name,rows])=>({name,rows:[...rows.filter(row=>row.available),...rows.filter(row=>!row.available)],plotted:rows.filter(row=>row.plotted)}))};
     curveUi.pinned=null;curveUi.hover=null;
+    curveUi.lifted=null;
     return curveUi.model;
   }
   function curveSampleTable(model){
@@ -793,7 +794,9 @@
     const sortButton=(key,text)=>`<button type="button" class="curve-sort" data-curve-sort="${key}" aria-pressed="${curveUi.sort===key}">${text}</button>`;
     const labels=first=>`<tr${first?'':' aria-hidden="true"'}><th>${first?'<input type="checkbox" data-curve-all aria-label="在圖中顯示全部樣本">':''}</th><th>${first?sortButton('order','樣本'):'樣本'}</th><th class="num">${first?sortButton('area','Area'):'Area'}</th></tr>`;
     const area=row=>finite(row.result.quantitative_value)?row.result.quantitative_value:-Infinity;
-    const ordered=rows=>curveUi.sort==='area'?[...rows].sort((a,b)=>area(b)-area(a)):[...rows].sort((a,b)=>(finite(a.order)?a.order:Infinity)-(finite(b.order)?b.order:Infinity));
+    const lifted=curveUi.lifted&&curveUi.lifted===curveUi.pinned?curveUi.lifted:null;
+    const sorted=rows=>curveUi.sort==='area'?[...rows].sort((a,b)=>area(b)-area(a)):[...rows].sort((a,b)=>(finite(a.order)?a.order:Infinity)-(finite(b.order)?b.order:Infinity));
+    const ordered=rows=>sorted(rows).sort((a,b)=>(b.id===lifted)-(a.id===lifted));
     const body=shown.map(({group,rows})=>{
       const open=!curveUi.collapsed.has(group.name);
       const heading=grouped?`<tr class="curve-group-row"><th colspan="3"><button type="button" class="curve-collapse" data-curve-collapse="${esc(group.name)}" aria-expanded="${open}" aria-label="${open?'收合':'展開'} ${esc(group.name)} 組別"><span class="curve-chevron" aria-hidden="true">›</span><span class="curve-group-name">${esc(group.name)}</span><span class="curve-group-count" data-curve-count="${esc(group.name)}"></span></button></th></tr>`:'';
@@ -999,7 +1002,7 @@
       collapse.closest('.curve-sample-group').toggleAttribute('data-collapsed',!open);return true;
     }
     if(event.target.closest('[data-curve-clear]')){
-      curveUi.pinned=null;hideCurveTooltip();return true;
+      curveUi.pinned=null;hideCurveTooltip();revealPinnedRow();return true;
     }
     const focus=event.target.closest('[data-curve-focus]');
     if(focus){
@@ -1012,16 +1015,22 @@
     const point=event.target.closest('[data-trajectory-sample]')&&nearestTrajectoryPoint(event);
     if(point){
       const id=point.dataset.trajectorySample;
-      if(curveUi.model.rows.find(row=>row.id===id)?.plotted){curveUi.pinned=curveUi.pinned===id?null:id;applyCurveEmphasis();}
+      if(curveUi.model.rows.find(row=>row.id===id)?.plotted){curveUi.pinned=curveUi.pinned===id?null:id;applyCurveEmphasis();revealPinnedRow();}
       return true;
     }
     const svg=event.target.closest('svg[data-curve-chart]');
     if(svg){
       const nearest=nearestCurve(svg,event);
-      if(nearest){curveUi.pinned=curveUi.pinned===nearest.line.dataset.sampleId?null:nearest.line.dataset.sampleId;applyCurveEmphasis();}
+      if(nearest){curveUi.pinned=curveUi.pinned===nearest.line.dataset.sampleId?null:nearest.line.dataset.sampleId;applyCurveEmphasis();revealPinnedRow();}
       return true;
     }
     return false;
+  }
+  function revealPinnedRow(){
+    if(!curveUi.pinned&&!curveUi.lifted)return;
+    curveUi.lifted=curveUi.pinned;
+    setHTML($('curve-sample-list'),curveSampleTable(curveUi.model));syncCurveSelection();
+    if(curveUi.lifted)root.querySelector(`.curve-sample-row[data-sample-id="${CSS.escape(curveUi.lifted)}"]`)?.scrollIntoView({block:'nearest'});
   }
   function nearestTrajectoryPoint(event){
     let nearest=null,distance=Infinity;

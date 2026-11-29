@@ -10,7 +10,7 @@ from collections.abc import Callable, Generator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from xic_extractor.alignment_explanation.errors import ExplanationError
+from xic_extractor.alignment_explanation.errors import ExplanationError, RawFolderError
 from xic_extractor.analysis_set import discover_raw_files
 from xic_extractor.configuration.mass_recalibration import (
     MassRecalibration,
@@ -91,7 +91,7 @@ def acquire_review_xics(
     try:
         raw_paths = discover_raw_files(raw_dir)
     except ValueError as exc:
-        raise ExplanationError(str(exc)) from exc
+        raise RawFolderError(str(exc)) from exc
     for path in raw_paths:
         if path.stem.casefold() in paths_by_stem:
             paths_by_stem[path.stem.casefold()].append(path)
@@ -99,11 +99,11 @@ def acquire_review_xics(
     for sample in sample_ids:
         matches = paths_by_stem[sample.casefold()]
         if not matches:
-            raise ExplanationError(
+            raise RawFolderError(
                 f"找不到所選樣本的 RAW：{sample}（搜尋根目錄：{raw_dir}）"
             )
         if len(matches) > 1:
-            raise ExplanationError(
+            raise RawFolderError(
                 f"樣本 {sample} 對應多個 RAW，請選擇唯一對應的資料夾："
                 + "、".join(str(path) for path in matches)
             )

@@ -629,9 +629,10 @@ def test_published_curation_reads_the_export_and_says_why_each_row_left(tmp_path
     }
 
 
-def test_same_compound_reasons_name_the_representative_and_source_rows(tmp_path):
+def test_same_compound_reasons_name_the_relation_and_the_kept_row(tmp_path):
     from tests.matrix_curation_fixtures import published_curation
     from xic_extractor.matrix_curation.published import (
+        KeptFeature,
         Removal,
         read_published_curation,
     )
@@ -651,7 +652,7 @@ def test_same_compound_reasons_name_the_representative_and_source_rows(tmp_path)
         tmp_path / "curated",
         tmp_path,
         [
-            {"feature_id": "F1", "decision": "keep"},
+            {"feature_id": "F1", "Mz": "250.1234", "decision": "keep"},
             removed("F2", "derived_through_group", "F1", "13C_M+1|[M+Na]+", "F4;F56"),
             removed(
                 "F3",
@@ -674,12 +675,10 @@ def test_same_compound_reasons_name_the_representative_and_source_rows(tmp_path)
     )
 
     assert read_published_curation(folder).removed == {
-        "F2": Removal("F1 的 13C 同位素、[M+Na]+（來自 F4、F56）", "several"),
-        "F3": Removal(
-            "[M+Mg+HCOO]+、[M+Na]+，代表特徵未定（來自 F20、F181）", "several"
-        ),
-        "F5": Removal("F72 的 [3M-H+Mg]+（來自 F822）", "multimer"),
-        "F6": Removal("[M+Na]+，沒有保留的 [M+H]+（來自 F181、F225）", "cation_adduct"),
+        "F2": Removal("13C 同位素、[M+Na]+", "several", KeptFeature("F1", 250.1234)),
+        "F3": Removal("[M+Mg+HCOO]+、[M+Na]+，代表特徵未定", "several"),
+        "F5": Removal("[3M-H+Mg]+", "multimer", KeptFeature("F72", None)),
+        "F6": Removal("[M+Na]+，沒有保留的 [M+H]+", "cation_adduct"),
     }
 
 

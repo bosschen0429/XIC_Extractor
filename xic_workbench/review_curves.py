@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from xic_extractor.acquisition.review_xics import ReviewAcquisitionCancelled
-from xic_extractor.alignment_explanation.errors import ExplanationError
+from xic_extractor.alignment_explanation.errors import ExplanationError, RawFolderError
 from xic_extractor.alignment_explanation.reader import (
     ReviewCurveLocation,
     ReviewCurves,
@@ -245,7 +245,7 @@ def _raw_traces(
         _check_cancel(is_cancelled)
         raw_path = raw_dir / f"{stem}.raw"
         if not raw_path.is_file():
-            raise ExplanationError(f"RAW 資料夾裡找不到 {stem}.raw")
+            raise RawFolderError(f"RAW 資料夾裡找不到 {stem}.raw")
         saved = settings.mass_results.get(stem)
         with open_raw(
             raw_path,

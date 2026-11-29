@@ -2954,6 +2954,19 @@ def test_missing_curve_recovers_to_cached_sample_feedback(cached_paired_curves):
     assert len(reads) == 4 and len(posts) == 3
 
 
+def test_a_raw_the_folder_cannot_single_out_sends_the_reader_to_the_folder(
+    cached_paired_curves,
+):
+    page, _, _, _ = cached_paired_curves
+    page.locator("#xic-next").click()
+    fix = page.locator("#xic-retry")
+    expect(fix).to_have_text("改 RAW 資料夾", timeout=BACKGROUND_JOB_TIMEOUT_MS)
+    fix.click()
+    expect(page.locator("#xic-dialog")).to_be_hidden()
+    expect(page.locator("#raw-dir")).to_be_focused()
+    expect(page.locator("#curve-source-status")).to_contain_text("S5")
+
+
 def test_cached_curve_does_not_clear_a_current_query_error(
     cached_paired_curves, browser_errors
 ):
@@ -3548,7 +3561,7 @@ def test_curated_result_names_its_curation_and_lists_removed_rows(workbench, tmp
         tmp_path,
         [
             {"feature_id": "a-complete", "decision": "keep"},
-            {"feature_id": "b-missing", "decision": "keep"},
+            {"feature_id": "b-missing", "Mz": "300.0004", "decision": "keep"},
             {
                 "feature_id": "z-priority",
                 "same_compound_representative_feature_id": "b-missing",
@@ -3573,8 +3586,13 @@ def test_curated_result_names_its_curation_and_lists_removed_rows(workbench, tmp
     page.locator("#targeted-overview button", has_text="同位素峰 1").click()
     expect(page.locator("#list-summary")).to_contain_text("整理時移除 · 同位素峰")
     expect(page.locator("#item-list .item-reason")).to_have_text(
-        ["b-missing 的 13C 同位素"]
+        ["13C 同位素，屬於 m/z 300.000"]
     )
+    page.locator("#item-kept").click()
+    expect(page.locator("#list-summary")).to_contain_text("矩陣 feature")
+    expect(page.locator("#item-list .item")).to_have_count(1)
+    expect(page.locator("#item-title")).to_contain_text("m/z 300.0000")
+    page.go_back()
 
     def publish(name):
         published_curation(

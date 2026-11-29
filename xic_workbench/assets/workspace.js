@@ -64,6 +64,15 @@ function clearReview(id) {
 async function mountReview(id, view, mode, read = null) {
   const previous = reviewSlots.get(id);
   if (previous?.view === view && previous.handle) return true;
+  const host = $(id);
+  host.style.minHeight = host.offsetHeight ? `${host.offsetHeight}px` : "";
+  try {
+    return await replaceReview(id, view, mode, read);
+  } finally {
+    host.style.minHeight = "";
+  }
+}
+async function replaceReview(id, view, mode, read) {
   clearReview(id);
   const slot = {view, detail: state.detail, handle: null};
   reviewSlots.set(id, slot);
@@ -541,6 +550,7 @@ function renderUntargetedOverview(summary, causes = []) {
   }
   host.append(more);
 }
+const keptLabel = (kept) => `屬於 m/z ${fmt(kept.mz, 3)}`;
 function renderPage(page) {
   state.page = page;
   const targeted = page.source_kind === "targeted_workbook";
@@ -640,7 +650,9 @@ function renderPage(page) {
       button.append(node("span", `Δ ${ppm(item.mz_distance, page.nearest_mz)} ppm`, "item-distance"));
     }
     button.append(bottom);
-    if (item.curation_reason) button.append(node("span", item.curation_reason, "item-reason"));
+    if (item.curation_reason) button.append(node("span",
+      [item.curation_reason, item.curation_kept && keptLabel(item.curation_kept)].filter(Boolean).join("，"),
+      "item-reason"));
     button.addEventListener("click", () =>
       action(() => selectItem(item), "正在準備檢閱內容…"),
     );
@@ -688,6 +700,10 @@ function restoreDetail(detail) {
   const targeted = state.page.source_kind === "targeted_workbook";
   (targeted ? $("recorded-review") : $("inline-curves")).after($("curve-settings"));
   $("item-kind").textContent = targeted ? "" : item.title;
+  const kept = state.page.items.find((listed) => listed.id === item.id)?.curation_kept;
+  $("item-kept").hidden = !kept;
+  $("item-kept").textContent = kept ? `${keptLabel(kept)} →` : "";
+  $("item-kept").dataset.featureId = kept?.id || "";
   $("item-title").textContent = targeted
     ? `${item.title} · m/z ${fmt(item.precursor_mz, 4)}`
     : `m/z ${fmt(item.precursor_mz, 4)} · RT ${fmt(item.rt_apex_min, 2)} min`;
@@ -747,8 +763,8 @@ async function showCurveView(view) {
   if (!targeted) {
     state.viewSamples = new Set(view.samples);
     $("download").href = `/reports/${view.id}.html?download=1`;
-    const labels = (view.unusable || []).join("、");
-    curveStatus(labels ? `${labels} 在本次擷取範圍沒有可用訊號` : "");
+    const unusable = (view.unusable || []).length;
+    curveStatus(unusable ? `${count(unusable)} 個樣本在本次擷取範圍沒有可用訊號` : "");
     return;
   }
   curveStatus(`${loadedLabel()} 的診斷曲線已載入`);
@@ -767,6 +783,8 @@ function curveMessage(message, retry = false, kind = retry ? "error" : "working"
   $("xic-review").hidden = true;
   $("xic-download").hidden = true;
   $("xic-retry").hidden = !retry;
+  $("xic-retry").textContent = "重試";
+  delete $("xic-retry").dataset.field;
 }
 function selectCurveSample(id) {
   state.samples = new Set([id]);
@@ -843,17 +861,29 @@ async function stepItem(step) {
   if (offset < 0 || offset >= page.matched_count) return;
   await query(offset, state.filters, step < 0 ? "last" : "first");
 }
+function askForSource(field, message) {
+  state.pendingCurves = state.detail;
+  $("curve-settings").open = true;
+  $("curve-source-status").textContent = message;
+  if ($("xic-dialog").open) {
+    state.curveOpener = $(field);
+    closeCurves();
+    return;
+  }
+  revealField($(field));
+}
+function revealField(input) {
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    input.scrollIntoView({ block: "center" });
+    input.focus({ preventScroll: true });
+  }));
+}
 async function startCurves() {
   const targeted = state.page.source_kind === "targeted_workbook";
   if ((targeted || needsRaw()) && !rawSourceSet()) {
-    $("curve-settings").open = true;
     const rawMissing = !$("raw-dir").value.trim();
-    const missing = $(rawMissing ? "raw-dir" : "dll-dir");
-    missing.scrollIntoView({ block: "center" });
-    setTimeout(() => missing.focus({ preventScroll: true }));
-    $("curve-source-status").textContent =
-      `看 XIC 需要${rawMissing ? " RAW 資料夾" : " RawFileReader DLL 資料夾"}。`;
-    state.pendingCurves = state.detail;
+    askForSource(rawMissing ? "raw-dir" : "dll-dir",
+      `看 XIC 需要${rawMissing ? " RAW 資料夾" : " RawFileReader DLL 資料夾"}。`);
     return;
   }
   state.pendingCurves = null;
@@ -913,6 +943,13 @@ function finishCurves(job, view) {
     if (view.key) state.curveCache.set(view.key, {...view});
     if (state.curveCache.size > 8) state.curveCache.delete(state.curveCache.keys().next().value);
     showCurveView(view);
+  } else if (job.fix === "raw_dir" && !$("xic-dialog").open) {
+    curveMessage(job.message, false, "error", job.detail);
+    askForSource("raw-dir", job.message);
+  } else if (job.fix === "raw_dir") {
+    curveMessage(job.message, true, "error", job.detail);
+    $("xic-retry").textContent = "改 RAW 資料夾";
+    $("xic-retry").dataset.field = "raw-dir";
   } else {
     curveMessage(job.message, true, job.status === "failed" ? "error" : "", job.detail);
   }
@@ -989,7 +1026,8 @@ $("xic-dialog").addEventListener("close", () => {
     if (state.page?.source_kind === "targeted_workbook" && state.curveView?.id)
       showCurveView(state.curveView);
   }
-  if (state.curveOpener?.isConnected) state.curveOpener.focus({preventScroll: true});
+  if (state.curveOpener?.matches("input")) revealField(state.curveOpener);
+  else if (state.curveOpener?.isConnected) state.curveOpener.focus({preventScroll: true});
 });
 $("xic-sample").addEventListener("change", () => action(() => selectCurveSample($("xic-sample").value)));
 for (const [id, step] of [["xic-previous", -1], ["xic-next", 1]]) {
@@ -998,7 +1036,16 @@ for (const [id, step] of [["xic-previous", -1], ["xic-next", 1]]) {
     if (ids[index + step]) action(() => selectCurveSample(ids[index + step]));
   });
 }
-$("xic-retry").addEventListener("click", () => action(startCurves));
+$("xic-retry").addEventListener("click", () => {
+  const field = $("xic-retry").dataset.field;
+  if (field) askForSource(field, $("xic-status").textContent);
+  else action(startCurves);
+});
+$("item-kept").addEventListener("click", () => action(async () => {
+  navigation.push();
+  $("query-form").reset();
+  await query(0, {review_scope: "matrix", group_ids: [$("item-kept").dataset.featureId]});
+}));
 $("result-download").addEventListener("click", downloadResult);
 $("open-form").addEventListener("submit", (event) => {
   event.preventDefault();

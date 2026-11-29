@@ -68,10 +68,19 @@ STEP_LABELS = {"known_nucleosides": "排除清單核苷", "finite_fraction": "�
 
 
 @dataclass(frozen=True)
+class KeptFeature:
+    """The kept row a removed same-compound row belongs to."""
+
+    feature_id: str
+    mz: float | None
+
+
+@dataclass(frozen=True)
 class Removal:
     reason: str
     cause: str
     """A same-compound removal cause, else the key of the step that removed it."""
+    kept: KeptFeature | None = None
 
 
 @dataclass(frozen=True)
@@ -112,16 +121,28 @@ def removals(
 ) -> dict[str, Removal]:
     """The dropped features of one set of decisions, published or previewed."""
     parameters = {step["key"]: step["parameters"] for step in summary["steps"]}
+    decisions = [
+        {key: "" if value is None else str(value) for key, value in decision.items()}
+        for decision in rows
+    ]
+    places = {row["feature_id"]: _number(row.get("Mz")) for row in decisions}
     removed = {}
-    for decision in rows:
-        row = {
-            key: "" if value is None else str(value) for key, value in decision.items()
-        }
+    for row in decisions:
         if row["decision"] == "drop":
+            kept = row.get("same_compound_representative_feature_id", "")
             removed[row["feature_id"]] = Removal(
-                _removal_reason(row, parameters), _removal_cause(row)
+                _removal_reason(row, parameters),
+                _removal_cause(row),
+                KeptFeature(kept, places.get(kept)) if kept else None,
             )
     return removed
+
+
+def _number(text: str | None) -> float | None:
+    try:
+        return float(text) if text else None
+    except ValueError:
+        return None
 
 
 def _removal_cause(row: dict[str, str]) -> str:
@@ -141,15 +162,11 @@ def _removal_reason(row: dict[str, str], parameters: dict[str, dict]) -> str:
             .split("|")
             if token
         )
-        representative = row["same_compound_representative_feature_id"]
-        if representative:
-            line = f"{representative} 的 {relations}"
-        elif "non_protonated" in row["same_compound_reason"]:
-            line = f"{relations}，沒有保留的 [M+H]+"
-        else:
-            line = f"{relations}，代表特徵未定"
-        via = row["same_compound_via_feature_ids"].replace(";", "、")
-        return f"{line}（來自 {via}）" if via else line
+        if row["same_compound_representative_feature_id"]:
+            return relations
+        if "non_protonated" in row["same_compound_reason"]:
+            return f"{relations}，沒有保留的 [M+H]+"
+        return f"{relations}，代表特徵未定"
     if step == "known_nucleosides":
         return f"命中核苷清單視窗：{row['known_nucleosides_label']}"
     if step == "finite_fraction":

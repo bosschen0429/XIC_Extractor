@@ -335,7 +335,7 @@ class TargetedWorkbookSource:
             istd_records = {
                 r["SampleName"]: {
                     key: istd.get(key)
-                    for key in ("Target", "RT", "Area", "Counted Detection")
+                    for key in ("Target", "Area", "Counted Detection")
                 }
                 for r in records
                 if pair and (istd := self._records_by_key.get((r["SampleName"], pair)))

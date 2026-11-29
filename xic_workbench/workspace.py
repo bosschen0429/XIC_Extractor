@@ -21,6 +21,7 @@ from typing import Any
 from xic_extractor.alignment_explanation.errors import (
     ExplanationError,
     ExplanationUnavailableError,
+    RawFolderError,
 )
 from xic_extractor.alignment_explanation.reader import (
     ReviewCurves,
@@ -301,7 +302,7 @@ class ReviewWorkspace:
                 if values.get("target_role") == ""
                 else values.get("target_role"),
                 curation_removed_ids=tuple(sorted(removed)),
-                group_ids=caused,
+                group_ids=caused or tuple(values.get("group_ids") or ()),
                 **{
                     key: value
                     for key, value in values.items()
@@ -313,6 +314,7 @@ class ReviewWorkspace:
                         "review_scope",
                         "curation_cause",
                         "without_curation_preview",
+                        "group_ids",
                     }
                 },
             )
@@ -446,7 +448,13 @@ class ReviewWorkspace:
         if "mz_distance" in item:
             summary["mz_distance"] = item["mz_distance"]
         if group_id in removed:
-            summary["curation_reason"] = removed[group_id].reason
+            removal = removed[group_id]
+            summary["curation_reason"] = removal.reason
+            if removal.kept is not None:
+                summary["curation_kept"] = {
+                    "id": removal.kept.feature_id,
+                    "mz": removal.kept.mz,
+                }
         return summary
 
     def _item(self, item_id: Any) -> dict[str, Any]:
@@ -685,6 +693,8 @@ class ReviewWorkspace:
                 phase="已取消",
                 message="已取消。",
             )
+        except RawFolderError as exc:
+            update(status="failed", phase="未完成", message=str(exc), fix="raw_dir")
         except ExplanationError as exc:
             update(status="failed", phase="未完成", message=str(exc))
         except Exception as exc:

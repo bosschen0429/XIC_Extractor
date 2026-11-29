@@ -546,7 +546,6 @@ def test_review_filter_opens_the_rare_detection_not_the_shared_absence(tmp_path)
     }
     assert details["istd_records"]["S3"] == {
         "Target": "ISTD",
-        "RT": 9.2,
         "Area": 1002,
         "Counted Detection": "TRUE",
     }
