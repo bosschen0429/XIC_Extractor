@@ -435,6 +435,7 @@
 .xic-inspector .trajectory .svg-container { height:420px; }
 .xic-inspector .trajectory svg text { fill:var(--muted); }
 .xic-inspector .trajectory svg path { stroke:var(--border); }
+.xic-inspector .trajectory svg path.competition-peer { fill:none;stroke:var(--warn);stroke-width:2;pointer-events:none; }
 .xic-inspector [data-trajectory-sample].is-pinned .trajectory-mark { stroke-width:3.5; }
 .xic-inspector .curve-main { min-width:0; }
 .xic-inspector .curve-plot-tools { display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-height:32px;margin-bottom:10px; }

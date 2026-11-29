@@ -429,13 +429,16 @@ def test_curve_review_shows_raw_rt_trajectory_beside_the_centered_overlay(
 def test_curve_review_states_origin_competition_and_outliers_by_marks(review_page):
     payload = _trajectory_payload()
     rows = {row["sample_id"]: row for row in payload["items"][0]["samples"]}
-    moved = "可能改與 D 6.00 min 同組"
+    moved = "可能改與 D 6.00 min、A 8.00 min、Z 6.50 min 同組"
     rows["B"].update(
         risk_labels=["低 SNR", moved],
         competition=[
             {
                 "label": moved,
-                "peers": [{"sample_id": "D", "sample_label": "D", "rt_min": 6.0}],
+                "peers": [
+                    {"sample_id": sid, "sample_label": sid, "rt_min": rt}
+                    for sid, rt in (("D", 6.0), ("A", 8.0), ("Z", 6.5))
+                ],
             }
         ],
     )
@@ -487,12 +490,28 @@ def test_curve_review_states_origin_competition_and_outliers_by_marks(review_pag
     expect(row["D"].locator(".competition-mark")).to_have_count(0)
     assert row["A"].bounding_box()["height"] == row["D"].bounding_box()["height"]
 
+    track = root.locator("svg[data-trajectory]")
+    peers = track.locator("[data-competition-peer]")
+    expect(peers).to_have_count(0)
     row["B"].hover()
-    expect(root.get_by_role("tooltip")).to_contain_text(moved)
+    expect(root.get_by_role("tooltip")).to_contain_text(f"◇ {moved}")
+    expect(peers).to_have_count(2)
+    centers = peers.evaluate_all("""paths=>paths.map(path=>{
+      const d=path.ownerSVGElement.dataset,box=path.getBBox();
+      return [path.dataset.competitionPeer,
+        +d.orderLow+(box.x+box.width/2-d.chartLeft)/d.chartWidth*(d.orderHigh-d.orderLow),
+        +d.rtLow+(+d.chartTop+Number(d.chartHeight)-box.y-box.height/2)/d.chartHeight*(d.rtHigh-d.rtLow)];
+    })""")
+    assert [c[0] for c in centers] == ["D", "A"]
+    assert [c[1:] for c in centers] == [
+        pytest.approx([4, 6.0]),
+        pytest.approx([1, 8.0]),
+    ]
+    page.mouse.move(0, 0)
+    expect(peers).to_have_count(0)
     root.get_by_role("button", name="聚焦 A", exact=True).focus()
     expect(root.get_by_role("tooltip")).to_contain_text("可能不併入本組")
 
-    track = root.locator("svg[data-trajectory]")
     expect(track.locator('[data-far-label="C"]')).to_have_text("C −4.2 min")
     expect(root.locator("[data-same-mz-panel]")).to_have_count(0)
 

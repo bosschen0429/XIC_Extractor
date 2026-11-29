@@ -847,6 +847,20 @@
       row.querySelector('[data-curve-focus]').setAttribute('aria-pressed',String(row.dataset.sampleId===curveUi.pinned));
     }
     if($('curve-clear-focus'))$('curve-clear-focus').hidden=!curveUi.pinned;
+    markCompetitionPeers(focused);
+  }
+  function peerPoints(item,result){
+    return competition(result).flatMap(entry=>entry.peers).map(peer=>({...peer,order:injectionOrders[peer.sample_label]??trajectoryPoints(item).find(p=>p.sample_key===peer.sample_id)?.injection_order})).filter(peer=>finite(peer.order)&&finite(peer.rt_min));
+  }
+  function markCompetitionPeers(sid){
+    const svg=root.querySelector('svg[data-trajectory]');if(!svg)return;
+    svg.querySelector('[data-competition-peers]')?.remove();
+    const row=curveUi.model?.rows.find(r=>r.id===sid),peers=row?peerPoints(curveUi.model.item,row.result):[];
+    if(!peers.length)return;
+    const d=svg.dataset,x=v=>+d.chartLeft+(v-d.orderLow)/(d.orderHigh-d.orderLow)*d.chartWidth,y=v=>+d.chartTop+ +d.chartHeight-(v-d.rtLow)/(d.rtHigh-d.rtLow)*d.chartHeight;
+    const layer=document.createElementNS('http://www.w3.org/2000/svg','g');layer.dataset.competitionPeers='';
+    setHTML(layer,peers.map(peer=>{const cx=x(peer.order),cy=y(peer.rt_min);return `<path class="competition-peer" data-competition-peer="${esc(peer.sample_id)}" d="M${cx},${cy-7}L${cx+7},${cy}L${cx},${cy+7}L${cx-7},${cy}Z"/>`;}).join(''));
+    svg.append(layer);
   }
   function hideCurveTooltip(){
     if($('curve-tooltip'))$('curve-tooltip').hidden=true;
@@ -875,7 +889,7 @@
       }
     }
     if(detail){const value=document.createElement('span');value.textContent=detail;tip.append(value);}
-    for(const entry of competition(row.result)){const text=document.createElement('span');text.className='curve-tooltip-risk';text.textContent=entry.label;tip.append(text);}
+    for(const entry of competition(row.result)){const text=document.createElement('span');text.className='curve-tooltip-risk';text.textContent=`${entry.peers.length?'◇ ':''}${entry.label}`;tip.append(text);}
     tip.hidden=false;
     curveUi.describedElement?.removeAttribute('aria-describedby');
     curveUi.describedElement=element;element.setAttribute('aria-describedby',tip.id);
@@ -1209,7 +1223,8 @@
     if(!pts.length)return '';
     const own=p=>p.feature_id===m.row,far=new Set(m.far.map(f=>f.sample_id)),withCurves=Object.keys(m.curves).length>0,open=new Set(withCurves?sameMzSamples(item):[]),clickable=mode!=='curves'&&withCurves;
     const L=56,T=24,IW=W-L-16,IH=H-T-42;
-    let x0=Math.min(...pts.map(p=>p.injection_order)),x1=Math.max(...pts.map(p=>p.injection_order)),y0=Math.min(...pts.map(p=>p.apex_rt_min)),y1=Math.max(...pts.map(p=>p.apex_rt_min));
+    const peers=mode==='curves'?itemRows(item).flatMap(row=>peerPoints(item,row)).map(peer=>({injection_order:peer.order,apex_rt_min:peer.rt_min})):[],span=[...pts,...peers];
+    let x0=Math.min(...span.map(p=>p.injection_order)),x1=Math.max(...span.map(p=>p.injection_order)),y0=Math.min(...span.map(p=>p.apex_rt_min)),y1=Math.max(...span.map(p=>p.apex_rt_min));
     const xPad=Math.max(1,(x1-x0)*.02),yPad=Math.max(.3,(y1-y0)*.05,(m.threshold_min-(y1-y0))/2);x0-=xPad;x1+=xPad;y0-=yPad;y1+=yPad;
     const x=v=>L+(v-x0)/(x1-x0)*IW,y=v=>T+IH-(v-y0)/(y1-y0)*IH;
     let svg=`<text x="8" y="14" font-size="12" class="plot-label">峰頂 RT（min）</text>`;
