@@ -2277,10 +2277,10 @@ def test_untargeted_overview_charts_each_sample_in_injection_order(workbench, tm
         "bars => bars.map(bar => bar.getBoundingClientRect().height)"
     )
     assert heights[2] > heights[0] == pytest.approx(heights[1])
-    widths = bars.evaluate_all(
-        "bars => bars.map(bar => bar.getBoundingClientRect().width)"
-    )
-    assert chart.bounding_box()["width"] == pytest.approx(sum(widths) + 2, abs=1)
+    card = page.locator("#targeted-overview .overview-lead").bounding_box()
+    box = chart.bounding_box()
+    assert box["x"] == pytest.approx(card["x"], abs=1)
+    assert box["x"] + box["width"] == pytest.approx(card["x"] + card["width"], abs=1)
     tip = page.get_by_role("tooltip")
     bars.nth(2).hover()
     expect(tip).to_have_text("S13 / 3")

@@ -48,11 +48,16 @@ Implementation and review use these principles:
   and corner radius for controls in the same row or panel; one tooltip style.
   Express the same meaning the same way everywhere, such as line style for a
   sample's origin. A variant needs a reason the reader can see.
-- **Balanced and symmetric.** Neighbours align: side-by-side charts share their
-  plot baseline, tick labels and axis titles; a table keeps one row height, so
-  text that would wrap one row goes into its tooltip or truncates with the full
-  text kept. A block spans the width its content needs or its container's full
-  width, not an arbitrary cap that leaves an unexplained gap beside it.
+- **Balanced and symmetric.** Use the available space so the visual centre of
+  a page or panel sits in the middle, not off to one side. A chart or table
+  spans its container rather than stopping at an arbitrary width; a row with
+  content at one end gives the empty end to related content, such as a legend
+  beside the chart tools; side-by-side panels end at the same height.
+  Neighbours align: paired charts share their plot baseline, tick labels and
+  axis titles, and a table keeps one row height, so text that would wrap a row
+  goes into its tooltip or truncates with the full text kept. Balance is not
+  equal weight: the answer stays the visual focus through size, position and
+  contrast, which is how the layout leads limited attention.
 
 ## Interface Verification
 

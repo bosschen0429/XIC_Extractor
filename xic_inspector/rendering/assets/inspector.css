@@ -423,10 +423,12 @@
 .xic-inspector .curve-unavailable :is(.curve-sample-focus,input) { opacity:.5;cursor:default; }
 .xic-inspector .cell-curve { color:var(--subtle); }
 .xic-inspector .curve-list-empty { padding:18px 4px;color:var(--muted);font-size:12px; }
-.xic-inspector .curve-views { display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);grid-template-rows:auto auto;gap:0 24px; }
-.xic-inspector .curve-views > section { display:grid;grid-row:span 2;grid-template-rows:subgrid;min-width:0; }
+.xic-inspector .curve-head { display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 18px;margin-bottom:10px; }
+.xic-inspector .curve-head .summary-line { margin:0; }
+.xic-inspector .curve-views { display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:0 24px; }
+.xic-inspector .curve-views > section { min-width:0; }
 .xic-inspector .curve-views > section:only-child { grid-column:1 / -1; }
-.xic-inspector .trajectory > .svg-container { grid-row:2; }
+.xic-inspector .curve-list-actions { display:flex;align-items:center;gap:8px;margin-left:auto; }
 .xic-inspector svg text.far-label, .xic-inspector .trajectory svg text.far-label { fill:var(--ink);paint-order:stroke;stroke:var(--surface);stroke-width:3px;stroke-linejoin:round; }
 .xic-inspector .curve-legend { font-size:12px; }
 .xic-inspector .legend-key { flex:none;width:36px;height:10px;overflow:visible; }
@@ -440,9 +442,7 @@
 .xic-inspector .trajectory svg path.competition-peer { fill:none;stroke:var(--warn);stroke-width:2;pointer-events:none; }
 .xic-inspector [data-trajectory-sample].is-pinned .trajectory-mark { stroke-width:3.5; }
 .xic-inspector .curve-main { min-width:0; }
-.xic-inspector .curve-plot-tools { display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-height:32px;margin-bottom:10px; }
-.xic-inspector .curve-plot-tools :is(.signal-switch,.zoom-btn) { margin-left:auto; }
-.xic-inspector .curve-plot-tools .signal-switch:not([hidden]) + .zoom-btn { margin-left:0; }
+.xic-inspector .curve-plot-tools { display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-left:auto; }
 .xic-inspector .curve-main .svg-container { min-height:420px; }
 .xic-inspector .curve-main svg text { fill:var(--muted); }
 .xic-inspector .curve-main svg path { stroke:var(--border); }
@@ -451,7 +451,6 @@
 .xic-inspector .curve-tooltip strong { color:var(--ink);font-weight:600; }
 @container (max-width:900px) {
   .xic-inspector .curve-views { grid-template-columns:minmax(0,1fr); }
-  .xic-inspector .curve-views > section { grid-row:auto;grid-template-rows:auto auto; }
   .xic-inspector .trajectory .svg-container { height:220px; }
 }
 @container (max-width:660px) {

@@ -458,7 +458,6 @@ function coverageChart(summary) {
   const bars = node("div", undefined, "coverage-bars");
   bars.setAttribute("role", "list");
   bars.setAttribute("aria-label", "有定量值的 feature");
-  bars.style.setProperty("--count", summary.samples.length);
   const tip = node("div", undefined, "coverage-tip");
   tip.hidden = true;
   tip.setAttribute("role", "tooltip");
