@@ -788,7 +788,7 @@
     const query=curveUi.query.trim().toLocaleLowerCase(),item=model.item,grouped=model.groups.length>1;
     const shown=model.groups.map(group=>({group,rows:group.rows.filter(row=>row.name.toLocaleLowerCase().includes(query))})).filter(entry=>entry.rows.length);
     if(!shown.length)return '<p class="curve-list-empty">沒有符合的樣本</p>';
-    const columns=Math.min(6,Math.max(1,Math.ceil(shown.reduce((count,entry)=>count+entry.rows.length,0)/8)));
+    const columns=Math.min(6,Math.max(1,Math.ceil(shown.reduce((count,entry)=>count+entry.rows.length,0)/4)));
     const labels=first=>`<tr${first?'':' aria-hidden="true"'}><th>${first?'<input type="checkbox" data-curve-all aria-label="在圖中顯示全部樣本">':''}</th><th>樣本</th><th class="num">Area</th></tr>`;
     const body=shown.map(({group,rows})=>{
       const open=!curveUi.collapsed.has(group.name);
@@ -1000,7 +1000,7 @@
       else applyCurveEmphasis();
       return true;
     }
-    const point=event.target.closest('[data-trajectory-sample]');
+    const point=event.target.closest('[data-trajectory-sample]')&&nearestTrajectoryPoint(event);
     if(point){
       const id=point.dataset.trajectorySample;
       if(curveUi.model.rows.find(row=>row.id===id)?.plotted){curveUi.pinned=curveUi.pinned===id?null:id;applyCurveEmphasis();}
@@ -1013,6 +1013,14 @@
       return true;
     }
     return false;
+  }
+  function nearestTrajectoryPoint(event){
+    let nearest=null,distance=Infinity;
+    for(const mark of root.querySelectorAll('svg[data-trajectory] [data-trajectory-sample] .trajectory-mark')){
+      const box=mark.getBoundingClientRect(),gap=Math.hypot(box.x+box.width/2-event.clientX,box.y+box.height/2-event.clientY);
+      if(gap<distance){distance=gap;nearest=mark.closest('[data-trajectory-sample]');}
+    }
+    return nearest;
   }
   function nearestCurve(svg,event){
     const point=svg.createSVGPoint();point.x=event.clientX;point.y=event.clientY;
@@ -1106,11 +1114,11 @@
     if(!finite(lo)||!finite(hi))return '<div class="empty-state">未提供成對的時間與訊號數值。</div>';if(lo===hi){lo-=.5;hi+=.5;}if(lowY===highY)highY=lowY+1;
     const W=width||(wide?1060:760),H=presentation.height??(width?420:330),L=62,T=24,IW=W-88,IH=H-82,x=v=>L+(v-lo)/(hi-lo)*IW,y=v=>T+IH-(v-lowY)/(highY-lowY)*IH;
     const clipId=`curve-window-${axis}${mode==='curves'?(width?'-main':'-zoom'):''}`;
-    let svg=`<defs><clipPath id="${clipId}"><rect x="${L}" y="${T}" width="${IW}" height="${IH}"/></clipPath></defs><text x="8" y="14" font-size="13" class="plot-label">訊號強度</text>`;
-    for(let i=0;i<=4;i++){const v=lowY+(highY-lowY)*i/4;svg+=`<line x1="${L}" y1="${y(v)}" x2="${L+IW}" y2="${y(v)}" class="plot-grid"/><text x="${L-8}" y="${y(v)+4}" text-anchor="end" font-size="13" class="plot-label">${tickNum(v)}</text>`;}
+    let svg=`<defs><clipPath id="${clipId}"><rect x="${L}" y="${T}" width="${IW}" height="${IH}"/></clipPath></defs><text x="8" y="14" font-size="12" class="plot-label">訊號強度</text>`;
+    for(let i=0;i<=4;i++){const v=lowY+(highY-lowY)*i/4;svg+=`<line x1="${L}" y1="${y(v)}" x2="${L+IW}" y2="${y(v)}" class="plot-grid"/><text x="${L-8}" y="${y(v)+4}" text-anchor="end" font-size="12" class="plot-label">${tickNum(v)}</text>`;}
     svg+=`<path d="M${L},${T}V${T+IH}H${L+IW}" class="plot-axis"/>`;
     const ticks=[0,1,2,3,4].map(i=>lo+(hi-lo)*i/4),wholeSeconds=ticks.every(v=>Math.abs(v-Math.round(v))<1e-6);
-    ticks.forEach((v,i)=>{svg+=`<text x="${x(v)}" y="${H-32}" text-anchor="${width&&i===0?'start':width&&i===4?'end':'middle'}" font-size="13" class="plot-label">${axis==='centered'?fixed(Math.abs(v)<1e-9?0:v,wholeSeconds?0:1):rt(v)}</text>`;});
+    ticks.forEach((v,i)=>{svg+=`<text x="${x(v)}" y="${H-32}" text-anchor="${width&&i===0?'start':width&&i===4?'end':'middle'}" font-size="12" class="plot-label">${axis==='centered'?fixed(Math.abs(v)<1e-9?0:v,wholeSeconds?0:1):rt(v)}</text>`;});
     if(axis==='centered'&&lo<=0&&hi>=0)svg+=`<line data-marker="peak-center" x1="${x(0)}" x2="${x(0)}" y1="${T}" y2="${T+IH}" stroke="var(--muted)" stroke-dasharray="4 4"><title>置中參考 · 0 秒</title></line>`;
     const active=peer?null:activeCurve(item);
     if(active&&state.bounds){const left=curveTime(active,axis,'bound_left_rt'),right=curveTime(active,axis,'bound_right_rt');if(finite(left)&&finite(right)){const a=Math.max(lo,Math.min(left,right)),b=Math.min(hi,Math.max(left,right));if(b>=a)svg+=`<rect data-integration-range="true" x="${x(a)}" y="${T}" width="${Math.max(0,x(b)-x(a))}" height="${IH}" fill="${color(active.sample_id)}" opacity=".09"><title>積分範圍 ${timeValue(left,axis)}–${timeValue(right,axis)}</title></rect>`;}}
@@ -1135,7 +1143,7 @@
       marks.forEach(([kind,label,v])=>{if(finite(v))svg+=`<line data-marker="${kind}" x1="${x(v)}" x2="${x(v)}" y1="${T}" y2="${T+IH}" stroke="${color(curve.sample_id)}" stroke-dasharray="${kind==='bound'?'5 4':kind==='raw-apex'?'2 4':'1 3'}"><title>${label} ${drt(v)} min</title></line>`;});
     });
     const hoverData=mode==='curves'||presentation.coordinateData?`data-curve-chart="true" data-domain-start="${lo}" data-domain-end="${hi}" data-signal-low="${lowY}" data-signal-high="${highY}" data-chart-left="${L}" data-chart-width="${IW}" data-chart-top="${T}" data-chart-height="${IH}"`:'';
-    return `<svg role="img" ${hoverData} aria-label="${timeAxisTitle(axis)}層析圖" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">${svg}<text x="${L+IW/2}" y="${H-6}" text-anchor="middle" font-size="13" class="plot-label">${axis==='centered'?'距中心時間（秒）':`${axis==='raw'?'原始 RT':'對齊 RT'}（min）`}</text></svg>`;
+    return `<svg role="img" ${hoverData} aria-label="${timeAxisTitle(axis)}層析圖" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">${svg}<text x="${L+IW/2}" y="${H-6}" text-anchor="middle" font-size="12" class="plot-label">${axis==='centered'?'距中心時間（秒）':`${axis==='raw'?'原始 RT':'對齊 RT'}（min）`}</text></svg>`;
   }
   function plotCard(item){
     const canAlign=alignedAvailable(item),axis=canAlign?rel.axis:'raw',coverage=alignmentCoverage(item),total=Math.max(coverage.total,coverage.available);
@@ -1227,7 +1235,7 @@
     const m=item.same_mz,pts=trajectoryPoints(item);
     if(!pts.length)return '';
     const own=p=>p.feature_id===m.row,far=new Set(m.far.map(f=>f.sample_id)),withCurves=Object.keys(m.curves).length>0,open=new Set(withCurves?sameMzSamples(item):[]),clickable=mode!=='curves'&&withCurves;
-    const L=56,T=24,IW=W-L-16,IH=H-T-42;
+    const L=56,T=24,IW=W-L-16,IH=H-T-58;
     const peers=mode==='curves'?itemRows(item).flatMap(row=>peerPoints(item,row)).map(peer=>({injection_order:peer.order,apex_rt_min:peer.rt_min})):[],span=[...pts,...peers];
     let x0=Math.min(...span.map(p=>p.injection_order)),x1=Math.max(...span.map(p=>p.injection_order)),y0=Math.min(...span.map(p=>p.apex_rt_min)),y1=Math.max(...span.map(p=>p.apex_rt_min));
     const xPad=Math.max(1,(x1-x0)*.02),yPad=Math.max(.3,(y1-y0)*.05,(m.threshold_min-(y1-y0))/2);x0-=xPad;x1+=xPad;y0-=yPad;y1+=yPad;
@@ -1236,8 +1244,8 @@
     const ticks=(lo,hi,count,least=0)=>{const step=[.1,.2,.25,.5,1,2,5,10,20,25,50,100,200,500].find(s=>s>=least&&(hi-lo)/s<=count)||1000;return {step,values:Array.from({length:Math.floor(hi/step)-Math.ceil(lo/step)+1},(_,i)=>(Math.ceil(lo/step)+i)*step)};};
     const rtTicks=ticks(y0,y1,5);
     rtTicks.values.forEach(v=>{svg+=`<line x1="${L}" x2="${L+IW}" y1="${y(v)}" y2="${y(v)}" class="plot-grid"/><text x="${L-6}" y="${y(v)+4}" text-anchor="end" font-size="12" class="plot-label">${fixed(v,String(rtTicks.step).split('.')[1]?.length||0)}</text>`;});
-    ticks(x0,x1,6,1).values.forEach(v=>{svg+=`<text x="${x(v)}" y="${T+IH+16}" text-anchor="middle" font-size="12" class="plot-label">${v}</text>`;});
-    svg+=`<path d="M${L},${T}V${T+IH}H${L+IW}" class="plot-axis"/><text x="${L+IW/2}" y="${H-4}" text-anchor="middle" font-size="12" class="plot-label">進樣順序</text>`;
+    ticks(x0,x1,6,1).values.forEach(v=>{svg+=`<text x="${x(v)}" y="${H-32}" text-anchor="middle" font-size="12" class="plot-label">${v}</text>`;});
+    svg+=`<path d="M${L},${T}V${T+IH}H${L+IW}" class="plot-axis"/><text x="${L+IW/2}" y="${H-6}" text-anchor="middle" font-size="12" class="plot-label">進樣順序</text>`;
     let hits='',marks='',labels='';
     const deviation=new Map(m.far.map(f=>[f.sample_id,f.deviation_min]));
     [...pts.filter(p=>!own(p)),...pts.filter(own)].forEach(p=>{

@@ -43,13 +43,25 @@ Implementation and review use these principles:
 - **Keep annotations connected.** Place labels near their evidence, with space
   or leader lines where needed. Moving a label out of a plot must preserve its
   visual association with the marked feature.
+- **One style per role.** Elements that do the same job look the same across a
+  page: one type size for a view's body text, legend and axis ticks; one height
+  and corner radius for controls in the same row or panel; one tooltip style.
+  Express the same meaning the same way everywhere, such as line style for a
+  sample's origin. A variant needs a reason the reader can see.
+- **Balanced and symmetric.** Neighbours align: side-by-side charts share their
+  plot baseline, tick labels and axis titles; a table keeps one row height, so
+  text that would wrap one row goes into its tooltip or truncates with the full
+  text kept. A block spans the width its content needs or its container's full
+  width, not an arbitrary cap that leaves an unexplained gap beside it.
 
 ## Interface Verification
 
 Verify the answer-to-evidence journey with representative data in the actual
 interface. Check that the user can identify the result and reach its evidence
 without searching internal records or reconstructing missing relationships;
-working controls and passing tests alone do not establish this. When a user
+working controls and passing tests alone do not establish this. Check style and
+balance by measuring computed sizes, heights and positions on the real page at
+the widths it supports, not by eye alone; a screenshot shows what to measure. When a user
 requests a principle applied across a view, inspect that view for the same
 problem; a local annotation alone does not authorize a wider redesign.
 

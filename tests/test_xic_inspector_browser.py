@@ -403,6 +403,18 @@ def test_curve_review_shows_raw_rt_trajectory_beside_the_centered_overlay(
     assert detect.get_attribute("fill") == detect.get_attribute("stroke")
     assert backfill.get_attribute("fill") == "var(--surface)"
     expect(marks).to_have_count(4)
+    geometry = """svg=>{
+      const box=svg.getBoundingClientRect(),d=svg.dataset;
+      const texts=[...svg.querySelectorAll('text')];
+      return [
+        Math.round(box.top+(+d.chartTop)+(+d.chartHeight)),
+        Math.round(box.bottom),
+        Math.max(...texts.map(t=>Math.round(t.getBoundingClientRect().bottom))),
+        [...new Set(texts.map(t=>getComputedStyle(t).fontSize))],
+      ];
+    }"""
+    overlay = _control(root, "svg-raw").locator("svg")
+    assert track.evaluate(geometry) == overlay.evaluate(geometry)
 
     track.locator('[data-trajectory-sample="D"] .trajectory-mark').hover()
     expect(root.get_by_role("tooltip")).to_contain_text("原始 RT 6.000 min")

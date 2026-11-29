@@ -458,6 +458,7 @@ function coverageChart(summary) {
   const bars = node("div", undefined, "coverage-bars");
   bars.setAttribute("role", "list");
   bars.setAttribute("aria-label", "有定量值的 feature");
+  bars.style.setProperty("--count", summary.samples.length);
   const tip = node("div", undefined, "coverage-tip");
   tip.hidden = true;
   tip.setAttribute("role", "tooltip");
@@ -468,6 +469,7 @@ function coverageChart(summary) {
     tip.hidden = false;
     const left = bar.offsetLeft + bar.offsetWidth / 2 - tip.offsetWidth / 2;
     tip.style.left = `${Math.max(0, Math.min(left, plot.clientWidth - tip.offsetWidth))}px`;
+    tip.style.top = `${bar.offsetTop - tip.offsetHeight - 6}px`;
     bars.querySelectorAll(".is-active").forEach((other) => other.classList.remove("is-active"));
     bar.classList.add("is-active");
   };
