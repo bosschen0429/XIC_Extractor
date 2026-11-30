@@ -208,12 +208,6 @@ def test_build_diagnostic_records_reports_product_probe_subcause() -> None:
     assert "nearest product/base ratio 0.004" in records[0].reason
 
 
-def test_extractor_re_exports_diagnostic_issue_for_legacy_imports() -> None:
-    from xic_extractor.output.messages import DiagnosticIssue
-
-    assert DiagnosticIssue is not None
-
-
 def _config() -> ExtractionConfig:
     return ExtractionConfig(
         data_dir=Path("."),

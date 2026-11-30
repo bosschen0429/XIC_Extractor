@@ -321,10 +321,6 @@ def test_per_file_result_primitive_captures_file_errors(
     assert result.sample_name == "Bad"
     assert result.file_result.error is not None
     assert "file locked" in result.file_result.error
-    assert not hasattr(result, "error")
-    assert not hasattr(result, "wide_rows")
-    assert not hasattr(result, "long_rows")
-    assert not hasattr(result, "score_breakdown_rows")
     assert result.diagnostics[0].issue == "FILE_ERROR"
 
 

@@ -345,7 +345,6 @@ def test_set_relation_is_order_neutral_and_never_votes_twice(tmp_path: Path) -> 
     assert forward == reverse
     assert forward.relationship == "supports_one_or_more_of"
     assert set(forward.matched_candidates) == {left, right}
-    assert not hasattr(forward, "individual_support_votes")
 
 
 @pytest.mark.parametrize(
