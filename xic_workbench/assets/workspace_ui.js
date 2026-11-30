@@ -74,9 +74,11 @@ function confirm({ title, message, accept = "確定", danger = false }) {
   );
 }
 function setTheme(theme) {
-  document.documentElement.dataset.theme = theme;
+  document.documentElement.dataset.theme =
+    theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
   try {
-    localStorage.setItem("xic-theme", theme);
+    if (theme) localStorage.setItem("xic-theme", theme);
+    else localStorage.removeItem("xic-theme");
   } catch (_) {}
 }
 function formatDuration(seconds) {

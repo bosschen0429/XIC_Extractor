@@ -11,7 +11,8 @@
     <script>
       try {
         const theme = localStorage.getItem("xic-theme");
-        if (theme) document.documentElement.dataset.theme = theme;
+        document.documentElement.dataset.theme =
+          theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
       } catch (_) {}
     </script>
     <link rel="stylesheet" href="/assets/inspector.css" />

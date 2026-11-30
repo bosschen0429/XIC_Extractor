@@ -55,7 +55,7 @@ import {
   reloadIstd,
   saveUntargeted,
 } from "./analysis_untargeted.js";
-import { ready, session } from "./workspace.js";
+import { ready, resumePosition, session } from "./workspace.js";
 
 connectPage({
   busy: () => Boolean(analysis?.snapshot.busy) || sampleMetadata.saving,
@@ -125,7 +125,7 @@ try {
   }
   loadDeltaMass(state.config.delta_mass);
   renderCidSuggestions();
-  ui.setTheme(state.config.preferences.theme || "light");
+  ui.setTheme(state.config.preferences.theme);
   $("dll-dir").value = state.config.settings.dll_dir || "";
   applyThemeButton();
   renderReaderSetup(state.config.thermo_reader);
@@ -189,6 +189,7 @@ try {
   if (initialReview?.page) {
     prepareResult(initialReview.page);
     if (reloadedOnResult || initialReview.opened) showMode("result");
+    if (reloadedOnResult) resumePosition();
   }
   markBooted();
   checklist("targeted");

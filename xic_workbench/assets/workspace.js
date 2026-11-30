@@ -15,6 +15,8 @@ const state = {
   samples: new Set(),
   viewSamples: new Set(),
   pendingCurves: null,
+  pendingStep: 0,
+  pendingOverview: false,
   filters: {},
 };
 const fmt = (value, digits) =>
@@ -257,7 +259,18 @@ async function action(work, message) {
     state.busy = false;
     applyPendingCuration();
     controls();
+    const step = Math.sign(state.pendingStep);
+    state.pendingStep -= step;
+    if (state.pendingOverview) {
+      state.pendingOverview = false;
+      state.pendingStep = 0;
+      $("batch-title").click();
+    } else if (step) $(step > 0 ? "item-next" : "item-previous").click();
   }
+}
+function stepByKey(step) {
+  if (state.busy) state.pendingStep += step;
+  else $(step > 0 ? "item-next" : "item-previous").click();
 }
 function clearSelection() {
   setCurveJob(null);
@@ -332,6 +345,42 @@ function showTargetedOverview() {
 function returnToOverview() {
   showTargetedOverview();
   applyPendingCuration();
+  forgetPosition();
+}
+const POSITION_KEY = "xic-review-position";
+const queryFieldValues = () =>
+  [...$("query-form").elements].filter(input => input.id).map(input =>
+    [input.id, input.value, input.checked]);
+function rememberPosition() {
+  try {
+    sessionStorage.setItem(POSITION_KEY, JSON.stringify({
+      result: state.page.result_id, filters: state.filters,
+      offset: state.page.offset, item: state.item.id, fields: queryFieldValues(),
+    }));
+  } catch (_) {}
+}
+function forgetPosition() {
+  try {
+    sessionStorage.removeItem(POSITION_KEY);
+  } catch (_) {}
+}
+export function resumePosition() {
+  let saved = null;
+  try {
+    saved = JSON.parse(sessionStorage.getItem(POSITION_KEY));
+  } catch (_) {}
+  if (!saved || saved.result !== state.page?.result_id) return;
+  action(async () => {
+    navigation.push();
+    for (const [id, value, checked] of saved.fields) {
+      if (!$(id)) continue;
+      $(id).value = value;
+      $(id).checked = checked;
+    }
+    if (!(await query(saved.offset, saved.filters))) return;
+    const item = state.page.items.find(listed => listed.id === saved.item);
+    if (item && item.id !== state.item?.id) await selectItem(item);
+  }, "正在回到上次檢閱的位置…");
 }
 export function showBatchOverview() {
   if ($("review").hidden || !state.page?.overview) return;
@@ -341,8 +390,7 @@ export function showBatchOverview() {
 navigation.register("review", {
   capture: () => ({
     page: state.page, detail: state.detail, filters: state.filters,
-    fields: [...$("query-form").elements].filter(input => input.id).map(input =>
-      [input.id, input.value, input.checked]),
+    fields: queryFieldValues(),
     overview: !$("targeted-overview").hidden,
     curves: $("xic-dialog").open,
     curveView: state.curveView,
@@ -359,8 +407,10 @@ navigation.register("review", {
         renderPage(saved.page);
         if (saved.detail) restoreDetail(saved.detail);
       }
-      if (saved.overview) showTargetedOverview();
-      else {
+      if (saved.overview) {
+        showTargetedOverview();
+        forgetPosition();
+      } else {
         $("targeted-overview").hidden = true;
         $("review").hidden = false;
         syncPath();
@@ -721,6 +771,7 @@ function restoreDetail(detail) {
   )));
   showRecorded();
   status("");
+  rememberPosition();
 }
 function showRecorded() {
   const targeted = state.page.source_kind === "targeted_workbook";
@@ -780,6 +831,7 @@ async function loadBatch(reviewPaths) {
   const paths = reviewPaths ? {raw_dir: reviewPaths.raw_dir} : state.page
     ? {previous_result_id: state.page.result_id, raw_dir: $("raw-dir").value} : {};
   const page = await api("/api/open", {source: $("source").value, ...paths});
+  forgetPosition();
   $("raw-dir").value = page.raw_dir;
   if (reviewPaths?.dll_dir) $("dll-dir").value = reviewPaths.dll_dir;
   $("query-form").reset();
@@ -1052,7 +1104,11 @@ for (const id of ["target-id", "target-sample", "target-attention"]) {
   );
 }
 $("batch-title").addEventListener("click", () => {
-  if (!state.page?.overview || !$("targeted-overview").hidden || state.busy) return;
+  if (!state.page?.overview || !$("targeted-overview").hidden) return;
+  if (state.busy) {
+    state.pendingOverview = true;
+    return;
+  }
   navigation.back(
     returnToOverview,
     saved => saved.review?.overview &&
@@ -1102,25 +1158,17 @@ async function cancelCurveJob(jobId) {
 const cancelCurves = () => cancelCurveJob(state.job?.id);
 $("cancel").addEventListener("click", cancelCurves);
 $("xic-cancel").addEventListener("click", cancelCurves);
-$("item-list").addEventListener("keydown", (event) => {
-  if (!["ArrowDown", "ArrowUp"].includes(event.key)) return;
-  const items = [...document.querySelectorAll(".item")];
-  if (!items.length) return;
+document.addEventListener("keydown", (event) => {
+  if (
+    !["ArrowDown", "ArrowUp"].includes(event.key) ||
+    event.ctrlKey || event.metaKey || event.altKey || event.shiftKey ||
+    $("review").hidden || itemIndex() < 0 ||
+    document.querySelector("dialog[open]") ||
+    event.target.closest?.("input, select, textarea, svg, [contenteditable]")
+  )
+    return;
   event.preventDefault();
-  const current = items.findIndex(
-    (item) => item.getAttribute("aria-current") === "true",
-  );
-  const next =
-    items[
-      Math.max(
-        0,
-        Math.min(items.length - 1, current + (event.key === "ArrowDown" ? 1 : -1)),
-      )
-    ];
-  if (next === items[current]) return;
-  next.focus();
-  next.scrollIntoView({ block: "nearest" });
-  next.click();
+  stepByKey(event.key === "ArrowDown" ? 1 : -1);
 });
 document.addEventListener("click", async (event) => {
   const button = event.target.closest("[data-browse]");
