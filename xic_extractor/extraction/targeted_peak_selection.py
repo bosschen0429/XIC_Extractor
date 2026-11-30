@@ -43,7 +43,7 @@ from xic_extractor.peak_detection.models import (
 from xic_extractor.peak_detection.observations import (
     physical_peak_observation_integration,
 )
-from xic_extractor.peak_detection.peak_selection import select_peak_and_area
+from xic_extractor.peak_detection.peak_selection import score_selected_peak
 from xic_extractor.peak_detection.physical_peak_candidate_adapter import (
     answer_selected_physical_candidate,
     physical_candidates_result,
@@ -209,11 +209,9 @@ class TargetedCandidateAssessment:
             n_prominent_peaks=competing_region_count,
         )
 
-        def context_selector(scored, **_kwargs):
-            return next(item for item in scored if item.candidate == selected)
-
-        return select_peak_and_area(
+        return score_selected_peak(
             candidate_population,
+            selected,
             preferred_rt=(
                 selected.selection_apex_rt
                 if scoring_context_builder is None
@@ -226,7 +224,6 @@ class TargetedCandidateAssessment:
             evidence_role="ISTD" if self.target.is_istd else "Analyte",
             istd_pair=self.target.istd_pair,
             paired_istd_anchor_rt=paired_istd_anchor_rt,
-            evidence_selector=context_selector,
         )
 
     def complete_result(

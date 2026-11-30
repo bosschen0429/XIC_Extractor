@@ -348,7 +348,6 @@ def test_paired_istd_anchor_delta_is_typed_rt_evidence() -> None:
     assert summary.evidence_facts.rt.paired_istd_delta_min == 0.7
     assert summary.evidence_facts.rt.role == "Analyte"
     assert summary.evidence_facts.chemical.ms2_present is False
-    assert summary.evidence_facts.area == candidate.peak.area
     assert summary.reason == scored.reason
     assert scored.evidence_score is not None
     assert summary.raw_score == scored.evidence_score.raw_score

@@ -1,6 +1,5 @@
 """Synthetic Targeted inputs shared by method and Workbench tests."""
 
-from xic_extractor.configuration.models import ExtractionConfig
 from xic_extractor.evidence.neutral_loss import CandidateMS2Evidence, NLStatus
 from xic_extractor.peak_detection.hypotheses import (
     AuditTrail,
@@ -9,7 +8,6 @@ from xic_extractor.peak_detection.hypotheses import (
     PeakHypothesis,
 )
 from xic_extractor.peak_detection.models import PeakDetectionResult
-from xic_extractor.peak_detection.peak_selection import select_peak_and_area
 from xic_extractor.peak_detection.physical_peak_candidate_adapter import (
     physical_candidates_result,
 )
@@ -100,17 +98,25 @@ class ScopedMs2WindowReader:
         )
 
 
-def physical_peak_result(
-    rt, intensity, config: ExtractionConfig, *, preferred_rt: float
-) -> PeakDetectionResult:
-    """Select from the Targeted physical-segment population of one trace."""
+def physical_peak_result(rt, intensity, *, preferred_rt: float) -> PeakDetectionResult:
+    """Build the known selected result of the synthetic physical trace."""
     prepared = prepare_physical_signal(rt, intensity)
     universe = enumerate_physical_segment_universe(
         prepared, segmentation="localized_valley"
     )
-    return select_peak_and_area(
-        physical_candidates_result(
-            prepared, universe, selection_policy_version=PHYSICAL_PEAK_ENVELOPE_POLICY
-        ),
-        preferred_rt=preferred_rt,
+    population = physical_candidates_result(
+        prepared, universe, selection_policy_version=PHYSICAL_PEAK_ENVELOPE_POLICY
+    )
+    selected = min(
+        population.candidates,
+        key=lambda candidate: abs(candidate.selection_apex_rt - preferred_rt),
+    )
+    return PeakDetectionResult(
+        status=population.status,
+        selected_candidate=selected,
+        n_points=population.n_points,
+        max_smoothed=population.max_smoothed,
+        n_prominent_peaks=population.n_prominent_peaks,
+        candidates=population.candidates,
+        selection_reference_rt=preferred_rt,
     )

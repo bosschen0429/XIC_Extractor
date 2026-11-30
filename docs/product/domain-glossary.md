@@ -62,9 +62,6 @@ tests.
   Selection identifies the candidate a projection uses; it does not by itself
   grant counted detection or writer authority.
 - `IntegrationResult`: selected boundaries, area and integration diagnostics.
-- `DecisionRecord`: audit record of how evidence, gates, tie-breaks and
-  projection authority produced a decision. It is not an LC-MS `Trace` and not
-  analytical evidence.
 - `cross-sample group`: one cross-sample feature hypothesis, identified by its
   members. A member is one canonical sample plus one peak hypothesis; a group
   holds at most one member per sample.
@@ -238,7 +235,6 @@ stable because they identify existing data or public interfaces.
 | `SDO/LEK` | the lab's two-standard instrument-check set (SDO and LEK) | `SDOLEK` in prose |
 | `revisit` | one context-directed Backfill attempt, represented by the retained `ObservationRevisit*` receipt types | a repair of a previously observed peak |
 | `recovery` | resuming or closing a run after a runtime failure | Backfill; candidate search; oracle recall |
-| `relaxed search` | the peak-detection search near a preferred RT with relaxed thresholds (`peak_detection/relaxed_search.py`) | — |
 | `recall` | the fraction of oracle reference compounds a run finds | — |
 | `Workbench` | the daily HTML application (`xic_workbench/`) where users set up, run, and review analyses; see [Workbench](workbench.md) | a second review program |
 | `Inspector` | the shared review view (`xic_inspector/`) that Workbench embeds and offline HTML reports reuse | a separate application to launch |

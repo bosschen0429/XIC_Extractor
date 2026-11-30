@@ -85,7 +85,7 @@ def production_case(
             rt_max=target.rt_max,
             ppm_tol=target.ppm_tol,
         )
-        peak_result = physical_peak_result(rt, intensity, config, preferred_rt=1.5)
+        peak_result = physical_peak_result(rt, intensity, preferred_rt=1.5)
         candidate = peak_result.selected_candidate
         assert candidate is not None
         profile = resolve_signal_processing_profile(

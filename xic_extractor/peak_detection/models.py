@@ -74,7 +74,6 @@ class PeakCandidateScore:
     cap_labels: tuple[str, ...] = ()
     prior_rt: float | None = None
     quality_penalty: int = 0
-    selection_quality_penalty: float | None = None
     severities: tuple[tuple[int, str], ...] = ()
     evidence_facts: CandidateEvidenceFacts | None = None
 

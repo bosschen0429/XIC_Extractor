@@ -20,7 +20,6 @@ class ScoredCandidate:
     reason: str
     prior_rt: float | None
     quality_penalty: int = 0
-    selection_quality_penalty: float | None = None
 
     evidence_score: EvidenceScore | None = None
     evidence_facts: CandidateEvidenceFacts | None = None
