@@ -303,9 +303,7 @@ def test_acquire_orders_by_raw_even_with_a_sample_metadata_source(
         raw_paths: list[Path],
         progress_callback=None,
         should_stop=None,
-        defer_analyte_selection=False,
     ) -> RunOutput:
-        assert defer_analyte_selection is True
         assert config_arg is config
         assert targets_arg is targets
         assert [path.name for path in raw_paths] == ["RawA.raw"]
@@ -339,7 +337,6 @@ def test_per_file_result_primitive_captures_file_errors(
         config,
         targets,
         raw_path,
-        scoring_context_factory=None,
     )
 
     assert result.raw_index == 2

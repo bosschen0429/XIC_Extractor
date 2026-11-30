@@ -1,8 +1,8 @@
 from dataclasses import dataclass
 from typing import Literal, Protocol, cast
 
-from xic_extractor.configuration.models import ExtractionConfig, Target
-from xic_extractor.evidence.neutral_loss import CandidateMS2Evidence, NLResult
+from xic_extractor.configuration.models import Target
+from xic_extractor.evidence.neutral_loss import CandidateMS2Evidence
 from xic_extractor.peak_detection.models import PeakDetectionResult, PeakResult
 from xic_extractor.peak_detection.physical_peak_models import PhysicalPeakEvaluation
 
@@ -42,9 +42,6 @@ class ExtractionResultLike(Protocol):
     def peak_result(self) -> PeakDetectionResult: ...
 
     @property
-    def nl(self) -> NLResult | None: ...
-
-    @property
     def candidate_ms2_evidence(self) -> CandidateMS2Evidence | None: ...
 
     @property
@@ -61,7 +58,6 @@ def build_diagnostic_records(
     sample_name: str,
     target: Target,
     result: ExtractionResultLike,
-    config: ExtractionConfig,
 ) -> list[DiagnosticRecord]:
     """Diagnostics of one Targeted result.
 
@@ -81,7 +77,7 @@ def build_diagnostic_records(
             )
         )
 
-    records.extend(build_ms2_diagnostic_records(sample_name, target, result, config))
+    records.extend(build_ms2_diagnostic_records(sample_name, target, result))
 
     if result.peak_result.status == "OK" and result.peak_result.peak is not None:
         peak = result.peak_result.peak
@@ -113,80 +109,19 @@ def build_ms2_diagnostic_records(
     sample_name: str,
     target: Target,
     result: ExtractionResultLike,
-    config: ExtractionConfig,
 ) -> list[DiagnosticRecord]:
     """Render the current selected peak's evidence, including after Backfill."""
-    records = []
-    issue = _selected_or_window_nl_issue(result)
-    if issue is not None:
-        records.append(
-            DiagnosticRecord(
-                sample_name=sample_name,
-                target_label=target.label,
-                issue=cast(DiagnosticIssue, issue),
-                reason=_nl_reason(target, result, config),
-            )
+    evidence = result.candidate_ms2_evidence
+    if evidence is None or evidence.nl_status not in {"NL_FAIL", "NO_MS2"}:
+        return []
+    return [
+        DiagnosticRecord(
+            sample_name=sample_name,
+            target_label=target.label,
+            issue=cast(DiagnosticIssue, evidence.nl_status),
+            reason=_candidate_ms2_reason(target, evidence),
         )
-    return records
-
-
-def _selected_or_window_nl_issue(result: ExtractionResultLike) -> str | None:
-    candidate_ms2 = result.candidate_ms2_evidence
-    if candidate_ms2 is not None and candidate_ms2.nl_status in {"NL_FAIL", "NO_MS2"}:
-        return candidate_ms2.nl_status
-    if (
-        candidate_ms2 is None
-        and result.nl is not None
-        and result.nl.status
-        in {
-            "NL_FAIL",
-            "NO_MS2",
-        }
-    ):
-        return result.nl.status
-    return None
-
-
-def _nl_reason(
-    target: Target, result: ExtractionResultLike, config: ExtractionConfig
-) -> str:
-    candidate_ms2 = result.candidate_ms2_evidence
-    if candidate_ms2 is not None:
-        return _candidate_ms2_reason(target, candidate_ms2)
-    assert result.nl is not None
-    nl = result.nl
-    if nl.status == "NO_MS2":
-        return (
-            f"No MS2 scan targeting precursor {target.mz} +/- "
-            f"{config.ms2_precursor_tol_da:g} Da within RT "
-            f"[{target.rt_min}, {target.rt_max}]; "
-            f"{nl.valid_ms2_scan_count} valid MS2 scans in window "
-            f"({nl.parse_error_count} parse errors)"
-        )
-
-    limit = target.nl_ppm_max if target.nl_ppm_max is not None else 0.0
-    assert target.neutral_loss_da is not None
-    nl_da = target.neutral_loss_da
-    expected_product = target.mz - nl_da
-
-    if nl.best_ppm is not None:
-        rt_info = (
-            f" at scan RT {nl.best_scan_rt:.3f} min"
-            if nl.best_scan_rt is not None
-            else ""
-        )
-        return (
-            f"Precursor {target.mz} triggered {nl.matched_scan_count} MS2 scans; "
-            f"NL {nl_da:g} Da → expected product m/z {expected_product:.4f}; "
-            f"best observed-loss error {nl.best_ppm:.1f} ppm "
-            f"(quadrature window at {limit:g} ppm per ion){rt_info}"
-        )
-
-    return (
-        f"Precursor {target.mz} triggered {nl.matched_scan_count} MS2 scans; "
-        f"NL {nl_da:g} Da → expected product m/z {expected_product:.4f}; "
-        f"not detected in any matched scan"
-    )
+    ]
 
 
 def _candidate_ms2_reason(target: Target, evidence: CandidateMS2Evidence) -> str:

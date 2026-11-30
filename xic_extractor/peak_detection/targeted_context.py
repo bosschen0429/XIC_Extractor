@@ -19,7 +19,8 @@ from xic_extractor.peak_detection.physical_peak_models import (
     PhysicalSegment,
     PreparedSignal,
 )
-from xic_extractor.peak_detection.selection import ANCHOR_SELECTION_MIN_INTENSITY_RATIO
+
+ANCHOR_SELECTION_MIN_INTENSITY_RATIO = 0.2
 
 
 @dataclass(frozen=True)

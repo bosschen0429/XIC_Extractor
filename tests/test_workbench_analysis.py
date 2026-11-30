@@ -694,8 +694,18 @@ def test_http_retired_settings_and_removed_routes_are_not_accepted(tmp_path):
     with workbench_client(workspace) as request:
         _, config, _ = request("/api/config")
         settings = {**config["settings"], "ms2_precursor_tol_da": "1.2"}
-        assert request("/api/targeted/settings", {"settings": settings})[0] == 400
-        for route in ("/api/targeted/method/save", "/api/targeted/method/load"):
+        assert (
+            request(
+                "/api/targeted/save",
+                {"settings": settings, "targets": config["targets"]},
+            )[0]
+            == 400
+        )
+        for route in (
+            "/api/targeted/settings",
+            "/api/targeted/method/save",
+            "/api/targeted/method/load",
+        ):
             assert request(route, {"settings": config["settings"]})[0] == 404
         assert request("/api/config")[1]["settings"] == config["settings"]
         assert not (tmp_path / "config" / "settings.csv").exists()

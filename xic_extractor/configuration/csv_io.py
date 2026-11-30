@@ -1,6 +1,5 @@
 import csv
 import io
-import os
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
@@ -123,27 +122,12 @@ def _read_target_file_rows(
         return result
 
 
-def write_config_snapshot(
-    directory: Path,
-    settings: Mapping[str, str],
-    target_rows: Sequence[Mapping[str, str]],
-) -> None:
-    """Write machine-owned run inputs, not user-editable method documents."""
+def encode_target_rows(target_rows: Sequence[Mapping[str, str]]) -> bytes:
     fields = tuple(
         dict.fromkeys([*TARGET_FIELDS, *(key for row in target_rows for key in row)])
     )
-    tables = (
-        (
-            "settings.csv",
-            ("key", "value"),
-            [{"key": key, "value": value} for key, value in settings.items()],
-        ),
-        ("targets.csv", fields, target_rows),
-    )
-    for name, columns, rows in tables:
-        with (directory / name).open("w", encoding="utf-8", newline="") as handle:
-            writer = csv.DictWriter(handle, fieldnames=columns)
-            writer.writeheader()
-            writer.writerows(rows)
-            handle.flush()
-            os.fsync(handle.fileno())
+    with io.StringIO(newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fields)
+        writer.writeheader()
+        writer.writerows(target_rows)
+        return handle.getvalue().encode("utf-8")

@@ -10,7 +10,7 @@ from xic_extractor.configuration.signal_processing_profile import (
     SignalProcessingProfile,
 )
 from xic_extractor.extraction.scoring_factory import (
-    build_scoring_context_factory,
+    build_scoring_context,
     is_credible_istd_peak,
     paired_istd_fwhm,
     selected_shape_metrics,
@@ -34,20 +34,13 @@ from xic_extractor.peak_detection.signal_quality import (
 )
 
 
-@pytest.mark.parametrize(
-    "sample,anchor,reference", [("S1", 11.8, 12.0), ("S2", 13.8, 14.0)]
-)
-def test_factory_scores_analyte_against_current_sample_reference(
-    sample, anchor, reference
-):
-    factory = build_scoring_context_factory(
-        config=_config(),
-    )
+@pytest.mark.parametrize("anchor,reference", [(11.8, 12.0), (13.8, 14.0)])
+def test_scoring_analyte_against_current_sample_reference(anchor, reference):
     rt = np.linspace(reference - 0.3, reference + 0.3, 7)
     intensity = np.array([0.0, 1.0, 4.0, 8.0, 4.0, 1.0, 0.0])
-    builder = factory(
+    builder = build_scoring_context(
+        config=_config(),
         target=_target(label="Analyte-A", is_istd=False, istd_pair="ISTD-A"),
-        sample_name=sample,
         rt=rt,
         intensity=intensity,
         prepared_result=_prepared(rt, intensity),
@@ -137,12 +130,9 @@ def test_same_prepared_shape_is_shared_by_analyte_and_selected_istd(
         prepared_result, _peak_result(candidate, sample_count)
     )
     assert metrics is not None
-    factory = build_scoring_context_factory(
+    ctx = build_scoring_context(
         config=_config(signal_processing_window_points=window_points),
-    )
-    ctx = factory(
         target=target,
-        sample_name="SampleA",
         rt=rt,
         intensity=intensity,
         prepared_result=prepared_result,
@@ -165,12 +155,9 @@ def test_missing_paired_width_retains_neutral_width_quality() -> None:
     rt = np.linspace(0.0, 2.0, 301)
     target = _target(label="Analyte-A", is_istd=False, istd_pair="ISTD-A")
     candidate = _candidate(apex_index=150)
-    factory = build_scoring_context_factory(
+    ctx = build_scoring_context(
         config=_config(),
-    )
-    ctx = factory(
         target=target,
-        sample_name="SampleA",
         rt=rt,
         intensity=_gaussian(rt),
         prepared_result=_prepared(rt, _gaussian(rt)),
@@ -197,10 +184,9 @@ def test_missing_prepared_shape_keeps_quality_unknown(
     assert prepared_result.prepared is None
     assert prepared_result.baseline_unclipped is None
     candidate = _candidate(apex_index=sample_count // 2)
-    factory = build_scoring_context_factory(config=_config())
-    ctx = factory(
+    ctx = build_scoring_context(
+        config=_config(),
         target=_target(label="Analyte-A", is_istd=False, istd_pair="ISTD-A"),
-        sample_name="SampleA",
         rt=rt,
         intensity=intensity,
         prepared_result=prepared_result,
@@ -230,7 +216,7 @@ def test_missing_prepared_shape_keeps_quality_unknown(
 
 
 @pytest.mark.parametrize("window_points", [7, 15])
-def test_rebuilt_factories_share_physical_baseline_and_raw_noise(
+def test_scoring_contexts_share_physical_baseline_and_raw_noise(
     monkeypatch, window_points
 ):
     import xic_extractor.peak_detection.physical_peak_evaluation as physical_owner
@@ -250,10 +236,9 @@ def test_rebuilt_factories_share_physical_baseline_and_raw_noise(
     )
     assert result.prepared is not None
     for _ in range(2):
-        factory = build_scoring_context_factory(config=_config())
-        builder = factory(
+        builder = build_scoring_context(
+            config=_config(),
             target=_target(label="A", is_istd=False, istd_pair=""),
-            sample_name="S",
             rt=rt,
             intensity=raw,
             prepared_result=result,
@@ -301,11 +286,10 @@ def test_missing_baseline_never_triggers_another_solve(monkeypatch, absence):
     result = _prepared(rt, raw)
     if absence == "restored":
         result = replace(result, baseline_unclipped=None)
-    factory = build_scoring_context_factory(config=_config())
     candidate = _quality_candidate(15)
-    ctx = factory(
+    ctx = build_scoring_context(
+        config=_config(),
         target=_target(label="A", is_istd=False, istd_pair=""),
-        sample_name="S",
         rt=rt,
         intensity=raw,
         prepared_result=result,
@@ -342,10 +326,9 @@ def test_morphology_failure_does_not_change_raw_signal_quality(monkeypatch, erro
     monkeypatch.setattr(
         factory_owner, "gaussian15_positive_asls_residual_trace", failed
     )
-    factory = build_scoring_context_factory(config=_config())
-    ctx = factory(
+    ctx = build_scoring_context(
+        config=_config(),
         target=_target(label="A", is_istd=False, istd_pair=""),
-        sample_name="S",
         rt=rt,
         intensity=raw,
         prepared_result=result,

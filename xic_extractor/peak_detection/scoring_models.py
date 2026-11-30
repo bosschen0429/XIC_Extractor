@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -11,26 +11,23 @@ from xic_extractor.peak_detection.signal_quality import SignalQuality
 
 if TYPE_CHECKING:
     from xic_extractor.peak_detection.evidence_facts import CandidateEvidenceFacts
+    from xic_extractor.peak_detection.models import PeakCandidate
 
 
 @dataclass(frozen=True)
 class ScoredCandidate:
-    candidate: Any
+    candidate: PeakCandidate
     severities: tuple[tuple[int, str], ...]
     reason: str
     prior_rt: float | None
+    evidence_score: EvidenceScore
+    evidence_facts: CandidateEvidenceFacts
     quality_penalty: int = 0
-    selection_quality_penalty: float | None = None
-
-    evidence_score: EvidenceScore | None = None
-    evidence_facts: CandidateEvidenceFacts | None = None
 
 
 @dataclass(frozen=True)
 class ScoringContext:
-    rt_array: np.ndarray
     intensity_array: np.ndarray
-    apex_index: int
     half_width_ratio: float
     fwhm_ratio: float | None
     ms2_present: bool

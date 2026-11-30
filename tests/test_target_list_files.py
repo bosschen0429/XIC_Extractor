@@ -202,29 +202,21 @@ def _workspace(tmp_path, *, settings=None):
     return config_dir
 
 
-def test_prepared_list_receipt_survives_source_edits(tmp_path):
-    from xic_extractor.configuration.loader import (
-        load_config_snapshot,
-        prepare_targeted_config,
-    )
+def test_prepared_targets_survive_source_edits(tmp_path):
+    from xic_extractor.configuration.loader import prepare_targeted_config
 
     config_dir = _workspace(tmp_path, settings={})
     list_path = tmp_path / "list.xlsx"
     target_list = files.create_target_list(targeted_rows())
     files.save_target_list(target_list, list_path)
     prepared = prepare_targeted_config(config_dir, target_list_path=list_path)
-    receipt = prepared.input_config_dir
     assert prepared.config.signal_processing_method == "gaussian"
     assert prepared.config.data_dir == tmp_path / "raw"
     assert prepared.config.dll_dir == tmp_path / "dll"
     list_path.write_text("changed", encoding="utf-8")
     (config_dir / "workspace.json").write_text("changed", encoding="utf-8")
-    output_dir = prepared.config.output_csv.parent
-    reloaded, targets = load_config_snapshot(receipt, output_dir=output_dir)
-    assert reloaded.target_config_hash == prepared.config.target_config_hash
-    assert tuple(targets) == prepared.targets
+    assert prepared.targets == target_list.targets
     prepared.cleanup()
-    assert not receipt.exists()
 
 
 def test_new_batch_does_not_inherit_injection_order_and_explicit_order_is_frozen(
@@ -261,8 +253,11 @@ def test_new_batch_does_not_inherit_injection_order_and_explicit_order_is_frozen
     )
     new_order.write_text("changed", encoding="utf-8")
     assert prepared.config.data_dir == batch_two
-    assert prepared.config.injection_order_source.read_bytes() == original
-    assert prepared.config.injection_order_source.parent == prepared.input_config_dir
+    frozen_order = prepared.config.injection_order_source
+    assert frozen_order != new_order
+    assert frozen_order.read_bytes() == original
+    prepared.cleanup()
+    assert not frozen_order.exists()
 
 
 @pytest.mark.parametrize("damage", ["formula", "duplicate", "missing", "bad_pair"])

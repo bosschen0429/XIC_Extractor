@@ -19,8 +19,6 @@ from xic_extractor.peak_detection.scoring_metrics import (
     symmetry_severity,
 )
 from xic_extractor.peak_detection.scoring_quality import (
-    candidate_quality_penalty,
-    candidate_selection_quality_penalty,
     hard_quality_flags,
 )
 
@@ -98,23 +96,16 @@ class RtEvidenceFacts:
 @dataclass(frozen=True)
 class BoundaryEvidenceFacts:
     proposal_sources: tuple[str, ...] = ()
-    chrom_peak_segment_present: bool = False
     boundary_sources: tuple[str, ...] = ("candidate_interval",)
 
 
 @dataclass(frozen=True)
 class CandidateEvidenceFacts:
     facts_version: str
-    candidate_id: str
-    abundance: float
-    area: float
-    height: float
     trace: TraceEvidenceFacts
     chemical: ChemicalEvidenceFacts
     rt: RtEvidenceFacts
     boundary: BoundaryEvidenceFacts
-    quality_penalty: int = 0
-    selection_quality_penalty: float | None = None
 
 
 def build_candidate_evidence_facts(
@@ -125,13 +116,8 @@ def build_candidate_evidence_facts(
     istd_pair: str = "",
     paired_istd_anchor_rt_min: float | None = None,
 ) -> CandidateEvidenceFacts:
-    quality_penalty, _ = candidate_quality_penalty(candidate)
     return CandidateEvidenceFacts(
         facts_version=FACTS_VERSION,
-        candidate_id=_candidate_id(candidate),
-        abundance=_candidate_abundance(candidate),
-        area=_candidate_area(candidate),
-        height=_candidate_height(candidate),
         trace=_trace_facts(candidate, ctx),
         chemical=_chemical_facts(ctx),
         rt=_rt_facts(
@@ -142,8 +128,6 @@ def build_candidate_evidence_facts(
             paired_istd_anchor_rt_min=paired_istd_anchor_rt_min,
         ),
         boundary=_boundary_facts(candidate),
-        quality_penalty=quality_penalty,
-        selection_quality_penalty=candidate_selection_quality_penalty(candidate),
     )
 
 
@@ -415,40 +399,7 @@ def _boundary_facts(candidate: PeakCandidate) -> BoundaryEvidenceFacts:
     )
     return BoundaryEvidenceFacts(
         proposal_sources=proposal_sources,
-        chrom_peak_segment_present="chrom_peak_segment" in proposal_sources,
     )
-
-
-def _candidate_id(candidate: PeakCandidate) -> str:
-    sources = ";".join(str(source) for source in candidate.proposal_sources)
-    selected_rt = float(candidate.selection_apex_rt)
-    peak_start = candidate.peak.peak_start
-    peak_end = candidate.peak.peak_end
-    return "|".join(
-        (
-            sources,
-            f"{selected_rt:.5f}",
-            f"{float(peak_start):.5f}",
-            f"{float(peak_end):.5f}",
-        )
-    )
-
-
-def _candidate_abundance(candidate: PeakCandidate) -> float:
-    area = _candidate_area(candidate)
-    if area > 0:
-        return area
-    return _candidate_height(candidate)
-
-
-def _candidate_area(candidate: PeakCandidate) -> float:
-    value = float(candidate.peak.area)
-    return value if _is_finite(value) else 0.0
-
-
-def _candidate_height(candidate: PeakCandidate) -> float:
-    value = float(candidate.selection_apex_intensity)
-    return value if _is_finite(value) else 0.0
 
 
 def _severity_quality(

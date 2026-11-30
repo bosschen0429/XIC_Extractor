@@ -1,6 +1,6 @@
 """Synthetic Targeted inputs shared by method and Workbench tests."""
 
-from xic_extractor.configuration.models import ExtractionConfig
+from xic_extractor.evidence.neutral_loss import CandidateMS2Evidence, NLStatus
 from xic_extractor.peak_detection.hypotheses import (
     AuditTrail,
     EvidenceVector,
@@ -8,7 +8,6 @@ from xic_extractor.peak_detection.hypotheses import (
     PeakHypothesis,
 )
 from xic_extractor.peak_detection.models import PeakDetectionResult
-from xic_extractor.peak_detection.peak_selection import select_peak_and_area
 from xic_extractor.peak_detection.physical_peak_candidate_adapter import (
     physical_candidates_result,
 )
@@ -19,6 +18,23 @@ from xic_extractor.peak_detection.physical_peak_evaluation import (
 from xic_extractor.peak_detection.physical_peak_models import (
     PHYSICAL_PEAK_ENVELOPE_POLICY,
 )
+
+
+def candidate_ms2_evidence(
+    status: NLStatus,
+    best_loss_ppm: float | None,
+) -> CandidateMS2Evidence:
+    return CandidateMS2Evidence(
+        ms2_present=status != "NO_MS2",
+        nl_match=status in {"OK", "WARN"},
+        nl_status=status,
+        trigger_scan_count=1 if status != "NO_MS2" else 0,
+        strict_nl_scan_count=1 if status in {"OK", "WARN"} else 0,
+        best_loss_ppm=best_loss_ppm,
+        best_scan_rt=9.0 if best_loss_ppm is not None else None,
+        best_product_base_ratio=0.5 if best_loss_ppm is not None else None,
+        alignment_source="region" if status != "NO_MS2" else "none",
+    )
 
 
 def selected_targeted_hypothesis(
@@ -82,17 +98,25 @@ class ScopedMs2WindowReader:
         )
 
 
-def physical_peak_result(
-    rt, intensity, config: ExtractionConfig, *, preferred_rt: float
-) -> PeakDetectionResult:
-    """Select from the Targeted physical-segment population of one trace."""
+def physical_peak_result(rt, intensity, *, preferred_rt: float) -> PeakDetectionResult:
+    """Build the known selected result of the synthetic physical trace."""
     prepared = prepare_physical_signal(rt, intensity)
     universe = enumerate_physical_segment_universe(
         prepared, segmentation="localized_valley"
     )
-    return select_peak_and_area(
-        physical_candidates_result(
-            prepared, universe, selection_policy_version=PHYSICAL_PEAK_ENVELOPE_POLICY
-        ),
-        preferred_rt=preferred_rt,
+    population = physical_candidates_result(
+        prepared, universe, selection_policy_version=PHYSICAL_PEAK_ENVELOPE_POLICY
+    )
+    selected = min(
+        population.candidates,
+        key=lambda candidate: abs(candidate.selection_apex_rt - preferred_rt),
+    )
+    return PeakDetectionResult(
+        status=population.status,
+        selected_candidate=selected,
+        n_points=population.n_points,
+        max_smoothed=population.max_smoothed,
+        n_prominent_peaks=population.n_prominent_peaks,
+        candidates=population.candidates,
+        selection_reference_rt=preferred_rt,
     )

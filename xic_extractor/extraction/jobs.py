@@ -11,7 +11,6 @@ from typing import Any
 from xic_extractor.configuration.models import ExtractionConfig, Target
 from xic_extractor.execution.workers import execute_process_jobs
 from xic_extractor.extraction.result_models import RawFileExtractionResult
-from xic_extractor.extraction.scoring_factory import build_scoring_context_factory
 from xic_extractor.processing_identity import AcquisitionSourceExpectation
 
 
@@ -22,7 +21,6 @@ class RawFileJob:
     config: ExtractionConfig
     targets: tuple[Target, ...]
     expected_acquisition_source: AcquisitionSourceExpectation | None = None
-    defer_analyte_selection: bool = False
 
 
 @dataclass(frozen=True)
@@ -123,21 +121,12 @@ def extract_raw_file_job(job: RawFileJob) -> WorkerResult:
     from xic_extractor.extraction.target_extraction import extract_raw_file_result
 
     try:
-        scoring_context_factory = build_scoring_context_factory(config=job.config)
-        extraction_kwargs: dict[str, Any] = {}
-        if job.defer_analyte_selection:
-            extraction_kwargs["defer_analyte_selection"] = True
-        if job.expected_acquisition_source is not None:
-            extraction_kwargs["expected_acquisition_source"] = (
-                job.expected_acquisition_source
-            )
         return extract_raw_file_result(
             job.raw_index,
             job.config,
             list(job.targets),
             job.raw_path,
-            scoring_context_factory=scoring_context_factory,
-            **extraction_kwargs,
+            expected_acquisition_source=job.expected_acquisition_source,
         )
     except Exception as exc:
         return WorkerError(

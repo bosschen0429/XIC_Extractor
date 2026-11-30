@@ -33,7 +33,6 @@ from xic_extractor.peak_detection.scoring_models import (
 )
 from xic_extractor.peak_detection.scoring_quality import (
     candidate_quality_penalty,
-    candidate_selection_quality_penalty,
     has_adap_like_quality_flags,
     trace_quality_cap_required,
     trace_quality_severities,
@@ -50,9 +49,6 @@ def score_candidate(
     paired_istd_anchor_rt: float | None = None,
 ) -> ScoredCandidate:
     quality_penalty, quality_notes = candidate_quality_penalty(candidate)
-    selection_quality_penalty = quality_penalty + candidate_selection_quality_penalty(
-        candidate
-    )
     severities: list[tuple[int, str]] = [
         symmetry_severity(ctx.half_width_ratio),
         local_sn_severity(ctx.signal_quality),
@@ -103,7 +99,6 @@ def score_candidate(
         reason=reason,
         prior_rt=prior_rt,
         quality_penalty=quality_penalty,
-        selection_quality_penalty=selection_quality_penalty,
         evidence_score=evidence_score,
         evidence_facts=evidence_facts,
     )
@@ -228,21 +223,16 @@ def _is_sparse_apex_fallback_ms2(candidate: PeakCandidate, ctx: ScoringContext) 
 
 
 def candidate_score_summary(scored_candidate: ScoredCandidate) -> PeakCandidateScore:
-    evidence_score = scored_candidate.evidence_score
+    evidence = scored_candidate.evidence_score
     return PeakCandidateScore(
         candidate=scored_candidate.candidate,
         reason=scored_candidate.reason,
-        raw_score=evidence_score.raw_score if evidence_score is not None else None,
-        support_labels=(
-            evidence_score.support_labels if evidence_score is not None else ()
-        ),
-        concern_labels=(
-            evidence_score.concern_labels if evidence_score is not None else ()
-        ),
-        cap_labels=evidence_score.cap_labels if evidence_score is not None else (),
+        raw_score=evidence.raw_score,
+        support_labels=evidence.support_labels,
+        concern_labels=evidence.concern_labels,
+        cap_labels=evidence.cap_labels,
         prior_rt=scored_candidate.prior_rt,
         quality_penalty=scored_candidate.quality_penalty,
-        selection_quality_penalty=scored_candidate.selection_quality_penalty,
         severities=scored_candidate.severities,
         evidence_facts=scored_candidate.evidence_facts,
     )

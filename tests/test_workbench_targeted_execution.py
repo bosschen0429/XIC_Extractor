@@ -39,14 +39,14 @@ def test_targeted_run_uses_canonical_service_and_returns_published_two_sample_su
         file_results=[
             SimpleNamespace(
                 results={
-                    "Analyte": _result(area=10.0, nl_status="OK", detected=True),
-                    "ISTD": _result(area=20.0, nl_status="OK", detected=True),
+                    "Analyte": _result(area=10.0, detected=True),
+                    "ISTD": _result(area=20.0, detected=True),
                 }
             ),
             SimpleNamespace(
                 results={
-                    "Analyte": _result(area=30.0, nl_status="NO_MS2", detected=False),
-                    "ISTD": _result(area=60.0, nl_status="NL_FAIL", detected=False),
+                    "Analyte": _result(area=30.0, detected=False),
+                    "ISTD": _result(area=60.0, detected=False),
                 }
             ),
         ],
@@ -91,10 +91,6 @@ def test_targeted_run_uses_canonical_service_and_returns_published_two_sample_su
         "label": "Analyte",
         "detected": 1,
         "total": 2,
-        "nl_ok": 1,
-        "nl_warn": 0,
-        "nl_fail": 0,
-        "nl_no_ms2": 1,
         "median_area": 20.0,
     }
     assert summary["istd_warnings"] == [{"label": "ISTD", "detected": 1, "total": 2}]
@@ -166,9 +162,7 @@ def test_targeted_run_keeps_success_when_cancellation_arrives_after_publication(
     target = _target("Analyte")
     output = SimpleNamespace(
         file_results=[
-            SimpleNamespace(
-                results={"Analyte": _result(area=10.0, nl_status="OK", detected=True)}
-            )
+            SimpleNamespace(results={"Analyte": _result(area=10.0, detected=True)})
         ],
         diagnostics=[],
     )
@@ -240,7 +234,7 @@ def _substitute_prepared_inputs(monkeypatch, module, config_dir, config, targets
     """Substitute the admission interface, not parsing internals.
 
     These adapter tests start with admitted inputs. The neighboring snapshot
-    tests use real CSV preparation and verify frozen calculation/manifest bytes.
+    tests exercise frozen Targets and sample metadata.
     RAW membership still crosses the real discovery/check interface here.
     """
     from xic_extractor.configuration import loader
@@ -253,9 +247,7 @@ def _substitute_prepared_inputs(monkeypatch, module, config_dir, config, targets
     monkeypatch.setattr(
         loader,
         "prepare_targeted_config",
-        lambda *_args, **_kwargs: PreparedTargetedConfig(
-            config, tuple(targets), config_dir
-        ),
+        lambda *_args, **_kwargs: PreparedTargetedConfig(config, tuple(targets)),
     )
 
 
@@ -274,9 +266,8 @@ def _target(label: str, *, is_istd: bool = False, istd_pair: str = "") -> Target
     )
 
 
-def _result(*, area: float, nl_status: str, detected: bool) -> SimpleNamespace:
+def _result(*, area: float, detected: bool) -> SimpleNamespace:
     return SimpleNamespace(
-        nl=SimpleNamespace(status=nl_status),
         targeted_product_projection=SimpleNamespace(counted_detection=detected),
         peak_result=SimpleNamespace(status="OK", peak=object()),
         reported_peak_area=area,

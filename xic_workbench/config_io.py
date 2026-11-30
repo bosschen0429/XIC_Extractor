@@ -49,9 +49,7 @@ def read_settings(*, config_dir: Path | None = None) -> dict[str, str]:
 def write_settings(
     settings: dict[str, str], *, config_dir: Path | None = None
 ) -> dict[str, str]:
-    values, _parsed, _warnings = resolve_settings(
-        read_settings(config_dir=config_dir), settings
-    )
+    values = resolve_settings(read_settings(config_dir=config_dir), settings)
     save_workspace(_runtime_dir(config_dir), settings=values)
     return values
 
@@ -64,9 +62,7 @@ def write_work(
     config_dir: Path | None = None,
     delta_mass: dict | None = None,
 ) -> dict[str, str]:
-    values, _parsed, _warnings = resolve_settings(
-        read_settings(config_dir=config_dir), settings
-    )
+    values = resolve_settings(read_settings(config_dir=config_dir), settings)
     from xic_extractor.configuration.target_list_files import create_target_list
 
     target_list = create_target_list(targets, delta_mass=delta_mass)
@@ -84,7 +80,7 @@ def write_application_settings(
     settings: dict[str, str], *, config_dir: Path | None = None
 ) -> dict[str, str]:
     """Invalid scientific drafts must not block saving machine settings."""
-    values, _parsed, _warnings = resolve_settings(settings)
+    values = resolve_settings(settings)
     selected = {key: values[key] for key in settings}
     save_workspace(_runtime_dir(config_dir), settings=selected)
     return selected

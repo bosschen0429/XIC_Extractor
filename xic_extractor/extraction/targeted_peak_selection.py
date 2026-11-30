@@ -4,9 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, cast
-
-import numpy as np
+from typing import TYPE_CHECKING
 
 from xic_extractor.configuration.models import ExtractionConfig, Target
 from xic_extractor.configuration.targeted_strategy import (
@@ -24,12 +22,8 @@ from xic_extractor.extraction.targeted_peak_evidence import (
     build_targeted_peak_evidence,
     targeted_trigger_events,
 )
-from xic_extractor.extraction.targeted_peak_hypotheses import (
-    build_targeted_peak_hypotheses as build_peak_hypotheses,
-)
 from xic_extractor.mass_accuracy import absolute_ppm_error, mz_tolerance_da
 from xic_extractor.ms2_scan_models import Ms2Window
-from xic_extractor.peak_detection.baseline import BaselineMethod
 from xic_extractor.peak_detection.cid_nl_method_assessment import (
     CidNlCandidateInterval,
     CidNlEvaluationReceipt,
@@ -39,8 +33,7 @@ from xic_extractor.peak_detection.cid_nl_method_assessment import (
 )
 from xic_extractor.peak_detection.cid_nl_peak_support import DdaCidNlPeakSupportPolicy
 from xic_extractor.peak_detection.hypotheses import (
-    CandidateMS2EvidenceMap,
-    PeakHypothesis,
+    build_selected_peak_hypothesis,
 )
 from xic_extractor.peak_detection.models import (
     PeakCandidate,
@@ -50,7 +43,7 @@ from xic_extractor.peak_detection.models import (
 from xic_extractor.peak_detection.observations import (
     physical_peak_observation_integration,
 )
-from xic_extractor.peak_detection.peak_selection import select_peak_and_area
+from xic_extractor.peak_detection.peak_selection import score_selected_peak
 from xic_extractor.peak_detection.physical_peak_candidate_adapter import (
     answer_selected_physical_candidate,
     physical_candidates_result,
@@ -66,10 +59,6 @@ from xic_extractor.peak_detection.physical_peak_models import (
     PhysicalSegmentation,
     PhysicalSegmentUniverse,
     PreparedSignalResult,
-)
-from xic_extractor.peak_detection.selection_decision import (
-    PeakHypothesisSelectionDecision,
-    selection_decision_from_hypothesis,
 )
 from xic_extractor.peak_detection.targeted_context import (
     TargetedPopulationContext,
@@ -186,7 +175,7 @@ class TargetedCandidateAssessment:
         *,
         selected_segment: PhysicalSegment | None,
         competing_region_count: int,
-        scoring_context_builder: ScoringContextBuilder | None,
+        scoring_context_builder: ScoringContextBuilder,
         paired_istd_anchor_rt: float | None,
     ) -> PeakDetectionResult:
         selected = next(
@@ -220,24 +209,15 @@ class TargetedCandidateAssessment:
             n_prominent_peaks=competing_region_count,
         )
 
-        def context_selector(scored, **_kwargs):
-            return next(item for item in scored if item.candidate == selected)
-
-        return select_peak_and_area(
+        return score_selected_peak(
             candidate_population,
-            preferred_rt=(
-                selected.selection_apex_rt
-                if scoring_context_builder is None
-                else self.preferred_rt
-            ),
-            strict_preferred_rt=(
-                True if scoring_context_builder is None else self.strict_preferred_rt
-            ),
+            selected,
+            preferred_rt=self.preferred_rt,
+            strict_preferred_rt=self.strict_preferred_rt,
             scoring_context_builder=scoring_context_builder,
             evidence_role="ISTD" if self.target.is_istd else "Analyte",
             istd_pair=self.target.istd_pair,
             paired_istd_anchor_rt=paired_istd_anchor_rt,
-            evidence_selector=context_selector,
         )
 
     def complete_result(
@@ -247,46 +227,77 @@ class TargetedCandidateAssessment:
         scoring_context_builder: ScoringContextBuilder | None,
         context_selection: TargetedRegionSelection | None = None,
     ) -> ExtractionResult:
-        selection = select_targeted_peak(
-            config=self.config,
-            target=self.target,
-            peak_result=peak_result,
-            trace_group=self.trace_group,
-            candidate_ms2_evidence=self.candidate_ms2_evidence,
-            prepared_result=self.prepared_result,
-            universe=self.universe,
-            selection_rt_min=self.selection_window[0],
-            selection_rt_max=self.selection_window[1],
+        target_label = self.trace_group.context_id
+        if not target_label or target_label != target_label.strip():
+            raise ValueError("Targeted hypothesis adapter requires a normalized label")
+        trace = self.trace_group.primary_trace
+        candidate = peak_result.selected_candidate
+        selected_hypothesis = None
+        selected_ms2_evidence = None
+        physical_evaluation = answer_selected_physical_candidate(
+            self.prepared_result,
+            self.universe,
+            candidate,
+            acquisition_rt_window=(trace.rt_min, trace.rt_max),
+            selection_rt_window=self.selection_window,
             candidate_evaluations=self.candidate_evaluations,
         )
-        candidate = selection.peak_result.selected_candidate
+        if physical_evaluation.state != "available":
+            candidate = None
+            peak_result = replace(
+                peak_result,
+                status=(
+                    "NO_SIGNAL"
+                    if physical_evaluation.reason == "no_signal_above_baseline"
+                    else "PEAK_NOT_FOUND"
+                ),
+                selected_candidate=None,
+                candidates=(),
+                n_prominent_peaks=0,
+                reason=physical_evaluation.reason,
+                severities=(),
+                score_breakdown=(),
+                candidate_scores=(),
+            )
+        elif candidate is not None:
+            selected_ms2_evidence = self.candidate_ms2_evidence.get(candidate)
+            selected_hypothesis = build_selected_peak_hypothesis(
+                trace_group=self.trace_group,
+                candidate=candidate,
+                peak_result=peak_result,
+                integration=physical_peak_observation_integration(physical_evaluation),
+                candidate_ms2_evidence=selected_ms2_evidence,
+                count_no_ms2_as_detected=self.config.count_no_ms2_as_detected,
+            )
+        candidate_index = (
+            tuple(self.candidate_evaluations).index(candidate)
+            if candidate is not None
+            and (
+                self.method_relations is not None
+                or self.target.identification is not None
+            )
+            else None
+        )
         result = build_extraction_result(
-            peak_result=selection.peak_result,
-            nl_result=None,
-            candidate_ms2_evidence=selection.candidate_ms2_evidence,
+            peak_result=peak_result,
+            candidate_ms2_evidence=selected_ms2_evidence,
             target=self.target,
-            candidate=candidate,
             scoring_context_builder=scoring_context_builder,
-            selected_hypothesis=selection.selected_hypothesis,
-            selection_decision=selection.selection_decision,
-            acquisition_trace=selection.trace_group.primary_trace,
-            physical_evaluation=selection.physical_evaluation,
+            selected_hypothesis=selected_hypothesis,
+            acquisition_trace=trace,
+            physical_evaluation=physical_evaluation,
             candidate_physical_evaluations=tuple(self.candidate_evaluations.values()),
             cid_nl_products=self.method_products,
             cid_nl_evaluation_receipt=self.method_receipt,
             cid_nl_relations=self.method_relations,
             cid_nl_candidate_evidence=tuple(self.candidate_ms2_evidence.values()),
             selected_cid_nl_candidate_index=(
-                tuple(self.candidate_evaluations).index(candidate)
-                if candidate is not None and self.method_relations is not None
-                else None
+                candidate_index if self.method_relations is not None else None
             ),
             sample_name=self.trace_group.sample_name,
             method_candidate_evidence=tuple(self.method_assessments.values()),
             selected_method_candidate_index=(
-                tuple(self.candidate_evaluations).index(candidate)
-                if candidate is not None and self.target.identification is not None
-                else None
+                candidate_index if self.target.identification is not None else None
             ),
         )
         admissible_segments = (
@@ -452,162 +463,6 @@ def assess_targeted_candidate_population(
         method_relations=relations,
         method_trigger_events=trigger_events,
     )
-
-
-@dataclass(frozen=True)
-class TargetedPeakSelection:
-    peak_result: PeakDetectionResult
-    physical_evaluation: PhysicalPeakEvaluation
-    candidate_ms2_evidence: CandidateMS2Evidence | None
-    selected_hypothesis: PeakHypothesis | None
-    selection_decision: PeakHypothesisSelectionDecision | None
-    trace_group: TraceGroup
-
-
-def build_production_peak_hypotheses(
-    *,
-    config: ExtractionConfig,
-    sample_name: str,
-    target: Target,
-    peak_result: PeakDetectionResult,
-    candidate_ms2_evidence: CandidateMS2EvidenceMap | None = None,
-    rt: object | None = None,
-    intensity: object | None = None,
-    trace_group: TraceGroup | None = None,
-) -> tuple[PeakHypothesis, ...]:
-    hypotheses = build_peak_hypotheses(
-        sample_name=sample_name,
-        target_label=target.label,
-        role="ISTD" if target.is_istd else "Analyte",
-        istd_pair=target.istd_pair,
-        peak_result=peak_result,
-        candidate_ms2_evidence=candidate_ms2_evidence,
-        rt=rt,
-        intensity=intensity,
-        trace_group=trace_group,
-        baseline_integration_method=cast(
-            BaselineMethod, config.baseline_integration_method
-        ),
-        count_no_ms2_as_detected=config.count_no_ms2_as_detected,
-        ms1_morphology_smoothing_window_points=(
-            config.ms1_morphology_smoothing_window_points
-        ),
-    )
-    return _with_final_selected_result_evidence(hypotheses, peak_result)
-
-
-def selected_peak_hypothesis(
-    hypotheses: tuple[PeakHypothesis, ...],
-) -> PeakHypothesis | None:
-    for hypothesis in hypotheses:
-        if hypothesis.audit.selected:
-            return hypothesis
-    return None
-
-
-def select_targeted_peak(
-    *,
-    config: ExtractionConfig,
-    target: Target,
-    peak_result: PeakDetectionResult,
-    trace_group: TraceGroup,
-    candidate_ms2_evidence: CandidateMS2EvidenceMap | None,
-    prepared_result: PreparedSignalResult,
-    universe: PhysicalSegmentUniverse,
-    selection_rt_min: float,
-    selection_rt_max: float,
-    candidate_evaluations: Mapping[PeakCandidate, PhysicalPeakEvaluation] | None = None,
-) -> TargetedPeakSelection:
-    """Return selection facts synced with physical availability and integration."""
-    trace = trace_group.primary_trace
-    hypotheses = build_production_peak_hypotheses(
-        config=config,
-        sample_name=trace_group.sample_name,
-        target=target,
-        peak_result=peak_result,
-        candidate_ms2_evidence=candidate_ms2_evidence,
-        rt=np.asarray(trace.rt, dtype=float),
-        intensity=np.asarray(trace.intensity, dtype=float),
-        trace_group=trace_group,
-    )
-    selected_hypothesis = selected_peak_hypothesis(hypotheses)
-    candidate = peak_result.selected_candidate
-    selected_ms2_evidence = (
-        candidate_ms2_evidence.get(candidate)
-        if candidate is not None and candidate_ms2_evidence is not None
-        else None
-    )
-    physical_evaluation = answer_selected_physical_candidate(
-        prepared_result,
-        universe,
-        candidate,
-        acquisition_rt_window=(trace.rt_min, trace.rt_max),
-        selection_rt_window=(selection_rt_min, selection_rt_max),
-        candidate_evaluations=candidate_evaluations,
-    )
-    if physical_evaluation.state != "available":
-        peak_result = replace(
-            peak_result,
-            status=(
-                "NO_SIGNAL"
-                if physical_evaluation.reason == "no_signal_above_baseline"
-                else "PEAK_NOT_FOUND"
-            ),
-            selected_candidate=None,
-            candidates=(),
-            n_prominent_peaks=0,
-            reason=physical_evaluation.reason,
-            severities=(),
-            score_breakdown=(),
-            candidate_scores=(),
-        )
-        selected_ms2_evidence = None
-        selected_hypothesis = None
-    elif (
-        selected_hypothesis is not None and physical_evaluation.integration is not None
-    ):
-        selected_hypothesis = replace(
-            selected_hypothesis,
-            integration=physical_peak_observation_integration(physical_evaluation),
-        )
-    return TargetedPeakSelection(
-        peak_result=peak_result,
-        physical_evaluation=physical_evaluation,
-        candidate_ms2_evidence=selected_ms2_evidence,
-        selected_hypothesis=selected_hypothesis,
-        selection_decision=(
-            selection_decision_from_hypothesis(
-                selected_hypothesis,
-                peak_result=peak_result,
-            )
-            if selected_hypothesis is not None
-            else None
-        ),
-        trace_group=trace_group,
-    )
-
-
-def _with_final_selected_result_evidence(
-    hypotheses: tuple[PeakHypothesis, ...],
-    peak_result: PeakDetectionResult,
-) -> tuple[PeakHypothesis, ...]:
-    if not peak_result.reason:
-        return hypotheses
-    updated: list[PeakHypothesis] = []
-    for hypothesis in hypotheses:
-        if not hypothesis.audit.selected:
-            updated.append(hypothesis)
-            continue
-        updated.append(
-            replace(
-                hypothesis,
-                evidence=replace(
-                    hypothesis.evidence,
-                    reason=peak_result.reason or hypothesis.evidence.reason,
-                ),
-            )
-        )
-    return tuple(updated)
 
 
 def targeted_ms2_precursor_scope(targets: list[Target]) -> PrecursorMassScope | None:

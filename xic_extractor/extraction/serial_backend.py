@@ -3,10 +3,9 @@ from __future__ import annotations
 import gc
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from xic_extractor.configuration.models import ConfigError, ExtractionConfig, Target
-from xic_extractor.extraction.scoring_factory import build_scoring_context_factory
 from xic_extractor.extraction.target_extraction import extract_raw_file_result
 from xic_extractor.output.messages import DiagnosticRecord
 from xic_extractor.processing_identity import AcquisitionSourceExpectation
@@ -24,11 +23,8 @@ def run_serial(
     should_stop: Callable[[], bool] | None = None,
     acquisition_sources_by_sample: Mapping[str, AcquisitionSourceExpectation]
     | None = None,
-    defer_analyte_selection: bool = False,
 ) -> RunOutput:
     from xic_extractor.extraction import result_models
-
-    scoring_context_factory = build_scoring_context_factory(config=config)
 
     file_results: list[FileResult] = []
     diagnostics: list[DiagnosticRecord] = []
@@ -38,19 +34,14 @@ def run_serial(
         if should_stop is not None and should_stop():
             break
 
-        extraction_kwargs: dict[str, Any] = {}
-        if defer_analyte_selection:
-            extraction_kwargs["defer_analyte_selection"] = True
-        expected_source = _expected_source(raw_path, acquisition_sources_by_sample)
-        if expected_source is not None:
-            extraction_kwargs["expected_acquisition_source"] = expected_source
         raw_result = extract_raw_file_result(
             index,
             config,
             targets,
             raw_path,
-            scoring_context_factory=scoring_context_factory,
-            **extraction_kwargs,
+            expected_acquisition_source=_expected_source(
+                raw_path, acquisition_sources_by_sample
+            ),
         )
         file_results.append(raw_result.file_result)
         diagnostics.extend(raw_result.diagnostics)

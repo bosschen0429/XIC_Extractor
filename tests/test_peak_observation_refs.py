@@ -7,15 +7,7 @@ import numpy as np
 
 import xic_extractor.peak_detection.observations as observation_owner
 from tests.owner_peak_fixtures import trace_peak
-from xic_extractor.extraction.targeted_peak_hypotheses import (
-    build_targeted_peak_hypotheses as build_peak_hypotheses,
-)
-from xic_extractor.peak_detection.hypotheses import IntegrationResult
-from xic_extractor.peak_detection.models import (
-    PeakCandidate,
-    PeakDetectionResult,
-    PeakResult,
-)
+from xic_extractor.peak_detection.integration_result import IntegrationResult
 from xic_extractor.peak_detection.observations import (
     PeakObservation,
 )
@@ -122,61 +114,6 @@ def test_integration_fact_mutation_changes_content_identity(tmp_path: Path) -> N
     )
 
     assert original.physical_identity != changed.physical_identity
-
-
-def test_owner_boundary_between_scan_points_maps_to_selected_trace(
-    tmp_path: Path,
-) -> None:
-    identity = _identity_fixture(tmp_path)
-    trace = _standard_trace(identity.source)
-    peak = PeakResult(
-        rt=8.0,
-        intensity=500.0,
-        intensity_smoothed=480.0,
-        area=3300.0,
-        peak_start=7.94,
-        peak_end=8.06,
-    )
-    candidate = PeakCandidate(
-        peak=peak,
-        selection_apex_rt=8.0,
-        selection_apex_intensity=480.0,
-        selection_apex_index=2,
-        raw_apex_rt=8.0,
-        raw_apex_intensity=500.0,
-        raw_apex_index=2,
-        prominence=450.0,
-        proposal_sources=("local_minimum",),
-    )
-    result = PeakDetectionResult(
-        status="OK",
-        selected_candidate=candidate,
-        n_points=trace.scan_count,
-        max_smoothed=480.0,
-        n_prominent_peaks=1,
-        candidates=(candidate,),
-    )
-    integration = build_peak_hypotheses(
-        sample_name=trace.sample_name,
-        target_label="test-only-target",
-        role="",
-        istd_pair="",
-        peak_result=result,
-        rt=trace.rt,
-        intensity=trace.intensity,
-    )[0].integration
-
-    reference = trace_peak(
-        sample=identity.sample,
-        trace=trace,
-        integration=integration,
-        proposal_sources=("local_minimum",),
-    )
-
-    assert integration.raw_scan_indices == (1, 2, 3)
-    assert reference.rt == (7.9, 8.0, 8.1)
-    assert reference.integration.rt_left_min == 7.94
-    assert reference.integration.rt_right_min == 8.06
 
 
 def _identity_fixture(

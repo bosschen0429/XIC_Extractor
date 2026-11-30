@@ -288,7 +288,7 @@ TARGETED_REASON_PRODUCERS = (
     "xic_extractor/extraction/targeted_product_projection.py",
     "xic_extractor/extraction/targeted_batch_selection.py",
     "xic_extractor/applications/targeted/production_workflow.py",
-    "xic_extractor/output/csv_writers.py",
+    "xic_extractor/output/excel_pipeline.py",
 )
 TARGETED_CELL_DECISION = "xic_extractor/alignment/cell_decision/owner.py"
 _REASON_CODE_SHAPE = re.compile(r"^[a-z][a-z0-9]*(_[a-z0-9]+)+:?$")

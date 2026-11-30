@@ -1,13 +1,12 @@
 import json
-import logging
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from xic_extractor.configuration.csv_io import (
+    encode_target_rows,
     read_settings,
-    write_config_snapshot,
 )
 from xic_extractor.configuration.hashing import compute_target_config_hash
 from xic_extractor.configuration.models import ConfigError, ExtractionConfig, Target
@@ -21,13 +20,12 @@ from xic_extractor.configuration.target_list_files import (
 )
 from xic_extractor.configuration.targets import _read_targets
 from xic_extractor.configuration.workspace_state import (
+    STATE_NAME,
     read_workspace,
     workspace_settings,
 )
 
 DELTA_MASS_RECEIPT = "delta_mass.json"
-
-LOGGER = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -36,7 +34,6 @@ class PreparedTargetedConfig:
 
     config: ExtractionConfig
     targets: tuple[Target, ...]
-    input_config_dir: Path
     _workspace: TemporaryDirectory | None = field(
         default=None, repr=False, compare=False
     )
@@ -84,48 +81,38 @@ def prepare_targeted_config(
         if target_list_path is not None
         else create_target_list(state["targets"], delta_mass=state.get("delta_mass"))
     )
-    target_rows, targets, delta_mass = (
-        target_list.target_rows,
-        target_list.targets,
-        target_list.delta_mass,
-    )
     order_source = values.get("injection_order_source", "").strip()
     output_dir = (
         Path(output_dir) if output_dir is not None else default_output_dir(config_dir)
     ).resolve()
-    workspace = TemporaryDirectory(prefix="xic-targeted-inputs-")
-    receipt_dir = Path(workspace.name)
+    workspace = None
     try:
         if order_source:
             source = Path(order_source).expanduser()
             if not source.is_file():
                 raise ConfigError(f"{source}: 本批次注射順序資料不存在；未啟動分析。")
-            frozen_source = receipt_dir / f"injection_order{source.suffix}"
+            workspace = TemporaryDirectory(prefix="xic-targeted-inputs-")
+            frozen_source = Path(workspace.name) / f"injection_order{source.suffix}"
             frozen_source.write_bytes(source.read_bytes())
             values["injection_order_source"] = str(frozen_source)
-        settings_path = receipt_dir / "settings.csv"
-        targets_path = receipt_dir / "targets.csv"
-        values, parsed, warnings = resolve_settings(values, settings_path=settings_path)
-        for warning in warnings:
-            LOGGER.warning(warning)
-        write_config_snapshot(receipt_dir, values, target_rows)
-        if delta_mass:
-            (receipt_dir / DELTA_MASS_RECEIPT).write_text(
-                json.dumps(delta_mass, ensure_ascii=False), encoding="utf-8"
-            )
+        settings_path = config_dir / STATE_NAME
+        values = resolve_settings(values, settings_path=settings_path)
         output_dir.mkdir(parents=True, exist_ok=True)
         config = build_extraction_config(
-            parsed,
             values,
             settings_path,
             output_dir,
         )
         config = replace(
-            config, target_config_hash=compute_target_config_hash(targets_path)
+            config,
+            target_config_hash=compute_target_config_hash(
+                encode_target_rows(target_list.target_rows)
+            ),
         )
-        return PreparedTargetedConfig(config, targets, receipt_dir, workspace)
+        return PreparedTargetedConfig(config, target_list.targets, workspace)
     except BaseException:
-        workspace.cleanup()
+        if workspace is not None:
+            workspace.cleanup()
         raise
 
 
@@ -141,20 +128,18 @@ def load_config_snapshot(
 
     raw_settings = read_settings(settings_path)
     try:
-        settings, parsed, warnings = resolve_settings(
+        settings = resolve_settings(
             raw_settings, settings_overrides, settings_path=settings_path
         )
     except ConfigError as exc:
         raise ConfigError(f"{settings_path}: {exc}") from exc
-    for warning in warnings:
-        LOGGER.warning(warning)
 
     output_dir = (
         Path(output_dir) if output_dir is not None else default_output_dir(config_dir)
     )
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    config = build_extraction_config(parsed, settings, settings_path, output_dir)
+    config = build_extraction_config(settings, settings_path, output_dir)
     details_path = config_dir / DELTA_MASS_RECEIPT
     targets = _read_targets(
         targets_path,
@@ -162,11 +147,6 @@ def load_config_snapshot(
         if details_path.exists()
         else None,
     )
-    target_config_hash = compute_target_config_hash(targets_path)
-    config = ExtractionConfig(
-        **{
-            **config.__dict__,
-            "target_config_hash": target_config_hash,
-        }
-    )
-    return config, targets
+    return replace(
+        config, target_config_hash=compute_target_config_hash(targets_path.read_bytes())
+    ), targets

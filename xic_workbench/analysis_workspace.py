@@ -170,10 +170,11 @@ class AnalysisWorkspace:
         unset = CANONICAL_SETTINGS_DEFAULTS["data_dir"]
         if self.defaults.get("raw_dir") and raw.get("data_dir", unset) in {"", unset}:
             overrides["data_dir"] = self.defaults["raw_dir"]
+        warnings = []
         try:
-            settings, _parsed, warnings = resolve_settings(raw, overrides)
+            settings = resolve_settings(raw, overrides)
         except ConfigError as exc:
-            settings, warnings = {**raw, **overrides}, []
+            settings = {**raw, **overrides}
             warnings.append(f"workspace.json 有無效值，修正後才能執行 Targeted：{exc}")
         if overrides:
             warnings.append("啟動選項覆寫：" + ", ".join(overrides))
@@ -344,11 +345,6 @@ class AnalysisWorkspace:
                     config_dir=self.config_dir,
                 )
             return {"message": "批次設定已保存。", "settings": settings}
-        if action == "targeted/settings":
-            from xic_extractor.configuration.settings import resolve_settings
-
-            _settings, _parsed, warnings = resolve_settings(values["settings"])
-            return {"warnings": warnings}
         if action == "targets/export":
             from xic_extractor.configuration.target_list_files import (
                 create_target_list,

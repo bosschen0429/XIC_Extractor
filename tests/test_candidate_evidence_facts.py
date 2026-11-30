@@ -4,7 +4,7 @@ import pytest
 from xic_extractor.configuration.signal_processing_profile import (
     SignalProcessingProfile,
 )
-from xic_extractor.peak_detection.baseline import asls_baseline, asls_baseline_on_rt
+from xic_extractor.peak_detection.baseline import asls_baseline_on_rt
 from xic_extractor.peak_detection.candidate_scoring import (
     candidate_score_summary,
     score_candidate,
@@ -17,7 +17,6 @@ from xic_extractor.peak_detection.evidence_facts import (
 from xic_extractor.peak_detection.models import PeakCandidate, PeakResult
 from xic_extractor.peak_detection.ms1_morphology import (
     gaussian15_morphology_trace,
-    gaussian15_positive_asls_residual_trace,
 )
 from xic_extractor.peak_detection.physical_peak_evaluation import (
     answer_physical_peak_question,
@@ -30,7 +29,7 @@ from xic_extractor.peak_detection.scoring_models import ScoringContext
 from xic_extractor.peak_detection.signal_quality import SignalQuality
 
 
-def test_seed_485_separates_required_and_residual_first_formulas() -> None:
+def test_physical_signal_uses_rt_baseline_after_smoothing() -> None:
     rt = np.linspace(0.0, 2.0, 121)
     rng = np.random.default_rng(485)
     background = 25 + 45 * rt + 120 * (rt - 1.05) ** 2 + 18 * np.sin(4.5 * rt + 0.3)
@@ -38,10 +37,6 @@ def test_seed_485_separates_required_and_residual_first_formulas() -> None:
         -0.5 * ((rt - 1.18) / 0.075) ** 2
     )
     raw = background + peak + rng.normal(0, 14, len(rt))
-    baseline = asls_baseline(raw)
-    required = np.maximum(gaussian15_morphology_trace(raw) - baseline, 0.0)
-    residual_first = gaussian15_positive_asls_residual_trace(raw, baseline)
-
     canonical_baseline = np.maximum(asls_baseline_on_rt(rt, raw, lam=1.0), 0.0)
     canonical_signal = np.maximum(
         gaussian15_morphology_trace(raw) - canonical_baseline, 0.0
@@ -67,20 +62,6 @@ def test_seed_485_separates_required_and_residual_first_formulas() -> None:
         canonical_signal,
         rtol=0.0,
         atol=1e-12,
-    )
-    required_facts = _twenty_percent_characterization(rt, required)
-    residual_first_facts = _twenty_percent_characterization(rt, residual_first)
-    assert required_facts[:3] == (48, 41, 56)
-    assert required_facts[3] == pytest.approx(
-        1062.1744946180106,
-        rel=1e-9,
-        abs=1e-12,
-    )
-    assert residual_first_facts[:3] == (4, 0, 33)
-    assert residual_first_facts[3] == pytest.approx(
-        2245.7044316702472,
-        rel=1e-9,
-        abs=1e-12,
     )
 
 
@@ -287,13 +268,10 @@ def test_nonpositive_trace_is_unavailable_before_asls_or_smoothing() -> None:
 
 
 def test_candidate_facts_drive_semantics_and_projection_without_score_labels() -> None:
-    rt = np.asarray([8.3, 8.4, 8.5, 8.6, 8.7])
     intensity = np.asarray([100.0, 500.0, 1000.0, 520.0, 120.0])
     candidate = _candidate(8.5, proposal_sources=("local_minimum",))
     ctx = ScoringContext(
-        rt_array=rt,
         intensity_array=intensity,
-        apex_index=2,
         half_width_ratio=1.0,
         fwhm_ratio=1.0,
         ms2_present=True,
@@ -325,9 +303,7 @@ def test_candidate_facts_drive_semantics_and_projection_without_score_labels() -
 def test_paired_istd_anchor_delta_is_typed_rt_evidence() -> None:
     candidate = _candidate(8.5, proposal_sources=("local_minimum",))
     ctx = ScoringContext(
-        rt_array=np.asarray([8.3, 8.4, 8.5, 8.6, 8.7]),
         intensity_array=np.asarray([100.0, 500.0, 1000.0, 520.0, 120.0]),
-        apex_index=2,
         half_width_ratio=1.0,
         fwhm_ratio=1.0,
         ms2_present=False,
@@ -367,7 +343,6 @@ def test_paired_istd_anchor_delta_is_typed_rt_evidence() -> None:
     assert summary.evidence_facts.rt.paired_istd_delta_min == 0.7
     assert summary.evidence_facts.rt.role == "Analyte"
     assert summary.evidence_facts.chemical.ms2_present is False
-    assert summary.evidence_facts.area == candidate.peak.area
     assert summary.reason == scored.reason
     assert scored.evidence_score is not None
     assert summary.raw_score == scored.evidence_score.raw_score
@@ -379,9 +354,7 @@ def test_paired_istd_anchor_delta_is_typed_rt_evidence() -> None:
 def test_nl_fail_with_paired_istd_rt_mismatch_retains_review_evidence() -> None:
     candidate = _candidate(11.25, proposal_sources=("local_minimum",))
     ctx = ScoringContext(
-        rt_array=np.asarray([11.1, 11.2, 11.25, 11.3, 11.4]),
         intensity_array=np.asarray([100.0, 500.0, 1000.0, 520.0, 120.0]),
-        apex_index=2,
         half_width_ratio=1.0,
         fwhm_ratio=1.0,
         ms2_present=True,
@@ -415,28 +388,6 @@ def test_nl_fail_with_paired_istd_rt_mismatch_retains_review_evidence() -> None:
     assert "anchor_conflict" in semantics.conflict_reasons
     assert semantics.not_counted_reasons == ()
     assert "candidate_aligned_ms2_nl" not in semantics.support_reasons
-
-
-def _twenty_percent_characterization(
-    rt: np.ndarray,
-    signal: np.ndarray,
-) -> tuple[int, int, int, float]:
-    apex_index = int(np.argmax(signal))
-    threshold = float(signal[apex_index]) * 0.2
-    left_index = apex_index
-    right_index = apex_index
-    while left_index > 0 and signal[left_index - 1] >= threshold:
-        left_index -= 1
-    while right_index < len(signal) - 1 and signal[right_index + 1] >= threshold:
-        right_index += 1
-    area = float(
-        np.trapezoid(
-            signal[left_index : right_index + 1],
-            rt[left_index : right_index + 1],
-        )
-        * 60.0
-    )
-    return apex_index, left_index, right_index, area
 
 
 def _candidate(

@@ -290,7 +290,7 @@ source_modules = [
 ]
 forbidden_modules = [
     "xic_extractor.extraction.pipeline",
-    "xic_extractor.output.csv_writers",
+    "xic_extractor.output.excel_pipeline",
 ]
 allow_indirect_imports = false
 

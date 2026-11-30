@@ -2,7 +2,6 @@ from types import SimpleNamespace
 
 from xic_extractor.peak_detection.scoring_quality import (
     candidate_quality_penalty,
-    candidate_selection_quality_penalty,
     hard_quality_flags,
     has_adap_like_quality_flags,
     is_adap_like_quality_flag,
@@ -17,7 +16,6 @@ def test_adap_like_flags_are_soft_quality_policy() -> None:
     )
 
     assert candidate_quality_penalty(candidate) == (0, [])
-    assert candidate_selection_quality_penalty(candidate) == 0.5
     assert trace_quality_severities(candidate) == (
         (1, "low scan support"),
         (1, "low trace continuity"),

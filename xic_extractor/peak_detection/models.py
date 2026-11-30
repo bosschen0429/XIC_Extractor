@@ -68,15 +68,14 @@ class PeakCandidatesResult:
 class PeakCandidateScore:
     candidate: PeakCandidate
     reason: str
-    raw_score: int | None = None
+    raw_score: int
+    evidence_facts: CandidateEvidenceFacts
     support_labels: tuple[str, ...] = ()
     concern_labels: tuple[str, ...] = ()
     cap_labels: tuple[str, ...] = ()
     prior_rt: float | None = None
     quality_penalty: int = 0
-    selection_quality_penalty: float | None = None
     severities: tuple[tuple[int, str], ...] = ()
-    evidence_facts: CandidateEvidenceFacts | None = None
 
 
 @dataclass(frozen=True)

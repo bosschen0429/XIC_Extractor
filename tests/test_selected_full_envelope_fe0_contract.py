@@ -47,7 +47,6 @@ def test_targeted_area_column_and_reported_peak_area_use_ms1_morphology_area() -
             max_smoothed=950.0,
             n_prominent_peaks=1,
         ),
-        nl=None,
         selected_hypothesis=_hypothesis(integration),
     )
 
@@ -141,7 +140,6 @@ def test_missing_morphology_area_publishes_no_area_instead_of_raw_area() -> None
             max_smoothed=950.0,
             n_prominent_peaks=1,
         ),
-        nl=None,
         selected_hypothesis=_hypothesis(integration),
     )
 

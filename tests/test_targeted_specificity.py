@@ -164,15 +164,17 @@ def test_workspace_with_earlier_identification_methods_is_rejected(tmp_path):
 
 
 def extract(tmp_path, raw, target_row, delta_mass, *, acquire_ms2=False):
+    from tests.target_extraction_fixtures import complete_targeted_sample
     from tests.targeted_peak_selection_fixtures import _config
     from xic_extractor.extraction.target_extraction import extract_one_target
     from xic_extractor.ms2_scan_models import Ms2Window
 
     (target,) = create_target_list([target_row], delta_mass=delta_mass).targets
+    config = _config(tmp_path)
     results = {}
     extract_one_target(
         raw,
-        _config(tmp_path),
+        config,
         "sample",
         target,
         reference_rt=None,
@@ -182,7 +184,8 @@ def extract(tmp_path, raw, target_row, delta_mass, *, acquire_ms2=False):
         results=results,
         diagnostics=[],
     )
-    return results[target.label]
+    completed = complete_targeted_sample(config, "sample", results)
+    return completed.file_results[0].results[target.label]
 
 
 def test_delta_mass_reports_ratio_relative_to_the_quantitation_ion(tmp_path):

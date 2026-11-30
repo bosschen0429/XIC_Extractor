@@ -14,7 +14,7 @@ from xic_extractor.configuration.models import ExtractionConfig, Target
 from xic_extractor.extraction.anchors import paired_anchor_mismatch_diagnostic
 from xic_extractor.extraction.result_assembly import prepare_acquired_observation
 from xic_extractor.extraction.result_models import ExtractionResult, RunOutput
-from xic_extractor.extraction.scoring_factory import build_scoring_context_factory
+from xic_extractor.extraction.scoring_factory import build_scoring_context
 from xic_extractor.extraction.targeted_product_projection import (
     build_targeted_product_projection,
 )
@@ -96,7 +96,6 @@ def complete_targeted_candidate_batch(
     batch = TargetedBatchContext(
         tuple(assessment.population_context() for assessment in assessments.values())
     )
-    factory = build_scoring_context_factory(config=config)
     files = []
     replaced_keys = {
         key for key, assessment in assessments.items() if not assessment.target.is_istd
@@ -116,9 +115,9 @@ def complete_targeted_candidate_batch(
             if assessment.target.is_istd:
                 continue
             trace = assessment.trace_group.primary_trace
-            builder = factory(
+            builder = build_scoring_context(
                 target=assessment.target,
-                sample_name=file.sample_name,
+                config=config,
                 rt=trace.rt,
                 intensity=trace.intensity,
                 prepared_result=assessment.prepared_result,
@@ -214,9 +213,7 @@ def complete_targeted_candidate_batch(
                 )
             results[label] = result
             diagnostics.extend(
-                build_diagnostic_records(
-                    file.sample_name, assessment.target, result, config
-                )
+                build_diagnostic_records(file.sample_name, assessment.target, result)
             )
             paired_rejection = paired_anchor_mismatch_diagnostic(
                 file.sample_name,

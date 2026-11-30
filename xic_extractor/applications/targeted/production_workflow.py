@@ -144,9 +144,7 @@ def execute_targeted_production_workflow(
     finalized_results = tuple(
         _execute_target(prepared, request, target) for target in prepared.targets
     )
-    publication_output = _build_publication_output(
-        finalized_results, prepared, config=request.config
-    )
+    publication_output = _build_publication_output(finalized_results, prepared)
     return CompletedTargetedProductionWorkflow(
         finalized_results=finalized_results,
         config=request.config,
@@ -158,8 +156,6 @@ def execute_targeted_production_workflow(
 def _build_publication_output(
     finalized_results: tuple[FinalizedTargetProductionResult, ...],
     prepared: _PreparedTargetedProductionWorkflow,
-    *,
-    config: ExtractionConfig,
 ) -> RunOutput:
     files: dict[SampleMetadata, tuple[FileResult, dict[str, ExtractionResult]]] = {
         sample: (replace(file_result, sample_metadata=sample), {})
@@ -238,7 +234,6 @@ def _build_publication_output(
                     file_result.sample_name,
                     targets_by_label[label],
                     rendered[label],
-                    config,
                 )
             ),
             *(

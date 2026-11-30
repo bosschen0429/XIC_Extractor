@@ -46,7 +46,6 @@ def run_pipeline(
         output = run_process(
             config,
             targets,
-            defer_analyte_selection=True,
             raw_paths=raw_paths,
             progress_callback=progress_callback,
             should_stop=should_stop,
@@ -58,7 +57,6 @@ def run_pipeline(
         output = run_serial(
             config,
             targets,
-            defer_analyte_selection=True,
             raw_paths=raw_paths,
             progress_callback=progress_callback,
             should_stop=should_stop,

@@ -14,7 +14,6 @@ if TYPE_CHECKING:
 from xic_extractor.evidence.neutral_loss import (
     CandidateMS2Evidence,
     MS2ProductEvidence,
-    NLResult,
 )
 from xic_extractor.output.messages import (
     DiagnosticRecord,
@@ -48,7 +47,6 @@ from xic_extractor.sample_metadata import SampleMetadata
 @dataclass(frozen=True)
 class ExtractionResult:
     peak_result: PeakDetectionResult
-    nl: NLResult | None
     candidate_ms2_evidence: CandidateMS2Evidence | None = None
     target_label: str = ""
     role: str = ""
@@ -101,18 +99,9 @@ class ExtractionResult:
         )
 
     @property
-    def nl_result(self) -> NLResult | None:
-        return self.nl
-
-    @property
     def nl_token(self) -> str | None:
-        if self.candidate_ms2_evidence is not None:
-            return self.candidate_ms2_evidence.to_token()
-        if self.cid_nl_evaluation_receipt is not None:
-            return None
-        if self.nl is not None:
-            return self.nl.to_token()
-        return None
+        evidence = self.candidate_ms2_evidence
+        return evidence.to_token() if evidence is not None else None
 
     @property
     def _selected_integration(self) -> IntegrationResult | None:

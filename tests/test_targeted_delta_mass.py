@@ -90,11 +90,8 @@ def test_details_must_name_declared_ions_and_targets():
 
 
 @pytest.mark.parametrize("use_method_file", [False, True])
-def test_workspace_and_run_receipts_keep_delta_mass_details(tmp_path, use_method_file):
-    from xic_extractor.configuration.loader import (
-        load_config_snapshot,
-        prepare_targeted_config,
-    )
+def test_prepared_targets_keep_delta_mass_details(tmp_path, use_method_file):
+    from xic_extractor.configuration.loader import prepare_targeted_config
     from xic_extractor.configuration.workspace_state import save_workspace
 
     config_dir = tmp_path / "config"
@@ -115,11 +112,8 @@ def test_workspace_and_run_receipts_keep_delta_mass_details(tmp_path, use_method
         config_dir, target_list_path=list_path, output_dir=tmp_path / "results"
     )
     try:
-        _, replayed = load_config_snapshot(
-            prepared.input_config_dir, output_dir=tmp_path / "replay"
-        )
-        assert replayed == list(prepared.targets)
-        assert replayed[0].identification.delta_mass.ions[0].label == "light"
+        (target,) = prepared.targets
+        assert target.identification.delta_mass.ions[0].label == "light"
     finally:
         prepared.cleanup()
 
@@ -151,25 +145,29 @@ def test_workbench_export_import_carries_details_without_mutating_preview_state(
 
 
 def extract_pattern(
-    tmp_path, raw, *, delta_mass=None, row=None, defer=False, sample="sample"
+    tmp_path, raw, *, delta_mass=None, row=None, capture_only=False, sample="sample"
 ):
+    from tests.target_extraction_fixtures import complete_targeted_sample
     from tests.targeted_peak_selection_fixtures import _config
     from xic_extractor.extraction.target_extraction import extract_one_target
 
     target = create_target_list(
         [row or target_row()], delta_mass=delta_mass or details()
     ).targets[0]
+    config = _config(tmp_path)
     results = {}
     extract_one_target(
         raw,
-        _config(tmp_path),
+        config,
         sample,
         target,
         reference_rt=None,
         results=results,
         diagnostics=[],
-        defer_selection=defer,
     )
+    if not capture_only:
+        completed = complete_targeted_sample(config, sample, results)
+        results = completed.file_results[0].results
     return target, results[target.label]
 
 
@@ -235,7 +233,7 @@ def test_batch_completion_preserves_sample_specific_delta_mass_areas(tmp_path):
     files = []
     for sample, scale in [("one", 1.0), ("two", 3.0)]:
         target, result = extract_pattern(
-            tmp_path, PatternRaw(scale=scale), defer=True, sample=sample
+            tmp_path, PatternRaw(scale=scale), capture_only=True, sample=sample
         )
         files.append(FileResult(sample, {target.label: result}))
     completed = complete_targeted_candidate_batch(

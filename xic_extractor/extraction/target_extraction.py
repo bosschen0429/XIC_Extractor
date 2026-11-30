@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -13,15 +12,13 @@ from xic_extractor.configuration.models import ExtractionConfig, Target
 from xic_extractor.configuration.signal_processing_profile import (
     resolve_signal_processing_profile,
 )
-from xic_extractor.extraction.anchors import (
-    paired_anchor_mismatch_diagnostic,
-)
 from xic_extractor.extraction.diagnostics import (
     istd_anchor_missing_diagnostic,
 )
 from xic_extractor.extraction.drift import estimate_sample_drift
 from xic_extractor.extraction.result_assembly import prepare_acquired_observation
 from xic_extractor.extraction.scoring_factory import (
+    build_scoring_context,
     is_credible_istd_peak,
     paired_istd_fwhm,
     selected_shape_metrics,
@@ -61,9 +58,7 @@ def extract_raw_file_result(
     targets: list[Target],
     raw_path: Path,
     *,
-    scoring_context_factory: Callable[..., Any] | None = None,
     expected_acquisition_source: AcquisitionSourceExpectation | None = None,
-    defer_analyte_selection: bool = False,
 ) -> RawFileExtractionResult:
     from xic_extractor.extraction import result_models
 
@@ -71,8 +66,6 @@ def extract_raw_file_result(
         config,
         targets,
         raw_path,
-        scoring_context_factory=scoring_context_factory,
-        defer_analyte_selection=defer_analyte_selection,
         expected_acquisition_source=expected_acquisition_source,
     )
     if expected_acquisition_source is not None:
@@ -101,9 +94,7 @@ def process_file(
     targets: list[Target],
     raw_path: Path,
     *,
-    scoring_context_factory: Callable[..., Any] | None = None,
     expected_acquisition_source: AcquisitionSourceExpectation | None = None,
-    defer_analyte_selection: bool = False,
 ) -> tuple[FileResult, list[DiagnosticRecord]]:
     from xic_extractor.extraction import result_models
 
@@ -162,7 +153,6 @@ def process_file(
                     strict_preferred_rt=False,
                     results=results,
                     diagnostics=diagnostics,
-                    scoring_context_factory=scoring_context_factory,
                     shape_metrics_by_label=istd_shape_metrics_by_label,
                 )
                 anchor_rt = credible_istd_anchor_rt(results.get(target.label))
@@ -200,8 +190,6 @@ def process_file(
                     ),
                     results=results,
                     diagnostics=diagnostics,
-                    scoring_context_factory=scoring_context_factory,
-                    defer_selection=defer_analyte_selection,
                     istd_rt_in_this_sample=istd_anchor_rts.get(target.istd_pair),
                     paired_istd_fwhm=paired_istd_fwhm(
                         target,
@@ -235,16 +223,10 @@ def extract_one_target(
     strict_preferred_rt: bool = False,
     results: dict[str, ExtractionResult],
     diagnostics: list[DiagnosticRecord],
-    scoring_context_factory: Callable[..., Any] | None = None,
     istd_rt_in_this_sample: float | None = None,
     paired_istd_fwhm: float | None = None,
     shape_metrics_by_label: dict[str, tuple[float, float | None]] | None = None,
-    defer_selection: bool = False,
 ) -> float | None:
-    selection_config = replace(
-        config,
-        baseline_integration_method="asls",
-    )
     target_reference_rt = current_target_reference_rt(
         target,
         reference_rt=reference_rt,
@@ -307,7 +289,7 @@ def extract_one_target(
     trace_group = targeted_extraction_trace_group(
         sample_name=sample_name,
         target=target,
-        config=selection_config,
+        config=config,
         rt=rt,
         intensity=intensity,
         rt_min=context_rt_min,
@@ -316,7 +298,7 @@ def extract_one_target(
     )
     candidate_assessment = assess_targeted_candidate_population(
         target=target,
-        config=selection_config,
+        config=config,
         trace_group=trace_group,
         prepared_result=prepared,
         universe=universe,
@@ -347,20 +329,8 @@ def extract_one_target(
         )
 
     scoring_context_builder = None
-    if scoring_context_factory is not None and not defer_selection:
-        scoring_context_builder = scoring_context_factory(
-            target=target,
-            sample_name=sample_name,
-            rt=rt,
-            intensity=intensity,
-            istd_rt_in_this_sample=istd_rt_in_this_sample,
-            target_reference_rt=target_reference_rt,
-            paired_istd_fwhm=paired_istd_fwhm,
-            candidate_ms2_evidence_builder=candidate_assessment.candidate_ms2_evidence.get,
-            prepared_result=prepared,
-        )
     context_selection = None
-    if defer_selection:
+    if not target.is_istd:
         from xic_extractor.peak_detection.models import PeakDetectionResult
 
         peak_result = PeakDetectionResult(
@@ -373,6 +343,17 @@ def extract_one_target(
     else:
         from xic_extractor.peak_detection.targeted_context import TargetedBatchContext
 
+        scoring_context_builder = build_scoring_context(
+            target=target,
+            config=config,
+            rt=rt,
+            intensity=intensity,
+            istd_rt_in_this_sample=istd_rt_in_this_sample,
+            target_reference_rt=target_reference_rt,
+            paired_istd_fwhm=paired_istd_fwhm,
+            candidate_ms2_evidence_builder=candidate_assessment.candidate_ms2_evidence.get,
+            prepared_result=prepared,
+        )
         population = candidate_assessment.population_context()
         context = TargetedBatchContext((population,))
         context_selection = context.select(population, is_istd=target.is_istd)
@@ -383,14 +364,6 @@ def extract_one_target(
             scoring_context_builder=scoring_context_builder,
             paired_istd_anchor_rt=istd_rt_in_this_sample,
         )
-    paired_rejection = paired_anchor_mismatch_diagnostic(
-        sample_name,
-        target,
-        peak_result,
-        reference_rt=reference_rt,
-        anchor_rt=anchor_rt,
-        strict_preferred_rt=candidate_assessment.strict_preferred_rt,
-    )
     if istd_rt_in_this_sample is not None:
         peak_result = replace(
             peak_result,
@@ -407,12 +380,8 @@ def extract_one_target(
         shape_metrics_by_label[target.label] = shape_metrics
 
     results[target.label] = result
-    if not defer_selection:
-        diagnostics.extend(
-            build_diagnostic_records(sample_name, target, result, config)
-        )
-    if paired_rejection is not None:
-        diagnostics.append(paired_rejection)
+    if target.is_istd:
+        diagnostics.extend(build_diagnostic_records(sample_name, target, result))
     return anchor_rt
 
 

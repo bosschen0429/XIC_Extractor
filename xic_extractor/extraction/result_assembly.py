@@ -7,7 +7,6 @@ from xic_extractor.configuration.models import Target
 from xic_extractor.evidence.neutral_loss import (
     CandidateMS2Evidence,
     MS2ProductEvidence,
-    NLResult,
 )
 from xic_extractor.extraction.targeted_product_projection import (
     project_targeted_result,
@@ -17,7 +16,7 @@ from xic_extractor.peak_detection.cid_nl_method_assessment import (
     CidNlMethodRelations,
 )
 from xic_extractor.peak_detection.hypotheses import PeakHypothesis
-from xic_extractor.peak_detection.models import PeakCandidate, PeakDetectionResult
+from xic_extractor.peak_detection.models import PeakDetectionResult
 from xic_extractor.peak_detection.observations import (
     physical_peak_observation_integration,
     prepare_peak_observation_provenance,
@@ -27,7 +26,6 @@ from xic_extractor.peak_detection.scoring_quality import (
     candidate_quality_penalty,
 )
 from xic_extractor.peak_detection.selection_decision import (
-    PeakHypothesisSelectionDecision,
     selection_decision_from_hypothesis,
 )
 from xic_extractor.peak_detection.traces import Trace
@@ -76,13 +74,10 @@ def prepare_acquired_observation(
 def build_extraction_result(
     *,
     peak_result: PeakDetectionResult,
-    nl_result: NLResult | None,
     candidate_ms2_evidence: CandidateMS2Evidence | None,
     target: Target,
-    candidate: PeakCandidate | None,
     scoring_context_builder: ScoringContextBuilder | None,
     selected_hypothesis: PeakHypothesis | None = None,
-    selection_decision: PeakHypothesisSelectionDecision | None = None,
     acquisition_trace: Trace | None = None,
     physical_evaluation: PhysicalPeakEvaluation | None = None,
     candidate_physical_evaluations: tuple[PhysicalPeakEvaluation, ...] = (),
@@ -97,11 +92,12 @@ def build_extraction_result(
 ) -> ExtractionResult:
     from xic_extractor.extraction import result_models
 
-    resolved_selection_decision = _result_selection_decision(
-        peak_result,
-        selected_hypothesis,
-        selection_decision,
+    selection_decision = (
+        selection_decision_from_hypothesis(selected_hypothesis, peak_result=peak_result)
+        if selected_hypothesis is not None
+        else None
     )
+    candidate = peak_result.selected_candidate
     quality_penalty = 0
     quality_flags: tuple[str, ...] = ()
     if candidate is not None:
@@ -110,12 +106,15 @@ def build_extraction_result(
 
     result = result_models.ExtractionResult(
         peak_result=peak_result,
-        nl=nl_result,
         candidate_ms2_evidence=candidate_ms2_evidence,
-        target_label=_result_target_label(target, selected_hypothesis),
-        role=_result_role(target, selected_hypothesis),
-        istd_pair=_result_istd_pair(target, selected_hypothesis),
-        reason=_result_reason(peak_result, resolved_selection_decision),
+        target_label=target.label,
+        role="ISTD" if target.is_istd else "Analyte",
+        istd_pair=target.istd_pair,
+        reason=(
+            selection_decision.projected_reason
+            if selection_decision is not None
+            else peak_result.reason or ""
+        ),
         severities=peak_result.severities,
         prior_rt=(
             None
@@ -128,10 +127,14 @@ def build_extraction_result(
             else scoring_context_builder.prior_source
         ),
         quality_penalty=quality_penalty,
-        quality_flags=_result_quality_flags(quality_flags, selected_hypothesis),
+        quality_flags=(
+            selected_hypothesis.evidence.quality_flags
+            if selected_hypothesis is not None
+            else quality_flags
+        ),
         score_breakdown=peak_result.score_breakdown,
         selected_hypothesis=selected_hypothesis,
-        selection_decision=resolved_selection_decision,
+        selection_decision=selection_decision,
         acquisition_trace=acquisition_trace,
         physical_evaluation=physical_evaluation,
         candidate_physical_evaluations=candidate_physical_evaluations,
@@ -151,63 +154,3 @@ def build_extraction_result(
             sample_name=sample_name,
         ),
     )
-
-
-def _result_target_label(
-    target: Target,
-    selected_hypothesis: PeakHypothesis | None,
-) -> str:
-    if selected_hypothesis is not None:
-        return selected_hypothesis.target_label
-    return target.label
-
-
-def _result_role(
-    target: Target,
-    selected_hypothesis: PeakHypothesis | None,
-) -> str:
-    if selected_hypothesis is not None:
-        return selected_hypothesis.role
-    return "ISTD" if target.is_istd else "Analyte"
-
-
-def _result_istd_pair(
-    target: Target,
-    selected_hypothesis: PeakHypothesis | None,
-) -> str:
-    if selected_hypothesis is not None:
-        return selected_hypothesis.istd_pair
-    return target.istd_pair
-
-
-def _result_selection_decision(
-    peak_result: PeakDetectionResult,
-    selected_hypothesis: PeakHypothesis | None,
-    selection_decision: PeakHypothesisSelectionDecision | None,
-) -> PeakHypothesisSelectionDecision | None:
-    if selection_decision is not None:
-        return selection_decision
-    if selected_hypothesis is None:
-        return None
-    return selection_decision_from_hypothesis(
-        selected_hypothesis,
-        peak_result=peak_result,
-    )
-
-
-def _result_reason(
-    peak_result: PeakDetectionResult,
-    selection_decision: PeakHypothesisSelectionDecision | None,
-) -> str:
-    if selection_decision is not None:
-        return selection_decision.projected_reason
-    return peak_result.reason or ""
-
-
-def _result_quality_flags(
-    quality_flags: tuple[str, ...],
-    selected_hypothesis: PeakHypothesis | None,
-) -> tuple[str, ...]:
-    if selected_hypothesis is not None:
-        return selected_hypothesis.evidence.quality_flags
-    return quality_flags
