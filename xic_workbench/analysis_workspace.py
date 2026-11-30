@@ -7,11 +7,14 @@ import os
 import shutil
 import sys
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Any, Protocol
 
+from xic_workbench.errors import UnknownOperation, WorkspaceBusy
 from xic_workbench.json_transport import json_value
 
 if TYPE_CHECKING:
@@ -145,6 +148,31 @@ class AnalysisWorkspace:
         self._artifact_folder = Path(self._artifact_temporary.name)
         self._files: dict[str, _RegisteredArtifact] = {}
         self._result_versions: dict[str, str] = {}
+        self._available: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
+            "paths/validate": self._paths_validate,
+            "preferences": self._preferences,
+            "targets/import": self._targets_import,
+            "thermo-reader/status": self._check_thermo_reader,
+            "method": self._method,
+            "istd": partial(self._istd, upload=False),
+            "open-local": self._open_local,
+        }
+        self._idle_only: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
+            "targeted/save": self._targeted_save,
+            "targets/export": self._targets_export,
+            "targets/upload": self._targets_upload,
+            "thermo-reader/install": partial(self._thermo_reader_install, install=True),
+            "thermo-reader/use-installed": partial(
+                self._thermo_reader_install, install=False
+            ),
+            "untargeted/save": self._untargeted_save,
+            "method/save": self._method_save,
+            "samples/save": self._samples_save,
+            "samples/export": self._samples_export,
+            "matrix-curation/source": self._matrix_curation_source,
+            "istd/upload": partial(self._istd, upload=True),
+            "istd/copy": self._istd_copy,
+        }
 
     def bootstrap(self) -> dict[str, Any]:
         from xic_extractor.configuration.loader import default_output_dir
@@ -320,197 +348,220 @@ class AnalysisWorkspace:
         return artifact.served, artifact.read()
 
     def action(self, action: str, values: dict[str, Any]) -> dict[str, Any]:
-        if action == "paths/validate":
-            return _validate_path(str(values.get("path", "")), values.get("kind"))
-        if action == "preferences":
-            from xic_workbench.config_io import write_preferences
+        operation = self._available.get(action)
+        if operation is None:
+            operation = self._idle_only.get(action)
+            if operation is None:
+                raise UnknownOperation("找不到此操作。")
+            if self.jobs.busy:
+                raise WorkspaceBusy("分析仍在執行；完成或停止後才能修改設定。")
+        return operation(values)
 
-            return write_preferences(values, config_dir=self.config_dir)
-        if action == "targeted/save":
-            from xic_workbench.config_io import (
-                write_preferences,
-                write_work,
-            )
+    def _paths_validate(self, values: dict[str, Any]) -> dict[str, Any]:
+        return _validate_path(str(values.get("path", "")), values.get("kind"))
 
-            settings = write_work(
-                values["settings"],
-                values["targets"],
+    def _preferences(self, values: dict[str, Any]) -> dict[str, Any]:
+        from xic_workbench.config_io import write_preferences
+
+        return write_preferences(values, config_dir=self.config_dir)
+
+    def _targeted_save(self, values: dict[str, Any]) -> dict[str, Any]:
+        from xic_workbench.config_io import (
+            write_preferences,
+            write_work,
+        )
+
+        settings = write_work(
+            values["settings"],
+            values["targets"],
+            config_dir=self.config_dir,
+            delta_mass=values.get("delta_mass"),
+        )
+        if values.get("output_dir"):
+            write_preferences(
+                {"targeted_output_dir": values["output_dir"]},
                 config_dir=self.config_dir,
-                delta_mass=values.get("delta_mass"),
             )
-            if values.get("output_dir"):
-                write_preferences(
-                    {"targeted_output_dir": values["output_dir"]},
-                    config_dir=self.config_dir,
+        return {"message": "批次設定已保存。", "settings": settings}
+
+    def _targets_export(self, values: dict[str, Any]) -> dict[str, Any]:
+        from xic_extractor.configuration.target_list_files import (
+            create_target_list,
+            save_target_list,
+        )
+
+        path = Path(values["path"])
+        save_target_list(
+            create_target_list(values["targets"], delta_mass=values.get("delta_mass")),
+            path,
+        )
+        return {"message": f"已匯出目標清單：{path}", "path": str(path)}
+
+    def _targets_upload(self, values: dict[str, Any]) -> dict[str, Any]:
+        from xic_workbench.target_import import preview_target_upload
+
+        return preview_target_upload(values.get("name"), values.get("content"))
+
+    def _targets_import(self, values: dict[str, Any]) -> dict[str, Any]:
+        from xic_workbench.target_import import import_targets
+
+        return {"targets": import_targets(Path(values["path"]))}
+
+    def _check_thermo_reader(self, values: dict[str, Any]) -> dict[str, Any]:
+        dll_dir = values.get("dll_dir", "")
+        if not isinstance(dll_dir, str):
+            raise ValueError("請提供 DLL 資料夾。")
+        return self.thermo_reader_status(dll_dir)
+
+    def _thermo_reader_install(
+        self, values: dict[str, Any], *, install: bool
+    ) -> dict[str, Any]:
+        from xic_extractor.thermo_reader_install import (
+            default_thermo_reader_dir,
+            install_thermo_reader,
+        )
+        from xic_workbench.config_io import write_dll_dir
+
+        if install:
+            target = install_thermo_reader(
+                accept_license=values.get("accept_license") is True
+            )
+            message = f"RawFileReader 已安裝，DLL 資料夾已設為 {target}"
+        else:
+            from xic_extractor.raw_reader import thermo_dll_errors
+
+            target = default_thermo_reader_dir()
+            errors = thermo_dll_errors(target)
+            if errors:
+                raise ValueError(
+                    "已安裝的 RawFileReader 不完整，請重新下載。 " + " ".join(errors)
                 )
-            return {"message": "批次設定已保存。", "settings": settings}
-        if action == "targets/export":
-            from xic_extractor.configuration.target_list_files import (
-                create_target_list,
-                save_target_list,
+            message = f"已使用本機 RawFileReader，DLL 資料夾已設為 {target}"
+        write_dll_dir(str(target), config_dir=self.config_dir)
+        if self.defaults.pop("dll_dir", None):
+            message += (
+                "；下次啟動前請更新或移除 --dll-dir／"
+                "THERMO_RAWFILE_READER_DLL_DIR 舊設定。"
             )
+        return {
+            "message": message,
+            "dll_dir": str(target),
+            "thermo_reader": self.thermo_reader_status(str(target)),
+        }
 
-            path = Path(values["path"])
-            save_target_list(
-                create_target_list(
-                    values["targets"], delta_mass=values.get("delta_mass")
-                ),
-                path,
+    def _untargeted_save(self, values: dict[str, Any]) -> dict[str, Any]:
+        from xic_extractor.settings_schema import CANONICAL_SETTINGS_DEFAULTS
+        from xic_workbench.config_io import write_application_settings
+        from xic_workbench.untargeted_config import write_untargeted_config
+
+        shared = {}
+        if "dll_dir" in values:
+            shared["dll_dir"] = values["dll_dir"]
+        if "raw_dir" in values:
+            shared["data_dir"] = (
+                values["raw_dir"] or CANONICAL_SETTINGS_DEFAULTS["data_dir"]
             )
-            return {"message": f"已匯出目標清單：{path}", "path": str(path)}
-        if action == "targets/upload":
-            from xic_workbench.target_import import preview_target_upload
+        if shared:
+            write_application_settings(shared, config_dir=self.config_dir)
+        write_untargeted_config(values, config_dir=self.config_dir)
+        return {"message": "批次與方法設定已儲存。"}
 
-            return preview_target_upload(values.get("name"), values.get("content"))
-        if action == "targets/import":
-            from xic_workbench.target_import import import_targets
+    def _method(self, values: dict[str, Any]) -> dict[str, Any]:
+        from xic_workbench.methods import method_details, preset_from_payload
 
-            return {"targets": import_targets(Path(values["path"]))}
-        if action == "thermo-reader/status":
-            dll_dir = values.get("dll_dir", "")
-            if not isinstance(dll_dir, str):
-                raise ValueError("請提供 DLL 資料夾。")
-            return self.thermo_reader_status(dll_dir)
-        if action in {"thermo-reader/install", "thermo-reader/use-installed"}:
-            from xic_extractor.thermo_reader_install import (
-                default_thermo_reader_dir,
-                install_thermo_reader,
-            )
-            from xic_workbench.config_io import write_dll_dir
-
-            if action == "thermo-reader/install":
-                target = install_thermo_reader(
-                    accept_license=values.get("accept_license") is True
-                )
-                message = f"RawFileReader 已安裝，DLL 資料夾已設為 {target}"
-            else:
-                from xic_extractor.raw_reader import thermo_dll_errors
-
-                target = default_thermo_reader_dir()
-                errors = thermo_dll_errors(target)
-                if errors:
-                    raise ValueError(
-                        "已安裝的 RawFileReader 不完整，請重新下載。 "
-                        + " ".join(errors)
-                    )
-                message = f"已使用本機 RawFileReader，DLL 資料夾已設為 {target}"
-            write_dll_dir(str(target), config_dir=self.config_dir)
-            if self.defaults.pop("dll_dir", None):
-                message += (
-                    "；下次啟動前請更新或移除 --dll-dir／"
-                    "THERMO_RAWFILE_READER_DLL_DIR 舊設定。"
-                )
+        if "draft" in values:
             return {
-                "message": message,
-                "dll_dir": str(target),
-                "thermo_reader": self.thermo_reader_status(str(target)),
+                **method_details(preset_from_payload(values["draft"])),
+                "path": str(
+                    (self.config_dir / "current_discovery_method.toml").resolve()
+                ),
             }
-        if action == "untargeted/save":
-            from xic_extractor.settings_schema import CANONICAL_SETTINGS_DEFAULTS
-            from xic_workbench.config_io import write_application_settings
-            from xic_workbench.untargeted_config import write_untargeted_config
+        return method_details(values["preset"])
 
-            shared = {}
-            if "dll_dir" in values:
-                shared["dll_dir"] = values["dll_dir"]
-            if "raw_dir" in values:
-                shared["data_dir"] = (
-                    values["raw_dir"] or CANONICAL_SETTINGS_DEFAULTS["data_dir"]
-                )
-            if shared:
-                write_application_settings(shared, config_dir=self.config_dir)
-            write_untargeted_config(values, config_dir=self.config_dir)
-            return {"message": "批次與方法設定已儲存。"}
-        if action == "method":
-            from xic_workbench.methods import method_details, preset_from_payload
+    def _method_save(self, values: dict[str, Any]) -> dict[str, Any]:
+        from xic_workbench.methods import save_method
 
-            if "draft" in values:
-                return {
-                    **method_details(preset_from_payload(values["draft"])),
-                    "path": str(
-                        (self.config_dir / "current_discovery_method.toml").resolve()
-                    ),
-                }
-            return method_details(values["preset"])
-        if action == "method/save":
-            from xic_workbench.methods import save_method
+        return save_method(values["draft"], Path(values["path"]))
 
-            return save_method(values["draft"], Path(values["path"]))
-        if action == "samples/save":
-            from xic_workbench.samples import save_batch_samples
+    def _samples_save(self, values: dict[str, Any]) -> dict[str, Any]:
+        from xic_workbench.samples import save_batch_samples
 
-            saved = save_batch_samples(
-                self.config_dir, Path(values["raw_dir"]), values["samples"]
+        saved = save_batch_samples(
+            self.config_dir, Path(values["raw_dir"]), values["samples"]
+        )
+        self.jobs.remember_samples(
+            values["raw_dir"], values["samples"], saved["overview"]
+        )
+        return saved
+
+    def _samples_export(self, values: dict[str, Any]) -> dict[str, Any]:
+        from xic_workbench.samples import export_samples
+
+        return export_samples(values["samples"], Path(values["path"]))
+
+    def _matrix_curation_source(self, values: dict[str, Any]) -> dict[str, Any]:
+        return self.curation.describe_source(self.config_dir, values)
+
+    def _istd(self, values: dict[str, Any], *, upload: bool) -> dict[str, Any]:
+        from xic_extractor.configuration.cid_nl_profile import NeutralLossProfile
+        from xic_extractor.configuration.targets import read_istd_targets
+        from xic_workbench.methods import preset_from_payload
+        from xic_workbench.target_import import import_istd_upload
+
+        profiles = None
+        if "preset_snapshot" in values:
+            profiles = tuple(
+                NeutralLossProfile(tag.name, tag.value)
+                for tag in preset_from_payload(values["preset_snapshot"]).tags
+                if tag.strategy == "neutral_loss" and tag.value is not None
             )
-            self.jobs.remember_samples(
-                values["raw_dir"], values["samples"], saved["overview"]
+        if upload:
+            return json_value(
+                import_istd_upload(
+                    values.get("name"),
+                    values.get("content"),
+                    self.config_dir,
+                    profiles=profiles,
+                )
             )
-            return saved
-        if action == "samples/export":
-            from xic_workbench.samples import export_samples
+        if not values.get("path"):
+            return {"message": "本次不使用 ISTD 清單。"}
+        selection = read_istd_targets(Path(values["path"]))
+        if profiles is not None:
+            selection = selection.for_method(profiles)
+        return {"selection": json_value(selection)}
 
-            return export_samples(values["samples"], Path(values["path"]))
-        if action == "matrix-curation/source":
-            return self.curation.describe_source(self.config_dir, values)
-        if action in {"istd", "istd/upload"}:
-            from xic_extractor.configuration.cid_nl_profile import NeutralLossProfile
-            from xic_extractor.configuration.targets import read_istd_targets
-            from xic_workbench.methods import preset_from_payload
-            from xic_workbench.target_import import import_istd_upload
+    def _istd_copy(self, values: dict[str, Any]) -> dict[str, Any]:
+        from xic_extractor.configuration.paths import targets_template_path
 
-            profiles = None
-            if "preset_snapshot" in values:
-                profiles = tuple(
-                    NeutralLossProfile(tag.name, tag.value)
-                    for tag in preset_from_payload(values["preset_snapshot"]).tags
-                    if tag.strategy == "neutral_loss" and tag.value is not None
-                )
-            if action == "istd/upload":
-                return json_value(
-                    import_istd_upload(
-                        values.get("name"),
-                        values.get("content"),
-                        self.config_dir,
-                        profiles=profiles,
-                    )
-                )
-            if not values.get("path"):
-                return {"message": "本次不使用 ISTD 清單。"}
-            selection = read_istd_targets(Path(values["path"]))
-            if profiles is not None:
-                selection = selection.for_method(profiles)
-            return {"selection": json_value(selection)}
-        if action == "istd/copy":
-            from xic_extractor.configuration.paths import targets_template_path
+        source, destination = Path(values["path"]), Path(values["destination"])
+        if destination.resolve() == targets_template_path().resolve():
+            raise ValueError("請另存副本，保留隨附 ISTD 範本。")
+        if source.resolve() == destination.resolve():
+            raise ValueError("請選擇新的副本位置。")
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, destination)
+        return {"path": str(destination)}
 
-            source, destination = Path(values["path"]), Path(values["destination"])
-            if destination.resolve() == targets_template_path().resolve():
-                raise ValueError("請另存副本，保留隨附 ISTD 範本。")
-            if source.resolve() == destination.resolve():
-                raise ValueError("請選擇新的副本位置。")
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(source, destination)
-            return {"path": str(destination)}
-        if action == "open-local":
-            path = Path(values["path"]).resolve()
-            if not path.exists():
-                raise ValueError("這個位置已不存在。")
-            if path.is_file() and path.suffix.lower() not in {
-                ".csv",
-                ".tsv",
-                ".xlsx",
-                ".xls",
-                ".html",
-                ".json",
-                ".toml",
-                ".txt",
-            }:
-                raise ValueError("工作區只會開啟分析文件或資料夾。")
-            if sys.platform != "win32":
-                raise ValueError(f"請在檔案管理員開啟：{path}")
-            os.startfile(str(path))  # noqa: S606
-            return {"path": str(path)}
-        raise ValueError("不支援此操作。")
+    def _open_local(self, values: dict[str, Any]) -> dict[str, Any]:
+        path = Path(values["path"]).resolve()
+        if not path.exists():
+            raise ValueError("這個位置已不存在。")
+        if path.is_file() and path.suffix.lower() not in {
+            ".csv",
+            ".tsv",
+            ".xlsx",
+            ".xls",
+            ".html",
+            ".json",
+            ".toml",
+            ".txt",
+        }:
+            raise ValueError("工作區只會開啟分析文件或資料夾。")
+        if sys.platform != "win32":
+            raise ValueError(f"請在檔案管理員開啟：{path}")
+        os.startfile(str(path))  # noqa: S606
+        return {"path": str(path)}
 
     def close(self) -> None:
         try:

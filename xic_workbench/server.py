@@ -21,7 +21,7 @@ from xic_extractor.configuration.models import ConfigError
 from xic_extractor.presets.models import PresetError
 from xic_inspector.errors import InspectorError
 from xic_workbench.browser_lifetime import BrowserLifetime
-from xic_workbench.errors import WorkspaceBusy
+from xic_workbench.errors import UnknownOperation, WorkspaceBusy
 from xic_workbench.json_transport import json_value
 from xic_workbench.native_picker import PickerBusy, choose_path
 from xic_workbench.session import WorkbenchSession
@@ -225,6 +225,8 @@ def create_server(
                     action()
                 except _ResponseDisconnected:
                     raise
+                except UnknownOperation as exc:
+                    self._send(404, {"error": str(exc)})
                 except PermissionError as exc:
                     self._send(403, {"error": str(exc)})
                 except (WorkspaceBusy, PickerBusy) as exc:
@@ -374,31 +376,10 @@ def create_server(
                 self._send(200, {"message": "工作區已結束。"})
                 threading.Thread(target=self.server.shutdown, daemon=True).start()
                 return
-            elif path.removeprefix("/api/") in {
-                "preferences",
-                "paths/validate",
-                "targeted/save",
-                "targets/import",
-                "targets/upload",
-                "targets/export",
-                "untargeted/save",
-                "method",
-                "method/save",
-                "samples/save",
-                "samples/annotations",
-                "samples/export",
-                "matrix-curation/source",
-                "istd",
-                "istd/upload",
-                "istd/copy",
-                "open-local",
-                "thermo-reader/install",
-                "thermo-reader/use-installed",
-                "thermo-reader/status",
-            }:
-                result = workspace.analysis_action(path.removeprefix("/api/"), values)
             elif match := re.fullmatch(r"/api/jobs/([a-f0-9]{32})/cancel", path):
                 result = workspace.cancel(match[1])
+            elif path.startswith("/api/"):
+                result = workspace.analysis_action(path.removeprefix("/api/"), values)
             else:
                 self._send(404, {"error": "找不到此操作。"})
                 return

@@ -184,17 +184,6 @@ class ReviewWorkspace:
 
     def analysis_action(self, action: str, values: dict[str, Any]) -> dict[str, Any]:
         with self._lock:
-            if action not in {
-                "open-local",
-                "preferences",
-                "method",
-                "istd",
-                "targets/import",
-                "thermo-reader/status",
-                "paths/validate",
-            }:
-                if self.analysis.jobs.busy:
-                    raise WorkspaceBusy("分析仍在執行；完成或停止後才能修改設定。")
             return self.analysis.action(action, values)
 
     def preview_curation(self, values: dict[str, Any]) -> dict[str, Any]:
