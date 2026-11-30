@@ -815,25 +815,32 @@ def test_single_batch_publication_binds_matrix_and_archive_to_review(
 
 
 @pytest.fixture
-def indexed_event_samples(monkeypatch):
+def indexed_event_scans(monkeypatch):
     from xic_extractor.discovery import input_source
 
-    samples = []
+    scans = []
+    initialize = input_source.DiscoveryInputSource.__init__
     read_events = input_source.read_events
 
-    def observe_events(db, where="", parameters=()):
-        """Count the index scan, not later loads of selected peak events."""
-        for row in read_events(db, where, parameters):
-            if where.startswith("WHERE neutral_loss_tag="):
-                samples.append(row[2].sample_stem)
-            yield row
+    def observe_index(source, batch):
+        samples = []
+        scans.append(samples)
 
-    monkeypatch.setattr(input_source, "read_events", observe_events)
-    return samples
+        def observe_events(*args, **kwargs):
+            for row in read_events(*args, **kwargs):
+                samples.append(row[2].sample_stem)
+                yield row
+
+        with monkeypatch.context() as index:
+            index.setattr(input_source, "read_events", observe_events)
+            initialize(source, batch)
+
+    monkeypatch.setattr(input_source.DiscoveryInputSource, "__init__", observe_index)
+    return scans
 
 
 def test_paired_batch_publication_binds_matrix_review_and_sqlite(
-    tmp_path, monkeypatch, indexed_event_samples
+    tmp_path, monkeypatch, indexed_event_scans
 ):
     """The real publisher consumes calibrated pairing without splitting values."""
     from xic_extractor.alignment.batch_correspondence import (
@@ -883,7 +890,7 @@ def test_paired_batch_publication_binds_matrix_review_and_sqlite(
         peaks=peaks,
         sample_metadata=metadata,
     )
-    assert sorted(indexed_event_samples) == sorted(stems)
+    assert list(map(sorted, indexed_event_scans)) == [sorted(stems)]
     (matrix,) = read_tsv(output / "alignment_matrix.tsv")
     (feature,) = published_matrix(output)
     areas = [float(matrix[stem]) for stem in stems]
@@ -908,7 +915,7 @@ def test_paired_batch_publication_binds_matrix_review_and_sqlite(
 
 
 def test_grouping_only_matches_formal_initial_batch_results(
-    tmp_path, monkeypatch, indexed_event_samples
+    tmp_path, monkeypatch, indexed_event_scans
 ):
     """Use the same SQLite and RAW inputs, including both calibration sources."""
     from tests.cid_nl_runtime_fixtures import install_runtime_raws, persisted_sample
@@ -991,8 +998,8 @@ def test_grouping_only_matches_formal_initial_batch_results(
         replay=AlignmentReplayOptions(grouping=True, backfill=True),
     )
     run_untargeted_application(request)
-    assert sorted(indexed_event_samples) == sorted(stems * 2)
-    indexed_event_samples.clear()
+    assert list(map(sorted, indexed_event_scans)) == [sorted(stems * 2)]
+    indexed_event_scans.clear()
 
     def forbid_backfill(*args, **kwargs):
         pytest.fail("Grouping-only must not execute any Backfill partitions")
@@ -1003,7 +1010,7 @@ def test_grouping_only_matches_formal_initial_batch_results(
         save_snapshot=True,
         save_backfill_inputs=True,
     )
-    assert sorted(indexed_event_samples) == sorted(stems * 2)
+    assert list(map(sorted, indexed_event_scans)) == [sorted(stems * 2)]
     assert (formal / "alignment_matrix.tsv").is_file()
     assert not (grouping / "alignment_matrix.tsv").exists()
     assert gzip.decompress((formal / GROUPING_SNAPSHOT_NAME).read_bytes()) == (

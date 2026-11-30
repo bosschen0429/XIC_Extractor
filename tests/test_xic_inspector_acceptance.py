@@ -113,11 +113,11 @@ def test_acceptance_a9_pipeline_shared_callable_handoff(tmp_path, monkeypatch) -
     )
     monkeypatch.setattr(
         application,
-        "complete_untargeted_alignment",
-        lambda **kwargs: completed.bind_publication_inputs(
-            peaks_by_sample=kwargs["peaks_by_sample"],
+        "_execute_batch",
+        lambda request, source, **_: completed.bind_publication_inputs(
+            peaks_by_sample=source,
             **explanation_discovery_facts(completed),
-            alignment_config=kwargs["alignment_config"],
+            alignment_config=request.alignment_config,
         ),
     )
     outputs = application.run_untargeted_application(

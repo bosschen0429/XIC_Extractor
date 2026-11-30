@@ -8,7 +8,6 @@ if TYPE_CHECKING:
     from xic_extractor.raw_mass_recalibration import PreparedRawMassRecalibration
 
 from collections.abc import Callable, Mapping
-from contextlib import ExitStack
 from pathlib import Path
 
 from xic_extractor.acquisition.raw_paths import existing_raw_paths
@@ -156,88 +155,6 @@ def prepare_untargeted_alignment_inputs(
         )
 
 
-def complete_untargeted_alignment(
-    *,
-    peaks_by_sample: DiscoveryInputSource,
-    raw_dir: Path,
-    dll_dir: Path,
-    output_dir: Path,
-    settings: DiscoverySettings,
-    alignment_config: AlignmentConfig,
-    sample_metadata: tuple[SampleMetadata, ...] | None = None,
-    known_istd_reference: KnownIstdReference | None = None,
-    timing_recorder: TimingRecorder | None = None,
-    signal_processing_profile: SignalProcessingProfile,
-    execution: ExecutionProfile,
-    should_cancel: Callable[[], bool] | None = None,
-    progress_callback: Callable[[Mapping[str, object]], None] | None = None,
-    max_partition_jobs: int = 100_000,
-    mass_recalibration_by_sample: Mapping[str, PreparedRawMassRecalibration]
-    | None = None,
-    grouping_only: bool = False,
-    project_child: ChildOutputProjection | None = None,
-    capture_grouping: Callable[[PreparedGroupingExperiment], None] | None = None,
-    capture_backfill: Callable[[FrozenBackfillPartition], None] | None = None,
-    record_grouping_samples: Callable[[tuple[SampleMetadata, ...]], None] | None = None,
-) -> CompletedUntargetBatchWorkflowResult | PreparedGroupingExperiment:
-    """Prepare one batch, then stop at grouping or bind a publishable result."""
-
-    if progress_callback:
-        progress_callback({"stage": "alignment_inputs"})
-    plan = prepare_untargeted_alignment_inputs(
-        discovery_batch=peaks_by_sample.batch,
-        peaks_by_sample=peaks_by_sample,
-        raw_dir=raw_dir,
-        dll_dir=dll_dir,
-        output_dir=output_dir,
-        settings=settings,
-        sample_metadata=sample_metadata,
-        timing_recorder=timing_recorder,
-        signal_processing_profile=signal_processing_profile,
-        execution=execution,
-        should_cancel=should_cancel,
-        verified_acquisition_sources=(
-            {
-                sample: prepared.acquisition
-                for sample, prepared in mass_recalibration_by_sample.items()
-            }
-            if mass_recalibration_by_sample
-            else None
-        ),
-    )
-    if record_grouping_samples is not None:
-        record_grouping_samples(plan.context.samples)
-    with ExitStack() as pending:
-        completed = execute_prepared_alignment(
-            plan,
-            output_dir=output_dir,
-            alignment_config=alignment_config,
-            known_istd_reference=known_istd_reference,
-            timing_recorder=timing_recorder,
-            execution=execution,
-            should_cancel=should_cancel,
-            progress_callback=progress_callback,
-            max_partition_jobs=max_partition_jobs,
-            mass_recalibration_by_sample=mass_recalibration_by_sample,
-            grouping_only=grouping_only,
-            project_child=project_child,
-            capture_grouping=capture_grouping,
-            capture_backfill=capture_backfill,
-        )
-        if isinstance(completed, PreparedGroupingExperiment):
-            return completed
-        pending.callback(completed.close)
-
-        completed = completed.bind_publication_inputs(
-            peaks_by_sample=peaks_by_sample,
-            precursor_mz_by_candidate=peaks_by_sample.precursor_mz_by_candidate,
-            neutral_loss_by_tag=settings.neutral_loss_by_tag,
-            alignment_config=alignment_config,
-        )
-        pending.pop_all()
-        return completed
-
-
 def execute_prepared_alignment(
     plan: UntargetedInputPlan,
     *,
@@ -285,8 +202,3 @@ def execute_prepared_alignment(
             mass_recalibration_by_sample=mass_recalibration_by_sample,
         )
     return completed
-
-
-__all__ = [
-    "complete_untargeted_alignment",
-]

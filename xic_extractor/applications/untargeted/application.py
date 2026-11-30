@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Callable, Sequence
-from contextlib import nullcontext
+from contextlib import ExitStack, nullcontext
 from dataclasses import replace
 from datetime import datetime
 from functools import cache
@@ -73,9 +73,7 @@ from xic_extractor.output.alignment.rt_anchor_table import write_rt_anchor_table
 from xic_extractor.processing_identity import AcquisitionSourceExpectation
 from xic_extractor.raw_mass_recalibration import PreparedRawMassRecalibration
 from xic_extractor.raw_source_binding import bind_expected_path_identity
-from xic_extractor.untargeted_execution.alignment import (
-    complete_untargeted_alignment,
-)
+from xic_extractor.untargeted_execution import alignment as alignment_execution
 from xic_extractor.untargeted_execution.batch_split import (
     latest_acquisition_reader,
     split_discovery_batch,
@@ -203,12 +201,12 @@ def run_untargeted_application(
                     CompletedUntargetBatchWorkflowResult,
                     _execute_batch(
                         request,
-                        context,
-                        recorder,
                         source.for_batch(batch_input),
-                        signal_processing_profile,
-                        mass_recalibration_by_sample,
-                        resolved_known_istd_reference,
+                        context=context,
+                        recorder=recorder,
+                        signal_processing_profile=signal_processing_profile,
+                        mass_recalibration_by_sample=mass_recalibration_by_sample,
+                        known_istd_reference=resolved_known_istd_reference,
                         capture=capture,
                         project_child=project_child,
                         capture_grouping=groupings.append
@@ -216,12 +214,6 @@ def run_untargeted_application(
                         else None,
                     ),
                 )
-                if capture is not None:
-                    capture.record_samples(
-                        completed_by_batch[
-                            batch_id
-                        ].application_result.canonical_samples
-                    )
     except BaseException as exc:
         for completed in completed_by_batch.values():
             completed.close()
@@ -402,12 +394,12 @@ def run_untargeted_grouping(
                 PreparedGroupingExperiment,
                 _execute_batch(
                     request,
-                    context,
-                    recorder,
                     source.for_batch(batch_input),
-                    signal_processing_profile,
-                    mass_recalibration_by_sample,
-                    known_istd_reference,
+                    context=context,
+                    recorder=recorder,
+                    signal_processing_profile=signal_processing_profile,
+                    mass_recalibration_by_sample=mass_recalibration_by_sample,
+                    known_istd_reference=known_istd_reference,
                     grouping_only=True,
                     capture=capture,
                 ),
@@ -528,13 +520,13 @@ def _save_pairing_inputs(
 
 def _execute_batch(
     request: UntargetedRequest,
+    source: DiscoveryInputSource,
+    *,
     context: UntargetedExecutionContext,
     recorder: TimingRecorder,
-    source: DiscoveryInputSource,
     signal_processing_profile: SignalProcessingProfile,
     mass_recalibration_by_sample: dict[str, PreparedRawMassRecalibration] | None,
     known_istd_reference: KnownIstdReference | None,
-    *,
     capture: BackfillCheckpoint | None,
     grouping_only: bool = False,
     project_child: ChildOutputProjection | None = None,
@@ -550,30 +542,61 @@ def _execute_batch(
         if mass_recalibration_by_sample is not None
         else None
     )
-    return complete_untargeted_alignment(
+    progress = None if grouping_only else context.progress_callback
+    if progress:
+        progress({"stage": "alignment_inputs"})
+    plan = alignment_execution.prepare_untargeted_alignment_inputs(
+        discovery_batch=source.batch,
         peaks_by_sample=source,
         raw_dir=request.raw_dir,
         dll_dir=request.dll_dir,
         output_dir=request.output_dir,
         settings=request.discovery_settings,
-        alignment_config=request.alignment_config,
         sample_metadata=request.sample_metadata,
-        known_istd_reference=known_istd_reference,
         timing_recorder=recorder,
         signal_processing_profile=signal_processing_profile,
         execution=request.execution.profile,
         should_cancel=context.should_cancel,
-        progress_callback=None if grouping_only else context.progress_callback,
+        verified_acquisition_sources=(
+            {
+                stem: prepared.acquisition
+                for stem, prepared in batch_recalibration.items()
+            }
+            if batch_recalibration
+            else None
+        ),
+    )
+    if capture is not None:
+        capture.record_samples(plan.context.samples)
+    completed = alignment_execution.execute_prepared_alignment(
+        plan,
+        output_dir=request.output_dir,
+        alignment_config=request.alignment_config,
+        known_istd_reference=known_istd_reference,
+        timing_recorder=recorder,
+        execution=request.execution.profile,
+        should_cancel=context.should_cancel,
+        progress_callback=progress,
         max_partition_jobs=request.execution.max_partition_jobs,
         mass_recalibration_by_sample=batch_recalibration,
         grouping_only=grouping_only,
         project_child=project_child,
         capture_grouping=capture_grouping,
         capture_backfill=capture.append if capture is not None else None,
-        record_grouping_samples=(
-            capture.record_samples if grouping_only and capture is not None else None
-        ),
     )
+    if isinstance(completed, PreparedGroupingExperiment):
+        return completed
+
+    with ExitStack() as pending:
+        pending.callback(completed.close)
+        completed = completed.bind_publication_inputs(
+            peaks_by_sample=source,
+            precursor_mz_by_candidate=source.precursor_mz_by_candidate,
+            neutral_loss_by_tag=request.discovery_settings.neutral_loss_by_tag,
+            alignment_config=request.alignment_config,
+        )
+        pending.pop_all()
+        return completed
 
 
 _RETIRED_ALIGNMENT_ARTIFACT_NAMES = (
