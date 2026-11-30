@@ -1,0 +1,607 @@
+"""Workbench browser contracts for starting, following and stopping an analysis.
+
+No RAW/DLL analysis is run.
+"""
+
+from __future__ import annotations
+
+import json
+import threading
+from pathlib import Path
+
+import pytest
+from playwright.sync_api import expect
+
+from tests.workbench_browser_fixtures import (
+    HANDSHAKE_TIMEOUT_S,
+    _set_reader_path,
+    _start,
+    _view,
+    _wait_for_analysis_status,
+    _wait_for_curve_report,
+)
+from tests.workbench_browser_fixtures import browser as browser
+from tests.workbench_browser_fixtures import browser_errors as browser_errors
+from tests.workbench_browser_fixtures import config_dir as config_dir
+from tests.workbench_browser_fixtures import fake_runs as fake_runs
+from tests.workbench_browser_fixtures import reader_ready as reader_ready
+from tests.workbench_browser_fixtures import workbench as workbench
+from tests.workbench_browser_fixtures import workbench_defaults as workbench_defaults
+
+pytestmark = pytest.mark.browser_e2e
+pytest_plugins = ("tests.browser_diagnostics",)
+
+
+def test_analysis_poll_waits_for_previous_response(workbench):
+    page = workbench
+    pending = []
+    page.route("**/api/analysis", lambda route: pending.append(route))
+    page.clock.install()
+    try:
+        with page.expect_request("**/api/analysis"):
+            page.reload()
+            expect(page.locator("body")).not_to_have_class("booting")
+        page.clock.run_for(3000)
+        assert len(pending) == 1
+        with page.expect_response("**/api/analysis") as response:
+            pending.pop().continue_()
+        response.value.finished()
+        with page.expect_request("**/api/analysis"):
+            page.clock.run_for(1500)
+    finally:
+        for route in pending:
+            route.continue_()
+        page.unroute("**/api/analysis")
+
+
+@pytest.mark.parametrize("transition", ["start", "cancel"])
+def test_delayed_analysis_poll_cannot_undo_job_action(workbench, fake_runs, transition):
+    page = workbench
+    pending = []
+    page.evaluate("window.heldAnalysisPolls = 0")
+
+    def hold_snapshot(route):
+        pending.append(route)
+        page.evaluate("window.heldAnalysisPolls += 1")
+
+    page.clock.install()
+    if transition == "cancel":
+        _start(page, "targeted")
+        expect(page.locator("#analysis-stop")).to_be_enabled()
+    page.route("**/api/analysis", hold_snapshot)
+    try:
+        with page.expect_request("**/api/analysis"):
+            page.clock.run_for(1500)
+        page.wait_for_function("window.heldAnalysisPolls === 1")
+        assert len(pending) == 1
+        old_route = pending.pop()
+        old_response = old_route.fetch()
+        if transition == "start":
+            assert old_response.json()["job"] is None
+            _start(page, "targeted")
+            expect(
+                page.locator("button[form=targeted-form][type=submit]")
+            ).to_be_disabled()
+        else:
+            assert old_response.json()["job"]["status"] == "running"
+            page.locator("#analysis-stop").click()
+            page.locator("#confirm-accept").click()
+            expect(page.locator("#analysis-stop")).to_be_disabled()
+        with page.expect_response("**/api/analysis") as delivered:
+            old_route.fulfill(response=old_response)
+        delivered.value.finished()
+        with page.expect_request("**/api/analysis"):
+            page.clock.run_for(1500)
+        page.wait_for_function("window.heldAnalysisPolls === 2")
+        expect(page.locator("#analysis-job")).to_be_visible()
+        expect(page.locator("button[form=targeted-form][type=submit]")).to_be_disabled()
+        if transition == "cancel":
+            expect(page.locator("#analysis-stop")).to_be_disabled()
+    finally:
+        for route in pending:
+            with page.expect_response("**/api/analysis") as released:
+                route.continue_()
+            released.value.finished()
+        page.unroute("**/api/analysis", hold_snapshot)
+
+
+def test_untargeted_only_submits_complete_analysis(workbench, config_dir):
+    page = workbench
+    draft = config_dir / "discovery_gui.json"
+    draft.write_text(
+        json.dumps(
+            {
+                "mode": "align_only",
+                "alignment_enabled": False,
+                "backfill_enabled": False,
+                "discovery_batch_index": "missing.csv",
+            }
+        )
+    )
+    page.reload()
+    expect(page.locator("#workspace-targeted")).to_be_visible()
+    _view(page, "untargeted")
+    for selector in (
+        "input[name=u-mode]",
+        "#u-backfill-enabled",
+        "#u-discovery_batch_index",
+        "#u-raw_file",
+    ):
+        expect(page.locator(selector)).to_have_count(0)
+    with page.expect_request("**/api/untargeted/save") as sent:
+        page.locator("#untargeted-save").click()
+    retired = {
+        "mode",
+        "backfill_enabled",
+        "alignment_enabled",
+        "raw_file",
+        "discovery_batch_index",
+        "execution_profile",
+    }
+    assert not retired & sent.value.post_data_json.keys()
+    expect(page.locator("#toasts")).to_contain_text("已保存")
+    assert not retired & json.loads(draft.read_text()).keys()
+
+
+def test_start_with_an_empty_target_list_goes_to_the_import(workbench):
+    page = workbench
+    page.locator("#target-edit").click()
+    page.get_by_role("button", name="刪除第 1 列", exact=True).click()
+    page.locator("#target-editor").get_by_role(
+        "button", name="完成", exact=True
+    ).click()
+    requests = []
+    page.on(
+        "request",
+        lambda request: (
+            requests.append(request.url)
+            if request.url.endswith("/api/analysis/start")
+            else None
+        ),
+    )
+    expect(page.locator("#target-checklist")).to_contain_text("目標清單")
+    _start(page, "targeted")
+    expect(page.locator("#target-import")).to_be_focused()
+    expect(page.locator("#toasts .toast.error")).to_have_count(0)
+    assert requests == []
+
+
+def test_start_goes_to_the_first_unfinished_field_and_runs_once_ready(
+    fake_runs, workbench, tmp_path
+):
+    page = workbench
+    _view(page, "untargeted")
+    checklist = page.locator("#untargeted-checklist")
+    heading = page.locator(".run-card h2:has(+ #untargeted-checklist)")
+    expect(checklist.locator("li")).to_have_count(0)
+    expect(heading).to_be_hidden()
+    requests = []
+    page.on(
+        "request",
+        lambda request: (
+            requests.append(request.post_data_json)
+            if request.url.endswith("/api/analysis/start")
+            else None
+        ),
+    )
+    page.locator("#u-raw_dir").fill("")
+    expect(checklist.locator("li")).to_have_count(1)
+    expect(checklist).to_contain_text("RAW 資料夾")
+    expect(heading).to_have_text("執行前確認")
+    page.locator("#u-output_dir").focus()
+    _start(page, "untargeted")
+    expect(page.locator("#u-raw_dir")).to_be_focused()
+    expect(page.locator("#toasts .toast.error")).to_have_count(0)
+    assert requests == []
+    page.locator("#u-raw_dir").fill(str(tmp_path / "raw"))
+    page.locator("#u-raw_dir").press("Tab")
+    _wait_for_analysis_status(page, "讀取樣本資訊 · 已完成")
+    expect(checklist.locator("li")).to_have_count(0)
+    expect(heading).to_be_hidden()
+    page.locator("#u-output_dir").fill(str(tmp_path / "typed-output"))
+    _start(page, "untargeted")
+    expect(page.locator("#analysis-job-message")).to_contain_text(
+        "Browser fake progress"
+    )
+    started = [request for request in requests if request["kind"] == "untargeted"]
+    assert len(started) == 1
+    assert started[0]["values"]["output_dir"] == str(tmp_path / "typed-output")
+    expect(checklist.locator("li")).to_have_count(0)
+    fake_runs.release.set()
+    _wait_for_analysis_status(page, "Untargeted 分析 · 已完成")
+
+
+@pytest.fixture
+def analysis_feedback(workbench):
+    """Serve a published result without running another application job."""
+    page = workbench
+    state = {
+        "job": {
+            "job_id": "published",
+            "kind": "targeted",
+            "status": "succeeded",
+            "elapsed_seconds": 1,
+            "completed": 1,
+            "total": 1,
+            "cancellable": True,
+        },
+        "results": {
+            "targeted": {
+                "total_files": 1,
+                "targets": [{"label": "Saved target"}],
+                "artifacts": [
+                    {
+                        "name": "saved.tsv",
+                        "path": "/saved.tsv",
+                        "url": "/api/artifacts/saved",
+                    }
+                ],
+                "istd_warnings": [{"label": "ISTD", "detected": 0, "total": 1}],
+            }
+        },
+    }
+
+    def bootstrap(route):
+        response = route.fetch()
+        config = response.json()
+        config["analysis"] = state
+        route.fulfill(response=response, json=config)
+
+    page.route("**/api/config", bootstrap)
+    page.route("**/api/analysis", lambda route: route.fulfill(json=state))
+    page.clock.install()
+    page.reload()
+    expect(page.locator("body")).not_to_have_class("booting")
+    expect(page.locator("#target-result")).to_be_visible()
+    return page, state
+
+
+@pytest.mark.parametrize("kind", ["targeted", "untargeted"])
+def test_analysis_submit_progress_and_download(fake_runs, workbench, tmp_path, kind):
+    page = workbench
+    if kind == "untargeted":
+        _view(page, kind)
+        page.locator("#u-raw_dir").fill(str(tmp_path / "raw"))
+        page.locator("#u-output_dir").fill(str(tmp_path / "results"))
+    _start(page, kind)
+    expect(page.locator("#analysis-job-message")).to_contain_text(
+        "Browser fake progress"
+    )
+    expect(page.locator("#analysis-progress")).to_have_attribute("value", "1")
+    expect(page.locator(f"button[form={kind}-form][type=submit]")).to_be_disabled()
+    fake_runs.release.set()
+    _wait_for_analysis_status(page, "已完成")
+    result = page.locator(f"#{'target' if kind == 'targeted' else kind}-result")
+    expect(result).to_be_visible()
+    result.locator(".artifact-details > summary").click()
+    link = result.get_by_role("link", name="browser-result.tsv")
+    expect(link).to_be_visible()
+    with page.expect_download() as download:
+        link.click()
+    assert (
+        Path(download.value.path())
+        .read_text(encoding="utf-8")
+        .endswith("Browser target\t1\n")
+    )
+
+
+@pytest.mark.parametrize("preset", ["dna_dr", "pt_pattern", "pt_pattern_cid_nl_dr"])
+def test_untargeted_browser_executes_application_owners_and_downloads(
+    workbench, tmp_path, monkeypatch, preset
+):
+    from tests.untargeted_full_flow_fixtures import install_full_flow_raws
+
+    raw_dir = tmp_path / "route-raw"
+    install_full_flow_raws(monkeypatch, raw_dir, delta_mass=preset != "dna_dr")
+    page = workbench
+    _view(page, "untargeted")
+    _set_reader_path(page, str(raw_dir))
+    page.locator("#u-raw_dir").fill(str(raw_dir))
+    page.locator("#u-raw_dir").press("Tab")
+    expect(page.locator("#role-summary")).to_contain_text("2")
+    page.locator("#u-preset").select_option(preset)
+    page.locator("#u-output_dir").fill(str(tmp_path / "route-results"))
+    page.locator("#u-targets_csv").fill("")
+    _start(page, "untargeted")
+    _wait_for_analysis_status(page, "已完成")
+    if preset == "dna_dr":
+        expect(page.locator("#targeted-overview")).to_be_visible()
+        with page.expect_download() as download:
+            page.locator("#result-download").click()
+        contents = Path(download.value.path()).read_text(encoding="utf-8")
+        assert "first\tsecond" in contents
+        assert "500.0000" in contents
+        return
+    result = page.locator("#untargeted-result")
+    expect(result).to_be_visible()
+    result.locator(".artifact-details > summary").click()
+    filename = "下載 Delta Mass 候選表"
+    with page.expect_download() as download:
+        result.get_by_role("link", name=filename, exact=True).click()
+    contents = Path(download.value.path()).read_text(encoding="utf-8")
+    assert "first" in contents and "second" in contents
+    expect(
+        result.get_by_role("link", name="alignment_matrix.tsv", exact=True)
+    ).to_have_count(0)
+    expect(
+        result.get_by_role("link", name="discovery.sqlite", exact=True)
+    ).to_have_count(2 if preset == "pt_pattern_cid_nl_dr" else 1)
+
+
+def test_stopping_untargeted_backfill_cleans_run_scratch(
+    workbench, tmp_path, monkeypatch
+):
+    from tests.untargeted_full_flow_fixtures import install_full_flow_raws
+    from xic_extractor.execution.result_store import StreamedResultStore
+
+    raw_dir = tmp_path / "batch"
+    output_root = tmp_path / "results"
+    install_full_flow_raws(monkeypatch, raw_dir)
+    backfill_written = threading.Event()
+    resume = threading.Event()
+    original = StreamedResultStore.adopt_written
+
+    def pause_after_backfill(store, partition_key, *args, **kwargs):
+        result = original(store, partition_key, *args, **kwargs)
+        if partition_key.endswith("-backfill"):
+            backfill_written.set()
+            assert resume.wait(HANDSHAKE_TIMEOUT_S)
+        return result
+
+    monkeypatch.setattr(StreamedResultStore, "adopt_written", pause_after_backfill)
+    page = workbench
+    _view(page, "untargeted")
+    _set_reader_path(page, str(raw_dir))
+    page.locator("#u-raw_dir").fill(str(raw_dir))
+    page.locator("#u-raw_dir").press("Tab")
+    expect(page.locator("#role-summary")).to_contain_text("2")
+    page.locator("#u-preset").select_option("dna_dr")
+    page.locator("#u-output_dir").fill(str(output_root))
+    page.locator("#u-targets_csv").fill("")
+    _start(page, "untargeted")
+    try:
+        assert backfill_written.wait(HANDSHAKE_TIMEOUT_S)
+        assert list(output_root.rglob(".partition_spool-*"))
+        page.locator("#analysis-stop").click()
+        with page.expect_response("**/api/analysis/cancel") as stopping:
+            page.locator("#confirm-accept").click()
+        assert stopping.value.json()["job"]["status"] == "cancelling"
+    finally:
+        resume.set()
+
+    _wait_for_analysis_status(page, "已停止")
+    expect(page.locator("#analysis-job-message")).to_have_text(
+        "工作已停止；已發布的結果保留。"
+    )
+    assert not list(output_root.rglob(".partition_spool-*"))
+    assert list(output_root.rglob("discovery.sqlite"))
+    assert not list(output_root.rglob("alignment_matrix.tsv"))
+
+
+def test_analysis_feedback_retains_results_and_requires_stop_confirmation(
+    analysis_feedback,
+):
+    page, state = analysis_feedback
+    result = page.locator("#target-result")
+    previous = result.inner_text()
+    state["job"].update(job_id="second", status="running", completed=1, total=2)
+    with page.expect_response("**/api/analysis"):
+        page.clock.run_for(1000)
+    expect(page.locator("#analysis-job-title")).to_contain_text("執行中")
+    expect(page.locator("#analysis-progress")).to_have_attribute("value", "1")
+    state["job"].update(completed=2)
+    with page.expect_response("**/api/analysis"):
+        page.clock.run_for(1000)
+    expect(page.locator("#analysis-job-message")).to_have_text("正在寫出結果…")
+    assert page.locator("#analysis-progress").get_attribute("value") is None
+    expect(page.locator("#activity")).not_to_contain_text("%")
+    state["job"].update(status="failed", error="Example failure")
+    with page.expect_response("**/api/analysis"):
+        page.clock.run_for(1000)
+    expect(page.locator("#analysis-job-title")).to_contain_text("執行失敗")
+    expect(page.locator("#analysis-job-message")).to_contain_text("Example failure")
+    expect(result).to_have_text(previous, use_inner_text=True)
+    state["job"].update(job_id="third", status="running", error=None)
+    with page.expect_response("**/api/analysis"):
+        page.clock.run_for(1000)
+    expect(page.locator("#analysis-stop")).to_be_visible()
+    cancelled = []
+
+    def cancel(route):
+        cancelled.append(route.request.post_data_json)
+        state["job"].update(status="cancelled")
+        route.fulfill(json=state)
+
+    page.route("**/api/analysis/cancel", cancel)
+    page.locator("#analysis-stop").click()
+    expect(page.locator("#confirm-dialog")).to_be_visible()
+    page.locator("#confirm-dialog button[value=cancel]").click()
+    expect(page.locator("#analysis-job-title")).to_contain_text("執行中")
+    assert not cancelled
+    page.locator("#analysis-stop").click()
+    page.locator("#confirm-accept").click()
+    expect(page.locator("#analysis-job-title")).to_contain_text("已停止")
+    assert cancelled == [{"job_id": "third"}]
+    expect(result).to_have_text(previous, use_inner_text=True)
+    expect(result.locator('a[href="/api/artifacts/saved"]')).to_have_count(1)
+
+
+def test_untargeted_result_shows_one_matrix_and_groups_technical_files(
+    analysis_feedback,
+):
+    page, state = analysis_feedback
+    folder = "C:/runs/validation"
+    matrix = f"{folder}/alignment_matrix.tsv"
+    paths = [
+        matrix,
+        f"{folder}/sample_metadata.tsv",
+        f"{folder}/discovery.sqlite",
+        f"{folder}/alignment_run_metadata.json",
+    ]
+    state["job"].update(kind="untargeted", job_id="untargeted-result")
+    state["results"] = {
+        "untargeted": {
+            "output_dir": folder,
+            "matrix_tsv": matrix,
+            "sample_count": 2,
+            "overview": {"matrix_count": 4, "complete_count": 3, "unresolved_count": 1},
+            "evidence": {"path": f"{folder}/alignment_explanation.sqlite"},
+            "alignment_outputs": {
+                "run_metadata_json": f"{folder}/alignment_run_metadata.json"
+            },
+            "artifacts": [
+                {
+                    "name": path.rsplit("/", 1)[-1],
+                    "path": path,
+                    "url": f"/artifacts/{i}",
+                }
+                for i, path in enumerate(paths)
+            ],
+        }
+    }
+    page.reload()
+    _view(page, "untargeted")
+    card = page.locator("#untargeted-result")
+    expect(card.locator("a:visible")).to_have_count(1)
+    expect(
+        card.get_by_role("link", name="下載 Alignment 矩陣", exact=True)
+    ).to_be_visible()
+    expect(card.get_by_role("button", name="檢閱結果", exact=True)).to_have_class(
+        "primary"
+    )
+    expect(card.get_by_role("button", name="整理矩陣", exact=True)).to_be_visible()
+    files = card.locator(".artifact-details")
+    expect(files).not_to_have_attribute("open", "")
+    files.locator("summary").click()
+    expect(
+        files.get_by_role("heading", name="整批分析紀錄", exact=True)
+    ).to_be_visible()
+    expect(
+        files.get_by_role("link", name="discovery.sqlite", exact=True)
+    ).to_have_count(1)
+
+
+def test_istd_warning_distinguishes_confirmation_from_signal(analysis_feedback):
+    page, _ = analysis_feedback
+    warning = page.locator(".result-warning")
+    expect(warning).to_contain_text("ISTD ISTD：0 / 1 個樣本通過確認")
+    expect(warning).to_contain_text("未通過不代表沒有訊號")
+    expect(warning).not_to_contain_text("個樣本偵測到")
+
+
+def test_analysis_review_uses_run_paths_even_after_batch_edit(
+    workbench, fake_runs, tmp_path, monkeypatch
+):
+    from tests.xic_inspector_targeted_workbook_fixtures import (
+        install_targeted_raws,
+        write_rare_detection_workbook,
+    )
+
+    page = workbench
+    raw_dir = tmp_path / "run-raw"
+    install_targeted_raws(monkeypatch, raw_dir, {"S1": 13000})
+    fake_runs.targeted_workbook = write_rare_detection_workbook(tmp_path / "run.xlsx")
+    fake_runs.release.set()
+    page.locator("#t-data_dir").fill(str(raw_dir))
+    _set_reader_path(page, str(tmp_path))
+    page.get_by_role("button", name="開始 Targeted 分析", exact=True).click()
+    _wait_for_analysis_status(page, "已完成")
+    expect(page.locator("#analysis-job-message")).to_contain_text("工作已完成")
+    expect(page.locator("#analysis-result")).to_be_visible()
+    page.locator("#result-back").click()
+    page.locator("#t-data_dir").fill(str(tmp_path / "next-batch"))
+    _set_reader_path(page, str(tmp_path / "next-dll"))
+    page.get_by_role("button", name="檢閱結果", exact=True).click()
+    review_download = page.locator("#result-download")
+    expect(review_download).to_be_visible()
+    expect(review_download).to_have_text("下載結果 Excel")
+    with page.expect_download() as pending:
+        review_download.click()
+    assert (
+        Path(pending.value.path()).read_bytes()
+        == fake_runs.targeted_workbook.read_bytes()
+    )
+    expect(page.locator("#raw-dir")).to_have_value(str(raw_dir))
+    expect(page.locator("#dll-dir")).to_have_value(str(tmp_path))
+    page.locator("#targeted-overview td button", has_text="Analyte").click()
+    page.locator("#recorded-review").get_by_role(
+        "button", name="看 S1 的 Analyte XIC", exact=True
+    ).click()
+    review = _wait_for_curve_report(page)
+    expect(review.locator('.tx-chart polyline[data-kind="smoothed"]')).to_have_count(2)
+    expect(page.locator("#curve-source-status")).to_be_empty()
+
+
+@pytest.mark.parametrize("kind", ["targeted", "untargeted"])
+@pytest.mark.parametrize("fresh", [True, False])
+def test_results_stay_in_analysis_page_without_raw(
+    workbench, fake_runs, tmp_path, kind, fresh
+):
+    from tests.inspector_fixtures import create_review_batch
+    from tests.xic_inspector_targeted_workbook_fixtures import (
+        write_rare_detection_workbook,
+    )
+
+    page = workbench
+    if kind == "targeted":
+        source = artifact = write_rare_detection_workbook(tmp_path / "saved.xlsx")
+        fake_runs.targeted_workbook = source
+    else:
+        from tests.matrix_curation_fixtures import alignment_output
+        from xic_extractor.evidence_artifacts import EvidenceLocator
+
+        source, artifact = create_review_batch(alignment_output(tmp_path / "run"))
+        fake_runs.result = {
+            "evidence": EvidenceLocator(source, artifact, "browser-fixture"),
+            "matrix_tsv": str(artifact),
+        }
+    expect(page.locator(".topbar [data-view]")).to_have_count(2)
+    _view(page, kind)
+    if fresh:
+        fake_runs.release.set()
+        _start(page, kind)
+        _wait_for_analysis_status(page, "已完成")
+    else:
+        page.locator("#open-result").click()
+        page.locator("#source").fill(str(source))
+        page.locator("#open-form button[type=submit]").click()
+    expect(page.locator("#analysis-result")).to_be_visible()
+    expect(page.locator("#targeted-overview")).to_be_visible()
+    expect(page.locator("#analysis-root")).to_be_hidden()
+    expect(page.locator("#batch-title")).to_be_focused()
+    expect(page.locator("#targeted-overview")).to_be_in_viewport()
+    expect(page.locator("#open-form")).to_be_hidden()
+    started = len(fake_runs.requests)
+    page.evaluate("""() => {
+        window.analysisSubmissions = [];
+        document.addEventListener('submit', event => {
+            window.analysisSubmissions.push(event.target.id);
+        }, true);
+    }""")
+    page.keyboard.press("Control+Enter")
+    assert page.evaluate("window.analysisSubmissions") == []
+    if kind == "untargeted":
+        expect(page.locator("#targeted-overview")).not_to_contain_text("HIGH")
+        expect(page.locator("#result-curation")).to_have_attribute("open", "")
+        expect(page.locator("#curation-source_dir")).to_have_value(str(source.parent))
+        page.get_by_role("button", name="瀏覽矩陣 feature").click()
+        expect(page.locator("#result-scope")).to_have_text("矩陣 feature")
+        expect(page.locator("#result-curation")).to_be_hidden()
+        page.locator("#batch-title").click()
+        expect(page.locator("#targeted-overview")).to_be_visible()
+        expect(page.locator("#result-curation")).to_be_visible()
+    else:
+        expect(page.locator("#result-curation")).not_to_be_visible()
+    before = page.locator("#targeted-overview").text_content()
+    page.locator("#result-back").click()
+    expect(page.locator(f"#workspace-{kind}")).to_be_visible()
+    expect(page.locator("#analysis-result")).to_be_hidden()
+    field = "#t-output_dir" if kind == "targeted" else "#u-output_dir"
+    page.locator(field).fill(str(tmp_path / "next-analysis"))
+    page.go_back()
+    expect(page.locator("#analysis-result")).to_be_visible()
+    expect(page.locator("#targeted-overview")).to_have_text(before)
+    with page.expect_download() as pending:
+        page.locator("#result-download").click()
+    assert Path(pending.value.path()).read_bytes() == artifact.read_bytes()
+    assert len(fake_runs.requests) == started

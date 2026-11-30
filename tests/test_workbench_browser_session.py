@@ -1,0 +1,290 @@
+"""Workbench browser contracts for launch, session, Reader setup and navigation.
+
+No RAW/DLL analysis is run.
+"""
+
+from __future__ import annotations
+
+import re
+from urllib.parse import urlsplit
+
+import pytest
+from playwright.sync_api import expect
+
+from tests.workbench_browser_fixtures import _expand_section, _set_reader_path, _view
+from tests.workbench_browser_fixtures import browser as browser
+from tests.workbench_browser_fixtures import browser_errors as browser_errors
+from tests.workbench_browser_fixtures import config_dir as config_dir
+from tests.workbench_browser_fixtures import reader_ready as reader_ready
+from tests.workbench_browser_fixtures import workbench as workbench
+from tests.workbench_browser_fixtures import workbench_defaults as workbench_defaults
+from xic_workbench.config_io import read_settings
+
+pytestmark = pytest.mark.browser_e2e
+pytest_plugins = ("tests.browser_diagnostics",)
+
+
+def test_launch_capability_is_removed_after_session_exchange(workbench):
+    assert urlsplit(workbench.url).fragment == ""
+
+
+def test_desktop_relaunch_authenticates_a_browser_without_session_cookie(
+    browser, config_dir
+):
+    from tests.workbench_lifecycle_fixtures import _launch
+
+    with _launch(config_dir) as (server, first_url):
+        with browser.new_context() as context:
+            page = context.new_page()
+            page.goto(first_url)
+            expect(page.locator("#t-data_dir")).to_be_visible()
+            context.clear_cookies()
+            with _launch(config_dir) as (launcher, reopened_url):
+                assert launcher.wait(timeout=5) == 0
+                assert server.poll() is None
+                assert reopened_url == first_url
+                page = context.new_page()
+                with page.expect_response("**/api/session") as exchange:
+                    page.goto(reopened_url)
+                assert exchange.value.status == 200
+                expect(page.locator("#t-data_dir")).to_be_visible()
+                assert urlsplit(page.url).fragment == ""
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_help_opens_task_guide_without_changing_the_analysis(
+    workbench, tmp_path, theme
+):
+    from xic_extractor.configuration.paths import dna_dr_nucleosides_path
+    from xic_extractor.configuration.target_list_files import load_target_list
+    from xic_extractor.configuration.targets import read_istd_targets
+
+    page = workbench
+    if theme == "dark":
+        page.get_by_role("button", name="切換深色模式").click()
+    original_raw = page.locator("#t-data_dir").input_value()
+    page.get_by_role("button", name="使用說明與快捷鍵").click()
+    expect(page.get_by_role("heading", name="使用說明與快捷鍵")).to_be_visible()
+    with page.expect_download() as download:
+        page.get_by_role("link", name="下載目標清單範例 XLSX").click()
+    example = tmp_path / "example.xlsx"
+    download.value.save_as(example)
+    assert load_target_list(example).targets
+    assert read_istd_targets(example).targets
+    with page.expect_download() as windows:
+        page.get_by_role("link", name="下載核苷清單範例 TSV（DNA dR）").click()
+    downloaded = tmp_path / windows.value.suggested_filename
+    windows.value.save_as(downloaded)
+    assert downloaded.name == dna_dr_nucleosides_path().name
+    assert downloaded.read_bytes() == dna_dr_nucleosides_path().read_bytes()
+    with page.expect_popup() as opened:
+        page.get_by_role("link", name="開啟使用說明").click()
+    guide = opened.value
+    try:
+        expect(
+            guide.get_by_role("heading", name="XIC Extractor 使用說明")
+        ).to_be_visible()
+        expect(guide.locator("html")).to_have_attribute("data-theme", theme)
+        pages = guide.get_by_role("navigation", name="使用說明")
+        pages.get_by_role("link", name="Targeted 分析", exact=True).click()
+        expect(
+            guide.get_by_role("heading", level=1, name="Targeted 分析")
+        ).to_be_visible()
+        expect(
+            guide.get_by_role("img", name=re.compile("Targeted 工作區"))
+        ).to_be_visible()
+        pages.get_by_role("link", name="開始使用", exact=True).click()
+        expect(
+            guide.get_by_role("heading", name="XIC Extractor 使用說明")
+        ).to_be_visible()
+        assert page.locator("#t-data_dir").input_value() == original_raw
+    finally:
+        guide.close()
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+@pytest.mark.parametrize("workbench_defaults", [{"dll_dir": "missing-launch-reader"}])
+@pytest.mark.parametrize("reader_ready", [False])
+def test_reader_setup_acceptance_install_and_reload(
+    workbench, config_dir, tmp_path, monkeypatch, theme
+):
+    from xic_extractor import raw_reader, thermo_reader_install
+
+    installed = tmp_path / "RawFileReader-8.0.42"
+
+    def install(destination=None, *, accept_license, fetch=None):
+        assert accept_license is True
+        installed.mkdir()
+        for name in raw_reader.EXPECTED_THERMO_DLLS:
+            (installed / name).write_bytes(b"test assembly")
+        return installed
+
+    monkeypatch.setattr(thermo_reader_install, "install_thermo_reader", install)
+    monkeypatch.setattr(raw_reader, "dotnet_runtime_errors", lambda: ["Missing .NET"])
+    page = workbench
+    page.reload()
+    if page.locator("html").get_attribute("data-theme") != theme:
+        page.locator("#theme-toggle").click()
+    expect(page.locator("html")).to_have_attribute("data-theme", theme)
+    notice = page.locator("#reader-setup")
+    expect(notice).to_be_visible()
+    expect(page.locator("#reader-setup-dotnet")).to_be_visible()
+    expect(page.locator("#reader-setup-command")).to_have_text(
+        raw_reader.DOTNET_INSTALL_COMMAND
+    )
+    page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+    page.locator("#reader-setup-copy").click()
+    assert (
+        page.evaluate("navigator.clipboard.readText()")
+        == raw_reader.DOTNET_INSTALL_COMMAND
+    )
+    button = page.locator("#reader-setup-install")
+    expect(button).to_be_disabled()
+    page.locator("#reader-setup-accept").check()
+    expect(button).to_be_enabled()
+    notice.screenshot(path=str(tmp_path / f"reader-setup-{theme}.png"))
+    button.click()
+    expect(page.locator("#reader-setup-dll")).to_be_hidden()
+    expect(page.locator("#reader-setup-dotnet")).to_be_visible()
+    assert read_settings(config_dir=config_dir)["dll_dir"] == str(installed)
+    assert page.locator("#t-dll_dir").input_value() == str(installed)
+    assert page.locator("#u-dll_dir").input_value() == str(installed)
+    monkeypatch.setattr(raw_reader, "dotnet_runtime_errors", lambda: [])
+    page.reload()
+    expect(notice).to_be_hidden()
+    assert page.locator("#t-dll_dir").input_value() == str(installed)
+
+
+@pytest.mark.parametrize("reader_ready", [False])
+def test_dll_readiness_follows_validation_not_just_a_nonempty_path(
+    workbench, tmp_path, monkeypatch
+):
+    from xic_extractor import raw_reader
+
+    monkeypatch.setattr(raw_reader, "dotnet_runtime_errors", lambda: [])
+    page = workbench
+    item = page.locator("#target-checklist li").filter(has_text="RAW 讀取環境")
+    valid = tmp_path / "valid-reader"
+    valid.mkdir()
+    for name in raw_reader.EXPECTED_THERMO_DLLS:
+        (valid / name).write_bytes(b"test assembly")
+    _set_reader_path(page, str(valid))
+    expect(item).to_have_count(0)
+    expect(page.locator("#reader-setup-dll")).to_be_hidden()
+    _set_reader_path(page, str(tmp_path / "not-installed"))
+    expect(item).to_have_class("todo")
+    expect(page.locator("#reader-setup-dll")).to_be_visible()
+    page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+    item.get_by_role("button").click()
+    expect(page.locator("#reader-setup")).to_be_in_viewport()
+
+
+@pytest.mark.parametrize("workbench_defaults", [{"dll_dir": "missing-launch-reader"}])
+@pytest.mark.parametrize("reader_ready", [False])
+def test_existing_reader_can_be_selected_without_downloading_or_accepting_again(
+    workbench, config_dir, tmp_path
+):
+    from xic_extractor.raw_reader import EXPECTED_THERMO_DLLS
+
+    installed = tmp_path / "managed-reader"
+    installed.mkdir()
+    for name in EXPECTED_THERMO_DLLS:
+        (installed / name).write_bytes(b"test assembly")
+    page = workbench
+    page.reload()
+    expect(page.locator("#reader-setup-install")).to_be_hidden()
+    page.get_by_role("button", name="使用已安裝版本", exact=True).click()
+    expect(page.locator("#t-dll_dir")).to_have_value(str(installed))
+    assert read_settings(config_dir=config_dir)["dll_dir"] == str(installed)
+    page.reload()
+    expect(page.locator("#t-dll_dir")).to_have_value(str(installed))
+    expect(page.locator("#reader-setup-dll")).to_be_hidden()
+
+
+def test_real_browser_reload_and_multiple_tabs_retire_only_after_last_close(
+    browser, config_dir, browser_errors
+):
+    from tests.workbench_lifecycle_fixtures import _launch, _request
+
+    with _launch(config_dir) as (process, url):
+        context = browser.new_context()
+        try:
+            first = context.new_page()
+            first.on("pageerror", lambda error: browser_errors.append(str(error)))
+            first.goto(url)
+            expect(first.locator("#t-data_dir")).to_be_visible()
+            first.reload()
+            expect(first.locator("#t-data_dir")).to_be_visible()
+            second = context.new_page()
+            second.on("pageerror", lambda error: browser_errors.append(str(error)))
+            second.goto(url)
+            expect(second.locator("#t-data_dir")).to_be_visible()
+            first.close()
+            assert process.poll() is None
+            assert _request(url, "/api/review")[0] == 200
+            second.close()
+            assert process.wait(timeout=30) == 0
+        finally:
+            context.close()
+
+
+def test_navigation_and_theme_survive_reload(workbench):
+    page = workbench
+    for view in ("untargeted", "targeted"):
+        _view(page, view)
+        for other in {"targeted", "untargeted"} - {view}:
+            expect(page.locator(f"#workspace-{other}")).to_be_hidden()
+    _view(page, "untargeted")
+    initial = page.locator("html").get_attribute("data-theme")
+    page.locator("#theme-toggle").click()
+    theme = "light" if initial == "dark" else "dark"
+    expect(page.locator("html")).to_have_attribute("data-theme", theme)
+    page.reload()
+    expect(page.locator("html")).to_have_attribute("data-theme", theme)
+    expect(page.locator("#workspace-untargeted")).to_be_visible()
+
+
+@pytest.mark.parametrize("kind", ["targeted", "untargeted"])
+def test_setup_orders_primary_choices_and_reveals_auxiliary_tools(workbench, kind):
+    page = workbench
+    _view(page, kind)
+    form = page.locator(f"#{kind}-form")
+    expect(form.locator(".step-no")).to_have_text(["1", "2", "3"])
+    expect(form.locator("h2")).to_have_text(
+        [
+            "資料與輸出",
+            "目標清單" if kind == "targeted" else "分析方法",
+            "樣本角色",
+        ]
+    )
+    prefix = "t-" if kind == "targeted" else ""
+    expect(page.locator(f"#{prefix}role-summary")).to_be_visible()
+    expect(page.locator(f"#{prefix}sequence-browse")).to_be_visible()
+    expect(page.locator(f"#{prefix}samples-edit")).to_have_text("調整")
+    expect(form.locator("[data-sample-step] details")).to_have_count(0)
+    if kind == "untargeted":
+        expect(page.locator("#istd-summary")).to_be_visible()
+        expect(page.locator("#istd-preview")).to_be_hidden()
+        _expand_section(page, "#istd-list-tools")
+        expect(page.locator("#istd-preview")).to_be_visible()
+
+
+@pytest.mark.parametrize("initial_request", ("method", "istd"))
+def test_startup_controls_wait_for_initial_data(workbench, initial_request):
+    page = workbench
+    pending = []
+    endpoint = f"**/api/{initial_request}"
+    page.route(endpoint, lambda route: pending.append(route))
+    try:
+        with page.expect_request(endpoint):
+            page.reload()
+        theme = page.locator("#theme-toggle")
+        theme.focus()
+        expect(theme).not_to_be_focused()
+    finally:
+        for route in pending:
+            route.continue_()
+        page.unroute(endpoint)
+    with page.expect_response("**/api/preferences"):
+        page.locator("#theme-toggle").click()
+    expect(page.locator("html")).to_have_attribute("data-theme", "dark")

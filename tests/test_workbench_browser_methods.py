@@ -1,0 +1,981 @@
+"""Workbench browser contracts for analysis methods, target lists and ISTD lists.
+
+No RAW/DLL analysis is run.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import threading
+from dataclasses import asdict
+
+import pytest
+from playwright.sync_api import expect
+
+from tests.raw_header_fakes import install_fake_raw_headers
+from tests.workbench_browser_fixtures import (
+    BACKGROUND_JOB_TIMEOUT_MS,
+    HANDSHAKE_TIMEOUT_S,
+    _expand_section,
+    _placeholder_batch,
+    _start,
+    _view,
+    _wait_for_analysis_status,
+)
+from tests.workbench_browser_fixtures import browser as browser
+from tests.workbench_browser_fixtures import browser_errors as browser_errors
+from tests.workbench_browser_fixtures import config_dir as config_dir
+from tests.workbench_browser_fixtures import fake_runs as fake_runs
+from tests.workbench_browser_fixtures import reader_ready as reader_ready
+from tests.workbench_browser_fixtures import workbench as workbench
+from tests.workbench_browser_fixtures import workbench_defaults as workbench_defaults
+from xic_extractor.sample_metadata import SampleMetadata, load_sample_metadata
+from xic_workbench.config_io import read_settings
+from xic_workbench.samples import sample_annotations_path, save_batch_samples
+from xic_workbench.workspace import ReviewWorkspace
+
+pytestmark = pytest.mark.browser_e2e
+pytest_plugins = ("tests.browser_diagnostics",)
+
+
+def _unsaved(page, kind: str) -> bool:
+    """The setup state the page asks about before unloading."""
+    return page.evaluate(
+        "async (kind) => (await import('/assets/analysis_state.js')).state.dirty[kind]",
+        kind,
+    )
+
+
+def _drop_file(page, selector, name, content):
+    if selector == "#istd-path-field":
+        _expand_section(page, "#istd-list-tools")
+    transfer = page.evaluate_handle(
+        """({name, content}) => {
+        const transfer = new DataTransfer();
+        const bytes = Uint8Array.from(atob(content), c => c.charCodeAt(0));
+        transfer.items.add(new File([bytes], name));
+        return transfer;
+    }""",
+        {"name": name, "content": base64.b64encode(content).decode()},
+    )
+    page.locator(selector).dispatch_event("drop", {"dataTransfer": transfer})
+
+
+@pytest.mark.parametrize("loss", ["132.0423", ""])
+def test_targeted_exposes_intent_only_and_editor_round_trips(
+    workbench, config_dir, loss
+):
+    page = workbench
+    expect(page.locator("#targeted-form")).not_to_contain_text("處理策略")
+    expect(page.locator("#targeted-form")).not_to_contain_text("版本")
+    step = page.locator("#targeted-form section.step").nth(1)
+    expect(step.locator("button:visible, a:visible, select:visible")).to_have_count(2)
+    for cell in page.locator("#target-preview th, #target-preview td").all():
+        expect(cell).to_have_css("text-align", "center")
+    expect(page.locator("#t-parallel_workers")).to_have_count(0)
+    page.locator("#target-edit").click()
+    expect(page.locator("#target-editor")).to_be_visible()
+    editor_cells = page.locator(
+        "#target-editor table th, #target-editor table td, "
+        "#target-editor table input, #target-editor table select"
+    )
+    assert editor_cells.count() > 0
+    for cell in editor_cells.all():
+        expect(cell).to_have_css("text-align", "center")
+    page.get_by_role("textbox", name="預期 RT（min）（第 1 列）", exact=True).fill(
+        "2.75"
+    )
+    page.get_by_role(
+        "combobox", name="CID-NL 中性丟失（Da）（第 1 列）", exact=True
+    ).fill(loss)
+    _finish_and_save_targets(page)
+    expect(page.locator("#target-preview tbody tr").first).to_contain_text(
+        f"CID-NL {loss}" if loss else "MS1 only"
+    )
+    page.reload()
+    page.locator("#target-edit").click()
+    expect(
+        page.get_by_role("textbox", name="預期 RT（min）（第 1 列）", exact=True)
+    ).to_have_value("2.75")
+    expect(
+        page.get_by_role(
+            "combobox", name="CID-NL 中性丟失（Da）（第 1 列）", exact=True
+        )
+    ).to_have_value(loss)
+    assert "parallel_workers" not in read_settings(config_dir=config_dir)
+    expect(page.locator("#t-parallel_workers")).to_have_count(0)
+
+
+def _finish_and_save_targets(page):
+    page.locator("#target-editor-done").click()
+    expect(page.locator("#target-editor")).not_to_be_visible()
+    with page.expect_response("**/api/targeted/save"):
+        page.locator("#target-save").click()
+
+
+def _target_specificity(page, row):
+    cid = page.get_by_role(
+        "combobox", name=f"CID-NL 中性丟失（Da）（第 {row} 列）", exact=True
+    )
+    delta = page.get_by_role(
+        "button", name=f"編輯 Delta Mass Δm/z（第 {row} 列）", exact=True
+    )
+    return cid, delta
+
+
+def _fill_target(page, row, label, mz):
+    page.get_by_role("textbox", name=f"名稱（第 {row} 列）", exact=True).fill(label)
+    page.get_by_role("textbox", name=f"m/z（第 {row} 列）", exact=True).fill(mz)
+    page.get_by_role("textbox", name=f"預期 RT（min）（第 {row} 列）", exact=True).fill(
+        "2"
+    )
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_targeted_bulk_specificity_selects_like_samples(
+    workbench, config_dir, tmp_path, theme
+):
+    page = workbench
+    if theme == "dark":
+        with page.expect_response("**/api/preferences"):
+            page.locator("#theme-toggle").click()
+    expect(page.locator("html")).to_have_attribute("data-theme", theme)
+    page.locator("#target-edit").click()
+    for row, (label, mz) in enumerate(
+        [("Second", "600"), ("Third", "700"), ("Fourth", "800")], start=2
+    ):
+        page.locator("#target-add").click()
+        _fill_target(page, row, label, mz)
+    expect(page.locator("#target-bulk")).to_be_hidden()
+    handles = page.locator("#target-rows td.target-handle")
+    page.locator("#target-table").evaluate("box => { box.scrollTop = 0; }")
+    handles.first.hover()
+    start = handles.nth(0).bounding_box()
+    end = handles.nth(2).bounding_box()
+    page.mouse.move(start["x"] + 5, start["y"] + 5)
+    page.mouse.down()
+    page.mouse.move(end["x"] + 5, end["y"] + end["height"] / 2, steps=8)
+    page.mouse.up()
+    expect(page.locator("#target-selection")).to_have_text("已選 3 個目標")
+    handles.nth(1).click()
+    handles.nth(3).click(modifiers=["Shift"])
+    expect(page.locator("#target-selection")).to_have_text("已選 3 個目標")
+    handles.nth(2).click(modifiers=["Control"])
+    expect(page.locator("#target-selection")).to_have_text("已選 2 個目標")
+    page.locator("#target-bulk-cid").fill("162.0528")
+    page.locator("#target-bulk-delta").fill("+1.003355, -2.0157")
+    page.locator("#target-bulk-apply").click()
+    expect(_target_specificity(page, 1)[0]).to_have_value("116.0474")
+    cid, delta = _target_specificity(page, 2)
+    expect(cid).to_have_value("162.0528")
+    expect(delta).to_have_text("+1.0034, -2.0157")
+    expect(_target_specificity(page, 3)[0]).to_have_value("116.0474")
+    page.locator("#target-filter").fill("Fourth")
+    expect(page.locator("#target-selection")).to_have_text("已選 1 個目標")
+    page.locator("#target-bulk-cid").fill("")
+    page.locator("#target-bulk-delta").fill("+2.0")
+    page.locator("#target-bulk-apply").click()
+    page.locator("#target-filter").fill("")
+    cid, delta = _target_specificity(page, 4)
+    expect(cid).to_have_value("162.0528")
+    expect(delta).to_have_text("+2.0000")
+    page.locator("#target-editor").screenshot(
+        path=str(tmp_path / f"target-editor-{theme}.png")
+    )
+    _finish_and_save_targets(page)
+    state = json.loads((config_dir / "workspace.json").read_text(encoding="utf-8"))
+    rows = {row["label"]: row for row in state["targets"]}
+    assert rows["Second"]["delta_mass_mz"] == "+1.003355, -2.0157"
+    assert rows["Third"]["cid_nl_loss_da"] == "116.0474"
+    assert rows["Fourth"]["delta_mass_mz"] == "+2"
+    second = state["delta_mass"]["ions"]["Second"]
+    assert [ion["label"] for ion in second] == ["+1.0034", "-2.0157"]
+    assert all(ion["compare_shape"] for ion in second)
+    page.reload()
+    expect(page.locator("#target-preview")).to_contain_text("Delta Mass +1.0034")
+    page.locator("#target-edit").click()
+    page.locator("#target-rows td.target-handle").nth(1).click()
+    page.locator("#target-bulk-ms1").click()
+    cid, delta = _target_specificity(page, 2)
+    expect(cid).to_have_value("")
+    expect(delta).to_have_text("—")
+
+
+def test_target_delta_mass_editor_names_ions_and_previews_actual_mz(
+    workbench, config_dir
+):
+    page = workbench
+    page.locator("#target-edit").click()
+    advanced = page.locator("#target-delta-advanced")
+    expect(advanced).not_to_have_attribute("open", "")
+    page.get_by_role(
+        "button", name="編輯 Delta Mass Δm/z（第 1 列）", exact=True
+    ).click()
+    editor = page.locator(".target-delta-row .delta-editor")
+    expect(editor).to_contain_text("基準＝目標 m/z（定量） 500")
+    expect(editor).not_to_contain_text("比例下限")
+    add = editor.get_by_role("button", name="＋ 伴隨離子")
+    for offset in ["+4.005213", "-1", "+1.00001"]:
+        add.click()
+        editor.locator("input[aria-label^='Δm/z']").last.fill(offset)
+        editor.locator("input[aria-label^='Δm/z']").last.dispatch_event("change")
+    editor.get_by_role("button", name="移除第 2 個伴隨離子").click()
+    add.click()
+    editor.locator("input[aria-label^='Δm/z']").last.fill("+1.00002")
+    editor.locator("input[aria-label^='Δm/z']").last.dispatch_event("change")
+    expect(editor.locator(".inline-status")).to_contain_text("取 4 位小數後相同")
+    page.locator("#target-editor-done").click()
+    expect(page.locator("#target-editor-error")).to_contain_text("取 4 位小數後相同")
+    editor.get_by_role("button", name="移除第 3 個伴隨離子").click()
+    ratio = editor.get_by_role("textbox", name="強度比範圍（第 1 個伴隨離子）")
+    ratio.fill("0.2~0.8")
+    ratio.dispatch_event("change")
+    expect(editor.locator(".delta-plot")).to_contain_text("504.0052")
+    advanced.locator("summary").click()
+    page.locator("#target-delta-settings input").first.fill("12")
+    expect(advanced).to_have_attribute("open", "")
+    _finish_and_save_targets(page)
+    state = json.loads((config_dir / "workspace.json").read_text(encoding="utf-8"))
+    assert state["targets"][0]["delta_mass_mz"] == "+4.005213, +1.00001"
+    assert state["delta_mass"]["settings"]["mz_tolerance_ppm"] == 12
+    ions = state["delta_mass"]["ions"]["Browser target"]
+    assert [(i["label"], i["ratio_min"], i["ratio_max"]) for i in ions] == [
+        ("+4.0052", 0.2, 0.8),
+        ("+1.0000", 0.1, 10),
+    ]
+    page.reload()
+    page.locator("#target-edit").click()
+    expect(page.locator("#target-delta-advanced")).not_to_have_attribute("open", "")
+
+
+def test_unreadable_ratio_range_blocks_saving_the_target_list(workbench, config_dir):
+    page = workbench
+    page.locator("#target-edit").click()
+    page.get_by_role(
+        "button", name="編輯 Delta Mass Δm/z（第 1 列）", exact=True
+    ).click()
+    editor = page.locator(".target-delta-row .delta-editor")
+    editor.get_by_role("button", name="＋ 伴隨離子").click()
+    editor.get_by_role("textbox", name="Δm/z（第 1 個伴隨離子）").fill("+2")
+    editor.get_by_role("textbox", name="強度比範圍（第 1 個伴隨離子）").fill("0.8-0.2")
+    before = (config_dir / "workspace.json").read_bytes()
+    page.locator("#target-editor-done").click()
+    expect(page.locator("#target-editor")).to_be_visible()
+    expect(page.locator("#target-editor-error")).to_contain_text("強度比請填下限–上限")
+    assert (config_dir / "workspace.json").read_bytes() == before
+    editor.get_by_role("textbox", name="強度比範圍（第 1 個伴隨離子）").fill("0.2-0.8")
+    _finish_and_save_targets(page)
+    state = json.loads((config_dir / "workspace.json").read_text(encoding="utf-8"))
+    (ion,) = state["delta_mass"]["ions"]["Browser target"]
+    assert (ion["ratio_min"], ion["ratio_max"]) == (0.2, 0.8)
+
+
+def test_target_ions_follow_their_row_not_a_label_typed_through(
+    workbench, config_dir, tmp_path
+):
+    table = tmp_path / "targets.csv"
+    table.write_text(
+        "label,mz,expected_rt_min,role,istd_pair,cid_nl_loss_da,delta_mass_mz\n"
+        "Pt,500,2,analyte,,,+1.0021\n",
+        encoding="utf-8",
+    )
+    page = workbench
+    page.locator("#target-import-file").set_input_files(table)
+    page.locator("#target-import-confirm").click()
+    page.locator("#target-edit").click()
+    page.get_by_role(
+        "button", name="編輯 Delta Mass Δm/z（第 1 列）", exact=True
+    ).click()
+    editor = page.locator(".target-delta-row .delta-editor")
+    expect(editor.get_by_role("textbox", name="Δm/z（第 1 個伴隨離子）")).to_have_value(
+        "+1.0021"
+    )
+    page.locator("#target-add").click()
+    name = page.get_by_role("textbox", name="名稱（第 2 列）", exact=True)
+    name.press_sequentially("Pt-2")
+    _fill_target(page, 2, "Pt-2", "600")
+    _finish_and_save_targets(page)
+    state = json.loads((config_dir / "workspace.json").read_text(encoding="utf-8"))
+    assert set(state["delta_mass"]["ions"]) == {"Pt"}
+    assert state["delta_mass"]["ions"]["Pt"][0]["label"] == "+1.0021"
+    assert [row["delta_mass_mz"] for row in state["targets"]] == ["+1.0021", ""]
+
+
+def test_imported_workbook_with_an_extra_sheet_is_rejected(
+    workbench, tmp_path, browser_errors
+):
+    import openpyxl
+
+    portable = tmp_path / "earlier.xlsx"
+    book = openpyxl.Workbook()
+    book.active.title = "Method"
+    book.active.append(["key", "value"])
+    book.active.append(["strategy", "cid-nl"])
+    targets = book.create_sheet("Targets")
+    targets.append(["label", "mz", "expected_rt_min", "role", "istd_pair"])
+    targets.append(["A", "300", "2", "analyte", ""])
+    book.save(portable)
+    page = workbench
+    before = page.locator("#target-preview").inner_text()
+    page.locator("#target-import-file").set_input_files(portable)
+    expect(page.locator("#target-import-status")).to_contain_text(
+        "只接受 Delta Mass 與 Delta Mass Settings"
+    )
+    expect(page.locator("#target-import-preview")).not_to_be_visible()
+    assert page.locator("#target-preview").inner_text() == before
+    browser_errors.remove(
+        "Failed to load resource: the server responded with a status of "
+        "400 (Bad Request)"
+    )
+
+
+def test_untargeted_delta_mass_method_edits_with_shared_terms(workbench, tmp_path):
+    from xic_extractor.presets import load_preset
+    from xic_extractor.presets.apply import apply_to_delta_mass_discovery
+
+    page = workbench
+    _view(page, "untargeted")
+    with page.expect_response("**/api/method"):
+        page.locator("#u-preset").select_option("pt_pattern")
+    expect(page.locator("#method-preview")).to_contain_text(
+        "Delta Mass · 基準＋3 個伴隨離子"
+    )
+    page.locator("#method-edit").click()
+    dialog = page.locator("#method-editor")
+    expect(page.locator("#method-dm-on")).to_be_checked()
+    expect(page.locator("#method-cid-on")).not_to_be_checked()
+    expect(page.locator("#method-combine-field")).to_be_hidden()
+    advanced = dialog.locator("details.method-advanced")
+    expect(advanced).not_to_have_attribute("open", "")
+    for retired in ["single", "union", "intersection", "partner_1", "比例下限"]:
+        expect(dialog).not_to_contain_text(retired)
+    advanced.locator("summary").click()
+    expect(advanced).to_contain_text("可當搜尋起點")
+    expect(advanced).to_contain_text("最弱且高於背景")
+    advanced.get_by_label("最低峰形 r").fill("0.85")
+    expect(advanced).to_have_attribute("open", "")
+    page.locator("#method-cid-on").check()
+    expect(page.locator("#method-combine-field")).to_be_hidden()
+    expect(page.locator("#method-combine-fixed")).to_have_text("組合：兩者都要符合")
+    expect(
+        dialog.get_by_role("spinbutton", name="中性丟失 Da（第 1 列）")
+    ).to_be_disabled()
+    expect(page.locator("#method-cid-body")).to_contain_text(
+        "固定為 DNA_dR 116.0474 Da"
+    )
+    expect(advanced).to_have_attribute("open", "")
+    dialog.get_by_role("button", name="＋ 伴隨離子").click()
+    added = dialog.get_by_role("textbox", name="Δm/z（第 4 個伴隨離子）")
+    added.fill("-1")
+    added.dispatch_event("change")
+    expect(dialog.locator(".delta-editor .inline-status")).to_contain_text("≥ 0")
+    dialog.get_by_role("button", name="移除第 4 個伴隨離子").click()
+    page.locator("#method-name").fill("Pt edited")
+    saved = tmp_path / "pt-edited.toml"
+    page.locator("#method-save-as").click()
+    page.locator("#path-dialog-value").fill(str(saved))
+    with page.expect_response("**/api/method/save"):
+        page.locator("#path-dialog").get_by_role("button", name="確定").click()
+    preset = load_preset(saved)
+    builtin = apply_to_delta_mass_discovery(load_preset("pt_pattern"))
+    edited = apply_to_delta_mass_discovery(preset)
+    assert preset.combine_mode == "intersection"
+    assert edited.min_shape_r == 0.85
+    assert edited.positions == builtin.positions
+    assert edited.anchor_positions == builtin.anchor_positions
+    assert edited.lowest_position == builtin.lowest_position
+    assert preset.discovery_overrides["mass_recalibration"] == "easy_ic_restore"
+    dialog.get_by_role("button", name="關閉").click()
+    with page.expect_response("**/api/method"):
+        page.locator("#u-preset").select_option("pt_pattern_cid_nl_dr")
+    page.locator("#method-edit").click()
+    expect(dialog.locator("details.method-advanced")).not_to_have_attribute("open", "")
+    expect(page.locator("#method-combine-fixed")).to_be_visible()
+    page.locator("#method-dm-on").uncheck()
+    dialog.get_by_role("button", name="＋ 中性丟失").click()
+    expect(page.locator("#method-combine-field")).to_be_visible()
+    page.locator("#method-combine").select_option("any")
+
+
+def test_unchanged_delta_mass_method_keeps_the_base_ion_roles(workbench, tmp_path):
+    from dataclasses import replace
+
+    from xic_extractor.presets import load_preset
+    from xic_extractor.presets.serialization import save_preset
+
+    builtin = load_preset("pt_pattern")
+    original = tmp_path / "base-lowest.toml"
+    save_preset(
+        replace(
+            builtin,
+            discovery_overrides={
+                **builtin.discovery_overrides,
+                "lowest_position": "base",
+            },
+        ),
+        original,
+    )
+    page = workbench
+    _view(page, "untargeted")
+    page.locator("#method-edit").click()
+    page.locator("#method-import").click()
+    page.locator("#path-dialog-value").fill(str(original))
+    with page.expect_response("**/api/method"):
+        page.locator("#path-dialog").get_by_role("button", name="確定").click()
+    page.locator("#method-edit").click()
+    saved = tmp_path / "copy.toml"
+    page.locator("#method-save-as").click()
+    page.locator("#path-dialog-value").fill(str(saved))
+    with page.expect_response("**/api/method/save"):
+        page.locator("#path-dialog").get_by_role("button", name="確定").click()
+    assert (
+        load_preset(saved).discovery_overrides
+        == load_preset(original).discovery_overrides
+    )
+
+
+def test_new_untargeted_delta_mass_method_restores_easy_ic(workbench, tmp_path):
+    from xic_extractor.presets import load_preset
+
+    page = workbench
+    _view(page, "untargeted")
+    page.locator("#method-edit").click()
+    page.locator("#method-new").click()
+    page.locator("#method-name").fill("Iso + dR")
+    with page.expect_response("**/api/method"):
+        page.locator("#method-dm-on").check()
+    dialog = page.locator("#method-editor")
+    dialog.get_by_role("button", name="＋ 伴隨離子").click()
+    offset = dialog.get_by_role("textbox", name="Δm/z（第 1 個伴隨離子）")
+    offset.fill("1.003355")
+    offset.dispatch_event("change")
+    saved = tmp_path / "new.toml"
+    page.locator("#method-save-as").click()
+    page.locator("#path-dialog-value").fill(str(saved))
+    with page.expect_response("**/api/method/save"):
+        page.locator("#path-dialog").get_by_role("button", name="確定").click()
+    preset = load_preset(saved)
+    assert [tag.strategy for tag in preset.tags] == ["delta_mass", "neutral_loss"]
+    assert preset.combine_mode == "intersection"
+    overrides = preset.discovery_overrides
+    assert overrides["mass_recalibration"] == "easy_ic_restore"
+    assert [p["label"] for p in overrides["positions"]] == ["base", "+1.0034"]
+    assert overrides["anchor_positions"] == ["base"]
+    page.locator("#method-apply").click()
+    expect(page.locator("#method-editor")).not_to_be_visible()
+    page.locator("#untargeted-save").click()
+    expect(page.locator("#toasts")).to_contain_text("批次設定已保存")
+    assert not _unsaved(page, "untargeted")
+    page.reload()
+    expect(page.locator("body")).not_to_have_class("booting")
+    _view(page, "untargeted")
+    expect(page.locator("#method-preview")).to_contain_text(
+        "Delta Mass · 基準＋1 個伴隨離子"
+    )
+
+
+def test_untargeted_method_apply_is_draft_until_saved(workbench, config_dir, tmp_path):
+    from xic_extractor.presets import load_preset
+
+    page = workbench
+    _view(page, "untargeted")
+    current = config_dir / "current_discovery_method.toml"
+    page.locator("#method-edit").click()
+    page.locator("#method-name").fill("Saved method")
+    page.locator("#method-apply").click()
+    expect(page.locator("#method-editor")).not_to_be_visible()
+    assert not current.exists(), "Applying a draft must not save it"
+    page.locator("#untargeted-save").click()
+    expect(page.locator("#toasts")).to_contain_text("批次設定已保存")
+    assert not _unsaved(page, "untargeted")
+    assert load_preset(current).name == "Saved method"
+    saved_bytes = current.read_bytes()
+
+    page.locator("#method-edit").click()
+    page.locator("#method-name").fill("Unsaved method")
+    reusable = tmp_path / "reusable.toml"
+    page.locator("#method-save-as").click()
+    page.locator("#path-dialog-value").fill(str(reusable))
+    with page.expect_response("**/api/method/save"):
+        page.locator("#path-dialog").get_by_role("button", name="確定").click()
+    assert load_preset(reusable).name == "Unsaved method"
+    assert current.read_bytes() == saved_bytes
+    expect(page.locator("#u-preset option:checked")).to_have_text("Saved method")
+    page.locator("#method-apply").click()
+    expect(page.locator("#method-editor")).not_to_be_visible()
+    expect(page.locator("#u-preset option:checked")).to_have_text("Unsaved method")
+    assert current.read_bytes() == saved_bytes
+    page.reload()
+    expect(page.locator("#u-preset option:checked")).to_have_text("Saved method")
+    assert not _unsaved(page, "untargeted")
+
+
+def test_method_editor_tuning_keeps_the_selected_method(fake_runs, workbench):
+    page = workbench
+    _view(page, "untargeted")
+    dialog = page.locator("#method-editor")
+    tolerance = page.locator("#tune-nl_tolerance_ppm")
+    page.locator("#method-edit").click()
+    tolerance.fill("99")
+    dialog.get_by_role("button", name="關閉").click()
+    page.locator("#method-edit").click()
+    expect(tolerance).not_to_have_value("99")
+    tolerance.fill("0")
+    page.locator("#method-apply").click()
+    expect(dialog).to_be_visible()
+    tolerance.fill("17")
+    page.locator("#u-rt-crop").check()
+    page.locator("#tune-rt_min").fill("2")
+    page.locator("#tune-rt_max").fill("20")
+    page.locator("#method-apply").click()
+    expect(dialog).not_to_be_visible()
+    expect(page.locator("#method-preview")).to_have_text("RT 2–20 min")
+    with page.expect_request("**/api/analysis/start") as started:
+        _start(page, "untargeted")
+    values = started.value.post_data_json["values"]
+    assert values["preset"] == "dna_dr"
+    tuned = {"nl_tolerance_ppm": 17, "rt_min": 2, "rt_max": 20}
+    assert {key: values["overrides"][key] for key in tuned} == tuned
+    snapshot = values["preset_snapshot"]["overrides"]
+    assert {key: snapshot[key] for key in tuned} == tuned
+    fake_runs.release.set()
+    _wait_for_analysis_status(page, "已完成")
+
+
+def test_switching_method_discards_the_unsaved_applied_choice(workbench):
+    page = workbench
+    _view(page, "untargeted")
+    page.locator("#method-edit").click()
+    page.locator("#method-name").fill("Discarded draft")
+    page.locator("#method-apply").click()
+    expect(page.locator("#method-editor")).not_to_be_visible()
+    with page.expect_response("**/api/method"):
+        page.locator("#u-preset").select_option("rna_ribose")
+    expect(page.locator("#u-preset")).to_have_value("rna_ribose")
+    expect(page.locator("#u-preset option", has_text="Discarded draft")).to_have_count(
+        0
+    )
+    page.locator("#untargeted-save").click()
+    expect(page.locator("#toasts")).to_contain_text("批次設定已保存")
+    assert not _unsaved(page, "untargeted")
+    page.reload()
+    expect(page.locator("#u-preset")).to_have_value("rna_ribose")
+    expect(page.locator("#u-preset option:checked")).to_have_text(
+        "R · RNA · 132.0423 Da"
+    )
+
+
+def test_untargeted_method_edit_keeps_hidden_values_and_start_saves_draft(
+    workbench, fake_runs, config_dir, tmp_path
+):
+    from xic_extractor.presets import apply_to_discovery, load_preset
+    from xic_workbench.methods import method_details, save_method
+
+    imported = tmp_path / "imported.toml"
+    draft = method_details("dna_dr")["draft"]
+    draft["description"] = "Imported recipe note"
+    draft["overrides"]["ms2_precursor_tol_da"] = 0.37
+    draft["overrides"]["rt_min"] = 1.5
+    save_method(draft, imported)
+    original = imported.read_bytes()
+    page = workbench
+    _view(page, "untargeted")
+    page.locator("#method-edit").click()
+    page.locator("#method-import").click()
+    page.locator("#path-dialog-value").fill(str(imported))
+    page.locator("#path-dialog").get_by_role("button", name="確定").click()
+    expect(page.locator("#u-preset")).to_have_value(str(imported))
+    expect(page.locator("#method-editor")).not_to_be_visible()
+    expect(page.locator("#method-preview")).to_contain_text("CID-NL DNA_dR")
+    expect(page.get_by_text("Imported recipe note", exact=True)).to_have_count(0)
+    page.locator("#method-edit").click()
+    page.locator("#tune-nl_tolerance_ppm").fill("17")
+    page.locator("#u-rt-crop").uncheck()
+    expect(page.get_by_role("textbox", name="說明", exact=True)).to_have_count(0)
+    page.locator("#method-name").fill("Edited method")
+    page.locator("#method-apply").click()
+    expect(page.locator("#method-editor")).not_to_be_visible()
+    expect(page.get_by_text("Imported recipe note", exact=True)).to_have_count(0)
+    expect(page.locator("#tune-nl_tolerance_ppm")).to_have_value("17")
+    expect(page.locator("#u-rt-crop")).not_to_be_checked()
+
+    (tmp_path / "next-batch").mkdir()
+    page.locator("#u-raw_dir").fill(str(tmp_path / "next-batch"))
+    fake_runs.release.set()
+    _start(page, "untargeted")
+    _wait_for_analysis_status(page, "已完成")
+    request = fake_runs.requests[-1]
+    settings = apply_to_discovery(request.preset_snapshot)
+    assert settings.ms2_precursor_tol_da == 0.37
+    assert settings.nl_tolerance_ppm == 17
+    assert settings.rt_min is None
+    assert imported.read_bytes() == original
+    current = config_dir / "current_discovery_method.toml"
+    assert load_preset(current).name == "Edited method"
+    assert load_preset(current).description == "Imported recipe note"
+    page.reload()
+    expect(page.locator("#u-preset option:checked")).to_have_text("Edited method")
+    expect(page.locator("#tune-nl_tolerance_ppm")).to_have_value("17")
+    expect(page.locator("#u-rt-crop")).not_to_be_checked()
+
+
+@pytest.mark.parametrize("kind", ["targeted", "untargeted"])
+def test_new_batch_preserves_method_but_uses_the_new_folders_samples(
+    workbench, fake_runs, config_dir, tmp_path, monkeypatch, kind
+):
+    page = workbench
+    install_fake_raw_headers(monkeypatch)
+    previous, following = tmp_path / "previous", tmp_path / "following"
+    for folder, group, excluded in (
+        (previous, "Previous group", True),
+        (following, "Following group", False),
+    ):
+        _placeholder_batch(folder, ("S1",))
+        save_batch_samples(
+            config_dir,
+            folder,
+            [
+                asdict(
+                    SampleMetadata(
+                        "S1",
+                        "S1",
+                        sample_role="sample",
+                        group=group,
+                        excluded=excluded,
+                        exclusion_reason="previous exclusion" if excluded else "",
+                    )
+                )
+            ],
+        )
+    _view(page, kind)
+    raw, sequence, output, prefix, new, save = (
+        (
+            "t-data_dir",
+            "t-injection_order_source",
+            "t-output_dir",
+            "t-",
+            "target-new",
+            "target-save",
+        )
+        if kind == "targeted"
+        else (
+            "u-raw_dir",
+            "sequence-source",
+            "u-output_dir",
+            "",
+            "untargeted-new",
+            "untargeted-save",
+        )
+    )
+    targets = page.locator("#target-preview").text_content()
+    if kind == "untargeted":
+        with page.expect_response("**/api/method"):
+            page.locator("#u-preset").select_option("rna_ribose")
+        page.locator("#method-edit").click()
+        page.locator("#tune-nl_tolerance_ppm").fill("17")
+        page.locator("#method-apply").click()
+        expect(page.locator("#method-editor")).not_to_be_visible()
+    istd = page.locator("#u-targets_csv").input_value()
+    page.locator(f"#{output}").fill(str(tmp_path / "deliveries"))
+    page.locator(f"#{raw}").fill(str(previous))
+    page.locator(f"#{raw}").press("Tab")
+    expect(page.locator(f"#{prefix}role-summary")).to_have_text(
+        "排除 1", timeout=BACKGROUND_JOB_TIMEOUT_MS
+    )
+    _wait_for_analysis_status(page, "已完成")
+    page.locator(f"#{new}").click()
+    expect(page.locator(f"#{raw}")).to_have_value("")
+    expect(page.locator(f"#{sequence}")).to_have_value("")
+    expect(page.locator(f"#{prefix}role-summary")).to_have_text("尚未讀取樣本")
+    page.locator(f"#{save}").click()
+    expect(page.locator("#toasts")).to_contain_text("批次設定已保存")
+    assert not _unsaved(page, kind)
+    page.reload()
+    expect(page.locator(f"#{raw}")).to_have_value("")
+    expect(page.locator(f"#{sequence}")).to_have_value("")
+    expect(page.locator(f"#{output}")).to_have_value(str(tmp_path / "deliveries"))
+    if kind == "untargeted":
+        expect(page.locator("#u-preset")).to_have_value("rna_ribose")
+        expect(page.locator("#tune-nl_tolerance_ppm")).to_have_value("17")
+        expect(page.locator("#u-targets_csv")).to_have_value(istd)
+    else:
+        expect(page.locator("#target-preview")).to_have_text(targets)
+    page.locator(f"#{raw}").fill(str(following))
+    page.locator(f"#{raw}").press("Tab")
+    expect(page.locator(f"#{prefix}role-summary")).to_have_text(
+        "Sample 1", timeout=BACKGROUND_JOB_TIMEOUT_MS
+    )
+    _wait_for_analysis_status(page, "已完成")
+    fake_runs.release.set()
+    entered, release_start = threading.Event(), threading.Event()
+    start_analysis = ReviewWorkspace.start_analysis
+
+    def held_start(workspace, job_kind, values):
+        if job_kind == kind:
+            entered.set()
+            assert release_start.wait(HANDSHAKE_TIMEOUT_S)
+        return start_analysis(workspace, job_kind, values)
+
+    monkeypatch.setattr(ReviewWorkspace, "start_analysis", held_start)
+    try:
+        _start(page, kind)
+        assert entered.wait(HANDSHAKE_TIMEOUT_S)
+        expect(page.locator("#analysis-job-title")).to_have_text(
+            "讀取樣本資訊 · 已完成"
+        )
+        assert not fake_runs.requests
+        with page.expect_response("**/api/analysis/start") as started:
+            release_start.set()
+        assert started.value.status == 202
+        assert started.value.json()["job"]["kind"] == kind
+    finally:
+        release_start.set()
+    _wait_for_analysis_status(page, f"{kind.capitalize()} 分析 · 已完成")
+    if kind == "untargeted":
+        samples = fake_runs.requests[-1].sample_metadata
+        assert [(s.raw_stem, s.group, s.excluded) for s in samples] == [
+            ("S1", "Following group", False)
+        ]
+    else:
+        assert fake_runs.sample_annotations[-1] == sample_annotations_path(
+            config_dir, following
+        )
+    previous_rows = load_sample_metadata(sample_annotations_path(config_dir, previous))
+    assert previous_rows[0].excluded is True
+
+
+def test_target_list_export_and_import_preserve_batch(workbench, tmp_path):
+    page = workbench
+    original_batch = page.locator("#t-data_dir").input_value()
+    exported = tmp_path / "Browser list.xlsx"
+    page.locator("#target-edit").click()
+    page.locator("#target-export").click()
+    page.locator("#path-dialog-value").fill(str(exported))
+    page.locator("#path-dialog").get_by_role("button", name="確定").click()
+    expect(
+        page.locator("#toasts .toast.ok").filter(has_text="已匯出目標清單")
+    ).to_be_visible()
+    page.get_by_role("textbox", name="預期 RT（min）（第 1 列）", exact=True).fill("4")
+    page.locator("#target-editor-done").click()
+    page.locator("#target-import-file").set_input_files(exported)
+    expect(page.locator("#target-import-confirm")).to_have_text("取代目前清單")
+    page.locator("#target-import-confirm").click()
+    expect(page.locator("#target-import-status")).to_contain_text("已匯入")
+    expect(page.locator("#t-data_dir")).to_have_value(original_batch)
+    page.locator("#target-edit").click()
+    expect(
+        page.get_by_role("textbox", name="預期 RT（min）（第 1 列）", exact=True)
+    ).to_have_value("1.5")
+
+
+def test_empty_list_starts_from_the_example_and_exports_without_changing_batch(
+    workbench, config_dir, tmp_path
+):
+    from xic_extractor.configuration.target_list_files import load_target_list
+
+    page = workbench
+    batch = page.locator("#t-data_dir").input_value()
+    dll = page.locator("#t-dll_dir").input_value()
+    expect(page.locator("#target-start")).to_be_hidden()
+    expect(page.locator("#target-edit")).to_have_text("檢視與編輯")
+    page.locator("#target-edit").click()
+    page.locator("#target-rows button[aria-label^='刪除']").first.click()
+    page.locator("#target-editor-done").click()
+    expect(page.locator("#target-start")).to_be_visible()
+    expect(page.locator("#target-edit")).to_have_text("新增目標")
+    page.get_by_role("button", name="從範例開始", exact=True).click()
+    expect(page.locator("#target-editor")).to_be_visible()
+    expect(page.locator("#target-import-status")).to_contain_text("範例清單")
+    expect(page.locator("#target-preview")).to_contain_text("5-hmdC")
+    expect(page.locator("#target-start")).to_be_hidden()
+    expect(page.locator("#t-data_dir")).to_have_value(batch)
+    expect(page.locator("#t-dll_dir")).to_have_value(dll)
+    page.get_by_role("textbox", name="預期 RT（min）（第 1 列）", exact=True).fill(
+        "9.25"
+    )
+    exported = tmp_path / "Edited list.xlsx"
+    page.locator("#target-export").click()
+    page.locator("#path-dialog-value").fill(str(exported))
+    page.locator("#path-dialog").get_by_role("button", name="確定").click()
+    expect(
+        page.locator("#toasts .toast.ok").filter(has_text="已匯出目標清單")
+    ).to_be_visible()
+    saved = load_target_list(exported)
+    assert saved.target_rows[0]["expected_rt_min"] == "9.25"
+    assert saved.target_rows[0]["cid_nl_loss_da"] == "116.0474"
+    assert not (config_dir / "settings.csv").exists()
+    assert not (config_dir / "targets.csv").exists()
+    page.screenshot(path=str(tmp_path / "xlsx-list-workspace.png"), full_page=True)
+
+
+def test_drop_target_table_preview_cancel_and_confirm(workbench, tmp_path):
+
+    from tests.targeted_fixtures import targeted_rows
+    from xic_extractor.configuration.target_list_files import (
+        create_target_list,
+        save_target_list,
+    )
+
+    page = workbench
+    path = tmp_path / "renamed.xlsx"
+    save_target_list(create_target_list(targeted_rows()), path)
+    batch = page.locator("#t-data_dir").input_value()
+    for confirm in [False, True]:
+        transfer = page.evaluate_handle(
+            """({name, content}) => {
+            const bytes = Uint8Array.from(atob(content), c => c.charCodeAt(0));
+            const transfer = new DataTransfer();
+            transfer.items.add(new File([bytes], name));
+            return transfer;
+        }""",
+            {
+                "name": path.name,
+                "content": base64.b64encode(path.read_bytes()).decode(),
+            },
+        )
+        page.locator("#target-dropzone").dispatch_event(
+            "drop", {"dataTransfer": transfer}
+        )
+        expect(page.locator("#target-import-summary")).to_contain_text(
+            "renamed.xlsx · 2 個目標（ISTD 1 個）"
+        )
+        expect(page.locator("#target-import-rows tr").nth(1)).to_contain_text(
+            "standard"
+        )
+        expect(page.locator("#target-preview")).to_contain_text("Browser target")
+        if confirm:
+            page.locator("#target-import-confirm").click()
+        else:
+            page.locator("#target-import-preview").get_by_role(
+                "button", name="取消", exact=True
+            ).click()
+            expect(page.locator("#target-preview")).to_contain_text("Browser target")
+    expect(page.locator("#target-preview")).to_contain_text("analyte")
+    expect(page.locator("#target-preview")).not_to_contain_text("Browser target")
+    expect(page.locator("#t-data_dir")).to_have_value(batch)
+    page.locator("#target-import-file").set_input_files(
+        {"name": "bad.xls", "mimeType": "application/octet-stream", "buffer": b"bad"}
+    )
+    expect(page.locator("#target-import-status")).to_contain_text("不支援 .xls")
+    expect(page.locator("#target-preview")).to_contain_text("analyte")
+
+
+@pytest.mark.parametrize("extension,drop", [("xlsx", True), ("tsv", False)])
+def test_untargeted_istd_shared_upload_and_persistence(
+    workbench, config_dir, tmp_path, extension, drop
+):
+    import csv
+
+    from tests.targeted_fixtures import targeted_rows
+    from xic_extractor.configuration.target_list_files import (
+        create_target_list,
+        save_target_list,
+    )
+
+    page = workbench
+    path = tmp_path / f"shared.{extension}"
+    if extension == "xlsx":
+        save_target_list(create_target_list(targeted_rows()), path)
+    else:
+        with path.open("w", encoding="utf-8", newline="") as handle:
+            writer = csv.DictWriter(
+                handle,
+                fieldnames=list(dict.fromkeys(k for r in targeted_rows() for k in r)),
+                delimiter="\t",
+            )
+            writer.writeheader()
+            writer.writerows(targeted_rows())
+    original_targets = page.locator("#target-preview").inner_text()
+    page.get_by_role("button", name="Untargeted", exact=True).click()
+    expect(page.locator("#istd-summary")).to_contain_text("內建範例清單：")
+    _expand_section(page, "#istd-list-tools")
+    if drop:
+        transfer = page.evaluate_handle(
+            """({name, content}) => {
+            const transfer = new DataTransfer();
+            const bytes = Uint8Array.from(atob(content), c => c.charCodeAt(0));
+            transfer.items.add(new File([bytes], name));
+            return transfer;
+        }""",
+            {
+                "name": path.name,
+                "content": base64.b64encode(path.read_bytes()).decode(),
+            },
+        )
+        page.locator("#istd-path-field").dispatch_event(
+            "drop", {"dataTransfer": transfer}
+        )
+    else:
+        _drop_file(page, "#istd-path-field", path.name, path.read_bytes())
+    expect(page.locator("#istd-import-status")).to_contain_text(
+        f"已匯入 shared.{extension}"
+    )
+    expect(page.locator("#istd-summary")).to_have_text(
+        "1 個適用 ISTD；0 個不適用此方法；略過 1 個一般目標。"
+    )
+    expect(page.locator("#istd-preview")).to_contain_text("standard")
+    expect(page.locator("#istd-preview")).not_to_contain_text("analyte")
+    retained = page.locator("#u-targets_csv").input_value()
+    _drop_file(page, "#istd-path-field", "bad.xls", b"bad")
+    expect(page.locator("#istd-import-status")).to_contain_text("不支援 .xls")
+    expect(page.locator("#u-targets_csv")).to_have_value(retained)
+    expect(page.locator("#istd-preview")).to_contain_text("standard")
+    page.locator("#untargeted-save").click()
+    expect(page.locator("#toasts")).to_contain_text("批次設定已保存")
+    assert not _unsaved(page, "untargeted")
+    assert (
+        json.loads((config_dir / "discovery_gui.json").read_text(encoding="utf-8"))[
+            "targets_csv"
+        ]
+        == retained
+    )
+    path.unlink()
+    page.reload()
+    page.get_by_role("button", name="Untargeted", exact=True).click()
+    expect(page.locator("#u-targets_csv")).to_have_value(retained)
+    expect(page.locator("#istd-summary")).to_have_text(
+        "1 個適用 ISTD；0 個不適用此方法；略過 1 個一般目標。"
+    )
+    _expand_section(page, "#istd-list-tools")
+    page.locator("#u-targets_csv").fill("")
+    page.locator("#u-targets_csv").press("Tab")
+    expect(page.locator("#istd-summary")).to_have_text("本次不使用 ISTD 清單。")
+    expect(page.locator("#istd-preview")).to_be_empty()
+    page.get_by_role("button", name="Targeted", exact=True).click()
+    expect(page.locator("#target-preview")).to_have_text(
+        original_targets, use_inner_text=True
+    )
+
+
+def test_untargeted_istd_applicability_tracks_method_not_nd(workbench, tmp_path):
+    from tests.targeted_fixtures import targeted_rows
+    from xic_extractor.configuration.target_list_files import (
+        create_target_list,
+        save_target_list,
+    )
+
+    page = workbench
+    targets = targeted_rows()
+    targets.append(
+        {**targets[0], "label": "RNA standard", "cid_nl_loss_da": "132.0423"}
+    )
+    path = tmp_path / "method-standards.xlsx"
+    save_target_list(create_target_list(targets), path)
+    _view(page, "untargeted")
+    _drop_file(page, "#istd-path-field", path.name, path.read_bytes())
+    expect(page.locator("#istd-import-status")).to_contain_text("已匯入")
+    rna = page.locator("#istd-preview tr").filter(has_text="RNA standard")
+    expect(page.locator("#istd-summary")).to_have_text(
+        "1 個適用 ISTD；1 個不適用此方法；略過 1 個一般目標。"
+    )
+    expect(rna).to_contain_text("不適用此方法（略過）")
+    page.locator("#u-preset").select_option("rna_ribose")
+    expect(rna.locator("td").last).to_have_text("適用")
+    page.locator("#u-preset").select_option("rna_mer")
+    expect(page.locator("#istd-summary")).to_contain_text("0 個適用 ISTD")
+    expect(page.locator("#istd-summary")).to_contain_text("本次不使用 ISTD 參考")
+    expect(rna.locator("td").last).to_have_text("不適用此方法（略過）")
+    expect(page.locator("#istd-preview")).not_to_contain_text("ND")
+    page.locator("#u-preset").select_option("dna_dr")
+    expect(page.locator("#istd-summary")).to_contain_text("1 個適用 ISTD")
