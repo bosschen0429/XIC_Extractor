@@ -1629,9 +1629,6 @@ def test_completed_partition_retains_only_light_parent_capture_metadata(
     )
 
     assert persisted.composed.excluded_candidate_ids == expected_excluded_ids
-    assert not hasattr(persisted, "excluded_candidates")
-    assert not hasattr(persisted, "capture_bindings")
-    assert not hasattr(stored, "capture_bindings")
 
     store.seal()
     finalized = adapter.finalize_application(store, tuple(initial_outputs))

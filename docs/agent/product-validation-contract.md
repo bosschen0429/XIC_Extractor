@@ -16,6 +16,7 @@ evidence; it grants no authority.
 | Label | Meaning |
 | --- | --- |
 | `diagnostic_only` | Measured or checked; changes no product behavior |
+| `exact_safe` | A cost or worker-budget change whose product output was compared and is identical |
 | `expected_diff` | A reviewed, intended change in product output |
 | `production_ready` | Validated for production on its stated scope |
 | `inconclusive` | The evidence did not establish a stronger claim |
@@ -42,7 +43,6 @@ or packaged is not sufficient.
 Treat these as public unless an approved change says otherwise:
 
 - declared console scripts and contract-bearing commands
-- `xic_extractor.extractor.run`
 - config keys and example/default settings
 - TSV/CSV schemas
 - workbook sheets, order, hidden states, and columns

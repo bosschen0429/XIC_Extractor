@@ -165,7 +165,6 @@ def test_physical_owner_mints_closed_unique_admissible_bounded_facts() -> None:
         np.trapezoid(selected_raw, selected_rt) * 60.0
     )
     assert evaluation.integration.raw_scan_indices == ()
-    assert not hasattr(evaluation, "rt")
 
 
 def test_physical_owner_excludes_noncontaining_segments_from_admissibility() -> None:

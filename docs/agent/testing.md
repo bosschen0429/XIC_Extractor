@@ -51,9 +51,9 @@ internal check retires its rejection tests in the same change.
    Workbook coordinates or formatting are valid oracles when the published
    layout or review meaning requires them; name that contract. Avoid coupling
    tests to incidental helper names, widget geometry, or object identity.
-   Source/AST checks are appropriate for maintained dependency or construction
-   boundaries owned by the architecture gate. One-time scans for retired
-   identifiers belong in PR evidence and Git history.
+   Tests do not read or loosely patch production source; the test-source gate
+   in `scripts/check_architecture_census.py` rejects both. One-time scans for
+   retired identifiers belong in PR evidence.
 
 See the [numerical regression oracles](../adr/0011-use-independent-regression-oracles.md) for the analytical references, reviewed acquisitions and limits of those comparisons.
 
@@ -78,9 +78,9 @@ is itself a product contract. Otherwise, timeouts serve only as hang watchdogs.
 
 ## Test Placement
 
-Keep shared domain builders in a fixture module, such as
-`tests/membership_fixtures.py`, rather than importing another test's private
-helper. State synthetic evidence defaults there; cases changing evidence
+`tests/test_test_helper_imports.py` rejects importing another test module;
+shared domain builders go in a fixture module such as
+`tests/membership_fixtures.py`. State synthetic evidence defaults there; cases changing evidence
 strength name their overrides beside the expected outcome.
 
 ## Affected-Test Selection
@@ -100,23 +100,13 @@ worksteal`, with `OPENBLAS_NUM_THREADS=1` unless already set), then runs
 `serial_ci` tests in a separate session without workers. Pass xdist options
 after `--` to override the worker count; `-n 0` runs one session in one
 process. Local runs skip `packaging_build`: CI builds the wheel and frozen
-archive for every change that can affect them. Use `--all-markers`, or run
-`tests/test_pyinstaller_spec.py` directly, to build locally.
+archive for every change that can affect them; run
+`tests/test_pyinstaller_spec.py` directly to build locally.
 
 For a known failure or a bounded behavior, run its existing pytest file or node
-directly. Use the selector's `--all` option when intentionally broadening to all
-test files. Plain `pytest` without a target still collects the whole suite; it
-does not derive affected tests.
-
-Pytest's cache provider stays enabled, retaining state for `--lf` and `--ff`
-under ignored `.pytest_cache/`. This state is not an affected-test selection or
-a cache of imported test modules; default coverage remains unchanged.
-
-Use `--print` to inspect the marker expression and candidate files without
-running tests. Caller `-m` filters are included;
-this preview does not collect individual tests or resolve `-k` filters. It is
-optional, not a second required invocation. CLI help owns the remaining options;
-do not copy selection rules into another hook or document.
+directly. Plain `pytest` without a target collects the whole suite; it does not
+derive affected tests. `--help` owns the selector's other options; do not copy
+selection rules into another hook or document.
 
 ## Browser Workbench Checks
 
@@ -139,9 +129,7 @@ Workbench checks live in `tests/test_workbench_browser_<topic>.py`:
     .venv\Scripts\python.exe -m pytest -m browser_e2e -q
 
 CI uses bundled Chromium; `XIC_PLAYWRIGHT_CHANNEL=chrome` (or `msedge`) is an
-explicit local opt-in. The shared fixture uses Playwright's stock Chromium launch;
-the locked version disables Windows TCP port randomization by default.
-A browser lane skipped by the coverage plan is not a passing browser run.
+explicit local opt-in. A browser lane skipped by the coverage plan is not a passing browser run.
 For CI jobs, sharding and watchdog settings, see the
 [workflow](../../.github/workflows/ci.yml). On a browser failure, inspect
 `browser-trace.zip` and `browser-events.json` under `output/browser-failures/`

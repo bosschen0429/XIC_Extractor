@@ -6,6 +6,10 @@ import pytest
 
 from tests.execution_fixtures import in_process_execution
 from tests.raw_header_fakes import install_fake_raw_headers
+from xic_extractor.applications.targeted.application import (
+    build_canonical_targeted_application_service,
+    build_targeted_application_request,
+)
 from xic_extractor.configuration.models import ExtractionConfig, Target
 from xic_extractor.extraction.result_models import RunOutput
 from xic_extractor.extraction.targeted_inputs import (
@@ -121,7 +125,9 @@ def test_run_no_nl_reference_selects_each_samples_component(
             pytest.fail("no-NL must not query MS2")
 
     monkeypatch.setattr(_OPEN_RAW_SEAM, lambda path, _dll, **_kwargs: Raw(path.stem))
-    output = extractor.run(config, targets)
+    output = build_canonical_targeted_application_service(extractor.acquire).execute(
+        build_targeted_application_request(config, targets)
+    )
 
     assert {file.sample_name for file in output.file_results} == set(expected)
     assert all(file.error is None for file in output.file_results)
@@ -321,10 +327,6 @@ def test_per_file_result_primitive_captures_file_errors(
     assert result.sample_name == "Bad"
     assert result.file_result.error is not None
     assert "file locked" in result.file_result.error
-    assert not hasattr(result, "error")
-    assert not hasattr(result, "wide_rows")
-    assert not hasattr(result, "long_rows")
-    assert not hasattr(result, "score_breakdown_rows")
     assert result.diagnostics[0].issue == "FILE_ERROR"
 
 

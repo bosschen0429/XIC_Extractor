@@ -144,15 +144,9 @@ Repo root 留給專案級設定、必要入口與主要目錄。Git、套件與�
   啟動，以 repo root 解析路徑，打包設定範例、workbench／Inspector assets、preset
   TOML 與 package data；app icon 在同一目錄。
   搬移這些路徑要同步更新 spec 與 build workflow，並驗證打包後的程式；原始碼入口
-  不能證明打包結果。
-  `tools/distribution.py` 統一組裝交付 ZIP；build workflow 與 clean-source packaging
-  test 共用此入口。它只發佈程式、離線使用指南、使用者範本與授權聲明，不複製 repo
-  README、開發目錄或 Python 原始碼。使用說明全部以 Markdown 撰寫，頁面清單與
-  閱讀順序由 `xic_workbench/user_guide.py` 的 `GUIDE_PAGES` 維護；轉成 HTML 時套用
-  共用樣式 `docs/user/assets/guide.css`，圖片及範本連結指向包內檔案。首次操作說明來自
-  `docs/user/README.md`，也是程式內「使用說明」的正式入口。開發與 CLI 文件在
-  `docs/development/`，不隨 ZIP 提供。`xic_workbench/user_guide.py` 統一發佈與讀取；
-  wheel build 使用相同內容，不依賴 repo 文件或執行時網路。
+  不能證明打包結果。交付 ZIP 由 `tools/distribution.py` 組裝，包內容與離線連結由
+  `tests/test_distribution.py` 檢查。使用說明以 Markdown 撰寫，頁面清單與閱讀順序
+  由 `xic_workbench/user_guide.py` 的 `GUIDE_PAGES` 維護，入口是 `docs/user/README.md`。
 - **Config 與 output：** `xic_extractor/configuration/loader.py` 由 config 的
   上層目錄導出 `output/`。搬移 `config/` 或 `output/` 時，驗證 HTML 工作區與 CLI
   的路徑。
