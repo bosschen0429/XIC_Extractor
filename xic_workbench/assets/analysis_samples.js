@@ -232,6 +232,7 @@ function renderSelection() {
   for (const node of $("sample-actions").querySelectorAll("button"))
     node.disabled = disabled;
   $("sample-apply-group").disabled = disabled;
+  $("sample-group-by-name").disabled = !sampleMetadata.canEdit;
   $("sample-exclude").textContent =
     rows.length && rows.every((row) => row.excluded) ? "取消排除" : "排除";
   for (const tr of $("sample-rows").querySelectorAll("tr[data-stem]"))
@@ -283,6 +284,43 @@ function apply(change) {
   act(() => sampleMetadata.edit(editing, stems, change));
   renderSamples();
 }
+function groupByName() {
+  const names = [
+    ...new Set(
+      $("sample-group")
+        .value.split(/[,，、]/)
+        .map((name) => name.trim())
+        .filter(Boolean),
+    ),
+  ];
+  if (!names.length || !sampleMetadata.canEdit) return;
+  const assigned = new Map(names.map((name) => [name, []]));
+  const left = [];
+  for (const row of sampleMetadata.forPage(editing).rows) {
+    if (row.sample_role !== "sample") continue;
+    const text = `${row.raw_stem} ${row.sample_name || ""}`.toLowerCase();
+    const hits = names.filter((name) => text.includes(name.toLowerCase()));
+    if (hits.length === 1) assigned.get(hits[0]).push(row.raw_stem);
+    else left.push(row.raw_stem);
+  }
+  const grouped = [...assigned.values()].reduce((n, stems) => n + stems.length, 0);
+  $("sample-filter").value = "";
+  act(() =>
+    Promise.all(
+      [...assigned]
+        .filter(([, stems]) => stems.length)
+        .map(([group, stems]) => sampleMetadata.edit(editing, stems, { group })),
+    ),
+  );
+  selection.keys = new Set(left);
+  $("sample-group").value = "";
+  $("sample-group-status").textContent =
+    `${grouped} 個研究樣本已依名稱分組` +
+    (left.length
+      ? `；${left.length} 個對不到或同時符合多個組名，已選取，輸入組名後按「套用到選取」`
+      : "");
+  renderSamples();
+}
 function toggleExclusion() {
   const rows = sampleMetadata
     .forPage(editing)
@@ -312,6 +350,7 @@ export function bindSamples() {
         editing = page;
         clearSelection();
         $("sample-filter").value = "";
+        $("sample-group-status").textContent = "";
         renderSamples();
         $("sample-editor").showModal();
         await relistIfChanged(page);
@@ -333,12 +372,15 @@ export function bindSamples() {
     node.onclick = () => apply({ sample_role: role });
     $("sample-actions").append(node);
   }
-  $("sample-apply-group").onclick = () =>
+  $("sample-apply-group").onclick = () => {
+    $("sample-group-status").textContent = "";
     apply({ group: $("sample-group").value.trim() });
+  };
+  $("sample-group-by-name").onclick = groupByName;
   $("sample-group").addEventListener("keydown", (event) => {
     if (event.key !== "Enter") return;
     event.preventDefault();
-    $("sample-apply-group").click();
+    (selection.keys.size ? $("sample-apply-group") : $("sample-group-by-name")).click();
   });
   const exclude = el("button", "排除");
   exclude.type = "button";

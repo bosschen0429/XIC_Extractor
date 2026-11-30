@@ -534,3 +534,4 @@
 .xic-inspector .same-mz-panel-head { display:flex;align-items:baseline;gap:8px;font-size:13px; }
 .xic-inspector .same-mz-shift { color:var(--muted);font-variant-numeric:tabular-nums; }
 .xic-inspector .same-mz-close { margin-left:auto;padding:0 6px;border:0;background:none;color:var(--subtle);font-size:16px;line-height:1; }
+.xic-inspector .curve-group-option .sample-dot, .xic-inspector .curve-group-row .sample-dot { display:inline-block;margin-right:6px; }

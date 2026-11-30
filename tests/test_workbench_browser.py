@@ -2597,7 +2597,11 @@ def test_untargeted_curves_take_the_colour_of_their_sample_info_group(
         expect(
             review.locator(f'polyline[data-sample-id="{sample}"]')
         ).to_have_attribute("stroke", colors[groups[sample]])
-    expect(review.get_by_role("checkbox", name="顯示 Tumor 整組")).to_be_visible()
+    for group in ("Tumor", "Normal"):
+        option = review.locator(".curve-group-option", has_text=group)
+        expect(option.locator(".sample-dot")).to_have_attribute(
+            "style", f"background:{colors[group]}"
+        )
 
 
 def test_group_position_curves_are_labelled_and_leave_saved_empty_cell_unchanged(
@@ -4998,9 +5002,9 @@ def test_groups_set_in_sample_info_reach_the_run_and_colour_review(
     page = workbench
     install_fake_raw_headers(monkeypatch)
     groups = {
-        "TumorBC101_DNA": "Tumor",
+        "TumorBC101_DNA": "tumor",
         "NormalBC101_DNA": "Normal",
-        "TumorBC102_DNA": "Tumor",
+        "TumorBC102_DNA": "tumor",
     }
     batch = tmp_path / "raw"
     _placeholder_batch(batch, tuple(groups))
@@ -5011,24 +5015,31 @@ def test_groups_set_in_sample_info_reach_the_run_and_colour_review(
     _wait_for_analysis_status(page, "已完成")
     expect(page.locator("#t-group-summary")).to_be_hidden()
     page.locator("#t-samples-edit").click()
-    for name in ("Tumor", "Normal"):
-        page.locator("#sample-filter").fill(name)
-        page.locator("#sample-group").fill(name)
-        with page.expect_response(lambda r: r.url.endswith("/api/samples/save")):
-            page.locator("#sample-group").press("Enter")
-    expect(_sample_row(page, "NormalBC101_DNA").locator("td").last).to_have_text(
-        "Normal"
+    page.locator("#sample-group").fill("tumor")
+    with page.expect_response(lambda r: r.url.endswith("/api/samples/save")):
+        page.locator("#sample-group").press("Enter")
+    expect(page.locator("#sample-group-status")).to_have_text(
+        "2 個研究樣本已依名稱分組；1 個對不到或同時符合多個組名，"
+        "已選取，輸入組名後按「套用到選取」"
+    )
+    expect(page.locator("#sample-rows tr.selected")).to_have_count(1)
+    expect(_sample_row(page, "NormalBC101_DNA")).to_have_class(re.compile("selected"))
+    page.locator("#sample-group").fill("Normal")
+    with page.expect_response(lambda r: r.url.endswith("/api/samples/save")):
+        page.locator("#sample-group").press("Enter")
+    expect(page.locator("#sample-rows tr[data-stem] td:last-child")).to_have_text(
+        ["Normal", "tumor", "tumor"]
     )
     page.keyboard.press("Escape")
     chips = page.locator("#t-group-summary .group-chip")
-    expect(chips).to_have_text(["Normal 1", "Tumor 2"])
+    expect(chips).to_have_text(["Normal 1", "tumor 2"])
     assert {
         row.raw_stem: row.group
         for row in load_sample_metadata(sample_annotations_path(config_dir, batch))
     } == groups
     _view(page, "untargeted")
     expect(page.locator("#group-summary .group-chip")).to_have_text(
-        ["Normal 1", "Tumor 2"]
+        ["Normal 1", "tumor 2"]
     )
     _view(page, "targeted")
     _start(page, "targeted")
@@ -5070,7 +5081,7 @@ def test_groups_set_in_sample_info_reach_the_run_and_colour_review(
             )
             assert expected != "rgba(0, 0, 0, 0)"
             palette[group] = expected
-        assert palette["Tumor"] != palette["Normal"]
+        assert palette["tumor"] != palette["Normal"]
         palettes.append(palette)
     assert palettes[0] != palettes[1]
 

@@ -363,16 +363,18 @@
       />
       <span class="toolbar-group" id="sample-actions"
         ><span id="sample-selection" class="subtle">先框選或搜尋</span></span
-      ><span class="toolbar-group"
-        ><input
-          id="sample-group"
-          list="sample-group-options"
-          placeholder="組別"
-          aria-label="組別" /><button id="sample-apply-group" type="button">
-          套用組別
-        </button></span
       >
+    </div>
+    <div class="toolbar">
+      <input
+        id="sample-group"
+        list="sample-group-options"
+        placeholder="組名，例：Tumor, Normal, Benign"
+        aria-label="組名"
+      /><button id="sample-group-by-name" type="button">依名稱分組</button
+      ><button id="sample-apply-group" type="button">套用到選取</button>
       <datalist id="sample-group-options"></datalist>
+      <span id="sample-group-status" class="subtle" role="status"></span>
     </div>
     <div class="table-scroll editor-table" id="sample-table" tabindex="-1">
       <table>

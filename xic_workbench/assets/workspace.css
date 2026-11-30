@@ -1698,3 +1698,6 @@ kbd {
   height: 9px;
   border-radius: 50%;
 }
+#sample-group {
+  min-width: 18rem;
+}
