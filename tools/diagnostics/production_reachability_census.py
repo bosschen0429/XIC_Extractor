@@ -9,6 +9,16 @@ load of an import alias (``from m import name as alias``) counts as a load of
 the same name hides a dead one, and names reached only through ``getattr`` or
 string tables are reported as unreachable.
 
+A dataclass or ``NamedTuple`` field is a symbol too: it is reachable when its
+name is read as an attribute, matched in a class pattern, or spelled as a whole
+string constant (a key table for ``getattr`` or a column list) outside its own
+declaration. Passing a value to the constructor is a write, not a read, and a
+local variable of the same name is not a read. Fields of a class handed whole
+to ``asdict``, ``astuple`` or ``fields`` count as read, as do the fields of the
+classes it nests. The class of that argument is resolved from annotations and
+loop sources in the enclosing function and from constants assigned a
+constructor call; an argument resolved no further keeps its class reported.
+
 Without ``--base`` the report is evidence for triage and never fails. With
 ``--base REF`` it fails when the tree (or, with ``--staged``, the index) has an
 unreachable symbol that REF does not: a change that leaves a symbol without its
@@ -36,6 +46,8 @@ PRODUCTION_ROOTS = ("xic_extractor", "xic_workbench", "scripts", "xic_inspector"
 TOOL_ROOT = "tools"
 TOOL_REACHED_PACKAGE = "xic_extractor/diagnostics/"
 REPORT_COLUMNS = ("kind", "qualified_name", "path", "line")
+_SYMBOL_LOADS = frozenset({"name", "attribute"})
+_FIELD_READS = frozenset({"attribute", "string"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,6 +65,7 @@ class _NameLoad:
     name: str
     path: str
     line: int
+    source: str
 
 
 def find_unreachable_symbols(repo_root: Path = ROOT) -> tuple[SymbolDefinition, ...]:
@@ -71,6 +84,7 @@ def unreachable_symbols(
 ) -> tuple[SymbolDefinition, ...]:
     """``sources`` maps repository-relative POSIX paths to Python source."""
     definitions: list[SymbolDefinition] = []
+    production_trees: list[ast.Module] = []
     production_loads: dict[str, list[_NameLoad]] = {}
     tool_loads: dict[str, list[_NameLoad]] = {}
     for relative in sorted(sources):
@@ -81,15 +95,27 @@ def unreachable_symbols(
         loads = tool_loads if root_name == TOOL_ROOT else production_loads
         for load in _name_loads(tree, relative):
             loads.setdefault(load.name, []).append(load)
+        if root_name != TOOL_ROOT:
+            production_trees.append(tree)
         if root_name == DEFINITION_ROOT:
             definitions.extend(_definitions(tree, relative))
     entry_point_names = _entry_point_names(pyproject)
+    serialized_classes = _serialized_classes(production_trees)
 
     def reached(definition: SymbolDefinition) -> bool:
+        if (
+            definition.kind == "field"
+            and definition.qualified_name.split(".")[-2] in serialized_classes
+        ):
+            return True
         candidates = list(production_loads.get(definition.name, ()))
         if definition.path.startswith(TOOL_REACHED_PACKAGE):
             candidates += tool_loads.get(definition.name, ())
-        return any(not _inside(load, definition) for load in candidates)
+        sources = _FIELD_READS if definition.kind == "field" else _SYMBOL_LOADS
+        return any(
+            load.source in sources and not _inside(load, definition)
+            for load in candidates
+        )
 
     return tuple(
         definition
@@ -162,6 +188,20 @@ def _definitions(tree: ast.Module, path: str) -> Iterable[SymbolDefinition]:
                     yield _definition(
                         "method", member, f"{module}.{node.name}.{member.name}", path
                     )
+                elif (
+                    _declares_fields(node)
+                    and isinstance(member, ast.AnnAssign)
+                    and isinstance(member.target, ast.Name)
+                    and "ClassVar" not in ast.unparse(member.annotation)
+                ):
+                    yield SymbolDefinition(
+                        kind="field",
+                        name=member.target.id,
+                        qualified_name=f"{module}.{node.name}.{member.target.id}",
+                        path=path,
+                        line=member.lineno,
+                        end_line=member.end_lineno or member.lineno,
+                    )
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             yield _definition("function", node, f"{module}.{node.name}", path)
 
@@ -185,6 +225,89 @@ def _definition(
     )
 
 
+def _declares_fields(node: ast.ClassDef) -> bool:
+    return any(
+        "dataclass" in ast.unparse(decorator) for decorator in node.decorator_list
+    ) or any(ast.unparse(base) == "NamedTuple" for base in node.bases)
+
+
+def _serialized_classes(trees: Sequence[ast.Module]) -> frozenset[str]:
+    """Classes handed whole to a dataclass serializer, and the classes they nest."""
+    nested: dict[str, set[str]] = {}
+    by_constant: dict[str, set[str]] = {}
+    for tree in trees:
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ClassDef):
+                for member in node.body:
+                    if isinstance(member, ast.AnnAssign) and isinstance(
+                        member.target, ast.Name
+                    ):
+                        nested.setdefault(node.name, set()).update(
+                            _identifiers(member.annotation)
+                        )
+        for statement in tree.body:
+            if isinstance(statement, ast.Assign) and isinstance(
+                statement.value, ast.Call
+            ):
+                for target in statement.targets:
+                    if isinstance(target, ast.Name):
+                        by_constant.setdefault(target.id, set()).update(
+                            _identifiers(statement.value.func)
+                        )
+
+    found: set[str] = set()
+    for tree in trees:
+        for scope in ast.walk(tree):
+            if not isinstance(
+                scope, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef)
+            ):
+                continue
+            local: dict[str, set[str]] = {}
+            for node in ast.walk(scope):
+                if isinstance(node, ast.arg) and node.annotation is not None:
+                    local.setdefault(node.arg, set()).update(
+                        _identifiers(node.annotation)
+                    )
+                elif isinstance(node, (ast.For, ast.comprehension)) and isinstance(
+                    node.target, ast.Name
+                ):
+                    local.setdefault(node.target.id, set()).update(
+                        _identifiers(node.iter)
+                    )
+            for node in ast.walk(scope):
+                if (
+                    isinstance(node, ast.Call)
+                    and isinstance(node.func, ast.Name)
+                    and node.func.id in {"asdict", "astuple", "fields"}
+                    and node.args
+                ):
+                    pending = set(_identifiers(node.args[0]))
+                    seen: set[str] = set()
+                    while pending:
+                        name = pending.pop()
+                        if name in seen:
+                            continue
+                        seen.add(name)
+                        pending |= local.get(name, set())
+                        pending |= by_constant.get(name, set())
+                    found |= seen & nested.keys()
+    pending = set(found)
+    while pending:
+        for name in nested.get(pending.pop(), ()):
+            if name in nested and name not in found:
+                found.add(name)
+                pending.add(name)
+    return frozenset(found)
+
+
+def _identifiers(node: ast.AST) -> Iterable[str]:
+    for part in ast.walk(node):
+        if isinstance(part, ast.Name):
+            yield part.id
+        elif isinstance(part, ast.Attribute):
+            yield part.attr
+
+
 def _name_loads(tree: ast.Module, path: str) -> Iterable[_NameLoad]:
     aliases = {
         alias.asname: alias.name
@@ -195,11 +318,20 @@ def _name_loads(tree: ast.Module, path: str) -> Iterable[_NameLoad]:
     }
     for node in ast.walk(tree):
         if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
-            yield _NameLoad(node.id, path, node.lineno)
+            yield _NameLoad(node.id, path, node.lineno, "name")
             if node.id in aliases:
-                yield _NameLoad(aliases[node.id], path, node.lineno)
+                yield _NameLoad(aliases[node.id], path, node.lineno, "name")
         elif isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Load):
-            yield _NameLoad(node.attr, path, node.lineno)
+            yield _NameLoad(node.attr, path, node.lineno, "attribute")
+        elif isinstance(node, ast.MatchClass):
+            for attribute in node.kwd_attrs:
+                yield _NameLoad(attribute, path, node.lineno, "attribute")
+        elif (
+            isinstance(node, ast.Constant)
+            and isinstance(node.value, str)
+            and node.value.isidentifier()
+        ):
+            yield _NameLoad(node.value, path, node.lineno, "string")
 
 
 def _inside(load: _NameLoad, definition: SymbolDefinition) -> bool:
@@ -258,8 +390,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         for symbol in orphaned:
             print(
                 f"{symbol.path}:{symbol.line}: {symbol.qualified_name} has no "
-                "production caller; remove it in this change, or give it the "
-                "caller this change meant to add",
+                "production caller or reader; remove it in this change, or give "
+                "it the consumer this change meant to add",
                 file=sys.stderr,
             )
         if not orphaned:
