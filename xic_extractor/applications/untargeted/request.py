@@ -54,9 +54,6 @@ class UntargetedRequest:
     alignment_config: AlignmentConfig
     discovery_settings: DiscoverySettings
     execution: UntargetedExecutionPolicy
-    signal_processing_profile: SignalProcessingProfile = (
-        DEFAULT_SIGNAL_PROCESSING_PROFILE
-    )
     sample_metadata: tuple[SampleMetadata, ...] | None = None
     known_istd_reference_workbook: Path | None = None
     targets_csv: Path | None = None
@@ -76,18 +73,7 @@ class UntargetedRequest:
                 "use scripts.run_alignment --preset dna_dr with a "
                 "CID-NL Discovery output"
             )
-        profile = self.signal_processing_profile
-        validate_retained_processing_profile(profile)
-        return profile
-
-
-def validate_retained_processing_profile(profile: SignalProcessingProfile) -> None:
-    """Retained-route capability check, also used by CLI preflight before I/O."""
-    if profile != DEFAULT_SIGNAL_PROCESSING_PROFILE:
-        raise ValueError(
-            "pure CID-NL retained route does not support legacy Alignment "
-            "options: signal_processing_profile"
-        )
+        return DEFAULT_SIGNAL_PROCESSING_PROFILE
 
 
 @dataclass(frozen=True, slots=True)
