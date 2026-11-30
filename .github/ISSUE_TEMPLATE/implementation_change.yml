@@ -22,7 +22,11 @@ body:
     id: acceptance
     attributes:
       label: Acceptance
-      description: The observable result and the check that decides completion. For science or long RAW runs, name the method's oracle and inputs.
+      description: >-
+        Describe the observable result and the check that decides completion.
+        For a replacement, name the old path to remove in the same PR and how
+        to verify that production uses only the new path.
+        For science or long RAW runs, name the method's oracle and inputs.
     validations:
       required: true
   - type: textarea
