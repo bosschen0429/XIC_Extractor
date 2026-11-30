@@ -256,3 +256,46 @@ def test_reports_fields_that_production_only_writes(tmp_path: Path) -> None:
         "xic_extractor.models.Peak.label",
         "xic_extractor.models.Row.label",
     }
+
+
+_SERIALIZED_MODELS = """from dataclasses import asdict, dataclass
+
+@dataclass
+class Note:
+    text: str
+
+@dataclass
+class Counts:
+    total: int
+
+@dataclass
+class Run:
+    counts: Counts
+    note: Note
+    label: str
+
+def describe(item: Note):
+    return item
+
+def export(item: Run):
+    return asdict(item.counts)
+"""
+
+
+def test_only_the_serialized_value_exempts_its_fields(tmp_path: Path) -> None:
+    """``asdict(item.counts)`` serializes the field's type, not ``item``'s
+    class, and another function's ``item`` is not this one."""
+    _write(tmp_path / "pyproject.toml", "")
+    _write(tmp_path / "xic_extractor" / "models.py", _SERIALIZED_MODELS)
+
+    fields = {
+        symbol.qualified_name
+        for symbol in find_unreachable_symbols(tmp_path)
+        if symbol.kind == "field"
+    }
+
+    assert fields == {
+        "xic_extractor.models.Note.text",
+        "xic_extractor.models.Run.note",
+        "xic_extractor.models.Run.label",
+    }

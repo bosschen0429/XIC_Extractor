@@ -19,11 +19,12 @@ read either, so a value handed from class to class with no final reader is
 reported along its whole chain. Fields of a class handed whole
 to ``asdict``, ``astuple`` or ``fields`` count as read, as do the fields of the
 classes it nests. The class of that argument is resolved by name within its
-module or function: parameter annotations, loop sources, the return annotation
-of a function whose result was assigned, and constants assigned a constructor
-call. This resolution is broad, so it exempts classes that are never
-serialized; it is meant to keep a serialized field from being reported, not to
-find every write-only one.
+module or function, not the functions nested in it: parameter annotations, loop
+sources, the return annotation of a function whose result was assigned, and
+constants assigned a constructor call; ``x.f`` is the declared type of field
+``f`` when ``x`` resolves to a class declaring it. This resolution is broad,
+so it exempts classes that are never serialized; it is meant to keep a
+serialized field from being reported, not to find every write-only one.
 
 Without ``--base`` the report is evidence for triage and never fails. With
 ``--base REF`` it fails when the tree (or, with ``--staged``, the index) has an
@@ -259,6 +260,7 @@ def _serialized_classes(trees: Sequence[ast.Module]) -> frozenset[str]:
     nested: dict[str, set[str]] = {}
     by_constant: dict[str, set[str]] = {}
     returned: dict[str, set[str]] = {}
+    field_types: dict[tuple[str, str], set[str]] = {}
     for tree in trees:
         for node in ast.walk(tree):
             if (
@@ -271,9 +273,9 @@ def _serialized_classes(trees: Sequence[ast.Module]) -> frozenset[str]:
                     if isinstance(member, ast.AnnAssign) and isinstance(
                         member.target, ast.Name
                     ):
-                        nested.setdefault(node.name, set()).update(
-                            _identifiers(member.annotation)
-                        )
+                        types = set(_identifiers(member.annotation))
+                        nested.setdefault(node.name, set()).update(types)
+                        field_types[node.name, member.target.id] = types
         for statement in tree.body:
             if isinstance(statement, ast.Assign) and isinstance(
                 statement.value, ast.Call
@@ -292,7 +294,7 @@ def _serialized_classes(trees: Sequence[ast.Module]) -> frozenset[str]:
             ):
                 continue
             local: dict[str, set[str]] = {}
-            for node in ast.walk(scope):
+            for node in _scope_nodes(scope):
                 if isinstance(node, ast.arg) and node.annotation is not None:
                     local.setdefault(node.arg, set()).update(
                         _identifiers(node.annotation)
@@ -310,23 +312,17 @@ def _serialized_classes(trees: Sequence[ast.Module]) -> frozenset[str]:
                                 local.setdefault(target.id, set()).update(
                                     returned.get(callee, ())
                                 )
-            for node in ast.walk(scope):
+            for node in _scope_nodes(scope):
                 if (
                     isinstance(node, ast.Call)
                     and isinstance(node.func, ast.Name)
                     and node.func.id in {"asdict", "astuple", "fields"}
                     and node.args
                 ):
-                    pending = set(_identifiers(node.args[0]))
-                    seen: set[str] = set()
-                    while pending:
-                        name = pending.pop()
-                        if name in seen:
-                            continue
-                        seen.add(name)
-                        pending |= local.get(name, set())
-                        pending |= by_constant.get(name, set())
-                    found |= seen & nested.keys()
+                    found |= (
+                        _resolve(node.args[0], (local, by_constant), field_types)
+                        & nested.keys()
+                    )
     pending = set(found)
     while pending:
         for name in nested.get(pending.pop(), ()):
@@ -334,6 +330,40 @@ def _serialized_classes(trees: Sequence[ast.Module]) -> frozenset[str]:
                 found.add(name)
                 pending.add(name)
     return frozenset(found)
+
+
+def _resolve(
+    node: ast.expr,
+    bindings: Sequence[Mapping[str, set[str]]],
+    field_types: Mapping[tuple[str, str], set[str]],
+) -> set[str]:
+    """Names the value of ``node`` may be; ``x.f`` is the declared type of field
+    ``f`` when ``x`` resolves to a class declaring it."""
+    pending = set(_identifiers(node))
+    if isinstance(node, ast.Attribute):
+        owners = _resolve(node.value, bindings, field_types)
+        types = set().union(
+            *(field_types.get((owner, node.attr), ()) for owner in owners)
+        )
+        pending = types or pending
+    seen: set[str] = set()
+    while pending:
+        name = pending.pop()
+        if name not in seen:
+            seen.add(name)
+            for binding in bindings:
+                pending |= binding.get(name, set())
+    return seen
+
+
+def _scope_nodes(scope: ast.AST) -> Iterable[ast.AST]:
+    """``scope`` and the nodes it holds, leaving out nested functions and classes."""
+    pending = list(ast.iter_child_nodes(scope))
+    while pending:
+        node = pending.pop()
+        yield node
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            pending.extend(ast.iter_child_nodes(node))
 
 
 def _identifiers(node: ast.AST) -> Iterable[str]:
