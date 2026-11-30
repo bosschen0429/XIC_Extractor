@@ -53,6 +53,29 @@ none of these entries grants readiness or writer authority.
   contemporaneous resource counts; the error name alone does not prove
   resource exhaustion.
 
+### Browser collection excludes unrelated test files
+
+`diagnostic_only`, `exact_safe` (2026-11-15); `e447a28e`.
+
+- **Conclusion:** narrowing browser collection to candidate files keeps
+  exactly the same 169 browser node IDs. The full policy collected 4,763 cases
+  before marker filtering; the six candidate files collected 330. Local
+  process-start-through-collection-exit medians fell from 3.891 s to 1.520 s
+  over three interleaved pairs. Pytest, not the file-candidate scan, remains
+  the membership oracle.
+- **Not a CI speedup by itself:** hosted elapsed time follows the critical
+  path. Waiting for lint before dispatching tests regressed a whole run from
+  189 to 238 s (`43689952191`, `43702971655`) at identical browser coverage.
+- **Current state:** the plan runs independently of lint and Chromium runs in
+  five shards, as [the CI lane decision](../adr/0004-isolate-ci-lanes.md)
+  records. Hosted run `43705606879` at `54b7fc36` completed in 165 s with the
+  169 nodes executed once. Cumulative job time rose from 809 to 962 s: an
+  elapsed-time win, not a compute saving, and subject to runner and queue
+  variability.
+- **Reopen:** when marker discovery, collection, sharding or CI scheduling
+  changes. Keep local collection timings separate from runner startup, browser
+  execution and billing.
+
 ## Untargeted Method Evidence
 
 ### Bootstrap, RT, height and shape substitutions are not adopted
