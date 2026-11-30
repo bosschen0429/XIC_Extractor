@@ -4,10 +4,6 @@ This file owns stable XIC runner, local-input, and expensive-run constraints.
 CLI help owns flag inventories; Issues and validation owners own task-specific
 values and artifacts.
 
-Before repeating expensive validation, check [the diagnostic ledger](diagnostic-ledger.md) and the
-active validation owner. Rerun only when current code, inputs, freshness, or the
-decision oracle changed.
-
 ## Runner And Environment
 
 Use the current checkout's .venv\Scripts\python.exe on Windows, or
