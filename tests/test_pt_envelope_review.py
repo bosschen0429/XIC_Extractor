@@ -121,7 +121,6 @@ def test_real_review_entry_adds_envelope_without_changing_saved_candidates(
             method_label="Pt pattern",
             pattern_id="pt",
             candidate_id=sample,
-            anchor_position="base",
             anchor_feature_id="base",
             base_mz=mass,
             base_rt_apex_min=2,
