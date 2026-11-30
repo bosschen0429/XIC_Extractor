@@ -25,8 +25,8 @@ this section states the shape and does not restate the contracts.
 
 ## Repository Gates
 
-`[tool.importlinter]` in `pyproject.toml` owns the static dependency floor
-(`import-contracts` hook). `scripts/check_architecture_census.py` owns what
+Import contracts fail in the `import-contracts` hook.
+`scripts/check_architecture_census.py` owns what
 import contracts cannot express (`internal-defense-growth` and
 `architecture-census` hooks); each failure line names its rule. When one fails:
 
