@@ -44,7 +44,6 @@ from xic_extractor.execution.result_store import (
 )
 from xic_extractor.execution.workers import WorkerAdmissionPool
 from xic_extractor.peak_detection.cid_nl_method_subject import (
-    CidNlMethodSubject,
     UntargetedCidNlMethodSubjectBatch,
 )
 from xic_extractor.raw_mass_recalibration import PreparedRawMassRecalibration
@@ -58,7 +57,6 @@ from xic_extractor.untargeted_execution.grouping_experiment import (
     grouping_experiment_from_prepared,
 )
 from xic_extractor.untargeted_execution.input_planning import (
-    PreparedUntargetedAlignmentWorksets,
     UntargetedInputPlan,
     pack_subject_partitions,
     prepare_untargeted_alignment_worksets,
@@ -246,6 +244,10 @@ class _GroupingPartition:
     initial_groups: tuple[()] = ()
 
 
+def _partition_stage_key(index: int, stage: str) -> str:
+    return f"partition-{index:05d}-{stage}"
+
+
 def _initialize_sample_process(dll_dir: Path) -> None:
     ensure_assemblies_loaded(dll_dir, importlib.import_module)
 
@@ -351,20 +353,16 @@ class UntargetedPartitionPipelineAdapter:
         self._plan = plan
         self._alignment_config = alignment_config
         self._known_istd_reference = known_istd_reference
-        self._max_partition_jobs = max_partition_jobs
         self._execution = execution
         self._mass_recalibration_by_sample = mass_recalibration_by_sample
 
         context = plan.context
-        self._samples = context.samples
-        self._prepared_worksets: PreparedUntargetedAlignmentWorksets = (
-            prepare_untargeted_alignment_worksets(
-                plan,
-                known_istd_reference=self._known_istd_reference,
-            )
+        worksets = prepare_untargeted_alignment_worksets(
+            plan,
+            known_istd_reference=self._known_istd_reference,
         )
         subject_partitions = pack_subject_partitions(
-            self._prepared_worksets,
+            worksets,
             max_partition_jobs=max_partition_jobs,
             sample_count=len(context.samples),
         )
@@ -376,42 +374,28 @@ class UntargetedPartitionPipelineAdapter:
             if execution.backend == "process"
             else execution.alignment_workers // self._acquisition_workers
         )
-        partitions: list[WorkPartition[tuple[CidNlMethodSubject, ...]]] = []
-        for phase in ("initial",) if grouping_only else ("initial", "backfill"):
-            for index, subjects in enumerate(subject_partitions):
-                partition_key = f"partition-{index:05d}-{phase}"
-                partitions.append(
-                    WorkPartition(
-                        index=len(partitions),
-                        partition_key=partition_key,
-                        payload=subjects,
-                    )
-                )
-        self._partitions = tuple(partitions)
-        self._bootstrap_count = len(subject_partitions)
+        self._partitions = tuple(
+            WorkPartition(
+                index=index,
+                partition_key=_partition_stage_key(index, "initial"),
+                payload=worksets.subject_batch(subjects),
+            )
+            for index, subjects in enumerate(subject_partitions)
+        )
         self._initial_partitions: dict[int, SealedPartition] = {}
         self._final_groupings: dict[int, SealedPartition] = {}
         self._backfill_partitions: list[PersistedUntargetedPartition] = []
         self._initial_job_count = 0
         self._batch_preparation = CidNlBatchGrouping(context.rt_frame)
-        self._partition_subject_batches = {
-            partition.partition_key: self._prepared_worksets.subject_batch(
-                partition.payload
-            )
-            for partition in self._partitions
-        }
         self._process_pool_lock = threading.Lock()
         self._process_pools_closed = False
         self._process_pools: tuple[WorkerAdmissionPool, ...] = ()
         if execution.backend == "process":
             shared_objects = _sample_worker_shared_objects(
-                self._samples,
-                _sample_worker_subject_owners(
-                    plan,
-                    tuple(
-                        self._partition_subject_batches[partition.partition_key]
-                        for partition in self._partitions
-                    ),
+                context.samples,
+                (
+                    plan.subject_batch,
+                    *(partition.payload for partition in self._partitions),
                 ),
             )
             dll_dir = plan.dll_dir
@@ -428,24 +412,23 @@ class UntargetedPartitionPipelineAdapter:
     @property
     def partitions(
         self,
-    ) -> Sequence[WorkPartition[tuple[CidNlMethodSubject, ...]]]:
+    ) -> Sequence[WorkPartition[UntargetedCidNlMethodSubjectBatch]]:
         return self._partitions
-
-    @property
-    def bootstrap_partitions(
-        self,
-    ) -> Sequence[WorkPartition[tuple[CidNlMethodSubject, ...]]]:
-        """Complete scientific worksets, each acquired once before calibration."""
-        return self._partitions[: self._bootstrap_count]
 
     def execution_phases(
         self,
         *,
         progress_callback: Callable[[Mapping[str, object]], None] | None = None,
-    ) -> tuple[PartitionPipelinePhase[tuple[CidNlMethodSubject, ...]], ...]:
-        """Operational chunks never close the batch's scientific evidence scope."""
-        phases: tuple[PartitionPipelinePhase[tuple[CidNlMethodSubject, ...]], ...] = (
-            PartitionPipelinePhase("initial-acquisition", self.bootstrap_partitions),
+    ) -> tuple[PartitionPipelinePhase[UntargetedCidNlMethodSubjectBatch], ...]:
+        """Schedule initial acquisition; later phases reuse the same partitions.
+
+        The scheduler uses the initial acquisition keys. Grouping and Backfill
+        use their own spool keys with the same logical partition indices.
+        """
+        phases: tuple[
+            PartitionPipelinePhase[UntargetedCidNlMethodSubjectBatch], ...
+        ] = (
+            PartitionPipelinePhase("initial-acquisition", self._partitions),
             PartitionPipelinePhase(
                 "final-grouping",
                 (),
@@ -487,12 +470,12 @@ class UntargetedPartitionPipelineAdapter:
         return _shared_objects(self._plan)
 
     def materialize_partition(
-        self, partition: WorkPartition[tuple[CidNlMethodSubject, ...]]
+        self, partition: WorkPartition[UntargetedCidNlMethodSubjectBatch]
     ) -> UntargetedPartitionInputs:
         """Load the same complete worksets for execution or initial-only replay."""
         return materialize_untargeted_partition(
             self._plan,
-            self._partition_subject_batches[partition.partition_key],
+            partition.payload,
             mass_recalibration_by_sample=self._mass_recalibration_by_sample,
         )
 
@@ -513,22 +496,22 @@ class UntargetedPartitionPipelineAdapter:
         The same worker plans the partition's Backfill questions, which a
         Backfill partition would otherwise compute before it could dispatch.
         """
-        if len(self._initial_partitions) != self._bootstrap_count:
+        partitions = self._partitions
+        if len(self._initial_partitions) != len(partitions):
             raise RuntimeError("initial acquisition phase is incomplete")
         check_cancellation()
         reference = CidNlBatchGrouping(self._plan.context.rt_frame)
-        for index in range(self._bootstrap_count):
-            reference.add_anchor_observations(self._bootstrap_anchors[index])
+        for partition in partitions:
+            reference.add_anchor_observations(self._bootstrap_anchors[partition.index])
         self._batch_preparation.freeze_calibration(reference=reference)
         frozen = self._batch_preparation.frozen_rt_frame
         assert frozen is not None
         rt_frame: SampleRtFrame = frozen
-        partitions = tuple(self.bootstrap_partitions)
         plan_backfill = not self._grouping_only or self._capture_backfill is not None
         shared_owners = store.shared_owners_path()
 
         def task(
-            partition: WorkPartition[tuple[CidNlMethodSubject, ...]],
+            partition: WorkPartition[UntargetedCidNlMethodSubjectBatch],
         ) -> tuple[_SpooledGrouping, SampleRtFrame]:
             check_cancellation()
             spooled = _SpooledGrouping(
@@ -538,20 +521,20 @@ class UntargetedPartitionPipelineAdapter:
             return spooled, rt_frame
 
         def finalize_task(
-            partition: WorkPartition[tuple[CidNlMethodSubject, ...]],
+            partition: WorkPartition[UntargetedCidNlMethodSubjectBatch],
         ) -> tuple[_SpooledGrouping, SampleRtFrame, bool]:
             return (*task(partition), plan_backfill)
 
         def seal(
             completed: int,
             total: int,
-            partition: WorkPartition[tuple[CidNlMethodSubject, ...]],
+            partition: WorkPartition[UntargetedCidNlMethodSubjectBatch],
             result: tuple[WrittenPartition, tuple[Mapping[str, object], ...]],
         ) -> None:
             check_cancellation()
             written, events = result
             self._final_groupings[partition.index] = store.adopt_written(
-                f"partition-{partition.index:05d}-grouping", written
+                _partition_stage_key(partition.index, "grouping"), written
             )
             if progress_callback is not None:
                 for event in events:
@@ -630,7 +613,7 @@ class UntargetedPartitionPipelineAdapter:
 
     def execute_acquisition(
         self,
-        partition: WorkPartition[tuple[CidNlMethodSubject, ...]],
+        partition: WorkPartition[UntargetedCidNlMethodSubjectBatch],
         *,
         should_cancel: Callable[[], bool] | None = None,
         progress_callback: Callable[[Mapping[str, object]], None] | None = None,
@@ -694,7 +677,7 @@ class UntargetedPartitionPipelineAdapter:
 
     def execute_composition(
         self,
-        partition: WorkPartition[tuple[CidNlMethodSubject, ...]],
+        partition: WorkPartition[UntargetedCidNlMethodSubjectBatch],
         acquisition_output: PartitionAcquisitionOutput[
             tuple[
                 UntargetedPartitionInputs,
@@ -741,7 +724,7 @@ class UntargetedPartitionPipelineAdapter:
         checked between samples; a thread worker also checks the caller's
         cancellation itself.
         """
-        partitions = tuple(self._partitions[self._bootstrap_count :])
+        partitions = self._partitions
         shared_owners = store.shared_owners_path()
         cancel_requested = store.directory / "cancel-requested"
         cancelled = False
@@ -770,15 +753,15 @@ class UntargetedPartitionPipelineAdapter:
             return cancelled
 
         def task(
-            partition: WorkPartition[tuple[CidNlMethodSubject, ...]],
+            partition: WorkPartition[UntargetedCidNlMethodSubjectBatch],
         ) -> _BackfillPartitionTask:
             nonlocal started
-            index = partition.index - self._bootstrap_count
+            index = partition.index
             initial = self._initial_partitions[index].index
             report("partition_start", started)
             started += 1
             return _BackfillPartitionTask(
-                partition_key=partition.partition_key,
+                partition_key=_partition_stage_key(index, "backfill"),
                 final=_SpooledGrouping(
                     store.partition_path(self._final_groupings[index].index),
                     shared_owners,
@@ -795,7 +778,7 @@ class UntargetedPartitionPipelineAdapter:
         def adopt(
             completed: int,
             total: int,
-            partition: WorkPartition[tuple[CidNlMethodSubject, ...]],
+            partition: WorkPartition[UntargetedCidNlMethodSubjectBatch],
             result: tuple[WrittenPartition, ComposedUntargetedPartition],
         ) -> None:
             finished[partition.index] = result
@@ -804,7 +787,9 @@ class UntargetedPartitionPipelineAdapter:
                 if following.index not in finished:
                     return
                 written, composed = finished.pop(following.index)
-                sealed = store.adopt_written(following.partition_key, written)
+                sealed = store.adopt_written(
+                    _partition_stage_key(following.index, "backfill"), written
+                )
                 self._backfill_partitions.append(
                     PersistedUntargetedPartition(sealed, composed)
                 )
@@ -855,17 +840,18 @@ class UntargetedPartitionPipelineAdapter:
                         cast(
                             _GroupingInputs,
                             store.read_header_field(
-                                self._initial_partitions[index].index, "grouping"
+                                self._initial_partitions[partition.index].index,
+                                "grouping",
                             ),
                         ).prepared,
                         cast(
                             _GroupingInputs,
                             store.read_header_field(
-                                self._final_groupings[index].index, "grouping"
+                                self._final_groupings[partition.index].index, "grouping"
                             ),
                         ).prepared,
                     )
-                    for index in range(self._bootstrap_count)
+                    for partition in self._partitions
                 ),
                 sample_stems=tuple(
                     sample.raw_stem for sample in self._plan.context.samples
@@ -988,12 +974,4 @@ def _sample_worker_shared_objects(
     """Select immutable global values that process sample tasks reference."""
 
     values = [samples, *samples, *subject_batches]
-    return tuple({id(value): value for value in values}.values())
-
-
-def _sample_worker_subject_owners(
-    plan: UntargetedInputPlan,
-    partition_batches: tuple[object, ...],
-) -> tuple[object, ...]:
-    values = [plan.subject_batch, *partition_batches]
     return tuple({id(value): value for value in values}.values())

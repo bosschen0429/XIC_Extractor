@@ -814,6 +814,100 @@ def test_single_batch_publication_binds_matrix_and_archive_to_review(
     assert detail["groups"] == []
 
 
+def test_later_backfill_worker_completion_keeps_published_feature_attribution(
+    tmp_path, monkeypatch
+):
+    from threading import Event
+
+    from xic_extractor.alignment_explanation.reader import read_review_evidence
+    from xic_extractor.configuration.execution_profile import ExecutionProfile
+    from xic_extractor.untargeted_execution import execution as owner
+
+    stems = ("S1", "S2")
+    paths = raw_paths(tmp_path, stems)
+    raws, peaks = {}, {}
+    low_mz, high_mz = 495.0, 500.0
+    for sample_index, (stem, path) in enumerate(paths.items()):
+        low = _FakeRaw((7.8,), scan_precursor_mz=low_mz, neutral_loss_das=(116.0474,))
+        high = _FakeRaw((8.2,), scan_precursor_mz=high_mz, neutral_loss_das=(116.0474,))
+        low.intensity *= (1, 2)[sample_index]
+        high.intensity *= (4, 12)[sample_index]
+        peaks[stem] = (*discover(low, path), *discover(high, path))
+        high.additional_ms1_ions = {low_mz: low.intensity}
+        high.scans = (*low.scans, *high.scans)
+        raws[stem] = high
+
+    first, second = ("partition-00000-backfill", "partition-00001-backfill")
+    later_completed = Event()
+    completion_order, adoption_order = [], []
+    run_windowed = owner.WorkerAdmissionPool.run_windowed
+    adopt_written = owner.StreamedResultStore.adopt_written
+
+    def complete_later_partition_first(pool, items, worker, **kwargs):
+        if getattr(worker, "func", worker) is not owner._run_backfill_partition:
+            return run_windowed(pool, items, worker, **kwargs)
+        on_completed = kwargs["on_completed"]
+
+        def gated_worker(task):
+            if task.partition_key == first:
+                assert later_completed.wait(timeout=10), "later Backfill did not finish"
+            return task.partition_key, worker(task)
+
+        def record_completion(done, total, partition, tagged_result):
+            """Observe actual future completion before releasing the first worker."""
+            key, result = tagged_result
+            completion_order.append(key)
+            on_completed(done, total, partition, result)
+            if key == second:
+                later_completed.set()
+
+        kwargs["on_completed"] = record_completion
+        return run_windowed(pool, items, gated_worker, **kwargs)
+
+    def record_adoption(store, key, written):
+        sealed = adopt_written(store, key, written)
+        if key.endswith("-backfill"):
+            adoption_order.append(key)
+        return sealed
+
+    monkeypatch.setattr(
+        owner.WorkerAdmissionPool, "run_windowed", complete_later_partition_first
+    )
+    monkeypatch.setattr(owner.StreamedResultStore, "adopt_written", record_adoption)
+    output = publish_alignment(
+        tmp_path,
+        monkeypatch,
+        paths=paths,
+        raws=raws,
+        peaks=peaks,
+        execution_changes={
+            "profile": ExecutionProfile(alignment_workers=4, backend="thread")
+        },
+    )
+
+    assert completion_order == [second, first]
+    assert adoption_order == [first, second]
+    assert tsv_header(output / "alignment_matrix.tsv") == ["Mz", "RT", *stems]
+    matrix = published_matrix(output)
+    groups = read_review_evidence(output / "alignment_explanation.sqlite").groups
+    assert list(matrix) == list(groups) == ["F000001", "F000002"]
+    for subject_index, (feature_id, mz, rt, area_ratio) in enumerate(
+        (("F000001", low_mz, 7.8, 2), ("F000002", high_mz, 8.2, 3))
+    ):
+        row, group = matrix[feature_id], groups[feature_id]
+        assert (float(row["Mz"]), float(row["RT"])) == pytest.approx((mz, rt))
+        assert {member["sample_key"] for member in group.members} == set(stems)
+        assert group.candidates == {
+            (peaks[stem][subject_index].peak_id, stem) for stem in stems
+        }
+        areas = {stem: float(row[stem]) for stem in stems}
+        assert areas["S1"] > 0
+        assert areas["S2"] == pytest.approx(areas["S1"] * area_ratio, rel=5e-6)
+        assert {
+            stem: fact["value"] for stem, fact in group.cells.items()
+        } == pytest.approx(areas, rel=5e-6)
+
+
 @pytest.fixture
 def indexed_event_scans(monkeypatch):
     from xic_extractor.discovery import input_source
@@ -940,6 +1034,27 @@ def test_grouping_only_matches_formal_initial_batch_results(
     from xic_extractor.diagnostics.stage_snapshot import load_snapshot
     from xic_extractor.untargeted_execution import execution
     from xic_extractor.untargeted_execution.execution import FrozenBackfillPartition
+    from xic_extractor.untargeted_execution.input_planning import (
+        PreparedUntargetedAlignmentWorksets,
+    )
+
+    partition_memberships, backfill_tasks = [], []
+    bind_subject_batch = PreparedUntargetedAlignmentWorksets.subject_batch
+    run_backfill = execution._run_backfill_partition
+
+    def count_memberships(worksets, subjects):
+        batch = bind_subject_batch(worksets, subjects)
+        partition_memberships.append(len(batch.candidate_memberships))
+        return batch
+
+    def count_backfill(task, **kwargs):
+        backfill_tasks.append(task.partition_key)
+        return run_backfill(task, **kwargs)
+
+    monkeypatch.setattr(
+        PreparedUntargetedAlignmentWorksets, "subject_batch", count_memberships
+    )
+    monkeypatch.setattr(execution, "_run_backfill_partition", count_backfill)
 
     stems = ("Old1", "Old2", "New1", "New2", "New3")
     paths = raw_paths(tmp_path, stems)
@@ -999,7 +1114,10 @@ def test_grouping_only_matches_formal_initial_batch_results(
     )
     run_untargeted_application(request)
     assert list(map(sorted, indexed_event_scans)) == [sorted(stems * 2)]
+    assert backfill_tasks == ["partition-00000-backfill"] * 2
+    assert sorted(partition_memberships) == [4, 6]
     indexed_event_scans.clear()
+    partition_memberships.clear()
 
     def forbid_backfill(*args, **kwargs):
         pytest.fail("Grouping-only must not execute any Backfill partitions")
@@ -1011,6 +1129,7 @@ def test_grouping_only_matches_formal_initial_batch_results(
         save_backfill_inputs=True,
     )
     assert list(map(sorted, indexed_event_scans)) == [sorted(stems * 2)]
+    assert sorted(partition_memberships) == [4, 6]
     assert (formal / "alignment_matrix.tsv").is_file()
     assert not (grouping / "alignment_matrix.tsv").exists()
     assert gzip.decompress((formal / GROUPING_SNAPSHOT_NAME).read_bytes()) == (
