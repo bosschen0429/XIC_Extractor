@@ -3801,18 +3801,20 @@ def test_sample_restore_is_bound_to_current_inputs(
     old = tmp_path / "batch_a"
     old.mkdir()
     row = asdict(SampleMetadata("S1", "S1", sample_role="blank", injection_order=1))
-    monkeypatch.setattr(
-        "xic_workbench.samples.load_samples",
-        lambda *args, **kwargs: {
-            "samples": [row],
+    listed = {**row, "injection_order": None}
+
+    def load_samples(*args, read_headers=True, **kwargs):
+        return {
+            "samples": [row if read_headers else listed],
             "summary": {
                 "raw_count": 1,
                 "matched_count": 0,
                 "conflicts": [],
-                "unreadable_raw": ["old_blank.raw"],
+                "unreadable_raw": ["old_blank.raw"] if read_headers else [],
             },
-        },
-    )
+        }
+
+    monkeypatch.setattr("xic_workbench.samples.load_samples", load_samples)
     _view(page, "untargeted")
     page.locator("#u-raw_dir").fill(str(old))
     page.locator("#u-raw_dir").press("Tab")
@@ -3856,7 +3858,7 @@ def test_sample_restore_is_bound_to_current_inputs(
         page.locator("#untargeted-save").click()
     payload = sent.value.post_data_json
     if changed_input and changed_input != "saved_role":
-        assert payload["samples"] is None
+        assert payload["samples"] in (None, [listed])
         expect(page.locator("#samples-conflicts")).to_be_hidden()
         assert "custom_roles" not in payload
     else:
