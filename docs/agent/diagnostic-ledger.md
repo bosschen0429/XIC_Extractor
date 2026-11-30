@@ -498,7 +498,17 @@ model.
   peak RSS rose from 2.35–2.42 GB to 2.71–2.97 GB on 8 RAW, and the cache grows
   with every RAW a worker touches; bounding it loses hits because tasks are not
   sample-affine.
-- **Not measured:** Discovery's per-MS2-scan Python work (about 5 s per sample).
+- **Discovery MS2 pass:** each RAW's filters are read once for the MS1 list and
+  the EASY-IC restoration together (one 51,000-scan pass, 0.3–0.5 s, fewer);
+  a scan with no product inside the span its direct and inferred windows cover
+  returns before the per-window masks (about 93% of MS2 scans); `GetReaction` is
+  read once per scan. Replayed in one process on two RAW, event collection took
+  4.35 and 4.61 s (medians of three) against 6.73 and 5.69 s with identical
+  events; 8RAW `discovery.sqlite` rows and matrix were identical. The 8RAW runs
+  that day were too loaded to time (`exact_safe`).
+- **Rejected:** typed trailer reads (see RawFileReader 8 numerical
+  compatibility); a precursor-free pre-gate before the trailer read, since the
+  recorded monoisotopic ion can lie outside the isolation window.
 
 ### Targeted batch preparation and MS2 acquisition
 
