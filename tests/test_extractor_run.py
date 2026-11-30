@@ -340,7 +340,7 @@ def _config(tmp_path: Path) -> ExtractionConfig:
     return ExtractionConfig(
         data_dir=data_dir,
         dll_dir=dll_dir,
-        output_csv=output_dir / "xic_results.csv",
+        output_dir=output_dir,
         ms2_precursor_tol_da=0.5,
         nl_min_intensity_ratio=0.01,
         execution=in_process_execution(),

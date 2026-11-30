@@ -2,7 +2,6 @@ import argparse
 import multiprocessing
 import sys
 from collections.abc import Sequence
-from datetime import datetime
 from pathlib import Path
 
 from xic_extractor import extractor
@@ -12,11 +11,12 @@ from xic_extractor.applications.targeted.application import (
 )
 from xic_extractor.applications.targeted.output_boundary import (
     TargetedOutputBoundaryError,
+    targeted_workbook_path,
 )
 from xic_extractor.configuration.loader import (
     prepare_targeted_config,
 )
-from xic_extractor.configuration.models import ConfigError, ExtractionConfig
+from xic_extractor.configuration.models import ConfigError
 from xic_extractor.raw_reader_errors import RawReaderError
 
 
@@ -42,7 +42,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     config,
                     targets,
                     progress_callback=_print_progress,
-                    excel_output_path=_excel_output_path(config),
+                    excel_output_path=targeted_workbook_path(config.output_dir),
                 )
             )
             .active_output
@@ -113,15 +113,6 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
 
 def _print_progress(current: int, total: int, filename: str) -> None:
     print(f"{current}/{total} {filename}")
-
-
-def _excel_output_path(config: ExtractionConfig) -> Path:
-    timestamp = _timestamp_text()
-    return config.output_csv.parent / f"xic_results_{timestamp}.xlsx"
-
-
-def _timestamp_text() -> str:
-    return datetime.now().strftime("%Y%m%d_%H%M")
 
 
 if __name__ == "__main__":

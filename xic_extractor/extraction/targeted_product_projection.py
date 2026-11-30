@@ -81,8 +81,6 @@ def project_targeted_result(
     return build_targeted_product_projection(
         TargetedProductContext(
             role=result.role or ("ISTD" if target.is_istd else "Analyte"),
-            target_label=result.target_label or target.label,
-            istd_pair=result.istd_pair or target.istd_pair,
             neutral_loss_required=target.neutral_loss_da is not None,
         ),
         rt=result.reported_rt,

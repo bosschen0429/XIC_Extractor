@@ -2,135 +2,64 @@
 
 from __future__ import annotations
 
+import re
+from contextlib import closing
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from openpyxl import load_workbook
 
-from xic_extractor.configuration.models import Target
+from tests.targeted_cli_fixtures import TARGET, synthetic_batch
+from xic_extractor.configuration.workspace_state import save_workspace
 from xic_workbench import targeted
 
 
-def test_targeted_run_uses_canonical_service_and_returns_published_two_sample_summary(
+def test_targeted_run_publishes_one_workbook_and_reports_missing_istd(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import xic_workbench.targeted as module
-
+    heights = {"SampleA": 1000, "SampleB": 2200}
+    synthetic_batch(tmp_path, monkeypatch, heights)
     config_dir = tmp_path / "config"
-    config_dir.mkdir()
-    (config_dir / "settings.csv").write_text("settings", encoding="utf-8")
-    (config_dir / "targets.csv").write_text("targets", encoding="utf-8")
-    output_dir = tmp_path / "output"
-    output_dir.mkdir()
-    excel_path = output_dir / "xic_results_20261002_1200.xlsx"
-    report_path = output_dir / "review_report_20261002_1200.html"
-    excel_path.write_text("workbook", encoding="utf-8")
-    report_path.write_text("report", encoding="utf-8")
-    config = SimpleNamespace(
-        output_csv=output_dir / "xic_results.csv",
-        count_no_ms2_as_detected=True,
-        targeted_ms1_shape_identity_activation_policy="explicit_support_tsv",
-    )
-    targets = [
-        _target("Analyte", istd_pair="ISTD"),
-        _target("ISTD", is_istd=True),
-    ]
-    output = SimpleNamespace(
-        file_results=[
-            SimpleNamespace(
-                results={
-                    "Analyte": _result(area=10.0, detected=True),
-                    "ISTD": _result(area=20.0, detected=True),
-                }
-            ),
-            SimpleNamespace(
-                results={
-                    "Analyte": _result(area=30.0, detected=False),
-                    "ISTD": _result(area=60.0, detected=False),
-                }
-            ),
-        ],
-        diagnostics=[object()],
-    )
-    progress_events: list[tuple[int, int, str]] = []
-    captured: dict[str, object] = {}
-
-    class Service:
-        def execute_application(self, request):
-            captured["request"] = request
-            assert request.progress_callback is not None
-            request.progress_callback(1, 2, "Sample_A.raw")
-            return SimpleNamespace(
-                active_output=output,
-                published_paths=(excel_path, report_path),
-            )
-
-    _substitute_prepared_inputs(monkeypatch, module, config_dir, config, targets)
-    monkeypatch.setattr(
-        "xic_extractor.applications.targeted.application."
-        "build_canonical_targeted_application_service",
-        lambda _runner: Service(),
-    )
-    run = module.TargetedRun(
+    save_workspace(
         config_dir,
-        progress=lambda current, total, name: progress_events.append(
-            (current, total, name)
-        ),
+        targets=[TARGET, {**TARGET, "label": "ISTD", "mz": "250", "role": "istd"}],
+    )
+    output_dir = tmp_path / "chosen-output"
+    run = targeted.TargetedRun(
+        config_dir,
+        output_dir=output_dir,
+        progress=lambda *_: None,
         should_cancel=lambda: False,
     )
 
     summary = run.execute()
 
-    request = captured["request"]
-    assert request.excel_output_path.parent == output_dir
-    assert progress_events == [(1, 2, "Sample_A.raw")]
-    assert summary["published_paths"] == [str(excel_path), str(report_path)]
-    assert summary["total_files"] == 2
-    assert summary["diagnostics_count"] == 1
-    assert summary["targets"][0] == {
-        "label": "Analyte",
-        "detected": 1,
-        "total": 2,
-        "median_area": 20.0,
+    (workbook,) = output_dir.iterdir()
+    assert re.fullmatch(r"xic_results_\d{8}_\d{4}\.xlsx", workbook.name)
+    assert summary["published_paths"] == [str(workbook)]
+    assert summary["excel_path"] == str(workbook)
+    assert summary["total_files"] == len(heights)
+    assert summary["istd_warnings"] == [{"label": "ISTD", "detected": 0, "total": 2}]
+    with closing(load_workbook(workbook, read_only=True, data_only=True)) as book:
+        headers, *values = book["XIC Results"].values
+        rows = [dict(zip(headers, row, strict=True)) for row in values]
+    assert {
+        (row["SampleName"], row["Target"], row["Counted Detection"]) for row in rows
+    } == {
+        (sample, label, counted)
+        for sample in heights
+        for label, counted in (("Analyte", "TRUE"), ("ISTD", "FALSE"))
     }
-    assert summary["istd_warnings"] == [{"label": "ISTD", "detected": 1, "total": 2}]
-    assert run.available_outputs == (
-        ("已發布 Targeted 結果", excel_path),
-        ("已發布 Targeted 結果", report_path),
-    )
 
 
 def test_targeted_run_raises_cancellation_before_publication(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import xic_workbench.targeted as module
-
-    config_dir = tmp_path / "config"
-    config_dir.mkdir()
-    (config_dir / "settings.csv").write_text("settings", encoding="utf-8")
-    (config_dir / "targets.csv").write_text("targets", encoding="utf-8")
-    config = SimpleNamespace(
-        output_csv=tmp_path / "output" / "xic_results.csv",
-        count_no_ms2_as_detected=False,
-        targeted_ms1_shape_identity_activation_policy="explicit_support_tsv",
-    )
-
-    class Service:
-        def execute_application(self, _request):
-            return SimpleNamespace(
-                active_output=SimpleNamespace(file_results=[], diagnostics=[]),
-                published_paths=(),
-            )
-
-    _substitute_prepared_inputs(monkeypatch, module, config_dir, config, [])
-    monkeypatch.setattr(
-        "xic_extractor.applications.targeted.application."
-        "build_canonical_targeted_application_service",
-        lambda _runner: Service(),
-    )
-    run = module.TargetedRun(
-        config_dir,
-        progress=lambda _current, _total, _name: None,
+    synthetic_batch(tmp_path, monkeypatch, {"SampleA": 1000})
+    run = targeted.TargetedRun(
+        tmp_path / "config",
+        progress=lambda *_: None,
         should_cancel=lambda: True,
     )
 
@@ -138,89 +67,64 @@ def test_targeted_run_raises_cancellation_before_publication(
         run.execute()
 
     assert run.available_outputs == ()
+    assert not list(run.output_dir.iterdir())
     assert run.cancellation_reason == "樣本資訊讀取已停止。"
 
 
 def test_targeted_run_keeps_success_when_cancellation_arrives_after_publication(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import xic_workbench.targeted as module
+    from xic_extractor.applications.targeted import application
 
-    config_dir = tmp_path / "config"
-    config_dir.mkdir()
-    (config_dir / "settings.csv").write_text("settings", encoding="utf-8")
-    (config_dir / "targets.csv").write_text("targets", encoding="utf-8")
-    output_dir = tmp_path / "output"
-    output_dir.mkdir()
-    published = output_dir / "xic_results_done.xlsx"
-    published.write_text("done", encoding="utf-8")
-    config = SimpleNamespace(
-        output_csv=output_dir / "xic_results.csv",
-        count_no_ms2_as_detected=False,
-        targeted_ms1_shape_identity_activation_policy="explicit_support_tsv",
-    )
-    target = _target("Analyte")
-    output = SimpleNamespace(
-        file_results=[
-            SimpleNamespace(results={"Analyte": _result(area=10.0, detected=True)})
-        ],
-        diagnostics=[],
-    )
-
+    synthetic_batch(tmp_path, monkeypatch, {"SampleA": 1000})
+    build = application.build_canonical_targeted_application_service
     cancelled = False
 
-    class Service:
-        def execute_application(self, _request):
-            nonlocal cancelled
-            cancelled = True
-            return SimpleNamespace(active_output=output, published_paths=(published,))
+    def application_with_late_cancel(acquire):
+        service = build(acquire)
 
-    _substitute_prepared_inputs(monkeypatch, module, config_dir, config, [target])
+        def execute_application(request):
+            nonlocal cancelled
+            result = service.execute_application(request)
+            cancelled = True
+            return result
+
+        return SimpleNamespace(execute_application=execute_application)
+
     monkeypatch.setattr(
-        "xic_extractor.applications.targeted.application."
+        application,
         "build_canonical_targeted_application_service",
-        lambda _runner: Service(),
+        application_with_late_cancel,
     )
-    run = module.TargetedRun(
-        config_dir,
-        progress=lambda _current, _total, _name: None,
+    run = targeted.TargetedRun(
+        tmp_path / "config",
+        progress=lambda *_: None,
         should_cancel=lambda: cancelled,
     )
 
     summary = run.execute()
 
-    assert summary["published_paths"] == [str(published)]
-    assert summary["total_files"] == 1
+    (workbook,) = run.output_dir.iterdir()
+    assert cancelled and workbook.suffix == ".xlsx"
+    assert summary["published_paths"] == [str(workbook)]
 
 
 def test_targeted_run_preserves_the_canonical_cancellation_reason(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import xic_workbench.targeted as module
+    synthetic_batch(tmp_path, monkeypatch, {"SampleA": 1000})
 
-    config_dir = tmp_path / "config"
-    config_dir.mkdir()
-    (config_dir / "settings.csv").write_text("settings", encoding="utf-8")
-    (config_dir / "targets.csv").write_text("targets", encoding="utf-8")
-    config = SimpleNamespace(
-        output_csv=tmp_path / "output" / "xic_results.csv",
-        count_no_ms2_as_detected=False,
-        targeted_ms1_shape_identity_activation_policy="explicit_support_tsv",
-    )
+    def cancelled(_request):
+        raise InterruptedError("fingerprinting stopped at Sample_B.raw")
 
-    class Service:
-        def execute_application(self, _request):
-            raise InterruptedError("fingerprinting stopped at Sample_B.raw")
-
-    _substitute_prepared_inputs(monkeypatch, module, config_dir, config, [])
     monkeypatch.setattr(
         "xic_extractor.applications.targeted.application."
         "build_canonical_targeted_application_service",
-        lambda _runner: Service(),
+        lambda _runner: SimpleNamespace(execute_application=cancelled),
     )
-    run = module.TargetedRun(
+    run = targeted.TargetedRun(
         tmp_path / "config",
-        progress=lambda _current, _total, _name: None,
+        progress=lambda *_: None,
         should_cancel=lambda: False,
     )
 
@@ -228,50 +132,6 @@ def test_targeted_run_preserves_the_canonical_cancellation_reason(
         run.execute()
 
     assert run.cancellation_reason == "fingerprinting stopped at Sample_B.raw"
-
-
-def _substitute_prepared_inputs(monkeypatch, module, config_dir, config, targets):
-    """Substitute the admission interface, not parsing internals.
-
-    These adapter tests start with admitted inputs. The neighboring snapshot
-    tests exercise frozen Targets and sample metadata.
-    RAW membership still crosses the real discovery/check interface here.
-    """
-    from xic_extractor.configuration import loader
-    from xic_extractor.configuration.loader import PreparedTargetedConfig
-
-    config.data_dir = config_dir.parent / "raw"
-    config.data_dir.mkdir(exist_ok=True)
-    config.dll_dir = config_dir.parent / "dll"
-    config.injection_order_source = None
-    monkeypatch.setattr(
-        loader,
-        "prepare_targeted_config",
-        lambda *_args, **_kwargs: PreparedTargetedConfig(config, tuple(targets)),
-    )
-
-
-def _target(label: str, *, is_istd: bool = False, istd_pair: str = "") -> Target:
-    return Target(
-        label=label,
-        mz=250.0,
-        rt_min=1.0,
-        rt_max=2.0,
-        ppm_tol=20.0,
-        neutral_loss_da=116.0,
-        nl_ppm_warn=20.0,
-        nl_ppm_max=50.0,
-        is_istd=is_istd,
-        istd_pair=istd_pair,
-    )
-
-
-def _result(*, area: float, detected: bool) -> SimpleNamespace:
-    return SimpleNamespace(
-        targeted_product_projection=SimpleNamespace(counted_detection=detected),
-        peak_result=SimpleNamespace(status="OK", peak=object()),
-        reported_peak_area=area,
-    )
 
 
 def test_targeted_run_reads_confirmed_annotations_for_this_run_only(

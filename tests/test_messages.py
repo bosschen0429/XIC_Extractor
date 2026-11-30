@@ -212,7 +212,7 @@ def _config() -> ExtractionConfig:
     return ExtractionConfig(
         data_dir=Path("."),
         dll_dir=Path("."),
-        output_csv=Path("out.csv"),
+        output_dir=Path("."),
         ms2_precursor_tol_da=1.6,
         nl_min_intensity_ratio=0.01,
         execution=in_process_execution(),

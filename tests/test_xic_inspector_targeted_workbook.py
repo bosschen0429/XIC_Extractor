@@ -883,7 +883,7 @@ def _written_workbook(tmp_path, results, *, istd=(), samples=None, sequence=None
     config = ExtractionConfig(
         data_dir=tmp_path / "raw",
         dll_dir=tmp_path / "dll",
-        output_csv=tmp_path / "xic_results.csv",
+        output_dir=tmp_path,
         ms2_precursor_tol_da=0.5,
         nl_min_intensity_ratio=0.01,
         execution=ExecutionProfile(backend="thread"),

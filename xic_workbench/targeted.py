@@ -4,12 +4,11 @@ from __future__ import annotations
 
 import statistics
 from collections.abc import Callable
-from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypedDict
 
 from xic_extractor.analysis_set import discover_raw_files
-from xic_extractor.configuration.models import ConfigError, ExtractionConfig, Target
+from xic_extractor.configuration.models import ConfigError, Target
 from xic_workbench import config_io
 
 if TYPE_CHECKING:
@@ -49,7 +48,7 @@ class TargetedRun:
         self._progress = progress
         self._should_cancel = should_cancel
         self.stage = "讀取 Targeted 設定"
-        self.output_dir = self._config.output_csv.parent
+        self.output_dir = self._config.output_dir
         self.available_outputs: tuple[tuple[str, Path], ...] = ()
         self.sample_summary: dict[str, Any] | None = None
         self.cancellation_reason = "先前結果保留。"
@@ -76,6 +75,9 @@ class TargetedRun:
             build_canonical_targeted_application_service,
             build_targeted_application_request,
         )
+        from xic_extractor.applications.targeted.output_boundary import (
+            targeted_workbook_path,
+        )
         from xic_workbench.samples import load_samples
 
         self.stage = "讀取 Targeted 樣本與上機資訊"
@@ -90,8 +92,7 @@ class TargetedRun:
         )["summary"]
         sample_summary.pop("sequence_source", None)
         self.sample_summary = sample_summary
-        self.output_dir = config.output_csv.parent
-        excel_path = _excel_output_path(config)
+        excel_path = targeted_workbook_path(config.output_dir)
         self.stage = "Targeted 分析與結果發布"
         application = build_canonical_targeted_application_service(extractor.acquire)
         request = build_targeted_application_request(
@@ -114,11 +115,6 @@ class TargetedRun:
         summary["published_paths"] = [str(path) for path in published_paths]
         summary["sample_summary"] = self.sample_summary
         return summary
-
-
-def _excel_output_path(config: ExtractionConfig) -> Path:
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M")
-    return config.output_csv.parent / f"xic_results_{timestamp}.xlsx"
 
 
 def build_summary(

@@ -15,8 +15,6 @@ ProductState = Literal[
 @dataclass(frozen=True)
 class TargetedProductContext:
     role: str
-    target_label: str = ""
-    istd_pair: str = ""
     neutral_loss_required: bool = False
 
     @property

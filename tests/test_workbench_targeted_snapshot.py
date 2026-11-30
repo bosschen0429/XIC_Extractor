@@ -67,7 +67,7 @@ def test_targeted_dispatch_freezes_inputs_until_completion(tmp_path, monkeypatch
             ("A", 2),
             ("B", 2),
         ]
-        run_folder = request.config.output_csv.parent
+        run_folder = request.config.output_dir
         assert run_folder.parent == tmp_path / "output"
         assert "_targeted" in run_folder.name
     finally:
@@ -251,4 +251,4 @@ def test_relative_workbench_config_uses_absolute_temporary_inputs(
     frozen_order = request.config.injection_order_source
     assert frozen_order.is_absolute()
     assert not frozen_order.exists()
-    assert request.config.output_csv.parent == tmp_path / "output"
+    assert request.config.output_dir == tmp_path / "output"
