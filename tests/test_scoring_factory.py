@@ -53,7 +53,6 @@ def test_scoring_analyte_against_current_sample_reference(anchor, reference):
     assert ctx.rt_prior == reference
     assert (ctx.rt_min, ctx.rt_max) == (rt[0], rt[-1])
     assert ctx.rt_prior_sigma is None
-    assert builder.prior_source == "paired_istd"
     facts = build_candidate_evidence_facts(candidate, ctx)
     assert facts.rt.rt_prior_status == "close"
     assert facts.rt.window_status != "outside"
@@ -66,8 +65,6 @@ def test_selected_candidate_and_credible_istd_peak_reject_quality_flags() -> Non
     peak_result = PeakDetectionResult(
         status="OK",
         selected_candidate=candidate,
-        n_points=3,
-        max_smoothed=10.0,
         n_prominent_peaks=1,
         candidates=(candidate,),
     )
@@ -84,8 +81,6 @@ def test_credible_istd_peak_allows_soft_adap_like_quality_flags() -> None:
         status="OK",
         selected_candidate=candidate,
         candidates=(candidate,),
-        n_points=3,
-        max_smoothed=20.0,
         n_prominent_peaks=1,
     )
 
@@ -106,8 +101,6 @@ def test_credible_istd_peak_allows_adap_equivalent_legacy_flags() -> None:
         status="OK",
         selected_candidate=candidate,
         candidates=(candidate,),
-        n_points=3,
-        max_smoothed=20.0,
         n_prominent_peaks=1,
     )
 
@@ -148,7 +141,6 @@ def test_same_prepared_shape_is_shared_by_analyte_and_selected_istd(
     assert ctx.half_width_ratio == metrics[0]
     assert ctx.fwhm_ratio == 1.0
     assert build_candidate_evidence_facts(candidate, ctx).trace.width_quality == "clean"
-    assert ctx.active_trace_source == "gaussian15_positive_asls_residual"
 
 
 def test_missing_paired_width_retains_neutral_width_quality() -> None:
@@ -198,7 +190,6 @@ def test_missing_prepared_shape_keeps_quality_unknown(
     np.testing.assert_array_equal(ctx.intensity_array, intensity)
     assert ctx.signal_quality is not None
     assert ctx.signal_quality.signal_to_noise is None
-    assert ctx.active_trace_source == "raw"
     assert (
         selected_shape_metrics(prepared_result, _peak_result(candidate, len(rt)))
         is None
@@ -207,8 +198,6 @@ def test_missing_prepared_shape_keeps_quality_unknown(
     no_peak = PeakDetectionResult(
         status="PEAK_NOT_FOUND",
         selected_candidate=None,
-        n_points=len(rt),
-        max_smoothed=0.0,
         n_prominent_peaks=0,
         candidates=(),
     )
@@ -333,7 +322,6 @@ def test_morphology_failure_does_not_change_raw_signal_quality(monkeypatch, erro
     )(candidate)
     np.testing.assert_array_equal(ctx.intensity_array, raw)
     assert ctx.signal_quality == expected
-    assert ctx.active_trace_source == "raw"
 
 
 def _quality_candidate(apex: int) -> PeakCandidate:
@@ -351,8 +339,6 @@ def _peak_result(candidate: PeakCandidate, sample_count: int) -> PeakDetectionRe
     return PeakDetectionResult(
         status="OK",
         selected_candidate=candidate,
-        n_points=sample_count,
-        max_smoothed=1000.0,
         n_prominent_peaks=1,
         candidates=(candidate,),
     )

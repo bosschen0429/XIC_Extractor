@@ -14,9 +14,6 @@ class EvidenceSignal:
 
 @dataclass(frozen=True)
 class EvidenceScore:
-    base_score: int
-    positive_points: int
-    negative_points: int
     raw_score: int
     support_labels: tuple[str, ...]
     concern_labels: tuple[str, ...]
@@ -50,9 +47,6 @@ def score_evidence(
     raw_score = base_score + positive_points - negative_points
 
     return EvidenceScore(
-        base_score=base_score,
-        positive_points=positive_points,
-        negative_points=negative_points,
         raw_score=raw_score,
         support_labels=tuple(signal.label for signal in positive),
         concern_labels=tuple(signal.label for signal in negative),

@@ -12,7 +12,6 @@ from xic_extractor.peak_detection.models import (
     PeakDetectionResult,
 )
 from xic_extractor.peak_detection.scoring_models import ScoringContext
-from xic_extractor.peak_detection.scoring_reason import score_breakdown_fields
 
 
 def score_selected_peak(
@@ -44,13 +43,9 @@ def score_selected_peak(
     return PeakDetectionResult(
         status="OK",
         selected_candidate=selected,
-        n_points=candidates_result.n_points,
-        max_smoothed=candidates_result.max_smoothed,
         n_prominent_peaks=candidates_result.n_prominent_peaks,
         candidates=candidates,
         reason=chosen.reason,
-        severities=chosen.severities,
-        score_breakdown=score_breakdown_fields(chosen.evidence_score),
         candidate_scores=candidate_scores,
         paired_istd_anchor_rt=paired_istd_anchor_rt,
     )

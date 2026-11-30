@@ -52,12 +52,8 @@ class ExtractionResult:
     role: str = ""
     istd_pair: str = ""
     reason: str = ""
-    severities: tuple[tuple[int, str], ...] = ()
     prior_rt: float | None = None
-    prior_source: str = ""
-    quality_penalty: int = 0
     quality_flags: tuple[str, ...] = ()
-    score_breakdown: tuple[tuple[str, str], ...] = ()
     selected_hypothesis: PeakHypothesis | None = None
     selection_decision: PeakHypothesisSelectionDecision | None = None
     measured_hypothesis: MeasuredPeakHypothesis | None = None

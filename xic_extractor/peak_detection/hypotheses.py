@@ -35,7 +35,6 @@ class EvidenceVector:
     quality_flags: tuple[str, ...] = ()
     prominence: float | None = None
     region_scan_count: int | None = None
-    region_duration_min: float | None = None
     region_edge_ratio: float | None = None
     region_trace_continuity: float | None = None
     ms2_present: bool | None = None
@@ -43,7 +42,6 @@ class EvidenceVector:
     ms2_trace_strength: str = ""
     nl_status: str = ""
     best_loss_ppm: float | None = None
-    best_product_base_ratio: float | None = None
     trigger_scan_count: int | None = None
     strict_nl_scan_count: int | None = None
     ms2_alignment_source: str = ""
@@ -60,8 +58,6 @@ class EvidenceVector:
 @dataclass(frozen=True)
 class AuditTrail:
     proposal_sources: tuple[str, ...] = ()
-    source_apex_rank: int | None = None
-    merge_note: str = ""
     rejection_reason: str = ""
 
 
@@ -70,11 +66,9 @@ class PeakHypothesis:
     """One peak-picking candidate on a trace before capture binds a peak."""
 
     hypothesis_id: str
-    trace_group_id: str
     target_label: str
     role: str
     istd_pair: str
-    analysis_mode: str
     integration: IntegrationResult
     evidence: EvidenceVector
     audit: AuditTrail
@@ -127,17 +121,13 @@ def build_selected_peak_hypothesis(
             target_label=trace_group.context_id,
             candidate=candidate,
         ),
-        trace_group_id=trace_group.trace_group_id,
         target_label=trace_group.context_id,
         role=trace_group.role,
         istd_pair=trace_group.istd_pair,
-        analysis_mode=trace_group.analysis_mode,
         integration=integration,
         evidence=evidence,
         audit=AuditTrail(
             proposal_sources=candidate.proposal_sources,
-            source_apex_rank=candidate.source_apex_rank,
-            merge_note=candidate.merge_note,
         ),
     )
 
@@ -170,7 +160,6 @@ def _evidence_from_candidate(
         quality_flags=tuple(str(flag) for flag in candidate.quality_flags),
         prominence=candidate.prominence,
         region_scan_count=candidate.region_scan_count,
-        region_duration_min=candidate.region_duration_min,
         region_edge_ratio=candidate.region_edge_ratio,
         region_trace_continuity=candidate.region_trace_continuity,
         ms2_present=common.ms2_present,
@@ -178,9 +167,6 @@ def _evidence_from_candidate(
         ms2_trace_strength=common.ms2_trace_strength,
         nl_status=evidence.nl_status if evidence is not None else "",
         best_loss_ppm=evidence.best_loss_ppm if evidence is not None else None,
-        best_product_base_ratio=(
-            evidence.best_product_base_ratio if evidence is not None else None
-        ),
         trigger_scan_count=(
             evidence.trigger_scan_count if evidence is not None else None
         ),

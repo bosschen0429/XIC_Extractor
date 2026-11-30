@@ -1,14 +1,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal
 
 import numpy as np
 from numpy.typing import NDArray
 
 from xic_extractor.xic_models import XICRequest, XICTrace, validate_xic_window
-
-AnalysisMode = Literal["targeted", "untargeted"]
 
 
 @dataclass(frozen=True)
@@ -65,9 +62,7 @@ class Trace:
 
 @dataclass(frozen=True)
 class TraceGroup:
-    trace_group_id: str
     sample_name: str
-    analysis_mode: AnalysisMode
     context_id: str
     traces: tuple[Trace, ...]
     expected_rt_min: float | None = None
@@ -117,9 +112,7 @@ def targeted_trace_group(
     istd_pair: str = "",
 ) -> TraceGroup:
     return TraceGroup(
-        trace_group_id="|".join((trace.sample_name, target_label)),
         sample_name=trace.sample_name,
-        analysis_mode="targeted",
         context_id=target_label,
         traces=(trace,),
         expected_rt_min=expected_rt_min,

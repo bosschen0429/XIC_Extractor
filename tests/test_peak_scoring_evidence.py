@@ -13,9 +13,5 @@ def test_evidence_points_sum_with_opposite_signs_without_scoring_caps():
         negative=[EvidenceSignal("rt_prior_borderline", 15)],
         caps=["rt_window_cap"],
     )
-    assert (score.positive_points, score.negative_points, score.raw_score) == (
-        40,
-        15,
-        75,
-    )
+    assert score.raw_score == 75
     assert score.cap_labels == ("rt_window_cap",)

@@ -51,7 +51,6 @@ def _candidate(
         selection_apex_index=1,
         prominence=50.0,
         quality_flags=quality_flags,
-        merge_note=merge_note,
     )
 
 
@@ -59,8 +58,6 @@ def _peak_result(candidate: PeakCandidate) -> PeakDetectionResult:
     return PeakDetectionResult(
         status="OK",
         selected_candidate=candidate,
-        n_points=5,
-        max_smoothed=1200.0,
         n_prominent_peaks=1,
         candidates=(candidate,),
     )

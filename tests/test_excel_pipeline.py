@@ -288,21 +288,9 @@ def _run_output(*, with_diagnostics: bool) -> RunOutput:
     peak_result = PeakDetectionResult(
         status="OK",
         selected_candidate=candidate,
-        n_points=12,
-        max_smoothed=450.0,
         n_prominent_peaks=1,
         candidates=(candidate,),
         reason="concerns: local_sn (minor)",
-        severities=((1, "local_sn"),),
-        score_breakdown=(
-            ("Base Score", "50"),
-            ("Positive Points", "40"),
-            ("Negative Points", "0"),
-            ("Raw Score", "90"),
-            ("Caps", ""),
-            ("Support", "strict_nl_ok; local_sn_strong"),
-            ("Concerns", ""),
-        ),
     )
     result = ExtractionResult(
         selected_hypothesis=selected_targeted_hypothesis(
@@ -325,10 +313,7 @@ def _run_output(*, with_diagnostics: bool) -> RunOutput:
         role="Analyte",
         istd_pair="",
         reason="concerns: local_sn (minor)",
-        severities=((1, "local_sn"),),
-        quality_penalty=1,
         quality_flags=("too_broad",),
-        score_breakdown=peak_result.score_breakdown,
         targeted_product_projection=TargetedProductProjection(
             product_state="detected_flagged",
             counted_detection=True,

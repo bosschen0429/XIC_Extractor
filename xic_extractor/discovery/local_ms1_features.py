@@ -130,7 +130,6 @@ def build_local_ms1_feature_table(
                         region.right_index,
                     ),
                     trace_quality=quality,
-                    shape_score=None,
                     source=LOCAL_MS1_FEATURE_SOURCE,
                 )
             )
@@ -157,7 +156,6 @@ def build_local_ms1_feature_table(
                 height=feature.height,
                 area=feature.area,
                 trace_quality=feature.trace_quality,
-                shape_score=feature.shape_score,
                 source=feature.source,
             )
         )

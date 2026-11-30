@@ -88,8 +88,6 @@ def physical_candidates_result(
         return PeakCandidatesResult(
             status=status,
             candidates=(),
-            n_points=prepared_result.projection.trace_point_count,
-            max_smoothed=None,
             n_prominent_peaks=0,
         )
     candidates = tuple(
@@ -109,15 +107,11 @@ def physical_candidates_result(
         return PeakCandidatesResult(
             status="PEAK_NOT_FOUND",
             candidates=(),
-            n_points=len(prepared.rt),
-            max_smoothed=max(prepared.smoothed, default=None),
             n_prominent_peaks=0,
         )
     return PeakCandidatesResult(
         status="OK",
         candidates=candidates,
-        n_points=len(prepared.rt),
-        max_smoothed=max(prepared.smoothed, default=None),
         n_prominent_peaks=len(candidates),
     )
 
@@ -130,7 +124,6 @@ def _physical_segment_candidate(
     assert prepared is not None
     raw_apex = float(prepared.raw[segment.apex_index])
     smoothed_apex = float(prepared.smoothed[segment.apex_index])
-    duration = segment.right_rt_min - segment.left_rt_min
     edge_signal = max(
         float(prepared.positive_signal[segment.start_index]),
         float(prepared.positive_signal[segment.end_index - 1]),
@@ -149,7 +142,6 @@ def _physical_segment_candidate(
         selection_apex_index=segment.apex_index,
         prominence=segment.height,
         region_scan_count=segment.scan_support_count,
-        region_duration_min=duration,
         region_edge_ratio=edge_ratio,
         region_trace_continuity=1.0,
         proposal_sources=("physical_segment",),

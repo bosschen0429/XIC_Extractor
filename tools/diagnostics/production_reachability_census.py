@@ -13,7 +13,10 @@ A dataclass or ``NamedTuple`` field is a symbol too: it is reachable when its
 name is read as an attribute, matched in a class pattern, or spelled as a whole
 string constant (a key table for ``getattr`` or a column list) outside its own
 declaration. Passing a value to the constructor is a write, not a read, and a
-local variable of the same name is not a read. Fields of a class handed whole
+local variable of the same name is not a read. Copying a field into the field of
+the same name (``Other(x=source.x)`` or ``replace(other, x=source.x)``) is not a
+read either, so a value handed from class to class with no final reader is
+reported along its whole chain. Fields of a class handed whole
 to ``asdict``, ``astuple`` or ``fields`` count as read, as do the fields of the
 classes it nests. The class of that argument is resolved by name within its
 module or function: parameter annotations, loop sources, the return annotation
@@ -49,7 +52,7 @@ PRODUCTION_ROOTS = ("xic_extractor", "xic_workbench", "scripts", "xic_inspector"
 TOOL_ROOT = "tools"
 TOOL_REACHED_PACKAGE = "xic_extractor/diagnostics/"
 REPORT_COLUMNS = ("kind", "qualified_name", "path", "line")
-_SYMBOL_LOADS = frozenset({"name", "attribute"})
+_SYMBOL_LOADS = frozenset({"name", "attribute", "copy"})
 _FIELD_READS = frozenset({"attribute", "string"})
 
 
@@ -69,6 +72,7 @@ class _NameLoad:
     path: str
     line: int
     source: str
+    callee: str = ""
 
 
 def find_unreachable_symbols(repo_root: Path = ROOT) -> tuple[SymbolDefinition, ...]:
@@ -104,6 +108,21 @@ def unreachable_symbols(
             definitions.extend(_definitions(tree, relative))
     entry_point_names = _entry_point_names(pyproject)
     serialized_classes = _serialized_classes(production_trees)
+    field_classes: dict[str, set[str]] = {}
+    for definition in definitions:
+        if definition.kind == "field":
+            field_classes.setdefault(definition.name, set()).add(
+                definition.qualified_name.split(".")[-2]
+            )
+
+    def reads(load: _NameLoad, definition: SymbolDefinition) -> bool:
+        if definition.kind != "field":
+            return load.source in _SYMBOL_LOADS
+        if load.source == "copy":
+            return load.callee != "replace" and load.callee not in field_classes.get(
+                load.name, ()
+            )
+        return load.source in _FIELD_READS
 
     def reached(definition: SymbolDefinition) -> bool:
         if (
@@ -114,9 +133,8 @@ def unreachable_symbols(
         candidates = list(production_loads.get(definition.name, ()))
         if definition.path.startswith(TOOL_REACHED_PACKAGE):
             candidates += tool_loads.get(definition.name, ())
-        sources = _FIELD_READS if definition.kind == "field" else _SYMBOL_LOADS
         return any(
-            load.source in sources and not _inside(load, definition)
+            reads(load, definition) and not _inside(load, definition)
             for load in candidates
         )
 
@@ -334,13 +352,32 @@ def _name_loads(tree: ast.Module, path: str) -> Iterable[_NameLoad]:
         for alias in node.names
         if alias.asname and alias.asname != alias.name
     }
+    copies: dict[int, str] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            callee = next(iter(_identifiers(node.func)), "")
+            if isinstance(node.func, ast.Attribute):
+                callee = node.func.attr
+            for keyword in node.keywords:
+                value = keyword.value
+                values = (
+                    (value.body, value.orelse)
+                    if isinstance(value, ast.IfExp)
+                    else (value,)
+                )
+                for part in values:
+                    if isinstance(part, ast.Attribute) and part.attr == keyword.arg:
+                        copies[id(part)] = callee
     for node in ast.walk(tree):
         if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
             yield _NameLoad(node.id, path, node.lineno, "name")
             if node.id in aliases:
                 yield _NameLoad(aliases[node.id], path, node.lineno, "name")
         elif isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Load):
-            yield _NameLoad(node.attr, path, node.lineno, "attribute")
+            if id(node) in copies:
+                yield _NameLoad(node.attr, path, node.lineno, "copy", copies[id(node)])
+            else:
+                yield _NameLoad(node.attr, path, node.lineno, "attribute")
         elif isinstance(node, ast.MatchClass):
             for attribute in node.kwd_attrs:
                 yield _NameLoad(attribute, path, node.lineno, "attribute")

@@ -20,7 +20,6 @@ NLStatus = Literal["OK", "WARN", "NL_FAIL", "NO_MS2"]
 @dataclass(frozen=True)
 class MS2ProductEvidence:
     scan: CidNlScan
-    product_base_ratio: float
     acquisition_source_id: str = ""
     precursor_inference_tolerance_da: float | None = None
 
@@ -37,7 +36,6 @@ class CandidateMS2Evidence:
     strict_nl_scan_count: int
     best_loss_ppm: float | None
     best_scan_rt: float | None
-    best_product_base_ratio: float | None
     alignment_source: CandidateMS2AlignmentSource
     diagnostic_product_absence_reason: str = ""
     nearest_product_loss_ppm: float | None = None

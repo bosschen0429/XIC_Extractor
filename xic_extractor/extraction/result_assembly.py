@@ -22,9 +22,6 @@ from xic_extractor.peak_detection.observations import (
     prepare_peak_observation_provenance,
 )
 from xic_extractor.peak_detection.physical_peak_models import PhysicalPeakEvaluation
-from xic_extractor.peak_detection.scoring_quality import (
-    candidate_quality_penalty,
-)
 from xic_extractor.peak_detection.selection_decision import (
     selection_decision_from_hypothesis,
 )
@@ -98,10 +95,8 @@ def build_extraction_result(
         else None
     )
     candidate = peak_result.selected_candidate
-    quality_penalty = 0
     quality_flags: tuple[str, ...] = ()
     if candidate is not None:
-        quality_penalty, _ = candidate_quality_penalty(candidate)
         quality_flags = tuple(str(flag) for flag in candidate.quality_flags)
 
     result = result_models.ExtractionResult(
@@ -115,24 +110,16 @@ def build_extraction_result(
             if selection_decision is not None
             else peak_result.reason or ""
         ),
-        severities=peak_result.severities,
         prior_rt=(
             None
             if scoring_context_builder is None
             else scoring_context_builder.rt_prior
         ),
-        prior_source=(
-            ""
-            if scoring_context_builder is None
-            else scoring_context_builder.prior_source
-        ),
-        quality_penalty=quality_penalty,
         quality_flags=(
             selected_hypothesis.evidence.quality_flags
             if selected_hypothesis is not None
             else quality_flags
         ),
-        score_breakdown=peak_result.score_breakdown,
         selected_hypothesis=selected_hypothesis,
         selection_decision=selection_decision,
         acquisition_trace=acquisition_trace,

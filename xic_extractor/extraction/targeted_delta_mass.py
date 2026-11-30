@@ -107,7 +107,6 @@ def assess_targeted_delta_mass(
                     height=candidate.peak.intensity,
                     area=candidate.peak.area,
                     trace_quality="OK",
-                    shape_score=None,
                     source="targeted_xic_window",
                 )
             )

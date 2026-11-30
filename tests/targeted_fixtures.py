@@ -32,7 +32,6 @@ def candidate_ms2_evidence(
         strict_nl_scan_count=1 if status in {"OK", "WARN"} else 0,
         best_loss_ppm=best_loss_ppm,
         best_scan_rt=9.0 if best_loss_ppm is not None else None,
-        best_product_base_ratio=0.5 if best_loss_ppm is not None else None,
         alignment_source="region" if status != "NO_MS2" else "none",
     )
 
@@ -48,11 +47,9 @@ def selected_targeted_hypothesis(
     """A selected owner measurement for presentation and anchor fixtures."""
     return PeakHypothesis(
         hypothesis_id=f"{sample_name}|{target_label}|selected",
-        trace_group_id=f"{sample_name}|{target_label}|targeted",
         target_label=target_label,
         role=role,
         istd_pair=istd_pair,
-        analysis_mode="targeted",
         integration=integration,
         evidence=EvidenceVector(reason="selected spine"),
         audit=AuditTrail(),
@@ -114,8 +111,6 @@ def physical_peak_result(rt, intensity, *, preferred_rt: float) -> PeakDetection
     return PeakDetectionResult(
         status=population.status,
         selected_candidate=selected,
-        n_points=population.n_points,
-        max_smoothed=population.max_smoothed,
         n_prominent_peaks=population.n_prominent_peaks,
         candidates=population.candidates,
     )

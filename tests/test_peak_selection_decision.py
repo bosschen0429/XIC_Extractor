@@ -29,7 +29,6 @@ def test_selection_decision_projects_accepted_typed_semantics() -> None:
 
     decision = selection_decision_from_hypothesis(hypothesis)
 
-    assert decision.trace_group_id == "SampleA|Analyte|trace"
     assert decision.decision_class == "accepted"
     assert decision.projected_reason == "decision: accepted"
     assert decision.support_reasons == ("ms1_coherent", "candidate_aligned_ms2_nl")
@@ -108,8 +107,6 @@ def test_selection_decision_retains_no_ms2_policy() -> None:
                 peak_end=8.6,
             )
         ),
-        n_points=10,
-        max_smoothed=1200.0,
         n_prominent_peaks=1,
         reason="decision: review only, not counted",
     )
@@ -144,11 +141,9 @@ def _hypothesis(
 ) -> PeakHypothesis:
     return PeakHypothesis(
         hypothesis_id="SampleA|Analyte|selected",
-        trace_group_id="SampleA|Analyte|trace",
         target_label="Analyte",
         role="Analyte",
         istd_pair="ISTD",
-        analysis_mode="targeted",
         integration=IntegrationResult(
             rt_left_min=8.4,
             rt_apex_min=8.5,

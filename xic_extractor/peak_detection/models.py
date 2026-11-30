@@ -40,12 +40,9 @@ class PeakCandidate:
     prominence: float
     quality_flags: tuple[LocalMinimumQualityFlag, ...] = ()
     region_scan_count: int | None = None
-    region_duration_min: float | None = None
     region_edge_ratio: float | None = None
     region_trace_continuity: float | None = None
     proposal_sources: tuple[str, ...] = ()
-    source_apex_rank: int | None = None
-    merge_note: str = ""
     physical_segment: PhysicalSegment | None = None
 
 
@@ -53,8 +50,6 @@ class PeakCandidate:
 class PeakCandidatesResult:
     status: PeakStatus
     candidates: tuple[PeakCandidate, ...]
-    n_points: int
-    max_smoothed: float | None
     n_prominent_peaks: int
 
 
@@ -68,21 +63,15 @@ class PeakCandidateScore:
     concern_labels: tuple[str, ...] = ()
     cap_labels: tuple[str, ...] = ()
     prior_rt: float | None = None
-    quality_penalty: int = 0
-    severities: tuple[tuple[int, str], ...] = ()
 
 
 @dataclass(frozen=True)
 class PeakDetectionResult:
     status: PeakStatus
     selected_candidate: PeakCandidate | None
-    n_points: int
-    max_smoothed: float | None
     n_prominent_peaks: int
     candidates: tuple[PeakCandidate, ...] = ()
     reason: str | None = None
-    severities: tuple[tuple[int, str], ...] = ()
-    score_breakdown: tuple[tuple[str, str], ...] = ()
     candidate_scores: tuple[PeakCandidateScore, ...] = ()
     paired_istd_anchor_rt: float | None = None
 

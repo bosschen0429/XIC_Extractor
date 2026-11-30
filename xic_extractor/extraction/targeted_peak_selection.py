@@ -192,8 +192,6 @@ class TargetedCandidateAssessment:
             return PeakDetectionResult(
                 status="PEAK_NOT_FOUND",
                 selected_candidate=None,
-                n_points=self.candidates.n_points,
-                max_smoothed=self.candidates.max_smoothed,
                 n_prominent_peaks=0,
             )
         measurable = tuple(
@@ -252,8 +250,6 @@ class TargetedCandidateAssessment:
                 candidates=(),
                 n_prominent_peaks=0,
                 reason=physical_evaluation.reason,
-                severities=(),
-                score_breakdown=(),
                 candidate_scores=(),
             )
         elif candidate is not None:
@@ -530,11 +526,6 @@ def _discovery_method_products(
     assert loss is not None
     if seeds is None:
         seeds = prepare_targeted_method_seeds(window, [target])[loss]
-    base_by_scan = {
-        event.scan_number: event.scan.base_peak
-        for event in window.events
-        if event.scan is not None
-    }
     tolerance_da = mz_tolerance_da(target.mz, target.ppm_tol)
     seeds = resolve_discovery_scan_events(
         tuple(
@@ -549,8 +540,6 @@ def _discovery_method_products(
     return tuple(
         MS2ProductEvidence(
             scan=seed.scan,
-            product_base_ratio=seed.scan.product_intensity
-            / base_by_scan[seed.scan.scan_number],
             acquisition_source_id=seed.acquisition_source_id,
             precursor_inference_tolerance_da=inference_tolerance
             if seed.scan.precursor_mz_basis == "product_plus_neutral_loss"

@@ -63,12 +63,9 @@ def _result(*, nl: CandidateMS2Evidence | None = None) -> ExtractionResult:
     peak_result = PeakDetectionResult(
         status="OK",
         selected_candidate=candidate,
-        n_points=12,
-        max_smoothed=450.0,
         n_prominent_peaks=1,
         candidates=(candidate,),
         reason="concerns: local_sn (minor)",
-        severities=((1, "local_sn"),),
     )
     return ExtractionResult(
         peak_result=peak_result,
@@ -91,10 +88,7 @@ def _result(*, nl: CandidateMS2Evidence | None = None) -> ExtractionResult:
         role="Analyte",
         istd_pair="ISTD",
         reason="concerns: local_sn (minor)",
-        severities=((1, "local_sn"),),
         prior_rt=None,
-        prior_source="",
-        quality_penalty=1,
         quality_flags=("too_broad",),
         targeted_product_projection=TargetedProductProjection(
             product_state="detected_flagged",
@@ -236,8 +230,6 @@ def test_workbook_rows_preserve_no_peak_nd_projection() -> None:
         peak_result=PeakDetectionResult(
             status="PEAK_NOT_FOUND",
             selected_candidate=None,
-            n_points=4,
-            max_smoothed=0.0,
             n_prominent_peaks=0,
         ),
         target_label="WithNL",

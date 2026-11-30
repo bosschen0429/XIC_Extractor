@@ -408,7 +408,6 @@ def _candidate(
         prominence=900.0,
         quality_flags=quality_flags,
         region_scan_count=8,
-        region_duration_min=0.2,
         region_edge_ratio=0.8,
         region_trace_continuity=0.9,
         proposal_sources=proposal_sources,

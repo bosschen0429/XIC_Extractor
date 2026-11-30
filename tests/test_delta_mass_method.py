@@ -21,7 +21,6 @@ def feature(name, mz, height=100, rt=1):
         height,
         None,
         "OK",
-        None,
         "local_ms1_feature",
     )
 

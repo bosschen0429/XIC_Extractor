@@ -8,8 +8,6 @@ from xic_extractor.evidence.neutral_loss import CandidateMS2Evidence
 from xic_extractor.peak_detection import ms1_morphology
 from xic_extractor.peak_detection.models import PeakCandidate, PeakDetectionResult
 from xic_extractor.peak_detection.ms1_morphology import (
-    MS1_MORPHOLOGY_AREA_SOURCE,
-    MS1_MORPHOLOGY_TRACE_METHOD,
     gaussian15_positive_asls_residual_trace,
 )
 from xic_extractor.peak_detection.physical_peak_models import PreparedSignalResult
@@ -20,7 +18,6 @@ from xic_extractor.peak_detection.signal_quality import candidate_signal_quality
 
 class ScoringContextBuilder(Protocol):
     rt_prior: float
-    prior_source: str
 
     def __call__(self, candidate: PeakCandidate) -> ScoringContext: ...
 
@@ -48,11 +45,6 @@ def build_scoring_context(
         else (target.rt_min + target.rt_max) / 2
     )
     rt_prior_sigma: float | None = None
-    prior_source = (
-        "paired_istd"
-        if target.istd_pair and istd_rt_in_this_sample is not None
-        else "expected_rt"
-    )
     scoring_rt_min, scoring_rt_max = (
         (float(rt[0]), float(rt[-1])) if len(rt) else (0.0, 0.0)
     )
@@ -71,8 +63,6 @@ def build_scoring_context(
     )
     morphology_window_points = config.ms1_morphology_smoothing_window_points
     active_intensity_values = intensity_values
-    active_trace_source = "raw"
-    morphology_trace_method = ""
     morphology_trace_window_points: int | None = None
     if baseline_array is not None:
         try:
@@ -81,8 +71,6 @@ def build_scoring_context(
                 baseline_array,
                 window_points=morphology_window_points,
             )
-            active_trace_source = MS1_MORPHOLOGY_AREA_SOURCE
-            morphology_trace_method = MS1_MORPHOLOGY_TRACE_METHOD
             morphology_trace_window_points = morphology_window_points
         except TypeError, ValueError, FloatingPointError:
             active_intensity_values = intensity_values
@@ -145,14 +133,11 @@ def build_scoring_context(
             baseline_method=prepared.profile.baseline_method
             if prepared is not None
             else "",
-            active_trace_source=active_trace_source,
-            morphology_trace_method=morphology_trace_method,
             morphology_trace_window_points=morphology_trace_window_points,
         )
 
     context_builder = cast(ScoringContextBuilder, builder)
     context_builder.rt_prior = rt_prior
-    context_builder.prior_source = prior_source
     return context_builder
 
 

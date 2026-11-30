@@ -37,7 +37,7 @@ def test_generic_feature_and_cid_nl_routes_work_without_delta_mass_provider(
                     sample_stem=sample, feature_id="feature-1",
                     mz=mz, rt_apex_min=8.5,
                     rt_start_min=8.4, rt_end_min=8.6, height=height,
-                    area=height * 2, trace_quality="OK", shape_score=None,
+                    area=height * 2, trace_quality="OK",
                     source="test_feature_source",
                 )
                 for sample, mz, height in (

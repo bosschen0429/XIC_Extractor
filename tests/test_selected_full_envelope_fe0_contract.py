@@ -43,8 +43,6 @@ def test_targeted_area_column_and_reported_peak_area_use_ms1_morphology_area() -
         peak_result=PeakDetectionResult(
             status="OK",
             selected_candidate=None,
-            n_points=5,
-            max_smoothed=950.0,
             n_prominent_peaks=1,
         ),
         selected_hypothesis=_hypothesis(integration),
@@ -136,8 +134,6 @@ def test_missing_morphology_area_publishes_no_area_instead_of_raw_area() -> None
         peak_result=PeakDetectionResult(
             status="OK",
             selected_candidate=None,
-            n_points=5,
-            max_smoothed=950.0,
             n_prominent_peaks=1,
         ),
         selected_hypothesis=_hypothesis(integration),
@@ -154,11 +150,9 @@ def test_missing_morphology_area_publishes_no_area_instead_of_raw_area() -> None
 def _hypothesis(integration: IntegrationResult) -> PeakHypothesis:
     return PeakHypothesis(
         hypothesis_id="hypothesis-fe0",
-        trace_group_id="SampleA|Analyte|local_minimum",
         target_label="Analyte",
         role="Analyte",
         istd_pair="",
-        analysis_mode="targeted",
         integration=integration,
         evidence=EvidenceVector(),
         audit=AuditTrail(),
