@@ -21,18 +21,13 @@ from xic_extractor.peak_detection.models import (
     "sample_name,shift,scale,selected_index",
     [("SampleA_RNA", 0.0, 1.0, 0), ("SampleB_RNA", 0.2, 1.7, 1)],
 )
-@pytest.mark.parametrize("reuse_evaluation", [False, True])
-def test_handoff_preserves_the_selected_candidate_through_workbook(
-    tmp_path, monkeypatch, sample_name, shift, scale, selected_index, reuse_evaluation
+def test_completed_result_preserves_selected_candidate_through_workbook(
+    tmp_path, monkeypatch, sample_name, shift, scale, selected_index
 ) -> None:
     from xic_extractor.configuration.signal_processing_profile import (
         resolve_signal_processing_profile,
     )
-    from xic_extractor.extraction.result_assembly import build_extraction_result
-    from xic_extractor.peak_detection.physical_peak_candidate_adapter import (
-        answer_selected_physical_candidate,
-        physical_candidates_result,
-    )
+    from xic_extractor.ms2_scan_models import Ms2Window
     from xic_extractor.peak_detection.physical_peak_evaluation import (
         enumerate_physical_segment_universe,
         prepare_physical_signal,
@@ -51,38 +46,44 @@ def test_handoff_preserves_the_selected_candidate_through_workbook(
     universe = enumerate_physical_segment_universe(
         prepared, request_context_rt_start_min=7.0, request_context_rt_end_min=10.5
     )
-    candidates = physical_candidates_result(prepared, universe).candidates
-    assert len(candidates) == 2
-    candidates = tuple(
-        replace(candidate, proposal_sources=("physical_segment:unrelated_audit",))
-        for candidate in candidates
+    trace_group = targeted_extraction_trace_group(
+        config=config,
+        sample_name=sample_name,
+        target=target,
+        rt=rt,
+        intensity=intensity,
+        rt_min=7.0,
+        rt_max=10.5,
+        expected_rt_min=8.0 + shift,
     )
-    first, second = candidates
+    assessment = targeted_peak_selection.assess_targeted_candidate_population(
+        target=target,
+        config=config,
+        trace_group=trace_group,
+        prepared_result=prepared,
+        universe=universe,
+        selection_window=(7.0, 10.5),
+        preferred_rt=8.0 + shift,
+        strict_preferred_rt=False,
+        method_window=Ms2Window(sample_name, 7.0, 10.5, ()),
+    )
+    first, second = candidates = assessment.candidates.candidates
     selected = candidates[selected_index]
-    evaluations = None
-    if reuse_evaluation:
-        evaluation = answer_selected_physical_candidate(
-            prepared,
-            universe,
-            selected,
-            acquisition_rt_window=(7.0, 10.5),
-            selection_rt_window=(7.0, 10.5),
-        )
-        evaluations = {selected: evaluation}
+    evaluation = assessment.candidate_evaluations[selected]
 
-        def unexpected_question(*args, **kwargs):
-            pytest.fail("selection must reuse its completed candidate answer")
+    def unexpected_question(*args, **kwargs):
+        pytest.fail("selection must reuse its completed candidate answer")
 
-        monkeypatch.setattr(
-            "xic_extractor.peak_detection.physical_peak_candidate_adapter."
-            "mint_physical_peak_question",
-            unexpected_question,
-        )
-        monkeypatch.setattr(
-            "xic_extractor.peak_detection.physical_peak_candidate_adapter."
-            "answer_physical_peak_question",
-            unexpected_question,
-        )
+    monkeypatch.setattr(
+        "xic_extractor.peak_detection.physical_peak_candidate_adapter."
+        "mint_physical_peak_question",
+        unexpected_question,
+    )
+    monkeypatch.setattr(
+        "xic_extractor.peak_detection.physical_peak_candidate_adapter."
+        "answer_physical_peak_question",
+        unexpected_question,
+    )
     first_ms2 = replace(_ms2_evidence(), best_scan_rt=first.peak.rt)
     second_ms2 = replace(_ms2_evidence(), best_scan_rt=second.peak.rt)
     peak_result = PeakDetectionResult(
@@ -110,61 +111,29 @@ def test_handoff_preserves_the_selected_candidate_through_workbook(
             ),
         ),
     )
-    trace_group = targeted_extraction_trace_group(
-        config=config,
-        sample_name=sample_name,
-        target=target,
-        rt=rt,
-        intensity=intensity,
-        rt_min=7.0,
-        rt_max=10.5,
-        expected_rt_min=selected.peak.rt,
-    )
-    handoff = targeted_peak_selection.select_targeted_peak(
-        config=config,
-        peak_result=peak_result,
-        trace_group=trace_group,
-        candidate_ms2_evidence={first: first_ms2, second: second_ms2},
-        prepared_result=prepared,
-        universe=universe,
-        selection_rt_min=7.0,
-        selection_rt_max=10.5,
-        candidate_evaluations=evaluations,
-    )
-    if reuse_evaluation:
-        assert handoff.physical_evaluation == evaluation
-    assert handoff.selected_hypothesis is not None
-    assert handoff.selected_hypothesis.audit.selected is True
-    assert handoff.selected_hypothesis.trace_group_id == trace_group.trace_group_id
-    assert handoff.trace_group == trace_group
-    assert handoff.selection_decision is not None
+    result = replace(
+        assessment, candidate_ms2_evidence={first: first_ms2, second: second_ms2}
+    ).complete_result(peak_result, scoring_context_builder=None)
+    assert result.physical_evaluation == evaluation
+    assert result.selected_hypothesis is not None
+    assert result.selected_hypothesis.audit.selected is True
+    assert result.selected_hypothesis.trace_group_id == trace_group.trace_group_id
+    assert result.selection_decision is not None
     assert (
-        handoff.selection_decision.selected_candidate_id
-        == handoff.selected_hypothesis.hypothesis_id
+        result.selection_decision.selected_candidate_id
+        == result.selected_hypothesis.hypothesis_id
     )
-    assert handoff.candidate_ms2_evidence == (first_ms2, second_ms2)[selected_index]
-    assert handoff.selected_hypothesis.evidence.best_ms2_scan_rt_min == selected.peak.rt
-    assert handoff.selected_hypothesis.evidence.raw_score == (20, 120)[selected_index]
-    assert handoff.selected_hypothesis.evidence.reason == peak_result.reason
-    assert f"{selected.peak.rt:.5f}" in handoff.selected_hypothesis.hypothesis_id
-    assert handoff.selected_hypothesis.integration.rt_apex_min == pytest.approx(
+    assert result.candidate_ms2_evidence == (first_ms2, second_ms2)[selected_index]
+    assert result.selected_hypothesis.evidence.best_ms2_scan_rt_min == selected.peak.rt
+    assert result.selected_hypothesis.evidence.raw_score == (20, 120)[selected_index]
+    assert result.selected_hypothesis.evidence.reason == peak_result.reason
+    assert f"{selected.peak.rt:.5f}" in result.selected_hypothesis.hypothesis_id
+    assert result.selected_hypothesis.integration.rt_apex_min == pytest.approx(
         selected.peak.rt
     )
-    assert handoff.peak_result.peak == selected.peak
-    assert handoff.selected_hypothesis.integration.area_ms1_morphology == pytest.approx(
+    assert result.peak_result.peak == selected.peak
+    assert result.selected_hypothesis.integration.area_ms1_morphology == pytest.approx(
         selected.peak.area
-    )
-    result = build_extraction_result(
-        peak_result=handoff.peak_result,
-        candidate_ms2_evidence=handoff.candidate_ms2_evidence,
-        target=target,
-        candidate=selected,
-        scoring_context_builder=None,
-        selected_hypothesis=handoff.selected_hypothesis,
-        selection_decision=handoff.selection_decision,
-        physical_evaluation=handoff.physical_evaluation,
-        acquisition_trace=trace_group.primary_trace,
-        sample_name=sample_name,
     )
     assert result.reported_rt == pytest.approx(selected.peak.rt)
     assert result.reported_peak_area == pytest.approx(selected.peak.area)

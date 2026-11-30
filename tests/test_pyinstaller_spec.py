@@ -134,10 +134,6 @@ from xic_extractor.untargeted_execution.alignment import (
 from xic_extractor.untargeted_execution.input_planning import (
     is_supported_alignment_discovery,
 )
-from xic_extractor.extraction.targeted_peak_selection import (
-    TargetedPeakSelection,
-    select_targeted_peak,
-)
 from xic_extractor.configuration.execution_profile import load_execution_profile
 from xic_extractor.execution.partitions import PartitionPipelineScheduler
 from xic_extractor.execution.result_store import StreamedResultStore
@@ -178,8 +174,6 @@ public_objects = {
 module_files = {}
 installed_objects = {
     **public_objects,
-    "TargetedPeakSelection": TargetedPeakSelection,
-    "select_targeted_peak": select_targeted_peak,
     "complete_analysis": complete_analysis,
     "CompletedUntargetBatchWorkflowResult": CompletedUntargetBatchWorkflowResult,
     "load_execution_profile": load_execution_profile,

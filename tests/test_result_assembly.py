@@ -53,7 +53,6 @@ def test_extraction_result_reports_selected_integration_values() -> None:
         peak_result=peak_result,
         candidate_ms2_evidence=None,
         target=_target(),
-        candidate=peak_result.candidates[0],
         scoring_context_builder=None,
         selected_hypothesis=selected,
     )
@@ -132,7 +131,6 @@ def test_istd_rt_conflict_inside_target_window_stays_counted() -> None:
         peak_result=peak_result,
         candidate_ms2_evidence=ms2_evidence,
         target=target,
-        candidate=candidate,
         scoring_context_builder=None,
         selected_hypothesis=selected,
         cid_nl_relations=_method_relations(target, candidate),
@@ -557,7 +555,6 @@ def _result_with_targeted_projection_semantics(
             )
         ),
         target=target,
-        candidate=candidate,
         scoring_context_builder=None,
         selected_hypothesis=selected,
         physical_evaluation=physical_evaluation,
