@@ -15,9 +15,12 @@ string constant (a key table for ``getattr`` or a column list) outside its own
 declaration. Passing a value to the constructor is a write, not a read, and a
 local variable of the same name is not a read. Fields of a class handed whole
 to ``asdict``, ``astuple`` or ``fields`` count as read, as do the fields of the
-classes it nests. The class of that argument is resolved from annotations and
-loop sources in the enclosing function and from constants assigned a
-constructor call; an argument resolved no further keeps its class reported.
+classes it nests. The class of that argument is resolved by name within its
+module or function: parameter annotations, loop sources, the return annotation
+of a function whose result was assigned, and constants assigned a constructor
+call. This resolution is broad, so it exempts classes that are never
+serialized; it is meant to keep a serialized field from being reported, not to
+find every write-only one.
 
 Without ``--base`` the report is evidence for triage and never fails. With
 ``--base REF`` it fails when the tree (or, with ``--staged``, the index) has an
@@ -192,7 +195,9 @@ def _definitions(tree: ast.Module, path: str) -> Iterable[SymbolDefinition]:
                     _declares_fields(node)
                     and isinstance(member, ast.AnnAssign)
                     and isinstance(member.target, ast.Name)
-                    and "ClassVar" not in ast.unparse(member.annotation)
+                    and not ast.unparse(member.annotation).startswith(
+                        ("ClassVar", "InitVar")
+                    )
                 ):
                     yield SymbolDefinition(
                         kind="field",
@@ -235,8 +240,14 @@ def _serialized_classes(trees: Sequence[ast.Module]) -> frozenset[str]:
     """Classes handed whole to a dataclass serializer, and the classes they nest."""
     nested: dict[str, set[str]] = {}
     by_constant: dict[str, set[str]] = {}
+    returned: dict[str, set[str]] = {}
     for tree in trees:
         for node in ast.walk(tree):
+            if (
+                isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+                and node.returns is not None
+            ):
+                returned.setdefault(node.name, set()).update(_identifiers(node.returns))
             if isinstance(node, ast.ClassDef):
                 for member in node.body:
                     if isinstance(member, ast.AnnAssign) and isinstance(
@@ -274,6 +285,13 @@ def _serialized_classes(trees: Sequence[ast.Module]) -> frozenset[str]:
                     local.setdefault(node.target.id, set()).update(
                         _identifiers(node.iter)
                     )
+                elif isinstance(node, ast.Assign) and isinstance(node.value, ast.Call):
+                    for callee in _identifiers(node.value.func):
+                        for target in node.targets:
+                            if isinstance(target, ast.Name):
+                                local.setdefault(target.id, set()).update(
+                                    returned.get(callee, ())
+                                )
             for node in ast.walk(scope):
                 if (
                     isinstance(node, ast.Call)

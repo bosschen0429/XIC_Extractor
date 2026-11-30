@@ -198,15 +198,26 @@ def build(area, height, width, noise):
 
 def export(settings: Settings):
     return asdict(settings)
+
+@dataclass
+class Summary:
+    total: int
+
+def summarize() -> Summary:
+    return Summary(total=1)
+
+def page():
+    summary = summarize()
+    return asdict(summary)
 """
-_FIELD_VIEW = """from xic_extractor.models import build, export
+_FIELD_VIEW = """from xic_extractor.models import build, export, page
 
 COLUMNS = ('width',)
 
 def render(peak):
     match peak:
         case object(noise=noise):
-            return peak.area, noise, build, export
+            return peak.area, noise, build, export, page
 """
 _FIELD_TEST = """def test_height(peak):
     assert peak.height and peak.label == ''
