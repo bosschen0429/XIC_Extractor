@@ -1130,11 +1130,20 @@ def test_full_alignment_captures_competing_rows_and_single_batch_matrix(
     before_questions = tmp_path / "capture-before-questions"
     shutil.copytree(directory, before_questions)
     partition = load_snapshot(before_questions / "0.pickle.gz")
+    earlier = ("batch", "grouping", "initial_results")
     with monkeypatch.context() as patch:
         patch.setattr(
             FrozenBackfillPartition,
+            "__dataclass_fields__",
+            {
+                name: FrozenBackfillPartition.__dataclass_fields__[name]
+                for name in earlier
+            },
+        )
+        patch.setattr(
+            FrozenBackfillPartition,
             "__getstate__",
-            lambda frozen: [frozen.batch, frozen.grouping, frozen.initial_results],
+            lambda frozen: [getattr(frozen, name) for name in earlier],
         )
         save_snapshot(before_questions / "0.pickle.gz", partition)
     capsys.readouterr()
