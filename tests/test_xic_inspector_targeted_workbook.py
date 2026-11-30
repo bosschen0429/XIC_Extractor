@@ -240,25 +240,44 @@ def test_targeted_http_loads_saved_values_and_diagnostic_pair_without_writes(
     assert workbook.read_bytes() == before
 
 
-def test_targeted_curve_rejects_ambiguous_raw_before_acquisition(tmp_path, monkeypatch):
-    from xic_extractor.alignment_explanation.errors import ExplanationError
+@pytest.mark.parametrize("same_injection", [True, False])
+def test_targeted_curve_reads_the_copy_analysis_read(
+    tmp_path, monkeypatch, same_injection
+):
+    import os
 
-    raw_dir = tmp_path / "raw"
-    reads = install_targeted_raws(
-        monkeypatch, raw_dir, {"Sample A": 100, "Sample B": 300}
-    )
-    batch = raw_dir / "other-batch"
-    batch.mkdir()
-    (batch / "Sample A.RAW").write_bytes(b"different injection with the same stem")
-    from xic_extractor.acquisition.review_xics import acquire_review_xics
+    from tests.raw_header_fakes import install_fake_raw_headers
+    from xic_extractor.acquisition import review_xics
+    from xic_extractor.alignment_explanation.errors import ExplanationError
     from xic_extractor.configuration.mass_recalibration import MassRecalibration
     from xic_extractor.configuration.signal_processing_profile import (
         DEFAULT_SIGNAL_PROCESSING_PROFILE,
     )
 
-    with pytest.raises(ExplanationError, match="Sample A.*多個 RAW"):
-        tuple(
-            acquire_review_xics(
+    raw_dir = tmp_path / "raw"
+    reads = install_targeted_raws(
+        monkeypatch, raw_dir, {"Sample A": 100, "Sample B": 300}
+    )
+    install_fake_raw_headers(monkeypatch)
+    original = raw_dir / "Sample A.raw"
+    copy = raw_dir / "other-batch" / "Sample A.RAW"
+    copy.parent.mkdir()
+    copy.write_bytes(original.read_bytes())
+    stamp = original.stat().st_mtime
+    os.utime(copy, (stamp, stamp if same_injection else stamp + 600))
+    opened = []
+    fake = review_xics.open_raw
+    monkeypatch.setattr(
+        review_xics,
+        "open_raw",
+        lambda path, dll_dir, **kwargs: (
+            opened.append(path.resolve()) or fake(path, dll_dir, **kwargs)
+        ),
+    )
+
+    def acquire():
+        return tuple(
+            review_xics.acquire_review_xics(
                 raw_dir=raw_dir,
                 dll_dir=tmp_path,
                 sample_ids=("Sample B", "Sample A"),
@@ -268,7 +287,14 @@ def test_targeted_curve_rejects_ambiguous_raw_before_acquisition(tmp_path, monke
                 support_reference_rts={},
             )
         )
-    assert not reads
+
+    if same_injection:
+        assert {item.sample for item in acquire()} == {"Sample A", "Sample B"}
+        assert original.resolve() in opened and copy.resolve() not in opened
+    else:
+        with pytest.raises(ExplanationError, match="Sample A.*不同的進樣"):
+            acquire()
+        assert not reads
 
 
 def test_nd_support_uses_saved_istd_rt_through_http(tmp_path, monkeypatch):

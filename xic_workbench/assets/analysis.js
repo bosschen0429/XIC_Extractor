@@ -126,6 +126,7 @@ try {
   renderCidSuggestions();
   ui.setTheme(state.config.preferences.theme || "light");
   $("dll-dir").value = state.config.settings.dll_dir || "";
+  $("raw-dir").value ||= state.config.untargeted.raw_dir;
   applyThemeButton();
   renderReaderSetup(state.config.thermo_reader);
   renderSettings(state.config.settings);

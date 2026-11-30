@@ -39,18 +39,21 @@ export function createSampleMetadata({ request, inputs, jobBusy = () => false })
     revisions[read.page] === read.revisions[read.page] &&
     matching(read.page, read.paths);
 
-  function mirror(read) {
+  function mirror(read, confirmed) {
     const changed = [read.page];
     for (const other of pages) {
+      const same =
+        inputs(other).sequence_source === read.paths.sequence_source;
       if (
         other !== read.page &&
+        (confirmed || same) &&
         inputs(other).raw_dir === read.paths.raw_dir &&
         revisions[other] === read.revisions[other]
       ) {
         revisions[other] += 1;
         sets[other] = Object.freeze({
           ...sets[read.page],
-          summary: sets[other].summary,
+          summary: same ? sets[read.page].summary : sets[other].summary,
         });
         changed.push(other);
       }
@@ -69,7 +72,7 @@ export function createSampleMetadata({ request, inputs, jobBusy = () => false })
       source: result.summary?.annotation_source || "",
       summary: result.summary || null,
     });
-    publish(result.summary?.confirmed ? mirror(read) : [read.page], true);
+    publish(mirror(read, result.summary?.confirmed), true);
     return true;
   }
 

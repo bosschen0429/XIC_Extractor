@@ -3651,6 +3651,7 @@ def test_targeted_row_xic_without_raw_asks_once_and_opens_when_the_folder_is_set
     page.set_viewport_size({"width": 1280, "height": 480})
     workbook = write_rare_detection_workbook(tmp_path / "rare.xlsx")
     _open_results(page)
+    page.locator("#raw-dir").evaluate("input => { input.value = ''; }")
     page.locator("#source").fill(str(workbook))
     page.locator("#open-form button[type=submit]").click()
     page.locator("#targeted-overview td button", has_text="Analyte").click()
@@ -3676,6 +3677,30 @@ def test_targeted_row_xic_without_raw_asks_once_and_opens_when_the_folder_is_set
     review = _wait_for_curve_report(page)
     expect(review.locator(".tx-chart-title")).to_have_text(["Analyte", "ISTD"])
     expect(page.locator("#xic-sample")).to_have_value("S5")
+
+
+def test_targeted_row_xic_reads_the_raw_folder_set_up_for_analysis(
+    workbench, tmp_path, monkeypatch
+):
+    from tests.xic_inspector_targeted_workbook_fixtures import (
+        install_targeted_raws,
+        write_rare_detection_workbook,
+    )
+
+    install_targeted_raws(monkeypatch, tmp_path / "raw", {"S5": 1000}, pair_scale=1000)
+    (tmp_path / "dll").mkdir()
+    page = workbench
+    workbook = write_rare_detection_workbook(tmp_path / "rare.xlsx")
+    _open_results(page)
+    expect(page.locator("#raw-dir")).to_have_value(str(tmp_path / "raw"))
+    page.locator("#source").fill(str(workbook))
+    page.locator("#open-form button[type=submit]").click()
+    page.locator("#targeted-overview td button", has_text="Analyte").click()
+    page.locator("#recorded-review").get_by_role(
+        "button", name="看 S5 的 Analyte XIC", exact=True
+    ).click()
+    review = _wait_for_curve_report(page)
+    expect(review.locator(".tx-chart-title")).to_have_text(["Analyte", "ISTD"])
 
 
 def test_read_first_opens_on_minority_rows_and_clearing_lists_all(workbench, tmp_path):
@@ -4010,16 +4035,21 @@ def test_untargeted_istd_shared_upload_and_persistence(
 
 
 def test_raw_folder_typed_for_targeted_opens_untargeted_on_it(
-    workbench, config_dir, tmp_path
+    workbench, config_dir, tmp_path, monkeypatch
 ):
     page = workbench
+    install_fake_raw_headers(monkeypatch)
     batch = tmp_path / "shared-batch"
-    batch.mkdir()
+    _placeholder_batch(batch, ("S1", "S2", "QC_1"))
     _view(page, "targeted")
     page.locator("#t-data_dir").fill(str(batch))
     page.locator("#t-data_dir").press("Tab")
+    expect(page.locator("#t-role-summary")).to_have_text(
+        "Sample 2 · QC 1", timeout=BACKGROUND_JOB_TIMEOUT_MS
+    )
     _view(page, "untargeted")
     expect(page.locator("#u-raw_dir")).to_have_value(str(batch))
+    expect(page.locator("#role-summary")).to_contain_text("Sample 2 · QC 1")
     page.locator("#untargeted-save").click()
     expect(page.locator("#toasts")).to_contain_text("批次設定已保存")
     workspace = json.loads((config_dir / "workspace.json").read_text(encoding="utf-8"))

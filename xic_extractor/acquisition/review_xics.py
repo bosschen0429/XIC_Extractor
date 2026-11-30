@@ -6,7 +6,7 @@ selection and presentation; this adapter owns RAW lifetime and recalibration.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Generator, Mapping
+from collections.abc import Callable, Generator, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -31,6 +31,7 @@ from xic_extractor.processing_identity import (
 )
 from xic_extractor.raw_mass_recalibration import PreparedRawMassRecalibration
 from xic_extractor.raw_reader import open_raw
+from xic_extractor.raw_sequence import read_analysis_set
 from xic_extractor.raw_source_binding import (
     THERMO_RAW_ACQUISITION_FORMAT,
     THERMO_RAW_OBSERVATION_NAMESPACE,
@@ -41,6 +42,38 @@ from xic_extractor.xic_models import XICTrace
 
 class ReviewAcquisitionCancelled(Exception):
     """The caller cancelled on-demand XIC acquisition."""
+
+
+def review_raw_paths(
+    raw_dir: Path, dll_dir: Path, raw_stems: Iterable[str]
+) -> dict[str, Path]:
+    """The RAW analysis read for each stem: copies of one injection are one RAW."""
+    try:
+        paths_by_name = raws_by_name(discover_raw_files(raw_dir))
+    except ValueError as exc:
+        raise RawFolderError(str(exc)) from exc
+    selected = {}
+    for stem in raw_stems:
+        matches = paths_by_name.get(stem.casefold(), [])
+        if not matches:
+            raise RawFolderError(
+                f"找不到所選樣本的 RAW：{stem}（搜尋根目錄：{raw_dir}）"
+            )
+        if len(matches) > 1:
+            try:
+                entries = read_analysis_set(
+                    raw_dir, dll_dir, analysis=None, raw_paths=matches
+                ).entries
+            except ValueError as exc:
+                raise RawFolderError(str(exc)) from exc
+            if len(entries) > 1:
+                raise RawFolderError(
+                    f"樣本 {stem} 對應多次不同的進樣，請選擇唯一對應的資料夾："
+                    + "、".join(str(path) for path in matches)
+                )
+            matches = [entries[0].raw_path]
+        selected[stem] = matches[0]
+    return selected
 
 
 @dataclass(frozen=True, slots=True)
@@ -86,23 +119,7 @@ def acquire_review_xics(
     for sample in sample_ids:
         if Path(sample).name != sample or sample in {".", ".."}:
             raise ExplanationError("工作簿樣本名稱不可含路徑。")
-    try:
-        paths_by_name = raws_by_name(discover_raw_files(raw_dir))
-    except ValueError as exc:
-        raise RawFolderError(str(exc)) from exc
-    selected_paths = {}
-    for sample in sample_ids:
-        matches = paths_by_name.get(sample.casefold(), [])
-        if not matches:
-            raise RawFolderError(
-                f"找不到所選樣本的 RAW：{sample}（搜尋根目錄：{raw_dir}）"
-            )
-        if len(matches) > 1:
-            raise RawFolderError(
-                f"樣本 {sample} 對應多個 RAW，請選擇唯一對應的資料夾："
-                + "、".join(str(path) for path in matches)
-            )
-        selected_paths[sample] = matches[0]
+    selected_paths = review_raw_paths(raw_dir, dll_dir, sample_ids)
 
     for index, sample in enumerate(sample_ids):
         check_cancel()

@@ -61,7 +61,7 @@ ISTD 清單直接用 Targeted 的[目標清單](targeted.md#目標清單)檔案�
 
 ![Untargeted 工作區：資料與輸出、分析方法、樣本角色與 ISTD，右側開始按鈕](assets/untargeted-workspace.png)
 
-1. 頂端選 **Untargeted**（<kbd>Ctrl</kbd> <kbd>2</kbd>），在 **資料與輸出** 選 **RAW 資料夾**。這個欄位和 Targeted 共用，任一邊改了另一邊跟著改。
+1. 頂端選 **Untargeted**（<kbd>Ctrl</kbd> <kbd>2</kbd>），在 **資料與輸出** 選 **RAW 資料夾**。這個欄位和 Targeted 共用，任一邊改了另一邊跟著改；一邊讀過的樣本，另一邊不用再讀。
 2. **分析方法**：從 **方法** 選一個。
 3. **樣本角色**：選好 RAW 資料夾後自動列出樣本。有上機資訊時，表上的角色、組別與排除會帶入；沒有時依 RAW 標頭與檔名推定角色。要修正，按 **調整**。
    - 只有未排除的 `Sample` 與 `QC` 進入分析。`Blank`、`STD`、`Other` 與已排除的樣本不參與對齊，系統也不會用 Blank 自動扣背景。

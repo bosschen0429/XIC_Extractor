@@ -65,10 +65,6 @@ function summaryNotes(summary) {
       notes.push(`${names}：檔名是 ${file}，描述寫 ${text}`);
     }
   }
-  if (summary.same_name_raw)
-    notes.push(
-      `${summary.same_name_raw} 個樣本在不同子資料夾各有一份 RAW，檢閱看 XIC 時要改選只含一份的資料夾`,
-    );
   if (summary.unreadable_raw?.length)
     notes.push(
       `讀不到檔頭（分析前會停止）：${summary.unreadable_raw.join("、")}`,

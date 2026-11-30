@@ -316,6 +316,25 @@ def test_empty_cell_reads_the_group_position_and_leaves_results_unchanged(
     assert [path.read_bytes() for path in (review, matrix)] == originals
 
 
+def test_raw_read_finds_a_raw_kept_in_a_subfolder(tmp_path, monkeypatch):
+    review, _ = _group_with_missing_apex_review(tmp_path)
+    curves = read_review_curves(review, feature_id="G1")
+    (tmp_path / "batch-2").mkdir()
+    (tmp_path / "S2.raw").rename(tmp_path / "batch-2" / "S2.raw")
+    opened = []
+    _install_distinct_curve_raws(monkeypatch, opened)
+    bundle, _ = review_curve_bundle(
+        review,
+        curves,
+        key="G1",
+        sample_ids=("S1", "S2"),
+        raw_dir=tmp_path,
+        dll_dir=tmp_path,
+    )
+    assert sorted(opened) == ["S1.raw", "S2.raw"]
+    assert {t.sample_label for t in bundle.transitions[0].traces} == {"S1", "S2"}
+
+
 def test_raw_read_leaves_out_a_sample_without_signal(tmp_path, monkeypatch):
     review, _ = _group_with_missing_apex_review(tmp_path)
     curves = read_review_curves(review, feature_id="G1")
