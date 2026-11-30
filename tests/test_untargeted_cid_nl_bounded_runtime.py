@@ -1668,7 +1668,6 @@ def test_process_backend_reuses_one_shared_pool_and_closes_once(
             self.shared_objects = kwargs["shared_objects"]
             self.stopped = False
             self.first_error = None
-            self.transport_metrics = None
             self.exit_calls = 0
             created.append(self)
 

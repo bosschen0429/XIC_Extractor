@@ -7,7 +7,6 @@ input order. Callers size them from the run's ExecutionProfile.
 
 from __future__ import annotations
 
-import os
 import threading
 from collections.abc import (
     Callable,
@@ -42,17 +41,8 @@ _PROCESS_SHARED_OBJECTS: tuple[object, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
-class WorkerTransportMetrics:
-    shared_bootstrap_bytes: int
-    task_request_bytes: int
-    task_response_bytes: int
-    worker_pids: tuple[int, ...]
-
-
-@dataclass(frozen=True, slots=True)
 class _OwnerProcessResult:
     payload: bytes
-    worker_pid: int
 
 
 def _initialize_owner_worker(
@@ -82,7 +72,6 @@ def _execute_owner_task(
     result = worker_fn(request)
     return _OwnerProcessResult(
         payload=owner_pickle_dumps(result, _PROCESS_SHARED_OBJECTS),
-        worker_pid=os.getpid(),
     )
 
 
@@ -132,15 +121,10 @@ class WorkerAdmissionPool:
         self._executor: ThreadPoolExecutor | ProcessPoolExecutor | None = None
         self._bootstrap_segment: shared_memory.SharedMemory | None = None
         self._executor_lock = threading.Lock()
-        self._metrics_lock = threading.Lock()
         self._stopped = threading.Event()
         self._stop_lock = threading.Lock()
         self._first_error: Exception | None = None
         self._closed = False
-        self._shared_bootstrap_bytes: int | None = None
-        self._task_request_bytes = 0
-        self._task_response_bytes = 0
-        self._worker_pids: set[int] = set()
 
     @property
     def max_workers(self) -> int:
@@ -153,20 +137,6 @@ class WorkerAdmissionPool:
     @property
     def initializer(self) -> Callable[[], None] | None:
         return self._initializer
-
-    @property
-    def transport_metrics(self) -> WorkerTransportMetrics | None:
-        """Return measured owner transport bytes for shared process execution."""
-
-        with self._metrics_lock:
-            if self._shared_bootstrap_bytes is None:
-                return None
-            return WorkerTransportMetrics(
-                shared_bootstrap_bytes=self._shared_bootstrap_bytes,
-                task_request_bytes=self._task_request_bytes,
-                task_response_bytes=self._task_response_bytes,
-                worker_pids=tuple(sorted(self._worker_pids)),
-            )
 
     def set_initializer(self, initializer: Callable[[], None]) -> None:
         with self._executor_lock:
@@ -206,10 +176,6 @@ class WorkerAdmissionPool:
                 effective_workers = self._max_workers
                 if self._shared_objects:
                     bootstrap = owner_pickle_dumps(self._shared_objects, ())
-                    with self._metrics_lock:
-                        self._shared_bootstrap_bytes = (
-                            len(bootstrap) * effective_workers
-                        )
                     segment = shared_memory.SharedMemory(
                         create=True, size=max(1, len(bootstrap))
                     )
@@ -300,8 +266,6 @@ class WorkerAdmissionPool:
                 arg = task_arg_fn(item) if task_arg_fn is not None else item
                 if self._backend == "process" and self._shared_objects:
                     request_payload = owner_pickle_dumps(arg, self._shared_objects)
-                    with self._metrics_lock:
-                        self._task_request_bytes += len(request_payload)
                     submitted = cast(
                         Future[object],
                         executor.submit(
@@ -332,9 +296,6 @@ class WorkerAdmissionPool:
                                 raise TypeError(
                                     "shared process worker returned an invalid envelope"
                                 )
-                            with self._metrics_lock:
-                                self._task_response_bytes += len(raw_result.payload)
-                                self._worker_pids.add(raw_result.worker_pid)
                             raw_result = owner_pickle_loads(
                                 raw_result.payload, self._shared_objects
                             )
@@ -385,12 +346,6 @@ class ProcessJobExecutionReport:
     observed_results: tuple[Any, ...]
     completed_results: tuple[Any, ...]
     first_failure: Any | None
-    submitted_job_ordinals: tuple[int, ...]
-    completed_job_ordinals: tuple[int, ...]
-    failed_job_ordinals: tuple[int, ...]
-    cancelled_job_ordinals: tuple[int, ...]
-    in_flight_job_ordinals: tuple[int, ...]
-    unsubmitted_job_ordinals: tuple[int, ...]
     cancellation_requested: bool = False
 
 
@@ -415,11 +370,9 @@ def execute_process_jobs(
     if max_workers < 1:
         raise ValueError("max_workers must be >= 1")
     if not pending_jobs:
-        return ProcessJobExecutionReport((), (), None, (), (), (), (), (), ())
+        return ProcessJobExecutionReport((), (), None)
     if should_cancel is not None and should_cancel():
-        return ProcessJobExecutionReport(
-            (), (), None, (), (), (), (), (), tuple(range(len(pending_jobs))), True
-        )
+        return ProcessJobExecutionReport((), (), None, cancellation_requested=True)
 
     worker_count = min(max_workers, len(pending_jobs))
     factory = executor_factory or ProcessPoolExecutor
@@ -429,9 +382,7 @@ def execute_process_jobs(
     )
     future_to_ordinal: dict[Any, int] = {}
     results_by_ordinal: dict[int, Any] = {}
-    submitted_ordinals: set[int] = set()
     completed_ordinals: set[int] = set()
-    failed_ordinals: set[int] = set()
     first_failure: Any | None = None
     next_job_ordinal = 0
     cancellation_requested = False
@@ -446,7 +397,6 @@ def execute_process_jobs(
         nonlocal first_failure
         results_by_ordinal[ordinal] = result
         if is_terminal_failure(result):
-            failed_ordinals.add(ordinal)
             if first_failure is None:
                 first_failure = result
         else:
@@ -485,17 +435,14 @@ def execute_process_jobs(
                 _record_result(ordinal, error_factory(job, exc))
                 return
             future_to_ordinal[future] = ordinal
-            submitted_ordinals.add(ordinal)
 
-    cancelled_ordinals: set[int] = set()
     in_flight_ordinals: set[int] = set()
     try:
         _submit_until_capacity()
         while future_to_ordinal and first_failure is None:
             if _observe_cancellation():
-                for future, ordinal in tuple(future_to_ordinal.items()):
+                for future in tuple(future_to_ordinal):
                     if future.cancel():
-                        cancelled_ordinals.add(ordinal)
                         del future_to_ordinal[future]
                 if not future_to_ordinal:
                     break
@@ -509,7 +456,6 @@ def execute_process_jobs(
             for future in sorted(done, key=future_to_ordinal.__getitem__):
                 ordinal = future_to_ordinal.pop(future)
                 if future.cancelled():
-                    cancelled_ordinals.add(ordinal)
                     continue
                 _record_finished_future(future, ordinal)
             if first_failure is None:
@@ -518,8 +464,8 @@ def execute_process_jobs(
         if first_failure is not None:
             for future, ordinal in future_to_ordinal.items():
                 if future.cancel():
-                    cancelled_ordinals.add(ordinal)
-                elif future.done():
+                    continue
+                if future.done():
                     _record_finished_future(future, ordinal)
                 else:
                     in_flight_ordinals.add(ordinal)
@@ -548,12 +494,6 @@ def execute_process_jobs(
         observed_results=ordered_observed,
         completed_results=ordered_completed,
         first_failure=first_failure,
-        submitted_job_ordinals=tuple(sorted(submitted_ordinals)),
-        completed_job_ordinals=tuple(sorted(completed_ordinals)),
-        failed_job_ordinals=tuple(sorted(failed_ordinals)),
-        cancelled_job_ordinals=tuple(sorted(cancelled_ordinals)),
-        in_flight_job_ordinals=tuple(sorted(in_flight_ordinals)),
-        unsubmitted_job_ordinals=tuple(range(next_job_ordinal, len(pending_jobs))),
         cancellation_requested=cancellation_requested,
     )
 
