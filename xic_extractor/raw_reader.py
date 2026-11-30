@@ -182,15 +182,19 @@ class RawFileHandle:
         raw = self._raw_file
         anchors: list[float] = []
         polarities: set[str] = set()
+        ms1_scans: list[int] = []
         for scan in range(
             raw.RunHeaderEx.FirstSpectrum, raw.RunHeaderEx.LastSpectrum + 1
         ):
             scan_filter = raw.GetFilterForScanNumber(scan)
             polarity = str(scan_filter.Polarity)
             polarities.add(polarity)
+            is_ms1 = scan_filter.MSOrder == self._thermo.ms1_order
+            if is_ms1:
+                ms1_scans.append(scan)
             if (
                 polarity != "Positive"
-                or scan_filter.MSOrder != self._thermo.ms1_order
+                or not is_ms1
                 or lm_index is None
                 or found_index is None
             ):
@@ -202,6 +206,8 @@ class RawFileHandle:
             found = _finite_float_or_none(values[found_index])
             if lm is not None and found is not None and found > 0:
                 anchors.append(lm)
+        if self._ms1_scans is None:
+            self._ms1_scans = frozenset(ms1_scans)
         return resolve_mass_restoration(
             result,
             polarities,
@@ -526,10 +532,12 @@ class RawFileHandle:
                             "ms2 isolation width",
                         }
                     }
-                precursor_mz = _extract_precursor_mz(filter_obj)
+                reaction = _first_reaction(filter_obj)
+                precursor_mz = _extract_precursor_mz(filter_obj, reaction)
                 precursor_metadata = _read_precursor_metadata(
                     self._raw_file,
                     filter_obj,
+                    reaction,
                     scan_number,
                     self._precursor_trailer_indices,
                 )
@@ -572,7 +580,18 @@ class RawFileHandle:
                 )
 
     def ms1_scan_numbers(self) -> tuple[int, ...]:
-        """This RAW's MS1 scans, read from every scan filter once per handle."""
+        """This RAW's MS1 scans, read from every scan filter once per handle.
+
+        A restoration not yet prepared reads the same filters, so it runs first
+        and records them.
+        """
+        if (
+            self._ms1_scans is None
+            and self._mass_recalibration_result is None
+            and self._mass_recalibration
+            not in (MassRecalibration.NONE, MassRecalibration.EASY_IC_PROBE)
+        ):
+            self._mass_recalibration_result = self._prepare_mass_restoration()
         if self._ms1_scans is None:
             raw = self._raw_file
             self._ms1_scans = frozenset(
@@ -957,11 +976,21 @@ def _load_thermo_api(import_module_func: Callable[[str], Any]) -> _ThermoApi:
     )
 
 
-def _extract_precursor_mz(filter_obj: Any) -> float:
+def _first_reaction(filter_obj: Any) -> Any:
+    """The filter's first reaction from ``GetReaction``, or None."""
     get_reaction = getattr(filter_obj, "GetReaction", None)
-    if callable(get_reaction):
+    if not callable(get_reaction):
+        return None
+    try:
+        return get_reaction(0)
+    except AttributeError, IndexError, TypeError, ValueError:
+        return None
+
+
+def _extract_precursor_mz(filter_obj: Any, reaction: Any) -> float:
+    if reaction is not None:
         try:
-            precursor = _positive_float_or_none(get_reaction(0).PrecursorMass)
+            precursor = _positive_float_or_none(reaction.PrecursorMass)
         except AttributeError, IndexError, TypeError, ValueError:
             precursor = None
         if precursor is not None:
@@ -981,6 +1010,7 @@ def _extract_precursor_mz(filter_obj: Any) -> float:
 def _read_precursor_metadata(
     raw: Any,
     filter_obj: Any,
+    reaction: Any,
     scan_number: int,
     trailer_indices: dict[str, int],
 ) -> Ms2PrecursorMetadata:
@@ -992,13 +1022,6 @@ def _read_precursor_metadata(
         for key, index in trailer_indices.items()
         if index < len(trailer_values)
     }
-    get_reaction = getattr(filter_obj, "GetReaction", None)
-    reaction = None
-    if callable(get_reaction):
-        try:
-            reaction = get_reaction(0)
-        except AttributeError, IndexError, TypeError, ValueError:
-            pass
     if reaction is None:
         reactions = getattr(getattr(filter_obj, "Filter", None), "Reactions", ())
         reaction = reactions[0] if reactions else None
