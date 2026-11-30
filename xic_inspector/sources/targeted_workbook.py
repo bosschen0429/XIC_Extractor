@@ -450,7 +450,7 @@ class TargetedWorkbookSource:
                     "title": item.identifier,
                     "precursor_mz": item.details["target"]["m/z"],
                     "rt_apex_min": None,
-                    "badge_label": "需先看" if item.is_attention else "已記錄",
+                    "badge": "check_first" if item.is_attention else "recorded",
                     "stratum": item.stratum,
                     "review_summary": item.details["review_summary"],
                     "details": item.details,

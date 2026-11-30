@@ -94,7 +94,7 @@ class DeltaMassReviewSource:
                     "kind": "candidate",
                     "stratum": "rest",
                     "title": candidate.sample_stem,
-                    "badge_label": "Delta Mass 候選",
+                    "badge": "delta_mass",
                     "method_label": candidate.method_label,
                     "reason_label": candidate.candidate_id,
                     "precursor_mz": candidate.base_mz,

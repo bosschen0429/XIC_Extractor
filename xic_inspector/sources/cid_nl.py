@@ -287,7 +287,6 @@ def _support_origin(observation_refs, cell):
     kind = kind if kind in ("backfilled", "detected") else "unavailable"
     return {
         "kind": kind,
-        "label": presentation.support_origin_label(kind),
         "observation_refs": observation_refs,
     }
 

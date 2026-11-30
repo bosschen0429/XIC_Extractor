@@ -30,10 +30,6 @@ const scientific = (value) => {
   const power = Number(exponent);
   return `${mantissa}E${power < 0 ? "-" : "+"}${String(Math.abs(power)).padStart(2, "0")}`;
 };
-const badgeTone = {
-  需留意: "warn",
-  診斷曲線: "accent",
-};
 let statusOwner = "review";
 function status(message, kind = "", owner = "review", detail = "") {
   statusOwner = owner;
@@ -671,9 +667,9 @@ function renderPage(page) {
     if (targeted) bottom.append(node("span", `${item.review_summary.scope_sample_count} 樣本`));
     else bottom.append(meter(item.numeric_count, page.samples.length, "有值樣本"));
     const label = targeted
-      ? item.badge_label && item.badge_label !== "已記錄" && !state.filters.attention_only ? item.badge_label : ""
+      ? item.badge === "check_first" && !state.filters.attention_only ? window.XicInspector.badges.check_first : ""
       : item.unresolved_count ? `${item.unresolved_count} 多峰留空` : "";
-    if (label) bottom.append(node("span", label, targeted ? `chip ${badgeTone[label] || "warn"}` : "chip"));
+    if (label) bottom.append(node("span", label, targeted ? "chip warn" : "chip"));
     button.append(top);
     if (nearest) {
       button.append(node("span", `Δ ${ppm(item.mz_distance, page.nearest_mz)} ppm`, "item-distance"));

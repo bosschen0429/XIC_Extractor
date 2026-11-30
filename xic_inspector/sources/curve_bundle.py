@@ -794,7 +794,7 @@ class CurveBundleSource:
                         if transition.quality_flags.get("new_diagnostic_extraction")
                         else transition.key
                     ),
-                    "badge_label": "診斷曲線",
+                    "badge": "diagnostic",
                     "method_label": "curve bundle",
                     "reason_label": (
                         "依樣本名稱新讀取的診斷 XIC；未驗證是否為原分析檔，"

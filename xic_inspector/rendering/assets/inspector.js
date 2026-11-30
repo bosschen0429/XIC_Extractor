@@ -3,6 +3,8 @@
   const mounted = new WeakMap();
   const display = {signal: 'smoothed'};
   const displayViews = new Set();
+  const badges = Object.freeze({attention: '需留意', check_first: '需先看', excluded: '已排除', recorded: '已記錄', diagnostic: '診斷曲線', delta_mass: 'Delta Mass 候選'});
+  const originLabels = Object.freeze({detected: 'detect', backfilled: 'backfill', unavailable: '來源未記錄'});
   const signalSwitchMarkup = `<div class="signal-switch" role="group" aria-label="曲線訊號（套用所有項目）" title="套用到所有項目與檢視" hidden><div class="axis-switch"><button type="button" data-signal="raw">原始</button><button type="button" data-signal="smoothed">平滑</button></div></div>`;
   const detailMarkup = `
 <main class="panel detail-panel" id="detail-panel"><div id="workspace-content"></div></main>
@@ -426,7 +428,7 @@
   const itemName=item=>`項目 ${String(items.indexOf(item)+1).padStart(2,'0')}`;
   const itemTitle=item=>item.title||'已記錄的結果';
   const breakable=text=>esc(text).replace(/([|_\/])/g,'$1<wbr>');
-  const badge=item=>item.badge_label||({attention:'需留意',excluded:'已排除',rest:'已記錄'}[item.stratum]||'既有結果');
+  const badge=item=>badges[item.badge]||'';
   const state={id:items[0]?.id,sample:null,candidate:'',capture:'',visible:new Set(samples.map(s=>s.id)),bounds:true,evidence:'',evidenceContext:''};
   const curveUi={model:null,query:'',sort:'order',collapsed:new Set(),pinned:null,hover:null,observer:null};
   cleanups.push(()=>curveUi.observer?.disconnect());
@@ -438,7 +440,7 @@
     return ids.map((id,index)=>({id,index,witness:rows.find(w=>candidateId(w)===id)}));
   }
   function originLabel(origin){
-    return origin?.label||({detected:'detect',backfilled:'backfill',unavailable:'來源未記錄'}[origin?.kind]||'來源未記錄');
+    return originLabels[originClass(origin)];
   }
   function originClass(origin){return ['detected','backfilled'].includes(origin?.kind)?origin.kind:'unavailable';}
   function curveOrigin(item,sampleId){return itemRows(item).find(row=>row.sample_id===sampleId)?.support_origin||{kind:'unavailable'};}
@@ -460,7 +462,7 @@
   const curveColor=(item,sid)=>emptySample(item,sid)?'var(--curve-empty)':color(sid);
   function countParts(item){
     const c=item.group_counts;if(!c)return [];
-    return [[`${itemRows(item).length} 個樣本`,null],[`${c.detect} detect`,['',2]],[`${c.backfill} backfill`,['6 4',2]],[`${c.empty} 空值`,['',1,'var(--curve-empty)']],...(c.unrecorded?[[`${c.unrecorded} 來源未記錄`,['1 5',2]]]:[]),...(c.missing?[[`${c.missing} 無單一結果`,null]]:[])];
+    return [[`${itemRows(item).length} 個樣本`,null],[`${c.detect} ${originLabels.detected}`,['',2]],[`${c.backfill} ${originLabels.backfilled}`,['6 4',2]],[`${c.empty} 空值`,['',1,'var(--curve-empty)']],...(c.unrecorded?[[`${c.unrecorded} ${originLabels.unavailable}`,['1 5',2]]]:[]),...(c.missing?[[`${c.missing} 無單一結果`,null]]:[])];
   }
   const swatch=(dash,width=2,stroke='currentColor')=>`<svg class="origin-swatch" viewBox="0 0 22 8" aria-hidden="true"><line x1="0" x2="22" y1="4" y2="4" stroke="${stroke}" stroke-width="${width}" stroke-dasharray="${dash}"/></svg>`;
   function curveLegend(item){
@@ -471,10 +473,10 @@
     const label=(count,text)=>c?`${count} ${text}`:text;
     const parts=[];
     if(c)parts.push(key(`${itemRows(item).length} 個樣本`));
-    if(c||kinds.has('detected'))parts.push(key(label(c?.detect,'detect'),{point:dot('detected'),dash:''}));
-    if(c||kinds.has('backfilled'))parts.push(key(label(c?.backfill,'backfill'),{point:dot('backfilled'),dash:'6 4'}));
+    if(c||kinds.has('detected'))parts.push(key(label(c?.detect,originLabels.detected),{point:dot('detected'),dash:''}));
+    if(c||kinds.has('backfilled'))parts.push(key(label(c?.backfill,originLabels.backfilled),{point:dot('backfilled'),dash:'6 4'}));
     if(c)parts.push(key(`${c.empty} 空值`,{dash:'',width:1,stroke:'var(--curve-empty)'}));
-    if(c?.unrecorded||kinds.has('unavailable'))parts.push(key(label(c?.unrecorded,'來源未記錄'),{point:dot('unavailable'),dash:'1 5'}));
+    if(c?.unrecorded||kinds.has('unavailable'))parts.push(key(label(c?.unrecorded,originLabels.unavailable),{point:dot('unavailable'),dash:'1 5'}));
     if(c?.missing)parts.push(key(`${c.missing} 無單一結果`));
     const others=track?nearbyRows(item):0;
     if(others)parts.push(key(`同 m/z 其他 ${others} 列`,{point:'<circle cx="5" cy="5" r="2.6" fill="var(--subtle)" opacity=".45"/>'}));
@@ -1149,7 +1151,7 @@
   function trajectoryKey(item){
     const m=item.same_mz,kinds=new Set(trajectoryPoints(item).filter(p=>p.feature_id===m.row).map(p=>originClass(curveOrigin(item,p.sample_key))));
     const glyph=(r,attrs)=>`<svg class="trajectory-glyph" viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="${r}" ${attrs}/></svg>`;
-    const parts=[['detected','detect'],['backfilled','backfill'],['unavailable','來源未記錄']].filter(([kind])=>kinds.has(kind)).map(([kind,label])=>`<span>${glyph(4,trajectoryMark(kind,'var(--muted)'))}${label}</span>`);
+    const parts=Object.entries(originLabels).filter(([kind])=>kinds.has(kind)).map(([kind,label])=>`<span>${glyph(4,trajectoryMark(kind,'var(--muted)'))}${label}</span>`);
     const others=nearbyRows(item);
     if(others)parts.push(`<span>${glyph(2.6,'fill="var(--subtle)" opacity=".45"')}同 m/z 其他 ${others} 列</span>`);
     if(m.far.length)parts.push(`<span>${glyph(7,'fill="none" stroke="var(--warn)" stroke-width="1.4"')}${mode==='curves'?`離前後針超過 ${num(m.threshold_min)} 分鐘`:'圈出'}</span>`);
@@ -1250,7 +1252,7 @@
       return;
     }
     const head=identified(item)
-      ?`<div class="detail-top"><div><p class="detail-eyebrow">${esc([itemTitle(item),item.method_label].filter(Boolean).join(' · '))}</p><h2>m/z ${mz(item.precursor_mz)} · RT ${rtMin(item.rt_apex_min)}</h2></div>${item.badge_label==='需留意'?'<span class="badge badge-attention">需留意</span>':''}</div>${summaryLine(item)}`
+      ?`<div class="detail-top"><div><p class="detail-eyebrow">${esc([itemTitle(item),item.method_label].filter(Boolean).join(' · '))}</p><h2>m/z ${mz(item.precursor_mz)} · RT ${rtMin(item.rt_apex_min)}</h2></div>${item.badge==='attention'?`<span class="badge badge-attention">${badges.attention}</span>`:''}</div>${summaryLine(item)}`
       :`<div class="detail-top"><div><p class="detail-eyebrow">${itemName(item)}${item.method_label?` · ${esc(item.method_label)}`:''}</p><h2>${breakable(itemTitle(item))}</h2><p class="detail-reason">${esc(item.reason_label||'未記錄項目判定說明。')}</p></div><span class="badge badge-${esc(item.stratum)}">${esc(badge(item))}</span></div>${summary(item)}`;
     const focus=state.sample?`<div class="inspection-heading"><h3 id="inspection-title" tabindex="-1">${esc(sampleName(state.sample))}</h3><button type="button" class="return-all" id="btn-unfocus">← 所有樣本</button></div><div class="selection-controls"><div class="control-group"><span class="control-label">${channelRoles(item,state.sample)?'曲線通道':'候選峰'}</span>${candidateControl(item)}</div><div class="control-group"><span class="control-label">擷取階段</span>${captureControl(item)}</div></div>`:'<h3 id="inspection-title" class="sr-only" tabindex="-1">曲線</h3>';
     const curvesShown=anyCurve(item);
@@ -1335,5 +1337,5 @@
   detail();
   return instance;
   }
-  window.XicInspector = Object.freeze({mount});
+  window.XicInspector = Object.freeze({mount, badges});
 })();
