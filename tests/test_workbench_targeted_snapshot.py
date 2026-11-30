@@ -7,24 +7,8 @@ from xic_workbench.config_io import write_settings, write_targets
 from xic_workbench.jobs import AnalysisJobs
 
 
-def _record_receipts(monkeypatch) -> list[Path]:
-    """Expose each run's private frozen-input directory to the assertions."""
-    from xic_extractor.configuration import loader
-
-    receipts: list[Path] = []
-    prepare = loader.prepare_targeted_config
-
-    def record(*args, **kwargs):
-        prepared = prepare(*args, **kwargs)
-        receipts.append(prepared.input_config_dir)
-        return prepared
-
-    monkeypatch.setattr(loader, "prepare_targeted_config", record)
-    return receipts
-
-
 def test_targeted_dispatch_freezes_inputs_until_completion(tmp_path, monkeypatch):
-    """A queued run must not read a later batch/method edit or publish its receipt."""
+    """A queued run must not read a later batch or method edit."""
 
     raw = tmp_path / "raw"
     dll = tmp_path / "dll"
@@ -48,15 +32,10 @@ def test_targeted_dispatch_freezes_inputs_until_completion(tmp_path, monkeypatch
     ]
     submitted = []
     captured = []
-    receipts = _record_receipts(monkeypatch)
 
     class Service:
         def execute_application(self, request):
             captured.append(request)
-            receipt = receipts[0]
-            assert (receipt / "settings.csv").read_bytes() == original_settings
-            assert (receipt / "targets.csv").read_bytes() == original_targets
-            assert receipts[0].is_dir()
             return SimpleNamespace(
                 active_output=SimpleNamespace(file_results=[], diagnostics=[]),
                 published_paths=(),
@@ -73,8 +52,6 @@ def test_targeted_dispatch_freezes_inputs_until_completion(tmp_path, monkeypatch
         write_settings(settings, config_dir=config_dir)
         write_targets(targets, config_dir=config_dir)
         jobs.start("targeted", {"settings": settings, "targets": targets})
-        original_settings = (receipts[0] / "settings.csv").read_bytes()
-        original_targets = (receipts[0] / "targets.csv").read_bytes()
         write_settings({**settings, "dll_dir": str(raw)}, config_dir=config_dir)
         write_targets(
             [{**target, "expected_rt_min": "8"} for target in targets],
@@ -91,8 +68,6 @@ def test_targeted_dispatch_freezes_inputs_until_completion(tmp_path, monkeypatch
             ("A", 2),
             ("B", 2),
         ]
-        receipt_dir = Path(receipts[0])
-        assert not receipt_dir.exists()
         run_folder = request.config.output_csv.parent
         assert run_folder.parent == tmp_path / "output"
         assert "_targeted" in run_folder.name
@@ -170,7 +145,6 @@ def test_queued_targeted_metadata_membership_is_frozen(tmp_path, monkeypatch):
         path.write_bytes(b"external RAW test stand-in")
     install_fake_raw_headers(monkeypatch)
     captured = []
-    receipts = _record_receipts(monkeypatch)
     submitted = []
 
     class Service:
@@ -206,7 +180,6 @@ def test_queued_targeted_metadata_membership_is_frozen(tmp_path, monkeypatch):
         assert not request.config.injection_order_source.exists()
         assert request.config.injection_order_source != order_source
         assert order_source.read_bytes() != original_order
-        assert not receipts[0].exists()
     finally:
         jobs.close()
 
@@ -249,15 +222,17 @@ def test_relative_workbench_config_uses_absolute_temporary_inputs(
 ):
     from xic_workbench import targeted
 
-    _snapshot_workspace(tmp_path)
+    order_source = tmp_path / "order.csv"
+    original = b"Sample_Name,Injection_Order\nTarget,1\n"
+    order_source.write_bytes(original)
+    _snapshot_workspace(tmp_path, order_source=order_source.name)
     monkeypatch.chdir(tmp_path)
     captured = []
-    receipts = _record_receipts(monkeypatch)
 
     class Service:
         def execute_application(self, request):
             captured.append(request)
-            assert receipts[0].is_dir()
+            assert request.config.injection_order_source.read_bytes() == original
             return SimpleNamespace(
                 active_output=SimpleNamespace(file_results=[], diagnostics=[]),
                 published_paths=(),
@@ -275,7 +250,7 @@ def test_relative_workbench_config_uses_absolute_temporary_inputs(
     )
     run.execute()
     request = captured[0]
-    receipt = receipts[0]
-    assert receipt.is_absolute()
-    assert not receipt.exists()
+    frozen_order = request.config.injection_order_source
+    assert frozen_order.is_absolute()
+    assert not frozen_order.exists()
     assert request.config.output_csv.parent == tmp_path / "output"

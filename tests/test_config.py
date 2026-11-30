@@ -1,10 +1,10 @@
 import csv
+import hashlib
 
 import pytest
 
 from xic_extractor.configuration.cid_nl_profile import DEFAULT_CID_NL_MASS_POLICY
 from xic_extractor.configuration.csv_io import TARGET_FIELDS
-from xic_extractor.configuration.hashing import compute_target_config_hash
 from xic_extractor.configuration.loader import load_config_snapshot
 from xic_extractor.configuration.models import ConfigError
 from xic_extractor.configuration.settings import fill_setting_defaults, resolve_settings
@@ -55,8 +55,11 @@ def test_load_config_snapshot_freezes_intent_hashes_and_fixed_strategy(tmp_path)
     assert config.output_csv == tmp_path / "output" / "xic_results.csv"
     assert config.signal_processing_method == "gaussian"
     assert config.signal_processing_window_points == 9
-    assert config.target_config_hash == compute_target_config_hash(
-        tmp_path / "config/targets.csv"
+    assert (
+        config.target_config_hash
+        == hashlib.sha256((tmp_path / "config/targets.csv").read_bytes()).hexdigest()[
+            :8
+        ]
     )
     assert targets[0].expected_rt_min == 9
     assert targets[0].neutral_loss_da == 116.0474

@@ -1,7 +1,6 @@
 import hashlib
-from pathlib import Path
 
 
-def compute_target_config_hash(targets_csv: Path) -> str:
+def compute_target_config_hash(target_csv: bytes) -> str:
     """SHA-256[:8] hex of target CSV byte content only."""
-    return hashlib.sha256(targets_csv.read_bytes()).hexdigest()[:8]
+    return hashlib.sha256(target_csv).hexdigest()[:8]

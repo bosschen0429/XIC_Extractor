@@ -90,11 +90,8 @@ def test_details_must_name_declared_ions_and_targets():
 
 
 @pytest.mark.parametrize("use_method_file", [False, True])
-def test_workspace_and_run_receipts_keep_delta_mass_details(tmp_path, use_method_file):
-    from xic_extractor.configuration.loader import (
-        load_config_snapshot,
-        prepare_targeted_config,
-    )
+def test_prepared_targets_keep_delta_mass_details(tmp_path, use_method_file):
+    from xic_extractor.configuration.loader import prepare_targeted_config
     from xic_extractor.configuration.workspace_state import save_workspace
 
     config_dir = tmp_path / "config"
@@ -115,11 +112,8 @@ def test_workspace_and_run_receipts_keep_delta_mass_details(tmp_path, use_method
         config_dir, target_list_path=list_path, output_dir=tmp_path / "results"
     )
     try:
-        _, replayed = load_config_snapshot(
-            prepared.input_config_dir, output_dir=tmp_path / "replay"
-        )
-        assert replayed == list(prepared.targets)
-        assert replayed[0].identification.delta_mass.ions[0].label == "light"
+        (target,) = prepared.targets
+        assert target.identification.delta_mass.ions[0].label == "light"
     finally:
         prepared.cleanup()
 

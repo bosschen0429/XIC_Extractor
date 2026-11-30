@@ -67,9 +67,10 @@ partition is never a feature boundary.
 Targeted acquisition reuses Discovery's matcher and CID-NL evaluation on the
 same physical candidates; only method-admitted candidates enter completion, and
 `evidence.targeted_identification` keeps clause answers for output and Inspector.
-`prepare_targeted_config` freezes admitted inputs into private CSV run receipts;
-`load_config_snapshot` reads such a receipt for diagnostics only. Workbench and
-CLI do not discover legacy CSV workspaces. Public examples are read-only
+`prepare_targeted_config` keeps admitted settings and Targets in memory and
+copies any supplied injection-order input for the run. `load_config_snapshot`
+reads explicit CSV inputs for manual diagnostics only. Workbench and CLI do not
+discover legacy CSV workspaces. Public examples are read-only
 resources in `configuration/data/`.
 
 ## RAW Acquisition

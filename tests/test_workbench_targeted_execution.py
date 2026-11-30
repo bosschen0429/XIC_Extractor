@@ -234,7 +234,7 @@ def _substitute_prepared_inputs(monkeypatch, module, config_dir, config, targets
     """Substitute the admission interface, not parsing internals.
 
     These adapter tests start with admitted inputs. The neighboring snapshot
-    tests use real CSV preparation and verify frozen calculation/manifest bytes.
+    tests exercise frozen Targets and sample metadata.
     RAW membership still crosses the real discovery/check interface here.
     """
     from xic_extractor.configuration import loader
@@ -247,9 +247,7 @@ def _substitute_prepared_inputs(monkeypatch, module, config_dir, config, targets
     monkeypatch.setattr(
         loader,
         "prepare_targeted_config",
-        lambda *_args, **_kwargs: PreparedTargetedConfig(
-            config, tuple(targets), config_dir
-        ),
+        lambda *_args, **_kwargs: PreparedTargetedConfig(config, tuple(targets)),
     )
 
 
