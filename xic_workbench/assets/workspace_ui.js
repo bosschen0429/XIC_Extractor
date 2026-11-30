@@ -31,6 +31,12 @@ function toast(message, kind = "info", timeout) {
   if (delay) setTimeout(() => node.remove(), delay);
   return node;
 }
+export const downloadLabels = {
+  workbook: "下載結果 Excel",
+  matrix: "下載原始矩陣",
+  curatedMatrix: "下載整理後矩陣",
+  candidates: "下載 Delta Mass 候選表",
+};
 async function downloadResult(event) {
   if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
   event.preventDefault();

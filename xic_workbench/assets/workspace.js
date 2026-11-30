@@ -1,5 +1,5 @@
 import { analysis } from "./analysis_state.js";
-import { api, downloadResult, navigation, openSession, toast } from "./workspace_ui.js";
+import { api, downloadLabels, downloadResult, navigation, openSession, toast } from "./workspace_ui.js";
 const $ = (id) => document.getElementById(id);
 const state = {
   page: null,
@@ -585,8 +585,8 @@ function renderPage(page) {
     download.href = page.result_artifact.url;
     download.download = page.result_artifact.name;
     download.title = page.result_artifact.name;
-    download.querySelector("span").textContent = targeted ? "下載結果 Excel"
-      : page.curation ? "下載整理後矩陣" : "下載 Alignment 矩陣";
+    download.querySelector("span").textContent = targeted ? downloadLabels.workbook
+      : page.curation ? downloadLabels.curatedMatrix : downloadLabels.matrix;
   } else {
     download.removeAttribute("href");
     download.removeAttribute("download");

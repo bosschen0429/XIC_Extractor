@@ -493,9 +493,7 @@ def test_untargeted_result_shows_one_matrix_and_groups_technical_files(
     _view(page, "untargeted")
     card = page.locator("#untargeted-result")
     expect(card.locator("a:visible")).to_have_count(1)
-    expect(
-        card.get_by_role("link", name="下載 Alignment 矩陣", exact=True)
-    ).to_be_visible()
+    expect(card.get_by_role("link", name="下載原始矩陣", exact=True)).to_be_visible()
     expect(card.get_by_role("button", name="檢閱結果", exact=True)).to_have_class(
         "primary"
     )

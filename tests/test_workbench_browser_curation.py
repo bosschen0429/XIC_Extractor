@@ -156,6 +156,13 @@ def test_a_lapsed_curation_preview_returns_the_review_to_the_matrix(
     _open_curation_review(page, curatable_review)
     heading = page.locator("#targeted-overview h2")
     expect(heading).to_have_text("矩陣 3 個 feature，整理後剩 2 個")
+    with page.expect_download() as download:
+        page.get_by_role("link", name="下載原始矩陣", exact=True).click()
+    assert (
+        download.value.path().read_bytes()
+        == (curatable_review.parent / "matrix.tsv").read_bytes()
+    )
+    expect(page.get_by_role("button", name="匯出整理後矩陣")).to_be_enabled()
     page.locator("#curation-step-same_compound").uncheck()
     expect(page.locator("#curation-preview")).to_contain_text("請至少啟用")
     expect(heading).to_have_text("3 個 feature 進入矩陣")

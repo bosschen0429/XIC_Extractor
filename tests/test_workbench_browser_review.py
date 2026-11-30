@@ -275,7 +275,7 @@ def test_review_download_survives_reload_and_keeps_original_product(
     page.locator("#source").fill(str(source))
     page.locator("#open-form button[type=submit]").click()
     link = page.locator("#result-download")
-    download_name = "下載結果 Excel" if targeted else "下載 Alignment 矩陣"
+    download_name = "下載結果 Excel" if targeted else "下載原始矩陣"
     expect(link).to_be_visible()
     expect(link).to_have_text(download_name)
     page.reload()
