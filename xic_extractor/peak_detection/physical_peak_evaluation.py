@@ -537,7 +537,6 @@ def _censoring_aware_segments(
 
 
 def mint_physical_peak_question(
-    prepared: PreparedSignalProjection,
     universe: PhysicalSegmentUniverse,
     *,
     query_rt_min: float,
@@ -906,7 +905,6 @@ def evaluate_physical_peak(
         segmentation=segmentation,
     )
     question = mint_physical_peak_question(
-        prepared_result.projection,
         universe,
         query_rt_min=query_rt_min,
         selection_policy_version=selection_policy_version,

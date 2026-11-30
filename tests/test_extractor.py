@@ -1132,7 +1132,6 @@ def test_formal_target_drops_selection_when_final_physical_owner_is_unavailable(
 
     def unavailable_answer(prepared, universe, question):
         rejected_question = mint_physical_peak_question(
-            prepared.projection,
             universe,
             query_rt_min=universe.context_rt_start_min,
             selection_policy_version=PHYSICAL_PEAK_NO_SELECTION_POLICY,

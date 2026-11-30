@@ -195,6 +195,9 @@ def deserialize_background_library(payload: str) -> BlankBackgroundLibrary:
         raise ValueError("invalid background library snapshot") from exc
 
 
+_BLANK_CLUSTER_PPM = 5.0
+
+
 def extract_blank_background_library(
     blank_paths: Sequence[Path],
     dll_dir: Path,
@@ -202,7 +205,6 @@ def extract_blank_background_library(
     min_intensity: float = 25000.0,
     min_scans: int = 3,
     sample_step: int = 3,
-    ppm_cluster: float = 5.0,
 ) -> BlankBackgroundLibrary:
     """Extract stable recurring background ions across specified Blank RAW files."""
     all_source_blanks: list[str] = []
@@ -254,7 +256,7 @@ def extract_blank_background_library(
         else:
             cluster_median_mz = float(np.median([x[0] for x in curr_cluster]))
             ppm_diff = absolute_ppm_error(m, cluster_median_mz)
-            if ppm_diff <= ppm_cluster:
+            if ppm_diff <= _BLANK_CLUSTER_PPM:
                 curr_cluster.append(item)
             else:
                 clusters.append(curr_cluster)

@@ -78,12 +78,10 @@ def test_physical_question_containment_is_closed_complete_and_owner_derived() ->
     assert len(universe.segments) == 2
 
     zero = mint_physical_peak_question(
-        prepared.projection,
         universe,
         query_rt_min=1.5,
     )
     one = mint_physical_peak_question(
-        prepared.projection,
         universe,
         query_rt_min=0.8,
     )
@@ -109,7 +107,6 @@ def test_physical_question_containment_is_closed_complete_and_owner_derived() ->
     shared_boundary = overlap_universe.segments[0].right_rt_min
     assert shared_boundary == overlap_universe.segments[1].left_rt_min
     multiple = mint_physical_peak_question(
-        overlap_prepared.projection,
         overlap_universe,
         query_rt_min=shared_boundary,
     )

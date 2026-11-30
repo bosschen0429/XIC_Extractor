@@ -468,7 +468,6 @@ def collapse_same_compound(
     )
     review_rows = _review_rows(
         features,
-        cells,
         matches,
         outcomes,
         evidence,
@@ -775,7 +774,6 @@ def _relation_rows(
 
 def _review_rows(
     features: Sequence[FeatureIdentity],
-    cells: Sequence[Mapping[str, CellEvidence]],
     matches: Mapping[tuple[int, int], Mapping[str, float]],
     outcomes: Mapping[tuple[int, int], Mapping[str, str]],
     evidence: Mapping[tuple[int, int], PairEvidence],
@@ -1084,7 +1082,7 @@ class SameCompoundStep:
         return inputs.cell_evidence_problem
 
     def evaluate(
-        self, matrix: CurationMatrix, parameters: Mapping[str, float]
+        self, matrix: CurationMatrix, _parameters: Mapping[str, float]
     ) -> StepResult:
         if matrix.cells is None:
             raise ValueError("同化合物收斂需要每格直接偵測證據。")

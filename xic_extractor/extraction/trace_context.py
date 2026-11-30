@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from xic_extractor.configuration.models import ExtractionConfig, Target
+from xic_extractor.configuration.models import Target
 from xic_extractor.peak_detection.traces import Trace, TraceGroup, targeted_trace_group
 
 
@@ -8,7 +8,6 @@ def targeted_extraction_trace_group(
     *,
     sample_name: str,
     target: Target,
-    config: ExtractionConfig,
     rt: object,
     intensity: object,
     rt_min: float,

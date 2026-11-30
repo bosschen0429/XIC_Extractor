@@ -518,7 +518,6 @@ def _result_with_targeted_projection_semantics(
         scoring_context_builder=None,
         selected_hypothesis=selected,
         physical_evaluation=physical_evaluation,
-        sample_name=sample_name,
         cid_nl_relations=_method_relations(target, candidate, nl_status),
         selected_cid_nl_candidate_index=0,
     )

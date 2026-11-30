@@ -27,8 +27,6 @@ class MS1ScanReadError(RuntimeError):
 def build_ms1_scan_index(
     raw: Any,
     *,
-    first_scan_number: int | None = None,
-    last_scan_number: int | None = None,
     centroid: bool = False,
 ) -> tuple[MS1Scan, ...]:
     """Read MS1 scans; feature detection opts into vendor-centroided ions.
@@ -37,20 +35,8 @@ def build_ms1_scan_index(
     Profile samples must not be interpreted as independent mass peaks.
     ``raw`` is the vendor RAW file object owned by ``RawFileHandle``.
     """
-    if first_scan_number is None:
-        first_scan = int(raw.RunHeaderEx.FirstSpectrum)
-    else:
-        first_scan = require_integer(
-            first_scan_number,
-            name="first_scan_number",
-        )
-    if last_scan_number is None:
-        last_scan = int(raw.RunHeaderEx.LastSpectrum)
-    else:
-        last_scan = require_integer(
-            last_scan_number,
-            name="last_scan_number",
-        )
+    first_scan = int(raw.RunHeaderEx.FirstSpectrum)
+    last_scan = int(raw.RunHeaderEx.LastSpectrum)
     scans: list[MS1Scan] = []
     for scan_number in range(first_scan, last_scan + 1):
         try:

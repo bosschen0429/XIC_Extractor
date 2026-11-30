@@ -685,8 +685,6 @@ class UntargetedPartitionPipelineAdapter:
             ]
         ],
         store: StreamedResultStore,
-        *,
-        should_cancel: Callable[[], bool] | Callable[[], None] | None = None,
     ) -> PartitionCompositionOutput[PersistedUntargetedPartition]:
         batch, leaf = acquisition_output.result
         assert leaf.prepared_grouping is not None
@@ -776,8 +774,8 @@ class UntargetedPartitionPipelineAdapter:
             )
 
         def adopt(
-            completed: int,
-            total: int,
+            _completed: int,
+            _total: int,
             partition: WorkPartition[UntargetedCidNlMethodSubjectBatch],
             result: tuple[WrittenPartition, ComposedUntargetedPartition],
         ) -> None:

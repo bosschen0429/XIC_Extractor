@@ -444,7 +444,6 @@ def _localized_backfill_candidates(
     query_rt = location.location.query_rt
     half_window = location.apex_tolerance_sec / 60.0
     question = mint_physical_peak_question(
-        evaluation.prepared,
         evaluation.segment_universe,
         query_rt_min=query_rt,
         selection_policy_version=PHYSICAL_PEAK_BACKFILL_POLICY,

@@ -83,7 +83,6 @@ def build_extraction_result(
     cid_nl_relations: CidNlMethodRelations | None = None,
     cid_nl_candidate_evidence: tuple[CandidateMS2Evidence, ...] = (),
     selected_cid_nl_candidate_index: int | None = None,
-    sample_name: str = "",
     method_candidate_evidence: tuple[MethodCandidateEvidence, ...] = (),
     selected_method_candidate_index: int | None = None,
 ) -> ExtractionResult:
@@ -138,6 +137,5 @@ def build_extraction_result(
         targeted_product_projection=project_targeted_result(
             result,
             target=target,
-            sample_name=sample_name,
         ),
     )

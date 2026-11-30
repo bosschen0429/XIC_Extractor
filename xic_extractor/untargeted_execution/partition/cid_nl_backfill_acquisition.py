@@ -479,7 +479,6 @@ def backfill_untargeted_cid_nl_sample_subject(
         method_subject=method_subject,
         group_hypothesis_id=group_hypothesis_id,
         localization=localization,
-        physical_mz=request.mz,
         query_rt_min=query_rt_min,
         query_rt_max=query_rt_max,
         support_policy=support_policy,
@@ -501,7 +500,6 @@ def _close_backfill_attempt(
     method_subject: CidNlMethodSubject,
     group_hypothesis_id: str,
     localization: BackfillPeakLocation | None,
-    physical_mz: float,
     query_rt_min: float,
     query_rt_max: float,
     support_policy: DdaCidNlPeakSupportPolicy,
@@ -606,7 +604,6 @@ def reuse_cid_nl_backfill_peak(
         if ev is None or ev.retained_prepared_signal is None:
             continue
         question = mint_physical_peak_question(
-            ev.prepared,
             ev.segment_universe,
             query_rt_min=query,
             selection_policy_version=_backfill_policy(
@@ -642,7 +639,6 @@ def reuse_cid_nl_backfill_peak(
         method_subject=target.method_subject,
         group_hypothesis_id=target.group_hypothesis_id,
         localization=location,
-        physical_mz=target.physical_mz,
         query_rt_min=window[0],
         query_rt_max=window[1],
         support_policy=initial.evaluation_receipt.support_policy,

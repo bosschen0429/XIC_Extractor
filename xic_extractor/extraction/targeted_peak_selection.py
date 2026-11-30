@@ -287,7 +287,6 @@ class TargetedCandidateAssessment:
             selected_cid_nl_candidate_index=(
                 candidate_index if self.method_relations is not None else None
             ),
-            sample_name=self.trace_group.sample_name,
             method_candidate_evidence=tuple(self.method_assessments.values()),
             selected_method_candidate_index=(
                 candidate_index if self.target.identification is not None else None
@@ -341,9 +340,6 @@ def assess_targeted_candidate_population(
     strict_preferred_rt: bool,
     method_window: Ms2Window | None,
     method_seeds: tuple[DiscoveryEvent, ...] | None = None,
-    retained_method_products: tuple[MS2ProductEvidence, ...] | None = None,
-    retained_method_receipt: CidNlEvaluationReceipt | None = None,
-    retained_trigger_events: tuple[tuple[int, float], ...] | None = None,
 ) -> TargetedCandidateAssessment:
     trace = trace_group.primary_trace
     physical_policy = targeted_physical_peak_policy(target, preferred_rt)
@@ -367,14 +363,9 @@ def assess_targeted_candidate_population(
     candidate_ms2 = {}
     trigger_events: tuple[tuple[int, float], ...] = ()
     if target.neutral_loss_da is not None:
-        if retained_method_products is None:
-            if method_window is None:
-                raise ValueError(
-                    "CID-NL candidate assessment requires its acquired window"
-                )
-            products = _discovery_method_products(method_window, target, method_seeds)
-        else:
-            products = retained_method_products
+        if method_window is None:
+            raise ValueError("CID-NL candidate assessment requires its acquired window")
+        products = _discovery_method_products(method_window, target, method_seeds)
         policy = DdaCidNlPeakSupportPolicy(
             precursor_tolerance_da=mz_tolerance_da(
                 target.mz, target.ppm_tol, minimum_da=1e-9
@@ -388,26 +379,18 @@ def assess_targeted_candidate_population(
             if abs(product.scan.precursor_mz - target.mz)
             <= policy.precursor_tolerance_da
         )
-        if retained_method_receipt is not None:
-            receipt = retained_method_receipt
-        else:
-            assert method_window is not None
-            receipt = CidNlEvaluationReceipt(
-                query_rt_min=min(method_window.rt_min, selection_window[0]),
-                query_rt_max=max(method_window.rt_max, selection_window[1]),
-                support_policy=policy,
-                acquisition_supported=True,
-                search_completed=True,
-                reason_code=None,
-            )
-        trigger_events = (
-            retained_trigger_events
-            if retained_trigger_events is not None
-            else targeted_trigger_events(
-                method_window,
-                target=target,
-                precursor_tolerance_da=policy.precursor_tolerance_da,
-            )
+        receipt = CidNlEvaluationReceipt(
+            query_rt_min=min(method_window.rt_min, selection_window[0]),
+            query_rt_max=max(method_window.rt_max, selection_window[1]),
+            support_policy=policy,
+            acquisition_supported=True,
+            search_completed=True,
+            reason_code=None,
+        )
+        trigger_events = targeted_trigger_events(
+            method_window,
+            target=target,
+            precursor_tolerance_da=policy.precursor_tolerance_da,
         )
         relations = evaluate_cid_nl_method_relations(
             candidate_intervals=tuple(

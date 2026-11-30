@@ -60,7 +60,6 @@ def answer_selected_physical_candidate(
         )
         query_rt_min = (window[0] + window[1]) / 2
     question = mint_physical_peak_question(
-        prepared_result.projection,
         universe,
         query_rt_min=query_rt_min,
         selection_policy_version=(

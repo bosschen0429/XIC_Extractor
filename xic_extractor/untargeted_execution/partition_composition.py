@@ -379,9 +379,7 @@ def group_acquired_partition(
         candidates=tuple(
             peak for peaks in batch.context.peaks_by_sample.values() for peak in peaks
         ),
-        observation_by_candidate=_runtime_observations_by_candidate(
-            batch, sample_results
-        ),
+        observation_by_candidate=_runtime_observations_by_candidate(sample_results),
         sample_assessments=tuple(
             (result.job.sample, assessment)
             for result in sample_results
@@ -554,7 +552,6 @@ def _build_production_composition_inputs(
 
 
 def _runtime_observations_by_candidate(
-    batch: UntargetedPartitionInputs,
     sample_results: tuple[UntargetedInitialSampleResult, ...],
 ) -> dict[str, PeakObservation]:
     observations: dict[str, PeakObservation] = {}

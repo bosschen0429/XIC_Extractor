@@ -517,7 +517,7 @@ def _prepare_selection(
 
     try:
         rendered_items = source.load_render_items(
-            selected_items, capability=capability, check_cancel=_check_cancel
+            selected_items, check_cancel=_check_cancel
         )
     except ExplanationError as exc:
         raise InspectorError(str(exc), cause=exc) from exc

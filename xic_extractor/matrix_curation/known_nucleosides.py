@@ -97,7 +97,7 @@ class KnownNucleosidesStep:
         )
 
     def evaluate(
-        self, matrix: CurationMatrix, parameters: Mapping[str, float]
+        self, matrix: CurationMatrix, _parameters: Mapping[str, float]
     ) -> StepResult:
         def label_of(feature: FeatureIdentity) -> str:
             return match_labels(

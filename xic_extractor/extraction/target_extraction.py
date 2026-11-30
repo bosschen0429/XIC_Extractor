@@ -289,7 +289,6 @@ def extract_one_target(
     trace_group = targeted_extraction_trace_group(
         sample_name=sample_name,
         target=target,
-        config=config,
         rt=rt,
         intensity=intensity,
         rt_min=context_rt_min,
@@ -346,7 +345,6 @@ def extract_one_target(
             config=config,
             rt=rt,
             intensity=intensity,
-            istd_rt_in_this_sample=istd_rt_in_this_sample,
             target_reference_rt=target_reference_rt,
             paired_istd_fwhm=paired_istd_fwhm,
             candidate_ms2_evidence_builder=candidate_assessment.candidate_ms2_evidence.get,

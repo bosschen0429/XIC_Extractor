@@ -155,8 +155,6 @@ class MockAdapter:
         partition: WorkPartition[dict[str, int]],
         acquisition_output: PartitionAcquisitionOutput[dict[str, Any]],
         store: StreamedResultStore,
-        *,
-        should_cancel=None,
     ) -> PartitionCompositionOutput[dict[str, Any]]:
         if self.composition_delay > 0:
             time.sleep(self.composition_delay)

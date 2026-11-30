@@ -24,10 +24,8 @@ def selection_decision_from_hypothesis(
     hypothesis: PeakHypothesis,
     *,
     peak_result: PeakDetectionResult | None = None,
-    fallback_reason: str = "",
 ) -> PeakHypothesisSelectionDecision:
-    if peak_result is not None:
-        fallback_reason = _fallback_reason(peak_result)
+    fallback_reason = "" if peak_result is None else _fallback_reason(peak_result)
 
     evidence = hypothesis.evidence
     semantics = evidence.decision_semantics

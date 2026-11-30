@@ -16,7 +16,6 @@ from xic_extractor.alignment.cell_observation.group_context import (
 from xic_extractor.alignment.cell_observation.method_evidence import (
     FinalCellEvidenceState,
 )
-from xic_extractor.configuration.models import Target
 from xic_extractor.peak_detection.cid_nl_method_assessment import (
     CidNlMethodAssessment,
     CidNlMethodResult,
@@ -127,7 +126,6 @@ def _outside_group_relation(
 def mint_cell_observation(
     *,
     sample: SampleMetadata,
-    target: Target | None = None,
     group_context: CidNlCellGroupContext,
     method_assessment: CidNlMethodAssessment,
     peak_observation: PeakObservation | None = None,

@@ -43,7 +43,6 @@ def test_completed_result_preserves_selected_candidate_through_workbook(
         prepared, request_context_rt_start_min=7.0, request_context_rt_end_min=10.5
     )
     trace_group = targeted_extraction_trace_group(
-        config=config,
         sample_name=sample_name,
         target=target,
         rt=rt,
@@ -98,7 +97,6 @@ def test_completed_result_preserves_selected_candidate_through_workbook(
         rt=rt,
         intensity=intensity,
         prepared_result=prepared,
-        istd_rt_in_this_sample=None,
         paired_istd_fwhm=None,
         candidate_ms2_evidence_builder=assessment.candidate_ms2_evidence.get,
     )

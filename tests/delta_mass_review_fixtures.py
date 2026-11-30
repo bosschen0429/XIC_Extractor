@@ -41,9 +41,7 @@ def review_payload(source: Path, index: int = 0) -> dict:
     )
     samples = adapter.summary["samples"]
     items = adapter.load_items({s["sample_key"] for s in samples})
-    rendered = adapter.load_render_items(
-        [items[index]], capability="retained_curves", check_cancel=lambda: None
-    )
+    rendered = adapter.load_render_items([items[index]], check_cancel=lambda: None)
     return {
         "summary": adapter.summary,
         "selection": {

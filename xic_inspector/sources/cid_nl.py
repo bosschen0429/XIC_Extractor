@@ -285,7 +285,7 @@ class CidNlSource:
         self.missing_mz_count = 0
         self.mz_distances: dict[str, float] = {}
 
-    def load_render_items(self, items, *, capability, check_cancel):
+    def load_render_items(self, items, *, check_cancel):
         items = list(items)
         check_cancel()
         evidence = read_review_evidence(

@@ -103,8 +103,6 @@ class PartitionPipelineAdapter(
         partition: WorkPartition[TPartitionPayload],
         acquisition_output: PartitionAcquisitionOutput[TAcquisitionResult],
         store: StreamedResultStore,
-        *,
-        should_cancel: Callable[[], None] | Callable[[], bool] | None = None,
     ) -> PartitionCompositionOutput[TCompositionResult]: ...
 
     def finalize_application(
@@ -310,7 +308,6 @@ class PartitionPipelineScheduler:
                                     partition,
                                     acq_out,
                                     store,
-                                    should_cancel=check_cancellation,
                                 )
                             except Exception as exc:
                                 timeline_records[index]["compose_end"] = (
@@ -487,7 +484,6 @@ class PartitionPipelineScheduler:
                                             partition,
                                             acq_out,
                                             store,
-                                            should_cancel=is_stopped,
                                         )
                                         comp_end = time.perf_counter()
                                         with thread_lock:

@@ -249,7 +249,7 @@ class PhysicalPeakCapture:
             self._next_work_ordinal += 1
         if ordinal not in self._trace_qualities:
             self._trace_qualities[ordinal] = _trace_quality(
-                evaluation, acquired.trace.rt, acquired.trace.intensity
+                evaluation, acquired.trace.intensity
             )
         return CapturedPhysicalPeak(
             ordinal, search, acquired, evaluation, self._trace_qualities[ordinal]
@@ -431,9 +431,7 @@ def _expanded_trace_request(
     )
 
 
-def _trace_quality(
-    evaluation: PhysicalPeakEvaluation, rt: np.ndarray, intensity: np.ndarray
-) -> str:
+def _trace_quality(evaluation: PhysicalPeakEvaluation, intensity: np.ndarray) -> str:
     if evaluation.state in {"unavailable", "failed"}:
         return f"physical_{evaluation.state}"
     if evaluation.answer.selected_segment is None:

@@ -32,11 +32,13 @@ def _validate_non_negative_points(
             )
 
 
+_BASE_SCORE = 50
+
+
 def score_evidence(
     *,
     positive: Sequence[EvidenceSignal],
     negative: Sequence[EvidenceSignal],
-    base_score: int = 50,
     caps: Sequence[str] = (),
 ) -> EvidenceScore:
     _validate_non_negative_points(positive, "positive")
@@ -44,7 +46,7 @@ def score_evidence(
 
     positive_points = sum(signal.points for signal in positive)
     negative_points = sum(signal.points for signal in negative)
-    raw_score = base_score + positive_points - negative_points
+    raw_score = _BASE_SCORE + positive_points - negative_points
 
     return EvidenceScore(
         raw_score=raw_score,

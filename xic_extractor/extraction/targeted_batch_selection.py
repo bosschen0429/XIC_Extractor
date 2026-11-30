@@ -120,7 +120,6 @@ def complete_targeted_candidate_batch(
                 rt=trace.rt,
                 intensity=trace.intensity,
                 prepared_result=assessment.prepared_result,
-                istd_rt_in_this_sample=assessment.paired_istd_anchor_rt,
                 paired_istd_fwhm=assessment.paired_istd_fwhm,
                 target_reference_rt=assessment.preferred_rt,
                 candidate_ms2_evidence_builder=assessment.candidate_ms2_evidence.get,

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from pathlib import Path
 
 from xic_extractor.acquisition.raw_paths import existing_raw_paths
@@ -38,7 +38,6 @@ def prepare_untargeted_alignment_inputs(
     timing_recorder: TimingRecorder | None = None,
     signal_processing_profile: SignalProcessingProfile,
     execution: ExecutionProfile,
-    should_cancel: Callable[[], bool] | None = None,
     verified_acquisition_sources: Mapping[str, AcquisitionSourceExpectation]
     | None = None,
 ) -> UntargetedInputPlan:

@@ -41,8 +41,6 @@ def prepare_local_peak_shape(
     *,
     apex_rt_min: float,
     half_window_min: float = DEFAULT_LOCAL_HALF_WINDOW_MIN,
-    grid_size: int = DEFAULT_LOCAL_GRID_SIZE,
-    smooth_points: int = DEFAULT_OWN_MAX_SMOOTH_POINTS,
 ) -> LocalPeakShape:
     """Prepare selected-primary evidence without changing the observation.
 
@@ -53,7 +51,8 @@ def prepare_local_peak_shape(
     """
     if isinstance(half_window_min, bool):
         raise ValueError("local peak shape requires a finite normalized RT grid")
-    if grid_size < 5 or not math.isfinite(half_window_min) or half_window_min <= 0:
+    grid_size = DEFAULT_LOCAL_GRID_SIZE
+    if not math.isfinite(half_window_min) or half_window_min <= 0:
         raise ValueError("local peak shape requires a positive window and >=5 points")
     grid = np.linspace(-half_window_min, half_window_min, grid_size)
     rt_array = _float_array(rt)
@@ -88,7 +87,8 @@ def prepare_local_peak_shape(
         half_height_count = int(np.sum(primary >= 0.5 * peak_height))
         edges = (float(primary[0] / peak_height), float(primary[-1] / peak_height))
     smoothed = np.asarray(
-        gaussian_smooth_values(primary, points=smooth_points), dtype=float
+        gaussian_smooth_values(primary, points=DEFAULT_OWN_MAX_SMOOTH_POINTS),
+        dtype=float,
     )
     max_intensity = float(np.max(smoothed))
     if max_intensity <= 0:

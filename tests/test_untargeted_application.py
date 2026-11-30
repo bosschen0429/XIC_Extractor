@@ -334,9 +334,7 @@ def test_pipeline_publishes_projected_children_and_cleans_up(
     expected = execute("expected", project_composed_child)
     completed = execute(
         "runtime",
-        publication_module.untargeted_child_projection(
-            ALL_ROW_OUTPUTS, UntargetedPublicationPolicy()
-        ),
+        publication_module.untargeted_child_projection(ALL_ROW_OUTPUTS),
     )
     assert len(completed.application_result.child_outputs) == 3
     output_dir = tmp_path / "out"
@@ -927,6 +925,6 @@ def test_child_projection_reaches_a_worker_process_intact(tmp_path: Path) -> Non
 
     policy = publication_module.UntargetedPublicationPolicy()
     projection = publication_module.untargeted_child_projection(
-        policy.output_paths(tmp_path), policy
+        policy.output_paths(tmp_path)
     )
     assert pickle.loads(pickle.dumps(projection)) == projection

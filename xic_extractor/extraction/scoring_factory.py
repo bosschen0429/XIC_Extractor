@@ -29,7 +29,6 @@ def build_scoring_context(
     rt: np.ndarray,
     intensity: np.ndarray,
     prepared_result: PreparedSignalResult,
-    istd_rt_in_this_sample: float | None,
     paired_istd_fwhm: float | None,
     target_reference_rt: float | None = None,
     candidate_ms2_evidence_builder: Callable[
