@@ -91,10 +91,8 @@ class RawSampleHeader:
     raw_stem: str
     sample_name: str
     sample_id: str
-    row_number: int | None
     sample_type: str
     creation_date: datetime | None
-    vial: str
     comment: str
     instrument_method: str = ""
 
@@ -254,17 +252,7 @@ class RawFileHandle:
         info = getattr(raw, "SampleInformation", None)
         sample_name = str(getattr(info, "SampleName", "") or "").strip()
         sample_id = str(getattr(info, "SampleId", "") or "").strip()
-        row_number_raw = getattr(info, "RowNumber", None)
-        row_number = None
-        if row_number_raw is not None:
-            try:
-                row_val = int(row_number_raw)
-                if row_val > 0:
-                    row_number = row_val
-            except TypeError, ValueError:
-                pass
         sample_type = str(getattr(info, "SampleType", "") or "Unknown").strip()
-        vial = str(getattr(info, "Vial", "") or "").strip()
         comment = str(getattr(info, "Comment", "") or "").strip()
         creation_date = _to_python_datetime(getattr(raw, "CreationDate", None))
         file_name = str(getattr(raw, "FileName", "") or "").strip()
@@ -274,10 +262,8 @@ class RawFileHandle:
             raw_stem=raw_stem,
             sample_name=sample_name or raw_stem,
             sample_id=sample_id,
-            row_number=row_number,
             sample_type=sample_type,
             creation_date=creation_date,
-            vial=vial,
             comment=comment,
             instrument_method=str(
                 getattr(info, "InstrumentMethodFile", "") or ""

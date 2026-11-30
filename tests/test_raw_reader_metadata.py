@@ -33,9 +33,7 @@ def test_raw_file_handle_sample_header(raw_file: str) -> None:
     fake_info = SimpleNamespace(
         SampleName="Sample_A",
         SampleId="ID_123",
-        RowNumber=5,
         SampleType="Unknown",
-        Vial="A:01",
         Comment="Test comment",
         InstrumentMethodFile=r"C:\methods\wash.meth",
     )
@@ -60,9 +58,7 @@ def test_raw_file_handle_sample_header(raw_file: str) -> None:
     assert header.raw_stem == "sample_a"
     assert header.sample_name == "Sample_A"
     assert header.sample_id == "ID_123"
-    assert header.row_number == 5
     assert header.sample_type == "Unknown"
     assert header.creation_date == datetime(2026, 3, 15, 10, 30, 0)
-    assert header.vial == "A:01"
     assert header.comment == "Test comment"
     assert header.instrument_method == r"C:\methods\wash.meth"
