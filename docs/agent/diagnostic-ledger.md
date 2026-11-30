@@ -492,8 +492,13 @@ model.
 - **Fixed costs on the 8RAW runner:** each stage's subprocess and worker pool
   start take about 7 s before the first RAW opens (Alignment's first partitions
   include about 4 s of worker start); the Workbench runs stages in one process.
-- **Not measured:** sharing MS1 spectra across Alignment tasks; Discovery's
-  per-MS2-scan Python work (about 5 s per sample).
+- **Rejected:** keeping each RAW's MS1 spectra for later tasks in the same
+  Alignment worker process. Quiet runs gave partition acquire 31.1/31.6 s
+  against 33.2–33.9 s and Alignment wall 32.5/33.4 against 35.2–39.8 s, but
+  peak RSS rose from 2.35–2.42 GB to 2.71–2.97 GB on 8 RAW, and the cache grows
+  with every RAW a worker touches; bounding it loses hits because tasks are not
+  sample-affine.
+- **Not measured:** Discovery's per-MS2-scan Python work (about 5 s per sample).
 
 ### Targeted batch preparation and MS2 acquisition
 
