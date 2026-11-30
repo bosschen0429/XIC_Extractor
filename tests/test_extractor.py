@@ -398,10 +398,6 @@ def test_workbook_counts_only_peak_local_target_ion_evidence(tmp_path, monkeypat
             assert evidence.trigger_scan_count == (3 if observed else 0)
             assert evidence.strict_nl_scan_count == (3 if matched else 0)
             assert evidence.trace.strength == ("strong" if matched else "none")
-            assert evidence.ms1_peak_group_source == "physical_segment"
-            other_apex = 1.7 if apex == 1.4 else 1.4
-            lo, hi = evidence.ms1_peak_group_rt_min, evidence.ms1_peak_group_rt_max
-            assert lo < apex < hi and not lo <= other_apex <= hi
 
 
 def _saved_xic_rows(path):
@@ -1456,13 +1452,6 @@ def test_peak_reports_product_support_separately_from_trigger_opportunity(
     (score,) = result.peak_result.candidate_scores
     chemical = score.evidence_facts.chemical
     assert chemical.ms2_trace_strength == strength
-    assert chemical.ms1_peak_group_source == "physical_segment"
-    assert chemical.ms1_peak_group_rt_min < 9 < chemical.ms1_peak_group_rt_max
-    assert chemical.ms1_peak_group_trigger_scan_count == len(scans)
-    assert chemical.ms1_peak_group_strict_nl_scan_count == (
-        len(scans) if nl == "OK" else 0
-    )
-    assert chemical.ms1_peak_group_strict_nl_event_count == int(nl == "OK")
     if nl == "OK":
         assert {"strict_nl_ok", f"ms2_trace_{strength}"} <= set(score.support_labels)
     else:

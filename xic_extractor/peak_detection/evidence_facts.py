@@ -31,7 +31,6 @@ RtEvidenceStatus = Literal["missing", "close", "borderline", "far"]
 RtWindowStatus = Literal["inside", "borderline", "outside", "unknown"]
 AcquisitionOpportunity = Literal["observed", "not_observed", "not_required"]
 
-FACTS_VERSION = "candidate_evidence_facts"
 PAIRED_ISTD_MAX_DELTA_MIN = 1.0
 
 
@@ -66,12 +65,6 @@ class ChemicalEvidenceFacts:
     ms2_trace_strength: str = ""
     trigger_scan_count: int | None = None
     strict_nl_scan_count: int | None = None
-    ms1_peak_group_source: str = ""
-    ms1_peak_group_rt_min: float | None = None
-    ms1_peak_group_rt_max: float | None = None
-    ms1_peak_group_trigger_scan_count: int | None = None
-    ms1_peak_group_strict_nl_scan_count: int | None = None
-    ms1_peak_group_strict_nl_event_count: int | None = None
     alignment_source: str = ""
     acquisition_opportunity: AcquisitionOpportunity = "not_observed"
 
@@ -101,7 +94,6 @@ class BoundaryEvidenceFacts:
 
 @dataclass(frozen=True)
 class CandidateEvidenceFacts:
-    facts_version: str
     trace: TraceEvidenceFacts
     chemical: ChemicalEvidenceFacts
     rt: RtEvidenceFacts
@@ -117,7 +109,6 @@ def build_candidate_evidence_facts(
     paired_istd_anchor_rt_min: float | None = None,
 ) -> CandidateEvidenceFacts:
     return CandidateEvidenceFacts(
-        facts_version=FACTS_VERSION,
         trace=_trace_facts(candidate, ctx),
         chemical=_chemical_facts(ctx),
         rt=_rt_facts(
@@ -325,12 +316,6 @@ def _chemical_facts(ctx: ScoringContext) -> ChemicalEvidenceFacts:
         ms2_trace_strength=str(ctx.ms2_trace_strength or ""),
         trigger_scan_count=ctx.trigger_scan_count,
         strict_nl_scan_count=ctx.strict_nl_scan_count,
-        ms1_peak_group_source=ctx.ms1_peak_group_source,
-        ms1_peak_group_rt_min=_optional_float(ctx.ms1_peak_group_rt_min),
-        ms1_peak_group_rt_max=_optional_float(ctx.ms1_peak_group_rt_max),
-        ms1_peak_group_trigger_scan_count=ctx.ms1_peak_group_trigger_scan_count,
-        ms1_peak_group_strict_nl_scan_count=ctx.ms1_peak_group_strict_nl_scan_count,
-        ms1_peak_group_strict_nl_event_count=ctx.ms1_peak_group_strict_nl_event_count,
         alignment_source=str(ctx.ms2_alignment_source or ""),
         acquisition_opportunity=(
             "not_required"

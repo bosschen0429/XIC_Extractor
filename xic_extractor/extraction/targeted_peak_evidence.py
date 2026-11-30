@@ -135,12 +135,6 @@ def build_targeted_peak_evidence(
                 alignment_source="region" if trigger_count else "none",
                 diagnostic_product_absence_reason=reason,
                 trace=trace,
-                ms1_peak_group_source="physical_segment",
-                ms1_peak_group_rt_min=interval.rt_left_min,
-                ms1_peak_group_rt_max=interval.rt_right_min,
-                ms1_peak_group_trigger_scan_count=trigger_count,
-                ms1_peak_group_strict_nl_scan_count=len(supported),
-                ms1_peak_group_strict_nl_event_count=int(bool(supported)),
                 best_product_evidence=best,
             )
         )
