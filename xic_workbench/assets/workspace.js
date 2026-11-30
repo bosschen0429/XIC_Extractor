@@ -10,6 +10,8 @@ const state = {
   curveOpener: null,
   busy: false,
   restoring: false,
+  previewChange: null,
+  publishedCuration: null,
   job: null,
   samples: new Set(),
   viewSamples: new Set(),
@@ -139,6 +141,7 @@ async function restoreQuery(page, filters) {
   } finally {
     if (revision === navigation.revision) {
       state.restoring = false;
+      applyPendingCuration();
       controls();
     }
   }
@@ -183,48 +186,68 @@ function syncQueryMode() {
 export const folderKey = (path) =>
   (path || "").trim().replace(/[\\/]+/g, "/").replace(/\/$/, "").toLowerCase();
 const resultFolder = (page) => page?.source.replace(/[\\/][^\\/]+$/, "");
-function applyPublishedCuration() {
-  const result = state.publishedCuration;
-  if (!result || locked()) return;
+function applyPendingCuration() {
+  const published = state.publishedCuration;
+  const change = state.previewChange;
+  if (locked() || (!published && !change)) return;
+  const page = state.page;
+  const folder = folderKey(resultFolder(page));
   state.publishedCuration = null;
-  if (!state.page || folderKey(resultFolder(state.page)) !== folderKey(result)) return;
-  if (state.page.curation && folderKey($("source").value) === folderKey(state.page.curation.path))
-    $("source").value = result;
-  action(loadBatch, "正在套用新的整理結果…");
-}
-function applyCurationPreview() {
-  if (!state.curationPreviewed || locked() || $("targeted-overview").hidden ||
-      state.page?.overview?.kind !== "untargeted") return;
-  state.curationPreviewed = false;
-  action(async () => {
-    const page = await requestPage("/api/query", {
-      ...state.filters, review_scope: state.page.review_scope, offset: 0, limit: state.page.limit,
-    });
-    state.awaitingPreview = false;
-    renderPage(page);
-    showTargetedOverview();
-  });
-}
-function applyLostPreview() {
-  if (!state.previewLost || locked()) return;
-  state.previewLost = false;
-  state.awaitingPreview = false;
+  if (page && published && folderKey(published) === folder) {
+    if (page.curation && folderKey($("source").value) === folderKey(page.curation.path))
+      $("source").value = published;
+    action(loadBatch, "正在套用新的整理結果…");
+    return;
+  }
+
+  if (!change) return;
+  if (change.source !== folder || page?.curation || page?.overview?.kind !== "untargeted") {
+    state.previewChange = null;
+    return;
+  }
   const overview = !$("targeted-overview").hidden;
-  const removed = state.page.review_scope === "curation_removed";
+  if (!change.pending || (change.kind === "follow" && !overview)) return;
+  change.pending = false;
+  if (change.kind === "unavailable") {
+    state.previewChange = null;
+    state.awaitingPreview = false;
+    renderUntargetedOverview(page.overview, page.curation_causes);
+    showTargetedOverview();
+    return;
+  }
+
+  const dropping = change.kind === "drop";
+  const removed = dropping && page.review_scope === "curation_removed";
+  const revision = navigation.revision;
+  const current = () => {
+    if (state.previewChange !== change) return false;
+    const stillOverview = !$("targeted-overview").hidden;
+    if (state.page === page && overview === stillOverview &&
+        (overview || navigation.revision === revision)) return true;
+    change.pending = true;
+    return false;
+  };
   action(async () => {
-    const page = await requestPage("/api/query", {
-      ...(removed ? {} : state.filters), review_scope: removed ? "matrix" : state.page.review_scope,
-      offset: 0, limit: state.page.limit, without_curation_preview: true,
-    });
+    let updated;
+    try {
+      updated = await requestPage("/api/query", {
+        ...(removed ? {} : state.filters), review_scope: removed ? "matrix" : page.review_scope,
+        offset: 0, limit: page.limit, ...(dropping ? {without_curation_preview: true} : {}),
+      });
+    } catch (error) {
+      if (!current()) return;
+      if (dropping) state.previewChange = null;
+      throw error;
+    }
+    if (!current()) return;
+    if (dropping) state.previewChange = null;
+    state.awaitingPreview = false;
     if (removed) state.filters = {review_scope: "matrix"};
-    renderPage(page);
+    renderPage(updated);
     if (overview) showTargetedOverview();
   });
 }
 function controls() {
-  applyPublishedCuration();
-  applyCurationPreview();
-  applyLostPreview();
   const busy = locked(), analysisBusy = Boolean(analysis?.snapshot.busy);
   document
     .querySelectorAll("[data-idle]")
@@ -274,6 +297,7 @@ async function action(work, message) {
     status(error.message, "error", "review", error.detail);
   } finally {
     state.busy = false;
+    applyPendingCuration();
     controls();
   }
 }
@@ -347,10 +371,14 @@ function showTargetedOverview() {
   $("review").hidden = true;
   syncPath();
 }
+function returnToOverview() {
+  showTargetedOverview();
+  applyPendingCuration();
+}
 export function showBatchOverview() {
   if ($("review").hidden || !state.page?.overview) return;
   navigation.push();
-  showTargetedOverview();
+  returnToOverview();
 }
 navigation.register("review", {
   capture: () => ({
@@ -1065,7 +1093,7 @@ for (const id of ["target-id", "target-sample", "target-attention"]) {
 $("batch-title").addEventListener("click", () => {
   if (!state.page?.overview || !$("targeted-overview").hidden || locked()) return;
   navigation.back(
-    showTargetedOverview,
+    returnToOverview,
     saved => saved.review?.overview &&
       saved.review.page?.source === state.page?.source,
   );
@@ -1164,23 +1192,23 @@ export function openReview(source, reviewPaths) {
   action(openBatch, "正在讀取分析結果…");
 }
 export function curationPreviewSettled(sourceDir) {
-  if (!state.page || folderKey(resultFolder(state.page)) !== folderKey(sourceDir)) return;
-  if (state.page.curation_preview) {
-    state.previewLost = true;
-    applyLostPreview();
-  } else if (state.awaitingPreview) {
-    state.awaitingPreview = false;
-    renderPage(state.page);
-    showTargetedOverview();
-  }
+  const source = folderKey(sourceDir);
+  if (!source || folderKey(resultFolder(state.page)) !== source) return;
+  const previous = state.previewChange;
+  if (previous?.source === source && previous.kind === "drop") return;
+  const hadPreview = state.page.curation_preview ||
+    (previous?.source === source && previous.kind === "follow");
+  if (!hadPreview && !state.awaitingPreview) return;
+  state.previewChange = {source, kind: hadPreview ? "drop" : "unavailable", pending: true};
+  applyPendingCuration();
 }
-export function curationPreviewed() {
-  state.curationPreviewed = true;
-  applyCurationPreview();
+export function curationPreviewed(sourceDir) {
+  state.previewChange = {source: folderKey(sourceDir), kind: "follow", pending: true};
+  applyPendingCuration();
 }
 export function curationPublished(result) {
   state.publishedCuration = result.source_dir;
-  applyPublishedCuration();
+  applyPendingCuration();
 }
 export function analysisBusyChanged() {
   controls();

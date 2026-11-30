@@ -9,7 +9,7 @@ import re
 import sqlite3
 import threading
 import time
-from contextlib import closing
+from contextlib import closing, contextmanager
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -3453,17 +3453,15 @@ def test_review_overview_button_skips_workspace_tab_history(workbench, tmp_path)
     expect(page.locator("#item-title")).to_contain_text("Analyte")
 
 
-def test_a_lapsed_curation_preview_returns_the_review_to_the_matrix(
-    workbench, tmp_path, monkeypatch
-):
-    """Without a valid preview, counts and list are the run's Matrix again."""
+@pytest.fixture
+def curatable_review(tmp_path, monkeypatch):
     from tests.inspector_fixtures import create_review_batch
     from xic_extractor.matrix_curation.export import CurationEvaluation
     from xic_extractor.matrix_curation.steps import StepTable
     from xic_workbench import matrix_curation, workspace
 
     report, _ = create_review_batch(tmp_path)
-    monkeypatch.setattr(workspace, "_curatable", lambda folder: True)
+    monkeypatch.setattr(workspace, "_curatable", lambda folder: folder == tmp_path)
     step = {
         "key": "same_compound",
         "label": "同化合物收斂",
@@ -3523,10 +3521,57 @@ def test_a_lapsed_curation_preview_returns_the_review_to_the_matrix(
             },
         ),
     )
-    page = workbench
-    _open_results(page)
+    return report
+
+
+def _open_curation_review(page, report):
     page.locator("#source").fill(str(report))
     page.locator("#open-form button[type=submit]").click()
+
+
+@contextmanager
+def _hold_curation_review_preview(page, tmp_path):
+    pending = []
+    url = "**/api/matrix-curation/preview"
+    page.route(url, lambda route: pending.append(route))
+    try:
+        _expand_section(page, "#curation-input-tools")
+        metadata = page.locator("#curation-sample_metadata")
+        with page.expect_request(url):
+            metadata.fill(str(tmp_path / "changed-samples.tsv"))
+            metadata.press("Tab")
+        yield pending
+    finally:
+        for route in pending:
+            route.continue_()
+        page.unroute(url)
+
+
+def _release_curation_review_preview(page, pending):
+    with page.expect_response("**/api/matrix-curation/preview") as preview:
+        pending.pop().continue_()
+    assert preview.value.json()["review_follows"]
+    expect(page.locator("#curation-export")).to_be_enabled()
+
+
+def _track_review_queries(page):
+    queries = []
+
+    def record(request):
+        if urlsplit(request.url).path == "/api/query":
+            queries.append(request.post_data_json)
+
+    page.on("request", record)
+    return queries
+
+
+def test_a_lapsed_curation_preview_returns_the_review_to_the_matrix(
+    workbench, curatable_review
+):
+    """Without a valid preview, counts and list are the run's Matrix again."""
+    page = workbench
+    _open_results(page)
+    _open_curation_review(page, curatable_review)
     heading = page.locator("#targeted-overview h2")
     expect(heading).to_have_text("矩陣 3 個 feature，整理後剩 2 個")
     page.locator("#curation-step-same_compound").uncheck()
@@ -3534,6 +3579,119 @@ def test_a_lapsed_curation_preview_returns_the_review_to_the_matrix(
     expect(heading).to_have_text("3 個 feature 進入矩陣")
     page.get_by_role("button", name="瀏覽矩陣 feature").click()
     expect(page.locator("#item-list .item")).to_have_count(3)
+
+
+def test_a_deferred_curation_preview_does_not_query_a_different_result(
+    workbench, tmp_path, curatable_review
+):
+    from tests.inspector_fixtures import create_review_batch
+
+    other_dir = tmp_path / "different-result"
+    other_dir.mkdir()
+    other_report, _ = create_review_batch(other_dir)
+    page = workbench
+    _open_results(page)
+    _open_curation_review(page, curatable_review)
+    expect(page.get_by_role("button", name="瀏覽整理後 feature")).to_be_enabled()
+    with _hold_curation_review_preview(page, tmp_path) as pending:
+        page.get_by_role("button", name="瀏覽整理後 feature").click()
+        expect(page.locator("#selection")).to_be_visible()
+        _release_curation_review_preview(page, pending)
+
+    queries = _track_review_queries(page)
+    page.locator("#batch-description").click()
+    _open_curation_review(page, other_report)
+    expect(page.locator("#batch-description")).to_have_attribute(
+        "title", str(other_report)
+    )
+    expect(page.get_by_role("button", name="瀏覽矩陣 feature")).to_be_enabled()
+    assert queries == []
+
+
+def test_curation_preview_waits_for_the_overview_during_curve_polls(
+    workbench, tmp_path, curatable_review, monkeypatch
+):
+    from xic_workbench import review_curves
+
+    release = threading.Event()
+
+    def blocked(*args, **kwargs):
+        assert release.wait(HANDSHAKE_TIMEOUT_S)
+        raise review_curves.ReviewAcquisitionCancelled()
+
+    monkeypatch.setattr(review_curves, "review_curve_bundle", blocked)
+    page = workbench
+    _open_results(page)
+    _open_curation_review(page, curatable_review)
+    overview = page.get_by_role("button", name="瀏覽整理後 feature")
+    expect(overview).to_be_enabled()
+    try:
+        with _hold_curation_review_preview(page, tmp_path) as pending:
+            overview.click()
+            _configure_curve_sources(page, tmp_path, tmp_path)
+            with page.expect_response("**/api/curves") as started:
+                _read_unread_curves(page)
+            job = started.value.json()
+            assert job["status"] == "running"
+            expect(page.locator("#cancel")).to_be_visible()
+            queries = _track_review_queries(page)
+            _release_curation_review_preview(page, pending)
+            for _ in range(2):
+                with page.expect_response(f"**/api/jobs/{job['id']}") as poll:
+                    pass
+                assert poll.value.json()["status"] == "running"
+            assert queries == []
+            expect(page.locator("#selection")).to_be_visible()
+
+        with page.expect_response("**/api/query"):
+            page.go_back()
+        expect(overview).to_be_enabled()
+        assert [q["review_scope"] for q in queries] == ["matrix"]
+    finally:
+        release.set()
+
+
+@pytest.mark.parametrize("invalidated", [False, True], ids=["current", "invalidated"])
+def test_review_unlock_applies_only_the_latest_curation_preview(
+    workbench, tmp_path, curatable_review, invalidated
+):
+    page = workbench
+    _open_results(page)
+    _open_curation_review(page, curatable_review)
+    overview = page.get_by_role("button", name="瀏覽整理後 feature")
+    expect(overview).to_be_enabled()
+    with _hold_curation_review_preview(page, tmp_path) as pending:
+        overview.click()
+        expect(page.locator("#selection")).to_be_visible()
+        detail_url = "**/api/detail"
+        held = []
+        page.route(detail_url, lambda route: held.append(route))
+        try:
+            with page.expect_request(detail_url):
+                page.locator("#item-list .item").last.click()
+            page.go_back()
+            expect(overview).to_be_visible()
+            expect(overview).to_be_disabled()
+            queries = _track_review_queries(page)
+            _release_curation_review_preview(page, pending)
+            if invalidated:
+                page.locator("#curation-step-same_compound").uncheck()
+                expect(page.locator("#curation-preview")).to_contain_text("請至少啟用")
+            assert queries == []
+
+            with page.expect_response("**/api/query"):
+                held.pop().continue_()
+        finally:
+            for route in held:
+                route.continue_()
+            page.unroute(detail_url)
+
+    if invalidated:
+        expect(page.get_by_role("button", name="瀏覽矩陣 feature")).to_be_enabled()
+    else:
+        expect(overview).to_be_enabled()
+    assert len(queries) == 1
+    assert queries[0].get("without_curation_preview", False) is invalidated
 
 
 def test_unpreviewable_result_shows_its_matrix_instead_of_waiting(
