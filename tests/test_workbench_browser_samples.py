@@ -121,11 +121,22 @@ def test_word_import_preview_finishes_or_stops_without_losing_confirmed_samples(
     workbench, config_dir, tmp_path, monkeypatch, outcome
 ):
     from tests.sample_metadata_sequence_parsing_fixtures import _create_synthetic_docx
-    from xic_extractor import sample_metadata
+    from xic_extractor import raw_sequence, sample_metadata
     from xic_workbench.samples import save_batch_samples
 
     page = workbench
     install_fake_raw_headers(monkeypatch)
+    listing = threading.Event()
+    listing_release = threading.Event()
+    read_header = raw_sequence._analysis_header
+
+    def held_header(path, dll_dir):
+        if not listing_release.is_set():
+            listing.set()
+            assert listing_release.wait(HANDSHAKE_TIMEOUT_S)
+        return read_header(path, dll_dir)
+
+    monkeypatch.setattr(raw_sequence, "_analysis_header", held_header)
     raw_dir = tmp_path / "raw"
     _placeholder_batch(raw_dir, ("NormalBC001_DNA", "QC_Pool_1"))
     sequence = tmp_path / "sequence.docx"
@@ -160,12 +171,11 @@ def test_word_import_preview_finishes_or_stops_without_losing_confirmed_samples(
 
     monkeypatch.setattr(sample_metadata, "_sequence_entries", parse_document)
     _relist_samples(page)
-    expect(page.locator("#t-role-summary")).to_have_text(
-        "Sample 1 · QC 1", timeout=BACKGROUND_JOB_TIMEOUT_MS
-    )
+    assert listing.wait(BACKGROUND_JOB_TIMEOUT_MS / 1000)
     _choose_sequence(page, "#t-injection_order_source", str(sequence))
+    listing_release.set()
     try:
-        assert entered.wait(HANDSHAKE_TIMEOUT_S)
+        assert entered.wait(BACKGROUND_JOB_TIMEOUT_MS / 1000)
         expect(page.locator("#analysis-stop")).to_be_enabled()
         if outcome == "cancel":
             page.locator("#analysis-stop").click()
@@ -185,6 +195,52 @@ def test_word_import_preview_finishes_or_stops_without_losing_confirmed_samples(
     expect(page.locator("#t-sequence-browse")).to_be_enabled()
     expect(page.locator("#t-sequence-name")).to_have_text("sequence.docx")
     expect(page.locator("#t-injection_order_source")).to_have_value(str(sequence))
+
+
+def test_stopping_a_listing_drops_the_input_changed_while_it_ran(
+    workbench, config_dir, tmp_path, monkeypatch
+):
+    from tests.sample_metadata_sequence_parsing_fixtures import _create_synthetic_docx
+    from xic_extractor import raw_sequence
+
+    page = workbench
+    install_fake_raw_headers(monkeypatch)
+    listing = threading.Event()
+    listing_release = threading.Event()
+    read_header = raw_sequence._analysis_header
+
+    def held_header(path, dll_dir):
+        if not listing_release.is_set():
+            listing.set()
+            assert listing_release.wait(HANDSHAKE_TIMEOUT_S)
+        return read_header(path, dll_dir)
+
+    monkeypatch.setattr(raw_sequence, "_analysis_header", held_header)
+    raw_dir = tmp_path / "raw"
+    _placeholder_batch(raw_dir, ("NormalBC001_DNA", "QC_Pool_1"))
+    sequence = tmp_path / "sequence.docx"
+    _create_synthetic_docx(sequence)
+    starts = []
+    page.on(
+        "request",
+        lambda request: (
+            starts.append(request.url)
+            if request.url.endswith("/api/analysis/start")
+            else None
+        ),
+    )
+    _relist_samples(page)
+    assert listing.wait(BACKGROUND_JOB_TIMEOUT_MS / 1000)
+    _choose_sequence(page, "#t-injection_order_source", str(sequence))
+    try:
+        page.locator("#analysis-stop").click()
+        with page.expect_response("**/api/analysis/cancel"):
+            page.get_by_role("button", name="停止工作", exact=True).last.click()
+    finally:
+        listing_release.set()
+    expect(page.locator("#analysis-job-title")).to_contain_text("已停止")
+    expect(page.locator("#analysis-stop")).to_be_hidden()
+    assert len(starts) == 1
 
 
 def test_targeted_reports_sequence_warnings_before_analysis_and_after_reload(

@@ -7,8 +7,9 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from time import perf_counter, sleep
+from time import perf_counter
 
+from xic_extractor.configuration.atomic_write import replace_file
 from xic_extractor.execution.process_memory import (
     ProcessMemoryCollector,
     ProcessMemoryPeak,
@@ -431,26 +432,13 @@ class TimingRecorder:
             )
             try:
                 temporary_path.write_text(serialized, encoding="utf-8")
-                _replace_live_output(temporary_path, self.live_output_path)
+                replace_file(temporary_path, self.live_output_path)
             finally:
                 if temporary_path.exists():
                     try:
                         temporary_path.unlink()
                     except OSError:
                         pass
-
-
-def _replace_live_output(temporary_path: Path, output_path: Path) -> None:
-    """Retry transient Windows locks while preserving atomic live updates."""
-
-    for attempt in range(5):
-        try:
-            temporary_path.replace(output_path)
-            return
-        except PermissionError:
-            if attempt == 4:
-                raise
-            sleep(0.05 * (attempt + 1))
 
 
 def _clean_metrics(metrics: Mapping[str, object]) -> dict[str, JsonMetric]:

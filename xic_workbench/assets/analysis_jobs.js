@@ -6,6 +6,7 @@ import {
 import {
   sampleMetadata,
   renderSampleSummary,
+  resumeSampleListing,
 } from "./analysis_samples.js";
 import { createAnalysisSession } from "./analysis_session.js";
 import {
@@ -179,6 +180,7 @@ function completeJob(snapshot, job) {
   const samplesApplied =
     job.kind === "samples" &&
     sampleMetadata.completeJob(job, snapshot.results.samples);
+  if (job.kind === "samples") resumeSampleListing(job.status === "cancelled");
   if (job.status === "succeeded") {
     if (job.kind === "samples") {
       const page = snapshot.results.samples.page || "untargeted";
