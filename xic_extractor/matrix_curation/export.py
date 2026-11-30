@@ -315,9 +315,8 @@ def prepare_matrix_curation(
         source.matrix_path, required_columns=("Mz", "RT"), encoding="utf-8-sig"
     )
     identities = read_matrix_identities(
-        source.identity_path,
-        matrix_header=header,
-        matrix_rows=rows,
+        json.loads(source.identity_path.read_text(encoding="utf-8")),
+        matrix_row_count=len(rows),
         matrix_digest=matrix_digest,
     )
     features = tuple(

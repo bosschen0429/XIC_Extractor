@@ -152,7 +152,7 @@ def test_run_no_nl_reference_selects_each_samples_component(
         if pair_state == "shape_review":
             projection = result.targeted_product_projection
             assert projection is not None and projection.counted_detection
-            assert projection.review_state == "flagged"
+            assert projection.product_state == "detected_flagged"
             assert "trace_morphology_review" in projection.review_reasons
         if pair_state == "same_reference":
             other = file.results["SameReference"]
@@ -340,7 +340,7 @@ def _config(tmp_path: Path) -> ExtractionConfig:
     return ExtractionConfig(
         data_dir=data_dir,
         dll_dir=dll_dir,
-        output_csv=output_dir / "xic_results.csv",
+        output_dir=output_dir,
         ms2_precursor_tol_da=0.5,
         nl_min_intensity_ratio=0.01,
         execution=in_process_execution(),

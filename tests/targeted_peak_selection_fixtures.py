@@ -8,7 +8,7 @@ def _config(tmp_path) -> ExtractionConfig:
     return ExtractionConfig(
         data_dir=tmp_path,
         dll_dir=tmp_path,
-        output_csv=tmp_path / "xic_results.csv",
+        output_dir=tmp_path,
         ms2_precursor_tol_da=0.5,
         nl_min_intensity_ratio=0.01,
         execution=in_process_execution(),

@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from xic_workbench.config_io import write_settings, write_targets
+from xic_workbench.config_io import write_work
 from xic_workbench.jobs import AnalysisJobs
 
 
@@ -49,11 +49,10 @@ def test_targeted_dispatch_freezes_inputs_until_completion(tmp_path, monkeypatch
     jobs = AnalysisJobs(config_dir)
     monkeypatch.setattr(jobs._executor, "submit", lambda *args: submitted.append(args))
     try:
-        write_settings(settings, config_dir=config_dir)
-        write_targets(targets, config_dir=config_dir)
+        write_work(settings, targets, config_dir=config_dir)
         jobs.start("targeted", {"settings": settings, "targets": targets})
-        write_settings({**settings, "dll_dir": str(raw)}, config_dir=config_dir)
-        write_targets(
+        write_work(
+            {**settings, "dll_dir": str(raw)},
             [{**target, "expected_rt_min": "8"} for target in targets],
             config_dir=config_dir,
         )
@@ -68,7 +67,7 @@ def test_targeted_dispatch_freezes_inputs_until_completion(tmp_path, monkeypatch
             ("A", 2),
             ("B", 2),
         ]
-        run_folder = request.config.output_csv.parent
+        run_folder = request.config.output_dir
         assert run_folder.parent == tmp_path / "output"
         assert "_targeted" in run_folder.name
     finally:
@@ -97,8 +96,7 @@ def _snapshot_workspace(tmp_path, *, order_source=None):
             istd_pair="",
         )
     ]
-    write_settings(settings, config_dir=config_dir)
-    write_targets(targets, config_dir=config_dir)
+    write_work(settings, targets, config_dir=config_dir)
     return config_dir, settings, targets
 
 
@@ -253,4 +251,4 @@ def test_relative_workbench_config_uses_absolute_temporary_inputs(
     frozen_order = request.config.injection_order_source
     assert frozen_order.is_absolute()
     assert not frozen_order.exists()
-    assert request.config.output_csv.parent == tmp_path / "output"
+    assert request.config.output_dir == tmp_path / "output"

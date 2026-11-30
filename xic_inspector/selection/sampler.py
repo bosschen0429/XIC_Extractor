@@ -40,6 +40,8 @@ def sampling_rank(serialized_ref: str, seed: int) -> str:
 
 def review_case_key(item: CanonicalItem) -> tuple[str, str, str]:
     """Use scoped observation facts, never cell presence as coverage."""
+    if item.kind == "candidate":
+        return "candidate", "unavailable", item.stratum
     summary = item.details.get("review_summary", {})
     observed = summary.get(
         "observed_sample_count",
@@ -52,17 +54,6 @@ def review_case_key(item: CanonicalItem) -> tuple[str, str, str]:
         ),
     )
     scope = summary.get("scope_sample_count", len(item.sample_ids))
-    return review_case(
-        item.kind, item.stratum, observed, scope, summary.get("origin_kinds", ())
-    )
-
-
-def review_case(
-    kind: str, stratum: str, observed: int, scope: int, origins: Sequence[str]
-) -> tuple[str, str, str]:
-    """Classify either selection summaries or the selected rendered facts."""
-    if kind == "candidate":
-        return "candidate", "unavailable", stratum
     coverage = (
         "broad"
         if observed >= max(2, scope - 1)
@@ -70,8 +61,9 @@ def review_case(
         if observed >= 2
         else "limited"
     )
+    origins = summary.get("origin_kinds", ())
     origin = next((kind for kind in _ORIGIN_ORDER if kind in origins), "unavailable")
-    return coverage, origin if coverage != "limited" else "unavailable", stratum
+    return coverage, origin if coverage != "limited" else "unavailable", item.stratum
 
 
 def sample_cross_sample_sha256(

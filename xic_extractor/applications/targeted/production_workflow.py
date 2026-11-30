@@ -492,7 +492,6 @@ def _finalized_product_projection(
             projection,
             product_state="not_counted",
             counted_detection=False,
-            review_state="review_required",
             projection_reason=no_write_reason,
         )
     evidence = cast(ObservedSearchSubject, evidence)
@@ -506,8 +505,6 @@ def _finalized_product_projection(
     return build_targeted_product_projection(
         TargetedProductContext(
             role="ISTD" if target.is_istd else "Analyte",
-            target_label=target.label,
-            istd_pair=target.istd_pair,
             neutral_loss_required=target.neutral_loss_da is not None,
         ),
         rt=evidence.hypothesis.peak.rt_apex_min,

@@ -1,8 +1,8 @@
 """Stateless CID-NL labels and presentation for already-selected evidence.
 
-The source owns loading, sample scope and evidence cards. These functions
-consume its cards, explicit scope and projected curves without accessing the
-source, reading payloads or validating scientific evidence.
+The source owns loading, sample scope and evidence. These functions assemble
+the item and its sample answers without accessing the source or validating
+scientific evidence.
 """
 
 from __future__ import annotations
@@ -12,14 +12,7 @@ from dataclasses import asdict
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from xic_inspector.sources.cid_nl import Card, CardRef, ItemEvidence
-
-_REASON_LABELS = {
-    "insufficient_method_evidence": "找過，沒有 MS1 峰也沒有 MS2 支持",
-    "no_unique_qualifying_relation": "沒有可唯一確認的 MS2 與峰的對應",
-    "discovery_candidate_not_search_eligible": "初始候選未符合後續搜尋條件",
-    "product_mz_out_of_tolerance": "碎片離子 m/z 超出容許範圍",
-}
+    from xic_inspector.sources.cid_nl import ItemEvidence
 
 
 def blank_reason(cell: dict[str, Any]) -> str | None:
@@ -39,7 +32,7 @@ def blank_reason(cell: dict[str, Any]) -> str | None:
     if variant == "searched_no_observation" or "searched_no_observation" in states:
         return "找過，沒有可用的峰"
     if "insufficient_method_evidence" in reasons:
-        return _REASON_LABELS["insufficient_method_evidence"]
+        return "找過，沒有 MS1 峰也沒有 MS2 支持"
     if variant == "not_quantifiable":
         return "有峰，但無法定量"
     if variant == "rejected_observation":
@@ -103,31 +96,6 @@ def competition_entry(
     }
 
 
-def exclusion_record(
-    card: Card,
-    *,
-    scope: tuple[list[str], list[str]],
-    sample_labels: Mapping[str, str],
-) -> dict[str, Any]:
-    """Why an excluded candidate was not used."""
-    sample_ids, candidate_ids = scope
-    sid = sample_ids[0] if sample_ids else ""
-    reason = card.facts.get("reason_code", "")
-    return {
-        "ref": card.ref,
-        "title": f"{sample_labels.get(sid, sid)} · 已排除候選",
-        "compact_review": True,
-        "sample_ids": sample_ids,
-        "candidate_ids": candidate_ids,
-        "fields": [
-            {
-                "label": "為什麼未採用",
-                "value": _REASON_LABELS.get(reason, reason or "未記錄排除原因"),
-            }
-        ],
-    }
-
-
 def _item_labels(view: ItemEvidence, samples):
     title = {
         "established": "已建立分組",
@@ -181,7 +149,6 @@ def build_sample(
     sid: str,
     *,
     sample_labels: Mapping[str, str],
-    decision_refs: list[CardRef],
 ) -> dict[str, Any]:
     """One sample's saved value and what to read beside it."""
     cells = [c for c in view.cells if c["sample_key"] == sid]
@@ -202,7 +169,6 @@ def build_sample(
         **({"note": note} if note else {}),
         "risk_labels": [label for cell in cells for label in cell_risks(cell)],
         **({"competition": competition} if competition else {}),
-        "decision_refs": decision_refs,
     }
 
 
@@ -210,9 +176,6 @@ def build_render_item(
     view: ItemEvidence,
     *,
     samples: list[dict[str, Any]],
-    readable_records: list[dict[str, Any]],
-    measured_mz_by_candidate: Mapping[tuple[str, str], float | None],
-    relationship_members: list[dict[str, Any]],
 ) -> dict[str, Any]:
     """Assemble presentation from selected evidence; never select or reload it."""
     item = view.item
@@ -224,17 +187,7 @@ def build_render_item(
         "rt_apex_min": item.witnesses[0].rt_apex_min if item.witnesses else None,
         **_item_labels(view, samples),
         "samples": samples,
-        "witnesses": [
-            {
-                **asdict(w),
-                "ms1_apex_mz": measured_mz_by_candidate.get(
-                    (w.candidate_id, w.sample_key)
-                ),
-            }
-            for w in item.witnesses
-        ],
-        "details": {"readable_records": readable_records},
+        "witnesses": [asdict(witness) for witness in item.witnesses],
         "review_summary": view.review_summary,
-        "relationship_members": relationship_members,
         "curves": [],
     }

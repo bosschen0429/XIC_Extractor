@@ -1,10 +1,5 @@
-"""Helpers shared by test_xic_inspector_html and other test modules."""
-
 from __future__ import annotations
 
-import json
-import shutil
-import subprocess
 from importlib.resources import files
 
 _ASSETS = files("xic_inspector.rendering").joinpath("assets")
@@ -15,19 +10,17 @@ INSPECTOR_JS = "\n".join(
 
 
 def build_peak_comparison_payload() -> dict:
-    """Measured peaks with unequal heights, tails and nonlinear RT projections."""
+    """Measured peaks with unequal heights, tails and RT grids."""
     curves = []
-    for sid, raw, aligned, intensity in (
+    for sid, raw, intensity in (
         (
             "A",
             [4, 4.5, 4.8, 5, 5.2, 5.7, 6],
-            [9, 9.4, 9.8, 10, 10.3, 10.9, 11.2],
             [10, 15, 60, 100, 65, 20, 10],
         ),
         (
             "B",
             [6, 6.5, 6.8, 7, 7.4, 8, 8.4],
-            [9.1, 9.6, 10, 10.2, 10.8, 11.7, 12.1],
             [30, 35, 95, 200, 110, 50, 30],
         ),
     ):
@@ -35,24 +28,17 @@ def build_peak_comparison_payload() -> dict:
             {
                 "sample_id": sid,
                 "raw_rts": raw,
-                "aligned_rts": aligned,
                 "raw_intensities": intensity,
                 "processed_curves": [
                     {
                         "kind": "smoothed",
                         "rts": raw,
-                        "aligned_rts": aligned,
                         "intensities": intensity,
                     }
                 ],
                 "apex_rt": raw[3],
                 "bound_left_rt": raw[1],
                 "bound_right_rt": raw[5],
-                "aligned_apex_rt": aligned[3],
-                "aligned_bound_left_rt": aligned[1],
-                "aligned_bound_right_rt": aligned[5],
-                "rt_alignment_methods": ["loess"],
-                "rt_alignment_label": "校正 RT：loess",
             }
         )
     return {
@@ -72,42 +58,6 @@ def build_peak_comparison_payload() -> dict:
             }
         ],
     }
-
-
-def _evaluate_report_functions(payload, expression):
-    """Exercise actual plot/evidence helpers before registering DOM interaction.
-
-    The browser lane owns real DOM and lifecycle checks. This minimal surface
-    keeps the independent numerical/meaning oracles fast without copying plots.
-    """
-    script = _ASSETS.joinpath("inspector.js").read_text(encoding="utf-8")
-    prefix = script.split("\n  $('detail-panel').addEventListener", 1)[0]
-    assert prefix != script
-    document = (
-        "var document={createElement:()=>({dataset:{},"
-        "querySelector:()=>({dataset:{}})})};"
-        "var container={append(){}};"
-    )
-    node = shutil.which("node")
-    assert node is not None, "Node.js is required to test the Inspector JavaScript"
-    js = (
-        document
-        + "console.log("
-        + prefix
-        + expression
-        + "} return mount(container,"
-        + json.dumps(payload, ensure_ascii=False)
-        + ",{mode:'result'});})());"
-    )
-    result = subprocess.run(
-        [node],
-        input=js,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        check=True,
-    )
-    return json.loads(result.stdout)
 
 
 def build_origin_curve_payload() -> dict:

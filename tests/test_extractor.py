@@ -1381,7 +1381,7 @@ def test_formal_run_does_not_publish_on_raw_read_failure(
         _open_raw_factory(errors={"Bad.raw": RuntimeError("file locked")}),
     )
 
-    workbook_path = config.output_csv.with_suffix(".xlsx")
+    workbook_path = config.output_dir / "xic_results.xlsx"
     with pytest.raises(
         RuntimeError, match="Targeted RAW acquisition failed.*Bad.*file locked"
     ):
@@ -1706,7 +1706,7 @@ def _config(tmp_path: Path) -> ExtractionConfig:
     return ExtractionConfig(
         data_dir=data_dir,
         dll_dir=dll_dir,
-        output_csv=output_dir / "xic_results.csv",
+        output_dir=output_dir,
         ms2_precursor_tol_da=0.5,
         nl_min_intensity_ratio=0.01,
         execution=in_process_execution(),

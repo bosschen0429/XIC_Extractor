@@ -129,16 +129,6 @@
 .settings-grid .span-all {
   grid-column: 1 / -1;
 }
-.advanced-panel {
-  margin-top: 14px;
-  padding: 16px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--surface-2);
-}
-.advanced-panel .field.checkbox {
-  background: var(--surface);
-}
 .field.is-custom > span:first-child,
 .field.is-custom.checkbox > span {
   color: var(--warn);
@@ -151,27 +141,6 @@
 .field.checkbox.is-custom {
   border-color: var(--warn-line);
   background: var(--warn-soft);
-}
-.default-hint {
-  min-height: 0;
-  margin-left: 6px;
-  padding: 0 6px;
-  border: 0;
-  border-radius: 999px;
-  background: var(--warn-soft);
-  color: var(--warn);
-  font-size: 11px;
-  font-weight: 550;
-  vertical-align: 1px;
-}
-.default-hint:hover {
-  background: var(--warn-line);
-  color: var(--ink);
-}
-.method-summary-line {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 16px;
 }
 
 .target-preview table {
@@ -194,14 +163,6 @@
   margin-top: 8px;
   color: var(--subtle);
   font-size: 12px;
-}
-.target-preview-empty {
-  padding: 16px;
-  border: 1px dashed var(--border);
-  border-radius: 10px;
-  color: var(--subtle);
-  font-size: 13px;
-  text-align: center;
 }
 .istd-flag {
   color: var(--accent);
@@ -472,24 +433,6 @@
 .result-warning + .result-warning {
   margin-top: 6px;
 }
-.detect-bar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.detect-bar span {
-  display: block;
-  width: 64px;
-  height: 6px;
-  overflow: hidden;
-  border-radius: 999px;
-  background: var(--line);
-}
-.detect-bar i {
-  display: block;
-  height: 100%;
-  background: var(--ok);
-}
 
 .toolbar {
   display: flex;
@@ -527,9 +470,6 @@
 }
 .editor-table td button {
   min-height: 30px;
-}
-#quality-paths .path-line:first-child {
-  margin-top: 0;
 }
 
 @media (max-width: 1180px) {
@@ -583,7 +523,6 @@
   .path-line > small.field-help { grid-column: 1 / -1; }
 }
 
-.method-difference { font-weight: 600; }
 .sequence-conflicts {
   margin: 4px 0 0;
   padding-left: 18px;

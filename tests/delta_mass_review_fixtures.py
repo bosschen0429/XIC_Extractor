@@ -49,7 +49,6 @@ def review_payload(source: Path, index: int = 0) -> dict:
             "limit": 1,
             "offset": index,
             "review_scope": "all",
-            "case_counts": {},
         },
         "samples": [
             {"id": s["sample_key"], "label": s["sample_stem"]} for s in samples

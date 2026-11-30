@@ -386,10 +386,10 @@ def test_untargeted_job_uses_shared_execution_profile_when_omitted(
     tmp_path, monkeypatch
 ):
     from xic_extractor.applications.untargeted import full_analysis as untargeted
-    from xic_workbench.config_io import write_settings
+    from xic_workbench.config_io import write_application_settings
 
     config_dir = tmp_path / "config"
-    write_settings({}, config_dir=config_dir)
+    write_application_settings({}, config_dir=config_dir)
     captured = {}
 
     class Run:

@@ -117,7 +117,6 @@ def _row(**fields: str) -> dict[str, str]:
         "Projection Review Reasons": "",
         "Projection Conflict Reasons": "",
         "Projection Not Counted Reasons": "",
-        "Projection Exclusion Reasons": "",
     }
     return row | fields
 

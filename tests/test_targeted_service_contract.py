@@ -223,7 +223,7 @@ def _config() -> ExtractionConfig:
     return ExtractionConfig(
         data_dir=Path("data"),
         dll_dir=Path("dll"),
-        output_csv=Path("output/xic_results.csv"),
+        output_dir=Path("output"),
         ms2_precursor_tol_da=0.5,
         nl_min_intensity_ratio=0.01,
         execution=in_process_execution(),

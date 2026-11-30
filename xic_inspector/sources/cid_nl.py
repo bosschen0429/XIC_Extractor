@@ -1,9 +1,8 @@
 """Load and scope retained CID-NL evidence for the shared Inspector.
 
 The scientific reader owns payload validation and reads each concept once. This
-adapter scopes an item to its candidates, builds the item's evidence cards from
-the concepts those candidates relate to;
-cid_nl_presentation assembles labels and readable cards.
+adapter scopes an item to its candidates and their related facts;
+cid_nl_presentation assembles labels and sample answers.
 """
 
 from __future__ import annotations
@@ -37,8 +36,6 @@ from xic_inspector.selection.canonical import (
 from xic_inspector.selection.strata import classify_scoped_stratum
 from xic_inspector.sources import cid_nl_presentation as presentation
 
-CardRef = str | tuple[str, str]
-
 
 def read_summary(path: str | Path) -> dict[str, Any]:
     """Read compact metadata without retrieving curve payloads.
@@ -53,35 +50,15 @@ def read_summary(path: str | Path) -> dict[str, Any]:
 
 
 @dataclass(frozen=True, slots=True)
-class Card:
-    """One evidence card as presented: a recorded fact, and which of the item's
-    samples and candidates it concerns."""
-
-    kind: str
-    ref: CardRef
-    facts: dict[str, Any]
-    keys: frozenset[CandidateKey]
-    samples: frozenset[str]
-
-
-@dataclass(frozen=True, slots=True)
 class ItemEvidence:
-    """One scoped review item: its state, computed from the evidence, and the
-    cards it is presented with."""
+    """One scoped review item and its state computed from the evidence."""
 
     item: CanonicalItem
-    cards: tuple[Card, ...]
     state: Any
     losses: tuple[float, ...]
     cells: tuple[dict[str, Any], ...]
     support_origins: dict[str, dict[str, Any]]
     review_summary: dict[str, Any]
-    members: tuple[dict[str, Any], ...]
-    measured_mz: dict[CandidateKey, float | None]
-
-
-def _candidate_ref(key: CandidateKey) -> str:
-    return json.dumps(key, separators=(",", ":"))
 
 
 def build_item_evidence(
@@ -93,8 +70,8 @@ def build_item_evidence(
     keys: Iterable[CandidateKey],
     scope: set[str],
 ) -> ItemEvidence:
-    """Scope one item to its candidates, compute its state from their facts and
-    the group's cells, then build its cards for presentation."""
+    """Scope one item to its candidates and compute its state from their facts
+    and the group's cells."""
     keys = set(keys)
     scoped = sorted(key for key in keys if key[1] in scope)
     group = evidence.groups.get(gid) if gid is not None else None
@@ -103,7 +80,6 @@ def build_item_evidence(
         for ref in evidence.candidates[key].groups:
             if evidence.groups[ref].feature_id in (None, gid):
                 groups.setdefault(ref, set()).add(key)
-    excluded_keys = [key for key in scoped if evidence.candidates[key].exclusion]
     cells = [
         {**cell, "quantitative_value": cell["value"]}
         for sid, cell in sorted(group.cells.items() if kind == "row" and group else ())
@@ -116,10 +92,9 @@ def build_item_evidence(
         cell_attention(cell["variant"], cell["value"], bool(cell["risk_flags"]))
         for cell in cells_by_sample.values()
     )
-    excluded = {sid for _, sid in excluded_keys}
     stratum = classify_scoped_stratum(
         is_attention=attention,
-        is_excluded=bool(excluded),
+        is_excluded=any(evidence.candidates[key].exclusion for key in scoped),
         has_null_cell=any(c["quantitative_value"] is None for c in cells),
         has_zero_cell=any(c["quantitative_value"] == 0 for c in cells),
     )
@@ -160,20 +135,8 @@ def build_item_evidence(
         details={"review_summary": review_summary},
     )
     row = group if kind == "row" else None
-    cards = tuple(
-        Card(
-            "exclusions",
-            _candidate_ref(key),
-            facts,
-            frozenset((key,)),
-            frozenset((key[1],)),
-        )
-        for key in excluded_keys
-        if (facts := evidence.candidates[key].exclusion) is not None
-    )
     return ItemEvidence(
         item=item,
-        cards=cards,
         state=evidence.groups[min(groups)].disposition
         if groups
         else row.disposition
@@ -194,10 +157,6 @@ def build_item_evidence(
         cells=tuple(cells),
         support_origins=origins,
         review_summary=review_summary,
-        members=members if kind == "row" else (),
-        measured_mz={
-            key: evidence.candidates[key].fields["ms1_apex_mz"] for key in scoped
-        },
     )
 
 
@@ -421,70 +380,8 @@ class CidNlSource:
                     view,
                     sid,
                     sample_labels=self.sample_labels,
-                    decision_refs=_decision_refs(view, sid),
                 )
                 for sid in item.sample_ids
             ]
-            rendered.append(
-                presentation.build_render_item(
-                    view,
-                    samples=samples,
-                    readable_records=self._readable_records(view),
-                    measured_mz_by_candidate=view.measured_mz,
-                    relationship_members=[
-                        {
-                            "subject_id": member["subject_id"],
-                            "sample_id": member["sample_key"],
-                            "sample_label": self.sample_labels.get(
-                                member["sample_key"], member["sample_key"]
-                            ),
-                        }
-                        for member in view.members
-                    ],
-                )
-            )
+            rendered.append(presentation.build_render_item(view, samples=samples))
         return rendered
-
-    def _readable_records(self, view: ItemEvidence) -> list[dict[str, Any]]:
-        item = view.item
-        return [
-            presentation.exclusion_record(
-                card,
-                scope=_card_scope(item, card),
-                sample_labels=self.sample_labels,
-            )
-            for card in view.cards
-            if card.kind == "exclusions"
-        ]
-
-
-def _decision_refs(view: ItemEvidence, sample_id: str) -> list[CardRef]:
-    """The exclusion records of an excluded candidate's sample."""
-    item = view.item
-    if item.kind != "candidate" or item.stratum != "excluded":
-        return []
-    return sorted(
-        {
-            card.ref
-            for card in view.cards
-            if card.kind == "exclusions" and sample_id in card.samples
-        }
-    )
-
-
-def _card_scope(item: CanonicalItem, card: Card) -> tuple[list[str], list[str]]:
-    """The item samples and candidates a card shows it concerns."""
-    recorded_sample = card.facts.get("sample_key", card.facts.get("sample_id"))
-    if recorded_sample is not None:
-        sample_ids = [recorded_sample] if recorded_sample in item.sample_ids else []
-    else:
-        sample_ids = sorted(card.samples)
-    candidate_ids = {cid for cid, _ in card.keys}
-    recorded_candidate = card.facts.get("candidate_id")
-    if recorded_candidate is not None and any(
-        witness.candidate_id == recorded_candidate
-        and (recorded_sample is None or witness.sample_key == recorded_sample)
-        for witness in item.witnesses
-    ):
-        candidate_ids.add(recorded_candidate)
-    return sample_ids, sorted(candidate_ids)

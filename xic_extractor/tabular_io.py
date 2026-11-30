@@ -108,22 +108,6 @@ def validate_delimited_header(
     return header
 
 
-def read_tsv_with_header(
-    path: Path,
-    *,
-    required_columns: Sequence[str] = (),
-    encoding: str = "utf-8",
-) -> tuple[tuple[str, ...], list[dict[str, str]]]:
-    with path.open(encoding=encoding, newline="") as handle:
-        reader = csv.DictReader(handle, delimiter="\t")
-        header = validate_delimited_header(
-            reader.fieldnames,
-            path=path,
-            required_columns=required_columns,
-        )
-        return header, list(reader)
-
-
 def read_tsv_with_header_snapshot(
     path: Path,
     *,

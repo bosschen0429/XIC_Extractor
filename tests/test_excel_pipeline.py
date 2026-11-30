@@ -36,7 +36,7 @@ def test_workbook_filters_belong_to_tables_not_overlapping_worksheet_ranges(tmp_
         config,
         [_target("WithNL")],
         _run_output(with_diagnostics=True),
-        output_path=config.output_csv.with_suffix(".xlsx"),
+        output_path=config.output_dir / "xic_results.xlsx",
     )
     ns = {"s": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
     with ZipFile(path) as archive:
@@ -73,7 +73,7 @@ def test_workbook_retains_nonempty_decision_inputs_without_sidecars(tmp_path):
         _config(tmp_path),
         injection_order_source=context,
     )
-    path = config.output_csv.with_suffix(".xlsx")
+    path = config.output_dir / "xic_results.xlsx"
     write_excel_from_run_output(
         config,
         [_target("WithNL")],
@@ -249,7 +249,7 @@ def _config(
     return ExtractionConfig(
         data_dir=tmp_path / "raw",
         dll_dir=tmp_path / "dll",
-        output_csv=tmp_path / "output" / "xic_results.csv",
+        output_dir=tmp_path / "output",
         ms2_precursor_tol_da=0.5,
         nl_min_intensity_ratio=0.01,
         execution=in_process_execution(),
@@ -318,7 +318,6 @@ def _run_output(*, with_diagnostics: bool) -> RunOutput:
         targeted_product_projection=TargetedProductProjection(
             product_state="detected_flagged",
             counted_detection=True,
-            review_state="flagged",
             projection_reason=(
                 "decision: detected_flagged; review: targeted_acquired_signal_gaps"
             ),

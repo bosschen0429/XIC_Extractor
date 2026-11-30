@@ -6,8 +6,10 @@ from pathlib import Path
 
 import pytest
 
-from tests.matrix_curation_fixtures import write_cell_evidence
-from tests.matrix_review_fixtures import current_matrix_review_row
+from tests.matrix_curation_fixtures import (
+    write_cell_evidence,
+    write_matrix_identity_metadata,
+)
 from xic_extractor.matrix_curation.istd import windows_from_target_snapshot
 from xic_extractor.matrix_curation.mass_rt_windows import MzRtWindow, mz_rt_window
 from xic_extractor.matrix_curation.same_compound import (
@@ -23,11 +25,10 @@ from xic_extractor.matrix_curation.steps import (
     StepResult,
 )
 from xic_extractor.output.alignment.matrix_output_contract import (
-    MATRIX_REVIEW_COLUMNS,
     public_matrix_mz_text,
 )
 from xic_extractor.sample_metadata import SAMPLE_METADATA_COLUMNS, load_sample_metadata
-from xic_extractor.tabular_io import read_tsv_with_header, write_tsv
+from xic_extractor.tabular_io import read_tsv_with_header_snapshot, write_tsv
 
 SAMPLES = tuple(f"s{index}" for index in range(1, 7))
 SAMPLE_SCALE = (1.0, 2.0, 3.0, 5.0, 8.0, 13.0)
@@ -971,22 +972,17 @@ def _curation_folder(folder: Path, *, with_cells: bool = True) -> Path:
         ("F000003", 500.0, 20.0, ("1", "1", "1")),
         ("F000004", 300.0, 15.0, ("", "", "")),
     )
-    matrix, review = [], []
-    for index, (feature_id, mz, rt, values) in enumerate(rows, start=1):
+    matrix = []
+    for _, mz, rt, values in rows:
         sample_values = dict(zip(STUDY, values, strict=True))
         matrix.append(
             {"Mz": public_matrix_mz_text(repr(mz)), "RT": str(rt), **sample_values}
         )
-        review.append(
-            current_matrix_review_row(
-                index=index,
-                mz=repr(mz),
-                rt=str(rt),
-                feature_id=feature_id,
-            )
-        )
-    write_tsv(folder / "alignment_matrix.tsv", matrix, ("Mz", "RT", *STUDY))
-    write_tsv(folder / "alignment_review.tsv", review, MATRIX_REVIEW_COLUMNS)
+    path = folder / "alignment_matrix.tsv"
+    write_tsv(path, matrix, ("Mz", "RT", *STUDY))
+    write_matrix_identity_metadata(
+        path, [(feature_id, mz) for feature_id, mz, _, _ in rows]
+    )
     if with_cells:
         write_cell_evidence(
             folder,
@@ -1034,7 +1030,7 @@ def _export(tmp_path, name, steps, istd=None, *, nucleoside_list=None):
         nucleoside_list=nucleoside_list,
         istd_source="fixture" if istd else "",
     ).write_to(output)
-    _, decisions = read_tsv_with_header(output / "feature_decisions.tsv")
+    _, decisions, _ = read_tsv_with_header_snapshot(output / "feature_decisions.tsv")
     return (
         output,
         {row["feature_id"]: row for row in decisions},
@@ -1119,8 +1115,8 @@ def test_export_excludes_unassigned_derivative_without_inventing_a_parent(tmp_pa
         row("F000002", 279.021411, samples=STUDY),
         row("F000003", 301.003355, samples=STUDY, scale=0.15),
     )
-    matrix, review = [], []
-    for index, (feature, cells) in enumerate(feature_rows, 1):
+    matrix = []
+    for feature, cells in feature_rows:
         sample_values = {sample: str(cells[sample].value) for sample in STUDY}
         matrix.append(
             {
@@ -1129,16 +1125,11 @@ def test_export_excludes_unassigned_derivative_without_inventing_a_parent(tmp_pa
                 **sample_values,
             }
         )
-        review.append(
-            current_matrix_review_row(
-                index=index,
-                mz=repr(feature.matrix_mz),
-                rt="10.0",
-                feature_id=feature.feature_id,
-            )
-        )
-    write_tsv(source / "alignment_matrix.tsv", matrix, ("Mz", "RT", *STUDY))
-    write_tsv(source / "alignment_review.tsv", review, MATRIX_REVIEW_COLUMNS)
+    path = source / "alignment_matrix.tsv"
+    write_tsv(path, matrix, ("Mz", "RT", *STUDY))
+    write_matrix_identity_metadata(
+        path, [(feature.feature_id, feature.matrix_mz) for feature, _ in feature_rows]
+    )
     _samples(tmp_path / "samples.tsv")
     write_cell_evidence(
         source, {feature.feature_id: cells for feature, cells in feature_rows}
@@ -1150,9 +1141,9 @@ def test_export_excludes_unassigned_derivative_without_inventing_a_parent(tmp_pa
     assert decisions["F000003"]["same_compound_via_feature_ids"] == "F000001;F000002"
     assert decisions["F000001"]["same_compound_ion_form"] == UNCONFIRMED
     assert decisions["F000002"]["same_compound_ion_form"] == UNCONFIRMED
-    _, kept = read_tsv_with_header(output / "analysis_matrix.tsv")
+    _, kept, _ = read_tsv_with_header_snapshot(output / "analysis_matrix.tsv")
     assert [r["Mz"] for r in kept] == ["300.0000", "279.0214"]
-    _, reviews = read_tsv_with_header(output / "same_compound_review.tsv")
+    _, reviews, _ = read_tsv_with_header_snapshot(output / "same_compound_review.tsv")
     assert reviews[0]["related_feature_ids"] == "F000001;F000002"
     assert reviews[0]["detail"] == "decision=drop"
     assert summary["steps"][0]["removed_representative_undetermined_count"] == 1
@@ -1195,14 +1186,16 @@ def test_derivatives_are_removed_before_feature_filtering_and_istd_is_protected(
     ]
     assert both["F000001"]["decision_reason"] == "dropped_by:finite_fraction"
     assert both["F000002"]["decision_reason"] == "dropped_by:same_compound"
-    _, review = read_tsv_with_header(tmp_path / "both" / "same_compound_review.tsv")
+    _, review, _ = read_tsv_with_header_snapshot(
+        tmp_path / "both" / "same_compound_review.tsv"
+    )
     assert [
         (row["review_kind"], row["feature_id"], row["related_feature_ids"])
         for row in review
     ] == [("group_removed_by_feature_filter", "F000001", "F000002")]
     step = summary["steps"][0]
     assert (step["removed_feature_count"], step["empty_group_count"]) == (1, 1)
-    _, review = read_tsv_with_header(output / "same_compound_review.tsv")
+    _, review, _ = read_tsv_with_header_snapshot(output / "same_compound_review.tsv")
     assert review == []
 
     istd = (MzRtWindow("d0", 300.0, 9.0, 11.0),)
@@ -1262,7 +1255,7 @@ def test_machine_output_without_backfill_ledger_is_curated(tmp_path, monkeypatch
     result = _run(source, None, output, "--same-compound", threshold=None)
 
     assert result.returncode == 0, result.stderr
-    _, decisions = read_tsv_with_header(output / "feature_decisions.tsv")
+    _, decisions, _ = read_tsv_with_header_snapshot(output / "feature_decisions.tsv")
     assert decisions and {row["same_compound_decision"] for row in decisions} == {
         "keep"
     }

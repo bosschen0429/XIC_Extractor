@@ -1,7 +1,6 @@
 """The portable curve source must survive a file handoff without RAW access."""
 
 import json
-import re
 from dataclasses import replace
 from pathlib import Path
 
@@ -11,7 +10,6 @@ from tests.inspector_fixtures import as_served, served_payload
 from tests.xic_inspector_curve_bundle_fixtures import (
     _fixture_bundle,
 )
-from tests.xic_inspector_html_fixtures import _evaluate_report_functions
 from xic_inspector.api import (
     InspectorError,
     SelectionRequest,
@@ -20,9 +18,9 @@ from xic_inspector.api import (
 from xic_inspector.sources import curve_bundle as bundle_source
 from xic_inspector.sources.curve_bundle import (
     CurveBundle,
+    CurveBundleSource,
     CurveIntegration,
     SampleQuantification,
-    read_curve_bundle,
     write_curve_bundle,
 )
 
@@ -46,14 +44,13 @@ def test_bundle_round_trip_and_review_payload(tmp_path: Path) -> None:
     source = tmp_path / "curves.json"
     bundle = _fixture_bundle()
     write_curve_bundle(bundle, source)
-    assert read_curve_bundle(source) == bundle
+    assert CurveBundleSource.read(source).bundle == bundle
 
     result = prepare_report(source, SelectionRequest())
     payload = as_served(result.payload)
     assert result.selected_count == 1
     content = json.dumps(payload, ensure_ascii=False)
     assert "transition-A" in content
-    assert "mass and RT passed" in content
     assert "source-s1" in content and "successor-s2" in content
     assert "review_rt_window" in content
     assert "relationship_availability" not in payload["items"][0]
@@ -73,7 +70,7 @@ def test_bundle_size_limit_rejects_without_replacing(
     assert source.read_text(encoding="utf-8") == "previous"
     monkeypatch.setattr(bundle_source, "MAX_BUNDLE_SIZE_BYTES", 1)
     with pytest.raises(bundle_source.CurveBundleError, match="50 MiB limit"):
-        read_curve_bundle(source)
+        CurveBundleSource.read(source)
 
 
 def test_bundle_expected_source_binds_file_content(tmp_path: Path) -> None:
@@ -242,7 +239,7 @@ def test_saved_quantity_and_integration_reach_the_readout(tmp_path, second_value
         "intensity": [0, 1, 1, 0],
     }
     source.write_text(json.dumps(saved), encoding="utf-8")
-    assert read_curve_bundle(source) == bundle
+    assert CurveBundleSource.read(source).bundle == bundle
     payload = served_payload(source, SelectionRequest())
     item = payload["items"][0]
     rows = {r["sample_id"]: r for r in item["samples"]}
@@ -254,49 +251,6 @@ def test_saved_quantity_and_integration_reach_the_readout(tmp_path, second_value
     assert curves["source-s1"]["integration"]["apex_rt_min"] == 6.1
     assert [s["kind"] for s in curves["source-s1"]["processed_curves"]] == ["smoothed"]
     assert curves["successor-s2"]["area"] is None
-    rendered = _evaluate_report_functions(
-        payload,
-        "state.sample='sample-1';normalize(items[0],true);"
-        "return JSON.stringify({readout:readout(items[0]),"
-        "table:cellTable(items[0])});",
-    )
-    assert 'data-readout="area">1.205e+2 <span>counts·s' in rendered["readout"]
-    assert 'data-readout="raw-apex"' not in rendered["readout"]
-    assert 'data-readout="quantity">1.725e+1' in rendered["readout"]
-    expected = (
-        'area-empty">空值'
-        if second_value is None
-        else ('class="num">0<' if second_value == 0 else 'class="num">4.213e+1<')
-    )
-    assert expected in rendered["table"]
-
-
-def test_readout_shows_one_area_on_the_curve_that_gave_the_value(tmp_path):
-    transition = _fixture_bundle().transitions[0]
-    first, second = transition.traces
-    first = replace(
-        first, integration=CurveIntegration(17.25, 6.1, "published_matrix_value")
-    )
-    bundle = CurveBundle(
-        (
-            replace(
-                transition,
-                traces=(first, second),
-                quantifications=(SampleQuantification("sample-1", 17.25, "counts·s"),),
-            ),
-        )
-    )
-    source = tmp_path / "curves.json"
-    write_curve_bundle(bundle, source)
-    payload = served_payload(source, SelectionRequest())
-    rendered = _evaluate_report_functions(
-        payload,
-        "state.sample='sample-1';normalize(items[0],true);"
-        "return JSON.stringify({readout:readout(items[0])});",
-    )
-
-    assert 'data-readout="area"' not in rendered["readout"]
-    assert 'data-readout="quantity">1.725e+1' in rendered["readout"]
 
 
 @pytest.mark.parametrize(
@@ -345,42 +299,6 @@ def test_invalid_saved_result_projection_is_rejected(tmp_path, mutation):
         prepare_report(source, SelectionRequest())
 
 
-def test_distinct_trace_roles_read_as_channels_of_one_sample(tmp_path):
-    transition = _fixture_bundle().transitions[0]
-    base = replace(transition.traces[0], trace_id="s1-base", role="base")
-    plus = replace(base, trace_id="s1-plus_1", role="plus_1", mz=502.2)
-    first = replace(transition.traces[1], trace_id="s2-a", role="reacquisition")
-    second = replace(first, trace_id="s2-b", mz=501.3)
-    source = tmp_path / "channels.json"
-    write_curve_bundle(
-        CurveBundle((replace(transition, traces=(base, plus, first, second)),)),
-        source,
-    )
-    payload = served_payload(source, SelectionRequest())
-    rendered = _evaluate_report_functions(
-        payload,
-        "const item=items[0];"
-        "return JSON.stringify({"
-        "summary:summary(item),plot:plot(item,'raw'),key:channelKey(item),"
-        "labels:candidates(item,'sample-1').map(candidateLabel)});",
-    )
-    assert "<dt>多個候選</dt><dd>1<small>個樣本</small>" in rendered["summary"]
-    assert 'title="sample-two"' in rendered["summary"]
-    dashes = dict(
-        re.findall(
-            r'data-curve-ref="([^"]+)"[^>]*stroke-dasharray="([^"]*)"',
-            rendered["plot"],
-        )
-    )
-    assert dashes["s1-base"] != dashes["s1-plus_1"]
-    assert dashes["s2-a"] == dashes["s2-b"] == ""
-    assert re.findall(r"</svg>([^<]+)</span>", rendered["key"]) == ["base", "plus_1"]
-    assert [label.split(" · ")[0] for label in rendered["labels"]] == [
-        "base",
-        "plus_1",
-    ]
-
-
 @pytest.mark.parametrize("change", ("missing", "extra"))
 def test_saved_bundle_requires_complete_trace_fields(tmp_path, change):
     path = tmp_path / "bundle.json"
@@ -393,67 +311,7 @@ def test_saved_bundle_requires_complete_trace_fields(tmp_path, change):
         trace["unknown_field"] = None
     path.write_text(json.dumps(payload), encoding="utf-8")
     with pytest.raises(bundle_source.CurveBundleError, match="rerun"):
-        read_curve_bundle(path)
-
-
-def test_bundle_replays_final_graded_rt_for_each_sample_and_signal(tmp_path):
-    from xic_extractor.alignment.sample_rt_calibration import (
-        BatchRtCalibration,
-        RtCalibrationPolicy,
-        RtEstimateSupport,
-        SampleRtCalibration,
-    )
-    from xic_extractor.rt_calibration_codec import rt_calibration_payload
-
-    def sample(stem, knots, shift):
-        return SampleRtCalibration(
-            stem,
-            "calibrated" if knots else "insufficient_anchors",
-            knots,
-            estimate_support=RtEstimateSupport((5.0, 6.0), shift, 0.1, 0.01),
-        )
-
-    samples = {
-        "sample-one": sample("sample-one", ((5.0, 6.0), (6.0, 8.0)), 1.5),
-        "sample-two": sample("sample-two", ((5.0, 4.0), (6.0, 4.5)), -1.25),
-        "median-only": sample("median-only", (), 0.25),
-    }
-    calibration = BatchRtCalibration(RtCalibrationPolicy(), (), samples)
-    base = _fixture_bundle().transitions[0]
-    traces = base.traces + tuple(
-        replace(base.traces[0], trace_id=stem, sample_id=stem, sample_label=stem)
-        for stem in ("median-only", "unavailable")
-    )
-    bundle = CurveBundle(
-        (replace(base, traces=traces),),
-        sample_rt_calibration=rt_calibration_payload(calibration),
-        injection_order={"sample-one": 8, "sample-two": 3, "median-only": 6},
-    )
-    path = tmp_path / "aligned.json"
-    write_curve_bundle(bundle, path)
-    payload = prepare_report(path, SelectionRequest()).payload
-    curves = {c["sample_id"]: c for c in payload["items"][0]["curves"]}
-    expected = {
-        "sample-1": [5, 6, 8, 9],
-        "sample-2": [3, 4, 4.5, 5.5],
-        "median-only": [4.25, 5.25, 6.25, 7.25],
-        "unavailable": [4, 5, 6, 7],
-    }
-    for sid, rts in expected.items():
-        curve = curves[sid]
-        assert list(curve["raw_rts"]) == [4, 5, 6, 7]
-        assert curve["aligned_rts"] == pytest.approx(rts)
-        assert curve["aligned_bound_left_rt"] == pytest.approx(rts[0])
-        assert curve["aligned_apex_rt"] == pytest.approx(rts[2])
-        assert curve["aligned_bound_right_rt"] == pytest.approx(rts[3])
-        for processed in curve["processed_curves"]:
-            assert processed["aligned_rts"] == pytest.approx(rts)
-    assert curves["sample-1"]["rt_alignment_methods"] == ["boundary_shift", "loess"]
-    assert curves["sample-2"]["rt_alignment_methods"] == ["boundary_shift", "loess"]
-    assert curves["median-only"]["rt_alignment_methods"] == ["median_shift"]
-    assert curves["unavailable"]["rt_alignment_methods"] == ["raw_fallback"]
-    assert "原始 RT" in curves["unavailable"]["rt_alignment_label"]
-    assert payload["summary"]["injection_order"] == bundle.injection_order
+        CurveBundleSource.read(path)
 
 
 def test_generic_bundle_without_alignment_context_remains_readable(tmp_path):
@@ -464,21 +322,22 @@ def test_generic_bundle_without_alignment_context_remains_readable(tmp_path):
     payload.pop("injection_order")
     path = tmp_path / "portable.json"
     path.write_text(json.dumps(payload), encoding="utf-8")
-    bundle = read_curve_bundle(path)
+    bundle = CurveBundleSource.read(path).bundle
     assert bundle.sample_rt_calibration is None
     assert bundle.injection_order == {}
     assert bundle.transitions == _fixture_bundle().transitions
-    projected = prepare_report(path, SelectionRequest()).payload
-    assert all(
-        "aligned_rts" not in curve
-        for item in projected["items"]
-        for curve in item["curves"]
-    )
 
 
 def test_far_samples_leave_a_rows_drift_and_stay_out_of_its_curves(tmp_path):
-    """A row drifting 8 min over the run circles only the sample that jumped."""
+    """A drifting row circles its calibrated outlier at its raw apex."""
+    from xic_extractor.alignment.sample_rt_calibration import (
+        BatchRtCalibration,
+        RtCalibrationPolicy,
+        RtEstimateSupport,
+        SampleRtCalibration,
+    )
     from xic_extractor.alignment_explanation.reader import SameMzPeak
+    from xic_extractor.rt_calibration_codec import rt_calibration_payload
     from xic_inspector.sources.curve_bundle import SAME_MZ_ROLE, CurveBundleSource
 
     base = _fixture_bundle()
@@ -490,7 +349,13 @@ def test_far_samples_leave_a_rows_drift_and_stay_out_of_its_curves(tmp_path):
         extraction_rt_window=(3.5, 15.0),
     )
     drift = {f"s{order}": 6.0 + 0.1 * order for order in range(1, 81)}
-    drift["s40"] -= 5.0
+    drift["s40"] -= 2.0
+    shifted = SampleRtCalibration(
+        "s40",
+        "insufficient_anchors",
+        (),
+        estimate_support=RtEstimateSupport((7.0, 9.0), -3.0, 0.1, None),
+    )
     peaks = tuple(SameMzPeak(sid, sid, "R", apex) for sid, apex in drift.items()) + (
         SameMzPeak("s40", "s40", "Q", 10.0),
     )
@@ -504,11 +369,13 @@ def test_far_samples_leave_a_rows_drift_and_stay_out_of_its_curves(tmp_path):
                 same_mz_peaks=peaks,
             ),
         ),
+        sample_rt_calibration=rt_calibration_payload(
+            BatchRtCalibration(RtCalibrationPolicy(), (), {"s40": shifted})
+        ),
         injection_order={f"s{order}": order for order in range(1, 81)},
     )
     path = tmp_path / "curves.json"
     write_curve_bundle(bundle, path)
-    assert read_curve_bundle(path) == bundle
     body = json.loads(path.read_text(encoding="utf-8"))
     del body["transitions"][0]["same_mz_peaks"]
     assert bundle_source._decode_bundle(body).transitions[0].same_mz_peaks == ()
@@ -519,7 +386,15 @@ def test_far_samples_leave_a_rows_drift_and_stay_out_of_its_curves(tmp_path):
         check_cancel=lambda: None,
     )[0]
     same_mz = item["same_mz"]
-    assert [entry["sample_id"] for entry in same_mz["far"]] == ["s40"]
+    (outlier,) = same_mz["far"]
+    assert outlier["sample_id"] == "s40"
+    assert outlier["deviation_min"] == pytest.approx(-5.0)
+    point = next(
+        p
+        for p in same_mz["points"]
+        if (p["sample_key"], p["feature_id"]) == ("s40", "R")
+    )
+    assert point["apex_rt_min"] == 8.0
     assert same_mz["expanded"] == ["s40", same_mz["typical_sample_id"]]
     assert same_mz["typical_sample_id"] != "s40"
     assert same_mz["rows"] == ["Q", "R"]

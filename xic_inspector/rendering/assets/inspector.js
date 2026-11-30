@@ -27,7 +27,7 @@
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const $ = id => root.querySelector(`[data-inspector-id="${id}"]`);
   let destroyed = false;
-  const cleanups = [], frames = new Set(), timers = new Set();
+  const cleanups = [], frames = new Set();
   let deltaView = null;
   cleanups.push(() => deltaView?.destroy());
   const instance = {element: root, destroy() {
@@ -35,7 +35,6 @@
     destroyed = true;
     cleanups.forEach(cleanup => cleanup());
     frames.forEach(id => cancelAnimationFrame(id));
-    timers.forEach(id => clearTimeout(id));
     root.querySelectorAll('dialog[open]').forEach(dialog => dialog.close());
     root.remove();
     if (mounted.get(container) === instance) mounted.delete(container);
@@ -43,10 +42,6 @@
   const afterPaint = callback => {
     const id = requestAnimationFrame(() => { frames.delete(id); if (!destroyed) callback(); });
     frames.add(id);
-  };
-  const later = (callback, delay) => {
-    const id = setTimeout(() => { timers.delete(id); if (!destroyed) callback(); }, delay);
-    timers.add(id);
   };
   function setHTML(element, content) {
     element.innerHTML = String(content)
@@ -405,7 +400,7 @@
     review.append(provenance);
     root.append(review);
   }
-  setHTML(root, (mode === 'curves' ? '' : `<div class="signal-bar">${signalSwitchMarkup}</div>`) + detailMarkup + dialogMarkup);
+  setHTML(root, detailMarkup + dialogMarkup);
   const items=Array.isArray(data.items)?data.items:[], samples=Array.isArray(data.samples)?data.samples:[];
   const catalog=Array.isArray(options.samples)?options.samples:samples;
   const sampleById=new Map([...samples,...catalog].map(s=>[s.id,s]));
@@ -424,21 +419,12 @@
   const itemRows=item=>Array.isArray(item.samples)?item.samples:[];
   const witnesses=item=>Array.isArray(item.witnesses)?item.witnesses:(Array.isArray(item.candidates)?item.candidates:[]);
   const candidateId=w=>w?.candidate_id||w?.id||'', witnessSample=w=>w?.sample_key||w?.sample_id||'';
-  const records=item=>Array.isArray(item?.details?.readable_records)?item.details.readable_records:[];
-  const itemName=item=>`項目 ${String(items.indexOf(item)+1).padStart(2,'0')}`;
   const itemTitle=item=>item.title||'已記錄的結果';
-  const breakable=text=>esc(text).replace(/([|_\/])/g,'$1<wbr>');
-  const badge=item=>badges[item.badge]||'';
-  const state={id:items[0]?.id,sample:null,candidate:'',capture:'',visible:new Set(samples.map(s=>s.id)),bounds:true,evidence:'',evidenceContext:''};
+  const state={id:items[0]?.id,sample:null,visible:new Set(samples.map(s=>s.id))};
   const curveUi={model:null,query:'',sort:'order',collapsed:new Set(),pinned:null,hover:null,observer:null};
   cleanups.push(()=>curveUi.observer?.disconnect());
-  let dialogOpener=null, evidenceOpener=null;
+  let dialogOpener=null;
 
-  function candidates(item,sid=state.sample){
-    const rows=witnesses(item).filter(w=>!sid||witnessSample(w)===sid), ids=[];
-    rows.forEach(w=>{const id=candidateId(w);if(id&&!ids.includes(id))ids.push(id);});
-    return ids.map((id,index)=>({id,index,witness:rows.find(w=>candidateId(w)===id)}));
-  }
   function originLabel(origin){
     return originLabels[originClass(origin)];
   }
@@ -460,11 +446,6 @@
   }
   const emptySample=(item,sid)=>itemRows(item).some(r=>r.sample_id===sid&&has(r,'quantitative_value')&&r.quantitative_value===null);
   const curveColor=(item,sid)=>emptySample(item,sid)?'var(--curve-empty)':color(sid);
-  function countParts(item){
-    const c=item.group_counts;if(!c)return [];
-    return [[`${itemRows(item).length} 個樣本`,null],[`${c.detect} ${originLabels.detected}`,['',2]],[`${c.backfill} ${originLabels.backfilled}`,['6 4',2]],[`${c.empty} 空值`,['',1,'var(--curve-empty)']],...(c.unrecorded?[[`${c.unrecorded} ${originLabels.unavailable}`,['1 5',2]]]:[]),...(c.missing?[[`${c.missing} 無單一結果`,null]]:[])];
-  }
-  const swatch=(dash,width=2,stroke='currentColor')=>`<svg class="origin-swatch" viewBox="0 0 22 8" aria-hidden="true"><line x1="0" x2="22" y1="4" y2="4" stroke="${stroke}" stroke-width="${width}" stroke-dasharray="${dash}"/></svg>`;
   function curveLegend(item){
     const m=item.same_mz,c=item.group_counts,track=hasTrajectory(item);
     const kinds=new Set(track?trajectoryPoints(item).filter(p=>p.feature_id===m.row).map(p=>originClass(curveOrigin(item,p.sample_key))):[]);
@@ -483,91 +464,8 @@
     if(track&&m.far.length)parts.push(key(`離前後針 > ${num(m.threshold_min)} min`,{point:'<circle cx="5" cy="5" r="4.4" fill="none" stroke="var(--warn)" stroke-width="1.3"/>'}));
     return parts.length?`<p class="summary-line curve-legend">${parts.join('')}</p>`:'';
   }
-  const summaryLine=item=>item.group_counts?`<p class="summary-line">${countParts(item).map(([text,style])=>`<span>${style?swatch(...style):''}${esc(text)}</span>`).join('')}</p>`:'';
-  const identified=item=>!item.delta_mass&&['row','candidate'].includes(item.kind);
-  const hasCurve=(item,sid)=>(item.curves||[]).some(c=>c.sample_id===sid&&c.raw_rts?.length);
-  const anyCurve=item=>(item.curves||[]).some(c=>c.raw_rts?.length);
   const areaText=row=>!has(row,'quantitative_value')?'<span class="area-missing">—</span>':row.quantitative_value===null?'<span class="area-empty">空值</span>':row.quantitative_value===0?'0':finite(row.quantitative_value)?row.quantitative_value.toExponential(3):esc(row.quantitative_value);
-  function originCell(item,row){
-    if(!has(row,'quantitative_value'))return '';
-    const empty=row.quantitative_value===null;
-    return `${swatch(empty?'':curveDash(item,row.support_origin),empty?1:2.5,curveColor(item,row.sample_id))}${empty?'':esc(originLabel(row.support_origin))}`;
-  }
-  function sampleLimits(item,row){
-    const curves=(item.curves||[]).filter(c=>c.sample_id===row.sample_id&&c.raw_rts?.length),aligned=curves.filter(c=>c.aligned_rts?.length).length;
-    if(!curves.length)return anyCurve(item)?['無曲線']:[];
-    if(curves.some(c=>c.rt_alignment_methods?.includes('raw_fallback')))return ['無 RT 估計，顯示原始 RT'];
-    if(aligned<curves.length&&alignedAvailable(item))return [aligned?`${aligned}/${curves.length} 段有對齊座標`:'無對齊座標'];
-    return [];
-  }
-  function originRefs(origin){return [...new Set(['capture_refs','observation_refs'].flatMap(key=>Array.isArray(origin?.[key])?origin[key]:[]).filter(Boolean))];}
   const injectionOrders=data.summary?.injection_order||{};
-  const rel={axis:'raw',captures:{}};
-  function relationshipModel(item){
-    const rows=itemRows(item), byId=new Map();
-    const add=(id,sid,label)=>{if(!id||byId.has(id))return;const row=rows.find(r=>r.sample_id===sid),order=injectionOrders[label];
-      const refs=row?.support_origin?.capture_refs||[],all=(item.curves||[]).filter(c=>c.sample_id===sid);
-      const curves=refs.length?all.filter(c=>refs.includes(c.evidence_ref)):['group','row'].includes(item.kind)?[]:all;
-      byId.set(id,{id,sid,label:sampleName(sid),row,order:finite(order)?order:null,curves});};
-    (item.relationship_members||[]).forEach(m=>add(m.subject_id,m.sample_id,m.sample_label));
-    if(!byId.size)rows.forEach(r=>add(r.sample_id,r.sample_id,r.sample_stem||sampleName(r.sample_id)));
-    const nodes=[...byId.values()].sort((a,b)=>(a.order===null)-(b.order===null)||(a.order??0)-(b.order??0));
-    return {nodes};
-  }
-  function relationshipCurve(node){return node.curves.find(c=>c.evidence_ref===rel.captures[node.id])||node.curves[0]||null;}
-  function lanePath(xs,ys,x,y){let started=false,path='';xs.forEach((v,i)=>{if(!finite(v)||!finite(ys[i])){started=false;return;}path+=`${started?'L':'M'}${x(v).toFixed(2)},${y(ys[i]).toFixed(2)} `;started=true;});return path;}
-  function relationshipLanes(item,model){
-    const nodes=model.nodes.filter(n=>state.visible.has(n.sid)),axis=rel.axis;
-    let lo=Infinity,hi=-Infinity;
-    nodes.forEach(n=>{const c=relationshipCurve(n);((axis==='aligned'?c?.aligned_rts:c?.raw_rts)||[]).forEach(v=>{if(finite(v)){lo=Math.min(lo,v);hi=Math.max(hi,v);}});});
-    if(!finite(lo)){lo=0;hi=1;}if(lo===hi)hi=lo+1;
-    const x=v=>8+(v-lo)/(hi-lo)*672;
-    const lanes=nodes.map(n=>{const c=relationshipCurve(n),series=c?seriesList(c,axis,display.signal)[0]:null,xs=series?.rts||[],ys=series?.intensities||[];let chart='';
-      if(!c||!series||!xs.some(finite))chart=`<div class="lane-missing">${!c?'此樣本沒有支持曲線。':axis==='aligned'?'此擷取沒有校正時間；請切回原始 RT。':display.signal==='smoothed'?'此擷取沒有平滑曲線；請切換原始訊號。':'此擷取未提供原始訊號。'}</div>`;
-      else{let max=0;ys.forEach(v=>{if(finite(v))max=Math.max(max,v);});const y=v=>76-(max?v/max:0)*68;let svg='';for(let i=0;i<=4;i++){const t=lo+(hi-lo)*i/4;svg+=`<line x1="${x(t)}" x2="${x(t)}" y1="4" y2="76" class="lane-grid"/><text x="${x(t)}" y="94" text-anchor="${i===0?'start':i===4?'end':'middle'}" class="lane-tick">${t.toFixed(2)}</text>`;}
-        const left=axis==='aligned'?c.aligned_bound_left_rt:c.bound_left_rt,right=axis==='aligned'?c.aligned_bound_right_rt:c.bound_right_rt,apex=axis==='aligned'?c.aligned_apex_rt:c.apex_rt;
-        if(finite(left)&&finite(right))svg+=`<rect x="${x(left)}" y="4" width="${Math.max(0,x(right)-x(left))}" height="72" class="lane-bound"/>`;
-        svg+=`<path d="${lanePath(xs,ys,x,y)}" style="stroke:${curveColor(item,n.sid)};stroke-width:${emptySample(item,n.sid)?1:2}" class="lane-raw" data-kind="${esc(display.signal)}" data-support-origin="${originClass(n.row?.support_origin)}" stroke-dasharray="${emptySample(item,n.sid)?'':curveDash(item,n.row?.support_origin)}"/>`;
-        if(finite(apex))svg+=`<line x1="${x(apex)}" x2="${x(apex)}" y1="4" y2="76" class="lane-apex"/>`;
-        chart=`<svg viewBox="0 0 690 100" preserveAspectRatio="none" aria-label="${esc(n.label)} 的${axis==='aligned'?'校正':'原始'}時間曲線"><title>${esc(n.label)} · ${esc(c.stage_label)} · ${display.signal==='smoothed'?'平滑':'原始'}最高強度 ${num(max)}</title>${svg}</svg>`;}
-      return `<article class="relationship-lane" data-lane-member="${esc(n.id)}" data-injection-order="${n.order??''}"><div class="lane-label"><div class="lane-name"><span class="injection-order">${n.order===null?'?':String(n.order).padStart(2,'0')}</span>${esc(n.label)}</div><span class="reading-hint">${esc(c?.stage_label||'支持曲線未提供')}${axis==='aligned'&&c?.rt_alignment_label?' · '+esc(c.rt_alignment_label):''}</span>${n.curves.length>1?`<select data-lane-capture="${esc(n.id)}" aria-label="${esc(n.label)} 曲線選擇">${n.curves.map(v=>`<option value="${esc(v.evidence_ref)}" ${v===c?'selected':''}>${esc(v.stage_label||v.kind)}</option>`).join('')}</select>`:''}<details><summary>定量與來源</summary><p>正式結果：${areaText(n.row||{})}</p>${c?`<p>記錄峰頂：${drt(c.apex_rt)} min<br>積分範圍：${drt(c.bound_left_rt)}–${drt(c.bound_right_rt)} min<br>當次原始計數面積：${num(c.area)} counts·s</p>${evidenceButtons([c.evidence_ref],`${n.label} 的支持曲線`,'查看曲線來源')}`:''}${evidenceButtons(n.row?.decision_refs,`${n.label} 的正式結果`)}${evidenceButtons(originRefs(n.row?.support_origin),`${n.label} 的支持來源`,'查看支持記錄')}</details></div><div class="lane-chart">${chart}</div></article>`;
-    }).join('');
-    return `<section class="relationship-curves" aria-label="依進樣順序的跨樣本曲線"><div class="relation-section-heading"><div><h3>跨樣本曲線</h3><p class="reading-hint">${nodes.length} 個樣本 · 依進樣順序由上而下 · 共用${axis==='aligned'?'校正':'原始'}時間軸 · 各自最高點縮放；? 表示順序未提供</p></div><div class="relation-options"><div class="axis-switch"><button type="button" data-time-axis="raw" aria-pressed="${axis==='raw'}">原始 RT</button><button type="button" data-time-axis="aligned" aria-pressed="${axis==='aligned'}">校正 RT</button></div></div></div><div id="relationship-lanes">${lanes||'<p class="lane-missing">目前沒有可見樣本。</p>'}</div><p class="reading-hint">線型：detect 實線 · backfill 虛線 · 空值灰色細線 · 紫色虛線為記錄峰頂。無 RT 估計的樣本以原始 RT 顯示。</p></section>`;
-  }
-  function sampleRelationshipPanel(item){
-    const model=relationshipModel(item);
-    if(!model.nodes.some(n=>n.curves.length))return '';
-    return `<section class="relationship-workbench" aria-label="跨樣本曲線"><div class="relation-section-heading"><h3>樣本關係</h3></div>${relationshipLanes(item,model)}</section>`;
-  }
-
-  function candidateLabel(candidate){
-    const w=candidate.witness||{};
-    return `${w.label||w.title||w.role||`候選 ${candidate.index+1}`} · m/z ${mz(w.precursor_mz)} · RT ${drtMin(w.rt_apex_min)}`;
-  }
-  function curveKey(curve,index){return curve.evidence_ref||[curve.sample_id,curve.candidate_id,curve.kind,index].map(v=>String(v??'')).join('|');}
-  function selectedCurves(item){
-    if(!state.sample)return [];
-    return (item.curves||[]).filter(c=>c.sample_id===state.sample&&(!state.candidate||c.candidate_id===state.candidate||c.candidate_ids?.includes(state.candidate)));
-  }
-  function activeCurve(item){
-    const curves=selectedCurves(item), all=item.curves||[];
-    return curves.find(c=>curveKey(c,all.indexOf(c))===state.capture)||curves[0]||null;
-  }
-  function alignmentCoverage(item,peer=false){
-    const curves=curvesForPlot(item,peer), rawSamples=new Set(curves.filter(c=>seriesList(c,'raw',display.signal).length).map(c=>c.sample_id)), alignedSamples=new Set(curves.filter(c=>seriesList(c,'aligned',display.signal).length).map(c=>c.sample_id));
-    return {available:alignedSamples.size,total:rawSamples.size};
-  }
-  function alignedAvailable(item,peer=false){return alignmentCoverage(item,peer).available>0;}
-  function normalize(item,changed=false){
-    if(state.sample&&!itemRows(item).some(r=>r.sample_id===state.sample))state.sample=null;
-    const cs=candidates(item);
-    if(!state.sample)state.candidate='';
-    else if(changed||!cs.some(c=>c.id===state.candidate)){state.candidate=cs[0]?.id||'';state.capture='';}
-    const curves=selectedCurves(item), all=item.curves||[];
-    if(!state.sample)state.capture='';
-    else if(!curves.some(c=>curveKey(c,all.indexOf(c))===state.capture))state.capture=curves[0]?curveKey(curves[0],all.indexOf(curves[0])):'';
-  }
-  function curveTimeBasis(curve,axis){return axis==='centered'?'raw':axis;}
   function centerSource(curve){
     if(finite(curve.apex_rt))return 'apex';
     if(finite(curve.bound_left_rt)&&finite(curve.bound_right_rt)&&curve.bound_right_rt>curve.bound_left_rt)return 'bounds';
@@ -583,86 +481,29 @@
     return source==='bounds'?'峰界中點置中':source==='read'?`以讀取位置 ${drt(curveCenter(curve))} min 置中`:'';
   }
   function curveTime(curve,axis,name){
-    const basis=curveTimeBasis(curve,axis),value=curve[basis==='aligned'?`aligned_${name}`:name];
+    const value=curve[name];
     if(axis!=='centered')return value;
     const center=curveCenter(curve);
     return finite(value)&&finite(center)?(value-center)*60:null;
   }
   function seriesList(curve,axis,signal=display.signal){
-    const basis=curveTimeBasis(curve,axis);
     const center=axis==='centered'?curveCenter(curve):null;
     if(axis==='centered'&&!finite(center))return [];
     const project=values=>axis==='centered'?values?.map(v=>finite(v)?(v-center)*60:null):values;
-    const rts=project(basis==='aligned'?curve.aligned_rts:curve.raw_rts);
+    const rts=project(curve.raw_rts);
     const raw=rts?.length&&curve.raw_intensities?.length?{kind:'raw',rts,intensities:curve.raw_intensities}:null;
     if(signal==='raw')return raw?[raw]:[];
     const found=(curve.processed_curves||[]).find(s=>s.kind===signal);
     if(!found)return [];
-    const processedRts=project(basis==='aligned'?found.aligned_rts:(found.rts||curve.raw_rts));
+    const processedRts=project(found.rts||curve.raw_rts);
     const processed=processedRts?.length&&found.intensities?.length?{...found,rts:processedRts}:null;
     return processed?[processed]:[];
   }
-  function curvesForPlot(item,peer=false){
-    return (item.curves||[]).filter(c=>state.visible.has(c.sample_id)&&(peer||!state.sample||c.sample_id!==state.sample||((!state.candidate||c.candidate_id===state.candidate||c.candidate_ids?.includes(state.candidate))&&(!state.capture||curveKey(c,(item.curves||[]).indexOf(c))===state.capture))));
+  function curvesForPlot(item){
+    return (item.curves||[]).filter(c=>state.visible.has(c.sample_id));
   }
 
-  function summary(item){
-    let values=0,nulls=0,noSingle=0,noCurves=0;
-    itemRows(item).forEach(r=>{if(!has(r,'quantitative_value'))noSingle++;else if(r.quantitative_value===null)nulls++;else values++;if(!(item.curves||[]).some(c=>c.sample_id===r.sample_id&&c.raw_rts?.length))noCurves++;});
-    const multi=itemRows(item).filter(r=>candidates(item,r.sample_id).length>1&&!channelRoles(item,r.sample_id));
-    const fact=(label,value,unit='',warn=false,title='')=>`<div class="fact ${warn?'warn':''}"${title?` title="${esc(title)}"`:''}><dt>${label}</dt><dd>${value}${unit?`<small>${unit}</small>`:''}</dd></div>`;
-    return `<dl class="fact-row">${fact('m/z',mz(item.precursor_mz))}${finite(item.rt_apex_min)?fact('主要 RT',rt(item.rt_apex_min),'min'):''}${fact('樣本',itemRows(item).length)}${fact('有定量值',values)}${nulls?fact('空值',nulls,'',true):''}${noSingle?fact('無單一結果',noSingle,'',true):''}${noCurves?fact('未提供曲線',noCurves,'',true):''}${multi.length?fact('多個候選',multi.length,'個樣本',true,multi.map(r=>sampleName(r.sample_id)).join('、')):''}</dl>`;
-  }
-  const recordRefText=ref=>Array.isArray(ref)?JSON.stringify(ref):ref;
-  const itemForEvidence=()=>items.find(i=>i.id===state.id);
-  function evidenceButtons(refs,context,label='查看定量依據'){
-    const values=[...new Set((Array.isArray(refs)?refs:[]).filter(Boolean).map(recordRefText).filter(ref=>records(itemForEvidence()).some(r=>recordRefText(r.ref)===ref)))];
-    const titled=ref=>records(items.find(i=>i.id===state.id)).find(r=>recordRefText(r.ref)===ref)?.title;
-    return values.length?`<div class="evidence-actions">${values.map((ref,i)=>`<button type="button" class="evidence-link" data-evidence-ref="${esc(ref)}" data-evidence-context="${esc(context)}">${values.length>1?esc(titled(ref)||`${label} ${i+1}`):label}</button>`).join('')}</div>`:'';
-  }
   const cellExplain=(notes,risks)=>notes.length||risks.length?`<div class="cell-explain" title="${esc([...notes,...risks].join('；'))}">${notes.length?`<span class="cell-note">${esc(notes.join('；'))}</span>`:''}${risks.length?`<span class="cell-risk">${esc(risks.join('；'))}</span>`:''}</div>`:'';
-  function cellTable(item){
-    const plotted=anyCurve(item);
-    const head=`<tr>${plotted?'<th><span class="sr-only">顯示</span></th>':''}<th>樣本</th><th class="num">Area</th><th>來源</th><th><span class="sr-only">操作</span></th></tr>`;
-    const body=itemRows(item).map(r=>{
-      const sid=r.sample_id,current=sid===state.sample,notes=[...(r.note?[r.note]:[]),...sampleLimits(item,r)],risks=[...(r.risk_labels||[]),...competition(r).map(entry=>entry.label)];
-      const action=`<td class="cell-action">${hasCurve(item,sid)||candidates(item,sid).length?`<button type="button" class="row-action" data-focus="${esc(sid)}" ${current?'aria-current="true"':''}>${current?'查看中':'查看'}</button>`:''}${evidenceButtons(r.decision_refs,`${sampleName(sid)} 的排除依據`,'排除依據')}</td>`;
-      return `<tr class="${current?'focused-row':''}" data-sample-row="${esc(sid)}">${plotted?`<td><input type="checkbox" data-sample-visible="${esc(sid)}" aria-label="在圖中顯示 ${esc(sampleName(sid))}" ${state.visible.has(sid)?'checked':''} ${hasCurve(item,sid)?'':'disabled'}></td>`:''}<td class="cell-sample">${esc(sampleName(sid))}${cellExplain(notes,risks)}</td><td class="num">${areaText(r)}</td><td class="cell-origin">${originCell(item,r)}</td>${action}</tr>`;
-    }).join('');
-    return `<div class="cell-table-wrap"><table class="cell-table"><thead>${head}</thead><tbody>${body}</tbody></table></div>`;
-  }
-  function candidateControl(item){
-    if(!state.sample)return '<p class="control-value">先從樣本表查看一個樣本。</p>';
-    const cs=candidates(item);if(!cs.length)return '<p class="control-value">此樣本沒有候選峰紀錄。</p>';
-    if(cs.length===1){const c=cs[0];return `<p class="control-value" data-current-candidate="${esc(c.id)}">${esc(candidateLabel(c))}<span class="viewing-tag">目前查看</span></p>`;}
-    return `<select id="candidate-select" aria-label="查看候選">${cs.map(c=>`<option value="${esc(c.id)}" ${c.id===state.candidate?'selected':''}>${esc(candidateLabel(c))}</option>`).join('')}</select>`;
-  }
-  function captureControl(item){
-    if(!state.sample)return '<p class="control-value">查看樣本後顯示擷取階段。</p>';const cs=selectedCurves(item),all=item.curves||[];
-    if(!cs.length)return '<p class="control-value">此候選未提供保存曲線。</p>';
-    if(cs.length===1)return `<p class="control-value" data-current-capture="${esc(curveKey(cs[0],all.indexOf(cs[0])))}">${esc(cs[0].stage_label||cs[0].kind||'保留曲線')}</p>`;
-    return `<select id="capture-select" aria-label="擷取階段">${cs.map(c=>{const key=curveKey(c,all.indexOf(c));return `<option value="${esc(key)}" ${key===state.capture?'selected':''}>${esc(c.stage_label||c.kind||'保留曲線')}</option>`;}).join('')}</select>`;
-  }
-  function channelKey(item){
-    if(originsRecorded(item))return '';const styles=channelStyles(item);
-    return styles.size?`<div class="channel-key" aria-label="曲線通道線型"><span>通道</span>${[...styles].map(([role,dash])=>`<span><svg class="legend-line" viewBox="0 0 22 8" aria-hidden="true"><line x1="0" x2="22" y1="4" y2="4" stroke="currentColor" stroke-width="2" stroke-dasharray="${dash}"/></svg>${esc(role)}</span>`).join('')}</div>`:'';
-  }
-  function readout(item){
-    if(!state.sample)return '';
-    const row=itemRows(item).find(r=>r.sample_id===state.sample)||{}, curve=activeCurve(item), c=candidates(item).find(x=>x.id===state.candidate);
-    const measuredMz=c&&Object.prototype.hasOwnProperty.call(c.witness||{},"ms1_apex_mz")?`<p data-readout="measured-mz">實測 MS1 apex m/z：${finite(c.witness.ms1_apex_mz)?c.witness.ms1_apex_mz.toFixed(6):"未提供"}</p>`:"";
-    if(!curve)return `<div class="integration-empty"><strong>${esc(sampleName(state.sample))}</strong>${measuredMz}<p>沒有保存曲線</p></div>`;
-    const candidateName=c?(c.witness?.label||c.witness?.title||c.witness?.role||`候選 ${c.index+1}`):'',stage=curve.stage_label||curve.kind||'保留曲線';
-    const quantity=row.quantitative_value, sameArea=finite(curve.area)&&finite(quantity)&&Math.abs(curve.area-quantity)<=1e-9*Math.abs(quantity);
-    const rawApex=curve.integration?.raw_apex_rt_min, showRaw=finite(rawApex)&&(!finite(curve.apex_rt)||Math.abs(rawApex-curve.apex_rt)>1e-7);
-    return `<div class="readout-heading"><strong>${esc([c?candidateName:'',stage===candidateName?'':stage].filter(Boolean).join(' · '))}</strong><span>原始 RT</span></div>${measuredMz}<dl class="integration-grid">${[
-      ['積分範圍','bounds',finite(curve.bound_left_rt)||finite(curve.bound_right_rt)?`${drt(curve.bound_left_rt)}–${drt(curve.bound_right_rt)} min`:''],
-      ['積分峰頂','apex',finite(curve.apex_rt)?drtMin(curve.apex_rt):''],
-      ['原始訊號峰頂','raw-apex',showRaw?`${drt(rawApex)} min`:''],
-      ['本次積分面積','area',finite(curve.area)&&!sameArea?`${curve.area.toExponential(3)} <span>counts·s</span>`:''],
-      ['正式定量值','quantity',areaText(row)],
-    ].filter(([,,value])=>value).map(([label,key,value])=>`<div><dt>${label}</dt><dd data-readout="${key}">${value}</dd></div>`).join('')}</dl>`;
-  }
   function curveAcquisitionLabel(curve){
     if(curve.quality_flags?.acquired_at_group_position)return '空值樣本的檢閱曲線';
     if(curve.quality_flags?.new_diagnostic_extraction)return '依樣本峰頂擷取';
@@ -821,16 +662,16 @@
     const item=curveUi.model.item,track=$('trajectory-plot'),element=$('svg-raw');
     if(track)setHTML(track,trajectoryPlot(item,Math.max(240,track.clientWidth),track.clientHeight));
     if(element){
-      setHTML(element,plot(item,'centered',false,true,Math.max(280,element.clientWidth))+curveWindowNotes(item));
+      setHTML(element,plot(item,'centered',true,Math.max(280,element.clientWidth))+curveWindowNotes(item));
       curveUi.geometry=new WeakMap();
     }
     applyCurveEmphasis();
   }
-  function timeAxisTitle(axis){return axis==='centered'?'峰頂置中':axis==='aligned'?'對齊時間':'原始時間';}
+  function timeAxisTitle(axis){return axis==='centered'?'峰頂置中':'原始時間';}
   function windowValue(value,axis){return axis==='centered'?fixed(value,1):drt(value);}
   function timeValue(value,axis){return `${windowValue(value,axis)} ${axis==='centered'?'秒':'min'}`;}
   function curvePeakWindow(curve,axis){
-    const span=Array.isArray(curve.view_rt_span)&&axis!=='aligned'?curve.view_rt_span.map(v=>axis==='centered'&&finite(curveCenter(curve))?(v-curveCenter(curve))*60:v):null;
+    const span=Array.isArray(curve.view_rt_span)?curve.view_rt_span.map(v=>axis==='centered'&&finite(curveCenter(curve))?(v-curveCenter(curve))*60:v):null;
     const [left,right]=span||[curveTime(curve,axis,'bound_left_rt'),curveTime(curve,axis,'bound_right_rt')];
     if(!finite(left)||!finite(right)||right<=left)return null;
     const margin=Math.max((right-left)*.15,axis==='centered'?3:.05);
@@ -989,7 +830,7 @@
         changeCurveVisibility(()=>{
           state.visible=new Set(input.checked?curveUi.model.rows.filter(row=>row.plotted).map(row=>row.id):[]);
         });
-      }else if(input.dataset.sampleVisible){
+      }else if(input.dataset.sampleVisible&&curveUi.model){
         changeCurveVisibility(()=>{
           if(input.checked)state.visible.add(input.dataset.sampleVisible);else state.visible.delete(input.dataset.sampleVisible);
         });
@@ -1028,10 +869,10 @@
       if(row&&!row.contains(event.relatedTarget))hideCurveTooltip();
     });
   }
-  function plot(item,axis,peer=false,wide=false,width=0,signal=display.signal,presentation={}){
-    const shown=curvesForPlot(item,peer),drawable=shown.flatMap(curve=>seriesList(curve,axis,signal).map(series=>({curve,series})));
+  function plot(item,axis,wide=false,width=0,signal=display.signal,presentation={}){
+    const shown=curvesForPlot(item),drawable=shown.flatMap(curve=>seriesList(curve,axis,signal).map(series=>({curve,series})));
     if(!drawable.length&&presentation.emptyMessage)return `<div class="empty-state">${esc(presentation.emptyMessage)}</div>`;
-    if(!drawable.length){const chosen=signal==='raw'?'原始訊號':'平滑訊號',noCenter=axis==='centered'&&shown.some(c=>!finite(curveCenter(c)));return `<div class="empty-state"><strong>${noCenter?'未記錄峰頂或完整峰界，無法置中':axis==='aligned'?'所選資料未提供對齊座標':shown.length?`所選來源未保存${chosen}`:'目前沒有可顯示的曲線'}</strong>${noCenter?'':`<p>${axis==='aligned'?'請切回原始時間。':shown.length?'可在上方切換訊號。':'請勾選樣本，或確認來源有保存曲線。'}</p>`}</div>`;}
+    if(!drawable.length){const chosen=signal==='raw'?'原始訊號':'平滑訊號',noCenter=axis==='centered'&&shown.some(c=>!finite(curveCenter(c)));return `<div class="empty-state"><strong>${noCenter?'未記錄峰頂或完整峰界，無法置中':shown.length?`所選來源未保存${chosen}`:'目前沒有可顯示的曲線'}</strong>${noCenter?'':`<p>${shown.length?'可在上方切換訊號。':'請勾選樣本，或確認來源有保存曲線。'}</p>`}</div>`;}
     const savedWindow=axis==='raw'&&Array.isArray(item.review_rt_window)?item.review_rt_window:null;
     const reviewWindow=mode==='curves'?curveViewWindow(item,axis):axis==='raw'?(state.plotWindow||savedWindow):null;
     let lo=reviewWindow?.[0]??Infinity,hi=reviewWindow?.[1]??-Infinity,lowY=0,highY=0;
@@ -1045,12 +886,9 @@
     const ticks=[0,1,2,3,4].map(i=>lo+(hi-lo)*i/4),wholeSeconds=ticks.every(v=>Math.abs(v-Math.round(v))<1e-6);
     ticks.forEach((v,i)=>{svg+=`<text x="${x(v)}" y="${H-32}" text-anchor="${width&&i===0?'start':width&&i===4?'end':'middle'}" font-size="12" class="plot-label">${axis==='centered'?fixed(Math.abs(v)<1e-9?0:v,wholeSeconds?0:1):rt(v)}</text>`;});
     if(axis==='centered'&&lo<=0&&hi>=0)svg+=`<line data-marker="peak-center" x1="${x(0)}" x2="${x(0)}" y1="${T}" y2="${T+IH}" stroke="var(--muted)" stroke-dasharray="4 4"><title>置中參考 · 0 秒</title></line>`;
-    const active=peer?null:activeCurve(item);
-    if(active&&state.bounds){const left=curveTime(active,axis,'bound_left_rt'),right=curveTime(active,axis,'bound_right_rt');if(finite(left)&&finite(right)){const a=Math.max(lo,Math.min(left,right)),b=Math.min(hi,Math.max(left,right));if(b>=a)svg+=`<rect data-integration-range="true" x="${x(a)}" y="${T}" width="${Math.max(0,x(b)-x(a))}" height="${IH}" fill="${color(active.sample_id)}" opacity=".09"><title>積分範圍 ${timeValue(left,axis)}–${timeValue(right,axis)}</title></rect>`;}}
     const dash=lineDash(item);
     drawable.forEach(({curve,series:s})=>{
-      const focused=peer||!state.sample||curve.sample_id===state.sample;
-      const opacity=mode==='curves'?curveLineOpacity(curve.sample_id):!peer&&state.sample&&!focused?.16:.92;
+      const opacity=mode==='curves'?curveLineOpacity(curve.sample_id):.92;
       const points=s.rts.map((v,i)=>finite(v)&&finite(s.intensities[i])?`${x(v)},${y(s.intensities[i])}`:'').filter(Boolean).join(' ');
       const signalName={raw:'原始訊號',smoothed:'平滑訊號'}[s.kind]||'處理訊號',origin=curveOrigin(item,curve.sample_id);
       const title=mode==='curves'?'':`<title>${esc(sampleName(curve.sample_id))} · ${signalName} · ${esc(originLabel(origin))} · ${esc(curve.stage_label||curve.kind||'保留曲線')}</title>`;
@@ -1063,39 +901,9 @@
         const left=curveTime(curve,axis,'bound_left_rt'),right=curveTime(curve,axis,'bound_right_rt');
         if(finite(left)&&finite(right))svg+=`<g data-curve-bounds data-sample-id="${esc(curve.sample_id)}" style="display:none" clip-path="url(#${clipId})"><rect x="${x(left)}" y="${T}" width="${Math.max(0,x(right)-x(left))}" height="${IH}" fill="${stroke}" opacity=".07"/>${[[left,'左峰界'],[right,'右峰界']].map(([v,label])=>`<line x1="${x(v)}" x2="${x(v)}" y1="${T}" y2="${T+IH}" stroke="${stroke}" stroke-dasharray="5 4"><title>${label} ${timeValue(v,axis)}</title></line>`).join('')}</g>`;
       }
-      if(curve!==active||!state.bounds)return;
-      const marks=axis==='aligned'?[['bound','左峰界',curve.aligned_bound_left_rt],['bound','右峰界',curve.aligned_bound_right_rt],['apex','積分峰頂',curve.aligned_apex_rt]]:[['bound','左峰界',curve.bound_left_rt],['bound','右峰界',curve.bound_right_rt],['apex','積分峰頂',curve.apex_rt],...(finite(curve.integration?.raw_apex_rt_min)&&(!finite(curve.apex_rt)||Math.abs(curve.integration.raw_apex_rt_min-curve.apex_rt)>1e-7)?[['raw-apex','原始訊號峰頂',curve.integration.raw_apex_rt_min]]:[])];
-      marks.forEach(([kind,label,v])=>{if(finite(v))svg+=`<line data-marker="${kind}" x1="${x(v)}" x2="${x(v)}" y1="${T}" y2="${T+IH}" stroke="${color(curve.sample_id)}" stroke-dasharray="${kind==='bound'?'5 4':kind==='raw-apex'?'2 4':'1 3'}"><title>${label} ${drt(v)} min</title></line>`;});
     });
     const hoverData=mode==='curves'||presentation.coordinateData?`data-curve-chart="true" data-domain-start="${lo}" data-domain-end="${hi}" data-signal-low="${lowY}" data-signal-high="${highY}" data-chart-left="${L}" data-chart-width="${IW}" data-chart-top="${T}" data-chart-height="${IH}"`:'';
-    return `<svg role="img" ${hoverData} aria-label="${timeAxisTitle(axis)}層析圖" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">${svg}<text x="${L+IW/2}" y="${H-6}" text-anchor="middle" font-size="12" class="plot-label">${axis==='centered'?'距中心時間（秒）':`${axis==='raw'?'原始 RT':'對齊 RT'}（min）`}</text></svg>`;
-  }
-  function plotCard(item){
-    const canAlign=alignedAvailable(item),axis=canAlign?rel.axis:'raw',coverage=alignmentCoverage(item),total=Math.max(coverage.total,coverage.available);
-    const axes=canAlign?`<div class="axis-switch" role="group" aria-label="時間軸">${['raw','aligned'].map(a=>`<button type="button" data-time-axis="${a}" aria-pressed="${axis===a}">${a==='raw'?'原始 RT':'對齊 RT'}</button>`).join('')}</div>`:'<span class="plot-limit">原始 RT · 無對齊座標</span>';
-    const partial=axis==='aligned'&&coverage.available<total?`<span class="plot-limit">${coverage.available}/${total} 個樣本有對齊座標</span>`:'';
-    return `<section class="plot-card" id="plot-${axis}"><div class="plot-header">${axes}${partial}<button type="button" data-zoom="${axis}">放大 ↗</button></div>${axis==='raw'?rtViewControls(item):''}<div class="svg-container" id="svg-${axis}">${plot(item,axis,false,true)}</div></section>`;
-  }
-  function rtViewControls(item) {
-    const window=state.plotWindow||item.review_rt_window;
-    if(!window)return '';
-    return `<div class="rt-range"><span aria-hidden="true">RT</span><input id="plot-rt-start" type="number" step="any" value="${drt(window[0])}" aria-label="顯示 RT 起點"><span aria-hidden="true">–</span><input id="plot-rt-end" type="number" step="any" value="${drt(window[1])}" aria-label="顯示 RT 終點"><button type="button" data-rt-view="apply" aria-label="套用範圍">套用</button><button type="button" class="text-action" data-rt-view="full" aria-label="完整已載入範圍">全部</button></div>`;
-  }
-  function fieldValue(value){
-    if(typeof value==='string'&&/^\s*[\[{]/.test(value)){try{const parsed=JSON.parse(value);if(Array.isArray(parsed)&&parsed.every(v=>v===null||typeof v!=='object'))return esc(parsed.map(v=>v??'未提供').join('、')||'（空）');if(parsed&&typeof parsed==='object'&&!Array.isArray(parsed)){const entries=Object.entries(parsed);return entries.length?`<dl class="kv">${entries.map(([k,v])=>`<dt>${esc(k)}</dt><dd>${esc(v!==null&&typeof v==='object'?JSON.stringify(v):v??'未提供')}</dd>`).join('')}</dl>`:'（空）';}}catch(_){}}
-    return value===''?'<span class="muted">（空）</span>':esc(value??'未提供');
-  }
-  function sourceEvidencePanel(item){
-    if(!state.evidence)return '';const record=records(item).find(r=>recordRefText(r.ref)===state.evidence);
-    if(!record)return `<aside class="evidence-panel" id="evidence-panel" tabindex="-1" aria-live="polite"><div class="evidence-header"><div><span class="eyebrow">${esc(state.evidenceContext||'目前資料')}</span><h3>來源內容未提供</h3></div><button type="button" class="evidence-close" id="close-evidence">關閉來源</button></div><p>${records(item).length?'本報告沒有這筆引用的紀錄。':'本報告未附來源紀錄。'}</p><details><summary>完整紀錄與引用</summary><div class="technical-ref"><code>${esc(state.evidence)}</code><button type="button" data-copy="${esc(state.evidence)}">複製</button></div><p class="control-note">僅有引用，未含內容。</p></details></aside>`;
-    const fields=Array.isArray(record.fields)?record.fields:[],links=Array.isArray(record.links)?record.links:[],tech=Array.isArray(record.technical_refs)?record.technical_refs:[];
-    return `<aside class="evidence-panel" id="evidence-panel" tabindex="-1" aria-live="polite"><div class="evidence-header"><div><span class="eyebrow">${esc(state.evidenceContext||'目前資料')}</span><h3>${esc(record.title||'可讀來源紀錄')}</h3></div><button type="button" class="evidence-close" id="close-evidence">關閉來源</button></div>${record.summary?`<p class="evidence-summary">${esc(record.summary)}</p>`:''}${links.length?`<section class="record-links"><h4>相關紀錄</h4>${links.map(link=>records(item).some(r=>recordRefText(r.ref)===recordRefText(link.ref))?`<button type="button" data-record-ref="${esc(recordRefText(link.ref))}">${esc(link.label||'查看相關紀錄')}</button>`:`<div class="external-reference"><strong>${esc(link.label||'外部引用')}</strong><span>僅有引用，未含內容。</span></div>`).join('')}</section>`:''}<details><summary>完整紀錄與引用</summary>${fields.length?`<dl class="evidence-fields">${fields.map(f=>`<div><dt>${esc(f.label||'欄位')}</dt><dd>${fieldValue(f.value)}</dd></div>`).join('')}</dl>`:''}${tech.length?tech.map(t=>`<div class="technical-ref"><span><strong>${esc(t.label||'技術引用')}</strong><code>${esc(t.value??'')}</code></span><button type="button" data-copy="${esc(t.value??'')}">複製</button></div>`).join(''):`<div class="technical-ref"><span><strong>紀錄識別碼</strong><code>${esc(record.ref)}</code></span><button type="button" data-copy="${esc(record.ref)}">複製</button></div>`}</details></aside>`;
-  }
-  function evidencePanel(item){
-    if(!state.evidence)return '';
-    const record=records(item).find(r=>recordRefText(r.ref)===state.evidence);
-    if(!record?.compact_review)return sourceEvidencePanel(item);
-    return `<aside class="evidence-panel" id="evidence-panel" tabindex="-1" aria-live="polite"><div class="evidence-header"><h3>${esc(record.title)}</h3><button type="button" class="evidence-close" id="close-evidence">關閉</button></div><dl class="evidence-fields">${(record.fields||[]).map(f=>`<div><dt>${esc(f.label)}</dt><dd>${fieldValue(f.value)}</dd></div>`).join('')}</dl></aside>`;
+    return `<svg role="img" ${hoverData} aria-label="${timeAxisTitle(axis)}層析圖" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">${svg}<text x="${L+IW/2}" y="${H-6}" text-anchor="middle" font-size="12" class="plot-label">${axis==='centered'?'距中心時間（秒）':`原始 RT（min）`}</text></svg>`;
   }
   function differentialSeries(curve){
     if(display.signal==='raw')return {rts:curve.raw_rts||[],intensities:curve.raw_intensities||[]};
@@ -1148,15 +956,6 @@
   const trajectoryPoints=item=>(item.same_mz?.points||[]).filter(p=>finite(p.injection_order)&&finite(p.apex_rt_min));
   const hasTrajectory=item=>trajectoryPoints(item).some(p=>p.feature_id===item.same_mz.row);
   const trajectoryMark=(kind,stroke)=>kind==='detected'?`fill="${stroke}" stroke="${stroke}"`:`fill="var(--surface)" stroke="${stroke}" stroke-width="1.8"${kind==='backfilled'?'':' stroke-dasharray="2 2"'}`;
-  function trajectoryKey(item){
-    const m=item.same_mz,kinds=new Set(trajectoryPoints(item).filter(p=>p.feature_id===m.row).map(p=>originClass(curveOrigin(item,p.sample_key))));
-    const glyph=(r,attrs)=>`<svg class="trajectory-glyph" viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="${r}" ${attrs}/></svg>`;
-    const parts=Object.entries(originLabels).filter(([kind])=>kinds.has(kind)).map(([kind,label])=>`<span>${glyph(4,trajectoryMark(kind,'var(--muted)'))}${label}</span>`);
-    const others=nearbyRows(item);
-    if(others)parts.push(`<span>${glyph(2.6,'fill="var(--subtle)" opacity=".45"')}同 m/z 其他 ${others} 列</span>`);
-    if(m.far.length)parts.push(`<span>${glyph(7,'fill="none" stroke="var(--warn)" stroke-width="1.4"')}${mode==='curves'?`離前後針超過 ${num(m.threshold_min)} 分鐘`:'圈出'}</span>`);
-    return parts.join('');
-  }
   function nearbyRows(item){
     const range=trajectoryRange(item);
     return range?new Set(trajectoryPoints(item).filter(p=>p.feature_id!==item.same_mz.row&&range.inside(p)).map(p=>p.feature_id)).size:0;
@@ -1223,11 +1022,10 @@
     const lo=rts.length?Math.min(...rts):0,hi=rts.length?Math.max(...rts):1;
     const shift=sid=>dev.has(sid)?farShift(dev.get(sid)):sid===m.typical_sample_id?'典型':'';
     const rows=open.map((sid,i)=>`<div class="same-mz-panel" data-same-mz-panel="${esc(sid)}"><div class="same-mz-panel-head"><span>${esc(sameMzLabel(m,sid))}</span><span class="same-mz-shift">${shift(sid)}</span>${withCurves?`<button type="button" class="same-mz-close" data-same-mz-sample="${esc(sid)}" aria-label="收起 ${esc(sameMzLabel(m,sid))}">×</button>`:''}</div>${withCurves?sameMzXic(item,sid,lo,hi,i===open.length-1):''}</div>`).join('');
-    const overview=mode==='curves'?'':`<p class="same-mz-legend">${trajectoryKey(item)}</p><div class="svg-container">${trajectoryPlot(item,760,230)}</div>`;
-    return `<h3>${m.far.length} 針的峰離前後針超過 ${num(m.threshold_min)} 分鐘</h3>${overview}${rows}`;
+    return `<h3>${m.far.length} 針的峰離前後針超過 ${num(m.threshold_min)} 分鐘</h3>${rows}`;
   }
   function sameMzSection(item){
-    if(mode==='curves'&&!Object.keys(item.same_mz?.curves||{}).length)return '';
+    if(!Object.keys(item.same_mz?.curves||{}).length)return '';
     return item.same_mz?.far?.length?`<section class="same-mz" id="same-mz" aria-label="同 m/z 各列">${sameMzInner(item)}</section>`:'';
   }
   function appendSameMz(item){
@@ -1236,12 +1034,12 @@
   }
   function detail(){
     deltaView?.destroy();deltaView=null;
-    const item=items.find(i=>i.id===state.id);if(!item){setHTML($('workspace-content'),'<p class="empty-state">沒有可檢閱的項目。</p>');return;}normalize(item);if(item.transition_review?.review_kind==='cid_nl_differential'){differentialDetail(item);return;}
+    const item=items.find(i=>i.id===state.id);if(!item){setHTML($('workspace-content'),'<p class="empty-state">沒有可檢閱的項目。</p>');return;}if(item.transition_review?.review_kind==='cid_nl_differential'){differentialDetail(item);return;}
     if(item.delta_mass){
       deltaView=window.XicInspectorDeltaMass.mount($('workspace-content'),item,{
         renderXic(target,window,width,presentation){
           state.plotWindow=window;
-          setHTML(target,plot(item,'raw',true,true,width,'raw',presentation));
+          setHTML(target,plot(item,'raw',true,width,'raw',presentation));
         },
       });
       return;
@@ -1251,13 +1049,6 @@
       appendSameMz(item);
       return;
     }
-    const head=identified(item)
-      ?`<div class="detail-top"><div><p class="detail-eyebrow">${esc([itemTitle(item),item.method_label].filter(Boolean).join(' · '))}</p><h2>m/z ${mz(item.precursor_mz)} · RT ${rtMin(item.rt_apex_min)}</h2></div>${item.badge==='attention'?`<span class="badge badge-attention">${badges.attention}</span>`:''}</div>${summaryLine(item)}`
-      :`<div class="detail-top"><div><p class="detail-eyebrow">${itemName(item)}${item.method_label?` · ${esc(item.method_label)}`:''}</p><h2>${breakable(itemTitle(item))}</h2><p class="detail-reason">${esc(item.reason_label||'未記錄項目判定說明。')}</p></div><span class="badge badge-${esc(item.stratum)}">${esc(badge(item))}</span></div>${summary(item)}`;
-    const focus=state.sample?`<div class="inspection-heading"><h3 id="inspection-title" tabindex="-1">${esc(sampleName(state.sample))}</h3><button type="button" class="return-all" id="btn-unfocus">← 所有樣本</button></div><div class="selection-controls"><div class="control-group"><span class="control-label">${channelRoles(item,state.sample)?'曲線通道':'候選峰'}</span>${candidateControl(item)}</div><div class="control-group"><span class="control-label">擷取階段</span>${captureControl(item)}</div></div>`:'<h3 id="inspection-title" class="sr-only" tabindex="-1">曲線</h3>';
-    const curvesShown=anyCurve(item);
-    const inspection=curvesShown||state.sample?`<section class="inspection-section" id="inspection-workspace" aria-label="曲線與積分">${focus}${curvesShown?`<div class="chart-toolbar">${channelKey(item)}<label><input id="chk-bounds" type="checkbox" ${state.bounds?'checked':''}> 積分範圍與峰頂</label></div>${plotCard(item)}`:''}<section class="integration-card" id="integration-readout">${readout(item)}</section></section>`:'<p class="plot-limit inspection-section">沒有保存曲線</p>';
-    setHTML($('workspace-content'),`${head}${sameMzSection(item)}${evidencePanel(item)}<section class="sample-section" aria-label="樣本結果">${cellTable(item)}</section>${inspection}${sampleRelationshipPanel(item)}`);
   }
   $('detail-panel').addEventListener('click', event => {
     const toggle = event.target.closest('[data-same-mz-sample]');
@@ -1269,45 +1060,33 @@
     setHTML($('same-mz'), sameMzInner(item));
     event.stopPropagation();
   });
-  $('detail-panel').addEventListener('click', event => {
-    const button = event.target.closest('[data-rt-view]');
-    if (!button) return;
-    const item = items.find(i => i.id === state.id);
-    if (!item) return;
-    const start = $('plot-rt-start'), end = $('plot-rt-end');
-    start.setCustomValidity('');
-    if (button.dataset.rtView === 'full') {
-      let lower = Infinity, upper = -Infinity;
-      for (const curve of item.curves || []) {
-        const rt = curve.raw_rts||[];
-        if (rt.length) { lower = Math.min(lower, rt[0]); upper = Math.max(upper, rt[rt.length - 1]); }
-      }
-      if (!finite(lower) || !finite(upper) || lower >= upper) return;
-      state.plotWindow = [lower, upper];
-    } else {
-      const lower = start.valueAsNumber, upper = end.valueAsNumber;
-      if (!finite(lower) || !finite(upper) || lower >= upper) {
-        start.setCustomValidity('起點必須小於終點。');start.reportValidity();return;
-      }
-      state.plotWindow = [lower, upper];
-    }
+  $('detail-panel').addEventListener('change',event=>{
+    const sample=event.target.dataset.sampleVisible;
+    if(!sample)return;
+    if(event.target.checked)state.visible.add(sample);else state.visible.delete(sample);
     detail();
   });
   $('detail-panel').addEventListener('click',event=>{
     const item=items.find(i=>i.id===state.id);if(!item)return;
-    const axis=event.target.closest('[data-time-axis]');
-    if(!axis)return;event.stopImmediatePropagation();
-    rel.axis=axis.dataset.timeAxis;
-    detail();
-    root.querySelector(`[data-time-axis="${axis.dataset.timeAxis}"]`)?.focus({preventScroll:true});
+    const focus=event.target.closest('[data-focus]');
+    if(focus||event.target.closest('[data-inspector-id="btn-unfocus"]')){
+      state.sample=focus?.dataset.focus??null;
+      detail();
+      afterPaint(()=>{
+        const heading=$('inspection-title');
+        heading?.focus({preventScroll:true});
+        heading?.scrollIntoView({behavior:'smooth',block:'start'});
+      });
+      return;
+    }
+    const zoom=event.target.closest('[data-zoom]');
+    if(!zoom)return;
+    dialogOpener=zoom;
+    $('zoom-title').textContent=`${itemTitle(item)} · 所有可見樣本 · ${timeAxisTitle(zoom.dataset.zoom)}`;
+    setHTML($('zoom-container'),plot(item,zoom.dataset.zoom)+(mode==='curves'?curveWindowNotes(item):''));
+    $('zoom-dialog').showModal();
+    if(mode==='curves')applyCurveEmphasis();
   });
-  $('detail-panel').addEventListener('change',event=>{
-    const el=event.target;
-    if(el.dataset.laneCapture)rel.captures[el.dataset.laneCapture]=el.value;
-    else return;event.stopImmediatePropagation();detail();
-  });
-  $('detail-panel').addEventListener('change',event=>{const el=event.target,item=items.find(i=>i.id===state.id);if(!item)return;if(el.dataset.inspectorId==='plot-rt-start'||el.dataset.inspectorId==='plot-rt-end')return;if(el.dataset.inspectorId==='candidate-select'){state.candidate=el.value;state.capture='';state.evidence='';normalize(item);}if(el.dataset.inspectorId==='capture-select'){state.capture=el.value;state.evidence='';}if(el.dataset.inspectorId==='chk-bounds')state.bounds=el.checked;if(el.dataset.sampleVisible){if(el.checked)state.visible.add(el.dataset.sampleVisible);else state.visible.delete(el.dataset.sampleVisible);}detail();});
-  $('detail-panel').addEventListener('click',async event=>{const item=items.find(i=>i.id===state.id);if(!item)return;const focus=event.target.closest('[data-focus]');if(focus){state.sample=focus.dataset.focus;state.candidate='';state.capture='';state.evidence='';state.evidenceContext='';evidenceOpener=null;normalize(item,true);detail();afterPaint(()=>{const heading=$('inspection-title');heading?.focus({preventScroll:true});heading?.scrollIntoView({behavior:'smooth',block:'start'});});return;}if(event.target.closest('[data-inspector-id="btn-unfocus"]')){state.sample=null;state.candidate='';state.capture='';state.evidence='';state.evidenceContext='';evidenceOpener=null;normalize(item);detail();afterPaint(()=>{const heading=$('inspection-title');heading?.focus({preventScroll:true});heading?.scrollIntoView({behavior:'smooth',block:'start'});});return;}const evidence=event.target.closest('[data-evidence-ref]');if(evidence){evidenceOpener={ref:evidence.dataset.evidenceRef,context:evidence.dataset.evidenceContext||''};state.evidence=evidenceOpener.ref;state.evidenceContext=evidenceOpener.context;detail();afterPaint(()=>{const panel=$('evidence-panel');panel?.scrollIntoView({behavior:'smooth',block:'start'});panel?.focus({preventScroll:true});});return;}const link=event.target.closest('[data-record-ref]');if(link){state.evidence=link.dataset.recordRef;detail();afterPaint(()=>{const panel=$('evidence-panel');panel?.scrollIntoView({behavior:'smooth',block:'start'});panel?.focus({preventScroll:true});});return;}if(event.target.closest('[data-inspector-id="close-evidence"]')){state.evidence='';state.evidenceContext='';detail();afterPaint(()=>{const opener=[...root.querySelectorAll('[data-evidence-ref]')].find(el=>el.dataset.evidenceRef===evidenceOpener?.ref&&(el.dataset.evidenceContext||'')===evidenceOpener?.context);opener?.scrollIntoView({block:'nearest'});opener?.focus({preventScroll:true});evidenceOpener=null;});return;}const copy=event.target.closest('[data-copy]');if(copy){try{await navigator.clipboard.writeText(copy.dataset.copy||'');if(destroyed)return;const old=copy.textContent;copy.textContent='已複製';later(()=>copy.textContent=old,1200);}catch(_){copy.textContent='無法複製';}return;}const zoom=event.target.closest('[data-zoom]');if(zoom){dialogOpener=zoom;$('zoom-title').textContent=`${itemTitle(item)} · ${state.sample?sampleName(state.sample):'所有可見樣本'} · ${timeAxisTitle(zoom.dataset.zoom)}`;setHTML($('zoom-container'),plot(item,zoom.dataset.zoom)+(mode==='curves'?curveWindowNotes(item,zoom.dataset.zoom):''));$('zoom-dialog').showModal();if(mode==='curves')applyCurveEmphasis();}});
   $('zoom-close').addEventListener('click',()=>$('zoom-dialog').close());
   $('zoom-dialog').addEventListener('close',event=>{
     event.stopPropagation();
@@ -1317,10 +1096,15 @@
     }
     dialogOpener?.focus();
   });
-  root.addEventListener('keydown',event=>{const dialog=root.querySelector('dialog[open]');if(dialog){if(event.key==='Escape'){event.preventDefault();event.stopPropagation();dialog.close();}return;}if(event.key==='Escape'&&state.evidence){event.preventDefault();event.stopPropagation();state.evidence='';state.evidenceContext='';detail();afterPaint(()=>{const opener=[...root.querySelectorAll('[data-evidence-ref]')].find(el=>el.dataset.evidenceRef===evidenceOpener?.ref&&(el.dataset.evidenceContext||'')===evidenceOpener?.context);opener?.scrollIntoView({block:'nearest'});opener?.focus({preventScroll:true});evidenceOpener=null;});return;}});
+  root.addEventListener('keydown',event=>{
+    const dialog=root.querySelector('dialog[open]');
+    if(dialog&&event.key==='Escape'){
+      event.preventDefault();event.stopPropagation();dialog.close();
+    }
+  });
   function syncSignalSwitch(){
     const curves=items.some(item=>item.curves?.length&&!item.delta_mass);
-    root.querySelectorAll('.signal-switch,.signal-bar').forEach(el=>el.hidden=!curves);
+    root.querySelectorAll('.signal-switch').forEach(el=>el.hidden=!curves);
     root.querySelectorAll('[data-signal]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.signal===display.signal)));
   }
   function refreshViews(){displayViews.forEach(view=>view());}

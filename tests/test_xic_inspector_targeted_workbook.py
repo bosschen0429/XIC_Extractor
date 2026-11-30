@@ -150,7 +150,7 @@ def test_targeted_http_loads_saved_values_and_diagnostic_pair_without_writes(
         raise AssertionError("Interactive curves must not use a bundle file")
 
     monkeypatch.setattr(curve_bundle, "write_curve_bundle", unexpected_file_handoff)
-    monkeypatch.setattr(curve_bundle, "read_curve_bundle", unexpected_file_handoff)
+    monkeypatch.setattr(curve_bundle.CurveBundleSource, "read", unexpected_file_handoff)
     expected = MassRecalibration(policy or "none")
     book = load_workbook(workbook)
     if policy is not None:
@@ -883,7 +883,7 @@ def _written_workbook(tmp_path, results, *, istd=(), samples=None, sequence=None
     config = ExtractionConfig(
         data_dir=tmp_path / "raw",
         dll_dir=tmp_path / "dll",
-        output_csv=tmp_path / "xic_results.csv",
+        output_dir=tmp_path,
         ms2_precursor_tol_da=0.5,
         nl_min_intensity_ratio=0.01,
         execution=ExecutionProfile(backend="thread"),

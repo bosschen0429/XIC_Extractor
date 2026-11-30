@@ -74,7 +74,7 @@ def test_finalized_method_hold_cannot_inherit_an_acquisition_detection_claim(tmp
         config,
         [target],
         injection_order={"SampleA": 1},
-        excel_output_path=config.output_csv.with_suffix(".xlsx"),
+        excel_output_path=config.output_dir / "xic_results.xlsx",
     )
     completed = execute_targeted_production_workflow(request, output)
     published = publish_targeted_outputs(
@@ -93,7 +93,7 @@ def test_workbook_only_delivery_embeds_method_settings(
     tmp_path: Path,
 ) -> None:
     config, target, output = production_case(tmp_path)
-    excel_path = config.output_csv.with_name("xic_results_20260903.xlsx")
+    excel_path = config.output_dir / "xic_results_20260903.xlsx"
     request = build_targeted_application_request(
         config,
         [target],
@@ -111,7 +111,7 @@ def test_workbook_only_delivery_embeds_method_settings(
     workbook.close()
     assert metadata["signal_processing_method"] == config.signal_processing_method
     assert "targeted_strategy" in metadata
-    assert set(config.output_csv.parent.iterdir()) == {excel_path}
+    assert set(config.output_dir.iterdir()) == {excel_path}
 
 
 @pytest.mark.parametrize("acquired_provenance", [False, True])
@@ -142,7 +142,7 @@ def test_publication_returns_concrete_public_result_models(
     request = build_targeted_application_request(
         config,
         [target],
-        excel_output_path=config.output_csv.with_suffix(".xlsx"),
+        excel_output_path=config.output_dir / "xic_results.xlsx",
         injection_order={"SampleA": 1, "SampleB": 2},
     )
     finalized = execute_targeted_production_workflow(request, output)
@@ -190,7 +190,7 @@ def test_publication_renders_the_finalized_numeric_hypothesis(tmp_path: Path) ->
     request = build_targeted_application_request(
         config,
         [target],
-        excel_output_path=config.output_csv.with_suffix(".xlsx"),
+        excel_output_path=config.output_dir / "xic_results.xlsx",
         injection_order={"SampleA": 1},
     )
     finalized = execute_targeted_production_workflow(request, output)
@@ -305,7 +305,7 @@ def test_service_publishes_finalized_numeric_values_without_counting_detection(
             ),
         )
 
-    excel_path = config.output_csv.with_suffix(".xlsx")
+    excel_path = config.output_dir / "xic_results.xlsx"
     request = build_targeted_application_request(
         config,
         [target],
@@ -394,7 +394,6 @@ def test_service_publishes_finalized_numeric_values_without_counting_detection(
             assert row["依據"] == ("未見 NL" if nl_status == "NL_FAIL" else "無 MS2")
             assert row["Counted Detection"] == "FALSE"
         assert long_rows[sample_name]["Product State"] == "not_counted"
-        assert long_rows[sample_name]["Review State"] == "review_required"
         assert (
             long_rows[sample_name]["Projection Not Counted Reasons"]
             == "cid_nl_method_not_supported"
@@ -421,7 +420,7 @@ def test_neutral_loss_disabled_target_publishes_ms1_backfill(
     request = build_targeted_application_request(
         config,
         [target],
-        excel_output_path=config.output_csv.with_suffix(".xlsx"),
+        excel_output_path=config.output_dir / "xic_results.xlsx",
         injection_order={"SampleA": 1},
     )
 
@@ -445,18 +444,18 @@ def test_collision_leaves_existing_output_and_publishes_nothing_else(
     request = build_targeted_application_request(
         config,
         [target],
-        excel_output_path=config.output_csv.with_suffix(".xlsx"),
+        excel_output_path=config.output_dir / "xic_results.xlsx",
         injection_order={"SampleA": 1},
     )
     finalized = execute_targeted_production_workflow(request, output)
-    config.output_csv.parent.mkdir(parents=True, exist_ok=True)
+    config.output_dir.mkdir(parents=True, exist_ok=True)
     request.excel_output_path.write_bytes(b"existing")
 
     with pytest.raises(TargetedOutputBoundaryError, match="already exists"):
         publish_targeted_outputs(finalized, excel_output_path=request.excel_output_path)
 
     assert request.excel_output_path.read_bytes() == b"existing"
-    assert sorted(path.name for path in config.output_csv.parent.iterdir()) == [
+    assert sorted(path.name for path in config.output_dir.iterdir()) == [
         request.excel_output_path.name
     ]
 
@@ -469,7 +468,7 @@ def test_noncooperating_collision_after_precheck_is_not_replaced(
     request = build_targeted_application_request(
         config,
         [target],
-        excel_output_path=config.output_csv.with_suffix(".xlsx"),
+        excel_output_path=config.output_dir / "xic_results.xlsx",
         injection_order={"SampleA": 1},
     )
     completed = execute_targeted_production_workflow(request, output)
@@ -488,7 +487,7 @@ def test_noncooperating_collision_after_precheck_is_not_replaced(
 
     assert len(collided) == 1
     assert collided[0].read_bytes() == b"outside-writer"
-    assert [path for path in config.output_csv.parent.iterdir() if path.is_file()] == [
+    assert [path for path in config.output_dir.iterdir() if path.is_file()] == [
         collided[0]
     ]
 
@@ -501,7 +500,7 @@ def test_concurrent_non_replacing_publications_are_collision_atomic(
     request = build_targeted_application_request(
         config,
         [target],
-        excel_output_path=config.output_csv.with_suffix(".xlsx"),
+        excel_output_path=config.output_dir / "xic_results.xlsx",
         injection_order={"SampleA": 1},
     )
     original_commit = targeted_output_boundary._commit_workbook
@@ -565,8 +564,8 @@ def test_concurrent_non_replacing_publications_are_collision_atomic(
     assert (
         sum(marker in events_text for marker in ("concurrent-a", "concurrent-b")) == 1
     )
-    assert not list(config.output_csv.parent.glob(".xic-targeted-publish-*"))
-    assert not (config.output_csv.parent / ".xic-targeted-publish.lock").exists()
+    assert not list(config.output_dir.glob(".xic-targeted-publish-*"))
+    assert not (config.output_dir / ".xic-targeted-publish.lock").exists()
 
 
 def test_separate_process_commits_are_collision_atomic(tmp_path: Path) -> None:
@@ -618,7 +617,7 @@ def test_render_failure_publishes_no_final_output(
     import xic_extractor.applications.targeted.output_boundary as boundary
 
     config, target, output = production_case(tmp_path)
-    excel_path = config.output_csv.with_name("xic_results.xlsx")
+    excel_path = config.output_dir / "xic_results.xlsx"
     request = build_targeted_application_request(
         config,
         [target],
@@ -641,7 +640,7 @@ def test_render_failure_publishes_no_final_output(
         )
 
     if previous is None:
-        assert not any(config.output_csv.parent.iterdir())
+        assert not any(config.output_dir.iterdir())
     else:
         assert excel_path.read_bytes() == previous
         workbook = load_workbook(excel_path, read_only=True)
@@ -657,7 +656,7 @@ def test_commit_failure_publishes_no_workbook(
     request = build_targeted_application_request(
         config,
         [target],
-        excel_output_path=config.output_csv.with_suffix(".xlsx"),
+        excel_output_path=config.output_dir / "xic_results.xlsx",
         injection_order={"SampleA": 1},
     )
     finalized = execute_targeted_production_workflow(request, output)
@@ -682,7 +681,7 @@ def test_commit_failure_publishes_no_workbook(
     with pytest.raises(TargetedOutputBoundaryError, match="rolled back"):
         publish_targeted_outputs(finalized, excel_output_path=request.excel_output_path)
 
-    assert not any(config.output_csv.parent.iterdir())
+    assert not any(config.output_dir.iterdir())
 
 
 def test_commit_cancellation_retracts_new_workbook(
@@ -694,7 +693,7 @@ def test_commit_cancellation_retracts_new_workbook(
     request = build_targeted_application_request(
         config,
         [target],
-        excel_output_path=config.output_csv.with_suffix(".xlsx"),
+        excel_output_path=config.output_dir / "xic_results.xlsx",
         injection_order={"SampleA": 1},
         should_stop=lambda: cancellation_requested,
     )
@@ -719,7 +718,7 @@ def test_commit_cancellation_retracts_new_workbook(
     )
 
     assert publication.paths == ()
-    assert not any(config.output_csv.parent.iterdir())
+    assert not any(config.output_dir.iterdir())
 
 
 def test_replay_replaces_its_workbook(tmp_path: Path) -> None:
@@ -727,7 +726,7 @@ def test_replay_replaces_its_workbook(tmp_path: Path) -> None:
     request = build_targeted_application_request(
         config,
         [target],
-        excel_output_path=config.output_csv.with_suffix(".xlsx"),
+        excel_output_path=config.output_dir / "xic_results.xlsx",
         injection_order={"SampleA": 1},
     )
     finalized = execute_targeted_production_workflow(request, output)
@@ -756,7 +755,7 @@ def test_replay_commit_failure_restores_previous_workbook(
     request = build_targeted_application_request(
         config,
         [target],
-        excel_output_path=config.output_csv.with_suffix(".xlsx"),
+        excel_output_path=config.output_dir / "xic_results.xlsx",
         injection_order={"SampleA": 1},
     )
     finalized = execute_targeted_production_workflow(request, output)
@@ -793,7 +792,7 @@ def test_failed_primary_restore_uses_fallback_to_restore_workbook(
     request = build_targeted_application_request(
         config,
         [target],
-        excel_output_path=config.output_csv.with_suffix(".xlsx"),
+        excel_output_path=config.output_dir / "xic_results.xlsx",
         injection_order={"SampleA": 1},
     )
     finalized = execute_targeted_production_workflow(request, output)
@@ -827,7 +826,7 @@ def test_failed_primary_restore_uses_fallback_to_restore_workbook(
         )
 
     assert destination.read_bytes() == original_bytes
-    assert not list(config.output_csv.parent.glob(".xic-targeted-publish-*"))
+    assert not list(config.output_dir.glob(".xic-targeted-publish-*"))
 
 
 def test_cancelled_publication_removes_new_workbook_when_unlink_is_denied(
@@ -840,7 +839,7 @@ def test_cancelled_publication_removes_new_workbook_when_unlink_is_denied(
         ),
         output,
     )
-    destination = config.output_csv.with_suffix(".xlsx")
+    destination = config.output_dir / "xic_results.xlsx"
     original_unlink = targeted_output_boundary.os.unlink
     original_link = targeted_output_boundary.os.link
     published = False
@@ -877,7 +876,7 @@ def test_service_accepts_raw_order_that_differs_from_canonical_order(
     request = build_targeted_application_request(
         config,
         [target],
-        excel_output_path=config.output_csv.with_suffix(".xlsx"),
+        excel_output_path=config.output_dir / "xic_results.xlsx",
         injection_order={
             sample_name: index
             for index, sample_name in enumerate(sample_names, start=1)
@@ -913,7 +912,7 @@ def test_service_rejects_inputs_mutated_during_acquisition(tmp_path: Path) -> No
     request = build_targeted_application_request(
         config,
         [target],
-        excel_output_path=config.output_csv.with_suffix(".xlsx"),
+        excel_output_path=config.output_dir / "xic_results.xlsx",
         injection_order={"SampleA": 1},
     )
 
@@ -924,7 +923,7 @@ def test_service_rejects_inputs_mutated_during_acquisition(tmp_path: Path) -> No
     with pytest.raises(RuntimeError, match="inputs changed during acquisition"):
         TargetedApplicationService(mutate_raw_then_return).execute_application(request)
 
-    assert not config.output_csv.exists()
+    assert not list(config.output_dir.glob("*.xlsx"))
 
 
 def test_service_publishes_without_full_raw_fingerprinting(
@@ -941,7 +940,7 @@ def test_service_publishes_without_full_raw_fingerprinting(
     request = build_targeted_application_request(
         config,
         [target],
-        excel_output_path=config.output_csv.with_suffix(".xlsx"),
+        excel_output_path=config.output_dir / "xic_results.xlsx",
         injection_order={"SampleA": 1, "SampleB": 2},
     )
     original_fingerprint = identity.fingerprint_file_content
@@ -958,7 +957,7 @@ def test_service_publishes_without_full_raw_fingerprinting(
     )
 
     assert fingerprinted == []
-    assert config.output_csv.with_suffix(".xlsx").is_file()
+    assert (config.output_dir / "xic_results.xlsx").is_file()
 
 
 def test_cancellation_after_typed_completion_never_invokes_publisher(
@@ -970,7 +969,7 @@ def test_cancellation_after_typed_completion_never_invokes_publisher(
     request = build_targeted_application_request(
         config,
         [target],
-        excel_output_path=config.output_csv.with_suffix(".xlsx"),
+        excel_output_path=config.output_dir / "xic_results.xlsx",
         injection_order={"SampleA": 1},
         should_stop=lambda: next(stop_results),
     )
@@ -998,7 +997,7 @@ def test_cancellation_during_input_preparation_skips_acquisition_and_finalizatio
     request = build_targeted_application_request(
         config,
         [target],
-        excel_output_path=config.output_csv.with_suffix(".xlsx"),
+        excel_output_path=config.output_dir / "xic_results.xlsx",
         injection_order={"SampleA": 1},
         should_stop=lambda: True,
     )
@@ -1054,7 +1053,7 @@ def test_formal_targeted_backfill_uses_confirmed_peers_and_paired_istd(
     config = ExtractionConfig(
         data_dir=data,
         dll_dir=tmp_path,
-        output_csv=tmp_path / "result.csv",
+        output_dir=tmp_path,
         ms2_precursor_tol_da=0.5,
         nl_min_intensity_ratio=0.01,
         execution=in_process_execution(),
@@ -1298,7 +1297,7 @@ def test_paired_position_rejects_remote_nl_peak_in_workbook_and_inspector(
     config = ExtractionConfig(
         data_dir=data,
         dll_dir=tmp_path,
-        output_csv=tmp_path / "result.csv",
+        output_dir=tmp_path,
         ms2_precursor_tol_da=0.5,
         nl_min_intensity_ratio=0.01,
         execution=in_process_execution(),
@@ -1451,7 +1450,7 @@ def test_publication_lists_samples_in_injection_order(tmp_path: Path) -> None:
     request = build_targeted_application_request(
         config,
         [target],
-        excel_output_path=config.output_csv.with_suffix(".xlsx"),
+        excel_output_path=config.output_dir / "xic_results.xlsx",
         injection_order={"SampleA": 2, "SampleB": 1},
     )
     finalized = execute_targeted_production_workflow(request, output)
@@ -1488,7 +1487,7 @@ def test_istd_backfill_keeps_a_drifting_target_as_one_group(
     config = ExtractionConfig(
         data_dir=data,
         dll_dir=tmp_path,
-        output_csv=tmp_path / "result.csv",
+        output_dir=tmp_path,
         ms2_precursor_tol_da=0.5,
         nl_min_intensity_ratio=0.01,
         execution=in_process_execution(),
@@ -1633,11 +1632,11 @@ def test_publication_without_destination_or_after_cancellation_writes_nothing(
     completed = execute_targeted_production_workflow(request, output)
     publication = publish_targeted_outputs(
         completed,
-        excel_output_path=config.output_csv.with_suffix(".xlsx") if cancelled else None,
+        excel_output_path=config.output_dir / "xic_results.xlsx" if cancelled else None,
         should_cancel=lambda: cancelled,
     )
     assert publication.paths == ()
-    assert not config.output_csv.parent.exists()
+    assert not config.output_dir.exists()
 
 
 @pytest.mark.parametrize("callback_error", [False, True])
@@ -1700,7 +1699,7 @@ def test_failed_publication_recovery_retains_the_only_previous_workbook(
         ),
         output,
     )
-    destination = config.output_csv.with_suffix(".xlsx")
+    destination = config.output_dir / "xic_results.xlsx"
     old = _write_previous_workbook(destination)
     original_replace = Path.replace
     published = False
@@ -1764,7 +1763,7 @@ def test_windows_open_workbook_rejects_replacement_without_losing_previous_bytes
         config, [target], injection_order={"SampleA": 1}
     )
     completed = execute_targeted_production_workflow(request, output)
-    destination = config.output_csv.with_suffix(".xlsx")
+    destination = config.output_dir / "xic_results.xlsx"
     old = _write_previous_workbook(destination)
     with destination.open("rb"):
         with pytest.raises(TargetedOutputBoundaryError, match="commit failed"):
@@ -1772,4 +1771,4 @@ def test_windows_open_workbook_rejects_replacement_without_losing_previous_bytes
                 completed, excel_output_path=destination, replace_existing=True
             )
     assert destination.read_bytes() == old
-    assert not list(config.output_csv.parent.glob(".xic-targeted-publish-*"))
+    assert not list(config.output_dir.glob(".xic-targeted-publish-*"))

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import math
-from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -20,7 +19,6 @@ from xic_inspector.rendering.group_colors import group_colors
 from xic_inspector.selection.query import filter_by_query
 from xic_inspector.selection.sampler import (
     SAMPLING_ALGORITHM,
-    review_case,
     sample_cross_sample_sha256,
 )
 from xic_inspector.sources import (
@@ -528,18 +526,6 @@ def _prepare_selection(
 
     _check_cancel()
 
-    case_counts = Counter(
-        "/".join(
-            review_case(
-                item["kind"],
-                item["stratum"],
-                item["review_summary"]["observed_sample_count"],
-                item["review_summary"]["scope_sample_count"],
-                item["review_summary"]["origin_kinds"],
-            )
-        )
-        for item in rendered_items
-    )
     payload_dict = {
         "summary": summary,
         "selection": {
@@ -549,7 +535,6 @@ def _prepare_selection(
             "limit": selection.limit,
             "offset": selection.offset,
             "review_scope": selection.review_scope,
-            "case_counts": dict(sorted(case_counts.items())),
             "sample_ids": selection.sample_ids,
             "candidate_ids": selection.candidate_ids,
             "group_ids": selection.group_ids,

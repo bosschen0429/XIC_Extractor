@@ -129,24 +129,6 @@ def tuning_controls() -> list[dict[str, Any]]:
     return controls
 
 
-def validate_method(values: dict[str, Any]) -> dict[str, Any]:
-    preset, overrides = _draft(values)
-    _validate_gui_method(preset, overrides)
-    if uses_delta_mass(preset.tags):
-        effective: dict[str, object] = {}
-    else:
-        settings = apply_to_discovery(
-            preset,
-            explicit_tuning_overrides=overrides or None,
-        )
-        effective = {key: getattr(settings, key) for key in _OVERRIDE_KEYS}
-    return {
-        "preset": preset_to_payload(preset),
-        "overrides": dict(overrides),
-        "effective_values": effective,
-    }
-
-
 def save_method(values: dict[str, Any], destination: Path) -> dict[str, Any]:
     preset, overrides = _draft(values)
     _validate_gui_method(preset, overrides)

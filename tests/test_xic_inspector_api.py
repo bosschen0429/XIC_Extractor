@@ -32,18 +32,6 @@ from xic_inspector.api import (
 ALL_SAMPLES = SelectionRequest(strategy="query", sample_ids=("S1", "S2"))
 
 
-def _ref_key(ref):
-    """A record ref as a dict key; a cell's ref is its (row, sample) pair."""
-    return tuple(ref) if isinstance(ref, list) else ref
-
-
-def _readable(item):
-    return {
-        _ref_key(record["ref"]): record
-        for record in item["details"]["readable_records"]
-    }
-
-
 def test_review_payload_keeps_sample_scope_and_values(tmp_path):
     report, _, _ = create_inspector_report(tmp_path)
     selection = SelectionRequest(
@@ -314,7 +302,6 @@ def test_legitimate_candidate_without_observation_remains_available_as_metadata(
     assert result.selected_count == 1
     item = payload["items"][0]
     assert item["curves"] == []
-    assert item["samples"][0]["decision_refs"] == []
 
 
 def test_candidate_presentation_ids_preserve_sample_identity(tmp_path):
@@ -400,15 +387,13 @@ def test_obsolete_istd_display_calibration_requires_rerun_alignment(tmp_path):
         prepare_report(report, ALL_SAMPLES)
 
 
-def test_saved_cell_is_answered_on_its_sample_without_internal_records(tmp_path):
+def test_saved_cell_is_answered_on_its_sample(tmp_path):
     report, _, _ = create_inspector_report(tmp_path)
     payload = served_payload(report, ALL_SAMPLES)
     item = payload["items"][0]
-    assert item["details"]["readable_records"] == []
     sample = item["samples"][0]
     assert sample["quantitative_value"] == 1000.0
     assert "note" not in sample and sample["risk_labels"] == []
-    assert sample["decision_refs"] == []
 
 
 def test_sample_answers_keep_null_zero_and_unknown_distinct(
@@ -439,7 +424,7 @@ def test_sample_answers_keep_null_zero_and_unknown_distinct(
     }
 
 
-def test_excluded_candidate_exposes_exact_exclusion_without_curve(tmp_path):
+def test_excluded_candidate_has_no_curve_or_quantitative_value(tmp_path):
     def excluded_candidates(writer):
         for candidate_id in ("C2", "C3"):
             writer.add_candidate(
@@ -463,25 +448,14 @@ def test_excluded_candidate_exposes_exact_exclusion_without_curve(tmp_path):
         if item["kind"] == "candidate"
     }
 
-    for candidate_id, other_id in (("C2", "C3"), ("C3", "C2")):
+    for candidate_id in ("C2", "C3"):
         item = candidates[candidate_id]
         sample = item["samples"][0]
-        expected_ref = json.dumps([candidate_id, "S2"], separators=(",", ":"))
+        assert sample["sample_id"] == "S2"
+        assert item["title"] == "已排除候選"
         assert item["stratum"] == "excluded"
         assert item["curves"] == []
         assert "quantitative_value" not in sample
-        assert sample["decision_refs"] == [expected_ref]
-        other_ref = json.dumps([other_id, "S2"], separators=(",", ":"))
-        assert other_ref not in sample["decision_refs"]
-        exclusion = _readable(item)[expected_ref]
-        assert exclusion["sample_ids"] == ["S2"]
-        assert exclusion["candidate_ids"] == [candidate_id]
-        assert exclusion["fields"] == [
-            {"label": "為什麼未採用", "value": "初始候選未符合後續搜尋條件"}
-        ]
-
-    quantitative_item = next(item for item in items if item["kind"] == "row")
-    assert quantitative_item["samples"][0]["decision_refs"] == []
 
 
 def test_readable_numeric_formatting_keeps_scientific_payload_precision(tmp_path):
@@ -845,22 +819,3 @@ def test_old_explanation_requires_rerun(tmp_path: Path, old_run: str) -> None:
         connection.execute(old_run)
     with pytest.raises(InspectorError, match="重新執行 Alignment"):
         prepare_report(path, ALL_SAMPLES)
-
-
-def test_exclusion_names_its_sample_by_the_report_label():
-    from xic_inspector.sources import cid_nl_presentation as presentation
-    from xic_inspector.sources.cid_nl import Card
-
-    record = presentation.exclusion_record(
-        Card(
-            "exclusions",
-            '["C1","canonical-sample-id"]',
-            {"reason_code": "product_mz_out_of_tolerance"},
-            frozenset(),
-            frozenset(),
-        ),
-        scope=(["canonical-sample-id"], ["C1"]),
-        sample_labels={"canonical-sample-id": "BenignfatBC1055_DNA"},
-    )
-    assert record["title"] == "BenignfatBC1055_DNA · 已排除候選"
-    assert record["fields"][0]["value"] == "碎片離子 m/z 超出容許範圍"

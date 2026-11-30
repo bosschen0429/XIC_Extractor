@@ -8,6 +8,7 @@ import shutil
 import tempfile
 from collections.abc import Callable
 from contextlib import contextmanager
+from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Iterator
 
@@ -35,6 +36,10 @@ _STAGE_EXCEL_OUTPUT = "__targeted_output__.xlsx"
 _PUBLICATION_LOCK_NAME = ".xic-targeted-publish.lock"
 
 
+def targeted_workbook_path(output_dir: Path) -> Path:
+    return output_dir / datetime.now().strftime("xic_results_%Y%m%d_%H%M.xlsx")
+
+
 def publish_targeted_outputs(
     completed_workflow: CompletedTargetedProductionWorkflow,
     *,
@@ -47,7 +52,7 @@ def publish_targeted_outputs(
     render_view = completed_workflow.publication_output
     if excel_output_path is None or (should_cancel is not None and should_cancel()):
         return TargetedPublication(paths=(), output=render_view)
-    output_dir = completed_workflow.config.output_csv.parent
+    output_dir = completed_workflow.config.output_dir
     output_dir.mkdir(parents=True, exist_ok=True)
     stage_root = Path(tempfile.mkdtemp(prefix=".xic-targeted-publish-", dir=output_dir))
     preserve_stage_root = False

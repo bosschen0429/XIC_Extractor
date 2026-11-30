@@ -10,7 +10,7 @@ def _config(output_dir: Path) -> ExtractionConfig:
     return ExtractionConfig(
         data_dir=Path("raw"),
         dll_dir=Path("dll"),
-        output_csv=output_dir / "xic_results.csv",
+        output_dir=output_dir,
         ms1_morphology_smoothing_window_points=21,
         signal_processing_window_points=21,
         ms2_precursor_tol_da=0.4,

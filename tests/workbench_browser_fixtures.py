@@ -14,9 +14,8 @@ from playwright.sync_api import expect
 from tests.browser_runtime import ACTION_TIMEOUT_MS as ACTION_TIMEOUT_MS
 from tests.browser_runtime import DEADLINE_SCALE as DEADLINE_SCALE
 from tests.browser_runtime import browser as browser
-from xic_extractor.settings_schema import CANONICAL_SETTINGS_DEFAULTS
 from xic_workbench.application import create_workspace
-from xic_workbench.config_io import write_settings, write_targets
+from xic_workbench.config_io import write_work
 from xic_workbench.server import create_server
 from xic_workbench.untargeted_config import write_untargeted_config
 from xic_workbench.user_guide import read_user_guide
@@ -29,15 +28,11 @@ def config_dir(tmp_path):
     config.mkdir()
     (tmp_path / "raw").mkdir()
     write_untargeted_config({"output_dir": str(tmp_path / "output")}, config_dir=config)
-    write_settings(
+    write_work(
         {
-            **CANONICAL_SETTINGS_DEFAULTS,
             "data_dir": str(tmp_path / "raw"),
             "dll_dir": str(tmp_path / "dll"),
         },
-        config_dir=config,
-    )
-    write_targets(
         [
             {
                 "label": "Browser target",

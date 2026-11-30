@@ -291,7 +291,6 @@ def test_confirmed_rt_drift_is_context_not_review(is_istd) -> None:
     assert projection is not None
     assert projection.counted_detection is True
     assert projection.product_state == "detected_clean"
-    assert projection.review_state == "none"
     assert projection.review_reasons == ()
     assert projection.conflict_reasons == ()
     assert result.reported_rt == 8.5
@@ -323,7 +322,7 @@ def test_confirmed_backfill_counts_and_keeps_missing_nl_as_review(quality_review
         "missing_ms2_not_observed",
         *quality_review,
     )
-    assert projection.review_state == "flagged"
+    assert projection.product_state == "detected_flagged"
     assert "cross_sample_backfill_identity" in projection.support_reasons
 
 

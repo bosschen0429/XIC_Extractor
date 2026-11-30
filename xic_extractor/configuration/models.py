@@ -13,7 +13,7 @@ from xic_extractor.configuration.targeted_identification import TargetIdentifica
 class ExtractionConfig:
     data_dir: Path
     dll_dir: Path
-    output_csv: Path
+    output_dir: Path
     ms2_precursor_tol_da: float
     nl_min_intensity_ratio: float
     execution: ExecutionProfile

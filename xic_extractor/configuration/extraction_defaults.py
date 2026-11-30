@@ -18,7 +18,7 @@ def default_extraction_config(
     return ExtractionConfig(
         data_dir=data_dir,
         dll_dir=dll_dir,
-        output_csv=output_dir / "xic_results.csv",
+        output_dir=output_dir,
         ms2_precursor_tol_da=policy.ms2_precursor_tol_da,
         nl_min_intensity_ratio=policy.nl_min_intensity_ratio,
         execution=execution,

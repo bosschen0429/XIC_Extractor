@@ -35,7 +35,7 @@ from tests.workbench_browser_fixtures import workbench as workbench
 from tests.workbench_browser_fixtures import workbench_defaults as workbench_defaults
 from xic_extractor.sample_metadata import SampleMetadata, load_sample_metadata
 from xic_extractor.settings_schema import CANONICAL_SETTINGS_DEFAULTS
-from xic_workbench.config_io import read_settings, write_settings
+from xic_workbench.config_io import read_settings, write_application_settings
 from xic_workbench.samples import sample_annotations_path, save_batch_samples
 
 pytestmark = pytest.mark.browser_e2e
@@ -329,7 +329,7 @@ def test_template_batch_folder_reads_as_unselected_and_still_saves(
     workbench, config_dir, tmp_path
 ):
     page = workbench
-    write_settings(
+    write_application_settings(
         {**CANONICAL_SETTINGS_DEFAULTS, "dll_dir": str(tmp_path / "dll")},
         config_dir=config_dir,
     )

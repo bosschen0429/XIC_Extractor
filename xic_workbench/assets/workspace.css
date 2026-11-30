@@ -1355,14 +1355,6 @@ body[data-mode="result"] #open-result {
   align-items: center;
   gap: 7px;
 }
-.sample-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  max-height: 128px;
-  overflow: auto;
-  padding: 2px 0 10px;
-}
 .curve-padding {
   display: flex;
   align-items: center;
@@ -1386,41 +1378,6 @@ body[data-mode="result"] #open-result {
 .job-progress progress {
   width: 160px;
   flex: none;
-}
-.tabs {
-  display: flex;
-  gap: 22px;
-  padding: 0 22px;
-  border-block: 1px solid var(--line);
-}
-.tabs button {
-  min-height: 0;
-  padding: 12px 0 10px;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  border-radius: 0;
-  background: transparent;
-  color: var(--subtle);
-}
-.tabs button:hover {
-  background: transparent;
-  color: var(--ink);
-}
-.tabs button[aria-selected="true"] {
-  border-bottom-color: var(--accent);
-  color: var(--accent);
-  font-weight: 650;
-}
-.view-note {
-  padding: 10px 22px;
-  background: var(--surface-2);
-  color: var(--subtle);
-  font-size: 12px;
-  overflow-wrap: anywhere;
-}
-.view-note.curves {
-  background: var(--warn-soft);
-  color: var(--warn);
 }
 #recorded-review {
   display: block;
@@ -1519,8 +1476,7 @@ kbd {
   .page {
     padding-top: 14px;
   }
-  .review-grid,
-  .review-steps {
+  .review-grid {
     grid-template-columns: 1fr;
   }
   .list-panel {

@@ -22,7 +22,6 @@ def test_projection_counts_istd_dropout_without_legacy_nl_authority() -> None:
 
     assert projection.product_state == "detected_flagged"
     assert projection.counted_detection is True
-    assert projection.review_state == "flagged"
     assert "plausible_nl_dropout_review" in projection.review_reasons
 
 
@@ -159,7 +158,10 @@ def test_identity_keeps_a_missing_ms2_as_its_review() -> None:
         support_reasons=_COHERENT,
         not_counted_reasons=("missing_ms2_policy_not_counted",),
     )
-    assert (projection.counted_detection, projection.review_state) == (True, "flagged")
+    assert (projection.counted_detection, projection.product_state) == (
+        True,
+        "detected_flagged",
+    )
     assert projection.review_reasons == ("missing_ms2_not_observed",)
 
 

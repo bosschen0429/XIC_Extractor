@@ -311,7 +311,6 @@ def test_reported_peak_quality_replaces_only_peak_local_reasons(
     original = TargetedProductProjection(
         "detected_flagged",
         True,
-        "flagged",
         "old peak concern",
         review_reasons=("trace_morphology_review", "sample_review"),
         conflict_reasons=("hard_local_quality_conflict", "sample_conflict"),

@@ -86,8 +86,8 @@ def test_cli_uses_chosen_batch_and_target_list_snapshot(tmp_path, monkeypatch):
 
 def test_cli_refuses_to_replace_existing_result(tmp_path, monkeypatch, capsys):
     synthetic_batch(tmp_path, monkeypatch, {"SampleA": 1000})
-    monkeypatch.setattr(run_extraction, "_timestamp_text", lambda: "20260414_0900")
     path = tmp_path / "output" / "xic_results_20260414_0900.xlsx"
+    monkeypatch.setattr(run_extraction, "targeted_workbook_path", lambda _dir: path)
     path.parent.mkdir(exist_ok=True)
     path.write_bytes(b"previous result")
     assert run_extraction.main(["--base-dir", str(tmp_path)]) == 2

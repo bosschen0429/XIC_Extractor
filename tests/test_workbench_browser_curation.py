@@ -431,7 +431,7 @@ def _open_curation_folder(page, tmp_path, fake_runs):
 def test_picking_a_nucleoside_list_preserves_draft_and_exports_only_when_enabled(
     workbench, fake_runs, tmp_path, monkeypatch
 ):
-    from xic_extractor.tabular_io import read_tsv_with_header
+    from xic_extractor.tabular_io import read_tsv_with_header_snapshot
 
     page = workbench
     source = _open_curation_folder(page, tmp_path, fake_runs)
@@ -458,7 +458,7 @@ def test_picking_a_nucleoside_list_preserves_draft_and_exports_only_when_enabled
         "1保留 feature", timeout=BACKGROUND_JOB_TIMEOUT_MS
     )
     (folder,) = source.glob("matrix_curation_*")
-    _, decisions = read_tsv_with_header(folder / "feature_decisions.tsv")
+    _, decisions, _ = read_tsv_with_header_snapshot(folder / "feature_decisions.tsv")
     assert [
         (r["known_nucleosides_label"], r["decision_reason"]) for r in decisions
     ] == [
@@ -582,7 +582,7 @@ def test_matrix_curation_from_a_run_and_from_an_existing_folder(
         sample_rows,
     )
     from xic_extractor.sample_metadata import SAMPLE_METADATA_COLUMNS
-    from xic_extractor.tabular_io import read_tsv_with_header, write_tsv
+    from xic_extractor.tabular_io import read_tsv_with_header_snapshot, write_tsv
 
     page = workbench
     raw_dir = tmp_path / "run-raw"
@@ -663,7 +663,7 @@ def test_matrix_curation_from_a_run_and_from_an_existing_folder(
     expect(page.locator("#analysis-job")).to_be_hidden()
     expect(page.locator("#toasts")).not_to_contain_text("整理矩陣完成")
     (curated,) = run_output.glob("matrix_curation_*")
-    _, kept = read_tsv_with_header(curated / "analysis_matrix.tsv")
+    _, kept, _ = read_tsv_with_header_snapshot(curated / "analysis_matrix.tsv")
     assert [row["Mz"] for row in kept] == ["101.0000", "103.0000"]
 
     page.reload()

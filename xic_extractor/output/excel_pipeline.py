@@ -146,14 +146,11 @@ def _projection_fields(
     return {
         "Product State": projection.product_state,
         "Counted Detection": "TRUE" if projection.counted_detection else "FALSE",
-        "Review State": projection.review_state,
         "Projection Reason": projection.projection_reason,
         "Projection Support Reasons": _join_reasons(projection.support_reasons),
         "Projection Review Reasons": _join_reasons(projection.review_reasons),
         "Projection Conflict Reasons": _join_reasons(projection.conflict_reasons),
         "Projection Not Counted Reasons": _join_reasons(projection.not_counted_reasons),
-        "Projection Exclusion Reasons": _join_reasons(projection.exclusion_reasons),
-        "Benchmark Eligibility State": projection.benchmark_eligibility_state,
     }
 
 
