@@ -11,7 +11,7 @@ from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Any
 
-from xic_extractor.analysis_set import AnalysisKind, discover_raw_files
+from xic_extractor.analysis_set import AnalysisKind, discover_raw_files, raws_by_name
 from xic_extractor.raw_sequence import read_analysis_set
 from xic_extractor.sample_groups import (
     sample_group_key,
@@ -253,6 +253,14 @@ def load_samples(
         if report
         else [],
     }
+    summary["same_name_raw"] = [
+        {
+            "name": copies[0].stem,
+            "folders": [str(path.parent.relative_to(raw_dir)) for path in copies],
+        }
+        for copies in raws_by_name(discover_raw_files(Path(raw_dir))).values()
+        if len(copies) > 1
+    ]
     summary["unreadable_raw"] = unreadable
     summary["unopened_context"] = unopened
     summary["chronology_pending"] = not read_headers

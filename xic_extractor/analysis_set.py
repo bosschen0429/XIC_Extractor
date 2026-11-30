@@ -119,6 +119,14 @@ def discover_raw_files(root: Path) -> tuple[Path, ...]:
     )
 
 
+def raws_by_name(paths: Sequence[Path]) -> dict[str, list[Path]]:
+    """RAW grouped by case-insensitive stem, the name a sample is looked up by."""
+    groups: dict[str, list[Path]] = {}
+    for path in paths:
+        groups.setdefault(path.stem.casefold(), []).append(path)
+    return groups
+
+
 def select_analysis_set(
     timeline: Sequence[Injection],
     header_rows: Mapping[str, SampleMetadata],

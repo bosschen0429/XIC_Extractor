@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from xic_extractor.alignment_explanation.errors import ExplanationError, RawFolderError
-from xic_extractor.analysis_set import discover_raw_files
+from xic_extractor.analysis_set import discover_raw_files, raws_by_name
 from xic_extractor.configuration.mass_recalibration import (
     MassRecalibration,
 )
@@ -83,21 +83,16 @@ def acquire_review_xics(
             raise ReviewAcquisitionCancelled("已取消曲線載入。")
 
     check_cancel()
-    paths_by_stem: dict[str, list[Path]] = {}
     for sample in sample_ids:
         if Path(sample).name != sample or sample in {".", ".."}:
             raise ExplanationError("工作簿樣本名稱不可含路徑。")
-        paths_by_stem[sample.casefold()] = []
     try:
-        raw_paths = discover_raw_files(raw_dir)
+        paths_by_name = raws_by_name(discover_raw_files(raw_dir))
     except ValueError as exc:
         raise RawFolderError(str(exc)) from exc
-    for path in raw_paths:
-        if path.stem.casefold() in paths_by_stem:
-            paths_by_stem[path.stem.casefold()].append(path)
     selected_paths = {}
     for sample in sample_ids:
-        matches = paths_by_stem[sample.casefold()]
+        matches = paths_by_name.get(sample.casefold(), [])
         if not matches:
             raise RawFolderError(
                 f"找不到所選樣本的 RAW：{sample}（搜尋根目錄：{raw_dir}）"

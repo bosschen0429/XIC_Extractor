@@ -3949,6 +3949,7 @@ def test_untargeted_istd_shared_upload_and_persistence(
             writer.writerows(targeted_rows())
     original_targets = page.locator("#target-preview").inner_text()
     page.get_by_role("button", name="Untargeted", exact=True).click()
+    expect(page.locator("#istd-summary")).to_contain_text("內建範例清單：")
     _expand_section(page, "#istd-list-tools")
     if drop:
         transfer = page.evaluate_handle(
@@ -4006,6 +4007,26 @@ def test_untargeted_istd_shared_upload_and_persistence(
     expect(page.locator("#target-preview")).to_have_text(
         original_targets, use_inner_text=True
     )
+
+
+def test_raw_folder_typed_for_targeted_opens_untargeted_on_it(
+    workbench, config_dir, tmp_path
+):
+    page = workbench
+    batch = tmp_path / "shared-batch"
+    batch.mkdir()
+    _view(page, "targeted")
+    page.locator("#t-data_dir").fill(str(batch))
+    page.locator("#t-data_dir").press("Tab")
+    _view(page, "untargeted")
+    expect(page.locator("#u-raw_dir")).to_have_value(str(batch))
+    page.locator("#untargeted-save").click()
+    expect(page.locator("#toasts")).to_contain_text("批次設定已保存")
+    workspace = json.loads((config_dir / "workspace.json").read_text(encoding="utf-8"))
+    assert workspace["batch"]["data_dir"] == str(batch)
+    page.locator("#untargeted-new").click()
+    _view(page, "targeted")
+    expect(page.locator("#t-data_dir")).to_have_value("")
 
 
 def test_untargeted_istd_applicability_tracks_method_not_nd(workbench, tmp_path):

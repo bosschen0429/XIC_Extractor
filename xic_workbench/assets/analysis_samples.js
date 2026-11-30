@@ -65,6 +65,15 @@ function summaryNotes(summary) {
       notes.push(`${names}：檔名是 ${file}，描述寫 ${text}`);
     }
   }
+  if (summary.same_name_raw?.length)
+    notes.push(
+      `同名 RAW 在多個子資料夾，檢閱看 XIC 時要改選只含一份的資料夾：${summary.same_name_raw
+        .map(
+          ({ name, folders }) =>
+            `${name}（${folders.map((folder) => (folder === "." ? "根目錄" : folder)).join("、")}）`,
+        )
+        .join("、")}`,
+    );
   if (summary.unreadable_raw?.length)
     notes.push(
       `讀不到檔頭（分析前會停止）：${summary.unreadable_raw.join("、")}`,

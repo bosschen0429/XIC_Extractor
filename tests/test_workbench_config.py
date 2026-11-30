@@ -92,12 +92,34 @@ def test_untargeted_save_routes_dll_to_canonical_and_preserves_unrelated_control
         )
     finally:
         workspace.jobs.close()
-    assert config_io.read_settings(config_dir=tmp_path)["dll_dir"] == "shared-dll"
+    settings = config_io.read_settings(config_dir=tmp_path)
+    assert settings["dll_dir"] == "shared-dll"
+    assert settings["data_dir"] == "new-batch"
     payload = json.loads(path.read_text())
     assert "dll_dir" not in payload
+    assert "raw_dir" not in payload
     assert "custom_roles" not in payload
     assert payload["sequence_source"] == "sequence.csv"
-    assert payload["raw_dir"] == "new-batch"
+
+
+def test_both_workflows_open_the_raw_folder_either_one_saved(tmp_path):
+    from tests.targeted_fixtures import targeted_rows
+
+    workspace = analysis_workspace(tmp_path, {})
+    try:
+        assert workspace.bootstrap()["untargeted"]["raw_dir"] == ""
+        workspace.action(
+            "targeted/save",
+            {"settings": {"data_dir": "batch-a"}, "targets": targeted_rows()},
+        )
+        assert workspace.bootstrap()["untargeted"]["raw_dir"] == "batch-a"
+        workspace.action("untargeted/save", {"raw_dir": "batch-b"})
+        assert workspace.bootstrap()["settings"]["data_dir"] == "batch-b"
+        workspace.action("untargeted/save", {"raw_dir": ""})
+        bootstrap = workspace.bootstrap()
+        assert bootstrap["untargeted"]["raw_dir"] == ""
+    finally:
+        workspace.jobs.close()
 
 
 def test_launch_dll_override_is_transient_and_both_workflows_share_it(tmp_path):
@@ -132,9 +154,8 @@ def test_configuration_reads_are_read_only_and_discovery_does_not_parse_targeted
     before = {name: (tmp_path / name).read_bytes() for name in paths}
     assert "ms2_precursor_tol_da" not in config_io.read_settings(config_dir=tmp_path)
     assert config_io.read_preferences(config_dir=tmp_path)["theme"] == "dark"
-    assert (
-        untargeted_config.read_untargeted_config(config_dir=tmp_path)["raw_dir"]
-        == "batch"
+    assert "raw_dir" not in untargeted_config.read_untargeted_config(
+        config_dir=tmp_path
     )
     assert {name: (tmp_path / name).read_bytes() for name in paths} == before
     assert sorted(p.name for p in tmp_path.iterdir()) == sorted(paths)

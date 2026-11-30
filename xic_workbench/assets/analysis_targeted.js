@@ -37,6 +37,7 @@ import {
   pathField,
   readListFile,
   requestPath,
+  shareRawDir,
 } from "./analysis_ui.js";
 
 let pendingTargetImport = null;
@@ -564,6 +565,7 @@ export function bindTargeted() {
     $("t-data_dir").value = "";
     $("t-injection_order_source").value = "";
     updateTargetedSettings({ data_dir: "", injection_order_source: "" });
+    shareRawDir("u-raw_dir", "");
     sampleMetadata.clear("targeted");
     $("target-result").hidden = true;
     dirtyTargeted();
@@ -582,6 +584,7 @@ export function bindTargeted() {
       $("t-injection_order_source").value = "";
       event.target.dataset.batchPath = event.target.value;
       sampleMetadata.clear("targeted");
+      shareRawDir("u-raw_dir", event.target.value);
     }
   });
   $("target-edit").onclick = openTargetEditor;
