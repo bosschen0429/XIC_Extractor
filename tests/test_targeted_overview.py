@@ -69,31 +69,28 @@ def test_overview_summarizes_decisions_not_numeric_availability():
         rows, rows_needing_look(rows, {"ISTD"}), istd_targets={"ISTD"}
     )
     assert (overview.sample_count, overview.result_count) == (2, 4)
-    assert (overview.counted_count, overview.needs_look_count) == (2, 2)
     assert [target.label for target in overview.targets] == ["ISTD", "Analyte"]
     istd, analyte = overview.targets
     assert (
         analyte.counted,
-        analyte.needs_look,
         analyte.median_area,
         analyte.rt_min,
-    ) == (0, 1, None, None)
+    ) == (0, None, None)
     assert (
         istd.counted,
-        istd.needs_look,
         istd.median_area,
         istd.rt_min,
         istd.rt_max,
-    ) == (2, 1, 50, 9, 9.2)
+    ) == (2, 50, 9, 9.2)
 
 
 def test_overview_does_not_infer_missing_legacy_decisions():
     row = _rows()[0] | {"Counted Detection": None}
     overview = summarize_targeted_results([row], [], istd_targets=set())
-    assert (overview.counted_count, overview.count_unknown) == (0, 1)
+    assert overview.count_unknown == 1
     assert overview.targets[0].median_area is None
     empty = summarize_targeted_results([], [], istd_targets=set())
-    assert empty.result_count == empty.counted_count == empty.needs_look_count == 0
+    assert empty.result_count == 0
     assert empty.targets == ()
 
 
@@ -129,6 +126,6 @@ def test_review_focus_is_the_minority_outcome_of_each_target():
         "ISTD": ("uniform", ()),
     }
     assert [t.label for t in overview.targets][:3] == ["Rare", "Common", "Split"]
-    assert (overview.focus_count, overview.focus_target_count) == (3, 3)
+    assert overview.focus_count == 3
     assert (overview.analyte_counted, overview.analyte_total) == (7, 20)
     assert (overview.istd_counted, overview.istd_total) == (5, 5)

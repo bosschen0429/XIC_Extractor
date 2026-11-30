@@ -307,18 +307,10 @@ def _competition_review_report(
         ],
         "equivalent_alternatives": [],
         "rt_basis": "raw",
-        "evidence_basis": "bounded_assignment",
-        "soft_contradictions": [],
         "risk_flags": [flag],
         "rt_estimate": {
             "rt_min": 8.0,
             "method": "median_shift",
-            "anchor_count": 2,
-            "anchor_range_min": [7.0, 9.0],
-            "residual_spread_min": 0.02,
-            "nearest_anchor_distance_min": 1.0,
-            "outside_anchor_range_min": 0.0,
-            "fit_status": "insufficient_anchors",
         },
     }
     return _quality_review_report(tmp_path, membership_risks={"S2": [risk]})

@@ -131,7 +131,7 @@ def test_worklist_lists_only_results_that_differ_from_the_majority():
     ]
     look = rows_needing_look(rows, {"Standard"})
     overview = summarize_targeted_results(rows, look, istd_targets={"Standard"})
-    assert overview.needs_look_count == 2
+    assert len(look) == 2
     worklist = focus_worklist(overview, rows, [])
     sheet = Workbook().active
     build_overview_sheet(sheet, overview, worklist=worklist, provenance="v1")

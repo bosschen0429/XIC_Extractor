@@ -18,7 +18,6 @@ from xic_extractor.peak_detection.cid_nl_method_assessment import (
 from xic_extractor.peak_detection.hypotheses import PeakHypothesis
 from xic_extractor.peak_detection.models import PeakDetectionResult
 from xic_extractor.peak_detection.observations import (
-    physical_peak_observation_integration,
     prepare_peak_observation_provenance,
 )
 from xic_extractor.peak_detection.physical_peak_models import PhysicalPeakEvaluation
@@ -32,10 +31,6 @@ if TYPE_CHECKING:
     from xic_extractor.extraction.result_models import ExtractionResult
     from xic_extractor.extraction.scoring_factory import ScoringContextBuilder
 
-TARGETED_ACQUISITION_TRACE_SOURCE = (
-    "xic_extractor.targeted_production_workflow:retained-acquisition"
-)
-
 
 def prepare_acquired_observation(
     result: ExtractionResult,
@@ -47,18 +42,11 @@ def prepare_acquired_observation(
     evaluation = result.physical_evaluation
     if trace is None:
         return result
-    trace = replace(
-        trace,
-        source=TARGETED_ACQUISITION_TRACE_SOURCE,
-        acquisition_source_id=acquisition_source_id,
-    )
+    trace = replace(trace, acquisition_source_id=acquisition_source_id)
     if evaluation is None or evaluation.state != "available":
         return replace(result, acquisition_trace=trace)
     provenance = prepare_peak_observation_provenance(
         trace=trace,
-        selected_indices=physical_peak_observation_integration(
-            evaluation
-        ).raw_scan_indices,
         proposal_sources=("canonical_physical_segment",),
     )
     return replace(

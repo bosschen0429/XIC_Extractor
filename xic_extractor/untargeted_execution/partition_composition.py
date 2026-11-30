@@ -45,7 +45,6 @@ from xic_extractor.peak_detection.cid_nl_method_assessment import (
     is_unsearched_cid_nl_discovery_assessment,
 )
 from xic_extractor.peak_detection.cid_nl_method_subject import (
-    CID_NL_PROVIDER_ID,
     UntargetedCidNlMethodSubjectBatch,
 )
 from xic_extractor.peak_detection.observations import (
@@ -173,11 +172,8 @@ def compose_untargeted_batch(
         method_subjects=context.method_subject,
         samples=context.samples,
         evidence_providers=tuple(
-            EvidenceProviderBinding(CID_NL_PROVIDER_ID, subject.method_subject_id)
+            EvidenceProviderBinding(subject.method_subject_id)
             for subject in plan.subject_batch.subjects
-        ),
-        declared_candidate_ids=tuple(
-            candidate_id for candidate_id, _ in plan.subject_batch.candidate_memberships
         ),
         capture_bindings=(),
     )

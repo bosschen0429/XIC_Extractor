@@ -168,7 +168,6 @@ def test_backfill_batch_retains_shape_contradictions_as_soft_risk(
             rt_min=7.4,
             rt_max=8.6,
             ppm_tol=10.0,
-            source="synthetic_gaussian",
             acquisition_source_id=source.acquisition_source_id,
         )
         peak = trace_peak(
@@ -272,7 +271,7 @@ def test_backfill_batch_retains_shape_contradictions_as_soft_risk(
     accepted = {"narrow", "other", "compatible"}
     if conflicting:
         assert any(
-            "shape_disagreement" in risk.soft_contradictions
+            "accepted_contradiction" in risk.risk_flags
             for _, _, risk in grouping.backfill_membership_risks
         )
     assert {owner.sample_stem for owner in successor.owners} == (

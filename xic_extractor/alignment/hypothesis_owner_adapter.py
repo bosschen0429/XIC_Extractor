@@ -138,9 +138,7 @@ def owner_from_cid_nl_assessment_support(
         precursor_mz=aggregate_precursor_mz,
         product_mz=aggregate_product_mz,
         observed_neutral_loss_da=aggregate_observed_loss,
-        seed_rt=observation.rt_apex_min,
         evidence_score=100,
-        seed_event_count=support.strict_nl_scan_count,
         source_scans=tuple(
             sorted(
                 {

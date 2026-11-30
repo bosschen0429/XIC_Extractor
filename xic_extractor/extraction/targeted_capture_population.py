@@ -25,13 +25,11 @@ from xic_extractor.configuration.signal_processing_profile import (
     SignalProcessingProfile,
     resolve_signal_processing_profile,
 )
-from xic_extractor.extraction.result_assembly import TARGETED_ACQUISITION_TRACE_SOURCE
 from xic_extractor.extraction.result_models import ExtractionResult, FileResult
 from xic_extractor.peak_detection.cid_nl_method_assessment import (
     CidNlMethodAssessment,
 )
 from xic_extractor.peak_detection.cid_nl_method_subject import (
-    CID_NL_PROVIDER_ID,
     cid_nl_method_subject_from_target,
 )
 from xic_extractor.peak_detection.observations import (
@@ -226,7 +224,6 @@ def build_targeted_capture_population(
             if method_subject is None
             else (
                 EvidenceProviderBinding(
-                    provider_id=CID_NL_PROVIDER_ID,
                     method_subject_id=method_subject.method_subject_id,
                 ),
             )
@@ -370,7 +367,6 @@ def bound_acquisition_trace(
     return replace(
         trace,
         sample_name=sample.sample_name,
-        source=TARGETED_ACQUISITION_TRACE_SOURCE,
         acquisition_source_id=source.acquisition_source_id,
     )
 

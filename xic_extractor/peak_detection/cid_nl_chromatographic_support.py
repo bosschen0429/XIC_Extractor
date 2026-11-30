@@ -9,7 +9,6 @@ or product authority.
 from __future__ import annotations
 
 from xic_extractor.peak_detection.cid_nl_chromatographic_support_models import (
-    RELATIONSHIP,
     CidNlChromatographicSupport,
     CidNlChromatographicSupportContractError,
     DdaCidNlScanSupportMember,
@@ -72,14 +71,8 @@ def _support_from_scans(
         sample_key=sample.sample_name,
         peak_observation=first.peak_observation,
         candidate_peaks=first.candidate_peaks,
-        acquisition_mode=first.evidence.acquisition_mode,
         policy=first.policy,
         scan_supports=members,
-        strict_nl_scan_count=len(
-            {member.support.dda_scan_number for member in members}
-        ),
-        chromatographic_support_event_count=1,
-        relationship=RELATIONSHIP,
     )
 
 
@@ -121,6 +114,5 @@ __all__ = [
     "CidNlChromatographicSupport",
     "CidNlChromatographicSupportContractError",
     "DdaCidNlScanSupportMember",
-    "RELATIONSHIP",
     "compose_cid_nl_chromatographic_support",
 ]

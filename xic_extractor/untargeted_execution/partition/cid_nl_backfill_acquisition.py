@@ -9,7 +9,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 from xic_extractor.acquisition_contract import (
-    NATIVE_SCAN_COORDINATE_KIND,
     AcquiredTrace,
     TraceAcquisitionBatch,
     acquire_trace_batch,
@@ -419,7 +418,6 @@ def backfill_untargeted_cid_nl_sample_subject(
             sample_name=sample.sample_name,
             request=capture_request,
             xic_trace=capture_acquired.trace,
-            source=f"{_ADAPTER_NAMESPACE}.backfill:{NATIVE_SCAN_COORDINATE_KIND}",
             acquisition_source_id=source.acquisition_source_id,
         )
         physical_evaluations.clear()
@@ -482,9 +480,6 @@ def backfill_untargeted_cid_nl_sample_subject(
         query_rt_min=query_rt_min,
         query_rt_max=query_rt_max,
         support_policy=support_policy,
-        initial_receipt=initial_assessment.evaluation_receipt
-        if initial_assessment is not None
-        else None,
         observations=observations,
         backfill_evidence=backfill_evidence,
         backfill_support=backfill_support,
@@ -503,7 +498,6 @@ def _close_backfill_attempt(
     query_rt_min: float,
     query_rt_max: float,
     support_policy: DdaCidNlPeakSupportPolicy,
-    initial_receipt: CidNlEvaluationReceipt | None,
     observations: tuple[PeakObservation, ...],
     backfill_evidence: tuple[CidNlEvidenceObservation, ...],
     backfill_support: tuple[DdaCidNlPeakSupport, ...],
@@ -533,11 +527,6 @@ def _close_backfill_attempt(
                 acquisition_supported=True,
                 search_completed=True,
                 reason_code=None,
-                evidence_scope=(
-                    initial_receipt.evidence_scope
-                    if initial_receipt is not None and backfill_evidence
-                    else "subject_window"
-                ),
             ),
             candidate_peaks=observations,
             evidence_refs=backfill_evidence,
@@ -642,7 +631,6 @@ def reuse_cid_nl_backfill_peak(
         query_rt_min=window[0],
         query_rt_max=window[1],
         support_policy=initial.evaluation_receipt.support_policy,
-        initial_receipt=None,
         observations=(observed,),
         backfill_evidence=(),
         backfill_support=(),

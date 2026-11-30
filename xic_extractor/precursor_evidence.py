@@ -58,7 +58,6 @@ class PrecursorLossAssessment:
     reference_mz: float | None
     observed_loss_da: float | None
     observed_loss_error_ppm: float | None
-    isolation_membership: IsolationMembership
 
     @property
     def supports_nl(self) -> bool:
@@ -150,9 +149,7 @@ def assess_precursor_loss(
             else None
         )
         if unavailable is not None:
-            return PrecursorLossAssessment(
-                unavailable, None, None, None, None, "unknown"
-            )
+            return PrecursorLossAssessment(unavailable, None, None, None, None)
         assert ms1_observation is not None
         precursor_mz = ms1_observation.centroid_mzs[0]
         reference_source = "parent_ms1"
@@ -181,7 +178,6 @@ def assess_precursor_loss(
         precursor_mz,
         observed_loss_da,
         observed_loss_error_ppm,
-        membership,
     )
 
 

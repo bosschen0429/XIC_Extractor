@@ -1132,14 +1132,15 @@ def test_a_saved_raw_folder_lists_its_samples_on_open_without_a_job(
     page = workbench
     install_fake_raw_headers(monkeypatch)
     _placeholder_batch(tmp_path / "raw", ("Tumor_1", "QC_1"))
-    started, header_reads = [], []
+    started, header_reads, reloaded = [], [], []
+    page.on("framenavigated", lambda frame: reloaded.append(frame))
     page.on(
         "request",
         lambda request: (
             started.append(request.post_data_json)
             if request.url.endswith("/api/analysis/start")
             else header_reads.append(request.url)
-            if request.url.endswith("/api/samples/read")
+            if reloaded and request.url.endswith("/api/samples/read")
             else None
         ),
     )

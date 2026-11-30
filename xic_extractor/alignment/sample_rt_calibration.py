@@ -69,16 +69,10 @@ class RtEstimateSupport:
 
 @dataclass(frozen=True)
 class RtEstimate:
-    """One coordinate answer and its measured support, not a probability."""
+    """One coordinate answer and the method that produced it, not a probability."""
 
     rt_min: float
     method: str
-    anchor_count: int | None = None
-    anchor_range_min: tuple[float, float] | None = None
-    residual_spread_min: float | None = None
-    nearest_anchor_distance_min: float | None = None
-    outside_anchor_range_min: float | None = None
-    fit_status: str | None = None
 
     @property
     def rt_weight(self) -> float:
@@ -129,28 +123,7 @@ class SampleRtCalibration:
         else:
             calibrated = observed_rt_min + support.median_shift_min
             method = "median_shift"
-        lower, upper = (
-            (self.knots[0][0], self.knots[-1][0])
-            if self.knots
-            else (support.positions_min[0], support.positions_min[-1])
-        )
-        index = bisect_right(support.positions_min, observed_rt_min)
-        nearest = min(
-            abs(observed_rt_min - point)
-            for point in support.positions_min[max(0, index - 1) : index + 1]
-        )
-        return RtEstimate(
-            calibrated,
-            method,
-            len(support.positions_min),
-            (support.positions_min[0], support.positions_min[-1]),
-            support.shift_spread_min
-            if method == "median_shift"
-            else support.fit_spread_min,
-            nearest,
-            max(0.0, lower - observed_rt_min, observed_rt_min - upper),
-            self.status,
-        )
+        return RtEstimate(calibrated, method)
 
     def estimate_observed_rt(self, common_rt_min: float) -> RtEstimate | None:
         """Invert the same piecewise map; never choose a branch by candidate fit."""

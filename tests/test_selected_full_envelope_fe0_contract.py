@@ -31,7 +31,6 @@ def test_targeted_area_column_and_reported_peak_area_use_ms1_morphology_area() -
         height_raw=1000.0,
         height_smoothed=950.0,
         area_raw_counts_seconds=1200.0,
-        baseline_type="asls",
         area_ms1_morphology=900.0,
         ms1_morphology_area_source="gaussian15_positive_asls_residual",
     )
@@ -69,7 +68,6 @@ def test_alignment_primary_matrix_area_preserves_accepted_area_source(
         height_raw=1000.0,
         height_smoothed=950.0,
         area_raw_counts_seconds=1200.0,
-        baseline_type="asls",
         area_ms1_morphology=900.0,
         ms1_morphology_area_source=area_source,
     )
@@ -89,7 +87,6 @@ def test_alignment_primary_matrix_area_rejects_invalid_observed_censored_area(
 ) -> None:
     decision = primary_matrix_area_from_integration(
         SimpleNamespace(
-            baseline_type="",
             area_ms1_morphology=area,
             ms1_morphology_area_source=(
                 "trapezoid_counts_seconds_on_observed_censored_signal"
@@ -105,7 +102,6 @@ def test_alignment_primary_matrix_area_rejects_invalid_observed_censored_area(
 def test_alignment_primary_matrix_area_rejects_unknown_positive_area_source() -> None:
     decision = primary_matrix_area_from_integration(
         SimpleNamespace(
-            baseline_type="",
             area_ms1_morphology=900.0,
             ms1_morphology_area_source="unknown_signal",
         )
@@ -126,7 +122,6 @@ def test_missing_morphology_area_publishes_no_area_instead_of_raw_area() -> None
         height_raw=1000.0,
         height_smoothed=950.0,
         area_raw_counts_seconds=1200.0,
-        baseline_type="asls",
     )
     result = ExtractionResult(
         peak_result=PeakDetectionResult(

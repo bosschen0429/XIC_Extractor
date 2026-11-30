@@ -22,7 +22,6 @@ def targeted_extraction_trace_group(
         rt_min=rt_min,
         rt_max=rt_max,
         ppm_tol=target.ppm_tol,
-        source="targeted_extraction",
     )
     return targeted_trace_group(
         trace,

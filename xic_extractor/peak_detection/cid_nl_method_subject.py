@@ -18,9 +18,7 @@ from xic_extractor.mass_accuracy import absolute_ppm_error, reference_mz_window
 
 SCHEMA_VERSION = "cid_nl_method_subject"
 BATCH_SCHEMA_VERSION = "cid_nl_method_subject_batch"
-CID_NL_PROVIDER_ID = "dda_ddms2_cid_nl"
 CID_NL_METHOD_ID = "cid_nl"
-CID_NL_METHOD_VERSION = "1"
 
 CidNlMethodSubjectKind: TypeAlias = Literal[
     "targeted_definition",
@@ -401,8 +399,6 @@ def _positive_finite_float(value: object, *, field: str) -> float:
 __all__ = [
     "BATCH_SCHEMA_VERSION",
     "CID_NL_METHOD_ID",
-    "CID_NL_METHOD_VERSION",
-    "CID_NL_PROVIDER_ID",
     "CidNlMethodSubject",
     "CidNlMethodSubjectContractError",
     "CidNlMethodSubjectKind",

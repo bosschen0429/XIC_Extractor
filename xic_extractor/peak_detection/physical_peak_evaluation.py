@@ -1008,7 +1008,6 @@ def _physical_raw_descriptor_projection(
             if censored
             else ("canonical_physical_segment",)
         ),
-        baseline_type=prepared.profile.baseline_method,
         raw_scan_indices=(),
         area_ms1_morphology=selected.area_counts_seconds,
         ms1_morphology_area_source=(
@@ -1016,7 +1015,6 @@ def _physical_raw_descriptor_projection(
             if censored
             else "trapezoid_counts_seconds_on_canonical_signal"
         ),
-        ms1_morphology_trace_method=prepared.profile.method,
         ms1_morphology_trace_window_points=prepared.profile.window_points,
         ms1_morphology_trace_effective_points=prepared.profile.window_points,
         signal_quality=measure_signal_quality(

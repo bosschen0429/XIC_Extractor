@@ -446,7 +446,6 @@ def _two_sample_matrix(*, center_mz: float = 500.123) -> object:
 def _integration(
     *,
     raw_area: float,
-    baseline_type: str = "asls",
     morphology_area: float | None = None,
     morphology_area_source: str = "gaussian15_positive_asls_residual",
 ) -> IntegrationResult:
@@ -459,7 +458,6 @@ def _integration(
         height_raw=100.0,
         height_smoothed=100.0,
         area_raw_counts_seconds=raw_area,
-        baseline_type=baseline_type,
         boundary_sources=("test",),
         area_ms1_morphology=morphology_area,
         ms1_morphology_area_source=(

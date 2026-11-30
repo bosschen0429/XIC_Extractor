@@ -464,10 +464,6 @@ def admit_cid_nl_group_backfills(
                 alternative_partition=alternative_partition,
                 equivalent_alternatives=(),
                 rt_basis="unlocated" if unlocated else "band_location",
-                evidence_basis="fixed_band_backfill",
-                soft_contradictions=("shape_disagreement",)
-                if shape_disagreement
-                else (),
                 risk_flags=tuple(sorted(flags)),
             )
     selected_cells = {(eligible[i][0], eligible[i][1][0]) for i in selected}

@@ -395,10 +395,8 @@ def test_supported_identity_uses_independent_relation_masses_per_sample(
     assert mixed.precursor_mz == pytest.approx(500.004, abs=1e-9, rel=0)
     assert mixed.product_mz == pytest.approx(383.9531, abs=1e-9, rel=0)
     assert mixed.observed_neutral_loss_da == pytest.approx(116.0509, abs=1e-9, rel=0)
-    assert mixed.seed_event_count == 2
     assert direct_event.precursor_mz == pytest.approx(500.003, abs=1e-9, rel=0)
     assert direct_event.product_mz == pytest.approx(383.9546, abs=1e-9, rel=0)
     assert direct_event.observed_neutral_loss_da == pytest.approx(
         116.0484, abs=1e-9, rel=0
     )
-    assert direct_event.seed_event_count == 1

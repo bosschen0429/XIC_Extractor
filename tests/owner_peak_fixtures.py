@@ -133,7 +133,6 @@ def trace_peak(
         integration=replace(integration, raw_scan_indices=tuple(range(len(indices)))),
         generation_provenance=prepare_peak_observation_provenance(
             trace=trace,
-            selected_indices=indices,
             proposal_sources=proposal_sources,
         ),
         source_trace=trace,

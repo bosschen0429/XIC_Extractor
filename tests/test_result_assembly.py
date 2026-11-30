@@ -538,7 +538,6 @@ def _method_relations(target: Target, candidate: PeakCandidate, nl_status: str =
                     target.mz,
                     target.neutral_loss_da,
                     0.0,
-                    "unknown",
                 ),
                 candidate.selection_apex_rt,
                 candidate.selection_apex_rt,

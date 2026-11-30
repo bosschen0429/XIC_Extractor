@@ -56,7 +56,6 @@ def cid_nl_peak(
         rt_min=rt_left_min - 0.1,
         rt_max=rt_right_min + 0.1,
         ppm_tol=10.0,
-        source="cid_nl_peak_support_no_raw_fixture",
         acquisition_source_id=source.acquisition_source_id,
     )
     integration = IntegrationResult(

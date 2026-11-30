@@ -343,7 +343,6 @@ def test_set_relation_is_order_neutral_and_never_votes_twice(tmp_path: Path) -> 
     )
 
     assert forward == reverse
-    assert forward.relationship == "supports_one_or_more_of"
     assert set(forward.matched_candidates) == {left, right}
 
 
@@ -768,7 +767,7 @@ def test_reorder_is_neutral_and_multiple_scans_form_one_support_hypothesis(
     )
     support = hypothesis.chromatographic_support
     assert support is not None
-    assert support.strict_nl_scan_count == 2
+    assert len({m.support.dda_scan_number for m in support.scan_supports}) == 2
 
 
 def test_multi_scan_owner_projection_is_order_neutral_across_samples(

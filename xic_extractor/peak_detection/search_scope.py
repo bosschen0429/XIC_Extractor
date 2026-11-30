@@ -31,7 +31,6 @@ class CaptureCandidateBinding:
 class EvidenceProviderBinding:
     """Name one evidence provider without granting it capture authority."""
 
-    provider_id: str
     method_subject_id: str
 
 
@@ -54,7 +53,6 @@ class UntargetedSearchScope:
     method_subjects: CidNlMethodSubject | UntargetedCidNlMethodSubjectBatch
     samples: tuple[SampleMetadata, ...]
     evidence_providers: tuple[EvidenceProviderBinding, ...]
-    declared_candidate_ids: tuple[str, ...]
     capture_bindings: tuple[CaptureCandidateBinding, ...]
 
     @property

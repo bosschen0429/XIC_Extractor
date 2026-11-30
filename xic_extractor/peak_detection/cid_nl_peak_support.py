@@ -6,7 +6,6 @@ from xic_extractor.peak_detection.cid_nl_evidence import (
     CidNlEvidenceObservation,
 )
 from xic_extractor.peak_detection.cid_nl_peak_support_models import (
-    RELATIONSHIP,
     DdaCidNlPeakSupport,
     DdaCidNlPeakSupportPolicy,
 )
@@ -32,13 +31,11 @@ def bind_dda_cid_nl_peak_support(
         candidate_peaks=candidate_peaks,
         precursor=precursor,
         policy=policy,
-        relationship=RELATIONSHIP,
     )
 
 
 __all__ = [
     "DdaCidNlPeakSupport",
     "DdaCidNlPeakSupportPolicy",
-    "RELATIONSHIP",
     "bind_dda_cid_nl_peak_support",
 ]
