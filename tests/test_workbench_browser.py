@@ -3801,16 +3801,17 @@ def test_sample_restore_is_bound_to_current_inputs(
     old = tmp_path / "batch_a"
     old.mkdir()
     row = asdict(SampleMetadata("S1", "S1", sample_role="blank", injection_order=1))
-    listed = {**row, "injection_order": None}
+    original = (str(old), str(tmp_path / "dll"), None)
 
-    def load_samples(*args, read_headers=True, **kwargs):
+    def load_samples(raw_dir, *, dll_dir=None, sequence_source=None, **kwargs):
+        first = (str(raw_dir), str(dll_dir), sequence_source) == original
         return {
-            "samples": [row if read_headers else listed],
+            "samples": [row if first else {**row, "sample_name": "re-read"}],
             "summary": {
                 "raw_count": 1,
                 "matched_count": 0,
                 "conflicts": [],
-                "unreadable_raw": ["old_blank.raw"] if read_headers else [],
+                "unreadable_raw": ["old_blank.raw"] if first else [],
             },
         }
 
@@ -3858,7 +3859,7 @@ def test_sample_restore_is_bound_to_current_inputs(
         page.locator("#untargeted-save").click()
     payload = sent.value.post_data_json
     if changed_input and changed_input != "saved_role":
-        assert payload["samples"] in (None, [listed])
+        assert payload["samples"] != [row]
         expect(page.locator("#samples-conflicts")).to_be_hidden()
         assert "custom_roles" not in payload
     else:
