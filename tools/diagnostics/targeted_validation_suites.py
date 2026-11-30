@@ -11,6 +11,7 @@ from xic_extractor.applications.targeted.output_boundary import (
     TargetedOutputBoundaryError,
 )
 from xic_extractor.configuration.models import ConfigError
+from xic_extractor.configuration.paths import targets_template_path
 from xic_extractor.raw_reader_errors import RawReaderError
 from xic_extractor.tabular_io import write_delimited_rows
 
@@ -286,6 +287,7 @@ def _run_one_spec(
                 workers=spec.workers,
                 output_dir=spec.output_dir,
                 settings_overrides=dict(spec.settings_overrides),
+                target_list_path=targets_template_path(),
             )
             if workbook_path != spec.output_path:
                 raise ValueError(
