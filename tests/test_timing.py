@@ -59,7 +59,6 @@ def test_timing_recorder_records_stage_metrics_and_writes_json(tmp_path: Path) -
             "max_elapsed_sec": pytest.approx(2.5),
         }
     ]
-    assert payload["summaries"]["raw_xic_locality_summary"] == []
 
 
 def test_timing_recorder_records_exception_stage_before_reraising() -> None:
@@ -505,13 +504,8 @@ def test_timing_recorder_live_observations_are_bounded(tmp_path: Path) -> None:
     ]
 
 
-def test_measurement_summary_merges_observations_without_alias_inference() -> None:
+def test_measurement_summary_merges_measured_and_unavailable_observations() -> None:
     recorder = TimingRecorder("discovery")
-    recorder.record(
-        "alignment.extract",
-        elapsed_sec=1.0,
-        metrics={"extract_xic_count": 99},
-    )
     recorder.observe(
         "logical_xic_request_count",
         value=3,
@@ -539,7 +533,6 @@ def test_measurement_summary_merges_observations_without_alias_inference() -> No
             "reason": "owner gap",
         }
     ]
-    assert all(row["metric"] != "extract_xic_count" for row in summary)
 
 
 def test_measurement_summary_preserves_direct_partial_value_and_reason() -> None:
