@@ -763,15 +763,15 @@ def _create_nearest_mz_db(directory, rows):
     return report, matrix
 
 
-def test_nearest_mz_finds_numeric_neighbors_without_rt_or_tolerance(tmp_path):
+def test_nearest_mz_lists_numeric_neighbors_within_precursor_tolerance(tmp_path):
     from xic_inspector.api import prepare_report
 
     report, matrix = _create_nearest_mz_db(
         tmp_path,
         [
             {"id": "c", "witnesses": [("S1", 123.4567, None)]},
-            {"id": "b", "witnesses": [("S1", 123.4200, 2)]},
-            {"id": "a", "witnesses": [("S1", 123.3980, None)]},
+            {"id": "b", "witnesses": [("S1", 123.4006, 2)]},
+            {"id": "a", "witnesses": [("S1", 123.3998, None)]},
         ],
     )
     original = [path.read_bytes() for path in (report, matrix)]
@@ -781,15 +781,11 @@ def test_nearest_mz_finds_numeric_neighbors_without_rt_or_tolerance(tmp_path):
             SelectionRequest(strategy="query", review_scope="matrix", nearest_mz=query),
         )
         items = prepared.payload["items"]
-        assert [item["precursor_mz"] for item in items] == [
-            123.3980,
-            123.4200,
-            123.4567,
-        ]
+        assert [item["precursor_mz"] for item in items] == [123.3998, 123.4006]
         assert [item["mz_distance"] for item in items] == pytest.approx(
-            [0.0020, 0.0200, 0.0567]
+            [0.0002, 0.0006]
         )
-        assert prepared.matched_count == 3
+        assert prepared.matched_count == 2
         assert prepared.payload["selection"]["nearest_mz"] == query
         assert prepared.payload["selection"]["missing_mz_count"] == 0
     exact = prepare_report(
@@ -799,7 +795,7 @@ def test_nearest_mz_finds_numeric_neighbors_without_rt_or_tolerance(tmp_path):
     assert "nearest_mz" not in exact.payload["selection"]
     assert "missing_mz_count" not in exact.payload["selection"]
     assert "mz_distance" not in exact.payload["items"][0]
-    assert exact.payload["items"][0]["precursor_mz"] == 123.3980
+    assert exact.payload["items"][0]["precursor_mz"] == 123.3998
     assert [path.read_bytes() for path in (report, matrix)] == original
 
 
@@ -809,8 +805,8 @@ def test_nearest_mz_ranks_unrounded_display_mz_not_closest_witness(tmp_path):
     report, _ = _create_nearest_mz_db(
         tmp_path,
         [
-            {"id": "multi", "witnesses": [("S1", 123.46, 1), ("S2", 123.4, 1)]},
-            {"id": "near", "witnesses": [("S1", 123.42, 1)]},
+            {"id": "multi", "witnesses": [("S1", 123.4008, 1), ("S2", 123.4, 1)]},
+            {"id": "near", "witnesses": [("S1", 123.4004, 1)]},
             {"id": "round-a", "witnesses": [("S1", 123.400041, 1)]},
             {"id": "round-b", "witnesses": [("S1", 123.400049, 1)]},
         ],
@@ -831,10 +827,10 @@ def test_nearest_mz_ranks_unrounded_display_mz_not_closest_witness(tmp_path):
     assert [i["precursor_mz"] for i in items] == [
         123.400049,
         123.400041,
-        123.42,
-        123.46,
+        123.4004,
+        123.4008,
     ]
-    assert items[-1]["mz_distance"] == pytest.approx(123.46 - 123.400048)
+    assert items[-1]["mz_distance"] == pytest.approx(123.4008 - 123.400048)
 
 
 def test_nearest_mz_applies_rt_eligibility_without_replacing_display_witness(tmp_path):
@@ -843,8 +839,8 @@ def test_nearest_mz_applies_rt_eligibility_without_replacing_display_witness(tmp
     report, _ = _create_nearest_mz_db(
         tmp_path,
         [
-            {"id": "multi", "witnesses": [("S1", 140, 20), ("S2", 123.4, 5)]},
-            {"id": "near", "witnesses": [("S1", 125, 5)]},
+            {"id": "multi", "witnesses": [("S1", 123.4009, 20), ("S2", 123.4, 5)]},
+            {"id": "near", "witnesses": [("S1", 123.4004, 5)]},
             {"id": "no-rt", "witnesses": [("S1", 123.4, None)]},
         ],
     )
@@ -855,10 +851,10 @@ def test_nearest_mz_applies_rt_eligibility_without_replacing_display_witness(tmp
         ),
     )
     near, multi = prepared.payload["items"]
-    assert near["precursor_mz"] == 125
-    assert multi["precursor_mz"] == 140
+    assert near["precursor_mz"] == 123.4004
+    assert multi["precursor_mz"] == 123.4009
     assert multi["rt_apex_min"] == 20
-    assert multi["mz_distance"] == pytest.approx(16.6)
+    assert multi["mz_distance"] == pytest.approx(0.0009)
     assert [w["sample_key"] for w in multi["matched_refs"]] == ["S2"]
     assert prepared.missing_rt_count == 1
     scoped = prepare_report(
@@ -882,8 +878,8 @@ def test_nearest_mz_sorts_full_population_before_stable_pagination(
     from xic_inspector.api import prepare_report
     from xic_inspector.sources import cid_nl
 
-    coordinates = {f"item-{i:02}": 200 + (30 - i) / 100 for i in range(31)}
-    coordinates.update({"tie-z": 201, "tie-a": 201})
+    coordinates = {f"item-{i:02}": 200 + (30 - i) / 20000 for i in range(31)}
+    coordinates.update({"tie-z": 200.0018, "tie-a": 200.0018})
     report, _ = _create_nearest_mz_db(
         tmp_path,
         [{"id": key, "witnesses": [("S1", mz, 1)]} for key, mz in coordinates.items()],
@@ -921,7 +917,7 @@ def test_nearest_mz_excludes_invalid_display_mz_and_respects_matrix_scope(tmp_pa
     from xic_inspector.api import prepare_report
 
     rows = [
-        {"id": "valid", "witnesses": [("S1", 124, None)], "unresolved": True},
+        {"id": "valid", "witnesses": [("S1", 123.4005, None)], "unresolved": True},
         {"id": "resolved", "witnesses": [("S1", 123.4, 1)]},
         {"id": "archive", "witnesses": [("S1", 123.4, 1)], "route": "archive"},
         {"id": "missing-first", "witnesses": [("S1", None, 1), ("S2", 123.4, 1)]},
@@ -946,7 +942,7 @@ def test_nearest_mz_excludes_invalid_display_mz_and_respects_matrix_scope(tmp_pa
         report,
         SelectionRequest(strategy="query", review_scope="unresolved", nearest_mz=123.4),
     )
-    assert [i["precursor_mz"] for i in unresolved.payload["items"]] == [124]
+    assert [i["precursor_mz"] for i in unresolved.payload["items"]] == [123.4005]
     assert unresolved.payload["selection"]["missing_mz_count"] == 0
 
 

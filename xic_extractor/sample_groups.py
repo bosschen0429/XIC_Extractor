@@ -24,13 +24,19 @@ def canonicalize_sample_groups(groups: Iterable[str]) -> tuple[str, ...]:
     )
 
 
-_ROLE_GROUPS = {
+ROLE_GROUPS = {
     "sample": "Sample",
     "qc": "QC",
     "std": "STD",
     "blank": "Blank",
     "other": "Other",
 }
+
+
+def is_study_group(group: str) -> bool:
+    """Whether a recorded group can be a study sample: not QC, STD, Blank or
+    Other. A blank cell records no group and excludes nothing."""
+    return " ".join(group.split()).casefold() not in {"other", "qc", "std", "blank"}
 
 
 def resolve_sample_group(
@@ -41,4 +47,4 @@ def resolve_sample_group(
         if sample_group_key(metadata.group):
             return " ".join(metadata.group.split())
         sample_role = metadata.sample_role
-    return _ROLE_GROUPS[sample_role] if sample_role is not None else "Other"
+    return ROLE_GROUPS[sample_role] if sample_role is not None else "Other"

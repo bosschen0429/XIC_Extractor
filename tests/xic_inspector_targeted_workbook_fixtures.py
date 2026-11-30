@@ -66,7 +66,7 @@ def install_targeted_raws(
     return reads
 
 
-def write_rare_detection_workbook(path, *, counted_area=55.5):
+def write_rare_detection_workbook(path, *, counted_area=55.5, raw_dir=None):
     """Five samples: one counted Analyte peak among shared absences."""
     book = Workbook()
     targets = book.active
@@ -119,6 +119,8 @@ def write_rare_detection_workbook(path, *, counted_area=55.5):
     metadata = book.create_sheet("Run Metadata")
     metadata.append(["Key", "Value"])
     metadata.append(["targeted_output_schema_version", "targeted_output"])
+    if raw_dir is not None:
+        metadata.append(["raw_dir", str(raw_dir)])
     book.save(path)
     book.close()
     return path

@@ -30,6 +30,7 @@ from xic_extractor.output.workbook_inputs import (
     _read_long_results,
 )
 from xic_extractor.output.workbook_styles import READING_SHEETS, _excel_text
+from xic_extractor.sample_metadata import recorded_sample_roles
 
 _COUNTED_PRODUCT_STATES = {"detected_clean", "detected_flagged"}
 _NOT_COUNTED_PRODUCT_STATES = {"not_counted", "excluded", "ambiguous"}
@@ -47,8 +48,18 @@ def write_workbook_from_rows(
 ) -> Path:
     _require_product_projection(rows)
     istd_targets = {target.label for target in targets if target.is_istd}
+    context = (
+        _input_table_rows(config.injection_order_source)
+        if config.injection_order_source is not None
+        else []
+    )
     overview = summarize_targeted_results(
-        rows, rows_needing_look(rows, istd_targets), istd_targets=istd_targets
+        rows,
+        rows_needing_look(rows, istd_targets),
+        istd_targets=istd_targets,
+        roles=recorded_sample_roles(
+            context, list(dict.fromkeys(row["SampleName"] for row in rows))
+        ),
     )
     metadata_rows = build_metadata_rows(config)
     run = dict(metadata_rows)
@@ -70,8 +81,8 @@ def write_workbook_from_rows(
     if diagnostics:
         build_diagnostic_events_sheet(wb.create_sheet("診斷事件"), diagnostics)
 
-    if config.injection_order_source is not None:
-        _embed_input_table(wb, "Sample Context", config.injection_order_source)
+    if len(context) > 1:
+        _embed_input_table(wb, "Sample Context", context)
 
     for sheet in wb.worksheets:
         if sheet.title not in READING_SHEETS:
@@ -84,23 +95,41 @@ def write_workbook_from_rows(
     return output_path
 
 
-def _embed_input_table(workbook: Workbook, title: str, source: Path) -> None:
-    """Keep supplied decision inputs reviewable after private run files expire."""
+def _input_table_rows(source: Path) -> list[tuple[object, ...]]:
+    if source.suffix.lower() == ".docx":
+        from xic_extractor.sequence_document import parse_sequence_docx
+
+        return [
+            ("injection_order", "sample_name", "description", "instrument_method"),
+            *(
+                (
+                    entry.injection_order,
+                    entry.doc_display_name,
+                    entry.sample_description,
+                    entry.instrument_method,
+                )
+                for entry in parse_sequence_docx(source)
+            ),
+        ]
     if source.suffix.lower() in {".xlsx", ".xlsm"}:
         original = load_workbook(source, read_only=True, data_only=True)
         try:
-            rows = list(original.active.values)
+            return list(original.active.values)
         finally:
             original.close()
-    else:
-        with source.open(encoding="utf-8-sig", newline="") as handle:
-            rows = list(
-                csv.reader(
-                    handle, delimiter="\t" if source.suffix.lower() == ".tsv" else ","
-                )
+    with source.open(encoding="utf-8-sig", newline="") as handle:
+        return [
+            tuple(row)
+            for row in csv.reader(
+                handle, delimiter="\t" if source.suffix.lower() == ".tsv" else ","
             )
-    if len(rows) <= 1:
-        return
+        ]
+
+
+def _embed_input_table(
+    workbook: Workbook, title: str, rows: list[tuple[object, ...]]
+) -> None:
+    """Keep supplied decision inputs reviewable after private run files expire."""
     sheet = workbook.create_sheet(title)
     for values in rows:
         sheet.append(

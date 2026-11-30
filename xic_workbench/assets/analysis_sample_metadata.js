@@ -39,18 +39,21 @@ export function createSampleMetadata({ request, inputs, jobBusy = () => false })
     revisions[read.page] === read.revisions[read.page] &&
     matching(read.page, read.paths);
 
-  function mirror(read) {
+  function mirror(read, confirmed) {
     const changed = [read.page];
     for (const other of pages) {
+      const same =
+        inputs(other).sequence_source === read.paths.sequence_source;
       if (
         other !== read.page &&
+        (confirmed || same) &&
         inputs(other).raw_dir === read.paths.raw_dir &&
         revisions[other] === read.revisions[other]
       ) {
         revisions[other] += 1;
         sets[other] = Object.freeze({
           ...sets[read.page],
-          summary: sets[other].summary,
+          summary: same ? sets[read.page].summary : sets[other].summary,
         });
         changed.push(other);
       }
@@ -69,7 +72,7 @@ export function createSampleMetadata({ request, inputs, jobBusy = () => false })
       source: result.summary?.annotation_source || "",
       summary: result.summary || null,
     });
-    publish(result.summary?.confirmed ? mirror(read) : [read.page], true);
+    publish(mirror(read, result.summary?.confirmed), true);
     return true;
   }
 
@@ -110,12 +113,24 @@ export function createSampleMetadata({ request, inputs, jobBusy = () => false })
       sets[page] = empty();
       publish([page], true);
     },
-    async preview(page, validate = () => true) {
+    async preview(page, validate = () => true, confirmedOnly = false) {
       const { raw_dir, sequence_source } = inputs(page);
       const read = beginRead(page, { raw_dir, sequence_source });
       if (!(await validate()) || !current(read)) return false;
       const result = await request("/api/samples/preview", read.paths);
+      if (confirmedOnly && !result.summary?.confirmed) return false;
       return adopt(read, result);
+    },
+    async readHeaders(page) {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const read = beginRead(page, inputs(page));
+        if (!read.paths.dll_dir) return false;
+        const result = await request("/api/samples/read", read.paths);
+        if (adopt(read, result)) return true;
+        if (!matching(page, read.paths)) return false;
+        await (saves.get(read.paths.raw_dir) || Promise.resolve()).catch(() => {});
+      }
+      return false;
     },
     prepareJob({ page, raw_dir, dll_dir, sequence_source }) {
       const read = beginRead(page, { raw_dir, dll_dir, sequence_source });
@@ -170,7 +185,7 @@ export function createSampleMetadata({ request, inputs, jobBusy = () => false })
             overview: owned(saved.overview),
             source: "confirmed",
           });
-          publish(mirror(read));
+          publish(mirror(read, true));
         },
       );
     },

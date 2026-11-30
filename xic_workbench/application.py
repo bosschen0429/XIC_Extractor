@@ -1,12 +1,15 @@
 """Compose the analysis and review services used by the shipped Workbench."""
 
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from xic_workbench import config_io
 from xic_workbench.analysis_workspace import AnalysisWorkspace
 from xic_workbench.jobs import AnalysisJobs
 from xic_workbench.workspace import ReviewWorkspace
+
+if TYPE_CHECKING:
+    from xic_extractor.matrix_curation.export import CurationEvaluation
 
 
 class _MatrixCuration:
@@ -21,7 +24,7 @@ class _MatrixCuration:
 
     def preview_curation(
         self, config_dir: Path, values: dict[str, Any]
-    ) -> dict[str, Any]:
+    ) -> CurationEvaluation:
         from xic_workbench.matrix_curation import preview_curation
 
         return preview_curation(config_dir, values)

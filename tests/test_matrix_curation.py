@@ -610,7 +610,10 @@ def test_preview_matches_export_without_writing_or_changing_inputs(tmp_path, pro
 
 
 def test_published_curation_reads_the_export_and_says_why_each_row_left(tmp_path):
-    from xic_extractor.matrix_curation.published import read_published_curation
+    from xic_extractor.matrix_curation.published import (
+        Removal,
+        read_published_curation,
+    )
 
     source, samples = _inputs(tmp_path)
     output = tmp_path / "curated"
@@ -621,14 +624,18 @@ def test_published_curation_reads_the_export_and_says_why_each_row_left(tmp_path
     assert curation.source_dir == source.resolve()
     assert curation.matrix_path == output / "analysis_matrix.tsv"
     assert curation.removed == {
-        "F000002": "有效值比例 1/3，低於門檻 0.5",
-        "F000004": "有效值比例 0/3，低於門檻 0.5",
+        "F000002": Removal("有效值比例 1/3，低於門檻 0.5", "finite_fraction"),
+        "F000004": Removal("有效值比例 0/3，低於門檻 0.5", "finite_fraction"),
     }
 
 
-def test_same_compound_reasons_name_the_representative_and_source_rows(tmp_path):
+def test_same_compound_reasons_name_the_relation_and_the_kept_row(tmp_path):
     from tests.matrix_curation_fixtures import published_curation
-    from xic_extractor.matrix_curation.published import read_published_curation
+    from xic_extractor.matrix_curation.published import (
+        KeptFeature,
+        Removal,
+        read_published_curation,
+    )
 
     def removed(feature_id, reason, representative, relation, via):
         return {
@@ -645,7 +652,7 @@ def test_same_compound_reasons_name_the_representative_and_source_rows(tmp_path)
         tmp_path / "curated",
         tmp_path,
         [
-            {"feature_id": "F1", "decision": "keep"},
+            {"feature_id": "F1", "Mz": "250.1234", "decision": "keep"},
             removed("F2", "derived_through_group", "F1", "13C_M+1|[M+Na]+", "F4;F56"),
             removed(
                 "F3",
@@ -668,8 +675,48 @@ def test_same_compound_reasons_name_the_representative_and_source_rows(tmp_path)
     )
 
     assert read_published_curation(folder).removed == {
-        "F2": "F1 的 13C 同位素、[M+Na]+（來自 F4、F56）",
-        "F3": "[M+Mg+HCOO]+、[M+Na]+，代表特徵未定（來自 F20、F181）",
-        "F5": "F72 的 [3M-H+Mg]+（來自 F822）",
-        "F6": "[M+Na]+，沒有保留的 [M+H]+（來自 F181、F225）",
+        "F2": Removal("13C 同位素、[M+Na]+", "several", KeptFeature("F1", 250.1234)),
+        "F3": Removal("[M+Mg+HCOO]+、[M+Na]+，代表特徵未定", "several"),
+        "F5": Removal("[3M-H+Mg]+", "multimer", KeptFeature("F72", None)),
+        "F6": Removal("[M+Na]+，沒有保留的 [M+H]+", "cation_adduct"),
+    }
+
+
+def test_reopening_a_result_reuses_its_preview_until_an_input_changes(
+    tmp_path, monkeypatch
+):
+    from tests.matrix_curation_fixtures import sample_rows
+    from xic_extractor.sample_metadata import SAMPLE_METADATA_COLUMNS
+    from xic_extractor.tabular_io import write_tsv
+    from xic_workbench import matrix_curation
+
+    folder = alignment_output(tmp_path / "alignment")
+    write_tsv(folder / "sample_metadata.tsv", sample_rows(), SAMPLE_METADATA_COLUMNS)
+    calls = []
+    evaluate = matrix_curation.prepare_matrix_curation
+
+    def counted(**kwargs):
+        calls.append(1)
+        return evaluate(**kwargs)
+
+    monkeypatch.setattr(matrix_curation, "prepare_matrix_curation", counted)
+    values = {
+        "source_dir": str(folder),
+        "steps": {"finite_fraction": {"min_finite_fraction": 0.5}},
+    }
+    first = matrix_curation.preview_curation(tmp_path / "config", values)
+    assert matrix_curation.preview_curation(tmp_path / "config", values) is first
+    assert len(calls) == 1
+    matrix = folder / "alignment_matrix.tsv"
+    matrix.write_text(matrix.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+    matrix_curation.preview_curation(tmp_path / "config", values)
+    assert len(calls) == 2
+
+
+def test_review_labels_each_removing_step_as_the_step_names_itself():
+    from xic_extractor.matrix_curation.export import STEPS
+    from xic_extractor.matrix_curation.published import STEP_LABELS
+
+    assert STEP_LABELS == {
+        step.key: step.label for step in STEPS if step.key != "same_compound"
     }

@@ -10,10 +10,12 @@ import {
   renderRoleSummary,
   renderSampleActions,
   sampleMetadata,
+  samplePages,
 } from "./analysis_samples.js";
 import {
   bindSetup,
   checklist,
+  firstVisit,
   registerNavigation,
   reloadedOnResult,
   selectView,
@@ -103,6 +105,11 @@ async function shutdown() {
 }
 let stopWindowTracking;
 let stopAnalysis;
+function unboot() {
+  document.body.classList.remove("booting");
+  document.body.inert = false;
+  document.body.removeAttribute("aria-busy");
+}
 try {
   const response = await fetch("/assets/analysis.html");
   if (!response.ok) throw new Error("分析頁面無法載入。");
@@ -112,6 +119,10 @@ try {
   await session;
   stopWindowTracking = ui.trackWindow();
   initializeConfig(await api("/api/config"));
+  if (reloadedOnResult || (firstVisit && (await session).defaults.source)) {
+    showMode("result");
+    document.body.classList.remove("booting");
+  }
   loadDeltaMass(state.config.delta_mass);
   renderCidSuggestions();
   ui.setTheme(state.config.preferences.theme || "light");
@@ -185,13 +196,21 @@ try {
   checklist("untargeted");
   await act(reloadIstd);
   stopAnalysis = observeAnalysis();
-  document.body.classList.remove("booting");
-  document.body.inert = false;
-  document.body.removeAttribute("aria-busy");
+  const headerReads = new Set();
+  for (const [page, spec] of Object.entries(samplePages)) {
+    if (!$(spec.rawDir).value.trim() || sampleMetadata.forPage(page).rows.length)
+      continue;
+    const inputs = [spec.rawDir, spec.sequence, spec.dll].map((id) => $(id).value);
+    const shared = headerReads.has(inputs.join("|"));
+    headerReads.add(inputs.join("|"));
+    act(async () => {
+      await sampleMetadata.preview(page, undefined, true);
+      if (!shared) await sampleMetadata.readHeaders(page).catch(() => false);
+    });
+  }
+  unboot();
 } catch (error) {
-  document.body.classList.remove("booting");
-  document.body.inert = false;
-  document.body.removeAttribute("aria-busy");
+  unboot();
   ui.toast(error.message, "error");
 }
 

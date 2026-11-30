@@ -45,6 +45,7 @@ export function createCurationSession(
       sourceError,
       message,
       exporting,
+      settled: !requestPending && timer === null,
       canExport: !disposed && !exporting && approved?.revision === revision,
     });
   }
@@ -77,8 +78,8 @@ export function createCurationSession(
     detection = null;
     sourceError = "";
     invalidate();
-    publish();
     schedule();
+    publish();
   }
   function stepSettingsFor(steps) {
     const draft = {};
@@ -179,8 +180,8 @@ export function createCurationSession(
       detection = owned(response);
       settings = stepSettingsFor(detection.steps);
       message = "正在更新預覽…";
+      schedule(0);
       publish();
-      schedule();
     } else {
       approved = draft;
       preview = owned(response);
@@ -216,6 +217,7 @@ export function createCurationSession(
         Object.keys(next).some((key) => next[key] !== sources[key])
       )
         replaceSources(next);
+      if (refresh) schedule(0);
     },
     setStep(key, values) {
       const step = detection?.steps.find((step) => step.key === key);

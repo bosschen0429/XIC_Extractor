@@ -1767,7 +1767,7 @@ def test_stopping_untargeted_backfill_cleans_run_scratch(
     from tests.untargeted_full_flow_fixtures import install_full_flow_raws
     from xic_extractor.execution.result_store import StreamedResultStore
 
-    raw_dir = tmp_path / "raw"
+    raw_dir = tmp_path / "batch"
     output_root = tmp_path / "results"
     install_full_flow_raws(monkeypatch, raw_dir)
     backfill_written = threading.Event()
@@ -2008,7 +2008,6 @@ def test_nearest_mz_search_ranks_before_paging_and_keeps_optional_rt(
     )
     _open_results(page)
     page.locator("#source").fill(str(report))
-    expect(page.locator("#raw-dir")).to_have_value("")
     page.locator("#open-form button[type=submit]").click()
     page.get_by_role("button", name="瀏覽矩陣 feature").click()
     expect(page.locator("#untargeted-search-mode")).to_have_value("nearest")
@@ -2019,9 +2018,9 @@ def test_nearest_mz_search_ranks_before_paging_and_keeps_optional_rt(
         page.locator("#query-form button[type=submit]").click()
     titles = page.locator("#item-list .item-top strong")
     expect(titles).to_have_count(25)
-    expect(titles.nth(0)).to_have_text("m/z 123.3980")
-    expect(titles.nth(1)).to_have_text("m/z 123.4200")
-    expect(titles.nth(2)).to_have_text("m/z 123.4567")
+    expect(titles.nth(0)).to_have_text("m/z 123.3998")
+    expect(titles.nth(1)).to_have_text("m/z 123.4003")
+    expect(titles.nth(2)).to_have_text("m/z 123.4005")
     distance = query.value.json()["items"][0]["mz_distance"] / 123.4 * 1e6
     expect(page.locator("#item-list .item-distance").first).to_have_text(
         f"Δ {distance:.1f} ppm" if distance < 10 else f"Δ {round(distance):,} ppm"
@@ -2030,16 +2029,16 @@ def test_nearest_mz_search_ranks_before_paging_and_keeps_optional_rt(
     expect(page.locator("#list-summary")).to_contain_text("32")
     page.locator("#next").click()
     expect(titles).to_have_count(7)
-    expect(titles.last).to_have_text("m/z 350.0000")
+    expect(titles.last).to_have_text("m/z 123.4012")
     page.locator("#previous").click()
-    expect(titles.nth(0)).to_have_text("m/z 123.3980")
+    expect(titles.nth(0)).to_have_text("m/z 123.3998")
 
     page.locator("#rt-min").fill("0.5")
     page.locator("#query-form button[type=submit]").click()
-    expect(titles.nth(0)).to_have_text("m/z 123.4200")
+    expect(titles.nth(0)).to_have_text("m/z 123.4003")
     page.locator("#next").click()
     expect(titles).to_have_count(6)
-    expect(titles.last).to_have_text("m/z 350.0000")
+    expect(titles.last).to_have_text("m/z 123.4012")
     page.locator("#reset-query").click()
     expect(page.locator("#nearest-mz")).to_have_value("")
     expect(page.locator("#rt-min")).to_have_value("")
@@ -2059,7 +2058,6 @@ def test_nearest_mode_ignores_exact_filters_and_rejects_invalid_input(
     report, _ = create_nearest_review_batch(tmp_path)
     _open_results(page)
     page.locator("#source").fill(str(report))
-    expect(page.locator("#raw-dir")).to_have_value("")
     page.locator("#open-form button[type=submit]").click()
     page.get_by_role("button", name="瀏覽矩陣 feature").click()
     page.locator("#untargeted-search-mode").select_option("exact")
@@ -2067,7 +2065,7 @@ def test_nearest_mode_ignores_exact_filters_and_rejects_invalid_input(
     page.locator("#mz-max").fill("123.4")
     page.locator("#query-form button[type=submit]").click()
     expect(page.locator("#item-list button")).to_have_count(1)
-    expect(page.locator("#item-list .item-top strong")).to_have_text("m/z 350.0000")
+    expect(page.locator("#item-list .item-top strong")).to_have_text("m/z 123.4012")
     expect(page.locator("#nearest-results-note")).to_be_hidden()
     page.locator("#untargeted-search-mode").select_option("nearest")
     expect(page.locator("#mz-min")).to_be_disabled()
@@ -2082,7 +2080,7 @@ def test_nearest_mode_ignores_exact_filters_and_rejects_invalid_input(
     }
     expect(page.locator("#item-list button")).to_have_count(25)
     expect(page.locator("#item-list .item-top strong").first).to_have_text(
-        "m/z 123.3980"
+        "m/z 123.3998"
     )
     for invalid in ("abc", "Infinity", "NaN", "0", "-1"):
         page.locator("#nearest-mz").fill(invalid)
@@ -2094,7 +2092,7 @@ def test_nearest_mode_ignores_exact_filters_and_rejects_invalid_input(
     expect(page.locator("#nearest-mz-error")).to_be_hidden()
     page.locator("#query-form button[type=submit]").click()
     expect(page.locator("#item-list .item-top strong").first).to_have_text(
-        "m/z 123.3980"
+        "m/z 123.3998"
     )
 
 
@@ -2197,7 +2195,6 @@ def test_untargeted_review_starts_with_results_and_explains_missing_curves(
     page = workbench
     _open_results(page)
     page.locator("#source").fill(str(report))
-    expect(page.locator("#raw-dir")).to_have_value("")
     page.locator("#open-form button[type=submit]").click()
     overview = page.locator("#targeted-overview")
     expect(
@@ -2207,7 +2204,7 @@ def test_untargeted_review_starts_with_results_and_explains_missing_curves(
         "primary"
     )
     expect(page.locator("#review")).to_be_hidden()
-    overview.get_by_role("button", name="1 部分樣本多峰留空").click()
+    overview.get_by_role("button", name="1 / 3 部分樣本多峰留空").click()
     expect(page.locator("#item-list button")).to_have_count(1)
     saved = page.locator("#inline-curve-review")
     expect(saved.locator("[data-request-curve]").first).to_be_visible()
@@ -2225,50 +2222,6 @@ def test_untargeted_review_starts_with_results_and_explains_missing_curves(
     expect(
         page.locator("#inline-curve-review").locator(".curve-sample-row").first
     ).to_contain_text("5.000e+2")
-
-
-def test_untargeted_overview_charts_each_sample_in_injection_order(workbench, tmp_path):
-    from tests.inspector_fixtures import create_review_batch
-
-    report, _ = create_review_batch(tmp_path, sample_count=3)
-    with closing(sqlite3.connect(report)) as db, db:
-        db.executemany(
-            "UPDATE samples SET injection_order=? WHERE sample_key=?",
-            [(3, "S1"), (1, "S2"), (2, "S3")],
-        )
-    page = workbench
-    _open_results(page)
-    page.locator("#source").fill(str(report))
-    page.locator("#open-form button[type=submit]").click()
-    chart = page.get_by_role("list", name="有定量值的 feature")
-    bars = chart.get_by_role("listitem")
-    expect(bars).to_have_count(3)
-    assert bars.evaluate_all("bars => bars.map(bar => bar.dataset.label)") == [
-        "S2",
-        "S3",
-        "S1",
-    ]
-    heights = bars.evaluate_all(
-        "bars => bars.map(bar => bar.getBoundingClientRect().height)"
-    )
-    assert heights[2] > heights[0] == pytest.approx(heights[1])
-    card = page.locator("#targeted-overview .overview-lead").bounding_box()
-    box = chart.bounding_box()
-    assert box["x"] == pytest.approx(card["x"], abs=1)
-    assert box["x"] + box["width"] == pytest.approx(card["x"] + card["width"], abs=1)
-    tip = page.get_by_role("tooltip")
-    bars.nth(2).hover()
-    expect(tip).to_have_text("S13 / 3")
-    page.mouse.move(0, 0)
-    expect(tip).to_be_hidden()
-    bars.first.focus()
-    expect(tip).to_have_text("S21 / 3")
-    page.keyboard.press("ArrowRight")
-    expect(bars.nth(1)).to_be_focused()
-    expect(tip).to_have_text("S31 / 3")
-    page.keyboard.press("End")
-    expect(bars.nth(2)).to_be_focused()
-    expect(page.locator("#targeted-overview table")).to_have_count(0)
 
 
 def test_reload_after_feature_curves_restores_the_result_without_a_selection(
@@ -2306,11 +2259,12 @@ def test_untargeted_curves_and_saved_values_share_one_review(
 
     calls = []
     detail_entered, release_detail = threading.Event(), threading.Event()
+    armed = threading.Event()
     detail = ReviewWorkspace.detail
 
     def held_detail(workspace, item_id):
         result = detail(workspace, item_id)
-        if sample_count == 6 and result["item"]["group_id"] == "a-complete":
+        if armed.is_set() and result["item"]["group_id"] == "a-complete":
             detail_entered.set()
             assert release_detail.wait(HANDSHAKE_TIMEOUT_S)
         return result
@@ -2349,14 +2303,14 @@ def test_untargeted_curves_and_saved_values_share_one_review(
     page.locator("#open-form button[type=submit]").click()
     page.get_by_role("button", name="瀏覽矩陣 feature").click()
     if sample_count > 1:
-        _wait_for_curve_report(page, inline=True)
-        expect(
-            page.locator("#inline-curve-review").locator(
-                "[data-inspector-id='svg-raw'] polyline"
-            )
-        ).to_have_count(1)
         shown = page.locator("#inline-curve-review")
+        polylines = shown.locator("[data-inspector-id='svg-raw'] polyline")
+        _wait_for_curve_report(page, inline=True)
+        expect(polylines).to_have_count(sample_count)
+        page.locator("#item-list button").filter(has_text="多峰留空").click()
+        expect(polylines).to_have_count(1)
         previous_view = shown.get_attribute("data-view-id")
+        armed.set()
         try:
             page.locator("#item-list button").filter(has_text="6 / 6").click()
             assert detail_entered.wait(HANDSHAKE_TIMEOUT_S)
@@ -2377,7 +2331,7 @@ def test_untargeted_curves_and_saved_values_share_one_review(
     expect(saved.locator(".curve-sample-row")).to_have_count(sample_count)
     expect(page.locator("#recorded-review")).to_be_empty()
     assert set(calls[-1]) == {f"S{i + 1}" for i in range(sample_count)}
-    assert len(calls) == (1 if sample_count == 1 else 2)
+    assert len(calls) == (1 if sample_count == 1 else 3)
     review.locator("button[data-zoom]").click()
     expect(review.locator("[data-inspector-id='zoom-dialog']")).to_be_visible()
     page.wait_for_function("""() => {
@@ -2606,6 +2560,50 @@ def test_saved_curves_show_without_raw_and_unsaved_items_wait_for_a_request(
     assert len(curve_requests) == 1
 
 
+def test_untargeted_curves_take_the_colour_of_their_sample_info_group(
+    workbench, config_dir, tmp_path, monkeypatch
+):
+    from tests.explanation_review_fixtures import (
+        _group_with_missing_apex_review,
+        _install_distinct_curve_raws,
+    )
+    from xic_inspector.rendering.group_colors import group_colors
+    from xic_workbench.samples import save_batch_samples
+
+    report, _ = _group_with_missing_apex_review(tmp_path)
+    (report.parent / "alignment_run_metadata.json").write_text(
+        json.dumps({"raw_dir": str(tmp_path)}), encoding="utf-8"
+    )
+    groups = {"S1": "Tumor", "S2": "Normal", "S3": "Tumor"}
+    save_batch_samples(
+        config_dir,
+        tmp_path,
+        [
+            asdict(SampleMetadata(sid, sid, sample_role="sample", group=group))
+            for sid, group in groups.items()
+        ],
+    )
+    _install_distinct_curve_raws(monkeypatch, [])
+    page = workbench
+    _open_results(page)
+    page.locator("#source").fill(str(report))
+    page.locator("#open-form button[type=submit]").click()
+    page.get_by_role("button", name="瀏覽矩陣 feature").click()
+    _configure_curve_sources(page, tmp_path, tmp_path)
+    review = _wait_for_curve_report(page, inline=True)
+    review.get_by_role("button", name="讀其餘 3 個 RAW", exact=True).click()
+    colors = group_colors(groups.values())
+    for sample in ("S1", "S2"):
+        expect(
+            review.locator(f'polyline[data-sample-id="{sample}"]')
+        ).to_have_attribute("stroke", colors[groups[sample]])
+    for group in ("Tumor", "Normal"):
+        option = review.locator(".curve-group-option", has_text=group)
+        expect(option.locator(".sample-dot")).to_have_attribute(
+            "style", f"background:{colors[group]}"
+        )
+
+
 def test_group_position_curves_are_labelled_and_leave_saved_empty_cell_unchanged(
     workbench, config_dir, tmp_path, monkeypatch
 ):
@@ -2625,13 +2623,16 @@ def test_group_position_curves_are_labelled_and_leave_saved_empty_cell_unchanged
         config_dir,
         tmp_path,
         [
-            asdict(SampleMetadata(sid, sid, sample_role=role, group="Stored"))
+            asdict(SampleMetadata(sid, sid, sample_role=role))
             for sid, role in (
                 ("S1", "sample"),
                 ("S2", "sample"),
                 ("S3", "qc"),
             )
         ],
+    )
+    (report.parent / "alignment_run_metadata.json").write_text(
+        json.dumps({"raw_dir": str(tmp_path)}), encoding="utf-8"
     )
     originals = [path.read_bytes() for path in (report, matrix)]
     opened = []
@@ -2665,6 +2666,9 @@ def test_group_position_curves_are_labelled_and_leave_saved_empty_cell_unchanged
     expect(review.locator('polyline[data-sample-id="S2"]')).to_have_attribute(
         "stroke-dasharray", "6 4"
     )
+    assert review.locator('polyline[data-sample-id="S1"]').get_attribute(
+        "stroke"
+    ) != review.locator('polyline[data-sample-id="S2"]').get_attribute("stroke")
     expect(review.locator('polyline[data-sample-id="S3"]')).to_have_attribute(
         "stroke-dasharray", ""
     )
@@ -2708,7 +2712,11 @@ def test_group_position_curves_are_labelled_and_leave_saved_empty_cell_unchanged
         ".then(response=>response.json())",
         view_id,
     )
-    assert captured["sample_groups"] == {"S1": "Sample", "S2": "Sample", "S3": "QC"}
+    assert {sample["id"]: sample["group"] for sample in captured["samples"]} == {
+        "S1": "Sample",
+        "S2": "Sample",
+        "S3": "QC",
+    }
     exported = page.evaluate(
         """async id=>{
         const response=await fetch(`/reports/${id}.html`,{
@@ -2718,7 +2726,6 @@ def test_group_position_curves_are_labelled_and_leave_saved_empty_cell_unchanged
     }""",
         view_id,
     )
-    assert "sample_groups" not in exported
     assert exported["items"] == captured["items"]
     assert exported["samples"] == captured["samples"]
     offline = page.context.new_page()
@@ -2995,6 +3002,19 @@ def test_missing_curve_recovers_to_cached_sample_feedback(cached_paired_curves):
     page.locator("#xic-close").click()
     expect(page.locator("#status")).to_contain_text("S3")
     assert len(reads) == 4 and len(posts) == 3
+
+
+def test_a_raw_the_folder_cannot_single_out_sends_the_reader_to_the_folder(
+    cached_paired_curves,
+):
+    page, _, _, _ = cached_paired_curves
+    page.locator("#xic-next").click()
+    fix = page.locator("#xic-retry")
+    expect(fix).to_have_text("改 RAW 資料夾", timeout=BACKGROUND_JOB_TIMEOUT_MS)
+    fix.click()
+    expect(page.locator("#xic-dialog")).to_be_hidden()
+    expect(page.locator("#raw-dir")).to_be_focused()
+    expect(page.locator("#curve-source-status")).to_contain_text("S5")
 
 
 def test_cached_curve_does_not_clear_a_current_query_error(
@@ -3465,6 +3485,120 @@ def test_review_overview_button_skips_workspace_tab_history(workbench, tmp_path)
     expect(page.locator("#item-title")).to_contain_text("Analyte")
 
 
+def test_a_lapsed_curation_preview_returns_the_review_to_the_matrix(
+    workbench, tmp_path, monkeypatch
+):
+    """Without a valid preview, counts and list are the run's Matrix again."""
+    from tests.inspector_fixtures import create_review_batch
+    from xic_extractor.matrix_curation.export import CurationEvaluation
+    from xic_extractor.matrix_curation.steps import StepTable
+    from xic_workbench import matrix_curation, workspace
+
+    report, _ = create_review_batch(tmp_path)
+    monkeypatch.setattr(workspace, "_curatable", lambda folder: True)
+    step = {
+        "key": "same_compound",
+        "label": "同化合物收斂",
+        "description": "",
+        "parameters": [],
+        "unavailable_reason": None,
+    }
+    monkeypatch.setattr(
+        matrix_curation,
+        "describe_source",
+        lambda config_dir, values: {
+            "source_dir": str(tmp_path),
+            "sample_source": None,
+            "sample_count": 0,
+            "study_sample_count": 0,
+            "istd_source": None,
+            "istd_count": 0,
+            "steps": [step],
+            "output_dir": str(tmp_path / "matrix_curation_x"),
+        },
+    )
+    dropped = {
+        "feature_id": "b-missing",
+        "same_compound_reason": "",
+        "same_compound_representative_feature_id": "a-complete",
+        "same_compound_relation": "13C_M+1",
+        "same_compound_via_feature_ids": "",
+        "decision": "drop",
+        "decision_reason": "dropped_by:same_compound",
+    }
+    monkeypatch.setattr(
+        matrix_curation,
+        "preview_curation",
+        lambda config_dir, values: CurationEvaluation(
+            {"feature_decisions.tsv": StepTable((), (dropped,))},
+            {
+                "steps": [{"key": "same_compound", "parameters": {}}],
+                "inputs": {"source_dir": str(tmp_path.resolve())},
+            },
+            {
+                "feature_count": 3,
+                "kept": 2,
+                "removed": 1,
+                "protected": 0,
+                "istd_count": 0,
+                "steps": [
+                    {
+                        "key": "same_compound",
+                        "label": "同化合物收斂",
+                        "input": 3,
+                        "kept": 2,
+                        "removed": 1,
+                        "protected": 0,
+                        "undetermined": 0,
+                    }
+                ],
+            },
+        ),
+    )
+    page = workbench
+    _open_results(page)
+    page.locator("#source").fill(str(report))
+    page.locator("#open-form button[type=submit]").click()
+    heading = page.locator("#targeted-overview h2")
+    expect(heading).to_have_text("矩陣 3 個 feature，整理後剩 2 個")
+    page.locator("#curation-step-same_compound").uncheck()
+    expect(page.locator("#curation-preview")).to_contain_text("請至少啟用")
+    expect(heading).to_have_text("3 個 feature 進入矩陣")
+    page.get_by_role("button", name="瀏覽矩陣 feature").click()
+    expect(page.locator("#item-list .item")).to_have_count(3)
+
+
+def test_unpreviewable_result_shows_its_matrix_instead_of_waiting(
+    workbench, tmp_path, monkeypatch
+):
+    """Counts wait for the curation preview; without one they are the run's."""
+    from tests.inspector_fixtures import create_review_batch
+    from xic_workbench import matrix_curation, workspace
+
+    report, _ = create_review_batch(tmp_path)
+    monkeypatch.setattr(workspace, "_curatable", lambda folder: True)
+    monkeypatch.setattr(
+        matrix_curation,
+        "describe_source",
+        lambda config_dir, values: {
+            "source_dir": str(tmp_path),
+            "sample_source": None,
+            "sample_count": 0,
+            "study_sample_count": 0,
+            "istd_source": None,
+            "istd_count": 0,
+            "steps": [],
+            "output_dir": str(tmp_path / "matrix_curation_x"),
+        },
+    )
+    page = workbench
+    _open_results(page)
+    page.locator("#source").fill(str(report))
+    page.locator("#open-form button[type=submit]").click()
+    expect(page.locator("#targeted-overview h2")).to_have_text("3 個 feature 進入矩陣")
+    expect(page.locator("#batch-count")).to_contain_text("3 個 feature")
+
+
 def test_curated_result_names_its_curation_and_lists_removed_rows(workbench, tmp_path):
     from tests.inspector_fixtures import create_review_batch
     from tests.matrix_curation_fixtures import published_curation
@@ -3477,7 +3611,7 @@ def test_curated_result_names_its_curation_and_lists_removed_rows(workbench, tmp
         tmp_path,
         [
             {"feature_id": "a-complete", "decision": "keep"},
-            {"feature_id": "b-missing", "decision": "keep"},
+            {"feature_id": "b-missing", "Mz": "300.0004", "decision": "keep"},
             {
                 "feature_id": "z-priority",
                 "same_compound_representative_feature_id": "b-missing",
@@ -3496,11 +3630,19 @@ def test_curated_result_names_its_curation_and_lists_removed_rows(workbench, tmp
     expect(page.locator("#result-download")).to_contain_text("下載整理後矩陣")
     expect(page.locator("#targeted-overview h2")).to_have_text("2 個 feature 進入矩陣")
     page.locator("#targeted-overview .overview-more > summary").click()
-    page.locator("#targeted-overview button", has_text="1 個整理時移除").click()
-    expect(page.locator("#list-summary")).to_contain_text("整理時移除")
-    expect(page.locator("#item-list .item-reason")).to_have_text(
-        ["b-missing 的 13C 同位素"]
+    expect(page.locator("#targeted-overview .overview-more")).to_contain_text(
+        "1 個整理時移除"
     )
+    page.locator("#targeted-overview button", has_text="同位素峰 1").click()
+    expect(page.locator("#list-summary")).to_contain_text("整理時移除 · 同位素峰")
+    expect(page.locator("#item-list .item-reason")).to_have_text(
+        ["13C 同位素，屬於 m/z 300.000"]
+    )
+    page.locator("#item-kept").click()
+    expect(page.locator("#list-summary")).to_contain_text("矩陣 feature")
+    expect(page.locator("#item-list .item")).to_have_count(1)
+    expect(page.locator("#item-title")).to_contain_text("m/z 300.0000")
+    page.go_back()
 
     def publish(name):
         published_curation(
@@ -3586,6 +3728,39 @@ def test_targeted_row_xic_without_raw_asks_once_and_opens_when_the_folder_is_set
     expect(page.locator("#xic-sample")).to_have_value("S5")
 
 
+def test_targeted_row_xic_reads_the_raw_folder_the_result_recorded(
+    workbench, tmp_path, monkeypatch
+):
+    from tests.xic_inspector_targeted_workbook_fixtures import (
+        install_targeted_raws,
+        write_rare_detection_workbook,
+    )
+
+    raw_dir = tmp_path / "recorded-raw"
+    install_targeted_raws(monkeypatch, raw_dir, {"S5": 1000}, pair_scale=1000)
+    (tmp_path / "dll").mkdir()
+    page = workbench
+    workbook = write_rare_detection_workbook(tmp_path / "rare.xlsx", raw_dir=raw_dir)
+    _open_results(page)
+    expect(page.locator("#raw-dir")).to_have_value("")
+    page.locator("#source").fill(str(workbook))
+    page.locator("#open-form button[type=submit]").click()
+    expect(page.locator("#raw-dir")).to_have_value(str(raw_dir))
+    page.locator("#targeted-overview td button", has_text="Analyte").click()
+    page.locator("#recorded-review").get_by_role(
+        "button", name="看 S5 的 Analyte XIC", exact=True
+    ).click()
+    review = _wait_for_curve_report(page)
+    expect(review.locator(".tx-chart-title")).to_have_text(["Analyte", "ISTD"])
+    moved = str(tmp_path / "moved")
+    page.locator("#raw-dir").evaluate(
+        "(input, value) => { input.value = value; }", moved
+    )
+    with page.expect_response(lambda r: r.url.endswith("/api/open")):
+        page.locator("#open-form").evaluate("form => form.requestSubmit()")
+    expect(page.locator("#raw-dir")).to_have_value(moved)
+
+
 def test_read_first_opens_on_minority_rows_and_clearing_lists_all(workbench, tmp_path):
     from tests.xic_inspector_targeted_workbook_fixtures import (
         write_rare_detection_workbook,
@@ -3629,18 +3804,21 @@ def test_sample_restore_is_bound_to_current_inputs(
     old = tmp_path / "batch_a"
     old.mkdir()
     row = asdict(SampleMetadata("S1", "S1", sample_role="blank", injection_order=1))
-    monkeypatch.setattr(
-        "xic_workbench.samples.load_samples",
-        lambda *args, **kwargs: {
-            "samples": [row],
+    original = (str(old), str(tmp_path / "dll"), None)
+
+    def load_samples(raw_dir, *, dll_dir=None, sequence_source=None, **kwargs):
+        first = (str(raw_dir), str(dll_dir), sequence_source) == original
+        return {
+            "samples": [row if first else {**row, "sample_name": "re-read"}],
             "summary": {
                 "raw_count": 1,
                 "matched_count": 0,
                 "conflicts": [],
-                "unreadable_raw": ["old_blank.raw"],
+                "unreadable_raw": ["old_blank.raw"] if first else [],
             },
-        },
-    )
+        }
+
+    monkeypatch.setattr("xic_workbench.samples.load_samples", load_samples)
     _view(page, "untargeted")
     page.locator("#u-raw_dir").fill(str(old))
     page.locator("#u-raw_dir").press("Tab")
@@ -3684,7 +3862,7 @@ def test_sample_restore_is_bound_to_current_inputs(
         page.locator("#untargeted-save").click()
     payload = sent.value.post_data_json
     if changed_input and changed_input != "saved_role":
-        assert payload["samples"] is None
+        assert payload["samples"] != [row]
         expect(page.locator("#samples-conflicts")).to_be_hidden()
         assert "custom_roles" not in payload
     else:
@@ -3857,6 +4035,7 @@ def test_untargeted_istd_shared_upload_and_persistence(
             writer.writerows(targeted_rows())
     original_targets = page.locator("#target-preview").inner_text()
     page.get_by_role("button", name="Untargeted", exact=True).click()
+    expect(page.locator("#istd-summary")).to_contain_text("內建範例清單：")
     _expand_section(page, "#istd-list-tools")
     if drop:
         transfer = page.evaluate_handle(
@@ -3914,6 +4093,31 @@ def test_untargeted_istd_shared_upload_and_persistence(
     expect(page.locator("#target-preview")).to_have_text(
         original_targets, use_inner_text=True
     )
+
+
+def test_raw_folder_typed_for_targeted_opens_untargeted_on_it(
+    workbench, config_dir, tmp_path, monkeypatch
+):
+    page = workbench
+    install_fake_raw_headers(monkeypatch)
+    batch = tmp_path / "shared-batch"
+    _placeholder_batch(batch, ("S1", "S2", "QC_1"))
+    _view(page, "targeted")
+    page.locator("#t-data_dir").fill(str(batch))
+    page.locator("#t-data_dir").press("Tab")
+    expect(page.locator("#t-role-summary")).to_have_text(
+        "Sample 2 · QC 1", timeout=BACKGROUND_JOB_TIMEOUT_MS
+    )
+    _view(page, "untargeted")
+    expect(page.locator("#u-raw_dir")).to_have_value(str(batch))
+    expect(page.locator("#role-summary")).to_contain_text("Sample 2 · QC 1")
+    page.locator("#untargeted-save").click()
+    expect(page.locator("#toasts")).to_contain_text("批次設定已保存")
+    workspace = json.loads((config_dir / "workspace.json").read_text(encoding="utf-8"))
+    assert workspace["batch"]["data_dir"] == str(batch)
+    page.locator("#untargeted-new").click()
+    _view(page, "targeted")
+    expect(page.locator("#t-data_dir")).to_have_value("")
 
 
 def test_untargeted_istd_applicability_tracks_method_not_nd(workbench, tmp_path):
@@ -4278,7 +4482,6 @@ def test_untargeted_zero_results_keep_search_mode_and_remaining_bounds(
     original = [path.read_bytes() for path in (report, matrix)]
     _open_results(page)
     page.locator("#source").fill(str(report))
-    expect(page.locator("#raw-dir")).to_have_value("")
     page.locator("#open-form button[type=submit]").click()
     page.get_by_role("button", name="瀏覽矩陣 feature").click()
     page.locator("#untargeted-search-mode").select_option(mode)
@@ -4305,13 +4508,13 @@ def test_untargeted_zero_results_keep_search_mode_and_remaining_bounds(
     if mode == "nearest":
         expect(page.locator("#nearest-mz")).to_have_value("123.4")
         expect(titles).to_have_count(25)
-        expect(titles.nth(0)).to_have_text("m/z 123.3980")
-        expect(titles.nth(1)).to_have_text("m/z 123.4200")
+        expect(titles.nth(0)).to_have_text("m/z 123.3998")
+        expect(titles.nth(1)).to_have_text("m/z 123.4003")
         expect(page.locator("#list-summary")).to_contain_text("32")
     else:
         expect(page.locator("#mz-min")).to_have_value("123.4")
         expect(page.locator("#mz-max")).to_have_value("123.4")
-        expect(titles).to_have_text(["m/z 350.0000"])
+        expect(titles).to_have_text(["m/z 123.4012"])
     assert [path.read_bytes() for path in (report, matrix)] == original
 
 
@@ -4404,7 +4607,7 @@ def test_sample_role_applies_to_the_selection_with_one_click(
     pending = []
     page.route("**/api/samples/save", lambda route: pending.append(route))
     _sample_action(page, "QC").click()
-    expect(_sample_row(page, "Tumor_A").locator("td").last).to_have_text("QC")
+    expect(_sample_row(page, "Tumor_A").locator("td").nth(2)).to_have_text("QC")
     expect(_sample_row(page, "Tumor_A")).not_to_have_class(re.compile("selected"))
     expect(_sample_action(page, "QC")).to_be_disabled()
     assert len(pending) == 1
@@ -4463,7 +4666,7 @@ def test_sample_editor_selects_by_drag_search_and_shift_and_marks_other_rows(
     expect(page.locator("#sample-selection")).to_have_text("選取的 2 個 設為")
     with page.expect_response(lambda r: r.url.endswith("/api/samples/save")):
         _sample_action(page, "STD").click()
-    expect(page.locator("#sample-rows tr[data-stem] td:last-child")).to_have_text(
+    expect(page.locator("#sample-rows tr[data-stem] td:nth-child(3)")).to_have_text(
         ["STD", "STD"]
     )
     page.locator("#sample-filter").fill("")
@@ -4478,7 +4681,7 @@ def test_sample_editor_selects_by_drag_search_and_shift_and_marks_other_rows(
     expect(page.locator("#sample-selection")).to_have_text("選取的 2 個 設為")
     with page.expect_response(lambda r: r.url.endswith("/api/samples/save")):
         page.keyboard.press("4")
-    expect(_sample_row(page, "Tumor_2").locator("td").last).to_have_text("Blank")
+    expect(_sample_row(page, "Tumor_2").locator("td").nth(2)).to_have_text("Blank")
 
     _sample_row(page, "Tumor_2").click()
     _sample_row(page, "Tumor_3").click(modifiers=["Shift"])
@@ -4637,7 +4840,7 @@ def test_an_open_sample_editor_follows_another_tabs_job(
         expect(_sample_action(page, "排除")).to_be_disabled()
         fake_runs.release.set()
         expect(role).to_be_enabled()
-        expect(_sample_row(page, "Tumor_A").locator("td").last).to_have_text("Sample")
+        expect(_sample_row(page, "Tumor_A").locator("td").nth(2)).to_have_text("Sample")
     finally:
         fake_runs.release.set()
         other.close()
@@ -4684,14 +4887,14 @@ def test_sample_edits_save_in_order_and_persist_the_latest_role(
             "Tumor_A": "blank",
             "Normal_A": "sample",
         }
-        expect(row.locator("td").last).to_have_text("Blank")
+        expect(row.locator("td").nth(2)).to_have_text("Blank")
     finally:
         for route in pending:
             route.continue_()
         page.unroute("**/api/samples/save")
 
 
-def test_both_flows_share_roles_and_exclusions_without_statistical_groups(
+def test_both_flows_share_roles_and_exclusions(
     workbench, fake_runs, config_dir, tmp_path, monkeypatch
 ):
     page = workbench
@@ -4705,15 +4908,8 @@ def test_both_flows_share_roles_and_exclusions_without_statistical_groups(
     )
     _wait_for_analysis_status(page, "已完成")
     checklist = page.locator("#target-checklist")
-    expect(checklist).not_to_contain_text("組別")
-    expect(page.locator('[data-part="group-cards"]')).to_have_count(0)
-    expect(
-        page.locator('[data-part="samples-table"], [data-part="samples-carry"]')
-    ).to_have_count(0)
     page.locator("#t-samples-edit").click()
     editor = page.locator("#sample-editor")
-    expect(editor.locator("thead th")).to_have_text(["RAW 檔名", "樣品名稱", "角色"])
-    expect(editor.locator("#sample-rows select, #sample-rows input")).to_have_count(0)
     _sample_row(page, "NormalBC1_DNA").click()
     with page.expect_response(lambda r: r.url.endswith("/api/samples/save")):
         _sample_action(page, "Blank").click()
@@ -4736,7 +4932,6 @@ def test_both_flows_share_roles_and_exclusions_without_statistical_groups(
         "Sample 1 · QC 1 · Blank 1 · 排除 1"
     )
     expect(checklist).to_contain_text("排除的樣本1 個：TumorBC2_DNA")
-    expect(checklist).not_to_contain_text("未標組別的研究樣本")
     saved = {
         row.raw_stem: row
         for row in load_sample_metadata(sample_annotations_path(config_dir, batch))
@@ -4756,7 +4951,9 @@ def test_both_flows_share_roles_and_exclusions_without_statistical_groups(
     _wait_for_analysis_status(page, "已完成")
     page.locator("#samples-edit").click()
     expect(_sample_row(page, "TumorBC2_DNA")).to_have_class(re.compile("excluded"))
-    expect(_sample_row(page, "NormalBC1_DNA").locator("td").last).to_have_text("Blank")
+    expect(_sample_row(page, "NormalBC1_DNA").locator("td").nth(2)).to_have_text(
+        "Blank"
+    )
     page.keyboard.press("Escape")
     expect(page.locator("#untargeted-checklist")).to_contain_text(
         "排除的樣本1 個：TumorBC2_DNA"
@@ -4810,47 +5007,66 @@ def _grouped_workbook(path: Path, groups: dict[str, str]) -> Path:
     return path
 
 
-def test_legacy_groups_stay_in_inspector_but_not_analysis_setup(
-    workbench, config_dir, tmp_path, monkeypatch
+def test_groups_set_in_sample_info_reach_the_run_and_colour_review(
+    workbench, fake_runs, config_dir, tmp_path, monkeypatch
 ):
-    from xic_workbench.samples import save_batch_samples
-
     page = workbench
     install_fake_raw_headers(monkeypatch)
     groups = {
-        "TumorBC101_DNA": "Tumor",
+        "TumorBC101_DNA": "tumor",
         "NormalBC101_DNA": "Normal",
-        "TumorBC102_DNA": "Tumor",
+        "TumorBC102_DNA": "tumor",
     }
     batch = tmp_path / "raw"
     _placeholder_batch(batch, tuple(groups))
-    save_batch_samples(
-        config_dir,
-        batch,
-        [
-            asdict(SampleMetadata(stem, stem, sample_role="sample", group=group))
-            for stem, group in groups.items()
-        ],
-    )
     _relist_samples(page)
     expect(page.locator("#t-role-summary")).to_have_text(
         "Sample 3", timeout=BACKGROUND_JOB_TIMEOUT_MS
     )
     _wait_for_analysis_status(page, "已完成")
-
-    def colour(locator):
-        return locator.evaluate("node => getComputedStyle(node).backgroundColor")
-
-    expect(page.locator("#t-role-summary .group-chip")).to_have_count(0)
+    expect(page.locator("#t-group-summary")).to_be_hidden()
     page.locator("#t-samples-edit").click()
-    expect(
-        page.locator('#sample-editor input[list="sample-group-options"]')
-    ).to_have_count(0)
+    page.locator("#sample-group").fill("tumor")
+    with page.expect_response(lambda r: r.url.endswith("/api/samples/save")):
+        page.locator("#sample-group").press("Enter")
+    expect(page.locator("#sample-group-status")).to_have_text(
+        "2 個研究樣本已依名稱分組；1 個對不到或同時符合多個組名，"
+        "已選取，輸入組名後按「套用到選取」"
+    )
+    expect(page.locator("#sample-rows tr.selected")).to_have_count(1)
+    expect(_sample_row(page, "NormalBC101_DNA")).to_have_class(re.compile("selected"))
+    page.locator("#sample-group").fill("Normal")
+    with page.expect_response(lambda r: r.url.endswith("/api/samples/save")):
+        page.locator("#sample-group").press("Enter")
+    expect(page.locator("#sample-rows tr[data-stem] td:last-child")).to_have_text(
+        ["Normal", "tumor", "tumor"]
+    )
     page.keyboard.press("Escape")
+    chips = page.locator("#t-group-summary .group-chip")
+    expect(chips).to_have_text(["Normal 1", "tumor 2"])
     assert {
         row.raw_stem: row.group
         for row in load_sample_metadata(sample_annotations_path(config_dir, batch))
     } == groups
+    _view(page, "untargeted")
+    expect(page.locator("#group-summary .group-chip")).to_have_text(
+        ["Normal 1", "tumor 2"]
+    )
+    _view(page, "targeted")
+    _start(page, "targeted")
+    expect(page.locator("#analysis-job-message")).to_contain_text(
+        "Browser fake progress"
+    )
+    assert {
+        row.raw_stem: row.group
+        for row in load_sample_metadata(fake_runs.sample_annotations[-1])
+    } == groups
+    fake_runs.release.set()
+    _wait_for_analysis_status(page, "已完成")
+
+    def colour(locator):
+        return locator.evaluate("node => getComputedStyle(node).backgroundColor")
+
     workbook = _grouped_workbook(tmp_path / "saved.xlsx", groups)
     _open_results(page)
     page.locator("#source").fill(str(workbook))
@@ -4876,7 +5092,7 @@ def test_legacy_groups_stay_in_inspector_but_not_analysis_setup(
             )
             assert expected != "rgba(0, 0, 0, 0)"
             palette[group] = expected
-        assert palette["Tumor"] != palette["Normal"]
+        assert palette["tumor"] != palette["Normal"]
         palettes.append(palette)
     assert palettes[0] != palettes[1]
 
@@ -4886,7 +5102,7 @@ def test_an_import_reaches_the_other_flow_and_its_run(
 ):
     page = workbench
     install_fake_raw_headers(monkeypatch)
-    batch = tmp_path / "raw"
+    batch = tmp_path / "batch"
     _placeholder_batch(batch, ("S1", "S2"))
     _view(page, "untargeted")
     page.locator("#u-raw_dir").fill(str(batch))
@@ -5153,7 +5369,7 @@ def test_matrix_curation_from_a_run_and_from_an_existing_folder(
         entered.set()
         assert released.wait(HANDSHAKE_TIMEOUT_S)
         result = preview(*args, **kwargs)
-        result["steps"][0] |= {
+        result.preview["steps"][0] |= {
             "causes": [{"label": "同位素峰", "count": 2}],
         }
         return result
@@ -5198,10 +5414,10 @@ def test_matrix_curation_from_a_run_and_from_an_existing_folder(
     expect(page.locator("#analysis-job")).to_be_visible()
     expect(step).to_be_disabled()
     source_row = page.locator("#curation-source li").filter(has_text="樣本資料")
-    expect(source_row).to_contain_text("找不到本次分析的樣本資訊")
+    expect(source_row).to_contain_text("未找到；有效值比例篩選無法使用")
     expect(source_row.locator("#curation-sample_metadata")).to_be_visible()
     curation = page.locator("#result-curation").inner_text()
-    assert curation.count("找不到本次分析的樣本資訊") == 1
+    assert curation.count("有效值比例篩選無法使用") == 1
     samples = tmp_path / "samples.tsv"
     write_tsv(samples, sample_rows(), SAMPLE_METADATA_COLUMNS)
     field = source_row.locator("#curation-sample_metadata")
@@ -5377,3 +5593,92 @@ def test_startup_controls_wait_for_initial_data(workbench, initial_request):
     with page.expect_response("**/api/preferences"):
         page.locator("#theme-toggle").click()
     expect(page.locator("html")).to_have_attribute("data-theme", "dark")
+
+
+def test_a_saved_raw_folder_lists_its_samples_on_open_without_a_job(
+    workbench, tmp_path, monkeypatch
+):
+    page = workbench
+    install_fake_raw_headers(monkeypatch)
+    _placeholder_batch(tmp_path / "raw", ("Tumor_1", "QC_1"))
+    started, header_reads = [], []
+    page.on(
+        "request",
+        lambda request: (
+            started.append(request.post_data_json)
+            if request.url.endswith("/api/analysis/start")
+            else header_reads.append(request.url)
+            if request.url.endswith("/api/samples/read")
+            else None
+        ),
+    )
+    page.reload()
+    expect(page.locator("#t-role-summary")).to_have_text("Sample 1 · QC 1")
+    _view(page, "untargeted")
+    expect(page.locator("#role-summary")).to_contain_text("Sample 1 · QC 1")
+
+    def orders():
+        return page.evaluate(
+            """async () => {
+            const {sampleMetadata} = await import('/assets/analysis_samples.js');
+            return ['targeted', 'untargeted'].map(page =>
+                sampleMetadata.forPage(page).rows.map(row => row.injection_order));
+        }"""
+        )
+
+    deadline = time.monotonic() + 10
+    while orders() != [[1, 2], [1, 2]] and time.monotonic() < deadline:
+        page.wait_for_timeout(100)
+    assert orders() == [[1, 2], [1, 2]]
+    assert started == []
+    assert len(header_reads) == 1
+
+
+def test_an_edit_during_the_background_header_read_is_kept_and_read_again(
+    workbench, config_dir, tmp_path, monkeypatch
+):
+    from xic_workbench.samples import save_batch_samples
+
+    page = workbench
+    install_fake_raw_headers(monkeypatch)
+    batch = tmp_path / "raw"
+    _placeholder_batch(batch, ("Tumor_1", "QC_1"))
+    save_batch_samples(
+        config_dir,
+        batch,
+        [
+            asdict(SampleMetadata("Tumor_1", "Tumor_1", sample_role="sample")),
+            asdict(SampleMetadata("QC_1", "QC_1", sample_role="qc")),
+        ],
+    )
+    held = []
+    page.route("**/api/samples/read", lambda route: held.append(route))
+    page.reload()
+    expect(page.locator("#t-role-summary")).to_have_text("Sample 1 · QC 1")
+    deadline = time.monotonic() + 10
+    while not held and time.monotonic() < deadline:
+        page.wait_for_timeout(50)
+    assert len(held) == 1
+    with page.expect_response(lambda r: r.url.endswith("/api/samples/save")):
+        page.evaluate(
+            """async () => {
+            const {sampleMetadata} = await import('/assets/analysis_samples.js');
+            sampleMetadata.edit('targeted', ['Tumor_1'], {group: 'Tumor'});
+        }"""
+        )
+    held.pop().continue_()
+    page.unroute("**/api/samples/read")
+
+    def rows():
+        return page.evaluate(
+            """async () => {
+            const {sampleMetadata} = await import('/assets/analysis_samples.js');
+            return sampleMetadata.forPage('targeted').rows.map(
+                row => [row.raw_stem, row.group, row.injection_order]);
+        }"""
+        )
+
+    deadline = time.monotonic() + 10
+    while rows() != [["Tumor_1", "Tumor", 1], ["QC_1", "", 2]]:
+        assert time.monotonic() < deadline, rows()
+        page.wait_for_timeout(100)

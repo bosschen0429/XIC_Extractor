@@ -182,6 +182,13 @@ export function pathField(
   return input;
 }
 
+export function shareRawDir(id, value) {
+  const other = $(id);
+  if (!other || other.value === value) return;
+  other.value = value;
+  other.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
 export function focusField(id) {
   const node = $(id);
   if (!node) return;

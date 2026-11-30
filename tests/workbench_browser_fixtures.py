@@ -25,14 +25,7 @@ def config_dir(tmp_path):
     config = tmp_path / "config"
     config.mkdir()
     (tmp_path / "raw").mkdir()
-    (tmp_path / "untargeted-raw").mkdir()
-    write_untargeted_config(
-        {
-            "raw_dir": str(tmp_path / "untargeted-raw"),
-            "output_dir": str(tmp_path / "output"),
-        },
-        config_dir=config,
-    )
+    write_untargeted_config({"output_dir": str(tmp_path / "output")}, config_dir=config)
     write_settings(
         {
             **CANONICAL_SETTINGS_DEFAULTS,

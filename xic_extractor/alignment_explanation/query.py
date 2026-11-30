@@ -17,6 +17,8 @@ from typing import Any, Literal
 from xic_extractor.alignment_explanation.storage import (
     open_readonly,
 )
+from xic_extractor.configuration.cid_nl_profile import DEFAULT_CID_NL_MASS_POLICY
+from xic_extractor.mass_accuracy import mz_tolerance_da
 
 ReviewScope = Literal[
     "all", "matrix", "unresolved", "archive", "curation_removed", "candidates"
@@ -37,7 +39,7 @@ _SCOPED = """scoped AS (
             THEN 'curation_removed' ELSE destination END AS destination
     FROM review_items)"""
 _PRIORITY = (
-    "unresolved_count DESC, numeric_count DESC, "
+    "numeric_count DESC, unresolved_count, "
     "kind = 'candidate', kind = 'group', abs(item)"
 )
 _IN_SAMPLES = "sample IN (SELECT value FROM json_each(:samples))"
@@ -78,21 +80,16 @@ class ReviewQuery:
         return json.dumps([self._samples[sid] for sid in scope if sid in self._samples])
 
     def overview(self, removed: Sequence[str] = ()) -> dict[str, Any]:
-        """Counts of the published rows by destination and of their values.
-
-        Samples follow injection order; those without one keep sample order.
-        """
-        parameters = {"removed": json.dumps(list(removed))}
-        rows = f"WITH {_SCOPED} "
+        """Counts of the published rows by destination and of their values."""
         matrix, unresolved, complete, archive, curation_removed = self._db.execute(
-            rows + "SELECT COUNT(*) FILTER (WHERE destination = 'matrix'),"
+            f"WITH {_SCOPED} SELECT COUNT(*) FILTER (WHERE destination = 'matrix'),"
             "COUNT(*) FILTER (WHERE destination = 'matrix' AND unresolved_count > 0),"
             "COUNT(*) FILTER (WHERE destination = 'matrix' "
             "AND numeric_count = (SELECT COUNT(*) FROM samples)),"
             "COUNT(*) FILTER (WHERE destination = 'archive'),"
             "COUNT(*) FILTER (WHERE destination = 'curation_removed') "
             "FROM scoped WHERE kind = 'row'",
-            parameters,
+            {"removed": json.dumps(list(removed))},
         ).fetchone()
         return {
             "kind": "untargeted",
@@ -101,18 +98,6 @@ class ReviewQuery:
             "complete_count": complete,
             "archive_count": archive,
             "curation_removed_count": curation_removed,
-            "samples": [
-                {"id": key, "label": stem, "numeric_count": numeric}
-                for key, stem, numeric in self._db.execute(
-                    rows + "SELECT s.sample_key, s.sample_stem, ("
-                    "SELECT COUNT(*) FROM cells c JOIN scoped r ON r.item = c.group_id "
-                    "WHERE c.sample = s.id AND c.variant = 'numeric' "
-                    "AND r.kind = 'row' AND r.destination = 'matrix') "
-                    "FROM samples s "
-                    "ORDER BY s.injection_order IS NULL, s.injection_order, s.id",
-                    parameters,
-                )
-            ],
         }
 
     def candidate_count(self) -> int:
@@ -195,7 +180,7 @@ class ReviewQuery:
         """One page of matching item handles, with the run, eligible and matched
         counts and how many filtered items record no RT.
 
-        A reviewed scope leads with unresolved, then well-covered rows; the whole
+        A reviewed scope leads with the rows most samples quantify; the whole
         report is listed by identity. Rows a curation removed leave the Matrix
         scope without changing the report.
         """
@@ -245,7 +230,10 @@ class ReviewQuery:
         removed: Sequence[str] = (),
         **criteria: Any,
     ) -> tuple[list[int], int, int, int, int, int, dict[int, float]]:
-        """Rank the first scoped witness, as display does, not the nearest one."""
+        """Rank the first scoped witness, as display does, not the nearest one.
+
+        Only rows within the precursor m/z tolerance of ``mz`` are listed.
+        """
         matched, parameters = self._matched(
             scope, review_scope=review_scope, removed=removed, **criteria
         )
@@ -259,15 +247,26 @@ class ReviewQuery:
             "ranked AS MATERIALIZED (SELECT item, abs(mz - :mz) AS distance, sort_key "
             "FROM first JOIN selected USING (item) WHERE mz > 0 AND mz < 9e999) "
             "SELECT total.matched, total.without_rt, "
-            "(SELECT COUNT(*) FROM ranked), page.item, page.distance FROM ("
+            "(SELECT COUNT(*) FROM ranked), "
+            "(SELECT COUNT(*) FROM ranked WHERE distance <= :within), "
+            "page.item, page.distance FROM ("
             "SELECT COUNT(*) FILTER (WHERE in_rt) AS matched, "
             "COUNT(*) FILTER (WHERE NOT has_rt) AS without_rt FROM matched) total "
             "LEFT JOIN (SELECT item, distance, sort_key FROM ranked "
+            "WHERE distance <= :within "
             "ORDER BY distance, sort_key, item LIMIT :limit OFFSET :offset) page ON 1 "
             "ORDER BY page.distance, page.sort_key, page.item",
-            {**parameters, "mz": mz, "limit": limit, "offset": offset},
+            {
+                **parameters,
+                "mz": mz,
+                "within": mz_tolerance_da(
+                    mz, DEFAULT_CID_NL_MASS_POLICY.precursor_mz_tolerance_ppm
+                ),
+                "limit": limit,
+                "offset": offset,
+            },
         ).fetchall()
-        population, without_rt, ranked_count, _, _ = rows[0]
+        population, without_rt, ranked_count, within_count, _, _ = rows[0]
         distances = {item: distance for *_, item, distance in rows if item is not None}
         filtered = (
             criteria.get("rt_min") is not None or criteria.get("rt_max") is not None
@@ -281,7 +280,7 @@ class ReviewQuery:
             list(distances),
             self._run_total(),
             self._eligible(parameters),
-            ranked_count,
+            within_count,
             without_rt if filtered else 0,
             population - ranked_count,
             distances,

@@ -24,6 +24,7 @@ import {
   pathFields,
   readListFile,
   requestPath,
+  shareRawDir,
 } from "./analysis_ui.js";
 
 let methodDraft = null;
@@ -652,7 +653,7 @@ function renderIstd(result) {
   const selection = result.selection;
   $("istd-summary").textContent =
     result.message ||
-    `${selection.targets.length} 個適用 ISTD；${selection.method_skipped.length} 個不適用此方法；略過 ${selection.skipped_count} 個一般目標。${selection.targets.length ? "" : "本次不使用 ISTD 參考。"}`;
+    `${$("u-targets_csv").value === state.config.targets_example ? "內建範例清單：" : ""}${selection.targets.length} 個適用 ISTD；${selection.method_skipped.length} 個不適用此方法；略過 ${selection.skipped_count} 個一般目標。${selection.targets.length ? "" : "本次不使用 ISTD 參考。"}`;
   const preview = $("istd-preview");
   preview.replaceChildren();
   if (!selection) return;
@@ -813,6 +814,7 @@ export function bindUntargeted() {
   $("untargeted-new").onclick = () => {
     $("u-raw_dir").value = "";
     sampleRawDir = "";
+    shareRawDir("t-data_dir", "");
     $("sequence-source").value = "";
     sampleMetadata.clear("untargeted");
     $("untargeted-result").hidden = true;
@@ -828,6 +830,7 @@ export function bindUntargeted() {
     updateUntargetedSettings({ sequence_source: "" });
     sampleMetadata.clear("untargeted");
     dirty("untargeted");
+    shareRawDir("t-data_dir", nextRawDir);
   });
   $("sequence-source").addEventListener("change", () => dirty("untargeted"));
 }

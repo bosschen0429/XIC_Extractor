@@ -64,6 +64,15 @@ function clearReview(id) {
 async function mountReview(id, view, mode, read = null) {
   const previous = reviewSlots.get(id);
   if (previous?.view === view && previous.handle) return true;
+  const host = $(id);
+  host.style.minHeight = host.offsetHeight ? `${host.offsetHeight}px` : "";
+  try {
+    return await replaceReview(id, view, mode, read);
+  } finally {
+    host.style.minHeight = "";
+  }
+}
+async function replaceReview(id, view, mode, read) {
   clearReview(id);
   const slot = {view, detail: state.detail, handle: null};
   reviewSlots.set(id, slot);
@@ -171,18 +180,51 @@ function syncQueryMode() {
   if (nearest) $("review-range-filters").open = true;
   validateNearestMz();
 }
+export const folderKey = (path) =>
+  (path || "").trim().replace(/[\\/]+/g, "/").replace(/\/$/, "").toLowerCase();
+const resultFolder = (page) => page?.source.replace(/[\\/][^\\/]+$/, "");
 function applyPublishedCuration() {
   const result = state.publishedCuration;
   if (!result || locked()) return;
   state.publishedCuration = null;
-  const key = (path) => (path || "").replace(/[\\/]+/g, "/").replace(/\/$/, "").toLowerCase();
-  if (!state.page || key(state.page.source.replace(/[\\/][^\\/]+$/, "")) !== key(result)) return;
-  if (state.page.curation && key($("source").value) === key(state.page.curation.path))
+  if (!state.page || folderKey(resultFolder(state.page)) !== folderKey(result)) return;
+  if (state.page.curation && folderKey($("source").value) === folderKey(state.page.curation.path))
     $("source").value = result;
   action(loadBatch, "正在套用新的整理結果…");
 }
+function applyCurationPreview() {
+  if (!state.curationPreviewed || locked() || $("targeted-overview").hidden ||
+      state.page?.overview?.kind !== "untargeted") return;
+  state.curationPreviewed = false;
+  action(async () => {
+    const page = await requestPage("/api/query", {
+      ...state.filters, review_scope: state.page.review_scope, offset: 0, limit: state.page.limit,
+    });
+    state.awaitingPreview = false;
+    renderPage(page);
+    showTargetedOverview();
+  });
+}
+function applyLostPreview() {
+  if (!state.previewLost || locked()) return;
+  state.previewLost = false;
+  state.awaitingPreview = false;
+  const overview = !$("targeted-overview").hidden;
+  const removed = state.page.review_scope === "curation_removed";
+  action(async () => {
+    const page = await requestPage("/api/query", {
+      ...(removed ? {} : state.filters), review_scope: removed ? "matrix" : state.page.review_scope,
+      offset: 0, limit: state.page.limit, without_curation_preview: true,
+    });
+    if (removed) state.filters = {review_scope: "matrix"};
+    renderPage(page);
+    if (overview) showTargetedOverview();
+  });
+}
 function controls() {
   applyPublishedCuration();
+  applyCurationPreview();
+  applyLostPreview();
   const busy = locked(), analysisBusy = Boolean(analysis?.snapshot.busy);
   document
     .querySelectorAll("[data-idle]")
@@ -260,6 +302,11 @@ function selectionEmpty(title, description) {
   $("selection-empty-title").textContent = title;
   $("selection-empty-description").textContent = description;
 }
+const scopeLabel = (page) => [scopeName(page) || "所有紀錄",
+  page.curation_causes?.find(cause => cause.key === page.curation_cause)?.label,
+].filter(Boolean).join(" · ");
+const scopeName = (page) => page.curation_preview && page.review_scope === "matrix"
+  ? "整理後 feature" : reviewScopes[page.review_scope];
 const reviewScopes = {matrix: "矩陣 feature", unresolved: "多峰留空的 feature", archive: "未採用的 feature", curation_removed: "整理時移除", candidates: "未分組候選"};
 function emptyResultGuidance() {
   const filters = state.filters, parts = [];
@@ -287,7 +334,7 @@ function syncPath() {
   else title.setAttribute("aria-current", "page");
   document.querySelector(".result-path-scope").hidden = !scoped;
   $("result-scope").textContent = !scoped ? ""
-    : page.source_kind !== "targeted_workbook" ? reviewScopes[page.review_scope] || "所有紀錄"
+    : page.source_kind !== "targeted_workbook" ? scopeLabel(page)
       : state.filters.attention_only ? "需先看" : state.filters.target_id || "全部目標";
 }
 export function showSourceForm(open) {
@@ -405,6 +452,8 @@ function renderTargetedOverview(summary) {
   lead.append(heading, metrics);
   host.append(lead);
   if (summary.count_unknown) host.append(node("p", `${count(summary.count_unknown)} 筆未記錄偵測判定，未推測為未偵測`, "overview-unknown"));
+  const others = Object.entries(summary.other_samples || {});
+  if (others.length) host.append(node("p", `未納入：${others.map(([group, n]) => `${group} ${count(n)}`).join("、")} 針`, "subtle"));
   const table = node("table", undefined, "overview-table overview-targets");
   const head = node("thead");
   const header = node("tr");
@@ -451,91 +500,36 @@ function renderTargetedOverview(summary) {
   quantities.append(values);
   host.append(quantities);
 }
-function coverageChart(summary) {
-  const figure = node("figure", undefined, "overview-coverage");
-  const caption = node("figcaption", "有定量值的 feature");
-  const plot = node("div", undefined, "coverage-plot");
-  const bars = node("div", undefined, "coverage-bars");
-  bars.setAttribute("role", "list");
-  bars.setAttribute("aria-label", "有定量值的 feature");
-  const tip = node("div", undefined, "coverage-tip");
-  tip.hidden = true;
-  tip.setAttribute("role", "tooltip");
-  tip.id = "coverage-tip";
-  const total = summary.matrix_count;
-  const show = (bar) => {
-    tip.replaceChildren(node("strong", bar.dataset.label), node("span", bar.dataset.value));
-    tip.hidden = false;
-    const left = bar.offsetLeft + bar.offsetWidth / 2 - tip.offsetWidth / 2;
-    tip.style.left = `${Math.max(0, Math.min(left, plot.clientWidth - tip.offsetWidth))}px`;
-    tip.style.top = `${bar.offsetTop - tip.offsetHeight - 6}px`;
-    bars.querySelectorAll(".is-active").forEach((other) => other.classList.remove("is-active"));
-    bar.classList.add("is-active");
-  };
-  const hide = () => {
-    tip.hidden = true;
-    bars.querySelectorAll(".is-active").forEach((bar) => bar.classList.remove("is-active"));
-  };
-  summary.samples.forEach((sample, index) => {
-    const bar = node("span", undefined, "coverage-bar");
-    const value = `${count(sample.numeric_count)} / ${count(total)}`;
-    bar.setAttribute("role", "listitem");
-    bar.setAttribute("aria-label", `${sample.label} ${value}`);
-    bar.setAttribute("aria-describedby", tip.id);
-    bar.tabIndex = index ? -1 : 0;
-    bar.dataset.label = sample.label;
-    bar.dataset.value = value;
-    bar.style.setProperty("--share", total ? sample.numeric_count / total : 0);
-    bars.append(bar);
-  });
-  bars.addEventListener("pointerover", (event) => {
-    const bar = event.target.closest(".coverage-bar");
-    if (bar) show(bar);
-  });
-  bars.addEventListener("pointerleave", () => {
-    if (!bars.contains(document.activeElement)) hide();
-  });
-  bars.addEventListener("focusin", (event) => show(event.target));
-  bars.addEventListener("focusout", (event) => {
-    if (!bars.contains(event.relatedTarget)) hide();
-  });
-  bars.addEventListener("keydown", (event) => {
-    const all = [...bars.children], at = all.indexOf(document.activeElement);
-    const next = {ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: all.length - 1}[event.key];
-    if (next === undefined || at < 0) return;
-    event.preventDefault();
-    const target = all[Math.max(0, Math.min(all.length - 1, next))];
-    all[at].tabIndex = -1;
-    target.tabIndex = 0;
-    target.focus();
-  });
-  const axis = node("span", count(total), "coverage-axis");
-  axis.setAttribute("aria-hidden", "true");
-  plot.append(axis, bars, tip);
-  figure.append(caption, plot);
-  return figure;
-}
-function renderUntargetedOverview(summary) {
+function renderUntargetedOverview(summary, causes = []) {
   const host = $("targeted-overview");
   host.replaceChildren();
-  const openScope = (label, scope, parent, className = "") => {
+  const openScope = (label, scope, parent, className = "", cause = "") => {
     const button = node("button", label, className); button.type = "button"; button.dataset.idle = "";
     button.addEventListener("click", () => action(async () => {
-      navigation.push(); $("query-form").reset(); await query(0, {review_scope: scope});
+      navigation.push(); $("query-form").reset();
+      await query(0, cause ? {review_scope: scope, curation_cause: cause} : {review_scope: scope});
     })); parent.append(button);
   };
   const lead = node("div", undefined, "overview-lead");
   const heading = node("div", undefined, "overview-heading");
-  heading.append(node("h2", `${count(summary.matrix_count)} 個 feature 進入矩陣`));
+  if (state.awaitingPreview) {
+    host.append(node("p", "正在計算整理預覽…", "subtle"));
+    return;
+  }
+  const preview = state.page?.curation_preview;
+  heading.append(node("h2", preview
+    ? `矩陣 ${count(summary.matrix_count + summary.curation_removed_count)} 個 feature，整理後剩 ${count(summary.matrix_count)} 個`
+    : `${count(summary.matrix_count)} 個 feature 進入矩陣`));
   const actions = node("div", undefined, "overview-actions");
-  openScope("瀏覽矩陣 feature", "matrix", actions, "primary");
+  openScope(preview ? "瀏覽整理後 feature" : "瀏覽矩陣 feature", "matrix", actions, "primary");
   heading.append(actions);
   const metrics = node("div", undefined, "overview-metrics");
-  const complete = node("div"); complete.append(node("strong", count(summary.complete_count)), node("span", "全部樣本都有值")); metrics.append(complete);
+  const share = (n) => `${count(n)} / ${count(summary.matrix_count)}`;
+  const complete = node("div"); complete.append(node("strong", share(summary.complete_count)), node("span", "全部樣本都有值")); metrics.append(complete);
   if (summary.unresolved_count) {
     const unresolved = node("button", undefined, "overview-metric-link"); unresolved.type = "button"; unresolved.dataset.idle = "";
     unresolved.title = "多峰無法判定，矩陣留空";
-    unresolved.append(node("strong", count(summary.unresolved_count)), node("span", "部分樣本多峰留空"));
+    unresolved.append(node("strong", share(summary.unresolved_count)), node("span", "部分樣本多峰留空"));
     unresolved.addEventListener("click", () => action(async () => {
       navigation.push(); $("query-form").reset(); await query(0, {review_scope: "unresolved"});
     }));
@@ -543,16 +537,21 @@ function renderUntargetedOverview(summary) {
   }
   lead.append(heading, metrics);
   host.append(lead);
-  host.append(coverageChart(summary));
   const more = node("details", undefined, "overview-more"); more.append(node("summary", "未進入矩陣的紀錄"));
   const archived = node("div", undefined, "overview-actions");
   openScope(`${count(summary.archive_count)} 個未採用`, "archive", archived);
-  if (summary.curation_removed_count)
-    openScope(`${count(summary.curation_removed_count)} 個整理時移除`, "curation_removed", archived);
   openScope(`${count(summary.candidate_count)} 筆未分組候選`, "candidates", archived);
   more.append(archived);
+  if (summary.curation_removed_count) {
+    const removed = node("div", undefined, "overview-actions");
+    removed.append(node("span", `${count(summary.curation_removed_count)} 個整理時移除：`));
+    for (const cause of causes)
+      openScope(`${cause.label} ${count(cause.count)}`, "curation_removed", removed, "", cause.key);
+    more.append(removed);
+  }
   host.append(more);
 }
+const keptLabel = (kept) => `屬於 m/z ${fmt(kept.mz, 3)}`;
 function renderPage(page) {
   state.page = page;
   const targeted = page.source_kind === "targeted_workbook";
@@ -569,7 +568,7 @@ function renderPage(page) {
   }
   const noun = targeted ? "目標" : "項目";
   $("targeted-overview").hidden = true;
-  if (page.overview?.kind === "untargeted") renderUntargetedOverview(page.overview);
+  if (page.overview?.kind === "untargeted") renderUntargetedOverview(page.overview, page.curation_causes);
   else renderTargetedOverview(page.overview);
   $("targeted-filters").hidden = !targeted;
   $("review-range-filters").open = false;
@@ -607,13 +606,12 @@ function renderPage(page) {
   }
   $("batch-count").hidden = false;
   $("batch-count").textContent = page.overview?.kind === "untargeted"
-    ? `${count(page.samples.length)} 樣本 · ${count(page.overview.matrix_count)} 個 feature`
+    ? `${count(page.samples.length)} 樣本 · ${count(page.overview.matrix_count + (page.curation_preview ? page.overview.curation_removed_count : 0))} 個 feature`
     : `${count(page.samples.length)} 樣本 · ${count(page.run_total)} ${targeted ? "目標" : "項目"}`;
   const filtered = page.matched_count !== page.run_total;
   const untargetedScope = page.overview?.kind === "untargeted";
-  const scopeName = reviewScopes[page.review_scope];
   $("list-summary").replaceChildren(
-    node("strong", untargetedScope ? scopeName || "所有紀錄" : noun),
+    node("strong", untargetedScope ? scopeLabel(page) : noun),
     node("span", untargetedScope ? `${count(page.matched_count)} 筆`
       : filtered ? `${count(page.matched_count)} / ${count(page.run_total)}` : count(page.run_total)),
   );
@@ -653,7 +651,9 @@ function renderPage(page) {
       button.append(node("span", `Δ ${ppm(item.mz_distance, page.nearest_mz)} ppm`, "item-distance"));
     }
     button.append(bottom);
-    if (item.curation_reason) button.append(node("span", item.curation_reason, "item-reason"));
+    if (item.curation_reason) button.append(node("span",
+      [item.curation_reason, item.curation_kept && keptLabel(item.curation_kept)].filter(Boolean).join("，"),
+      "item-reason"));
     button.addEventListener("click", () =>
       action(() => selectItem(item), "正在準備檢閱內容…"),
     );
@@ -701,6 +701,10 @@ function restoreDetail(detail) {
   const targeted = state.page.source_kind === "targeted_workbook";
   (targeted ? $("recorded-review") : $("inline-curves")).after($("curve-settings"));
   $("item-kind").textContent = targeted ? "" : item.title;
+  const kept = state.page.items.find((listed) => listed.id === item.id)?.curation_kept;
+  $("item-kept").hidden = !kept;
+  $("item-kept").textContent = kept ? `${keptLabel(kept)} →` : "";
+  $("item-kept").dataset.featureId = kept?.id || "";
   $("item-title").textContent = targeted
     ? `${item.title} · m/z ${fmt(item.precursor_mz, 4)}`
     : `m/z ${fmt(item.precursor_mz, 4)} · RT ${fmt(item.rt_apex_min, 2)} min`;
@@ -760,8 +764,8 @@ async function showCurveView(view) {
   if (!targeted) {
     state.viewSamples = new Set(view.samples);
     $("download").href = `/reports/${view.id}.html?download=1`;
-    const labels = (view.unusable || []).join("、");
-    curveStatus(labels ? `${labels} 在本次擷取範圍沒有可用訊號` : "");
+    const unusable = (view.unusable || []).length;
+    curveStatus(unusable ? `${count(unusable)} 個樣本在本次擷取範圍沒有可用訊號` : "");
     return;
   }
   curveStatus(`${loadedLabel()} 的診斷曲線已載入`);
@@ -780,6 +784,8 @@ function curveMessage(message, retry = false, kind = retry ? "error" : "working"
   $("xic-review").hidden = true;
   $("xic-download").hidden = true;
   $("xic-retry").hidden = !retry;
+  $("xic-retry").textContent = "重試";
+  delete $("xic-retry").dataset.field;
 }
 function selectCurveSample(id) {
   state.samples = new Set([id]);
@@ -790,10 +796,14 @@ async function openBatch() {
   document.dispatchEvent(new CustomEvent("xic:result-opened", {detail: page}));
 }
 async function loadBatch() {
+  const previous = state.page?.source;
   const page = await requestPage("/api/open", { source: $("source").value });
   $("query-form").reset();
   state.filters = {};
   state.samples = new Set();
+  state.awaitingPreview = page.overview?.kind === "untargeted" && page.curatable &&
+    !page.curation && !page.curation_preview;
+  if (page.raw_dir && page.source !== previous) $("raw-dir").value = page.raw_dir;
   renderPage(page);
   showSourceForm(false);
   if (page.overview) showTargetedOverview();
@@ -804,7 +814,8 @@ function queryFields() {
   const nearest = nearestSearchMode();
   const filters = state.page?.source_kind === "targeted_workbook"
     ? { target_role: $("target-role").value, target_id: $("target-id").value.trim(), sample_id: $("target-sample").value, attention_only: $("target-attention").checked }
-    : { review_scope: state.page.review_scope };
+    : { review_scope: state.page.review_scope,
+      ...(state.filters.curation_cause ? { curation_cause: state.filters.curation_cause } : {}) };
   if (nearest) {
     if (!validateNearestMz()) throw new Error($("nearest-mz-error").textContent);
     if ($("nearest-mz").value.trim()) filters.nearest_mz = Number($("nearest-mz").value);
@@ -853,17 +864,29 @@ async function stepItem(step) {
   if (offset < 0 || offset >= page.matched_count) return;
   await query(offset, state.filters, step < 0 ? "last" : "first");
 }
+function askForSource(field, message) {
+  state.pendingCurves = state.detail;
+  $("curve-settings").open = true;
+  $("curve-source-status").textContent = message;
+  if ($("xic-dialog").open) {
+    state.curveOpener = $(field);
+    closeCurves();
+    return;
+  }
+  revealField($(field));
+}
+function revealField(input) {
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    input.scrollIntoView({ block: "center" });
+    input.focus({ preventScroll: true });
+  }));
+}
 async function startCurves() {
   const targeted = state.page.source_kind === "targeted_workbook";
   if ((targeted || needsRaw()) && !rawSourceSet()) {
-    $("curve-settings").open = true;
     const rawMissing = !$("raw-dir").value.trim();
-    const missing = $(rawMissing ? "raw-dir" : "dll-dir");
-    missing.scrollIntoView({ block: "center" });
-    setTimeout(() => missing.focus({ preventScroll: true }));
-    $("curve-source-status").textContent =
-      `看 XIC 需要${rawMissing ? " RAW 資料夾" : " RawFileReader DLL 資料夾"}。`;
-    state.pendingCurves = state.detail;
+    askForSource(rawMissing ? "raw-dir" : "dll-dir",
+      `看 XIC 需要${rawMissing ? " RAW 資料夾" : " RawFileReader DLL 資料夾"}。`);
     return;
   }
   state.pendingCurves = null;
@@ -923,6 +946,13 @@ function finishCurves(job, view) {
     if (view.key) state.curveCache.set(view.key, {...view});
     if (state.curveCache.size > 8) state.curveCache.delete(state.curveCache.keys().next().value);
     showCurveView(view);
+  } else if (job.fix === "raw_dir" && !$("xic-dialog").open) {
+    curveMessage(job.message, false, "error", job.detail);
+    askForSource("raw-dir", job.message);
+  } else if (job.fix === "raw_dir") {
+    curveMessage(job.message, true, "error", job.detail);
+    $("xic-retry").textContent = "改 RAW 資料夾";
+    $("xic-retry").dataset.field = "raw-dir";
   } else {
     curveMessage(job.message, true, job.status === "failed" ? "error" : "", job.detail);
   }
@@ -999,7 +1029,8 @@ $("xic-dialog").addEventListener("close", () => {
     if (state.page?.source_kind === "targeted_workbook" && state.curveView?.id)
       showCurveView(state.curveView);
   }
-  if (state.curveOpener?.isConnected) state.curveOpener.focus({preventScroll: true});
+  if (state.curveOpener?.matches("input")) revealField(state.curveOpener);
+  else if (state.curveOpener?.isConnected) state.curveOpener.focus({preventScroll: true});
 });
 $("xic-sample").addEventListener("change", () => action(() => selectCurveSample($("xic-sample").value)));
 for (const [id, step] of [["xic-previous", -1], ["xic-next", 1]]) {
@@ -1008,7 +1039,16 @@ for (const [id, step] of [["xic-previous", -1], ["xic-next", 1]]) {
     if (ids[index + step]) action(() => selectCurveSample(ids[index + step]));
   });
 }
-$("xic-retry").addEventListener("click", () => action(startCurves));
+$("xic-retry").addEventListener("click", () => {
+  const field = $("xic-retry").dataset.field;
+  if (field) askForSource(field, $("xic-status").textContent);
+  else action(startCurves);
+});
+$("item-kept").addEventListener("click", () => action(async () => {
+  navigation.push();
+  $("query-form").reset();
+  await query(0, {review_scope: "matrix", group_ids: [$("item-kept").dataset.featureId]});
+}));
 $("result-download").addEventListener("click", downloadResult);
 $("open-form").addEventListener("submit", (event) => {
   event.preventDefault();
@@ -1130,6 +1170,21 @@ export function openReview(source, reviewPaths) {
   }
   action(openBatch, "正在讀取分析結果…");
 }
+export function curationPreviewSettled(sourceDir) {
+  if (!state.page || folderKey(resultFolder(state.page)) !== folderKey(sourceDir)) return;
+  if (state.page.curation_preview) {
+    state.previewLost = true;
+    applyLostPreview();
+  } else if (state.awaitingPreview) {
+    state.awaitingPreview = false;
+    renderPage(state.page);
+    showTargetedOverview();
+  }
+}
+export function curationPreviewed() {
+  state.curationPreviewed = true;
+  applyCurationPreview();
+}
 export function curationPublished(result) {
   state.publishedCuration = result.source_dir;
   applyPublishedCuration();
@@ -1153,6 +1208,7 @@ export const ready = action(async () => {
   const review = await api("/api/review");
   if (review.page) {
     $("source").value = review.page.source;
+    if (review.page.raw_dir && !$("raw-dir").value) $("raw-dir").value = review.page.raw_dir;
     renderPage(review.page);
     showSourceForm(false);
     if (review.job) state.samples = new Set(review.job.sample_ids);

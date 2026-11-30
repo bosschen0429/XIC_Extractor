@@ -1220,3 +1220,37 @@ def test_ms2_trailer_headers_are_file_local_and_reused_across_windows() -> None:
         assert event.scan.precursor_metadata.monoisotopic_mz is None
         assert event.scan.precursor_metadata.charge is None
         assert event.scan.precursor_metadata.master_scan_number is None
+
+
+def test_two_threads_select_the_dotnet_runtime_once_and_never_together():
+    import threading
+    import time
+
+    from xic_extractor import raw_reader
+
+    selected, inside, most = [], [0], [0]
+
+    class Pythonnet:
+        @staticmethod
+        def get_runtime_info():
+            return selected[0] if selected else None
+
+        @staticmethod
+        def set_runtime(kind, **_kwargs):
+            inside[0] += 1
+            most[0] = max(most[0], inside[0])
+            time.sleep(0.1)
+            selected.append(kind)
+            inside[0] -= 1
+
+    threads = [
+        threading.Thread(
+            target=raw_reader.dotnet_runtime_errors, args=(lambda _name: Pythonnet,)
+        )
+        for _ in range(2)
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(5)
+    assert (most[0], selected) == (1, ["coreclr"])

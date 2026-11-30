@@ -18,6 +18,7 @@ from xic_extractor.output.targeted_overview import (
     rows_needing_look,
     summarize_targeted_results,
 )
+from xic_extractor.sample_metadata import recorded_sample_roles
 from xic_inspector.selection.canonical import CanonicalItem, build_canonical_ref
 from xic_inspector.selection.sampler import sample_cross_sample_sha256
 
@@ -150,6 +151,11 @@ class TargetedWorkbookSource:
                     "Counted Detection",
                 },
             )
+            sample_context = (
+                list(book["Sample Context"].values)
+                if "Sample Context" in book.sheetnames
+                else []
+            )
         finally:
             book.close()
         labels = [row["Label"] for row in self.targets]
@@ -187,6 +193,10 @@ class TargetedWorkbookSource:
             self.records,
             rows_needing_look(self.records, istd_targets),
             istd_targets=istd_targets,
+            roles=recorded_sample_roles(
+                sample_context,
+                list(dict.fromkeys(row["SampleName"] for row in self.records)),
+            ),
         )
         sample_groups: dict[str, str] = {}
         for row in self.records:
@@ -325,7 +335,7 @@ class TargetedWorkbookSource:
             istd_records = {
                 r["SampleName"]: {
                     key: istd.get(key)
-                    for key in ("Target", "RT", "Area", "Counted Detection")
+                    for key in ("Target", "Area", "Counted Detection")
                 }
                 for r in records
                 if pair and (istd := self._records_by_key.get((r["SampleName"], pair)))

@@ -18,7 +18,6 @@ CONFIG_DIR = ROOT / "config"
 CONFIG_NAME = "discovery_gui.json"
 DEFAULT_CONFIG: dict[str, Any] = {
     "preset": "dna_dr",
-    "raw_dir": "",
     "output_dir": "",
     "targets_csv": "",
     "sequence_source": "",

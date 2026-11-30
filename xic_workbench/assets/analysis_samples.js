@@ -146,6 +146,18 @@ export function renderRoleSummary(page) {
   $(sampleId(page, "role-summary")).textContent = set.rows.length
     ? roleSummary(page, set.rows)
     : "尚未讀取樣本";
+  const groups = set.rows.length ? set.overview?.groups || [] : [];
+  const line = $(sampleId(page, "group-summary"));
+  line.replaceChildren(
+    ...groups.map(({ group, count, color }) => {
+      const chip = el("span", `${group} ${count}`, "group-chip");
+      const swatch = el("span", undefined, "group-swatch");
+      swatch.style.background = color;
+      chip.prepend(swatch);
+      return chip;
+    }),
+  );
+  line.hidden = !groups.length;
   renderSequenceLine(page);
 }
 
@@ -219,6 +231,8 @@ function renderSelection() {
     : "先框選或搜尋";
   for (const node of $("sample-actions").querySelectorAll("button"))
     node.disabled = disabled;
+  $("sample-apply-group").disabled = disabled;
+  $("sample-group-by-name").disabled = !sampleMetadata.canEdit;
   $("sample-exclude").textContent =
     rows.length && rows.every((row) => row.excluded) ? "取消排除" : "排除";
   for (const tr of $("sample-rows").querySelectorAll("tr[data-stem]"))
@@ -239,14 +253,20 @@ function renderSamples() {
         el("td", row.raw_stem, "mono"),
         el("td", row.sample_name || row.raw_stem),
         el("td", roleLabels[row.sample_role] || row.sample_role),
+        el("td", row.group || ""),
       );
       return tr;
     }),
   );
+  $("sample-group-options").replaceChildren(
+    ...[...new Set(set.rows.map((row) => row.group).filter(Boolean))].map(
+      (group) => Object.assign(el("option"), { value: group }),
+    ),
+  );
   if (!set.rows.length) {
     const tr = el("tr", undefined, "sample-empty");
     const td = el("td", "選好 RAW 資料夾後列出樣本。");
-    td.colSpan = 3;
+    td.colSpan = 4;
     tr.append(td);
     $("sample-rows").append(tr);
   }
@@ -262,6 +282,43 @@ function apply(change) {
   if (!stems.length || !sampleMetadata.canEdit) return;
   clearSelection();
   act(() => sampleMetadata.edit(editing, stems, change));
+  renderSamples();
+}
+function groupByName() {
+  const names = [
+    ...new Set(
+      $("sample-group")
+        .value.split(/[,，、]/)
+        .map((name) => name.trim())
+        .filter(Boolean),
+    ),
+  ];
+  if (!names.length || !sampleMetadata.canEdit) return;
+  const assigned = new Map(names.map((name) => [name, []]));
+  const left = [];
+  for (const row of sampleMetadata.forPage(editing).rows) {
+    if (row.sample_role !== "sample") continue;
+    const text = `${row.raw_stem} ${row.sample_name || ""}`.toLowerCase();
+    const hits = names.filter((name) => text.includes(name.toLowerCase()));
+    if (hits.length === 1) assigned.get(hits[0]).push(row.raw_stem);
+    else left.push(row.raw_stem);
+  }
+  const grouped = [...assigned.values()].reduce((n, stems) => n + stems.length, 0);
+  $("sample-filter").value = "";
+  act(() =>
+    Promise.all(
+      [...assigned]
+        .filter(([, stems]) => stems.length)
+        .map(([group, stems]) => sampleMetadata.edit(editing, stems, { group })),
+    ),
+  );
+  selection.keys = new Set(left);
+  $("sample-group").value = "";
+  $("sample-group-status").textContent =
+    `${grouped} 個研究樣本已依名稱分組` +
+    (left.length
+      ? `；${left.length} 個對不到或同時符合多個組名，已選取，輸入組名後按「套用到選取」`
+      : "");
   renderSamples();
 }
 function toggleExclusion() {
@@ -293,6 +350,7 @@ export function bindSamples() {
         editing = page;
         clearSelection();
         $("sample-filter").value = "";
+        $("sample-group-status").textContent = "";
         renderSamples();
         $("sample-editor").showModal();
         await relistIfChanged(page);
@@ -314,6 +372,16 @@ export function bindSamples() {
     node.onclick = () => apply({ sample_role: role });
     $("sample-actions").append(node);
   }
+  $("sample-apply-group").onclick = () => {
+    $("sample-group-status").textContent = "";
+    apply({ group: $("sample-group").value.trim() });
+  };
+  $("sample-group-by-name").onclick = groupByName;
+  $("sample-group").addEventListener("keydown", (event) => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    (selection.keys.size ? $("sample-apply-group") : $("sample-group-by-name")).click();
+  });
   const exclude = el("button", "排除");
   exclude.type = "button";
   exclude.id = "sample-exclude";

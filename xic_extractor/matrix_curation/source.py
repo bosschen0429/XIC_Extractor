@@ -26,6 +26,25 @@ class CurationSource:
     processing_attempt_id: str | None = None
 
 
+def _run_metadata(source_dir: Path) -> dict[str, Any]:
+    try:
+        loaded = json.loads((source_dir / RUN_METADATA_NAME).read_text("utf-8"))
+    except OSError, ValueError:
+        return {}
+    return loaded if isinstance(loaded, dict) else {}
+
+
+def _recorded_raw_dir(run: dict[str, Any]) -> Path | None:
+    """The RAW folder an Alignment run recorded in its metadata."""
+    value = run.get("raw_dir")
+    return Path(value) if isinstance(value, str) and value.strip() else None
+
+
+def run_raw_dir(source_dir: Path) -> Path | None:
+    """The RAW folder of the Alignment run published in ``source_dir``."""
+    return _recorded_raw_dir(_run_metadata(source_dir))
+
+
 def locate_curation_source(source_dir: Path) -> CurationSource:
     """Find the published Matrix, its row identities and the run's RAW folder."""
     if not source_dir.is_dir():
@@ -33,21 +52,14 @@ def locate_curation_source(source_dir: Path) -> CurationSource:
     matrix = source_dir / MATRIX_NAME
     if not matrix.is_file():
         raise ValueError(f"資料夾中沒有 {MATRIX_NAME}：{source_dir}")
-    run: dict[str, Any] = {}
-    try:
-        loaded = json.loads((source_dir / RUN_METADATA_NAME).read_text("utf-8"))
-        run = loaded if isinstance(loaded, dict) else {}
-    except OSError, ValueError:
-        pass
-    value = run.get("raw_dir")
-    raw_dir = Path(value) if isinstance(value, str) and value.strip() else None
+    run = _run_metadata(source_dir)
     explanation = source_dir / EXPLANATION_ARTIFACT_NAME
     snapshot = run.get("known_istd_reference_target_snapshot")
     return CurationSource(
         source_dir=source_dir,
         matrix_path=matrix,
         identity_path=locate_matrix_identity(source_dir, run),
-        raw_dir=raw_dir,
+        raw_dir=_recorded_raw_dir(run),
         explanation_path=explanation if explanation.is_file() else None,
         target_snapshot=snapshot if isinstance(snapshot, str) else None,
         processing_attempt_id=run.get("processing_attempt_id"),

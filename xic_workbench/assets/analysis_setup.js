@@ -18,13 +18,15 @@ export function dirty(kind, value = true) {
   checklist(kind);
 }
 export const showingResult = () => document.body.dataset.mode === "result";
-export const reloadedOnResult = (() => {
+const savedMode = (() => {
   try {
-    return sessionStorage.getItem("xic-mode") === "result";
+    return sessionStorage.getItem("xic-mode");
   } catch {
-    return false;
+    return null;
   }
 })();
+export const reloadedOnResult = savedMode === "result";
+export const firstVisit = savedMode === null;
 export function showMode(mode) {
   document.body.dataset.mode = mode;
   try {

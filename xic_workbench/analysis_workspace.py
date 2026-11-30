@@ -10,9 +10,12 @@ import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from xic_workbench.json_transport import json_value
+
+if TYPE_CHECKING:
+    from xic_extractor.matrix_curation.export import CurationEvaluation
 
 
 def _file_revision(stat: os.stat_result) -> tuple[int, ...]:
@@ -68,7 +71,7 @@ class CurationOperations(Protocol):
 
     def preview_curation(
         self, config_dir: Path, values: dict[str, Any]
-    ) -> dict[str, Any]: ...
+    ) -> CurationEvaluation: ...
 
 
 def targeted_specificity_choices() -> dict[str, Any]:
@@ -150,6 +153,7 @@ class AnalysisWorkspace:
         from xic_extractor.configuration.settings import (
             resolve_settings,
         )
+        from xic_extractor.settings_schema import CANONICAL_SETTINGS_DEFAULTS
         from xic_workbench.config_io import (
             read_delta_mass,
             read_settings,
@@ -163,9 +167,8 @@ class AnalysisWorkspace:
         overrides = {}
         if self.defaults.get("dll_dir"):
             overrides["dll_dir"] = self.defaults["dll_dir"]
-        if self.defaults.get("raw_dir") and (
-            not raw.get("data_dir") or raw["data_dir"] == "C:/your/data/folder"
-        ):
+        unset = CANONICAL_SETTINGS_DEFAULTS["data_dir"]
+        if self.defaults.get("raw_dir") and raw.get("data_dir", unset) in {"", unset}:
             overrides["data_dir"] = self.defaults["raw_dir"]
         try:
             settings, _parsed, warnings = resolve_settings(raw, overrides)
@@ -189,8 +192,8 @@ class AnalysisWorkspace:
             warnings.append("RawFileReader：使用本機已安裝版本。")
         discovery = read_untargeted_config(config_dir=self.config_dir)
         discovery["dll_dir"] = settings.get("dll_dir", "")
-        if self.defaults.get("raw_dir") and not discovery.get("raw_dir"):
-            discovery["raw_dir"] = self.defaults["raw_dir"]
+        batch = settings.get("data_dir", "")
+        discovery["raw_dir"] = "" if batch == unset else batch
         from xic_extractor.analysis_set import ANALYZED_ROLES
 
         return {
@@ -408,11 +411,19 @@ class AnalysisWorkspace:
                 "thermo_reader": self.thermo_reader_status(str(target)),
             }
         if action == "untargeted/save":
-            from xic_workbench.config_io import write_dll_dir
+            from xic_extractor.settings_schema import CANONICAL_SETTINGS_DEFAULTS
+            from xic_workbench.config_io import write_application_settings
             from xic_workbench.untargeted_config import write_untargeted_config
 
+            shared = {}
             if "dll_dir" in values:
-                write_dll_dir(values["dll_dir"], config_dir=self.config_dir)
+                shared["dll_dir"] = values["dll_dir"]
+            if "raw_dir" in values:
+                shared["data_dir"] = (
+                    values["raw_dir"] or CANONICAL_SETTINGS_DEFAULTS["data_dir"]
+                )
+            if shared:
+                write_application_settings(shared, config_dir=self.config_dir)
             write_untargeted_config(values, config_dir=self.config_dir)
             return {"message": "批次與方法設定已儲存。"}
         if action == "method":

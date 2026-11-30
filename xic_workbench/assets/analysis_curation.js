@@ -1,7 +1,12 @@
 import { createCurationSession } from "./analysis_curation_session.js";
 import { showResult } from "./analysis_setup.js";
 import { analysis, state, updateConfig } from "./analysis_state.js";
-import { showBatchOverview } from "./workspace.js";
+import {
+  curationPreviewed,
+  curationPreviewSettled,
+  folderKey,
+  showBatchOverview,
+} from "./workspace.js";
 import {
   $,
   act,
@@ -28,8 +33,6 @@ export function loadCurationSource(sourceDir, samples) {
   $("curation-nucleosides").value = "";
   curation.load(sourceDir, samples);
 }
-const folderKey = (path) =>
-  (path || "").trim().replace(/[\\/]+/g, "/").replace(/\/$/, "").toLowerCase();
 export function showCurationResult() {
   const curated = analysis.snapshot.results.curation;
   $("curation-result").hidden =
@@ -50,10 +53,10 @@ export function prepareResult(page) {
   const panel = $("result-curation");
   const load = () => {
     const folder = page.source.replace(/[\\/][^\\/]+$/, "");
-    if (curation.snapshot.runSource !== folder) {
-      const run = analysis.snapshot.results.untargeted;
+    const run = analysis.snapshot.results.untargeted;
+    if (curation.snapshot.runSource !== folder)
       act(() => loadCurationSource(folder, run?.output_dir === folder ? run.samples : null));
-    }
+    else curation.setSources(curation.snapshot.sources, { refresh: true });
   };
   panel.hidden = page.overview?.kind !== "untargeted";
   panel.open = Boolean(page.curatable);
@@ -80,10 +83,10 @@ function renderSources(list, detection, error) {
   else if (detection) {
     const source = detection.sample_source;
     const samples = item(
-      source ? "ok" : "todo",
+      source ? "ok" : "info",
       "樣本資料",
       !source
-        ? "找不到本次分析的樣本資訊"
+        ? "未找到；有效值比例篩選無法使用"
         : {
             file: `選擇的檔案 ${pathTail(source.label)}`,
             run: `${source.label}（${detection.sample_count} 個樣本，${detection.study_sample_count} 個未排除研究樣本）`,
@@ -282,7 +285,13 @@ export function bindCuration() {
   ).placeholder = "留白使用方法預設";
   let displayedDetection;
   let displayedError;
+  let followedPreview;
   curation.subscribe((snapshot) => {
+    if (snapshot.preview?.review_follows && snapshot.preview !== followedPreview) {
+      followedPreview = snapshot.preview;
+      curationPreviewed();
+    } else if (snapshot.settled && !snapshot.preview?.review_follows)
+      curationPreviewSettled(snapshot.runSource);
     if (
       snapshot.detection !== displayedDetection ||
       snapshot.sourceError !== displayedError

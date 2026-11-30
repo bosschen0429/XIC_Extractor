@@ -86,12 +86,13 @@ def create_nearest_review_batch(tmp_path):
     matrix = tmp_path / "nearest-matrix.tsv"
     matrix.write_text("saved near-search fixture", encoding="utf-8")
     report = tmp_path / "nearest-review.sqlite"
-    rows = [(f"far-{i:02}", ((200.0 + i, 1.0),), False) for i in range(28)] + [
-        ("near-a", ((123.3980, None),), False),
-        ("near-b", ((123.4200, 5.0),), False),
-        ("near-c", ((123.4567, 10.0),), True),
+    rows = [(f"far-{i:02}", ((123.4006 + i * 2e-5, 1.0),), False) for i in range(28)]
+    rows += [
+        ("near-a", ((123.3998, None),), False),
+        ("near-b", ((123.4003, 5.0),), False),
+        ("near-c", ((123.4005, 10.0),), True),
         ("missing-mz", ((None, 1.0),), False),
-        ("multi-witness", ((350.0, 2.0), (123.4, 2.5)), False),
+        ("multi-witness", ((123.4012, 2.0), (123.4, 2.5)), False),
     ]
     samples = [{"sample_key": "S1", "sample_stem": "S1"}]
     with ExplanationReportWriter(report) as writer:

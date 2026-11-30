@@ -201,3 +201,42 @@ def test_summary_counts_analytes_and_names_only_istds_missing_somewhere():
     assert not sheet.merged_cells.ranges
     assert not sheet._charts
     assert not any(cell.hyperlink for row in sheet for cell in row)
+
+
+def test_summary_counts_study_samples_and_names_the_rest():
+    """Undetected Blanks are expected; they must not fill the first-look list."""
+    rows = [
+        {
+            "SampleName": sample,
+            "Group": group,
+            "Target": target,
+            "Counted Detection": "TRUE" if group == "Tumor" else "FALSE",
+            "依據": "NL 確認" if group == "Tumor" else "未見 NL",
+        }
+        for sample, group in [
+            ("S1", "Tumor"),
+            ("S2", "Tumor"),
+            ("S3", "Tumor"),
+            ("S4", "Tumor"),
+            ("S5", "Tumor"),
+            ("Blank_1", "Blank"),
+            ("Blank_2", "Blank"),
+        ]
+        for target in ("Analyte", "ISTD")
+    ]
+    overview = summarize_targeted_results(
+        rows, rows_needing_look(rows, {"ISTD"}), istd_targets={"ISTD"}
+    )
+    worklist = focus_worklist(overview, rows, [])
+    sheet = Workbook().active
+    build_overview_sheet(sheet, overview, worklist=worklist, provenance="v1")
+    assert sheet["A1"].value == "沒有需要先看的結果"
+    assert sheet["A2"].value == (
+        "5 個樣本 · 未納入：Blank 2 針 · 2 個目標 · ISTD 全部計入 · v1"
+    )
+    header = next(
+        row
+        for row in range(1, sheet.max_row + 1)
+        if sheet.cell(row, 1).value == "分析物"
+    )
+    assert sheet.cell(header + 1, 2).value == 5

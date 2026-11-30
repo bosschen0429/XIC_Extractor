@@ -15,6 +15,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from http.server import ThreadingHTTPServer
+from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -202,7 +203,7 @@ def test_nearest_review_query_exposes_owner_ranking_and_preserves_exact(tmp_path
             "near-c",
         ]
         assert [item["mz_distance"] for item in page["items"][:3]] == pytest.approx(
-            [0.002, 0.02, 0.0567]
+            [0.0002, 0.0003, 0.0005]
         )
         tail = workspace.query({"nearest_mz": 123.4, "offset": 25, "limit": 25})
         all_ids = [item["group_id"] for item in page["items"] + tail["items"]]
@@ -246,22 +247,6 @@ def test_review_overview_does_not_retain_decoded_cells_for_the_population(
     assert overview["complete_count"] == 1
     assert overview["unresolved_count"] == 1
     assert overview["archive_count"] == 1
-    assert [sample["numeric_count"] for sample in overview["samples"]] == [3] + [1] * 31
-
-
-def test_review_overview_lists_samples_in_injection_order(tmp_path):
-    from xic_extractor.alignment_explanation import reader as alignment_explanation
-    from xic_inspector.sources.untargeted_overview import review_overview
-
-    report, _ = create_review_batch(tmp_path, sample_count=4)
-    with sqlite3.connect(report) as db:
-        db.executemany(
-            "UPDATE samples SET injection_order=? WHERE sample_key=?",
-            [(2, "S1"), (1, "S3"), (None, "S2"), (None, "S4")],
-        )
-    summary = alignment_explanation.read_alignment_explanation(report)
-    overview = review_overview(report, summary)
-    assert [s["id"] for s in overview["samples"]] == ["S3", "S1", "S2", "S4"]
 
 
 def test_review_overview_separates_matrix_priority_and_internal_evidence(tmp_path):
@@ -278,16 +263,15 @@ def test_review_overview_separates_matrix_priority_and_internal_evidence(tmp_pat
             overview["archive_count"],
             overview["candidate_count"],
         ) == (3, 1, 1, 1, 1)
-        assert [s["numeric_count"] for s in overview["samples"]] == [3, 1]
         assert [i["group_id"] for i in page["items"]] == [
-            "z-priority",
             "a-complete",
             "b-missing",
+            "z-priority",
         ]
         page = workspace.query({"limit": 1, "offset": 1})
-        assert page["items"][0]["group_id"] == "a-complete"
+        assert page["items"][0]["group_id"] == "b-missing"
         for scope, expected in (
-            ("matrix", ["z-priority", "a-complete", "b-missing"]),
+            ("matrix", ["a-complete", "b-missing", "z-priority"]),
             ("unresolved", ["z-priority"]),
             ("archive", ["archive"]),
             ("candidates", ["orphan"]),
@@ -373,7 +357,6 @@ def test_review_follows_the_latest_curation_unless_one_is_opened(tmp_path):
             overview["complete_count"],
             overview["archive_count"],
             overview["curation_removed_count"],
-            [s["numeric_count"] for s in overview["samples"]],
         )
 
     def removed(workspace):
@@ -385,23 +368,103 @@ def test_review_follows_the_latest_curation_unless_one_is_opened(tmp_path):
         page = workspace.open(str(tmp_path))
         assert page["curation"]["name"] == newer.name
         assert page["result_artifact"]["path"] == str(newer / "analysis_matrix.tsv")
-        assert counts(page) == (2, 0, 1, 1, 1, [2, 1])
+        assert counts(page) == (2, 0, 1, 1, 1)
         assert [i["group_id"] for i in page["items"]] == ["a-complete", "b-missing"]
-        assert removed(workspace) == [("z-priority", "b-missing 的 13C 同位素")]
+        assert removed(workspace) == [("z-priority", "13C 同位素")]
 
         page = workspace.open(str(older))
         assert page["source"] == str(report)
         assert page["curation"]["name"] == older.name
-        assert counts(page) == (2, 1, 1, 1, 1, [2, 1])
-        assert [i["group_id"] for i in page["items"]] == ["z-priority", "a-complete"]
+        assert counts(page) == (2, 1, 1, 1, 1)
+        assert [i["group_id"] for i in page["items"]] == ["a-complete", "z-priority"]
         page = workspace.query({"review_scope": "matrix", "offset": 1, "limit": 1})
         assert page["curation"]["name"] == older.name
-        assert [i["group_id"] for i in page["items"]] == ["a-complete"]
+        assert [i["group_id"] for i in page["items"]] == ["z-priority"]
         assert removed(workspace) == [("b-missing", "有效值比例 1/2，低於門檻 0.75")]
         page = workspace.query({"review_scope": "matrix"})
-        detail = workspace.detail(page["items"][0]["id"])
+        detail = workspace.detail(page["items"][1]["id"])
         assert detail["item"]["group_id"] == "z-priority"
         assert detail["item"]["saved_curve_sample_ids"] == ["S1"]
+    finally:
+        workspace.close()
+
+
+def test_review_follows_the_preview_of_an_unpublished_curation(tmp_path):
+    """Before export, the list is the Matrix the preview keeps; each removal
+    cause opens only its rows."""
+    from xic_extractor.matrix_curation.export import CurationEvaluation
+    from xic_extractor.matrix_curation.steps import StepTable
+
+    report, _ = create_review_batch(tmp_path)
+    decisions = [
+        {"feature_id": "a-complete", "decision": "keep"},
+        {
+            "feature_id": "b-missing",
+            "same_compound_representative_feature_id": "a-complete",
+            "same_compound_relation": "13C_M+1",
+            "decision": "drop",
+            "decision_reason": "dropped_by:same_compound",
+        },
+        {
+            "feature_id": "z-priority",
+            "same_compound_representative_feature_id": "a-complete",
+            "same_compound_relation": "[M+K]+",
+            "decision": "drop",
+            "decision_reason": "dropped_by:same_compound",
+        },
+    ]
+
+    class Preview:
+        def preview_curation(self, config_dir, values):
+            return CurationEvaluation(
+                {
+                    "feature_decisions.tsv": StepTable(
+                        (),
+                        tuple(
+                            {
+                                "same_compound_reason": "",
+                                "same_compound_via_feature_ids": "",
+                                "decision_reason": "kept_by_all_steps",
+                            }
+                            | row
+                            for row in decisions
+                        ),
+                    )
+                },
+                {
+                    "steps": [{"key": "same_compound", "parameters": {}}],
+                    "inputs": {"source_dir": str(Path(values["source_dir"]).resolve())},
+                },
+                {"kept": 1},
+            )
+
+    workspace = review_workspace(config_dir=tmp_path / "config")
+    workspace.analysis.curation = Preview()
+    try:
+        assert workspace.open(str(report))["overview"]["matrix_count"] == 3
+        assert workspace.preview_curation({"source_dir": str(report.parent)}) == {
+            "kept": 1,
+            "review_follows": True,
+        }
+        page = workspace.query({"review_scope": "matrix"})
+        assert page["curation_preview"]
+        assert page["overview"]["matrix_count"] == 1
+        assert [i["group_id"] for i in page["items"]] == ["a-complete"]
+        page = workspace.query(
+            {"review_scope": "curation_removed", "curation_cause": "isotope"}
+        )
+        assert [(i["group_id"], i["curation_reason"]) for i in page["items"]] == [
+            ("b-missing", "13C 同位素")
+        ]
+        assert page["overview"]["curation_removed_count"] == 2
+        assert [(c["key"], c["count"]) for c in page["curation_causes"]] == [
+            ("isotope", 1),
+            ("cation_adduct", 1),
+        ]
+        with pytest.raises(ValueError, match="沒有這個移除原因"):
+            workspace.query(
+                {"review_scope": "curation_removed", "curation_cause": "multimer"}
+            )
     finally:
         workspace.close()
 

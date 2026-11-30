@@ -240,25 +240,49 @@ def test_targeted_http_loads_saved_values_and_diagnostic_pair_without_writes(
     assert workbook.read_bytes() == before
 
 
-def test_targeted_curve_rejects_ambiguous_raw_before_acquisition(tmp_path, monkeypatch):
-    from xic_extractor.alignment_explanation.errors import ExplanationError
+@pytest.mark.parametrize("copies", ["same_injection", "distinct", "unreadable"])
+def test_targeted_curve_reads_the_copy_analysis_read(tmp_path, monkeypatch, copies):
+    import os
 
-    raw_dir = tmp_path / "raw"
-    reads = install_targeted_raws(
-        monkeypatch, raw_dir, {"Sample A": 100, "Sample B": 300}
-    )
-    batch = raw_dir / "other-batch"
-    batch.mkdir()
-    (batch / "Sample A.RAW").write_bytes(b"different injection with the same stem")
-    from xic_extractor.acquisition.review_xics import acquire_review_xics
+    from tests.raw_header_fakes import install_fake_raw_headers
+    from xic_extractor.acquisition import review_xics
+    from xic_extractor.alignment_explanation.errors import ExplanationError
     from xic_extractor.configuration.mass_recalibration import MassRecalibration
     from xic_extractor.configuration.signal_processing_profile import (
         DEFAULT_SIGNAL_PROCESSING_PROFILE,
     )
 
-    with pytest.raises(ExplanationError, match="Sample A.*多個 RAW"):
-        tuple(
-            acquire_review_xics(
+    raw_dir = tmp_path / "raw"
+    reads = install_targeted_raws(
+        monkeypatch, raw_dir, {"Sample A": 100, "Sample B": 300}
+    )
+    install_fake_raw_headers(monkeypatch)
+    if copies == "unreadable":
+        from xic_extractor.raw_reader import RawReaderError
+
+        def unreadable(path, _dll_dir):
+            raise RawReaderError(f"cannot open {path.name}")
+
+        monkeypatch.setattr("xic_extractor.raw_sequence._analysis_header", unreadable)
+    original = raw_dir / "Sample A.raw"
+    copy = raw_dir / "other-batch" / "Sample A.RAW"
+    copy.parent.mkdir()
+    copy.write_bytes(original.read_bytes())
+    stamp = original.stat().st_mtime
+    os.utime(copy, (stamp, stamp if copies == "same_injection" else stamp + 600))
+    opened = []
+    fake = review_xics.open_raw
+    monkeypatch.setattr(
+        review_xics,
+        "open_raw",
+        lambda path, dll_dir, **kwargs: (
+            opened.append(path.resolve()) or fake(path, dll_dir, **kwargs)
+        ),
+    )
+
+    def acquire():
+        return tuple(
+            review_xics.acquire_review_xics(
                 raw_dir=raw_dir,
                 dll_dir=tmp_path,
                 sample_ids=("Sample B", "Sample A"),
@@ -268,7 +292,20 @@ def test_targeted_curve_rejects_ambiguous_raw_before_acquisition(tmp_path, monke
                 support_reference_rts={},
             )
         )
+
+    if copies == "same_injection":
+        assert {item.sample for item in acquire()} == {"Sample A", "Sample B"}
+        assert original.resolve() in opened and copy.resolve() not in opened
+        return
+    with pytest.raises(ExplanationError) as raised:
+        acquire()
     assert not reads
+    if copies == "distinct":
+        assert isinstance(raised.value, review_xics.RawFolderError)
+        assert re.search("Sample A.*不同的進樣", str(raised.value))
+    else:
+        assert not isinstance(raised.value, review_xics.RawFolderError)
+        assert "讀不到樣本 Sample A 的 RAW 檔頭" in str(raised.value)
 
 
 def test_nd_support_uses_saved_istd_rt_through_http(tmp_path, monkeypatch):
@@ -546,7 +583,6 @@ def test_review_filter_opens_the_rare_detection_not_the_shared_absence(tmp_path)
     }
     assert details["istd_records"]["S3"] == {
         "Target": "ISTD",
-        "RT": 9.2,
         "Area": 1002,
         "Counted Detection": "TRUE",
     }
@@ -706,7 +742,7 @@ def test_workspace_role_query_roundtrips_and_all_restores_legacy_targets(
     assert role_workbook.read_bytes() == before
 
 
-def test_group_colors_follow_names_not_order_or_case() -> None:
+def test_group_colors_follow_the_group_set_not_order_or_case() -> None:
     from xic_inspector.rendering.group_colors import PALETTE_SIZE, group_colors
 
     names = [f"Group {index}" for index in range(PALETTE_SIZE)]
@@ -715,9 +751,12 @@ def test_group_colors_follow_names_not_order_or_case() -> None:
 
     assert forward == backward
     assert len(set(forward.values())) == PALETTE_SIZE
-    alone = {name: group_colors([name])[name] for name in ("Tumor", "Normal")}
-    assert alone["Tumor"] != alone["Normal"]
-    assert group_colors(["Normal", "Tumor"]) == alone
+    named = {"Tumor": "var(--curve-3)", "Normal": "var(--curve-4)"}
+    named["Benign"] = "var(--curve-1)"
+    assert group_colors(["Tumor", "Normal", "Benign"]) == named
+    with_roles = group_colors(["Tumor", "Normal", "Benign", "Sample", "Blank"])
+    assert {group: with_roles[group] for group in named} == named
+    assert with_roles["Sample"] == with_roles["Blank"] == "var(--group-other)"
     assert (
         group_colors(["Tumor", "TUMOR "])["TUMOR"] == group_colors(["Tumor"])["Tumor"]
     )
@@ -744,3 +783,210 @@ def test_samples_carry_their_recorded_group_colour(workbook):
             "group_color": colors[""],
         }
     ]
+
+
+def test_first_look_counts_study_samples_and_names_the_rest(tmp_path):
+    """Undetected Blanks are expected; they must not make a target need a look."""
+    path = tmp_path / "roles.xlsx"
+    book = Workbook()
+    targets = book.active
+    targets.title = "Targets"
+    targets.append(["Label", "Role", "ISTD Pair", "m/z", "RT min", "RT max"])
+    targets.append(["Analyte", "Analyte", None, 258.1085, 8, 10])
+    results = book.create_sheet("XIC Results")
+    results.append(
+        ["SampleName", "Group", "Target", "RT", "Area", "PeakStart", "PeakEnd"]
+        + ["依據", "疑點", "Counted Detection"]
+    )
+    for sample in ("S1", "S2", "S3", "S4", "S5"):
+        results.append(
+            [sample, "Tumor", "Analyte", 9.1, 100, 9, 9.2, "NL 確認", None, "TRUE"]
+        )
+    for sample in ("Blank_1", "Blank_2"):
+        results.append(
+            [sample, "Blank", "Analyte", "ND", "ND", None, None, "未見 NL", None]
+            + ["FALSE"]
+        )
+    metadata = book.create_sheet("Run Metadata")
+    metadata.append(["Key", "Value"])
+    metadata.append(["targeted_output_schema_version", "targeted_output"])
+    book.save(path)
+    book.close()
+
+    report = prepare_report(
+        path, SelectionRequest(strategy="query", target_ids=("Analyte",))
+    )
+    overview = report.payload["summary"]["overview"]
+    assert (overview["focus_count"], overview["sample_count"]) == (0, 5)
+    assert overview["other_samples"] == {"Blank": 2}
+    [item] = report.payload["items"]
+    assert item["details"]["focus"]["samples"] == []
+    assert len(item["details"]["records"]) == 7
+
+
+def _written_workbook(tmp_path, results, *, istd=(), samples=None, sequence=None):
+    """A workbook from the Targeted writer; `samples` is its sample metadata,
+    `sequence` another 上機資訊 file."""
+    from xic_extractor.configuration.execution_profile import ExecutionProfile
+    from xic_extractor.configuration.models import ExtractionConfig, Target
+    from xic_extractor.output.workbook_builder import write_workbook_from_rows
+    from xic_extractor.sample_metadata import SAMPLE_METADATA_COLUMNS
+    from xic_extractor.tabular_io import write_tsv
+
+    if samples is not None:
+        sequence = tmp_path / "samples.tsv"
+        write_tsv(
+            sequence,
+            [
+                {"schema_version": "sample_metadata", "sample_name": name}
+                | {"raw_stem": name, "sample_role": role, "group": group}
+                for name, role, group in samples
+            ],
+            SAMPLE_METADATA_COLUMNS,
+        )
+    labels = list(dict.fromkeys(target for _, _, target, _ in results))
+    config = ExtractionConfig(
+        data_dir=tmp_path / "raw",
+        dll_dir=tmp_path / "dll",
+        output_csv=tmp_path / "xic_results.csv",
+        diagnostics_csv=tmp_path / "xic_diagnostics.csv",
+        ms2_precursor_tol_da=0.5,
+        nl_min_intensity_ratio=0.01,
+        execution=ExecutionProfile(backend="thread"),
+        injection_order_source=sequence,
+    )
+    rows = [
+        {
+            "SampleName": sample,
+            "Group": group,
+            "Target": target,
+            "Role": "ISTD" if target in istd else "Analyte",
+            "ISTD Pair": "",
+            "RT": "9.0" if counted else "",
+            "Area": "100" if counted else "ND",
+            "Counted Detection": "TRUE" if counted else "FALSE",
+            "Product State": "detected_clean" if counted else "not_counted",
+            "依據": "NL 確認" if counted else "未見 NL",
+            "疑點": "",
+        }
+        for sample, group, target, counted in results
+    ]
+    path = tmp_path / "written.xlsx"
+    write_workbook_from_rows(
+        config,
+        [
+            Target(label, 258.1, 8, 10, 20, 116.0, 20, 50, label in istd, "")
+            for label in labels
+        ],
+        rows,
+        diagnostics=[],
+        output_path=path,
+    )
+    return path
+
+
+def _first_look(path):
+    book = load_workbook(path, read_only=True)
+    try:
+        excel = [row[0] for row in book["摘要"].iter_rows(max_row=2, values_only=True)]
+    finally:
+        book.close()
+    overview = prepare_report(
+        path, SelectionRequest(strategy="query", attention_only=True)
+    ).payload["summary"]["overview"]
+    return excel, overview
+
+
+def test_a_target_measured_only_in_blanks_stays_listed_with_no_study_result(tmp_path):
+    path = _written_workbook(
+        tmp_path,
+        [
+            ("Blank_1", "Blank", "Analyte", False),
+            ("Blank_2", "Blank", "Analyte", True),
+            ("S1", "Sample", "ISTD", True),
+            ("S2", "Sample", "ISTD", True),
+        ],
+        istd=("ISTD",),
+    )
+    (a1, a2), overview = _first_look(path)
+    assert a1 == "沒有需要先看的結果"
+    assert "未納入：Blank 2 針 · 2 個目標" in a2
+    analyte = {target["label"]: target for target in overview["targets"]}["Analyte"]
+    assert (analyte["total"], list(analyte["focus_samples"])) == (0, [])
+    assert overview["other_samples"] == {"Blank": 2}
+
+
+def test_a_batch_of_blanks_has_nothing_to_look_at_first(tmp_path):
+    path = _written_workbook(
+        tmp_path,
+        [(f"Blank_{i}", "Blank", "Analyte", i == 1) for i in range(1, 6)],
+    )
+    (a1, a2), overview = _first_look(path)
+    assert a1 == "沒有需要先看的結果"
+    assert a2.startswith("0 個樣本 · 未納入：Blank 5 針")
+    assert (overview["focus_count"], overview["other_samples"]) == (0, {"Blank": 5})
+
+
+def test_a_recorded_qc_role_is_not_a_study_sample_whatever_its_group(tmp_path):
+    studies = [(f"S{i}", "Tumor", "Analyte", True) for i in range(1, 5)]
+    path = _written_workbook(
+        tmp_path,
+        [*studies, ("QC1", "Pool", "Analyte", False)],
+        samples=[*((s, "sample", "Tumor") for s, *_ in studies), ("QC1", "qc", "Pool")],
+    )
+    (a1, a2), overview = _first_look(path)
+    assert a1 == "沒有需要先看的結果"
+    assert a2.startswith("4 個樣本 · 未納入：QC 1 針")
+    assert (overview["focus_count"], overview["other_samples"]) == (0, {"QC": 1})
+
+
+def test_a_targeted_result_opens_on_its_raw_folder_and_its_sample_info_groups(
+    tmp_path,
+):
+    from dataclasses import asdict
+
+    from xic_extractor.sample_metadata import SampleMetadata
+    from xic_workbench.samples import save_batch_samples
+
+    path = _written_workbook(
+        tmp_path,
+        [("S1", "", "Analyte", True), ("S2", "", "Analyte", False)],
+    )
+    config = tmp_path / "config"
+    save_batch_samples(
+        config,
+        tmp_path / "raw",
+        [
+            asdict(SampleMetadata("S1", "S1", sample_role="sample", group="Tumor")),
+            asdict(SampleMetadata("S2", "S2", sample_role="sample", group="Normal")),
+        ],
+    )
+    with workbench_client(review_workspace(config_dir=config)) as request:
+        _, page, _ = request("/api/open", {"source": str(path)})
+    assert page["raw_dir"] == str(tmp_path / "raw")
+    assert {s["id"]: s["group"] for s in page["all_samples"]} == {
+        "S1": "Tumor",
+        "S2": "Normal",
+    }
+
+
+def test_a_word_sequence_document_is_kept_in_the_workbook(tmp_path):
+    from tests.sample_metadata_sequence_parsing_fixtures import _create_synthetic_docx
+
+    document = tmp_path / "sequence.docx"
+    _create_synthetic_docx(document)
+    path = _written_workbook(
+        tmp_path,
+        [("S1", "", "Analyte", True), ("S2", "", "Analyte", False)],
+        sequence=document,
+    )
+    book = load_workbook(path, read_only=True)
+    rows = list(book["Sample Context"].values)
+    book.close()
+    assert rows[0] == (
+        "injection_order",
+        "sample_name",
+        "description",
+        "instrument_method",
+    )
+    assert len(rows) > 1

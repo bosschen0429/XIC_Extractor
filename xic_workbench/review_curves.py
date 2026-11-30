@@ -13,7 +13,10 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-from xic_extractor.acquisition.review_xics import ReviewAcquisitionCancelled
+from xic_extractor.acquisition.review_xics import (
+    ReviewAcquisitionCancelled,
+    review_raw_paths,
+)
 from xic_extractor.alignment_explanation.errors import ExplanationError
 from xic_extractor.alignment_explanation.reader import (
     ReviewCurveLocation,
@@ -239,13 +242,12 @@ def _raw_traces(
     by_stem: dict[str, list[_RawRead]] = {}
     for read in reads:
         by_stem.setdefault(read.location.sample_stem, []).append(read)
+    raw_paths = review_raw_paths(raw_dir, dll_dir, by_stem)
     traces: list[CurveBundleTrace] = []
     unusable: set[str] = set()
     for completed, (stem, sample_reads) in enumerate(sorted(by_stem.items())):
         _check_cancel(is_cancelled)
-        raw_path = raw_dir / f"{stem}.raw"
-        if not raw_path.is_file():
-            raise ExplanationError(f"RAW 資料夾裡找不到 {stem}.raw")
+        raw_path = raw_paths[stem]
         saved = settings.mass_results.get(stem)
         with open_raw(
             raw_path,

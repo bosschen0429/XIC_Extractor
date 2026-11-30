@@ -8,8 +8,8 @@ from types import SimpleNamespace
 from tests.raw_header_fakes import install_raw_sample_headers
 from xic_extractor.sample_metadata import SampleMetadata, load_sample_metadata
 from xic_workbench.samples import (
+    folder_sample_groups,
     read_batch_samples,
-    review_sample_groups,
     sample_annotations_path,
     sample_overview,
     save_batch_samples,
@@ -53,46 +53,40 @@ def test_annotation_file_is_one_per_raw_folder(tmp_path) -> None:
     assert first.name.startswith("Batch_A-") and first.suffix == ".tsv"
 
 
-def test_review_groups_use_confirmed_roles_by_raw_stem_without_raw_reads(tmp_path):
+def test_folder_groups_are_the_explicit_group_else_the_role(tmp_path):
     config, raw_dir = tmp_path / "config", tmp_path / "raw"
-    source = [
-        {"sample_key": "canonical-study", "sample_stem": "Renamed_sample"},
-        {"sample_key": "canonical-qc", "sample_stem": "Pool"},
-        {"sample_key": "TumorBC12345_DNA"},
-        {"sample_key": "unavailable-sample"},
-    ]
-    assert review_sample_groups(config, raw_dir, source) == {}
-    save_batch_samples(
+    assert folder_sample_groups(config, raw_dir) == {}
+    saved = save_batch_samples(
         config,
         raw_dir,
         [
             asdict(
                 SampleMetadata(
-                    "unrelated display alias",
+                    "display alias",
                     "RENAMED_sample",
                     sample_role="sample",
                     group="Study",
                 )
             ),
             asdict(SampleMetadata("Pool", "Pool", sample_role="qc")),
+            asdict(SampleMetadata("Tumor_1", "Tumor_1", sample_role="sample")),
             asdict(
                 SampleMetadata(
-                    "TumorBC12345_DNA", "TumorBC12345_DNA", sample_role="sample"
-                )
-            ),
-            asdict(
-                SampleMetadata(
-                    "not in report", "extra", sample_role="other", group="Excluded"
+                    "Gone", "Gone", sample_role="sample", group="study", excluded=True
                 )
             ),
         ],
     )
-    assert review_sample_groups(config, raw_dir, source) == {
-        "canonical-study": "Sample",
-        "canonical-qc": "QC",
-        "TumorBC12345_DNA": "Sample",
+    assert folder_sample_groups(config, raw_dir) == {
+        "renamed_sample": "Study",
+        "pool": "QC",
+        "tumor_1": "Sample",
+        "gone": "Study",
     }
-    assert review_sample_groups(config, tmp_path / "different-raw-folder", source) == {}
+    assert [(g["group"], g["count"]) for g in saved["overview"]["groups"]] == [
+        ("Study", 1)
+    ]
+    assert folder_sample_groups(config, tmp_path / "different-raw-folder") == {}
 
 
 def test_sequence_preview_does_not_wait_for_raw_headers(tmp_path, monkeypatch):
@@ -201,10 +195,11 @@ def test_overview_lists_excluded_samples_with_their_reasons() -> None:
     )
 
     assert sample_overview(rows) == {
+        "groups": [],
         "excluded": [
             {"raw_stem": "g", "reason": "clogged"},
             {"raw_stem": "h", "reason": ""},
-        ]
+        ],
     }
 
 
@@ -271,3 +266,27 @@ def test_filename_preview_gives_every_raw_a_role_that_is_saved(tmp_path, monkeyp
     saved = load_sample_metadata(sample_annotations_path(config, raw_dir))
     assert {row.raw_stem: row.sample_role for row in saved} == roles
     assert saved[0].group == "Exposure"
+
+
+def test_filename_preview_counts_a_copy_in_another_folder_once(tmp_path, monkeypatch):
+    raw_dir = _raw_batch(tmp_path, monkeypatch, ("S1", "QC_1"))
+    (raw_dir / "copies").mkdir()
+    (raw_dir / "copies" / "S1.raw").write_bytes(b"")
+    result = read_batch_samples(
+        tmp_path / "config", raw_dir, dll_dir=None, read_headers=False
+    )
+    assert sorted(row["raw_stem"] for row in result["samples"]) == ["QC_1", "S1"]
+
+
+def test_header_read_without_a_dll_folder_lists_files_instead(tmp_path, monkeypatch):
+    from tests.workbench_http import workbench_client
+    from tests.workbench_review_fixtures import review_workspace
+
+    raw_dir = _raw_batch(tmp_path, monkeypatch, ("S1", "QC_1"))
+    with workbench_client(review_workspace(config_dir=tmp_path / "config")) as request:
+        status, result, _ = request(
+            "/api/samples/read", {"raw_dir": str(raw_dir), "dll_dir": ""}
+        )
+    assert status == 200
+    assert result["summary"]["unreadable_raw"] == []
+    assert result["summary"]["chronology_pending"] is True

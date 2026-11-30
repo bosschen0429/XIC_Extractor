@@ -6,14 +6,17 @@ import csv
 import hashlib
 import os
 import re
+from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Any
 
-from xic_extractor.analysis_set import AnalysisKind, discover_raw_files
+from xic_extractor.analysis_set import AnalysisKind, discover_raw_files, raws_by_name
 from xic_extractor.raw_sequence import read_analysis_set
 from xic_extractor.sample_groups import (
+    canonicalize_sample_groups,
+    resolve_sample_group,
     sample_group_key,
 )
 from xic_extractor.sample_metadata import (
@@ -26,14 +29,8 @@ from xic_extractor.sample_metadata import (
     load_sample_metadata,
     parse_sample_metadata,
 )
+from xic_inspector.rendering.group_colors import group_colors
 
-ROLE_LABELS = {
-    "sample": "Sample",
-    "qc": "QC",
-    "std": "STD",
-    "blank": "Blank",
-    "other": "Other",
-}
 _SAMPLE_FIELDS = tuple(SAMPLE_METADATA_COLUMNS[1:])
 ANNOTATIONS_DIR = "sample_metadata"
 
@@ -46,28 +43,18 @@ def sample_annotations_path(config_dir: Path, raw_dir: Path) -> Path:
     return Path(config_dir) / ANNOTATIONS_DIR / f"{name}-{digest.hexdigest()[:12]}.tsv"
 
 
-def review_sample_groups(
-    config_dir: Path, raw_dir: Path, source_samples: list[dict[str, Any]]
-) -> dict[str, str]:
-    """Label review curves by each sample's confirmed role, via RAW stems.
+def folder_sample_groups(config_dir: Path, raw_dir: Path) -> dict[str, str]:
+    """The group a folder's sample information gives each RAW stem.
 
-    This is display context, not a rewrite of historical analysis metadata.
-    Reading annotations needs neither RAW enumeration nor instrument headers.
+    Groups resolve as analysis resolves them: the explicit group, else the role.
     """
     path = sample_annotations_path(config_dir, raw_dir)
     if not path.is_file():
         return {}
-    roles = {
-        row.raw_stem.casefold(): ROLE_LABELS[row.sample_role]
+    return {
+        row.raw_stem.casefold(): resolve_sample_group(row)
         for row in load_sample_metadata(path)
-        if row.sample_role is not None
     }
-    labels = {}
-    for sample in source_samples:
-        stem = sample.get("sample_stem", sample["sample_key"])
-        if label := roles.get(stem.casefold()):
-            labels[sample["sample_key"]] = label
-    return labels
 
 
 def read_batch_samples(
@@ -136,7 +123,21 @@ def _write_confirmed(path: Path, metadata: Sequence[SampleMetadata]) -> None:
 
 def sample_overview(rows: Sequence[SampleMetadata]) -> dict[str, Any]:
     """Pre-run facts the setup checklist shows."""
+    groups = Counter(
+        canonicalize_sample_groups(
+            row.group
+            for row in rows
+            if not row.excluded and sample_group_key(row.group)
+        )
+    )
+    colors = group_colors(groups)
     return {
+        "groups": [
+            {"group": group, "count": count, "color": colors[group]}
+            for group, count in sorted(
+                groups.items(), key=lambda item: item[0].casefold()
+            )
+        ],
         "excluded": [
             {"raw_stem": row.raw_stem, "reason": row.exclusion_reason}
             for row in rows
@@ -202,7 +203,12 @@ def load_samples(
     else:
         if progress is not None:
             progress(0, 0, "列出 RAW 檔名（不開啟 RAW）")
-        paths = discover_raw_files(Path(raw_dir))
+        paths = tuple(
+            sorted(
+                min(copies, key=lambda path: (len(path.parts), str(path).casefold()))
+                for copies in raws_by_name(discover_raw_files(Path(raw_dir))).values()
+            )
+        )
         if should_cancel is not None and should_cancel():
             raise InterruptedError("樣本資訊讀取已停止。")
         if progress is not None:

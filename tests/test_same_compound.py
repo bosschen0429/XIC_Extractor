@@ -1350,6 +1350,8 @@ def test_frequency_table_needs_most_shared_direct_samples_to_coelute():
     ],
 )
 def test_a_removed_row_is_counted_under_the_relation_that_removed_it(relations, cause):
-    from xic_extractor.matrix_curation.same_compound import removal_cause
+    from xic_extractor.matrix_curation.published import ISOTOPE_NAMES, removal_cause
+    from xic_extractor.matrix_curation.same_compound import RELATIONS
 
     assert removal_cause(relations) == cause
+    assert set(ISOTOPE_NAMES) == {r.key for r in RELATIONS if r.kind == "isotope"}
