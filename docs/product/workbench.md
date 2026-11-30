@@ -2,7 +2,7 @@
 
 The local HTML Workbench is where users set up, run and review Targeted and
 Untargeted analyses; XIC Inspector supplies its read-only evidence selection
-and the shared review renderer, which also produces offline HTML reports. This
+and the shared review renderer. This
 page owns what review may and may not mean. The
 [Targeted guide](../user/targeted.md) and
 [Untargeted guide](../user/untargeted.md) own operation, `--help` owns command
@@ -67,7 +67,7 @@ arguments, and the code and its tests own layout, views and interactions.
   empty cell read from RAW has no apex and is centred on its read position.
   The overlay spans every recorded peak region; a curve without one does not
   widen it.
-- **Aligned time in offline reports replays the final frozen calibration**,
+- **Aligned time in review replays the final frozen calibration**,
   never the bootstrap fit, so display matches grouping; display alignment
   cannot repair grouping built without the intended ISTD input.
 - **Neighbouring-row outliers only circle.** The trajectory circles samples
@@ -80,8 +80,7 @@ arguments, and the code and its tests own layout, views and interactions.
 
 ## Desktop Constraints The Code Does Not State
 
-- Offline report tokens are substituted in one pass, or a value can become a
-  host placeholder. SVG references stay local to their mounted plot; a modal's
+- SVG references stay local to their mounted plot; a modal's
   tooltip belongs in the dialog's top layer, not the plot's stacking context.
 - The loopback server closes a connection with an unread or unsupported body
   rather than parse its tail as the next request, consumes a bounded body

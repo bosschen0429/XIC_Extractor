@@ -269,9 +269,8 @@ class AnalysisWorkspace:
         for kind, result in state["results"].items():
             version = self._result_versions.setdefault(kind, kind)
             paths = result.get("published_paths", [])
-            paths += [
-                result[key] for key in ("output", "manifest_path") if result.get(key)
-            ]
+            if result.get("manifest_path"):
+                paths.append(result["manifest_path"])
             result["artifacts"] = [
                 self.register_artifact(Path(path), version=version)
                 for path in paths

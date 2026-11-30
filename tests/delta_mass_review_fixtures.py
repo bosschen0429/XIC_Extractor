@@ -27,12 +27,11 @@ from xic_extractor.discovery.delta_mass_patterns import (
 from xic_extractor.discovery.delta_mass_publication import write_delta_mass_outputs
 from xic_extractor.discovery.store import DiscoverySample
 from xic_extractor.ms2_scan_models import Ms2PrecursorMetadata
-from xic_inspector.rendering.html_builder import build_report_html
 from xic_inspector.sources.delta_mass import DeltaMassReviewSource
 
 
-def mount_review_html(source: Path, output: Path, *, limit=30, strategy="sample"):
-    """Mount the production source adapter and renderer with a bounded UI fixture.
+def review_payload(source: Path, index: int = 0) -> dict:
+    """One candidate's review payload, shaped as Workbench mounts it.
 
     File order selects the fixture's items; API tests own query/sampling policy.
     Browser assertions protect the resulting DOM and SVG, not source dispatch.
@@ -43,14 +42,14 @@ def mount_review_html(source: Path, output: Path, *, limit=30, strategy="sample"
     samples = adapter.summary["samples"]
     items = adapter.load_items({s["sample_key"] for s in samples})
     rendered = adapter.load_render_items(
-        items[:limit], capability="retained_curves", check_cancel=lambda: None
+        [items[index]], capability="retained_curves", check_cancel=lambda: None
     )
-    payload = {
+    return {
         "summary": adapter.summary,
         "selection": {
-            "strategy": strategy,
-            "limit": limit,
-            "offset": 0,
+            "strategy": "query",
+            "limit": 1,
+            "offset": index,
             "review_scope": "all",
             "case_counts": {},
         },
@@ -59,19 +58,6 @@ def mount_review_html(source: Path, output: Path, *, limit=30, strategy="sample"
         ],
         "items": rendered,
     }
-    output.write_text(
-        build_report_html(
-            title="Inspector",
-            evidence_capability="retained_curves",
-            strategy=strategy,
-            run_total=len(items),
-            eligible_count=len(items),
-            selected_count=len(rendered),
-            source_db_name=source.name,
-            payload_data=payload,
-        ),
-        encoding="utf-8",
-    )
 
 
 def write_discovery(directory: Path) -> tuple[str, ...]:

@@ -1,4 +1,4 @@
-"""Query and attention strategy filters for XIC Inspector."""
+"""Query strategy filters for XIC Inspector."""
 
 from __future__ import annotations
 
@@ -148,16 +148,3 @@ def filter_by_query(
 
     selected = sorted_matched[offset : offset + limit]
     return selected, matched_count, missing_rt_count
-
-
-def filter_by_attention(
-    items: Sequence[CanonicalItem],
-    *,
-    limit: int = 30,
-) -> tuple[list[CanonicalItem], int]:
-    """Execute attention strategy: select items matching scoped attention predicate."""
-    matched = [it for it in items if it.is_attention or it.stratum == "attention"]
-    sorted_matched = sorted(matched, key=lambda it: it.sort_key)
-    matched_count = len(sorted_matched)
-    selected = sorted_matched[:limit]
-    return selected, matched_count

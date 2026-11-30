@@ -2,7 +2,6 @@ import {
   artifactDetails,
   renderResults,
   resultIds,
-  showArtifact,
 } from "./analysis_results.js";
 import {
   sampleMetadata,
@@ -51,7 +50,6 @@ const jobNames = {
   untargeted: "Untargeted 分析",
   samples: "讀取樣本資訊",
   curation: "整理矩陣",
-  inspector: "Inspector 匯出",
 };
 const jobPage = { targeted: "targeted", curation: "untargeted" };
 export const pageOf = (job) => job?.page || jobPage[job?.kind] || "untargeted";
@@ -190,11 +188,6 @@ function completeJob(snapshot, job) {
       curationPublished(snapshot.results.curation);
       if (!curationResultShown())
         done(`整理矩陣完成：${snapshot.results.curation.output_dir}`);
-    }
-    else if (job.kind === "inspector") {
-      done(`Inspector 匯出完成：${snapshot.results.inspector.output}`);
-      const artifact = snapshot.results.inspector.artifacts?.[0];
-      if (artifact) showArtifact(artifact);
     } else {
       if (job.kind === "targeted") dirtyTargeted(false);
       else dirty(job.kind, false);

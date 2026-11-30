@@ -21,7 +21,7 @@ expanding these tables.
 | `alignment_explanation/` | shared SQLite format, retention codecs, atomic publication and completed-evidence queries | scientific decisions, RAW acquisition, or Inspector presentation policy |
 | `exclusion_list/` | blank background ions, target-safe row selection and import CSVs for DDA exclusion lists | Untargeted discovery, the background library used by Discovery, or instrument method files |
 | `diagnostics/` | reusable diagnostics and method-specific projections of completed facts | published product artifacts, CLI parsing, production mutation, or domain recomputation |
-| `xic_inspector/` | read-only review API/CLI, source adapters, selection and offline HTML rendering | RAW acquisition, scientific recomputation, identity/Matrix decisions, or write authority |
+| `xic_inspector/` | read-only review API, source adapters, selection and the shared review renderer | RAW acquisition, scientific recomputation, identity/Matrix decisions, or write authority |
 | `xic_workbench/` and `scripts/` | HTML interaction, local transport, and thin orchestration | reusable domain behavior or scientific authority |
 | root facades | current public compatibility and thin orchestration | new implementation detail |
 
@@ -86,8 +86,7 @@ resources in `configuration/data/`.
   facts/settings and `acquisition.review_xics` for RAW lifetime, recalibration,
   full-trace preparation and near-ISTD signal diagnostics. Inspector's
   `targeted_curves` projects those observations into `CurveBundle`; Workbench
-  passes it directly to `prepare_curve_view`. Offline export is user-requested,
-  not an interactive curve-file handoff. Diagnostic reference RT remains the
+  passes it directly to `prepare_curve_view`. Diagnostic reference RT remains the
   saved ISTD RT, separate from the formal method's reference-RT adjustment.
 
 ## Evidence And Decisions

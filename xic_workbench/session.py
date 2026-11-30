@@ -1,6 +1,5 @@
 """The session surface consumed by the loopback HTTP transport."""
 
-from pathlib import Path
 from typing import Any, Protocol
 
 from xic_workbench.analysis_workspace import AnalysisWorkspace
@@ -21,8 +20,6 @@ class WorkbenchSession(Protocol):
 
     def view_payload(self, view_id: str) -> dict[str, Any]: ...
 
-    def report_path(self, view_id: str) -> Path: ...
-
     def open(self, source: Any) -> dict[str, Any]: ...
 
     def query(self, values: dict[str, Any]) -> dict[str, Any]: ...
@@ -34,8 +31,6 @@ class WorkbenchSession(Protocol):
     def preview_curation(self, values: dict[str, Any]) -> dict[str, Any]: ...
 
     def start_analysis(self, kind: str, values: dict[str, Any]) -> dict[str, Any]: ...
-
-    def evidence_summary(self, source: str) -> dict[str, Any]: ...
 
     def analysis_action(
         self, action: str, values: dict[str, Any]

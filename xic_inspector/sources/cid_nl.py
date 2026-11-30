@@ -367,7 +367,7 @@ class CidNlSource:
         review_scope = request.review_scope
         if request.strategy != "query":
             raise InspectorError(
-                2, "Alignment evidence is reviewed with the query strategy"
+                "Alignment evidence is reviewed with the query strategy"
             )
         with open_review_query(self.path, self.summary) as query:
             if review_scope != "all":

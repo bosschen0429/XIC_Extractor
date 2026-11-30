@@ -1,19 +1,20 @@
 """Candidate positions, RAW coordinates and MS2 scan identity in the real view."""
 
-import json
 import re
 from dataclasses import replace
+from importlib.resources import files
 
 import pytest
 from playwright.sync_api import expect
 
 from tests.browser_runtime import browser as browser
 from tests.delta_mass_review_fixtures import (
-    mount_review_html,
     review_fixture,
+    review_payload,
     write_nl_review,
     write_review,
 )
+from tests.xic_inspector_html_fixtures import INSPECTOR_JS
 from xic_extractor.diagnostics.delta_mass_review_data import (
     DeltaMassReview,
     ReviewNlPosition,
@@ -23,6 +24,20 @@ from xic_extractor.diagnostics.delta_mass_review_data import (
 
 pytestmark = pytest.mark.browser_e2e
 pytest_plugins = ("tests.browser_diagnostics",)
+
+
+def _mount(page, source, index=0):
+    """Mount one candidate in result mode, as Workbench shows a selected item."""
+    css = files("xic_inspector.rendering").joinpath("assets", "inspector.css")
+    page.set_content('<div id="host"></div>')
+    page.add_style_tag(content=css.read_text("utf-8"))
+    page.add_script_tag(content=INSPECTOR_JS)
+    page.evaluate(
+        "payload => XicInspector.mount("
+        "document.getElementById('host'), payload, {mode:'result'})",
+        review_payload(source, index),
+    )
+    return page.locator(".dm-review")
 
 
 @pytest.mark.parametrize(
@@ -45,29 +60,11 @@ def test_empty_nl_results_are_omitted_not_moved_into_details(
     )
     source = tmp_path / "summary.json"
     write_delta_mass_review(DeltaMassReview("saved", (candidate,)), source)
-    report = tmp_path / "summary.html"
-    mount_review_html(source, report)
     page = review_page
     page.set_viewport_size({"width": 792, "height": 884})
-    page.goto(report.as_uri())
-    expect(page.locator(".record-reason")).to_have_count(0)
+    root = _mount(page, source)
     expect(page.get_by_label("各位置 NL 判讀")).to_have_count(0)
-    expect(page.locator(".dm-review").get_by_text(full, exact=False)).to_have_count(0)
-    expect(page.locator(".scope-summary")).not_to_be_visible()
-    expect(page.locator(".header-actions > .badge")).to_have_count(0)
-    page.get_by_label("本頁搜尋").fill(full)
-    expect(page.locator(".record-button")).to_have_count(1)
-    expect(page.locator(".filter-chip")).to_have_count(0)
-
-
-def test_compact_candidate_count_still_discloses_a_sampled_report(
-    review_page, tmp_path
-):
-    source = write_nl_review(tmp_path)
-    output = tmp_path / "sampled.html"
-    mount_review_html(source, output, limit=1)
-    review_page.goto(output.as_uri())
-    expect(review_page.locator(".list-header")).to_contain_text("全批 2")
+    expect(root.get_by_text(full, exact=False)).to_have_count(0)
 
 
 @pytest.mark.parametrize(
@@ -95,10 +92,7 @@ def test_evidence_limitations_remain_visible_when_empty_results_are_silent(
     )
     source = tmp_path / "incomplete.json"
     write_delta_mass_review(DeltaMassReview("saved", (candidate,)), source)
-    output = tmp_path / "incomplete.html"
-    mount_review_html(source, output)
-    review_page.goto(output.as_uri())
-    expect(review_page.locator(".record-reason")).to_have_text(f"NL：{label}")
+    _mount(review_page, source)
     expect(review_page.get_by_label("各位置 NL 判讀")).to_contain_text(label)
     expect(review_page.locator(".dm-nl-support")).to_have_count(0)
 
@@ -106,14 +100,10 @@ def test_evidence_limitations_remain_visible_when_empty_results_are_silent(
 def test_nl_result_opens_exact_support_without_scan_search(review_page, tmp_path):
     page = review_page
     source = write_nl_review(tmp_path)
-    output = tmp_path / "nl.html"
-    mount_review_html(source, output)
-    page.goto(output.as_uri())
-    root = page.locator(".dm-review")
+    root = _mount(page, source)
     expect(root.get_by_label("Δm/z partner − M", exact=True)).to_have_text(
         "Δm/z partner − M：實測 3.000321 · 設定 3"
     )
-    expect(page.locator(".record-button").first).to_contain_text("M 有 test-NL 支持")
     expect(root.get_by_label("各位置 NL 判讀").locator("tbody tr")).to_have_count(1)
     expect(root.get_by_label("MS2 scan", exact=True)).not_to_be_visible()
     expect(root.get_by_label("顯示 RT 起點")).not_to_be_visible()
@@ -149,7 +139,7 @@ def test_nl_result_opens_exact_support_without_scan_search(review_page, tmp_path
     expect(root.locator(".dm-nl-measurement").last).to_contain_text("37.5%")
     expect(root.get_by_label("MS2 scan", exact=True)).to_have_count(0)
     expect(root.get_by_label("顯示 RT 起點")).to_have_count(0)
-    page.get_by_role("button", name=re.compile("^sample-b")).click()
+    root = _mount(page, source, 1)
     expect(root.locator("[data-spectrum-scan]")).to_have_count(0)
     expect(root.get_by_label("各位置 NL 判讀")).to_have_count(0)
     expect(root.get_by_role("button", name="下一筆支持")).not_to_be_visible()
@@ -157,39 +147,11 @@ def test_nl_result_opens_exact_support_without_scan_search(review_page, tmp_path
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
-def test_supported_candidate_leads_without_discarding_quiet_candidates(
-    review_page, tmp_path
-):
-    source = write_nl_review(tmp_path)
-    payload = json.loads(source.read_text())
-    payload["candidates"][1]["sample_stem"] = "0-quiet"
-    payload["candidates"][1]["candidate_id"] = "0-quiet|200"
-    payload["candidates"][1]["raw_file"] = "0-quiet.raw"
-    source.write_text(json.dumps(payload), encoding="utf-8")
-    output = tmp_path / "ranked.html"
-    mount_review_html(source, output)
-    page = review_page
-    page.goto(output.as_uri())
-    expect(page.locator(".record-button")).to_have_count(2)
-    expect(page.locator(".record-button").first).to_contain_text("sample-a")
-    expect(page.locator(".record-button").last.locator(".record-reason")).to_have_count(
-        0
-    )
-    page.get_by_role("button", name="M · test-NL：有 NL 支持（2）", exact=True).click()
-    expect(page.locator("[data-spectrum-scan]")).to_have_attribute(
-        "data-spectrum-scan", "11"
-    )
-
-
 def _open(page, tmp_path):
-    source = write_review(tmp_path)
-    output = tmp_path / "review.html"
-    mount_review_html(source, output, strategy="query")
-    page.goto(output.as_uri())
-    return page.locator(".dm-review")
+    return _mount(page, write_review(tmp_path))
 
 
-def test_pt_envelope_orders_review_without_reclassifying_candidates(
+def test_pt_envelope_is_compared_without_reclassifying_candidates(
     review_page, tmp_path
 ):
     from xic_extractor.evidence.pt_envelope import PtEnvelopeComparison
@@ -232,12 +194,8 @@ def test_pt_envelope_orders_review_without_reclassifying_candidates(
     )
     source = tmp_path / "pt-review.json"
     write_delta_mass_review(review, source)
-    output = tmp_path / "pt-review.html"
-    mount_review_html(source, output)
     page = review_page
-    page.goto(output.as_uri())
-    expect(page.locator(".record-button").first).to_contain_text("sample-b")
-    expect(page.locator(".record-button").last).to_contain_text("no-envelope")
+    _mount(page, source, 1)
     expect(page.get_by_label("Pt 包絡比較")).to_contain_text("Pt+C+S")
     expect(page.get_by_label("Pt 包絡比較")).to_contain_text("不改原候選判定")
     expect(page.get_by_label("Pt 包絡比較")).to_contain_text("同步 10 scans")
@@ -248,9 +206,8 @@ def test_pt_envelope_orders_review_without_reclassifying_candidates(
     expect(
         envelope.get_by_role("row", name=re.compile(r"PLUS 1\s+110\s+110"))
     ).to_be_visible()
-    page.locator(".record-button").last.click()
+    _mount(page, source, 2)
     expect(page.get_by_label("Pt 包絡比較")).to_contain_text("四位置 scan 時間不一致")
-    expect(page.locator(".record-button")).to_have_count(3)
 
 
 @pytest.mark.parametrize(
@@ -286,10 +243,8 @@ def test_position_names_and_colors_distinguish_every_curve(
     source = tmp_path / "named.json"
     write_delta_mass_review(DeltaMassReview("saved", (candidate,)), source)
     original = source.read_bytes()
-    output = tmp_path / "named.html"
-    mount_review_html(source, output)
     page = review_page
-    page.goto(output.as_uri())
+    _mount(page, source)
     assert page.locator(".dm-legend > span").all_text_contents() == list(display)
     for theme in ("light", "dark"):
         page.evaluate("theme => document.documentElement.dataset.theme = theme", theme)
@@ -305,9 +260,7 @@ def test_position_names_and_colors_distinguish_every_curve(
     assert source.read_bytes() == original
 
 
-def test_offline_positions_share_a_scale_and_keep_original_scan_values(
-    review_page, tmp_path
-):
+def test_positions_share_a_scale_and_keep_original_scan_values(review_page, tmp_path):
     page = review_page
     requests = []
     page.on(
@@ -351,16 +304,11 @@ def test_offline_positions_share_a_scale_and_keep_original_scan_values(
 
 
 @pytest.mark.parametrize("with_nl", [False, True])
-def test_narrow_layout_and_sample_filter_keep_positions_together(
-    review_page, tmp_path, with_nl
-):
+def test_narrow_layout_keeps_positions_together(review_page, tmp_path, with_nl):
     page = review_page
     page.set_viewport_size({"width": 420, "height": 900})
     source = write_nl_review(tmp_path) if with_nl else write_review(tmp_path)
-    output = tmp_path / "layout.html"
-    mount_review_html(source, output)
-    page.goto(output.as_uri())
-    root = page.locator(".dm-review")
+    root = _mount(page, source)
     expect(
         root.get_by_role("heading", name="m/z 100 · 2 min", exact=True)
     ).to_be_visible()
@@ -371,13 +319,7 @@ def test_narrow_layout_and_sample_filter_keep_positions_together(
     assert (
         root.locator(".dm-xic svg").evaluate("svg => svg.viewBox.baseVal.height") == 260
     )
-    expect(page.locator(".scope-summary")).not_to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    page.get_by_role("textbox", name="本頁搜尋").fill("sample-b")
-    expect(page.locator(".record-button")).to_have_count(1)
-    expect(
-        root.get_by_role("heading", name="m/z 200 · 2 min", exact=True)
-    ).to_be_visible()
 
 
 def test_missing_xic_and_failed_ms2_remain_unavailable_not_negative(
@@ -396,11 +338,8 @@ def test_missing_xic_and_failed_ms2_remain_unavailable_not_negative(
     )
     source = tmp_path / "partial.json"
     write_delta_mass_review(DeltaMassReview("saved-discovery", (candidate,)), source)
-    output = tmp_path / "partial.html"
-    mount_review_html(source, output)
     page = review_page
-    page.goto(output.as_uri())
-    root = page.locator(".dm-review")
+    root = _mount(page, source)
     expect(root).to_contain_text("來源判定：rejected")
     expect(root).to_contain_text("沒有可用的 RAW XIC")
     expect(root).to_contain_text("third（無曲線）")

@@ -28,7 +28,6 @@ from xic_extractor.injection_timeline import InjectionSequence
 from xic_inspector.api import (
     InspectorError,
     SelectionRequest,
-    generate_report,
     prepare_report,
 )
 
@@ -98,17 +97,17 @@ def test_explanation_from_an_older_alignment_is_rejected_on_open(
 @pytest.mark.parametrize(
     "criteria,counts,witnesses",
     [
-        ({"mz_min": 500, "mz_max": 500, "rt_min": 2, "rt_max": 2}, (5, 5, 0, 2), ()),
+        ({"mz_min": 500, "mz_max": 500, "rt_min": 2, "rt_max": 2}, (5, 0), ()),
         (
             {"mz_min": 500, "mz_max": 500},
-            (5, 5, 4, 0),
+            (5, 4),
             ("C4@S2", "C3@S1", "C5@S1", "C1@S1 C2@S2"),
         ),
-        ({"sample_ids": ("absent",), "mz_min": 500}, (5, 0, 0, 0), ()),
-        ({"candidate_ids": ("C1",)}, (5, 5, 1, 0), ("C1@S1 C2@S2",)),
-        ({"group_ids": ("row-α",), "sample_ids": ("S2",)}, (5, 3, 1, 0), ("C2@S2",)),
-        ({"mz_min": 500, "offset": 1, "limit": 2}, (5, 5, 4, 0), ("C3@S1", "C5@S1")),
-        ({"rt_min": 99}, (5, 5, 0, 2), ()),
+        ({"sample_ids": ("absent",), "mz_min": 500}, (5, 0), ()),
+        ({"candidate_ids": ("C1",)}, (5, 1), ("C1@S1 C2@S2",)),
+        ({"group_ids": ("row-α",), "sample_ids": ("S2",)}, (5, 1), ("C2@S2",)),
+        ({"mz_min": 500, "offset": 1, "limit": 2}, (5, 4), ("C3@S1", "C5@S1")),
+        ({"rt_min": 99}, (5, 0), ()),
     ],
 )
 def test_review_selection_keeps_witness_scope_and_counts(
@@ -176,12 +175,7 @@ def test_review_selection_keeps_witness_scope_and_counts(
         )
     request = SelectionRequest(**{"strategy": "query", **criteria})
     result = prepare_report(report, request)
-    assert (
-        result.run_total,
-        result.eligible_count,
-        result.matched_count,
-        result.missing_rt_count,
-    ) == counts
+    assert (result.run_total, result.matched_count) == counts
     actual_witnesses = tuple(
         " ".join(f"{w['candidate_id']}@{w['sample_key']}" for w in item["witnesses"])
         for item in result.payload["items"]
@@ -221,23 +215,17 @@ def test_default_review_keeps_values_and_query_without_curves(
         for row in _cells(report).values()
     )
     assert actual == expected
-    result = generate_report(
-        report,
-        selection=SelectionRequest(strategy="query", candidate_ids=(candidate_id,)),
-        output=tmp_path / "review.html",
+    result = prepare_report(
+        report, SelectionRequest(strategy="query", candidate_ids=(candidate_id,))
     )
     assert result.selected_count > 0
-    assert (tmp_path / "review.html").is_file()
     with sqlite3.connect(report) as db:
         db.execute("DROP INDEX cells_sample_apex")
         db.execute(f"ALTER TABLE cells DROP COLUMN {missing_cell_column}")
-    with pytest.raises(InspectorError, match="請重新執行 Alignment") as exc:
-        generate_report(
-            report,
-            selection=SelectionRequest(strategy="query", candidate_ids=(candidate_id,)),
-            output=tmp_path / "invalid.html",
+    with pytest.raises(InspectorError, match="請重新執行 Alignment"):
+        prepare_report(
+            report, SelectionRequest(strategy="query", candidate_ids=(candidate_id,))
         )
-    assert exc.value.code == 4
 
 
 def test_signal_quality_survives_review_storage_without_changing_results(tmp_path):

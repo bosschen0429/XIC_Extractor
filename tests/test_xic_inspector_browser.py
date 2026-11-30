@@ -1,10 +1,8 @@
-"""Exercise the shared review view in multiple roots and server-free reports."""
+"""Exercise the shared review view in the roots a host mounts."""
 
 from __future__ import annotations
 
 import re
-import subprocess
-import sys
 from dataclasses import replace
 from importlib.resources import files
 
@@ -14,13 +12,12 @@ from playwright.sync_api import expect
 from tests.browser_runtime import browser as browser
 from tests.xic_inspector_curve_bundle_fixtures import _fixture_bundle
 from tests.xic_inspector_html_fixtures import (
+    INSPECTOR_JS,
     build_origin_curve_payload,
     build_peak_comparison_payload,
 )
 from tests.xic_inspector_targeted_workbook_fixtures import write_rare_detection_workbook
 from xic_inspector.api import SelectionRequest, prepare_report
-from xic_inspector.rendering.html_builder import build_report_html
-from xic_inspector.rendering.template import INSPECTOR_JS
 from xic_inspector.sources.curve_bundle import (
     CurveBundle,
     SampleQuantification,
@@ -681,7 +678,8 @@ def test_inspector_reads_injection_order_from_final_calibration_summary(review_p
     page.set_content('<div id="host"></div>')
     _load_view_assets(page)
     page.evaluate(
-        "payload=>XicInspector.mount(document.getElementById('host'),payload)", payload
+        "payload=>XicInspector.mount(document.getElementById('host'),payload,{mode:'result'})",
+        payload,
     )
     lanes = page.locator("#host .relationship-lane")
     expect(lanes).to_have_count(3)
@@ -1073,7 +1071,7 @@ def test_multiple_views_keep_controls_theme_dialogs_and_lifetime_local(
     expect(page.locator("#host-button")).to_be_visible()
 
 
-def test_targeted_hosts_share_saved_values_but_only_workbench_can_request_xic(
+def test_targeted_result_shows_saved_values_and_requests_xic_from_its_host(
     review_page, tmp_path
 ):
     page = review_page
@@ -1081,7 +1079,7 @@ def test_targeted_hosts_share_saved_values_but_only_workbench_can_request_xic(
     prepared = prepare_report(
         source, SelectionRequest(strategy="query", target_ids=("Analyte",))
     )
-    page.set_content('<div id="online"></div><div id="offline"></div>')
+    page.set_content('<div id="online"></div>')
     _load_view_assets(page)
     page.evaluate(
         """payload => {
@@ -1093,24 +1091,15 @@ def test_targeted_hosts_share_saved_values_but_only_workbench_can_request_xic(
             window.online = XicInspector.mount(
                 document.getElementById('online'), payload,
                 {mode:'result', onRequestCurves});
-            // An offline report has no host to ask, whatever is passed.
-            XicInspector.mount(
-                document.getElementById('offline'), payload,
-                {mode:'offline', onRequestCurves});
         }""",
         prepared.payload,
     )
-    online, offline = page.locator("#online"), page.locator("#offline")
-    online_rows, offline_rows = _targeted_rows(online), _targeted_rows(offline)
+    online = page.locator("#online")
+    online_rows = _targeted_rows(online)
     expect(online_rows).to_have_count(5)
-    expect(offline_rows).to_have_count(5)
-    for index in (0, 2):
-        saved = offline_rows.nth(index).locator("td").all_text_contents()
-        assert online_rows.nth(index).locator("td").all_text_contents()[:-1] == saved
     expect(online_rows.nth(0).locator("td").nth(2)).to_have_text("ND")
     expect(online_rows.nth(2).locator("td").nth(2)).to_have_text("5.55E+01")
     expect(online_rows.nth(2).locator("td").nth(4)).to_contain_text("1.00E+03")
-    expect(offline.locator(".tgt-xic")).to_have_count(0)
     online.get_by_role("button", name="看 S3 的 Analyte XIC", exact=True).click()
     assert page.evaluate("window.requests") == [
         {
@@ -1119,79 +1108,6 @@ def test_targeted_hosts_share_saved_values_but_only_workbench_can_request_xic(
             "label": "看 S3 的 Analyte XIC",
         }
     ]
-
-
-@pytest.mark.parametrize("source_kind", ["curves", "targeted"])
-def test_cli_report_interacts_offline_without_server_or_network(
-    review_page, tmp_path, source_kind
-):
-    source = (
-        _curve_source(tmp_path)
-        if source_kind == "curves"
-        else write_rare_detection_workbook(tmp_path / "saved.xlsx")
-    )
-    original = source.read_bytes()
-    output = tmp_path / "review.html"
-    completed = subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "xic_inspector",
-            str(source),
-            "--output",
-            str(output),
-            "--no-open",
-        ],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        check=False,
-    )
-    assert completed.returncode == 0, completed.stderr
-    page = review_page
-    network_requests = []
-    page.on(
-        "request",
-        lambda request: (
-            network_requests.append(request.url)
-            if request.url.startswith(("http://", "https://"))
-            else None
-        ),
-    )
-    page.route(re.compile(r"^https?://"), lambda route: route.abort())
-    page.goto(output.as_uri())
-    root = page.locator("#inspector-root")
-    if source_kind == "curves":
-        expect(
-            root.get_by_role("heading", name="Inspector", exact=True)
-        ).to_be_visible()
-        expect(_control(root, "svg-raw").locator("polyline")).to_have_count(2)
-        _control(root, "search").fill("no-such-evidence")
-        expect(_control(root, "record-list").locator(".record-button")).to_have_count(0)
-        _control(root, "search").fill("")
-        expect(_control(root, "record-list").locator(".record-button")).to_have_count(1)
-        root.get_by_role("checkbox", name="在圖中顯示 sample-two", exact=True).uncheck()
-        expect(_control(root, "svg-raw").locator("polyline")).to_have_count(1)
-        root.locator('[data-zoom="raw"]').click()
-        expect(_control(root, "zoom-dialog")).to_be_visible()
-        _control(root, "zoom-close").click()
-        _control(root, "btn-report-info").click()
-        expect(_control(root, "report-info-dialog")).to_contain_text(source.name)
-        _control(root, "report-info-close").click()
-    else:
-        expect(root.get_by_role("heading", name="Targeted 結果")).to_be_visible()
-        analyte = root.locator(".tgt-review > section").filter(
-            has=page.get_by_role("heading", name="Analyte", exact=True)
-        )
-        rows = _targeted_rows(analyte)
-        expect(rows).to_have_count(5)
-        expect(rows.nth(0).locator("td").nth(2)).to_have_text("ND")
-        expect(rows.nth(2).locator("td").nth(2)).to_have_text("5.55E+01")
-        rows.nth(2).locator(".tgt-sample").click()
-        expect(analyte.locator(".tgt-detail-row")).to_contain_text("積分範圍")
-        expect(root.locator(".tgt-xic")).to_have_count(0)
-    assert not network_requests
-    assert source.read_bytes() == original
 
 
 def _signal_payload():
@@ -1245,60 +1161,6 @@ def _drawn_kinds(root):
         .locator("polyline")
         .evaluate_all("nodes => nodes.map(node => node.dataset.kind)")
     )
-
-
-def test_offline_signal_choice_applies_to_every_item_and_view(review_page, tmp_path):
-    payload = _signal_payload()
-    output = tmp_path / "signals.html"
-    output.write_text(
-        build_report_html(
-            title="Signals",
-            evidence_capability="retained_curves",
-            strategy="sample",
-            run_total=3,
-            eligible_count=3,
-            selected_count=3,
-            source_db_name="signals.json",
-            payload_data=payload,
-        ),
-        encoding="utf-8",
-    )
-    page = review_page
-    page.goto(output.as_uri())
-    root = page.locator("#inspector-root")
-    switch = root.get_by_role("group", name=re.compile("曲線訊號"))
-    raw, smoothed = (
-        switch.get_by_role("button", name="原始", exact=True),
-        switch.get_by_role("button", name="平滑", exact=True),
-    )
-    lanes = root.locator(".lane-raw")
-    expect(smoothed).to_have_attribute("aria-pressed", "true")
-    assert _drawn_kinds(root) == {"smoothed"}
-
-    raw.click()
-    expect(raw).to_have_attribute("aria-pressed", "true")
-    assert _drawn_kinds(root) == {"raw"}
-    expect(lanes.first).to_have_attribute("data-kind", "raw")
-
-    for title in ("Item 2", "Item 1"):
-        root.locator(".record-button", has_text=title).click()
-        expect(raw).to_have_attribute("aria-pressed", "true")
-        assert _drawn_kinds(root) == {"raw"}
-        expect(lanes.first).to_have_attribute("data-kind", "raw")
-    root.locator('[data-focus="S1"]').click()
-    assert _drawn_kinds(root) == {"raw"}
-
-    root.locator(".record-button", has_text="Item 3").click()
-    expect(raw).to_have_attribute("aria-pressed", "true")
-    assert _drawn_kinds(root) == {"raw"}
-    smoothed.click()
-    expect(smoothed).to_have_attribute("aria-pressed", "true")
-    expect(_control(root, "svg-raw").locator("polyline")).to_have_count(0)
-    expect(_control(root, "svg-raw")).to_contain_text("未保存平滑訊號")
-    expect(lanes).to_have_count(0)
-    expect(root.locator(".lane-missing").first).to_contain_text("沒有平滑曲線")
-    root.locator(".record-button", has_text="Item 2").click()
-    assert _drawn_kinds(root) == {"smoothed"}
 
 
 def test_hosted_views_share_signal_choice_across_remounts(review_page):
@@ -1490,23 +1352,24 @@ def test_targeted_rows_keep_rare_detection_and_labels_in_place(review_page, tmp_
     expect(detail).not_to_contain_text("檢閱註記")
 
 
-def test_offline_targeted_report_states_the_question_once(review_page, tmp_path):
+def test_targeted_result_opens_on_the_rows_to_check_first(review_page, tmp_path):
     from tests.xic_inspector_targeted_workbook_fixtures import (
         write_rare_detection_workbook,
     )
 
     page = review_page
     workbook = write_rare_detection_workbook(tmp_path / "rare.xlsx")
-    payload = prepare_report(workbook, SelectionRequest(strategy="attention")).payload
+    payload = prepare_report(
+        workbook, SelectionRequest(strategy="query", attention_only=True)
+    ).payload
     page.set_content('<div id="host"></div>')
     _load_view_assets(page)
     page.evaluate(
         """payload => XicInspector.mount(
-        document.getElementById('host'), payload, {mode:'offline'})""",
+        document.getElementById('host'), payload, {mode:'result'})""",
         payload,
     )
     review = page.locator("#host")
-    expect(review.locator(".tgt-focus-banner")).to_have_text(re.compile("是否抓錯峰"))
     expect(review.locator(".tgt-filter [aria-pressed=true]")).to_have_text(
         "需先看（1）"
     )
@@ -1530,7 +1393,7 @@ def test_low_snr_hint_is_sample_scoped_and_does_not_replace_matrix_value(
     _load_view_assets(page)
     page.evaluate(
         "payload => XicInspector.mount("
-        "document.getElementById('quality-view'), payload)",
+        "document.getElementById('quality-view'), payload, {mode:'result'})",
         payload,
     )
     strong = page.locator('[data-sample-row="S1"]')
@@ -1562,7 +1425,8 @@ def test_measured_mz_readout_keeps_sample_values_and_missing_measurements(
     page.set_content('<div id="mass-view"></div>')
     _load_view_assets(page)
     page.evaluate(
-        "payload => XicInspector.mount(document.getElementById('mass-view'), payload)",
+        "payload => XicInspector.mount("
+        "document.getElementById('mass-view'), payload, {mode:'result'})",
         payload,
     )
     page.locator('[data-focus="S1"]').click()
@@ -1594,15 +1458,11 @@ def test_accepted_competition_is_visible_only_on_its_sample(
     page.set_content('<div id="risk-view"></div>')
     _load_view_assets(page)
     page.evaluate(
-        "payload => XicInspector.mount(document.getElementById('risk-view'), payload)",
+        "payload => XicInspector.mount("
+        "document.getElementById('risk-view'), payload, {mode:'result'})",
         payload,
     )
     root = page.locator("#risk-view")
-    _control(root, "search").fill("另一組")
-    expect(_control(root, "record-list").locator(".record-button")).to_have_count(1)
-    _control(root, "search").fill(flag)
-    expect(_control(root, "record-list").locator(".record-button")).to_have_count(0)
-    _control(root, "search").fill("")
     strong = page.locator('[data-sample-row="S1"]')
     competing = page.locator('[data-sample-row="S2"]')
     expect(strong).not_to_contain_text("另一組")

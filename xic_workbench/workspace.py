@@ -47,14 +47,9 @@ from xic_inspector.api import (
     SelectionRequest,
     prepare_curve_view,
     prepare_report,
-    read_evidence_summary,
     resolve_source,
 )
 from xic_inspector.rendering.group_colors import group_colors
-from xic_inspector.rendering.html_builder import (
-    build_report_html,
-    write_report_atomically,
-)
 from xic_inspector.sources.targeted_workbook import (
     TargetedWorkbookLocator,
 )
@@ -172,10 +167,6 @@ class ReviewWorkspace:
                 if self.analysis.jobs.busy:
                     raise WorkspaceBusy("分析仍在執行；完成或停止後才能修改設定。")
             return self.analysis.action(action, values)
-
-    @staticmethod
-    def evidence_summary(source: str) -> dict[str, Any]:
-        return read_evidence_summary(resolve_source(Path(source)))
 
     def preview_curation(self, values: dict[str, Any]) -> dict[str, Any]:
         """Preview a curation; an unpublished one of the open result also scopes
@@ -755,10 +746,9 @@ class ReviewWorkspace:
 
     def _store_view(self, view_id: str, prepared: PreparedReport) -> None:
         path = self._folder / f"{view_id}.view.json"
-        snapshot = prepared.render_data()
         try:
             with path.open("w", encoding="utf-8") as stream:
-                json.dump(snapshot, stream, ensure_ascii=False, allow_nan=False)
+                json.dump(prepared.payload, stream, ensure_ascii=False, allow_nan=False)
         except Exception:
             path.unlink(missing_ok=True)
             raise
@@ -773,19 +763,7 @@ class ReviewWorkspace:
     def view_payload(self, view_id: str) -> dict[str, Any]:
         """Read the captured owner facts of one interactive view."""
         with self._lock, self._view_path(view_id).open(encoding="utf-8") as stream:
-            return json.load(stream)["payload_data"]
-
-    def report_path(self, view_id: str) -> Path:
-        """Package an immutable view as offline HTML only when requested."""
-        with self._lock:
-            snapshot_path = self._view_path(view_id)
-            path = self._folder / f"{view_id}.html"
-            if not path.is_file():
-                with snapshot_path.open(encoding="utf-8") as stream:
-                    snapshot = json.load(stream)
-                snapshot.pop("sample_groups", None)
-                write_report_atomically(build_report_html(**snapshot), path)
-            return path
+            return json.load(stream)
 
     def close(self) -> None:
         self.analysis.close()

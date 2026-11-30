@@ -4,7 +4,7 @@ import {
   showCurationResult,
 } from "./analysis_curation.js";
 import { analysis } from "./analysis_state.js";
-import { $, act, api, button, el, ui } from "./analysis_ui.js";
+import { $, api, button, el, ui } from "./analysis_ui.js";
 import { openReview } from "./workspace.js";
 
 export const resultIds = {
@@ -13,28 +13,13 @@ export const resultIds = {
   curation: "curation-result",
 };
 
-let exportSource;
 export function artifactLink(artifact, label = artifact.name) {
   const link = el("a");
-  const html = artifact.name.toLowerCase().endsWith(".html");
-  link.append(ui.icon(html ? "external" : "file"), label);
+  link.append(ui.icon("file"), label);
   link.href = artifact.url;
   link.download = artifact.name;
-  link.title = html ? "在工作區開啟報告" : `下載 ${artifact.name}`;
-  if (html) {
-    link.removeAttribute("download");
-    link.addEventListener("click", (event) => {
-      event.preventDefault();
-      showArtifact(artifact);
-    });
-  }
+  link.title = `下載 ${artifact.name}`;
   return link;
-}
-export function showArtifact(artifact) {
-  $("artifact-title").textContent = artifact.name;
-  $("artifact-frame").src = artifact.url;
-  $("artifact-open").href = artifact.url;
-  $("artifact-dialog").showModal();
 }
 function metric(container, value, label) {
   const cell = el("div");
@@ -173,14 +158,6 @@ export function renderResults() {
           "review",
         ),
       );
-      details.append(
-        button(
-          "自訂 Inspector 匯出",
-          () => openInspectorExport(evidence),
-          "",
-          "download",
-        ),
-      );
     }
     if (result.matrix_tsv && result.alignment_outputs?.run_metadata_json)
       actions.append(
@@ -207,75 +184,4 @@ export function renderResults() {
     details.append(el("p", `來源：${curated.source_dir}`, "subtle mono"));
     showCurationResult();
   }
-}
-async function openInspectorExport(source) {
-  exportSource = source;
-  const alignment = /\.sqlite$/i.test(source);
-  for (const option of $("export-strategy").options)
-    option.hidden = alignment && option.value !== "query";
-  if (alignment) $("export-strategy").value = "query";
-  $("export-query").hidden = $("export-strategy").value !== "query";
-  $("export-output").value = source.replace(
-    /[\\/][^\\/]+$/,
-    "/xic_inspector.html",
-  );
-  const summary = await api("/api/evidence-summary", { source });
-  $("export-samples").replaceChildren();
-  for (const sample of summary.samples) {
-    const label = el("label");
-    const input = el("input");
-    input.type = "checkbox";
-    input.value = sample.sample_key;
-    label.append(
-      input,
-      document.createTextNode(
-        sample.sample_name || sample.sample_id || sample.sample_key,
-      ),
-    );
-    $("export-samples").append(label);
-  }
-  $("inspector-export-dialog").showModal();
-}
-
-export function bindResults() {
-  $("export-strategy").onchange = () =>
-    ($("export-query").hidden = $("export-strategy").value !== "query");
-  $("inspector-export-form").onsubmit = (event) => {
-    event.preventDefault();
-    act(async () => {
-      const selection = {
-        strategy: $("export-strategy").value,
-        limit: Number($("export-limit").value),
-        seed: Number($("export-seed").value),
-        sample_ids: [
-          ...$("export-samples").querySelectorAll("input:checked"),
-        ].map((node) => node.value),
-      };
-      if (selection.strategy === "query") {
-        for (const key of ["mz_min", "mz_max", "rt_min", "rt_max"]) {
-          const value = $(`export-${key.replace("_", "-")}`).value;
-          if (value) selection[key] = Number(value);
-        }
-        selection.offset = Number($("export-offset").value);
-        selection.candidate_ids = $("export-candidates")
-          .value.split(/\n/)
-          .map((v) => v.trim())
-          .filter(Boolean);
-        selection.group_ids = $("export-groups")
-          .value.split(/\n/)
-          .map((v) => v.trim())
-          .filter(Boolean);
-      }
-      await analysis.start("inspector", {
-        source: exportSource,
-        output: $("export-output").value,
-        selection,
-      });
-      $("inspector-export-dialog").close();
-    });
-  };
-  $("artifact-dialog").addEventListener(
-    "close",
-    () => ($("artifact-frame").src = "about:blank"),
-  );
 }

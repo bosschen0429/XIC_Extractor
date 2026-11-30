@@ -1,12 +1,11 @@
-"""Inspector failures shared by transport and report generation."""
+"""Inspector failures raised while selecting review evidence."""
 
 
 class InspectorError(Exception):
-    """Base error for XIC Inspector with deterministic exit/failure code."""
+    """Base error for XIC Inspector review selection."""
 
-    def __init__(self, code: int, message: str, cause: Exception | None = None) -> None:
+    def __init__(self, message: str, cause: Exception | None = None) -> None:
         super().__init__(message)
-        self.code = code
         self.message = message
         if cause is not None:
             self.__cause__ = cause
@@ -15,5 +14,5 @@ class InspectorError(Exception):
 class InspectorCancelled(InspectorError):
     """Raised when report generation is explicitly cancelled."""
 
-    def __init__(self, message: str = "Report generation cancelled") -> None:
-        super().__init__(code=130, message=message)
+    def __init__(self, message: str = "Review selection cancelled") -> None:
+        super().__init__(message)

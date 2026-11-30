@@ -58,7 +58,7 @@ cell-decision owners. The scientific lifecycle is in the
 | Untargeted 完整方法流程 | Workbench 的 [`jobs.py`](../../xic_workbench/jobs.py) → [`applications/untargeted/full_analysis.py`](../../xic_extractor/applications/untargeted/full_analysis.py)；非 UI caller 直接使用相同 request 與 runner |
 | 從既有 Discovery 開始的 Alignment 與 Matrix | [`scripts/run_alignment.py`](../../scripts/run_alignment.py) 或完整 CID-NL application → [`applications/untargeted/application.py`](../../xic_extractor/applications/untargeted/application.py) |
 | 完成 Matrix 後的矩陣整理 | [`xic_workbench/matrix_curation.py`](../../xic_workbench/matrix_curation.py)、[`scripts/run_matrix_curation.py`](../../scripts/run_matrix_curation.py) → [`matrix_curation/export.py`](../../xic_extractor/matrix_curation/export.py)；只判定來源能否整理時讀 [`matrix_curation/source.py`](../../xic_extractor/matrix_curation/source.py) |
-| 完成證據的只讀報告 | [`xic_inspector/cli.py`](../../xic_inspector/cli.py) → [`xic_inspector/api.py`](../../xic_inspector/api.py) |
+| 完成證據的只讀檢閱 | Workbench 的 [`workspace.py`](../../xic_workbench/workspace.py) → [`xic_inspector/api.py`](../../xic_inspector/api.py) |
 
 檔案層級的 owner 以現行 source 為準：用 CBM 查 callers 與 consumers，再讀
 module docstring。Package 名稱不是分層證明：`alignment/` 同時含科學與外層
