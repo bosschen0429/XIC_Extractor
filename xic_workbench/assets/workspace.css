@@ -403,6 +403,8 @@ input.path,
 summary {
   width: max-content;
   max-width: 100%;
+  min-height: 24px;
+  align-content: center;
   border-radius: 6px;
   color: var(--accent);
   font-size: 13px;

@@ -1014,3 +1014,75 @@ def test_zero_result_history_discards_pending_query_feedback(
     expect(empty).to_contain_text("目標：ISTD")
     expect(empty).to_contain_text("需先看")
     expect(page.locator("#status")).not_to_contain_text("Discarded query failure")
+
+
+def test_arrow_keys_step_features_from_anywhere_and_reload_keeps_the_place(
+    workbench, tmp_path
+):
+    from tests.inspector_fixtures import create_review_batch
+
+    report, _ = create_review_batch(tmp_path)
+    page = workbench
+    _open_results(page)
+    page.locator("#source").fill(str(report))
+    page.locator("#open-form button[type=submit]").click()
+    page.locator("#targeted-overview").get_by_role(
+        "button", name="瀏覽矩陣 feature"
+    ).click()
+    position = page.locator("#item-position")
+    expect(position).to_have_text("1 / 3")
+
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("ArrowDown")
+    expect(position).to_have_text("3 / 3")
+    page.locator("#nearest-mz").focus()
+    page.keyboard.press("ArrowUp")
+    expect(position).to_have_text("3 / 3")
+    title = page.locator("#item-title").inner_text()
+
+    page.reload()
+    expect(page.locator("#review")).to_be_visible()
+    expect(position).to_have_text("3 / 3")
+    expect(page.locator("#item-title")).to_have_text(title)
+
+    page.locator("#batch-title").click()
+    expect(page.locator("#targeted-overview")).to_be_visible()
+    page.reload()
+    expect(page.locator("#targeted-overview")).to_be_visible()
+    expect(page.locator("#review")).to_be_hidden()
+
+
+def test_reopening_a_result_does_not_return_to_an_earlier_place(workbench, tmp_path):
+    from tests.inspector_fixtures import create_review_batch
+
+    report, _ = create_review_batch(tmp_path)
+    page = workbench
+    _open_results(page)
+    page.locator("#source").fill(str(report))
+    page.locator("#open-form button[type=submit]").click()
+    overview = page.locator("#targeted-overview")
+    overview.get_by_role("button", name="瀏覽矩陣 feature").click()
+    expect(page.locator("#item-position")).to_have_text("1 / 3")
+
+    page.locator("#batch-description").click()
+    page.locator("#open-form button[type=submit]").click()
+    expect(overview).to_be_visible()
+    page.reload()
+    expect(overview).to_be_visible()
+    expect(page.locator("#review")).to_be_hidden()
+
+
+def test_theme_follows_the_system_until_one_is_chosen(workbench):
+    page = workbench
+    page.emulate_media(color_scheme="dark")
+    page.reload()
+    expect(page.locator("html")).to_have_attribute("data-theme", "dark")
+    page.emulate_media(color_scheme="light")
+    page.reload()
+    expect(page.locator("html")).to_have_attribute("data-theme", "light")
+
+    with page.expect_response("**/api/preferences"):
+        page.locator("#theme-toggle").click()
+    expect(page.locator("html")).to_have_attribute("data-theme", "dark")
+    page.reload()
+    expect(page.locator("html")).to_have_attribute("data-theme", "dark")

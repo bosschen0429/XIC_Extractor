@@ -13,6 +13,8 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+import numpy as np
+
 from xic_extractor.acquisition.review_xics import (
     ReviewAcquisitionCancelled,
     review_raw_paths,
@@ -33,10 +35,8 @@ from xic_extractor.configuration.signal_processing_profile import (
     deserialize_signal_processing_profile,
     resolve_signal_processing_profile,
 )
+from xic_extractor.peak_detection.ms1_morphology import gaussian15_morphology_trace
 from xic_extractor.peak_detection.observations import physical_peak_trace_span
-from xic_extractor.peak_detection.physical_peak_evaluation import (
-    prepare_physical_signal,
-)
 from xic_extractor.raw_reader import open_raw
 from xic_inspector.sources.curve_bundle import (
     SAME_MZ_ROLE,
@@ -350,10 +350,16 @@ def _trace(
     flags: dict[str, Any],
     window: tuple[float, float] | None = None,
 ) -> CurveBundleTrace | None:
-    prepared = prepare_physical_signal(rt, intensity, profile=profile).prepared
-    if prepared is None:
-        return None
     raw = ChromatogramCurve(tuple(map(float, rt)), tuple(map(float, intensity)))
+    signal = np.asarray(raw.intensity, dtype=float)
+    if (
+        len(signal) < profile.window_points
+        or len(signal) != len(raw.rt)
+        or not np.isfinite(signal).all()
+        or signal.max() <= 0.0
+    ):
+        return None
+    smoothed = gaussian15_morphology_trace(signal, window_points=profile.window_points)
     return CurveBundleTrace(
         trace_id=(
             f"review:{location.sample_key}:"
@@ -369,7 +375,7 @@ def _trace(
         producer="explanation_review_curve",
         producer_version="1",
         raw=raw,
-        gaussian15=ChromatogramCurve(prepared.rt, prepared.smoothed),
+        gaussian15=ChromatogramCurve(raw.rt, tuple(map(float, smoothed))),
         view_rt_span=_view_rt_span(location),
         quality_flags=flags,
     )
