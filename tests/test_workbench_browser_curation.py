@@ -156,6 +156,13 @@ def test_a_lapsed_curation_preview_returns_the_review_to_the_matrix(
     _open_curation_review(page, curatable_review)
     heading = page.locator("#targeted-overview h2")
     expect(heading).to_have_text("矩陣 3 個 feature，整理後剩 2 個")
+    with page.expect_download() as download:
+        page.get_by_role("link", name="下載原始矩陣", exact=True).click()
+    assert (
+        download.value.path().read_bytes()
+        == (curatable_review.parent / "matrix.tsv").read_bytes()
+    )
+    expect(page.get_by_role("button", name="匯出整理後矩陣")).to_be_enabled()
     page.locator("#curation-step-same_compound").uncheck()
     expect(page.locator("#curation-preview")).to_contain_text("請至少啟用")
     expect(heading).to_have_text("3 個 feature 進入矩陣")
@@ -646,7 +653,8 @@ def test_matrix_curation_from_a_run_and_from_an_existing_folder(
     expect(page.locator("#curation-preview")).to_contain_text("至少 2/3 個研究樣本有值")
     expect(page.locator("#curation-preview")).to_contain_text("本次沒有 ISTD 保護")
     expect(page.locator("#curation-preview")).to_contain_text("同位素峰：2 列")
-    page.locator("button[form=curation-form][type=submit]").click()
+    page.locator("#curation-finite_fraction-min_finite_fraction").press("Enter")
+    page.locator("#curation-export").click()
     _wait_for_analysis_status(page, "已完成")
     result = page.locator("#curation-result")
     expect(result).to_contain_text("2保留 feature")
@@ -687,7 +695,7 @@ def test_matrix_curation_from_a_run_and_from_an_existing_folder(
     expect(page.locator("#curation-preview")).to_contain_text("保留 2 列、移除 2 列")
     expect(page.locator("#curation-preview")).to_contain_text("至少 2/3 個研究樣本有值")
     expect(page.locator("#curation-preview")).to_contain_text("本次沒有 ISTD 保護")
-    page.locator("button[form=curation-form][type=submit]").click()
+    page.locator("#curation-export").click()
     _wait_for_analysis_status(page, "已完成")
     expect(result).to_contain_text(str(existing))
     assert len(list(existing.glob("matrix_curation_*"))) == 1

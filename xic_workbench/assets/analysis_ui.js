@@ -30,6 +30,12 @@ export function el(tag, text, cls) {
   if (cls) node.className = cls;
   return node;
 }
+export function bindJobButton(trigger, start) {
+  trigger.form.onsubmit = (event) => event.preventDefault();
+  trigger.onclick = () => {
+    if (trigger.form.reportValidity()) act(start);
+  };
+}
 export function button(label, fn, cls = "", iconName = "") {
   const node = el("button", undefined, cls);
   node.type = "button";

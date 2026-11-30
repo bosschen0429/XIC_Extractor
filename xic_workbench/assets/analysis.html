@@ -83,7 +83,8 @@
           <ul id="target-samples-conflicts" class="sequence-conflicts" hidden></ul>
         </div>
         <button
-          type="submit"
+          type="button"
+          id="targeted-start"
           form="targeted-form"
           class="primary large block"
           data-analysis-idle
@@ -177,7 +178,8 @@
         <h2>執行前確認</h2>
         <ul id="untargeted-checklist" class="checklist"></ul>
         <button
-          type="submit"
+          type="button"
+          id="untargeted-start"
           form="untargeted-form"
           class="primary large block"
           data-analysis-idle
@@ -238,14 +240,14 @@
         <h2>輸出</h2>
         <p id="curation-output" class="subtle mono">選擇 Alignment 輸出後顯示</p>
         <button
-          type="submit"
+          type="button"
           form="curation-form"
           id="curation-export"
           disabled
           class="primary large block"
           data-analysis-idle
         >
-          <svg class="icon"><use href="#i-play" /></svg>產生新矩陣
+          <svg class="icon"><use href="#i-play" /></svg>匯出整理後矩陣
         </button>
       </section>
       <div class="job-slot" data-job-slot="curation"></div>

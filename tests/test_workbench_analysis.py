@@ -159,6 +159,19 @@ def test_analysis_failure_and_cancel_retain_previous_published_results(
             assert entered.wait(3)
             with pytest.raises(WorkspaceBusy):
                 jobs.start("samples", {})
+            assert (
+                request(
+                    "/api/paths/validate", {"path": str(tmp_path), "kind": "folder"}
+                )[0]
+                == 200
+            )
+            assert (
+                request(
+                    "/api/targeted/save",
+                    {"settings": {}, "targets": sample_target_rows()},
+                )[0]
+                == 409
+            )
             assert jobs.state()["job"]["message"] == "second.raw"
             proceed.set()
             state = _terminal(jobs)
@@ -611,6 +624,7 @@ def test_http_retired_settings_and_removed_routes_are_not_accepted(tmp_path):
             == 400
         )
         for route in (
+            "/api/samples/annotations",
             "/api/targeted/settings",
             "/api/targeted/method/save",
             "/api/targeted/method/load",

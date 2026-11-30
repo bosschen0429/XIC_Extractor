@@ -30,8 +30,10 @@ arguments, and the code and its tests own layout, views and interactions.
 - **Review curves are not measurements.** Saved curves reproduce the run's
   processed signal; RAW reads for samples without a saved curve are new
   diagnostic views matched by file name, not checked against the analysed
-  acquisition. A group-position curve for an empty sample selects and
-  integrates nothing.
+  acquisition. A diagnostic RAW folder belongs to the opened result, not
+  the workstation. Reopening unchanged evidence can keep a manually chosen
+  folder; switching evidence cannot inherit it. A group-position curve for
+  an empty sample selects and integrates nothing.
 - **States stay distinct.** NULL, numeric zero, literal `ND`, a blank Targeted
   cell and unavailable curve evidence stay distinct in every table, legend and
   export; a missing curve is not zero signal, and review never infers an

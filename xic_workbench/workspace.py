@@ -13,7 +13,8 @@ import uuid
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
-from dataclasses import replace
+from dataclasses import dataclass, replace
+from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -69,6 +70,86 @@ def _ids(value: Any) -> tuple[str, ...]:
     return tuple(dict.fromkeys(value))
 
 
+class _CurveRead:
+    """One accepted read. Its final reply cannot be changed by a late worker."""
+
+    def __init__(
+        self, item_id: str, samples: tuple[str, ...], *, raw_needed: bool
+    ) -> None:
+        self.cancel_requested = threading.Event()
+        self.state: dict[str, Any] = {
+            "id": uuid.uuid4().hex,
+            "item_id": item_id,
+            "status": "running",
+            "phase": "讀取 RAW" if raw_needed else "準備曲線",
+            "completed": 0,
+            "total": None,
+            "sample_ids": list(samples),
+            "message": "正在讀取所選樣本的 RAW。"
+            if raw_needed
+            else "正在顯示保存的曲線。",
+        }
+
+    @property
+    def active(self) -> bool:
+        return self.state["status"] in {"running", "cancelling"}
+
+    def update(self, **values: Any) -> None:
+        if self.active:
+            self.state.update(values)
+
+    def cancel(self, *, replacement: str | None = None) -> None:
+        if not self.active:
+            return
+        self.cancel_requested.set()
+        if replacement is None:
+            self.state.update(status="cancelling", message="正在停止讀取…")
+        else:
+            self.state.update(status="cancelled", phase="已取消", message=replacement)
+
+
+@dataclass(frozen=True, slots=True)
+class _IssuedPage:
+    listing: dict[str, Any]
+    selection: SelectionRequest | None
+
+
+@dataclass(frozen=True, slots=True)
+class _ReviewDetail:
+    reply: dict[str, Any]
+    payload: dict[str, Any]
+    curves: ReviewCurves | None
+
+
+class _OpenedResult:
+    """The pages and details issued for one result and its curation."""
+
+    def __init__(
+        self,
+        path: Path,
+        first: PreparedReport,
+        curation: PublishedCuration | None,
+        artifact: dict[str, str] | None,
+        raw_dir: str,
+    ) -> None:
+        self.id = uuid.uuid4().hex
+        self.path = path
+        self.first = first
+        self.curation = curation
+        self.artifact = artifact
+        self.review_raw_dir = raw_dir
+        self.page_id, self.page = self.id, first
+        self.pages: dict[str, _IssuedPage] = {}
+        self.details: dict[str, dict[str, Any]] = {}
+        self.detail: _ReviewDetail | None = None
+        self.verified_raws: dict[Path, Any] = {}
+
+    @property
+    def listing(self) -> dict[str, Any]:
+        page_id = self.detail.reply["page_id"] if self.detail else self.page_id
+        return self.pages[page_id].listing
+
+
 class ReviewWorkspace:
     """Keep source selection and acquisition jobs outside the offline Inspector."""
 
@@ -82,30 +163,23 @@ class ReviewWorkspace:
         self._executor = ThreadPoolExecutor(
             max_workers=1, thread_name_prefix="xic-review"
         )
-        self._cancel = threading.Event()
-        self._report: Path | None = None
-        self._targeted_raws: dict[Path, Any] = {}
-        self._page: PreparedReport | None = None
-        self._curation: PublishedCuration | None = None
-        self._preview: dict[str, Removal] | None = None
+        self._opened: _OpenedResult | None = None
         self._previews: dict[Path, dict[str, Removal]] = {}
-        """The last preview each result followed, reused when it is reopened."""
-        self._cause = ""
-        self._result_artifact: dict[str, str] | None = None
-        self._curves: ReviewCurves | None = None
-        self._job: dict[str, Any] | None = None
-        self._replaced_job: dict[str, Any] | None = None
-        self._detail: dict[str, Any] | None = None
+        self._job: _CurveRead | None = None
+        self._job_states: dict[str, dict[str, Any]] = {}
         self._views: dict[str, Path] = {}
 
     def state(self) -> dict[str, Any]:
         """Restore the current review selection and job after a page reload."""
         with self._lock:
+            result = self._opened
             return copy.deepcopy(
                 {
-                    "page": self._page_response() if self._page is not None else None,
-                    "detail": self._detail,
-                    "job": self._job,
+                    "page": dict(result.listing, raw_dir=result.review_raw_dir)
+                    if result
+                    else None,
+                    "detail": result.detail.reply if result and result.detail else None,
+                    "job": self._job.state if self._job else None,
                 }
             )
 
@@ -114,17 +188,9 @@ class ReviewWorkspace:
             raise WorkspaceBusy("工作區正在結束，請重新開啟。")
 
     def _replace_job(self, reason: str = "已停止曲線載入。") -> None:
-        """A new action replaces the curve job; a running read stops.
-
-        A poll already sent for the replaced job reads that it ended, rather
-        than an unknown job, so the page follows it to a normal finish.
-        """
-        self._cancel.set()
         if self._job is not None:
-            if self._job["status"] in {"running", "cancelling"}:
-                self._job.update(status="cancelled", message=reason)
-            self._replaced_job = self._job
-        self._job = None
+            self._job.cancel(replacement=reason)
+            self._job = None
 
     @property
     def closing(self) -> bool:
@@ -135,7 +201,7 @@ class ReviewWorkspace:
         with self._lock:
             if (
                 self._closing
-                or (self._job and self._job["status"] in {"running", "cancelling"})
+                or (self._job and self._job.active)
                 or self.analysis.jobs.busy
                 or (
                     preserve_unseen_completion
@@ -155,17 +221,6 @@ class ReviewWorkspace:
 
     def analysis_action(self, action: str, values: dict[str, Any]) -> dict[str, Any]:
         with self._lock:
-            if action not in {
-                "open-local",
-                "preferences",
-                "method",
-                "istd",
-                "targets/import",
-                "thermo-reader/status",
-                "paths/validate",
-            }:
-                if self.analysis.jobs.busy:
-                    raise WorkspaceBusy("分析仍在執行；完成或停止後才能修改設定。")
             return self.analysis.action(action, values)
 
     def preview_curation(self, values: dict[str, Any]) -> dict[str, Any]:
@@ -176,20 +231,22 @@ class ReviewWorkspace:
         )
         source = Path(evaluation.summary["inputs"]["source_dir"])
         with self._lock:
-            follows = (
-                self._report is not None
-                and self._report.suffix.lower() == ".sqlite"
-                and self._curation is None
-                and self._report.parent.resolve() == source
+            result = self._opened
+            follows = bool(
+                result
+                and result.path.suffix.lower() == ".sqlite"
+                and result.curation is None
+                and result.path.parent.resolve() == source
             )
-            if follows:
-                assert self._report is not None
-                self._preview = self._previews[self._report] = removals(
+            if result and follows:
+                self._previews[result.path] = removals(
                     evaluation.tables[DECISIONS_NAME].rows, evaluation.summary
                 )
         return {**evaluation.preview, "review_follows": follows}
 
-    def open(self, source: Any) -> dict[str, Any]:
+    def open(
+        self, source: Any, *, raw_dir: str = "", previous_result_id: str | None = None
+    ) -> dict[str, Any]:
         given = Path(_text(source, "結果資料夾、Targeted XLSX 或 SQLite 檔案"))
         curation = None
         if given.is_dir() and is_curation(given):
@@ -203,8 +260,7 @@ class ReviewWorkspace:
             curation = read_published_curation(folder) if folder else None
         with self._lock:
             self._require_open()
-            preview = None if curation else self._previews.get(path)
-            removed = curation.removed if curation else preview or {}
+            removed = curation.removed if curation else self._previews.get(path, {})
 
             def first_page(summary: dict[str, Any]) -> SelectionRequest:
                 sample_ids = tuple(
@@ -223,7 +279,9 @@ class ReviewWorkspace:
                 )
 
             try:
-                page = self._with_sample_groups(prepare_report(path, first_page))
+                page = prepare_report(path, first_page)
+                recorded_raw = self._recorded_raw_dir(page)
+                page = self._with_sample_groups(page, recorded_raw)
             except InspectorError as exc:
                 cause = exc.__cause__
                 if not isinstance(cause, ExplanationError):
@@ -235,7 +293,8 @@ class ReviewWorkspace:
                     f"無法讀取這份結果（舊版本或已損壞）；請重新執行 {rerun}。"
                 ) from cause
             if page.payload["selection"].get("review_scope") != "matrix":
-                curation = preview = None
+                curation = None
+                self._previews.pop(path, None)
             if isinstance(page.source, TargetedWorkbookLocator):
                 artifact = self.analysis.register_artifact(
                     page.source.workbook_path, sha256=page.source.workbook_sha256
@@ -249,27 +308,36 @@ class ReviewWorkspace:
                 )
             else:
                 artifact = None
-            self._result_artifact = artifact
-            self._report, self._page, self._curation = path, page, curation
-            self._preview, self._cause = preview, ""
-            self._targeted_raws = {}
+            previous = self._opened
+            if previous_result_id is None:
+                selected_raw = str(recorded_raw or raw_dir)
+            elif (
+                previous
+                and previous.id == previous_result_id
+                and previous.first.source == page.source
+            ):
+                selected_raw = raw_dir
+            else:
+                selected_raw = str(recorded_raw or "")
+            result = self._opened = _OpenedResult(
+                path, page, curation, artifact, selected_raw
+            )
             self._replace_job()
-            self._detail, self._curves = None, None
             if isinstance(page.source, EvidenceLocator):
                 self._executor.submit(_load_review_curves)
-            return self._page_response()
+            return self._issue_page(result, page, None, "")
 
-    def query(self, values: dict[str, Any]) -> dict[str, Any]:
+    def query(self, result_id: str, values: dict[str, Any]) -> dict[str, Any]:
         with self._lock:
             self._require_open()
-            if self._report is None or self._page is None:
-                raise ValueError("請先開啟一個批次。")
+            result = self._opened
+            if result is None or result.id != result_id:
+                raise ValueError("這份結果已不是開啟的批次；請重新開啟結果。")
             target_id = values.get("target_id", "")
             sample_id = values.get("sample_id", "")
-            if values.get("without_curation_preview") and self._report is not None:
-                self._previews.pop(self._report, None)
-                self._preview = None
-            removed = self._removals()
+            if values.get("without_curation_preview"):
+                self._previews.pop(result.path, None)
+            removed = self._removals(result)
             cause = values.get("curation_cause") or ""
             caused = tuple(
                 sorted(key for key, value in removed.items() if value.cause == cause)
@@ -280,13 +348,13 @@ class ReviewWorkspace:
                 strategy="query",
                 review_scope=values.get(
                     "review_scope",
-                    self._page.payload["selection"].get("review_scope", "all"),
+                    result.first.payload["selection"].get("review_scope", "all"),
                 ),
                 sample_ids=(sample_id,)
                 if sample_id
                 else tuple(
                     sample["sample_key"]
-                    for sample in self._page.payload["summary"]["samples"]
+                    for sample in result.first.payload["summary"]["samples"]
                 ),
                 target_ids=(target_id.strip(),) if target_id.strip() else (),
                 target_role=None
@@ -309,27 +377,36 @@ class ReviewWorkspace:
                     }
                 },
             )
-            page = self._with_sample_groups(
-                prepare_report(
-                    self._report, request, expected_source=self._page.source
-                ),
-            )
-            if (
-                "overview" not in page.payload["summary"]
-                and self._page.payload["summary"].get("overview", {}).get("kind")
-                == "untargeted"
-            ):
-                page.payload["summary"]["overview"] = self._page.payload["summary"][
-                    "overview"
-                ]
-            self._page = page
-            self._cause = cause
+            page = self._prepare_page(result, request, result.listing.get("overview"))
             self._replace_job()
-            self._detail, self._curves = None, None
-            return self._page_response()
+            return self._issue_page(result, page, request, cause)
+
+    def _prepare_page(
+        self,
+        result: _OpenedResult,
+        request: SelectionRequest,
+        overview: dict[str, Any] | None,
+    ) -> PreparedReport:
+        page = prepare_report(result.path, request, expected_source=result.first.source)
+        page = self._with_sample_groups(page, self._recorded_raw_dir(page))
+        if overview and overview.get("kind") == "untargeted":
+            page.payload["summary"].setdefault("overview", overview)
+        return page
+
+    def _selected_page(self, result: _OpenedResult, page_id: str) -> PreparedReport:
+        if page_id == result.page_id:
+            return result.page
+        if page_id == result.id:
+            return result.first
+        issued = result.pages.get(page_id)
+        if issued is None or issued.selection is None:
+            raise ValueError("此頁已不屬於開啟的結果；請重新選擇。")
+        return self._prepare_page(
+            result, issued.selection, issued.listing.get("overview")
+        )
 
     @staticmethod
-    def _raw_dir(page: PreparedReport) -> Path | None:
+    def _recorded_raw_dir(page: PreparedReport) -> Path | None:
         """The RAW folder the result recorded for its analysis."""
         if isinstance(page.source, EvidenceLocator):
             from xic_extractor.matrix_curation.source import run_raw_dir
@@ -340,12 +417,13 @@ class ReviewWorkspace:
         )
         return Path(recorded) if recorded else None
 
-    def _with_sample_groups(self, page: PreparedReport) -> PreparedReport:
+    def _with_sample_groups(
+        self, page: PreparedReport, folder: Path | None
+    ) -> PreparedReport:
         """Group a result's samples by its RAW folder's sample information,
         else keep the groups the result recorded."""
         from xic_workbench.samples import folder_sample_groups
 
-        folder = self._raw_dir(page)
         groups = (
             folder_sample_groups(self.analysis.config_dir, folder) if folder else {}
         )
@@ -364,33 +442,41 @@ class ReviewWorkspace:
                 sample.update(group=group, group_color=colors[group])
         return page
 
-    def _removals(self) -> dict[str, Removal]:
-        if self._curation is not None:
-            return self._curation.removed
-        return self._preview or {}
+    def _removals(self, result: _OpenedResult) -> dict[str, Removal]:
+        if result.curation:
+            return result.curation.removed
+        return self._previews.get(result.path, {})
 
-    def _page_response(self) -> dict[str, Any]:
-        assert self._page is not None and self._report is not None
-        page = self._page
+    def _issue_page(
+        self,
+        result: _OpenedResult,
+        page: PreparedReport,
+        selection: SelectionRequest | None,
+        cause: str,
+    ) -> dict[str, Any]:
+        page_id = result.id if selection is None else uuid.uuid4().hex
         colors = group_colors(
             row["group"] for row in page.payload["summary"]["samples"] if "group" in row
         )
         response = {
-            "source": str(self._report),
+            "source": str(result.path),
+            "result_id": result.id,
+            "page_id": page_id,
             "curation": {
-                "name": self._curation.folder.name,
-                "path": str(self._curation.folder),
+                "name": result.curation.folder.name,
+                "path": str(result.curation.folder),
             }
-            if self._curation
+            if result.curation
             else None,
-            "curation_preview": self._curation is None and self._preview is not None,
-            "curation_cause": self._cause,
-            "curation_causes": _cause_counts(self._removals()),
-            "result_artifact": self._result_artifact,
+            "curation_preview": result.curation is None
+            and result.path in self._previews,
+            "curation_cause": cause,
+            "curation_causes": _cause_counts(self._removals(result)),
+            "result_artifact": result.artifact,
             "curatable": isinstance(page.source, EvidenceLocator)
             and _curatable(page.source.matrix_path.parent),
             "source_kind": page.payload["summary"].get("source_kind", "evidence"),
-            "raw_dir": str(raw_dir) if (raw_dir := self._raw_dir(page)) else "",
+            "raw_dir": result.review_raw_dir,
             "target_names": page.payload["summary"].get("target_names", []),
             "target_role": page.payload["selection"].get("target_role"),
             "overview": page.payload["summary"].get("overview"),
@@ -414,18 +500,21 @@ class ReviewWorkspace:
             "offset": page.payload["selection"]["offset"],
             "limit": page.payload["selection"]["limit"],
             "items": [
-                self._item_summary(item, page.source, self._removals())
+                self._item_summary(item, page.source, self._removals(result))
                 for item in page.payload["items"]
             ],
         }
-        selection = page.payload["selection"]
-        if selection.get("nearest_mz") is not None:
+        applied = page.payload["selection"]
+        if applied.get("nearest_mz") is not None:
             response.update(
                 {
-                    key: selection[key]
+                    key: applied[key]
                     for key in ("nearest_mz", "missing_mz_count", "rt_min", "rt_max")
                 }
             )
+        result.pages[page_id] = _IssuedPage(response, selection)
+        result.page_id, result.page = page_id, page
+        result.detail = None
         return response
 
     @staticmethod
@@ -494,30 +583,38 @@ class ReviewWorkspace:
                 }
         return summary
 
-    def _item(self, item_id: Any) -> dict[str, Any]:
-        if self._page is not None:
-            for item in self._page.payload["items"]:
-                if item["id"] == item_id:
-                    return item
-        raise ValueError("選取項目已不在目前查詢頁；請重新選擇。")
+    @staticmethod
+    def _detail_curves(
+        result: _OpenedResult, summary: dict[str, Any]
+    ) -> ReviewCurves | None:
+        source = result.first.source
+        if isinstance(source, EvidenceLocator) and (
+            summary["group_id"] or summary["candidate_id"]
+        ):
+            return read_review_curves(
+                result.path,
+                feature_id=summary["group_id"],
+                candidate_id=summary["candidate_id"],
+                expected_attempt_id=source.processing_attempt_id,
+            )
+        return None
 
-    def detail(self, item_id: Any) -> dict[str, Any]:
+    def detail(self, page_id: str, item_id: str) -> dict[str, Any]:
         with self._lock:
             self._require_open()
-            item = self._item(item_id)
-            assert self._page is not None and self._report is not None
+            result = self._opened
+            if not result:
+                raise ValueError("請先開啟一個批次。")
+            page = self._selected_page(result, page_id)
+            item = next(
+                (row for row in page.payload["items"] if row["id"] == item_id), None
+            )
+            if item is None:
+                raise ValueError("選取項目不在這個查詢頁；請重新選擇。")
             view_id = uuid.uuid4().hex
-            summary = self._item_summary(item, self._page.source, {})
-            curves = None
-            if isinstance(self._page.source, EvidenceLocator) and (
-                summary["group_id"] or summary["candidate_id"]
-            ):
-                curves = read_review_curves(
-                    self._report,
-                    feature_id=summary["group_id"],
-                    candidate_id=summary["candidate_id"],
-                    expected_attempt_id=self._page.source.processing_attempt_id,
-                )
+            summary = self._item_summary(item, page.source, {})
+            curves = self._detail_curves(result, summary)
+            if curves is not None:
                 summary["curve_sample_ids"] = sorted(
                     {location.sample_key for location in curves.locations}
                 )
@@ -534,32 +631,35 @@ class ReviewWorkspace:
                     item = dict(
                         item, same_mz=review_same_mz(curves, summary["group_id"])
                     )
-            payload = dict(self._page.payload, items=[item])
+            payload = dict(page.payload, items=[item])
             payload["selection"] = dict(payload["selection"], limit=1)
-            prepared = replace(self._page, payload=payload, selected_count=1)
-            self._store_view(view_id, prepared)
+            self._store_view(view_id, replace(page, payload=payload, selected_count=1))
             self._replace_job()
-            self._curves = curves
-            self._detail = {"view_id": view_id, "item": summary}
-            return copy.deepcopy(self._detail)
+            reply = result.details[view_id] = {
+                "view_id": view_id,
+                "page_id": page_id,
+                "item": summary,
+            }
+            result.detail = _ReviewDetail(reply, payload, curves)
+            return copy.deepcopy(reply)
 
     def start_curves(self, values: dict[str, Any]) -> dict[str, Any]:
         samples = _ids(values.get("sample_ids"))
         with self._lock:
             self._require_open()
-            if self._detail is None or self._detail["item"]["id"] != values.get(
-                "item_id"
-            ):
-                self.detail(values.get("item_id"))
-            assert (
-                self._detail is not None
-                and self._report is not None
-                and self._page is not None
-            )
-            description = self._detail["item"]
-            self._replace_job()
-            curves = self._curves
-            raw_needed = curves is None or curves.needs_raw(samples)
+            result = self._opened
+            view_id = values.get("view_id")
+            if not result or view_id not in result.details:
+                raise ValueError("這份明細已不屬於開啟的結果；請重新選擇。")
+            reply = result.details[view_id]
+            detail = result.detail
+            if detail is None or detail.reply is not reply:
+                detail = _ReviewDetail(
+                    reply,
+                    self.view_payload(view_id),
+                    self._detail_curves(result, reply["item"]),
+                )
+            raw_needed = detail.curves is None or detail.curves.needs_raw(samples)
             raw_dir = dll_dir = None
             if raw_needed:
                 raw_dir = Path(_text(values.get("raw_dir"), "RAW 資料夾"))
@@ -568,47 +668,46 @@ class ReviewWorkspace:
                     raise ValueError("RAW 或 DLL 資料夾不存在。")
                 if self.analysis.jobs.busy:
                     raise WorkspaceBusy("分析執行中；完成後才能讀取 RAW。")
-            job_id = uuid.uuid4().hex
-            self._cancel = cancel = threading.Event()
-            job: dict[str, Any] = {
-                "id": job_id,
-                "item_id": description["id"],
-                "status": "running",
-                "phase": "讀取 RAW" if raw_needed else "準備曲線",
-                "completed": 0,
-                "total": None,
-                "sample_ids": list(samples),
-                "message": "正在讀取所選樣本的 RAW。"
-                if raw_needed
-                else "正在顯示保存的曲線。",
-            }
+                result.review_raw_dir = str(raw_dir)
+            self._replace_job()
+            result.detail = detail
+            job = _CurveRead(reply["item"]["id"], samples, raw_needed=raw_needed)
             self._job = job
-            request = {
-                "report": self._report,
-                "source": self._page.source,
-                "description": description,
-                "review_item": copy.deepcopy(self._item(description["id"])),
-                "sample_catalog": copy.deepcopy(self._page.payload["samples"]),
-                "curves": curves,
-                "samples": samples,
-                "raw_dir": raw_dir,
-                "dll_dir": dll_dir,
-                "padding_min": values.get("padding_min", 0.5),
-            }
+            self._job_states[job.state["id"]] = job.state
+            read = partial(
+                self._read_curves,
+                job,
+                result,
+                detail,
+                samples,
+                raw_dir=raw_dir,
+                dll_dir=dll_dir,
+                padding_min=values.get("padding_min", 0.5),
+            )
             if raw_needed:
-                self._executor.submit(self._read_curves, job_id, request, cancel)
-                return dict(job)
-        self._read_curves(job_id, request, cancel)
+                self._executor.submit(read)
+                return dict(job.state)
+        read()
         with self._lock:
-            return dict(job)
+            return dict(job.state)
 
     def _read_curves(
-        self, job_id: str, request: dict[str, Any], cancel: threading.Event
+        self,
+        job: _CurveRead,
+        result: _OpenedResult,
+        detail: _ReviewDetail,
+        samples: tuple[str, ...],
+        *,
+        raw_dir: Path | None,
+        dll_dir: Path | None,
+        padding_min: float,
     ) -> None:
+        cancel = job.cancel_requested
+        job_id = job.state["id"]
+
         def update(**values: Any) -> None:
             with self._lock:
-                if self._job is not None and self._job["id"] == job_id:
-                    self._job.update(values)
+                job.update(**values)
 
         def progress(completed: int, total: int, sample: str) -> None:
             update(phase="讀取 RAW", completed=completed, total=total, sample_id=sample)
@@ -618,10 +717,10 @@ class ReviewWorkspace:
         except ImportError as exc:
             update(status="failed", phase="未完成", message=str(exc))
             return
-        description = request["description"]
+        description = detail.reply["item"]
         try:
             unusable: list[str] = []
-            if description["target_id"]:
+            if isinstance(result.first.source, TargetedWorkbookLocator):
                 from xic_extractor.acquisition.review_xics import (
                     acquire_review_xics,
                 )
@@ -630,38 +729,37 @@ class ReviewWorkspace:
                 )
                 from xic_inspector.targeted_curves import targeted_curve_bundle
 
+                assert raw_dir is not None and dll_dir is not None
                 source = TargetedWorkbookSource(
-                    request["report"],
-                    expected_source=request["source"],
+                    result.path,
+                    expected_source=result.first.source,
                 )
-                coordinates = source.curve_targets(
-                    description["target_id"], request["samples"]
-                )
+                coordinates = source.curve_targets(description["target_id"], samples)
                 mass_policy, profile = source.curve_processing_settings()
                 signals = acquire_review_xics(
-                    raw_dir=request["raw_dir"],
-                    dll_dir=request["dll_dir"],
-                    sample_ids=request["samples"],
+                    raw_dir=raw_dir,
+                    dll_dir=dll_dir,
+                    sample_ids=samples,
                     coordinates=coordinates,
                     mass_policy=mass_policy,
                     profile=profile,
                     support_reference_rts=source.support_reference_rts(
-                        request["samples"], tuple(coordinates)
+                        samples, tuple(coordinates)
                     ),
                     is_cancelled=cancel.is_set,
                     on_progress=progress,
-                    verified_raws=self._targeted_raws,
+                    verified_raws=result.verified_raws,
                 )
                 with closing(signals):
                     bundle = targeted_curve_bundle(
                         source,
                         description["target_id"],
                         signals,
-                        padding_min=request["padding_min"],
+                        padding_min=padding_min,
                     )
                 prepared = prepare_curve_view(
                     bundle,
-                    request["samples"],
+                    samples,
                     is_cancelled=cancel.is_set,
                 )
             else:
@@ -670,34 +768,36 @@ class ReviewWorkspace:
                     review_curve_bundle,
                 )
 
-                curves = request["curves"]
-                settings = RunSettings(request["report"], curves.processing_attempt_id)
+                curves = detail.curves
+                if curves is None:
+                    raise ValueError("這筆明細沒有可讀取的曲線。")
+                settings = RunSettings(result.path, curves.processing_attempt_id)
                 bundle, unusable = review_curve_bundle(
-                    request["report"],
+                    result.path,
                     curves,
                     key=description["group_id"] or description["candidate_id"],
                     settings=settings,
-                    sample_ids=request["samples"],
-                    raw_dir=request["raw_dir"],
-                    dll_dir=request["dll_dir"],
-                    padding_min=request["padding_min"],
+                    sample_ids=samples,
+                    raw_dir=raw_dir,
+                    dll_dir=dll_dir,
+                    padding_min=padding_min,
                     is_cancelled=cancel.is_set,
                     on_progress=progress,
                 )
                 prepared = prepare_curve_view(
-                    bundle, request["samples"], is_cancelled=cancel.is_set
+                    bundle, samples, is_cancelled=cancel.is_set
                 )
                 curve_item = prepared.payload["items"][0]
                 prepared.payload["items"] = [
                     {
-                        **request["review_item"],
+                        **detail.payload["items"][0],
                         "curves": curve_item["curves"],
                         "witnesses": curve_item["witnesses"],
                         "review_rt_window": curve_item["review_rt_window"],
                         "same_mz": curve_item["same_mz"],
                     }
                 ]
-                prepared.payload["samples"] = request["sample_catalog"]
+                prepared.payload["samples"] = detail.payload["samples"]
             with self._lock:
                 if cancel.is_set():
                     raise ReviewAcquisitionCancelled("已取消曲線載入。")
@@ -729,20 +829,16 @@ class ReviewWorkspace:
 
     def job(self, job_id: str) -> dict[str, Any]:
         with self._lock:
-            for job in (self._job, self._replaced_job):
-                if job is not None and job["id"] == job_id:
-                    return dict(job)
-            raise ValueError("找不到這次曲線工作。")
+            try:
+                return dict(self._job_states[job_id])
+            except KeyError:
+                raise ValueError("找不到這次曲線工作。") from None
 
     def cancel(self, job_id: str) -> dict[str, Any]:
         with self._lock:
-            job = self.job(job_id)
-            if self._job is None or self._job["id"] != job_id:
-                return job
-            if self._job["status"] == "running":
-                self._cancel.set()
-                self._job.update(status="cancelling", message="正在停止讀取…")
-            return dict(self._job)
+            if self._job is not None and self._job.state["id"] == job_id:
+                self._job.cancel()
+            return self.job(job_id)
 
     def _store_view(self, view_id: str, prepared: PreparedReport) -> None:
         path = self._folder / f"{view_id}.view.json"
@@ -767,7 +863,8 @@ class ReviewWorkspace:
 
     def close(self) -> None:
         self.analysis.close()
-        self._cancel.set()
+        with self._lock:
+            self._replace_job()
         self._executor.shutdown(wait=True, cancel_futures=True)
         self._temporary.cleanup()
 
