@@ -119,7 +119,7 @@ def test_group_query_keeps_unlinked_stored_cells_scoped_and_readable(tmp_path):
         "missing": 0,
         "unresolved": 0,
     }
-    assert item["badge_label"] == "已記錄"
+    assert item["badge"] == "recorded"
 
     scoped_payload = served_payload(
         report,
@@ -353,7 +353,6 @@ def test_sample_without_a_cell_keeps_evidence_but_has_no_origin(tmp_path):
     origin = item["samples"][0]["support_origin"]
     assert origin == {
         "kind": "unavailable",
-        "label": "來源未記錄",
         "observation_refs": ["obs-01"],
     }
 
@@ -390,11 +389,7 @@ def test_recovery_origin_survives_zero_terminal_final_cell_binding(tmp_path):
     assert item["review_summary"]["observed_sample_count"] == 1
     assert item["review_summary"]["origin_kinds"] == ["backfilled"]
     origin = item["samples"][0]["support_origin"]
-    assert (origin["kind"], origin["label"], origin["observation_refs"]) == (
-        "backfilled",
-        "backfill",
-        ["obs-01"],
-    )
+    assert (origin["kind"], origin["observation_refs"]) == ("backfilled", ["obs-01"])
 
 
 def test_obsolete_istd_display_calibration_requires_rerun_alignment(tmp_path):
@@ -552,7 +547,7 @@ def test_source_labels_explain_recorded_group_and_sample_outcome(
     )
     assert item["reason"] == state and item["route"] == row["route"]
     for sample in item["samples"]:
-        assert sample["support_origin"]["label"] == "來源未記錄"
+        assert sample["support_origin"]["kind"] == "unavailable"
         assert sample["risk_labels"] == []
 
 

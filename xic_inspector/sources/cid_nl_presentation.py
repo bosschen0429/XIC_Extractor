@@ -14,11 +14,6 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from xic_inspector.sources.cid_nl import Card, CardRef, ItemEvidence
 
-_SUPPORT_ORIGIN_LABELS = {
-    "backfilled": "backfill",
-    "detected": "detect",
-    "unavailable": "來源未記錄",
-}
 _REASON_LABELS = {
     "insufficient_method_evidence": "找過，沒有 MS1 峰也沒有 MS2 支持",
     "no_unique_qualifying_relation": "沒有可唯一確認的 MS2 與峰的對應",
@@ -143,11 +138,11 @@ def _item_labels(view: ItemEvidence, samples, route):
         title = "已排除候選" if view.item.stratum == "excluded" else "未分組候選"
     labels: dict[str, Any] = {
         "title": title,
-        "badge_label": "需留意"
+        "badge": "attention"
         if any(s["risk_labels"] for s in samples)
-        else "已排除"
+        else "excluded"
         if view.item.stratum == "excluded"
-        else "已記錄",
+        else "recorded",
         "route_label": {
             "matrix": "去向：定量矩陣",
             "archive": "去向：封存紀錄（未列入定量矩陣）",
@@ -260,7 +255,3 @@ def build_render_item(
         "relationship_members": relationship_members,
         "curves": [],
     }
-
-
-def support_origin_label(kind: str) -> str:
-    return _SUPPORT_ORIGIN_LABELS[kind]

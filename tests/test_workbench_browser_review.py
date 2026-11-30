@@ -669,6 +669,7 @@ def test_read_first_opens_on_minority_rows_and_clearing_lists_all(workbench, tmp
     target = page.locator(".item[aria-current=true] .item-top strong").inner_text()
     page.locator("#target-attention").uncheck()
     expect(page.locator("#selection-empty")).to_be_hidden()
+    expect(page.locator(".item .chip.warn")).to_have_text(["需先看"])
     page.locator(".item").filter(has_text=target).first.click()
     expect(rows).to_have_count(5)
     expect(review.locator(".tgt-badge.attention:visible")).to_have_count(1)

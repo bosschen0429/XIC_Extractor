@@ -469,7 +469,7 @@ class ReviewWorkspace:
                 "title",
                 "precursor_mz",
                 "rt_apex_min",
-                "badge_label",
+                "badge",
             )
         } | {
             "group_id": group_id,

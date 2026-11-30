@@ -60,10 +60,10 @@ def test_three_cell_questions_keep_origins_values_and_real_risks(tmp_path):
         "unresolved": 0,
     }
     samples = {sample["sample_id"]: sample for sample in item["samples"]}
-    assert {sid: s["support_origin"]["label"] for sid, s in samples.items()} == {
-        "S1": "detect",
-        "S2": "backfill",
-        "S3": "來源未記錄",
+    assert {sid: s["support_origin"]["kind"] for sid, s in samples.items()} == {
+        "S1": "detected",
+        "S2": "backfilled",
+        "S3": "unavailable",
     }
     assert samples["S1"]["risk_labels"] == ["低 SNR"]
     assert samples["S2"]["risk_labels"] == [] and "note" not in samples["S2"]
@@ -132,7 +132,7 @@ def test_competition_names_the_other_group_by_sample_and_measured_rt(tmp_path):
     assert "competition" not in next(
         s for s in item["samples"] if s["sample_id"] == "S1"
     )
-    assert item["badge_label"] == "需留意"
+    assert item["badge"] == "attention"
     assert "cost_gap" not in str(sample)
 
 
