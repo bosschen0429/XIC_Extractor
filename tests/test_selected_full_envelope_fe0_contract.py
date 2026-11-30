@@ -4,18 +4,14 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests.targeted_fixtures import selected_targeted_hypothesis
 from xic_extractor.alignment.primary_matrix_area import (
     MISSING_MS1_MORPHOLOGY_AREA,
     primary_matrix_area_from_integration,
 )
 from xic_extractor.extraction.result_models import ExtractionResult
 from xic_extractor.output.schema import LONG_COLUMNS
-from xic_extractor.peak_detection.hypotheses import (
-    AuditTrail,
-    EvidenceVector,
-    IntegrationResult,
-    PeakHypothesis,
-)
+from xic_extractor.peak_detection.integration_result import IntegrationResult
 from xic_extractor.peak_detection.models import PeakDetectionResult
 
 
@@ -45,7 +41,9 @@ def test_targeted_area_column_and_reported_peak_area_use_ms1_morphology_area() -
             selected_candidate=None,
             n_prominent_peaks=1,
         ),
-        selected_hypothesis=_hypothesis(integration),
+        selected_hypothesis=selected_targeted_hypothesis(
+            integration, target_label="Analyte"
+        ),
     )
 
     assert result.reported_peak_area == pytest.approx(900.0)
@@ -136,7 +134,9 @@ def test_missing_morphology_area_publishes_no_area_instead_of_raw_area() -> None
             selected_candidate=None,
             n_prominent_peaks=1,
         ),
-        selected_hypothesis=_hypothesis(integration),
+        selected_hypothesis=selected_targeted_hypothesis(
+            integration, target_label="Analyte"
+        ),
     )
 
     decision = primary_matrix_area_from_integration(integration)
@@ -145,15 +145,3 @@ def test_missing_morphology_area_publishes_no_area_instead_of_raw_area() -> None
     assert decision.source == ""
     assert decision.reason == MISSING_MS1_MORPHOLOGY_AREA
     assert result.reported_peak_area is None
-
-
-def _hypothesis(integration: IntegrationResult) -> PeakHypothesis:
-    return PeakHypothesis(
-        hypothesis_id="hypothesis-fe0",
-        target_label="Analyte",
-        role="Analyte",
-        istd_pair="",
-        integration=integration,
-        evidence=EvidenceVector(),
-        audit=AuditTrail(),
-    )

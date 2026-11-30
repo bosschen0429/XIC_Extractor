@@ -89,7 +89,7 @@ def build_extraction_result(
     from xic_extractor.extraction import result_models
 
     selection_decision = (
-        selection_decision_from_hypothesis(selected_hypothesis, peak_result=peak_result)
+        selection_decision_from_hypothesis(selected_hypothesis)
         if selected_hypothesis is not None
         else None
     )

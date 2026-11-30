@@ -114,7 +114,6 @@ def test_completed_result_preserves_selected_candidate_through_workbook(
     scores = {row.candidate: row.raw_score for row in peak_result.candidate_scores}
     assert scores[first] < scores[second]
     assert result.selected_hypothesis.evidence.raw_score == scores[selected]
-    assert result.selected_hypothesis.evidence.reason == peak_result.reason
     assert f"{selected.peak.rt:.5f}" in result.selected_hypothesis.hypothesis_id
     assert result.selected_hypothesis.integration.rt_apex_min == pytest.approx(
         selected.peak.rt

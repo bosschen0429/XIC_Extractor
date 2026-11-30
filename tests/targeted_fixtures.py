@@ -1,6 +1,7 @@
 """Synthetic Targeted inputs shared by method and Workbench tests."""
 
 from xic_extractor.evidence.neutral_loss import CandidateMS2Evidence, NLStatus
+from xic_extractor.peak_detection.evidence_semantics import EvidenceDecisionSemantics
 from xic_extractor.peak_detection.hypotheses import (
     AuditTrail,
     EvidenceVector,
@@ -51,7 +52,10 @@ def selected_targeted_hypothesis(
         role=role,
         istd_pair=istd_pair,
         integration=integration,
-        evidence=EvidenceVector(reason="selected spine"),
+        evidence=EvidenceVector(
+            decision_semantics=EvidenceDecisionSemantics(decision_class="accepted"),
+            projected_reason="decision: accepted",
+        ),
         audit=AuditTrail(),
     )
 

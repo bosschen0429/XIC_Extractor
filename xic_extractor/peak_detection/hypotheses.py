@@ -1,10 +1,9 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 
 from xic_extractor.evidence.neutral_loss import CandidateMS2Evidence
 from xic_extractor.peak_detection.evidence_facts import (
-    CandidateEvidenceFacts,
     decision_semantics_from_candidate_facts,
     projected_reason_from_candidate_facts,
 )
@@ -25,13 +24,12 @@ from xic_extractor.peak_detection.traces import TraceGroup
 class EvidenceVector:
     """Audit evidence attached to a peak hypothesis."""
 
+    decision_semantics: EvidenceDecisionSemantics
+    projected_reason: str
     raw_score: int | None = None
     support_labels: tuple[str, ...] = ()
     concern_labels: tuple[str, ...] = ()
     cap_labels: tuple[str, ...] = ()
-    reason: str = ""
-    projected_reason: str = ""
-    evidence_facts: CandidateEvidenceFacts | None = None
     quality_flags: tuple[str, ...] = ()
     prominence: float | None = None
     region_scan_count: int | None = None
@@ -52,7 +50,6 @@ class EvidenceVector:
     rt_prior_min: float | None = None
     baseline_score: float | None = None
     common: CommonEvidence | None = None
-    decision_semantics: EvidenceDecisionSemantics | None = None
 
 
 @dataclass(frozen=True)
@@ -113,8 +110,6 @@ def build_selected_peak_hypothesis(
         candidate_ms2_evidence,
         count_no_ms2_as_detected=count_no_ms2_as_detected,
     )
-    if peak_result.reason:
-        evidence = replace(evidence, reason=peak_result.reason)
     return PeakHypothesis(
         hypothesis_id=hypothesis_audit_id(
             sample_name=trace_group.sample_name,
@@ -154,9 +149,7 @@ def _evidence_from_candidate(
         support_labels=score.support_labels,
         concern_labels=score.concern_labels,
         cap_labels=score.cap_labels,
-        reason=score.reason,
         projected_reason=projected_reason,
-        evidence_facts=facts,
         quality_flags=tuple(str(flag) for flag in candidate.quality_flags),
         prominence=candidate.prominence,
         region_scan_count=candidate.region_scan_count,

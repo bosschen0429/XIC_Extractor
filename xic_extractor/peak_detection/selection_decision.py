@@ -4,7 +4,6 @@ from dataclasses import dataclass
 
 from xic_extractor.peak_detection.evidence_semantics import DecisionClass
 from xic_extractor.peak_detection.hypotheses import PeakHypothesis
-from xic_extractor.peak_detection.models import PeakDetectionResult
 
 
 @dataclass(frozen=True)
@@ -22,63 +21,32 @@ class PeakHypothesisSelectionDecision:
 
 def selection_decision_from_hypothesis(
     hypothesis: PeakHypothesis,
-    *,
-    peak_result: PeakDetectionResult | None = None,
 ) -> PeakHypothesisSelectionDecision:
-    fallback_reason = "" if peak_result is None else _fallback_reason(peak_result)
-
     evidence = hypothesis.evidence
     semantics = evidence.decision_semantics
-    if semantics is None:
-        decision_class: DecisionClass = "review"
-        support_reasons: tuple[str, ...] = ()
-        conflict_reasons: tuple[str, ...] = ()
-        review_reasons: tuple[str, ...] = ("insufficient_typed_evidence",)
-        not_counted_reasons: tuple[str, ...] = ()
-        exclusion_reasons: tuple[str, ...] = ()
-        ambiguity_reasons: tuple[str, ...] = ()
-    else:
-        decision_class = semantics.decision_class
-        support_reasons = semantics.support_reasons
-        conflict_reasons = semantics.conflict_reasons
-        review_reasons = semantics.review_reasons
-        not_counted_reasons = semantics.not_counted_reasons
-        exclusion_reasons = semantics.exclusion_reasons
-        ambiguity_reasons = semantics.ambiguity_reasons
-
     return PeakHypothesisSelectionDecision(
-        decision_class=decision_class,
-        projected_reason=(
-            evidence.projected_reason or evidence.reason or fallback_reason
-        ),
-        support_reasons=support_reasons,
-        conflict_reasons=conflict_reasons,
-        review_reasons=review_reasons,
-        not_counted_reasons=not_counted_reasons,
-        exclusion_reasons=exclusion_reasons,
-        ambiguity_reasons=ambiguity_reasons,
+        decision_class=semantics.decision_class,
+        projected_reason=evidence.projected_reason,
+        support_reasons=semantics.support_reasons,
+        conflict_reasons=semantics.conflict_reasons,
+        review_reasons=semantics.review_reasons,
+        not_counted_reasons=semantics.not_counted_reasons,
+        exclusion_reasons=semantics.exclusion_reasons,
+        ambiguity_reasons=semantics.ambiguity_reasons,
         evidence_sources=_evidence_sources(hypothesis),
     )
-
-
-def _fallback_reason(peak_result: PeakDetectionResult) -> str:
-    return peak_result.reason or ""
 
 
 def _evidence_sources(hypothesis: PeakHypothesis) -> tuple[str, ...]:
     evidence = hypothesis.evidence
     semantics = evidence.decision_semantics
     reasons = (
-        ()
-        if semantics is None
-        else (
-            *semantics.support_reasons,
-            *semantics.conflict_reasons,
-            *semantics.review_reasons,
-            *semantics.not_counted_reasons,
-            *semantics.exclusion_reasons,
-            *semantics.ambiguity_reasons,
-        )
+        *semantics.support_reasons,
+        *semantics.conflict_reasons,
+        *semantics.review_reasons,
+        *semantics.not_counted_reasons,
+        *semantics.exclusion_reasons,
+        *semantics.ambiguity_reasons,
     )
     sources: list[str] = []
     if (
@@ -108,6 +76,5 @@ def _evidence_sources(hypothesis: PeakHypothesis) -> tuple[str, ...]:
         or any("trace_morphology" in reason for reason in reasons)
     ):
         sources.append("trace_morphology")
-    if evidence.evidence_facts is not None or evidence.projected_reason:
-        sources.append("typed_candidate_evidence_facts")
-    return tuple(dict.fromkeys(sources))
+    sources.append("typed_candidate_evidence_facts")
+    return tuple(sources)
