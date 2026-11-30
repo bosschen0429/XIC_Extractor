@@ -1576,7 +1576,6 @@ def test_formal_partition_reuses_prepared_group_ids_with_ms1_only_members(
     adapter.run_backfill(store, lambda: None)
     assert calls == [1]
     (composed,) = adapter._backfill_partitions
-    assert composed.composed.child_count == 1
     persisted = store.read(composed.sealed.index)
     assert {
         group.group_hypothesis_id for group in persisted.initial_groups

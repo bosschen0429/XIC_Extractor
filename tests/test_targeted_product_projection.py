@@ -13,7 +13,7 @@ from xic_extractor.output.targeted_product_model import (
 
 def test_projection_counts_istd_dropout_without_legacy_nl_authority() -> None:
     projection = build_targeted_product_projection(
-        TargetedProductContext(role="ISTD", expected_present=True),
+        TargetedProductContext(role="ISTD"),
         rt=11.9888,
         area=1.55e7,
         support_reasons=("ms1_peak_present", "trace_coherent"),
@@ -35,11 +35,11 @@ def test_same_nl_evidence_can_project_to_different_product_counts() -> None:
     }
 
     istd_projection = build_targeted_product_projection(
-        TargetedProductContext(role="ISTD", expected_present=True),
+        TargetedProductContext(role="ISTD"),
         **shared,
     )
     analyte_projection = build_targeted_product_projection(
-        TargetedProductContext(role="Analyte", expected_present=False),
+        TargetedProductContext(role="Analyte"),
         **shared,
         not_counted_reasons=("analyte_nl_fail_requires_policy",),
     )
@@ -53,7 +53,7 @@ def test_same_nl_evidence_can_project_to_different_product_counts() -> None:
 
 def test_projection_blocks_when_ms1_peak_is_not_positive() -> None:
     projection = build_targeted_product_projection(
-        TargetedProductContext(role="ISTD", expected_present=True),
+        TargetedProductContext(role="ISTD"),
         rt=11.9888,
         area=0.0,
         support_reasons=("ms1_peak_present",),
@@ -66,9 +66,7 @@ def test_projection_blocks_when_ms1_peak_is_not_positive() -> None:
 
 def test_expected_istd_without_required_nl_is_not_confirmed() -> None:
     projection = build_targeted_product_projection(
-        TargetedProductContext(
-            role="ISTD", expected_present=True, neutral_loss_required=True
-        ),
+        TargetedProductContext(role="ISTD", neutral_loss_required=True),
         rt=8.5,
         area=1234.5,
         support_reasons=("ms1_peak_present",),
@@ -80,9 +78,7 @@ def test_expected_istd_without_required_nl_is_not_confirmed() -> None:
 
 def test_backfill_label_alone_does_not_confirm_istd() -> None:
     projection = build_targeted_product_projection(
-        TargetedProductContext(
-            role="ISTD", expected_present=True, neutral_loss_required=True
-        ),
+        TargetedProductContext(role="ISTD", neutral_loss_required=True),
         rt=8.5,
         area=1234.5,
         review_reasons=("BACKFILL_ACCEPTED",),
@@ -93,9 +89,7 @@ def test_backfill_label_alone_does_not_confirm_istd() -> None:
 def test_backfill_does_not_override_unresolved_identity_or_missing_quantity() -> None:
     for area, conflicts in ((0.0, ()), (1234.5, ("unresolved_identity",))):
         projection = build_targeted_product_projection(
-            TargetedProductContext(
-                role="ISTD", expected_present=True, neutral_loss_required=True
-            ),
+            TargetedProductContext(role="ISTD", neutral_loss_required=True),
             rt=8.5,
             area=area,
             backfill_supported=True,
@@ -129,9 +123,7 @@ def _analyte(
 
 def _istd(*, cid_nl: bool = True, backfill: bool = False) -> object:
     return build_targeted_product_projection(
-        TargetedProductContext(
-            role="ISTD", expected_present=True, neutral_loss_required=True
-        ),
+        TargetedProductContext(role="ISTD", neutral_loss_required=True),
         rt=9.0,
         area=5.0e6,
         cid_nl_supported=cid_nl,

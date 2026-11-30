@@ -63,7 +63,6 @@ def _with_context_reasons(
         targeted_product_projection=build_targeted_product_projection(
             TargetedProductContext(
                 role="ISTD" if target.is_istd else "Analyte",
-                expected_present=target.is_istd,
                 target_label=target.label,
                 istd_pair=target.istd_pair,
                 neutral_loss_required=target.neutral_loss_da is not None,

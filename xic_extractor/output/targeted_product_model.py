@@ -16,7 +16,6 @@ ReviewState = Literal["none", "flagged", "review_required"]
 @dataclass(frozen=True)
 class TargetedProductContext:
     role: str
-    expected_present: bool = False
     target_label: str = ""
     istd_pair: str = ""
     neutral_loss_required: bool = False

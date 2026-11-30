@@ -127,7 +127,6 @@ TWritten = TypeVar("TWritten")
 class ComposedUntargetedPartition:
     """What one composed partition reports besides the children it stored."""
 
-    child_count: int = 0
     excluded_candidate_ids: tuple[str, ...] = ()
     child_order_keys: tuple[str, ...] = ()
     has_flagged_backfill_risk: bool = False
@@ -282,7 +281,6 @@ def compose_and_persist_untargeted_partition(
         alignment_config=alignment_config,
         known_istd_reference=known_istd_reference,
     )
-    child_count = 0
     child_order_keys: list[str] = []
     has_flagged_backfill_risk = False
     membership_risks = accepted_membership_risks(inputs.initial_groups)
@@ -292,10 +290,9 @@ def compose_and_persist_untargeted_partition(
     )
 
     def child_outputs() -> Iterator[object]:
-        nonlocal child_count, has_flagged_backfill_risk
+        nonlocal has_flagged_backfill_risk
         for completion, receipts in inputs.completions:
             child = completion.complete(receipts)
-            child_count += 1
             child_order_keys.append(child.first_method_subject_id)
             has_flagged_backfill_risk = has_flagged_backfill_risk or any(
                 risk.risk_flags
@@ -316,7 +313,6 @@ def compose_and_persist_untargeted_partition(
         child_outputs(),
     )
     return written, ComposedUntargetedPartition(
-        child_count=child_count,
         excluded_candidate_ids=tuple(
             item.candidate_id for item in inputs.request.excluded_candidates
         ),

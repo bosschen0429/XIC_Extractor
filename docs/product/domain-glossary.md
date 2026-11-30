@@ -262,7 +262,6 @@ Persisted and public exceptions retain their exact spelling:
 
 | Spelling | Why it remains |
 | --- | --- |
-| `owner_backfill_evaluation_coverage` | Public run-output field |
 | `alignment_owner_backfill_*`, `alignment.owner_backfill` | Existing artifact names, source labels, and timing stage |
 
 The MS2 boundary search's `boundary_rescue` names a distinct peak-detection
