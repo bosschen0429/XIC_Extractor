@@ -1,18 +1,14 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal
 
 from xic_extractor.peak_detection.evidence_semantics import DecisionClass
 from xic_extractor.peak_detection.hypotheses import PeakHypothesis
 from xic_extractor.peak_detection.models import PeakDetectionResult
 
-SelectionDecisionPolicySource = Literal["selected_hypothesis_decision"]
-
 
 @dataclass(frozen=True)
 class PeakHypothesisSelectionDecision:
-    selected_candidate_id: str
     trace_group_id: str
     decision_class: DecisionClass
     projected_reason: str
@@ -23,7 +19,6 @@ class PeakHypothesisSelectionDecision:
     exclusion_reasons: tuple[str, ...] = ()
     ambiguity_reasons: tuple[str, ...] = ()
     evidence_sources: tuple[str, ...] = ()
-    policy_source: SelectionDecisionPolicySource = "selected_hypothesis_decision"
 
 
 def selection_decision_from_hypothesis(
@@ -55,7 +50,6 @@ def selection_decision_from_hypothesis(
         ambiguity_reasons = semantics.ambiguity_reasons
 
     return PeakHypothesisSelectionDecision(
-        selected_candidate_id=hypothesis.hypothesis_id,
         trace_group_id=hypothesis.trace_group_id,
         decision_class=decision_class,
         projected_reason=(

@@ -24,20 +24,10 @@ DecisionClass = Literal["accepted", "review", "not_counted", "excluded", "ambigu
 class CommonEvidence:
     source: EvidenceSource
     provenance: str = ""
-    ms1_peak_found: bool | None = None
-    ms1_apex_rt_min: float | None = None
-    ms1_area: float | None = None
-    ms1_height: float | None = None
-    ms1_peak_rt_start: float | None = None
-    ms1_peak_rt_end: float | None = None
-    rt_delta_min: float | None = None
     trace_quality: str = ""
-    scan_support_score: float | None = None
     neutral_loss_tag: str = ""
     configured_neutral_loss_da: float | None = None
     observed_neutral_loss_da: float | None = None
-    neutral_loss_error_ppm: float | None = None
-    seed_event_count: int | None = None
     ms2_present: bool | None = None
     nl_match: bool | None = None
     ms2_trace_strength: str = ""

@@ -111,15 +111,9 @@ def test_completed_result_preserves_selected_candidate_through_workbook(
     result = assessment.complete_result(peak_result, scoring_context_builder=builder)
     assert result.physical_evaluation == evaluation
     assert result.selected_hypothesis is not None
-    assert result.selected_hypothesis.audit.selected is True
     assert result.selected_hypothesis.trace_group_id == trace_group.trace_group_id
     assert result.selection_decision is not None
-    assert (
-        result.selection_decision.selected_candidate_id
-        == result.selected_hypothesis.hypothesis_id
-    )
     assert result.candidate_ms2_evidence == (first_ms2, second_ms2)[selected_index]
-    assert result.selected_hypothesis.evidence.best_ms2_scan_rt_min == selected.peak.rt
     scores = {row.candidate: row.raw_score for row in peak_result.candidate_scores}
     assert scores[first] < scores[second]
     assert result.selected_hypothesis.evidence.raw_score == scores[selected]

@@ -29,19 +29,15 @@ if TYPE_CHECKING:
 EvidenceQuality = Literal["strong", "clean", "borderline", "poor", "unknown"]
 RtEvidenceStatus = Literal["missing", "close", "borderline", "far"]
 RtWindowStatus = Literal["inside", "borderline", "outside", "unknown"]
-AcquisitionOpportunity = Literal["observed", "not_observed", "not_required"]
 
 PAIRED_ISTD_MAX_DELTA_MIN = 1.0
 
 
 @dataclass(frozen=True)
 class TraceEvidenceFacts:
-    local_sn_ratio: float | None = None
     local_sn_quality: EvidenceQuality = "unknown"
     baseline_method: str = ""
-    residual_mad: float | None = None
     noise_sigma: float | None = None
-    noise_source: str = ""
     active_trace_source: str = ""
     morphology_trace_method: str = ""
     morphology_trace_window_points: int | None = None
@@ -49,9 +45,6 @@ class TraceEvidenceFacts:
     width_quality: EvidenceQuality = "unknown"
     noise_shape_quality: EvidenceQuality = "unknown"
     scan_count: int | None = None
-    duration_min: float | None = None
-    edge_ratio: float | None = None
-    continuity: float | None = None
     quality_flags: tuple[str, ...] = ()
     hard_quality_flags: tuple[str, ...] = ()
 
@@ -66,21 +59,15 @@ class ChemicalEvidenceFacts:
     trigger_scan_count: int | None = None
     strict_nl_scan_count: int | None = None
     alignment_source: str = ""
-    acquisition_opportunity: AcquisitionOpportunity = "not_observed"
 
 
 @dataclass(frozen=True)
 class RtEvidenceFacts:
-    selected_apex_rt_min: float
     rt_min: float | None = None
     rt_max: float | None = None
     rt_prior_min: float | None = None
-    rt_prior_sigma_min: float | None = None
-    rt_prior_delta_min: float | None = None
     rt_prior_status: RtEvidenceStatus = "missing"
     window_status: RtWindowStatus = "unknown"
-    paired_istd_anchor_rt_min: float | None = None
-    paired_istd_delta_min: float | None = None
     paired_istd_status: RtEvidenceStatus = "missing"
     role: str = ""
     istd_pair: str = ""
@@ -256,16 +243,14 @@ def _signal_set_from_facts(
 
 
 def _trace_facts(candidate: PeakCandidate, ctx: ScoringContext) -> TraceEvidenceFacts:
-    local_ratio, local_quality, baseline_method, noise_source = _local_sn_facts(ctx)
+    local_quality, baseline_method = _local_sn_facts(ctx)
     flags = tuple(dict.fromkeys(str(flag) for flag in candidate.quality_flags))
     return TraceEvidenceFacts(
-        local_sn_ratio=local_ratio,
         local_sn_quality=local_quality,
         baseline_method=baseline_method,
         noise_sigma=(
             ctx.signal_quality.noise_sigma if ctx.signal_quality is not None else None
         ),
-        noise_source=noise_source,
         active_trace_source=ctx.active_trace_source,
         morphology_trace_method=ctx.morphology_trace_method,
         morphology_trace_window_points=ctx.morphology_trace_window_points,
@@ -282,26 +267,16 @@ def _trace_facts(candidate: PeakCandidate, ctx: ScoringContext) -> TraceEvidence
             clean_label="clean",
         ),
         scan_count=candidate.region_scan_count,
-        duration_min=candidate.region_duration_min,
-        edge_ratio=candidate.region_edge_ratio,
-        continuity=candidate.region_trace_continuity,
         quality_flags=flags,
         hard_quality_flags=hard_quality_flags(flags),
     )
 
 
-def _local_sn_facts(
-    ctx: ScoringContext,
-) -> tuple[float | None, EvidenceQuality, str, str]:
+def _local_sn_facts(ctx: ScoringContext) -> tuple[EvidenceQuality, str]:
     quality = ctx.signal_quality
     if quality is None:
-        return None, "unknown", "", ""
-    return (
-        quality.signal_to_noise,
-        quality.scoring_quality,
-        ctx.baseline_method,
-        "rt_weighted_three_point_residual_sigma",
-    )
+        return "unknown", ""
+    return quality.scoring_quality, ctx.baseline_method
 
 
 def _chemical_facts(ctx: ScoringContext) -> ChemicalEvidenceFacts:
@@ -317,13 +292,6 @@ def _chemical_facts(ctx: ScoringContext) -> ChemicalEvidenceFacts:
         trigger_scan_count=ctx.trigger_scan_count,
         strict_nl_scan_count=ctx.strict_nl_scan_count,
         alignment_source=str(ctx.ms2_alignment_source or ""),
-        acquisition_opportunity=(
-            "not_required"
-            if not neutral_loss_required
-            else "observed"
-            if ms2_present
-            else "not_observed"
-        ),
     )
 
 
@@ -337,11 +305,6 @@ def _rt_facts(
 ) -> RtEvidenceFacts:
     selected_rt = float(candidate.selection_apex_rt)
     rt_prior = ctx.rt_prior
-    rt_prior_delta = (
-        round(abs(selected_rt - float(rt_prior)), 10)
-        if rt_prior is not None and _is_finite(float(rt_prior))
-        else None
-    )
     paired_istd_delta = (
         round(abs(selected_rt - float(paired_istd_anchor_rt_min)), 10)
         if paired_istd_anchor_rt_min is not None
@@ -359,16 +322,11 @@ def _rt_facts(
         float(ctx.rt_max),
     )[0]
     return RtEvidenceFacts(
-        selected_apex_rt_min=selected_rt,
         rt_min=_optional_float(ctx.rt_min),
         rt_max=_optional_float(ctx.rt_max),
         rt_prior_min=_optional_float(rt_prior),
-        rt_prior_sigma_min=_optional_float(ctx.rt_prior_sigma),
-        rt_prior_delta_min=rt_prior_delta,
         rt_prior_status=_rt_prior_status(rt_prior, rt_severity),
         window_status=_window_status(centrality_severity),
-        paired_istd_anchor_rt_min=paired_istd_anchor_rt_min,
-        paired_istd_delta_min=paired_istd_delta,
         paired_istd_status=_paired_istd_status(
             role=role,
             delta_min=paired_istd_delta,

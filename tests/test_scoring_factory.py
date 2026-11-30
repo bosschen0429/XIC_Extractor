@@ -257,10 +257,6 @@ def test_scoring_contexts_share_physical_baseline_and_raw_noise(
                 max(0.0, raw[apex] - result.prepared.baseline[apex])
                 / expected.noise_sigma
             )
-            assert (
-                build_candidate_evidence_facts(candidate, ctx).trace.local_sn_ratio
-                == expected.signal_to_noise
-            )
     assert solves == 1
 
 
@@ -405,11 +401,7 @@ def _candidate(
     candidate = PeakCandidate(
         peak=peak,
         selection_apex_rt=10.0,
-        selection_apex_intensity=8.0,
         selection_apex_index=apex_index,
-        raw_apex_rt=10.0,
-        raw_apex_intensity=8.0,
-        raw_apex_index=apex_index,
         prominence=7.0,
     )
     if quality_flags:

@@ -29,12 +29,10 @@ def test_selection_decision_projects_accepted_typed_semantics() -> None:
 
     decision = selection_decision_from_hypothesis(hypothesis)
 
-    assert decision.selected_candidate_id == "SampleA|Analyte|selected"
     assert decision.trace_group_id == "SampleA|Analyte|trace"
     assert decision.decision_class == "accepted"
     assert decision.projected_reason == "decision: accepted"
     assert decision.support_reasons == ("ms1_coherent", "candidate_aligned_ms2_nl")
-    assert decision.policy_source == "selected_hypothesis_decision"
     assert "candidate_aligned_ms2_nl" in decision.evidence_sources
 
 
@@ -162,8 +160,5 @@ def _hypothesis(
             area_raw_counts_seconds=1234.0,
         ),
         evidence=evidence,
-        audit=AuditTrail(
-            proposal_sources=proposal_sources,
-            selected=True,
-        ),
+        audit=AuditTrail(proposal_sources=proposal_sources),
     )

@@ -57,11 +57,7 @@ def _result(*, nl: CandidateMS2Evidence | None = None) -> ExtractionResult:
     candidate = PeakCandidate(
         peak=peak,
         selection_apex_rt=9.0,
-        selection_apex_intensity=450.0,
         selection_apex_index=10,
-        raw_apex_rt=9.03,
-        raw_apex_intensity=500.0,
-        raw_apex_index=11,
         prominence=100.0,
     )
     peak_result = PeakDetectionResult(

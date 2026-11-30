@@ -126,7 +126,7 @@ Keep these facts on separate axes:
 - `missing` means no completed scientific evaluation; `absent` means a completed
   evaluation found no supported hypothesis.
 - `unassessable` is a reviewed evidence conclusion, not a pending-review status.
-- Missing DDA MS2/product/NL evidence is `not_observed` by default. It is
+- Missing DDA MS2/product/NL evidence counts as not observed by default. It is
   negative evidence only when acquisition opportunity, local sensitivity,
   precursor selection or scan coverage, and comparable positive controls show it
   should have been observed; a DDA trigger alone does not show that. A scan-free

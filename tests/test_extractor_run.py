@@ -121,24 +121,6 @@ def test_run_no_nl_reference_selects_each_samples_component(
             pytest.fail("no-NL must not query MS2")
 
     monkeypatch.setattr(_OPEN_RAW_SEAM, lambda path, _dll, **_kwargs: Raw(path.stem))
-    if pair_state == "credible":
-        acquire = extractor.acquire
-
-        def acquire_with_anchor_evidence(*args, **kwargs):
-            acquired = acquire(*args, **kwargs)
-            for file in acquired.file_results:
-                peak_result = file.results[target.label].peak_result
-                anchor_rt = expected[file.sample_name][0] - 1.0
-                assert peak_result.candidate_scores
-                for score in peak_result.candidate_scores:
-                    assert score.evidence_facts is not None
-                    rt_facts = score.evidence_facts.rt
-                    assert rt_facts.paired_istd_anchor_rt_min == pytest.approx(
-                        anchor_rt
-                    )
-            return acquired
-
-        monkeypatch.setattr(extractor, "acquire", acquire_with_anchor_evidence)
     output = extractor.run(config, targets)
 
     assert {file.sample_name for file in output.file_results} == set(expected)
@@ -152,9 +134,6 @@ def test_run_no_nl_reference_selects_each_samples_component(
         if pair_state == "credible":
             anchor_rt = reference_apex - 1.0
             assert result.peak_result.paired_istd_anchor_rt == pytest.approx(anchor_rt)
-            assert result.peak_result.selection_reference_rt == pytest.approx(
-                reference_apex
-            )
             assert result.reported_peak_start < measured_apex
             assert result.reported_peak_end > reference_apex
             single_lobe_area = (
@@ -175,7 +154,6 @@ def test_run_no_nl_reference_selects_each_samples_component(
             assert other.reported_peak_area == result.reported_peak_area
         if pair_state in {"no_signal", "untrusted"}:
             assert result.peak_result.paired_istd_anchor_rt is None
-            assert result.peak_result.selection_reference_rt == pytest.approx(9.0)
         physical = result.physical_evaluation
         assert physical is not None and physical.answer.selected_segment is not None
         assert result.reported_peak_area == pytest.approx(

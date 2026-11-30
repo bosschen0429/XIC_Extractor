@@ -36,11 +36,7 @@ class PeakCandidate:
 
     peak: PeakResult
     selection_apex_rt: float
-    selection_apex_intensity: float
     selection_apex_index: int
-    raw_apex_rt: float
-    raw_apex_intensity: float
-    raw_apex_index: int
     prominence: float
     quality_flags: tuple[LocalMinimumQualityFlag, ...] = ()
     region_scan_count: int | None = None
@@ -50,8 +46,6 @@ class PeakCandidate:
     proposal_sources: tuple[str, ...] = ()
     source_apex_rank: int | None = None
     merge_note: str = ""
-    ms2_evidence_peak_start: float | None = None
-    ms2_evidence_peak_end: float | None = None
     physical_segment: PhysicalSegment | None = None
 
 
@@ -90,7 +84,6 @@ class PeakDetectionResult:
     severities: tuple[tuple[int, str], ...] = ()
     score_breakdown: tuple[tuple[str, str], ...] = ()
     candidate_scores: tuple[PeakCandidateScore, ...] = ()
-    selection_reference_rt: float | None = None
     paired_istd_anchor_rt: float | None = None
 
     @property

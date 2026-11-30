@@ -212,8 +212,6 @@ class TargetedCandidateAssessment:
         return score_selected_peak(
             candidate_population,
             selected,
-            preferred_rt=self.preferred_rt,
-            strict_preferred_rt=self.strict_preferred_rt,
             scoring_context_builder=scoring_context_builder,
             evidence_role="ISTD" if self.target.is_istd else "Analyte",
             istd_pair=self.target.istd_pair,
