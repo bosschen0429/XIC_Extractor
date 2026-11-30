@@ -4,20 +4,16 @@ import csv
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal, cast
+from typing import cast
 
-TagKind = Literal["neutral_loss"]
 _CsvRow = dict[str | None, object]
 
 
 @dataclass(frozen=True)
 class FeatureTagProfile:
-    tag_kind: TagKind
     tag_label: str
     tag_name: str
     parameter_mz_or_da: float
-    mass_tolerance_ppm: float
-    intensity_cutoff: float
 
 
 def load_feature_tag_profiles(path: Path) -> list[FeatureTagProfile]:
@@ -36,20 +32,14 @@ def load_feature_tag_profiles(path: Path) -> list[FeatureTagProfile]:
 
         label = _extract_label(row)
         _required(row, "Tag No.", row_number)
+        parameter = _parse_float(row, "Tag Parameters (Da or m/z)", row_number)
+        _parse_float(row, "Mass Tolerance (ppm)", row_number)
+        _parse_float(row, "Intensity Cutoff (height)", row_number)
         profiles.append(
             FeatureTagProfile(
-                tag_kind="neutral_loss",
                 tag_label=label,
                 tag_name=_normalize_tag_name(label),
-                parameter_mz_or_da=_parse_float(
-                    row, "Tag Parameters (Da or m/z)", row_number
-                ),
-                mass_tolerance_ppm=_parse_float(
-                    row, "Mass Tolerance (ppm)", row_number
-                ),
-                intensity_cutoff=_parse_float(
-                    row, "Intensity Cutoff (height)", row_number
-                ),
+                parameter_mz_or_da=parameter,
             )
         )
     return profiles

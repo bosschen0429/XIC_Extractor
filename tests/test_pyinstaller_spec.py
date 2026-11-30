@@ -153,7 +153,7 @@ from xic_extractor.untargeted_execution.partition.cid_nl_sample_acquisition impo
 from xic_extractor.presets import bind_cid_nl_recipe, load_preset
 
 preset = load_preset("dna_dr")
-recipe = bind_cid_nl_recipe(preset, "align_only")
+recipe = bind_cid_nl_recipe(preset)
 if not is_supported_alignment_discovery(recipe.discovery_settings):
     raise RuntimeError("installed public CID-NL preset did not satisfy its predicate")
 
@@ -228,7 +228,6 @@ metadata_output.write_text(
             "module_files": module_files,
             "cli_help_names": cli_help_names,
             "preset": preset.name,
-            "route": recipe.route,
         }
     ),
     encoding="utf-8",
@@ -527,7 +526,6 @@ def test_built_wheel_exposes_public_cid_nl_activation_surface(
         "write_alignment_tsvs",
     ]
     assert metadata["preset"] == "DNA dR"
-    assert metadata["route"] == "align_only"
     assert metadata["cli_help_names"] == [
         "xic-align-cli",
         "xic-discovery-cli",

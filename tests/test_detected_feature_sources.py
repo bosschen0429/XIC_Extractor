@@ -35,7 +35,7 @@ def test_generic_feature_and_cid_nl_routes_work_without_delta_mass_provider(
             features = tuple(
                 DetectedFeature(
                     sample_stem=sample, feature_id="feature-1",
-                    source_feature_row_id=None, mz=mz, rt_apex_min=8.5,
+                    mz=mz, rt_apex_min=8.5,
                     rt_start_min=8.4, rt_end_min=8.6, height=height,
                     area=height * 2, trace_quality="OK", shape_score=None,
                     source="test_feature_source",
@@ -55,7 +55,7 @@ def test_generic_feature_and_cid_nl_routes_work_without_delta_mass_provider(
             settings = apply_to_discovery(preset)
             assert settings.selected_tag_names == ("DNA_dR",)
             assert settings.neutral_loss_profiles[0].neutral_loss_da == 116.0474
-            recipe = bind_cid_nl_recipe(preset, "discovery_only")
+            recipe = bind_cid_nl_recipe(preset)
             assert recipe.discovery_settings == settings
             try:
                 main(["--help"])

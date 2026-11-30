@@ -25,7 +25,6 @@ class PreparedGroupingExperiment:
     inputs: GroupingInputs
     groups: tuple[CrossSamplePeakGroupHypothesis, ...]
     rt_calibration: BatchRtCalibration | None
-    selected_partition_count: int
     total_partition_count: int
     initial_job_count: int
 
@@ -92,7 +91,6 @@ def grouping_experiment_from_prepared(
         inputs=inputs,
         groups=tuple(groups),
         rt_calibration=rt_calibration,
-        selected_partition_count=partition_count,
         total_partition_count=partition_count,
         initial_job_count=initial_job_count,
     )

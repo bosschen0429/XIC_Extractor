@@ -161,5 +161,5 @@ def _hypothesis(integration: IntegrationResult) -> PeakHypothesis:
         analysis_mode="targeted",
         integration=integration,
         evidence=EvidenceVector(),
-        audit=AuditTrail(selected=True),
+        audit=AuditTrail(),
     )

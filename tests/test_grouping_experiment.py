@@ -664,7 +664,6 @@ def test_grouping_anchor_table_lists_istd_knots_without_any_workset(
             ),
             groups=(),
             rt_calibration=calibration,
-            selected_partition_count=0,
             total_partition_count=0,
             initial_job_count=0,
         )

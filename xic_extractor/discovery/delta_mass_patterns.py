@@ -4,14 +4,14 @@ from __future__ import annotations
 
 from bisect import bisect_left, bisect_right
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from math import sqrt
 
 import numpy as np
 
 from xic_extractor.configuration.delta_mass import DeltaMassPatternSettings
 from xic_extractor.discovery.detected_features import DetectedFeature
-from xic_extractor.mass_accuracy import mz_window, signed_ppm_error
+from xic_extractor.mass_accuracy import mz_window
 from xic_extractor.xic_models import XICRequest, XICTrace
 
 
@@ -26,7 +26,6 @@ class DeltaMassPositionResult:
     partner_source: str = "missing"
     feature_id: str | None = None
     observed_mz: float | None = None
-    mz_error_ppm: float | None = None
     apex_rt_min: float | None = None
     apex_delta_sec: float | None = None
     height: float | None = None
@@ -36,7 +35,6 @@ class DeltaMassPositionResult:
     shape_r_threshold: float | None = None
     position_status: str = "skipped"
     raw_peak_height: float | None = None
-    local_background: float | None = None
     background_noise: float | None = None
     height_above_background: float | None = None
     required_height_above_background: float | None = None
@@ -50,21 +48,14 @@ class DeltaMassCandidate:
     method_label: str
     pattern_id: str
     candidate_id: str
-    anchor_position: str
     anchor_feature_id: str
     base_mz: float
     base_rt_apex_min: float
     base_height: float | None
     positions: tuple[DeltaMassPositionResult, ...]
     status: str = "candidate"
-    rejected_at_layer: int | None = None
     reject_reason: str = ""
-    cid_nl_base_status: str = ""
     cid_nl_base_peak_id: str = ""
-    cid_nl_base_join_mode: str = ""
-    cid_nl_base_unmatched_reason: str = ""
-    cid_nl_base_peak_status: str = ""
-    base_expected_net_height: float | None = None
     base_support_score: float | None = None
     base_support_status: str = "not_required"
 
@@ -74,7 +65,6 @@ class DeltaMassPreparation:
     candidates: tuple[DeltaMassCandidate, ...]
     requests: tuple[XICRequest, ...] = ()
     request_positions: tuple[tuple[int, int], ...] = ()
-    counts: dict[str, int] = field(default_factory=dict)
     background_positions: tuple[tuple[int, int], ...] = ()
 
 
@@ -92,24 +82,14 @@ def prepare_delta_mass_candidates(
     masses = [f.mz for f in ordered]
     candidates: list[DeltaMassCandidate] = []
     seen: set[tuple[str, tuple[str | None, ...]]] = set()
-    counts = {
-        "eligible_anchors": 0,
-        "layer_1_rejected": 0,
-        "layer_2_rejected": 0,
-        "layer_2_deduplicated": 0,
-        "layer_3_rejected": 0,
-    }
     for anchor in features:
         if anchor.trace_quality != "OK":
-            counts["layer_1_rejected"] += 1
             continue
-        counts["eligible_anchors"] += 1
         for role in settings.positions:
             if role.label not in settings.anchor_positions:
                 continue
             base_mz = anchor.mz - role.delta_da
             if base_mz <= 0:
-                counts["layer_2_rejected"] += 1
                 continue
             matches: list[DetectedFeature | None] = []
             used_features = {anchor.feature_id}
@@ -146,14 +126,12 @@ def prepare_delta_mass_candidates(
                         base_mz = match.mz
                         reference_rt = match.rt_apex_min
             if sum(f is not None for f in matches) < 2:
-                counts["layer_2_rejected"] += 1
                 continue
             key = (
                 anchor.sample_stem,
                 tuple(f.feature_id if f else None for f in matches),
             )
             if key in seen:
-                counts["layer_2_deduplicated"] += 1
                 continue
             seen.add(key)
             base = matches[0]
@@ -183,7 +161,6 @@ def prepare_delta_mass_candidates(
                     row.partner_source = "anchor" if match is anchor else "table"
                     row.feature_id = match.feature_id
                     row.observed_mz = match.mz
-                    row.mz_error_ppm = signed_ppm_error(match.mz, row.expected_mz)
                     row.apex_rt_min = match.rt_apex_min
                     row.apex_delta_sec = (match.rt_apex_min - rt) * 60
                     row.height = match.height
@@ -191,20 +168,17 @@ def prepare_delta_mass_candidates(
                     row.position_status = "pass"
                 results.append(row)
             candidate = DeltaMassCandidate(
-                anchor.sample_stem,
-                settings.method_label,
-                settings.pattern_id,
-                f"{anchor.sample_stem}|delta|{len(candidates) + 1}",
-                role.label,
-                anchor.feature_id,
-                base.mz if base else base_mz,
-                rt,
-                height,
-                tuple(results),
+                sample_stem=anchor.sample_stem,
+                method_label=settings.method_label,
+                pattern_id=settings.pattern_id,
+                candidate_id=f"{anchor.sample_stem}|delta|{len(candidates) + 1}",
+                anchor_feature_id=anchor.feature_id,
+                base_mz=base.mz if base else base_mz,
+                base_rt_apex_min=rt,
+                base_height=height,
+                positions=tuple(results),
             )
             candidates.append(candidate)
-    counts["layer_1_passed"] = counts["eligible_anchors"]
-    counts["layer_2_passed"] = len(candidates)
     requests = []
     request_positions = []
     for index, candidate in enumerate(candidates):
@@ -263,11 +237,10 @@ def prepare_delta_mass_candidates(
                 )
                 background_positions.append((index, position_index))
     return DeltaMassPreparation(
-        tuple(candidates),
-        tuple(requests),
-        tuple(request_positions),
-        counts,
-        tuple(background_positions),
+        candidates=tuple(candidates),
+        requests=tuple(requests),
+        request_positions=tuple(request_positions),
+        background_positions=tuple(background_positions),
     )
 
 
@@ -351,7 +324,7 @@ def complete_delta_mass_candidates(
             if confirmed:
                 position.partner_source = "raw"
             else:
-                _reject(candidate, 4, "partner_not_confirmed_in_raw")
+                _reject(candidate, "partner_not_confirmed_in_raw")
         if base_was_missing and candidate.base_height is not None:
             for position in candidate.positions:
                 if position.apex_rt_min is not None:
@@ -360,7 +333,7 @@ def complete_delta_mass_candidates(
                     ) * 60
                     if abs(position.apex_delta_sec) > position.apex_threshold_sec:
                         position.position_status = "fail"
-                        _reject(candidate, 4, "apex_out_of_range")
+                        _reject(candidate, "apex_out_of_range")
         for position in candidate.positions:
             _record_ratio(position, candidate.positions[ratio_index].height)
         if candidate.status == "rejected":
@@ -374,7 +347,7 @@ def complete_delta_mass_candidates(
             position.shape_r_threshold = settings.min_shape_r
             if position.shape_r is None or position.shape_r < settings.min_shape_r:
                 position.position_status = "fail"
-                _reject(candidate, 5, "discriminating_shape_below_threshold")
+                _reject(candidate, "discriminating_shape_below_threshold")
         if candidate.status != "rejected" and (
             settings.lowest_position or settings.base_support_positions
         ):
@@ -409,7 +382,6 @@ def _apply_signal_gate(
         flank = min(flanks, key=lambda values: float(np.median(values)))
         background = float(np.median(flank))
         position.raw_peak_height = float(np.max(peak))
-        position.local_background = background
         position.background_noise = float(
             1.4826 * np.median(np.abs(flank - background))
         )
@@ -430,7 +402,7 @@ def _apply_lowest_position_gate(
         lowest.lowest_status = "unavailable"
         lowest.signal_status = "unavailable"
         lowest.position_status = "fail"
-        _reject(candidate, 5, "local_background_unavailable")
+        _reject(candidate, "local_background_unavailable")
         return
     assert lowest.height_above_background is not None
     assert lowest.background_noise is not None
@@ -454,10 +426,10 @@ def _apply_lowest_position_gate(
     )
     if lowest.signal_status == "fail":
         lowest.position_status = "fail"
-        _reject(candidate, 5, "peak_not_above_background")
+        _reject(candidate, "peak_not_above_background")
     if lowest.lowest_status == "fail":
         lowest.position_status = "fail"
-        _reject(candidate, 5, "lowest_position_not_lowest")
+        _reject(candidate, "lowest_position_not_lowest")
 
 
 def _apply_base_support_gate(
@@ -475,7 +447,7 @@ def _apply_base_support_gate(
     ):
         candidate.base_support_status = "unavailable"
         base.position_status = "fail"
-        _reject(candidate, 5, "local_background_unavailable")
+        _reject(candidate, "local_background_unavailable")
         return
     reference_ratio = sum(sqrt(p.ratio_min * p.ratio_max) for p in reference)
     expected = (
@@ -486,11 +458,10 @@ def _apply_base_support_gate(
         )
         / reference_ratio
     )
-    candidate.base_expected_net_height = expected
     if expected <= 0:
         candidate.base_support_status = "unavailable"
         base.position_status = "fail"
-        _reject(candidate, 5, "base_support_reference_unavailable")
+        _reject(candidate, "base_support_reference_unavailable")
         return
     candidate.base_support_score = max(0.0, base.height_above_background) / expected
     candidate.base_support_status = (
@@ -498,7 +469,7 @@ def _apply_base_support_gate(
     )
     if candidate.base_support_status == "fail":
         base.position_status = "fail"
-        _reject(candidate, 5, "base_support_below_threshold")
+        _reject(candidate, "base_support_below_threshold")
 
 
 def _record_ratio(
@@ -518,10 +489,9 @@ def _record_ratio(
     )
 
 
-def _reject(candidate: DeltaMassCandidate, layer: int, reason: str) -> None:
+def _reject(candidate: DeltaMassCandidate, reason: str) -> None:
     if candidate.status != "rejected":
         candidate.status = "rejected"
-        candidate.rejected_at_layer = layer
         candidate.reject_reason = reason
 
 

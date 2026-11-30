@@ -60,7 +60,6 @@ class PeakObservation:
     physical_evaluation: PhysicalPeakEvaluation | None = field(
         default=None, compare=False
     )
-    capture_stage: str = field(default="initial_capture", compare=False)
     signal_processing_profile: SignalProcessingProfile | None = field(
         default=None, compare=False
     )
@@ -158,7 +157,6 @@ class RetainedCaptureEvidence:
     processing_attempt_id: str
     method_subject_id: str
     candidate_id: str | None
-    capture_stage: str
     trace: Trace
     physical_evaluation: PhysicalPeakEvaluation | None
     observation_ref: PeakObservation | None = None
@@ -170,7 +168,6 @@ def mint_physical_peak_observations(
     trace: Trace,
     evaluations: tuple[PhysicalPeakEvaluation, ...],
     signal_processing_profile: SignalProcessingProfile,
-    capture_stage: str = "initial_capture",
     trace_observation: PeakObservation | None = None,
     acquired_trace_provenance: PeakObservationGenerationProvenance | None = None,
     measured_mz: tuple[float, ...] | None = None,
@@ -202,7 +199,6 @@ def mint_physical_peak_observations(
             shared_trace_provenance=provenance,
             physical_evaluation=evaluation,
             signal_processing_profile=signal_processing_profile,
-            capture_stage=capture_stage,
         )
         provenance = observation.generation_provenance
         observations.append(observation)
@@ -220,7 +216,6 @@ def _project_peak_observation(
     shared_trace_provenance: PeakObservationGenerationProvenance | None = None,
     physical_evaluation: PhysicalPeakEvaluation | None = None,
     signal_processing_profile: SignalProcessingProfile | None = None,
-    capture_stage: str = "initial_capture",
 ) -> PeakObservation:
     """Project signals and integration already validated by their input owner."""
     selected_rt = tuple(
@@ -259,7 +254,6 @@ def _project_peak_observation(
         source_trace=trace,
         physical_evaluation=physical_evaluation,
         signal_processing_profile=signal_processing_profile,
-        capture_stage=capture_stage,
     )
 
 

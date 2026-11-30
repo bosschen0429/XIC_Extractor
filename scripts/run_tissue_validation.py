@@ -223,7 +223,7 @@ def _build_plan(args: argparse.Namespace) -> dict[str, Any]:
     else:
         alignment_command.extend(["--targets-csv", str(targets_csv)])
 
-    recipe = bind_cid_nl_recipe(load_preset("dna_dr"), "full")
+    recipe = bind_cid_nl_recipe(load_preset("dna_dr"))
     effective_discovery = replace(
         recipe.discovery_settings,
         enable_blank_qualification=blank_library is not None,

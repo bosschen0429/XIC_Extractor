@@ -170,3 +170,73 @@ def test_base_comparison_fails_only_on_symbols_this_change_orphaned(
     assert {
         symbol.name for symbol in orphaned_since(tmp_path, "HEAD", staged=True)
     } == {"replaced"}
+
+
+_FIELD_MODELS = """from dataclasses import asdict, dataclass
+from typing import ClassVar
+
+@dataclass
+class Peak:
+    kind: ClassVar[str] = 'peak'
+    area: float
+    height: float
+    width: float
+    noise: float
+    label: str
+
+@dataclass
+class Shape:
+    skew: float
+
+@dataclass
+class Settings:
+    tolerance: float
+    shape: Shape
+
+def build(area, height, width, noise):
+    return Peak(area=area, height=height, width=width, noise=noise, label='')
+
+def export(settings: Settings):
+    return asdict(settings)
+
+@dataclass
+class Summary:
+    total: int
+
+def summarize() -> Summary:
+    return Summary(total=1)
+
+def page():
+    summary = summarize()
+    return asdict(summary)
+"""
+_FIELD_VIEW = """from xic_extractor.models import build, export, page
+
+COLUMNS = ('width',)
+
+def render(peak):
+    match peak:
+        case object(noise=noise):
+            return peak.area, noise, build, export, page
+"""
+_FIELD_TEST = """def test_height(peak):
+    assert peak.height and peak.label == ''
+"""
+
+
+def test_reports_fields_that_production_only_writes(tmp_path: Path) -> None:
+    _write(tmp_path / "pyproject.toml", "")
+    _write(tmp_path / "xic_extractor" / "models.py", _FIELD_MODELS)
+    _write(tmp_path / "xic_workbench" / "view.py", _FIELD_VIEW)
+    _write(tmp_path / "tests" / "test_models.py", _FIELD_TEST)
+
+    fields = {
+        symbol.qualified_name
+        for symbol in find_unreachable_symbols(tmp_path)
+        if symbol.kind == "field"
+    }
+
+    assert fields == {
+        "xic_extractor.models.Peak.height",
+        "xic_extractor.models.Peak.label",
+    }

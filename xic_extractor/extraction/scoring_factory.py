@@ -107,30 +107,6 @@ def build_scoring_context(
         strict_nl_scan_count = (
             candidate_ms2.strict_nl_scan_count if candidate_ms2 is not None else None
         )
-        ms1_peak_group_source = (
-            candidate_ms2.ms1_peak_group_source if candidate_ms2 is not None else ""
-        )
-        ms1_peak_group_rt_min = (
-            candidate_ms2.ms1_peak_group_rt_min if candidate_ms2 is not None else None
-        )
-        ms1_peak_group_rt_max = (
-            candidate_ms2.ms1_peak_group_rt_max if candidate_ms2 is not None else None
-        )
-        ms1_peak_group_trigger_scan_count = (
-            candidate_ms2.ms1_peak_group_trigger_scan_count
-            if candidate_ms2 is not None
-            else None
-        )
-        ms1_peak_group_strict_nl_scan_count = (
-            candidate_ms2.ms1_peak_group_strict_nl_scan_count
-            if candidate_ms2 is not None
-            else None
-        )
-        ms1_peak_group_strict_nl_event_count = (
-            candidate_ms2.ms1_peak_group_strict_nl_event_count
-            if candidate_ms2 is not None
-            else None
-        )
         half_width_ratio, width_min = ms1_morphology.compute_shape_metrics(
             shape_rt,
             shape_signal,
@@ -160,12 +136,6 @@ def build_scoring_context(
             ms2_alignment_source=ms2_alignment_source,
             trigger_scan_count=trigger_scan_count,
             strict_nl_scan_count=strict_nl_scan_count,
-            ms1_peak_group_source=ms1_peak_group_source,
-            ms1_peak_group_rt_min=ms1_peak_group_rt_min,
-            ms1_peak_group_rt_max=ms1_peak_group_rt_max,
-            ms1_peak_group_trigger_scan_count=(ms1_peak_group_trigger_scan_count),
-            ms1_peak_group_strict_nl_scan_count=(ms1_peak_group_strict_nl_scan_count),
-            ms1_peak_group_strict_nl_event_count=(ms1_peak_group_strict_nl_event_count),
             signal_quality=candidate_signal_quality(
                 candidate,
                 rt_values,

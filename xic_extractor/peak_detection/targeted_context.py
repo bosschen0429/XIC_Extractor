@@ -27,7 +27,6 @@ ANCHOR_SELECTION_MIN_INTENSITY_RATIO = 0.2
 class TargetedRegionContext:
     segment: PhysicalSegment
     acquired_positive_count: int
-    acquired_coverage: float
     longest_acquired_fraction: float
     acquired_rt_start_min: float | None
     acquired_rt_end_min: float | None
@@ -86,7 +85,6 @@ def describe_targeted_region(
     return TargetedRegionContext(
         segment=segment,
         acquired_positive_count=int(np.count_nonzero(acquired)),
-        acquired_coverage=coverage,
         longest_acquired_fraction=longest_fraction,
         acquired_rt_start_min=float(rt[acquired][0]) if np.any(acquired) else None,
         acquired_rt_end_min=float(rt[acquired][-1]) if np.any(acquired) else None,

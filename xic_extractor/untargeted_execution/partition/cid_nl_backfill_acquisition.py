@@ -252,7 +252,6 @@ def physical_backfill_observation(
         trace=trace,
         evaluations=(evaluation,),
         signal_processing_profile=profile,
-        capture_stage="method_backfill",
     )[0]
 
 
@@ -636,7 +635,6 @@ def reuse_cid_nl_backfill_peak(
         evaluations=(answer,),
         signal_processing_profile=answer.prepared.profile,
         measured_mz=(initial_peak.mz,),
-        capture_stage="method_backfill",
     )
     return _close_backfill_attempt(
         sample=sample,

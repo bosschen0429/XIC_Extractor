@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from dataclasses import FrozenInstanceError, fields
-
 import pytest
 
 from xic_extractor.alignment.config import AlignmentConfig
@@ -110,24 +108,15 @@ def test_apply_to_alignment_rejects_invalid_runtime_options(
 
 
 def test_bind_cid_nl_recipe_closes_the_generic_matrix_method_surface() -> None:
-    recipe = bind_cid_nl_recipe(load_preset("dna_dr"), "full")
+    recipe = bind_cid_nl_recipe(load_preset("dna_dr"))
 
-    assert recipe.route == "full"
     assert recipe.discovery_settings == apply_to_discovery(load_preset("dna_dr"))
     assert recipe.alignment_config == AlignmentConfig()
-    assert {item.name for item in fields(recipe)} == {
-        "route",
-        "discovery_settings",
-        "alignment_config",
-    }
-    with pytest.raises(FrozenInstanceError):
-        recipe.route = "discovery_only"
 
 
 def test_bind_cid_nl_recipe_applies_only_recipe_owned_overrides() -> None:
     recipe = bind_cid_nl_recipe(
         load_preset("dna_dr"),
-        "align_only",
         recipe_overrides={
             "rt_max": 20.0,
         },
@@ -138,12 +127,11 @@ def test_bind_cid_nl_recipe_applies_only_recipe_owned_overrides() -> None:
     with pytest.raises(PresetError, match="unknown CID-NL recipe override"):
         bind_cid_nl_recipe(
             load_preset("dna_dr"),
-            "full",
             recipe_overrides={"raw_dir": "not-recipe-content"},
         )
 
 
-def test_bind_cid_nl_recipe_preserves_route_compatibility_boundaries() -> None:
+def test_bind_cid_nl_recipe_accepts_only_neutral_loss_presets() -> None:
     multi_tag = Preset(
         name="Two CID-NL tags",
         description="Generic full-universe preset",
@@ -157,9 +145,7 @@ def test_bind_cid_nl_recipe_preserves_route_compatibility_boundaries() -> None:
         source="test",
     )
 
-    generic_recipe = bind_cid_nl_recipe(multi_tag, "full")
+    generic_recipe = bind_cid_nl_recipe(multi_tag)
     assert len(generic_recipe.discovery_settings.neutral_loss_profiles) == 2
-    with pytest.raises(PresetError, match="recipe route must be one of"):
-        bind_cid_nl_recipe(multi_tag, "bounded_mode_track")  # type: ignore[arg-type]
     with pytest.raises(PresetError, match="neutral-loss preset"):
-        bind_cid_nl_recipe(load_preset("pt_pattern"), "discovery_only")
+        bind_cid_nl_recipe(load_preset("pt_pattern"))

@@ -1576,7 +1576,6 @@ def test_formal_partition_reuses_prepared_group_ids_with_ms1_only_members(
     adapter.run_backfill(store, lambda: None)
     assert calls == [1]
     (composed,) = adapter._backfill_partitions
-    assert composed.composed.child_count == 1
     persisted = store.read(composed.sealed.index)
     assert {
         group.group_hypothesis_id for group in persisted.initial_groups
@@ -1668,7 +1667,6 @@ def test_process_backend_reuses_one_shared_pool_and_closes_once(
             self.shared_objects = kwargs["shared_objects"]
             self.stopped = False
             self.first_error = None
-            self.transport_metrics = None
             self.exit_calls = 0
             created.append(self)
 

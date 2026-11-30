@@ -111,8 +111,8 @@ def run_smoke(report_path: Path) -> int:
             "/api/method/save",
             {"draft": method["draft"], "path": str(destination)},
         )
-        expected = bind_cid_nl_recipe(load_preset("dna_dr"), "full")
-        actual = bind_cid_nl_recipe(load_preset(destination), "full")
+        expected = bind_cid_nl_recipe(load_preset("dna_dr"))
+        actual = bind_cid_nl_recipe(load_preset(destination))
         if expected.discovery_settings != actual.discovery_settings:
             raise RuntimeError("Saved HTML method changed its bound settings")
         report["stage"] = "target_list_roundtrip"

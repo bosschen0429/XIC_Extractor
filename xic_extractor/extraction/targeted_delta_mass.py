@@ -100,7 +100,6 @@ def assess_targeted_delta_mass(
                 DetectedFeature(
                     sample_stem=trace.sample_name,
                     feature_id=f"{position.label}:{index}",
-                    source_feature_row_id=None,
                     mz=base_mz + position.delta_da,
                     rt_apex_min=candidate.selection_apex_rt,
                     rt_start_min=candidate.peak.peak_start,
@@ -130,7 +129,6 @@ def assess_targeted_delta_mass(
     for hypothesis in hypotheses:
         for measured_position in hypothesis.positions:
             measured_position.observed_mz = None
-            measured_position.mz_error_ppm = None
         _require_coelution_with_quantitation(hypothesis, quant_position)
     return {
         candidate: tuple(
@@ -161,5 +159,4 @@ def _require_coelution_with_quantitation(hypothesis, quant_position) -> None:
         if abs(position.apex_rt_min - quant_apex) * 60 > position.apex_threshold_sec:
             position.position_status = "fail"
             hypothesis.status = "rejected"
-            hypothesis.rejected_at_layer = 4
             hypothesis.reject_reason = "apex_out_of_range"

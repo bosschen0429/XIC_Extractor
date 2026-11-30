@@ -30,15 +30,11 @@ def test_load_feature_tag_profiles_parses_nl_and_tolerates_deferred_pi(
     profiles = load_feature_tag_profiles(csv_path)
 
     assert profiles[0] == FeatureTagProfile(
-        tag_kind="neutral_loss",
         tag_label="NL: dR",
         tag_name="dR",
         parameter_mz_or_da=116.047344,
-        mass_tolerance_ppm=20.0,
-        intensity_cutoff=10000.0,
     )
     assert [profile.tag_name for profile in profiles] == ["dR", "R", "MeR"]
-    assert all(profile.tag_kind == "neutral_loss" for profile in profiles)
 
 
 def test_resolve_selected_tag_profiles_accepts_names_and_labels(

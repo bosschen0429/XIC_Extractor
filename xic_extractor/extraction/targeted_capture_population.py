@@ -231,7 +231,6 @@ def build_targeted_capture_population(
                 ),
             )
         ),
-        declared_candidate_ids=tuple(binding.candidate_id for binding in bindings),
         capture_bindings=bindings,
         target=target,
     )

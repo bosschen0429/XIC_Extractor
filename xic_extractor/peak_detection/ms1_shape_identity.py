@@ -18,7 +18,6 @@ class ShapeSimilarityResult:
     status: str
     reason: str
     similarity: float | None = None
-    compared_point_count: int = 0
 
 
 @dataclass(frozen=True)
@@ -139,7 +138,6 @@ def _local_shape_comparison_result(
             "inconclusive",
             "insufficient_shared_shape_context",
             None,
-            count,
         )
     if similarity is not None:
         if (
@@ -150,7 +148,6 @@ def _local_shape_comparison_result(
                 "inconclusive",
                 "unassessed_shape_resolution",
                 None,
-                count,
             )
         if min(left.half_height_point_count, right.half_height_point_count) < 5:
             edges = (left.edge_intensity_ratio, right.edge_intensity_ratio)
@@ -161,13 +158,11 @@ def _local_shape_comparison_result(
                     "inconclusive",
                     "insufficient_primary_shape_resolution",
                     None,
-                    count,
                 )
             return ShapeSimilarityResult(
                 "ok",
                 "localized_vs_sustained_shape_contrast",
                 similarity,
-                count,
             )
     return ShapeSimilarityResult(
         "ok" if similarity is not None else "inconclusive",
@@ -175,7 +170,6 @@ def _local_shape_comparison_result(
         if similarity is not None
         else "similarity_unavailable",
         similarity,
-        count,
     )
 
 

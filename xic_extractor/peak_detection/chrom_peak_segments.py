@@ -79,7 +79,6 @@ class ChromPeakSegment:
 class ChromPeakSegmentEnumeration:
     status: ChromPeakSegmentStatus
     segments: tuple[ChromPeakSegment, ...]
-    component_cut_indices: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -152,7 +151,7 @@ def enumerate_chrom_peak_segments(
     This does not select a product peak. It creates the explicit peak-segment
     layer from which a caller chooses the segment to integrate.
     """
-    status, rt, residual, located, cut_indices = _locate_peaks(
+    status, rt, residual, located, _ = _locate_peaks(
         rt_values,
         intensity_values,
         baseline_values,
@@ -164,7 +163,6 @@ def enumerate_chrom_peak_segments(
     return ChromPeakSegmentEnumeration(
         status=status,
         segments=tuple(_measured_segment(rt, residual, peak) for peak in located),
-        component_cut_indices=cut_indices,
     )
 
 

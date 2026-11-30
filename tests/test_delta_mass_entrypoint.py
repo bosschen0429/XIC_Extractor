@@ -364,7 +364,6 @@ def test_cid_nl_join_records_unmatched_reason_and_reproduces_from_published_tabl
             method_label="synthetic",
             pattern_id="synthetic",
             candidate_id=sample,
-            anchor_position="base",
             anchor_feature_id=sample,
             base_mz=mz,
             base_rt_apex_min=rt,
@@ -381,20 +380,7 @@ def test_cid_nl_join_records_unmatched_reason_and_reproduces_from_published_tabl
         ),
         cid_rows,
     )
-    assert [
-        (
-            c.cid_nl_base_status,
-            c.cid_nl_base_peak_id,
-            c.cid_nl_base_unmatched_reason,
-            c.cid_nl_base_peak_status,
-        )
-        for c in joined
-    ] == [
-        ("matched", "matched", "", ""),
-        ("unmatched", "", "not_admitted", "doubly_charged;no_nl_event"),
-        ("unmatched", "", "outside_rt_tolerance", ""),
-        ("unmatched", "", "no_cid_nl_peak", ""),
-    ]
+    assert [c.cid_nl_base_peak_id for c in joined] == ["matched", "", "", ""]
     outputs = write_delta_mass_outputs(
         tmp_path / "dm",
         method_label=settings.method_label,
@@ -421,10 +407,6 @@ def test_cid_nl_join_records_unmatched_reason_and_reproduces_from_published_tabl
         ),
         cid_rows,
     )
-    assert [
-        (c.cid_nl_base_status, c.cid_nl_base_peak_id, c.cid_nl_base_unmatched_reason)
-        for c in rejoined
-    ] == [
-        (c.cid_nl_base_status, c.cid_nl_base_peak_id, c.cid_nl_base_unmatched_reason)
-        for c in joined
+    assert [c.cid_nl_base_peak_id for c in rejoined] == [
+        c.cid_nl_base_peak_id for c in joined
     ]

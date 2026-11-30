@@ -662,7 +662,6 @@ def test_worker_admission_pool_thread_single_worker_inline() -> None:
 
     assert results == [(1, 4, 1, 10), (2, 4, 2, 20), (3, 4, 3, 30), (4, 4, 4, 40)]
     assert all(t == coordinator_thread for t in execution_threads)
-    assert pool.transport_metrics is None
 
 
 def test_worker_admission_pool_process_shares_owner_once_and_restores_identity(
@@ -699,8 +698,6 @@ def test_worker_admission_pool_process_shares_owner_once_and_restores_identity(
             task_arg_fn=lambda value: SharedProcessTask(owner, value),
             on_completed=lambda _c, _t, _item, result: first_results.append(result),
         )
-        first_metrics = pool.transport_metrics
-        assert first_metrics is not None
         pool.run_windowed(
             (3, 4),
             _execute_shared_process_task,
@@ -716,16 +713,7 @@ def test_worker_admission_pool_process_shares_owner_once_and_restores_identity(
     assert len(created) == 1
     assert 1 <= len({result.worker_pid for result in results}) <= 2
     assert all(result.worker_pid != os.getpid() for result in results)
-    metrics = pool.transport_metrics
-    assert metrics is not None
-    assert metrics.shared_bootstrap_bytes == first_metrics.shared_bootstrap_bytes
-    assert metrics.shared_bootstrap_bytes >= 2_000_000
     assert len(pickle.dumps(initargs[0])) < 4096
-    assert metrics.task_request_bytes < 10_000
-    assert metrics.task_response_bytes < 10_000
-    assert metrics.worker_pids == tuple(
-        sorted({result.worker_pid for result in results})
-    )
 
 
 def test_worker_admission_pool_thread_multi_worker_bounded() -> None:

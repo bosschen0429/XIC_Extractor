@@ -37,7 +37,7 @@ NUCLEOSIDES = Path(paths.__file__).with_name("data") / "nl_adduct_nucleosides.ts
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parse_args(argv)
-    preset = bind_cid_nl_recipe(load_preset(args.preset), "full")
+    preset = bind_cid_nl_recipe(load_preset(args.preset))
     nucleosides = read_nucleosides(args.nucleosides)
     sugar_losses = {
         tag.name: tag.value

@@ -40,7 +40,6 @@ class TargetSearchScope:
     schema_version: str
     samples: tuple[SampleMetadata, ...]
     evidence_providers: tuple[EvidenceProviderBinding, ...]
-    declared_candidate_ids: tuple[str, ...]
     capture_bindings: tuple[CaptureCandidateBinding, ...]
     target: Target
 

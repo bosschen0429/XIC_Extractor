@@ -126,7 +126,7 @@ Keep these facts on separate axes:
 - `missing` means no completed scientific evaluation; `absent` means a completed
   evaluation found no supported hypothesis.
 - `unassessable` is a reviewed evidence conclusion, not a pending-review status.
-- Missing DDA MS2/product/NL evidence is `not_observed` by default. It is
+- Missing DDA MS2/product/NL evidence counts as not observed by default. It is
   negative evidence only when acquisition opportunity, local sensitivity,
   precursor selection or scan coverage, and comparable positive controls show it
   should have been observed; a DDA trigger alone does not show that. A scan-free
@@ -262,8 +262,7 @@ Persisted and public exceptions retain their exact spelling:
 
 | Spelling | Why it remains |
 | --- | --- |
-| `owner_backfill_evaluation_coverage` | Public run-output field |
-| `alignment_owner_backfill_*`, `owner_backfill_revisit`, `alignment.owner_backfill` | Existing artifact names, source labels, and timing stage |
+| `alignment_owner_backfill_*`, `alignment.owner_backfill` | Existing artifact names, source labels, and timing stage |
 
 The MS2 boundary search's `boundary_rescue` names a distinct peak-detection
 fallback and stays outside Backfill vocabulary.

@@ -55,7 +55,7 @@ def selected_targeted_hypothesis(
         analysis_mode="targeted",
         integration=integration,
         evidence=EvidenceVector(reason="selected spine"),
-        audit=AuditTrail(selected=True),
+        audit=AuditTrail(),
     )
 
 
@@ -118,5 +118,4 @@ def physical_peak_result(rt, intensity, *, preferred_rt: float) -> PeakDetection
         max_smoothed=population.max_smoothed,
         n_prominent_peaks=population.n_prominent_peaks,
         candidates=population.candidates,
-        selection_reference_rt=preferred_rt,
     )

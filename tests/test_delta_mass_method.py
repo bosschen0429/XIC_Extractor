@@ -14,7 +14,6 @@ def feature(name, mz, height=100, rt=1):
     return DetectedFeature(
         "sample",
         name,
-        None,
         mz,
         rt,
         None,
@@ -174,7 +173,6 @@ def test_scan_aware_gate_and_anchor_role_are_method_parameters():
     )
     accepted = prepare_delta_mass_candidates(rows, settings, scan_interval_sec=2)
     assert len(accepted.candidates) == 1
-    assert accepted.candidates[0].anchor_position == "heavy"
     assert accepted.candidates[0].positions[1].apex_threshold_sec == 2.5
     weak = (rows[0], replace(rows[1], trace_quality="WEAK_SUPPORT"))
     assert (
@@ -240,7 +238,6 @@ def test_only_discriminating_table_positions_need_shape_and_can_reject():
         ),
         settings,
     )
-    assert completed[0].rejected_at_layer == 5
     assert completed[0].reject_reason == "discriminating_shape_below_threshold"
     assert completed[0].positions[1].shape_r is None
 
@@ -347,7 +344,6 @@ def test_missing_raw_position_requires_an_aligned_apex():
         ),
         settings,
     )
-    assert completed[0].rejected_at_layer == 4
     assert completed[0].reject_reason == "partner_not_confirmed_in_raw"
 
 
@@ -433,7 +429,6 @@ def test_raw_base_apex_owns_reported_deltas_and_table_partner_gate():
     assert candidate.base_rt_apex_min == 1.01
     assert candidate.positions[0].apex_delta_sec == 0
     assert candidate.positions[2].apex_delta_sec < -1.7
-    assert candidate.rejected_at_layer == 4
 
 
 def test_table_base_owns_partner_mass_windows_even_from_a_heavy_anchor():
@@ -548,7 +543,6 @@ def test_lowest_position_requires_measured_net_height_and_background_support(
         assert four.height_above_background is None
         return
     assert four.height_above_background == pytest.approx(heights[3])
-    assert four.local_background == 1000
     if not expected_reason:
         assert (
             candidate.positions[1].height_above_background
@@ -620,7 +614,6 @@ def test_base_support_uses_pooled_raw_net_heights_without_a_heavy_ratio_gate(
     candidate = complete_delta_mass_candidates(prepared, traces, settings)[0]
     assert candidate.reject_reason == expected_reason
     if enabled:
-        assert candidate.base_expected_net_height == pytest.approx((one + two) / 3)
         assert candidate.base_support_score == pytest.approx(base / ((one + two) / 3))
         assert candidate.base_support_status == ("fail" if expected_reason else "pass")
     else:

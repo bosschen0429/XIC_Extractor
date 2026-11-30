@@ -155,10 +155,7 @@ def _join_cid_nl(
 ) -> tuple[DeltaMassCandidate, ...]:
     """Join detector-local bases by the existing bounded m/z/RT predicate.
 
-    Only admitted dR peaks join. An unmatched base records why, checked in
-    order: a non-admitted dR peak inside the join window (``not_admitted``,
-    with its status), an admitted dR peak of the same ion outside the RT
-    window (``outside_rt_tolerance``), otherwise ``no_cid_nl_peak``.
+    Only admitted dR peaks join.
     """
     dr_rows_by_sample: dict[str, list[DiscoveryPeak]] = {}
     for row in rows:
@@ -171,27 +168,7 @@ def _join_cid_nl(
         matches = [row for row in admitted if _fallback_matches(candidate, row)]
         if matches:
             match = _best_fallback_match(candidate, matches)
-            candidate.cid_nl_base_status = "matched"
             candidate.cid_nl_base_peak_id = match.peak_id
-            candidate.cid_nl_base_join_mode = "mz_rt_fallback"
-            joined.append(candidate)
-            continue
-        candidate.cid_nl_base_status = "unmatched"
-        in_window_statuses = sorted(
-            {
-                row.status
-                for row in sample_rows
-                if row.status not in _JOINABLE_STATUSES
-                and _fallback_matches(candidate, row)
-            }
-        )
-        if in_window_statuses:
-            candidate.cid_nl_base_unmatched_reason = "not_admitted"
-            candidate.cid_nl_base_peak_status = ";".join(in_window_statuses)
-        elif any(_mz_matches(candidate, row) for row in admitted):
-            candidate.cid_nl_base_unmatched_reason = "outside_rt_tolerance"
-        else:
-            candidate.cid_nl_base_unmatched_reason = "no_cid_nl_peak"
         joined.append(candidate)
     return tuple(joined)
 

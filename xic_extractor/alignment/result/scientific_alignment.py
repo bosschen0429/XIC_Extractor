@@ -76,7 +76,6 @@ class FinalizedScientificAlignment:
     scope: SearchScope
     canonical_samples: tuple[SampleMetadata, ...]
     terminal_subjects: tuple[TerminalSearchObservation, ...]
-    cell_observation_handoff: CrossSampleAssociationLineageHandoff | None
     cell_observations: tuple[FinalGroupCellObservation, ...]
     grouping_result: CrossSampleGroupingResult
     targeted_backfill_decisions: tuple[ConservativeBackfillCellDecision, ...] = ()
@@ -136,7 +135,6 @@ def finalize_scientific_alignment(
         scope=scope,
         canonical_samples=canonical_samples,
         terminal_subjects=terminals,
-        cell_observation_handoff=cell_observation_handoff,
         cell_observations=canonical_cells,
         grouping_result=grouping_result,
         targeted_backfill_decisions=targeted_backfill_decisions,

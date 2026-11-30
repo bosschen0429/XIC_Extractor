@@ -43,24 +43,15 @@ class EvidenceVector:
     ms2_trace_strength: str = ""
     nl_status: str = ""
     best_loss_ppm: float | None = None
-    best_ms2_scan_rt_min: float | None = None
-    apex_ms2_delta_min: float | None = None
     best_product_base_ratio: float | None = None
     trigger_scan_count: int | None = None
     strict_nl_scan_count: int | None = None
-    ms1_peak_group_source: str = ""
-    ms1_peak_group_rt_min: float | None = None
-    ms1_peak_group_rt_max: float | None = None
-    ms1_peak_group_trigger_scan_count: int | None = None
-    ms1_peak_group_strict_nl_scan_count: int | None = None
-    ms1_peak_group_strict_nl_event_count: int | None = None
     ms2_alignment_source: str = ""
     diagnostic_product_absence_reason: str = ""
     nearest_product_loss_ppm: float | None = None
     nearest_product_base_ratio: float | None = None
     nearest_product_mz: float | None = None
     rt_prior_min: float | None = None
-    boundary_score: float | None = None
     baseline_score: float | None = None
     common: CommonEvidence | None = None
     decision_semantics: EvidenceDecisionSemantics | None = None
@@ -71,8 +62,6 @@ class AuditTrail:
     proposal_sources: tuple[str, ...] = ()
     source_apex_rank: int | None = None
     merge_note: str = ""
-    selected: bool = False
-    selection_reference_rt_min: float | None = None
     rejection_reason: str = ""
 
 
@@ -149,8 +138,6 @@ def build_selected_peak_hypothesis(
             proposal_sources=candidate.proposal_sources,
             source_apex_rank=candidate.source_apex_rank,
             merge_note=candidate.merge_note,
-            selected=True,
-            selection_reference_rt_min=peak_result.selection_reference_rt,
         ),
     )
 
@@ -172,7 +159,6 @@ def _evidence_from_candidate(
         facts, count_no_ms2_as_detected=count_no_ms2_as_detected
     )
     projected_reason = projected_reason_from_candidate_facts(facts, semantics)
-    best_ms2_scan_rt_min = evidence.best_scan_rt if evidence is not None else None
     return EvidenceVector(
         raw_score=score.raw_score,
         support_labels=score.support_labels,
@@ -192,12 +178,6 @@ def _evidence_from_candidate(
         ms2_trace_strength=common.ms2_trace_strength,
         nl_status=evidence.nl_status if evidence is not None else "",
         best_loss_ppm=evidence.best_loss_ppm if evidence is not None else None,
-        best_ms2_scan_rt_min=best_ms2_scan_rt_min,
-        apex_ms2_delta_min=(
-            abs(candidate.selection_apex_rt - best_ms2_scan_rt_min)
-            if best_ms2_scan_rt_min is not None
-            else None
-        ),
         best_product_base_ratio=(
             evidence.best_product_base_ratio if evidence is not None else None
         ),
@@ -206,28 +186,6 @@ def _evidence_from_candidate(
         ),
         strict_nl_scan_count=(
             evidence.strict_nl_scan_count if evidence is not None else None
-        ),
-        ms1_peak_group_source=(
-            evidence.ms1_peak_group_source if evidence is not None else ""
-        ),
-        ms1_peak_group_rt_min=(
-            evidence.ms1_peak_group_rt_min if evidence is not None else None
-        ),
-        ms1_peak_group_rt_max=(
-            evidence.ms1_peak_group_rt_max if evidence is not None else None
-        ),
-        ms1_peak_group_trigger_scan_count=(
-            evidence.ms1_peak_group_trigger_scan_count if evidence is not None else None
-        ),
-        ms1_peak_group_strict_nl_scan_count=(
-            evidence.ms1_peak_group_strict_nl_scan_count
-            if evidence is not None
-            else None
-        ),
-        ms1_peak_group_strict_nl_event_count=(
-            evidence.ms1_peak_group_strict_nl_event_count
-            if evidence is not None
-            else None
         ),
         ms2_alignment_source=evidence.alignment_source if evidence is not None else "",
         diagnostic_product_absence_reason=(
@@ -259,23 +217,7 @@ def _common_evidence_from_peak_candidate(
     return CommonEvidence(
         source="targeted_peak",
         provenance="selected_or_candidate",
-        ms1_peak_found=True,
-        ms1_apex_rt_min=candidate.selection_apex_rt,
-        ms1_area=candidate.peak.area,
-        ms1_height=candidate.raw_apex_intensity,
-        ms1_peak_rt_start=candidate.peak.peak_start,
-        ms1_peak_rt_end=candidate.peak.peak_end,
         trace_quality="review" if candidate.quality_flags else "clean",
-        scan_support_score=(
-            float(candidate.region_scan_count)
-            if candidate.region_scan_count is not None
-            else None
-        ),
-        neutral_loss_error_ppm=(
-            candidate_ms2_evidence.best_loss_ppm
-            if candidate_ms2_evidence is not None
-            else None
-        ),
         ms2_present=(
             candidate_ms2_evidence.ms2_present
             if candidate_ms2_evidence is not None

@@ -83,7 +83,7 @@ class UntargetedAnalysis:
             self.recipe = None
         else:
             self.recipe = bind_cid_nl_recipe(
-                preset, "full", recipe_overrides=request.tuning_overrides
+                preset, recipe_overrides=request.tuning_overrides
             )
         if request.targets_csv is not None:
             receipt_dir = request.output_dir / ".run_inputs" / uuid.uuid4().hex
@@ -210,7 +210,7 @@ class UntargetedAnalysis:
         """Run dR Discovery; its Discovery file is the composite input."""
         request = self.request
         self.stage = "CID-NL dR Discovery"
-        settings = bind_cid_nl_recipe(load_preset("dna_dr"), "full").discovery_settings
+        settings = bind_cid_nl_recipe(load_preset("dna_dr")).discovery_settings
         directory = request.output_dir / "cid_nl_dR"
         outputs = run_discovery_batch(
             compile_discovery_processing_run_spec(

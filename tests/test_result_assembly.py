@@ -104,7 +104,7 @@ def test_istd_rt_conflict_inside_target_window_stays_counted() -> None:
                 review_reasons=("targeted_rt_review",),
             ),
         ),
-        audit=AuditTrail(selected=True),
+        audit=AuditTrail(),
     )
     ms2_evidence = CandidateMS2Evidence(
         ms2_present=True,
@@ -238,7 +238,6 @@ def test_paired_analyte_reviews_trace_quality_not_anchor_distance() -> None:
         target=_target(is_istd=False),
         support_reasons=("candidate_aligned_ms2_nl",),
         conflict_reasons=("anchor_conflict", "trace_morphology_conflict"),
-        selection_reference_rt=8.5,
         paired_istd_anchor_rt=8.9,
     )
 
@@ -273,7 +272,6 @@ def test_paired_analyte_reference_rt_without_istd_anchor_is_not_counted() -> Non
         support_reasons=(),
         conflict_reasons=("candidate_aligned_ms2_nl_conflict",),
         nl_status="NL_FAIL",
-        selection_reference_rt=8.5,
         paired_istd_anchor_rt=None,
     )
 
@@ -432,11 +430,7 @@ def _candidate(quality_flags: tuple[str, ...] = ("too_broad",)) -> PeakCandidate
     return PeakCandidate(
         peak=peak,
         selection_apex_rt=8.5,
-        selection_apex_intensity=1100.0,
         selection_apex_index=1,
-        raw_apex_rt=8.5,
-        raw_apex_intensity=1200.0,
-        raw_apex_index=1,
         prominence=700.0,
         quality_flags=quality_flags,
     )
@@ -468,7 +462,6 @@ def _result_with_targeted_projection_semantics(
     not_counted_reasons: tuple[str, ...] = (),
     quality_flags: tuple[str, ...] = (),
     nl_status: str = "OK",
-    selection_reference_rt: float | None = None,
     paired_istd_anchor_rt: float | None = None,
     physical_evaluation: PhysicalPeakEvaluation | None = None,
 ) -> ExtractionResult:
@@ -481,7 +474,6 @@ def _result_with_targeted_projection_semantics(
         n_prominent_peaks=1,
         candidates=(candidate,),
         reason=reason,
-        selection_reference_rt=selection_reference_rt,
         paired_istd_anchor_rt=paired_istd_anchor_rt,
     )
     selected = PeakHypothesis(
@@ -519,7 +511,7 @@ def _result_with_targeted_projection_semantics(
                 not_counted_reasons=not_counted_reasons,
             ),
         ),
-        audit=AuditTrail(selected=True),
+        audit=AuditTrail(),
     )
     return build_extraction_result(
         peak_result=peak_result,
@@ -578,7 +570,6 @@ def _selected_hypothesis_with_integration(
     integration: IntegrationResult,
     *,
     hypothesis_id: str = "SampleA|Analyte|selected",
-    selected: bool = True,
     support_reasons: tuple[str, ...] = (),
 ) -> PeakHypothesis:
     return PeakHypothesis(
@@ -597,7 +588,7 @@ def _selected_hypothesis_with_integration(
                 review_reasons=("trace_morphology_review",),
             ),
         ),
-        audit=AuditTrail(selected=selected),
+        audit=AuditTrail(),
     )
 
 

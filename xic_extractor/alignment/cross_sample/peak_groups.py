@@ -20,9 +20,7 @@ from xic_extractor.alignment.cross_sample.identity_models import (
     group_member_subject_from_peak_hypothesis,
 )
 from xic_extractor.alignment.cross_sample.neighborhood_graph import (
-    CrossSampleLineageEdge,
     CrossSamplePartitionTransition,
-    _expected_cross_sample_lineage,
 )
 from xic_extractor.alignment.membership_risk import AcceptedMembershipRisk
 from xic_extractor.alignment.ownership_models import SampleLocalMS1Owner
@@ -158,9 +156,7 @@ __all__ = (
     "CrossSampleContractError",
     "CrossSampleGroupDisposition",
     "CrossSampleGroupMemberSubject",
-    "CrossSampleLineageEdge",
     "CrossSampleNeighborhoodStatus",
-    "_expected_cross_sample_lineage",
     "GroupDestination",
     "CrossSamplePeakGroupHypothesis",
     "CrossSamplePartitionTransition",

@@ -331,7 +331,6 @@ def test_paired_istd_anchor_delta_is_typed_rt_evidence() -> None:
 
     facts = scored.evidence_facts
     assert facts is not None
-    assert facts.rt.paired_istd_delta_min == 0.7
     assert facts.rt.paired_istd_status == "close"
     assert facts.rt.role == "Analyte"
     assert facts.rt.istd_pair == "ISTD"
@@ -340,7 +339,6 @@ def test_paired_istd_anchor_delta_is_typed_rt_evidence() -> None:
 
     summary = candidate_score_summary(scored)
     assert summary.evidence_facts is not None
-    assert summary.evidence_facts.rt.paired_istd_delta_min == 0.7
     assert summary.evidence_facts.rt.role == "Analyte"
     assert summary.evidence_facts.chemical.ms2_present is False
     assert summary.reason == scored.reason
@@ -382,7 +380,6 @@ def test_nl_fail_with_paired_istd_rt_mismatch_retains_review_evidence() -> None:
 
     semantics = decision_semantics_from_candidate_facts(facts)
 
-    assert facts.rt.paired_istd_delta_min == 1.25
     assert facts.rt.paired_istd_status == "far"
     assert semantics.decision_class == "review"
     assert "anchor_conflict" in semantics.conflict_reasons
@@ -407,11 +404,7 @@ def _candidate(
     return PeakCandidate(
         peak=peak,
         selection_apex_rt=rt,
-        selection_apex_intensity=1100.0,
         selection_apex_index=2,
-        raw_apex_rt=rt,
-        raw_apex_intensity=1200.0,
-        raw_apex_index=2,
         prominence=900.0,
         quality_flags=quality_flags,
         region_scan_count=8,

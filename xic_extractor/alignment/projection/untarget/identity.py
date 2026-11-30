@@ -5,7 +5,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from xic_extractor.alignment.cross_sample.peak_groups import (
-    CrossSampleGroupMemberSubject,
     CrossSamplePeakGroupHypothesis,
 )
 from xic_extractor.sample_metadata import SampleMetadata
@@ -24,7 +23,6 @@ class GroupCellSubject:
 
     group: CrossSamplePeakGroupHypothesis
     canonical_sample: SampleMetadata
-    member_subject: CrossSampleGroupMemberSubject | None
 
     @property
     def group_hypothesis_id(self) -> str:

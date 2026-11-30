@@ -21,7 +21,6 @@ NLStatus = Literal["OK", "WARN", "NL_FAIL", "NO_MS2"]
 class MS2ProductEvidence:
     scan: CidNlScan
     product_base_ratio: float
-    target_product_ppm: float
     acquisition_source_id: str = ""
     precursor_inference_tolerance_da: float | None = None
 
@@ -45,12 +44,6 @@ class CandidateMS2Evidence:
     nearest_product_base_ratio: float | None = None
     nearest_product_mz: float | None = None
     trace: MS2TraceEvidence = field(default_factory=empty_ms2_trace_evidence)
-    ms1_peak_group_source: str = ""
-    ms1_peak_group_rt_min: float | None = None
-    ms1_peak_group_rt_max: float | None = None
-    ms1_peak_group_trigger_scan_count: int | None = None
-    ms1_peak_group_strict_nl_scan_count: int | None = None
-    ms1_peak_group_strict_nl_event_count: int | None = None
     best_product_evidence: MS2ProductEvidence | None = None
 
     def __deepcopy__(self, memo: dict[int, object]) -> CandidateMS2Evidence:

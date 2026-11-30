@@ -203,7 +203,6 @@ def test_discovery_cli_runs_saved_method_with_only_explicit_tuning_overrides(
     assert observed == [
         bind_cid_nl_recipe(
             saved,
-            "discovery_only",
             recipe_overrides={"rt_max": 10.0},
         ).discovery_settings
     ]

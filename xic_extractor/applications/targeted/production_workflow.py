@@ -107,7 +107,6 @@ class _PreparedTargetedProductionWorkflow:
     samples: tuple[SampleMetadata, ...]
     targets: tuple[Target, ...]
     results_by_sample: tuple[tuple[SampleMetadata, FileResult], ...]
-    raw_stems: frozenset[str]
     acquisition_evidence: RunOutput
 
 
@@ -507,7 +506,6 @@ def _finalized_product_projection(
     return build_targeted_product_projection(
         TargetedProductContext(
             role="ISTD" if target.is_istd else "Analyte",
-            expected_present=target.is_istd,
             target_label=target.label,
             istd_pair=target.istd_pair,
             neutral_loss_required=target.neutral_loss_da is not None,
@@ -595,7 +593,6 @@ def _prepare_targeted_production_workflow(
                 strict=True,
             )
         ),
-        raw_stems=frozenset(path.stem for path in raw_paths),
         acquisition_evidence=acquisition_evidence,
     )
 

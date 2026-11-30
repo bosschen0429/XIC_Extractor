@@ -398,10 +398,6 @@ def test_workbook_counts_only_peak_local_target_ion_evidence(tmp_path, monkeypat
             assert evidence.trigger_scan_count == (3 if observed else 0)
             assert evidence.strict_nl_scan_count == (3 if matched else 0)
             assert evidence.trace.strength == ("strong" if matched else "none")
-            assert evidence.ms1_peak_group_source == "physical_segment"
-            other_apex = 1.7 if apex == 1.4 else 1.4
-            lo, hi = evidence.ms1_peak_group_rt_min, evidence.ms1_peak_group_rt_max
-            assert lo < apex < hi and not lo <= other_apex <= hi
 
 
 def _saved_xic_rows(path):
@@ -860,11 +856,8 @@ def test_batch_context_uses_supported_bodies_and_retention_uncertainty(
         for result in finalized
         if result.completed_projection.row_binding.target.label == "Main"
     )
-    assert main.completed_projection.accepted_cell_count == (
-        0 if reference_bias == 22.5 else 2
-    )
-    assert main.completed_projection.no_write_count == (
-        2 if reference_bias == 22.5 else 0
+    assert [d.variant for d in main.completed_projection.decisions] == (
+        ["searched_no_observation"] * 2 if reference_bias == 22.5 else ["numeric"] * 2
     )
     assert tuple(d.value for d in main.completed_projection.decisions) == (
         results["Control"].reported_peak_area,
@@ -912,8 +905,9 @@ def test_positive_cid_nl_cannot_manufacture_area_from_one_acquired_impulse(
     finalized = execute_targeted_production_workflow(
         request, output, expected_inputs=snapshot
     )
-    assert finalized[0].completed_projection.accepted_cell_count == 0
-    assert finalized[0].completed_projection.no_write_count == 1
+    assert [d.variant for d in finalized[0].completed_projection.decisions] == [
+        "searched_no_observation"
+    ]
 
 
 def test_run_raises_before_processing_when_reader_preflight_fails(
@@ -1233,8 +1227,9 @@ def test_retained_apex_outside_rt_hint_is_measured_without_inventing_nl_support(
     )
     assert len(finalized) == 1
     assert finalized[0].scientific_core.cell_observations == ()
-    assert finalized[0].completed_projection.accepted_cell_count == 1
-    assert finalized[0].completed_projection.no_write_count == 0
+    assert [d.variant for d in finalized[0].completed_projection.decisions] == [
+        "numeric"
+    ]
 
 
 def test_target_selection_window_uses_one_wide_physical_context(
@@ -1456,13 +1451,6 @@ def test_peak_reports_product_support_separately_from_trigger_opportunity(
     (score,) = result.peak_result.candidate_scores
     chemical = score.evidence_facts.chemical
     assert chemical.ms2_trace_strength == strength
-    assert chemical.ms1_peak_group_source == "physical_segment"
-    assert chemical.ms1_peak_group_rt_min < 9 < chemical.ms1_peak_group_rt_max
-    assert chemical.ms1_peak_group_trigger_scan_count == len(scans)
-    assert chemical.ms1_peak_group_strict_nl_scan_count == (
-        len(scans) if nl == "OK" else 0
-    )
-    assert chemical.ms1_peak_group_strict_nl_event_count == int(nl == "OK")
     if nl == "OK":
         assert {"strict_nl_ok", f"ms2_trace_{strength}"} <= set(score.support_labels)
     else:

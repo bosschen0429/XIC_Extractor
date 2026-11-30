@@ -14,9 +14,6 @@ if TYPE_CHECKING:
     from xic_extractor.alignment.sample_rt_calibration import BatchRtCalibration
     from xic_extractor.evidence_artifacts import EvidenceLocator
 
-from xic_extractor.alignment.backfill.evaluation_coverage import (
-    BackfillEvaluationCoverageBatch,
-)
 from xic_extractor.configuration.signal_processing_profile import (
     DEFAULT_SIGNAL_PROCESSING_PROFILE,
     SignalProcessingProfile,
@@ -46,7 +43,6 @@ class AlignmentRunOutputs:
     cells_tsv: Path | None = None
     run_metadata_json: Path | None = None
     rt_anchors_tsv: Path | None = None
-    owner_backfill_evaluation_coverage: BackfillEvaluationCoverageBatch | None = None
     evidence: EvidenceLocator | None = None
 
 

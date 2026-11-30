@@ -88,7 +88,6 @@ def write_discovery(directory: Path) -> tuple[str, ...]:
                 method_label=settings.method_label,
                 pattern_id=settings.pattern_id,
                 candidate_id=candidate_id,
-                anchor_position="M",
                 anchor_feature_id="saved-anchor",
                 base_mz=base,
                 base_rt_apex_min=apex,
