@@ -498,12 +498,9 @@ def test_readable_numeric_formatting_keeps_scientific_payload_precision(tmp_path
     assert item["samples"][0]["quantitative_value"] == area
 
 
-@pytest.mark.parametrize(
-    "state,destination,sample_count",
-    [("established", "matrix", 2), ("provisional", "archive", 1)],
-)
+@pytest.mark.parametrize("state,sample_count", [("established", 2), ("provisional", 1)])
 def test_source_labels_explain_recorded_group_and_sample_outcome(
-    tmp_path, state, destination, sample_count
+    tmp_path, state, sample_count
 ):
     source_code = "trapezoid_counts_seconds_on_canonical_signal"
     cells = [
@@ -526,7 +523,6 @@ def test_source_labels_explain_recorded_group_and_sample_outcome(
         candidate={"method_subject_id": "M1", "neutral_loss_tag": "dR"},
         group={"disposition": state},
         cells=cells,
-        extend=lambda writer: writer.set_row_destination("G1", destination),
     )
     payload = served_payload(report, ALL_SAMPLES)
     item = payload["items"][0]
