@@ -23,9 +23,12 @@ def run_targeted_case(
     workers: int,
     output_dir: Path,
     settings_overrides: Mapping[str, str] | None = None,
+    target_list_path: Path | None = None,
 ) -> Path:
+    """Without ``target_list_path`` the targets saved under ``base_dir`` are used."""
     prepared = prepare_targeted_config(
         base_dir / "config",
+        target_list_path=target_list_path,
         settings_overrides={
             **dict(settings_overrides or {}),
             "data_dir": str(data_dir),
