@@ -126,6 +126,7 @@ class RawFileHandle:
         "_mass_recalibration_result",
         "_mass_scale_by_scan",
         "_ms1_centroids",
+        "_ms1_scans",
     )
 
     def __init__(
@@ -144,6 +145,7 @@ class RawFileHandle:
         self._mass_recalibration_result: MassRecalibrationResult | None = None
         self._mass_scale_by_scan: dict[int, float] = {}
         self._ms1_centroids: dict[int, tuple[float, np.ndarray, np.ndarray] | None] = {}
+        self._ms1_scans: frozenset[int] | None = None
 
     def __enter__(self) -> "RawFileHandle":
         return self
@@ -383,11 +385,7 @@ class RawFileHandle:
                         scan_number, rt, tuple(float(mz) for mz in masses[inside])
                     )
                 continue
-            if (
-                self._thermo.ms1_order is None
-                or getattr(raw.GetFilterForScanNumber(scan_number), "MSOrder", None)
-                != self._thermo.ms1_order
-            ):
+            if self._thermo.ms1_order is None or not self._is_ms1(scan_number):
                 continue
             spectrum = raw.GetCentroidStream(scan_number, False)
             masses = np.asarray(getattr(spectrum, "Masses", None) or [], dtype=float)
@@ -573,6 +571,36 @@ class RawFileHandle:
                     scan_number=scan_number,
                 )
 
+    def ms1_scan_numbers(self) -> tuple[int, ...]:
+        """This RAW's MS1 scans, read from every scan filter once per handle."""
+        if self._ms1_scans is None:
+            raw = self._raw_file
+            self._ms1_scans = frozenset(
+                scan_number
+                for scan_number in range(
+                    raw.RunHeaderEx.FirstSpectrum, raw.RunHeaderEx.LastSpectrum + 1
+                )
+                if self._filter_is_ms1(scan_number)
+            )
+        return tuple(sorted(self._ms1_scans))
+
+    def use_ms1_scan_numbers(self, scan_numbers: Sequence[int]) -> None:
+        """Initialize a fresh handle from its RAW revision's recorded MS1 scans."""
+        self._ms1_scans = frozenset(scan_numbers)
+
+    def _is_ms1(self, scan_number: int) -> bool:
+        if self._ms1_scans is not None:
+            return scan_number in self._ms1_scans
+        return self._filter_is_ms1(scan_number)
+
+    def _filter_is_ms1(self, scan_number: int) -> bool:
+        if self._thermo.ms1_order is None:
+            raise RawReaderError("MS1 scan reads require the vendor MS1 order")
+        return (
+            getattr(self._raw_file.GetFilterForScanNumber(scan_number), "MSOrder", None)
+            == self._thermo.ms1_order
+        )
+
     def _mass_scale(self, scan_number: int) -> float:
         """Cache the restoration scale after reading this scan's native trailer.
 
@@ -595,13 +623,8 @@ class RawFileHandle:
         if scan_number in self._ms1_centroids:
             return self._ms1_centroids[scan_number]
         raw = self._raw_file
-        if self._thermo.ms1_order is None:
-            raise RawReaderError("MS1 centroid reads require the vendor MS1 order")
         spectrum: tuple[float, np.ndarray, np.ndarray] | None = None
-        if (
-            getattr(raw.GetFilterForScanNumber(scan_number), "MSOrder", None)
-            == self._thermo.ms1_order
-        ):
+        if self._is_ms1(scan_number):
             centroids = raw.GetCentroidStream(scan_number, False)
             masses = np.asarray(getattr(centroids, "Masses", None) or [], dtype=float)
             intensities = np.asarray(
@@ -696,6 +719,7 @@ def open_raw(
     mass_recalibration: MassRecalibration = MassRecalibration.NONE,
     prepared_mass_recalibration: PreparedRawMassRecalibration | None = None,
     expected_acquisition_source: AcquisitionSourceIdentity | None = None,
+    ms1_scan_numbers: Sequence[int] | None = None,
     timing_recorder: TimingRecorder | None = None,
     _expected_path_identity: tuple[int, int, int, int, int] | None = None,
     _import_module: Callable[[str], Any] = importlib.import_module,
@@ -764,7 +788,10 @@ def open_raw(
             ) from exc
         raise RawReaderOpenError(str(exc), cleanup_failed=False) from exc
     if source_binding is None:
-        return RawFileHandle(raw_file, thermo, mass_recalibration)
+        unbound = RawFileHandle(raw_file, thermo, mass_recalibration)
+        if ms1_scan_numbers is not None:
+            unbound.use_ms1_scan_numbers(ms1_scan_numbers)
+        return unbound
     handle = _SourceBoundRawFileHandle(
         raw_file,
         thermo,
@@ -782,6 +809,8 @@ def open_raw(
             )
         if prepared_mass_recalibration is not None:
             handle.use_mass_recalibration_result(prepared_mass_recalibration.result)
+        if ms1_scan_numbers is not None:
+            handle.use_ms1_scan_numbers(ms1_scan_numbers)
     except BaseException:
         handle.__exit__()
         raise

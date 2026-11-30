@@ -158,6 +158,15 @@ def test_samples_keep_run_order_across_parts(tmp_path: Path) -> None:
     assert sorted(path.name for path in tmp_path.iterdir()) == [DISCOVERY_ARTIFACT_NAME]
 
 
+def test_samples_keep_the_ms1_scans_alignment_reads(tmp_path: Path) -> None:
+    recorded = replace(_sample("A"), ms1_scan_numbers=(1, 12, 70_001))
+    store = write_discovery(tmp_path, [recorded, _sample("B")])
+
+    samples = read_discovery_batch(store).samples
+    assert samples["A"].ms1_scan_numbers == (1, 12, 70_001)
+    assert samples["B"].ms1_scan_numbers is None
+
+
 def test_samples_that_disagree_on_tags_do_not_merge(tmp_path: Path) -> None:
     first = write_discovery(tmp_path / "first", [_sample("A")])
     second = write_discovery(

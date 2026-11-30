@@ -91,6 +91,10 @@ class _OwnerBoundFakeRawHandle:
         policy=MassRecalibration.EASY_IC_RESTORE,
     )
 
+    def ms1_scan_numbers(self) -> None:
+        """This fake does not know its RAW's scans."""
+        return None
+
     def read_ms1_mass_windows(self, requests):
         """This fake records no parent-MS1 centroids."""
         return (None,) * len(requests)
@@ -146,6 +150,10 @@ class _FakeRawHandle:
         return None
 
     mass_recalibration_result = MassRecalibrationResult("none")
+
+    def ms1_scan_numbers(self) -> None:
+        """This fake does not know its RAW's scans."""
+        return None
 
     def read_ms1_mass_windows(self, requests):
         """This fake records no parent-MS1 centroids."""

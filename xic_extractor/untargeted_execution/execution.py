@@ -288,6 +288,7 @@ def materialize_untargeted_partition(
                 ],
                 subject_partition=subject_batch,
                 support_candidates=support[stem],
+                ms1_scan_numbers=context.ms1_scans_by_sample.get(stem),
             )
         )
     jobs = []

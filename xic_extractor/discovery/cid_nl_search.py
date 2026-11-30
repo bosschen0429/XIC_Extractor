@@ -52,6 +52,8 @@ class DiscoveryRawHandle(CidNlSearchSource, Protocol):
     @property
     def mass_recalibration_result(self) -> MassRecalibrationResult: ...
 
+    def ms1_scan_numbers(self) -> tuple[int, ...] | None: ...
+
 
 RawOpener = Callable[[Path, Path], AbstractContextManager[DiscoveryRawHandle]]
 
@@ -83,6 +85,7 @@ def discover_sample(
     )
     try:
         with opener(raw_path, job.dll_dir) as raw:
+            ms1_scan_numbers = raw.ms1_scan_numbers()
             try:
                 capture = search_cid_nl_sample(
                     raw,
@@ -109,6 +112,7 @@ def discover_sample(
         acquisition_source=acquisition_input.acquisition_source,
         timing_recorder=timing_recorder,
         mass_recalibration_result=mass_recalibration_result,
+        ms1_scan_numbers=ms1_scan_numbers,
     )
 
 

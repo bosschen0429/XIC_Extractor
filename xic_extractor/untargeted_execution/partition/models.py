@@ -88,6 +88,9 @@ class UntargetedPartitionJob:
     prepared_mass_recalibration: PreparedRawMassRecalibration | None = field(
         default=None, compare=False
     )
+    ms1_scan_numbers: tuple[int, ...] | None = field(
+        default=None, repr=False, compare=False
+    )
     _request_subjects: CidNlMethodSubject | UntargetedCidNlMethodSubjectBatch = field(
         init=False, repr=False, compare=False
     )
@@ -136,6 +139,7 @@ def build_sample_jobs(
     subject_partition: UntargetedCidNlMethodSubjectBatch | None = None,
     support_candidates: tuple[DiscoveryPeak, ...] = (),
     prepared_mass_recalibration: PreparedRawMassRecalibration | None = None,
+    ms1_scan_numbers: tuple[int, ...] | None = None,
 ) -> tuple[UntargetedPartitionJob, ...]:
     """Bind each subject of one sample to that sample's shared inputs."""
 
@@ -157,6 +161,7 @@ def build_sample_jobs(
         signal_processing_profile=signal_processing_profile,
         acquisition_source_expectation=acquisition_source_expectation,
         prepared_mass_recalibration=prepared_mass_recalibration,
+        ms1_scan_numbers=ms1_scan_numbers,
     )
     jobs = [first]
     for subject, work_unit_key in subject_work_units[1:]:

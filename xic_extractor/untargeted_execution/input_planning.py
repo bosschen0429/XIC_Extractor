@@ -215,6 +215,7 @@ def prepare_indexed_untargeted_plan(
     dll_dir: Path,
     profile: SignalProcessingProfile,
     acquisition_source_expectations: tuple[AcquisitionSourceExpectation, ...],
+    ms1_scans_by_sample: Mapping[str, tuple[int, ...]],
     injections: InjectionSequence | None = None,
 ) -> UntargetedInputPlan:
     """Keep whole-batch IDs, not whole-batch candidates or physical graphs."""
@@ -267,6 +268,7 @@ def prepare_indexed_untargeted_plan(
         paths_by_stem={path.stem: path for path in raw_paths},
         metadata_by_stem={sample.raw_stem: sample for sample in sample_metadata},
         source_expectations=expectations,
+        ms1_scans_by_sample=ms1_scans_by_sample,
         peak_map={stem: () for stem in source},
         signal_processing_profile=profile,
         injections=injections,

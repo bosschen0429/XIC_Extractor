@@ -120,6 +120,7 @@ class SampleRecords:
     mass_recalibration_result: MassRecalibrationResult = field(
         default=VENDOR_MASS_RECALIBRATION_RESULT
     )
+    ms1_scan_numbers: tuple[int, ...] | None = None
 
 
 def attached(peak_: DiscoveryPeak, *events: DiscoveryEvent) -> list[EventAttachment]:
@@ -170,6 +171,7 @@ def write_discovery(
                 records.raw_file,
                 records.acquisition_source,
                 records.mass_recalibration_result,
+                records.ms1_scan_numbers,
             ),
             neutral_loss_by_tag=neutral_loss_by_tag,
             peaks=records.peaks,

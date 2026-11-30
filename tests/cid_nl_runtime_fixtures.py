@@ -157,6 +157,7 @@ def install_runtime_raws(
         expected_acquisition_source,
         _expected_path_identity=None,
         prepared_mass_recalibration=None,
+        ms1_scan_numbers=None,
         timing_recorder=None,
     ):
         vendor_raw = _FakeThermoRaw(sources_by_path[path])
@@ -168,6 +169,7 @@ def install_runtime_raws(
             expected_acquisition_source=expected_acquisition_source,
             _expected_path_identity=_expected_path_identity,
             prepared_mass_recalibration=prepared_mass_recalibration,
+            ms1_scan_numbers=ms1_scan_numbers,
             timing_recorder=timing_recorder,
             _import_module=_working_imports,
             _thermo=SimpleNamespace(
