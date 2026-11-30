@@ -32,7 +32,5 @@ class AcceptedMembershipRisk:
     alternative_partition: OwnerPartition | None
     equivalent_alternatives: tuple[OwnerPartition, ...]
     rt_basis: str
-    evidence_basis: str
-    soft_contradictions: tuple[str, ...]
     risk_flags: tuple[str, ...]
     rt_estimate: RtEstimate | None = None

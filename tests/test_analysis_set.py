@@ -302,13 +302,10 @@ def test_metadata_overrides_header_role_and_excludes_injected_samples() -> None:
         SampleMetadata("Tumor", "Tumor_1", sample_role=None),
     ]
     result = resolve(headers, roles, metadata)
-    assert [
-        (e.raw_stem, e.sample_role, e.role_source, e.context_reason)
-        for e in result.entries
-    ] == [
-        ("Normal_1", "sample", "raw_header", "excluded"),
-        ("Pool_A", "blank", "sample_metadata", "role"),
-        ("Tumor_1", "sample", "raw_header", None),
+    assert [(e.raw_stem, e.sample_role, e.context_reason) for e in result.entries] == [
+        ("Normal_1", "sample", "excluded"),
+        ("Pool_A", "blank", "role"),
+        ("Tumor_1", "sample", None),
     ]
 
 
@@ -609,7 +606,6 @@ def test_unchanged_raw_header_is_read_once(tmp_path: Path, monkeypatch) -> None:
     first = raw_sequence.read_analysis_set(tmp_path, tmp_path, analysis="untargeted")
     second = raw_sequence.read_analysis_set(tmp_path, tmp_path, analysis="untargeted")
     assert first == second
-    assert first.analyzed[0].role_source == "raw_header"
     assert opens == [raw]
 
     old_stat = raw.stat()

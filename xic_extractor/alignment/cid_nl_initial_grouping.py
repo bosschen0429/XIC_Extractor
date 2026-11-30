@@ -36,7 +36,6 @@ from xic_extractor.peak_detection.cid_nl_method_assessment import (
     is_unsearched_cid_nl_discovery_assessment,
 )
 from xic_extractor.peak_detection.cid_nl_method_subject import (
-    CID_NL_PROVIDER_ID,
     UntargetedCidNlMethodSubjectBatch,
 )
 from xic_extractor.peak_detection.observations import PeakObservation
@@ -259,17 +258,8 @@ def prepare_cid_nl_grouping(
         method_subjects=request_subjects,
         samples=samples,
         evidence_providers=tuple(
-            EvidenceProviderBinding(
-                provider_id=CID_NL_PROVIDER_ID,
-                method_subject_id=subject.method_subject_id,
-            )
+            EvidenceProviderBinding(method_subject_id=subject.method_subject_id)
             for subject in request_subjects.subjects
-        ),
-        declared_candidate_ids=tuple(
-            candidate_id
-            for candidate_id, _method_subject_id in (
-                request_subjects.candidate_memberships
-            )
         ),
         capture_bindings=bindings,
     )
@@ -308,14 +298,8 @@ def prepare_cid_nl_grouping(
             method_subjects=scope.method_subjects,
             samples=scope.samples,
             evidence_providers=tuple(
-                EvidenceProviderBinding(
-                    provider_id=CID_NL_PROVIDER_ID,
-                    method_subject_id=subject.method_subject_id,
-                )
+                EvidenceProviderBinding(method_subject_id=subject.method_subject_id)
                 for subject in subject_workset
-            ),
-            declared_candidate_ids=tuple(
-                binding.candidate_id for binding in child_bindings
             ),
             capture_bindings=child_bindings,
         )

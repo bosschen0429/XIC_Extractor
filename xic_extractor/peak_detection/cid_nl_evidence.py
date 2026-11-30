@@ -14,8 +14,6 @@ from xic_extractor.precursor_evidence import CidNlScan
 from xic_extractor.processing_identity import AcquisitionSourceIdentity
 from xic_extractor.sample_metadata import SampleMetadata
 
-ACQUISITION_MODE = "dda_ddms2"
-
 
 class CidNlEvidenceContractError(ValueError):
     """Raised when canonical CID-NL evidence is forged or rebound."""
@@ -27,7 +25,6 @@ class CidNlEvidenceObservation:
 
     sample_key: str
     acquisition_source_id: str
-    acquisition_mode: str
     scan: CidNlScan
     precursor_inference_tolerance_da: float | None
 
@@ -102,7 +99,6 @@ def cid_nl_evidence_observation(
     return CidNlEvidenceObservation(
         sample_key=sample.sample_name,
         acquisition_source_id=acquisition_source.acquisition_source_id,
-        acquisition_mode=ACQUISITION_MODE,
         scan=scan,
         precursor_inference_tolerance_da=precursor_inference_tolerance_da,
     )
@@ -115,7 +111,6 @@ def _finite_float(value: float, *, field: str) -> float:
 
 
 __all__ = [
-    "ACQUISITION_MODE",
     "CidNlEvidenceContractError",
     "CidNlEvidenceObservation",
     "cid_nl_evidence_observation",

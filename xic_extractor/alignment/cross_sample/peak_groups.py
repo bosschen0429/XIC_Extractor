@@ -54,9 +54,6 @@ class CrossSamplePeakGroupHypothesis:
     group_center_mz: float = field(compare=False)
     group_center_rt: float = field(compare=False)
     neutral_loss_tag: str = field(default="", compare=False)
-    group_product_mz: float | None = field(default=None, compare=False)
-    group_observed_neutral_loss_da: float | None = field(default=None, compare=False)
-    has_anchor: bool = field(default=False, compare=False)
     evidence: str = field(default="", compare=False)
     inference_basis: BandInference | None = field(default=None, compare=False)
     member_risks: tuple[tuple[str, AcceptedMembershipRisk], ...] = field(
@@ -112,14 +109,6 @@ def _hypothesis_from_owner_group(
         for owner in group
         if owner.primary_identity_event is not None
     )
-    center_product_mz = (
-        None if not events else sum(event.product_mz for event in events) / len(events)
-    )
-    center_loss = (
-        None
-        if not events
-        else sum(event.observed_neutral_loss_da for event in events) / len(events)
-    )
     settled = _settled_members(group)
     return CrossSamplePeakGroupHypothesis(
         member_subjects=members,
@@ -128,9 +117,6 @@ def _hypothesis_from_owner_group(
         group_center_mz=center[0],
         group_center_rt=center[1],
         neutral_loss_tag=events[0].neutral_loss_tag if events else "",
-        group_product_mz=center_product_mz,
-        group_observed_neutral_loss_da=center_loss,
-        has_anchor=True,
         evidence=evidence,
         inference_basis=inference_basis,
         member_risks=member_risks,

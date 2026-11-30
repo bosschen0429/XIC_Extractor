@@ -26,7 +26,6 @@ ANALYZED_ROLES: Mapping[AnalysisKind, frozenset[SampleRole]] = {
     "untargeted": frozenset({"sample", "qc"}),
 }
 
-RoleSource = Literal["sample_metadata", "raw_header"]
 ContextReason = Literal["role", "excluded", "unreadable"]
 
 
@@ -37,7 +36,6 @@ class AnalysisSetEntry:
     raw_path: Path
     copy_paths: tuple[Path, ...]
     metadata: SampleMetadata
-    role_source: RoleSource
     context_reason: ContextReason | None
     previous: PreviousInjection | None = None
 
@@ -185,9 +183,6 @@ def select_analysis_set(
                     excluded=excluded,
                     exclusion_reason=row.exclusion_reason if row is not None else "",
                 ),
-                role_source="sample_metadata"
-                if row is not None and row.sample_role is not None
-                else "raw_header",
                 context_reason="unreadable",
             )
         )
@@ -211,11 +206,9 @@ def select_analysis_set(
         row = rows.get(raw_stem.casefold())
         if row is not None and row.sample_role is not None:
             role: SampleRole = row.sample_role
-            source: RoleSource = "sample_metadata"
         else:
             assert header.sample_role is not None
             role = header.sample_role
-            source = "raw_header"
         reason: ContextReason | None = (
             "excluded"
             if row is not None and row.excluded
@@ -244,7 +237,6 @@ def select_analysis_set(
                     excluded=row is not None and row.excluded,
                     exclusion_reason=row.exclusion_reason if row is not None else "",
                 ),
-                role_source=source,
                 context_reason=reason,
                 previous=injection.previous,
             )
@@ -255,7 +247,6 @@ def select_analysis_set(
                 raw_path=Path(path),
                 copy_paths=(Path(path),),
                 metadata=replace(row, sample_name=row.raw_stem, injection_order=None),
-                role_source="sample_metadata",
                 context_reason="excluded" if row.excluded else "role",
             )
         )

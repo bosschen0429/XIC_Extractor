@@ -407,7 +407,6 @@ def _integration(apex_rt: float) -> IntegrationResult:
         height_raw=100.0,
         height_smoothed=100.0,
         area_raw_counts_seconds=1_000.0,
-        baseline_type="asls",
         boundary_sources=("test_owner",),
         area_ms1_morphology=900.0,
         ms1_morphology_area_source="gaussian15_positive_asls_residual",
@@ -424,7 +423,6 @@ def _owner(
     product_mz: float = 383.9526,
     observed_loss: float = 116.0474,
     evidence_score: int = 80,
-    seed_event_count: int = 2,
 ) -> SampleLocalMS1Owner:
     event = IdentityEvent(
         candidate_id=f"{sample_stem}#{suffix}",
@@ -434,9 +432,7 @@ def _owner(
         precursor_mz=precursor_mz,
         product_mz=product_mz,
         observed_neutral_loss_da=observed_loss,
-        seed_rt=apex_rt,
         evidence_score=evidence_score,
-        seed_event_count=seed_event_count,
     )
     physical_peak = PeakObservation(
         sample_key=f"test-sample:{sample_stem}",

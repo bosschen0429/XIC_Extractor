@@ -402,9 +402,6 @@ def _mint_assessment(
                 acquisition_supported=technical_state != "unsupported",
                 search_completed=search_completed,
                 reason_code=technical_reason_code,
-                evidence_scope="subject_window"
-                if supplemental_scan_keys
-                else "declared_scans",
                 supplemental_scan_keys=supplemental_scan_keys,
             ),
             candidate_peaks=candidate_peaks,

@@ -35,8 +35,6 @@ class PeakObservationGenerationProvenance:
     query_rt_min: float
     query_rt_max: float
     query_ppm_tol: float
-    trace_source: str
-    selected_trace_indices: tuple[int, ...]
     proposal_sources: tuple[str, ...]
 
 
@@ -232,16 +230,10 @@ def _project_peak_observation(
         else None
     )
     provenance = (
-        replace(
-            shared_trace_provenance,
-            selected_trace_indices=selected_indices,
-            proposal_sources=proposal_sources,
-        )
+        replace(shared_trace_provenance, proposal_sources=proposal_sources)
         if shared_trace_provenance is not None
         else prepare_peak_observation_provenance(
-            trace=trace,
-            selected_indices=selected_indices,
-            proposal_sources=proposal_sources,
+            trace=trace, proposal_sources=proposal_sources
         )
     )
     return PeakObservation(
@@ -260,17 +252,14 @@ def _project_peak_observation(
 def prepare_peak_observation_provenance(
     *,
     trace: Trace,
-    selected_indices: tuple[int, ...],
     proposal_sources: tuple[str, ...],
 ) -> PeakObservationGenerationProvenance:
-    """Retain query and selection context without hashing signal arrays."""
+    """Retain query context without hashing signal arrays."""
     return PeakObservationGenerationProvenance(
         acquisition_source_id=trace.acquisition_source_id,
         query_rt_min=float(trace.rt_min),
         query_rt_max=float(trace.rt_max),
         query_ppm_tol=float(trace.ppm_tol),
-        trace_source=trace.source,
-        selected_trace_indices=selected_indices,
         proposal_sources=tuple(sorted(set(proposal_sources))),
     )
 

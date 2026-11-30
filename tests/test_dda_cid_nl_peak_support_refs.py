@@ -58,7 +58,6 @@ def test_unique_dda_event_resolves_to_one_physical_peak(
     assert support.dda_scan_number == 42
     assert support.evidence == evidence
     assert support.peak_observation == peak
-    assert support.relationship == "strict_nl_inside_ms1_peak_scope"
 
 
 def test_candidate_reorder_is_neutral(tmp_path: Path) -> None:
@@ -183,7 +182,6 @@ def test_repeated_dda_scans_compose_one_order_neutral_chromatographic_event(
         43,
     )
     assert forward.strict_nl_scan_count == 2
-    assert forward.chromatographic_support_event_count == 1
 
 
 def test_scan_mutation_invalidates_chromatographic_event_content(

@@ -40,9 +40,6 @@ from xic_extractor.discovery.settings import DiscoverySettings
 from xic_extractor.execution.workers import WorkerAdmissionPool
 from xic_extractor.output.alignment.pipeline_outputs import AlignmentRunOutputs
 from xic_extractor.output.alignment.tsv_writer import UntargetChildOutputs
-from xic_extractor.peak_detection.cid_nl_method_subject import (
-    CID_NL_PROVIDER_ID,
-)
 from xic_extractor.peak_detection.search_scope import (
     SEARCH_SCOPE_SCHEMA_VERSION,
     EvidenceProviderBinding,
@@ -241,11 +238,8 @@ def complete_dense_partition(
         method_subjects=context.method_subject,
         samples=batch.context.samples,
         evidence_providers=tuple(
-            EvidenceProviderBinding(CID_NL_PROVIDER_ID, subject.method_subject_id)
+            EvidenceProviderBinding(subject.method_subject_id)
             for subject in batch.subject_batch.subjects
-        ),
-        declared_candidate_ids=tuple(
-            cid for cid, _ in batch.subject_batch.candidate_memberships
         ),
         capture_bindings=partition.capture_bindings,
     )

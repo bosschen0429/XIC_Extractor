@@ -18,7 +18,6 @@ from xic_extractor.peak_detection.cid_nl_method_assessment import (
 from xic_extractor.peak_detection.hypotheses import PeakHypothesis
 from xic_extractor.peak_detection.models import PeakDetectionResult
 from xic_extractor.peak_detection.observations import (
-    physical_peak_observation_integration,
     prepare_peak_observation_provenance,
 )
 from xic_extractor.peak_detection.physical_peak_models import PhysicalPeakEvaluation
@@ -56,9 +55,6 @@ def prepare_acquired_observation(
         return replace(result, acquisition_trace=trace)
     provenance = prepare_peak_observation_provenance(
         trace=trace,
-        selected_indices=physical_peak_observation_integration(
-            evaluation
-        ).raw_scan_indices,
         proposal_sources=("canonical_physical_segment",),
     )
     return replace(

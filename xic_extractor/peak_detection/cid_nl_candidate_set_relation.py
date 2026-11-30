@@ -19,8 +19,6 @@ from xic_extractor.peak_detection.observations import (
     PeakObservation,
 )
 
-RELATIONSHIP = "supports_one_or_more_of"
-
 
 @dataclass(frozen=True, slots=True)
 class DdaCidNlCandidateSetRelation:
@@ -30,11 +28,9 @@ class DdaCidNlCandidateSetRelation:
     evidence: CidNlEvidenceObservation
     candidate_peaks: tuple[PeakObservation, ...]
     matched_candidates: tuple[PeakObservation, ...]
-    acquisition_mode: str
     dda_scan_number: int
     scan_rt_min: float
     policy: DdaCidNlPeakSupportPolicy
-    relationship: str = RELATIONSHIP
 
     def __post_init__(self) -> None:
         rt = float(self.scan_rt_min)
@@ -43,5 +39,4 @@ class DdaCidNlCandidateSetRelation:
 
 __all__ = [
     "DdaCidNlCandidateSetRelation",
-    "RELATIONSHIP",
 ]

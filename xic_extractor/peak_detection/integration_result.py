@@ -42,15 +42,11 @@ class IntegrationResult:
     integration_method: str = "raw_trapezoid"
     boundary_sources: tuple[str, ...] = ("candidate_interval",)
     area_uncertainty: float | None = None
-    area_uncertainty_formula_version: str = ""
     baseline_residual_mad: float | None = None
-    area_uncertainty_noise_source: str = ""
-    baseline_type: str = ""
     baseline_score: float | None = None
     raw_scan_indices: tuple[int, ...] = ()
     area_ms1_morphology: float | None = None
     ms1_morphology_area_source: str = ""
-    ms1_morphology_trace_method: str = ""
     ms1_morphology_trace_window_points: int | None = None
     ms1_morphology_trace_effective_points: int | None = None
     signal_quality: SignalQuality | None = None

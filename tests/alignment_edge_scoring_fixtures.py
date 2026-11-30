@@ -20,9 +20,7 @@ def _owner(
     owner_apex_rt: float = 10.00,
     owner_area: float = 1000.0,
     evidence_score: int = 80,
-    seed_event_count: int = 2,
     assignment_reason: str = "same_apex_window",
-    support_seed_rt: float | None = None,
 ) -> SampleLocalMS1Owner:
     primary = IdentityEvent(
         candidate_id=f"{sample_stem}#primary",
@@ -32,26 +30,8 @@ def _owner(
         precursor_mz=precursor_mz,
         product_mz=product_mz,
         observed_neutral_loss_da=observed_neutral_loss_da,
-        seed_rt=owner_apex_rt,
         evidence_score=evidence_score,
-        seed_event_count=seed_event_count,
     )
-    support = ()
-    if support_seed_rt is not None:
-        support = (
-            IdentityEvent(
-                candidate_id=f"{sample_stem}#support",
-                sample_stem=sample_stem,
-                raw_file=f"{sample_stem}.raw",
-                neutral_loss_tag=neutral_loss_tag,
-                precursor_mz=precursor_mz,
-                product_mz=product_mz,
-                observed_neutral_loss_da=observed_neutral_loss_da,
-                seed_rt=support_seed_rt,
-                evidence_score=evidence_score,
-                seed_event_count=1,
-            ),
-        )
     return SampleLocalMS1Owner(
         hypothesis=MeasuredPeakHypothesis(
             f"OWN-{sample_stem}",
@@ -68,6 +48,6 @@ def _owner(
         sample_stem=sample_stem,
         raw_file=f"{sample_stem}.raw",
         primary_identity_event=primary,
-        supporting_events=support,
+        supporting_events=(),
         assignment_reason=assignment_reason,
     )

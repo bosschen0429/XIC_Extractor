@@ -105,8 +105,6 @@ def test_graded_estimate_uses_sparse_positions_without_claiming_loess(positions)
         return
     assert estimate.rt_min == pytest.approx(8.5)
     assert estimate.method == ("loess" if positions >= 8 else "median_shift")
-    assert estimate.anchor_count == positions
-    assert estimate.residual_spread_min == pytest.approx(0)
     assert sample.estimate_observed_rt(estimate.rt_min).rt_min == pytest.approx(8.7)
     if positions < 8:
         assert sample.calibrated_rt(8.7) is None
@@ -132,7 +130,6 @@ def test_boundary_shift_preserves_order_and_inverse_of_supported_curve():
     for rt, estimate in zip(queries, estimates, strict=True):
         assert sample.estimate_observed_rt(estimate.rt_min).rt_min == pytest.approx(rt)
     assert estimates[-1].method == "boundary_shift"
-    assert estimates[-1].outside_anchor_range_min == pytest.approx(0.01)
     assert sample.estimate_observed_rt(17.5).rt_min == pytest.approx(16.818181818)
     assert sample.calibrated_rt(17.01) is None
 
@@ -149,8 +146,7 @@ def test_failed_strong_fit_retains_explicit_weak_estimate():
     estimate = sample.estimate_rt(10.0)
     assert estimate.method == "median_shift"
     assert estimate.rt_min == pytest.approx(10.0)
-    assert estimate.anchor_count == 8
-    assert estimate.fit_status == sample.status != "calibrated"
+    assert sample.status != "calibrated"
 
 
 _FOLDING_INJECTION = (

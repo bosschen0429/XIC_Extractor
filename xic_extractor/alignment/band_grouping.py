@@ -238,11 +238,9 @@ def _competition_risks(
     for member in band.members:
         if (extension := extensions.get(member.owner_id)) is not None:
             alternative = (extension[1],)
-            evidence = "competing_band"
         elif member.owner_id in by_member:
             peers = tuple(owner for owner in band.members if owner is not member)
             alternative = (measured_members((*peers, by_member[member.owner_id][0])),)
-            evidence = "same_sample_band_replacement"
         else:
             continue
         result.append(
@@ -259,8 +257,6 @@ def _competition_risks(
                     else "band_drift"
                     if band.drift_reference
                     else "calibrated_band",
-                    evidence_basis=evidence,
-                    soft_contradictions=(),
                     risk_flags=("accepted_competition",),
                 ),
             )

@@ -28,9 +28,7 @@ class IdentityEvent:
     precursor_mz: float
     product_mz: float
     observed_neutral_loss_da: float
-    seed_rt: float
     evidence_score: int
-    seed_event_count: int
     source_scans: tuple[tuple[int, float], ...] = ()
 
 

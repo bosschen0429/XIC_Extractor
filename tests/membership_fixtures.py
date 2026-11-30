@@ -19,7 +19,6 @@ def cid_nl_owner(
     precursor_mz: float = 500.0,
     apex_rt: float = 10.0,
     evidence_score: int = 80,
-    seed_event_count: int = 2,
     supporting_events: tuple[IdentityEvent, ...] = (),
 ) -> SampleLocalMS1Owner:
     """One MS1 peak with a primary DNA_dR event; RT values are in minutes.
@@ -35,9 +34,7 @@ def cid_nl_owner(
         precursor_mz=precursor_mz,
         product_mz=precursor_mz - 116.0474,
         observed_neutral_loss_da=116.0474,
-        seed_rt=apex_rt,
         evidence_score=evidence_score,
-        seed_event_count=seed_event_count,
     )
     return SampleLocalMS1Owner(
         hypothesis=MeasuredPeakHypothesis(

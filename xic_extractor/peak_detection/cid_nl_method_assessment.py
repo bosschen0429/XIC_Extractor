@@ -20,8 +20,6 @@ from xic_extractor.peak_detection.cid_nl_evidence import (
 )
 from xic_extractor.peak_detection.cid_nl_method_subject import (
     CID_NL_METHOD_ID,
-    CID_NL_METHOD_VERSION,
-    CID_NL_PROVIDER_ID,
     CidNlMethodSubject,
     CidNlMethodSubjectContractError,
     cid_nl_method_subject_from_target,
@@ -213,7 +211,6 @@ class CidNlEvaluationReceipt:
     acquisition_supported: bool
     search_completed: bool
     reason_code: str | None
-    evidence_scope: Literal["subject_window", "declared_scans"] = "subject_window"
     supplemental_scan_keys: tuple[tuple[int, float], ...] = ()
 
     def __post_init__(self) -> None:
@@ -233,9 +230,7 @@ class CidNlMethodAssessment:
 
     sample_key: str
     acquisition_source_id: str
-    provider_id: str
     method_id: str
-    method_version: str
     method_subject: CidNlMethodSubject
     detector_invocation_id: str
     candidate_peaks: tuple[PeakObservation, ...]
@@ -307,7 +302,6 @@ def resolve_cid_nl_method_relations(
                     key=_measured_order,
                 )
             ),
-            acquisition_mode=evidence_refs[event_index].acquisition_mode,
             dda_scan_number=evidence_refs[event_index].scan.scan_number,
             scan_rt_min=evidence_refs[event_index].scan.rt_min,
             policy=policy,
@@ -353,9 +347,7 @@ def mint_cid_nl_method_assessment(
     return CidNlMethodAssessment(
         sample_key=sample.sample_name,
         acquisition_source_id=acquisition_source.acquisition_source_id,
-        provider_id=CID_NL_PROVIDER_ID,
         method_id=CID_NL_METHOD_ID,
-        method_version=CID_NL_METHOD_VERSION,
         method_subject=subject,
         detector_invocation_id=detector_invocation_id,
         candidate_peaks=candidates,
@@ -578,8 +570,6 @@ def _require_unique_refs(values: tuple[str, ...], *, field: str) -> None:
 
 __all__ = [
     "CID_NL_METHOD_ID",
-    "CID_NL_METHOD_VERSION",
-    "CID_NL_PROVIDER_ID",
     "CidNlCandidateInterval",
     "CidNlEvaluationReceipt",
     "CidNlEventQuery",

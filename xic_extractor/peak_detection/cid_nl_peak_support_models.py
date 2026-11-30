@@ -13,8 +13,6 @@ from xic_extractor.precursor_evidence import (
     PrecursorLossAssessment,
 )
 
-RELATIONSHIP = "strict_nl_inside_ms1_peak_scope"
-
 
 @dataclass(frozen=True, slots=True)
 class DdaCidNlPeakSupportPolicy:
@@ -45,7 +43,6 @@ class DdaCidNlPeakSupport:
     candidate_peaks: tuple[PeakObservation, ...]
     precursor: PrecursorLossAssessment
     policy: DdaCidNlPeakSupportPolicy
-    relationship: str
 
     @property
     def sample_key(self) -> str:
@@ -63,5 +60,4 @@ class DdaCidNlPeakSupport:
 __all__ = [
     "DdaCidNlPeakSupport",
     "DdaCidNlPeakSupportPolicy",
-    "RELATIONSHIP",
 ]

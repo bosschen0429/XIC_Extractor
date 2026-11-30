@@ -10,8 +10,6 @@ from xic_extractor.peak_detection.cid_nl_peak_support import (
 )
 from xic_extractor.peak_detection.observations import PeakObservation
 
-RELATIONSHIP = "strict_nl_scans_within_one_physical_ms1_peak"
-
 
 class CidNlChromatographicSupportContractError(ValueError):
     """Raised when scan support cannot form one physical-peak event."""
@@ -32,12 +30,9 @@ class CidNlChromatographicSupport:
     sample_key: str
     peak_observation: PeakObservation
     candidate_peaks: tuple[PeakObservation, ...]
-    acquisition_mode: str
     policy: DdaCidNlPeakSupportPolicy
     scan_supports: tuple[DdaCidNlScanSupportMember, ...]
     strict_nl_scan_count: int
-    chromatographic_support_event_count: int
-    relationship: str
 
 
 def _member_sort_key(
@@ -53,5 +48,4 @@ __all__ = [
     "CidNlChromatographicSupport",
     "CidNlChromatographicSupportContractError",
     "DdaCidNlScanSupportMember",
-    "RELATIONSHIP",
 ]
