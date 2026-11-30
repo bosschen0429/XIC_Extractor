@@ -24,12 +24,7 @@ from xic_extractor.acquisition_contract import (
 from xic_extractor.configuration.signal_processing_profile import (
     SignalProcessingProfile,
 )
-from xic_extractor.mass_accuracy import (
-    PPM_BOUNDARY_EPSILON,
-    mz_window,
-    reference_mz_window,
-    within_ppm,
-)
+from xic_extractor.mass_accuracy import within_ppm, within_ppm_span
 from xic_extractor.peak_detection.background_shape import is_provisional_peak_shape
 from xic_extractor.peak_detection.physical_peak_evaluation import (
     discovery_raw_peak_components,
@@ -48,7 +43,6 @@ from xic_extractor.xic_models import XICRequest
 
 PHYSICAL_CONTEXT_HALF_WINDOW_MIN = 0.60
 PHYSICAL_CAPTURE_BATCH_MAX_REQUESTS = 256
-_INDEX_SLACK_PPM = 1e-6
 
 
 @dataclass(frozen=True, slots=True)
@@ -351,9 +345,9 @@ class _MassWindowIndex:
         if indexed is None:
             return
         masses, entries = indexed
-        tolerance = request.ppm_tol + PPM_BOUNDARY_EPSILON + _INDEX_SLACK_PPM
-        low = bisect_left(masses, mz_window(request.mz, tolerance)[0])
-        high = bisect_right(masses, reference_mz_window(request.mz, tolerance)[1])
+        span_low, span_high = within_ppm_span(request.mz, request.ppm_tol)
+        low = bisect_left(masses, span_low)
+        high = bisect_right(masses, span_high)
         for _, candidate in sorted(entries[low:high]):
             yield candidate
 

@@ -13,9 +13,9 @@ from xic_extractor.discovery.settings import DiscoverySettings
 from xic_extractor.mass_accuracy import (
     absolute_ppm_error,
     mz_tolerance_da,
-    mz_window,
     neutral_loss_match,
     signed_ppm_errors,
+    within_ppm_span,
 )
 from xic_extractor.ms2_scan_models import Ms2Scan, Ms2ScanEvent
 from xic_extractor.precursor_evidence import (
@@ -24,8 +24,6 @@ from xic_extractor.precursor_evidence import (
     precursor_inference_bounds,
     recorded_precursor_references,
 )
-
-_REACH_SLACK_PPM = 1e-6
 
 
 class AcquisitionSpanMS2Source(Protocol):
@@ -267,7 +265,7 @@ def _any_product_in_reach(
     for precursor_mz, _ in references:
         search = _direct_product_search(precursor_mz, settings, neutral_loss_da)
         if search is not None:
-            window_low, window_high = mz_window(search[0], search[1] + _REACH_SLACK_PPM)
+            window_low, window_high = within_ppm_span(*search)
             low, high = min(low, window_low), max(high, window_high)
     return bool(np.any((masses >= low) & (masses <= high)))
 
