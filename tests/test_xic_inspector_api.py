@@ -273,7 +273,6 @@ def test_real_source_query_uses_one_scoped_candidate_observation(tmp_path):
     assert result.selected_count == 1
     item = payload["items"][0]
     assert json.loads(item["id"])[-1] == "1"
-    assert [w["candidate_id"] for w in item["matched_refs"]] == ["C1"]
     assert [w["sample_key"] for w in item["witnesses"]] == ["S1"]
 
 
@@ -499,15 +498,11 @@ def test_readable_numeric_formatting_keeps_scientific_payload_precision(tmp_path
     assert item["samples"][0]["quantitative_value"] == area
 
 
-@pytest.mark.parametrize(
-    "state,destination,sample_count",
-    [("established", "matrix", 2), ("provisional", "archive", 1)],
-)
+@pytest.mark.parametrize("state,sample_count", [("established", 2), ("provisional", 1)])
 def test_source_labels_explain_recorded_group_and_sample_outcome(
-    tmp_path, state, destination, sample_count
+    tmp_path, state, sample_count
 ):
     source_code = "trapezoid_counts_seconds_on_canonical_signal"
-    row = {"route": {"destination": destination, "reason": state}}
     cells = [
         {
             "sample_key": "S1",
@@ -528,24 +523,18 @@ def test_source_labels_explain_recorded_group_and_sample_outcome(
         candidate={"method_subject_id": "M1", "neutral_loss_tag": "dR"},
         group={"disposition": state},
         cells=cells,
-        extend=lambda writer: writer.set_row_destination("G1", destination),
     )
     payload = served_payload(report, ALL_SAMPLES)
     item = payload["items"][0]
     assert len(item["samples"]) == sample_count
     assert ("已建立" if state == "established" else "暫定") in item["title"]
-    assert ("定量矩陣" if destination == "matrix" else "封存紀錄") in item[
-        "route_label"
-    ]
     assert item["group_counts"]["unrecorded"] == sample_count
     assert item["method_label"] == "NL 116.0474"
     assert all("note" not in s for s in item["samples"])
-    labels = item["title"] + item["route_label"]
     assert not any(
-        token in labels
+        token in item["title"]
         for token in ("G1", "G1", "一致", "成功", "有效", "信心", "原始理由")
     )
-    assert item["reason"] == state and item["route"] == row["route"]
     for sample in item["samples"]:
         assert sample["support_origin"]["kind"] == "unavailable"
         assert sample["risk_labels"] == []
@@ -681,7 +670,6 @@ def test_nearest_mz_applies_rt_eligibility_without_replacing_display_witness(tmp
     assert multi["precursor_mz"] == 123.4009
     assert multi["rt_apex_min"] == 20
     assert multi["mz_distance"] == pytest.approx(0.0009)
-    assert [w["sample_key"] for w in multi["matched_refs"]] == ["S2"]
     scoped = prepare_report(
         report,
         SelectionRequest(

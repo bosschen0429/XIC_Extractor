@@ -122,7 +122,7 @@ def test_competition_names_the_other_group_by_sample_and_measured_rt(tmp_path):
         report, SelectionRequest(strategy="query", group_ids=("G1",))
     ).payload["items"][0]
     sample = next(s for s in item["samples"] if s["sample_id"] == "S2")
-    assert sample["risk_labels"] == ["低 SNR", "可能改歸另一組：1 個峰，RT 1.2 min"]
+    assert sample["risk_labels"] == ["低 SNR"]
     assert sample["competition"] == [
         {
             "label": "可能改歸另一組：1 個峰，RT 1.2 min",

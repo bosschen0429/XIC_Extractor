@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
 from typing import Sequence
 
 from xic_inspector.selection.canonical import CanonicalItem, Witness
@@ -107,10 +106,8 @@ def filter_by_query(
     missing_rt_count = 0
 
     for item in items:
-        matched_witnesses = [
-            w
-            for w in item.witnesses
-            if witness_matches_criteria(
+        if any(
+            witness_matches_criteria(
                 w,
                 sample_ids=sample_set,
                 candidate_ids=candidate_set,
@@ -120,11 +117,9 @@ def filter_by_query(
                 rt_min=rt_min,
                 rt_max=rt_max,
             )
-        ]
-        if matched_witnesses:
-            matched_items.append(
-                replace(item, matched_witnesses=tuple(matched_witnesses))
-            )
+            for w in item.witnesses
+        ):
+            matched_items.append(item)
         elif has_rt_filter:
             candidate_non_rt_witnesses = [
                 w

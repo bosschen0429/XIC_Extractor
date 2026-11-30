@@ -36,7 +36,6 @@ class CanonicalItem:
     stratum: str
     is_attention: bool = False
     details: dict[str, Any] = field(default_factory=dict)
-    matched_witnesses: tuple[Witness, ...] = ()
 
     @property
     def sort_key(self) -> bytes:

@@ -784,7 +784,7 @@ def test_shared_ms1_only_backfill_peak_is_not_written_to_two_rows(
             sample["sample_id"]
             for item in payload["items"]
             for sample in item["samples"]
-            if any("可能" in name for name in sample["risk_labels"])
+            if "competition" in sample
         }
         assert cell["sample_key"] in flagged
 
