@@ -337,7 +337,6 @@ def test_per_file_result_primitive_captures_file_errors(
         config,
         targets,
         raw_path,
-        scoring_context_factory=None,
     )
 
     assert result.raw_index == 2

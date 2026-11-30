@@ -175,7 +175,7 @@ class TargetedCandidateAssessment:
         *,
         selected_segment: PhysicalSegment | None,
         competing_region_count: int,
-        scoring_context_builder: ScoringContextBuilder | None,
+        scoring_context_builder: ScoringContextBuilder,
         paired_istd_anchor_rt: float | None,
     ) -> PeakDetectionResult:
         selected = next(
@@ -212,14 +212,8 @@ class TargetedCandidateAssessment:
         return score_selected_peak(
             candidate_population,
             selected,
-            preferred_rt=(
-                selected.selection_apex_rt
-                if scoring_context_builder is None
-                else self.preferred_rt
-            ),
-            strict_preferred_rt=(
-                True if scoring_context_builder is None else self.strict_preferred_rt
-            ),
+            preferred_rt=self.preferred_rt,
+            strict_preferred_rt=self.strict_preferred_rt,
             scoring_context_builder=scoring_context_builder,
             evidence_role="ISTD" if self.target.is_istd else "Analyte",
             istd_pair=self.target.istd_pair,

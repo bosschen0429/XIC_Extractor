@@ -4,10 +4,8 @@ from xic_extractor.peak_detection.peak_scoring_evidence import EvidenceScore
 
 
 def score_breakdown_fields(
-    evidence_score: EvidenceScore | None,
+    evidence_score: EvidenceScore,
 ) -> tuple[tuple[str, str], ...]:
-    if evidence_score is None:
-        return ()
     return (
         ("Caps", "; ".join(evidence_score.cap_labels)),
         ("Raw Score", str(evidence_score.raw_score)),

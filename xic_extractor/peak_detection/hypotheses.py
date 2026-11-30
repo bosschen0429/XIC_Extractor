@@ -11,8 +11,6 @@ from xic_extractor.peak_detection.evidence_facts import (
 from xic_extractor.peak_detection.evidence_semantics import (
     CommonEvidence,
     EvidenceDecisionSemantics,
-    EvidenceSignalSet,
-    decision_semantics_from_signal_set,
 )
 from xic_extractor.peak_detection.integration_result import IntegrationResult
 from xic_extractor.peak_detection.models import (
@@ -122,12 +120,9 @@ def build_selected_peak_hypothesis(
 ) -> PeakHypothesis:
     """Attach Targeted evidence to the measured selected peak."""
     score = next(
-        (
-            item
-            for item in reversed(peak_result.candidate_scores)
-            if item.candidate == candidate
-        ),
-        None,
+        item
+        for item in reversed(peak_result.candidate_scores)
+        if item.candidate == candidate
     )
     evidence = _evidence_from_candidate(
         candidate,
@@ -162,44 +157,28 @@ def build_selected_peak_hypothesis(
 
 def _evidence_from_candidate(
     candidate: PeakCandidate,
-    score: PeakCandidateScore | None,
+    score: PeakCandidateScore,
     evidence: CandidateMS2Evidence | None,
     *,
     count_no_ms2_as_detected: bool = False,
 ) -> EvidenceVector:
-    facts = score.evidence_facts if score is not None else None
+    facts = score.evidence_facts
     common = _common_evidence_from_peak_candidate(
         candidate,
         score=score,
         candidate_ms2_evidence=evidence,
     )
-    semantics = (
-        decision_semantics_from_candidate_facts(
-            facts,
-            count_no_ms2_as_detected=count_no_ms2_as_detected,
-        )
-        if facts is not None
-        else _candidate_signal_semantics(
-            candidate,
-            score,
-            common=common,
-            count_no_ms2_as_detected=count_no_ms2_as_detected,
-        )
+    semantics = decision_semantics_from_candidate_facts(
+        facts, count_no_ms2_as_detected=count_no_ms2_as_detected
     )
-    projected_reason = (
-        projected_reason_from_candidate_facts(facts, semantics)
-        if facts is not None
-        else score.reason
-        if score is not None
-        else ""
-    )
+    projected_reason = projected_reason_from_candidate_facts(facts, semantics)
     best_ms2_scan_rt_min = evidence.best_scan_rt if evidence is not None else None
     return EvidenceVector(
-        raw_score=score.raw_score if score is not None else None,
-        support_labels=score.support_labels if score is not None else (),
-        concern_labels=score.concern_labels if score is not None else (),
-        cap_labels=score.cap_labels if score is not None else (),
-        reason=score.reason if score is not None else "",
+        raw_score=score.raw_score,
+        support_labels=score.support_labels,
+        concern_labels=score.concern_labels,
+        cap_labels=score.cap_labels,
+        reason=score.reason,
         projected_reason=projected_reason,
         evidence_facts=facts,
         quality_flags=tuple(str(flag) for flag in candidate.quality_flags),
@@ -263,7 +242,7 @@ def _evidence_from_candidate(
         nearest_product_mz=(
             evidence.nearest_product_mz if evidence is not None else None
         ),
-        rt_prior_min=score.prior_rt if score is not None else None,
+        rt_prior_min=score.prior_rt,
         common=common,
         decision_semantics=semantics,
     )
@@ -272,7 +251,7 @@ def _evidence_from_candidate(
 def _common_evidence_from_peak_candidate(
     candidate: PeakCandidate,
     *,
-    score: PeakCandidateScore | None = None,
+    score: PeakCandidateScore,
     candidate_ms2_evidence: CandidateMS2Evidence | None = None,
 ) -> CommonEvidence:
     """Project one captured peak without assigning workflow product authority."""
@@ -312,31 +291,8 @@ def _common_evidence_from_peak_candidate(
             if candidate_ms2_evidence is not None
             else ""
         ),
-        evidence_score=score.raw_score if score is not None else None,
-        reason=score.reason if score is not None else "",
-    )
-
-
-def _candidate_signal_semantics(
-    candidate: PeakCandidate,
-    score: PeakCandidateScore | None,
-    *,
-    common: CommonEvidence,
-    count_no_ms2_as_detected: bool,
-) -> EvidenceDecisionSemantics:
-    return decision_semantics_from_signal_set(
-        EvidenceSignalSet(
-            support_labels=score.support_labels if score is not None else (),
-            concern_labels=score.concern_labels if score is not None else (),
-            proposal_sources=candidate.proposal_sources,
-            quality_flags=tuple(str(flag) for flag in candidate.quality_flags),
-            ms2_present=common.ms2_present,
-            nl_match=common.nl_match,
-            raw_score=score.raw_score if score is not None else None,
-            cap_labels=score.cap_labels if score is not None else (),
-            reason=score.reason if score is not None else "",
-            count_no_ms2_as_detected=count_no_ms2_as_detected,
-        )
+        evidence_score=score.raw_score,
+        reason=score.reason,
     )
 
 

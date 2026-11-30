@@ -11,7 +11,6 @@ from typing import Any
 from xic_extractor.configuration.models import ExtractionConfig, Target
 from xic_extractor.execution.workers import execute_process_jobs
 from xic_extractor.extraction.result_models import RawFileExtractionResult
-from xic_extractor.extraction.scoring_factory import build_scoring_context_factory
 from xic_extractor.processing_identity import AcquisitionSourceExpectation
 
 
@@ -122,13 +121,11 @@ def extract_raw_file_job(job: RawFileJob) -> WorkerResult:
     from xic_extractor.extraction.target_extraction import extract_raw_file_result
 
     try:
-        scoring_context_factory = build_scoring_context_factory(config=job.config)
         return extract_raw_file_result(
             job.raw_index,
             job.config,
             list(job.targets),
             job.raw_path,
-            scoring_context_factory=scoring_context_factory,
             expected_acquisition_source=job.expected_acquisition_source,
         )
     except Exception as exc:

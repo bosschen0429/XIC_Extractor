@@ -6,7 +6,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from xic_extractor.configuration.models import ConfigError, ExtractionConfig, Target
-from xic_extractor.extraction.scoring_factory import build_scoring_context_factory
 from xic_extractor.extraction.target_extraction import extract_raw_file_result
 from xic_extractor.output.messages import DiagnosticRecord
 from xic_extractor.processing_identity import AcquisitionSourceExpectation
@@ -27,8 +26,6 @@ def run_serial(
 ) -> RunOutput:
     from xic_extractor.extraction import result_models
 
-    scoring_context_factory = build_scoring_context_factory(config=config)
-
     file_results: list[FileResult] = []
     diagnostics: list[DiagnosticRecord] = []
     total = len(raw_paths)
@@ -42,7 +39,6 @@ def run_serial(
             config,
             targets,
             raw_path,
-            scoring_context_factory=scoring_context_factory,
             expected_acquisition_source=_expected_source(
                 raw_path, acquisition_sources_by_sample
             ),

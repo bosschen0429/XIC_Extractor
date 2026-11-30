@@ -25,185 +25,165 @@ class ScoringContextBuilder(Protocol):
     def __call__(self, candidate: PeakCandidate) -> ScoringContext: ...
 
 
-def build_scoring_context_factory(
+def build_scoring_context(
     *,
+    target: Target,
     config: ExtractionConfig,
-) -> Callable[..., ScoringContextBuilder]:
-    def _factory(
-        *,
-        target: Target,
-        sample_name: str,
-        rt: np.ndarray,
-        intensity: np.ndarray,
-        prepared_result: PreparedSignalResult,
-        istd_rt_in_this_sample: float | None,
-        paired_istd_fwhm: float | None,
-        target_reference_rt: float | None = None,
-        candidate_ms2_evidence_builder: Callable[
-            [PeakCandidate], CandidateMS2Evidence | None
-        ]
-        | None = None,
-    ) -> ScoringContextBuilder:
-        rt_prior = (
-            target_reference_rt
-            if target_reference_rt is not None
-            else target.expected_rt_min
-            if target.expected_rt_min is not None
-            else (target.rt_min + target.rt_max) / 2
-        )
-        rt_prior_sigma: float | None = None
-        prior_source = (
-            "paired_istd"
-            if target.istd_pair and istd_rt_in_this_sample is not None
-            else "expected_rt"
-        )
-        scoring_rt_min, scoring_rt_max = (
-            (float(rt[0]), float(rt[-1])) if len(rt) else (0.0, 0.0)
-        )
+    rt: np.ndarray,
+    intensity: np.ndarray,
+    prepared_result: PreparedSignalResult,
+    istd_rt_in_this_sample: float | None,
+    paired_istd_fwhm: float | None,
+    target_reference_rt: float | None = None,
+    candidate_ms2_evidence_builder: Callable[
+        [PeakCandidate], CandidateMS2Evidence | None
+    ]
+    | None = None,
+) -> ScoringContextBuilder:
+    rt_prior = (
+        target_reference_rt
+        if target_reference_rt is not None
+        else target.expected_rt_min
+        if target.expected_rt_min is not None
+        else (target.rt_min + target.rt_max) / 2
+    )
+    rt_prior_sigma: float | None = None
+    prior_source = (
+        "paired_istd"
+        if target.istd_pair and istd_rt_in_this_sample is not None
+        else "expected_rt"
+    )
+    scoring_rt_min, scoring_rt_max = (
+        (float(rt[0]), float(rt[-1])) if len(rt) else (0.0, 0.0)
+    )
 
-        rt_values = np.asarray(rt, dtype=float)
-        intensity_values = np.asarray(intensity, dtype=float)
-        prepared = prepared_result.prepared
-        shape_rt = np.asarray(prepared.rt if prepared is not None else (), dtype=float)
-        shape_signal = np.asarray(
-            prepared.positive_signal if prepared is not None else (), dtype=float
-        )
-        baseline_array = (
-            np.asarray(prepared_result.baseline_unclipped, dtype=float)
-            if prepared_result.baseline_unclipped is not None
+    rt_values = np.asarray(rt, dtype=float)
+    intensity_values = np.asarray(intensity, dtype=float)
+    prepared = prepared_result.prepared
+    shape_rt = np.asarray(prepared.rt if prepared is not None else (), dtype=float)
+    shape_signal = np.asarray(
+        prepared.positive_signal if prepared is not None else (), dtype=float
+    )
+    baseline_array = (
+        np.asarray(prepared_result.baseline_unclipped, dtype=float)
+        if prepared_result.baseline_unclipped is not None
+        else None
+    )
+    morphology_window_points = config.ms1_morphology_smoothing_window_points
+    active_intensity_values = intensity_values
+    active_trace_source = "raw"
+    morphology_trace_method = ""
+    morphology_trace_window_points: int | None = None
+    if baseline_array is not None:
+        try:
+            active_intensity_values = gaussian15_positive_asls_residual_trace(
+                intensity_values,
+                baseline_array,
+                window_points=morphology_window_points,
+            )
+            active_trace_source = MS1_MORPHOLOGY_AREA_SOURCE
+            morphology_trace_method = MS1_MORPHOLOGY_TRACE_METHOD
+            morphology_trace_window_points = morphology_window_points
+        except TypeError, ValueError, FloatingPointError:
+            active_intensity_values = intensity_values
+
+    def builder(candidate: PeakCandidate) -> ScoringContext:
+        candidate_ms2 = (
+            candidate_ms2_evidence_builder(candidate)
+            if candidate_ms2_evidence_builder is not None
             else None
         )
-        morphology_window_points = config.ms1_morphology_smoothing_window_points
-        active_intensity_values = intensity_values
-        active_trace_source = "raw"
-        morphology_trace_method = ""
-        morphology_trace_window_points: int | None = None
-        if baseline_array is not None:
-            try:
-                active_intensity_values = gaussian15_positive_asls_residual_trace(
-                    intensity_values,
-                    baseline_array,
-                    window_points=morphology_window_points,
-                )
-                active_trace_source = MS1_MORPHOLOGY_AREA_SOURCE
-                morphology_trace_method = MS1_MORPHOLOGY_TRACE_METHOD
-                morphology_trace_window_points = morphology_window_points
-            except TypeError, ValueError, FloatingPointError:
-                active_intensity_values = intensity_values
+        ms2_present = candidate_ms2.ms2_present if candidate_ms2 is not None else False
+        nl_match = candidate_ms2.nl_match if candidate_ms2 is not None else False
+        ms2_trace_strength = (
+            candidate_ms2.trace.strength if candidate_ms2 is not None else None
+        )
+        ms2_alignment_source = (
+            candidate_ms2.alignment_source if candidate_ms2 is not None else None
+        )
+        trigger_scan_count = (
+            candidate_ms2.trigger_scan_count if candidate_ms2 is not None else None
+        )
+        strict_nl_scan_count = (
+            candidate_ms2.strict_nl_scan_count if candidate_ms2 is not None else None
+        )
+        ms1_peak_group_source = (
+            candidate_ms2.ms1_peak_group_source if candidate_ms2 is not None else ""
+        )
+        ms1_peak_group_rt_min = (
+            candidate_ms2.ms1_peak_group_rt_min if candidate_ms2 is not None else None
+        )
+        ms1_peak_group_rt_max = (
+            candidate_ms2.ms1_peak_group_rt_max if candidate_ms2 is not None else None
+        )
+        ms1_peak_group_trigger_scan_count = (
+            candidate_ms2.ms1_peak_group_trigger_scan_count
+            if candidate_ms2 is not None
+            else None
+        )
+        ms1_peak_group_strict_nl_scan_count = (
+            candidate_ms2.ms1_peak_group_strict_nl_scan_count
+            if candidate_ms2 is not None
+            else None
+        )
+        ms1_peak_group_strict_nl_event_count = (
+            candidate_ms2.ms1_peak_group_strict_nl_event_count
+            if candidate_ms2 is not None
+            else None
+        )
+        half_width_ratio, width_min = ms1_morphology.compute_shape_metrics(
+            shape_rt,
+            shape_signal,
+            candidate.selection_apex_index,
+        )
+        fwhm_ratio: float | None = None
+        if (
+            not target.is_istd
+            and width_min is not None
+            and paired_istd_fwhm is not None
+            and paired_istd_fwhm > 0
+        ):
+            fwhm_ratio = width_min / paired_istd_fwhm
+        return ScoringContext(
+            intensity_array=active_intensity_values,
+            half_width_ratio=half_width_ratio,
+            fwhm_ratio=fwhm_ratio,
+            ms2_present=ms2_present,
+            nl_match=nl_match,
+            rt_prior=rt_prior,
+            rt_prior_sigma=rt_prior_sigma,
+            rt_min=scoring_rt_min,
+            rt_max=scoring_rt_max,
+            neutral_loss_required=target.neutral_loss_da is not None,
+            count_no_ms2_as_detected=False,
+            ms2_trace_strength=ms2_trace_strength,
+            ms2_alignment_source=ms2_alignment_source,
+            trigger_scan_count=trigger_scan_count,
+            strict_nl_scan_count=strict_nl_scan_count,
+            ms1_peak_group_source=ms1_peak_group_source,
+            ms1_peak_group_rt_min=ms1_peak_group_rt_min,
+            ms1_peak_group_rt_max=ms1_peak_group_rt_max,
+            ms1_peak_group_trigger_scan_count=(ms1_peak_group_trigger_scan_count),
+            ms1_peak_group_strict_nl_scan_count=(ms1_peak_group_strict_nl_scan_count),
+            ms1_peak_group_strict_nl_event_count=(ms1_peak_group_strict_nl_event_count),
+            signal_quality=candidate_signal_quality(
+                candidate,
+                rt_values,
+                intensity_values,
+                np.asarray(prepared.baseline) if prepared is not None else None,
+            ),
+            baseline_method=prepared.profile.baseline_method
+            if prepared is not None
+            else "",
+            active_trace_source=active_trace_source,
+            morphology_trace_method=morphology_trace_method,
+            morphology_trace_window_points=morphology_trace_window_points,
+        )
 
-        def builder(candidate: PeakCandidate) -> ScoringContext:
-            candidate_ms2 = (
-                candidate_ms2_evidence_builder(candidate)
-                if candidate_ms2_evidence_builder is not None
-                else None
-            )
-            ms2_present = (
-                candidate_ms2.ms2_present if candidate_ms2 is not None else False
-            )
-            nl_match = candidate_ms2.nl_match if candidate_ms2 is not None else False
-            ms2_trace_strength = (
-                candidate_ms2.trace.strength if candidate_ms2 is not None else None
-            )
-            ms2_alignment_source = (
-                candidate_ms2.alignment_source if candidate_ms2 is not None else None
-            )
-            trigger_scan_count = (
-                candidate_ms2.trigger_scan_count if candidate_ms2 is not None else None
-            )
-            strict_nl_scan_count = (
-                candidate_ms2.strict_nl_scan_count
-                if candidate_ms2 is not None
-                else None
-            )
-            ms1_peak_group_source = (
-                candidate_ms2.ms1_peak_group_source if candidate_ms2 is not None else ""
-            )
-            ms1_peak_group_rt_min = (
-                candidate_ms2.ms1_peak_group_rt_min
-                if candidate_ms2 is not None
-                else None
-            )
-            ms1_peak_group_rt_max = (
-                candidate_ms2.ms1_peak_group_rt_max
-                if candidate_ms2 is not None
-                else None
-            )
-            ms1_peak_group_trigger_scan_count = (
-                candidate_ms2.ms1_peak_group_trigger_scan_count
-                if candidate_ms2 is not None
-                else None
-            )
-            ms1_peak_group_strict_nl_scan_count = (
-                candidate_ms2.ms1_peak_group_strict_nl_scan_count
-                if candidate_ms2 is not None
-                else None
-            )
-            ms1_peak_group_strict_nl_event_count = (
-                candidate_ms2.ms1_peak_group_strict_nl_event_count
-                if candidate_ms2 is not None
-                else None
-            )
-            half_width_ratio, width_min = ms1_morphology.compute_shape_metrics(
-                shape_rt,
-                shape_signal,
-                candidate.selection_apex_index,
-            )
-            fwhm_ratio: float | None = None
-            if (
-                not target.is_istd
-                and width_min is not None
-                and paired_istd_fwhm is not None
-                and paired_istd_fwhm > 0
-            ):
-                fwhm_ratio = width_min / paired_istd_fwhm
-            return ScoringContext(
-                rt_array=rt_values,
-                intensity_array=active_intensity_values,
-                apex_index=candidate.selection_apex_index,
-                half_width_ratio=half_width_ratio,
-                fwhm_ratio=fwhm_ratio,
-                ms2_present=ms2_present,
-                nl_match=nl_match,
-                rt_prior=rt_prior,
-                rt_prior_sigma=rt_prior_sigma,
-                rt_min=scoring_rt_min,
-                rt_max=scoring_rt_max,
-                neutral_loss_required=target.neutral_loss_da is not None,
-                count_no_ms2_as_detected=False,
-                ms2_trace_strength=ms2_trace_strength,
-                ms2_alignment_source=ms2_alignment_source,
-                trigger_scan_count=trigger_scan_count,
-                strict_nl_scan_count=strict_nl_scan_count,
-                ms1_peak_group_source=ms1_peak_group_source,
-                ms1_peak_group_rt_min=ms1_peak_group_rt_min,
-                ms1_peak_group_rt_max=ms1_peak_group_rt_max,
-                ms1_peak_group_trigger_scan_count=(ms1_peak_group_trigger_scan_count),
-                ms1_peak_group_strict_nl_scan_count=(
-                    ms1_peak_group_strict_nl_scan_count
-                ),
-                ms1_peak_group_strict_nl_event_count=(
-                    ms1_peak_group_strict_nl_event_count
-                ),
-                signal_quality=candidate_signal_quality(
-                    candidate,
-                    rt_values,
-                    intensity_values,
-                    np.asarray(prepared.baseline) if prepared is not None else None,
-                ),
-                baseline_method=prepared.profile.baseline_method
-                if prepared is not None
-                else "",
-                active_trace_source=active_trace_source,
-                morphology_trace_method=morphology_trace_method,
-                morphology_trace_window_points=morphology_trace_window_points,
-            )
-
-        context_builder = cast(ScoringContextBuilder, builder)
-        context_builder.rt_prior = rt_prior
-        context_builder.prior_source = prior_source
-        return context_builder
-
-    return _factory
+    context_builder = cast(ScoringContextBuilder, builder)
+    context_builder.rt_prior = rt_prior
+    context_builder.prior_source = prior_source
+    return context_builder
 
 
 def selected_shape_metrics(

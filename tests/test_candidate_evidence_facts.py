@@ -268,13 +268,10 @@ def test_nonpositive_trace_is_unavailable_before_asls_or_smoothing() -> None:
 
 
 def test_candidate_facts_drive_semantics_and_projection_without_score_labels() -> None:
-    rt = np.asarray([8.3, 8.4, 8.5, 8.6, 8.7])
     intensity = np.asarray([100.0, 500.0, 1000.0, 520.0, 120.0])
     candidate = _candidate(8.5, proposal_sources=("local_minimum",))
     ctx = ScoringContext(
-        rt_array=rt,
         intensity_array=intensity,
-        apex_index=2,
         half_width_ratio=1.0,
         fwhm_ratio=1.0,
         ms2_present=True,
@@ -306,9 +303,7 @@ def test_candidate_facts_drive_semantics_and_projection_without_score_labels() -
 def test_paired_istd_anchor_delta_is_typed_rt_evidence() -> None:
     candidate = _candidate(8.5, proposal_sources=("local_minimum",))
     ctx = ScoringContext(
-        rt_array=np.asarray([8.3, 8.4, 8.5, 8.6, 8.7]),
         intensity_array=np.asarray([100.0, 500.0, 1000.0, 520.0, 120.0]),
-        apex_index=2,
         half_width_ratio=1.0,
         fwhm_ratio=1.0,
         ms2_present=False,
@@ -359,9 +354,7 @@ def test_paired_istd_anchor_delta_is_typed_rt_evidence() -> None:
 def test_nl_fail_with_paired_istd_rt_mismatch_retains_review_evidence() -> None:
     candidate = _candidate(11.25, proposal_sources=("local_minimum",))
     ctx = ScoringContext(
-        rt_array=np.asarray([11.1, 11.2, 11.25, 11.3, 11.4]),
         intensity_array=np.asarray([100.0, 500.0, 1000.0, 520.0, 120.0]),
-        apex_index=2,
         half_width_ratio=1.0,
         fwhm_ratio=1.0,
         ms2_present=True,

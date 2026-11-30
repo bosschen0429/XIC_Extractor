@@ -24,7 +24,6 @@ from xic_extractor.peak_detection.hypotheses import (
 )
 from xic_extractor.peak_detection.models import (
     PeakCandidate,
-    PeakCandidateScore,
     PeakDetectionResult,
     PeakResult,
 )
@@ -76,14 +75,6 @@ def test_istd_rt_conflict_inside_target_window_stays_counted() -> None:
         n_prominent_peaks=1,
         candidates=(candidate,),
         reason="decision: accepted",
-        candidate_scores=(
-            PeakCandidateScore(
-                candidate=candidate,
-                reason="decision: accepted",
-                raw_score=95,
-                support_labels=("local_sn_strong", "shape_clean"),
-            ),
-        ),
     )
     selected = PeakHypothesis(
         hypothesis_id="SampleA|ISTD|selected",
@@ -463,7 +454,6 @@ def _peak_result_with_candidate() -> PeakDetectionResult:
         reason="concerns: local_sn",
         severities=((1, "local_sn"),),
         score_breakdown=(("Raw Score", "41"),),
-        candidate_scores=(_score(candidate),),
     )
 
 
@@ -491,14 +481,6 @@ def _result_with_targeted_projection_semantics(
         n_prominent_peaks=1,
         candidates=(candidate,),
         reason=reason,
-        candidate_scores=(
-            PeakCandidateScore(
-                candidate=candidate,
-                reason=reason,
-                raw_score=95,
-                support_labels=("local_sn_strong", "shape_clean"),
-            ),
-        ),
         selection_reference_rt=selection_reference_rt,
         paired_istd_anchor_rt=paired_istd_anchor_rt,
     )
@@ -616,15 +598,6 @@ def _selected_hypothesis_with_integration(
             ),
         ),
         audit=AuditTrail(selected=selected),
-    )
-
-
-def _score(candidate: PeakCandidate) -> PeakCandidateScore:
-    return PeakCandidateScore(
-        candidate=candidate,
-        reason="concerns: local_sn",
-        raw_score=41,
-        concern_labels=("local_sn",),
     )
 
 

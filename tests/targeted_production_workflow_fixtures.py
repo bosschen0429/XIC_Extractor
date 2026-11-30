@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 
 from tests.execution_fixtures import in_process_execution
-from tests.targeted_fixtures import physical_peak_result
+from tests.targeted_fixtures import physical_peak_result, selected_targeted_hypothesis
 from xic_extractor.configuration.models import ExtractionConfig, Target
 from xic_extractor.configuration.signal_processing_profile import (
     resolve_signal_processing_profile,
@@ -36,7 +36,6 @@ from xic_extractor.peak_detection.cid_nl_method_assessment import (
     evaluate_cid_nl_method_relations,
 )
 from xic_extractor.peak_detection.cid_nl_peak_support import DdaCidNlPeakSupportPolicy
-from xic_extractor.peak_detection.hypotheses import build_selected_peak_hypothesis
 from xic_extractor.peak_detection.observations import (
     physical_peak_observation_integration,
 )
@@ -44,7 +43,7 @@ from xic_extractor.peak_detection.physical_peak_evaluation import (
     evaluate_physical_peak,
     prepare_physical_signal,
 )
-from xic_extractor.peak_detection.traces import Trace, targeted_trace_group
+from xic_extractor.peak_detection.traces import Trace
 from xic_extractor.precursor_evidence import CidNlScan
 from xic_extractor.processing_identity import (
     build_local_acquisition_source_identity,
@@ -98,17 +97,10 @@ def production_case(
             request_context_rt_start_min=trace.rt_min,
             request_context_rt_end_min=trace.rt_max,
         )
-        selected = build_selected_peak_hypothesis(
-            trace_group=targeted_trace_group(
-                trace,
-                target_label=target.label,
-                role="Analyte",
-            ),
-            candidate=candidate,
-            peak_result=peak_result,
-            integration=physical_peak_observation_integration(physical_evaluation),
-            candidate_ms2_evidence=None,
-            count_no_ms2_as_detected=True,
+        selected = selected_targeted_hypothesis(
+            physical_peak_observation_integration(physical_evaluation),
+            sample_name=sample_name,
+            target_label=target.label,
         )
         file_results.append(
             FileResult(

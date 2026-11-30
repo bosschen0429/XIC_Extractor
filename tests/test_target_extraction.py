@@ -17,7 +17,6 @@ from xic_extractor.configuration.signal_processing_profile import (
     DEFAULT_SIGNAL_PROCESSING_PROFILE,
 )
 from xic_extractor.extraction.result_models import ExtractionResult
-from xic_extractor.extraction.scoring_factory import build_scoring_context_factory
 from xic_extractor.ms2_scan_models import Ms2Scan, Ms2ScanEvent
 from xic_extractor.output.targeted_product_model import (
     TargetedProductProjection,
@@ -367,7 +366,6 @@ def test_expected_rt_does_not_crop_ms1_candidates_without_ms2(tmp_path, expected
         reference_rt=None,
         results=results,
         diagnostics=[],
-        scoring_context_factory=build_scoring_context_factory(config=config),
     )
     result = results[target.label]
     assert requests == [(target.mz, 0.0, 12.0, target.ppm_tol)]
@@ -506,7 +504,6 @@ def test_target_identity_does_not_promote_coisolated_mass_compatibility(
         method_seeds=seeds[116.0474],
         results=results,
         diagnostics=[],
-        scoring_context_factory=build_scoring_context_factory(config=config),
     )
     completed = complete_targeted_sample(config, "sample", results)
     result = completed.file_results[0].results[target.label]
@@ -621,7 +618,6 @@ def test_shared_scan_preserves_each_targets_recorded_precursor_support(tmp_path)
             method_seeds=prepared[116.0474],
             results=results,
             diagnostics=[],
-            scoring_context_factory=build_scoring_context_factory(config=config),
         )
         result = results[target.label]
         assert result.selected_cid_nl_supported
@@ -689,7 +685,6 @@ def test_precursor_scoped_ms2_keeps_every_target_evidence_route(tmp_path):
             sample_window=sample_window,
             results=results,
             diagnostics=[],
-            scoring_context_factory=build_scoring_context_factory(config=config),
         )
         return results[target.label]
 
@@ -743,7 +738,6 @@ def test_target_peak_evidence_does_not_reward_missing_or_foreign_ms2(
         sample_window=window,
         results=results,
         diagnostics=[],
-        scoring_context_factory=build_scoring_context_factory(config=config),
     )
     result = results[target.label]
     assert result.reported_rt == pytest.approx(8.0, abs=0.03)
@@ -799,7 +793,6 @@ def test_istd_reference_body_competes_with_remote_nl_peak(tmp_path, local_ms2):
         reference_rt=None,
         results=results,
         diagnostics=[],
-        scoring_context_factory=build_scoring_context_factory(config=config),
     )
     result = results[target.label]
     assert result.reported_rt == pytest.approx(23.0, abs=0.03)
@@ -920,7 +913,6 @@ def test_reference_istd_keeps_broad_peak_instead_of_clean_remote_nl_peak(
         reference_rt=None,
         results=results,
         diagnostics=[],
-        scoring_context_factory=build_scoring_context_factory(config=config),
     )
     completed = complete_targeted_sample(config, "sample", results)
     result = completed.file_results[0].results[target.label]

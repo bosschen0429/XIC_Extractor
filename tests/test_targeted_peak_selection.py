@@ -9,12 +9,8 @@ from tests.targeted_peak_selection_fixtures import (
 from xic_extractor.configuration.models import Target
 from xic_extractor.evidence.neutral_loss import CandidateMS2Evidence
 from xic_extractor.extraction import targeted_peak_selection
+from xic_extractor.extraction.scoring_factory import build_scoring_context
 from xic_extractor.extraction.trace_context import targeted_extraction_trace_group
-from xic_extractor.peak_detection.models import (
-    PeakCandidate,
-    PeakCandidateScore,
-    PeakDetectionResult,
-)
 
 
 @pytest.mark.parametrize(
@@ -84,36 +80,35 @@ def test_completed_result_preserves_selected_candidate_through_workbook(
         "answer_physical_peak_question",
         unexpected_question,
     )
-    first_ms2 = replace(_ms2_evidence(), best_scan_rt=first.peak.rt)
-    second_ms2 = replace(_ms2_evidence(), best_scan_rt=second.peak.rt)
-    peak_result = PeakDetectionResult(
-        status="OK",
-        selected_candidate=selected,
-        n_points=len(rt),
-        max_smoothed=float(intensity.max()),
-        n_prominent_peaks=2,
-        candidates=candidates,
-        reason="decision: candidate selected",
-        candidate_scores=(
-            _score(
-                first,
-                nl_supported=False,
-                raw_score=20,
-                support_labels=("strict_nl_ok",),
-                concern_labels=("rt_centrality_poor", "shape_poor"),
-            ),
-            _score(
-                second,
-                nl_supported=True,
-                raw_score=120,
-                support_labels=("strict_nl_ok", "candidate_aligned_ms2_nl"),
-                concern_labels=(),
-            ),
-        ),
+    first_ms2 = replace(
+        _ms2_evidence(),
+        best_scan_rt=first.peak.rt,
+        nl_match=False,
+        nl_status="NL_FAIL",
+        strict_nl_scan_count=0,
+        best_loss_ppm=125.0,
     )
-    result = replace(
+    second_ms2 = replace(_ms2_evidence(), best_scan_rt=second.peak.rt)
+    assessment = replace(
         assessment, candidate_ms2_evidence={first: first_ms2, second: second_ms2}
-    ).complete_result(peak_result, scoring_context_builder=None)
+    )
+    builder = build_scoring_context(
+        config=config,
+        target=target,
+        rt=rt,
+        intensity=intensity,
+        prepared_result=prepared,
+        istd_rt_in_this_sample=None,
+        paired_istd_fwhm=None,
+        candidate_ms2_evidence_builder=assessment.candidate_ms2_evidence.get,
+    )
+    peak_result = assessment.score_selected_segment(
+        selected_segment=selected.physical_segment,
+        competing_region_count=2,
+        scoring_context_builder=builder,
+        paired_istd_anchor_rt=None,
+    )
+    result = assessment.complete_result(peak_result, scoring_context_builder=builder)
     assert result.physical_evaluation == evaluation
     assert result.selected_hypothesis is not None
     assert result.selected_hypothesis.audit.selected is True
@@ -125,7 +120,9 @@ def test_completed_result_preserves_selected_candidate_through_workbook(
     )
     assert result.candidate_ms2_evidence == (first_ms2, second_ms2)[selected_index]
     assert result.selected_hypothesis.evidence.best_ms2_scan_rt_min == selected.peak.rt
-    assert result.selected_hypothesis.evidence.raw_score == (20, 120)[selected_index]
+    scores = {row.candidate: row.raw_score for row in peak_result.candidate_scores}
+    assert scores[first] < scores[second]
+    assert result.selected_hypothesis.evidence.raw_score == scores[selected]
     assert result.selected_hypothesis.evidence.reason == peak_result.reason
     assert f"{selected.peak.rt:.5f}" in result.selected_hypothesis.hypothesis_id
     assert result.selected_hypothesis.integration.rt_apex_min == pytest.approx(
@@ -215,35 +212,6 @@ def _target() -> Target:
         nl_ppm_max=50.0,
         is_istd=False,
         istd_pair="ISTD",
-    )
-
-
-def _score(
-    candidate: PeakCandidate,
-    *,
-    nl_supported: bool,
-    raw_score: int | None = None,
-    support_labels: tuple[str, ...] | None = None,
-    concern_labels: tuple[str, ...] | None = None,
-) -> PeakCandidateScore:
-    return PeakCandidateScore(
-        candidate=candidate,
-        reason="decision: accepted" if nl_supported else "decision: review",
-        raw_score=(raw_score if raw_score is not None else 90 if nl_supported else 40),
-        support_labels=(
-            support_labels
-            if support_labels is not None
-            else ("strict_nl_ok",)
-            if nl_supported
-            else ()
-        ),
-        concern_labels=(
-            concern_labels
-            if concern_labels is not None
-            else ()
-            if nl_supported
-            else ("low_score",)
-        ),
     )
 
 

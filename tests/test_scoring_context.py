@@ -4,7 +4,7 @@ import pytest
 from tests.targeted_fixtures import targeted_rows
 from tests.targeted_peak_selection_fixtures import _config
 from xic_extractor.configuration.targets import parse_target_rows
-from xic_extractor.extraction.scoring_factory import build_scoring_context_factory
+from xic_extractor.extraction.scoring_factory import build_scoring_context
 from xic_extractor.peak_detection.candidate_scoring import score_candidate
 from xic_extractor.peak_detection.physical_peak_candidate_adapter import (
     physical_candidates_result,
@@ -35,9 +35,9 @@ def test_scoring_uses_acquired_peak_width_and_sample_reference(tmp_path, paired)
         ]
     )
     target = next(t for t in method if t.is_istd == (not paired))
-    builder = build_scoring_context_factory(config=_config(tmp_path))(
+    builder = build_scoring_context(
+        config=_config(tmp_path),
         target=target,
-        sample_name="SampleA",
         rt=rt,
         intensity=intensity,
         prepared_result=prepared,

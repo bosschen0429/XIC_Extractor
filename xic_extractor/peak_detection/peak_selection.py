@@ -8,7 +8,6 @@ from xic_extractor.peak_detection.candidate_scoring import (
 )
 from xic_extractor.peak_detection.models import (
     PeakCandidate,
-    PeakCandidateScore,
     PeakCandidatesResult,
     PeakDetectionResult,
 )
@@ -28,31 +27,28 @@ def score_selected_peak(
     *,
     preferred_rt: float | None,
     strict_preferred_rt: bool,
-    scoring_context_builder: Callable[[PeakCandidate], ScoringContext] | None,
+    scoring_context_builder: Callable[[PeakCandidate], ScoringContext],
     evidence_role: str,
     istd_pair: str,
     paired_istd_anchor_rt: float | None,
 ) -> PeakDetectionResult:
     """Record evidence for the supplied population without choosing its peak."""
     candidates = candidates_result.candidates
-    chosen = None
-    candidate_scores: tuple[PeakCandidateScore, ...] = ()
-    if scoring_context_builder is not None:
-        scored = []
-        for candidate in candidates:
-            context = scoring_context_builder(candidate)
-            scored.append(
-                score_candidate(
-                    candidate,
-                    context,
-                    prior_rt=context.rt_prior,
-                    evidence_role=evidence_role,
-                    istd_pair=istd_pair,
-                    paired_istd_anchor_rt=paired_istd_anchor_rt,
-                )
+    scored = []
+    for candidate in candidates:
+        context = scoring_context_builder(candidate)
+        scored.append(
+            score_candidate(
+                candidate,
+                context,
+                prior_rt=context.rt_prior,
+                evidence_role=evidence_role,
+                istd_pair=istd_pair,
+                paired_istd_anchor_rt=paired_istd_anchor_rt,
             )
-        chosen = next(item for item in scored if item.candidate == selected)
-        candidate_scores = tuple(candidate_score_summary(item) for item in scored)
+        )
+    chosen = next(item for item in scored if item.candidate == selected)
+    candidate_scores = tuple(candidate_score_summary(item) for item in scored)
     return PeakDetectionResult(
         status="OK",
         selected_candidate=selected,
@@ -60,11 +56,9 @@ def score_selected_peak(
         max_smoothed=candidates_result.max_smoothed,
         n_prominent_peaks=candidates_result.n_prominent_peaks,
         candidates=candidates,
-        reason=chosen.reason if chosen is not None else None,
-        severities=chosen.severities if chosen is not None else (),
-        score_breakdown=(
-            score_breakdown_fields(chosen.evidence_score) if chosen is not None else ()
-        ),
+        reason=chosen.reason,
+        severities=chosen.severities,
+        score_breakdown=score_breakdown_fields(chosen.evidence_score),
         candidate_scores=candidate_scores,
         selection_reference_rt=_selection_reference_rt(
             candidates,

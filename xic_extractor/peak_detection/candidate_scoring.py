@@ -223,18 +223,14 @@ def _is_sparse_apex_fallback_ms2(candidate: PeakCandidate, ctx: ScoringContext) 
 
 
 def candidate_score_summary(scored_candidate: ScoredCandidate) -> PeakCandidateScore:
-    evidence_score = scored_candidate.evidence_score
+    evidence = scored_candidate.evidence_score
     return PeakCandidateScore(
         candidate=scored_candidate.candidate,
         reason=scored_candidate.reason,
-        raw_score=evidence_score.raw_score if evidence_score is not None else None,
-        support_labels=(
-            evidence_score.support_labels if evidence_score is not None else ()
-        ),
-        concern_labels=(
-            evidence_score.concern_labels if evidence_score is not None else ()
-        ),
-        cap_labels=evidence_score.cap_labels if evidence_score is not None else (),
+        raw_score=evidence.raw_score,
+        support_labels=evidence.support_labels,
+        concern_labels=evidence.concern_labels,
+        cap_labels=evidence.cap_labels,
         prior_rt=scored_candidate.prior_rt,
         quality_penalty=scored_candidate.quality_penalty,
         severities=scored_candidate.severities,
