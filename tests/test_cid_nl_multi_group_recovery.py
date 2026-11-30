@@ -244,7 +244,6 @@ def test_backfill_batch_retains_shape_contradictions_as_soft_risk(
             status="assessable",
             predecessors=(identity,),
             successors=(identity,),
-            lineage=(),
             reason="unchanged_membership_no_lineage",
         ),
     )

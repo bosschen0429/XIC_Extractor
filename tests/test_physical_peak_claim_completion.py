@@ -225,7 +225,6 @@ def test_one_measured_lobe_keeps_one_direct_claim_or_one_backfill_winner(
             status="assessable",
             predecessors=identities,
             successors=identities,
-            lineage=(),
             reason="unchanged_membership_no_lineage",
         ),
     )

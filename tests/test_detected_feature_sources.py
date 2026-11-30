@@ -55,7 +55,7 @@ def test_generic_feature_and_cid_nl_routes_work_without_delta_mass_provider(
             settings = apply_to_discovery(preset)
             assert settings.selected_tag_names == ("DNA_dR",)
             assert settings.neutral_loss_profiles[0].neutral_loss_da == 116.0474
-            recipe = bind_cid_nl_recipe(preset, "discovery_only")
+            recipe = bind_cid_nl_recipe(preset)
             assert recipe.discovery_settings == settings
             try:
                 main(["--help"])

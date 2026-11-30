@@ -20,7 +20,6 @@ from xic_extractor.alignment.cross_sample.peak_groups import (
     CrossSampleGroupMemberSubject,
     CrossSamplePartitionTransition,
     CrossSamplePeakGroupHypothesis,
-    _expected_cross_sample_lineage,
     _hypothesis_from_owner_group,
 )
 from xic_extractor.alignment.grouping_bootstrap import (
@@ -528,9 +527,6 @@ def admit_cid_nl_group_backfills(
         status="assessable",
         predecessors=result.initial_population,
         successors=successors,
-        lineage=_expected_cross_sample_lineage(
-            predecessors=result.initial_population, successors=successors
-        ),
         reason="membership_changed",
         admitted_members=tuple(admitted),
     )
@@ -670,9 +666,6 @@ def _partition_transition(
         status="assessable",
         predecessors=predecessors,
         successors=successors,
-        lineage=_expected_cross_sample_lineage(
-            predecessors=predecessors, successors=successors
-        ),
         reason=(
             "unchanged_membership_no_lineage"
             if predecessors == successors

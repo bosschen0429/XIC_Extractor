@@ -15,10 +15,7 @@ from xic_extractor.presets.loader import (
     validate_delta_mass_preset_tags,
 )
 from xic_extractor.presets.models import Preset, PresetError, PresetTag, uses_delta_mass
-from xic_extractor.presets.recipe_models import (
-    BoundCidNlRecipe,
-    CidNlRecipeRoute,
-)
+from xic_extractor.presets.recipe_models import BoundCidNlRecipe
 
 if TYPE_CHECKING:
     from xic_extractor.configuration.delta_mass import DeltaMassPatternSettings
@@ -35,21 +32,15 @@ _POSITIVE_FLOAT_FIELDS = frozenset(
     }
 )
 _RT_FIELDS = frozenset({"rt_min", "rt_max"})
-_CID_NL_RECIPE_ROUTES = frozenset({"full", "discovery_only", "align_only"})
 _CID_NL_RECIPE_OVERRIDE_KEYS = DISCOVERY_TUNING_OVERRIDE_KEYS
 
 
 def bind_cid_nl_recipe(
     preset: Preset,
-    route: CidNlRecipeRoute,
     *,
     recipe_overrides: Mapping[str, object] | None = None,
 ) -> BoundCidNlRecipe:
-    """Bind one CID-NL preset to an existing execution route."""
-
-    if route not in _CID_NL_RECIPE_ROUTES:
-        supported = ", ".join(sorted(_CID_NL_RECIPE_ROUTES))
-        raise PresetError(f"CID-NL recipe route must be one of: {supported}")
+    """Bind one CID-NL preset to its Discovery settings and Alignment config."""
 
     overrides = dict(recipe_overrides or {})
     unknown = sorted(set(overrides) - _CID_NL_RECIPE_OVERRIDE_KEYS)
@@ -71,7 +62,6 @@ def bind_cid_nl_recipe(
         product_mz_tolerance_ppm=discovery_settings.product_mz_tolerance_ppm,
     )
     return BoundCidNlRecipe(
-        route=route,
         discovery_settings=discovery_settings,
         alignment_config=alignment_config,
     )

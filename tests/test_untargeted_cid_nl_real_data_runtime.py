@@ -194,7 +194,6 @@ def test_runtime_delivers_one_real_subject_cohort(
     assert s2_assessment.technical_state == "not_evaluated"
     assert s2_assessment.method_result is None
     assert not s2_assessment.evaluation_receipt.search_completed
-    assert by_stem["S1"].adapter_result.strict_scan_count == 2
     (s2_peak,) = s2_assessment.candidate_peaks
     assert s2_peak.integration.rt_apex_min == pytest.approx(8.1)
     assert not s2_assessment.individual_support_refs
@@ -344,8 +343,6 @@ def test_runtime_recovers_from_single_scan_cid_nl_support_owners(
     assert result.succeeded is True
     monkeypatch.setattr(CellObservation, "__init__", construct_cell)
     by_stem = {item.job.sample.raw_stem: item for item in result.sample_results}
-    assert by_stem["S1"].adapter_result.strict_scan_count == 1
-    assert by_stem["S2"].adapter_result.strict_scan_count == 1
     for stem in ("Missing", "NoPeak", "Blank"):
         initial = by_stem[stem].adapter_result.assessment_input.assessment
         assert initial.technical_state == "not_evaluated"

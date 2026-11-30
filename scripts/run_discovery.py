@@ -339,7 +339,7 @@ def _discovery_settings(args: argparse.Namespace) -> DiscoverySettings:
     common = {key: value for key, value in common.items() if value is not None}
     if args.preset is not None:
         settings = bind_cid_nl_recipe(
-            load_preset(args.preset), "discovery_only", recipe_overrides=common
+            load_preset(args.preset), recipe_overrides=common
         ).discovery_settings
     elif args.feature_list is None:
         settings = DiscoverySettings(

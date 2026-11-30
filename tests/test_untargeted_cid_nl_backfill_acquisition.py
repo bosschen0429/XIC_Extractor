@@ -744,7 +744,6 @@ def test_backfill_at_a_known_position_distinguishes_reported_hits_from_no_peak(
     assert recovered.assessment.method_result == "HOLD"
     if signal in {"one_hit", "gaussian"}:
         (peak,) = recovered.assessment.candidate_peaks
-        assert peak.capture_stage == "method_backfill"
         assert peak.integration.rt_apex_min == pytest.approx(8, abs=0.005)
         if signal == "gaussian":
             expected_area = 60 * 1000 * 0.035 * np.sqrt(2 * np.pi)

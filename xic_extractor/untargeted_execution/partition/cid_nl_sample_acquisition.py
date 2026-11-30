@@ -63,7 +63,6 @@ class CidNlAcquisitionResult:
     assessment_input: UntargetedCidNlAssessmentInput
     candidate_observations: tuple[tuple[str, PeakObservation], ...]
     source_candidate_ids: tuple[str, ...]
-    strict_scan_count: int
     capture_evidence: tuple[RetainedCaptureEvidence, ...] = dataclass_field(
         default=(), compare=False
     )
@@ -241,7 +240,6 @@ def assess_sample_regions(
                 processing_attempt_id=processing_attempt_id,
                 method_subject_id=key,
                 candidate_id=candidate_by_peak.get(peak),
-                capture_stage="initial_capture",
                 trace=peak.source_trace,
                 physical_evaluation=peak.physical_evaluation,
                 observation_ref=peak,
@@ -252,15 +250,6 @@ def assess_sample_regions(
             assessment_input=UntargetedCidNlAssessmentInput(sample, assessment),
             candidate_observations=bound,
             source_candidate_ids=tuple(p.peak_id for p in candidates),
-            strict_scan_count=len(
-                {
-                    item.scan.scan_number
-                    for item in refs
-                    if item.scan.assess_precursor_loss(
-                        settings.nl_tolerance_ppm
-                    ).supports_nl
-                }
-            ),
             capture_evidence=captures,
         )
     return by_subject
