@@ -74,7 +74,6 @@ def test_three_cell_questions_keep_origins_values_and_real_risks(tmp_path):
         "Display S2",
         "Display S3",
     }
-    assert item["details"]["readable_records"] == []
     assert (report.read_bytes(), matrix.read_bytes()) == before
 
 

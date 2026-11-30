@@ -14,7 +14,7 @@ import statistics
 import tempfile
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from xic_extractor.alignment_explanation.errors import ExplanationError
 from xic_extractor.alignment_explanation.reader import SameMzPeak
@@ -24,7 +24,9 @@ from xic_inspector.selection.canonical import (
     Witness,
     build_canonical_ref,
 )
-from xic_inspector.sources.rt_replay import align_curve, read_calibration
+
+if TYPE_CHECKING:
+    from xic_extractor.alignment.sample_rt_calibration import BatchRtCalibration
 
 BUNDLE_SCHEMA_VERSION = "xic_curve_bundle"
 MAX_BUNDLE_SIZE_BYTES = 50 * 1024 * 1024
@@ -289,6 +291,19 @@ def _validate_differential_flags(flags: dict[str, Any], where: str) -> None:
             raise _fail(f"{loc}_center_rt", "must be inside its RT window")
 
 
+def _read_calibration(payload: Any) -> BatchRtCalibration | None:
+    if payload is None:
+        return None
+    from xic_extractor.rt_calibration_codec import rt_calibration_from_payload
+
+    try:
+        return rt_calibration_from_payload(payload)
+    except (ValueError, TypeError, KeyError) as exc:
+        raise ExplanationError(
+            f"Invalid sample RT calibration; rerun Alignment: {exc}"
+        ) from exc
+
+
 def _decode_bundle(value: object) -> CurveBundle:
     if isinstance(value, dict):
         value = {"sample_rt_calibration": None, "injection_order": {}, **value}
@@ -297,7 +312,7 @@ def _decode_bundle(value: object) -> CurveBundle:
         "$",
         {"schema_version", "transitions", "sample_rt_calibration", "injection_order"},
     )
-    read_calibration(root["sample_rt_calibration"])
+    _read_calibration(root["sample_rt_calibration"])
     orders = root["injection_order"]
     if not isinstance(orders, dict) or any(
         not isinstance(stem, str)
@@ -541,7 +556,7 @@ class CurveBundleSource:
                         f"conflicting label for sample {trace.sample_id!r}",
                     )
                 labels[trace.sample_id] = trace.sample_label
-        self.rt_calibration = read_calibration(self.bundle.sample_rt_calibration)
+        self.rt_calibration = _read_calibration(self.bundle.sample_rt_calibration)
         self.summary = {
             "sample_rt_calibration": self.bundle.sample_rt_calibration,
             "injection_order": self.bundle.injection_order,
@@ -679,78 +694,6 @@ class CurveBundleSource:
                         },
                     }
                 )
-                if self.rt_calibration is not None:
-                    align_curve(
-                        projected_curves[-1], trace.sample_label, self.rt_calibration
-                    )
-            flag_ref = f"flags:{transition.key}"
-            records: list[dict[str, Any]] = []
-            if set(transition.quality_flags) - {"new_diagnostic_extraction"}:
-                records.append(
-                    {
-                        "ref": flag_ref,
-                        "title": "轉換品質旗標",
-                        "summary": transition.key,
-                        "fields": [
-                            {
-                                "label": key,
-                                "value": value
-                                if isinstance(value, str)
-                                else json.dumps(value, ensure_ascii=False),
-                            }
-                            for key, value in sorted(transition.quality_flags.items())
-                        ],
-                    }
-                )
-            for trace in traces:
-                records.append(
-                    {
-                        "ref": trace.trace_id,
-                        "title": f"{trace.role} 曲線來源",
-                        "summary": trace.unavailable_reason or trace.sample_label,
-                        "fields": [
-                            {"label": "RAW identity", "value": trace.raw_identity},
-                            {"label": "m/z", "value": trace.mz},
-                            {"label": "ppm", "value": trace.ppm},
-                            {
-                                "label": "RT window",
-                                "value": str(trace.extraction_rt_window),
-                            },
-                            {"label": "producer", "value": trace.producer},
-                            {
-                                "label": "producer version",
-                                "value": trace.producer_version,
-                            },
-                            *(
-                                [
-                                    {
-                                        "label": "Integration method",
-                                        "value": trace.integration.integration_method,
-                                    },
-                                    {
-                                        "label": "Area (counts·s)",
-                                        "value": trace.integration.area_counts_seconds,
-                                    },
-                                    {
-                                        "label": "Apex (min)",
-                                        "value": trace.integration.apex_rt_min,
-                                    },
-                                ]
-                                if trace.integration
-                                else []
-                            ),
-                            *[
-                                {
-                                    "label": key,
-                                    "value": value
-                                    if isinstance(value, str)
-                                    else json.dumps(value, ensure_ascii=False),
-                                }
-                                for key, value in sorted(trace.quality_flags.items())
-                            ],
-                        ],
-                    }
-                )
             samples = [
                 {
                     "sample_id": sid,
@@ -762,9 +705,6 @@ class CurveBundleSource:
                         if sid in quantifications
                         else "unavailable"
                     },
-                    "decision_refs": [record["ref"] for record in records[:1]]
-                    if records and records[0]["ref"] == flag_ref
-                    else [],
                     **(
                         {"quantitative_value": quantifications[sid].value}
                         if sid in quantifications
@@ -808,7 +748,6 @@ class CurveBundleSource:
                         {**asdict(w), "role": roles[w.candidate_id]}
                         for w in item.witnesses
                     ],
-                    "details": {"readable_records": records},
                     "review_summary": item.details["review_summary"],
                     "curves": projected_curves,
                     "same_mz": self.same_mz(transition),

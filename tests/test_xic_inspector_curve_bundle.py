@@ -51,7 +51,6 @@ def test_bundle_round_trip_and_review_payload(tmp_path: Path) -> None:
     assert result.selected_count == 1
     content = json.dumps(payload, ensure_ascii=False)
     assert "transition-A" in content
-    assert "mass and RT passed" in content
     assert "source-s1" in content and "successor-s2" in content
     assert "review_rt_window" in content
     assert "relationship_availability" not in payload["items"][0]
@@ -315,66 +314,6 @@ def test_saved_bundle_requires_complete_trace_fields(tmp_path, change):
         CurveBundleSource.read(path)
 
 
-def test_bundle_replays_final_graded_rt_for_each_sample_and_signal(tmp_path):
-    from xic_extractor.alignment.sample_rt_calibration import (
-        BatchRtCalibration,
-        RtCalibrationPolicy,
-        RtEstimateSupport,
-        SampleRtCalibration,
-    )
-    from xic_extractor.rt_calibration_codec import rt_calibration_payload
-
-    def sample(stem, knots, shift):
-        return SampleRtCalibration(
-            stem,
-            "calibrated" if knots else "insufficient_anchors",
-            knots,
-            estimate_support=RtEstimateSupport((5.0, 6.0), shift, 0.1, 0.01),
-        )
-
-    samples = {
-        "sample-one": sample("sample-one", ((5.0, 6.0), (6.0, 8.0)), 1.5),
-        "sample-two": sample("sample-two", ((5.0, 4.0), (6.0, 4.5)), -1.25),
-        "median-only": sample("median-only", (), 0.25),
-    }
-    calibration = BatchRtCalibration(RtCalibrationPolicy(), (), samples)
-    base = _fixture_bundle().transitions[0]
-    traces = base.traces + tuple(
-        replace(base.traces[0], trace_id=stem, sample_id=stem, sample_label=stem)
-        for stem in ("median-only", "unavailable")
-    )
-    bundle = CurveBundle(
-        (replace(base, traces=traces),),
-        sample_rt_calibration=rt_calibration_payload(calibration),
-        injection_order={"sample-one": 8, "sample-two": 3, "median-only": 6},
-    )
-    path = tmp_path / "aligned.json"
-    write_curve_bundle(bundle, path)
-    payload = prepare_report(path, SelectionRequest()).payload
-    curves = {c["sample_id"]: c for c in payload["items"][0]["curves"]}
-    expected = {
-        "sample-1": [5, 6, 8, 9],
-        "sample-2": [3, 4, 4.5, 5.5],
-        "median-only": [4.25, 5.25, 6.25, 7.25],
-        "unavailable": [4, 5, 6, 7],
-    }
-    for sid, rts in expected.items():
-        curve = curves[sid]
-        assert list(curve["raw_rts"]) == [4, 5, 6, 7]
-        assert curve["aligned_rts"] == pytest.approx(rts)
-        assert curve["aligned_bound_left_rt"] == pytest.approx(rts[0])
-        assert curve["aligned_apex_rt"] == pytest.approx(rts[2])
-        assert curve["aligned_bound_right_rt"] == pytest.approx(rts[3])
-        for processed in curve["processed_curves"]:
-            assert processed["aligned_rts"] == pytest.approx(rts)
-    assert curves["sample-1"]["rt_alignment_methods"] == ["boundary_shift", "loess"]
-    assert curves["sample-2"]["rt_alignment_methods"] == ["boundary_shift", "loess"]
-    assert curves["median-only"]["rt_alignment_methods"] == ["median_shift"]
-    assert curves["unavailable"]["rt_alignment_methods"] == ["raw_fallback"]
-    assert "原始 RT" in curves["unavailable"]["rt_alignment_label"]
-    assert payload["summary"]["injection_order"] == bundle.injection_order
-
-
 def test_generic_bundle_without_alignment_context_remains_readable(tmp_path):
     from dataclasses import asdict
 
@@ -387,17 +326,18 @@ def test_generic_bundle_without_alignment_context_remains_readable(tmp_path):
     assert bundle.sample_rt_calibration is None
     assert bundle.injection_order == {}
     assert bundle.transitions == _fixture_bundle().transitions
-    projected = prepare_report(path, SelectionRequest()).payload
-    assert all(
-        "aligned_rts" not in curve
-        for item in projected["items"]
-        for curve in item["curves"]
-    )
 
 
 def test_far_samples_leave_a_rows_drift_and_stay_out_of_its_curves(tmp_path):
-    """A row drifting 8 min over the run circles only the sample that jumped."""
+    """A drifting row circles its calibrated outlier at its raw apex."""
+    from xic_extractor.alignment.sample_rt_calibration import (
+        BatchRtCalibration,
+        RtCalibrationPolicy,
+        RtEstimateSupport,
+        SampleRtCalibration,
+    )
     from xic_extractor.alignment_explanation.reader import SameMzPeak
+    from xic_extractor.rt_calibration_codec import rt_calibration_payload
     from xic_inspector.sources.curve_bundle import SAME_MZ_ROLE, CurveBundleSource
 
     base = _fixture_bundle()
@@ -409,7 +349,13 @@ def test_far_samples_leave_a_rows_drift_and_stay_out_of_its_curves(tmp_path):
         extraction_rt_window=(3.5, 15.0),
     )
     drift = {f"s{order}": 6.0 + 0.1 * order for order in range(1, 81)}
-    drift["s40"] -= 5.0
+    drift["s40"] -= 2.0
+    shifted = SampleRtCalibration(
+        "s40",
+        "insufficient_anchors",
+        (),
+        estimate_support=RtEstimateSupport((7.0, 9.0), -3.0, 0.1, None),
+    )
     peaks = tuple(SameMzPeak(sid, sid, "R", apex) for sid, apex in drift.items()) + (
         SameMzPeak("s40", "s40", "Q", 10.0),
     )
@@ -423,11 +369,13 @@ def test_far_samples_leave_a_rows_drift_and_stay_out_of_its_curves(tmp_path):
                 same_mz_peaks=peaks,
             ),
         ),
+        sample_rt_calibration=rt_calibration_payload(
+            BatchRtCalibration(RtCalibrationPolicy(), (), {"s40": shifted})
+        ),
         injection_order={f"s{order}": order for order in range(1, 81)},
     )
     path = tmp_path / "curves.json"
     write_curve_bundle(bundle, path)
-    assert CurveBundleSource.read(path).bundle == bundle
     body = json.loads(path.read_text(encoding="utf-8"))
     del body["transitions"][0]["same_mz_peaks"]
     assert bundle_source._decode_bundle(body).transitions[0].same_mz_peaks == ()
@@ -438,7 +386,15 @@ def test_far_samples_leave_a_rows_drift_and_stay_out_of_its_curves(tmp_path):
         check_cancel=lambda: None,
     )[0]
     same_mz = item["same_mz"]
-    assert [entry["sample_id"] for entry in same_mz["far"]] == ["s40"]
+    (outlier,) = same_mz["far"]
+    assert outlier["sample_id"] == "s40"
+    assert outlier["deviation_min"] == pytest.approx(-5.0)
+    point = next(
+        p
+        for p in same_mz["points"]
+        if (p["sample_key"], p["feature_id"]) == ("s40", "R")
+    )
+    assert point["apex_rt_min"] == 8.0
     assert same_mz["expanded"] == ["s40", same_mz["typical_sample_id"]]
     assert same_mz["typical_sample_id"] != "s40"
     assert same_mz["rows"] == ["Q", "R"]

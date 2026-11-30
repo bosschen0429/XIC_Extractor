@@ -69,9 +69,6 @@ arguments, and the code and its tests own layout, views and interactions.
   empty cell read from RAW has no apex and is centred on its read position.
   The overlay spans every recorded peak region; a curve without one does not
   widen it.
-- **Aligned time in review replays the final frozen calibration**,
-  never the bootstrap fit, so display matches grouping; display alignment
-  cannot repair grouping built without the intended ISTD input.
 - **Neighbouring-row outliers only circle.** The trajectory circles samples
   whose calibrated apex lies far from their row's local median, draws them at
   their raw apex and labels them with sample and offset beside the point; the

@@ -243,14 +243,12 @@ def test_peak_centering_does_not_invent_apexes_or_missing_tails(review_page):
     payload = build_peak_comparison_payload()
     item = payload["items"][0]
     missing = deepcopy(item["curves"][0])
-    missing.update(sample_id="No apex", apex_rt=None, aligned_apex_rt=None)
+    missing.update(sample_id="No apex", apex_rt=None)
     item["curves"].append(missing)
     item["samples"].append({"sample_id": "No apex", "quantitative_value": None})
     payload["samples"].append({"id": "No apex", "label": "No apex"})
     no_bounds = deepcopy(missing)
-    no_bounds.update(
-        sample_id="No center", bound_left_rt=None, aligned_bound_left_rt=None
-    )
+    no_bounds.update(sample_id="No center", bound_left_rt=None)
     item["curves"].append(no_bounds)
     item["samples"].append({"sample_id": "No center", "quantitative_value": None})
     payload["samples"].append({"id": "No center", "label": "No center"})
@@ -261,10 +259,10 @@ def test_peak_centering_does_not_invent_apexes_or_missing_tails(review_page):
     payload["samples"].append({"id": "Edge", "label": "Edge"})
     truncated = item["curves"][1]
     for curve, start, stop in ((truncated, 2, 5), (edge, 1, 6)):
-        for key in ("raw_rts", "aligned_rts", "raw_intensities"):
+        for key in ("raw_rts", "raw_intensities"):
             curve[key] = curve[key][start:stop]
         series = curve["processed_curves"][0]
-        for key in ("rts", "aligned_rts", "intensities"):
+        for key in ("rts", "intensities"):
             series[key] = series[key][start:stop]
     page = review_page
     page.set_content('<div id="host"></div>')
