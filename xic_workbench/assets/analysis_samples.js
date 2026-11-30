@@ -186,10 +186,11 @@ export async function listSamples(page, importSequence = false) {
     import_sequence: importSequence,
   });
 }
-export function resumeSampleListing() {
+export function resumeSampleListing(stopped) {
   const pending = pendingListing;
   pendingListing = null;
-  if (pending) act(() => listSamples(pending.page, pending.importSequence));
+  if (pending && !stopped)
+    act(() => listSamples(pending.page, pending.importSequence));
 }
 const stemKey = (stem) => stem.toLowerCase();
 async function relistIfChanged(page) {

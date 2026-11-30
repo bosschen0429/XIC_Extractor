@@ -180,7 +180,7 @@ function completeJob(snapshot, job) {
   const samplesApplied =
     job.kind === "samples" &&
     sampleMetadata.completeJob(job, snapshot.results.samples);
-  if (job.kind === "samples") resumeSampleListing();
+  if (job.kind === "samples") resumeSampleListing(job.status === "cancelled");
   if (job.status === "succeeded") {
     if (job.kind === "samples") {
       const page = snapshot.results.samples.page || "untargeted";
