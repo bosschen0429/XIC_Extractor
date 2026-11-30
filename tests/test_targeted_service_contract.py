@@ -5,7 +5,6 @@ import pytest
 
 from tests.execution_fixtures import in_process_execution
 from tests.raw_header_fakes import install_fake_raw_headers
-from xic_extractor import extractor
 from xic_extractor.applications.targeted.application import (
     TargetedApplicationService,
     build_targeted_application_request,
@@ -17,45 +16,6 @@ from xic_extractor.extraction.result_models import FileResult, RunOutput
 @pytest.fixture(autouse=True)
 def _placeholder_raw_headers(monkeypatch: pytest.MonkeyPatch) -> None:
     install_fake_raw_headers(monkeypatch)
-
-
-def test_public_python_run_uses_canonical_targeted_application_service(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    config = _config()
-    targets = [_target()]
-    output = RunOutput(file_results=[], diagnostics=[])
-    captured: dict[str, object] = {}
-
-    class _Service:
-        def execute(self, request):
-            captured["request"] = request
-            return output
-
-    def build_service(runner):
-        captured["runner"] = runner
-        return _Service()
-
-    monkeypatch.setattr(
-        "xic_extractor.applications.targeted.application."
-        "build_canonical_targeted_application_service",
-        build_service,
-    )
-    monkeypatch.setattr(
-        "xic_extractor.extraction.pipeline.run_pipeline",
-        lambda *_args, **_kwargs: (_ for _ in ()).throw(
-            AssertionError("public run bypassed finalization")
-        ),
-    )
-
-    actual = extractor.run(config, targets, injection_order={"SampleA": 1})
-
-    assert actual is output
-    assert captured["runner"] is extractor.acquire
-    request = captured["request"]
-    assert request.config is config
-    assert request.targets == tuple(targets)
-    assert request.injection_order == {"SampleA": 1}
 
 
 def test_service_retains_noncopyable_bound_lifecycle_callbacks(tmp_path: Path) -> None:

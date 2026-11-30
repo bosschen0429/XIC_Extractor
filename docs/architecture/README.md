@@ -53,7 +53,6 @@ cell-decision owners. The scientific lifecycle is in the
 | --- | --- |
 | HTML 工作區啟動、工作與檢閱 | [`xic_workbench/cli.py`](../../xic_workbench/cli.py)、[`xic_workbench/server.py`](../../xic_workbench/server.py) |
 | Targeted 分析與交付 | [`xic_workbench/targeted.py`](../../xic_workbench/targeted.py)、[`scripts/run_extraction.py`](../../scripts/run_extraction.py) → [`applications/targeted/application.py`](../../xic_extractor/applications/targeted/application.py) |
-| 既有 Python Targeted 入口 | [`extractor.run`](../../xic_extractor/extractor.py)，進入同一 Targeted application |
 | Discovery 候選產生 | [`scripts/run_discovery.py`](../../scripts/run_discovery.py) → [`discovery/pipeline.py`](../../xic_extractor/discovery/pipeline.py) |
 | Untargeted 完整方法流程 | Workbench 的 [`jobs.py`](../../xic_workbench/jobs.py) → [`applications/untargeted/full_analysis.py`](../../xic_extractor/applications/untargeted/full_analysis.py)；非 UI caller 直接使用相同 request 與 runner |
 | 從既有 Discovery 開始的 Alignment 與 Matrix | [`scripts/run_alignment.py`](../../scripts/run_alignment.py) 或完整 CID-NL application → [`applications/untargeted/application.py`](../../xic_extractor/applications/untargeted/application.py) |

@@ -14,8 +14,8 @@ this section states the shape and does not restate the contracts.
   report renderers, or RAW/CSV adapters. Adapters, I/O, rendering and entry
   points depend inward.
 - `applications/` is the outermost composition layer and owns a run from
-  configuration to publication; `extractor.run` is the public root entry into
-  it. Entry points pass typed intent, not flattened execution arguments.
+  configuration to publication. Entry points pass typed intent, not flattened
+  execution arguments.
 - `execution/` and `untargeted_execution/` schedule, store and clean up. Runtime
   wraps scientific completion without changing its result.
 - `xic_inspector` reads completed evidence only.
