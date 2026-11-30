@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator, Mapping, Sequence
+from copy import copy
 from dataclasses import dataclass, replace
 
 from xic_extractor.discovery.event_evidence import representative_order_within_tag
@@ -95,6 +96,30 @@ class DiscoveryInputSource(Mapping[str, tuple[DiscoveryPeak, ...]]):
             stem: tuple(cid for cid in values if self.locations[cid].admitted)
             for stem, values in self._sample_ids.items()
         }
+
+    def for_batch(self, batch: DiscoveryBatchInput) -> DiscoveryInputSource:
+        """Scope the index to a split of this Discovery input, without SQLite I/O."""
+        if batch is self.batch:
+            return self
+        view = copy(self)
+        view.batch = batch
+        view._sample_ids = {stem: self._sample_ids[stem] for stem in batch.sample_order}
+        view._feature_ids = {
+            stem: self._feature_ids[stem] for stem in batch.sample_order
+        }
+        candidate_ids = tuple(cid for ids in view._sample_ids.values() for cid in ids)
+        view.locations = {cid: self.locations[cid] for cid in candidate_ids}
+        view.ms1_apex_mz_by_candidate = {
+            cid: self.ms1_apex_mz_by_candidate[cid]
+            for cid in candidate_ids
+            if cid in self.ms1_apex_mz_by_candidate
+        }
+        view.precursor_mz_by_candidate = {
+            cid: self.precursor_mz_by_candidate[cid]
+            for cid in candidate_ids
+            if cid in self.precursor_mz_by_candidate
+        }
+        return view
 
     def __iter__(self) -> Iterator[str]:
         return iter(self.batch.sample_order)

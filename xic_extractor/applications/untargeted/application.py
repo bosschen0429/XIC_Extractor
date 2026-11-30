@@ -102,6 +102,18 @@ def _admitted_batch(
         return read_discovery_batch(discovery)
 
 
+def _read_candidate_source(
+    batch: DiscoveryBatchInput, recorder: TimingRecorder
+) -> DiscoveryInputSource:
+    with recorder.stage("alignment.read_candidates") as stage:
+        source = DiscoveryInputSource(batch)
+        stage.metrics["candidate_count"] = len(source.locations)
+        stage.metrics["feature_candidate_count"] = sum(
+            len(source.feature_candidate_ids(stem)) for stem in source
+        )
+        return source
+
+
 def run_untargeted_application(
     request: UntargetedRequest,
     context: UntargetedExecutionContext | None = None,
@@ -126,12 +138,7 @@ def run_untargeted_application(
         },
     )
     batch = _admitted_batch(request.discovery, recorder)
-    with recorder.stage("alignment.read_candidates") as stage:
-        peaks_by_sample = DiscoveryInputSource(batch)
-        stage.metrics["candidate_count"] = len(peaks_by_sample.locations)
-        stage.metrics["feature_candidate_count"] = len(
-            peaks_by_sample.feature_candidate_ids()
-        )
+    source = _read_candidate_source(batch, recorder)
     outputs = replace(
         request.publication.output_paths(request.output_dir),
         run_metadata_json=request.output_dir / "alignment_run_metadata.json",
@@ -148,7 +155,7 @@ def run_untargeted_application(
     if context.progress_callback:
         context.progress_callback({"stage": "known_istd_reference"})
     resolved_known_istd_reference = _resolve_known_istd_reference(
-        request, lambda: peaks_by_sample, recorder
+        request, source, recorder
     )
 
     metadata = alignment_metadata(
@@ -190,11 +197,7 @@ def run_untargeted_application(
             for batch_id, batch_input in batches:
                 completed_by_batch[batch_id] = complete_untargeted_alignment(
                     discovery_batch=batch_input,
-                    peaks_by_sample=(
-                        peaks_by_sample
-                        if len(batches) == 1
-                        else DiscoveryInputSource(batch_input)
-                    ),
+                    peaks_by_sample=source.for_batch(batch_input),
                     raw_dir=request.raw_dir,
                     dll_dir=request.dll_dir,
                     output_dir=request.output_dir,
@@ -352,11 +355,10 @@ def _bind_discovery_mass_recalibration(
 
 def _resolve_known_istd_reference(
     request: UntargetedRequest,
-    source: Callable[[], DiscoveryInputSource],
+    source: DiscoveryInputSource,
     recorder: TimingRecorder,
 ) -> KnownIstdReference | None:
-    """``source`` indexes the whole batch's Discovery peaks only when an ISTD
-    list needs them."""
+    """Load peaks across batches only if a relevant Discovery ISTD list needs them."""
     if request.known_istd_reference is not None:
         return request.known_istd_reference
     if request.targets_csv is not None:
@@ -371,7 +373,7 @@ def _resolve_known_istd_reference(
             stage.metrics["istd_target_count"] = len(selection.targets)
             return known_istd_reference_from_discovery(
                 selection.targets,
-                source(),
+                source,
                 neutral_loss_by_tag=request.discovery_settings.neutral_loss_by_tag,
                 source_identifier=str(request.targets_csv.resolve()),
                 source_sha256=hashlib.sha256(
@@ -411,12 +413,8 @@ def run_untargeted_grouping(
     if save_pairing_inputs and any(not batch_id for batch_id, _ in batches):
         raise ValueError("Saving pairing inputs requires a batch_id in sample metadata")
     mass_recalibration_by_sample = _prepare_mass_recalibration(request, batch)
-    source = DiscoveryInputSource(batch) if len(batches) == 1 else None
-    known_istd_reference = _resolve_known_istd_reference(
-        request,
-        lambda: DiscoveryInputSource(batch) if source is None else source,
-        recorder,
-    )
+    source = _read_candidate_source(batch, recorder)
+    known_istd_reference = _resolve_known_istd_reference(request, source, recorder)
     with (
         _backfill_capture(request.output_dir, save_backfill_inputs) as capture,
         recorder.stage("alignment.grouping") as stage,
@@ -427,7 +425,7 @@ def run_untargeted_grouping(
                 context,
                 recorder,
                 batch_input,
-                DiscoveryInputSource(batch_input) if source is None else source,
+                source.for_batch(batch_input),
                 mass_recalibration_by_sample,
                 known_istd_reference,
                 capture,

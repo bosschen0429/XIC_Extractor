@@ -727,6 +727,19 @@ def test_paired_batch_publication_binds_matrix_review_and_sqlite(tmp_path, monke
     )
     from xic_extractor.alignment_explanation.reader import read_review_evidence
     from xic_extractor.diagnostics.duplicate_quantification import read_published_cells
+    from xic_extractor.discovery import input_source
+
+    indexed_events = []
+    read_events = input_source.read_events
+
+    def observe_events(db, where="", parameters=()):
+        """Count the index scan, not later loads of selected peak events."""
+        for row in read_events(db, where, parameters):
+            if where.startswith("WHERE neutral_loss_tag="):
+                indexed_events.append(row[2].sample_stem)
+            yield row
+
+    monkeypatch.setattr(input_source, "read_events", observe_events)
 
     stems = ("Old1", "Old2", "New1", "New2", "New3")
     paths = raw_paths(tmp_path, stems)
@@ -768,6 +781,7 @@ def test_paired_batch_publication_binds_matrix_review_and_sqlite(tmp_path, monke
         peaks=peaks,
         sample_metadata=metadata,
     )
+    assert sorted(indexed_events) == sorted(stems)
     (matrix,) = read_tsv(output / "alignment_matrix.tsv")
     (feature,) = published_matrix(output)
     areas = [float(matrix[stem]) for stem in stems]
@@ -785,3 +799,7 @@ def test_paired_batch_publication_binds_matrix_review_and_sqlite(tmp_path, monke
     row = stored.groups[feature]
     assert row.disposition == "established"
     assert {member["sample_key"] for member in row.members} == set(stems)
+    assert {
+        stem: published_cells(output)[feature, stem]["source_candidate_id"]
+        for stem in stems
+    } == {stem: peaks[stem][0].peak_id for stem in stems}
