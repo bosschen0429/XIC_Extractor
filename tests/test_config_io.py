@@ -39,9 +39,9 @@ def test_workspace_save_survives_a_transient_windows_lock(tmp_path, monkeypatch)
     """A scanner briefly holding the new file must not fail the save."""
     import os
 
-    from xic_workbench.config_io import read_settings, write_settings
+    from xic_workbench.config_io import read_settings, write_application_settings
 
-    write_settings({"data_dir": "first"}, config_dir=tmp_path)
+    write_application_settings({"data_dir": "first"}, config_dir=tmp_path)
     real_replace = os.replace
     attempts = []
 
@@ -57,7 +57,7 @@ def test_workspace_save_survives_a_transient_windows_lock(tmp_path, monkeypatch)
     monkeypatch.setattr(
         "xic_extractor.configuration.atomic_write.sleep", lambda _: None
     )
-    write_settings({"data_dir": "second"}, config_dir=tmp_path)
+    write_application_settings({"data_dir": "second"}, config_dir=tmp_path)
 
     assert len(attempts) == 3
     assert read_settings(config_dir=tmp_path)["data_dir"] == "second"

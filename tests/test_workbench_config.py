@@ -123,7 +123,9 @@ def test_both_workflows_open_the_raw_folder_either_one_saved(tmp_path):
 
 
 def test_launch_dll_override_is_transient_and_both_workflows_share_it(tmp_path):
-    config_io.write_settings({"dll_dir": "persisted-dll"}, config_dir=tmp_path)
+    config_io.write_application_settings(
+        {"dll_dir": "persisted-dll"}, config_dir=tmp_path
+    )
     before = (tmp_path / "workspace.json").read_bytes()
     workspace = analysis_workspace(tmp_path, {"dll_dir": "launch-dll"})
     try:
@@ -182,7 +184,7 @@ def test_reader_setup_installs_and_points_both_workflows_at_rawfilereader(
         return installed
 
     monkeypatch.setattr(thermo_reader_install, "install_thermo_reader", install)
-    config_io.write_settings(
+    config_io.write_application_settings(
         {"dll_dir": str(tmp_path / "xcalibur")}, config_dir=tmp_path
     )
     defaults = {"raw_dir": "batch", "source": "report"}

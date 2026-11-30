@@ -90,7 +90,7 @@ def test_cells_with_values_show_their_run_curves_without_raw(tmp_path, monkeypat
     assert not curves.needs_raw(saved)
 
     from tools.diagnostics.explain_cid_nl_run import main
-    from xic_inspector.sources.curve_bundle import read_curve_bundle
+    from xic_inspector.sources.curve_bundle import CurveBundleSource
 
     path = tmp_path / "saved.json"
     assert (
@@ -106,7 +106,7 @@ def test_cells_with_values_show_their_run_curves_without_raw(tmp_path, monkeypat
         )
         == 0
     )
-    bundle = read_curve_bundle(path)
+    bundle = CurveBundleSource.read(path).bundle
     keys = {loc.sample_key: loc.physical_peak_key for loc in curves.locations}
     traces = bundle.transitions[0].traces
     assert {trace.sample_id for trace in traces} == {"S1", "S2"}

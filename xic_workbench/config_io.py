@@ -46,15 +46,6 @@ def read_settings(*, config_dir: Path | None = None) -> dict[str, str]:
 
 
 @_serialized
-def write_settings(
-    settings: dict[str, str], *, config_dir: Path | None = None
-) -> dict[str, str]:
-    values = resolve_settings(read_settings(config_dir=config_dir), settings)
-    save_workspace(_runtime_dir(config_dir), settings=values)
-    return values
-
-
-@_serialized
 def write_work(
     settings: dict[str, str],
     targets: list[dict[str, str]],
@@ -118,16 +109,6 @@ def write_preferences(values: dict, *, config_dir: Path | None = None) -> dict:
 @_serialized
 def read_targets(*, config_dir: Path | None = None) -> list[dict[str, str]]:
     return read_workspace(_runtime_dir(config_dir))["targets"]
-
-
-@_serialized
-def write_targets(
-    targets: list[dict[str, str]], *, config_dir: Path | None = None
-) -> None:
-    from xic_extractor.configuration.targets import parse_target_rows
-
-    parse_target_rows(targets)
-    save_workspace(_runtime_dir(config_dir), targets=targets)
 
 
 @_serialized

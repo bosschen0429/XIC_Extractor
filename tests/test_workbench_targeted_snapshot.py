@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from xic_workbench.config_io import write_settings, write_targets
+from xic_workbench.config_io import write_work
 from xic_workbench.jobs import AnalysisJobs
 
 
@@ -49,11 +49,10 @@ def test_targeted_dispatch_freezes_inputs_until_completion(tmp_path, monkeypatch
     jobs = AnalysisJobs(config_dir)
     monkeypatch.setattr(jobs._executor, "submit", lambda *args: submitted.append(args))
     try:
-        write_settings(settings, config_dir=config_dir)
-        write_targets(targets, config_dir=config_dir)
+        write_work(settings, targets, config_dir=config_dir)
         jobs.start("targeted", {"settings": settings, "targets": targets})
-        write_settings({**settings, "dll_dir": str(raw)}, config_dir=config_dir)
-        write_targets(
+        write_work(
+            {**settings, "dll_dir": str(raw)},
             [{**target, "expected_rt_min": "8"} for target in targets],
             config_dir=config_dir,
         )
@@ -97,8 +96,7 @@ def _snapshot_workspace(tmp_path, *, order_source=None):
             istd_pair="",
         )
     ]
-    write_settings(settings, config_dir=config_dir)
-    write_targets(targets, config_dir=config_dir)
+    write_work(settings, targets, config_dir=config_dir)
     return config_dir, settings, targets
 
 

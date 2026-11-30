@@ -490,15 +490,6 @@ def read_review_json(path: str | Path) -> tuple[object, str]:
     return body, hashlib.sha256(data).hexdigest()
 
 
-def _load_bundle(path: str | Path) -> tuple[CurveBundle, str]:
-    body, digest = read_review_json(path)
-    return _decode_bundle(body), digest
-
-
-def read_curve_bundle(path: str | Path) -> CurveBundle:
-    return _load_bundle(path)[0]
-
-
 def write_curve_bundle(bundle: CurveBundle, path: str | Path) -> int:
     """Write a validated handoff atomically; return its UTF-8 byte count."""
     if not isinstance(bundle, CurveBundle):

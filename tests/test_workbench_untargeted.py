@@ -457,12 +457,12 @@ def test_raw_sample_refresh_preserves_filename_and_method_roles(tmp_path, monkey
 
 
 def test_untargeted_dispatch_freezes_recipe_profile_and_targets(tmp_path, monkeypatch):
-    from xic_workbench.config_io import write_settings
+    from xic_workbench.config_io import write_application_settings
     from xic_workbench.jobs import AnalysisJobs
 
     config_dir = tmp_path / "config"
     config_dir.mkdir()
-    write_settings({"dll_dir": "original"}, config_dir=config_dir)
+    write_application_settings({"dll_dir": "original"}, config_dir=config_dir)
     draft = method_details("dna_dr")["draft"]
     draft["overrides"]["nl_tolerance_ppm"] = 12.5
     preset_path = tmp_path / "method.toml"
@@ -512,12 +512,12 @@ def test_untargeted_dispatch_freezes_recipe_profile_and_targets(tmp_path, monkey
 def test_untargeted_missing_targets_rejects_before_queue_or_active_save(
     tmp_path, monkeypatch
 ):
-    from xic_workbench.config_io import write_settings
+    from xic_workbench.config_io import write_application_settings
     from xic_workbench.jobs import AnalysisJobs
 
     config_dir = tmp_path / "config"
     config_dir.mkdir()
-    write_settings({"dll_dir": "original"}, config_dir=config_dir)
+    write_application_settings({"dll_dir": "original"}, config_dir=config_dir)
     original = (config_dir / "workspace.json").read_bytes()
     values = _request_values(tmp_path)
     values["targets_csv"] = str(tmp_path / "missing.csv")

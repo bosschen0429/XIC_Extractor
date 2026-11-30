@@ -20,9 +20,9 @@ from xic_inspector.api import (
 from xic_inspector.sources import curve_bundle as bundle_source
 from xic_inspector.sources.curve_bundle import (
     CurveBundle,
+    CurveBundleSource,
     CurveIntegration,
     SampleQuantification,
-    read_curve_bundle,
     write_curve_bundle,
 )
 
@@ -46,7 +46,7 @@ def test_bundle_round_trip_and_review_payload(tmp_path: Path) -> None:
     source = tmp_path / "curves.json"
     bundle = _fixture_bundle()
     write_curve_bundle(bundle, source)
-    assert read_curve_bundle(source) == bundle
+    assert CurveBundleSource.read(source).bundle == bundle
 
     result = prepare_report(source, SelectionRequest())
     payload = as_served(result.payload)
@@ -73,7 +73,7 @@ def test_bundle_size_limit_rejects_without_replacing(
     assert source.read_text(encoding="utf-8") == "previous"
     monkeypatch.setattr(bundle_source, "MAX_BUNDLE_SIZE_BYTES", 1)
     with pytest.raises(bundle_source.CurveBundleError, match="50 MiB limit"):
-        read_curve_bundle(source)
+        CurveBundleSource.read(source)
 
 
 def test_bundle_expected_source_binds_file_content(tmp_path: Path) -> None:
@@ -242,7 +242,7 @@ def test_saved_quantity_and_integration_reach_the_readout(tmp_path, second_value
         "intensity": [0, 1, 1, 0],
     }
     source.write_text(json.dumps(saved), encoding="utf-8")
-    assert read_curve_bundle(source) == bundle
+    assert CurveBundleSource.read(source).bundle == bundle
     payload = served_payload(source, SelectionRequest())
     item = payload["items"][0]
     rows = {r["sample_id"]: r for r in item["samples"]}
@@ -393,7 +393,7 @@ def test_saved_bundle_requires_complete_trace_fields(tmp_path, change):
         trace["unknown_field"] = None
     path.write_text(json.dumps(payload), encoding="utf-8")
     with pytest.raises(bundle_source.CurveBundleError, match="rerun"):
-        read_curve_bundle(path)
+        CurveBundleSource.read(path)
 
 
 def test_bundle_replays_final_graded_rt_for_each_sample_and_signal(tmp_path):
@@ -464,7 +464,7 @@ def test_generic_bundle_without_alignment_context_remains_readable(tmp_path):
     payload.pop("injection_order")
     path = tmp_path / "portable.json"
     path.write_text(json.dumps(payload), encoding="utf-8")
-    bundle = read_curve_bundle(path)
+    bundle = CurveBundleSource.read(path).bundle
     assert bundle.sample_rt_calibration is None
     assert bundle.injection_order == {}
     assert bundle.transitions == _fixture_bundle().transitions
@@ -508,7 +508,7 @@ def test_far_samples_leave_a_rows_drift_and_stay_out_of_its_curves(tmp_path):
     )
     path = tmp_path / "curves.json"
     write_curve_bundle(bundle, path)
-    assert read_curve_bundle(path) == bundle
+    assert CurveBundleSource.read(path).bundle == bundle
     body = json.loads(path.read_text(encoding="utf-8"))
     del body["transitions"][0]["same_mz_peaks"]
     assert bundle_source._decode_bundle(body).transitions[0].same_mz_peaks == ()
