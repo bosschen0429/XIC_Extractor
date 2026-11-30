@@ -7,6 +7,7 @@ How work moves from an Issue to a merged PR.
 - The Issue says what to do: the outcome, the scope, and how completion is
   checked. Add owners, consumers, migration or rollback detail only when the
   change replaces an owner, migrates persisted data, or changes public behavior.
+  For a replacement, name the old path to remove under Acceptance.
 - A new instruction from the user overrides conflicting Issue text. Update the
   Issue when outcome, scope or acceptance changes and the remote write is
   authorized. Otherwise report the discrepancy without editing GitHub.
@@ -28,6 +29,12 @@ Before declaring implementation complete, match every current acceptance
 criterion (the Issue plus latest user decisions) to an observed result or an
 explicit not-applicable rationale. Missing, failed or unrun required checks
 remain incomplete even when CI is green.
+
+When replacing an entry point, format or decision owner, follow
+[Change Locality](../architecture/core-model.md#change-locality). Show that
+affected production entry points use the replacement and that the same delivery
+removes the old path, its fallbacks and tests that only exercise it. The
+replacement is incomplete if the old path still works or is left to a follow-up.
 
 During PR review, verify that the cited evidence applies to the reviewed code,
 inputs and real entry path, and that actual changes match the
