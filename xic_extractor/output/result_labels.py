@@ -66,40 +66,14 @@ REVIEW_LABELS: dict[str, str | None] = {
     "targeted_cross_sample_region_conflict": None,
     "targeted_no_plausible_measurable_region": None,
 }
-CONFLICT_CODES = frozenset(
-    {
-        "ambiguous_evidence",
-        "targeted_cross_sample_region_conflict",
-        SHARED_ION_REGION,
-    }
-)
 MISSING_NL_NOT_COUNTED = frozenset(
     {"cid_nl_method_not_supported", "missing_ms2_policy_not_counted"}
 )
-NOT_COUNTED_CODES = MISSING_NL_NOT_COUNTED | {
-    "missing_positive_ms1_peak",
-    "identification_method_not_supported",
-}
 OFF_PAIRED_ISTD_POSITION = "analyte_peak_off_paired_istd_position"
 SEARCHED_NO_OBSERVATION = "finalized_searched_no_observation"
 NOT_QUANTIFIABLE = "finalized_not_quantifiable"
 _COHERENT_MS1_PEAK = frozenset({"ms1_peak_present", "ms1_coherent", "trace_coherent"})
 _BACKFILL_LOCALIZATION = "cross_sample_backfill_localization"
-BASIS_SUPPORT_CODES = _COHERENT_MS1_PEAK | {
-    _BACKFILL_LOCALIZATION,
-    "identification_method_supported",
-    "cross_sample_backfill_identity",
-    "paired_istd_identity",
-}
-HIDDEN_SUPPORT_CODES = frozenset(
-    {
-        "role_aware_rt_support",
-        "paired_istd_anchor_support",
-        "candidate_aligned_ms2_nl",
-        "paired_area_ratio_support",
-        "chrom_peak_segment_context",
-    }
-)
 _MISSING_MS2_CODES = frozenset(
     {"missing_ms2_not_observed", "missing_ms2_policy_not_counted"}
 )

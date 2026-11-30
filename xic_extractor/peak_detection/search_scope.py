@@ -11,7 +11,6 @@ from xic_extractor.peak_detection.cid_nl_method_subject import (
 from xic_extractor.sample_metadata import SampleMetadata
 
 SEARCH_SCOPE_SCHEMA_VERSION = "search_scope"
-SearchScopeVariant = Literal["targeted", "untargeted"]
 
 
 class SearchScopeContractError(ValueError):
@@ -77,7 +76,6 @@ __all__ = (
     "EvidenceProviderBinding",
     "SearchScope",
     "SearchScopeContractError",
-    "SearchScopeVariant",
     "TargetSearchScope",
     "UntargetedSearchScope",
     "target_ms1_subject_id",

@@ -299,3 +299,46 @@ def test_only_the_serialized_value_exempts_its_fields(tmp_path: Path) -> None:
         "xic_extractor.models.Run.note",
         "xic_extractor.models.Run.label",
     }
+
+
+def test_reports_module_constants_and_type_aliases_nothing_reads(
+    tmp_path: Path,
+) -> None:
+    _write(tmp_path / "pyproject.toml", "")
+    _write(
+        tmp_path / "xic_extractor" / "limits.py",
+        """from typing import Literal, TypeAlias
+
+WINDOW_MIN = 0.2
+UNUSED_RATIO = 0.05
+Mode: TypeAlias = Literal['max', 'sum']
+UnusedMode = Literal['a', 'b']
+type UnusedAlias = int
+EXPORTED_ONLY = 1
+__all__ = ['EXPORTED_ONLY']
+
+def window(mode: Mode) -> float:
+    return WINDOW_MIN
+""",
+    )
+    _write(
+        tmp_path / "xic_workbench" / "view.py",
+        "from xic_extractor.limits import window\n\nwindow\n",
+    )
+    _write(
+        tmp_path / "tests" / "test_limits.py",
+        "from xic_extractor.limits import UNUSED_RATIO\n\nassert UNUSED_RATIO\n",
+    )
+
+    constants = {
+        symbol.qualified_name
+        for symbol in find_unreachable_symbols(tmp_path)
+        if symbol.kind == "constant"
+    }
+
+    assert constants == {
+        "xic_extractor.limits.UNUSED_RATIO",
+        "xic_extractor.limits.UnusedMode",
+        "xic_extractor.limits.UnusedAlias",
+        "xic_extractor.limits.EXPORTED_ONLY",
+    }

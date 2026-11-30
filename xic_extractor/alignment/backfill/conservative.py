@@ -43,7 +43,6 @@ from xic_extractor.peak_detection.physical_peak_models import (
 )
 from xic_extractor.sample_metadata import SampleMetadata
 
-PRODUCT_AUTHORITY = "none"
 ACTIVATION_ELIGIBLE_SAMPLE_ROLES = frozenset({"sample", "qc"})
 
 ConservativeBackfillDisposition = Literal[

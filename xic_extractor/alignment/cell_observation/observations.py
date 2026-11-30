@@ -38,12 +38,6 @@ from xic_extractor.peak_detection.peak_hypothesis_identity import (
 )
 from xic_extractor.sample_metadata import SampleMetadata
 
-TerminalObservationVariant: TypeAlias = Literal[
-    "observed",
-    "searched_no_observation",
-]
-
-
 FinalCellEvidenceAggregate: TypeAlias = FinalCellEvidenceState | Literal["mixed"]
 
 
@@ -413,7 +407,6 @@ __all__ = [
     "FinalCellEvidenceState",
     "FinalGroupCellObservation",
     "OutsideGroupCellRelation",
-    "TerminalObservationVariant",
     "compose_final_group_cell_observation_population",
     "mint_cell_observation",
 ]

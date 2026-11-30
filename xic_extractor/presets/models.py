@@ -4,7 +4,6 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Literal
 
-PresetStrategy = Literal["neutral_loss", "product_ion", "delta_mass"]
 CombineMode = Literal["single", "union", "intersection"]
 
 SUPPORTED_STRATEGIES = frozenset({"neutral_loss", "delta_mass"})

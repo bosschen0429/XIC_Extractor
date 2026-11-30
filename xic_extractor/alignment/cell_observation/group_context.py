@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal, TypeAlias
 
 from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.alignment.cross_sample.peak_groups import (
@@ -21,11 +20,6 @@ from xic_extractor.peak_detection.peak_hypothesis_identity import (
     MeasuredPeakHypothesis,
 )
 from xic_extractor.sample_metadata import SampleMetadata
-
-TerminalObservationVariant: TypeAlias = Literal[
-    "observed",
-    "searched_no_observation",
-]
 
 
 class CellObservationContractError(ValueError):

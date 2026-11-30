@@ -70,13 +70,32 @@ NOT_REASON_CODES = frozenset(
 )
 
 
+_CODES_WITHOUT_A_REVIEW_LABEL = {
+    "ambiguous_evidence",
+    "targeted_cross_sample_region_conflict",
+    labels.SHARED_ION_REGION,
+    "missing_positive_ms1_peak",
+    "identification_method_not_supported",
+    "ms1_peak_present",
+    "ms1_coherent",
+    "trace_coherent",
+    "cross_sample_backfill_localization",
+    "identification_method_supported",
+    "cross_sample_backfill_identity",
+    "paired_istd_identity",
+    "role_aware_rt_support",
+    "paired_istd_anchor_support",
+    "candidate_aligned_ms2_nl",
+    "paired_area_ratio_support",
+    "chrom_peak_segment_context",
+}
+
+
 def _labelled_codes() -> set[str]:
     return (
         set(labels.REVIEW_LABELS)
-        | labels.CONFLICT_CODES
-        | labels.NOT_COUNTED_CODES
-        | labels.BASIS_SUPPORT_CODES
-        | labels.HIDDEN_SUPPORT_CODES
+        | _CODES_WITHOUT_A_REVIEW_LABEL
+        | labels.MISSING_NL_NOT_COUNTED
         | {labels.OFF_PAIRED_ISTD_POSITION, labels.NOT_QUANTIFIABLE}
         | projection.LOCATING_REVIEWS
         | projection.LOCATING_CONFLICTS

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal
 
 from xic_extractor.alignment.cross_sample.identity_models import (
     CrossSampleGroupMemberSubject,
@@ -12,9 +11,6 @@ from xic_extractor.peak_detection.cid_nl_method_assessment import (
 from xic_extractor.peak_detection.ms1_shape_identity import LocalPeakShape
 from xic_extractor.peak_detection.observations import PeakObservation
 from xic_extractor.peak_detection.peak_hypothesis_identity import MeasuredPeakHypothesis
-
-OwnerAssignmentStatus = Literal["primary", "supporting", "ambiguous", "unresolved"]
-
 
 MS1_OBSERVATION_ASSIGNMENT = "ms1_observation_hypothesis"
 

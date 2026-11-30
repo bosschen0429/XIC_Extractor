@@ -30,7 +30,7 @@ from xic_extractor.acquisition_contract import (
     acquire_trace_batch,
     mint_trace_acquisition_capability,
 )
-from xic_extractor.alignment.cid_nl_inputs import CID_NL_ALIGNMENT_CONFIG
+from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.peak_detection.cid_nl_method_subject import (
     mint_untargeted_cid_nl_method_subject,
     mint_untargeted_cid_nl_method_subject_batch,
@@ -175,7 +175,7 @@ def test_runtime_delivers_one_real_subject_cohort(
     result = execute_partition_inline(
         jobs,
         partition_key="runtime-fixture",
-        alignment_config=CID_NL_ALIGNMENT_CONFIG,
+        alignment_config=AlignmentConfig(),
     )
 
     assert result.succeeded is True, result.failure
@@ -323,10 +323,10 @@ def test_runtime_recovers_from_single_scan_cid_nl_support_owners(
     result = execute_partition_inline(
         batch.jobs,
         partition_key="runtime-fixture",
-        alignment_config=CID_NL_ALIGNMENT_CONFIG,
+        alignment_config=AlignmentConfig(),
         should_cancel=cancelled.is_set,
         prepare_grouping=lambda initial: group_acquired_partition(
-            batch, initial, alignment_config=CID_NL_ALIGNMENT_CONFIG
+            batch, initial, alignment_config=AlignmentConfig()
         ),
     )
 
@@ -571,7 +571,7 @@ def test_runtime_reads_a_region_only_where_its_events_are_when_below_quorum(
     result = execute_partition_inline(
         jobs,
         partition_key="runtime-fixture",
-        alignment_config=CID_NL_ALIGNMENT_CONFIG,
+        alignment_config=AlignmentConfig(),
     )
 
     assert result.succeeded is True, result.failure

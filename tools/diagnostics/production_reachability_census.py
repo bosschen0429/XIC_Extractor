@@ -9,6 +9,9 @@ load of an import alias (``from m import name as alias``) counts as a load of
 the same name hides a dead one, and names reached only through ``getattr`` or
 string tables are reported as unreachable.
 
+A module-level constant or type alias is a symbol like a function: listing it
+in ``__all__`` or importing it into a test does not reach it.
+
 A dataclass or ``NamedTuple`` field is a symbol too: it is reachable when its
 name is read as an attribute, matched in a class pattern, or spelled as a whole
 string constant (a key table for ``getattr`` or a column list) outside its own
@@ -228,6 +231,27 @@ def _definitions(tree: ast.Module, path: str) -> Iterable[SymbolDefinition]:
                     )
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             yield _definition("function", node, f"{module}.{node.name}", path)
+        else:
+            for name in _assigned_names(node):
+                yield SymbolDefinition(
+                    kind="constant",
+                    name=name,
+                    qualified_name=f"{module}.{name}",
+                    path=path,
+                    line=node.lineno,
+                    end_line=node.end_lineno or node.lineno,
+                )
+
+
+def _assigned_names(node: ast.stmt) -> tuple[str, ...]:
+    """Names a module-level assignment or ``type`` statement binds."""
+    if isinstance(node, ast.Assign):
+        targets = node.targets
+    elif isinstance(node, (ast.AnnAssign, ast.TypeAlias)):
+        targets = [node.target if isinstance(node, ast.AnnAssign) else node.name]
+    else:
+        return ()
+    return tuple(target.id for target in targets if isinstance(target, ast.Name))
 
 
 def _definition(

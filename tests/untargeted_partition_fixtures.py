@@ -10,9 +10,6 @@ from tests.cid_nl_runtime_fixtures import (
     prepare_persisted_discovery_plan,
     representative_precursors,
 )
-from xic_extractor.alignment.cid_nl_inputs import (
-    CID_NL_ALIGNMENT_CONFIG,
-)
 from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.alignment.cross_sample.peak_groups import (
     CrossSamplePeakGroupHypothesis,
@@ -69,6 +66,7 @@ from xic_extractor.untargeted_execution.partition_composition import (
     group_acquired_partition,
 )
 
+_ALIGNMENT_CONFIG = AlignmentConfig()
 ALL_ROW_OUTPUTS = AlignmentRunOutputs(
     matrix_tsv=Path("matrix.tsv"),
     backfill_cell_evidence_tsv=Path("backfill.tsv"),
@@ -199,7 +197,7 @@ def execute_dense_partition(
     batch: UntargetedPartitionInputs,
     *,
     progress_callback: Callable[[Mapping[str, object]], None] | None = None,
-    alignment_config: AlignmentConfig = CID_NL_ALIGNMENT_CONFIG,
+    alignment_config: AlignmentConfig = _ALIGNMENT_CONFIG,
     known_istd_reference: KnownIstdReference | None = None,
 ) -> UntargetedPartitionResult:
     """Run one dense partition through the production sample-batch runtime."""
