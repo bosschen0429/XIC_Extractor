@@ -1767,7 +1767,7 @@ def test_stopping_untargeted_backfill_cleans_run_scratch(
     from tests.untargeted_full_flow_fixtures import install_full_flow_raws
     from xic_extractor.execution.result_store import StreamedResultStore
 
-    raw_dir = tmp_path / "raw"
+    raw_dir = tmp_path / "batch"
     output_root = tmp_path / "results"
     install_full_flow_raws(monkeypatch, raw_dir)
     backfill_written = threading.Event()
@@ -4999,7 +4999,7 @@ def test_an_import_reaches_the_other_flow_and_its_run(
 ):
     page = workbench
     install_fake_raw_headers(monkeypatch)
-    batch = tmp_path / "raw"
+    batch = tmp_path / "batch"
     _placeholder_batch(batch, ("S1", "S2"))
     _view(page, "untargeted")
     page.locator("#u-raw_dir").fill(str(batch))
