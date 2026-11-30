@@ -255,7 +255,6 @@ class TargetedCandidateAssessment:
         candidate = selection.peak_result.selected_candidate
         result = build_extraction_result(
             peak_result=selection.peak_result,
-            nl_result=None,
             candidate_ms2_evidence=selection.candidate_ms2_evidence,
             target=self.target,
             candidate=candidate,

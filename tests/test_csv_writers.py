@@ -1,13 +1,15 @@
 from dataclasses import replace
-from typing import Literal
 
 import pytest
 
 from tests.targeted_fixtures import (
+    candidate_ms2_evidence,
+)
+from tests.targeted_fixtures import (
     selected_targeted_hypothesis as _selected_hypothesis_with_integration,
 )
 from xic_extractor.configuration.models import Target
-from xic_extractor.evidence.neutral_loss import CandidateMS2Evidence, NLResult
+from xic_extractor.evidence.neutral_loss import CandidateMS2Evidence
 from xic_extractor.extraction.result_models import ExtractionResult, FileResult
 from xic_extractor.output.csv_writers import (
     _long_output_rows,
@@ -41,7 +43,7 @@ def _target(label: str, *, neutral_loss_da: float | None = 116.0474) -> Target:
     )
 
 
-def _result(*, nl: NLResult | None = None) -> ExtractionResult:
+def _result(*, nl: CandidateMS2Evidence | None = None) -> ExtractionResult:
     peak = PeakResult(
         rt=9.03,
         intensity=500.0,
@@ -72,7 +74,7 @@ def _result(*, nl: NLResult | None = None) -> ExtractionResult:
     )
     return ExtractionResult(
         peak_result=peak_result,
-        nl=nl,
+        candidate_ms2_evidence=nl,
         selected_hypothesis=_selected_hypothesis_with_integration(
             IntegrationResult(
                 rt_left_min=8.9,
@@ -109,27 +111,10 @@ def _result(*, nl: NLResult | None = None) -> ExtractionResult:
     )
 
 
-def _candidate_ms2_evidence(
-    status: Literal["OK", "WARN", "NL_FAIL", "NO_MS2"],
-    best_loss_ppm: float | None,
-) -> CandidateMS2Evidence:
-    return CandidateMS2Evidence(
-        ms2_present=status != "NO_MS2",
-        nl_match=status in {"OK", "WARN"},
-        nl_status=status,
-        trigger_scan_count=1 if status != "NO_MS2" else 0,
-        strict_nl_scan_count=1 if status in {"OK", "WARN"} else 0,
-        best_loss_ppm=best_loss_ppm,
-        best_scan_rt=9.0 if best_loss_ppm is not None else None,
-        best_product_base_ratio=0.5 if best_loss_ppm is not None else None,
-        alignment_source="region" if status != "NO_MS2" else "none",
-    )
-
-
 def _file_result() -> FileResult:
     return FileResult(
         sample_name="SampleA",
-        results={"WithNL": _result(nl=NLResult("WARN", 12.34, None, 3, 0, 2))},
+        results={"WithNL": _result(nl=candidate_ms2_evidence("WARN", 12.34))},
         group=None,
     )
 
@@ -148,24 +133,10 @@ def test_row_builders_use_smoothed_rt_and_preserve_area() -> None:
     assert "Legacy Authority Status" not in long_row
 
 
-def test_row_builders_report_selected_candidate_nl_before_target_window_nl() -> None:
-    target = _target("WithNL")
-    result = _result(nl=NLResult("OK", 1.0, 9.1, 3, 0, 3))
-    result = replace(
-        result,
-        candidate_ms2_evidence=_candidate_ms2_evidence("NL_FAIL", 125.0),
-    )
-    file_result = FileResult(sample_name="SampleA", results={"WithNL": result})
-
-    long_row = _long_output_rows(file_result, [target])[0]
-
-    assert long_row["NL"] == "NL_FAIL"
-
-
 def test_not_counted_product_projection_preserves_matrix_peak_values() -> None:
     target = _target("WithNL")
     result = replace(
-        _result(nl=NLResult("NL_FAIL", 125.0, None, 1, 0, 1)),
+        _result(nl=candidate_ms2_evidence("NL_FAIL", 125.0)),
         targeted_product_projection=TargetedProductProjection(
             product_state="not_counted",
             counted_detection=False,
@@ -226,7 +197,7 @@ def test_long_labels_name_a_conflict_without_repeating_support() -> None:
 def test_csv_rows_project_selected_integration_values_when_present() -> None:
     target = _target("WithNL")
     result = replace(
-        _result(nl=NLResult("WARN", 12.34, None, 3, 0, 2)),
+        _result(nl=candidate_ms2_evidence("WARN", 12.34)),
         selected_hypothesis=_selected_hypothesis_with_integration(
             IntegrationResult(
                 rt_left_min=8.7,
@@ -261,17 +232,14 @@ def test_csv_rows_project_selected_integration_values_when_present() -> None:
 
 def test_csv_rows_preserve_no_peak_nd_projection() -> None:
     target = _target("WithNL")
-    orphan_candidate = _result().peak_result.candidates[0]
     result = ExtractionResult(
         peak_result=PeakDetectionResult(
-            status="NO_PEAK",
+            status="PEAK_NOT_FOUND",
             selected_candidate=None,
             n_points=4,
             max_smoothed=0.0,
             n_prominent_peaks=0,
-            candidates=(orphan_candidate,),
         ),
-        nl=NLResult("NO_MS2", None, None, 0, 0, 0),
         target_label="WithNL",
         role="Analyte",
         istd_pair="",
@@ -288,7 +256,7 @@ def test_csv_rows_preserve_no_peak_nd_projection() -> None:
     assert long_row["PeakStart"] == "ND"
     assert long_row["PeakEnd"] == "ND"
     assert long_row["PeakWidth"] == "ND"
-    assert long_row["NL"] == "NO_MS2"
+    assert long_row["NL"] == ""
 
 
 def test_not_quantifiable_row_is_blank_not_zero_or_absence():
@@ -324,21 +292,21 @@ _IDENTIFIED = TargetedProductProjection(
     ("nl", "configured", "projection", "expected"),
     [
         (None, False, None, ("僅 MS1 峰", "訊號缺口")),
-        (NLResult("OK", 1.0, 9.0, 1, 0, 1), True, None, ("NL 確認", "訊號缺口")),
+        (candidate_ms2_evidence("OK", 1.0), True, None, ("NL 確認", "訊號缺口")),
         (
-            NLResult("WARN", 25.0, 9.0, 1, 0, 1),
+            candidate_ms2_evidence("WARN", 25.0),
             True,
             None,
             ("NL 偏差大", "訊號缺口"),
         ),
         (
-            NLResult("NL_FAIL", 125.0, None, 1, 0, 1),
+            candidate_ms2_evidence("NL_FAIL", 125.0),
             True,
             _IDENTIFIED,
             ("ISTD 位置", "未見 NL"),
         ),
         (
-            NLResult("NO_MS2", None, None, 0, 0, 0),
+            candidate_ms2_evidence("NO_MS2", None),
             True,
             _IDENTIFIED,
             ("ISTD 位置", "無 MS2"),
@@ -346,7 +314,7 @@ _IDENTIFIED = TargetedProductProjection(
     ],
 )
 def test_long_csv_labels_carry_the_configured_nl_observation(
-    nl: NLResult | None,
+    nl: CandidateMS2Evidence | None,
     configured: bool,
     projection: TargetedProductProjection | None,
     expected: tuple[str, str],

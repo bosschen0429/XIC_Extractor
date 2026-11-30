@@ -7,9 +7,8 @@ import pytest
 from openpyxl import load_workbook
 
 from tests.execution_fixtures import in_process_execution
-from tests.targeted_fixtures import selected_targeted_hypothesis
+from tests.targeted_fixtures import candidate_ms2_evidence, selected_targeted_hypothesis
 from xic_extractor.configuration.models import ExtractionConfig, Target
-from xic_extractor.evidence.neutral_loss import NLResult
 from xic_extractor.extraction.result_models import (
     ExtractionResult,
     FileResult,
@@ -325,7 +324,7 @@ def _run_output(*, with_diagnostics: bool) -> RunOutput:
             target_label="WithNL",
         ),
         peak_result=peak_result,
-        nl=NLResult("WARN", 12.34, None, 3, 0, 2),
+        candidate_ms2_evidence=candidate_ms2_evidence("WARN", 12.34),
         target_label="WithNL",
         role="Analyte",
         istd_pair="",

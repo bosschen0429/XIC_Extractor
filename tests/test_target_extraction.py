@@ -56,7 +56,6 @@ def test_credible_istd_anchor_rt_uses_selected_ms1_reported_rt() -> None:
             role="ISTD",
         ),
         peak_result=_peak_result(candidate),
-        nl=None,
         target_label="ISTD",
         role="ISTD",
     )
@@ -77,14 +76,12 @@ def test_credible_istd_anchor_rt_rejects_missing_or_hard_quality_peak() -> None:
 
     assert (
         target_extraction.credible_istd_anchor_rt(
-            ExtractionResult(peak_result=_peak_result(flagged), nl=None)
+            ExtractionResult(peak_result=_peak_result(flagged))
         )
         is None
     )
     assert (
-        target_extraction.credible_istd_anchor_rt(
-            ExtractionResult(peak_result=no_peak, nl=None)
-        )
+        target_extraction.credible_istd_anchor_rt(ExtractionResult(peak_result=no_peak))
         is None
     )
 
@@ -93,7 +90,6 @@ def test_credible_istd_anchor_rt_rejects_not_counted_projection() -> None:
     candidate = _candidate(rt=9.2)
     result = ExtractionResult(
         peak_result=_peak_result(candidate),
-        nl=None,
         target_label="ISTD",
         role="ISTD",
         targeted_product_projection=TargetedProductProjection(

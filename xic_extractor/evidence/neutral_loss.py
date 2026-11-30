@@ -18,22 +18,6 @@ NLStatus = Literal["OK", "WARN", "NL_FAIL", "NO_MS2"]
 
 
 @dataclass(frozen=True)
-class NLResult:
-    status: NLStatus
-    best_ppm: float | None
-    best_scan_rt: float | None
-    valid_ms2_scan_count: int
-    parse_error_count: int
-    matched_scan_count: int
-    product_evidence: tuple[MS2ProductEvidence, ...] = ()
-
-    def to_token(self) -> str:
-        if self.status == "WARN" and self.best_ppm is not None:
-            return f"WARN_{self.best_ppm:.1f}ppm"
-        return self.status
-
-
-@dataclass(frozen=True)
 class MS2ProductEvidence:
     scan: CidNlScan
     product_base_ratio: float

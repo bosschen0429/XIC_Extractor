@@ -1,6 +1,7 @@
 """Synthetic Targeted inputs shared by method and Workbench tests."""
 
 from xic_extractor.configuration.models import ExtractionConfig
+from xic_extractor.evidence.neutral_loss import CandidateMS2Evidence, NLStatus
 from xic_extractor.peak_detection.hypotheses import (
     AuditTrail,
     EvidenceVector,
@@ -19,6 +20,23 @@ from xic_extractor.peak_detection.physical_peak_evaluation import (
 from xic_extractor.peak_detection.physical_peak_models import (
     PHYSICAL_PEAK_ENVELOPE_POLICY,
 )
+
+
+def candidate_ms2_evidence(
+    status: NLStatus,
+    best_loss_ppm: float | None,
+) -> CandidateMS2Evidence:
+    return CandidateMS2Evidence(
+        ms2_present=status != "NO_MS2",
+        nl_match=status in {"OK", "WARN"},
+        nl_status=status,
+        trigger_scan_count=1 if status != "NO_MS2" else 0,
+        strict_nl_scan_count=1 if status in {"OK", "WARN"} else 0,
+        best_loss_ppm=best_loss_ppm,
+        best_scan_rt=9.0 if best_loss_ppm is not None else None,
+        best_product_base_ratio=0.5 if best_loss_ppm is not None else None,
+        alignment_source="region" if status != "NO_MS2" else "none",
+    )
 
 
 def selected_targeted_hypothesis(

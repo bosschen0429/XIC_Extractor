@@ -10,7 +10,7 @@ from tests.target_extraction_fixtures import (
     complete_targeted_sample,
 )
 from xic_extractor.configuration.models import ExtractionConfig, Target
-from xic_extractor.evidence.neutral_loss import CandidateMS2Evidence, NLResult
+from xic_extractor.evidence.neutral_loss import CandidateMS2Evidence
 from xic_extractor.extraction.result_models import ExtractionResult
 from xic_extractor.extraction.target_extraction import extract_one_target
 from xic_extractor.output.messages import (
@@ -43,7 +43,6 @@ def test_selected_candidate_warn_token_keeps_measured_loss_error() -> None:
             max_smoothed=0.0,
             n_prominent_peaks=0,
         ),
-        nl=None,
         candidate_ms2_evidence=evidence,
     )
 
@@ -80,11 +79,10 @@ def test_physical_unavailability_keeps_owner_reason_in_diagnostics(
             max_smoothed=None,
             n_prominent_peaks=0,
         ),
-        nl=None,
         physical_evaluation=evaluation,
     )
 
-    records = build_diagnostic_records("SampleA", _target("WithNL"), result, _config())
+    records = build_diagnostic_records("SampleA", _target("WithNL"), result)
 
     assert len(records) == 1
     assert expected_reason in records[0].reason
@@ -153,7 +151,6 @@ def test_build_diagnostic_records_reports_selected_candidate_observed_loss() -> 
             max_smoothed=450.0,
             n_prominent_peaks=1,
         ),
-        nl=NLResult("OK", 1.0, 9.1, 2, 0, 2),
         candidate_ms2_evidence=CandidateMS2Evidence(
             ms2_present=True,
             nl_match=False,
@@ -168,7 +165,7 @@ def test_build_diagnostic_records_reports_selected_candidate_observed_loss() -> 
         target_label="WithNL",
     )
 
-    records = build_diagnostic_records("SampleA", _target("WithNL"), result, _config())
+    records = build_diagnostic_records("SampleA", _target("WithNL"), result)
 
     assert [record.issue for record in records] == ["NL_FAIL"]
     assert "selected candidate" in records[0].reason
@@ -195,7 +192,6 @@ def test_build_diagnostic_records_reports_product_probe_subcause() -> None:
             max_smoothed=450.0,
             n_prominent_peaks=1,
         ),
-        nl=NLResult("OK", 1.0, 9.1, 2, 0, 2),
         candidate_ms2_evidence=CandidateMS2Evidence(
             ms2_present=True,
             nl_match=False,
@@ -214,7 +210,7 @@ def test_build_diagnostic_records_reports_product_probe_subcause() -> None:
         target_label="WithNL",
     )
 
-    records = build_diagnostic_records("SampleA", _target("WithNL"), result, _config())
+    records = build_diagnostic_records("SampleA", _target("WithNL"), result)
 
     assert [record.issue for record in records] == ["NL_FAIL"]
     assert "subcause=product_outside_diagnostic_window" in records[0].reason

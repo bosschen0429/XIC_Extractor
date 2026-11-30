@@ -2,7 +2,6 @@ from collections.abc import Mapping, Sequence
 from typing import Protocol
 
 from xic_extractor.configuration.models import Target
-from xic_extractor.evidence.neutral_loss import CandidateMS2Evidence, NLResult
 from xic_extractor.output.result_labels import result_labels
 from xic_extractor.output.schema import (
     TARGETED_PRODUCT_PROJECTION_HEADERS,
@@ -18,12 +17,6 @@ from xic_extractor.sample_metadata import SampleMetadata
 class ExtractionResultLike(Protocol):
     @property
     def peak_result(self) -> PeakDetectionResult: ...
-
-    @property
-    def nl(self) -> NLResult | None: ...
-
-    @property
-    def candidate_ms2_evidence(self) -> CandidateMS2Evidence | None: ...
 
     @property
     def nl_token(self) -> str | None: ...

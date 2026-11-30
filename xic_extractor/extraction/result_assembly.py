@@ -7,7 +7,6 @@ from xic_extractor.configuration.models import Target
 from xic_extractor.evidence.neutral_loss import (
     CandidateMS2Evidence,
     MS2ProductEvidence,
-    NLResult,
 )
 from xic_extractor.extraction.targeted_product_projection import (
     project_targeted_result,
@@ -76,7 +75,6 @@ def prepare_acquired_observation(
 def build_extraction_result(
     *,
     peak_result: PeakDetectionResult,
-    nl_result: NLResult | None,
     candidate_ms2_evidence: CandidateMS2Evidence | None,
     target: Target,
     candidate: PeakCandidate | None,
@@ -110,7 +108,6 @@ def build_extraction_result(
 
     result = result_models.ExtractionResult(
         peak_result=peak_result,
-        nl=nl_result,
         candidate_ms2_evidence=candidate_ms2_evidence,
         target_label=_result_target_label(target, selected_hypothesis),
         role=_result_role(target, selected_hypothesis),

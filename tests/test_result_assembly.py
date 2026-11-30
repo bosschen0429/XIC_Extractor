@@ -6,7 +6,7 @@ from tests.result_assembly_fixtures import (
     _target,
 )
 from xic_extractor.configuration.models import Target
-from xic_extractor.evidence.neutral_loss import CandidateMS2Evidence, NLResult
+from xic_extractor.evidence.neutral_loss import CandidateMS2Evidence
 from xic_extractor.extraction.result_assembly import build_extraction_result
 from xic_extractor.extraction.result_models import ExtractionResult
 from xic_extractor.peak_detection.cid_nl_method_assessment import (
@@ -51,7 +51,6 @@ def test_extraction_result_reports_selected_integration_values() -> None:
 
     result = build_extraction_result(
         peak_result=peak_result,
-        nl_result=None,
         candidate_ms2_evidence=None,
         target=_target(),
         candidate=peak_result.candidates[0],
@@ -131,7 +130,6 @@ def test_istd_rt_conflict_inside_target_window_stays_counted() -> None:
 
     result = build_extraction_result(
         peak_result=peak_result,
-        nl_result=NLResult("OK", 2.5, 8.5, 1, 0, 1),
         candidate_ms2_evidence=ms2_evidence,
         target=target,
         candidate=candidate,
@@ -545,7 +543,6 @@ def _result_with_targeted_projection_semantics(
     )
     return build_extraction_result(
         peak_result=peak_result,
-        nl_result=NLResult(nl_status, 2.5 if nl_status == "OK" else None, 8.5, 1, 0, 1),
         candidate_ms2_evidence=(
             CandidateMS2Evidence(
                 ms2_present=nl_status != "NO_MS2",

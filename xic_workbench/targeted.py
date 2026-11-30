@@ -20,10 +20,6 @@ class _TargetSummary(TypedDict):
     label: str
     detected: int
     total: int
-    nl_ok: int
-    nl_warn: int
-    nl_fail: int
-    nl_no_ms2: int
     median_area: float | None
 
 
@@ -153,25 +149,12 @@ def _target_summary(
     output: RunOutput,
 ) -> _TargetSummary:
     detected = 0
-    nl_ok = 0
-    nl_warn = 0
-    nl_fail = 0
-    nl_no_ms2 = 0
     accepted_areas: list[float] = []
 
     for file_result in output.file_results:
         result = file_result.results.get(target.label)
         if result is None:
             continue
-        if result.nl is not None:
-            if result.nl.status == "OK":
-                nl_ok += 1
-            elif result.nl.status == "WARN":
-                nl_warn += 1
-            elif result.nl.status == "NL_FAIL":
-                nl_fail += 1
-            elif result.nl.status == "NO_MS2":
-                nl_no_ms2 += 1
         projection = result.targeted_product_projection
         assert projection is not None
         if projection.counted_detection:
@@ -184,9 +167,5 @@ def _target_summary(
         "label": target.label,
         "detected": detected,
         "total": len(output.file_results),
-        "nl_ok": nl_ok,
-        "nl_warn": nl_warn,
-        "nl_fail": nl_fail,
-        "nl_no_ms2": nl_no_ms2,
         "median_area": median_area,
     }

@@ -214,9 +214,7 @@ def complete_targeted_candidate_batch(
                 )
             results[label] = result
             diagnostics.extend(
-                build_diagnostic_records(
-                    file.sample_name, assessment.target, result, config
-                )
+                build_diagnostic_records(file.sample_name, assessment.target, result)
             )
             paired_rejection = paired_anchor_mismatch_diagnostic(
                 file.sample_name,

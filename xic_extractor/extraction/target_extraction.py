@@ -388,9 +388,7 @@ def extract_one_target(
 
     results[target.label] = result
     if target.is_istd:
-        diagnostics.extend(
-            build_diagnostic_records(sample_name, target, result, config)
-        )
+        diagnostics.extend(build_diagnostic_records(sample_name, target, result))
     return anchor_rt
 
 

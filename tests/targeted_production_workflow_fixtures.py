@@ -116,7 +116,6 @@ def production_case(
                 results={
                     target.label: ExtractionResult(
                         peak_result=peak_result,
-                        nl=None,
                         candidate_ms2_evidence=CandidateMS2Evidence(
                             ms2_present=True,
                             nl_match=True,

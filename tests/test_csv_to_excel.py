@@ -9,7 +9,6 @@ from tests.execution_fixtures import in_process_execution
 from tests.target_extraction_fixtures import candidate_for_peak
 from tests.targeted_fixtures import selected_targeted_hypothesis
 from xic_extractor.configuration.models import ExtractionConfig, Target
-from xic_extractor.evidence.neutral_loss import NLResult
 from xic_extractor.extraction.result_models import ExtractionResult
 from xic_extractor.output.detection import MissingTargetedProductProjectionError
 from xic_extractor.output.messages import build_diagnostic_records
@@ -294,10 +293,9 @@ def test_csv_to_excel_retains_multi_peak_selection_and_candidate_count(
             max_smoothed=1000.0,
             n_prominent_peaks=2,
         ),
-        nl=NLResult("OK", 1.0, 8.5, 2, 0, 2),
         reason="concerns: rt_prior (minor)",
     )
-    records = build_diagnostic_records("S1", target, result, config)
+    records = build_diagnostic_records("S1", target, result)
     assert len(records) == 1
     assert "tallest" not in records[0].reason
     assert "NL-confirmed" not in records[0].reason

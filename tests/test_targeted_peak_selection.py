@@ -156,7 +156,6 @@ def test_handoff_preserves_the_selected_candidate_through_workbook(
     )
     result = build_extraction_result(
         peak_result=handoff.peak_result,
-        nl_result=None,
         candidate_ms2_evidence=handoff.candidate_ms2_evidence,
         target=target,
         candidate=selected,
