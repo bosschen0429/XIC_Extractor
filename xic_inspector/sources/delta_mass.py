@@ -93,6 +93,7 @@ class DeltaMassReviewSource:
                     "id": item.serialized_ref,
                     "kind": "candidate",
                     "stratum": "rest",
+                    "title": candidate.sample_stem,
                     "precursor_mz": candidate.base_mz,
                     "rt_apex_min": candidate.base_rt_apex_min,
                     "review_rt_window": candidate.rt_window,
