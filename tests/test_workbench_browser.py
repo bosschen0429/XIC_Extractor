@@ -5592,9 +5592,10 @@ def test_startup_controls_wait_for_initial_data(workbench, initial_request):
 
 
 def test_a_saved_raw_folder_lists_its_samples_on_open_without_a_job(
-    workbench, tmp_path
+    workbench, tmp_path, monkeypatch
 ):
     page = workbench
+    install_fake_raw_headers(monkeypatch)
     _placeholder_batch(tmp_path / "raw", ("Tumor_1", "QC_1"))
     started = []
     page.on(
@@ -5609,4 +5610,18 @@ def test_a_saved_raw_folder_lists_its_samples_on_open_without_a_job(
     expect(page.locator("#t-role-summary")).to_have_text("Sample 1 · QC 1")
     _view(page, "untargeted")
     expect(page.locator("#role-summary")).to_contain_text("Sample 1 · QC 1")
+
+    def orders():
+        return page.evaluate(
+            """async () => {
+            const {sampleMetadata} = await import('/assets/analysis_samples.js');
+            return ['targeted', 'untargeted'].map(page =>
+                sampleMetadata.forPage(page).rows.map(row => row.injection_order));
+        }"""
+        )
+
+    deadline = time.monotonic() + 10
+    while orders() != [[1, 2], [1, 2]] and time.monotonic() < deadline:
+        page.wait_for_timeout(100)
+    assert orders() == [[1, 2], [1, 2]]
     assert started == []

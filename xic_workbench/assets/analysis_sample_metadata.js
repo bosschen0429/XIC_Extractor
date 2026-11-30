@@ -120,6 +120,10 @@ export function createSampleMetadata({ request, inputs, jobBusy = () => false })
       const result = await request("/api/samples/preview", read.paths);
       return adopt(read, result);
     },
+    async readHeaders(page) {
+      const read = beginRead(page, inputs(page));
+      return adopt(read, await request("/api/samples/read", read.paths));
+    },
     prepareJob({ page, raw_dir, dll_dir, sequence_source }) {
       const read = beginRead(page, { raw_dir, dll_dir, sequence_source });
       return (job) => {

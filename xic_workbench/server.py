@@ -368,17 +368,18 @@ def create_server(
                 return
             elif path == "/api/pick":
                 result = {"path": choose_path(values["kind"], values.get("path", ""))}
-            elif path == "/api/samples/preview":
+            elif path in {"/api/samples/preview", "/api/samples/read"}:
                 from xic_workbench.samples import read_batch_samples
 
+                headers = path == "/api/samples/read"
                 result = read_batch_samples(
                     workspace.analysis.config_dir,
                     Path(values["raw_dir"]),
-                    dll_dir=None,
+                    dll_dir=Path(values["dll_dir"]) if headers else None,
                     sequence_source=Path(values["sequence_source"])
                     if values.get("sequence_source")
                     else None,
-                    read_headers=False,
+                    read_headers=headers,
                 )
             elif path == "/api/matrix-curation/preview":
                 result = workspace.preview_curation(values)

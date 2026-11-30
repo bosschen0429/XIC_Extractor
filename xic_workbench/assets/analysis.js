@@ -199,7 +199,10 @@ try {
   stopAnalysis = observeAnalysis();
   for (const [page, spec] of Object.entries(samplePages))
     if ($(spec.rawDir).value.trim() && !sampleMetadata.forPage(page).rows.length)
-      act(() => sampleMetadata.preview(page));
+      act(async () => {
+        await sampleMetadata.preview(page);
+        await sampleMetadata.readHeaders(page).catch(() => false);
+      });
   unboot();
 } catch (error) {
   unboot();
