@@ -25,7 +25,6 @@ class TargetOverview:
     total: int
     counted: int
     count_unknown: int
-    needs_look: int
     focus_kind: str
     focus_samples: tuple[str, ...]
     median_area: float | None
@@ -37,11 +36,8 @@ class TargetOverview:
 class TargetedOverview:
     sample_count: int
     result_count: int
-    counted_count: int
     count_unknown: int
-    needs_look_count: int
     focus_count: int
-    focus_target_count: int
     minority_share: float
     analyte_counted: int
     analyte_total: int
@@ -128,7 +124,6 @@ def summarize_targeted_results(
                 count_unknown=sum(
                     _counted(row) not in {"TRUE", "FALSE"} for row in records
                 ),
-                needs_look=len(look),
                 focus_kind=focus_kind,
                 focus_samples=focus_samples,
                 median_area=median(numeric_areas) if numeric_areas else None,
@@ -140,11 +135,8 @@ def summarize_targeted_results(
     return TargetedOverview(
         sample_count=len(studied),
         result_count=result_count,
-        counted_count=sum(target.counted for target in targets),
         count_unknown=sum(target.count_unknown for target in targets),
-        needs_look_count=len(look_rows),
         focus_count=sum(len(target.focus_samples) for target in targets),
-        focus_target_count=sum(bool(target.focus_samples) for target in targets),
         minority_share=MINORITY_SHARE,
         analyte_counted=sum(t.counted for t in targets if t.role == "Analyte"),
         analyte_total=sum(t.total for t in targets if t.role == "Analyte"),

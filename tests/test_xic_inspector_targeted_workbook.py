@@ -433,11 +433,7 @@ def test_targeted_http_review_preserves_values_scope_and_source(workbook):
         assert status == 200
         assert page["source_kind"] == "targeted_workbook"
         overview = page["overview"]
-        assert (
-            overview["result_count"],
-            overview["counted_count"],
-            overview["needs_look_count"],
-        ) == (4, 1, 4)
+        assert overview["result_count"] == 4
         assert overview["targets"][0]["median_area"] == 123.456
         assert [item["title"] for item in page["items"]] == ["Analyte", "ISTD"]
         assert all(not item["observed_sample_ids"] for item in page["items"])
