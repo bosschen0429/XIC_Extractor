@@ -1,4 +1,4 @@
-"""Alignment execution adapter for pure single-provider Untargeted CID-NL."""
+"""Discovery-backed input preparation for Untargeted CID-NL Alignment."""
 
 from __future__ import annotations
 
