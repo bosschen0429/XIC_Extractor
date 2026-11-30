@@ -136,7 +136,7 @@ def create_server(
     desktop_key: str | None = None,
     browser_lifetime: BrowserLifetime | None = None,
 ) -> _WorkbenchHTTPServer:
-    """Serve only packaged frontend files and reports produced by this session."""
+    """Serve only packaged frontend files and artifacts produced by this session."""
     session = secrets.token_urlsafe(32)
     cookie_name = f"xic_session_{secrets.token_hex(8)}"
     launch_capability = secrets.token_urlsafe(32)
@@ -325,15 +325,6 @@ def create_server(
                         f"attachment; filename*=UTF-8''{quote(path.name)}"
                     )
                 self._send(200, data, content_type, **headers)
-            elif match := re.fullmatch(r"/reports/([a-f0-9]{32})\.html", url.path):
-                data = workspace.report_path(match[1]).read_bytes()
-                params = parse_qs(url.query)
-                headers = {}
-                if params.get("download") == ["1"]:
-                    headers["Content_Disposition"] = (
-                        f'attachment; filename="xic-review-{match[1][:8]}.html"'
-                    )
-                self._send(200, data, "text/html; charset=utf-8", **headers)
             else:
                 self._send(404, {"error": "找不到此頁面。"})
 

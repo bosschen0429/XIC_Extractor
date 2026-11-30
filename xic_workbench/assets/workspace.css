@@ -1575,7 +1575,6 @@ kbd {
 .xic-heading { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 18px 24px 14px; }
 .xic-heading h2 { margin: 3px 0 0; font-size: 23px; letter-spacing: -.4px; }
 .xic-heading-actions { display: flex; align-items: center; gap: 12px; flex-shrink: 0; }
-.xic-heading-actions .button-link { font-size: 12px; padding: 6px 10px; }
 .xic-navigation { display: flex; align-items: center; gap: 8px; padding: 0 24px 16px; border-bottom: 1px solid var(--line); }
 .xic-navigation label { flex: 1; min-width: 0; }
 .xic-navigation select { width: 100%; font-weight: 600; text-overflow: ellipsis; }
@@ -1618,11 +1617,6 @@ kbd {
   align-items: center;
   gap: 8px;
   flex: none;
-}
-.button-link.icon-only {
-  width: 34px;
-  padding: 0;
-  justify-content: center;
 }
 .item-stepper {
   display: inline-flex;

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import re
 
 import pytest
@@ -88,16 +87,6 @@ def workbook(tmp_path):
     book.save(path)
     book.close()
     return path
-
-
-def _payload(html):
-    return json.loads(
-        re.search(
-            rb'<script id="inspector-data" type="application/json">(.*?)</script>',
-            html,
-            re.S,
-        )[1]
-    )
 
 
 def test_targeted_xic_reuses_raw_identity_while_the_file_is_unchanged(
@@ -205,8 +194,8 @@ def test_targeted_http_loads_saved_values_and_diagnostic_pair_without_writes(
             time.sleep(0.02)
             _, job, _ = request(f"/api/jobs/{job['id']}")
         assert job["status"] == "succeeded", job
-        _, html, _ = request(f"/reports/{job['view_id']}.html")
-        curves = _payload(html)["items"][0]["curves"]
+        _, payload, _ = request(f"/api/views/{job['view_id']}")
+        curves = payload["items"][0]["curves"]
     assert [(c["sample_id"], c["quality_flags"]["target_label"]) for c in curves] == [
         ("Sample A", "Analyte"),
         ("Sample A", "ISTD"),
@@ -338,10 +327,10 @@ def test_nd_support_uses_saved_istd_rt_through_http(tmp_path, monkeypatch):
             time.sleep(0.02)
             _, job, _ = request(f"/api/jobs/{job['id']}")
         assert job["status"] == "succeeded", job
-        _, html, _ = request(f"/reports/{job['view_id']}.html")
+        _, payload, _ = request(f"/api/views/{job['view_id']}")
         curves = {
             c["sample_id"]: c
-            for c in _payload(html)["items"][0]["curves"]
+            for c in payload["items"][0]["curves"]
             if c["quality_flags"]["target_label"] == "Analyte"
         }
     assert sum(value != 0 for value in curves["S1"]["raw_intensities"]) == 1
@@ -444,17 +433,16 @@ def test_targeted_http_review_preserves_values_scope_and_source(workbook):
         assert [item["title"] for item in page["items"]] == ["Analyte", "ISTD"]
         assert all(not item["observed_sample_ids"] for item in page["items"])
         _, detail, _ = request("/api/detail", {"item_id": page["items"][0]["id"]})
-        status, html, _ = request(f"/reports/{detail['view_id']}.html?embed=1")
+        status, payload, _ = request(f"/api/views/{detail['view_id']}")
         assert status == 200
-        records = _payload(html)["items"][0]["details"]["records"]
+        records = payload["items"][0]["details"]["records"]
         assert [(r["SampleName"], r["Area"], r["Group"]) for r in records] == [
             ("Sample A", "ND", "A"),
             ("Sample B", 123.456, None),
         ]
         assert records[1]["PeakStart"] == 9.0
         assert records[1]["疑點"] == '<script>alert("unsafe")</script>'
-        assert b'<script>alert("unsafe")</script>' not in html
-        assert ["signal_processing_method", "gaussian"] in _payload(html)["summary"][
+        assert ["signal_processing_method", "gaussian"] in payload["summary"][
             "method_context"
         ]
         _, scoped, _ = request(
@@ -468,18 +456,19 @@ def test_targeted_http_review_preserves_values_scope_and_source(workbook):
         ]
         assert len(scoped["all_samples"]) == 2
         _, detail, _ = request("/api/detail", {"item_id": scoped["items"][0]["id"]})
-        _, html, _ = request(f"/reports/{detail['view_id']}.html")
-        details = _payload(html)["items"][0]["details"]
+        _, payload, _ = request(f"/api/views/{detail['view_id']}")
+        details = payload["items"][0]["details"]
         assert [r["SampleName"] for r in details["records"]] == ["Sample B"]
         assert [(r["依據"], r["Counted Detection"]) for r in details["records"]] == [
             ("ISTD 位置", "TRUE")
         ]
         _, zero, _ = request("/api/query", {"target_id": "ISTD"})
         _, detail, _ = request("/api/detail", {"item_id": zero["items"][0]["id"]})
-        _, html, _ = request(f"/reports/{detail['view_id']}.html")
-        assert [
-            r["Area"] for r in _payload(html)["items"][0]["details"]["records"]
-        ] == [0, None]
+        _, payload, _ = request(f"/api/views/{detail['view_id']}")
+        assert [r["Area"] for r in payload["items"][0]["details"]["records"]] == [
+            0,
+            None,
+        ]
         assert (
             request("/api/query", {"attention_only": True, "target_id": "ISTD"})[1][
                 "matched_count"

@@ -648,7 +648,7 @@ def test_http_closes_rejected_request_before_accepting_another(tmp_path):
         assert request("/api/analysis")[0] == 200
 
 
-def test_http_query_detail_export_and_invalid_open_preserve_source(tmp_path):
+def test_http_query_detail_and_invalid_open_preserve_source(tmp_path):
     db, matrix, _ = create_inspector_report(tmp_path)
     before = [hashlib.sha256(path.read_bytes()).hexdigest() for path in (db, matrix)]
     with workbench_client(
@@ -680,19 +680,8 @@ def test_http_query_detail_export_and_invalid_open_preserve_source(tmp_path):
         _, page, _ = request("/api/query", {"mz_max": 501})
         assert page["items"][0]["id"] == item["id"]
         _, detail, _ = request("/api/detail", {"item_id": item["id"]})
-        status, html, headers = request(f"/reports/{detail['view_id']}.html?download=1")
-        assert status == 200
-        assert "attachment" in headers["Content-Disposition"]
-        embedded = re.search(
-            rb'<script id="inspector-data" type="application/json">(.*?)</script>',
-            html,
-            re.S,
-        )
-        payload = json.loads(embedded[1])
+        _, payload, _ = request(f"/api/views/{detail['view_id']}")
         assert payload["items"][0]["samples"][0]["quantitative_value"] == 1000.0
-        assert b"__WORKBENCH_JS__" not in html
-        assert b"<script src=" not in html
-        assert request("/reports/../../pyproject.toml")[0] == 404
     assert [
         hashlib.sha256(path.read_bytes()).hexdigest() for path in (db, matrix)
     ] == before
@@ -712,29 +701,8 @@ def test_http_open_explains_unreadable_report_in_plain_language(tmp_path):
     assert body["detail"]
 
 
-def test_interactive_views_keep_original_sample_snapshots_and_export_lazily(
-    tmp_path, monkeypatch
-):
-    from xic_inspector.api import PreparedReport
-    from xic_inspector.rendering.html_builder import build_report_html
-
+def test_interactive_views_keep_original_sample_snapshots(tmp_path, monkeypatch):
     report, _ = create_review_batch(tmp_path)
-    rendered = []
-    to_html = PreparedReport.to_html
-
-    def record_render(prepared):
-        rendered.append(prepared.payload)
-        return to_html(prepared)
-
-    monkeypatch.setattr(PreparedReport, "to_html", record_render)
-
-    def record_snapshot_render(**data):
-        rendered.append(data["payload_data"])
-        return build_report_html(**data)
-
-    monkeypatch.setattr(
-        "xic_workbench.workspace.build_report_html", record_snapshot_render
-    )
     with workbench_client(
         review_workspace(config_dir=tmp_path / "config"),
         read_user_guide=read_user_guide,
@@ -744,7 +712,6 @@ def test_interactive_views_keep_original_sample_snapshots_and_export_lazily(
         for sample_id, expected_value in (("S1", 100), ("S2", 200)):
             _, page, _ = request("/api/query", {"mz_max": 250, "sample_id": sample_id})
             _, detail, _ = request("/api/detail", {"item_id": page["items"][0]["id"]})
-            assert rendered == [], "Interactive review must not render offline HTML"
             status, payload, _ = request(f"/api/views/{detail['view_id']}")
             assert status == 200
             assert payload["samples"] == [{"id": sample_id, "label": sample_id}]
@@ -761,27 +728,13 @@ def test_interactive_views_keep_original_sample_snapshots_and_export_lazily(
         report.unlink()
 
         def unexpected_prepare(*args, **kwargs):
-            raise AssertionError("View reads and exports must not reopen the source")
+            raise AssertionError("View reads must not reopen the source")
 
         monkeypatch.setattr(
             "xic_workbench.workspace.prepare_report", unexpected_prepare
         )
-        for index, (view_id, original) in enumerate(views, 1):
+        for view_id, original in views:
             assert request(f"/api/views/{view_id}")[1] == original
-            status, html, headers = request(f"/reports/{view_id}.html?download=1")
-            assert status == 200
-            assert headers["Content-Disposition"] == (
-                f'attachment; filename="xic-review-{view_id[:8]}.html"'
-            )
-            embedded = re.search(
-                rb'<script id="inspector-data" type="application/json">(.*?)</script>',
-                html,
-                re.S,
-            )
-            assert json.loads(embedded[1]) == original
-            assert len(rendered) == index
-            assert request(f"/reports/{view_id}.html?download=1")[1] == html
-            assert len(rendered) == index
 
 
 def test_workbench_module_imports_form_no_cycle():
@@ -1094,10 +1047,8 @@ def test_http_curve_reads_never_block_review_and_leave_results_readable(
         item_id = page["items"][0]["id"]
         _, detail, _ = request("/api/detail", {"item_id": item_id})
         assert detail["item"]["saved_curve_sample_ids"] == []
-        report_url = f"/reports/{detail['view_id']}.html"
         view_url = f"/api/views/{detail['view_id']}"
         original_payload = request(view_url)[1]
-        original = request(report_url)[1]
         parameters = {
             "item_id": item_id,
             "sample_ids": ["S1"],
@@ -1132,7 +1083,6 @@ def test_http_curve_reads_never_block_review_and_leave_results_readable(
         assert entered.wait(timeout=5)
         request(f"/api/jobs/{job['id']}/cancel", {})
         assert "view_id" not in wait_for(job["id"], "cancelled")
-        assert request(report_url)[1] == original
         assert request(view_url)[1] == original_payload
 
         entered.clear()
@@ -1160,7 +1110,7 @@ def test_http_curve_reads_never_block_review_and_leave_results_readable(
         result = wait_for(job["id"], "failed")
         assert result["message"] == "讀取曲線時發生錯誤。"
         assert "selected RAW is missing" in result["detail"]
-        assert request(report_url)[1] == original
+        assert request(view_url)[1] == original_payload
 
         from tests.xic_inspector_curve_bundle_fixtures import _fixture_bundle
 
@@ -1187,7 +1137,6 @@ def test_http_curve_reads_never_block_review_and_leave_results_readable(
         assert [c["sample_id"] for c in payload["items"][0]["curves"]] == [
             t.sample_id for t in bundle.transitions[0].traces
         ]
-        assert request(f"/reports/{result['view_id']}.html")[0] == 200
 
 
 def test_http_saved_curves_answer_in_the_same_request_without_raw(

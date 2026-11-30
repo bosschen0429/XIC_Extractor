@@ -740,13 +740,10 @@ function showRecorded() {
   $("inline-curves").hidden = targeted;
   if (targeted) mountReview("recorded-review", state.detail.view_id, "result");
   else if (!state.samples.size) mountReview("inline-curve-review", state.detail.view_id, "curves");
-  $("download").href = `/reports/${state.detail.view_id}.html?download=1`;
-  $("download").hidden = state.page.source_kind === "targeted_workbook";
 }
 async function showCurveView(view) {
   state.curveView = view;
   const targeted = state.page.source_kind === "targeted_workbook";
-  if (targeted) $("xic-download").href = `/reports/${view.id}.html?download=1`;
   const loadedLabel = () => $("xic-sample").selectedOptions[0]?.textContent;
   if (targeted && !$("xic-dialog").open) {
     curveStatus("診斷曲線已載入。");
@@ -757,13 +754,11 @@ async function showCurveView(view) {
     $("xic-review").hidden = true;
     $("xic-loading").hidden = false;
     $("xic-retry").hidden = true;
-    $("xic-download").hidden = true;
   }
   const mounted = await mountReview(targeted ? "xic-review" : "inline-curve-review", view.id, "curves", view.samples);
   if (!mounted || state.curveView !== view) return;
   if (!targeted) {
     state.viewSamples = new Set(view.samples);
-    $("download").href = `/reports/${view.id}.html?download=1`;
     const unusable = (view.unusable || []).length;
     curveStatus(unusable ? `${count(unusable)} 個樣本在本次擷取範圍沒有可用訊號` : "");
     return;
@@ -772,7 +767,6 @@ async function showCurveView(view) {
   $("xic-review").hidden = false;
   $("xic-loading").hidden = true;
   $("xic-retry").hidden = true;
-  $("xic-download").hidden = false;
 }
 function curveMessage(message, retry = false, kind = retry ? "error" : "working", detail = "") {
   curveStatus(message, kind, detail);
@@ -782,7 +776,6 @@ function curveMessage(message, retry = false, kind = retry ? "error" : "working"
   state.curveView = null;
   $("xic-loading").hidden = false;
   $("xic-review").hidden = true;
-  $("xic-download").hidden = true;
   $("xic-retry").hidden = !retry;
   $("xic-retry").textContent = "重試";
   delete $("xic-retry").dataset.field;

@@ -2717,25 +2717,6 @@ def test_group_position_curves_are_labelled_and_leave_saved_empty_cell_unchanged
         "S2": "Sample",
         "S3": "QC",
     }
-    exported = page.evaluate(
-        """async id=>{
-        const response=await fetch(`/reports/${id}.html`,{
-            headers:{'X-XIC-Client':'workbench'}});
-        const html=new DOMParser().parseFromString(await response.text(),'text/html');
-        return JSON.parse(html.querySelector('#inspector-data').textContent);
-    }""",
-        view_id,
-    )
-    assert exported["items"] == captured["items"]
-    assert exported["samples"] == captured["samples"]
-    offline = page.context.new_page()
-    offline.goto(page.url.split("#")[0].rstrip("/") + f"/reports/{view_id}.html")
-    offline.locator('[data-sample-row="S1"]').get_by_role("button", name="查看").click()
-    expect(offline.locator('[data-inspector-id="inspection-title"]')).to_have_text("S1")
-    expect(
-        offline.locator('[data-inspector-id="svg-raw"] polyline[data-sample-id="S1"]')
-    ).to_have_count(1)
-    offline.close()
     with page.expect_request("**/api/curves") as reread:
         page.locator("#padding").fill("0.25")
         page.locator("#padding").blur()
@@ -2840,8 +2821,12 @@ def test_curve_history_restores_snapshot_after_pending_load(
     expect(page.locator("#status")).to_contain_text(
         "診斷曲線已載入", timeout=BACKGROUND_JOB_TIMEOUT_MS
     )
-    view_id = page.locator("#xic-download").get_attribute("href").split("/")[-1]
-    view_id = view_id.split(".")[0]
+    job_id = curve_posts[0].response().json()["id"]
+    view_id = page.evaluate(
+        "id=>fetch(`/api/jobs/${id}`,{headers:{'X-XIC-Client':'workbench'}})"
+        ".then(response=>response.json()).then(job=>job.view_id)",
+        job_id,
+    )
     view_url = f"**/api/views/{view_id}"
     delayed_payload = []
 
@@ -4195,76 +4180,6 @@ def test_delayed_review_payload_cannot_replace_newer_sample_selection(
     expect(saved).to_have_attribute("data-view-id", current_view)
     expect(rows).to_have_count(1)
     expect(rows.first).to_contain_text("S1")
-
-
-def test_downloaded_curve_report_keeps_snapshot_and_interacts_without_network(
-    workbench, review_page, tmp_path, monkeypatch
-):
-    from tests.xic_inspector_targeted_workbook_fixtures import (
-        install_targeted_raws,
-        write_rare_detection_workbook,
-    )
-
-    page = workbench
-    raw_dir = tmp_path / "offline-raw"
-    install_targeted_raws(monkeypatch, raw_dir, {"S3": 1000, "S4": 300})
-    workbook = write_rare_detection_workbook(tmp_path / "offline-saved.xlsx")
-    original = workbook.read_bytes()
-    _open_results(page)
-    page.locator("#source").fill(str(workbook))
-    page.locator("#open-form button[type=submit]").click()
-    page.locator("#targeted-overview td button", has_text="Analyte").click()
-    _configure_curve_sources(page, raw_dir, tmp_path)
-    page.locator("#recorded-review").get_by_role(
-        "button", name="看 S3 的 Analyte XIC", exact=True
-    ).click()
-    mounted = _wait_for_curve_report(page)
-    expect(mounted.locator(".tx-chart-title")).to_have_text(["Analyte", "ISTD"])
-    expect(mounted.locator(".tx-chart-meta").first).to_contain_text("面積 5.55e+1")
-    with page.expect_download() as pending:
-        page.locator("#xic-download").click()
-    downloaded = tmp_path / "downloaded-s3.html"
-    pending.value.save_as(downloaded)
-    page.locator("#xic-next").click()
-    _wait_for_curve_report(page)
-    expect(mounted.locator(".tx-sample-name")).to_have_text("S4")
-    expect(mounted.locator(".tx-chart-meta").first).to_contain_text("面積 ND")
-
-    offline = review_page
-    network_requests = []
-    offline.on(
-        "request",
-        lambda request: (
-            network_requests.append(request.url)
-            if request.url.startswith(("http://", "https://"))
-            else None
-        ),
-    )
-    offline.context.route(re.compile(r"^https?://"), lambda route: route.abort())
-    offline.context.set_offline(True)
-    offline.goto(downloaded.as_uri())
-    report = offline.locator("#inspector-root")
-    expect(report.locator(".tx-sample-name")).to_have_text("S3")
-    expect(report.get_by_label("樣本", exact=True)).to_have_value("S3")
-    expect(report.locator(".tx-chart-title")).to_have_text(["Analyte", "ISTD"])
-    expect(report.locator(".tx-chart-meta").nth(0)).to_contain_text(
-        "保存 RT — · 面積 5.55e+1"
-    )
-    expect(report.locator(".tx-chart-meta").nth(1)).to_contain_text(
-        "保存 RT — · 面積 1.00e+3"
-    )
-    lines = report.locator('.tx-chart polyline[data-kind="smoothed"]')
-    expect(lines).to_have_count(2)
-    initial_points = lines.first.get_attribute("points")
-    report.get_by_label("顯示 RT 起點", exact=True).fill("8.95")
-    report.get_by_label("顯示 RT 終點", exact=True).fill("9.05")
-    report.get_by_role("button", name="套用範圍", exact=True).click()
-    assert lines.first.get_attribute("points") != initial_points
-    report.get_by_role("button", name="完整 RT", exact=True).click()
-    expect(report.get_by_label("顯示 RT 起點", exact=True)).to_have_value("0")
-    expect(report.get_by_label("顯示 RT 終點", exact=True)).to_have_value("12")
-    assert not network_requests
-    assert workbook.read_bytes() == original
 
 
 @pytest.fixture
