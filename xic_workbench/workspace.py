@@ -50,6 +50,7 @@ from xic_inspector.api import (
     read_evidence_summary,
     resolve_source,
 )
+from xic_inspector.rendering.group_colors import group_colors
 from xic_inspector.rendering.html_builder import (
     build_report_html,
     write_report_atomically,
@@ -232,7 +233,7 @@ class ReviewWorkspace:
                 )
 
             try:
-                page = prepare_report(path, first_page)
+                page = self._with_sample_groups(path, prepare_report(path, first_page))
             except InspectorError as exc:
                 cause = exc.__cause__
                 if not isinstance(cause, ExplanationError):
@@ -318,8 +319,11 @@ class ReviewWorkspace:
                     }
                 },
             )
-            page = prepare_report(
-                self._report, request, expected_source=self._page.source
+            page = self._with_sample_groups(
+                self._report,
+                prepare_report(
+                    self._report, request, expected_source=self._page.source
+                ),
             )
             if (
                 "overview" not in page.payload["summary"]
@@ -335,6 +339,38 @@ class ReviewWorkspace:
             self._detail, self._curves = None, None
             return self._page_response()
 
+    def _with_sample_groups(self, report: Path, page: PreparedReport) -> PreparedReport:
+        """Group an Untargeted result's samples by its RAW folder's sample information.
+
+        Targeted results keep the Group each row recorded, since the workbook
+        does not record its RAW folder.
+        """
+        if not isinstance(page.source, EvidenceLocator):
+            return page
+        from xic_workbench.review_curves import run_metadata
+        from xic_workbench.samples import folder_sample_groups
+
+        folder = run_metadata(report).get("raw_dir")
+        groups = (
+            folder_sample_groups(self.analysis.config_dir, Path(folder))
+            if folder
+            else {}
+        )
+        if not groups:
+            return page
+        summary = page.payload["summary"]["samples"]
+        for sample in summary:
+            stem = sample.get("sample_stem", sample["sample_key"]).casefold()
+            if stem in groups:
+                sample["group"] = groups[stem]
+        colors = group_colors(s["group"] for s in summary if "group" in s)
+        by_key = {s["sample_key"]: s for s in summary}
+        for sample in page.payload["samples"]:
+            if "group" in by_key.get(sample["id"], {}):
+                group = by_key[sample["id"]]["group"]
+                sample.update(group=group, group_color=colors[group])
+        return page
+
     def _removals(self) -> dict[str, Removal]:
         if self._curation is not None:
             return self._curation.removed
@@ -343,6 +379,9 @@ class ReviewWorkspace:
     def _page_response(self) -> dict[str, Any]:
         assert self._page is not None and self._report is not None
         page = self._page
+        colors = group_colors(
+            row["group"] for row in page.payload["summary"]["samples"] if "group" in row
+        )
         response = {
             "source": str(self._report),
             "curation": {
@@ -366,7 +405,11 @@ class ReviewWorkspace:
                 {
                     "id": row["sample_key"],
                     "label": row.get("sample_stem", row["sample_key"]),
-                    **({"group": row["group"]} if "group" in row else {}),
+                    **(
+                        {"group": row["group"], "group_color": colors[row["group"]]}
+                        if "group" in row
+                        else {}
+                    ),
                 }
                 for row in page.payload["summary"]["samples"]
             ],
@@ -584,7 +627,6 @@ class ReviewWorkspace:
         description = request["description"]
         try:
             unusable: list[str] = []
-            sample_groups: dict[str, str] = {}
             if description["target_id"]:
                 from xic_extractor.acquisition.review_xics import (
                     acquire_review_xics,
@@ -633,7 +675,6 @@ class ReviewWorkspace:
                     RunSettings,
                     review_curve_bundle,
                 )
-                from xic_workbench.samples import review_sample_groups
 
                 curves = request["curves"]
                 settings = RunSettings(request["report"], curves.processing_attempt_id)
@@ -663,23 +704,10 @@ class ReviewWorkspace:
                     }
                 ]
                 prepared.payload["samples"] = request["sample_catalog"]
-                folder = request["raw_dir"] or settings.raw_dir
-                if folder is not None:
-                    sample_groups = review_sample_groups(
-                        self.analysis.config_dir,
-                        folder,
-                        [
-                            {
-                                "sample_key": location.sample_key,
-                                "sample_stem": location.sample_stem,
-                            }
-                            for location in curves.locations
-                        ],
-                    )
             with self._lock:
                 if cancel.is_set():
                     raise ReviewAcquisitionCancelled("已取消曲線載入。")
-                self._store_view(job_id, prepared, sample_groups=sample_groups)
+                self._store_view(job_id, prepared)
                 update(
                     status="succeeded",
                     phase="完成",
@@ -722,17 +750,9 @@ class ReviewWorkspace:
                 self._job.update(status="cancelling", message="正在停止讀取…")
             return dict(self._job)
 
-    def _store_view(
-        self,
-        view_id: str,
-        prepared: PreparedReport,
-        *,
-        sample_groups: dict[str, str] | None = None,
-    ) -> None:
+    def _store_view(self, view_id: str, prepared: PreparedReport) -> None:
         path = self._folder / f"{view_id}.view.json"
         snapshot = prepared.render_data()
-        if sample_groups:
-            snapshot["sample_groups"] = sample_groups
         try:
             with path.open("w", encoding="utf-8") as stream:
                 json.dump(snapshot, stream, ensure_ascii=False, allow_nan=False)
@@ -748,13 +768,9 @@ class ReviewWorkspace:
             raise FileNotFoundError("檢閱頁已不存在，請重新開啟選取項目。") from None
 
     def view_payload(self, view_id: str) -> dict[str, Any]:
-        """Read captured owner facts with the interactive view's display groups."""
+        """Read the captured owner facts of one interactive view."""
         with self._lock, self._view_path(view_id).open(encoding="utf-8") as stream:
-            snapshot = json.load(stream)
-            payload = snapshot["payload_data"]
-            if "sample_groups" in snapshot:
-                payload["sample_groups"] = snapshot["sample_groups"]
-            return payload
+            return json.load(stream)["payload_data"]
 
     def report_path(self, view_id: str) -> Path:
         """Package an immutable view as offline HTML only when requested."""

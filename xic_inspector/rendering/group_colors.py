@@ -3,35 +3,30 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from hashlib import sha256
 
 from xic_extractor.sample_groups import sample_group_key
 
 PALETTE_SIZE = 8
+_DISTINCT_SLOTS = (1, 4, 3, 2, 8, 7, 5, 6)
+"""Palette slots in the order that keeps the first groups of a batch furthest
+apart: blue, orange, purple, green, red, teal, rose, slate."""
 _NEUTRAL = {"": "var(--group-other)", "qc": "var(--group-qc)"}
 
 
 def group_colors(groups: Iterable[str]) -> dict[str, str]:
-    """Colour each group of one batch by its name.
+    """Colour each group of one batch by its place among the batch's groups.
 
-    A group starts at the slot its name hashes to and takes the next free slot
-    when another group of the batch already holds it, so the same group set
-    colours the same way on every screen whatever the input order.
+    Groups take palette slots in name order, so the same group set colours the
+    same way on every screen whatever the input order, and the first groups of
+    a batch never share a hue family.
     """
     displays = list(dict.fromkeys(" ".join(group.split()) for group in groups))
-    slots: dict[str, int] = {}
-    for key in sorted({sample_group_key(group) for group in displays} - set(_NEUTRAL)):
-        start = sha256(key.encode("utf-8")).digest()[0] % PALETTE_SIZE
-        slots[key] = next(
-            (
-                slot
-                for step in range(PALETTE_SIZE)
-                if (slot := (start + step) % PALETTE_SIZE) not in slots.values()
-            ),
-            start,
-        )
+    keys = sorted({sample_group_key(group) for group in displays} - set(_NEUTRAL))
+    slots = {
+        key: _DISTINCT_SLOTS[index % PALETTE_SIZE] for index, key in enumerate(keys)
+    }
     colors = {}
     for group in displays:
         key = sample_group_key(group)
-        colors[group] = _NEUTRAL.get(key) or f"var(--curve-{slots[key] + 1})"
+        colors[group] = _NEUTRAL.get(key) or f"var(--curve-{slots[key]})"
     return colors

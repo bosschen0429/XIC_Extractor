@@ -2560,6 +2560,46 @@ def test_saved_curves_show_without_raw_and_unsaved_items_wait_for_a_request(
     assert len(curve_requests) == 1
 
 
+def test_untargeted_curves_take_the_colour_of_their_sample_info_group(
+    workbench, config_dir, tmp_path, monkeypatch
+):
+    from tests.explanation_review_fixtures import (
+        _group_with_missing_apex_review,
+        _install_distinct_curve_raws,
+    )
+    from xic_inspector.rendering.group_colors import group_colors
+    from xic_workbench.samples import save_batch_samples
+
+    report, _ = _group_with_missing_apex_review(tmp_path)
+    (report.parent / "alignment_run_metadata.json").write_text(
+        json.dumps({"raw_dir": str(tmp_path)}), encoding="utf-8"
+    )
+    groups = {"S1": "Tumor", "S2": "Normal", "S3": "Tumor"}
+    save_batch_samples(
+        config_dir,
+        tmp_path,
+        [
+            asdict(SampleMetadata(sid, sid, sample_role="sample", group=group))
+            for sid, group in groups.items()
+        ],
+    )
+    _install_distinct_curve_raws(monkeypatch, [])
+    page = workbench
+    _open_results(page)
+    page.locator("#source").fill(str(report))
+    page.locator("#open-form button[type=submit]").click()
+    page.get_by_role("button", name="瀏覽矩陣 feature").click()
+    _configure_curve_sources(page, tmp_path, tmp_path)
+    review = _wait_for_curve_report(page, inline=True)
+    review.get_by_role("button", name="讀其餘 3 個 RAW", exact=True).click()
+    colors = group_colors(groups.values())
+    for sample in ("S1", "S2"):
+        expect(
+            review.locator(f'polyline[data-sample-id="{sample}"]')
+        ).to_have_attribute("stroke", colors[groups[sample]])
+    expect(review.get_by_role("checkbox", name="顯示 Tumor 整組")).to_be_visible()
+
+
 def test_group_position_curves_are_labelled_and_leave_saved_empty_cell_unchanged(
     workbench, config_dir, tmp_path, monkeypatch
 ):
@@ -2579,13 +2619,16 @@ def test_group_position_curves_are_labelled_and_leave_saved_empty_cell_unchanged
         config_dir,
         tmp_path,
         [
-            asdict(SampleMetadata(sid, sid, sample_role=role, group="Stored"))
+            asdict(SampleMetadata(sid, sid, sample_role=role))
             for sid, role in (
                 ("S1", "sample"),
                 ("S2", "sample"),
                 ("S3", "qc"),
             )
         ],
+    )
+    (report.parent / "alignment_run_metadata.json").write_text(
+        json.dumps({"raw_dir": str(tmp_path)}), encoding="utf-8"
     )
     originals = [path.read_bytes() for path in (report, matrix)]
     opened = []
@@ -2619,6 +2662,9 @@ def test_group_position_curves_are_labelled_and_leave_saved_empty_cell_unchanged
     expect(review.locator('polyline[data-sample-id="S2"]')).to_have_attribute(
         "stroke-dasharray", "6 4"
     )
+    assert review.locator('polyline[data-sample-id="S1"]').get_attribute(
+        "stroke"
+    ) != review.locator('polyline[data-sample-id="S2"]').get_attribute("stroke")
     expect(review.locator('polyline[data-sample-id="S3"]')).to_have_attribute(
         "stroke-dasharray", ""
     )
@@ -2662,7 +2708,11 @@ def test_group_position_curves_are_labelled_and_leave_saved_empty_cell_unchanged
         ".then(response=>response.json())",
         view_id,
     )
-    assert captured["sample_groups"] == {"S1": "Sample", "S2": "Sample", "S3": "QC"}
+    assert {sample["id"]: sample["group"] for sample in captured["samples"]} == {
+        "S1": "Sample",
+        "S2": "Sample",
+        "S3": "QC",
+    }
     exported = page.evaluate(
         """async id=>{
         const response=await fetch(`/reports/${id}.html`,{
@@ -2672,7 +2722,6 @@ def test_group_position_curves_are_labelled_and_leave_saved_empty_cell_unchanged
     }""",
         view_id,
     )
-    assert "sample_groups" not in exported
     assert exported["items"] == captured["items"]
     assert exported["samples"] == captured["samples"]
     offline = page.context.new_page()
@@ -4543,7 +4592,7 @@ def test_sample_role_applies_to_the_selection_with_one_click(
     pending = []
     page.route("**/api/samples/save", lambda route: pending.append(route))
     _sample_action(page, "QC").click()
-    expect(_sample_row(page, "Tumor_A").locator("td").last).to_have_text("QC")
+    expect(_sample_row(page, "Tumor_A").locator("td").nth(2)).to_have_text("QC")
     expect(_sample_row(page, "Tumor_A")).not_to_have_class(re.compile("selected"))
     expect(_sample_action(page, "QC")).to_be_disabled()
     assert len(pending) == 1
@@ -4602,7 +4651,7 @@ def test_sample_editor_selects_by_drag_search_and_shift_and_marks_other_rows(
     expect(page.locator("#sample-selection")).to_have_text("選取的 2 個 設為")
     with page.expect_response(lambda r: r.url.endswith("/api/samples/save")):
         _sample_action(page, "STD").click()
-    expect(page.locator("#sample-rows tr[data-stem] td:last-child")).to_have_text(
+    expect(page.locator("#sample-rows tr[data-stem] td:nth-child(3)")).to_have_text(
         ["STD", "STD"]
     )
     page.locator("#sample-filter").fill("")
@@ -4617,7 +4666,7 @@ def test_sample_editor_selects_by_drag_search_and_shift_and_marks_other_rows(
     expect(page.locator("#sample-selection")).to_have_text("選取的 2 個 設為")
     with page.expect_response(lambda r: r.url.endswith("/api/samples/save")):
         page.keyboard.press("4")
-    expect(_sample_row(page, "Tumor_2").locator("td").last).to_have_text("Blank")
+    expect(_sample_row(page, "Tumor_2").locator("td").nth(2)).to_have_text("Blank")
 
     _sample_row(page, "Tumor_2").click()
     _sample_row(page, "Tumor_3").click(modifiers=["Shift"])
@@ -4776,7 +4825,7 @@ def test_an_open_sample_editor_follows_another_tabs_job(
         expect(_sample_action(page, "排除")).to_be_disabled()
         fake_runs.release.set()
         expect(role).to_be_enabled()
-        expect(_sample_row(page, "Tumor_A").locator("td").last).to_have_text("Sample")
+        expect(_sample_row(page, "Tumor_A").locator("td").nth(2)).to_have_text("Sample")
     finally:
         fake_runs.release.set()
         other.close()
@@ -4823,14 +4872,14 @@ def test_sample_edits_save_in_order_and_persist_the_latest_role(
             "Tumor_A": "blank",
             "Normal_A": "sample",
         }
-        expect(row.locator("td").last).to_have_text("Blank")
+        expect(row.locator("td").nth(2)).to_have_text("Blank")
     finally:
         for route in pending:
             route.continue_()
         page.unroute("**/api/samples/save")
 
 
-def test_both_flows_share_roles_and_exclusions_without_statistical_groups(
+def test_both_flows_share_roles_and_exclusions(
     workbench, fake_runs, config_dir, tmp_path, monkeypatch
 ):
     page = workbench
@@ -4844,15 +4893,8 @@ def test_both_flows_share_roles_and_exclusions_without_statistical_groups(
     )
     _wait_for_analysis_status(page, "已完成")
     checklist = page.locator("#target-checklist")
-    expect(checklist).not_to_contain_text("組別")
-    expect(page.locator('[data-part="group-cards"]')).to_have_count(0)
-    expect(
-        page.locator('[data-part="samples-table"], [data-part="samples-carry"]')
-    ).to_have_count(0)
     page.locator("#t-samples-edit").click()
     editor = page.locator("#sample-editor")
-    expect(editor.locator("thead th")).to_have_text(["RAW 檔名", "樣品名稱", "角色"])
-    expect(editor.locator("#sample-rows select, #sample-rows input")).to_have_count(0)
     _sample_row(page, "NormalBC1_DNA").click()
     with page.expect_response(lambda r: r.url.endswith("/api/samples/save")):
         _sample_action(page, "Blank").click()
@@ -4875,7 +4917,6 @@ def test_both_flows_share_roles_and_exclusions_without_statistical_groups(
         "Sample 1 · QC 1 · Blank 1 · 排除 1"
     )
     expect(checklist).to_contain_text("排除的樣本1 個：TumorBC2_DNA")
-    expect(checklist).not_to_contain_text("未標組別的研究樣本")
     saved = {
         row.raw_stem: row
         for row in load_sample_metadata(sample_annotations_path(config_dir, batch))
@@ -4895,7 +4936,9 @@ def test_both_flows_share_roles_and_exclusions_without_statistical_groups(
     _wait_for_analysis_status(page, "已完成")
     page.locator("#samples-edit").click()
     expect(_sample_row(page, "TumorBC2_DNA")).to_have_class(re.compile("excluded"))
-    expect(_sample_row(page, "NormalBC1_DNA").locator("td").last).to_have_text("Blank")
+    expect(_sample_row(page, "NormalBC1_DNA").locator("td").nth(2)).to_have_text(
+        "Blank"
+    )
     page.keyboard.press("Escape")
     expect(page.locator("#untargeted-checklist")).to_contain_text(
         "排除的樣本1 個：TumorBC2_DNA"
@@ -4949,11 +4992,9 @@ def _grouped_workbook(path: Path, groups: dict[str, str]) -> Path:
     return path
 
 
-def test_legacy_groups_stay_in_inspector_but_not_analysis_setup(
-    workbench, config_dir, tmp_path, monkeypatch
+def test_groups_set_in_sample_info_reach_the_run_and_colour_review(
+    workbench, fake_runs, config_dir, tmp_path, monkeypatch
 ):
-    from xic_workbench.samples import save_batch_samples
-
     page = workbench
     install_fake_raw_headers(monkeypatch)
     groups = {
@@ -4963,33 +5004,47 @@ def test_legacy_groups_stay_in_inspector_but_not_analysis_setup(
     }
     batch = tmp_path / "raw"
     _placeholder_batch(batch, tuple(groups))
-    save_batch_samples(
-        config_dir,
-        batch,
-        [
-            asdict(SampleMetadata(stem, stem, sample_role="sample", group=group))
-            for stem, group in groups.items()
-        ],
-    )
     _relist_samples(page)
     expect(page.locator("#t-role-summary")).to_have_text(
         "Sample 3", timeout=BACKGROUND_JOB_TIMEOUT_MS
     )
     _wait_for_analysis_status(page, "已完成")
-
-    def colour(locator):
-        return locator.evaluate("node => getComputedStyle(node).backgroundColor")
-
-    expect(page.locator("#t-role-summary .group-chip")).to_have_count(0)
+    expect(page.locator("#t-group-summary")).to_be_hidden()
     page.locator("#t-samples-edit").click()
-    expect(
-        page.locator('#sample-editor input[list="sample-group-options"]')
-    ).to_have_count(0)
+    for name in ("Tumor", "Normal"):
+        page.locator("#sample-filter").fill(name)
+        page.locator("#sample-group").fill(name)
+        with page.expect_response(lambda r: r.url.endswith("/api/samples/save")):
+            page.locator("#sample-group").press("Enter")
+    expect(_sample_row(page, "NormalBC101_DNA").locator("td").last).to_have_text(
+        "Normal"
+    )
     page.keyboard.press("Escape")
+    chips = page.locator("#t-group-summary .group-chip")
+    expect(chips).to_have_text(["Normal 1", "Tumor 2"])
     assert {
         row.raw_stem: row.group
         for row in load_sample_metadata(sample_annotations_path(config_dir, batch))
     } == groups
+    _view(page, "untargeted")
+    expect(page.locator("#group-summary .group-chip")).to_have_text(
+        ["Normal 1", "Tumor 2"]
+    )
+    _view(page, "targeted")
+    _start(page, "targeted")
+    expect(page.locator("#analysis-job-message")).to_contain_text(
+        "Browser fake progress"
+    )
+    assert {
+        row.raw_stem: row.group
+        for row in load_sample_metadata(fake_runs.sample_annotations[-1])
+    } == groups
+    fake_runs.release.set()
+    _wait_for_analysis_status(page, "已完成")
+
+    def colour(locator):
+        return locator.evaluate("node => getComputedStyle(node).backgroundColor")
+
     workbook = _grouped_workbook(tmp_path / "saved.xlsx", groups)
     _open_results(page)
     page.locator("#source").fill(str(workbook))

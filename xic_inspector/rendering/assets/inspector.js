@@ -473,7 +473,8 @@
   const tickNum=v=>v===0?'0':Math.abs(v)>=1e6?v.toExponential(1):Math.abs(v)>=100?Math.round(v).toLocaleString('en-US'):num(v);
   const num=v=>finite(v)?v.toLocaleString('en-US',{maximumFractionDigits:3}):'未提供';
   const sample=id=>sampleById.get(id), sampleName=id=>sample(id)?.label||id||'未記錄樣本名稱';
-  const color=id=>(mode==='offline'&&sample(id)?.group_color)||colors[(sampleColors.get(id)??0)%colors.length];
+  const roleGroups=new Set(['sample','qc','std','blank','other']), byGroup=catalog.some(s=>s.group&&!roleGroups.has(s.group.trim().toLowerCase()));
+  const color=id=>(byGroup&&sample(id)?.group_color)||colors[(sampleColors.get(id)??0)%colors.length];
   const itemRows=item=>Array.isArray(item.samples)?item.samples:[];
   const witnesses=item=>Array.isArray(item.witnesses)?item.witnesses:(Array.isArray(item.candidates)?item.candidates:[]);
   const candidateId=w=>w?.candidate_id||w?.id||'', witnessSample=w=>w?.sample_key||w?.sample_id||'';
@@ -773,7 +774,7 @@
     const pointed=new Set(hasTrajectory(item)?trajectoryPoints(item).filter(p=>p.feature_id===item.same_mz.row).map(p=>p.sample_key):[]);
     const rows=catalog.filter(s=>!scope||scope.has(s.id)).map(s=>{
       const curves=bySample.get(s.id)||[], first=curves[0];
-      return {id:s.id,name:sampleName(s.id),order:injectionOrders[sampleName(s.id)]??trajectoryPoints(item).find(p=>p.sample_key===s.id)?.injection_order,group:s.group||data.sample_groups?.[s.id]||'樣本',curves,result:results.get(s.id)||{},
+      return {id:s.id,name:sampleName(s.id),order:injectionOrders[sampleName(s.id)]??trajectoryPoints(item).find(p=>p.sample_key===s.id)?.injection_order,group:s.group||'樣本',curves,result:results.get(s.id)||{},
         dash:first?dash(first,curveOrigin(item,s.id)):'',available:curves.length>0,plotted:curves.length>0||pointed.has(s.id),requestable:!curves.length&&requestableSamples.has(s.id)};
     }).filter(row=>row.available||row.requestable||results.has(row.id));
     for(const row of rows){

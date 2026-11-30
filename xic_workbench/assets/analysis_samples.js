@@ -146,6 +146,18 @@ export function renderRoleSummary(page) {
   $(sampleId(page, "role-summary")).textContent = set.rows.length
     ? roleSummary(page, set.rows)
     : "尚未讀取樣本";
+  const groups = set.rows.length ? set.overview?.groups || [] : [];
+  const line = $(sampleId(page, "group-summary"));
+  line.replaceChildren(
+    ...groups.map(({ group, count, color }) => {
+      const chip = el("span", `${group} ${count}`, "group-chip");
+      const swatch = el("span", undefined, "group-swatch");
+      swatch.style.background = color;
+      chip.prepend(swatch);
+      return chip;
+    }),
+  );
+  line.hidden = !groups.length;
   renderSequenceLine(page);
 }
 
@@ -219,6 +231,7 @@ function renderSelection() {
     : "先框選或搜尋";
   for (const node of $("sample-actions").querySelectorAll("button"))
     node.disabled = disabled;
+  $("sample-apply-group").disabled = disabled;
   $("sample-exclude").textContent =
     rows.length && rows.every((row) => row.excluded) ? "取消排除" : "排除";
   for (const tr of $("sample-rows").querySelectorAll("tr[data-stem]"))
@@ -239,14 +252,20 @@ function renderSamples() {
         el("td", row.raw_stem, "mono"),
         el("td", row.sample_name || row.raw_stem),
         el("td", roleLabels[row.sample_role] || row.sample_role),
+        el("td", row.group || ""),
       );
       return tr;
     }),
   );
+  $("sample-group-options").replaceChildren(
+    ...[...new Set(set.rows.map((row) => row.group).filter(Boolean))].map(
+      (group) => Object.assign(el("option"), { value: group }),
+    ),
+  );
   if (!set.rows.length) {
     const tr = el("tr", undefined, "sample-empty");
     const td = el("td", "選好 RAW 資料夾後列出樣本。");
-    td.colSpan = 3;
+    td.colSpan = 4;
     tr.append(td);
     $("sample-rows").append(tr);
   }
@@ -314,6 +333,13 @@ export function bindSamples() {
     node.onclick = () => apply({ sample_role: role });
     $("sample-actions").append(node);
   }
+  $("sample-apply-group").onclick = () =>
+    apply({ group: $("sample-group").value.trim() });
+  $("sample-group").addEventListener("keydown", (event) => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    $("sample-apply-group").click();
+  });
   const exclude = el("button", "排除");
   exclude.type = "button";
   exclude.id = "sample-exclude";

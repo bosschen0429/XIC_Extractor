@@ -260,6 +260,7 @@
     <div>
       <h2>樣本角色</h2>
       <p class="subtle" data-part="role-summary">尚未讀取樣本</p>
+      <p class="subtle group-summary" data-part="group-summary" hidden></p>
     </div>
     <div class="button-row step-action">
       <button type="button" data-part="samples-edit" class="ghost" data-analysis-idle>
@@ -362,7 +363,16 @@
       />
       <span class="toolbar-group" id="sample-actions"
         ><span id="sample-selection" class="subtle">先框選或搜尋</span></span
+      ><span class="toolbar-group"
+        ><input
+          id="sample-group"
+          list="sample-group-options"
+          placeholder="組別"
+          aria-label="組別" /><button id="sample-apply-group" type="button">
+          套用組別
+        </button></span
       >
+      <datalist id="sample-group-options"></datalist>
     </div>
     <div class="table-scroll editor-table" id="sample-table" tabindex="-1">
       <table>
@@ -371,6 +381,7 @@
             <th>RAW 檔名</th>
             <th>樣品名稱</th>
             <th>角色</th>
+            <th>組別</th>
           </tr>
         </thead>
         <tbody id="sample-rows"></tbody>

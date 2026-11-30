@@ -173,7 +173,7 @@ export function createSampleMetadata({ request, inputs, jobBusy = () => false })
             overview: owned(saved.overview),
             source: "confirmed",
           });
-          publish(mirror(read));
+          publish(mirror(read, true));
         },
       );
     },

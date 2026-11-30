@@ -731,7 +731,7 @@ def test_workspace_role_query_roundtrips_and_all_restores_legacy_targets(
     assert role_workbook.read_bytes() == before
 
 
-def test_group_colors_follow_names_not_order_or_case() -> None:
+def test_group_colors_follow_the_group_set_not_order_or_case() -> None:
     from xic_inspector.rendering.group_colors import PALETTE_SIZE, group_colors
 
     names = [f"Group {index}" for index in range(PALETTE_SIZE)]
@@ -740,9 +740,11 @@ def test_group_colors_follow_names_not_order_or_case() -> None:
 
     assert forward == backward
     assert len(set(forward.values())) == PALETTE_SIZE
-    alone = {name: group_colors([name])[name] for name in ("Tumor", "Normal")}
-    assert alone["Tumor"] != alone["Normal"]
-    assert group_colors(["Normal", "Tumor"]) == alone
+    assert group_colors(["Tumor", "Normal", "Benign"]) == {
+        "Tumor": "var(--curve-3)",
+        "Normal": "var(--curve-4)",
+        "Benign": "var(--curve-1)",
+    }
     assert (
         group_colors(["Tumor", "TUMOR "])["TUMOR"] == group_colors(["Tumor"])["Tumor"]
     )

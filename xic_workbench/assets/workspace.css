@@ -1682,3 +1682,19 @@ kbd {
   cursor: progress;
   opacity: 0.6;
 }
+
+.group-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.group-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.group-swatch {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
