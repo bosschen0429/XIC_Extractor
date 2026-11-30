@@ -297,7 +297,6 @@ def test_pipeline_publishes_projected_children_and_cleans_up(
     from tests.untargeted_cid_nl_bounded_runtime_fixtures import _plan
     from tests.untargeted_partition_fixtures import (
         ALL_ROW_OUTPUTS,
-        children_of,
         project_composed_child,
     )
     from xic_extractor.alignment.result.application_result import (
@@ -378,7 +377,6 @@ def test_pipeline_publishes_projected_children_and_cleans_up(
         write_alignment_explanation(
             reference,
             completed=expected,
-            children=children_of(expected.application_result),
             **explanation_discovery_facts(expected),
             peaks_by_sample=candidates,
             matrix_path=matrix_path,
@@ -428,10 +426,10 @@ def test_pipeline_publishes_projected_children_and_cleans_up(
             consume = kwargs.get("consume_child")
             consumed = 0
 
-            def consume_then_fail(child, first_group):
+            def consume_then_fail(child, feature_ids):
                 nonlocal consumed
                 if consume is not None:
-                    consume(child, first_group)
+                    consume(child, feature_ids)
                 consumed += 1
                 if consumed == len(value.child_outputs):
                     raise OSError("projection failed")

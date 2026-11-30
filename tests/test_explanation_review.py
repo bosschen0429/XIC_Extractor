@@ -50,7 +50,6 @@ def test_summary_from_an_older_format_is_rejected_without_conversion(
     source = write_alignment_explanation(
         tmp_path / "old.sqlite",
         completed=completed,
-        children=children_of(completed.application_result),
         **explanation_discovery_facts(completed),
         peaks_by_sample=candidates,
         matrix_path=matrix,
@@ -80,7 +79,6 @@ def test_explanation_from_an_older_alignment_is_rejected_on_open(
     source = write_alignment_explanation(
         tmp_path / "old.sqlite",
         completed=completed,
-        children=children_of(completed.application_result),
         **explanation_discovery_facts(completed),
         peaks_by_sample=candidates,
         matrix_path=matrix,
@@ -194,7 +192,6 @@ def test_default_review_keeps_values_and_query_without_curves(
     report = write_alignment_explanation(
         tmp_path / "review.sqlite",
         completed=completed,
-        children=children_of(completed.application_result),
         **explanation_discovery_facts(completed),
         peaks_by_sample=candidates,
         matrix_path=matrix,

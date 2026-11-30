@@ -719,6 +719,99 @@ def test_atomic_publication_preserves_ms1_peak_and_no_peak(
     }
 
 
+def test_single_batch_publication_binds_matrix_and_archive_to_review(
+    tmp_path, monkeypatch
+):
+    """Separate subjects yield two Matrix rows, one archive, and one candidate
+    that was admitted by Discovery but has no signal in Alignment.
+    """
+    from xic_extractor.alignment_explanation.reader import (
+        read_alignment_explanation,
+        read_review_evidence,
+    )
+
+    stems = ("S1", "S2")
+    paths = raw_paths(tmp_path, stems)
+    sources = {
+        495.0: (7.8, stems),
+        497.0: (7.9, ("S1",)),
+        499.0: (8.0, ("S1",)),
+        500.0: (8.2, stems),
+    }
+    raws, peaks, candidate_ids = {}, {}, {}
+    for scale, sample in enumerate(stems, start=1):
+        channels = {}
+        sample_peaks = []
+        for mz, (rt, members) in sources.items():
+            if sample not in members:
+                continue
+            raw = _FakeRaw((rt,), scan_precursor_mz=mz, neutral_loss_das=(116.0474,))
+            raw.intensity *= scale
+            (candidate,) = discover(raw, paths[sample])
+            sample_peaks.append(candidate)
+            candidate_ids[mz, sample] = candidate.peak_id
+            if mz == 499.0:
+                assert candidate.admitted
+                raw.intensity[:] = 0
+            channels[mz] = raw
+        primary = channels[500.0]
+        primary.additional_ms1_ions = {
+            mz: raw.intensity for mz, raw in channels.items() if raw is not primary
+        }
+        primary.scans = tuple(scan for raw in channels.values() for scan in raw.scans)
+        raws[sample] = primary
+        peaks[sample] = tuple(sample_peaks)
+
+    output = publish_alignment(
+        tmp_path,
+        monkeypatch,
+        paths=paths,
+        raws=raws,
+        peaks=peaks,
+        alignment_config=AlignmentConfig(backfill_enabled=False),
+        execution_changes={"max_partition_jobs": len(stems)},
+    )
+    matrix = published_matrix(output)
+    cells = published_cells(output)
+    report = output / "alignment_explanation.sqlite"
+    groups = read_review_evidence(report).groups
+
+    assert tsv_header(output / "alignment_matrix.tsv") == ["Mz", "RT", *stems]
+    assert list(matrix) == ["F000001", "F000003"]
+    assert list(groups) == ["F000001", "F000002", "F000003"]
+    assert set(cells) == {(feature, sample) for feature in groups for sample in stems}
+    for feature, mz in zip(groups, (495.0, 497.0, 500.0), strict=True):
+        rt, members = sources[mz]
+        group = groups[feature]
+        is_matrix = mz != 497.0
+        assert group.destination == ("matrix" if is_matrix else "archive")
+        assert {member["sample_key"] for member in group.members} == set(members)
+        assert group.candidates == {
+            (candidate_ids[mz, sample], sample) for sample in members
+        }
+        for sample in stems:
+            cell = cells[feature, sample]
+            assert cell["source_candidate_id"] == candidate_ids.get((mz, sample), "")
+            fact = group.cells[sample]
+            if sample not in members:
+                assert cell["area"] == "" and fact["value"] is None
+                continue
+            assert fact["apex_rt_min"] == pytest.approx(rt)
+            assert fact["value"] == pytest.approx(float(cell["area"]), rel=5e-6)
+            if is_matrix:
+                assert fact["value"] == pytest.approx(
+                    float(matrix[feature][sample]), rel=5e-6
+                )
+        if is_matrix:
+            row = matrix[feature]
+            assert (float(row["Mz"]), float(row["RT"])) == pytest.approx((mz, rt))
+            assert float(row["S2"]) == pytest.approx(2 * float(row["S1"]), rel=5e-6)
+
+    detail = read_alignment_explanation(report, candidate_id=candidate_ids[499.0, "S1"])
+    assert detail["candidates"][0]["exclusion_reason"]
+    assert detail["groups"] == []
+
+
 def test_paired_batch_publication_binds_matrix_review_and_sqlite(tmp_path, monkeypatch):
     """The real publisher consumes calibrated pairing without splitting values."""
     from xic_extractor.alignment.batch_correspondence import (

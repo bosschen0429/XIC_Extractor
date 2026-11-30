@@ -62,7 +62,6 @@ def test_candidate_measured_mz_roundtrip_without_center_fallback(
     report = write_alignment_explanation(
         tmp_path / "measured.sqlite",
         completed=completed,
-        children=children_of(completed.application_result),
         **explanation_discovery_facts(completed),
         peaks_by_sample=candidates,
         matrix_path=matrix,
@@ -100,7 +99,6 @@ def test_owner_facts_survive_persisted_candidate_query(tmp_path, monkeypatch, sc
     report = write_alignment_explanation(
         tmp_path / "report.sqlite",
         completed=completed,
-        children=children_of(completed.application_result),
         **explanation_discovery_facts(completed),
         peaks_by_sample=candidates,
         matrix_path=matrix,
@@ -170,7 +168,6 @@ def test_owner_facts_survive_persisted_candidate_query(tmp_path, monkeypatch, sc
         write_alignment_explanation(
             report,
             completed=completed,
-            children=children_of(completed.application_result),
             **explanation_discovery_facts(completed),
             peaks_by_sample=candidates,
             matrix_path=matrix,
@@ -199,7 +196,6 @@ def test_actual_observation_apex_is_retained_in_query_metadata(tmp_path, monkeyp
     report = write_alignment_explanation(
         tmp_path / "metadata.sqlite",
         completed=completed,
-        children=children_of(completed.application_result),
         **explanation_discovery_facts(completed),
         peaks_by_sample=candidates,
         matrix_path=matrix,
@@ -220,7 +216,6 @@ def test_a_fully_detected_row_reviews_its_same_mz_peaks(tmp_path, monkeypatch):
     report = write_alignment_explanation(
         tmp_path / "report.sqlite",
         completed=completed,
-        children=children_of(completed.application_result),
         **explanation_discovery_facts(completed),
         peaks_by_sample=candidates,
         matrix_path=matrix,
@@ -273,7 +268,6 @@ def test_exclusions_load_once_with_restored_duplicate_assessments(
     original = write_alignment_explanation(
         tmp_path / "original.sqlite",
         completed=completed,
-        children=children_of(completed.application_result),
         **explanation_discovery_facts(completed),
         **kwargs,
     )
@@ -316,7 +310,6 @@ def test_exclusions_load_once_with_restored_duplicate_assessments(
         report = write_alignment_explanation(
             tmp_path / "duplicated.sqlite",
             completed=duplicated,
-            children=children_of(duplicated.application_result),
             **explanation_discovery_facts(duplicated),
             progress_callback=progress,
             **kwargs,
@@ -356,7 +349,6 @@ def test_explanation_progress_failure_does_not_publish_report(tmp_path, monkeypa
         write_alignment_explanation(
             report,
             completed=completed,
-            children=children_of(completed.application_result),
             **explanation_discovery_facts(completed),
             peaks_by_sample=candidates,
             matrix_path=matrix,

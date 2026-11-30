@@ -314,7 +314,6 @@ def test_alignment_measurement_decides_admission_through_the_whole_run(
     report = write_alignment_explanation(
         tmp_path / "explanation.sqlite",
         completed=completed,
-        children=children_of(completed.application_result),
         peaks_by_sample=loaded,
         matrix_path=matrix,
         precursor_mz_by_candidate=representative_precursors(loaded),

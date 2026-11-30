@@ -106,7 +106,6 @@ def write_alignment_explanation(
     path,
     *,
     completed,
-    children,
     peaks_by_sample,
     matrix_path,
     precursor_mz_by_candidate,
@@ -114,12 +113,11 @@ def write_alignment_explanation(
     ms1_apex_mz_by_candidate=None,
     progress_callback=None,
 ):
-    """Write a finalized batch's report in one call, as publication does per child."""
+    """Bind the explanation to the TSV writer's IDs and the existing Matrix."""
     from xic_extractor.applications.untargeted.alignment_explanation_projection import (
         prepare_alignment_explanation,
-        project_alignment_explanation_child,
     )
-    from xic_extractor.output.alignment.tsv_writer import UntargetChildOutputs
+    from xic_extractor.output.alignment.tsv_writer import write_alignment_tsvs
 
     with prepare_alignment_explanation(
         path,
@@ -130,17 +128,7 @@ def write_alignment_explanation(
         ms1_apex_mz_by_candidate=ms1_apex_mz_by_candidate,
         progress_callback=progress_callback,
     ) as explanation:
-        first_group = 0
-        for child in children:
-            explanation.consume_child(
-                UntargetChildOutputs(
-                    groups=(),
-                    explanation=project_alignment_explanation_child(
-                        child,
-                        sample_rt_frame=completed.sample_rt_frame,
-                    ),
-                ),
-                first_group,
-            )
-            first_group += len(child.group_cells)
+        write_alignment_tsvs(
+            {}, completed.application_result, consume_child=explanation.consume_child
+        )
         return explanation.finalize(matrix_path)

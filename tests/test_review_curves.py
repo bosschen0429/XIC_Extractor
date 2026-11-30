@@ -56,7 +56,6 @@ def test_cells_with_values_show_their_run_curves_without_raw(tmp_path, monkeypat
     report = write_alignment_explanation(
         folder / "alignment_explanation.sqlite",
         completed=completed,
-        children=children,
         **explanation_discovery_facts(completed),
         peaks_by_sample=candidates,
         matrix_path=matrix,

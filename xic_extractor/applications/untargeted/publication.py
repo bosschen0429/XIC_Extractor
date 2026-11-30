@@ -43,6 +43,7 @@ from xic_extractor.output.alignment.pipeline_outputs import (
 from xic_extractor.output.alignment.tsv_writer import (
     BatchRowSource,
     UntargetChildOutputs,
+    WrittenChildConsumer,
     feature_key_by_peaks,
     project_untarget_child_rows,
     untarget_sample_order,
@@ -235,7 +236,7 @@ def _ensure_output_publication_not_cancelled(
 
 def _explanation_sink(
     explanation: PreparedAlignmentExplanation | None,
-) -> Callable[[UntargetChildOutputs, int], None] | None:
+) -> WrittenChildConsumer | None:
     """Replay children's recorded writes only when a report is written."""
     return None if explanation is None else explanation.consume_child
 

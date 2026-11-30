@@ -153,6 +153,9 @@ class UntargetChildOutputs:
     explanation: ChildExplanation | None = None
 
 
+WrittenChildConsumer = Callable[[UntargetChildOutputs, Sequence[str]], None]
+
+
 def _output_headers(sample_order: tuple[str, ...]) -> dict[str, tuple[str, ...]]:
     return {
         "matrix": serialize_public_matrix_table((), sample_columns=sample_order).header,
@@ -332,7 +335,7 @@ def write_alignment_tsvs(
     paths: Mapping[str, Path],
     completed: FinalizedUntargetBatchApplicationResult,
     *,
-    consume_child: Callable[[UntargetChildOutputs, int], None] | None = None,
+    consume_child: WrittenChildConsumer | None = None,
     matrix_identities: list[MatrixRowIdentity] | None = None,
 ) -> int:
     return write_projected_alignment_tsvs(
@@ -349,14 +352,14 @@ def write_projected_alignment_tsvs(
     canonical_samples: Sequence[SampleMetadata],
     child_outputs: Sequence[object],
     *,
-    consume_child: Callable[[UntargetChildOutputs, int], None] | None = None,
+    consume_child: WrittenChildConsumer | None = None,
     matrix_identities: list[MatrixRowIdentity] | None = None,
 ) -> int:
     """Number and write the requested TSVs from the batch's projected rows in
     one bounded pass, and return the group count.
 
-    ``consume_child`` receives each child's outputs with the count of groups
-    written before it, so its review records name the same ``feature_id``.
+    ``consume_child`` receives each child's outputs and the writer-assigned
+    feature IDs in that child's group order, including archived groups.
     """
 
     sample_order = untarget_sample_order(canonical_samples)
@@ -366,11 +369,15 @@ def write_projected_alignment_tsvs(
         )
         for child in child_outputs:
             child = cast(UntargetChildOutputs, child)
-            first_group = writer.group_count
+            feature_ids: list[str] = []
             for group in child.groups:
-                writer.write((group,), group.formatted_rows(sample_order).items())
+                feature_id = writer.write(
+                    (group,), group.formatted_rows(sample_order).items()
+                )
+                if consume_child is not None:
+                    feature_ids.append(feature_id)
             if consume_child is not None:
-                consume_child(child, first_group)
+                consume_child(child, feature_ids)
     return writer.group_count
 
 
