@@ -12,6 +12,7 @@ import {
 import {
   $,
   act,
+  bindJobButton,
   api,
   bindListUpload,
   button,
@@ -750,10 +751,9 @@ async function copyIstd() {
 export function bindUntargeted() {
   $("untargeted-form").addEventListener("input", () => dirty("untargeted"));
 
-  $("untargeted-form").addEventListener("submit", (event) => {
-    event.preventDefault();
+  bindJobButton($("untargeted-start"), () => {
     if (blockedStart("untargeted")) return;
-    act(() => analysis.start("untargeted", untargetedValues()));
+    return analysis.start("untargeted", untargetedValues());
   });
 
   $("untargeted-save").onclick = () => act(() => saveUntargeted());

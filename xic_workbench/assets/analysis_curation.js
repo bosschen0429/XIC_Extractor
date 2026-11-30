@@ -10,6 +10,7 @@ import {
 import {
   $,
   act,
+  bindJobButton,
   api,
   el,
   lock,
@@ -312,10 +313,7 @@ export function bindCuration() {
     prepareResult(event.detail);
     showResult();
   });
-  $("curation-form").onsubmit = (event) => {
-    event.preventDefault();
-    act(() => curation.export());
-  };
+  bindJobButton($("curation-export"), () => curation.export());
   const sourceFields = {
     source_dir: $("curation-source_dir"),
     sample_metadata_path: $("curation-sample_metadata"),

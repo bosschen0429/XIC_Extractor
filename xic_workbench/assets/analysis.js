@@ -240,7 +240,7 @@ function bindShell() {
     } else if (event.key === "Enter") {
       event.preventDefault();
       if (!isBusy() && !showingResult())
-        $(`${state.view}-form`).requestSubmit();
+        $(`${state.view}-start`).click();
     } else if (
       event.key.toLowerCase() === "s" &&
       ["targeted", "untargeted"].includes(state.view)

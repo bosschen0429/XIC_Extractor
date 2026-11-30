@@ -79,9 +79,7 @@ def test_delayed_analysis_poll_cannot_undo_job_action(workbench, fake_runs, tran
         if transition == "start":
             assert old_response.json()["job"] is None
             _start(page, "targeted")
-            expect(
-                page.locator("button[form=targeted-form][type=submit]")
-            ).to_be_disabled()
+            expect(page.locator("#targeted-start")).to_be_disabled()
         else:
             assert old_response.json()["job"]["status"] == "running"
             page.locator("#analysis-stop").click()
@@ -94,7 +92,7 @@ def test_delayed_analysis_poll_cannot_undo_job_action(workbench, fake_runs, tran
             page.clock.run_for(1500)
         page.wait_for_function("window.heldAnalysisPolls === 2")
         expect(page.locator("#analysis-job")).to_be_visible()
-        expect(page.locator("button[form=targeted-form][type=submit]")).to_be_disabled()
+        expect(page.locator("#targeted-start")).to_be_disabled()
         if transition == "cancel":
             expect(page.locator("#analysis-stop")).to_be_disabled()
     finally:
@@ -103,6 +101,38 @@ def test_delayed_analysis_poll_cannot_undo_job_action(workbench, fake_runs, tran
                 route.continue_()
             released.value.finished()
         page.unroute("**/api/analysis", hold_snapshot)
+
+
+@pytest.mark.parametrize("kind", ["targeted", "untargeted"])
+def test_editing_a_path_does_not_authorize_start(workbench, fake_runs, tmp_path, kind):
+    page = workbench
+    if kind == "untargeted":
+        _view(page, kind)
+    field = page.locator("#t-output_dir" if kind == "targeted" else "#u-output_dir")
+    start = page.get_by_role(
+        "button", name=f"開始 {kind.capitalize()} 分析", exact=True
+    )
+    starts = []
+    page.on(
+        "request",
+        lambda req: (
+            starts.append(req.post_data_json["values"]["output_dir"])
+            if req.url.endswith("/api/analysis/start")
+            else None
+        ),
+    )
+    field.fill(str(tmp_path / "draft"))
+    expect(start).to_be_enabled()
+    field.press("Enter")
+    expect(field).to_have_attribute("data-validated-path", str(tmp_path / "draft"))
+    field.fill(str(tmp_path / "chosen"))
+    with page.expect_response("**/api/analysis/start"):
+        if kind == "targeted":
+            start.press("Enter")
+        else:
+            field.press("Control+Enter")
+    assert starts == [str(tmp_path / "chosen")]
+    fake_runs.release.set()
 
 
 def test_untargeted_only_submits_complete_analysis(workbench, config_dir):
@@ -268,7 +298,7 @@ def test_analysis_submit_progress_and_download(fake_runs, workbench, tmp_path, k
         "Browser fake progress"
     )
     expect(page.locator("#analysis-progress")).to_have_attribute("value", "1")
-    expect(page.locator(f"button[form={kind}-form][type=submit]")).to_be_disabled()
+    expect(page.locator(f"#{kind}-start")).to_be_disabled()
     fake_runs.release.set()
     _wait_for_analysis_status(page, "已完成")
     result = page.locator(f"#{'target' if kind == 'targeted' else kind}-result")

@@ -25,6 +25,7 @@ import {
   $,
   OUTPUT_LABEL,
   act,
+  bindJobButton,
   api,
   bindListUpload,
   button,
@@ -535,16 +536,13 @@ function openTargetEditor() {
 export function bindTargeted() {
   $("targeted-form").addEventListener("input", () => dirtyTargeted());
 
-  $("targeted-form").addEventListener("submit", (event) => {
-    event.preventDefault();
+  bindJobButton($("targeted-start"), () => {
     if (blockedStart("targeted")) return;
-    act(() =>
-      analysis.start("targeted", {
-        settings: settingsValues(),
-        ...targetedListValues(),
-        output_dir: $("t-output_dir").value,
-      }),
-    );
+    return analysis.start("targeted", {
+      settings: settingsValues(),
+      ...targetedListValues(),
+      output_dir: $("t-output_dir").value,
+    });
   });
 
   $("target-save").onclick = () => act(() => saveTargeted());

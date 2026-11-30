@@ -245,7 +245,7 @@ def _open_results(page):
 
 
 def _start(page, kind):
-    page.locator(f"button[form={kind}-form][type=submit]").click()
+    page.locator(f"#{kind}-start").click()
 
 
 def _wait_for_analysis_status(page, status):

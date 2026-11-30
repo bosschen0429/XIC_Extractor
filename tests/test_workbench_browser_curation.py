@@ -646,7 +646,8 @@ def test_matrix_curation_from_a_run_and_from_an_existing_folder(
     expect(page.locator("#curation-preview")).to_contain_text("至少 2/3 個研究樣本有值")
     expect(page.locator("#curation-preview")).to_contain_text("本次沒有 ISTD 保護")
     expect(page.locator("#curation-preview")).to_contain_text("同位素峰：2 列")
-    page.locator("button[form=curation-form][type=submit]").click()
+    page.locator("#curation-finite_fraction-min_finite_fraction").press("Enter")
+    page.locator("#curation-export").click()
     _wait_for_analysis_status(page, "已完成")
     result = page.locator("#curation-result")
     expect(result).to_contain_text("2保留 feature")
@@ -687,7 +688,7 @@ def test_matrix_curation_from_a_run_and_from_an_existing_folder(
     expect(page.locator("#curation-preview")).to_contain_text("保留 2 列、移除 2 列")
     expect(page.locator("#curation-preview")).to_contain_text("至少 2/3 個研究樣本有值")
     expect(page.locator("#curation-preview")).to_contain_text("本次沒有 ISTD 保護")
-    page.locator("button[form=curation-form][type=submit]").click()
+    page.locator("#curation-export").click()
     _wait_for_analysis_status(page, "已完成")
     expect(result).to_contain_text(str(existing))
     assert len(list(existing.glob("matrix_curation_*"))) == 1
