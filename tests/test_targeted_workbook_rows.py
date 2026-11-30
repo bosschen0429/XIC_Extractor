@@ -10,10 +10,12 @@ from tests.targeted_fixtures import (
 )
 from xic_extractor.configuration.models import Target
 from xic_extractor.evidence.neutral_loss import CandidateMS2Evidence
-from xic_extractor.extraction.result_models import ExtractionResult, FileResult
-from xic_extractor.output.csv_writers import (
-    _long_output_rows,
+from xic_extractor.extraction.result_models import (
+    ExtractionResult,
+    FileResult,
+    RunOutput,
 )
+from xic_extractor.output.excel_pipeline import _run_output_to_long_rows
 from xic_extractor.output.targeted_product_model import (
     TargetedProductProjection,
 )
@@ -123,7 +125,7 @@ def test_row_builders_use_smoothed_rt_and_preserve_area() -> None:
     target = _target("WithNL")
     file_result = _file_result()
 
-    long_row = _long_output_rows(file_result, [target])[0]
+    long_row = _run_output_to_long_rows(RunOutput([file_result], []), [target])[0]
 
     assert long_row["RT"] == "9.0000"
     assert long_row["Area"] == "123.45"
@@ -151,7 +153,7 @@ def test_not_counted_product_projection_preserves_matrix_peak_values() -> None:
     )
     file_result = FileResult(sample_name="SampleA", results={"WithNL": result})
 
-    long_row = _long_output_rows(file_result, [target])[0]
+    long_row = _run_output_to_long_rows(RunOutput([file_result], []), [target])[0]
 
     expected_peak = {
         "RT": "9.0000",
@@ -183,7 +185,9 @@ def test_long_labels_name_a_conflict_without_repeating_support() -> None:
         conflict_reasons=("ambiguous_evidence",),
     )
     result = replace(_result(), targeted_product_projection=projection)
-    row = _long_output_rows(FileResult("SampleA", {target.label: result}), [target])[0]
+    row = _run_output_to_long_rows(
+        RunOutput([FileResult("SampleA", {target.label: result})], []), [target]
+    )[0]
 
     assert (row["依據"], row["疑點"]) == ("證據衝突", "")
     assert row["RT"] == "9.0000"
@@ -194,7 +198,7 @@ def test_long_labels_name_a_conflict_without_repeating_support() -> None:
     assert row["Projection Conflict Reasons"] == "ambiguous_evidence"
 
 
-def test_csv_rows_project_selected_integration_values_when_present() -> None:
+def test_workbook_rows_project_selected_integration_values_when_present() -> None:
     target = _target("WithNL")
     result = replace(
         _result(nl=candidate_ms2_evidence("WARN", 12.34)),
@@ -215,7 +219,7 @@ def test_csv_rows_project_selected_integration_values_when_present() -> None:
     )
     file_result = FileResult(sample_name="SampleA", results={"WithNL": result})
 
-    long_rows = _long_output_rows(file_result, [target])
+    long_rows = _run_output_to_long_rows(RunOutput([file_result], []), [target])
 
     assert len(long_rows) == 1
     long_row = long_rows[0]
@@ -230,7 +234,7 @@ def test_csv_rows_project_selected_integration_values_when_present() -> None:
     assert (long_row["依據"], long_row["疑點"]) == ("NL 偏差大", "訊號缺口")
 
 
-def test_csv_rows_preserve_no_peak_nd_projection() -> None:
+def test_workbook_rows_preserve_no_peak_nd_projection() -> None:
     target = _target("WithNL")
     result = ExtractionResult(
         peak_result=PeakDetectionResult(
@@ -243,11 +247,17 @@ def test_csv_rows_preserve_no_peak_nd_projection() -> None:
         target_label="WithNL",
         role="Analyte",
         istd_pair="",
-        reason="",
+        targeted_product_projection=TargetedProductProjection(
+            "not_counted",
+            False,
+            "review_required",
+            "finalized_searched_no_observation",
+            not_counted_reasons=("missing_positive_ms1_peak",),
+        ),
     )
     file_result = FileResult(sample_name="SampleA", results={"WithNL": result})
 
-    long_row = _long_output_rows(file_result, [target])[0]
+    long_row = _run_output_to_long_rows(RunOutput([file_result], []), [target])[0]
 
     assert long_row["RT"] == "ND"
     assert long_row["Area"] == "ND"
@@ -269,8 +279,8 @@ def test_not_quantifiable_row_is_blank_not_zero_or_absence():
             "not_counted", False, "review_required", "finalized_not_quantifiable"
         ),
     )
-    row = _long_output_rows(
-        FileResult(sample_name="SampleA", results={"WithNL": result}),
+    row = _run_output_to_long_rows(
+        RunOutput([FileResult(sample_name="SampleA", results={"WithNL": result})], []),
         [_target("WithNL")],
     )[0]
     assert row["Area"] == ""
@@ -313,7 +323,7 @@ _IDENTIFIED = TargetedProductProjection(
         ),
     ],
 )
-def test_long_csv_labels_carry_the_configured_nl_observation(
+def test_workbook_labels_carry_the_configured_nl_observation(
     nl: CandidateMS2Evidence | None,
     configured: bool,
     projection: TargetedProductProjection | None,
@@ -323,7 +333,9 @@ def test_long_csv_labels_carry_the_configured_nl_observation(
     result = _result(nl=nl)
     if projection is not None:
         result = replace(result, targeted_product_projection=projection)
-    row = _long_output_rows(FileResult("SampleA", {target.label: result}), [target])[0]
+    row = _run_output_to_long_rows(
+        RunOutput([FileResult("SampleA", {target.label: result})], []), [target]
+    )[0]
     assert (row["依據"], row["疑點"]) == expected
     assert row["Area"] == "123.45"
 
@@ -349,10 +361,16 @@ def test_long_output_group_uses_resolved_metadata(group, role, expected):
             "Tumor_A", "Tumor_A", group=group, sample_role=role
         ),
     )
-    assert _long_output_rows(result, [target])[0]["Group"] == expected
+    assert (
+        _run_output_to_long_rows(RunOutput([result], []), [target])[0]["Group"]
+        == expected
+    )
 
 
 def test_missing_metadata_does_not_guess_group_from_sample_name():
     target = _target("WithNL")
     result = FileResult("TumorQC_1", {target.label: _result(nl=None)})
-    assert _long_output_rows(result, [target])[0]["Group"] == "Other"
+    assert (
+        _run_output_to_long_rows(RunOutput([result], []), [target])[0]["Group"]
+        == "Other"
+    )
