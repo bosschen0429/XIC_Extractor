@@ -132,7 +132,6 @@ def production_case(
                                     scan_precursor_mz=250.0,
                                 ),
                                 product_base_ratio=0.5,
-                                target_product_ppm=0.0,
                                 acquisition_source_id=source.acquisition_source_id,
                             ),
                         ),

@@ -110,7 +110,6 @@ def build_targeted_peak_evidence(
                 MS2TracePoint(
                     p.scan.rt_min,
                     p.scan.product_intensity,
-                    p.product_base_ratio,
                     p.scan.observed_loss_error_ppm or 0.0,
                 )
                 for p in supported

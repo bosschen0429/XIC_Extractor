@@ -744,7 +744,7 @@ def test_target_peak_evidence_does_not_reward_missing_or_foreign_ms2(
     assert not result.selected_cid_nl_supported
     assert result.candidate_ms2_evidence is not None
     assert not result.candidate_ms2_evidence.nl_match
-    assert result.candidate_ms2_evidence.trace.product_point_count == 0
+    assert result.candidate_ms2_evidence.trace.strength == "none"
     assert result.candidate_ms2_evidence.best_product_evidence is None
     assert result.nl_token != "OK"
 

@@ -22,7 +22,7 @@ from xic_extractor.extraction.targeted_peak_evidence import (
     build_targeted_peak_evidence,
     targeted_trigger_events,
 )
-from xic_extractor.mass_accuracy import absolute_ppm_error, mz_tolerance_da
+from xic_extractor.mass_accuracy import mz_tolerance_da
 from xic_extractor.ms2_scan_models import Ms2Window
 from xic_extractor.peak_detection.cid_nl_method_assessment import (
     CidNlCandidateInterval,
@@ -100,7 +100,6 @@ class TargetedCandidateAssessment:
     method_products: tuple[MS2ProductEvidence, ...]
     method_receipt: CidNlEvaluationReceipt | None
     method_relations: CidNlMethodRelations | None
-    method_trigger_events: tuple[tuple[int, float], ...] = ()
     method_assessments: Mapping[PeakCandidate, MethodCandidateEvidence] = field(
         default_factory=dict
     )
@@ -459,7 +458,6 @@ def assess_targeted_candidate_population(
         method_products=products,
         method_receipt=receipt,
         method_relations=relations,
-        method_trigger_events=trigger_events,
     )
 
 
@@ -547,16 +545,12 @@ def _discovery_method_products(
         settings=discovery_settings_for_loss(loss),
         precursor_reference_requirement=TARGETED_PRECURSOR_REFERENCE,
     )
-    expected_product = target.mz - loss
     inference_tolerance = discovery_settings_for_loss(loss).ms2_precursor_tol_da
     return tuple(
         MS2ProductEvidence(
             scan=seed.scan,
             product_base_ratio=seed.scan.product_intensity
             / base_by_scan[seed.scan.scan_number],
-            target_product_ppm=absolute_ppm_error(
-                seed.scan.product_mz, expected_product
-            ),
             acquisition_source_id=seed.acquisition_source_id,
             precursor_inference_tolerance_da=inference_tolerance
             if seed.scan.precursor_mz_basis == "product_plus_neutral_loss"

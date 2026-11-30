@@ -21,7 +21,6 @@ NLStatus = Literal["OK", "WARN", "NL_FAIL", "NO_MS2"]
 class MS2ProductEvidence:
     scan: CidNlScan
     product_base_ratio: float
-    target_product_ppm: float
     acquisition_source_id: str = ""
     precursor_inference_tolerance_da: float | None = None
 
