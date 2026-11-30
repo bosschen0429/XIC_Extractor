@@ -14,145 +14,7 @@ from xic_extractor.peak_detection.models import (
     PeakCandidate,
     PeakCandidateScore,
     PeakDetectionResult,
-    PeakResult,
 )
-from xic_extractor.peak_detection.traces import Trace, targeted_trace_group
-
-
-def test_build_production_peak_hypotheses_maps_selected_ms2_only(tmp_path) -> None:
-    target = _target()
-    rt = np.asarray([8.3, 8.5, 8.7, 8.9, 9.1])
-    intensity = np.asarray([10.0, 100.0, 20.0, 80.0, 10.0])
-    trace_group = targeted_trace_group(
-        Trace.from_arrays(
-            sample_name="SampleA",
-            mz=target.mz,
-            rt=rt,
-            intensity=intensity,
-            rt_min=8.0,
-            rt_max=9.2,
-            ppm_tol=target.ppm_tol,
-            source="unit_test",
-        ),
-        target_label=target.label,
-        role="Analyte",
-        istd_pair=target.istd_pair,
-    )
-    selected = _candidate(8.50)
-    rejected = _candidate(8.90)
-    peak_result = PeakDetectionResult(
-        status="OK",
-        selected_candidate=selected,
-        n_points=11,
-        max_smoothed=1200.0,
-        n_prominent_peaks=2,
-        candidates=(selected, rejected),
-        candidate_scores=(
-            _score(selected, nl_supported=True),
-            _score(rejected, nl_supported=False),
-        ),
-    )
-    hypotheses = targeted_peak_selection.build_production_peak_hypotheses(
-        config=_config(tmp_path),
-        sample_name="SampleA",
-        target=target,
-        peak_result=peak_result,
-        candidate_ms2_evidence={selected: _ms2_evidence()},
-        rt=rt,
-        intensity=intensity,
-        trace_group=trace_group,
-    )
-
-    selected_hypothesis = targeted_peak_selection.selected_peak_hypothesis(hypotheses)
-    rejected_hypothesis = next(
-        hypothesis for hypothesis in hypotheses if not hypothesis.audit.selected
-    )
-
-    assert selected_hypothesis is not None
-    assert selected_hypothesis.trace_group_id == trace_group.trace_group_id
-    assert selected_hypothesis.integration.raw_scan_indices != ()
-    assert selected_hypothesis.evidence.nl_status == "OK"
-    assert rejected_hypothesis.evidence.nl_status == ""
-
-
-def test_build_production_peak_hypotheses_passes_no_ms2_detection_policy(
-    tmp_path,
-) -> None:
-    candidate = _candidate(8.50)
-    peak_result = PeakDetectionResult(
-        status="OK",
-        selected_candidate=candidate,
-        n_points=11,
-        max_smoothed=1200.0,
-        n_prominent_peaks=1,
-        candidates=(candidate,),
-        candidate_scores=(
-            _score(
-                candidate,
-                nl_supported=False,
-                concern_labels=("no_ms2",),
-                cap_labels=("no_ms2_cap",),
-            ),
-        ),
-    )
-
-    hypothesis = targeted_peak_selection.selected_peak_hypothesis(
-        targeted_peak_selection.build_production_peak_hypotheses(
-            config=replace(_config(tmp_path), count_no_ms2_as_detected=True),
-            sample_name="SampleA",
-            target=_target(),
-            peak_result=peak_result,
-            candidate_ms2_evidence={
-                candidate: CandidateMS2Evidence(
-                    ms2_present=False,
-                    nl_match=False,
-                    nl_status="NO_MS2",
-                    trigger_scan_count=0,
-                    strict_nl_scan_count=0,
-                    best_loss_ppm=None,
-                    best_scan_rt=None,
-                    best_product_base_ratio=None,
-                    alignment_source="none",
-                )
-            },
-        )
-    )
-
-    assert hypothesis is not None
-    assert hypothesis.evidence.decision_semantics is not None
-    assert hypothesis.evidence.decision_semantics.decision_class == "review"
-    assert hypothesis.evidence.decision_semantics.review_reasons == (
-        "missing_ms2_not_observed",
-    )
-    assert hypothesis.evidence.decision_semantics.not_counted_reasons == ()
-
-
-def test_selected_hypothesis_uses_final_peak_result_reason_when_score_is_stale(
-    tmp_path,
-) -> None:
-    candidate = _candidate(8.50)
-    peak_result = PeakDetectionResult(
-        status="OK",
-        selected_candidate=candidate,
-        n_points=11,
-        max_smoothed=1200.0,
-        n_prominent_peaks=1,
-        candidates=(candidate,),
-        reason="decision: physical peak review",
-        candidate_scores=(_score(candidate, nl_supported=True),),
-    )
-
-    selected = targeted_peak_selection.selected_peak_hypothesis(
-        targeted_peak_selection.build_production_peak_hypotheses(
-            config=_config(tmp_path),
-            sample_name="SampleA",
-            target=_target(),
-            peak_result=peak_result,
-        )
-    )
-
-    assert selected is not None
-    assert selected.evidence.reason == ("decision: physical peak review")
 
 
 @pytest.mark.parametrize(
@@ -260,7 +122,6 @@ def test_handoff_preserves_the_selected_candidate_through_workbook(
     )
     handoff = targeted_peak_selection.select_targeted_peak(
         config=config,
-        target=target,
         peak_result=peak_result,
         trace_group=trace_group,
         candidate_ms2_evidence={first: first_ms2, second: second_ms2},
@@ -282,6 +143,9 @@ def test_handoff_preserves_the_selected_candidate_through_workbook(
         == handoff.selected_hypothesis.hypothesis_id
     )
     assert handoff.candidate_ms2_evidence == (first_ms2, second_ms2)[selected_index]
+    assert handoff.selected_hypothesis.evidence.best_ms2_scan_rt_min == selected.peak.rt
+    assert handoff.selected_hypothesis.evidence.raw_score == (20, 120)[selected_index]
+    assert handoff.selected_hypothesis.evidence.reason == peak_result.reason
     assert f"{selected.peak.rt:.5f}" in handoff.selected_hypothesis.hypothesis_id
     assert handoff.selected_hypothesis.integration.rt_apex_min == pytest.approx(
         selected.peak.rt
@@ -386,33 +250,6 @@ def _target() -> Target:
     )
 
 
-def _candidate(
-    rt: float,
-    *,
-    area: float = 1234.5,
-    quality_flags: tuple[str, ...] = ("trace_continuity_ok",),
-) -> PeakCandidate:
-    peak = PeakResult(
-        rt=rt,
-        intensity=1200.0,
-        intensity_smoothed=1100.0,
-        area=area,
-        peak_start=rt - 0.1,
-        peak_end=rt + 0.1,
-    )
-    return PeakCandidate(
-        peak=peak,
-        selection_apex_rt=rt,
-        selection_apex_intensity=1100.0,
-        selection_apex_index=1,
-        raw_apex_rt=rt,
-        raw_apex_intensity=1200.0,
-        raw_apex_index=1,
-        prominence=700.0,
-        quality_flags=quality_flags,
-    )
-
-
 def _score(
     candidate: PeakCandidate,
     *,
@@ -420,7 +257,6 @@ def _score(
     raw_score: int | None = None,
     support_labels: tuple[str, ...] | None = None,
     concern_labels: tuple[str, ...] | None = None,
-    cap_labels: tuple[str, ...] = (),
 ) -> PeakCandidateScore:
     return PeakCandidateScore(
         candidate=candidate,
@@ -440,7 +276,6 @@ def _score(
             if nl_supported
             else ("low_score",)
         ),
-        cap_labels=cap_labels,
     )
 
 

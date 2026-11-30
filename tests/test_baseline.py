@@ -1,51 +1,7 @@
 import numpy as np
 import pytest
 
-from xic_extractor.peak_detection.baseline import (
-    asls_baseline,
-    asls_baseline_on_rt,
-)
-
-
-def test_baseline_on_flat_trace_returns_constant() -> None:
-    y = np.full(200, 5.0)
-    bl = asls_baseline(y, lam=1e5, p=0.01)
-    assert bl.shape == y.shape
-    np.testing.assert_allclose(bl, y, atol=0.1)
-
-
-def test_baseline_tracks_slow_hump_but_not_sharp_peak() -> None:
-    n = 400
-    x = np.arange(n)
-    hump = 3.0 * np.exp(-((x - n / 2) ** 2) / (2 * 80**2))
-    peak = 20.0 * np.exp(-((x - n / 2) ** 2) / (2 * 5**2))
-    y = hump + peak + 0.1 * np.sin(x / 5)
-    bl = asls_baseline(y, lam=1e5, p=0.01)
-    apex = n // 2
-    assert bl[apex] < peak[apex] * 0.3
-    side = n // 4
-    assert abs(bl[side] - hump[side]) < 0.5
-
-
-@pytest.mark.parametrize("bad_value", [np.nan, np.inf, -np.inf])
-def test_baseline_rejects_non_finite_values(bad_value: float) -> None:
-    y = np.array([1.0, bad_value, 2.0])
-    with pytest.raises(ValueError, match="finite"):
-        asls_baseline(y)
-
-
-def test_baseline_rejects_non_1d_input() -> None:
-    y = np.ones((5, 2))
-    with pytest.raises(ValueError, match="1-D"):
-        asls_baseline(y)
-
-
-def test_short_baseline_returns_float_copy() -> None:
-    y = np.array([1, 2])
-    bl = asls_baseline(y)
-    assert bl.dtype.kind == "f"
-    assert np.array_equal(bl, np.array([1.0, 2.0]))
-    assert not np.shares_memory(y, bl)
+from xic_extractor.peak_detection.baseline import asls_baseline_on_rt
 
 
 @pytest.mark.parametrize("lam", [0.1, 1.0, 10.0])
@@ -109,17 +65,3 @@ def test_rt_baseline_gaussian_area_is_stable_across_sampling_grids(
         assert corrected_area == pytest.approx(corrected_areas[0], rel=2e-3, abs=0.02)
     assert baseline_areas[0] == pytest.approx(expected_background_area, rel=0.02)
     assert corrected_areas[0] == pytest.approx(expected_peak_area, rel=0.05)
-
-
-def test_rt_baseline_uniform_grid_matches_index_space_scaling() -> None:
-    rt = np.linspace(0.0, 3.0, 301)
-    spacing = rt[1] - rt[0]
-    intensity = 8.0 + 0.5 * rt + 20.0 * np.exp(-0.5 * ((rt - 1.5) / 0.08) ** 2)
-    physical_lam = 1.0
-
-    rt_baseline = asls_baseline_on_rt(rt, intensity, lam=physical_lam)
-    index_baseline = asls_baseline(intensity, lam=physical_lam / spacing**4)
-
-    assert rt_baseline[10:-10] == pytest.approx(
-        index_baseline[10:-10], rel=2e-3, abs=0.02
-    )

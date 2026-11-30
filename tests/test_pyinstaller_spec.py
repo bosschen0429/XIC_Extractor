@@ -134,9 +134,6 @@ from xic_extractor.untargeted_execution.alignment import (
 from xic_extractor.untargeted_execution.input_planning import (
     is_supported_alignment_discovery,
 )
-from xic_extractor.extraction.targeted_peak_hypotheses import (
-    build_targeted_peak_hypotheses,
-)
 from xic_extractor.extraction.targeted_peak_selection import (
     TargetedPeakSelection,
     select_targeted_peak,
@@ -181,7 +178,6 @@ public_objects = {
 module_files = {}
 installed_objects = {
     **public_objects,
-    "build_targeted_peak_hypotheses": build_targeted_peak_hypotheses,
     "TargetedPeakSelection": TargetedPeakSelection,
     "select_targeted_peak": select_targeted_peak,
     "complete_analysis": complete_analysis,

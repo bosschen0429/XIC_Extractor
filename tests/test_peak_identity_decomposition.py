@@ -1,10 +1,3 @@
-"""No-RAW characterization of observation, hypothesis, and evidence boundaries.
-
-The tuple helpers in this file are deliberately test-local comparison probes.
-They are not owner APIs, persisted identifiers, or proposed serialization
-contracts.
-"""
-
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -22,115 +15,11 @@ from xic_extractor.discovery.ms1_capture import (
     capture_ms1_peaks,
 )
 from xic_extractor.discovery.settings import DiscoverySettings
-from xic_extractor.evidence.neutral_loss import CandidateMS2Evidence
-from xic_extractor.peak_detection.hypotheses import (
-    IntegrationResult,
-    PeakHypothesis,
-    build_peak_hypotheses,
-)
-from xic_extractor.peak_detection.models import (
-    PeakCandidate,
-    PeakDetectionResult,
-    PeakResult,
-)
-from xic_extractor.peak_detection.traces import (
-    Trace,
-    TraceGroup,
-    targeted_trace_group,
-)
 from xic_extractor.precursor_evidence import CidNlScan
 from xic_extractor.xic_models import XICRequest, XICTrace
 
 _RAW_FILE = Path("synthetic/SampleA.raw")
 _NEUTRAL_LOSS_DA = 116.0474
-
-
-def test_one_ms1_observation_can_have_distinct_workflow_hypotheses() -> None:
-    trace = _trace()
-    candidate = _peak_candidate()
-    peak_result = _peak_result(candidate)
-    targeted_group = targeted_trace_group(
-        trace,
-        target_label="KnownAnalyte",
-        neutral_loss_tag="DNA_dR",
-    )
-    untargeted_group = TraceGroup(
-        trace_group_id=f"{trace.sample_name}|FAM000123|untargeted",
-        sample_name=trace.sample_name,
-        analysis_mode="untargeted",
-        context_id="FAM000123",
-        traces=(trace,),
-        precursor_mz=trace.mz,
-        neutral_loss_tag="DNA_dR",
-    )
-
-    targeted = build_peak_hypotheses(
-        analysis_mode="targeted",
-        sample_name="SampleA",
-        target_label="KnownAnalyte",
-        role="Analyte",
-        istd_pair="",
-        peak_result=peak_result,
-        trace_group=targeted_group,
-    )[0]
-    untargeted_context = build_peak_hypotheses(
-        analysis_mode="untargeted",
-        sample_name="SampleA",
-        target_label="UnknownFeature",
-        role="",
-        istd_pair="",
-        peak_result=peak_result,
-        trace_group=untargeted_group,
-    )[0]
-
-    assert _ms1_trace_probe(targeted_group.primary_trace) == _ms1_trace_probe(
-        untargeted_group.primary_trace
-    )
-    assert _integration_probe(targeted) == _integration_probe(untargeted_context)
-    assert targeted.trace_group_id != untargeted_context.trace_group_id
-    assert targeted.hypothesis_id != untargeted_context.hypothesis_id
-    assert untargeted_group.analysis_mode == "untargeted"
-    assert untargeted_context.analysis_mode == "untargeted"
-
-
-def test_ms2_evidence_changes_without_changing_ms1_integration_or_id() -> None:
-    trace = _trace()
-    candidate = _peak_candidate()
-    peak_result = _peak_result(candidate)
-    trace_group = targeted_trace_group(
-        trace,
-        target_label="KnownAnalyte",
-    )
-
-    supported = build_peak_hypotheses(
-        analysis_mode="targeted",
-        sample_name="SampleA",
-        target_label="KnownAnalyte",
-        role="Analyte",
-        istd_pair="",
-        peak_result=peak_result,
-        candidate_ms2_evidence={candidate: _ms2_evidence(nl_match=True)},
-        trace_group=trace_group,
-    )[0]
-    unsupported = build_peak_hypotheses(
-        analysis_mode="targeted",
-        sample_name="SampleA",
-        target_label="KnownAnalyte",
-        role="Analyte",
-        istd_pair="",
-        peak_result=peak_result,
-        candidate_ms2_evidence={candidate: _ms2_evidence(nl_match=False)},
-        trace_group=trace_group,
-    )[0]
-
-    assert supported.hypothesis_id == unsupported.hypothesis_id
-    assert _integration_probe(supported) == _integration_probe(unsupported)
-    assert supported.evidence.nl_match is True
-    assert unsupported.evidence.nl_match is False
-    assert supported.evidence.nl_status == "OK"
-    assert unsupported.evidence.nl_status == "NL_FAIL"
-    assert supported.evidence.best_loss_ppm == pytest.approx(1.0)
-    assert unsupported.evidence.best_loss_ppm is None
 
 
 def test_cid_nl_seed_changes_ms1_generation_window_before_peak_evaluation() -> None:
@@ -168,83 +57,6 @@ def test_cid_nl_seed_changes_ms1_generation_window_before_peak_evaluation() -> N
     ]
     assert _discovery_ms1_peak_probe(first) == _discovery_ms1_peak_probe(second)
     assert first.peak_id == second.peak_id
-
-
-def _trace() -> Trace:
-    return Trace.from_arrays(
-        sample_name="SampleA",
-        mz=500.0,
-        rt=[7.8, 7.9, 8.0, 8.1, 8.2],
-        intensity=[0.0, 50.0, 500.0, 50.0, 0.0],
-        rt_min=7.8,
-        rt_max=8.2,
-        ppm_tol=10.0,
-        source="synthetic_characterization",
-    )
-
-
-def _peak_candidate() -> PeakCandidate:
-    peak = PeakResult(
-        rt=8.0,
-        intensity=500.0,
-        intensity_smoothed=480.0,
-        area=42.0,
-        peak_start=7.9,
-        peak_end=8.1,
-    )
-    return PeakCandidate(
-        peak=peak,
-        selection_apex_rt=8.0,
-        selection_apex_intensity=480.0,
-        selection_apex_index=2,
-        raw_apex_rt=8.0,
-        raw_apex_intensity=500.0,
-        raw_apex_index=2,
-        prominence=450.0,
-        proposal_sources=("synthetic_characterization",),
-        source_apex_rank=1,
-    )
-
-
-def _peak_result(candidate: PeakCandidate) -> PeakDetectionResult:
-    return PeakDetectionResult(
-        status="OK",
-        selected_candidate=candidate,
-        n_points=5,
-        max_smoothed=480.0,
-        n_prominent_peaks=1,
-        candidates=(candidate,),
-    )
-
-
-def _ms2_evidence(*, nl_match: bool) -> CandidateMS2Evidence:
-    return CandidateMS2Evidence(
-        ms2_present=True,
-        nl_match=nl_match,
-        nl_status="OK" if nl_match else "NL_FAIL",
-        trigger_scan_count=1,
-        strict_nl_scan_count=1 if nl_match else 0,
-        best_loss_ppm=1.0 if nl_match else None,
-        best_scan_rt=8.0,
-        best_product_base_ratio=0.3,
-        alignment_source="region",
-    )
-
-
-def _ms1_trace_probe(trace: Trace) -> tuple[object, ...]:
-    return (
-        trace.sample_name,
-        trace.mz,
-        tuple(trace.rt.tolist()),
-        tuple(trace.intensity.tolist()),
-        trace.rt_min,
-        trace.rt_max,
-        trace.ppm_tol,
-    )
-
-
-def _integration_probe(hypothesis: PeakHypothesis) -> IntegrationResult:
-    return hypothesis.integration
 
 
 def _discovery_settings(*, ms1_search_padding_min: float) -> DiscoverySettings:

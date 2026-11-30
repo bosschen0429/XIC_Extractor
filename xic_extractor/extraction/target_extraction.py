@@ -241,10 +241,6 @@ def extract_one_target(
     shape_metrics_by_label: dict[str, tuple[float, float | None]] | None = None,
     defer_selection: bool = False,
 ) -> float | None:
-    selection_config = replace(
-        config,
-        baseline_integration_method="asls",
-    )
     target_reference_rt = current_target_reference_rt(
         target,
         reference_rt=reference_rt,
@@ -307,7 +303,7 @@ def extract_one_target(
     trace_group = targeted_extraction_trace_group(
         sample_name=sample_name,
         target=target,
-        config=selection_config,
+        config=config,
         rt=rt,
         intensity=intensity,
         rt_min=context_rt_min,
@@ -316,7 +312,7 @@ def extract_one_target(
     )
     candidate_assessment = assess_targeted_candidate_population(
         target=target,
-        config=selection_config,
+        config=config,
         trace_group=trace_group,
         prepared_result=prepared,
         universe=universe,

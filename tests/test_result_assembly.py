@@ -1,6 +1,5 @@
 from dataclasses import replace
 
-import numpy as np
 import pytest
 
 from tests.result_assembly_fixtures import (
@@ -10,10 +9,6 @@ from xic_extractor.configuration.models import Target
 from xic_extractor.evidence.neutral_loss import CandidateMS2Evidence, NLResult
 from xic_extractor.extraction.result_assembly import build_extraction_result
 from xic_extractor.extraction.result_models import ExtractionResult
-from xic_extractor.extraction.targeted_peak_selection import (
-    build_production_peak_hypotheses,
-    selected_peak_hypothesis,
-)
 from xic_extractor.peak_detection.cid_nl_method_assessment import (
     CidNlCandidateInterval,
     CidNlEventQuery,
@@ -70,59 +65,6 @@ def test_extraction_result_reports_selected_integration_values() -> None:
     assert result.reported_peak_start == 8.7
     assert result.reported_peak_end == 9.3
     assert result.reported_peak_width == pytest.approx(0.42)
-
-
-def test_build_extraction_result_adds_targeted_product_projection() -> None:
-    target = _target(is_istd=True)
-    candidate = _candidate(quality_flags=())
-    peak_result = PeakDetectionResult(
-        status="OK",
-        selected_candidate=candidate,
-        n_points=12,
-        max_smoothed=1200.0,
-        n_prominent_peaks=1,
-        candidates=(candidate,),
-        reason="decision: review only, not counted; cap: nl fail",
-        severities=((3, "nl_support"),),
-        candidate_scores=(
-            PeakCandidateScore(
-                candidate=candidate,
-                reason="decision: review only, not counted; cap: nl fail",
-                raw_score=10,
-                support_labels=("local_sn_strong", "shape_clean"),
-                concern_labels=("nl_fail",),
-                cap_labels=("nl_fail_cap",),
-            ),
-        ),
-    )
-    selected = selected_peak_hypothesis(
-        build_production_peak_hypotheses(
-            config=_Config(),
-            sample_name="SampleA",
-            target=target,
-            peak_result=peak_result,
-            candidate_ms2_evidence={candidate: _ms2_evidence()},
-            rt=np.array([8.4, 8.5, 8.6]),
-            intensity=np.array([100.0, 1200.0, 100.0]),
-        )
-    )
-
-    result = build_extraction_result(
-        peak_result=peak_result,
-        nl_result=None,
-        candidate_ms2_evidence=_ms2_evidence(),
-        target=target,
-        candidate=candidate,
-        scoring_context_builder=None,
-        selected_hypothesis=selected,
-    )
-
-    projection = result.targeted_product_projection
-    assert projection is not None
-    assert result.nl_token == "NL_FAIL"
-    assert projection.product_state == "not_counted"
-    assert projection.counted_detection is False
-    assert "cid_nl_method_not_supported" in projection.not_counted_reasons
 
 
 def test_istd_rt_conflict_inside_target_window_stays_counted() -> None:
@@ -491,12 +433,6 @@ def test_targeted_configured_targets_ignore_sample_name(
     assert projection.exclusion_reasons == ()
 
 
-class _Config:
-    baseline_integration_method = "asls"
-    count_no_ms2_as_detected = False
-    ms1_morphology_smoothing_window_points = 15
-
-
 def _candidate(quality_flags: tuple[str, ...] = ("too_broad",)) -> PeakCandidate:
     peak = PeakResult(
         rt=8.5,
@@ -695,20 +631,6 @@ def _score(candidate: PeakCandidate) -> PeakCandidateScore:
         reason="concerns: local_sn",
         raw_score=41,
         concern_labels=("local_sn",),
-    )
-
-
-def _ms2_evidence() -> CandidateMS2Evidence:
-    return CandidateMS2Evidence(
-        ms2_present=True,
-        nl_match=False,
-        nl_status="NL_FAIL",
-        trigger_scan_count=1,
-        strict_nl_scan_count=0,
-        best_loss_ppm=125.0,
-        best_scan_rt=8.5,
-        best_product_base_ratio=0.4,
-        alignment_source="region",
     )
 
 

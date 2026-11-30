@@ -36,7 +36,7 @@ from xic_extractor.peak_detection.cid_nl_method_assessment import (
     evaluate_cid_nl_method_relations,
 )
 from xic_extractor.peak_detection.cid_nl_peak_support import DdaCidNlPeakSupportPolicy
-from xic_extractor.peak_detection.hypotheses import build_peak_hypotheses
+from xic_extractor.peak_detection.hypotheses import build_selected_peak_hypothesis
 from xic_extractor.peak_detection.observations import (
     physical_peak_observation_integration,
 )
@@ -86,34 +86,29 @@ def production_case(
             ppm_tol=target.ppm_tol,
         )
         peak_result = physical_peak_result(rt, intensity, config, preferred_rt=1.5)
-        hypotheses = build_peak_hypotheses(
-            analysis_mode="targeted",
-            sample_name=sample_name,
-            target_label=target.label,
-            role="Analyte",
-            istd_pair="",
-            peak_result=peak_result,
-            trace_group=targeted_trace_group(
-                trace,
-                target_label=target.label,
-            ),
-            count_no_ms2_as_detected=True,
-        )
-        selected = next(item for item in hypotheses if item.audit.selected)
+        candidate = peak_result.selected_candidate
+        assert candidate is not None
         profile = resolve_signal_processing_profile(
             signal_processing_method=config.signal_processing_method,
             signal_processing_window_points=config.signal_processing_window_points,
         )
         physical_evaluation = evaluate_physical_peak(
             prepare_physical_signal(rt, intensity, profile=profile),
-            query_rt_min=selected.integration.rt_apex_min,
+            query_rt_min=candidate.selection_apex_rt,
             request_context_rt_start_min=trace.rt_min,
             request_context_rt_end_min=trace.rt_max,
         )
-        assert physical_evaluation.integration is not None
-        selected = replace(
-            selected,
+        selected = build_selected_peak_hypothesis(
+            trace_group=targeted_trace_group(
+                trace,
+                target_label=target.label,
+                role="Analyte",
+            ),
+            candidate=candidate,
+            peak_result=peak_result,
             integration=physical_peak_observation_integration(physical_evaluation),
+            candidate_ms2_evidence=None,
+            count_no_ms2_as_detected=True,
         )
         file_results.append(
             FileResult(

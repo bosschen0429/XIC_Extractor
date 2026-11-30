@@ -1,18 +1,8 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
-from dataclasses import dataclass
-from typing import Literal
-
-import numpy as np
+from dataclasses import dataclass, replace
 
 from xic_extractor.evidence.neutral_loss import CandidateMS2Evidence
-from xic_extractor.peak_detection.baseline import (
-    BaselineMethod,
-    asls_baseline,
-    bounded_trace_interval,
-    integrate_with_baseline,
-)
 from xic_extractor.peak_detection.evidence_facts import (
     CandidateEvidenceFacts,
     decision_semantics_from_candidate_facts,
@@ -30,15 +20,7 @@ from xic_extractor.peak_detection.models import (
     PeakCandidateScore,
     PeakDetectionResult,
 )
-from xic_extractor.peak_detection.ms1_morphology import (
-    DEFAULT_GAUSSIAN15_WINDOW_POINTS,
-    MS1_MORPHOLOGY_AREA_SOURCE,
-    gaussian15_positive_asls_residual_metrics,
-)
-from xic_extractor.peak_detection.signal_quality import measure_signal_quality
-from xic_extractor.peak_detection.traces import AnalysisMode, TraceGroup
-
-CandidateMS2EvidenceMap = Mapping[PeakCandidate, CandidateMS2Evidence]
+from xic_extractor.peak_detection.traces import TraceGroup
 
 
 @dataclass(frozen=True)
@@ -129,203 +111,51 @@ def hypothesis_audit_id(
     )
 
 
-def build_peak_hypotheses(
+def build_selected_peak_hypothesis(
     *,
-    analysis_mode: AnalysisMode,
-    sample_name: str,
-    target_label: str,
-    role: str,
-    istd_pair: str,
-    peak_result: PeakDetectionResult,
-    candidate_ms2_evidence: CandidateMS2EvidenceMap | None = None,
-    rt: object | None = None,
-    intensity: object | None = None,
-    trace_group: TraceGroup | None = None,
-    baseline_integration_method: BaselineMethod = "asls",
-    count_no_ms2_as_detected: bool = False,
-    ms1_morphology_smoothing_window_points: int = (DEFAULT_GAUSSIAN15_WINDOW_POINTS),
-) -> tuple[PeakHypothesis, ...]:
-    if analysis_mode not in ("targeted", "untargeted"):
-        raise ValueError("analysis_mode must be targeted or untargeted")
-    if trace_group is not None and trace_group.analysis_mode != analysis_mode:
-        raise ValueError("trace_group analysis mode mismatches analysis_mode")
-    selected = peak_result.selected_candidate
-    score_by_candidate = {
-        score.candidate: score for score in peak_result.candidate_scores
-    }
-    selected_score = score_by_candidate.get(selected) if selected is not None else None
-    evidence_by_candidate = candidate_ms2_evidence or {}
-    trace_rt = rt
-    trace_intensity = intensity
-    if trace_group is not None:
-        trace_rt = trace_group.primary_trace.rt
-        trace_intensity = trace_group.primary_trace.intensity
-
-    hypotheses: list[PeakHypothesis] = []
-    for candidate in peak_result.candidates:
-        score = score_by_candidate.get(candidate)
-        evidence = evidence_by_candidate.get(candidate)
-        is_selected = candidate is selected
-        hypotheses.append(
-            PeakHypothesis(
-                hypothesis_id=hypothesis_audit_id(
-                    sample_name=sample_name,
-                    target_label=target_label,
-                    candidate=candidate,
-                ),
-                trace_group_id=trace_group.trace_group_id
-                if trace_group is not None
-                else _trace_group_id(
-                    sample_name=sample_name,
-                    target_label=target_label,
-                ),
-                target_label=target_label,
-                role=role,
-                istd_pair=istd_pair,
-                analysis_mode=analysis_mode,
-                integration=_integration_from_candidate(
-                    candidate,
-                    rt=trace_rt,
-                    intensity=trace_intensity,
-                    baseline_integration_method=baseline_integration_method,
-                    ms1_morphology_smoothing_window_points=(
-                        ms1_morphology_smoothing_window_points
-                    ),
-                ),
-                evidence=_evidence_from_candidate(
-                    candidate,
-                    score,
-                    evidence,
-                    analysis_mode=analysis_mode,
-                    count_no_ms2_as_detected=count_no_ms2_as_detected,
-                ),
-                audit=AuditTrail(
-                    proposal_sources=candidate.proposal_sources,
-                    source_apex_rank=candidate.source_apex_rank,
-                    merge_note=candidate.merge_note,
-                    selected=is_selected,
-                    selection_reference_rt_min=peak_result.selection_reference_rt,
-                    rejection_reason=""
-                    if is_selected
-                    else _rejection_reason(
-                        candidate,
-                        score,
-                        selected,
-                        selected_score,
-                        selection_reference_rt=peak_result.selection_reference_rt,
-                    ),
-                ),
-            )
-        )
-    return tuple(hypotheses)
-
-
-def _trace_group_id(
-    *,
-    sample_name: str,
-    target_label: str,
-) -> str:
-    return "|".join((sample_name, target_label))
-
-
-def _integration_from_candidate(
+    trace_group: TraceGroup,
     candidate: PeakCandidate,
-    *,
-    rt: object | None = None,
-    intensity: object | None = None,
-    baseline_integration_method: BaselineMethod = "asls",
-    ms1_morphology_smoothing_window_points: int = (DEFAULT_GAUSSIAN15_WINDOW_POINTS),
-) -> IntegrationResult:
-    baseline = None
-    morphology_metrics = None
-    quality = None
-    raw_scan_indices: tuple[int, ...] = ()
-    if rt is not None and intensity is not None:
-        rt_values = np.asarray(rt, dtype=float)
-        intensity_values = np.asarray(intensity, dtype=float)
-        left_index = _nearest_index(rt_values, candidate.peak.peak_start)
-        right_index = _nearest_index(rt_values, candidate.peak.peak_end) + 1
-        bounded_left, bounded_right = bounded_trace_interval(
-            left_index,
-            right_index,
-            len(rt_values),
-        )
-        raw_scan_indices = tuple(range(bounded_left, bounded_right))
-        baseline_values = (
-            asls_baseline(intensity_values)
-            if baseline_integration_method == "asls"
-            else None
-        )
-        quality = measure_signal_quality(
-            rt_values[bounded_left:bounded_right],
-            intensity_values[bounded_left:bounded_right],
-            baseline=(
-                baseline_values[bounded_left:bounded_right]
-                if baseline_values is not None
-                else None
-            ),
-            apex_index=candidate.selection_apex_index - bounded_left,
-        )
-        baseline = integrate_with_baseline(
-            intensity_values,
-            rt_values,
-            left_index,
-            right_index,
-            baseline_method=baseline_integration_method,
-            baseline_values=baseline_values,
-        )
-        if baseline_values is not None:
-            morphology_metrics = gaussian15_positive_asls_residual_metrics(
-                rt_values,
-                intensity_values,
-                baseline_values,
-                bounded_left,
-                bounded_right,
-                window_points=ms1_morphology_smoothing_window_points,
-            )
-    return IntegrationResult(
-        rt_left_min=candidate.peak.peak_start,
-        rt_apex_min=candidate.selection_apex_rt,
-        rt_right_min=candidate.peak.peak_end,
-        raw_apex_rt_min=candidate.raw_apex_rt,
-        rt_width_min=candidate.peak.peak_end - candidate.peak.peak_start,
-        height_raw=candidate.raw_apex_intensity,
-        height_smoothed=candidate.selection_apex_intensity,
-        area_raw_counts_seconds=candidate.peak.area,
-        signal_quality=quality,
-        area_uncertainty=baseline.area_uncertainty if baseline is not None else None,
-        area_uncertainty_formula_version=(
-            baseline.area_uncertainty_formula_version if baseline is not None else ""
+    peak_result: PeakDetectionResult,
+    integration: IntegrationResult,
+    candidate_ms2_evidence: CandidateMS2Evidence | None,
+    count_no_ms2_as_detected: bool,
+) -> PeakHypothesis:
+    """Attach Targeted evidence to the measured selected peak."""
+    score = next(
+        (
+            item
+            for item in reversed(peak_result.candidate_scores)
+            if item.candidate == candidate
         ),
-        baseline_residual_mad=(
-            baseline.baseline_residual_mad if baseline is not None else None
+        None,
+    )
+    evidence = _evidence_from_candidate(
+        candidate,
+        score,
+        candidate_ms2_evidence,
+        count_no_ms2_as_detected=count_no_ms2_as_detected,
+    )
+    if peak_result.reason:
+        evidence = replace(evidence, reason=peak_result.reason)
+    return PeakHypothesis(
+        hypothesis_id=hypothesis_audit_id(
+            sample_name=trace_group.sample_name,
+            target_label=trace_group.context_id,
+            candidate=candidate,
         ),
-        area_uncertainty_noise_source=(
-            baseline.area_uncertainty_noise_source if baseline is not None else ""
-        ),
-        baseline_type=baseline.baseline_type if baseline is not None else "",
-        baseline_score=baseline.baseline_score if baseline is not None else None,
-        raw_scan_indices=raw_scan_indices,
-        area_ms1_morphology=(
-            morphology_metrics.area_positive_asls_residual
-            if morphology_metrics is not None
-            else None
-        ),
-        ms1_morphology_area_source=(
-            MS1_MORPHOLOGY_AREA_SOURCE if morphology_metrics is not None else ""
-        ),
-        ms1_morphology_trace_method=(
-            morphology_metrics.trace_method if morphology_metrics is not None else ""
-        ),
-        ms1_morphology_trace_window_points=(
-            morphology_metrics.trace_window_points
-            if morphology_metrics is not None
-            else None
-        ),
-        ms1_morphology_trace_effective_points=(
-            morphology_metrics.trace_effective_points
-            if morphology_metrics is not None
-            else None
+        trace_group_id=trace_group.trace_group_id,
+        target_label=trace_group.context_id,
+        role=trace_group.role,
+        istd_pair=trace_group.istd_pair,
+        analysis_mode=trace_group.analysis_mode,
+        integration=integration,
+        evidence=evidence,
+        audit=AuditTrail(
+            proposal_sources=candidate.proposal_sources,
+            source_apex_rank=candidate.source_apex_rank,
+            merge_note=candidate.merge_note,
+            selected=True,
+            selection_reference_rt_min=peak_result.selection_reference_rt,
         ),
     )
 
@@ -335,7 +165,6 @@ def _evidence_from_candidate(
     score: PeakCandidateScore | None,
     evidence: CandidateMS2Evidence | None,
     *,
-    analysis_mode: AnalysisMode,
     count_no_ms2_as_detected: bool = False,
 ) -> EvidenceVector:
     facts = score.evidence_facts if score is not None else None
@@ -343,14 +172,6 @@ def _evidence_from_candidate(
         candidate,
         score=score,
         candidate_ms2_evidence=evidence,
-        source=(
-            "targeted_peak" if analysis_mode == "targeted" else "discovery_candidate"
-        ),
-        provenance=(
-            "selected_or_candidate"
-            if analysis_mode == "targeted"
-            else "reacquired_discovery_candidate"
-        ),
     )
     semantics = (
         decision_semantics_from_candidate_facts(
@@ -453,14 +274,12 @@ def _common_evidence_from_peak_candidate(
     *,
     score: PeakCandidateScore | None = None,
     candidate_ms2_evidence: CandidateMS2Evidence | None = None,
-    source: Literal["targeted_peak", "discovery_candidate"],
-    provenance: str,
 ) -> CommonEvidence:
     """Project one captured peak without assigning workflow product authority."""
 
     return CommonEvidence(
-        source=source,
-        provenance=provenance,
+        source="targeted_peak",
+        provenance="selected_or_candidate",
         ms1_peak_found=True,
         ms1_apex_rt_min=candidate.selection_apex_rt,
         ms1_area=candidate.peak.area,
@@ -521,42 +340,9 @@ def _candidate_signal_semantics(
     )
 
 
-def _rejection_reason(
-    candidate: PeakCandidate,
-    score: PeakCandidateScore | None,
-    selected: PeakCandidate | None,
-    selected_score: PeakCandidateScore | None,
-    *,
-    selection_reference_rt: float | None,
-) -> str:
-    if score is not None and selected_score is not None:
-        if _raw_score(score) < _raw_score(selected_score):
-            return "lower_score"
-        if (
-            selection_reference_rt is not None
-            and selected is not None
-            and abs(candidate.selection_apex_rt - selection_reference_rt)
-            > abs(selected.selection_apex_rt - selection_reference_rt)
-        ):
-            return "farther_from_preferred_rt"
-        if score.quality_penalty > selected_score.quality_penalty:
-            return "quality_penalty"
-    return "non_selected_candidate"
-
-
-def _raw_score(score: PeakCandidateScore) -> int:
-    if score.raw_score is None:
-        return -10_000
-    return score.raw_score
-
-
 def _format_float(value: float, *, digits: int = 5) -> str:
     return f"{value:.{digits}f}"
 
 
 def _join(values: tuple[str, ...]) -> str:
     return ";".join(values)
-
-
-def _nearest_index(rt: np.ndarray, value: float) -> int:
-    return int(np.argmin(np.abs(rt - value)))
