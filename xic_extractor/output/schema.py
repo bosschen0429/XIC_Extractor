@@ -9,8 +9,6 @@ class OutputColumn:
 
 
 TARGETED_OUTPUT_SCHEMA_VERSION = "targeted_output"
-TARGETED_LONG_CSV_SCHEMA_VERSION = "targeted_long_csv"
-TARGETED_DIAGNOSTIC_CSV_SCHEMA_VERSION = "targeted_diagnostics_csv"
 
 WORKBOOK_RESULT_HEADERS: tuple[str, ...] = (
     "SampleName",

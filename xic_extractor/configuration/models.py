@@ -14,7 +14,6 @@ class ExtractionConfig:
     data_dir: Path
     dll_dir: Path
     output_csv: Path
-    diagnostics_csv: Path
     ms2_precursor_tol_da: float
     nl_min_intensity_ratio: float
     execution: ExecutionProfile

@@ -1,13 +1,9 @@
-import json
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from xic_extractor.configuration.csv_io import (
-    encode_target_rows,
-    read_settings,
-)
+from xic_extractor.configuration.csv_io import encode_target_rows
 from xic_extractor.configuration.hashing import compute_target_config_hash
 from xic_extractor.configuration.models import ConfigError, ExtractionConfig, Target
 from xic_extractor.configuration.settings import (
@@ -18,14 +14,11 @@ from xic_extractor.configuration.target_list_files import (
     create_target_list,
     load_target_list,
 )
-from xic_extractor.configuration.targets import _read_targets
 from xic_extractor.configuration.workspace_state import (
     STATE_NAME,
     read_workspace,
     workspace_settings,
 )
-
-DELTA_MASS_RECEIPT = "delta_mass.json"
 
 
 @dataclass(frozen=True)
@@ -114,39 +107,3 @@ def prepare_targeted_config(
         if workspace is not None:
             workspace.cleanup()
         raise
-
-
-def load_config_snapshot(
-    config_dir: Path,
-    *,
-    settings_overrides: dict[str, str] | None = None,
-    output_dir: Path | None = None,
-) -> tuple[ExtractionConfig, list[Target]]:
-    """Read explicit machine-generated CSV receipts; never discover user inputs."""
-    settings_path = config_dir / "settings.csv"
-    targets_path = config_dir / "targets.csv"
-
-    raw_settings = read_settings(settings_path)
-    try:
-        settings = resolve_settings(
-            raw_settings, settings_overrides, settings_path=settings_path
-        )
-    except ConfigError as exc:
-        raise ConfigError(f"{settings_path}: {exc}") from exc
-
-    output_dir = (
-        Path(output_dir) if output_dir is not None else default_output_dir(config_dir)
-    )
-    output_dir.mkdir(parents=True, exist_ok=True)
-
-    config = build_extraction_config(settings, settings_path, output_dir)
-    details_path = config_dir / DELTA_MASS_RECEIPT
-    targets = _read_targets(
-        targets_path,
-        delta_mass=json.loads(details_path.read_text(encoding="utf-8"))
-        if details_path.exists()
-        else None,
-    )
-    return replace(
-        config, target_config_hash=compute_target_config_hash(targets_path.read_bytes())
-    ), targets

@@ -4,7 +4,7 @@ from xml.etree import ElementTree
 from zipfile import ZipFile
 
 import pytest
-from openpyxl import load_workbook
+from openpyxl import Workbook, load_workbook
 
 from tests.execution_fixtures import in_process_execution
 from tests.targeted_fixtures import candidate_ms2_evidence, selected_targeted_hypothesis
@@ -15,9 +15,11 @@ from xic_extractor.extraction.result_models import (
     RunOutput,
 )
 from xic_extractor.output.messages import DiagnosticRecord
+from xic_extractor.output.sheet_results import _build_data_sheet
 from xic_extractor.output.targeted_product_model import (
     TargetedProductProjection,
 )
+from xic_extractor.output.workbook_styles import FOCUS, INK, MUTED
 from xic_extractor.peak_detection.integration_result import IntegrationResult
 from xic_extractor.peak_detection.models import (
     PeakCandidate,
@@ -248,7 +250,6 @@ def _config(
         data_dir=tmp_path / "raw",
         dll_dir=tmp_path / "dll",
         output_csv=tmp_path / "output" / "xic_results.csv",
-        diagnostics_csv=tmp_path / "output" / "xic_diagnostics.csv",
         ms2_precursor_tol_da=0.5,
         nl_min_intensity_ratio=0.01,
         execution=in_process_execution(),
@@ -379,3 +380,156 @@ def test_counted_backfill_doubt_names_quality_not_identity(
     assert saved["Counted Detection"] == "TRUE"
     assert saved["RT"] == result.reported_rt
     assert saved["Area"] == result.reported_peak_area
+
+
+_COUNTED = {"counted_detection": "TRUE", "product_state": "detected_clean"}
+_MISSED = {"counted_detection": "FALSE", "product_state": "not_counted"}
+
+
+def test_data_sheet_preserves_measurements_and_marks_labels_to_look_at() -> None:
+    rows = [
+        _long_row(
+            "Tumor_1", "Analyte", "9.1234", "12345.6", **_COUNTED, basis="NL 確認"
+        ),
+        _long_row(
+            "Tumor_2",
+            "Analyte",
+            "9.2",
+            "22345.6",
+            **_COUNTED,
+            basis="ISTD 位置",
+            doubts="無 MS2、訊號缺口",
+        ),
+        _long_row("Tumor_3", "Analyte", "ND", "ND", **_MISSED, basis="無可用 MS1 峰"),
+        _long_row("Tumor_4", "Analyte", "9.3", "100", **_MISSED, basis="峰形不完整"),
+    ]
+    wb = Workbook()
+    ws = wb.active
+    _build_data_sheet(ws, rows)
+    records = _sheet_records(ws)
+    assert [(r["SampleName"], r["RT"], r["Area"]) for r in records] == [
+        ("Tumor_1", 9.1234, 12345.6),
+        ("Tumor_2", 9.2, 22345.6),
+        ("Tumor_3", "ND", "ND"),
+        ("Tumor_4", 9.3, 100),
+    ]
+    assert [(r["依據"], r["疑點"] or "") for r in records] == [
+        ("NL 確認", ""),
+        ("ISTD 位置", "無 MS2、訊號缺口"),
+        ("無可用 MS1 峰", ""),
+        ("峰形不完整", ""),
+    ]
+    accent = [
+        (ws[f"G{row}"].font.color.rgb[-6:], ws[f"H{row}"].font.color.rgb[-6:])
+        for row in range(2, 6)
+    ]
+    assert accent == [(INK, INK), (INK, FOCUS), (MUTED, MUTED), (FOCUS, MUTED)]
+    assert ws["C2"].number_format == "0.00"
+    assert ws["D2"].number_format == "0.00E+00"
+    assert ws["A2"].alignment.horizontal == "left"
+    assert {ws[cell].alignment.horizontal for cell in ("C2", "D2")} == {"right"}
+    assert records[0]["IntSmoothed"] == 900
+    assert records[0]["Int"] == 1000
+    assert records[0]["PeakWidth"] == 0.4
+    assert ws["E2"].number_format == "0.00E+00"
+    assert ws.freeze_panes == "C2"
+    assert ws.tables["TargetedResults"].ref == "A1:M5"
+    assert ws.auto_filter.ref is None
+    wb.close()
+
+
+def test_data_sheet_keeps_each_filtered_row_self_identifying() -> None:
+    rows = [
+        _long_row("Tumor_1", "A", "9.1", "100"),
+        _long_row("Tumor_1", "B", "9.2", "200"),
+    ]
+    wb = Workbook()
+    _build_data_sheet(wb.active, rows)
+    records = _sheet_records(wb.active)
+    assert not wb.active.merged_cells.ranges
+    assert [(r["SampleName"], r["Target"], r["Group"]) for r in records] == [
+        ("Tumor_1", "A", "Tumor"),
+        ("Tumor_1", "B", "Tumor"),
+    ]
+    wb.close()
+
+
+def test_data_sheet_shows_saved_labels_without_dumping_projection_codes() -> None:
+    row = _long_row(
+        "SampleA",
+        "Analyte",
+        "9.1",
+        "123",
+        counted_detection="FALSE",
+        product_state="ambiguous",
+        basis="證據衝突",
+    )
+    row.update(
+        {
+            "Projection Reason": "conflict: ambiguous_evidence",
+            "Projection Conflict Reasons": "ambiguous_evidence",
+        }
+    )
+    wb = Workbook()
+    _build_data_sheet(wb.active, [row])
+    record = _sheet_records(wb.active)[0]
+    assert record["依據"] == "證據衝突"
+    assert record["Area"] == 123
+    assert record["Counted Detection"] == "FALSE"
+    assert not any(header.startswith("Projection ") for header in record)
+    assert {"Reason", "Review Reason", "NL Evidence"}.isdisjoint(record)
+    wb.close()
+
+
+def test_data_sheet_forces_sample_names_and_target_labels_to_literal_text() -> None:
+    rows = [_long_row("+Sample", "=Bad", "9.1", "10000")]
+    wb = Workbook()
+    ws = wb.active
+
+    _build_data_sheet(ws, rows)
+
+    assert ws["A2"].value == "'+Sample"
+    assert ws["A2"].data_type != "f"
+    assert ws["B2"].value == "'=Bad"
+    assert ws["B2"].data_type != "f"
+
+
+def _sheet_records(ws):
+    rows = iter(ws.values)
+    headers = next(rows)
+    return [dict(zip(headers, row, strict=True)) for row in rows]
+
+
+def _long_row(
+    sample_name: str,
+    target: str,
+    rt: str,
+    area: str,
+    *,
+    counted_detection: str | None = None,
+    product_state: str = "",
+    basis: str = "",
+    doubts: str = "",
+) -> dict[str, str]:
+    row = {
+        "SampleName": sample_name,
+        "Group": "Tumor" if sample_name.startswith("Tumor") else "QC",
+        "Target": target,
+        "RT": rt,
+        "Area": area,
+        "Int": "1000",
+        "IntSmoothed": "900",
+        "PeakStart": "8.9",
+        "PeakEnd": "9.3",
+        "PeakWidth": "0.4000",
+        "依據": basis,
+        "疑點": doubts,
+    }
+    if counted_detection is not None:
+        row.update(
+            {
+                "Product State": product_state,
+                "Counted Detection": counted_detection,
+            }
+        )
+    return row

@@ -929,9 +929,6 @@ def test_run_raises_before_processing_when_reader_preflight_fails(
     with pytest.raises(RawReaderError, match="pythonnet is not installed"):
         _run(config, [_target("Analyte")])
 
-    assert not config.output_csv.exists()
-    assert not config.diagnostics_csv.exists()
-
 
 def test_shared_ion_region_keeps_ms1_only_and_confirmed_nl_distinct(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -1710,7 +1707,6 @@ def _config(tmp_path: Path) -> ExtractionConfig:
         data_dir=data_dir,
         dll_dir=dll_dir,
         output_csv=output_dir / "xic_results.csv",
-        diagnostics_csv=output_dir / "xic_diagnostics.csv",
         ms2_precursor_tol_da=0.5,
         nl_min_intensity_ratio=0.01,
         execution=in_process_execution(),

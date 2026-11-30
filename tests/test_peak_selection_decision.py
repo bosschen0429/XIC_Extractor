@@ -1,4 +1,3 @@
-from tests.target_extraction_fixtures import candidate_for_peak
 from xic_extractor.peak_detection.evidence_semantics import EvidenceDecisionSemantics
 from xic_extractor.peak_detection.hypotheses import (
     AuditTrail,
@@ -6,7 +5,6 @@ from xic_extractor.peak_detection.hypotheses import (
     IntegrationResult,
     PeakHypothesis,
 )
-from xic_extractor.peak_detection.models import PeakDetectionResult, PeakResult
 from xic_extractor.peak_detection.selection_decision import (
     selection_decision_from_hypothesis,
 )
@@ -17,7 +15,7 @@ def test_selection_decision_projects_accepted_typed_semantics() -> None:
         evidence=EvidenceVector(
             raw_score=95,
             support_labels=("strict_nl_ok", "local_sn_strong"),
-            reason="decision: accepted",
+            projected_reason="decision: accepted",
             ms2_present=True,
             nl_match=True,
             decision_semantics=EvidenceDecisionSemantics(
@@ -41,7 +39,7 @@ def test_selection_decision_projects_review_and_source_context() -> None:
             support_labels=("shape_clean",),
             concern_labels=("rt_prior_far",),
             cap_labels=("rt_window_cap",),
-            reason="decision: review",
+            projected_reason="decision: review",
             quality_flags=("low_trace_continuity",),
             rt_prior_min=8.45,
             region_trace_continuity=0.72,
@@ -67,7 +65,7 @@ def test_selection_decision_projects_chrom_segment_source_context() -> None:
     hypothesis = _hypothesis(
         evidence=EvidenceVector(
             support_labels=("local_sn_strong", "trace_clean"),
-            reason="decision: accepted",
+            projected_reason="decision: accepted",
             decision_semantics=EvidenceDecisionSemantics(
                 decision_class="accepted",
                 support_reasons=("ms1_coherent", "chrom_peak_segment_context"),
@@ -86,7 +84,7 @@ def test_selection_decision_projects_chrom_segment_source_context() -> None:
 def test_selection_decision_retains_no_ms2_policy() -> None:
     hypothesis = _hypothesis(
         evidence=EvidenceVector(
-            reason="decision: review only, not counted",
+            projected_reason="decision: review only, not counted",
             cap_labels=("no_ms2_cap",),
             decision_semantics=EvidenceDecisionSemantics(
                 decision_class="not_counted",
@@ -95,43 +93,12 @@ def test_selection_decision_retains_no_ms2_policy() -> None:
             ),
         )
     )
-    peak_result = PeakDetectionResult(
-        status="OK",
-        selected_candidate=candidate_for_peak(
-            PeakResult(
-                rt=8.5,
-                intensity=1200.0,
-                intensity_smoothed=1100.0,
-                area=1234.0,
-                peak_start=8.4,
-                peak_end=8.6,
-            )
-        ),
-        n_prominent_peaks=1,
-        reason="decision: review only, not counted",
-    )
-
-    decision = selection_decision_from_hypothesis(hypothesis, peak_result=peak_result)
+    decision = selection_decision_from_hypothesis(hypothesis)
 
     assert decision.decision_class == "not_counted"
     assert decision.projected_reason == "decision: review only, not counted"
     assert decision.not_counted_reasons == ("missing_ms2_policy_not_counted",)
     assert "candidate_aligned_ms2_nl" in decision.evidence_sources
-
-
-def test_selection_decision_falls_back_when_typed_semantics_are_missing() -> None:
-    hypothesis = _hypothesis(
-        evidence=EvidenceVector(
-            reason="legacy reason",
-            support_labels=("strict_nl_ok",),
-            cap_labels=("trace_quality_cap",),
-        )
-    )
-
-    decision = selection_decision_from_hypothesis(hypothesis)
-
-    assert decision.decision_class == "review"
-    assert decision.review_reasons == ("insufficient_typed_evidence",)
 
 
 def _hypothesis(

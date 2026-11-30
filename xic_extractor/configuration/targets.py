@@ -33,10 +33,6 @@ from xic_extractor.mass_accuracy import mz_tolerance_da
 LOGGER = logging.getLogger(__name__)
 
 
-def _read_targets(path: Path, *, delta_mass: Mapping | None = None) -> list[Target]:
-    return _parse_target_rows(path, _read_target_rows(path), delta_mass)
-
-
 def parse_target_rows(
     rows: Sequence[Mapping[str, str]],
     path: Path = Path("targets.csv"),
@@ -283,7 +279,7 @@ def read_targets(path: Path) -> tuple[Target, ...]:
         from xic_extractor.configuration.target_list_files import load_target_list
 
         return load_target_list(path).targets
-    return tuple(_read_targets(path))
+    return tuple(_parse_target_rows(path, _read_target_rows(path), None))
 
 
 @dataclass(frozen=True)

@@ -92,7 +92,7 @@ def test_istd_rt_conflict_inside_target_window_stays_counted() -> None:
             ms1_morphology_area_source="gaussian15_positive_asls_residual",
         ),
         evidence=EvidenceVector(
-            reason="decision: accepted",
+            projected_reason="decision: accepted",
             decision_semantics=EvidenceDecisionSemantics(
                 decision_class="ambiguous",
                 support_reasons=("ms1_coherent", "candidate_aligned_ms2_nl"),
@@ -488,7 +488,7 @@ def _result_with_targeted_projection_semantics(
             )
         ),
         evidence=EvidenceVector(
-            reason=reason,
+            projected_reason=reason,
             quality_flags=quality_flags,
             decision_semantics=EvidenceDecisionSemantics(
                 decision_class="ambiguous",
@@ -564,7 +564,7 @@ def _selected_hypothesis_with_integration(
         istd_pair="ISTD",
         integration=integration,
         evidence=EvidenceVector(
-            reason="selected spine",
+            projected_reason="selected spine",
             decision_semantics=EvidenceDecisionSemantics(
                 decision_class="review",
                 support_reasons=support_reasons,
