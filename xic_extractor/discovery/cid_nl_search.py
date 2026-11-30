@@ -85,7 +85,10 @@ def discover_sample(
     )
     try:
         with opener(raw_path, job.dll_dir) as raw:
-            ms1_scan_numbers = raw.ms1_scan_numbers()
+            with timing_recorder.stage(
+                "discover.ms1_scan_list", sample_stem=raw_path.stem
+            ):
+                ms1_scan_numbers = raw.ms1_scan_numbers()
             try:
                 capture = search_cid_nl_sample(
                     raw,

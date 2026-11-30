@@ -570,6 +570,7 @@ def test_single_raw_pipeline_records_discovery_timing_stages(
 
     records_by_stage = {record.stage: record for record in recorder.records}
     assert set(records_by_stage) == {
+        "discover.ms1_scan_list",
         "discover.ms2_events",
         "discover.ion_grouping",
         "discover.ms1_capture",
