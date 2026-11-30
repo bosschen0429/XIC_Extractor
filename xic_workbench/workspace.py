@@ -130,12 +130,14 @@ class _OpenedResult:
         first: PreparedReport,
         curation: PublishedCuration | None,
         artifact: dict[str, str] | None,
+        raw_dir: str,
     ) -> None:
         self.id = uuid.uuid4().hex
         self.path = path
         self.first = first
         self.curation = curation
         self.artifact = artifact
+        self.review_raw_dir = raw_dir
         self.page_id, self.page = self.id, first
         self.pages: dict[str, _IssuedPage] = {}
         self.details: dict[str, dict[str, Any]] = {}
@@ -173,7 +175,9 @@ class ReviewWorkspace:
             result = self._opened
             return copy.deepcopy(
                 {
-                    "page": result.listing if result else None,
+                    "page": dict(result.listing, raw_dir=result.review_raw_dir)
+                    if result
+                    else None,
                     "detail": result.detail.reply if result and result.detail else None,
                     "job": self._job.state if self._job else None,
                 }
@@ -240,7 +244,9 @@ class ReviewWorkspace:
                 )
         return {**evaluation.preview, "review_follows": follows}
 
-    def open(self, source: Any) -> dict[str, Any]:
+    def open(
+        self, source: Any, *, raw_dir: str = "", previous_result_id: str | None = None
+    ) -> dict[str, Any]:
         given = Path(_text(source, "結果資料夾、Targeted XLSX 或 SQLite 檔案"))
         curation = None
         if given.is_dir() and is_curation(given):
@@ -273,7 +279,9 @@ class ReviewWorkspace:
                 )
 
             try:
-                page = self._with_sample_groups(prepare_report(path, first_page))
+                page = prepare_report(path, first_page)
+                recorded_raw = self._recorded_raw_dir(page)
+                page = self._with_sample_groups(page, recorded_raw)
             except InspectorError as exc:
                 cause = exc.__cause__
                 if not isinstance(cause, ExplanationError):
@@ -300,7 +308,20 @@ class ReviewWorkspace:
                 )
             else:
                 artifact = None
-            result = self._opened = _OpenedResult(path, page, curation, artifact)
+            previous = self._opened
+            if previous_result_id is None:
+                selected_raw = str(recorded_raw or raw_dir)
+            elif (
+                previous
+                and previous.id == previous_result_id
+                and previous.first.source == page.source
+            ):
+                selected_raw = raw_dir
+            else:
+                selected_raw = str(recorded_raw or "")
+            result = self._opened = _OpenedResult(
+                path, page, curation, artifact, selected_raw
+            )
             self._replace_job()
             if isinstance(page.source, EvidenceLocator):
                 self._executor.submit(_load_review_curves)
@@ -366,9 +387,8 @@ class ReviewWorkspace:
         request: SelectionRequest,
         overview: dict[str, Any] | None,
     ) -> PreparedReport:
-        page = self._with_sample_groups(
-            prepare_report(result.path, request, expected_source=result.first.source)
-        )
+        page = prepare_report(result.path, request, expected_source=result.first.source)
+        page = self._with_sample_groups(page, self._recorded_raw_dir(page))
         if overview and overview.get("kind") == "untargeted":
             page.payload["summary"].setdefault("overview", overview)
         return page
@@ -386,7 +406,7 @@ class ReviewWorkspace:
         )
 
     @staticmethod
-    def _raw_dir(page: PreparedReport) -> Path | None:
+    def _recorded_raw_dir(page: PreparedReport) -> Path | None:
         """The RAW folder the result recorded for its analysis."""
         if isinstance(page.source, EvidenceLocator):
             from xic_extractor.matrix_curation.source import run_raw_dir
@@ -397,12 +417,13 @@ class ReviewWorkspace:
         )
         return Path(recorded) if recorded else None
 
-    def _with_sample_groups(self, page: PreparedReport) -> PreparedReport:
+    def _with_sample_groups(
+        self, page: PreparedReport, folder: Path | None
+    ) -> PreparedReport:
         """Group a result's samples by its RAW folder's sample information,
         else keep the groups the result recorded."""
         from xic_workbench.samples import folder_sample_groups
 
-        folder = self._raw_dir(page)
         groups = (
             folder_sample_groups(self.analysis.config_dir, folder) if folder else {}
         )
@@ -455,7 +476,7 @@ class ReviewWorkspace:
             "curatable": isinstance(page.source, EvidenceLocator)
             and _curatable(page.source.matrix_path.parent),
             "source_kind": page.payload["summary"].get("source_kind", "evidence"),
-            "raw_dir": str(raw_dir) if (raw_dir := self._raw_dir(page)) else "",
+            "raw_dir": result.review_raw_dir,
             "target_names": page.payload["summary"].get("target_names", []),
             "target_role": page.payload["selection"].get("target_role"),
             "overview": page.payload["summary"].get("overview"),
@@ -647,6 +668,7 @@ class ReviewWorkspace:
                     raise ValueError("RAW 或 DLL 資料夾不存在。")
                 if self.analysis.jobs.busy:
                     raise WorkspaceBusy("分析執行中；完成後才能讀取 RAW。")
+                result.review_raw_dir = str(raw_dir)
             self._replace_job()
             result.detail = detail
             job = _CurveRead(reply["item"]["id"], samples, raw_needed=raw_needed)

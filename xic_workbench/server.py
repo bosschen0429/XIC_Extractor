@@ -336,7 +336,11 @@ def create_server(
                 self._send(200, {"ok": True})
                 return
             elif path == "/api/open":
-                result = workspace.open(values["source"])
+                result = workspace.open(
+                    values["source"],
+                    raw_dir=values.get("raw_dir", ""),
+                    previous_result_id=values.get("previous_result_id"),
+                )
             elif path == "/api/query":
                 result = workspace.query(values.pop("result_id"), values)
             elif path == "/api/detail":

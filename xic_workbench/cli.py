@@ -29,7 +29,7 @@ def main(argv: list[str] | None = None) -> int:
         nargs="?",
         help="Batch output folder, Targeted XLSX, or alignment_explanation.sqlite",
     )
-    parser.add_argument("--raw-dir", default=os.environ.get("XIC_RAW_ROOT", ""))
+    parser.add_argument("--raw-dir")
     parser.add_argument(
         "--dll-dir", default=os.environ.get("THERMO_RAWFILE_READER_DLL_DIR", "")
     )
@@ -51,7 +51,10 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.WARNING)
     defaults = {
         "source": args.source or "",
-        "raw_dir": args.raw_dir,
+        "raw_dir": args.raw_dir
+        if args.raw_dir is not None
+        else os.environ.get("XIC_RAW_ROOT", ""),
+        "review_raw_dir": (args.raw_dir or "") if args.source else "",
         "dll_dir": args.dll_dir,
     }
     with DesktopInstance(args.config_dir or CONFIG_DIR, defaults, args.port) as desktop:

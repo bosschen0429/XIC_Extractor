@@ -21,6 +21,7 @@ from tests.workbench_browser_fixtures import (
     BACKGROUND_JOB_TIMEOUT_MS,
     HANDSHAKE_TIMEOUT_S,
     _configure_curve_sources,
+    _expand_section,
     _open_results,
     _read_unread_curves,
     _wait_for_curve_report,
@@ -999,7 +1000,37 @@ def test_cached_sample_replaces_a_pending_raw_read(workbench, tmp_path, monkeypa
         release.set()
 
 
-def test_targeted_row_xic_without_raw_asks_once_and_opens_when_the_folder_is_set(
+@pytest.mark.parametrize(
+    "explicit", [False, True], ids=["analysis-default", "paired-raw"]
+)
+def test_launch_result_only_uses_a_raw_folder_supplied_for_it(
+    browser, browser_diagnostics, browser_errors, tmp_path, monkeypatch, explicit
+):
+    from tests.workbench_lifecycle_fixtures import _launch
+    from tests.xic_inspector_targeted_workbook_fixtures import (
+        write_rare_detection_workbook,
+    )
+
+    workbook = write_rare_detection_workbook(tmp_path / "without-raw.xlsx")
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    monkeypatch.setenv("XIC_RAW_ROOT", str(raw))
+    args = ["--raw-dir", str(raw)] if explicit else []
+    with (
+        _launch(tmp_path / "config", str(workbook), *args) as (_, url),
+        browser.new_context() as context,
+    ):
+        page = context.new_page()
+        browser_diagnostics.attach(page, browser_errors)
+        page.goto(url)
+        expect(page.locator("#batch-description")).to_have_text(workbook.name)
+        expect(page.locator("#raw-dir")).to_have_value(str(raw) if explicit else "")
+
+
+@pytest.mark.parametrize(
+    "workbench_defaults", [{"raw_dir": "unrelated-analysis-default"}]
+)
+def test_switching_result_without_raw_asks_once_and_reads_the_selected_folder(
     workbench, tmp_path, monkeypatch
 ):
     from tests.xic_inspector_targeted_workbook_fixtures import (
@@ -1008,13 +1039,24 @@ def test_targeted_row_xic_without_raw_asks_once_and_opens_when_the_folder_is_set
     )
 
     raw_dir = tmp_path / "review-raw"
-    install_targeted_raws(monkeypatch, raw_dir, {"S5": 1000}, pair_scale=1000)
+    reads = install_targeted_raws(monkeypatch, raw_dir, {"S5": 1000}, pair_scale=1000)
     page = workbench
     page.set_viewport_size({"width": 1280, "height": 480})
     workbook = write_rare_detection_workbook(tmp_path / "rare.xlsx")
     _open_results(page)
+    prior_raw = tmp_path / "prior-batch"
+    prior_raw.mkdir()
+    (prior_raw / "S5.raw").write_bytes(b"previous acquisition")
+    first = write_rare_detection_workbook(tmp_path / "first.xlsx", raw_dir=prior_raw)
+    page.locator("#source").fill(str(first))
+    page.locator("#open-form button[type=submit]").click()
+    expect(page.locator("#raw-dir")).to_have_value(str(prior_raw))
+    page.locator("#batch-description").click()
     page.locator("#source").fill(str(workbook))
     page.locator("#open-form button[type=submit]").click()
+    expect(page.locator("#raw-dir")).to_have_value("")
+    page.reload()
+    expect(page.locator("#raw-dir")).to_have_value("")
     page.locator("#targeted-overview td button", has_text="Analyte").click()
     row_button = page.locator("#recorded-review").get_by_role(
         "button", name="看 S5 的 Analyte XIC", exact=True
@@ -1024,6 +1066,7 @@ def test_targeted_row_xic_without_raw_asks_once_and_opens_when_the_folder_is_set
     row_button.click()
     expect(page.locator("#xic-dialog")).to_be_hidden()
     expect(page.locator("#raw-dir")).to_be_focused()
+    assert not reads
     expect(page.locator("#raw-dir")).to_be_in_viewport()
     expect(page.locator("#curve-source-status")).to_contain_text(
         "看 XIC 需要 RAW 資料夾"
@@ -1038,6 +1081,8 @@ def test_targeted_row_xic_without_raw_asks_once_and_opens_when_the_folder_is_set
     review = _wait_for_curve_report(page)
     expect(review.locator(".tx-chart-title")).to_have_text(["Analyte", "ISTD"])
     expect(page.locator("#xic-sample")).to_have_value("S5")
+    page.reload()
+    expect(page.locator("#raw-dir")).to_have_value(str(raw_dir))
 
 
 def test_targeted_row_xic_reads_the_raw_folder_the_result_recorded(
@@ -1065,9 +1110,15 @@ def test_targeted_row_xic_reads_the_raw_folder_the_result_recorded(
     review = _wait_for_curve_report(page)
     expect(review.locator(".tx-chart-title")).to_have_text(["Analyte", "ISTD"])
     moved = str(tmp_path / "moved")
-    page.locator("#raw-dir").evaluate(
-        "(input, value) => { input.value = value; }", moved
-    )
-    with page.expect_response(lambda r: r.url.endswith("/api/open")):
-        page.locator("#open-form").evaluate("form => form.requestSubmit()")
+    page.locator("#xic-close").click()
+    _expand_section(page, "#curve-settings")
+    page.locator("#raw-dir").fill(moved)
+    page.locator("#batch-description").click()
+    with page.expect_response("**/api/open"):
+        page.locator("#open-form button[type=submit]").click()
     expect(page.locator("#raw-dir")).to_have_value(moved)
+    write_rare_detection_workbook(workbook, counted_area=99)
+    page.locator("#batch-description").click()
+    with page.expect_response("**/api/open"):
+        page.locator("#open-form button[type=submit]").click()
+    expect(page.locator("#raw-dir")).to_have_value("")

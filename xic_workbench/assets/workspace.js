@@ -771,20 +771,22 @@ function selectCurveSample(id) {
   state.samples = new Set([id]);
   return startCurves();
 }
-async function openBatch() {
-  const page = await loadBatch();
+async function openBatch(reviewPaths) {
+  const page = await loadBatch(reviewPaths);
   document.dispatchEvent(new CustomEvent("xic:result-opened", {detail: page}));
 }
-async function loadBatch() {
-  const previous = state.page?.source;
+async function loadBatch(reviewPaths) {
   setCurveJob(null);
-  const page = await api("/api/open", { source: $("source").value });
+  const paths = reviewPaths ? {raw_dir: reviewPaths.raw_dir} : state.page
+    ? {previous_result_id: state.page.result_id, raw_dir: $("raw-dir").value} : {};
+  const page = await api("/api/open", {source: $("source").value, ...paths});
+  $("raw-dir").value = page.raw_dir;
+  if (reviewPaths?.dll_dir) $("dll-dir").value = reviewPaths.dll_dir;
   $("query-form").reset();
   state.filters = {};
   state.samples = new Set();
   state.awaitingPreview = page.overview?.kind === "untargeted" && page.curatable &&
     !page.curation && !page.curation_preview;
-  if (page.raw_dir && page.source !== previous) $("raw-dir").value = page.raw_dir;
   renderPage(page);
   showSourceForm(false);
   if (page.overview) showTargetedOverview();
@@ -1141,14 +1143,10 @@ document.addEventListener("click", async (event) => {
   }
 });
 export function openReview(source, reviewPaths) {
-  $("source").value = source;
-  if (reviewPaths) {
-    $("raw-dir").value = reviewPaths.raw_dir;
-    $("dll-dir").value = reviewPaths.dll_dir;
-  } else {
-    $("raw-dir").value = "";
-  }
-  action(openBatch, "正在讀取分析結果…");
+  action(() => {
+    $("source").value = source;
+    return openBatch(reviewPaths);
+  }, "正在讀取分析結果…");
 }
 export function curationPreviewSettled(sourceDir) {
   const source = folderKey(sourceDir);
@@ -1183,12 +1181,11 @@ export const session = openSession();
 export const ready = action(async () => {
   const { defaults } = await session;
   $("source").value = defaults.source || "";
-  $("raw-dir").value = defaults.raw_dir || "";
   $("dll-dir").value = defaults.dll_dir || "";
   const review = await api("/api/review");
   if (review.page) {
     $("source").value = review.page.source;
-    if (review.page.raw_dir && !$("raw-dir").value) $("raw-dir").value = review.page.raw_dir;
+    $("raw-dir").value = review.page.raw_dir;
     renderPage(review.page);
     showSourceForm(false);
     if (review.job) state.samples = new Set(review.job.sample_ids);
@@ -1200,7 +1197,7 @@ export const ready = action(async () => {
       $("job-progress").hidden = false;
       pollJob(review.job.id, state.curveView);
     }
-  } else if ($("source").value) await openBatch();
+  } else if ($("source").value) await openBatch({raw_dir: defaults.review_raw_dir});
   else status("");
   return { page: state.page, opened: !review.page && !!defaults.source };
 }, "正在連接本機工作區…");
