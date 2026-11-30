@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -34,7 +34,6 @@ from xic_inspector.selection.canonical import (
     Witness,
     build_canonical_ref,
 )
-from xic_inspector.selection.query import filter_by_query
 from xic_inspector.selection.strata import classify_scoped_stratum
 from xic_inspector.sources import cid_nl_presentation as presentation
 
@@ -72,8 +71,6 @@ class ItemEvidence:
 
     item: CanonicalItem
     cards: tuple[Card, ...]
-    route: dict[str, Any]
-    reason: Any
     state: Any
     losses: tuple[float, ...]
     cells: tuple[dict[str, Any], ...]
@@ -115,20 +112,13 @@ def build_item_evidence(
     cells_by_sample = {cell["sample_key"]: cell for cell in cells}
     witnesses = _witnesses(evidence, kind, identifier, gid, group, scoped)
 
-    triggers: list[dict[str, Any]] = []
-    if group is not None and group_attention(group.disposition):
-        triggers.append({"scope": "group", "ref": gid, "reason": group.disposition})
-    for sid, cell in cells_by_sample.items():
-        reason = cell_attention(
-            cell["variant"], cell["value"], bool(cell["risk_flags"])
-        )
-        if reason:
-            triggers.append(
-                _trigger((identifier, sid), reason, {sid}, cell["reason_codes"])
-            )
+    attention = (group is not None and group_attention(group.disposition)) or any(
+        cell_attention(cell["variant"], cell["value"], bool(cell["risk_flags"]))
+        for cell in cells_by_sample.values()
+    )
     excluded = {sid for _, sid in excluded_keys}
     stratum = classify_scoped_stratum(
-        is_attention=bool(triggers),
+        is_attention=attention,
         is_excluded=bool(excluded),
         has_null_cell=any(c["quantitative_value"] is None for c in cells),
         has_zero_cell=any(c["quantitative_value"] == 0 for c in cells),
@@ -166,11 +156,10 @@ def build_item_evidence(
         sample_ids=tuple(sample_ids),
         witnesses=tuple(witnesses),
         stratum=stratum,
-        is_attention=bool(triggers),
-        details={"attention_triggers": triggers, "review_summary": review_summary},
+        is_attention=attention,
+        details={"review_summary": review_summary},
     )
     row = group if kind == "row" else None
-    route = {"destination": row.destination, "reason": row.disposition} if row else {}
     cards = tuple(
         Card(
             "exclusions",
@@ -185,11 +174,11 @@ def build_item_evidence(
     return ItemEvidence(
         item=item,
         cards=cards,
-        route=route,
-        reason=group.disposition if group is not None else "unavailable",
         state=evidence.groups[min(groups)].disposition
         if groups
-        else route.get("reason"),
+        else row.disposition
+        if row
+        else None,
         losses=tuple(
             sorted(
                 {
@@ -214,16 +203,6 @@ def build_item_evidence(
 
 def _samples(keys: Iterable[CandidateKey]) -> frozenset[str]:
     return frozenset(sid for _, sid in keys)
-
-
-def _trigger(ref, reason, samples, reason_codes) -> dict[str, Any]:
-    return {
-        "scope": "sample",
-        "ref": ref,
-        "reason": reason,
-        "sample_ids": sorted(samples),
-        "reason_codes": [code for code in reason_codes if isinstance(code, str)],
-    }
 
 
 def _witnesses(
@@ -346,23 +325,10 @@ class CidNlSource:
                     group.candidates,
                     scope,
                 )
-            views.append(
-                replace(
-                    view,
-                    item=replace(view.item, matched_witnesses=item.matched_witnesses),
-                )
-            )
+            views.append(view)
         return self._render(views, check_cancel=check_cancel)
 
     def select_items(self, scope, request):
-        criteria = dict(
-            candidate_ids=request.candidate_ids,
-            group_ids=request.group_ids,
-            mz_min=request.mz_min,
-            mz_max=request.mz_max,
-            rt_min=request.rt_min,
-            rt_max=request.rt_max,
-        )
         review_scope = request.review_scope
         if request.strategy != "query":
             raise InspectorError(
@@ -379,7 +345,12 @@ class CidNlSource:
                 removed=request.curation_removed_ids,
                 offset=request.offset,
                 limit=request.limit,
-                **criteria,
+                candidate_ids=request.candidate_ids,
+                group_ids=request.group_ids,
+                mz_min=request.mz_min,
+                mz_max=request.mz_max,
+                rt_min=request.rt_min,
+                rt_max=request.rt_max,
             )
             if request.nearest_mz is not None:
                 (
@@ -427,10 +398,6 @@ class CidNlSource:
             selected = []
             for item_id in ids:
                 primary = item(item_id)
-                with_matches, _, _ = filter_by_query([primary], **criteria, limit=1)
-                primary = replace(
-                    primary, matched_witnesses=with_matches[0].matched_witnesses
-                )
                 selected.append(primary)
                 if request.nearest_mz is not None:
                     self.mz_distances[primary.serialized_ref] = distances[item_id]

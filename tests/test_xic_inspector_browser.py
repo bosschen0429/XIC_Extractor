@@ -461,7 +461,7 @@ def test_curve_review_states_origin_competition_and_outliers_by_marks(review_pag
     rows = {row["sample_id"]: row for row in payload["items"][0]["samples"]}
     moved = "可能改歸另一組：3 個峰，RT 6.0–8.0 min"
     rows["B"].update(
-        risk_labels=["低 SNR", moved],
+        risk_labels=["低 SNR"],
         competition=[
             {
                 "label": moved,
@@ -473,7 +473,6 @@ def test_curve_review_states_origin_competition_and_outliers_by_marks(review_pag
         ],
     )
     rows["A"].update(
-        risk_labels=["可能不併入本組"],
         competition=[{"label": "可能不併入本組", "peers": []}],
     )
     empty_reason = "找過，沒有 MS1 峰也沒有 MS2 支持"

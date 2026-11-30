@@ -128,7 +128,7 @@ def exclusion_record(
     }
 
 
-def _item_labels(view: ItemEvidence, samples, route):
+def _item_labels(view: ItemEvidence, samples):
     title = {
         "established": "已建立分組",
         "provisional": "暫定分組",
@@ -139,14 +139,10 @@ def _item_labels(view: ItemEvidence, samples, route):
     labels: dict[str, Any] = {
         "title": title,
         "badge": "attention"
-        if any(s["risk_labels"] for s in samples)
+        if any(s["risk_labels"] or "competition" in s for s in samples)
         else "excluded"
         if view.item.stratum == "excluded"
         else "recorded",
-        "route_label": {
-            "matrix": "去向：定量矩陣",
-            "archive": "去向：封存紀錄（未列入定量矩陣）",
-        }.get(route.get("destination"), "未記錄輸出去向"),
     }
     if view.losses:
         labels["method_label"] = "NL " + "、".join(
@@ -204,10 +200,7 @@ def build_sample(
         "support_origin": view.support_origins[sid],
         **({"quantitative_value": values[0]} if len(values) == 1 else {}),
         **({"note": note} if note else {}),
-        "risk_labels": [
-            *(label for cell in cells for label in cell_risks(cell)),
-            *(entry["label"] for entry in competition),
-        ],
+        "risk_labels": [label for cell in cells for label in cell_risks(cell)],
         **({"competition": competition} if competition else {}),
         "decision_refs": decision_refs,
     }
@@ -223,34 +216,24 @@ def build_render_item(
 ) -> dict[str, Any]:
     """Assemble presentation from selected evidence; never select or reload it."""
     item = view.item
-    route = view.route
-    reason = view.reason
     return {
         "id": item.serialized_ref,
         "kind": item.kind,
         "stratum": item.stratum,
-        "badge": item.stratum,
         "precursor_mz": item.witnesses[0].precursor_mz if item.witnesses else None,
         "rt_apex_min": item.witnesses[0].rt_apex_min if item.witnesses else None,
-        "reason": reason,
-        "route": route,
-        **_item_labels(view, samples, route),
+        **_item_labels(view, samples),
         "samples": samples,
         "witnesses": [
             {
                 **asdict(w),
-                "matched": w in item.matched_witnesses,
                 "ms1_apex_mz": measured_mz_by_candidate.get(
                     (w.candidate_id, w.sample_key)
                 ),
             }
             for w in item.witnesses
         ],
-        "matched_refs": [asdict(w) for w in item.matched_witnesses],
-        "details": {
-            "attention_triggers": item.details["attention_triggers"],
-            "readable_records": readable_records,
-        },
+        "details": {"readable_records": readable_records},
         "review_summary": view.review_summary,
         "relationship_members": relationship_members,
         "curves": [],
