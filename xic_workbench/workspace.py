@@ -143,6 +143,8 @@ class _OpenedResult:
         self.details: dict[str, dict[str, Any]] = {}
         self.detail: _ReviewDetail | None = None
         self.verified_raws: dict[Path, Any] = {}
+        self.raw_files: Any = None
+        self.warming = False
 
     @property
     def listing(self) -> dict[str, Any]:
@@ -323,6 +325,8 @@ class ReviewWorkspace:
                 path, page, curation, artifact, selected_raw
             )
             self._replace_job()
+            if previous is not None and previous.raw_files is not None:
+                self._executor.submit(previous.raw_files.close)
             if isinstance(page.source, EvidenceLocator):
                 self._executor.submit(_load_review_curves)
             return self._issue_page(result, page, None, "")
@@ -659,6 +663,7 @@ class ReviewWorkspace:
                     self.view_payload(view_id),
                     self._detail_curves(result, reply["item"]),
                 )
+            self._warm_raw_files(result, detail, values)
             raw_needed = detail.curves is None or detail.curves.needs_raw(samples)
             raw_dir = dll_dir = None
             if raw_needed:
@@ -690,6 +695,66 @@ class ReviewWorkspace:
         read()
         with self._lock:
             return dict(job.state)
+
+    def _warm_raw_files(
+        self, result: _OpenedResult, detail: _ReviewDetail, values: dict[str, Any]
+    ) -> None:
+        """Open the result's RAW files in the background once their folder is known."""
+        if result.warming or detail.curves is None:
+            return
+        raw_dir, dll_dir = values.get("raw_dir"), values.get("dll_dir")
+        if not raw_dir or not dll_dir:
+            return
+        if not Path(raw_dir).is_dir() or not Path(dll_dir).is_dir():
+            return
+        result.warming = True
+        self._executor.submit(
+            self._warm_next,
+            result,
+            sorted({location.sample_stem for location in detail.curves.locations}),
+            Path(raw_dir),
+            Path(dll_dir),
+            detail.curves.processing_attempt_id,
+        )
+
+    def _warm_next(
+        self,
+        result: _OpenedResult,
+        stems: list[str],
+        raw_dir: Path,
+        dll_dir: Path,
+        attempt_id: str,
+        files: list[tuple[Path, Any]] | None = None,
+    ) -> None:
+        """Warm one RAW per task, so a read the user asks for waits for one at most."""
+        from xic_extractor.acquisition.review_xics import review_raw_paths
+        from xic_extractor.raw_reader_errors import RawReaderError
+        from xic_workbench.review_curves import ReviewRawFiles, RunSettings
+
+        with self._lock:
+            if self._opened is not result or self._closing or self.analysis.jobs.busy:
+                result.warming = False
+                return
+        try:
+            if files is None:
+                settings = RunSettings(result.path, attempt_id)
+                paths = review_raw_paths(raw_dir, dll_dir, stems)
+                files = [
+                    (paths[stem], settings.mass_results.get(stem)) for stem in stems
+                ]
+                if result.raw_files is None:
+                    result.raw_files = ReviewRawFiles()
+            if not files:
+                return
+            path, saved = files.pop()
+            result.raw_files.warm(path, dll_dir, saved)
+        except RawFolderError, RawReaderError, ExplanationError, OSError:
+            return
+        with self._lock:
+            if not self._closing:
+                self._executor.submit(
+                    self._warm_next, result, stems, raw_dir, dll_dir, attempt_id, files
+                )
 
     def _read_curves(
         self,
@@ -764,6 +829,7 @@ class ReviewWorkspace:
                 )
             else:
                 from xic_workbench.review_curves import (
+                    ReviewRawFiles,
                     RunSettings,
                     review_curve_bundle,
                 )
@@ -772,6 +838,8 @@ class ReviewWorkspace:
                 if curves is None:
                     raise ValueError("這筆明細沒有可讀取的曲線。")
                 settings = RunSettings(result.path, curves.processing_attempt_id)
+                if raw_dir is not None and result.raw_files is None:
+                    result.raw_files = ReviewRawFiles()
                 bundle, unusable = review_curve_bundle(
                     result.path,
                     curves,
@@ -783,6 +851,7 @@ class ReviewWorkspace:
                     padding_min=padding_min,
                     is_cancelled=cancel.is_set,
                     on_progress=progress,
+                    raw_files=result.raw_files,
                 )
                 prepared = prepare_curve_view(
                     bundle, samples, is_cancelled=cancel.is_set
@@ -866,6 +935,8 @@ class ReviewWorkspace:
         with self._lock:
             self._replace_job()
         self._executor.shutdown(wait=True, cancel_futures=True)
+        if self._opened is not None and self._opened.raw_files is not None:
+            self._opened.raw_files.close()
         self._temporary.cleanup()
 
 

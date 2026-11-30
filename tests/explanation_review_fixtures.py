@@ -24,6 +24,9 @@ def _install_distinct_curve_raws(monkeypatch, opened, cancelled=None, empty=()):
         def use_mass_recalibration_result(self, result):
             pass
 
+        def acquisition_rt_bounds(self):
+            return 0.0, 20.0
+
         def extract_xic(self, mz, lower, upper, ppm):
             if self.stem in empty:
                 return np.array([]), np.array([])

@@ -469,8 +469,10 @@ def test_group_position_curves_are_labelled_and_leave_saved_empty_cell_unchanged
     expect(curves).to_have_count(1)
     expect(curves).to_have_attribute("data-sample-id", "S3")
     expect(review).not_to_contain_text("無法置中")
-    assert opened == ["S3.raw"]
-    opened.clear()
+    deadline = time.monotonic() + 10
+    while len(opened) < 3 and time.monotonic() < deadline:
+        page.wait_for_timeout(50)
+    assert sorted(opened) == ["S1.raw", "S2.raw", "S3.raw"]
     review.get_by_role("button", name="讀其餘 2 個 RAW", exact=True).click()
     expect(curves).to_have_count(3)
     expect(review).not_to_contain_text("無法置中")
@@ -513,7 +515,7 @@ def test_group_position_curves_are_labelled_and_leave_saved_empty_cell_unchanged
     expect(saved.filter(has_text="S3")).to_contain_text("空值")
     expect(saved.filter(has_text="S3")).to_contain_text("空值樣本的檢閱曲線")
     expect(review.locator("[data-request-curve]")).to_have_count(0)
-    assert opened == ["S1.raw", "S2.raw", "S3.raw"]
+    assert sorted(opened) == ["S1.raw", "S2.raw", "S3.raw"]
     assert [path.read_bytes() for path in (report, matrix)] == originals
     view_id = review.get_attribute("data-view-id")
     save_batch_samples(
