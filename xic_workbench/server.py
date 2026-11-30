@@ -404,7 +404,6 @@ def create_server(
                 "preferences",
                 "paths/validate",
                 "targeted/save",
-                "targeted/settings",
                 "targets/import",
                 "targets/upload",
                 "targets/export",

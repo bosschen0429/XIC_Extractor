@@ -42,26 +42,9 @@ import {
 
 let pendingTargetImport = null;
 
-let settingsTimer;
 export function dirtyTargeted(value = true) {
+  $("targeted-warnings").replaceChildren();
   dirty("targeted", value);
-  clearTimeout(settingsTimer);
-  settingsTimer = setTimeout(
-    () =>
-      act(async () => {
-        const { warnings } = await api("/api/targeted/settings", {
-          settings: settingsValues(),
-        });
-        showSettingsWarnings(warnings);
-      }),
-    250,
-  );
-}
-function showSettingsWarnings(warnings) {
-  $("targeted-warnings").replaceChildren(
-    ...(warnings || []).map((warning) => el("p", warning, "settings-warning")),
-  );
-  checklist("targeted");
 }
 export function settingsValues() {
   const values = { ...state.config.settings };
@@ -119,8 +102,13 @@ export function renderSettings(values) {
   }
   const warnings = el("div", undefined, "settings-warnings");
   warnings.id = "targeted-warnings";
+  warnings.append(
+    ...(state.config.targeted_warnings || []).map((warning) =>
+      el("p", warning, "settings-warning"),
+    ),
+  );
   data.append(warnings);
-  showSettingsWarnings(state.config.targeted_warnings);
+  checklist("targeted");
   $("t-data_dir").dataset.batchPath = values.data_dir || "";
   lock();
 }

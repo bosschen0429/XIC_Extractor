@@ -228,10 +228,8 @@ def _strategy_config(tmp_path):
         resolve_settings,
     )
 
-    values, parsed, _ = resolve_settings(
-        {"data_dir": str(tmp_path), "dll_dir": str(tmp_path)}
-    )
-    return build_extraction_config(parsed, values, tmp_path / "settings.csv", tmp_path)
+    values = resolve_settings({"data_dir": str(tmp_path), "dll_dir": str(tmp_path)})
+    return build_extraction_config(values, tmp_path / "workspace.json", tmp_path)
 
 
 @pytest.mark.parametrize("paired", [False, True])

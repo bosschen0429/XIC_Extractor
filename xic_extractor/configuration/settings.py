@@ -1,12 +1,9 @@
 """Admit batch/machine inputs; scientific policy is not a settings surface."""
 
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from pathlib import Path
 
-from xic_extractor.configuration.execution_profile import (
-    ExecutionProfile,
-    load_execution_profile,
-)
+from xic_extractor.configuration.execution_profile import load_execution_profile
 from xic_extractor.configuration.extraction_defaults import default_extraction_config
 from xic_extractor.configuration.models import ConfigError, ExtractionConfig
 from xic_extractor.configuration.parsing import (
@@ -16,16 +13,14 @@ from xic_extractor.configuration.parsing import (
 from xic_extractor.settings_schema import CANONICAL_SETTINGS_DEFAULTS
 
 
-@dataclass(frozen=True)
-class _ParsedSettings:
-    data_dir: Path
-    dll_dir: Path
-    injection_order_source: Path | None
-    execution: ExecutionProfile
-
-
-def fill_setting_defaults(raw: dict[str, str]) -> tuple[dict[str, str], list[str]]:
-    unknown = sorted(set(raw) - set(CANONICAL_SETTINGS_DEFAULTS))
+def resolve_settings(
+    raw: dict[str, str],
+    overrides: dict[str, str] | None = None,
+    *,
+    settings_path: Path = Path("workspace.json"),
+) -> dict[str, str]:
+    values = {**CANONICAL_SETTINGS_DEFAULTS, **raw, **(overrides or {})}
+    unknown = sorted(values.keys() - CANONICAL_SETTINGS_DEFAULTS.keys())
     if unknown:
         raise ConfigError(
             "Retired or unknown Targeted settings: "
@@ -33,51 +28,25 @@ def fill_setting_defaults(raw: dict[str, str]) -> tuple[dict[str, str], list[str
             + ". Use only data_dir, dll_dir and injection_order_source; "
             "scientific overrides are not accepted."
         )
-    return {**CANONICAL_SETTINGS_DEFAULTS, **raw}, []
-
-
-def validate_settings_values(
-    settings: dict[str, str], settings_path: Path = Path("workspace.json")
-) -> _ParsedSettings:
-    values, _ = fill_setting_defaults(settings)
     for key in ("data_dir", "dll_dir"):
         if not values[key].strip():
             raise ConfigError(f"{settings_path}: {key} is required")
-    execution = load_execution_profile()
-    return _ParsedSettings(
-        Path(values["data_dir"]).expanduser(),
-        Path(values["dll_dir"]).expanduser(),
-        _parse_optional_path(values["injection_order_source"]),
-        execution,
-    )
-
-
-def resolve_settings(
-    raw: dict[str, str],
-    overrides: dict[str, str] | None = None,
-    *,
-    settings_path: Path = Path("workspace.json"),
-) -> tuple[dict[str, str], _ParsedSettings, list[str]]:
-    fill_setting_defaults(raw)
-    fill_setting_defaults(overrides or {})
-    values, warnings = fill_setting_defaults({**raw, **(overrides or {})})
-    return values, validate_settings_values(values, settings_path), warnings
+    return values
 
 
 def build_extraction_config(
-    parsed: _ParsedSettings,
     settings: dict[str, str],
     settings_path: Path,
     output_dir: Path,
 ) -> ExtractionConfig:
-    for key in ("data_dir", "dll_dir"):
-        _parse_existing_dir(settings_path, key, settings[key])
     return replace(
         default_extraction_config(
-            data_dir=parsed.data_dir,
-            dll_dir=parsed.dll_dir,
+            data_dir=_parse_existing_dir(
+                settings_path, "data_dir", settings["data_dir"]
+            ),
+            dll_dir=_parse_existing_dir(settings_path, "dll_dir", settings["dll_dir"]),
             output_dir=output_dir,
-            execution=parsed.execution,
+            execution=load_execution_profile(),
         ),
-        injection_order_source=parsed.injection_order_source,
+        injection_order_source=_parse_optional_path(settings["injection_order_source"]),
     )

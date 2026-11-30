@@ -1,5 +1,4 @@
 import json
-import logging
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -27,8 +26,6 @@ from xic_extractor.configuration.workspace_state import (
 )
 
 DELTA_MASS_RECEIPT = "delta_mass.json"
-
-LOGGER = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -99,12 +96,9 @@ def prepare_targeted_config(
             frozen_source.write_bytes(source.read_bytes())
             values["injection_order_source"] = str(frozen_source)
         settings_path = config_dir / STATE_NAME
-        values, parsed, warnings = resolve_settings(values, settings_path=settings_path)
-        for warning in warnings:
-            LOGGER.warning(warning)
+        values = resolve_settings(values, settings_path=settings_path)
         output_dir.mkdir(parents=True, exist_ok=True)
         config = build_extraction_config(
-            parsed,
             values,
             settings_path,
             output_dir,
@@ -134,20 +128,18 @@ def load_config_snapshot(
 
     raw_settings = read_settings(settings_path)
     try:
-        settings, parsed, warnings = resolve_settings(
+        settings = resolve_settings(
             raw_settings, settings_overrides, settings_path=settings_path
         )
     except ConfigError as exc:
         raise ConfigError(f"{settings_path}: {exc}") from exc
-    for warning in warnings:
-        LOGGER.warning(warning)
 
     output_dir = (
         Path(output_dir) if output_dir is not None else default_output_dir(config_dir)
     )
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    config = build_extraction_config(parsed, settings, settings_path, output_dir)
+    config = build_extraction_config(settings, settings_path, output_dir)
     details_path = config_dir / DELTA_MASS_RECEIPT
     targets = _read_targets(
         targets_path,

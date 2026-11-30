@@ -7,7 +7,7 @@ from xic_extractor.configuration.cid_nl_profile import DEFAULT_CID_NL_MASS_POLIC
 from xic_extractor.configuration.csv_io import TARGET_FIELDS
 from xic_extractor.configuration.loader import load_config_snapshot
 from xic_extractor.configuration.models import ConfigError
-from xic_extractor.configuration.settings import fill_setting_defaults, resolve_settings
+from xic_extractor.configuration.settings import resolve_settings
 from xic_extractor.configuration.targeted_strategy import TARGET_MZ_TOLERANCE_PPM
 from xic_extractor.configuration.targets import (
     parse_target_rows,
@@ -103,14 +103,13 @@ def test_settings_reject_all_hidden_overrides(key):
 
 
 def test_defaults_are_only_batch_and_machine():
-    values, warnings = fill_setting_defaults({})
+    values = resolve_settings({})
     assert values == CANONICAL_SETTINGS_DEFAULTS
     assert set(values) == {
         "data_dir",
         "dll_dir",
         "injection_order_source",
     }
-    assert warnings == []
 
 
 @pytest.mark.parametrize("loss", ["116.0474", "132.0423", "146.0579", "162.0528"])
