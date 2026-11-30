@@ -18,12 +18,9 @@ theirs in `configuration/settings.py`. Stages receive that value instead of
 worker arguments of their own. RAW header reads use the profile module's fixed
 thread count.
 
-Only `xic_extractor.execution` opens thread or process pools for analysis work.
-The `only-execution-opens-pools` import contract fails any other module in
-`xic_extractor`, `scripts`, `tools` or `xic_inspector` that imports `concurrent`
-or `multiprocessing`; the two ignored edges are frozen-application entry points
-calling `freeze_support`. The Workbench's single-thread job queues order user
-requests and are not analysis parallelism.
+Only `xic_extractor.execution` opens thread or process pools for analysis work
+(`only-execution-opens-pools` import contract). The Workbench's single-thread
+job queues order user requests and are not analysis parallelism.
 
 A Windows spawn worker reads its initializer after importing the main module:
 pass a shared-memory name, not a payload that serializes each worker's startup.
