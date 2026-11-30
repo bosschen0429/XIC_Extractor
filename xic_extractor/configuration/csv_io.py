@@ -27,33 +27,7 @@ LEGACY_TARGET_FIELDS = (
     "delta_mass_method",
     "quant_position",
 )
-_REQUIRED_SETTING_FIELDS = ("key", "value")
 _TARGET_DRAFT_IDENTITY_FIELDS = ("label", "mz")
-
-
-def read_settings(path: Path) -> dict[str, str]:
-    if not path.exists():
-        raise ConfigError(f"{path}: file is missing")
-    return _parse_settings_csv_bytes(path.read_bytes(), path)
-
-
-def _parse_settings_csv_bytes(payload: bytes, path: Path) -> dict[str, str]:
-    """Decode captured settings bytes using the same intake rules as files."""
-    with io.StringIO(payload.decode("utf-8-sig"), newline="") as handle:
-        rows = csv.DictReader(handle)
-        _require_columns(path, rows.fieldnames, _REQUIRED_SETTING_FIELDS)
-        settings: dict[str, str] = {}
-        for row_number, row in enumerate(rows, start=2):
-            key = str(row.get("key") or "").strip()
-            value = str(row.get("value") or "").strip()
-            if not key:
-                continue
-            if key in settings and settings[key] != value:
-                raise ConfigError(
-                    f"{path} row {row_number}: conflicting duplicate setting {key!r}"
-                )
-            settings[key] = value
-        return settings
 
 
 def _read_target_rows(path: Path) -> list[tuple[int, dict[str, str]]]:

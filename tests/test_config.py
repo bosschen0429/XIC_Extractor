@@ -1,11 +1,6 @@
-import csv
-import hashlib
-
 import pytest
 
 from xic_extractor.configuration.cid_nl_profile import DEFAULT_CID_NL_MASS_POLICY
-from xic_extractor.configuration.csv_io import TARGET_FIELDS
-from xic_extractor.configuration.loader import load_config_snapshot
 from xic_extractor.configuration.models import ConfigError
 from xic_extractor.configuration.settings import resolve_settings
 from xic_extractor.configuration.targeted_strategy import TARGET_MZ_TOLERANCE_PPM
@@ -27,57 +22,6 @@ def _target_row(**overrides):
         "istd_pair": "",
         **overrides,
     }
-
-
-def _write_valid_config(config_dir):
-    config_dir.mkdir(parents=True, exist_ok=True)
-    with (config_dir / "settings.csv").open(
-        "w", newline="", encoding="utf-8"
-    ) as handle:
-        writer = csv.DictWriter(handle, fieldnames=("key", "value"))
-        writer.writeheader()
-        writer.writerows(
-            {
-                "key": key,
-                "value": str(config_dir) if key in {"data_dir", "dll_dir"} else value,
-            }
-            for key, value in CANONICAL_SETTINGS_DEFAULTS.items()
-        )
-    with (config_dir / "targets.csv").open("w", newline="", encoding="utf-8") as handle:
-        writer = csv.DictWriter(handle, fieldnames=TARGET_FIELDS)
-        writer.writeheader()
-        writer.writerow(_target_row())
-
-
-def test_load_config_snapshot_freezes_intent_hashes_and_fixed_strategy(tmp_path):
-    _write_valid_config(tmp_path / "config")
-    config, targets = load_config_snapshot(tmp_path / "config")
-    assert config.output_csv == tmp_path / "output" / "xic_results.csv"
-    assert config.signal_processing_method == "gaussian"
-    assert config.signal_processing_window_points == 9
-    assert (
-        config.target_config_hash
-        == hashlib.sha256((tmp_path / "config/targets.csv").read_bytes()).hexdigest()[
-            :8
-        ]
-    )
-    assert targets[0].expected_rt_min == 9
-    assert targets[0].neutral_loss_da == 116.0474
-
-
-def test_snapshot_never_falls_back_to_examples(tmp_path):
-    _write_valid_config(tmp_path)
-    (tmp_path / "settings.csv").rename(tmp_path / "settings.example.csv")
-    with pytest.raises(ConfigError, match="missing"):
-        load_config_snapshot(tmp_path)
-
-
-@pytest.mark.parametrize("name", ["settings", "targets"])
-def test_missing_input_is_actionable(tmp_path, name):
-    _write_valid_config(tmp_path)
-    (tmp_path / f"{name}.csv").unlink()
-    with pytest.raises(ConfigError, match="missing"):
-        load_config_snapshot(tmp_path)
 
 
 @pytest.mark.parametrize(

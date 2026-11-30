@@ -342,7 +342,6 @@ def _config(**overrides: object) -> ExtractionConfig:
         data_dir=Path("."),
         dll_dir=Path("."),
         output_csv=Path("out.csv"),
-        diagnostics_csv=Path("diag.csv"),
         ms2_precursor_tol_da=1.6,
         nl_min_intensity_ratio=0.01,
         injection_order_source=None,

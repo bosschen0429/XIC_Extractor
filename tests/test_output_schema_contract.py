@@ -2,17 +2,13 @@ from xic_extractor.output.schema import (
     DIAGNOSTIC_HEADERS,
     LONG_ADVANCED_HEADERS,
     LONG_HEADERS,
-    TARGETED_DIAGNOSTIC_CSV_SCHEMA_VERSION,
-    TARGETED_LONG_CSV_SCHEMA_VERSION,
     TARGETED_OUTPUT_SCHEMA_VERSION,
     TARGETED_PRODUCT_PROJECTION_HEADERS,
 )
 
 
-def test_targeted_output_schema_versions_are_explicit() -> None:
+def test_targeted_workbook_schema_version_is_explicit() -> None:
     assert TARGETED_OUTPUT_SCHEMA_VERSION == "targeted_output"
-    assert TARGETED_LONG_CSV_SCHEMA_VERSION == "targeted_long_csv"
-    assert TARGETED_DIAGNOSTIC_CSV_SCHEMA_VERSION == "targeted_diagnostics_csv"
 
 
 def test_long_schema_has_projection_columns() -> None:

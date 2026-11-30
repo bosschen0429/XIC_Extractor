@@ -13,7 +13,7 @@ import os
 import shutil
 import sys
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 from statistics import median
 from typing import Callable, Iterable
@@ -32,16 +32,13 @@ from xic_extractor.configuration.execution_profile import (
     ExecutionProfile,
     load_execution_profile,
 )
-from xic_extractor.configuration.loader import load_config_snapshot
+from xic_extractor.configuration.extraction_defaults import default_extraction_config
 from xic_extractor.configuration.models import ConfigError, Target
+from xic_extractor.configuration.targets import read_targets
 from xic_extractor.extraction.result_models import RunOutput
 from xic_extractor.output.metadata import execution_metadata_rows
 from xic_extractor.raw_reader_errors import RawReaderError
-from xic_extractor.settings_schema import (
-    CANONICAL_SETTINGS_DEFAULTS,
-    CANONICAL_SETTINGS_DESCRIPTIONS,
-)
-from xic_extractor.tabular_io import write_delimited_rows
+from xic_extractor.settings_schema import CANONICAL_SETTINGS_DEFAULTS
 
 
 @dataclass(frozen=True)
@@ -240,10 +237,13 @@ def _run_case(
     execution: ExecutionProfile,
 ) -> list[ProgramPeakRow]:
     data_dir = _stage_raw_case(case, output_dir / "staged_raw" / case.name)
-    config_dir = output_dir / "runs" / "canonical_targeted" / case.name / "config"
-    _write_case_config(config_dir, data_dir=data_dir, targets_path=case.targets_path)
-    config, targets = load_config_snapshot(config_dir)
-    config = replace(config, execution=execution)
+    targets = list(read_targets(case.targets_path))
+    config = default_extraction_config(
+        data_dir=data_dir,
+        dll_dir=Path(CANONICAL_SETTINGS_DEFAULTS["dll_dir"]).expanduser(),
+        output_dir=output_dir,
+        execution=execution,
+    )
     run_output = extractor.acquire(config, targets)
     return _collect_program_rows(run_output, targets)
 
@@ -260,41 +260,6 @@ def _stage_raw_case(case: ManualValidationCase, data_dir: Path) -> Path:
     except OSError:
         shutil.copy2(case.raw_path, staged_raw)
     return data_dir
-
-
-def _write_case_config(
-    config_dir: Path,
-    *,
-    data_dir: Path,
-    targets_path: Path,
-) -> None:
-    if not targets_path.exists():
-        raise FileNotFoundError(f"{targets_path}: targets file is missing")
-    config_dir.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(targets_path, config_dir / "targets.csv")
-    settings = {
-        **CANONICAL_SETTINGS_DEFAULTS,
-        "data_dir": str(data_dir),
-    }
-    _write_settings_csv(config_dir / "settings.csv", settings)
-
-
-def _write_settings_csv(path: Path, settings: dict[str, str]) -> None:
-    rows = [
-        {
-            "key": key,
-            "value": value,
-            "description": CANONICAL_SETTINGS_DESCRIPTIONS.get(key, ""),
-        }
-        for key, value in settings.items()
-    ]
-    write_delimited_rows(
-        path,
-        rows,
-        ("key", "value", "description"),
-        delimiter=",",
-        encoding="utf-8-sig",
-    )
 
 
 def _collect_program_rows(

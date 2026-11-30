@@ -43,7 +43,6 @@ Treat these as public unless an approved change says otherwise:
 
 - declared console scripts and contract-bearing commands
 - `xic_extractor.extractor.run`
-- `scripts.csv_to_excel.run`
 - config keys and example/default settings
 - TSV/CSV schemas
 - workbook sheets, order, hidden states, and columns

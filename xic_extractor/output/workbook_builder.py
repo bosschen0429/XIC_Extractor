@@ -1,17 +1,11 @@
 from __future__ import annotations
 
 import csv
-from collections import Counter, defaultdict
-from datetime import datetime
 from pathlib import Path
 
 from openpyxl import Workbook, load_workbook
 
 from xic_extractor.configuration.models import ExtractionConfig, Target
-from xic_extractor.output.detection import (
-    MissingTargetedProductProjectionError,
-    is_accepted_row_detection,
-)
 from xic_extractor.output.metadata import build_metadata_rows
 from xic_extractor.output.sheet_area_matrix import build_area_matrix_sheet
 from xic_extractor.output.sheet_diagnostic_events import build_diagnostic_events_sheet
@@ -24,10 +18,6 @@ from xic_extractor.output.targeted_overview import (
     focus_worklist,
     rows_needing_look,
     summarize_targeted_results,
-)
-from xic_extractor.output.workbook_inputs import (
-    _read_diagnostics,
-    _read_long_results,
 )
 from xic_extractor.output.workbook_styles import READING_SHEETS, _excel_text
 from xic_extractor.sample_metadata import recorded_sample_roles
@@ -142,57 +132,6 @@ def _embed_input_table(
     sheet.auto_filter.ref = sheet.dimensions
 
 
-def run_from_config(
-    config: ExtractionConfig,
-    targets: list[Target],
-) -> Path:
-    output_dir = config.output_csv.parent
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M")
-    excel_path = output_dir / f"xic_results_{timestamp}.xlsx"
-
-    rows = _read_long_results(config)
-    if not rows:
-        print("CSV is empty.")
-        return excel_path
-
-    diagnostics = _read_diagnostics(config.diagnostics_csv)
-    write_workbook_from_rows(
-        config,
-        targets,
-        rows,
-        diagnostics=diagnostics,
-        output_path=excel_path,
-    )
-    _print_summary(excel_path, rows)
-    return excel_path
-
-
-def _print_summary(
-    excel_path: Path,
-    rows: list[dict[str, str]],
-) -> None:
-    print(f"Saved : {excel_path}")
-    sample_count = len({row.get("SampleName", "") for row in rows})
-    print(f"Rows  : {sample_count}")
-    by_target: dict[str, list[dict[str, str]]] = defaultdict(list)
-    for row in rows:
-        by_target[row.get("Target", "")].append(row)
-    for label, target_rows in by_target.items():
-        detected = sum(is_accepted_row_detection(row) for row in target_rows)
-        print(f"  {label} counted detection: {detected}/{len(target_rows)}")
-        counts = Counter(row.get("NL", "") for row in target_rows)
-        if any(counts):
-            warning_count = sum(
-                count for value, count in counts.items() if value.startswith("WARN_")
-            )
-            print(
-                f"  {label}_NL  OK:{counts['OK']}  WARN:{warning_count}  "
-                f"FAIL:{counts['NL_FAIL']}  NO_MS2:{counts['NO_MS2']}"
-            )
-        if target_rows[0].get("Role") == "ISTD" and detected < len(target_rows):
-            print(f"ISTD_ND: {label} {detected}/{len(target_rows)}")
-
-
 def _require_product_projection(rows: list[dict[str, str]]) -> None:
     for row_index, row in enumerate(rows, start=2):
         counted = row.get("Counted Detection", "").upper()
@@ -200,14 +139,14 @@ def _require_product_projection(rows: list[dict[str, str]]) -> None:
         if counted not in {"TRUE", "FALSE"}:
             sample = row.get("SampleName", "")
             target = row.get("Target", "")
-            raise MissingTargetedProductProjectionError(
+            raise ValueError(
                 "Counted Detection TRUE/FALSE is required for targeted product "
                 f"workbook rows; row={row_index} sample={sample!r} target={target!r}"
             )
         if product_state not in _ALL_PRODUCT_STATES:
             sample = row.get("SampleName", "")
             target = row.get("Target", "")
-            raise MissingTargetedProductProjectionError(
+            raise ValueError(
                 "Product State is required for targeted product workbook rows; "
                 f"row={row_index} sample={sample!r} target={target!r} "
                 f"product_state={product_state!r}"
@@ -215,7 +154,7 @@ def _require_product_projection(rows: list[dict[str, str]]) -> None:
         if counted == "TRUE" and product_state not in _COUNTED_PRODUCT_STATES:
             sample = row.get("SampleName", "")
             target = row.get("Target", "")
-            raise MissingTargetedProductProjectionError(
+            raise ValueError(
                 "Counted Detection TRUE must use a detected product state; "
                 f"row={row_index} sample={sample!r} target={target!r} "
                 f"product_state={product_state!r}"
@@ -223,7 +162,7 @@ def _require_product_projection(rows: list[dict[str, str]]) -> None:
         if counted == "FALSE" and product_state not in _NOT_COUNTED_PRODUCT_STATES:
             sample = row.get("SampleName", "")
             target = row.get("Target", "")
-            raise MissingTargetedProductProjectionError(
+            raise ValueError(
                 "Counted Detection FALSE must use a non-detected product state; "
                 f"row={row_index} sample={sample!r} target={target!r} "
                 f"product_state={product_state!r}"
