@@ -353,3 +353,37 @@ def test_mass_channels_take_the_first_channel_whose_every_member_is_within_ppm()
         and channel_of[a.selection_subject_id] != channel_of[b.selection_subject_id]
         for a, b in zip(ordered, ordered[1:], strict=False)
     )
+
+
+def test_signal_reuse_finds_every_mass_window_match_in_insertion_order() -> None:
+    """Signal reuse may only skip requests that no tolerance direction matches."""
+    from xic_extractor.mass_accuracy import mz_tolerance_da, within_ppm
+    from xic_extractor.xic_models import XICRequest
+
+    center = 500.0
+    edge = mz_tolerance_da(center, 10.0)
+    masses = (
+        center + edge,
+        center - edge,
+        center + 1.0001 * edge,
+        center,
+        center - 0.999 * edge,
+        center + 3 * edge,
+        center / (1 - 10e-6),
+    )
+    index = physical_capture._MassWindowIndex()
+    added = [XICRequest(mz, 1.0, 2.0, 10.0) for mz in masses]
+    for request in added:
+        index.add(request)
+    index.add(XICRequest(center, 1.0, 2.0, 5.0))
+
+    for query_mz in (center, center + edge, center - edge):
+        query = XICRequest(query_mz, 1.0, 2.0, 10.0)
+        expected = [
+            request
+            for request in added
+            if within_ppm(request.mz, query.mz, 10.0)
+            or within_ppm(query.mz, request.mz, 10.0)
+        ]
+        near = list(index.near(query))
+        assert [r for r in near if r in expected] == expected

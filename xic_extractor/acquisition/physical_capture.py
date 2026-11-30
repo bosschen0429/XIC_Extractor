@@ -8,7 +8,8 @@ physical peak owner still owns preparation, selection and integration.
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from bisect import bisect_left, bisect_right
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, replace
 
 import numpy as np
@@ -23,7 +24,12 @@ from xic_extractor.acquisition_contract import (
 from xic_extractor.configuration.signal_processing_profile import (
     SignalProcessingProfile,
 )
-from xic_extractor.mass_accuracy import within_ppm
+from xic_extractor.mass_accuracy import (
+    PPM_BOUNDARY_EPSILON,
+    mz_window,
+    reference_mz_window,
+    within_ppm,
+)
 from xic_extractor.peak_detection.background_shape import is_provisional_peak_shape
 from xic_extractor.peak_detection.physical_peak_evaluation import (
     discovery_raw_peak_components,
@@ -42,6 +48,7 @@ from xic_extractor.xic_models import XICRequest
 
 PHYSICAL_CONTEXT_HALF_WINDOW_MIN = 0.60
 PHYSICAL_CAPTURE_BATCH_MAX_REQUESTS = 256
+_INDEX_SLACK_PPM = 1e-6
 
 
 @dataclass(frozen=True, slots=True)
@@ -117,14 +124,14 @@ class PhysicalPeakCapture:
         self.initial_request_count = len(contexts)
         extended: dict[PhysicalPeakSearch, PhysicalPeakSearch] = {}
         probed_components: dict[XICRequest, tuple[RawPeakComponent, ...]] = {}
+        probed = _MassWindowIndex()
         for request, members in contexts.items():
             trace = traces[request].trace
             matching_probe = next(
                 (
                     previous
-                    for previous in probed_components
-                    if previous.ppm_tol == request.ppm_tol
-                    and within_ppm(previous.mz, request.mz, request.ppm_tol)
+                    for previous in probed.near(request)
+                    if within_ppm(previous.mz, request.mz, request.ppm_tol)
                     and same_acquired_signal(traces[previous], traces[request])
                 ),
                 None,
@@ -137,6 +144,7 @@ class PhysicalPeakCapture:
                 )
             )
             probed_components[request] = components
+            probed.add(request)
             expanded = _expanded_trace_request(
                 request, members, trace.rt, trace.intensity, components, self._profile
             )
@@ -155,24 +163,23 @@ class PhysicalPeakCapture:
         }
         signal_owners: dict[XICRequest, XICRequest] = {}
         owner_members: dict[XICRequest, list[XICRequest]] = {}
+        owners = _MassWindowIndex()
         for request in sorted(
             final_contexts, key=lambda r: (r.rt_min, r.rt_max, r.mz, r.ppm_tol)
         ):
-            for owner, mass_windows in owner_members.items():
-                if (
-                    request.ppm_tol == owner.ppm_tol
-                    and all(
-                        within_ppm(request.mz, member.mz, request.ppm_tol)
-                        for member in mass_windows
-                    )
-                    and same_acquired_signal(traces[request], traces[owner])
-                ):
+            for owner in owners.near(request):
+                mass_windows = owner_members[owner]
+                if all(
+                    within_ppm(request.mz, member.mz, request.ppm_tol)
+                    for member in mass_windows
+                ) and same_acquired_signal(traces[request], traces[owner]):
                     signal_owners[request] = owner
                     mass_windows.append(request)
                     break
             else:
                 signal_owners[request] = request
                 owner_members[request] = [request]
+                owners.add(request)
         final_requests = {
             search: signal_owners[request] for search, request in final_requests.items()
         }
@@ -316,6 +323,39 @@ def _shared_contexts(
                 request = replace(members[0].request, rt_min=lower, rt_max=upper)
                 contexts[request] = tuple(members)
     return contexts
+
+
+class _MassWindowIndex:
+    """Requests in insertion order, found by m/z instead of scanning them all.
+
+    ``near`` yields, in insertion order, every added request with the same
+    tolerance that ``within_ppm`` could match in either direction; callers keep
+    the exact comparison.
+    """
+
+    def __init__(self) -> None:
+        self._by_tolerance: dict[
+            float, tuple[list[float], list[tuple[int, XICRequest]]]
+        ] = {}
+        self._added = 0
+
+    def add(self, request: XICRequest) -> None:
+        masses, entries = self._by_tolerance.setdefault(request.ppm_tol, ([], []))
+        position = bisect_right(masses, request.mz)
+        masses.insert(position, request.mz)
+        entries.insert(position, (self._added, request))
+        self._added += 1
+
+    def near(self, request: XICRequest) -> Iterator[XICRequest]:
+        indexed = self._by_tolerance.get(request.ppm_tol)
+        if indexed is None:
+            return
+        masses, entries = indexed
+        tolerance = request.ppm_tol + PPM_BOUNDARY_EPSILON + _INDEX_SLACK_PPM
+        low = bisect_left(masses, mz_window(request.mz, tolerance)[0])
+        high = bisect_right(masses, reference_mz_window(request.mz, tolerance)[1])
+        for _, candidate in sorted(entries[low:high]):
+            yield candidate
 
 
 def same_acquired_signal(left: AcquiredTrace, right: AcquiredTrace) -> bool:
