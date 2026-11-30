@@ -492,7 +492,6 @@ def _finalized_product_projection(
             projection,
             product_state="not_counted",
             counted_detection=False,
-            review_state="review_required",
             projection_reason=no_write_reason,
         )
     evidence = cast(ObservedSearchSubject, evidence)

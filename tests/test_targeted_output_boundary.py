@@ -394,7 +394,6 @@ def test_service_publishes_finalized_numeric_values_without_counting_detection(
             assert row["依據"] == ("未見 NL" if nl_status == "NL_FAIL" else "無 MS2")
             assert row["Counted Detection"] == "FALSE"
         assert long_rows[sample_name]["Product State"] == "not_counted"
-        assert long_rows[sample_name]["Review State"] == "review_required"
         assert (
             long_rows[sample_name]["Projection Not Counted Reasons"]
             == "cid_nl_method_not_supported"

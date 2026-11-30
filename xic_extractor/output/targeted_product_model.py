@@ -10,7 +10,6 @@ ProductState = Literal[
     "excluded",
     "ambiguous",
 ]
-ReviewState = Literal["none", "flagged", "review_required"]
 
 
 @dataclass(frozen=True)
@@ -29,11 +28,9 @@ class TargetedProductContext:
 class TargetedProductProjection:
     product_state: ProductState
     counted_detection: bool
-    review_state: ReviewState
     projection_reason: str
     support_reasons: tuple[str, ...] = ()
     review_reasons: tuple[str, ...] = ()
     conflict_reasons: tuple[str, ...] = ()
     not_counted_reasons: tuple[str, ...] = ()
     exclusion_reasons: tuple[str, ...] = ()
-    benchmark_eligibility_state: str = ""

@@ -318,7 +318,6 @@ def _run_output(*, with_diagnostics: bool) -> RunOutput:
         targeted_product_projection=TargetedProductProjection(
             product_state="detected_flagged",
             counted_detection=True,
-            review_state="flagged",
             projection_reason=(
                 "decision: detected_flagged; review: targeted_acquired_signal_gaps"
             ),

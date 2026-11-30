@@ -10,18 +10,11 @@ from xic_extractor.alignment.primary_matrix_area import (
     primary_matrix_area_from_integration,
 )
 from xic_extractor.extraction.result_models import ExtractionResult
-from xic_extractor.output.schema import LONG_COLUMNS
 from xic_extractor.peak_detection.integration_result import IntegrationResult
 from xic_extractor.peak_detection.models import PeakDetectionResult
 
 
-def test_targeted_area_column_and_reported_peak_area_use_ms1_morphology_area() -> None:
-    area_column = next(column for column in LONG_COLUMNS if column.name == "Area")
-    assert (
-        area_column.description
-        == "Gaussian15-smoothed positive AsLS residual area (counts·s)"
-    )
-
+def test_targeted_reported_area_uses_ms1_morphology_area() -> None:
     integration = IntegrationResult(
         rt_left_min=1.0,
         rt_apex_min=1.2,

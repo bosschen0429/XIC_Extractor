@@ -9,7 +9,6 @@ from typing import TYPE_CHECKING
 from xic_extractor.configuration.models import Target
 from xic_extractor.output.targeted_product_model import (
     ProductState,
-    ReviewState,
     TargetedProductContext,
     TargetedProductProjection,
 )
@@ -327,7 +326,6 @@ def build_targeted_product_projection(
         return _projection(
             "excluded",
             False,
-            "review_required",
             support,
             review,
             conflicts,
@@ -338,7 +336,6 @@ def build_targeted_product_projection(
         return _projection(
             "ambiguous",
             False,
-            "review_required",
             support,
             review,
             conflicts,
@@ -349,7 +346,6 @@ def build_targeted_product_projection(
         return _projection(
             "not_counted",
             False,
-            "review_required",
             support,
             review,
             conflicts,
@@ -390,7 +386,6 @@ def build_targeted_product_projection(
         return _projection(
             "not_counted",
             False,
-            "review_required",
             support,
             review,
             conflicts,
@@ -402,7 +397,6 @@ def build_targeted_product_projection(
         return _projection(
             "detected_flagged",
             True,
-            "flagged",
             support,
             review,
             conflicts,
@@ -412,7 +406,6 @@ def build_targeted_product_projection(
     return _projection(
         "detected_clean",
         True,
-        "none",
         support,
         review,
         conflicts,
@@ -424,7 +417,6 @@ def build_targeted_product_projection(
 def _projection(
     product_state: ProductState,
     counted_detection: bool,
-    review_state: ReviewState,
     support_reasons: tuple[str, ...],
     review_reasons: tuple[str, ...],
     conflict_reasons: tuple[str, ...],
@@ -434,7 +426,6 @@ def _projection(
     return TargetedProductProjection(
         product_state=product_state,
         counted_detection=counted_detection,
-        review_state=review_state,
         projection_reason=_projection_reason(
             product_state,
             support_reasons,
