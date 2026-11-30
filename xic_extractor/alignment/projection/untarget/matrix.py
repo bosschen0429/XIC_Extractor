@@ -53,7 +53,6 @@ def project_untarget_matrix(
     )
     rows = []
     for group in groups:
-        members = {member.sample_key: member for member in group.member_subjects}
         projected = []
         for sample in finalized_alignment.canonical_samples:
             sample_id = sample.sample_name
@@ -61,11 +60,7 @@ def project_untarget_matrix(
             payload, integration = decisions[observation.key]
             projected.append(
                 ProductionCellDecision(
-                    subject=GroupCellSubject(
-                        group,
-                        sample,
-                        members.get(sample_id),
-                    ),
+                    subject=GroupCellSubject(group, sample),
                     evidence=observation,
                     payload=payload,
                     selected_integration=integration,

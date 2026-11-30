@@ -856,11 +856,8 @@ def test_batch_context_uses_supported_bodies_and_retention_uncertainty(
         for result in finalized
         if result.completed_projection.row_binding.target.label == "Main"
     )
-    assert main.completed_projection.accepted_cell_count == (
-        0 if reference_bias == 22.5 else 2
-    )
-    assert main.completed_projection.no_write_count == (
-        2 if reference_bias == 22.5 else 0
+    assert [d.variant for d in main.completed_projection.decisions] == (
+        ["searched_no_observation"] * 2 if reference_bias == 22.5 else ["numeric"] * 2
     )
     assert tuple(d.value for d in main.completed_projection.decisions) == (
         results["Control"].reported_peak_area,
@@ -908,8 +905,9 @@ def test_positive_cid_nl_cannot_manufacture_area_from_one_acquired_impulse(
     finalized = execute_targeted_production_workflow(
         request, output, expected_inputs=snapshot
     )
-    assert finalized[0].completed_projection.accepted_cell_count == 0
-    assert finalized[0].completed_projection.no_write_count == 1
+    assert [d.variant for d in finalized[0].completed_projection.decisions] == [
+        "searched_no_observation"
+    ]
 
 
 def test_run_raises_before_processing_when_reader_preflight_fails(
@@ -1229,8 +1227,9 @@ def test_retained_apex_outside_rt_hint_is_measured_without_inventing_nl_support(
     )
     assert len(finalized) == 1
     assert finalized[0].scientific_core.cell_observations == ()
-    assert finalized[0].completed_projection.accepted_cell_count == 1
-    assert finalized[0].completed_projection.no_write_count == 0
+    assert [d.variant for d in finalized[0].completed_projection.decisions] == [
+        "numeric"
+    ]
 
 
 def test_target_selection_window_uses_one_wide_physical_context(

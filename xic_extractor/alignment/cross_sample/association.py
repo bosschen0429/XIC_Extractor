@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal, TypeAlias
 
 from xic_extractor.alignment.backfill.evaluation_coverage import (
     BackfillEvaluationCoverageBatch,
@@ -16,12 +15,6 @@ from xic_extractor.alignment.cross_sample.peak_groups import (
     CrossSampleContractError,
     CrossSamplePeakGroupHypothesis,
 )
-
-CrossSamplePositionResolution: TypeAlias = Literal[
-    "unchanged_identity",
-    "unique_successor",
-    "exact_sample_member_successor",
-]
 
 
 class CrossSampleAssociationContractError(CrossSampleContractError):
@@ -42,7 +35,6 @@ class CrossSampleCoveragePositionAssociation:
 
     position: BackfillPlanningPosition
     final_successor: CrossSamplePeakGroupHypothesis
-    resolution: CrossSamplePositionResolution
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,7 +42,6 @@ class CrossSampleAssociationLineageHandoff:
     """Immutable owner handoff from exact coverage to exact final group lineage."""
 
     coverage: BackfillEvaluationCoverageBatch
-    predecessor_associations: tuple[CrossSamplePredecessorAssociation, ...]
     position_associations: tuple[CrossSampleCoveragePositionAssociation, ...]
     final_population: tuple[CrossSamplePeakGroupHypothesis, ...]
 
@@ -62,14 +53,13 @@ def build_cross_sample_association_lineage_handoff(
 ) -> CrossSampleAssociationLineageHandoff:
     """Compile exact coverage positions onto exact final CrossSample groups."""
 
-    predecessor_associations, position_associations = _compile_associations(
+    position_associations = _compile_associations(
         coverage=coverage,
         final_receipt=final_receipt,
     )
     final_population = final_receipt.final_population
     return CrossSampleAssociationLineageHandoff(
         coverage=coverage,
-        predecessor_associations=predecessor_associations,
         position_associations=position_associations,
         final_population=final_population,
     )
@@ -79,10 +69,7 @@ def _compile_associations(
     *,
     coverage: BackfillEvaluationCoverageBatch,
     final_receipt: CrossSampleGroupingResult,
-) -> tuple[
-    tuple[CrossSamplePredecessorAssociation, ...],
-    tuple[CrossSampleCoveragePositionAssociation, ...],
-]:
+) -> tuple[CrossSampleCoveragePositionAssociation, ...]:
     final_population = final_receipt.final_population
     predecessor_associations = tuple(
         _associate_predecessor(predecessor=group, final_population=final_population)
@@ -110,7 +97,7 @@ def _compile_associations(
         raise CrossSampleAssociationContractError(
             "compiled position population is missing, duplicate, or extra"
         )
-    return predecessor_associations, position_associations
+    return position_associations
 
 
 def _associate_predecessor(
@@ -150,17 +137,7 @@ def _associate_position(
         )
     successors = predecessor_association.successors
     if len(successors) == 1:
-        successor = successors[0]
-        resolution: CrossSamplePositionResolution = (
-            "unchanged_identity"
-            if successor.group_hypothesis_id == position.group.group_hypothesis_id
-            else "unique_successor"
-        )
-        return CrossSampleCoveragePositionAssociation(
-            position,
-            successor,
-            resolution,
-        )
+        return CrossSampleCoveragePositionAssociation(position, successors[0])
     sample_id = position.sample.sample_name
     matching_members = tuple(
         member
@@ -181,18 +158,13 @@ def _associate_position(
             f"ambiguous split position {position.key}: "
             "member does not select one exact final successor"
         )
-    return CrossSampleCoveragePositionAssociation(
-        position,
-        matching_successors[0],
-        "exact_sample_member_successor",
-    )
+    return CrossSampleCoveragePositionAssociation(position, matching_successors[0])
 
 
 __all__ = [
     "CrossSampleAssociationContractError",
     "CrossSampleAssociationLineageHandoff",
     "CrossSampleCoveragePositionAssociation",
-    "CrossSamplePositionResolution",
     "CrossSamplePredecessorAssociation",
     "build_cross_sample_association_lineage_handoff",
 ]

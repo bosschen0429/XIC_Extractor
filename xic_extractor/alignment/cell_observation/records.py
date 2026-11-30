@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Literal
 
 from xic_extractor.alignment.cell_observation.cid_nl_evidence import (
@@ -31,8 +31,6 @@ from xic_extractor.sample_metadata import SampleMetadata
 class OutsideGroupCellRelation:
     """Reference support in one exact sibling without a group-local observation."""
 
-    supporting_group_hypothesis_id: str
-    supporting_peak_hypothesis_id: str
     relation: Literal["outside_group"] = "outside_group"
 
 
@@ -50,9 +48,6 @@ class CellObservation:
     peak_hypothesis: MeasuredPeakHypothesis | None
     outside_group: OutsideGroupCellRelation | None = None
     unassigned_support: bool = False
-    outside_group_context: CidNlCellGroupContext | None = field(
-        default=None, compare=False
-    )
 
     @property
     def sample_key(self) -> str:
@@ -122,15 +117,11 @@ def _outside_group_relation(
         raise CellObservationContractError(
             "outside-group context lost its exact sample SUPPORT"
         )
-    support = supports[0]
-    if support.hypothesis.hypothesis_id in group_context.group.owner_ids:
+    if supports[0].hypothesis.hypothesis_id in group_context.group.owner_ids:
         raise CellObservationContractError(
             "outside-group hypothesis belongs to the local group"
         )
-    return OutsideGroupCellRelation(
-        supporting_group_hypothesis_id=outside_group_context.group.group_hypothesis_id,
-        supporting_peak_hypothesis_id=support.hypothesis.hypothesis_id,
-    )
+    return OutsideGroupCellRelation()
 
 
 def mint_cell_observation(
@@ -179,5 +170,4 @@ def mint_cell_observation(
         peak_hypothesis=peak_hypothesis,
         outside_group=outside_group,
         unassigned_support=unassigned_support,
-        outside_group_context=outside_group_context,
     )

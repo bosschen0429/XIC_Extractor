@@ -99,20 +99,7 @@ def test_roles_votes_and_full_support_trace_set_are_owner_derived(
             strict=True,
         )
     )
-    assert targeted.sample_count_n == 3
-    assert targeted.minimum_support_k == 2
-    assert targeted.direct_support_count_s == 2
     assert targeted.may_attempt_backfill is True
-    assert len(targeted.direct_support_sample_ids) == 4
-    assert len(targeted.support_trace_refs) == 4
-    assert all(
-        trace is support.hypothesis.peak
-        for trace, support in zip(
-            targeted.support_trace_refs,
-            targeted.group_context.supports,
-            strict=True,
-        )
-    )
     assert not any("median" in field.name.lower() for field in fields(type(targeted)))
     assert plan_conservative_backfill_targets(
         (group,), sample_population=fixture.samples
@@ -157,7 +144,6 @@ def test_large_run_backfill_preserves_population_threshold(
         invocation="large-run",
     )
     facts = assess_conservative_backfill_group(cells, sample_population=fixture.samples)
-    assert facts.minimum_support_k == 4
     assert facts.may_attempt_backfill is (support_count >= 4)
     plans = plan_conservative_backfill_targets(
         (group,), sample_population=fixture.samples
@@ -203,8 +189,6 @@ def test_group_exists_below_threshold_but_cannot_trigger_recovery(
     )[0]
 
     assert facts.group_frozen is True
-    assert facts.direct_support_count_s == 1
-    assert facts.minimum_support_k == 2
     assert facts.may_attempt_backfill is False
     assert (
         plan_conservative_backfill_targets((group,), sample_population=fixture.samples)
@@ -245,7 +229,6 @@ def test_incomplete_group_snapshot_is_held_even_when_support_threshold_passes(
         candidate_universes=(universe,),
     )[0]
 
-    assert facts.direct_support_count_s == 2
     assert facts.group_frozen is False
     assert facts.may_attempt_backfill is False
     assert decision.disposition == "hold"
@@ -370,7 +353,6 @@ def test_mapping_retains_empty_receipt_and_rejects_duplicate_target_receipts(
     )[0]
 
     assert decision.candidate_universe is empty_universe
-    assert decision.candidate_evidence == ()
     assert decision.disposition == "hold"
     assert decision.reason_codes == ("backfill_candidate_universe_empty",)
     assert missing_receipt.candidate_universe is None

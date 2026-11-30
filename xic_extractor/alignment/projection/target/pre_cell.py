@@ -65,7 +65,6 @@ class TargetCellSubject:
 class TargetPreCellProjection:
     """Closed Target pre-cell handoff consumed by the cell-decision owner."""
 
-    finalized_alignment: FinalizedScientificAlignment
     scope: TargetSearchScope
     row_binding: TargetRowBinding
     cell_subjects: tuple[TargetCellSubject, ...]
@@ -111,7 +110,6 @@ def project_target_pre_cell(
         for sample in samples
     )
     return TargetPreCellProjection(
-        finalized_alignment=finalized_alignment,
         scope=scope,
         row_binding=row_binding,
         cell_subjects=subjects,

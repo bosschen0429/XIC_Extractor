@@ -43,7 +43,6 @@ from xic_extractor.peak_detection.physical_peak_models import (
 )
 from xic_extractor.sample_metadata import SampleMetadata
 
-POLICY_VERSION = "conservative-backfill"
 PRODUCT_AUTHORITY = "none"
 ACTIVATION_ELIGIBLE_SAMPLE_ROLES = frozenset({"sample", "qc"})
 
@@ -64,19 +63,9 @@ class ConservativeBackfillGroupFacts:
 
     group_context: CidNlCellGroupContext
     source_cells: tuple[CellObservation, ...]
-    sample_population: tuple[SampleMetadata, ...]
-    activation_eligible_sample_ids: tuple[str, ...]
-    direct_support_sample_ids: tuple[str, ...]
-    activation_eligible_support_sample_ids: tuple[str, ...]
-    support_trace_refs: tuple[PeakObservation, ...]
-    sample_count_n: int
-    minimum_support_k: int
-    direct_support_count_s: int
     group_frozen: bool
     may_attempt_backfill: bool
     reason_codes: tuple[str, ...]
-    policy_version: str = POLICY_VERSION
-    unsearched_sample_ids: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,7 +76,6 @@ class ConservativeBackfillCandidateUniverse:
     group_facts: tuple[ConservativeBackfillGroupFacts, ...]
     candidate_assessment: CidNlMethodAssessment
     localization: BackfillPeakLocation | None = None
-    localization_sources: tuple[PeakObservation, ...] = ()
 
     @property
     def method_subject_id(self) -> str:
@@ -104,7 +92,6 @@ class ConservativeBackfillEvidence:
 
     candidate_universe: ConservativeBackfillCandidateUniverse
     peak_observation: PeakObservation
-    evidence_source: str = "owner_backfill_revisit"
 
     @property
     def method_subject_id(self) -> str:
@@ -119,11 +106,9 @@ class ConservativeBackfillCellDecision:
     group_facts: ConservativeBackfillGroupFacts
     target_cell: CellObservation
     candidate_universe: ConservativeBackfillCandidateUniverse | None
-    candidate_evidence: tuple[ConservativeBackfillEvidence, ...]
     matched_candidate: ConservativeBackfillEvidence | None
     disposition: ConservativeBackfillDisposition
     reason_codes: tuple[str, ...]
-    policy_version: str = POLICY_VERSION
 
 
 def minimum_direct_support_count(sample_count_n: int) -> int:
@@ -142,7 +127,6 @@ def mint_conservative_backfill_candidate_universe(
     group_facts: tuple[ConservativeBackfillGroupFacts, ...],
     candidate_assessment: CidNlMethodAssessment,
     localization: BackfillPeakLocation | None = None,
-    localization_sources: tuple[PeakObservation, ...] = (),
 ) -> ConservativeBackfillCandidateUniverse:
     """Mint the sole target↔peak pairing authority for one Backfill revisit."""
 
@@ -152,7 +136,6 @@ def mint_conservative_backfill_candidate_universe(
         group_facts=facts,
         candidate_assessment=candidate_assessment,
         localization=localization,
-        localization_sources=localization_sources,
     )
 
 
@@ -240,7 +223,6 @@ def assess_conservative_backfill_group(
     eligible_support_ids = tuple(
         sample_id for sample_id in direct_support_ids if sample_id in eligible_ids
     )
-    support_traces = tuple(support.hypothesis.peak for support in activation_supports)
     cell_sample_ids = tuple(cell.sample_key for cell in cells)
     sample_ids = tuple(sample.sample_name for sample in samples)
     sample_count = len(eligible_ids)
@@ -250,14 +232,6 @@ def assess_conservative_backfill_group(
     return ConservativeBackfillGroupFacts(
         group_context=group_context,
         source_cells=cells,
-        sample_population=samples,
-        activation_eligible_sample_ids=eligible_ids,
-        direct_support_sample_ids=direct_support_ids,
-        activation_eligible_support_sample_ids=eligible_support_ids,
-        support_trace_refs=support_traces,
-        sample_count_n=sample_count,
-        minimum_support_k=minimum_support,
-        direct_support_count_s=support_count,
         group_frozen=frozen,
         may_attempt_backfill=frozen and support_count >= minimum_support,
         reason_codes=_group_reason_codes(
@@ -265,7 +239,6 @@ def assess_conservative_backfill_group(
             direct_support_count=support_count,
             minimum_support=minimum_support,
         ),
-        unsearched_sample_ids=unsearched_sample_ids,
     )
 
 
@@ -316,7 +289,6 @@ def map_conservative_backfill_candidates(
                 disposition="not_applicable",
                 reasons=(reason,),
                 candidate_universe=candidate_universe,
-                candidates=target_candidates,
             )
         elif not facts.group_frozen:
             decisions[index] = _decision(
@@ -325,7 +297,6 @@ def map_conservative_backfill_candidates(
                 disposition="hold",
                 reasons=("group_not_frozen",),
                 candidate_universe=candidate_universe,
-                candidates=target_candidates,
             )
         elif not facts.may_attempt_backfill:
             decisions[index] = _decision(
@@ -334,7 +305,6 @@ def map_conservative_backfill_candidates(
                 disposition="hold",
                 reasons=("direct_support_threshold_not_met",),
                 candidate_universe=candidate_universe,
-                candidates=target_candidates,
             )
         else:
             active_by_subject.setdefault(
@@ -368,7 +338,6 @@ def map_conservative_backfill_candidates(
                     disposition="hold",
                     reasons=(reason,),
                     candidate_universe=candidate_universe,
-                    candidates=all_candidates,
                 )
             continue
 
@@ -383,7 +352,6 @@ def map_conservative_backfill_candidates(
                     disposition="hold",
                     reasons=("group_rt_unavailable",),
                     candidate_universe=candidate_universe,
-                    candidates=all_candidates,
                 )
             continue
         ordered_indexes = sorted(
@@ -412,7 +380,6 @@ def map_conservative_backfill_candidates(
                     disposition="hold",
                     reasons=("non_unique_elution_order",),
                     candidate_universe=candidate_universe,
-                    candidates=all_candidates,
                 )
             continue
         pairs = tuple(zip(ordered_indexes, ordered_candidates, strict=True))
@@ -439,7 +406,6 @@ def map_conservative_backfill_candidates(
                     disposition="hold",
                     reasons=mismatch_reasons,
                     candidate_universe=candidate_universe,
-                    candidates=all_candidates,
                 )
             continue
         for index, candidate in pairs:
@@ -449,7 +415,6 @@ def map_conservative_backfill_candidates(
                 disposition="candidate_mapped",
                 reasons=("ordered_one_to_one_recovery_evidence",),
                 candidate_universe=candidate_universe,
-                candidates=all_candidates,
                 matched_candidate=candidate,
             )
 
@@ -657,14 +622,12 @@ def _decision(
     disposition: ConservativeBackfillDisposition,
     reasons: tuple[str, ...],
     candidate_universe: ConservativeBackfillCandidateUniverse | None = None,
-    candidates: tuple[ConservativeBackfillEvidence, ...] = (),
     matched_candidate: ConservativeBackfillEvidence | None = None,
 ) -> ConservativeBackfillCellDecision:
     return ConservativeBackfillCellDecision(
         group_facts=facts,
         target_cell=cell,
         candidate_universe=candidate_universe,
-        candidate_evidence=candidates,
         matched_candidate=matched_candidate,
         disposition=disposition,
         reason_codes=tuple(sorted(set(reasons))),
@@ -678,7 +641,6 @@ __all__ = [
     "ConservativeBackfillGroupFacts",
     "ConservativeBackfillCandidateUniverse",
     "ConservativeBackfillEvidence",
-    "POLICY_VERSION",
     "assess_conservative_backfill_group",
     "map_conservative_backfill_candidates",
     "minimum_direct_support_count",

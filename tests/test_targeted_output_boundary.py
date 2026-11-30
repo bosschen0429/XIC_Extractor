@@ -1220,7 +1220,6 @@ def test_formal_targeted_backfill_uses_confirmed_peers_and_paired_istd(
     if accepted:
         decision = accepted[0]
         assert decision.target_cell.method_result == "HOLD"
-        assert decision.group_facts.direct_support_count_s == 2
         assert decision.candidate_universe.localization.location.basis.startswith(
             "trajectory" if istd_backfill else "paired_istd"
         )

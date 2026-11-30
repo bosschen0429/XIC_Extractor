@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal, TypeAlias, cast
+from typing import Literal, TypeAlias
 
 from xic_extractor.alignment.cell_decision.owner import (
     ProductionCellDecision,
@@ -16,26 +16,6 @@ from xic_extractor.alignment.projection.target.pre_cell import (
 )
 
 TargetInclusionReason: TypeAlias = Literal["fixed_target_row"]
-TargetReviewQueueReason: TypeAlias = Literal[
-    "unresolved_target_binding",
-    "searched_no_observation",
-    "not_quantifiable",
-]
-
-_TARGET_NO_WRITE_REASONS = frozenset({"searched_no_observation", "not_quantifiable"})
-
-
-@dataclass(frozen=True, slots=True)
-class TargetReviewQueueReference:
-    """One exact Target cell routed to the existing Review Queue."""
-
-    subject: TargetCellSubject
-    decision: ProductionCellDecision
-    reasons: tuple[TargetReviewQueueReason, ...]
-
-    @property
-    def row_binding(self) -> TargetRowBinding:
-        return self.subject.row_binding
 
 
 @dataclass(frozen=True, slots=True)
@@ -44,9 +24,6 @@ class TargetPostCellProjection:
 
     pre_cell_projection: TargetPreCellProjection
     decisions: tuple[ProductionCellDecision, ...]
-    accepted_cell_count: int
-    no_write_count: int
-    review_queue_references: tuple[TargetReviewQueueReference, ...]
 
     @property
     def row_binding(self) -> TargetRowBinding:
@@ -72,17 +49,9 @@ def project_target_post_cell(
         decisions,
         owner_subjects=owner_subjects,
     )
-    accepted_cell_count, no_write_count = _decision_counts(ordered_decisions)
-    review_queue_references = _build_review_queue_references(
-        pre_cell_projection.row_binding,
-        ordered_decisions,
-    )
     return TargetPostCellProjection(
         pre_cell_projection=pre_cell_projection,
         decisions=ordered_decisions,
-        accepted_cell_count=accepted_cell_count,
-        no_write_count=no_write_count,
-        review_queue_references=review_queue_references,
     )
 
 
@@ -114,46 +83,3 @@ def _bind_complete_decision_population(
             "Target decision population is missing, crossed, extra, or substituted"
         )
     return tuple(decision_by_subject[key] for key in owner_keys)
-
-
-def _decision_counts(
-    decisions: tuple[ProductionCellDecision, ...],
-) -> tuple[int, int]:
-    accepted = sum(decision.variant == "numeric" for decision in decisions)
-    return accepted, len(decisions) - accepted
-
-
-def _build_review_queue_references(
-    row_binding: TargetRowBinding,
-    decisions: tuple[ProductionCellDecision, ...],
-) -> tuple[TargetReviewQueueReference, ...]:
-    references: list[TargetReviewQueueReference] = []
-    for decision in decisions:
-        reasons = _review_reasons(row_binding, decision)
-        if not reasons:
-            continue
-        subject = cast(TargetCellSubject, decision.subject)
-        references.append(
-            TargetReviewQueueReference(
-                subject=subject,
-                decision=decision,
-                reasons=reasons,
-            )
-        )
-    return tuple(references)
-
-
-def _review_reasons(
-    row_binding: TargetRowBinding,
-    decision: ProductionCellDecision,
-) -> tuple[TargetReviewQueueReason, ...]:
-    reasons: list[TargetReviewQueueReason] = []
-    if row_binding.variant == "unresolved_many":
-        reasons.append("unresolved_target_binding")
-    if decision.variant in _TARGET_NO_WRITE_REASONS:
-        reasons.append(cast(TargetReviewQueueReason, decision.variant))
-    elif decision.variant != "numeric":
-        raise TargetProjectionContractError(
-            "Target decision uses an unsupported projection variant"
-        )
-    return tuple(reasons)

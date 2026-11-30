@@ -190,7 +190,6 @@ def resolve_istd_anchored_backfill(
                 group_facts=(facts,),
                 candidate_assessment=assessment_by_sample[sample_id],
                 localization=location,
-                localization_sources=paired_observations,
             )
             decisions.extend(
                 map_conservative_backfill_candidates(
