@@ -170,13 +170,13 @@ def test_cancellation_during_raw_reads_is_reported_as_cancelled(
 ) -> None:
     inputs = entry_scenario(tmp_path, "positive")
     read_sources: list[object] = []
-    read = _FakeThermoRaw.GetChromatogramData
+    read = _FakeThermoRaw.GetCentroidStream
 
     def record_read(self, *args):
         read_sources.append(self.source)
         return read(self, *args)
 
-    monkeypatch.setattr(_FakeThermoRaw, "GetChromatogramData", record_read)
+    monkeypatch.setattr(_FakeThermoRaw, "GetCentroidStream", record_read)
 
     with pytest.raises(InterruptedError, match="cancelled"):
         publish_alignment(
@@ -193,7 +193,7 @@ def test_runtime_failure_surfaces_as_alignment_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     inputs = entry_scenario(tmp_path, "positive")
-    read = _FakeThermoRaw.GetChromatogramData
+    read = _FakeThermoRaw.GetCentroidStream
     failing = inputs["raws"]["S2"]
 
     def fail_one_sample(self, *args):
@@ -201,7 +201,7 @@ def test_runtime_failure_surfaces_as_alignment_error(
             raise OSError("injected vendor failure")
         return read(self, *args)
 
-    monkeypatch.setattr(_FakeThermoRaw, "GetChromatogramData", fail_one_sample)
+    monkeypatch.setattr(_FakeThermoRaw, "GetCentroidStream", fail_one_sample)
     with pytest.raises(AlignmentProcessExecutionError):
         publish_alignment(tmp_path, monkeypatch, **inputs)
     assert not any(
@@ -708,7 +708,6 @@ def test_reduced_discovery_persistence_keeps_inferred_peak_and_qualifies_alignme
 
     class SelectiveTraceRaw(_OwnerBoundFakeRawHandle):
         def extract_xic_many(self, requests):
-            self.raw_chromatogram_call_count += len(requests)
             return tuple(
                 XICTrace.from_arrays(
                     self._rt,
@@ -762,7 +761,7 @@ def test_reduced_discovery_persistence_keeps_inferred_peak_and_qualifies_alignme
         raw.scans = tuple(
             replace(
                 scan,
-                scan_number=13,
+                scan_number=14,
                 masses=np.asarray((583.9526, 584.9526)),
                 intensities=np.asarray((10_000.0, 12_000.0)),
             )

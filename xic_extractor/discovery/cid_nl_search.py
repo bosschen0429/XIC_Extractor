@@ -52,6 +52,8 @@ class DiscoveryRawHandle(CidNlSearchSource, Protocol):
     @property
     def mass_recalibration_result(self) -> MassRecalibrationResult: ...
 
+    def ms1_scan_numbers(self) -> tuple[int, ...] | None: ...
+
 
 RawOpener = Callable[[Path, Path], AbstractContextManager[DiscoveryRawHandle]]
 
@@ -83,6 +85,10 @@ def discover_sample(
     )
     try:
         with opener(raw_path, job.dll_dir) as raw:
+            with timing_recorder.stage(
+                "discover.ms1_scan_list", sample_stem=raw_path.stem
+            ):
+                ms1_scan_numbers = raw.ms1_scan_numbers()
             try:
                 capture = search_cid_nl_sample(
                     raw,
@@ -94,7 +100,7 @@ def discover_sample(
                     is_blank=_blank_background_test(settings, acquisition_input),
                 )
             except Exception:
-                _observe_unfinished_xic_reads(timing_recorder, raw, raw_path.stem)
+                _observe_unfinished_xic_reads(timing_recorder, raw_path.stem)
                 raise
             mass_recalibration_result = raw.mass_recalibration_result
     finally:
@@ -109,6 +115,7 @@ def discover_sample(
         acquisition_source=acquisition_input.acquisition_source,
         timing_recorder=timing_recorder,
         mass_recalibration_result=mass_recalibration_result,
+        ms1_scan_numbers=ms1_scan_numbers,
     )
 
 
@@ -156,9 +163,6 @@ def search_cid_nl_sample(
                 batch.logical_xic_request_count for batch in batches
             ),
             xic_batch_count=len(batches),
-            adapter_chromatogram_call_count=sum(
-                batch.adapter_chromatogram_call_count for batch in batches
-            ),
             trace_point_count=sum(batch.trace_point_count for batch in batches),
         )
         return capture
@@ -187,18 +191,10 @@ def _open_source_bound_raw(
 
 
 def _observe_unfinished_xic_reads(
-    timing_recorder: TimingRecorder, raw: CidNlSearchSource, sample_stem: str
+    timing_recorder: TimingRecorder, sample_stem: str
 ) -> None:
-    """A search that did not finish reports the vendor calls it made; the XIC
-    counts it never completed stay unavailable with the reason."""
+    """A search that did not finish leaves its XIC counts unavailable."""
     source = "xic_extractor.discovery.cid_nl_search"
-    timing_recorder.observe(
-        "adapter_chromatogram_call_count",
-        value=raw.raw_chromatogram_call_count,
-        scope=sample_stem,
-        unit="calls",
-        source=source,
-    )
     for metric, unit in (
         ("logical_xic_request_count", "requests"),
         ("xic_batch_count", "batches"),

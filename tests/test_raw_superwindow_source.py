@@ -65,10 +65,6 @@ class FakeSuperWindowRawHandle:
         self.call_count = 0
         self.batches: list[tuple[XICRequest, ...]] = []
 
-    @property
-    def raw_chromatogram_call_count(self) -> int:
-        return self.call_count
-
     def scan_window_for_request(self, request: XICRequest) -> tuple[int, int]:
         return int(round(request.rt_min)), int(round(request.rt_max))
 

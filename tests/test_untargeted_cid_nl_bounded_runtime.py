@@ -328,7 +328,7 @@ def test_bounded_runtime_skips_subjects_without_ms1_features(
 
 def test_bounded_runtime_failure_never_publishes_completed_batch(tmp_path, monkeypatch):
     inputs = entry_scenario(tmp_path, "positive")
-    read = _FakeThermoRaw.GetChromatogramData
+    read = _FakeThermoRaw.GetCentroidStream
     failing = inputs["raws"]["S2"]
 
     def fail_one_sample(self, *args):
@@ -336,7 +336,7 @@ def test_bounded_runtime_failure_never_publishes_completed_batch(tmp_path, monke
             raise OSError("injected vendor failure")
         return read(self, *args)
 
-    monkeypatch.setattr(_FakeThermoRaw, "GetChromatogramData", fail_one_sample)
+    monkeypatch.setattr(_FakeThermoRaw, "GetCentroidStream", fail_one_sample)
     with pytest.raises(RuntimeError, match="failed before batch publication"):
         publish_alignment(
             tmp_path,
@@ -1221,6 +1221,7 @@ def test_sample_parallelism_keeps_partition_and_acquisition_counts_fixed(
     coordinator = get_ident()
     intervals = []
     selected_calls = 0
+    read_handles = set()
     handle_threads = {}
     active_handles = set()
     disposed = set()
@@ -1229,7 +1230,7 @@ def test_sample_parallelism_keeps_partition_and_acquisition_counts_fixed(
     append_order = []
     barrier_checks = []
     original_materialize = owner.materialize_untargeted_partition
-    original_chromatogram = _FakeThermoRaw.GetChromatogramData
+    original_chromatogram = _FakeThermoRaw.GetCentroidStream
     original_init = _FakeThermoRaw.__init__
     original_dispose = _FakeThermoRaw.Dispose
     original_append = owner.StreamedResultStore.adopt_written
@@ -1270,8 +1271,9 @@ def test_sample_parallelism_keeps_partition_and_acquisition_counts_fixed(
         nonlocal selected_calls
         assert handle_threads[handle] == get_ident()
         with lock:
-            selected = selected_calls < overlap_count
-            selected_calls += 1
+            selected = handle not in read_handles and selected_calls < overlap_count
+            read_handles.add(handle)
+            selected_calls += selected
         if selected:
             barrier.wait(timeout=10)
             start = perf_counter()
@@ -1294,7 +1296,7 @@ def test_sample_parallelism_keeps_partition_and_acquisition_counts_fixed(
     monkeypatch.setattr(runtime_owner, "_apply_backfill_questions", apply)
     monkeypatch.setattr(_FakeThermoRaw, "__init__", initialize)
     monkeypatch.setattr(_FakeThermoRaw, "Dispose", dispose)
-    monkeypatch.setattr(_FakeThermoRaw, "GetChromatogramData", chromatogram)
+    monkeypatch.setattr(_FakeThermoRaw, "GetCentroidStream", chromatogram)
     monkeypatch.setattr(owner.StreamedResultStore, "adopt_written", append)
     result = owner.execute_untargeted_plan(
         plan,
@@ -1337,8 +1339,9 @@ def test_sample_failure_drains_without_more_samples_or_partition_publication(
     entered = set()
     opened = {}
     closed = set()
+    read_handles = set()
     original_leaf = owner.execute_partition
-    original_chromatogram = _FakeThermoRaw.GetChromatogramData
+    original_chromatogram = _FakeThermoRaw.GetCentroidStream
     original_init = _FakeThermoRaw.__init__
     original_dispose = _FakeThermoRaw.Dispose
 
@@ -1362,7 +1365,9 @@ def test_sample_failure_drains_without_more_samples_or_partition_publication(
     def chromatogram(handle, *args):
         thread, ordinal = opened[handle]
         assert thread == get_ident()
-        if ordinal < 2:
+        first_read = handle not in read_handles
+        read_handles.add(handle)
+        if ordinal < 2 and first_read:
             barrier.wait(timeout=10)
             if failure_mode == "cancel":
                 caller_cancel.set()
@@ -1390,7 +1395,7 @@ def test_sample_failure_drains_without_more_samples_or_partition_publication(
     monkeypatch.setattr(owner, "execute_partition", leaf)
     monkeypatch.setattr(_FakeThermoRaw, "__init__", initialize)
     monkeypatch.setattr(_FakeThermoRaw, "Dispose", dispose)
-    monkeypatch.setattr(_FakeThermoRaw, "GetChromatogramData", chromatogram)
+    monkeypatch.setattr(_FakeThermoRaw, "GetCentroidStream", chromatogram)
     if failure_mode == "spool_failure":
         monkeypatch.setattr(owner.StreamedResultStore, "append", fail_spool)
     with pytest.raises(

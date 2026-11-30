@@ -21,9 +21,6 @@ class AcquisitionContractError(ValueError):
 
 
 class BatchXICAdapter(Protocol):
-    @property
-    def raw_chromatogram_call_count(self) -> int: ...
-
     def extract_xic_many(
         self, requests: Sequence[XICRequest]
     ) -> Sequence[XICTrace]: ...
@@ -65,7 +62,6 @@ class AcquiredTrace:
 class TraceAcquisitionBatch:
     capability: TraceAcquisitionCapability
     traces: tuple[AcquiredTrace, ...]
-    adapter_chromatogram_call_count: int
 
     @property
     def logical_xic_request_count(self) -> int:
@@ -99,13 +95,7 @@ def acquire_trace_batch(
 ) -> TraceAcquisitionBatch:
     if not requests:
         raise AcquisitionContractError("requests must be non-empty")
-    call_count_before = _adapter_chromatogram_call_count(adapter)
     traces = tuple(adapter.extract_xic_many(requests))
-    call_count_after = _adapter_chromatogram_call_count(adapter)
-    if call_count_after < call_count_before:
-        raise AcquisitionContractError(
-            "adapter chromatogram call counter must be monotonic"
-        )
     if len(traces) != len(requests):
         raise AcquisitionContractError(
             "batch adapter must return exactly one trace per request"
@@ -140,20 +130,7 @@ def acquire_trace_batch(
             trace_point_count=len(rt),
         )
         acquired.append(AcquiredTrace(coordinate=coordinate, trace=trace))
-    return TraceAcquisitionBatch(
-        capability=capability,
-        traces=tuple(acquired),
-        adapter_chromatogram_call_count=call_count_after - call_count_before,
-    )
-
-
-def _adapter_chromatogram_call_count(adapter: BatchXICAdapter) -> int:
-    value = adapter.raw_chromatogram_call_count
-    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
-        raise AcquisitionContractError(
-            "adapter must expose a non-negative raw chromatogram call counter"
-        )
-    return value
+    return TraceAcquisitionBatch(capability=capability, traces=tuple(acquired))
 
 
 __all__ = [

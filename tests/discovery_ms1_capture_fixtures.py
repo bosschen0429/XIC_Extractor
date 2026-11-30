@@ -99,7 +99,6 @@ class _OwnerBoundBatchRaw:
     ) -> None:
         self.acquisition_source = source
         self.drop_results = drop_results
-        self.raw_chromatogram_call_count = 0
         self.request_batches: list[tuple[XICRequest, ...]] = []
         self.rt = np.linspace(7.7, 7.9, 21)
         self.intensity = np.zeros(21)
@@ -109,9 +108,6 @@ class _OwnerBoundBatchRaw:
         requests: Sequence[XICRequest],
     ) -> tuple[XICTrace, ...]:
         self.request_batches.append(tuple(requests))
-        self.raw_chromatogram_call_count += len(
-            {self.scan_window_for_request(request) for request in requests}
-        )
         if self.drop_results:
             return ()
         return tuple(
@@ -138,16 +134,12 @@ class _FakeRaw:
         self.acquisition_source = fake_acquisition_source()
         self.rt = rt
         self.intensity = intensity
-        self.raw_chromatogram_call_count = 0
         self.requests: list[tuple[float, float, float, float]] = []
 
     def extract_xic_many(
         self,
         requests: Sequence[XICRequest],
     ) -> tuple[XICTrace, ...]:
-        self.raw_chromatogram_call_count += len(
-            {self.scan_window_for_request(request) for request in requests}
-        )
         for request in requests:
             self.requests.append(
                 (request.mz, request.rt_min, request.rt_max, request.ppm_tol)

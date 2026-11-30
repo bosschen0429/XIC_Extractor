@@ -73,7 +73,7 @@ def test_crowded_doublet_keeps_both_physical_peaks_and_local_cid_lineage(
             for height, apex in zip((600.0, 1000.0), apices, strict=True)
         )
         source.scans = tuple(
-            replace(scan, scan_number=int(np.argmin(abs(source.rt - scan.rt))) + 1)
+            replace(scan, scan_number=int(np.argmin(abs(source.rt - scan.rt))) + 2)
             for scan in source.scans
         )
         raw, _ = _open_bound_raw(fixture, sample, source, tmp_path=tmp_path)
@@ -225,7 +225,7 @@ def test_review_only_input_supplies_each_physical_member_without_cid(
             for apex in group_apices
         )
         source.scans = tuple(
-            replace(scan, scan_number=int(np.argmin(abs(source.rt - scan.rt))) + 1)
+            replace(scan, scan_number=int(np.argmin(abs(source.rt - scan.rt))) + 2)
             for scan in source.scans
         )
         raw, _ = _open_bound_raw(fixture, sample, source, tmp_path=tmp_path)

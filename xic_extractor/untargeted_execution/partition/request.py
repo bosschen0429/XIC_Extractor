@@ -43,6 +43,10 @@ class UntargetedPartitionContext:
     acquisition_sources_by_sample: Mapping[str, AcquisitionSourceExpectation] = field(
         default_factory=dict, repr=False, compare=False
     )
+    ms1_scans_by_sample: Mapping[str, tuple[int, ...]] = field(
+        default_factory=dict, repr=False, compare=False
+    )
+    """Discovery's MS1 scans of each verified RAW revision."""
 
     rt_frame: SampleRtFrame = field(init=False, repr=False, compare=False)
 
@@ -73,6 +77,7 @@ def compose_partition_context(
     paths_by_stem: Mapping[str, Path],
     metadata_by_stem: Mapping[str, SampleMetadata],
     source_expectations: dict[str, AcquisitionSourceExpectation],
+    ms1_scans_by_sample: Mapping[str, tuple[int, ...]] | None = None,
     peak_map: Mapping[str, tuple[DiscoveryPeak, ...]],
     signal_processing_profile: SignalProcessingProfile,
     injections: InjectionSequence | None = None,
@@ -94,6 +99,7 @@ def compose_partition_context(
         peaks_by_sample=dict(peak_map),
         signal_processing_profile=signal_processing_profile,
         acquisition_sources_by_sample=source_expectations,
+        ms1_scans_by_sample=dict(ms1_scans_by_sample or {}),
         injections=injections,
     )
 

@@ -34,7 +34,7 @@ unaccepted delta.
 ## Interpret Cost And Correctness
 
 Prefer recorded `summaries.stage_summary` and
-`summaries.raw_xic_locality_summary`. Identify the timing source, covered stages,
+`summaries.measurement_summary`. Identify the timing source, covered stages,
 and aggregation basis. Never add nested spans as independent wall time. A stage
 maximum answers a worst-case question; it does not measure cumulative work.
 

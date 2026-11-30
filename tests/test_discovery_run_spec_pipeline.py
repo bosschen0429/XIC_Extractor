@@ -47,7 +47,6 @@ def test_discovery_persists_feature_facts_and_measured_review_support(
 
     class SelectiveTraceRaw(_OwnerBoundFakeRawHandle):
         def extract_xic_many(self, requests):
-            self.raw_chromatogram_call_count += len(requests)
             return tuple(
                 XICTrace.from_arrays(
                     self._rt,

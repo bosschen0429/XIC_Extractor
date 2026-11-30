@@ -35,7 +35,6 @@ class _Vendor:
     ):
         self.trailer_labels = list(trailer_labels)
         self.ms2 = ms2 or {}
-        self.chromatogram_calls = 0
         self.RunHeaderEx = SimpleNamespace(FirstSpectrum=1, LastSpectrum=63)
         self.centroid_reads = 0
         self.trailer_reads = 0
@@ -67,10 +66,6 @@ class _Vendor:
         masses, intensities = self.centroids[scan]
         return SimpleNamespace(Masses=masses, Intensities=intensities)
 
-    def GetChromatogramData(self, *_args):
-        self.chromatogram_calls += 1
-        raise AssertionError("recalibrated XICs must not use the vendor XIC")
-
     def GetTrailerExtraHeaderInformation(self):
         return [SimpleNamespace(Label=label) for label in self.trailer_labels]
 
@@ -95,7 +90,6 @@ def test_recalibrated_xic_finds_the_ion_in_every_scan_and_keeps_neighbours_out()
 
     assert trace.rt.tolist() == [10.0, 10.02]
     assert trace.intensity.tolist() == [100.0, 300.0]
-    assert vendor.chromatogram_calls == 0
 
 
 def test_recalibrated_ms1_centroid_reads_return_true_masses():
@@ -262,7 +256,7 @@ def test_ms2_fragments_use_their_scan_and_precursors_use_the_parent_ms1(
         ("unknown", "unsupported_or_mixed_polarity"),
     ],
 )
-def test_unavailable_preserves_vendor_mass_paths(case, reason):
+def test_unavailable_reads_recorded_masses_like_no_policy(case, reason):
     vendor = _Vendor()
     if case == "missing_lm":
         vendor.trailer_labels = ["Other:", "Number of LM Found:"]
@@ -285,17 +279,6 @@ def test_unavailable_preserves_vendor_mass_paths(case, reason):
         )
     probe = _handle(vendor)
     vendor_handle = _handle(vendor, MassRecalibration.NONE)
-    for handle in (probe, vendor_handle):
-        handle._thermo = SimpleNamespace(
-            ms1_order="Ms1",
-            ms2_order="Ms2",
-            mass_range_factory=lambda low, high: (low, high),
-            trace_settings_factory=lambda *args: SimpleNamespace(),
-            mass_range_trace_type="MassRange",
-        )
-    vendor.GetChromatogramData = lambda *args: SimpleNamespace(
-        PositionsArray=[[10.0, 10.02]], IntensitiesArray=[[107.0, 7.0]]
-    )
     request = XICRequest(TRUE_MZ, 9.9, 10.05, 5.0)
     assert np.array_equal(
         probe.extract_xic_many((request,))[0].intensity,
@@ -390,31 +373,6 @@ def test_parent_centroid_classifies_selected_mass_without_reliable_mono(
     if not mono_present:
         assert scans[0].precursor_metadata.monoisotopic_mz is None
     assert vendor.centroid_reads - reads == 1
-
-
-def test_default_policy_keeps_the_vendor_xic():
-    vendor = _Vendor()
-    vendor.GetChromatogramData = lambda settings, start, end: SimpleNamespace(
-        PositionsArray=[[10.0]], IntensitiesArray=[[1.0]]
-    )
-    handle = RawFileHandle(
-        vendor,
-        SimpleNamespace(
-            ms1_order="Ms1",
-            ms2_order="Ms2",
-            mass_range_factory=lambda low, high: (low, high),
-            trace_settings_factory=lambda: SimpleNamespace(
-                MassRanges=None, Filter=None
-            ),
-            mass_range_trace_type="MassRange",
-        ),
-    )
-
-    trace = handle.extract_xic_many(
-        (XICRequest(mz=TRUE_MZ, rt_min=9.9, rt_max=10.05, ppm_tol=5.0),)
-    )[0]
-    assert np.array_equal(trace.intensity, [1.0])
-    assert handle.mass_recalibration is MassRecalibration.NONE
 
 
 @pytest.mark.parametrize("polarity", ("Positive", "Negative"))
@@ -538,9 +496,6 @@ class _GridVendor:
             Masses=masses, Intensities=[value * self.gain for value in intensities]
         )
 
-    def GetChromatogramData(self, *_args):
-        raise AssertionError("recalibrated XICs must not use the vendor XIC")
-
     def GetTrailerExtraHeaderInformation(self):
         return [SimpleNamespace(Label="LM Correction (ppm):")]
 
@@ -548,7 +503,11 @@ class _GridVendor:
         return SimpleNamespace(Values=["1.0"])
 
 
-def _grid_handle(vendor: _GridVendor | None = None) -> RawFileHandle:
+def _grid_handle(
+    vendor: _GridVendor | None = None, *, applied: bool = True
+) -> RawFileHandle:
+    if not applied:
+        return _handle(vendor or _GridVendor(), MassRecalibration.NONE)
     handle = _handle(vendor or _GridVendor())
     handle.use_mass_recalibration_result(
         MassRecalibrationResult(
@@ -562,7 +521,9 @@ def _pairs(trace):
     return list(zip(trace.rt.tolist(), trace.intensity.tolist(), strict=True))
 
 
-def test_batched_recalibrated_xics_match_hand_sums_in_request_order():
+@pytest.mark.parametrize("applied", (True, False))
+def test_batched_xics_match_hand_sums_in_request_order(applied):
+    """A zero-shift restoration and no policy sum the same recorded centroids."""
     peak = XICRequest(mz=100.0, rt_min=1.0, rt_max=5.0, ppm_tol=10.0)
     other_mass = XICRequest(mz=150.0, rt_min=1.0, rt_max=5.0, ppm_tol=10.0)
     inner = XICRequest(mz=100.0, rt_min=4.0, rt_max=5.0, ppm_tol=10.0)
@@ -580,7 +541,7 @@ def test_batched_recalibrated_xics_match_hand_sums_in_request_order():
     requests = (inner, peak, no_ms1, narrow, other_mass, early, peak)
     for order in (requests, requests[::-1]):
         vendor = _GridVendor()
-        traces = _grid_handle(vendor).extract_xic_many(order)
+        traces = _grid_handle(vendor, applied=applied).extract_xic_many(order)
         assert [_pairs(trace) for trace in traces] == [expected[r] for r in order]
         assert vendor.centroid_reads == 4
     duplicates = [t for r, t in zip(order, traces, strict=True) if r == peak]

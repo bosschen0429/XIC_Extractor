@@ -277,7 +277,6 @@ class _FakeXicSource:
         self.rt = np.linspace(7.4, 8.6, 241)
         self.intensity = 500.0 * np.exp(-0.5 * ((self.rt - 8.0) / 0.06) ** 2)
         self.acquisition_source = fake_acquisition_source()
-        self.raw_chromatogram_call_count = 0
         self.requests: list[tuple[float, float, float, float]] = []
 
     def extract_xic_many(

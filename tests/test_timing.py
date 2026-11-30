@@ -59,48 +59,6 @@ def test_timing_recorder_records_stage_metrics_and_writes_json(tmp_path: Path) -
             "max_elapsed_sec": pytest.approx(2.5),
         }
     ]
-    assert payload["summaries"]["raw_xic_locality_summary"] == []
-
-
-def test_timing_recorder_summarizes_raw_xic_locality() -> None:
-    recorder = TimingRecorder("alignment", run_id="run-locality")
-
-    recorder.record(
-        "alignment.build_owners.extract_xic",
-        elapsed_sec=2.0,
-        sample_stem="S1",
-        metrics={
-            "extract_xic_count": 10,
-            "extract_xic_batch_count": 5,
-            "raw_chromatogram_call_count": 9,
-            "point_count": 100,
-        },
-    )
-    recorder.record(
-        "alignment.owner_backfill.extract_xic",
-        elapsed_sec=1.0,
-        sample_stem="S1",
-        metrics={
-            "extract_xic_count": 100,
-            "extract_xic_batch_count": 2,
-            "raw_chromatogram_call_count": 1,
-            "point_count": 2000,
-        },
-    )
-
-    locality = {
-        row["stage"]: row
-        for row in recorder.to_json_dict()["summaries"]["raw_xic_locality_summary"]
-    }
-    assert locality["alignment.build_owners.extract_xic"][
-        "raw_calls_per_xic"
-    ] == pytest.approx(0.9)
-    assert locality["alignment.owner_backfill.extract_xic"][
-        "raw_calls_per_xic"
-    ] == pytest.approx(0.01)
-    assert locality["alignment.owner_backfill.extract_xic"][
-        "mean_xic_per_raw_chromatogram_call"
-    ] == pytest.approx(100.0)
 
 
 def test_timing_recorder_records_exception_stage_before_reraising() -> None:
@@ -546,13 +504,8 @@ def test_timing_recorder_live_observations_are_bounded(tmp_path: Path) -> None:
     ]
 
 
-def test_measurement_summary_merges_observations_without_alias_inference() -> None:
+def test_measurement_summary_merges_measured_and_unavailable_observations() -> None:
     recorder = TimingRecorder("discovery")
-    recorder.record(
-        "alignment.extract",
-        elapsed_sec=1.0,
-        metrics={"extract_xic_count": 99},
-    )
     recorder.observe(
         "logical_xic_request_count",
         value=3,
@@ -580,7 +533,6 @@ def test_measurement_summary_merges_observations_without_alias_inference() -> No
             "reason": "owner gap",
         }
     ]
-    assert all(row["metric"] != "extract_xic_count" for row in summary)
 
 
 def test_measurement_summary_preserves_direct_partial_value_and_reason() -> None:

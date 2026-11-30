@@ -22,7 +22,6 @@ from xic_extractor.execution.timing import TimingRecorder
 from xic_extractor.injection_timeline import (
     InjectionHeader,
 )
-from xic_extractor.mass_accuracy import mz_window
 from xic_extractor.ms1_scan_index import MS1Scan, build_ms1_scan_index
 from xic_extractor.ms2_scan_models import (
     Ms2PrecursorMetadata,
@@ -79,9 +78,6 @@ _ASSEMBLY_LOAD_LOCK = Lock()
 class _ThermoApi:
     raw_file_reader_adapter: Any
     device_ms: Any
-    mass_range_factory: Callable[[float, float], Any]
-    trace_settings_factory: Callable[..., Any]
-    mass_range_trace_type: Any
     ms2_order: Any
     ms1_order: Any = None
     header_errors: tuple[type[Exception], ...] = ()
@@ -122,7 +118,6 @@ class RawFileHandle:
     __slots__ = (
         "_raw_file",
         "_thermo",
-        "_raw_chromatogram_call_count",
         "_precursor_trailer_indices",
         "_acquisition_rt_bounds",
         "_mass_recalibration",
@@ -130,7 +125,8 @@ class RawFileHandle:
         "_lm_found_trailer_index",
         "_mass_recalibration_result",
         "_mass_scale_by_scan",
-        "_recalibrated_ms1",
+        "_ms1_centroids",
+        "_ms1_scans",
     )
 
     def __init__(
@@ -141,7 +137,6 @@ class RawFileHandle:
     ) -> None:
         self._raw_file = raw_file
         self._thermo = thermo
-        self._raw_chromatogram_call_count = 0
         self._precursor_trailer_indices: dict[str, int] | None = None
         self._acquisition_rt_bounds: tuple[float, float] | None = None
         self._mass_recalibration = resolve_mass_recalibration(mass_recalibration)
@@ -149,9 +144,8 @@ class RawFileHandle:
         self._lm_found_trailer_index: int | None = None
         self._mass_recalibration_result: MassRecalibrationResult | None = None
         self._mass_scale_by_scan: dict[int, float] = {}
-        self._recalibrated_ms1: dict[
-            int, tuple[float, np.ndarray, np.ndarray] | None
-        ] = {}
+        self._ms1_centroids: dict[int, tuple[float, np.ndarray, np.ndarray] | None] = {}
+        self._ms1_scans: frozenset[int] | None = None
 
     def __enter__(self) -> "RawFileHandle":
         return self
@@ -188,15 +182,19 @@ class RawFileHandle:
         raw = self._raw_file
         anchors: list[float] = []
         polarities: set[str] = set()
+        ms1_scans: list[int] = []
         for scan in range(
             raw.RunHeaderEx.FirstSpectrum, raw.RunHeaderEx.LastSpectrum + 1
         ):
             scan_filter = raw.GetFilterForScanNumber(scan)
             polarity = str(scan_filter.Polarity)
             polarities.add(polarity)
+            is_ms1 = scan_filter.MSOrder == self._thermo.ms1_order
+            if is_ms1:
+                ms1_scans.append(scan)
             if (
                 polarity != "Positive"
-                or scan_filter.MSOrder != self._thermo.ms1_order
+                or not is_ms1
                 or lm_index is None
                 or found_index is None
             ):
@@ -208,6 +206,8 @@ class RawFileHandle:
             found = _finite_float_or_none(values[found_index])
             if lm is not None and found is not None and found > 0:
                 anchors.append(lm)
+        if self._ms1_scans is None:
+            self._ms1_scans = frozenset(ms1_scans)
         return resolve_mass_restoration(
             result,
             polarities,
@@ -245,10 +245,6 @@ class RawFileHandle:
             if index is not None and index < len(values)
             else None
         )
-
-    @property
-    def raw_chromatogram_call_count(self) -> int:
-        return self._raw_chromatogram_call_count
 
     @property
     def sample_header(self) -> RawSampleHeader:
@@ -306,34 +302,7 @@ class RawFileHandle:
             return ()
         for request in requests:
             validate_xic_window(request.rt_min, request.rt_max, request.ppm_tol)
-        if self.mass_recalibration_result.outcome == "applied":
-            return self._recalibrated_xics(requests)
-        grouped: dict[tuple[int, int], list[tuple[int, Any]]] = defaultdict(list)
-        for index, request in enumerate(requests):
-            start_scan, end_scan = self.scan_window_for_request(request)
-            settings = self._build_chromatogram_settings(request.mz, request.ppm_tol)
-            grouped[(start_scan, end_scan)].append((index, settings))
-
-        traces: list[XICTrace | None] = [None] * len(requests)
-        for (start_scan, end_scan), indexed_settings in grouped.items():
-            settings = [item[1] for item in indexed_settings]
-            self._raw_chromatogram_call_count += 1
-            data = self._raw_file.GetChromatogramData(settings, start_scan, end_scan)
-            for offset, (original_index, _settings) in enumerate(indexed_settings):
-                positions = _item_or_empty(data.PositionsArray, offset)
-                intensities = _item_or_empty(data.IntensitiesArray, offset)
-                if len(intensities) == 0:
-                    traces[original_index] = XICTrace.empty()
-                else:
-                    traces[original_index] = XICTrace.from_arrays(
-                        positions,
-                        intensities,
-                    )
-        if any(trace is None for trace in traces):
-            raise RawReaderError(
-                "Thermo RAW batch extraction returned incomplete traces",
-            )
-        return tuple(trace for trace in traces if trace is not None)
+        return self._centroid_xics(requests)
 
     def scan_window_for_request(self, request: XICRequest) -> tuple[int, int]:
         return (
@@ -355,7 +324,7 @@ class RawFileHandle:
                 spectrum = restore_ms1_spectrum(
                     scan.rt, scan.masses, scan.intensities, scale
                 )
-                self._recalibrated_ms1[scan.scan_number] = spectrum
+                self._ms1_centroids[scan.scan_number] = spectrum
                 rt, masses, intensities = spectrum
             else:
                 rt, masses, intensities = scan.rt, scan.masses / scale, scan.intensities
@@ -363,7 +332,7 @@ class RawFileHandle:
         return tuple(restored)
 
     def batch_xic_source(self) -> RawSuperWindowSource:
-        """Overlapping scan windows share one native chromatogram read."""
+        """Overlapping scan windows share one centroid-summing pass."""
         return RawSuperWindowSource(self)
 
     def ms1_centroid(
@@ -381,7 +350,7 @@ class RawFileHandle:
         ):
             return None
         if self.mass_recalibration_result.outcome == "applied":
-            spectrum = self._recalibrated_ms1_spectrum(scan_number)
+            spectrum = self._ms1_centroid_spectrum(scan_number)
             if spectrum is None:
                 return None
             _, masses, intensities = spectrum
@@ -411,7 +380,7 @@ class RawFileHandle:
         raw = self._raw_file
         for scan_number, windows in by_scan.items():
             if self.mass_recalibration_result.outcome == "applied":
-                recalibrated = self._recalibrated_ms1_spectrum(scan_number)
+                recalibrated = self._ms1_centroid_spectrum(scan_number)
                 if recalibrated is None:
                     continue
                 rt, masses, _ = recalibrated
@@ -422,11 +391,7 @@ class RawFileHandle:
                         scan_number, rt, tuple(float(mz) for mz in masses[inside])
                     )
                 continue
-            if (
-                self._thermo.ms1_order is None
-                or getattr(raw.GetFilterForScanNumber(scan_number), "MSOrder", None)
-                != self._thermo.ms1_order
-            ):
+            if self._thermo.ms1_order is None or not self._is_ms1(scan_number):
                 continue
             spectrum = raw.GetCentroidStream(scan_number, False)
             masses = np.asarray(getattr(spectrum, "Masses", None) or [], dtype=float)
@@ -567,10 +532,12 @@ class RawFileHandle:
                             "ms2 isolation width",
                         }
                     }
-                precursor_mz = _extract_precursor_mz(filter_obj)
+                reaction = _first_reaction(filter_obj)
+                precursor_mz = _extract_precursor_mz(filter_obj, reaction)
                 precursor_metadata = _read_precursor_metadata(
                     self._raw_file,
                     filter_obj,
+                    reaction,
                     scan_number,
                     self._precursor_trailer_indices,
                 )
@@ -612,8 +579,54 @@ class RawFileHandle:
                     scan_number=scan_number,
                 )
 
+    def ms1_scan_numbers(self) -> tuple[int, ...]:
+        """This RAW's MS1 scans, read from every scan filter once per handle.
+
+        A restoration not yet prepared reads the same filters, so it runs first
+        and records them.
+        """
+        if (
+            self._ms1_scans is None
+            and self._mass_recalibration_result is None
+            and self._mass_recalibration
+            not in (MassRecalibration.NONE, MassRecalibration.EASY_IC_PROBE)
+        ):
+            self._mass_recalibration_result = self._prepare_mass_restoration()
+        if self._ms1_scans is None:
+            raw = self._raw_file
+            self._ms1_scans = frozenset(
+                scan_number
+                for scan_number in range(
+                    raw.RunHeaderEx.FirstSpectrum, raw.RunHeaderEx.LastSpectrum + 1
+                )
+                if self._filter_is_ms1(scan_number)
+            )
+        return tuple(sorted(self._ms1_scans))
+
+    def use_ms1_scan_numbers(self, scan_numbers: Sequence[int]) -> None:
+        """Initialize a fresh handle from its RAW revision's recorded MS1 scans."""
+        self._ms1_scans = frozenset(scan_numbers)
+
+    def _is_ms1(self, scan_number: int) -> bool:
+        if self._ms1_scans is not None:
+            return scan_number in self._ms1_scans
+        return self._filter_is_ms1(scan_number)
+
+    def _filter_is_ms1(self, scan_number: int) -> bool:
+        if self._thermo.ms1_order is None:
+            raise RawReaderError("MS1 scan reads require the vendor MS1 order")
+        return (
+            getattr(self._raw_file.GetFilterForScanNumber(scan_number), "MSOrder", None)
+            == self._thermo.ms1_order
+        )
+
     def _mass_scale(self, scan_number: int) -> float:
-        """Cache the restoration scale after reading this scan's native trailer."""
+        """Cache the restoration scale after reading this scan's native trailer.
+
+        Without an applied restoration the recorded masses stand (scale 1).
+        """
+        if self.mass_recalibration_result.outcome != "applied":
+            return 1.0
         scale = self._mass_scale_by_scan.get(scan_number)
         if scale is None:
             scale = mass_restoration_scale(
@@ -622,20 +635,15 @@ class RawFileHandle:
             self._mass_scale_by_scan[scan_number] = scale
         return scale
 
-    def _recalibrated_ms1_spectrum(
+    def _ms1_centroid_spectrum(
         self, scan_number: int
     ) -> tuple[float, np.ndarray, np.ndarray] | None:
-        """Cache a policy-adjusted MS1 spectrum; None for other scans."""
-        if scan_number in self._recalibrated_ms1:
-            return self._recalibrated_ms1[scan_number]
+        """Cache an MS1 centroid spectrum in restored coordinates; None otherwise."""
+        if scan_number in self._ms1_centroids:
+            return self._ms1_centroids[scan_number]
         raw = self._raw_file
-        if self._thermo.ms1_order is None:
-            raise RawReaderError("mass recalibration requires the vendor MS1 order")
         spectrum: tuple[float, np.ndarray, np.ndarray] | None = None
-        if (
-            getattr(raw.GetFilterForScanNumber(scan_number), "MSOrder", None)
-            == self._thermo.ms1_order
-        ):
+        if self._is_ms1(scan_number):
             centroids = raw.GetCentroidStream(scan_number, False)
             masses = np.asarray(getattr(centroids, "Masses", None) or [], dtype=float)
             intensities = np.asarray(
@@ -647,13 +655,11 @@ class RawFileHandle:
                 intensities,
                 self._mass_scale(scan_number),
             )
-        self._recalibrated_ms1[scan_number] = spectrum
+        self._ms1_centroids[scan_number] = spectrum
         return spectrum
 
-    def _recalibrated_xics(
-        self, requests: Sequence[XICRequest]
-    ) -> tuple[XICTrace, ...]:
-        """Visit each scan window once for all its distinct mass windows."""
+    def _centroid_xics(self, requests: Sequence[XICRequest]) -> tuple[XICTrace, ...]:
+        """Sum MS1 centroids per mass window, visiting each scan window once."""
         scan_windows: dict[tuple[float, float], tuple[int, int]] = {}
         channels: dict[tuple[int, int], dict[tuple[float, float], list[int]]] = {}
         for index, request in enumerate(requests):
@@ -667,7 +673,7 @@ class RawFileHandle:
         for (start_scan, end_scan), positions_by_mass in channels.items():
             spectra = []
             for scan_number in range(start_scan, end_scan + 1):
-                spectrum = self._recalibrated_ms1_spectrum(scan_number)
+                spectrum = self._ms1_centroid_spectrum(scan_number)
                 if spectrum is not None:
                     spectra.append(spectrum)
             positions = tuple(positions_by_mass.values())
@@ -695,7 +701,7 @@ class RawFileHandle:
         parent_scale = self._mass_scale(metadata.master_scan_number)
         measured = is_recorded_precursor(precursor_mz, metadata, parent_scale)
         if not measured:
-            parent = self._recalibrated_ms1_spectrum(metadata.master_scan_number)
+            parent = self._ms1_centroid_spectrum(metadata.master_scan_number)
             if parent is not None:
                 measured = matches_parent_centroid(
                     precursor_mz / parent_scale, parent[1]
@@ -703,22 +709,6 @@ class RawFileHandle:
         return restore_ms2_precursor(
             precursor_mz, metadata, parent_scale, measured=measured
         )
-
-    def _build_chromatogram_settings(self, mz: float, ppm_tol: float) -> Any:
-        settings = self._create_mass_range_trace_settings()
-        settings.MassRanges = [self._thermo.mass_range_factory(*mz_window(mz, ppm_tol))]
-        settings.Filter = "ms"
-        if hasattr(settings, "TraceType"):
-            settings.TraceType = self._thermo.mass_range_trace_type
-        return settings
-
-    def _create_mass_range_trace_settings(self) -> Any:
-        try:
-            return self._thermo.trace_settings_factory(
-                self._thermo.mass_range_trace_type
-            )
-        except TypeError:
-            return self._thermo.trace_settings_factory()
 
 
 class _SourceBoundRawFileHandle(RawFileHandle):
@@ -748,6 +738,7 @@ def open_raw(
     mass_recalibration: MassRecalibration = MassRecalibration.NONE,
     prepared_mass_recalibration: PreparedRawMassRecalibration | None = None,
     expected_acquisition_source: AcquisitionSourceIdentity | None = None,
+    ms1_scan_numbers: Sequence[int] | None = None,
     timing_recorder: TimingRecorder | None = None,
     _expected_path_identity: tuple[int, int, int, int, int] | None = None,
     _import_module: Callable[[str], Any] = importlib.import_module,
@@ -816,7 +807,10 @@ def open_raw(
             ) from exc
         raise RawReaderOpenError(str(exc), cleanup_failed=False) from exc
     if source_binding is None:
-        return RawFileHandle(raw_file, thermo, mass_recalibration)
+        unbound = RawFileHandle(raw_file, thermo, mass_recalibration)
+        if ms1_scan_numbers is not None:
+            unbound.use_ms1_scan_numbers(ms1_scan_numbers)
+        return unbound
     handle = _SourceBoundRawFileHandle(
         raw_file,
         thermo,
@@ -834,6 +828,8 @@ def open_raw(
             )
         if prepared_mass_recalibration is not None:
             handle.use_mass_recalibration_result(prepared_mass_recalibration.result)
+        if ms1_scan_numbers is not None:
+            handle.use_ms1_scan_numbers(ms1_scan_numbers)
     except BaseException:
         handle.__exit__()
         raise
@@ -974,26 +970,27 @@ def _load_thermo_api(import_module_func: Callable[[str], Any]) -> _ThermoApi:
     return _ThermoApi(
         raw_file_reader_adapter=raw_module.RawFileReaderAdapter,
         device_ms=getattr(business.Device, THERMO_MS_DEVICE),
-        mass_range_factory=business.Range,
-        trace_settings_factory=business.ChromatogramTraceSettings,
-        mass_range_trace_type=business.TraceType.MassRange,
         ms2_order=filter_enums.MSOrderType.Ms2,
         ms1_order=filter_enums.MSOrderType.Ms,
         header_errors=(business.NoSelectedDeviceException,),
     )
 
 
-def _item_or_empty(values: Any, index: int) -> Any:
-    if values is None or len(values) <= index:
-        return []
-    return values[index]
-
-
-def _extract_precursor_mz(filter_obj: Any) -> float:
+def _first_reaction(filter_obj: Any) -> Any:
+    """The filter's first reaction from ``GetReaction``, or None."""
     get_reaction = getattr(filter_obj, "GetReaction", None)
-    if callable(get_reaction):
+    if not callable(get_reaction):
+        return None
+    try:
+        return get_reaction(0)
+    except AttributeError, IndexError, TypeError, ValueError:
+        return None
+
+
+def _extract_precursor_mz(filter_obj: Any, reaction: Any) -> float:
+    if reaction is not None:
         try:
-            precursor = _positive_float_or_none(get_reaction(0).PrecursorMass)
+            precursor = _positive_float_or_none(reaction.PrecursorMass)
         except AttributeError, IndexError, TypeError, ValueError:
             precursor = None
         if precursor is not None:
@@ -1013,6 +1010,7 @@ def _extract_precursor_mz(filter_obj: Any) -> float:
 def _read_precursor_metadata(
     raw: Any,
     filter_obj: Any,
+    reaction: Any,
     scan_number: int,
     trailer_indices: dict[str, int],
 ) -> Ms2PrecursorMetadata:
@@ -1024,13 +1022,6 @@ def _read_precursor_metadata(
         for key, index in trailer_indices.items()
         if index < len(trailer_values)
     }
-    get_reaction = getattr(filter_obj, "GetReaction", None)
-    reaction = None
-    if callable(get_reaction):
-        try:
-            reaction = get_reaction(0)
-        except AttributeError, IndexError, TypeError, ValueError:
-            pass
     if reaction is None:
         reactions = getattr(getattr(filter_obj, "Filter", None), "Reactions", ())
         reaction = reactions[0] if reactions else None
