@@ -1,6 +1,5 @@
 import json
 import os
-import pstats
 from pathlib import Path
 from typing import Any
 
@@ -60,78 +59,6 @@ def _write_discovery_samples(
             for stem, raw_file, _ in rows
         ],
     )
-
-
-@pytest.mark.parametrize("output_level", ("production", "machine"))
-def test_run_alignment_cli_rejects_nondefault_profile_before_acquisition_or_output(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-    output_level: str,
-) -> None:
-    batch_index, raw_dir, dll_dir = _empty_alignment_inputs(tmp_path)
-    output_dir = tmp_path / "alignment"
-
-    def fail_alignment(request, context=None):
-        pytest.fail("unsupported signal profile reached acquisition")
-
-    monkeypatch.setattr(run_alignment, "run_untargeted_application", fail_alignment)
-    code = run_alignment.main(
-        [
-            "--preset",
-            "dna_dr",
-            *_cli_inputs(batch_index, raw_dir, dll_dir),
-            "--output-dir",
-            str(output_dir),
-            "--output-level",
-            output_level,
-            "--signal-processing-window-points",
-            "21",
-        ]
-    )
-
-    assert code == 2
-    assert "signal_processing_profile" in capsys.readouterr().err
-    assert not output_dir.exists()
-
-
-@pytest.mark.parametrize("value", ["true", "2", "1000"])
-def test_run_alignment_cli_rejects_invalid_signal_processing_window(
-    value: str,
-) -> None:
-    with pytest.raises(SystemExit) as exc_info:
-        run_alignment._parse_args(
-            [
-                "--discovery",
-                "discovery.sqlite",
-                "--raw-dir",
-                "raw",
-                "--dll-dir",
-                "dll",
-                "--signal-processing-window-points",
-                value,
-            ]
-        )
-
-    assert exc_info.value.code == 2
-
-
-def test_run_alignment_cli_rejects_unsupported_signal_processing_method() -> None:
-    with pytest.raises(SystemExit) as exc_info:
-        run_alignment._parse_args(
-            [
-                "--discovery",
-                "discovery.sqlite",
-                "--raw-dir",
-                "raw",
-                "--dll-dir",
-                "dll",
-                "--signal-processing-method",
-                "asls",
-            ]
-        )
-
-    assert exc_info.value.code == 2
 
 
 @pytest.mark.parametrize(
@@ -1093,10 +1020,6 @@ def test_stop_after_grouping_writes_members_and_replay_inputs_not_a_matrix(
                 *args,
                 "--sample-metadata",
                 str(metadata),
-                "--profile",
-                "cprofile",
-                "--profile-output-dir",
-                str(tmp_path / "profile"),
             ]
         )
         == 0
@@ -1110,8 +1033,6 @@ def test_stop_after_grouping_writes_members_and_replay_inputs_not_a_matrix(
     assert (output / "grouping-inputs.json.gz").is_file()
     assert any((output / "backfill-inputs").iterdir())
     assert (output / "pairing-inputs/batch-1.pickle.gz").is_file()
-    assert pstats.Stats(str(tmp_path / "profile/profile.prof")).total_calls > 0
-    assert (tmp_path / "profile/profile_top.txt").stat().st_size > 0
 
 
 def test_saved_matrix_inputs_require_completed_cells(capsys):

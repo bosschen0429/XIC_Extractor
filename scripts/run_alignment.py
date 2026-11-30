@@ -1,9 +1,6 @@
 from __future__ import annotations
 
 import argparse
-import cProfile
-import io
-import pstats
 import sys
 from collections.abc import Sequence
 from contextlib import nullcontext
@@ -30,7 +27,6 @@ from xic_extractor.applications.untargeted.request import (
     AlignmentReplayOptions,
     UntargetedExecutionContext,
     UntargetedRequest,
-    validate_retained_processing_profile,
 )
 from xic_extractor.configuration.execution_profile import (
     DEFAULT_WORKER_BACKEND,
@@ -41,10 +37,6 @@ from xic_extractor.configuration.execution_profile import (
 )
 from xic_extractor.configuration.models import ConfigError
 from xic_extractor.configuration.paths import targets_template_path
-from xic_extractor.configuration.signal_processing_profile import (
-    DEFAULT_SIGNAL_PROCESSING_PROFILE,
-    resolve_signal_processing_profile,
-)
 from xic_extractor.discovery.store import (
     DiscoveryBatchInput,
     read_discovery_batch,
@@ -94,19 +86,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     raw_dir = args.raw_dir.resolve()
     dll_dir = args.dll_dir.resolve()
     output_dir = args.output_dir.resolve()
-    signal_processing_profile = resolve_signal_processing_profile(
-        signal_processing_method=args.signal_processing_method,
-        signal_processing_window_points=args.signal_processing_window_points,
-    )
-    try:
-        execution = UntargetedExecutionPolicy(
-            profile=execution_profile,
-            max_partition_jobs=args.max_partition_jobs,
-        )
-        validate_retained_processing_profile(signal_processing_profile)
-    except ValueError as exc:
-        print(str(exc), file=sys.stderr)
-        return 2
+    execution = UntargetedExecutionPolicy(profile=execution_profile)
 
     if not discovery.is_file():
         print(f"{discovery}: Discovery output does not exist", file=sys.stderr)
@@ -214,17 +194,12 @@ def main(argv: Sequence[str] | None = None) -> int:
                 recipe.alignment_config, backfill_enabled=args.backfill
             ),
             discovery_settings=recipe.discovery_settings,
-            signal_processing_profile=signal_processing_profile,
             sample_metadata=sample_metadata,
             known_istd_reference_workbook=args.known_istd_reference_workbook,
             targets_csv=args.targets_csv,
             known_istd_reference=known_istd_reference,
             execution=execution,
-            publication=UntargetedPublicationPolicy(
-                output_level=args.output_level,
-                emit_alignment_cells=args.emit_alignment_cells,
-                emit_alignment_explanation=args.emit_alignment_explanation,
-            ),
+            publication=UntargetedPublicationPolicy(output_level=args.output_level),
             replay=AlignmentReplayOptions(
                 grouping=args.save_grouping_inputs,
                 backfill=args.save_backfill_inputs,
@@ -233,27 +208,16 @@ def main(argv: Sequence[str] | None = None) -> int:
             ),
         )
         context = UntargetedExecutionContext(timing_recorder=timing_recorder)
-        profiler = cProfile.Profile() if args.profile == "cprofile" else None
-        try:
-            if profiler is not None:
-                profiler.enable()
-            if args.stop_after == "grouping":
-                grouping_output = run_untargeted_grouping(
-                    request,
-                    context,
-                    save_snapshot=args.save_grouping_inputs,
-                    save_backfill_inputs=args.save_backfill_inputs,
-                    save_pairing_inputs=args.save_pairing_inputs,
-                )
-            else:
-                outputs = run_untargeted_application(request, context)
-        finally:
-            if profiler is not None:
-                profiler.disable()
-                _write_cprofile_outputs(
-                    profiler,
-                    _profile_output_dir(args, output_dir),
-                )
+        if args.stop_after == "grouping":
+            grouping_output = run_untargeted_grouping(
+                request,
+                context,
+                save_snapshot=args.save_grouping_inputs,
+                save_backfill_inputs=args.save_backfill_inputs,
+                save_pairing_inputs=args.save_pairing_inputs,
+            )
+        else:
+            outputs = run_untargeted_application(request, context)
     except (
         AlignmentProcessExecutionError,
         RawReaderError,
@@ -527,12 +491,6 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         ),
     )
     parser.add_argument(
-        "--max-partition-jobs",
-        type=_positive_int,
-        default=100_000,
-        help=("Maximum job budget per bounded CID-NL partition (default: 100000)."),
-    )
-    parser.add_argument(
         "--timing-output",
         type=Path,
         help="Optional JSON path for alignment stage timing.",
@@ -565,33 +523,6 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
             "Validate launch inputs, print the resolved alignment contract, and "
             "exit without loading discovery candidates or reading RAW files."
         ),
-    )
-    parser.add_argument(
-        "--profile",
-        choices=("off", "cprofile"),
-        default="off",
-        help="Optional alignment micro-profiler. cprofile writes sidecar files.",
-    )
-    parser.add_argument(
-        "--profile-output-dir",
-        type=Path,
-        help="Output directory for --profile cprofile sidecar files.",
-    )
-    parser.add_argument(
-        "--signal-processing-method",
-        choices=(DEFAULT_SIGNAL_PROCESSING_PROFILE.method,),
-        default=DEFAULT_SIGNAL_PROCESSING_PROFILE.method,
-        help=(
-            "Canonical signal smoothing method. Gaussian is the only supported "
-            "method; AsLS is the fixed baseline estimator."
-        ),
-    )
-    parser.add_argument(
-        "--signal-processing-window-points",
-        type=_signal_processing_window_points,
-        default=DEFAULT_SIGNAL_PROCESSING_PROFILE.window_points,
-        metavar="ODD_POINTS",
-        help="Canonical Gaussian window: odd integer 3-999 (default 9).",
     )
     parser.add_argument(
         "--output-level",
@@ -644,15 +575,6 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         "--save-matrix-inputs",
         action="store_true",
         help="Save finalized Matrix inputs and, for multiple batches, the frozen join.",
-    )
-    parser.add_argument("--emit-alignment-cells", action="store_true")
-    parser.add_argument(
-        "--emit-alignment-explanation",
-        action="store_true",
-        help=(
-            "write Alignment decision review; "
-            "debug and validation levels include it already"
-        ),
     )
     args = parser.parse_args(argv)
     if args.save_matrix_inputs and args.stop_after == "grouping":
@@ -778,34 +700,6 @@ def _positive_int(value: str) -> int:
     if parsed < 1:
         raise argparse.ArgumentTypeError("value must be an integer >= 1")
     return parsed
-
-
-def _signal_processing_window_points(value: str) -> int:
-    try:
-        parsed = int(value)
-        resolve_signal_processing_profile(signal_processing_window_points=parsed)
-    except (TypeError, ValueError) as exc:
-        raise argparse.ArgumentTypeError(str(exc)) from exc
-    return parsed
-
-
-def _profile_output_dir(args: argparse.Namespace, output_dir: Path) -> Path:
-    if args.profile_output_dir is not None:
-        return args.profile_output_dir.resolve()
-    return output_dir / "profile"
-
-
-def _write_cprofile_outputs(profiler: cProfile.Profile, output_dir: Path) -> None:
-    output_dir.mkdir(parents=True, exist_ok=True)
-    profile_path = output_dir / "profile.prof"
-    top_path = output_dir / "profile_top.txt"
-    profiler.dump_stats(str(profile_path))
-    stream = io.StringIO()
-    stats = pstats.Stats(profiler, stream=stream).sort_stats("cumulative")
-    stats.print_stats(50)
-    top_path.write_text(stream.getvalue(), encoding="utf-8")
-    print(f"cProfile binary: {profile_path}")
-    print(f"cProfile top functions: {top_path}")
 
 
 if __name__ == "__main__":

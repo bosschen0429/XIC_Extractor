@@ -63,9 +63,6 @@ from xic_extractor.configuration.mass_recalibration import (
     MassRecalibration,
     MassRecalibrationResult,
 )
-from xic_extractor.configuration.signal_processing_profile import (
-    resolve_signal_processing_profile,
-)
 from xic_extractor.discovery import pipeline as discovery_pipeline
 from xic_extractor.discovery.processing_run_spec_adapter import (
     compile_discovery_processing_run_spec,
@@ -502,38 +499,6 @@ def test_pipeline_publishes_projected_children_and_cleans_up(
         completed.close()
 
 
-def test_pipeline_rejects_unsupported_profile_before_read_or_raw(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    touched = False
-
-    def fail_if_touched(*_args, **_kwargs):
-        nonlocal touched
-        touched = True
-        raise AssertionError("entry validation must fail before batch or RAW work")
-
-    monkeypatch.setattr(application_module, "_execute_batch", fail_if_touched)
-
-    with pytest.raises(ValueError, match="does not support legacy Alignment"):
-        application_module.run_untargeted_application(
-            UntargetedRequest(
-                execution=UntargetedExecutionPolicy(profile=in_process_execution()),
-                discovery=tmp_path / "batch.csv",
-                raw_dir=tmp_path / "raw",
-                dll_dir=tmp_path / "dll",
-                output_dir=tmp_path / "out",
-                alignment_config=AlignmentConfig(),
-                discovery_settings=_settings(),
-                signal_processing_profile=resolve_signal_processing_profile(
-                    signal_processing_window_points=21,
-                ),
-            )
-        )
-
-    assert touched is False
-
-
 def test_pipeline_rejects_unsupported_discovery_before_acquisition_or_output(
     tmp_path: Path,
 ) -> None:
@@ -820,8 +785,7 @@ def test_reduced_discovery_persistence_keeps_inferred_peak_and_qualifies_alignme
                 "--backfill" if backfill_enabled else "--no-backfill",
                 "--allow-uncorrected",
                 "--output-level",
-                "machine",
-                "--emit-alignment-cells",
+                "debug",
                 "--raw-workers",
                 "1",
                 "--raw-worker-backend",
