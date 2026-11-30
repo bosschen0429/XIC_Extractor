@@ -1172,6 +1172,7 @@ def test_backfill_replay_projects_each_partition_before_the_next(tmp_path, monke
     from datetime import datetime
 
     from xic_extractor.applications.untargeted import application
+    from xic_extractor.applications.untargeted.request import AlignmentReplayOptions
     from xic_extractor.diagnostics import backfill_replay
     from xic_extractor.diagnostics.matrix_replay import CompletedMatrixCells
 
@@ -1188,7 +1189,9 @@ def test_backfill_replay_projects_each_partition_before_the_next(tmp_path, monke
         "latest_acquisition_reader",
         lambda *a, **kw: lambda batch: datetime(2026, 1, 1),
     )
-    application.run_untargeted_grouping(request, save_backfill_inputs=True)
+    application.run_untargeted_grouping(
+        replace(request, replay=AlignmentReplayOptions(backfill=True))
+    )
     events = []
     replay_partition = backfill_replay._replay_partition
     append = CompletedMatrixCells.append
@@ -1234,7 +1237,7 @@ def test_matrix_preserves_empty_batch_sample_column(tmp_path, monkeypatch):
         lambda *a, **kw: lambda batch: datetime(2026, 1, 1),
     )
     application.run_untargeted_grouping(
-        request, save_backfill_inputs=True, save_pairing_inputs=True
+        replace(request, replay=AlignmentReplayOptions(backfill=True, pairing=True))
     )
 
     def replay(stage, *args):

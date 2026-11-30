@@ -33,7 +33,7 @@ from xic_extractor.diagnostics.stage_snapshot import (
 )
 from xic_extractor.injection_timeline import InjectionSequence
 from xic_extractor.untargeted_execution import alignment as alignment_execution
-from xic_extractor.untargeted_execution.alignment import execute_prepared_alignment
+from xic_extractor.untargeted_execution.execution import execute_untargeted_plan
 
 
 def _replay_without_execution(inputs, *, execution, **options):
@@ -156,7 +156,7 @@ def test_snapshot_rejects_corrupt_measurement_of_a_selected_peak(tmp_path, field
 def _snapshot_grouping(
     plan, *, spool_directory, workers, alignment_config, known_istd_reference=None
 ):
-    return execute_prepared_alignment(
+    return execute_untargeted_plan(
         plan,
         output_dir=spool_directory,
         execution=ExecutionProfile(alignment_workers=workers, backend="thread"),
@@ -174,7 +174,10 @@ def test_application_outputs_formal_groups_with_an_optional_snapshot(
     import xic_extractor.applications.untargeted.application as application
     import xic_extractor.untargeted_execution.partition.workers as workers
     from tests.alignment_pipeline_helpers import write_batch
-    from xic_extractor.applications.untargeted.request import UntargetedRequest
+    from xic_extractor.applications.untargeted.request import (
+        AlignmentReplayOptions,
+        UntargetedRequest,
+    )
     from xic_extractor.execution.partitions import PartitionPipelineScheduler
 
     scheduled = []
@@ -216,8 +219,8 @@ def test_application_outputs_formal_groups_with_an_optional_snapshot(
                     ),
                     max_partition_jobs=8,
                 ),
+                replay=AlignmentReplayOptions(grouping=save_snapshot),
             ),
-            save_snapshot=save_snapshot,
         )
     with (output / "members.tsv").open(encoding="utf-8", newline="") as stream:
         formal_members = list(csv.DictReader(stream, delimiter="\t"))
@@ -667,7 +670,7 @@ def test_grouping_anchor_table_lists_istd_knots_without_any_workset(
         )
 
     monkeypatch.setattr(
-        alignment_execution, "execute_prepared_alignment", grouping_without_worksets
+        application, "execute_untargeted_plan", grouping_without_worksets
     )
 
     output = application.run_untargeted_grouping(

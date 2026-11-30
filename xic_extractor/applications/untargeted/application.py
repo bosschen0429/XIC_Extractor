@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import ExitStack, nullcontext
 from dataclasses import replace
 from datetime import datetime
@@ -78,6 +78,7 @@ from xic_extractor.untargeted_execution.batch_split import (
     latest_acquisition_reader,
     split_discovery_batch,
 )
+from xic_extractor.untargeted_execution.execution import execute_untargeted_plan
 from xic_extractor.untargeted_execution.execution_result import (
     CompletedUntargetBatchWorkflowResult,
 )
@@ -130,13 +131,7 @@ def run_untargeted_application(
         metrics={
             "raw_workers": request.execution.profile.alignment_workers,
             "raw_worker_backend": request.execution.profile.backend,
-            "raw_xic_batch_size": 1,
-            "owner_backfill_xic_backend": "raw",
-            "owner_backfill_window_strategy": "exact",
-            "owner_backfill_superwindow_span_factor": 2,
             "output_level": request.publication.output_level,
-            "backfill_scope": "full-audit",
-            "require_discovery_owner_closure": True,
         },
     )
     batch = _admitted_batch(request.discovery, recorder)
@@ -357,12 +352,8 @@ def _resolve_known_istd_reference(
 def run_untargeted_grouping(
     request: UntargetedRequest,
     context: UntargetedExecutionContext | None = None,
-    *,
-    save_snapshot: bool = False,
-    save_backfill_inputs: bool = False,
-    save_pairing_inputs: bool = False,
 ) -> Path:
-    """Write the formal initial groups; optionally retain compact replay inputs.
+    """Write the formal initial groups and the replay inputs the request retains.
 
     Same inputs, ISTD reference, initial assessment, calibration and grouping
     as a full run; stops before Backfill and publication.
@@ -374,18 +365,18 @@ def run_untargeted_grouping(
     snapshot = request.output_dir / GROUPING_SNAPSHOT_NAME
     if (
         (request.output_dir / "groups.tsv").exists()
-        or (save_snapshot and snapshot.exists())
-        or (save_pairing_inputs and directory.exists())
+        or (request.replay.grouping and snapshot.exists())
+        or (request.replay.pairing and directory.exists())
     ):
         raise ValueError(f"grouping output already exists: {request.output_dir}")
     batches = split_discovery_batch(batch, request.sample_metadata)
-    if save_pairing_inputs and any(not batch_id for batch_id, _ in batches):
+    if request.replay.pairing and any(not batch_id for batch_id, _ in batches):
         raise ValueError("Saving pairing inputs requires a batch_id in sample metadata")
     mass_recalibration_by_sample = _prepare_mass_recalibration(request, batch)
     source = _read_candidate_source(batch, recorder)
     known_istd_reference = _resolve_known_istd_reference(request, source, recorder)
     with (
-        _backfill_capture(request.output_dir, save_backfill_inputs) as capture,
+        _backfill_capture(request.output_dir, request.replay.backfill) as capture,
         recorder.stage("alignment.grouping") as stage,
     ):
         signal_processing_profile = request.resolve_processing_profile()
@@ -423,7 +414,7 @@ def run_untargeted_grouping(
             )
             for batch_id, batch_input in batches
         )
-        if save_pairing_inputs or len(groupings) > 1
+        if request.replay.pairing or len(groupings) > 1
         else ()
     )
     latest = cache(
@@ -432,7 +423,7 @@ def run_untargeted_grouping(
         )
     )
     ppm = request.discovery_settings.precursor_mz_tolerance_ppm
-    if save_pairing_inputs:
+    if request.replay.pairing:
         _save_pairing_inputs(directory, pairing_batches, latest, ppm)
     if len(groupings) == 1:
         (grouping,) = groupings.values()
@@ -466,7 +457,7 @@ def run_untargeted_grouping(
             request.output_dir / "summary.json", {**summary, "source": provenance}
         )
         write_rt_anchor_table(request.output_dir / "rt_anchors.tsv", calibration)
-    if save_snapshot:
+    if request.replay.grouping:
         _write_grouping_snapshot(
             snapshot, inputs, provenance=provenance, recorder=recorder
         )
@@ -568,22 +559,31 @@ def _execute_batch(
     )
     if capture is not None:
         capture.record_samples(plan.context.samples)
-    completed = alignment_execution.execute_prepared_alignment(
-        plan,
-        output_dir=request.output_dir,
-        alignment_config=request.alignment_config,
-        known_istd_reference=known_istd_reference,
-        timing_recorder=recorder,
-        execution=request.execution.profile,
-        should_cancel=context.should_cancel,
-        progress_callback=progress,
-        max_partition_jobs=request.execution.max_partition_jobs,
-        mass_recalibration_by_sample=batch_recalibration,
-        grouping_only=grouping_only,
-        project_child=project_child,
-        capture_grouping=capture_grouping,
-        capture_backfill=capture.append if capture is not None else None,
-    )
+
+    def runtime_progress(event: Mapping[str, object]) -> None:
+        recorder.heartbeat_event(event)
+        if progress:
+            progress(event)
+
+    with (
+        recorder.stage("alignment.untargeted_cid_nl_runtime"),
+        recorder.process_memory_scope("retained_runtime"),
+    ):
+        completed = execute_untargeted_plan(
+            plan,
+            output_dir=request.output_dir,
+            alignment_config=request.alignment_config,
+            known_istd_reference=known_istd_reference,
+            execution=request.execution.profile,
+            should_cancel=context.should_cancel,
+            progress_callback=runtime_progress,
+            max_partition_jobs=request.execution.max_partition_jobs,
+            mass_recalibration_by_sample=batch_recalibration,
+            grouping_only=grouping_only,
+            project_child=project_child,
+            capture_grouping=capture_grouping,
+            capture_backfill=capture.append if capture is not None else None,
+        )
     if isinstance(completed, PreparedGroupingExperiment):
         return completed
 

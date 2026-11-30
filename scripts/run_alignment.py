@@ -209,13 +209,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         context = UntargetedExecutionContext(timing_recorder=timing_recorder)
         if args.stop_after == "grouping":
-            grouping_output = run_untargeted_grouping(
-                request,
-                context,
-                save_snapshot=args.save_grouping_inputs,
-                save_backfill_inputs=args.save_backfill_inputs,
-                save_pairing_inputs=args.save_pairing_inputs,
-            )
+            grouping_output = run_untargeted_grouping(request, context)
         else:
             outputs = run_untargeted_application(request, context)
     except (
