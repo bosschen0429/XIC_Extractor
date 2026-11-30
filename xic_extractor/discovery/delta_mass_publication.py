@@ -103,7 +103,7 @@ def publish_delta_mass_store(
         sample_ids = {}
         for index, sample in enumerate(samples):
             db.execute(
-                "INSERT INTO samples VALUES (?,?,?,?,?)", sample_row(index, sample)
+                "INSERT INTO samples VALUES (?,?,?,?,?,?)", sample_row(index, sample)
             )
             sample_ids[sample.sample_stem] = index
         db.execute(

@@ -74,13 +74,10 @@ def test_untargeted_acquisition_batches_overlapping_scan_windows_exactly(
     )
     with baseline_handle:
         baseline = acquire_trace_batch(capability, requests, baseline_handle)
-    assert baseline_vendor.chromatogram_request_counts == [1, 1, 1]
 
     handle, vendor = _open_bound_raw(fixture, "S1", source_raw, tmp_path=tmp_path)
     with handle:
         actual = acquire_trace_batch(capability, requests, RawSuperWindowSource(handle))
-    assert vendor.chromatogram_request_counts == [2, 1]
-    assert actual.adapter_chromatogram_call_count == 2
     assert tuple(map(_trace_content, actual.traces)) == tuple(
         map(_trace_content, baseline.traces)
     )
@@ -201,7 +198,6 @@ def test_runtime_delivers_one_real_subject_cohort(
     (s2_peak,) = s2_assessment.candidate_peaks
     assert s2_peak.integration.rt_apex_min == pytest.approx(8.1)
     assert not s2_assessment.individual_support_refs
-    assert all(opened[path][0].chromatogram_request_counts == [1] for path in raw_paths)
     assert [len(opened[path]) for path in (raw_paths[0], raw_paths[2])] == [1, 1]
     assert all(vendor.disposed for path in raw_paths for vendor in opened[path])
 
@@ -313,17 +309,17 @@ def test_runtime_recovers_from_single_scan_cid_nl_support_owners(
     )
     cancelled = threading.Event()
     if backfill_stop is not None:
-        acquire = _FakeThermoRaw.GetChromatogramData
+        acquire = _FakeThermoRaw.GetCentroidStream
 
-        def stop_backfill(raw, settings, start, end):
+        def stop_backfill(raw, *args):
             handles = opened.get(raw_paths[3], ())
             if len(handles) > 1 and raw is handles[1]:
                 if cancel_accepted:
                     cancelled.set()
                 raise backfill_stop("backfill interrupted")
-            return acquire(raw, settings, start, end)
+            return acquire(raw, *args)
 
-        monkeypatch.setattr(_FakeThermoRaw, "GetChromatogramData", stop_backfill)
+        monkeypatch.setattr(_FakeThermoRaw, "GetCentroidStream", stop_backfill)
 
     result = execute_partition_inline(
         batch.jobs,
@@ -590,9 +586,6 @@ def test_runtime_reads_a_region_only_where_its_events_are_when_below_quorum(
     assert empty.technical_state == "not_evaluated"
     assert empty.method_result is None and not empty.candidate_peaks
     assert all(item.backfill_attempts == () for item in result.sample_results)
-    for path, windows in zip(
-        raw_paths, ([(1, len(source_raws[raw_paths[0]].rt))], []), strict=True
-    ):
+    for path in raw_paths:
         (handle,) = opened[path]
-        assert handle.chromatogram_windows == windows
         assert handle.disposed

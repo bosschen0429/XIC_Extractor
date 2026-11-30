@@ -64,7 +64,6 @@ def _acquisition_totals(batches):
     """Sum the per-batch acquisition counts that timing reports."""
     names = (
         "logical_xic_request_count",
-        "adapter_chromatogram_call_count",
         "trace_point_count",
     )
     return SimpleNamespace(
@@ -216,7 +215,6 @@ def test_pipeline_retains_each_seeded_physical_peak_from_one_rt_group(
     assert sorted(
         item.event.scan.scan_number for item in events if item.peak_id in peak_ids
     ) == [100, 200]
-    assert raw.raw_chromatogram_call_count == 1
 
 
 @pytest.mark.parametrize(
@@ -257,7 +255,6 @@ def test_discovery_retained_physical_peak_cardinality(
 
         def extract_xic_many(self, requests):
             self.request_batches.append(tuple(requests))
-            self.raw_chromatogram_call_count += len(requests)
             return tuple(
                 XICTrace.from_arrays(
                     rt[(rt >= request.rt_min) & (rt <= request.rt_max)],
@@ -448,7 +445,6 @@ def test_merged_physical_candidate_round_trips_through_the_discovery_file(
     assert [_stored_facts(event) for event in restored.located_events] == [
         _stored_facts(event) for event in candidate.located_events
     ]
-    assert raw.raw_chromatogram_call_count == 1
 
 
 def _stored_facts(event):
@@ -468,12 +464,10 @@ class _CadenceBoundRaw:
         self.acquisition_source = source
         self.rt = rt
         self.intensity = intensity
-        self.raw_chromatogram_call_count = 0
         self.request_batches = []
 
     def extract_xic_many(self, requests):
         self.request_batches.append(tuple(requests))
-        self.raw_chromatogram_call_count += 1
         traces = []
         for request in requests:
             mask = (self.rt >= request.rt_min) & (self.rt <= request.rt_max)
@@ -543,7 +537,6 @@ def test_spec_bound_single_run_uses_compiled_acquisition_and_measures_once(
     assert physical_calls == {"prepare": 1, "evaluate": 1}
     assert len(stored_peaks(outputs.store)) == 1
     assert not (tmp_path / "out" / "discovery_physical_facts.json").exists()
-    assert raw.raw_chromatogram_call_count == 2
 
 
 def test_sparse_trace_outside_actual_context_reports_truthful_unavailable(
@@ -574,7 +567,6 @@ def test_sparse_trace_outside_actual_context_reports_truthful_unavailable(
     (event,) = stored_events(outputs.store)
     assert event.peak_id == ""
     assert event.unattached_reason
-    assert raw.raw_chromatogram_call_count == 1
 
 
 @pytest.mark.parametrize(
@@ -827,7 +819,6 @@ def test_qualification_survives_physical_fact_reuse(
     (candidate,) = result.peaks
     assert candidate.status == "admitted"
     assert len(result.acquisition_batches) == 2
-    assert raw.raw_chromatogram_call_count == 2
     assert qualifier.call_count == 1
     quality = qualifier.call_args.kwargs["signal_quality"]
     assert quality.status == "available"
@@ -877,7 +868,6 @@ def test_spec_bound_physical_owner_reuses_preparation_without_extra_acquisition(
     assert len(result.peaks) == 1
     assert metrics.logical_xic_request_count == 1
     assert metrics.xic_batch_count == 1
-    assert metrics.adapter_chromatogram_call_count == 1
     assert [len(batch) for batch in raw.request_batches] == [1]
 
 
@@ -1111,8 +1101,6 @@ def test_physical_fact_sharing_uses_one_raw_peak(
         assert candidate.matched_tag_names == ("dR", "R")
         assert candidate.attached_event_count == 2
         assert candidate.status == "admitted"
-    else:
-        assert raw.raw_chromatogram_call_count == 1
 
 
 def _inferred_apex_case(

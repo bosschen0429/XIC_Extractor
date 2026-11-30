@@ -418,7 +418,7 @@ model.
 | Eager explanation materialization | a 9.39 GB report recoverable from partition files; on-demand readers need a retained offset table (4.5 s rebuild per 115 MB partition) |
 | Process-local float formatting change | 6.79 vs 6.82 s, overlapping ranges |
 | Owner Backfill scan-index variants | `ms1-index-hybrid` slowed Owner Backfill 14.6 to 64.9 s; other variants changed outputs; super-window span factor 1 raised RAW calls 72 to 17,910 |
-| Per-handle MS1 scan list for EASY-IC XIC reads (2026-11-12, `924f28ff`) | `GetScanEvents` or `GetFilteredScanEnumerator("ms")` returns the same MS1 scans as per-scan `GetFilterForScanNumber` on 237 RAW but costs 0.13–0.44 s per open handle, about what a task's windowed filter reads cost (0.39–0.52 s); oil 8-RAW Alignment 155.6/143.3 s base versus 144.1/148.1 s; only sharing one list per RAW across handles could remove the cost |
+| Per-handle MS1 scan list for EASY-IC XIC reads (2026-11-12, `924f28ff`) | `GetScanEvents` or `GetFilteredScanEnumerator("ms")` returns the same MS1 scans as per-scan `GetFilterForScanNumber` on 237 RAW but costs 0.13–0.44 s per open handle, about what a task's windowed filter reads cost (0.39–0.52 s); oil 8-RAW Alignment 155.6/143.3 s base versus 144.1/148.1 s. Superseded by a list recorded once per RAW ([recorded MS1 scans](#recorded-ms1-scans)) |
 
 ### Measurement noise
 
@@ -434,14 +434,81 @@ model.
 
 ### Acquisition source
 
-`diagnostic_only` (#124, 2026-07-24).
+`exact_safe` (#124, 2026-07-24; #1346, 2026-11-30).
 
-- **Conclusion:** Thermo vendor XIC stays the acquisition oracle. The local MS1
-  scan index is diagnostic only: 77/100 apexes within 0.05 min, a 1,048% p95
-  area delta, and an index 1.64 times the RAW size. mzML is not an acquisition
-  adapter; `.mzML Peak area` columns do not show RAW-to-mzML fidelity.
-- **Reopen:** run a RAW-to-mzML crosswalk only when a real consumer needs mzML
-  input.
+- **Conclusion:** XIC has one algorithm: MS1 centroids (`GetCentroidStream`)
+  summed in each request's mass window, with the EASY-IC restoration as a scale
+  that is 1 when it does not apply. It equals the former vendor
+  `GetChromatogramData` XIC point for point: 3,608 tissue 8RAW traces (Lumos, no
+  EASY-IC) and 5,934 QC_sample_1–8 traces (EASY-IC on; restored and unrestored,
+  including empty, run-edge and single-MS2-scan windows); the 8RAW
+  `alignment_matrix.tsv` is byte-identical. The #124 1,048% p95 area delta came
+  from a scan index summing profile points, about 2.5–3.5 times the centroid
+  sum at 10 ppm. Per scan, `GetFilterForScanNumber` costs about 73 µs and
+  dominates the read (3,001 scans: 0.22 s filter, 0.03 s centroids); the
+  super-window still saves about 6% (in-process replay 16.5 vs 17.4 s; quiet
+  8RAW acquisition 38.3 vs 62.2 s). mzML is not an acquisition adapter:
+  msconvert drops `LM Correction (ppm)` and adds reference and exception peaks.
+- **Reopen:** negative-mode or non-Lumos data, which were not compared; a real
+  consumer needing mzML input.
+
+### Recorded MS1 scans
+
+`exact_safe` (2026-11-30, on `3c30dfc46`).
+
+- **Conclusion:** Discovery reads every scan filter once per RAW and stores the
+  MS1 scan numbers with the sample in `discovery.sqlite`; Alignment handles take
+  them instead of calling `GetFilterForScanNumber` per scan. Tissue 8RAW has
+  about 51,000 scans per RAW, 5.6% MS1, and its 120 Alignment handles had made
+  3.47M filter calls. Four interleaved pairs: partition acquire 30.9–34.2 s
+  (median 31.1) versus 34.9–36.2 s (35.6), Alignment wall 33.3–35.4 versus
+  35.6–36.6 s, Discovery wall unchanged, `alignment_matrix.tsv` byte-identical;
+  the slowest candidate (34.2 s) shared the host with other reads.
+  The filter call had been paying part of each scan's read: without it,
+  centroid reads rose from 4.8 to 16.4 s of worker time. Discovery's own filter
+  pass makes its later MS2 reads faster, so `discover.ms2_events` is no control
+  for this change.
+- **Rejected:** a list built in each worker process: its 32 full passes and a
+  per-scan `raw.FileName` read cancelled the gain.
+- **Not measured:** each MS1 spectrum is still read about six times across
+  Alignment tasks; sharing reads or handles across tasks.
+- **Reopen:** when Alignment stops opening the RAW per task or Discovery stops
+  reading every scan.
+
+### Where Discovery and Alignment workers spend time
+
+`diagnostic_only` (2026-11-30, tissue 8RAW, centroid-only reads).
+
+- **Conclusion:** vendor calls are 19% of Discovery and 31% of Alignment
+  RAW-handle time; the rest is Python. Discovery's physical capture compared
+  every shared trace request with every earlier one (27.8M `within_ppm` calls);
+  an m/z index over the same comparisons cut `discover.ms1_capture` from
+  38.9/40.5 s to 22.4/22.4 s and Discovery wall from 23.9/24.5 to 21.7/21.9 s,
+  with identical `discovery.sqlite` rows and matrix (`exact_safe`). In
+  Alignment, XIC reads are about 57% of worker CPU and each MS1 spectrum is read
+  about six times across tasks; converting vendor arrays with `np.asarray`
+  costs 14 µs per MS1 spectrum against 27 µs for `GetCentroidStream`, and
+  `Marshal.Copy` costs 300 µs, so conversion is not the cost.
+- **Fixed costs on the 8RAW runner:** each stage's subprocess and worker pool
+  start take about 7 s before the first RAW opens (Alignment's first partitions
+  include about 4 s of worker start); the Workbench runs stages in one process.
+- **Rejected:** keeping each RAW's MS1 spectra for later tasks in the same
+  Alignment worker process. Quiet runs gave partition acquire 31.1/31.6 s
+  against 33.2–33.9 s and Alignment wall 32.5/33.4 against 35.2–39.8 s, but
+  peak RSS rose from 2.35–2.42 GB to 2.71–2.97 GB on 8 RAW, and the cache grows
+  with every RAW a worker touches; bounding it loses hits because tasks are not
+  sample-affine.
+- **Discovery MS2 pass:** each RAW's filters are read once for the MS1 list and
+  the EASY-IC restoration together (one 51,000-scan pass, 0.3–0.5 s, fewer);
+  a scan with no product inside the span its direct and inferred windows cover
+  returns before the per-window masks (about 93% of MS2 scans); `GetReaction` is
+  read once per scan. Replayed in one process on two RAW, event collection took
+  4.35 and 4.61 s (medians of three) against 6.73 and 5.69 s with identical
+  events; 8RAW `discovery.sqlite` rows and matrix were identical. The 8RAW runs
+  that day were too loaded to time (`exact_safe`).
+- **Rejected:** typed trailer reads (see RawFileReader 8 numerical
+  compatibility); a precursor-free pre-gate before the trailer read, since the
+  recorded monoisotopic ion can lie outside the isolation window.
 
 ### Targeted batch preparation and MS2 acquisition
 

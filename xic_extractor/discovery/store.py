@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+import struct
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import closing, contextmanager
 from dataclasses import asdict, dataclass, replace
@@ -54,7 +55,8 @@ CREATE TABLE samples (
     raw_file TEXT NOT NULL,
     acquisition_source TEXT
         CHECK (acquisition_source IS NULL OR json_type(acquisition_source) = 'object'),
-    mass_recalibration_result TEXT NOT NULL
+    mass_recalibration_result TEXT NOT NULL,
+    ms1_scan_numbers BLOB
 ) STRICT;
 CREATE TABLE peaks (
     id INTEGER PRIMARY KEY,
@@ -187,6 +189,7 @@ class DiscoverySample:
     raw_file: Path
     acquisition_source: AcquisitionSourceIdentity | None
     mass_recalibration_result: MassRecalibrationResult
+    ms1_scan_numbers: tuple[int, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -277,6 +280,9 @@ def sample_row(index: int, sample: DiscoverySample) -> tuple[Any, ...]:
         str(sample.raw_file),
         None if source is None else json.dumps(asdict(source), sort_keys=True),
         serialize_mass_recalibration_result(sample.mass_recalibration_result),
+        None
+        if sample.ms1_scan_numbers is None
+        else struct.pack(f"<{len(sample.ms1_scan_numbers)}I", *sample.ms1_scan_numbers),
     )
 
 
@@ -302,7 +308,7 @@ def write_sample_part(
             "INSERT INTO tags VALUES (?,?,?)", _tag_rows(neutral_loss_by_tag)
         )
         db.execute(
-            "INSERT INTO samples VALUES (?,?,?,?,?)", sample_row(sample_index, sample)
+            "INSERT INTO samples VALUES (?,?,?,?,?,?)", sample_row(sample_index, sample)
         )
         peak_ids = {}
         for row_id, peak in enumerate(peaks, start=1):
@@ -415,7 +421,7 @@ def merge_sample_parts(target: Path, parts: Sequence[Path]) -> Path:
 
 
 def _sample_from_row(row: Sequence[Any]) -> DiscoverySample:
-    stem, raw_file, source, recalibration = row
+    stem, raw_file, source, recalibration, ms1_scans = row
     if source is None:
         identity = None
     else:
@@ -432,6 +438,9 @@ def _sample_from_row(row: Sequence[Any]) -> DiscoverySample:
         Path(raw_file),
         identity,
         deserialize_mass_recalibration_result(recalibration),
+        None
+        if ms1_scans is None
+        else struct.unpack(f"<{len(ms1_scans) // 4}I", ms1_scans),
     )
 
 
@@ -442,7 +451,7 @@ def read_discovery_batch(path: Path) -> DiscoveryBatchInput:
             row[0]: _sample_from_row(row)
             for row in db.execute(
                 "SELECT sample_stem,raw_file,acquisition_source,"
-                "mass_recalibration_result FROM samples ORDER BY id"
+                "mass_recalibration_result,ms1_scan_numbers FROM samples ORDER BY id"
             )
         }
     return DiscoveryBatchInput(path=path, sample_order=tuple(samples), samples=samples)

@@ -50,9 +50,6 @@ def test_raw_file_handle_sample_header(raw_file: str) -> None:
     fake_thermo = _ThermoApi(
         raw_file_reader_adapter=None,
         device_ms=None,
-        mass_range_factory=None,
-        trace_settings_factory=None,
-        mass_range_trace_type=None,
         ms2_order=None,
     )
     handle = RawFileHandle(fake_raw, fake_thermo)

@@ -115,7 +115,5 @@ def test_runtime_batch_request_bounds_initial_and_recovery_by_sample_phase(
             assert item.backfill_attempts == ()
     for path in raw_paths[:2]:
         (initial,) = opened[path]
-        assert initial.chromatogram_request_counts == [2]
     initial, *revisits = opened[raw_paths[2]]
-    assert initial.chromatogram_request_counts == [2]
     assert len(revisits) == int(missing_second_ion)

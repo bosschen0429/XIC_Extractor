@@ -48,6 +48,7 @@ def publish_discovery_batch_sample(
     mass_recalibration_result: MassRecalibrationResult = (
         VENDOR_MASS_RECALIBRATION_RESULT
     ),
+    ms1_scan_numbers: tuple[int, ...] | None,
 ) -> PublishedDiscoverySample:
     """Write one sample's part file; serial and process execution share it."""
     with timing_recorder.stage(
@@ -59,7 +60,11 @@ def publish_discovery_batch_sample(
             part_path(output_dir, raw_path.stem),
             sample_index=sample_index,
             sample=DiscoverySample(
-                raw_path.stem, raw_path, acquisition_source, mass_recalibration_result
+                raw_path.stem,
+                raw_path,
+                acquisition_source,
+                mass_recalibration_result,
+                ms1_scan_numbers,
             ),
             neutral_loss_by_tag=neutral_loss_by_tag,
             peaks=peaks,

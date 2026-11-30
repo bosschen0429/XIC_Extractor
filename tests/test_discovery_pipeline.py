@@ -570,6 +570,7 @@ def test_single_raw_pipeline_records_discovery_timing_stages(
 
     records_by_stage = {record.stage: record for record in recorder.records}
     assert set(records_by_stage) == {
+        "discover.ms1_scan_list",
         "discover.ms2_events",
         "discover.ion_grouping",
         "discover.ms1_capture",
@@ -584,7 +585,6 @@ def test_single_raw_pipeline_records_discovery_timing_stages(
         "event_count": 1,
         "logical_xic_request_count": 1,
         "xic_batch_count": 1,
-        "adapter_chromatogram_call_count": 1,
         "trace_point_count": len(_peak_trace(7.8)[0]),
     }
     assert records_by_stage["discover.write_sample"].metrics == {
@@ -760,9 +760,6 @@ def test_failed_sample_keeps_completed_parts_and_closes_its_raw(
     else:
         assert timing["raw_open_count"]["value"] == 1
     if mode in {"read_failure", "cancel"}:
-        calls = timing["adapter_chromatogram_call_count"]
-        assert calls["availability"] == "measured"
-        assert isinstance(calls["value"], int)
         for metric in (
             "logical_xic_request_count",
             "xic_batch_count",

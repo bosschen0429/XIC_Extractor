@@ -15,6 +15,7 @@ if TYPE_CHECKING:
     import numpy.typing as npt
 
 PPM_BOUNDARY_EPSILON = 1e-9
+_SPAN_ROUNDING_SLACK_PPM = 1e-6
 CARBON_ISOTOPE_SPACING_DA = 1.0033548
 
 
@@ -126,6 +127,17 @@ def reference_mz_window(
     _require_positive_finite("tolerance_ppm", tolerance_ppm)
     fraction = tolerance_ppm / 1e6
     return observed_mz / (1.0 + fraction), observed_mz / (1.0 - fraction)
+
+
+def within_ppm_span(mz: float, tolerance_ppm: float) -> tuple[float, float]:
+    """Return bounds holding every m/z that ``within_ppm`` matches with ``mz``.
+
+    Either value may be the reference; the bounds also clear float rounding, so
+    a search can narrow candidates before the exact comparison.
+    """
+
+    tolerance = tolerance_ppm + PPM_BOUNDARY_EPSILON + _SPAN_ROUNDING_SLACK_PPM
+    return mz_window(mz, tolerance)[0], reference_mz_window(mz, tolerance)[1]
 
 
 def within_both_mz_tolerances(

@@ -36,6 +36,7 @@ def _published_sample(tmp_path: Path, output_dir: Path, stem: str = "sample"):
         neutral_loss_by_tag=settings.neutral_loss_by_tag,
         acquisition_source=spec.acquisition_inputs[0].acquisition_source,
         timing_recorder=_DISABLED,
+        ms1_scan_numbers=(),
     )
 
 

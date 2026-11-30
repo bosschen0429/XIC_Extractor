@@ -78,6 +78,7 @@ def test_publication_timing_covers_the_published_tables(tmp_path: Path) -> None:
         neutral_loss_by_tag=settings.neutral_loss_by_tag,
         acquisition_source=source,
         timing_recorder=recorder,
+        ms1_scan_numbers=(),
     )
     outputs = publish_discovery_batch(
         tmp_path / "out", [sample], timing_recorder=recorder
@@ -113,6 +114,7 @@ def test_discovery_output_timing_records_failure_boundary(
         neutral_loss_by_tag=settings.neutral_loss_by_tag,
         acquisition_source=spec.acquisition_inputs[0].acquisition_source,
         timing_recorder=recorder,
+        ms1_scan_numbers=(),
     )
 
     def fail_publish(source, target):

@@ -148,6 +148,7 @@ def _open_job_raw(job: UntargetedPartitionJob) -> RawFileHandle:
         expected_acquisition_source=expectation.source,
         _expected_path_identity=expectation.path_identity,
         prepared_mass_recalibration=job.prepared_mass_recalibration,
+        ms1_scan_numbers=job.ms1_scan_numbers,
     )
 
 

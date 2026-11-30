@@ -15,6 +15,7 @@ from xic_extractor.mass_accuracy import (
     mz_tolerance_da,
     neutral_loss_match,
     signed_ppm_errors,
+    within_ppm_span,
 )
 from xic_extractor.ms2_scan_models import Ms2Scan, Ms2ScanEvent
 from xic_extractor.precursor_evidence import (
@@ -144,6 +145,15 @@ def _events_from_scan_profile(
     lower, upper = precursor_inference_bounds(
         scan.precursor_mz, scan.precursor_metadata, settings.ms2_precursor_tol_da
     )
+    if not _any_product_in_reach(
+        masses,
+        references,
+        lower,
+        upper,
+        settings=settings,
+        neutral_loss_da=neutral_loss_da,
+    ):
+        return ()
     inferred_precursors = masses + neutral_loss_da
     inferred_mask = (
         (inferred_precursors >= lower)
@@ -237,6 +247,42 @@ def _events_from_scan_profile(
     )
 
 
+def _any_product_in_reach(
+    masses: np.ndarray,
+    references: tuple[tuple[float, str], ...],
+    lower: float,
+    upper: float,
+    *,
+    settings: DiscoverySettings,
+    neutral_loss_da: float,
+) -> bool:
+    """Whether any product lies where a direct or inferred loss could match.
+
+    The span covers every window the masks below test, so a scan with no
+    product inside it has no event.
+    """
+    low, high = lower - neutral_loss_da, upper - neutral_loss_da
+    for precursor_mz, _ in references:
+        search = _direct_product_search(precursor_mz, settings, neutral_loss_da)
+        if search is not None:
+            window_low, window_high = within_ppm_span(*search)
+            low, high = min(low, window_low), max(high, window_high)
+    return bool(np.any((masses >= low) & (masses <= high)))
+
+
+def _direct_product_search(
+    precursor_mz: float, settings: DiscoverySettings, neutral_loss_da: float
+) -> tuple[float, float] | None:
+    """The expected product m/z and its search ppm, or None without a product."""
+    expected_product = precursor_mz - neutral_loss_da
+    if expected_product <= 0.0:
+        return None
+    return expected_product, max(
+        settings.product_search_ppm,
+        2.0 * precursor_mz * settings.nl_tolerance_ppm / expected_product,
+    )
+
+
 def _direct_product_mask(
     masses: np.ndarray,
     intensities: np.ndarray,
@@ -246,13 +292,10 @@ def _direct_product_mask(
     neutral_loss_da: float,
     intensity_floor: float,
 ) -> np.ndarray:
-    expected_product = precursor_mz - neutral_loss_da
-    if expected_product <= 0.0:
+    search = _direct_product_search(precursor_mz, settings, neutral_loss_da)
+    if search is None:
         return np.zeros_like(masses, dtype=bool)
-    effective_product_search_ppm = max(
-        settings.product_search_ppm,
-        2.0 * precursor_mz * settings.nl_tolerance_ppm / expected_product,
-    )
+    expected_product, effective_product_search_ppm = search
     product_window_ppm = np.abs(signed_ppm_errors(masses, expected_product))
     return (
         (product_window_ppm <= effective_product_search_ppm)

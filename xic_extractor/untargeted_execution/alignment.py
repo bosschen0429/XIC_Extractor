@@ -148,6 +148,11 @@ def prepare_untargeted_alignment_inputs(
             dll_dir=dll_dir,
             profile=signal_processing_profile,
             acquisition_source_expectations=expectations,
+            ms1_scans_by_sample={
+                stem: scans
+                for stem in discovery_batch.sample_order
+                if (scans := discovery_batch.samples[stem].ms1_scan_numbers) is not None
+            },
             injections=injections,
         )
 

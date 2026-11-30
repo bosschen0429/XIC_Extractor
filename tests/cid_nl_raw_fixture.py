@@ -137,12 +137,6 @@ def _open_bound_raw(
                 FileFactory=lambda _path: vendor_raw
             ),
             device_ms="MS",
-            mass_range_factory=lambda low, high: (low, high),
-            trace_settings_factory=lambda *_args: SimpleNamespace(
-                MassRanges=None,
-                Filter=None,
-            ),
-            mass_range_trace_type="MassRange",
             ms2_order="Ms2",
             ms1_order="Ms1",
         ),
@@ -168,8 +162,6 @@ class _FakeThermoRaw:
             LastSpectrum=len(source.rt),
         )
         self.disposed = False
-        self.chromatogram_request_counts: list[int] = []
-        self.chromatogram_windows: list[tuple[int, int]] = []
         self.scans = {scan.scan_number: scan for scan in source.scans}
         self.trailer_labels: list[str] = []
 
@@ -185,26 +177,6 @@ class _FakeThermoRaw:
 
     def RetentionTimeFromScanNumber(self, scan_number: int) -> float:
         return float(self.source.rt[scan_number - 1])
-
-    def GetChromatogramData(self, settings, start_scan: int, end_scan: int):
-        self.chromatogram_request_counts.append(len(settings))
-        self.chromatogram_windows.append((start_scan, end_scan))
-        selection = slice(start_scan - 1, end_scan)
-        rt = self.source.rt[selection]
-        present = np.ones(rt.shape, dtype=bool)
-        if self.source.additional_ms1_ions is not None:
-            for scan in self.scans:
-                if start_scan <= scan <= end_scan:
-                    present[scan - start_scan] = False
-        return SimpleNamespace(
-            PositionsArray=[rt[present].tolist() for _setting in settings],
-            IntensitiesArray=[
-                self.source.xic_for_mass_ranges(setting.MassRanges)[selection][
-                    present
-                ].tolist()
-                for setting in settings
-            ],
-        )
 
     def GetFilterForScanNumber(self, scan_number: int):
         scan = self.scans.get(scan_number)
@@ -273,7 +245,7 @@ class _FakeRaw:
         )
         self.scans = tuple(
             Ms2Scan(
-                scan_number=int(np.argmin(np.abs(self.rt - rt))) + 1,
+                scan_number=int(np.argmin(np.abs(self.rt - rt))) + 2,
                 rt=rt,
                 precursor_mz=scan_precursor_mz,
                 masses=np.asarray(
@@ -288,10 +260,6 @@ class _FakeRaw:
             for rt, product_mz in zip(scan_rts, product_mzs, strict=True)
         )
         self.batch_calls = 0
-
-    @property
-    def raw_chromatogram_call_count(self) -> int:
-        return self.batch_calls
 
     def extract_xic(
         self,

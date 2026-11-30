@@ -135,6 +135,43 @@ def test_parent_ms1_mass_windows_keep_ambiguity_and_share_one_spectrum_read():
     assert observations[0].rt_min == 7.9
 
 
+def test_recorded_ms1_scans_give_the_traces_scan_filters_give():
+    from xic_extractor.raw_reader import RawFileHandle
+    from xic_extractor.xic_models import XICRequest
+
+    def vendor():
+        return SimpleNamespace(
+            RunHeaderEx=SimpleNamespace(FirstSpectrum=1, LastSpectrum=12),
+            GetFilterForScanNumber=lambda scan: SimpleNamespace(
+                MSOrder="Ms1" if scan % 3 == 1 else "Ms2"
+            ),
+            GetCentroidStream=lambda scan, _centroid: SimpleNamespace(
+                Masses=[500.0, 500.002, 650.0],
+                Intensities=[float(scan), 2.0 * scan, 7.0],
+            ),
+            RetentionTimeFromScanNumber=lambda scan: scan / 10,
+            ScanNumberFromRetentionTime=lambda rt: round(rt * 10),
+        )
+
+    thermo = SimpleNamespace(ms1_order="Ms1", ms2_order="Ms2")
+    requests = (XICRequest(500.001, 0.1, 1.2, 10.0), XICRequest(650.0, 0.4, 0.8, 10.0))
+    read = RawFileHandle(vendor(), thermo)
+    recorded = RawFileHandle(vendor(), thermo)
+    recorded.use_ms1_scan_numbers(read.ms1_scan_numbers())
+
+    assert read.ms1_scan_numbers() == (1, 4, 7, 10)
+    for expected, trace in zip(
+        read.extract_xic_many(requests),
+        recorded.extract_xic_many(requests),
+        strict=True,
+    ):
+        np.testing.assert_array_equal(trace.rt, expected.rt)
+        np.testing.assert_array_equal(trace.intensity, expected.intensity)
+    np.testing.assert_array_equal(
+        recorded.extract_xic_many(requests[:1])[0].intensity, [3.0, 12.0, 21.0, 30.0]
+    )
+
+
 def test_preflight_reports_missing_pythonnet(tmp_path: Path) -> None:
     from xic_extractor.raw_reader import preflight_raw_reader
 
@@ -739,20 +776,6 @@ def test_raw_file_handle_exit_disposes_raw_object() -> None:
     assert raw.disposed is True
 
 
-def test_extract_xic_returns_empty_arrays_when_chromatogram_is_empty() -> None:
-    from xic_extractor.raw_reader import RawFileHandle
-
-    raw = _FakeRaw(chromatogram=_FakeChromatogram([], []))
-    handle = RawFileHandle(raw, _fake_thermo(raw))
-
-    rt, intensity = handle.extract_xic(mz=258.0, rt_min=8.0, rt_max=10.0, ppm_tol=20.0)
-
-    assert isinstance(rt, np.ndarray)
-    assert isinstance(intensity, np.ndarray)
-    assert len(rt) == 0
-    assert len(intensity) == 0
-
-
 def test_ms1_centroid_reads_the_most_intense_centroid_in_range() -> None:
     from xic_extractor.raw_reader import RawFileHandle
 
@@ -771,55 +794,6 @@ def test_ms1_centroid_reads_the_most_intense_centroid_in_range() -> None:
     assert handle.ms1_centroid(7.9, 714.35, 714.38) == (714.3696, 9.0)
     assert handle.ms1_centroid(7.9, 714.40, 714.45) is None
     assert handle.ms1_centroid(8.1, 714.35, 714.38) is None
-
-
-def test_xic_reads_requested_ms1_mass_and_scan_windows_in_request_order() -> None:
-    from xic_extractor.raw_reader import RawFileHandle
-    from xic_extractor.xic_models import XICRequest
-
-    scans = {
-        1: (8.0, [(199.997, 10), (200.005, 900), (400.003, 20)]),
-        2: (8.1, [(200.003, 30), (399.997, 40), (400.005, 800)]),
-    }
-    reads = []
-
-    def chromatograms(settings, first, last):
-        reads.append((first, last))
-        times, signals = [], []
-        for setting in settings:
-            assert (setting.TraceType, setting.Filter) == ("MassRange", "ms")
-            ((low, high),) = setting.MassRanges
-            window = [scans[i] for i in range(first, last + 1)]
-            times.append([rt for rt, _ in window])
-            signals.append(
-                [sum(h for mz, h in ions if low <= mz <= high) for _, ions in window]
-            )
-        return _FakeChromatogram(times, signals)
-
-    raw = _FakeRaw()
-    raw.GetChromatogramData = chromatograms
-    thermo = _fake_thermo(raw)
-    thermo.trace_settings_factory = lambda trace_type: SimpleNamespace(
-        TraceType=trace_type
-    )
-    handle = RawFileHandle(raw, thermo)
-    requests = (
-        XICRequest(mz=200, rt_min=8.0, rt_max=8.1, ppm_tol=20),
-        XICRequest(mz=400, rt_min=8.09, rt_max=8.1, ppm_tol=10),
-        XICRequest(mz=400, rt_min=8.0, rt_max=8.1, ppm_tol=10),
-    )
-    traces = handle.extract_xic_many(requests)
-    assert [(t.rt.tolist(), t.intensity.tolist()) for t in traces] == [
-        ([8.0, 8.1], [10, 30]),
-        ([8.1], [40]),
-        ([8.0, 8.1], [20, 40]),
-    ]
-    assert sorted(reads) == [(1, 2), (2, 2)]
-    assert handle.raw_chromatogram_call_count == len(reads)
-
-    thermo.trace_settings_factory = lambda: SimpleNamespace(TraceType=None)
-    rt, intensity = handle.extract_xic(mz=200, rt_min=8.0, rt_max=8.1, ppm_tol=20)
-    assert (rt.tolist(), intensity.tolist()) == ([8.0, 8.1], [10, 30])
 
 
 def test_iter_ms2_scans_yields_parsed_scans() -> None:
@@ -1107,34 +1081,19 @@ def _fake_thermo(raw):
     return SimpleNamespace(
         raw_file_reader_adapter=SimpleNamespace(FileFactory=lambda _: raw),
         device_ms="MS",
-        mass_range_factory=lambda low, high: (low, high),
-        trace_settings_factory=lambda: SimpleNamespace(MassRanges=None, Filter=None),
-        mass_range_trace_type="MassRange",
         ms2_order="Ms2",
     )
-
-
-class _FakeChromatogram:
-    def __init__(self, positions, intensities) -> None:
-        if positions and not isinstance(positions[0], list):
-            positions = [positions]
-        if intensities and not isinstance(intensities[0], list):
-            intensities = [intensities]
-        self.PositionsArray = positions
-        self.IntensitiesArray = intensities
 
 
 class _FakeRaw:
     def __init__(
         self,
         *,
-        chromatogram: _FakeChromatogram | None = None,
         filters: dict[int, object] | None = None,
         scans: dict[int, object] | None = None,
         scan_errors: dict[int, Exception] | None = None,
     ) -> None:
         self.disposed = False
-        self.chromatogram = chromatogram or _FakeChromatogram([8.1], [10.0])
         self.filters = filters or {}
         self.scans = scans or {}
         self.scan_errors = scan_errors or {}
@@ -1152,9 +1111,6 @@ class _FakeRaw:
 
     def RetentionTimeFromScanNumber(self, scan_number: int) -> float:
         return 8.0 + (scan_number - 1) * 0.1
-
-    def GetChromatogramData(self, settings, start_scan, end_scan):
-        return self.chromatogram
 
     def GetFilterForScanNumber(self, scan_number: int):
         return self.filters[scan_number]

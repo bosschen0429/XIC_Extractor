@@ -156,13 +156,6 @@ def publish_alignment(
         }
         if opened_samples is not None:
             opened_samples.update(handles)
-    repeated = {
-        stem: windows
-        for stem, opens in handles.items()
-        for handle in opens
-        if len(windows := handle.chromatogram_windows) != len(set(windows))
-    }
-    assert repeated == {}, repeated
     stages = Counter((r.stage, r.sample_stem) for r in recorder.records)
     batch_count = len({row.batch_id for row in sample_metadata or ()}) or 1
     repeated_stages = {
