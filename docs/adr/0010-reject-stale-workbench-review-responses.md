@@ -41,7 +41,9 @@ batch supersedes old links; reload starts from the server's current batch.
 Curve feedback belongs to its plot or drawer and cannot clear a current query
 error. If a new curation finishes while review is busy, adopt it on unlock.
 
-The [browser regressions](../../tests/test_workbench_browser.py) hold the old
+The browser regressions for [review](../../tests/test_workbench_browser_review.py),
+[curves](../../tests/test_workbench_browser_curves.py) and
+[curation](../../tests/test_workbench_browser_curation.py) hold the old
 payload, switch or close, then release it and let its consumer run before
 checking the mount and feedback. They distinguish the expected view from any
 nonempty view by checking its ID or sample, and check that Forward restores

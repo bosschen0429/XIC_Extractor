@@ -1,0 +1,693 @@
+"""Workbench browser contracts for matrix curation and its review previews.
+
+No RAW/DLL analysis is run.
+"""
+
+from __future__ import annotations
+
+import threading
+from contextlib import contextmanager
+from urllib.parse import urlsplit
+
+import pytest
+from playwright.sync_api import expect
+
+from tests.workbench_browser_fixtures import (
+    BACKGROUND_JOB_TIMEOUT_MS,
+    HANDSHAKE_TIMEOUT_S,
+    _configure_curve_sources,
+    _expand_section,
+    _open_results,
+    _read_unread_curves,
+    _start,
+    _view,
+    _wait_for_analysis_status,
+)
+from tests.workbench_browser_fixtures import browser as browser
+from tests.workbench_browser_fixtures import browser_errors as browser_errors
+from tests.workbench_browser_fixtures import config_dir as config_dir
+from tests.workbench_browser_fixtures import fake_runs as fake_runs
+from tests.workbench_browser_fixtures import reader_ready as reader_ready
+from tests.workbench_browser_fixtures import workbench as workbench
+from tests.workbench_browser_fixtures import workbench_defaults as workbench_defaults
+
+pytestmark = pytest.mark.browser_e2e
+pytest_plugins = ("tests.browser_diagnostics",)
+
+
+@pytest.fixture
+def curatable_review(tmp_path, monkeypatch):
+    from tests.inspector_fixtures import create_review_batch
+    from xic_extractor.matrix_curation.export import CurationEvaluation
+    from xic_extractor.matrix_curation.steps import StepTable
+    from xic_workbench import matrix_curation, workspace
+
+    report, _ = create_review_batch(tmp_path)
+    monkeypatch.setattr(workspace, "_curatable", lambda folder: folder == tmp_path)
+    step = {
+        "key": "same_compound",
+        "label": "同化合物收斂",
+        "description": "",
+        "parameters": [],
+        "unavailable_reason": None,
+    }
+    monkeypatch.setattr(
+        matrix_curation,
+        "describe_source",
+        lambda config_dir, values: {
+            "source_dir": str(tmp_path),
+            "sample_source": None,
+            "sample_count": 0,
+            "study_sample_count": 0,
+            "istd_source": None,
+            "istd_count": 0,
+            "steps": [step],
+            "output_dir": str(tmp_path / "matrix_curation_x"),
+        },
+    )
+    dropped = {
+        "feature_id": "b-missing",
+        "same_compound_reason": "",
+        "same_compound_representative_feature_id": "a-complete",
+        "same_compound_relation": "13C_M+1",
+        "same_compound_via_feature_ids": "",
+        "decision": "drop",
+        "decision_reason": "dropped_by:same_compound",
+    }
+    monkeypatch.setattr(
+        matrix_curation,
+        "preview_curation",
+        lambda config_dir, values: CurationEvaluation(
+            {"feature_decisions.tsv": StepTable((), (dropped,))},
+            {
+                "steps": [{"key": "same_compound", "parameters": {}}],
+                "inputs": {"source_dir": str(tmp_path.resolve())},
+            },
+            {
+                "feature_count": 3,
+                "kept": 2,
+                "removed": 1,
+                "protected": 0,
+                "istd_count": 0,
+                "steps": [
+                    {
+                        "key": "same_compound",
+                        "label": "同化合物收斂",
+                        "input": 3,
+                        "kept": 2,
+                        "removed": 1,
+                        "protected": 0,
+                        "undetermined": 0,
+                    }
+                ],
+            },
+        ),
+    )
+    return report
+
+
+def _open_curation_review(page, report):
+    page.locator("#source").fill(str(report))
+    page.locator("#open-form button[type=submit]").click()
+
+
+@contextmanager
+def _hold_curation_review_preview(page, tmp_path):
+    pending = []
+    url = "**/api/matrix-curation/preview"
+    page.route(url, lambda route: pending.append(route))
+    try:
+        _expand_section(page, "#curation-input-tools")
+        metadata = page.locator("#curation-sample_metadata")
+        with page.expect_request(url):
+            metadata.fill(str(tmp_path / "changed-samples.tsv"))
+            metadata.press("Tab")
+        yield pending
+    finally:
+        for route in pending:
+            route.continue_()
+        page.unroute(url)
+
+
+def _release_curation_review_preview(page, pending):
+    with page.expect_response("**/api/matrix-curation/preview") as preview:
+        pending.pop().continue_()
+    assert preview.value.json()["review_follows"]
+    expect(page.locator("#curation-export")).to_be_enabled()
+
+
+def _track_review_queries(page):
+    queries = []
+
+    def record(request):
+        if urlsplit(request.url).path == "/api/query":
+            queries.append(request.post_data_json)
+
+    page.on("request", record)
+    return queries
+
+
+def test_a_lapsed_curation_preview_returns_the_review_to_the_matrix(
+    workbench, curatable_review
+):
+    """Without a valid preview, counts and list are the run's Matrix again."""
+    page = workbench
+    _open_results(page)
+    _open_curation_review(page, curatable_review)
+    heading = page.locator("#targeted-overview h2")
+    expect(heading).to_have_text("矩陣 3 個 feature，整理後剩 2 個")
+    page.locator("#curation-step-same_compound").uncheck()
+    expect(page.locator("#curation-preview")).to_contain_text("請至少啟用")
+    expect(heading).to_have_text("3 個 feature 進入矩陣")
+    page.get_by_role("button", name="瀏覽矩陣 feature").click()
+    expect(page.locator("#item-list .item")).to_have_count(3)
+
+
+def test_a_deferred_curation_preview_does_not_query_a_different_result(
+    workbench, tmp_path, curatable_review
+):
+    from tests.inspector_fixtures import create_review_batch
+
+    other_dir = tmp_path / "different-result"
+    other_dir.mkdir()
+    other_report, _ = create_review_batch(other_dir)
+    page = workbench
+    _open_results(page)
+    _open_curation_review(page, curatable_review)
+    expect(page.get_by_role("button", name="瀏覽整理後 feature")).to_be_enabled()
+    with _hold_curation_review_preview(page, tmp_path) as pending:
+        page.get_by_role("button", name="瀏覽整理後 feature").click()
+        expect(page.locator("#selection")).to_be_visible()
+        _release_curation_review_preview(page, pending)
+
+    queries = _track_review_queries(page)
+    page.locator("#batch-description").click()
+    _open_curation_review(page, other_report)
+    expect(page.locator("#batch-description")).to_have_attribute(
+        "title", str(other_report)
+    )
+    expect(page.get_by_role("button", name="瀏覽矩陣 feature")).to_be_enabled()
+    assert queries == []
+
+
+def test_curation_preview_waits_for_the_overview_during_curve_polls(
+    workbench, tmp_path, curatable_review, monkeypatch
+):
+    from xic_workbench import review_curves
+
+    release = threading.Event()
+
+    def blocked(*args, **kwargs):
+        assert release.wait(HANDSHAKE_TIMEOUT_S)
+        raise review_curves.ReviewAcquisitionCancelled()
+
+    monkeypatch.setattr(review_curves, "review_curve_bundle", blocked)
+    page = workbench
+    _open_results(page)
+    _open_curation_review(page, curatable_review)
+    overview = page.get_by_role("button", name="瀏覽整理後 feature")
+    expect(overview).to_be_enabled()
+    try:
+        with _hold_curation_review_preview(page, tmp_path) as pending:
+            overview.click()
+            _configure_curve_sources(page, tmp_path, tmp_path)
+            with page.expect_response("**/api/curves") as started:
+                _read_unread_curves(page)
+            job = started.value.json()
+            assert job["status"] == "running"
+            expect(page.locator("#cancel")).to_be_visible()
+            queries = _track_review_queries(page)
+            _release_curation_review_preview(page, pending)
+            for _ in range(2):
+                with page.expect_response(f"**/api/jobs/{job['id']}") as poll:
+                    pass
+                assert poll.value.json()["status"] == "running"
+            assert queries == []
+            expect(page.locator("#selection")).to_be_visible()
+
+        with page.expect_response("**/api/query"):
+            page.go_back()
+        expect(overview).to_be_enabled()
+        assert [q["review_scope"] for q in queries] == ["matrix"]
+    finally:
+        release.set()
+
+
+@pytest.mark.parametrize("invalidated", [False, True], ids=["current", "invalidated"])
+def test_review_unlock_applies_only_the_latest_curation_preview(
+    workbench, tmp_path, curatable_review, invalidated
+):
+    page = workbench
+    _open_results(page)
+    _open_curation_review(page, curatable_review)
+    overview = page.get_by_role("button", name="瀏覽整理後 feature")
+    expect(overview).to_be_enabled()
+    with _hold_curation_review_preview(page, tmp_path) as pending:
+        overview.click()
+        expect(page.locator("#selection")).to_be_visible()
+        detail_url = "**/api/detail"
+        held = []
+        page.route(detail_url, lambda route: held.append(route))
+        try:
+            with page.expect_request(detail_url):
+                page.locator("#item-list .item").last.click()
+            page.go_back()
+            expect(overview).to_be_visible()
+            expect(overview).to_be_disabled()
+            queries = _track_review_queries(page)
+            _release_curation_review_preview(page, pending)
+            if invalidated:
+                page.locator("#curation-step-same_compound").uncheck()
+                expect(page.locator("#curation-preview")).to_contain_text("請至少啟用")
+            assert queries == []
+
+            with page.expect_response("**/api/query"):
+                held.pop().continue_()
+        finally:
+            for route in held:
+                route.continue_()
+            page.unroute(detail_url)
+
+    if invalidated:
+        expect(page.get_by_role("button", name="瀏覽矩陣 feature")).to_be_enabled()
+    else:
+        expect(overview).to_be_enabled()
+    assert len(queries) == 1
+    assert queries[0].get("without_curation_preview", False) is invalidated
+
+
+def test_unpreviewable_result_shows_its_matrix_instead_of_waiting(
+    workbench, tmp_path, monkeypatch
+):
+    """Counts wait for the curation preview; without one they are the run's."""
+    from tests.inspector_fixtures import create_review_batch
+    from xic_workbench import matrix_curation, workspace
+
+    report, _ = create_review_batch(tmp_path)
+    monkeypatch.setattr(workspace, "_curatable", lambda folder: True)
+    monkeypatch.setattr(
+        matrix_curation,
+        "describe_source",
+        lambda config_dir, values: {
+            "source_dir": str(tmp_path),
+            "sample_source": None,
+            "sample_count": 0,
+            "study_sample_count": 0,
+            "istd_source": None,
+            "istd_count": 0,
+            "steps": [],
+            "output_dir": str(tmp_path / "matrix_curation_x"),
+        },
+    )
+    page = workbench
+    _open_results(page)
+    page.locator("#source").fill(str(report))
+    page.locator("#open-form button[type=submit]").click()
+    expect(page.locator("#targeted-overview h2")).to_have_text("3 個 feature 進入矩陣")
+    expect(page.locator("#batch-count")).to_contain_text("3 個 feature")
+
+
+def test_curated_result_names_its_curation_and_lists_removed_rows(workbench, tmp_path):
+    from tests.inspector_fixtures import create_review_batch
+    from tests.matrix_curation_fixtures import published_curation
+
+    page = workbench
+    report, _ = create_review_batch(tmp_path)
+    report.rename(tmp_path / "alignment_explanation.sqlite")
+    published_curation(
+        tmp_path / "matrix_curation_20261101_090000",
+        tmp_path,
+        [
+            {"feature_id": "a-complete", "decision": "keep"},
+            {"feature_id": "b-missing", "Mz": "300.0004", "decision": "keep"},
+            {
+                "feature_id": "z-priority",
+                "same_compound_representative_feature_id": "b-missing",
+                "same_compound_relation": "13C_M+1",
+                "decision": "drop",
+                "decision_reason": "dropped_by:same_compound",
+            },
+        ],
+    )
+    _open_results(page)
+    page.locator("#source").fill(str(tmp_path))
+    page.locator("#open-form button[type=submit]").click()
+    expect(page.locator("#batch-curation")).to_have_text(
+        "依整理結果 matrix_curation_20261101_090000"
+    )
+    expect(page.locator("#result-download")).to_contain_text("下載整理後矩陣")
+    expect(page.locator("#targeted-overview h2")).to_have_text("2 個 feature 進入矩陣")
+    page.locator("#targeted-overview .overview-more > summary").click()
+    expect(page.locator("#targeted-overview .overview-more")).to_contain_text(
+        "1 個整理時移除"
+    )
+    page.locator("#targeted-overview button", has_text="同位素峰 1").click()
+    expect(page.locator("#list-summary")).to_contain_text("整理時移除 · 同位素峰")
+    expect(page.locator("#item-list .item-reason")).to_have_text(
+        ["13C 同位素，屬於 m/z 300.000"]
+    )
+    page.locator("#item-kept").click()
+    expect(page.locator("#list-summary")).to_contain_text("矩陣 feature")
+    expect(page.locator("#item-list .item")).to_have_count(1)
+    expect(page.locator("#item-title")).to_contain_text("m/z 300.0000")
+    page.go_back()
+
+    def publish(name):
+        published_curation(
+            tmp_path / name,
+            tmp_path,
+            [
+                {"feature_id": "a-complete", "decision": "keep"},
+                {"feature_id": "b-missing", "decision": "keep"},
+                {"feature_id": "z-priority", "decision": "keep"},
+            ],
+        )
+        page.evaluate(
+            """async source_dir => (await import('/assets/workspace.js'))
+                .curationPublished({source_dir})""",
+            str(tmp_path),
+        )
+
+    pending = []
+    page.route("**/api/query", lambda route: pending.append(route))
+    try:
+        with page.expect_request("**/api/query"):
+            page.locator("#query-form button[type=submit]").click()
+        publish("matrix_curation_20261102_090000")
+        expect(page.locator("#batch-curation")).to_have_text(
+            "依整理結果 matrix_curation_20261101_090000"
+        )
+        pending.pop().continue_()
+    finally:
+        for route in pending:
+            route.continue_()
+        page.unroute("**/api/query")
+    expect(page.locator("#batch-curation")).to_have_text(
+        "依整理結果 matrix_curation_20261102_090000"
+    )
+
+    page.locator("#result-back").click()
+    expect(page.locator("#analysis-result")).to_be_hidden()
+    publish("matrix_curation_20261103_090000")
+    expect(page.locator("#batch-curation")).to_have_text(
+        "依整理結果 matrix_curation_20261103_090000"
+    )
+    expect(page.locator("#analysis-result")).to_be_hidden()
+
+
+def _open_curation_folder(page, tmp_path, fake_runs):
+    from tests.matrix_curation_fixtures import alignment_output, sample_rows
+    from xic_extractor.sample_metadata import SAMPLE_METADATA_COLUMNS
+    from xic_extractor.tabular_io import write_tsv
+
+    output = alignment_output(tmp_path / "results")
+    write_tsv(output / "sample_metadata.tsv", sample_rows(), SAMPLE_METADATA_COLUMNS)
+    fake_runs.result = {
+        "matrix_tsv": str(output / "alignment_matrix.tsv"),
+        "alignment_outputs": {
+            "run_metadata_json": str(output / "alignment_run_metadata.json")
+        },
+    }
+    _view(page, "untargeted")
+    page.locator("#u-output_dir").fill(str(output))
+    _start(page, "untargeted")
+    fake_runs.release.set()
+    _wait_for_analysis_status(page, "已完成")
+    page.locator("#untargeted-result").get_by_role("button", name="整理矩陣").click()
+    threshold = page.locator("#curation-finite_fraction-min_finite_fraction")
+    expect(threshold).to_be_enabled()
+    threshold.fill("0.6")
+    expect(page.locator("#curation-export")).to_be_enabled()
+    return output
+
+
+def test_picking_a_nucleoside_list_preserves_draft_and_exports_only_when_enabled(
+    workbench, fake_runs, tmp_path, monkeypatch
+):
+    from xic_extractor.tabular_io import read_tsv_with_header
+
+    page = workbench
+    source = _open_curation_folder(page, tmp_path, fake_runs)
+    toggle = page.locator("#curation-step-known_nucleosides")
+    expect(toggle).to_be_disabled()
+    listing = tmp_path / "chosen.tsv"
+    listing.write_text("label\tmz\texpected_rt_min\nX\t103\t2.5\n", encoding="utf-8")
+
+    def choose(kind, current):
+        assert kind == "nucleosides"
+        return str(listing)
+
+    monkeypatch.setattr("xic_workbench.server.choose_path", choose)
+    page.locator("#curation-input-tools > summary").click()
+    page.locator('[data-browse="curation-nucleosides"]').click()
+    expect(toggle).to_be_enabled()
+    expect(toggle).not_to_be_checked()
+    preview = page.locator("#curation-preview")
+    expect(preview).to_contain_text("保留 2 列")
+    toggle.check()
+    expect(preview).to_contain_text("保留 1 列")
+    page.locator("#curation-export").click()
+    expect(page.locator("#curation-result")).to_contain_text(
+        "1保留 feature", timeout=BACKGROUND_JOB_TIMEOUT_MS
+    )
+    (folder,) = source.glob("matrix_curation_*")
+    _, decisions = read_tsv_with_header(folder / "feature_decisions.tsv")
+    assert [
+        (r["known_nucleosides_label"], r["decision_reason"]) for r in decisions
+    ] == [
+        ("", "kept_by_all_steps"),
+        ("", "dropped_by:finite_fraction"),
+        ("X", "dropped_by:known_nucleosides"),
+        ("", "dropped_by:finite_fraction"),
+    ]
+
+
+def test_reselecting_same_curation_metadata_refreshes_preview(
+    workbench, fake_runs, tmp_path, monkeypatch
+):
+    from tests.matrix_curation_fixtures import sample_rows
+    from xic_extractor.sample_metadata import SAMPLE_METADATA_COLUMNS
+    from xic_extractor.tabular_io import write_tsv
+
+    page = workbench
+    _open_curation_folder(page, tmp_path, fake_runs)
+    rows = sample_rows()
+    metadata = tmp_path / "chosen-samples.tsv"
+    write_tsv(metadata, rows, SAMPLE_METADATA_COLUMNS)
+    page.locator("#curation-input-tools > summary").click()
+    page.locator("#curation-sample_metadata").fill(str(metadata))
+    page.locator("#curation-sample_metadata").press("Tab")
+    threshold = page.locator("#curation-finite_fraction-min_finite_fraction")
+    expect(threshold).to_be_enabled()
+    threshold.fill("0.6")
+    expect(page.locator("#curation-preview")).to_contain_text("保留 2 列")
+    expect(page.locator("#curation-export")).to_be_enabled()
+
+    for row in rows:
+        if row["raw_stem"] == "S1":
+            row["sample_role"] = "qc"
+    write_tsv(metadata, rows, SAMPLE_METADATA_COLUMNS)
+    monkeypatch.setattr("xic_workbench.server.choose_path", lambda *_: str(metadata))
+    with page.expect_response("**/api/matrix-curation/source"):
+        page.locator('[data-browse="curation-sample_metadata"]').click()
+    expect(threshold).to_be_enabled()
+    threshold.fill("0.6")
+    expect(page.locator("#curation-preview")).to_contain_text("保留 1 列")
+    expect(page.locator("#curation-export")).to_be_enabled()
+
+
+def test_run_card_curation_returns_a_feature_list_to_the_overview(
+    workbench, tmp_path, fake_runs
+):
+    from tests.inspector_fixtures import create_review_batch
+    from tests.matrix_curation_fixtures import alignment_output
+
+    page = workbench
+    report, _ = create_review_batch(alignment_output(tmp_path / "reviewed"))
+    _open_results(page)
+    page.locator("#source").fill(str(report))
+    page.locator("#open-form button[type=submit]").click()
+    page.get_by_role("button", name="瀏覽矩陣 feature").click()
+    expect(page.locator("#selection")).to_be_visible()
+    expect(page.locator("#result-curation")).to_be_hidden()
+    page.locator("#result-back").click()
+    output = _open_curation_folder(page, tmp_path, fake_runs)
+    expect(page.locator("#targeted-overview")).to_be_visible()
+    expect(page.locator("#result-curation")).to_be_visible()
+    expect(page.locator("#curation-source_dir")).to_have_value(str(output))
+
+
+def test_editing_curation_source_invalidates_steps_before_blur(
+    workbench, tmp_path, fake_runs
+):
+    from tests.matrix_curation_fixtures import alignment_output
+
+    page = workbench
+    _open_curation_folder(page, tmp_path, fake_runs)
+    another = alignment_output(tmp_path / "another-output")
+    page.locator("#curation-input-tools > summary").click()
+    pending = []
+    page.route("**/api/matrix-curation/source", lambda route: pending.append(route))
+    try:
+        source = page.locator("#curation-source_dir")
+        source.fill(str(another))
+        expect(source).to_be_focused()
+        expect(page.locator("#curation-export")).to_be_disabled()
+        expect(page.locator("#curation-steps [data-step]")).to_have_count(0)
+    finally:
+        for route in pending:
+            route.continue_()
+        page.unroute("**/api/matrix-curation/source")
+
+
+def test_curation_does_not_export_changed_settings_while_preferences_are_saving(
+    workbench, tmp_path, fake_runs
+):
+    page = workbench
+    output = _open_curation_folder(page, tmp_path, fake_runs)
+    pending = []
+
+    def hold_preferences(route):
+        pending.append(route)
+        page.evaluate("window.curationPreferencesHeld = true")
+
+    page.route("**/api/preferences", hold_preferences)
+    try:
+        page.locator("#curation-export").click()
+        page.wait_for_function("window.curationPreferencesHeld === true")
+        page.locator("#curation-finite_fraction-min_finite_fraction").fill("0.8")
+        with page.expect_response("**/api/preferences") as saved:
+            pending.pop().continue_()
+        saved.value.finished()
+        expect(page.locator("#toasts")).to_contain_text("設定已變更")
+        assert not list(output.glob("matrix_curation_*"))
+    finally:
+        for route in pending:
+            route.continue_()
+        page.unroute("**/api/preferences")
+
+
+def test_matrix_curation_from_a_run_and_from_an_existing_folder(
+    workbench, fake_runs, config_dir, tmp_path, monkeypatch
+):
+    from tests.matrix_curation_fixtures import (
+        alignment_output,
+        sample_rows,
+    )
+    from xic_extractor.sample_metadata import SAMPLE_METADATA_COLUMNS
+    from xic_extractor.tabular_io import read_tsv_with_header, write_tsv
+
+    page = workbench
+    raw_dir = tmp_path / "run-raw"
+    run_output = alignment_output(tmp_path / "results", raw_dir=raw_dir)
+    write_tsv(
+        run_output / "sample_metadata.tsv", sample_rows(), SAMPLE_METADATA_COLUMNS
+    )
+    fake_runs.result = {
+        "matrix_tsv": str(run_output / "alignment_matrix.tsv"),
+        "alignment_outputs": {
+            "run_metadata_json": str(run_output / "alignment_run_metadata.json")
+        },
+    }
+    _view(page, "untargeted")
+    page.locator("#u-raw_dir").fill(str(tmp_path / "raw"))
+    page.locator("#u-output_dir").fill(str(run_output))
+    _start(page, "untargeted")
+    fake_runs.release.set()
+    _wait_for_analysis_status(page, "已完成")
+
+    page.locator("#untargeted-result").get_by_role("button", name="整理矩陣").click()
+    expect(page.locator("#result-curation")).to_be_visible()
+    expect(page.locator("#curation-source_dir")).to_have_value(str(run_output))
+    expect(page.locator("#curation-input-tools")).not_to_have_attribute("open", "")
+    expect(page.locator("#curation-sample_metadata")).to_be_hidden()
+    expect(page.locator("#curation-source")).to_contain_text(
+        "已沿用這次分析保存的樣本資訊"
+    )
+    expect(page.locator("#curation-steps .curation-step").first).to_contain_text(
+        "同化合物收斂"
+    )
+    step = page.locator("#curation-step-finite_fraction")
+    expect(step).to_be_enabled()
+    expect(step).to_be_checked()
+    expect(page.locator("#curation-step-same_compound")).to_be_disabled()
+    expect(page.locator(".curation-step[data-step=same_compound]")).to_contain_text(
+        "alignment_explanation.sqlite"
+    )
+    expect(page.locator("#curation-source")).to_contain_text("ISTD 清單")
+    from xic_workbench import matrix_curation
+
+    preview = matrix_curation.preview_curation
+    released = threading.Event()
+    entered = threading.Event()
+
+    def slow_preview(*args, **kwargs):
+        entered.set()
+        assert released.wait(HANDSHAKE_TIMEOUT_S)
+        result = preview(*args, **kwargs)
+        result.preview["steps"][0] |= {
+            "causes": [{"label": "同位素峰", "count": 2}],
+        }
+        return result
+
+    monkeypatch.setattr(matrix_curation, "preview_curation", slow_preview)
+    page.locator("#curation-finite_fraction-min_finite_fraction").fill("0.6")
+    try:
+        assert entered.wait(HANDSHAKE_TIMEOUT_S)
+        expect(page.locator("#curation-preview")).to_contain_text("正在計算")
+        with page.expect_response("**/api/preferences"):
+            page.locator("#theme-toggle").click()
+        expect(
+            page.locator("#curation-finite_fraction-min_finite_fraction")
+        ).to_be_enabled()
+    finally:
+        released.set()
+    expect(page.locator("#curation-preview")).to_contain_text("保留 2 列、移除 2 列")
+    expect(page.locator("#curation-preview")).to_contain_text("至少 2/3 個研究樣本有值")
+    expect(page.locator("#curation-preview")).to_contain_text("本次沒有 ISTD 保護")
+    expect(page.locator("#curation-preview")).to_contain_text("同位素峰：2 列")
+    page.locator("button[form=curation-form][type=submit]").click()
+    _wait_for_analysis_status(page, "已完成")
+    result = page.locator("#curation-result")
+    expect(result).to_contain_text("2保留 feature")
+    expect(result).to_contain_text("4原始 feature")
+    expect(result.get_by_role("link", name="下載整理後矩陣")).to_be_in_viewport()
+    expect(page.locator("#analysis-job")).to_be_hidden()
+    expect(page.locator("#toasts")).not_to_contain_text("整理矩陣完成")
+    (curated,) = run_output.glob("matrix_curation_*")
+    _, kept = read_tsv_with_header(curated / "analysis_matrix.tsv")
+    assert [row["Mz"] for row in kept] == ["101.0000", "103.0000"]
+
+    page.reload()
+    page.locator("#untargeted-result").get_by_role("button", name="整理矩陣").click()
+    expect(page.locator("#result-curation")).to_be_visible()
+    page.locator("#curation-input-tools > summary").click()
+    existing = alignment_output(tmp_path / "existing")
+    page.locator("#curation-source_dir").fill(str(existing))
+    page.locator("#curation-source_dir").press("Tab")
+    expect(page.locator("#curation-result")).to_be_hidden()
+    expect(page.locator("#analysis-job-title")).to_contain_text("整理矩陣 · 已完成")
+    expect(page.locator("#analysis-job")).to_be_visible()
+    expect(step).to_be_disabled()
+    source_row = page.locator("#curation-source li").filter(has_text="樣本資料")
+    expect(source_row).to_contain_text("未找到；有效值比例篩選無法使用")
+    expect(source_row.locator("#curation-sample_metadata")).to_be_visible()
+    curation = page.locator("#result-curation").inner_text()
+    assert curation.count("有效值比例篩選無法使用") == 1
+    samples = tmp_path / "samples.tsv"
+    write_tsv(samples, sample_rows(), SAMPLE_METADATA_COLUMNS)
+    field = source_row.locator("#curation-sample_metadata")
+    field.fill(str(samples))
+    expect(field).to_be_focused()
+    field.press("Tab")
+    expect(step).to_be_enabled()
+    expect(page.locator("#curation-finite_fraction-min_finite_fraction")).to_have_value(
+        "0.6"
+    )
+    expect(page.locator("#curation-preview")).to_contain_text("保留 2 列、移除 2 列")
+    expect(page.locator("#curation-preview")).to_contain_text("至少 2/3 個研究樣本有值")
+    expect(page.locator("#curation-preview")).to_contain_text("本次沒有 ISTD 保護")
+    page.locator("button[form=curation-form][type=submit]").click()
+    _wait_for_analysis_status(page, "已完成")
+    expect(result).to_contain_text(str(existing))
+    assert len(list(existing.glob("matrix_curation_*"))) == 1

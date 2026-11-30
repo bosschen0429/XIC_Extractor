@@ -1,9 +1,12 @@
-"""Helpers shared by test_workbench_browser and other test modules."""
+"""Helpers shared by the test_workbench_browser_* modules and other test modules."""
 
 from __future__ import annotations
 
+import os
 import threading
 from contextlib import ExitStack
+from dataclasses import dataclass, field
+from pathlib import Path
 
 import pytest
 from playwright.sync_api import expect
@@ -119,3 +122,154 @@ def workbench(
         expect(page.locator("#t-data_dir")).to_be_visible()
         yield page
     assert not browser_errors, "Browser errors: " + "\n".join(browser_errors)
+
+
+BACKGROUND_JOB_TIMEOUT_MS = 30_000 * DEADLINE_SCALE
+
+
+HANDSHAKE_TIMEOUT_S = 10 * DEADLINE_SCALE
+
+
+@dataclass
+class FakeRuns:
+    """Gate completion on an event so polling/progress assertions cannot race."""
+
+    outcome: str = "success"
+    release: threading.Event = field(default_factory=threading.Event)
+    output_dirs: list = field(default_factory=list)
+    sample_annotations: list = field(default_factory=list)
+    requests: list = field(default_factory=list)
+    targeted_workbook: Path | None = None
+    istd_warnings: list = field(default_factory=list)
+    result: dict = field(default_factory=dict)
+
+
+@pytest.fixture
+def fake_runs(monkeypatch, tmp_path):
+    control = FakeRuns()
+
+    class FakeRun:
+        def __init__(
+            self,
+            _inputs,
+            *,
+            progress,
+            should_cancel,
+            output_dir=None,
+            sample_annotations=None,
+        ):
+            control.output_dirs.append(output_dir)
+            control.sample_annotations.append(sample_annotations)
+            control.requests.append(_inputs)
+            self.progress = progress
+            self.should_cancel = should_cancel
+            self.stage = "Browser fake analysis"
+            self.output_dir = tmp_path / "results"
+            self.available_outputs = ()
+            self.sample_summary = None
+
+        def execute(self):
+            self.progress(1, 2, "Browser fake progress")
+            while not control.release.wait(0.02):
+                if self.should_cancel():
+                    raise InterruptedError("Browser fake cancelled")
+            if self.should_cancel():
+                raise InterruptedError("Browser fake cancelled")
+            if control.outcome == "failure":
+                raise RuntimeError("Browser fake failure")
+            self.output_dir.mkdir(exist_ok=True)
+            artifact = self.output_dir / "browser-result.tsv"
+            artifact.write_text("label\tvalue\nBrowser target\t1\n", encoding="utf-8")
+            self.progress(2, 2, "Browser fake complete")
+            return {
+                "output_dir": str(self.output_dir),
+                **(
+                    {"excel_path": str(control.targeted_workbook)}
+                    if control.targeted_workbook
+                    else {}
+                ),
+                "published_paths": [str(artifact)]
+                + (
+                    [str(control.targeted_workbook)]
+                    if control.targeted_workbook
+                    else []
+                ),
+                "total_files": 1,
+                "istd_warnings": control.istd_warnings,
+                "targets": [{"label": "Browser target"}],
+                "sample_count": 1,
+                "candidate_counts": {"total": 1},
+                **control.result,
+            }
+
+    monkeypatch.setattr("xic_workbench.targeted.TargetedRun", FakeRun)
+    monkeypatch.setattr(
+        "xic_extractor.applications.untargeted.full_analysis.UntargetedAnalysis",
+        FakeRun,
+    )
+    yield control
+    control.release.set()
+
+
+def _view(page, name):
+    with page.expect_response(
+        lambda response: response.url.endswith("/api/preferences")
+    ):
+        page.locator(f".topbar [data-view='{name}']").click()
+    expect(page.locator(f"#workspace-{name}")).to_be_visible()
+
+
+def _expand_section(page, selector):
+    section = page.locator(selector)
+    if section.get_attribute("open") is None:
+        section.locator(":scope > summary").click()
+
+
+def _configure_curve_sources(page, raw_dir, dll_dir):
+    _expand_section(page, "#curve-settings")
+    page.locator("#raw-dir").fill(str(raw_dir))
+    page.locator("#dll-dir").fill(str(dll_dir))
+
+
+def _set_reader_path(page, value):
+    page.locator("#t-dll_dir").evaluate(
+        "(node, value) => {node.value = value; "
+        "node.dispatchEvent(new Event('input', {bubbles: true}));}",
+        value,
+    )
+
+
+def _open_results(page):
+    page.locator("#open-result").click()
+    expect(page.locator("#analysis-result")).to_be_visible()
+
+
+def _start(page, kind):
+    page.locator(f"button[form={kind}-form][type=submit]").click()
+
+
+def _wait_for_analysis_status(page, status):
+    expect(page.locator("#analysis-job-title")).to_contain_text(
+        status, timeout=BACKGROUND_JOB_TIMEOUT_MS
+    )
+
+
+def _read_unread_curves(page):
+    review = page.locator("#inline-curve-review")
+    expect(review.locator(".curve-sample-row").first).to_be_visible()
+    every = review.locator("[data-request-curve-all]")
+    (every if every.count() else review.locator("[data-request-curve]")).click()
+
+
+def _wait_for_curve_report(page, *, inline=False):
+    review = page.locator("#inline-curve-review" if inline else "#xic-review")
+    expect(review).to_be_visible(timeout=BACKGROUND_JOB_TIMEOUT_MS)
+    return review
+
+
+def _placeholder_batch(raw_dir: Path, stems: tuple[str, ...]) -> None:
+    raw_dir.mkdir(exist_ok=True)
+    for minute, stem in enumerate(stems):
+        path = raw_dir / f"{stem}.raw"
+        path.write_bytes(b"")
+        os.utime(path, (1_767_000_000 + minute * 60,) * 2)

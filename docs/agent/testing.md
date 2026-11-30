@@ -132,10 +132,11 @@ config. Interactive demonstrations and UI tests use production components with
 controllable fixtures, not visual replicas. Keep writes and analysis side effects
 isolated from real user state; provide a reset when exploration can leave fixtures
 confusing. Workbench uses fake application runners instead of RAW/DLL analysis.
-After bootstrap, install the locked Chromium once and run the Workbench checks:
+After bootstrap, install the locked Chromium once and run the browser checks;
+Workbench checks live in `tests/test_workbench_browser_<topic>.py`:
 
     .venv\Scripts\python.exe -m playwright install chromium
-    .venv\Scripts\python.exe -m pytest tests/test_workbench_browser.py -q
+    .venv\Scripts\python.exe -m pytest -m browser_e2e -q
 
 CI uses bundled Chromium; `XIC_PLAYWRIGHT_CHANNEL=chrome` (or `msedge`) is an
 explicit local opt-in. The shared fixture uses Playwright's stock Chromium launch;

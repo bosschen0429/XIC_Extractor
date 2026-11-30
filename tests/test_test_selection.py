@@ -220,7 +220,7 @@ def test_relevant_marker_selects_every_test_carrying_it(selection_repo: Path) ->
     [
         "tests/test_delta_mass_review_browser.py",
         "xic_extractor/diagnostics/delta_mass_review_data.py",
-        "tests/test_workbench_browser.py",
+        "tests/test_workbench_browser_session.py",
         "tests/test_xic_inspector_browser.py",
         "tests/test_browser_diagnostics.py",
         "xic_extractor/presets/data/dna_dr.toml",
@@ -236,7 +236,13 @@ def test_browser_plan_keeps_selected_browser_consumers(changed: str) -> None:
     assert plan.files is not None
     assert {
         "tests/test_delta_mass_review_browser.py",
-        "tests/test_workbench_browser.py",
+        "tests/test_workbench_browser_analysis.py",
+        "tests/test_workbench_browser_curation.py",
+        "tests/test_workbench_browser_curves.py",
+        "tests/test_workbench_browser_methods.py",
+        "tests/test_workbench_browser_review.py",
+        "tests/test_workbench_browser_samples.py",
+        "tests/test_workbench_browser_session.py",
         "tests/test_xic_inspector_browser.py",
     } <= set(plan.files)
 
@@ -943,8 +949,8 @@ def _render_ci_step(run: str) -> str:
         ),
         (
             "pull_request",
-            ("tests/test_workbench_browser.py",),
-            ("tests/test_workbench_browser.py",),
+            ("tests/test_workbench_browser_session.py",),
+            ("tests/test_workbench_browser_session.py",),
             "",
             0,
             0,
@@ -983,8 +989,8 @@ def _render_ci_step(run: str) -> str:
         ("push", (), None, "browser_install", 14, 14),
         (
             "pull_request",
-            ("tests/test_workbench_browser.py",),
-            ("tests/test_workbench_browser.py",),
+            ("tests/test_workbench_browser_session.py",),
+            ("tests/test_workbench_browser_session.py",),
             "browser",
             5,
             5,
