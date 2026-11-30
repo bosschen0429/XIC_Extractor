@@ -14,9 +14,10 @@ from tests.matrix_curation_fixtures import (
     sample_payload,
     sample_rows,
     write_cell_evidence,
+    write_matrix_identity_metadata,
 )
 from xic_extractor.sample_metadata import SAMPLE_METADATA_COLUMNS
-from xic_extractor.tabular_io import read_tsv_with_header, write_tsv
+from xic_extractor.tabular_io import read_tsv_with_header_snapshot, write_tsv
 
 OUTPUT_FILES = {
     "analysis_matrix.tsv",
@@ -56,7 +57,6 @@ def _write_features(tmp_path, observations):
     from xic_extractor.output.alignment.matrix_output_contract import (
         public_matrix_mz_text,
     )
-    from xic_extractor.tabular_io import file_sha256
 
     matrix = [
         {"Mz": public_matrix_mz_text(mz), "RT": str(rt), "S": str(i)}
@@ -64,18 +64,8 @@ def _write_features(tmp_path, observations):
     ]
     path = tmp_path / "alignment_matrix.tsv"
     write_tsv(path, matrix, ("Mz", "RT", "S"))
-    (tmp_path / "alignment_run_metadata.json").write_text(
-        json.dumps(
-            {
-                "matrix_identity": {
-                    "matrix_sha256": file_sha256(path),
-                    "rows": [
-                        [f"F{i:06d}", mz] for i, (mz, _) in enumerate(observations, 1)
-                    ],
-                }
-            }
-        ),
-        encoding="utf-8",
+    write_matrix_identity_metadata(
+        path, [(f"F{i:06d}", mz) for i, (mz, _) in enumerate(observations, 1)]
     )
     return matrix
 
@@ -144,7 +134,7 @@ def test_cli_excludes_only_matching_nucleosides_without_sample_data(tmp_path):
         threshold=None,
     )
     assert result.returncode == 0, result.stderr
-    _, decisions = read_tsv_with_header(output / "feature_decisions.tsv")
+    _, decisions, _ = read_tsv_with_header_snapshot(output / "feature_decisions.tsv")
     assert [r["known_nucleosides_label"] for r in decisions] == ["A;B", "", "", ""]
     assert [r["decision"] for r in decisions] == ["drop", "keep", "keep", "keep"]
     assert decisions[0]["decision_reason"] == "dropped_by:known_nucleosides"
@@ -240,7 +230,9 @@ def test_nucleoside_windows_follow_published_method_unless_replaced(
             assert status == 2 and not output.exists()
             continue
         assert status == 0
-        _, decisions = read_tsv_with_header(output / "feature_decisions.tsv")
+        _, decisions, _ = read_tsv_with_header_snapshot(
+            output / "feature_decisions.tsv"
+        )
         assert [r["known_nucleosides_label"] for r in decisions] == labels
         assert [r["decision"] for r in decisions] == [
             "drop" if label else "keep" for label in labels
@@ -269,7 +261,7 @@ def test_membership_uses_bound_full_precision_mass_and_rt_not_id_or_order(
     )
     output = tmp_path / "result"
     assert _curate_nucleosides(tmp_path, output, listing) == 0
-    _, selected = read_tsv_with_header(output / "analysis_matrix.tsv")
+    _, selected, _ = read_tsv_with_header_snapshot(output / "analysis_matrix.tsv")
     assert selected == [
         r
         for r, observation in zip(matrix, observations, strict=True)
@@ -293,12 +285,16 @@ def test_cli_keeps_original_rows_and_records_each_decision(tmp_path):
     assert result.returncode == 0, result.stderr
     assert [path.read_bytes() for path in inputs] == original_bytes
     assert {path.name for path in output.iterdir()} == OUTPUT_FILES
-    source_header, source_rows = read_tsv_with_header(source / "alignment_matrix.tsv")
-    header, selected = read_tsv_with_header(output / "analysis_matrix.tsv")
+    source_header, source_rows, _ = read_tsv_with_header_snapshot(
+        source / "alignment_matrix.tsv"
+    )
+    header, selected, _ = read_tsv_with_header_snapshot(output / "analysis_matrix.tsv")
     assert header == source_header
     assert selected == [source_rows[0], source_rows[2]]
     assert selected[0]["S1"] == "0"
-    decision_header, decisions = read_tsv_with_header(output / "feature_decisions.tsv")
+    decision_header, decisions, _ = read_tsv_with_header_snapshot(
+        output / "feature_decisions.tsv"
+    )
     assert decision_header == (
         "source_matrix_row_index",
         "feature_id",
@@ -348,7 +344,7 @@ def test_cli_keeps_original_rows_and_records_each_decision(tmp_path):
         "dropped_by:finite_fraction",
     ]
     assert {row["istd_label"] for row in decisions} == {""}
-    _, matched = read_tsv_with_header(output / "sample_metadata.tsv")
+    _, matched, _ = read_tsv_with_header_snapshot(output / "sample_metadata.tsv")
     assert [row["matrix_column"] for row in matched] == list(SAMPLES)
     assert [row["sample_name"] for row in matched] == [
         f"sample_{name}" for name in SAMPLES
@@ -387,7 +383,7 @@ def test_cli_rejects_invalid_or_missing_threshold(tmp_path, threshold):
 
 def test_cli_rejects_unbound_samples_and_no_eligible_samples(tmp_path):
     source, samples = _inputs(tmp_path)
-    header, metadata = read_tsv_with_header(samples)
+    header, metadata, _ = read_tsv_with_header_snapshot(samples)
     write_tsv(samples, [row for row in metadata if row["raw_stem"] != "S1"], header)
     output = tmp_path / "curated"
     result = _run(source, samples, output)
@@ -602,7 +598,7 @@ def test_preview_matches_export_without_writing_or_changing_inputs(tmp_path, pro
     assert step["undetermined"] == 0
     output = tmp_path / "export"
     evaluation.write_to(output)
-    _, rows = read_tsv_with_header(output / "analysis_matrix.tsv")
+    _, rows, _ = read_tsv_with_header_snapshot(output / "analysis_matrix.tsv")
     assert len(rows) == preview["kept"]
     assert [row["Mz"] for row in rows] == (
         ["101.0000", "103.0000", "104.0000"] if protected else ["101.0000", "103.0000"]
@@ -682,9 +678,7 @@ def test_same_compound_reasons_name_the_relation_and_the_kept_row(tmp_path):
     }
 
 
-def test_reopening_a_result_reuses_its_preview_until_an_input_changes(
-    tmp_path, monkeypatch
-):
+def test_reopening_reuses_preview_but_rechecks_a_changed_matrix(tmp_path, monkeypatch):
     from tests.matrix_curation_fixtures import sample_rows
     from xic_extractor.sample_metadata import SAMPLE_METADATA_COLUMNS
     from xic_extractor.tabular_io import write_tsv
@@ -709,7 +703,8 @@ def test_reopening_a_result_reuses_its_preview_until_an_input_changes(
     assert len(calls) == 1
     matrix = folder / "alignment_matrix.tsv"
     matrix.write_text(matrix.read_text(encoding="utf-8") + "\n", encoding="utf-8")
-    matrix_curation.preview_curation(tmp_path / "config", values)
+    with pytest.raises(ValueError, match="SHA-256"):
+        matrix_curation.preview_curation(tmp_path / "config", values)
     assert len(calls) == 2
 
 

@@ -6,7 +6,6 @@ from xic_extractor.tabular_io import (
     file_sha256,
     optional_float,
     read_delimited_rows,
-    read_tsv_with_header,
     read_tsv_with_header_snapshot,
     text_value,
     write_delimited_rows,
@@ -14,7 +13,7 @@ from xic_extractor.tabular_io import (
 )
 
 
-@pytest.mark.parametrize("reader", [read_delimited_rows, read_tsv_with_header])
+@pytest.mark.parametrize("reader", [read_delimited_rows, read_tsv_with_header_snapshot])
 @pytest.mark.parametrize(
     "header,reason",
     [
@@ -99,9 +98,6 @@ def test_exported_values_and_digest_describe_the_same_tsv_bytes(tmp_path):
     ).encode("utf-8-sig")
     assert path.read_bytes() == expected
     header, rows, digest = read_tsv_with_header_snapshot(
-        path, required_columns=fields, encoding="utf-8-sig"
-    )
-    assert (header, rows) == read_tsv_with_header(
         path, required_columns=fields, encoding="utf-8-sig"
     )
     assert header == fields

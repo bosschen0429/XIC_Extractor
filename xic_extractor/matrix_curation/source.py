@@ -11,7 +11,6 @@ from xic_extractor.alignment_explanation.storage import EXPLANATION_ARTIFACT_NAM
 from xic_extractor.output.alignment.matrix_output_contract import (
     MATRIX_NAME,
     RUN_METADATA_NAME,
-    locate_matrix_identity,
 )
 
 
@@ -53,12 +52,14 @@ def locate_curation_source(source_dir: Path) -> CurationSource:
     if not matrix.is_file():
         raise ValueError(f"資料夾中沒有 {MATRIX_NAME}：{source_dir}")
     run = _run_metadata(source_dir)
+    if "matrix_identity" not in run:
+        raise ValueError("找不到矩陣列身分；請使用包含發布資訊的 Alignment 結果。")
     explanation = source_dir / EXPLANATION_ARTIFACT_NAME
     snapshot = run.get("known_istd_reference_target_snapshot")
     return CurationSource(
         source_dir=source_dir,
         matrix_path=matrix,
-        identity_path=locate_matrix_identity(source_dir, run),
+        identity_path=source_dir / RUN_METADATA_NAME,
         raw_dir=_recorded_raw_dir(run),
         explanation_path=explanation if explanation.is_file() else None,
         target_snapshot=snapshot if isinstance(snapshot, str) else None,

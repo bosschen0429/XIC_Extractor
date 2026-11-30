@@ -6,14 +6,15 @@ import json
 import os
 import subprocess
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 
-from tests.matrix_review_fixtures import current_matrix_review_row
 from xic_extractor.matrix_curation.steps import CellEvidence
 from xic_extractor.output.alignment.matrix_output_contract import (
-    MATRIX_REVIEW_COLUMNS,
+    RUN_METADATA_NAME,
+    MatrixRowIdentity,
 )
-from xic_extractor.tabular_io import write_tsv
+from xic_extractor.tabular_io import file_sha256, write_tsv
 
 SAMPLES = ("S1", "S2", "S3", "QC", "Blank", "Excluded")
 
@@ -27,7 +28,6 @@ def write_cell_evidence(
     """Publish scalar evidence bound to this fixture's Matrix."""
     from tests.alignment_explanation_fixtures import explanation_summary
     from xic_extractor.alignment_explanation.writer import ExplanationReportWriter
-    from xic_extractor.tabular_io import file_sha256
 
     matrix = folder / "alignment_matrix.tsv"
     report = folder / "alignment_explanation.sqlite"
@@ -68,37 +68,45 @@ def write_cell_evidence(
     return report
 
 
+def write_matrix_identity_metadata(
+    matrix: Path, identities: Sequence[MatrixRowIdentity], **metadata: object
+) -> None:
+    (matrix.parent / RUN_METADATA_NAME).write_text(
+        json.dumps(
+            {
+                **metadata,
+                "matrix_identity": {
+                    "matrix_sha256": file_sha256(matrix),
+                    "rows": identities,
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+
 def alignment_output(folder: Path, *, raw_dir: Path | None = None) -> Path:
     """A published Alignment folder; S1-S3 are the eligible study samples."""
     folder.mkdir(parents=True)
     values = (("0", "8", ""), ("", "", "3"), ("10", "20", "30"), ("", "", ""))
-    matrix, identities = [], []
+    matrix = []
     for index, study_values in enumerate(values, start=1):
         sample_values = dict(
             zip(SAMPLES, (*study_values, "50", "99", "7"), strict=True)
         )
         matrix.append({"Mz": f"{100 + index}.0000", "RT": "2.5", **sample_values})
-        identities.append(
-            current_matrix_review_row(
-                index=index,
-                mz=str(100 + index),
-                rt="2.5",
-                feature_id=f"F{index:06d}",
-            )
-        )
-    write_tsv(folder / "alignment_matrix.tsv", matrix, ("Mz", "RT", *SAMPLES))
-    archive = {column: "" for column in MATRIX_REVIEW_COLUMNS}
-    archive["feature_id"] = "F000005"
-    write_tsv(
-        folder / "alignment_review.tsv",
-        [archive, *reversed(identities)],
-        MATRIX_REVIEW_COLUMNS,
+    path = folder / "alignment_matrix.tsv"
+    write_tsv(path, matrix, ("Mz", "RT", *SAMPLES))
+    metadata = (
+        {"raw_dir": str(raw_dir), "dll_dir": str(folder / "dll")}
+        if raw_dir is not None
+        else {}
     )
-    if raw_dir is not None:
-        (folder / "alignment_run_metadata.json").write_text(
-            json.dumps({"raw_dir": str(raw_dir), "dll_dir": str(folder / "dll")}),
-            encoding="utf-8",
-        )
+    write_matrix_identity_metadata(
+        path,
+        [(f"F{index:06d}", 100.0 + index) for index in range(1, len(values) + 1)],
+        **metadata,
+    )
     return folder
 
 
