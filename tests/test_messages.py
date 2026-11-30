@@ -5,7 +5,10 @@ import numpy as np
 import pytest
 
 from tests.execution_fixtures import in_process_execution
-from tests.target_extraction_fixtures import candidate_for_peak
+from tests.target_extraction_fixtures import (
+    candidate_for_peak,
+    complete_targeted_sample,
+)
 from xic_extractor.configuration.models import ExtractionConfig, Target
 from xic_extractor.evidence.neutral_loss import CandidateMS2Evidence, NLResult
 from xic_extractor.extraction.result_models import ExtractionResult
@@ -108,17 +111,18 @@ def test_ms1_diagnostics_retain_competition_without_replacing_selected_body() ->
             return rt[mask], intensity[mask]
 
     results = {}
-    diagnostics = []
+    config = _config()
     extract_one_target(
         Raw(),
-        _config(),
+        config,
         "SampleA",
         target,
         reference_rt=None,
         results=results,
-        diagnostics=diagnostics,
+        diagnostics=[],
     )
-    result = results[target.label]
+    completed = complete_targeted_sample(config, "SampleA", results)
+    result = completed.file_results[0].results[target.label]
     assert result.reported_rt == pytest.approx(9.0, abs=0.01)
     assert result.reported_peak_intensity < 300.0
     assert [
@@ -128,7 +132,7 @@ def test_ms1_diagnostics_retain_competition_without_replacing_selected_body() ->
     assert [
         s.apex_rt_min for s in result.physical_evaluation.segment_universe.segments
     ] == pytest.approx([8.5, 9.0, 11.0], abs=0.01)
-    assert any(record.issue == "MULTI_PEAK" for record in diagnostics)
+    assert any(record.issue == "MULTI_PEAK" for record in completed.diagnostics)
 
 
 def test_build_diagnostic_records_reports_selected_candidate_observed_loss() -> None:

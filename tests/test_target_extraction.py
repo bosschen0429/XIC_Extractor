@@ -9,6 +9,7 @@ from tests.discovery_ms1_capture_fixtures import with_scan
 from tests.target_extraction_fixtures import (
     _candidate,
     _peak_result,
+    complete_targeted_sample,
 )
 from tests.targeted_fixtures import ScopedMs2WindowReader, selected_targeted_hypothesis
 from xic_extractor.configuration.models import Target
@@ -318,7 +319,6 @@ def test_batch_applies_sample_drift_once(
                 sample_drift=drift if not target.is_istd else 0.0,
                 results=results,
                 diagnostics=[],
-                defer_selection=not target.is_istd,
             )
         files.append(FileResult(sample, results))
     batch = TargetedBatchContext(
@@ -514,7 +514,8 @@ def test_target_identity_does_not_promote_coisolated_mass_compatibility(
         diagnostics=[],
         scoring_context_factory=build_scoring_context_factory(config=config),
     )
-    result = results[target.label]
+    completed = complete_targeted_sample(config, "sample", results)
+    result = completed.file_results[0].results[target.label]
     if expected_rt is not None:
         assert result.reported_rt == pytest.approx(expected_rt, abs=0.03)
     assert result.selected_cid_nl_supported is supported
@@ -927,7 +928,8 @@ def test_reference_istd_keeps_broad_peak_instead_of_clean_remote_nl_peak(
         diagnostics=[],
         scoring_context_factory=build_scoring_context_factory(config=config),
     )
-    result = results[target.label]
+    completed = complete_targeted_sample(config, "sample", results)
+    result = completed.file_results[0].results[target.label]
     assert result.reported_rt == pytest.approx(17.5, abs=0.05)
     assert result.selected_cid_nl_supported
     selected = next(

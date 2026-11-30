@@ -13,9 +13,6 @@ from xic_extractor.configuration.models import ExtractionConfig, Target
 from xic_extractor.configuration.signal_processing_profile import (
     resolve_signal_processing_profile,
 )
-from xic_extractor.extraction.anchors import (
-    paired_anchor_mismatch_diagnostic,
-)
 from xic_extractor.extraction.diagnostics import (
     istd_anchor_missing_diagnostic,
 )
@@ -63,7 +60,6 @@ def extract_raw_file_result(
     *,
     scoring_context_factory: Callable[..., Any] | None = None,
     expected_acquisition_source: AcquisitionSourceExpectation | None = None,
-    defer_analyte_selection: bool = False,
 ) -> RawFileExtractionResult:
     from xic_extractor.extraction import result_models
 
@@ -72,7 +68,6 @@ def extract_raw_file_result(
         targets,
         raw_path,
         scoring_context_factory=scoring_context_factory,
-        defer_analyte_selection=defer_analyte_selection,
         expected_acquisition_source=expected_acquisition_source,
     )
     if expected_acquisition_source is not None:
@@ -103,7 +98,6 @@ def process_file(
     *,
     scoring_context_factory: Callable[..., Any] | None = None,
     expected_acquisition_source: AcquisitionSourceExpectation | None = None,
-    defer_analyte_selection: bool = False,
 ) -> tuple[FileResult, list[DiagnosticRecord]]:
     from xic_extractor.extraction import result_models
 
@@ -201,7 +195,6 @@ def process_file(
                     results=results,
                     diagnostics=diagnostics,
                     scoring_context_factory=scoring_context_factory,
-                    defer_selection=defer_analyte_selection,
                     istd_rt_in_this_sample=istd_anchor_rts.get(target.istd_pair),
                     paired_istd_fwhm=paired_istd_fwhm(
                         target,
@@ -239,7 +232,6 @@ def extract_one_target(
     istd_rt_in_this_sample: float | None = None,
     paired_istd_fwhm: float | None = None,
     shape_metrics_by_label: dict[str, tuple[float, float | None]] | None = None,
-    defer_selection: bool = False,
 ) -> float | None:
     target_reference_rt = current_target_reference_rt(
         target,
@@ -343,7 +335,7 @@ def extract_one_target(
         )
 
     scoring_context_builder = None
-    if scoring_context_factory is not None and not defer_selection:
+    if target.is_istd and scoring_context_factory is not None:
         scoring_context_builder = scoring_context_factory(
             target=target,
             sample_name=sample_name,
@@ -356,7 +348,7 @@ def extract_one_target(
             prepared_result=prepared,
         )
     context_selection = None
-    if defer_selection:
+    if not target.is_istd:
         from xic_extractor.peak_detection.models import PeakDetectionResult
 
         peak_result = PeakDetectionResult(
@@ -379,14 +371,6 @@ def extract_one_target(
             scoring_context_builder=scoring_context_builder,
             paired_istd_anchor_rt=istd_rt_in_this_sample,
         )
-    paired_rejection = paired_anchor_mismatch_diagnostic(
-        sample_name,
-        target,
-        peak_result,
-        reference_rt=reference_rt,
-        anchor_rt=anchor_rt,
-        strict_preferred_rt=candidate_assessment.strict_preferred_rt,
-    )
     if istd_rt_in_this_sample is not None:
         peak_result = replace(
             peak_result,
@@ -403,12 +387,10 @@ def extract_one_target(
         shape_metrics_by_label[target.label] = shape_metrics
 
     results[target.label] = result
-    if not defer_selection:
+    if target.is_istd:
         diagnostics.extend(
             build_diagnostic_records(sample_name, target, result, config)
         )
-    if paired_rejection is not None:
-        diagnostics.append(paired_rejection)
     return anchor_rt
 
 

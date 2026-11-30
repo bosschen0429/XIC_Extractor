@@ -1,5 +1,14 @@
 """Helpers shared by test_target_extraction and other test modules."""
 
+from xic_extractor.configuration.models import ExtractionConfig
+from xic_extractor.extraction.result_models import (
+    ExtractionResult,
+    FileResult,
+    RunOutput,
+)
+from xic_extractor.extraction.targeted_batch_selection import (
+    complete_targeted_candidate_batch,
+)
 from xic_extractor.peak_detection.models import (
     PeakCandidate,
     PeakDetectionResult,
@@ -58,4 +67,14 @@ def _peak_result(candidate: PeakCandidate) -> PeakDetectionResult:
         max_smoothed=1200.0,
         n_prominent_peaks=1,
         candidates=(candidate,),
+    )
+
+
+def complete_targeted_sample(
+    config: ExtractionConfig,
+    sample: str,
+    results: dict[str, ExtractionResult],
+) -> RunOutput:
+    return complete_targeted_candidate_batch(
+        RunOutput([FileResult(sample, results)], []), config
     )
