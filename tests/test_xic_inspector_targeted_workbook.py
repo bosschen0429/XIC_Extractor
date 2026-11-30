@@ -824,15 +824,15 @@ def test_first_look_counts_study_samples_and_names_the_rest(tmp_path):
     assert len(item["details"]["records"]) == 7
 
 
-def _written_workbook(tmp_path, results, *, istd=(), samples=None):
-    """A workbook from the Targeted writer; `samples` is its sample metadata."""
+def _written_workbook(tmp_path, results, *, istd=(), samples=None, sequence=None):
+    """A workbook from the Targeted writer; `samples` is its sample metadata,
+    `sequence` another 上機資訊 file."""
     from xic_extractor.configuration.execution_profile import ExecutionProfile
     from xic_extractor.configuration.models import ExtractionConfig, Target
     from xic_extractor.output.workbook_builder import write_workbook_from_rows
     from xic_extractor.sample_metadata import SAMPLE_METADATA_COLUMNS
     from xic_extractor.tabular_io import write_tsv
 
-    sequence = None
     if samples is not None:
         sequence = tmp_path / "samples.tsv"
         write_tsv(
@@ -968,3 +968,25 @@ def test_a_targeted_result_opens_on_its_raw_folder_and_its_sample_info_groups(
         "S1": "Tumor",
         "S2": "Normal",
     }
+
+
+def test_a_word_sequence_document_is_kept_in_the_workbook(tmp_path):
+    from tests.sample_metadata_sequence_parsing_fixtures import _create_synthetic_docx
+
+    document = tmp_path / "sequence.docx"
+    _create_synthetic_docx(document)
+    path = _written_workbook(
+        tmp_path,
+        [("S1", "", "Analyte", True), ("S2", "", "Analyte", False)],
+        sequence=document,
+    )
+    book = load_workbook(path, read_only=True)
+    rows = list(book["Sample Context"].values)
+    book.close()
+    assert rows[0] == (
+        "injection_order",
+        "sample_name",
+        "description",
+        "instrument_method",
+    )
+    assert len(rows) > 1

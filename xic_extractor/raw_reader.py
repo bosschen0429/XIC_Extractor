@@ -73,6 +73,8 @@ _LM_FOUND_TRAILER = "number of lm found"
 
 _ASSEMBLIES_LOADED = False
 _ASSEMBLY_LOAD_LOCK = Lock()
+_RUNTIME_SELECTION_LOCK = Lock()
+"""Selecting the .NET runtime from two threads at once deadlocks in hostfxr."""
 
 
 @dataclass(frozen=True)
@@ -902,8 +904,11 @@ def dotnet_runtime_errors(
     errors: list[str] = []
     try:
         pythonnet = import_module_func("pythonnet")
-        if pythonnet.get_runtime_info() is None:
-            pythonnet.set_runtime("coreclr", runtime_config=str(_DOTNET_RUNTIME_CONFIG))
+        with _RUNTIME_SELECTION_LOCK:
+            if pythonnet.get_runtime_info() is None:
+                pythonnet.set_runtime(
+                    "coreclr", runtime_config=str(_DOTNET_RUNTIME_CONFIG)
+                )
     except ImportError:
         errors.append(
             "pythonnet is not installed; Install project dependencies with `uv sync`."

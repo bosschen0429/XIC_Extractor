@@ -96,6 +96,21 @@ def write_workbook_from_rows(
 
 
 def _input_table_rows(source: Path) -> list[tuple[object, ...]]:
+    if source.suffix.lower() == ".docx":
+        from xic_extractor.sequence_document import parse_sequence_docx
+
+        return [
+            ("injection_order", "sample_name", "description", "instrument_method"),
+            *(
+                (
+                    entry.injection_order,
+                    entry.doc_display_name,
+                    entry.sample_description,
+                    entry.instrument_method,
+                )
+                for entry in parse_sequence_docx(source)
+            ),
+        ]
     if source.suffix.lower() in {".xlsx", ".xlsm"}:
         original = load_workbook(source, read_only=True, data_only=True)
         try:
