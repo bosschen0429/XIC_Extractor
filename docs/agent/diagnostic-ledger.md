@@ -418,7 +418,7 @@ model.
 | Eager explanation materialization | a 9.39 GB report recoverable from partition files; on-demand readers need a retained offset table (4.5 s rebuild per 115 MB partition) |
 | Process-local float formatting change | 6.79 vs 6.82 s, overlapping ranges |
 | Owner Backfill scan-index variants | `ms1-index-hybrid` slowed Owner Backfill 14.6 to 64.9 s; other variants changed outputs; super-window span factor 1 raised RAW calls 72 to 17,910 |
-| Per-handle MS1 scan list for EASY-IC XIC reads (2026-11-12, `924f28ff`) | `GetScanEvents` or `GetFilteredScanEnumerator("ms")` returns the same MS1 scans as per-scan `GetFilterForScanNumber` on 237 RAW but costs 0.13–0.44 s per open handle, about what a task's windowed filter reads cost (0.39–0.52 s); oil 8-RAW Alignment 155.6/143.3 s base versus 144.1/148.1 s. A list shared per RAW does pay on the centroid-only path (2026-11-30, `3c30dfc46`): tissue 8RAW has about 51,000 scans per RAW, 5.6% MS1, and its 120 Alignment handles made 3.47M filter calls. With precomputed lists and no filter calls, two interleaved quiet pairs (`discover.ms2_events` 45.0–46.3 s in all four) gave partition acquire 31.2/31.5 s versus 37.0/36.1 s, Alignment wall 33.2/33.4 versus 36.9/36.3 s, handle-open time 53 versus 67 s, byte-identical matrices; centroid reads rose 4.8 to 16.4 s because the filter call had been paying part of each scan's read. A per-process list filled in each worker looked null: its 32 full passes (about 0.38 s each) plus a `raw.FileName` read on every scan (3 µs, about 10 s over 3.47M calls) cancelled the gain, so the list must arrive computed |
+| Per-handle MS1 scan list for EASY-IC XIC reads (2026-11-12, `924f28ff`) | `GetScanEvents` or `GetFilteredScanEnumerator("ms")` returns the same MS1 scans as per-scan `GetFilterForScanNumber` on 237 RAW but costs 0.13–0.44 s per open handle, about what a task's windowed filter reads cost (0.39–0.52 s); oil 8-RAW Alignment 155.6/143.3 s base versus 144.1/148.1 s. Superseded by a list recorded once per RAW ([recorded MS1 scans](#recorded-ms1-scans)) |
 
 ### Measurement noise
 
@@ -451,6 +451,28 @@ model.
   msconvert drops `LM Correction (ppm)` and adds reference and exception peaks.
 - **Reopen:** negative-mode or non-Lumos data, which were not compared; a real
   consumer needing mzML input.
+
+### Recorded MS1 scans
+
+`exact_safe` (2026-11-30, on `3c30dfc46`).
+
+- **Conclusion:** Discovery reads every scan filter once per RAW and stores the
+  MS1 scan numbers with the sample in `discovery.sqlite`; Alignment handles take
+  them instead of calling `GetFilterForScanNumber` per scan. Tissue 8RAW has
+  about 51,000 scans per RAW, 5.6% MS1, and its 120 Alignment handles had made
+  3.47M filter calls. Four interleaved pairs: partition acquire 30.9–34.2 s
+  (median 31.1) versus 34.9–36.2 s (35.6), Alignment wall 33.3–35.4 versus
+  35.6–36.6 s, Discovery wall unchanged, `alignment_matrix.tsv` byte-identical.
+  The filter call had been paying part of each scan's read: without it,
+  centroid reads rose from 4.8 to 16.4 s of worker time. Discovery's own filter
+  pass makes its later MS2 reads faster, so `discover.ms2_events` is no control
+  for this change.
+- **Rejected:** a list built in each worker process: its 32 full passes and a
+  per-scan `raw.FileName` read cancelled the gain.
+- **Not measured:** each MS1 spectrum is still read about six times across
+  Alignment tasks; sharing reads or handles across tasks.
+- **Reopen:** when Alignment stops opening the RAW per task or Discovery stops
+  reading every scan.
 
 ### Targeted batch preparation and MS2 acquisition
 
