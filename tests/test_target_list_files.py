@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 import pytest
@@ -140,14 +141,16 @@ def test_failed_replacement_restores_original(tmp_path, monkeypatch):
     files.save_target_list(original, folder)
     before = folder.read_bytes()
     replacement = files.create_target_list(targeted_rows())
-    real_replace = files.os.replace
+    real_replace = os.replace
 
     def fail_publish(source, destination):
         if Path(destination) == folder:
             raise OSError("publish failed")
         real_replace(source, destination)
 
-    monkeypatch.setattr(files.os, "replace", fail_publish)
+    monkeypatch.setattr(
+        "xic_extractor.configuration.atomic_write.os.replace", fail_publish
+    )
     with pytest.raises(OSError, match="publish failed"):
         files.save_target_list(replacement, folder)
     assert folder.read_bytes() == before

@@ -4,12 +4,11 @@ from __future__ import annotations
 
 import json
 import math
-import os
-import tempfile
 from collections.abc import Mapping
 from dataclasses import asdict, replace
 from pathlib import Path
 
+from xic_extractor.configuration.atomic_write import atomic_write_text
 from xic_extractor.configuration.mass_recalibration import (
     MassRecalibration,
     resolve_mass_recalibration,
@@ -125,22 +124,7 @@ def save_preset(
         preset,
         discovery_overrides=discovery_overrides,
     )
-    destination.parent.mkdir(parents=True, exist_ok=True)
-
-    descriptor, temporary_name = tempfile.mkstemp(
-        prefix=f".{destination.name}.",
-        suffix=".tmp",
-        dir=destination.parent,
-    )
-    temporary = Path(temporary_name)
-    try:
-        with os.fdopen(descriptor, "w", encoding="utf-8", newline="") as handle:
-            handle.write(rendered)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(temporary, destination)
-    finally:
-        temporary.unlink(missing_ok=True)
+    atomic_write_text(destination, rendered)
 
     return load_preset(destination)
 

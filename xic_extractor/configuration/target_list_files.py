@@ -7,7 +7,6 @@ Batch and machine settings never live in the list.
 
 from __future__ import annotations
 
-import os
 import tempfile
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -15,6 +14,7 @@ from pathlib import Path
 from types import MappingProxyType
 from zipfile import BadZipFile
 
+from xic_extractor.configuration.atomic_write import replace_file
 from xic_extractor.configuration.csv_io import (
     REQUIRED_TARGET_FIELDS,
     TARGET_FIELDS,
@@ -233,7 +233,7 @@ def _save_workbook(path: Path, tables: Mapping) -> None:
             staged = Path(handle.name)
         book.save(staged)
         load_target_list(staged)
-        os.replace(staged, path)
+        replace_file(staged, path)
     finally:
         book.close()
         if staged is not None:

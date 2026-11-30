@@ -3,6 +3,19 @@
 import os
 import tempfile
 from pathlib import Path
+from time import sleep
+
+
+def replace_file(source: Path, target: Path) -> None:
+    """Replace target, retrying while Windows briefly locks the new file."""
+    for attempt in range(5):
+        try:
+            os.replace(source, target)
+            return
+        except PermissionError:
+            if attempt == 4:
+                raise
+            sleep(0.05 * (attempt + 1))
 
 
 def atomic_write_text(path: Path, text: str) -> None:
@@ -23,7 +36,7 @@ def atomic_write_text(path: Path, text: str) -> None:
             handle.write(text)
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(temporary_path, path)
+        replace_file(temporary_path, path)
     finally:
         if temporary_path is not None:
             temporary_path.unlink(missing_ok=True)

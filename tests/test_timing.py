@@ -1,4 +1,5 @@
 import json
+import os
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -133,19 +134,23 @@ def test_live_output_replace_failure_preserves_last_good_artifact(
 ) -> None:
     live_path = tmp_path / "timing.live.json"
     live_path.write_text('{"last_good": true}', encoding="utf-8")
-    original_replace = Path.replace
+    original_replace = os.replace
 
     replace_attempts = 0
 
-    def _fail_live_replace(path: Path, target: Path) -> Path:
+    def _fail_live_replace(path, target):
         nonlocal replace_attempts
-        if path == live_path.with_name(f"{live_path.name}.tmp"):
+        if Path(path) == live_path.with_name(f"{live_path.name}.tmp"):
             replace_attempts += 1
             raise PermissionError("replace blocked")
         return original_replace(path, target)
 
-    monkeypatch.setattr(Path, "replace", _fail_live_replace)
-    monkeypatch.setattr("xic_extractor.execution.timing.sleep", lambda _: None)
+    monkeypatch.setattr(
+        "xic_extractor.configuration.atomic_write.os.replace", _fail_live_replace
+    )
+    monkeypatch.setattr(
+        "xic_extractor.configuration.atomic_write.sleep", lambda _: None
+    )
     recorder = TimingRecorder("alignment", live_output_path=live_path)
 
     with pytest.raises(PermissionError, match="replace blocked"):
@@ -160,21 +165,23 @@ def test_live_output_replace_retries_transient_windows_lock(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     live_path = tmp_path / "timing.live.json"
-    original_replace = Path.replace
+    original_replace = os.replace
     replace_attempts = 0
     delays: list[float] = []
 
-    def _transient_live_replace(path: Path, target: Path) -> Path:
+    def _transient_live_replace(path, target):
         nonlocal replace_attempts
-        if path == live_path.with_name(f"{live_path.name}.tmp"):
+        if Path(path) == live_path.with_name(f"{live_path.name}.tmp"):
             replace_attempts += 1
             if replace_attempts < 3:
                 raise PermissionError("replace temporarily blocked")
         return original_replace(path, target)
 
-    monkeypatch.setattr(Path, "replace", _transient_live_replace)
     monkeypatch.setattr(
-        "xic_extractor.execution.timing.sleep",
+        "xic_extractor.configuration.atomic_write.os.replace", _transient_live_replace
+    )
+    monkeypatch.setattr(
+        "xic_extractor.configuration.atomic_write.sleep",
         delays.append,
     )
     recorder = TimingRecorder("alignment", live_output_path=live_path)

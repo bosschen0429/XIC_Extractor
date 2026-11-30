@@ -35,6 +35,35 @@ def test_interrupted_save_never_mixes_two_batches_or_target_lists(
     assert read_targets(config_dir=tmp_path) == [new]
 
 
+def test_workspace_save_survives_a_transient_windows_lock(tmp_path, monkeypatch):
+    """A scanner briefly holding the new file must not fail the save."""
+    import os
+
+    from xic_workbench.config_io import read_settings, write_settings
+
+    write_settings({"data_dir": "first"}, config_dir=tmp_path)
+    real_replace = os.replace
+    attempts = []
+
+    def briefly_locked(source, target):
+        attempts.append(source)
+        if len(attempts) < 3:
+            raise PermissionError(13, "Access is denied", str(target))
+        return real_replace(source, target)
+
+    monkeypatch.setattr(
+        "xic_extractor.configuration.atomic_write.os.replace", briefly_locked
+    )
+    monkeypatch.setattr(
+        "xic_extractor.configuration.atomic_write.sleep", lambda _: None
+    )
+    write_settings({"data_dir": "second"}, config_dir=tmp_path)
+
+    assert len(attempts) == 3
+    assert read_settings(config_dir=tmp_path)["data_dir"] == "second"
+    assert {p.name for p in tmp_path.iterdir()} == {"workspace.json"}
+
+
 def test_preferences_replace_atomically_without_duplicate_backup(tmp_path, monkeypatch):
     from xic_workbench.config_io import read_preferences, write_preferences
 
