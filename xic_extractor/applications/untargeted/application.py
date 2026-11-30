@@ -38,6 +38,9 @@ from xic_extractor.configuration.mass_recalibration import (
     MassRecalibration,
     serialize_mass_recalibration_result,
 )
+from xic_extractor.configuration.signal_processing_profile import (
+    SignalProcessingProfile,
+)
 from xic_extractor.diagnostics.backfill_replay import BackfillCheckpoint
 from xic_extractor.diagnostics.batch_pairing import save_pairing_input
 from xic_extractor.diagnostics.grouping_experiment_io import (
@@ -72,8 +75,6 @@ from xic_extractor.raw_mass_recalibration import PreparedRawMassRecalibration
 from xic_extractor.raw_source_binding import bind_expected_path_identity
 from xic_extractor.untargeted_execution.alignment import (
     complete_untargeted_alignment,
-    execute_prepared_alignment,
-    prepare_untargeted_alignment_inputs,
 )
 from xic_extractor.untargeted_execution.batch_split import (
     latest_acquisition_reader,
@@ -84,6 +85,9 @@ from xic_extractor.untargeted_execution.execution_result import (
 )
 from xic_extractor.untargeted_execution.grouping_experiment import (
     PreparedGroupingExperiment,
+)
+from xic_extractor.untargeted_execution.partition_composition import (
+    ChildOutputProjection,
 )
 
 GROUPING_SNAPSHOT_NAME = "grouping-inputs.json.gz"
@@ -195,35 +199,22 @@ def run_untargeted_application(
     try:
         with _backfill_capture(request.output_dir, request.replay.backfill) as capture:
             for batch_id, batch_input in batches:
-                completed_by_batch[batch_id] = complete_untargeted_alignment(
-                    discovery_batch=batch_input,
-                    peaks_by_sample=source.for_batch(batch_input),
-                    raw_dir=request.raw_dir,
-                    dll_dir=request.dll_dir,
-                    output_dir=request.output_dir,
-                    settings=request.discovery_settings,
-                    alignment_config=request.alignment_config,
-                    sample_metadata=request.sample_metadata,
-                    known_istd_reference=resolved_known_istd_reference,
-                    timing_recorder=recorder,
-                    signal_processing_profile=signal_processing_profile,
-                    execution=request.execution.profile,
-                    should_cancel=context.should_cancel,
-                    progress_callback=context.progress_callback,
-                    max_partition_jobs=request.execution.max_partition_jobs,
-                    mass_recalibration_by_sample=(
-                        _batch_mass_recalibration(
-                            mass_recalibration_by_sample, batch_input
-                        )
-                        if request.discovery_settings.mass_recalibration
-                        is not MassRecalibration.NONE
-                        else None
+                completed_by_batch[batch_id] = cast(
+                    CompletedUntargetBatchWorkflowResult,
+                    _execute_batch(
+                        request,
+                        context,
+                        recorder,
+                        source.for_batch(batch_input),
+                        signal_processing_profile,
+                        mass_recalibration_by_sample,
+                        resolved_known_istd_reference,
+                        capture=capture,
+                        project_child=project_child,
+                        capture_grouping=groupings.append
+                        if request.replay.grouping
+                        else None,
                     ),
-                    project_child=project_child,
-                    capture_grouping=groupings.append
-                    if request.replay.grouping
-                    else None,
-                    capture_backfill=capture.append if capture is not None else None,
                 )
                 if capture is not None:
                     capture.record_samples(
@@ -310,27 +301,13 @@ def run_untargeted_application(
     )
 
 
-def _batch_mass_recalibration(
-    mass_recalibration_by_sample: dict[str, PreparedRawMassRecalibration] | None,
-    batch: DiscoveryBatchInput,
-) -> dict[str, PreparedRawMassRecalibration] | None:
-    """One batch's prepared mass recalibrations; the whole map for one batch."""
-    if not mass_recalibration_by_sample:
-        return mass_recalibration_by_sample
-    return {
-        sample: prepared
-        for sample, prepared in mass_recalibration_by_sample.items()
-        if sample in batch.sample_order
-    }
-
-
 def _prepare_mass_recalibration(
     request: UntargetedRequest, batch: DiscoveryBatchInput
-) -> dict[str, PreparedRawMassRecalibration]:
+) -> dict[str, PreparedRawMassRecalibration] | None:
     from xic_extractor.acquisition.raw_paths import existing_raw_paths
 
     if request.discovery_settings.mass_recalibration is MassRecalibration.NONE:
-        return {}
+        return None
     return {
         stem: _bind_discovery_mass_recalibration(path, batch.samples[stem])
         for stem, path in existing_raw_paths(
@@ -419,16 +396,21 @@ def run_untargeted_grouping(
         _backfill_capture(request.output_dir, save_backfill_inputs) as capture,
         recorder.stage("alignment.grouping") as stage,
     ):
+        signal_processing_profile = request.resolve_processing_profile()
         groupings = {
-            batch_id: _group_batch(
-                request,
-                context,
-                recorder,
-                batch_input,
-                source.for_batch(batch_input),
-                mass_recalibration_by_sample,
-                known_istd_reference,
-                capture,
+            batch_id: cast(
+                PreparedGroupingExperiment,
+                _execute_batch(
+                    request,
+                    context,
+                    recorder,
+                    source.for_batch(batch_input),
+                    signal_processing_profile,
+                    mass_recalibration_by_sample,
+                    known_istd_reference,
+                    grouping_only=True,
+                    capture=capture,
+                ),
             )
             for batch_id, batch_input in batches
         }
@@ -544,60 +526,52 @@ def _save_pairing_inputs(
         )
 
 
-def _group_batch(
+def _execute_batch(
     request: UntargetedRequest,
     context: UntargetedExecutionContext,
     recorder: TimingRecorder,
-    batch: DiscoveryBatchInput,
-    peaks_by_sample: DiscoveryInputSource,
+    source: DiscoveryInputSource,
+    signal_processing_profile: SignalProcessingProfile,
     mass_recalibration_by_sample: dict[str, PreparedRawMassRecalibration] | None,
     known_istd_reference: KnownIstdReference | None,
+    *,
     capture: BackfillCheckpoint | None,
-) -> PreparedGroupingExperiment:
-    """Group one batch exactly as if it were the run's only input."""
-    batch_recalibration = _batch_mass_recalibration(mass_recalibration_by_sample, batch)
-    plan = prepare_untargeted_alignment_inputs(
-        discovery_batch=batch,
-        peaks_by_sample=peaks_by_sample,
+    grouping_only: bool = False,
+    project_child: ChildOutputProjection | None = None,
+    capture_grouping: Callable[[PreparedGroupingExperiment], None] | None = None,
+) -> CompletedUntargetBatchWorkflowResult | PreparedGroupingExperiment:
+    """Bind one batch's Discovery facts and verified calibration to execution."""
+    batch_recalibration = (
+        {
+            stem: mass_recalibration_by_sample[stem]
+            for stem in source
+            if stem in mass_recalibration_by_sample
+        }
+        if mass_recalibration_by_sample is not None
+        else None
+    )
+    return complete_untargeted_alignment(
+        peaks_by_sample=source,
         raw_dir=request.raw_dir,
         dll_dir=request.dll_dir,
         output_dir=request.output_dir,
         settings=request.discovery_settings,
+        alignment_config=request.alignment_config,
         sample_metadata=request.sample_metadata,
+        known_istd_reference=known_istd_reference,
         timing_recorder=recorder,
-        signal_processing_profile=request.resolve_processing_profile(),
+        signal_processing_profile=signal_processing_profile,
         execution=request.execution.profile,
         should_cancel=context.should_cancel,
-        verified_acquisition_sources=(
-            {
-                sample: prepared.acquisition
-                for sample, prepared in batch_recalibration.items()
-            }
-            if batch_recalibration
-            else None
-        ),
-    )
-    if capture is not None:
-        capture.record_samples(plan.context.samples)
-    return cast(
-        PreparedGroupingExperiment,
-        execute_prepared_alignment(
-            plan,
-            output_dir=request.output_dir,
-            alignment_config=request.alignment_config,
-            known_istd_reference=known_istd_reference,
-            timing_recorder=recorder,
-            execution=request.execution.profile,
-            max_partition_jobs=request.execution.max_partition_jobs,
-            should_cancel=context.should_cancel,
-            grouping_only=True,
-            capture_backfill=capture.append if capture is not None else None,
-            mass_recalibration_by_sample=(
-                batch_recalibration
-                if request.discovery_settings.mass_recalibration
-                is not MassRecalibration.NONE
-                else None
-            ),
+        progress_callback=None if grouping_only else context.progress_callback,
+        max_partition_jobs=request.execution.max_partition_jobs,
+        mass_recalibration_by_sample=batch_recalibration,
+        grouping_only=grouping_only,
+        project_child=project_child,
+        capture_grouping=capture_grouping,
+        capture_backfill=capture.append if capture is not None else None,
+        record_grouping_samples=(
+            capture.record_samples if grouping_only and capture is not None else None
         ),
     )
 

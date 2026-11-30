@@ -10,7 +10,6 @@ if TYPE_CHECKING:
 from collections.abc import Callable, Mapping
 from contextlib import ExitStack
 from pathlib import Path
-from typing import cast
 
 from xic_extractor.acquisition.raw_paths import existing_raw_paths
 from xic_extractor.alignment.config import AlignmentConfig
@@ -159,7 +158,6 @@ def prepare_untargeted_alignment_inputs(
 
 def complete_untargeted_alignment(
     *,
-    discovery_batch: DiscoveryBatchInput,
     peaks_by_sample: DiscoveryInputSource,
     raw_dir: Path,
     dll_dir: Path,
@@ -176,19 +174,18 @@ def complete_untargeted_alignment(
     max_partition_jobs: int = 100_000,
     mass_recalibration_by_sample: Mapping[str, PreparedRawMassRecalibration]
     | None = None,
-    project_child: ChildOutputProjection,
+    grouping_only: bool = False,
+    project_child: ChildOutputProjection | None = None,
     capture_grouping: Callable[[PreparedGroupingExperiment], None] | None = None,
     capture_backfill: Callable[[FrozenBackfillPartition], None] | None = None,
-) -> CompletedUntargetBatchWorkflowResult:
-    """Execute and compose one owner-closed CID-NL batch exactly once.
-
-    Each composed child is kept only as its ``project_child`` projection.
-    """
+    record_grouping_samples: Callable[[tuple[SampleMetadata, ...]], None] | None = None,
+) -> CompletedUntargetBatchWorkflowResult | PreparedGroupingExperiment:
+    """Prepare one batch, then stop at grouping or bind a publishable result."""
 
     if progress_callback:
         progress_callback({"stage": "alignment_inputs"})
     plan = prepare_untargeted_alignment_inputs(
-        discovery_batch=discovery_batch,
+        discovery_batch=peaks_by_sample.batch,
         peaks_by_sample=peaks_by_sample,
         raw_dir=raw_dir,
         dll_dir=dll_dir,
@@ -208,25 +205,27 @@ def complete_untargeted_alignment(
             else None
         ),
     )
+    if record_grouping_samples is not None:
+        record_grouping_samples(plan.context.samples)
     with ExitStack() as pending:
-        completed = cast(
-            CompletedUntargetBatchWorkflowResult,
-            execute_prepared_alignment(
-                plan,
-                output_dir=output_dir,
-                alignment_config=alignment_config,
-                known_istd_reference=known_istd_reference,
-                timing_recorder=timing_recorder,
-                execution=execution,
-                should_cancel=should_cancel,
-                progress_callback=progress_callback,
-                max_partition_jobs=max_partition_jobs,
-                mass_recalibration_by_sample=mass_recalibration_by_sample,
-                project_child=project_child,
-                capture_grouping=capture_grouping,
-                capture_backfill=capture_backfill,
-            ),
+        completed = execute_prepared_alignment(
+            plan,
+            output_dir=output_dir,
+            alignment_config=alignment_config,
+            known_istd_reference=known_istd_reference,
+            timing_recorder=timing_recorder,
+            execution=execution,
+            should_cancel=should_cancel,
+            progress_callback=progress_callback,
+            max_partition_jobs=max_partition_jobs,
+            mass_recalibration_by_sample=mass_recalibration_by_sample,
+            grouping_only=grouping_only,
+            project_child=project_child,
+            capture_grouping=capture_grouping,
+            capture_backfill=capture_backfill,
         )
+        if isinstance(completed, PreparedGroupingExperiment):
+            return completed
         pending.callback(completed.close)
 
         completed = completed.bind_publication_inputs(

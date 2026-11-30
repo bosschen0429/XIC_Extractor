@@ -8,8 +8,10 @@ apex RTs are the Gaussian centres and areas scale with the intensity factor.
 
 from __future__ import annotations
 
+import gzip
 import json
 import math
+from collections import defaultdict
 from dataclasses import replace
 from pathlib import Path
 
@@ -812,7 +814,27 @@ def test_single_batch_publication_binds_matrix_and_archive_to_review(
     assert detail["groups"] == []
 
 
-def test_paired_batch_publication_binds_matrix_review_and_sqlite(tmp_path, monkeypatch):
+@pytest.fixture
+def indexed_event_samples(monkeypatch):
+    from xic_extractor.discovery import input_source
+
+    samples = []
+    read_events = input_source.read_events
+
+    def observe_events(db, where="", parameters=()):
+        """Count the index scan, not later loads of selected peak events."""
+        for row in read_events(db, where, parameters):
+            if where.startswith("WHERE neutral_loss_tag="):
+                samples.append(row[2].sample_stem)
+            yield row
+
+    monkeypatch.setattr(input_source, "read_events", observe_events)
+    return samples
+
+
+def test_paired_batch_publication_binds_matrix_review_and_sqlite(
+    tmp_path, monkeypatch, indexed_event_samples
+):
     """The real publisher consumes calibrated pairing without splitting values."""
     from xic_extractor.alignment.batch_correspondence import (
         BatchIstd,
@@ -820,19 +842,6 @@ def test_paired_batch_publication_binds_matrix_review_and_sqlite(tmp_path, monke
     )
     from xic_extractor.alignment_explanation.reader import read_review_evidence
     from xic_extractor.diagnostics.duplicate_quantification import read_published_cells
-    from xic_extractor.discovery import input_source
-
-    indexed_events = []
-    read_events = input_source.read_events
-
-    def observe_events(db, where="", parameters=()):
-        """Count the index scan, not later loads of selected peak events."""
-        for row in read_events(db, where, parameters):
-            if where.startswith("WHERE neutral_loss_tag="):
-                indexed_events.append(row[2].sample_stem)
-            yield row
-
-    monkeypatch.setattr(input_source, "read_events", observe_events)
 
     stems = ("Old1", "Old2", "New1", "New2", "New3")
     paths = raw_paths(tmp_path, stems)
@@ -874,7 +883,7 @@ def test_paired_batch_publication_binds_matrix_review_and_sqlite(tmp_path, monke
         peaks=peaks,
         sample_metadata=metadata,
     )
-    assert sorted(indexed_events) == sorted(stems)
+    assert sorted(indexed_event_samples) == sorted(stems)
     (matrix,) = read_tsv(output / "alignment_matrix.tsv")
     (feature,) = published_matrix(output)
     areas = [float(matrix[stem]) for stem in stems]
@@ -896,3 +905,156 @@ def test_paired_batch_publication_binds_matrix_review_and_sqlite(tmp_path, monke
         stem: published_cells(output)[feature, stem]["source_candidate_id"]
         for stem in stems
     } == {stem: peaks[stem][0].peak_id for stem in stems}
+
+
+def test_grouping_only_matches_formal_initial_batch_results(
+    tmp_path, monkeypatch, indexed_event_samples
+):
+    """Use the same SQLite and RAW inputs, including both calibration sources."""
+    from tests.cid_nl_runtime_fixtures import install_runtime_raws, persisted_sample
+    from tests.discovery_store_fixtures import write_discovery
+    from xic_extractor.applications.untargeted.application import (
+        GROUPING_SNAPSHOT_NAME,
+        run_untargeted_application,
+        run_untargeted_grouping,
+    )
+    from xic_extractor.applications.untargeted.request import (
+        AlignmentReplayOptions,
+        UntargetedRequest,
+    )
+    from xic_extractor.configuration.execution_profile import (
+        ExecutionProfile,
+        UntargetedExecutionPolicy,
+    )
+    from xic_extractor.configuration.mass_recalibration import (
+        MassRecalibration,
+        MassRecalibrationResult,
+    )
+    from xic_extractor.diagnostics.stage_snapshot import load_snapshot
+    from xic_extractor.untargeted_execution import execution
+    from xic_extractor.untargeted_execution.execution import FrozenBackfillPartition
+
+    stems = ("Old1", "Old2", "New1", "New2", "New3")
+    paths = raw_paths(tmp_path, stems)
+    offsets = (0.0, 0.04, 0.12, 0.16, 0.20)
+    raws = {
+        stem: _FakeRaw((7.75 + offset, 8.15 + offset))
+        for stem, offset in zip(stems, offsets, strict=True)
+    }
+    settings = replace(SETTINGS, mass_recalibration=MassRecalibration.EASY_IC_RESTORE)
+    peaks = {stem: discover(raws[stem], paths[stem], settings) for stem in stems}
+    mass_results = {
+        stem: MassRecalibrationResult(
+            "unavailable", f"{stem}: no lock masses", policy=settings.mass_recalibration
+        )
+        for stem in stems
+    }
+    discovery = write_discovery(
+        tmp_path / "discovery",
+        [
+            replace(
+                persisted_sample(paths[stem], peaks[stem]),
+                mass_recalibration_result=mass_results[stem],
+            )
+            for stem in stems
+        ],
+        neutral_loss_by_tag=settings.neutral_loss_by_tag,
+    )
+    install_runtime_raws(
+        monkeypatch,
+        sources_by_path={paths[stem]: raws[stem] for stem in stems},
+        tmp_path=tmp_path,
+    )
+    targets = tmp_path / "targets.csv"
+    targets.write_text(
+        "label,mz,expected_rt_min,cid_nl_loss_da,role,istd_pair\n"
+        "Early,500.0,7.8,116.0474,istd,\n"
+        "Late,500.0,8.2,116.0474,istd,\n",
+        encoding="utf-8",
+    )
+    formal, grouping = tmp_path / "formal", tmp_path / "grouping"
+    request = UntargetedRequest(
+        discovery=discovery,
+        raw_dir=tmp_path / "raw",
+        dll_dir=tmp_path,
+        output_dir=formal,
+        alignment_config=AlignmentConfig(),
+        discovery_settings=settings,
+        sample_metadata=tuple(
+            SampleMetadata(stem, stem, index, batch_id=stem[:-1], sample_role="sample")
+            for index, stem in enumerate(stems, start=1)
+        ),
+        targets_csv=targets,
+        execution=UntargetedExecutionPolicy(
+            profile=ExecutionProfile(alignment_workers=1, backend="thread")
+        ),
+        replay=AlignmentReplayOptions(grouping=True, backfill=True),
+    )
+    run_untargeted_application(request)
+    assert sorted(indexed_event_samples) == sorted(stems * 2)
+    indexed_event_samples.clear()
+
+    def forbid_backfill(*args, **kwargs):
+        pytest.fail("Grouping-only must not execute any Backfill partitions")
+
+    monkeypatch.setattr(execution, "_run_backfill_partition", forbid_backfill)
+    run_untargeted_grouping(
+        replace(request, output_dir=grouping, replay=AlignmentReplayOptions()),
+        save_snapshot=True,
+        save_backfill_inputs=True,
+    )
+    assert sorted(indexed_event_samples) == sorted(stems * 2)
+    assert (formal / "alignment_matrix.tsv").is_file()
+    assert not (grouping / "alignment_matrix.tsv").exists()
+    assert gzip.decompress((formal / GROUPING_SNAPSHOT_NAME).read_bytes()) == (
+        gzip.decompress((grouping / GROUPING_SNAPSHOT_NAME).read_bytes())
+    )
+
+    def frozen_initial_membership(out):
+        roster_path = out / "backfill-inputs" / "samples.pickle.gz"
+        partition_count, roster = load_snapshot(roster_path)
+        assert {batch: set(samples) for batch, samples in roster.items()} == {
+            "Old": set(stems[:2]),
+            "New": set(stems[2:]),
+        }
+        groups = set()
+        for index in range(partition_count):
+            capture = load_snapshot(
+                roster_path.with_name(f"{index}.pickle.gz"), FrozenBackfillPartition
+            )
+            batch_ids = {job.sample.batch_id for job in capture.batch.jobs}
+            assert len(batch_ids) == 1
+            (batch_id,) = batch_ids
+            assert {job.sample.raw_stem for job in capture.batch.jobs} == set(
+                roster[batch_id]
+            )
+            for job in capture.batch.jobs:
+                assert (
+                    job.prepared_mass_recalibration.result
+                    == mass_results[job.sample.raw_stem]
+                )
+            groups.update(
+                (group.group_hypothesis_id, owner.owner_id, owner.sample_stem)
+                for workset in capture.grouping.worksets
+                for group in workset.grouping_scope.groups
+                for owner in group.owners
+            )
+        return groups
+
+    membership = read_tsv(grouping / "members.tsv")
+    assert (
+        {(row["group_id"], row["owner_id"], row["sample_stem"]) for row in membership}
+        == frozen_initial_membership(formal)
+        == frozen_initial_membership(grouping)
+    )
+    samples_by_group = defaultdict(set)
+    for row in membership:
+        samples_by_group[row["group_id"]].add(row["sample_stem"])
+    assert sorted(sorted(samples) for samples in samples_by_group.values()) == (
+        [sorted(stems[2:])] * 2 + [sorted(stems[:2])] * 2
+    )
+    anchors = read_tsv(grouping / "rt_anchors.tsv")
+    assert anchors == read_tsv(formal / "alignment_rt_anchors.tsv")
+    assert [
+        float(row["reference_rt_min"]) for row in anchors if row["kind"] == "istd"
+    ] == (pytest.approx([7.91, 8.31, 7.77, 8.17], abs=0.003))

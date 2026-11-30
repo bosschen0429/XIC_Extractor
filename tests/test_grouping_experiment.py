@@ -32,6 +32,7 @@ from xic_extractor.diagnostics.stage_snapshot import (
     write_grouping_inputs,
 )
 from xic_extractor.injection_timeline import InjectionSequence
+from xic_extractor.untargeted_execution import alignment as alignment_execution
 from xic_extractor.untargeted_execution.alignment import execute_prepared_alignment
 
 
@@ -193,7 +194,7 @@ def test_application_outputs_formal_groups_with_an_optional_snapshot(
     monkeypatch.setattr(workers, "_execute_backfill_batch", forbidden)
     plan, _ = _plan(tmp_path, monkeypatch, scenario="cross_subject_recovery")
     monkeypatch.setattr(
-        application,
+        alignment_execution,
         "prepare_untargeted_alignment_inputs",
         lambda **kwargs: plan,
     )
@@ -637,7 +638,9 @@ def test_grouping_anchor_table_lists_istd_knots_without_any_workset(
 
     plan, _ = _plan(tmp_path, monkeypatch, scenario="cross_subject_recovery")
     monkeypatch.setattr(
-        application, "prepare_untargeted_alignment_inputs", lambda **kwargs: plan
+        alignment_execution,
+        "prepare_untargeted_alignment_inputs",
+        lambda **kwargs: plan,
     )
     calibration = build_batch_rt_calibration(
         {},
@@ -664,7 +667,7 @@ def test_grouping_anchor_table_lists_istd_knots_without_any_workset(
         )
 
     monkeypatch.setattr(
-        application, "execute_prepared_alignment", grouping_without_worksets
+        alignment_execution, "execute_prepared_alignment", grouping_without_worksets
     )
 
     output = application.run_untargeted_grouping(
