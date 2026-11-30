@@ -62,9 +62,20 @@ class _OwnerUnpickler(pickle.Unpickler):
 def owner_pickle_dumps(
     value: object,
     shared_objects: tuple[object, ...],
+    *,
+    pickled_types: set[type] | None = None,
 ) -> bytes:
+    """``pickled_types`` collects the class of every instance written."""
     stream = io.BytesIO()
-    _OwnerPickler(stream, shared_objects).dump(value)
+    pickler = _OwnerPickler(stream, shared_objects)
+    if pickled_types is not None:
+
+        def record(instance: object) -> Any:
+            pickled_types.add(type(instance))
+            return NotImplemented
+
+        pickler.reducer_override = record  # type: ignore[method-assign]
+    pickler.dump(value)
     return stream.getvalue()
 
 
