@@ -165,8 +165,8 @@ existing unique-channel matrix offline. One batch.
   have identical identity evidence in grouping, leaving only RT, shape and
   region. Three RT-only objectives (group model, evidence
   acceptance, RT likelihood with a CRP prior and double-peak observations)
-  each split 348.21 Y or merged isomer controls; MS2 fragment evidence was
-  not adopted (#1170).
+  each split 348.21 Y or merged isomer controls; MS2 fragment evidence is
+  #1170, closed as not planned.
 - **Reopen:** for a change to the population-gap exemption or boundary RT
   weighting, or a new column or method.
 
@@ -222,7 +222,6 @@ HESI, Split NSI) with good specificity but known tailing and double peaks.
   SQLite 9.39 GB.
 - **Not established:** seven-label acceptance; `[13C,15N2]-8-oxo-Guo` is
   outside the `dna_dr`/NL116 method.
-- **Reopen:** when the worker backend or partition scheduling changes.
 
 ### Partition sizing from 8RAW does not transfer to full85
 
@@ -230,7 +229,7 @@ HESI, Split NSI) with good specificity but known tailing and double peaks.
 
 - **Conclusion:** full85's 43,652 memberships make the candidate budget, not
   the mass bin, dominant; 8RAW stays at its 8 bins and cannot test the budget.
-  At the 2048 budget 85RAW worksets pack into 17 partitions; 3072 and 4096 give
+  At the 2048 budget (#1306) 85RAW worksets pack into 17 partitions; 3072 and 4096 give
   14 and 11, predicted to reach 18 and 22 GB of grouping tree memory. See
   [where the RAW phases spend time](#where-the-raw-phases-spend-time).
 - **Reopen:** a budget change needs a full85 run with peak RSS and output
@@ -286,7 +285,7 @@ measurements.
 - **Reopen:** when drift fitting, pair scoring or the comparison population
   changes.
 
-### Grouping-only output avoids round-trip work
+### Grouping snapshot stays curve-free JSON
 
 `diagnostic_only` (#1165, 2026-11-17; #1246, 2026-11-22). Single observations;
 not a timing acceptance claim.
