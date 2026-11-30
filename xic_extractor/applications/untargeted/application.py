@@ -2,25 +2,29 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import ExitStack, nullcontext
 from dataclasses import replace
-from datetime import datetime
 from functools import cache
 from pathlib import Path
 from typing import cast
 
 from xic_extractor.alignment.batch_correspondence import (
+    BatchCorrespondence,
     BatchFeature,
     GroupedBatch,
     compose_calibrations,
     pair_grouped_batches,
+)
+from xic_extractor.alignment.cross_sample.peak_groups import (
+    CrossSamplePeakGroupHypothesis,
 )
 from xic_extractor.alignment.drift_evidence import KnownIstdReference
 from xic_extractor.alignment.grouping_experiment import (
     GroupingInputs,
     combine_grouping_inputs,
 )
+from xic_extractor.alignment.sample_rt_calibration import BatchRtCalibration
 from xic_extractor.applications.untargeted.istd_reference import (
     known_istd_reference_from_discovery,
     read_known_istd_reference,
@@ -78,6 +82,7 @@ from xic_extractor.untargeted_execution.batch_split import (
     latest_acquisition_reader,
     split_discovery_batch,
 )
+from xic_extractor.untargeted_execution.execution import execute_untargeted_plan
 from xic_extractor.untargeted_execution.execution_result import (
     CompletedUntargetBatchWorkflowResult,
 )
@@ -130,13 +135,7 @@ def run_untargeted_application(
         metrics={
             "raw_workers": request.execution.profile.alignment_workers,
             "raw_worker_backend": request.execution.profile.backend,
-            "raw_xic_batch_size": 1,
-            "owner_backfill_xic_backend": "raw",
-            "owner_backfill_window_strategy": "exact",
-            "owner_backfill_superwindow_span_factor": 2,
             "output_level": request.publication.output_level,
-            "backfill_scope": "full-audit",
-            "require_discovery_owner_closure": True,
         },
     )
     batch = _admitted_batch(request.discovery, recorder)
@@ -146,9 +145,7 @@ def run_untargeted_application(
         run_metadata_json=request.output_dir / "alignment_run_metadata.json",
     )
     _reject_alignment_output_collisions(output_dir=request.output_dir, outputs=outputs)
-    batches = split_discovery_batch(batch, request.sample_metadata)
-    if request.replay.pairing and any(not batch_id for batch_id, _ in batches):
-        raise ValueError("Saving pairing inputs requires a batch_id in sample metadata")
+    batches = _split_batches(request, batch)
     if request.replay.backfill and not request.alignment_config.backfill_enabled:
         raise ValueError("Saving Backfill inputs requires Backfill to be enabled")
     if context.progress_callback:
@@ -233,34 +230,21 @@ def run_untargeted_application(
                 recorder=recorder,
             )
         if len(batches) > 1 or request.replay.pairing:
-            grouped_batches = []
-            for batch_id, batch_input in batches:
-                completed = completed_by_batch[batch_id]
-                frame = completed.sample_rt_frame
-                grouped_batches.append(
-                    GroupedBatch.from_groups(
-                        batch_id,
-                        len(batch_input.sample_order),
+            paired = _pair_batches(
+                request,
+                batches,
+                {
+                    batch_id: (
                         completed.initial_groups,
-                        frame.calibration_for_snapshot if frame is not None else None,
+                        completed.sample_rt_frame.calibration_for_snapshot
+                        if completed.sample_rt_frame is not None
+                        else None,
                     )
-                )
-            latest = cache(
-                latest_acquisition_reader(
-                    dict(batches), raw_dir=request.raw_dir, dll_dir=request.dll_dir
-                )
+                    for batch_id, completed in completed_by_batch.items()
+                },
             )
-            ppm = request.discovery_settings.precursor_mz_tolerance_ppm
-            if len(batches) > 1:
-                correspondence, features = pair_grouped_batches(
-                    grouped_batches,
-                    latest_acquisition=latest,
-                    precursor_tolerance_ppm=ppm,
-                )
-            if request.replay.pairing:
-                _save_pairing_inputs(
-                    request.output_dir / "pairing-inputs", grouped_batches, latest, ppm
-                )
+            if paired is not None:
+                correspondence, features = paired
         if context.progress_callback:
             context.progress_callback({"stage": "publish_matrix"})
     except BaseException:
@@ -357,12 +341,8 @@ def _resolve_known_istd_reference(
 def run_untargeted_grouping(
     request: UntargetedRequest,
     context: UntargetedExecutionContext | None = None,
-    *,
-    save_snapshot: bool = False,
-    save_backfill_inputs: bool = False,
-    save_pairing_inputs: bool = False,
 ) -> Path:
-    """Write the formal initial groups; optionally retain compact replay inputs.
+    """Write the formal initial groups and the replay inputs the request retains.
 
     Same inputs, ISTD reference, initial assessment, calibration and grouping
     as a full run; stops before Backfill and publication.
@@ -374,18 +354,16 @@ def run_untargeted_grouping(
     snapshot = request.output_dir / GROUPING_SNAPSHOT_NAME
     if (
         (request.output_dir / "groups.tsv").exists()
-        or (save_snapshot and snapshot.exists())
-        or (save_pairing_inputs and directory.exists())
+        or (request.replay.grouping and snapshot.exists())
+        or (request.replay.pairing and directory.exists())
     ):
         raise ValueError(f"grouping output already exists: {request.output_dir}")
-    batches = split_discovery_batch(batch, request.sample_metadata)
-    if save_pairing_inputs and any(not batch_id for batch_id, _ in batches):
-        raise ValueError("Saving pairing inputs requires a batch_id in sample metadata")
+    batches = _split_batches(request, batch)
     mass_recalibration_by_sample = _prepare_mass_recalibration(request, batch)
     source = _read_candidate_source(batch, recorder)
     known_istd_reference = _resolve_known_istd_reference(request, source, recorder)
     with (
-        _backfill_capture(request.output_dir, save_backfill_inputs) as capture,
+        _backfill_capture(request.output_dir, request.replay.backfill) as capture,
         recorder.stage("alignment.grouping") as stage,
     ):
         signal_processing_profile = request.resolve_processing_profile()
@@ -413,28 +391,19 @@ def run_untargeted_grouping(
             len(item.groups) for item in groupings.values()
         )
     provenance = _grouping_provenance(batch.path, tuple(groupings.values()))
-    pairing_batches = (
-        tuple(
-            GroupedBatch.from_groups(
-                batch_id,
-                len(batch_input.sample_order),
-                groupings[batch_id].groups,
-                groupings[batch_id].rt_calibration,
-            )
-            for batch_id, batch_input in batches
+    paired = (
+        _pair_batches(
+            request,
+            batches,
+            {
+                batch_id: (item.groups, item.rt_calibration)
+                for batch_id, item in groupings.items()
+            },
         )
-        if save_pairing_inputs or len(groupings) > 1
-        else ()
+        if len(batches) > 1 or request.replay.pairing
+        else None
     )
-    latest = cache(
-        latest_acquisition_reader(
-            dict(batches), raw_dir=request.raw_dir, dll_dir=request.dll_dir
-        )
-    )
-    ppm = request.discovery_settings.precursor_mz_tolerance_ppm
-    if save_pairing_inputs:
-        _save_pairing_inputs(directory, pairing_batches, latest, ppm)
-    if len(groupings) == 1:
+    if paired is None:
         (grouping,) = groupings.values()
         inputs, groups, calibration = (
             grouping.inputs,
@@ -443,11 +412,7 @@ def run_untargeted_grouping(
         )
         correspondence_summary = None
     else:
-        correspondence, features = pair_grouped_batches(
-            pairing_batches,
-            latest_acquisition=latest,
-            precursor_tolerance_ppm=ppm,
-        )
+        correspondence, features = paired
         inputs = combine_grouping_inputs([item.inputs for item in groupings.values()])
         groups = tuple(group for item in groupings.values() for group in item.groups)
         calibration = compose_calibrations(
@@ -466,7 +431,7 @@ def run_untargeted_grouping(
             request.output_dir / "summary.json", {**summary, "source": provenance}
         )
         write_rt_anchor_table(request.output_dir / "rt_anchors.tsv", calibration)
-    if save_snapshot:
+    if request.replay.grouping:
         _write_grouping_snapshot(
             snapshot, inputs, provenance=provenance, recorder=recorder
         )
@@ -502,20 +467,51 @@ def _write_grouping_snapshot(
         write_grouping_inputs(path, inputs, provenance=provenance)
 
 
-def _save_pairing_inputs(
-    directory: Path,
-    batches: Sequence[GroupedBatch],
-    latest: Callable[[str], datetime],
-    ppm: float,
-) -> None:
-    directory.mkdir(parents=True, exist_ok=False)
-    for index, batch in enumerate(batches, start=1):
-        save_pairing_input(
-            directory / f"batch-{index}.pickle.gz",
-            batch,
-            latest_acquisition=latest(batch.batch_id),
-            precursor_tolerance_ppm=ppm,
+def _split_batches(
+    request: UntargetedRequest, batch: DiscoveryBatchInput
+) -> tuple[tuple[str, DiscoveryBatchInput], ...]:
+    batches = split_discovery_batch(batch, request.sample_metadata)
+    if request.replay.pairing and any(not batch_id for batch_id, _ in batches):
+        raise ValueError("Saving pairing inputs requires a batch_id in sample metadata")
+    return batches
+
+
+def _pair_batches(
+    request: UntargetedRequest,
+    batches: Sequence[tuple[str, DiscoveryBatchInput]],
+    grouped: Mapping[
+        str,
+        tuple[Iterable[CrossSamplePeakGroupHypothesis], BatchRtCalibration | None],
+    ],
+) -> tuple[BatchCorrespondence, tuple[BatchFeature, ...]] | None:
+    """Retain requested pairing inputs; match the batches when there are several."""
+    grouped_batches = tuple(
+        GroupedBatch.from_groups(
+            batch_id, len(batch_input.sample_order), *grouped[batch_id]
         )
+        for batch_id, batch_input in batches
+    )
+    latest = cache(
+        latest_acquisition_reader(
+            dict(batches), raw_dir=request.raw_dir, dll_dir=request.dll_dir
+        )
+    )
+    ppm = request.discovery_settings.precursor_mz_tolerance_ppm
+    if request.replay.pairing:
+        directory = request.output_dir / "pairing-inputs"
+        directory.mkdir(parents=True, exist_ok=False)
+        for index, grouped_batch in enumerate(grouped_batches, start=1):
+            save_pairing_input(
+                directory / f"batch-{index}.pickle.gz",
+                grouped_batch,
+                latest_acquisition=latest(grouped_batch.batch_id),
+                precursor_tolerance_ppm=ppm,
+            )
+    if len(batches) == 1:
+        return None
+    return pair_grouped_batches(
+        grouped_batches, latest_acquisition=latest, precursor_tolerance_ppm=ppm
+    )
 
 
 def _execute_batch(
@@ -568,22 +564,31 @@ def _execute_batch(
     )
     if capture is not None:
         capture.record_samples(plan.context.samples)
-    completed = alignment_execution.execute_prepared_alignment(
-        plan,
-        output_dir=request.output_dir,
-        alignment_config=request.alignment_config,
-        known_istd_reference=known_istd_reference,
-        timing_recorder=recorder,
-        execution=request.execution.profile,
-        should_cancel=context.should_cancel,
-        progress_callback=progress,
-        max_partition_jobs=request.execution.max_partition_jobs,
-        mass_recalibration_by_sample=batch_recalibration,
-        grouping_only=grouping_only,
-        project_child=project_child,
-        capture_grouping=capture_grouping,
-        capture_backfill=capture.append if capture is not None else None,
-    )
+
+    def runtime_progress(event: Mapping[str, object]) -> None:
+        recorder.heartbeat_event(event)
+        if progress:
+            progress(event)
+
+    with (
+        recorder.stage("alignment.untargeted_cid_nl_runtime"),
+        recorder.process_memory_scope("retained_runtime"),
+    ):
+        completed = execute_untargeted_plan(
+            plan,
+            output_dir=request.output_dir,
+            alignment_config=request.alignment_config,
+            known_istd_reference=known_istd_reference,
+            execution=request.execution.profile,
+            should_cancel=context.should_cancel,
+            progress_callback=runtime_progress,
+            max_partition_jobs=request.execution.max_partition_jobs,
+            mass_recalibration_by_sample=batch_recalibration,
+            grouping_only=grouping_only,
+            project_child=project_child,
+            capture_grouping=capture_grouping,
+            capture_backfill=capture.append if capture is not None else None,
+        )
     if isinstance(completed, PreparedGroupingExperiment):
         return completed
 

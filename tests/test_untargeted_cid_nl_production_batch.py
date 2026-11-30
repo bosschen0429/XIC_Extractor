@@ -1123,11 +1123,7 @@ def test_grouping_only_matches_formal_initial_batch_results(
         pytest.fail("Grouping-only must not execute any Backfill partitions")
 
     monkeypatch.setattr(execution, "_run_backfill_partition", forbid_backfill)
-    run_untargeted_grouping(
-        replace(request, output_dir=grouping, replay=AlignmentReplayOptions()),
-        save_snapshot=True,
-        save_backfill_inputs=True,
-    )
+    run_untargeted_grouping(replace(request, output_dir=grouping))
     assert list(map(sorted, indexed_event_scans)) == [sorted(stems * 2)]
     assert sorted(partition_memberships) == [4, 6]
     assert (formal / "alignment_matrix.tsv").is_file()

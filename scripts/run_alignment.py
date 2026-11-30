@@ -209,13 +209,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         context = UntargetedExecutionContext(timing_recorder=timing_recorder)
         if args.stop_after == "grouping":
-            grouping_output = run_untargeted_grouping(
-                request,
-                context,
-                save_snapshot=args.save_grouping_inputs,
-                save_backfill_inputs=args.save_backfill_inputs,
-                save_pairing_inputs=args.save_pairing_inputs,
-            )
+            grouping_output = run_untargeted_grouping(request, context)
         else:
             outputs = run_untargeted_application(request, context)
     except (
@@ -620,10 +614,7 @@ def _resolve_preset(args: argparse.Namespace) -> tuple[Preset, BoundCidNlRecipe]
             "--preset dna_dr with a CID-NL Discovery output"
         )
     preset = load_preset(args.preset)
-    recipe_overrides: dict[str, object] = {}
-    recipe = bind_cid_nl_recipe(
-        preset, "align_only", recipe_overrides=recipe_overrides or None
-    )
+    recipe = bind_cid_nl_recipe(preset, "align_only")
     if args.blank_library is not None:
         blank_library = args.blank_library.resolve()
         if not blank_library.is_file():

@@ -1,18 +1,11 @@
-"""Alignment execution adapter for pure single-provider Untargeted CID-NL."""
+"""Discovery-backed input preparation for Untargeted CID-NL Alignment."""
 
 from __future__ import annotations
-
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    from xic_extractor.raw_mass_recalibration import PreparedRawMassRecalibration
 
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
 from xic_extractor.acquisition.raw_paths import existing_raw_paths
-from xic_extractor.alignment.config import AlignmentConfig
-from xic_extractor.alignment.drift_evidence import KnownIstdReference
 from xic_extractor.analysis_set import injection_sequence_for_entries
 from xic_extractor.configuration.execution_profile import ExecutionProfile
 from xic_extractor.configuration.signal_processing_profile import (
@@ -27,26 +20,10 @@ from xic_extractor.discovery.store import DiscoveryBatchInput
 from xic_extractor.execution.timing import TimingRecorder
 from xic_extractor.processing_identity import AcquisitionSourceExpectation
 from xic_extractor.sample_metadata import SampleMetadata
-from xic_extractor.untargeted_execution.execution import (
-    FrozenBackfillPartition,
-    execute_untargeted_plan,
-)
-from xic_extractor.untargeted_execution.execution_result import (
-    CompletedUntargetBatchWorkflowResult,
-)
-from xic_extractor.untargeted_execution.grouping_experiment import (
-    PreparedGroupingExperiment,
-)
 from xic_extractor.untargeted_execution.input_planning import (
     UntargetedInputPlan,
     prepare_indexed_untargeted_plan,
 )
-from xic_extractor.untargeted_execution.partition_composition import (
-    ChildOutputProjection,
-)
-
-_SAMPLE_IDENTITY_NAMESPACE = "alignment-untargeted-cid-nl"
-_RUNTIME_ARTIFACT_NAMESPACE = "untargeted-cid-nl-alignment"
 
 
 def prepare_untargeted_alignment_inputs(
@@ -153,52 +130,3 @@ def prepare_untargeted_alignment_inputs(
             },
             injections=injections,
         )
-
-
-def execute_prepared_alignment(
-    plan: UntargetedInputPlan,
-    *,
-    output_dir: Path,
-    alignment_config: AlignmentConfig,
-    known_istd_reference: KnownIstdReference | None = None,
-    timing_recorder: TimingRecorder | None = None,
-    execution: ExecutionProfile,
-    should_cancel: Callable[[], bool] | None = None,
-    progress_callback: Callable[[Mapping[str, object]], None] | None = None,
-    max_partition_jobs: int = 100_000,
-    grouping_only: bool = False,
-    capture_grouping: Callable[[PreparedGroupingExperiment], None] | None = None,
-    capture_backfill: Callable[[FrozenBackfillPartition], None] | None = None,
-    project_child: ChildOutputProjection | None = None,
-    mass_recalibration_by_sample: Mapping[str, PreparedRawMassRecalibration]
-    | None = None,
-) -> CompletedUntargetBatchWorkflowResult | PreparedGroupingExperiment:
-    """One instrumented scheduler for complete Alignment and frozen grouping."""
-    recorder = timing_recorder or TimingRecorder.disabled("alignment")
-    output_dir.mkdir(parents=True, exist_ok=True)
-
-    def runtime_progress(event: Mapping[str, object]) -> None:
-        recorder.heartbeat_event(event)
-        if progress_callback:
-            progress_callback(event)
-
-    with (
-        recorder.stage("alignment.untargeted_cid_nl_runtime"),
-        recorder.process_memory_scope("retained_runtime"),
-    ):
-        completed = execute_untargeted_plan(
-            plan,
-            output_dir=output_dir,
-            progress_callback=runtime_progress,
-            alignment_config=alignment_config,
-            known_istd_reference=known_istd_reference,
-            execution=execution,
-            should_cancel=should_cancel,
-            max_partition_jobs=max_partition_jobs,
-            grouping_only=grouping_only,
-            capture_grouping=capture_grouping,
-            capture_backfill=capture_backfill,
-            project_child=project_child,
-            mass_recalibration_by_sample=mass_recalibration_by_sample,
-        )
-    return completed

@@ -641,7 +641,7 @@ def test_grouping_count_is_not_a_full_cohort_launch(tmp_path, monkeypatch):
     monkeypatch.setattr(run_alignment.sys, "executable", str(tmp_path / "other-python"))
     reached = []
 
-    def group(request, context, **_capture):
+    def group(request, context):
         reached.append(request.discovery.path)
         return tmp_path
 
