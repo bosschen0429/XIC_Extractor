@@ -179,10 +179,13 @@ def test_targeted_http_loads_saved_values_and_diagnostic_pair_without_writes(
     with workbench_client(review_workspace()) as request:
         _, page, _ = request("/api/open", {"source": str(workbook)})
         item = next(item for item in page["items"] if item["title"] == "Analyte")
+        _, detail, _ = request(
+            "/api/detail", {"page_id": page["page_id"], "item_id": item["id"]}
+        )
         status, job, _ = request(
             "/api/curves",
             {
-                "item_id": item["id"],
+                "view_id": detail["view_id"],
                 "sample_ids": ["Sample A", "Sample B"],
                 "raw_dir": str(raw_dir),
                 "dll_dir": str(tmp_path),
@@ -313,10 +316,13 @@ def test_nd_support_uses_saved_istd_rt_through_http(tmp_path, monkeypatch):
     with workbench_client(review_workspace()) as request:
         _, page, _ = request("/api/open", {"source": str(workbook)})
         item = next(item for item in page["items"] if item["title"] == "Analyte")
+        _, detail, _ = request(
+            "/api/detail", {"page_id": page["page_id"], "item_id": item["id"]}
+        )
         _, job, _ = request(
             "/api/curves",
             {
-                "item_id": item["id"],
+                "view_id": detail["view_id"],
                 "sample_ids": ["S1", "S2"],
                 "raw_dir": str(raw_dir),
                 "dll_dir": str(tmp_path),
@@ -383,10 +389,13 @@ def test_targeted_curve_failure_does_not_publish_or_modify_results(
     with workbench_client(review_workspace()) as request:
         _, page, _ = request("/api/open", {"source": str(workbook)})
         item = next(item for item in page["items"] if item["title"] == "Analyte")
+        _, detail, _ = request(
+            "/api/detail", {"page_id": page["page_id"], "item_id": item["id"]}
+        )
         status, job, _ = request(
             "/api/curves",
             {
-                "item_id": item["id"],
+                "view_id": detail["view_id"],
                 "sample_ids": ["Sample A"],
                 "raw_dir": str(tmp_path),
                 "dll_dir": str(tmp_path),
@@ -432,7 +441,10 @@ def test_targeted_http_review_preserves_values_scope_and_source(workbook):
         assert overview["targets"][0]["median_area"] == 123.456
         assert [item["title"] for item in page["items"]] == ["Analyte", "ISTD"]
         assert all(not item["observed_sample_ids"] for item in page["items"])
-        _, detail, _ = request("/api/detail", {"item_id": page["items"][0]["id"]})
+        _, detail, _ = request(
+            "/api/detail",
+            {"page_id": page["page_id"], "item_id": page["items"][0]["id"]},
+        )
         status, payload, _ = request(f"/api/views/{detail['view_id']}")
         assert status == 200
         records = payload["items"][0]["details"]["records"]
@@ -447,7 +459,12 @@ def test_targeted_http_review_preserves_values_scope_and_source(workbook):
         ]
         _, scoped, _ = request(
             "/api/query",
-            {"sample_id": "Sample B", "target_id": "Analyte", "attention_only": True},
+            {
+                "result_id": page["result_id"],
+                "sample_id": "Sample B",
+                "target_id": "Analyte",
+                "attention_only": True,
+            },
         )
         assert (scoped["run_total"], scoped["matched_count"]) == (2, 1)
         assert scoped["overview"] == overview
@@ -455,39 +472,67 @@ def test_targeted_http_review_preserves_values_scope_and_source(workbook):
             ("Sample B", "Sample B", "")
         ]
         assert len(scoped["all_samples"]) == 2
-        _, detail, _ = request("/api/detail", {"item_id": scoped["items"][0]["id"]})
+        _, detail, _ = request(
+            "/api/detail",
+            {"page_id": scoped["page_id"], "item_id": scoped["items"][0]["id"]},
+        )
         _, payload, _ = request(f"/api/views/{detail['view_id']}")
         details = payload["items"][0]["details"]
         assert [r["SampleName"] for r in details["records"]] == ["Sample B"]
         assert [(r["依據"], r["Counted Detection"]) for r in details["records"]] == [
             ("ISTD 位置", "TRUE")
         ]
-        _, zero, _ = request("/api/query", {"target_id": "ISTD"})
-        _, detail, _ = request("/api/detail", {"item_id": zero["items"][0]["id"]})
+        _, zero, _ = request(
+            "/api/query", {"result_id": page["result_id"], "target_id": "ISTD"}
+        )
+        _, detail, _ = request(
+            "/api/detail",
+            {"page_id": zero["page_id"], "item_id": zero["items"][0]["id"]},
+        )
         _, payload, _ = request(f"/api/views/{detail['view_id']}")
         assert [r["Area"] for r in payload["items"][0]["details"]["records"]] == [
             0,
             None,
         ]
         assert (
-            request("/api/query", {"attention_only": True, "target_id": "ISTD"})[1][
-                "matched_count"
-            ]
+            request(
+                "/api/query",
+                {
+                    "result_id": page["result_id"],
+                    "attention_only": True,
+                    "target_id": "ISTD",
+                },
+            )[1]["matched_count"]
             == 0
         )
         assert (
-            request("/api/query", {"rt_min": 9.05, "rt_max": 9.15})[1]["matched_count"]
+            request(
+                "/api/query",
+                {"result_id": page["result_id"], "rt_min": 9.05, "rt_max": 9.15},
+            )[1]["matched_count"]
             == 1
         )
         assert (
-            request("/api/query", {"limit": 1, "offset": 1})[1]["items"][0]["title"]
+            request(
+                "/api/query", {"result_id": page["result_id"], "limit": 1, "offset": 1}
+            )[1]["items"][0]["title"]
             == "ISTD"
         )
-        assert request("/api/query", {"sample_id": "absent"})[1]["matched_count"] == 0
+        assert (
+            request(
+                "/api/query", {"result_id": page["result_id"], "sample_id": "absent"}
+            )[1]["matched_count"]
+            == 0
+        )
         invalid = workbook.parent / "invalid.xlsx"
         invalid.write_text("not a workbook")
         assert request("/api/open", {"source": str(invalid)})[0] == 400
-        assert request("/api/query", {"target_id": "Analyte"})[1]["matched_count"] == 1
+        assert (
+            request(
+                "/api/query", {"result_id": page["result_id"], "target_id": "Analyte"}
+            )[1]["matched_count"]
+            == 1
+        )
         invalid.unlink()
     assert hashlib.sha256(workbook.read_bytes()).hexdigest() == before
     assert set(workbook.parent.iterdir()) == files
@@ -717,17 +762,19 @@ def test_workspace_role_query_roundtrips_and_all_restores_legacy_targets(
         initial = workspace.open(str(role_workbook))
         assert loads.call_count == 1
         assert initial["matched_count"] == 6
-        page = workspace.query({"target_role": "ISTD", "target_id": "Compound B"})
+        page = workspace.query(
+            initial["result_id"], {"target_role": "ISTD", "target_id": "Compound B"}
+        )
         assert page["target_role"] == "ISTD"
         assert page["target_names"] == ["Analyte-looking standard", "Standard B"]
         assert page["matched_count"] == 0
-        restored = workspace.query({"target_role": ""})
+        restored = workspace.query(initial["result_id"], {"target_role": ""})
         assert restored["target_role"] is None
         assert restored["target_names"] == initial["target_names"]
         assert restored["matched_count"] == 6
         assert restored["overview"] == initial["overview"]
         with pytest.raises(InspectorError, match="target_role"):
-            workspace.query({"target_role": "QC"})
+            workspace.query(initial["result_id"], {"target_role": "QC"})
         assert workspace.state()["page"] == restored
     finally:
         workspace.close()

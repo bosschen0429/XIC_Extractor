@@ -9,7 +9,6 @@ const state = {
   curveCache: new Map(),
   curveOpener: null,
   busy: false,
-  restoring: false,
   previewChange: null,
   publishedCuration: null,
   job: null,
@@ -105,48 +104,11 @@ async function replaceReview(id, view, mode, read) {
     else curveMessage(error.message, true);
   }
 }
-let serverPage = null;
-let pageRequest = Promise.resolve();
-function requestPage(path, values) {
+function requestQuery(filters) {
   setCurveJob(null);
-  const request = pageRequest.then(() => api(path, values)).then(page => {
-    serverPage = page;
-    return page;
-  });
-  pageRequest = request.catch(() => {});
-  return request;
+  return api("/api/query", { ...filters, result_id: state.page.result_id });
 }
-async function restoreQuery(page, filters) {
-  const revision = navigation.revision;
-  state.restoring = true;
-  controls();
-  try {
-    await pageRequest;
-    if (!page || state.page !== page || revision !== navigation.revision ||
-        serverPage === page) return;
-    status("正在還原結果查詢…", "working");
-    await requestPage("/api/query", {
-      ...filters, review_scope: page.review_scope, offset: page.offset, limit: page.limit,
-    });
-    if (revision === navigation.revision && state.page === page) {
-      serverPage = page;
-      status("");
-    }
-  } catch (error) {
-    if (revision === navigation.revision) status(error.message, "error");
-  } finally {
-    if (revision === navigation.revision) {
-      state.restoring = false;
-      applyPendingCuration();
-      controls();
-    }
-  }
-}
-const sameResult = (a, b) => Boolean(a && b) && a.source === b.source &&
-  (a.curation?.path || "") === (b.curation?.path || "");
-function locked() {
-  return state.busy || state.restoring;
-}
+const sameResult = (a, b) => Boolean(a && b) && a.result_id === b.result_id;
 function supportsNearestSearch() {
   return state.page?.source_kind !== "targeted_workbook" &&
     ["matrix", "unresolved"].includes(state.page?.review_scope);
@@ -167,7 +129,7 @@ function validateNearestMz() {
   return !invalid;
 }
 function syncQueryMode() {
-  const nearest = nearestSearchMode(), busy = locked();
+  const nearest = nearestSearchMode(), busy = state.busy;
   $("untargeted-search").hidden = !supportsNearestSearch();
   $("untargeted-search-mode").disabled = busy || !supportsNearestSearch();
   $("nearest-mz-field").hidden = !nearest;
@@ -185,7 +147,7 @@ const resultFolder = (page) => page?.source.replace(/[\\/][^\\/]+$/, "");
 function applyPendingCuration() {
   const published = state.publishedCuration;
   const change = state.previewChange;
-  if (locked() || (!published && !change)) return;
+  if (state.busy || (!published && !change)) return;
   const page = state.page;
   const folder = folderKey(resultFolder(page));
   state.publishedCuration = null;
@@ -226,7 +188,7 @@ function applyPendingCuration() {
   action(async () => {
     let updated;
     try {
-      updated = await requestPage("/api/query", {
+      updated = await requestQuery({
         ...(removed ? {} : state.filters), review_scope: removed ? "matrix" : page.review_scope,
         offset: 0, limit: page.limit, ...(dropping ? {without_curation_preview: true} : {}),
       });
@@ -244,7 +206,7 @@ function applyPendingCuration() {
   });
 }
 function controls() {
-  const busy = locked(), analysisBusy = Boolean(analysis?.snapshot.busy);
+  const busy = state.busy, analysisBusy = Boolean(analysis?.snapshot.busy);
   document
     .querySelectorAll("[data-idle]")
     .forEach((element) => (element.disabled = busy));
@@ -283,7 +245,7 @@ function setCurveJob(job) {
   $("job-progress").hidden = !job;
 }
 async function action(work, message) {
-  if (locked()) return;
+  if (state.busy) return;
   state.busy = true;
   controls();
   if (message) status(message, "working");
@@ -411,7 +373,8 @@ navigation.register("review", {
       const view = saved.curveView || state.curveView;
       if (view?.id) showCurveView(view);
     } else if ($("xic-dialog").open) $("xic-dialog").close();
-    restoreQuery(!saved.overview && saved.page === state.page ? saved.page : null, saved.filters);
+    applyPendingCuration();
+    controls();
   },
 });
 async function openTargetedResults(target = "", attentionOnly = false) {
@@ -698,7 +661,7 @@ function renderPage(page) {
 async function selectItem(item) {
   const revision = navigation.revision;
   setCurveJob(null);
-  const detail = await api("/api/detail", { item_id: item.id });
+  const detail = await api("/api/detail", { page_id: state.page.page_id, item_id: item.id });
   if (revision === navigation.revision) {
     restoreDetail(detail);
     if (state.page.source_kind !== "targeted_workbook" && state.samples.size)
@@ -814,7 +777,8 @@ async function openBatch() {
 }
 async function loadBatch() {
   const previous = state.page?.source;
-  const page = await requestPage("/api/open", { source: $("source").value });
+  setCurveJob(null);
+  const page = await api("/api/open", { source: $("source").value });
   $("query-form").reset();
   state.filters = {};
   state.samples = new Set();
@@ -850,7 +814,7 @@ async function query(offset, filters = state.filters, select = null) {
     selectionEmpty("正在查詢結果…", "");
   let page;
   try {
-    page = await requestPage("/api/query", { ...filters, offset, limit: 25 });
+    page = await requestQuery({ ...filters, offset, limit: 25 });
   } catch (error) {
     if (revision !== navigation.revision) return false;
     if (!$("selection-empty").hidden)
@@ -923,12 +887,12 @@ async function startCurves() {
     $("xic-dialog").showModal();
   }
   const request = {
-    item_id: state.item.id,
+    view_id: state.detail.view_id,
     sample_ids: [...state.samples],
     padding_min: Number($("padding").value),
     ...(rawSourceSet() ? {raw_dir: $("raw-dir").value, dll_dir: $("dll-dir").value} : {}),
   };
-  const key = JSON.stringify([state.detail.view_id, request]);
+  const key = JSON.stringify(request);
   const previousJob = state.job;
   setCurveJob(null);
   if (state.curveCache.has(key)) {
@@ -1000,8 +964,7 @@ async function pollJob(jobId, view) {
     $("job-progress").hidden = true;
     setCurveJob(null);
     finishCurves(job, view);
-    if (!state.restoring && serverPage !== state.page) restoreQuery(state.page, state.filters);
-    else controls();
+    controls();
   } catch (error) {
     if (state.job?.id !== jobId) return;
     curveStatus(`無法讀取工作進度：${error.message}。正在重新連線…`, "error");
@@ -1087,7 +1050,7 @@ for (const id of ["target-id", "target-sample", "target-attention"]) {
   );
 }
 $("batch-title").addEventListener("click", () => {
-  if (!state.page?.overview || !$("targeted-overview").hidden || locked()) return;
+  if (!state.page?.overview || !$("targeted-overview").hidden || state.busy) return;
   navigation.back(
     returnToOverview,
     saved => saved.review?.overview &&

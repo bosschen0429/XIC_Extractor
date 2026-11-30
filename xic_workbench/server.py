@@ -338,9 +338,9 @@ def create_server(
             elif path == "/api/open":
                 result = workspace.open(values["source"])
             elif path == "/api/query":
-                result = workspace.query(values)
+                result = workspace.query(values.pop("result_id"), values)
             elif path == "/api/detail":
-                result = workspace.detail(values["item_id"])
+                result = workspace.detail(values["page_id"], values["item_id"])
             elif path == "/api/curves":
                 self._send(202, workspace.start_curves(values))
                 return

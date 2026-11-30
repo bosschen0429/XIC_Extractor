@@ -185,13 +185,13 @@ def test_nearest_review_query_exposes_owner_ranking_and_preserves_exact(tmp_path
     before = [path.read_bytes() for path in (report, matrix)]
     workspace = review_workspace(config_dir=tmp_path / "config")
     try:
-        workspace.open(str(report))
-        exact = workspace.query({"mz_min": 123.4, "mz_max": 123.4})
+        page = workspace.open(str(report))
+        exact = workspace.query(page["result_id"], {"mz_min": 123.4, "mz_max": 123.4})
         assert [item["group_id"] for item in exact["items"]] == ["multi-witness"]
         assert "nearest_mz" not in exact
         assert "mz_distance" not in exact["items"][0]
 
-        page = workspace.query({"nearest_mz": 123.4, "limit": 25})
+        page = workspace.query(page["result_id"], {"nearest_mz": 123.4, "limit": 25})
         assert page["matched_count"] == 32
         assert page["selected_count"] == 25
         assert page["nearest_mz"] == 123.4
@@ -205,20 +205,24 @@ def test_nearest_review_query_exposes_owner_ranking_and_preserves_exact(tmp_path
         assert [item["mz_distance"] for item in page["items"][:3]] == pytest.approx(
             [0.0002, 0.0003, 0.0005]
         )
-        tail = workspace.query({"nearest_mz": 123.4, "offset": 25, "limit": 25})
+        tail = workspace.query(
+            page["result_id"], {"nearest_mz": 123.4, "offset": 25, "limit": 25}
+        )
         all_ids = [item["group_id"] for item in page["items"] + tail["items"]]
         assert all_ids == ["near-a", "near-b", "near-c"] + [
             f"far-{i:02}" for i in range(28)
         ] + ["multi-witness"]
 
         scoped = workspace.query(
-            {"nearest_mz": 123.4, "review_scope": "unresolved", "rt_min": 9}
+            page["result_id"],
+            {"nearest_mz": 123.4, "review_scope": "unresolved", "rt_min": 9},
         )
         assert [item["group_id"] for item in scoped["items"]] == ["near-c"]
         assert scoped["rt_min"] == 9
         assert workspace.state()["page"]["nearest_mz"] == 123.4
         restored_exact = workspace.query(
-            {"review_scope": "matrix", "mz_min": 123.4, "mz_max": 123.4}
+            page["result_id"],
+            {"review_scope": "matrix", "mz_min": 123.4, "mz_max": 123.4},
         )
         assert restored_exact["items"] == exact["items"]
         assert "nearest_mz" not in restored_exact
@@ -268,7 +272,7 @@ def test_review_overview_separates_matrix_priority_and_internal_evidence(tmp_pat
             "b-missing",
             "z-priority",
         ]
-        page = workspace.query({"limit": 1, "offset": 1})
+        page = workspace.query(page["result_id"], {"limit": 1, "offset": 1})
         assert page["items"][0]["group_id"] == "b-missing"
         for scope, expected in (
             ("matrix", ["a-complete", "b-missing", "z-priority"]),
@@ -279,7 +283,8 @@ def test_review_overview_separates_matrix_priority_and_internal_evidence(tmp_pat
             identifiers = []
             for offset in range(len(expected) + 1):
                 page = workspace.query(
-                    {"review_scope": scope, "offset": offset, "limit": 1}
+                    page["result_id"],
+                    {"review_scope": scope, "offset": offset, "limit": 1},
                 )
                 assert page["overview"] == overview
                 assert page["matched_count"] == len(expected)
@@ -288,21 +293,28 @@ def test_review_overview_separates_matrix_priority_and_internal_evidence(tmp_pat
                     for item in page["items"]
                 )
             assert identifiers == expected
-        page = workspace.query({"review_scope": "unresolved", "offset": 0})
+        page = workspace.query(
+            page["result_id"], {"review_scope": "unresolved", "offset": 0}
+        )
         assert page["matched_count"] == 1
         assert page["items"][0]["unresolved_count"] == 1
         assert (
-            workspace.query({"review_scope": "matrix", "mz_min": 300, "mz_max": 300})[
-                "items"
-            ][0]["group_id"]
+            workspace.query(
+                page["result_id"],
+                {"review_scope": "matrix", "mz_min": 300, "mz_max": 300},
+            )["items"][0]["group_id"]
             == "b-missing"
         )
         assert (
-            workspace.query({"review_scope": "archive"})["items"][0]["group_id"]
+            workspace.query(page["result_id"], {"review_scope": "archive"})["items"][0][
+                "group_id"
+            ]
             == "archive"
         )
         assert (
-            workspace.query({"review_scope": "candidates"})["items"][0]["candidate_id"]
+            workspace.query(page["result_id"], {"review_scope": "candidates"})["items"][
+                0
+            ]["candidate_id"]
             == "orphan"
         )
     finally:
@@ -359,8 +371,10 @@ def test_review_follows_the_latest_curation_unless_one_is_opened(tmp_path):
             overview["curation_removed_count"],
         )
 
-    def removed(workspace):
-        page = workspace.query({"review_scope": "curation_removed"})
+    def removed(workspace, opened):
+        page = workspace.query(
+            opened["result_id"], {"review_scope": "curation_removed"}
+        )
         return [(i["group_id"], i["curation_reason"]) for i in page["items"]]
 
     workspace = review_workspace(config_dir=tmp_path / "config")
@@ -370,19 +384,23 @@ def test_review_follows_the_latest_curation_unless_one_is_opened(tmp_path):
         assert page["result_artifact"]["path"] == str(newer / "analysis_matrix.tsv")
         assert counts(page) == (2, 0, 1, 1, 1)
         assert [i["group_id"] for i in page["items"]] == ["a-complete", "b-missing"]
-        assert removed(workspace) == [("z-priority", "13C 同位素")]
+        assert removed(workspace, page) == [("z-priority", "13C 同位素")]
 
         page = workspace.open(str(older))
         assert page["source"] == str(report)
         assert page["curation"]["name"] == older.name
         assert counts(page) == (2, 1, 1, 1, 1)
         assert [i["group_id"] for i in page["items"]] == ["a-complete", "z-priority"]
-        page = workspace.query({"review_scope": "matrix", "offset": 1, "limit": 1})
+        page = workspace.query(
+            page["result_id"], {"review_scope": "matrix", "offset": 1, "limit": 1}
+        )
         assert page["curation"]["name"] == older.name
         assert [i["group_id"] for i in page["items"]] == ["z-priority"]
-        assert removed(workspace) == [("b-missing", "有效值比例 1/2，低於門檻 0.75")]
-        page = workspace.query({"review_scope": "matrix"})
-        detail = workspace.detail(page["items"][1]["id"])
+        assert removed(workspace, page) == [
+            ("b-missing", "有效值比例 1/2，低於門檻 0.75")
+        ]
+        page = workspace.query(page["result_id"], {"review_scope": "matrix"})
+        detail = workspace.detail(page["page_id"], page["items"][1]["id"])
         assert detail["item"]["group_id"] == "z-priority"
         assert detail["item"]["saved_curve_sample_ids"] == ["S1"]
     finally:
@@ -441,17 +459,19 @@ def test_review_follows_the_preview_of_an_unpublished_curation(tmp_path):
     workspace = review_workspace(config_dir=tmp_path / "config")
     workspace.analysis.curation = Preview()
     try:
-        assert workspace.open(str(report))["overview"]["matrix_count"] == 3
+        page = workspace.open(str(report))
+        assert page["overview"]["matrix_count"] == 3
         assert workspace.preview_curation({"source_dir": str(report.parent)}) == {
             "kept": 1,
             "review_follows": True,
         }
-        page = workspace.query({"review_scope": "matrix"})
+        page = workspace.query(page["result_id"], {"review_scope": "matrix"})
         assert page["curation_preview"]
         assert page["overview"]["matrix_count"] == 1
         assert [i["group_id"] for i in page["items"]] == ["a-complete"]
         page = workspace.query(
-            {"review_scope": "curation_removed", "curation_cause": "isotope"}
+            page["result_id"],
+            {"review_scope": "curation_removed", "curation_cause": "isotope"},
         )
         assert [(i["group_id"], i["curation_reason"]) for i in page["items"]] == [
             ("b-missing", "13C 同位素")
@@ -463,7 +483,8 @@ def test_review_follows_the_preview_of_an_unpublished_curation(tmp_path):
         ]
         with pytest.raises(ValueError, match="沒有這個移除原因"):
             workspace.query(
-                {"review_scope": "curation_removed", "curation_cause": "multimer"}
+                page["result_id"],
+                {"review_scope": "curation_removed", "curation_cause": "multimer"},
             )
     finally:
         workspace.close()
@@ -664,22 +685,33 @@ def test_http_query_detail_and_invalid_open_preserve_source(tmp_path):
         item = page["items"][0]
         assert item["group_id"] == "G1"
         assert item["observed_sample_ids"] == ["S1"]
-        status, empty, _ = request("/api/query", {"limit": 1, "offset": 1})
+        status, empty, _ = request(
+            "/api/query", {"result_id": page["result_id"], "limit": 1, "offset": 1}
+        )
         assert status == 200
         assert (
             empty["run_total"],
             empty["matched_count"],
             empty["selected_count"],
         ) == (1, 1, 0)
-        _, unmatched, _ = request("/api/query", {"mz_min": 501})
+        _, unmatched, _ = request(
+            "/api/query", {"result_id": page["result_id"], "mz_min": 501}
+        )
         assert (unmatched["run_total"], unmatched["matched_count"]) == (1, 0)
-        assert request("/api/query", {"limit": -1})[0] == 400
+        assert (
+            request("/api/query", {"result_id": page["result_id"], "limit": -1})[0]
+            == 400
+        )
         assert (
             request("/api/open", {"source": str(tmp_path / "missing.sqlite")})[0] == 400
         )
-        _, page, _ = request("/api/query", {"mz_max": 501})
+        _, page, _ = request(
+            "/api/query", {"result_id": page["result_id"], "mz_max": 501}
+        )
         assert page["items"][0]["id"] == item["id"]
-        _, detail, _ = request("/api/detail", {"item_id": item["id"]})
+        _, detail, _ = request(
+            "/api/detail", {"page_id": page["page_id"], "item_id": item["id"]}
+        )
         _, payload, _ = request(f"/api/views/{detail['view_id']}")
         assert payload["items"][0]["samples"][0]["quantitative_value"] == 1000.0
     assert [
@@ -702,16 +734,24 @@ def test_http_open_explains_unreadable_report_in_plain_language(tmp_path):
 
 
 def test_interactive_views_keep_original_sample_snapshots(tmp_path, monkeypatch):
-    report, _ = create_review_batch(tmp_path)
+    report, _ = create_review_batch(tmp_path, keep_curves=True)
     with workbench_client(
         review_workspace(config_dir=tmp_path / "config"),
         read_user_guide=read_user_guide,
     ) as request:
-        assert request("/api/open", {"source": str(report)})[0] == 200
+        status, page, _ = request("/api/open", {"source": str(report)})
+        assert status == 200
         views = []
+        pages = []
         for sample_id, expected_value in (("S1", 100), ("S2", 200)):
-            _, page, _ = request("/api/query", {"mz_max": 250, "sample_id": sample_id})
-            _, detail, _ = request("/api/detail", {"item_id": page["items"][0]["id"]})
+            _, page, _ = request(
+                "/api/query",
+                {"result_id": page["result_id"], "mz_max": 250, "sample_id": sample_id},
+            )
+            _, detail, _ = request(
+                "/api/detail",
+                {"page_id": page["page_id"], "item_id": page["items"][0]["id"]},
+            )
             status, payload, _ = request(f"/api/views/{detail['view_id']}")
             assert status == 200
             assert payload["samples"] == [{"id": sample_id, "label": sample_id}]
@@ -720,12 +760,29 @@ def test_interactive_views_keep_original_sample_snapshots(tmp_path, monkeypatch)
                 == expected_value
             )
             views.append((detail["view_id"], payload))
+            pages.append(page)
+
+        first = pages[0]
+        row = {"page_id": first["page_id"], "item_id": first["items"][0]["id"]}
+        read = {"view_id": views[0][0], "sample_ids": ["S1"]}
+        status, job, _ = request("/api/curves", read)
+        assert status == 202 and job["status"] == "succeeded"
+        curve = request(f"/api/views/{job['view_id']}")[1]
+        assert curve["samples"] == [{"id": "S1", "label": "S1"}]
+        assert curve["items"][0]["samples"][0]["quantitative_value"] == 100
+        assert request("/api/review")[1]["page"] == first
+        _, historical, _ = request("/api/detail", row)
+        assert request(f"/api/views/{historical['view_id']}")[1] == views[0][1]
 
         other = tmp_path / "other"
         other.mkdir()
         db, _, _ = create_inspector_report(other)
         assert request("/api/open", {"source": str(db)})[0] == 200
         report.unlink()
+        assert request("/api/query", {"result_id": first["result_id"]})[0] == 400
+        assert request("/api/detail", row)[0] == 400
+        assert request("/api/curves", read)[0] == 400
+        assert request("/api/review")[1]["page"]["source"] == str(db.resolve())
 
         def unexpected_prepare(*args, **kwargs):
             raise AssertionError("View reads must not reopen the source")
@@ -776,7 +833,10 @@ def test_view_endpoint_guards_unknown_ids_and_serves_only_packaged_assets(tmp_pa
         read_user_guide=read_user_guide,
     ) as request:
         _, page, _ = request("/api/open", {"source": str(db)})
-        _, detail, _ = request("/api/detail", {"item_id": page["items"][0]["id"]})
+        _, detail, _ = request(
+            "/api/detail",
+            {"page_id": page["page_id"], "item_id": page["items"][0]["id"]},
+        )
         url = f"/api/views/{detail['view_id']}"
         for headers in (
             {"Origin": "https://unrelated.example"},
@@ -894,7 +954,12 @@ def test_opened_results_download_original_bytes_and_switch_with_source(tmp_path)
             assert headers["Content-Disposition"] == (
                 f"attachment; filename*=UTF-8''{quote(product.name)}"
             )
-            assert request("/api/query", {"limit": 1})[1]["result_artifact"] == artifact
+            assert (
+                request("/api/query", {"result_id": page["result_id"], "limit": 1})[1][
+                    "result_artifact"
+                ]
+                == artifact
+            )
             assert request("/api/review")[1]["page"]["result_artifact"] == artifact
         assert urls[0] != urls[1]
         assert request("/files/" + "0" * 32)[0] == 400
@@ -971,11 +1036,12 @@ def test_replaced_run_cannot_supply_curves_for_an_open_row(tmp_path):
         def open_row():
             status, page, _ = request("/api/open", {"source": str(db)})
             assert status == 200, page
-            return page["items"][0]["id"]
+            params = {"page_id": page["page_id"], "item_id": page["items"][0]["id"]}
+            return params, request("/api/detail", params)[1]["view_id"]
 
         def curve(item):
             status, job, _ = request(
-                "/api/curves", {"item_id": item, "sample_ids": ["S1"]}
+                "/api/curves", {"view_id": item[1], "sample_ids": ["S1"]}
             )
             assert status == 202, job
             return job
@@ -996,7 +1062,7 @@ def test_replaced_run_cannot_supply_curves_for_an_open_row(tmp_path):
         shutil.copyfile(other, db)
         stale = curve(old)
         assert stale["status"] == "failed" and "重新開啟" in stale["message"]
-        status, error, _ = request("/api/detail", {"item_id": old})
+        status, error, _ = request("/api/detail", old[0])
         assert status == 400 and "重新開啟" in error["error"]
         assert view(captured) == before
         new = open_row()
@@ -1045,12 +1111,14 @@ def test_http_curve_reads_never_block_review_and_leave_results_readable(
     with workbench_client(workspace, read_user_guide=read_user_guide) as request:
         _, page, _ = request("/api/open", {"source": str(db)})
         item_id = page["items"][0]["id"]
-        _, detail, _ = request("/api/detail", {"item_id": item_id})
+        _, detail, _ = request(
+            "/api/detail", {"page_id": page["page_id"], "item_id": item_id}
+        )
         assert detail["item"]["saved_curve_sample_ids"] == []
         view_url = f"/api/views/{detail['view_id']}"
         original_payload = request(view_url)[1]
         parameters = {
-            "item_id": item_id,
+            "view_id": detail["view_id"],
             "sample_ids": ["S1"],
             "raw_dir": str(tmp_path),
             "dll_dir": str(tmp_path),
@@ -1081,10 +1149,21 @@ def test_http_curve_reads_never_block_review_and_leave_results_readable(
             assert status == 200 and old == replaced
         current = request("/api/review")[1]["job"]
         assert current["id"] == third["id"] and current["status"] == "running"
-        assert request("/api/query", {})[0] == 200
+        assert (
+            request(
+                "/api/query",
+                {
+                    "result_id": page["result_id"],
+                },
+            )[0]
+            == 200
+        )
         assert request("/api/review")[1]["job"] is None
 
-        request("/api/detail", {"item_id": item_id})
+        _, detail, _ = request(
+            "/api/detail", {"page_id": page["page_id"], "item_id": item_id}
+        )
+        parameters["view_id"] = detail["view_id"]
         entered.clear()
         _, job, _ = request("/api/curves", parameters)
         assert entered.wait(timeout=5)
@@ -1166,10 +1245,12 @@ def test_http_saved_curves_answer_in_the_same_request_without_raw(
     with workbench_client(workspace, read_user_guide=read_user_guide) as request:
         _, page, _ = request("/api/open", {"source": str(db)})
         item_id = page["items"][0]["id"]
-        _, detail, _ = request("/api/detail", {"item_id": item_id})
+        _, detail, _ = request(
+            "/api/detail", {"page_id": page["page_id"], "item_id": item_id}
+        )
         assert detail["item"]["saved_curve_sample_ids"] == ["S1"]
         status, job, _ = request(
-            "/api/curves", {"item_id": item_id, "sample_ids": ["S1"]}
+            "/api/curves", {"view_id": detail["view_id"], "sample_ids": ["S1"]}
         )
         assert status == 202 and job["status"] == "succeeded"
         _, payload, _ = request(f"/api/views/{job['view_id']}")
@@ -1189,7 +1270,7 @@ def test_http_saved_curves_answer_in_the_same_request_without_raw(
             return original_read(*args, **kwargs)
 
         monkeypatch.setattr(review_curves, "review_curve_bundle", hold_first_read)
-        values = {"item_id": item_id, "sample_ids": ["S1"]}
+        values = {"view_id": detail["view_id"], "sample_ids": ["S1"]}
         with ThreadPoolExecutor(max_workers=1) as http:
             pending = http.submit(request, "/api/curves", values)
             try:

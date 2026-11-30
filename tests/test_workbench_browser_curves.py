@@ -78,8 +78,8 @@ def test_untargeted_curves_and_saved_values_share_one_review(
     armed = threading.Event()
     detail = ReviewWorkspace.detail
 
-    def held_detail(workspace, item_id):
-        result = detail(workspace, item_id)
+    def held_detail(workspace, page_id, item_id):
+        result = detail(workspace, page_id, item_id)
         if armed.is_set() and result["item"]["group_id"] == "a-complete":
             detail_entered.set()
             assert release_detail.wait(HANDSHAKE_TIMEOUT_S)

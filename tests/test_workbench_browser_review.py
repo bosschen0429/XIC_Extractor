@@ -186,12 +186,9 @@ def test_nearest_mode_ignores_exact_filters_and_rejects_invalid_input(
     page.locator("#nearest-mz").fill("123.4")
     with page.expect_request("**/api/query") as request:
         page.locator("#query-form button[type=submit]").click()
-    assert request.value.post_data_json == {
-        "nearest_mz": 123.4,
-        "review_scope": "matrix",
-        "offset": 0,
-        "limit": 25,
-    }
+    filters = request.value.post_data_json
+    assert filters["nearest_mz"] == 123.4
+    assert "mz_min" not in filters and "mz_max" not in filters
     expect(page.locator("#item-list button")).to_have_count(25)
     expect(page.locator("#item-list .item-top strong").first).to_have_text(
         "m/z 123.3998"
@@ -558,7 +555,7 @@ def test_review_back_forward_preserves_target_and_filters(workbench, tmp_path):
 
 
 @pytest.mark.parametrize("query_pending", [False, True], ids=["completed", "pending"])
-def test_review_history_restores_server_query_before_loading_xic(
+def test_history_reads_its_target_without_replaying_the_query(
     workbench, tmp_path, monkeypatch, query_pending
 ):
     from tests.xic_inspector_targeted_workbook_fixtures import (
@@ -571,8 +568,8 @@ def test_review_history_restores_server_query_before_loading_xic(
     if query_pending:
         query = ReviewWorkspace.query
 
-        def hold_query_response(workspace, values):
-            result = query(workspace, values)
+        def hold_query_response(workspace, result_id, values):
+            result = query(workspace, result_id, values)
             if values.get("target_id") == "ISTD":
                 queried.set()
                 assert release.wait(HANDSHAKE_TIMEOUT_S)
@@ -605,6 +602,13 @@ def test_review_history_restores_server_query_before_loading_xic(
                     "button", name="看 S3 的 ISTD XIC", exact=True
                 )
             ).to_be_visible()
+        replayed = []
+        page.on(
+            "request",
+            lambda req: (
+                replayed.append(req) if req.url.endswith("/api/query") else None
+            ),
+        )
         page.go_back()
         expect(page.locator("#workspace-untargeted")).to_be_visible()
         page.go_back()
@@ -618,6 +622,7 @@ def test_review_history_restores_server_query_before_loading_xic(
     assert response.value.status == 202, response.value.json()
     review = _wait_for_curve_report(page)
     expect(review.locator(".tx-chart-title")).to_have_text(["Analyte", "ISTD"])
+    assert not replayed
 
 
 def test_review_overview_button_skips_workspace_tab_history(workbench, tmp_path):

@@ -34,11 +34,13 @@ order alone cannot decide which result to display.
   reading or request the saved snapshot again; it does not revive a discarded
   payload.
 
-A history entry identifies a result and its curation, not just its evidence
-file: two curations of the same run can name different items. The server owns
-one active query, so restore it **after** earlier queries finish, even when their
-replies were discarded. Only then reuse the matching reading snapshot. A new
-batch supersedes old links; reload starts from the server's current batch.
+A query names the opened result (including its curation), a row names its
+issued page, and a curve request names the captured detail. Back and Forward
+can therefore use a previous detail without replaying its query. Selecting
+another row on a historical page uses that page's original selection, not
+the latest filters. Opening a result again retires the previous opening's
+handles for new reads; its captured plots remain readable. Reload starts
+from the server's current batch.
 Curve feedback belongs to its plot or drawer and cannot clear a current query
 error. If a new curation finishes while review is busy, adopt it on unlock.
 
