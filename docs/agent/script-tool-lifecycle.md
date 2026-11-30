@@ -30,8 +30,8 @@ for module, command, help and artifact names.
 
 `tools/diagnostics/` is maintained code. CLIs parse and orchestrate; reusable
 loading, models, summaries, plotting and writers live in
-`xic_extractor/diagnostics/`. Scientific models do not import diagnostic readers
-or writers. Diagnostic writers render; they never recompute evidence or rescan
+`xic_extractor/diagnostics/`, which inner layers never import
+(`inner-layers-do-not-import-diagnostics` import contract). Diagnostic writers render; they never recompute evidence or rescan
 RAW. Gate diagnostics emit a machine-readable status and reason. Optional
 diagnostics use sidecars instead of changing established schemas.
 
