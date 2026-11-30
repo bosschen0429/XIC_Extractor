@@ -107,7 +107,6 @@ class _ChildProjection:
 
 def untargeted_child_projection(
     outputs: AlignmentRunOutputs,
-    policy: UntargetedPublicationPolicy,
 ) -> ChildOutputProjection:
     """Project each composed child into the requested TSV rows and its review
     database writes.

@@ -289,8 +289,6 @@ def test_csv_to_excel_retains_multi_peak_selection_and_candidate_count(
             selected_candidate=candidate_for_peak(
                 PeakResult(9.0, 200.0, 190.0, 123.0, 8.9, 9.1)
             ),
-            n_points=401,
-            max_smoothed=1000.0,
             n_prominent_peaks=2,
         ),
         reason="concerns: rt_prior (minor)",

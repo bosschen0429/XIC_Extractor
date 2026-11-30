@@ -263,7 +263,6 @@ def build_targeted_capture_population(
             acquisition_sources[sample.raw_stem],
             sample,
             result,
-            target,
         )
         evaluation = result.physical_evaluation
         selected_observation = (
@@ -419,7 +418,6 @@ def _target_capture_trace(
     source: AcquisitionSourceIdentity,
     sample: SampleMetadata,
     result: ExtractionResult,
-    target: Target,
 ) -> Trace:
     return bound_acquisition_trace(source, sample, result)
 

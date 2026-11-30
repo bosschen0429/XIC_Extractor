@@ -42,7 +42,6 @@ def test_scoring_uses_acquired_peak_width_and_sample_reference(tmp_path, paired)
         intensity=intensity,
         prepared_result=prepared,
         target_reference_rt=1.57 if paired else None,
-        istd_rt_in_this_sample=1.54 if paired else None,
         paired_istd_fwhm=0.10 if paired else None,
     )
     ctx = builder(candidate)

@@ -116,7 +116,6 @@ def production_case(
                             strict_nl_scan_count=1,
                             best_loss_ppm=0.0,
                             best_scan_rt=1.5,
-                            best_product_base_ratio=0.5,
                             alignment_source="region",
                             best_product_evidence=MS2ProductEvidence(
                                 scan=CidNlScan(
@@ -131,7 +130,6 @@ def production_case(
                                     or 116.0,
                                     scan_precursor_mz=250.0,
                                 ),
-                                product_base_ratio=0.5,
                                 acquisition_source_id=source.acquisition_source_id,
                             ),
                         ),
@@ -225,7 +223,7 @@ def with_method_universe(
                         p.scan.scan_precursor_mz or p.scan.precursor_mz,
                         np.array([p.scan.product_mz]),
                         np.array([p.scan.product_intensity]),
-                        p.scan.product_intensity / p.product_base_ratio,
+                        p.scan.product_intensity * 2,
                         p.scan.precursor_metadata,
                     ),
                     None,

@@ -9,7 +9,6 @@ from xic_extractor.peak_detection.models import PeakDetectionResult
 
 @dataclass(frozen=True)
 class PeakHypothesisSelectionDecision:
-    trace_group_id: str
     decision_class: DecisionClass
     projected_reason: str
     support_reasons: tuple[str, ...] = ()
@@ -25,10 +24,8 @@ def selection_decision_from_hypothesis(
     hypothesis: PeakHypothesis,
     *,
     peak_result: PeakDetectionResult | None = None,
-    fallback_reason: str = "",
 ) -> PeakHypothesisSelectionDecision:
-    if peak_result is not None:
-        fallback_reason = _fallback_reason(peak_result)
+    fallback_reason = "" if peak_result is None else _fallback_reason(peak_result)
 
     evidence = hypothesis.evidence
     semantics = evidence.decision_semantics
@@ -50,7 +47,6 @@ def selection_decision_from_hypothesis(
         ambiguity_reasons = semantics.ambiguity_reasons
 
     return PeakHypothesisSelectionDecision(
-        trace_group_id=hypothesis.trace_group_id,
         decision_class=decision_class,
         projected_reason=(
             evidence.projected_reason or evidence.reason or fallback_reason

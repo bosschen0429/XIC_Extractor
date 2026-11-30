@@ -73,7 +73,6 @@ class PhysicalPeakPopulation:
         """The explicit no-selection answer of a query no segment owns."""
         universe = self.universe
         question = mint_physical_peak_question(
-            universe.prepared,
             universe,
             query_rt_min=query_rt_min,
             selection_policy_version=DISCOVERY_PHYSICAL_PEAK_POINT_POLICY,

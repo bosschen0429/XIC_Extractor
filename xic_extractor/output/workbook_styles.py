@@ -150,7 +150,7 @@ def _prose_line_count(text: object, width: int) -> int:
     return lines
 
 
-def _fit_columns(ws, *, minimum: int = 8, maximum: int = 40) -> None:
+def _fit_columns(ws, *, maximum: int = 40) -> None:
     widths: dict[str, int] = {}
     for row in ws.iter_rows():
         for cell in row:
@@ -159,7 +159,7 @@ def _fit_columns(ws, *, minimum: int = 8, maximum: int = 40) -> None:
             size = 10 if _is_number(cell.value) else _text_width(cell.value)
             widths[cell.column_letter] = max(widths.get(cell.column_letter, 0), size)
     for letter, size in widths.items():
-        ws.column_dimensions[letter].width = max(minimum, min(maximum, size + 3))
+        ws.column_dimensions[letter].width = max(8, min(maximum, size + 3))
 
 
 def _add_table(ws, name: str, reference: str) -> None:

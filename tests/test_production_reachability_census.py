@@ -193,6 +193,21 @@ class Settings:
     tolerance: float
     shape: Shape
 
+@dataclass
+class Row:
+    area: float
+    label: str
+    tolerance: float
+
+def copy(peak: Peak, settings: Settings):
+    return Row(area=peak.area, label=peak.label, tolerance=settings.tolerance)
+
+def scale(tolerance):
+    return tolerance * 2
+
+def widen(settings: Settings):
+    return scale(tolerance=settings.tolerance)
+
 def build(area, height, width, noise):
     return Peak(area=area, height=height, width=width, noise=noise, label='')
 
@@ -239,4 +254,5 @@ def test_reports_fields_that_production_only_writes(tmp_path: Path) -> None:
     assert fields == {
         "xic_extractor.models.Peak.height",
         "xic_extractor.models.Peak.label",
+        "xic_extractor.models.Row.label",
     }

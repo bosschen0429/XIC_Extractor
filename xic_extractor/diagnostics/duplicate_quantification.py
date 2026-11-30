@@ -50,12 +50,14 @@ def read_published_cells(alignment_dir: Path) -> tuple[PublishedCell, ...]:
     return cells
 
 
+_DISTINCT_APEX_SEC = 6.0
+
+
 def summarize_duplicate_quantification(
     cells: Sequence[PublishedCell],
     *,
     max_ppm: float = 10.0,
     max_apex_sec: float = 3.0,
-    distinct_apex_sec: float = 6.0,
 ) -> dict[str, Any]:
     """Count same-sample cross-row pairs that quantify one apex.
 
@@ -76,9 +78,7 @@ def summarize_duplicate_quantification(
     categories: Counter[str] = Counter()
     category_cells: Counter[str] = Counter()
     for (left, right), count in row_pairs.items():
-        category = _row_pair_category(
-            by_row[left], by_row[right], distinct_apex_sec=distinct_apex_sec
-        )
+        category = _row_pair_category(by_row[left], by_row[right])
         categories[category] += 1
         category_cells[category] += count
     return {
@@ -86,7 +86,7 @@ def summarize_duplicate_quantification(
         "criteria": {
             "max_ppm": max_ppm,
             "max_apex_sec": max_apex_sec,
-            "distinct_apex_sec": distinct_apex_sec,
+            "distinct_apex_sec": _DISTINCT_APEX_SEC,
         },
         "matrix_rows": len(by_row),
         "valued_cells": len(cells),
@@ -133,8 +133,6 @@ def _duplicate_pairs(
 def _row_pair_category(
     left: Mapping[str, PublishedCell],
     right: Mapping[str, PublishedCell],
-    *,
-    distinct_apex_sec: float,
 ) -> str:
     both_direct = [
         sample
@@ -144,7 +142,7 @@ def _row_pair_category(
     separated = [
         sample
         for sample in both_direct
-        if abs(_apex(left[sample]) - _apex(right[sample])) * 60.0 > distinct_apex_sec
+        if abs(_apex(left[sample]) - _apex(right[sample])) * 60.0 > _DISTINCT_APEX_SEC
     ]
     if len(separated) < len(both_direct):
         return "view_duplicate"

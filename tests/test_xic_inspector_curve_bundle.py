@@ -516,7 +516,6 @@ def test_far_samples_leave_a_rows_drift_and_stay_out_of_its_curves(tmp_path):
     source = CurveBundleSource.read(path)
     item = source.load_render_items(
         source.load_items({"s1"}),
-        capability="retained_curves",
         check_cancel=lambda: None,
     )[0]
     same_mz = item["same_mz"]

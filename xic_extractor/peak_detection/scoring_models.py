@@ -17,12 +17,10 @@ if TYPE_CHECKING:
 @dataclass(frozen=True)
 class ScoredCandidate:
     candidate: PeakCandidate
-    severities: tuple[tuple[int, str], ...]
     reason: str
     prior_rt: float | None
     evidence_score: EvidenceScore
     evidence_facts: CandidateEvidenceFacts
-    quality_penalty: int = 0
 
 
 @dataclass(frozen=True)
@@ -45,6 +43,4 @@ class ScoringContext:
     signal_quality: SignalQuality | None = None
     baseline_method: str = ""
 
-    active_trace_source: str = ""
-    morphology_trace_method: str = ""
     morphology_trace_window_points: int | None = None

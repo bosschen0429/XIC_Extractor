@@ -439,7 +439,7 @@ class TargetedWorkbookSource:
             missing,
         )
 
-    def load_render_items(self, items, *, capability, check_cancel):
+    def load_render_items(self, items, *, check_cancel):
         rendered = []
         for item in items:
             check_cancel()

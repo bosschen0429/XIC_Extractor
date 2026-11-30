@@ -190,7 +190,7 @@ def run_untargeted_application(
         )
     completed_by_batch: dict[str, CompletedUntargetBatchWorkflowResult] = {}
     groupings: list[PreparedGroupingExperiment] = []
-    project_child = untargeted_child_projection(outputs, request.publication)
+    project_child = untargeted_child_projection(outputs)
     try:
         with _backfill_capture(request.output_dir, request.replay.backfill) as capture:
             for batch_id, batch_input in batches:
@@ -552,7 +552,6 @@ def _execute_batch(
         timing_recorder=recorder,
         signal_processing_profile=signal_processing_profile,
         execution=request.execution.profile,
-        should_cancel=context.should_cancel,
         verified_acquisition_sources=(
             {
                 stem: prepared.acquisition

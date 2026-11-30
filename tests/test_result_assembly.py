@@ -70,19 +70,15 @@ def test_istd_rt_conflict_inside_target_window_stays_counted() -> None:
     peak_result = PeakDetectionResult(
         status="OK",
         selected_candidate=candidate,
-        n_points=12,
-        max_smoothed=1200.0,
         n_prominent_peaks=1,
         candidates=(candidate,),
         reason="decision: accepted",
     )
     selected = PeakHypothesis(
         hypothesis_id="SampleA|ISTD|selected",
-        trace_group_id="SampleA|ISTD|targeted",
         target_label="ISTD",
         role="ISTD",
         istd_pair="ISTD",
-        analysis_mode="targeted",
         integration=IntegrationResult(
             rt_left_min=8.4,
             rt_apex_min=8.5,
@@ -114,7 +110,6 @@ def test_istd_rt_conflict_inside_target_window_stays_counted() -> None:
         strict_nl_scan_count=1,
         best_loss_ppm=2.5,
         best_scan_rt=8.5,
-        best_product_base_ratio=0.8,
         alignment_source="region",
     )
 
@@ -441,13 +436,9 @@ def _peak_result_with_candidate() -> PeakDetectionResult:
     return PeakDetectionResult(
         status="OK",
         selected_candidate=candidate,
-        n_points=12,
-        max_smoothed=1200.0,
         n_prominent_peaks=1,
         candidates=(candidate,),
         reason="concerns: local_sn",
-        severities=((1, "local_sn"),),
-        score_breakdown=(("Raw Score", "41"),),
     )
 
 
@@ -469,8 +460,6 @@ def _result_with_targeted_projection_semantics(
     peak_result = PeakDetectionResult(
         status="OK",
         selected_candidate=candidate,
-        n_points=12,
-        max_smoothed=1200.0,
         n_prominent_peaks=1,
         candidates=(candidate,),
         reason=reason,
@@ -478,11 +467,9 @@ def _result_with_targeted_projection_semantics(
     )
     selected = PeakHypothesis(
         hypothesis_id=f"{sample_name}|{target.label}|selected",
-        trace_group_id=f"{sample_name}|{target.label}|targeted",
         target_label=target.label,
         role="ISTD" if target.is_istd else "Analyte",
         istd_pair=target.istd_pair,
-        analysis_mode="targeted",
         integration=(
             physical_evaluation.integration
             if physical_evaluation is not None
@@ -524,7 +511,6 @@ def _result_with_targeted_projection_semantics(
                 strict_nl_scan_count=1 if nl_status == "OK" else 0,
                 best_loss_ppm=2.5 if nl_status == "OK" else None,
                 best_scan_rt=8.5,
-                best_product_base_ratio=0.8 if nl_status == "OK" else None,
                 alignment_source="region",
             )
         ),
@@ -532,7 +518,6 @@ def _result_with_targeted_projection_semantics(
         scoring_context_builder=None,
         selected_hypothesis=selected,
         physical_evaluation=physical_evaluation,
-        sample_name=sample_name,
         cid_nl_relations=_method_relations(target, candidate, nl_status),
         selected_cid_nl_candidate_index=0,
     )
@@ -574,11 +559,9 @@ def _selected_hypothesis_with_integration(
 ) -> PeakHypothesis:
     return PeakHypothesis(
         hypothesis_id=hypothesis_id,
-        trace_group_id="SampleA|Analyte|targeted",
         target_label="Analyte",
         role="Analyte",
         istd_pair="ISTD",
-        analysis_mode="targeted",
         integration=integration,
         evidence=EvidenceVector(
             reason="selected spine",

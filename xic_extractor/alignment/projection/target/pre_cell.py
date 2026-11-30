@@ -88,7 +88,6 @@ def project_target_pre_cell(
     sample_by_id = {sample.sample_name: sample for sample in samples}
     terminals = _terminals_by_sample(
         finalized_alignment,
-        scope=scope,
         samples=sample_by_id,
     )
     eligible_groups = _eligible_groups(
@@ -125,7 +124,6 @@ def _canonical_samples(
 def _terminals_by_sample(
     finalized_alignment: FinalizedScientificAlignment,
     *,
-    scope: TargetSearchScope,
     samples: dict[str, SampleMetadata],
 ) -> dict[str, TerminalSearchObservation]:
     terminals = {}

@@ -43,7 +43,6 @@ def test_completed_result_preserves_selected_candidate_through_workbook(
         prepared, request_context_rt_start_min=7.0, request_context_rt_end_min=10.5
     )
     trace_group = targeted_extraction_trace_group(
-        config=config,
         sample_name=sample_name,
         target=target,
         rt=rt,
@@ -98,7 +97,6 @@ def test_completed_result_preserves_selected_candidate_through_workbook(
         rt=rt,
         intensity=intensity,
         prepared_result=prepared,
-        istd_rt_in_this_sample=None,
         paired_istd_fwhm=None,
         candidate_ms2_evidence_builder=assessment.candidate_ms2_evidence.get,
     )
@@ -111,7 +109,6 @@ def test_completed_result_preserves_selected_candidate_through_workbook(
     result = assessment.complete_result(peak_result, scoring_context_builder=builder)
     assert result.physical_evaluation == evaluation
     assert result.selected_hypothesis is not None
-    assert result.selected_hypothesis.trace_group_id == trace_group.trace_group_id
     assert result.selection_decision is not None
     assert result.candidate_ms2_evidence == (first_ms2, second_ms2)[selected_index]
     scores = {row.candidate: row.raw_score for row in peak_result.candidate_scores}
@@ -218,6 +215,5 @@ def _ms2_evidence() -> CandidateMS2Evidence:
         strict_nl_scan_count=1,
         best_loss_ppm=1.2,
         best_scan_rt=8.5,
-        best_product_base_ratio=0.4,
         alignment_source="region",
     )

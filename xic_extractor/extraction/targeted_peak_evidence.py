@@ -130,7 +130,6 @@ def build_targeted_peak_evidence(
                 strict_nl_scan_count=len(supported),
                 best_loss_ppm=best.scan.observed_loss_error_ppm if best else None,
                 best_scan_rt=best.scan.rt_min if best else None,
-                best_product_base_ratio=best.product_base_ratio if best else None,
                 alignment_source="region" if trigger_count else "none",
                 diagnostic_product_absence_reason=reason,
                 trace=trace,

@@ -78,7 +78,7 @@ class DeltaMassReviewSource:
         return items
 
     def load_render_items(
-        self, items: list[CanonicalItem], *, capability: str, check_cancel: Any
+        self, items: list[CanonicalItem], *, check_cancel: Any
     ) -> list[dict[str, Any]]:
         rendered = []
         for item in items:

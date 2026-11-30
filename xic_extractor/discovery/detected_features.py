@@ -22,5 +22,4 @@ class DetectedFeature:
     height: float
     area: float | None
     trace_quality: str
-    shape_score: float | None
     source: str

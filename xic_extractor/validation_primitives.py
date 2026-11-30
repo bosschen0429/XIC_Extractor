@@ -19,13 +19,11 @@ def require_finite_real(
     non_negative: bool = False,
     positive: bool = False,
     error_factory: Callable[[str], Exception] = ValueError,
-    type_error_factory: Callable[[str], Exception] | None = None,
 ) -> float:
     """Return value as float, rejecting bools, strings, and non-finite data."""
     label = field if field is not None else name
-    te_factory = type_error_factory if type_error_factory is not None else error_factory
     if isinstance(value, bool) or not isinstance(value, Real):
-        raise te_factory(f"{label} must be a real number")
+        raise error_factory(f"{label} must be a real number")
     parsed = float(value)
     if not math.isfinite(parsed):
         raise error_factory(f"{label} must be finite")
@@ -44,13 +42,11 @@ def require_integer(
     non_negative: bool = False,
     positive: bool = False,
     error_factory: Callable[[str], Exception] = ValueError,
-    type_error_factory: Callable[[str], Exception] | None = None,
 ) -> int:
     """Return an exact integer, rejecting bools and non-integral data."""
     label = field if field is not None else name
-    te_factory = type_error_factory if type_error_factory is not None else error_factory
     if isinstance(value, bool) or not isinstance(value, Integral):
-        raise te_factory(f"{label} must be an integer")
+        raise error_factory(f"{label} must be an integer")
     parsed = int(value)
     if non_negative and parsed < 0:
         raise error_factory(f"{label} must be a non-negative integer")
@@ -65,11 +61,10 @@ def require_text(
     field: str = "field",
     allow_blank: bool = False,
     error_factory: Callable[[str], Exception] = ValueError,
-    type_error_factory: Callable[[str], Exception] = TypeError,
 ) -> str:
     """Validate that value is a string and non-empty unless allow_blank is True."""
     if not isinstance(value, str):
-        raise type_error_factory(f"{field} must be text")
+        raise TypeError(f"{field} must be text")
     if not allow_blank and not value:
         raise error_factory(f"{field} must be non-empty text")
     return value

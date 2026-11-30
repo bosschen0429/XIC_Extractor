@@ -95,10 +95,8 @@ def score_candidate(
         reason = f"{reason}; {'; '.join(quality_notes)}"
     return ScoredCandidate(
         candidate=candidate,
-        severities=tuple(severities),
         reason=reason,
         prior_rt=prior_rt,
-        quality_penalty=quality_penalty,
         evidence_score=evidence_score,
         evidence_facts=evidence_facts,
     )
@@ -232,7 +230,5 @@ def candidate_score_summary(scored_candidate: ScoredCandidate) -> PeakCandidateS
         concern_labels=evidence.concern_labels,
         cap_labels=evidence.cap_labels,
         prior_rt=scored_candidate.prior_rt,
-        quality_penalty=scored_candidate.quality_penalty,
-        severities=scored_candidate.severities,
         evidence_facts=scored_candidate.evidence_facts,
     )

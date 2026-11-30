@@ -121,9 +121,7 @@ def project_composed_child(
 ) -> ComposedChildOutputs:
     """The production projection of ``child`` into every TSV and the report."""
 
-    outputs = untargeted_child_projection(
-        ALL_ROW_OUTPUTS, policy or UntargetedPublicationPolicy()
-    )(child, context)
+    outputs = untargeted_child_projection(ALL_ROW_OUTPUTS)(child, context)
     assert isinstance(outputs, UntargetChildOutputs)
     return ComposedChildOutputs(outputs.groups, outputs.explanation, child)
 

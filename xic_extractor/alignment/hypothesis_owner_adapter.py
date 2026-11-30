@@ -111,7 +111,6 @@ def owner_from_cid_nl_assessment_support(
     """Project measured values without granting selection or write authority."""
 
     observation, support, support_relations = _assessment_hypothesis_components(
-        sample=sample,
         assessment=assessment,
         hypothesis=hypothesis,
     )
@@ -198,7 +197,6 @@ def owner_from_ms1_observation_hypothesis(
 
 def _assessment_hypothesis_components(
     *,
-    sample: SampleMetadata,
     assessment: CidNlMethodAssessment,
     hypothesis: MeasuredPeakHypothesis,
 ) -> tuple[

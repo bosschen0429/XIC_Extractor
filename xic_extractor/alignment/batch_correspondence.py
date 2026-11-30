@@ -247,8 +247,6 @@ def correspond_batches(
     batch_sizes: Mapping[str, int],
     reference_batch: str,
     precursor_tolerance_ppm: float,
-    multiplier: float = SEARCH_WINDOW_MULTIPLIER,
-    floor_min: float = SEARCH_WINDOW_FLOOR_MIN,
 ) -> BatchCorrespondence:
     by_batch: dict[str, list[BatchFeature]] = {batch: [] for batch in batch_sizes}
     for feature in features:
@@ -277,8 +275,6 @@ def correspond_batches(
             reference_batch=reference_batch,
             batch_sizes=batch_sizes,
             channel=channel,
-            multiplier=multiplier,
-            floor_min=floor_min,
         )
         maps.append(batch_map)
         by_identity = _identity_pairs(batch_features, reference)
@@ -495,8 +491,6 @@ def _fit_batch_map(
     reference_batch: str,
     batch_sizes: Mapping[str, int],
     channel: Callable[[BatchFeature, BatchFeature], bool],
-    multiplier: float,
-    floor_min: float,
 ) -> BatchMap:
     labels = sorted(
         label
@@ -516,7 +510,10 @@ def _fit_batch_map(
         )
         for label, x, y in istds
     }
-    coarse_half_width = max(floor_min, multiplier * max(coarse_loo.values()))
+    coarse_half_width = max(
+        SEARCH_WINDOW_FLOOR_MIN,
+        SEARCH_WINDOW_MULTIPLIER * max(coarse_loo.values()),
+    )
     forward = _offset_predictor([(x, y) for _, x, y in istds])
     reverse = _offset_predictor([(y, x) for _, x, y in istds])
 
@@ -568,7 +565,7 @@ def _fit_batch_map(
     search_window = (
         tuple(
             sorted(
-                (y, max(floor_min, multiplier * loo[label]))
+                (y, max(SEARCH_WINDOW_FLOOR_MIN, SEARCH_WINDOW_MULTIPLIER * loo[label]))
                 for label, _x, y in istds
                 if label in loo
             )

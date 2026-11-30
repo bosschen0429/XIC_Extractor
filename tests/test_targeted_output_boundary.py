@@ -292,7 +292,6 @@ def test_service_publishes_finalized_numeric_values_without_counting_detection(
                 strict_nl_scan_count=0,
                 best_loss_ppm=None,
                 best_scan_rt=None,
-                best_product_base_ratio=None,
                 alignment_source="none",
                 best_product_evidence=None,
             )
@@ -302,7 +301,7 @@ def test_service_publishes_finalized_numeric_values_without_counting_detection(
         file_result.results[target.label] = replace(
             acquired,
             targeted_product_projection=project_targeted_result(
-                acquired, target=target, sample_name=file_result.sample_name
+                acquired, target=target
             ),
         )
 

@@ -150,7 +150,7 @@ def run_from_config(
     timestamp = datetime.now().strftime("%Y%m%d_%H%M")
     excel_path = output_dir / f"xic_results_{timestamp}.xlsx"
 
-    rows = _read_long_results(config, targets)
+    rows = _read_long_results(config)
     if not rows:
         print("CSV is empty.")
         return excel_path

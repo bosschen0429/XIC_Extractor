@@ -9,7 +9,6 @@ from xic_extractor.configuration.signal_processing_profile import (
     SignalProcessingProfile,
 )
 
-MS1_MORPHOLOGY_TRACE_METHOD = "gaussian_15"
 MS1_MORPHOLOGY_AREA_SOURCE = "gaussian15_positive_asls_residual"
 DEFAULT_GAUSSIAN15_WINDOW_POINTS = 15
 

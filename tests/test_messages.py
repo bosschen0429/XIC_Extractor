@@ -32,15 +32,12 @@ def test_selected_candidate_warn_token_keeps_measured_loss_error() -> None:
         strict_nl_scan_count=1,
         best_loss_ppm=12.345,
         best_scan_rt=8.5,
-        best_product_base_ratio=0.4,
         alignment_source="region",
     )
     result = ExtractionResult(
         peak_result=PeakDetectionResult(
             status="NO_PEAK",
             selected_candidate=None,
-            n_points=0,
-            max_smoothed=0.0,
             n_prominent_peaks=0,
         ),
         candidate_ms2_evidence=evidence,
@@ -75,8 +72,6 @@ def test_physical_unavailability_keeps_owner_reason_in_diagnostics(
         peak_result=PeakDetectionResult(
             status="NO_SIGNAL" if point_count == 21 else "PEAK_NOT_FOUND",
             selected_candidate=None,
-            n_points=point_count,
-            max_smoothed=None,
             n_prominent_peaks=0,
         ),
         physical_evaluation=evaluation,
@@ -147,8 +142,6 @@ def test_build_diagnostic_records_reports_selected_candidate_observed_loss() -> 
                     peak_end=9.2,
                 )
             ),
-            n_points=12,
-            max_smoothed=450.0,
             n_prominent_peaks=1,
         ),
         candidate_ms2_evidence=CandidateMS2Evidence(
@@ -159,7 +152,6 @@ def test_build_diagnostic_records_reports_selected_candidate_observed_loss() -> 
             strict_nl_scan_count=0,
             best_loss_ppm=125.0,
             best_scan_rt=9.0,
-            best_product_base_ratio=0.7,
             alignment_source="region",
         ),
         target_label="WithNL",
@@ -188,8 +180,6 @@ def test_build_diagnostic_records_reports_product_probe_subcause() -> None:
                     peak_end=9.2,
                 )
             ),
-            n_points=12,
-            max_smoothed=450.0,
             n_prominent_peaks=1,
         ),
         candidate_ms2_evidence=CandidateMS2Evidence(
@@ -200,7 +190,6 @@ def test_build_diagnostic_records_reports_product_probe_subcause() -> None:
             strict_nl_scan_count=0,
             best_loss_ppm=None,
             best_scan_rt=9.0,
-            best_product_base_ratio=None,
             alignment_source="region",
             diagnostic_product_absence_reason="product_outside_diagnostic_window",
             nearest_product_loss_ppm=82.3,

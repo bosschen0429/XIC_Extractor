@@ -38,8 +38,6 @@ class TraceEvidenceFacts:
     local_sn_quality: EvidenceQuality = "unknown"
     baseline_method: str = ""
     noise_sigma: float | None = None
-    active_trace_source: str = ""
-    morphology_trace_method: str = ""
     morphology_trace_window_points: int | None = None
     symmetry_quality: EvidenceQuality = "unknown"
     width_quality: EvidenceQuality = "unknown"
@@ -251,8 +249,6 @@ def _trace_facts(candidate: PeakCandidate, ctx: ScoringContext) -> TraceEvidence
         noise_sigma=(
             ctx.signal_quality.noise_sigma if ctx.signal_quality is not None else None
         ),
-        active_trace_source=ctx.active_trace_source,
-        morphology_trace_method=ctx.morphology_trace_method,
         morphology_trace_window_points=ctx.morphology_trace_window_points,
         symmetry_quality=_severity_quality(
             symmetry_severity(float(ctx.half_width_ratio))[0],
