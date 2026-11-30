@@ -233,7 +233,7 @@ class ReviewWorkspace:
                 )
 
             try:
-                page = self._with_sample_groups(path, prepare_report(path, first_page))
+                page = self._with_sample_groups(prepare_report(path, first_page))
             except InspectorError as exc:
                 cause = exc.__cause__
                 if not isinstance(cause, ExplanationError):
@@ -320,7 +320,6 @@ class ReviewWorkspace:
                 },
             )
             page = self._with_sample_groups(
-                self._report,
                 prepare_report(
                     self._report, request, expected_source=self._page.source
                 ),
@@ -339,22 +338,26 @@ class ReviewWorkspace:
             self._detail, self._curves = None, None
             return self._page_response()
 
-    def _with_sample_groups(self, report: Path, page: PreparedReport) -> PreparedReport:
-        """Group an Untargeted result's samples by its RAW folder's sample information.
+    @staticmethod
+    def _raw_dir(page: PreparedReport) -> Path | None:
+        """The RAW folder the result recorded for its analysis."""
+        if isinstance(page.source, EvidenceLocator):
+            from xic_extractor.matrix_curation.source import run_raw_dir
 
-        Targeted results keep the Group each row recorded, since the workbook
-        does not record its RAW folder.
-        """
-        if not isinstance(page.source, EvidenceLocator):
-            return page
-        from xic_workbench.review_curves import run_metadata
+            return run_raw_dir(page.source.matrix_path.parent)
+        recorded = dict(page.payload["summary"].get("method_context") or ()).get(
+            "raw_dir"
+        )
+        return Path(recorded) if recorded else None
+
+    def _with_sample_groups(self, page: PreparedReport) -> PreparedReport:
+        """Group a result's samples by its RAW folder's sample information,
+        else keep the groups the result recorded."""
         from xic_workbench.samples import folder_sample_groups
 
-        folder = run_metadata(report).get("raw_dir")
+        folder = self._raw_dir(page)
         groups = (
-            folder_sample_groups(self.analysis.config_dir, Path(folder))
-            if folder
-            else {}
+            folder_sample_groups(self.analysis.config_dir, folder) if folder else {}
         )
         if not groups:
             return page
@@ -397,6 +400,7 @@ class ReviewWorkspace:
             "curatable": isinstance(page.source, EvidenceLocator)
             and _curatable(page.source.matrix_path.parent),
             "source_kind": page.payload["summary"].get("source_kind", "evidence"),
+            "raw_dir": str(raw_dir) if (raw_dir := self._raw_dir(page)) else "",
             "target_names": page.payload["summary"].get("target_names", []),
             "target_role": page.payload["selection"].get("target_role"),
             "overview": page.payload["summary"].get("overview"),

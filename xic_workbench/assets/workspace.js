@@ -801,6 +801,7 @@ async function loadBatch() {
   state.samples = new Set();
   state.awaitingPreview = page.overview?.kind === "untargeted" && page.curatable &&
     !page.curation && !page.curation_preview;
+  if (page.raw_dir) $("raw-dir").value = page.raw_dir;
   renderPage(page);
   showSourceForm(false);
   if (page.overview) showTargetedOverview();
@@ -1205,6 +1206,7 @@ export const ready = action(async () => {
   const review = await api("/api/review");
   if (review.page) {
     $("source").value = review.page.source;
+    if (review.page.raw_dir) $("raw-dir").value = review.page.raw_dir;
     renderPage(review.page);
     showSourceForm(false);
     if (review.job) state.samples = new Set(review.job.sample_ids);

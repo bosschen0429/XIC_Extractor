@@ -24,6 +24,7 @@ def build_metadata_rows(config: ExtractionConfig) -> list[tuple[str, object]]:
         ("generated_at", generated_at),
         ("target_config_hash", config.target_config_hash),
         ("targeted_output_schema_version", TARGETED_OUTPUT_SCHEMA_VERSION),
+        ("raw_dir", str(config.data_dir)),
         *execution_metadata_rows(config.execution),
         ("mass_recalibration", config.mass_recalibration.value),
         ("targeted_strategy", json.dumps(strategy_receipt(), sort_keys=True)),

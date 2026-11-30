@@ -926,3 +926,33 @@ def test_a_recorded_qc_role_is_not_a_study_sample_whatever_its_group(tmp_path):
     assert a1 == "沒有需要先看的結果"
     assert a2.startswith("4 個樣本 · 未納入：QC 1 針")
     assert (overview["focus_count"], overview["other_samples"]) == (0, {"QC": 1})
+
+
+def test_a_targeted_result_opens_on_its_raw_folder_and_its_sample_info_groups(
+    tmp_path,
+):
+    from dataclasses import asdict
+
+    from xic_extractor.sample_metadata import SampleMetadata
+    from xic_workbench.samples import save_batch_samples
+
+    path = _written_workbook(
+        tmp_path,
+        [("S1", "", "Analyte", True), ("S2", "", "Analyte", False)],
+    )
+    config = tmp_path / "config"
+    save_batch_samples(
+        config,
+        tmp_path / "raw",
+        [
+            asdict(SampleMetadata("S1", "S1", sample_role="sample", group="Tumor")),
+            asdict(SampleMetadata("S2", "S2", sample_role="sample", group="Normal")),
+        ],
+    )
+    with workbench_client(review_workspace(config_dir=config)) as request:
+        _, page, _ = request("/api/open", {"source": str(path)})
+    assert page["raw_dir"] == str(tmp_path / "raw")
+    assert {s["id"]: s["group"] for s in page["all_samples"]} == {
+        "S1": "Tumor",
+        "S2": "Normal",
+    }

@@ -3729,22 +3729,27 @@ def test_targeted_row_xic_without_raw_asks_once_and_opens_when_the_folder_is_set
     expect(page.locator("#xic-sample")).to_have_value("S5")
 
 
-def test_targeted_row_xic_reads_the_raw_folder_set_up_for_analysis(
-    workbench, tmp_path, monkeypatch
+@pytest.mark.parametrize("recorded", [False, True])
+def test_targeted_row_xic_reads_the_raw_folder_of_the_result(
+    workbench, tmp_path, monkeypatch, recorded
 ):
     from tests.xic_inspector_targeted_workbook_fixtures import (
         install_targeted_raws,
         write_rare_detection_workbook,
     )
 
-    install_targeted_raws(monkeypatch, tmp_path / "raw", {"S5": 1000}, pair_scale=1000)
+    raw_dir = tmp_path / ("recorded-raw" if recorded else "raw")
+    install_targeted_raws(monkeypatch, raw_dir, {"S5": 1000}, pair_scale=1000)
     (tmp_path / "dll").mkdir()
     page = workbench
-    workbook = write_rare_detection_workbook(tmp_path / "rare.xlsx")
+    workbook = write_rare_detection_workbook(
+        tmp_path / "rare.xlsx", raw_dir=raw_dir if recorded else None
+    )
     _open_results(page)
     expect(page.locator("#raw-dir")).to_have_value(str(tmp_path / "raw"))
     page.locator("#source").fill(str(workbook))
     page.locator("#open-form button[type=submit]").click()
+    expect(page.locator("#raw-dir")).to_have_value(str(raw_dir))
     page.locator("#targeted-overview td button", has_text="Analyte").click()
     page.locator("#recorded-review").get_by_role(
         "button", name="看 S5 的 Analyte XIC", exact=True
@@ -5582,3 +5587,24 @@ def test_startup_controls_wait_for_initial_data(workbench, initial_request):
     with page.expect_response("**/api/preferences"):
         page.locator("#theme-toggle").click()
     expect(page.locator("html")).to_have_attribute("data-theme", "dark")
+
+
+def test_a_saved_raw_folder_lists_its_samples_on_open_without_a_job(
+    workbench, tmp_path
+):
+    page = workbench
+    _placeholder_batch(tmp_path / "raw", ("Tumor_1", "QC_1"))
+    started = []
+    page.on(
+        "request",
+        lambda request: (
+            started.append(request.post_data_json)
+            if request.url.endswith("/api/analysis/start")
+            else None
+        ),
+    )
+    page.reload()
+    expect(page.locator("#t-role-summary")).to_have_text("Sample 1 · QC 1")
+    _view(page, "untargeted")
+    expect(page.locator("#role-summary")).to_contain_text("Sample 1 · QC 1")
+    assert started == []

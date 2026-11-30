@@ -266,3 +266,13 @@ def test_filename_preview_gives_every_raw_a_role_that_is_saved(tmp_path, monkeyp
     saved = load_sample_metadata(sample_annotations_path(config, raw_dir))
     assert {row.raw_stem: row.sample_role for row in saved} == roles
     assert saved[0].group == "Exposure"
+
+
+def test_filename_preview_counts_a_copy_in_another_folder_once(tmp_path, monkeypatch):
+    raw_dir = _raw_batch(tmp_path, monkeypatch, ("S1", "QC_1"))
+    (raw_dir / "copies").mkdir()
+    (raw_dir / "copies" / "S1.raw").write_bytes(b"")
+    result = read_batch_samples(
+        tmp_path / "config", raw_dir, dll_dir=None, read_headers=False
+    )
+    assert sorted(row["raw_stem"] for row in result["samples"]) == ["QC_1", "S1"]

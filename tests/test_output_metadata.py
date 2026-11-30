@@ -52,6 +52,7 @@ def test_build_metadata_rows_returns_contract_keys_in_order() -> None:
         "generated_at",
         "target_config_hash",
         "targeted_output_schema_version",
+        "raw_dir",
         "parallel_mode",
         "parallel_workers",
         "mass_recalibration",

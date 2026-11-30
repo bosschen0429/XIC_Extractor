@@ -12,7 +12,7 @@ from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Any
 
-from xic_extractor.analysis_set import AnalysisKind, discover_raw_files
+from xic_extractor.analysis_set import AnalysisKind, discover_raw_files, raws_by_name
 from xic_extractor.raw_sequence import read_analysis_set
 from xic_extractor.sample_groups import (
     canonicalize_sample_groups,
@@ -203,7 +203,12 @@ def load_samples(
     else:
         if progress is not None:
             progress(0, 0, "列出 RAW 檔名（不開啟 RAW）")
-        paths = discover_raw_files(Path(raw_dir))
+        paths = tuple(
+            sorted(
+                min(copies, key=lambda path: (len(path.parts), str(path).casefold()))
+                for copies in raws_by_name(discover_raw_files(Path(raw_dir))).values()
+            )
+        )
         if should_cancel is not None and should_cancel():
             raise InterruptedError("樣本資訊讀取已停止。")
         if progress is not None:

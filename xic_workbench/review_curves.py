@@ -68,17 +68,14 @@ class _RawRead:
         self.same_mz = same_mz
 
 
-def run_metadata(report: Path) -> dict[str, Any]:
-    """The Alignment run's recorded settings beside its review file."""
-    path = report.parent / RUN_METADATA_NAME
-    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
-
-
 class RunSettings:
     """The run's signal-processing profile, mass recalibration and RAW folder."""
 
     def __init__(self, report: Path, attempt_id: str) -> None:
-        metadata = run_metadata(report)
+        path = report.parent / RUN_METADATA_NAME
+        metadata: dict[str, Any] = (
+            json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+        )
         if metadata.get("processing_attempt_id", attempt_id) != attempt_id:
             raise ExplanationError("曲線設定屬於不同的分析結果，請重新開啟。")
         profile = metadata.get("signal_processing_profile_json")

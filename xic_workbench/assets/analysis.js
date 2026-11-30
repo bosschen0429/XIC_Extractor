@@ -10,6 +10,7 @@ import {
   renderRoleSummary,
   renderSampleActions,
   sampleMetadata,
+  samplePages,
 } from "./analysis_samples.js";
 import {
   bindSetup,
@@ -196,6 +197,9 @@ try {
   checklist("untargeted");
   await act(reloadIstd);
   stopAnalysis = observeAnalysis();
+  for (const [page, spec] of Object.entries(samplePages))
+    if ($(spec.rawDir).value.trim() && !sampleMetadata.forPage(page).rows.length)
+      act(() => sampleMetadata.preview(page));
   unboot();
 } catch (error) {
   unboot();

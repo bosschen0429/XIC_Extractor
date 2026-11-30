@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import argparse
+import importlib
 import logging
 import multiprocessing
 import os
+import threading
 import webbrowser
 from pathlib import Path
 
@@ -78,6 +80,7 @@ def main(argv: list[str] | None = None) -> int:
         print("Press Ctrl+C to stop the local workspace.", flush=True)
         if not args.no_open:
             webbrowser.open(desktop.browser_handoff(url))
+        threading.Thread(target=_load_first_page_modules, daemon=True).start()
         try:
             server.serve_forever()
         except KeyboardInterrupt:
@@ -86,3 +89,18 @@ def main(argv: list[str] | None = None) -> int:
             server.server_close()
             workspace.close()
     return 0
+
+
+_FIRST_PAGE_MODULES = (
+    "xic_workbench.samples",
+    "xic_workbench.matrix_curation",
+    "xic_extractor.configuration.targets",
+    "openpyxl",
+)
+"""Modules the first page's requests import, loaded while the browser opens so
+those requests do not wait on each other's imports."""
+
+
+def _load_first_page_modules() -> None:
+    for name in _FIRST_PAGE_MODULES:
+        importlib.import_module(name)
