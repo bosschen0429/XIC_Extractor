@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal, TypeAlias, cast
+from typing import TYPE_CHECKING, Literal, cast
 
 from xic_extractor.alignment.result.scientific_alignment import (
     FinalizedScientificAlignment,
@@ -176,19 +176,11 @@ class FinalizedUntargetBatchApplicationResult:
         )
 
 
-FinalizedApplicationResult: TypeAlias = (
-    FinalizedTargetApplicationResult
-    | FinalizedUntargetApplicationResult
-    | FinalizedUntargetBatchApplicationResult
-)
-
-
 def _sample_sort_key(sample: SampleMetadata) -> str:
     return sample.sample_name
 
 
 __all__ = (
-    "FinalizedApplicationResult",
     "FinalizedTargetApplicationResult",
     "FinalizedUntargetApplicationResult",
     "FinalizedUntargetBatchApplicationResult",

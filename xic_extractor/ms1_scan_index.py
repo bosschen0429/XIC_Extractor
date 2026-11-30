@@ -1,15 +1,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Literal, Sequence
+from typing import Any, Sequence
 
 import numpy as np
 from numpy.typing import NDArray
 
 from xic_extractor.validation_primitives import require_finite_real, require_integer
-
-MS1IndexIntensityMode = Literal["max", "sum"]
-MS1_INDEX_CACHE_SCHEMA_VERSION = "ms1_scan_index_npz"
 
 
 @dataclass(frozen=True)

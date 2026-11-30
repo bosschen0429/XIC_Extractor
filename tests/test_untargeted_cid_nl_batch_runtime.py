@@ -18,7 +18,7 @@ from tests.untargeted_partition_fixtures import (
     build_dense_partition,
     execute_dense_partition,
 )
-from xic_extractor.alignment.cid_nl_inputs import CID_NL_ALIGNMENT_CONFIG
+from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.discovery.models import DiscoveryPeak
 from xic_extractor.sample_metadata import SampleMetadata
 
@@ -76,7 +76,7 @@ def test_runtime_batch_request_bounds_initial_and_recovery_by_sample_phase(
     events = []
     result = execute_dense_partition(
         batch,
-        alignment_config=CID_NL_ALIGNMENT_CONFIG,
+        alignment_config=AlignmentConfig(),
         progress_callback=events.append,
     )
     for stage in ("partition_initial", "partition_backfill", "partition_seal"):

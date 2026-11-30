@@ -62,7 +62,6 @@ def _reduce_mapping_proxy(
 copyreg.pickle(MappingProxyType, _reduce_mapping_proxy)
 
 
-SCHEMA_VERSION = "untargeted_cid_nl_real_data_runtime_result"
 BACKFILL_HALF_WINDOW_MIN = 1.0
 
 

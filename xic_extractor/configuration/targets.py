@@ -1,4 +1,3 @@
-import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -29,8 +28,6 @@ from xic_extractor.configuration.targeted_identification import (
 )
 from xic_extractor.configuration.targeted_strategy import TARGET_MZ_TOLERANCE_PPM
 from xic_extractor.mass_accuracy import mz_tolerance_da
-
-LOGGER = logging.getLogger(__name__)
 
 
 def parse_target_rows(

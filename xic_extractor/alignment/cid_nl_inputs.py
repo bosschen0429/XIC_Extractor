@@ -4,13 +4,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.peak_detection.cid_nl_method_assessment import (
     CidNlMethodAssessment,
 )
 from xic_extractor.sample_metadata import SampleMetadata
-
-CID_NL_ALIGNMENT_CONFIG = AlignmentConfig()
 
 
 @dataclass(frozen=True, slots=True)

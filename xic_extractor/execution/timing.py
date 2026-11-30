@@ -17,7 +17,6 @@ from xic_extractor.execution.process_memory import (
 )
 
 JsonMetric = str | int | float | bool | None
-TimingObserver = Callable[[Mapping[str, object]], None]
 
 
 @dataclass(frozen=True)

@@ -16,7 +16,6 @@ from typing import Literal, TypeAlias
 from xic_extractor.configuration.models import Target
 from xic_extractor.mass_accuracy import absolute_ppm_error, reference_mz_window
 
-SCHEMA_VERSION = "cid_nl_method_subject"
 BATCH_SCHEMA_VERSION = "cid_nl_method_subject_batch"
 CID_NL_METHOD_ID = "cid_nl"
 
@@ -402,7 +401,6 @@ __all__ = [
     "CidNlMethodSubject",
     "CidNlMethodSubjectContractError",
     "CidNlMethodSubjectKind",
-    "SCHEMA_VERSION",
     "UntargetedCidNlMethodSubjectBatch",
     "cid_nl_alignment_subject_worksets",
     "cid_nl_method_subject_from_target",

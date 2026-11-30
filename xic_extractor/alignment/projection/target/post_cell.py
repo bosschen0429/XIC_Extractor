@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal, TypeAlias
 
 from xic_extractor.alignment.cell_decision.owner import (
     ProductionCellDecision,
@@ -14,8 +13,6 @@ from xic_extractor.alignment.projection.target.pre_cell import (
     TargetProjectionContractError,
     TargetRowBinding,
 )
-
-TargetInclusionReason: TypeAlias = Literal["fixed_target_row"]
 
 
 @dataclass(frozen=True, slots=True)
