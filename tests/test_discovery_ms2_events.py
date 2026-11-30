@@ -285,6 +285,36 @@ def test_observed_loss_error_equal_to_tolerance_is_accepted() -> None:
     assert seeds[0].scan.observed_loss_error_ppm == pytest.approx(10.0)
 
 
+def test_monoisotopic_loss_at_tolerance_outside_isolation_window_is_kept() -> None:
+    """A recorded monoisotopic ion can lie beyond the isolation window."""
+    from dataclasses import replace
+
+    from xic_extractor.ms2_scan_models import Ms2PrecursorMetadata
+
+    scan_precursor_mz = 260.1152
+    monoisotopic_mz = scan_precursor_mz - 2.00671
+    product_mz = _product_for_loss_ppm(precursor_mz=monoisotopic_mz, ppm=10.0)
+    event = _scan_event(
+        precursor_mz=scan_precursor_mz, masses=[product_mz], intensities=[12000.0]
+    )
+    metadata = Ms2PrecursorMetadata(
+        monoisotopic_mz=monoisotopic_mz,
+        charge=1,
+        isolation_width_da=0.4,
+        isolation_offset_da=0.0,
+    )
+    raw = _FakeRaw(
+        [replace(event, scan=replace(event.scan, precursor_metadata=metadata))]
+    )
+
+    seeds = collect_strict_nl_events(
+        raw, raw_file=RAW_FILE, settings=_settings(nl_tolerance_ppm=10.0)
+    )
+
+    assert [seed.scan.precursor_mz_basis for seed in seeds] == ["scan_monoisotopic"]
+    assert seeds[0].scan.observed_loss_error_ppm == pytest.approx(10.0)
+
+
 def test_matching_products_rank_by_loss_error_then_intensity() -> None:
     precursor_mz = 258.1085
     best_by_error = _product_for_loss_ppm(precursor_mz=precursor_mz, ppm=3.0)
