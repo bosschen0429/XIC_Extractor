@@ -4,13 +4,19 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
-from xic_extractor.sample_groups import sample_group_key
+from xic_extractor.sample_groups import ROLE_GROUPS, sample_group_key
 
 PALETTE_SIZE = 8
 _DISTINCT_SLOTS = (1, 4, 3, 2, 8, 7, 5, 6)
 """Palette slots in the order that keeps the first groups of a batch furthest
 apart: blue, orange, purple, green, red, teal, rose, slate."""
-_NEUTRAL = {"": "var(--group-other)", "qc": "var(--group-qc)"}
+_NEUTRAL = {
+    **{sample_group_key(role): "var(--group-other)" for role in ROLE_GROUPS.values()},
+    "": "var(--group-other)",
+    "qc": "var(--group-qc)",
+}
+"""Role groups mean "no group given": neutral, so palette slots go only to
+the groups a user names, the same set on every screen."""
 
 
 def group_colors(groups: Iterable[str]) -> dict[str, str]:

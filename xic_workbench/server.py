@@ -371,7 +371,7 @@ def create_server(
             elif path in {"/api/samples/preview", "/api/samples/read"}:
                 from xic_workbench.samples import read_batch_samples
 
-                headers = path == "/api/samples/read"
+                headers = path == "/api/samples/read" and bool(values.get("dll_dir"))
                 result = read_batch_samples(
                     workspace.analysis.config_dir,
                     Path(values["raw_dir"]),

@@ -276,3 +276,17 @@ def test_filename_preview_counts_a_copy_in_another_folder_once(tmp_path, monkeyp
         tmp_path / "config", raw_dir, dll_dir=None, read_headers=False
     )
     assert sorted(row["raw_stem"] for row in result["samples"]) == ["QC_1", "S1"]
+
+
+def test_header_read_without_a_dll_folder_lists_files_instead(tmp_path, monkeypatch):
+    from tests.workbench_http import workbench_client
+    from tests.workbench_review_fixtures import review_workspace
+
+    raw_dir = _raw_batch(tmp_path, monkeypatch, ("S1", "QC_1"))
+    with workbench_client(review_workspace(config_dir=tmp_path / "config")) as request:
+        status, result, _ = request(
+            "/api/samples/read", {"raw_dir": str(raw_dir), "dll_dir": ""}
+        )
+    assert status == 200
+    assert result["summary"]["unreadable_raw"] == []
+    assert result["summary"]["chronology_pending"] is True

@@ -180,7 +180,8 @@ function syncQueryMode() {
   if (nearest) $("review-range-filters").open = true;
   validateNearestMz();
 }
-const folderKey = (path) => (path || "").replace(/[\\/]+/g, "/").replace(/\/$/, "").toLowerCase();
+export const folderKey = (path) =>
+  (path || "").trim().replace(/[\\/]+/g, "/").replace(/\/$/, "").toLowerCase();
 const resultFolder = (page) => page?.source.replace(/[\\/][^\\/]+$/, "");
 function applyPublishedCuration() {
   const result = state.publishedCuration;
@@ -795,13 +796,14 @@ async function openBatch() {
   document.dispatchEvent(new CustomEvent("xic:result-opened", {detail: page}));
 }
 async function loadBatch() {
+  const previous = state.page?.source;
   const page = await requestPage("/api/open", { source: $("source").value });
   $("query-form").reset();
   state.filters = {};
   state.samples = new Set();
   state.awaitingPreview = page.overview?.kind === "untargeted" && page.curatable &&
     !page.curation && !page.curation_preview;
-  if (page.raw_dir) $("raw-dir").value = page.raw_dir;
+  if (page.raw_dir && page.source !== previous) $("raw-dir").value = page.raw_dir;
   renderPage(page);
   showSourceForm(false);
   if (page.overview) showTargetedOverview();
@@ -1206,7 +1208,7 @@ export const ready = action(async () => {
   const review = await api("/api/review");
   if (review.page) {
     $("source").value = review.page.source;
-    if (review.page.raw_dir) $("raw-dir").value = review.page.raw_dir;
+    if (review.page.raw_dir && !$("raw-dir").value) $("raw-dir").value = review.page.raw_dir;
     renderPage(review.page);
     showSourceForm(false);
     if (review.job) state.samples = new Set(review.job.sample_ids);

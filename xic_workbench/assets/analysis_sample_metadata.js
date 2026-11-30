@@ -113,16 +113,24 @@ export function createSampleMetadata({ request, inputs, jobBusy = () => false })
       sets[page] = empty();
       publish([page], true);
     },
-    async preview(page, validate = () => true) {
+    async preview(page, validate = () => true, confirmedOnly = false) {
       const { raw_dir, sequence_source } = inputs(page);
       const read = beginRead(page, { raw_dir, sequence_source });
       if (!(await validate()) || !current(read)) return false;
       const result = await request("/api/samples/preview", read.paths);
+      if (confirmedOnly && !result.summary?.confirmed) return false;
       return adopt(read, result);
     },
     async readHeaders(page) {
-      const read = beginRead(page, inputs(page));
-      return adopt(read, await request("/api/samples/read", read.paths));
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const read = beginRead(page, inputs(page));
+        if (!read.paths.dll_dir) return false;
+        const result = await request("/api/samples/read", read.paths);
+        if (adopt(read, result)) return true;
+        if (!matching(page, read.paths)) return false;
+        await (saves.get(read.paths.raw_dir) || Promise.resolve()).catch(() => {});
+      }
+      return false;
     },
     prepareJob({ page, raw_dir, dll_dir, sequence_source }) {
       const read = beginRead(page, { raw_dir, dll_dir, sequence_source });

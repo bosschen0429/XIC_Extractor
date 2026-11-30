@@ -66,6 +66,14 @@ def review_raw_paths(
                 ).entries
             except ValueError as exc:
                 raise RawFolderError(str(exc)) from exc
+            unreadable = [
+                e.raw_path for e in entries if e.context_reason == "unreadable"
+            ]
+            if unreadable:
+                raise ExplanationError(
+                    f"讀不到樣本 {stem} 的 RAW 檔頭："
+                    + "、".join(str(path) for path in unreadable)
+                )
             if len(entries) > 1:
                 raise RawFolderError(
                     f"樣本 {stem} 對應多次不同的進樣，請選擇唯一對應的資料夾："

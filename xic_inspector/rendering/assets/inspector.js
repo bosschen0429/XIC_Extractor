@@ -473,7 +473,7 @@
   const tickNum=v=>v===0?'0':Math.abs(v)>=1e6?v.toExponential(1):Math.abs(v)>=100?Math.round(v).toLocaleString('en-US'):num(v);
   const num=v=>finite(v)?v.toLocaleString('en-US',{maximumFractionDigits:3}):'未提供';
   const sample=id=>sampleById.get(id), sampleName=id=>sample(id)?.label||id||'未記錄樣本名稱';
-  const roleGroups=new Set(['sample','qc','std','blank','other']), byGroup=catalog.some(s=>s.group&&!roleGroups.has(s.group.trim().toLowerCase()));
+  const byGroup=catalog.some(s=>String(s.group_color||'').startsWith('var(--curve-'));
   const color=id=>(byGroup&&sample(id)?.group_color)||colors[(sampleColors.get(id)??0)%colors.length];
   const groupDot=group=>{const fill=byGroup&&sample(group.rows[0]?.id)?.group_color;return fill?`<span class="sample-dot" style="background:${esc(fill)}" aria-hidden="true"></span>`:'';};
   const itemRows=item=>Array.isArray(item.samples)?item.samples:[];

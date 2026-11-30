@@ -127,7 +127,6 @@ try {
   renderCidSuggestions();
   ui.setTheme(state.config.preferences.theme || "light");
   $("dll-dir").value = state.config.settings.dll_dir || "";
-  $("raw-dir").value ||= state.config.untargeted.raw_dir;
   applyThemeButton();
   renderReaderSetup(state.config.thermo_reader);
   renderSettings(state.config.settings);
@@ -197,12 +196,18 @@ try {
   checklist("untargeted");
   await act(reloadIstd);
   stopAnalysis = observeAnalysis();
-  for (const [page, spec] of Object.entries(samplePages))
-    if ($(spec.rawDir).value.trim() && !sampleMetadata.forPage(page).rows.length)
-      act(async () => {
-        await sampleMetadata.preview(page);
-        await sampleMetadata.readHeaders(page).catch(() => false);
-      });
+  const headerReads = new Set();
+  for (const [page, spec] of Object.entries(samplePages)) {
+    if (!$(spec.rawDir).value.trim() || sampleMetadata.forPage(page).rows.length)
+      continue;
+    const inputs = [spec.rawDir, spec.sequence, spec.dll].map((id) => $(id).value);
+    const shared = headerReads.has(inputs.join("|"));
+    headerReads.add(inputs.join("|"));
+    act(async () => {
+      await sampleMetadata.preview(page, undefined, true);
+      if (!shared) await sampleMetadata.readHeaders(page).catch(() => false);
+    });
+  }
   unboot();
 } catch (error) {
   unboot();

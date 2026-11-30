@@ -24,7 +24,7 @@ def canonicalize_sample_groups(groups: Iterable[str]) -> tuple[str, ...]:
     )
 
 
-_ROLE_GROUPS = {
+ROLE_GROUPS = {
     "sample": "Sample",
     "qc": "QC",
     "std": "STD",
@@ -47,4 +47,4 @@ def resolve_sample_group(
         if sample_group_key(metadata.group):
             return " ".join(metadata.group.split())
         sample_role = metadata.sample_role
-    return _ROLE_GROUPS[sample_role] if sample_role is not None else "Other"
+    return ROLE_GROUPS[sample_role] if sample_role is not None else "Other"

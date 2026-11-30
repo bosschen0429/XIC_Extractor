@@ -1,7 +1,12 @@
 import { createCurationSession } from "./analysis_curation_session.js";
 import { showResult } from "./analysis_setup.js";
 import { analysis, state, updateConfig } from "./analysis_state.js";
-import { curationPreviewed, curationPreviewSettled, showBatchOverview } from "./workspace.js";
+import {
+  curationPreviewed,
+  curationPreviewSettled,
+  folderKey,
+  showBatchOverview,
+} from "./workspace.js";
 import {
   $,
   act,
@@ -28,8 +33,6 @@ export function loadCurationSource(sourceDir, samples) {
   $("curation-nucleosides").value = "";
   curation.load(sourceDir, samples);
 }
-const folderKey = (path) =>
-  (path || "").trim().replace(/[\\/]+/g, "/").replace(/\/$/, "").toLowerCase();
 export function showCurationResult() {
   const curated = analysis.snapshot.results.curation;
   $("curation-result").hidden =

@@ -3701,7 +3701,6 @@ def test_targeted_row_xic_without_raw_asks_once_and_opens_when_the_folder_is_set
     page.set_viewport_size({"width": 1280, "height": 480})
     workbook = write_rare_detection_workbook(tmp_path / "rare.xlsx")
     _open_results(page)
-    page.locator("#raw-dir").evaluate("input => { input.value = ''; }")
     page.locator("#source").fill(str(workbook))
     page.locator("#open-form button[type=submit]").click()
     page.locator("#targeted-overview td button", has_text="Analyte").click()
@@ -3729,24 +3728,21 @@ def test_targeted_row_xic_without_raw_asks_once_and_opens_when_the_folder_is_set
     expect(page.locator("#xic-sample")).to_have_value("S5")
 
 
-@pytest.mark.parametrize("recorded", [False, True])
-def test_targeted_row_xic_reads_the_raw_folder_of_the_result(
-    workbench, tmp_path, monkeypatch, recorded
+def test_targeted_row_xic_reads_the_raw_folder_the_result_recorded(
+    workbench, tmp_path, monkeypatch
 ):
     from tests.xic_inspector_targeted_workbook_fixtures import (
         install_targeted_raws,
         write_rare_detection_workbook,
     )
 
-    raw_dir = tmp_path / ("recorded-raw" if recorded else "raw")
+    raw_dir = tmp_path / "recorded-raw"
     install_targeted_raws(monkeypatch, raw_dir, {"S5": 1000}, pair_scale=1000)
     (tmp_path / "dll").mkdir()
     page = workbench
-    workbook = write_rare_detection_workbook(
-        tmp_path / "rare.xlsx", raw_dir=raw_dir if recorded else None
-    )
+    workbook = write_rare_detection_workbook(tmp_path / "rare.xlsx", raw_dir=raw_dir)
     _open_results(page)
-    expect(page.locator("#raw-dir")).to_have_value(str(tmp_path / "raw"))
+    expect(page.locator("#raw-dir")).to_have_value("")
     page.locator("#source").fill(str(workbook))
     page.locator("#open-form button[type=submit]").click()
     expect(page.locator("#raw-dir")).to_have_value(str(raw_dir))
@@ -3756,6 +3752,13 @@ def test_targeted_row_xic_reads_the_raw_folder_of_the_result(
     ).click()
     review = _wait_for_curve_report(page)
     expect(review.locator(".tx-chart-title")).to_have_text(["Analyte", "ISTD"])
+    moved = str(tmp_path / "moved")
+    page.locator("#raw-dir").evaluate(
+        "(input, value) => { input.value = value; }", moved
+    )
+    with page.expect_response(lambda r: r.url.endswith("/api/open")):
+        page.locator("#open-form").evaluate("form => form.requestSubmit()")
+    expect(page.locator("#raw-dir")).to_have_value(moved)
 
 
 def test_read_first_opens_on_minority_rows_and_clearing_lists_all(workbench, tmp_path):
@@ -5598,12 +5601,14 @@ def test_a_saved_raw_folder_lists_its_samples_on_open_without_a_job(
     page = workbench
     install_fake_raw_headers(monkeypatch)
     _placeholder_batch(tmp_path / "raw", ("Tumor_1", "QC_1"))
-    started = []
+    started, header_reads = [], []
     page.on(
         "request",
         lambda request: (
             started.append(request.post_data_json)
             if request.url.endswith("/api/analysis/start")
+            else header_reads.append(request.url)
+            if request.url.endswith("/api/samples/read")
             else None
         ),
     )
@@ -5626,3 +5631,54 @@ def test_a_saved_raw_folder_lists_its_samples_on_open_without_a_job(
         page.wait_for_timeout(100)
     assert orders() == [[1, 2], [1, 2]]
     assert started == []
+    assert len(header_reads) == 1
+
+
+def test_an_edit_during_the_background_header_read_is_kept_and_read_again(
+    workbench, config_dir, tmp_path, monkeypatch
+):
+    from xic_workbench.samples import save_batch_samples
+
+    page = workbench
+    install_fake_raw_headers(monkeypatch)
+    batch = tmp_path / "raw"
+    _placeholder_batch(batch, ("Tumor_1", "QC_1"))
+    save_batch_samples(
+        config_dir,
+        batch,
+        [
+            asdict(SampleMetadata("Tumor_1", "Tumor_1", sample_role="sample")),
+            asdict(SampleMetadata("QC_1", "QC_1", sample_role="qc")),
+        ],
+    )
+    held = []
+    page.route("**/api/samples/read", lambda route: held.append(route))
+    page.reload()
+    expect(page.locator("#t-role-summary")).to_have_text("Sample 1 · QC 1")
+    deadline = time.monotonic() + 10
+    while not held and time.monotonic() < deadline:
+        page.wait_for_timeout(50)
+    assert len(held) == 1
+    with page.expect_response(lambda r: r.url.endswith("/api/samples/save")):
+        page.evaluate(
+            """async () => {
+            const {sampleMetadata} = await import('/assets/analysis_samples.js');
+            sampleMetadata.edit('targeted', ['Tumor_1'], {group: 'Tumor'});
+        }"""
+        )
+    held.pop().continue_()
+    page.unroute("**/api/samples/read")
+
+    def rows():
+        return page.evaluate(
+            """async () => {
+            const {sampleMetadata} = await import('/assets/analysis_samples.js');
+            return sampleMetadata.forPage('targeted').rows.map(
+                row => [row.raw_stem, row.group, row.injection_order]);
+        }"""
+        )
+
+    deadline = time.monotonic() + 10
+    while rows() != [["Tumor_1", "Tumor", 1], ["QC_1", "", 2]]:
+        assert time.monotonic() < deadline, rows()
+        page.wait_for_timeout(100)

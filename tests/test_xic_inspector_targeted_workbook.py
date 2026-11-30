@@ -240,10 +240,8 @@ def test_targeted_http_loads_saved_values_and_diagnostic_pair_without_writes(
     assert workbook.read_bytes() == before
 
 
-@pytest.mark.parametrize("same_injection", [True, False])
-def test_targeted_curve_reads_the_copy_analysis_read(
-    tmp_path, monkeypatch, same_injection
-):
+@pytest.mark.parametrize("copies", ["same_injection", "distinct", "unreadable"])
+def test_targeted_curve_reads_the_copy_analysis_read(tmp_path, monkeypatch, copies):
     import os
 
     from tests.raw_header_fakes import install_fake_raw_headers
@@ -259,12 +257,19 @@ def test_targeted_curve_reads_the_copy_analysis_read(
         monkeypatch, raw_dir, {"Sample A": 100, "Sample B": 300}
     )
     install_fake_raw_headers(monkeypatch)
+    if copies == "unreadable":
+        from xic_extractor.raw_reader import RawReaderError
+
+        def unreadable(path, _dll_dir):
+            raise RawReaderError(f"cannot open {path.name}")
+
+        monkeypatch.setattr("xic_extractor.raw_sequence._analysis_header", unreadable)
     original = raw_dir / "Sample A.raw"
     copy = raw_dir / "other-batch" / "Sample A.RAW"
     copy.parent.mkdir()
     copy.write_bytes(original.read_bytes())
     stamp = original.stat().st_mtime
-    os.utime(copy, (stamp, stamp if same_injection else stamp + 600))
+    os.utime(copy, (stamp, stamp if copies == "same_injection" else stamp + 600))
     opened = []
     fake = review_xics.open_raw
     monkeypatch.setattr(
@@ -288,13 +293,19 @@ def test_targeted_curve_reads_the_copy_analysis_read(
             )
         )
 
-    if same_injection:
+    if copies == "same_injection":
         assert {item.sample for item in acquire()} == {"Sample A", "Sample B"}
         assert original.resolve() in opened and copy.resolve() not in opened
+        return
+    with pytest.raises(ExplanationError) as raised:
+        acquire()
+    assert not reads
+    if copies == "distinct":
+        assert isinstance(raised.value, review_xics.RawFolderError)
+        assert re.search("Sample A.*不同的進樣", str(raised.value))
     else:
-        with pytest.raises(ExplanationError, match="Sample A.*不同的進樣"):
-            acquire()
-        assert not reads
+        assert not isinstance(raised.value, review_xics.RawFolderError)
+        assert "讀不到樣本 Sample A 的 RAW 檔頭" in str(raised.value)
 
 
 def test_nd_support_uses_saved_istd_rt_through_http(tmp_path, monkeypatch):
@@ -740,11 +751,12 @@ def test_group_colors_follow_the_group_set_not_order_or_case() -> None:
 
     assert forward == backward
     assert len(set(forward.values())) == PALETTE_SIZE
-    assert group_colors(["Tumor", "Normal", "Benign"]) == {
-        "Tumor": "var(--curve-3)",
-        "Normal": "var(--curve-4)",
-        "Benign": "var(--curve-1)",
-    }
+    named = {"Tumor": "var(--curve-3)", "Normal": "var(--curve-4)"}
+    named["Benign"] = "var(--curve-1)"
+    assert group_colors(["Tumor", "Normal", "Benign"]) == named
+    with_roles = group_colors(["Tumor", "Normal", "Benign", "Sample", "Blank"])
+    assert {group: with_roles[group] for group in named} == named
+    assert with_roles["Sample"] == with_roles["Blank"] == "var(--group-other)"
     assert (
         group_colors(["Tumor", "TUMOR "])["TUMOR"] == group_colors(["Tumor"])["Tumor"]
     )
