@@ -188,9 +188,7 @@ def _group_with_missing_apex_review(
     return report, matrix
 
 
-def _quality_review_report(
-    tmp_path, *, membership_risks=None, measured_mz_by_sample=None
-):
+def _quality_review_report(tmp_path, *, membership_risks=None):
     """Two samples in one feature: advisory facts traverse the actual review store."""
     from types import SimpleNamespace as NS
 
@@ -261,7 +259,6 @@ def _quality_review_report(
                 cid,
                 sid,
                 precursor_mz=500.0,
-                ms1_apex_mz=(measured_mz_by_sample or {}).get(sid),
                 **discovery(cid),
             )
             writer.add_terminal(

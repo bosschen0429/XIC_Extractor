@@ -76,8 +76,6 @@ class ItemEvidence:
     cells: tuple[dict[str, Any], ...]
     support_origins: dict[str, dict[str, Any]]
     review_summary: dict[str, Any]
-    members: tuple[dict[str, Any], ...]
-    measured_mz: dict[CandidateKey, float | None]
 
 
 def _candidate_ref(key: CandidateKey) -> str:
@@ -194,10 +192,6 @@ def build_item_evidence(
         cells=tuple(cells),
         support_origins=origins,
         review_summary=review_summary,
-        members=members if kind == "row" else (),
-        measured_mz={
-            key: evidence.candidates[key].fields["ms1_apex_mz"] for key in scoped
-        },
     )
 
 
@@ -430,17 +424,6 @@ class CidNlSource:
                     view,
                     samples=samples,
                     readable_records=self._readable_records(view),
-                    measured_mz_by_candidate=view.measured_mz,
-                    relationship_members=[
-                        {
-                            "subject_id": member["subject_id"],
-                            "sample_id": member["sample_key"],
-                            "sample_label": self.sample_labels.get(
-                                member["sample_key"], member["sample_key"]
-                            ),
-                        }
-                        for member in view.members
-                    ],
                 )
             )
         return rendered

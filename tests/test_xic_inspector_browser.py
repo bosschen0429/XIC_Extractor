@@ -668,32 +668,15 @@ def test_inspector_reads_injection_order_from_final_calibration_summary(review_p
         "sample_rt_calibration": None,
         "injection_order": {"Sample 0": 8, "Sample 1": 3, "Sample 2": 6},
     }
-    item = payload["items"][0]
-    item["relationship_members"] = [
-        {"subject_id": f"M{i}", "sample_id": f"S{i}", "sample_label": f"Sample {i}"}
-        for i in range(3)
-    ]
     page = review_page
     page.set_content('<div id="host"></div>')
     _load_view_assets(page)
     page.evaluate(
-        "payload=>XicInspector.mount(document.getElementById('host'),payload,{mode:'result'})",
+        "payload=>XicInspector.mount(document.getElementById('host'),payload,{mode:'curves'})",
         payload,
     )
-    lanes = page.locator("#host .relationship-lane")
-    expect(lanes).to_have_count(3)
-    assert lanes.evaluate_all("nodes=>nodes.map(n=>n.dataset.laneMember)") == [
-        "M1",
-        "M2",
-        "M0",
-    ]
-    assert lanes.evaluate_all("nodes=>nodes.map(n=>n.dataset.injectionOrder)") == [
-        "3",
-        "6",
-        "8",
-    ]
-    expect(page.locator("#host .relationship-lane .injection-order")).to_have_text(
-        ["03", "06", "08"]
+    expect(page.locator("#host .curve-sample-name")).to_have_text(
+        ["Sample 1", "Sample 2", "Sample 0"]
     )
 
 
@@ -1392,50 +1375,15 @@ def test_low_snr_hint_is_sample_scoped_and_does_not_replace_matrix_value(
     _load_view_assets(page)
     page.evaluate(
         "payload => XicInspector.mount("
-        "document.getElementById('quality-view'), payload, {mode:'result'})",
+        "document.getElementById('quality-view'), payload, {mode:'curves'})",
         payload,
     )
-    strong = page.locator('[data-sample-row="S1"]')
-    weak = page.locator('[data-sample-row="S2"]')
+    strong = page.locator('tr[data-sample-id="S1"]')
+    weak = page.locator('tr[data-sample-id="S2"]')
     expect(strong).not_to_contain_text("低 SNR")
     expect(weak).to_contain_text("低 SNR")
     expect(strong).to_contain_text("1.000e+3")
     expect(weak).to_contain_text("2.000e+3")
-    assert matrix.read_bytes() == before
-
-
-def test_measured_mz_readout_keeps_sample_values_and_missing_measurements(
-    review_page, tmp_path
-):
-    from tests.explanation_review_fixtures import _quality_review_report
-
-    report, matrix = _quality_review_report(
-        tmp_path, measured_mz_by_sample={"S1": 500.2010, "S2": None}
-    )
-    before = matrix.read_bytes()
-    payload = prepare_report(
-        report, SelectionRequest(strategy="query", group_ids=("G1",))
-    ).payload
-    assert {
-        witness["sample_key"]: witness["ms1_apex_mz"]
-        for witness in payload["items"][0]["witnesses"]
-    } == {"S1": 500.2010, "S2": None}
-    page = review_page
-    page.set_content('<div id="mass-view"></div>')
-    _load_view_assets(page)
-    page.evaluate(
-        "payload => XicInspector.mount("
-        "document.getElementById('mass-view'), payload, {mode:'result'})",
-        payload,
-    )
-    page.locator('[data-focus="S1"]').click()
-    expect(page.locator('[data-readout="measured-mz"]')).to_have_text(
-        "實測 MS1 apex m/z：500.201000"
-    )
-    page.locator('[data-focus="S2"]').click()
-    expect(page.locator('[data-readout="measured-mz"]')).to_have_text(
-        "實測 MS1 apex m/z：未提供"
-    )
     assert matrix.read_bytes() == before
 
 
@@ -1458,18 +1406,41 @@ def test_accepted_competition_is_visible_only_on_its_sample(
     _load_view_assets(page)
     page.evaluate(
         "payload => XicInspector.mount("
-        "document.getElementById('risk-view'), payload, {mode:'result'})",
+        "document.getElementById('risk-view'), payload, {mode:'curves'})",
         payload,
     )
     root = page.locator("#risk-view")
-    strong = page.locator('[data-sample-row="S1"]')
-    competing = page.locator('[data-sample-row="S2"]')
-    expect(strong).not_to_contain_text("另一組")
-    expect(competing.locator(".cell-risk")).to_contain_text(
+    strong = page.locator('tr[data-sample-id="S1"]')
+    competing = page.locator('tr[data-sample-id="S2"]')
+    expect(strong.locator(".competition-mark")).to_have_count(0)
+    expect(competing.locator(".competition-mark")).to_have_count(1)
+    competing.hover()
+    expect(root.locator(".curve-tooltip")).to_contain_text(
         "可能改歸另一組：1 個峰，RT 1.2 min"
     )
     expect(strong).to_contain_text("1.000e+3")
     expect(competing).to_contain_text("2.000e+3")
-    expect(root.locator(".evidence-panel")).to_have_count(0)
     expect(root).not_to_contain_text("成本")
     assert matrix.read_bytes() == before
+
+
+def test_bundle_trace_roles_keep_distinct_lines_in_curve_review(review_page, tmp_path):
+    transition = _fixture_bundle().transitions[0]
+    base = replace(transition.traces[0], trace_id="base", role="base")
+    plus = replace(base, trace_id="plus", role="plus_1", mz=502.2)
+    source = tmp_path / "channels.json"
+    write_curve_bundle(CurveBundle((replace(transition, traces=(base, plus)),)), source)
+    payload = prepare_report(source, SelectionRequest()).payload
+    page = review_page
+    page.set_content('<div id="host"></div>')
+    _load_view_assets(page)
+    page.evaluate(
+        "payload=>XicInspector.mount(document.getElementById('host'),payload,{mode:'curves'})",
+        payload,
+    )
+    lines = page.locator("#host svg[data-curve-chart] polyline")
+    expect(lines).to_have_count(2)
+    dashes = lines.evaluate_all(
+        "lines=>lines.map(line=>line.getAttribute('stroke-dasharray'))"
+    )
+    assert len(set(dashes)) == 2

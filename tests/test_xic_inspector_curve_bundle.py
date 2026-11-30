@@ -1,7 +1,6 @@
 """The portable curve source must survive a file handoff without RAW access."""
 
 import json
-import re
 from dataclasses import replace
 from pathlib import Path
 
@@ -11,7 +10,6 @@ from tests.inspector_fixtures import as_served, served_payload
 from tests.xic_inspector_curve_bundle_fixtures import (
     _fixture_bundle,
 )
-from tests.xic_inspector_html_fixtures import _evaluate_report_functions
 from xic_inspector.api import (
     InspectorError,
     SelectionRequest,
@@ -254,49 +252,6 @@ def test_saved_quantity_and_integration_reach_the_readout(tmp_path, second_value
     assert curves["source-s1"]["integration"]["apex_rt_min"] == 6.1
     assert [s["kind"] for s in curves["source-s1"]["processed_curves"]] == ["smoothed"]
     assert curves["successor-s2"]["area"] is None
-    rendered = _evaluate_report_functions(
-        payload,
-        "state.sample='sample-1';normalize(items[0],true);"
-        "return JSON.stringify({readout:readout(items[0]),"
-        "table:cellTable(items[0])});",
-    )
-    assert 'data-readout="area">1.205e+2 <span>counts·s' in rendered["readout"]
-    assert 'data-readout="raw-apex"' not in rendered["readout"]
-    assert 'data-readout="quantity">1.725e+1' in rendered["readout"]
-    expected = (
-        'area-empty">空值'
-        if second_value is None
-        else ('class="num">0<' if second_value == 0 else 'class="num">4.213e+1<')
-    )
-    assert expected in rendered["table"]
-
-
-def test_readout_shows_one_area_on_the_curve_that_gave_the_value(tmp_path):
-    transition = _fixture_bundle().transitions[0]
-    first, second = transition.traces
-    first = replace(
-        first, integration=CurveIntegration(17.25, 6.1, "published_matrix_value")
-    )
-    bundle = CurveBundle(
-        (
-            replace(
-                transition,
-                traces=(first, second),
-                quantifications=(SampleQuantification("sample-1", 17.25, "counts·s"),),
-            ),
-        )
-    )
-    source = tmp_path / "curves.json"
-    write_curve_bundle(bundle, source)
-    payload = served_payload(source, SelectionRequest())
-    rendered = _evaluate_report_functions(
-        payload,
-        "state.sample='sample-1';normalize(items[0],true);"
-        "return JSON.stringify({readout:readout(items[0])});",
-    )
-
-    assert 'data-readout="area"' not in rendered["readout"]
-    assert 'data-readout="quantity">1.725e+1' in rendered["readout"]
 
 
 @pytest.mark.parametrize(
@@ -343,42 +298,6 @@ def test_invalid_saved_result_projection_is_rejected(tmp_path, mutation):
     source.write_text(json.dumps(body), encoding="utf-8")
     with pytest.raises(InspectorError, match="Invalid curve bundle"):
         prepare_report(source, SelectionRequest())
-
-
-def test_distinct_trace_roles_read_as_channels_of_one_sample(tmp_path):
-    transition = _fixture_bundle().transitions[0]
-    base = replace(transition.traces[0], trace_id="s1-base", role="base")
-    plus = replace(base, trace_id="s1-plus_1", role="plus_1", mz=502.2)
-    first = replace(transition.traces[1], trace_id="s2-a", role="reacquisition")
-    second = replace(first, trace_id="s2-b", mz=501.3)
-    source = tmp_path / "channels.json"
-    write_curve_bundle(
-        CurveBundle((replace(transition, traces=(base, plus, first, second)),)),
-        source,
-    )
-    payload = served_payload(source, SelectionRequest())
-    rendered = _evaluate_report_functions(
-        payload,
-        "const item=items[0];"
-        "return JSON.stringify({"
-        "summary:summary(item),plot:plot(item,'raw'),key:channelKey(item),"
-        "labels:candidates(item,'sample-1').map(candidateLabel)});",
-    )
-    assert "<dt>多個候選</dt><dd>1<small>個樣本</small>" in rendered["summary"]
-    assert 'title="sample-two"' in rendered["summary"]
-    dashes = dict(
-        re.findall(
-            r'data-curve-ref="([^"]+)"[^>]*stroke-dasharray="([^"]*)"',
-            rendered["plot"],
-        )
-    )
-    assert dashes["s1-base"] != dashes["s1-plus_1"]
-    assert dashes["s2-a"] == dashes["s2-b"] == ""
-    assert re.findall(r"</svg>([^<]+)</span>", rendered["key"]) == ["base", "plus_1"]
-    assert [label.split(" · ")[0] for label in rendered["labels"]] == [
-        "base",
-        "plus_1",
-    ]
 
 
 @pytest.mark.parametrize("change", ("missing", "extra"))

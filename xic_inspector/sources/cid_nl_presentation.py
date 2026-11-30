@@ -211,8 +211,6 @@ def build_render_item(
     *,
     samples: list[dict[str, Any]],
     readable_records: list[dict[str, Any]],
-    measured_mz_by_candidate: Mapping[tuple[str, str], float | None],
-    relationship_members: list[dict[str, Any]],
 ) -> dict[str, Any]:
     """Assemble presentation from selected evidence; never select or reload it."""
     item = view.item
@@ -224,17 +222,8 @@ def build_render_item(
         "rt_apex_min": item.witnesses[0].rt_apex_min if item.witnesses else None,
         **_item_labels(view, samples),
         "samples": samples,
-        "witnesses": [
-            {
-                **asdict(w),
-                "ms1_apex_mz": measured_mz_by_candidate.get(
-                    (w.candidate_id, w.sample_key)
-                ),
-            }
-            for w in item.witnesses
-        ],
+        "witnesses": [asdict(witness) for witness in item.witnesses],
         "details": {"readable_records": readable_records},
         "review_summary": view.review_summary,
-        "relationship_members": relationship_members,
         "curves": [],
     }
