@@ -843,8 +843,10 @@ class ReviewWorkspace:
     def _store_view(self, view_id: str, prepared: PreparedReport) -> None:
         path = self._folder / f"{view_id}.view.json"
         try:
-            with path.open("w", encoding="utf-8") as stream:
-                json.dump(prepared.payload, stream, ensure_ascii=False, allow_nan=False)
+            path.write_text(
+                json.dumps(prepared.payload, ensure_ascii=False, allow_nan=False),
+                encoding="utf-8",
+            )
         except Exception:
             path.unlink(missing_ok=True)
             raise
@@ -856,10 +858,13 @@ class ReviewWorkspace:
         except KeyError:
             raise FileNotFoundError("檢閱頁已不存在，請重新開啟選取項目。") from None
 
+    def view_bytes(self, view_id: str) -> bytes:
+        """The captured owner facts of one interactive view, as stored JSON."""
+        with self._lock:
+            return self._view_path(view_id).read_bytes()
+
     def view_payload(self, view_id: str) -> dict[str, Any]:
-        """Read the captured owner facts of one interactive view."""
-        with self._lock, self._view_path(view_id).open(encoding="utf-8") as stream:
-            return json.load(stream)
+        return json.loads(self.view_bytes(view_id))
 
     def close(self) -> None:
         self.analysis.close()
