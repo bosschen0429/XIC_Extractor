@@ -17,7 +17,6 @@ class Trace:
     rt_min: float
     rt_max: float
     ppm_tol: float
-    source: str = ""
     acquisition_source_id: str = ""
 
     @classmethod
@@ -31,7 +30,6 @@ class Trace:
         rt_min: float,
         rt_max: float,
         ppm_tol: float,
-        source: str = "",
         acquisition_source_id: str = "",
     ) -> Trace:
         rt_array = np.asarray(rt, dtype=float)
@@ -51,7 +49,6 @@ class Trace:
             rt_min=rt_min,
             rt_max=rt_max,
             ppm_tol=ppm_tol,
-            source=source,
             acquisition_source_id=acquisition_source_id,
         )
 
@@ -83,7 +80,6 @@ def trace_from_xic_request(
     sample_name: str,
     request: XICRequest,
     xic_trace: XICTrace,
-    source: str = "",
     acquisition_source_id: str = "",
 ) -> Trace:
     return Trace(
@@ -94,7 +90,6 @@ def trace_from_xic_request(
         rt_min=request.rt_min,
         rt_max=request.rt_max,
         ppm_tol=request.ppm_tol,
-        source=source,
         acquisition_source_id=acquisition_source_id,
     )
 

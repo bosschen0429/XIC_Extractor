@@ -73,9 +73,6 @@ def _support_from_scans(
         candidate_peaks=first.candidate_peaks,
         policy=first.policy,
         scan_supports=members,
-        strict_nl_scan_count=len(
-            {member.support.dda_scan_number for member in members}
-        ),
     )
 
 

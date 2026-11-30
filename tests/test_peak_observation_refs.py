@@ -174,7 +174,6 @@ def _trace(
         rt_min=rt_min,
         rt_max=rt_max,
         ppm_tol=10.0,
-        source="synthetic_characterization",
         acquisition_source_id=acquisition_source_id,
     )
 

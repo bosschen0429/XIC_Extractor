@@ -32,7 +32,6 @@ class CidNlChromatographicSupport:
     candidate_peaks: tuple[PeakObservation, ...]
     policy: DdaCidNlPeakSupportPolicy
     scan_supports: tuple[DdaCidNlScanSupportMember, ...]
-    strict_nl_scan_count: int
 
 
 def _member_sort_key(

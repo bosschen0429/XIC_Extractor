@@ -181,7 +181,6 @@ def test_repeated_dda_scans_compose_one_order_neutral_chromatographic_event(
         42,
         43,
     )
-    assert forward.strict_nl_scan_count == 2
 
 
 def test_scan_mutation_invalidates_chromatographic_event_content(
@@ -314,7 +313,6 @@ def _peak(
         rt_min=7.7,
         rt_max=8.3,
         ppm_tol=10.0,
-        source="synthetic_characterization",
         acquisition_source_id=acquisition_source.acquisition_source_id,
     )
     integration = IntegrationResult(

@@ -12,9 +12,6 @@ from xic_extractor.processing_identity import AcquisitionSourceIdentity
 from xic_extractor.validation_primitives import require_owner_normalized_text
 from xic_extractor.xic_models import XICRequest, XICTrace
 
-NATIVE_SCAN_COORDINATE_KIND = "native_scan"
-"""Persisted coordinate kind of every acquired trace; native scans are the only one."""
-
 
 class AcquisitionContractError(ValueError):
     """Raised when an adapter cannot truthfully satisfy its declared capability."""
@@ -134,7 +131,6 @@ def acquire_trace_batch(
 
 
 __all__ = [
-    "NATIVE_SCAN_COORDINATE_KIND",
     "AcquiredTrace",
     "AcquisitionContractError",
     "BatchXICAdapter",

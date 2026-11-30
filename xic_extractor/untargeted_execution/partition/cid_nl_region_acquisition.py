@@ -437,7 +437,6 @@ def _measure_region(
                 sample_name=sample.sample_name,
                 request=request,
                 xic_trace=trace.trace,
-                source=__name__,
                 acquisition_source_id=acquisition_source.acquisition_source_id,
             )
         (peak,) = mint_physical_peak_observations(

@@ -31,10 +31,6 @@ if TYPE_CHECKING:
     from xic_extractor.extraction.result_models import ExtractionResult
     from xic_extractor.extraction.scoring_factory import ScoringContextBuilder
 
-TARGETED_ACQUISITION_TRACE_SOURCE = (
-    "xic_extractor.targeted_production_workflow:retained-acquisition"
-)
-
 
 def prepare_acquired_observation(
     result: ExtractionResult,
@@ -46,11 +42,7 @@ def prepare_acquired_observation(
     evaluation = result.physical_evaluation
     if trace is None:
         return result
-    trace = replace(
-        trace,
-        source=TARGETED_ACQUISITION_TRACE_SOURCE,
-        acquisition_source_id=acquisition_source_id,
-    )
+    trace = replace(trace, acquisition_source_id=acquisition_source_id)
     if evaluation is None or evaluation.state != "available":
         return replace(result, acquisition_trace=trace)
     provenance = prepare_peak_observation_provenance(
