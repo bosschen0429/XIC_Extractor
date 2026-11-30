@@ -161,11 +161,20 @@ export function renderRoleSummary(page) {
   renderSequenceLine(page);
 }
 
+let pendingListing = null;
 export async function listSamples(page, importSequence = false) {
   const spec = samplePages[page];
   if (!$(spec.rawDir).value.trim()) return;
   if (isBusy()) {
-    if (analysis?.snapshot.job?.kind === "samples") return;
+    if (analysis?.snapshot.job?.kind === "samples") {
+      pendingListing = {
+        page,
+        importSequence:
+          importSequence ||
+          (pendingListing?.page === page && pendingListing.importSequence),
+      };
+      return;
+    }
     await sampleMetadata.preview(page);
     return;
   }
@@ -176,6 +185,11 @@ export async function listSamples(page, importSequence = false) {
     sequence_source: $(spec.sequence).value,
     import_sequence: importSequence,
   });
+}
+export function resumeSampleListing() {
+  const pending = pendingListing;
+  pendingListing = null;
+  if (pending) act(() => listSamples(pending.page, pending.importSequence));
 }
 const stemKey = (stem) => stem.toLowerCase();
 async function relistIfChanged(page) {
