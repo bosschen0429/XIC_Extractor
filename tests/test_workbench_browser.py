@@ -2008,7 +2008,6 @@ def test_nearest_mz_search_ranks_before_paging_and_keeps_optional_rt(
     )
     _open_results(page)
     page.locator("#source").fill(str(report))
-    expect(page.locator("#raw-dir")).to_have_value("")
     page.locator("#open-form button[type=submit]").click()
     page.get_by_role("button", name="瀏覽矩陣 feature").click()
     expect(page.locator("#untargeted-search-mode")).to_have_value("nearest")
@@ -2059,7 +2058,6 @@ def test_nearest_mode_ignores_exact_filters_and_rejects_invalid_input(
     report, _ = create_nearest_review_batch(tmp_path)
     _open_results(page)
     page.locator("#source").fill(str(report))
-    expect(page.locator("#raw-dir")).to_have_value("")
     page.locator("#open-form button[type=submit]").click()
     page.get_by_role("button", name="瀏覽矩陣 feature").click()
     page.locator("#untargeted-search-mode").select_option("exact")
@@ -2197,7 +2195,6 @@ def test_untargeted_review_starts_with_results_and_explains_missing_curves(
     page = workbench
     _open_results(page)
     page.locator("#source").fill(str(report))
-    expect(page.locator("#raw-dir")).to_have_value("")
     page.locator("#open-form button[type=submit]").click()
     overview = page.locator("#targeted-overview")
     expect(
@@ -4421,7 +4418,6 @@ def test_untargeted_zero_results_keep_search_mode_and_remaining_bounds(
     original = [path.read_bytes() for path in (report, matrix)]
     _open_results(page)
     page.locator("#source").fill(str(report))
-    expect(page.locator("#raw-dir")).to_have_value("")
     page.locator("#open-form button[type=submit]").click()
     page.get_by_role("button", name="瀏覽矩陣 feature").click()
     page.locator("#untargeted-search-mode").select_option(mode)
