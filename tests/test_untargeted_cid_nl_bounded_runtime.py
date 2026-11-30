@@ -439,7 +439,7 @@ def test_bounded_partition_keeps_alignment_workset_atomic(
     )
 
     assert {
-        frozenset(subject.precursor_mz for subject in partition.payload)
+        frozenset(subject.precursor_mz for subject in partition.payload.subjects)
         for partition in adapter.partitions
     } == {frozenset({500.0, 500.015}), frozenset({500.05})}
     with pytest.raises(
@@ -549,9 +549,7 @@ def test_indexed_mass_partition_keeps_closed_worksets_and_budgets_neighbors(
         project_child=project_composed_child,
         execution=in_process_execution(),
     )
-    payloads = tuple(
-        adapter_partition.payload for adapter_partition in adapter.bootstrap_partitions
-    )
+    payloads = tuple(partition.payload.subjects for partition in adapter.partitions)
 
     assert any(set(payload) == set(closed) for payload in payloads)
     assert all(
@@ -671,22 +669,22 @@ def test_bounded_partition_real_entry_mints_interleaved_worksets_canonically(
         execution=in_process_execution(),
     )
 
-    assert len(adapter.bootstrap_partitions) == 2
+    assert len(adapter.partitions) == 2
     results = tuple(
-        adapter.execute_acquisition(partition)
-        for partition in adapter.bootstrap_partitions
+        adapter.execute_acquisition(partition) for partition in adapter.partitions
     )
 
     assert all(result.succeeded for result in results)
     assert prepare_calls == [subjects]
-    assert tuple(batch.subjects for batch in captured_batches) == tuple(
-        partition.payload for partition in adapter.bootstrap_partitions
-    )
-    assert {
-        subject.method_subject_id
+    assert [
+        {subject.precursor_mz for subject in batch.subjects}
         for batch in captured_batches
-        for subject in batch.subjects
-    } == {subject.method_subject_id for subject in subjects}
+    ] == [{300.0, 300.005}, {300.003, 300.004}]
+    assert {
+        membership
+        for batch in captured_batches
+        for membership in batch.candidate_memberships
+    } == set(memberships)
 
 
 def test_cancellation_reaches_a_backfill_partition_before_its_samples(
@@ -1085,26 +1083,17 @@ def test_last_bootstrap_failure_prevents_backfill_admission(tmp_path, monkeypatc
     import xic_extractor.untargeted_execution.execution as owner
 
     plan, _ = _plan(tmp_path, monkeypatch)
-    waiting_final = Event()
-    acquire = owner.UntargetedPartitionPipelineAdapter.execute_acquisition
     compose = owner.UntargetedPartitionPipelineAdapter.execute_composition
 
-    def observed_acquire(adapter, partition, **kwargs):
-        if partition.partition_key.endswith("-backfill"):
-            waiting_final.set()
-        return acquire(adapter, partition, **kwargs)
+    def forbid_backfill(*args, **kwargs):
+        pytest.fail("Backfill started before all initial partitions were sealed")
 
     def failing_compose(adapter, partition, *args, **kwargs):
-        if partition is adapter.bootstrap_partitions[-1]:
-            assert not waiting_final.is_set()
+        if partition is adapter.partitions[-1]:
             raise OSError("last bootstrap cannot be sealed")
         return compose(adapter, partition, *args, **kwargs)
 
-    monkeypatch.setattr(
-        owner.UntargetedPartitionPipelineAdapter,
-        "execute_acquisition",
-        observed_acquire,
-    )
+    monkeypatch.setattr(owner, "_run_backfill_partition", forbid_backfill)
     monkeypatch.setattr(
         owner.UntargetedPartitionPipelineAdapter, "execute_composition", failing_compose
     )
@@ -1117,7 +1106,6 @@ def test_last_bootstrap_failure_prevents_backfill_admission(tmp_path, monkeypatc
             execution=ExecutionProfile(alignment_workers=4, backend="thread"),
             project_child=project_composed_child,
         )
-    assert not waiting_final.is_set()
 
 
 @pytest.mark.parametrize("cancel_during_grouping", [False, True])
@@ -1568,9 +1556,9 @@ def test_formal_partition_reuses_prepared_group_ids_with_ms1_only_members(
         project_child=project_composed_child,
         execution=in_process_execution(),
     )
-    assert len(adapter.bootstrap_partitions) == 1
+    assert len(adapter.partitions) == 1
     store = StreamedResultStore(tmp_path / "formal-spool", adapter.get_shared_objects())
-    bootstrap = adapter.bootstrap_partitions[0]
+    bootstrap = adapter.partitions[0]
     initial = adapter.execute_acquisition(bootstrap)
     adapter.execute_composition(bootstrap, initial, store)
     adapter.prepare_batch_search(store, lambda: None)
@@ -1710,8 +1698,10 @@ def test_process_backend_reuses_one_shared_pool_and_closes_once(
     }
     shared = created[0].shared_objects
     for partition in adapter.partitions:
-        subject_batch = adapter._partition_subject_batches[partition.partition_key]
-        assert any(value is subject_batch for value in shared)
+        batch = adapter.materialize_partition(partition)
+        for job in batch.jobs:
+            assert any(value is job._request_subjects for value in shared)
+            assert any(value is job.method_subjects for value in shared)
 
     worker_failure = OSError("RAW reader failed for QC_sample_3")
     created[0].stop(worker_failure)
@@ -1864,7 +1854,7 @@ def test_final_grouping_uses_the_sample_shift_voted_by_direct_evidence_rows(
         execution=in_process_execution(),
     )
     store = StreamedResultStore(tmp_path / "spool", adapter.get_shared_objects())
-    for bootstrap in adapter.bootstrap_partitions:
+    for bootstrap in adapter.partitions:
         adapter.execute_composition(
             bootstrap, adapter.execute_acquisition(bootstrap), store
         )
