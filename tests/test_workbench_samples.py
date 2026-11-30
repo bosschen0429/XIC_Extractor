@@ -273,7 +273,7 @@ def test_filename_preview_gives_every_raw_a_role_that_is_saved(tmp_path, monkeyp
     assert saved[0].group == "Exposure"
 
 
-def test_sample_read_names_raw_copies_review_cannot_choose_between(
+def test_sample_read_counts_raw_copies_review_cannot_choose_between(
     tmp_path, monkeypatch
 ):
     raw_dir = _raw_batch(tmp_path, monkeypatch, ("S1", "QC_1"))
@@ -284,7 +284,4 @@ def test_sample_read_names_raw_copies_review_cannot_choose_between(
     result = read_batch_samples(
         tmp_path / "config", raw_dir, dll_dir=None, read_headers=False
     )
-    assert sorted(
-        (item["name"].casefold(), sorted(item["folders"]))
-        for item in result["summary"]["same_name_raw"]
-    ) == [("s1", [".", "RNA"]), ("s2", ["Pairs", "RNA"])]
+    assert result["summary"]["same_name_raw"] == 2
