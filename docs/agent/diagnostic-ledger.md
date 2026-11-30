@@ -462,7 +462,8 @@ model.
   about 51,000 scans per RAW, 5.6% MS1, and its 120 Alignment handles had made
   3.47M filter calls. Four interleaved pairs: partition acquire 30.9–34.2 s
   (median 31.1) versus 34.9–36.2 s (35.6), Alignment wall 33.3–35.4 versus
-  35.6–36.6 s, Discovery wall unchanged, `alignment_matrix.tsv` byte-identical.
+  35.6–36.6 s, Discovery wall unchanged, `alignment_matrix.tsv` byte-identical;
+  the slowest candidate (34.2 s) shared the host with other reads.
   The filter call had been paying part of each scan's read: without it,
   centroid reads rose from 4.8 to 16.4 s of worker time. Discovery's own filter
   pass makes its later MS2 reads faster, so `discover.ms2_events` is no control

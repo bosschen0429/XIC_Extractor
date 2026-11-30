@@ -135,6 +135,43 @@ def test_parent_ms1_mass_windows_keep_ambiguity_and_share_one_spectrum_read():
     assert observations[0].rt_min == 7.9
 
 
+def test_recorded_ms1_scans_give_the_traces_scan_filters_give():
+    from xic_extractor.raw_reader import RawFileHandle
+    from xic_extractor.xic_models import XICRequest
+
+    def vendor():
+        return SimpleNamespace(
+            RunHeaderEx=SimpleNamespace(FirstSpectrum=1, LastSpectrum=12),
+            GetFilterForScanNumber=lambda scan: SimpleNamespace(
+                MSOrder="Ms1" if scan % 3 == 1 else "Ms2"
+            ),
+            GetCentroidStream=lambda scan, _centroid: SimpleNamespace(
+                Masses=[500.0, 500.002, 650.0],
+                Intensities=[float(scan), 2.0 * scan, 7.0],
+            ),
+            RetentionTimeFromScanNumber=lambda scan: scan / 10,
+            ScanNumberFromRetentionTime=lambda rt: round(rt * 10),
+        )
+
+    thermo = SimpleNamespace(ms1_order="Ms1", ms2_order="Ms2")
+    requests = (XICRequest(500.001, 0.1, 1.2, 10.0), XICRequest(650.0, 0.4, 0.8, 10.0))
+    read = RawFileHandle(vendor(), thermo)
+    recorded = RawFileHandle(vendor(), thermo)
+    recorded.use_ms1_scan_numbers(read.ms1_scan_numbers())
+
+    assert read.ms1_scan_numbers() == (1, 4, 7, 10)
+    for expected, trace in zip(
+        read.extract_xic_many(requests),
+        recorded.extract_xic_many(requests),
+        strict=True,
+    ):
+        np.testing.assert_array_equal(trace.rt, expected.rt)
+        np.testing.assert_array_equal(trace.intensity, expected.intensity)
+    np.testing.assert_array_equal(
+        recorded.extract_xic_many(requests[:1])[0].intensity, [3.0, 12.0, 21.0, 30.0]
+    )
+
+
 def test_preflight_reports_missing_pythonnet(tmp_path: Path) -> None:
     from xic_extractor.raw_reader import preflight_raw_reader
 
