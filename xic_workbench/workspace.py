@@ -69,6 +69,44 @@ def _ids(value: Any) -> tuple[str, ...]:
     return tuple(dict.fromkeys(value))
 
 
+class _CurveRead:
+    """One accepted read. Its final reply cannot be changed by a late worker."""
+
+    def __init__(
+        self, item_id: str, samples: tuple[str, ...], *, raw_needed: bool
+    ) -> None:
+        self.cancel_requested = threading.Event()
+        self.state: dict[str, Any] = {
+            "id": uuid.uuid4().hex,
+            "item_id": item_id,
+            "status": "running",
+            "phase": "讀取 RAW" if raw_needed else "準備曲線",
+            "completed": 0,
+            "total": None,
+            "sample_ids": list(samples),
+            "message": "正在讀取所選樣本的 RAW。"
+            if raw_needed
+            else "正在顯示保存的曲線。",
+        }
+
+    @property
+    def active(self) -> bool:
+        return self.state["status"] in {"running", "cancelling"}
+
+    def update(self, **values: Any) -> None:
+        if self.active:
+            self.state.update(values)
+
+    def cancel(self, *, replacement: str | None = None) -> None:
+        if not self.active:
+            return
+        self.cancel_requested.set()
+        if replacement is None:
+            self.state.update(status="cancelling", message="正在停止讀取…")
+        else:
+            self.state.update(status="cancelled", phase="已取消", message=replacement)
+
+
 class ReviewWorkspace:
     """Keep source selection and acquisition jobs outside the offline Inspector."""
 
@@ -82,7 +120,6 @@ class ReviewWorkspace:
         self._executor = ThreadPoolExecutor(
             max_workers=1, thread_name_prefix="xic-review"
         )
-        self._cancel = threading.Event()
         self._report: Path | None = None
         self._targeted_raws: dict[Path, Any] = {}
         self._page: PreparedReport | None = None
@@ -93,8 +130,8 @@ class ReviewWorkspace:
         self._cause = ""
         self._result_artifact: dict[str, str] | None = None
         self._curves: ReviewCurves | None = None
-        self._job: dict[str, Any] | None = None
-        self._replaced_job: dict[str, Any] | None = None
+        self._job: _CurveRead | None = None
+        self._job_states: dict[str, dict[str, Any]] = {}
         self._detail: dict[str, Any] | None = None
         self._views: dict[str, Path] = {}
 
@@ -105,7 +142,7 @@ class ReviewWorkspace:
                 {
                     "page": self._page_response() if self._page is not None else None,
                     "detail": self._detail,
-                    "job": self._job,
+                    "job": self._job.state if self._job else None,
                 }
             )
 
@@ -114,17 +151,9 @@ class ReviewWorkspace:
             raise WorkspaceBusy("工作區正在結束，請重新開啟。")
 
     def _replace_job(self, reason: str = "已停止曲線載入。") -> None:
-        """A new action replaces the curve job; a running read stops.
-
-        A poll already sent for the replaced job reads that it ended, rather
-        than an unknown job, so the page follows it to a normal finish.
-        """
-        self._cancel.set()
         if self._job is not None:
-            if self._job["status"] in {"running", "cancelling"}:
-                self._job.update(status="cancelled", message=reason)
-            self._replaced_job = self._job
-        self._job = None
+            self._job.cancel(replacement=reason)
+            self._job = None
 
     @property
     def closing(self) -> bool:
@@ -135,7 +164,7 @@ class ReviewWorkspace:
         with self._lock:
             if (
                 self._closing
-                or (self._job and self._job["status"] in {"running", "cancelling"})
+                or (self._job and self._job.active)
                 or self.analysis.jobs.busy
                 or (
                     preserve_unseen_completion
@@ -568,21 +597,9 @@ class ReviewWorkspace:
                     raise ValueError("RAW 或 DLL 資料夾不存在。")
                 if self.analysis.jobs.busy:
                     raise WorkspaceBusy("分析執行中；完成後才能讀取 RAW。")
-            job_id = uuid.uuid4().hex
-            self._cancel = cancel = threading.Event()
-            job: dict[str, Any] = {
-                "id": job_id,
-                "item_id": description["id"],
-                "status": "running",
-                "phase": "讀取 RAW" if raw_needed else "準備曲線",
-                "completed": 0,
-                "total": None,
-                "sample_ids": list(samples),
-                "message": "正在讀取所選樣本的 RAW。"
-                if raw_needed
-                else "正在顯示保存的曲線。",
-            }
+            job = _CurveRead(description["id"], samples, raw_needed=raw_needed)
             self._job = job
+            self._job_states[job.state["id"]] = job.state
             request = {
                 "report": self._report,
                 "source": self._page.source,
@@ -596,19 +613,19 @@ class ReviewWorkspace:
                 "padding_min": values.get("padding_min", 0.5),
             }
             if raw_needed:
-                self._executor.submit(self._read_curves, job_id, request, cancel)
-                return dict(job)
-        self._read_curves(job_id, request, cancel)
+                self._executor.submit(self._read_curves, job, request)
+                return dict(job.state)
+        self._read_curves(job, request)
         with self._lock:
-            return dict(job)
+            return dict(job.state)
 
-    def _read_curves(
-        self, job_id: str, request: dict[str, Any], cancel: threading.Event
-    ) -> None:
+    def _read_curves(self, job: _CurveRead, request: dict[str, Any]) -> None:
+        cancel = job.cancel_requested
+        job_id = job.state["id"]
+
         def update(**values: Any) -> None:
             with self._lock:
-                if self._job is not None and self._job["id"] == job_id:
-                    self._job.update(values)
+                job.update(**values)
 
         def progress(completed: int, total: int, sample: str) -> None:
             update(phase="讀取 RAW", completed=completed, total=total, sample_id=sample)
@@ -729,20 +746,16 @@ class ReviewWorkspace:
 
     def job(self, job_id: str) -> dict[str, Any]:
         with self._lock:
-            for job in (self._job, self._replaced_job):
-                if job is not None and job["id"] == job_id:
-                    return dict(job)
-            raise ValueError("找不到這次曲線工作。")
+            try:
+                return dict(self._job_states[job_id])
+            except KeyError:
+                raise ValueError("找不到這次曲線工作。") from None
 
     def cancel(self, job_id: str) -> dict[str, Any]:
         with self._lock:
-            job = self.job(job_id)
-            if self._job is None or self._job["id"] != job_id:
-                return job
-            if self._job["status"] == "running":
-                self._cancel.set()
-                self._job.update(status="cancelling", message="正在停止讀取…")
-            return dict(self._job)
+            if self._job is not None and self._job.state["id"] == job_id:
+                self._job.cancel()
+            return self.job(job_id)
 
     def _store_view(self, view_id: str, prepared: PreparedReport) -> None:
         path = self._folder / f"{view_id}.view.json"
@@ -767,7 +780,8 @@ class ReviewWorkspace:
 
     def close(self) -> None:
         self.analysis.close()
-        self._cancel.set()
+        with self._lock:
+            self._replace_job()
         self._executor.shutdown(wait=True, cancel_futures=True)
         self._temporary.cleanup()
 

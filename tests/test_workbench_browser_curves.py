@@ -956,7 +956,12 @@ def test_cached_sample_replaces_a_pending_raw_read(workbench, tmp_path, monkeypa
             page.locator("#xic-next").click()
         job = started.value.json()
         assert entered.wait(HANDSHAKE_TIMEOUT_S)
-        page.locator("#xic-sample").select_option("S3")
+        cancel_url = f"**/api/jobs/{job['id']}/cancel"
+        held = []
+        page.route(cancel_url, lambda route: held.append(route))
+        with page.expect_request(cancel_url):
+            page.locator("#xic-sample").select_option("S3")
+        confirmation = held[0].fetch()
         expect(review).to_have_attribute("data-view-id", cached_view)
         release.set()
         completed = page.evaluate(
@@ -979,6 +984,17 @@ def test_cached_sample_replaces_a_pending_raw_read(workbench, tmp_path, monkeypa
         expect(review.locator(".tx-sample-name")).to_have_text("S3")
         expect(review).to_have_attribute("data-view-id", cached_view)
         expect(page.locator("#job-progress")).to_be_hidden()
+
+        page.locator("#xic-sample").select_option("S4")
+        expect(review.locator(".tx-sample-name")).to_have_text("S4")
+        current_view = review.get_attribute("data-view-id")
+        with page.expect_response(cancel_url) as delivered:
+            held.pop().fulfill(response=confirmation)
+        delivered.value.finished()
+        page.evaluate("""() => new Promise(resolve =>
+            requestAnimationFrame(() => requestAnimationFrame(resolve)))""")
+        expect(review).to_have_attribute("data-view-id", current_view)
+        expect(page.locator("#xic-status")).to_contain_text("S4")
     finally:
         release.set()
 

@@ -932,7 +932,7 @@ async function startCurves() {
   const previousJob = state.job;
   setCurveJob(null);
   if (state.curveCache.has(key)) {
-    if (previousJob) await api(`/api/jobs/${previousJob.id}/cancel`, {});
+    if (previousJob) void cancelCurveJob(previousJob.id);
     showCurveView({...state.curveCache.get(key)});
     return;
   }
@@ -1121,8 +1121,7 @@ for (const id of ["raw-dir", "dll-dir"])
     if (state.pendingCurves && state.pendingCurves === state.detail && rawSourceSet())
       action(startCurves);
   });
-async function cancelCurves() {
-  const jobId = state.job?.id;
+async function cancelCurveJob(jobId) {
   if (!jobId) return;
   try {
     const job = await api(`/api/jobs/${jobId}/cancel`, {});
@@ -1135,6 +1134,7 @@ async function cancelCurves() {
     status(error.message, "error");
   }
 }
+const cancelCurves = () => cancelCurveJob(state.job?.id);
 $("cancel").addEventListener("click", cancelCurves);
 $("xic-cancel").addEventListener("click", cancelCurves);
 $("item-list").addEventListener("keydown", (event) => {

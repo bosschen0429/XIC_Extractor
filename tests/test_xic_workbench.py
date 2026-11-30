@@ -1074,6 +1074,13 @@ def test_http_curve_reads_never_block_review_and_leave_results_readable(
         assert status == 202 and second["id"] != first["id"]
         status, replaced, _ = request(f"/api/jobs/{first['id']}")
         assert status == 200 and replaced["status"] == "cancelled"
+        status, third, _ = request("/api/curves", parameters)
+        assert status == 202 and third["status"] == "running"
+        for path, body in (("", None), ("/cancel", {})):
+            status, old, _ = request(f"/api/jobs/{first['id']}{path}", body)
+            assert status == 200 and old == replaced
+        current = request("/api/review")[1]["job"]
+        assert current["id"] == third["id"] and current["status"] == "running"
         assert request("/api/query", {})[0] == 200
         assert request("/api/review")[1]["job"] is None
 
@@ -1194,6 +1201,8 @@ def test_http_saved_curves_answer_in_the_same_request_without_raw(
             status, first, _ = pending.result(timeout=5)
         assert status == 202 and first["status"] == "cancelled"
         assert len({first["id"], second["id"], third["id"]}) == 3
+        assert request(f"/api/jobs/{first['id']}")[1] == first
+        assert request(f"/api/jobs/{job['id']}/cancel", {})[1] == job
         assert request("/api/review")[1]["job"]["view_id"] == third["view_id"]
 
 
