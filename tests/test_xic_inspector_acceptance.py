@@ -11,7 +11,6 @@ from tests.alignment_explanation_fixtures import (
     write_alignment_explanation,
 )
 from tests.execution_fixtures import in_process_execution
-from tests.untargeted_partition_fixtures import children_of
 from xic_extractor.alignment_explanation.reader import (
     read_alignment_explanation,
 )
@@ -67,7 +66,6 @@ def test_acceptance_a4_loads_only_selected_evidence(tmp_path, monkeypatch) -> No
     report_path = write_alignment_explanation(
         tmp_path / "alignment_explanation.sqlite",
         completed=completed,
-        children=children_of(completed.application_result),
         **explanation_discovery_facts(completed),
         peaks_by_sample=candidates,
         matrix_path=matrix,
@@ -115,11 +113,11 @@ def test_acceptance_a9_pipeline_shared_callable_handoff(tmp_path, monkeypatch) -
     )
     monkeypatch.setattr(
         application,
-        "complete_untargeted_alignment",
-        lambda **kwargs: completed.bind_publication_inputs(
-            peaks_by_sample=kwargs["peaks_by_sample"],
+        "_execute_batch",
+        lambda request, source, **_: completed.bind_publication_inputs(
+            peaks_by_sample=source,
             **explanation_discovery_facts(completed),
-            alignment_config=kwargs["alignment_config"],
+            alignment_config=request.alignment_config,
         ),
     )
     outputs = application.run_untargeted_application(

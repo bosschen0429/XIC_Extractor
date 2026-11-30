@@ -76,18 +76,17 @@ from xic_extractor.sample_metadata import SampleMetadata
 from xic_extractor.xic_models import XICTrace
 
 
-def _bind_mock_publication_inputs(completed, kwargs):
+def _bind_mock_publication_inputs(completed, request, candidates):
     completed.processing_attempt_id = "attempt-test"
     completed.initial_groups = ()
-    candidates = kwargs["peaks_by_sample"]
     completed.publication_inputs = SimpleNamespace(
         peaks_by_sample=candidates.feature_view(),
         ms1_apex_mz_by_candidate=candidates.ms1_apex_mz_by_candidate,
         precursor_mz_by_candidate={
             cid: location.peak_mz for cid, location in candidates.locations.items()
         },
-        neutral_loss_by_tag=kwargs["settings"].neutral_loss_by_tag,
-        alignment_config=kwargs["alignment_config"],
+        neutral_loss_by_tag=request.discovery_settings.neutral_loss_by_tag,
+        alignment_config=request.alignment_config,
     )
     return completed
 
@@ -248,8 +247,10 @@ def test_pure_cid_nl_projection_failure_publishes_no_owned_outputs(
     )
     monkeypatch.setattr(
         application_module,
-        "complete_untargeted_alignment",
-        lambda **kwargs: _bind_mock_publication_inputs(completed, kwargs),
+        "_execute_batch",
+        lambda request, source, **_: _bind_mock_publication_inputs(
+            completed, request, source
+        ),
     )
 
     def reject_projection(_paths: object, value: object, **_kwargs: object) -> int:
@@ -297,7 +298,6 @@ def test_pipeline_publishes_projected_children_and_cleans_up(
     from tests.untargeted_cid_nl_bounded_runtime_fixtures import _plan
     from tests.untargeted_partition_fixtures import (
         ALL_ROW_OUTPUTS,
-        children_of,
         project_composed_child,
     )
     from xic_extractor.alignment.result.application_result import (
@@ -378,7 +378,6 @@ def test_pipeline_publishes_projected_children_and_cleans_up(
         write_alignment_explanation(
             reference,
             completed=expected,
-            children=children_of(expected.application_result),
             **explanation_discovery_facts(expected),
             peaks_by_sample=candidates,
             matrix_path=matrix_path,
@@ -394,8 +393,8 @@ def test_pipeline_publishes_projected_children_and_cleans_up(
     )
     monkeypatch.setattr(
         application_module,
-        "complete_untargeted_alignment",
-        lambda **_kwargs: completed,
+        "_execute_batch",
+        lambda *_args, **_kwargs: completed,
     )
     restored_ids = set()
     restores = 0
@@ -428,10 +427,10 @@ def test_pipeline_publishes_projected_children_and_cleans_up(
             consume = kwargs.get("consume_child")
             consumed = 0
 
-            def consume_then_fail(child, first_group):
+            def consume_then_fail(child, feature_ids):
                 nonlocal consumed
                 if consume is not None:
-                    consume(child, first_group)
+                    consume(child, feature_ids)
                 consumed += 1
                 if consumed == len(value.child_outputs):
                     raise OSError("projection failed")
@@ -514,9 +513,7 @@ def test_pipeline_rejects_unsupported_profile_before_read_or_raw(
         touched = True
         raise AssertionError("entry validation must fail before batch or RAW work")
 
-    monkeypatch.setattr(
-        application_module, "complete_untargeted_alignment", fail_if_touched
-    )
+    monkeypatch.setattr(application_module, "_execute_batch", fail_if_touched)
 
     with pytest.raises(ValueError, match="does not support legacy Alignment"):
         application_module.run_untargeted_application(
@@ -595,9 +592,10 @@ def test_pure_cid_nl_targets_csv_integration(
     )
     monkeypatch.setattr(
         application_module,
-        "complete_untargeted_alignment",
-        lambda **kwargs: (
-            captured.update(kwargs) or _bind_mock_publication_inputs(completed, kwargs)
+        "_execute_batch",
+        lambda request, source, **kwargs: (
+            captured.update(kwargs)
+            or _bind_mock_publication_inputs(completed, request, source)
         ),
     )
     monkeypatch.setattr(
@@ -657,13 +655,11 @@ def test_alignment_applies_discovery_mass_result_without_reopening_raw(
 
     captured: dict[str, object] = {}
 
-    def stop_after_capture(**kwargs):
+    def stop_after_capture(*_args, **kwargs):
         captured.update(kwargs)
         raise RuntimeError("captured")
 
-    monkeypatch.setattr(
-        application_module, "complete_untargeted_alignment", stop_after_capture
-    )
+    monkeypatch.setattr(application_module, "_execute_batch", stop_after_capture)
 
     with pytest.raises(AlignmentProcessExecutionError, match="captured"):
         application_module.run_untargeted_application(
@@ -935,8 +931,8 @@ def test_mixed_target_list_only_supplies_istds_to_untargeted_alignment(
     )
     monkeypatch.setattr(
         application_module,
-        "complete_untargeted_alignment",
-        lambda **kwargs: None,
+        "_execute_batch",
+        lambda *_args, **_kwargs: None,
     )
     monkeypatch.setattr(
         application_module, "publish_untargeted_outputs", lambda *args, **kwargs: None

@@ -116,14 +116,14 @@ target = Path(sys.argv[1]).resolve()
 metadata_output = Path(sys.argv[2])
 sys.path.insert(0, str(target))
 
-from xic_extractor.applications.untargeted.application import run_untargeted_application
+from xic_extractor.applications.untargeted.application import (
+    run_untargeted_application,
+    run_untargeted_grouping,
+)
 from xic_extractor.output.alignment.tsv_writer import write_alignment_tsvs
 from xic_extractor.alignment.completion import complete_analysis
 from xic_extractor.untargeted_execution.execution_result import (
     CompletedUntargetBatchWorkflowResult,
-)
-from xic_extractor.untargeted_execution.alignment import (
-    complete_untargeted_alignment,
 )
 from xic_extractor.untargeted_execution.input_planning import (
     is_supported_alignment_discovery,
@@ -160,7 +160,7 @@ if not is_supported_alignment_discovery(recipe.discovery_settings):
 public_objects = {
     "bind_cid_nl_recipe": bind_cid_nl_recipe,
     "run_untargeted_application": run_untargeted_application,
-    "complete_untargeted_alignment": complete_untargeted_alignment,
+    "run_untargeted_grouping": run_untargeted_grouping,
     "is_supported_alignment_discovery": is_supported_alignment_discovery,
     "load_preset": load_preset,
     "write_alignment_tsvs": write_alignment_tsvs,
@@ -520,10 +520,10 @@ def test_built_wheel_exposes_public_cid_nl_activation_surface(
     metadata = json.loads(probe_metadata.read_text(encoding="utf-8"))
     assert metadata["public_names"] == [
         "bind_cid_nl_recipe",
-        "complete_untargeted_alignment",
         "is_supported_alignment_discovery",
         "load_preset",
         "run_untargeted_application",
+        "run_untargeted_grouping",
         "write_alignment_tsvs",
     ]
     assert metadata["preset"] == "DNA dR"

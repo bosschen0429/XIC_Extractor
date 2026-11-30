@@ -5,7 +5,6 @@ from tests.alignment_explanation_fixtures import (
     run_alignment_fixture,
     write_alignment_explanation,
 )
-from tests.untargeted_partition_fixtures import children_of
 from xic_extractor.execution.timing import TimingRecorder
 from xic_extractor.output.alignment.output_levels import EXPLANATION_ARTIFACT_NAME
 from xic_extractor.output.alignment.pipeline_outputs import (
@@ -35,7 +34,6 @@ def publish_owner_run(tmp_path, monkeypatch, level):
     write_alignment_explanation(
         output_dir / EXPLANATION_ARTIFACT_NAME,
         completed=completed,
-        children=children_of(completed.application_result),
         **explanation_discovery_facts(completed),
         peaks_by_sample=candidates,
         matrix_path=outputs.matrix_tsv,

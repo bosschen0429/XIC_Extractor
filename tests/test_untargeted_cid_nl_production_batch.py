@@ -8,8 +8,10 @@ apex RTs are the Gaussian centres and areas scale with the intensity factor.
 
 from __future__ import annotations
 
+import gzip
 import json
 import math
+from collections import defaultdict
 from dataclasses import replace
 from pathlib import Path
 
@@ -719,7 +721,127 @@ def test_atomic_publication_preserves_ms1_peak_and_no_peak(
     }
 
 
-def test_paired_batch_publication_binds_matrix_review_and_sqlite(tmp_path, monkeypatch):
+def test_single_batch_publication_binds_matrix_and_archive_to_review(
+    tmp_path, monkeypatch
+):
+    """Separate subjects yield two Matrix rows, one archive, and one candidate
+    that was admitted by Discovery but has no signal in Alignment.
+    """
+    from xic_extractor.alignment_explanation.reader import (
+        read_alignment_explanation,
+        read_review_evidence,
+    )
+
+    stems = ("S1", "S2")
+    paths = raw_paths(tmp_path, stems)
+    sources = {
+        495.0: (7.8, stems),
+        497.0: (7.9, ("S1",)),
+        499.0: (8.0, ("S1",)),
+        500.0: (8.2, stems),
+    }
+    raws, peaks, candidate_ids = {}, {}, {}
+    for scale, sample in enumerate(stems, start=1):
+        channels = {}
+        sample_peaks = []
+        for mz, (rt, members) in sources.items():
+            if sample not in members:
+                continue
+            raw = _FakeRaw((rt,), scan_precursor_mz=mz, neutral_loss_das=(116.0474,))
+            raw.intensity *= scale
+            (candidate,) = discover(raw, paths[sample])
+            sample_peaks.append(candidate)
+            candidate_ids[mz, sample] = candidate.peak_id
+            if mz == 499.0:
+                assert candidate.admitted
+                raw.intensity[:] = 0
+            channels[mz] = raw
+        primary = channels[500.0]
+        primary.additional_ms1_ions = {
+            mz: raw.intensity for mz, raw in channels.items() if raw is not primary
+        }
+        primary.scans = tuple(scan for raw in channels.values() for scan in raw.scans)
+        raws[sample] = primary
+        peaks[sample] = tuple(sample_peaks)
+
+    output = publish_alignment(
+        tmp_path,
+        monkeypatch,
+        paths=paths,
+        raws=raws,
+        peaks=peaks,
+        alignment_config=AlignmentConfig(backfill_enabled=False),
+        execution_changes={"max_partition_jobs": len(stems)},
+    )
+    matrix = published_matrix(output)
+    cells = published_cells(output)
+    report = output / "alignment_explanation.sqlite"
+    groups = read_review_evidence(report).groups
+
+    assert tsv_header(output / "alignment_matrix.tsv") == ["Mz", "RT", *stems]
+    assert list(matrix) == ["F000001", "F000003"]
+    assert list(groups) == ["F000001", "F000002", "F000003"]
+    assert set(cells) == {(feature, sample) for feature in groups for sample in stems}
+    for feature, mz in zip(groups, (495.0, 497.0, 500.0), strict=True):
+        rt, members = sources[mz]
+        group = groups[feature]
+        is_matrix = mz != 497.0
+        assert group.destination == ("matrix" if is_matrix else "archive")
+        assert {member["sample_key"] for member in group.members} == set(members)
+        assert group.candidates == {
+            (candidate_ids[mz, sample], sample) for sample in members
+        }
+        for sample in stems:
+            cell = cells[feature, sample]
+            assert cell["source_candidate_id"] == candidate_ids.get((mz, sample), "")
+            fact = group.cells[sample]
+            if sample not in members:
+                assert cell["area"] == "" and fact["value"] is None
+                continue
+            assert fact["apex_rt_min"] == pytest.approx(rt)
+            assert fact["value"] == pytest.approx(float(cell["area"]), rel=5e-6)
+            if is_matrix:
+                assert fact["value"] == pytest.approx(
+                    float(matrix[feature][sample]), rel=5e-6
+                )
+        if is_matrix:
+            row = matrix[feature]
+            assert (float(row["Mz"]), float(row["RT"])) == pytest.approx((mz, rt))
+            assert float(row["S2"]) == pytest.approx(2 * float(row["S1"]), rel=5e-6)
+
+    detail = read_alignment_explanation(report, candidate_id=candidate_ids[499.0, "S1"])
+    assert detail["candidates"][0]["exclusion_reason"]
+    assert detail["groups"] == []
+
+
+@pytest.fixture
+def indexed_event_scans(monkeypatch):
+    from xic_extractor.discovery import input_source
+
+    scans = []
+    initialize = input_source.DiscoveryInputSource.__init__
+    read_events = input_source.read_events
+
+    def observe_index(source, batch):
+        samples = []
+        scans.append(samples)
+
+        def observe_events(*args, **kwargs):
+            for row in read_events(*args, **kwargs):
+                samples.append(row[2].sample_stem)
+                yield row
+
+        with monkeypatch.context() as index:
+            index.setattr(input_source, "read_events", observe_events)
+            initialize(source, batch)
+
+    monkeypatch.setattr(input_source.DiscoveryInputSource, "__init__", observe_index)
+    return scans
+
+
+def test_paired_batch_publication_binds_matrix_review_and_sqlite(
+    tmp_path, monkeypatch, indexed_event_scans
+):
     """The real publisher consumes calibrated pairing without splitting values."""
     from xic_extractor.alignment.batch_correspondence import (
         BatchIstd,
@@ -768,6 +890,7 @@ def test_paired_batch_publication_binds_matrix_review_and_sqlite(tmp_path, monke
         peaks=peaks,
         sample_metadata=metadata,
     )
+    assert list(map(sorted, indexed_event_scans)) == [sorted(stems)]
     (matrix,) = read_tsv(output / "alignment_matrix.tsv")
     (feature,) = published_matrix(output)
     areas = [float(matrix[stem]) for stem in stems]
@@ -785,3 +908,160 @@ def test_paired_batch_publication_binds_matrix_review_and_sqlite(tmp_path, monke
     row = stored.groups[feature]
     assert row.disposition == "established"
     assert {member["sample_key"] for member in row.members} == set(stems)
+    assert {
+        stem: published_cells(output)[feature, stem]["source_candidate_id"]
+        for stem in stems
+    } == {stem: peaks[stem][0].peak_id for stem in stems}
+
+
+def test_grouping_only_matches_formal_initial_batch_results(
+    tmp_path, monkeypatch, indexed_event_scans
+):
+    """Use the same SQLite and RAW inputs, including both calibration sources."""
+    from tests.cid_nl_runtime_fixtures import install_runtime_raws, persisted_sample
+    from tests.discovery_store_fixtures import write_discovery
+    from xic_extractor.applications.untargeted.application import (
+        GROUPING_SNAPSHOT_NAME,
+        run_untargeted_application,
+        run_untargeted_grouping,
+    )
+    from xic_extractor.applications.untargeted.request import (
+        AlignmentReplayOptions,
+        UntargetedRequest,
+    )
+    from xic_extractor.configuration.execution_profile import (
+        ExecutionProfile,
+        UntargetedExecutionPolicy,
+    )
+    from xic_extractor.configuration.mass_recalibration import (
+        MassRecalibration,
+        MassRecalibrationResult,
+    )
+    from xic_extractor.diagnostics.stage_snapshot import load_snapshot
+    from xic_extractor.untargeted_execution import execution
+    from xic_extractor.untargeted_execution.execution import FrozenBackfillPartition
+
+    stems = ("Old1", "Old2", "New1", "New2", "New3")
+    paths = raw_paths(tmp_path, stems)
+    offsets = (0.0, 0.04, 0.12, 0.16, 0.20)
+    raws = {
+        stem: _FakeRaw((7.75 + offset, 8.15 + offset))
+        for stem, offset in zip(stems, offsets, strict=True)
+    }
+    settings = replace(SETTINGS, mass_recalibration=MassRecalibration.EASY_IC_RESTORE)
+    peaks = {stem: discover(raws[stem], paths[stem], settings) for stem in stems}
+    mass_results = {
+        stem: MassRecalibrationResult(
+            "unavailable", f"{stem}: no lock masses", policy=settings.mass_recalibration
+        )
+        for stem in stems
+    }
+    discovery = write_discovery(
+        tmp_path / "discovery",
+        [
+            replace(
+                persisted_sample(paths[stem], peaks[stem]),
+                mass_recalibration_result=mass_results[stem],
+            )
+            for stem in stems
+        ],
+        neutral_loss_by_tag=settings.neutral_loss_by_tag,
+    )
+    install_runtime_raws(
+        monkeypatch,
+        sources_by_path={paths[stem]: raws[stem] for stem in stems},
+        tmp_path=tmp_path,
+    )
+    targets = tmp_path / "targets.csv"
+    targets.write_text(
+        "label,mz,expected_rt_min,cid_nl_loss_da,role,istd_pair\n"
+        "Early,500.0,7.8,116.0474,istd,\n"
+        "Late,500.0,8.2,116.0474,istd,\n",
+        encoding="utf-8",
+    )
+    formal, grouping = tmp_path / "formal", tmp_path / "grouping"
+    request = UntargetedRequest(
+        discovery=discovery,
+        raw_dir=tmp_path / "raw",
+        dll_dir=tmp_path,
+        output_dir=formal,
+        alignment_config=AlignmentConfig(),
+        discovery_settings=settings,
+        sample_metadata=tuple(
+            SampleMetadata(stem, stem, index, batch_id=stem[:-1], sample_role="sample")
+            for index, stem in enumerate(stems, start=1)
+        ),
+        targets_csv=targets,
+        execution=UntargetedExecutionPolicy(
+            profile=ExecutionProfile(alignment_workers=1, backend="thread")
+        ),
+        replay=AlignmentReplayOptions(grouping=True, backfill=True),
+    )
+    run_untargeted_application(request)
+    assert list(map(sorted, indexed_event_scans)) == [sorted(stems * 2)]
+    indexed_event_scans.clear()
+
+    def forbid_backfill(*args, **kwargs):
+        pytest.fail("Grouping-only must not execute any Backfill partitions")
+
+    monkeypatch.setattr(execution, "_run_backfill_partition", forbid_backfill)
+    run_untargeted_grouping(
+        replace(request, output_dir=grouping, replay=AlignmentReplayOptions()),
+        save_snapshot=True,
+        save_backfill_inputs=True,
+    )
+    assert list(map(sorted, indexed_event_scans)) == [sorted(stems * 2)]
+    assert (formal / "alignment_matrix.tsv").is_file()
+    assert not (grouping / "alignment_matrix.tsv").exists()
+    assert gzip.decompress((formal / GROUPING_SNAPSHOT_NAME).read_bytes()) == (
+        gzip.decompress((grouping / GROUPING_SNAPSHOT_NAME).read_bytes())
+    )
+
+    def frozen_initial_membership(out):
+        roster_path = out / "backfill-inputs" / "samples.pickle.gz"
+        partition_count, roster = load_snapshot(roster_path)
+        assert {batch: set(samples) for batch, samples in roster.items()} == {
+            "Old": set(stems[:2]),
+            "New": set(stems[2:]),
+        }
+        groups = set()
+        for index in range(partition_count):
+            capture = load_snapshot(
+                roster_path.with_name(f"{index}.pickle.gz"), FrozenBackfillPartition
+            )
+            batch_ids = {job.sample.batch_id for job in capture.batch.jobs}
+            assert len(batch_ids) == 1
+            (batch_id,) = batch_ids
+            assert {job.sample.raw_stem for job in capture.batch.jobs} == set(
+                roster[batch_id]
+            )
+            for job in capture.batch.jobs:
+                assert (
+                    job.prepared_mass_recalibration.result
+                    == mass_results[job.sample.raw_stem]
+                )
+            groups.update(
+                (group.group_hypothesis_id, owner.owner_id, owner.sample_stem)
+                for workset in capture.grouping.worksets
+                for group in workset.grouping_scope.groups
+                for owner in group.owners
+            )
+        return groups
+
+    membership = read_tsv(grouping / "members.tsv")
+    assert (
+        {(row["group_id"], row["owner_id"], row["sample_stem"]) for row in membership}
+        == frozen_initial_membership(formal)
+        == frozen_initial_membership(grouping)
+    )
+    samples_by_group = defaultdict(set)
+    for row in membership:
+        samples_by_group[row["group_id"]].add(row["sample_stem"])
+    assert sorted(sorted(samples) for samples in samples_by_group.values()) == (
+        [sorted(stems[2:])] * 2 + [sorted(stems[:2])] * 2
+    )
+    anchors = read_tsv(grouping / "rt_anchors.tsv")
+    assert anchors == read_tsv(formal / "alignment_rt_anchors.tsv")
+    assert [
+        float(row["reference_rt_min"]) for row in anchors if row["kind"] == "istd"
+    ] == (pytest.approx([7.91, 8.31, 7.77, 8.17], abs=0.003))

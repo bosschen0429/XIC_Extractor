@@ -285,13 +285,17 @@ export function bindCuration() {
   ).placeholder = "留白使用方法預設";
   let displayedDetection;
   let displayedError;
-  let followedPreview;
+  let previous;
   curation.subscribe((snapshot) => {
-    if (snapshot.preview?.review_follows && snapshot.preview !== followedPreview) {
-      followedPreview = snapshot.preview;
-      curationPreviewed();
-    } else if (snapshot.settled && !snapshot.preview?.review_follows)
+    const last = previous;
+    previous = snapshot;
+    if (snapshot.preview?.review_follows) {
+      if (snapshot.preview !== last?.preview)
+        curationPreviewed(snapshot.detection.source_dir);
+    } else if (snapshot.settled && (!last?.settled || snapshot.preview !== last.preview ||
+        snapshot.runSource !== last.runSource)) {
       curationPreviewSettled(snapshot.runSource);
+    }
     if (
       snapshot.detection !== displayedDetection ||
       snapshot.sourceError !== displayedError

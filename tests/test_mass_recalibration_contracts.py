@@ -106,7 +106,7 @@ def test_alignment_metadata_keeps_two_samples_probe_results(tmp_path, monkeypatc
         for stem, result in results.items()
     }
     monkeypatch.setattr(
-        application, "complete_untargeted_alignment", lambda **kwargs: object()
+        application, "_execute_batch", lambda *_args, **_kwargs: object()
     )
     metadata_paths = []
 

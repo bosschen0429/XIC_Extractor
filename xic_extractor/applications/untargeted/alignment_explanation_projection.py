@@ -14,7 +14,6 @@ from typing import TYPE_CHECKING, Any, cast
 from xic_extractor.alignment.cross_sample.peak_groups import (
     CrossSamplePeakGroupHypothesis,
 )
-from xic_extractor.alignment.owner_group_delivery import feature_id_label
 from xic_extractor.alignment.result.scientific_alignment import ObservedSearchSubject
 from xic_extractor.alignment_explanation.child_evidence import (
     CandidateTerminal,
@@ -28,7 +27,10 @@ from xic_extractor.alignment_explanation.storage import encode_review_curve
 from xic_extractor.alignment_explanation.writer import (
     ExplanationReportWriter,
 )
-from xic_extractor.output.alignment.tsv_writer import UntargetChildOutputs
+from xic_extractor.output.alignment.tsv_writer import (
+    UntargetChildOutputs,
+    WrittenChildConsumer,
+)
 from xic_extractor.peak_detection.detector_invocations import GROUP_BACKFILL_DETECTOR
 from xic_extractor.rt_calibration_codec import rt_calibration_payload
 
@@ -234,7 +236,7 @@ def project_alignment_explanation_child(
 class PreparedAlignmentExplanation:
     """Consume projected children now; publish only after the Matrix exists."""
 
-    consume_child: Callable[[UntargetChildOutputs, int], None]
+    consume_child: WrittenChildConsumer
     finalize: Callable[[Path], Path]
 
 
@@ -295,12 +297,10 @@ def prepare_alignment_explanation(
         progress_callback=progress_callback,
     ) as replay:
 
-        def consume_child(child: UntargetChildOutputs, first_group: int) -> None:
-            replay.consume(
-                child,
-                lambda offset: feature_id_label(first_group + offset + 1),
-                {},
-            )
+        def consume_child(
+            child: UntargetChildOutputs, feature_ids: Sequence[str]
+        ) -> None:
+            replay.consume(child, feature_ids.__getitem__, {})
 
         yield PreparedAlignmentExplanation(consume_child, replay.finalize)
 

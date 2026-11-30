@@ -30,12 +30,10 @@ def test_pipeline_rejects_stale_explanation_before_raw(
     report = output_dir / f"alignment_explanation.sqlite{suffix}"
     report.write_bytes(b"retained report")
 
-    def fail_completion(**kwargs):
+    def fail_completion(*_args, **kwargs):
         pytest.fail("stale diagnostic reached retained acquisition")
 
-    monkeypatch.setattr(
-        application_module, "complete_untargeted_alignment", fail_completion
-    )
+    monkeypatch.setattr(application_module, "_execute_batch", fail_completion)
     with pytest.raises(FileExistsError, match="alignment_explanation"):
         application_module.run_untargeted_application(
             UntargetedRequest(
@@ -69,13 +67,11 @@ def test_stale_output_pair_is_unchanged_and_stops_before_acquisition(
 
     calls = []
 
-    def fail_completion(**kwargs):
+    def fail_completion(*_args, **kwargs):
         calls.append(kwargs)
         pytest.fail("collision reached retained acquisition")
 
-    monkeypatch.setattr(
-        application_module, "complete_untargeted_alignment", fail_completion
-    )
+    monkeypatch.setattr(application_module, "_execute_batch", fail_completion)
     with pytest.raises(FileExistsError, match="owned artifact collisions"):
         application_module.run_untargeted_application(
             UntargetedRequest(
@@ -113,13 +109,11 @@ def test_run_alignment_rejects_stale_owner_edge_outputs_before_raw(
 
     calls = []
 
-    def fail_completion(**kwargs):
+    def fail_completion(*_args, **kwargs):
         calls.append(kwargs)
         pytest.fail("collision reached retained acquisition")
 
-    monkeypatch.setattr(
-        application_module, "complete_untargeted_alignment", fail_completion
-    )
+    monkeypatch.setattr(application_module, "_execute_batch", fail_completion)
     with pytest.raises(FileExistsError, match="owned artifact collisions"):
         application_module.run_untargeted_application(
             UntargetedRequest(
@@ -166,13 +160,11 @@ def test_run_alignment_rejects_stale_product_artifacts_before_raw(
 
     calls = []
 
-    def fail_completion(**kwargs):
+    def fail_completion(*_args, **kwargs):
         calls.append(kwargs)
         pytest.fail("collision reached retained acquisition")
 
-    monkeypatch.setattr(
-        application_module, "complete_untargeted_alignment", fail_completion
-    )
+    monkeypatch.setattr(application_module, "_execute_batch", fail_completion)
     with pytest.raises(FileExistsError, match="owned artifact collisions"):
         application_module.run_untargeted_application(
             UntargetedRequest(

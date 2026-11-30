@@ -33,7 +33,7 @@ from xic_extractor.output.alignment.output_levels import (
 )
 from xic_extractor.output.alignment.rt_anchor_table import write_rt_anchor_table
 from xic_extractor.output.alignment.tsv_writer import (
-    UntargetChildOutputs,
+    WrittenChildConsumer,
     write_alignment_tsvs,
 )
 from xic_extractor.tabular_io import file_sha256
@@ -132,7 +132,7 @@ def write_completed_untargeted_outputs_atomic(
     metadata: dict[str, str],
     rt_calibration: BatchRtCalibration | None,
     timing_recorder: TimingRecorder,
-    consume_child: Callable[[UntargetChildOutputs, int], None] | None = None,
+    consume_child: WrittenChildConsumer | None = None,
     before_write: Callable[[], None] | None = None,
     render_rows: Callable[[Mapping[str, Path], list[MatrixRowIdentity] | None], int]
     | None = None,
