@@ -50,7 +50,6 @@ a = Analysis(
         "openpyxl.utils",
         "xic_inspector.api",
         "xic_inspector.sources.cid_nl",
-        "xic_inspector.rendering.html_builder",
     ],
     hookspath=[],
     hooksconfig={},

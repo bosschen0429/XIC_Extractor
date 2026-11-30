@@ -528,36 +528,8 @@
 .editor-table td button {
   min-height: 30px;
 }
-.report-dialog {
-  width: min(1320px, calc(100vw - 32px));
-  height: calc(100vh - 48px);
-}
-.report-dialog iframe {
-  flex: 1;
-  width: 100%;
-  border: 0;
-  border-radius: 0 0 14px 14px;
-  background: var(--surface);
-}
 #quality-paths .path-line:first-child {
   margin-top: 0;
-}
-#export-samples {
-  margin-top: 10px;
-}
-#export-samples label {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 5px 11px 5px 9px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  font-size: 12px;
-}
-#export-samples label:has(input:checked) {
-  border-color: var(--accent-line);
-  background: var(--accent-soft);
-  color: var(--accent);
 }
 
 @media (max-width: 1180px) {

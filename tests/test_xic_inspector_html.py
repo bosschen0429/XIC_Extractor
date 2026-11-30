@@ -1,24 +1,14 @@
-"""Tests for XIC Inspector HTML generation, safety escaping, and 50 MiB hard cap."""
+"""Inspector rendering helpers draw saved evidence without inventing claims."""
 
 from __future__ import annotations
 
-import json
-import re
-import tempfile
 import xml.etree.ElementTree as ET
-from pathlib import Path
 
 import pytest
 
 from tests.xic_inspector_html_fixtures import (
     _evaluate_report_functions,
     build_origin_curve_payload,
-)
-from xic_inspector.rendering.html_builder import (
-    MAX_HTML_SIZE_BYTES,
-    build_report_html,
-    serialize_safe_inline_json,
-    write_report_atomically,
 )
 
 
@@ -30,18 +20,7 @@ def origin_curve_payload() -> dict:
 def test_support_origin_styles_fixture_curves_in_both_views(
     origin_curve_payload: dict,
 ) -> None:
-    report = build_report_html(
-        title="Origin curves",
-        evidence_capability="retained_curves",
-        strategy="sample",
-        run_total=1,
-        eligible_count=1,
-        selected_count=1,
-        source_db_name="fixture.sqlite",
-        payload_data=origin_curve_payload,
-    )
     rendered = _evaluate_report_functions(
-        report,
         origin_curve_payload,
         "return JSON.stringify({plot:plot(items[0],'raw'),"
         "table:cellTable(items[0]),lanes:relationshipLanes(items[0],relationshipModel(items[0]))});",
@@ -72,166 +51,10 @@ def test_support_origin_styles_fixture_curves_in_both_views(
         assert f'stroke-dasharray="{dash}"' in rendered["lanes"]
 
 
-def test_safe_inline_json_escaping() -> None:
-    """Verify that strings such as </script> are escaped to prevent breakout."""
-    hostile = {"reason": "Test </ScRiPt><script>alert('xss')</script> end & < >"}
-    serialized = serialize_safe_inline_json(hostile)
-    assert "</script>" not in serialized
-    assert "<" not in serialized
-    assert json.loads(serialized) == hostile
-
-
-def test_hostile_fields_stay_data_in_portable_report() -> None:
-    payload = {"items": [{"id": "</sCrIpT><script>alert(1)</script>"}], "samples": []}
-    title = '<img src=x onerror="alert(2)">\\__REQUEST_ID__\n'
-    report = build_report_html(
-        title=title,
-        evidence_capability="metadata_only",
-        strategy="query",
-        run_total=1,
-        eligible_count=1,
-        selected_count=1,
-        source_db_name="source.sqlite",
-        payload_data=payload,
-    )
-    inline = re.search(
-        r'<script id="inspector-data" type="application/json">(.*?)</script>',
-        report,
-        re.S,
-    )
-    assert inline is not None
-    assert json.loads(inline[1]) == payload
-    assert "<img src=x" not in report
-    assert len(re.findall(r"<script(?:\s|>)", report)) == 2
-    assert not re.search(r"<(?:script|img|link)\b[^>]*(?:src|href)=", report)
-    markup = _evaluate_report_functions(
-        report, payload, "return JSON.stringify(root.innerHTML);"
-    )
-    assert "&lt;img" in markup
-    assert "\\__REQUEST_ID__\n" in markup
-
-
-def test_report_offers_sample_lanes_without_a_pair_graph() -> None:
-    payload = {
-        "items": [
-            {
-                "id": "group-1",
-                "samples": [],
-                "details": {"readable_records": [{"ref": "record-1"}]},
-            }
-        ],
-        "samples": [],
-    }
-    report = build_report_html(
-        title="Sample lanes report",
-        evidence_capability="metadata_only",
-        strategy="sample",
-        run_total=1,
-        eligible_count=1,
-        selected_count=1,
-        source_db_name="generic.sqlite",
-        payload_data=payload,
-    )
-
-    inline = re.search(
-        r'<script id="inspector-data" type="application/json">(.*?)</script>',
-        report,
-        re.S,
-    )
-    assert inline is not None
-    assert json.loads(inline[1]) == payload
-    assert "data-lane-capture" in report
-    for label in ("relationship-network", "data-relation-node", "data-relation-pair"):
-        assert label not in report
-
-
-def test_record_scope_does_not_become_a_candidate_adoption_claim() -> None:
-    """Candidate links scope a record; they do not identify an adopted candidate."""
-    payload = {
-        "items": [
-            {
-                "id": "item-1",
-                "samples": [
-                    {
-                        "sample_id": "sample-1",
-                        "decision_refs": ["decision-1"],
-                    }
-                ],
-                "witnesses": [
-                    {"candidate_id": "candidate-1", "sample_id": "sample-1"},
-                    {"candidate_id": "candidate-2", "sample_id": "sample-1"},
-                ],
-                "details": {
-                    "readable_records": [
-                        {
-                            "ref": "decision-1",
-                            "title": "Decision record",
-                            "sample_ids": ["sample-1"],
-                            "candidate_ids": ["candidate-1", "candidate-2"],
-                        }
-                    ]
-                },
-            }
-        ],
-        "samples": [{"id": "sample-1", "label": "S01"}],
-    }
-    report = build_report_html(
-        title="Scoped reference",
-        evidence_capability="metadata_only",
-        strategy="sample",
-        run_total=1,
-        eligible_count=1,
-        selected_count=1,
-        source_db_name="generic.sqlite",
-        payload_data=payload,
-    )
-
-    assert "當次採用" not in report
-    assert "目前查看" in report
-
-
-def test_write_report_rejects_over_budget_50mib() -> None:
-    """Verify that reports exceeding 50 MiB are rejected and cleaned up."""
-    with tempfile.TemporaryDirectory() as tmpdir:
-        out = Path(tmpdir) / "large.html"
-        oversized = "A" * (MAX_HTML_SIZE_BYTES + 1024)
-        with pytest.raises(ValueError, match="exceeds 50 MiB limit"):
-            write_report_atomically(oversized, out)
-        assert not out.exists()
-
-
-def test_cancellation_at_commit_keeps_existing_report(tmp_path: Path) -> None:
-    out = tmp_path / "report.html"
-    out.write_text("previous", encoding="utf-8")
-
-    def cancel() -> None:
-        assert list(tmp_path.glob("report.html.tmp.*"))
-        raise RuntimeError("cancelled")
-
-    with pytest.raises(RuntimeError, match="cancelled"):
-        write_report_atomically("new", out, check_cancel=cancel)
-    assert out.read_text(encoding="utf-8") == "previous"
-    assert list(tmp_path.glob("report.html.tmp.*")) == []
-
-
-def _relationship_render(payload, expression):
-    report = build_report_html(
-        title="Relationships",
-        evidence_capability="retained_curves",
-        strategy="sample",
-        run_total=1,
-        eligible_count=1,
-        selected_count=1,
-        source_db_name="source.json",
-        payload_data=payload,
-    )
-    return _evaluate_report_functions(report, payload, expression)
-
-
 def test_sample_relationships_show_saved_curves_without_pair_claims(
     origin_curve_payload,
 ):
-    rendered = _relationship_render(
+    rendered = _evaluate_report_functions(
         origin_curve_payload,
         "const panel=sampleRelationshipPanel(items[0]);"
         "const plotted=plot(items[0],'raw');items[0].curves=[];"
@@ -251,7 +74,7 @@ def test_unrecorded_origins_and_missing_alignment_keep_curves_readable(
 ):
     for row in origin_curve_payload["items"][0]["samples"]:
         row["support_origin"] = {"kind": "unavailable"}
-    rendered = _relationship_render(
+    rendered = _evaluate_report_functions(
         origin_curve_payload,
         "return JSON.stringify({plot:plot(items[0],'raw'),"
         "card:plotCard(items[0]),"
@@ -281,7 +104,7 @@ def test_member_lanes_keep_exact_capture_scope(origin_curve_payload):
         for i in range(3)
     ]
     item["curves"].append({**item["curves"][0], "evidence_ref": "unbound-curve"})
-    rendered = _relationship_render(
+    rendered = _evaluate_report_functions(
         origin_curve_payload,
         "const model=relationshipModel(items[0]);"
         "return JSON.stringify({lanes:relationshipLanes(items[0],model),"

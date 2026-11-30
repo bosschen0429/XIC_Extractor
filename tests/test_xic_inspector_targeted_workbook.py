@@ -513,7 +513,9 @@ def test_malformed_targeted_workbook_is_actionable(workbook, damage):
 
 
 def test_workbook_binding_and_ambiguous_directory(workbook):
-    report = prepare_report(workbook, SelectionRequest(strategy="attention"))
+    report = prepare_report(
+        workbook, SelectionRequest(strategy="query", attention_only=True)
+    )
     assert [item["title"] for item in report.payload["items"]] == ["Analyte"]
     workbook.with_name(f"~${workbook.name}").write_bytes(b"lock")
     assert resolve_source(workbook.parent) == workbook
@@ -553,7 +555,9 @@ def test_review_filter_lists_targets_and_keeps_every_sample(workbook):
 
 def test_review_filter_opens_the_rare_detection_not_the_shared_absence(tmp_path):
     path = write_rare_detection_workbook(tmp_path / "rare.xlsx")
-    report = prepare_report(path, SelectionRequest(strategy="attention"))
+    report = prepare_report(
+        path, SelectionRequest(strategy="query", attention_only=True)
+    )
     [item] = report.payload["items"]
     details = item["details"]
     assert item["title"] == "Analyte"
@@ -578,12 +582,11 @@ def test_review_filter_opens_the_rare_detection_not_the_shared_absence(tmp_path)
 
 
 def test_nearest_mz_does_not_extend_targeted_workbook_search(workbook):
-    with pytest.raises(InspectorError, match="indexed Untargeted matrix") as exc:
+    with pytest.raises(InspectorError, match="indexed Untargeted matrix"):
         prepare_report(
             workbook,
             SelectionRequest(strategy="query", review_scope="matrix", nearest_mz=258),
         )
-    assert exc.value.code == 2
 
 
 @pytest.fixture
@@ -644,7 +647,7 @@ def test_role_query_uses_target_role_before_pagination_and_keeps_scope(
     ]
     assert [page.payload["items"][0]["title"] for page in pages] == expected
     for page in pages:
-        assert page.run_total == page.eligible_count == 6
+        assert page.run_total == 6
         assert page.matched_count == 2 and page.selected_count == 1
         assert page.payload["summary"]["target_names"] == expected
         assert page.payload["selection"]["target_role"] == role

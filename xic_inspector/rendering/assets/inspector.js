@@ -9,28 +9,17 @@
 `;
   const dialogMarkup = `
 <dialog id="zoom-dialog"><div class="dialog-header"><h3 id="zoom-title">放大檢視</h3><button type="button" id="zoom-close" aria-label="關閉放大圖">×</button></div><div class="svg-container zoom-container" id="zoom-container"></div></dialog>
-<dialog id="report-info-dialog" class="report-dialog"><div class="dialog-header"><h3>關於這份報告</h3><button type="button" id="report-info-close" aria-label="關閉報告資訊">×</button></div><div id="report-info-body"></div></dialog>
-`;
-  const offlineMarkup = `
-<div class="notice" id="report-notice" hidden></div>
-  <header>
-    <div class="header-main"><div class="header-copy"><span class="brand-mark" aria-hidden="true">XIC</span><div><h1>%%REPORT_TITLE%%</h1><p class="scope-summary"><strong>%%STRATEGY_LABEL%%</strong><span>%%SELECTED_COUNT%% / %%RUN_TOTAL%% 個項目</span><span id="loaded-range"></span></p></div></div><div class="header-actions">${signalSwitchMarkup}<span class="badge badge-%%CAPABILITY_BADGE%%">%%CAPABILITY_LABEL%%</span><button id="btn-report-info" type="button">報告資訊</button></div></div>
-    <div class="filter-line"><label class="search-control" for="search"><span class="sr-only">本頁搜尋</span><input type="text" id="search" placeholder="搜尋項目、樣本、m/z 或判定"></label><details class="advanced-filters"><summary>進階篩選</summary><div class="filter-fields"><label>m/z <input type="number" id="mz-min" step="0.0001" placeholder="下限">–<input type="number" id="mz-max" step="0.0001" placeholder="上限"></label><label>RT（min）<input type="number" id="rt-min" step="0.01" placeholder="起點">–<input type="number" id="rt-max" step="0.01" placeholder="終點"></label><button type="button" id="clear">重設篩選</button></div></details><div class="active-filters" id="active-filters"></div></div>
-  </header>
-  <div class="workbench"><aside class="panel list-panel"><div class="list-header"><span>檢閱項目</span><span id="list-count">%%ITEM_COUNT%% 筆</span></div><div class="record-list" id="record-list"></div></aside>%%DETAIL_SURFACE%%</div>
-  <div id="report-info-source" data-strategy="%%STRATEGY%%" data-strategy-label="%%STRATEGY_LABEL%%" data-source-name="%%SOURCE_DB_NAME%%" data-capability-label="%%CAPABILITY_LABEL%%" data-run-total="%%RUN_TOTAL%%" data-eligible-count="%%ELIGIBLE_COUNT%%" hidden></div>
-%%DIALOG_SURFACE%%
 `;
 
   function mount(container, data, options = {}) {
-  const mode = options.mode || 'offline';
-  if (!['offline', 'result', 'curves'].includes(mode)) throw new TypeError('Unknown Inspector mode');
+  const mode = options.mode;
+  if (!['result', 'curves'].includes(mode)) throw new TypeError('Unknown Inspector mode');
   mounted.get(container)?.destroy();
   const root = document.createElement('div');
   root.className = 'xic-inspector';
   root.dataset.mode = mode;
   const instanceId = `xic-inspector-${++nextInstance}-`;
-  const onRequestCurves = mode !== 'offline' && typeof options.onRequestCurves === 'function' ? options.onRequestCurves : null;
+  const onRequestCurves = typeof options.onRequestCurves === 'function' ? options.onRequestCurves : null;
   const requestableSamples = new Set(onRequestCurves ? options.requestableSampleIds || [] : []);
   const missingCurveLabels = options.missingCurveLabels || {};
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -85,13 +74,11 @@
     const finite = value => typeof value === 'number' && Number.isFinite(value);
     const number = value => finite(value) ? Number(value.toPrecision(4)).toLocaleString('en-US') : '—';
     const area = value => finite(value) ? value.toExponential(2) : String(value ?? '—');
-    const offline = mode === 'offline';
     const review = node('main', undefined, 'tx-review');
     root.classList.add('tx-body');
     root.append(review);
     const heading = node('header', undefined, 'tx-heading');
-    if (offline) heading.append(node('h1', 'Targeted XIC'));
-    const sampleName = node('p', '', `tx-sample-name${!offline ? ' sr-only' : ''}`);
+    const sampleName = node('p', '', 'tx-sample-name sr-only');
     heading.append(sampleName);
     const itemSelect = node('select'); itemSelect.setAttribute('aria-label', '目標');
     for (const [index, item] of payload.items.entries()) {
@@ -243,7 +230,6 @@
       const power = Number(exponent);
       return `${mantissa}E${power < 0 ? '-' : '+'}${String(Math.abs(power)).padStart(2, '0')}`;
     };
-    const offline = mode === 'offline';
     const facts = pairs => {
       const grid = element('dl', undefined, 'tgt-facts');
       for (const [label, saved] of pairs) {
@@ -253,17 +239,7 @@
       }
       return grid;
     };
-    const focusBanner = focus => {
-      const n = focus.samples.length, rest = focus.decided - n;
-      const text = n && {
-        minority_counted: `${rest} / ${focus.decided} 筆未計入；標「與多數不同」的 ${n} 筆計入，確認是否抓錯峰。`,
-        minority_not_counted: `${rest} / ${focus.decided} 筆計入；標「與多數不同」的 ${n} 筆未計入，確認是否漏抓。`,
-        mixed: `沒有明顯多數；標「需先看」的 ${n} 筆有需要看的依據或疑點。`,
-      }[focus.kind];
-      return text ? element('p', text, 'tgt-focus-banner') : null;
-    };
     const review = element('main', undefined, 'tgt-review');
-    if (offline) review.append(element('h1', 'Targeted 結果'));
     for (const item of payload.items) {
       const target = item.details.target, focus = item.details.focus;
       const istdRecords = item.details.istd_records || {};
@@ -272,8 +248,6 @@
       if (payload.items.length > 1) section.append(element('h2', item.title));
       const context = [target.Role, target['ISTD Pair'] ? `配對 ISTD：${target['ISTD Pair']}` : null, rtSetting(target['RT min'], target['RT max'])].filter(Boolean);
       section.append(element('p', context.join(' · '), 'tgt-context'));
-      const banner = offline && focusBanner(focus);
-      if (banner) section.append(banner);
       const records = item.details.records;
       const filters = [
         ['all', '全部', () => true],
@@ -427,41 +401,10 @@
     const labels = {generated_at: '建立時間', app_version: '版本', target_config_hash: '目標設定識別', parallel_mode: '執行模式', parallel_workers: 'Workers', limited_identity_gate: 'Limited identity gate'};
     provenance.append(facts(payload.summary.method_context.filter(([key]) => labels[key]).map(([key, saved]) => [labels[key], saved])));
     review.append(provenance);
-    if (offline) review.append(element('p', '唯讀結果 · 未保存逐點曲線。', 'tgt-note'));
     root.append(review);
   }
-  const metadata = options.metadata || {};
-  const strategy = metadata.strategy ?? data.selection?.strategy ?? 'sample';
-  const capability = metadata.evidence_capability ?? data.evidence_capability ?? 'metadata_only';
-  const fields = {
-    REPORT_TITLE: metadata.title ?? 'XIC Inspector',
-    STRATEGY: strategy,
-    STRATEGY_LABEL: {sample:'抽樣檢閱',attention:'爭議聚焦',query:'指定目標查詢'}[strategy] || strategy,
-    SELECTED_COUNT: metadata.selected_count ?? data.items?.length ?? 0,
-    RUN_TOTAL: metadata.run_total ?? data.items?.length ?? 0,
-    ELIGIBLE_COUNT: metadata.eligible_count ?? data.items?.length ?? 0,
-    ITEM_COUNT: data.items?.length ?? 0,
-    SOURCE_DB_NAME: metadata.source_db_name ?? '',
-    CAPABILITY_BADGE: capability === 'retained_curves' ? 'ok' : 'null',
-    CAPABILITY_LABEL: capability === 'retained_curves' ? '含已保存曲線' : '僅有結果紀錄',
-  };
-  const chrome = mode === 'offline'
-    ? offlineMarkup.replace('%%DETAIL_SURFACE%%', detailMarkup).replace('%%DIALOG_SURFACE%%', dialogMarkup)
-    : (mode === 'curves' ? '' : `<div class="signal-bar">${signalSwitchMarkup}</div>`) + detailMarkup + dialogMarkup;
-  setHTML(root, chrome.replace(/%%([A-Z_]+)%%/g, (_, key) => esc(fields[key] ?? '')));
+  setHTML(root, (mode === 'curves' ? '' : `<div class="signal-bar">${signalSwitchMarkup}</div>`) + detailMarkup + dialogMarkup);
   const items=Array.isArray(data.items)?data.items:[], samples=Array.isArray(data.samples)?data.samples:[];
-  const deltaReview = data.summary?.source_kind === 'delta_mass_review';
-  const nlReview = items.length > 0 && items.every(item => item.delta_mass?.neutral_losses?.length);
-  const envelopeReview = deltaReview && items.some(item => item.delta_mass?.envelope?.status === 'available');
-  const envelopeScore = item => item.delta_mass?.envelope?.status === 'available' ? item.delta_mass.envelope.spread : Infinity;
-  const compareEnvelope = (a,b) => envelopeScore(a)-envelopeScore(b);
-  if (mode === 'offline' && deltaReview) {
-    root.querySelector('.scope-summary').hidden = true;
-    root.querySelector('.header-actions > .badge').remove();
-    root.querySelector('.list-header > span').textContent = envelopeReview ? '候選 · 本頁依包絡偏差排序' : '候選';
-    root.querySelector('.advanced-filters > summary').textContent = '篩選';
-    $('search').placeholder = '搜尋樣本、m/z、判讀';
-  }
   const catalog=Array.isArray(options.samples)?options.samples:samples;
   const sampleById=new Map([...samples,...catalog].map(s=>[s.id,s]));
   const sampleColors=new Map(catalog.map((s,index)=>[s.id,index]));
@@ -483,15 +426,11 @@
   const itemName=item=>`項目 ${String(items.indexOf(item)+1).padStart(2,'0')}`;
   const itemTitle=item=>item.title||'已記錄的結果';
   const breakable=text=>esc(text).replace(/([|_\/])/g,'$1<wbr>');
-  const reviewReason=(item,compact=false)=>item.delta_mass ? window.XicInspectorDeltaMass.summary(item.delta_mass,compact) : item.group_counts?countsText(item):item.reason_label;
   const badge=item=>item.badge_label||({attention:'需留意',excluded:'已排除',rest:'已記錄'}[item.stratum]||'既有結果');
-  const isCollapsedExcluded=item=>item.kind==='candidate'&&item.stratum==='excluded', queryReport=data.selection?.strategy==='query'||$('report-info-source')?.dataset.strategy==='query';
-  const primaryItems=items.filter(item=>['group','row'].includes(item.kind)&&!isCollapsedExcluded(item));
-  const initialItem=envelopeReview?[...items].sort(compareEnvelope)[0]:nlReview?(items.find(item=>item.delta_mass.neutral_losses.some(n=>n.status==='supported'))||items[0]):queryReport?items[0]:primaryItems.reduce((best,item)=>(item.review_summary?.observed_sample_count??-1)>(best?.review_summary?.observed_sample_count??-1)?item:best,null)||items.find(item=>!isCollapsedExcluded(item));
-  const state={id:initialItem?.id,sample:null,candidate:'',capture:'',visible:new Set(samples.map(s=>s.id)),bounds:true,evidence:'',evidenceContext:'',excludedOpen:queryReport};
+  const state={id:items[0]?.id,sample:null,candidate:'',capture:'',visible:new Set(samples.map(s=>s.id)),bounds:true,evidence:'',evidenceContext:''};
   const curveUi={model:null,query:'',sort:'order',collapsed:new Set(),pinned:null,hover:null,observer:null};
   cleanups.push(()=>curveUi.observer?.disconnect());
-  let filtered=items, listed=[], dialogOpener=null, evidenceOpener=null;
+  let dialogOpener=null, evidenceOpener=null;
 
   function candidates(item,sid=state.sample){
     const rows=witnesses(item).filter(w=>!sid||witnessSample(w)===sid), ids=[];
@@ -524,7 +463,6 @@
     return [[`${itemRows(item).length} 個樣本`,null],[`${c.detect} detect`,['',2]],[`${c.backfill} backfill`,['6 4',2]],[`${c.empty} 空值`,['',1,'var(--curve-empty)']],...(c.unrecorded?[[`${c.unrecorded} 來源未記錄`,['1 5',2]]]:[]),...(c.missing?[[`${c.missing} 無單一結果`,null]]:[])];
   }
   const swatch=(dash,width=2,stroke='currentColor')=>`<svg class="origin-swatch" viewBox="0 0 22 8" aria-hidden="true"><line x1="0" x2="22" y1="4" y2="4" stroke="${stroke}" stroke-width="${width}" stroke-dasharray="${dash}"/></svg>`;
-  const countsText=item=>{const [total,...rest]=countParts(item).map(([text])=>text);return `${total}：${rest.join(' · ')}`;};
   function curveLegend(item){
     const m=item.same_mz,c=item.group_counts,track=hasTrajectory(item);
     const kinds=new Set(track?trajectoryPoints(item).filter(p=>p.feature_id===m.row).map(p=>originClass(curveOrigin(item,p.sample_key))):[]);
@@ -666,41 +604,6 @@
     return (item.curves||[]).filter(c=>state.visible.has(c.sample_id)&&(peer||!state.sample||c.sample_id!==state.sample||((!state.candidate||c.candidate_id===state.candidate||c.candidate_ids?.includes(state.candidate))&&(!state.capture||curveKey(c,(item.curves||[]).indexOf(c))===state.capture))));
   }
 
-  function filteredItems(){
-    const q=$('search').value.trim().toLowerCase(), limits=['mz-min','mz-max','rt-min','rt-max'].map(id=>$(id).value===''?null:Number($(id).value));
-    return items.filter(item=>{
-      const text=[itemName(item),itemTitle(item),item.reason_label,reviewReason(item),item.method_label,mz(item.precursor_mz),rt(item.rt_apex_min),...itemRows(item).flatMap(r=>[sampleName(r.sample_id),r.note,...(r.risk_labels||[])])].join(' ').toLowerCase();
-      if(q&&!text.includes(q))return false;if(limits.every(v=>v===null))return true;
-      const rows=witnesses(item).length?witnesses(item):[item];
-      return rows.some(r=>(limits[0]===null||finite(r.precursor_mz)&&r.precursor_mz>=limits[0])&&(limits[1]===null||finite(r.precursor_mz)&&r.precursor_mz<=limits[1])&&(limits[2]===null||finite(r.rt_apex_min)&&r.rt_apex_min>=limits[2])&&(limits[3]===null||finite(r.rt_apex_min)&&r.rt_apex_min<=limits[3]));
-    });
-  }
-  function filterStatus(){
-    const active=[];if($('search').value.trim())active.push(`搜尋「${$('search').value.trim()}」`);
-    for(const [lo,hi,label] of [['mz-min','mz-max','m/z'],['rt-min','rt-max','RT']])if($(lo).value||$(hi).value)active.push(`${label} ${$(lo).value||'不限'}–${$(hi).value||'不限'}`);
-    setHTML($('active-filters'),active.length?`${deltaReview?'':`<span class="active-label">本頁已套用</span>${active.map(x=>`<span class="filter-chip">${esc(x)}</span>`).join('')}`}<button type="button" id="clear-inline">清除</button>`:'');
-    if (deltaReview) {
-      const rangeCount = active.length - Number(Boolean($('search').value.trim()));
-      root.querySelector('.advanced-filters > summary').textContent = rangeCount ? `篩選（${rangeCount}）` : '篩選';
-    }
-    const excluded=filtered.filter(isCollapsedExcluded).length;
-    $('loaded-range').textContent=active.length?`符合篩選 ${filtered.length} 個${excluded?`，其中 ${excluded} 個為已排除候選`:''}`:'';
-  }
-  function list(selectFallback=true){
-    filtered=filteredItems();
-    const regular=filtered.filter(item=>!isCollapsedExcluded(item)), excluded=filtered.filter(isCollapsedExcluded), localFilterActive=$('search').value.trim()!==''||['mz-min','mz-max','rt-min','rt-max'].some(id=>$(id).value!==''), showExcluded=state.excludedOpen||localFilterActive;
-    if (envelopeReview) regular.sort(compareEnvelope);
-    else if (nlReview) regular.sort((a,b) => Number(b.delta_mass.neutral_losses.some(n => n.status === 'supported')) - Number(a.delta_mass.neutral_losses.some(n => n.status === 'supported')));
-    listed=showExcluded?[...regular,...excluded]:regular;
-    if(!listed.some(i=>i.id===state.id)&&(state.id||selectFallback)){state.id=listed[0]?.id;reset();}
-    $('list-count').textContent=deltaReview
-      ? `${filtered.length === items.length ? items.length : `${filtered.length} / ${items.length}`} 筆${Number(fields.RUN_TOTAL) !== items.length ? `（全批 ${fields.RUN_TOTAL}）` : ''}`
-      : `${filtered.length} / ${items.length} 筆`;
-    const recordButton=item=>{const dm=item.delta_mass,reason=reviewReason(item,true);return `<button type="button" class="record-button ${item.id===state.id?'selected':''}" data-item="${esc(item.id)}" aria-current="${item.id===state.id}"><div class="record-name"><span>${identified(item)?`m/z ${mz(item.precursor_mz)} · RT ${rtMin(item.rt_apex_min)}`:breakable(itemTitle(item))}</span>${dm||item.badge_label==='已記錄'?'':`<span class="badge badge-${esc(item.stratum)}">${esc(badge(item))}</span>`}</div><div class="record-meta">${identified(item)?esc(itemTitle(item)):`${dm?'':`${itemName(item)} · `}m/z ${mz(item.precursor_mz)} · RT ${rtMin(item.rt_apex_min)}`}</div>${reason?`<div class="record-reason">${esc(reason)}</div>`:''}</button>`;};
-    const excludedGroup=excluded.length?`<section class="excluded-group"><button type="button" class="excluded-toggle" data-excluded-toggle aria-expanded="${showExcluded}" ${localFilterActive?'disabled title="篩選結果會保持展開"':''}><span>已排除候選</span><span>${excluded.length} 筆 ${showExcluded?'▾':'▸'}</span></button>${showExcluded?`<div class="excluded-items">${excluded.map(recordButton).join('')}</div>`:''}</section>`:'';
-    setHTML($('record-list'),regular.map(recordButton).join('')+excludedGroup||'<p class="empty-state">沒有符合篩選的項目。</p>');
-    filterStatus();detail();
-  }
   function summary(item){
     let values=0,nulls=0,noSingle=0,noCurves=0;
     itemRows(item).forEach(r=>{if(!has(r,'quantitative_value'))noSingle++;else if(r.quantitative_value===null)nulls++;else values++;if(!(item.curves||[]).some(c=>c.sample_id===r.sample_id&&c.raw_rts?.length))noCurves++;});
@@ -1331,7 +1234,7 @@
   }
   function detail(){
     deltaView?.destroy();deltaView=null;
-    const item=items.find(i=>i.id===state.id);if(!item){const excluded=filtered.filter(isCollapsedExcluded).length;setHTML($('workspace-content'),excluded?`<div class="empty-state"><strong>目前未選取項目</strong><p>左側有 ${excluded} 筆已排除候選，展開即可查看。</p></div>`:'<p class="empty-state">這份報告沒有符合的項目。</p>');return;}normalize(item);if(item.transition_review?.review_kind==='cid_nl_differential'){differentialDetail(item);return;}
+    const item=items.find(i=>i.id===state.id);if(!item){setHTML($('workspace-content'),'<p class="empty-state">沒有可檢閱的項目。</p>');return;}normalize(item);if(item.transition_review?.review_kind==='cid_nl_differential'){differentialDetail(item);return;}
     if(item.delta_mass){
       deltaView=window.XicInspectorDeltaMass.mount($('workspace-content'),item,{
         renderXic(target,window,width,presentation){
@@ -1354,9 +1257,6 @@
     const inspection=curvesShown||state.sample?`<section class="inspection-section" id="inspection-workspace" aria-label="曲線與積分">${focus}${curvesShown?`<div class="chart-toolbar">${channelKey(item)}<label><input id="chk-bounds" type="checkbox" ${state.bounds?'checked':''}> 積分範圍與峰頂</label></div>${plotCard(item)}`:''}<section class="integration-card" id="integration-readout">${readout(item)}</section></section>`:'<p class="plot-limit inspection-section">沒有保存曲線</p>';
     setHTML($('workspace-content'),`${head}${sameMzSection(item)}${evidencePanel(item)}<section class="sample-section" aria-label="樣本結果">${cellTable(item)}</section>${inspection}${sampleRelationshipPanel(item)}`);
   }
-  function reset(){state.plotWindow=null;rel.captures={};state.sample=null;state.candidate='';state.capture='';state.evidence='';state.evidenceContext='';evidenceOpener=null;}
-  function clearFilters(){for(const id of ['search','mz-min','mz-max','rt-min','rt-max'])$(id).value='';list();}
-  if (mode === 'offline') $('record-list').addEventListener('click',event=>{const toggle=event.target.closest('[data-excluded-toggle]');if(toggle){const opening=!state.excludedOpen;state.excludedOpen=opening;list(!(opening&&!state.id));$('record-list').querySelector('[data-excluded-toggle]')?.focus();return;}const b=event.target.closest('[data-item]');if(!b)return;state.id=b.dataset.item;reset();list();$('record-list').querySelector('[aria-current="true"]')?.focus();});
   $('detail-panel').addEventListener('click', event => {
     const toggle = event.target.closest('[data-same-mz-sample]');
     if (!toggle) return;
@@ -1406,10 +1306,6 @@
   });
   $('detail-panel').addEventListener('change',event=>{const el=event.target,item=items.find(i=>i.id===state.id);if(!item)return;if(el.dataset.inspectorId==='plot-rt-start'||el.dataset.inspectorId==='plot-rt-end')return;if(el.dataset.inspectorId==='candidate-select'){state.candidate=el.value;state.capture='';state.evidence='';normalize(item);}if(el.dataset.inspectorId==='capture-select'){state.capture=el.value;state.evidence='';}if(el.dataset.inspectorId==='chk-bounds')state.bounds=el.checked;if(el.dataset.sampleVisible){if(el.checked)state.visible.add(el.dataset.sampleVisible);else state.visible.delete(el.dataset.sampleVisible);}detail();});
   $('detail-panel').addEventListener('click',async event=>{const item=items.find(i=>i.id===state.id);if(!item)return;const focus=event.target.closest('[data-focus]');if(focus){state.sample=focus.dataset.focus;state.candidate='';state.capture='';state.evidence='';state.evidenceContext='';evidenceOpener=null;normalize(item,true);detail();afterPaint(()=>{const heading=$('inspection-title');heading?.focus({preventScroll:true});heading?.scrollIntoView({behavior:'smooth',block:'start'});});return;}if(event.target.closest('[data-inspector-id="btn-unfocus"]')){state.sample=null;state.candidate='';state.capture='';state.evidence='';state.evidenceContext='';evidenceOpener=null;normalize(item);detail();afterPaint(()=>{const heading=$('inspection-title');heading?.focus({preventScroll:true});heading?.scrollIntoView({behavior:'smooth',block:'start'});});return;}const evidence=event.target.closest('[data-evidence-ref]');if(evidence){evidenceOpener={ref:evidence.dataset.evidenceRef,context:evidence.dataset.evidenceContext||''};state.evidence=evidenceOpener.ref;state.evidenceContext=evidenceOpener.context;detail();afterPaint(()=>{const panel=$('evidence-panel');panel?.scrollIntoView({behavior:'smooth',block:'start'});panel?.focus({preventScroll:true});});return;}const link=event.target.closest('[data-record-ref]');if(link){state.evidence=link.dataset.recordRef;detail();afterPaint(()=>{const panel=$('evidence-panel');panel?.scrollIntoView({behavior:'smooth',block:'start'});panel?.focus({preventScroll:true});});return;}if(event.target.closest('[data-inspector-id="close-evidence"]')){state.evidence='';state.evidenceContext='';detail();afterPaint(()=>{const opener=[...root.querySelectorAll('[data-evidence-ref]')].find(el=>el.dataset.evidenceRef===evidenceOpener?.ref&&(el.dataset.evidenceContext||'')===evidenceOpener?.context);opener?.scrollIntoView({block:'nearest'});opener?.focus({preventScroll:true});evidenceOpener=null;});return;}const copy=event.target.closest('[data-copy]');if(copy){try{await navigator.clipboard.writeText(copy.dataset.copy||'');if(destroyed)return;const old=copy.textContent;copy.textContent='已複製';later(()=>copy.textContent=old,1200);}catch(_){copy.textContent='無法複製';}return;}const zoom=event.target.closest('[data-zoom]');if(zoom){dialogOpener=zoom;$('zoom-title').textContent=`${itemTitle(item)} · ${state.sample?sampleName(state.sample):'所有可見樣本'} · ${timeAxisTitle(zoom.dataset.zoom)}`;setHTML($('zoom-container'),plot(item,zoom.dataset.zoom)+(mode==='curves'?curveWindowNotes(item,zoom.dataset.zoom):''));$('zoom-dialog').showModal();if(mode==='curves')applyCurveEmphasis();}});
-  if (mode === 'offline') {
-  for(const id of ['search','mz-min','mz-max','rt-min','rt-max'])$(id).addEventListener('input',list);
-  $('clear').addEventListener('click',clearFilters);$('active-filters').addEventListener('click',event=>{if(event.target.closest('[data-inspector-id="clear-inline"]'))clearFilters();});
-  }
   $('zoom-close').addEventListener('click',()=>$('zoom-dialog').close());
   $('zoom-dialog').addEventListener('close',event=>{
     event.stopPropagation();
@@ -1419,9 +1315,7 @@
     }
     dialogOpener?.focus();
   });
-  root.addEventListener('keydown',event=>{const dialog=root.querySelector('dialog[open]');if(dialog){if(event.key==='Escape'){event.preventDefault();event.stopPropagation();dialog.close();}return;}if(event.key==='Escape'&&state.evidence){event.preventDefault();event.stopPropagation();state.evidence='';state.evidenceContext='';detail();afterPaint(()=>{const opener=[...root.querySelectorAll('[data-evidence-ref]')].find(el=>el.dataset.evidenceRef===evidenceOpener?.ref&&(el.dataset.evidenceContext||'')===evidenceOpener?.context);opener?.scrollIntoView({block:'nearest'});opener?.focus({preventScroll:true});evidenceOpener=null;});return;}if(mode !== 'offline'||event.target.closest('input,textarea,select')||!['ArrowDown','ArrowUp'].includes(event.key)||!listed.length)return;event.preventDefault();const i=listed.findIndex(x=>x.id===state.id);state.id=listed[Math.max(0,Math.min(listed.length-1,i+(event.key==='ArrowDown'?1:-1)))].id;reset();list();$('record-list').querySelector('[aria-current="true"]')?.focus();});
-  if (mode === 'offline') $('btn-report-info').addEventListener('click',event=>{dialogOpener=event.target;const r=data.selection||{},source=$('report-info-source').dataset,range=(a,b,f)=>a==null&&b==null?'不限':`${a==null?'不限':f(a)} 至 ${b==null?'不限':f(b)}`;setHTML($('report-info-body'),`<dl class="factlist"><dt>檢閱方式</dt><dd>${esc(source.strategyLabel)}</dd><dt>包含項目</dt><dd>${items.length} 筆（執行共 ${esc(source.runTotal)} 筆，${esc(source.eligibleCount)} 筆可供本次選取）</dd><dt>來源檔案</dt><dd>${esc(source.sourceName)}</dd><dt>可用資料</dt><dd>${esc(source.capabilityLabel)}</dd>${data.summary?.matrix_path?`<dt>Matrix 路徑</dt><dd>${esc(data.summary.matrix_path)}</dd>`:''}<dt>m/z 範圍</dt><dd>${range(r.mz_min,r.mz_max,mz)}</dd><dt>RT（min）</dt><dd>${range(r.rt_min,r.rt_max,rt)}</dd><dt>樣本</dt><dd>${r.sample_ids?.length?r.sample_ids.map(sampleName).map(esc).join('、'):'全部樣本'}</dd></dl>`);$('report-info-dialog').showModal();});
-  $('report-info-close').addEventListener('click',()=>$('report-info-dialog').close());$('report-info-dialog').addEventListener('close',event=>{event.stopPropagation();if(!destroyed)dialogOpener?.focus();});
+  root.addEventListener('keydown',event=>{const dialog=root.querySelector('dialog[open]');if(dialog){if(event.key==='Escape'){event.preventDefault();event.stopPropagation();dialog.close();}return;}if(event.key==='Escape'&&state.evidence){event.preventDefault();event.stopPropagation();state.evidence='';state.evidenceContext='';detail();afterPaint(()=>{const opener=[...root.querySelectorAll('[data-evidence-ref]')].find(el=>el.dataset.evidenceRef===evidenceOpener?.ref&&(el.dataset.evidenceContext||'')===evidenceOpener?.context);opener?.scrollIntoView({block:'nearest'});opener?.focus({preventScroll:true});evidenceOpener=null;});return;}});
   function syncSignalSwitch(){
     const curves=items.some(item=>item.curves?.length&&!item.delta_mass);
     root.querySelectorAll('.signal-switch,.signal-bar').forEach(el=>el.hidden=!curves);
@@ -1438,8 +1332,7 @@
     if(mode==='curves'&&hadFocus)root.querySelector(`[data-signal="${display.signal}"]`)?.focus({preventScroll:true});
   });
   syncSignalSwitch();
-  if(mode === 'offline'){if(data.notice){$('report-notice').textContent=data.notice;$('report-notice').hidden=false;}list();}
-  else detail();
+  detail();
   return instance;
   }
   window.XicInspector = Object.freeze({mount});

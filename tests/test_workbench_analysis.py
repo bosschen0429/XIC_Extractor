@@ -7,16 +7,13 @@ import threading
 
 import pytest
 
-from tests.inspector_fixtures import create_inspector_report
 from tests.raw_header_fakes import install_raw_sample_headers
 from tests.targeted_fixtures import targeted_rows as sample_target_rows
 from tests.workbench_analysis_fixtures import (
     _terminal,
 )
 from tests.workbench_http import workbench_client
-from xic_extractor.evidence_artifacts import EvidenceLocator
 from xic_extractor.raw_reader import RawSampleHeader
-from xic_inspector.api import SelectionRequest, prepare_report
 from xic_workbench import matrix_curation
 from xic_workbench.analysis_workspace import AnalysisWorkspace
 from xic_workbench.application import create_workspace
@@ -297,35 +294,6 @@ def test_artifact_urls_serve_only_registered_published_files(tmp_path):
     assert not updated_snapshot.exists()
 
 
-def test_registered_html_is_served_in_an_opaque_restricted_sandbox(tmp_path):
-    workspace = create_workspace(config_dir=tmp_path / "config")
-    published = tmp_path / "collaborator-report.html"
-    published.write_text(
-        "<script>window.parent.fetch('/api/preferences')</script>",
-        encoding="utf-8",
-    )
-    workspace.analysis.jobs._results["inspector"] = {"output": str(published)}
-
-    with workbench_client(workspace) as request:
-        status, state, _ = request("/api/analysis")
-        assert status == 200
-        artifact = state["results"]["inspector"]["artifacts"][0]
-        status, body, headers = request(artifact["url"])
-        assert status == 200
-        assert body == published.read_bytes()
-        assert headers["Content-Security-Policy"] == (
-            "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; "
-            "style-src 'unsafe-inline'; img-src data:; font-src data:; "
-            "connect-src 'none'; form-action 'none'; base-uri 'none'; "
-            "frame-src 'none'; object-src 'none'"
-        )
-        _, analysis_page, _ = request("/assets/analysis.html")
-        frame = analysis_page.split(b"<iframe", 1)[1].split(b"></iframe>", 1)[0]
-        assert b'id="artifact-frame"' in frame
-        assert b'sandbox="allow-scripts"' in frame
-        assert b'allow="clipboard-write"' in frame
-
-
 def test_untargeted_job_loads_saved_sequence_metadata_when_samples_are_absent(
     tmp_path, monkeypatch
 ):
@@ -602,65 +570,6 @@ def test_untargeted_job_leaves_default_metadata_to_alignment_owner(
 
         assert state["job"]["status"] == "succeeded"
         assert captured["request"].sample_metadata is None
-    finally:
-        jobs.close()
-
-
-def test_inspector_job_rejects_source_not_bound_to_published_untargeted_result(
-    tmp_path,
-):
-    current_dir = tmp_path / "current"
-    stale_dir = tmp_path / "stale"
-    current_dir.mkdir()
-    stale_dir.mkdir()
-    current_report, current_matrix, current_hash = create_inspector_report(current_dir)
-    stale_report, _, _ = create_inspector_report(stale_dir, attempt_id="att-stale")
-    expected_source = prepare_report(
-        current_report,
-        SelectionRequest(strategy="query", sample_ids=("S1", "S2"), limit=10),
-    ).source
-    assert isinstance(expected_source, EvidenceLocator)
-    current_output = tmp_path / "current-inspector.html"
-    stale_output = tmp_path / "stale-inspector.html"
-    jobs = AnalysisJobs(tmp_path / "config")
-    assert expected_source.matrix_path == current_matrix.resolve()
-    jobs._results["untargeted"] = {"evidence": expected_source}
-    try:
-        jobs.start(
-            "inspector",
-            {
-                "source": str(current_report),
-                "output": str(current_output),
-                "selection": {
-                    "strategy": "query",
-                    "sample_ids": ["S1", "S2"],
-                    "limit": 10,
-                },
-            },
-        )
-        succeeded = _terminal(jobs)
-        assert succeeded["job"]["status"] == "succeeded"
-        published = succeeded["results"]["inspector"]
-
-        jobs.start(
-            "inspector",
-            {
-                "source": str(stale_report),
-                "output": str(stale_output),
-                "selection": {
-                    "strategy": "query",
-                    "sample_ids": ["S1", "S2"],
-                    "limit": 10,
-                },
-            },
-        )
-        state = _terminal(jobs)
-
-        assert state["job"]["status"] == "failed"
-        assert "expected_source" in state["job"]["error"]
-        assert state["results"]["inspector"] == published
-        assert current_output.is_file()
-        assert not stale_output.exists()
     finally:
         jobs.close()
 

@@ -40,15 +40,6 @@
     if (!e) return '';
     return e.status === 'available' ? `${e.model} · 包絡偏差 ${number(e.spread)}` : `包絡無法比較：${envelopeReason(e.reason,saved)}`;
   };
-  const summary = (saved, compact = false) => {
-    const results = compact ? findings(saved) : saved.neutral_losses || [], multiple = new Set(results.map(n => n.tag)).size > 1;
-    const label = compact ? nlShortStatus : nlStatus;
-    if (compact && results.length && results.length === saved.neutral_losses.length && results[0].status !== 'supported' && results.every(n => n.status === results[0].status)) return [envelopeSummary(saved), `NL：${label(results[0].status)}`].filter(Boolean).join(' · ');
-    const nl = results.map(n => compact
-      ? n.status === 'supported' ? `${positionName(saved,n.position_label)} 有 ${n.tag} 支持` : `${positionName(saved,n.position_label)} / ${n.tag}：${label(n.status)}`
-      : `${positionName(saved,n.position_label)}${multiple ? ` / ${n.tag}` : ''}：${label(n.status)}`).join(' · ');
-    return [envelopeSummary(saved), nl].filter(Boolean).join(' · ');
-  };
   function table(headers, rows) {
     const wrap = node('div', undefined, 'table-scroll'), result = node('table', undefined, 'sample-table dm-table');
     const head = node('tr'); headers.forEach(label => head.append(node('th', label)));
@@ -374,5 +365,5 @@
     observer.observe(chart);
     return {destroy() { observer.disconnect(); root.remove(); }};
   }
-  window.XicInspectorDeltaMass = Object.freeze({mount, summary});
+  window.XicInspectorDeltaMass = Object.freeze({mount});
 })();

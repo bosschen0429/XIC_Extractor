@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -177,13 +176,15 @@ def add_witness(
     return witness_member(sample_key, hypothesis, peak)
 
 
-def read_report_payload(path: Path) -> dict:
-    text = path.read_text(encoding="utf-8")
-    match = re.search(
-        r'<script[^>]*type="application/json"[^>]*>(.*?)</script>', text, re.S
-    )
-    assert match is not None
-    return json.loads(match.group(1))
+def as_served(payload: dict) -> dict:
+    """The payload as Workbench stores and serves a review view."""
+    return json.loads(json.dumps(payload))
+
+
+def served_payload(report: Path, selection, **kwargs) -> dict:
+    from xic_inspector.api import prepare_report
+
+    return as_served(prepare_report(report, selection, **kwargs).payload)
 
 
 def create_inspector_report(

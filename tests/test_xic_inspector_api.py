@@ -1,4 +1,4 @@
-"""Tests for xic_inspector.api and cli: contracts, error codes, and cancellation."""
+"""Tests for xic_inspector.api: selection contracts and readable payloads."""
 
 from __future__ import annotations
 
@@ -14,21 +14,20 @@ from tests.alignment_explanation_fixtures import explanation_summary
 from tests.inspector_fixtures import (
     NEUTRAL_LOSS_BY_TAG,
     add_witness,
+    as_served,
     create_inspector_report,
     discovery,
-    read_report_payload,
+    served_payload,
     witness_member,
 )
 from xic_extractor.alignment_explanation.writer import (
     ExplanationReportWriter,
 )
 from xic_inspector.api import (
-    InspectorCancelled,
     InspectorError,
     SelectionRequest,
-    generate_report,
+    prepare_report,
 )
-from xic_inspector.cli import main as cli_main
 
 ALL_SAMPLES = SelectionRequest(strategy="query", sample_ids=("S1", "S2"))
 
@@ -45,9 +44,7 @@ def _readable(item):
     }
 
 
-def test_interactive_and_offline_review_share_sample_scope_and_values(tmp_path):
-    from xic_inspector.api import prepare_report
-
+def test_review_payload_keeps_sample_scope_and_values(tmp_path):
     report, _, _ = create_inspector_report(tmp_path)
     selection = SelectionRequest(
         strategy="query", group_ids=("G1",), sample_ids=("S1",)
@@ -59,9 +56,6 @@ def test_interactive_and_offline_review_share_sample_scope_and_values(tmp_path):
         for item in prepared.payload["items"]
         for row in item["samples"]
     )
-    output = tmp_path / "offline.html"
-    generate_report(report, selection, output)
-    assert read_report_payload(output) == json.loads(json.dumps(prepared.payload))
 
 
 def test_normalized_links_preserve_candidate_query_and_inspector_scope(tmp_path):
@@ -71,15 +65,13 @@ def test_normalized_links_preserve_candidate_query_and_inspector_scope(tmp_path)
 
     report, _, _ = create_inspector_report(tmp_path)
     detail = read_alignment_explanation(report, candidate_id="C1")
-    output = tmp_path / "candidate-query.html"
-    result = generate_report(
-        report,
-        SelectionRequest(strategy="query", candidate_ids=("C1",)),
-        output,
+    result = prepare_report(
+        report, SelectionRequest(strategy="query", candidate_ids=("C1",))
     )
+    payload = as_served(result.payload)
 
     assert result.selected_count == 1
-    item = read_report_payload(output)["items"][0]
+    item = payload["items"][0]
     assert json.loads(item["id"])[-1] == "G1"
     assert item["group_counts"]["unrecorded"] == len(item["samples"])
     assert [group["feature_id"] for group in detail["groups"]] == ["G1"]
@@ -106,13 +98,10 @@ def test_group_query_keeps_unlinked_stored_cells_scoped_and_readable(tmp_path):
         extend=other_group_and_hold,
     )
 
-    output = tmp_path / "all-samples.html"
-    generate_report(
-        report,
-        SelectionRequest(strategy="query", group_ids=("G1",)),
-        output,
+    payload = served_payload(
+        report, SelectionRequest(strategy="query", group_ids=("G1",))
     )
-    item = read_report_payload(output)["items"][0]
+    item = payload["items"][0]
     samples = {sample["sample_id"]: sample for sample in item["samples"]}
 
     assert set(samples) == {"S1", "S2"}
@@ -132,19 +121,15 @@ def test_group_query_keeps_unlinked_stored_cells_scoped_and_readable(tmp_path):
     }
     assert item["badge_label"] == "已記錄"
 
-    scoped_output = tmp_path / "s1-only.html"
-    generate_report(
+    scoped_payload = served_payload(
         report,
         SelectionRequest(strategy="query", group_ids=("G1",), sample_ids=("S1",)),
-        scoped_output,
     )
-    scoped_item = read_report_payload(scoped_output)["items"][0]
+    scoped_item = scoped_payload["items"][0]
     assert [sample["sample_id"] for sample in scoped_item["samples"]] == ["S1"]
 
 
 def test_review_candidate_scope_paginates_in_recorded_order(tmp_path):
-    from xic_inspector.api import prepare_report
-
     def ungrouped(writer):
         for cid in ("last", "first", "middle"):
             writer.add_candidate(cid, "S2", precursor_mz=510.0, **discovery(cid))
@@ -165,107 +150,46 @@ def test_review_candidate_scope_paginates_in_recorded_order(tmp_path):
     ] == ["first", "middle"]
 
 
-def test_error_code_2_invalid_request() -> None:
+def test_invalid_request_is_rejected() -> None:
     with tempfile.TemporaryDirectory() as tmpdir:
         tmp = Path(tmpdir)
         db_path, _, _ = create_inspector_report(tmp)
-        out_html = tmp / "report.html"
 
-        with pytest.raises(InspectorError) as exc_info:
-            generate_report(db_path, SelectionRequest(limit=0), out_html)
-        assert exc_info.value.code == 2
+        with pytest.raises(InspectorError):
+            prepare_report(db_path, SelectionRequest(limit=0))
 
-        with pytest.raises(InspectorError) as exc_info:
-            generate_report(db_path, SelectionRequest(offset=-1), out_html)
-        assert exc_info.value.code == 2
+        with pytest.raises(InspectorError):
+            prepare_report(db_path, SelectionRequest(offset=-1))
 
-        with pytest.raises(InspectorError) as exc_info:
-            generate_report(
-                db_path,
-                SelectionRequest(strategy="sample", candidate_ids=("C1",)),
-                out_html,
+        with pytest.raises(InspectorError):
+            prepare_report(
+                db_path, SelectionRequest(strategy="sample", candidate_ids=("C1",))
             )
-        assert exc_info.value.code == 2
 
-        with pytest.raises(InspectorError) as exc_info:
-            generate_report(db_path, SelectionRequest(strategy="query"), out_html)
-        assert exc_info.value.code == 2
+        with pytest.raises(InspectorError):
+            prepare_report(db_path, SelectionRequest(strategy="query"))
 
-        with pytest.raises(InspectorError) as exc_info:
-            generate_report(db_path, SelectionRequest(sample_ids=("  ",)), out_html)
-        assert exc_info.value.code == 2
+        with pytest.raises(InspectorError):
+            prepare_report(db_path, SelectionRequest(sample_ids=("  ",)))
 
 
-def test_error_code_3_source_unavailable() -> None:
+def test_missing_source_is_rejected() -> None:
     with tempfile.TemporaryDirectory() as tmpdir:
         tmp = Path(tmpdir)
         missing_db = tmp / "missing.sqlite"
-        out_html = tmp / "report.html"
-        with pytest.raises(InspectorError) as exc_info:
-            generate_report(
-                missing_db,
-                ALL_SAMPLES,
-                out_html,
-            )
-        assert exc_info.value.code == 3
+        with pytest.raises(InspectorError):
+            prepare_report(missing_db, ALL_SAMPLES)
 
 
-def test_error_code_4_source_invalid_mismatched_matrix() -> None:
+def test_source_bound_to_a_changed_matrix_is_rejected() -> None:
     with tempfile.TemporaryDirectory() as tmpdir:
         tmp = Path(tmpdir)
         db_path, matrix_path, _ = create_inspector_report(tmp)
-        out_html = tmp / "report.html"
 
         matrix_path.write_text("tampered content", encoding="utf-8")
 
-        with pytest.raises(InspectorError) as exc_info:
-            generate_report(
-                db_path,
-                ALL_SAMPLES,
-                out_html,
-            )
-        assert exc_info.value.code == 4
-
-
-def test_error_code_6_output_aliasing_source() -> None:
-    with tempfile.TemporaryDirectory() as tmpdir:
-        tmp = Path(tmpdir)
-        db_path, matrix_path, _ = create_inspector_report(tmp)
-
-        with pytest.raises(InspectorError) as exc_info:
-            generate_report(
-                db_path,
-                ALL_SAMPLES,
-                db_path,
-            )
-        assert exc_info.value.code == 6
-
-        with pytest.raises(InspectorError) as exc_info:
-            generate_report(
-                db_path,
-                ALL_SAMPLES,
-                matrix_path,
-            )
-        assert exc_info.value.code == 6
-
-
-def test_cancellation_preserves_old_html_and_code_130() -> None:
-    with tempfile.TemporaryDirectory() as tmpdir:
-        tmp = Path(tmpdir)
-        db_path, _, _ = create_inspector_report(tmp)
-        out_html = tmp / "existing.html"
-        out_html.write_text("Old unmodified HTML content", encoding="utf-8")
-
-        with pytest.raises(InspectorCancelled) as exc_info:
-            generate_report(
-                db_path,
-                ALL_SAMPLES,
-                out_html,
-                is_cancelled=lambda: True,
-            )
-        assert exc_info.value.code == 130
-        assert out_html.read_text(encoding="utf-8") == "Old unmodified HTML content"
-        assert len(list(tmp.glob("*.tmp.*"))) == 0
+        with pytest.raises(InspectorError):
+            prepare_report(db_path, ALL_SAMPLES)
 
 
 def test_normalized_sample_scope_semantics() -> None:
@@ -278,90 +202,24 @@ def test_normalized_sample_scope_semantics() -> None:
                 {"sample_stem": "a_sample", "sample_key": "S_A"},
             ],
         )
-        out_html = tmp / "report.html"
 
-        res1 = generate_report(
-            db_path,
-            SelectionRequest(strategy="query", review_scope="matrix"),
-            out_html,
+        res1 = prepare_report(
+            db_path, SelectionRequest(strategy="query", review_scope="matrix")
         )
+        as_served(res1.payload)
         assert res1.sample_ids == ("S_A", "S_B")
 
-        res2 = generate_report(
-            db_path,
-            SelectionRequest(strategy="query", sample_ids=("S_B",)),
-            out_html,
+        res2 = prepare_report(
+            db_path, SelectionRequest(strategy="query", sample_ids=("S_B",))
         )
+        as_served(res2.payload)
         assert res2.sample_ids == ("S_B",)
 
-        res3 = generate_report(
-            db_path,
-            SelectionRequest(strategy="query", sample_ids=("UNKNOWN_S",)),
-            out_html,
+        res3 = prepare_report(
+            db_path, SelectionRequest(strategy="query", sample_ids=("UNKNOWN_S",))
         )
         assert res3.sample_ids == ()
-        assert res3.eligible_count == 0
         assert res3.selected_count == 0
-
-
-def test_cli_execution() -> None:
-    with tempfile.TemporaryDirectory() as tmpdir:
-        tmp = Path(tmpdir)
-        db_path, _, _ = create_inspector_report(tmp)
-        out_html = tmp / "cli_report.html"
-
-        code = cli_main(
-            [
-                "--report",
-                str(db_path),
-                "--output",
-                str(out_html),
-                "--strategy",
-                "query",
-                "--sample-id",
-                "S1",
-                "--limit",
-                "5",
-                "--no-open",
-            ]
-        )
-        assert code == 0
-        assert out_html.is_file()
-
-        bad_code = cli_main(
-            [
-                "--report",
-                str(db_path),
-                "--output",
-                str(out_html),
-                "--limit",
-                "999",
-            ]
-        )
-        assert bad_code == 2
-
-
-def test_cli_opens_report_from_run_folder_with_default_output(
-    tmp_path, monkeypatch
-) -> None:
-    alignment = tmp_path / "alignment"
-    alignment.mkdir()
-    create_inspector_report(alignment)
-    opened = []
-    monkeypatch.setattr("xic_inspector.cli.webbrowser.open", opened.append)
-
-    assert cli_main([str(tmp_path)]) == 0
-
-    report = alignment / "xic_inspector.html"
-    assert report.is_file()
-    assert opened == [report.resolve().as_uri()]
-
-    assert cli_main([str(tmp_path), "--no-open"]) == 0
-    assert len(opened) == 1
-    empty = tmp_path / "empty"
-    empty.mkdir()
-    assert cli_main([str(empty)]) == 3
-    assert cli_main([]) == 2
 
 
 def test_real_source_query_uses_one_scoped_candidate_observation(tmp_path):
@@ -387,7 +245,7 @@ def test_real_source_query_uses_one_scoped_candidate_observation(tmp_path):
         },
         cells=[],
     )
-    result = generate_report(
+    result = prepare_report(
         report,
         SelectionRequest(
             strategy="query",
@@ -397,11 +255,9 @@ def test_real_source_query_uses_one_scoped_candidate_observation(tmp_path):
             rt_min=8.0,
             rt_max=8.0,
         ),
-        tmp_path / "empty.html",
     )
     assert result.selected_count == 0
-    output = tmp_path / "match.html"
-    result = generate_report(
+    result = prepare_report(
         report,
         SelectionRequest(
             strategy="query",
@@ -412,10 +268,10 @@ def test_real_source_query_uses_one_scoped_candidate_observation(tmp_path):
             rt_min=1.0,
             rt_max=1.0,
         ),
-        output,
     )
+    payload = as_served(result.payload)
     assert result.selected_count == 1
-    item = read_report_payload(output)["items"][0]
+    item = payload["items"][0]
     assert json.loads(item["id"])[-1] == "1"
     assert [w["candidate_id"] for w in item["matched_refs"]] == ["C1"]
     assert [w["sample_key"] for w in item["witnesses"]] == ["S1"]
@@ -429,19 +285,15 @@ def test_source_strata_use_only_selected_samples_actual_cells(tmp_path):
             {"sample_key": "S2", "variant": "unavailable", "value": None},
         ],
     )
-    full = tmp_path / "full.html"
-    generate_report(report, ALL_SAMPLES, full)
-    assert read_report_payload(full)["items"][0]["stratum"] == "null"
-    full_samples = {
-        s["sample_id"]: s for s in read_report_payload(full)["items"][0]["samples"]
-    }
+    full = served_payload(report, ALL_SAMPLES)
+    assert full["items"][0]["stratum"] == "null"
+    full_samples = {s["sample_id"]: s for s in full["items"][0]["samples"]}
     assert full_samples["S1"]["quantitative_value"] == 1000.0
     assert full_samples["S2"]["quantitative_value"] is None
-    scoped = tmp_path / "scope.html"
-    generate_report(
-        report, SelectionRequest(strategy="query", sample_ids=("S1",)), scoped
+    scoped = served_payload(
+        report, SelectionRequest(strategy="query", sample_ids=("S1",))
     )
-    item = read_report_payload(scoped)["items"][0]
+    item = scoped["items"][0]
     assert item["stratum"] == "rest"
     assert item["samples"][0]["quantitative_value"] == 1000.0
     assert [sample["sample_id"] for sample in item["samples"]] == ["S1"]
@@ -456,14 +308,12 @@ def test_legitimate_candidate_without_observation_remains_available_as_metadata(
             "not-acquired", "S2", precursor_mz=None, **discovery("not-acquired")
         ),
     )
-    output = tmp_path / "unavailable.html"
-    result = generate_report(
-        report,
-        SelectionRequest(strategy="query", candidate_ids=("not-acquired",)),
-        output,
+    result = prepare_report(
+        report, SelectionRequest(strategy="query", candidate_ids=("not-acquired",))
     )
+    payload = as_served(result.payload)
     assert result.selected_count == 1
-    item = read_report_payload(output)["items"][0]
+    item = payload["items"][0]
     assert item["curves"] == []
     assert item["samples"][0]["decision_refs"] == []
 
@@ -476,11 +326,10 @@ def test_candidate_presentation_ids_preserve_sample_identity(tmp_path):
             )
 
     report, _, _ = create_inspector_report(tmp_path, extend=shared_candidate_id)
-    output = tmp_path / "identities.html"
-    generate_report(
-        report, SelectionRequest(strategy="query", candidate_ids=("shared-id",)), output
+    payload = served_payload(
+        report, SelectionRequest(strategy="query", candidate_ids=("shared-id",))
     )
-    items = read_report_payload(output)["items"]
+    items = payload["items"]
     assert len({i["id"] for i in items}) == 2
     assert {tuple(json.loads(i["id"])[-2:]) for i in items} == {
         ("S1", "shared-id"),
@@ -497,9 +346,8 @@ def test_sample_without_a_cell_keeps_evidence_but_has_no_origin(tmp_path):
         cells=[],
     )
 
-    output = tmp_path / "recovery-origin.html"
-    generate_report(report, ALL_SAMPLES, output)
-    item = read_report_payload(output)["items"][0]
+    payload = served_payload(report, ALL_SAMPLES)
+    item = payload["items"][0]
 
     assert item["review_summary"]["origin_kinds"] == ["unavailable"]
     origin = item["samples"][0]["support_origin"]
@@ -535,9 +383,8 @@ def test_recovery_origin_survives_zero_terminal_final_cell_binding(tmp_path):
         extend=backfill_recovery,
     )
 
-    output = tmp_path / "zero-terminal-recovery.html"
-    generate_report(report, ALL_SAMPLES, output)
-    item = read_report_payload(output)["items"][0]
+    payload = served_payload(report, ALL_SAMPLES)
+    item = payload["items"][0]
 
     assert item["witnesses"][0]["observation_id"] is None
     assert item["review_summary"]["observed_sample_count"] == 1
@@ -555,20 +402,14 @@ def test_obsolete_istd_display_calibration_requires_rerun_alignment(tmp_path):
     with sqlite3.connect(report) as connection:
         connection.execute("ALTER TABLE run DROP COLUMN sample_rt_calibration")
         connection.execute("ALTER TABLE run ADD COLUMN known_istd_reference TEXT")
-    with pytest.raises(InspectorError, match="重新執行 Alignment") as caught:
-        generate_report(
-            report,
-            ALL_SAMPLES,
-            tmp_path / "invalid.html",
-        )
-    assert caught.value.code == 4
+    with pytest.raises(InspectorError, match="重新執行 Alignment"):
+        prepare_report(report, ALL_SAMPLES)
 
 
 def test_saved_cell_is_answered_on_its_sample_without_internal_records(tmp_path):
     report, _, _ = create_inspector_report(tmp_path)
-    output = tmp_path / "readable.html"
-    generate_report(report, ALL_SAMPLES, output)
-    item = read_report_payload(output)["items"][0]
+    payload = served_payload(report, ALL_SAMPLES)
+    item = payload["items"][0]
     assert item["details"]["readable_records"] == []
     sample = item["samples"][0]
     assert sample["quantitative_value"] == 1000.0
@@ -587,9 +428,8 @@ def test_sample_answers_keep_null_zero_and_unknown_distinct(
         ],
     )
 
-    output = tmp_path / "null-zero.html"
-    generate_report(report, ALL_SAMPLES, output)
-    item = read_report_payload(output)["items"][0]
+    payload = served_payload(report, ALL_SAMPLES)
+    item = payload["items"][0]
     samples = {sample["sample_id"]: sample for sample in item["samples"]}
     assert samples["S1"]["quantitative_value"] is None
     assert samples["S2"]["quantitative_value"] == 0
@@ -621,9 +461,8 @@ def test_excluded_candidate_exposes_exact_exclusion_without_curve(tmp_path):
 
     report, _, _ = create_inspector_report(tmp_path, extend=excluded_candidates)
 
-    output = tmp_path / "excluded-candidate.html"
-    generate_report(report, ALL_SAMPLES, output)
-    items = read_report_payload(output)["items"]
+    payload = served_payload(report, ALL_SAMPLES)
+    items = payload["items"]
     candidates = {
         item["witnesses"][0]["candidate_id"]: item
         for item in items
@@ -660,9 +499,8 @@ def test_readable_numeric_formatting_keeps_scientific_payload_precision(tmp_path
         base_cell={"value": area},
     )
 
-    output = tmp_path / "formatted-values.html"
-    generate_report(report, ALL_SAMPLES, output)
-    item = read_report_payload(output)["items"][0]
+    payload = served_payload(report, ALL_SAMPLES)
+    item = payload["items"][0]
     assert item["samples"][0]["quantitative_value"] == area
 
 
@@ -697,9 +535,8 @@ def test_source_labels_explain_recorded_group_and_sample_outcome(
         cells=cells,
         extend=lambda writer: writer.set_row_destination("G1", destination),
     )
-    output = tmp_path / "labels.html"
-    generate_report(report, ALL_SAMPLES, output)
-    item = read_report_payload(output)["items"][0]
+    payload = served_payload(report, ALL_SAMPLES)
+    item = payload["items"][0]
     assert len(item["samples"]) == sample_count
     assert ("已建立" if state == "established" else "暫定") in item["title"]
     assert ("定量矩陣" if destination == "matrix" else "封存紀錄") in item[
@@ -764,8 +601,6 @@ def _create_nearest_mz_db(directory, rows):
 
 
 def test_nearest_mz_lists_numeric_neighbors_within_precursor_tolerance(tmp_path):
-    from xic_inspector.api import prepare_report
-
     report, matrix = _create_nearest_mz_db(
         tmp_path,
         [
@@ -800,8 +635,6 @@ def test_nearest_mz_lists_numeric_neighbors_within_precursor_tolerance(tmp_path)
 
 
 def test_nearest_mz_ranks_unrounded_display_mz_not_closest_witness(tmp_path):
-    from xic_inspector.api import prepare_report
-
     report, _ = _create_nearest_mz_db(
         tmp_path,
         [
@@ -834,8 +667,6 @@ def test_nearest_mz_ranks_unrounded_display_mz_not_closest_witness(tmp_path):
 
 
 def test_nearest_mz_applies_rt_eligibility_without_replacing_display_witness(tmp_path):
-    from xic_inspector.api import prepare_report
-
     report, _ = _create_nearest_mz_db(
         tmp_path,
         [
@@ -856,7 +687,6 @@ def test_nearest_mz_applies_rt_eligibility_without_replacing_display_witness(tmp
     assert multi["rt_apex_min"] == 20
     assert multi["mz_distance"] == pytest.approx(0.0009)
     assert [w["sample_key"] for w in multi["matched_refs"]] == ["S2"]
-    assert prepared.missing_rt_count == 1
     scoped = prepare_report(
         report,
         SelectionRequest(
@@ -875,7 +705,6 @@ def test_nearest_mz_applies_rt_eligibility_without_replacing_display_witness(tmp
 def test_nearest_mz_sorts_full_population_before_stable_pagination(
     tmp_path, monkeypatch
 ):
-    from xic_inspector.api import prepare_report
     from xic_inspector.sources import cid_nl
 
     coordinates = {f"item-{i:02}": 200 + (30 - i) / 20000 for i in range(31)}
@@ -914,8 +743,6 @@ def test_nearest_mz_sorts_full_population_before_stable_pagination(
 
 
 def test_nearest_mz_excludes_invalid_display_mz_and_respects_matrix_scope(tmp_path):
-    from xic_inspector.api import prepare_report
-
     rows = [
         {"id": "valid", "witnesses": [("S1", 123.4005, None)], "unresolved": True},
         {"id": "resolved", "witnesses": [("S1", 123.4, 1)]},
@@ -950,11 +777,10 @@ def test_nearest_mz_excludes_invalid_display_mz_and_respects_matrix_scope(tmp_pa
     "value", [True, "123.4", "", 0, -1, float("nan"), float("inf")]
 )
 def test_nearest_mz_rejects_invalid_values(value):
-    with pytest.raises(InspectorError) as exc:
+    with pytest.raises(InspectorError):
         SelectionRequest(
             strategy="query", review_scope="matrix", nearest_mz=value
         ).validate()
-    assert exc.value.code == 2
 
 
 @pytest.mark.parametrize(
@@ -976,58 +802,49 @@ def test_nearest_mz_rejects_invalid_values(value):
 def test_nearest_mz_rejects_mixed_modes(conflict):
     values = dict(strategy="query", review_scope="matrix", nearest_mz=123.4)
     values.update(conflict)
-    with pytest.raises(InspectorError) as exc:
+    with pytest.raises(InspectorError):
         SelectionRequest(**values).validate()
-    assert exc.value.code == 2
 
 
 def test_nearest_mz_rejects_portable_curve_bundles(tmp_path):
     from tests.xic_inspector_curve_bundle_fixtures import _fixture_bundle
-    from xic_inspector.api import prepare_report
     from xic_inspector.sources.curve_bundle import write_curve_bundle
 
     source = tmp_path / "curves.json"
     write_curve_bundle(_fixture_bundle(), source)
-    with pytest.raises(InspectorError, match="indexed Untargeted matrix") as exc:
+    with pytest.raises(InspectorError, match="indexed Untargeted matrix"):
         prepare_report(
             source,
             SelectionRequest(strategy="query", review_scope="matrix", nearest_mz=500),
         )
-    assert exc.value.code == 2
 
 
 @pytest.mark.parametrize("role", ["", "analyte", "QC", 123, False, []])
 def test_target_role_rejects_noncanonical_requests(role):
-    with pytest.raises(InspectorError, match="target_role") as exc:
+    with pytest.raises(InspectorError, match="target_role"):
         SelectionRequest(strategy="query", target_role=role).validate()
-    assert exc.value.code == 2
 
 
-@pytest.mark.parametrize("strategy", ["sample", "attention"])
+@pytest.mark.parametrize("strategy", ["sample"])
 def test_target_role_requires_query_strategy(strategy):
     with pytest.raises(InspectorError, match="query strategy"):
         SelectionRequest(strategy=strategy, target_role="ISTD").validate()
 
 
 def test_target_role_rejects_untargeted_evidence(tmp_path):
-    from xic_inspector.api import prepare_report
-
     report, _, _ = create_inspector_report(tmp_path)
-    with pytest.raises(InspectorError, match="Targeted XLSX") as exc:
+    with pytest.raises(InspectorError, match="Targeted XLSX"):
         prepare_report(report, SelectionRequest(strategy="query", target_role="ISTD"))
-    assert exc.value.code == 2
 
 
 def test_target_role_rejects_portable_curve_bundles(tmp_path):
     from tests.xic_inspector_curve_bundle_fixtures import _fixture_bundle
-    from xic_inspector.api import prepare_report
     from xic_inspector.sources.curve_bundle import write_curve_bundle
 
     source = tmp_path / "curves.json"
     write_curve_bundle(_fixture_bundle(), source)
-    with pytest.raises(InspectorError, match="Targeted XLSX") as exc:
+    with pytest.raises(InspectorError, match="Targeted XLSX"):
         prepare_report(source, SelectionRequest(strategy="query", target_role="ISTD"))
-    assert exc.value.code == 2
 
 
 @pytest.mark.parametrize(
@@ -1043,14 +860,8 @@ def test_old_explanation_requires_rerun(tmp_path: Path, old_run: str) -> None:
     with sqlite3.connect(path) as connection:
         connection.execute("DROP TABLE run")
         connection.execute(old_run)
-    with pytest.raises(InspectorError, match="重新執行 Alignment") as error:
-        generate_report(
-            path,
-            ALL_SAMPLES,
-            tmp_path / "review.html",
-        )
-    assert error.value.code == 4
-    assert not (tmp_path / "review.html").exists()
+    with pytest.raises(InspectorError, match="重新執行 Alignment"):
+        prepare_report(path, ALL_SAMPLES)
 
 
 def test_exclusion_names_its_sample_by_the_report_label():

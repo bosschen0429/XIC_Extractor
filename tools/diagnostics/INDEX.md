@@ -27,7 +27,7 @@ workflow owner rather than chaining similarly named commands.
 | Produce initial groups from a Discovery batch index and matching RAW files | `scripts.run_alignment --stop-after grouping`; add `--save-grouping-inputs` only to retain a replay snapshot; [details](grouping_experiment.py) |
 | Query measured candidates in a saved Discovery batch | `tools.diagnostics.grouping_experiment query` — no RAW or grouping; [details](grouping_experiment.py) |
 | Extract, discover, or align samples | [GUI and CLI user guides](../../docs/user/README.md) |
-| Inspect chromatograms | GUI **開啟 Inspector** or `xic-inspector`; [Workbench and review](../../docs/product/workbench.md) owns what review may mean |
+| Inspect chromatograms | Workbench: open the result folder, XLSX or review JSON; [Workbench and review](../../docs/product/workbench.md) owns what review may mean |
 | Select Matrix features for downstream analysis | GUI **矩陣整理** or `xic-matrix-curation`; `xic_extractor.matrix_curation` owns the steps and output; [Matrix Curation](../../docs/product/matrix-curation.md) keeps their boundaries |
 | Build a solvent-blank background library | `scripts.extract_blank_library`; `xic_extractor.discovery.blank_qualification` owns extraction and serialization |
 | Run tissue validation | `scripts.run_tissue_validation`; [execution settings](../../docs/agent/local-execution.md#validation-scale) own prerequisites |

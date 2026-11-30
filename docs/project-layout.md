@@ -42,7 +42,7 @@ XIC_Extractor/
 ├── xic_inspector/              完成證據的只讀檢視
 │   ├── sources/               解讀來源證據
 │   ├── selection/             選擇要呈現的記錄
-│   └── rendering/             共用可掛載檢閱視圖、CSS／JavaScript 與單檔離線 HTML
+│   └── rendering/             共用可掛載檢閱視圖與其 CSS／JavaScript
 ├── xic_workbench/              本機 HTML 分析、結果檢閱、進度／取消及按需 XIC
 │   ├── assets/                分析／檢閱 HTML、JavaScript 與 CSS
 │   └── *.py                   loopback server、設定、工作與 workflow adapters
@@ -81,7 +81,7 @@ Repo root 留給專案級設定、必要入口與主要目錄。Git、套件與�
 1. HTML 互動、本機 transport、workflow adapter → `xic_workbench/`。
 2. Public CLI → `scripts/run_<purpose>.py`，並在 `pyproject.toml` 註冊 entry point。
 3. 可重用的 domain 邏輯 → `xic_extractor/<owner>/`；owner 查 architecture contract。
-4. 證據來源 adapter、selection、共用檢閱 renderer、離線匯出 → `xic_inspector/`。
+4. 證據來源 adapter、selection、共用檢閱 renderer → `xic_inspector/`。
 5. 維護中的診斷 → `tools/diagnostics/<purpose>.py`，用途寫在 module docstring。
 6. 測試 → `tests/test_<module>_<behavior>.py`；共用 fixture → `tests/fixtures/`。
 7. 格式契約跟著 consumer：內部資料留在 owner 的 typed model；執行時需要的

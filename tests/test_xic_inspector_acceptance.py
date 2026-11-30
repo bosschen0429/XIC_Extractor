@@ -28,7 +28,7 @@ from xic_extractor.evidence_artifacts import EvidenceLocator
 from xic_inspector.api import (
     InspectorError,
     SelectionRequest,
-    generate_report,
+    prepare_report,
 )
 
 
@@ -53,11 +53,8 @@ def test_missing_bound_matrix_rejects_generation(
                 },
             )
         )
-    out_html = tmp_path / "out.html"
-    with pytest.raises(InspectorError) as exc:
-        generate_report(fake_db, SelectionRequest(strategy="sample"), out_html)
-    assert exc.value.code == 4
-    assert not out_html.exists()
+    with pytest.raises(InspectorError, match="Bound matrix file missing"):
+        prepare_report(fake_db, SelectionRequest(strategy="sample"))
 
 
 def test_acceptance_a4_loads_only_selected_evidence(tmp_path, monkeypatch) -> None:
@@ -91,14 +88,10 @@ def test_acceptance_a4_loads_only_selected_evidence(tmp_path, monkeypatch) -> No
         )
 
     monkeypatch.setattr(cid_nl, "read_review_evidence", read_page)
-    out_html = tmp_path / "report.html"
-    res = generate_report(
-        report_path,
-        SelectionRequest(strategy="query", review_scope="matrix", limit=1),
-        out_html,
+    res = prepare_report(
+        report_path, SelectionRequest(strategy="query", review_scope="matrix", limit=1)
     )
     assert res.selected_count == 1
-    assert out_html.is_file()
 
 
 def test_acceptance_a9_pipeline_shared_callable_handoff(tmp_path, monkeypatch) -> None:
@@ -148,13 +141,10 @@ def test_acceptance_a9_pipeline_shared_callable_handoff(tmp_path, monkeypatch) -
     summary = read_alignment_explanation(locator.report_path)
     assert locator.processing_attempt_id == summary["processing_attempt_id"]
 
-    out_html = tmp_path / "handoff.html"
-    result = generate_report(
+    result = prepare_report(
         locator.report_path,
         SelectionRequest(strategy="query", review_scope="matrix", limit=5),
-        out_html,
         expected_source=locator,
     )
     assert result.source == locator
-    assert result.output_path == out_html.resolve()
     assert result.selected_count > 0

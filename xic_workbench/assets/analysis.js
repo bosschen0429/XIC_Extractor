@@ -2,7 +2,7 @@
 import { bindCuration, curation, prepareResult } from "./analysis_curation.js";
 import { bindJobs, renderJob } from "./analysis_jobs.js";
 import { bindReader, renderReaderSetup } from "./analysis_reader.js";
-import { bindResults, renderResults } from "./analysis_results.js";
+import { renderResults } from "./analysis_results.js";
 import {
   bindSamples,
   listSamples,
@@ -173,7 +173,6 @@ try {
   bindSamples();
   const observeAnalysis = bindJobs(state.config.analysis);
   bindCuration();
-  bindResults();
   bindShell();
   targetCount();
   renderRoleSummary("targeted");

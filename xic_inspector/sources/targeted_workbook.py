@@ -393,7 +393,7 @@ class TargetedWorkbookSource:
                 eligible,
                 0,
             )
-        if selection.strategy == "attention" or selection.attention_only:
+        if selection.attention_only:
             items = [item for item in items if item.is_attention]
         if selection.target_role is not None:
             role_targets = set(self.target_names_for_role(selection.target_role))

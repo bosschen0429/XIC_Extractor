@@ -2,13 +2,12 @@
 
 import json
 import re
-import subprocess
-import sys
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
+from tests.inspector_fixtures import as_served, served_payload
 from tests.xic_inspector_curve_bundle_fixtures import (
     _fixture_bundle,
 )
@@ -16,7 +15,6 @@ from tests.xic_inspector_html_fixtures import _evaluate_report_functions
 from xic_inspector.api import (
     InspectorError,
     SelectionRequest,
-    generate_report,
     prepare_report,
 )
 from xic_inspector.sources import curve_bundle as bundle_source
@@ -44,48 +42,24 @@ def test_reacquired_group_has_readable_title_and_retains_source_identity(tmp_pat
     assert group_id in item["id"]
 
 
-def test_bundle_round_trip_and_offline_report(tmp_path: Path) -> None:
+def test_bundle_round_trip_and_review_payload(tmp_path: Path) -> None:
     source = tmp_path / "curves.json"
-    output = tmp_path / "review.html"
     bundle = _fixture_bundle()
     write_curve_bundle(bundle, source)
     assert read_curve_bundle(source) == bundle
 
-    result = generate_report(source, SelectionRequest(), output)
+    result = prepare_report(source, SelectionRequest())
+    payload = as_served(result.payload)
     assert result.selected_count == 1
-    assert result.evidence_capability == "retained_curves"
-    content = output.read_text(encoding="utf-8")
+    content = json.dumps(payload, ensure_ascii=False)
     assert "transition-A" in content
     assert "mass and RT passed" in content
     assert "source-s1" in content and "successor-s2" in content
     assert "review_rt_window" in content
-    assert "https://" not in content
-    embedded = content.split('<script id="inspector-data" type="application/json">', 1)[
-        1
-    ]
-    payload = json.loads(embedded.split("</script>", 1)[0])
     assert "relationship_availability" not in payload["items"][0]
     curves = {curve["sample_id"]: curve for curve in payload["items"][0]["curves"]}
     assert curves["sample-1"]["processed_curves"][0]["intensities"] == [1, 4, 7, 1]
     assert curves["sample-2"]["processed_curves"][0]["intensities"] == [1, 3, 9, 1]
-
-
-def test_bundle_cli_does_not_import_raw_reader(tmp_path: Path) -> None:
-    source = tmp_path / "curves.json"
-    output = tmp_path / "review.html"
-    write_curve_bundle(_fixture_bundle(), source)
-    code = (
-        "import sys; from xic_inspector.cli import main; "
-        f"status = main(['--report', {str(source)!r}, '--output', {str(output)!r}, "
-        "'--no-open']); "
-        "raise SystemExit(88 if 'xic_extractor.raw_reader' in sys.modules "
-        "else status)"
-    )
-    completed = subprocess.run(
-        [sys.executable, "-c", code], capture_output=True, text=True, encoding="utf-8"
-    )
-    assert completed.returncode == 0, completed.stderr
-    assert output.is_file()
 
 
 def test_bundle_size_limit_rejects_without_replacing(
@@ -105,17 +79,12 @@ def test_bundle_size_limit_rejects_without_replacing(
 def test_bundle_expected_source_binds_file_content(tmp_path: Path) -> None:
     source = tmp_path / "curves.json"
     write_curve_bundle(_fixture_bundle(), source)
-    first = generate_report(source, SelectionRequest(), tmp_path / "first.html")
+    first = prepare_report(source, SelectionRequest())
     body = json.loads(source.read_text(encoding="utf-8"))
     body["transitions"][0]["quality_flags"]["gate_labels"] = "changed"
     source.write_text(json.dumps(body), encoding="utf-8")
     with pytest.raises(InspectorError, match="expected_source contract"):
-        generate_report(
-            source,
-            SelectionRequest(),
-            tmp_path / "second.html",
-            expected_source=first.source,
-        )
+        prepare_report(source, SelectionRequest(), expected_source=first.source)
 
 
 @pytest.mark.parametrize(
@@ -134,10 +103,8 @@ def test_invalid_bundle_fails_explicitly(tmp_path: Path, mutation) -> None:
     body = json.loads(source.read_text(encoding="utf-8"))
     mutation(body)
     source.write_text(json.dumps(body), encoding="utf-8")
-    with pytest.raises(InspectorError, match="Invalid curve bundle") as exc:
-        generate_report(source, SelectionRequest(), tmp_path / "review.html")
-    assert exc.value.code == 4
-    assert not (tmp_path / "review.html").exists()
+    with pytest.raises(InspectorError, match="Invalid curve bundle"):
+        prepare_report(source, SelectionRequest())
 
 
 @pytest.mark.parametrize(
@@ -172,21 +139,16 @@ def test_invalid_bundle_fails_explicitly(tmp_path: Path, mutation) -> None:
         ),
     ],
 )
-def test_incomplete_differential_rejected_before_report_replacement(
+def test_incomplete_differential_is_rejected(
     tmp_path: Path, flags: dict, field: str
 ) -> None:
     source = tmp_path / "curves.json"
-    output = tmp_path / "review.html"
     write_curve_bundle(_fixture_bundle(), source)
     body = json.loads(source.read_text(encoding="utf-8"))
     body["transitions"][0]["quality_flags"] = flags
     source.write_text(json.dumps(body), encoding="utf-8")
-    output.write_text("previous report", encoding="utf-8")
-
-    with pytest.raises(InspectorError, match=field) as exc:
-        generate_report(source, SelectionRequest(), output)
-    assert exc.value.code == 4
-    assert output.read_text(encoding="utf-8") == "previous report"
+    with pytest.raises(InspectorError, match=field):
+        prepare_report(source, SelectionRequest())
 
 
 def test_differential_accepts_numeric_display_facts(tmp_path: Path) -> None:
@@ -202,15 +164,11 @@ def test_differential_accepts_numeric_display_facts(tmp_path: Path) -> None:
         "median_gaussian15_successor_source_max_ratio": 1.25,
     }
     source = tmp_path / "curves.json"
-    output = tmp_path / "review.html"
     write_curve_bundle(CurveBundle((replace(transition, quality_flags=flags),)), source)
 
-    result = generate_report(source, SelectionRequest(), output)
+    result = prepare_report(source, SelectionRequest())
     assert result.selected_count == 1
-    embedded = output.read_text(encoding="utf-8").split(
-        '<script id="inspector-data" type="application/json">', 1
-    )[1]
-    item = json.loads(embedded.split("</script>", 1)[0])["items"][0]
+    item = as_served(result.payload)["items"][0]
     assert item["transition_review"]["source_accepted_cell_count"] == 0
     assert (
         item["transition_review"]["median_gaussian15_successor_source_max_ratio"]
@@ -219,7 +177,7 @@ def test_differential_accepts_numeric_display_facts(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    ("sample_ids", "eligible"),
+    ("sample_ids", "matched"),
     [
         ((), 2),
         (("sample-1",), 1),
@@ -227,7 +185,7 @@ def test_differential_accepts_numeric_display_facts(tmp_path: Path) -> None:
     ],
 )
 def test_bundle_run_total_is_independent_of_sample_scope(
-    tmp_path: Path, sample_ids: tuple[str, ...], eligible: int
+    tmp_path: Path, sample_ids: tuple[str, ...], matched: int
 ) -> None:
     transition = _fixture_bundle().transitions[0]
     bundle = CurveBundle(
@@ -243,21 +201,13 @@ def test_bundle_run_total_is_independent_of_sample_scope(
     source = tmp_path / "curves.json"
     write_curve_bundle(bundle, source)
 
-    result = generate_report(
-        source,
-        SelectionRequest(sample_ids=sample_ids),
-        tmp_path / "review.html",
-    )
-    assert (result.run_total, result.eligible_count, result.matched_count) == (
-        2,
-        eligible,
-        eligible,
-    )
-    assert result.selected_count == eligible
+    result = prepare_report(source, SelectionRequest(sample_ids=sample_ids))
+    assert (result.run_total, result.matched_count) == (2, matched)
+    assert result.selected_count == matched
 
 
 @pytest.mark.parametrize("second_value", [0.0, None, 42.125])
-def test_saved_quantity_and_integration_reach_offline_readout(tmp_path, second_value):
+def test_saved_quantity_and_integration_reach_the_readout(tmp_path, second_value):
     """Formal values survive multiple traces, count=false, and empty results."""
     transition = _fixture_bundle().transitions[0]
     first, second = transition.traces
@@ -284,7 +234,7 @@ def test_saved_quantity_and_integration_reach_offline_readout(tmp_path, second_v
             ),
         )
     )
-    source, output = tmp_path / "curves.json", tmp_path / "review.html"
+    source = tmp_path / "curves.json"
     write_curve_bundle(bundle, source)
     saved = json.loads(source.read_text(encoding="utf-8"))
     saved["transitions"][0]["traces"][0]["baseline"] = {
@@ -293,14 +243,7 @@ def test_saved_quantity_and_integration_reach_offline_readout(tmp_path, second_v
     }
     source.write_text(json.dumps(saved), encoding="utf-8")
     assert read_curve_bundle(source) == bundle
-    generate_report(source, SelectionRequest(), output)
-    content = output.read_text(encoding="utf-8")
-    payload = json.loads(
-        content.split(
-            '<script id="inspector-data" type="application/json">',
-            1,
-        )[1].split("</script>", 1)[0]
-    )
+    payload = served_payload(source, SelectionRequest())
     item = payload["items"][0]
     rows = {r["sample_id"]: r for r in item["samples"]}
     assert rows["sample-1"]["quantitative_value"] == 17.25
@@ -312,7 +255,6 @@ def test_saved_quantity_and_integration_reach_offline_readout(tmp_path, second_v
     assert [s["kind"] for s in curves["source-s1"]["processed_curves"]] == ["smoothed"]
     assert curves["successor-s2"]["area"] is None
     rendered = _evaluate_report_functions(
-        content,
         payload,
         "state.sample='sample-1';normalize(items[0],true);"
         "return JSON.stringify({readout:readout(items[0]),"
@@ -344,18 +286,10 @@ def test_readout_shows_one_area_on_the_curve_that_gave_the_value(tmp_path):
             ),
         )
     )
-    source, output = tmp_path / "curves.json", tmp_path / "review.html"
+    source = tmp_path / "curves.json"
     write_curve_bundle(bundle, source)
-    generate_report(source, SelectionRequest(), output)
-    content = output.read_text(encoding="utf-8")
-    payload = json.loads(
-        content.split(
-            '<script id="inspector-data" type="application/json">',
-            1,
-        )[1].split("</script>", 1)[0]
-    )
+    payload = served_payload(source, SelectionRequest())
     rendered = _evaluate_report_functions(
-        content,
         payload,
         "state.sample='sample-1';normalize(items[0],true);"
         "return JSON.stringify({readout:readout(items[0])});",
@@ -408,8 +342,7 @@ def test_invalid_saved_result_projection_is_rejected(tmp_path, mutation):
     mutation(body)
     source.write_text(json.dumps(body), encoding="utf-8")
     with pytest.raises(InspectorError, match="Invalid curve bundle"):
-        generate_report(source, SelectionRequest(), tmp_path / "review.html")
-    assert not (tmp_path / "review.html").exists()
+        prepare_report(source, SelectionRequest())
 
 
 def test_distinct_trace_roles_read_as_channels_of_one_sample(tmp_path):
@@ -418,21 +351,13 @@ def test_distinct_trace_roles_read_as_channels_of_one_sample(tmp_path):
     plus = replace(base, trace_id="s1-plus_1", role="plus_1", mz=502.2)
     first = replace(transition.traces[1], trace_id="s2-a", role="reacquisition")
     second = replace(first, trace_id="s2-b", mz=501.3)
-    source, output = tmp_path / "channels.json", tmp_path / "review.html"
+    source = tmp_path / "channels.json"
     write_curve_bundle(
         CurveBundle((replace(transition, traces=(base, plus, first, second)),)),
         source,
     )
-    generate_report(source, SelectionRequest(), output)
-    content = output.read_text(encoding="utf-8")
-    payload = json.loads(
-        content.split(
-            '<script id="inspector-data" type="application/json">',
-            1,
-        )[1].split("</script>", 1)[0]
-    )
+    payload = served_payload(source, SelectionRequest())
     rendered = _evaluate_report_functions(
-        content,
         payload,
         "const item=items[0];"
         "return JSON.stringify({"

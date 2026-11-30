@@ -52,7 +52,7 @@ def main(argv: list[str] | None = None) -> int:
         "--output",
         required=True,
         type=Path,
-        help="Review JSON to open with xic-inspector; no Discovery outputs change",
+        help="Review JSON to open in Workbench; no Discovery outputs change",
     )
     args = parser.parse_args(argv)
     if args.output.suffix.lower() != ".json":

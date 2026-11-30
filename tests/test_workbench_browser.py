@@ -1903,9 +1903,6 @@ def test_untargeted_result_shows_one_matrix_and_groups_technical_files(
         "primary"
     )
     expect(card.get_by_role("button", name="整理矩陣", exact=True)).to_be_visible()
-    expect(
-        card.get_by_role("button", name="自訂 Inspector 匯出", exact=True)
-    ).to_be_hidden()
     files = card.locator(".artifact-details")
     expect(files).not_to_have_attribute("open", "")
     files.locator("summary").click()
@@ -1915,20 +1912,6 @@ def test_untargeted_result_shows_one_matrix_and_groups_technical_files(
     expect(
         files.get_by_role("link", name="discovery.sqlite", exact=True)
     ).to_have_count(1)
-    export = card.get_by_role("button", name="自訂 Inspector 匯出", exact=True)
-    expect(export).to_be_visible()
-    page.route(
-        "**/api/evidence-summary",
-        lambda route: route.fulfill(json={"samples": [{"sample_key": "A"}]}),
-    )
-    export.click()
-    expect(page.locator("#inspector-export-dialog")).to_be_visible()
-    strategy = page.locator("#export-strategy")
-    expect(strategy).to_have_value("query")
-    assert strategy.evaluate(
-        "select => [...select.options].filter(o => !o.hidden).map(o => o.value)"
-    ) == ["query"]
-    expect(page.locator("#export-query")).to_be_visible()
 
 
 def test_istd_warning_distinguishes_confirmation_from_signal(analysis_feedback):

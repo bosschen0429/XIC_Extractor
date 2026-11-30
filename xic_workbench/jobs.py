@@ -90,7 +90,7 @@ class AnalysisJobs:
             return {"job": job, "results": copy.deepcopy(self._results)}
 
     def start(self, kind: str, values: dict[str, Any]) -> dict[str, Any]:
-        if kind not in {"targeted", "untargeted", "samples", "curation", "inspector"}:
+        if kind not in {"targeted", "untargeted", "samples", "curation"}:
             raise ValueError("不支援此工作類型。")
         with self._lock:
             if self.busy:
@@ -152,8 +152,7 @@ class AnalysisJobs:
                 "message": "",
                 "started_at": time.time(),
                 "available_outputs": [],
-                "cancellable": kind
-                in {"targeted", "untargeted", "inspector", "samples"},
+                "cancellable": kind in {"targeted", "untargeted", "samples"},
             }
             if kind == "samples":
                 self._current["page"] = values.get("page") or "untargeted"
@@ -301,36 +300,9 @@ class AnalysisJobs:
             }
             result["page"] = values.get("page") or "untargeted"
             return result
-        if kind == "curation":
-            from xic_workbench.matrix_curation import run_curation
+        from xic_workbench.matrix_curation import run_curation
 
-            return run_curation(self.config_dir, values)
-        from dataclasses import asdict
-
-        from xic_extractor.evidence_artifacts import EvidenceLocator
-        from xic_inspector.api import (
-            InspectorCancelled,
-            SelectionRequest,
-            generate_report,
-        )
-
-        expected_source = self._results.get("untargeted", {}).get("evidence")
-        if not isinstance(expected_source, EvidenceLocator):
-            raise ValueError("Inspector 匯出需要已完成的 Untargeted 結果。")
-        try:
-            report_result = generate_report(
-                Path(values["source"]),
-                SelectionRequest(**values["selection"]),
-                Path(values["output"]),
-                expected_source=expected_source,
-                is_cancelled=self._cancel.is_set,
-                on_progress=lambda event: self._progress(
-                    event.completed, event.total or 0, event.stage
-                ),
-            )
-        except InspectorCancelled as exc:
-            raise InterruptedError(str(exc)) from exc
-        return {**asdict(report_result), "output": str(values["output"])}
+        return run_curation(self.config_dir, values)
 
     def close(self) -> None:
         self._cancel.set()

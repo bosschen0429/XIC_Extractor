@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import json
 import sqlite3
-import subprocess
-import sys
 from contextlib import closing
 from dataclasses import asdict
 
@@ -297,22 +295,6 @@ def test_position_query_selects_the_whole_candidate_and_raw_only_curves(tmp_path
     assert "quantitative_value" not in item["samples"][0]
     assert "raw_rt" not in item["delta_mass"]["positions"][0]
     assert item["delta_mass"]["spectra"][0]["mz"] == (50.0, 80.0, 140.0)
-
-
-def test_real_inspector_cli_accepts_review_without_importing_raw(tmp_path):
-    source = write_review(tmp_path)
-    output = tmp_path / "report.html"
-    code = (
-        "import sys; from xic_inspector.cli import main; "
-        f"result=main([{str(source)!r}, '--no-open', '--output', {str(output)!r}]); "
-        "assert 'xic_extractor.raw_reader' not in sys.modules; raise SystemExit(result)"
-    )
-    run = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
-    assert run.returncode == 0, run.stderr
-    text = output.read_text(encoding="utf-8")
-    assert "window.XicInspectorDeltaMass" in text
-    assert "__INSPECTOR_" not in text
-    assert "https://" not in text
 
 
 def test_mismatched_spectrum_arrays_are_an_explicit_source_error(tmp_path):

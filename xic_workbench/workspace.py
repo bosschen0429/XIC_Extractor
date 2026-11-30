@@ -47,7 +47,6 @@ from xic_inspector.api import (
     SelectionRequest,
     prepare_curve_view,
     prepare_report,
-    read_evidence_summary,
     resolve_source,
 )
 from xic_inspector.rendering.group_colors import group_colors
@@ -168,10 +167,6 @@ class ReviewWorkspace:
                 if self.analysis.jobs.busy:
                     raise WorkspaceBusy("分析仍在執行；完成或停止後才能修改設定。")
             return self.analysis.action(action, values)
-
-    @staticmethod
-    def evidence_summary(source: str) -> dict[str, Any]:
-        return read_evidence_summary(resolve_source(Path(source)))
 
     def preview_curation(self, values: dict[str, Any]) -> dict[str, Any]:
         """Preview a curation; an unpublished one of the open result also scopes
