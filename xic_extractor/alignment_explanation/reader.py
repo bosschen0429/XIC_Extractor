@@ -450,9 +450,9 @@ _CANDIDATE_LOCATIONS = (
 )
 _SAME_MZ_PEAKS = (
     "SELECT s.sample_key,s.sample_stem,o.feature_id,c.apex_rt_min "
-    "FROM groups g JOIN groups o ON o.feature_id IS NOT NULL "
+    "FROM groups g CROSS JOIN groups o ON o.feature_id IS NOT NULL "
     "AND abs(o.center_mz-g.center_mz)<=g.center_mz*g.ppm*1e-6 "
-    "JOIN cells c ON c.group_id=o.id JOIN samples s ON s.id=c.sample "
+    "CROSS JOIN cells c ON c.group_id=o.id JOIN samples s ON s.id=c.sample "
     "WHERE g.feature_id=? AND c.value IS NOT NULL AND c.apex_rt_min IS NOT NULL "
     "ORDER BY o.feature_id,c.sample"
 )

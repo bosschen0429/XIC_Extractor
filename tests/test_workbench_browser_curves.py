@@ -41,10 +41,10 @@ pytestmark = pytest.mark.browser_e2e
 pytest_plugins = ("tests.browser_diagnostics",)
 
 
-def test_reload_after_feature_curves_restores_the_result_without_a_selection(
+def test_reload_after_feature_curves_returns_to_that_feature_and_its_curves(
     workbench, tmp_path
 ):
-    """The finished curve job is restored before any feature is selected."""
+    """The finished curve job is restored before the feature is selected again."""
     from tests.inspector_fixtures import create_review_batch
 
     db = create_review_batch(tmp_path, sample_count=2, keep_curves=True)[0]
@@ -57,11 +57,14 @@ def test_reload_after_feature_curves_restores_the_result_without_a_selection(
     expect(
         review.locator("[data-inspector-id='svg-raw'] polyline").first
     ).to_be_attached()
-    with page.expect_response(lambda response: "/api/views/" in response.url):
-        page.reload()
-    page.wait_for_timeout(500)
+    title = page.locator("#item-title").inner_text()
+    page.reload()
     expect(page.locator("#analysis-result")).to_be_visible()
-    expect(page.locator("#inline-curve-review")).to_be_empty()
+    expect(page.locator("#item-title")).to_have_text(title)
+    review = _wait_for_curve_report(page, inline=True)
+    expect(
+        review.locator("[data-inspector-id='svg-raw'] polyline").first
+    ).to_be_attached()
 
 
 @pytest.mark.parametrize("sample_count", (1, 6))

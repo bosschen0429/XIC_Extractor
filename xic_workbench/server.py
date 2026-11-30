@@ -294,7 +294,7 @@ def create_server(
             elif match := re.fullmatch(r"/api/jobs/([a-f0-9]{32})", url.path):
                 self._send(200, workspace.job(match[1]))
             elif match := re.fullmatch(r"/api/views/([a-f0-9]{32})", url.path):
-                self._send(200, workspace.view_payload(match[1]))
+                self._send(200, workspace.view_bytes(match[1]))
             elif url.path == "/api/review":
                 self._send(200, workspace.state())
             elif url.path == "/api/config":
