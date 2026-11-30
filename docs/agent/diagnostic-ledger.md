@@ -475,6 +475,26 @@ model.
 - **Reopen:** when Alignment stops opening the RAW per task or Discovery stops
   reading every scan.
 
+### Where Discovery and Alignment workers spend time
+
+`diagnostic_only` (2026-11-30, tissue 8RAW, centroid-only reads).
+
+- **Conclusion:** vendor calls are 19% of Discovery and 31% of Alignment
+  RAW-handle time; the rest is Python. Discovery's physical capture compared
+  every shared trace request with every earlier one (27.8M `within_ppm` calls);
+  an m/z index over the same comparisons cut `discover.ms1_capture` from
+  38.9/40.5 s to 22.4/22.4 s and Discovery wall from 23.9/24.5 to 21.7/21.9 s,
+  with identical `discovery.sqlite` rows and matrix (`exact_safe`). In
+  Alignment, XIC reads are about 57% of worker CPU and each MS1 spectrum is read
+  about six times across tasks; converting vendor arrays with `np.asarray`
+  costs 14 µs per MS1 spectrum against 27 µs for `GetCentroidStream`, and
+  `Marshal.Copy` costs 300 µs, so conversion is not the cost.
+- **Fixed costs on the 8RAW runner:** each stage's subprocess and worker pool
+  start take about 7 s before the first RAW opens (Alignment's first partitions
+  include about 4 s of worker start); the Workbench runs stages in one process.
+- **Not measured:** sharing MS1 spectra across Alignment tasks; Discovery's
+  per-MS2-scan Python work (about 5 s per sample).
+
 ### Targeted batch preparation and MS2 acquisition
 
 `exact_safe` (#924, #928).
