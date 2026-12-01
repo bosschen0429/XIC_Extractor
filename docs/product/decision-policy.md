@@ -38,7 +38,7 @@ The closed set is:
 | Reason | Meaning |
 | --- | --- |
 | `not_searched` | No search ran for this cell |
-| `searched_no_observation` | A completed search found no candidate peak |
+| `searched_no_observation` | A completed search found no usable peak at this row's position |
 | `unresolved` | The search found a peak, but another row claimed it |
 | `not_quantifiable` | An observed peak cannot support a reliable quantity (below) |
 | `unavailable` | The evaluation was technically unsupported or failed |

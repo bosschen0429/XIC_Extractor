@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from typing import Literal, cast, final
 
 from xic_extractor.alignment.backfill.cid_nl_evidence import (
+    cid_nl_allows_physical_localization,
     cid_nl_backfill_block_reason,
 )
 from xic_extractor.alignment.band_rt_location import BackfillPeakLocation
@@ -379,6 +380,8 @@ def _localized_backfill_candidates(
         return candidates
     location = universe.localization
     if not location.reliable or not candidates:
+        return ()
+    if not cid_nl_allows_physical_localization(universe.candidate_assessment):
         return ()
     evaluation = candidates[0].peak_observation.physical_evaluation
     if evaluation is None or evaluation.retained_prepared_signal is None:

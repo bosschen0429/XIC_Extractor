@@ -179,11 +179,7 @@ def resolve_istd_anchored_backfill(
         )
         for sample_id in sorted(missing_ids):
             sample = sample_by_id[sample_id]
-            assessment = assessment_by_sample[sample_id]
-            if (
-                assessment.technical_state != "evaluated"
-                or assessment.method_result == "SUPPORT"
-            ):
+            if assessment_by_sample[sample_id].method_result != "HOLD":
                 continue
             location = locations.get(sample.raw_stem)
             if location is None:

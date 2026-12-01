@@ -258,6 +258,74 @@ def test_backfill_selects_one_peak_by_position_not_by_id_or_order(
     assert apex_by_query == {7.98: 8.0, 8.38: 8.4}
 
 
+@pytest.mark.parametrize("with_initial_nl", [True, False])
+def test_backfill_peak_is_supported_by_the_samples_own_nl_whatever_its_answer(
+    tmp_path: Path, with_initial_nl: bool
+) -> None:
+    """A HOLD sample's NL scan inside the query makes the peak Backfill finds
+    there SUPPORT; without that scan the same peak stays MS1-only."""
+    from tests.cid_nl_peak_support_no_raw_fixture import (
+        cid_nl_evidence,
+        cid_nl_peak,
+        cid_nl_support_policy,
+    )
+    from xic_extractor.peak_detection.cid_nl_method_assessment import (
+        CidNlEvaluationReceipt,
+        mint_cid_nl_method_assessment,
+        resolve_cid_nl_method_relations,
+    )
+
+    fixture = build_sample_adapter_fixture(tmp_path)
+    sample = fixture.sample("S1")
+    policy = cid_nl_support_policy()
+    evidence = (cid_nl_evidence(fixture, "S1", scan_number=120, scan_rt_min=8.0),)
+    candidates = (
+        cid_nl_peak(fixture, "S1", apex_rt=7.95, rt_left_min=7.85, rt_right_min=8.05),
+        cid_nl_peak(fixture, "S1", apex_rt=8.05, rt_left_min=7.96, rt_right_min=8.15),
+    )
+    support, sets = resolve_cid_nl_method_relations(
+        sample=sample, evidence_refs=evidence, candidate_peaks=candidates, policy=policy
+    )
+    initial = mint_cid_nl_method_assessment(
+        sample=sample,
+        acquisition_source=fixture.source(sample),
+        method_subject=fixture.method_subject,
+        detector_invocation_id="initial",
+        evaluation_receipt=CidNlEvaluationReceipt(
+            query_rt_min=7.5,
+            query_rt_max=8.6,
+            support_policy=policy,
+            acquisition_supported=True,
+            search_completed=True,
+            reason_code=None,
+        ),
+        candidate_peaks=candidates,
+        evidence_refs=evidence,
+        individual_support_refs=support,
+        set_relation_refs=sets,
+    )
+    assert initial.method_result == "HOLD"
+    raw, _ = _open_bound_raw(fixture, "S1", _FakeRaw((8.0,)), tmp_path=tmp_path)
+
+    result = backfill_untargeted_cid_nl_sample_subject(
+        half_window_min=BACKFILL_HALF_WINDOW_MIN,
+        sample=sample,
+        acquisition_source=fixture.source(sample),
+        method_subject=fixture.method_subject,
+        group_center_rt=8.0,
+        group_center_mz=fixture.method_subject.precursor_mz,
+        group_hypothesis_id="group",
+        initial_assessment=initial if with_initial_nl else None,
+        support_policy=policy,
+        raw=raw,
+        signal_processing_profile=TEST_PROFILE,
+    )
+
+    (peak,) = result.assessment.candidate_peaks
+    assert peak.integration.rt_apex_min == pytest.approx(8.0, abs=0.01)
+    assert result.assessment.method_result == ("SUPPORT" if with_initial_nl else "HOLD")
+
+
 @pytest.mark.parametrize("physical_mz_offset", [0.005, 0.012])
 def test_recovery_revisits_one_hold_cell_without_minting_support(
     tmp_path: Path,
