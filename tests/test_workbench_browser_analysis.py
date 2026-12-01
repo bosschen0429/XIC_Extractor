@@ -402,21 +402,42 @@ def test_analysis_completion_keeps_another_tabs_open_review_and_draft(
 
 @pytest.mark.parametrize("preset", ["dna_dr", "pt_pattern", "pt_pattern_cid_nl_dr"])
 def test_untargeted_browser_executes_application_owners_and_downloads(
-    workbench, tmp_path, monkeypatch, preset
+    workbench, config_dir, tmp_path, monkeypatch, preset
 ):
     from tests.untargeted_full_flow_fixtures import install_full_flow_raws
+    from xic_workbench.untargeted_config import write_untargeted_config
 
     raw_dir = tmp_path / "route-raw"
     install_full_flow_raws(monkeypatch, raw_dir, delta_mass=preset != "dna_dr")
     page = workbench
+    istd_reads = []
+    moved = str(tmp_path / "moved.csv")
+    if preset != "dna_dr":
+        write_untargeted_config(
+            {"preset": preset, "targets_csv": moved}, config_dir=config_dir
+        )
+
+        def track_istd(request):
+            if request.url.endswith("/api/istd") or (
+                request.url.endswith("/api/paths/validate")
+                and request.post_data_json["path"] == moved
+            ):
+                istd_reads.append(request.url)
+
+        page.on("request", track_istd)
+        page.reload()
+        expect(page.locator("body")).not_to_have_class("booting")
     _view(page, "untargeted")
     _set_reader_path(page, str(raw_dir))
     page.locator("#u-raw_dir").fill(str(raw_dir))
     page.locator("#u-raw_dir").press("Tab")
     expect(page.locator("#role-summary")).to_contain_text("2")
-    page.locator("#u-preset").select_option(preset)
+    expect(page.locator("#u-preset")).to_have_value(preset)
     page.locator("#u-output_dir").fill(str(tmp_path / "route-results"))
-    page.locator("#u-targets_csv").fill("")
+    if preset == "dna_dr":
+        page.locator("#u-targets_csv").fill("")
+    else:
+        expect(page.locator("#istd-setup")).to_be_hidden()
     _start(page, "untargeted")
     _wait_for_analysis_status(page, "已完成")
     if preset == "dna_dr":
@@ -444,6 +465,17 @@ def test_untargeted_browser_executes_application_owners_and_downloads(
     expect(
         result.get_by_role("link", name="discovery.sqlite", exact=True)
     ).to_have_count(2 if preset == "pt_pattern_cid_nl_dr" else 1)
+    assert not istd_reads
+    Path(moved).write_text(
+        "label,mz,expected_rt_min,role,istd_pair,cid_nl_loss_da\n"
+        "Restored standard,250,5,istd,,116.0474\n",
+        encoding="utf-8",
+    )
+    with page.expect_response("**/api/istd"):
+        page.locator("#u-preset").select_option("dna_dr")
+    expect(page.locator("#u-targets_csv")).to_be_visible()
+    expect(page.locator("#u-targets_csv")).to_have_value(moved)
+    expect(page.locator("#istd-summary")).to_contain_text("1 個適用 ISTD")
 
 
 def test_published_untargeted_matrix_can_be_downloaded_and_review_retried(

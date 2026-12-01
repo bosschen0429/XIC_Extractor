@@ -1,15 +1,14 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
-from typing import TYPE_CHECKING, Any
+from pathlib import Path
+from typing import TYPE_CHECKING
 
 from xic_extractor.configuration.models import ConfigError, ExtractionConfig, Target
 from xic_extractor.processing_identity import AcquisitionSourceExpectation
 from xic_extractor.raw_reader import preflight_raw_reader
 from xic_extractor.raw_reader_errors import RawReaderError
-
-from .targeted_inputs import resolve_targeted_inputs
 
 if TYPE_CHECKING:
     from xic_extractor.extraction.result_models import RunOutput
@@ -19,9 +18,9 @@ def run_pipeline(
     config: ExtractionConfig,
     targets: list[Target],
     *,
+    raw_paths: Sequence[Path],
     progress_callback: Callable[[int, int, str], None] | None = None,
     should_stop: Callable[[], bool] | None = None,
-    injection_order: dict[str, int] | None = None,
     acquisition_sources_by_sample: Mapping[str, AcquisitionSourceExpectation]
     | None = None,
 ) -> RunOutput:
@@ -29,27 +28,16 @@ def run_pipeline(
     if reader_errors:
         raise RawReaderError(" ".join(reader_errors))
 
-    resolved_inputs = resolve_targeted_inputs(
-        config,
-        injection_order=injection_order,
-    )
-    raw_paths = list(resolved_inputs.raw_paths)
-    acquisition_kwargs: dict[str, Any] = (
-        {}
-        if acquisition_sources_by_sample is None
-        else {"acquisition_sources_by_sample": acquisition_sources_by_sample}
-    )
-
     if config.execution.backend == "process":
         from xic_extractor.extraction.process_backend import run_process
 
         output = run_process(
             config,
             targets,
-            raw_paths=raw_paths,
+            raw_paths=list(raw_paths),
             progress_callback=progress_callback,
             should_stop=should_stop,
-            **acquisition_kwargs,
+            acquisition_sources_by_sample=acquisition_sources_by_sample,
         )
     else:
         from xic_extractor.extraction.serial_backend import run_serial
@@ -57,10 +45,10 @@ def run_pipeline(
         output = run_serial(
             config,
             targets,
-            raw_paths=raw_paths,
+            raw_paths=list(raw_paths),
             progress_callback=progress_callback,
             should_stop=should_stop,
-            **acquisition_kwargs,
+            acquisition_sources_by_sample=acquisition_sources_by_sample,
         )
 
     from xic_extractor.extraction.targeted_batch_selection import (

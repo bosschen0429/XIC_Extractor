@@ -248,12 +248,13 @@ def test_targeted_reports_sequence_warnings_before_analysis_and_after_reload(
     tmp_path,
     monkeypatch,
 ):
-    from types import SimpleNamespace
-
     from tests.analysis_set_fixtures import header
+    from tests.targeted_cli_fixtures import install_gaussian_reader
+    from xic_extractor import extractor
     from xic_extractor.raw_reader_errors import RawReaderError
 
     page = workbench
+    install_gaussian_reader(monkeypatch, lambda _path: 1000)
     raw = tmp_path / "raw"
     for name in ("A.raw", "B.raw"):
         (raw / name).touch()
@@ -273,19 +274,13 @@ def test_targeted_reports_sequence_warnings_before_analysis_and_after_reload(
     monkeypatch.setattr("xic_extractor.raw_sequence._analysis_header", read_header)
     release = threading.Event()
 
-    class Service:
-        def execute_application(self, request):
-            assert release.wait(BACKGROUND_JOB_TIMEOUT_MS / 1000)
-            return SimpleNamespace(
-                active_output=SimpleNamespace(file_results=[], diagnostics=[]),
-                published_paths=(),
-            )
+    acquire = extractor.acquire
 
-    monkeypatch.setattr(
-        "xic_extractor.applications.targeted.application."
-        "build_canonical_targeted_application_service",
-        lambda _: Service(),
-    )
+    def held_acquisition(*args, **kwargs):
+        assert release.wait(BACKGROUND_JOB_TIMEOUT_MS / 1000)
+        return acquire(*args, **kwargs)
+
+    monkeypatch.setattr(extractor, "acquire", held_acquisition)
     _choose_sequence(
         page, "#t-injection_order_source", str(sequence), list_samples=False
     )

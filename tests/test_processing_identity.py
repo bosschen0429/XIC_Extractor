@@ -333,6 +333,7 @@ def test_sample_metadata_alias_projection_binds_targeted_sources(
     resolved = resolve_targeted_inputs(
         config,
         injection_order=None,
+        raw_paths=(raw_path,),
     )
 
     sources = _sources(
@@ -377,7 +378,9 @@ def test_targeted_and_untargeted_read_one_sequence_owner(
     _create_synthetic_docx(sequence)
     config = replace(_config(tmp_path), injection_order_source=sequence)
 
-    targeted = resolve_targeted_inputs(config, injection_order=None)
+    targeted = resolve_targeted_inputs(
+        config, injection_order=None, raw_paths=tuple(tmp_path.glob("*.raw"))
+    )
     untargeted = {
         row["raw_stem"]: row
         for row in load_samples(tmp_path, dll_dir=tmp_path, sequence_source=sequence)[
@@ -392,7 +395,7 @@ def test_targeted_and_untargeted_read_one_sequence_owner(
         "QC_Pool_1": 4,
         "Blank_1": 5,
     }
-    for row in targeted.sample_metadata:
+    for row in targeted.analysis_set.sample_metadata:
         assert (row.injection_order, row.sample_role) == (
             untargeted[row.raw_stem]["injection_order"],
             untargeted[row.raw_stem]["sample_role"],

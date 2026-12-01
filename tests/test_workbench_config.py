@@ -21,14 +21,20 @@ def test_blank_discovery_preset_uses_default_without_rewriting_config(tmp_path, 
 
 
 def test_missing_discovery_preset_is_not_replaced_with_default(tmp_path):
+    from tests.workbench_http import workbench_client
     from xic_extractor.presets.loader import load_preset
     from xic_extractor.presets.models import PresetError
+    from xic_workbench.application import create_workspace
 
     missing = str(tmp_path / "missing.toml")
-    untargeted_config.write_untargeted_config({"preset": missing}, config_dir=tmp_path)
-    config = untargeted_config.read_untargeted_config(config_dir=tmp_path)
+    (tmp_path / "discovery_gui.json").write_text(json.dumps({"preset": missing}))
 
+    output_dir = str(tmp_path / "new-output")
+    with workbench_client(create_workspace(config_dir=tmp_path)) as request:
+        assert request("/api/untargeted/save", {"output_dir": output_dir})[0] == 200
+        config = request("/api/config")[1]["untargeted"]
     assert config["preset"] == missing
+    assert config["output_dir"] == output_dir
     with pytest.raises(PresetError, match="preset file not found"):
         load_preset(config["preset"])
 

@@ -3,13 +3,6 @@ minimum_pre_commit_version: "4.0.0"
 repos:
   - repo: local
     hooks:
-      - id: internal-defense-growth
-        name: Check post-init, subclass growth, typed-input, ppm and test-source boundaries
-        entry: uv run --cache-dir .uv-cache python scripts/check_architecture_census.py --internal-defense-base HEAD --staged
-        language: system
-        files: ^((xic_extractor|scripts|tools|xic_inspector|xic_workbench|tests)/.*\.py|\.pre-commit-config\.yaml)$
-        pass_filenames: false
-
       - id: production-reachability
         name: Reject symbols left without a production caller
         entry: uv run --cache-dir .uv-cache python tools/diagnostics/production_reachability_census.py --base HEAD --staged
@@ -40,9 +33,9 @@ repos:
 
       - id: architecture-census
         name: Check current repository architecture census
-        entry: uv run --cache-dir .uv-cache pytest tests/test_docs_architecture_census.py -m current_repository_census --noconftest -q -p no:cacheprovider
+        entry: uv run --cache-dir .uv-cache python scripts/check_architecture_census.py
         language: system
-        files: ^((xic_extractor|scripts|tools|xic_inspector|xic_workbench|tests)/.*\.py|docs/.*\.md)$
+        files: ^((xic_extractor|scripts|tools|xic_inspector|xic_workbench|tests)/.*\.py|docs/.*\.md|\.pre-commit-config\.yaml)$
         pass_filenames: false
 
       - id: ruff-format-staged-python

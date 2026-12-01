@@ -11,11 +11,13 @@ from xic_extractor.configuration.mass_recalibration import resolve_mass_recalibr
 from xic_extractor.discovery.settings import DiscoverySettings
 from xic_extractor.presets.loader import (
     DISCOVERY_TUNING_OVERRIDE_KEYS,
-    reject_retired_alignment_runtime_options,
+    reject_retired_discovery_options,
+    validate_alignment_overrides,
     validate_delta_mass_preset_tags,
 )
 from xic_extractor.presets.models import Preset, PresetError, PresetTag, uses_delta_mass
 from xic_extractor.presets.recipe_models import BoundCidNlRecipe
+from xic_extractor.processing_run_spec import validate_cid_nl_discovery_settings
 
 if TYPE_CHECKING:
     from xic_extractor.configuration.delta_mass import DeltaMassPatternSettings
@@ -56,6 +58,7 @@ def bind_cid_nl_recipe(
         preset,
         explicit_tuning_overrides=discovery_overrides or None,
     )
+    validate_cid_nl_discovery_settings(discovery_settings)
     alignment_config = replace(
         apply_to_alignment(preset),
         precursor_mz_tolerance_ppm=discovery_settings.precursor_mz_tolerance_ppm,
@@ -224,10 +227,7 @@ def apply_to_delta_mass_discovery(preset: Preset) -> DeltaMassPatternSettings:
 
 
 def apply_to_alignment(preset: Preset) -> AlignmentConfig:
-    overrides = dict(preset.alignment_overrides)
-    reject_retired_alignment_runtime_options(overrides)
-    if overrides:
-        raise PresetError(f"unsupported alignment setting: {next(iter(overrides))}")
+    validate_alignment_overrides(preset.alignment_overrides)
     return AlignmentConfig()
 
 
@@ -293,6 +293,7 @@ def _validate_discovery_tuning(
     *,
     baseline: DiscoverySettings,
 ) -> None:
+    reject_retired_discovery_options(tuning)
     unknown = sorted(set(tuning) - DISCOVERY_TUNING_OVERRIDE_KEYS)
     if unknown:
         raise PresetError(f"unknown discovery tuning override: {unknown[0]}")

@@ -10,7 +10,12 @@ from xic_extractor.presets.apply import (
     _positive_float_setting,
     apply_to_delta_mass_discovery,
 )
-from xic_extractor.presets.loader import load_preset
+from xic_extractor.presets.loader import (
+    DELTA_MASS_DISCOVERY_OVERRIDE_KEYS,
+    load_preset,
+    reject_retired_discovery_options,
+    validate_alignment_overrides,
+)
 from xic_extractor.presets.models import Preset, PresetError
 
 if TYPE_CHECKING:
@@ -31,13 +36,20 @@ def resolve_delta_mass_discovery(
         label = label or preset
         preset = load_preset(preset)
     preset_name = label or preset.name
+    validate_alignment_overrides(preset.alignment_overrides)
+    reject_retired_discovery_options(preset.discovery_overrides)
+    unknown = sorted(
+        set(preset.discovery_overrides) - DELTA_MASS_DISCOVERY_OVERRIDE_KEYS
+    )
+    if unknown:
+        raise PresetError(f"unknown discovery tuning override: {unknown[0]}")
     settings = apply_to_delta_mass_discovery(preset)
     detector = preset.discovery_overrides.get("detector", {})
     if not isinstance(detector, Mapping):
         raise PresetError("discovery.detector must be a table")
-    unknown = set(detector) - {"smoothing_window_sec"}
-    if unknown:
-        raise PresetError(f"unknown delta-mass detector setting: {sorted(unknown)[0]}")
+    unknown_detector = sorted(set(detector) - {"smoothing_window_sec"})
+    if unknown_detector:
+        raise PresetError(f"unknown delta-mass detector setting: {unknown_detector[0]}")
     smoothing = _positive_float_setting(detector, "smoothing_window_sec", 6.6)
     return DeltaMassDiscoveryStrategy(
         label=preset_name,

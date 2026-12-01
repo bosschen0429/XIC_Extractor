@@ -518,18 +518,23 @@ class AnalysisWorkspace:
         return self.curation.describe_source(self.config_dir, values)
 
     def _istd(self, values: dict[str, Any], *, upload: bool) -> dict[str, Any]:
-        from xic_extractor.configuration.cid_nl_profile import NeutralLossProfile
         from xic_extractor.configuration.targets import read_istd_targets
+        from xic_extractor.presets import BoundCidNlRecipe
+        from xic_extractor.presets.untargeted import bind_untargeted_method
         from xic_workbench.methods import preset_from_payload
         from xic_workbench.target_import import import_istd_upload
 
         profiles = None
         if "preset_snapshot" in values:
-            profiles = tuple(
-                NeutralLossProfile(tag.name, tag.value)
-                for tag in preset_from_payload(values["preset_snapshot"]).tags
-                if tag.strategy == "neutral_loss" and tag.value is not None
+            method = bind_untargeted_method(
+                preset_from_payload(values["preset_snapshot"])
             )
+            if not isinstance(method, BoundCidNlRecipe):
+                message = "此方法不使用 ISTD 清單。"
+                if upload:
+                    raise ValueError(message)
+                return {"message": message}
+            profiles = method.discovery_settings.neutral_loss_profiles
         if upload:
             return json_value(
                 import_istd_upload(

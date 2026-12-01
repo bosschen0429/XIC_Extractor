@@ -19,7 +19,6 @@ from xic_extractor.applications.untargeted.full_analysis import (
     UntargetedAnalysis,
 )
 from xic_extractor.configuration.execution_profile import ExecutionProfile
-from xic_extractor.configuration.paths import targets_template_path
 from xic_extractor.discovery.delta_mass_pipeline import run_delta_mass_discovery
 from xic_extractor.discovery.store import (
     DISCOVERY_ARTIFACT_NAME,
@@ -268,12 +267,15 @@ def test_complete_diagnostic_routes_keep_candidates_sample_bound_without_matrix(
     assert not list(run.output_dir.glob("alignment*"))
 
 
-def test_untargeted_start_keeps_the_draft_method_in_run_evidence(tmp_path, monkeypatch):
+@pytest.mark.parametrize("preset", ["pt_pattern", "pt_pattern_cid_nl_dr"])
+def test_untargeted_start_keeps_the_draft_method_in_run_evidence(
+    tmp_path, monkeypatch, preset
+):
     raw_dir = tmp_path / "raw"
     install_full_flow_raws(monkeypatch, raw_dir, delta_mass=True)
     config_dir = tmp_path / "config"
     current = config_dir / "current_discovery_method.toml"
-    saved_draft = method_details("pt_pattern")["draft"]
+    saved_draft = method_details(preset)["draft"]
     run_draft = {
         **saved_draft,
         "name": "One-off Delta Mass",
@@ -285,7 +287,7 @@ def test_untargeted_start_keeps_the_draft_method_in_run_evidence(tmp_path, monke
     saved = {
         "preset": str(current),
         "preset_snapshot": saved_draft,
-        "targets_csv": "",
+        "targets_csv": str(tmp_path / "previously-saved.csv"),
         "raw_dir": str(raw_dir),
         "dll_dir": str(tmp_path),
         "output_dir": str(tmp_path / "saved-output"),
@@ -298,6 +300,12 @@ def test_untargeted_start_keeps_the_draft_method_in_run_evidence(tmp_path, monke
         assert request("/api/untargeted/save", saved)[0] == 200
         before = request("/api/config")[1]["untargeted"]
         original_method = current.read_bytes()
+        moved = str(tmp_path / "moved.csv")
+        status, preview, _ = request(
+            "/api/istd", {"preset_snapshot": run_draft, "path": moved}
+        )
+        assert status == 200
+        assert preview == {"message": "此方法不使用 ISTD 清單。"}
         status, started, _ = request(
             "/api/analysis/start",
             {
@@ -305,7 +313,7 @@ def test_untargeted_start_keeps_the_draft_method_in_run_evidence(tmp_path, monke
                 "values": {
                     **saved,
                     "preset_snapshot": run_draft,
-                    "targets_csv": str(targets_template_path()),
+                    "targets_csv": moved,
                     "dll_dir": str(dll_dir),
                     "output_dir": str(output),
                 },
@@ -323,6 +331,7 @@ def test_untargeted_start_keeps_the_draft_method_in_run_evidence(tmp_path, monke
 
     run_dir = Path(job["result"]["output_dir"])
     assert run_dir.parent == output
+    assert not (run_dir / ".run_inputs").exists()
     with open_discovery(run_dir / DISCOVERY_ARTIFACT_NAME) as db:
         (method_json,) = db.execute("SELECT method FROM delta_mass_run").fetchone()
     assert json.loads(method_json)["detector"]["smoothing_window_sec"] == 0.24

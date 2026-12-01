@@ -9,15 +9,13 @@ from tests.targeted_fixtures import ScopedMs2WindowReader
 from tests.targeted_production_workflow_fixtures import (
     _config,
     _target,
+    complete_targeted_fixture,
     production_case,
     with_method_universe,
 )
 from xic_extractor.applications.targeted import production_workflow
 from xic_extractor.applications.targeted.application import (
     build_targeted_application_request,
-)
-from xic_extractor.applications.targeted.production_workflow import (
-    execute_targeted_production_workflow,
 )
 from xic_extractor.extraction import pipeline as extraction_pipeline
 from xic_extractor.extraction import (
@@ -208,7 +206,7 @@ def test_publication_uses_final_peak_evidence_not_stale_selected_summary(tmp_pat
         [target],
         injection_order={"SampleA": 1, "SampleB": 2},
     )
-    completed = execute_targeted_production_workflow(request, output)
+    completed = complete_targeted_fixture(request, output)
     published = completed.publication_output
     first_final, second_final = [
         f.results[target.label] for f in published.file_results
@@ -231,7 +229,7 @@ def test_reordered_acquisition_results_bind_by_raw_sample_identity(
     )
     output.file_results.reverse()
 
-    finalized = execute_targeted_production_workflow(
+    finalized = complete_targeted_fixture(
         build_targeted_application_request(
             config,
             [target],

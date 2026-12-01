@@ -6,26 +6,17 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from xic_extractor.presets.apply import (
-    apply_to_delta_mass_discovery,
-    apply_to_discovery,
-)
-from xic_extractor.presets.loader import (
-    DELTA_MASS_DISCOVERY_OVERRIDE_KEYS,
-    DISCOVERY_TUNING_OVERRIDE_KEYS,
-    list_presets,
-    load_preset,
-)
+from xic_extractor.configuration.delta_mass import DeltaMassDiscoveryStrategy
+from xic_extractor.presets.loader import list_presets, load_preset
 from xic_extractor.presets.models import (
     SUPPORTED_COMBINE_MODES,
     Preset,
     PresetError,
     PresetTag,
     checked_tag_name,
-    uses_delta_mass,
 )
-from xic_extractor.presets.serialization import save_preset, serialize_preset
-from xic_extractor.processing_run_spec import validate_cid_nl_discovery_settings
+from xic_extractor.presets.serialization import save_preset
+from xic_extractor.presets.untargeted import bind_untargeted_method
 
 _DISPLAY_NAMES = {
     "dna_dr": "dR · DNA · 116.0474 Da",
@@ -67,34 +58,33 @@ def list_methods() -> list[dict[str, Any]]:
 
 def method_details(preset: str | Path | Preset) -> dict[str, Any]:
     loaded = preset if isinstance(preset, Preset) else load_preset(preset)
-    overrides: dict[str, object] = dict(loaded.discovery_overrides)
-    _validate_gui_method(loaded, overrides)
+    method = bind_untargeted_method(loaded)
     draft = preset_to_payload(loaded)
-    draft["overrides"] = overrides
     neutral_losses = [
         {"name": tag.name, "neutral_loss_da": tag.value}
         for tag in loaded.tags
         if tag.strategy == "neutral_loss"
     ]
-    if uses_delta_mass(loaded.tags):
-        pattern = apply_to_delta_mass_discovery(loaded)
+    if isinstance(method, DeltaMassDiscoveryStrategy):
         return {
             "preset": preset_to_payload(loaded),
             "draft": draft,
+            "uses_istd": False,
             "preview": {
                 "combine_mode": loaded.combine_mode,
                 "tags": neutral_losses,
-                "delta_mass_companions": len(pattern.positions) - 1,
+                "delta_mass_companions": len(method.settings.positions) - 1,
                 "rt_range_mode": "acquisition",
             },
             "tuning_controls": [],
             "effective_values": {},
         }
-    settings = apply_to_discovery(loaded, explicit_tuning_overrides=overrides or None)
+    settings = method.discovery_settings
     effective = {key: getattr(settings, key) for key in _OVERRIDE_KEYS}
     return {
         "preset": preset_to_payload(loaded),
         "draft": draft,
+        "uses_istd": True,
         "preview": {
             "combine_mode": loaded.combine_mode,
             "tags": neutral_losses,
@@ -130,10 +120,8 @@ def tuning_controls() -> list[dict[str, Any]]:
 
 
 def save_method(values: dict[str, Any], destination: Path) -> dict[str, Any]:
-    preset, overrides = _draft(values)
-    _validate_gui_method(preset, overrides)
     path = Path(destination).resolve()
-    saved = save_preset(preset, path, discovery_overrides=overrides)
+    saved = save_preset(preset_from_payload(values), path)
     return {"path": str(path), "preset": preset_to_payload(saved)}
 
 
@@ -159,22 +147,7 @@ def preset_to_payload(preset: Preset) -> dict[str, Any]:
 
 
 def preset_from_payload(values: object) -> Preset:
-    if not isinstance(values, dict):
-        raise TypeError("preset_snapshot must be an object")
-    preset, overrides = _draft(values)
-    _validate_gui_method(preset, overrides)
-    return Preset(
-        name=preset.name,
-        description=preset.description,
-        tags=preset.tags,
-        combine_mode=preset.combine_mode,
-        discovery_overrides={**preset.discovery_overrides, **overrides},
-        alignment_overrides=preset.alignment_overrides,
-        source=preset.source,
-    )
-
-
-def _draft(values: dict[str, Any]) -> tuple[Preset, dict[str, object]]:
+    """Decode a method draft; method binding checks the effective settings."""
     if not isinstance(values, dict):
         raise TypeError("method draft must be an object")
     allowed = {
@@ -191,8 +164,8 @@ def _draft(values: dict[str, Any]) -> tuple[Preset, dict[str, object]]:
         raise ValueError(f"unsupported method field: {unknown[0]}")
     name = _required_text(values.get("name"), "method name")
     description = values.get("description", "")
-    if not isinstance(description, str):
-        raise TypeError("method description must be text")
+    if not isinstance(description, str) or not description.strip():
+        raise ValueError("method description must be non-empty text")
     combine_mode = values.get("combine_mode")
     if combine_mode not in SUPPORTED_COMBINE_MODES:
         raise ValueError(f"unsupported combine_mode: {combine_mode!r}")
@@ -203,20 +176,6 @@ def _draft(values: dict[str, Any]) -> tuple[Preset, dict[str, object]]:
     for index, raw in enumerate(raw_tags, start=1):
         if not isinstance(raw, dict):
             raise TypeError(f"tags[{index}] must be an object")
-        if raw.get("enabled", True) is True and raw.get("strategy") == "delta_mass":
-            tags.append(
-                PresetTag(
-                    strategy="delta_mass",
-                    name=checked_tag_name(
-                        _required_text(raw.get("name"), f"tags[{index}].name"),
-                        label=f"tags[{index}].name",
-                    ),
-                    pattern_id=_required_text(
-                        raw.get("pattern_id"), f"tags[{index}].pattern_id"
-                    ),
-                )
-            )
-            continue
         tag_unknown = sorted(
             set(raw)
             - {"enabled", "strategy", "name", "neutral_loss_da", "value", "pattern_id"}
@@ -229,6 +188,23 @@ def _draft(values: dict[str, Any]) -> tuple[Preset, dict[str, object]]:
         if not enabled:
             continue
         strategy = raw.get("strategy", "neutral_loss")
+        tag_name = checked_tag_name(
+            _required_text(raw.get("name"), f"tags[{index}].name"),
+            label=f"tags[{index}].name",
+        )
+        if strategy == "delta_mass":
+            if raw.get("neutral_loss_da") is not None or raw.get("value") is not None:
+                raise PresetError(f"tags[{index}] Delta Mass cannot set a neutral loss")
+            tags.append(
+                PresetTag(
+                    strategy="delta_mass",
+                    name=tag_name,
+                    pattern_id=_required_text(
+                        raw.get("pattern_id"), f"tags[{index}].pattern_id"
+                    ),
+                )
+            )
+            continue
         if strategy != "neutral_loss" or raw.get("pattern_id") is not None:
             raise PresetError(f"tags[{index}] has an unsupported strategy")
         value = raw.get("neutral_loss_da", raw.get("value"))
@@ -237,66 +213,28 @@ def _draft(values: dict[str, Any]) -> tuple[Preset, dict[str, object]]:
         tags.append(
             PresetTag(
                 strategy="neutral_loss",
-                name=checked_tag_name(
-                    _required_text(raw.get("name"), f"tags[{index}].name"),
-                    label=f"tags[{index}].name",
-                ),
+                name=tag_name,
                 value=float(value),
             )
         )
     overrides = values.get("overrides", {})
     if not isinstance(overrides, Mapping):
         raise TypeError("method overrides must be an object")
-    override_keys = (
-        DELTA_MASS_DISCOVERY_OVERRIDE_KEYS
-        if uses_delta_mass(tags)
-        else DISCOVERY_TUNING_OVERRIDE_KEYS
-    )
-    unknown_overrides = sorted(set(overrides) - override_keys)
-    if unknown_overrides:
-        raise ValueError(f"unsupported override: {unknown_overrides[0]}")
     alignment_overrides = values.get("alignment_overrides", {})
     if not isinstance(alignment_overrides, Mapping):
         raise TypeError("alignment_overrides must be an object")
     source = values.get("source", "workbench:draft")
     if not isinstance(source, str):
         raise TypeError("method source must be text")
-    return (
-        Preset(
-            name=name,
-            description=description,
-            tags=tuple(tags),
-            combine_mode=combine_mode,
-            discovery_overrides={},
-            alignment_overrides=dict(alignment_overrides),
-            source=source,
-        ),
-        dict(overrides),
+    return Preset(
+        name=name,
+        description=description,
+        tags=tuple(tags),
+        combine_mode=combine_mode,
+        discovery_overrides=dict(overrides),
+        alignment_overrides=dict(alignment_overrides),
+        source=source,
     )
-
-
-def _validate_gui_method(
-    preset: Preset, overrides: Mapping[str, object] | None = None
-) -> None:
-    if uses_delta_mass(preset.tags):
-        apply_to_delta_mass_discovery(
-            Preset(
-                name=preset.name,
-                description=preset.description,
-                tags=preset.tags,
-                combine_mode=preset.combine_mode,
-                discovery_overrides={
-                    **preset.discovery_overrides,
-                    **(overrides or {}),
-                },
-                alignment_overrides=preset.alignment_overrides,
-                source=preset.source,
-            )
-        )
-    else:
-        settings = apply_to_discovery(preset, explicit_tuning_overrides=overrides)
-        validate_cid_nl_discovery_settings(settings)
-    serialize_preset(preset, discovery_overrides=overrides)
 
 
 def _required_text(value: object, label: str) -> str:

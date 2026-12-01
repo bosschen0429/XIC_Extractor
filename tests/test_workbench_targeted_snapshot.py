@@ -1,3 +1,4 @@
+import os
 from contextlib import closing
 from pathlib import Path
 from types import SimpleNamespace
@@ -18,10 +19,12 @@ from xic_workbench.samples import export_samples, read_batch_samples
 def test_targeted_cli_uses_the_batch_roster_confirmed_in_workbench(
     tmp_path, monkeypatch
 ):
-    raw = synthetic_batch(tmp_path, monkeypatch, {"A": 1000, "B": 2200})
+    raw = synthetic_batch(tmp_path, monkeypatch, {"A": 1000, "B": 2200, "C": 7300})
+    for index, stem in enumerate(("B", "A", "C")):
+        os.utime(raw / f"{stem}.raw", (1_800_000_000 + index,) * 2)
     submitted_order = tmp_path / "both.csv"
     submitted_order.write_text(
-        "File Name,Sample Type\nA,Sample\nB,Sample\n", encoding="utf-8"
+        "File Name,Sample Type\nA,Sample\nB,Sample\nC,Sample\n", encoding="utf-8"
     )
     config_dir = tmp_path / "config"
     dll_dir = tmp_path / "dll"
@@ -38,10 +41,10 @@ def test_targeted_cli_uses_the_batch_roster_confirmed_in_workbench(
                 "raw_stem": sample,
                 "sample_role": "sample",
                 "group": "Study",
-                "excluded": sample == "B",
-                "exclusion_reason": "carryover" if sample == "B" else "",
+                "excluded": sample == "C",
+                "exclusion_reason": "carryover" if sample == "C" else "",
             }
-            for sample in ("A", "B")
+            for sample in ("A", "B", "C")
         ],
         annotated,
     )
@@ -60,6 +63,33 @@ def test_targeted_cli_uses_the_batch_roster_confirmed_in_workbench(
             return {row["SampleName"]: row for row in records}
 
     workspace = create_workspace(config_dir=config_dir)
+    from xic_extractor.extraction import target_extraction, targeted_inputs
+
+    resolve = targeted_inputs.read_analysis_set
+    resolutions = []
+
+    def track_resolution(*args, **kwargs):
+        result = resolve(*args, **kwargs)
+        resolutions.append(result)
+        return result
+
+    monkeypatch.setattr(targeted_inputs, "read_analysis_set", track_resolution)
+    monkeypatch.setattr("xic_workbench.samples.read_analysis_set", track_resolution)
+    acquire_raw = target_extraction.open_raw
+    acquired = []
+
+    def acquire_after_summary(path, *args, **kwargs):
+        if not acquired:
+            job = workspace.analysis.jobs.state()["job"]
+            assert job["stage"] == "Targeted 分析與結果發布"
+            assert job["sample_summary"]["unopened_context"] == ["C.raw"]
+            excluded = raw / "C.raw"
+            excluded.write_bytes(b"changed while acquiring the admitted files")
+            os.utime(excluded, (1_800_000_002,) * 2)
+        acquired.append(path.stem)
+        return acquire_raw(path, *args, **kwargs)
+
+    monkeypatch.setattr(target_extraction, "open_raw", acquire_after_summary)
     with workbench_client(workspace) as request:
         status, started, _ = request(
             "/api/analysis/start",
@@ -72,8 +102,19 @@ def test_targeted_cli_uses_the_batch_roster_confirmed_in_workbench(
         job = _terminal(workspace.analysis.jobs)["job"]
         assert job["status"] == "succeeded", job
         (workbench_path,) = job["result"]["published_paths"]
+        assert job["result"]["total_files"] == 2
+        assert job["sample_summary"] == job["result"]["sample_summary"]
+        assert job["sample_summary"]["raw_count"] == 3
+        assert job["sample_summary"]["unopened_context"] == ["C.raw"]
+        assert job["sample_summary"]["chronology_pending"] is False
+        assert "sequence_source" not in job["sample_summary"]
+    assert len(resolutions) == 1
+    assert acquired == ["A", "B"]
     workbench = results(workbench_path)
-    assert list(workbench) == ["A"]
+    assert list(workbench) == ["B", "A"]
+    assert workbench["B"]["Area"] == pytest.approx(
+        workbench["A"]["Area"] * 2.2, rel=0.01
+    )
     assert (workbench["A"]["Group"], workbench["A"]["Counted Detection"]) == (
         "Study",
         "TRUE",
@@ -82,7 +123,9 @@ def test_targeted_cli_uses_the_batch_roster_confirmed_in_workbench(
     cli = ["--base-dir", str(tmp_path)]
     assert run_extraction.main(cli) == 0
     (cli_path,) = (tmp_path / "output").glob("*.xlsx")
+    assert list(results(cli_path)) == ["B", "A"]
     assert results(cli_path) == workbench
+    assert len(resolutions) == 2
     cli_path.rename(tmp_path / "confirmed.xlsx")
 
     assert (
@@ -91,9 +134,12 @@ def test_targeted_cli_uses_the_batch_roster_confirmed_in_workbench(
     )
     (override_path,) = (tmp_path / "output").glob("*.xlsx")
     override = results(override_path)
-    assert set(override) == {"A", "B"}
+    assert list(override) == ["B", "A", "C"]
     assert override["A"]["Area"] == workbench["A"]["Area"]
-    assert override["B"]["Area"] == pytest.approx(override["A"]["Area"] * 2.2, rel=0.01)
+    assert override["B"]["Area"] == workbench["B"]["Area"]
+    assert override["C"]["Area"] == pytest.approx(override["A"]["Area"] * 7.3, rel=0.01)
+    assert len(resolutions) == 3
+    assert acquired == ["A", "B", "A", "B", "A", "B", "C"]
 
 
 def test_rejected_targeted_start_preserves_saved_draft_and_previous_job(
@@ -307,7 +353,9 @@ def test_queued_targeted_metadata_membership_is_frozen(
     import csv
 
     from tests.raw_header_fakes import install_fake_raw_headers
-    from xic_extractor.extraction import targeted_inputs
+    from xic_extractor.applications.targeted.production_workflow import (
+        snapshot_targeted_production_inputs,
+    )
     from xic_extractor.sample_metadata import SAMPLE_METADATA_COLUMNS
     from xic_workbench.config_io import read_settings
     from xic_workbench.samples import sample_annotations_path
@@ -362,10 +410,7 @@ def test_queued_targeted_metadata_membership_is_frozen(
 
     class Service:
         def execute_application(self, request):
-            inputs = targeted_inputs.resolve_targeted_inputs(
-                request.config,
-                injection_order=None,
-            )
+            inputs = snapshot_targeted_production_inputs(request).resolved_inputs
             assert request.config.injection_order_source.read_bytes() == original_order
             captured.append((request, inputs.raw_paths, inputs))
             return SimpleNamespace(
@@ -410,9 +455,8 @@ def test_queued_targeted_changed_raw_file_set_requires_resubmission(
         raw_path.write_bytes(b"original acquisition")
     submitted = []
     monkeypatch.setattr(
-        "xic_extractor.applications.targeted.application."
-        "build_canonical_targeted_application_service",
-        lambda _: (_ for _ in ()).throw(AssertionError("analysis must not start")),
+        "xic_extractor.extractor.acquire",
+        lambda *args, **kwargs: pytest.fail("acquisition must not start"),
     )
     jobs = AnalysisJobs(config_dir)
     monkeypatch.setattr(jobs._executor, "submit", lambda *args: submitted.append(args))

@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | RAW 資料夾 | 是 | 同一批要一起對齊的 Thermo `.raw` 檔 |
 | 分析方法 | 是 | 內建 dR、R、MeR 等，或匯入自訂方法檔，見下方[分析方法](#分析方法) |
-| ISTD 清單 | 否 | 和 Targeted 相同格式的[目標清單](targeted.md#目標清單)，只讀 ISTD 列，見[ISTD 清單](#istd-清單) |
+| ISTD 清單 | 否 | 只用於 CID-NL 的跨樣本對齊，格式同 Targeted 的[目標清單](targeted.md#目標清單)，見[ISTD 清單](#istd-清單) |
 | 上機資訊 | 否 | 上機時的序列表檔案（Word、Excel、CSV 或 TSV）；匯入後帶入樣本角色、組別與排除 |
 
 第一次使用要先備妥 RawFileReader，見[開始使用](README.md#第一次使用準備-rawfilereader)。
@@ -52,6 +52,7 @@ Delta Mass 方法只找候選，不做跨樣本對齊，也不產生矩陣。Pt 
 
 ISTD 清單直接用 Targeted 的[目標清單](targeted.md#目標清單)檔案：
 
+- Delta Mass（含 CID-NL dR 複合方法）不做對齊，不讀 ISTD；切回 CID-NL 會沿用原清單路徑。
 - 只讀 `role` 為 `istd` 的列，其他列略過。
 - 只用中性丟失和目前方法相符的 ISTD。例如 dR 方法不用 R 的 ISTD；不相符的列標為不適用，不是 ND。
 - 每個樣本的 ISTD 峰位置直接取自 Discovery 結果，不另外讀 RAW：m/z 與中性丟失相符、峰頂落在 `expected_rt_min` 前後 2 分鐘內的峰，有多支時取 MS2 事件最多的那支。某個樣本的 ISTD 沒有觸發 MS2、Discovery 沒有這支峰時，這個樣本就不用該 ISTD 校正 RT。
