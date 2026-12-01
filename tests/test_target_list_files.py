@@ -225,6 +225,7 @@ def test_prepared_targets_survive_source_edits(tmp_path):
 def test_new_batch_does_not_inherit_injection_order_and_explicit_order_is_frozen(
     tmp_path,
 ):
+    from tests.raw_header_fakes import write_sample_metadata
     from xic_extractor.configuration.loader import prepare_targeted_config
     from xic_extractor.configuration.paths import sample_annotations_path
 
@@ -244,19 +245,6 @@ def test_new_batch_does_not_inherit_injection_order_and_explicit_order_is_frozen
             settings_overrides={"data_dir": str(batch_two)},
         )
     assert not (tmp_path / "output").exists()
-    confirmed = sample_annotations_path(config_dir, batch_two)
-    confirmed.parent.mkdir()
-    confirmed_order = b"Sample_Name\tInjection_Order\nnew\t2\n"
-    confirmed.write_bytes(confirmed_order)
-    prepared = prepare_targeted_config(
-        config_dir,
-        target_list_path=list_path,
-        settings_overrides={"data_dir": str(batch_two)},
-    )
-    assert prepared.config.data_dir == batch_two
-    assert prepared.config.injection_order_source.read_bytes() == confirmed_order
-    prepared.cleanup()
-
     new_order = tmp_path / "new-order.csv"
     original = b"Sample_Name,Injection_Order\nnew,1\n"
     new_order.write_bytes(original)
@@ -275,6 +263,18 @@ def test_new_batch_does_not_inherit_injection_order_and_explicit_order_is_frozen
     assert frozen_order.read_bytes() == original
     prepared.cleanup()
     assert not frozen_order.exists()
+
+    confirmed = sample_annotations_path(config_dir, batch_two)
+    confirmed.parent.mkdir()
+    write_sample_metadata(confirmed, [{"sample_name": "new", "group": "Study"}])
+    prepared = prepare_targeted_config(
+        config_dir,
+        target_list_path=list_path,
+        settings_overrides={"data_dir": str(batch_two)},
+    )
+    assert prepared.config.data_dir == batch_two
+    assert prepared.config.injection_order_source.read_bytes() == confirmed.read_bytes()
+    prepared.cleanup()
 
 
 @pytest.mark.parametrize("damage", ["formula", "duplicate", "missing", "bad_pair"])
