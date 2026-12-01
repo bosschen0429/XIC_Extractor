@@ -6,6 +6,10 @@ ions that the solvent and the system emit in every injection.
 `--help` and the starter recipe (`--new`) describe the inputs, and the code and
 its tests own the tolerances, ranking and windows.
 
+Import CSVs and the exclusion report are published together to one new directory.
+An existing destination is never reused. See the [CLI guide](../development/command-line.md#dda-exclusion-list-cli)
+for the default location and rerun instructions.
+
 ## Targets Always Win
 
 A row must never stop an ion that a method is meant to fragment. The

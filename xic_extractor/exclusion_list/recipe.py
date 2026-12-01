@@ -15,6 +15,7 @@ import re
 import tomllib
 from collections.abc import Sequence
 from dataclasses import dataclass
+from os.path import lexists
 from pathlib import Path
 from typing import Any
 
@@ -68,13 +69,15 @@ def read_recipe(path: Path, output_dir: Path | None = None) -> Recipe:
     )
     if not lists:
         raise ExclusionListError("recipe: add at least one [[lists]] table")
-    output_dir = output_dir or base
-    outputs = {(output_dir / spec.csv_name).resolve() for spec in lists}
+    output_dir = (
+        output_dir if output_dir is not None else base / f"{path.stem}_exclusion"
+    )
+    require_fresh_output_dir(output_dir)
+    resolved_output_dir = output_dir.resolve()
+    outputs = {resolved_output_dir / spec.csv_name for spec in lists}
     if len(outputs) != len(lists):
         raise ExclusionListError("recipe: every [[lists]] output path must be unique")
-    outputs.add((output_dir / REPORT_NAME).resolve())
-    _check_input_path(path, outputs)
-    _check_input_path(blank, outputs)
+    outputs.add(resolved_output_dir / REPORT_NAME)
     targets = tuple(
         target
         for pattern in _required(document, "targets", list, "recipe")
@@ -84,7 +87,7 @@ def read_recipe(path: Path, output_dir: Path | None = None) -> Recipe:
     named = tuple(
         entry
         for source in document.get("named_exclusions", [])
-        for entry in _read_named_source(base, source, outputs)
+        for entry in _read_named_source(base, source)
     )
     return Recipe(
         blank, output_dir, targets, named, _settings(document.get("method", {})), lists
@@ -156,16 +159,13 @@ def read_named_exclusions(
     return tuple(entries)
 
 
-def _read_named_source(
-    base: Path, source: Any, outputs: set[Path]
-) -> tuple[NamedExclusion, ...]:
+def _read_named_source(base: Path, source: Any) -> tuple[NamedExclusion, ...]:
     if not isinstance(source, dict):
         raise ExclusionListError(
             'named_exclusions: write each entry as { file = "...", sheet = "..." }'
         )
     _only_keys(source, {"file", "sheet"}, "named_exclusions")
     path = base / _required(source, "file", str, "named_exclusions")
-    _check_input_path(path, outputs)
     if not path.is_file():
         raise ExclusionListError(f"named exclusion file not found: {path}")
     return read_named_exclusions(path, source.get("sheet"))
@@ -230,10 +230,10 @@ def _positive(value: Any, field: str) -> float:
     )
 
 
-def _check_input_path(path: Path, outputs: set[Path]) -> None:
-    if path.resolve() in outputs:
+def require_fresh_output_dir(path: Path) -> None:
+    if lexists(path):
         raise ExclusionListError(
-            f"output would overwrite input {path}; use --output-dir"
+            f"output directory already exists: {path}; choose a new --output-dir"
         )
 
 
@@ -246,8 +246,6 @@ def _matching_files(base: Path, pattern: Any, outputs: set[Path]) -> list[Path]:
             f"targets '{pattern}' matches an output; use --output-dir"
         )
     files = sorted(Path(p) for p in glob.glob(str(base / pattern)))
-    for file in files:
-        _check_input_path(file, outputs)
     if not files:
         raise ExclusionListError(f"targets: nothing matches '{pattern}'")
     return files

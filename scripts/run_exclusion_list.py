@@ -5,9 +5,9 @@ Start a recipe with --new, edit it to match your methods, then run it:
   xic-exclusion-list --new recipe.toml
   xic-exclusion-list recipe.toml
 
-Each [[lists]] table becomes <name>.csv for the Method Editor import, written
-next to the recipe with exclusion_report.txt. No row can stop a target in the
-recipe's target files from triggering MS2.
+Each [[lists]] table becomes <name>.csv for the Method Editor import. All lists
+and exclusion_report.txt are published together in a new directory. No row can
+stop a target in the recipe's target files from triggering MS2.
 """
 
 from __future__ import annotations
@@ -40,7 +40,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--output-dir",
         type=Path,
-        help="where to write the lists (default: the recipe's folder)",
+        help="new destination directory (default: <recipe stem>_exclusion beside "
+        "the recipe); choose a different path to rerun",
     )
     parser.add_argument(
         "--dll-dir",

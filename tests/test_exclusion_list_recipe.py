@@ -47,18 +47,20 @@ def test_target_csv_with_bom_and_rt_columns(tmp_path):
     assert (whole_run.name, whole_run.start, whole_run.stop) == ("SDO", 0.0, math.inf)
 
 
-def test_misspelled_recipe_key_is_reported(tmp_path):
+@pytest.mark.parametrize("problem", ["exclusion_ppm", "output path must be unique"])
+def test_recipe_rejects_invalid_list_specs(tmp_path, problem):
     (tmp_path / "blank.raw").write_bytes(b"")
     (tmp_path / "t.csv").write_text("m/z\n300\n", encoding="utf-8")
     recipe = tmp_path / "recipe.toml"
+    spec = '[[lists]]\nname = "EX"\nscan_range = [145, 800]\nrt = true\n'
     recipe.write_text(
         'blank = "blank.raw"\ntargets = ["t.csv"]\n'
-        '[[lists]]\nname = "EX"\nscan_range = [145, 800]\nrt = true\n'
-        "exclusion_ppm = 10\n",
+        + spec
+        + ("exclusion_ppm = 10\n" if problem == "exclusion_ppm" else spec),
         encoding="utf-8",
     )
 
-    with pytest.raises(ExclusionListError, match="exclusion_ppm"):
+    with pytest.raises(ExclusionListError, match=problem):
         read_recipe(recipe)
 
 

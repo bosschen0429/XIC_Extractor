@@ -3,14 +3,18 @@
 from __future__ import annotations
 
 import csv
-import io
 import statistics
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from time import sleep
 
-from xic_extractor.configuration.atomic_write import atomic_write_text
 from xic_extractor.exclusion_list import ExclusionListError
 from xic_extractor.exclusion_list.build import BuildResult
-from xic_extractor.exclusion_list.recipe import REPORT_NAME, Recipe
+from xic_extractor.exclusion_list.recipe import (
+    REPORT_NAME,
+    Recipe,
+    require_fresh_output_dir,
+)
 from xic_extractor.exclusion_list.selection import (
     MZ_DIGITS,
     RT_DIGITS,
@@ -23,10 +27,43 @@ RT_COLUMNS = ["t start (min)", "t stop (min)"]
 
 
 def write_exclusion_lists(result: BuildResult, recipe: Recipe) -> Path:
-    """Write one import CSV per list and the report; return the report path."""
-    for exclusion in result.lists:
-        rt = exclusion.spec.rt
-        output = io.StringIO()
+    """Publish a complete set in a new directory; return the report path."""
+    destination = recipe.output_dir
+    try:
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(dir=destination.parent, prefix=".exclusion-") as temp:
+            staged = Path(temp)
+            for exclusion in result.lists:
+                _write_csv(staged / exclusion.spec.csv_name, exclusion)
+            (staged / REPORT_NAME).write_text(
+                render_report(result, recipe), encoding="utf-8", newline=""
+            )
+            _publish_staged_directory(staged, destination)
+    except OSError as exc:
+        raise ExclusionListError(
+            f"cannot publish exclusion lists to {destination}: {exc}; "
+            "check access or choose a new --output-dir"
+        ) from exc
+    return destination / REPORT_NAME
+
+
+def _publish_staged_directory(staged: Path, destination: Path) -> None:
+    """Allow brief Windows directory locks to clear before publishing."""
+    for attempt in range(4):
+        require_fresh_output_dir(destination)
+        try:
+            staged.rename(destination)
+        except PermissionError as exc:
+            if getattr(exc, "winerror", None) != 5 or attempt == 3:
+                raise
+            sleep(0.05 * (attempt + 1))
+        else:
+            return
+
+
+def _write_csv(path: Path, exclusion: ExclusionList) -> None:
+    rt = exclusion.spec.rt
+    with path.open("x", encoding="utf-8", newline="") as output:
         writer = csv.writer(output)
         writer.writerow(["Compound", "m/z", *(RT_COLUMNS if rt else [])])
         writer.writerows(
@@ -41,10 +78,6 @@ def write_exclusion_lists(result: BuildResult, recipe: Recipe) -> Path:
             ]
             for r in exclusion.rows
         )
-        _publish(recipe.output_dir / exclusion.spec.csv_name, output.getvalue())
-    report = recipe.output_dir / REPORT_NAME
-    _publish(report, render_report(result, recipe))
-    return report
 
 
 def render_report(result: BuildResult, recipe: Recipe) -> str:
@@ -113,12 +146,3 @@ def _target_text(target: Target) -> str:
         else f", {target.start:g}-{target.stop:g} min"
     )
     return f"{name}{target.mz:g} ({target.source}{span})"
-
-
-def _publish(path: Path, text: str) -> None:
-    try:
-        atomic_write_text(path, text)
-    except PermissionError:
-        raise ExclusionListError(
-            f"cannot overwrite {path.name}; close it (e.g. in Excel) and run again"
-        ) from None
