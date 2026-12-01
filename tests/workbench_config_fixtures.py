@@ -24,9 +24,6 @@ class IdleJobs:
     def acknowledge_completion(self, job_id):
         raise AssertionError("Configuration-only test acknowledged analysis")
 
-    def remember_samples(self, raw_dir, rows, overview):
-        pass
-
     def close(self):
         pass
 

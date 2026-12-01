@@ -212,7 +212,6 @@ def test_partial_sequence_import_only_replaces_roles_for_matched_raws(
         "S2": "qc",
         "S3": "sample",
     }
-    assert result["summary"]["role_counts"] == {"sample": 1, "qc": 1, "blank": 1}
     assert by_stem["S2"] == asdict(
         SampleMetadata(
             "S2",

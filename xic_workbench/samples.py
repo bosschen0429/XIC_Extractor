@@ -384,11 +384,6 @@ def _sample_summary(
     )
     summary["chronology_pending"] = analysis_set is None
 
-    summary["role_counts"] = {
-        role: sum(row.sample_role == role for row in rows)
-        for role in SAMPLE_ROLES
-        if any(row.sample_role == role for row in rows)
-    }
     return summary
 
 

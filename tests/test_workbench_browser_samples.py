@@ -22,7 +22,6 @@ from tests.workbench_browser_fixtures import (
     HANDSHAKE_TIMEOUT_S,
     _open_results,
     _placeholder_batch,
-    _set_reader_path,
     _start,
     _view,
     _wait_for_analysis_status,
@@ -117,7 +116,7 @@ def test_sequence_warnings_are_visible_in_sample_loading(
     expect(page.locator("#samples-conflicts")).to_be_hidden()
 
 
-@pytest.mark.parametrize("outcome", ["success", "failure", "cancel"])
+@pytest.mark.parametrize("outcome", ["success", "reload", "failure", "cancel"])
 def test_word_import_preview_finishes_or_stops_without_losing_confirmed_samples(
     workbench, config_dir, tmp_path, monkeypatch, outcome
 ):
@@ -154,7 +153,7 @@ def test_word_import_preview_finishes_or_stops_without_losing_confirmed_samples(
                     group="Confirmed",
                 )
             ),
-            asdict(SampleMetadata("QC_Pool_1", "QC_Pool_1", sample_role="qc")),
+            asdict(SampleMetadata("QC_Pool_1", "QC_Pool_1", sample_role="blank")),
         ],
     )
     saved_path = sample_annotations_path(config_dir, raw_dir)
@@ -178,13 +177,16 @@ def test_word_import_preview_finishes_or_stops_without_losing_confirmed_samples(
     try:
         assert entered.wait(BACKGROUND_JOB_TIMEOUT_MS / 1000)
         expect(page.locator("#analysis-stop")).to_be_enabled()
+        if outcome == "reload":
+            page.reload()
+            expect(page.locator("#t-role-summary")).to_have_text("Sample 1 · Blank 1")
         if outcome == "cancel":
             page.locator("#analysis-stop").click()
             with page.expect_response("**/api/analysis/cancel"):
                 page.get_by_role("button", name="停止工作", exact=True).last.click()
     finally:
         release.set()
-    if outcome == "success":
+    if outcome in {"success", "reload"}:
         expect(page.locator("#analysis-job-title")).to_contain_text("已完成")
         expect(page.locator("#t-role-summary")).to_have_text("Sample 1 · QC 1")
         assert load_sample_metadata(saved_path)[0].group == "Confirmed"
@@ -194,8 +196,9 @@ def test_word_import_preview_finishes_or_stops_without_losing_confirmed_samples(
         )
         assert saved_path.read_bytes() == original
     expect(page.locator("#t-sequence-browse")).to_be_enabled()
-    expect(page.locator("#t-sequence-name")).to_have_text("sequence.docx")
-    expect(page.locator("#t-injection_order_source")).to_have_value(str(sequence))
+    if outcome != "reload":
+        expect(page.locator("#t-sequence-name")).to_have_text("sequence.docx")
+        expect(page.locator("#t-injection_order_source")).to_have_value(str(sequence))
 
 
 def test_stopping_a_listing_drops_the_input_changed_while_it_ran(
@@ -381,83 +384,54 @@ def test_analysis_pages_share_path_rows_and_targeted_output_is_kept(
     )
 
 
-@pytest.mark.parametrize(
-    "changed_input", [None, "raw_dir", "sequence_source", "dll_dir", "saved_role"]
-)
-def test_sample_restore_is_bound_to_current_inputs(
-    workbench, fake_runs, tmp_path, monkeypatch, changed_input
+def test_reload_lists_current_samples_not_the_previous_job(
+    workbench, tmp_path, monkeypatch
 ):
     page = workbench
-    old = tmp_path / "batch_a"
-    old.mkdir()
-    row = asdict(SampleMetadata("S1", "S1", sample_role="blank", injection_order=1))
-    original = (str(old), str(tmp_path / "dll"), None)
+    raw = tmp_path / "raw"
+    _placeholder_batch(raw, ("A", "B"))
+    opened = []
 
-    def load_samples(raw_dir, *, dll_dir=None, sequence_source=None, **kwargs):
-        first = (str(raw_dir), str(dll_dir), sequence_source) == original
-        return {
-            "samples": [row if first else {**row, "sample_name": "re-read"}],
-            "summary": {
-                "raw_count": 1,
-                "matched_count": 0,
-                "conflicts": [],
-                "unreadable_raw": ["old_blank.raw"] if first else [],
-            },
-        }
-
-    monkeypatch.setattr("xic_workbench.samples.load_samples", load_samples)
-    _view(page, "untargeted")
-    page.locator("#u-raw_dir").fill(str(old))
-    page.locator("#u-raw_dir").press("Tab")
-    expect(page.locator("#role-summary")).to_have_text(
-        "分析：無；不分析：Blank 1", timeout=BACKGROUND_JOB_TIMEOUT_MS
-    )
-    _wait_for_analysis_status(page, "已完成")
-    with page.expect_response(lambda r: r.url.endswith("/api/untargeted/save")):
-        page.locator("#untargeted-save").click()
-    _view(page, "targeted")
-    fake_runs.release.set()
-    _start(page, "targeted")
-    _wait_for_analysis_status(page, "已完成")
-    _view(page, "untargeted")
-    if changed_input == "saved_role":
-        page.locator("#samples-edit").click()
-        _sample_row(page, "S1").click()
-        with page.expect_response(lambda r: r.url.endswith("/api/samples/save")):
-            _sample_action(page, "Sample").click()
-        page.keyboard.press("Escape")
-        with page.expect_response(lambda r: r.url.endswith("/api/untargeted/save")):
-            page.locator("#untargeted-save").click()
-    elif changed_input:
-        if changed_input == "dll_dir":
-            _set_reader_path(page, str(tmp_path / "new_source"))
-        elif changed_input == "sequence_source":
-            _choose_sequence(
-                page,
-                "#sequence-source",
-                str(tmp_path / "new_source"),
-                list_samples=False,
-            )
-        else:
-            page.locator(f"#u-{changed_input}").fill(str(tmp_path / "new_source"))
-            page.locator(f"#u-{changed_input}").press("Tab")
-        with page.expect_response(lambda r: r.url.endswith("/api/untargeted/save")):
-            page.locator("#untargeted-save").click()
-    page.reload()
-    expect(page.locator("body")).not_to_have_class("booting")
-    with page.expect_request(lambda r: r.url.endswith("/api/untargeted/save")) as sent:
-        page.locator("#untargeted-save").click()
-    payload = sent.value.post_data_json
-    if changed_input and changed_input != "saved_role":
-        assert payload["samples"] != [row]
-        expect(page.locator("#samples-conflicts")).to_be_hidden()
-        assert "custom_roles" not in payload
-    else:
-        expected = (
-            {**row, "sample_role": "sample"} if changed_input == "saved_role" else row
+    def vendor_header(path):
+        opened.append(path.stem)
+        return SimpleNamespace(
+            sample_name=f"Acquired {path.stem}",
+            sample_type="Unknown",
+            comment="",
+            instrument_method="",
         )
-        assert payload["samples"] == [expected]
-        expect(page.locator("#samples-conflicts")).to_contain_text("old_blank.raw")
+
+    install_raw_sample_headers(
+        monkeypatch, vendor_header, lambda p: {"B": 1, "A": 2, "C": 3}[p.stem]
+    )
+    _relist_samples(page)
+    _wait_for_analysis_status(page, "已完成")
+    expect(page.locator("#t-role-summary")).to_have_text("Sample 2")
+    page.locator("#t-samples-edit").click()
+    _sample_row(page, "B").click()
+    with page.expect_response("**/api/samples/save"):
+        _sample_action(page, "QC").click()
+    page.get_by_role("button", name="完成", exact=True).click()
+    (raw / "C.raw").touch()
+
+    page.reload()
+    expect(page.locator("#t-role-summary")).to_have_text("Sample 2 · QC 1")
+    page.locator("#t-samples-edit").click()
+    exported = tmp_path / "reopened.tsv"
+    page.locator("#sample-export").click()
+    page.locator("#path-dialog-value").fill(str(exported))
+    with page.expect_response("**/api/samples/export") as reply:
+        page.locator("#path-dialog button[value=ok]").click()
+    assert reply.value.ok
+    assert {
+        row.raw_stem: (row.sample_name, row.injection_order, row.sample_role)
+        for row in load_sample_metadata(exported)
+    } == {
+        "B": ("Acquired B", 1, "qc"),
+        "A": ("Acquired A", 2, "sample"),
+        "C": ("Acquired C", 3, "sample"),
+    }
+    assert sorted(opened) == ["A", "B", "C"]
 
 
 def test_raw_folder_typed_for_targeted_opens_untargeted_on_it(

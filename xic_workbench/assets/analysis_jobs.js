@@ -167,22 +167,20 @@ export function renderJob() {
   }
 }
 
-function completeJob(snapshot, job) {
+async function completeJob(snapshot, job, resumed) {
   const card = $("analysis-job");
-  const samplesApplied =
-    job.kind === "samples" &&
-    sampleMetadata.completeJob(job, snapshot.results.samples);
-  if (job.kind === "samples") resumeSampleListing(job.status === "cancelled");
+  if (job.kind === "samples") {
+    const applied = sampleMetadata.completeJob(job, resumed);
+    resumeSampleListing(job.status === "cancelled");
+    if ((await applied) && pageOf(job) === "untargeted") dirty("untargeted");
+  }
   if (job.status === "succeeded") {
-    if (job.kind === "samples") {
-      const page = snapshot.results.samples.page || "untargeted";
-      if (samplesApplied && page === "untargeted") dirty("untargeted");
-    } else if (job.kind === "curation") {
+    if (job.kind === "curation") {
       renderResults();
       curationPublished(snapshot.results.curation);
       if (!curationResultShown())
         done(`整理矩陣完成：${snapshot.results.curation.output_dir}`);
-    } else {
+    } else if (job.kind !== "samples") {
       done(`${jobNames[job.kind]}完成。`);
     }
   } else if (card.hidden)
@@ -204,13 +202,13 @@ function confirmCancel(job) {
 }
 
 export function bindJobs(initial) {
+  const openingJobId = initial.job?.job_id;
   adoptAnalysis(createAnalysisSession(initial, {
     request: api,
     prepareStart,
     acceptedStart,
     confirmCancel,
   }));
-  sampleMetadata.restore(analysis.snapshot);
   $("analysis-stop").onclick = () => act(() => analysis.cancel());
   document.addEventListener("xic:page-layout", renderJob);
   $("result-curation").addEventListener("toggle", renderJob);
@@ -225,6 +223,7 @@ export function bindJobs(initial) {
       document.body.classList.toggle("offline", offline);
       $("offline-banner").hidden = !offline;
       renderJob();
-      if (completed) completeJob(snapshot, completed);
+      if (completed)
+        act(() => completeJob(snapshot, completed, completed.job_id === openingJobId));
     });
 }

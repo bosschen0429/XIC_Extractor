@@ -797,6 +797,38 @@ def test_sample_save_accepts_field_edits_but_rejects_stale_roster_replacement(tm
         } == {"S1": ("sample", "Study"), "S2": ("blank", "Control")}
 
 
+def test_sample_edits_change_the_folder_not_the_finished_listing(tmp_path):
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    for stem in ("A", "B"):
+        (raw / f"{stem}.raw").touch()
+    paths = {"raw_dir": str(raw)}
+    workspace = create_workspace(config_dir=tmp_path / "config")
+    with workbench_client(workspace) as request:
+        code, _, _ = request(
+            "/api/analysis/start", {"kind": "samples", "values": paths}
+        )
+        assert code == 202
+        _terminal(workspace.analysis.jobs)
+        _, listed, _ = request("/api/analysis")
+        original = listed["job"]["result"]
+        assert [r["sample_role"] for r in original["samples"]] == ["sample", "sample"]
+
+        code, _, _ = request(
+            "/api/samples/save",
+            paths | {"stems": ["B"], "changes": {"sample_role": "qc"}},
+        )
+        assert code == 200
+        _, current, _ = request("/api/samples/preview", paths)
+        assert {r["raw_stem"]: r["sample_role"] for r in current["samples"]} == {
+            "A": "sample",
+            "B": "qc",
+        }
+        _, state, _ = request("/api/analysis")
+        assert state["job"]["result"] == original
+        assert "samples" not in state["results"]
+
+
 def test_untargeted_run_reads_confirmed_metadata_over_stale_page_rows(
     tmp_path, monkeypatch
 ):

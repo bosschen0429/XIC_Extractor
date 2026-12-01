@@ -66,10 +66,6 @@ class AnalysisJobControl(Protocol):
 
     def cancel(self, job_id: str) -> dict[str, Any]: ...
 
-    def remember_samples(
-        self, raw_dir: str, rows: list[dict[str, Any]], overview: dict[str, Any]
-    ) -> None: ...
-
     def close(self) -> None: ...
 
 
@@ -490,7 +486,7 @@ class AnalysisWorkspace:
         raw_dir = values.get("raw_dir")
         if not isinstance(raw_dir, str) or not raw_dir.strip():
             raise ValueError("請選擇 RAW 資料夾。")
-        saved = edit_batch_samples(
+        return edit_batch_samples(
             self.config_dir,
             Path(raw_dir),
             values.get("stems"),
@@ -500,8 +496,6 @@ class AnalysisWorkspace:
             if values.get("sequence_source")
             else None,
         )
-        self.jobs.remember_samples(raw_dir, saved["samples"], saved["overview"])
-        return saved
 
     def _samples_export(self, values: dict[str, Any]) -> dict[str, Any]:
         from xic_workbench.samples import export_samples

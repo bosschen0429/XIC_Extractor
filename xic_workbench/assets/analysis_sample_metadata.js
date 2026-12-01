@@ -188,23 +188,17 @@ export function createSampleMetadata({ request, inputs, jobBusy = () => false })
         jobRead = { id: job.job_id, read };
       };
     },
-    completeJob(job, result) {
+    async completeJob(job, resumed = false) {
       const read = jobRead?.id === job.job_id ? jobRead.read : null;
       jobRead = null;
-      return Boolean(read && job.status === "succeeded" && adopt(read, result));
-    },
-    restore(initial) {
-      if (initial.job?.kind === "samples") {
-        const page = initial.job.page || "untargeted";
-        jobRead = {
-          id: initial.job.job_id,
-          read: captureRead(page),
-        };
+      if (job.status !== "succeeded") return false;
+      if (read) return adopt(read, job.result);
+      const { page, input_paths } = job.result;
+      if (resumed && inputs(page).raw_dir === input_paths.raw_dir) {
+        if (inputs(page).dll_dir) await this.readHeaders(page);
+        else await this.preview(page);
       }
-      const result = initial.results.samples;
-      if (!result?.input_paths) return false;
-      const page = result.page || "untargeted";
-      return adopt(captureRead(page, result.input_paths), result);
+      return false;
     },
     async edit(page, stems, changes) {
       requireWritable();
