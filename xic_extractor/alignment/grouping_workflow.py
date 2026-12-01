@@ -217,8 +217,8 @@ def finalize_cid_nl_bands(
     on its own, was not one compound: every row that stands without any join and
     lies inside the rejected one is given back as it stood, and what is left of
     the rejected row stays rejected. A row no band of which passes stays
-    rejected whole. Rows are compared by sample and apex, since a band
-    consolidated into one envelope has new owners.
+    rejected whole. Rows of one ion are compared by sample and apex, since a
+    band consolidated into one envelope has new owners.
     """
 
     def grouped(join_segments: bool) -> tuple[CrossSamplePeakGroupHypothesis, ...]:
@@ -252,7 +252,16 @@ def finalize_cid_nl_bands(
     for group in joined:
         row = peaks(group)
         inside = (
-            [part for held, part in apart if held <= row]
+            [
+                part
+                for held, part in apart
+                if held <= row
+                and within_ppm(
+                    part.group_center_mz,
+                    group.group_center_mz,
+                    config.precursor_mz_tolerance_ppm,
+                )
+            ]
             if group.disposition == "rejected"
             else []
         )

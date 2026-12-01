@@ -377,7 +377,7 @@ def join_bands_across_gaps(
     compatible: dict[int, dict[int, tuple[float, bool]]] = defaultdict(dict)
     for x, a in enumerate(supported):
         for b in supported[x + 1 :]:
-            if not samples[a].isdisjoint(samples[b]) or not within_ppm(
+            if not within_ppm(
                 max(masses[a][1], masses[b][1]),
                 min(masses[a][0], masses[b][0]),
                 precursor_ppm,
@@ -386,7 +386,10 @@ def join_bands_across_gaps(
             difference = abs(level[a] - level[b])
             if _within_link_step(difference, MAX_SEGMENT_LEVEL_DIFFERENCE_MIN):
                 compatible[a][b] = compatible[b][a] = (difference, True)
-            elif (referenced := reference_difference(a, b)) is not None:
+            elif (
+                samples[a].isdisjoint(samples[b])
+                and (referenced := reference_difference(a, b)) is not None
+            ):
                 compatible[a][b] = compatible[b][a] = (referenced, False)
 
     def unambiguous(i: int) -> bool:

@@ -560,3 +560,19 @@ def test_a_band_that_does_not_move_with_the_segments_is_no_reference():
     rows = _rows(level + early + late)
     assert _members(early, late) not in rows
     assert _members(level) in rows
+
+
+def test_a_segment_level_with_one_it_shares_injections_with_joins_nothing():
+    """Two bands 0.08 min apart in the same injections are two compounds.
+
+    A later segment at the first band's level could be either of them as far as
+    the level can tell, so the first band joins nothing.
+    """
+    first = _segment("first", range(0, 20, 2), 20.0)
+    second = _segment("second", range(0, 20, 2), 20.08)
+    late = _segment("late", (30, 31, 32), 19.96)
+    assert _rows(first + second + late) == {
+        _members(first),
+        _members(second),
+        _members(late),
+    }
