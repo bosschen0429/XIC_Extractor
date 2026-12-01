@@ -198,6 +198,51 @@ def test_analysis_failure_and_cancel_retain_previous_published_results(
             proceed.set()
 
 
+def test_untargeted_matrix_publication_failure_does_not_report_completion(
+    tmp_path, monkeypatch
+):
+    from tests.untargeted_full_flow_fixtures import install_full_flow_raws
+    from xic_extractor.applications.untargeted import publication
+
+    raw_dir = tmp_path / "raw"
+    output = tmp_path / "results"
+    install_full_flow_raws(monkeypatch, raw_dir)
+
+    def unavailable_destination(*_args, **_kwargs):
+        raise OSError("synthetic Matrix publication failure")
+
+    monkeypatch.setattr(
+        publication,
+        "write_completed_untargeted_outputs_atomic",
+        unavailable_destination,
+    )
+    workspace = create_workspace(config_dir=tmp_path / "config")
+    with workbench_client(workspace) as request:
+        status, accepted, _ = request(
+            "/api/analysis/start",
+            {
+                "kind": "untargeted",
+                "values": {
+                    "preset": "dna_dr",
+                    "raw_dir": str(raw_dir),
+                    "dll_dir": str(raw_dir),
+                    "output_dir": str(output),
+                },
+            },
+        )
+        assert status == 202, accepted
+        _terminal(workspace.analysis.jobs)
+        _, state, _ = request("/api/analysis")
+        assert state["job"]["status"] == "failed"
+        assert state["job"]["error"] == "synthetic Matrix publication failure"
+        assert "untargeted" not in state["results"]
+        assert any(
+            item["artifact"]["name"] == "discovery.sqlite"
+            for item in state["job"]["available_outputs"]
+        )
+        assert not list(output.rglob("alignment_matrix.tsv"))
+
+
 def test_saved_workbench_method_is_the_next_cli_run(isolated_config_dir, monkeypatch):
     from contextlib import closing
 

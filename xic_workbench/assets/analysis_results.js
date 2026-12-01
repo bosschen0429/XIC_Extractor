@@ -134,11 +134,16 @@ export function renderResults() {
     if (result.delta_mass) {
       metric(metrics, result.delta_mass.candidate_count, "Delta Mass 候選");
       metric(metrics, result.sample_count, "RAW 檔案");
-    } else {
-      metric(metrics, result.overview?.matrix_count, "矩陣 feature");
-      metric(metrics, result.overview?.complete_count, "全部樣本都有值");
+    } else if (result.overview) {
+      metric(metrics, result.overview.matrix_count, "矩陣 feature");
+      metric(metrics, result.overview.complete_count, "全部樣本都有值");
     }
-    container.append(metrics);
+    if (metrics.childElementCount) container.append(metrics);
+    if (result.overview_warning) {
+      const warning = el("p", undefined, "result-warning");
+      warning.append(ui.icon("alert"), result.overview_warning);
+      container.append(warning);
+    }
     if (result.delta_mass)
       container.append(
         el(
@@ -152,7 +157,7 @@ export function renderResults() {
     if (evidence) {
       actions.append(
         button(
-          "檢閱結果",
+          result.overview_warning ? "重試檢閱" : "檢閱結果",
           () => openReview(evidence, result.review_paths),
           "primary",
           "review",
