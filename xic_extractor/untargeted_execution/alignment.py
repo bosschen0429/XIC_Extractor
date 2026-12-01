@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from xic_extractor.acquisition.raw_paths import existing_raw_paths
-from xic_extractor.analysis_set import injection_sequence_for_entries
+from xic_extractor.analysis_set import AnalysisSet, injection_sequence_for_entries
 from xic_extractor.configuration.execution_profile import ExecutionProfile
 from xic_extractor.configuration.signal_processing_profile import (
     SignalProcessingProfile,
@@ -34,7 +34,7 @@ def prepare_untargeted_alignment_inputs(
     dll_dir: Path,
     output_dir: Path,
     settings: DiscoverySettings,
-    sample_metadata: tuple[SampleMetadata, ...] | None = None,
+    sample_metadata: AnalysisSet | tuple[SampleMetadata, ...] | None = None,
     timing_recorder: TimingRecorder | None = None,
     signal_processing_profile: SignalProcessingProfile,
     execution: ExecutionProfile,
@@ -57,7 +57,7 @@ def prepare_untargeted_alignment_inputs(
         raw_paths[sample_stem] for sample_stem in discovery_batch.sample_order
     )
     injections = None
-    if sample_metadata is not None:
+    if sample_metadata is not None and not isinstance(sample_metadata, AnalysisSet):
         by_stem = {row.raw_stem: row for row in sample_metadata}
         missing_stems = [
             stem for stem in discovery_batch.sample_order if stem not in by_stem
@@ -70,12 +70,17 @@ def prepare_untargeted_alignment_inputs(
             by_stem[stem] for stem in discovery_batch.sample_order
         )
     else:
-        from xic_extractor.raw_sequence import read_analysis_set
+        if sample_metadata is None:
+            from xic_extractor.raw_sequence import read_analysis_set
 
-        analysis_set = read_analysis_set(raw_dir, dll_dir, analysis="untargeted")
+            sample_entries = read_analysis_set(
+                raw_dir, dll_dir, analysis="untargeted"
+            ).entries
+        else:
+            sample_entries = sample_metadata.analyzed
         by_path = {
             path.resolve(): entry
-            for entry in analysis_set.entries
+            for entry in sample_entries
             for path in entry.copy_paths
         }
         missing_paths = [
