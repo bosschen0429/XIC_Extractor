@@ -106,7 +106,7 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         "--injection-order-source",
         type=Path,
         default=None,
-        help="Explicit injection-order CSV/XLSX for this RAW batch.",
+        help="Use this batch's sequence instead of its confirmed sample annotations.",
     )
     return parser.parse_args(argv)
 

@@ -23,6 +23,10 @@ lookup and matching rules; this page keeps the boundaries, reasons and limits.
   a timestamp.
 - **Persisted metadata binds exactly**; its group and exclusion never migrate
   to a similar RAW name.
+- **Targeted uses one confirmed roster per RAW folder.** Workbench and the CLI
+  read it before the saved sequence; the CLI can explicitly supply another
+  sequence for this run. A CLI RAW folder override never inherits the old
+  batch's sequence.
 
 ### Alignment input
 

@@ -1,14 +1,99 @@
+from contextlib import closing
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from openpyxl import load_workbook
 
+from scripts import run_extraction
 from tests.targeted_cli_fixtures import TARGET, synthetic_batch
 from tests.workbench_analysis_fixtures import _terminal
 from tests.workbench_http import workbench_client
 from xic_workbench.application import create_workspace
 from xic_workbench.config_io import write_work
 from xic_workbench.jobs import AnalysisJobs
+from xic_workbench.samples import export_samples, read_batch_samples
+
+
+def test_targeted_cli_uses_the_batch_roster_confirmed_in_workbench(
+    tmp_path, monkeypatch
+):
+    raw = synthetic_batch(tmp_path, monkeypatch, {"A": 1000, "B": 2200})
+    submitted_order = tmp_path / "both.csv"
+    submitted_order.write_text(
+        "File Name,Sample Type\nA,Sample\nB,Sample\n", encoding="utf-8"
+    )
+    config_dir = tmp_path / "config"
+    dll_dir = tmp_path / "dll"
+    settings = {
+        "data_dir": str(raw),
+        "dll_dir": str(dll_dir),
+        "injection_order_source": str(submitted_order),
+    }
+    annotated = tmp_path / "annotated.tsv"
+    export_samples(
+        [
+            {
+                "sample_name": sample,
+                "raw_stem": sample,
+                "sample_role": "sample",
+                "group": "Study",
+                "excluded": sample == "B",
+                "exclusion_reason": "carryover" if sample == "B" else "",
+            }
+            for sample in ("A", "B")
+        ],
+        annotated,
+    )
+    read_batch_samples(
+        config_dir,
+        raw,
+        dll_dir=dll_dir,
+        sequence_source=annotated,
+        import_sequence=True,
+    )
+
+    def results(path):
+        with closing(load_workbook(path, read_only=True, data_only=True)) as workbook:
+            header, *rows = workbook["XIC Results"].values
+            records = [dict(zip(header, cells, strict=True)) for cells in rows]
+            return {row["SampleName"]: row for row in records}
+
+    workspace = create_workspace(config_dir=config_dir)
+    with workbench_client(workspace) as request:
+        status, started, _ = request(
+            "/api/analysis/start",
+            {
+                "kind": "targeted",
+                "values": {"settings": settings, "targets": [TARGET]},
+            },
+        )
+        assert status == 202, started
+        job = _terminal(workspace.analysis.jobs)["job"]
+        assert job["status"] == "succeeded", job
+        (workbench_path,) = job["result"]["published_paths"]
+    workbench = results(workbench_path)
+    assert list(workbench) == ["A"]
+    assert (workbench["A"]["Group"], workbench["A"]["Counted Detection"]) == (
+        "Study",
+        "TRUE",
+    )
+
+    cli = ["--base-dir", str(tmp_path)]
+    assert run_extraction.main(cli) == 0
+    (cli_path,) = (tmp_path / "output").glob("*.xlsx")
+    assert results(cli_path) == workbench
+    cli_path.rename(tmp_path / "confirmed.xlsx")
+
+    assert (
+        run_extraction.main([*cli, "--injection-order-source", str(submitted_order)])
+        == 0
+    )
+    (override_path,) = (tmp_path / "output").glob("*.xlsx")
+    override = results(override_path)
+    assert set(override) == {"A", "B"}
+    assert override["A"]["Area"] == workbench["A"]["Area"]
+    assert override["B"]["Area"] == pytest.approx(override["A"]["Area"] * 2.2, rel=0.01)
 
 
 def test_rejected_targeted_start_preserves_saved_draft_and_previous_job(

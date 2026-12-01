@@ -1,10 +1,22 @@
 """Configuration locations: writable runtime state and read-only package data."""
 
+import hashlib
 import os
+import re
 import sys
 from pathlib import Path
 
 _PACKAGE_PARENT = Path(__file__).resolve().parents[2]
+
+
+def sample_annotations_path(config_dir: Path, raw_dir: Path) -> Path:
+    """One confirmed sample-metadata file per RAW folder."""
+    resolved = Path(raw_dir).resolve()
+    digest = hashlib.sha256(os.path.normcase(str(resolved)).encode("utf-8"))
+    name = re.sub(r"[^\w.-]+", "_", resolved.name).strip("._") or "raw"
+    return (
+        Path(config_dir) / "sample_metadata" / f"{name}-{digest.hexdigest()[:12]}.tsv"
+    )
 
 
 def runtime_root() -> Path:
