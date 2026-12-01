@@ -39,7 +39,6 @@ from xic_extractor.configuration.signal_processing_profile import (
     SignalProcessingProfile,
 )
 from xic_extractor.discovery.ion_grouping import build_discovery_ions
-from xic_extractor.discovery.models import DiscoveryEvent
 from xic_extractor.discovery.ms1_capture import (
     capture_ms1_peaks,
 )
@@ -1402,89 +1401,26 @@ def test_isotope_counts_within_its_unresolved_fine_structure(
     assert candidate.status == expected_status
 
 
-class _IonApexRaw(_CadenceBoundRaw):
-    """Each XIC elutes at the apex its m/z is given."""
-
-    def __init__(self, source, rt: np.ndarray, apex_by_mz: dict[float, float]):
-        super().__init__(source, rt, np.zeros_like(rt))
-        self.apex_by_mz = apex_by_mz
-
-    def extract_xic_many(self, requests):
-        self.request_batches.append(tuple(requests))
-        traces = []
-        for request in requests:
-            apex = next(
-                rt for mz, rt in self.apex_by_mz.items() if abs(mz - request.mz) < 0.01
-            )
-            mask = (self.rt >= request.rt_min) & (self.rt <= request.rt_max)
-            rt = self.rt[mask]
-            traces.append(
-                XICTrace.from_arrays(
-                    rt, 100.0 + 10_000.0 * np.exp(-0.5 * ((rt - apex) / 0.12) ** 2)
-                )
-            )
-        return tuple(traces)
-
-
+@pytest.mark.parametrize("charge", [2, 3])
 @pytest.mark.parametrize(
-    ("isotope_apex_shift_min", "expected_status"),
+    ("parent_ratio", "expected_status"),
     [
-        (0.0, "multiply_charged"),
-        (1.0, "admitted"),
+        (2.5, "multiply_charged"),
+        (0.1, "no_nl_event"),
     ],
 )
-def test_next_isotope_of_a_multiply_charged_ion_is_held_with_it(
-    tmp_path: Path, isotope_apex_shift_min: float, expected_status: str
+def test_isotope_of_a_stronger_multiply_charged_ion_is_held(
+    tmp_path: Path, charge: int, parent_ratio: float, expected_status: str
 ) -> None:
-    raw_path = tmp_path / "TumorBC2312_DNA.raw"
-    raw_path.write_bytes(b"owner-bound-discovery")
-    source = build_acquisition_source_identity(
-        raw_path,
-        acquisition_format=THERMO_RAW_ACQUISITION_FORMAT,
-        observation_namespace=THERMO_RAW_OBSERVATION_NAMESPACE,
-    )
-    ion_mz = 500.0
-    isotope_mz = ion_mz + _ISOTOPE_SPACING_BY_CHARGE[2]
-    isotope_apex = 12.15 + isotope_apex_shift_min
-    raw = _IonApexRaw(
-        source,
-        np.arange(11.0, 14.0, 0.04, dtype=float),
-        {ion_mz: 12.15, isotope_mz: isotope_apex},
+    _group, _raw, result = _inferred_apex_case(
+        tmp_path,
+        lambda inferred, _rt: inferred * (1 + 1e-6),
+        isotope_offsets=(-_ISOTOPE_SPACING_BY_CHARGE[charge],),
+        isotope_ratio=parent_ratio,
     )
 
-    def selected(mz: float, rt: float) -> DiscoveryEvent:
-        return with_scan(
-            _seed(
-                scan_number=10 if mz == ion_mz else 11,
-                rt=rt,
-                precursor_mz=mz,
-                product_mz=mz - 116.0474,
-                product_intensity=1_000_000.0,
-            ),
-            precursor_mz_basis="scan_precursor",
-        )
-
-    def read_ion(_rt: float, low: float, high: float) -> tuple[float, float] | None:
-        ions = ((ion_mz, 1_000_000.0), (isotope_mz, 600_000.0))
-        return next((ion for ion in ions if low <= ion[0] <= high), None)
-
-    result = capture_ms1_peaks(
-        raw,
-        (
-            _channel((selected(ion_mz, 12.15),)),
-            _channel((selected(isotope_mz, isotope_apex),)),
-        ),
-        acquisition_source=source,
-        settings=_capture_settings(),
-        signal_processing_profile=SignalProcessingProfile(window_points=15),
-        ms1_centroid=read_ion,
-    )
-
-    statuses = {round(peak.peak_mz, 3): peak.status for peak in result.peaks}
-    assert statuses == {
-        round(ion_mz, 3): "multiply_charged",
-        round(isotope_mz, 3): expected_status,
-    }
+    (candidate,) = result.peaks
+    assert candidate.status == expected_status
 
 
 @pytest.mark.parametrize("basis", ["product_plus_neutral_loss", "scan_precursor"])
@@ -1595,8 +1531,8 @@ def test_inferred_precursor_rechecks_isotope_after_point_reacquisition(
     assert candidate.status == expected_state
     assert candidate.ms1_apex_mz == pytest.approx(apex_ion_mz)
     apex_scans, ion_windows = 3, 2
-    charges_read = 1 if has_isotope else 2
-    assert len(readings) == apex_scans * (ion_windows + charges_read)
+    partners_read = 1 if has_isotope else 4
+    assert len(readings) == apex_scans * (ion_windows + partners_read)
 
 
 def _run_single(run_spec, **kwargs):

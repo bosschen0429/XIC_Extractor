@@ -58,6 +58,9 @@ DISCOVERY_TRACE_ADAPTER_NAMESPACE = "xic_extractor.discovery.ms1_capture"
 SPARSE_REACQUISITION_PRODUCT_INTENSITY_MIN = 100_000.0
 _MULTIPLY_CHARGED_CHARGES = (2, 3)
 _MULTIPLY_CHARGED_ISOTOPE_MIN_RATIO = 0.10
+_MULTIPLY_CHARGED_PARENT_MIN_RATIO = 1.0
+"""An ion is the isotope of a multiply charged ion below it only if that ion is
+stronger; a weaker one leaves a singly charged ion at that spacing its own."""
 _ISOTOPE_POSITION_TOLERANCE_PPM = 10.0
 """Unresolved isotope fine structure moves the centroid several ppm off 13C."""
 
@@ -257,9 +260,6 @@ def _ion_peaks(
             )
         )
         kept_peaks.append((group[0], events))
-    held = _multiply_charged(
-        [kept for kept, _ in kept_peaks], ms1_centroid=ms1_centroid
-    )
     return [
         _IonPeak(
             measurement=kept,
@@ -268,9 +268,9 @@ def _ion_peaks(
             apex_mz=window_reading.get(kept.work_ordinal)
             if _inferred_only(events)
             else None,
-            multiply_charged=multiply_charged,
+            multiply_charged=_multiply_charged(kept, ms1_centroid=ms1_centroid),
         )
-        for (kept, events), multiply_charged in zip(kept_peaks, held, strict=True)
+        for kept, events in kept_peaks
     ]
 
 
@@ -454,52 +454,15 @@ def _sparse_reacquisition_by_event(
 
 
 def _multiply_charged(
-    peaks: Sequence[CapturedPhysicalPeak], *, ms1_centroid: MS1Centroid
-) -> list[bool]:
-    """Whether each of one sample's ion peaks is multiply charged.
+    captured: CapturedPhysicalPeak, *, ms1_centroid: MS1Centroid
+) -> bool:
+    """Whether the ion read at the peak's apex is multiply charged.
 
     Product + loss and the CID-NL tags assume a singly charged precursor,
-    whether the instrument selected it or product + loss inferred it. A peak is
-    multiply charged when the ion read at its apex has a z=2 or z=3 isotope
-    above it, or when that ion is itself the next isotope of a multiply charged
-    ion and its apex lies within that ion's peak.
-    """
-    readings = [_read_charge(peak, ms1_centroid=ms1_centroid) for peak in peaks]
-    charges = [charge for _, charge in readings]
-    by_mz = sorted(
-        (index for index, (ion_mz, _) in enumerate(readings) if ion_mz is not None),
-        key=lambda index: readings[index][0] or 0.0,
-    )
-    for index in by_mz:
-        if charges[index] is not None:
-            continue
-        ion_mz = readings[index][0] or 0.0
-        apex_rt = peaks[index].evaluation.apex_rt_min
-        for lighter in by_mz:
-            parent_mz, charge = readings[lighter][0], charges[lighter]
-            if parent_mz is None or parent_mz >= ion_mz:
-                break
-            segment = peaks[lighter].evaluation.answer.selected_segment
-            if (
-                charge is not None
-                and segment is not None
-                and apex_rt is not None
-                and segment.left_rt_min <= apex_rt <= segment.right_rt_min
-                and abs(parent_mz + CARBON_ISOTOPE_SPACING_DA / charge - ion_mz)
-                <= mz_tolerance_da(ion_mz, _ISOTOPE_POSITION_TOLERANCE_PPM)
-            ):
-                charges[index] = charge
-                break
-    return [charge is not None for charge in charges]
-
-
-def _read_charge(
-    captured: CapturedPhysicalPeak, *, ms1_centroid: MS1Centroid
-) -> tuple[float | None, int | None]:
-    """The ion read at the peak's apex, and the multiple charge its isotope reads.
-
-    The charge is the first whose isotope one 13C spacing over the charge above
-    the ion is read strongly enough in most of the scans where the ion is read.
+    whether the instrument selected it or product + loss inferred it. The ion
+    is multiply charged when, one 13C spacing over z=2 or z=3 away, it reads
+    an isotope above it of at least a tenth of its intensity, or a stronger
+    ion below it whose isotope it is, in most of the scans where it is read.
     """
     apex_mz, ion_reads = read_peak_apex_ion(
         captured.acquired_trace,
@@ -507,35 +470,34 @@ def _read_charge(
         ms1_centroid=ms1_centroid,
     )
     if apex_mz is None:
-        return None, None
-    charge = next(
-        (
-            charge
-            for charge in _MULTIPLY_CHARGED_CHARGES
-            if _isotope_follows(
-                apex_mz + CARBON_ISOTOPE_SPACING_DA / charge,
-                ion_reads,
-                ms1_centroid=ms1_centroid,
-            )
-        ),
-        None,
+        return False
+    return any(
+        _partner_follows(
+            apex_mz + direction * CARBON_ISOTOPE_SPACING_DA / charge,
+            min_ratio,
+            ion_reads,
+            ms1_centroid=ms1_centroid,
+        )
+        for charge in _MULTIPLY_CHARGED_CHARGES
+        for direction, min_ratio in (
+            (1, _MULTIPLY_CHARGED_ISOTOPE_MIN_RATIO),
+            (-1, _MULTIPLY_CHARGED_PARENT_MIN_RATIO),
+        )
     )
-    return apex_mz, charge
 
 
-def _isotope_follows(
-    isotope_mz: float,
+def _partner_follows(
+    partner_mz: float,
+    min_ratio: float,
     ion_reads: Sequence[tuple[float, float]],
     *,
     ms1_centroid: MS1Centroid,
 ) -> bool:
-    half_width = mz_tolerance_da(isotope_mz, _ISOTOPE_POSITION_TOLERANCE_PPM)
-    isotope_reads = 0
+    """Whether the partner reads at ``min_ratio`` of the ion in most ion reads."""
+    half_width = mz_tolerance_da(partner_mz, _ISOTOPE_POSITION_TOLERANCE_PPM)
+    partner_reads = 0
     for rt, ion_intensity in ion_reads:
-        isotope = ms1_centroid(rt, isotope_mz - half_width, isotope_mz + half_width)
-        if (
-            isotope is not None
-            and isotope[1] >= _MULTIPLY_CHARGED_ISOTOPE_MIN_RATIO * ion_intensity
-        ):
-            isotope_reads += 1
-    return 2 * isotope_reads > len(ion_reads)
+        partner = ms1_centroid(rt, partner_mz - half_width, partner_mz + half_width)
+        if partner is not None and partner[1] >= min_ratio * ion_intensity:
+            partner_reads += 1
+    return 2 * partner_reads > len(ion_reads)
