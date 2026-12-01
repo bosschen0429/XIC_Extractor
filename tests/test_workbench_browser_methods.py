@@ -555,7 +555,7 @@ def test_method_editor_tuning_keeps_the_selected_method(fake_runs, workbench):
     values = started.value.post_data_json["values"]
     assert values["preset"] == "dna_dr"
     tuned = {"nl_tolerance_ppm": 17, "rt_min": 2, "rt_max": 20}
-    assert {key: values["overrides"][key] for key in tuned} == tuned
+    assert "overrides" not in values
     snapshot = values["preset_snapshot"]["overrides"]
     assert {key: snapshot[key] for key in tuned} == tuned
     fake_runs.release.set()
@@ -638,6 +638,80 @@ def test_untargeted_start_uses_draft_but_reloads_saved_method(
     expect(page.locator("#u-preset")).to_have_value("dna_dr")
     expect(page.locator("#tune-nl_tolerance_ppm")).not_to_have_value("17")
     expect(page.locator("#u-rt-crop")).not_to_be_checked()
+
+
+def test_saved_batch_uses_its_imported_method_version(workbench, fake_runs, tmp_path):
+    from xic_extractor.presets import apply_to_discovery
+    from xic_workbench.methods import method_details, save_method
+
+    page = workbench
+    _view(page, "untargeted")
+    source = tmp_path / "lab-method.toml"
+
+    def publish(preset, ppm, **crop):
+        draft = method_details(preset)["draft"]
+        draft["name"] = "Lab method"
+        draft["overrides"].update(nl_tolerance_ppm=ppm, **crop)
+        save_method(draft, source)
+        return source.read_bytes()
+
+    def import_source():
+        page.locator("#method-edit").click()
+        page.locator("#method-import").click()
+        page.locator("#path-dialog-value").fill(str(source))
+        page.locator("#path-dialog").get_by_role("button", name="確定").click()
+        expect(page.locator("#method-editor")).not_to_be_visible()
+
+    def save_batch():
+        with page.expect_response("**/api/untargeted/save") as reply:
+            page.locator("#untargeted-save").click()
+        assert reply.value.ok
+
+    def reopen():
+        page.reload()
+        _view(page, "untargeted")
+
+    def expect_method(loss, ppm, crop):
+        expect(page.locator("#method-preview")).to_contain_text(f"{loss} Da")
+        expect(page.locator("#method-preview")).to_contain_text(crop)
+        expect(page.locator("#tune-nl_tolerance_ppm")).to_have_value(str(ppm))
+
+    def start_with(loss, ppm, bounds):
+        fake_runs.release.set()
+        _start(page, "untargeted")
+        _wait_for_analysis_status(page, "已完成")
+        snapshot = fake_runs.requests[-1].preset_snapshot
+        settings = apply_to_discovery(snapshot)
+        assert [tag.value for tag in snapshot.tags] == [loss]
+        assert settings.nl_tolerance_ppm == ppm
+        assert (settings.rt_min, settings.rt_max) == bounds
+
+    first = publish("dna_dr", 13, rt_min=1.5)
+    import_source()
+    save_batch()
+    assert source.read_bytes() == first
+
+    second = publish("rna_ribose", 29, rt_max=15)
+    reopen()
+    expect_method(116.0474, 13, "RT 1.5–RAW 終點 min")
+    start_with(116.0474, 13, (1.5, None))
+
+    moved = source.rename(tmp_path / "renamed.toml")
+    reopen()
+    expect_method(116.0474, 13, "RT 1.5–RAW 終點 min")
+    moved.rename(source)
+    import_source()
+    expect_method(132.0423, 29, "RT RAW 起點–15 min")
+    start_with(132.0423, 29, (None, 15))
+    reopen()
+    expect_method(116.0474, 13, "RT 1.5–RAW 終點 min")
+
+    import_source()
+    save_batch()
+    assert source.read_bytes() == second
+    reopen()
+    expect_method(132.0423, 29, "RT RAW 起點–15 min")
+    start_with(132.0423, 29, (None, 15))
 
 
 @pytest.mark.parametrize("kind", ["targeted", "untargeted"])

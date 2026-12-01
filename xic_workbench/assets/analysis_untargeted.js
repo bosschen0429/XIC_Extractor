@@ -6,7 +6,6 @@ import {
   setImporting,
   setMethod,
   state,
-  updateConfig,
   updateUntargetedSettings,
 } from "./analysis_state.js";
 import {
@@ -45,35 +44,36 @@ function tuningOverrides() {
   }
   return overrides;
 }
+function applyTuning(draft) {
+  delete draft.overrides.rt_min;
+  delete draft.overrides.rt_max;
+  Object.assign(draft.overrides, tuningOverrides());
+  return draft;
+}
+function methodSnapshot() {
+  return applyTuning(structuredClone(state.method.draft));
+}
 function untargetedValues() {
   const values = {
-    ...state.config.untargeted,
     preset: state.method?.key || $("u-preset").value,
     sequence_source: $("sequence-source").value,
-    overrides: tuningOverrides(),
   };
   for (const [key] of pathFields) values[key] = $(`u-${key}`).value;
   values.targets_csv = $("u-targets_csv").value;
   const rows = sampleMetadata.forPage("untargeted").rows;
   values.samples = rows.length ? rows : null;
-  if (state.method) {
-    values.preset_snapshot = structuredClone(state.method.draft);
-    const snapshotOverrides = values.preset_snapshot.overrides;
-    for (const key of ["rt_min", "rt_max"]) {
-      delete snapshotOverrides[key];
-    }
-    Object.assign(snapshotOverrides, values.overrides);
-  }
+  if (state.method) values.preset_snapshot = methodSnapshot();
   return values;
 }
 export async function saveUntargeted(quiet = false) {
-  const values = untargetedValues();
-  await api("/api/untargeted/save", values);
-  updateConfig({ untargeted: values });
+  await api("/api/untargeted/save", untargetedValues());
   dirty("untargeted", false);
   if (!quiet) done("批次設定已保存。");
 }
-export async function loadMethod(preset, overrides = {}) {
+export async function loadMethod(
+  preset,
+  { overrides = {}, choice = preset, imported = false } = {},
+) {
   let data;
   try {
     data = await api("/api/method", { preset });
@@ -81,7 +81,11 @@ export async function loadMethod(preset, overrides = {}) {
     if (state.method) $("u-preset").value = state.method.key;
     throw error;
   }
-  await applyMethodDetails(data, preset, overrides);
+  await applyMethodDetails(
+    imported ? { ...data, path: preset } : data,
+    choice,
+    overrides,
+  );
 }
 async function applyMethodDetails(data, preset, overrides = {}) {
   const previousDraft = state.method?.path;
@@ -589,7 +593,7 @@ function editMethodDraft(draft) {
   renderMethodEditor();
 }
 function openMethodEditor() {
-  editMethodDraft(state.method ? untargetedValues().preset_snapshot : NEW_METHOD);
+  editMethodDraft(state.method ? methodSnapshot() : NEW_METHOD);
   editorBaseline = state.method ? JSON.stringify(editorDraft(methodDraft)) : null;
   editorSession = {
     tuning: tuningInputs().map((input) => [input, input.value, input.checked]),
@@ -622,11 +626,7 @@ async function saveMethod(apply) {
     done("方法已套用至本批次，尚未保存。");
     return;
   }
-  if (!methodDraft.dmOn) {
-    delete draft.overrides.rt_min;
-    delete draft.overrides.rt_max;
-    Object.assign(draft.overrides, tuningOverrides());
-  }
+  if (!methodDraft.dmOn) applyTuning(draft);
   const path = apply
     ? null
     : await requestPath(
@@ -792,7 +792,7 @@ export function bindUntargeted() {
     act(async () => {
       const path = await requestPath("匯入 TOML 方法");
       if (path) {
-        await loadMethod(path);
+        await loadMethod(path, { imported: true });
         dirty("untargeted");
         closeApplied();
       }
