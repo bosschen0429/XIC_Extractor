@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
@@ -197,7 +197,7 @@ def alignment_artifact_collisions(paths: Iterable[Path]) -> list[Path]:
 
 
 @contextmanager
-def new_alignment_artifacts(*paths: Path) -> Iterator[Mapping[Path, Path]]:
+def new_alignment_artifacts(*paths: Path) -> Generator[Mapping[Path, Path]]:
     """Publish a replay's outputs together, without replacing a baseline."""
     collisions = alignment_artifact_collisions(paths)
     if collisions:
@@ -213,7 +213,7 @@ def new_alignment_artifacts(*paths: Path) -> Iterator[Mapping[Path, Path]]:
 @contextmanager
 def _staged_alignment_artifacts(
     final_paths: Sequence[Path], recorder: TimingRecorder
-) -> Iterator[Mapping[Path, Path]]:
+) -> Generator[Mapping[Path, Path]]:
     """Stage the whole artifact set and roll back failed publication."""
     temp_paths = {path: _temp_path(path) for path in final_paths}
     backup_paths = [_backup_path(final_path) for final_path in final_paths]

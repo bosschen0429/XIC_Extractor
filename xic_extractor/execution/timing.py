@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import threading
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Generator, Iterable, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -114,7 +114,7 @@ class TimingRecorder:
         return peak
 
     @contextmanager
-    def process_memory_scope(self, scope: str) -> Iterator[ProcessMemoryPeak]:
+    def process_memory_scope(self, scope: str) -> Generator[ProcessMemoryPeak]:
         peak: ProcessMemoryPeak | None = None
         try:
             with self._process_memory_sampler.scope() as peak:
@@ -281,7 +281,7 @@ class TimingRecorder:
         *,
         sample_stem: str = "",
         metrics: Mapping[str, object] | None = None,
-    ) -> Iterator[TimingStage]:
+    ) -> Generator[TimingStage]:
         scope = TimingStage(_clean_metrics(metrics or {}))
         if not self.enabled:
             yield scope

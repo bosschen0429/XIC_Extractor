@@ -6,7 +6,7 @@ import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 from xic_extractor.acquisition_contract import (
     AcquiredTrace,
@@ -458,7 +458,7 @@ def backfill_untargeted_cid_nl_sample_subject(
                 sample=sample,
                 acquisition_source=source,
                 method_subject=method_subject,
-                raw=cast(CidNlRawSource, raw),
+                raw=raw,
                 settings=settings,
                 query_rt_min=query_rt_min,
                 query_rt_max=query_rt_max,

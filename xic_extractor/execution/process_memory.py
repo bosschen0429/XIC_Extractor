@@ -5,7 +5,7 @@ from __future__ import annotations
 import ctypes
 import os
 import sys
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, replace
 from threading import Event, Lock, Thread, current_thread
@@ -116,7 +116,7 @@ class ProcessTreeMemorySampler:
             return replace(self._peak)
 
     @contextmanager
-    def scope(self) -> Iterator[ProcessMemoryPeak]:
+    def scope(self) -> Generator[ProcessMemoryPeak]:
         peak = ProcessMemoryPeak()
         with self._lock:
             self._active_scopes.append(peak)

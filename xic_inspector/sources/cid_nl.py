@@ -30,6 +30,7 @@ from xic_extractor.alignment_explanation.review import (
 from xic_inspector.errors import InspectorError
 from xic_inspector.selection.canonical import (
     CanonicalItem,
+    ItemKind,
     Witness,
     build_canonical_ref,
 )
@@ -64,7 +65,7 @@ class ItemEvidence:
 def build_item_evidence(
     evidence: ReviewEvidence,
     attempt_id: str,
-    kind: str,
+    kind: ItemKind,
     identifier: str,
     gid: str | None,
     keys: Iterable[CandidateKey],
@@ -100,7 +101,7 @@ def build_item_evidence(
     )
     sample_ids = sorted({sid for _, sid in scoped} | set(cells_by_sample))
     _, ref = build_canonical_ref(
-        kind,  # type: ignore[arg-type]
+        kind,
         attempt_id,
         identifier,
         sample_id=next(iter(keys))[1] if kind == "candidate" else None,
@@ -124,7 +125,7 @@ def build_item_evidence(
         "origin_kinds": sorted({origin["kind"] for origin in origins.values()}),
     }
     item = CanonicalItem(
-        kind=kind,  # type: ignore[arg-type]
+        kind=kind,
         attempt_id=attempt_id,
         identifier=identifier,
         serialized_ref=ref,

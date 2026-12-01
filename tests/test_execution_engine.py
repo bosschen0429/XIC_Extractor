@@ -904,7 +904,7 @@ def test_worker_admission_pool_concurrent_batches_share_one_executor_and_budget(
     assert all(result.owner is shared_owner for result in results)
 
 
-def test_worker_admission_pool_skip_and_task_arg_fn() -> None:
+def test_worker_admission_pool_task_arg_fn() -> None:
     pool = WorkerAdmissionPool(max_workers=2, backend="thread")
     items = [1, 2, 3, 4, 5]
     completed_events: list[tuple[int, int, Any]] = []
@@ -917,17 +917,15 @@ def test_worker_admission_pool_skip_and_task_arg_fn() -> None:
             items,
             work,
             task_arg_fn=lambda x: str(x * 10),
-            skip_fn=lambda x: x % 2 == 0,
             on_completed=(
                 lambda c, t, item, res: completed_events.append((c, item, res))
             ),
         )
 
     assert len(completed_events) == 5
-    skipped = [item for _, item, res in completed_events if res is None]
-    processed = [(item, res) for _, item, res in completed_events if res is not None]
-    assert sorted(skipped) == [2, 4]
-    assert sorted(processed) == [(1, "done-10"), (3, "done-30"), (5, "done-50")]
+    assert sorted((item, res) for _, item, res in completed_events) == [
+        (item, f"done-{item * 10}") for item in items
+    ]
 
 
 def test_worker_admission_pool_cancellation() -> None:

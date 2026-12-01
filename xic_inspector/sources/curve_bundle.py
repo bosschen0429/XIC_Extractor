@@ -767,7 +767,7 @@ class CurveBundleSource:
         """
         if not transition.same_mz_peaks:
             return None
-        points = [
+        points: list[dict[str, Any]] = [
             {
                 **asdict(peak),
                 "aligned_apex_rt_min": self._aligned(peak),

@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from datetime import datetime
 from hashlib import sha256
 from pathlib import Path
-from typing import TYPE_CHECKING, Iterator
+from typing import TYPE_CHECKING, Generator
 
 from xic_extractor.applications.targeted.application import (
     TargetedOutputBoundaryError,
@@ -236,7 +236,7 @@ def _remove_published_output(final: Path, *, recovery_path: Path) -> bool:
 
 
 @contextmanager
-def _publication_commit_lock(final: Path) -> Iterator[None]:
+def _publication_commit_lock(final: Path) -> Generator[None]:
     """Serialize replacement and rollback for a name.
 
     Use a short key for the filename, sharing the lock across case variants.

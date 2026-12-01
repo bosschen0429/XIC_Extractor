@@ -139,7 +139,7 @@ def _round(value: float | None) -> float | None:
 
 
 def _sample_rows(calibration: BatchRtCalibration) -> list[dict[str, object]]:
-    rows = []
+    rows: list[dict[str, object]] = []
     for sample in calibration.samples.values():
         span = sample.reliable_observed_range
         rows.append(

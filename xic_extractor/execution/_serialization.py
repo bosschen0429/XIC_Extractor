@@ -74,7 +74,7 @@ def owner_pickle_dumps(
             pickled_types.add(type(instance))
             return NotImplemented
 
-        pickler.reducer_override = record  # type: ignore[method-assign]
+        pickler.reducer_override = record
     pickler.dump(value)
     return stream.getvalue()
 

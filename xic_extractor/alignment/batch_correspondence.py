@@ -29,6 +29,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
+from datetime import datetime
 from statistics import median
 from typing import Literal
 
@@ -202,7 +203,7 @@ class BatchCorrespondence:
 
 def choose_reference_batch(
     sample_counts: Mapping[str, int],
-    latest_acquisition: Callable[[str], object] | None = None,
+    latest_acquisition: Callable[[str], datetime] | None = None,
 ) -> str:
     """The batch with the most samples; on a tie, the latest acquired.
 
@@ -216,7 +217,7 @@ def choose_reference_batch(
     if latest_acquisition is None:
         raise ValueError("tied batch sizes need acquisition times")
     times = {batch: latest_acquisition(batch) for batch in tied}
-    latest = max(times.values())  # type: ignore[type-var]
+    latest = max(times.values())
     winners = [batch for batch in tied if times[batch] == latest]
     if len(winners) != 1:
         raise ValueError("reference batch is ambiguous: equal size and acquisition")
@@ -226,7 +227,7 @@ def choose_reference_batch(
 def pair_grouped_batches(
     batches: Sequence[GroupedBatch],
     *,
-    latest_acquisition: Callable[[str], object],
+    latest_acquisition: Callable[[str], datetime],
     precursor_tolerance_ppm: float,
 ) -> tuple[BatchCorrespondence, tuple[BatchFeature, ...]]:
     sizes = {batch.batch_id: batch.sample_count for batch in batches}

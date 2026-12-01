@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -58,7 +58,7 @@ class IndexedItem:
 
 
 @contextmanager
-def open_review_query(path: Path, summary: Mapping[str, Any]) -> Iterator[ReviewQuery]:
+def open_review_query(path: Path, summary: Mapping[str, Any]) -> Generator[ReviewQuery]:
     """One request-local selection session, with no cross-request cache."""
     with open_readonly(
         path, expected_attempt_id=summary.get("processing_attempt_id")

@@ -281,6 +281,7 @@ def _dependency_source(path: Path) -> str:
             and ast.get_docstring(node, clean=False) is not None
         ):
             value = cast(ast.Expr, node.body[0]).value
+            assert value.end_lineno is not None and value.end_col_offset is not None
             docstrings.append(
                 (
                     (value.lineno, value.col_offset),

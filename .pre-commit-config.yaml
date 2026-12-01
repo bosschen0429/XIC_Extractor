@@ -50,9 +50,9 @@ repos:
         language: system
         types: [python]
 
-      - id: mypy-staged-package
-        name: mypy staged package files
-        entry: uv run --cache-dir .uv-cache mypy
+      - id: ty-staged-package
+        name: ty staged package files
+        entry: uv run --cache-dir .uv-cache ty check
         language: system
         require_serial: true
         files: ^(xic_extractor|scripts|xic_workbench|xic_inspector|tools)/.*\.py$

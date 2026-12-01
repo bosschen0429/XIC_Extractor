@@ -723,7 +723,7 @@ def _relation_rows(
     removed: Container[int],
     by_key: Mapping[str, Relation],
 ) -> tuple[dict[str, object], ...]:
-    rows = []
+    rows: list[dict[str, object]] = []
     for (light, heavy), matched in matches.items():
         pair = evidence[(light, heavy)]
         if not pair.support:
