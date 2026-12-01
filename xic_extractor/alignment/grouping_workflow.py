@@ -221,51 +221,54 @@ def finalize_cid_nl_bands(
     consolidated into one envelope has new owners.
     """
 
-    def checked(join_segments: bool) -> tuple[CrossSamplePeakGroupHypothesis, ...]:
-        return reject_low_contrast_groups(
-            reject_inconsistent_groups(
-                merge_one_band_groups(
-                    group_peak_bands(
-                        owners,
-                        config=config,
-                        rt_frame=rt_frame,
-                        known_identity_bindings=known_identity_bindings,
-                        link_candidates=link_candidates,
-                        join_segments=join_segments,
-                    ),
-                    config=config,
-                )
-            )
+    def grouped(join_segments: bool) -> tuple[CrossSamplePeakGroupHypothesis, ...]:
+        return merge_one_band_groups(
+            group_peak_bands(
+                owners,
+                config=config,
+                rt_frame=rt_frame,
+                known_identity_bindings=known_identity_bindings,
+                link_candidates=link_candidates,
+                join_segments=join_segments,
+            ),
+            config=config,
         )
 
-    joined = checked(True)
-    if not any(group.disposition == "rejected" for group in joined):
-        return joined
-    apart = checked(False)
+    def checked(
+        groups: Sequence[CrossSamplePeakGroupHypothesis],
+    ) -> tuple[CrossSamplePeakGroupHypothesis, ...]:
+        return reject_low_contrast_groups(reject_inconsistent_groups(groups))
 
     def peaks(group: CrossSamplePeakGroupHypothesis) -> frozenset[tuple[str, float]]:
         return frozenset(
             (owner.sample_stem, owner.peak.rt_apex_min) for owner in group.owners
         )
 
+    joined = checked(grouped(True))
+    if not any(group.disposition == "rejected" for group in joined):
+        return joined
+    apart = [(peaks(part), part) for part in grouped(False)]
     result: list[CrossSamplePeakGroupHypothesis] = []
     for group in joined:
         row = peaks(group)
-        inside = [part for part in apart if peaks(part) <= row]
-        if (
-            group.disposition != "rejected"
-            or len(inside) < 2
-            and (not inside or peaks(inside[0]) == row)
-            or not any(part.disposition == "established" for part in inside)
-        ):
+        inside = (
+            [part for held, part in apart if held <= row]
+            if group.disposition == "rejected"
+            else []
+        )
+        if len(inside) < 2 and (not inside or peaks(inside[0]) == row):
             result.append(group)
             continue
-        result.extend(inside)
-        standing = frozenset().union(*(peaks(part) for part in inside))
+        standing = checked(inside)
+        if not any(part.disposition == "established" for part in standing):
+            result.append(group)
+            continue
+        result.extend(standing)
+        held = frozenset().union(*(peaks(part) for part in standing))
         rest = tuple(
             owner
             for owner in group.owners
-            if (owner.sample_stem, owner.peak.rt_apex_min) not in standing
+            if (owner.sample_stem, owner.peak.rt_apex_min) not in held
         )
         if rest:
             result.append(
