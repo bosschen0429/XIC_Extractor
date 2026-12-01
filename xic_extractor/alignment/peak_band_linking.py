@@ -25,6 +25,8 @@ MAX_CALIBRATED_RT_STEP_MIN = 0.4
 MAX_BOOTSTRAP_RT_STEP_MIN = 0.6
 MAX_BAND_PRECURSOR_SPAN_PPM = 10.0
 MAX_SEGMENT_LEVEL_DIFFERENCE_MIN = 0.1
+MAX_REFERENCE_DIFFERENCE_MIN = 0.1
+MIN_REFERENCE_INJECTIONS = 2
 
 
 def _within_link_step(step: float, limit: float) -> bool:
@@ -292,20 +294,32 @@ def join_bands_across_gaps(
 ) -> tuple[LinkedPeakBand, ...]:
     """Unite supported segments of one ion however far apart they were injected.
 
-    A segment's level is the median of its members in the coordinates that
-    linked them. Segments that never share an injection join when their levels
-    differ by at most ``MAX_SEGMENT_LEVEL_DIFFERENCE_MIN`` and the whole row
-    keeps its mass span and its level range within the same bounds. A segment
-    whose compatible segments include one it shares an injection with, or two
-    that share one, matches two different compounds and joins nothing. Nearest
-    levels join first; ties fall to segment size and measured members.
+    Supported segments that never share an injection join when either holds,
+    and the whole row keeps its mass span:
+
+    - their levels, the medians of their members in the coordinates that linked
+      them, differ by at most ``MAX_SEGMENT_LEVEL_DIFFERENCE_MIN``, and so does
+      the level range of the whole row;
+    - both keep a steady distance to one established band in the injections
+      they share with it, and those distances agree within
+      ``MAX_REFERENCE_DIFFERENCE_MIN``. A difference inside one injection does
+      not move with that injection's shift, so this also follows a band whose
+      level the calibration leaves drifting. A band that does not move with the
+      segment gives an unsteady distance and is no reference.
+
+    A segment whose compatible segments include one it shares an injection with,
+    or two that share one, matches two different compounds and joins nothing.
+    Nearest first; ties fall to segment size and measured members.
     """
     rt_by_owner = {owner.owner_id: rt for owner, rt in coordinates}
+    direct = {
+        i: sum(has_direct_support(o) for o in band.members)
+        for i, band in enumerate(bands)
+    }
     supported = [
         i
         for i, band in enumerate(bands)
-        if sum(has_direct_support(o) for o in band.members) >= 2
-        and all(o.sample_stem in injections for o in band.members)
+        if direct[i] >= 2 and all(o.sample_stem in injections for o in band.members)
     ]
     if len(supported) < 2:
         return tuple(bands)
@@ -324,18 +338,56 @@ def join_bands_across_gaps(
     level = {
         i: median(rt_by_owner[o.owner_id] for o in bands[i].members) for i in supported
     }
-    compatible: dict[int, dict[int, float]] = defaultdict(dict)
+    position = {
+        i: {o.sample_stem: rt_by_owner[o.owner_id] for o in bands[i].members}
+        for i in supported
+    }
+
+    def distance_to(i: int, reference: int) -> float | None:
+        shared = position[i].keys() & position[reference].keys()
+        if len(shared) < MIN_REFERENCE_INJECTIONS:
+            return None
+        differences = [position[i][s] - position[reference][s] for s in shared]
+        center = median(differences)
+        spread = 1.4826 * median(abs(value - center) for value in differences)
+        return center if spread <= MAX_REFERENCE_DIFFERENCE_MIN else None
+
+    references = supported
+    distance = {
+        (i, reference): distance_to(i, reference)
+        for i in supported
+        for reference in references
+        if reference != i
+    }
+
+    def reference_difference(a: int, b: int) -> float | None:
+        agreed = [
+            abs(first - second)
+            for reference in references
+            if (first := distance.get((a, reference))) is not None
+            and (second := distance.get((b, reference))) is not None
+        ]
+        closest = min(agreed, default=None)
+        if closest is None or not _within_link_step(
+            closest, MAX_REFERENCE_DIFFERENCE_MIN
+        ):
+            return None
+        return closest
+
+    compatible: dict[int, dict[int, tuple[float, bool]]] = defaultdict(dict)
     for x, a in enumerate(supported):
         for b in supported[x + 1 :]:
-            difference = abs(level[a] - level[b])
-            if _within_link_step(
-                difference, MAX_SEGMENT_LEVEL_DIFFERENCE_MIN
-            ) and within_ppm(
+            if not samples[a].isdisjoint(samples[b]) or not within_ppm(
                 max(masses[a][1], masses[b][1]),
                 min(masses[a][0], masses[b][0]),
                 precursor_ppm,
             ):
-                compatible[a][b] = compatible[b][a] = difference
+                continue
+            difference = abs(level[a] - level[b])
+            if _within_link_step(difference, MAX_SEGMENT_LEVEL_DIFFERENCE_MIN):
+                compatible[a][b] = compatible[b][a] = (difference, True)
+            elif (referenced := reference_difference(a, b)) is not None:
+                compatible[a][b] = compatible[b][a] = (referenced, False)
 
     def unambiguous(i: int) -> bool:
         matches = [i, *compatible[i]]
@@ -358,12 +410,12 @@ def join_bands_across_gaps(
     mass_span = dict(masses)
     level_span = {i: (level[i], level[i]) for i in supported}
     edges = sorted(
-        (difference, rank[a], rank[b], a, b)
+        (difference, rank[a], rank[b], a, b, by_level)
         for a in joinable
-        for b, difference in compatible[a].items()
+        for b, (difference, by_level) in compatible[a].items()
         if b in joinable and rank[a] < rank[b]
     )
-    for _, _, _, first, second in edges:
+    for _, _, _, first, second, by_level in edges:
         left, right = root(first), root(second)
         if left == right or not occupied[left].isdisjoint(occupied[right]):
             continue
@@ -371,8 +423,11 @@ def join_bands_across_gaps(
         high = max(mass_span[left][1], mass_span[right][1])
         earliest = min(level_span[left][0], level_span[right][0])
         latest = max(level_span[left][1], level_span[right][1])
-        if not within_ppm(high, low, precursor_ppm) or not _within_link_step(
-            latest - earliest, MAX_SEGMENT_LEVEL_DIFFERENCE_MIN
+        if not within_ppm(high, low, precursor_ppm) or (
+            by_level
+            and not _within_link_step(
+                latest - earliest, MAX_SEGMENT_LEVEL_DIFFERENCE_MIN
+            )
         ):
             continue
         if rank[right] < rank[left]:

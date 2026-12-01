@@ -512,3 +512,51 @@ def test_a_band_holding_two_peaks_of_the_other_line_still_joins_its_own():
     assert _rows_with_candidates(large + small, tuple(other + lower), positions=33) == {
         _members(large, small)
     }
+
+
+def test_segments_keeping_one_distance_to_a_drifting_band_join():
+    """The main band climbs 0.04 min per injection and the calibration leaves it.
+
+    Both segments sit 1.05 min before it in every injection they share with it,
+    so they are one line although their own levels are 1.4 min apart. A segment
+    0.5 min before it is another line.
+    """
+    climb = {i: 30.0 + 0.04 * i for i in range(50)}
+    main = tuple(
+        cid_nl_owner(f"S{i}", "main", apex_rt=climb[i], precursor_mz=500.0)
+        for i in range(50)
+    )
+
+    def beside(name, positions, offset):
+        return tuple(
+            cid_nl_owner(f"S{i}", name, apex_rt=climb[i] + offset, precursor_mz=500.0)
+            for i in positions
+        )
+
+    early = beside("early", range(0, 12), -1.05)
+    late = beside("late", (40, 41, 42), -1.05)
+    other = beside("other", (20, 21, 22), -0.5)
+    assert _rows(main + early + late + other) == {
+        _members(main),
+        _members(early, late),
+        _members(other),
+    }
+
+
+def test_a_band_that_does_not_move_with_the_segments_is_no_reference():
+    """The same two segments, 1.4 min apart, beside a band that stays level."""
+    level = tuple(
+        cid_nl_owner(f"S{i}", "level", apex_rt=33.0, precursor_mz=500.0)
+        for i in range(50)
+    )
+    early = tuple(
+        cid_nl_owner(f"S{i}", "early", apex_rt=29.0 + 0.04 * i, precursor_mz=500.0)
+        for i in range(0, 12)
+    )
+    late = tuple(
+        cid_nl_owner(f"S{i}", "late", apex_rt=29.0 + 0.04 * i, precursor_mz=500.0)
+        for i in (40, 41, 42)
+    )
+    rows = _rows(level + early + late)
+    assert _members(early, late) not in rows
+    assert _members(level) in rows
