@@ -476,7 +476,8 @@ def test_two_lines_that_jump_together_stay_two_rows():
     After the step the later line is nearer to where the earlier line was, so
     nearest-peak linking steps across. The early segment has a second peak
     0.35 min later in its injections and the late one a second peak 0.35 min
-    earlier: they are the two peaks of one pair, not one line.
+    earlier: they are the two peaks of one pair, not one line. They stay
+    separate even when both segments keep the same distance to a reference.
     """
     early = _segment("early", range(5), 20.0)
     late = _segment("late", (25, 26, 27), 20.14)
@@ -489,6 +490,50 @@ def test_two_lines_that_jump_together_stay_two_rows():
             both.append((f"S{i}", 500.0, high))
     assert _rows_with_candidates(early + late, tuple(both), positions=28) == {
         _members(early),
+        _members(late),
+    }
+
+    reference = tuple(
+        cid_nl_owner(
+            f"S{i}",
+            "reference",
+            precursor_mz=500.0,
+            apex_rt=18.0 + 0.14 * min(max(i - 4, 0), 21) / 21,
+        )
+        for i in range(28)
+    )
+    population = early + late + reference
+    assert _rows_with_candidates(population, (), positions=28) == {
+        _members(early, late),
+        _members(reference),
+    }
+    for owners, candidates in (
+        (population, tuple(both)),
+        (population[::-1], tuple(reversed(both))),
+    ):
+        assert _rows_with_candidates(owners, candidates, positions=28) == {
+            _members(early),
+            _members(late),
+            _members(reference),
+        }
+
+
+def test_weak_link_counts_repeated_pairs_across_a_level_join():
+    """Each early block sees the other peak once; the same level sees it twice."""
+    first = _segment("lower", range(5), 20.0)
+    second = _segment("lower", range(16, 21), 20.0)
+    late = _segment("upper", range(41, 44), 20.14)
+    early_stems = {o.sample_stem for o in first + second}
+    weak = []
+    for i in range(44):
+        stem = f"S{i}"
+        low, high = (20.0, 20.35) if i < 30 else (19.79, 20.14)
+        if stem not in early_stems:
+            weak.append((stem, 500.0, low))
+        if i < 41 and (stem not in early_stems or i in (1, 17)):
+            weak.append((stem, 500.0, high))
+    assert _rows_with_candidates(first + second + late, weak, positions=44) == {
+        _members(first, second),
         _members(late),
     }
 

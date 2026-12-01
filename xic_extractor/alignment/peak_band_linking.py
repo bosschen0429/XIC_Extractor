@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from functools import cache
+from itertools import combinations
 from math import isclose
 from statistics import median
 
@@ -284,45 +286,84 @@ def _united_seeds(
     return tuple(tuple(members) for members in united.values())
 
 
+def _opposite_peak_sides(a: list[list[float]], b: list[list[float]]) -> bool:
+    """Do the same-injection neighbours put the bands on opposite sides of a pair?"""
+
+    def members_with(distances: list[list[float]], spacing: float) -> int:
+        return sum(
+            any(
+                abs(value - spacing) <= MAX_SEGMENT_LEVEL_DIFFERENCE_MIN
+                for value in member
+            )
+            for member in distances
+        )
+
+    for earlier, later in ((a, b), (b, a)):
+        for spacing in {v for member in earlier for v in member if v > 0}:
+            before = members_with(earlier, spacing)
+            after = members_with(later, -spacing)
+            if (
+                before >= 2
+                and after >= 2
+                and before > members_with(earlier, -spacing)
+                and after > members_with(later, spacing)
+            ):
+                return True
+    return False
+
+
+def _candidate_lines(
+    coordinates: Sequence[tuple[SampleLocalMS1Owner, float]],
+    candidates: Sequence[tuple[str, float, float]],
+    injections: InjectionSequence,
+    precursor_ppm: float,
+) -> dict[str, int]:
+    """Line of each measured owner after linking with the weaker peaks."""
+    points = [
+        (owner.sample_stem, rt, owner.peak.mz, (0, owner.peak.measured_order_key))
+        for owner, rt in coordinates
+    ]
+    weaker = [(stem, rt, mz, (1, mz)) for stem, rt, mz in candidates]
+    return {
+        coordinates[index][0].owner_id: line
+        for index, line in _linked_components(
+            (*points, *weaker),
+            injections=injections,
+            max_rt_step_min=MAX_CALIBRATED_RT_STEP_MIN,
+            precursor_ppm=precursor_ppm,
+        )
+        if index < len(coordinates)
+    }
+
+
 def join_bands_across_gaps(
     bands: Sequence[LinkedPeakBand],
     coordinates: Sequence[tuple[SampleLocalMS1Owner, float]],
     *,
+    candidates: Sequence[tuple[str, float, float]],
     injections: InjectionSequence,
     has_direct_support: Callable[[SampleLocalMS1Owner], bool],
     precursor_ppm: float = MAX_BAND_PRECURSOR_SPAN_PPM,
 ) -> tuple[LinkedPeakBand, ...]:
-    """Unite supported segments of one ion however far apart they were injected.
+    """Join established segments by level, distance to a reference, or a weak line.
 
-    Supported segments that never share an injection join when either holds,
-    and the whole row keeps its mass span:
-
-    - their levels, the medians of their members in the coordinates that linked
-      them, differ by at most ``MAX_SEGMENT_LEVEL_DIFFERENCE_MIN``, and so does
-      the level range of the whole row;
-    - both keep a steady distance to one established band in the injections
-      they share with it, and those distances agree within
-      ``MAX_REFERENCE_DIFFERENCE_MIN``. A difference inside one injection does
-      not move with that injection's shift, so this also follows a band whose
-      level the calibration leaves drifting. A band that does not move with the
-      segment gives an unsteady distance and is no reference.
-
-    A segment whose compatible segments include one it shares an injection with,
-    or two that share one, matches two different compounds and joins nothing.
-    Nearest first; ties fall to segment size and measured members.
+    Level and reference proposals retain the ambiguity check on co-occurring bands.
+    Weaker peaks (sample, RT in these coordinates, m/z) can then link bands whose
+    members mostly follow the same line. Candidates never become members or support.
+    A reference or weak line cannot bridge bands on opposite sides of a
+    same-injection pair. For weak links, check both the original segments and
+    the bands entering that step: the other peak may recur once per segment.
+    A directly matching level keeps its own checks.
     """
-    rt_by_owner = {owner.owner_id: rt for owner, rt in coordinates}
-    direct = {
-        i: sum(has_direct_support(o) for o in band.members)
-        for i, band in enumerate(bands)
-    }
     supported = [
         i
         for i, band in enumerate(bands)
-        if direct[i] >= 2 and all(o.sample_stem in injections for o in band.members)
+        if sum(has_direct_support(o) for o in band.members) >= 2
+        and all(o.sample_stem in injections for o in band.members)
     ]
     if len(supported) < 2:
         return tuple(bands)
+    rt_by_owner = {owner.owner_id: rt for owner, rt in coordinates}
     rank = {
         i: (-len(bands[i].members), measured_members(bands[i].members))
         for i in supported
@@ -401,117 +442,15 @@ def join_bands_across_gaps(
         )
 
     joinable = {i for i in supported if compatible[i] and unambiguous(i)}
-    parent = {i: i for i in supported}
-
-    def root(i: int) -> int:
-        while parent[i] != i:
-            parent[i] = parent[parent[i]]
-            i = parent[i]
-        return i
-
-    occupied = {i: set(samples[i]) for i in supported}
-    mass_span = dict(masses)
-    level_span = {i: (level[i], level[i]) for i in supported}
-    edges = sorted(
-        (difference, rank[a], rank[b], a, b, by_level)
-        for a in joinable
-        for b, (difference, by_level) in compatible[a].items()
-        if b in joinable and rank[a] < rank[b]
-    )
-    for _, _, _, first, second, by_level in edges:
-        left, right = root(first), root(second)
-        if left == right or not occupied[left].isdisjoint(occupied[right]):
-            continue
-        low = min(mass_span[left][0], mass_span[right][0])
-        high = max(mass_span[left][1], mass_span[right][1])
-        earliest = min(level_span[left][0], level_span[right][0])
-        latest = max(level_span[left][1], level_span[right][1])
-        if not within_ppm(high, low, precursor_ppm) or (
-            by_level
-            and not _within_link_step(
-                latest - earliest, MAX_SEGMENT_LEVEL_DIFFERENCE_MIN
-            )
-        ):
-            continue
-        if rank[right] < rank[left]:
-            left, right = right, left
-        parent[right] = left
-        occupied[left] |= occupied[right]
-        mass_span[left] = low, high
-        level_span[left] = earliest, latest
-    segments: dict[int, list[int]] = defaultdict(list)
-    for i in supported:
-        segments[root(i)].append(i)
-    return tuple(
-        LinkedPeakBand(
-            tuple(o for j in segments[i] for o in bands[j].members),
-            band.coefficients,
-            band.drift_reference,
-        )
-        if len(segments.get(i, ())) > 1
-        else band
-        for i, band in enumerate(bands)
-        if i not in parent or root(i) == i
-    )
-
-
-def join_bands_through_link_candidates(
-    bands: Sequence[LinkedPeakBand],
-    coordinates: Sequence[tuple[SampleLocalMS1Owner, float]],
-    candidates: Sequence[tuple[str, float, float]],
-    *,
-    injections: InjectionSequence,
-    has_direct_support: Callable[[SampleLocalMS1Owner], bool],
-    precursor_ppm: float = MAX_BAND_PRECURSOR_SPAN_PPM,
-) -> tuple[LinkedPeakBand, ...]:
-    """Unite bands that weaker peaks of the same ion show to be one line.
-
-    ``candidates`` are (sample, RT in these coordinates, m/z) of peaks the
-    Backfill standard accepts and the Discovery standard does not. Linked
-    together with the measured peaks they can connect two bands across
-    injections where the line was too weak to be observed. A band takes the line
-    that holds most of its members; established bands on one line that never
-    share an injection join, within the whole row's mass span. Candidates never
-    become members, split a band, or count as support. A band with one direct
-    member is left as it is: one peak follows whichever line passes nearest, and
-    a row made of such peaks would compete with the row that completes them.
-
-    Linking follows the nearest peak, so when every line of an injection jumps
-    together it can step from one line onto its neighbour. The peaks of one
-    injection keep their spacing through such a jump: when members of one band
-    mostly have a second peak some distance later, and members of the other
-    mostly have a second peak the same distance earlier, the two bands are the
-    two peaks of that pair and do not join. A band that holds a few members of
-    the other peak is still judged by where most of its members sit.
-    """
-    if not candidates:
-        return tuple(bands)
-    measured = [
-        (owner.sample_stem, rt, owner.peak.mz, (0, owner.peak.measured_order_key))
-        for owner, rt in coordinates
-    ]
-    weaker = [
-        (stem, rt, mz, (1, mz))
-        for stem, rt, mz in sorted(set(candidates))
-        if stem in injections
-    ]
-    line_of_owner = {
-        coordinates[index][0].owner_id: line
-        for index, line in _linked_components(
-            (*measured, *weaker),
-            injections=injections,
-            max_rt_step_min=MAX_CALIBRATED_RT_STEP_MIN,
-            precursor_ppm=precursor_ppm,
-        )
-        if index < len(measured)
-    }
+    weak = sorted({point for point in candidates if point[0] in injections})
     peaks_of_sample: dict[str, list[tuple[float, float]]] = defaultdict(list)
-    for stem, rt, mz, _ in (*measured, *weaker):
+    for owner, rt in coordinates:
+        peaks_of_sample[owner.sample_stem].append((rt, owner.peak.mz))
+    for stem, rt, mz in weak:
         peaks_of_sample[stem].append((rt, mz))
-    rt_by_owner = {owner.owner_id: rt for owner, rt in coordinates}
 
-    def neighbours(band: LinkedPeakBand) -> list[list[float]]:
-        """Per member, the signed distances to the other peaks of its injection."""
+    @cache
+    def neighbours(i: int) -> list[list[float]]:
         return [
             [
                 rt - rt_by_owner[owner.owner_id]
@@ -521,47 +460,20 @@ def join_bands_through_link_candidates(
                 < abs(rt - rt_by_owner[owner.owner_id])
                 <= 2 * MAX_CALIBRATED_RT_STEP_MIN
             ]
-            for owner in band.members
+            for owner in bands[i].members
         ]
 
-    def members_with(distances: list[list[float]], spacing: float) -> int:
-        return sum(
-            any(
-                abs(value - spacing) <= MAX_SEGMENT_LEVEL_DIFFERENCE_MIN
-                for value in member
-            )
-            for member in distances
+    @cache
+    def opposite(a: tuple[int, ...], b: tuple[int, ...]) -> bool:
+        return _opposite_peak_sides(
+            [member for i in a for member in neighbours(i)],
+            [member for i in b for member in neighbours(i)],
         )
 
-    def are_one_pair(first: int, second: int) -> bool:
-        a, b = neighbours(bands[first]), neighbours(bands[second])
-        for earlier, later in ((a, b), (b, a)):
-            for spacing in {v for member in earlier for v in member if v > 0}:
-                before = members_with(earlier, spacing)
-                after = members_with(later, -spacing)
-                if (
-                    before >= 2
-                    and after >= 2
-                    and before > members_with(earlier, -spacing)
-                    and after > members_with(later, spacing)
-                ):
-                    return True
-        return False
-
-    on_line: dict[int, list[int]] = defaultdict(list)
-    for i, band in enumerate(bands):
-        if sum(has_direct_support(o) for o in band.members) < 2 or not all(
-            o.sample_stem in injections for o in band.members
-        ):
-            continue
-        lines: dict[int, int] = defaultdict(int)
-        for owner in band.members:
-            if owner.owner_id in line_of_owner:
-                lines[line_of_owner[owner.owner_id]] += 1
-        line, count = max(lines.items(), key=lambda item: (item[1], -item[0]))
-        if 2 * count > len(band.members):
-            on_line[line].append(i)
-    parent = {i: i for members in on_line.values() for i in members}
+    parent = {i: i for i in supported}
+    parts = {i: [i] for i in supported}
+    pair_evidence: dict[int, list[tuple[int, ...]]] = {i: [(i,)] for i in supported}
+    level_span = {i: (level[i], level[i]) for i in supported}
 
     def root(i: int) -> int:
         while parent[i] != i:
@@ -569,52 +481,69 @@ def join_bands_through_link_candidates(
             i = parent[i]
         return i
 
-    samples = {i: {o.sample_stem for o in bands[i].members} for i in parent}
-    masses = {
-        i: (
-            min(o.peak.mz for o in bands[i].members),
-            max(o.peak.mz for o in bands[i].members),
-        )
-        for i in parent
-    }
-    joined_bands = {i: [i] for i in parent}
-    for members in on_line.values():
-        ranked = sorted(
-            members,
-            key=lambda i: (-len(bands[i].members), measured_members(bands[i].members)),
-        )
-        for first in ranked:
-            for second in ranked:
-                left, right = root(first), root(second)
-                if left == right or not samples[left].isdisjoint(samples[right]):
-                    continue
-                if any(
-                    are_one_pair(x, y)
-                    for x in joined_bands[left]
-                    for y in joined_bands[right]
-                ):
-                    continue
-                low = min(masses[left][0], masses[right][0])
-                high = max(masses[left][1], masses[right][1])
-                if not within_ppm(high, low, precursor_ppm):
-                    continue
-                parent[right] = left
-                samples[left] |= samples[right]
-                masses[left] = low, high
-                joined_bands[left] += joined_bands[right]
-    joined: dict[int, list[int]] = defaultdict(list)
-    for i in sorted(parent):
-        joined[root(i)].append(i)
+    def join(first: int, second: int, *, by_level: bool) -> None:
+        left, right = root(first), root(second)
+        if left == right or not samples[left].isdisjoint(samples[right]):
+            return
+        low = min(masses[left][0], masses[right][0])
+        high = max(masses[left][1], masses[right][1])
+        earliest = min(level_span[left][0], level_span[right][0])
+        latest = max(level_span[left][1], level_span[right][1])
+        if not within_ppm(high, low, precursor_ppm) or (
+            by_level
+            and not _within_link_step(
+                latest - earliest, MAX_SEGMENT_LEVEL_DIFFERENCE_MIN
+            )
+        ):
+            return
+        if not by_level and any(
+            opposite(a, b) for a in pair_evidence[left] for b in pair_evidence[right]
+        ):
+            return
+        if rank[right] < rank[left]:
+            left, right = right, left
+        parent[right] = left
+        parts[left].extend(parts.pop(right))
+        pair_evidence[left].extend(pair_evidence.pop(right))
+        samples[left] |= samples[right]
+        masses[left] = low, high
+        level_span[left] = earliest, latest
+
+    edges = sorted(
+        (difference, rank[a], rank[b], a, b, by_level)
+        for a in joinable
+        for b, (difference, by_level) in compatible[a].items()
+        if b in joinable and rank[a] < rank[b]
+    )
+    for _, _, _, first, second, by_level in edges:
+        join(first, second, by_level=by_level)
+
+    if weak and len(parts) > 1:
+        line = _candidate_lines(coordinates, weak, injections, precursor_ppm)
+        on_line: dict[int, list[int]] = defaultdict(list)
+        for i, indices in parts.items():
+            members = tuple(o for j in indices for o in bands[j].members)
+            counts = Counter(line[o.owner_id] for o in members)
+            top, count = counts.most_common(1)[0]
+            if 2 * count > len(members):
+                on_line[top].append(i)
+                rank[i] = (-len(members), measured_members(members))
+                if len(indices) > 1:
+                    pair_evidence[i].append(tuple(indices))
+        for indices in on_line.values():
+            for first, second in combinations(sorted(indices, key=rank.__getitem__), 2):
+                join(first, second, by_level=False)
+
     return tuple(
         LinkedPeakBand(
-            tuple(o for j in joined[i] for o in bands[j].members),
+            tuple(o for j in sorted(parts[i]) for o in bands[j].members),
             band.coefficients,
             band.drift_reference,
         )
-        if len(joined.get(i, ())) > 1
+        if i in parts and len(parts[i]) > 1
         else band
         for i, band in enumerate(bands)
-        if i not in parent or root(i) == i
+        if i not in parent or i in parts
     )
 
 

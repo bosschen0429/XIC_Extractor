@@ -98,7 +98,7 @@ method support, and a found peak no writable value
   twice the batch's typical within-band scatter (robust SD 0.05 min) and is an
   operational bound chosen on one 85-injection batch, not a calibrated error
   rate; isomers seen together only by Backfill remain invisible to it.
-- **Two segments that keep one distance to a third band are one line.** Where
+- **A third band can connect segments that do not share a level.** Where
   the calibration leaves a line drifting, its segments do not share a level.
   A difference inside one injection does not move with that injection's shift:
   two supported segments with no common injection join when each keeps a
@@ -120,7 +120,9 @@ method support, and a found peak no writable value
   Linking follows the nearest peak, so it can step onto the neighbouring line
   where every line of an injection jumps together. The spacing inside one
   injection survives such a jump: two bands whose members mostly sit on
-  opposite sides of one pair of peaks are that pair and do not join.
+  opposite sides of one pair of peaks do not join on the strength of a weak
+  line or a shared distance to a third band. The direct level match above
+  keeps its own co-occurrence and whole-row checks.
 - **A join that fails the row checks is undone, not discarded.** Joined bands
   are checked for shape and contrast as one row. When the joined row fails and
   a band inside it passes on its own, every row that stands without the join

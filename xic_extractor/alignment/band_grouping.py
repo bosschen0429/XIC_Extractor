@@ -30,7 +30,6 @@ from xic_extractor.alignment.peak_band_linking import (
     band_extension_distance,
     competing_band_members,
     join_bands_across_gaps,
-    join_bands_through_link_candidates,
     link_peak_bands,
     link_with_band_drift,
 )
@@ -77,7 +76,8 @@ def group_peak_bands(
     """Bind independently known identities and link the remaining measured peaks.
 
     ``link_candidates`` are (sample, m/z, measured apex RT) of weaker peaks of
-    these ions; only the final rows read them, to join bands they connect.
+    these ions; only the final rows read them, to connect bands or distinguish
+    two bands that appear to follow the same reference or weak line.
     Without ``join_segments`` the final rows are the linked bands themselves:
     neither levels nor weaker peaks join two of them.
     """
@@ -129,14 +129,7 @@ def group_peak_bands(
             bands = join_bands_across_gaps(
                 bands,
                 points,
-                injections=injections,
-                has_direct_support=has_cid_nl_activation_support,
-                precursor_ppm=precursor_ppm,
-            )
-            bands = join_bands_through_link_candidates(
-                bands,
-                points,
-                tuple(
+                candidates=tuple(
                     (stem, _measured_rt_in_frame(stem, rt, rt_frame), mz)
                     for stem, mz, rt in link_candidates
                 ),
