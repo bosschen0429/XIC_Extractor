@@ -321,7 +321,7 @@ def _derive_lane_evidence_state(
             raise CellObservationContractError(
                 "outside-group lane cannot supply local observation evidence"
             )
-        return "not_searched"
+        return "unresolved"
     no_request_decision = association.position.no_request_decision
     if association.position.planning_reason == "backfill_disabled":
         return "not_searched"

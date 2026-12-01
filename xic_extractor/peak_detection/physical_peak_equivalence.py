@@ -92,7 +92,7 @@ def compare_physical_peak_views(
         for trace in traces
     )
     same_apex = apices[0] == apices[1] and lower < apices[0] < upper
-    if same_apex and overlaps[0] and overlaps[0] == overlaps[1]:
+    if same_apex and _differs_only_at_window_edges(overlaps, apices[0]):
         return "same"
     selected_traces = tuple(
         tuple(
@@ -144,6 +144,26 @@ def compare_physical_peak_views(
         apices,
         profile=left.profile,
         require_qualified=True,
+    )
+
+
+def _differs_only_at_window_edges(
+    overlaps: tuple[tuple[tuple[float, float], ...], ...],
+    apex_rt_min: float,
+) -> bool:
+    """One peak read through two overlapping mass windows.
+
+    A centroid just inside one window's edge reads zero in the other, so the
+    traces may differ only on scans where one of them reads zero. The shared
+    apex scan reads the same signal in both; every scan both windows observe
+    reads exactly the same intensity.
+    """
+    left, right = (dict(points) for points in overlaps)
+    apex = left.get(apex_rt_min)
+    if left.keys() != right.keys() or not apex or right[apex_rt_min] != apex:
+        return False
+    return all(
+        value == right[rt] for rt, value in left.items() if value > 0 and right[rt] > 0
     )
 
 
