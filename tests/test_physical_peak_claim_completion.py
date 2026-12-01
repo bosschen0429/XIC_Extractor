@@ -478,6 +478,34 @@ def test_acquired_valley_keeps_lobes_distinct_at_any_smoothing_width(window_poin
     assert compare_physical_peak_views(*views) == "distinct"
 
 
+def test_centroid_at_one_window_edge_does_not_split_one_peak():
+    """Two XIC windows a few ppm apart read one peak; a centroid just inside
+    one window's edge adds signal there and reads zero in the other."""
+    rt = np.linspace(4.0, 6.0, 201)
+    raw = np.where(
+        abs(rt - 5.0) < 0.25, 1000 * np.exp(-0.5 * ((rt - 5.0) / 0.1) ** 2), 0
+    )
+    edge = raw.copy()
+    edge[(rt > 5.25) & (rt < 5.35)] = 600.0
+    assert max(edge) == max(raw)
+    views = [
+        PhysicalPeakView(
+            "source",
+            5.0,
+            4.7,
+            5.4,
+            mz,
+            20.0,
+            rt,
+            signal,
+            profile=DEFAULT_SIGNAL_PROCESSING_PROFILE,
+        )
+        for mz, signal in ((500.0, raw), (500.0005, edge))
+    ]
+    assert compare_physical_peak_views(*views) == "same"
+    assert compare_physical_peak_views(*reversed(views)) == "same"
+
+
 @pytest.mark.parametrize("difference", ["peak_height", "flanks"])
 def test_same_apex_does_not_hide_changed_peak_height_or_substantial_flanks(difference):
     rt = np.linspace(4.0, 6.0, 201)
