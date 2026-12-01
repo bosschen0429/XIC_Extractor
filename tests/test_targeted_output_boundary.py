@@ -25,6 +25,7 @@ from xic_extractor.applications.targeted import (
 )
 from xic_extractor.applications.targeted.application import (
     TargetedApplicationService,
+    WorkbookCollisionPolicy,
     build_targeted_application_request,
 )
 from xic_extractor.applications.targeted.output_boundary import (
@@ -455,11 +456,15 @@ def test_collision_leaves_existing_output_and_publishes_nothing_else(
     ]
 
 
-@pytest.mark.parametrize("suffix_on_collision", [False, True], ids=["explicit", "auto"])
+@pytest.mark.parametrize(
+    "collision_policy",
+    [WorkbookCollisionPolicy.REFUSE, WorkbookCollisionPolicy.NUMBER],
+    ids=["explicit", "auto"],
+)
 def test_noncooperating_collision_after_precheck_is_not_replaced(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    suffix_on_collision: bool,
+    collision_policy: WorkbookCollisionPolicy,
 ) -> None:
     config, target, output = production_case(tmp_path)
     request = build_targeted_application_request(
@@ -476,9 +481,9 @@ def test_noncooperating_collision_after_precheck_is_not_replaced(
 
     monkeypatch.setattr(targeted_output_boundary.os, "link", create_before_link)
 
-    if suffix_on_collision:
+    if collision_policy is WorkbookCollisionPolicy.NUMBER:
         publication = publish_targeted_outputs(
-            completed, excel_output_path=preferred, suffix_on_collision=True
+            completed, excel_output_path=preferred, collision_policy=collision_policy
         )
         (workbook_path,) = publication.paths
         assert workbook_path == preferred.with_stem("xic_results_2")
@@ -640,7 +645,11 @@ def test_render_failure_publishes_no_final_output(
         publish_targeted_outputs(
             finalized,
             excel_output_path=request.excel_output_path,
-            replace_existing=existing_output,
+            collision_policy=(
+                WorkbookCollisionPolicy.REPLACE
+                if existing_output
+                else WorkbookCollisionPolicy.REFUSE
+            ),
         )
 
     if previous is None:
@@ -739,11 +748,11 @@ def test_replay_replaces_its_workbook(tmp_path: Path) -> None:
     ).paths
     original_paths[0].write_bytes(b"stale replay output")
 
-    replay_request = replace(request, replace_existing_outputs=True)
+    replay_request = replace(request, collision_policy=WorkbookCollisionPolicy.REPLACE)
     replay_paths = publish_targeted_outputs(
         finalized,
         excel_output_path=replay_request.excel_output_path,
-        replace_existing=True,
+        collision_policy=replay_request.collision_policy,
     ).paths
 
     assert replay_paths == original_paths
@@ -782,7 +791,7 @@ def test_replay_commit_failure_restores_previous_workbook(
         publish_targeted_outputs(
             finalized,
             excel_output_path=request.excel_output_path,
-            replace_existing=True,
+            collision_policy=WorkbookCollisionPolicy.REPLACE,
         )
 
     assert destination.read_bytes() == original_bytes
@@ -826,7 +835,7 @@ def test_failed_primary_restore_uses_fallback_to_restore_workbook(
         publish_targeted_outputs(
             finalized,
             excel_output_path=request.excel_output_path,
-            replace_existing=True,
+            collision_policy=WorkbookCollisionPolicy.REPLACE,
         )
 
     assert destination.read_bytes() == original_bytes
@@ -1703,14 +1712,14 @@ def test_post_replacement_cancellation_or_callback_failure_restores_workbook(
             publish_targeted_outputs(
                 completed,
                 excel_output_path=destination,
-                replace_existing=True,
+                collision_policy=WorkbookCollisionPolicy.REPLACE,
                 should_cancel=cancellation,
             )
     else:
         publication = publish_targeted_outputs(
             completed,
             excel_output_path=destination,
-            replace_existing=True,
+            collision_policy=WorkbookCollisionPolicy.REPLACE,
             should_cancel=cancellation,
         )
         assert publication.paths == ()
@@ -1759,7 +1768,7 @@ def test_failed_publication_recovery_retains_the_only_previous_workbook(
         publish_targeted_outputs(
             new_completed,
             excel_output_path=destination,
-            replace_existing=True,
+            collision_policy=WorkbookCollisionPolicy.REPLACE,
             should_cancel=lambda: published,
         )
     assert len(saved) == 1
@@ -1800,7 +1809,9 @@ def test_windows_open_workbook_rejects_replacement_without_losing_previous_bytes
     with destination.open("rb"):
         with pytest.raises(TargetedOutputBoundaryError, match="commit failed"):
             publish_targeted_outputs(
-                completed, excel_output_path=destination, replace_existing=True
+                completed,
+                excel_output_path=destination,
+                collision_policy=WorkbookCollisionPolicy.REPLACE,
             )
     assert destination.read_bytes() == old
     assert not list(config.output_dir.glob(".xic-targeted-publish-*"))

@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass, replace
+from enum import Enum, auto
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, TypeAlias
 
@@ -21,6 +22,14 @@ if TYPE_CHECKING:
 
 class TargetedOutputBoundaryError(RuntimeError):
     """Raised before a complete finalized output set can be published."""
+
+
+class WorkbookCollisionPolicy(Enum):
+    """What to do when the requested workbook path is occupied."""
+
+    REFUSE = auto()
+    REPLACE = auto()
+    NUMBER = auto()
 
 
 class TargetedRunner(Protocol):
@@ -56,8 +65,7 @@ class TargetedApplicationRequest:
     on_samples_resolved: Callable[[AnalysisSet], None] | None = None
 
     excel_output_path: Path | None = None
-    replace_existing_outputs: bool = False
-    suffix_on_output_collision: bool = False
+    collision_policy: WorkbookCollisionPolicy = WorkbookCollisionPolicy.REFUSE
 
 
 @dataclass(frozen=True)
@@ -142,8 +150,7 @@ class TargetedApplicationService:
         publication = publish_targeted_outputs(
             completed_workflow,
             excel_output_path=resolved_request.excel_output_path,
-            replace_existing=resolved_request.replace_existing_outputs,
-            suffix_on_collision=resolved_request.suffix_on_output_collision,
+            collision_policy=resolved_request.collision_policy,
             should_cancel=resolved_request.should_stop,
         )
         return TargetedApplicationExecution(
@@ -164,8 +171,7 @@ def build_targeted_application_request(
     report_sample_progress: bool = False,
     on_samples_resolved: Callable[[AnalysisSet], None] | None = None,
     excel_output_path: Path | None = None,
-    replace_existing_outputs: bool = False,
-    suffix_on_output_collision: bool = False,
+    collision_policy: WorkbookCollisionPolicy = WorkbookCollisionPolicy.REFUSE,
 ) -> TargetedApplicationRequest:
     return TargetedApplicationRequest(
         config=config,
@@ -177,8 +183,7 @@ def build_targeted_application_request(
         report_sample_progress=report_sample_progress,
         on_samples_resolved=on_samples_resolved,
         excel_output_path=excel_output_path,
-        replace_existing_outputs=replace_existing_outputs,
-        suffix_on_output_collision=suffix_on_output_collision,
+        collision_policy=collision_policy,
     )
 
 

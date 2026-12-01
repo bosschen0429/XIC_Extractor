@@ -6,6 +6,7 @@ from pathlib import Path
 
 from xic_extractor import extractor
 from xic_extractor.applications.targeted.application import (
+    WorkbookCollisionPolicy,
     build_canonical_targeted_application_service,
     build_targeted_application_request,
 )
@@ -43,7 +44,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     targets,
                     progress_callback=_print_progress,
                     excel_output_path=targeted_workbook_path(config.output_dir),
-                    suffix_on_output_collision=True,
+                    collision_policy=WorkbookCollisionPolicy.NUMBER,
                 )
             )
             .active_output

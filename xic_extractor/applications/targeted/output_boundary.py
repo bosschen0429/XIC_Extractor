@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Iterator
 from xic_extractor.applications.targeted.application import (
     TargetedOutputBoundaryError,
     TargetedPublication,
+    WorkbookCollisionPolicy,
 )
 from xic_extractor.output.excel_pipeline import write_excel_from_run_output
 
@@ -48,8 +49,7 @@ def publish_targeted_outputs(
     completed_workflow: CompletedTargetedProductionWorkflow,
     *,
     excel_output_path: Path | None,
-    replace_existing: bool = False,
-    suffix_on_collision: bool = False,
+    collision_policy: WorkbookCollisionPolicy = WorkbookCollisionPolicy.REFUSE,
     should_cancel: Callable[[], bool] | None = None,
 ) -> TargetedPublication:
     """Publish a completed workbook; automatic names may claim a numbered suffix."""
@@ -70,6 +70,7 @@ def publish_targeted_outputs(
             output_path=stage_excel,
         )
         final = excel_output_path
+        replace_existing = collision_policy is WorkbookCollisionPolicy.REPLACE
         suffix = 2
         while True:
             try:
@@ -80,7 +81,7 @@ def publish_targeted_outputs(
                     should_cancel=should_cancel,
                 )
             except _TargetedDestinationCollision:
-                if not suffix_on_collision or replace_existing:
+                if collision_policy is not WorkbookCollisionPolicy.NUMBER:
                     raise
                 if should_cancel is not None and should_cancel():
                     raise _TargetedPublicationCancelled from None
