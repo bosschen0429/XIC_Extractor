@@ -17,8 +17,11 @@ from xic_extractor.alignment.cell_observation.observations import CidNlCellGroup
 from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.alignment.result.scientific_alignment import ObservedSearchSubject
 from xic_extractor.alignment.rt_frame import RtFrame
-from xic_extractor.configuration.models import ExtractionConfig
-from xic_extractor.extraction.target_extraction import credible_istd_anchor_rt
+from xic_extractor.configuration.models import ExtractionConfig, Target
+from xic_extractor.extraction.target_extraction import (
+    credible_istd_anchor_rt,
+    current_target_reference_rt,
+)
 from xic_extractor.extraction.targeted_capture_population import (
     TargetedCapturePopulation,
     bound_acquisition_trace,
@@ -37,6 +40,7 @@ def resolve_targeted_istd_backfill(
     config: ExtractionConfig,
     alignment_config: AlignmentConfig,
     rt_frame: RtFrame,
+    paired_target: Target | None = None,
 ) -> IstdAnchoredBackfill:
     """Backfill samples without their own SUPPORT from a Target's SUPPORT peers."""
 
@@ -66,6 +70,13 @@ def resolve_targeted_istd_backfill(
         rt_half_window_min=alignment_config.preferred_rt_sec / 60.0,
         alignment_config=alignment_config,
         rt_frame=rt_frame,
+        paired_offset_min=(
+            current_target_reference_rt(
+                target, reference_rt=0.0, paired_target=paired_target
+            )
+            if paired_target is not None and not target.is_istd
+            else None
+        ),
     )
 
 

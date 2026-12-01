@@ -1,8 +1,9 @@
 """ISTD-anchored conservative Backfill for one fixed Target.
 
 A Target that is an internal standard, or is paired with one, may recover a
-sample without its own SUPPORT from the CID-NL peak group its confirmed peers
-form. This module
+sample without its own SUPPORT wherever its search position can be located:
+from the paired ISTD first, otherwise from the Target's own direct SUPPORT.
+A Target is always one row, so no count of supporting samples gates it. This module
 assembles that decision from domain models only: direct SUPPORT peers, the
 per-sample method assessments, the sample population, and the paired-ISTD
 observations that localize a recovery window. It reads no acquisition result;
@@ -18,9 +19,9 @@ from types import MappingProxyType
 from xic_extractor.alignment.backfill.conservative import (
     ConservativeBackfillCellDecision,
     assess_conservative_backfill_group,
+    is_backfill_eligible_sample,
     map_conservative_backfill_candidates,
     mint_conservative_backfill_candidate_universe,
-    plan_conservative_backfill_targets,
 )
 from xic_extractor.alignment.band_grouping import group_peak_bands
 from xic_extractor.alignment.band_rt_location import BandRtLocator
@@ -30,6 +31,9 @@ from xic_extractor.alignment.cell_observation.observations import (
     mint_cell_observation,
 )
 from xic_extractor.alignment.config import AlignmentConfig
+from xic_extractor.alignment.cross_sample.peak_groups import (
+    CrossSamplePeakGroupHypothesis,
+)
 from xic_extractor.alignment.hypothesis_owner_adapter import (
     owner_from_cid_nl_assessment_support,
 )
@@ -66,8 +70,12 @@ def resolve_istd_anchored_backfill(
     rt_half_window_min: float,
     alignment_config: AlignmentConfig,
     rt_frame: RtFrame,
+    paired_offset_min: float | None = None,
 ) -> IstdAnchoredBackfill:
     """Decide Backfill for samples without their own SUPPORT from SUPPORT peers.
+
+    ``paired_offset_min`` is the method's analyte-to-ISTD offset, used where too
+    few confirmed pairs exist to measure it.
 
     ``paired_istd_observations`` is called only when a Backfill plan exists, so
     a Target without a recoverable group never mints them. Direct observations
@@ -102,11 +110,17 @@ def resolve_istd_anchored_backfill(
         if owners
         else ()
     )
-    plans = (
-        plan_conservative_backfill_targets(groups, sample_population=sample_population)
-        if len(groups) == 1
-        else ()
-    )
+    plans: tuple[tuple[CrossSamplePeakGroupHypothesis, frozenset[str]], ...] = ()
+    if len(groups) == 1:
+        (group,) = groups
+        members = {member.sample_key for member in group.member_subjects}
+        missing = frozenset(
+            sample.sample_name
+            for sample in sample_population
+            if is_backfill_eligible_sample(sample) and sample.sample_name not in members
+        )
+        if missing:
+            plans = ((group, missing),)
     paired_observations = tuple(paired_istd_observations()) if plans else ()
     pair_rts = {
         sample_by_id[peak.sample_key].raw_stem: peak.rt_apex_min
@@ -162,21 +176,29 @@ def resolve_istd_anchored_backfill(
                 for support in direct_supports
             ),
         )
-        locate_missing = (
-            locator.backfill_locations
-            if target.is_istd
-            else locator.paired_istd_locations
+        missing_stems = tuple(
+            sample_by_id[sample_id].raw_stem for sample_id in sorted(missing_ids)
         )
-        locations = locate_missing(
-            tuple(
-                sample_by_id[sample_id].raw_stem for sample_id in sorted(missing_ids)
-            ),
-            reference_samples=frozenset(
-                support.sample.raw_stem for support in direct_supports
-            ),
-            rt_frame=rt_frame,
-            backfill_half_window_min=rt_half_window_min,
-            paired_istd_rts=pair_rts,
+        reference_samples = frozenset(
+            support.sample.raw_stem for support in direct_supports
+        )
+        locations = (
+            locator.backfill_locations(
+                missing_stems,
+                reference_samples=reference_samples,
+                rt_frame=rt_frame,
+                backfill_half_window_min=rt_half_window_min,
+                paired_istd_rts=pair_rts,
+            )
+            if target.is_istd
+            else locator.paired_istd_locations(
+                missing_stems,
+                reference_samples=reference_samples,
+                rt_frame=rt_frame,
+                backfill_half_window_min=rt_half_window_min,
+                paired_istd_rts=pair_rts,
+                expected_offset_min=paired_offset_min,
+            )
         )
         for sample_id in sorted(missing_ids):
             sample = sample_by_id[sample_id]

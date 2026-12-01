@@ -285,6 +285,84 @@ def test_istd_backfill_revisits_every_evaluated_sample_without_its_own_support(
     }
 
 
+@pytest.mark.parametrize("paired_offset_min", [0.0, None])
+def test_analyte_backfill_is_located_by_its_paired_istd_without_a_support_count(
+    tmp_path: Path, paired_offset_min: float | None
+) -> None:
+    """One direct SUPPORT is enough to search: the paired ISTD locates it with
+    the method's offset. Without that offset, one pair cannot measure it and the
+    sample has no search position."""
+    from xic_extractor.alignment.backfill.istd_anchored import (
+        resolve_istd_anchored_backfill,
+    )
+    from xic_extractor.alignment.cell_observation.group_context import (
+        CidNlCellGroupSupport,
+    )
+
+    fixture = _study_fixture(tmp_path, ("s1", "missing"))
+    _group, cells = _grouped_fixture(
+        fixture, support_apex_by_sample={"s1": 8.0}, invocation="paired"
+    )
+    support_assessment = next(
+        cell.method_assessment for cell in cells if cell.sample_key == "s1"
+    )
+    held = mint_cid_nl_method_assessment(
+        sample=fixture.sample("missing"),
+        acquisition_source=fixture.source(fixture.sample("missing")),
+        target=fixture.target,
+        detector_invocation_id="paired:missing",
+        evaluation_receipt=CidNlEvaluationReceipt(
+            query_rt_min=7.5,
+            query_rt_max=8.6,
+            support_policy=cid_nl_support_policy(),
+            acquisition_supported=True,
+            search_completed=True,
+            reason_code=None,
+        ),
+        candidate_peaks=(_peak(fixture, "missing", apex_rt=8.0),),
+    )
+    assert held.method_result == "HOLD"
+    supports = (
+        CidNlCellGroupSupport(
+            sample=fixture.sample("s1"),
+            assessment=support_assessment,
+            hypothesis=compose_cid_nl_peak_hypotheses_from_assessment(
+                sample=fixture.sample("s1"), assessment=support_assessment
+            )[0],
+        ),
+    )
+
+    result = resolve_istd_anchored_backfill(
+        sample_population=fixture.samples,
+        target=fixture.target,
+        direct_supports=supports,
+        sample_assessments=(
+            (fixture.sample("s1"), support_assessment),
+            (fixture.sample("missing"), held),
+        ),
+        paired_istd_observations=lambda: tuple(
+            _peak(fixture, stem, apex_rt=8.0) for stem in ("s1", "missing")
+        ),
+        rt_half_window_min=1.0,
+        alignment_config=AlignmentConfig(),
+        rt_frame=SampleRtFrame.from_samples(fixture.samples),
+        paired_offset_min=paired_offset_min,
+    )
+
+    located = {
+        decision.target_cell.sample_key: decision.candidate_universe.localization
+        for decision in result.decisions
+        if decision.candidate_universe is not None
+    }
+    if paired_offset_min is None:
+        assert located == {}
+    else:
+        (location,) = located.values()
+        assert location.location.basis == "paired_istd"
+        assert location.location.query_rt == pytest.approx(8.0)
+        assert location.reliable
+
+
 def test_two_candidate_peaks_cannot_fill_one_group(tmp_path):
     fixture = _study_fixture(tmp_path, ("s1", "s2", "missing"))
     _, cells = _grouped_fixture(

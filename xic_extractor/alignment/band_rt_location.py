@@ -67,11 +67,15 @@ class BandRtLocator:
         rt_frame: RtFrame,
         backfill_half_window_min: float,
         paired_istd_rts: Mapping[str, float],
+        expected_offset_min: float | None = None,
     ) -> Mapping[str, BackfillPeakLocation]:
         """Localize missing samples from confirmed same-cohort paired offsets.
 
-        Missing paired support supplies no location. Excessive peer scatter
-        retains the paired coordinate but does not authorize recovery there.
+        A sample without its paired ISTD has no location. A cohort with fewer
+        than two confirmed pairs uses ``expected_offset_min``, the method's
+        offset, at the tolerance floor; without it that cohort has no location.
+        Excessive peer scatter retains the paired coordinate but does not
+        authorize recovery there.
         """
         paired_locations: dict[str, BackfillPeakLocation] = {}
         paired_samples = [
@@ -105,6 +109,12 @@ class BandRtLocator:
                 if residual_p90 <= half_window_sec
                 else None,
             )
+        if expected_offset_min is not None:
+            for cohort in paired_cohorts - paired_summaries.keys():
+                paired_summaries[cohort] = (
+                    expected_offset_min,
+                    min(self.tolerance_floor_sec, half_window_sec),
+                )
         for sample in paired_samples:
             summary = paired_summaries.get(rt_frame.sample_cohorts.get(sample))
             if summary is not None:

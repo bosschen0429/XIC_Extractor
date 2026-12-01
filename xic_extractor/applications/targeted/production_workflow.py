@@ -702,6 +702,10 @@ def _execute_target(
         config=request.config,
         alignment_config=alignment_config,
         rt_frame=context.rt_frame,
+        paired_target=next(
+            (item for item in context.targets if item.label == target.istd_pair),
+            None,
+        ),
     )
     population = population.with_recovered_peaks(backfill.recovery_observations)
     assessment_tuple = tuple(
