@@ -57,8 +57,8 @@ ion with a minor doubly charged neighbour is kept. Genuine doubly charged
 compounds carrying the loss are excluded with them. An ion whose isotope shows
 in only one apex scan stays undecided and is kept: on 8RAW, 294.605 has a
 21–23% companion in one scan of two samples and none in a third; on 85RAW,
-420.627 has a 26–71% companion in the apex scan only, absent from flanking
-scans where it would clear the noise floor.
+420.627 has a 26–71% companion in the apex scan only, and in three samples it
+is absent from flanking scans where that ratio would clear the noise floor.
 
 ### Precursor and loss evidence
 
