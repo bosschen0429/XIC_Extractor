@@ -255,9 +255,15 @@ class TargetedWorkbookSource:
         for spec in selected:
             label = spec["Label"]
             mz = saved_number(spec.get("m/z"))
-            ppm = saved_number(spec.get("ppm tol", 5.0))
-            if mz is None or mz <= 0 or ppm is None or ppm <= 0:
-                raise ExplanationError(f"{label} 缺少有效的 m/z 或 ppm 設定。")
+            ppm = saved_number(spec.get("ppm tol"))
+            if mz is None or mz <= 0:
+                raise ExplanationError(
+                    f"重讀 RAW 曲線需要 Targets 中有效的 {label} / m/z。"
+                )
+            if ppm is None or ppm <= 0:
+                raise ExplanationError(
+                    f"重讀 RAW 曲線需要 Targets 中有效的 {label} / ppm tol。"
+                )
             coordinates[label] = (mz, ppm)
         return coordinates
 
@@ -295,7 +301,6 @@ class TargetedWorkbookSource:
         self,
     ) -> tuple[MassRecalibration, SignalProcessingProfile]:
         from xic_extractor.configuration.mass_recalibration import (
-            MassRecalibration,
             resolve_mass_recalibration,
         )
         from xic_extractor.configuration.signal_processing_profile import (
@@ -303,19 +308,34 @@ class TargetedWorkbookSource:
         )
 
         metadata = dict(cast(list[tuple[str, Any]], self.summary["method_context"]))
-        return (
-            resolve_mass_recalibration(
-                metadata.get("mass_recalibration", MassRecalibration.NONE)
-            ),
-            resolve_signal_processing_profile(
-                signal_processing_method=metadata.get("signal_processing_method")
-                or "gaussian",
-                signal_processing_window_points=metadata.get(
-                    "signal_processing_window_points"
-                )
-                or 15,
-            ),
-        )
+        missing = [
+            key
+            for key in (
+                "mass_recalibration",
+                "signal_processing_method",
+                "signal_processing_window_points",
+            )
+            if (value := metadata.get(key)) is None
+            or (isinstance(value, str) and not value.strip())
+        ]
+        if missing:
+            raise ExplanationError(
+                f"工作簿 Run Metadata 缺少重讀 RAW 曲線所需設定：{'、'.join(missing)}。"
+            )
+        try:
+            return (
+                resolve_mass_recalibration(metadata["mass_recalibration"]),
+                resolve_signal_processing_profile(
+                    signal_processing_method=metadata["signal_processing_method"],
+                    signal_processing_window_points=metadata[
+                        "signal_processing_window_points"
+                    ],
+                ),
+            )
+        except (TypeError, ValueError) as exc:
+            raise ExplanationError(
+                f"工作簿 Run Metadata 的 RAW 曲線設定無效：{exc}"
+            ) from exc
 
     def select_items(self, sample_ids: set[str], selection):
         items = []
