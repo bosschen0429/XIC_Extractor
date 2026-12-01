@@ -29,6 +29,17 @@ The bootstrap uses locked dev dependencies and creates a worktree-local copy of
 the ignored local env. Treat a failed runtime check as environment uncertainty,
 not a product finding.
 
+## Git commit hooks
+
+Install the hook runner outside the worktree environments:
+
+    uv tool install prek==0.6.0
+    prek install
+
+Run the first command once per machine user and the second once per clone.
+Linked worktrees share the Git hook; its checks still run in the committing
+worktree. The checks are configured in `.pre-commit-config.yaml`.
+
 ## Local Inputs
 
 Machine-specific values live in ignored .env.xic-local; config/env.example is
