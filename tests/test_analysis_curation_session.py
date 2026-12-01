@@ -34,10 +34,6 @@ function fakeClock() {
     },
   };
 }
-const samples = [
-  {raw_stem: 'S1', sample_role: 'sample', excluded: false},
-  {raw_stem: 'QC', sample_role: 'qc', excluded: false},
-];
 const detection = source => ({source_dir: source, steps: [{
   key: 'finite_fraction', label: '有效值比例',
   parameters: [{key: 'min_finite_fraction', label: '最低比例'}],
@@ -66,7 +62,7 @@ function setup(overrides = {}) {
   return {session, clock, requests, started, adopted};
 }
 async function ready(fixture) {
-  fixture.session.load('/run', samples);
+  fixture.session.load('/run');
   await fixture.clock.run(2);
   assert.equal(fixture.session.snapshot.canExport, true);
 }
@@ -80,9 +76,7 @@ def test_export_uses_the_previewed_draft_and_owns_readonly_snapshots():
     _run_curation_case(
         """
 const fixture = setup();
-const input = structuredClone(samples);
-fixture.session.load('/run', input);
-input[0].excluded = true;
+fixture.session.load('/run');
 await fixture.clock.run(2);
 assert.equal(fixture.session.snapshot.canExport, true);
 assert.throws(() => {
@@ -91,10 +85,6 @@ assert.throws(() => {
 }, TypeError);
 const expected = {
   source_dir: '/run', sample_metadata_path: '', istd_path: '', nucleoside_path: '',
-  samples: [
-    {raw_stem: 'S1', sample_role: 'sample', excluded: false},
-    {raw_stem: 'QC', sample_role: 'qc', excluded: false},
-  ],
   steps: {finite_fraction: {min_finite_fraction: 0.6}},
 };
 assert.deepEqual(fixture.requests.find(r => r.path.endsWith('/preview')).values,
@@ -142,7 +132,7 @@ assert.deepEqual(attempted[1], {kind: 'curation', values: {preview_id: 'preview-
     )
 
 
-def test_a_new_source_immediately_retires_detection_preview_and_run_samples():
+def test_a_new_source_immediately_retires_detection_and_preview():
     _run_curation_case(
         """
 const fixture = setup();
@@ -159,7 +149,6 @@ await fixture.clock.run(2);
 const requested = fixture.requests.filter(r => r.path.endsWith('/preview')).at(-1);
 assert.equal(requested.values.source_dir, '/another');
 assert.equal(requested.values.sample_metadata_path, '/samples.tsv');
-assert.equal(requested.values.samples, null);
 assert.equal(fixture.session.snapshot.canExport, true);
 """
     )
@@ -204,9 +193,9 @@ const fixture = setup({request: async (path, values) => {
     return values.source_dir === '/old' ? old.promise : detection(values.source_dir);
   return preview(1);
 }});
-fixture.session.load('/old', samples);
+fixture.session.load('/old');
 await fixture.clock.run();
-fixture.session.load('/new', samples);
+fixture.session.load('/new');
 await fixture.clock.run();
 old.reject(new Error('old folder cannot be read'));
 await flush();
@@ -230,7 +219,7 @@ const fixture = setup({request: async (path, values) => {
   }
   return preview(2);
 }});
-fixture.session.load('/run', samples);
+fixture.session.load('/run');
 await fixture.clock.run();
 assert.equal(fixture.session.snapshot.sourceError, 'source unavailable');
 fixture.session.setSources({source_dir: '/run', sample_metadata_path: '',
@@ -342,7 +331,7 @@ fixture.session.subscribe(() => notifications++);
 let exporting;
 if (phase === 'source') {
   hold = true;
-  fixture.session.load('/run', samples);
+  fixture.session.load('/run');
   await fixture.clock.run();
 } else {
   await ready(fixture);

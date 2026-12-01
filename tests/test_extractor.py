@@ -1375,10 +1375,15 @@ def test_formal_run_does_not_publish_on_raw_read_failure(
 ) -> None:
     config = _config(tmp_path)
     (config.data_dir / "Bad.raw").write_text("", encoding="utf-8")
+    (config.data_dir / "Good.raw").write_text("", encoding="utf-8")
     targets = [_target("WithNL")]
     monkeypatch.setattr(
         _OPEN_RAW_SEAM,
-        _open_raw_factory(errors={"Bad.raw": RuntimeError("file locked")}),
+        _open_raw_factory(
+            errors={"Bad.raw": RuntimeError("file locked")},
+            peak_center=9.0,
+            fragments=[(9.0, 258.1085, 142.0611)],
+        ),
     )
 
     workbook_path = config.output_dir / "xic_results.xlsx"
@@ -1387,7 +1392,7 @@ def test_formal_run_does_not_publish_on_raw_read_failure(
     ):
         _run_formal_selection(config, targets, workbook_path=workbook_path)
 
-    assert not workbook_path.exists()
+    assert not list(config.output_dir.iterdir())
 
 
 def test_acquisition_records_file_error_and_continues(

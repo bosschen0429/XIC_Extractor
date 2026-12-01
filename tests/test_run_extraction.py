@@ -2,9 +2,10 @@ import json
 import math
 import re
 from contextlib import closing
+from os import utime
 
 import pytest
-from openpyxl import load_workbook
+from openpyxl import Workbook, load_workbook
 
 from scripts import run_extraction
 from tests.targeted_cli_fixtures import TARGET, synthetic_batch
@@ -40,6 +41,11 @@ def test_default_cli_publishes_sample_measurements(tmp_path, monkeypatch, capsys
         assert receipt["strategy"] == "cid-nl"
         assert receipt["candidate_coverage"] == "complete_acquisition_exact_mass"
         assert receipt["cid_nl_mass_policy"]["nl_tolerance_ppm"] == 10
+        header, *values = book["Sample Context"].values
+        assert {
+            (row[header.index("raw_stem")], row[header.index("sample_role")])
+            for row in values
+        } == {("SampleA", "sample"), ("SampleB", "sample")}
         header, *values = book["XIC Results"].values
         assert {"依據", "疑點"} <= set(header)
         rows = [dict(zip(header, row, strict=True)) for row in values]
@@ -82,6 +88,86 @@ def test_cli_uses_chosen_batch_and_target_list_snapshot(tmp_path, monkeypatch):
         header, values = book["XIC Results"].values
         row = dict(zip(header, values, strict=True))
         assert (row["SampleName"], row["Target"]) == ("NewBatch", "Chosen")
+
+
+@pytest.mark.parametrize("active_sheet", ["Cover", "Sequence"])
+def test_cli_publishes_the_adopted_sample_roster(tmp_path, monkeypatch, active_sheet):
+    """The RAW chronology, not the sequence document numbering, owns order."""
+    from xic_inspector.api import SelectionRequest, prepare_report
+
+    heights = {"SampleA": 1000, "PoolB": 2200}
+    raw_dir = synthetic_batch(tmp_path, monkeypatch, heights)
+    for stem, stamp in (("PoolB", 1_760_000_000), ("SampleA", 1_760_000_060)):
+        utime(raw_dir / f"{stem}.raw", (stamp, stamp))
+    sequence = tmp_path / "sequence.xlsx"
+    with closing(Workbook()) as source:
+        source.active.title = "Cover"
+        source.active.append(["Sequence export"])
+        source.active.append(["See the Sequence sheet"])
+        sheet = source.create_sheet("Sequence")
+        sheet.append(["Order", "File Name", "Sample Name", "Sample Type", "Group"])
+        sheet.append([1, "SampleA", "SampleA", "Sample", "Tumor"])
+        sheet.append([2, "PoolB", "PoolB", "QC", "Tumor"])
+        source.active = source[active_sheet]
+        source.save(sequence)
+
+    assert (
+        run_extraction.main(
+            ["--base-dir", str(tmp_path), "--injection-order-source", str(sequence)]
+        )
+        == 0
+    )
+    (path,) = (tmp_path / "output").glob("*.xlsx")
+    sequence.unlink()
+    with closing(load_workbook(path, read_only=True, data_only=True)) as book:
+        context = book["Sample Context"]
+        assert context.sheet_state == "hidden"
+        header, *values = context.values
+        roster = [dict(zip(header, row, strict=True)) for row in values]
+        assert [
+            tuple(
+                row[key]
+                for key in (
+                    "sample_name",
+                    "raw_stem",
+                    "injection_order",
+                    "sample_role",
+                    "group",
+                )
+            )
+            for row in roster
+        ] == [
+            ("PoolB", "PoolB", 1, "qc", "Tumor"),
+            ("SampleA", "SampleA", 2, "sample", "Tumor"),
+        ]
+        assert book["摘要"]["A2"].value.startswith(
+            "1 個樣本 · 未納入：QC 1 針 · 1 個目標"
+        )
+        header, *values = book["XIC Results"].values
+        rows = [dict(zip(header, row, strict=True)) for row in values]
+        assert {row["SampleName"]: row["Group"] for row in rows} == {
+            "PoolB": "Tumor",
+            "SampleA": "Tumor",
+        }
+        for row in rows:
+            assert row["Counted Detection"] == "TRUE"
+            expected_area = (
+                60 * heights[row["SampleName"]] * 0.08 * math.sqrt(2 * math.pi)
+            )
+            assert row["Area"] == pytest.approx(expected_area, rel=0.05)
+
+    report = prepare_report(
+        path, SelectionRequest(strategy="query", target_ids=("Analyte",))
+    )
+    summary = report.payload["summary"]
+    overview = summary["overview"]
+    assert overview["sample_count"] == 1
+    assert overview["other_samples"] == {"QC": 1}
+    assert (overview["analyte_counted"], overview["analyte_total"]) == (1, 1)
+    assert {
+        row["sample_key"]: (row["sample_stem"], row["group"])
+        for row in summary["samples"]
+    } == {"PoolB": ("PoolB", "Tumor"), "SampleA": ("SampleA", "Tumor")}
 
 
 def test_cli_refuses_to_replace_existing_result(tmp_path, monkeypatch, capsys):

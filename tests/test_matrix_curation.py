@@ -463,12 +463,18 @@ def test_workbench_sample_data_never_uses_imported_reader_paths(tmp_path, monkey
 
     confirmed = save_batch_samples(config, raw_dir, sample_payload())["path"]
     assert detect()["sample_source"] == {"kind": "confirmed", "label": confirmed}
-    run = detect(samples=sample_payload())
-    assert run["sample_source"]["kind"] == "run"
+    write_tsv(source / "sample_metadata.tsv", sample_rows(), SAMPLE_METADATA_COLUMNS)
+    assert detect()["sample_source"]["kind"] == "run"
+
+    rows = sample_rows()
+    for row in rows:
+        if row["raw_stem"] == "S1":
+            row["sample_role"] = "qc"
     samples = tmp_path / "samples.tsv"
-    write_tsv(samples, sample_rows(), SAMPLE_METADATA_COLUMNS)
-    chosen = detect(samples=sample_payload(), sample_metadata_path=str(samples))
+    write_tsv(samples, rows, SAMPLE_METADATA_COLUMNS)
+    chosen = detect(sample_metadata_path=str(samples))
     assert chosen["sample_source"] == {"kind": "file", "label": str(samples)}
+    assert chosen["study_sample_count"] == 2
     assert Path(chosen["output_dir"]).parent == source
 
 
@@ -503,23 +509,18 @@ def test_run_samples_requires_an_explicit_reader_directory(tmp_path, monkeypatch
     assert header_reads == [(raw_dir, trusted_dll_dir)]
 
 
-def test_saved_run_samples_are_reused_without_raw_or_current_batch_settings(tmp_path):
+def test_read_run_samples_uses_the_saved_snapshot_without_raw(tmp_path):
     from xic_extractor.matrix_curation.export import read_run_samples
     from xic_extractor.matrix_curation.source import locate_curation_source
-    from xic_workbench.matrix_curation import describe_source, resolve_samples
 
     folder = alignment_output(tmp_path / "alignment")
     saved = sample_rows()
     saved[0]["group"] = "original batch"
     write_tsv(folder / "sample_metadata.tsv", saved, SAMPLE_METADATA_COLUMNS)
     source = locate_curation_source(folder)
-    rows, origin = resolve_samples(tmp_path / "config", source, samples=[])
-    assert origin["kind"] == "run"
-    assert rows == read_run_samples(source)
+    rows = read_run_samples(source)
+    assert rows is not None and len(rows) == len(saved)
     assert rows[0].group == "original batch"
-    detected = describe_source(tmp_path / "config", {"source_dir": str(folder)})
-    assert detected["sample_count"] == len(saved)
-    assert detected["study_sample_count"] == 3
 
 
 def test_workbench_exports_the_same_tables_as_the_cli(tmp_path):

@@ -61,62 +61,27 @@ def test_workbook_filters_belong_to_tables_not_overlapping_worksheet_ranges(tmp_
     book.close()
 
 
-def test_workbook_retains_nonempty_decision_inputs_without_sidecars(tmp_path):
-    from xic_extractor.output.excel_pipeline import write_excel_from_run_output
-
-    context = tmp_path / "sample.csv"
-    context.write_text(
-        "sample_name,sample_role,injection_order\nSampleA,sample,2\nSampleB,qc,1\n",
-        encoding="utf-8",
-    )
-    config = replace(
-        _config(tmp_path),
-        injection_order_source=context,
-    )
-    path = config.output_dir / "xic_results.xlsx"
-    write_excel_from_run_output(
-        config,
-        [_target("WithNL")],
-        _run_output(with_diagnostics=False),
-        output_path=path,
-    )
-    context.unlink()
-    assert list(path.parent.iterdir()) == [path]
-    wb = load_workbook(path)
-    assert list(wb["Sample Context"].values) == [
-        ("sample_name", "sample_role", "injection_order"),
-        ("SampleA", "sample", "2"),
-        ("SampleB", "qc", "1"),
-    ]
-    assert wb["Sample Context"].sheet_state == "hidden"
-    assert wb["Targets"]["A2"].value == "WithNL"
-    wb.close()
-
-
-def test_workbook_keeps_an_event_without_a_result_on_the_worklist(tmp_path):
+def test_workbook_keeps_peak_events_in_a_hidden_diagnostic_sheet(tmp_path):
     from xic_extractor.output.excel_pipeline import write_excel_from_run_output
 
     config = _config(tmp_path)
     original = _run_output(with_diagnostics=False)
     diagnostic = DiagnosticRecord(
-        sample_name="Another sample",
-        target_label="",
-        issue="FILE_ERROR",
-        reason="=Failed to open .raw: OSError: missing file",
+        sample_name="=SampleA",
+        target_label="WithNL",
+        issue="MULTI_PEAK",
+        reason="2 qualified physical candidates in retained trace context",
     )
-    output = RunOutput(file_results=original.file_results, diagnostics=[diagnostic])
+    output = RunOutput(
+        file_results=[replace(original.file_results[0], sample_name="=SampleA")],
+        diagnostics=[diagnostic],
+    )
     path = write_excel_from_run_output(
         config, [_target("WithNL")], output, output_path=tmp_path / "results.xlsx"
     )
     book = load_workbook(path)
     assert book.active.title == "摘要"
-    summary = book["摘要"]
-    rows = list(summary[summary.tables["TargetedReview"].ref])
-    headers = [cell.value for cell in rows[0]]
-    record = {h: cell for h, cell in zip(headers, rows[1], strict=True)}
-    assert record["樣本"].value == "Another sample"
-    assert record["結果"].value is None
-    assert record["依據"].value == "RAW 失敗"
+    assert "TargetedReview" not in book["摘要"].tables
     events = book["診斷事件"]
     assert events.sheet_state == "hidden"
     assert [cell.value for cell in events[1]] == [
@@ -125,9 +90,13 @@ def test_workbook_keeps_an_event_without_a_result_on_the_worklist(tmp_path):
         "Issue",
         "Reason",
     ]
-    assert events["C2"].value == "FILE_ERROR"
-    assert events["D2"].value == "'" + diagnostic.reason
-    assert events["D2"].data_type != "f"
+    assert [cell.value for cell in events[2]] == [
+        "'" + diagnostic.sample_name,
+        diagnostic.target_label,
+        diagnostic.issue,
+        diagnostic.reason,
+    ]
+    assert events["A2"].data_type != "f"
     book.close()
 
 

@@ -94,25 +94,6 @@ def test_area_matrix_groups_analytes_that_share_an_istd():
     ]
 
 
-def test_summary_headline_counts_events_without_a_result():
-    rows = [
-        {"SampleName": "S1", "Target": "Common", "Counted Detection": "TRUE"},
-    ]
-    failed = {
-        "SampleName": "S2",
-        "Target": "Common",
-        "Issue": "FILE_ERROR",
-        "Reason": "RAW file could not be opened",
-    }
-    overview = summarize_targeted_results(rows, [], istd_targets=set())
-    worklist = focus_worklist(overview, rows, [failed])
-    sheet = Workbook().active
-    build_overview_sheet(sheet, overview, worklist=worklist, provenance="v1")
-    assert sheet["A1"].value == "先看 1 筆結果"
-    [(_, sample, outcome, basis, doubts, _, _)] = _worklist_values(sheet)[1:]
-    assert (sample, outcome, basis, doubts) == ("S2", "", "RAW 失敗", "")
-
-
 def test_worklist_lists_only_results_that_differ_from_the_majority():
     labels = {
         ("S3", "Common"): ("無 MS2", ""),
@@ -132,7 +113,7 @@ def test_worklist_lists_only_results_that_differ_from_the_majority():
     look = rows_needing_look(rows, {"Standard"})
     overview = summarize_targeted_results(rows, look, istd_targets={"Standard"})
     assert len(look) == 2
-    worklist = focus_worklist(overview, rows, [])
+    worklist = focus_worklist(overview, rows)
     sheet = Workbook().active
     build_overview_sheet(sheet, overview, worklist=worklist, provenance="v1")
     values = _worklist_values(sheet)
@@ -152,7 +133,7 @@ def test_minority_counted_without_a_doubt_shows_its_identity_basis():
         if r["Target"] == "Common"
     ]
     overview = summarize_targeted_results(rows, [], istd_targets=set())
-    [record] = focus_worklist(overview, rows, [])
+    [record] = focus_worklist(overview, rows)
     assert (record["Sample"], record["Outcome"], record["依據"], record["疑點"]) == (
         "S3",
         "已計入",
@@ -181,7 +162,7 @@ def test_summary_counts_analytes_and_names_only_istds_missing_somewhere():
     ]
     istds = {target for target, role in counted if role == "ISTD"}
     overview = summarize_targeted_results(rows, [], istd_targets=istds)
-    worklist = focus_worklist(overview, rows, [])
+    worklist = focus_worklist(overview, rows)
     sheet = Workbook().active
     build_overview_sheet(sheet, overview, worklist=worklist, provenance="v1")
     assert sheet["A1"].value == "先看 2 筆結果"
@@ -227,7 +208,7 @@ def test_summary_counts_study_samples_and_names_the_rest():
     overview = summarize_targeted_results(
         rows, rows_needing_look(rows, {"ISTD"}), istd_targets={"ISTD"}
     )
-    worklist = focus_worklist(overview, rows, [])
+    worklist = focus_worklist(overview, rows)
     sheet = Workbook().active
     build_overview_sheet(sheet, overview, worklist=worklist, provenance="v1")
     assert sheet["A1"].value == "沒有需要先看的結果"

@@ -517,8 +517,8 @@ def test_concurrent_non_replacing_publications_are_collision_atomic(
             diagnostics=[
                 DiagnosticRecord(
                     sample_name="SampleA",
-                    target_label="",
-                    issue="FILE_ERROR",
+                    target_label=target.label,
+                    issue="MULTI_PEAK",
                     reason=marker,
                 )
             ],

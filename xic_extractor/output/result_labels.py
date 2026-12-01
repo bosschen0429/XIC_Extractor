@@ -32,7 +32,6 @@ BASIS_NEEDS_LOOK: dict[str, bool | None] = {
     "不足以定量": True,
     "證據衝突": True,
     "共用離子區段": True,
-    "RAW 失敗": True,
 }
 DOUBT_LABELS: tuple[str, ...] = (
     "未見 NL",

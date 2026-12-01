@@ -129,7 +129,7 @@ def sample_rows() -> list[dict[str, str]]:
 
 
 def sample_payload() -> list[dict[str, object]]:
-    """The same samples as Workbench rows, as an Untargeted run carries them."""
+    """The same samples in the Workbench sample editor JSON format."""
     return [
         {
             key: value

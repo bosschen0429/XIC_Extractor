@@ -27,12 +27,12 @@ const shownReason = (step, detection) =>
     ? step.unavailable_reason
     : "";
 
-export function loadCurationSource(sourceDir, samples) {
+export function loadCurationSource(sourceDir) {
   $("curation-source_dir").value = sourceDir;
   $("curation-sample_metadata").value = "";
   $("curation-istd").value = "";
   $("curation-nucleosides").value = "";
-  curation.load(sourceDir, samples);
+  curation.load(sourceDir);
 }
 export function showCurationResult() {
   const curated = analysis.snapshot.results.curation;
@@ -42,21 +42,20 @@ export function showCurationResult() {
       folderKey(curation.snapshot.sources.source_dir);
   document.dispatchEvent(new CustomEvent("xic:page-layout"));
 }
-export function openCuration(sourceDir, samples) {
+export function openCuration(sourceDir) {
   showResult();
   showBatchOverview();
   $("result-curation").hidden = false;
   $("result-curation").open = true;
   $("result-curation").scrollIntoView({ behavior: "smooth" });
-  return loadCurationSource(sourceDir, samples);
+  return loadCurationSource(sourceDir);
 }
 export function prepareResult(page) {
   const panel = $("result-curation");
   const load = () => {
     const folder = page.source.replace(/[\\/][^\\/]+$/, "");
-    const run = analysis.snapshot.results.untargeted;
     if (curation.snapshot.runSource !== folder)
-      act(() => loadCurationSource(folder, run?.output_dir === folder ? run.samples : null));
+      act(() => loadCurationSource(folder));
     else curation.setSources(curation.snapshot.sources, { refresh: true });
   };
   panel.hidden = page.overview?.kind !== "untargeted";
