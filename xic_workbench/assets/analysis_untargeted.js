@@ -689,26 +689,24 @@ function renderIstd(result) {
   preview.append(table);
 }
 export async function reloadIstd() {
-  if (!state.method) {
-    renderIstd({ message: "請先選擇有效方法。" });
-    return;
-  }
+  const method = state.method;
+  const path = $("u-targets_csv").value;
+  $("istd-setup").hidden = !method?.uses_istd;
+  if (!method?.uses_istd) return;
+  const current = () => state.method === method && $("u-targets_csv").value === path;
   $("istd-preview").replaceChildren();
   $("istd-summary").textContent = "正在讀取清單…";
   try {
-    renderIstd(
-      await api("/api/istd", {
-        path: $("u-targets_csv").value,
-        preset_snapshot: state.method.draft,
-      }),
-    );
+    const result = await api("/api/istd", { path, preset_snapshot: method.draft });
+    if (current()) renderIstd(result);
   } catch (error) {
+    if (!current()) return;
     $("istd-summary").textContent = "清單無法載入；請修正檔案，或清空路徑停用。";
     throw error;
   }
 }
 async function importIstdFiles(files) {
-  if (isBusy()) return;
+  if (isBusy() || !state.method?.uses_istd) return;
   const message = $("istd-import-status");
   message.className = "";
   try {
@@ -716,7 +714,6 @@ async function importIstdFiles(files) {
     lock();
     message.textContent = "正在讀取檔案…";
     const upload = await readListFile(files);
-    if (!state.method) throw new Error("請先選擇有效方法。");
     const result = await api("/api/istd/upload", {
       ...upload,
       preset_snapshot: state.method.draft,

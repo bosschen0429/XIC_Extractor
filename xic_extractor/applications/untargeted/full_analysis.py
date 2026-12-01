@@ -37,8 +37,7 @@ from xic_extractor.presets import (
     bind_cid_nl_recipe,
     load_preset,
 )
-from xic_extractor.presets.delta_mass import resolve_delta_mass_discovery
-from xic_extractor.presets.models import uses_delta_mass
+from xic_extractor.presets.untargeted import bind_untargeted_method
 from xic_extractor.raw_sequence import read_analysis_set
 from xic_extractor.sample_metadata import (
     SAMPLE_METADATA_COLUMNS,
@@ -79,14 +78,13 @@ class UntargetedAnalysis:
     ) -> None:
         request = deepcopy(request)
         preset = request.preset_snapshot or load_preset(request.preset)
-        self.recipe: BoundCidNlRecipe | DeltaMassDiscoveryStrategy
-        if uses_delta_mass(preset.tags):
-            self.recipe = resolve_delta_mass_discovery(preset, label=request.preset)
-        else:
-            self.recipe = bind_cid_nl_recipe(
-                preset, recipe_overrides=request.tuning_overrides
-            )
-        if request.targets_csv is not None:
+        self.recipe = bind_untargeted_method(
+            preset, tuning_overrides=request.tuning_overrides, label=request.preset
+        )
+        if (
+            isinstance(self.recipe, BoundCidNlRecipe)
+            and request.targets_csv is not None
+        ):
             receipt_dir = request.output_dir / ".run_inputs" / uuid.uuid4().hex
             contents = request.targets_csv.read_bytes()
             receipt_dir.mkdir(parents=True)

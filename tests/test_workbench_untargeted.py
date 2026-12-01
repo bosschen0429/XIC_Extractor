@@ -271,7 +271,7 @@ def test_method_adapter_rejects_unknown_override_without_writing(tmp_path) -> No
     draft["overrides"]["invented_knob"] = 1
     destination = tmp_path / "invalid.toml"
 
-    with pytest.raises(ValueError, match="unsupported override"):
+    with pytest.raises(ValueError, match="unknown discovery tuning override"):
         save_method(draft, destination)
 
     assert not destination.exists()
@@ -531,29 +531,26 @@ def test_untargeted_dispatch_freezes_recipe_profile_and_targets(tmp_path, monkey
         jobs.close()
 
 
-def test_untargeted_missing_targets_rejects_before_queue_or_active_save(
-    tmp_path, monkeypatch
-):
+def test_untargeted_missing_targets_rejects_before_queue_or_active_save(tmp_path):
+    from tests.workbench_http import workbench_client
+    from xic_workbench.application import create_workspace
     from xic_workbench.config_io import write_application_settings
-    from xic_workbench.jobs import AnalysisJobs
 
     config_dir = tmp_path / "config"
     config_dir.mkdir()
     write_application_settings({"dll_dir": "original"}, config_dir=config_dir)
     original = (config_dir / "workspace.json").read_bytes()
     values = _request_values(tmp_path)
-    values["targets_csv"] = str(tmp_path / "missing.csv")
-    submitted = []
-    jobs = AnalysisJobs(config_dir)
-    monkeypatch.setattr(jobs._executor, "submit", lambda *args: submitted.append(args))
-    try:
-        with pytest.raises(FileNotFoundError):
-            jobs.start("untargeted", values)
-        assert not submitted
+    missing = tmp_path / "missing.csv"
+    values["targets_csv"] = str(missing)
+    with workbench_client(create_workspace(config_dir=config_dir)) as request:
+        status, error, _ = request(
+            "/api/analysis/start", {"kind": "untargeted", "values": values}
+        )
+        assert status == 400
+        assert missing.name in error["error"]
         assert (config_dir / "workspace.json").read_bytes() == original
-        assert jobs.state()["job"] is None
-    finally:
-        jobs.close()
+        assert request("/api/analysis")[1]["job"] is None
 
 
 def test_delta_mass_discovery_stops_on_cancel_before_reading_raw(tmp_path):

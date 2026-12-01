@@ -8,6 +8,7 @@ import time
 import uuid
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
@@ -288,12 +289,13 @@ class AnalysisJobs:
         run_dir = new_run_folder(root, "untargeted", str(values.get("raw_dir") or ""))
         try:
             request = parse_request({**values, "output_dir": str(run_dir)})
+            runner = UntargetedAnalysis(
+                request, progress=self._progress, should_cancel=self._cancel.is_set
+            )
         except Exception:
-            run_dir.rmdir()
+            with suppress(OSError):
+                run_dir.rmdir()
             raise
-        runner = UntargetedAnalysis(
-            request, progress=self._progress, should_cancel=self._cancel.is_set
-        )
         write_untargeted_config(
             {"output_dir": output_root} if output_root else {},
             config_dir=self.config_dir,

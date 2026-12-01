@@ -99,7 +99,6 @@ RETIRED_STANDARD_PEAK_ALIGNMENT_KEYS = frozenset(
         "backfill_expansion_min_shape_r",
     }
 )
-ALIGNMENT_RUNTIME_OVERRIDE_KEYS: frozenset[str] = frozenset()
 
 
 def list_presets() -> tuple[str, ...]:
@@ -366,14 +365,14 @@ def _parse_alignment_overrides(value: Any) -> dict[str, object]:
     if not isinstance(value, Mapping):
         raise PresetError("[alignment] must be a table")
 
-    table = cast(Mapping[str, Any], value)
-    reject_retired_alignment_runtime_options(table)
-    _reject_unknown_keys(
-        table,
-        ALIGNMENT_RUNTIME_OVERRIDE_KEYS,
-        label="[alignment]",
-    )
-    return dict(table)
+    validate_alignment_overrides(value)
+    return dict(value)
+
+
+def validate_alignment_overrides(options: Mapping[str, object]) -> None:
+    reject_retired_alignment_runtime_options(options)
+    if options:
+        raise PresetError(f"unsupported alignment setting: {next(iter(options))}")
 
 
 RETIRED_DISCOVERY_KEYS = frozenset({"resolver_mode"})

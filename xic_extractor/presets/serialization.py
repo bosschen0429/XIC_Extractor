@@ -9,26 +9,13 @@ from dataclasses import asdict, replace
 from pathlib import Path
 
 from xic_extractor.configuration.atomic_write import atomic_write_text
+from xic_extractor.configuration.delta_mass import DeltaMassDiscoveryStrategy
 from xic_extractor.configuration.mass_recalibration import (
     MassRecalibration,
-    resolve_mass_recalibration,
 )
-from xic_extractor.presets.apply import (
-    apply_to_alignment,
-    apply_to_delta_mass_discovery,
-    apply_to_discovery,
-)
-from xic_extractor.presets.loader import (
-    ALIGNMENT_RUNTIME_OVERRIDE_KEYS,
-    DELTA_MASS_DISCOVERY_OVERRIDE_KEYS,
-    DISCOVERY_TUNING_OVERRIDE_KEYS,
-    _parse_toml,
-    load_preset,
-    reject_retired_alignment_runtime_options,
-    reject_retired_discovery_options,
-)
-from xic_extractor.presets.models import Preset, PresetError, uses_delta_mass
-from xic_extractor.processing_run_spec import validate_cid_nl_discovery_settings
+from xic_extractor.presets.loader import _parse_toml, load_preset
+from xic_extractor.presets.models import Preset, PresetError
+from xic_extractor.presets.untargeted import bind_untargeted_method
 
 _NL_DISCOVERY_FIELDS = (
     "nl_tolerance_ppm",
@@ -60,28 +47,28 @@ def serialize_preset(
     effective_preset = replace(
         preset,
         discovery_overrides=merged_discovery,
-        alignment_overrides=_validated_alignment_overrides(preset),
+        alignment_overrides=_require_mapping(
+            preset.alignment_overrides, "alignment_overrides"
+        ),
     )
-    _validate_discovery_keys(effective_preset)
+    method = bind_untargeted_method(effective_preset)
 
-    if uses_delta_mass(effective_preset.tags):
-        delta_mass_settings = apply_to_delta_mass_discovery(effective_preset)
-        effective = asdict(delta_mass_settings)
+    if isinstance(method, DeltaMassDiscoveryStrategy):
+        effective = asdict(method.settings)
         effective.pop("pattern_id")
         effective.pop("shape_reference_position")
         effective.pop("ratio_reference_position")
         effective["delta_mass_mz_tolerance_ppm"] = effective.pop("mz_tolerance_ppm")
         effective["detector"] = effective_preset.discovery_overrides.get("detector", {})
-        recalibration = effective_preset.discovery_overrides.get("mass_recalibration")
-        if recalibration is not None:
+        if "mass_recalibration" in merged_discovery:
             effective = {
-                "mass_recalibration": resolve_mass_recalibration(recalibration).value,
+                "mass_recalibration": method.mass_recalibration.value,
                 **effective,
             }
         discovery_values: Mapping[str, object] = effective
         discovery_fields: tuple[str, ...] = tuple(effective)
     else:
-        discovery_settings = apply_to_discovery(effective_preset)
+        discovery_settings = method.discovery_settings
         recalibration = discovery_settings.mass_recalibration
         discovery_fields = tuple(
             field
@@ -98,16 +85,12 @@ def serialize_preset(
             for field in discovery_fields
         }
 
-    apply_to_alignment(effective_preset)
     rendered = _render_preset(
         effective_preset,
         discovery_values=discovery_values,
         discovery_fields=discovery_fields,
     )
-    raw = rendered.encode("utf-8")
-
-    parsed = _parse_toml(raw, source="<serialized preset>")
-    _validate_loaded_preset(parsed)
+    _parse_toml(rendered.encode("utf-8"), source="<serialized preset>")
     return rendered
 
 
@@ -138,35 +121,6 @@ def _merge_discovery_overrides(
     if explicit is not None:
         merged.update(_require_mapping(explicit, "discovery_overrides"))
     return merged
-
-
-def _validated_alignment_overrides(preset: Preset) -> dict[str, object]:
-    overrides = _require_mapping(preset.alignment_overrides, "alignment_overrides")
-    reject_retired_alignment_runtime_options(overrides)
-    unknown = sorted(set(overrides) - ALIGNMENT_RUNTIME_OVERRIDE_KEYS)
-    if unknown:
-        raise PresetError(f"unknown alignment override: {unknown[0]}")
-    return dict(overrides)
-
-
-def _validate_discovery_keys(preset: Preset) -> None:
-    reject_retired_discovery_options(preset.discovery_overrides)
-    allowed = (
-        DELTA_MASS_DISCOVERY_OVERRIDE_KEYS
-        if uses_delta_mass(preset.tags)
-        else DISCOVERY_TUNING_OVERRIDE_KEYS
-    )
-    unknown = sorted(set(preset.discovery_overrides) - allowed)
-    if unknown:
-        raise PresetError(f"unknown discovery tuning override: {unknown[0]}")
-
-
-def _validate_loaded_preset(preset: Preset) -> None:
-    if uses_delta_mass(preset.tags):
-        apply_to_delta_mass_discovery(preset)
-    else:
-        validate_cid_nl_discovery_settings(apply_to_discovery(preset))
-    apply_to_alignment(preset)
 
 
 def _render_preset(

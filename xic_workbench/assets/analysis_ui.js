@@ -151,6 +151,7 @@ export function pathField(
   wrap.append(title, input, browse);
   if (help) wrap.append(el("small", help, "field-help"));
   container.append(wrap);
+  if (key === "targets_csv") return input;
   if (key === "dll_dir") wrap.hidden = true;
   const problem = el("small", "", "field-help");
   problem.id = `${input.id}-problem`;
