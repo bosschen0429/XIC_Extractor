@@ -38,11 +38,18 @@ rejected per row by
 Product + loss only points at an ion: ddMS2 runs at a quarter of MS1's
 resolution, so an inferred precursor is re-read in MS1 at the apex, and the
 peak's mass is the center of the window that measured it. Selected precursors
-take no reading: in the 85-sample tissue cohort, about half of the selected
-precursors a reading would have moved landed on a neighbouring ion present at
-the selected m/z when the scan was triggered. Product + loss assumes a singly
-charged precursor, so a peak reading as a doubly charged isotope cannot reach
-Alignment.
+keep the selected m/z: in the 85-sample tissue cohort, about half of the
+selected precursors a reading would have moved landed on a neighbouring ion
+present at the selected m/z when the scan was triggered.
+
+### Precursor charge
+
+Product + loss and the CID-NL tags assume a singly charged precursor, so no
+multiply charged peak reaches Alignment, whether its precursor was selected or
+inferred. A peak is held when the ion read at its apex has an isotope one 13C
+spacing / 2 or / 3 above it, at least 10% of the ion, in most of the apex
+scans. Genuine doubly charged compounds carrying the loss are excluded with
+them.
 
 ### Precursor and loss evidence
 

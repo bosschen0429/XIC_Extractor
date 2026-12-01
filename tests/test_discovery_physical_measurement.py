@@ -1272,38 +1272,45 @@ def test_selected_precursor_reports_no_ms1_ion(tmp_path: Path) -> None:
     assert candidate.ms1_apex_mz is None
 
 
-def test_inferred_precursor_with_a_doubly_charged_isotope_is_held_for_review(
-    tmp_path: Path,
+_ISOTOPE_SPACING_BY_CHARGE = {charge: 1.0033548 / charge for charge in (1, 2, 3)}
+
+
+@pytest.mark.parametrize("charge", [2, 3])
+@pytest.mark.parametrize("basis", ["product_plus_neutral_loss", "scan_precursor"])
+def test_multiply_charged_isotope_holds_the_peak_whatever_its_precursor_basis(
+    tmp_path: Path, basis: str, charge: int
 ) -> None:
     def blank_is_not_asked(*_args: float) -> bool:
-        raise AssertionError("a doubly charged peak keeps its status")
+        raise AssertionError("a multiply charged peak keeps its status")
 
     group, _raw, result = _inferred_apex_case(
         tmp_path,
         lambda inferred, _rt: inferred * (1 + 1e-6),
-        isotope_offsets=(1.0033548 / 2,),
+        basis=basis,
+        isotope_offsets=(_ISOTOPE_SPACING_BY_CHARGE[charge],),
         is_blank=blank_is_not_asked,
     )
 
     (candidate,) = result.peaks
     assert representative_event(result.peaks[0]).scan.precursor_mz == (group.mz)
-    assert candidate.status == "doubly_charged"
+    assert candidate.status == "multiply_charged"
 
 
+@pytest.mark.parametrize("charge", [2, 3])
 @pytest.mark.parametrize(
     ("isotope_ratio", "expected_status"),
     [
-        (0.383, "doubly_charged"),
+        (0.383, "multiply_charged"),
         (0.023, "no_nl_event"),
     ],
 )
-def test_doubly_charged_isotope_counts_only_at_isotope_intensity(
-    tmp_path: Path, isotope_ratio: float, expected_status: str
+def test_multiply_charged_isotope_counts_only_at_isotope_intensity(
+    tmp_path: Path, charge: int, isotope_ratio: float, expected_status: str
 ) -> None:
     _group, _raw, result = _inferred_apex_case(
         tmp_path,
         lambda inferred, _rt: inferred * (1 + 1e-6),
-        isotope_offsets=(1.0033548 / 2,),
+        isotope_offsets=(_ISOTOPE_SPACING_BY_CHARGE[charge],),
         isotope_ratio=isotope_ratio,
     )
 
@@ -1316,7 +1323,7 @@ def test_held_inferred_peak_remains_in_review(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     raw_path = tmp_path / "held-peak.raw"
-    raw_path.write_bytes(b"inferred peak with a doubly charged isotope")
+    raw_path.write_bytes(b"inferred peak with a multiply charged isotope")
     settings = _settings()
     spec = compile_discovery_processing_run_spec(
         (raw_path,),
@@ -1362,7 +1369,7 @@ def test_held_inferred_peak_remains_in_review(
     assert representative_event(candidate).scan.precursor_mz_basis == (
         "product_plus_neutral_loss"
     )
-    assert candidate.status == "doubly_charged"
+    assert candidate.status == "multiply_charged"
     assert candidate.ms1_apex_rt == pytest.approx(10.0)
     assert candidate.ms1_apex_mz == pytest.approx(apex_ion_mz)
     (event,) = stored_events(outputs.store)
@@ -1370,21 +1377,13 @@ def test_held_inferred_peak_remains_in_review(
     assert event.unattached_reason == "parent_ms1_unavailable"
 
 
-@pytest.mark.parametrize(
-    ("basis", "offsets"),
-    [
-        ("product_plus_neutral_loss", (1.0033548,)),
-        ("scan_precursor", (1.0033548 / 2,)),
-    ],
-)
-def test_singly_charged_or_selected_precursor_keeps_its_feature(
-    tmp_path: Path, basis: str, offsets: tuple[float, ...]
-) -> None:
+@pytest.mark.parametrize("basis", ["product_plus_neutral_loss", "scan_precursor"])
+def test_singly_charged_isotope_keeps_its_feature(tmp_path: Path, basis: str) -> None:
     _channel, _raw, result = _inferred_apex_case(
         tmp_path,
         lambda inferred, _rt: inferred * (1 + 1e-6),
         basis=basis,
-        isotope_offsets=offsets,
+        isotope_offsets=(_ISOTOPE_SPACING_BY_CHARGE[1],),
     )
 
     (candidate,) = result.peaks
@@ -1482,10 +1481,12 @@ def test_inferred_precursor_rechecks_isotope_after_point_reacquisition(
     (evaluation,) = measured_peak_evaluations(result, profile)
     assert evaluation.state == "available"
     (candidate,) = result.peaks
-    expected_state = "doubly_charged" if has_isotope else "no_nl_event"
+    expected_state = "multiply_charged" if has_isotope else "no_nl_event"
     assert candidate.status == expected_state
     assert candidate.ms1_apex_mz == pytest.approx(apex_ion_mz)
-    assert len(readings) == 9
+    apex_scans = 3
+    charges_read = 1 if has_isotope else 2
+    assert len(readings) == apex_scans * (len(("ion", "recentred")) + charges_read)
 
 
 def _run_single(run_spec, **kwargs):

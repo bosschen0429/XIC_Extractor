@@ -57,8 +57,10 @@ from xic_extractor.xic_models import XICRequest
 
 DISCOVERY_TRACE_ADAPTER_NAMESPACE = "xic_extractor.discovery.ms1_capture"
 SPARSE_REACQUISITION_PRODUCT_INTENSITY_MIN = 100_000.0
-_DOUBLY_CHARGED_ISOTOPE_SPACING_MZ = CARBON_ISOTOPE_SPACING_DA / 2
-_DOUBLY_CHARGED_ISOTOPE_MIN_RATIO = 0.10
+_MULTIPLY_CHARGED_ISOTOPE_SPACINGS_MZ = tuple(
+    CARBON_ISOTOPE_SPACING_DA / charge for charge in (2, 3)
+)
+_MULTIPLY_CHARGED_ISOTOPE_MIN_RATIO = 0.10
 
 BlankBackgroundTest = Callable[[float, float], bool]
 """Whether a peak of this precursor m/z and MS1 height is blank background."""
@@ -93,7 +95,7 @@ class _IonPeak:
     xic_mz: float
     events: tuple[DiscoveryEvent, ...]
     apex_mz: float | None
-    doubly_charged: bool
+    multiply_charged: bool
 
 
 def capture_ms1_peaks(
@@ -192,9 +194,9 @@ def _ion_peaks(
     one ion peak are then grouped (see ``same_ion_peaks``); a recorded
     precursor already fixes the ion, so a group holding one keeps a
     measurement it located. The kept measurement is the peak, every event of
-    the group is attached against it, and a group whose events are all inferred
-    reports its kept window's reading and judges the doubly charged isotope
-    once at that peak's apex.
+    the group is attached against it, a group whose events are all inferred
+    reports its kept window's reading, and every group's charge is judged once
+    at the kept peak's apex.
     """
     readings = {
         ordinal: read_peak_apex_ion(
@@ -263,8 +265,9 @@ def _ion_peaks(
                 xic_mz=xic_mz.get(kept.work_ordinal, kept.search.request.mz),
                 events=events,
                 apex_mz=window_reading.get(kept.work_ordinal) if inferred else None,
-                doubly_charged=inferred
-                and _reads_doubly_charged(kept, ms1_centroid=ms1_centroid),
+                multiply_charged=_reads_multiply_charged(
+                    kept, ms1_centroid=ms1_centroid
+                ),
             )
         )
     return ion_peaks
@@ -329,8 +332,8 @@ def _discovery_peak(
         attached_event_count=len(attached),
         ms1_apex_rt=selected.apex_rt_min,
         status=_peak_status(
-            doubly_charged=ion_peak.doubly_charged,
-            blank=not ion_peak.doubly_charged
+            multiply_charged=ion_peak.multiply_charged,
+            blank=not ion_peak.multiply_charged
             and is_blank is not None
             and is_blank(representative.scan.precursor_mz, float(selected.height)),
             attached_event_count=len(attached),
@@ -348,15 +351,15 @@ def _discovery_peak(
 
 
 def _peak_status(
-    *, doubly_charged: bool, blank: bool, attached_event_count: int
+    *, multiply_charged: bool, blank: bool, attached_event_count: int
 ) -> PeakStatus:
     """The first problem that holds the peak, then NL attachment.
 
     Overlap review does not hold a peak: its value is kept and the cell carries
     the review.
     """
-    if doubly_charged:
-        return "doubly_charged"
+    if multiply_charged:
+        return "multiply_charged"
     if blank:
         return "blank"
     if attached_event_count < 1:
@@ -449,14 +452,14 @@ def _sparse_reacquisition_by_event(
     return allowed
 
 
-def _reads_doubly_charged(
+def _reads_multiply_charged(
     captured: CapturedPhysicalPeak, *, ms1_centroid: MS1Centroid
 ) -> bool:
-    """Whether the ion read at the peak's apex carries a doubly charged isotope.
+    """Whether the ion read at the peak's apex carries a z=2 or z=3 isotope.
 
-    MS1 is the method's accurate-mass scan, while ddMS2 runs at a quarter of
-    its resolution, so product + loss only points at the ion. True when the
-    isotope one doubly charged 13C spacing above the ion is read strongly
+    Product + loss and the CID-NL tags assume a singly charged precursor,
+    whether the instrument selected it or product + loss inferred it. True when
+    the isotope one 13C spacing over the charge above the ion is read strongly
     enough in most of the scans where the ion is read.
     """
     apex_mz, ion_reads = read_peak_apex_ion(
@@ -466,14 +469,25 @@ def _reads_doubly_charged(
     )
     if apex_mz is None:
         return False
-    isotope_mz = apex_mz + _DOUBLY_CHARGED_ISOTOPE_SPACING_MZ
+    return any(
+        _isotope_follows(apex_mz + spacing, ion_reads, ms1_centroid=ms1_centroid)
+        for spacing in _MULTIPLY_CHARGED_ISOTOPE_SPACINGS_MZ
+    )
+
+
+def _isotope_follows(
+    isotope_mz: float,
+    ion_reads: Sequence[tuple[float, float]],
+    *,
+    ms1_centroid: MS1Centroid,
+) -> bool:
     half_width = mz_tolerance_da(isotope_mz, APEX_ION_SPREAD_PPM)
     isotope_reads = 0
     for rt, ion_intensity in ion_reads:
         isotope = ms1_centroid(rt, isotope_mz - half_width, isotope_mz + half_width)
         if (
             isotope is not None
-            and isotope[1] >= _DOUBLY_CHARGED_ISOTOPE_MIN_RATIO * ion_intensity
+            and isotope[1] >= _MULTIPLY_CHARGED_ISOTOPE_MIN_RATIO * ion_intensity
         ):
             isotope_reads += 1
     return 2 * isotope_reads > len(ion_reads)

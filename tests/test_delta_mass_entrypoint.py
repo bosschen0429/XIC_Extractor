@@ -341,7 +341,7 @@ def test_cid_nl_join_records_unmatched_reason_and_reproduces_from_published_tabl
         for sample, peak_id, status, mz, rt in (
             ("edge", "matched", "admitted", edge_peak_mz, 2.0),
             ("crowded", "overlapping", "no_nl_event", 500.0, 3.0),
-            ("crowded", "split", "doubly_charged", 500.0, 3.1),
+            ("crowded", "split", "multiply_charged", 500.0, 3.1),
             ("late", "late-peak", "admitted", 600.0, 5.0),
             ("alone", "other-ion", "admitted", 700.0, 2.0),
             ("alone", "unrelated-tag", "admitted", 800.0, 2.0),
