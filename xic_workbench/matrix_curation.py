@@ -27,7 +27,7 @@ from xic_extractor.matrix_curation.source import (
 from xic_extractor.sample_metadata import SampleMetadata
 from xic_extractor.tabular_io import file_sha256
 from xic_workbench.errors import CurationPreviewStale
-from xic_workbench.samples import from_payload, sample_annotations_path
+from xic_workbench.samples import sample_annotations_path
 
 MISSING_SAMPLES = "找不到本次分析的樣本資訊；請在「改用其他來源」補入樣本資料。"
 
@@ -37,12 +37,11 @@ def resolve_samples(
     source: CurationSource,
     *,
     sample_metadata_path: str = "",
-    samples: object = None,
 ) -> tuple[tuple[SampleMetadata, ...] | None, dict[str, str] | None]:
     """Pick sample data and say where it came from.
 
-    Order: a chosen file, the saved run snapshot, the run's in-memory rows,
-    then confirmed folder rows. Imported results never initiate RAW or DLL reads.
+    Order: a chosen file, the saved run snapshot, then confirmed folder rows.
+    Results never initiate RAW or DLL reads.
     """
     if sample_metadata_path.strip():
         path = Path(sample_metadata_path.strip())
@@ -53,9 +52,6 @@ def resolve_samples(
             "kind": "run",
             "label": "已沿用這次分析保存的樣本資訊",
         }
-    rows = from_payload(samples)
-    if rows is not None:
-        return rows, {"kind": "run", "label": "本次 Untargeted 執行的樣本資料"}
     if source.raw_dir is not None:
         confirmed = sample_annotations_path(config_dir, source.raw_dir)
         if confirmed.is_file():
@@ -141,7 +137,6 @@ def _describe(
         config_dir,
         source,
         sample_metadata_path=str(values.get("sample_metadata_path") or ""),
-        samples=values.get("samples"),
     )
     istd, istd_source = resolve_istd(
         source, istd_path=str(values.get("istd_path") or "")
@@ -218,7 +213,6 @@ def _evaluate(
         config_dir,
         source,
         sample_metadata_path=str(values.get("sample_metadata_path") or ""),
-        samples=values.get("samples"),
     )
     istd, istd_source = resolve_istd(
         source, istd_path=str(values.get("istd_path") or "")

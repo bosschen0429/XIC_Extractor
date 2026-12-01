@@ -20,7 +20,6 @@ export function createCurationSession(
   };
   let sources = owned(emptySources);
   let runSource = "";
-  let samples = null;
   let detection = null;
   let settings = owned({});
   let remembered = owned(preferences);
@@ -124,7 +123,6 @@ export function createCurationSession(
       values: {
         ...sources,
         source_dir: detection.source_dir,
-        samples: sources.source_dir === runSource ? samples : null,
         steps,
       },
     });
@@ -155,12 +153,7 @@ export function createCurationSession(
     try {
       response = await request(
         `/api/matrix-curation/${kind}`,
-        kind === "source"
-          ? {
-              ...sources,
-              samples: sources.source_dir === runSource ? samples : null,
-            }
-          : draft.values,
+        kind === "source" ? sources : draft.values,
       );
     } catch (error) {
       failure = error;
@@ -204,10 +197,9 @@ export function createCurationSession(
       listener(current);
       return () => listeners.delete(listener);
     },
-    load(sourceDir, runSamples) {
+    load(sourceDir) {
       if (disposed) return;
       runSource = sourceDir.trim();
-      samples = owned(runSamples ?? null);
       replaceSources({ ...emptySources, source_dir: runSource });
       schedule(0);
     },

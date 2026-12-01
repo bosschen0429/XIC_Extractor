@@ -62,6 +62,7 @@ def test_complete_cid_nl_matches_workbench_intake_with_sample_values(
         request, progress=lambda *_: None, should_cancel=lambda: False
     ).execute()
     assert direct["modules"] == {"alignment": "completed", "backfill": "enabled"}
+    assert "samples" not in direct
     assert Path(direct["matrix_tsv"]).is_file()
     assert [
         (s.raw_stem, s.sample_role, s.group)

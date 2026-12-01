@@ -173,7 +173,7 @@ export function renderResults() {
       actions.append(
         button(
           "整理矩陣",
-          () => openCuration(result.output_dir, result.samples),
+          () => openCuration(result.output_dir),
           "",
           "sliders",
         ),

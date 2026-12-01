@@ -122,7 +122,6 @@ class UntargetedAnalysis:
             str(path) for path in _ordered_existing_paths(self.available_outputs)
         ]
         summary["modules"] = modules
-        summary["samples"] = [asdict(row) for row in analysis_set.sample_metadata]
         return summary
 
     def _run_full(

@@ -504,6 +504,74 @@ def test_reselecting_same_curation_metadata_refreshes_preview(
     expect(page.locator("#curation-export")).to_be_enabled()
 
 
+def test_curation_uses_the_same_samples_from_a_completed_run_and_reopened_result(
+    workbench, tmp_path, fake_runs
+):
+    from tests.matrix_curation_fixtures import (
+        alignment_output,
+        sample_rows,
+        write_cell_evidence,
+    )
+    from xic_extractor.matrix_curation.steps import CellEvidence
+    from xic_extractor.sample_metadata import SAMPLE_METADATA_COLUMNS
+    from xic_extractor.tabular_io import read_tsv_with_header_snapshot, write_tsv
+
+    page = workbench
+    output = alignment_output(tmp_path / "results")
+    write_tsv(output / "sample_metadata.tsv", sample_rows(), SAMPLE_METADATA_COLUMNS)
+    matrix = output / "alignment_matrix.tsv"
+    columns, rows, _ = read_tsv_with_header_snapshot(matrix)
+    report = write_cell_evidence(
+        output,
+        {
+            f"F{index:06d}": {
+                key: CellEvidence("detected", float(row[key]), 2.5)
+                for key in columns[2:]
+                if row[key]
+            }
+            for index, row in enumerate(rows, 1)
+        },
+    )
+    fake_runs.result = {
+        "matrix_tsv": str(matrix),
+        "alignment_outputs": {
+            "run_metadata_json": str(output / "alignment_run_metadata.json")
+        },
+    }
+    _view(page, "untargeted")
+    page.locator("#u-output_dir").fill(str(output))
+    _start(page, "untargeted")
+    fake_runs.release.set()
+    _wait_for_analysis_status(page, "已完成")
+
+    def curation_preview(open_result):
+        with page.expect_request("**/api/matrix-curation/source") as source:
+            open_result()
+        expect(page.locator("#curation-source")).to_contain_text(
+            "已沿用這次分析保存的樣本資訊（6 個樣本，3 個未排除研究樣本）"
+        )
+        page.locator("#curation-step-same_compound").uncheck()
+        threshold = page.locator("#curation-finite_fraction-min_finite_fraction")
+        with page.expect_request("**/api/matrix-curation/preview") as preview:
+            threshold.fill("0.6")
+        expect(page.locator("#curation-preview")).to_contain_text(
+            "保留 2 列、移除 2 列"
+        )
+        expect(page.locator("#curation-preview")).to_contain_text(
+            "至少 2/3 個研究樣本有值"
+        )
+        return source.value.post_data_json, preview.value.post_data_json
+
+    from_run = curation_preview(
+        page.locator("#untargeted-result").get_by_role("button", name="整理矩陣").click
+    )
+    page.reload()
+    _open_results(page)
+    from_saved = curation_preview(lambda: _open_curation_review(page, report))
+    assert from_run == from_saved
+    assert all("samples" not in values for values in from_run)
+
+
 def test_run_card_curation_returns_a_feature_list_to_the_overview(
     workbench, tmp_path, fake_runs
 ):

@@ -1,12 +1,12 @@
 # Matrix Curation
 
 Matrix curation runs independently switchable steps on a published Alignment
-Matrix and writes the result to a new folder. It reads only the published
-files: it does not reopen RAW, rerun Untargeted analysis, or change Alignment
-decisions, counted detection, peak identity or the source Matrix. The
-[Untargeted guide](../user/untargeted.md#整理矩陣) owns how to use it; the code
-and its tests own each step's rules, thresholds and output columns. This page
-keeps the boundaries, reasons and limits no single module states.
+Matrix and writes the result to a new folder. It does not rerun Untargeted
+analysis or change Alignment decisions, counted detection, peak identity or the
+source Matrix. The [Untargeted guide](../user/untargeted.md#整理矩陣) owns how
+to use it; the code and its tests own each step's rules, thresholds and output
+columns. This page keeps the boundaries, reasons and limits no single module
+states.
 
 ## Boundaries
 
@@ -25,6 +25,11 @@ keeps the boundaries, reasons and limits no single module states.
   SHA-256 and, when declared, its processing attempt to match. Steps that use
   only the Matrix do not require an explanation.
 - **A folder without its summary is an incomplete export.**
+- **Workbench uses the same sample source when opening a completed run or
+  reopening a published result.** An explicitly chosen metadata file takes
+  precedence over the run's saved `sample_metadata.tsv`. If neither is available,
+  Workbench can use confirmed metadata for the recorded RAW folder; it never
+  reopens RAW for curation.
 - **Workbench exports the previewed rows and values.** Editing a sample or
   reference list on disk does not silently change an approved preview. Preview
   again to use the edits. The CLI evaluates its supplied inputs directly; it
