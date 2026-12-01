@@ -10,7 +10,12 @@ from io import StringIO
 from pathlib import Path
 from typing import Any
 
-from xic_extractor.analysis_set import AnalysisKind, discover_raw_files, raws_by_name
+from xic_extractor.analysis_set import (
+    AnalysisKind,
+    AnalysisSet,
+    discover_raw_files,
+    raws_by_name,
+)
 from xic_extractor.configuration.paths import sample_annotations_path
 from xic_extractor.raw_sequence import read_analysis_set
 from xic_extractor.sample_groups import (
@@ -23,6 +28,7 @@ from xic_extractor.sample_metadata import (
     SAMPLE_METADATA_SCHEMA_VERSION,
     SAMPLE_ROLES,
     SampleMetadata,
+    SequenceMatchReport,
     infer_sample_role,
     load_and_match_sample_metadata,
     load_sample_metadata,
@@ -260,9 +266,7 @@ def load_samples(
             should_cancel=should_cancel,
         )
         rows = resolved.sample_metadata
-        report = resolved.sequence
-        unreadable = [path.name for path in resolved.unreadable]
-        unopened = [path.name for path in resolved.unopened_context]
+        summary = analysis_set_summary(resolved)
     else:
         if progress is not None:
             progress(0, 0, "列出 RAW 檔名（不開啟 RAW）")
@@ -303,10 +307,33 @@ def load_samples(
             )
             for row in preview_rows
         )
-        unreadable = []
-        unopened = []
+        summary = _sample_summary(rows, report, chronology_pending=True)
     if should_cancel is not None and should_cancel():
         raise InterruptedError("樣本資訊讀取已停止。")
+    if sequence_source:
+        summary["sequence_source"] = str(Path(sequence_source))
+    return {"samples": [asdict(row) for row in rows], "summary": summary}
+
+
+def analysis_set_summary(analysis_set: AnalysisSet) -> dict[str, Any]:
+    """Summarize the same acquired sample set the analysis will use."""
+    return _sample_summary(
+        analysis_set.sample_metadata,
+        analysis_set.sequence,
+        unreadable=tuple(path.name for path in analysis_set.unreadable),
+        unopened=tuple(path.name for path in analysis_set.unopened_context),
+        chronology_pending=False,
+    )
+
+
+def _sample_summary(
+    rows: Sequence[SampleMetadata],
+    report: SequenceMatchReport | None,
+    *,
+    chronology_pending: bool,
+    unreadable: tuple[str, ...] = (),
+    unopened: tuple[str, ...] = (),
+) -> dict[str, Any]:
     stems = [row.raw_stem for row in rows]
     summary: dict[str, Any] = {
         "raw_count": len(stems),
@@ -322,18 +349,16 @@ def load_samples(
         if report
         else [],
     }
-    summary["unreadable_raw"] = unreadable
-    summary["unopened_context"] = unopened
-    summary["chronology_pending"] = not read_headers
-    if sequence_source:
-        summary["sequence_source"] = str(Path(sequence_source))
+    summary["unreadable_raw"] = list(unreadable)
+    summary["unopened_context"] = list(unopened)
+    summary["chronology_pending"] = chronology_pending
 
     summary["role_counts"] = {
         role: sum(row.sample_role == role for row in rows)
         for role in SAMPLE_ROLES
         if any(row.sample_role == role for row in rows)
     }
-    return {"samples": [asdict(row) for row in rows], "summary": summary}
+    return summary
 
 
 def apply_raw_chronology(

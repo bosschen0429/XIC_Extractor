@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -12,6 +12,7 @@ from xic_extractor.alignment.result.application_result import (
 from xic_extractor.configuration.models import ConfigError, ExtractionConfig, Target
 
 if TYPE_CHECKING:
+    from xic_extractor.analysis_set import AnalysisSet
     from xic_extractor.extraction.result_models import RunOutput
     from xic_extractor.processing_identity import (
         AcquisitionSourceExpectation,
@@ -27,9 +28,10 @@ class TargetedRunner(Protocol):
         self,
         config: ExtractionConfig,
         targets: list[Target],
+        *,
+        raw_paths: Sequence[Path],
         progress_callback: Callable[[int, int, str], None] | None = None,
         should_stop: Callable[[], bool] | None = None,
-        injection_order: dict[str, int] | None = None,
         acquisition_sources_by_sample: (
             Mapping[str, AcquisitionSourceExpectation] | None
         ) = None,
@@ -48,6 +50,10 @@ class TargetedApplicationRequest:
     progress_callback: Callable[[int, int, str], None] | None = None
     should_stop: Callable[[], bool] | None = None
     injection_order: dict[str, int] | None = None
+
+    queued_raw_paths: tuple[Path, ...] | None = None
+    report_sample_progress: bool = False
+    on_samples_resolved: Callable[[AnalysisSet], None] | None = None
 
     excel_output_path: Path | None = None
     replace_existing_outputs: bool = False
@@ -110,7 +116,7 @@ class TargetedApplicationService:
             list(runner_request.targets),
             progress_callback=runner_request.progress_callback,
             should_stop=runner_request.should_stop,
-            injection_order=runner_request.injection_order,
+            raw_paths=input_snapshot.resolved_inputs.raw_paths,
             acquisition_sources_by_sample=input_snapshot.acquisition_sources_by_sample(),
         )
         if resolved_request.should_stop is not None and resolved_request.should_stop():
@@ -152,6 +158,9 @@ def build_targeted_application_request(
     progress_callback: Callable[[int, int, str], None] | None = None,
     should_stop: Callable[[], bool] | None = None,
     injection_order: dict[str, int] | None = None,
+    queued_raw_paths: tuple[Path, ...] | None = None,
+    report_sample_progress: bool = False,
+    on_samples_resolved: Callable[[AnalysisSet], None] | None = None,
     excel_output_path: Path | None = None,
     replace_existing_outputs: bool = False,
 ) -> TargetedApplicationRequest:
@@ -161,6 +170,9 @@ def build_targeted_application_request(
         progress_callback=progress_callback,
         should_stop=should_stop,
         injection_order=injection_order,
+        queued_raw_paths=queued_raw_paths,
+        report_sample_progress=report_sample_progress,
+        on_samples_resolved=on_samples_resolved,
         excel_output_path=excel_output_path,
         replace_existing_outputs=replace_existing_outputs,
     )

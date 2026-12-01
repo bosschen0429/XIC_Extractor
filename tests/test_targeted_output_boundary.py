@@ -17,6 +17,7 @@ from tests.execution_fixtures import in_process_execution
 from tests.raw_header_fakes import install_fake_raw_headers
 from tests.targeted_fixtures import ScopedMs2WindowReader
 from tests.targeted_production_workflow_fixtures import (
+    complete_targeted_fixture,
     production_case,
     with_method_universe,
 )
@@ -30,9 +31,6 @@ from xic_extractor.applications.targeted.application import (
 from xic_extractor.applications.targeted.output_boundary import (
     TargetedOutputBoundaryError,
     publish_targeted_outputs,
-)
-from xic_extractor.applications.targeted.production_workflow import (
-    execute_targeted_production_workflow,
 )
 from xic_extractor.extraction.targeted_inputs import (
     THERMO_RAW_ACQUISITION_FORMAT,
@@ -76,7 +74,7 @@ def test_finalized_method_hold_cannot_inherit_an_acquisition_detection_claim(tmp
         injection_order={"SampleA": 1},
         excel_output_path=config.output_dir / "xic_results.xlsx",
     )
-    completed = execute_targeted_production_workflow(request, output)
+    completed = complete_targeted_fixture(request, output)
     published = publish_targeted_outputs(
         completed, excel_output_path=request.excel_output_path
     )
@@ -100,7 +98,7 @@ def test_workbook_only_delivery_embeds_method_settings(
         injection_order={"SampleA": 1},
         excel_output_path=excel_path,
     )
-    finalized = execute_targeted_production_workflow(request, output)
+    finalized = complete_targeted_fixture(request, output)
 
     publish_targeted_outputs(finalized, excel_output_path=request.excel_output_path)
 
@@ -145,7 +143,7 @@ def test_publication_returns_concrete_public_result_models(
         excel_output_path=config.output_dir / "xic_results.xlsx",
         injection_order={"SampleA": 1, "SampleB": 2},
     )
-    finalized = execute_targeted_production_workflow(request, output)
+    finalized = complete_targeted_fixture(request, output)
     output.file_results.reverse()
     for file_result in output.file_results:
         file_result.results.clear()
@@ -193,7 +191,7 @@ def test_publication_renders_the_finalized_numeric_hypothesis(tmp_path: Path) ->
         excel_output_path=config.output_dir / "xic_results.xlsx",
         injection_order={"SampleA": 1},
     )
-    finalized = execute_targeted_production_workflow(request, output)
+    finalized = complete_targeted_fixture(request, output)
     finalized_value = finalized[0].completed_projection.decisions[0].value
     extraction = output.file_results[0].results[target.label]
     selected = extraction.selected_hypothesis
@@ -430,7 +428,7 @@ def test_neutral_loss_disabled_target_publishes_ms1_backfill(
         injection_order={"SampleA": 1},
     )
 
-    finalized = execute_targeted_production_workflow(request, output)
+    finalized = complete_targeted_fixture(request, output)
     published = publish_targeted_outputs(
         finalized, excel_output_path=request.excel_output_path
     )
@@ -453,7 +451,7 @@ def test_collision_leaves_existing_output_and_publishes_nothing_else(
         excel_output_path=config.output_dir / "xic_results.xlsx",
         injection_order={"SampleA": 1},
     )
-    finalized = execute_targeted_production_workflow(request, output)
+    finalized = complete_targeted_fixture(request, output)
     config.output_dir.mkdir(parents=True, exist_ok=True)
     request.excel_output_path.write_bytes(b"existing")
 
@@ -477,7 +475,7 @@ def test_noncooperating_collision_after_precheck_is_not_replaced(
         excel_output_path=config.output_dir / "xic_results.xlsx",
         injection_order={"SampleA": 1},
     )
-    completed = execute_targeted_production_workflow(request, output)
+    completed = complete_targeted_fixture(request, output)
     original_link = targeted_output_boundary.os.link
     collided = []
 
@@ -534,7 +532,7 @@ def test_concurrent_non_replacing_publications_are_collision_atomic(
                 )
             ],
         )
-        completed = execute_targeted_production_workflow(request, evidence)
+        completed = complete_targeted_fixture(request, evidence)
         try:
             return (
                 "success",
@@ -630,7 +628,7 @@ def test_render_failure_publishes_no_final_output(
         injection_order={"SampleA": 1},
         excel_output_path=excel_path,
     )
-    finalized = execute_targeted_production_workflow(request, output)
+    finalized = complete_targeted_fixture(request, output)
     previous = _write_previous_workbook(excel_path) if existing_output else None
     monkeypatch.setattr(
         boundary,
@@ -665,7 +663,7 @@ def test_commit_failure_publishes_no_workbook(
         excel_output_path=config.output_dir / "xic_results.xlsx",
         injection_order={"SampleA": 1},
     )
-    finalized = execute_targeted_production_workflow(request, output)
+    finalized = complete_targeted_fixture(request, output)
     original_publish = targeted_output_boundary._publish_without_replace
     commit_count = 0
     failed = False
@@ -703,7 +701,7 @@ def test_commit_cancellation_retracts_new_workbook(
         injection_order={"SampleA": 1},
         should_stop=lambda: cancellation_requested,
     )
-    finalized = execute_targeted_production_workflow(request, output)
+    finalized = complete_targeted_fixture(request, output)
     original_publish = targeted_output_boundary._publish_without_replace
 
     def cancel_after_first_commit(source: Path, target_path: Path) -> None:
@@ -735,7 +733,7 @@ def test_replay_replaces_its_workbook(tmp_path: Path) -> None:
         excel_output_path=config.output_dir / "xic_results.xlsx",
         injection_order={"SampleA": 1},
     )
-    finalized = execute_targeted_production_workflow(request, output)
+    finalized = complete_targeted_fixture(request, output)
     original_paths = publish_targeted_outputs(
         finalized, excel_output_path=request.excel_output_path
     ).paths
@@ -764,7 +762,7 @@ def test_replay_commit_failure_restores_previous_workbook(
         excel_output_path=config.output_dir / "xic_results.xlsx",
         injection_order={"SampleA": 1},
     )
-    finalized = execute_targeted_production_workflow(request, output)
+    finalized = complete_targeted_fixture(request, output)
     destination = request.excel_output_path
     original_bytes = _write_previous_workbook(destination)
     original_replace = Path.replace
@@ -801,7 +799,7 @@ def test_failed_primary_restore_uses_fallback_to_restore_workbook(
         excel_output_path=config.output_dir / "xic_results.xlsx",
         injection_order={"SampleA": 1},
     )
-    finalized = execute_targeted_production_workflow(request, output)
+    finalized = complete_targeted_fixture(request, output)
     destination = request.excel_output_path
     original_bytes = _write_previous_workbook(destination)
     original_replace = Path.replace
@@ -839,7 +837,7 @@ def test_cancelled_publication_removes_new_workbook_when_unlink_is_denied(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     config, target, output = production_case(tmp_path)
-    completed = execute_targeted_production_workflow(
+    completed = complete_targeted_fixture(
         build_targeted_application_request(
             config, [target], injection_order={"SampleA": 1}
         ),
@@ -901,7 +899,7 @@ def test_service_accepts_raw_order_that_differs_from_canonical_order(
         return output
 
     execution = TargetedApplicationService(acquire).execute_application(request)
-    assert resolutions.call_count == 2
+    assert resolutions.call_count == 1
 
     assert execution.published_paths
     assert (
@@ -913,8 +911,16 @@ def test_service_accepts_raw_order_that_differs_from_canonical_order(
     )
 
 
-def test_service_rejects_inputs_mutated_during_acquisition(tmp_path: Path) -> None:
+@pytest.mark.parametrize("mutation", ["raw-revision", "new-raw", "sequence-revision"])
+def test_service_rejects_inputs_mutated_during_acquisition(
+    tmp_path: Path, mutation: str
+) -> None:
     config, target, output = production_case(tmp_path)
+    sequence_path = tmp_path / "annotations.csv"
+    sequence_path.write_text(
+        "File Name,Sample Type\nSampleA,Sample\n", encoding="utf-8"
+    )
+    config = replace(config, injection_order_source=sequence_path)
     request = build_targeted_application_request(
         config,
         [target],
@@ -922,12 +928,19 @@ def test_service_rejects_inputs_mutated_during_acquisition(tmp_path: Path) -> No
         injection_order={"SampleA": 1},
     )
 
-    def mutate_raw_then_return(*_args, **_kwargs):
-        (config.data_dir / "SampleA.raw").write_bytes(b"mutated during acquisition")
+    def mutate_then_return(*_args, **_kwargs):
+        if mutation == "raw-revision":
+            (config.data_dir / "SampleA.raw").write_bytes(b"mutated during acquisition")
+        elif mutation == "new-raw":
+            (config.data_dir / "SampleB.raw").write_bytes(b"added during acquisition")
+        else:
+            sequence_path.write_text(
+                "File Name,Sample Type\nSampleA,QC\n", encoding="utf-8"
+            )
         return output
 
     with pytest.raises(RuntimeError, match="inputs changed during acquisition"):
-        TargetedApplicationService(mutate_raw_then_return).execute_application(request)
+        TargetedApplicationService(mutate_then_return).execute_application(request)
 
     assert not list(config.output_dir.glob("*.xlsx"))
 
@@ -971,13 +984,13 @@ def test_cancellation_after_typed_completion_never_invokes_publisher(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     config, target, output = production_case(tmp_path)
-    stop_results = iter((False, False, True))
+    cancelled = False
     request = build_targeted_application_request(
         config,
         [target],
         excel_output_path=config.output_dir / "xic_results.xlsx",
         injection_order={"SampleA": 1},
-        should_stop=lambda: next(stop_results),
+        should_stop=lambda: cancelled,
     )
 
     monkeypatch.setattr(
@@ -986,6 +999,19 @@ def test_cancellation_after_typed_completion_never_invokes_publisher(
         lambda *_args, **_kwargs: pytest.fail("cancelled run published output"),
     )
 
+    from xic_extractor.applications.targeted import production_workflow
+
+    complete = production_workflow.execute_targeted_production_workflow
+
+    def finish_then_cancel(*args, **kwargs):
+        nonlocal cancelled
+        completed = complete(*args, **kwargs)
+        cancelled = True
+        return completed
+
+    monkeypatch.setattr(
+        production_workflow, "execute_targeted_production_workflow", finish_then_cancel
+    )
     execution = TargetedApplicationService(
         lambda *_args, **_kwargs: output
     ).execute_application(request)
@@ -1459,7 +1485,7 @@ def test_publication_lists_samples_in_injection_order(tmp_path: Path) -> None:
         excel_output_path=config.output_dir / "xic_results.xlsx",
         injection_order={"SampleA": 2, "SampleB": 1},
     )
-    finalized = execute_targeted_production_workflow(request, output)
+    finalized = complete_targeted_fixture(request, output)
 
     published = publish_targeted_outputs(
         finalized, excel_output_path=request.excel_output_path
@@ -1635,7 +1661,7 @@ def test_publication_without_destination_or_after_cancellation_writes_nothing(
     request = build_targeted_application_request(
         config, [target], injection_order={"SampleA": 1}
     )
-    completed = execute_targeted_production_workflow(request, output)
+    completed = complete_targeted_fixture(request, output)
     publication = publish_targeted_outputs(
         completed,
         excel_output_path=config.output_dir / "xic_results.xlsx" if cancelled else None,
@@ -1653,7 +1679,7 @@ def test_post_replacement_cancellation_or_callback_failure_restores_workbook(
     request = build_targeted_application_request(
         config, [target], injection_order={"SampleA": 1}
     )
-    completed = execute_targeted_production_workflow(request, output)
+    completed = complete_targeted_fixture(request, output)
     destination = tmp_path / "different-destination" / "report.xlsx"
     old = _write_previous_workbook(destination)
     published = False
@@ -1699,7 +1725,7 @@ def test_failed_publication_recovery_retains_the_only_previous_workbook(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, commit_succeeds: bool
 ) -> None:
     config, target, output = production_case(tmp_path)
-    new_completed = execute_targeted_production_workflow(
+    new_completed = complete_targeted_fixture(
         build_targeted_application_request(
             config, [target], injection_order={"SampleA": 1}
         ),
@@ -1768,7 +1794,7 @@ def test_windows_open_workbook_rejects_replacement_without_losing_previous_bytes
     request = build_targeted_application_request(
         config, [target], injection_order={"SampleA": 1}
     )
-    completed = execute_targeted_production_workflow(request, output)
+    completed = complete_targeted_fixture(request, output)
     destination = config.output_dir / "xic_results.xlsx"
     old = _write_previous_workbook(destination)
     with destination.open("rb"):

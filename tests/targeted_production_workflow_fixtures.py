@@ -297,3 +297,15 @@ def _physical_evaluation(
         request_context_rt_start_min=trace.rt_min,
         request_context_rt_end_min=trace.rt_max,
     )
+
+
+def complete_targeted_fixture(request, output):
+    from xic_extractor.applications.targeted.production_workflow import (
+        execute_targeted_production_workflow,
+        snapshot_targeted_production_inputs,
+    )
+
+    snapshot = snapshot_targeted_production_inputs(request)
+    return execute_targeted_production_workflow(
+        request, output, expected_inputs=snapshot
+    )

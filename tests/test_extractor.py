@@ -235,6 +235,7 @@ def _run_formal_selection(
         build_canonical_targeted_application_service,
         build_targeted_application_request,
     )
+    from xic_extractor.extractor import acquire
 
     injection_order = {
         path.stem: index + 1
@@ -248,7 +249,7 @@ def _run_formal_selection(
         injection_order=injection_order,
         excel_output_path=workbook_path,
     )
-    return build_canonical_targeted_application_service(_run).execute(request)
+    return build_canonical_targeted_application_service(acquire).execute(request)
 
 
 @pytest.mark.parametrize("lobes", [2, 3])
@@ -1209,14 +1210,12 @@ def test_retained_apex_outside_rt_hint_is_measured_without_inventing_nl_support(
     assert float(row["RT"]) == pytest.approx(12.6, abs=0.02)
     assert float(row["Area"]) > 0
 
+    from tests.targeted_production_workflow_fixtures import complete_targeted_fixture
     from xic_extractor.applications.targeted.application import (
         build_targeted_application_request,
     )
-    from xic_extractor.applications.targeted.production_workflow import (
-        execute_targeted_production_workflow,
-    )
 
-    finalized = execute_targeted_production_workflow(
+    finalized = complete_targeted_fixture(
         build_targeted_application_request(
             config, [target], injection_order={"SampleA": 1}
         ),
@@ -1686,9 +1685,12 @@ def test_paired_analyte_keeps_its_own_measurements_without_borrowing_istd_suppor
 
 
 def _run(config: ExtractionConfig, targets: list[Target], **kwargs):
+    from xic_extractor.analysis_set import discover_raw_files
     from xic_extractor.extractor import acquire
 
-    return acquire(config, targets, **kwargs)
+    return acquire(
+        config, targets, raw_paths=discover_raw_files(config.data_dir), **kwargs
+    )
 
 
 def _result_row(output, targets, label, sample_index=0):

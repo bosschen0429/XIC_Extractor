@@ -240,65 +240,24 @@ def test_process_file_opens_raw_with_expected_acquisition_source(
     }
 
 
-def test_acquire_orders_by_raw_even_with_a_sample_metadata_source(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+def test_acquire_uses_explicit_raw_paths(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from xic_extractor import extractor
     from xic_extractor.extraction import serial_backend
-    from xic_extractor.sample_metadata import SAMPLE_METADATA_COLUMNS
 
     config = _config(tmp_path)
-    sample_metadata_path = tmp_path / "sample_metadata.tsv"
-    config = ExtractionConfig(
-        **{
-            **config.__dict__,
-            "injection_order_source": sample_metadata_path,
-        }
-    )
-    (config.data_dir / "RawA.raw").write_text("", encoding="utf-8")
-    sample_metadata_path.write_text(
-        "\t".join(SAMPLE_METADATA_COLUMNS)
-        + "\n"
-        + "\t".join(
-            [
-                "sample_metadata",
-                "SampleA",
-                "RawA",
-                "7",
-                "sample",
-                "",
-                "",
-                "",
-                "",
-                "FALSE",
-                "",
-            ]
-        )
-        + "\n",
-        encoding="utf-8",
-    )
-    targets = [_target("Analyte")]
+    selected = config.data_dir / "Selected.raw"
+    selected.touch()
+    (config.data_dir / "Other.raw").touch()
 
-    def _fake_run_serial(
-        config_arg: ExtractionConfig,
-        targets_arg: list[Target],
-        *,
-        raw_paths: list[Path],
-        progress_callback=None,
-        should_stop=None,
-    ) -> RunOutput:
-        assert config_arg is config
-        assert targets_arg is targets
-        assert [path.name for path in raw_paths] == ["RawA.raw"]
-
+    def _fake_run_serial(config_arg, targets_arg, *, raw_paths, **kwargs) -> RunOutput:
+        assert raw_paths == [selected]
         return RunOutput(file_results=[], diagnostics=[])
 
     monkeypatch.setattr(serial_backend, "run_serial", _fake_run_serial)
 
-    output = extractor.acquire(config, targets)
-
-    assert output.file_results == []
+    extractor.acquire(config, [_target("Analyte")], raw_paths=(selected,))
 
 
 def test_per_file_result_primitive_captures_file_errors(

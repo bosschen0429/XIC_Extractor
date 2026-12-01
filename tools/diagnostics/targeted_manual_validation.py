@@ -236,15 +236,15 @@ def _run_case(
     output_dir: Path,
     execution: ExecutionProfile,
 ) -> list[ProgramPeakRow]:
-    data_dir = _stage_raw_case(case, output_dir / "staged_raw" / case.name)
+    staged_raw = _stage_raw_case(case, output_dir / "staged_raw" / case.name)
     targets = list(read_targets(case.targets_path))
     config = default_extraction_config(
-        data_dir=data_dir,
+        data_dir=staged_raw.parent,
         dll_dir=Path(CANONICAL_SETTINGS_DEFAULTS["dll_dir"]).expanduser(),
         output_dir=output_dir,
         execution=execution,
     )
-    run_output = extractor.acquire(config, targets)
+    run_output = extractor.acquire(config, targets, raw_paths=(staged_raw,))
     return _collect_program_rows(run_output, targets)
 
 
@@ -254,12 +254,12 @@ def _stage_raw_case(case: ManualValidationCase, data_dir: Path) -> Path:
     data_dir.mkdir(parents=True, exist_ok=True)
     staged_raw = data_dir / case.raw_path.name
     if staged_raw.exists():
-        return data_dir
+        return staged_raw
     try:
         os.link(case.raw_path, staged_raw)
     except OSError:
         shutil.copy2(case.raw_path, staged_raw)
-    return data_dir
+    return staged_raw
 
 
 def _collect_program_rows(

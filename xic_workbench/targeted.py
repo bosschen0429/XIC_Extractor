@@ -7,10 +7,10 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypedDict
 
-from xic_extractor.analysis_set import discover_raw_files
-from xic_extractor.configuration.models import ConfigError, Target
+from xic_extractor.configuration.models import Target
 
 if TYPE_CHECKING:
+    from xic_extractor.analysis_set import AnalysisSet
     from xic_extractor.configuration.loader import PreparedTargetedConfig
     from xic_extractor.extraction.result_models import RunOutput
 
@@ -55,11 +55,6 @@ class TargetedRun:
 
     def _execute(self) -> dict[str, Any]:
         config = self._prepared.config
-        if (
-            not config.data_dir.is_dir()
-            or discover_raw_files(config.data_dir) != self._raw_paths
-        ):
-            raise ConfigError("排隊期間 RAW 檔案集合已變更；請確認後重新提交。")
         targets = list(self._prepared.targets)
         from xic_extractor import extractor
         from xic_extractor.applications.targeted.application import (
@@ -69,28 +64,20 @@ class TargetedRun:
         from xic_extractor.applications.targeted.output_boundary import (
             targeted_workbook_path,
         )
-        from xic_workbench.samples import load_samples
 
-        self.stage = "讀取 Targeted 樣本與上機資訊"
-        sample_summary = load_samples(
-            config.data_dir,
-            dll_dir=config.dll_dir,
-            sequence_source=config.injection_order_source,
-            analysis="targeted",
-            include_context=False,
-            progress=self._progress,
-            should_cancel=self._should_cancel,
-        )["summary"]
-        sample_summary.pop("sequence_source", None)
-        self.sample_summary = sample_summary
         excel_path = targeted_workbook_path(config.output_dir)
-        self.stage = "Targeted 分析與結果發布"
+        self.stage = "讀取 Targeted 樣本與上機資訊"
+        if self._should_cancel():
+            raise InterruptedError("樣本資訊讀取已停止。")
         application = build_canonical_targeted_application_service(extractor.acquire)
         request = build_targeted_application_request(
             config,
             targets,
             progress_callback=self._progress,
             should_stop=self._should_cancel,
+            queued_raw_paths=self._raw_paths,
+            report_sample_progress=True,
+            on_samples_resolved=self._show_sample_summary,
             excel_output_path=excel_path,
         )
         execution = application.execute_application(request)
@@ -99,6 +86,8 @@ class TargetedRun:
             ("已發布 Targeted 結果", path) for path in published_paths if path.is_file()
         )
         if self._should_cancel() and not published_paths:
+            if self.sample_summary is None:
+                raise InterruptedError("RAW 樣本準備已停止。")
             raise InterruptedError(self.cancellation_reason)
 
         self.stage = "Targeted 結果摘要"
@@ -106,6 +95,12 @@ class TargetedRun:
         summary["published_paths"] = [str(path) for path in published_paths]
         summary["sample_summary"] = self.sample_summary
         return summary
+
+    def _show_sample_summary(self, analysis_set: AnalysisSet) -> None:
+        from xic_workbench.samples import analysis_set_summary
+
+        self.sample_summary = analysis_set_summary(analysis_set)
+        self.stage = "Targeted 分析與結果發布"
 
 
 def build_summary(

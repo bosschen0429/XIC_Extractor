@@ -2,8 +2,10 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
 
+from xic_extractor.analysis_set import AnalysisSet, AnalysisSetEntry
 from xic_extractor.configuration.models import ExtractionConfig
 from xic_extractor.injection_timeline import InjectionSequence
 from xic_extractor.processing_identity import (
@@ -16,37 +18,50 @@ from xic_extractor.raw_source_binding import (
     THERMO_RAW_ACQUISITION_FORMAT,
     THERMO_RAW_OBSERVATION_NAMESPACE,
 )
-from xic_extractor.sample_metadata import SampleMetadata
 
 
 @dataclass(frozen=True)
 class ResolvedTargetedInputs:
-    raw_paths: tuple[Path, ...]
+    analysis_set: AnalysisSet
     injections: InjectionSequence
-    sample_metadata: tuple[SampleMetadata, ...] = ()
+
+    @cached_property
+    def samples(self) -> tuple[AnalysisSetEntry, ...]:
+        """Analyzed entries in acquisition path order."""
+        return tuple(
+            sorted(self.analysis_set.analyzed, key=lambda entry: entry.raw_path)
+        )
+
+    @property
+    def raw_paths(self) -> tuple[Path, ...]:
+        return tuple(entry.raw_path for entry in self.samples)
 
 
 def resolve_targeted_inputs(
     config: ExtractionConfig,
     *,
     injection_order: dict[str, int] | None,
+    raw_paths: Sequence[Path],
+    progress: Callable[[int, int, str], None] | None = None,
+    should_cancel: Callable[[], bool] | None = None,
 ) -> ResolvedTargetedInputs:
     analysis_set = read_analysis_set(
         config.data_dir,
         config.dll_dir,
         analysis="targeted",
         sequence_source=config.injection_order_source,
+        raw_paths=raw_paths,
         include_context=False,
+        progress=progress,
+        should_cancel=should_cancel,
     )
-    entries = sorted(analysis_set.analyzed, key=lambda entry: entry.raw_path)
     return ResolvedTargetedInputs(
-        raw_paths=tuple(entry.raw_path for entry in entries),
+        analysis_set=analysis_set,
         injections=(
             analysis_set.injections
             if injection_order is None
             else analysis_set.injections.with_orders(injection_order)
         ),
-        sample_metadata=tuple(entry.metadata for entry in entries),
     )
 
 
