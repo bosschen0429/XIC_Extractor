@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from xic_extractor.alignment.backfill.cid_nl_evidence import BackfillPeakAssignment
 from xic_extractor.alignment.cell_observation.group_context import (
     CellObservationContractError,
 )
@@ -18,26 +19,12 @@ from xic_extractor.peak_detection.observations import (
 from xic_extractor.peak_detection.peak_hypothesis_identity import MeasuredPeakHypothesis
 
 
-def resolve_cid_nl_recovered_evidence(
-    assessment: CidNlMethodAssessment,
-    hypothesis: MeasuredPeakHypothesis | None,
-    *,
-    claimed_elsewhere: bool = False,
-) -> FinalCellEvidenceState:
-    """A group-admitted revisit retains its own completed assessment meaning."""
-    if hypothesis is not None:
-        return "direct_observation"
-    if assessment.technical_state != "evaluated":
-        return "unavailable"
-    return "unresolved" if claimed_elsewhere else "searched_no_observation"
-
-
 def resolve_cid_nl_cell_evidence(
     assessment: CidNlMethodAssessment,
     observation: PeakObservation | None,
     hypothesis: MeasuredPeakHypothesis | None,
     *,
-    claimed_elsewhere: bool = False,
+    backfill_assignment: BackfillPeakAssignment | None,
 ) -> FinalCellEvidenceState:
     """Resolve a cell's meaning; callers still close exact group/sample lineage.
 
@@ -58,6 +45,10 @@ def resolve_cid_nl_cell_evidence(
         raise CellObservationContractError(
             "retained local owner contradicts a not-evaluated source cell"
         )
+    if backfill_assignment == "claimed_elsewhere":
+        return "unresolved"
+    if backfill_assignment == "unassigned":
+        return "searched_no_observation"
     if method_result == "SUPPORT":
         if observation is None or hypothesis is None:
             raise CellObservationContractError(
@@ -80,4 +71,4 @@ def resolve_cid_nl_cell_evidence(
             if assessment.candidate_peaks
             else ("searched_no_observation")
         )
-    return "unresolved" if claimed_elsewhere else "searched_no_observation"
+    return "searched_no_observation"

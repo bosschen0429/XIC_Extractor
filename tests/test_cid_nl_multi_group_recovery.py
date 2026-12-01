@@ -257,7 +257,7 @@ def test_backfill_batch_retains_shape_contradictions_as_soft_risk(
         ] = (fixture.sample(name), assessments[name])
     if reverse:
         backfills = dict(reversed(tuple(backfills.items())))
-    grouping, (successor,), successor_ids, retained, _ = admit_cid_nl_group_backfills(
+    grouping, (successor,), successor_ids, attempts = admit_cid_nl_group_backfills(
         result=initial,
         groups=(group,),
         backfills=backfills,
@@ -282,12 +282,11 @@ def test_backfill_batch_retains_shape_contradictions_as_soft_risk(
     assert set(grouping.partition_transition.admitted_members) == {
         owners[name].cross_sample_member_subject for name in accepted
     }
-    assert set(retained) == {assessments[name] for name in accepted}
     assert {
-        hypothesis.hypothesis_id
-        for values in retained.values()
-        for hypothesis in values
-    } == {owners[name].owner_id for name in accepted}
+        (attempt.assessment, peak.hypothesis_id)
+        for attempt in attempts.values()
+        if (peak := attempt.assigned_peak) is not None
+    } == {(assessments[name], owners[name].owner_id) for name in accepted}
 
 
 def test_backfill_peak_refused_without_a_rival_is_no_usable_peak(tmp_path):
@@ -403,7 +402,7 @@ def test_backfill_peak_refused_without_a_rival_is_no_usable_peak(tmp_path):
         ): (fixture.sample(name), assessments[name])
         for name in ("near", "far")
     }
-    *_, rejected = admit_cid_nl_group_backfills(
+    *_, attempts = admit_cid_nl_group_backfills(
         result=initial,
         groups=(group,),
         backfills=backfills,
@@ -414,28 +413,23 @@ def test_backfill_peak_refused_without_a_rival_is_no_usable_peak(tmp_path):
             for peak in assessment.candidate_peaks
         },
     )
-    far_key = (group.group_hypothesis_id, fixture.sample("far").sample_name)
-    assert rejected == {far_key: False}
-
-    def far_state(claimed):
-        cells = compose_cid_nl_predecessor_cells(
-            groups=(group,),
-            sample_assessments=tuple(
-                (fixture.sample(name), assessments[name])
-                for name in ("reference1", "reference2")
-            ),
-            alignment_config=config,
-            rt_frame=frame,
-            backfill_assessments_by_group=backfills,
-            retained_hypotheses_by_assessment={},
-            rejected_backfill_cells={far_key: claimed},
-        )
-        (cell,) = (c for c in cells if c.sample_key == far_key[1])
-        assert cell.peak_observation is None
-        return cell.evidence_state()
-
-    assert far_state(False) == "searched_no_observation"
-    assert far_state(True) == "unresolved"
+    cells = compose_cid_nl_predecessor_cells(
+        groups=(group,),
+        sample_assessments=tuple(
+            (fixture.sample(name), assessments[name])
+            for name in ("reference1", "reference2")
+        ),
+        alignment_config=config,
+        rt_frame=frame,
+        backfill_attempts=attempts,
+    )
+    by_sample = {c.sample_key: c for c in cells}
+    far = by_sample[fixture.sample("far").sample_name]
+    near = by_sample[fixture.sample("near").sample_name]
+    assert far.peak_observation is None
+    assert far.evidence_state() == "searched_no_observation"
+    assert near.peak_observation == assessments["near"].candidate_peaks[0]
+    assert near.evidence_state() == "ms1_only_backfill_observation"
 
 
 @pytest.mark.parametrize("empty", [False, True])

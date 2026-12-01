@@ -329,7 +329,7 @@ def test_one_measured_lobe_keeps_one_direct_claim_or_one_backfill_winner(
     if reverse:
         backfills = dict(reversed(tuple(backfills.items())))
         groups = tuple(reversed(groups))
-    result, successors, _, retained, contested = admit_cid_nl_group_backfills(
+    result, successors, successor_ids, attempts = admit_cid_nl_group_backfills(
         result=initial,
         groups=groups,
         backfills=backfills,
@@ -344,8 +344,6 @@ def test_one_measured_lobe_keeps_one_direct_claim_or_one_backfill_winner(
     assert len(result.partition_transition.admitted_members) == int(
         support and not direct
     )
-    assert bool(retained) == (support and not direct)
-    assert len(contested) == 1
     if not direct:
         assert len(result.backfill_membership_risks) == 1
         risk = result.backfill_membership_risks[0][2]
@@ -360,22 +358,10 @@ def test_one_measured_lobe_keeps_one_direct_claim_or_one_backfill_winner(
         alignment_config=config,
         rt_frame=frame,
         sample_universe=frozenset(pairs),
-        backfill_assessments_by_group={
-            (
-                next(
-                    s.group_hypothesis_id
-                    for s in successors
-                    if set(g.owner_ids) <= set(s.owner_ids)
-                ),
-                sample_id,
-                subject,
-            ): pair
-            for (group_id, sample_id, subject), pair in backfills.items()
-            for g in groups
-            if g.group_hypothesis_id == group_id
+        backfill_attempts={
+            (successor_ids[group_id], sample_id, subject): attempt
+            for (group_id, sample_id, subject), attempt in attempts.items()
         },
-        retained_hypotheses_by_assessment=retained,
-        rejected_backfill_cells=contested,
     )
     sample_cells = [
         cell for cell in cells if cell.sample_key == fixture.sample("S").sample_name
@@ -387,6 +373,8 @@ def test_one_measured_lobe_keeps_one_direct_claim_or_one_backfill_winner(
         if cell.peak_observation is not None
     ]
     assert len(numeric_sources) == 1
+    (loser,) = (cell for cell in sample_cells if cell.peak_observation is None)
+    assert loser.evidence_state() == "unresolved"
     if direct:
         assert numeric_sources == list(pairs["S"][1].candidate_peaks)
 

@@ -7,6 +7,10 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from statistics import median
 
+from xic_extractor.alignment.backfill.cid_nl_evidence import (
+    AdjudicatedBackfill,
+    BackfillPeakAssignment,
+)
 from xic_extractor.alignment.band_grouping import band_rt, group_peak_bands
 from xic_extractor.alignment.band_identity import merge_one_band_groups
 from xic_extractor.alignment.cid_nl_grouping import cid_nl_pair_failures
@@ -236,17 +240,32 @@ def admit_cid_nl_group_backfills(
     CrossSampleGroupingResult,
     tuple[CrossSamplePeakGroupHypothesis, ...],
     dict[str, str],
-    dict[CidNlMethodAssessment, tuple[MeasuredPeakHypothesis, ...]],
-    dict[tuple[str, str], bool],
+    dict[tuple[str, str, str], AdjudicatedBackfill],
 ]:
     """Choose bounded acquired candidates while preserving all original owners.
 
-    Every Backfill cell left out is returned with whether another row holds
-    its peak: a member of another Matrix row, or a rival claim that won.
+    Every attempted search carries its own assignment, including a peak held
+    by an existing member or a winning rival.
     """
     by_id = {group.group_hypothesis_id: group for group in groups}
     proposals = []
-    retained: dict[CidNlMethodAssessment, tuple[MeasuredPeakHypothesis, ...]] = {}
+    attempts = {
+        key: AdjudicatedBackfill(sample, assessment, "unassigned")
+        for key, (sample, assessment) in backfills.items()
+    }
+
+    def assign(
+        group_id: str,
+        assessment: CidNlMethodAssessment,
+        assignment: BackfillPeakAssignment,
+    ) -> None:
+        key = (
+            group_id,
+            assessment.sample_key,
+            assessment.method_subject.method_subject_id,
+        )
+        attempts[key] = replace(attempts[key], peak_assignment=assignment)
+
     for key, (sample, assessment) in sorted(backfills.items()):
         group_id, sample_id, subject_id = key
         group = by_id[group_id]
@@ -295,8 +314,7 @@ def admit_cid_nl_group_backfills(
             result,
             tuple(sorted(groups, key=lambda group: group.group_hypothesis_id)),
             {g.group_hypothesis_id: g.group_hypothesis_id for g in groups},
-            retained,
-            {(group, sample): False for group, sample, _ in backfills},
+            attempts,
         )
     comparison_views = dict(physical_peak_views or {})
     for _, _, _, hypothesis, _ in proposals:
@@ -313,18 +331,18 @@ def admit_cid_nl_group_backfills(
         physical_peak_views=comparison_views,
         direct_only=True,
     )
-    eligible = [p for p in proposals if p[1] not in occupied]
-    claimed_elsewhere = {(p[0], p[1][0]) for p in proposals if p[1] in occupied}
+    eligible = []
+    for proposal in proposals:
+        if proposal[1] in occupied:
+            assign(proposal[0], proposal[4], "claimed_elsewhere")
+        else:
+            eligible.append(proposal)
     if not eligible:
         return (
             result,
             tuple(sorted(groups, key=lambda group: group.group_hypothesis_id)),
             {g.group_hypothesis_id: g.group_hypothesis_id for g in groups},
-            retained,
-            {
-                (group, sample): (group, sample) in claimed_elsewhere
-                for group, sample, _ in backfills
-            },
+            attempts,
         )
     views = [comparison_views[p[1][1]] for p in eligible]
     conflicts = frozenset(
@@ -425,7 +443,7 @@ def admit_cid_nl_group_backfills(
     for i in order:
         group_id, _, owner, _, _ = eligible[i]
         if any(j in selected for j in rivals[i]):
-            claimed_elsewhere.add((group_id, eligible[i][1][0]))
+            assign(group_id, eligible[i][4], "claimed_elsewhere")
             continue
         lo, hi = spans[group_id]
         lo, hi = min(lo, owner.peak.mz), max(hi, owner.peak.mz)
@@ -475,19 +493,13 @@ def admit_cid_nl_group_backfills(
                 rt_basis="unlocated" if unlocated else "band_location",
                 risk_flags=tuple(sorted(flags)),
             )
-    selected_cells = {(eligible[i][0], eligible[i][1][0]) for i in selected}
-    rejected_cells = {
-        (group, sample): (group, sample) in claimed_elsewhere
-        for group, sample, _ in backfills
-        if (group, sample) not in selected_cells
-    }
     additions: dict[str, list[SampleLocalMS1Owner]] = defaultdict(list)
     for index in sorted(selected):
         group_id, physical_key, owner, hypothesis, assessment = eligible[index]
+        assign(group_id, assessment, hypothesis)
         if assessment.method_result != "SUPPORT":
             continue
         additions[group_id].append(owner)
-        retained[assessment] = (hypothesis,)
     completed = []
     successor_ids = {}
     admitted: list[CrossSampleGroupMemberSubject] = []
@@ -524,8 +536,7 @@ def admit_cid_nl_group_backfills(
             result,
             tuple(sorted(groups, key=lambda group: group.group_hypothesis_id)),
             successor_ids,
-            retained,
-            rejected_cells,
+            attempts,
         )
     successors = tuple(sorted(completed, key=lambda group: group.group_hypothesis_id))
     partition = CrossSamplePartitionTransition(
@@ -540,8 +551,7 @@ def admit_cid_nl_group_backfills(
         replace(result, partition_transition=partition),
         successors,
         successor_ids,
-        retained,
-        rejected_cells,
+        attempts,
     )
 
 

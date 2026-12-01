@@ -219,8 +219,7 @@ def _complete_cell_observations(
         grouping_result,
         backfilled_groups,
         successor_ids,
-        backfilled_hypotheses,
-        rejected_cells,
+        attempts,
     ) = admit_cid_nl_group_backfills(
         result=grouping_result,
         groups=grouping_scope.groups,
@@ -232,8 +231,8 @@ def _complete_cell_observations(
     )
     backfilled_positions = frozenset(
         (group_id, sample_id)
-        for (group_id, sample_id, _), (_, assessment) in group_backfills.items()
-        if assessment.method_result == "SUPPORT"
+        for (group_id, sample_id, _), attempt in attempts.items()
+        if attempt.assessment.method_result == "SUPPORT"
     )
     predecessor_cells = compose_cid_nl_predecessor_cells(
         groups=grouping_scope.groups,
@@ -241,13 +240,12 @@ def _complete_cell_observations(
         alignment_config=alignment_config,
         rt_frame=grouping_result.rt_frame,
         sample_universe=sample_universe,
-        backfill_assessments_by_group={
-            key: pair
-            for key, pair in group_backfills.items()
-            if pair[1].method_result != "SUPPORT"
+        backfill_attempts={
+            key: attempt
+            for key, attempt in attempts.items()
+            if attempt.assessment.method_result != "SUPPORT"
         },
         retained_hypotheses_by_assessment=retained_hypotheses,
-        rejected_backfill_cells=rejected_cells,
     )
     backfill_cells = (
         compose_cid_nl_predecessor_cells(
@@ -256,23 +254,16 @@ def _complete_cell_observations(
             alignment_config=alignment_config,
             rt_frame=grouping_result.rt_frame,
             sample_universe=sample_universe,
-            backfill_assessments_by_group={
-                (successor_ids[group_id], sample_id, subject_id): pair
+            backfill_attempts={
+                (successor_ids[group_id], sample_id, subject_id): attempt
                 for (
                     group_id,
                     sample_id,
                     subject_id,
-                ), pair in group_backfills.items()
-                if pair[1].method_result == "SUPPORT"
+                ), attempt in attempts.items()
+                if attempt.assessment.method_result == "SUPPORT"
             },
-            retained_hypotheses_by_assessment={
-                **retained_hypotheses,
-                **backfilled_hypotheses,
-            },
-            rejected_backfill_cells={
-                (successor_ids[group_id], sample_id): claimed
-                for (group_id, sample_id), claimed in rejected_cells.items()
-            },
+            retained_hypotheses_by_assessment=retained_hypotheses,
             selected_cells=frozenset(
                 (successor_ids[group_id], sample_id)
                 for group_id, sample_id in backfilled_positions
