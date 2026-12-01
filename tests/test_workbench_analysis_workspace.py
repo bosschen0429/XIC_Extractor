@@ -19,6 +19,7 @@ def test_missing_untargeted_settings_use_defaults_and_preferences_stay_lenient(
         status, config, _ = request("/api/config")
         assert status == 200, config
         assert config["untargeted"]["preset"] == "dna_dr"
+        assert config["untargeted_settings_error"] is None
         assert config["preferences"] == {}
         assert not discovery.exists()
         status, saved, _ = request("/api/preferences", {"theme": "dark"})
@@ -32,7 +33,7 @@ def test_missing_untargeted_settings_use_defaults_and_preferences_stay_lenient(
     [b'{"preset":', b"[]", b'{"preset":"\xff"}', None],
     ids=["truncated", "not-an-object", "invalid-utf8", "directory"],
 )
-def test_unreadable_untargeted_settings_reject_read_save_and_start(tmp_path, broken):
+def test_unreadable_untargeted_settings_block_only_untargeted_setup(tmp_path, broken):
     from xic_workbench.application import create_workspace
     from xic_workbench.config_io import write_application_settings
     from xic_workbench.methods import method_details, save_method
@@ -64,16 +65,22 @@ def test_unreadable_untargeted_settings_reject_read_save_and_start(tmp_path, bro
     }
 
     with workbench_client(create_workspace(config_dir=tmp_path)) as request:
+        status, config, _ = request("/api/config")
+        assert status == 200, config
+        assert config["settings"]["dll_dir"] == "saved-reader"
+        assert config["settings"]["data_dir"] == "saved-batch"
+        assert config["untargeted"] is None
+        problem = config["untargeted_settings_error"]
+        assert str(discovery) in problem
+        assert "改名" in problem
         replies = (
-            request("/api/config"),
             request("/api/untargeted/save", values),
             request("/api/analysis/start", {"kind": "untargeted", "values": values}),
         )
         assert {path: path.read_bytes() for path in saved} == saved
         for status, error, _ in replies:
             assert status == 400, error
-            assert str(discovery) in error["error"]
-            assert "改名" in error["error"]
+            assert error["error"] == problem
         assert request("/api/analysis")[1]["job"] is None
         assert not output.exists()
 

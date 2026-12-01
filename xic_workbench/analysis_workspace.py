@@ -198,7 +198,13 @@ class AnalysisWorkspace:
         from xic_workbench.untargeted_config import read_untargeted_config
 
         raw = read_settings(config_dir=self.config_dir)
-        discovery = read_untargeted_config(config_dir=self.config_dir)
+        discovery: dict[str, Any] | None
+        discovery_error = None
+        try:
+            discovery = read_untargeted_config(config_dir=self.config_dir)
+        except ConfigError as exc:
+            discovery = None
+            discovery_error = str(exc)
         overrides = {}
         if self.defaults.get("dll_dir"):
             overrides["dll_dir"] = self.defaults["dll_dir"]
@@ -226,9 +232,10 @@ class AnalysisWorkspace:
             settings["dll_dir"] = reader["installed_dir"]
             reader = {**reader, "dll_dir": reader["installed_dir"], "dll_errors": []}
             warnings.append("RawFileReader：使用本機已安裝版本。")
-        discovery["dll_dir"] = settings.get("dll_dir", "")
-        batch = settings.get("data_dir", "")
-        discovery["raw_dir"] = "" if batch == unset else batch
+        if discovery is not None:
+            discovery["dll_dir"] = settings.get("dll_dir", "")
+            batch = settings.get("data_dir", "")
+            discovery["raw_dir"] = "" if batch == unset else batch
         from xic_extractor.analysis_set import ANALYZED_ROLES
 
         return {
@@ -247,6 +254,7 @@ class AnalysisWorkspace:
             "targeted_output_dir": self.preferences().get("targeted_output_dir")
             or str(default_output_dir(self.config_dir)),
             "untargeted": discovery,
+            "untargeted_settings_error": discovery_error,
             "methods": list_methods(),
             "preferences": self.preferences(),
             "analysis": self.state(),

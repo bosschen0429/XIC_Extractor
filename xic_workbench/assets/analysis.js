@@ -110,6 +110,45 @@ function unboot() {
   document.body.inert = false;
   document.body.removeAttribute("aria-busy");
 }
+
+async function restoreUntargeted(settings) {
+  for (const [key, label, kind, help] of pathFields)
+    pathField($("untargeted-paths"), key, label, kind, settings?.[key], "u-", help);
+  pathField(
+    $("istd-path-field"),
+    "targets_csv",
+    "ISTD 清單",
+    "targets",
+    settings?.targets_csv,
+  ).placeholder = "留空不使用 · 可拖入 XLSX、CSV、TSV";
+
+  if (!settings) {
+    const message = $("untargeted-settings-error");
+    message.querySelector("p").textContent = state.config.untargeted_settings_error;
+    message.hidden = false;
+    $("untargeted-form").hidden = true;
+    $("untargeted-run-controls").hidden = true;
+    $("untargeted-new").hidden = true;
+    return;
+  }
+
+  $("sequence-source").value = settings.sequence_source || "";
+  for (const method of state.config.methods) {
+    const option = el("option", method.display_name);
+    option.value = method.key;
+    $("u-preset").append(option);
+  }
+  try {
+    await loadMethod(settings.preset, settings.overrides);
+  } catch (error) {
+    const option = el("option", `無法讀取：${settings.preset}`);
+    option.value = settings.preset;
+    $("u-preset").append(option);
+    $("u-preset").value = option.value;
+    status(error.message, true);
+  }
+}
+
 try {
   const response = await fetch("/assets/analysis.html");
   if (!response.ok) throw new Error("分析頁面無法載入。");
@@ -130,46 +169,12 @@ try {
   applyThemeButton();
   renderReaderSetup(state.config.thermo_reader);
   renderSettings(state.config.settings);
-  for (const [key, label, kind, help] of pathFields)
-    pathField(
-      $("untargeted-paths"),
-      key,
-      label,
-      kind,
-      state.config.untargeted[key],
-      "u-",
-      help,
-    );
-  pathField(
-    $("istd-path-field"),
-    "targets_csv",
-    "ISTD 清單",
-    "targets",
-    state.config.untargeted.targets_csv,
-  ).placeholder = "留空不使用 · 可拖入 XLSX、CSV、TSV";
-
-  $("sequence-source").value = state.config.untargeted.sequence_source || "";
-  for (const method of state.config.methods) {
-    const option = el("option", method.display_name);
-    option.value = method.key;
-    $("u-preset").append(option);
-  }
-  try {
-    await loadMethod(
-      state.config.untargeted.preset,
-      state.config.untargeted.overrides,
-    );
-  } catch (error) {
-    const option = el("option", `無法讀取：${state.config.untargeted.preset}`);
-    option.value = state.config.untargeted.preset;
-    $("u-preset").append(option);
-    $("u-preset").value = option.value;
-    status(error.message, true);
-  }
+  const untargeted = state.config.untargeted;
+  await restoreUntargeted(untargeted);
   bindReader();
   bindSetup();
   bindTargeted();
-  bindUntargeted();
+  if (untargeted) bindUntargeted();
   bindSamples();
   const observeAnalysis = bindJobs(state.config.analysis);
   bindCuration();
@@ -194,10 +199,11 @@ try {
   markBooted();
   checklist("targeted");
   checklist("untargeted");
-  await act(reloadIstd);
+  if (untargeted) await act(reloadIstd);
   stopAnalysis = observeAnalysis();
   const headerReads = new Set();
   for (const [page, spec] of Object.entries(samplePages)) {
+    if (page === "untargeted" && !untargeted) continue;
     if (!$(spec.rawDir).value.trim() || sampleMetadata.forPage(page).rows.length)
       continue;
     const inputs = [spec.rawDir, spec.sequence, spec.dll].map((id) => $(id).value);
@@ -232,6 +238,17 @@ function bindShell() {
       document.querySelector("dialog[open]")
     )
       return;
+    const settingsError =
+      state.view === "untargeted" && state.config.untargeted_settings_error;
+    if (
+      settingsError &&
+      ((event.key === "Enter" && !showingResult()) || event.key.toLowerCase() === "s")
+    ) {
+      event.preventDefault();
+      if (showingResult()) status(settingsError, true);
+      else $("untargeted-settings-error").focus();
+      return;
+    }
     if (["1", "2"].includes(event.key)) {
       event.preventDefault();
       selectView({ 1: "targeted", 2: "untargeted" }[event.key]);
