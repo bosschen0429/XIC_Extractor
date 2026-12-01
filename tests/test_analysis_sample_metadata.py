@@ -122,10 +122,14 @@ for (const page of ['targeted', 'untargeted']) {
   assert.deepEqual(metadata.forPage(page).rows.map(row => row.excluded),
     [true, false]);
 }
-assert.equal(writes[0].raw_dir, '/batch');
-assert.deepEqual(writes[0].samples.map(row => row.excluded), [true, false]);
+assert.deepEqual(writes, [
+  {...inputs('targeted'), stems: ['A'], changes: {excluded: true}},
+]);
 assert.equal(metadata.saving, true);
-saveResponse.resolve({overview: {excluded: [{raw_stem: 'A', reason: ''}]}});
+const confirmed = result();
+confirmed.samples[0].excluded = true;
+confirmed.overview.excluded.push({raw_stem: 'A', reason: ''});
+saveResponse.resolve(confirmed);
 await edit;
 assert.equal(metadata.saving, false);
 assert.deepEqual(metadata.forPage('untargeted').overview.excluded,
@@ -173,14 +177,14 @@ const failure = assert.rejects(first, /disk full/);
 const second = metadata.edit('untargeted', ['A'], {sample_role: 'blank'});
 await flush();
 assert.equal(writes.length, 1);
-assert.equal(writes[0].samples[0].sample_role, 'qc');
+assert.deepEqual(writes[0].changes, {sample_role: 'qc'});
 firstResponse.reject(new Error('disk full'));
 await failure;
 await flush();
 assert.equal(writes.length, 2);
-assert.equal(writes[1].samples[0].sample_role, 'blank');
+assert.deepEqual(writes[1].changes, {sample_role: 'blank'});
 assert.equal(metadata.saving, true);
-secondResponse.resolve({overview: {excluded: []}});
+secondResponse.resolve(result('blank'));
 await second;
 assert.equal(metadata.saving, false);
 for (const page of ['targeted', 'untargeted']) {
@@ -210,9 +214,11 @@ def test_canonical_writes_cannot_overlap_an_analysis_job():
     _run_metadata_case(
         """
 let busy = true, requests = 0;
+const confirmed = result();
+confirmed.samples[0].excluded = true;
 const metadata = createSampleMetadata({
   inputs, jobBusy: () => busy,
-  request: async () => { requests++; return {overview: {excluded: []}}; },
+  request: async () => { requests++; return confirmed; },
 });
 metadata.restore(initial(result()));
 assert.equal(metadata.canEdit, false);
