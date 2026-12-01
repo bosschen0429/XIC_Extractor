@@ -136,7 +136,6 @@ def create_server(
     launch_capability = secrets.token_urlsafe(32)
 
     class Handler(BaseHTTPRequestHandler):
-        server: ThreadingHTTPServer
         protocol_version = "HTTP/1.1"
 
         def log_message(self, format, *args):
@@ -196,7 +195,7 @@ def create_server(
             )
 
         def _guard(self, *, api=False):
-            authority = f"127.0.0.1:{self.server.server_port}"
+            authority = f"127.0.0.1:{server.server_port}"
             if self.headers.get("Host") != authority:
                 raise PermissionError("工作區僅接受本機入口。")
             origin = self.headers.get("Origin")

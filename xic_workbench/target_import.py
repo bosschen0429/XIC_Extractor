@@ -4,7 +4,7 @@ import base64
 import binascii
 import shutil
 import uuid
-from collections.abc import Iterator, Sequence
+from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -55,7 +55,7 @@ def import_istd_upload(
 
 
 @contextmanager
-def uploaded_target_file(name: object, content: object) -> Iterator[Path]:
+def uploaded_target_file(name: object, content: object) -> Generator[Path]:
     """Bound and decode browser bytes for both list consumers; names are labels."""
     suffix = Path(name).suffix.lower() if isinstance(name, str) else ""
     if suffix not in {".xlsx", ".csv", ".tsv"}:

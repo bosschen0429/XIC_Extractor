@@ -46,10 +46,16 @@ def rt_calibration_from_payload(value: dict[str, Any]) -> BatchRtCalibration:
     _require_calibration_fields(
         value["policy"], {field.name for field in fields(RtCalibrationPolicy)}
     )
+    knots = []
     for knot in value["knots"]:
-        _require_calibration_fields(
+        decoded = _require_calibration_fields(
             knot, {field.name for field in fields(CalibrationKnot)}
+        ).copy()
+        decoded["channels"] = tuple(
+            (float(mz), None if loss is None else float(loss))
+            for mz, loss in decoded["channels"]
         )
+        knots.append(CalibrationKnot(**decoded))
     samples = {}
     for row in value["samples"]:
         sample = sample_calibration_from_payload(row)
@@ -60,18 +66,7 @@ def rt_calibration_from_payload(value: dict[str, Any]) -> BatchRtCalibration:
     validate_rt_calibration_policy(policy)
     return BatchRtCalibration(
         policy=policy,
-        knots=tuple(
-            CalibrationKnot(
-                **{
-                    **row,
-                    "channels": tuple(
-                        (float(mz), None if loss is None else float(loss))
-                        for mz, loss in row["channels"]
-                    ),
-                }
-            )
-            for row in value["knots"]
-        ),
+        knots=tuple(knots),
         samples=samples,
     )
 

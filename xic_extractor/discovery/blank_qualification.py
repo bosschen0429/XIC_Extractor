@@ -234,7 +234,9 @@ def extract_blank_background_library(
                 i_arr = np.asarray(intensities, dtype=np.float64)
                 mask = i_arr >= min_intensity
 
-                for m, intensity in zip(m_arr[mask], i_arr[mask], strict=True):
+                for m, intensity in zip(
+                    m_arr[mask].flat, i_arr[mask].flat, strict=True
+                ):
                     collected_ions.append((m, intensity, stem))
 
     if not collected_ions:

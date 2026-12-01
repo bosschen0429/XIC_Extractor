@@ -104,5 +104,5 @@ class CurationStep(Protocol):
         ...
 
     def evaluate(
-        self, matrix: CurationMatrix, parameters: Mapping[str, float]
+        self, matrix: CurationMatrix, parameters: Mapping[str, float], /
     ) -> StepResult: ...

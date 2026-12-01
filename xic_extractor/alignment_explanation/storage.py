@@ -13,7 +13,7 @@ import json
 import sqlite3
 import struct
 import zlib
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Generator, Iterable, Mapping
 from contextlib import closing, contextmanager
 from functools import cache
 from pathlib import Path
@@ -326,7 +326,7 @@ def read_counts(connection: sqlite3.Connection) -> dict[str, Any]:
 @contextmanager
 def open_readonly(
     path: str | Path, *, expected_attempt_id: str | None = None
-) -> Iterator[sqlite3.Connection]:
+) -> Generator[sqlite3.Connection]:
     """Close on every exit and translate persisted-input failures at the boundary.
 
     A published file is never written again, so it opens immutable: no locks and

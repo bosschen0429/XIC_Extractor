@@ -28,7 +28,7 @@ this section states the shape and does not restate the contracts.
 Import contracts fail in the `import-contracts` hook.
 `scripts/check_architecture_census.py` owns what import contracts cannot express.
 The `architecture-census` hook and CI lint job each run it once. It scans current
-tracked files, with pre-commit providing the staged versions during a commit;
+tracked files, with prek providing the staged versions during a commit;
 it does not compare against Git history. Each failure line names its rule. When
 one fails:
 

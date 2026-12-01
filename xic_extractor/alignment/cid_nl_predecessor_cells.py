@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from itertools import chain
 
+from xic_extractor.alignment.backfill.cid_nl_evidence import AdjudicatedBackfill
 from xic_extractor.alignment.cell_observation.group_context import (
     CidNlCellGroupContext,
     CidNlCellGroupSupport,
@@ -23,7 +25,6 @@ from xic_extractor.alignment.hypothesis_owner_adapter import (
 from xic_extractor.alignment.rt_frame import RtFrame
 from xic_extractor.peak_detection.cid_nl_method_assessment import (
     CidNlMethodAssessment,
-    is_ms1_only_cid_nl_backfill_assessment,
 )
 from xic_extractor.peak_detection.observations import PeakObservation
 from xic_extractor.peak_detection.peak_hypothesis_identity import (
@@ -39,30 +40,24 @@ def compose_cid_nl_predecessor_cells(
     alignment_config: AlignmentConfig,
     sample_universe: frozenset[str] | None = None,
     rt_frame: RtFrame,
-    backfill_assessments_by_group: Mapping[
-        tuple[str, str, str],
-        tuple[SampleMetadata, CidNlMethodAssessment],
-    ]
-    | None = None,
+    backfill_attempts: Mapping[tuple[str, str, str], AdjudicatedBackfill] | None = None,
     selected_cells: frozenset[tuple[str, str]] | None = None,
     retained_hypotheses_by_assessment: Mapping[
         CidNlMethodAssessment, tuple[MeasuredPeakHypothesis, ...]
     ]
     | None = None,
-    rejected_backfill_cells: Mapping[tuple[str, str], bool] | None = None,
 ) -> tuple[CellObservation, ...]:
     """Attach initial evidence and only each group's own backfill assessment.
 
     A cell's only MS1 value outside the group's members is its own Backfill
-    peak. ``rejected_backfill_cells`` holds the Backfill cells admission left
-    out, each with whether another row holds the peak.
+    peak assigned to this row by admission.
     """
-    rejected = rejected_backfill_cells or {}
     initial_assessment_objects = {
         id(assessment) for _, assessment in sample_assessments
     }
-    backfills = backfill_assessments_by_group or {}
-    for (_, sample_id, subject_id), (sample, assessment) in backfills.items():
+    backfills = backfill_attempts or {}
+    for (_, sample_id, subject_id), attempt in backfills.items():
+        sample, assessment = attempt.sample, attempt.assessment
         if (
             sample.sample_name != sample_id
             or assessment.sample_key != sample_id
@@ -75,7 +70,9 @@ def compose_cid_nl_predecessor_cells(
         CidNlMethodAssessment,
         tuple[SampleMetadata, CidNlMethodAssessment],
     ] = {}
-    for sample, assessment in (*sample_assessments, *backfills.values()):
+    for sample, assessment in chain(
+        sample_assessments, ((a.sample, a.assessment) for a in backfills.values())
+    ):
         unique_assessments.setdefault(assessment, (sample, assessment))
     sample_assessments = tuple(
         sorted(
@@ -87,6 +84,12 @@ def compose_cid_nl_predecessor_cells(
         owner_id for group in groups for owner_id in group.owner_ids
     )
     retained_by_assessment = dict(retained_hypotheses_by_assessment or {})
+    for attempt in backfills.values():
+        if (
+            attempt.assessment.method_result == "SUPPORT"
+            and (assigned := attempt.assigned_peak) is not None
+        ):
+            retained_by_assessment[attempt.assessment] = (assigned,)
     consumed_retained_keys: set[CidNlMethodAssessment] = set()
     supports_list: list[CidNlCellGroupSupport] = []
     for sample, assessment in sample_assessments:
@@ -214,7 +217,7 @@ def compose_cid_nl_predecessor_cells(
                     method_subject_id,
                 )
             )
-            recovered = backfill[1] if backfill is not None else None
+            recovered = backfill.assessment if backfill is not None else None
             if local_refs:
                 assessment = local_refs[0]
             elif recovered is not None:
@@ -239,7 +242,7 @@ def compose_cid_nl_predecessor_cells(
                 (support,) = local
                 hypothesis = support.hypothesis
                 observation = hypothesis.peak
-            elif assessment.method_result == "SUPPORT":
+            elif backfill is None and assessment.method_result == "SUPPORT":
                 siblings = tuple(
                     sibling
                     for sibling in support_contexts.get((sample_id, id(assessment)), ())
@@ -251,10 +254,10 @@ def compose_cid_nl_predecessor_cells(
                     else None
                 )
             elif (
-                is_ms1_only_cid_nl_backfill_assessment(assessment)
-                and (context.group.group_hypothesis_id, sample_id) not in rejected
+                backfill is not None
+                and (assigned := backfill.assigned_peak) is not None
             ):
-                observation = assessment.candidate_peaks[0]
+                observation = assigned.peak
             cells.append(
                 mint_cell_observation(
                     sample=sample,
@@ -264,13 +267,14 @@ def compose_cid_nl_predecessor_cells(
                     peak_hypothesis=hypothesis,
                     outside_group_context=outside_context,
                     unassigned_support=(
-                        assessment.method_result == "SUPPORT"
+                        backfill is None
+                        and assessment.method_result == "SUPPORT"
                         and not local
                         and outside_context is None
                     ),
-                    claimed_elsewhere=rejected.get(
-                        (context.group.group_hypothesis_id, sample_id), False
-                    ),
+                    backfill_assignment=backfill.peak_assignment
+                    if backfill is not None
+                    else None,
                 )
             )
     return tuple(cells)

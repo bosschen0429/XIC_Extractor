@@ -2,10 +2,36 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+from typing import Literal
+
 from xic_extractor.peak_detection.cid_nl_method_assessment import (
     CidNlMethodAssessment,
     is_unsearched_cid_nl_discovery_assessment,
 )
+from xic_extractor.peak_detection.peak_hypothesis_identity import MeasuredPeakHypothesis
+from xic_extractor.sample_metadata import SampleMetadata
+
+type BackfillPeakAssignment = (
+    MeasuredPeakHypothesis | Literal["claimed_elsewhere", "unassigned"]
+)
+
+
+@dataclass(frozen=True, slots=True)
+class AdjudicatedBackfill:
+    """The assessed search and its peak assignment for this group's sample."""
+
+    sample: SampleMetadata
+    assessment: CidNlMethodAssessment
+    peak_assignment: BackfillPeakAssignment
+
+    @property
+    def assigned_peak(self) -> MeasuredPeakHypothesis | None:
+        return (
+            self.peak_assignment
+            if isinstance(self.peak_assignment, MeasuredPeakHypothesis)
+            else None
+        )
 
 
 def cid_nl_backfill_searches(assessment: CidNlMethodAssessment) -> bool:

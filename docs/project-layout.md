@@ -124,7 +124,7 @@ Repo root 留給專案級設定、必要入口與主要目錄。Git、套件與�
 
 | 目錄 | 用途 |
 | --- | --- |
-| `.venv/`, `.uv-cache/`, `.mypy_cache/`, `.pytest_cache/`, `.ruff_cache/`, `.tmp/` | 可重建的 cache |
+| `.venv/`, `.uv-cache/`, `.pytest_cache/`, `.ruff_cache/`, `.tmp/` | 可重建的 cache |
 | `output/` | 執行產物與本機證據；不是可重用輸入 |
 | `tmp_runtime/` | 可重算的 pipeline cache；清除會增加重算成本 |
 | `.worktrees/` | 本機 Git worktrees；不是 cache，移除前確認 branch 與未提交變更 |

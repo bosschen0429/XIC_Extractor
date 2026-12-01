@@ -237,14 +237,7 @@ def _compose_final_group_cell_observation_population(
                     raise CellObservationContractError(
                         "backfill cannot replace an existing sample member"
                     )
-                if recovered.outside_group is not None or (
-                    recovered.unassigned_support and recovered.claimed_elsewhere
-                ):
-                    states = ("unresolved",)
-                elif recovered.unassigned_support:
-                    states = ("searched_no_observation",)
-                else:
-                    states = (recovered.recovered_evidence_state(),)
+                states = (recovered.evidence_state(),)
             elif not associations:
                 states = ("not_searched",)
             else:

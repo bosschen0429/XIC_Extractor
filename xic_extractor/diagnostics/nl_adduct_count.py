@@ -419,7 +419,7 @@ class RunCount:
         """Every candidate's fate, the ion it derives from, and their relation."""
         unit_of = {id(g): u for u in self.units for g in u.groups}
         seen = [(a.rt, a) for a in self.anchors if a.rt is not None]
-        rows = []
+        rows: list[dict[str, object]] = []
         for group in self.groups:
             unit = unit_of.get(id(group))
             parent: tuple[str, float] | None = None

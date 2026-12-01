@@ -38,7 +38,7 @@ LANGUAGES = {
 USER_TEMPLATE = "xic_extractor/exclusion_list/example_recipe.toml"
 DIRECTIVE = re.compile(
     r"^#\s*(?:noqa(?:\s*:\s*[A-Z]+\d+.*)?|type:\s*.+|pragma:\s*no (?:cover|branch)\b.*"
-    r"|fmt:\s*(?:on|off|skip)\b.*|(?:ruff|isort|mypy|pyright|pylint):\s*.+)$",
+    r"|fmt:\s*(?:on|off|skip)\b.*|(?:ruff|isort|ty|pyright|pylint):\s*.+)$",
     re.I,
 )
 lexer = cache(get_lexer_by_name)
@@ -103,6 +103,7 @@ def workflow_comments(source: str) -> Iterator[tuple[int, str]]:
                 0
             ]
             lang = {"pwsh": "powershell", "cmd": "bat", "sh": "bash"}.get(name, name)
+            assert run.start_mark is not None
             start = run.start_mark.line + int(run.style in {"|", ">"})
             for line, value in lex_comments(run.value, lang):
                 yield start + line, value
