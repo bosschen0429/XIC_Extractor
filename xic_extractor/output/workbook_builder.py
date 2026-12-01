@@ -55,7 +55,7 @@ def write_workbook_from_rows(
     build_overview_sheet(
         summary,
         overview,
-        worklist=focus_worklist(overview, rows, diagnostics),
+        worklist=focus_worklist(overview, rows),
         provenance=f"XIC Extractor {run['app_version']}"
         f" · {str(run['generated_at'])[:10]}",
     )

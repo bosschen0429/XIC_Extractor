@@ -199,7 +199,6 @@
 | `不足以定量` | ![只有零碎的弱訊號](assets/labels/not-quantifiable.svg) | 看得到訊號，但不足以可靠定量；面積留白 | 依據 | 是 |
 | `證據衝突` | ![預期位置與中性丟失指向不同的峰](assets/labels/conflicting-evidence.svg) | 證據互相矛盾，身分未定 | 依據 | 是 |
 | `共用離子區段（A / B）` | ![一個峰同時落在兩個目標的預期位置](assets/labels/shared-ion-region.svg) | 與括號內的目標共用同一段訊號，RT 參考不同：分不開時未計入，計入時面積不獨立 | 依據或疑點 | 是 |
-| `RAW 失敗` | ![RAW 檔無法讀取](assets/labels/raw-failed.svg) | 既有報表記錄的 RAW 讀取失敗；訊息在 `診斷事件` | 依據 | 是 |
 | `訊號缺口` | ![峰頂的原始訊號中斷，以虛線補上](assets/labels/signal-gap.svg) | 原始訊號中間有斷點，面積含平滑估計 | 疑點 | 是 |
 | `多個候選峰` | ![範圍內有三個相近的峰，選了中間那個](assets/labels/competing-peaks.svg) | 範圍內有多個像樣的峰，依整批結果推定 | 疑點 | 是 |
 | `RT 偏移` | ![所選峰離 RT 參考較遠](assets/labels/rt-shift.svg) | 峰離 RT 參考較遠，對應是暫定的 | 疑點 | 是 |

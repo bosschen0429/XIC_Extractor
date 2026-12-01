@@ -150,14 +150,11 @@ def summarize_targeted_results(
 def focus_worklist(
     overview: TargetedOverview,
     result_rows: Sequence[Mapping[str, object]],
-    diagnostics: list[dict[str, str]],
 ) -> list[dict[str, object]]:
     """List the results the reader should look at first, in summary order.
 
     Each row shows its saved labels; a minority outcome is listed for its
-    outcome, not given a new flag. A RAW file that failed before any result
-    was delivered stays visible here as `RAW 失敗`; its message is on
-    `診斷事件`.
+    outcome, not given a new flag.
     """
     records = {(str(r["SampleName"]), str(r["Target"])): r for r in result_rows}
     sample_order = {key[0]: index for index, key in reversed(list(enumerate(records)))}
@@ -178,16 +175,6 @@ def focus_worklist(
                     "Area": record.get("Area", ""),
                 }
             )
-    orphans = dict.fromkeys(
-        (str(event.get("SampleName", "")), str(event.get("Target", "")))
-        for event in diagnostics
-        if event.get("Issue") == "FILE_ERROR"
-    )
-    worklist.extend(
-        {"Sample": sample, "Target": label, "依據": "RAW 失敗"}
-        for sample, label in orphans
-        if (sample, label) not in records
-    )
     return worklist
 
 

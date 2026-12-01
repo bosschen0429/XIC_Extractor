@@ -36,9 +36,9 @@ label to users.
 - **`面積` projects every saved Area**, zero, ND and blank included,
   independent of counted detection; a withheld `不足以定量` value is blank, never zero or ND, and its
   diagnostic integral is not substituted.
-- **Every diagnostic event is kept** on the hidden `診斷事件` sheet for tracing
-  a past decision, because the XIC view shows the peak but not why it was
-  chosen.
+- **Diagnostic events from a completed run are kept** on the hidden `診斷事件`
+  sheet for tracing a past decision, because the XIC view shows the peak but
+  not why it was chosen.
 
 ## Presentation
 
