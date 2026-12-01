@@ -128,7 +128,7 @@ export function createAnalysisSession(
         );
         failures = 0;
         accepted = true;
-        await acceptedStart(kind, submitted, data.job, context);
+        await acceptedStart(kind, data.job, context);
         return data.job;
       } finally {
         commandPending = false;

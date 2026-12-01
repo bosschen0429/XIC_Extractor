@@ -206,7 +206,7 @@ class AnalysisJobs:
         from xic_extractor.configuration.loader import prepare_targeted_inputs
         from xic_workbench.config_io import (
             admit_targeted_draft,
-            save_workspace,
+            write_dll_dir,
             write_preferences,
         )
         from xic_workbench.targeted import TargetedRun
@@ -236,7 +236,7 @@ class AnalysisJobs:
                 progress=self._progress,
                 should_cancel=self._cancel.is_set,
             )
-            save_workspace(self.config_dir, settings=settings, target_list=target_list)
+            write_dll_dir(settings["dll_dir"], config_dir=self.config_dir)
             if output_root:
                 write_preferences(
                     {"targeted_output_dir": output_root}, config_dir=self.config_dir
@@ -295,7 +295,7 @@ class AnalysisJobs:
             request, progress=self._progress, should_cancel=self._cancel.is_set
         )
         write_untargeted_config(
-            values,
+            {"output_dir": output_root} if output_root else {},
             config_dir=self.config_dir,
             shared_settings={"dll_dir": values["dll_dir"]},
         )

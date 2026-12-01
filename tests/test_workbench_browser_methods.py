@@ -114,6 +114,25 @@ def _finish_and_save_targets(page):
         page.locator("#target-save").click()
 
 
+def test_targeted_start_uses_draft_without_replacing_saved_targets(
+    workbench, fake_runs
+):
+    page = workbench
+    page.locator("#target-edit").click()
+    rt = page.get_by_role("textbox", name="預期 RT（min）（第 1 列）", exact=True)
+    rt.fill("2.75")
+    page.locator("#target-editor-done").click()
+    fake_runs.release.set()
+    _start(page, "targeted")
+    _wait_for_analysis_status(page, "已完成")
+    assert fake_runs.requests[-1].targets[0].expected_rt_min == 2.75
+    assert not _unsaved(page, "targeted")
+
+    page.reload()
+    page.locator("#target-edit").click()
+    expect(rt).to_have_value("1.5")
+
+
 def _target_specificity(page, row):
     cid = page.get_by_role(
         "combobox", name=f"CID-NL 中性丟失（Da）（第 {row} 列）", exact=True
@@ -566,10 +585,10 @@ def test_switching_method_discards_the_unsaved_applied_choice(workbench):
     )
 
 
-def test_untargeted_method_edit_keeps_hidden_values_and_start_saves_draft(
+def test_untargeted_start_uses_draft_but_reloads_saved_method(
     workbench, fake_runs, config_dir, tmp_path
 ):
-    from xic_extractor.presets import apply_to_discovery, load_preset
+    from xic_extractor.presets import apply_to_discovery
     from xic_workbench.methods import method_details, save_method
 
     imported = tmp_path / "imported.toml"
@@ -610,13 +629,14 @@ def test_untargeted_method_edit_keeps_hidden_values_and_start_saves_draft(
     assert settings.ms2_precursor_tol_da == 0.37
     assert settings.nl_tolerance_ppm == 17
     assert settings.rt_min is None
+    assert request.preset_snapshot.description == "Imported recipe note"
     assert imported.read_bytes() == original
     current = config_dir / "current_discovery_method.toml"
-    assert load_preset(current).name == "Edited method"
-    assert load_preset(current).description == "Imported recipe note"
+    assert not current.exists()
+    assert not _unsaved(page, "untargeted")
     page.reload()
-    expect(page.locator("#u-preset option:checked")).to_have_text("Edited method")
-    expect(page.locator("#tune-nl_tolerance_ppm")).to_have_value("17")
+    expect(page.locator("#u-preset")).to_have_value("dna_dr")
+    expect(page.locator("#tune-nl_tolerance_ppm")).not_to_have_value("17")
     expect(page.locator("#u-rt-crop")).not_to_be_checked()
 
 
