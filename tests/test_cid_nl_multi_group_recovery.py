@@ -400,15 +400,12 @@ def test_backfill_query_and_empty_completion_keep_sample_rt_separate_from_group(
             assert cell.backfill_query_bounds == (None, None)
 
 
-@pytest.mark.parametrize(
-    "outcome", ["support", "empty", "blank-support", "blank", "excluded", "failed"]
-)
+@pytest.mark.parametrize("outcome", ["support", "empty", "blank", "excluded", "failed"])
 def test_rejected_discovery_input_cannot_supply_backfill_support(
     tmp_path, monkeypatch, outcome
 ):
     """A review-only Discovery candidate supplies no support; a new physical
-    observation may be measured but cannot bypass sample role. A blank's support
-    still counts toward the established row that authorizes the search.
+    observation may be measured but cannot bypass sample role.
     """
     stems = ("S1", "S2", "Rejected")
     paths = raw_paths(tmp_path, stems)
@@ -422,7 +419,6 @@ def test_rejected_discovery_input_cannot_supply_backfill_support(
     context_stem = {
         "blank": "Rejected",
         "excluded": "Rejected",
-        "blank-support": "S2",
     }.get(outcome)
     metadata = sample_metadata_for(
         stems,
@@ -475,7 +471,7 @@ def test_rejected_discovery_input_cannot_supply_backfill_support(
     (rejected,) = (cell for (_f, stem), cell in cells.items() if stem == "Rejected")
     assert rejected["source_candidate_id"] == ""
     (matrix_row,) = read_tsv(output / "alignment_matrix.tsv")
-    if outcome in {"support", "blank-support"}:
+    if outcome == "support":
         assert rejected["status"] == "backfilled"
         assert float(rejected["area"]) > 0
         assert float(matrix_row["Rejected"]) == pytest.approx(

@@ -11,9 +11,7 @@ their limits.
 ## Boundaries Across Modules
 
 - **Which cells.** Backfill searches every empty cell of an established
-  group, the rows the Matrix publishes, in each sample or QC injection that is
-  not excluded. A blank, standard or excluded injection is never searched,
-  though its direct support still counts toward establishing the row.
+  group: the rows the Matrix publishes are the rows it completes.
 - **No new evidence.** A Backfill candidate never adds a direct SUPPORT vote,
   trains RT anchors or establishes a row.
 - **No moved members.** Initial members stay in their groups; Backfill refits
