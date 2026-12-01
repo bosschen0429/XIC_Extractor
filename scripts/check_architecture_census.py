@@ -13,9 +13,7 @@ import re
 import subprocess
 import sys
 from collections.abc import Iterator, Mapping, Sequence
-from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 REPOSITORY_ROOTS = (
@@ -59,7 +57,7 @@ def validate_repository(repo_root: Path) -> list[str]:
     problems.extend(validate_ppm_arithmetic(repo_root))
     problems.extend(validate_injection_coordinates(repo_root))
     problems.extend(validate_typed_input_guards(repo_root))
-    problems.extend(validate_post_init_raises(repo_root))
+    problems.extend(validate_construction_hooks(repo_root))
     problems.extend(validate_test_source_boundaries(repo_root))
     problems.extend(validate_frozen_entrypoints(repo_root))
     return problems
@@ -824,8 +822,6 @@ def repository_tracked_paths(repo_root: Path = ROOT) -> tuple[Path, ...]:
             str(repo_root),
             "ls-files",
             "--cached",
-            "--others",
-            "--exclude-standard",
             "--",
         ],
         check=True,
@@ -860,10 +856,10 @@ def _git_subprocess_environment() -> dict[str, str]:
     return environment
 
 
-def validate_post_init_raises(
+def validate_construction_hooks(
     repo_root: Path, paths: Sequence[Path] | None = None
 ) -> list[str]:
-    """Reject a direct raise or a raising local callee one call away."""
+    """Reject subclass hooks and raises in post-init or its local callees."""
     if paths is None:
         paths = repository_python_paths(repo_root)
     problems = []
@@ -871,6 +867,16 @@ def validate_post_init_raises(
         if path.parts[0] != "xic_extractor":
             continue
         tree = ast.parse((repo_root / path).read_text(encoding="utf-8-sig"))
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+                and node.name == "__init_subclass__"
+            ):
+                problems.append(
+                    f"{path.as_posix()}:{node.lineno}: "
+                    "__init_subclass__ is not allowed; "
+                    "keep validation at the input or decision owner"
+                )
         for line, reason in _post_init_raises(tree):
             problems.append(f"{path.as_posix()}:{line}: {reason}")
     return problems
@@ -929,194 +935,8 @@ def _post_init_raises(tree: ast.Module) -> Iterator[tuple[int, str]]:
                         )
 
 
-@dataclass
-class _DefenseScope:
-    path: str
-    name: str
-    fingerprint: str
-    line: int
-    hook_statements: int
-
-
-def _internal_defense_profile(source: str, path: str) -> list[_DefenseScope]:
-    """Count statements in subclass hooks; not a semantic trust analysis."""
-    result: list[_DefenseScope] = []
-
-    def scan(scope: Any, name: str) -> None:
-        nodes: list[ast.AST] = []
-        children: list[Any] = []
-        body: list[ast.stmt] = []
-
-        def collect(node: ast.AST) -> None:
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-                children.append(node)
-                return
-            nodes.append(node)
-            for child in ast.iter_child_nodes(node):
-                collect(child)
-
-        for statement in scope.body:
-            if (
-                isinstance(statement, ast.Expr)
-                and isinstance(statement.value, ast.Constant)
-                and isinstance(statement.value.value, str)
-            ):
-                continue
-            body.append(statement)
-            collect(statement)
-        if getattr(scope, "name", None) == "__init_subclass__":
-            result.append(
-                _DefenseScope(
-                    path=path,
-                    name=name,
-                    fingerprint=ast.dump(scope.args)
-                    + "".join(ast.dump(n) for n in body),
-                    line=scope.lineno,
-                    hook_statements=sum(isinstance(n, ast.stmt) for n in nodes),
-                )
-            )
-        for child in children:
-            scan(child, child.name if name == "<module>" else name + "." + child.name)
-
-    scan(ast.parse(source), "<module>")
-    return result
-
-
-def _match_defense_scopes(
-    previous: list[_DefenseScope], current: list[_DefenseScope]
-) -> dict[int, _DefenseScope]:
-    """Match path and name, name across moves, then exact-body renames, not copies."""
-    remaining = list(previous)
-    matched: dict[int, _DefenseScope] = {}
-    for key in (lambda s: (s.path, s.name), lambda s: s.name):
-        for index, scope in enumerate(current):
-            for old in remaining if index not in matched else ():
-                if key(old) == key(scope):
-                    matched[index] = old
-                    remaining.remove(old)
-                    break
-    for index, scope in enumerate(current):
-        if index in matched:
-            continue
-        candidates = [old for old in remaining if old.fingerprint == scope.fingerprint]
-        peers = [
-            other
-            for i, other in enumerate(current)
-            if i not in matched and other.fingerprint == scope.fingerprint
-        ]
-        if len(candidates) == len(peers) == 1:
-            matched[index] = candidates[0]
-            remaining.remove(candidates[0])
-    return matched
-
-
-def validate_internal_defense_growth(
-    repo_root: Path,
-    base: str,
-    *,
-    staged: bool = False,
-) -> list[str]:
-    """Reject growth relative to Git; unchanged legacy is not an allowlist."""
-
-    def git(*args: str) -> bytes:
-        return subprocess.check_output(
-            ["git", "-C", str(repo_root), *args],
-            env=_git_subprocess_environment(),
-            stderr=subprocess.PIPE,
-        )
-
-    try:
-        commit = git("rev-parse", "--verify", base + "^{commit}").decode().strip()
-    except subprocess.CalledProcessError as exc:
-        raise ValueError(f"internal-defense baseline is unavailable: {base}") from exc
-    flags = ("--cached",) if staged else ()
-    changes = iter(
-        git(
-            "diff",
-            *flags,
-            "-M",
-            "--name-status",
-            "-z",
-            "--diff-filter=ADMRT",
-            commit,
-            "--",
-            "xic_extractor",
-        )
-        .decode()
-        .split("\0")[:-1]
-    )
-    previous: list[_DefenseScope] = []
-    current: list[_DefenseScope] = []
-    for status in changes:
-        original = next(changes)
-        relative = next(changes) if status.startswith("R") else original
-        if not relative.endswith(".py"):
-            continue
-        path = (repo_root / relative).resolve()
-        if not path.is_relative_to(repo_root.resolve()):
-            raise ValueError("internal-defense source escapes repository")
-        if status != "A":
-            before = git("show", commit + ":" + original).decode("utf-8-sig")
-            previous += _internal_defense_profile(before, relative)
-        if status != "D":
-            after = git("show", ":" + relative) if staged else path.read_bytes()
-            current += _internal_defense_profile(after.decode("utf-8-sig"), relative)
-    matched = _match_defense_scopes(previous, current)
-    problems = []
-    for index, scope in enumerate(current):
-        old = matched[index].hook_statements if index in matched else 0
-        if scope.hook_statements > old:
-            problems.append(
-                f"{scope.path}:{scope.line}: internal-defense construction-hook "
-                f"growth in {scope.name} ({old} -> {scope.hook_statements} "
-                "statements); remove unnecessary machinery or seek "
-                "a maintainer decision on the gate scope"
-            )
-    return problems
-
-
-def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--internal-defense-base",
-        metavar="REF",
-        help="Reject internal-defense growth against this Git commit.",
-    )
-    parser.add_argument(
-        "--staged",
-        action="store_true",
-        help="Inspect index source instead of working files (requires base).",
-    )
-    args = parser.parse_args(argv)
-    if args.staged and args.internal_defense_base is None:
-        parser.error("--staged requires --internal-defense-base")
-    return args
-
-
 def main(argv: Sequence[str] | None = None) -> int:
-    args = _parse_args(argv)
-    if args.internal_defense_base is not None:
-        try:
-            problems = validate_internal_defense_growth(
-                ROOT,
-                args.internal_defense_base,
-                staged=args.staged,
-            )
-        except (OSError, subprocess.CalledProcessError, SyntaxError, ValueError) as exc:
-            problems = [str(exc)]
-        problems.extend(validate_ppm_arithmetic(ROOT))
-        problems.extend(validate_injection_coordinates(ROOT))
-        problems.extend(validate_typed_input_guards(ROOT))
-        problems.extend(validate_post_init_raises(ROOT))
-        problems.extend(validate_test_source_boundaries(ROOT))
-        for problem in problems:
-            print(problem, file=sys.stderr)
-        if not problems:
-            print(
-                "Post-init, subclass growth, typed-input, ppm, injection-coordinate "
-                "and test-source gates passed."
-            )
-        return int(bool(problems))
+    argparse.ArgumentParser(description=__doc__).parse_args(argv)
     problems = validate_repository(ROOT)
     if problems:
         print("Repository gates failed:", file=sys.stderr)

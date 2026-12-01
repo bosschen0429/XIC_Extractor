@@ -73,7 +73,7 @@ RELEVANCE_RULES: dict[str, re.Pattern[str]] = {
         r"|tests/test_test_selection\.py)$"
     ),
 }
-CI_BASE_MARKER_EXPRESSION = "not current_repository_census and not serial_ci"
+CI_BASE_MARKER_EXPRESSION = "not serial_ci"
 
 
 @dataclass(frozen=True)

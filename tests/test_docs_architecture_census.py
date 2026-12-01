@@ -11,228 +11,12 @@ import pytest
 from scripts import check_architecture_census as census
 
 
-def _defense_gate_repo(tmp_path: Path, source: str) -> Path:
-    path = tmp_path / "xic_extractor" / "example.py"
-    path.parent.mkdir()
-    path.write_text(source, encoding="utf-8")
-    env = census._git_subprocess_environment()
-    for args in (
-        ("init",),
-        ("add", "."),
-        (
-            "-c",
-            "user.name=Fixture",
-            "-c",
-            "user.email=fixture@example.invalid",
-            "-c",
-            "commit.gpgsign=false",
-            "commit",
-            "-m",
-            "baseline",
-        ),
-    ):
-        subprocess.run(
-            ["git", "-C", str(tmp_path), *args],
-            env=env,
-            check=True,
-            capture_output=True,
-        )
-    return path
-
-
-_HOOK = "class Ref:\n def __init_subclass__(self):\n  require(self.value)\n"
-
-
-@pytest.mark.parametrize(
-    "after",
-    (
-        _HOOK,
-        "class Ref:\n def __init_subclass__(self):\n  if self.value < 0:\n"
-        "   raise ValueError\n",
-        "class Ref:\n def __init_subclass__(cls):\n  raise TypeError\n",
-        "if condition:\n" + "".join(" " + line + "\n" for line in _HOOK.splitlines()),
-    ),
-)
-def test_internal_defense_growth_is_rejected(tmp_path: Path, after: str) -> None:
-    path = _defense_gate_repo(tmp_path, "")
-    path.write_text(after, encoding="utf-8")
-
-    problems = census.validate_internal_defense_growth(tmp_path, "HEAD")
-
-    assert any(
-        "construction-hook" in problem and "xic_extractor/example.py:" in problem
-        for problem in problems
-    )
-
-
-@pytest.mark.parametrize(
-    ("before", "after"),
-    (
-        (_HOOK, _HOOK),
-        (_HOOK, ""),
-        (_HOOK + "  require(self.other)\n", _HOOK),
-        (
-            _HOOK,
-            'class Ref:\n """Updated explanation."""\n def __init_subclass__(self):\n'
-            '  """Updated explanation."""\n  require(self.value)\n',
-        ),
-        (_HOOK, "class Ref:\n def __init_subclass__(self):\n  require(self.renamed)\n"),
-    ),
-)
-def test_internal_defense_gate_preserves_existing_boundaries_and_cleanup(
-    tmp_path: Path,
-    before: str,
-    after: str,
-) -> None:
-    path = _defense_gate_repo(tmp_path, before)
-    path.write_text(after, encoding="utf-8")
-
-    assert census.validate_internal_defense_growth(tmp_path, "HEAD") == []
-
-
-@pytest.mark.parametrize("staged", (False, True))
-@pytest.mark.parametrize("growth", (False, True))
-def test_internal_defense_gate_tracks_module_renames(
-    tmp_path: Path, staged: bool, growth: bool
-) -> None:
-    path = _defense_gate_repo(tmp_path, _HOOK)
-    destination = path.with_name("renamed.py")
-    subprocess.run(
-        ["git", "-C", str(tmp_path), "mv", str(path), str(destination)],
-        check=True,
-        capture_output=True,
-        env=census._git_subprocess_environment(),
-    )
-    if growth:
-        destination.write_text(destination.read_text() + "  require(self.other)\n")
-        subprocess.run(
-            ["git", "-C", str(tmp_path), "add", "."],
-            check=True,
-            capture_output=True,
-            env=census._git_subprocess_environment(),
-        )
-    assert (
-        bool(census.validate_internal_defense_growth(tmp_path, "HEAD", staged=staged))
-        is growth
-    )
-
-
-@pytest.mark.parametrize(
-    ("remaining", "moved", "growth"),
-    (
-        ("", _HOOK, False),
-        (None, _HOOK, False),
-        ("", _HOOK + "  require(self.other)\n", True),
-    ),
-)
-def test_internal_defense_gate_tracks_scopes_moved_between_modules(
-    tmp_path: Path, remaining: str | None, moved: str, growth: bool
-) -> None:
-    path = _defense_gate_repo(tmp_path, _HOOK + "def keep():\n pass\n" * 9)
-    if remaining is None:
-        path.unlink()
-    else:
-        path.write_text(remaining, encoding="utf-8")
-    path.with_name("destination.py").write_text(moved, encoding="utf-8")
-    subprocess.run(
-        ["git", "-C", str(tmp_path), "add", "-A"],
-        check=True,
-        capture_output=True,
-        env=census._git_subprocess_environment(),
-    )
-    problems = census.validate_internal_defense_growth(tmp_path, "HEAD", staged=True)
-    assert bool(problems) is growth
-    assert all("xic_extractor/destination.py:" in problem for problem in problems)
-
-
-def test_internal_defense_gate_compares_duplicate_scopes_by_occurrence(
-    tmp_path: Path,
-) -> None:
-    empty = "class Ref:\n def __init_subclass__(self):\n  pass\n"
-    nested = "if condition:\n" + "".join(
-        " " + line + "\n" for line in empty.splitlines()
-    )
-    path = _defense_gate_repo(tmp_path, empty + nested)
-    path.write_text(
-        empty + "  require(self.value)\n" + nested,
-        encoding="utf-8",
-    )
-    assert any(
-        "construction-hook" in p
-        for p in census.validate_internal_defense_growth(tmp_path, "HEAD")
-    )
-
-
-@pytest.mark.parametrize(
-    ("before", "after", "growth"),
-    (
-        (_HOOK, _HOOK.replace("class Ref", "class NewRef"), False),
-        (
-            _HOOK,
-            _HOOK + _HOOK.replace("class Ref", "class CopyRef"),
-            True,
-        ),
-        (
-            _HOOK.replace("class Ref", "class Old"),
-            _HOOK.replace("class Ref", "class First")
-            + _HOOK.replace("class Ref", "class Second"),
-            True,
-        ),
-    ),
-)
-def test_internal_defense_gate_preserves_renamed_but_not_copied_scopes(
-    tmp_path: Path, before: str, after: str, growth: bool
-) -> None:
-    path = _defense_gate_repo(tmp_path, before)
-    path.write_text(after, encoding="utf-8")
-    assert bool(census.validate_internal_defense_growth(tmp_path, "HEAD")) is growth
-
-
-def test_internal_defense_gate_uses_index_not_unstaged_source(tmp_path: Path) -> None:
-    path = _defense_gate_repo(tmp_path, "")
-    path.write_text(_HOOK, encoding="utf-8")
-    subprocess.run(
-        ["git", "-C", str(tmp_path), "add", "."],
-        check=True,
-        env=census._git_subprocess_environment(),
-        capture_output=True,
-    )
-    path.write_text("", encoding="utf-8")
-
-    assert census.validate_internal_defense_growth(tmp_path, "HEAD", staged=True)
-    assert census.validate_internal_defense_growth(tmp_path, "HEAD") == []
-    subprocess.run(
-        ["git", "-C", str(tmp_path), "add", "."],
-        check=True,
-        env=census._git_subprocess_environment(),
-        capture_output=True,
-    )
-    path.write_text(_HOOK, encoding="utf-8")
-    assert census.validate_internal_defense_growth(tmp_path, "HEAD", staged=True) == []
-    assert census.validate_internal_defense_growth(tmp_path, "HEAD")
-
-
-def test_internal_defense_cli_blocks_growth_and_missing_base(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    path = _defense_gate_repo(tmp_path, "")
-    monkeypatch.setattr(census, "ROOT", tmp_path)
-    assert census.main(["--internal-defense-base", "HEAD"]) == 0
-    path.write_text(_HOOK, encoding="utf-8")
-    assert census.main(["--internal-defense-base", "HEAD"]) == 1
-    assert "construction-hook" in capsys.readouterr().err
-    assert census.main(["--internal-defense-base", "missing-ref"]) == 1
-    assert "baseline" in capsys.readouterr().err
-
-
 @pytest.mark.parametrize(
     ("source", "diagnostic"),
     (
         (
             "class Ref:\n def __post_init__(self):\n  raise ValueError\n",
-            "3: __post_init__ must not raise",
+            "3: __post_init__ must not raise; validate at the input or decision owner",
         ),
         (
             "def reject(x):\n if x < 0:\n  raise ValueError\n"
@@ -246,47 +30,33 @@ def test_internal_defense_cli_blocks_growth_and_missing_base(
         ),
     ),
 )
-def test_census_rejects_raises_in_post_init_even_if_already_in_head(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    source: str,
-    diagnostic: str,
+def test_construction_gate_rejects_post_init_raises(
+    tmp_path: Path, source: str, diagnostic: str
 ) -> None:
-    _defense_gate_repo(tmp_path, source)
-    monkeypatch.setattr(census, "ROOT", tmp_path)
-    assert census.main(["--internal-defense-base", "HEAD"]) == 1
-    assert f"xic_extractor/example.py:{diagnostic}" in capsys.readouterr().err
+    relative = Path("xic_extractor/example.py")
+    path = tmp_path / relative
+    path.parent.mkdir()
+    path.write_text(source, encoding="utf-8")
+
+    assert census.validate_construction_hooks(tmp_path, (relative,)) == [
+        f"{relative.as_posix()}:{diagnostic}"
+    ]
 
 
-def test_post_init_allows_normalization_and_independent_parser(tmp_path: Path) -> None:
-    _defense_gate_repo(
-        tmp_path,
+def test_construction_gate_allows_normalization_and_independent_parser(
+    tmp_path: Path,
+) -> None:
+    relative = Path("xic_extractor/example.py")
+    path = tmp_path / relative
+    path.parent.mkdir()
+    path.write_text(
         "def parse(text):\n if not text:\n  raise ValueError\n"
         " return Ref(float(text))\nclass Ref:\n"
         " def __post_init__(self):\n  self.x = float(self.x)\n",
-    )
-    assert census.validate_post_init_raises(tmp_path) == []
-
-
-def test_census_cli_rejects_a_redundant_typed_input_guard(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    path = _defense_gate_repo(tmp_path, "")
-    monkeypatch.setattr(census, "ROOT", tmp_path)
-    path.write_text(
-        "def count(value: int) -> int:\n"
-        "    if not isinstance(value, int):\n"
-        "        raise TypeError('expected an int')\n"
-        "    return value\n",
         encoding="utf-8",
     )
 
-    assert census.main(["--internal-defense-base", "HEAD"]) == 1
-    assert capsys.readouterr().err.strip() == (
-        "xic_extractor/example.py:2: redundant type guard for value; "
-        "the input annotation is already covered by the runtime types"
-    )
+    assert census.validate_construction_hooks(tmp_path, (relative,)) == []
 
 
 @pytest.mark.parametrize(
@@ -407,11 +177,6 @@ def test_injection_coordinate_gate_rejects_local_sort_and_position_arithmetic(
 
 
 ROOT = Path(__file__).resolve().parents[1]
-
-
-@pytest.mark.current_repository_census
-def test_current_repository_passes_every_gate() -> None:
-    assert census.validate_repository(ROOT) == []
 
 
 @pytest.mark.parametrize("path", ["scripts/run_extraction.py", "xic_workbench/cli.py"])
@@ -539,7 +304,7 @@ def test_historical_identifier_exemption_is_exact_and_requires_a_reason(
     )
 
 
-def test_repository_python_paths_excludes_unstaged_tracked_deletions(
+def test_repository_python_paths_uses_present_index_paths(
     tmp_path: Path,
 ) -> None:
     subprocess.run(
@@ -552,15 +317,16 @@ def test_repository_python_paths_excludes_unstaged_tracked_deletions(
     package.mkdir()
     deleted = package / "deleted.py"
     deleted.write_text("VALUE = 1\n", encoding="utf-8")
+    kept = package / "kept.py"
+    kept.write_text("VALUE = 2\n", encoding="utf-8")
     subprocess.run(
-        ["git", "add", "xic_extractor/deleted.py"],
+        ["git", "add", "xic_extractor"],
         cwd=tmp_path,
         check=True,
         env=census._git_subprocess_environment(),
     )
     deleted.unlink()
-    kept = package / "kept.py"
-    kept.write_text("VALUE = 2\n", encoding="utf-8")
+    (package / "untracked.py").write_text("VALUE = 3\n", encoding="utf-8")
 
     paths = census.repository_python_paths(tmp_path)
 
@@ -807,23 +573,45 @@ def test_test_source_gate_allows_nonproduction_and_strict_patches(tmp_path, sour
     assert census.validate_test_source_boundaries(tmp_path, [relative]) == []
 
 
-@pytest.mark.parametrize(
-    "source",
-    [
-        'monkeypatch.setattr("xic_extractor.example.name", 1, raising=False)',
-        'from pathlib import Path\nPath("scripts/run_extraction.py").read_text()',
-    ],
-)
-def test_internal_defense_cli_also_enforces_test_source_boundaries(
-    tmp_path, monkeypatch, capsys, source
-):
-    _defense_gate_repo(tmp_path, "")
-    path = tmp_path / "tests" / "test_example.py"
-    path.parent.mkdir()
-    path.write_text(source, encoding="utf-8")
+def test_census_cli_enforces_current_source_without_commits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     monkeypatch.setattr(census, "ROOT", tmp_path)
+    paths = {
+        "scripts/run_extraction.py": "def main():\n multiprocessing.freeze_support()\n",
+        "xic_workbench/cli.py": "def main():\n multiprocessing.freeze_support()\n",
+        "xic_extractor/example.py": "class Ref:\n pass\n",
+        "tests/test_example.py": (
+            "class Fixture:\n def __init_subclass__(cls):\n  pass\n"
+        ),
+    }
+    for name, source in paths.items():
+        path = tmp_path / name
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(source, encoding="utf-8")
+    for args in (("init", "--quiet"), ("add", ".")):
+        subprocess.run(
+            ["git", *args],
+            cwd=tmp_path,
+            check=True,
+            env=census._git_subprocess_environment(),
+        )
 
-    assert census.main(["--internal-defense-base", "HEAD"]) == 1
-    assert "tests/test_example.py:" in capsys.readouterr().err
-    path.write_text("", encoding="utf-8")
-    assert census.main(["--internal-defense-base", "HEAD"]) == 0
+    assert census.main([]) == 0
+    assert not capsys.readouterr().err
+
+    (tmp_path / "xic_extractor/example.py").write_text(
+        "class Ref:\n def __init_subclass__(cls):\n  pass\n"
+        "def count(value: int) -> int:\n"
+        " if not isinstance(value, int):\n  raise TypeError\n return value\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "tests/test_example.py").write_text(
+        'monkeypatch.setattr("xic_extractor.example.name", 1, raising=False)\n',
+        encoding="utf-8",
+    )
+    assert census.main([]) == 1
+    errors = capsys.readouterr().err
+    assert "xic_extractor/example.py:2: __init_subclass__ is not allowed" in errors
+    assert "xic_extractor/example.py:5: redundant type guard for value" in errors
+    assert "tests/test_example.py:1: " in errors

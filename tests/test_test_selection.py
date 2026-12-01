@@ -1139,7 +1139,6 @@ def test_ci_runs_the_selected_plan_without_losing_failures(
     markers = (
         "browser_e2e",
         "packaging_build",
-        "current_repository_census",
         "serial_ci",
         "windows_only",
         "requires_dotnet",
