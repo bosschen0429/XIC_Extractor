@@ -5,7 +5,9 @@ from dataclasses import asdict
 from pathlib import Path
 from types import SimpleNamespace
 
-from tests.raw_header_fakes import install_raw_sample_headers
+import pytest
+
+from tests.raw_header_fakes import install_raw_sample_headers, write_sample_metadata
 from xic_extractor.sample_metadata import SampleMetadata, load_sample_metadata
 from xic_workbench.samples import (
     folder_sample_groups,
@@ -163,6 +165,94 @@ def test_confirmed_annotations_are_the_folder_source_until_reimported(
         for row in load_sample_metadata(sample_annotations_path(config, raw_dir))
     }
     assert saved["Liver_A1"].sample_role == "blank"
+
+
+@pytest.mark.parametrize("read_headers", [False, True])
+def test_partial_sequence_import_only_replaces_roles_for_matched_raws(
+    tmp_path, monkeypatch, read_headers
+) -> None:
+    config = tmp_path / "config"
+    raw_dir = _raw_batch(tmp_path, monkeypatch, ("S2", "S1", "S3"))
+    save_batch_samples(
+        config,
+        raw_dir,
+        [
+            asdict(SampleMetadata("Old S1", "S1", injection_order=5, sample_role="qc")),
+            asdict(
+                SampleMetadata(
+                    "Old S2",
+                    "S2",
+                    injection_order=4,
+                    sample_role="qc",
+                    group="Pool",
+                    batch_id="Batch 3",
+                    prep_batch_id="Prep 2",
+                    matrix_type="Liver",
+                    excluded=True,
+                    exclusion_reason="spray failed",
+                )
+            ),
+        ],
+    )
+    sequence = _sequence(tmp_path / "partial.csv", [("S1", "Blank", "")])
+
+    result = read_batch_samples(
+        config,
+        raw_dir,
+        dll_dir=tmp_path if read_headers else None,
+        sequence_source=sequence,
+        import_sequence=True,
+        read_headers=read_headers,
+    )
+
+    assert result["summary"]["matched_count"] == 1
+    by_stem = {row["raw_stem"]: row for row in result["samples"]}
+    assert {stem: row["sample_role"] for stem, row in by_stem.items()} == {
+        "S1": "blank",
+        "S2": "qc",
+        "S3": "sample",
+    }
+    assert result["summary"]["role_counts"] == {"sample": 1, "qc": 1, "blank": 1}
+    assert by_stem["S2"] == asdict(
+        SampleMetadata(
+            "S2",
+            "S2",
+            injection_order=1 if read_headers else None,
+            sample_role="qc",
+            group="Pool",
+            batch_id="Batch 3",
+            prep_batch_id="Prep 2",
+            matrix_type="Liver",
+            excluded=True,
+            exclusion_reason="spray failed",
+        )
+    )
+    saved = load_sample_metadata(sample_annotations_path(config, raw_dir))
+    assert {row.raw_stem: asdict(row) for row in saved} == by_stem
+
+
+def test_matched_sample_metadata_without_a_role_keeps_the_confirmed_role(
+    tmp_path, monkeypatch
+) -> None:
+    config = tmp_path / "config"
+    raw_dir = _raw_batch(tmp_path, monkeypatch, ("S1",))
+    save_batch_samples(
+        config, raw_dir, [asdict(SampleMetadata("S1", "S1", sample_role="qc"))]
+    )
+    sequence = tmp_path / "annotations.tsv"
+    write_sample_metadata(sequence, [{"sample_name": "S1", "group": "Imported"}])
+
+    result = read_batch_samples(
+        config,
+        raw_dir,
+        dll_dir=tmp_path,
+        sequence_source=sequence,
+        import_sequence=True,
+    )
+
+    assert result["summary"]["matched_count"] == 1
+    (saved,) = load_sample_metadata(sample_annotations_path(config, raw_dir))
+    assert (saved.sample_role, saved.group) == ("qc", "Imported")
 
 
 def test_confirmed_sample_metadata_preserves_qc_and_blank_roles(
