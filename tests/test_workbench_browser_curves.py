@@ -127,7 +127,7 @@ def test_untargeted_curves_and_saved_values_share_one_review(
         polylines = shown.locator("[data-inspector-id='svg-raw'] polyline")
         _wait_for_curve_report(page, inline=True)
         expect(polylines).to_have_count(sample_count)
-        page.locator("#item-list button").filter(has_text="多峰留空").click()
+        page.locator("#item-list button").filter(has_text="峰歸別列").click()
         expect(polylines).to_have_count(1)
         previous_view = shown.get_attribute("data-view-id")
         armed.set()

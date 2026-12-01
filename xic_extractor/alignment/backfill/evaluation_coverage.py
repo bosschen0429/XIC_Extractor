@@ -5,9 +5,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
-from xic_extractor.alignment.backfill.completion_evidence import (
-    BackfillCompletionProjection,
-)
 from xic_extractor.alignment.cross_sample.peak_groups import (
     CrossSamplePeakGroupHypothesis,
 )
@@ -21,9 +18,7 @@ if TYPE_CHECKING:
 
 BackfillPlanningReason = Literal[
     "retained_local_owner",
-    "retained_unresolved_candidates",
     "local_owner_not_supersedable",
-    "direct_support_threshold_not_met",
     "backfill_search_completed_empty",
     "no_discovery_input",
     "backfill_disabled",
@@ -32,26 +27,9 @@ BackfillPlanningReason = Literal[
 
 @dataclass(frozen=True, slots=True)
 class BackfillNoRequestDecision:
-    """Retain the conservative answer and any completed-empty search evidence."""
+    """The answer to a completed Backfill search that found no candidate."""
 
     decision: ConservativeBackfillCellDecision
-    completion: BackfillCompletionProjection | None = None
-
-    @property
-    def variant(self) -> Literal["threshold_not_met", "completed_backfill_empty"]:
-        return (
-            "threshold_not_met"
-            if self.completion is None
-            else "completed_backfill_empty"
-        )
-
-    @property
-    def planning_reason(self) -> BackfillPlanningReason:
-        return (
-            "direct_support_threshold_not_met"
-            if self.completion is None
-            else "backfill_search_completed_empty"
-        )
 
 
 @dataclass(frozen=True, slots=True)

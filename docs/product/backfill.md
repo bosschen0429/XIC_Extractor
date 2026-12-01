@@ -10,8 +10,10 @@ their limits.
 
 ## Boundaries Across Modules
 
+- **Which cells.** Backfill searches every empty cell of an established
+  group: the rows the Matrix publishes are the rows it completes.
 - **No new evidence.** A Backfill candidate never adds a direct SUPPORT vote,
-  trains RT anchors, establishes a row, or counts toward its own support gate.
+  trains RT anchors or establishes a row.
 - **No moved members.** Initial members stay in their groups; Backfill refits
   no band, moves no member and creates no group. Only CrossSample can admit a
   missing-sample member, and only with unique SUPPORT.
@@ -21,7 +23,7 @@ their limits.
   outside the query.
 - **A value is not membership.** A `backfilled` cell can hold a value without
   its sample becoming a detected member.
-- **Targeted.** An accepted HOLD analyte stays not counted; an accepted ISTD
+- **Targeted.** Backfill acceptance alone never counts an analyte; an accepted ISTD
   receipt is identity confirmation. Recovery uses only evidence the run
   already acquired, and ISTDs and recovered samples never become analyte
   SUPPORT votes.
@@ -57,8 +59,12 @@ their limits.
   by measured peak facts. A forecast cannot displace an existing owner.
   Same apex plus overlapping windows is not enough to block a recovery,
   because same-apex windows can hold different ions.
-- **REJECT survives.** A cell whose initial assessment rejected missing MS1
-  keeps that `REJECT` until the normal relation owner grants SUPPORT.
+- **One search, whatever the initial answer.** HOLD, REJECT and a sample
+  without NL are revisited the same way; the initial capture's candidate
+  peaks never fill a cell. The sample's own NL scans inside the query can
+  make the peak found there SUPPORT (`detected`); a peak they relate to only
+  partially or ambiguously stays MS1-only. A completed search that finds no
+  peak is `searched_no_observation`.
 
 ## Limits
 

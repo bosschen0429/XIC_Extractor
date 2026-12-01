@@ -146,6 +146,16 @@ class CidNlSampleRegion:
     ambiguous_relations: tuple[DdaCidNlCandidateSetRelation, ...]
 
 
+def sparse_region_sample_count(eligible_sample_count: int) -> int:
+    """Event samples below which a region is read only where its events are.
+
+    max(2, N // 20) over the eligible samples. It limits only where the initial
+    capture reads, so initial grouping sees the same peaks; it does not decide
+    which rows Backfill completes.
+    """
+    return max(2, eligible_sample_count // 20)
+
+
 def plan_cid_nl_mass_regions(
     events: Iterable[DiscoveryEvent],
     *,
@@ -161,11 +171,11 @@ def plan_cid_nl_mass_regions(
     ``EVENT_NEIGHBORHOOD_MIN``. Two neighboring ions keep separate XICs.
 
     A region with events in fewer than ``minimum_event_samples`` samples is
-    read only in those samples: the others' peaks there could not complete a
-    row that direct evidence is too sparse to establish. A region stays read
-    everywhere when one peak, given by its events in ``peak_events``, shows the
-    loss in two or more scans: a repeat under one peak is a reproducible signal
-    that sparse sampling alone would hide.
+    read only in those samples; Backfill searches the other samples of any row
+    it establishes. A region stays read everywhere when one peak, given by its
+    events in ``peak_events``, shows the loss in two or more scans: a repeat
+    under one peak is a reproducible signal that sparse sampling alone would
+    hide.
     """
     ppm = settings.precursor_mz_tolerance_ppm
     rts_by_mz: dict[float, set[float]] = {}

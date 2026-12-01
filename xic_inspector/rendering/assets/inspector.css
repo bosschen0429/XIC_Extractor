@@ -326,7 +326,7 @@
 .xic-inspector .cell-explain { margin-top:2px;color:var(--muted);font-size:12px; }
 .xic-inspector .cell-explain > span + span::before { content:"；"; }
 .xic-inspector .cell-risk { color:var(--warn); }
-.xic-inspector .area-empty, .xic-inspector .area-missing { color:var(--subtle); }
+.xic-inspector .area-empty, .xic-inspector .area-missing { color:var(--subtle);white-space:nowrap; }
 .xic-inspector .row-action { min-height:0;padding:2px 4px;border:0;background:none;color:var(--accent);font-size:12px; }
 .xic-inspector .row-action:hover { text-decoration:underline; }
 .xic-inspector .row-action[aria-current="true"] { color:var(--ink); }

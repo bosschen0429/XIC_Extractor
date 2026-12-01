@@ -147,19 +147,6 @@ def physical_peak_trace_span(key: str) -> tuple[float, float] | None:
     return (start, end) if math.isfinite(start) and start <= end else None
 
 
-@dataclass(frozen=True, slots=True)
-class RetainedCaptureEvidence:
-    """Actual capture inputs and output, with no scientific decision authority."""
-
-    sample_key: str
-    processing_attempt_id: str
-    method_subject_id: str
-    candidate_id: str | None
-    trace: Trace
-    physical_evaluation: PhysicalPeakEvaluation | None
-    observation_ref: PeakObservation | None = None
-
-
 def mint_physical_peak_observations(
     *,
     sample: SampleMetadata,

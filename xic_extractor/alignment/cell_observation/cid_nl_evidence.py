@@ -21,23 +21,31 @@ from xic_extractor.peak_detection.peak_hypothesis_identity import MeasuredPeakHy
 def resolve_cid_nl_recovered_evidence(
     assessment: CidNlMethodAssessment,
     hypothesis: MeasuredPeakHypothesis | None,
+    *,
+    claimed_elsewhere: bool = False,
 ) -> FinalCellEvidenceState:
     """A group-admitted revisit retains its own completed assessment meaning."""
     if hypothesis is not None:
         return "direct_observation"
-    if assessment.method_result == "HOLD":
-        return "unresolved" if assessment.candidate_peaks else "searched_no_observation"
-    if assessment.method_result == "REJECT":
-        return "rejected_observation"
-    return "unavailable"
+    if assessment.technical_state != "evaluated":
+        return "unavailable"
+    return "unresolved" if claimed_elsewhere else "searched_no_observation"
 
 
 def resolve_cid_nl_cell_evidence(
     assessment: CidNlMethodAssessment,
     observation: PeakObservation | None,
     hypothesis: MeasuredPeakHypothesis | None,
+    *,
+    claimed_elsewhere: bool = False,
 ) -> FinalCellEvidenceState:
-    """Resolve method meaning; callers still close exact group/sample lineage."""
+    """Resolve a cell's meaning; callers still close exact group/sample lineage.
+
+    Only SUPPORT is a method answer here. Any other evaluated cell holds the
+    group's own Backfill peak, a peak another row holds, or no usable peak:
+    the initial capture's candidates outside the group were never this row's
+    search, and a Backfill peak admission refused for this row is not one.
+    """
     technical_state = assessment.technical_state
     method_result = assessment.method_result
     if technical_state in {"unsupported", "failed"}:
@@ -56,26 +64,20 @@ def resolve_cid_nl_cell_evidence(
                 "SUPPORT source cell lacks its exact observation and hypothesis"
             )
         return "direct_observation"
-    if method_result == "REJECT":
-        if hypothesis is not None:
-            raise CellObservationContractError(
-                "REJECT lane cannot carry a SUPPORT hypothesis"
-            )
-        return "rejected_observation"
-    if method_result != "HOLD":
-        raise CellObservationContractError(
-            "evaluated source cell requires SUPPORT, HOLD, or REJECT"
-        )
     if hypothesis is not None:
         raise CellObservationContractError(
-            "HOLD lane cannot carry a SUPPORT hypothesis"
+            "a lane without SUPPORT cannot carry a SUPPORT hypothesis"
         )
-    if not assessment.candidate_peaks and observation is None:
-        return "searched_no_observation"
-    if observation is not None and observation not in assessment.candidate_peaks:
-        raise CellObservationContractError(
-            "unresolved source evidence is outside the exact candidate universe"
-        )
-    if observation is not None and is_ms1_only_cid_nl_backfill_assessment(assessment):
+    if observation is not None:
+        if not is_ms1_only_cid_nl_backfill_assessment(assessment):
+            raise CellObservationContractError(
+                "an MS1 value outside the group requires its own Backfill peak"
+            )
         return "ms1_only_backfill_observation"
-    return "unresolved"
+    if not assessment.group_backfill:
+        return (
+            "not_searched"
+            if assessment.candidate_peaks
+            else ("searched_no_observation")
+        )
+    return "unresolved" if claimed_elsewhere else "searched_no_observation"

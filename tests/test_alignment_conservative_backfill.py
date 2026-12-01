@@ -20,7 +20,6 @@ from xic_extractor.alignment.backfill.conservative import (
     ConservativeBackfillContractError,
     assess_conservative_backfill_group,
     map_conservative_backfill_candidates,
-    minimum_direct_support_count,
     mint_conservative_backfill_candidate_universe,
     plan_conservative_backfill_targets,
 )
@@ -40,24 +39,6 @@ from xic_extractor.peak_detection.cid_nl_method_assessment import (
     mint_cid_nl_method_assessment,
 )
 from xic_extractor.sample_metadata import SampleRole
-
-
-def test_support_threshold_formula_covers_small_and_large_runs() -> None:
-    assert {
-        n: minimum_direct_support_count(n)
-        for n in (0, 19, 20, 39, 40, 41, 59, 60, 85, 100)
-    } == {
-        0: 2,
-        19: 2,
-        20: 2,
-        39: 2,
-        40: 2,
-        41: 2,
-        59: 2,
-        60: 3,
-        85: 4,
-        100: 5,
-    }
 
 
 def test_roles_votes_and_full_support_trace_set_are_owner_derived(
@@ -134,9 +115,10 @@ def test_rejected_group_plans_no_backfill(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("support_count", (2, 3, 4))
-def test_large_run_backfill_preserves_population_threshold(
+def test_large_run_backfills_every_established_group(
     tmp_path: Path, support_count: int
 ) -> None:
+    """The row that enters the Matrix is the row Backfill completes."""
     fixture = _study_fixture(tmp_path, tuple(f"s{i}" for i in range(85)))
     group, cells = _grouped_fixture(
         fixture,
@@ -144,59 +126,37 @@ def test_large_run_backfill_preserves_population_threshold(
         invocation="large-run",
     )
     facts = assess_conservative_backfill_group(cells, sample_population=fixture.samples)
-    assert facts.may_attempt_backfill is (support_count >= 4)
-    plans = plan_conservative_backfill_targets(
+
+    assert group.disposition == "established"
+    assert facts.may_attempt_backfill is True
+    assert plan_conservative_backfill_targets(
         (group,), sample_population=fixture.samples
-    )
-    if support_count < 4:
-        assert plans == ()
-    else:
-        assert plans == (
-            (
-                group,
-                frozenset(
-                    fixture.sample(f"s{i}").sample_name
-                    for i in range(support_count, 85)
-                ),
+    ) == (
+        (
+            group,
+            frozenset(
+                fixture.sample(f"s{i}").sample_name for i in range(support_count, 85)
             ),
-        )
+        ),
+    )
 
 
-def test_group_exists_below_threshold_but_cannot_trigger_recovery(
-    tmp_path: Path,
-) -> None:
+def test_unestablished_group_plans_no_backfill(tmp_path: Path) -> None:
     fixture = _study_fixture(tmp_path, ("s1", "s2", "s3"))
     group, cells = _grouped_fixture(
         fixture,
         support_apex_by_sample={"s1": 8.0},
-        invocation="below-threshold",
+        invocation="provisional",
     )
-    facts = assess_conservative_backfill_group(
-        cells,
-        sample_population=fixture.samples,
-    )
+    facts = assess_conservative_backfill_group(cells, sample_population=fixture.samples)
 
-    universe = _recovery_universe(
-        fixture,
-        (facts,),
-        "s2",
-        (_peak(fixture, "s2", apex_rt=8.0),),
-    )
-    decision = map_conservative_backfill_candidates(
-        (facts,),
-        sample=fixture.sample("s2"),
-        candidate_universes=(universe,),
-    )[0]
-
+    assert group.disposition == "provisional"
     assert facts.group_frozen is True
     assert facts.may_attempt_backfill is False
     assert (
         plan_conservative_backfill_targets((group,), sample_population=fixture.samples)
         == ()
     )
-    assert decision.disposition == "hold"
-    assert decision.matched_candidate is None
-    assert decision.reason_codes == ("direct_support_threshold_not_met",)
     assert _forbidden_product_fields(ConservativeBackfillCellDecision) == set()
 
 
@@ -235,74 +195,172 @@ def test_incomplete_group_snapshot_is_held_even_when_support_threshold_passes(
     assert decision.reason_codes == ("group_not_frozen",)
 
 
-def test_terminal_method_results_precede_group_recovery_eligibility(
-    tmp_path: Path,
-) -> None:
-    below_threshold_dir = tmp_path / "below_threshold"
-    below_threshold_dir.mkdir()
-    below_threshold_fixture = _study_fixture(
-        below_threshold_dir,
-        ("support", "reject", "missing"),
-    )
+def test_reject_cell_is_backfilled_like_any_empty_cell(tmp_path: Path) -> None:
+    """A REJECT cell has qualifying CID-NL but no local MS1 peak; a group peak
+    found there fills it, while a cell with its own support is never revisited."""
+    fixture = _study_fixture(tmp_path, ("s1", "s2", "reject"))
     _group, cells = _grouped_fixture(
-        below_threshold_fixture,
-        support_apex_by_sample={"support": 8.0},
-        reject_sample_stems=frozenset({"reject"}),
-        invocation="terminal-below-threshold",
-    )
-    below_threshold = assess_conservative_backfill_group(
-        cells,
-        sample_population=below_threshold_fixture.samples,
-    )
-
-    support_decision = map_conservative_backfill_candidates(
-        (below_threshold,),
-        sample=below_threshold_fixture.sample("support"),
-        candidate_universes=(),
-    )[0]
-    reject_decision = map_conservative_backfill_candidates(
-        (below_threshold,),
-        sample=below_threshold_fixture.sample("reject"),
-        candidate_universes=(),
-    )[0]
-
-    assert below_threshold.group_frozen is True
-    assert below_threshold.may_attempt_backfill is False
-    assert support_decision.disposition == "not_applicable"
-    assert support_decision.reason_codes == ("cell_already_has_direct_support",)
-    assert reject_decision.disposition == "not_applicable"
-    assert reject_decision.reason_codes == ("method_reject_is_not_backfill_eligible",)
-
-    incomplete_dir = tmp_path / "incomplete"
-    incomplete_dir.mkdir()
-    incomplete_fixture = _study_fixture(
-        incomplete_dir,
-        ("s1", "s2", "reject", "omitted"),
-    )
-    _group, cells = _grouped_fixture(
-        incomplete_fixture,
+        fixture,
         support_apex_by_sample={"s1": 8.0, "s2": 8.0},
         reject_sample_stems=frozenset({"reject"}),
-        invocation="terminal-not-frozen",
+        invocation="reject",
     )
-    retained_cells = tuple(
-        cell
-        for cell in cells
-        if cell.sample_key != incomplete_fixture.sample("omitted").sample_name
+    facts = assess_conservative_backfill_group(cells, sample_population=fixture.samples)
+    universe = _recovery_universe(
+        fixture, (facts,), "reject", (_peak(fixture, "reject", apex_rt=8.0),)
     )
-    incomplete = assess_conservative_backfill_group(
-        retained_cells,
-        sample_population=incomplete_fixture.samples,
-    )
-    incomplete_reject = map_conservative_backfill_candidates(
-        (incomplete,),
-        sample=incomplete_fixture.sample("reject"),
-        candidate_universes=(),
-    )[0]
 
-    assert incomplete.group_frozen is False
-    assert incomplete_reject.disposition == "not_applicable"
-    assert incomplete_reject.reason_codes == ("method_reject_is_not_backfill_eligible",)
+    (reject_decision,) = map_conservative_backfill_candidates(
+        (facts,), sample=fixture.sample("reject"), candidate_universes=(universe,)
+    )
+    (support_decision,) = map_conservative_backfill_candidates(
+        (facts,), sample=fixture.sample("s1"), candidate_universes=()
+    )
+
+    assert reject_decision.disposition == "candidate_mapped"
+    assert reject_decision.matched_candidate is not None
+    assert support_decision.disposition == "not_applicable"
+    assert support_decision.reason_codes == ("cell_already_has_direct_support",)
+
+
+def test_istd_backfill_revisits_every_evaluated_sample_without_its_own_support(
+    tmp_path: Path,
+) -> None:
+    """A REJECT ISTD sample is revisited like a HOLD one; a SUPPORT sample and a
+    technically unsupported one are not."""
+    from xic_extractor.alignment.backfill.istd_anchored import (
+        resolve_istd_anchored_backfill,
+    )
+    from xic_extractor.alignment.cell_observation.group_context import (
+        CidNlCellGroupSupport,
+    )
+
+    fixture = _study_fixture(tmp_path, ("s1", "s2", "hold", "reject", "failed"))
+    target = replace(fixture.target, is_istd=True)
+    _group, cells = _grouped_fixture(
+        fixture,
+        support_apex_by_sample={"s1": 8.0, "s2": 8.0, "hold": None},
+        reject_sample_stems=frozenset({"reject"}),
+        invocation="istd",
+        target=target,
+    )
+    assessments = tuple(
+        (fixture.sample(cell.sample_key), cell.method_assessment) for cell in cells
+    )
+    by_stem = {sample.raw_stem: a for sample, a in assessments}
+    hold = replace(
+        by_stem["hold"],
+        technical_state="evaluated",
+        method_result="HOLD",
+        reason_codes=("insufficient_method_evidence",),
+    )
+    assessments = tuple(
+        (sample, hold if sample.raw_stem == "hold" else a) for sample, a in assessments
+    )
+    supports = tuple(
+        CidNlCellGroupSupport(
+            sample=fixture.sample(stem),
+            assessment=by_stem[stem],
+            hypothesis=compose_cid_nl_peak_hypotheses_from_assessment(
+                sample=fixture.sample(stem), assessment=by_stem[stem]
+            )[0],
+        )
+        for stem in ("s1", "s2")
+    )
+
+    result = resolve_istd_anchored_backfill(
+        sample_population=fixture.samples,
+        target=target,
+        direct_supports=supports,
+        sample_assessments=assessments,
+        paired_istd_observations=lambda: (),
+        rt_half_window_min=1.0,
+        alignment_config=AlignmentConfig(),
+        rt_frame=SampleRtFrame.from_samples(fixture.samples),
+    )
+
+    assert {decision.target_cell.sample_key for decision in result.decisions} == {
+        fixture.sample("hold").sample_name,
+        fixture.sample("reject").sample_name,
+    }
+
+
+@pytest.mark.parametrize("paired_offset_min", [0.0, None])
+def test_analyte_backfill_is_located_by_its_paired_istd_without_a_support_count(
+    tmp_path: Path, paired_offset_min: float | None
+) -> None:
+    """One direct SUPPORT is enough to search: the paired ISTD locates it with
+    the method's offset. Without that offset, one pair cannot measure it and the
+    sample has no search position."""
+    from xic_extractor.alignment.backfill.istd_anchored import (
+        resolve_istd_anchored_backfill,
+    )
+    from xic_extractor.alignment.cell_observation.group_context import (
+        CidNlCellGroupSupport,
+    )
+
+    fixture = _study_fixture(tmp_path, ("s1", "missing"))
+    _group, cells = _grouped_fixture(
+        fixture, support_apex_by_sample={"s1": 8.0}, invocation="paired"
+    )
+    support_assessment = next(
+        cell.method_assessment for cell in cells if cell.sample_key == "s1"
+    )
+    held = mint_cid_nl_method_assessment(
+        sample=fixture.sample("missing"),
+        acquisition_source=fixture.source(fixture.sample("missing")),
+        target=fixture.target,
+        detector_invocation_id="paired:missing",
+        evaluation_receipt=CidNlEvaluationReceipt(
+            query_rt_min=7.5,
+            query_rt_max=8.6,
+            support_policy=cid_nl_support_policy(),
+            acquisition_supported=True,
+            search_completed=True,
+            reason_code=None,
+        ),
+        candidate_peaks=(_peak(fixture, "missing", apex_rt=8.0),),
+    )
+    assert held.method_result == "HOLD"
+    supports = (
+        CidNlCellGroupSupport(
+            sample=fixture.sample("s1"),
+            assessment=support_assessment,
+            hypothesis=compose_cid_nl_peak_hypotheses_from_assessment(
+                sample=fixture.sample("s1"), assessment=support_assessment
+            )[0],
+        ),
+    )
+
+    result = resolve_istd_anchored_backfill(
+        sample_population=fixture.samples,
+        target=fixture.target,
+        direct_supports=supports,
+        sample_assessments=(
+            (fixture.sample("s1"), support_assessment),
+            (fixture.sample("missing"), held),
+        ),
+        paired_istd_observations=lambda: tuple(
+            _peak(fixture, stem, apex_rt=8.0) for stem in ("s1", "missing")
+        ),
+        rt_half_window_min=1.0,
+        alignment_config=AlignmentConfig(),
+        rt_frame=SampleRtFrame.from_samples(fixture.samples),
+        paired_offset_min=paired_offset_min,
+    )
+
+    located = {
+        decision.target_cell.sample_key: decision.candidate_universe.localization
+        for decision in result.decisions
+        if decision.candidate_universe is not None
+    }
+    if paired_offset_min is None:
+        assert located == {}
+    else:
+        (location,) = located.values()
+        assert location.location.basis == "paired_istd"
+        assert location.location.query_rt == pytest.approx(8.0)
+        assert location.reliable
 
 
 def test_two_candidate_peaks_cannot_fill_one_group(tmp_path):

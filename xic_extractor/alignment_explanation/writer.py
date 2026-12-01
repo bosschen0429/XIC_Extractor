@@ -31,8 +31,6 @@ _CELL_FIELDS = frozenset(
         "source",
         "support_origin",
         "observation_ids",
-        "evidence_states",
-        "reason_codes",
         "signal_quality",
         "membership_risks",
     }
@@ -343,7 +341,7 @@ class ExplanationReportWriter:
             sample_key = cell["sample_key"]
             sample = self._sample(sample_key)
             self._db.execute(
-                "INSERT INTO cells VALUES (?,?,?,?,?,NULL,?,?,?,?)",
+                "INSERT INTO cells VALUES (?,?,?,?,?,NULL,?,?)",
                 (
                     group,
                     sample,
@@ -352,8 +350,6 @@ class ExplanationReportWriter:
                     cell.get("apex_rt_min"),
                     cell.get("source"),
                     cell.get("support_origin", "unavailable"),
-                    encode_json(list(cell.get("evidence_states", ()))),
-                    encode_json(list(cell.get("reason_codes", ()))),
                 ),
             )
             self._risks(

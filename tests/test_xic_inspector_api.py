@@ -95,7 +95,7 @@ def test_group_query_keeps_unlinked_stored_cells_scoped_and_readable(tmp_path):
     assert set(samples) == {"S1", "S2"}
     assert samples["S2"]["sample_stem"] == "s2"
     assert samples["S2"]["quantitative_value"] is None
-    assert samples["S2"]["note"] == "未在此位置搜尋"
+    assert samples["S2"]["blank_reason"] == "not_searched"
     assert samples["S2"]["risk_labels"] == []
     assert {witness["sample_key"] for witness in item["witnesses"]} == {"S1"}
 
@@ -322,7 +322,7 @@ def test_candidate_presentation_ids_preserve_sample_identity(tmp_path):
         ("S2", "shared-id"),
     }
     assert all("quantitative_value" not in i["samples"][0] for i in items)
-    assert all("note" not in i["samples"][0] for i in items)
+    assert all("blank_reason" not in i["samples"][0] for i in items)
 
 
 def test_sample_without_a_cell_keeps_evidence_but_has_no_origin(tmp_path):
@@ -393,7 +393,7 @@ def test_saved_cell_is_answered_on_its_sample(tmp_path):
     item = payload["items"][0]
     sample = item["samples"][0]
     assert sample["quantitative_value"] == 1000.0
-    assert "note" not in sample and sample["risk_labels"] == []
+    assert "blank_reason" not in sample and sample["risk_labels"] == []
 
 
 def test_sample_answers_keep_null_zero_and_unknown_distinct(
@@ -412,8 +412,8 @@ def test_sample_answers_keep_null_zero_and_unknown_distinct(
     samples = {sample["sample_id"]: sample for sample in item["samples"]}
     assert samples["S1"]["quantitative_value"] is None
     assert samples["S2"]["quantitative_value"] == 0
-    assert samples["S1"]["note"] == "未記錄原因"
-    assert "note" not in samples["S2"]
+    assert samples["S1"]["blank_reason"] == "unavailable"
+    assert "blank_reason" not in samples["S2"]
     assert item["group_counts"] == {
         "detect": 0,
         "backfill": 0,
@@ -489,7 +489,6 @@ def test_source_labels_explain_recorded_group_and_sample_outcome(
             "variant": "numeric",
             "value": 700.0,
             "source": source_code,
-            "evidence_states": ["ms1_only_backfill_observation"],
         },
     ][:sample_count]
     report, _, _ = create_inspector_report(
@@ -504,7 +503,7 @@ def test_source_labels_explain_recorded_group_and_sample_outcome(
     assert ("已建立" if state == "established" else "暫定") in item["title"]
     assert item["group_counts"]["unrecorded"] == sample_count
     assert item["method_label"] == "NL 116.0474"
-    assert all("note" not in s for s in item["samples"])
+    assert all("blank_reason" not in s for s in item["samples"])
     assert not any(
         token in item["title"]
         for token in ("G1", "G1", "一致", "成功", "有效", "信心", "原始理由")

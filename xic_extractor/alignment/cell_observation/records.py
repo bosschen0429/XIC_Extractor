@@ -47,6 +47,8 @@ class CellObservation:
     peak_hypothesis: MeasuredPeakHypothesis | None
     outside_group: OutsideGroupCellRelation | None = None
     unassigned_support: bool = False
+    claimed_elsewhere: bool = False
+    """The group's own Backfill peak is held by another row."""
 
     @property
     def sample_key(self) -> str:
@@ -72,20 +74,21 @@ class CellObservation:
             else self.peak_observation.physical_peak_key
         )
 
-    @property
-    def reason_codes(self) -> tuple[str, ...]:
-        return self.method_assessment.reason_codes
-
     def evidence_state(self) -> FinalCellEvidenceState:
         """The cell's own method meaning; lineage is closed by its caller."""
         return resolve_cid_nl_cell_evidence(
-            self.method_assessment, self.peak_observation, self.peak_hypothesis
+            self.method_assessment,
+            self.peak_observation,
+            self.peak_hypothesis,
+            claimed_elsewhere=self.claimed_elsewhere,
         )
 
     def recovered_evidence_state(self) -> FinalCellEvidenceState:
         """A group-admitted revisit keeps its own completed assessment meaning."""
         return resolve_cid_nl_recovered_evidence(
-            self.method_assessment, self.peak_hypothesis
+            self.method_assessment,
+            self.peak_hypothesis,
+            claimed_elsewhere=self.claimed_elsewhere,
         )
 
 
@@ -132,6 +135,7 @@ def mint_cell_observation(
     peak_hypothesis: MeasuredPeakHypothesis | None = None,
     outside_group_context: CidNlCellGroupContext | None = None,
     unassigned_support: bool = False,
+    claimed_elsewhere: bool = False,
 ) -> CellObservation:
     """Attach a completed assessment to an existing group without creating it."""
 
@@ -168,4 +172,5 @@ def mint_cell_observation(
         peak_hypothesis=peak_hypothesis,
         outside_group=outside_group,
         unassigned_support=unassigned_support,
+        claimed_elsewhere=claimed_elsewhere,
     )

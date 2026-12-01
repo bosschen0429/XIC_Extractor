@@ -95,9 +95,9 @@ def test_single_direct_sample_does_not_authorize_a_backfill_search(tmp_path):
     decisions = {cell.subject.canonical_sample.raw_stem: cell.variant for cell in cells}
     assert decisions == {
         "direct": "not_quantifiable",
-        "peak_only": "unresolved",
-        "scan_only": "rejected_observation",
-        "ambiguous": "unresolved",
-        "empty": "not_searched",
+        "peak_only": "not_quantifiable",
+        "scan_only": "searched_no_observation",
+        "ambiguous": "not_quantifiable",
+        "empty": "searched_no_observation",
         "unavailable": "unavailable",
     }

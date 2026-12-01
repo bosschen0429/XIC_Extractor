@@ -292,10 +292,7 @@ def test_acquisition_boundary_stamps_ms2_source_identity(tmp_path: Path) -> None
     assert bound_product.acquisition_source_id == source.acquisition_source_id
 
 
-@pytest.mark.parametrize("backfill_supported", [False, True])
-def test_reported_peak_quality_replaces_only_peak_local_reasons(
-    backfill_supported: bool,
-) -> None:
+def test_reported_peak_quality_replaces_only_peak_local_reasons() -> None:
     from xic_extractor.output.targeted_product_model import TargetedProductProjection
 
     rt = np.linspace(0.0, 10.0, 1001)
@@ -319,7 +316,6 @@ def test_reported_peak_quality_replaces_only_peak_local_reasons(
         original,
         captured=captured,
         reported=reported,
-        backfill_supported=backfill_supported,
     )
     assert updated.review_reasons == ("sample_review",)
     assert updated.conflict_reasons == ("sample_conflict",)
@@ -339,6 +335,58 @@ def test_same_reported_peak_keeps_its_quality_reasons(tmp_path: Path) -> None:
         projection,
         captured=result.physical_evaluation,
         reported=result.physical_evaluation,
-        backfill_supported=False,
     )
     assert updated.review_reasons == projection.review_reasons
+
+
+@pytest.mark.parametrize("same_peak", [True, False])
+def test_backfill_keeps_peak_shape_review_of_the_peak_it_accepts(same_peak):
+    """Backfill that accepts the captured peak reports that peak, so its shape
+    review stays a doubt on the counted cell; another peak drops it."""
+    from types import SimpleNamespace
+
+    from xic_extractor.extraction.targeted_product_projection import (
+        build_targeted_product_projection,
+    )
+    from xic_extractor.output.result_labels import doubt_labels
+    from xic_extractor.output.targeted_product_model import TargetedProductContext
+
+    def evaluation(apex):
+        return SimpleNamespace(
+            prepared="trace", answer=SimpleNamespace(selected_segment=apex)
+        )
+
+    captured = build_targeted_product_projection(
+        TargetedProductContext(role="Analyte", neutral_loss_required=True),
+        rt=8.0,
+        area=100.0,
+        support_reasons=("ms1_peak_present", "trace_coherent"),
+        review_reasons=("missing_ms2_not_observed", "trace_morphology_review"),
+        not_counted_reasons=("missing_ms2_policy_not_counted",),
+    )
+    reported = production_workflow._projection_with_reported_peak_quality(
+        captured,
+        captured=evaluation(8.0),
+        reported=evaluation(8.0 if same_peak else 8.3),
+    )
+    counted = build_targeted_product_projection(
+        TargetedProductContext(role="Analyte", neutral_loss_required=True),
+        rt=8.0,
+        area=100.0,
+        backfill_supported=True,
+        paired_istd_identity=True,
+        support_reasons=reported.support_reasons,
+        review_reasons=reported.review_reasons,
+        not_counted_reasons=reported.not_counted_reasons,
+    )
+    row = {
+        "Counted Detection": "TRUE",
+        "RT": 8.0,
+        "Area": 100.0,
+        "NL": "NO_MS2",
+        "Projection Review Reasons": ";".join(counted.review_reasons),
+        "Projection Not Counted Reasons": ";".join(counted.not_counted_reasons),
+    }
+
+    assert counted.counted_detection is True
+    assert ("峰形不完整" in doubt_labels(row, "ISTD 位置")) is same_peak

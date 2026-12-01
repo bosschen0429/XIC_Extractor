@@ -92,7 +92,9 @@ def test_completed_empty_recovery_preserves_each_compatible_source_subject(
     } == {stem: peaks[stem][0].peak_id for stem in stems[:4]}
     missing = cells[(feature, "Missing")]
     assert missing["area"] == ""
-    assert missing["status"] == ("unavailable" if backfill_enabled else "not_searched")
+    assert missing["status"] == (
+        "searched_no_observation" if backfill_enabled else "not_searched"
+    )
     metadata = json.loads(
         (output / "alignment_run_metadata.json").read_text(encoding="utf-8")
     )
@@ -232,15 +234,11 @@ def test_one_raw_serves_two_nearby_subjects_as_separate_rows(
     assert higher == pytest.approx(0.7 * lower, rel=1e-5)
 
 
-def test_sample_metadata_sets_matrix_order_and_backfill_eligibility(
+def test_sample_metadata_sets_matrix_order(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Request sample metadata reaches Alignment planning unchanged.
-
-    Matrix columns follow injection order. An MS1-only peak is measured in
-    every case, but a blank or excluded Support2 cannot vote to publish it.
-    """
+    """Matrix columns follow the requested injection order, not RAW names."""
 
     stems = ("Support1", "Support2", "Hold")
     paths = raw_paths(tmp_path, stems)
@@ -249,65 +247,73 @@ def test_sample_metadata_sets_matrix_order_and_backfill_eligibility(
     }
     peaks = {stem: discover(raws[stem], paths[stem])[:1] for stem in stems[:2]}
     peaks["Hold"] = ()
-    outcomes = {}
-    for role, excluded in (("sample", False), ("blank", False), ("sample", True)):
-        name = f"{role}-{excluded}"
-        opened: set[str] = set()
-        output = publish_alignment(
-            tmp_path,
-            monkeypatch,
-            paths=paths,
-            raws=raws,
-            peaks=peaks,
-            sample_metadata=(
-                SampleMetadata(
-                    sample_name="Support1",
-                    raw_stem="Support1",
-                    injection_order=3,
-                    sample_role="sample",
-                ),
-                SampleMetadata(
-                    sample_name="Support2",
-                    raw_stem="Support2",
-                    injection_order=1,
-                    sample_role=role,
-                    excluded=excluded,
-                    exclusion_reason="operator exclusion" if excluded else "",
-                ),
-                SampleMetadata(
-                    sample_name="Hold",
-                    raw_stem="Hold",
-                    injection_order=2,
-                    sample_role="sample",
-                ),
-            ),
-            name=name,
-            opened_samples=opened,
-        )
-        assert tsv_header(output / "alignment_matrix.tsv")[2:] == [
-            "Support2",
-            "Hold",
-            "Support1",
-        ]
-        (row,) = read_tsv(output / "alignment_matrix.tsv")
-        (hold,) = (
-            cell
-            for (_f, stem), cell in published_cells(output).items()
-            if stem == "Hold"
-        )
-        assert row["Support1"] != "" and row["Support2"] != ""
-        assert hold["source_candidate_id"] == ""
-        outcomes[(role, excluded)] = (
-            row["Hold"] != "",
-            hold["status"],
-            "Hold" in opened,
-        )
+    output = publish_alignment(
+        tmp_path,
+        monkeypatch,
+        paths=paths,
+        raws=raws,
+        peaks=peaks,
+        sample_metadata=tuple(
+            SampleMetadata(
+                sample_name=stem,
+                raw_stem=stem,
+                injection_order=order,
+                sample_role="sample",
+            )
+            for stem, order in (("Support1", 3), ("Support2", 1), ("Hold", 2))
+        ),
+    )
+    assert tsv_header(output / "alignment_matrix.tsv")[2:] == [
+        "Support2",
+        "Hold",
+        "Support1",
+    ]
+    (row,) = read_tsv(output / "alignment_matrix.tsv")
+    assert all(row[stem] != "" for stem in stems)
 
-    assert outcomes == {
-        ("sample", False): (True, "backfilled", True),
-        ("blank", False): (False, "unresolved", True),
-        ("sample", True): (False, "unresolved", True),
+
+def test_large_run_searches_every_sample_of_a_two_support_row(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """In 80 injections, two direct supports establish the row and Backfill
+    searches every other injection, though initial capture read the sparse
+    region only where its events are. A REJECT cell, with qualifying NL but no
+    usable MS1 peak, is searched like any other and found empty."""
+    others = tuple(f"Other{i:02d}" for i in range(76))
+    stems = ("Support1", "Support2", *others, "Empty", "Rejected")
+    paths = raw_paths(tmp_path, stems)
+    raws = {stem: _FakeRaw((8.0,)) for stem in stems}
+    peaks = {stem: () for stem in stems}
+    for stem in ("Support1", "Support2", "Rejected"):
+        peaks[stem] = discover(raws[stem], paths[stem])[:1]
+    for stem in ("Empty", "Rejected"):
+        raws[stem].intensity[:] = 0.0
+    opened: set[str] = set()
+
+    output = publish_alignment(
+        tmp_path,
+        monkeypatch,
+        paths=paths,
+        raws=raws,
+        peaks=peaks,
+        opened_samples=opened,
+    )
+
+    (feature,) = published_matrix(output)
+    status = {
+        stem: cell["status"]
+        for (row, stem), cell in published_cells(output).items()
+        if row == feature
     }
+    assert status == {
+        "Support1": "detected",
+        "Support2": "detected",
+        **dict.fromkeys(others, "backfilled"),
+        "Empty": "searched_no_observation",
+        "Rejected": "searched_no_observation",
+    }
+    assert opened == set(stems)
 
 
 @pytest.mark.parametrize(
@@ -609,7 +615,7 @@ def test_backfill_recovers_sample_without_discovery_peak(
     (row,) = matrix
     assert tsv_header(output / "alignment_matrix.tsv")[2:] == list(stems)
     if recovery_case == "completed_empty":
-        assert row["Hold"] == "" and hold["status"] == "unavailable"
+        assert row["Hold"] == "" and hold["status"] == "searched_no_observation"
         assert all(float(row[stem]) > 0 for stem in supports)
         return
 
@@ -689,7 +695,7 @@ def test_atomic_publication_preserves_ms1_peak_and_no_peak(
         assert cells[stem]["source_candidate_id"] == peaks[stem][0].peak_id
     assert cells["MS1Only"]["status"] == "backfilled"
     assert cells["MS1Only"]["source_candidate_id"] == ""
-    assert cells["NoPeak"]["status"] == "unavailable"
+    assert cells["NoPeak"]["status"] == "searched_no_observation"
     assert cells["NoPeak"]["source_candidate_id"] == ""
 
     published = read_published_cells(output)

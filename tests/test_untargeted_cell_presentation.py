@@ -4,7 +4,7 @@ import pytest
 
 from tests.inspector_fixtures import create_inspector_report
 from xic_inspector.api import SelectionRequest, prepare_report
-from xic_inspector.sources.cid_nl_presentation import blank_reason, competition_label
+from xic_inspector.sources.cid_nl_presentation import competition_label
 
 
 def test_three_cell_questions_keep_origins_values_and_real_risks(tmp_path):
@@ -27,16 +27,12 @@ def test_three_cell_questions_keep_origins_values_and_real_risks(tmp_path):
             "value": 456.0,
             "variant": "numeric",
             "support_origin": "backfilled",
-            "evidence_states": ["ms1_only_backfill_observation"],
-            "reason_codes": ["no_unique_qualifying_relation"],
         },
         {
             "sample_key": "S3",
             "value": None,
             "variant": "unavailable",
             "support_origin": "unavailable",
-            "evidence_states": ["unavailable"],
-            "reason_codes": ["insufficient_method_evidence"],
         },
     ]
     report, matrix, _ = create_inspector_report(
@@ -66,8 +62,8 @@ def test_three_cell_questions_keep_origins_values_and_real_risks(tmp_path):
         "S3": "unavailable",
     }
     assert samples["S1"]["risk_labels"] == ["低 SNR"]
-    assert samples["S2"]["risk_labels"] == [] and "note" not in samples["S2"]
-    assert samples["S3"]["note"] == "找過，沒有 MS1 峰也沒有 MS2 支持"
+    assert samples["S2"]["risk_labels"] == [] and "blank_reason" not in samples["S2"]
+    assert samples["S3"]["blank_reason"] == "unavailable"
     assert [s.get("quantitative_value") for s in samples.values()] == [123, 456, None]
     assert {s["sample_stem"] for s in samples.values()} == {
         "Display S1",
@@ -75,22 +71,6 @@ def test_three_cell_questions_keep_origins_values_and_real_risks(tmp_path):
         "Display S3",
     }
     assert (report.read_bytes(), matrix.read_bytes()) == before
-
-
-@pytest.mark.parametrize(
-    ("variant", "states", "reason"),
-    [
-        ("not_searched", ["not_searched"], "未在此位置搜尋"),
-        ("unresolved", ["unresolved"], "多峰留空"),
-        ("searched_no_observation", ["searched_no_observation"], "找過，沒有可用的峰"),
-        ("not_quantifiable", ["direct_observation"], "有峰，但無法定量"),
-    ],
-)
-def test_empty_reasons_do_not_conflate_search_and_ambiguity(variant, states, reason):
-    assert (
-        blank_reason({"value": None, "variant": variant, "evidence_states": states})
-        == reason
-    )
 
 
 @pytest.mark.parametrize(

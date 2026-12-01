@@ -88,8 +88,6 @@ CREATE TABLE cells (
     source TEXT,
     support_origin TEXT NOT NULL
         CHECK (support_origin IN ({_ORIGINS})),
-    evidence_states TEXT NOT NULL CHECK (json_type(evidence_states) = 'array'),
-    reason_codes TEXT NOT NULL CHECK (json_type(reason_codes) = 'array'),
     PRIMARY KEY (group_id, sample)
 ) STRICT, WITHOUT ROWID;
 CREATE TABLE cell_risk_flags (

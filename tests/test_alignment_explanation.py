@@ -542,8 +542,9 @@ def test_indexed_query_preserves_many_groups_and_skips_unrelated_payloads(tmp_pa
     with sqlite3.connect(report) as connection:
         connection.execute("PRAGMA ignore_check_constraints = ON")
         connection.execute(
-            "UPDATE cells SET reason_codes='not json' WHERE group_id="
-            "(SELECT id FROM groups WHERE feature_id='unrelated')"
+            "INSERT INTO cell_competition SELECT group_id,sample,0,0,'not json' "
+            "FROM cells WHERE group_id="
+            "(SELECT id FROM groups WHERE feature_id='unrelated') LIMIT 1"
         )
     assert read_alignment_explanation(report)["candidate_count"] == 4
     detail = read_alignment_explanation(report, candidate_id="a")
