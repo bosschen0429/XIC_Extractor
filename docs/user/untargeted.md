@@ -163,6 +163,7 @@ Pt pattern ＋ CID-NL dR 另有 `cid_nl_dR/discovery.sqlite`，是同一批樣�
 
 | 狀況 | 處理 |
 | --- | --- |
+| Workbench 顯示 `discovery_gui.json` 無法讀取 | 按訊息中的路徑修正檔案，或改名保留原檔後重開 Workbench。改名會將該檔的流程設定重設為預設值；共用 RAW、DLL 設定和既有結果不變。 |
 | 按 **開始 Untargeted 分析** 後跳到某個欄位 | 那一欄還沒完成，見 **執行前確認** 列出的原因 |
 | ISTD 清單顯示 0 個適用 | 檢查 `role` 是否為 `istd`，以及中性丟失是否和方法相同 |
 | 選了 Delta Mass 方法，沒有矩陣 | Delta Mass 方法只產生候選表，按 **下載 Delta Mass 候選表** |

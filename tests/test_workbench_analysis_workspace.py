@@ -7,6 +7,77 @@ from tests.workbench_config_fixtures import ConfigurationWorkspace
 from tests.workbench_http import workbench_client
 
 
+def test_missing_untargeted_settings_use_defaults_and_preferences_stay_lenient(
+    tmp_path,
+):
+    from xic_workbench.application import create_workspace
+
+    preferences = tmp_path / "workbench.json"
+    preferences.write_bytes(b'{"theme":')
+    discovery = tmp_path / "discovery_gui.json"
+    with workbench_client(create_workspace(config_dir=tmp_path)) as request:
+        status, config, _ = request("/api/config")
+        assert status == 200, config
+        assert config["untargeted"]["preset"] == "dna_dr"
+        assert config["preferences"] == {}
+        assert not discovery.exists()
+        status, saved, _ = request("/api/preferences", {"theme": "dark"})
+        assert status == 200 and saved["theme"] == "dark"
+        assert request("/api/untargeted/save", {"preset": "pt_pattern"})[0] == 200
+        assert request("/api/config")[1]["untargeted"]["preset"] == "pt_pattern"
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [b'{"preset":', b"[]", b'{"preset":"\xff"}', None],
+    ids=["truncated", "not-an-object", "invalid-utf8", "directory"],
+)
+def test_unreadable_untargeted_settings_reject_read_save_and_start(tmp_path, broken):
+    from xic_workbench.application import create_workspace
+    from xic_workbench.config_io import write_application_settings
+    from xic_workbench.methods import method_details, save_method
+
+    write_application_settings(
+        {"dll_dir": "saved-reader", "data_dir": "saved-batch"}, config_dir=tmp_path
+    )
+    shared = tmp_path / "workspace.json"
+    method = tmp_path / "current_discovery_method.toml"
+    draft = method_details("dna_dr")["draft"]
+    save_method(draft, method)
+    discovery = tmp_path / "discovery_gui.json"
+    if broken is None:
+        discovery.mkdir()
+        original = discovery / "original.txt"
+        original.write_bytes(b"keep")
+    else:
+        original = discovery
+        original.write_bytes(broken)
+    saved = {path: path.read_bytes() for path in (original, shared, method)}
+    output = tmp_path / "new-output"
+    draft["name"] = "Unsaved method"
+    values = {
+        "preset": str(method),
+        "preset_snapshot": draft,
+        "raw_dir": "",
+        "dll_dir": "new-reader",
+        "output_dir": str(output),
+    }
+
+    with workbench_client(create_workspace(config_dir=tmp_path)) as request:
+        replies = (
+            request("/api/config"),
+            request("/api/untargeted/save", values),
+            request("/api/analysis/start", {"kind": "untargeted", "values": values}),
+        )
+        assert {path: path.read_bytes() for path in saved} == saved
+        for status, error, _ in replies:
+            assert status == 400, error
+            assert str(discovery) in error["error"]
+            assert "改名" in error["error"]
+        assert request("/api/analysis")[1]["job"] is None
+        assert not output.exists()
+
+
 def test_untargeted_method_preview_does_not_replace_the_saved_batch(tmp_path):
     from xic_extractor.presets.loader import load_preset
     from xic_workbench.methods import method_details, save_method
