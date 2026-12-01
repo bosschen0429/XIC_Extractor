@@ -92,11 +92,14 @@ def test_folder_groups_are_the_explicit_group_else_the_role(tmp_path):
 
 
 def test_sequence_preview_does_not_wait_for_raw_headers(tmp_path, monkeypatch):
-    from tests.sample_metadata_sequence_parsing_fixtures import _create_synthetic_docx
 
     raw_dir = _raw_batch(tmp_path, monkeypatch, ("NormalBC001_DNA", "QC_Pool_1"))
-    sequence = tmp_path / "sequence.docx"
-    _create_synthetic_docx(sequence)
+    sequence = tmp_path / "sequence.csv"
+    sequence.write_text(
+        "Order,File Name,Role\n1,Blank_1,Blank\n2,QC_Pool_1,QC\n"
+        "3,TumorBC001_DNA,Sample\n4,NormalBC001_DNA,Sample\n",
+        encoding="utf-8",
+    )
     monkeypatch.setattr(
         "xic_workbench.samples.read_analysis_set",
         lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("RAW opened")),

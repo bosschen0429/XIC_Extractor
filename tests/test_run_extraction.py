@@ -19,6 +19,22 @@ from xic_extractor.configuration.target_list_files import (
 )
 
 
+def test_cli_rejects_unsupported_saved_sequence_before_acquisition(
+    tmp_path, monkeypatch, capsys
+):
+    from xic_extractor.configuration.workspace_state import save_workspace
+
+    synthetic_batch(tmp_path, monkeypatch, {"SampleA": 1000})
+    source = tmp_path / "batch.docx"
+    source.touch()
+    save_workspace(
+        tmp_path / "config", settings={"injection_order_source": str(source)}
+    )
+    assert run_extraction.main(["--base-dir", str(tmp_path)]) == 2
+    assert "batch.docx: 不支援的序列表檔案格式" in capsys.readouterr().err
+    assert not list((tmp_path / "output").glob("*.xlsx"))
+
+
 def test_default_cli_publishes_sample_measurements(tmp_path, monkeypatch, capsys):
     heights = {"SampleA": 1000, "SampleB": 2200}
     synthetic_batch(tmp_path, monkeypatch, heights)

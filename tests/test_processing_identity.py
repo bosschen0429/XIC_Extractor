@@ -347,7 +347,6 @@ def test_sample_metadata_alias_projection_binds_targeted_sources(
 def test_targeted_and_untargeted_read_one_sequence_owner(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from tests.sample_metadata_sequence_parsing_fixtures import _create_synthetic_docx
     from xic_extractor import raw_sequence
     from xic_workbench.samples import load_samples
 
@@ -374,8 +373,12 @@ def test_targeted_and_untargeted_read_one_sequence_owner(
         return header, infer_sample_role(None, sample_name=path.stem), path.stem
 
     monkeypatch.setattr(raw_sequence, "_analysis_header", analysis_header)
-    sequence = tmp_path / "sequence.docx"
-    _create_synthetic_docx(sequence)
+    sequence = tmp_path / "sequence.csv"
+    sequence.write_text(
+        "Order,File Name,Role\n1,Blank_1,Blank\n2,QC_Pool_1,QC\n"
+        "3,TumorBC001_DNA,Sample\n4,NormalBC001_DNA,Sample\n",
+        encoding="utf-8",
+    )
     config = replace(_config(tmp_path), injection_order_source=sequence)
 
     targeted = resolve_targeted_inputs(

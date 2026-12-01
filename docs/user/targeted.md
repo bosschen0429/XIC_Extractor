@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | RAW 資料夾 | 是 | 同一批的 Thermo `.raw` 檔 |
 | 目標清單 | 是 | XLSX、CSV 或 TSV，格式見下方[目標清單](#目標清單)；沒有清單可從範例開始 |
-| 上機資訊 | 否 | 上機時的序列表檔案（Word、Excel、CSV 或 TSV）；見[匯入樣本資訊](README.md#匯入樣本資訊) |
+| 上機資訊 | 否 | 選用的樣本註記表（Excel、CSV 或 TSV）；見[匯入樣本資訊](README.md#匯入樣本資訊) |
 
 第一次使用要先備妥 RawFileReader，見[開始使用](README.md#第一次使用準備-rawfilereader)。
 

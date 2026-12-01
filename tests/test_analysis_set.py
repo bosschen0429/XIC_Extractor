@@ -498,7 +498,6 @@ def test_selected_unreadable_header_reports_the_file_and_original_reason(
 def test_raw_owns_names_and_order_while_a_partial_sequence_annotates(
     tmp_path: Path, monkeypatch
 ) -> None:
-    from tests.sample_metadata_sequence_parsing_fixtures import _create_synthetic_docx
     from xic_extractor import raw_sequence
 
     clock = {
@@ -518,8 +517,12 @@ def test_raw_owns_names_and_order_while_a_partial_sequence_annotates(
         return h, "sample", f"header {path.stem}"
 
     monkeypatch.setattr(raw_sequence, "_analysis_header", analysis_header)
-    sequence = tmp_path / "sequence.docx"
-    _create_synthetic_docx(sequence)
+    sequence = tmp_path / "sequence.csv"
+    sequence.write_text(
+        "Order,File Name,Role\n1,Blank_1,Blank\n2,QC_Pool_1,QC\n"
+        "3,TumorBC001_DNA,Sample\n4,NormalBC001_DNA,Sample\n",
+        encoding="utf-8",
+    )
 
     result = raw_sequence.read_analysis_set(
         tmp_path, tmp_path, sequence_source=sequence, analysis="untargeted"

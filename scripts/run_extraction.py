@@ -108,7 +108,7 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         "--injection-order-source",
         type=Path,
         default=None,
-        help="Use this batch's sequence instead of its confirmed sample annotations.",
+        help="Use a sample table only if this RAW folder has no confirmed roster.",
     )
     return parser.parse_args(argv)
 

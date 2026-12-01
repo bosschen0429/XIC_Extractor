@@ -1,7 +1,5 @@
 import csv
 from pathlib import Path
-from xml.sax.saxutils import escape
-from zipfile import ZipFile
 
 import openpyxl
 import pytest
@@ -17,25 +15,7 @@ from xic_extractor.sample_metadata import (
 def write_sequence(path, names):
     rows = [["ID", "File Name", "Instrument Method", "Sample", "Inj"]]
     rows.extend([order, name, "", name, "10"] for order, name in names)
-    if path.suffix == ".docx":
-        xml_rows = "".join(
-            "<w:tr>"
-            + "".join(
-                f"<w:tc><w:p><w:r><w:t>{escape(str(cell))}</w:t></w:r></w:p></w:tc>"
-                for cell in row
-            )
-            + "</w:tr>"
-            for row in rows
-        )
-        with ZipFile(path, "w") as archive:
-            archive.writestr(
-                "word/document.xml",
-                '<w:document xmlns:w="http://schemas.openxmlformats.org/'
-                'wordprocessingml/2006/main"><w:body><w:tbl>'
-                + xml_rows
-                + "</w:tbl></w:body></w:document>",
-            )
-    elif path.suffix == ".xlsx":
+    if path.suffix == ".xlsx":
         workbook = openpyxl.Workbook()
         for row in rows:
             workbook.active.append(row)
@@ -46,7 +26,7 @@ def write_sequence(path, names):
             csv.writer(handle).writerows(rows)
 
 
-@pytest.mark.parametrize("suffix", [".csv", ".xlsx", ".docx"])
+@pytest.mark.parametrize("suffix", [".csv", ".xlsx"])
 def test_formats_share_matching_and_repeated_injection_order(tmp_path, suffix):
     path = tmp_path / f"sequence{suffix}"
     write_sequence(

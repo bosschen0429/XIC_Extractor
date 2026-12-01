@@ -11,7 +11,7 @@ PICKER_KINDS: dict[str, tuple[str, str] | None] = {
     "raw": ("Thermo RAW", "*.raw"),
     "csv": ("CSV", "*.csv"),
     "targets": ("目標清單", "*.csv *.tsv *.xlsx"),
-    "metadata": ("上機資訊", "*.docx *.xlsx *.csv *.tsv"),
+    "metadata": ("上機資訊", "*.xlsx *.csv *.tsv"),
     "nucleosides": ("核苷清單", "*.tsv"),
     "samples": ("樣本資料", "*.tsv *.csv"),
     "preset": ("方法設定", "*.toml"),

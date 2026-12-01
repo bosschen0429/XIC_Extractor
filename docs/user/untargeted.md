@@ -11,7 +11,7 @@
 | RAW 資料夾 | 是 | 同一批要一起對齊的 Thermo `.raw` 檔 |
 | 分析方法 | 是 | 內建 dR、R、MeR 等，或匯入自訂方法檔，見下方[分析方法](#分析方法) |
 | ISTD 清單 | 否 | 只用於 CID-NL 的跨樣本對齊，格式同 Targeted 的[目標清單](targeted.md#目標清單)，見[ISTD 清單](#istd-清單) |
-| 上機資訊 | 否 | 上機時的序列表檔案（Word、Excel、CSV 或 TSV）；見[匯入樣本資訊](README.md#匯入樣本資訊) |
+| 上機資訊 | 否 | 選用的樣本註記表（Excel、CSV 或 TSV）；見[匯入樣本資訊](README.md#匯入樣本資訊) |
 
 第一次使用要先備妥 RawFileReader，見[開始使用](README.md#第一次使用準備-rawfilereader)。
 

@@ -183,41 +183,6 @@ def normalize_for_matching(s: str) -> str:
     return re.sub(r"[^a-zA-Z0-9]", "", s).lower()
 
 
-def _parse_docx_sequence_table(docx_path: Path) -> list[dict[str, Any]]:
-    """Adapt the shared CLI Word-sequence owner to sample metadata rows."""
-    from xic_extractor.sequence_document import parse_sequence_docx
-
-    if not docx_path.is_file():
-        raise SampleMetadataError(f"{docx_path}: file not found")
-    try:
-        entries = parse_sequence_docx(docx_path)
-    except ValueError as exc:
-        raise SampleMetadataError(str(exc)) from exc
-    if not entries:
-        raise SampleMetadataError(
-            f"{docx_path.name}: 未在 Word 文件中找到有效的進樣序列表"
-        )
-
-    return _sequence_doc_entries_as_rows(entries)
-
-
-def _sequence_doc_entries_as_rows(
-    entries: Sequence[Any],
-) -> list[dict[str, Any]]:
-    return [
-        {
-            "order": entry.injection_order,
-            "raw_stem": entry.doc_display_name,
-            "sample_name": entry.sample_description or entry.doc_display_name,
-            "sample_role": "",
-            "method": entry.instrument_method,
-            "group": "",
-            "batch_id": "",
-        }
-        for entry in entries
-    ]
-
-
 def _normalize_sequence_header(value: object) -> str:
     text = str(value).strip().lower().replace("_", " ")
     return " ".join(re.sub(r"[^a-zA-Z0-9\u4e00-\u9fff\s]", " ", text).split())
@@ -480,19 +445,21 @@ def _parse_generic_tabular_sequence(path: Path) -> list[dict[str, Any]]:
 
 
 def parse_sequence_file(path: Path) -> tuple[SampleMetadata, ...]:
-    """Parse laboratory sequence list from Word (.docx), Excel (.xlsx), or CSV/TSV."""
+    """Parse sample annotations from a laboratory spreadsheet or delimited table."""
     return _metadata_from_sequence_entries(_sequence_entries(path))
 
 
-def _sequence_entries(path: Path) -> list[dict[str, Any]]:
+def sequence_table_suffix(path: Path) -> str:
     suffix = path.suffix.lower()
-    if suffix == ".docx":
-        return _parse_docx_sequence_table(path)
-    if suffix in {".xlsx", ".xls"}:
+    if suffix not in {".xlsx", ".xls", ".csv", ".tsv", ".txt"}:
+        raise SampleMetadataError(f"{path.name}: 不支援的序列表檔案格式 ({suffix})。")
+    return suffix
+
+
+def _sequence_entries(path: Path) -> list[dict[str, Any]]:
+    if sequence_table_suffix(path) in {".xlsx", ".xls"}:
         return _parse_xlsx_sequence_table(path)
-    if suffix in {".csv", ".tsv", ".txt"}:
-        return _parse_generic_tabular_sequence(path)
-    raise SampleMetadataError(f"{path.name}: 不支援的序列表檔案格式 ({suffix})")
+    return _parse_generic_tabular_sequence(path)
 
 
 def _metadata_from_sequence_entries(
@@ -776,7 +743,7 @@ def _sequence_conflicts(
 
 def load_sample_metadata(path: Path) -> tuple[SampleMetadata, ...]:
     suffix = path.suffix.lower()
-    if suffix in {".docx", ".xlsx", ".xls"}:
+    if suffix in {".xlsx", ".xls"}:
         return parse_sequence_file(path)
     if is_sample_metadata_source(path):
         return _parse_sample_metadata_file(path)
@@ -809,7 +776,7 @@ def recorded_sample_metadata(
 
 def is_sample_metadata_source(path: Path) -> bool:
     suffix = path.suffix.lower()
-    if suffix in {".docx", ".xlsx", ".xls"}:
+    if suffix in {".xlsx", ".xls"}:
         return path.is_file()
     if suffix not in {".csv", ".tsv", ".txt"} or not path.is_file():
         return False
