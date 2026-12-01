@@ -17,7 +17,9 @@ arguments, and the code and its tests own layout, views and interactions.
 - **Review does not change results.** Opening, filtering, loading curves,
   changing plot ranges or exporting never chooses peaks, integrates, changes
   counted detection or writes workbook or Matrix values; Inspector switches no
-  candidate and builds no RT reselection table.
+  candidate and builds no RT reselection table. Curve legends use the sample
+  groups or roles recorded for the run. Only samples with neither can take a
+  display group from the RAW folder's current annotations.
 - **Downloads are what the run published.** Review never rebuilds the
   Targeted XLSX or Untargeted Matrix from Inspector data. An opened workbook
   or Matrix (including a curated Matrix) is bound by its SHA-256. A new read

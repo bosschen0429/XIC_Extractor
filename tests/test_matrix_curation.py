@@ -479,8 +479,10 @@ def test_workbench_sample_data_never_uses_imported_reader_paths(tmp_path, monkey
 
 
 def test_run_samples_requires_an_explicit_reader_directory(tmp_path, monkeypatch):
-    from xic_extractor.matrix_curation.export import read_run_samples
-    from xic_extractor.matrix_curation.source import locate_curation_source
+    from xic_extractor.matrix_curation.source import (
+        locate_curation_source,
+        read_run_samples,
+    )
     from xic_workbench.samples import from_payload
 
     raw_dir = tmp_path / "raw"
@@ -510,8 +512,10 @@ def test_run_samples_requires_an_explicit_reader_directory(tmp_path, monkeypatch
 
 
 def test_read_run_samples_uses_the_saved_snapshot_without_raw(tmp_path):
-    from xic_extractor.matrix_curation.export import read_run_samples
-    from xic_extractor.matrix_curation.source import locate_curation_source
+    from xic_extractor.matrix_curation.source import (
+        locate_curation_source,
+        read_run_samples,
+    )
 
     folder = alignment_output(tmp_path / "alignment")
     saved = sample_rows()
@@ -576,12 +580,12 @@ def test_workbench_exports_the_same_tables_as_the_cli(tmp_path):
 
 @pytest.mark.parametrize("protected", [False, True])
 def test_preview_matches_export_without_writing_or_changing_inputs(tmp_path, protected):
-    from xic_extractor.matrix_curation.export import (
-        prepare_matrix_curation,
+    from xic_extractor.matrix_curation.export import prepare_matrix_curation
+    from xic_extractor.matrix_curation.mass_rt_windows import MzRtWindow
+    from xic_extractor.matrix_curation.source import (
+        locate_curation_source,
         read_sample_metadata_file,
     )
-    from xic_extractor.matrix_curation.mass_rt_windows import MzRtWindow
-    from xic_extractor.matrix_curation.source import locate_curation_source
 
     folder, samples = _inputs(tmp_path)
     before = {str(p): p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}

@@ -1044,3 +1044,70 @@ def test_a_targeted_result_opens_on_its_raw_folder_and_its_sample_info_groups(
         "S1": "Tumor",
         "S2": "Normal",
     }
+
+
+def test_reopening_targeted_review_keeps_recorded_groups_after_folder_edits(tmp_path):
+    from dataclasses import asdict
+
+    from xic_extractor.sample_metadata import SampleMetadata
+    from xic_workbench.samples import save_batch_samples
+
+    path = _written_workbook(
+        tmp_path,
+        [("S1", "Tumor", "Analyte", True), ("S2", "", "Analyte", False)],
+    )
+    book = load_workbook(path)
+    context = book.create_sheet("Sample Context")
+    context.append(
+        ["schema_version", "sample_name", "raw_stem", "group", "sample_role"]
+    )
+    context.append(["sample_metadata", "S1", "S1", "Tumor", "sample"])
+    context.append(["sample_metadata", "display QC", "S2", None, "qc"])
+    book.save(path)
+    book.close()
+    original = path.read_bytes()
+    config = tmp_path / "config"
+    raw = tmp_path / "raw"
+
+    expected = {
+        "S1": ("Tumor", "var(--curve-1)"),
+        "S2": ("QC", "var(--group-qc)"),
+    }
+
+    def groups(rows):
+        return {s["id"]: (s["group"], s["group_color"]) for s in rows}
+
+    with workbench_client(review_workspace(config_dir=config)) as request:
+        status, opened, _ = request("/api/open", {"source": str(path)})
+        assert status == 200, opened
+        save_batch_samples(
+            config,
+            raw,
+            [
+                asdict(SampleMetadata("S1", "S1", sample_role="sample", group="Case")),
+                asdict(SampleMetadata("S2", "S2", sample_role="sample")),
+            ],
+        )
+        status, queried, _ = request(
+            "/api/query", {"result_id": opened["result_id"], "target_id": "Analyte"}
+        )
+        assert status == 200, queried
+        status, reopened, _ = request(
+            "/api/open",
+            {"source": str(path), "previous_result_id": opened["result_id"]},
+        )
+        assert status == 200, reopened
+        assert groups(reopened["all_samples"]) == expected
+        assert (
+            groups(opened["all_samples"]) == groups(queried["all_samples"]) == expected
+        )
+        assert groups(reopened["samples"]) == groups(queried["samples"]) == expected
+        status, detail, _ = request(
+            "/api/detail",
+            {"page_id": reopened["page_id"], "item_id": reopened["items"][0]["id"]},
+        )
+        assert status == 200, detail
+        status, view, _ = request(f"/api/views/{detail['view_id']}")
+        assert status == 200, view
+        assert groups(view["samples"]) == expected
+    assert path.read_bytes() == original

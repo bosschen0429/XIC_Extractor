@@ -118,9 +118,10 @@ presentation. [Sample metadata](../../xic_workbench/assets/analysis_sample_metad
 owns sample rows, read recency, cross-flow sharing and ordered folder-scoped
 edits. Consumers read immutable page snapshots and submit
 only the changed fields by RAW stem, which the server applies to the folder's
-latest confirmed annotations. Consumers do not coordinate revisions or mutate
-retained job results. Within one Workbench page, metadata writes and Analysis
-jobs exclude one another so sequence-import jobs cannot overlap those writes.
+latest confirmed annotations. Reopening a page reads the folder, not the
+last listing job. RAW header facts are cached by file identity, not with edits.
+Within one Workbench page, metadata writes and Analysis jobs exclude one
+another so sequence-import jobs cannot overlap those writes.
 Ending Analysis observation does not cancel the server job; execution and
 publication authority remain with their Python owners.
 

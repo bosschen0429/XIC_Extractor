@@ -196,16 +196,18 @@ try {
   checklist("untargeted");
   await act(reloadIstd);
   stopAnalysis = observeAnalysis();
-  const headerReads = new Set();
+  const listedInputs = new Set();
   for (const [page, spec] of Object.entries(samplePages)) {
-    if (!$(spec.rawDir).value.trim() || sampleMetadata.forPage(page).rows.length)
-      continue;
-    const inputs = [spec.rawDir, spec.sequence, spec.dll].map((id) => $(id).value);
-    const shared = headerReads.has(inputs.join("|"));
-    headerReads.add(inputs.join("|"));
+    if (!$(spec.rawDir).value.trim()) continue;
+    const key = [spec.rawDir, spec.sequence, spec.dll]
+      .map((id) => $(id).value)
+      .join("|");
+    if (listedInputs.has(key)) continue;
+    listedInputs.add(key);
+    const hasReader = Boolean($(spec.dll).value);
     act(async () => {
-      await sampleMetadata.preview(page, undefined, true);
-      if (!shared) await sampleMetadata.readHeaders(page).catch(() => false);
+      await sampleMetadata.preview(page, undefined, hasReader);
+      if (hasReader) await sampleMetadata.readHeaders(page).catch(() => false);
     });
   }
   unboot();

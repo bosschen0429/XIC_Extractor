@@ -18,7 +18,8 @@ from xic_extractor.output.targeted_overview import (
     rows_needing_look,
     summarize_targeted_results,
 )
-from xic_extractor.sample_metadata import recorded_sample_roles
+from xic_extractor.sample_groups import resolve_sample_group
+from xic_extractor.sample_metadata import recorded_sample_metadata
 from xic_inspector.selection.canonical import CanonicalItem, build_canonical_ref
 from xic_inspector.selection.sampler import sample_cross_sample_sha256
 
@@ -189,18 +190,28 @@ class TargetedWorkbookSource:
         istd_targets = frozenset(
             row["Label"] for row in self.targets if _role(row) == "istd"
         )
+        sample_groups: dict[str, str] = {}
+        for row in self.records:
+            name = row["SampleName"]
+            group = " ".join(str(row.get("Group") or "").split())
+            if not sample_groups.setdefault(name, group):
+                sample_groups[name] = group
+        context = recorded_sample_metadata(sample_context, list(sample_groups))
+        for name, sample in context.items():
+            if not sample_groups[name] and (
+                sample.group or sample.sample_role is not None
+            ):
+                sample_groups[name] = resolve_sample_group(sample)
         overview = summarize_targeted_results(
             self.records,
             rows_needing_look(self.records, istd_targets),
             istd_targets=istd_targets,
-            roles=recorded_sample_roles(
-                sample_context,
-                list(dict.fromkeys(row["SampleName"] for row in self.records)),
-            ),
+            roles={
+                name: sample.sample_role
+                for name, sample in context.items()
+                if sample.sample_role is not None
+            },
         )
-        sample_groups: dict[str, str] = {}
-        for row in self.records:
-            sample_groups.setdefault(row["SampleName"], str(row.get("Group") or ""))
         self._focus = {target.label: target for target in overview.targets}
         self._records_by_key = {
             (row["SampleName"], row["Target"]): row for row in self.records
@@ -218,7 +229,7 @@ class TargetedWorkbookSource:
                 {
                     "sample_key": name,
                     "sample_stem": name,
-                    "group": str(group or ""),
+                    "group": group,
                 }
                 for name, group in sample_groups.items()
             ],

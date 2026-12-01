@@ -70,8 +70,8 @@ def read_batch_samples(
     unspecified roles; without them, roles come from the file names. Listing
     decides no analysis membership, so an unreadable RAW is listed, not fatal.
     Once a folder has confirmed annotations they are its sample-metadata
-    source. Importing a sequence list re-reads that list, keeps confirmed
-    groups and exclusions it does not supply, and confirms the merged rows.
+    source. Importing a sequence list keeps confirmed annotations for RAW it
+    does not match, updates matched annotations, and confirms the merged rows.
     """
     saved = sample_annotations_path(config_dir, raw_dir)
     confirmed = saved.is_file()
@@ -80,16 +80,11 @@ def read_batch_samples(
         raw_dir,
         dll_dir=dll_dir,
         sequence_source=sequence_source if importing else saved if confirmed else None,
+        confirmed_source=saved if importing and confirmed else None,
         read_headers=read_headers,
         progress=progress,
         should_cancel=should_cancel,
     )
-    if importing and confirmed:
-        kept = {row.raw_stem.casefold(): row for row in load_sample_metadata(saved)}
-        result["samples"] = [
-            _keep_confirmed(row, kept.get(row["raw_stem"].casefold()))
-            for row in result["samples"]
-        ]
     if importing and import_sequence:
         if should_cancel is not None and should_cancel():
             raise InterruptedError("樣本資訊匯入已停止；原有分組與排除不變。")
@@ -222,17 +217,31 @@ def sample_overview(rows: Sequence[SampleMetadata]) -> dict[str, Any]:
 
 
 def _keep_confirmed(
-    row: dict[str, Any], confirmed: SampleMetadata | None
-) -> dict[str, Any]:
+    row: SampleMetadata,
+    confirmed: SampleMetadata | None,
+    imported: SampleMetadata | None,
+) -> SampleMetadata:
     if confirmed is None:
         return row
-    kept = dict(row)
-    if not sample_group_key(row["group"]):
-        kept["group"] = confirmed.group
-    if not row["excluded"] and confirmed.excluded:
-        kept["excluded"] = True
-        kept["exclusion_reason"] = confirmed.exclusion_reason
-    return kept
+    if imported is None:
+        return replace(
+            confirmed,
+            raw_stem=row.raw_stem,
+            sample_name=row.sample_name,
+            injection_order=row.injection_order,
+            sample_role=confirmed.sample_role or row.sample_role,
+            batch_id=confirmed.batch_id or row.batch_id,
+        )
+    keep_exclusion = not row.excluded and confirmed.excluded
+    return replace(
+        row,
+        sample_role=imported.sample_role or confirmed.sample_role or row.sample_role,
+        group=row.group if sample_group_key(row.group) else confirmed.group,
+        excluded=row.excluded or confirmed.excluded,
+        exclusion_reason=confirmed.exclusion_reason
+        if keep_exclusion
+        else row.exclusion_reason,
+    )
 
 
 def load_samples(
@@ -240,6 +249,7 @@ def load_samples(
     *,
     dll_dir: Path | None = None,
     sequence_source: Path | None = None,
+    confirmed_source: Path | None = None,
     read_headers: bool = True,
     analysis: AnalysisKind | None = None,
     include_context: bool = True,
@@ -249,10 +259,12 @@ def load_samples(
     """Preview annotations without RAW I/O, or resolve acquired sample facts.
 
     ``analysis`` applies that flow's membership rules; ``None`` only lists.
+    During a reimport, the new sequence and confirmed source are merged here.
     """
 
     if should_cancel is not None and should_cancel():
         raise InterruptedError("樣本資訊讀取已停止。")
+    resolved = None
     if read_headers:
         if dll_dir is None:
             raise ValueError("讀取 RAW 樣本需要 RawFileReader DLL 資料夾。")
@@ -266,7 +278,7 @@ def load_samples(
             should_cancel=should_cancel,
         )
         rows = resolved.sample_metadata
-        summary = analysis_set_summary(resolved)
+        report = resolved.sequence
     else:
         if progress is not None:
             progress(0, 0, "列出 RAW 檔名（不開啟 RAW）")
@@ -307,9 +319,24 @@ def load_samples(
             )
             for row in preview_rows
         )
-        summary = _sample_summary(rows, report, chronology_pending=True)
     if should_cancel is not None and should_cancel():
         raise InterruptedError("樣本資訊讀取已停止。")
+    if confirmed_source is not None and report is not None:
+        kept = {
+            row.raw_stem.casefold(): row
+            for row in load_sample_metadata(confirmed_source)
+        }
+        matched_stems = set(report.matched_raw_stems)
+        imported = {
+            row.raw_stem: row for row in report.rows if row.raw_stem in matched_stems
+        }
+        rows = tuple(
+            _keep_confirmed(
+                row, kept.get(row.raw_stem.casefold()), imported.get(row.raw_stem)
+            )
+            for row in rows
+        )
+    summary = _sample_summary(rows, report, analysis_set=resolved)
     if sequence_source:
         summary["sequence_source"] = str(Path(sequence_source))
     return {"samples": [asdict(row) for row in rows], "summary": summary}
@@ -320,9 +347,7 @@ def analysis_set_summary(analysis_set: AnalysisSet) -> dict[str, Any]:
     return _sample_summary(
         analysis_set.sample_metadata,
         analysis_set.sequence,
-        unreadable=tuple(path.name for path in analysis_set.unreadable),
-        unopened=tuple(path.name for path in analysis_set.unopened_context),
-        chronology_pending=False,
+        analysis_set=analysis_set,
     )
 
 
@@ -330,9 +355,7 @@ def _sample_summary(
     rows: Sequence[SampleMetadata],
     report: SequenceMatchReport | None,
     *,
-    chronology_pending: bool,
-    unreadable: tuple[str, ...] = (),
-    unopened: tuple[str, ...] = (),
+    analysis_set: AnalysisSet | None,
 ) -> dict[str, Any]:
     stems = [row.raw_stem for row in rows]
     summary: dict[str, Any] = {
@@ -349,15 +372,18 @@ def _sample_summary(
         if report
         else [],
     }
-    summary["unreadable_raw"] = list(unreadable)
-    summary["unopened_context"] = list(unopened)
-    summary["chronology_pending"] = chronology_pending
+    summary["unreadable_raw"] = (
+        [path.name for path in analysis_set.unreadable]
+        if analysis_set is not None
+        else []
+    )
+    summary["unopened_context"] = (
+        [path.name for path in analysis_set.unopened_context]
+        if analysis_set is not None
+        else []
+    )
+    summary["chronology_pending"] = analysis_set is None
 
-    summary["role_counts"] = {
-        role: sum(row.sample_role == role for row in rows)
-        for role in SAMPLE_ROLES
-        if any(row.sample_role == role for row in rows)
-    }
     return summary
 
 

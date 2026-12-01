@@ -28,23 +28,24 @@ function result(role = 'sample', page = 'targeted') {
     summary: {confirmed: true, annotation_source: 'confirmed'},
   };
 }
-const initial = samples => ({job: null, results: {samples}});
-const job = (id = 'read', page = 'targeted') => ({
-  job_id: id, kind: 'samples', page, status: 'succeeded',
+const job = (reply = result(), id = 'read') => ({
+  job_id: id, kind: 'samples', page: reply.page, status: 'succeeded', result: reply,
 });
+async function list(metadata, reply = result()) {
+  const completed = job(reply);
+  metadata.prepareJob({page: reply.page, ...reply.input_paths})(completed);
+  return metadata.completeJob(completed);
+}
 """
     run_asset_case("analysis_sample_metadata.js", "createSampleMetadata", harness, case)
 
 
-def test_retained_samples_restore_independently_of_the_latest_job_kind():
+def test_completed_listing_is_adopted_without_sharing_mutable_job_rows():
     _run_metadata_case(
         """
 const metadata = createSampleMetadata({request: async () => {}, inputs});
 const retained = result();
-assert.equal(metadata.restore({
-  job: {kind: 'untargeted', status: 'succeeded', job_id: 'latest'},
-  results: {samples: retained},
-}), true);
+assert.equal(await list(metadata, retained), true);
 retained.samples[0].sample_role = 'blank';
 retained.overview.excluded.push({raw_stem: 'A', reason: ''});
 for (const page of ['targeted', 'untargeted']) {
@@ -73,7 +74,7 @@ accept(job());
 validation.resolve(true);
 assert.equal(await preview, false);
 assert.equal(requests, 0);
-assert.equal(metadata.completeJob(job(), result('blank')), true);
+assert.equal(await metadata.completeJob(job(result('blank'))), true);
 assert.equal(metadata.forPage('targeted').rows[0].sample_role, 'blank');
 """
     )
@@ -110,7 +111,7 @@ const metadata = createSampleMetadata({
     return saveResponse.promise;
   }, inputs,
 });
-metadata.restore(initial(result()));
+await list(metadata);
 const old = result('sample', 'untargeted');
 const preview = metadata.preview('untargeted');
 await flush();
@@ -148,12 +149,12 @@ await flush();
 const accepted = metadata.prepareJob({
   page: 'untargeted', ...inputs('untargeted'),
 });
-accepted(job('manual', 'untargeted'));
+const completed = job(result('blank', 'untargeted'), 'manual');
+accepted(completed);
 response.resolve(result());
 assert.equal(await preview, true);
 assert.deepEqual(metadata.forPage('untargeted').rows, []);
-assert.equal(metadata.completeJob(job('manual', 'untargeted'),
-  result('blank', 'untargeted')), true);
+assert.equal(await metadata.completeJob(completed), true);
 assert.equal(metadata.forPage('targeted').rows[0].sample_role, 'blank');
 assert.equal(metadata.forPage('untargeted').rows[0].sample_role, 'blank');
 """
@@ -171,7 +172,7 @@ const metadata = createSampleMetadata({
     return writes.length === 1 ? firstResponse.promise : secondResponse.promise;
   }, inputs,
 });
-metadata.restore(initial(result()));
+await list(metadata);
 const first = metadata.edit('targeted', ['A'], {sample_role: 'qc'});
 const failure = assert.rejects(first, /disk full/);
 const second = metadata.edit('untargeted', ['A'], {sample_role: 'blank'});
@@ -196,15 +197,13 @@ for (const page of ['targeted', 'untargeted']) {
     )
 
 
-def test_a_restored_running_read_cannot_apply_results_for_different_inputs():
+def test_a_resumed_listing_from_another_folder_does_not_refresh_this_folder():
     _run_metadata_case(
         """
 const old = result();
 locations.targeted.raw_dir = '/new-batch';
-const metadata = createSampleMetadata({request: async () => {}, inputs});
-const running = {...job(), status: 'running'};
-metadata.restore({job: running, results: {}});
-assert.equal(metadata.completeJob(job(), old), false);
+const metadata = createSampleMetadata({request: assert.fail, inputs});
+assert.equal(await metadata.completeJob(job(old), true), false);
 assert.deepEqual(metadata.forPage('targeted').rows, []);
 """
     )
@@ -220,7 +219,7 @@ const metadata = createSampleMetadata({
   inputs, jobBusy: () => busy,
   request: async () => { requests++; return confirmed; },
 });
-metadata.restore(initial(result()));
+await list(metadata);
 assert.equal(metadata.canEdit, false);
 await assert.rejects(metadata.edit('targeted', ['A'], {excluded: true}),
   /目前工作/);

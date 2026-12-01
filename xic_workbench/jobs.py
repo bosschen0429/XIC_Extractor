@@ -136,26 +136,6 @@ class AnalysisJobs:
             self._executor.submit(self._execute, kind, run)
             return self.state()
 
-    def remember_samples(
-        self, raw_dir: str, rows: list[dict[str, Any]], overview: dict[str, Any]
-    ) -> None:
-        """Keep the restorable sample result in step with confirmed edits."""
-        with self._lock:
-            cached = self._results.get("samples")
-            if cached and cached.get("input_paths", {}).get("raw_dir") == raw_dir:
-                by_stem = {row["raw_stem"].casefold(): row for row in rows}
-                cached["samples"] = [
-                    {
-                        **by_stem.get(row["raw_stem"].casefold(), row),
-                        "raw_stem": row["raw_stem"],
-                        "sample_name": row["sample_name"],
-                        "injection_order": row["injection_order"],
-                    }
-                    for row in cached["samples"]
-                ]
-                cached["overview"] = copy.deepcopy(overview)
-                cached["summary"].update(annotation_source="confirmed", confirmed=True)
-
     def cancel(self, job_id: str) -> dict[str, Any]:
         with self._lock:
             if self._current is None or self._current["job_id"] != job_id:
@@ -180,7 +160,8 @@ class AnalysisJobs:
                 self._current.update(
                     status="succeeded", result=result, finished_at=time.time()
                 )
-                self._results[kind] = copy.deepcopy(result)
+                if kind != "samples":
+                    self._results[kind] = copy.deepcopy(result)
         except InterruptedError as exc:
             with self._lock:
                 assert self._current is not None

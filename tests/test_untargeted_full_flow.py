@@ -36,6 +36,10 @@ from xic_workbench.untargeted import parse_request
 def test_complete_cid_nl_matches_workbench_intake_with_sample_values(
     tmp_path, monkeypatch
 ):
+    from xic_extractor.matrix_curation.export import prepare_matrix_curation
+    from xic_extractor.matrix_curation.source import locate_curation_source
+    from xic_workbench.samples import save_batch_samples
+
     _raws, opened = install_full_flow_raws(monkeypatch, tmp_path)
     preset = load_preset("dna_dr")
     samples = (
@@ -101,6 +105,45 @@ def test_complete_cid_nl_matches_workbench_intake_with_sample_values(
         == Path(direct["matrix_tsv"]).read_bytes()
     )
     assert workbench["modules"] == direct["modules"]
+
+    config = tmp_path / "config"
+    edited = (
+        replace(samples[0], sample_role="sample", group="edited"),
+        replace(samples[1], sample_role="qc", group="edited"),
+    )
+    save_batch_samples(config, tmp_path, [asdict(sample) for sample in edited])
+    curated_path = tmp_path / "curated"
+    prepare_matrix_curation(
+        source=locate_curation_source(intake.output_dir),
+        sample_metadata=edited,
+        sample_source="curation overrides",
+        steps={"finite_fraction": {"min_finite_fraction": 0.5}},
+    ).write_to(curated_path)
+    assert load_sample_metadata(curated_path / "sample_metadata.tsv") == edited
+
+    recorded_groups = {"first": "control", "second": "case"}
+    with workbench_client(create_workspace(config_dir=config)) as review:
+        status, page, _ = review("/api/open", {"source": str(intake.output_dir)})
+        assert status == 200, page
+        assert {
+            s["label"]: s.get("group") for s in page["all_samples"]
+        } == recorded_groups
+        status, curated, _ = review("/api/open", {"source": str(curated_path)})
+        assert status == 200, curated
+        assert curated["curation"]["path"] == str(curated_path)
+        assert {
+            s["label"]: s.get("group") for s in curated["all_samples"]
+        } == recorded_groups
+        (intake.output_dir / "sample_metadata.tsv").write_text(
+            "File Name\tSample Type\tGroup\nfirst\tSample\tunbound\n",
+            encoding="utf-8",
+        )
+        status, legacy, _ = review("/api/open", {"source": str(intake.output_dir)})
+        assert status == 200, legacy
+        assert {s["label"]: s.get("group") for s in legacy["all_samples"]} == {
+            "first": "edited",
+            "second": "edited",
+        }
     assert all(handle.disposed for handles in opened.values() for handle in handles)
 
 

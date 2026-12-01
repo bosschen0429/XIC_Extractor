@@ -192,24 +192,6 @@ export function resumeSampleListing(stopped) {
   if (pending && !stopped)
     act(() => listSamples(pending.page, pending.importSequence));
 }
-const stemKey = (stem) => stem.toLowerCase();
-async function relistIfChanged(page) {
-  const set = sampleMetadata.forPage(page);
-  if (!set.rows.length) return listSamples(page);
-  const spec = samplePages[page];
-  const listed = await api("/api/samples/preview", {
-    raw_dir: $(spec.rawDir).value,
-    sequence_source: $(spec.sequence).value,
-  });
-  const known = new Set(set.rows.map((row) => stemKey(row.raw_stem)));
-  const found = new Set(listed.samples.map((row) => stemKey(row.raw_stem)));
-  if (
-    known.size !== found.size ||
-    [...found].some((stem) => !known.has(stem))
-  )
-    await listSamples(page);
-}
-
 const selection = createRowSelection({
   box: () => $("sample-table"),
   rowSelector: "tr[data-stem]",
@@ -362,13 +344,15 @@ export function bindSamples() {
   for (const [page, spec] of Object.entries(samplePages)) {
     $(sampleId(page, "samples-edit")).onclick = () =>
       act(async () => {
+        const listing = await sampleMetadata.refreshEditor(page);
+        if (state.view !== page || listing === "stale") return;
         editing = page;
         clearSelection();
         $("sample-filter").value = "";
         $("sample-group-status").textContent = "";
         renderSamples();
         $("sample-editor").showModal();
-        await relistIfChanged(page);
+        if (listing === "relist") await listSamples(page);
       });
     $(spec.sequence).addEventListener("input", () => {
       sampleMetadata.clear(page);
