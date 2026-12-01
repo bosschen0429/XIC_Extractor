@@ -188,8 +188,14 @@ def test_word_import_preview_finishes_or_stops_without_losing_confirmed_samples(
         release.set()
     if outcome in {"success", "reload"}:
         expect(page.locator("#analysis-job-title")).to_contain_text("已完成")
-        expect(page.locator("#t-role-summary")).to_have_text("Sample 1 · QC 1")
-        assert load_sample_metadata(saved_path)[0].group == "Confirmed"
+        expect(page.locator("#t-role-summary")).to_have_text("Sample 1 · Blank 1")
+        assert {
+            row.raw_stem: (row.sample_role, row.group, row.injection_order)
+            for row in load_sample_metadata(saved_path)
+        } == {
+            "NormalBC001_DNA": ("sample", "Confirmed", 1),
+            "QC_Pool_1": ("blank", "", 2),
+        }
     else:
         expect(page.locator("#analysis-job-title")).to_contain_text(
             "已停止" if outcome == "cancel" else "執行失敗"
