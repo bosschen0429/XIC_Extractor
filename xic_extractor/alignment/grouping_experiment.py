@@ -28,6 +28,7 @@ class GroupingWorkset:
     rt_calibration: BatchRtCalibration | None = None
     rt_drift: RtDriftModel | None = None
     rt_model_inputs: BatchRtModelInputs | None = None
+    link_candidates: tuple[tuple[str, float, float], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,6 +90,7 @@ def replay_grouping(
                 config=config or inputs.alignment_config,
                 rt_frame=frame,
                 known_identity_bindings=workset.known_identity_bindings,
+                link_candidates=workset.link_candidates,
             )
         )
     return tuple(groups)

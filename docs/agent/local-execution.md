@@ -129,8 +129,10 @@ first three flags below.
 The Backfill, pairing and Matrix inputs are the compressed pickle of the formal
 objects that stage consumes, so replay sees exactly what the full run handed it.
 The grouping input is JSON with selected peak subtraces, not the original
-acquisition traces or method assessments. Replay covers band linking, not
-envelope consolidation or shape/contrast checks. A pickle runs code when
+acquisition traces or method assessments. It also holds the weaker peaks that
+final grouping reads as links between bands. Replay covers band linking, not
+envelope consolidation or shape/contrast checks, so a join those checks undo
+in the formal run stays joined in a replay. A pickle runs code when
 loaded: replay captures you made yourself. A capture is rejected with a request
 to capture it again when a class it holds has since gained, lost or reordered
 fields, or when it is in an earlier format. Capture again as well after an

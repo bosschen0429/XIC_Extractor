@@ -53,8 +53,13 @@ from xic_extractor.peak_detection.observations import (
     PeakObservation,
     mint_physical_peak_observations,
 )
+from xic_extractor.peak_detection.physical_peak_evaluation import (
+    answer_physical_peak_question,
+)
 from xic_extractor.peak_detection.physical_peak_models import (
+    PHYSICAL_PEAK_BACKFILL_POLICY,
     PhysicalPeakEvaluation,
+    PhysicalPeakQuestion,
 )
 from xic_extractor.peak_detection.physical_peak_population import (
     PhysicalPeakPopulation,
@@ -144,6 +149,13 @@ class CidNlSampleRegion:
     evidence: tuple[CidNlEvidenceObservation, ...]
     individual_relations: tuple[DdaCidNlPeakSupport, ...]
     ambiguous_relations: tuple[DdaCidNlCandidateSetRelation, ...]
+    link_candidates: tuple[tuple[float, float], ...] = ()
+    """(ion m/z, apex RT) of near-event peaks only the Backfill standard accepts.
+
+    They are not observations: they cannot be members, carry support or hold an
+    area. Grouping reads them as evidence that one line continues between
+    injections whose peaks the Discovery standard did accept.
+    """
 
 
 def sparse_region_sample_count(eligible_sample_count: int) -> int:
@@ -397,6 +409,7 @@ def _measure_region(
     """
     coverage = []
     measured: list[RegionSegment] = []
+    link_candidates: list[tuple[float, float]] = []
     distinct: list[tuple[AcquiredTrace, PhysicalPeakPopulation]] = []
     for request, trace, error in acquired:
         if trace is None:
@@ -429,6 +442,20 @@ def _measure_region(
             evaluation = population.measure_segment(segment)
             if evaluation.state == "available":
                 measured.append(RegionSegment(trace, evaluation))
+            elif region.near_event(segment.apex_rt_min) and (
+                answer_physical_peak_question(
+                    population.prepared,
+                    population.universe,
+                    PhysicalPeakQuestion(
+                        population.universe,
+                        evaluation.question.query_rt_min,
+                        (segment,),
+                        PHYSICAL_PEAK_BACKFILL_POLICY,
+                    ),
+                ).state
+                == "available"
+            ):
+                link_candidates.append((request.mz, segment.apex_rt_min))
 
     traces: dict[XICRequest, Trace] = {}
     peaks: dict[str, PeakObservation] = {}
@@ -490,6 +517,7 @@ def _measure_region(
         evidence,
         individual,
         ambiguous,
+        tuple(sorted(link_candidates)),
     )
 
 

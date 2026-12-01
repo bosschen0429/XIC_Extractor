@@ -165,6 +165,7 @@ def write_grouping_inputs(
                 "key": workset.key,
                 "owners": [_owner_payload(owner) for owner in workset.owners],
                 "known_identity_bindings": workset.known_identity_bindings,
+                "link_candidates": workset.link_candidates,
                 "rt_model_index": model_indices[identity],
             }
         )
@@ -223,6 +224,10 @@ def _grouping_inputs(payload: Mapping[str, Any]) -> GroupingInputs:
                 owners=tuple(_read_owner(owner) for owner in value["owners"]),
                 known_identity_bindings=tuple(
                     tuple(binding) for binding in value["known_identity_bindings"]
+                ),
+                link_candidates=tuple(
+                    (str(stem), float(mz), float(rt))
+                    for stem, mz, rt in value["link_candidates"]
                 ),
                 rt_calibration=calibration,
                 rt_drift=drift,

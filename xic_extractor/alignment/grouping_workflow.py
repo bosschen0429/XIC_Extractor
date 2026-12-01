@@ -188,7 +188,12 @@ def regroup_cid_nl_cross_sample_groups(
 ) -> tuple[InitialGroupingScope, CrossSampleGroupingResult]:
     """Reconsider every ordinary owner after the batch anchor warp is known."""
     owners = tuple(owner for group in grouping_scope.groups for owner in group.owners)
-    groups = finalize_cid_nl_bands(owners, config=alignment_config, rt_frame=rt_frame)
+    groups = finalize_cid_nl_bands(
+        owners,
+        config=alignment_config,
+        rt_frame=rt_frame,
+        link_candidates=grouping_scope.link_candidates,
+    )
     population = tuple(sorted(groups, key=lambda group: group.group_hypothesis_id))
     scope = replace(grouping_scope, groups=groups)
     result = CrossSampleGroupingResult(
@@ -207,21 +212,84 @@ def finalize_cid_nl_bands(
     config: AlignmentConfig,
     rt_frame: RtFrame,
     known_identity_bindings: Sequence[tuple[str, str]] = (),
+    link_candidates: Sequence[tuple[str, float, float]] = (),
 ) -> tuple[CrossSamplePeakGroupHypothesis, ...]:
-    """Share the complete final membership decision with the replay reader."""
-    return reject_low_contrast_groups(
-        reject_inconsistent_groups(
-            merge_one_band_groups(
-                group_peak_bands(
-                    owners,
-                    config=config,
-                    rt_frame=rt_frame,
-                    known_identity_bindings=known_identity_bindings,
-                ),
+    """Share the complete final membership decision with the replay reader.
+
+    Bands joined across injections are then checked as one row. A joined row
+    that fails its shape or contrast check, while a band it was made of passes
+    on its own, was not one compound: every row that stands without any join and
+    lies inside the rejected one is given back as it stood, and what is left of
+    the rejected row stays rejected. A row no band of which passes stays
+    rejected whole. Rows of one ion are compared by sample and apex, since a
+    band consolidated into one envelope has new owners.
+    """
+
+    def grouped(join_segments: bool) -> tuple[CrossSamplePeakGroupHypothesis, ...]:
+        return merge_one_band_groups(
+            group_peak_bands(
+                owners,
                 config=config,
-            )
+                rt_frame=rt_frame,
+                known_identity_bindings=known_identity_bindings,
+                link_candidates=link_candidates,
+                join_segments=join_segments,
+            ),
+            config=config,
         )
-    )
+
+    def checked(
+        groups: Sequence[CrossSamplePeakGroupHypothesis],
+    ) -> tuple[CrossSamplePeakGroupHypothesis, ...]:
+        return reject_low_contrast_groups(reject_inconsistent_groups(groups))
+
+    def peaks(group: CrossSamplePeakGroupHypothesis) -> frozenset[tuple[str, float]]:
+        return frozenset(
+            (owner.sample_stem, owner.peak.rt_apex_min) for owner in group.owners
+        )
+
+    joined = checked(grouped(True))
+    if not any(group.disposition == "rejected" for group in joined):
+        return joined
+    apart = [(peaks(part), part) for part in grouped(False)]
+    result: list[CrossSamplePeakGroupHypothesis] = []
+    for group in joined:
+        row = peaks(group)
+        inside = (
+            [
+                part
+                for held, part in apart
+                if held <= row
+                and within_ppm(
+                    part.group_center_mz,
+                    group.group_center_mz,
+                    config.precursor_mz_tolerance_ppm,
+                )
+            ]
+            if group.disposition == "rejected"
+            else []
+        )
+        if len(inside) < 2 and (not inside or peaks(inside[0]) == row):
+            result.append(group)
+            continue
+        standing = checked(inside)
+        if not any(part.disposition == "established" for part in standing):
+            result.append(group)
+            continue
+        result.extend(standing)
+        held = frozenset().union(*(peaks(part) for part in standing))
+        rest = tuple(
+            owner
+            for owner in group.owners
+            if (owner.sample_stem, owner.peak.rt_apex_min) not in held
+        )
+        if rest:
+            result.append(
+                _hypothesis_from_owner_group(
+                    rest, disposition="rejected", evidence=group.evidence
+                )
+            )
+    return tuple(result)
 
 
 def admit_cid_nl_group_backfills(

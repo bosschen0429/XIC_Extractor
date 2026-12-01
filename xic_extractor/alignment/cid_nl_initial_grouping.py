@@ -170,6 +170,7 @@ def prepare_cid_nl_grouping(
     alignment_config: AlignmentConfig,
     rt_frame: SampleRtFrame,
     known_istd_reference: KnownIstdReference | None = None,
+    link_candidates: Mapping[str, Sequence[tuple[str, float, float]]] | None = None,
 ) -> CidNlGrouping:
     """Decide candidate participation and initial membership from acquired science.
 
@@ -373,7 +374,20 @@ def prepare_cid_nl_grouping(
                 subjects=subject_workset,
                 scope=child_scope,
                 terminal_subjects=tuple(terminal_subjects),
-                grouping_scope=grouping_scope,
+                grouping_scope=replace(
+                    grouping_scope,
+                    link_candidates=tuple(
+                        sorted(
+                            {
+                                candidate
+                                for subject in subject_workset
+                                for candidate in (link_candidates or {}).get(
+                                    subject.method_subject_id, ()
+                                )
+                            }
+                        )
+                    ),
+                ),
                 grouping_result=grouping_result,
             )
         )

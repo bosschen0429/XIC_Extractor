@@ -396,3 +396,228 @@ def test_joined_segments_keep_the_whole_row_within_its_mass_span():
         assert sorted(len(row) for row in rows) == [3, 28]
         for row in rows:
             assert len(row) == len({stem for stem, _ in row})
+
+
+def _rows_with_candidates(owners, candidates, positions=50):
+    frame = SampleRtFrame(
+        injections=InjectionSequence({f"S{i}": i for i in range(positions)})
+    )
+    return {
+        frozenset((o.sample_stem, o.peak.rt_apex_min) for o in row.owners)
+        for row in group_peak_bands(
+            owners,
+            config=AlignmentConfig(),
+            rt_frame=frame,
+            link_candidates=candidates,
+        )
+    }
+
+
+def test_weaker_peaks_between_two_segments_show_one_line():
+    """The line climbs 0.3 min over twenty injections where it was too weak.
+
+    The two measured segments are too far apart in level to be one row on their
+    own. The weaker peaks between them trace the climb, so they are one row; the
+    weaker peaks are not members of it.
+    """
+    early = _segment("early", range(5), 20.0)
+    late = _segment("late", (25, 26, 27), 20.3)
+    between = tuple((f"S{i}", 500.0, 20.0 + 0.015 * (i - 5)) for i in range(5, 25))
+    assert _rows_with_candidates(early + late, ()) == {
+        _members(early),
+        _members(late),
+    }
+    assert _rows_with_candidates(early + late, between) == {_members(early, late)}
+
+
+def test_weaker_peaks_do_not_join_bands_that_share_an_injection():
+    first = _segment("first", range(0, 20), 20.0)
+    second = _segment("second", range(10, 30), 20.3)
+    between = tuple((f"S{i}", 500.0, 20.15) for i in range(30, 40))
+    assert _rows_with_candidates(first + second, between) == {
+        _members(first),
+        _members(second),
+    }
+
+
+def test_weaker_peaks_leave_a_single_detection_where_it_is():
+    """One direct peak follows whichever line passes nearest, so it joins nothing."""
+    early = _segment("early", range(5), 20.0)
+    single = _segment("single", (25,), 20.3)
+    between = tuple((f"S{i}", 500.0, 20.0 + 0.015 * (i - 5)) for i in range(5, 25))
+    assert _rows_with_candidates(early + single, between) == {
+        _members(early),
+        _members(single),
+    }
+
+
+def test_two_lines_that_move_together_stay_two_rows():
+    """Every injection holds two peaks 0.35 min apart, both drifting 0.21 min.
+
+    The early segment sits on the lower line and the late one on the upper; the
+    weaker peaks of the other line in their injections show two compounds.
+    """
+    early = _segment("early", range(5), 20.0)
+    late = _segment("late", (25, 26, 27), 20.14)
+    both = tuple(
+        (f"S{i}", 500.0, level - 0.21 * i / 27)
+        for i in range(28)
+        for level in (20.0, 20.35)
+    )
+    assert _rows_with_candidates(early + late, both, positions=28) == {
+        _members(early),
+        _members(late),
+    }
+
+
+def test_two_lines_that_jump_together_stay_two_rows():
+    """Both lines step 0.21 min earlier between injections 13 and 14.
+
+    After the step the later line is nearer to where the earlier line was, so
+    nearest-peak linking steps across. The early segment has a second peak
+    0.35 min later in its injections and the late one a second peak 0.35 min
+    earlier: they are the two peaks of one pair, not one line. They stay
+    separate even when both segments keep the same distance to a reference.
+    """
+    early = _segment("early", range(5), 20.0)
+    late = _segment("late", (25, 26, 27), 20.14)
+    both = []
+    for i in range(28):
+        low, high = (20.0, 20.35) if i <= 13 else (19.79, 20.14)
+        if i > 4:
+            both.append((f"S{i}", 500.0, low))
+        if i < 25:
+            both.append((f"S{i}", 500.0, high))
+    assert _rows_with_candidates(early + late, tuple(both), positions=28) == {
+        _members(early),
+        _members(late),
+    }
+
+    reference = tuple(
+        cid_nl_owner(
+            f"S{i}",
+            "reference",
+            precursor_mz=500.0,
+            apex_rt=18.0 + 0.14 * min(max(i - 4, 0), 21) / 21,
+        )
+        for i in range(28)
+    )
+    population = early + late + reference
+    assert _rows_with_candidates(population, (), positions=28) == {
+        _members(early, late),
+        _members(reference),
+    }
+    for owners, candidates in (
+        (population, tuple(both)),
+        (population[::-1], tuple(reversed(both))),
+    ):
+        assert _rows_with_candidates(owners, candidates, positions=28) == {
+            _members(early),
+            _members(late),
+            _members(reference),
+        }
+
+
+def test_weak_link_counts_repeated_pairs_across_a_level_join():
+    """Each early block sees the other peak once; the same level sees it twice."""
+    first = _segment("lower", range(5), 20.0)
+    second = _segment("lower", range(16, 21), 20.0)
+    late = _segment("upper", range(41, 44), 20.14)
+    early_stems = {o.sample_stem for o in first + second}
+    weak = []
+    for i in range(44):
+        stem = f"S{i}"
+        low, high = (20.0, 20.35) if i < 30 else (19.79, 20.14)
+        if stem not in early_stems:
+            weak.append((stem, 500.0, low))
+        if i < 41 and (stem not in early_stems or i in (1, 17)):
+            weak.append((stem, 500.0, high))
+    assert _rows_with_candidates(first + second + late, weak, positions=44) == {
+        _members(first, second),
+        _members(late),
+    }
+
+
+def test_a_band_holding_two_peaks_of_the_other_line_still_joins_its_own():
+    """Two bands on the lower of two lines; the larger took the upper peak twice.
+
+    Most of its members are the earlier peak of the pair, as all of the smaller
+    band's are, so the two are one line.
+    """
+    large = tuple(
+        cid_nl_owner(
+            f"S{i}", "large", apex_rt=20.35 if i in (3, 7) else 20.0, precursor_mz=500.0
+        )
+        for i in range(10)
+    )
+    small = _segment("small", (30, 31, 32), 20.0)
+    other = [(f"S{i}", 500.0, 20.0 if i in (3, 7) else 20.35) for i in range(10)]
+    other += [(f"S{i}", 500.0, 20.35) for i in range(10, 33)]
+    lower = [(f"S{i}", 500.0, 20.0) for i in range(10, 30)]
+    assert _rows_with_candidates(large + small, tuple(other + lower), positions=33) == {
+        _members(large, small)
+    }
+
+
+def test_segments_keeping_one_distance_to_a_drifting_band_join():
+    """The main band climbs 0.04 min per injection and the calibration leaves it.
+
+    Both segments sit 1.05 min before it in every injection they share with it,
+    so they are one line although their own levels are 1.4 min apart. A segment
+    0.5 min before it is another line.
+    """
+    climb = {i: 30.0 + 0.04 * i for i in range(50)}
+    main = tuple(
+        cid_nl_owner(f"S{i}", "main", apex_rt=climb[i], precursor_mz=500.0)
+        for i in range(50)
+    )
+
+    def beside(name, positions, offset):
+        return tuple(
+            cid_nl_owner(f"S{i}", name, apex_rt=climb[i] + offset, precursor_mz=500.0)
+            for i in positions
+        )
+
+    early = beside("early", range(0, 12), -1.05)
+    late = beside("late", (40, 41, 42), -1.05)
+    other = beside("other", (20, 21, 22), -0.5)
+    assert _rows(main + early + late + other) == {
+        _members(main),
+        _members(early, late),
+        _members(other),
+    }
+
+
+def test_a_band_that_does_not_move_with_the_segments_is_no_reference():
+    """The same two segments, 1.4 min apart, beside a band that stays level."""
+    level = tuple(
+        cid_nl_owner(f"S{i}", "level", apex_rt=33.0, precursor_mz=500.0)
+        for i in range(50)
+    )
+    early = tuple(
+        cid_nl_owner(f"S{i}", "early", apex_rt=29.0 + 0.04 * i, precursor_mz=500.0)
+        for i in range(0, 12)
+    )
+    late = tuple(
+        cid_nl_owner(f"S{i}", "late", apex_rt=29.0 + 0.04 * i, precursor_mz=500.0)
+        for i in (40, 41, 42)
+    )
+    rows = _rows(level + early + late)
+    assert _members(early, late) not in rows
+    assert _members(level) in rows
+
+
+def test_a_segment_level_with_one_it_shares_injections_with_joins_nothing():
+    """Two bands 0.08 min apart in the same injections are two compounds.
+
+    A later segment at the first band's level could be either of them as far as
+    the level can tell, so the first band joins nothing.
+    """
+    first = _segment("first", range(0, 20, 2), 20.0)
+    second = _segment("second", range(0, 20, 2), 20.08)
+    late = _segment("late", (30, 31, 32), 19.96)
+    assert _rows(first + second + late) == {
+        _members(first),
+        _members(second),
+        _members(late),
+    }

@@ -711,3 +711,40 @@ def test_regroup_cannot_overwrite_previous_results(tmp_path):
         )
     assert error.value.code == 2
     assert before == {p: p.read_bytes() for p in output.iterdir()}
+
+
+def test_saved_replay_joins_what_the_weaker_peaks_joined(tmp_path):
+    """The weaker peaks between two segments reach the replay with the snapshot.
+
+    Five direct peaks at 20.0 min and three at 20.3 min, twenty injections later,
+    are two rows on their own and one row with the weaker peaks that trace the
+    climb between them.
+    """
+    order = {f"S{i}": i for i in range(1, 29)}
+    owners = tuple(
+        _owner(f"S{i}", "peak", apex_rt=rt, precursor_mz=500.0)
+        for positions, rt in ((range(1, 6), 20.0), (range(26, 29), 20.3))
+        for i in positions
+    )
+    between = tuple((f"S{i}", 500.0, 20.0 + 0.015 * (i - 5)) for i in range(6, 26))
+
+    def rows(candidates):
+        path = tmp_path / f"{len(candidates)}.json.gz"
+        write_grouping_inputs(
+            path,
+            GroupingInputs(
+                sample_stems=tuple(order),
+                injection_order=order,
+                alignment_config=AlignmentConfig(),
+                worksets=(
+                    GroupingWorkset("channel", owners, (), link_candidates=candidates),
+                ),
+                candidate_ids_by_owner={},
+            ),
+            provenance={},
+        )
+        inputs, _ = read_grouping_inputs(path)
+        return sorted(len(group.owners) for group in replay_grouping(inputs))
+
+    assert rows(()) == [3, 5]
+    assert rows(between) == [8]
