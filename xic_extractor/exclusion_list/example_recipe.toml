@@ -1,14 +1,15 @@
 # Exclusion-list recipe. Paths are relative to this file.
 # Run:  xic-exclusion-list recipe.toml
-# Each [[lists]] becomes <name>.csv next to this file, plus exclusion_report.txt.
+# All <name>.csv files and exclusion_report.txt are published together in the new
+# recipe_exclusion folder beside recipe.toml. Use --output-dir for a different new path.
 
 # Solvent blank acquired with a full-scan MS1 method whose scan range covers every list below.
 blank = "Blank_background.raw"
 
 # Inclusion lists the methods load: these ions must still trigger MS2.
 # CSV with an "m/z" column; optional "Compound" and "t start (min)" / "t stop (min)".
-# Leave both RT cells empty for a whole-run target. Use --output-dir if a target
-# pattern would also match an output CSV.
+# Leave both RT cells empty for a whole-run target. Keep target patterns from matching
+# output CSVs by narrowing the pattern or selecting a separate --output-dir.
 targets = ["targets/*.csv"]
 
 # Known compounds to exclude; they are listed first. CSV, or an Excel sheet.
