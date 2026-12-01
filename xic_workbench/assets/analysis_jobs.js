@@ -201,6 +201,7 @@ function completeJob(snapshot, job) {
         result.evidence?.report_path;
       if (
         source &&
+        !result.overview_warning &&
         (job.kind === "untargeted" ||
           result.artifacts?.some((item) => item.path === source))
       )

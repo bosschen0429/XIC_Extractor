@@ -410,6 +410,28 @@ def test_saved_matrix_overview_is_presented_without_analysis(tmp_path):
     assert summary["overview"]["unresolved_count"] == 1
 
 
+def test_invalid_saved_review_schema_leaves_overview_unavailable(tmp_path):
+    import sqlite3
+    from contextlib import closing
+
+    from xic_extractor.evidence_artifacts import EvidenceLocator
+
+    evidence = tmp_path / "alignment_explanation.sqlite"
+    with closing(sqlite3.connect(evidence)) as db:
+        db.execute("CREATE TABLE obsolete (value REAL)")
+    matrix = tmp_path / "alignment_matrix.tsv"
+    matrix.write_text("Mz\tRT\tfirst\n500.0000\t7.8\t1\n", encoding="utf-8")
+    result = present_result(
+        {
+            "evidence": EvidenceLocator(evidence, matrix, "fixture"),
+            "matrix_tsv": str(matrix),
+        }
+    )
+    assert result["matrix_tsv"] == str(matrix)
+    assert "overview" not in result
+    assert "完成時未能載入檢閱摘要" in result["overview_warning"]
+
+
 def test_saved_custom_method_snapshot_preserves_full_effective_values(tmp_path):
     from xic_extractor.presets import apply_to_discovery
 

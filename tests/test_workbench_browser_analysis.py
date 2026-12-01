@@ -5,7 +5,9 @@ No RAW/DLL analysis is run.
 
 from __future__ import annotations
 
+import csv
 import json
+import re
 import threading
 from pathlib import Path
 
@@ -356,6 +358,65 @@ def test_untargeted_browser_executes_application_owners_and_downloads(
     expect(
         result.get_by_role("link", name="discovery.sqlite", exact=True)
     ).to_have_count(2 if preset == "pt_pattern_cid_nl_dr" else 1)
+
+
+def test_published_untargeted_matrix_can_be_downloaded_and_review_retried(
+    workbench, tmp_path, monkeypatch
+):
+    from tests.untargeted_full_flow_fixtures import install_full_flow_raws
+    from xic_inspector.sources import untargeted_overview
+
+    raw_dir = tmp_path / "summary-raw"
+    _, opened = install_full_flow_raws(monkeypatch, raw_dir)
+    page = workbench
+    _view(page, "untargeted")
+    _set_reader_path(page, str(raw_dir))
+    page.locator("#u-raw_dir").fill(str(raw_dir))
+    page.locator("#u-raw_dir").press("Tab")
+    expect(page.locator("#role-summary")).to_contain_text("2")
+    page.locator("#u-output_dir").fill(str(tmp_path / "summary-results"))
+    page.locator("#u-targets_csv").fill("")
+    commands = []
+
+    def track(request):
+        if request.url.endswith(("/api/analysis/start", "/api/open")):
+            if request.post_data_json.get("kind") != "samples":
+                commands.append(request.url.rsplit("/", 1)[-1])
+
+    def unavailable_overview(*_args):
+        raise OSError("synthetic summary read failure")
+
+    page.on("request", track)
+    with monkeypatch.context() as unavailable:
+        unavailable.setattr(
+            untargeted_overview, "review_overview", unavailable_overview
+        )
+        _start(page, "untargeted")
+        _wait_for_analysis_status(page, re.compile("已完成|執行失敗"))
+        expect(page.locator("#analysis-job-title")).to_have_text(
+            "Untargeted 分析 · 已完成"
+        )
+        card = page.locator("#untargeted-result")
+        expect(card.locator(".result-warning")).to_contain_text(
+            "完成時未能載入檢閱摘要"
+        )
+        expect(card.locator(".result-metrics")).to_have_count(0)
+        expect(page.locator("#targeted-overview")).to_be_hidden()
+        with page.expect_download() as download:
+            card.get_by_role("link", name="下載原始矩陣", exact=True).click()
+        with Path(download.value.path()).open(encoding="utf-8", newline="") as matrix:
+            (row,) = csv.DictReader(matrix, delimiter="\t")
+        first, second = float(row["first"]), float(row["second"])
+        assert first > 0 and second == pytest.approx(2 * first, rel=1e-5)
+
+    assert commands == ["start"]
+    reads = {path: len(handles) for path, handles in opened.items()}
+    card.get_by_role("button", name="重試檢閱", exact=True).click()
+    overview = page.locator("#targeted-overview")
+    expect(overview).to_be_visible()
+    expect(overview.get_by_role("heading")).to_contain_text("1 個 feature")
+    assert commands == ["start", "open"]
+    assert {path: len(handles) for path, handles in opened.items()} == reads
 
 
 def test_stopping_untargeted_backfill_cleans_run_scratch(

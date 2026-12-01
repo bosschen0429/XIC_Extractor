@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -58,14 +59,20 @@ def parse_request(values: dict[str, Any]) -> FullAnalysisRequest:
 
 
 def present_result(result: dict[str, Any]) -> dict[str, Any]:
-    """Add the read-only Inspector overview to a completed application result."""
+    """Add optional review counts without changing a completed publication."""
     evidence = result.get("evidence")
     if evidence is not None:
-        from xic_inspector.api import read_evidence_summary
-        from xic_inspector.sources.untargeted_overview import review_overview
-
         path = Path(evidence.report_path)
-        result["overview"] = review_overview(path, read_evidence_summary(path))
+        try:
+            from xic_inspector.api import read_evidence_summary
+            from xic_inspector.sources.untargeted_overview import review_overview
+
+            result["overview"] = review_overview(path, read_evidence_summary(path))
+        except Exception:
+            logging.getLogger(__name__).exception(
+                "Unable to read review overview: %s", path
+            )
+            result["overview_warning"] = "矩陣已發布；完成時未能載入檢閱摘要。"
     return result
 
 
