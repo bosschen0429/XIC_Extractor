@@ -1037,34 +1037,36 @@ REVIEW_NAME = "same_compound_review.tsv"
 
 
 def group_outcome_review(
-    result: StepResult,
-    feature_ids: Sequence[str],
+    members_by_representative: Mapping[int, Sequence[int]],
+    features: Sequence[FeatureIdentity],
     final_keep: Sequence[bool],
-) -> tuple[list[dict[str, object]], int]:
+) -> list[dict[str, object]]:
     """Report ion families whose representative a later feature filter removes.
 
+    An attributed member protected by ISTD still keeps its family present.
     Removed derivatives are not tested again or promoted as replacements.
     """
-    index_of = {feature: index for index, feature in enumerate(feature_ids)}
-    groups: dict[int, list[int]] = defaultdict(list)
-    for index, row in enumerate(result.rows):
-        root = row["same_compound_representative_feature_id"]
-        if root:
-            groups[index_of[str(root)]].append(index)
     review = []
-    empty = 0
-    for root in sorted(groups, key=lambda index: feature_ids[index]):
-        group = groups[root]
+    for root in sorted(
+        members_by_representative, key=lambda index: features[index].feature_id
+    ):
+        group = members_by_representative[root]
         if not final_keep[root] and not any(final_keep[index] for index in group):
-            empty += 1
             review.append(
                 review_row(
                     "group_removed_by_feature_filter",
-                    feature_ids[root],
-                    sorted(feature_ids[index] for index in group),
+                    features[root].feature_id,
+                    sorted(features[index].feature_id for index in group),
                 )
             )
-    return review, empty
+    return review
+
+
+@dataclass(frozen=True, kw_only=True)
+class SameCompoundStepResult(StepResult):
+    """Same-compound answers in the step input's row coordinates."""
+
+    decisions: tuple[RowDecision, ...]
 
 
 class SameCompoundStep:
@@ -1083,7 +1085,7 @@ class SameCompoundStep:
 
     def evaluate(
         self, matrix: CurationMatrix, _parameters: Mapping[str, float]
-    ) -> StepResult:
+    ) -> SameCompoundStepResult:
         if matrix.cells is None:
             raise ValueError("同化合物收斂需要每格直接偵測證據。")
         result = collapse_same_compound(matrix.features, matrix.cells)
@@ -1114,10 +1116,11 @@ class SameCompoundStep:
         used = Counter(
             relation for decision in result.decisions for relation in decision.relations
         )
-        return StepResult(
+        return SameCompoundStepResult(
             columns=DECISION_COLUMNS,
             rows=rows,
             keep=tuple(decision.keep for decision in result.decisions),
+            decisions=result.decisions,
             summary={
                 "thresholds": {
                     "mz_ppm": MZ_PPM,

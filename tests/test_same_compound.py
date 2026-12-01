@@ -12,17 +12,16 @@ from tests.matrix_curation_fixtures import (
 )
 from xic_extractor.matrix_curation.istd import windows_from_target_snapshot
 from xic_extractor.matrix_curation.mass_rt_windows import MzRtWindow, mz_rt_window
+from xic_extractor.matrix_curation.published import read_published_curation
 from xic_extractor.matrix_curation.same_compound import (
     CONFIRMED_MH,
     RELATIONS,
     UNCONFIRMED,
     collapse_same_compound,
-    group_outcome_review,
 )
 from xic_extractor.matrix_curation.steps import (
     CellEvidence,
     FeatureIdentity,
-    StepResult,
 )
 from xic_extractor.output.alignment.matrix_output_contract import (
     public_matrix_mz_text,
@@ -899,29 +898,6 @@ def test_decisions_follow_bound_rows_not_their_order_or_ids(seed):
     } == expected
 
 
-def test_group_review_follows_other_steps_and_counts_empty_groups():
-    result = StepResult(
-        columns=("same_compound_representative_feature_id",),
-        rows=(
-            {"same_compound_representative_feature_id": ""},
-            {"same_compound_representative_feature_id": "R"},
-            {"same_compound_representative_feature_id": "R"},
-        ),
-        keep=(True, False, False),
-    )
-    review, empty = group_outcome_review(
-        result, ["R", "M1", "M2"], [False, False, False]
-    )
-    assert [(row["review_kind"], row["feature_id"]) for row in review] == [
-        ("group_removed_by_feature_filter", "R")
-    ]
-    assert review[0]["related_feature_ids"] == "M1;M2"
-    assert empty == 1
-
-    _, empty = group_outcome_review(result, ["R", "M1", "M2"], [True, False, False])
-    assert empty == 0
-
-
 def test_istd_window_uses_range_or_expected_rt():
     assert mz_rt_window(
         label="d3", mz=245.0, rt_min=11.0, rt_max=13.0, expected_rt_min=12.0
@@ -1038,25 +1014,60 @@ def _export(tmp_path, name, steps, istd=None, *, nucleoside_list=None):
     )
 
 
-def test_a_row_that_absorbed_a_listed_nucleoside_leaves_with_it(tmp_path):
-    _curation_folder(tmp_path / "alignment")
+@pytest.mark.parametrize("protect_member", [False, True])
+def test_a_row_that_absorbed_a_listed_nucleoside_leaves_with_it(
+    tmp_path, protect_member
+):
+    source = _curation_folder(tmp_path / "alignment")
     _samples(tmp_path / "samples.tsv")
     listing = tmp_path / "windows.tsv"
     listing.write_text(
         "label\tmz\texpected_rt_min\nfolded\t321.981944\t10\n", encoding="utf-8"
     )
-    _, decisions, _ = _export(
+    protection = (MzRtWindow("standard", 321.981944, 9, 11),) if protect_member else ()
+    output, decisions, summary = _export(
         tmp_path,
         "linked",
         {"same_compound": {}, "known_nucleosides": {}},
+        protection,
         nucleoside_list=listing,
     )
 
-    assert decisions["F000002"]["same_compound_representative_feature_id"] == "F000001"
-    assert decisions["F000001"]["decision"] == "drop"
-    assert decisions["F000001"]["known_nucleosides_label"] == "folded"
-    assert decisions["F000001"]["known_nucleosides_reason"] == "member_window_match"
-    assert decisions["F000003"]["decision"] == "keep"
+    root, member = decisions["F000001"], decisions["F000002"]
+    assert member["same_compound_representative_feature_id"] == "F000001"
+    assert member["same_compound_decision"] == "drop"
+    original_header, original, _ = read_tsv_with_header_snapshot(
+        source / "alignment_matrix.tsv"
+    )
+    header, kept, _ = read_tsv_with_header_snapshot(output / "analysis_matrix.tsv")
+    assert header == original_header
+    assert kept == (original if protect_member else original[2:])
+    _, review, _ = read_tsv_with_header_snapshot(output / "same_compound_review.tsv")
+    groups = [
+        (row["review_kind"], row["feature_id"], row["related_feature_ids"])
+        for row in review
+    ]
+    removed = read_published_curation(output).removed
+    assert summary["steps"][0]["empty_group_count"] == int(not protect_member)
+    if protect_member:
+        assert root["decision"] == "keep"
+        assert root["known_nucleosides_label"] == ""
+        assert member["decision_reason"] == "istd_protected"
+        assert member["known_nucleosides_reason"] == "window_match"
+        assert member["known_nucleosides_label"] == "folded"
+        assert groups == []
+        assert removed == {}
+    else:
+        assert root["decision_reason"] == "dropped_by:known_nucleosides"
+        assert root["known_nucleosides_label"] == "folded"
+        assert root["known_nucleosides_reason"] == "member_window_match"
+        assert member["decision_reason"] == "dropped_by:same_compound"
+        assert member["known_nucleosides_decision"] == "not_evaluated"
+        assert groups == [("group_removed_by_feature_filter", "F000001", "F000002")]
+        assert removed["F000001"].reason == "命中核苷清單視窗：folded"
+        assert removed["F000002"].cause == "cation_adduct"
+        assert removed["F000002"].kept is not None
+        assert removed["F000002"].kept.feature_id == "F000001"
 
 
 def test_nucleoside_removal_is_attributed_only_to_rows_entering_the_step(tmp_path):
@@ -1332,14 +1343,14 @@ def test_frequency_table_needs_most_shared_direct_samples_to_coelute():
 @pytest.mark.parametrize(
     ("relations", "cause"),
     [
-        ("13C_M+1", "isotope"),
-        ("[M+Na]+", "cation_adduct"),
-        ("ion_family:[M+K]+", "cation_adduct"),
-        ("13C_M+1|[M+Na]+", "several"),
-        ("[M+Fe+CH3COO]+", "metal_complex"),
-        ("+CH3OH", "solvent"),
-        ("delta_mz=10.9910", "recurring"),
-        ("", "ion_family"),
+        (("13C_M+1",), "isotope"),
+        (("[M+Na]+",), "cation_adduct"),
+        (("ion_family:[M+K]+",), "cation_adduct"),
+        (("13C_M+1", "[M+Na]+"), "several"),
+        (("[M+Fe+CH3COO]+",), "metal_complex"),
+        (("+CH3OH",), "solvent"),
+        (("delta_mz=10.9910",), "recurring"),
+        ((), "ion_family"),
     ],
 )
 def test_a_removed_row_is_counted_under_the_relation_that_removed_it(relations, cause):
