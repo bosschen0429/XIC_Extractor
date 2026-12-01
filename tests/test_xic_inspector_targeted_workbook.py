@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+from time import monotonic, sleep
 
 import pytest
 from openpyxl import Workbook, load_workbook
@@ -28,9 +29,9 @@ def workbook(tmp_path):
     book = Workbook()
     targets = book.active
     targets.title = "Targets"
-    targets.append(["Label", "Role", "ISTD Pair", "m/z", "RT min", "RT max"])
-    targets.append(["Analyte", "Analyte", "ISTD", 258.1085, 8, 10])
-    targets.append(["ISTD", "ISTD", None, 261.127, 8, 10])
+    targets.append(["Label", "Role", "ISTD Pair", "m/z", "RT min", "RT max", "ppm tol"])
+    targets.append(["Analyte", "Analyte", "ISTD", 258.1085, 8, 10, 7.5])
+    targets.append(["ISTD", "ISTD", None, 261.127, 8, 10, 13.0])
     results = book.create_sheet("XIC Results")
     results.append(
         [
@@ -84,9 +85,40 @@ def workbook(tmp_path):
     metadata.append(["Key", "Value"])
     metadata.append(["targeted_output_schema_version", "targeted_output"])
     metadata.append(["signal_processing_method", "gaussian"])
+    metadata.append(["signal_processing_window_points", 21])
+    metadata.append(["mass_recalibration", "none"])
     book.save(path)
     book.close()
     return path
+
+
+def _start_targeted_curve(request, workbook, sample_ids, raw_dir, dll_dir):
+    status, page, _ = request("/api/open", {"source": str(workbook)})
+    assert status == 200, page
+    item = next(item for item in page["items"] if item["title"] == "Analyte")
+    status, detail, _ = request(
+        "/api/detail", {"page_id": page["page_id"], "item_id": item["id"]}
+    )
+    assert status == 200, detail
+    status, job, _ = request(
+        "/api/curves",
+        {
+            "view_id": detail["view_id"],
+            "sample_ids": sample_ids,
+            "raw_dir": str(raw_dir),
+            "dll_dir": str(dll_dir),
+        },
+    )
+    assert status == 202, job
+    return page, detail, job
+
+
+def _finish_curve_job(request, job):
+    deadline = monotonic() + 10
+    while job["status"] in {"running", "cancelling"} and monotonic() < deadline:
+        sleep(0.02)
+        _, job, _ = request(f"/api/jobs/{job['id']}")
+    return job
 
 
 def test_targeted_xic_reuses_raw_identity_while_the_file_is_unchanged(
@@ -129,7 +161,7 @@ def test_targeted_xic_reuses_raw_identity_while_the_file_is_unchanged(
 @pytest.mark.parametrize(
     ("policy", "nested"),
     [
-        (None, False),
+        ("none", False),
         ("none", True),
         ("easy_ic_probe", False),
         ("easy_ic_restore", False),
@@ -138,7 +170,6 @@ def test_targeted_xic_reuses_raw_identity_while_the_file_is_unchanged(
 def test_targeted_http_loads_saved_values_and_diagnostic_pair_without_writes(
     workbook, tmp_path, monkeypatch, policy, nested
 ):
-    import time
     from dataclasses import replace
 
     from tests.output_metadata_fixtures import _config
@@ -151,15 +182,12 @@ def test_targeted_http_loads_saved_values_and_diagnostic_pair_without_writes(
 
     monkeypatch.setattr(curve_bundle, "write_curve_bundle", unexpected_file_handoff)
     monkeypatch.setattr(curve_bundle.CurveBundleSource, "read", unexpected_file_handoff)
-    expected = MassRecalibration(policy or "none")
+    expected = MassRecalibration(policy)
     book = load_workbook(workbook)
-    if policy is not None:
-        metadata = dict(
-            build_metadata_rows(replace(_config(tmp_path), mass_recalibration=expected))
-        )
-        book["Run Metadata"].append(
-            ["mass_recalibration", metadata["mass_recalibration"]]
-        )
+    metadata = dict(
+        build_metadata_rows(replace(_config(tmp_path), mass_recalibration=expected))
+    )
+    book["Run Metadata"]["B5"] = metadata["mass_recalibration"]
     book.save(workbook)
     book.close()
     before = workbook.read_bytes()
@@ -177,25 +205,10 @@ def test_targeted_http_loads_saved_values_and_diagnostic_pair_without_writes(
             batch.mkdir(parents=True)
             (raw_dir / f"{sample}.raw").rename(batch / f"{sample}.RAW")
     with workbench_client(review_workspace()) as request:
-        _, page, _ = request("/api/open", {"source": str(workbook)})
-        item = next(item for item in page["items"] if item["title"] == "Analyte")
-        _, detail, _ = request(
-            "/api/detail", {"page_id": page["page_id"], "item_id": item["id"]}
+        _, _, job = _start_targeted_curve(
+            request, workbook, ["Sample A", "Sample B"], raw_dir, tmp_path
         )
-        status, job, _ = request(
-            "/api/curves",
-            {
-                "view_id": detail["view_id"],
-                "sample_ids": ["Sample A", "Sample B"],
-                "raw_dir": str(raw_dir),
-                "dll_dir": str(tmp_path),
-            },
-        )
-        assert status == 202
-        deadline = time.monotonic() + 10
-        while job["status"] == "running" and time.monotonic() < deadline:
-            time.sleep(0.02)
-            _, job, _ = request(f"/api/jobs/{job['id']}")
+        job = _finish_curve_job(request, job)
         assert job["status"] == "succeeded", job
         _, payload, _ = request(f"/api/views/{job['view_id']}")
         curves = payload["items"][0]["curves"]
@@ -228,8 +241,80 @@ def test_targeted_http_loads_saved_values_and_diagnostic_pair_without_writes(
         for c in curves
     )
     assert all(not c["quality_flags"]["original_acquisition_verified"] for c in curves)
-    assert len(reads) == 4 and all(read[2:4] == (0.0, 12.0) for read in reads)
+    assert reads == [
+        (sample, mz, 0.0, 12.0, ppm)
+        for sample in ("Sample A", "Sample B")
+        for mz, ppm in ((258.1085, 7.5), (261.127, 13.0))
+    ]
     assert workbook.read_bytes() == before
+
+
+_MISSING = object()
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        pytest.param("ppm tol", _MISSING, id="no-ppm-column"),
+        pytest.param("ppm tol", None, id="blank-paired-ppm"),
+        pytest.param("ppm tol", 0, id="zero-paired-ppm"),
+        pytest.param("mass_recalibration", _MISSING, id="no-mass-policy"),
+        pytest.param("mass_recalibration", "unsupported", id="invalid-mass-policy"),
+        pytest.param("signal_processing_method", " ", id="blank-smoothing"),
+        pytest.param("signal_processing_method", "unsupported", id="invalid-smoothing"),
+        pytest.param("signal_processing_window_points", None, id="blank-window"),
+        pytest.param("signal_processing_window_points", 0, id="zero-window"),
+    ],
+)
+def test_saved_targeted_result_is_reviewable_without_rebuilding_raw_curves(
+    workbook, tmp_path, monkeypatch, field, value
+):
+    book = load_workbook(workbook)
+    if field == "ppm tol":
+        if value is _MISSING:
+            book["Targets"].delete_cols(7)
+        else:
+            book["Targets"]["G3"] = value
+    else:
+        sheet = book["Run Metadata"]
+        (row,) = (key.row for key, _ in sheet.iter_rows() if key.value == field)
+        if value is _MISSING:
+            sheet.delete_rows(row)
+        else:
+            sheet[f"B{row}"] = value
+    book.save(workbook)
+    book.close()
+    original = workbook.read_bytes()
+    raw_dir = tmp_path / "raw"
+    reads = install_targeted_raws(monkeypatch, raw_dir, {"Sample B": 300})
+    with workbench_client(review_workspace()) as request:
+        page, detail, job = _start_targeted_curve(
+            request, workbook, ["Sample B"], raw_dir, tmp_path
+        )
+        assert page["overview"]["targets"][0]["median_area"] == 123.456
+        view = f"/api/views/{detail['view_id']}"
+        status, payload, _ = request(view)
+        assert status == 200, payload
+        records = payload["items"][0]["details"]["records"]
+        assert [(r["SampleName"], r["RT"], r["Area"]) for r in records] == [
+            ("Sample A", "ND", "ND"),
+            ("Sample B", 9.1, 123.456),
+        ]
+
+        job = _finish_curve_job(request, job)
+        assert job["status"] == "failed", job
+        setting_name = (
+            "signal-processing method"
+            if value == "unsupported" and field.endswith("method")
+            else field
+        )
+        assert setting_name in job["message"]
+        assert "RAW" in job["message"]
+        assert "view_id" not in job
+        assert request(view)[:2] == (200, payload)
+        assert request(page["result_artifact"]["url"])[:2] == (200, original)
+    assert not reads
+    assert workbook.read_bytes() == original
 
 
 @pytest.mark.parametrize("copies", ["same_injection", "distinct", "unreadable"])
@@ -301,8 +386,6 @@ def test_targeted_curve_reads_the_copy_analysis_read(tmp_path, monkeypatch, copi
 
 
 def test_nd_support_uses_saved_istd_rt_through_http(tmp_path, monkeypatch):
-    import time
-
     workbook = write_rare_detection_workbook(tmp_path / "nd.xlsx")
     book = load_workbook(workbook)
     book["Targets"]["E2"], book["Targets"]["F2"] = 6, 8
@@ -314,24 +397,10 @@ def test_nd_support_uses_saved_istd_rt_through_http(tmp_path, monkeypatch):
         monkeypatch, raw_dir, {"S1": 13000, "S2": 1000}, impulse_samples=("S1",)
     )
     with workbench_client(review_workspace()) as request:
-        _, page, _ = request("/api/open", {"source": str(workbook)})
-        item = next(item for item in page["items"] if item["title"] == "Analyte")
-        _, detail, _ = request(
-            "/api/detail", {"page_id": page["page_id"], "item_id": item["id"]}
+        _, _, job = _start_targeted_curve(
+            request, workbook, ["S1", "S2"], raw_dir, tmp_path
         )
-        _, job, _ = request(
-            "/api/curves",
-            {
-                "view_id": detail["view_id"],
-                "sample_ids": ["S1", "S2"],
-                "raw_dir": str(raw_dir),
-                "dll_dir": str(tmp_path),
-            },
-        )
-        deadline = time.monotonic() + 10
-        while job["status"] == "running" and time.monotonic() < deadline:
-            time.sleep(0.02)
-            _, job, _ = request(f"/api/jobs/{job['id']}")
+        job = _finish_curve_job(request, job)
         assert job["status"] == "succeeded", job
         _, payload, _ = request(f"/api/views/{job['view_id']}")
         curves = {
@@ -357,7 +426,6 @@ def test_targeted_curve_failure_does_not_publish_or_modify_results(
     workbook, tmp_path, monkeypatch, failure
 ):
     import threading
-    import time
     from contextlib import contextmanager
 
     from xic_extractor.acquisition import review_xics
@@ -387,21 +455,9 @@ def test_targeted_curve_failure_does_not_publish_or_modify_results(
         monkeypatch.setattr(review_xics, "open_raw", blocked_raw)
     before = workbook.read_bytes()
     with workbench_client(review_workspace()) as request:
-        _, page, _ = request("/api/open", {"source": str(workbook)})
-        item = next(item for item in page["items"] if item["title"] == "Analyte")
-        _, detail, _ = request(
-            "/api/detail", {"page_id": page["page_id"], "item_id": item["id"]}
+        _, _, job = _start_targeted_curve(
+            request, workbook, ["Sample A"], tmp_path, tmp_path
         )
-        status, job, _ = request(
-            "/api/curves",
-            {
-                "view_id": detail["view_id"],
-                "sample_ids": ["Sample A"],
-                "raw_dir": str(tmp_path),
-                "dll_dir": str(tmp_path),
-            },
-        )
-        assert status == 202
         if failure == "cancelled":
             try:
                 assert entered.wait(10)
@@ -410,12 +466,7 @@ def test_targeted_curve_failure_does_not_publish_or_modify_results(
                 assert job["status"] == "cancelling"
             finally:
                 release.set()
-        deadline = time.monotonic() + 10
-        while (
-            job["status"] in {"running", "cancelling"} and time.monotonic() < deadline
-        ):
-            time.sleep(0.02)
-            _, job, _ = request(f"/api/jobs/{job['id']}")
+        job = _finish_curve_job(request, job)
         assert job["status"] == ("cancelled" if failure == "cancelled" else "failed"), (
             job
         )

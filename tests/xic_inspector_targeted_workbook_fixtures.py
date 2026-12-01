@@ -71,9 +71,9 @@ def write_rare_detection_workbook(path, *, counted_area=55.5, raw_dir=None):
     book = Workbook()
     targets = book.active
     targets.title = "Targets"
-    targets.append(["Label", "Role", "ISTD Pair", "m/z", "RT min", "RT max"])
-    targets.append(["Analyte", "Analyte", "ISTD", 258.1085, 8, 10])
-    targets.append(["ISTD", "ISTD", None, 261.127, 8, 10])
+    targets.append(["Label", "Role", "ISTD Pair", "m/z", "RT min", "RT max", "ppm tol"])
+    targets.append(["Analyte", "Analyte", "ISTD", 258.1085, 8, 10, 20])
+    targets.append(["ISTD", "ISTD", None, 261.127, 8, 10, 20])
     results = book.create_sheet("XIC Results")
     results.append(
         [
@@ -119,6 +119,9 @@ def write_rare_detection_workbook(path, *, counted_area=55.5, raw_dir=None):
     metadata = book.create_sheet("Run Metadata")
     metadata.append(["Key", "Value"])
     metadata.append(["targeted_output_schema_version", "targeted_output"])
+    metadata.append(["mass_recalibration", "none"])
+    metadata.append(["signal_processing_method", "gaussian"])
+    metadata.append(["signal_processing_window_points", 9])
     if raw_dir is not None:
         metadata.append(["raw_dir", str(raw_dir)])
     book.save(path)
