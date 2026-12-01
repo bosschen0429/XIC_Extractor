@@ -49,12 +49,15 @@ def compose_cid_nl_predecessor_cells(
         CidNlMethodAssessment, tuple[MeasuredPeakHypothesis, ...]
     ]
     | None = None,
-    rejected_backfill_cells: frozenset[tuple[str, str]] = frozenset(),
+    rejected_backfill_cells: Mapping[tuple[str, str], bool] | None = None,
 ) -> tuple[CellObservation, ...]:
     """Attach initial evidence and only each group's own backfill assessment.
 
-    An MS1-only Backfill peak in ``rejected_backfill_cells`` stays unresolved.
+    A cell's only MS1 value outside the group's members is its own Backfill
+    peak. ``rejected_backfill_cells`` holds the Backfill cells admission left
+    out, each with whether another row holds the peak.
     """
+    rejected = rejected_backfill_cells or {}
     initial_assessment_objects = {
         id(assessment) for _, assessment in sample_assessments
     }
@@ -248,16 +251,8 @@ def compose_cid_nl_predecessor_cells(
                     else None
                 )
             elif (
-                assessment.method_result == "HOLD"
-                and len(assessment.candidate_peaks) == 1
-                and not (
-                    is_ms1_only_cid_nl_backfill_assessment(assessment)
-                    and (
-                        context.group.group_hypothesis_id,
-                        sample_id,
-                    )
-                    in rejected_backfill_cells
-                )
+                is_ms1_only_cid_nl_backfill_assessment(assessment)
+                and (context.group.group_hypothesis_id, sample_id) not in rejected
             ):
                 observation = assessment.candidate_peaks[0]
             cells.append(
@@ -272,6 +267,9 @@ def compose_cid_nl_predecessor_cells(
                         assessment.method_result == "SUPPORT"
                         and not local
                         and outside_context is None
+                    ),
+                    claimed_elsewhere=rejected.get(
+                        (context.group.group_hypothesis_id, sample_id), False
                     ),
                 )
             )

@@ -26,7 +26,6 @@ from xic_extractor.untargeted_execution.partition.cid_nl_backfill_acquisition im
     acquire_untargeted_cid_nl_backfill_trace_batch,
     backfill_untargeted_cid_nl_sample_subject,
     physical_backfill_observation,
-    reuse_cid_nl_backfill_peak,
 )
 from xic_extractor.untargeted_execution.partition.models import (
     BACKFILL_HALF_WINDOW_MIN,
@@ -125,23 +124,6 @@ def test_backfill_uses_sample_pattern_location_without_claiming_method_support(
         receipt = assessment.evaluation_receipt
         assert receipt.query_rt_min <= evaluation.answer.selected_segment.left_rt_min
         assert evaluation.answer.selected_segment.right_rt_min <= receipt.query_rt_max
-    from xic_extractor.alignment.backfill.cid_nl_evidence import (
-        decide_cid_nl_backfill_revisit,
-    )
-
-    assert (
-        decide_cid_nl_backfill_revisit(
-            assessment, observed_rt=expected_apex, apex_tolerance_sec=2.0
-        )
-        == "reuse"
-    )
-    other_peak = 8.5 if expected_apex == 7.8 else 7.8
-    assert (
-        decide_cid_nl_backfill_revisit(
-            assessment, observed_rt=other_peak, apex_tolerance_sec=2.0
-        )
-        == "search"
-    )
 
 
 def test_recovery_batch_canonicalizes_shared_group_queries_without_merging_centers(
@@ -217,6 +199,63 @@ def test_recovery_batch_canonicalizes_shared_group_queries_without_merging_cente
     assert second.coordinate.request.mz == 500.0
     assert distinct_mass.coordinate.request.mz == 500.012
     assert distinct_mass.coordinate.request.rt_min == second.coordinate.request.rt_min
+
+
+@pytest.mark.parametrize(
+    "requests",
+    [
+        (("group-a", 7.98), ("group-b", 8.38)),
+        (("group-b", 8.38), ("group-a", 7.98)),
+        (("group-b", 7.98), ("group-a", 8.38)),
+    ],
+    ids=["ordered", "reversed", "ids-swapped"],
+)
+def test_backfill_selects_one_peak_by_position_not_by_id_or_order(
+    tmp_path: Path, requests: tuple[tuple[str, float], ...]
+) -> None:
+    """Three peaks on one trace: each search returns at most one, the peak at
+    its own query RT, whichever group asks first or under which ID."""
+    fixture = build_sample_adapter_fixture(tmp_path)
+    source_raw = _FakeRaw((7.6, 8.0, 8.4))
+    source_raw.intensity = sum(
+        height * np.exp(-0.5 * ((source_raw.rt - apex) / 0.035) ** 2)
+        for apex, height in ((7.6, 900.0), (8.0, 600.0), (8.4, 1200.0))
+    )
+    raw, _ = _open_bound_raw(fixture, "S1", source_raw, tmp_path=tmp_path)
+    sample = fixture.sample("S1")
+    targets = tuple(
+        UntargetedCidNlBackfillTarget(group_id, fixture.method_subject, 500.0, rt)
+        for group_id, rt in requests
+    )
+    batch = acquire_untargeted_cid_nl_backfill_trace_batch(
+        half_window_min=BACKFILL_HALF_WINDOW_MIN,
+        sample=sample,
+        acquisition_source=fixture.source(sample),
+        backfill_requests=targets,
+        raw=raw,
+    )
+    apex_by_query = {}
+    for target in targets:
+        result = backfill_untargeted_cid_nl_sample_subject(
+            half_window_min=BACKFILL_HALF_WINDOW_MIN,
+            sample=sample,
+            acquisition_source=fixture.source(sample),
+            method_subject=fixture.method_subject,
+            group_center_rt=target.center_rt,
+            group_center_mz=500.0,
+            group_hypothesis_id=target.group_hypothesis_id,
+            support_policy=DdaCidNlPeakSupportPolicy(
+                precursor_tolerance_da=0.01,
+                neutral_loss_tolerance_ppm=20.0,
+            ),
+            raw=None,
+            signal_processing_profile=TEST_PROFILE,
+            _preacquired_traces=batch,
+        )
+        (peak,) = result.assessment.candidate_peaks
+        apex_by_query[target.center_rt] = round(peak.integration.rt_apex_min, 2)
+
+    assert apex_by_query == {7.98: 8.0, 8.38: 8.4}
 
 
 @pytest.mark.parametrize("physical_mz_offset", [0.005, 0.012])
@@ -612,94 +651,6 @@ def test_backfill_containing_peak_closes_assessment_outside_apex_window(
     assert assessment.candidate_peaks[0].integration.area_ms1_morphology == (
         evaluation.answer.selected_segment.area_counts_seconds
     )
-
-
-@pytest.mark.parametrize(
-    "centers,held_apexes,query,reused_apex",
-    [
-        ((7.98, 8.0, 8.02), (8.0,), 8.0, 8.0),
-        ((7.98, 8.0, 8.02), (8.0,), 8.55, None),
-        ((8.0, 8.3), (8.0, 8.3), 8.0, 8.0),
-        ((8.0, 8.3), (8.0, 8.3), 8.3, 8.3),
-    ],
-)
-def test_reused_hold_peak_needs_its_own_group_window(
-    tmp_path, centers, held_apexes, query, reused_apex
-):
-    from tests.cid_nl_raw_fixture import _settings
-    from xic_extractor.discovery.ms2_events import discovery_events_from_scan
-    from xic_extractor.peak_detection.cid_nl_method_assessment import (
-        is_ms1_only_cid_nl_backfill_assessment,
-    )
-    from xic_extractor.untargeted_execution.partition.cid_nl_region_acquisition import (
-        acquire_cid_nl_sample_regions,
-        plan_cid_nl_mass_regions,
-    )
-    from xic_extractor.untargeted_execution.partition.cid_nl_sample_acquisition import (
-        assess_sample_regions,
-    )
-
-    fixture = build_sample_adapter_fixture(tmp_path)
-    settings = _settings()
-    source = _FakeRaw(centers)
-    event_rt = 7.55
-    source.scans = (replace(source.scans[0], rt=event_rt, scan_number=61),)
-    (scan,) = source.scans
-    events = discovery_events_from_scan(
-        scan, raw_file=fixture.source_paths["S1"], settings=settings
-    )
-    sample, acquisition_source = fixture.sample("S1"), fixture.source("S1")
-    raw, _ = _open_bound_raw(fixture, "S1", source, tmp_path=tmp_path)
-    regions = acquire_cid_nl_sample_regions(
-        raw,
-        sample=sample,
-        acquisition_source=acquisition_source,
-        regions=plan_cid_nl_mass_regions(events, settings=settings),
-        settings=settings,
-        events=events,
-        profile=TEST_PROFILE,
-    )
-    capture = assess_sample_regions(
-        regions=regions,
-        sample=sample,
-        acquisition_source=acquisition_source,
-        scopes=((fixture.method_subject, ()),),
-        processing_attempt_id=fixture.processing_attempt_id,
-        settings=settings,
-        raw=raw,
-    )[fixture.method_subject.method_subject_id]
-    original = capture.assessment_input.assessment
-    assert original.method_result == "HOLD" and original.evidence_observations
-    attempt = reuse_cid_nl_backfill_peak(
-        half_window_min=BACKFILL_HALF_WINDOW_MIN,
-        target=UntargetedCidNlBackfillTarget(
-            "bounded-group",
-            original.method_subject,
-            500.0,
-            query,
-            localization=BackfillPeakLocation(
-                PeakLocation(query, "trajectory_fit"), 6.0
-            ),
-        ),
-        capture=capture,
-        source=acquisition_source,
-    )
-    assert [
-        peak.integration.rt_apex_min for peak in original.candidate_peaks
-    ] == pytest.approx(held_apexes, abs=0.005)
-    assert (attempt is not None) is (reused_apex is not None)
-    if attempt is not None:
-        (measured,) = (
-            peak
-            for peak in original.candidate_peaks
-            if peak.integration.rt_apex_min == pytest.approx(reused_apex, abs=0.005)
-        )
-        assert attempt.group_hypothesis_id == "bounded-group"
-        assert is_ms1_only_cid_nl_backfill_assessment(attempt.assessment)
-        assert attempt.assessment.candidate_peaks[0].integration == (
-            measured.integration
-        )
-        assert not is_ms1_only_cid_nl_backfill_assessment(original)
 
 
 @pytest.mark.parametrize(

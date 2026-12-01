@@ -6,9 +6,6 @@ import math
 from dataclasses import dataclass, fields
 from typing import Literal, TypeAlias, cast
 
-from xic_extractor.alignment.backfill.conservative import (
-    samples_eligible_for_group_extension,
-)
 from xic_extractor.alignment.cell_observation.observations import (
     FinalGroupCellObservation,
 )
@@ -47,7 +44,6 @@ NoWriteState: TypeAlias = Literal[
     "not_searched",
     "searched_no_observation",
     "unresolved",
-    "rejected_observation",
     "not_quantifiable",
     "unavailable",
 ]
@@ -62,7 +58,6 @@ _NO_WRITE_STATES = frozenset(
         "not_searched",
         "searched_no_observation",
         "unresolved",
-        "rejected_observation",
         "not_quantifiable",
         "unavailable",
     }
@@ -193,17 +188,11 @@ def decide_group_cell_population(
         }
         for group in finalized_alignment.final_population
     }
-    group_extension_eligible = samples_eligible_for_group_extension(
-        finalized_alignment.final_population,
-        sample_population=finalized_alignment.canonical_samples,
-    )
     return {
         observation.key: _decide_group(
             observation,
             is_member=observation.sample_key
             in member_samples[observation.group_hypothesis_id],
-            group_extension_eligible=observation.sample_key
-            in group_extension_eligible.get(observation.group, ()),
         )
         for observation in finalized_alignment.cell_observations
     }
@@ -298,7 +287,6 @@ def _decide_group(
     observation: FinalGroupCellObservation,
     *,
     is_member: bool,
-    group_extension_eligible: bool = False,
 ) -> tuple[CellDecisionPayload, IntegrationResult | None]:
     state = observation.evidence_state
     states = observation.evidence_states
@@ -314,16 +302,6 @@ def _decide_group(
             integration = _selected_integration(observation.group, peaks[0])
             if integration is None:
                 return NoWriteCellDecision("not_quantifiable"), None
-            if "ms1_only_group_observation" in states and (
-                not group_extension_eligible
-                or observation.ms1_only_group_has_local_method_relation
-            ):
-                return NoWriteCellDecision("unresolved"), None
-            if (
-                not group_extension_eligible
-                and observation.direct_observation_requires_supplement
-            ):
-                return NoWriteCellDecision("unresolved"), None
             return _payload_from_integration(integration), integration
         if value_state_count > 1:
             raise CellDecisionContractError(
@@ -338,14 +316,14 @@ def _decide_group(
         )
     if "ms1_only_backfill_observation" in states:
         peaks = observation.value_peaks
-        if (
-            state == "ms1_only_backfill_observation"
-            and len(peaks) == 1
-            and (integration := _selected_integration(observation.group, peaks[0]))
-            is not None
-        ):
-            return _payload_from_integration(integration), integration
-        return NoWriteCellDecision("unresolved"), None
+        if state != "ms1_only_backfill_observation" or len(peaks) != 1:
+            raise CellDecisionContractError(
+                "Group closure contains competing Backfill evidence"
+            )
+        integration = _selected_integration(observation.group, peaks[0])
+        if integration is None:
+            return NoWriteCellDecision("not_quantifiable"), None
+        return _payload_from_integration(integration), integration
     if state == "mixed":
         raise CellDecisionContractError(
             "Group closure contains unsupported mixed terminal states"

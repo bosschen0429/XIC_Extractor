@@ -315,7 +315,7 @@ def test_untargeted_review_starts_with_results_and_explains_missing_curves(
         "primary"
     )
     expect(page.locator("#review")).to_be_hidden()
-    overview.get_by_role("button", name="1 / 3 部分樣本未定出單一峰").click()
+    overview.get_by_role("button", name="1 / 3 部分樣本的峰歸別列").click()
     expect(page.locator("#item-list button")).to_have_count(1)
     saved = page.locator("#inline-curve-review")
     expect(saved.locator("[data-request-curve]").first).to_be_visible()

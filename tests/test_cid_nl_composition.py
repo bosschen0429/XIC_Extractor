@@ -174,14 +174,10 @@ def test_configured_composition_runs_discovery_to_owner_matrix(
         if row.destination == "matrix"
     )
     if scenario in {"missing", "disjoint"}:
-        assert all(
-            cell.value is None for _, sample_stem, cell in cells if sample_stem == "S4"
-        )
-        assert all(
-            cell.value is not None
-            for sample_stem, cell in selected_cells
-            if sample_stem != "S4"
-        )
+        assert all(cell.value is not None for _, cell in selected_cells)
+        assert {
+            cell.origin for sample_stem, cell in selected_cells if sample_stem == "S4"
+        } == {"backfilled"}
         s4_observed_apexes = {
             peak.integration.rt_apex_min
             for sample_stem, cell in selected_cells
@@ -207,7 +203,7 @@ def test_configured_composition_runs_discovery_to_owner_matrix(
     assert len(rows) == 1
     assert float(rows[0]["S1"]) > 0
     if scenario in {"missing", "disjoint"}:
-        assert rows[0]["S4"] == ""
+        assert float(rows[0]["S4"]) > 0
 
 
 def _assert_unsupported_exclusion_closes_exact_coverage(completed):
@@ -250,19 +246,19 @@ def test_composite_requirement_identity_distinguishes_each_composition():
 
 
 @pytest.mark.parametrize(
-    ("local_losses", "role", "excluded", "seed_count"),
+    ("local_losses", "seed_count"),
     [
-        pytest.param((116.0474, 132.0423), "sample", False, 3, id="a-and-b"),
-        pytest.param((116.0474,), "sample", False, 3, id="a-only"),
-        pytest.param((), "sample", False, 3, id="no-cid"),
-        pytest.param((116.0474, 132.0423), "blank", False, 3, id="blank"),
-        pytest.param((116.0474, 132.0423), "sample", True, 3, id="excluded"),
-        pytest.param((116.0474, 132.0423), "sample", False, 1, id="one-anchor"),
+        pytest.param((116.0474, 132.0423), 3, id="a-and-b"),
+        pytest.param((116.0474,), 3, id="a-only"),
+        pytest.param((), 3, id="no-cid"),
+        pytest.param((116.0474, 132.0423), 1, id="one-anchor"),
     ],
 )
 def test_intersection_rechecks_an_observed_peak_outside_the_discovery_window(
-    tmp_path, monkeypatch, local_losses, role, excluded, seed_count
+    tmp_path, monkeypatch, local_losses, seed_count
 ):
+    """A partial composite in the late sample is an MS1-only value, not a
+    detection; only both losses make it detected."""
     stems = (*("S1", "S2", "S3")[:seed_count], "Late")
     paths = raw_paths(tmp_path, stems)
     settings = replace(
@@ -327,17 +323,7 @@ def test_intersection_rechecks_an_observed_peak_outside_the_discovery_window(
         UntargetedRequest(
             discovery=batch,
             discovery_settings=settings,
-            sample_metadata=sample_metadata_for(
-                stems,
-                Late=SampleMetadata(
-                    sample_name="Late",
-                    raw_stem="Late",
-                    injection_order=seed_count + 1,
-                    sample_role=role,
-                    excluded=excluded,
-                    exclusion_reason="operator exclusion" if excluded else "",
-                ),
-            ),
+            sample_metadata=sample_metadata_for(stems),
             output_dir=out,
             raw_dir=tmp_path / "raw",
             dll_dir=tmp_path,
@@ -354,26 +340,16 @@ def test_intersection_rechecks_an_observed_peak_outside_the_discovery_window(
         if item["sample_stem"] == "Late"
     ]
     assert cell["source_candidate_id"] == ""
-    if role == "blank" or excluded:
-        (matrix,) = matrix_rows
-        assert not method_windows
-        assert matrix["Late"] == cell["area"] == ""
-        assert cell["status"] == "unresolved"
-        return
-
     if seed_count == 1:
         assert matrix_rows == []
-        assert cell["area"] == ""
-        assert cell["status"] == "unresolved"
+        assert cell["status"] == "detected"
     else:
         (matrix,) = matrix_rows
-        assert bool(matrix["Late"]) is (len(local_losses) != 1)
-        assert (
-            cell["status"]
-            == {0: "backfilled", 1: "unresolved", 2: "detected"}[len(local_losses)]
+        assert float(matrix["Late"]) > 0
+        assert cell["status"] == (
+            "detected" if len(local_losses) == 2 else "backfilled"
         )
-        if matrix["Late"]:
-            assert float(cell["apex_rt"]) == pytest.approx(8.54)
+        assert float(cell["apex_rt"]) == pytest.approx(8.54)
     ((local_source, lower_rt, upper_rt),) = method_windows
     assert local_source == sources[paths["Late"]]
     assert lower_rt == pytest.approx(8.46, abs=0.011)

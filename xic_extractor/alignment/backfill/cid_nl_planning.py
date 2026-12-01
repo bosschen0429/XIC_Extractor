@@ -5,11 +5,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from statistics import median
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING
 
-from xic_extractor.alignment.backfill.cid_nl_evidence import (
-    decide_cid_nl_backfill_revisit,
-)
 from xic_extractor.alignment.backfill.conservative import (
     plan_conservative_backfill_targets,
 )
@@ -56,36 +53,12 @@ class CidNlBackfillQuestion:
     group: CrossSamplePeakGroupHypothesis
     method_subject: CidNlMethodSubject
     localization: BackfillPeakLocation | None = None
-    observed_apex_tolerance_sec: float = 0.0
-
-    def resolve(self, assessment: CidNlMethodAssessment) -> CidNlBackfillDecision:
-        return CidNlBackfillDecision(
-            question=self,
-            assessment=assessment,
-            action=decide_cid_nl_backfill_revisit(
-                assessment,
-                observed_rt=(
-                    None
-                    if self.localization is None
-                    else self.localization.location.observed_rt
-                ),
-                apex_tolerance_sec=self.observed_apex_tolerance_sec,
-            ),
-        )
-
-
-@dataclass(frozen=True, slots=True)
-class CidNlBackfillDecision:
-    question: CidNlBackfillQuestion
-    assessment: CidNlMethodAssessment
-    action: Literal["reuse", "search", "skip"]
 
 
 def plan_grouped_cid_nl_backfills(
     worksets: tuple[CidNlWorksetGrouping, ...],
     *,
     sample_population: tuple[SampleMetadata, ...],
-    alignment_config: AlignmentConfig,
     rt_frame: SampleRtFrame,
     backfill_half_window_min: float,
 ) -> tuple[CidNlBackfillQuestion, ...]:
@@ -133,7 +106,6 @@ def plan_grouped_cid_nl_backfills(
                     group=group,
                     method_subject=subject,
                     localization=locations[samples[sample_id].raw_stem],
-                    observed_apex_tolerance_sec=alignment_config.owner_apex_close_sec,
                 )
                 for sample_id in sorted(target_ids)
             )

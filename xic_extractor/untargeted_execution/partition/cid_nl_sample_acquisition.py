@@ -5,7 +5,6 @@ from __future__ import annotations
 import math
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
-from dataclasses import field as dataclass_field
 from pathlib import Path
 
 from xic_extractor.alignment.backfill.conservative import is_backfill_eligible_sample
@@ -39,7 +38,6 @@ from xic_extractor.peak_detection.cid_nl_peak_support import (
 )
 from xic_extractor.peak_detection.observations import (
     PeakObservation,
-    RetainedCaptureEvidence,
 )
 from xic_extractor.processing_identity import AcquisitionSourceIdentity
 from xic_extractor.sample_metadata import SampleMetadata
@@ -63,9 +61,6 @@ class CidNlAcquisitionResult:
     assessment_input: UntargetedCidNlAssessmentInput
     candidate_observations: tuple[tuple[str, PeakObservation], ...]
     source_candidate_ids: tuple[str, ...]
-    capture_evidence: tuple[RetainedCaptureEvidence, ...] = dataclass_field(
-        default=(), compare=False
-    )
 
 
 def assess_sample_regions(
@@ -74,7 +69,6 @@ def assess_sample_regions(
     sample: SampleMetadata,
     acquisition_source: AcquisitionSourceIdentity,
     scopes: tuple[tuple[CidNlMethodSubject, tuple[DiscoveryPeak, ...]], ...],
-    processing_attempt_id: str,
     settings: DiscoverySettings,
     raw: CidNlRawSource | None,
 ) -> dict[str, CidNlAcquisitionResult]:
@@ -233,24 +227,10 @@ def assess_sample_regions(
             else "no_search_eligible_discovery_input",
         )
         bound = tuple(bindings.get(key, ()))
-        candidate_by_peak = {p: cid for cid, p in bound}
-        captures = tuple(
-            RetainedCaptureEvidence(
-                sample_key=sample.sample_name,
-                processing_attempt_id=processing_attempt_id,
-                method_subject_id=key,
-                candidate_id=candidate_by_peak.get(peak),
-                trace=peak.source_trace,
-                physical_evaluation=peak.physical_evaluation,
-                observation_ref=peak,
-            )
-            for peak in peaks
-        )
         by_subject[key] = CidNlAcquisitionResult(
             assessment_input=UntargetedCidNlAssessmentInput(sample, assessment),
             candidate_observations=bound,
             source_candidate_ids=tuple(p.peak_id for p in candidates),
-            capture_evidence=captures,
         )
     return by_subject
 

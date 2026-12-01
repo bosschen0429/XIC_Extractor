@@ -573,8 +573,7 @@ def test_each_blank_reason_is_named_on_its_sample_row(review_page):
     labels = {
         "not_searched": "未搜尋",
         "searched_no_observation": "無可用 MS1 峰",
-        "unresolved": "未定出單一峰",
-        "rejected_observation": "有 NL、無 MS1 峰",
+        "unresolved": "峰已歸別列",
         "not_quantifiable": "不足以定量",
         "unavailable": "無法評估",
     }

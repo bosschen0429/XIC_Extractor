@@ -269,6 +269,10 @@ def _complete_cell_observations(
                 **retained_hypotheses,
                 **backfilled_hypotheses,
             },
+            rejected_backfill_cells={
+                (successor_ids[group_id], sample_id): claimed
+                for (group_id, sample_id), claimed in rejected_cells.items()
+            },
             selected_cells=frozenset(
                 (successor_ids[group_id], sample_id)
                 for group_id, sample_id in backfilled_positions
@@ -351,13 +355,6 @@ def _cell_planning_reason(
         and not cell.method_assessment.candidate_peaks
     ):
         return "backfill_disabled"
-    if (
-        cell.technical_state == "evaluated"
-        and cell.method_result == "HOLD"
-        and cell.peak_observation is None
-        and len(cell.method_assessment.candidate_peaks) >= 2
-    ):
-        return "retained_unresolved_candidates"
     return "retained_local_owner"
 
 

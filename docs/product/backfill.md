@@ -59,10 +59,12 @@ their limits.
   by measured peak facts. A forecast cannot displace an existing owner.
   Same apex plus overlapping windows is not enough to block a recovery,
   because same-apex windows can hold different ions.
-- **REJECT is searched like any empty cell.** A cell whose initial assessment
-  saw qualifying CID-NL without a usable MS1 peak is revisited; its NL events
-  inside the query can support the peak found there. A completed search that
-  finds no peak is `searched_no_observation`, whatever the initial answer.
+- **One search, whatever the initial answer.** HOLD, REJECT and a sample
+  without NL are revisited the same way; the initial capture's candidate
+  peaks never fill a cell. The sample's own NL scans inside the query can
+  make the peak found there SUPPORT (`detected`); a peak they relate to only
+  partially or ambiguously stays MS1-only. A completed search that finds no
+  peak is `searched_no_observation`.
 
 ## Limits
 

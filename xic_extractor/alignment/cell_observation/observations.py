@@ -29,7 +29,6 @@ from xic_extractor.alignment.cross_sample.peak_groups import (
 )
 from xic_extractor.peak_detection.cid_nl_method_assessment import (
     CidNlMethodAssessment,
-    cid_nl_support_requires_supplement,
 )
 from xic_extractor.peak_detection.observations import PeakObservation
 from xic_extractor.peak_detection.peak_hypothesis_identity import (
@@ -157,33 +156,6 @@ class FinalGroupCellObservation:
         )
 
     @property
-    def ms1_only_group_has_local_method_relation(self) -> bool:
-        peaks = frozenset(self.ms1_only_group_observations)
-        return bool(peaks) and any(
-            any(
-                ref.peak_observation in peaks
-                for ref in assessment.individual_support_refs
-            )
-            or any(
-                peaks.intersection(ref.matched_candidates)
-                for ref in assessment.set_relation_refs
-            )
-            for assessment in self.method_assessments
-        )
-
-    @property
-    def direct_observation_requires_supplement(self) -> bool:
-        return any(
-            cell.peak_observation is not None
-            and cell.peak_hypothesis is not None
-            and cell.peak_hypothesis.method != HYPOTHESIS_METHOD_MS1_OBSERVATION
-            and cid_nl_support_requires_supplement(
-                cell.method_assessment, cell.peak_observation
-            )
-            for cell in self.effective_cells
-        )
-
-    @property
     def ms1_only_backfill_observations(self) -> tuple[PeakObservation, ...]:
         """The single MS1 peak a group-bounded Backfill found without CID-NL."""
 
@@ -265,8 +237,12 @@ def _compose_final_group_cell_observation_population(
                     raise CellObservationContractError(
                         "backfill cannot replace an existing sample member"
                     )
-                if recovered.unassigned_support or recovered.outside_group is not None:
+                if recovered.outside_group is not None or (
+                    recovered.unassigned_support and recovered.claimed_elsewhere
+                ):
                     states = ("unresolved",)
+                elif recovered.unassigned_support:
+                    states = ("searched_no_observation",)
                 else:
                     states = (recovered.recovered_evidence_state(),)
             elif not associations:
@@ -334,7 +310,7 @@ def _derive_lane_evidence_state(
             raise CellObservationContractError(
                 "unassigned support cannot supply a final member"
             )
-        return "unresolved"
+        return "not_searched"
     if source_cell.outside_group is not None:
         if (
             source_member is not None
@@ -355,12 +331,6 @@ def _derive_lane_evidence_state(
                 "conservative no-request lane cannot carry physical evidence"
             )
         return "searched_no_observation"
-    if association.position.planning_reason == "retained_unresolved_candidates":
-        if final_member is not None:
-            raise CellObservationContractError(
-                "final CrossSample member cannot carry a HOLD or REJECT method lane"
-            )
-        return "unresolved"
     state = source_cell.evidence_state()
     if state == "direct_observation":
         if final_member is None:
@@ -369,7 +339,7 @@ def _derive_lane_evidence_state(
             )
     elif final_member is not None and state != "unavailable":
         raise CellObservationContractError(
-            "final CrossSample member cannot carry a HOLD or REJECT method lane"
+            "final CrossSample member cannot carry a lane without SUPPORT"
         )
     return state
 

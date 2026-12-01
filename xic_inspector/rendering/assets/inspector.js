@@ -5,7 +5,7 @@
   const displayViews = new Set();
   const badges = Object.freeze({attention: '需留意', check_first: '需先看', excluded: '已排除', recorded: '已記錄', diagnostic: '診斷曲線'});
   const originLabels = Object.freeze({detected: 'detect', backfilled: 'backfill', unavailable: '來源未記錄'});
-  const blankReasons = Object.freeze({not_searched: '未搜尋', searched_no_observation: '無可用 MS1 峰', unresolved: '未定出單一峰', rejected_observation: '有 NL、無 MS1 峰', not_quantifiable: '不足以定量', unavailable: '無法評估'});
+  const blankReasons = Object.freeze({not_searched: '未搜尋', searched_no_observation: '無可用 MS1 峰', unresolved: '峰已歸別列', not_quantifiable: '不足以定量', unavailable: '無法評估'});
   const signalSwitchMarkup = `<div class="signal-switch" role="group" aria-label="曲線訊號（套用所有項目）" title="套用到所有項目與檢視" hidden><div class="axis-switch"><button type="button" data-signal="raw">原始</button><button type="button" data-signal="smoothed">平滑</button></div></div>`;
   const detailMarkup = `
 <main class="panel detail-panel" id="detail-panel"><div id="workspace-content"></div></main>

@@ -412,30 +412,21 @@ def _method_result(
     return "HOLD", ("insufficient_method_evidence",)
 
 
-def is_cid_nl_missing_ms1_rejection(assessment: CidNlMethodAssessment) -> bool:
-    """Recognize a completed rejection; group owners still authorize a revisit."""
-    return (
-        assessment.technical_state == "evaluated"
-        and assessment.method_result == "REJECT"
-        and assessment.reason_codes == ("qualifying_cid_nl_without_usable_ms1_peak",)
-        and not assessment.candidate_peaks
-    )
-
-
 def is_ms1_only_cid_nl_backfill_assessment(
     assessment: CidNlMethodAssessment,
 ) -> bool:
-    """Recognize a group-bounded Backfill that found one MS1 peak and no CID-NL.
+    """Recognize a group-bounded Backfill that found one MS1 peak without its
+    own CID-NL support.
 
     The group owner authorized the revisit; the result grants no detection.
+    NL scans that relate to the peak only ambiguously or partially do not
+    change that.
     """
     return (
         assessment.group_backfill
         and assessment.technical_state == "evaluated"
         and assessment.method_result == "HOLD"
-        and assessment.reason_codes == ("no_unique_qualifying_relation",)
         and len(assessment.candidate_peaks) == 1
-        and not assessment.evidence_observations
     )
 
 

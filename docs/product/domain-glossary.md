@@ -73,10 +73,12 @@ tests.
   their observations reach the same grouping decision. Workset membership is
   computational scope, not chemical identity.
 - cell `status`: in the Alignment cell tables, the origin of the cell's peak
-  (`detected` when this injection has its own CID-NL support for the peak,
+  (`detected` when this injection has its own CID-NL SUPPORT for the peak,
   `backfilled` when the peak is MS1-only, whichever search found it),
   otherwise the cell's
-  [no-write reason](decision-policy.md#no-write-reasons). A cell whose
+  [no-write reason](decision-policy.md#no-write-reasons). An Untargeted cell
+  is one of these three: HOLD, REJECT and a sample without NL all take the
+  same MS1 search, and only SUPPORT makes a peak `detected`. A cell whose
   direct observation yields no value keeps `detected`; its `reason` column
   gives the no-write reason.
 - `workflow projection`: the owner of output row/cell identity, inclusion,

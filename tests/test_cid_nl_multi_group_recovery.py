@@ -400,13 +400,12 @@ def test_backfill_query_and_empty_completion_keep_sample_rt_separate_from_group(
             assert cell.backfill_query_bounds == (None, None)
 
 
-@pytest.mark.parametrize("outcome", ["support", "empty", "blank", "excluded", "failed"])
+@pytest.mark.parametrize("outcome", ["support", "empty", "failed"])
 def test_rejected_discovery_input_cannot_supply_backfill_support(
     tmp_path, monkeypatch, outcome
 ):
-    """A review-only Discovery candidate supplies no support; a new physical
-    observation may be measured but cannot bypass sample role.
-    """
+    """A review-only Discovery candidate supplies no support of its own; the
+    peak Backfill measures there is MS1-only."""
     stems = ("S1", "S2", "Rejected")
     paths = raw_paths(tmp_path, stems)
     raws = {stem: _FakeRaw((8.0,)) for stem in stems}
@@ -416,29 +415,7 @@ def test_rejected_discovery_input_cannot_supply_backfill_support(
     assert not any(peak.admitted for peak in peaks["Rejected"])
     if outcome == "empty":
         raws["Rejected"].intensity[:] = 0.0
-    context_stem = {
-        "blank": "Rejected",
-        "excluded": "Rejected",
-    }.get(outcome)
-    metadata = sample_metadata_for(
-        stems,
-        **(
-            {
-                context_stem: SampleMetadata(
-                    sample_name=context_stem,
-                    raw_stem=context_stem,
-                    injection_order=stems.index(context_stem) + 1,
-                    sample_role="sample" if outcome == "excluded" else "blank",
-                    excluded=outcome == "excluded",
-                    exclusion_reason="operator exclusion"
-                    if outcome == "excluded"
-                    else "",
-                )
-            }
-            if context_stem
-            else {}
-        ),
-    )
+    metadata = sample_metadata_for(stems)
     if outcome == "failed":
         read = _FakeThermoRaw.GetCentroidStream
 
@@ -477,11 +454,8 @@ def test_rejected_discovery_input_cannot_supply_backfill_support(
         assert float(matrix_row["Rejected"]) == pytest.approx(
             float(rejected["area"]), rel=1e-5
         )
-    elif outcome == "empty":
-        assert rejected["status"] == "searched_no_observation"
-        assert rejected["area"] == matrix_row["Rejected"] == ""
     else:
-        assert rejected["status"] == "unresolved"
+        assert rejected["status"] == "searched_no_observation"
         assert rejected["area"] == matrix_row["Rejected"] == ""
     assert "Rejected" in opened
 
@@ -557,9 +531,9 @@ def test_backfill_recovers_every_authorized_rt_group(
     if set(matrix) == set(recovery_peaks) == {8.0, 12.0}:
         assert float(matrix[12.0]) == pytest.approx(2 * float(matrix[8.0]), rel=1e-3)
     if shared_support == "below-quorum":
-        assert missing[12.0]["area"] == ""
+        assert bool(missing[12.0]["area"]) is (12.0 in recovery_peaks)
         assert missing[12.0]["status"] == (
-            "unresolved" if 12.0 in recovery_peaks else "not_searched"
+            "backfilled" if 12.0 in recovery_peaks else "not_searched"
         )
 
 
@@ -687,13 +661,17 @@ def test_shared_backfill_peak_prefers_bracketing_then_apex_distance(
     assert cells[loser, "Missing"]["area"] == ""
 
 
-@pytest.mark.parametrize("mz_separation_ppm", [0.0, 6.0, 10.6])
+@pytest.mark.parametrize("mz_separation_ppm", [0.0, 6.0, -6.0, 10.6])
 @pytest.mark.parametrize("reverse", [False, True])
 @pytest.mark.parametrize("sloped_background", [False, True])
 def test_shared_ms1_only_backfill_peak_is_not_written_to_two_rows(
     tmp_path, monkeypatch, mz_separation_ppm, reverse, sloped_background
 ):
-    """Overlapping extraction windows cannot supply one peak to two rows."""
+    """Overlapping extraction windows cannot supply one peak to two rows.
+
+    The claim goes to the row its measurements favour: reversing the input
+    order, or the m/z sign that orders the two rows' IDs, does not move it.
+    """
     from xic_extractor.alignment_explanation.reader import read_review_evidence
 
     stems = ("S1", "S2", "Missing")
@@ -756,6 +734,8 @@ def test_shared_ms1_only_backfill_peak_is_not_written_to_two_rows(
     missing = [cells[(feature, "Missing")] for feature in features]
     assert sorted(cell["status"] for cell in missing) == ["backfilled", "unresolved"]
     assert sum(bool(cell["area"]) for cell in missing) == 1
+    (winner,) = (f for f in features if cells[(f, "Missing")]["status"] == "backfilled")
+    assert float(cells[(winner, "S1")]["apex_rt"]) == pytest.approx(8.12, abs=0.005)
 
     evidence = read_review_evidence(output / "alignment_explanation.sqlite")
     competing = [

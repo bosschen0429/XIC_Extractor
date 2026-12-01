@@ -18,7 +18,6 @@ if TYPE_CHECKING:
 
 BackfillPlanningReason = Literal[
     "retained_local_owner",
-    "retained_unresolved_candidates",
     "local_owner_not_supersedable",
     "backfill_search_completed_empty",
     "no_discovery_input",

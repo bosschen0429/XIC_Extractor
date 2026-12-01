@@ -237,9 +237,13 @@ def admit_cid_nl_group_backfills(
     tuple[CrossSamplePeakGroupHypothesis, ...],
     dict[str, str],
     dict[CidNlMethodAssessment, tuple[MeasuredPeakHypothesis, ...]],
-    frozenset[tuple[str, str]],
+    dict[tuple[str, str], bool],
 ]:
-    """Choose bounded acquired candidates while preserving all original owners."""
+    """Choose bounded acquired candidates while preserving all original owners.
+
+    Every Backfill cell left out is returned with whether another row holds
+    its peak: a member of another Matrix row, or a rival claim that won.
+    """
     by_id = {group.group_hypothesis_id: group for group in groups}
     proposals = []
     retained: dict[CidNlMethodAssessment, tuple[MeasuredPeakHypothesis, ...]] = {}
@@ -292,7 +296,7 @@ def admit_cid_nl_group_backfills(
             tuple(sorted(groups, key=lambda group: group.group_hypothesis_id)),
             {g.group_hypothesis_id: g.group_hypothesis_id for g in groups},
             retained,
-            frozenset((group, sample) for group, sample, _ in backfills),
+            {(group, sample): False for group, sample, _ in backfills},
         )
     comparison_views = dict(physical_peak_views or {})
     for _, _, _, hypothesis, _ in proposals:
@@ -310,13 +314,17 @@ def admit_cid_nl_group_backfills(
         direct_only=True,
     )
     eligible = [p for p in proposals if p[1] not in occupied]
+    claimed_elsewhere = {(p[0], p[1][0]) for p in proposals if p[1] in occupied}
     if not eligible:
         return (
             result,
             tuple(sorted(groups, key=lambda group: group.group_hypothesis_id)),
             {g.group_hypothesis_id: g.group_hypothesis_id for g in groups},
             retained,
-            frozenset((group, sample) for group, sample, _ in backfills),
+            {
+                (group, sample): (group, sample) in claimed_elsewhere
+                for group, sample, _ in backfills
+            },
         )
     views = [comparison_views[p[1][1]] for p in eligible]
     conflicts = frozenset(
@@ -417,6 +425,7 @@ def admit_cid_nl_group_backfills(
     for i in order:
         group_id, _, owner, _, _ = eligible[i]
         if any(j in selected for j in rivals[i]):
+            claimed_elsewhere.add((group_id, eligible[i][1][0]))
             continue
         lo, hi = spans[group_id]
         lo, hi = min(lo, owner.peak.mz), max(hi, owner.peak.mz)
@@ -467,11 +476,11 @@ def admit_cid_nl_group_backfills(
                 risk_flags=tuple(sorted(flags)),
             )
     selected_cells = {(eligible[i][0], eligible[i][1][0]) for i in selected}
-    rejected_cells = frozenset(
-        (group, sample)
+    rejected_cells = {
+        (group, sample): (group, sample) in claimed_elsewhere
         for group, sample, _ in backfills
         if (group, sample) not in selected_cells
-    )
+    }
     additions: dict[str, list[SampleLocalMS1Owner]] = defaultdict(list)
     for index in sorted(selected):
         group_id, physical_key, owner, hypothesis, assessment = eligible[index]

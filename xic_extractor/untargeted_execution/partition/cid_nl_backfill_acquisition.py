@@ -22,7 +22,6 @@ from xic_extractor.configuration.signal_processing_profile import (
 )
 from xic_extractor.discovery.event_evidence import resolve_discovery_scan_events
 from xic_extractor.discovery.settings import DiscoverySettings
-from xic_extractor.mass_accuracy import within_ppm
 from xic_extractor.peak_detection.cid_nl_candidate_set_relation import (
     DdaCidNlCandidateSetRelation,
 )
@@ -33,7 +32,6 @@ from xic_extractor.peak_detection.cid_nl_method_assessment import (
     CidNlEvaluationReceipt,
     CidNlMethodAssessment,
     CidNlMethodAssessmentContractError,
-    is_cid_nl_missing_ms1_rejection,
     mint_cid_nl_method_assessment,
     resolve_cid_nl_method_relations,
 )
@@ -50,16 +48,13 @@ from xic_extractor.peak_detection.observations import (
     mint_physical_peak_observations,
 )
 from xic_extractor.peak_detection.physical_peak_evaluation import (
-    answer_physical_peak_question,
     evaluate_physical_peak,
-    mint_physical_peak_question,
     prepare_physical_signal,
 )
 from xic_extractor.peak_detection.physical_peak_models import (
     PHYSICAL_PEAK_BACKFILL_POLICY,
     PHYSICAL_PEAK_UNLOCATED_BACKFILL_POLICY,
     PhysicalPeakEvaluation,
-    PreparedSignalResult,
 )
 from xic_extractor.peak_detection.traces import Trace, trace_from_xic_request
 from xic_extractor.processing_identity import AcquisitionSourceIdentity
@@ -79,9 +74,7 @@ from xic_extractor.untargeted_execution.partition.cid_nl_raw_source import (
 from xic_extractor.xic_models import XICRequest
 
 if TYPE_CHECKING:
-    from xic_extractor.untargeted_execution.partition.cid_nl_sample_acquisition import (
-        CidNlAcquisitionResult,
-    )
+    pass
 
 
 @dataclass(frozen=True, slots=True)
@@ -340,14 +333,15 @@ def backfill_untargeted_cid_nl_sample_subject(
 ) -> UntargetedCidNlBackfillAttemptResult:
     """Evaluate one owner-authorized bounded physical candidate universe.
 
-    MS1-only backfill remains HOLD. A missing-MS1 rejection may contribute its
-    immutable measured CID-NL evidence to new owner-resolved relations.
+    MS1-only backfill remains HOLD. The sample's evaluated initial assessment
+    contributes its measured NL scans inside the query to new owner-resolved
+    relations, whatever that assessment answered.
     """
 
-    if initial_assessment is not None and not is_cid_nl_missing_ms1_rejection(
-        initial_assessment
+    if initial_assessment is not None and initial_assessment.technical_state != (
+        "evaluated"
     ):
-        raise CidNlAcquisitionError("backfill requires the exact missing-MS1 rejection")
+        raise CidNlAcquisitionError("backfill reuses only an evaluated assessment")
     if not math.isfinite(group_center_rt) or group_center_rt < 0.0:
         raise CidNlAcquisitionError("group_center_rt must be finite and non-negative")
     query_rt = (
@@ -441,18 +435,19 @@ def backfill_untargeted_cid_nl_sample_subject(
     backfill_evidence: tuple[CidNlEvidenceObservation, ...] = ()
     backfill_support: tuple[DdaCidNlPeakSupport, ...] = ()
     backfill_sets: tuple[DdaCidNlCandidateSetRelation, ...] = ()
-    if initial_assessment is not None and observations:
-        backfill_evidence = tuple(
-            ref
-            for ref in initial_assessment.evidence_observations
-            if query_rt_min <= ref.scan.rt_min <= query_rt_max
-        )
-        backfill_support, backfill_sets = resolve_cid_nl_method_relations(
-            sample=sample,
-            evidence_refs=backfill_evidence,
-            candidate_peaks=observations,
-            policy=support_policy,
-        )
+    if method_subject.composition is None and initial_assessment is not None:
+        if observations:
+            backfill_evidence = tuple(
+                ref
+                for ref in initial_assessment.evidence_observations
+                if query_rt_min <= ref.scan.rt_min <= query_rt_max
+            )
+            backfill_support, backfill_sets = resolve_cid_nl_method_relations(
+                sample=sample,
+                evidence_refs=backfill_evidence,
+                candidate_peaks=observations,
+                policy=support_policy,
+            )
     elif method_subject.composition is not None:
         if raw is None or settings is None:
             raise CidNlAcquisitionError(
@@ -549,93 +544,6 @@ def _close_backfill_attempt(
         acquisition=acquisition,
         group_hypothesis_id=group_hypothesis_id,
         localization=localization,
-    )
-
-
-def reuse_cid_nl_backfill_peak(
-    *,
-    target: UntargetedCidNlBackfillTarget,
-    capture: CidNlAcquisitionResult,
-    source: AcquisitionSourceIdentity,
-    half_window_min: float,
-) -> UntargetedCidNlBackfillAttemptResult | None:
-    """Ask the group's physical question of measured segments, without new RAW reads.
-
-    The initial method assessment (including all declared NL events) stays intact.
-    A set-level or incomplete composite relation is not missing Direct support.
-    Never create a new segment by narrowing an ambiguous chemical universe.
-    """
-    initial = capture.assessment_input.assessment
-    if initial.reason_codes != ("no_unique_qualifying_relation",):
-        return None
-    sample = capture.assessment_input.sample
-    query = target.sample_query_rt
-    location = target.localization
-    window = _backfill_window(
-        query,
-        half_window_min,
-        None if location is None else location.apex_tolerance_sec,
-    )
-    matches = {}
-    for record in capture.capture_evidence:
-        peak = record.observation_ref
-        if (
-            peak is None
-            or peak not in initial.candidate_peaks
-            or not within_ppm(
-                peak.mz,
-                target.physical_mz,
-                target.method_subject.precursor_tolerance_ppm,
-            )
-        ):
-            continue
-        ev = record.physical_evaluation
-        if ev is None or ev.retained_prepared_signal is None:
-            continue
-        question = mint_physical_peak_question(
-            ev.segment_universe,
-            query_rt_min=query,
-            selection_policy_version=_backfill_policy(
-                location is None or location.reliable
-            ),
-            search_rt_window=window,
-        )
-        answer = answer_physical_peak_question(
-            PreparedSignalResult(ev.prepared, ev.retained_prepared_signal),
-            ev.segment_universe,
-            question,
-        )
-        if (
-            answer.state == "available"
-            and answer.answer.selected_segment == ev.answer.selected_segment
-        ):
-            matches[peak.physical_identity] = (record, answer)
-    if len(matches) != 1:
-        return None
-    record, answer = next(iter(matches.values()))
-    initial_peak = record.observation_ref
-    assert initial_peak is not None
-    (observed,) = mint_physical_peak_observations(
-        sample=sample,
-        trace=record.trace,
-        evaluations=(answer,),
-        signal_processing_profile=answer.prepared.profile,
-        measured_mz=(initial_peak.mz,),
-    )
-    return _close_backfill_attempt(
-        sample=sample,
-        source=source,
-        method_subject=target.method_subject,
-        group_hypothesis_id=target.group_hypothesis_id,
-        localization=location,
-        query_rt_min=window[0],
-        query_rt_max=window[1],
-        support_policy=initial.evaluation_receipt.support_policy,
-        observations=(observed,),
-        backfill_evidence=(),
-        backfill_support=(),
-        backfill_sets=(),
-        acquisition=None,
     )
 
 

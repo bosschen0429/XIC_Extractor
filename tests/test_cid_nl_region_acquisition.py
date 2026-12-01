@@ -280,7 +280,6 @@ def test_scan_shared_by_isotope_and_monoisotope_binds_only_the_subject_ion():
             sample=SampleMetadata("A", "A"),
             acquisition_source=raw.acquisition_source,
             scopes=((subject, (candidate,)),),
-            processing_attempt_id="attempt",
             settings=SETTINGS,
             raw=None,
         )[subject.method_subject_id]

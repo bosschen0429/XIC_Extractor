@@ -6,8 +6,10 @@ import importlib
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
+from xic_extractor.alignment.backfill.cid_nl_evidence import (
+    cid_nl_backfill_searches,
+)
 from xic_extractor.alignment.backfill.cid_nl_planning import (
-    CidNlBackfillDecision,
     CidNlBackfillQuestion,
     plan_grouped_cid_nl_backfills,
     plan_subject_cid_nl_backfills,
@@ -19,7 +21,6 @@ from xic_extractor.alignment.cid_nl_inputs import (
 from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.peak_detection.cid_nl_method_assessment import (
     CidNlMethodAssessment,
-    is_cid_nl_missing_ms1_rejection,
 )
 from xic_extractor.peak_detection.cid_nl_peak_support_models import (
     DdaCidNlPeakSupportPolicy,
@@ -33,7 +34,6 @@ from xic_extractor.untargeted_execution.partition.cid_nl_backfill_acquisition im
     UntargetedCidNlBackfillTarget,
     UntargetedCidNlBackfillTraceBatch,
     backfill_untargeted_cid_nl_sample_subject,
-    reuse_cid_nl_backfill_peak,
 )
 from xic_extractor.untargeted_execution.partition.cid_nl_region_acquisition import (
     CidNlSampleRegion,
@@ -66,36 +66,24 @@ class _RuntimeJobState:
             return self.backfill_attempts[0].backfill_input
         return None
 
-    def apply_backfill_decision(self, decision: CidNlBackfillDecision) -> None:
+    def add_backfill_target(self, question: CidNlBackfillQuestion) -> None:
         """Keep a measured revisit bound to the group which authorized it."""
-        target = UntargetedCidNlBackfillTarget.from_question(decision.question)
-        if decision.action == "reuse":
-            assert self.adapter_result is not None
-            attempt = reuse_cid_nl_backfill_peak(
-                target=target,
-                capture=self.adapter_result,
-                source=self.job.acquisition_source_expectation.source,
-                half_window_min=BACKFILL_HALF_WINDOW_MIN,
+        target = UntargetedCidNlBackfillTarget.from_question(question)
+        self.backfill_targets = tuple(
+            sorted(
+                (*self.backfill_targets, target),
+                key=lambda item: (item.center_rt, item.group_hypothesis_id),
             )
-            if attempt is not None:
-                self.backfill_attempts += (attempt,)
-        elif decision.action == "search":
-            self.backfill_targets = tuple(
-                sorted(
-                    (*self.backfill_targets, target),
-                    key=lambda item: (item.center_rt, item.group_hypothesis_id),
-                )
-            )
+        )
 
 
 @dataclass(frozen=True, slots=True)
 class _BackfillSupportContext:
     """Narrow backfill-only projection of initial assessment facts.
 
-    Backfill execution consumes only the support policy and, when the
-    initial attempt was a missing-MS1 rejection, that initial assessment;
-    ``initial_assessment`` stays ``None`` whenever Backfill would not
-    consume it.
+    Backfill execution consumes the support policy and, when the sample was
+    evaluated, the NL scans its initial assessment measured: a peak the
+    revisit finds may be supported by those inside its query.
     """
 
     initial_assessment: CidNlMethodAssessment | None
@@ -110,7 +98,7 @@ def _backfill_support_context(
     assessment = result.assessment_input.assessment
     return _BackfillSupportContext(
         initial_assessment=(
-            assessment if is_cid_nl_missing_ms1_rejection(assessment) else None
+            assessment if assessment.technical_state == "evaluated" else None
         ),
         support_policy=assessment.evaluation_receipt.support_policy,
     )
@@ -195,7 +183,6 @@ def _execute_initial_assessment_batch(
                 for state in states
                 if state.error is None
             ),
-            processing_attempt_id=job.processing_attempt_id,
             settings=job.settings,
             raw=raw,
         )
@@ -234,9 +221,8 @@ def _apply_backfill_questions(
         state = by_key[key]
         if state.error is not None or state.adapter_result is None:
             continue
-        state.apply_backfill_decision(
-            question.resolve(state.adapter_result.assessment_input.assessment)
-        )
+        if cid_nl_backfill_searches(state.adapter_result.assessment_input.assessment):
+            state.add_backfill_target(question)
 
 
 def plan_partition_backfills(
@@ -252,7 +238,6 @@ def plan_partition_backfills(
     return plan_grouped_cid_nl_backfills(
         prepared.worksets,
         sample_population=tuple(samples.values()),
-        alignment_config=prepared.alignment_config,
         rt_frame=prepared.rt_frame,
         backfill_half_window_min=BACKFILL_HALF_WINDOW_MIN,
     )
