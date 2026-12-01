@@ -33,7 +33,6 @@ from xic_extractor.alignment.peak_band_linking import (
     join_bands_through_link_candidates,
     link_peak_bands,
     link_with_band_drift,
-    settle_members_on_lines,
 )
 from xic_extractor.alignment.rt_drift import ROW_MIN_SAMPLES
 from xic_extractor.alignment.rt_frame import RtFrame
@@ -134,19 +133,17 @@ def group_peak_bands(
                 has_direct_support=has_cid_nl_activation_support,
                 precursor_ppm=precursor_ppm,
             )
-            weaker_peaks = tuple(
-                (stem, _measured_rt_in_frame(stem, rt, rt_frame), mz)
-                for stem, mz, rt in link_candidates
+            bands = join_bands_through_link_candidates(
+                bands,
+                points,
+                tuple(
+                    (stem, _measured_rt_in_frame(stem, rt, rt_frame), mz)
+                    for stem, mz, rt in link_candidates
+                ),
+                injections=injections,
+                has_direct_support=has_cid_nl_activation_support,
+                precursor_ppm=precursor_ppm,
             )
-            for settle in (join_bands_through_link_candidates, settle_members_on_lines):
-                bands = settle(
-                    bands,
-                    points,
-                    weaker_peaks,
-                    injections=injections,
-                    has_direct_support=has_cid_nl_activation_support,
-                    precursor_ppm=precursor_ppm,
-                )
     groups = []
     for label, members in sorted(known.items()):
         mzs = [owner.peak.mz for owner in members]

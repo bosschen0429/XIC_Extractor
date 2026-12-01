@@ -397,51 +397,6 @@ def join_bands_across_gaps(
     )
 
 
-def _lines_among_weaker_peaks(
-    coordinates: Sequence[tuple[SampleLocalMS1Owner, float]],
-    candidates: Sequence[tuple[str, float, float]],
-    *,
-    injections: InjectionSequence,
-    precursor_ppm: float,
-) -> tuple[dict[str, int], dict[str, list[tuple[float, float, int]]]]:
-    """Link measured and weaker peaks into lines.
-
-    Returns each owner's line, and per sample every peak as (RT, m/z, line).
-    """
-    measured = [
-        (owner.sample_stem, rt, owner.peak.mz, (0, owner.peak.measured_order_key))
-        for owner, rt in coordinates
-    ]
-    weaker = [
-        (stem, rt, mz, (1, mz))
-        for stem, rt, mz in sorted(set(candidates))
-        if stem in injections
-    ]
-    points = (*measured, *weaker)
-    line_of_owner: dict[str, int] = {}
-    peaks: dict[str, list[tuple[float, float, int]]] = defaultdict(list)
-    for index, line in _linked_components(
-        points,
-        injections=injections,
-        max_rt_step_min=MAX_CALIBRATED_RT_STEP_MIN,
-        precursor_ppm=precursor_ppm,
-    ):
-        stem, rt, mz, _ = points[index]
-        peaks[stem].append((rt, mz, line))
-        if index < len(measured):
-            line_of_owner[coordinates[index][0].owner_id] = line
-    return line_of_owner, peaks
-
-
-def _is_another_peak(distance: float) -> bool:
-    """Far enough to be a second peak of the injection, near enough to be mistaken."""
-    return (
-        MAX_SEGMENT_LEVEL_DIFFERENCE_MIN
-        < abs(distance)
-        <= 2 * MAX_CALIBRATED_RT_STEP_MIN
-    )
-
-
 def join_bands_through_link_candidates(
     bands: Sequence[LinkedPeakBand],
     coordinates: Sequence[tuple[SampleLocalMS1Owner, float]],
@@ -473,12 +428,28 @@ def join_bands_through_link_candidates(
     """
     if not candidates:
         return tuple(bands)
-    line_of_owner, lined_peaks = _lines_among_weaker_peaks(
-        coordinates, candidates, injections=injections, precursor_ppm=precursor_ppm
-    )
-    peaks_of_sample = {
-        stem: [(rt, mz) for rt, mz, _ in peaks] for stem, peaks in lined_peaks.items()
+    measured = [
+        (owner.sample_stem, rt, owner.peak.mz, (0, owner.peak.measured_order_key))
+        for owner, rt in coordinates
+    ]
+    weaker = [
+        (stem, rt, mz, (1, mz))
+        for stem, rt, mz in sorted(set(candidates))
+        if stem in injections
+    ]
+    line_of_owner = {
+        coordinates[index][0].owner_id: line
+        for index, line in _linked_components(
+            (*measured, *weaker),
+            injections=injections,
+            max_rt_step_min=MAX_CALIBRATED_RT_STEP_MIN,
+            precursor_ppm=precursor_ppm,
+        )
+        if index < len(measured)
     }
+    peaks_of_sample: dict[str, list[tuple[float, float]]] = defaultdict(list)
+    for stem, rt, mz, _ in (*measured, *weaker):
+        peaks_of_sample[stem].append((rt, mz))
     rt_by_owner = {owner.owner_id: rt for owner, rt in coordinates}
 
     def neighbours(band: LinkedPeakBand) -> list[list[float]]:
@@ -488,7 +459,9 @@ def join_bands_through_link_candidates(
                 rt - rt_by_owner[owner.owner_id]
                 for rt, mz in peaks_of_sample[owner.sample_stem]
                 if within_ppm(mz, owner.peak.mz, precursor_ppm)
-                and _is_another_peak(rt - rt_by_owner[owner.owner_id])
+                and MAX_SEGMENT_LEVEL_DIFFERENCE_MIN
+                < abs(rt - rt_by_owner[owner.owner_id])
+                <= 2 * MAX_CALIBRATED_RT_STEP_MIN
             ]
             for owner in band.members
         ]
@@ -585,164 +558,6 @@ def join_bands_through_link_candidates(
         for i, band in enumerate(bands)
         if i not in parent or root(i) == i
     )
-
-
-def settle_members_on_lines(
-    bands: Sequence[LinkedPeakBand],
-    coordinates: Sequence[tuple[SampleLocalMS1Owner, float]],
-    candidates: Sequence[tuple[str, float, float]],
-    *,
-    injections: InjectionSequence,
-    has_direct_support: Callable[[SampleLocalMS1Owner], bool],
-    precursor_ppm: float = MAX_BAND_PRECURSOR_SPAN_PPM,
-) -> tuple[LinkedPeakBand, ...]:
-    """Give single members to the line the weaker peaks show them on.
-
-    An established band's line is the one holding most of its members. With the
-    weaker peaks of ``candidates`` linked in, a line is known in injections the
-    band has no member in, so three member-level facts can be read:
-
-    - a member that is not on its band's line, in an injection where that line
-      has its own peak, is another peak. It leaves the band, which keeps its
-      line; the band's value there is left to Backfill.
-    - such other peaks, and direct peaks of unestablished bands that are other
-      peaks of the same band, are one compound when they share a line: two or
-      more direct ones make a row.
-    - a peak of an unestablished band, or of an established band with no line
-      of its own, that is on an established band's line within
-      ``MAX_SEGMENT_LEVEL_DIFFERENCE_MIN`` of that band's nearest members joins
-      it, where the band has no member yet.
-
-    A line held by two established bands decides nothing.
-    """
-    if not candidates:
-        return tuple(bands)
-    line_of_owner, peaks = _lines_among_weaker_peaks(
-        coordinates, candidates, injections=injections, precursor_ppm=precursor_ppm
-    )
-    rt = {owner.owner_id: value for owner, value in coordinates}
-
-    def direct(members: Sequence[SampleLocalMS1Owner]) -> int:
-        return sum(has_direct_support(o) for o in members)
-
-    def own_line(members: Sequence[SampleLocalMS1Owner]) -> int | None:
-        counts: dict[int, int] = defaultdict(int)
-        for owner in members:
-            if owner.owner_id in line_of_owner:
-                counts[line_of_owner[owner.owner_id]] += 1
-        if not counts:
-            return None
-        line, count = max(counts.items(), key=lambda item: (item[1], -item[0]))
-        return line if 2 * count > len(members) else None
-
-    located = [all(o.sample_stem in injections for o in band.members) for band in bands]
-    line_of_row = {
-        i: line
-        for i, band in enumerate(bands)
-        if located[i]
-        and direct(band.members) >= 2
-        and (line := own_line(band.members)) is not None
-    }
-    rows_of_line: dict[int, list[int]] = defaultdict(list)
-    for i, line in line_of_row.items():
-        rows_of_line[line].append(i)
-    row_of_line = {
-        line: rows[0] for line, rows in rows_of_line.items() if len(rows) == 1
-    }
-    members = {i: list(band.members) for i, band in enumerate(bands)}
-
-    def is_other_peak_of(owner: SampleLocalMS1Owner, row: int) -> bool:
-        return line_of_owner.get(owner.owner_id) != line_of_row[row] and any(
-            line == line_of_row[row]
-            and within_ppm(mz, owner.peak.mz, precursor_ppm)
-            and _is_another_peak(value - rt[owner.owner_id])
-            for value, mz, line in peaks[owner.sample_stem]
-        )
-
-    def level_near(row: int, sample_stem: str) -> float:
-        nearest = sorted(
-            members[row],
-            key=lambda o: (
-                injections.position_gap(o.sample_stem, sample_stem),
-                o.sample_stem,
-            ),
-        )[:4]
-        return median(rt[o.owner_id] for o in nearest)
-
-    def fits_mass(row_members: Sequence[SampleLocalMS1Owner], mz: float) -> bool:
-        masses = [o.peak.mz for o in row_members] + [mz]
-        return within_ppm(max(masses), min(masses), precursor_ppm)
-
-    others: dict[tuple[int, int], list[SampleLocalMS1Owner]] = defaultdict(list)
-    for row, line in line_of_row.items():
-        if row_of_line.get(line) != row:
-            continue
-        stray = [o for o in members[row] if is_other_peak_of(o, row)]
-        if stray and direct(members[row]) - direct(stray) >= 2:
-            gone = {o.owner_id for o in stray}
-            members[row] = [o for o in members[row] if o.owner_id not in gone]
-            for owner in stray:
-                others[row, line_of_owner[owner.owner_id]].append(owner)
-    loose = [
-        i
-        for i, band in enumerate(bands)
-        if located[i] and i not in line_of_row and direct(band.members)
-    ]
-    for i in loose:
-        kept = []
-        for owner in members[i]:
-            target = row_of_line.get(line_of_owner.get(owner.owner_id, -1))
-            if (
-                target is not None
-                and all(o.sample_stem != owner.sample_stem for o in members[target])
-                and fits_mass(members[target], owner.peak.mz)
-                and _within_link_step(
-                    abs(rt[owner.owner_id] - level_near(target, owner.sample_stem)),
-                    MAX_SEGMENT_LEVEL_DIFFERENCE_MIN,
-                )
-            ):
-                members[target].append(owner)
-                continue
-            rival = next(
-                (
-                    r
-                    for r in sorted(row_of_line.values())
-                    if owner.owner_id in line_of_owner and is_other_peak_of(owner, r)
-                ),
-                None,
-            )
-            if rival is not None and has_direct_support(owner):
-                others[rival, line_of_owner[owner.owner_id]].append(owner)
-            kept.append(owner)
-        members[i] = kept
-    made: list[tuple[SampleLocalMS1Owner, ...]] = []
-    taken: set[str] = set()
-    for (_, _), owners in sorted(others.items()):
-        chosen: dict[str, SampleLocalMS1Owner] = {}
-        for owner in sorted(owners, key=lambda o: (o.sample_stem, o.owner_id)):
-            if owner.sample_stem not in chosen and fits_mass(
-                tuple(chosen.values()), owner.peak.mz
-            ):
-                chosen[owner.sample_stem] = owner
-        if direct(tuple(chosen.values())) >= 2:
-            made.append(tuple(chosen.values()))
-            taken.update(o.owner_id for o in chosen.values())
-    result: list[LinkedPeakBand] = []
-    for i, band in enumerate(bands):
-        left = tuple(o for o in members[i] if o.owner_id not in taken)
-        if left == band.members:
-            result.append(band)
-        elif left:
-            result.append(LinkedPeakBand(left, band.coefficients, band.drift_reference))
-    placed = {o.owner_id for band in result for o in band.members} | taken
-    result.extend(
-        LinkedPeakBand((owner,))
-        for owners in others.values()
-        for owner in owners
-        if owner.owner_id not in placed
-    )
-    result.extend(LinkedPeakBand(owners) for owners in made)
-    return tuple(result)
 
 
 def competing_band_members(
