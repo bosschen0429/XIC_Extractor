@@ -17,6 +17,7 @@ from xic_extractor.applications.untargeted.request import (
     UntargetedExecutionContext,
     UntargetedRequest,
 )
+from xic_extractor.configuration.delta_mass import DeltaMassDiscoveryStrategy
 from xic_extractor.configuration.execution_profile import (
     ExecutionProfile,
     UntargetedExecutionPolicy,
@@ -77,10 +78,9 @@ class UntargetedAnalysis:
     ) -> None:
         request = deepcopy(request)
         preset = request.preset_snapshot or load_preset(request.preset)
-        request = replace(request, preset_snapshot=preset)
+        self.recipe: BoundCidNlRecipe | DeltaMassDiscoveryStrategy
         if uses_delta_mass(preset.tags):
-            resolve_delta_mass_discovery(preset, label=request.preset)
-            self.recipe = None
+            self.recipe = resolve_delta_mass_discovery(preset, label=request.preset)
         else:
             self.recipe = bind_cid_nl_recipe(
                 preset, recipe_overrides=request.tuning_overrides
@@ -103,20 +103,17 @@ class UntargetedAnalysis:
 
     def execute(self) -> dict[str, Any]:
         self._raise_if_cancelled("Untargeted run cancelled before start")
-        delta_mass = self.recipe is None
-        summary = (
-            self._run_delta_mass()
-            if self.recipe is None
-            else self._run_full(self.recipe)
-        )
+        recipe = self.recipe
+        if isinstance(recipe, DeltaMassDiscoveryStrategy):
+            summary = self._run_delta_mass(recipe)
+            modules = {"delta_mass": "completed"}
+        else:
+            summary = self._run_full(recipe)
+            modules = {"alignment": "completed", "backfill": "enabled"}
         summary["published_paths"] = [
             str(path) for path in _ordered_existing_paths(self.available_outputs)
         ]
-        summary["modules"] = (
-            {"delta_mass": "completed"}
-            if delta_mass
-            else {"alignment": "completed", "backfill": "enabled"}
-        )
+        summary["modules"] = modules
         summary["samples"] = [asdict(row) for row in self.samples]
         return summary
 
@@ -156,21 +153,17 @@ class UntargetedAnalysis:
         summary.update(_alignment_summary(outputs))
         return summary
 
-    def _run_delta_mass(self) -> dict[str, Any]:
+    def _run_delta_mass(self, strategy: DeltaMassDiscoveryStrategy) -> dict[str, Any]:
         """Delta Mass Discovery only: diagnostic candidates, no Alignment or matrix.
 
         A composite with CID-NL dR first runs dR Discovery on the same RAW and
         joins its peaks, as the command-line route does in two steps.
         """
         request = self.request
-        assert request.preset_snapshot is not None
         self.stage = "讀取 RAW 資料來源"
         raw_paths = self._prepare_samples(request.raw_dir)
         if request.raw_dir is None or not raw_paths:
             raise ValueError(f"RAW 資料夾中找不到 .raw 檔案：{request.raw_dir}")
-        strategy = resolve_delta_mass_discovery(
-            request.preset_snapshot, label=request.preset
-        )
         cid_nl_store = None
         if strategy.cid_nl_composite:
             cid_nl_store = self._run_cid_nl_dr(raw_paths).store

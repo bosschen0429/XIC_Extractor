@@ -1,10 +1,11 @@
-"""Shared, in-memory Delta Mass pattern settings."""
+"""In-memory Delta Mass patterns and Discovery run settings."""
 
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass
 
+from xic_extractor.configuration.mass_recalibration import MassRecalibration
 from xic_extractor.validation_primitives import require_finite_real
 
 
@@ -48,6 +49,15 @@ class DeltaMassPatternSettings:
     min_base_support: float = 0.25
     shape_reference_position: str = ""
     ratio_reference_position: str = ""
+
+
+@dataclass(frozen=True)
+class DeltaMassDiscoveryStrategy:
+    label: str
+    settings: DeltaMassPatternSettings
+    cid_nl_composite: bool
+    smoothing_window_sec: float = 6.6
+    mass_recalibration: MassRecalibration = MassRecalibration.NONE
 
 
 def validate_delta_mass_pattern(model: DeltaMassPatternSettings) -> None:

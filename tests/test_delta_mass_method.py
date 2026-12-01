@@ -3,6 +3,7 @@
 import pytest
 
 from xic_extractor.configuration.delta_mass import (
+    DeltaMassDiscoveryStrategy,
     DeltaMassPatternSettings,
     DeltaMassPosition,
 )
@@ -350,7 +351,6 @@ def test_smoothing_seconds_convert_to_scan_points_without_changing_shared_defaul
     from xic_extractor.discovery.delta_mass_pipeline import (
         detector_settings_for_interval,
     )
-    from xic_extractor.discovery.delta_mass_strategy import DeltaMassDiscoveryStrategy
     from xic_extractor.discovery.local_ms1_features import LocalMs1FeatureSettings
 
     baseline = LocalMs1FeatureSettings().gaussian_window_points

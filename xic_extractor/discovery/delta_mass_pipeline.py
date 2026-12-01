@@ -9,6 +9,7 @@ from pathlib import Path
 
 import numpy as np
 
+from xic_extractor.configuration.delta_mass import DeltaMassDiscoveryStrategy
 from xic_extractor.discovery.delta_mass_patterns import (
     DeltaMassCandidate,
     complete_delta_mass_candidates,
@@ -18,7 +19,6 @@ from xic_extractor.discovery.delta_mass_publication import (
     DeltaMassDiscoveryOutputs,
     write_delta_mass_outputs,
 )
-from xic_extractor.discovery.delta_mass_strategy import DeltaMassDiscoveryStrategy
 from xic_extractor.discovery.local_ms1_features import (
     LocalMs1FeatureSettings,
     build_local_ms1_feature_table,

@@ -331,8 +331,8 @@ id = "delta-mass-method-stays-inward"
 name = "Delta-mass method code does not acquire, publish or spawn"
 type = "forbidden"
 source_modules = [
+    "xic_extractor.configuration.delta_mass",
     "xic_extractor.discovery.delta_mass_patterns",
-    "xic_extractor.discovery.delta_mass_strategy",
 ]
 forbidden_modules = [
     "xic_extractor.raw_reader",
@@ -355,7 +355,6 @@ source_modules = [
     "xic_extractor.discovery.delta_mass_publication",
     "xic_extractor.discovery.delta_mass_patterns",
     "xic_extractor.discovery.delta_mass_pipeline",
-    "xic_extractor.discovery.delta_mass_strategy",
     "scripts.run_delta_mass_discovery",
 ]
 forbidden_modules = [
@@ -379,7 +378,6 @@ forbidden_modules = [
     "xic_extractor.discovery.delta_mass_publication",
     "xic_extractor.discovery.delta_mass_patterns",
     "xic_extractor.discovery.delta_mass_pipeline",
-    "xic_extractor.discovery.delta_mass_strategy",
 ]
 allow_indirect_imports = true
 ignore_imports = [
