@@ -290,6 +290,154 @@ def test_backfill_batch_retains_shape_contradictions_as_soft_risk(
     } == {owners[name].owner_id for name in accepted}
 
 
+def test_backfill_peak_refused_without_a_rival_is_no_usable_peak(tmp_path):
+    """Admission refuses an unlocated MS1-only peak 90 s from the row, while
+    no other row holds it: the cell has no usable peak, not a claimed one."""
+    from xic_extractor.alignment.cid_nl_predecessor_cells import (
+        compose_cid_nl_predecessor_cells,
+    )
+    from xic_extractor.peak_detection.detector_invocations import (
+        GROUP_BACKFILL_DETECTOR,
+    )
+
+    names = ("reference1", "reference2", "near", "far")
+    fixture = build_processing_identity_no_raw_fixture(tmp_path, sample_stems=names)
+    offsets = np.linspace(-0.6, 0.6, 121)
+    values = 1000 * np.exp(-0.5 * (offsets / 0.07) ** 2)
+
+    def assessment_at(name, apex, *, supported):
+        sample = fixture.sample(name)
+        source = fixture.source(sample)
+        trace = Trace.from_arrays(
+            sample_name=name,
+            mz=500.0,
+            rt=offsets + apex,
+            intensity=values,
+            rt_min=apex - 0.6,
+            rt_max=apex + 0.6,
+            ppm_tol=10.0,
+            acquisition_source_id=source.acquisition_source_id,
+        )
+        peak = trace_peak(
+            sample=sample,
+            trace=trace,
+            integration=IntegrationResult(
+                rt_left_min=apex - 0.6,
+                rt_apex_min=apex,
+                rt_right_min=apex + 0.6,
+                raw_apex_rt_min=apex,
+                rt_width_min=1.2,
+                height_raw=1000.0,
+                height_smoothed=1000.0,
+                area_raw_counts_seconds=float(np.trapezoid(values, offsets) * 60),
+                integration_method="raw_trapezoid",
+                boundary_sources=("candidate_interval",),
+                raw_scan_indices=tuple(range(len(offsets))),
+            ),
+            proposal_sources=("local_minimum",),
+        )
+        evidence = cid_nl_evidence(fixture, name, scan_number=101, scan_rt_min=apex)
+        return mint_cid_nl_method_assessment(
+            sample=sample,
+            acquisition_source=source,
+            target=fixture.target,
+            detector_invocation_id=(
+                f"initial:{name}" if supported else GROUP_BACKFILL_DETECTOR
+            ),
+            evaluation_receipt=CidNlEvaluationReceipt(
+                query_rt_min=apex - 0.6,
+                query_rt_max=apex + 0.6,
+                support_policy=cid_nl_support_policy(),
+                acquisition_supported=True,
+                search_completed=True,
+                reason_code=None,
+            ),
+            candidate_peaks=(peak,),
+            evidence_refs=(evidence,) if supported else (),
+            individual_support_refs=(
+                (cid_nl_unique_support(fixture, name, peak=peak, evidence=evidence),)
+                if supported
+                else ()
+            ),
+        )
+
+    assessments = {
+        "reference1": assessment_at("reference1", 8.0, supported=True),
+        "reference2": assessment_at("reference2", 8.0, supported=True),
+        "near": assessment_at("near", 8.0, supported=False),
+        "far": assessment_at("far", 9.5, supported=False),
+    }
+    references = tuple(
+        owner_from_cid_nl_assessment_support(
+            sample=fixture.sample(name),
+            assessment=assessments[name],
+            hypothesis=compose_cid_nl_peak_hypotheses_from_assessment(
+                sample=fixture.sample(name), assessment=assessments[name]
+            )[0],
+        )
+        for name in ("reference1", "reference2")
+    )
+    config = AlignmentConfig()
+    frame = SampleRtFrame(injections=InjectionSequence({}))
+    (group,) = group_peak_bands(
+        references,
+        config=config,
+        rt_frame=frame,
+        known_identity_bindings=tuple((o.owner_id, "target") for o in references),
+    )
+    initial = CrossSampleGroupingResult(
+        samples=fixture.samples,
+        rt_frame=frame,
+        partition_transition=CrossSamplePartitionTransition(
+            status="assessable",
+            predecessors=(group,),
+            successors=(group,),
+            reason="unchanged_membership_no_lineage",
+        ),
+    )
+    backfills = {
+        (
+            group.group_hypothesis_id,
+            fixture.sample(name).sample_name,
+            assessments[name].method_subject.method_subject_id,
+        ): (fixture.sample(name), assessments[name])
+        for name in ("near", "far")
+    }
+    *_, rejected = admit_cid_nl_group_backfills(
+        result=initial,
+        groups=(group,),
+        backfills=backfills,
+        alignment_config=config,
+        member_observations={
+            peak.physical_identity: peak
+            for assessment in assessments.values()
+            for peak in assessment.candidate_peaks
+        },
+    )
+    far_key = (group.group_hypothesis_id, fixture.sample("far").sample_name)
+    assert rejected == {far_key: False}
+
+    def far_state(claimed):
+        cells = compose_cid_nl_predecessor_cells(
+            groups=(group,),
+            sample_assessments=tuple(
+                (fixture.sample(name), assessments[name])
+                for name in ("reference1", "reference2")
+            ),
+            alignment_config=config,
+            rt_frame=frame,
+            backfill_assessments_by_group=backfills,
+            retained_hypotheses_by_assessment={},
+            rejected_backfill_cells={far_key: claimed},
+        )
+        (cell,) = (c for c in cells if c.sample_key == far_key[1])
+        assert cell.peak_observation is None
+        return cell.evidence_state()
+
+    assert far_state(False) == "searched_no_observation"
+    assert far_state(True) == "unresolved"
+
+
 @pytest.mark.parametrize("empty", [False, True])
 def test_backfill_query_and_empty_completion_keep_sample_rt_separate_from_group(
     tmp_path, monkeypatch, empty

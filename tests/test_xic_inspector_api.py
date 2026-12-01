@@ -489,7 +489,6 @@ def test_source_labels_explain_recorded_group_and_sample_outcome(
             "variant": "numeric",
             "value": 700.0,
             "source": source_code,
-            "evidence_states": ["ms1_only_backfill_observation"],
         },
     ][:sample_count]
     report, _, _ = create_inspector_report(

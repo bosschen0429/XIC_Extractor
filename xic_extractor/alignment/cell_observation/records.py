@@ -74,10 +74,6 @@ class CellObservation:
             else self.peak_observation.physical_peak_key
         )
 
-    @property
-    def reason_codes(self) -> tuple[str, ...]:
-        return self.method_assessment.reason_codes
-
     def evidence_state(self) -> FinalCellEvidenceState:
         """The cell's own method meaning; lineage is closed by its caller."""
         return resolve_cid_nl_cell_evidence(

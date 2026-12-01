@@ -219,12 +219,11 @@ def _quality_review_report(tmp_path, *, membership_risks=None):
         cell = NS(
             peak_observation=observation,
             method_result="SUPPORT",
-            reason_codes=(),
             physical_peak_key=f"obs-{sid}",
         )
         decision = NS(
             subject=NS(canonical_sample=NS(sample_name=sid)),
-            evidence=NS(effective_cells=(cell,), evidence_states=()),
+            evidence=NS(effective_cells=(cell,)),
             variant="quantified",
             value=value,
             source="raw_trapezoid",

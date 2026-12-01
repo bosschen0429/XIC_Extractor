@@ -90,10 +90,6 @@ def review_cell(decision: ProductionCellDecision) -> dict[str, Any]:
             else None
         ),
         "source": decision.source,
-        "evidence_states": evidence.evidence_states,
-        "reason_codes": sorted(
-            {reason for cell in cells for reason in cell.reason_codes}
-        ),
         "support_origin": (
             decision.origin
             if decision.value is not None and decision.origin is not None

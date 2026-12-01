@@ -196,7 +196,7 @@ class _Report:
         """Cells of the given rows (or of every row) by feature and sample."""
         query = (
             "SELECT g.feature_id,c.group_id,c.sample,c.variant,c.value,c.apex_rt_min,"
-            "c.source,c.support_origin,c.evidence_states,c.reason_codes,"
+            "c.source,c.support_origin,"
             "(SELECT json_group_array(flag) FROM (SELECT flag FROM cell_risk_flags f "
             "WHERE f.group_id=c.group_id AND f.sample=c.sample ORDER BY flag)) "
             "FROM cells c JOIN groups g ON g.id=c.group_id"
@@ -242,8 +242,6 @@ class _Report:
             apex,
             source,
             origin,
-            evidence_states,
-            reason_codes,
             risk_flags,
         ) in rows:
             sid = self.samples[sample]
@@ -255,8 +253,6 @@ class _Report:
                 "value": value,
                 "apex_rt_min": apex,
                 "source": source,
-                "evidence_states": json.loads(evidence_states),
-                "reason_codes": json.loads(reason_codes),
                 "support_origin": origin,
                 "observation_ids": [key for key, _ in observed],
                 "signal_quality": [

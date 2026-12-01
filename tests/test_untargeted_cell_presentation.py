@@ -27,16 +27,12 @@ def test_three_cell_questions_keep_origins_values_and_real_risks(tmp_path):
             "value": 456.0,
             "variant": "numeric",
             "support_origin": "backfilled",
-            "evidence_states": ["ms1_only_backfill_observation"],
-            "reason_codes": ["no_unique_qualifying_relation"],
         },
         {
             "sample_key": "S3",
             "value": None,
             "variant": "unavailable",
             "support_origin": "unavailable",
-            "evidence_states": ["unavailable"],
-            "reason_codes": ["insufficient_method_evidence"],
         },
     ]
     report, matrix, _ = create_inspector_report(

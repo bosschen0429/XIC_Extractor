@@ -354,13 +354,13 @@ def test_named_cells_preserve_values_and_details_across_input_order(tmp_path):
             "sample_key": "S1",
             "variant": "numeric",
             "value": 11.0,
-            "reason_codes": ["first"],
+            "source": "first",
         },
         {
             "sample_key": "S2",
             "variant": "numeric",
             "value": 22.0,
-            "reason_codes": ["second"],
+            "source": "second",
         },
     ]
     outputs = []
@@ -384,9 +384,9 @@ def test_named_cells_preserve_values_and_details_across_input_order(tmp_path):
                 "SELECT sample,value FROM cells ORDER BY sample"
             ).fetchall() == [(0, 11.0), (1, 22.0)]
     assert outputs[0] == outputs[1]
-    assert {k: (v["value"], v["reason_codes"]) for k, v in outputs[0].items()} == {
-        ("F1", "S1"): (11.0, ["first"]),
-        ("F1", "S2"): (22.0, ["second"]),
+    assert {k: (v["value"], v["source"]) for k, v in outputs[0].items()} == {
+        ("F1", "S1"): (11.0, "first"),
+        ("F1", "S2"): (22.0, "second"),
     }
 
 
