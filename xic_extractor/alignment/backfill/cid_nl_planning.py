@@ -17,7 +17,7 @@ from xic_extractor.alignment.band_rt_location import (
     BandRtLocator,
 )
 from xic_extractor.alignment.cell_observation.group_context import (
-    select_cid_nl_group_backfill_subject,
+    cid_nl_group_search_subject,
 )
 from xic_extractor.alignment.cid_nl_grouping import has_cid_nl_activation_support
 from xic_extractor.alignment.config import AlignmentConfig
@@ -75,17 +75,7 @@ def plan_grouped_cid_nl_backfills(
         ):
             if not target_ids:
                 continue
-            subject = select_cid_nl_group_backfill_subject(
-                group,
-                tuple(
-                    {
-                        owner.assessment.method_subject
-                        for owner in group.owners
-                        if owner.assessment is not None
-                        and has_cid_nl_activation_support(owner)
-                    }
-                ),
-            )
+            subject = cid_nl_group_search_subject(group)
             reference_samples = frozenset(
                 owner.sample_stem
                 for owner in group.owners
@@ -164,8 +154,6 @@ def _band_locator(group: CrossSamplePeakGroupHypothesis) -> BandRtLocator:
     ]
     return BandRtLocator(
         apices,
-        raw_trajectory=group.inference_basis is not None
-        and group.inference_basis.raw_trajectory,
         tolerance_floor_sec=max(MIN_APEX_TOLERANCE_SEC, median(half_widths_sec))
         if half_widths_sec
         else MIN_APEX_TOLERANCE_SEC,

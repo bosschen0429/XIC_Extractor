@@ -29,7 +29,7 @@ from xic_extractor.alignment.peak_band_linking import (
     LinkedPeakBand,
     band_extension_distance,
     competing_band_members,
-    join_bands_on_one_raw_trajectory,
+    join_bands_across_gaps,
     link_peak_bands,
     link_with_band_drift,
 )
@@ -108,8 +108,9 @@ def group_peak_bands(
             unite_seeds=stage == "final",
         )
         if stage == "final":
-            bands = join_bands_on_one_raw_trajectory(
+            bands = join_bands_across_gaps(
                 bands,
+                points,
                 injections=injections,
                 has_direct_support=has_cid_nl_activation_support,
                 precursor_ppm=precursor_ppm,
@@ -137,16 +138,9 @@ def group_peak_bands(
         and sum(has_cid_nl_activation_support(o) for o in band.members) >= 2
     )
     planes = {}
-    raw_points = (
-        tuple((owner, owner.peak.rt_apex_min) for owner in ordinary)
-        if any(band.raw_line is not None for band in established_bands)
-        else ()
-    )
     for band in established_bands:
         plane = points
-        if band.raw_line is not None:
-            plane = raw_points
-        elif (
+        if (
             band.drift_reference is not None
             and drift is not None
             and lookup is not None
@@ -171,7 +165,6 @@ def group_peak_bands(
                 (candidate, rt),
                 injections=injections,
                 precursor_ppm=precursor_ppm,
-                raw_line=band.raw_line,
             )
             if distance is not None:
                 key = (distance, measured_members((*band.members, candidate)))
@@ -190,7 +183,6 @@ def group_peak_bands(
                     injections=injections,
                     has_direct_support=has_cid_nl_activation_support,
                     precursor_ppm=precursor_ppm,
-                    raw_line=band.raw_line,
                 ),
                 competing_extensions,
             )
@@ -217,9 +209,7 @@ def _group(
         members,
         disposition="established" if established else "provisional",
         evidence="known_identity" if label is not None else "peak_band",
-        inference_basis=BandInference(
-            label, band.coefficients, raw_trajectory=band.raw_line is not None
-        ),
+        inference_basis=BandInference(label, band.coefficients),
         drift_reference=band.drift_reference,
         member_risks=risks,
     )
@@ -252,9 +242,7 @@ def _competition_risks(
                     selected_owners=selected,
                     alternative_partition=alternative,
                     equivalent_alternatives=(),
-                    rt_basis="raw_trajectory"
-                    if band.raw_line is not None
-                    else "band_drift"
+                    rt_basis="band_drift"
                     if band.drift_reference
                     else "calibrated_band",
                     risk_flags=("accepted_competition",),

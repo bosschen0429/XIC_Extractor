@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from xic_extractor.alignment.cid_nl_grouping import has_cid_nl_activation_support
 from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.alignment.cross_sample.peak_groups import (
     CrossSamplePeakGroupHypothesis,
@@ -26,14 +27,25 @@ class CellObservationContractError(ValueError):
     """Raised when one assessment cannot enter an existing group cell exactly."""
 
 
-def select_cid_nl_group_backfill_subject(
+def cid_nl_group_search_subject(
     group: CrossSamplePeakGroupHypothesis,
-    subjects: tuple[CidNlMethodSubject, ...],
 ) -> CidNlMethodSubject:
-    """Select the same canonical search subject before and after cell assembly."""
+    """The one subject that Backfill searches and every cell of the group reads.
+
+    It comes from the owners with direct CID-NL support, so a bridging MS1
+    owner from another channel cannot redirect the group's cells to a subject
+    Backfill never searched; a group without direct support uses its owners'
+    subjects. The closest precursor to the group centre wins.
+    """
+    subjects = [
+        (owner.assessment.method_subject, has_cid_nl_activation_support(owner))
+        for owner in group.owners
+        if owner.assessment is not None
+    ]
     center = group.group_center_mz
     return min(
-        subjects,
+        {subject for subject, direct in subjects if direct}
+        or {subject for subject, _ in subjects},
         key=lambda subject: (
             abs(subject.precursor_mz - center) / max(abs(center), 1e-12),
             subject.method_subject_id,
@@ -59,28 +71,11 @@ class CidNlCellGroupContext:
     config: AlignmentConfig
     rt_frame: RtFrame
     sample_universe: frozenset[str] | None = None
-    _method_subjects: tuple[CidNlMethodSubject, ...] = field(
-        init=False, repr=False, compare=False
-    )
     _method_subject: CidNlMethodSubject = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
-        subjects = tuple(
-            sorted(
-                {
-                    support.assessment.method_subject.method_subject_id: (
-                        support.assessment.method_subject
-                    )
-                    for support in self.supports
-                }.values(),
-                key=lambda subject: subject.method_subject_id,
-            )
-        )
-        object.__setattr__(self, "_method_subjects", subjects)
         object.__setattr__(
-            self,
-            "_method_subject",
-            select_cid_nl_group_backfill_subject(self.group, subjects),
+            self, "_method_subject", cid_nl_group_search_subject(self.group)
         )
 
     @property
@@ -90,10 +85,6 @@ class CidNlCellGroupContext:
             for support in self.supports
             if support.hypothesis.method == HYPOTHESIS_METHOD_DDA_CID_NL
         )
-
-    @property
-    def method_subjects(self) -> tuple[CidNlMethodSubject, ...]:
-        return self._method_subjects
 
     @property
     def method_subject(self) -> CidNlMethodSubject:

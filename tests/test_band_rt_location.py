@@ -284,7 +284,7 @@ def test_unused_far_side_of_a_gap_is_not_interpolation_support():
         injections=InjectionSequence(orders), sample_cohorts=dict.fromkeys(orders, "B")
     )
     early = tuple(cid_nl_owner(f"s{i}", "lead", apex_rt=20.0) for i in range(76))
-    late = tuple(cid_nl_owner(f"s{i}", "tail", apex_rt=20.18) for i in (120, 121, 122))
+    late = tuple(cid_nl_owner(f"s{i}", "tail", apex_rt=20.05) for i in (120, 121, 122))
     for population in (early, early + late):
         (group,) = group_peak_bands(
             population, config=AlignmentConfig(), rt_frame=frame
@@ -299,51 +299,3 @@ def test_unused_far_side_of_a_gap_is_not_interpolation_support():
         for stem in ("s84", "s90"):
             assert results[stem].location.query_rt == pytest.approx(20.0)
             assert results[stem].reliable and not results[stem].bracketed
-
-
-def test_unverified_calibration_cannot_move_a_raw_join_to_another_peak():
-    from tests.membership_fixtures import cid_nl_owner
-    from xic_extractor.alignment.backfill.cid_nl_planning import _band_locator
-    from xic_extractor.alignment.band_grouping import group_peak_bands
-    from xic_extractor.alignment.config import AlignmentConfig
-    from xic_extractor.alignment.sample_rt_calibration import (
-        BatchRtCalibration,
-        RtCalibrationPolicy,
-        SampleRtCalibration,
-    )
-
-    orders = {f"s{i}": i for i in range(43)}
-    target = "s30"
-    frame = SampleRtFrame(
-        injections=InjectionSequence(orders), sample_cohorts=dict.fromkeys(orders, "B")
-    ).with_sample_calibration(
-        BatchRtCalibration(
-            policy=RtCalibrationPolicy(),
-            knots=(),
-            samples={
-                s: SampleRtCalibration(
-                    s,
-                    "calibrated",
-                    ((1.0, 2.0), (39.0, 40.0))
-                    if s == target
-                    else ((2.0, 2.0), (40.0, 40.0)),
-                )
-                for s in orders
-            },
-        )
-    )
-    owners = tuple(
-        cid_nl_owner(s, "band", apex_rt=20.0)
-        for s, i in orders.items()
-        if i < 25 or 34 <= i <= 36
-    )
-    (group,) = group_peak_bands(owners, config=AlignmentConfig(), rt_frame=frame)
-    result = _band_locator(group).backfill_locations(
-        (target,),
-        reference_samples=frozenset(o.sample_stem for o in owners),
-        rt_frame=frame,
-        backfill_half_window_min=1,
-        compare_coordinates=True,
-    )[target]
-    assert result.reliable
-    assert result.location.query_rt == pytest.approx(20.0)

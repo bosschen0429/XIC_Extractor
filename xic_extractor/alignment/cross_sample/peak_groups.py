@@ -35,7 +35,6 @@ class BandInference:
 
     known_identity_label: str | None = None
     rt_drift: DriftCoefficients = DriftCoefficients()
-    raw_trajectory: bool = False
 
 
 @dataclass(frozen=True)
