@@ -143,7 +143,7 @@ const session = createAnalysisSession(idle(), {
     return progress('running');
   },
   prepareStart: () => context,
-  acceptedStart: async (kind, inputs, job, received) => {
+  acceptedStart: async (kind, job, received) => {
     assert.equal(received, context);
     assert.equal(job.job_id, 'job');
     await adoption.promise;

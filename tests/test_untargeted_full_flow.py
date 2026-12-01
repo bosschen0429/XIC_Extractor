@@ -1,6 +1,7 @@
 """Complete method routes with production stage owners and synthetic RAW I/O."""
 
 import csv
+import json
 from dataclasses import asdict, replace
 from pathlib import Path
 
@@ -11,16 +12,25 @@ from tests.untargeted_full_flow_fixtures import (
     FULL_FLOW_EXECUTION,
     install_full_flow_raws,
 )
+from tests.workbench_analysis_fixtures import _terminal
+from tests.workbench_http import workbench_client
 from xic_extractor.applications.untargeted.full_analysis import (
     FullAnalysisRequest,
     UntargetedAnalysis,
 )
 from xic_extractor.configuration.execution_profile import ExecutionProfile
+from xic_extractor.configuration.paths import targets_template_path
 from xic_extractor.discovery.delta_mass_pipeline import run_delta_mass_discovery
-from xic_extractor.discovery.store import DISCOVERY_ARTIFACT_NAME, read_discovery_batch
+from xic_extractor.discovery.store import (
+    DISCOVERY_ARTIFACT_NAME,
+    open_discovery,
+    read_discovery_batch,
+)
 from xic_extractor.presets import load_preset
 from xic_extractor.presets.delta_mass import resolve_delta_mass_discovery
 from xic_extractor.sample_metadata import SampleMetadata, load_sample_metadata
+from xic_workbench.application import create_workspace
+from xic_workbench.methods import method_details
 from xic_workbench.untargeted import parse_request
 
 
@@ -256,6 +266,67 @@ def test_complete_diagnostic_routes_keep_candidates_sample_bound_without_matrix(
     assert result["modules"] == {"delta_mass": "completed"}
     assert result["matrix_tsv"] is None
     assert not list(run.output_dir.glob("alignment*"))
+
+
+def test_untargeted_start_keeps_the_draft_method_in_run_evidence(tmp_path, monkeypatch):
+    raw_dir = tmp_path / "raw"
+    install_full_flow_raws(monkeypatch, raw_dir, delta_mass=True)
+    config_dir = tmp_path / "config"
+    current = config_dir / "current_discovery_method.toml"
+    saved_draft = method_details("pt_pattern")["draft"]
+    run_draft = {
+        **saved_draft,
+        "name": "One-off Delta Mass",
+        "overrides": {
+            **saved_draft["overrides"],
+            "detector": {"smoothing_window_sec": 0.24},
+        },
+    }
+    saved = {
+        "preset": str(current),
+        "preset_snapshot": saved_draft,
+        "targets_csv": "",
+        "raw_dir": str(raw_dir),
+        "dll_dir": str(tmp_path),
+        "output_dir": str(tmp_path / "saved-output"),
+    }
+    output = tmp_path / "one-off-output"
+    dll_dir = tmp_path / "one-off-dll"
+    dll_dir.mkdir()
+    workspace = create_workspace(config_dir=config_dir)
+    with workbench_client(workspace) as request:
+        assert request("/api/untargeted/save", saved)[0] == 200
+        before = request("/api/config")[1]["untargeted"]
+        original_method = current.read_bytes()
+        status, started, _ = request(
+            "/api/analysis/start",
+            {
+                "kind": "untargeted",
+                "values": {
+                    **saved,
+                    "preset_snapshot": run_draft,
+                    "targets_csv": str(targets_template_path()),
+                    "dll_dir": str(dll_dir),
+                    "output_dir": str(output),
+                },
+            },
+        )
+        assert status == 202, started
+        job = _terminal(workspace.analysis.jobs)["job"]
+        assert job["status"] == "succeeded", job
+        assert request("/api/config")[1]["untargeted"] == {
+            **before,
+            "dll_dir": str(dll_dir),
+            "output_dir": str(output),
+        }
+        assert current.read_bytes() == original_method
+
+    run_dir = Path(job["result"]["output_dir"])
+    assert run_dir.parent == output
+    with open_discovery(run_dir / DISCOVERY_ARTIFACT_NAME) as db:
+        (method_json,) = db.execute("SELECT method FROM delta_mass_run").fetchone()
+    assert json.loads(method_json)["detector"]["smoothing_window_sec"] == 0.24
+    assert job["result"]["delta_mass"]["candidate_count"] == 2
 
 
 def test_composite_rejects_a_dr_input_that_is_not_discovery_before_raw(tmp_path):

@@ -18,7 +18,6 @@ import {
   adoptAnalysis,
   analysis,
   state,
-  updateConfig,
 } from "./analysis_state.js";
 import { dirtyTargeted } from "./analysis_targeted.js";
 import {
@@ -59,17 +58,11 @@ function prepareStart(kind, values) {
   return kind === "samples" ? sampleMetadata.prepareJob(values) : null;
 }
 
-async function acceptedStart(kind, values, job, acceptSampleRead) {
+async function acceptedStart(kind, job, acceptSampleRead) {
   analysisStarted();
-  if (kind === "untargeted") {
-    updateConfig({ untargeted: values });
-    dirty("untargeted", false);
-  }
   if (acceptSampleRead) acceptSampleRead(job);
-  if (kind === "targeted") {
-    updateConfig({ settings: { ...values.settings } });
-    dirtyTargeted(false);
-  }
+  if (kind === "untargeted") dirty("untargeted", false);
+  if (kind === "targeted") dirtyTargeted(false);
   if (kind !== "samples") status("分析已開始；關閉分頁不會中斷。");
 }
 const publishing = (snapshot, job) =>

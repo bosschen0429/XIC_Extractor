@@ -151,6 +151,62 @@ def test_rejected_targeted_start_preserves_saved_draft_and_previous_job(
         assert not rejected.exists()
 
 
+def test_targeted_start_runs_a_draft_without_saving_it_for_cli(tmp_path, monkeypatch):
+    raw = synthetic_batch(tmp_path, monkeypatch, {"A": 1000})
+    config_dir = tmp_path / "config"
+    saved_sequence = tmp_path / "saved.csv"
+    saved_sequence.write_text("File Name,Group\nA,Saved group\n", encoding="utf-8")
+    write_work(
+        {"injection_order_source": str(saved_sequence)}, [TARGET], config_dir=config_dir
+    )
+    other_raw, dll_dir = tmp_path / "one-off-raw", tmp_path / "other-dll"
+    other_raw.mkdir()
+    dll_dir.mkdir()
+    (other_raw / "A.raw").write_bytes(b"one-off acquisition")
+    sequence = tmp_path / "one-off.csv"
+    sequence.write_text("File Name,Group\nA,Draft group\n", encoding="utf-8")
+    output = tmp_path / "one-off-output"
+    payload = {
+        "targets": [{**TARGET, "label": "Draft target"}],
+        "settings": {
+            "data_dir": str(other_raw),
+            "dll_dir": str(dll_dir),
+            "injection_order_source": str(sequence),
+        },
+        "output_dir": str(output),
+    }
+    workspace = create_workspace(config_dir=config_dir)
+    with workbench_client(workspace) as request:
+        status, reply, _ = request(
+            "/api/analysis/start", {"kind": "targeted", "values": payload}
+        )
+        assert status == 202, reply
+        job = _terminal(workspace.analysis.jobs)["job"]
+        assert job["status"] == "succeeded", job
+        (published,) = job["result"]["published_paths"]
+        restored = request("/api/config")[1]
+        assert restored["targets"] == [TARGET]
+        assert restored["settings"] == {
+            "data_dir": str(raw),
+            "dll_dir": str(dll_dir),
+            "injection_order_source": str(saved_sequence),
+        }
+        assert restored["targeted_output_dir"] == str(output)
+
+    def facts(path):
+        with closing(load_workbook(path, read_only=True, data_only=True)) as book:
+            columns, cells = book["XIC Results"].values
+            row = dict(zip(columns, cells, strict=True))
+            metadata = {key: value for key, _, value in book["Run Metadata"].values}
+            assert row["Area"] > 0
+            return row["Target"], row["Group"], metadata["raw_dir"]
+
+    assert facts(published) == ("Draft target", "Draft group", str(other_raw))
+    assert run_extraction.main(["--base-dir", str(tmp_path)]) == 0
+    (cli_workbook,) = (tmp_path / "output").glob("*.xlsx")
+    assert facts(cli_workbook) == (TARGET["label"], "Saved group", str(raw))
+
+
 def test_targeted_dispatch_freezes_inputs_until_completion(tmp_path, monkeypatch):
     """A queued run must not read a later batch or method edit."""
 
