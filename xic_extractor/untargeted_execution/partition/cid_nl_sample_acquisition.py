@@ -61,6 +61,8 @@ class CidNlAcquisitionResult:
     assessment_input: UntargetedCidNlAssessmentInput
     candidate_observations: tuple[tuple[str, PeakObservation], ...]
     source_candidate_ids: tuple[str, ...]
+    link_candidates: tuple[tuple[float, float], ...] = ()
+    """The (m/z, apex RT) link candidates of its regions inside this subject's mass."""
 
 
 def assess_sample_regions(
@@ -231,6 +233,14 @@ def assess_sample_regions(
             assessment_input=UntargetedCidNlAssessmentInput(sample, assessment),
             candidate_observations=bound,
             source_candidate_ids=tuple(p.peak_id for p in candidates),
+            link_candidates=tuple(
+                candidate
+                for region in regions
+                for candidate in region.link_candidates
+                if _within_ppm(
+                    candidate[0], subject.precursor_mz, subject.precursor_tolerance_ppm
+                )
+            ),
         )
     return by_subject
 

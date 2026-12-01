@@ -383,6 +383,7 @@ def group_acquired_partition(
         ),
         alignment_config=alignment_config,
         rt_frame=batch.context.rt_frame,
+        link_candidates=_link_candidates_by_subject(sample_results),
         known_istd_reference=known_istd_reference,
     )
     if bootstrap_only:
@@ -545,6 +546,18 @@ def _build_production_composition_inputs(
             for group in workset.grouping_scope.groups
         ),
     )
+
+
+def _link_candidates_by_subject(
+    sample_results: tuple[UntargetedInitialSampleResult, ...],
+) -> dict[str, list[tuple[str, float, float]]]:
+    by_subject: dict[str, list[tuple[str, float, float]]] = {}
+    for result in sample_results:
+        stem = result.job.sample.raw_stem
+        by_subject.setdefault(result.job.method_subject.method_subject_id, []).extend(
+            (stem, mz, rt) for mz, rt in result.adapter_result.link_candidates
+        )
+    return by_subject
 
 
 def _runtime_observations_by_candidate(

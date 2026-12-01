@@ -184,7 +184,12 @@ def regroup_cid_nl_cross_sample_groups(
 ) -> tuple[InitialGroupingScope, CrossSampleGroupingResult]:
     """Reconsider every ordinary owner after the batch anchor warp is known."""
     owners = tuple(owner for group in grouping_scope.groups for owner in group.owners)
-    groups = finalize_cid_nl_bands(owners, config=alignment_config, rt_frame=rt_frame)
+    groups = finalize_cid_nl_bands(
+        owners,
+        config=alignment_config,
+        rt_frame=rt_frame,
+        link_candidates=grouping_scope.link_candidates,
+    )
     population = tuple(sorted(groups, key=lambda group: group.group_hypothesis_id))
     scope = replace(grouping_scope, groups=groups)
     result = CrossSampleGroupingResult(
@@ -203,6 +208,7 @@ def finalize_cid_nl_bands(
     config: AlignmentConfig,
     rt_frame: RtFrame,
     known_identity_bindings: Sequence[tuple[str, str]] = (),
+    link_candidates: Sequence[tuple[str, float, float]] = (),
 ) -> tuple[CrossSamplePeakGroupHypothesis, ...]:
     """Share the complete final membership decision with the replay reader."""
     return reject_low_contrast_groups(
@@ -213,6 +219,7 @@ def finalize_cid_nl_bands(
                     config=config,
                     rt_frame=rt_frame,
                     known_identity_bindings=known_identity_bindings,
+                    link_candidates=link_candidates,
                 ),
                 config=config,
             )

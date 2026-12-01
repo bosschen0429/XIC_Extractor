@@ -51,6 +51,8 @@ class InitialGroupingScope:
     mz_interval: tuple[float, float]
     rt_interval: tuple[float, float]
     groups: tuple[CrossSamplePeakGroupHypothesis, ...]
+    link_candidates: tuple[tuple[str, float, float], ...] = ()
+    """(sample stem, m/z, apex RT) of peaks only the Backfill standard accepts."""
 
     def __post_init__(self) -> None:
         for name in ("mz_interval", "rt_interval"):

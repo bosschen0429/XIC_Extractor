@@ -396,3 +396,45 @@ def test_joined_segments_keep_the_whole_row_within_its_mass_span():
         assert sorted(len(row) for row in rows) == [3, 28]
         for row in rows:
             assert len(row) == len({stem for stem, _ in row})
+
+
+def _rows_with_candidates(owners, candidates, positions=50):
+    frame = SampleRtFrame(
+        injections=InjectionSequence({f"S{i}": i for i in range(positions)})
+    )
+    return {
+        frozenset((o.sample_stem, o.peak.rt_apex_min) for o in row.owners)
+        for row in group_peak_bands(
+            owners,
+            config=AlignmentConfig(),
+            rt_frame=frame,
+            link_candidates=candidates,
+        )
+    }
+
+
+def test_weaker_peaks_between_two_segments_show_one_line():
+    """The line climbs 0.3 min over twenty injections where it was too weak.
+
+    The two measured segments are too far apart in level to be one row on their
+    own. The weaker peaks between them trace the climb, so they are one row; the
+    weaker peaks are not members of it.
+    """
+    early = _segment("early", range(5), 20.0)
+    late = _segment("late", (25, 26, 27), 20.3)
+    between = tuple((f"S{i}", 500.0, 20.0 + 0.015 * (i - 5)) for i in range(5, 25))
+    assert _rows_with_candidates(early + late, ()) == {
+        _members(early),
+        _members(late),
+    }
+    assert _rows_with_candidates(early + late, between) == {_members(early, late)}
+
+
+def test_weaker_peaks_do_not_join_bands_that_share_an_injection():
+    first = _segment("first", range(0, 20), 20.0)
+    second = _segment("second", range(10, 30), 20.3)
+    between = tuple((f"S{i}", 500.0, 20.15) for i in range(30, 40))
+    assert _rows_with_candidates(first + second, between) == {
+        _members(first),
+        _members(second),
+    }

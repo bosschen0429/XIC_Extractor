@@ -30,6 +30,7 @@ from xic_extractor.alignment.peak_band_linking import (
     band_extension_distance,
     competing_band_members,
     join_bands_across_gaps,
+    join_bands_through_link_candidates,
     link_peak_bands,
     link_with_band_drift,
 )
@@ -54,6 +55,15 @@ def band_rt(owner: SampleLocalMS1Owner, rt_frame: RtFrame) -> float:
     return raw if rt_frame.drift_model is not None else rt_frame.corrected_rt_min(owner)
 
 
+def _measured_rt_in_frame(sample_stem: str, raw: float, rt_frame: RtFrame) -> float:
+    """``band_rt`` for a measured apex that is not an owner."""
+    early = rt_frame.early_segment_rt_min(sample_stem, raw)
+    if early is not None:
+        return early
+    calibrated = rt_frame.calibrated_rt_min(sample_stem, raw)
+    return raw if calibrated is None else calibrated
+
+
 def group_peak_bands(
     owners: Sequence[SampleLocalMS1Owner],
     *,
@@ -61,8 +71,13 @@ def group_peak_bands(
     rt_frame: RtFrame,
     stage: Literal["bootstrap", "final", "vote", "targeted"] = "final",
     known_identity_bindings: Sequence[tuple[str, str]] = (),
+    link_candidates: Sequence[tuple[str, float, float]] = (),
 ) -> tuple[CrossSamplePeakGroupHypothesis, ...]:
-    """Bind independently known identities and link the remaining measured peaks."""
+    """Bind independently known identities and link the remaining measured peaks.
+
+    ``link_candidates`` are (sample, m/z, measured apex RT) of weaker peaks of
+    these ions; only the final rows read them, to join bands they connect.
+    """
     labels = dict((*rt_frame.known_identity_bindings, *known_identity_bindings))
     precursor_ppm = min(config.precursor_mz_tolerance_ppm, MAX_BAND_PRECURSOR_SPAN_PPM)
     known: dict[str, list[SampleLocalMS1Owner]] = defaultdict(list)
@@ -111,6 +126,17 @@ def group_peak_bands(
             bands = join_bands_across_gaps(
                 bands,
                 points,
+                injections=injections,
+                has_direct_support=has_cid_nl_activation_support,
+                precursor_ppm=precursor_ppm,
+            )
+            bands = join_bands_through_link_candidates(
+                bands,
+                points,
+                tuple(
+                    (stem, _measured_rt_in_frame(stem, rt, rt_frame), mz)
+                    for stem, mz, rt in link_candidates
+                ),
                 injections=injections,
                 has_direct_support=has_cid_nl_activation_support,
                 precursor_ppm=precursor_ppm,
