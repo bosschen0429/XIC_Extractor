@@ -14,7 +14,6 @@ from xic_extractor.matrix_curation.export import (
     describe_steps,
     prepare_matrix_curation,
     read_run_istd,
-    read_sample_metadata_file,
 )
 from xic_extractor.matrix_curation.istd import read_istd_file
 from xic_extractor.matrix_curation.mass_rt_windows import MzRtWindow
@@ -23,6 +22,8 @@ from xic_extractor.matrix_curation.source import (
     RUN_METADATA_NAME,
     CurationSource,
     locate_curation_source,
+    read_run_samples,
+    read_sample_metadata_file,
 )
 from xic_extractor.sample_metadata import SampleMetadata
 from xic_extractor.tabular_io import file_sha256
@@ -46,9 +47,9 @@ def resolve_samples(
     if sample_metadata_path.strip():
         path = Path(sample_metadata_path.strip())
         return read_sample_metadata_file(path), {"kind": "file", "label": str(path)}
-    saved = source.source_dir / "sample_metadata.tsv"
-    if saved.is_file():
-        return read_sample_metadata_file(saved), {
+    saved = read_run_samples(source)
+    if saved is not None:
+        return saved, {
             "kind": "run",
             "label": "已沿用這次分析保存的樣本資訊",
         }

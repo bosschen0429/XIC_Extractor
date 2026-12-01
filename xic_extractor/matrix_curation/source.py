@@ -12,6 +12,11 @@ from xic_extractor.output.alignment.matrix_output_contract import (
     MATRIX_NAME,
     RUN_METADATA_NAME,
 )
+from xic_extractor.sample_metadata import (
+    SampleMetadata,
+    is_sample_metadata_source,
+    load_sample_metadata,
+)
 
 
 @dataclass(frozen=True)
@@ -65,3 +70,39 @@ def locate_curation_source(source_dir: Path) -> CurationSource:
         target_snapshot=snapshot if isinstance(snapshot, str) else None,
         processing_attempt_id=run.get("processing_attempt_id"),
     )
+
+
+def read_sample_metadata_file(path: Path) -> tuple[SampleMetadata, ...]:
+    if path.suffix.lower() not in {".tsv", ".csv"} or not is_sample_metadata_source(
+        path
+    ):
+        raise ValueError(
+            f"請選擇從工作區樣本編輯器匯出的樣本資料（TSV 或 CSV）：{path}"
+        )
+    return load_sample_metadata(path)
+
+
+def read_run_samples(
+    source: CurationSource, *, dll_dir: Path | None = None
+) -> tuple[SampleMetadata, ...] | None:
+    """The run's saved sample data, else its RAW-header roles.
+
+    RAW headers are read only with a DLL directory supplied by the current
+    caller. Run metadata is provenance and never selects executable assemblies.
+    """
+    saved = source.source_dir / "sample_metadata.tsv"
+    if saved.is_file():
+        return read_sample_metadata_file(saved)
+    if source.raw_dir is None or dll_dir is None:
+        return None
+    if not source.raw_dir.is_dir():
+        return None
+    from xic_extractor.raw_reader_errors import RawReaderError
+    from xic_extractor.raw_sequence import read_analysis_set
+
+    try:
+        return read_analysis_set(
+            source.raw_dir, dll_dir, analysis="untargeted"
+        ).sample_metadata
+    except OSError, RawReaderError, ValueError:
+        return None

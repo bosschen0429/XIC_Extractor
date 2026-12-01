@@ -19,14 +19,14 @@ from xic_extractor.matrix_curation.export import (
     default_output_dir,
     prepare_matrix_curation,
     read_run_istd,
-    read_run_samples,
-    read_sample_metadata_file,
 )
 from xic_extractor.matrix_curation.istd import read_istd_file
 from xic_extractor.matrix_curation.mass_rt_windows import MzRtWindow
 from xic_extractor.matrix_curation.source import (
     RUN_METADATA_NAME,
     locate_curation_source,
+    read_run_samples,
+    read_sample_metadata_file,
 )
 from xic_extractor.sample_metadata import SampleMetadata
 

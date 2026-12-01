@@ -311,8 +311,8 @@ class ReviewWorkspace:
 
             try:
                 page = prepare_report(path, first_page)
-                recorded_raw = self._recorded_raw_dir(page)
-                page = self._with_sample_groups(page, recorded_raw)
+                recorded_raw, recorded_groups = self._recorded_sample_context(page)
+                self._supplement_sample_groups(page, recorded_raw, recorded_groups)
             except InspectorError as exc:
                 cause = exc.__cause__
                 if not isinstance(cause, ExplanationError):
@@ -421,7 +421,14 @@ class ReviewWorkspace:
         overview: dict[str, Any] | None,
     ) -> PreparedReport:
         page = prepare_report(result.path, request, expected_source=result.first.source)
-        page = self._with_sample_groups(page, self._recorded_raw_dir(page))
+        self._apply_sample_groups(
+            page,
+            {
+                sample["sample_key"]: sample["group"]
+                for sample in result.first.payload["summary"]["samples"]
+                if "group" in sample
+            },
+        )
         if overview and overview.get("kind") == "untargeted":
             page.payload["summary"].setdefault("overview", overview)
         return page
@@ -439,41 +446,81 @@ class ReviewWorkspace:
         )
 
     @staticmethod
-    def _recorded_raw_dir(page: PreparedReport) -> Path | None:
-        """The RAW folder the result recorded for its analysis."""
-        if isinstance(page.source, EvidenceLocator):
-            from xic_extractor.matrix_curation.source import run_raw_dir
+    def _recorded_sample_context(
+        page: PreparedReport,
+    ) -> tuple[Path | None, dict[str, str]]:
+        """Read sample context from the original analysis, not its curation."""
+        summary = page.payload["summary"]
+        if not isinstance(page.source, EvidenceLocator):
+            recorded = dict(summary.get("method_context") or ()).get("raw_dir")
+            return (Path(recorded) if recorded else None), {}
 
-            return run_raw_dir(page.source.matrix_path.parent)
-        recorded = dict(page.payload["summary"].get("method_context") or ()).get(
-            "raw_dir"
+        from xic_extractor.matrix_curation.source import (
+            locate_curation_source,
+            read_run_samples,
+            run_raw_dir,
         )
-        return Path(recorded) if recorded else None
+        from xic_extractor.sample_groups import resolve_sample_group
 
-    def _with_sample_groups(
-        self, page: PreparedReport, folder: Path | None
-    ) -> PreparedReport:
-        """Group a result's samples by its RAW folder's sample information,
-        else keep the groups the result recorded."""
-        from xic_workbench.samples import folder_sample_groups
+        source_dir = page.source.matrix_path.parent
+        try:
+            run = locate_curation_source(source_dir)
+        except ValueError:
+            return run_raw_dir(source_dir), {}
+        if (
+            run.matrix_path != page.source.matrix_path
+            or run.processing_attempt_id != page.source.processing_attempt_id
+        ):
+            return run.raw_dir, {}
+        try:
+            samples = read_run_samples(run) or ()
+        except OSError, ValueError:
+            return run.raw_dir, {}
+        return run.raw_dir, {
+            row.raw_stem.casefold(): resolve_sample_group(row)
+            for row in samples
+            if row.group or row.sample_role is not None
+        }
 
-        groups = (
-            folder_sample_groups(self.analysis.config_dir, folder) if folder else {}
+    def _supplement_sample_groups(
+        self, page: PreparedReport, folder: Path | None, recorded: dict[str, str]
+    ) -> None:
+        """Use the RAW folder only for samples without recorded group evidence."""
+        missing = {
+            sample["sample_key"]: sample.get(
+                "sample_stem", sample["sample_key"]
+            ).casefold()
+            for sample in page.payload["summary"]["samples"]
+            if not sample.get("group")
+        }
+        groups = recorded
+        if folder and any(stem not in recorded for stem in missing.values()):
+            from xic_workbench.samples import folder_sample_groups
+
+            groups = folder_sample_groups(self.analysis.config_dir, folder) | recorded
+        self._apply_sample_groups(
+            page, {key: groups[stem] for key, stem in missing.items() if stem in groups}
         )
+
+    @staticmethod
+    def _apply_sample_groups(page: PreparedReport, groups: dict[str, str]) -> None:
         if not groups:
-            return page
+            return
         summary = page.payload["summary"]["samples"]
+        changed = False
         for sample in summary:
-            stem = sample.get("sample_stem", sample["sample_key"]).casefold()
-            if stem in groups:
-                sample["group"] = groups[stem]
+            group = groups.get(sample["sample_key"])
+            if group is not None and sample.get("group") != group:
+                sample["group"] = group
+                changed = True
+        if not changed:
+            return
         colors = group_colors(s["group"] for s in summary if "group" in s)
-        by_key = {s["sample_key"]: s for s in summary}
+        by_key = {s["sample_key"]: s["group"] for s in summary if "group" in s}
         for sample in page.payload["samples"]:
-            if "group" in by_key.get(sample["id"], {}):
-                group = by_key[sample["id"]]["group"]
+            if sample["id"] in by_key:
+                group = by_key[sample["id"]]
                 sample.update(group=group, group_color=colors[group])
-        return page
 
     def _removals(self, result: _OpenedResult) -> dict[str, Removal]:
         if result.curation:

@@ -764,14 +764,10 @@ def load_sample_metadata(path: Path) -> tuple[SampleMetadata, ...]:
     return parse_sequence_file(path)
 
 
-def recorded_sample_roles(
+def recorded_sample_metadata(
     table: Sequence[Sequence[object]], sample_names: Sequence[str]
-) -> dict[str, SampleRole]:
-    """The roles a saved sample-metadata table records for these result samples.
-
-    Only the sample-metadata layout records a role outright; a table in another
-    layout, or a sample it does not match by RAW stem, records none.
-    """
+) -> dict[str, SampleMetadata]:
+    """Read a saved sample-metadata table for exactly the RAW stems it records."""
     if not table:
         return {}
     header = [_clean_text(value) for value in table[0]]
@@ -785,11 +781,7 @@ def recorded_sample_roles(
         return {}
     report = match_sample_metadata(parsed, sample_names, exact_raw_stems=True)
     matched = set(report.matched_raw_stems)
-    return {
-        row.raw_stem: row.sample_role
-        for row in report.rows
-        if row.raw_stem in matched and row.sample_role is not None
-    }
+    return {row.raw_stem: row for row in report.rows if row.raw_stem in matched}
 
 
 def is_sample_metadata_source(path: Path) -> bool:
