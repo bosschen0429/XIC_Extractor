@@ -307,7 +307,6 @@ def test_reported_peak_quality_replaces_only_peak_local_reasons() -> None:
     assert reported.state == "available"
     original = TargetedProductProjection(
         "detected_flagged",
-        True,
         "old peak concern",
         review_reasons=("trace_morphology_review", "sample_review"),
         conflict_reasons=("hard_local_quality_conflict", "sample_conflict"),
@@ -320,7 +319,6 @@ def test_reported_peak_quality_replaces_only_peak_local_reasons() -> None:
     assert updated.review_reasons == ("sample_review",)
     assert updated.conflict_reasons == ("sample_conflict",)
     assert original.review_reasons[0] == "trace_morphology_review"
-    assert updated.counted_detection == original.counted_detection
     assert reported.integration is not None
 
 

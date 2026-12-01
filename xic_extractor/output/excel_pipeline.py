@@ -144,7 +144,6 @@ def _projection_fields(
     projection: TargetedProductProjection,
 ) -> dict[str, str]:
     return {
-        "Product State": projection.product_state,
         "Counted Detection": "TRUE" if projection.counted_detection else "FALSE",
         "Projection Reason": projection.projection_reason,
         "Projection Support Reasons": _join_reasons(projection.support_reasons),

@@ -146,21 +146,19 @@ def test_workbook_shows_backfill_labels_without_changing_saved_counts(tmp_path):
             "PeakEnd": "9.5",
             "NL": "NL_FAIL",
             "Counted Detection": counted,
-            "Product State": state,
             "依據": basis,
             "疑點": doubts,
         }
-        for sample, rt, area, counted, state, basis, doubts in (
+        for sample, rt, area, counted, basis, doubts in (
             (
                 "Recovered",
                 "9.1",
                 "123.45",
                 "TRUE",
-                "detected_flagged",
                 "回填",
                 "未見 NL",
             ),
-            ("Held", "9.2", "678.90", "FALSE", "not_counted", "未見 NL", ""),
+            ("Held", "9.2", "678.90", "FALSE", "未見 NL", ""),
         )
     ]
     diagnostics = [
@@ -216,7 +214,6 @@ def test_saved_workbook_overview_takes_roles_from_targets(tmp_path):
             "RT": "9.0",
             "Area": "100",
             "Counted Detection": counted,
-            "Product State": "detected_clean" if counted == "TRUE" else "not_counted",
         }
         for sample in ("S1", "S2")
         for target, role, counted in (
@@ -317,7 +314,6 @@ def _run_output(*, with_diagnostics: bool) -> RunOutput:
         quality_flags=("too_broad",),
         targeted_product_projection=TargetedProductProjection(
             product_state="detected_flagged",
-            counted_detection=True,
             projection_reason=(
                 "decision: detected_flagged; review: targeted_acquired_signal_gaps"
             ),
@@ -381,26 +377,41 @@ def test_counted_backfill_doubt_names_quality_not_identity(
     assert saved["Area"] == result.reported_peak_area
 
 
-_COUNTED = {"counted_detection": "TRUE", "product_state": "detected_clean"}
-_MISSED = {"counted_detection": "FALSE", "product_state": "not_counted"}
-
-
 def test_data_sheet_preserves_measurements_and_marks_labels_to_look_at() -> None:
     rows = [
         _long_row(
-            "Tumor_1", "Analyte", "9.1234", "12345.6", **_COUNTED, basis="NL 確認"
+            "Tumor_1",
+            "Analyte",
+            "9.1234",
+            "12345.6",
+            counted_detection="TRUE",
+            basis="NL 確認",
         ),
         _long_row(
             "Tumor_2",
             "Analyte",
             "9.2",
             "22345.6",
-            **_COUNTED,
+            counted_detection="TRUE",
             basis="ISTD 位置",
             doubts="無 MS2、訊號缺口",
         ),
-        _long_row("Tumor_3", "Analyte", "ND", "ND", **_MISSED, basis="無可用 MS1 峰"),
-        _long_row("Tumor_4", "Analyte", "9.3", "100", **_MISSED, basis="峰形不完整"),
+        _long_row(
+            "Tumor_3",
+            "Analyte",
+            "ND",
+            "ND",
+            counted_detection="FALSE",
+            basis="無可用 MS1 峰",
+        ),
+        _long_row(
+            "Tumor_4",
+            "Analyte",
+            "9.3",
+            "100",
+            counted_detection="FALSE",
+            basis="峰形不完整",
+        ),
     ]
     wb = Workbook()
     ws = wb.active
@@ -460,7 +471,6 @@ def test_data_sheet_shows_saved_labels_without_dumping_projection_codes() -> Non
         "9.1",
         "123",
         counted_detection="FALSE",
-        product_state="ambiguous",
         basis="證據衝突",
     )
     row.update(
@@ -506,7 +516,6 @@ def _long_row(
     area: str,
     *,
     counted_detection: str | None = None,
-    product_state: str = "",
     basis: str = "",
     doubts: str = "",
 ) -> dict[str, str]:
@@ -525,10 +534,5 @@ def _long_row(
         "疑點": doubts,
     }
     if counted_detection is not None:
-        row.update(
-            {
-                "Product State": product_state,
-                "Counted Detection": counted_detection,
-            }
-        )
+        row["Counted Detection"] = counted_detection
     return row

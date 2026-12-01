@@ -92,7 +92,6 @@ def _result(*, nl: CandidateMS2Evidence | None = None) -> ExtractionResult:
         quality_flags=("too_broad",),
         targeted_product_projection=TargetedProductProjection(
             product_state="detected_flagged",
-            counted_detection=True,
             projection_reason=(
                 "decision: detected_flagged; review: targeted_acquired_signal_gaps"
             ),
@@ -130,7 +129,6 @@ def test_not_counted_product_projection_preserves_matrix_peak_values() -> None:
         _result(nl=candidate_ms2_evidence("NL_FAIL", 125.0)),
         targeted_product_projection=TargetedProductProjection(
             product_state="not_counted",
-            counted_detection=False,
             projection_reason=(
                 "decision: not_counted; not_counted: "
                 "identification_method_not_supported"
@@ -155,7 +153,6 @@ def test_not_counted_product_projection_preserves_matrix_peak_values() -> None:
     for suffix, value in expected_peak.items():
         assert long_row[suffix] == value
     assert long_row["NL"] == "NL_FAIL"
-    assert long_row["Product State"] == "not_counted"
     assert long_row["Counted Detection"] == "FALSE"
 
 
@@ -163,7 +160,6 @@ def test_long_labels_name_a_conflict_without_repeating_support() -> None:
     target = _target("WithNL")
     projection = TargetedProductProjection(
         product_state="ambiguous",
-        counted_detection=False,
         projection_reason=(
             "decision: ambiguous; support: ms1_coherent, candidate_aligned_ms2_nl; "
             "conflict: ambiguous_evidence"
@@ -234,7 +230,6 @@ def test_workbook_rows_preserve_no_peak_nd_projection() -> None:
         istd_pair="",
         targeted_product_projection=TargetedProductProjection(
             "not_counted",
-            False,
             "finalized_searched_no_observation",
             not_counted_reasons=("missing_positive_ms1_peak",),
         ),
@@ -260,7 +255,7 @@ def test_not_quantifiable_row_is_blank_not_zero_or_absence():
         peak_result=replace(result.peak_result, selected_candidate=None, candidates=()),
         selected_hypothesis=None,
         targeted_product_projection=TargetedProductProjection(
-            "not_counted", False, "finalized_not_quantifiable"
+            "not_counted", "finalized_not_quantifiable"
         ),
     )
     row = _run_output_to_long_rows(
@@ -274,7 +269,6 @@ def test_not_quantifiable_row_is_blank_not_zero_or_absence():
 
 _IDENTIFIED = TargetedProductProjection(
     product_state="detected_flagged",
-    counted_detection=True,
     projection_reason="decision: detected_flagged",
     support_reasons=("ms1_peak_present", "paired_istd_identity"),
     review_reasons=("missing_nl_support_review",),

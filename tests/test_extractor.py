@@ -952,10 +952,11 @@ def test_shared_ion_region_keeps_ms1_only_and_confirmed_nl_distinct(
         assert float(row["Area"]) == pytest.approx(
             5000 * 0.08 * math.sqrt(2 * math.pi) * 60, rel=0.05
         )
-        assert (
-            row["Counted Detection"] == "TRUE"
-            and row["Product State"] == "detected_flagged"
+        assert row["Counted Detection"] == "TRUE"
+        projection = (
+            output.file_results[0].results[row["Target"]].targeted_product_projection
         )
+        assert projection is not None and projection.product_state == "detected_flagged"
         assert not row["Projection Conflict Reasons"]
         assert "共用離子區段（" in row["疑點"]
         assert "targeted_shared_ion_region:" in row["Projection Review Reasons"]
@@ -1656,13 +1657,15 @@ def test_paired_analyte_keeps_its_own_measurements_without_borrowing_istd_suppor
             height * 0.08 * math.sqrt(2 * math.pi) * 60, rel=0.05
         )
     row = rows["Analyte"]
+    projection = output.file_results[0].results["Analyte"].targeted_product_projection
+    assert projection is not None
     assert row["NL"] == ("OK" if nl_match else "NL_FAIL")
     assert row["Counted Detection"] == ("TRUE" if nl_match else "FALSE")
     if not nl_match:
-        assert row["Product State"] == "not_counted"
+        assert projection.product_state == "not_counted"
         assert "cid_nl_method_not_supported" in row["Projection Not Counted Reasons"]
     elif analyte_rt < window[0]:
-        assert row["Product State"] == "detected_flagged"
+        assert projection.product_state == "detected_flagged"
         assert "targeted_reference_displacement" in row["Projection Review Reasons"]
         assert not row["Projection Conflict Reasons"]
         assert all(d.issue != "NL_ANCHOR_FALLBACK" for d in output.diagnostics)
