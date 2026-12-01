@@ -117,32 +117,6 @@ def test_prepared_targets_keep_delta_mass_details(tmp_path, use_method_file):
         prepared.cleanup()
 
 
-def test_workbench_export_import_carries_details_without_mutating_preview_state(
-    tmp_path,
-):
-    import base64
-
-    from tests.workbench_config_fixtures import analysis_workspace
-    from xic_workbench.target_import import preview_target_upload
-
-    workspace = analysis_workspace(tmp_path / "config", {})
-    values = {
-        "settings": {"data_dir": str(tmp_path), "dll_dir": str(tmp_path)},
-        "targets": [target_row()],
-        "delta_mass": details(),
-    }
-    workspace.action("targeted/save", values)
-    original = (workspace.config_dir / "workspace.json").read_bytes()
-    path = tmp_path / "portable.xlsx"
-    workspace.action("targets/export", {**values, "path": str(path)})
-    preview = preview_target_upload(
-        path.name, base64.b64encode(path.read_bytes()).decode()
-    )
-    assert preview["targets"][0]["delta_mass_mz"] == "-2.0"
-    assert preview["delta_mass"]["ions"]["custom target"][0]["offset_mz"] == -2.0
-    assert (workspace.config_dir / "workspace.json").read_bytes() == original
-
-
 def extract_pattern(
     tmp_path, raw, *, delta_mass=None, row=None, capture_only=False, sample="sample"
 ):

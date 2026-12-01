@@ -28,7 +28,7 @@ def preview_target_upload(name: object, content: object) -> dict:
                 "targets": [dict(row) for row in target_list.target_rows],
                 "delta_mass": target_list.delta_mass,
             }
-        return {"targets": import_targets(path), "delta_mass": None}
+        return {"targets": read_target_draft_rows(path), "delta_mass": None}
 
 
 def import_istd_upload(
@@ -84,12 +84,3 @@ def uploaded_target_file(name: object, content: object) -> Iterator[Path]:
             raise ConfigError(str(exc).replace(str(path), cast(str, name))) from exc
         except (BadZipFile, OSError, ValueError, KeyError) as exc:
             raise ConfigError("檔案無法讀取，請確認格式與內容後重新選擇。") from exc
-
-
-def import_targets(path: Path) -> list[dict[str, str]]:
-    source = Path(path)
-    if source.suffix.lower() in {".csv", ".tsv"}:
-        return read_target_draft_rows(source)
-    if source.suffix.lower() == ".xlsx":
-        return [dict(row) for row in load_target_list(source).target_rows]
-    raise ConfigError(f"{source}: 請選擇 XLSX、CSV 或 TSV 目標表；不支援 .xls。")

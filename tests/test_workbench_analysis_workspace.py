@@ -124,7 +124,7 @@ def test_invalid_untargeted_method_preview_writes_nothing(tmp_path):
     assert not (tmp_path / "discovery_gui.json").exists()
 
 
-def test_http_list_export_and_upload_keep_metadata_without_touching_batch(tmp_path):
+def test_http_list_export_and_upload_keep_details_without_touching_batch(tmp_path):
     import base64
 
     config_dir = tmp_path / "config"
@@ -133,9 +133,22 @@ def test_http_list_export_and_upload_keep_metadata_without_touching_batch(tmp_pa
         _, original, _ = request("/api/config")
         targets = targeted_rows()
         targets[1]["future_annotation"] = "keep this exact metadata"
+        targets[1]["delta_mass_mz"] = "+1.0034"
+        ion = {
+            "label": "M+1",
+            "offset_mz": 1.0034,
+            "ratio_min": 0.2,
+            "ratio_max": 0.8,
+            "compare_shape": False,
+        }
+        delta_mass = {
+            "settings": {"mz_tolerance_ppm": 7.5},
+            "ions": {"analyte": [ion]},
+        }
         path = tmp_path / "list A.xlsx"
         status, exported, _ = request(
-            "/api/targets/export", {"path": str(path), "targets": targets}
+            "/api/targets/export",
+            {"path": str(path), "targets": targets, "delta_mass": delta_mass},
         )
         assert status == 200
         assert exported["path"] == str(path)
@@ -149,6 +162,9 @@ def test_http_list_export_and_upload_keep_metadata_without_touching_batch(tmp_pa
         assert status == 200
         assert uploaded["targets"][1]["istd_pair"] == "standard"
         assert uploaded["targets"][0]["role"] == "istd"
+        assert uploaded["targets"][1]["delta_mass_mz"] == "+1.0034"
+        assert uploaded["delta_mass"]["settings"]["mz_tolerance_ppm"] == 7.5
+        assert uploaded["delta_mass"]["ions"] == {"analyte": [ion]}
         assert (
             uploaded["targets"][1]["future_annotation"]
             == targets[1]["future_annotation"]
@@ -156,6 +172,25 @@ def test_http_list_export_and_upload_keep_metadata_without_touching_batch(tmp_pa
         _, unchanged, _ = request("/api/config")
         assert unchanged["settings"] == original["settings"]
         assert unchanged["targets"] == original["targets"]
+        assert not (config_dir / "workspace.json").exists()
+
+
+def test_http_target_upload_reports_malformed_csv_without_saving(tmp_path):
+    import base64
+
+    config_dir = tmp_path / "config"
+    with workbench_client(ConfigurationWorkspace(config_dir=config_dir)) as request:
+        original = request("/api/config")[1]["targets"]
+        status, error, _ = request(
+            "/api/targets/upload",
+            {
+                "name": "broken.csv",
+                "content": base64.b64encode(b"label,mz\nBroken\n").decode(),
+            },
+        )
+        assert status == 400
+        assert error["error"].startswith("broken.csv row 2: fewer values than columns")
+        assert request("/api/config")[1]["targets"] == original
         assert not (config_dir / "workspace.json").exists()
 
 

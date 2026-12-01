@@ -284,11 +284,6 @@ def test_saved_workbench_method_is_the_next_cli_run(isolated_config_dir, monkeyp
         ):
             assert request("/api/targeted/save", invalid)[0] == 400
             assert (isolated_config_dir / "workspace.json").read_bytes() == before
-        malformed = base / "broken.csv"
-        malformed.write_text("label,mz\nBroken\n", encoding="utf-8")
-        status, error, _ = request("/api/targets/import", {"path": str(malformed)})
-        assert status == 400 and "fewer values than columns" in str(error)
-        assert request("/api/config")[1]["targets"] == [row]
         assert (
             request("/api/preferences", {"theme": "dark", "view": "targeted"})[0] == 200
         )
