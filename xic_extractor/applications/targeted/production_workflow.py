@@ -411,8 +411,7 @@ def _finalized_extraction_result(
             physical_evaluation=physical_evaluation,
             quality_flags=(
                 extraction.quality_flags
-                if not backfill_supported
-                and _same_physical_peak(
+                if _same_physical_peak(
                     extraction.physical_evaluation, physical_evaluation
                 )
                 else ()
@@ -453,12 +452,12 @@ def _projection_with_reported_peak_quality(
     *,
     captured: PhysicalPeakEvaluation | None,
     reported: PhysicalPeakEvaluation | None,
-    backfill_supported: bool,
 ) -> TargetedProductProjection:
-    """Keep sample reasons, replacing only the reported peak's quality facts."""
+    """Keep sample reasons; drop peak-shape facts only when the reported peak is
+    another physical peak. Backfill that accepts the captured peak keeps them."""
     review_reasons = projection.review_reasons
     conflict_reasons = projection.conflict_reasons
-    if backfill_supported or not _same_physical_peak(captured, reported):
+    if not _same_physical_peak(captured, reported):
         peak_local_review = {"trace_morphology_review"}
         peak_local_conflicts = {
             "trace_morphology_conflict",
@@ -500,7 +499,6 @@ def _finalized_product_projection(
         projection,
         captured=captured_physical_evaluation,
         reported=physical_evaluation,
-        backfill_supported=backfill_supported,
     )
     return build_targeted_product_projection(
         TargetedProductContext(
