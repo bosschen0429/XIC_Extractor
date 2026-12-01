@@ -174,3 +174,42 @@ def test_production_batch_preserves_bounded_subject_membership(
     assert all(
         job.candidates is batch.context.peaks_by_sample["S1"] for job in batch.jobs
     )
+
+
+def test_group_cells_read_the_subject_backfill_searched() -> None:
+    """A bridging MS1 owner from a nearer channel cannot redirect the cells."""
+    from types import SimpleNamespace
+
+    from tests.membership_fixtures import cid_nl_owner
+    from xic_extractor.alignment.cell_observation.group_context import (
+        cid_nl_group_search_subject,
+    )
+    from xic_extractor.alignment.cross_sample.peak_groups import (
+        _hypothesis_from_owner_group,
+    )
+    from xic_extractor.peak_detection.cid_nl_method_subject import (
+        mint_untargeted_cid_nl_method_subject,
+    )
+
+    searched, nearer = (
+        mint_untargeted_cid_nl_method_subject(
+            precursor_mz=mz, precursor_tolerance_ppm=20.0, neutral_loss_da=116.0474
+        )
+        for mz in (499.995, 500.002)
+    )
+    direct = tuple(
+        replace(
+            cid_nl_owner(stem, "direct", precursor_mz=500.002),
+            assessment=SimpleNamespace(method_subject=searched),
+        )
+        for stem in ("S1", "S2")
+    )
+    bridge = replace(
+        cid_nl_owner("S3", "bridge", precursor_mz=500.002),
+        primary_identity_event=None,
+        assessment=SimpleNamespace(method_subject=nearer),
+    )
+    group = _hypothesis_from_owner_group(
+        (*direct, bridge), disposition="established", evidence="peak_band"
+    )
+    assert cid_nl_group_search_subject(group) == searched

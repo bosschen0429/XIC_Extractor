@@ -100,6 +100,4 @@ borrow the wrong shape; isomers in different injection segments can be
 explained by a segment-aligned M only when the shift within each segment does
 not contradict it. A seed's coefficients come only from seed members: a seed
 holding two lines in some injections cannot merge with the rest of either, and
-an earlier seed can take peaks a later seed's fit would have joined. Pieces of
-one line more than eight injections apart, with no detected peak between them,
-stay separate rows.
+an earlier seed can take peaks a later seed's fit would have joined.

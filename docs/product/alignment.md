@@ -83,19 +83,21 @@ method support, and a found peak no writable value
 - **Drift seeds merge first** when one joint fit explains them; relinking
   uses the seed's frozen drift, never a fit refitted to the peaks it would
   add.
-- **Fragments on one raw trajectory join.** A compound's raw RT follows its
-  own trajectory along the injections, which the batch calibration need not
-  flatten, and a run of injections without an accepted peak can exceed the
-  link gap. Two directly supported fragments with no common injection join
-  when every peak of the smaller lies on the larger's straight raw-RT line
-  against actual acquisition order, no further out than the larger itself
-  spans. The line is fitted to the larger fragment alone. A second compatible
-  line rules out a unique join even if it already has peaks in those injections.
-  Every addition must preserve the full band's precursor mass span. Competition
-  is assessed against the same frozen line, not a previous fragment's calibrated
-  drift. Straightness, the
-  distance and the reach are operational bounds chosen on one 85-injection
-  batch, not a calibrated error rate.
+- **Injection adjacency only chains; identity across gaps is the level.**
+  Linking neighbours within a few injections builds segments, but a compound
+  need not appear in every injection: samples are often injected in tissue
+  blocks and an adduct can be confined to some tissues. Two directly supported
+  segments with no common injection join, however far apart they were
+  injected, when their median calibrated RT agree within 0.1 min and the
+  whole row keeps its precursor mass span and its level range within the same
+  bounds. The batch calibration is the shared model across a gap; a feature's
+  own drift fit is evidence only where its own peaks are, and extrapolating it
+  over a gap made distinct compounds coincide on 85RAW. A segment whose level
+  also matches a segment it shares an injection with, or two segments that
+  share one, matches two compounds and joins nothing. The 0.1 min is about
+  twice the batch's typical within-band scatter (robust SD 0.05 min) and is an
+  operational bound chosen on one 85-injection batch, not a calibrated error
+  rate; isomers seen together only by Backfill remain invisible to it.
 
 ### Join groups and consolidate split bands
 
