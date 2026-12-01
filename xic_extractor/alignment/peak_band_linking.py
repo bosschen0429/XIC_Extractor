@@ -412,9 +412,19 @@ def join_bands_through_link_candidates(
     Backfill standard accepts and the Discovery standard does not. Linked
     together with the measured peaks they can connect two bands across
     injections where the line was too weak to be observed. A band takes the line
-    that holds most of its members; bands with a direct member on one line that
-    never share an injection join, within the whole row's mass span. Candidates
-    never become members, split a band, or count as support.
+    that holds most of its members; established bands on one line that never
+    share an injection join, within the whole row's mass span. Candidates never
+    become members, split a band, or count as support. A band with one direct
+    member is left as it is: one peak follows whichever line passes nearest, and
+    a row made of such peaks would compete with the row that completes them.
+
+    Linking follows the nearest peak, so when every line of an injection jumps
+    together it can step from one line onto its neighbour. The peaks of one
+    injection keep their spacing through such a jump: when members of one band
+    mostly have a second peak some distance later, and members of the other
+    mostly have a second peak the same distance earlier, the two bands are the
+    two peaks of that pair and do not join. A band that holds a few members of
+    the other peak is still judged by where most of its members sit.
     """
     if not candidates:
         return tuple(bands)
@@ -437,9 +447,52 @@ def join_bands_through_link_candidates(
         )
         if index < len(measured)
     }
+    peaks_of_sample: dict[str, list[tuple[float, float]]] = defaultdict(list)
+    for stem, rt, mz, _ in (*measured, *weaker):
+        peaks_of_sample[stem].append((rt, mz))
+    rt_by_owner = {owner.owner_id: rt for owner, rt in coordinates}
+
+    def neighbours(band: LinkedPeakBand) -> list[list[float]]:
+        """Per member, the signed distances to the other peaks of its injection."""
+        return [
+            [
+                rt - rt_by_owner[owner.owner_id]
+                for rt, mz in peaks_of_sample[owner.sample_stem]
+                if within_ppm(mz, owner.peak.mz, precursor_ppm)
+                and MAX_SEGMENT_LEVEL_DIFFERENCE_MIN
+                < abs(rt - rt_by_owner[owner.owner_id])
+                <= 2 * MAX_CALIBRATED_RT_STEP_MIN
+            ]
+            for owner in band.members
+        ]
+
+    def members_with(distances: list[list[float]], spacing: float) -> int:
+        return sum(
+            any(
+                abs(value - spacing) <= MAX_SEGMENT_LEVEL_DIFFERENCE_MIN
+                for value in member
+            )
+            for member in distances
+        )
+
+    def are_one_pair(first: int, second: int) -> bool:
+        a, b = neighbours(bands[first]), neighbours(bands[second])
+        for earlier, later in ((a, b), (b, a)):
+            for spacing in {v for member in earlier for v in member if v > 0}:
+                before = members_with(earlier, spacing)
+                after = members_with(later, -spacing)
+                if (
+                    before >= 2
+                    and after >= 2
+                    and before > members_with(earlier, -spacing)
+                    and after > members_with(later, spacing)
+                ):
+                    return True
+        return False
+
     on_line: dict[int, list[int]] = defaultdict(list)
     for i, band in enumerate(bands):
-        if not any(has_direct_support(o) for o in band.members) or not all(
+        if sum(has_direct_support(o) for o in band.members) < 2 or not all(
             o.sample_stem in injections for o in band.members
         ):
             continue
@@ -466,6 +519,7 @@ def join_bands_through_link_candidates(
         )
         for i in parent
     }
+    joined_bands = {i: [i] for i in parent}
     for members in on_line.values():
         ranked = sorted(
             members,
@@ -476,6 +530,12 @@ def join_bands_through_link_candidates(
                 left, right = root(first), root(second)
                 if left == right or not samples[left].isdisjoint(samples[right]):
                     continue
+                if any(
+                    are_one_pair(x, y)
+                    for x in joined_bands[left]
+                    for y in joined_bands[right]
+                ):
+                    continue
                 low = min(masses[left][0], masses[right][0])
                 high = max(masses[left][1], masses[right][1])
                 if not within_ppm(high, low, precursor_ppm):
@@ -483,6 +543,7 @@ def join_bands_through_link_candidates(
                 parent[right] = left
                 samples[left] |= samples[right]
                 masses[left] = low, high
+                joined_bands[left] += joined_bands[right]
     joined: dict[int, list[int]] = defaultdict(list)
     for i in sorted(parent):
         joined[root(i)].append(i)

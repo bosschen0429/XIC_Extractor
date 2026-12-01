@@ -73,6 +73,7 @@ def grouping_experiment_from_prepared(
                     ),
                     owners=tuple(owners[key] for key in sorted(owners)),
                     known_identity_bindings=bindings,
+                    link_candidates=workset.grouping_scope.link_candidates,
                     rt_calibration=partition.rt_frame.calibration_for_snapshot,
                     rt_drift=partition.rt_frame.drift_model,
                     rt_model_inputs=rt_model_inputs,

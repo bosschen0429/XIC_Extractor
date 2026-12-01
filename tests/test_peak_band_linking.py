@@ -438,3 +438,77 @@ def test_weaker_peaks_do_not_join_bands_that_share_an_injection():
         _members(first),
         _members(second),
     }
+
+
+def test_weaker_peaks_leave_a_single_detection_where_it_is():
+    """One direct peak follows whichever line passes nearest, so it joins nothing."""
+    early = _segment("early", range(5), 20.0)
+    single = _segment("single", (25,), 20.3)
+    between = tuple((f"S{i}", 500.0, 20.0 + 0.015 * (i - 5)) for i in range(5, 25))
+    assert _rows_with_candidates(early + single, between) == {
+        _members(early),
+        _members(single),
+    }
+
+
+def test_two_lines_that_move_together_stay_two_rows():
+    """Every injection holds two peaks 0.35 min apart, both drifting 0.21 min.
+
+    The early segment sits on the lower line and the late one on the upper; the
+    weaker peaks of the other line in their injections show two compounds.
+    """
+    early = _segment("early", range(5), 20.0)
+    late = _segment("late", (25, 26, 27), 20.14)
+    both = tuple(
+        (f"S{i}", 500.0, level - 0.21 * i / 27)
+        for i in range(28)
+        for level in (20.0, 20.35)
+    )
+    assert _rows_with_candidates(early + late, both, positions=28) == {
+        _members(early),
+        _members(late),
+    }
+
+
+def test_two_lines_that_jump_together_stay_two_rows():
+    """Both lines step 0.21 min earlier between injections 13 and 14.
+
+    After the step the later line is nearer to where the earlier line was, so
+    nearest-peak linking steps across. The early segment has a second peak
+    0.35 min later in its injections and the late one a second peak 0.35 min
+    earlier: they are the two peaks of one pair, not one line.
+    """
+    early = _segment("early", range(5), 20.0)
+    late = _segment("late", (25, 26, 27), 20.14)
+    both = []
+    for i in range(28):
+        low, high = (20.0, 20.35) if i <= 13 else (19.79, 20.14)
+        if i > 4:
+            both.append((f"S{i}", 500.0, low))
+        if i < 25:
+            both.append((f"S{i}", 500.0, high))
+    assert _rows_with_candidates(early + late, tuple(both), positions=28) == {
+        _members(early),
+        _members(late),
+    }
+
+
+def test_a_band_holding_two_peaks_of_the_other_line_still_joins_its_own():
+    """Two bands on the lower of two lines; the larger took the upper peak twice.
+
+    Most of its members are the earlier peak of the pair, as all of the smaller
+    band's are, so the two are one line.
+    """
+    large = tuple(
+        cid_nl_owner(
+            f"S{i}", "large", apex_rt=20.35 if i in (3, 7) else 20.0, precursor_mz=500.0
+        )
+        for i in range(10)
+    )
+    small = _segment("small", (30, 31, 32), 20.0)
+    other = [(f"S{i}", 500.0, 20.0 if i in (3, 7) else 20.35) for i in range(10)]
+    other += [(f"S{i}", 500.0, 20.35) for i in range(10, 33)]
+    lower = [(f"S{i}", 500.0, 20.0) for i in range(10, 30)]
+    assert _rows_with_candidates(large + small, tuple(other + lower), positions=33) == {
+        _members(large, small)
+    }
