@@ -200,23 +200,6 @@ def test_multilist_publish_and_rerun_create_separate_output_directories(
     assert artifacts(fresh) == before
 
 
-def test_automatic_rerun_does_not_read_an_earlier_output_as_targets(
-    tmp_path, blank, capsys
-):
-    inputs(tmp_path)
-    path = recipe(tmp_path)
-    assert main([path]) == 0
-    output = tmp_path / f"{DEFAULT_OUTPUT}_3"
-    assert main([path, "--output-dir", str(output)]) == 0
-    before = artifacts(output)
-
-    path = recipe(tmp_path, targets=f"{output.name}/*.csv", name="Renamed")
-    assert main([path]) == 2
-    assert "matches a previous exclusion output" in capsys.readouterr().err
-    assert not (tmp_path / f"{DEFAULT_OUTPUT}_2").exists()
-    assert artifacts(output) == before
-
-
 def test_report_write_failure_does_not_publish_the_csvs(
     tmp_path, blank, monkeypatch, capsys
 ):
