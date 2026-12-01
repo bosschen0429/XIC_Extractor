@@ -70,8 +70,9 @@ def read_batch_samples(
     unspecified roles; without them, roles come from the file names. Listing
     decides no analysis membership, so an unreadable RAW is listed, not fatal.
     Once a folder has confirmed annotations they are its sample-metadata
-    source. Importing a sequence list keeps confirmed annotations for RAW it
-    does not match, updates matched annotations, and confirms the merged rows.
+    source. Reimport updates only matched annotations, keeping confirmed values
+    not supplied by an ordinary sequence. Canonical rosters can clear a group
+    or an exclusion. An unspecified role keeps the confirmed role.
     """
     saved = sample_annotations_path(config_dir, raw_dir)
     confirmed = saved.is_file()
@@ -216,31 +217,31 @@ def sample_overview(rows: Sequence[SampleMetadata]) -> dict[str, Any]:
     }
 
 
-def _keep_confirmed(
+def _merge_confirmed(
     row: SampleMetadata,
     confirmed: SampleMetadata | None,
     imported: SampleMetadata | None,
+    report: SequenceMatchReport,
 ) -> SampleMetadata:
     if confirmed is None:
         return row
-    if imported is None:
-        return replace(
-            confirmed,
-            raw_stem=row.raw_stem,
-            sample_name=row.sample_name,
-            injection_order=row.injection_order,
-            sample_role=confirmed.sample_role or row.sample_role,
-            batch_id=confirmed.batch_id or row.batch_id,
-        )
-    keep_exclusion = not row.excluded and confirmed.excluded
+    written_role = None
+    if imported is not None and row.raw_stem not in report.unwritten_role_raw_stems:
+        written_role = imported.sample_role
+    role = written_role or confirmed.sample_role or row.sample_role
+    if imported is not None and report.canonical_roster:
+        return replace(row, sample_role=role)
+
+    group = imported.group if imported is not None else ""
+    batch_id = imported.batch_id if imported is not None else ""
     return replace(
-        row,
-        sample_role=imported.sample_role or confirmed.sample_role or row.sample_role,
-        group=row.group if sample_group_key(row.group) else confirmed.group,
-        excluded=row.excluded or confirmed.excluded,
-        exclusion_reason=confirmed.exclusion_reason
-        if keep_exclusion
-        else row.exclusion_reason,
+        confirmed,
+        raw_stem=row.raw_stem,
+        sample_name=row.sample_name,
+        injection_order=row.injection_order,
+        sample_role=role,
+        group=group or confirmed.group,
+        batch_id=batch_id or confirmed.batch_id or row.batch_id,
     )
 
 
@@ -331,8 +332,11 @@ def load_samples(
             row.raw_stem: row for row in report.rows if row.raw_stem in matched_stems
         }
         rows = tuple(
-            _keep_confirmed(
-                row, kept.get(row.raw_stem.casefold()), imported.get(row.raw_stem)
+            _merge_confirmed(
+                row,
+                kept.get(row.raw_stem.casefold()),
+                imported.get(row.raw_stem),
+                report,
             )
             for row in rows
         )

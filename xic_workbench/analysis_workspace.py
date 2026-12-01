@@ -463,13 +463,12 @@ class AnalysisWorkspace:
 
     def _method(self, values: dict[str, Any]) -> dict[str, Any]:
         from xic_workbench.methods import method_details, preset_from_payload
+        from xic_workbench.untargeted_config import saved_method_path
 
         if "draft" in values:
             return {
                 **method_details(preset_from_payload(values["draft"])),
-                "path": str(
-                    (self.config_dir / "current_discovery_method.toml").resolve()
-                ),
+                "path": str(saved_method_path(self.config_dir)),
             }
         return method_details(values["preset"])
 

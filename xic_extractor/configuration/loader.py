@@ -21,6 +21,7 @@ from xic_extractor.configuration.workspace_state import (
     read_workspace,
     workspace_settings,
 )
+from xic_extractor.sample_metadata import SampleMetadataError, sequence_table_suffix
 
 
 @dataclass(frozen=True)
@@ -99,28 +100,39 @@ def prepare_targeted_inputs(
         ).resolve(),
     )
     source = config.injection_order_source
-    if not explicit_order_source:
-        confirmed = sample_annotations_path(config_dir, config.data_dir)
-        if confirmed.is_file():
-            source = confirmed
-        elif (
-            source is not None
-            and saved_batch_dir is not None
-            and config.data_dir.resolve()
-            != Path(saved_batch_dir).expanduser().resolve()
+    confirmed = sample_annotations_path(config_dir, config.data_dir)
+    if confirmed.is_file():
+        if (
+            explicit_order_source
+            and source is not None
+            and source.resolve() != confirmed.resolve()
         ):
             raise ConfigError(
-                "更換 RAW 批次不能沿用原注射順序；請以 --injection-order-source "
-                "明確提供本批次的順序資料，或清空本批次設定中的 "
-                "injection_order_source。"
+                "本批次已有確認的樣本資訊；請在 Workbench 調整或匯入名單。"
             )
+        source = confirmed
+    elif (
+        not explicit_order_source
+        and source is not None
+        and saved_batch_dir is not None
+        and config.data_dir.resolve() != Path(saved_batch_dir).expanduser().resolve()
+    ):
+        raise ConfigError(
+            "更換 RAW 批次不能沿用原注射順序；請以 --injection-order-source "
+            "明確提供本批次的順序資料，或清空本批次設定中的 "
+            "injection_order_source。"
+        )
     workspace = None
     try:
         if source is not None:
+            try:
+                suffix = sequence_table_suffix(source)
+            except SampleMetadataError as exc:
+                raise ConfigError(str(exc)) from exc
             if not source.is_file():
                 raise ConfigError(f"{source}: 本批次注射順序資料不存在；未啟動分析。")
             workspace = TemporaryDirectory(prefix="xic-targeted-inputs-")
-            frozen_source = Path(workspace.name) / f"injection_order{source.suffix}"
+            frozen_source = Path(workspace.name) / f"injection_order{suffix}"
             frozen_source.write_bytes(source.read_bytes())
             config = replace(config, injection_order_source=frozen_source)
         config = replace(

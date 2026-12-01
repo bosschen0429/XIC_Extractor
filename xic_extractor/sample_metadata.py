@@ -101,7 +101,11 @@ class SequenceConflict:
 
 @dataclass(frozen=True, slots=True)
 class SequenceMatchReport:
-    """Auditable projection of one sequence source onto the active RAW files."""
+    """Auditable projection of one sequence source onto the active RAW files.
+
+    A canonical roster supplies all annotation columns. Ordinary sequences can
+    infer roles from names and methods even when no role was written.
+    """
 
     rows: tuple[SampleMetadata, ...]
     matched_raw_stems: tuple[str, ...]
@@ -109,6 +113,8 @@ class SequenceMatchReport:
     unmatched_sequence_names: tuple[str, ...]
     ambiguous_sequence_names: tuple[str, ...]
     conflicts: tuple[SequenceConflict, ...] = ()
+    canonical_roster: bool = False
+    unwritten_role_raw_stems: frozenset[str] = frozenset()
 
     @property
     def matched_count(self) -> int:
@@ -175,41 +181,6 @@ def normalize_for_matching(s: str) -> str:
     s = re.sub(r"and", "", s, flags=re.IGNORECASE)
     s = s.replace("+", "")
     return re.sub(r"[^a-zA-Z0-9]", "", s).lower()
-
-
-def _parse_docx_sequence_table(docx_path: Path) -> list[dict[str, Any]]:
-    """Adapt the shared CLI Word-sequence owner to sample metadata rows."""
-    from xic_extractor.sequence_document import parse_sequence_docx
-
-    if not docx_path.is_file():
-        raise SampleMetadataError(f"{docx_path}: file not found")
-    try:
-        entries = parse_sequence_docx(docx_path)
-    except ValueError as exc:
-        raise SampleMetadataError(str(exc)) from exc
-    if not entries:
-        raise SampleMetadataError(
-            f"{docx_path.name}: 未在 Word 文件中找到有效的進樣序列表"
-        )
-
-    return _sequence_doc_entries_as_rows(entries)
-
-
-def _sequence_doc_entries_as_rows(
-    entries: Sequence[Any],
-) -> list[dict[str, Any]]:
-    return [
-        {
-            "order": entry.injection_order,
-            "raw_stem": entry.doc_display_name,
-            "sample_name": entry.sample_description or entry.doc_display_name,
-            "sample_role": "",
-            "method": entry.instrument_method,
-            "group": "",
-            "batch_id": "",
-        }
-        for entry in entries
-    ]
 
 
 def _normalize_sequence_header(value: object) -> str:
@@ -474,19 +445,21 @@ def _parse_generic_tabular_sequence(path: Path) -> list[dict[str, Any]]:
 
 
 def parse_sequence_file(path: Path) -> tuple[SampleMetadata, ...]:
-    """Parse laboratory sequence list from Word (.docx), Excel (.xlsx), or CSV/TSV."""
+    """Parse sample annotations from a laboratory spreadsheet or delimited table."""
     return _metadata_from_sequence_entries(_sequence_entries(path))
 
 
-def _sequence_entries(path: Path) -> list[dict[str, Any]]:
+def sequence_table_suffix(path: Path) -> str:
     suffix = path.suffix.lower()
-    if suffix == ".docx":
-        return _parse_docx_sequence_table(path)
-    if suffix in {".xlsx", ".xls"}:
+    if suffix not in {".xlsx", ".xls", ".csv", ".tsv", ".txt"}:
+        raise SampleMetadataError(f"{path.name}: 不支援的序列表檔案格式 ({suffix})。")
+    return suffix
+
+
+def _sequence_entries(path: Path) -> list[dict[str, Any]]:
+    if sequence_table_suffix(path) in {".xlsx", ".xls"}:
         return _parse_xlsx_sequence_table(path)
-    if suffix in {".csv", ".tsv", ".txt"}:
-        return _parse_generic_tabular_sequence(path)
-    raise SampleMetadataError(f"{path.name}: 不支援的序列表檔案格式 ({suffix})")
+    return _parse_generic_tabular_sequence(path)
 
 
 def _metadata_from_sequence_entries(
@@ -543,14 +516,20 @@ def load_and_match_sample_metadata(
     if path.suffix.lower() in {".csv", ".tsv", ".txt"} and is_sample_metadata_source(
         path
     ):
-        return match_sample_metadata(
-            load_sample_metadata(path), raw_stems, exact_raw_stems=True
+        return replace(
+            match_sample_metadata(
+                _parse_sample_metadata_file(path), raw_stems, exact_raw_stems=True
+            ),
+            canonical_roster=True,
         )
     written = _sequence_entries(path)
     return match_sample_metadata(
         _metadata_from_sequence_entries(written),
         raw_stems,
         conflicts=_sequence_conflicts(written),
+        unwritten_role_rows=frozenset(
+            index for index, entry in enumerate(written) if not entry.get("sample_role")
+        ),
     )
 
 
@@ -567,6 +546,7 @@ def match_sample_metadata(
     *,
     exact_raw_stems: bool = False,
     conflicts: tuple[SequenceConflict, ...] = (),
+    unwritten_role_rows: frozenset[int] = frozenset(),
 ) -> SequenceMatchReport:
     """Match all sequence formats; persisted metadata uses exact RAW identity.
 
@@ -634,16 +614,22 @@ def match_sample_metadata(
         for stem in candidates:
             claims[stem] = claims.get(stem, 0) + 1
     matched_by_raw: dict[str, SampleMetadata] = {}
+    unwritten_role_stems: set[str] = set()
     unmatched: list[str] = []
     ambiguous: list[str] = []
-    for row, candidates in zip(sequence_rows, candidates_by_row, strict=True):
+    for index, candidates in enumerate(candidates_by_row):
+        row = sequence_rows[index]
         name = row.raw_stem or row.sample_name
-        if len(candidates) == 1 and claims[next(iter(candidates))] == 1:
-            matched_by_raw[next(iter(candidates))] = row
-        elif candidates:
-            ambiguous.append(name)
-        else:
+        if not candidates:
             unmatched.append(name)
+            continue
+        stem = next(iter(candidates))
+        if len(candidates) != 1 or claims[stem] != 1:
+            ambiguous.append(name)
+            continue
+        matched_by_raw[stem] = row
+        if index in unwritten_role_rows:
+            unwritten_role_stems.add(stem)
     return _sequence_match_report(
         sequence_rows,
         raw_stems,
@@ -651,6 +637,7 @@ def match_sample_metadata(
         unmatched_sequence_names=unmatched,
         ambiguous_sequence_names=ambiguous,
         conflicts=conflicts,
+        unwritten_role_raw_stems=frozenset(unwritten_role_stems),
     )
 
 
@@ -670,7 +657,8 @@ def _sequence_match_report(
     matched_by_raw: Mapping[str, SampleMetadata],
     unmatched_sequence_names: Sequence[str],
     ambiguous_sequence_names: Sequence[str],
-    conflicts: tuple[SequenceConflict, ...] = (),
+    conflicts: tuple[SequenceConflict, ...],
+    unwritten_role_raw_stems: frozenset[str],
 ) -> SequenceMatchReport:
     raw_stem_order = tuple(raw_stems)
     if not raw_stem_order:
@@ -723,6 +711,7 @@ def _sequence_match_report(
         unmatched_sequence_names=tuple(unmatched_sequence_names),
         ambiguous_sequence_names=tuple(ambiguous_sequence_names),
         conflicts=conflicts,
+        unwritten_role_raw_stems=unwritten_role_raw_stems,
     )
 
 
@@ -754,14 +743,15 @@ def _sequence_conflicts(
 
 def load_sample_metadata(path: Path) -> tuple[SampleMetadata, ...]:
     suffix = path.suffix.lower()
-    if suffix in {".docx", ".xlsx", ".xls"}:
+    if suffix in {".xlsx", ".xls"}:
         return parse_sequence_file(path)
     if is_sample_metadata_source(path):
-        return parse_sample_metadata(
-            _read_sample_metadata_rows(path),
-            source=str(path),
-        )
+        return _parse_sample_metadata_file(path)
     return parse_sequence_file(path)
+
+
+def _parse_sample_metadata_file(path: Path) -> tuple[SampleMetadata, ...]:
+    return parse_sample_metadata(_read_sample_metadata_rows(path), source=str(path))
 
 
 def recorded_sample_metadata(
@@ -786,7 +776,7 @@ def recorded_sample_metadata(
 
 def is_sample_metadata_source(path: Path) -> bool:
     suffix = path.suffix.lower()
-    if suffix in {".docx", ".xlsx", ".xls"}:
+    if suffix in {".xlsx", ".xls"}:
         return path.is_file()
     if suffix not in {".csv", ".tsv", ".txt"} or not path.is_file():
         return False

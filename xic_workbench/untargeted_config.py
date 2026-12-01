@@ -24,12 +24,15 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "output_dir": "",
     "targets_csv": "",
     "sequence_source": "",
-    "overrides": {},
 }
 
 
 def _runtime_dir(config_dir: Path | None) -> Path:
     return Path(config_dir) if config_dir is not None else CONFIG_DIR
+
+
+def saved_method_path(config_dir: Path) -> Path:
+    return (config_dir / "current_discovery_method.toml").resolve()
 
 
 def _fresh_defaults() -> dict[str, Any]:
@@ -40,7 +43,7 @@ def _fresh_defaults() -> dict[str, Any]:
 
 def _merge_known_keys(config: Mapping[str, Any]) -> dict[str, Any]:
     merged = _fresh_defaults()
-    for key in DEFAULT_CONFIG:
+    for key in (*DEFAULT_CONFIG, "preset_choice", "overrides"):
         if key in config:
             merged[key] = copy.deepcopy(config[key])
     return merged
@@ -91,30 +94,32 @@ def write_untargeted_config(
     existing = _read_saved_config(path)
     merged = _merge_known_keys({**existing, **config})
     if {"preset", "preset_snapshot", "overrides"} & config.keys():
-        from xic_extractor.presets.loader import load_preset
+        from xic_extractor.presets.loader import list_presets, load_preset
         from xic_extractor.presets.serialization import save_preset
-        from xic_extractor.presets.untargeted import bind_untargeted_method
         from xic_workbench.methods import preset_from_payload
 
-        preset_path = _with_runtime_defaults(dict(merged))["preset"]
-        if not isinstance(preset_path, str):
+        locator = _with_runtime_defaults(dict(merged))["preset"]
+        if not isinstance(locator, str):
             raise TypeError("preset must be text")
         has_snapshot = "preset_snapshot" in config
         preset = (
             preset_from_payload(config["preset_snapshot"])
             if has_snapshot
-            else load_preset(preset_path)
+            else load_preset(locator)
         )
-        overrides = merged["overrides"]
-        if not isinstance(overrides, Mapping):
+        legacy_overrides = config.get(
+            "overrides", {} if has_snapshot else merged.get("overrides", {})
+        )
+        if not isinstance(legacy_overrides, Mapping):
             raise TypeError("overrides must be an object")
-        current_method = (destination / "current_discovery_method.toml").resolve()
-        if has_snapshot and Path(preset_path).resolve() == current_method:
-            if overrides:
-                bind_untargeted_method(preset, tuning_overrides=overrides)
-            save_preset(preset, current_method)
-        else:
-            bind_untargeted_method(preset, tuning_overrides=overrides)
+        current_method = saved_method_path(destination)
+        save_preset(preset, current_method, discovery_overrides=legacy_overrides)
+        merged["preset"] = str(current_method)
+        merged.pop("overrides", None)
+        if locator in list_presets():
+            merged["preset_choice"] = locator
+        elif "preset" in config:
+            merged.pop("preset_choice", None)
     if shared_settings:
         write_application_settings(shared_settings, config_dir=destination)
     _write_json_object(path, merged)

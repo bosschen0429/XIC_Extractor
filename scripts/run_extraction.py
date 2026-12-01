@@ -6,6 +6,7 @@ from pathlib import Path
 
 from xic_extractor import extractor
 from xic_extractor.applications.targeted.application import (
+    WorkbookCollisionPolicy,
     build_canonical_targeted_application_service,
     build_targeted_application_request,
 )
@@ -43,6 +44,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     targets,
                     progress_callback=_print_progress,
                     excel_output_path=targeted_workbook_path(config.output_dir),
+                    collision_policy=WorkbookCollisionPolicy.NUMBER,
                 )
             )
             .active_output
@@ -106,7 +108,7 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         "--injection-order-source",
         type=Path,
         default=None,
-        help="Use this batch's sequence instead of its confirmed sample annotations.",
+        help="Use a sample table only if this RAW folder has no confirmed roster.",
     )
     return parser.parse_args(argv)
 

@@ -75,6 +75,6 @@ Untargeted 整理矩陣時，ISTD 對應的列一律保留。
 | 矩陣 | feature × 樣本的面積表 | `alignment_matrix.tsv`、**整理矩陣** 產生的 `analysis_matrix.tsv` |
 | 漂移錨點 | 一般 RT 校正後仍明顯漂移、且有另一個化合物佐證的通道，用來量批次狀態 B 與樣本位移 M；見 [RT 漂移模型](rt-drift.md) | `rt_drift_summary` 的 `drift_anchors` |
 | 回填（Backfill） | feature 成立後，回到缺值的樣本重找峰 | **回填** |
-| 上機資訊 | 上機時的序列表檔案（Word、Excel、CSV 或 TSV），提供樣本角色、組別與排除 | **上機資訊** |
+| 上機資訊 | 可匯入樣本資訊的註記表（Excel、CSV 或 TSV），不決定 RAW 名稱或注射順序 | **上機資訊** |
 | 結果存放位置 | 放所有分析結果的上層資料夾 | **結果存放位置** |
 | 結果資料夾 | 每次分析在結果存放位置裡建立的資料夾 | |

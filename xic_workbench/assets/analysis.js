@@ -155,10 +155,10 @@ try {
     $("u-preset").append(option);
   }
   try {
-    await loadMethod(
-      state.config.untargeted.preset,
-      state.config.untargeted.overrides,
-    );
+    await loadMethod(state.config.untargeted.preset, {
+      overrides: state.config.untargeted.overrides,
+      choice: state.config.untargeted.preset_choice,
+    });
   } catch (error) {
     const option = el("option", `無法讀取：${state.config.untargeted.preset}`);
     option.value = state.config.untargeted.preset;

@@ -1,18 +1,38 @@
 import json
 import math
 import re
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+from datetime import datetime
 from os import utime
+from threading import Barrier
 
 import pytest
 from openpyxl import Workbook, load_workbook
 
 from scripts import run_extraction
 from tests.targeted_cli_fixtures import TARGET, synthetic_batch
+from xic_extractor.applications.targeted import output_boundary
 from xic_extractor.configuration.target_list_files import (
     create_target_list,
     save_target_list,
 )
+
+
+def test_cli_rejects_unsupported_saved_sequence_before_acquisition(
+    tmp_path, monkeypatch, capsys
+):
+    from xic_extractor.configuration.workspace_state import save_workspace
+
+    synthetic_batch(tmp_path, monkeypatch, {"SampleA": 1000})
+    source = tmp_path / "batch.docx"
+    source.touch()
+    save_workspace(
+        tmp_path / "config", settings={"injection_order_source": str(source)}
+    )
+    assert run_extraction.main(["--base-dir", str(tmp_path)]) == 2
+    assert "batch.docx: 不支援的序列表檔案格式" in capsys.readouterr().err
+    assert not list((tmp_path / "output").glob("*.xlsx"))
 
 
 def test_default_cli_publishes_sample_measurements(tmp_path, monkeypatch, capsys):
@@ -170,15 +190,62 @@ def test_cli_publishes_the_adopted_sample_roster(tmp_path, monkeypatch, active_s
     } == {"PoolB": ("PoolB", "Tumor"), "SampleA": ("SampleA", "Tumor")}
 
 
-def test_cli_refuses_to_replace_existing_result(tmp_path, monkeypatch, capsys):
+@pytest.fixture
+def same_minute(monkeypatch):
+    class FixedDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 4, 14, 9, 0, tzinfo=tz)
+
+    monkeypatch.setattr(output_boundary, "datetime", FixedDatetime)
+    return "xic_results_20260414_0900"
+
+
+def test_cli_same_minute_runs_publish_both_results(tmp_path, monkeypatch, same_minute):
     synthetic_batch(tmp_path, monkeypatch, {"SampleA": 1000})
-    path = tmp_path / "output" / "xic_results_20260414_0900.xlsx"
-    monkeypatch.setattr(run_extraction, "targeted_workbook_path", lambda _dir: path)
-    path.parent.mkdir(exist_ok=True)
-    path.write_bytes(b"previous result")
-    assert run_extraction.main(["--base-dir", str(tmp_path)]) == 2
-    assert "already exists" in capsys.readouterr().err
-    assert path.read_bytes() == b"previous result"
+    args = ["--base-dir", str(tmp_path)]
+    assert run_extraction.main(args) == 0
+    first = tmp_path / "output" / f"{same_minute}.xlsx"
+    previous = first.read_bytes()
+
+    assert run_extraction.main(args) == 0
+
+    second = first.with_stem(f"{same_minute}_2")
+    assert set(first.parent.iterdir()) == {first, second}
+    assert first.read_bytes() == previous
+    with closing(load_workbook(second, read_only=True)) as book:
+        assert "XIC Results" in book.sheetnames
+
+
+def test_concurrent_cli_runs_publish_distinct_workbooks(
+    tmp_path, monkeypatch, same_minute
+):
+    synthetic_batch(tmp_path, monkeypatch, {"SampleA": 1000})
+    output_dir = tmp_path / "output"
+    ready_to_publish = Barrier(2)
+    render_workbook = output_boundary.write_excel_from_run_output
+
+    def render_then_wait(*args, **kwargs):
+        render_workbook(*args, **kwargs)
+        ready_to_publish.wait(timeout=10)
+
+    monkeypatch.setattr(
+        output_boundary, "write_excel_from_run_output", render_then_wait
+    )
+    args = ["--base-dir", str(tmp_path)]
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        outcomes = list(executor.map(run_extraction.main, [args, args]))
+
+    assert outcomes == [0, 0]
+    paths = set(output_dir.iterdir())
+    assert {path.name for path in paths} == {
+        f"{same_minute}.xlsx",
+        f"{same_minute}_2.xlsx",
+    }
+    for path in paths:
+        with closing(load_workbook(path, read_only=True)) as book:
+            assert "XIC Results" in book.sheetnames
 
 
 @pytest.mark.parametrize(

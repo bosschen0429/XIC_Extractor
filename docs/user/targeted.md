@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | RAW 資料夾 | 是 | 同一批的 Thermo `.raw` 檔 |
 | 目標清單 | 是 | XLSX、CSV 或 TSV，格式見下方[目標清單](#目標清單)；沒有清單可從範例開始 |
-| 上機資訊 | 否 | 上機時的序列表檔案（Word、Excel、CSV 或 TSV）；只更新配對到的樣本，未配對的 RAW 保留已確認的角色、組別與排除狀態 |
+| 上機資訊 | 否 | 選用的樣本註記表（Excel、CSV 或 TSV）；見[匯入樣本資訊](README.md#匯入樣本資訊) |
 
 第一次使用要先備妥 RawFileReader，見[開始使用](README.md#第一次使用準備-rawfilereader)。
 
@@ -95,7 +95,11 @@
 
 ## Excel 結果
 
-每次分析在結果存放位置建立 `<日期>_<時間>_targeted_<RAW 資料夾名>` 資料夾，內含一份 `xic_results_<日期>_<時間>.xlsx`。打開看得到四張工作表：
+Workbench 每次分析在結果存放位置建立 `<日期>_<時間>_targeted_<RAW 資料夾名>` 資料夾，內含一份 `xic_results_<日期>_<時間>.xlsx`。
+
+CLI（`xic-extractor-cli`）直接在 `--base-dir` 下的 `output/` 發布 Excel。同分鐘的名稱若已被占用，新的結果會加上 `_2`、`_3` 等編號，不覆寫既有檔案。
+
+打開看得到四張工作表：
 
 | 工作表 | 用途 |
 | --- | --- |

@@ -122,6 +122,7 @@ function renderSequenceLine(page) {
     ? path.split(/[\\/]/).pop()
     : "未使用";
   $(sampleId(page, "sequence-name")).title = path;
+  $(sampleId(page, "sequence-remove")).hidden = !path;
   $(sampleId(page, "sequence-browse")).textContent = path ? "更換" : "選擇";
 }
 export function roleSummary(page, rows) {
@@ -354,6 +355,12 @@ export function bindSamples() {
         $("sample-editor").showModal();
         if (listing === "relist") await listSamples(page);
       });
+    $(sampleId(page, "sequence-remove")).onclick = () => {
+      const field = $(spec.sequence);
+      field.value = "";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      field.dispatchEvent(new Event("change", { bubbles: true }));
+    };
     $(spec.sequence).addEventListener("input", () => {
       sampleMetadata.clear(page);
       renderSequenceLine(page);

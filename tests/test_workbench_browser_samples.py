@@ -117,10 +117,9 @@ def test_sequence_warnings_are_visible_in_sample_loading(
 
 
 @pytest.mark.parametrize("outcome", ["success", "reload", "failure", "cancel"])
-def test_word_import_preview_finishes_or_stops_without_losing_confirmed_samples(
+def test_sample_import_preview_finishes_or_stops_without_losing_confirmed_samples(
     workbench, config_dir, tmp_path, monkeypatch, outcome
 ):
-    from tests.sample_metadata_sequence_parsing_fixtures import _create_synthetic_docx
     from xic_extractor import raw_sequence, sample_metadata
     from xic_workbench.samples import save_batch_samples
 
@@ -139,8 +138,10 @@ def test_word_import_preview_finishes_or_stops_without_losing_confirmed_samples(
     monkeypatch.setattr(raw_sequence, "_analysis_header", held_header)
     raw_dir = tmp_path / "raw"
     _placeholder_batch(raw_dir, ("NormalBC001_DNA", "QC_Pool_1"))
-    sequence = tmp_path / "sequence.docx"
-    _create_synthetic_docx(sequence)
+    sequence = tmp_path / ("sequence.docx" if outcome == "failure" else "sequence.csv")
+    sequence.write_text(
+        "File Name,Role\nNormalBC001_DNA,QC\nQC_Pool_1,\n", encoding="utf-8"
+    )
     save_batch_samples(
         config_dir,
         raw_dir,
@@ -162,14 +163,12 @@ def test_word_import_preview_finishes_or_stops_without_losing_confirmed_samples(
     release = threading.Event()
     parse = sample_metadata._sequence_entries
 
-    def parse_document(path):
+    def parse_table(path):
         entered.set()
         assert release.wait(HANDSHAKE_TIMEOUT_S)
-        if outcome == "failure":
-            raise ValueError("無法解析 Word 進樣表，請檢查文件")
         return parse(path)
 
-    monkeypatch.setattr(sample_metadata, "_sequence_entries", parse_document)
+    monkeypatch.setattr(sample_metadata, "_sequence_entries", parse_table)
     _relist_samples(page)
     assert listing.wait(BACKGROUND_JOB_TIMEOUT_MS / 1000)
     _choose_sequence(page, "#t-injection_order_source", str(sequence))
@@ -188,23 +187,38 @@ def test_word_import_preview_finishes_or_stops_without_losing_confirmed_samples(
         release.set()
     if outcome in {"success", "reload"}:
         expect(page.locator("#analysis-job-title")).to_contain_text("已完成")
-        expect(page.locator("#t-role-summary")).to_have_text("Sample 1 · QC 1")
-        assert load_sample_metadata(saved_path)[0].group == "Confirmed"
+        expect(page.locator("#t-role-summary")).to_have_text("QC 1 · Blank 1")
+        assert {
+            row.raw_stem: (row.sample_role, row.group, row.injection_order)
+            for row in load_sample_metadata(saved_path)
+        } == {
+            "NormalBC001_DNA": ("qc", "Confirmed", 1),
+            "QC_Pool_1": ("blank", "", 2),
+        }
     else:
         expect(page.locator("#analysis-job-title")).to_contain_text(
             "已停止" if outcome == "cancel" else "執行失敗"
         )
+        if outcome == "failure":
+            expect(page.locator("#analysis-job-message")).to_contain_text(
+                "不支援的序列表檔案格式"
+            )
         assert saved_path.read_bytes() == original
     expect(page.locator("#t-sequence-browse")).to_be_enabled()
     if outcome != "reload":
-        expect(page.locator("#t-sequence-name")).to_have_text("sequence.docx")
+        expect(page.locator("#t-sequence-name")).to_have_text(sequence.name)
         expect(page.locator("#t-injection_order_source")).to_have_value(str(sequence))
+    if outcome == "failure":
+        page.locator("#t-sequence-remove").click()
+        expect(page.locator("#analysis-job-title")).to_contain_text("已完成")
+        expect(page.locator("#t-sequence-name")).to_have_text("未使用")
+        expect(page.locator("#t-role-summary")).to_have_text("Sample 1 · Blank 1")
+        assert saved_path.read_bytes() == original
 
 
 def test_stopping_a_listing_drops_the_input_changed_while_it_ran(
     workbench, config_dir, tmp_path, monkeypatch
 ):
-    from tests.sample_metadata_sequence_parsing_fixtures import _create_synthetic_docx
     from xic_extractor import raw_sequence
 
     page = workbench
@@ -222,8 +236,8 @@ def test_stopping_a_listing_drops_the_input_changed_while_it_ran(
     monkeypatch.setattr(raw_sequence, "_analysis_header", held_header)
     raw_dir = tmp_path / "raw"
     _placeholder_batch(raw_dir, ("NormalBC001_DNA", "QC_Pool_1"))
-    sequence = tmp_path / "sequence.docx"
-    _create_synthetic_docx(sequence)
+    sequence = tmp_path / "sequence.csv"
+    sequence.write_text("File Name,Role\nQC_Pool_1,QC\n", encoding="utf-8")
     starts = []
     page.on(
         "request",

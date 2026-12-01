@@ -6,9 +6,6 @@ from pathlib import Path
 import openpyxl
 import pytest
 
-from tests.sample_metadata_sequence_parsing_fixtures import (
-    _create_synthetic_docx,
-)
 from xic_extractor.sample_metadata import (
     SampleMetadataError,
     load_and_match_sample_metadata,
@@ -46,78 +43,6 @@ def test_normalize_for_matching() -> None:
     assert normalize_for_matching(
         "Breast_Cancer_Tissue_pooled_QC1.raw"
     ) == normalize_for_matching("Breast Cancer Tissue_pooled_QC_1")
-
-
-@pytest.mark.parametrize("index_header", ["ID", ""])
-def test_parse_docx_sequence(tmp_path: Path, index_header: str) -> None:
-    docx_file = tmp_path / "test_run.docx"
-    _create_synthetic_docx(docx_file, index_header=index_header)
-
-    rows = parse_sequence_file(docx_file)
-    assert len(rows) == 4
-
-    assert rows[0].injection_order == 1
-    assert rows[0].raw_stem == "Blank_1"
-    assert rows[0].sample_role == "blank"
-
-    assert rows[1].injection_order == 2
-    assert rows[1].raw_stem == "QC_Pool_1"
-    assert rows[1].sample_role == "qc"
-
-    assert rows[2].injection_order == 3
-    assert rows[2].raw_stem == "Tumor tissue BC001_DNA"
-    assert rows[2].sample_role == "sample"
-    assert rows[2].group == ""
-
-    assert rows[3].injection_order == 4
-    assert rows[3].group == ""
-
-
-def test_word_sequence_uses_shared_match_statuses(tmp_path: Path, monkeypatch) -> None:
-    docx_file = tmp_path / "test_run.docx"
-    _create_synthetic_docx(docx_file)
-
-    from xic_extractor import sequence_document as sequence_manifest
-
-    owner_parse = sequence_manifest.parse_sequence_docx
-    parse_calls = 0
-
-    def counted_parse(path: Path):
-        nonlocal parse_calls
-        parse_calls += 1
-        return owner_parse(path)
-
-    monkeypatch.setattr(sequence_manifest, "parse_sequence_docx", counted_parse)
-
-    report = load_and_match_sample_metadata(
-        docx_file,
-        ("Blank_1", "QC_Pool_1", "Unknown_RAW"),
-    )
-
-    assert report.matched_raw_stems == ("Blank_1", "QC_Pool_1")
-    assert report.unmatched_raw_stems == ("Unknown_RAW",)
-    assert report.ambiguous_sequence_names == ()
-    assert report.unmatched_sequence_names == (
-        "Tumor tissue BC001_DNA",
-        "Normal tissue BC001_DNA",
-    )
-    assert [row.injection_order for row in report.rows] == [1, 2, None]
-    assert parse_calls == 1
-
-
-def test_word_sequence_does_not_assign_ambiguous_raw_order(tmp_path: Path) -> None:
-    docx_file = tmp_path / "test_run.docx"
-    _create_synthetic_docx(docx_file)
-
-    report = load_and_match_sample_metadata(
-        docx_file,
-        ("Blank_1", "Blank1"),
-    )
-
-    assert report.matched_raw_stems == ()
-    assert report.unmatched_raw_stems == ("Blank_1", "Blank1")
-    assert report.ambiguous_sequence_names == ("Blank_1",)
-    assert [row.injection_order for row in report.rows] == [None, None]
 
 
 def test_parse_xlsx_sequence(tmp_path: Path) -> None:

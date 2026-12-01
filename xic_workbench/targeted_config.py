@@ -12,7 +12,7 @@ _SETTING_FIELDS: tuple[tuple[str, str, str, dict[str, Any]], ...] = (
         "file",
         {
             "browse": "metadata",
-            "help": "Word、Excel、CSV 或 TSV。補充樣本角色、組別與排除標記；"
+            "help": "Excel、CSV 或 TSV。補充樣本角色、組別與排除標記；"
             "注射順序與樣本名稱以 RAW 為準。",
         },
     ),

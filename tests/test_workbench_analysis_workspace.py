@@ -1,5 +1,7 @@
 """Workspace method actions exercise the same interface used by the HTML client."""
 
+import json
+
 import pytest
 
 from tests.targeted_fixtures import targeted_rows
@@ -24,7 +26,11 @@ def test_missing_untargeted_settings_use_defaults_and_preferences_stay_lenient(
         status, saved, _ = request("/api/preferences", {"theme": "dark"})
         assert status == 200 and saved["theme"] == "dark"
         assert request("/api/untargeted/save", {"preset": "pt_pattern"})[0] == 200
-        assert request("/api/config")[1]["untargeted"]["preset"] == "pt_pattern"
+        saved = request("/api/config")[1]["untargeted"]
+        assert saved["preset_choice"] == "pt_pattern"
+        status, details, _ = request("/api/method", {"preset": saved["preset"]})
+        assert status == 200, details
+        assert details["uses_istd"] is False
 
 
 @pytest.mark.parametrize(
@@ -122,6 +128,33 @@ def test_invalid_untargeted_method_preview_writes_nothing(tmp_path):
         assert request("/api/method", {"draft": draft})[0] == 400
     assert not (tmp_path / "current_discovery_method.toml").exists()
     assert not (tmp_path / "discovery_gui.json").exists()
+
+
+def test_legacy_untargeted_tuning_is_adopted_on_explicit_save(tmp_path):
+    from xic_workbench.methods import method_details, save_method
+
+    source = tmp_path / "lab-method.toml"
+    draft = method_details("dna_dr")["draft"]
+    draft["overrides"].update(nl_tolerance_ppm=13, rt_min=1.5)
+    save_method(draft, source)
+    discovery = tmp_path / "discovery_gui.json"
+    legacy = {"preset": str(source), "overrides": {"nl_tolerance_ppm": 17}}
+    original = json.dumps(legacy).encode()
+    discovery.write_bytes(original)
+
+    with workbench_client(ConfigurationWorkspace(config_dir=tmp_path)) as request:
+        _, config, _ = request("/api/config")
+        assert {key: config["untargeted"][key] for key in legacy} == legacy
+        assert discovery.read_bytes() == original
+
+        assert request("/api/untargeted/save", legacy)[0] == 200
+        saved = request("/api/config")[1]["untargeted"]
+        assert "overrides" not in saved
+        source.unlink()
+        status, details, _ = request("/api/method", {"preset": saved["preset"]})
+        assert status == 200, details
+        assert details["effective_values"]["nl_tolerance_ppm"] == 17
+        assert details["effective_values"]["rt_min"] == 1.5
 
 
 def test_http_list_export_and_upload_keep_details_without_touching_batch(tmp_path):

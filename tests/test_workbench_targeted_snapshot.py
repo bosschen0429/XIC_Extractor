@@ -17,7 +17,7 @@ from xic_workbench.samples import export_samples, read_batch_samples
 
 
 def test_targeted_cli_uses_the_batch_roster_confirmed_in_workbench(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, capsys
 ):
     raw = synthetic_batch(tmp_path, monkeypatch, {"A": 1000, "B": 2200, "C": 7300})
     for index, stem in enumerate(("B", "A", "C")):
@@ -137,16 +137,12 @@ def test_targeted_cli_uses_the_batch_roster_confirmed_in_workbench(
 
     assert (
         run_extraction.main([*cli, "--injection-order-source", str(submitted_order)])
-        == 0
+        == 2
     )
-    (override_path,) = (tmp_path / "output").glob("*.xlsx")
-    override = results(override_path)
-    assert list(override) == ["B", "A", "C"]
-    assert override["A"]["Area"] == workbench["A"]["Area"]
-    assert override["B"]["Area"] == workbench["B"]["Area"]
-    assert override["C"]["Area"] == pytest.approx(override["A"]["Area"] * 7.3, rel=0.01)
-    assert len(resolutions) == 3
-    assert acquired == ["A", "B", "A", "B", "A", "B", "C"]
+    assert "樣本資訊" in capsys.readouterr().err
+    assert not list((tmp_path / "output").glob("*.xlsx"))
+    assert len(resolutions) == 2
+    assert acquired == ["A", "B", "A", "B"]
 
 
 def test_rejected_targeted_start_preserves_saved_draft_and_previous_job(
