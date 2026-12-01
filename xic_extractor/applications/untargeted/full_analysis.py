@@ -9,6 +9,7 @@ from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
+from xic_extractor.analysis_set import AnalysisSet
 from xic_extractor.applications.untargeted.application import run_untargeted_application
 from xic_extractor.applications.untargeted.publication import (
     UntargetedPublicationPolicy,
@@ -17,6 +18,7 @@ from xic_extractor.applications.untargeted.request import (
     UntargetedExecutionContext,
     UntargetedRequest,
 )
+from xic_extractor.configuration.delta_mass import DeltaMassDiscoveryStrategy
 from xic_extractor.configuration.execution_profile import (
     ExecutionProfile,
     UntargetedExecutionPolicy,
@@ -77,10 +79,9 @@ class UntargetedAnalysis:
     ) -> None:
         request = deepcopy(request)
         preset = request.preset_snapshot or load_preset(request.preset)
-        request = replace(request, preset_snapshot=preset)
+        self.recipe: BoundCidNlRecipe | DeltaMassDiscoveryStrategy
         if uses_delta_mass(preset.tags):
-            resolve_delta_mass_discovery(preset, label=request.preset)
-            self.recipe = None
+            self.recipe = resolve_delta_mass_discovery(preset, label=request.preset)
         else:
             self.recipe = bind_cid_nl_recipe(
                 preset, recipe_overrides=request.tuning_overrides
@@ -99,33 +100,42 @@ class UntargetedAnalysis:
         self.output_dir = request.output_dir
         self.available_outputs: tuple[tuple[str, Path], ...] = ()
         self.cancellation_reason = "先前結果保留。"
-        self.samples: tuple[SampleMetadata, ...] = ()
 
     def execute(self) -> dict[str, Any]:
         self._raise_if_cancelled("Untargeted run cancelled before start")
-        delta_mass = self.recipe is None
-        summary = (
-            self._run_delta_mass()
-            if self.recipe is None
-            else self._run_full(self.recipe)
-        )
+        self.stage = "讀取 RAW 資料來源"
+        raw_dir = self.request.raw_dir
+        if raw_dir is None or not raw_dir.is_dir():
+            raise ValueError(f"RAW 資料夾中找不到 .raw 檔案：{raw_dir}")
+        analysis_set = self._prepare_samples(raw_dir)
+        raw_paths = tuple(sorted(analysis_set.raw_paths, key=lambda p: p.name.lower()))
+        if not raw_paths:
+            raise ValueError(f"RAW 資料夾中找不到 .raw 檔案：{raw_dir}")
+        recipe = self.recipe
+        if isinstance(recipe, DeltaMassDiscoveryStrategy):
+            summary = self._run_delta_mass(recipe, raw_dir=raw_dir, raw_paths=raw_paths)
+            modules = {"delta_mass": "completed"}
+        else:
+            summary = self._run_full(
+                recipe, raw_dir=raw_dir, raw_paths=raw_paths, analysis_set=analysis_set
+            )
+            modules = {"alignment": "completed", "backfill": "enabled"}
         summary["published_paths"] = [
             str(path) for path in _ordered_existing_paths(self.available_outputs)
         ]
-        summary["modules"] = (
-            {"delta_mass": "completed"}
-            if delta_mass
-            else {"alignment": "completed", "backfill": "enabled"}
-        )
-        summary["samples"] = [asdict(row) for row in self.samples]
+        summary["modules"] = modules
+        summary["samples"] = [asdict(row) for row in analysis_set.sample_metadata]
         return summary
 
-    def _run_full(self, recipe: BoundCidNlRecipe) -> dict[str, Any]:
+    def _run_full(
+        self,
+        recipe: BoundCidNlRecipe,
+        *,
+        raw_dir: Path,
+        raw_paths: tuple[Path, ...],
+        analysis_set: AnalysisSet,
+    ) -> dict[str, Any]:
         request = self.request
-        self.stage = "讀取 RAW 資料來源"
-        raw_paths = self._prepare_samples(request.raw_dir)
-        if request.raw_dir is None or not raw_paths:
-            raise ValueError(f"RAW 資料夾中找不到 .raw 檔案：{request.raw_dir}")
         total_steps = len(raw_paths) + 1
         self.progress(0, total_steps, "Discovery...")
         self.stage = "Discovery 設定"
@@ -149,28 +159,29 @@ class UntargetedAnalysis:
         self._raise_if_cancelled("Untargeted run cancelled after Discovery")
         self.progress(0, 0, "Discovery 完成；準備跨樣本對齊與 Backfill")
         outputs = self._run_alignment(
-            index_path=index_path, raw_dir=request.raw_dir, recipe=recipe
+            index_path=index_path,
+            raw_dir=raw_dir,
+            recipe=recipe,
+            analysis_set=analysis_set,
         )
         self.progress(total_steps, total_steps, "完成")
         summary = self._discovery_summary(index_path)
         summary.update(_alignment_summary(outputs))
         return summary
 
-    def _run_delta_mass(self) -> dict[str, Any]:
+    def _run_delta_mass(
+        self,
+        strategy: DeltaMassDiscoveryStrategy,
+        *,
+        raw_dir: Path,
+        raw_paths: tuple[Path, ...],
+    ) -> dict[str, Any]:
         """Delta Mass Discovery only: diagnostic candidates, no Alignment or matrix.
 
         A composite with CID-NL dR first runs dR Discovery on the same RAW and
         joins its peaks, as the command-line route does in two steps.
         """
         request = self.request
-        assert request.preset_snapshot is not None
-        self.stage = "讀取 RAW 資料來源"
-        raw_paths = self._prepare_samples(request.raw_dir)
-        if request.raw_dir is None or not raw_paths:
-            raise ValueError(f"RAW 資料夾中找不到 .raw 檔案：{request.raw_dir}")
-        strategy = resolve_delta_mass_discovery(
-            request.preset_snapshot, label=request.preset
-        )
         cid_nl_store = None
         if strategy.cid_nl_composite:
             cid_nl_store = self._run_cid_nl_dr(raw_paths).store
@@ -178,7 +189,7 @@ class UntargetedAnalysis:
         self.stage = "Delta Mass Discovery"
         self.progress(0, 0, "Delta Mass Discovery…")
         outputs = run_delta_mass_discovery(
-            raw_dir=request.raw_dir,
+            raw_dir=raw_dir,
             dll_dir=request.dll_dir,
             output_dir=request.output_dir,
             strategy=strategy,
@@ -228,7 +239,12 @@ class UntargetedAnalysis:
         return outputs
 
     def _run_alignment(
-        self, *, index_path: Path, raw_dir: Path, recipe: BoundCidNlRecipe
+        self,
+        *,
+        index_path: Path,
+        raw_dir: Path,
+        recipe: BoundCidNlRecipe,
+        analysis_set: AnalysisSet,
     ) -> AlignmentRunOutputs:
         request = self.request
         self.stage = "Alignment 設定"
@@ -242,7 +258,7 @@ class UntargetedAnalysis:
                 output_dir=request.output_dir,
                 alignment_config=recipe.alignment_config,
                 discovery_settings=recipe.discovery_settings,
-                sample_metadata=request.sample_metadata,
+                sample_metadata=analysis_set,
                 targets_csv=request.targets_csv,
                 execution=UntargetedExecutionPolicy(profile=request.execution_profile),
                 publication=UntargetedPublicationPolicy(
@@ -284,28 +300,25 @@ class UntargetedAnalysis:
     def _retain_discovery_outputs(self, outputs: DiscoveryBatchOutputs) -> None:
         self.available_outputs += (("Discovery 結果", outputs.store),)
 
-    def _prepare_samples(self, raw_dir: Path | None) -> tuple[Path, ...]:
-        if raw_dir is None or not raw_dir.is_dir():
-            return ()
+    def _prepare_samples(self, raw_dir: Path) -> AnalysisSet:
         analysis_set = read_analysis_set(
             raw_dir,
             self.request.dll_dir,
             self.request.sample_metadata,
             analysis="untargeted",
         )
-        self.samples = analysis_set.sample_metadata
         sample_path = self.output_dir / "sample_metadata.tsv"
         self.output_dir.mkdir(parents=True, exist_ok=True)
         write_tsv(
             sample_path,
             [
                 {"schema_version": SAMPLE_METADATA_SCHEMA_VERSION, **asdict(row)}
-                for row in self.samples
+                for row in analysis_set.sample_metadata
             ],
             SAMPLE_METADATA_COLUMNS,
         )
         self.available_outputs += (("本次分析的樣本資訊", sample_path),)
-        return tuple(sorted(analysis_set.raw_paths, key=lambda path: path.name.lower()))
+        return analysis_set
 
     def _discovery_summary(self, store: Path) -> dict[str, Any]:
         counts, sample_count = read_peak_counts(store)

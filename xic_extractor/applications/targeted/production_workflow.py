@@ -490,7 +490,6 @@ def _finalized_product_projection(
         return replace(
             projection,
             product_state="not_counted",
-            counted_detection=False,
             projection_reason=no_write_reason,
         )
     evidence = cast(ObservedSearchSubject, evidence)

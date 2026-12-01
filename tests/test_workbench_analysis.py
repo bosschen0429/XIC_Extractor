@@ -307,6 +307,36 @@ def test_artifact_urls_serve_only_registered_published_files(tmp_path):
     assert not updated_snapshot.exists()
 
 
+def test_invalid_delta_mass_detector_rejected_before_workbench_job(tmp_path):
+    from xic_workbench.config_io import write_application_settings
+    from xic_workbench.methods import method_details
+
+    config_dir = tmp_path / "config"
+    write_application_settings({"dll_dir": "previous"}, config_dir=config_dir)
+    config_path = config_dir / "workspace.json"
+    before = config_path.read_bytes()
+    draft = method_details("pt_pattern")["draft"]
+    draft["overrides"]["detector"] = {"smoothing_window_sec": 0}
+
+    with workbench_client(create_workspace(config_dir=config_dir)) as request:
+        status, error, _ = request(
+            "/api/analysis/start",
+            {
+                "kind": "untargeted",
+                "values": {
+                    "preset": "pt_pattern",
+                    "preset_snapshot": draft,
+                    "dll_dir": str(tmp_path / "dll"),
+                    "output_dir": str(tmp_path / "output"),
+                },
+            },
+        )
+        assert status == 400
+        assert error["error"] == "smoothing_window_sec must be finite and positive"
+        assert request("/api/analysis")[1]["job"] is None
+    assert config_path.read_bytes() == before
+
+
 def test_untargeted_job_loads_saved_sequence_metadata_when_samples_are_absent(
     tmp_path, monkeypatch
 ):

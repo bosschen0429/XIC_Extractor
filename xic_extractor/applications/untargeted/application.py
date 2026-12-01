@@ -25,6 +25,7 @@ from xic_extractor.alignment.grouping_experiment import (
     combine_grouping_inputs,
 )
 from xic_extractor.alignment.sample_rt_calibration import BatchRtCalibration
+from xic_extractor.analysis_set import AnalysisSet
 from xic_extractor.applications.untargeted.istd_reference import (
     known_istd_reference_from_discovery,
     read_known_istd_reference,
@@ -470,7 +471,10 @@ def _write_grouping_snapshot(
 def _split_batches(
     request: UntargetedRequest, batch: DiscoveryBatchInput
 ) -> tuple[tuple[str, DiscoveryBatchInput], ...]:
-    batches = split_discovery_batch(batch, request.sample_metadata)
+    sample_metadata = request.sample_metadata
+    if isinstance(sample_metadata, AnalysisSet):
+        sample_metadata = tuple(entry.metadata for entry in sample_metadata.analyzed)
+    batches = split_discovery_batch(batch, sample_metadata)
     if request.replay.pairing and any(not batch_id for batch_id, _ in batches):
         raise ValueError("Saving pairing inputs requires a batch_id in sample metadata")
     return batches

@@ -10,6 +10,7 @@ from tests.execution_fixtures import in_process_execution
 from xic_extractor import raw_reader_errors
 from xic_extractor.analysis_set import select_analysis_set
 from xic_extractor.injection_timeline import (
+    PreviousInjection,
     build_injection_timeline,
 )
 from xic_extractor.sample_metadata import SampleMetadata
@@ -216,6 +217,9 @@ def test_retained_alignment_keeps_full_root_injection_order(
         e.raw_stem: e.injection_order
         for e in read_analysis_set(tmp_path, tmp_path, analysis="untargeted").analyzed
     }
+    assert plan.context.rt_frame.injections.previous("B") == PreviousInjection(
+        "m.meth", 1
+    )
 
 
 def test_supplied_metadata_with_an_excluded_sample_aligns_the_analyzed_samples(
@@ -278,6 +282,7 @@ def test_supplied_metadata_with_an_excluded_sample_aligns_the_analyzed_samples(
     assert [
         (s.raw_stem, s.injection_order, s.sample_role) for s in plan.context.samples
     ] == [("A", 1, "sample"), ("B", 3, "qc")]
+    assert plan.context.rt_frame.injections.previous("B") is None
 
 
 def test_copies_resolve_to_one_shallow_member() -> None:

@@ -899,7 +899,6 @@ def _written_workbook(tmp_path, results, *, istd=(), samples=None, sequence=None
             "RT": "9.0" if counted else "",
             "Area": "100" if counted else "ND",
             "Counted Detection": "TRUE" if counted else "FALSE",
-            "Product State": "detected_clean" if counted else "not_counted",
             "依據": "NL 確認" if counted else "未見 NL",
             "疑點": "",
         }

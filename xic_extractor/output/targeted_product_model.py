@@ -25,10 +25,13 @@ class TargetedProductContext:
 @dataclass(frozen=True)
 class TargetedProductProjection:
     product_state: ProductState
-    counted_detection: bool
     projection_reason: str
     support_reasons: tuple[str, ...] = ()
     review_reasons: tuple[str, ...] = ()
     conflict_reasons: tuple[str, ...] = ()
     not_counted_reasons: tuple[str, ...] = ()
     exclusion_reasons: tuple[str, ...] = ()
+
+    @property
+    def counted_detection(self) -> bool:
+        return self.product_state in {"detected_clean", "detected_flagged"}

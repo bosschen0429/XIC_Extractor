@@ -23,9 +23,11 @@ from xic_extractor.xic_models import XICTrace
 FULL_FLOW_EXECUTION = ExecutionProfile(parallel_workers=1, backend="thread")
 
 
-def install_full_flow_raws(monkeypatch, directory, *, delta_mass=False):
+def install_full_flow_raws(
+    monkeypatch, directory, *, delta_mass=False, sample_stems=("first", "second")
+):
     directory.mkdir(exist_ok=True)
-    paths = tuple(directory / f"{stem}.raw" for stem in ("first", "second"))
+    paths = tuple(directory / f"{stem}.raw" for stem in sample_stems)
     for path in paths:
         path.write_bytes(path.stem.encode())
     monkeypatch.setattr(

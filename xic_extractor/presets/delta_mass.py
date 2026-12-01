@@ -14,7 +14,7 @@ from xic_extractor.presets.loader import load_preset
 from xic_extractor.presets.models import Preset, PresetError
 
 if TYPE_CHECKING:
-    from xic_extractor.discovery.delta_mass_strategy import DeltaMassDiscoveryStrategy
+    from xic_extractor.configuration.delta_mass import DeltaMassDiscoveryStrategy
 
 
 def resolve_delta_mass_discovery(
@@ -25,7 +25,7 @@ def resolve_delta_mass_discovery(
     ``preset`` is a built-in name, a TOML path, or an already admitted preset
     (for example a Workbench method draft); ``label`` is the method label it publishes.
     """
-    from xic_extractor.discovery.delta_mass_strategy import DeltaMassDiscoveryStrategy
+    from xic_extractor.configuration.delta_mass import DeltaMassDiscoveryStrategy
 
     if isinstance(preset, str):
         label = label or preset

@@ -10,6 +10,7 @@ from xic_extractor.alignment.config import (
 from xic_extractor.alignment.drift_evidence import (
     KnownIstdReference,
 )
+from xic_extractor.analysis_set import AnalysisSet
 from xic_extractor.applications.untargeted.publication import (
     UntargetedPublicationPolicy,
 )
@@ -45,6 +46,7 @@ class UntargetedRequest:
 
     The application entry resolves config dependencies once before index/RAW
     I/O. Policies own their accepted options; canonical configs are not copied.
+    A full run supplies its resolved analysis set instead of standalone metadata.
     """
 
     discovery: Path | DiscoveryBatchInput
@@ -54,7 +56,7 @@ class UntargetedRequest:
     alignment_config: AlignmentConfig
     discovery_settings: DiscoverySettings
     execution: UntargetedExecutionPolicy
-    sample_metadata: tuple[SampleMetadata, ...] | None = None
+    sample_metadata: AnalysisSet | tuple[SampleMetadata, ...] | None = None
     known_istd_reference_workbook: Path | None = None
     targets_csv: Path | None = None
     known_istd_reference: KnownIstdReference | None = None

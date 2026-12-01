@@ -61,7 +61,7 @@ partition is never a feature boundary.
 | --- | --- |
 | `configuration.target_list_files` | strict Targeted target-list XLSX exchange |
 | `configuration.workspace_state` | local JSON application, batch and target persistence |
-| `configuration.delta_mass` | shared pure pattern settings |
+| `configuration.delta_mass` | shared pure pattern settings and bound Discovery strategy |
 | `configuration.targeted_identification` | named all/any condition intake and quantitation-relative Delta Mass conversion |
 
 Targeted acquisition reuses Discovery's matcher and CID-NL evaluation on the

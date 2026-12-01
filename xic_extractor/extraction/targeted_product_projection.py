@@ -323,7 +323,6 @@ def build_targeted_product_projection(
     if exclusions:
         return _projection(
             "excluded",
-            False,
             support,
             review,
             conflicts,
@@ -333,7 +332,6 @@ def build_targeted_product_projection(
     if conflicts:
         return _projection(
             "ambiguous",
-            False,
             support,
             review,
             conflicts,
@@ -343,7 +341,6 @@ def build_targeted_product_projection(
     if missing_ms1:
         return _projection(
             "not_counted",
-            False,
             support,
             review,
             conflicts,
@@ -383,7 +380,6 @@ def build_targeted_product_projection(
     if not_counted:
         return _projection(
             "not_counted",
-            False,
             support,
             review,
             conflicts,
@@ -394,7 +390,6 @@ def build_targeted_product_projection(
     if review:
         return _projection(
             "detected_flagged",
-            True,
             support,
             review,
             conflicts,
@@ -403,7 +398,6 @@ def build_targeted_product_projection(
         )
     return _projection(
         "detected_clean",
-        True,
         support,
         review,
         conflicts,
@@ -414,7 +408,6 @@ def build_targeted_product_projection(
 
 def _projection(
     product_state: ProductState,
-    counted_detection: bool,
     support_reasons: tuple[str, ...],
     review_reasons: tuple[str, ...],
     conflict_reasons: tuple[str, ...],
@@ -423,7 +416,6 @@ def _projection(
 ) -> TargetedProductProjection:
     return TargetedProductProjection(
         product_state=product_state,
-        counted_detection=counted_detection,
         projection_reason=_projection_reason(
             product_state,
             support_reasons,

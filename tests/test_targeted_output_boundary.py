@@ -338,6 +338,11 @@ def test_service_publishes_finalized_numeric_values_without_counting_detection(
         rows = workbook["XIC Results"].iter_rows(values_only=True)
         headers = next(rows)
         workbook_rows = {row[0]: dict(zip(headers, row, strict=True)) for row in rows}
+        assert list(workbook["面積"].values)[3:] == [
+            ("樣本", target.label),
+            ("SampleA", round(decisions["SampleA"].value, 2)),
+            ("SampleB", round(decisions["SampleB"].value, 2)),
+        ]
         sheet = workbook["XIC Results"]
         for header in (
             "Area",
@@ -352,7 +357,9 @@ def test_service_publishes_finalized_numeric_values_without_counting_detection(
                 dimension.hidden and dimension.min <= index <= dimension.max
                 for dimension in sheet.column_dimensions.values()
             )
-        assert {"Reason", "Review Reason", "NL Evidence"}.isdisjoint(headers)
+        assert {"Reason", "Review Reason", "NL Evidence", "Product State"}.isdisjoint(
+            headers
+        )
         for header in (
             "PeakStart",
             "PeakEnd",
@@ -384,7 +391,7 @@ def test_service_publishes_finalized_numeric_values_without_counting_detection(
             ),
         }
         projection = rendered[sample_name].targeted_product_projection
-        assert projection is not None and projection.counted_detection is False
+        assert projection is not None and projection.product_state == "not_counted"
         assert rendered[sample_name].reported_peak_area == decision.value
         for field, (value, digits) in expected_values.items():
             expected_text = f"{value:.{digits}f}"
@@ -393,7 +400,6 @@ def test_service_publishes_finalized_numeric_values_without_counting_detection(
         for row in (long_rows[sample_name], workbook_rows[sample_name]):
             assert row["依據"] == ("未見 NL" if nl_status == "NL_FAIL" else "無 MS2")
             assert row["Counted Detection"] == "FALSE"
-        assert long_rows[sample_name]["Product State"] == "not_counted"
         assert (
             long_rows[sample_name]["Projection Not Counted Reasons"]
             == "cid_nl_method_not_supported"

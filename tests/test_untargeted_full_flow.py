@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.analysis_set_fixtures import header
 from tests.untargeted_full_flow_fixtures import (
     FULL_FLOW_EXECUTION,
     install_full_flow_raws,
@@ -91,6 +92,114 @@ def test_complete_cid_nl_matches_workbench_intake_with_sample_values(
     )
     assert workbench["modules"] == direct["modules"]
     assert all(handle.disposed for handles in opened.values() for handle in handles)
+
+
+def test_complete_cid_nl_aligns_the_resolved_acquisitions(tmp_path, monkeypatch):
+    from xic_extractor.applications.untargeted import application
+    from xic_extractor.injection_timeline import PreviousInjection
+
+    raw_dir = tmp_path / "raw"
+    sample_stems = ("first", "second", "third", "fourth")
+    paths, _opened = install_full_flow_raws(
+        monkeypatch, raw_dir, sample_stems=sample_stems
+    )
+    first, second, third, fourth = paths
+    blank = raw_dir / "Blank.raw"
+    blank.touch()
+    duplicate = raw_dir / "copies" / first.name
+    duplicate.parent.mkdir()
+    duplicate.write_bytes(first.read_bytes())
+    facts = {
+        first: (27, "sample", "header A", "study.meth"),
+        duplicate: (27, "sample", "header A", "study.meth"),
+        second: (0, "sample", "header B", "study.meth"),
+        blank: (11, "blank", "wash", "wash.meth"),
+        third: (38, "sample", "header C", "study.meth"),
+        fourth: (49, "sample", "header D", "study.meth"),
+    }
+    read_paths = []
+
+    def read_header(path, _dll):
+        read_paths.append(path)
+        minute, role, name, method = facts[path]
+        return replace(header(str(path), minute), instrument_method=method), role, name
+
+    monkeypatch.setattr("xic_extractor.raw_sequence._analysis_header", read_header)
+    monkeypatch.setattr(
+        "xic_extractor.untargeted_execution.batch_split.read_raw_injection_header",
+        lambda path, _dll: header(str(path), facts[path][0]),
+    )
+    execute_plan = application.execute_untargeted_plan
+    plans = []
+
+    def record_inputs(plan, **kwargs):
+        plans.append(plan.context)
+        return execute_plan(plan, **kwargs)
+
+    monkeypatch.setattr(application, "execute_untargeted_plan", record_inputs)
+    output_dir = tmp_path / "out"
+    run = UntargetedAnalysis(
+        FullAnalysisRequest(
+            preset="dna_dr",
+            tuning_overrides={},
+            raw_dir=raw_dir,
+            dll_dir=raw_dir,
+            output_dir=output_dir,
+            execution_profile=FULL_FLOW_EXECUTION,
+            sample_metadata=(
+                SampleMetadata(
+                    "annotation only",
+                    "FIRST",
+                    injection_order=99,
+                    sample_role="qc",
+                    batch_id="manual",
+                    group="control",
+                ),
+                SampleMetadata("third", "third", batch_id="manual"),
+            ),
+        ),
+        progress=lambda *_: None,
+        should_cancel=lambda: False,
+    )
+
+    result = run.execute()
+
+    assert sorted(read_paths) == sorted(facts)
+    roster = load_sample_metadata(output_dir / "sample_metadata.tsv")
+    assert [(s.raw_stem, s.injection_order) for s in roster] == [
+        ("second", 1),
+        ("Blank", 2),
+        ("first", 3),
+        ("third", 4),
+        ("fourth", 5),
+    ]
+    assert read_discovery_batch(Path(result["discovery"])).raw_files == {
+        path.stem: path for path in paths
+    }
+    by_batch = {plan.samples[0].batch_id: plan for plan in plans}
+    assert {batch: plan.samples for batch, plan in by_batch.items()} == {
+        "manual": (roster[2], roster[3]),
+        "raw": (roster[0], roster[4]),
+    }
+    assert (roster[2].sample_name, roster[2].sample_role, roster[2].group) == (
+        "header A",
+        "qc",
+        "control",
+    )
+    assert by_batch["manual"].rt_frame.injections.previous(
+        "first"
+    ) == PreviousInjection("wash.meth", 6)
+    assert by_batch["raw"].rt_frame.injections.previous("second") is None
+    with Path(result["matrix_tsv"]).open(encoding="utf-8", newline="") as handle:
+        reader = csv.DictReader(handle, delimiter="\t")
+        assert reader.fieldnames[-4:] == ["second", "first", "third", "fourth"]
+        rows = list(reader)
+    areas = {
+        stem: [float(row[stem]) for row in rows if row[stem]] for stem in sample_stems
+    }
+    assert areas["first"][0] > 0
+    for index, stem in enumerate(sample_stems, start=1):
+        assert areas[stem] == pytest.approx([index * areas["first"][0]], rel=1e-5)
 
 
 @pytest.mark.parametrize("preset", ["pt_pattern", "pt_pattern_cid_nl_dr"])

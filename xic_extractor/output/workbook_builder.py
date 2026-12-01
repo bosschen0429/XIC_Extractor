@@ -22,10 +22,6 @@ from xic_extractor.output.targeted_overview import (
 from xic_extractor.output.workbook_styles import READING_SHEETS, _excel_text
 from xic_extractor.sample_metadata import recorded_sample_roles
 
-_COUNTED_PRODUCT_STATES = {"detected_clean", "detected_flagged"}
-_NOT_COUNTED_PRODUCT_STATES = {"not_counted", "excluded", "ambiguous"}
-_ALL_PRODUCT_STATES = _COUNTED_PRODUCT_STATES | _NOT_COUNTED_PRODUCT_STATES
-
 
 def write_workbook_from_rows(
     config: ExtractionConfig,
@@ -36,7 +32,7 @@ def write_workbook_from_rows(
     output_path: Path,
     identification_rows: list[dict] | None = None,
 ) -> Path:
-    _require_product_projection(rows)
+    _require_counted_detection(rows)
     istd_targets = {target.label for target in targets if target.is_istd}
     context = (
         _input_table_rows(config.injection_order_source)
@@ -132,38 +128,12 @@ def _embed_input_table(
     sheet.auto_filter.ref = sheet.dimensions
 
 
-def _require_product_projection(rows: list[dict[str, str]]) -> None:
+def _require_counted_detection(rows: list[dict[str, str]]) -> None:
     for row_index, row in enumerate(rows, start=2):
-        counted = row.get("Counted Detection", "").upper()
-        product_state = row.get("Product State", "")
-        if counted not in {"TRUE", "FALSE"}:
+        if row.get("Counted Detection", "").upper() not in {"TRUE", "FALSE"}:
             sample = row.get("SampleName", "")
             target = row.get("Target", "")
             raise ValueError(
                 "Counted Detection TRUE/FALSE is required for targeted product "
                 f"workbook rows; row={row_index} sample={sample!r} target={target!r}"
-            )
-        if product_state not in _ALL_PRODUCT_STATES:
-            sample = row.get("SampleName", "")
-            target = row.get("Target", "")
-            raise ValueError(
-                "Product State is required for targeted product workbook rows; "
-                f"row={row_index} sample={sample!r} target={target!r} "
-                f"product_state={product_state!r}"
-            )
-        if counted == "TRUE" and product_state not in _COUNTED_PRODUCT_STATES:
-            sample = row.get("SampleName", "")
-            target = row.get("Target", "")
-            raise ValueError(
-                "Counted Detection TRUE must use a detected product state; "
-                f"row={row_index} sample={sample!r} target={target!r} "
-                f"product_state={product_state!r}"
-            )
-        if counted == "FALSE" and product_state not in _NOT_COUNTED_PRODUCT_STATES:
-            sample = row.get("SampleName", "")
-            target = row.get("Target", "")
-            raise ValueError(
-                "Counted Detection FALSE must use a non-detected product state; "
-                f"row={row_index} sample={sample!r} target={target!r} "
-                f"product_state={product_state!r}"
             )

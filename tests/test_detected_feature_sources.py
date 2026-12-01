@@ -20,8 +20,8 @@ def test_generic_feature_and_cid_nl_routes_work_without_delta_mass_provider(
         class UnavailableDeltaMassProvider(importlib.abc.MetaPathFinder):
             def find_spec(self, fullname, path=None, target=None):
                 if fullname in {
-                    "xic_extractor.discovery.delta_mass_strategy",
                     "xic_extractor.discovery.delta_mass_patterns",
+                    "xic_extractor.discovery.delta_mass_pipeline",
                 }:
                     raise ImportError(f"Delta Mass provider is unavailable: {fullname}")
                 return None

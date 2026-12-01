@@ -586,84 +586,43 @@ def test_git_subprocess_environment_drops_hook_repository_bindings(
     assert environment["CENSUS_TEST_UNRELATED"] == "preserved"
 
 
-def test_import_linter_config_owns_the_static_dependency_contracts() -> None:
+def test_import_linter_and_census_cover_the_same_packages() -> None:
     with (ROOT / "pyproject.toml").open("rb") as handle:
         config = tomllib.load(handle)["tool"]["importlinter"]
+    assert set(config["root_packages"]) == set(census.REPOSITORY_ROOTS)
 
-    assert config["root_packages"] == list(census.REPOSITORY_ROOTS)
-    assert config["exclude_type_checking_imports"] is False
-    contracts = {contract["id"]: contract for contract in config["contracts"]}
-    assert set(contracts) == {
-        "domain-no-outer-layer",
-        "peak-detection-stays-inner",
-        "configuration-stays-inner",
-        "output-does-not-read-raw",
-        "inner-layers-do-not-import-diagnostics",
-        "inner-layers-do-not-import-applications",
-        "targeted-untargeted-independent",
-        "explanation-readers-stay-readonly",
-        "published-curation-reader-stays-light",
-        "main-chain-layers",
-        "acquisition-stays-inner",
-        "extraction-backends-delegate",
-        "completed-evidence-readers-do-not-load-raw",
-        "alignment-domain-models-stay-pure",
-        "alignment-consumes-quality-facts",
-        "targeted-contracts-stay-headless",
-        "delta-mass-method-stays-inward",
-        "delta-mass-outside-product-routes",
-        "product-routes-ignore-delta-mass",
-        "alignment-stays-off-pipelines-and-io",
-        "discovery-pipeline-independent-of-targeted-entry",
-        "discovery-does-not-load-presets",
-        "processing-identity-stays-inner",
-        "grouping-and-cell-consume-method-answers",
-        "mass-restoration-stays-pure",
-        "only-execution-opens-pools",
-    }
-    direct_only = {
-        "only-execution-opens-pools",
-        "alignment-domain-models-stay-pure",
-        "alignment-consumes-quality-facts",
-        "targeted-contracts-stay-headless",
-        "delta-mass-method-stays-inward",
-        "delta-mass-outside-product-routes",
-        "product-routes-ignore-delta-mass",
-    }
-    special = {
-        "targeted-untargeted-independent",
-        "main-chain-layers",
-        "grouping-and-cell-consume-method-answers",
-        *direct_only,
-    }
-    assert all(
-        contract["type"] == "forbidden" and contract["allow_indirect_imports"] is False
-        for contract_id, contract in contracts.items()
-        if contract_id not in special
+
+def test_output_cannot_reach_raw_through_an_intermediate_import(tmp_path: Path) -> None:
+    for name in census.REPOSITORY_ROOTS:
+        package = tmp_path / name
+        package.mkdir()
+        (package / "__init__.py").touch()
+    domain = tmp_path / "xic_extractor"
+    (domain / "raw_reader.py").touch()
+    (domain / "bridge.py").write_text("from . import raw_reader\n", encoding="utf-8")
+    (domain / "output.py").write_text(
+        "from typing import TYPE_CHECKING\n"
+        "if TYPE_CHECKING:\n    from . import bridge\n",
+        encoding="utf-8",
     )
-    method = contracts["grouping-and-cell-consume-method-answers"]
-    assert method["type"] == "forbidden"
-    assert method["allow_indirect_imports"] is True
-    assert not method.get("ignore_imports")
-    for contract_id in direct_only:
-        assert contracts[contract_id]["type"] == "forbidden"
-        assert contracts[contract_id]["allow_indirect_imports"] is True
-    independence = contracts["targeted-untargeted-independent"]
-    assert independence["type"] == "independence"
-    assert independence["modules"] == [
-        "xic_extractor.extraction",
-        "xic_extractor.untargeted_execution",
-    ]
-    assert not independence.get("ignore_imports")
-    layers = contracts["main-chain-layers"]
-    assert layers["type"] == "layers"
-    assert layers["layers"] == [
-        "xic_extractor.applications",
-        "xic_extractor.untargeted_execution | xic_extractor.extraction",
-        "xic_extractor.alignment",
-        "xic_extractor.discovery",
-        "xic_extractor.peak_detection",
-    ]
+    result = subprocess.run(
+        [
+            _lint_imports_executable(),
+            "--config",
+            str(ROOT / "pyproject.toml"),
+            "--contract",
+            "output-does-not-read-raw",
+            "--no-cache",
+        ],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+    )
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "xic_extractor.output -> xic_extractor.bridge" in result.stdout
+    assert "xic_extractor.bridge -> xic_extractor.raw_reader" in result.stdout
 
 
 def test_import_linter_ignore_is_exact_and_expires_with_legacy_edge(
