@@ -15,7 +15,7 @@ import json
 import os
 import sqlite3
 import struct
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Generator, Iterable, Iterator, Mapping, Sequence
 from contextlib import closing, contextmanager
 from dataclasses import asdict, dataclass, replace
 from functools import cache
@@ -226,7 +226,7 @@ def _expected_schema() -> tuple[tuple[Any, ...], ...]:
 
 
 @contextmanager
-def open_discovery(path: str | Path) -> Iterator[sqlite3.Connection]:
+def open_discovery(path: str | Path) -> Generator[sqlite3.Connection]:
     """A read-only connection to a published, never rewritten Discovery file."""
     path = Path(path)
     if not path.is_file():
@@ -427,12 +427,8 @@ def _sample_from_row(row: Sequence[Any]) -> DiscoverySample:
     else:
         fields = json.loads(source)
         revision = fields["local_file_revision"]
-        identity = AcquisitionSourceIdentity(
-            **{
-                **fields,
-                "local_file_revision": None if revision is None else tuple(revision),
-            }
-        )
+        fields["local_file_revision"] = None if revision is None else tuple(revision)
+        identity = AcquisitionSourceIdentity(**fields)
     return DiscoverySample(
         stem,
         Path(raw_file),

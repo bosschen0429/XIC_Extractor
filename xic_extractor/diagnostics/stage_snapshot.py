@@ -75,7 +75,7 @@ def _field_layout(kind: type) -> list[str] | None:
     if is_dataclass(kind):
         return [field.name for field in fields(kind)]
     if issubclass(kind, tuple) and hasattr(kind, "_fields"):
-        return list(kind._fields)
+        return list(cast(tuple[str, ...], kind._fields))
     return None
 
 
@@ -366,8 +366,8 @@ def _read_peak(value: dict[str, Any]) -> PeakObservation:
         rt=rt,
         intensity=intensity,
         integration=integration,
-        generation_provenance=None,  # type: ignore[arg-type]
-        source_trace=None,  # type: ignore[arg-type]
+        generation_provenance=None,  # ty: ignore[invalid-argument-type]
+        source_trace=None,  # ty: ignore[invalid-argument-type]
     )
 
 
@@ -403,12 +403,9 @@ def _validate_integration(
 
 
 def _read_identity_event(value: dict[str, Any]) -> IdentityEvent:
-    return IdentityEvent(
-        **{
-            **value,
-            "source_scans": tuple(tuple(pair) for pair in value["source_scans"]),
-        }
-    )
+    decoded = value.copy()
+    decoded["source_scans"] = tuple(tuple(pair) for pair in value["source_scans"])
+    return IdentityEvent(**decoded)
 
 
 def _read_owner(value: dict[str, Any]) -> SampleLocalMS1Owner:
@@ -443,14 +440,13 @@ def _read_owner(value: dict[str, Any]) -> SampleLocalMS1Owner:
 
 def _read_integration(value: dict[str, Any]) -> IntegrationResult:
     validate_stored_integration_numbers(value)
-    return IntegrationResult(
-        **{
-            **value,
-            "raw_scan_indices": tuple(value["raw_scan_indices"]),
-            "boundary_sources": tuple(value["boundary_sources"]),
-            "signal_quality": _read_signal_quality(value["signal_quality"]),
-        }
+    decoded = value.copy()
+    decoded.update(
+        raw_scan_indices=tuple(value["raw_scan_indices"]),
+        boundary_sources=tuple(value["boundary_sources"]),
+        signal_quality=_read_signal_quality(value["signal_quality"]),
     )
+    return IntegrationResult(**decoded)
 
 
 def _read_signal_quality(value: object) -> SignalQuality | None:

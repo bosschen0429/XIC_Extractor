@@ -712,7 +712,7 @@ class ReviewWorkspace:
                         item, same_mz=review_same_mz(curves, summary["group_id"])
                     )
             payload = dict(page.payload, items=[item])
-            payload["selection"] = dict(payload["selection"], limit=1)
+            payload["selection"] = dict(page.payload["selection"], limit=1)
             self._store_view(view_id, replace(page, payload=payload, selected_count=1))
             self._replace_job()
             reply = result.details[view_id] = {

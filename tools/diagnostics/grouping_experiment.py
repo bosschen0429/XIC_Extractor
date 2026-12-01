@@ -161,6 +161,7 @@ def _execute(parser: argparse.ArgumentParser, argv: Sequence[str] | None) -> int
     started = perf_counter()
     args.output_dir.mkdir(parents=True, exist_ok=True)
     try:
+        summary: dict[str, object]
         if args.command == "query":
             samples, rows = query_discovery(args.discovery, args.mz_range)
             columns = (

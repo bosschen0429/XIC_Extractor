@@ -220,7 +220,7 @@ def _step_parameters(
     for parameter in step.parameters:
         raw = values.get(parameter.key)
         try:
-            number = float(raw)  # type: ignore[arg-type]
+            number = float(raw)  # ty: ignore[invalid-argument-type]
         except TypeError, ValueError:
             number = math.nan
         if not math.isfinite(number) or not (

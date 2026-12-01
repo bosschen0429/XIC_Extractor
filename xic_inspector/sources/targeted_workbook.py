@@ -57,7 +57,7 @@ def _table(book, name: str, required: set[str]) -> list[dict[str, Any]]:
         set(headers)
     ) != len(headers):
         raise ExplanationError(f"Targeted XLSX {name} 欄位名稱必須非空且不重複。")
-    records = []
+    records: list[dict[str, Any]] = []
     for row_index, row in enumerate(rows, start=2):
         if any(
             value is not None and not isinstance(value, (str, int, float, bool))

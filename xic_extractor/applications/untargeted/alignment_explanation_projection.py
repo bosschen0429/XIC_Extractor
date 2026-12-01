@@ -4,7 +4,15 @@ from __future__ import annotations
 
 import hashlib
 from collections import defaultdict
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence, Sized
+from collections.abc import (
+    Callable,
+    Generator,
+    Iterable,
+    Iterator,
+    Mapping,
+    Sequence,
+    Sized,
+)
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -195,7 +203,7 @@ def project_alignment_explanation_child(
 
     for group, group_cells in child.group_cells:
         group_id = group.group_hypothesis_id
-        cells = tuple(
+        cells: tuple[dict[str, Any], ...] = tuple(
             {
                 **review_cell(decision),
                 "membership_risks": risks_by_group_sample.get(
@@ -279,7 +287,7 @@ def prepare_alignment_explanation(
     neutral_loss_by_tag: Mapping[str, float],
     ms1_apex_mz_by_candidate: Mapping[str, float] | None = None,
     progress_callback: Callable[[Mapping[str, object]], None] | None = None,
-) -> Iterator[PreparedAlignmentExplanation]:
+) -> Generator[PreparedAlignmentExplanation]:
     """Keep one bounded transaction while the TSV pass replays each child."""
     frame = completed.sample_rt_frame
     with prepare_batch_alignment_explanation(
@@ -312,7 +320,7 @@ def prepare_batch_alignment_explanation(
     *,
     calibration: BatchRtCalibration | None,
     progress_callback: Callable[[Mapping[str, object]], None] | None = None,
-) -> Iterator[BatchExplanationReplay]:
+) -> Generator[BatchExplanationReplay]:
     """One report for independently aligned batches; the first is the reference.
 
     Each batch declares its own samples, candidates, Backfill support, exclusions

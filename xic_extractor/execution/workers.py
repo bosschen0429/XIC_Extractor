@@ -207,7 +207,6 @@ class WorkerAdmissionPool:
         worker_fn: Callable[..., TResult],
         *,
         task_arg_fn: Callable[[TItem], object] | None = None,
-        skip_fn: Callable[[TItem], bool] | None = None,
         on_completed: Callable[[int, int, TItem, TResult], None] | None = None,
         on_error: Callable[[TItem, Exception], None] | None = None,
         should_cancel: Callable[[], bool] | None = None,
@@ -227,11 +226,6 @@ class WorkerAdmissionPool:
             for item in items:
                 if self.observe_cancellation(should_cancel):
                     break
-                if skip_fn is not None and skip_fn(item):
-                    completed += 1
-                    if on_completed is not None:
-                        on_completed(completed, total, item, None)  # type: ignore[arg-type]
-                    continue
                 try:
                     arg = task_arg_fn(item) if task_arg_fn is not None else item
                     res = worker_fn(arg)
@@ -258,11 +252,6 @@ class WorkerAdmissionPool:
                 item = next(remaining, None)
                 if item is None:
                     break
-                if skip_fn is not None and skip_fn(item):
-                    completed += 1
-                    if on_completed is not None:
-                        on_completed(completed, total, item, None)  # type: ignore[arg-type]
-                    continue
                 arg = task_arg_fn(item) if task_arg_fn is not None else item
                 if self._backend == "process" and self._shared_objects:
                     request_payload = owner_pickle_dumps(arg, self._shared_objects)

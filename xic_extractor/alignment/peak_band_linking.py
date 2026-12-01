@@ -143,6 +143,7 @@ def link_with_band_drift(
     first = link(coordinates)
     if drift is None or not drift.anchors:
         return tuple(LinkedPeakBand(band) for band in first)
+    shifts = drift.sample_shift_min
     lookup = batch_state_lookup or drift.batch_state_lookup()
     rt_by_owner = {owner.owner_id: rt for owner, rt in coordinates}
 
@@ -167,7 +168,7 @@ def link_with_band_drift(
                 (
                     rt_by_owner[owner.owner_id],
                     shape.get(owner.sample_stem),
-                    drift.sample_shift_min.get(owner.sample_stem),
+                    shifts.get(owner.sample_stem),
                 )
                 for owner in band
             ]

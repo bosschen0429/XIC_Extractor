@@ -26,7 +26,7 @@ SYNC_COMMAND = (
 SYNC_CHECK_COMMAND = (*SYNC_COMMAND, "--check")
 REQUIRED_DISTRIBUTIONS = (
     "import-linter",
-    "mypy",
+    "ty",
     "pytest",
     "ruff",
     "xic-extractor",

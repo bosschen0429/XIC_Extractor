@@ -30,7 +30,7 @@ def pytest_configure(config: pytest.Config) -> None:
 @pytest.hookimpl(tryfirst=True)
 def pytest_sessionstart(session: pytest.Session) -> None:
     factory: pytest.TempPathFactory = (
-        session.config._tmp_path_factory  # type: ignore[attr-defined]
+        session.config._tmp_path_factory  # ty: ignore[missing-attribute]
     )
     try:
         factory.getbasetemp()
