@@ -69,10 +69,15 @@ def read_recipe(path: Path, output_dir: Path | None = None) -> Recipe:
     )
     if not lists:
         raise ExclusionListError("recipe: add at least one [[lists]] table")
-    output_dir = (
-        output_dir if output_dir is not None else base / f"{path.stem}_exclusion"
-    )
-    require_fresh_output_dir(output_dir)
+    if output_dir is None:
+        default_dir = base / f"{path.stem}_exclusion"
+        output_dir = default_dir
+        suffix = 2
+        while lexists(output_dir):
+            output_dir = default_dir.with_name(f"{default_dir.name}_{suffix}")
+            suffix += 1
+    else:
+        require_fresh_output_dir(output_dir)
     resolved_output_dir = output_dir.resolve()
     outputs = {resolved_output_dir / spec.csv_name for spec in lists}
     if len(outputs) != len(lists):

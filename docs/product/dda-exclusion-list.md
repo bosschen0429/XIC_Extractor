@@ -7,8 +7,9 @@ ions that the solvent and the system emit in every injection.
 its tests own the tolerances, ranking and windows.
 
 Import CSVs and the exclusion report are published together to one new directory.
-An existing destination is never reused. See the [CLI guide](../development/command-line.md#dda-exclusion-list-cli)
-for the default location and rerun instructions.
+Reruns without an explicit destination choose a fresh numbered directory. An
+existing destination is never reused. See the [CLI guide](../development/command-line.md#dda-exclusion-list-cli)
+for paths and examples.
 
 ## Targets Always Win
 
