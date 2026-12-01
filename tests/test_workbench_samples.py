@@ -230,6 +230,148 @@ def test_partial_sequence_import_only_replaces_roles_for_matched_raws(
     assert {row.raw_stem: asdict(row) for row in saved} == by_stem
 
 
+@pytest.mark.parametrize(
+    ("suffix", "delimiter", "read_headers"),
+    [(".tsv", "\t", True), (".csv", ",", False)],
+)
+def test_edited_workbench_roster_clears_matched_annotations(
+    tmp_path, monkeypatch, suffix, delimiter, read_headers
+):
+    from tests.workbench_analysis_fixtures import _terminal
+    from tests.workbench_http import workbench_client
+    from xic_workbench.application import create_workspace
+
+    config = tmp_path / "config"
+    raw_dir = _raw_batch(tmp_path, monkeypatch, ("B", "A", "C"))
+    save_batch_samples(
+        config,
+        raw_dir,
+        [
+            asdict(SampleMetadata("A", "A", sample_role="qc", group="Control")),
+            asdict(
+                SampleMetadata(
+                    "B",
+                    "B",
+                    sample_role="sample",
+                    group="Tumor",
+                    excluded=True,
+                    exclusion_reason="spray failed",
+                )
+            ),
+            asdict(
+                SampleMetadata(
+                    "C",
+                    "C",
+                    sample_role="std",
+                    group="Retained",
+                    excluded=True,
+                    exclusion_reason="carryover",
+                )
+            ),
+        ],
+    )
+    paths = {"raw_dir": str(raw_dir)}
+    roster = tmp_path / f"edited{suffix}"
+    workspace = create_workspace(config_dir=config)
+    expected = {
+        "A": ("qc", "Control", False, ""),
+        "B": ("blank", "", False, ""),
+        "C": ("std", "Retained", True, "carryover"),
+    }
+
+    with workbench_client(workspace) as request:
+        status, current, _ = request("/api/samples/preview", paths)
+        assert status == 200 and current["summary"]["confirmed"]
+        status, _, _ = request(
+            "/api/samples/export", {"path": str(roster), "samples": current["samples"]}
+        )
+        assert status == 200
+
+        with roster.open(newline="", encoding="utf-8-sig") as stream:
+            reader = csv.DictReader(stream, delimiter=delimiter)
+            fields = reader.fieldnames
+            edited = [row for row in reader if row["raw_stem"] != "C"]
+        cleared = next(row for row in edited if row["raw_stem"] == "B")
+        cleared.update(
+            sample_name="Do not rename B",
+            injection_order="98",
+            sample_role="blank",
+            group="",
+            excluded="false",
+            exclusion_reason="",
+        )
+        with roster.open("w", newline="", encoding="utf-8-sig") as stream:
+            writer = csv.DictWriter(stream, fieldnames=fields, delimiter=delimiter)
+            writer.writeheader()
+            writer.writerows(edited)
+
+        values = paths | {"sequence_source": str(roster), "import_sequence": True}
+        if read_headers:
+            values["dll_dir"] = str(tmp_path)
+        status, started, _ = request(
+            "/api/analysis/start", {"kind": "samples", "values": values}
+        )
+        assert status == 202, started
+        _terminal(workspace.analysis.jobs)
+        status, state, _ = request("/api/analysis")
+        assert status == 200
+        assert state["job"]["status"] == "succeeded", state["job"]
+        imported = state["job"]["result"]
+        assert imported["summary"]["matched_count"] == 2
+        assert imported["summary"]["unmatched_raw_stems"] == ["C"]
+
+        status, refreshed, _ = request("/api/samples/preview", paths)
+        assert status == 200 and refreshed["summary"]["confirmed"]
+        for result in (imported, refreshed):
+            assert {
+                row["sample_name"]: (
+                    row["sample_role"],
+                    row["group"],
+                    row["excluded"],
+                    row["exclusion_reason"],
+                )
+                for row in result["samples"]
+            } == expected
+        assert {
+            row["raw_stem"]: row["injection_order"] for row in imported["samples"]
+        } == ({"B": 1, "A": 2, "C": 3} if read_headers else dict.fromkeys(expected))
+
+
+def test_partial_sequence_omissions_do_not_replace_matched_annotations(
+    tmp_path, monkeypatch
+):
+    config = tmp_path / "config"
+    raw_dir = _raw_batch(tmp_path, monkeypatch, ("S1", "S2"))
+    retained = SampleMetadata(
+        "S1",
+        "S1",
+        sample_role="qc",
+        batch_id="Batch 3",
+        prep_batch_id="Prep 2",
+        matrix_type="Liver",
+        group="Pool",
+        excluded=True,
+        exclusion_reason="spray failed",
+    )
+    save_batch_samples(config, raw_dir, [asdict(retained)])
+    partial = tmp_path / "partial.csv"
+    partial.write_text("File Name\nS1\nS2\n", encoding="utf-8")
+
+    result = read_batch_samples(
+        config,
+        raw_dir,
+        dll_dir=None,
+        sequence_source=partial,
+        import_sequence=True,
+        read_headers=False,
+    )
+
+    assert result["summary"]["matched_count"] == 2
+    by_stem = {row["raw_stem"]: row for row in result["samples"]}
+    assert by_stem["S1"] == asdict(retained)
+    assert by_stem["S2"]["sample_role"] == "sample"
+
+
 def test_matched_sample_metadata_without_a_role_keeps_the_confirmed_role(
     tmp_path, monkeypatch
 ) -> None:
