@@ -43,6 +43,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     targets,
                     progress_callback=_print_progress,
                     excel_output_path=targeted_workbook_path(config.output_dir),
+                    suffix_on_output_collision=True,
                 )
             )
             .active_output

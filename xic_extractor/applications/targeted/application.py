@@ -57,6 +57,7 @@ class TargetedApplicationRequest:
 
     excel_output_path: Path | None = None
     replace_existing_outputs: bool = False
+    suffix_on_output_collision: bool = False
 
 
 @dataclass(frozen=True)
@@ -142,6 +143,7 @@ class TargetedApplicationService:
             completed_workflow,
             excel_output_path=resolved_request.excel_output_path,
             replace_existing=resolved_request.replace_existing_outputs,
+            suffix_on_collision=resolved_request.suffix_on_output_collision,
             should_cancel=resolved_request.should_stop,
         )
         return TargetedApplicationExecution(
@@ -163,6 +165,7 @@ def build_targeted_application_request(
     on_samples_resolved: Callable[[AnalysisSet], None] | None = None,
     excel_output_path: Path | None = None,
     replace_existing_outputs: bool = False,
+    suffix_on_output_collision: bool = False,
 ) -> TargetedApplicationRequest:
     return TargetedApplicationRequest(
         config=config,
@@ -175,6 +178,7 @@ def build_targeted_application_request(
         on_samples_resolved=on_samples_resolved,
         excel_output_path=excel_output_path,
         replace_existing_outputs=replace_existing_outputs,
+        suffix_on_output_collision=suffix_on_output_collision,
     )
 
 

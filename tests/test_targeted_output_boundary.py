@@ -455,36 +455,46 @@ def test_collision_leaves_existing_output_and_publishes_nothing_else(
     ]
 
 
+@pytest.mark.parametrize("suffix_on_collision", [False, True], ids=["explicit", "auto"])
 def test_noncooperating_collision_after_precheck_is_not_replaced(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    suffix_on_collision: bool,
 ) -> None:
     config, target, output = production_case(tmp_path)
     request = build_targeted_application_request(
-        config,
-        [target],
-        excel_output_path=config.output_dir / "xic_results.xlsx",
-        injection_order={"SampleA": 1},
+        config, [target], injection_order={"SampleA": 1}
     )
+    preferred = config.output_dir / "xic_results.xlsx"
     completed = complete_targeted_fixture(request, output)
     original_link = targeted_output_boundary.os.link
-    collided = []
 
     def create_before_link(source, destination):
-        destination.write_bytes(b"outside-writer")
-        collided.append(destination)
+        if destination == preferred:
+            destination.write_bytes(b"outside-writer")
         return original_link(source, destination)
 
     monkeypatch.setattr(targeted_output_boundary.os, "link", create_before_link)
 
-    with pytest.raises(TargetedOutputBoundaryError, match="was rolled back"):
-        publish_targeted_outputs(completed, excel_output_path=request.excel_output_path)
+    if suffix_on_collision:
+        publication = publish_targeted_outputs(
+            completed, excel_output_path=preferred, suffix_on_collision=True
+        )
+        (workbook_path,) = publication.paths
+        assert workbook_path == preferred.with_stem("xic_results_2")
+        workbook = load_workbook(workbook_path, read_only=True)
+        try:
+            assert "XIC Results" in workbook.sheetnames
+        finally:
+            workbook.close()
+        expected_paths = {preferred, workbook_path}
+    else:
+        with pytest.raises(TargetedOutputBoundaryError, match="was rolled back"):
+            publish_targeted_outputs(completed, excel_output_path=preferred)
+        expected_paths = {preferred}
 
-    assert len(collided) == 1
-    assert collided[0].read_bytes() == b"outside-writer"
-    assert [path for path in config.output_dir.iterdir() if path.is_file()] == [
-        collided[0]
-    ]
+    assert preferred.read_bytes() == b"outside-writer"
+    assert set(config.output_dir.iterdir()) == expected_paths
 
 
 def test_concurrent_non_replacing_publications_are_collision_atomic(
@@ -559,8 +569,7 @@ def test_concurrent_non_replacing_publications_are_collision_atomic(
     assert (
         sum(marker in events_text for marker in ("concurrent-a", "concurrent-b")) == 1
     )
-    assert not list(config.output_dir.glob(".xic-targeted-publish-*"))
-    assert not (config.output_dir / ".xic-targeted-publish.lock").exists()
+    assert set(config.output_dir.iterdir()) == expected_paths
 
 
 def test_separate_process_commits_are_collision_atomic(tmp_path: Path) -> None:
@@ -590,7 +599,7 @@ def test_separate_process_commits_are_collision_atomic(tmp_path: Path) -> None:
     assert [status for status, _ in outcomes].count("success") == 1
     assert [status for status, _ in outcomes].count("error") == 1
     assert shared_final.read_text(encoding="utf-8") in {"process-a", "process-b"}
-    assert not (shared_final.parent / ".xic-targeted-publish.lock").exists()
+    assert set(shared_final.parent.iterdir()) == {shared_final}
 
 
 def _write_previous_workbook(path: Path) -> bytes:

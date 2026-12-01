@@ -9,6 +9,7 @@ import tempfile
 from collections.abc import Callable
 from contextlib import contextmanager
 from datetime import datetime
+from hashlib import sha256
 from pathlib import Path
 from typing import TYPE_CHECKING, Iterator
 
@@ -32,8 +33,11 @@ class _TargetedRollbackRecoveryRequired(TargetedOutputBoundaryError):
     """A failed rollback retained recoverable files in the staging root."""
 
 
+class _TargetedDestinationCollision(TargetedOutputBoundaryError):
+    """A destination is occupied, or another publisher holds its commit lock."""
+
+
 _STAGE_EXCEL_OUTPUT = "__targeted_output__.xlsx"
-_PUBLICATION_LOCK_NAME = ".xic-targeted-publish.lock"
 
 
 def targeted_workbook_path(output_dir: Path) -> Path:
@@ -45,9 +49,10 @@ def publish_targeted_outputs(
     *,
     excel_output_path: Path | None,
     replace_existing: bool = False,
+    suffix_on_collision: bool = False,
     should_cancel: Callable[[], bool] | None = None,
 ) -> TargetedPublication:
-    """Render one completed workbook and publish it without partial output."""
+    """Publish a completed workbook; automatic names may claim a numbered suffix."""
 
     render_view = completed_workflow.publication_output
     if excel_output_path is None or (should_cancel is not None and should_cancel()):
@@ -64,13 +69,27 @@ def publish_targeted_outputs(
             render_view,
             output_path=stage_excel,
         )
-        _commit_workbook(
-            stage_excel,
-            excel_output_path,
-            replace_existing=replace_existing,
-            should_cancel=should_cancel,
-        )
-        return TargetedPublication(paths=(excel_output_path,), output=render_view)
+        final = excel_output_path
+        suffix = 2
+        while True:
+            try:
+                _commit_workbook(
+                    stage_excel,
+                    final,
+                    replace_existing=replace_existing,
+                    should_cancel=should_cancel,
+                )
+            except _TargetedDestinationCollision:
+                if not suffix_on_collision or replace_existing:
+                    raise
+                if should_cancel is not None and should_cancel():
+                    raise _TargetedPublicationCancelled from None
+                final = excel_output_path.with_stem(
+                    f"{excel_output_path.stem}_{suffix}"
+                )
+                suffix += 1
+            else:
+                return TargetedPublication(paths=(final,), output=render_view)
     except _TargetedPublicationCancelled:
         return TargetedPublication(paths=(), output=render_view)
     except _TargetedRollbackRecoveryRequired:
@@ -102,10 +121,9 @@ def _commit_workbook(
         if should_cancel is not None and should_cancel():
             raise _TargetedPublicationCancelled
 
-    lock_path = final.parent.expanduser().resolve(strict=False) / _PUBLICATION_LOCK_NAME
-    with _publication_commit_lock(lock_path):
+    with _publication_commit_lock(final):
         if not replace_existing and final.exists():
-            raise TargetedOutputBoundaryError(
+            raise _TargetedDestinationCollision(
                 f"Targeted output path already exists: {final}"
             )
         try:
@@ -117,7 +135,13 @@ def _commit_workbook(
             if replace_existing:
                 staged.replace(final)
             else:
-                _publish_without_replace(staged, final)
+                try:
+                    _publish_without_replace(staged, final)
+                except FileExistsError as exc:
+                    raise _TargetedDestinationCollision(
+                        f"Targeted output commit failed and was rolled back: "
+                        f"{final}: {exc}"
+                    ) from exc
             published = True
             check_cancellation()
         except Exception as exc:
@@ -131,7 +155,9 @@ def _commit_workbook(
                     f"Targeted output publication failed and rollback was incomplete: "
                     f"{final}; recoverable files retained at {staged.parent}"
                 ) from exc
-            if isinstance(exc, _TargetedPublicationCancelled):
+            if isinstance(
+                exc, (_TargetedPublicationCancelled, _TargetedDestinationCollision)
+            ):
                 raise
             raise TargetedOutputBoundaryError(
                 f"Targeted output commit failed and was rolled back: {final}: {exc}"
@@ -209,9 +235,16 @@ def _remove_published_output(final: Path, *, recovery_path: Path) -> bool:
 
 
 @contextmanager
-def _publication_commit_lock(lock_path: Path) -> Iterator[None]:
-    """Claim the output root before rechecking and committing final paths."""
+def _publication_commit_lock(final: Path) -> Iterator[None]:
+    """Serialize replacement and rollback for a name.
 
+    Use a short key for the filename, sharing the lock across case variants.
+    """
+    filename = final.name.rstrip(". ") if os.name == "nt" else final.name
+    lock_key = sha256(os.fsencode(filename.casefold())).hexdigest()[:16]
+    lock_path = final.parent.expanduser().resolve(strict=False) / (
+        f".xic-targeted-publish-{lock_key}.lock"
+    )
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     token = f"{os.getpid()}:{id(lock_path)}"
     descriptor: int | None = None
@@ -225,8 +258,8 @@ def _publication_commit_lock(lock_path: Path) -> Iterator[None]:
             0o600,
         )
     except FileExistsError as exc:
-        raise TargetedOutputBoundaryError(
-            f"Targeted output path already exists or is being published: {lock_path}"
+        raise _TargetedDestinationCollision(
+            f"Targeted output path already exists or is being published: {final}"
         ) from exc
     assert descriptor is not None
     handle = os.fdopen(descriptor, "w", encoding="ascii")
