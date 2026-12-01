@@ -10,12 +10,14 @@ import json
 import re
 import threading
 from pathlib import Path
+from urllib.parse import urljoin
 
 import pytest
 from playwright.sync_api import expect
 
 from tests.workbench_browser_fixtures import (
     HANDSHAKE_TIMEOUT_S,
+    _open_results,
     _set_reader_path,
     _start,
     _view,
@@ -317,6 +319,87 @@ def test_analysis_submit_progress_and_download(fake_runs, workbench, tmp_path, k
     )
 
 
+def test_analysis_completion_keeps_another_tabs_open_review_and_draft(
+    workbench, fake_runs, tmp_path, browser_diagnostics, browser_errors
+):
+    from tests.xic_inspector_targeted_workbook_fixtures import (
+        write_rare_detection_workbook,
+    )
+
+    previous_folder, next_folder = tmp_path / "previous-batch", tmp_path / "next-batch"
+    previous_folder.mkdir()
+    next_folder.mkdir()
+    previous = write_rare_detection_workbook(previous_folder / "result.xlsx")
+    current = write_rare_detection_workbook(
+        next_folder / "result.xlsx", counted_area=81
+    )
+    page = workbench
+    fake_runs.targeted_workbook = previous
+    fake_runs.result = {"output_dir": str(previous_folder)}
+    fake_runs.release.set()
+    _start(page, "targeted")
+    _wait_for_analysis_status(page, "Targeted 分析 · 已完成")
+    _view(page, "targeted")
+    card = page.locator("#target-result")
+    download = card.get_by_role("link", name="下載結果 Excel", exact=True)
+    expect(download).to_be_visible()
+    previous_link = download.get_attribute("href")
+
+    other = page.context.new_page()
+    browser_diagnostics.attach(other, browser_errors)
+    would_leave = "window.dispatchEvent(new Event('beforeunload', {cancelable: true}))"
+    try:
+        other.goto(page.url)
+        expect(other.locator("body")).not_to_have_class("booting")
+        draft = str(tmp_path / "another-draft")
+        other.locator("#t-output_dir").fill(draft)
+        assert not other.evaluate(would_leave)
+        _open_results(other)
+        other.locator("#source").fill(str(previous))
+        with other.expect_response("**/api/open") as opened:
+            other.locator("#open-form button[type=submit]").click()
+        old_page = opened.value.json()
+        assert old_page["source"] == str(previous)
+        expect(other.locator("#targeted-overview")).to_be_visible()
+
+        fake_runs.targeted_workbook = current
+        fake_runs.result = {"output_dir": str(next_folder)}
+        fake_runs.release.clear()
+        _start(page, "targeted")
+        expect(other.locator("#activity")).to_contain_text("Targeted 分析 · 執行中")
+        expect(download).to_have_attribute("href", previous_link)
+        fake_runs.release.set()
+        _wait_for_analysis_status(page, "Targeted 分析 · 已完成")
+        _wait_for_analysis_status(other, "Targeted 分析 · 已完成")
+        detail = other.request.post(
+            urljoin(other.url, "/api/detail"),
+            headers={"X-XIC-Client": "workbench"},
+            data={
+                "page_id": old_page["page_id"],
+                "item_id": old_page["items"][0]["id"],
+            },
+        )
+        assert detail.ok, detail.json()
+        assert detail.json()["item"]["id"] == old_page["items"][0]["id"]
+        expect(other.locator("#source")).to_have_value(str(previous))
+        expect(other.locator("#t-output_dir")).to_have_value(draft)
+        assert not other.evaluate(would_leave)
+
+        expect(page.locator("#analysis-result")).to_be_hidden()
+        expect(card).to_contain_text(next_folder.name)
+        expect(download).not_to_have_attribute("href", previous_link)
+        with page.expect_download() as saved:
+            download.click()
+        assert Path(saved.value.path()).read_bytes() == current.read_bytes()
+        with page.expect_response("**/api/open") as reviewed:
+            card.get_by_role("button", name="檢閱結果", exact=True).click()
+        assert reviewed.value.json()["source"] == str(current)
+        expect(page.locator("#targeted-overview")).to_be_visible()
+    finally:
+        fake_runs.release.set()
+        other.close()
+
+
 @pytest.mark.parametrize("preset", ["dna_dr", "pt_pattern", "pt_pattern_cid_nl_dr"])
 def test_untargeted_browser_executes_application_owners_and_downloads(
     workbench, tmp_path, monkeypatch, preset
@@ -337,6 +420,9 @@ def test_untargeted_browser_executes_application_owners_and_downloads(
     _start(page, "untargeted")
     _wait_for_analysis_status(page, "已完成")
     if preset == "dna_dr":
+        page.locator("#untargeted-result").get_by_role(
+            "button", name="檢閱結果"
+        ).click()
         expect(page.locator("#targeted-overview")).to_be_visible()
         with page.expect_download() as download:
             page.locator("#result-download").click()
@@ -596,8 +682,7 @@ def test_analysis_review_uses_run_paths_even_after_batch_edit(
     page.get_by_role("button", name="開始 Targeted 分析", exact=True).click()
     _wait_for_analysis_status(page, "已完成")
     expect(page.locator("#analysis-job-message")).to_contain_text("工作已完成")
-    expect(page.locator("#analysis-result")).to_be_visible()
-    page.locator("#result-back").click()
+    expect(page.locator("#analysis-result")).to_be_hidden()
     page.locator("#t-data_dir").fill(str(tmp_path / "next-batch"))
     _set_reader_path(page, str(tmp_path / "next-dll"))
     page.get_by_role("button", name="檢閱結果", exact=True).click()
@@ -650,6 +735,7 @@ def test_results_stay_in_analysis_page_without_raw(
         fake_runs.release.set()
         _start(page, kind)
         _wait_for_analysis_status(page, "已完成")
+        page.get_by_role("button", name="檢閱結果", exact=True).click()
     else:
         page.locator("#open-result").click()
         page.locator("#source").fill(str(source))

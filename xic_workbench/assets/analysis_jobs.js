@@ -36,7 +36,6 @@ import {
   analysisBusyChanged,
   analysisStarted,
   curationPublished,
-  openReview,
 } from "./workspace.js";
 
 const jobLabels = {
@@ -191,21 +190,7 @@ function completeJob(snapshot, job) {
       if (!curationResultShown())
         done(`整理矩陣完成：${snapshot.results.curation.output_dir}`);
     } else {
-      if (job.kind === "targeted") dirtyTargeted(false);
-      else dirty(job.kind, false);
       done(`${jobNames[job.kind]}完成。`);
-      const result = snapshot.results[job.kind];
-      const source =
-        result.excel_path ||
-        result.evidence?.path ||
-        result.evidence?.report_path;
-      if (
-        source &&
-        !result.overview_warning &&
-        (job.kind === "untargeted" ||
-          result.artifacts?.some((item) => item.path === source))
-      )
-        openReview(source, result.review_paths);
     }
   } else if (card.hidden)
     status(
