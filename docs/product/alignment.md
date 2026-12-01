@@ -98,6 +98,35 @@ method support, and a found peak no writable value
   twice the batch's typical within-band scatter (robust SD 0.05 min) and is an
   operational bound chosen on one 85-injection batch, not a calibrated error
   rate; isomers seen together only by Backfill remain invisible to it.
+- **Two segments that keep one distance to a third band are one line.** Where
+  the calibration leaves a line drifting, its segments do not share a level.
+  A difference inside one injection does not move with that injection's shift:
+  two supported segments with no common injection join when each keeps a
+  steady distance (robust SD at most 0.1 min over at least two shared
+  injections) to one supported band and the two distances agree within
+  0.1 min. On 85RAW the two segments of the 375.20 left line are 1.97 min
+  apart in calibrated RT and 1.09 and 1.04 min before the main line. A band
+  that drifts on its own gives an unsteady distance and is no reference.
+- **Weaker peaks show which bands are one line.** The first read of a region
+  cuts every peak of each ion in every injection, and grouping links only the
+  ones the Discovery standard accepts: on 85RAW 15 of the 77 injections that
+  hold the 271.14 peak. The peaks only the Backfill standard accepts, near a
+  CID-NL event, reach final grouping as (sample, m/z, apex RT) and nothing
+  else. Linked together with the measured peaks, they join two established
+  bands whose members mostly lie on one line and never share an injection.
+  They never become members, split a band, count as support or hold an area,
+  and a band with a single direct detection is left to Backfill as before:
+  one peak follows whichever line passes nearest.
+  Linking follows the nearest peak, so it can step onto the neighbouring line
+  where every line of an injection jumps together. The spacing inside one
+  injection survives such a jump: two bands whose members mostly sit on
+  opposite sides of one pair of peaks are that pair and do not join.
+- **A join that fails the row checks is undone, not discarded.** Joined bands
+  are checked for shape and contrast as one row. When the joined row fails and
+  a band inside it passes on its own, every row that stands without the join
+  is given back as it stood and only the remainder stays rejected. On 85RAW a
+  band with shape consistency 0.66 joined to one with 0.53 scored 0.58 and
+  took a row of 17 direct detections with it.
 
 ### Join groups and consolidate split bands
 
