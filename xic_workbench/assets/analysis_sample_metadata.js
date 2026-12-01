@@ -14,6 +14,7 @@ function freeze(value) {
   return value;
 }
 const owned = (value) => freeze(structuredClone(value));
+const stemKey = (stem) => stem.toLowerCase();
 
 export function createSampleMetadata({ request, inputs, jobBusy = () => false }) {
   const sets = Object.fromEntries(pages.map((page) => [page, empty()]));
@@ -22,6 +23,7 @@ export function createSampleMetadata({ request, inputs, jobBusy = () => false })
   const listeners = new Set();
   let pendingWrites = 0;
   let jobRead = null;
+  let editorRead = null;
 
   function publish(changed, replaced = false) {
     for (const listener of listeners) listener({ pages: changed, replaced });
@@ -75,6 +77,28 @@ export function createSampleMetadata({ request, inputs, jobBusy = () => false })
     publish(mirror(read, result.summary?.confirmed), true);
     return true;
   }
+  function adoptAnnotations(read, samples, overview) {
+    const { page } = read;
+    const byStem = new Map(samples.map((row) => [stemKey(row.raw_stem), row]));
+    sets[page] = owned({
+      ...sets[page],
+      rows: sets[page].rows.map((row) => ({
+        ...row,
+        ...byStem.get(stemKey(row.raw_stem)),
+        raw_stem: row.raw_stem,
+        sample_name: row.sample_name,
+        injection_order: row.injection_order,
+      })),
+      overview,
+      source: "confirmed",
+      summary: {
+        ...sets[page].summary,
+        annotation_source: "confirmed",
+        confirmed: true,
+      },
+    });
+    publish(mirror(read, true), true);
+  }
 
   function requireWritable() {
     if (jobBusy()) throw new Error("請等待目前工作完成或先停止。");
@@ -120,6 +144,32 @@ export function createSampleMetadata({ request, inputs, jobBusy = () => false })
       const result = await request("/api/samples/preview", read.paths);
       if (confirmedOnly && !result.summary?.confirmed) return false;
       return adopt(read, result);
+    },
+    async refreshEditor(page) {
+      const read = captureRead(page);
+      editorRead = read;
+      if (!sets[page].rows.length) return "relist";
+      const { raw_dir, sequence_source } = read.paths;
+      const listed = await request("/api/samples/preview", {
+        raw_dir,
+        sequence_source,
+      });
+      if (editorRead !== read || !matching(page, read.paths)) return "stale";
+      if (!current(read)) return sets[page].rows.length ? "ready" : "stale";
+      const known = new Set(sets[page].rows.map((row) => stemKey(row.raw_stem)));
+      const found = new Set(listed.samples.map((row) => stemKey(row.raw_stem)));
+      if (known.size !== found.size || [...found].some((stem) => !known.has(stem)))
+        return "relist";
+      if (listed.summary.confirmed) {
+        const unmatched = new Set(listed.summary.unmatched_raw_stems.map(stemKey));
+        revisions[page] += 1;
+        adoptAnnotations(
+          read,
+          listed.samples.filter((row) => !unmatched.has(stemKey(row.raw_stem))),
+          listed.overview,
+        );
+      }
+      return "ready";
     },
     async readHeaders(page) {
       for (let attempt = 0; attempt < 3; attempt++) {
@@ -185,26 +235,7 @@ export function createSampleMetadata({ request, inputs, jobBusy = () => false })
           }),
         (saved) => {
           if (!current(read)) return;
-          const byStem = new Map(
-            saved.samples.map((row) => [row.raw_stem.toLowerCase(), row]),
-          );
-          sets[page] = owned({
-            ...sets[page],
-            rows: sets[page].rows.map((row) => ({
-              ...(byStem.get(row.raw_stem.toLowerCase()) || row),
-              raw_stem: row.raw_stem,
-              sample_name: row.sample_name,
-              injection_order: row.injection_order,
-            })),
-            overview: saved.overview,
-            source: "confirmed",
-            summary: {
-              ...sets[page].summary,
-              annotation_source: "confirmed",
-              confirmed: true,
-            },
-          });
-          publish(mirror(read, true), true);
+          adoptAnnotations(read, saved.samples, saved.overview);
         },
       );
     },

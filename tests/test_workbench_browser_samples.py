@@ -11,11 +11,12 @@ import threading
 import time
 from dataclasses import asdict
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from playwright.sync_api import expect
 
-from tests.raw_header_fakes import install_fake_raw_headers
+from tests.raw_header_fakes import install_fake_raw_headers, install_raw_sample_headers
 from tests.workbench_browser_fixtures import (
     BACKGROUND_JOB_TIMEOUT_MS,
     HANDSHAKE_TIMEOUT_S,
@@ -864,6 +865,82 @@ def test_two_stale_pages_save_fields_without_overwriting_other_edits(
         } == {"Tumor_A": ("qc", "Tumor", False), "Normal_A": ("sample", "", True)}
 
         other.reload()
+        expect(other.locator("#t-role-summary")).to_have_text("QC 1 · 排除 1")
+        expect(other.locator("#t-group-summary .group-chip")).to_have_text("Tumor 1")
+    finally:
+        other.close()
+
+
+def test_reopening_the_sample_editor_reads_other_tabs_confirmed_annotations(
+    workbench, tmp_path, monkeypatch
+):
+    page = workbench
+    batch = tmp_path / "raw"
+    _placeholder_batch(batch, ("Tumor_A", "Normal_A"))
+    install_raw_sample_headers(
+        monkeypatch,
+        lambda path: SimpleNamespace(
+            sample_name=f"Acquired {path.stem}",
+            sample_type="Blank" if path.stem == "Normal_A" else "Unknown",
+            comment="",
+            instrument_method="",
+        ),
+        lambda path: {"Tumor_A": 1, "Normal_A": 2}[path.stem],
+    )
+    _relist_samples(page)
+    _wait_for_analysis_status(page, "已完成")
+    expect(page.locator("#t-role-summary")).to_have_text("Sample 1 · Blank 1")
+
+    other = page.context.new_page()
+    try:
+        other.goto(page.url)
+        other.locator("#t-samples-edit").click()
+        tumor = _sample_row(other, "Tumor_A")
+        normal = _sample_row(other, "Normal_A")
+        expect(tumor.locator("td").nth(1)).to_have_text("Acquired Tumor_A")
+        expect(normal.locator("td").nth(2)).to_have_text("Blank")
+        expect(normal).not_to_have_class(re.compile(r"\bexcluded\b"))
+        other.get_by_role("button", name="完成", exact=True).click()
+
+        page.locator("#t-samples-edit").click()
+        _sample_row(page, "Tumor_A").click()
+        with page.expect_response("**/api/samples/save") as role_save:
+            _sample_action(page, "QC").click()
+        assert role_save.value.ok
+        _sample_row(page, "Tumor_A").click()
+        page.locator("#sample-group").fill("Tumor")
+        with page.expect_response("**/api/samples/save") as group_save:
+            page.locator("#sample-apply-group").click()
+        assert group_save.value.ok
+        _sample_row(page, "Normal_A").click()
+        with page.expect_response("**/api/samples/save") as exclusion_save:
+            _sample_action(page, "排除").click()
+        assert exclusion_save.value.ok
+
+        held = []
+        other.route("**/api/samples/preview", lambda route: held.append(route))
+        with other.expect_request("**/api/samples/preview"):
+            other.locator("#t-samples-edit").click()
+        expect(other.locator("#sample-editor")).not_to_be_visible()
+        held.pop().continue_()
+        other.unroute("**/api/samples/preview")
+        expect(normal).to_have_class(re.compile(r"\bexcluded\b"))
+        expect(tumor.locator("td")).to_have_text(
+            ["Tumor_A", "Acquired Tumor_A", "QC", "Tumor"]
+        )
+
+        exported = tmp_path / "samples.tsv"
+        other.locator("#sample-export").click()
+        other.locator("#path-dialog-value").fill(str(exported))
+        with other.expect_response("**/api/samples/export") as export:
+            other.locator("#path-dialog button[value=ok]").click()
+        assert export.value.ok
+        assert {
+            row.raw_stem: (row.sample_name, row.injection_order)
+            for row in load_sample_metadata(exported)
+        } == {"Tumor_A": ("Acquired Tumor_A", 1), "Normal_A": ("Acquired Normal_A", 2)}
+
+        other.get_by_role("button", name="完成", exact=True).click()
         expect(other.locator("#t-role-summary")).to_have_text("QC 1 · 排除 1")
         expect(other.locator("#t-group-summary .group-chip")).to_have_text("Tumor 1")
     finally:
