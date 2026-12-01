@@ -25,6 +25,10 @@ keeps the boundaries, reasons and limits no single module states.
   SHA-256 and, when declared, its processing attempt to match. Steps that use
   only the Matrix do not require an explanation.
 - **A folder without its summary is an incomplete export.**
+- **Workbench exports the previewed rows and values.** Editing a sample or
+  reference list on disk does not silently change an approved preview. Preview
+  again to use the edits. The CLI evaluates its supplied inputs directly; it
+  does not require a Workbench preview.
 
 ## Why It Works This Way
 

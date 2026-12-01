@@ -17,7 +17,7 @@ from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from xic_extractor.alignment_explanation.errors import (
     ExplanationError,
@@ -55,7 +55,11 @@ from xic_inspector.sources.targeted_workbook import (
     TargetedWorkbookLocator,
 )
 from xic_workbench.analysis_workspace import AnalysisWorkspace
+from xic_workbench.errors import CurationPreviewStale
 from xic_workbench.errors import WorkspaceBusy as WorkspaceBusy
+
+if TYPE_CHECKING:
+    from xic_extractor.matrix_curation.export import CurationEvaluation
 
 
 def _text(value: Any, name: str) -> str:
@@ -167,6 +171,7 @@ class ReviewWorkspace:
         )
         self._opened: _OpenedResult | None = None
         self._previews: dict[Path, dict[str, Removal]] = {}
+        self._curation_preview: tuple[str, CurationEvaluation | None] | None = None
         self._job: _CurveRead | None = None
         self._job_states: dict[str, dict[str, Any]] = {}
         self._views: dict[str, Path] = {}
@@ -217,7 +222,20 @@ class ReviewWorkspace:
     def start_analysis(self, kind: str, values: dict[str, Any]) -> dict[str, Any]:
         with self._lock:
             self._require_open()
-            started = self.analysis.jobs.start(kind, values)
+            if kind == "curation":
+                from xic_workbench.matrix_curation import prepare_curation_export
+
+                preview = self._curation_preview
+                if (
+                    preview is None
+                    or preview[0] != values.get("preview_id")
+                    or preview[1] is None
+                ):
+                    raise CurationPreviewStale()
+                export = prepare_curation_export(preview[1], values.get("output_dir"))
+                started = self.analysis.jobs.start(kind, {}, curation=export)
+            else:
+                started = self.analysis.jobs.start(kind, values)
             self._replace_job("已停止曲線載入，分析工作已開始。")
             return self.analysis.state(started)
 
@@ -228,11 +246,18 @@ class ReviewWorkspace:
     def preview_curation(self, values: dict[str, Any]) -> dict[str, Any]:
         """Preview a curation; an unpublished one of the open result also scopes
         its review, so the list follows the previewed Matrix."""
+        with self._lock:
+            self._require_open()
+            preview_id = uuid.uuid4().hex
+            self._curation_preview = (preview_id, None)
         evaluation = self.analysis.curation.preview_curation(
             self.analysis.config_dir, values
         )
         source = Path(evaluation.summary["inputs"]["source_dir"])
         with self._lock:
+            if self._curation_preview != (preview_id, None):
+                raise CurationPreviewStale()
+            self._curation_preview = (preview_id, evaluation)
             result = self._opened
             follows = bool(
                 result
@@ -244,7 +269,11 @@ class ReviewWorkspace:
                 self._previews[result.path] = removals(
                     evaluation.tables[DECISIONS_NAME].rows, evaluation.summary
                 )
-        return {**evaluation.preview, "review_follows": follows}
+        return {
+            **evaluation.preview,
+            "review_follows": follows,
+            "preview_id": preview_id,
+        }
 
     def open(
         self, source: Any, *, raw_dir: str = "", previous_result_id: str | None = None
@@ -938,6 +967,7 @@ class ReviewWorkspace:
     def close(self) -> None:
         self.analysis.close()
         with self._lock:
+            self._curation_preview = None
             self._replace_job()
         self._executor.shutdown(wait=True, cancel_futures=True)
         if self._opened is not None and self._opened.raw_files is not None:

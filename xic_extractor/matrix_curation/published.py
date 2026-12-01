@@ -39,10 +39,10 @@ REMOVAL_CAUSES = (
 """Why a row was removed, each row counted once, in display order."""
 
 
-def removal_cause(relations: str) -> str:
-    """The cause shared by a removed row's ``|``-joined relations."""
+def removal_cause(relations: Iterable[str]) -> str:
+    """The cause shared by a removed row's relations."""
     causes = set()
-    for relation in filter(None, relations.split("|")):
+    for relation in relations:
         key = relation.removeprefix("ion_family:")
         if key in ISOTOPE_NAMES:
             causes.add("isotope")
@@ -149,7 +149,7 @@ def _removal_cause(row: dict[str, str]) -> str:
     step = row["decision_reason"].removeprefix("dropped_by:").split(",")[0]
     if step != "same_compound":
         return step
-    return removal_cause(row["same_compound_relation"])
+    return removal_cause(filter(None, row["same_compound_relation"].split("|")))
 
 
 def _removal_reason(row: dict[str, str], parameters: dict[str, dict]) -> str:

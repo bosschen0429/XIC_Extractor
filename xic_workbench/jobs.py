@@ -6,7 +6,10 @@ import copy
 import threading
 import time
 import uuid
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -89,59 +92,32 @@ class AnalysisJobs:
                     ]
             return {"job": job, "results": copy.deepcopy(self._results)}
 
-    def start(self, kind: str, values: dict[str, Any]) -> dict[str, Any]:
+    def start(
+        self,
+        kind: str,
+        values: dict[str, Any],
+        *,
+        curation: Callable[[], dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
         if kind not in {"targeted", "untargeted", "samples", "curation"}:
             raise ValueError("不支援此工作類型。")
         with self._lock:
             if self.busy:
                 raise WorkspaceBusy("請等待目前工作完成或先停止。")
-            self._cancel = threading.Event()
-            self._runner = None
             values = copy.deepcopy(values)
+            runner = None
             if kind == "targeted":
-                from xic_extractor.configuration.loader import default_output_dir
-                from xic_workbench.config_io import (
-                    write_preferences,
-                    write_work,
-                )
-                from xic_workbench.targeted import TargetedRun
-
-                write_work(
-                    values["settings"],
-                    values["targets"],
-                    config_dir=self.config_dir,
-                    delta_mass=values.get("delta_mass"),
-                )
-                output_root = str(values.get("output_dir") or "").strip()
-                if output_root:
-                    write_preferences(
-                        {"targeted_output_dir": output_root}, config_dir=self.config_dir
-                    )
-                from xic_workbench.samples import sample_annotations_path
-
-                data_dir = str(values["settings"].get("data_dir") or "").strip()
-                root = (
-                    Path(output_root)
-                    if output_root
-                    else default_output_dir(self.config_dir)
-                )
-                output_dir = new_run_folder(root, kind, data_dir)
-                annotations = (
-                    sample_annotations_path(self.config_dir, Path(data_dir))
-                    if data_dir
-                    else None
-                )
-                self._runner = TargetedRun(
-                    self.config_dir,
-                    output_dir=output_dir,
-                    sample_annotations=annotations
-                    if annotations is not None and annotations.is_file()
-                    else None,
-                    progress=self._progress,
-                    should_cancel=self._cancel.is_set,
-                )
+                runner = self._prepare_targeted(values)
             elif kind == "untargeted":
-                self._runner = self._prepare_untargeted(values)
+                runner = self._prepare_untargeted(values)
+            if kind == "curation":
+                if curation is None:
+                    raise ValueError("請先預覽矩陣整理結果。")
+                run = curation
+            else:
+                run = partial(self._run, kind, values)
+            self._cancel.clear()
+            self._runner = runner
             self._current = {
                 "job_id": uuid.uuid4().hex,
                 "kind": kind,
@@ -156,7 +132,7 @@ class AnalysisJobs:
             }
             if kind == "samples":
                 self._current["page"] = values.get("page") or "untargeted"
-            self._executor.submit(self._execute, kind, values)
+            self._executor.submit(self._execute, kind, run)
             return self.state()
 
     def remember_samples(
@@ -186,9 +162,9 @@ class AnalysisJobs:
             assert self._current is not None
             self._current.update(completed=completed, total=total, message=message)
 
-    def _execute(self, kind: str, values: dict[str, Any]) -> None:
+    def _execute(self, kind: str, run: Callable[[], dict[str, Any]]) -> None:
         try:
-            result = self._run(kind, values)
+            result = run()
             with self._lock:
                 assert self._current is not None
                 self._current.update(
@@ -215,6 +191,61 @@ class AnalysisJobs:
                     error=str(exc) or type(exc).__name__,
                     finished_at=time.time(),
                 )
+
+    def _prepare_targeted(self, values: dict[str, Any]) -> Any:
+        from xic_extractor.analysis_set import discover_raw_files
+        from xic_extractor.configuration.loader import prepare_targeted_inputs
+        from xic_workbench.config_io import (
+            admit_targeted_draft,
+            save_workspace,
+            write_preferences,
+        )
+        from xic_workbench.samples import sample_annotations_path
+        from xic_workbench.targeted import TargetedRun
+
+        settings, target_list = admit_targeted_draft(
+            values["settings"],
+            values["targets"],
+            config_dir=self.config_dir,
+            delta_mass=values.get("delta_mass"),
+        )
+        data_dir = Path(settings["data_dir"]).expanduser()
+        annotations = sample_annotations_path(self.config_dir, data_dir)
+        effective_settings = (
+            {**settings, "injection_order_source": str(annotations)}
+            if annotations.is_file()
+            else settings
+        )
+        output_root = str(values.get("output_dir") or "").strip()
+        prepared = prepare_targeted_inputs(
+            self.config_dir,
+            effective_settings,
+            target_list,
+            output_dir=Path(output_root) if output_root else None,
+        )
+        run_dir = None
+        try:
+            raw_paths = discover_raw_files(prepared.config.data_dir)
+            run_dir = new_run_folder(
+                prepared.config.output_dir, "targeted", str(data_dir)
+            )
+            runner = TargetedRun(
+                replace(prepared, config=replace(prepared.config, output_dir=run_dir)),
+                raw_paths=raw_paths,
+                progress=self._progress,
+                should_cancel=self._cancel.is_set,
+            )
+            save_workspace(self.config_dir, settings=settings, target_list=target_list)
+            if output_root:
+                write_preferences(
+                    {"targeted_output_dir": output_root}, config_dir=self.config_dir
+                )
+            return runner
+        except BaseException:
+            prepared.cleanup()
+            if run_dir is not None:
+                run_dir.rmdir()
+            raise
 
     def _prepare_untargeted(self, values: dict[str, Any]) -> Any:
         from xic_extractor.applications.untargeted.full_analysis import (
@@ -279,30 +310,26 @@ class AnalysisJobs:
                 "dll_dir": str(inputs.get("dll_dir") or ""),
             }
             return result
-        if kind == "samples":
-            from xic_workbench.samples import read_batch_samples
+        from xic_workbench.samples import read_batch_samples
 
-            result = read_batch_samples(
-                self.config_dir,
-                Path(values["raw_dir"]),
-                dll_dir=Path(values["dll_dir"]) if values.get("dll_dir") else None,
-                sequence_source=Path(values["sequence_source"])
-                if values.get("sequence_source")
-                else None,
-                import_sequence=bool(values.get("import_sequence")),
-                read_headers=bool(values.get("dll_dir")),
-                progress=self._progress,
-                should_cancel=self._cancel.is_set,
-            )
-            result["input_paths"] = {
-                key: str(values.get(key) or "")
-                for key in ("raw_dir", "dll_dir", "sequence_source")
-            }
-            result["page"] = values.get("page") or "untargeted"
-            return result
-        from xic_workbench.matrix_curation import run_curation
-
-        return run_curation(self.config_dir, values)
+        result = read_batch_samples(
+            self.config_dir,
+            Path(values["raw_dir"]),
+            dll_dir=Path(values["dll_dir"]) if values.get("dll_dir") else None,
+            sequence_source=Path(values["sequence_source"])
+            if values.get("sequence_source")
+            else None,
+            import_sequence=bool(values.get("import_sequence")),
+            read_headers=bool(values.get("dll_dir")),
+            progress=self._progress,
+            should_cancel=self._cancel.is_set,
+        )
+        result["input_paths"] = {
+            key: str(values.get(key) or "")
+            for key in ("raw_dir", "dll_dir", "sequence_source")
+        }
+        result["page"] = values.get("page") or "untargeted"
+        return result
 
     def close(self) -> None:
         self._cancel.set()

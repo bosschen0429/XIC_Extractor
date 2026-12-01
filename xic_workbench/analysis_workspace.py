@@ -56,7 +56,13 @@ class AnalysisJobControl(Protocol):
 
     def state(self) -> dict[str, Any]: ...
 
-    def start(self, kind: str, values: dict[str, Any]) -> dict[str, Any]: ...
+    def start(
+        self,
+        kind: str,
+        values: dict[str, Any],
+        *,
+        curation: Callable[[], dict[str, Any]] | None = None,
+    ) -> dict[str, Any]: ...
 
     def cancel(self, job_id: str) -> dict[str, Any]: ...
 

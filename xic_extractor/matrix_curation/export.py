@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import json
 import math
 from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -36,6 +37,7 @@ from xic_extractor.matrix_curation.same_compound import (
 )
 from xic_extractor.matrix_curation.same_compound import (
     SAME_COMPOUND_STEP,
+    SameCompoundStepResult,
     group_outcome_review,
 )
 from xic_extractor.matrix_curation.source import (
@@ -143,9 +145,9 @@ def read_run_istd(source: CurationSource) -> tuple[MzRtWindow, ...] | None:
         return None
 
 
-def default_output_dir(source: CurationSource) -> Path:
+def default_output_dir(source_dir: Path) -> Path:
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    return source.source_dir / f"{FOLDER_PREFIX}{stamp}"
+    return source_dir / f"{FOLDER_PREFIX}{stamp}"
 
 
 def read_sample_metadata_file(path: Path) -> tuple[SampleMetadata, ...]:
@@ -277,6 +279,7 @@ class CurationEvaluation:
     tables: Mapping[str, StepTable]
     summary: dict[str, Any]
     preview: dict[str, Any]
+    source_digests: tuple[tuple[Path, str], ...] = field(kw_only=True)
 
     def write_to(self, output_dir: Path) -> Path:
         """Publish these exact tables into a new directory, summary last."""
@@ -314,8 +317,9 @@ def prepare_matrix_curation(
     header, rows, matrix_digest = read_tsv_with_header_snapshot(
         source.matrix_path, required_columns=("Mz", "RT"), encoding="utf-8-sig"
     )
+    identity_bytes = source.identity_path.read_bytes()
     identities = read_matrix_identities(
-        json.loads(source.identity_path.read_text(encoding="utf-8")),
+        json.loads(identity_bytes.decode("utf-8")),
         matrix_row_count=len(rows),
         matrix_digest=matrix_digest,
     )
@@ -371,15 +375,23 @@ def prepare_matrix_curation(
     final_keep = [True] * len(features)
     results = {}
     stage_counts = {}
-    position = {feature.feature_id: index for index, feature in enumerate(features)}
-    folded_into: dict[int, list[FeatureIdentity]] = defaultdict(list)
+    members_by_representative: dict[int, list[int]] = defaultdict(list)
+    removed_causes: Counter[str] = Counter()
+    same_compound_undetermined = 0
     for step in enabled:
         indexes = [index for index, keep in enumerate(final_keep) if keep]
         remaining = replace(
             matrix,
             values=matrix.values[indexes],
             features=tuple(features[index] for index in indexes),
-            members=tuple(tuple(folded_into[index]) for index in indexes),
+            members=tuple(
+                tuple(
+                    features[member]
+                    for member in members_by_representative.get(index, ())
+                    if not final_keep[member]
+                )
+                for index in indexes
+            ),
             cells=tuple(matrix.cells[index] for index in indexes)
             if matrix.cells is not None
             else None,
@@ -397,9 +409,14 @@ def prepare_matrix_curation(
             step_rows[index] = step_row
             keep_rows[index] = keep
             final_keep[index] = bool(istd_labels[index]) or keep
-            representative = step_row.get("same_compound_representative_feature_id")
-            if representative and not final_keep[index]:
-                folded_into[position[str(representative)]].append(features[index])
+        if isinstance(result, SameCompoundStepResult):
+            for index, row_decision in zip(indexes, result.decisions, strict=True):
+                if row_decision.representative is not None:
+                    root = indexes[row_decision.representative]
+                    members_by_representative[root].append(index)
+                if not final_keep[index]:
+                    removed_causes[removal_cause(row_decision.relations)] += 1
+                same_compound_undetermined += row_decision.undetermined
         results[step.key] = StepResult(
             result.columns,
             tuple(step_rows),
@@ -417,30 +434,22 @@ def prepare_matrix_curation(
     for step in enabled:
         tables.update(results[step.key].tables)
     step_extras: dict[str, dict[str, Any]] = {}
-    same_compound = results.get(SAME_COMPOUND_STEP.key)
-    if same_compound is not None:
-        group_review, empty_groups = group_outcome_review(
-            same_compound,
-            [feature.feature_id for feature in features],
+    if SAME_COMPOUND_STEP.key in results:
+        group_review = group_outcome_review(
+            members_by_representative,
+            features,
             final_keep,
         )
         review = tables[SAME_COMPOUND_REVIEW_NAME]
         review_rows_all = (*review.rows, *group_review)
         tables[SAME_COMPOUND_REVIEW_NAME] = StepTable(review.columns, review_rows_all)
-        removed_causes = Counter(
-            removal_cause(str(row["same_compound_relation"]))
-            for row, keep, label in zip(
-                same_compound.rows, same_compound.keep, istd_labels, strict=True
-            )
-            if not keep and not label
-        )
         step_extras[SAME_COMPOUND_STEP.key] = {
             "removed_by_cause": {
                 key: removed_causes[key]
                 for key, _ in REMOVAL_CAUSES
                 if removed_causes[key]
             },
-            "empty_group_count": empty_groups,
+            "empty_group_count": len(group_review),
             "review_count": len(review_rows_all),
             "review_by_kind": dict(
                 sorted(
@@ -541,10 +550,9 @@ def prepare_matrix_curation(
             "kept": counts["kept_feature_count"],
             "removed": counts["removed_feature_count"],
             "protected": protected,
-            "undetermined": sum(
-                row.get("same_compound_relation_undetermined") == "TRUE"
-                for row in result.rows
-            ),
+            "undetermined": same_compound_undetermined
+            if step is SAME_COMPOUND_STEP
+            else 0,
         }
         extras = step_extras.get(step.key, {})
         if "removed_by_cause" in extras:
@@ -572,4 +580,11 @@ def prepare_matrix_curation(
             "istd_count": len(windows),
             "steps": preview_steps,
         },
+        source_digests=(
+            (source.matrix_path.absolute(), matrix_digest),
+            (
+                source.identity_path.absolute(),
+                hashlib.sha256(identity_bytes).hexdigest().upper(),
+            ),
+        ),
     )

@@ -101,6 +101,7 @@ def curatable_review(tmp_path, monkeypatch):
                     }
                 ],
             },
+            source_digests=(),
         ),
     )
     return report
@@ -654,6 +655,12 @@ def test_matrix_curation_from_a_run_and_from_an_existing_folder(
     expect(page.locator("#curation-preview")).to_contain_text("本次沒有 ISTD 保護")
     expect(page.locator("#curation-preview")).to_contain_text("同位素峰：2 列")
     page.locator("#curation-finite_fraction-min_finite_fraction").press("Enter")
+    expect(page.locator("#curation-export")).to_be_enabled()
+    updated = sample_rows()
+    for row in updated:
+        if row["raw_stem"] in {"S1", "S2"}:
+            row["sample_role"] = "qc"
+    write_tsv(run_output / "sample_metadata.tsv", updated, SAMPLE_METADATA_COLUMNS)
     page.locator("#curation-export").click()
     _wait_for_analysis_status(page, "已完成")
     result = page.locator("#curation-result")
@@ -664,7 +671,10 @@ def test_matrix_curation_from_a_run_and_from_an_existing_folder(
     expect(page.locator("#toasts")).not_to_contain_text("整理矩陣完成")
     (curated,) = run_output.glob("matrix_curation_*")
     _, kept, _ = read_tsv_with_header_snapshot(curated / "analysis_matrix.tsv")
-    assert [row["Mz"] for row in kept] == ["101.0000", "103.0000"]
+    assert [(row["Mz"], row["S1"], row["S2"], row["S3"]) for row in kept] == [
+        ("101.0000", "0", "8", ""),
+        ("103.0000", "10", "20", "30"),
+    ]
 
     page.reload()
     page.locator("#untargeted-result").get_by_role("button", name="整理矩陣").click()

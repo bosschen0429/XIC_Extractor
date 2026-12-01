@@ -3,8 +3,67 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests.targeted_cli_fixtures import TARGET, synthetic_batch
+from tests.workbench_analysis_fixtures import _terminal
+from tests.workbench_http import workbench_client
+from xic_workbench.application import create_workspace
 from xic_workbench.config_io import write_work
 from xic_workbench.jobs import AnalysisJobs
+
+
+def test_rejected_targeted_start_preserves_saved_draft_and_previous_job(
+    tmp_path, monkeypatch
+):
+    config = tmp_path / "config"
+    raw = synthetic_batch(tmp_path, monkeypatch, {"A": 1000})
+    workspace = create_workspace(config_dir=config)
+    settings = {"data_dir": str(raw), "dll_dir": str(tmp_path / "dll")}
+    valid = {
+        "settings": settings,
+        "targets": [TARGET],
+        "output_dir": str(tmp_path / "accepted"),
+    }
+
+    def saved_files():
+        return [
+            (config / name).read_bytes()
+            for name in ("workspace.json", "workbench.json")
+        ]
+
+    with workbench_client(workspace) as request:
+
+        def start(draft):
+            return request(
+                "/api/analysis/start", {"kind": "targeted", "values": draft}
+            )[0]
+
+        assert start(valid) == 202
+        assert _terminal(workspace.analysis.jobs)["job"]["status"] == "succeeded"
+        previous = request("/api/analysis")[1]
+        (artifact,) = previous["results"]["targeted"]["artifacts"]
+        saved = saved_files()
+
+        rejected = tmp_path / "rejected"
+        draft = {
+            "output_dir": str(rejected),
+            "targets": [{**TARGET, "label": "Rejected"}],
+        }
+        for key in ("data_dir", "dll_dir", "injection_order_source"):
+            draft["settings"] = {**settings, key: str(tmp_path / "missing")}
+            assert start(draft) == 400
+            assert saved_files() == saved
+            assert not rejected.exists()
+        assert request("/api/analysis")[1] == previous
+        assert request(artifact["url"])[0] == 200
+
+        assert request("/api/targeted/save", draft)[0] == 200
+        config_state = request("/api/config")[1]
+        assert config_state["settings"]["injection_order_source"] == str(
+            tmp_path / "missing"
+        )
+        assert config_state["targets"] == draft["targets"]
+        assert config_state["targeted_output_dir"] == str(rejected)
+        assert not rejected.exists()
 
 
 def test_targeted_dispatch_freezes_inputs_until_completion(tmp_path, monkeypatch):
@@ -100,18 +159,28 @@ def _snapshot_workspace(tmp_path, *, order_source=None):
     return config_dir, settings, targets
 
 
-def test_queued_targeted_metadata_membership_is_frozen(tmp_path, monkeypatch):
+@pytest.mark.parametrize("use_confirmed", [False, True])
+def test_queued_targeted_metadata_membership_is_frozen(
+    tmp_path, monkeypatch, use_confirmed
+):
     import csv
 
     from tests.raw_header_fakes import install_fake_raw_headers
     from xic_extractor.extraction import targeted_inputs
     from xic_extractor.sample_metadata import SAMPLE_METADATA_COLUMNS
+    from xic_workbench.config_io import read_settings
+    from xic_workbench.samples import sample_annotations_path
 
-    order_source = tmp_path / "samples.csv"
+    configured_source = tmp_path / "samples.csv"
+    order_source = configured_source
 
     def write_metadata(*, changed):
         with order_source.open("w", newline="", encoding="utf-8") as handle:
-            writer = csv.DictWriter(handle, fieldnames=SAMPLE_METADATA_COLUMNS)
+            writer = csv.DictWriter(
+                handle,
+                fieldnames=SAMPLE_METADATA_COLUMNS,
+                delimiter="\t" if order_source.suffix == ".tsv" else ",",
+            )
             writer.writeheader()
             writer.writerows(
                 [
@@ -138,6 +207,11 @@ def test_queued_targeted_metadata_membership_is_frozen(tmp_path, monkeypatch):
     config_dir, settings, targets = _snapshot_workspace(
         tmp_path, order_source=order_source
     )
+    if use_confirmed:
+        configured_source.write_bytes(b"stale sequence; use confirmed metadata")
+        order_source = sample_annotations_path(config_dir, Path(settings["data_dir"]))
+        order_source.parent.mkdir()
+        write_metadata(changed=False)
     raw_paths = [tmp_path / "raw" / f"{stem}.raw" for stem in ("A", "B")]
     for path in raw_paths:
         path.write_bytes(b"external RAW test stand-in")
@@ -178,6 +252,9 @@ def test_queued_targeted_metadata_membership_is_frozen(tmp_path, monkeypatch):
         assert not request.config.injection_order_source.exists()
         assert request.config.injection_order_source != order_source
         assert order_source.read_bytes() != original_order
+        assert read_settings(config_dir=config_dir)["injection_order_source"] == str(
+            configured_source
+        )
     finally:
         jobs.close()
 
@@ -218,12 +295,10 @@ def test_queued_targeted_changed_raw_file_set_requires_resubmission(
 def test_relative_workbench_config_uses_absolute_temporary_inputs(
     tmp_path, monkeypatch
 ):
-    from xic_workbench import targeted
-
     order_source = tmp_path / "order.csv"
     original = b"Sample_Name,Injection_Order\nTarget,1\n"
     order_source.write_bytes(original)
-    _snapshot_workspace(tmp_path, order_source=order_source.name)
+    _, settings, targets = _snapshot_workspace(tmp_path, order_source=order_source.name)
     monkeypatch.chdir(tmp_path)
     captured = []
 
@@ -241,14 +316,14 @@ def test_relative_workbench_config_uses_absolute_temporary_inputs(
         "build_canonical_targeted_application_service",
         lambda _: Service(),
     )
-    run = targeted.TargetedRun(
-        Path("config"),
-        progress=lambda *_: None,
-        should_cancel=lambda: False,
-    )
-    run.execute()
+    jobs = AnalysisJobs(Path("config"))
+    try:
+        jobs.start("targeted", {"settings": settings, "targets": targets})
+        assert _terminal(jobs)["job"]["status"] == "succeeded"
+    finally:
+        jobs.close()
     request = captured[0]
     frozen_order = request.config.injection_order_source
     assert frozen_order.is_absolute()
     assert not frozen_order.exists()
-    assert request.config.output_dir == tmp_path / "output"
+    assert request.config.output_dir.parent == tmp_path / "output"

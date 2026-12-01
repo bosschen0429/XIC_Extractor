@@ -4,10 +4,14 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from xic_extractor.configuration.atomic_write import atomic_write_text
 from xic_extractor.configuration.models import ConfigError
 from xic_extractor.settings_schema import CANONICAL_SETTINGS_DEFAULTS
+
+if TYPE_CHECKING:
+    from xic_extractor.configuration.target_list_files import TargetList
 
 STATE_NAME = "workspace.json"
 _SECTION = {
@@ -72,31 +76,19 @@ def save_workspace(
     config_dir: Path,
     *,
     settings: dict[str, str] | None = None,
-    targets: list[dict[str, str]] | None = None,
-    delta_mass: dict | None = None,
+    target_list: TargetList | None = None,
 ) -> None:
     """Targets and their Delta Mass details are always written together."""
     state = read_workspace(config_dir)
-    if targets is not None:
+    if target_list is not None:
+        state["targets"] = [dict(row) for row in target_list.target_rows]
         state.pop("delta_mass", None)
-        if delta_mass:
-            state["delta_mass"] = delta_mass
+        if target_list.delta_mass:
+            state["delta_mass"] = dict(target_list.delta_mass)
     for key, value in (settings or {}).items():
         if key not in _SECTION:
             raise ConfigError(f"不支援工作設定：{key}")
         state[_SECTION[key]][key] = value
-    if targets is not None:
-        state["targets"] = [
-            {
-                key: str(value).lower()
-                if isinstance(value, bool)
-                else ""
-                if value is None
-                else str(value)
-                for key, value in row.items()
-            }
-            for row in targets
-        ]
     atomic_write_text(
         Path(config_dir) / STATE_NAME,
         json.dumps(state, ensure_ascii=False, indent=2) + "\n",

@@ -108,31 +108,21 @@ def test_only_the_last_closed_tab_stops_an_idle_workspace(tmp_path):
 def test_background_work_and_unseen_completion_survive_until_reopened(
     tmp_path, monkeypatch
 ):
-    from xic_workbench import matrix_curation
-
     started, finish = threading.Event(), threading.Event()
-    summary = tmp_path / "summary.json"
 
-    def run_curation(config_dir, values):
+    def read_samples(*args, **kwargs):
         started.set()
         assert finish.wait(10)
-        summary.write_text('{"fixture":true}')
-        return {"output_dir": str(tmp_path), "summary_path": str(summary)}
+        return {"samples": [], "summary": {"sample_count": 0}}
 
-    monkeypatch.setattr(matrix_curation, "run_curation", run_curation)
+    monkeypatch.setattr("xic_workbench.samples.read_batch_samples", read_samples)
     with _timed_server(tmp_path / "config") as (workspace, server, thread, url):
         try:
             _request(url, "/api/window", {"window": "first"})
             status, _ = _request(
                 url,
                 "/api/analysis/start",
-                {
-                    "kind": "curation",
-                    "values": {
-                        "source_dir": str(tmp_path),
-                        "steps": {"finite_fraction": {"min_finite_fraction": 0.5}},
-                    },
-                },
+                {"kind": "samples", "values": {"raw_dir": str(tmp_path)}},
             )
             assert status == 202 and started.wait(5)
             _request(url, "/api/window", {"window": "first", "closed": True})
@@ -148,7 +138,7 @@ def test_background_work_and_unseen_completion_survive_until_reopened(
             _request(url, "/api/window", {"window": "reopened"})
             status, result = _request(url, "/api/analysis")
             assert status == 200 and result["job"]["status"] == "succeeded"
-            assert result["job"]["result"]["summary_path"] == str(summary)
+            assert result["job"]["result"]["summary"]["sample_count"] == 0
             _request(url, "/api/window", {"window": "reopened", "closed": True})
             thread.join(timeout=5)
             assert not thread.is_alive()

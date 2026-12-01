@@ -128,8 +128,9 @@ the source and step draft, debounced single-flight reads, and preview-backed
 export admission. A draft edit retires its previous preview immediately; export
 rechecks that draft after saving preferences. The view renders snapshots and
 submits intentions, without request equality checks or lifecycle timers.
-Preview admission concerns the frontend draft, not scientific writer authority;
-curation calculations and publication remain with their Python owners.
+The server binds export to the retained evaluation that produced the preview;
+the browser cannot submit a replacement set of curation decisions. Curation
+calculations and publication remain with their Python owners.
 
 For saved-result and curve review, see the decision on
 [late review responses](../adr/0010-reject-stale-workbench-review-responses.md).

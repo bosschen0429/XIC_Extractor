@@ -9,9 +9,9 @@ from typing import TYPE_CHECKING, Any, TypedDict
 
 from xic_extractor.analysis_set import discover_raw_files
 from xic_extractor.configuration.models import ConfigError, Target
-from xic_workbench import config_io
 
 if TYPE_CHECKING:
+    from xic_extractor.configuration.loader import PreparedTargetedConfig
     from xic_extractor.extraction.result_models import RunOutput
 
 
@@ -27,28 +27,18 @@ class TargetedRun:
 
     def __init__(
         self,
-        config_dir: Path,
+        prepared: PreparedTargetedConfig,
         *,
-        output_dir: Path | None = None,
-        sample_annotations: Path | None = None,
+        raw_paths: tuple[Path, ...],
         progress: Callable[[int, int, str], None],
         should_cancel: Callable[[], bool],
     ) -> None:
-        config_dir = Path(config_dir)
-        prepared = config_io.prepare_targeted_config(
-            config_dir,
-            output_dir=output_dir,
-            settings_overrides={"injection_order_source": str(sample_annotations)}
-            if sample_annotations is not None
-            else None,
-        )
         self._prepared = prepared
-        self._config, self._targets = prepared.config, list(prepared.targets)
-        self._raw_paths = discover_raw_files(self._config.data_dir)
+        self._raw_paths = raw_paths
         self._progress = progress
         self._should_cancel = should_cancel
         self.stage = "讀取 Targeted 設定"
-        self.output_dir = self._config.output_dir
+        self.output_dir = prepared.config.output_dir
         self.available_outputs: tuple[tuple[str, Path], ...] = ()
         self.sample_summary: dict[str, Any] | None = None
         self.cancellation_reason = "先前結果保留。"
@@ -64,12 +54,13 @@ class TargetedRun:
             self._prepared.cleanup()
 
     def _execute(self) -> dict[str, Any]:
+        config = self._prepared.config
         if (
-            not self._config.data_dir.is_dir()
-            or discover_raw_files(self._config.data_dir) != self._raw_paths
+            not config.data_dir.is_dir()
+            or discover_raw_files(config.data_dir) != self._raw_paths
         ):
             raise ConfigError("排隊期間 RAW 檔案集合已變更；請確認後重新提交。")
-        config, targets = self._config, self._targets
+        targets = list(self._prepared.targets)
         from xic_extractor import extractor
         from xic_extractor.applications.targeted.application import (
             build_canonical_targeted_application_service,

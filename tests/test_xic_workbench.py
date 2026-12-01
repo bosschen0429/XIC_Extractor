@@ -454,6 +454,7 @@ def test_review_follows_the_preview_of_an_unpublished_curation(tmp_path):
                     "inputs": {"source_dir": str(Path(values["source_dir"]).resolve())},
                 },
                 {"kept": 1},
+                source_digests=(),
             )
 
     workspace = review_workspace(config_dir=tmp_path / "config")
@@ -461,10 +462,8 @@ def test_review_follows_the_preview_of_an_unpublished_curation(tmp_path):
     try:
         page = workspace.open(str(report))
         assert page["overview"]["matrix_count"] == 3
-        assert workspace.preview_curation({"source_dir": str(report.parent)}) == {
-            "kept": 1,
-            "review_follows": True,
-        }
+        preview = workspace.preview_curation({"source_dir": str(report.parent)})
+        assert (preview["kept"], preview["review_follows"]) == (1, True)
         page = workspace.query(page["result_id"], {"review_scope": "matrix"})
         assert page["curation_preview"]
         assert page["overview"]["matrix_count"] == 1

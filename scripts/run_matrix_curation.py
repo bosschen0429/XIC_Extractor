@@ -121,7 +121,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             istd_source = (
                 f"run metadata: {source.source_dir / RUN_METADATA_NAME}" if istd else ""
             )
-        output_dir = args.output_dir or default_output_dir(source)
+        output_dir = args.output_dir or default_output_dir(source.source_dir)
         evaluation = prepare_matrix_curation(
             source=source,
             sample_metadata=metadata,

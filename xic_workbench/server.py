@@ -21,7 +21,7 @@ from xic_extractor.configuration.models import ConfigError
 from xic_extractor.presets.models import PresetError
 from xic_inspector.errors import InspectorError
 from xic_workbench.browser_lifetime import BrowserLifetime
-from xic_workbench.errors import UnknownOperation, WorkspaceBusy
+from xic_workbench.errors import CurationPreviewStale, UnknownOperation, WorkspaceBusy
 from xic_workbench.json_transport import json_value
 from xic_workbench.native_picker import PickerBusy, choose_path
 from xic_workbench.session import WorkbenchSession
@@ -229,6 +229,10 @@ def create_server(
                     self._send(404, {"error": str(exc)})
                 except PermissionError as exc:
                     self._send(403, {"error": str(exc)})
+                except CurationPreviewStale as exc:
+                    self._send(
+                        409, {"error": str(exc), "code": "curation_preview_stale"}
+                    )
                 except (WorkspaceBusy, PickerBusy) as exc:
                     self._send(409, {"error": str(exc)})
                 except (

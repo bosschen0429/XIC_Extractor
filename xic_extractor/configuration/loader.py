@@ -11,6 +11,7 @@ from xic_extractor.configuration.settings import (
     resolve_settings,
 )
 from xic_extractor.configuration.target_list_files import (
+    TargetList,
     create_target_list,
     load_target_list,
 )
@@ -68,34 +69,47 @@ def prepare_targeted_config(
             "更換 RAW 批次不能沿用原注射順序；請以 --injection-order-source "
             "明確提供本批次的順序資料，或清空本批次設定中的 injection_order_source。"
         )
-    values = {**raw, **overrides}
+    values = resolve_settings(raw, overrides, settings_path=config_dir / STATE_NAME)
     target_list = (
         load_target_list(target_list_path)
         if target_list_path is not None
         else create_target_list(state["targets"], delta_mass=state.get("delta_mass"))
     )
-    order_source = values.get("injection_order_source", "").strip()
-    output_dir = (
-        Path(output_dir) if output_dir is not None else default_output_dir(config_dir)
-    ).resolve()
+    prepared = prepare_targeted_inputs(
+        config_dir, values, target_list, output_dir=output_dir
+    )
+    try:
+        prepared.config.output_dir.mkdir(parents=True, exist_ok=True)
+        return prepared
+    except BaseException:
+        prepared.cleanup()
+        raise
+
+
+def prepare_targeted_inputs(
+    config_dir: Path,
+    settings: dict[str, str],
+    target_list: TargetList,
+    *,
+    output_dir: Path | None = None,
+) -> PreparedTargetedConfig:
+    """Admit a resolved draft and freeze its sequence without creating outputs."""
+    config = build_extraction_config(
+        settings,
+        Path(config_dir).resolve() / STATE_NAME,
+        (
+            output_dir if output_dir is not None else default_output_dir(config_dir)
+        ).resolve(),
+    )
     workspace = None
     try:
-        if order_source:
-            source = Path(order_source).expanduser()
+        if (source := config.injection_order_source) is not None:
             if not source.is_file():
                 raise ConfigError(f"{source}: 本批次注射順序資料不存在；未啟動分析。")
             workspace = TemporaryDirectory(prefix="xic-targeted-inputs-")
             frozen_source = Path(workspace.name) / f"injection_order{source.suffix}"
             frozen_source.write_bytes(source.read_bytes())
-            values["injection_order_source"] = str(frozen_source)
-        settings_path = config_dir / STATE_NAME
-        values = resolve_settings(values, settings_path=settings_path)
-        output_dir.mkdir(parents=True, exist_ok=True)
-        config = build_extraction_config(
-            values,
-            settings_path,
-            output_dir,
-        )
+            config = replace(config, injection_order_source=frozen_source)
         config = replace(
             config,
             target_config_hash=compute_target_config_hash(

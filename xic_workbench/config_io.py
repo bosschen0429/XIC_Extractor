@@ -7,19 +7,21 @@ import json
 import threading
 from collections.abc import Callable
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from xic_extractor.configuration.atomic_write import atomic_write_text
 from xic_extractor.configuration.paths import runtime_root
 from xic_extractor.configuration.settings import resolve_settings
 from xic_extractor.configuration.workspace_state import (
     read_workspace,
-    save_workspace,
     workspace_settings,
+)
+from xic_extractor.configuration.workspace_state import (
+    save_workspace as _save_workspace,
 )
 
 if TYPE_CHECKING:
-    from xic_extractor.configuration.loader import PreparedTargetedConfig
+    from xic_extractor.configuration.target_list_files import TargetList
 
 ROOT = runtime_root()
 CONFIG_DIR = ROOT / "config"
@@ -40,6 +42,9 @@ def _runtime_dir(config_dir: Path | None) -> Path:
     return Path(config_dir) if config_dir is not None else CONFIG_DIR
 
 
+save_workspace = _serialized(_save_workspace)
+
+
 @_serialized
 def read_settings(*, config_dir: Path | None = None) -> dict[str, str]:
     return workspace_settings(read_workspace(_runtime_dir(config_dir)))
@@ -53,17 +58,25 @@ def write_work(
     config_dir: Path | None = None,
     delta_mass: dict | None = None,
 ) -> dict[str, str]:
-    values = resolve_settings(read_settings(config_dir=config_dir), settings)
+    values, target_list = admit_targeted_draft(
+        settings, targets, config_dir=config_dir, delta_mass=delta_mass
+    )
+    save_workspace(_runtime_dir(config_dir), settings=values, target_list=target_list)
+    return values
+
+
+def admit_targeted_draft(
+    settings: dict[str, str],
+    targets: list[dict[str, str]],
+    *,
+    config_dir: Path | None = None,
+    delta_mass: dict | None = None,
+) -> tuple[dict[str, str], TargetList]:
+    """Resolve editable inputs without requiring their paths to exist."""
     from xic_extractor.configuration.target_list_files import create_target_list
 
-    target_list = create_target_list(targets, delta_mass=delta_mass)
-    save_workspace(
-        _runtime_dir(config_dir),
-        settings=values,
-        targets=[dict(row) for row in target_list.target_rows],
-        delta_mass=dict(target_list.delta_mass) if target_list.delta_mass else None,
-    )
-    return values
+    values = resolve_settings(read_settings(config_dir=config_dir), settings)
+    return values, create_target_list(targets, delta_mass=delta_mass)
 
 
 @_serialized
@@ -114,11 +127,3 @@ def read_targets(*, config_dir: Path | None = None) -> list[dict[str, str]]:
 @_serialized
 def read_delta_mass(*, config_dir: Path | None = None) -> dict | None:
     return read_workspace(_runtime_dir(config_dir)).get("delta_mass")
-
-
-@_serialized
-def prepare_targeted_config(config_dir: Path, **options: Any) -> PreparedTargetedConfig:
-    """A Targeted run freezes its inputs from the same state files."""
-    from xic_extractor.configuration import loader
-
-    return loader.prepare_targeted_config(config_dir, **options)

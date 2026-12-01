@@ -46,7 +46,8 @@ export function createCurationSession(
       message,
       exporting,
       settled: !requestPending && timer === null,
-      canExport: !disposed && !exporting && approved?.revision === revision,
+      canExport: !disposed && !exporting && approved?.revision === revision
+        && Boolean(approved.previewId),
     });
   }
   let current = snapshot();
@@ -183,7 +184,11 @@ export function createCurationSession(
       schedule(0);
       publish();
     } else {
-      approved = draft;
+      approved = {
+        revision: draft.revision,
+        remembered: draft.remembered,
+        previewId: response.preview_id,
+      };
       preview = owned(response);
       message = "";
       publish();
@@ -249,7 +254,13 @@ export function createCurationSession(
         adoptPreferences(preferences);
         if (disposed || submitted.revision !== revision)
           throw new Error("設定已變更，請等新預覽完成。");
-        return await startJob("curation", submitted.values);
+        return await startJob("curation", { preview_id: submitted.previewId });
+      } catch (error) {
+        if (error.code === "curation_preview_stale" && !disposed && submitted.revision === revision) {
+          replaceSources(sources);
+          schedule(0);
+        }
+        throw error;
       } finally {
         exporting = false;
         publish();

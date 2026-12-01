@@ -27,6 +27,7 @@ def config_dir(tmp_path):
     config = tmp_path / "config"
     config.mkdir()
     (tmp_path / "raw").mkdir()
+    (tmp_path / "dll").mkdir()
     write_untargeted_config({"output_dir": str(tmp_path / "output")}, config_dir=config)
     write_work(
         {
@@ -150,11 +151,17 @@ def fake_runs(monkeypatch, tmp_path):
             *,
             progress,
             should_cancel,
-            output_dir=None,
-            sample_annotations=None,
+            raw_paths=None,
         ):
-            control.output_dirs.append(output_dir)
-            control.sample_annotations.append(sample_annotations)
+            if raw_paths is not None:
+                from xic_extractor.sample_metadata import load_sample_metadata
+
+                control.output_dirs.append(_inputs.config.output_dir)
+                source = _inputs.config.injection_order_source
+                control.sample_annotations.append(
+                    load_sample_metadata(source) if source else ()
+                )
+                _inputs.cleanup()
             control.requests.append(_inputs)
             self.progress = progress
             self.should_cancel = should_cancel
