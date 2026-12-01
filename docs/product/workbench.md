@@ -27,6 +27,9 @@ arguments, and the code and its tests own layout, views and interactions.
 - **Starting or cancelling a job does not withdraw a published result.**
   Its downloads remain available in the command reply just as in the next
   status update.
+- **Analysis completion does not open a different result or save a draft.**
+  Tabs share progress and published result cards. Open a new result explicitly
+  to switch the shared Inspector source.
 - **Review curves are not measurements.** Saved curves reproduce the run's
   processed signal; RAW reads for samples without a saved curve are new
   diagnostic views matched by file name, not checked against the analysed

@@ -4,7 +4,7 @@ import {
   showCurationResult,
 } from "./analysis_curation.js";
 import { analysis } from "./analysis_state.js";
-import { $, api, button, el, ui } from "./analysis_ui.js";
+import { $, api, button, el, pathTail, ui } from "./analysis_ui.js";
 import { openReview } from "./workspace.js";
 
 export const resultIds = {
@@ -73,6 +73,11 @@ function resultBase(kind, result) {
   titleBlock.append(title);
   const folder =
     result.output_dir || result.excel_path?.replace(/[\\/][^\\/]+$/, "");
+  if (folder && kind !== "curation") {
+    const location = el("small", pathTail(folder, 1), "subtle mono");
+    location.title = folder;
+    titleBlock.append(location);
+  }
   head.append(titleBlock);
   container.replaceChildren(head);
   const primaryPath =
