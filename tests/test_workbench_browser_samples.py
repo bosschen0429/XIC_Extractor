@@ -818,6 +818,63 @@ def test_sample_edits_save_in_order_and_persist_the_latest_role(
         page.unroute("**/api/samples/save")
 
 
+def test_two_stale_pages_save_fields_without_overwriting_other_edits(
+    workbench, config_dir, tmp_path, monkeypatch
+):
+    page = workbench
+    install_fake_raw_headers(monkeypatch)
+    batch = tmp_path / "raw"
+    _placeholder_batch(batch, ("Tumor_A", "Normal_A"))
+    _relist_samples(page)
+    expect(page.locator("#t-role-summary")).to_have_text(
+        "Sample 2", timeout=BACKGROUND_JOB_TIMEOUT_MS
+    )
+    _wait_for_analysis_status(page, "已完成")
+    source = sample_annotations_path(config_dir, batch)
+    assert not source.exists()
+
+    other = page.context.new_page()
+    try:
+        other.goto(page.url)
+        expect(other.locator("#t-role-summary")).to_have_text("Sample 2")
+        page.locator("#t-samples-edit").click()
+        other.locator("#t-samples-edit").click()
+        _sample_row(page, "Tumor_A").click()
+        with page.expect_response("**/api/samples/save") as first:
+            _sample_action(page, "QC").click()
+        assert first.value.ok
+        sent = first.value.request.post_data_json
+        assert (sent["stems"], sent["changes"]) == (["Tumor_A"], {"sample_role": "qc"})
+        assert "samples" not in sent
+
+        expect(_sample_row(other, "Tumor_A").locator("td").nth(2)).to_have_text(
+            "Sample"
+        )
+        _sample_row(other, "Tumor_A").click()
+        other.locator("#sample-group").fill("Tumor")
+        with other.expect_response("**/api/samples/save") as second:
+            other.locator("#sample-apply-group").click()
+        assert second.value.ok
+        expect(_sample_row(other, "Tumor_A").locator("td").nth(2)).to_have_text("QC")
+
+        expect(_sample_row(page, "Tumor_A").locator("td").last).to_have_text("")
+        _sample_row(page, "Normal_A").click()
+        with page.expect_response("**/api/samples/save") as third:
+            _sample_action(page, "排除").click()
+        assert third.value.ok
+        expect(_sample_row(page, "Tumor_A").locator("td").last).to_have_text("Tumor")
+        assert {
+            row.raw_stem: (row.sample_role, row.group, row.excluded)
+            for row in load_sample_metadata(source)
+        } == {"Tumor_A": ("qc", "Tumor", False), "Normal_A": ("sample", "", True)}
+
+        other.reload()
+        expect(other.locator("#t-role-summary")).to_have_text("QC 1 · 排除 1")
+        expect(other.locator("#t-group-summary .group-chip")).to_have_text("Tumor 1")
+    finally:
+        other.close()
+
+
 def test_both_flows_share_roles_and_exclusions(
     workbench, fake_runs, config_dir, tmp_path, monkeypatch
 ):

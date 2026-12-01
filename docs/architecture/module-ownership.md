@@ -117,11 +117,12 @@ intentions and read immutable snapshots; rendering does not advance lifecycle.
 presentation. [Sample metadata](../../xic_workbench/assets/analysis_sample_metadata.js)
 owns sample rows, read recency, cross-flow sharing and ordered folder-scoped
 edits. Consumers read immutable page snapshots and submit
-edits by RAW stem; they do not coordinate revisions or mutate retained job
-results. Within one Workbench page, metadata writes and Analysis jobs exclude
-one another so sequence-import jobs cannot overlap those writes. Ending Analysis
-observation does not cancel the server job; execution and publication authority
-remain with their Python owners.
+only the changed fields by RAW stem, which the server applies to the folder's
+latest confirmed annotations. Consumers do not coordinate revisions or mutate
+retained job results. Within one Workbench page, metadata writes and Analysis
+jobs exclude one another so sequence-import jobs cannot overlap those writes.
+Ending Analysis observation does not cancel the server job; execution and
+publication authority remain with their Python owners.
 
 The [Curation Session](../../xic_workbench/assets/analysis_curation_session.js) owns
 the source and step draft, debounced single-flight reads, and preview-backed

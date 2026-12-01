@@ -489,14 +489,24 @@ class AnalysisWorkspace:
         return save_method(values["draft"], Path(values["path"]))
 
     def _samples_save(self, values: dict[str, Any]) -> dict[str, Any]:
-        from xic_workbench.samples import save_batch_samples
+        from xic_workbench.samples import edit_batch_samples
 
-        saved = save_batch_samples(
-            self.config_dir, Path(values["raw_dir"]), values["samples"]
+        if "samples" in values:
+            raise ValueError("樣本修改須指定欄位；請重新載入 Workbench 再試一次。")
+        raw_dir = values.get("raw_dir")
+        if not isinstance(raw_dir, str) or not raw_dir.strip():
+            raise ValueError("請選擇 RAW 資料夾。")
+        saved = edit_batch_samples(
+            self.config_dir,
+            Path(raw_dir),
+            values.get("stems"),
+            values.get("changes"),
+            dll_dir=Path(values["dll_dir"]) if values.get("dll_dir") else None,
+            sequence_source=Path(values["sequence_source"])
+            if values.get("sequence_source")
+            else None,
         )
-        self.jobs.remember_samples(
-            values["raw_dir"], values["samples"], saved["overview"]
-        )
+        self.jobs.remember_samples(raw_dir, saved["samples"], saved["overview"])
         return saved
 
     def _samples_export(self, values: dict[str, Any]) -> dict[str, Any]:

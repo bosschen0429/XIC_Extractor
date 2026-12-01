@@ -177,15 +177,34 @@ export function createSampleMetadata({ request, inputs, jobBusy = () => false })
       publish(changed);
       return writeFolder(
         rawDir,
-        () => request("/api/samples/save", { raw_dir: rawDir, samples: rows }),
+        () =>
+          request("/api/samples/save", {
+            ...read.paths,
+            stems: [...selected],
+            changes: patch,
+          }),
         (saved) => {
           if (!current(read)) return;
-          sets[page] = Object.freeze({
+          const byStem = new Map(
+            saved.samples.map((row) => [row.raw_stem.toLowerCase(), row]),
+          );
+          sets[page] = owned({
             ...sets[page],
-            overview: owned(saved.overview),
+            rows: sets[page].rows.map((row) => ({
+              ...(byStem.get(row.raw_stem.toLowerCase()) || row),
+              raw_stem: row.raw_stem,
+              sample_name: row.sample_name,
+              injection_order: row.injection_order,
+            })),
+            overview: saved.overview,
             source: "confirmed",
+            summary: {
+              ...sets[page].summary,
+              annotation_source: "confirmed",
+              confirmed: true,
+            },
           });
-          publish(mirror(read, true));
+          publish(mirror(read, true), true);
         },
       );
     },
