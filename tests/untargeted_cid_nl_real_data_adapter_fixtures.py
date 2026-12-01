@@ -22,4 +22,4 @@ def build_sample_adapter_fixture(tmp_path: Path, *, sample_stem: str = "S1"):
 
 def _without_ms1_peak(candidate: DiscoveryPeak) -> DiscoveryPeak:
     """A peak held at peak level: its MS2 events remain, its MS1 peak is not used."""
-    return replace(candidate, status="doubly_charged")
+    return replace(candidate, status="multiply_charged")
