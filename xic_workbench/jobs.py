@@ -6,8 +6,10 @@ import copy
 import threading
 import time
 import uuid
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -90,7 +92,13 @@ class AnalysisJobs:
                     ]
             return {"job": job, "results": copy.deepcopy(self._results)}
 
-    def start(self, kind: str, values: dict[str, Any]) -> dict[str, Any]:
+    def start(
+        self,
+        kind: str,
+        values: dict[str, Any],
+        *,
+        curation: Callable[[], dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
         if kind not in {"targeted", "untargeted", "samples", "curation"}:
             raise ValueError("不支援此工作類型。")
         with self._lock:
@@ -103,6 +111,12 @@ class AnalysisJobs:
                 runner = self._prepare_targeted(values, cancel)
             elif kind == "untargeted":
                 runner = self._prepare_untargeted(values, cancel)
+            if kind == "curation":
+                if curation is None:
+                    raise ValueError("請先預覽矩陣整理結果。")
+                run = curation
+            else:
+                run = partial(self._run, kind, values)
             self._cancel = cancel
             self._runner = runner
             self._current = {
@@ -119,7 +133,7 @@ class AnalysisJobs:
             }
             if kind == "samples":
                 self._current["page"] = values.get("page") or "untargeted"
-            self._executor.submit(self._execute, kind, values)
+            self._executor.submit(self._execute, kind, run)
             return self.state()
 
     def remember_samples(
@@ -149,9 +163,9 @@ class AnalysisJobs:
             assert self._current is not None
             self._current.update(completed=completed, total=total, message=message)
 
-    def _execute(self, kind: str, values: dict[str, Any]) -> None:
+    def _execute(self, kind: str, run: Callable[[], dict[str, Any]]) -> None:
         try:
-            result = self._run(kind, values)
+            result = run()
             with self._lock:
                 assert self._current is not None
                 self._current.update(
@@ -299,30 +313,26 @@ class AnalysisJobs:
                 "dll_dir": str(inputs.get("dll_dir") or ""),
             }
             return result
-        if kind == "samples":
-            from xic_workbench.samples import read_batch_samples
+        from xic_workbench.samples import read_batch_samples
 
-            result = read_batch_samples(
-                self.config_dir,
-                Path(values["raw_dir"]),
-                dll_dir=Path(values["dll_dir"]) if values.get("dll_dir") else None,
-                sequence_source=Path(values["sequence_source"])
-                if values.get("sequence_source")
-                else None,
-                import_sequence=bool(values.get("import_sequence")),
-                read_headers=bool(values.get("dll_dir")),
-                progress=self._progress,
-                should_cancel=self._cancel.is_set,
-            )
-            result["input_paths"] = {
-                key: str(values.get(key) or "")
-                for key in ("raw_dir", "dll_dir", "sequence_source")
-            }
-            result["page"] = values.get("page") or "untargeted"
-            return result
-        from xic_workbench.matrix_curation import run_curation
-
-        return run_curation(self.config_dir, values)
+        result = read_batch_samples(
+            self.config_dir,
+            Path(values["raw_dir"]),
+            dll_dir=Path(values["dll_dir"]) if values.get("dll_dir") else None,
+            sequence_source=Path(values["sequence_source"])
+            if values.get("sequence_source")
+            else None,
+            import_sequence=bool(values.get("import_sequence")),
+            read_headers=bool(values.get("dll_dir")),
+            progress=self._progress,
+            should_cancel=self._cancel.is_set,
+        )
+        result["input_paths"] = {
+            key: str(values.get(key) or "")
+            for key in ("raw_dir", "dll_dir", "sequence_source")
+        }
+        result["page"] = values.get("page") or "untargeted"
+        return result
 
     def close(self) -> None:
         self._cancel.set()

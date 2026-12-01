@@ -183,6 +183,7 @@ async function api(path, values, signal, requestHeaders = {}) {
   if (!response.ok)
     throw Object.assign(new Error(data.error || `要求失敗（${response.status}）`), {
       detail: data.detail || "",
+      code: data.code,
     });
   return data;
 }

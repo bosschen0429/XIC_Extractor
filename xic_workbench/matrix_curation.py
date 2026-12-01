@@ -5,7 +5,9 @@ from __future__ import annotations
 import json
 from collections import OrderedDict
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
+from threading import Lock
 from typing import Any, TypeVar
 
 from xic_extractor.matrix_curation.export import (
@@ -25,6 +27,8 @@ from xic_extractor.matrix_curation.source import (
     locate_curation_source,
 )
 from xic_extractor.sample_metadata import SampleMetadata
+from xic_extractor.tabular_io import file_sha256
+from xic_workbench.errors import CurationPreviewStale
 from xic_workbench.samples import from_payload, sample_annotations_path
 
 MISSING_SAMPLES = "找不到本次分析的樣本資訊；請在「改用其他來源」補入樣本資料。"
@@ -84,6 +88,7 @@ def _nucleoside_list(values: dict[str, Any]) -> Path | None:
 
 _T = TypeVar("_T")
 _REMEMBERED: OrderedDict[tuple[object, ...], Any] = OrderedDict()
+_REMEMBERED_LOCK = Lock()
 
 
 def _remembered(
@@ -118,13 +123,15 @@ def _remembered(
         json.dumps(values, sort_keys=True, default=str),
         stamps,
     )
-    if key in _REMEMBERED:
-        _REMEMBERED.move_to_end(key)
-        return _REMEMBERED[key]
+    with _REMEMBERED_LOCK:
+        if key in _REMEMBERED:
+            _REMEMBERED.move_to_end(key)
+            return _REMEMBERED[key]
     result = compute(source)
-    _REMEMBERED[key] = result
-    while len(_REMEMBERED) > 8:
-        _REMEMBERED.popitem(last=False)
+    with _REMEMBERED_LOCK:
+        _REMEMBERED[key] = result
+        while len(_REMEMBERED) > 8:
+            _REMEMBERED.popitem(last=False)
     return result
 
 
@@ -167,19 +174,41 @@ def _describe(
             missing_samples=MISSING_SAMPLES,
             nucleoside_list=_nucleoside_list(values),
         ),
-        "output_dir": str(default_output_dir(source)),
+        "output_dir": str(default_output_dir(source.source_dir)),
     }
 
 
-def run_curation(config_dir: Path, values: dict[str, Any]) -> dict[str, Any]:
-    source = locate_curation_source(Path(str(values.get("source_dir") or "")))
-    output_text = str(values.get("output_dir") or "").strip()
-    output_dir = Path(output_text) if output_text else default_output_dir(source)
-    evaluation = _evaluate(config_dir, source, values)
+def prepare_curation_export(
+    evaluation: CurationEvaluation, output: object
+) -> Callable[[], dict[str, Any]]:
+    """Bind the writer to approved tables and their published source.
+
+    Evict a rejected evaluation so the next preview is fresh even if an edit
+    preserved the file size and mtime used by the preview cache.
+    """
+    try:
+        current = all(
+            file_sha256(path) == digest for path, digest in evaluation.source_digests
+        )
+    except OSError:
+        current = False
+    if not current:
+        with _REMEMBERED_LOCK:
+            for key, cached in tuple(_REMEMBERED.items()):
+                if cached is evaluation:
+                    del _REMEMBERED[key]
+        raise CurationPreviewStale()
+    source_dir = Path(evaluation.summary["inputs"]["source_dir"])
+    output_text = str(output or "").strip()
+    output_dir = Path(output_text) if output_text else default_output_dir(source_dir)
+    return partial(_write_curation, evaluation, output_dir)
+
+
+def _write_curation(evaluation: CurationEvaluation, output_dir: Path) -> dict[str, Any]:
     summary = evaluation.write_to(output_dir)
     return {
         "output_dir": str(output_dir),
-        "source_dir": str(source.source_dir),
+        "source_dir": evaluation.summary["inputs"]["source_dir"],
         "summary_path": str(summary),
         "matrix_tsv": str(output_dir / CURATED_MATRIX_NAME),
         "feature_count": evaluation.summary["feature_count"],

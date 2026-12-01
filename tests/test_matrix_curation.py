@@ -522,7 +522,7 @@ def test_saved_run_samples_are_reused_without_raw_or_current_batch_settings(tmp_
     assert detected["study_sample_count"] == 3
 
 
-def test_workbench_job_matches_cli_and_writes_inside_the_source(tmp_path):
+def test_workbench_job_exports_the_previewed_rows_even_after_sample_edits(tmp_path):
     import time
 
     from tests.workbench_lifecycle_fixtures import _launch, _request
@@ -533,15 +533,23 @@ def test_workbench_job_matches_cli_and_writes_inside_the_source(tmp_path):
     source = alignment_output(tmp_path / "alignment", raw_dir=raw_dir)
     save_batch_samples(config, raw_dir, sample_payload())
     with _launch(config) as (_process, url):
+        values = {
+            "source_dir": str(source),
+            "steps": {"finite_fraction": {"min_finite_fraction": 0.6}},
+        }
+        status, preview = _request(url, "/api/matrix-curation/preview", values)
+        assert status == 200 and preview["kept"] == 2, preview
+        changed = sample_payload()
+        for row in changed:
+            if row["raw_stem"] in {"S1", "S2"}:
+                row["sample_role"] = "qc"
+        save_batch_samples(config, raw_dir, changed)
         status, state = _request(
             url,
             "/api/analysis/start",
             {
                 "kind": "curation",
-                "values": {
-                    "source_dir": str(source),
-                    "steps": {"finite_fraction": {"min_finite_fraction": 0.6}},
-                },
+                "values": {"preview_id": preview["preview_id"]},
             },
         )
         assert status == 202, state
@@ -559,6 +567,8 @@ def test_workbench_job_matches_cli_and_writes_inside_the_source(tmp_path):
         4,
         2,
     )
+    _, rows, _ = read_tsv_with_header_snapshot(output / "analysis_matrix.tsv")
+    assert [row["Mz"] for row in rows] == ["101.0000", "103.0000"]
     samples = tmp_path / "samples.tsv"
     write_tsv(samples, sample_rows(), SAMPLE_METADATA_COLUMNS)
     cli_output = tmp_path / "cli"
@@ -603,6 +613,140 @@ def test_preview_matches_export_without_writing_or_changing_inputs(tmp_path, pro
     assert [row["Mz"] for row in rows] == (
         ["101.0000", "103.0000", "104.0000"] if protected else ["101.0000", "103.0000"]
     )
+
+
+def test_workbench_refuses_missing_and_superseded_curation_preview(
+    tmp_path, monkeypatch
+):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    from tests.workbench_http import workbench_client
+    from xic_workbench import matrix_curation
+    from xic_workbench.application import create_workspace
+    from xic_workbench.errors import CurationPreviewStale
+
+    source, samples = _inputs(tmp_path)
+    values = {
+        "source_dir": str(source),
+        "sample_metadata_path": str(samples),
+        "steps": {"finite_fraction": {"min_finite_fraction": 0.5}},
+    }
+    output = tmp_path / "export"
+    started, release = Event(), Event()
+    evaluate = matrix_curation.prepare_matrix_curation
+
+    def wait_for_new_preview(**kwargs):
+        if kwargs["steps"]["finite_fraction"]["min_finite_fraction"] == 0.25:
+            started.set()
+            assert release.wait(5)
+        return evaluate(**kwargs)
+
+    monkeypatch.setattr(
+        matrix_curation, "prepare_matrix_curation", wait_for_new_preview
+    )
+    workspace = create_workspace(config_dir=tmp_path / "config")
+    with workbench_client(workspace) as request, ThreadPoolExecutor() as pool:
+
+        def export(**options):
+            status, error, _ = request(
+                "/api/analysis/start",
+                {"kind": "curation", "values": {"output_dir": str(output), **options}},
+            )
+            assert status == 409 and error["code"] == "curation_preview_stale"
+            assert request("/api/analysis")[1]["job"] is None
+            assert not output.exists()
+
+        export(**values)
+        status, first, _ = request("/api/matrix-curation/preview", values)
+        assert status == 200, first
+        slow = pool.submit(
+            workspace.preview_curation,
+            {**values, "steps": {"finite_fraction": {"min_finite_fraction": 0.25}}},
+        )
+        try:
+            assert started.wait(5)
+            export(preview_id=first["preview_id"])
+            status, latest, _ = request("/api/matrix-curation/preview", values)
+            assert status == 200 and latest["preview_id"] != first["preview_id"]
+        finally:
+            release.set()
+        with pytest.raises(CurationPreviewStale):
+            slow.result(timeout=5)
+        export(preview_id=first["preview_id"])
+        status, accepted, _ = request(
+            "/api/analysis/start",
+            {
+                "kind": "curation",
+                "values": {
+                    "preview_id": latest["preview_id"],
+                    "output_dir": str(output),
+                },
+            },
+        )
+        assert status == 202, accepted
+
+
+@pytest.mark.parametrize(
+    "filename, before, after",
+    [
+        ("alignment_matrix.tsv", b"101.0000", b"100.0000"),
+        ("alignment_run_metadata.json", b"F000001", b"F100001"),
+    ],
+)
+def test_workbench_requires_unchanged_published_source_to_export_preview(
+    tmp_path, filename, before, after
+):
+    import os
+
+    from tests.workbench_http import workbench_client
+    from xic_workbench.application import create_workspace
+
+    source, samples = _inputs(tmp_path)
+    values = {
+        "source_dir": str(source),
+        "sample_metadata_path": str(samples),
+        "steps": {"finite_fraction": {"min_finite_fraction": 0.5}},
+    }
+    output = tmp_path / "export"
+    with workbench_client(create_workspace(config_dir=tmp_path / "config")) as request:
+        status, preview, _ = request("/api/matrix-curation/preview", values)
+        assert status == 200, preview
+        path = source / filename
+        stat = path.stat()
+        content = path.read_bytes()
+        assert before in content
+        path.write_bytes(content.replace(before, after, 1))
+        os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+        status, error, _ = request(
+            "/api/analysis/start",
+            {
+                "kind": "curation",
+                "values": {
+                    "preview_id": preview["preview_id"],
+                    "output_dir": str(output),
+                },
+            },
+        )
+        assert status == 409 and error["code"] == "curation_preview_stale"
+        assert request("/api/analysis")[1]["job"] is None
+        assert not output.exists()
+        status, retried, _ = request("/api/matrix-curation/preview", values)
+        if filename == "alignment_matrix.tsv":
+            assert status == 400 and "SHA-256" in retried["error"]
+        else:
+            assert status == 200, retried
+            status, accepted, _ = request(
+                "/api/analysis/start",
+                {
+                    "kind": "curation",
+                    "values": {
+                        "preview_id": retried["preview_id"],
+                        "output_dir": str(output),
+                    },
+                },
+            )
+            assert status == 202, accepted
 
 
 def test_published_curation_reads_the_export_and_says_why_each_row_left(tmp_path):

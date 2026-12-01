@@ -42,7 +42,9 @@ const detection = source => ({source_dir: source, steps: [{
   key: 'finite_fraction', label: '有效值比例',
   parameters: [{key: 'min_finite_fraction', label: '最低比例'}],
 }]});
-const preview = kept => ({feature_count: 4, kept, removed: 4 - kept, steps: []});
+const preview = kept => ({
+  preview_id: `preview-${kept}`, feature_count: 4, kept, removed: 4 - kept, steps: [],
+});
 const step = value => ({enabled: true, parameters: {min_finite_fraction: value}});
 function setup(overrides = {}) {
   const clock = fakeClock(), requests = [], started = [], adopted = [];
@@ -98,10 +100,44 @@ const expected = {
 assert.deepEqual(fixture.requests.find(r => r.path.endsWith('/preview')).values,
   expected);
 assert.deepEqual(await fixture.session.export(), {job_id: 'curated'});
-assert.deepEqual(fixture.started, [{kind: 'curation', values: expected}]);
+assert.deepEqual(fixture.started, [
+  {kind: 'curation', values: {preview_id: 'preview-2'}},
+]);
 assert.deepEqual(fixture.adopted, [{theme: 'dark', matrix_curation: {steps: {
   finite_fraction: {enabled: true, parameters: {min_finite_fraction: 0.6}},
 }}}]);
+"""
+    )
+
+
+def test_stale_export_refreshes_preview_without_exporting_the_new_one():
+    _run_curation_case(
+        """
+let shown = 1;
+const attempted = [];
+const fixture = setup({
+  request: async (path, values) => {
+    if (path.endsWith('/source')) return detection(values.source_dir);
+    if (path.endsWith('/preview')) return preview(++shown);
+    return {};
+  },
+  startJob: async (kind, values) => {
+    attempted.push({kind, values});
+    if (attempted.length === 1)
+      throw Object.assign(new Error('stale'), {code: 'curation_preview_stale'});
+    return {job_id: 'curated'};
+  },
+});
+await ready(fixture);
+await assert.rejects(fixture.session.export(), /stale/);
+assert.equal(fixture.session.snapshot.canExport, false);
+await fixture.clock.run(2);
+assert.equal(fixture.session.snapshot.canExport, true);
+assert.deepEqual(attempted, [
+  {kind: 'curation', values: {preview_id: 'preview-2'}},
+]);
+await fixture.session.export();
+assert.deepEqual(attempted[1], {kind: 'curation', values: {preview_id: 'preview-3'}});
 """
     )
 

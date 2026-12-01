@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import json
 import math
 from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -144,9 +145,9 @@ def read_run_istd(source: CurationSource) -> tuple[MzRtWindow, ...] | None:
         return None
 
 
-def default_output_dir(source: CurationSource) -> Path:
+def default_output_dir(source_dir: Path) -> Path:
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    return source.source_dir / f"{FOLDER_PREFIX}{stamp}"
+    return source_dir / f"{FOLDER_PREFIX}{stamp}"
 
 
 def read_sample_metadata_file(path: Path) -> tuple[SampleMetadata, ...]:
@@ -278,6 +279,7 @@ class CurationEvaluation:
     tables: Mapping[str, StepTable]
     summary: dict[str, Any]
     preview: dict[str, Any]
+    source_digests: tuple[tuple[Path, str], ...] = field(kw_only=True)
 
     def write_to(self, output_dir: Path) -> Path:
         """Publish these exact tables into a new directory, summary last."""
@@ -315,8 +317,9 @@ def prepare_matrix_curation(
     header, rows, matrix_digest = read_tsv_with_header_snapshot(
         source.matrix_path, required_columns=("Mz", "RT"), encoding="utf-8-sig"
     )
+    identity_bytes = source.identity_path.read_bytes()
     identities = read_matrix_identities(
-        json.loads(source.identity_path.read_text(encoding="utf-8")),
+        json.loads(identity_bytes.decode("utf-8")),
         matrix_row_count=len(rows),
         matrix_digest=matrix_digest,
     )
@@ -577,4 +580,11 @@ def prepare_matrix_curation(
             "istd_count": len(windows),
             "steps": preview_steps,
         },
+        source_digests=(
+            (source.matrix_path.absolute(), matrix_digest),
+            (
+                source.identity_path.absolute(),
+                hashlib.sha256(identity_bytes).hexdigest().upper(),
+            ),
+        ),
     )
