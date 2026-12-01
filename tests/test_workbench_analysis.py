@@ -694,6 +694,48 @@ def test_completed_analysis_keeps_its_own_review_locations(tmp_path, monkeypatch
         jobs.close()
 
 
+def test_sample_save_accepts_field_edits_but_rejects_stale_roster_replacement(tmp_path):
+    from xic_workbench.samples import sample_annotations_path
+
+    config, raw = tmp_path / "config", tmp_path / "raw"
+    raw.mkdir()
+    (raw / "S1.raw").touch()
+    (raw / "S2.raw").touch()
+    sequence = tmp_path / "sequence.csv"
+    sequence.write_text(
+        "File Name,Sample Type,Group\nS2,Blank,Control\n", encoding="utf-8"
+    )
+    source = sample_annotations_path(config, raw)
+    workspace = create_workspace(config_dir=config)
+    with workbench_client(workspace) as request:
+        paths = {"raw_dir": str(raw), "sequence_source": str(sequence)}
+        status, first, _ = request("/api/samples/preview", paths)
+        assert status == 200 and not first["summary"]["confirmed"]
+        assert not source.exists()
+
+        status, saved, _ = request(
+            "/api/samples/save",
+            {**paths, "stems": ["S1"], "changes": {"group": "Study"}},
+        )
+        assert status == 200, saved
+        assert source.is_file()
+        before = source.read_bytes()
+        for stale in (
+            {"samples": first["samples"]},
+            {"stems": ["S1"], "changes": {"injection_order": 12}},
+        ):
+            status, _, _ = request("/api/samples/save", paths | stale)
+            assert status == 400
+            assert source.read_bytes() == before
+
+        status, confirmed, _ = request("/api/samples/preview", paths)
+        assert status == 200 and confirmed["summary"]["confirmed"]
+        assert {
+            row["raw_stem"]: (row["sample_role"], row["group"])
+            for row in confirmed["samples"]
+        } == {"S1": ("sample", "Study"), "S2": ("blank", "Control")}
+
+
 def test_untargeted_run_reads_confirmed_metadata_over_stale_page_rows(
     tmp_path, monkeypatch
 ):

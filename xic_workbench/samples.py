@@ -9,6 +9,7 @@ import re
 from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, replace
+from io import StringIO
 from pathlib import Path
 from typing import Any
 
@@ -97,13 +98,17 @@ def read_batch_samples(
     if importing and import_sequence:
         if should_cancel is not None and should_cancel():
             raise InterruptedError("樣本資訊匯入已停止；原有分組與排除不變。")
-        _write_confirmed(saved, from_payload(result["samples"]) or ())
+        result["overview"] = save_batch_samples(config_dir, raw_dir, result["samples"])[
+            "overview"
+        ]
         confirmed = True
+    else:
+        result["overview"] = sample_overview(from_payload(result["samples"]) or ())
     result["summary"]["annotation_source"] = (
         "sequence" if importing else "confirmed" if confirmed else "raw"
     )
     result["summary"]["confirmed"] = confirmed
-    return _with_overview(result)
+    return result
 
 
 def save_batch_samples(
@@ -115,10 +120,85 @@ def save_batch_samples(
     return {"path": str(path), "overview": sample_overview(metadata)}
 
 
-def _write_confirmed(path: Path, metadata: Sequence[SampleMetadata]) -> None:
+def edit_batch_samples(
+    config_dir: Path,
+    raw_dir: Path,
+    stems: object,
+    changes: object,
+    *,
+    dll_dir: Path | None,
+    sequence_source: Path | None,
+) -> dict[str, Any]:
+    """Confirm only the requested annotation changes against the current folder."""
+    if (
+        not isinstance(stems, list)
+        or not stems
+        or any(not isinstance(stem, str) or not stem.strip() for stem in stems)
+    ):
+        raise ValueError("請提供要修改的 RAW 樣本檔名。")
+    if (
+        not isinstance(changes, dict)
+        or not changes
+        or set(changes)
+        - {
+            "sample_role",
+            "group",
+            "excluded",
+        }
+    ):
+        raise ValueError("只能修改樣本角色、組別或排除狀態。")
+    if "sample_role" in changes and changes["sample_role"] not in SAMPLE_ROLES:
+        raise ValueError("樣本角色無效。")
+    if "group" in changes and not isinstance(changes["group"], str):
+        raise ValueError("組別必須是文字。")
+    if "excluded" in changes and not isinstance(changes["excluded"], bool):
+        raise ValueError("排除狀態必須是布林值。")
+
+    path = sample_annotations_path(config_dir, raw_dir)
+    confirmed = path.is_file()
+    metadata = load_sample_metadata(path) if confirmed else ()
+    selected = {stem.casefold() for stem in stems}
+    missing = selected - {row.raw_stem.casefold() for row in metadata}
+    if missing:
+        listed = load_samples(
+            raw_dir,
+            dll_dir=dll_dir,
+            sequence_source=path if confirmed else sequence_source,
+            read_headers=dll_dir is not None,
+        )
+        rows = from_payload(listed["samples"]) or ()
+        unknown = missing - {row.raw_stem.casefold() for row in rows}
+        if unknown:
+            raise ValueError("RAW 資料夾找不到樣本：" + "、".join(sorted(unknown)))
+        metadata = (
+            (*metadata, *(row for row in rows if row.raw_stem.casefold() in missing))
+            if confirmed
+            else rows
+        )
+    updated = _write_confirmed(
+        path,
+        tuple(
+            replace(row, **changes) if row.raw_stem.casefold() in selected else row
+            for row in metadata
+        ),
+    )
+    return {
+        "path": str(path),
+        "samples": [asdict(row) for row in updated],
+        "overview": sample_overview(updated),
+    }
+
+
+def _write_confirmed(
+    path: Path, metadata: Sequence[SampleMetadata]
+) -> tuple[SampleMetadata, ...]:
     """Write a folder's confirmed metadata only as the owner can read it back."""
-    parse_sample_metadata(_export_rows(metadata), source=str(path))
-    _write_rows(path, metadata)
+    from xic_extractor.configuration.atomic_write import atomic_write_text
+
+    rows = _export_rows(metadata)
+    normalized = parse_sample_metadata(rows, source=str(path))
+    atomic_write_text(path, "\ufeff" + _render_rows(rows, "\t"))
+    return normalized
 
 
 def sample_overview(rows: Sequence[SampleMetadata]) -> dict[str, Any]:
@@ -158,12 +238,6 @@ def _keep_confirmed(
         kept["excluded"] = True
         kept["exclusion_reason"] = confirmed.exclusion_reason
     return kept
-
-
-def _with_overview(result: dict[str, Any]) -> dict[str, Any]:
-    rows = from_payload(result["samples"]) or ()
-    result["overview"] = sample_overview(rows)
-    return result
 
 
 def load_samples(
@@ -335,14 +409,21 @@ def _write_rows(destination: Path, metadata: Sequence[SampleMetadata]) -> None:
         raise ValueError("sample metadata output must be .tsv or .csv")
     destination.parent.mkdir(parents=True, exist_ok=True)
     delimiter = "\t" if suffix == ".tsv" else ","
-    with destination.open("w", newline="", encoding="utf-8-sig") as handle:
-        writer = csv.DictWriter(
-            handle,
-            fieldnames=SAMPLE_METADATA_COLUMNS,
-            delimiter=delimiter,
-        )
-        writer.writeheader()
-        writer.writerows(_export_rows(metadata))
+    destination.write_text(
+        _render_rows(_export_rows(metadata), delimiter),
+        encoding="utf-8-sig",
+        newline="",
+    )
+
+
+def _render_rows(rows: Sequence[dict[str, str]], delimiter: str) -> str:
+    output = StringIO(newline="")
+    writer = csv.DictWriter(
+        output, fieldnames=SAMPLE_METADATA_COLUMNS, delimiter=delimiter
+    )
+    writer.writeheader()
+    writer.writerows(rows)
+    return output.getvalue()
 
 
 def _validate_row(row: SampleMetadata, *, index: int) -> None:
