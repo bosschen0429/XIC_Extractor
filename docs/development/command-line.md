@@ -83,10 +83,11 @@ uv run xic-exclusion-list recipe.toml
 ```
 
 每個 `[[lists]]` 產生一份可匯入的 `<name>.csv`；全部 CSV 和 `exclusion_report.txt`
-完成後，會一起發布到 recipe 旁的 `<recipe stem>_exclusion` 目錄（例如 `recipe_exclusion`）。
+完成後，會一起發布到 recipe 旁的 `<recipe stem>_exclusion` 目錄（例如 `recipe_exclusion`）；
+重跑時會自動選擇尚不存在的編號目錄（例如 `recipe_exclusion_2`、`recipe_exclusion_3`），不覆寫舊清單。
 報告列出每一列因 target 被移除或切開的原因。規則見 [DDA exclusion lists](../product/dda-exclusion-list.md)。
 可用 `--output-dir results` 指定完整的目的路徑，但目的地必須尚不存在，即使是空目錄也不能沿用。
-重跑請選新的目的地；CLI 不會覆寫上一次的清單。若 target 萬用字元會涵蓋輸出檔，請縮小範圍或選擇另一個目的地。
+若 target 萬用字元涵蓋輸出檔，請讓它只匹配實際的 target 清單。
 
 
 ## Alignment CLI Inputs

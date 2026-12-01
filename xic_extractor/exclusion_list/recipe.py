@@ -15,7 +15,7 @@ import re
 import tomllib
 from collections.abc import Sequence
 from dataclasses import dataclass
-from os.path import lexists
+from os.path import lexists, normcase
 from pathlib import Path
 from typing import Any
 
@@ -69,10 +69,16 @@ def read_recipe(path: Path, output_dir: Path | None = None) -> Recipe:
     )
     if not lists:
         raise ExclusionListError("recipe: add at least one [[lists]] table")
-    output_dir = (
-        output_dir if output_dir is not None else base / f"{path.stem}_exclusion"
-    )
-    require_fresh_output_dir(output_dir)
+    default_dir = None
+    if output_dir is None:
+        default_dir = base / f"{path.stem}_exclusion"
+        output_dir = default_dir
+        suffix = 2
+        while lexists(output_dir):
+            output_dir = default_dir.with_name(f"{default_dir.name}_{suffix}")
+            suffix += 1
+    else:
+        require_fresh_output_dir(output_dir)
     resolved_output_dir = output_dir.resolve()
     outputs = {resolved_output_dir / spec.csv_name for spec in lists}
     if len(outputs) != len(lists):
@@ -81,7 +87,7 @@ def read_recipe(path: Path, output_dir: Path | None = None) -> Recipe:
     targets = tuple(
         target
         for pattern in _required(document, "targets", list, "recipe")
-        for file in _matching_files(base, pattern, outputs)
+        for file in _matching_files(base, pattern, outputs, default_dir)
         for target in read_targets(file)
     )
     named = tuple(
@@ -237,7 +243,9 @@ def require_fresh_output_dir(path: Path) -> None:
         )
 
 
-def _matching_files(base: Path, pattern: Any, outputs: set[Path]) -> list[Path]:
+def _matching_files(
+    base: Path, pattern: Any, outputs: set[Path], default_dir: Path | None
+) -> list[Path]:
     if not isinstance(pattern, str):
         raise ExclusionListError("targets: list file paths or patterns as text")
     absolute_pattern = str((base / pattern).resolve())
@@ -248,6 +256,22 @@ def _matching_files(base: Path, pattern: Any, outputs: set[Path]) -> list[Path]:
     files = sorted(Path(p) for p in glob.glob(str(base / pattern)))
     if not files:
         raise ExclusionListError(f"targets: nothing matches '{pattern}'")
+    if default_dir is not None:
+        family = re.compile(
+            re.escape(normcase(default_dir.name)) + r"(?:_(?:[2-9]|[1-9][0-9]+))?"
+        )
+        parent = base.resolve()
+        for file in files:
+            folder = file.resolve().parent
+            if (
+                folder.parent == parent
+                and family.fullmatch(normcase(folder.name))
+                and (folder / REPORT_NAME).is_file()
+            ):
+                raise ExclusionListError(
+                    f"targets '{pattern}' matches a previous exclusion output: "
+                    f"{file}; narrow the targets pattern"
+                )
     return files
 
 

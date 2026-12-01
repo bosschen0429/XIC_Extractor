@@ -40,8 +40,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--output-dir",
         type=Path,
-        help="new destination directory (default: <recipe stem>_exclusion beside "
-        "the recipe); choose a different path to rerun",
+        help="explicit destination, which must not exist; when omitted, use "
+        "<recipe stem>_exclusion beside the recipe, then _2, _3, etc. as needed",
     )
     parser.add_argument(
         "--dll-dir",

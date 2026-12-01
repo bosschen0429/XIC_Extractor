@@ -161,7 +161,7 @@ def artifacts(folder):
     return {p.name: p.read_bytes() for p in folder.iterdir()}
 
 
-def test_multilist_publish_and_rerun_require_a_new_output_directory(
+def test_multilist_publish_and_rerun_create_separate_output_directories(
     tmp_path, blank, capsys, monkeypatch
 ):
     path = multilist_recipe(tmp_path)
@@ -175,6 +175,12 @@ def test_multilist_publish_and_rerun_require_a_new_output_directory(
     assert b"== EX.csv:" in before["exclusion_report.txt"]
     assert b"== Second.csv:" in before["exclusion_report.txt"]
 
+    for suffix in (2, 3):
+        rerun = tmp_path / f"{DEFAULT_OUTPUT}_{suffix}"
+        assert main([path]) == 0
+        assert f"report: {rerun / 'exclusion_report.txt'}" in capsys.readouterr().out
+        assert artifacts(rerun) == before
+
     empty = tmp_path / "empty"
     empty.mkdir()
     with monkeypatch.context() as patch:
@@ -182,8 +188,8 @@ def test_multilist_publish_and_rerun_require_a_new_output_directory(
             "xic_extractor.raw_reader.open_raw",
             lambda *_: pytest.fail("opened RAW for an existing destination"),
         )
-        for collision, args in ((output, []), (empty, ["--output-dir", str(empty)])):
-            assert main([path, *args]) == 2
+        for collision in (output, empty):
+            assert main([path, "--output-dir", str(collision)]) == 2
             error = capsys.readouterr().err
             assert str(collision) in error and "--output-dir" in error
     assert artifacts(output) == before
@@ -192,6 +198,23 @@ def test_multilist_publish_and_rerun_require_a_new_output_directory(
     fresh = tmp_path / "our-next-run"
     assert main([path, "--output-dir", str(fresh)]) == 0
     assert artifacts(fresh) == before
+
+
+def test_automatic_rerun_does_not_read_an_earlier_output_as_targets(
+    tmp_path, blank, capsys
+):
+    inputs(tmp_path)
+    path = recipe(tmp_path)
+    assert main([path]) == 0
+    output = tmp_path / f"{DEFAULT_OUTPUT}_3"
+    assert main([path, "--output-dir", str(output)]) == 0
+    before = artifacts(output)
+
+    path = recipe(tmp_path, targets=f"{output.name}/*.csv", name="Renamed")
+    assert main([path]) == 2
+    assert "matches a previous exclusion output" in capsys.readouterr().err
+    assert not (tmp_path / f"{DEFAULT_OUTPUT}_2").exists()
+    assert artifacts(output) == before
 
 
 def test_report_write_failure_does_not_publish_the_csvs(
