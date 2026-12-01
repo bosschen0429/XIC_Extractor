@@ -226,6 +226,7 @@ def test_new_batch_does_not_inherit_injection_order_and_explicit_order_is_frozen
     tmp_path,
 ):
     from xic_extractor.configuration.loader import prepare_targeted_config
+    from xic_extractor.configuration.paths import sample_annotations_path
 
     old_order = tmp_path / "old-order.csv"
     old_order.write_text("Sample_Name,Injection_Order\nold,1\n", encoding="utf-8")
@@ -243,6 +244,19 @@ def test_new_batch_does_not_inherit_injection_order_and_explicit_order_is_frozen
             settings_overrides={"data_dir": str(batch_two)},
         )
     assert not (tmp_path / "output").exists()
+    confirmed = sample_annotations_path(config_dir, batch_two)
+    confirmed.parent.mkdir()
+    confirmed_order = b"Sample_Name\tInjection_Order\nnew\t2\n"
+    confirmed.write_bytes(confirmed_order)
+    prepared = prepare_targeted_config(
+        config_dir,
+        target_list_path=list_path,
+        settings_overrides={"data_dir": str(batch_two)},
+    )
+    assert prepared.config.data_dir == batch_two
+    assert prepared.config.injection_order_source.read_bytes() == confirmed_order
+    prepared.cleanup()
+
     new_order = tmp_path / "new-order.csv"
     original = b"Sample_Name,Injection_Order\nnew,1\n"
     new_order.write_bytes(original)

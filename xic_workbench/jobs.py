@@ -200,7 +200,6 @@ class AnalysisJobs:
             save_workspace,
             write_preferences,
         )
-        from xic_workbench.samples import sample_annotations_path
         from xic_workbench.targeted import TargetedRun
 
         settings, target_list = admit_targeted_draft(
@@ -209,17 +208,10 @@ class AnalysisJobs:
             config_dir=self.config_dir,
             delta_mass=values.get("delta_mass"),
         )
-        data_dir = Path(settings["data_dir"]).expanduser()
-        annotations = sample_annotations_path(self.config_dir, data_dir)
-        effective_settings = (
-            {**settings, "injection_order_source": str(annotations)}
-            if annotations.is_file()
-            else settings
-        )
         output_root = str(values.get("output_dir") or "").strip()
         prepared = prepare_targeted_inputs(
             self.config_dir,
-            effective_settings,
+            settings,
             target_list,
             output_dir=Path(output_root) if output_root else None,
         )
@@ -227,7 +219,7 @@ class AnalysisJobs:
         try:
             raw_paths = discover_raw_files(prepared.config.data_dir)
             run_dir = new_run_folder(
-                prepared.config.output_dir, "targeted", str(data_dir)
+                prepared.config.output_dir, "targeted", str(prepared.config.data_dir)
             )
             runner = TargetedRun(
                 replace(prepared, config=replace(prepared.config, output_dir=run_dir)),

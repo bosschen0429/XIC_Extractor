@@ -3,9 +3,6 @@
 from __future__ import annotations
 
 import csv
-import hashlib
-import os
-import re
 from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, replace
@@ -13,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from xic_extractor.analysis_set import AnalysisKind, discover_raw_files, raws_by_name
+from xic_extractor.configuration.paths import sample_annotations_path
 from xic_extractor.raw_sequence import read_analysis_set
 from xic_extractor.sample_groups import (
     canonicalize_sample_groups,
@@ -32,15 +30,6 @@ from xic_extractor.sample_metadata import (
 from xic_inspector.rendering.group_colors import group_colors
 
 _SAMPLE_FIELDS = tuple(SAMPLE_METADATA_COLUMNS[1:])
-ANNOTATIONS_DIR = "sample_metadata"
-
-
-def sample_annotations_path(config_dir: Path, raw_dir: Path) -> Path:
-    """One confirmed sample-metadata file per RAW folder, shared by both flows."""
-    resolved = Path(raw_dir).resolve()
-    digest = hashlib.sha256(os.path.normcase(str(resolved)).encode("utf-8"))
-    name = re.sub(r"[^\w.-]+", "_", resolved.name).strip("._") or "raw"
-    return Path(config_dir) / ANNOTATIONS_DIR / f"{name}-{digest.hexdigest()[:12]}.tsv"
 
 
 def folder_sample_groups(config_dir: Path, raw_dir: Path) -> dict[str, str]:
