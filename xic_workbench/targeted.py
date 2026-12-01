@@ -2,24 +2,15 @@
 
 from __future__ import annotations
 
-import statistics
 from collections.abc import Callable
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, TypedDict
-
-from xic_extractor.configuration.models import Target
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from xic_extractor.analysis_set import AnalysisSet
     from xic_extractor.configuration.loader import PreparedTargetedConfig
+    from xic_extractor.configuration.models import Target
     from xic_extractor.extraction.result_models import RunOutput
-
-
-class _TargetSummary(TypedDict):
-    label: str
-    detected: int
-    total: int
-    median_area: float | None
 
 
 class TargetedRun:
@@ -108,46 +99,29 @@ def build_summary(
     output: RunOutput,
     excel_path: Path,
 ) -> dict[str, Any]:
-    target_summaries = [_target_summary(target, output) for target in targets]
-    return {
-        "total_files": len(output.file_results),
-        "excel_path": str(excel_path),
-        "targets": target_summaries,
-        "istd_warnings": [
-            {
-                "label": summary["label"],
-                "detected": summary["detected"],
-                "total": summary["total"],
-            }
-            for target, summary in zip(targets, target_summaries, strict=True)
-            if target.is_istd and summary["detected"] < summary["total"]
-        ],
-        "diagnostics_count": len(output.diagnostics),
-    }
-
-
-def _target_summary(
-    target: Target,
-    output: RunOutput,
-) -> _TargetSummary:
-    detected = 0
-    accepted_areas: list[float] = []
-
-    for file_result in output.file_results:
-        result = file_result.results.get(target.label)
-        if result is None:
+    """Summarize the finished batch, including non-study RAW files."""
+    total_files = len(output.file_results)
+    istd_warnings = []
+    for target in targets:
+        if not target.is_istd:
             continue
-        projection = result.targeted_product_projection
-        assert projection is not None
-        if projection.counted_detection:
-            detected += 1
-        if result.reported_peak_area is not None:
-            accepted_areas.append(result.reported_peak_area)
+        detected = 0
+        for file_result in output.file_results:
+            result = file_result.results.get(target.label)
+            if result is None:
+                continue
+            projection = result.targeted_product_projection
+            assert projection is not None
+            if projection.counted_detection:
+                detected += 1
+        if detected < total_files:
+            istd_warnings.append(
+                {"label": target.label, "detected": detected, "total": total_files}
+            )
 
-    median_area = statistics.median(accepted_areas) if accepted_areas else None
     return {
-        "label": target.label,
-        "detected": detected,
-        "total": len(output.file_results),
-        "median_area": median_area,
+        "total_files": total_files,
+        "target_count": len(targets),
+        "istd_warnings": istd_warnings,
+        "excel_path": str(excel_path),
     }

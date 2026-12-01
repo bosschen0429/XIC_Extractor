@@ -261,8 +261,8 @@ def analysis_feedback(workbench):
         },
         "results": {
             "targeted": {
-                "total_files": 1,
-                "targets": [{"label": "Saved target"}],
+                "total_files": 3,
+                "target_count": 2,
                 "artifacts": [
                     {
                         "name": "saved.tsv",
@@ -270,7 +270,7 @@ def analysis_feedback(workbench):
                         "url": "/api/artifacts/saved",
                     }
                 ],
-                "istd_warnings": [{"label": "ISTD", "detected": 0, "total": 1}],
+                "istd_warnings": [{"label": "ISTD", "detected": 1, "total": 3}],
             }
         },
     }
@@ -307,6 +307,8 @@ def test_analysis_submit_progress_and_download(fake_runs, workbench, tmp_path, k
     _wait_for_analysis_status(page, "已完成")
     result = page.locator(f"#{'target' if kind == 'targeted' else kind}-result")
     expect(result).to_be_visible()
+    if kind == "targeted":
+        expect(result.locator(".result-warning")).to_have_count(0)
     result.locator(".artifact-details > summary").click()
     link = result.get_by_role("link", name="browser-result.tsv")
     expect(link).to_be_visible()
@@ -690,8 +692,12 @@ def test_untargeted_result_shows_one_matrix_and_groups_technical_files(
 
 def test_istd_warning_distinguishes_confirmation_from_signal(analysis_feedback):
     page, _ = analysis_feedback
-    warning = page.locator(".result-warning")
-    expect(warning).to_contain_text("ISTD ISTD：0 / 1 個樣本通過確認")
+    card = page.locator("#target-result")
+    metrics = card.locator(".result-metrics > div")
+    expect(metrics.filter(has_text="RAW 檔案").locator("strong")).to_have_text("3")
+    expect(metrics.filter(has_text="目標").locator("strong")).to_have_text("2")
+    warning = card.locator(".result-warning")
+    expect(warning).to_contain_text("ISTD ISTD：1 / 3 個樣本通過確認")
     expect(warning).to_contain_text("未通過不代表沒有訊號")
     expect(warning).not_to_contain_text("個樣本偵測到")
 

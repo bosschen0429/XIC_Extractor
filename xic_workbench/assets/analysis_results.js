@@ -108,7 +108,7 @@ export function renderResults() {
     const { container, downloads, details } = resultBase("targeted", targeted);
     const metrics = el("div", undefined, "result-metrics");
     metric(metrics, targeted.total_files, "RAW 檔案");
-    metric(metrics, targeted.targets?.length, "目標");
+    metric(metrics, targeted.target_count, "目標");
     container.append(metrics);
     if (targeted.excel_path)
       container.append(

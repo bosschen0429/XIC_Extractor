@@ -5,7 +5,6 @@ from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from dataclasses import replace
 from multiprocessing import get_context
 from pathlib import Path
-from statistics import median
 from threading import Barrier
 from typing import Any
 
@@ -239,8 +238,6 @@ def test_service_publishes_finalized_numeric_values_without_counting_detection(
     nl_status: str,
     count_no_ms2_as_detected: bool,
 ) -> None:
-    from xic_workbench.targeted import build_summary
-
     config, target, output = production_case(
         tmp_path,
         sample_names=("SampleA", "SampleB"),
@@ -321,12 +318,6 @@ def test_service_publishes_finalized_numeric_values_without_counting_detection(
     assert set(decisions) == {"SampleA", "SampleB"}
     assert all(decision.variant == "numeric" for decision in decisions.values())
     assert decisions["SampleB"].value == pytest.approx(decisions["SampleA"].value * 2.5)
-    summary = build_summary([target], execution.active_output, excel_path)
-    (target_summary,) = summary["targets"]
-    assert target_summary["detected"] == 0
-    assert target_summary["median_area"] == pytest.approx(
-        median(decision.value for decision in decisions.values())
-    )
     long_rows = {
         row["SampleName"]: row
         for row in _run_output_to_long_rows(execution.active_output, [target])
