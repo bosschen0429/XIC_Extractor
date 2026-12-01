@@ -223,6 +223,68 @@ def test_reject_cell_is_backfilled_like_any_empty_cell(tmp_path: Path) -> None:
     assert support_decision.reason_codes == ("cell_already_has_direct_support",)
 
 
+def test_istd_backfill_revisits_every_evaluated_sample_without_its_own_support(
+    tmp_path: Path,
+) -> None:
+    """A REJECT ISTD sample is revisited like a HOLD one; a SUPPORT sample and a
+    technically unsupported one are not."""
+    from xic_extractor.alignment.backfill.istd_anchored import (
+        resolve_istd_anchored_backfill,
+    )
+    from xic_extractor.alignment.cell_observation.group_context import (
+        CidNlCellGroupSupport,
+    )
+
+    fixture = _study_fixture(tmp_path, ("s1", "s2", "hold", "reject", "failed"))
+    target = replace(fixture.target, is_istd=True)
+    _group, cells = _grouped_fixture(
+        fixture,
+        support_apex_by_sample={"s1": 8.0, "s2": 8.0, "hold": None},
+        reject_sample_stems=frozenset({"reject"}),
+        invocation="istd",
+        target=target,
+    )
+    assessments = tuple(
+        (fixture.sample(cell.sample_key), cell.method_assessment) for cell in cells
+    )
+    by_stem = {sample.raw_stem: a for sample, a in assessments}
+    hold = replace(
+        by_stem["hold"],
+        technical_state="evaluated",
+        method_result="HOLD",
+        reason_codes=("insufficient_method_evidence",),
+    )
+    assessments = tuple(
+        (sample, hold if sample.raw_stem == "hold" else a) for sample, a in assessments
+    )
+    supports = tuple(
+        CidNlCellGroupSupport(
+            sample=fixture.sample(stem),
+            assessment=by_stem[stem],
+            hypothesis=compose_cid_nl_peak_hypotheses_from_assessment(
+                sample=fixture.sample(stem), assessment=by_stem[stem]
+            )[0],
+        )
+        for stem in ("s1", "s2")
+    )
+
+    result = resolve_istd_anchored_backfill(
+        sample_population=fixture.samples,
+        target=target,
+        direct_supports=supports,
+        sample_assessments=assessments,
+        paired_istd_observations=lambda: (),
+        rt_half_window_min=1.0,
+        alignment_config=AlignmentConfig(),
+        rt_frame=SampleRtFrame.from_samples(fixture.samples),
+    )
+
+    assert {decision.target_cell.sample_key for decision in result.decisions} == {
+        fixture.sample("hold").sample_name,
+        fixture.sample("reject").sample_name,
+    }
+
+
 def test_two_candidate_peaks_cannot_fill_one_group(tmp_path):
     fixture = _study_fixture(tmp_path, ("s1", "s2", "missing"))
     _, cells = _grouped_fixture(

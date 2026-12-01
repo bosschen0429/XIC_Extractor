@@ -1,7 +1,8 @@
 """ISTD-anchored conservative Backfill for one fixed Target.
 
 A Target that is an internal standard, or is paired with one, may recover a
-HOLD sample from the CID-NL peak group its confirmed peers form. This module
+sample without its own SUPPORT from the CID-NL peak group its confirmed peers
+form. This module
 assembles that decision from domain models only: direct SUPPORT peers, the
 per-sample method assessments, the sample population, and the paired-ISTD
 observations that localize a recovery window. It reads no acquisition result;
@@ -66,7 +67,7 @@ def resolve_istd_anchored_backfill(
     alignment_config: AlignmentConfig,
     rt_frame: RtFrame,
 ) -> IstdAnchoredBackfill:
-    """Decide Backfill for HOLD samples from their direct SUPPORT peers.
+    """Decide Backfill for samples without their own SUPPORT from SUPPORT peers.
 
     ``paired_istd_observations`` is called only when a Backfill plan exists, so
     a Target without a recoverable group never mints them. Direct observations
@@ -179,7 +180,11 @@ def resolve_istd_anchored_backfill(
         )
         for sample_id in sorted(missing_ids):
             sample = sample_by_id[sample_id]
-            if assessment_by_sample[sample_id].method_result != "HOLD":
+            assessment = assessment_by_sample[sample_id]
+            if (
+                assessment.technical_state != "evaluated"
+                or assessment.method_result == "SUPPORT"
+            ):
                 continue
             location = locations.get(sample.raw_stem)
             if location is None:

@@ -23,7 +23,7 @@ their limits.
   outside the query.
 - **A value is not membership.** A `backfilled` cell can hold a value without
   its sample becoming a detected member.
-- **Targeted.** An accepted HOLD analyte stays not counted; an accepted ISTD
+- **Targeted.** Backfill acceptance alone never counts an analyte; an accepted ISTD
   receipt is identity confirmation. Recovery uses only evidence the run
   already acquired, and ISTDs and recovered samples never become analyte
   SUPPORT votes.

@@ -26,8 +26,3 @@ def cid_nl_backfill_block_reason(assessment: CidNlMethodAssessment) -> str | Non
     if assessment.method_result == "SUPPORT":
         return "cell_already_has_direct_support"
     return None
-
-
-def cid_nl_allows_physical_localization(assessment: CidNlMethodAssessment) -> bool:
-    """Set-level CID/NL is competing attribution, not missing chemical evidence."""
-    return not assessment.set_relation_refs

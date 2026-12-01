@@ -185,7 +185,7 @@ def _build_publication_output(
                         else "BACKFILL_HOLD",
                         "Cross-sample confirmed peak localization: "
                         + "; ".join(backfill_decision.reason_codes)
-                        + "; direct CID/NL remains HOLD; "
+                        + "; no direct CID/NL support in this sample; "
                         + (
                             "ISTD identity confirmed by Backfill."
                             if target.is_istd

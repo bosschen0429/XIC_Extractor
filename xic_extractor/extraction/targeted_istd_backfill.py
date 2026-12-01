@@ -38,7 +38,7 @@ def resolve_targeted_istd_backfill(
     alignment_config: AlignmentConfig,
     rt_frame: RtFrame,
 ) -> IstdAnchoredBackfill:
-    """Backfill HOLD samples of an ISTD-related Target from their direct peers."""
+    """Backfill samples without their own SUPPORT from a Target's SUPPORT peers."""
 
     target = population.target
     if not (target.is_istd or target.istd_pair) or not assessments:
