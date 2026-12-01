@@ -1100,7 +1100,6 @@ def test_targeted_row_xic_reads_the_raw_folder_the_result_recorded(
 
     raw_dir = tmp_path / "recorded-raw"
     install_targeted_raws(monkeypatch, raw_dir, {"S5": 1000}, pair_scale=1000)
-    (tmp_path / "dll").mkdir()
     page = workbench
     workbook = write_rare_detection_workbook(tmp_path / "rare.xlsx", raw_dir=raw_dir)
     _open_results(page)

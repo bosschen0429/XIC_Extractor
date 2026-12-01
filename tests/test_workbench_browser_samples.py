@@ -255,7 +255,6 @@ def test_targeted_reports_sequence_warnings_before_analysis_and_after_reload(
 
     page = workbench
     raw = tmp_path / "raw"
-    (tmp_path / "dll").mkdir()
     for name in ("A.raw", "B.raw"):
         (raw / name).touch()
     sequence = tmp_path / "sequence.csv"
