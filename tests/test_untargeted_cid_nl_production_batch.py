@@ -92,7 +92,9 @@ def test_completed_empty_recovery_preserves_each_compatible_source_subject(
     } == {stem: peaks[stem][0].peak_id for stem in stems[:4]}
     missing = cells[(feature, "Missing")]
     assert missing["area"] == ""
-    assert missing["status"] == ("unavailable" if backfill_enabled else "not_searched")
+    assert missing["status"] == (
+        "searched_no_observation" if backfill_enabled else "not_searched"
+    )
     metadata = json.loads(
         (output / "alignment_run_metadata.json").read_text(encoding="utf-8")
     )
@@ -238,8 +240,9 @@ def test_sample_metadata_sets_matrix_order_and_backfill_eligibility(
 ) -> None:
     """Request sample metadata reaches Alignment planning unchanged.
 
-    Matrix columns follow injection order. An MS1-only peak is measured in
-    every case, but a blank or excluded Support2 cannot vote to publish it.
+    Matrix columns follow injection order. Support2 helps establish the row
+    whatever its role, and Backfill completes every established row; a blank
+    or excluded injection is never itself a Backfill target.
     """
 
     stems = ("Support1", "Support2", "Hold")
@@ -305,8 +308,8 @@ def test_sample_metadata_sets_matrix_order_and_backfill_eligibility(
 
     assert outcomes == {
         ("sample", False): (True, "backfilled", True),
-        ("blank", False): (False, "unresolved", True),
-        ("sample", True): (False, "unresolved", True),
+        ("blank", False): (True, "backfilled", True),
+        ("sample", True): (True, "backfilled", True),
     }
 
 
@@ -609,7 +612,7 @@ def test_backfill_recovers_sample_without_discovery_peak(
     (row,) = matrix
     assert tsv_header(output / "alignment_matrix.tsv")[2:] == list(stems)
     if recovery_case == "completed_empty":
-        assert row["Hold"] == "" and hold["status"] == "unavailable"
+        assert row["Hold"] == "" and hold["status"] == "searched_no_observation"
         assert all(float(row[stem]) > 0 for stem in supports)
         return
 
@@ -689,7 +692,7 @@ def test_atomic_publication_preserves_ms1_peak_and_no_peak(
         assert cells[stem]["source_candidate_id"] == peaks[stem][0].peak_id
     assert cells["MS1Only"]["status"] == "backfilled"
     assert cells["MS1Only"]["source_candidate_id"] == ""
-    assert cells["NoPeak"]["status"] == "unavailable"
+    assert cells["NoPeak"]["status"] == "searched_no_observation"
     assert cells["NoPeak"]["source_candidate_id"] == ""
 
     published = read_published_cells(output)

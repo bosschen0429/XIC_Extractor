@@ -9,7 +9,6 @@ from xic_extractor.alignment.backfill.completion_evidence import (
     BackfillCompletionProjection,
 )
 from xic_extractor.alignment.backfill.conservative import (
-    ConservativeBackfillCandidateUniverse,
     ConservativeBackfillGroupFacts,
     assess_conservative_backfill_group,
     map_conservative_backfill_candidates,
@@ -117,7 +116,6 @@ class CidNlWorksetCompletion:
         return tuple(
             (sample, facts.group_context)
             for sample, facts in self._coverage_plan.conservative_positions
-            if facts.may_attempt_backfill
         )
 
     def complete(
@@ -314,21 +312,22 @@ def _prepare_cell_coverage(
                 if sample.sample_name not in searched_sample_ids
             ),
         )
+        if not facts.may_attempt_backfill:
+            continue
         for sample in samples:
             key = (group.group_hypothesis_id, sample.sample_name)
             cell = cell_by_key.get(key)
             if cell is None or key in backfilled_positions:
                 continue
-            if cell.method_result != "HOLD" or cell.peak_observation is not None:
+            if (
+                cell.method_result != "HOLD"
+                or cell.peak_observation is not None
+                or cell.method_assessment.candidate_peaks
+            ):
                 continue
-            if facts.may_attempt_backfill:
-                if cell.method_assessment.candidate_peaks:
-                    continue
-                method_subject_id = (
-                    cell.method_assessment.method_subject.method_subject_id
-                )
-                if (*key, method_subject_id) not in group_backfills:
-                    continue
+            method_subject_id = cell.method_assessment.method_subject.method_subject_id
+            if (*key, method_subject_id) not in group_backfills:
+                continue
             conservative_positions.append((sample, facts))
     return _CellCoveragePlan(cell_by_key, tuple(conservative_positions), True)
 
@@ -342,7 +341,7 @@ def _cell_planning_reason(
     if cell is None:
         return "no_discovery_input"
     if no_request is not None:
-        return no_request.planning_reason
+        return "backfill_search_completed_empty"
     if cell.outside_group is not None:
         return "local_owner_not_supersedable"
     if (
@@ -383,24 +382,16 @@ def _close_cell_coverage(
     for sample, facts in plan.conservative_positions:
         group = facts.group_context.group
         key = (group.group_hypothesis_id, sample.sample_name)
-        completion = None
-        universes: tuple[ConservativeBackfillCandidateUniverse, ...] = ()
-        if facts.may_attempt_backfill:
-            completion = completions[(*key, facts.group_context.method_subject_id)]
-            universes = (
-                mint_conservative_backfill_candidate_universe(
-                    sample=sample,
-                    group_facts=(facts,),
-                    candidate_assessment=completion.backfill_assessment,
-                ),
-            )
+        completion = completions[(*key, facts.group_context.method_subject_id)]
+        universe = mint_conservative_backfill_candidate_universe(
+            sample=sample,
+            group_facts=(facts,),
+            candidate_assessment=completion.backfill_assessment,
+        )
         (decision,) = map_conservative_backfill_candidates(
-            (facts,), sample=sample, candidate_universes=universes
+            (facts,), sample=sample, candidate_universes=(universe,)
         )
-        no_request_decisions[key] = BackfillNoRequestDecision(
-            decision=decision,
-            completion=completion,
-        )
+        no_request_decisions[key] = BackfillNoRequestDecision(decision=decision)
     positions = tuple(
         BackfillPlanningPosition(
             group=group,

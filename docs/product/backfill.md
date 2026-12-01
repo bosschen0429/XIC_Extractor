@@ -10,8 +10,12 @@ their limits.
 
 ## Boundaries Across Modules
 
+- **Which cells.** Backfill searches every empty cell of an established
+  group, the rows the Matrix publishes, in each sample or QC injection that is
+  not excluded. A blank, standard or excluded injection is never searched,
+  though its direct support still counts toward establishing the row.
 - **No new evidence.** A Backfill candidate never adds a direct SUPPORT vote,
-  trains RT anchors, establishes a row, or counts toward its own support gate.
+  trains RT anchors or establishes a row.
 - **No moved members.** Initial members stay in their groups; Backfill refits
   no band, moves no member and creates no group. Only CrossSample can admit a
   missing-sample member, and only with unique SUPPORT.
@@ -57,8 +61,10 @@ their limits.
   by measured peak facts. A forecast cannot displace an existing owner.
   Same apex plus overlapping windows is not enough to block a recovery,
   because same-apex windows can hold different ions.
-- **REJECT survives.** A cell whose initial assessment rejected missing MS1
-  keeps that `REJECT` until the normal relation owner grants SUPPORT.
+- **REJECT is searched like any empty cell.** A cell whose initial assessment
+  saw qualifying CID-NL without a usable MS1 peak is revisited; its NL events
+  inside the query can support the peak found there. A completed search that
+  finds no peak is `searched_no_observation`, whatever the initial answer.
 
 ## Limits
 

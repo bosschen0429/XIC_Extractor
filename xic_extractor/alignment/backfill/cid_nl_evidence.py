@@ -45,11 +45,9 @@ def decide_cid_nl_backfill_revisit(
 
 
 def cid_nl_backfill_block_reason(assessment: CidNlMethodAssessment) -> str | None:
-    """Existing direct support and method rejection are not absent observations."""
+    """A cell with its own direct support is not an absent observation."""
     if assessment.method_result == "SUPPORT":
         return "cell_already_has_direct_support"
-    if assessment.method_result == "REJECT":
-        return "method_reject_is_not_backfill_eligible"
     return None
 
 

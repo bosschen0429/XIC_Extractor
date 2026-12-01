@@ -98,6 +98,6 @@ def test_single_direct_sample_does_not_authorize_a_backfill_search(tmp_path):
         "peak_only": "unresolved",
         "scan_only": "rejected_observation",
         "ambiguous": "unresolved",
-        "empty": "not_searched",
+        "empty": "searched_no_observation",
         "unavailable": "unavailable",
     }

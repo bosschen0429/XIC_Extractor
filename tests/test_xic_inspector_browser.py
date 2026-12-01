@@ -473,13 +473,12 @@ def test_curve_review_states_origin_competition_and_outliers_by_marks(review_pag
     rows["A"].update(
         competition=[{"label": "可能不併入本組", "peers": []}],
     )
-    empty_reason = "找過，沒有 MS1 峰也沒有 MS2 支持"
     payload["items"][0]["samples"].append(
         {
             "sample_id": "E",
             "quantitative_value": None,
             "support_origin": {"kind": "unavailable"},
-            "note": empty_reason,
+            "blank_reason": "searched_no_observation",
         }
     )
     payload["samples"].append({"id": "E", "label": "E"})
@@ -539,9 +538,7 @@ def test_curve_review_states_origin_competition_and_outliers_by_marks(review_pag
         "rows => rows.map(row => Math.round(row.getBoundingClientRect().height))"
     )
     assert len(heights) == 6 and len(set(heights)) == 1
-    expect(row["E"].locator(".sr-only")).to_have_text(empty_reason)
-    row["E"].hover()
-    expect(root.get_by_role("tooltip")).to_have_text(empty_reason)
+    expect(row["E"].locator("td.num")).to_have_text("無可用 MS1 峰")
 
     track = root.locator("svg[data-trajectory]")
     peers = track.locator("[data-competition-peer]")
@@ -568,6 +565,42 @@ def test_curve_review_states_origin_competition_and_outliers_by_marks(review_pag
 
     expect(track.locator('[data-far-label="C"]')).to_have_text("C −4.2 min")
     expect(root.locator("[data-same-mz-panel]")).to_have_count(0)
+
+
+def test_each_blank_reason_is_named_on_its_sample_row(review_page):
+    """Every no-write variant reads as one fixed label in the row's Area cell,
+    the same words Targeted uses for the same fact."""
+    labels = {
+        "not_searched": "未搜尋",
+        "searched_no_observation": "無可用 MS1 峰",
+        "unresolved": "未定出單一峰",
+        "rejected_observation": "有 NL、無 MS1 峰",
+        "not_quantifiable": "不足以定量",
+        "unavailable": "無法評估",
+    }
+    payload = _trajectory_payload()
+    for variant in labels:
+        payload["items"][0]["samples"].append(
+            {
+                "sample_id": variant,
+                "quantitative_value": None,
+                "support_origin": {"kind": "unavailable"},
+                "blank_reason": variant,
+            }
+        )
+        payload["samples"].append({"id": variant, "label": variant})
+    page = review_page
+    page.set_content('<div id="host"></div>')
+    _load_view_assets(page)
+    page.evaluate(
+        "payload=>XicInspector.mount(document.getElementById('host'),payload,{mode:'curves',samples:payload.samples})",
+        payload,
+    )
+    table = page.locator("#host .curve-sample-table")
+    for variant, label in labels.items():
+        area = table.locator(f'.curve-sample-row[data-sample-id="{variant}"] td.num')
+        expect(area).to_be_visible()
+        expect(area).to_have_text(label)
 
 
 def test_trajectory_point_without_a_curve_is_shown_hidden_and_focused_like_a_row(

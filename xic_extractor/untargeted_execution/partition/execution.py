@@ -7,16 +7,14 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
 from xic_extractor.alignment.backfill.cid_nl_planning import CidNlBackfillQuestion
-from xic_extractor.alignment.backfill.conservative import (
-    is_backfill_eligible_sample,
-    minimum_direct_support_count,
-)
+from xic_extractor.alignment.backfill.conservative import is_backfill_eligible_sample
 from xic_extractor.alignment.cid_nl_initial_grouping import CidNlGrouping
 from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.execution.workers import WorkerAdmissionPool
 from xic_extractor.raw_reader import ensure_assemblies_loaded
 from xic_extractor.untargeted_execution.partition.cid_nl_region_acquisition import (
     plan_cid_nl_mass_regions,
+    sparse_region_sample_count,
 )
 from xic_extractor.untargeted_execution.partition.models import (
     UntargetedInitialSampleResult,
@@ -144,7 +142,7 @@ def _prepare_runtime_work(
                 for group in sample_groups
                 for candidate in group[0].job.candidates
             ),
-            minimum_event_samples=minimum_direct_support_count(
+            minimum_event_samples=sparse_region_sample_count(
                 sum(
                     is_backfill_eligible_sample(group[0].job.sample)
                     for group in sample_groups

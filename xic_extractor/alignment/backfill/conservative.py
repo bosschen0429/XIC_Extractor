@@ -1,11 +1,11 @@
 """Conservative no-write Backfill eligibility and mapping facts.
 
-This module plans backfill from direct-SUPPORT group membership and consumes
-canonical CellObservation evidence for final decisions. It may decide
-whether an already-existing, frozen group is eligible for a bounded
-Backfill revisit and whether supplied backfill evidence has an unambiguous
-ordered one-to-one mapping.  It never creates a group, mints a cell, selects a
-numeric product value, or calls a writer.
+This module plans backfill for established groups and consumes canonical
+CellObservation evidence for final decisions. It may decide whether an
+already-existing, frozen group is eligible for a bounded Backfill revisit and
+whether supplied backfill evidence has an unambiguous ordered one-to-one
+mapping. It never creates a group, mints a cell, selects a numeric product
+value, or calls a writer.
 """
 
 from __future__ import annotations
@@ -23,14 +23,12 @@ from xic_extractor.alignment.cell_observation.observations import (
     CellObservation,
     CidNlCellGroupContext,
 )
-from xic_extractor.alignment.cid_nl_grouping import has_cid_nl_activation_support
 from xic_extractor.alignment.cross_sample.peak_groups import (
     CrossSamplePeakGroupHypothesis,
 )
 from xic_extractor.mass_accuracy import absolute_ppm_error
 from xic_extractor.peak_detection.cid_nl_method_assessment import (
     CidNlMethodAssessment,
-    cid_nl_support_requires_supplement,
 )
 from xic_extractor.peak_detection.observations import PeakObservation
 from xic_extractor.peak_detection.physical_peak_evaluation import (
@@ -58,13 +56,12 @@ class ConservativeBackfillContractError(ValueError):
 
 @dataclass(frozen=True, slots=True)
 class ConservativeBackfillGroupFacts:
-    """Derived S/K and trace facts for one existing group snapshot."""
+    """Backfill eligibility facts for one existing group snapshot."""
 
     group_context: CidNlCellGroupContext
     source_cells: tuple[CellObservation, ...]
     group_frozen: bool
     may_attempt_backfill: bool
-    reason_codes: tuple[str, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -110,16 +107,6 @@ class ConservativeBackfillCellDecision:
     reason_codes: tuple[str, ...]
 
 
-def minimum_direct_support_count(sample_count_n: int) -> int:
-    """Return K = max(2, floor(0.05 × N)) for an eligible run population."""
-
-    if isinstance(sample_count_n, bool) or sample_count_n < 0:
-        raise ConservativeBackfillContractError(
-            "sample_count_n must be a non-negative integer"
-        )
-    return max(2, sample_count_n // 20)
-
-
 def mint_conservative_backfill_candidate_universe(
     *,
     sample: SampleMetadata,
@@ -143,27 +130,19 @@ def samples_eligible_for_group_extension(
     *,
     sample_population: tuple[SampleMetadata, ...],
 ) -> dict[CrossSamplePeakGroupHypothesis, frozenset[str]]:
-    """Apply the direct SUPPORT quorum to eligibility without granting a value."""
+    """An established group may extend to every eligible sample.
+
+    The grouping that delivers a row to the Matrix also authorizes its
+    Backfill; eligibility grants a search, never a value.
+    """
     eligible_ids = frozenset(
         sample.sample_name
         for sample in sample_population
         if is_backfill_eligible_sample(sample)
     )
-    minimum_support = minimum_direct_support_count(len(eligible_ids))
-    validated = {}
-    for group in groups:
-        if group.disposition == "rejected":
-            continue
-        support_ids = {
-            member.sample_key
-            for owner, member in (
-                (owner, owner.cross_sample_member_subject) for owner in group.owners
-            )
-            if has_cid_nl_activation_support(owner) and member is not None
-        }
-        if len(support_ids & eligible_ids) >= minimum_support:
-            validated[group] = eligible_ids
-    return validated
+    return {
+        group: eligible_ids for group in groups if group.disposition == "established"
+    }
 
 
 def plan_conservative_backfill_targets(
@@ -171,7 +150,7 @@ def plan_conservative_backfill_targets(
     *,
     sample_population: tuple[SampleMetadata, ...],
 ) -> tuple[tuple[CrossSamplePeakGroupHypothesis, frozenset[str]], ...]:
-    """Plan missing-sample work from frozen direct-SUPPORT membership."""
+    """Plan missing-sample work for each established group."""
     planned = []
     for group, eligible_ids in samples_eligible_for_group_extension(
         groups, sample_population=sample_population
@@ -189,7 +168,7 @@ def assess_conservative_backfill_group(
     sample_population: tuple[SampleMetadata, ...],
     unsearched_sample_ids: tuple[str, ...] = (),
 ) -> ConservativeBackfillGroupFacts:
-    """Derive no-write S/K facts without creating a group or cell."""
+    """Derive no-write eligibility facts without creating a group or cell."""
 
     if not source_cells:
         raise ConservativeBackfillContractError(
@@ -205,39 +184,15 @@ def assess_conservative_backfill_group(
     group_context = ordered_cells[0].group_context
     cells = _canonical_cells(ordered_cells)
     samples = _canonical_samples(ordered_samples)
-    eligible_ids = tuple(
-        sample.sample_name for sample in samples if is_backfill_eligible_sample(sample)
-    )
-    activation_supports = tuple(
-        support
-        for support in group_context.direct_supports
-        if support.hypothesis.peak.integration is not None
-        and not cid_nl_support_requires_supplement(
-            support.assessment, support.hypothesis.peak
-        )
-    )
-    direct_support_ids = tuple(
-        support.sample.sample_name for support in activation_supports
-    )
-    eligible_support_ids = tuple(
-        sample_id for sample_id in direct_support_ids if sample_id in eligible_ids
-    )
-    cell_sample_ids = tuple(cell.sample_key for cell in cells)
-    sample_ids = tuple(sample.sample_name for sample in samples)
-    sample_count = len(eligible_ids)
-    minimum_support = minimum_direct_support_count(sample_count)
-    support_count = len(eligible_support_ids)
-    frozen = set(cell_sample_ids).union(unsearched_sample_ids) == set(sample_ids)
+    cell_sample_ids = {cell.sample_key for cell in cells}
+    sample_ids = {sample.sample_name for sample in samples}
+    frozen = cell_sample_ids.union(unsearched_sample_ids) == sample_ids
     return ConservativeBackfillGroupFacts(
         group_context=group_context,
         source_cells=cells,
         group_frozen=frozen,
-        may_attempt_backfill=frozen and support_count >= minimum_support,
-        reason_codes=_group_reason_codes(
-            group_frozen=frozen,
-            direct_support_count=support_count,
-            minimum_support=minimum_support,
-        ),
+        may_attempt_backfill=frozen
+        and group_context.group.disposition == "established",
     )
 
 
@@ -295,14 +250,6 @@ def map_conservative_backfill_candidates(
                 cell,
                 disposition="hold",
                 reasons=("group_not_frozen",),
-                candidate_universe=candidate_universe,
-            )
-        elif not facts.may_attempt_backfill:
-            decisions[index] = _decision(
-                facts,
-                cell,
-                disposition="hold",
-                reasons=("direct_support_threshold_not_met",),
                 candidate_universe=candidate_universe,
             )
         else:
@@ -539,22 +486,6 @@ def is_backfill_eligible_sample(sample: SampleMetadata) -> bool:
     )
 
 
-def _group_reason_codes(
-    *,
-    group_frozen: bool,
-    direct_support_count: int,
-    minimum_support: int,
-) -> tuple[str, ...]:
-    reasons: list[str] = []
-    if not group_frozen:
-        reasons.append("group_not_frozen")
-    if direct_support_count < minimum_support:
-        reasons.append("direct_support_threshold_not_met")
-    if not reasons:
-        reasons.append("direct_support_threshold_met")
-    return tuple(sorted(reasons))
-
-
 def _target_cell(
     facts: ConservativeBackfillGroupFacts,
     *,
@@ -641,6 +572,5 @@ __all__ = [
     "ConservativeBackfillEvidence",
     "assess_conservative_backfill_group",
     "map_conservative_backfill_candidates",
-    "minimum_direct_support_count",
     "mint_conservative_backfill_candidate_universe",
 ]

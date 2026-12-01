@@ -401,13 +401,14 @@ def test_backfill_query_and_empty_completion_keep_sample_rt_separate_from_group(
 
 
 @pytest.mark.parametrize(
-    "outcome", ["support", "empty", "below-quorum", "blank", "excluded", "failed"]
+    "outcome", ["support", "empty", "blank-support", "blank", "excluded", "failed"]
 )
 def test_rejected_discovery_input_cannot_supply_backfill_support(
     tmp_path, monkeypatch, outcome
 ):
     """A review-only Discovery candidate supplies no support; a new physical
-    observation may be measured but cannot bypass sample role or support quorum.
+    observation may be measured but cannot bypass sample role. A blank's support
+    still counts toward the established row that authorizes the search.
     """
     stems = ("S1", "S2", "Rejected")
     paths = raw_paths(tmp_path, stems)
@@ -421,7 +422,7 @@ def test_rejected_discovery_input_cannot_supply_backfill_support(
     context_stem = {
         "blank": "Rejected",
         "excluded": "Rejected",
-        "below-quorum": "S2",
+        "blank-support": "S2",
     }.get(outcome)
     metadata = sample_metadata_for(
         stems,
@@ -474,14 +475,14 @@ def test_rejected_discovery_input_cannot_supply_backfill_support(
     (rejected,) = (cell for (_f, stem), cell in cells.items() if stem == "Rejected")
     assert rejected["source_candidate_id"] == ""
     (matrix_row,) = read_tsv(output / "alignment_matrix.tsv")
-    if outcome == "support":
+    if outcome in {"support", "blank-support"}:
         assert rejected["status"] == "backfilled"
         assert float(rejected["area"]) > 0
         assert float(matrix_row["Rejected"]) == pytest.approx(
             float(rejected["area"]), rel=1e-5
         )
     elif outcome == "empty":
-        assert rejected["status"] == "unavailable"
+        assert rejected["status"] == "searched_no_observation"
         assert rejected["area"] == matrix_row["Rejected"] == ""
     else:
         assert rejected["status"] == "unresolved"
@@ -555,7 +556,7 @@ def test_backfill_recovers_every_authorized_rt_group(
             assert float(matrix[center]) == pytest.approx(float(cell["area"]), rel=1e-5)
             assert float(cell["apex_rt"]) == pytest.approx(center, abs=0.01)
         else:
-            assert cell["status"] == "unavailable"
+            assert cell["status"] == "searched_no_observation"
             assert cell["area"] == matrix[center] == ""
     if set(matrix) == set(recovery_peaks) == {8.0, 12.0}:
         assert float(matrix[12.0]) == pytest.approx(2 * float(matrix[8.0]), rel=1e-3)
@@ -926,7 +927,7 @@ def test_alignment_uses_configured_recovery_groups(tmp_path, monkeypatch):
         for feature, cell in _cells_of(output, "Missing").items()
     }
     assert set(missing) == {"1", "2"}
-    assert missing["2"]["status"] == "unavailable"
+    assert missing["2"]["status"] == "searched_no_observation"
     assert missing["1"]["status"] == "not_searched"
     assert all(cell["area"] == "" for cell in missing.values())
 

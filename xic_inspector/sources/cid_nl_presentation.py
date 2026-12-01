@@ -15,31 +15,6 @@ if TYPE_CHECKING:
     from xic_inspector.sources.cid_nl import ItemEvidence
 
 
-def blank_reason(cell: dict[str, Any]) -> str | None:
-    """Why a recorded cell is empty; None when it has a value.
-
-    This names the recorded decision, not absence of raw signal.
-    """
-    if cell.get("value", cell.get("quantitative_value")) is not None:
-        return None
-    variant = cell.get("variant")
-    states = set(cell.get("evidence_states", ()))
-    reasons = set(cell.get("reason_codes", ()))
-    if variant == "not_searched":
-        return "未在此位置搜尋"
-    if variant == "unresolved" or "unresolved" in states:
-        return "多峰留空"
-    if variant == "searched_no_observation" or "searched_no_observation" in states:
-        return "找過，沒有可用的峰"
-    if "insufficient_method_evidence" in reasons:
-        return "找過，沒有 MS1 峰也沒有 MS2 支持"
-    if variant == "not_quantifiable":
-        return "有峰，但無法定量"
-    if variant == "rejected_observation":
-        return "找到的峰未符合採用條件"
-    return "未記錄原因"
-
-
 def cell_risks(cell: dict[str, Any]) -> list[str]:
     """Recorded interpretation risks; ordinary MS1-only backfill is not one."""
     flags = set(cell.get("risk_flags", ()))
@@ -158,15 +133,17 @@ def build_sample(
         for cell in cells
         for peers in cell.get("competition", ())
     ]
-    note = None
-    if view.item.kind == "row":
-        note = "沒有單一定量結果" if len(cells) != 1 else blank_reason(cells[0])
+    blank_reason = (
+        cells[0]["variant"]
+        if view.item.kind == "row" and len(values) == 1 and values[0] is None
+        else None
+    )
     return {
         "sample_id": sid,
         "sample_stem": sample_labels.get(sid, sid),
         "support_origin": view.support_origins[sid],
         **({"quantitative_value": values[0]} if len(values) == 1 else {}),
-        **({"note": note} if note else {}),
+        **({"blank_reason": blank_reason} if blank_reason else {}),
         "risk_labels": [label for cell in cells for label in cell_risks(cell)],
         **({"competition": competition} if competition else {}),
     }

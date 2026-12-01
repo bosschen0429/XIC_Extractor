@@ -354,11 +354,7 @@ def _derive_lane_evidence_state(
             raise CellObservationContractError(
                 "conservative no-request lane cannot carry physical evidence"
             )
-        return (
-            "not_searched"
-            if no_request_decision.variant == "threshold_not_met"
-            else "unavailable"
-        )
+        return "searched_no_observation"
     if association.position.planning_reason == "retained_unresolved_candidates":
         if final_member is not None:
             raise CellObservationContractError(

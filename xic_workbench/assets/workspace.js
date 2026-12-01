@@ -302,7 +302,7 @@ const scopeLabel = (page) => [scopeName(page) || "所有紀錄",
 ].filter(Boolean).join(" · ");
 const scopeName = (page) => page.curation_preview && page.review_scope === "matrix"
   ? "整理後 feature" : reviewScopes[page.review_scope];
-const reviewScopes = {matrix: "矩陣 feature", unresolved: "多峰留空的 feature", archive: "未採用的 feature", curation_removed: "整理時移除", candidates: "未分組候選"};
+const reviewScopes = {matrix: "矩陣 feature", unresolved: "未定出單一峰的 feature", archive: "未採用的 feature", curation_removed: "整理時移除", candidates: "未分組候選"};
 function emptyResultGuidance() {
   const filters = state.filters, parts = [];
   if (state.page.source_kind !== "targeted_workbook") {
@@ -566,7 +566,7 @@ function renderUntargetedOverview(summary, causes = []) {
   if (summary.unresolved_count) {
     const unresolved = node("button", undefined, "overview-metric-link"); unresolved.type = "button"; unresolved.dataset.idle = "";
     unresolved.title = "多峰無法判定，矩陣留空";
-    unresolved.append(node("strong", share(summary.unresolved_count)), node("span", "部分樣本多峰留空"));
+    unresolved.append(node("strong", share(summary.unresolved_count)), node("span", "部分樣本未定出單一峰"));
     unresolved.addEventListener("click", () => action(async () => {
       navigation.push(); $("query-form").reset(); await query(0, {review_scope: "unresolved"});
     }));
@@ -681,7 +681,7 @@ function renderPage(page) {
     else bottom.append(meter(item.numeric_count, page.samples.length, "有值樣本"));
     const label = targeted
       ? item.badge === "check_first" && !state.filters.attention_only ? window.XicInspector.badges.check_first : ""
-      : item.unresolved_count ? `${item.unresolved_count} 多峰留空` : "";
+      : item.unresolved_count ? `${item.unresolved_count} 未定出單一峰` : "";
     if (label) bottom.append(node("span", label, targeted ? "chip warn" : "chip"));
     button.append(top);
     if (nearest) {
