@@ -7,6 +7,7 @@ import threading
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -95,53 +96,15 @@ class AnalysisJobs:
         with self._lock:
             if self.busy:
                 raise WorkspaceBusy("請等待目前工作完成或先停止。")
-            self._cancel = threading.Event()
-            self._runner = None
             values = copy.deepcopy(values)
+            cancel = threading.Event()
+            runner = None
             if kind == "targeted":
-                from xic_extractor.configuration.loader import default_output_dir
-                from xic_workbench.config_io import (
-                    write_preferences,
-                    write_work,
-                )
-                from xic_workbench.targeted import TargetedRun
-
-                write_work(
-                    values["settings"],
-                    values["targets"],
-                    config_dir=self.config_dir,
-                    delta_mass=values.get("delta_mass"),
-                )
-                output_root = str(values.get("output_dir") or "").strip()
-                if output_root:
-                    write_preferences(
-                        {"targeted_output_dir": output_root}, config_dir=self.config_dir
-                    )
-                from xic_workbench.samples import sample_annotations_path
-
-                data_dir = str(values["settings"].get("data_dir") or "").strip()
-                root = (
-                    Path(output_root)
-                    if output_root
-                    else default_output_dir(self.config_dir)
-                )
-                output_dir = new_run_folder(root, kind, data_dir)
-                annotations = (
-                    sample_annotations_path(self.config_dir, Path(data_dir))
-                    if data_dir
-                    else None
-                )
-                self._runner = TargetedRun(
-                    self.config_dir,
-                    output_dir=output_dir,
-                    sample_annotations=annotations
-                    if annotations is not None and annotations.is_file()
-                    else None,
-                    progress=self._progress,
-                    should_cancel=self._cancel.is_set,
-                )
+                runner = self._prepare_targeted(values, cancel)
             elif kind == "untargeted":
-                self._runner = self._prepare_untargeted(values)
+                runner = self._prepare_untargeted(values, cancel)
+            self._cancel = cancel
+            self._runner = runner
             self._current = {
                 "job_id": uuid.uuid4().hex,
                 "kind": kind,
@@ -216,7 +179,64 @@ class AnalysisJobs:
                     finished_at=time.time(),
                 )
 
-    def _prepare_untargeted(self, values: dict[str, Any]) -> Any:
+    def _prepare_targeted(self, values: dict[str, Any], cancel: threading.Event) -> Any:
+        from xic_extractor.analysis_set import discover_raw_files
+        from xic_extractor.configuration.loader import prepare_targeted_inputs
+        from xic_workbench.config_io import (
+            admit_targeted_draft,
+            save_targeted_draft,
+            write_preferences,
+        )
+        from xic_workbench.samples import sample_annotations_path
+        from xic_workbench.targeted import TargetedRun
+
+        settings, target_list = admit_targeted_draft(
+            values["settings"],
+            values["targets"],
+            config_dir=self.config_dir,
+            delta_mass=values.get("delta_mass"),
+        )
+        data_dir = Path(settings["data_dir"]).expanduser()
+        annotations = sample_annotations_path(self.config_dir, data_dir)
+        effective_settings = (
+            {**settings, "injection_order_source": str(annotations)}
+            if annotations.is_file()
+            else settings
+        )
+        output_root = str(values.get("output_dir") or "").strip()
+        prepared = prepare_targeted_inputs(
+            self.config_dir,
+            effective_settings,
+            target_list,
+            output_dir=Path(output_root) if output_root else None,
+        )
+        run_dir = None
+        try:
+            raw_paths = discover_raw_files(prepared.config.data_dir)
+            run_dir = new_run_folder(
+                prepared.config.output_dir, "targeted", str(data_dir)
+            )
+            runner = TargetedRun(
+                replace(prepared, config=replace(prepared.config, output_dir=run_dir)),
+                raw_paths=raw_paths,
+                progress=self._progress,
+                should_cancel=cancel.is_set,
+            )
+            save_targeted_draft(settings, target_list, config_dir=self.config_dir)
+            if output_root:
+                write_preferences(
+                    {"targeted_output_dir": output_root}, config_dir=self.config_dir
+                )
+            return runner
+        except BaseException:
+            prepared.cleanup()
+            if run_dir is not None:
+                run_dir.rmdir()
+            raise
+
+    def _prepare_untargeted(
+        self, values: dict[str, Any], cancel: threading.Event
+    ) -> Any:
         from xic_extractor.applications.untargeted.full_analysis import (
             UntargetedAnalysis,
         )
@@ -258,7 +278,7 @@ class AnalysisJobs:
         from xic_workbench.config_io import write_dll_dir
 
         runner = UntargetedAnalysis(
-            request, progress=self._progress, should_cancel=self._cancel.is_set
+            request, progress=self._progress, should_cancel=cancel.is_set
         )
         write_dll_dir(values["dll_dir"], config_dir=self.config_dir)
         write_untargeted_config(values, config_dir=self.config_dir)

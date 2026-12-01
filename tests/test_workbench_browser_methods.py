@@ -738,9 +738,9 @@ def test_new_batch_preserves_method_but_uses_the_new_folders_samples(
             ("S1", "Following group", False)
         ]
     else:
-        assert fake_runs.sample_annotations[-1] == sample_annotations_path(
-            config_dir, following
-        )
+        assert [
+            (s.raw_stem, s.group, s.excluded) for s in fake_runs.sample_annotations[-1]
+        ] == [("S1", "Following group", False)]
     previous_rows = load_sample_metadata(sample_annotations_path(config_dir, previous))
     assert previous_rows[0].excluded is True
 

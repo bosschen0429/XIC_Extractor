@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import threading
+from pathlib import Path
 
 import pytest
 
@@ -98,19 +99,18 @@ def test_analysis_failure_and_cancel_retain_previous_published_results(
     entered = threading.Event()
     proceed = threading.Event()
     mode = ["succeed"]
+    raw_dir, dll_dir = tmp_path / "raw", tmp_path / "dll"
+    raw_dir.mkdir()
+    dll_dir.mkdir()
+    values = {
+        "settings": {"data_dir": str(raw_dir), "dll_dir": str(dll_dir)},
+        "targets": sample_target_rows(),
+    }
 
     class Run:
-        def __init__(
-            self,
-            config_dir,
-            *,
-            progress,
-            should_cancel,
-            output_dir=None,
-            sample_annotations=None,
-        ):
+        def __init__(self, prepared, *, raw_paths, progress, should_cancel):
             self.stage = "讀取指定 RAW"
-            self.output_dir = tmp_path / "output"
+            self.output_dir = prepared.config.output_dir
             self.available_outputs = ()
             self.sample_summary = None
             self.progress = progress
@@ -119,7 +119,6 @@ def test_analysis_failure_and_cancel_retain_previous_published_results(
         def execute(self):
             if mode[0] == "succeed":
                 output = self.output_dir / "results.xlsx"
-                output.parent.mkdir()
                 output.write_bytes(b"published-result")
                 self.available_outputs = (("結果", output),)
                 return {
@@ -137,11 +136,11 @@ def test_analysis_failure_and_cancel_retain_previous_published_results(
             raise ValueError("second.raw 無法讀取")
 
     monkeypatch.setattr(targeted, "TargetedRun", Run)
-    workspace = create_workspace(config_dir=tmp_path)
+    workspace = create_workspace(config_dir=tmp_path / "config")
     jobs = workspace.analysis.jobs
     with workbench_client(workspace) as request:
         try:
-            jobs.start("targeted", {"settings": {}, "targets": sample_target_rows()})
+            jobs.start("targeted", values)
             success = _terminal(jobs)["results"]["targeted"]
             published = request("/api/analysis")[1]["results"]["targeted"]
             (artifact,) = published["artifacts"]
@@ -151,7 +150,7 @@ def test_analysis_failure_and_cancel_retain_previous_published_results(
                 "/api/analysis/start",
                 {
                     "kind": "targeted",
-                    "values": {"settings": {}, "targets": sample_target_rows()},
+                    "values": values,
                 },
             )
             assert status == 202
@@ -179,9 +178,7 @@ def test_analysis_failure_and_cancel_retain_previous_published_results(
             assert state["results"]["targeted"] == success
             entered.clear()
             proceed.clear()
-            running = jobs.start(
-                "targeted", {"settings": {}, "targets": sample_target_rows()}
-            )
+            running = jobs.start("targeted", values)
             assert entered.wait(3)
             status, cancelling, _ = request(
                 "/api/analysis/cancel", {"job_id": running["job"]["job_id"]}
@@ -195,7 +192,7 @@ def test_analysis_failure_and_cancel_retain_previous_published_results(
             assert state["results"]["targeted"] == success
             assert request("/api/analysis")[1]["results"]["targeted"] == published
             assert request(artifact["url"])[:2] == (200, b"published-result")
-            (tmp_path / "output" / "results.xlsx").write_bytes(b"a different result")
+            Path(artifact["path"]).write_bytes(b"a different result")
             assert request(artifact["url"])[0] == 400
         finally:
             proceed.set()
@@ -662,6 +659,10 @@ def test_http_retired_settings_and_removed_routes_are_not_accepted(tmp_path):
 
 @pytest.mark.parametrize("kind", ["targeted", "untargeted"])
 def test_completed_analysis_keeps_its_own_review_locations(tmp_path, monkeypatch, kind):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "batch-a").mkdir()
+    (tmp_path / "dll-a").mkdir()
+
     class Run:
         stage = "done"
         output_dir = tmp_path
@@ -682,7 +683,7 @@ def test_completed_analysis_keeps_its_own_review_locations(tmp_path, monkeypatch
         if kind == "targeted"
         else {"raw_dir": "batch-a", "dll_dir": "dll-a"}
     )
-    jobs = AnalysisJobs(tmp_path)
+    jobs = AnalysisJobs(tmp_path / "config")
     try:
         jobs.start(kind, values)
         values.update(raw_dir="batch-b", dll_dir="dll-b")

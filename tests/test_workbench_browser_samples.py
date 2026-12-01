@@ -889,8 +889,8 @@ def test_both_flows_share_roles_and_exclusions(
     expect(page.locator("#analysis-job-message")).to_contain_text(
         "Browser fake progress"
     )
-    assert fake_runs.sample_annotations[-1] == sample_annotations_path(
-        config_dir, batch
+    assert fake_runs.sample_annotations[-1] == load_sample_metadata(
+        sample_annotations_path(config_dir, batch)
     )
     fake_runs.release.set()
     _wait_for_analysis_status(page, "已完成")
@@ -983,8 +983,7 @@ def test_groups_set_in_sample_info_reach_the_run_and_colour_review(
         "Browser fake progress"
     )
     assert {
-        row.raw_stem: row.group
-        for row in load_sample_metadata(fake_runs.sample_annotations[-1])
+        row.raw_stem: row.group for row in fake_runs.sample_annotations[-1]
     } == groups
     fake_runs.release.set()
     _wait_for_analysis_status(page, "已完成")
