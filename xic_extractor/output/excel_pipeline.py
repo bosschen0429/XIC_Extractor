@@ -78,6 +78,11 @@ def write_excel_from_run_output(
         rows,
         diagnostics=diagnostics,
         output_path=output_path,
+        sample_context=[
+            file.sample_metadata
+            for file in run_output.file_results
+            if file.sample_metadata is not None
+        ],
         identification_rows=identification_evidence_rows(run_output, targets),
     )
 

@@ -228,8 +228,10 @@ def test_parse_tabular_sequence_rejects_missing_identity_header(
         [["BatchA", 7]],
     )
 
-    with pytest.raises(SampleMetadataError, match="缺少樣品識別標頭"):
+    with pytest.raises(SampleMetadataError) as rejection:
         parse_sequence_file(sequence_file)
+    sequence_file.unlink()
+    assert "缺少樣品識別標頭" in str(rejection.value)
 
 
 @pytest.mark.parametrize("suffix", [".csv", ".xlsx"])

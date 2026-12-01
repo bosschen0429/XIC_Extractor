@@ -74,9 +74,8 @@ def summarize_targeted_results(
 
     Only study samples are counted: QC, STD, Blank and Other rows are expected
     to differ and are reported as counts per group instead. A sample's recorded
-    role (``recorded_sample_roles``) decides, else its recorded group; a target
-    with no study result stays listed with none. A role belongs to the target,
-    so the caller names its ISTD targets.
+    role decides, else its recorded group; a target with no study result stays
+    listed with none. The caller supplies the targets with the ISTD role.
     """
     roles = roles or {}
     groups: dict[str, str] = {}

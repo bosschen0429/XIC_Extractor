@@ -1,9 +1,10 @@
 from __future__ import annotations
 
-import csv
+from collections.abc import Sequence
+from dataclasses import asdict
 from pathlib import Path
 
-from openpyxl import Workbook, load_workbook
+from openpyxl import Workbook
 
 from xic_extractor.configuration.models import ExtractionConfig, Target
 from xic_extractor.output.metadata import build_metadata_rows
@@ -20,7 +21,11 @@ from xic_extractor.output.targeted_overview import (
     summarize_targeted_results,
 )
 from xic_extractor.output.workbook_styles import READING_SHEETS, _excel_text
-from xic_extractor.sample_metadata import recorded_sample_roles
+from xic_extractor.sample_metadata import (
+    SAMPLE_METADATA_COLUMNS,
+    SAMPLE_METADATA_SCHEMA_VERSION,
+    SampleMetadata,
+)
 
 
 def write_workbook_from_rows(
@@ -30,22 +35,20 @@ def write_workbook_from_rows(
     *,
     diagnostics: list[dict[str, str]],
     output_path: Path,
+    sample_context: Sequence[SampleMetadata] = (),
     identification_rows: list[dict] | None = None,
 ) -> Path:
     _require_counted_detection(rows)
     istd_targets = {target.label for target in targets if target.is_istd}
-    context = (
-        _input_table_rows(config.injection_order_source)
-        if config.injection_order_source is not None
-        else []
-    )
     overview = summarize_targeted_results(
         rows,
         rows_needing_look(rows, istd_targets),
         istd_targets=istd_targets,
-        roles=recorded_sample_roles(
-            context, list(dict.fromkeys(row["SampleName"] for row in rows))
-        ),
+        roles={
+            sample.sample_name: sample.sample_role
+            for sample in sample_context
+            if sample.sample_role is not None
+        },
     )
     metadata_rows = build_metadata_rows(config)
     run = dict(metadata_rows)
@@ -67,8 +70,8 @@ def write_workbook_from_rows(
     if diagnostics:
         build_diagnostic_events_sheet(wb.create_sheet("診斷事件"), diagnostics)
 
-    if len(context) > 1:
-        _embed_input_table(wb, "Sample Context", context)
+    if sample_context:
+        _build_sample_context_sheet(wb, sample_context)
 
     for sheet in wb.worksheets:
         if sheet.title not in READING_SHEETS:
@@ -81,48 +84,16 @@ def write_workbook_from_rows(
     return output_path
 
 
-def _input_table_rows(source: Path) -> list[tuple[object, ...]]:
-    if source.suffix.lower() == ".docx":
-        from xic_extractor.sequence_document import parse_sequence_docx
-
-        return [
-            ("injection_order", "sample_name", "description", "instrument_method"),
-            *(
-                (
-                    entry.injection_order,
-                    entry.doc_display_name,
-                    entry.sample_description,
-                    entry.instrument_method,
-                )
-                for entry in parse_sequence_docx(source)
-            ),
-        ]
-    if source.suffix.lower() in {".xlsx", ".xlsm"}:
-        original = load_workbook(source, read_only=True, data_only=True)
-        try:
-            return list(original.active.values)
-        finally:
-            original.close()
-    with source.open(encoding="utf-8-sig", newline="") as handle:
-        return [
-            tuple(row)
-            for row in csv.reader(
-                handle, delimiter="\t" if source.suffix.lower() == ".tsv" else ","
-            )
-        ]
-
-
-def _embed_input_table(
-    workbook: Workbook, title: str, rows: list[tuple[object, ...]]
+def _build_sample_context_sheet(
+    workbook: Workbook, samples: Sequence[SampleMetadata]
 ) -> None:
-    """Keep supplied decision inputs reviewable after private run files expire."""
-    sheet = workbook.create_sheet(title)
-    for values in rows:
+    """Keep the adopted result roster, not a copy of the input document."""
+    sheet = workbook.create_sheet("Sample Context")
+    sheet.append(SAMPLE_METADATA_COLUMNS)
+    for sample in samples:
+        values = {"schema_version": SAMPLE_METADATA_SCHEMA_VERSION, **asdict(sample)}
         sheet.append(
-            [
-                _excel_text(value) if isinstance(value, str) else value
-                for value in values
-            ]
+            [_excel_text(values[column]) for column in SAMPLE_METADATA_COLUMNS]
         )
     sheet.freeze_panes = "A2"
     sheet.auto_filter.ref = sheet.dimensions

@@ -25,7 +25,7 @@ def test_cli_flows_share_tsv_groups_and_excluded_population(tmp_path, monkeypatc
     write_sample_metadata(
         metadata,
         [
-            {"sample_name": "Case_A", "raw_stem": "Case_A", "group": "Case"},
+            {"sample_name": "Patient A", "raw_stem": "Case_A", "group": "Case"},
             {
                 "sample_name": "CaseA",
                 "raw_stem": "CaseA",
@@ -55,10 +55,21 @@ def test_cli_flows_share_tsv_groups_and_excluded_population(tmp_path, monkeypatc
         openpyxl.load_workbook(workbook_path, read_only=True, data_only=True)
     ) as workbook:
         values = list(workbook["XIC Results"].values)
+        context_header, *context_rows = workbook["Sample Context"].values
     targeted_rows = [dict(zip(values[0], row, strict=True)) for row in values[1:]]
     assert {row["SampleName"]: row["Group"] for row in targeted_rows} == {
         "Case_A": "Case",
         "Control": "Control",
+    }
+    assert {
+        (
+            row[context_header.index("sample_name")],
+            row[context_header.index("raw_stem")],
+        )
+        for row in context_rows
+    } == {
+        ("Case_A", "Case_A"),
+        ("Control", "Control"),
     }
 
     raw_paths = tuple(_raw_paths_from_dir(raw_dir, tmp_path, metadata))

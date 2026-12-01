@@ -910,26 +910,12 @@ def test_first_look_counts_study_samples_and_names_the_rest(tmp_path):
     assert len(item["details"]["records"]) == 7
 
 
-def _written_workbook(tmp_path, results, *, istd=(), samples=None, sequence=None):
-    """A workbook from the Targeted writer; `samples` is its sample metadata,
-    `sequence` another 上機資訊 file."""
+def _written_workbook(tmp_path, results, *, istd=()):
+    """A workbook from the Targeted writer."""
     from xic_extractor.configuration.execution_profile import ExecutionProfile
     from xic_extractor.configuration.models import ExtractionConfig, Target
     from xic_extractor.output.workbook_builder import write_workbook_from_rows
-    from xic_extractor.sample_metadata import SAMPLE_METADATA_COLUMNS
-    from xic_extractor.tabular_io import write_tsv
 
-    if samples is not None:
-        sequence = tmp_path / "samples.tsv"
-        write_tsv(
-            sequence,
-            [
-                {"schema_version": "sample_metadata", "sample_name": name}
-                | {"raw_stem": name, "sample_role": role, "group": group}
-                for name, role, group in samples
-            ],
-            SAMPLE_METADATA_COLUMNS,
-        )
     labels = list(dict.fromkeys(target for _, _, target, _ in results))
     config = ExtractionConfig(
         data_dir=tmp_path / "raw",
@@ -938,7 +924,6 @@ def _written_workbook(tmp_path, results, *, istd=(), samples=None, sequence=None
         ms2_precursor_tol_da=0.5,
         nl_min_intensity_ratio=0.01,
         execution=ExecutionProfile(backend="thread"),
-        injection_order_source=sequence,
     )
     rows = [
         {
@@ -1011,16 +996,23 @@ def test_a_batch_of_blanks_has_nothing_to_look_at_first(tmp_path):
     assert (overview["focus_count"], overview["other_samples"]) == (0, {"Blank": 5})
 
 
-def test_a_recorded_qc_role_is_not_a_study_sample_whatever_its_group(tmp_path):
+def test_inspector_opens_a_historical_workbook_with_recorded_qc_role(tmp_path):
+    """Copied annotations can have different sample names and column order."""
     studies = [(f"S{i}", "Tumor", "Analyte", True) for i in range(1, 5)]
     path = _written_workbook(
         tmp_path,
         [*studies, ("QC1", "Pool", "Analyte", False)],
-        samples=[*((s, "sample", "Tumor") for s, *_ in studies), ("QC1", "qc", "Pool")],
     )
-    (a1, a2), overview = _first_look(path)
-    assert a1 == "沒有需要先看的結果"
-    assert a2.startswith("4 個樣本 · 未納入：QC 1 針")
+    book = load_workbook(path)
+    context = book.create_sheet("Sample Context")
+    context.append(
+        ["raw_stem", "group", "schema_version", "sample_role", "sample_name"]
+    )
+    context.append(["QC1", "Pool", "sample_metadata", "qc", "QC display name"])
+    book.save(path)
+    book.close()
+    _, overview = _first_look(path)
+    assert overview["sample_count"] == 4
     assert (overview["focus_count"], overview["other_samples"]) == (0, {"QC": 1})
 
 
@@ -1052,25 +1044,3 @@ def test_a_targeted_result_opens_on_its_raw_folder_and_its_sample_info_groups(
         "S1": "Tumor",
         "S2": "Normal",
     }
-
-
-def test_a_word_sequence_document_is_kept_in_the_workbook(tmp_path):
-    from tests.sample_metadata_sequence_parsing_fixtures import _create_synthetic_docx
-
-    document = tmp_path / "sequence.docx"
-    _create_synthetic_docx(document)
-    path = _written_workbook(
-        tmp_path,
-        [("S1", "", "Analyte", True), ("S2", "", "Analyte", False)],
-        sequence=document,
-    )
-    book = load_workbook(path, read_only=True)
-    rows = list(book["Sample Context"].values)
-    book.close()
-    assert rows[0] == (
-        "injection_order",
-        "sample_name",
-        "description",
-        "instrument_method",
-    )
-    assert len(rows) > 1

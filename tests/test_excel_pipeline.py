@@ -61,38 +61,6 @@ def test_workbook_filters_belong_to_tables_not_overlapping_worksheet_ranges(tmp_
     book.close()
 
 
-def test_workbook_retains_nonempty_decision_inputs_without_sidecars(tmp_path):
-    from xic_extractor.output.excel_pipeline import write_excel_from_run_output
-
-    context = tmp_path / "sample.csv"
-    context.write_text(
-        "sample_name,sample_role,injection_order\nSampleA,sample,2\nSampleB,qc,1\n",
-        encoding="utf-8",
-    )
-    config = replace(
-        _config(tmp_path),
-        injection_order_source=context,
-    )
-    path = config.output_dir / "xic_results.xlsx"
-    write_excel_from_run_output(
-        config,
-        [_target("WithNL")],
-        _run_output(with_diagnostics=False),
-        output_path=path,
-    )
-    context.unlink()
-    assert list(path.parent.iterdir()) == [path]
-    wb = load_workbook(path)
-    assert list(wb["Sample Context"].values) == [
-        ("sample_name", "sample_role", "injection_order"),
-        ("SampleA", "sample", "2"),
-        ("SampleB", "qc", "1"),
-    ]
-    assert wb["Sample Context"].sheet_state == "hidden"
-    assert wb["Targets"]["A2"].value == "WithNL"
-    wb.close()
-
-
 def test_workbook_keeps_peak_events_in_a_hidden_diagnostic_sheet(tmp_path):
     from xic_extractor.output.excel_pipeline import write_excel_from_run_output
 

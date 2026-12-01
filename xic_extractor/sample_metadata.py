@@ -3,6 +3,7 @@ from __future__ import annotations
 import csv
 import re
 from collections.abc import Iterable, Mapping, Sequence
+from contextlib import ExitStack, closing
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Literal
@@ -271,25 +272,36 @@ def _require_sequence_header(
 
 
 def _parse_xlsx_sequence_table(xlsx_path: Path) -> list[dict[str, Any]]:
-    """Parse injection sequence table from Excel .xlsx workbook."""
+    """Parse Excel sequence rows without retaining the caller's frozen file.
+
+    Own the file handle even if openpyxl raises before returning a workbook.
+    """
     if not xlsx_path.is_file():
         raise SampleMetadataError(f"{xlsx_path}: file not found")
-    try:
-        import openpyxl
+    with ExitStack() as resources:
+        try:
+            import openpyxl
 
-        wb = openpyxl.load_workbook(xlsx_path, read_only=True)
-    except Exception as exc:
-        raise SampleMetadataError(
-            f"{xlsx_path}: failed to read Excel workbook: {exc}"
-        ) from exc
+            source = resources.enter_context(xlsx_path.open("rb"))
+            wb = resources.enter_context(
+                closing(openpyxl.load_workbook(source, read_only=True))
+            )
+        except Exception as exc:
+            raise SampleMetadataError(
+                f"{xlsx_path}: failed to read Excel workbook: {exc}"
+            ) from exc
+        return _read_xlsx_sequence_rows(wb, source_name=xlsx_path.name)
 
+
+def _read_xlsx_sequence_rows(wb: Any, *, source_name: str) -> list[dict[str, Any]]:
     best_sheet = None
     best_candidate: tuple[int, dict[str, int], tuple[str, ...], int] | None = None
     best_score = -1
 
     for sheet_name in wb.sheetnames:
         ws = wb[sheet_name]
-        candidate = _best_sequence_header(ws.iter_rows(values_only=True, max_row=20))
+        with closing(ws.iter_rows(values_only=True, max_row=20)) as rows:
+            candidate = _best_sequence_header(rows)
         if candidate is not None and candidate[3] > best_score:
             best_score = candidate[3]
             best_sheet = ws
@@ -299,7 +311,7 @@ def _parse_xlsx_sequence_table(xlsx_path: Path) -> list[dict[str, Any]]:
 
     best_header_row, best_header_map = _require_sequence_header(
         best_candidate,
-        source_name=xlsx_path.name,
+        source_name=source_name,
         source_kind="Excel 工作表",
     )
     assert best_sheet is not None
@@ -370,7 +382,7 @@ def _parse_xlsx_sequence_table(xlsx_path: Path) -> list[dict[str, Any]]:
         auto_order += 1
 
     if not results:
-        raise SampleMetadataError(f"{xlsx_path.name}: Excel 工作表沒有有效的樣品資料列")
+        raise SampleMetadataError(f"{source_name}: Excel 工作表沒有有效的樣品資料列")
     return results
 
 
