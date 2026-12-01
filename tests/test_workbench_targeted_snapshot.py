@@ -102,8 +102,15 @@ def test_targeted_cli_uses_the_batch_roster_confirmed_in_workbench(
         job = _terminal(workspace.analysis.jobs)["job"]
         assert job["status"] == "succeeded", job
         (workbench_path,) = job["result"]["published_paths"]
-        assert job["result"]["total_files"] == 2
-        assert job["sample_summary"] == job["result"]["sample_summary"]
+        status, completed, _ = request("/api/analysis")
+        assert status == 200
+        summary = completed["results"]["targeted"]
+        assert summary["total_files"] == 2
+        assert summary["target_count"] == 1
+        assert summary["istd_warnings"] == []
+        assert "targets" not in summary
+        assert "diagnostics_count" not in summary
+        assert job["sample_summary"] == summary["sample_summary"]
         assert job["sample_summary"]["raw_count"] == 3
         assert job["sample_summary"]["unopened_context"] == ["C.raw"]
         assert job["sample_summary"]["chronology_pending"] is False

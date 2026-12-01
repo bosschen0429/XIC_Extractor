@@ -198,7 +198,7 @@ def fake_runs(monkeypatch, tmp_path):
                 ),
                 "total_files": 1,
                 "istd_warnings": control.istd_warnings,
-                "targets": [{"label": "Browser target"}],
+                "target_count": 1,
                 "sample_count": 1,
                 "candidate_counts": {"total": 1},
                 **control.result,

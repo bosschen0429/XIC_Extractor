@@ -829,8 +829,7 @@ def test_empty_list_starts_from_the_example_and_exports_without_changing_batch(
     page.screenshot(path=str(tmp_path / "xlsx-list-workspace.png"), full_page=True)
 
 
-def test_drop_target_table_preview_cancel_and_confirm(workbench, tmp_path):
-
+def test_drop_target_table_preview_cancel_and_confirm(workbench, config_dir, tmp_path):
     from tests.targeted_fixtures import targeted_rows
     from xic_extractor.configuration.target_list_files import (
         create_target_list,
@@ -839,31 +838,40 @@ def test_drop_target_table_preview_cancel_and_confirm(workbench, tmp_path):
 
     page = workbench
     path = tmp_path / "renamed.xlsx"
-    save_target_list(create_target_list(targeted_rows()), path)
+    rows = targeted_rows()
+    rows[1]["delta_mass_mz"] = "+1.0034"
+    details = {
+        "settings": {"mz_tolerance_ppm": 7.5},
+        "ions": {
+            "analyte": [
+                {
+                    "label": "M+1",
+                    "offset_mz": 1.0034,
+                    "ratio_min": 0.2,
+                    "ratio_max": 0.8,
+                    "compare_shape": False,
+                }
+            ]
+        },
+    }
+    save_target_list(create_target_list(rows, delta_mass=details), path)
+    payload = path.read_bytes()
     batch = page.locator("#t-data_dir").input_value()
+    saved = config_dir / "workspace.json"
+    before = saved.read_bytes()
     for confirm in [False, True]:
-        transfer = page.evaluate_handle(
-            """({name, content}) => {
-            const bytes = Uint8Array.from(atob(content), c => c.charCodeAt(0));
-            const transfer = new DataTransfer();
-            transfer.items.add(new File([bytes], name));
-            return transfer;
-        }""",
-            {
-                "name": path.name,
-                "content": base64.b64encode(path.read_bytes()).decode(),
-            },
-        )
-        page.locator("#target-dropzone").dispatch_event(
-            "drop", {"dataTransfer": transfer}
-        )
+        _drop_file(page, "#target-dropzone", path.name, payload)
         expect(page.locator("#target-import-summary")).to_contain_text(
             "renamed.xlsx · 2 個目標（ISTD 1 個）"
         )
         expect(page.locator("#target-import-rows tr").nth(1)).to_contain_text(
             "standard"
         )
+        expect(page.locator("#target-import-rows tr").nth(1)).to_contain_text(
+            "Delta Mass +1.0034"
+        )
         expect(page.locator("#target-preview")).to_contain_text("Browser target")
+        assert saved.read_bytes() == before
         if confirm:
             page.locator("#target-import-confirm").click()
         else:
@@ -879,6 +887,23 @@ def test_drop_target_table_preview_cancel_and_confirm(workbench, tmp_path):
     )
     expect(page.locator("#target-import-status")).to_contain_text("不支援 .xls")
     expect(page.locator("#target-preview")).to_contain_text("analyte")
+    assert saved.read_bytes() == before
+
+    page.locator("#target-edit").click()
+    page.locator("#target-delta-advanced summary").click()
+    expect(page.get_by_role("spinbutton", name="m/z 容差（ppm）")).to_have_value("7.5")
+    _, delta = _target_specificity(page, 2)
+    delta.click()
+    editor = page.locator(".target-delta-row .delta-editor")
+    expect(editor.get_by_role("textbox", name="Δm/z（第 1 個伴隨離子）")).to_have_value(
+        "+1.0034"
+    )
+    expect(
+        editor.get_by_role("textbox", name="強度比範圍（第 1 個伴隨離子）")
+    ).to_have_value("0.2–0.8")
+    expect(
+        editor.get_by_role("checkbox", name="比對峰形（第 1 個伴隨離子）")
+    ).not_to_be_checked()
 
 
 @pytest.mark.parametrize("extension,drop", [("xlsx", True), ("tsv", False)])

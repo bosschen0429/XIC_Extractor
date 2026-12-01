@@ -157,7 +157,6 @@ class AnalysisWorkspace:
         self._available: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
             "paths/validate": self._paths_validate,
             "preferences": self._preferences,
-            "targets/import": self._targets_import,
             "thermo-reader/status": self._check_thermo_reader,
             "method": self._method,
             "istd": partial(self._istd, upload=False),
@@ -407,11 +406,6 @@ class AnalysisWorkspace:
         from xic_workbench.target_import import preview_target_upload
 
         return preview_target_upload(values.get("name"), values.get("content"))
-
-    def _targets_import(self, values: dict[str, Any]) -> dict[str, Any]:
-        from xic_workbench.target_import import import_targets
-
-        return {"targets": import_targets(Path(values["path"]))}
 
     def _check_thermo_reader(self, values: dict[str, Any]) -> dict[str, Any]:
         dll_dir = values.get("dll_dir", "")

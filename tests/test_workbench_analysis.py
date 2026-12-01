@@ -123,10 +123,7 @@ def test_analysis_failure_and_cancel_retain_previous_published_results(
                 self.available_outputs = (("結果", output),)
                 return {
                     "published_paths": [str(output)],
-                    "targets": [
-                        {"label": "A", "median_area": 10},
-                        {"label": "B", "median_area": 29},
-                    ],
+                    "target_count": 2,
                 }
             self.progress(1, 2, "second.raw")
             entered.set()
@@ -287,11 +284,6 @@ def test_saved_workbench_method_is_the_next_cli_run(isolated_config_dir, monkeyp
         ):
             assert request("/api/targeted/save", invalid)[0] == 400
             assert (isolated_config_dir / "workspace.json").read_bytes() == before
-        malformed = base / "broken.csv"
-        malformed.write_text("label,mz\nBroken\n", encoding="utf-8")
-        status, error, _ = request("/api/targets/import", {"path": str(malformed)})
-        assert status == 400 and "fewer values than columns" in str(error)
-        assert request("/api/config")[1]["targets"] == [row]
         assert (
             request("/api/preferences", {"theme": "dark", "view": "targeted"})[0] == 200
         )

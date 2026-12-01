@@ -28,16 +28,22 @@ def _run(tmp_path, *, output_dir=None, should_cancel=lambda: False):
     )
 
 
-def test_targeted_run_publishes_one_workbook_and_reports_missing_istd(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("qc_counted", [False, True])
+def test_targeted_run_publishes_workbook_and_warns_about_istd_across_the_batch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, qc_counted: bool
 ) -> None:
-    heights = {"SampleA": 1000, "SampleB": 2200}
+    heights = {"Study": 1000, "PooledQC": 2200 if qc_counted else 0}
     synthetic_batch(tmp_path, monkeypatch, heights)
+    sequence = tmp_path / "sequence.csv"
+    sequence.write_text(
+        "File Name,Sample Type\nStudy,Sample\nPooledQC,QC\n", encoding="utf-8"
+    )
     config_dir = tmp_path / "config"
     save_workspace(
         config_dir,
+        settings={"injection_order_source": str(sequence)},
         target_list=create_target_list(
-            [TARGET, {**TARGET, "label": "ISTD", "mz": "250", "role": "istd"}]
+            [{**TARGET, "mz": "250"}, {**TARGET, "label": "ISTD", "role": "istd"}]
         ),
     )
     output_dir = tmp_path / "chosen-output"
@@ -49,17 +55,23 @@ def test_targeted_run_publishes_one_workbook_and_reports_missing_istd(
     assert re.fullmatch(r"xic_results_\d{8}_\d{4}\.xlsx", workbook.name)
     assert summary["published_paths"] == [str(workbook)]
     assert summary["excel_path"] == str(workbook)
-    assert summary["total_files"] == len(heights)
-    assert summary["istd_warnings"] == [{"label": "ISTD", "detected": 0, "total": 2}]
+    assert summary["total_files"] == 2
+    assert summary["target_count"] == 2
+    assert summary["istd_warnings"] == (
+        [] if qc_counted else [{"label": "ISTD", "detected": 1, "total": 2}]
+    )
     with closing(load_workbook(workbook, read_only=True, data_only=True)) as book:
+        assert "未納入：QC 1 針" in book["摘要"]["A2"].value
+        assert "ISTD 全部計入" in book["摘要"]["A2"].value
         headers, *values = book["XIC Results"].values
         rows = [dict(zip(headers, row, strict=True)) for row in values]
     assert {
-        (row["SampleName"], row["Target"], row["Counted Detection"]) for row in rows
+        (row["SampleName"], row["Target"]): row["Counted Detection"] for row in rows
     } == {
-        (sample, label, counted)
-        for sample in heights
-        for label, counted in (("Analyte", "TRUE"), ("ISTD", "FALSE"))
+        ("Study", "Analyte"): "FALSE",
+        ("PooledQC", "Analyte"): "FALSE",
+        ("Study", "ISTD"): "TRUE",
+        ("PooledQC", "ISTD"): "TRUE" if qc_counted else "FALSE",
     }
 
 
