@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Iterable
+from contextlib import ExitStack, nullcontext
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -37,7 +38,7 @@ from xic_extractor.configuration.signal_processing_profile import (
 )
 from xic_extractor.peak_detection.ms1_morphology import gaussian15_morphology_trace
 from xic_extractor.peak_detection.observations import physical_peak_trace_span
-from xic_extractor.raw_reader import open_raw
+from xic_extractor.raw_reader import RawFileHandle, open_raw
 from xic_inspector.sources.curve_bundle import (
     SAME_MZ_ROLE,
     ChromatogramCurve,
@@ -66,6 +67,66 @@ class _RawRead:
         self.location = location
         self.window = window
         self.same_mz = same_mz
+
+
+_WARM_MZ, _WARM_SPAN_MIN, _WARM_PPM = 500.0, 0.05, 10.0
+
+
+class ReviewRawFiles:
+    """RAW files a review keeps open between reads, until it is closed.
+
+    A handle just opened spends most of a window read warming up; one kept open
+    reads the next window in a fraction of that. Open files can be read by
+    other programs but not moved or renamed.
+    """
+
+    def __init__(self) -> None:
+        self._open: dict[Path, tuple[tuple[int, int], RawFileHandle, ExitStack]] = {}
+
+    def __enter__(self) -> ReviewRawFiles:
+        return self
+
+    def __exit__(self, *_args: object) -> None:
+        self.close()
+
+    def handle(
+        self, path: Path, dll_dir: Path, saved: MassRecalibrationResult | None
+    ) -> RawFileHandle:
+        stat = path.stat()
+        revision = (stat.st_mtime_ns, stat.st_size)
+        kept = self._open.pop(path, None)
+        if kept is not None and kept[0] != revision:
+            kept[2].close()
+            kept = None
+        if kept is None:
+            stack = ExitStack()
+            handle = stack.enter_context(
+                open_raw(
+                    path,
+                    dll_dir,
+                    mass_recalibration=MassRecalibration.NONE
+                    if saved is None
+                    else saved.policy,
+                )
+            )
+            if saved is not None:
+                handle.use_mass_recalibration_result(saved)
+            kept = (revision, handle, stack)
+        self._open[path] = kept
+        return kept[1]
+
+    def warm(
+        self, path: Path, dll_dir: Path, saved: MassRecalibrationResult | None
+    ) -> None:
+        """Open ``path`` and make the slow first read, so the next one is fast."""
+        handle = self.handle(path, dll_dir, saved)
+        start, _ = handle.acquisition_rt_bounds()
+        handle.extract_xic(_WARM_MZ, start, start + _WARM_SPAN_MIN, _WARM_PPM)
+
+    def close(self) -> None:
+        opened, self._open = self._open, {}
+        for _, _, stack in opened.values():
+            stack.close()
 
 
 class RunSettings:
@@ -110,8 +171,12 @@ def review_curve_bundle(
     settings: RunSettings | None = None,
     is_cancelled: Callable[[], bool] = lambda: False,
     on_progress: Callable[[int, int, str], None] | None = None,
+    raw_files: ReviewRawFiles | None = None,
 ) -> tuple[CurveBundle, list[str]]:
     """Saved curves of the requested samples, and RAW reads for the rest.
+
+    RAW files stay open in ``raw_files`` for its owner to close; without one,
+    they are closed before returning.
 
     With ``same_mz_curves`` and a RAW folder, every sample with a value at this
     m/z also gets one curve spanning all rows' apexes there.
@@ -143,14 +208,16 @@ def review_curve_bundle(
         reads += _same_mz_reads(curves, padding_min)
     if reads:
         assert raw_dir is not None and dll_dir is not None
-        read, missing = _raw_traces(
-            reads,
-            raw_dir=raw_dir,
-            dll_dir=dll_dir,
-            settings=settings,
-            is_cancelled=is_cancelled,
-            on_progress=on_progress,
-        )
+        with nullcontext(raw_files) if raw_files else ReviewRawFiles() as files:
+            read, missing = _raw_traces(
+                reads,
+                raw_dir=raw_dir,
+                dll_dir=dll_dir,
+                settings=settings,
+                raw_files=files,
+                is_cancelled=is_cancelled,
+                on_progress=on_progress,
+            )
         traces += read
         unusable |= missing
     represented = {trace.sample_id for trace in traces if trace.role != SAME_MZ_ROLE}
@@ -232,10 +299,11 @@ def _raw_traces(
     raw_dir: Path,
     dll_dir: Path,
     settings: RunSettings,
+    raw_files: ReviewRawFiles,
     is_cancelled: Callable[[], bool],
     on_progress: Callable[[int, int, str], None] | None = None,
 ) -> tuple[list[CurveBundleTrace], set[str]]:
-    """Read each window from the RAW of the same name, opening each RAW once.
+    """Read each window from the RAW of the same name, kept open in ``raw_files``.
 
     A sample is unusable when none of its review windows has signal.
     """
@@ -249,43 +317,34 @@ def _raw_traces(
         _check_cancel(is_cancelled)
         raw_path = raw_paths[stem]
         saved = settings.mass_results.get(stem)
-        with open_raw(
-            raw_path,
-            dll_dir,
-            mass_recalibration=MassRecalibration.NONE
-            if saved is None
-            else saved.policy,
-        ) as raw:
-            if saved is not None:
-                raw.use_mass_recalibration_result(saved)
-            usable = False
-            for read in sample_reads:
-                _check_cancel(is_cancelled)
-                location = read.location
-                lower, upper = read.window
-                rt, intensity = raw.extract_xic(location.mz, lower, upper, location.ppm)
-                trace = _trace(
-                    location,
-                    rt,
-                    intensity,
-                    settings.profile,
-                    role=SAME_MZ_ROLE if read.same_mz else "diagnostic_reacquisition",
-                    flags={"new_diagnostic_extraction": True}
-                    if read.same_mz
-                    else {
-                        "new_diagnostic_extraction": True,
-                        "acquired_at_group_position": location.physical_peak_key
-                        is None,
-                    },
-                    window=read.window,
-                )
-                if trace is None:
-                    continue
-                if read.same_mz:
-                    trace = replace(trace, trace_id=f"same-mz:{location.sample_key}")
-                else:
-                    usable = True
-                traces.append(trace)
+        raw = raw_files.handle(raw_path, dll_dir, saved)
+        usable = False
+        for read in sample_reads:
+            _check_cancel(is_cancelled)
+            location = read.location
+            lower, upper = read.window
+            rt, intensity = raw.extract_xic(location.mz, lower, upper, location.ppm)
+            trace = _trace(
+                location,
+                rt,
+                intensity,
+                settings.profile,
+                role=SAME_MZ_ROLE if read.same_mz else "diagnostic_reacquisition",
+                flags={"new_diagnostic_extraction": True}
+                if read.same_mz
+                else {
+                    "new_diagnostic_extraction": True,
+                    "acquired_at_group_position": location.physical_peak_key is None,
+                },
+                window=read.window,
+            )
+            if trace is None:
+                continue
+            if read.same_mz:
+                trace = replace(trace, trace_id=f"same-mz:{location.sample_key}")
+            else:
+                usable = True
+            traces.append(trace)
         if not usable and any(not read.same_mz for read in sample_reads):
             unusable.add(stem)
         if on_progress is not None:

@@ -32,6 +32,7 @@ from xic_extractor.configuration.signal_processing_profile import (
 from xic_extractor.output.alignment.pipeline_outputs import _write_metadata_json
 from xic_workbench.review_curves import (
     ReviewAcquisitionCancelled,
+    ReviewRawFiles,
     review_curve_bundle,
 )
 
@@ -313,6 +314,38 @@ def test_empty_cell_reads_the_group_position_and_leaves_results_unchanged(
         } == {"S1": (100, 7.9), "S2": (200, 8.1)}
     assert traces["S3"].integration is None
     assert [path.read_bytes() for path in (review, matrix)] == originals
+
+
+def test_a_review_keeps_each_raw_open_until_it_changes_or_the_review_closes(
+    tmp_path, monkeypatch
+):
+    review, _ = _group_with_missing_apex_review(tmp_path)
+    curves = read_review_curves(review, feature_id="G1")
+    opened = []
+    _install_distinct_curve_raws(monkeypatch, opened)
+
+    def read(raw_files=None):
+        return review_curve_bundle(
+            review,
+            curves,
+            key="G1",
+            sample_ids=("S1", "S2"),
+            raw_dir=tmp_path,
+            dll_dir=tmp_path,
+            raw_files=raw_files,
+        )[0]
+
+    with ReviewRawFiles() as raw_files:
+        first = read(raw_files)
+        assert read(raw_files) == first
+        assert sorted(opened) == ["S1.raw", "S2.raw"]
+        (tmp_path / "S1.raw").write_bytes(b"acquired again")
+        read(raw_files)
+        assert sorted(opened) == ["S1.raw", "S1.raw", "S2.raw"]
+    opened.clear()
+    assert read() == first
+    read()
+    assert sorted(opened) == ["S1.raw", "S1.raw", "S2.raw", "S2.raw"]
 
 
 def test_raw_read_finds_a_raw_kept_in_a_subfolder(tmp_path, monkeypatch):
