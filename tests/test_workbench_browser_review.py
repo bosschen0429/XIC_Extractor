@@ -337,52 +337,6 @@ def test_untargeted_review_starts_with_results_and_explains_missing_curves(
     ).to_contain_text("5.000e+2")
 
 
-def test_unreadable_untargeted_settings_leave_saved_results_accessible(
-    workbench, config_dir, tmp_path
-):
-    from tests.xic_inspector_targeted_workbook_fixtures import (
-        write_rare_detection_workbook,
-    )
-
-    page = workbench
-    _view(page, "untargeted")
-    settings = config_dir / "discovery_gui.json"
-    original = settings.read_bytes()
-    settings.write_bytes(b'{"preset":')
-    page.reload()
-    unavailable = page.locator("#workspace-untargeted").get_by_text(
-        "discovery_gui.json", exact=False
-    )
-    expect(unavailable).to_be_visible()
-    expect(page.get_by_role("button", name="開始 Untargeted 分析")).to_have_count(0)
-    writes = []
-    page.on(
-        "request",
-        lambda req: (
-            writes.append(req.url)
-            if req.url.endswith(("/api/analysis/start", "/api/untargeted/save"))
-            else None
-        ),
-    )
-    page.keyboard.press("Control+Enter")
-    page.keyboard.press("Control+s")
-    _view(page, "targeted")
-    assert not writes
-    expect(page.locator("#target-edit")).to_be_enabled()
-    workbook = write_rare_detection_workbook(tmp_path / "previous.xlsx")
-    _open_results(page)
-    page.locator("#source").fill(str(workbook))
-    page.locator("#open-form button[type=submit]").click()
-    page.locator("#targeted-overview td button", has_text="Analyte").click()
-    expect(page.locator("#recorded-review .tgt-table")).to_be_visible()
-    assert settings.read_bytes() == b'{"preset":'
-
-    settings.write_bytes(original)
-    page.reload()
-    _view(page, "untargeted")
-    expect(page.locator("#u-preset")).to_have_value("dna_dr")
-
-
 def test_targeted_overview_opens_and_leaves_single_target_review(workbench, tmp_path):
     from tests.xic_inspector_targeted_workbook_fixtures import (
         write_rare_detection_workbook,

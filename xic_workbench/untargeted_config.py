@@ -66,7 +66,7 @@ def _read_saved_config(path: Path) -> dict[str, Any]:
     except (OSError, ValueError) as exc:
         raise ConfigError(
             f"{path}: Untargeted 設定檔無法讀取，原檔已保留。"
-            "請修正檔案，或將它改名以使用預設值，再重新載入 Workbench。"
+            "請修正檔案，或將它改名後重新開啟 Workbench，以預設值重新開始。"
         ) from exc
 
 

@@ -17,7 +17,7 @@ function setDllDir(value) {
   if (state.config.settings.dll_dir !== value)
     for (const page of Object.keys(samplePages)) sampleMetadata.clear(page);
   updateTargetedSettings({ dll_dir: value });
-  if (state.config.untargeted) updateUntargetedSettings({ dll_dir: value });
+  updateUntargetedSettings({ dll_dir: value });
   for (const id of ["t-dll_dir", "u-dll_dir", "dll-dir"]) {
     if ($(id)) $(id).value = value;
   }
@@ -71,7 +71,7 @@ export function bindReader() {
       return;
     setDllDir(event.target.value);
     dirtyTargeted();
-    if (state.config.untargeted) dirty("untargeted");
+    dirty("untargeted");
     const version = readerValidation;
     const dllDir = event.target.value.trim();
     readerTimer = setTimeout(async () => {
