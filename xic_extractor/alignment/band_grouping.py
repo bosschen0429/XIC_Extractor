@@ -33,6 +33,7 @@ from xic_extractor.alignment.peak_band_linking import (
     join_bands_through_link_candidates,
     link_peak_bands,
     link_with_band_drift,
+    settle_members_on_lines,
 )
 from xic_extractor.alignment.rt_drift import ROW_MIN_SAMPLES
 from xic_extractor.alignment.rt_frame import RtFrame
@@ -72,11 +73,14 @@ def group_peak_bands(
     stage: Literal["bootstrap", "final", "vote", "targeted"] = "final",
     known_identity_bindings: Sequence[tuple[str, str]] = (),
     link_candidates: Sequence[tuple[str, float, float]] = (),
+    join_segments: bool = True,
 ) -> tuple[CrossSamplePeakGroupHypothesis, ...]:
     """Bind independently known identities and link the remaining measured peaks.
 
     ``link_candidates`` are (sample, m/z, measured apex RT) of weaker peaks of
     these ions; only the final rows read them, to join bands they connect.
+    Without ``join_segments`` the final rows are the linked bands themselves:
+    neither levels nor weaker peaks join two of them.
     """
     labels = dict((*rt_frame.known_identity_bindings, *known_identity_bindings))
     precursor_ppm = min(config.precursor_mz_tolerance_ppm, MAX_BAND_PRECURSOR_SPAN_PPM)
@@ -122,7 +126,7 @@ def group_peak_bands(
             batch_state_lookup=lookup,
             unite_seeds=stage == "final",
         )
-        if stage == "final":
+        if stage == "final" and join_segments:
             bands = join_bands_across_gaps(
                 bands,
                 points,
@@ -130,17 +134,19 @@ def group_peak_bands(
                 has_direct_support=has_cid_nl_activation_support,
                 precursor_ppm=precursor_ppm,
             )
-            bands = join_bands_through_link_candidates(
-                bands,
-                points,
-                tuple(
-                    (stem, _measured_rt_in_frame(stem, rt, rt_frame), mz)
-                    for stem, mz, rt in link_candidates
-                ),
-                injections=injections,
-                has_direct_support=has_cid_nl_activation_support,
-                precursor_ppm=precursor_ppm,
+            weaker_peaks = tuple(
+                (stem, _measured_rt_in_frame(stem, rt, rt_frame), mz)
+                for stem, mz, rt in link_candidates
             )
+            for settle in (join_bands_through_link_candidates, settle_members_on_lines):
+                bands = settle(
+                    bands,
+                    points,
+                    weaker_peaks,
+                    injections=injections,
+                    has_direct_support=has_cid_nl_activation_support,
+                    precursor_ppm=precursor_ppm,
+                )
     groups = []
     for label, members in sorted(known.items()):
         mzs = [owner.peak.mz for owner in members]

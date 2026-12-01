@@ -493,22 +493,46 @@ def test_two_lines_that_jump_together_stay_two_rows():
     }
 
 
-def test_a_band_holding_two_peaks_of_the_other_line_still_joins_its_own():
+def test_members_on_the_other_line_leave_and_the_rest_join_their_own_line():
     """Two bands on the lower of two lines; the larger took the upper peak twice.
 
     Most of its members are the earlier peak of the pair, as all of the smaller
-    band's are, so the two are one line.
+    band's are, so the two are one line. The two members on the upper line, in
+    injections where the lower line has its own peak, are the other compound:
+    they leave, and being two direct peaks on one line they are its row.
     """
+    upper = (3, 7)
     large = tuple(
         cid_nl_owner(
-            f"S{i}", "large", apex_rt=20.35 if i in (3, 7) else 20.0, precursor_mz=500.0
+            f"S{i}", "large", apex_rt=20.35 if i in upper else 20.0, precursor_mz=500.0
         )
         for i in range(10)
     )
     small = _segment("small", (30, 31, 32), 20.0)
-    other = [(f"S{i}", 500.0, 20.0 if i in (3, 7) else 20.35) for i in range(10)]
+    other = [(f"S{i}", 500.0, 20.0 if i in upper else 20.35) for i in range(10)]
     other += [(f"S{i}", 500.0, 20.35) for i in range(10, 33)]
     lower = [(f"S{i}", 500.0, 20.0) for i in range(10, 30)]
+    stray = tuple(o for o in large if o.peak.rt_apex_min == 20.35)
+    kept = tuple(o for o in large if o.peak.rt_apex_min == 20.0)
     assert _rows_with_candidates(large + small, tuple(other + lower), positions=33) == {
-        _members(large, small)
+        _members(kept, small),
+        _members(stray),
     }
+
+
+def test_a_single_detection_on_a_rows_line_at_its_level_joins_it():
+    """A two-member band 0.37 min apart has no line of its own.
+
+    Its member at the row's level, on the row's line, joins the row, as does a
+    single detection there. Its other member is another peak and stays out.
+    """
+    row = _segment("row", range(5, 12), 20.0)
+    single = _segment("single", (20,), 20.02)
+    on_line = _segment("pair", (30,), 19.98)
+    off_line = _segment("pair", (26,), 19.63)
+    weaker = tuple((f"S{i}", 500.0, 20.0) for i in (*range(12, 20), *range(21, 30)))
+    rows = _rows_with_candidates(
+        row + single + on_line + off_line, weaker, positions=33
+    )
+    assert _members(row, single, on_line) in rows
+    assert _members(off_line) in rows

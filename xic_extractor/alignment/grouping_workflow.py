@@ -210,21 +210,84 @@ def finalize_cid_nl_bands(
     known_identity_bindings: Sequence[tuple[str, str]] = (),
     link_candidates: Sequence[tuple[str, float, float]] = (),
 ) -> tuple[CrossSamplePeakGroupHypothesis, ...]:
-    """Share the complete final membership decision with the replay reader."""
-    return reject_low_contrast_groups(
-        reject_inconsistent_groups(
-            merge_one_band_groups(
-                group_peak_bands(
-                    owners,
+    """Share the complete final membership decision with the replay reader.
+
+    Bands joined across injections are then checked as one row. A joined row
+    that fails its shape or contrast check, while a band it was made of passes
+    on its own, was not one compound: the join is undone, and that band and the
+    rows the join had changed around it stand as they do without any join. A
+    row no band of which passes stays rejected. The two answers are compared by
+    sample and apex: a band consolidated into one envelope has new owners, and
+    where the two answers measure different peaks nothing is undone.
+    """
+
+    def checked(join_segments: bool) -> tuple[CrossSamplePeakGroupHypothesis, ...]:
+        return reject_low_contrast_groups(
+            reject_inconsistent_groups(
+                merge_one_band_groups(
+                    group_peak_bands(
+                        owners,
+                        config=config,
+                        rt_frame=rt_frame,
+                        known_identity_bindings=known_identity_bindings,
+                        link_candidates=link_candidates,
+                        join_segments=join_segments,
+                    ),
                     config=config,
-                    rt_frame=rt_frame,
-                    known_identity_bindings=known_identity_bindings,
-                    link_candidates=link_candidates,
-                ),
-                config=config,
+                )
             )
         )
-    )
+
+    joined = checked(True)
+    if not any(group.disposition == "rejected" for group in joined):
+        return joined
+    apart = checked(False)
+
+    def peaks(group: CrossSamplePeakGroupHypothesis) -> frozenset[tuple[str, float]]:
+        return frozenset(
+            (owner.sample_stem, owner.peak.rt_apex_min) for owner in group.owners
+        )
+
+    apart_of_peak = {peak: part for part in apart for peak in peaks(part)}
+    joined_of_peak = {peak: group for group in joined for peak in peaks(group)}
+    undone: dict[str, tuple[CrossSamplePeakGroupHypothesis, ...]] = {}
+    replaced: set[str] = set()
+    for group in joined:
+        if group.disposition != "rejected" or group.group_hypothesis_id in replaced:
+            continue
+        differently_divided = {group.group_hypothesis_id: group}
+        parts: dict[str, CrossSamplePeakGroupHypothesis] = {}
+        pending = list(peaks(group))
+        comparable = True
+        while pending and comparable:
+            peak = pending.pop()
+            part, row = apart_of_peak.get(peak), joined_of_peak.get(peak)
+            if part is None or row is None:
+                comparable = False
+                break
+            if part.group_hypothesis_id not in parts:
+                parts[part.group_hypothesis_id] = part
+                pending.extend(peaks(part))
+            if row.group_hypothesis_id not in differently_divided:
+                differently_divided[row.group_hypothesis_id] = row
+                pending.extend(peaks(row))
+        if (
+            comparable
+            and len(parts) > 1
+            and any(
+                part.disposition == "established" and peaks(part) <= peaks(group)
+                for part in parts.values()
+            )
+        ):
+            replaced.update(differently_divided)
+            undone[group.group_hypothesis_id] = tuple(parts.values())
+    result: list[CrossSamplePeakGroupHypothesis] = []
+    for group in joined:
+        if group.group_hypothesis_id in undone:
+            result.extend(undone[group.group_hypothesis_id])
+        elif group.group_hypothesis_id not in replaced:
+            result.append(group)
+    return tuple(result)
 
 
 def admit_cid_nl_group_backfills(
