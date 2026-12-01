@@ -257,8 +257,12 @@ class AnalysisJobs:
             sample_annotations_path,
         )
         from xic_workbench.untargeted import parse_request
-        from xic_workbench.untargeted_config import write_untargeted_config
+        from xic_workbench.untargeted_config import (
+            read_untargeted_config,
+            write_untargeted_config,
+        )
 
+        read_untargeted_config(config_dir=self.config_dir)
         if values.get("raw_dir") and values.get("dll_dir"):
             raw_dir = Path(values["raw_dir"])
             if sample_annotations_path(self.config_dir, raw_dir).is_file() or (
@@ -286,13 +290,14 @@ class AnalysisJobs:
         except Exception:
             run_dir.rmdir()
             raise
-        from xic_workbench.config_io import write_dll_dir
-
         runner = UntargetedAnalysis(
             request, progress=self._progress, should_cancel=self._cancel.is_set
         )
-        write_dll_dir(values["dll_dir"], config_dir=self.config_dir)
-        write_untargeted_config(values, config_dir=self.config_dir)
+        write_untargeted_config(
+            values,
+            config_dir=self.config_dir,
+            shared_settings={"dll_dir": values["dll_dir"]},
+        )
         return runner
 
     def _run(self, kind: str, values: dict[str, Any]) -> dict[str, Any]:

@@ -198,6 +198,7 @@ class AnalysisWorkspace:
         from xic_workbench.untargeted_config import read_untargeted_config
 
         raw = read_settings(config_dir=self.config_dir)
+        discovery = read_untargeted_config(config_dir=self.config_dir)
         overrides = {}
         if self.defaults.get("dll_dir"):
             overrides["dll_dir"] = self.defaults["dll_dir"]
@@ -225,7 +226,6 @@ class AnalysisWorkspace:
             settings["dll_dir"] = reader["installed_dir"]
             reader = {**reader, "dll_dir": reader["installed_dir"], "dll_errors": []}
             warnings.append("RawFileReader：使用本機已安裝版本。")
-        discovery = read_untargeted_config(config_dir=self.config_dir)
         discovery["dll_dir"] = settings.get("dll_dir", "")
         batch = settings.get("data_dir", "")
         discovery["raw_dir"] = "" if batch == unset else batch
@@ -457,7 +457,6 @@ class AnalysisWorkspace:
 
     def _untargeted_save(self, values: dict[str, Any]) -> dict[str, Any]:
         from xic_extractor.settings_schema import CANONICAL_SETTINGS_DEFAULTS
-        from xic_workbench.config_io import write_application_settings
         from xic_workbench.untargeted_config import write_untargeted_config
 
         shared = {}
@@ -467,9 +466,9 @@ class AnalysisWorkspace:
             shared["data_dir"] = (
                 values["raw_dir"] or CANONICAL_SETTINGS_DEFAULTS["data_dir"]
             )
-        if shared:
-            write_application_settings(shared, config_dir=self.config_dir)
-        write_untargeted_config(values, config_dir=self.config_dir)
+        write_untargeted_config(
+            values, config_dir=self.config_dir, shared_settings=shared
+        )
         return {"message": "批次與方法設定已儲存。"}
 
     def _method(self, values: dict[str, Any]) -> dict[str, Any]:
