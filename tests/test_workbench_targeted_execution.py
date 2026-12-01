@@ -13,6 +13,7 @@ from openpyxl import load_workbook
 from tests.targeted_cli_fixtures import TARGET, synthetic_batch
 from xic_extractor.analysis_set import discover_raw_files
 from xic_extractor.configuration.loader import prepare_targeted_config
+from xic_extractor.configuration.target_list_files import create_target_list
 from xic_extractor.configuration.workspace_state import save_workspace
 from xic_workbench import targeted
 
@@ -35,7 +36,9 @@ def test_targeted_run_publishes_one_workbook_and_reports_missing_istd(
     config_dir = tmp_path / "config"
     save_workspace(
         config_dir,
-        targets=[TARGET, {**TARGET, "label": "ISTD", "mz": "250", "role": "istd"}],
+        target_list=create_target_list(
+            [TARGET, {**TARGET, "label": "ISTD", "mz": "250", "role": "istd"}]
+        ),
     )
     output_dir = tmp_path / "chosen-output"
     run = _run(tmp_path, output_dir=output_dir)

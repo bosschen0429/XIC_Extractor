@@ -108,45 +108,21 @@ def test_only_the_last_closed_tab_stops_an_idle_workspace(tmp_path):
 def test_background_work_and_unseen_completion_survive_until_reopened(
     tmp_path, monkeypatch
 ):
-    from tests.matrix_curation_fixtures import alignment_output, sample_payload
-    from xic_extractor.matrix_curation.export import CurationEvaluation
-    from xic_extractor.matrix_curation.published import SUMMARY_NAME
-
     started, finish = threading.Event(), threading.Event()
-    source = alignment_output(tmp_path / "alignment")
-    output = tmp_path / "curated"
-    summary = output / SUMMARY_NAME
-    write_to = CurationEvaluation.write_to
 
-    def write_after_close(evaluation, output_dir):
+    def read_samples(*args, **kwargs):
         started.set()
         assert finish.wait(10)
-        return write_to(evaluation, output_dir)
+        return {"samples": [], "summary": {"sample_count": 0}}
 
-    monkeypatch.setattr(CurationEvaluation, "write_to", write_after_close)
+    monkeypatch.setattr("xic_workbench.samples.read_batch_samples", read_samples)
     with _timed_server(tmp_path / "config") as (workspace, server, thread, url):
         try:
             _request(url, "/api/window", {"window": "first"})
-            status, preview = _request(
-                url,
-                "/api/matrix-curation/preview",
-                {
-                    "source_dir": str(source),
-                    "samples": sample_payload(),
-                    "steps": {"finite_fraction": {"min_finite_fraction": 0.5}},
-                },
-            )
-            assert status == 200, preview
             status, _ = _request(
                 url,
                 "/api/analysis/start",
-                {
-                    "kind": "curation",
-                    "values": {
-                        "preview_id": preview["preview_id"],
-                        "output_dir": str(output),
-                    },
-                },
+                {"kind": "samples", "values": {"raw_dir": str(tmp_path)}},
             )
             assert status == 202 and started.wait(5)
             _request(url, "/api/window", {"window": "first", "closed": True})
@@ -162,7 +138,7 @@ def test_background_work_and_unseen_completion_survive_until_reopened(
             _request(url, "/api/window", {"window": "reopened"})
             status, result = _request(url, "/api/analysis")
             assert status == 200 and result["job"]["status"] == "succeeded"
-            assert result["job"]["result"]["summary_path"] == str(summary)
+            assert result["job"]["result"]["summary"]["sample_count"] == 0
             _request(url, "/api/window", {"window": "reopened", "closed": True})
             thread.join(timeout=5)
             assert not thread.is_alive()

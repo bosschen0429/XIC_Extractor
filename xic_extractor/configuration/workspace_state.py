@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from xic_extractor.configuration.atomic_write import atomic_write_text
 from xic_extractor.configuration.models import ConfigError
 from xic_extractor.settings_schema import CANONICAL_SETTINGS_DEFAULTS
+
+if TYPE_CHECKING:
+    from xic_extractor.configuration.target_list_files import TargetList
 
 STATE_NAME = "workspace.json"
 _SECTION = {
@@ -69,42 +72,23 @@ def workspace_settings(state: dict) -> dict[str, str]:
     }
 
 
-def workspace_target_rows(
-    targets: Sequence[Mapping[str, object]],
-) -> list[dict[str, str]]:
-    """Use the same target cell text for saved drafts and their run hash."""
-    return [
-        {
-            key: str(value).lower()
-            if isinstance(value, bool)
-            else ""
-            if value is None
-            else str(value)
-            for key, value in row.items()
-        }
-        for row in targets
-    ]
-
-
 def save_workspace(
     config_dir: Path,
     *,
     settings: dict[str, str] | None = None,
-    targets: Sequence[Mapping[str, object]] | None = None,
-    delta_mass: dict | None = None,
+    target_list: TargetList | None = None,
 ) -> None:
     """Targets and their Delta Mass details are always written together."""
     state = read_workspace(config_dir)
-    if targets is not None:
+    if target_list is not None:
+        state["targets"] = [dict(row) for row in target_list.target_rows]
         state.pop("delta_mass", None)
-        if delta_mass:
-            state["delta_mass"] = delta_mass
+        if target_list.delta_mass:
+            state["delta_mass"] = dict(target_list.delta_mass)
     for key, value in (settings or {}).items():
         if key not in _SECTION:
             raise ConfigError(f"不支援工作設定：{key}")
         state[_SECTION[key]][key] = value
-    if targets is not None:
-        state["targets"] = workspace_target_rows(targets)
     atomic_write_text(
         Path(config_dir) / STATE_NAME,
         json.dumps(state, ensure_ascii=False, indent=2) + "\n",

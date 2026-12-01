@@ -7,6 +7,7 @@ import numpy as np
 from tests.execution_fixtures import in_process_execution
 from tests.raw_header_fakes import install_fake_raw_headers
 from tests.targeted_fixtures import ScopedMs2WindowReader
+from xic_extractor.configuration.target_list_files import create_target_list
 from xic_extractor.configuration.workspace_state import save_workspace
 
 TARGET = dict(
@@ -46,7 +47,7 @@ def synthetic_batch(base, monkeypatch, heights, *, configured_dir=None):
     save_workspace(
         base / "config",
         settings={"data_dir": str(configured_dir or raw), "dll_dir": str(dll)},
-        targets=[TARGET],
+        target_list=create_target_list([TARGET]),
     )
     install_gaussian_reader(monkeypatch, lambda path: heights[path.stem])
     return raw

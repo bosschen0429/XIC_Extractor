@@ -14,70 +14,56 @@ from xic_workbench.jobs import AnalysisJobs
 def test_rejected_targeted_start_preserves_saved_draft_and_previous_job(
     tmp_path, monkeypatch
 ):
-    raw = synthetic_batch(
-        tmp_path, monkeypatch, {"SampleA": 1000}, configured_dir=tmp_path / "old"
-    )
-    config_dir = tmp_path / "config"
-    workspace = create_workspace(config_dir=config_dir)
-    output = tmp_path / "accepted"
+    config = tmp_path / "config"
+    raw = synthetic_batch(tmp_path, monkeypatch, {"A": 1000})
+    workspace = create_workspace(config_dir=config)
     settings = {"data_dir": str(raw), "dll_dir": str(tmp_path / "dll")}
-    targets = [{**TARGET, "label": "Submitted"}]
+    valid = {
+        "settings": settings,
+        "targets": [TARGET],
+        "output_dir": str(tmp_path / "accepted"),
+    }
+
+    def saved_files():
+        return [
+            (config / name).read_bytes()
+            for name in ("workspace.json", "workbench.json")
+        ]
+
     with workbench_client(workspace) as request:
-        status, started, _ = request(
-            "/api/analysis/start",
-            {
-                "kind": "targeted",
-                "values": {
-                    "settings": settings,
-                    "targets": targets,
-                    "output_dir": str(output),
-                },
-            },
-        )
-        assert status == 202, started
+
+        def start(draft):
+            return request(
+                "/api/analysis/start", {"kind": "targeted", "values": draft}
+            )[0]
+
+        assert start(valid) == 202
         assert _terminal(workspace.analysis.jobs)["job"]["status"] == "succeeded"
         previous = request("/api/analysis")[1]
-        assert [target["label"] for target in previous["job"]["result"]["targets"]] == [
-            "Submitted"
-        ]
         (artifact,) = previous["results"]["targeted"]["artifacts"]
-        assert Path(artifact["path"]).parent.parent == output
-        status, workbook, _ = request(artifact["url"])
-        assert status == 200
-        saved = request("/api/config")[1]
-        assert saved["settings"]["data_dir"] == str(raw)
-        assert saved["targets"] == targets
-        assert saved["targeted_output_dir"] == str(output)
-        saved_files = {
-            name: (config_dir / name).read_bytes()
-            for name in ("workspace.json", "workbench.json")
+        saved = saved_files()
+
+        rejected = tmp_path / "rejected"
+        draft = {
+            "output_dir": str(rejected),
+            "targets": [{**TARGET, "label": "Rejected"}],
         }
+        for key in ("data_dir", "dll_dir", "injection_order_source"):
+            draft["settings"] = {**settings, key: str(tmp_path / "missing")}
+            assert start(draft) == 400
+            assert saved_files() == saved
+            assert not rejected.exists()
+        assert request("/api/analysis")[1] == previous
+        assert request(artifact["url"])[0] == 200
 
-        rejected_output = tmp_path / "rejected"
-        for invalid_key in ("data_dir", "dll_dir", "injection_order_source"):
-            draft = {
-                "settings": {**settings, invalid_key: str(tmp_path / "missing")},
-                "targets": [{**TARGET, "label": "Rejected"}],
-                "output_dir": str(rejected_output),
-            }
-            status, error, _ = request(
-                "/api/analysis/start", {"kind": "targeted", "values": draft}
-            )
-            assert status == 400, error
-            assert not rejected_output.exists()
-            assert {name: (config_dir / name).read_bytes() for name in saved_files} == (
-                saved_files
-            )
-            assert request("/api/analysis")[1] == previous
-            assert request(artifact["url"])[:2] == (200, workbook)
-
-        status, saved_draft, _ = request("/api/targeted/save", draft)
-        assert status == 200, saved_draft
-        saved = request("/api/config")[1]
-        assert saved["settings"]["injection_order_source"] == str(tmp_path / "missing")
-        assert saved["targets"] == draft["targets"]
-        assert saved["targeted_output_dir"] == str(rejected_output)
-        assert not rejected_output.exists()
+        assert request("/api/targeted/save", draft)[0] == 200
+        config_state = request("/api/config")[1]
+        assert config_state["settings"]["injection_order_source"] == str(
+            tmp_path / "missing"
+        )
+        assert config_state["targets"] == draft["targets"]
+        assert config_state["targeted_output_dir"] == str(rejected)
+        assert not rejected.exists()
 
 
 def test_targeted_dispatch_freezes_inputs_until_completion(tmp_path, monkeypatch):

@@ -19,7 +19,6 @@ from xic_extractor.configuration.workspace_state import (
     STATE_NAME,
     read_workspace,
     workspace_settings,
-    workspace_target_rows,
 )
 
 
@@ -114,7 +113,7 @@ def prepare_targeted_inputs(
         config = replace(
             config,
             target_config_hash=compute_target_config_hash(
-                encode_target_rows(workspace_target_rows(target_list.target_rows))
+                encode_target_rows(target_list.target_rows)
             ),
         )
         return PreparedTargetedConfig(config, target_list.targets, workspace)

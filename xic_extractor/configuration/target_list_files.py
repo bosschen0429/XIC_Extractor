@@ -73,6 +73,12 @@ class TargetList:
     delta_mass: Mapping | None = field(default=None)
 
 
+def _cell_text(value: object) -> str:
+    if value is None:
+        return ""
+    return str(value).lower() if isinstance(value, bool) else str(value)
+
+
 def create_target_list(
     target_rows: Sequence[Mapping[str, str]], *, delta_mass: Mapping | None = None
 ) -> TargetList:
@@ -80,7 +86,10 @@ def create_target_list(
     targets = parse_target_rows(target_rows, delta_mass=delta_mass)
     return TargetList(
         targets,
-        tuple(MappingProxyType(dict(row)) for row in target_rows),
+        tuple(
+            MappingProxyType({key: _cell_text(value) for key, value in row.items()})
+            for row in target_rows
+        ),
         targets_delta_mass_payload(targets),
     )
 
@@ -153,16 +162,7 @@ def _read_workbook(path: Path) -> dict[str, list[dict[str, str]]]:
                     raise ConfigError(
                         f"{path}/{name}: 不接受公式或 Excel 錯誤；請貼上實際值。"
                     )
-                data.append(
-                    [
-                        ""
-                        if cell.value is None
-                        else str(cell.value).lower()
-                        if isinstance(cell.value, bool)
-                        else str(cell.value)
-                        for cell in cells
-                    ]
-                )
+                data.append([_cell_text(cell.value) for cell in cells])
             if (
                 not data
                 or len(set(data[0])) != len(data[0])

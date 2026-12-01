@@ -3,12 +3,10 @@
 from __future__ import annotations
 
 import json
-from collections import OrderedDict
 from collections.abc import Callable
-from functools import partial
+from functools import lru_cache, partial
 from pathlib import Path
-from threading import Lock
-from typing import Any, TypeVar
+from typing import Any
 
 from xic_extractor.matrix_curation.export import (
     CurationEvaluation,
@@ -86,17 +84,22 @@ def _nucleoside_list(values: dict[str, Any]) -> Path | None:
     return Path(path) if path else None
 
 
-_T = TypeVar("_T")
-_REMEMBERED: OrderedDict[tuple[object, ...], Any] = OrderedDict()
-_REMEMBERED_LOCK = Lock()
+@lru_cache(maxsize=8)
+def _read_cached[T](
+    read: Callable[[Path, CurationSource, dict[str, Any]], T],
+    config_dir: Path,
+    source: CurationSource,
+    request: str,
+    _file_stamps: tuple,
+) -> T:
+    return read(config_dir, source, json.loads(request))
 
 
-def _remembered(
-    kind: str,
+def _remembered[T](
+    read: Callable[[Path, CurationSource, dict[str, Any]], T],
     config_dir: Path,
     values: dict[str, Any],
-    compute: Callable[[CurationSource], _T],
-) -> _T:
+) -> T:
     """Reuse a result while its request and every input file it reads are unchanged.
 
     Reopening a result recomputes nothing; editing an input file or a setting
@@ -117,32 +120,18 @@ def _remembered(
         else (str(path), None, None)
         for path in sorted(inputs)
     )
-    key = (
-        kind,
-        str(config_dir),
+    return _read_cached(
+        read,
+        config_dir,
+        source,
         json.dumps(values, sort_keys=True, default=str),
         stamps,
     )
-    with _REMEMBERED_LOCK:
-        if key in _REMEMBERED:
-            _REMEMBERED.move_to_end(key)
-            return _REMEMBERED[key]
-    result = compute(source)
-    with _REMEMBERED_LOCK:
-        _REMEMBERED[key] = result
-        while len(_REMEMBERED) > 8:
-            _REMEMBERED.popitem(last=False)
-    return result
 
 
 def describe_source(config_dir: Path, values: dict[str, Any]) -> dict[str, Any]:
     """What the page needs before a run: inputs found and which steps can run."""
-    return _remembered(
-        "source",
-        config_dir,
-        values,
-        lambda source: _describe(config_dir, source, values),
-    )
+    return _remembered(_describe, config_dir, values)
 
 
 def _describe(
@@ -193,10 +182,7 @@ def prepare_curation_export(
     except OSError:
         current = False
     if not current:
-        with _REMEMBERED_LOCK:
-            for key, cached in tuple(_REMEMBERED.items()):
-                if cached is evaluation:
-                    del _REMEMBERED[key]
+        _read_cached.cache_clear()
         raise CurationPreviewStale()
     source_dir = Path(evaluation.summary["inputs"]["source_dir"])
     output_text = str(output or "").strip()
@@ -222,12 +208,7 @@ def _write_curation(evaluation: CurationEvaluation, output_dir: Path) -> dict[st
 
 
 def preview_curation(config_dir: Path, values: dict[str, Any]) -> CurationEvaluation:
-    return _remembered(
-        "preview",
-        config_dir,
-        values,
-        lambda source: _evaluate(config_dir, source, values),
-    )
+    return _remembered(_evaluate, config_dir, values)
 
 
 def _evaluate(

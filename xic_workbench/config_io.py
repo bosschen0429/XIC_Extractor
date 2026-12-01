@@ -14,8 +14,10 @@ from xic_extractor.configuration.paths import runtime_root
 from xic_extractor.configuration.settings import resolve_settings
 from xic_extractor.configuration.workspace_state import (
     read_workspace,
-    save_workspace,
     workspace_settings,
+)
+from xic_extractor.configuration.workspace_state import (
+    save_workspace as _save_workspace,
 )
 
 if TYPE_CHECKING:
@@ -40,6 +42,9 @@ def _runtime_dir(config_dir: Path | None) -> Path:
     return Path(config_dir) if config_dir is not None else CONFIG_DIR
 
 
+save_workspace = _serialized(_save_workspace)
+
+
 @_serialized
 def read_settings(*, config_dir: Path | None = None) -> dict[str, str]:
     return workspace_settings(read_workspace(_runtime_dir(config_dir)))
@@ -56,7 +61,7 @@ def write_work(
     values, target_list = admit_targeted_draft(
         settings, targets, config_dir=config_dir, delta_mass=delta_mass
     )
-    save_targeted_draft(values, target_list, config_dir=config_dir)
+    save_workspace(_runtime_dir(config_dir), settings=values, target_list=target_list)
     return values
 
 
@@ -72,21 +77,6 @@ def admit_targeted_draft(
 
     values = resolve_settings(read_settings(config_dir=config_dir), settings)
     return values, create_target_list(targets, delta_mass=delta_mass)
-
-
-@_serialized
-def save_targeted_draft(
-    settings: dict[str, str],
-    target_list: TargetList,
-    *,
-    config_dir: Path | None = None,
-) -> None:
-    save_workspace(
-        _runtime_dir(config_dir),
-        settings=settings,
-        targets=target_list.target_rows,
-        delta_mass=dict(target_list.delta_mass) if target_list.delta_mass else None,
-    )
 
 
 @_serialized

@@ -99,8 +99,7 @@ def test_prepared_targets_keep_delta_mass_details(tmp_path, use_method_file):
     save_workspace(
         config_dir,
         settings={"data_dir": str(tmp_path), "dll_dir": str(tmp_path)},
-        targets=[row],
-        delta_mass=details(),
+        target_list=create_target_list([row], delta_mass=details()),
     )
     saved = json.loads((config_dir / "workspace.json").read_text(encoding="utf-8"))
     assert saved["delta_mass"]["settings"]["mz_tolerance_ppm"] == 12
