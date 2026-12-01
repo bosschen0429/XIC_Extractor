@@ -1484,9 +1484,9 @@ def test_inferred_precursor_rechecks_isotope_after_point_reacquisition(
     expected_state = "multiply_charged" if has_isotope else "no_nl_event"
     assert candidate.status == expected_state
     assert candidate.ms1_apex_mz == pytest.approx(apex_ion_mz)
-    apex_scans = 3
+    apex_scans, ion_windows = 3, 2
     charges_read = 1 if has_isotope else 2
-    assert len(readings) == apex_scans * (len(("ion", "recentred")) + charges_read)
+    assert len(readings) == apex_scans * (ion_windows + charges_read)
 
 
 def _run_single(run_spec, **kwargs):
