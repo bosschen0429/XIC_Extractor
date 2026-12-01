@@ -5,9 +5,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
+from xic_extractor.alignment.backfill.cid_nl_evidence import BackfillPeakAssignment
 from xic_extractor.alignment.cell_observation.cid_nl_evidence import (
     resolve_cid_nl_cell_evidence,
-    resolve_cid_nl_recovered_evidence,
 )
 from xic_extractor.alignment.cell_observation.group_context import (
     CellObservationContractError,
@@ -47,8 +47,8 @@ class CellObservation:
     peak_hypothesis: MeasuredPeakHypothesis | None
     outside_group: OutsideGroupCellRelation | None = None
     unassigned_support: bool = False
-    claimed_elsewhere: bool = False
-    """The group's own Backfill peak is held by another row."""
+    backfill_assignment: BackfillPeakAssignment | None = None
+    """Only an attempted Backfill has a peak assignment."""
 
     @property
     def sample_key(self) -> str:
@@ -80,15 +80,7 @@ class CellObservation:
             self.method_assessment,
             self.peak_observation,
             self.peak_hypothesis,
-            claimed_elsewhere=self.claimed_elsewhere,
-        )
-
-    def recovered_evidence_state(self) -> FinalCellEvidenceState:
-        """A group-admitted revisit keeps its own completed assessment meaning."""
-        return resolve_cid_nl_recovered_evidence(
-            self.method_assessment,
-            self.peak_hypothesis,
-            claimed_elsewhere=self.claimed_elsewhere,
+            backfill_assignment=self.backfill_assignment,
         )
 
 
@@ -135,7 +127,7 @@ def mint_cell_observation(
     peak_hypothesis: MeasuredPeakHypothesis | None = None,
     outside_group_context: CidNlCellGroupContext | None = None,
     unassigned_support: bool = False,
-    claimed_elsewhere: bool = False,
+    backfill_assignment: BackfillPeakAssignment | None = None,
 ) -> CellObservation:
     """Attach a completed assessment to an existing group without creating it."""
 
@@ -172,5 +164,5 @@ def mint_cell_observation(
         peak_hypothesis=peak_hypothesis,
         outside_group=outside_group,
         unassigned_support=unassigned_support,
-        claimed_elsewhere=claimed_elsewhere,
+        backfill_assignment=backfill_assignment,
     )
