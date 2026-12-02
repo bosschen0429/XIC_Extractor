@@ -65,6 +65,9 @@ tests.
 - `cross-sample group`: one cross-sample feature hypothesis, identified by its
   members. A member is one canonical sample plus one peak hypothesis; a group
   holds at most one member per sample.
+- `band`: measured peaks within one precursor m/z span, linked across
+  injections in injection order before final grouping decides which bands form
+  one group. Linking uses `linking_rt` coordinates; a band is not yet a group.
 - `group disposition`: exactly one of `established`, `provisional`,
   `unresolved` or `rejected`. Disposition does not decide output inclusion.
 - `CID-NL method subject`: the exact acquisition/assessment question retained
@@ -158,8 +161,11 @@ Keep these facts on separate axes:
   measured from method channels' only direct-supported peaks and frozen per
   batch; a group's two RT drift coefficients respond to them.
   Unknown M is not zero.
-- `Local feature RT trend`: the RT of one feature estimated from nearby
-  injections, distinct from the shared sample warp.
+- `Feature RT trend` (`FeatureRtTrend`): where a settled group's feature is
+  expected in an injection without a member, and how far from it a peak may
+  be, estimated from the members in nearby injections. It is distinct from the
+  shared sample warp and from `linking_rt`, which decides membership; Backfill
+  queries there.
 - `Backfill query RT`: the target sample's request center. It controls
   extraction bounds and preferred peak location; it does not replace the
   group's `group_center_rt`.

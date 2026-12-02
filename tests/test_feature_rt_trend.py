@@ -2,7 +2,7 @@
 
 import pytest
 
-from xic_extractor.alignment.band_rt_location import BandRtLocator
+from xic_extractor.alignment.feature_rt_trend import FeatureRtTrend
 from xic_extractor.alignment.rt_frame import SampleRtFrame
 from xic_extractor.injection_timeline import InjectionSequence
 
@@ -15,8 +15,8 @@ def test_paired_istd_localization_uses_only_confirmed_same_batch_offsets(
     def unused_trajectory_fit(*args, **kwargs):
         raise AssertionError("paired ISTD localization does not consume a trend fit")
 
-    monkeypatch.setattr(BandRtLocator, "locate", unused_trajectory_fit)
-    trajectory = BandRtLocator(
+    monkeypatch.setattr(FeatureRtTrend, "locate", unused_trajectory_fit)
+    trajectory = FeatureRtTrend(
         (
             ("ref1", 10.0),
             ("ref2", 11.0 + offset_scatter),
@@ -64,7 +64,7 @@ def test_paired_istd_localization_uses_only_confirmed_same_batch_offsets(
 def test_backfill_localization_does_not_turn_row_scatter_into_unbounded_permission():
     references = (("s0", 10.0), ("s1", 13.0), ("s2", 10.0), ("s3", 13.0))
     orders = {"s0": 0, "s1": 2, "s2": 4, "s3": 6, "missing": 3}
-    result = BandRtLocator(references).backfill_locations(
+    result = FeatureRtTrend(references).backfill_locations(
         ("missing",),
         reference_samples=frozenset(sample for sample, _ in references),
         rt_frame=SampleRtFrame(
@@ -83,7 +83,7 @@ def test_forecast_requires_agreement_with_direct_reference_trajectory(pattern_of
     pattern = tuple(
         (f"s{i}", 10.0 + i * 0.1 + pattern_offset) for i in (10, 11, 13, 14)
     )
-    trajectory = BandRtLocator(references + pattern)
+    trajectory = FeatureRtTrend(references + pattern)
     orders = {sample: int(sample[1:]) for sample, _ in references + pattern}
     orders["missing"] = 12
     kwargs = {
@@ -111,7 +111,7 @@ def test_sparse_reference_median_cannot_veto_a_supported_drift_forecast():
     pattern = tuple((f"s{i}", 10.0 + i * 0.1) for i in (10, 11, 13, 14))
     orders = {sample: int(sample[1:]) for sample, _ in references + pattern}
     orders["missing"] = 12
-    result = BandRtLocator(references + pattern).backfill_locations(
+    result = FeatureRtTrend(references + pattern).backfill_locations(
         ("missing",),
         reference_samples=frozenset(sample for sample, _ in references),
         rt_frame=SampleRtFrame(
@@ -125,7 +125,7 @@ def test_sparse_reference_median_cannot_veto_a_supported_drift_forecast():
 
 
 def test_observed_peak_keeps_its_location_without_borrowing_another_batch():
-    trajectory = BandRtLocator((("a", 10.0), ("b", 10.1), ("observed", 15.0)))
+    trajectory = FeatureRtTrend((("a", 10.0), ("b", 10.1), ("observed", 15.0)))
     result = trajectory.backfill_locations(
         ("missing", "observed"),
         reference_samples=frozenset(("a", "b")),
@@ -158,7 +158,7 @@ def test_sparse_calibration_localizes_in_target_coordinates_without_strong_claim
         injections=InjectionSequence({"a": 1, "target": 2, "b": 3}),
         sample_cohorts=dict.fromkeys(("a", "b", "target"), "batch"),
     ).with_sample_calibration(calibration)
-    prediction = BandRtLocator((("a", 10), ("b", 10))).locate(
+    prediction = FeatureRtTrend((("a", 10), ("b", 10))).locate(
         "target",
         rt_frame=frame,
         backfill_half_window_min=1.0,
@@ -173,7 +173,7 @@ def test_backfill_frame_scope_does_not_borrow_an_outside_population_reference():
         injections=InjectionSequence({"a": 1, "target": 2, "b": 3, "outside": 4}),
         sample_cohorts=dict.fromkeys(("a", "b", "target", "outside"), "batch"),
     ).for_sample_stems(frozenset({"a", "b", "target"}))
-    trajectory = BandRtLocator((("a", 10.0), ("b", 12.0), ("outside", 30.0)))
+    trajectory = FeatureRtTrend((("a", 10.0), ("b", 12.0), ("outside", 30.0)))
     location = trajectory.locate("target", rt_frame=frame, backfill_half_window_min=1.0)
     assert location.query_rt == 11.0
     assert location.basis == "trajectory_fit"
@@ -189,7 +189,7 @@ def test_raw_trajectory_band_is_located_in_raw_rt_not_through_batch_calibration(
     monkeypatch.setattr(SampleRtFrame, "estimate_rt", unused_calibration)
     apices = tuple((f"s{i}", 20.0 + 0.09 * i) for i in (0, 1, 2, 3, 4, 5, 12, 13, 14))
     orders = {f"s{i}": i for i in range(15)}
-    result = BandRtLocator(apices, raw_trajectory=True).backfill_locations(
+    result = FeatureRtTrend(apices, raw_trajectory=True).backfill_locations(
         ("s8",),
         reference_samples=frozenset(sample for sample, _ in apices),
         rt_frame=SampleRtFrame(
@@ -212,7 +212,7 @@ def test_a_supported_far_forecast_keeps_its_window_but_a_missing_order_does_not(
     )
 
     def located(floor_sec):
-        return BandRtLocator(
+        return FeatureRtTrend(
             apices, tolerance_floor_sec=floor_sec, require_fitted_location=True
         ).backfill_locations(
             ("s15", "s25", "unknown"),
@@ -252,10 +252,10 @@ def test_band_is_forecast_in_the_coordinate_that_predicts_its_own_peaks_better()
     ).with_sample_calibration(calibration)
     missing = "s5"
     peers = tuple(stem for stem in stems if stem != missing)
-    moves_with_anchors = BandRtLocator(
+    moves_with_anchors = FeatureRtTrend(
         tuple((stem, 15 + shift[stem]) for stem in peers)
     )
-    keeps_its_own_line = BandRtLocator(
+    keeps_its_own_line = FeatureRtTrend(
         tuple((stem, 15 + 0.05 * i) for i, stem in enumerate(stems) if stem != missing)
     )
     for band, expected in (
@@ -275,7 +275,7 @@ def test_band_is_forecast_in_the_coordinate_that_predicts_its_own_peaks_better()
 
 def test_unused_far_side_of_a_gap_is_not_interpolation_support():
     from tests.membership_fixtures import cid_nl_owner
-    from xic_extractor.alignment.backfill.cid_nl_planning import _band_locator
+    from xic_extractor.alignment.backfill.cid_nl_planning import _feature_rt_trend
     from xic_extractor.alignment.band_grouping import group_peak_bands
     from xic_extractor.alignment.config import AlignmentConfig
 
@@ -289,7 +289,7 @@ def test_unused_far_side_of_a_gap_is_not_interpolation_support():
         (group,) = group_peak_bands(
             population, config=AlignmentConfig(), rt_frame=frame
         )
-        results = _band_locator(group).backfill_locations(
+        results = _feature_rt_trend(group).backfill_locations(
             ("s83", "s84", "s90"),
             reference_samples=frozenset(owner.sample_stem for owner in group.owners),
             rt_frame=frame,

@@ -348,6 +348,11 @@ def join_bands_across_gaps(
 ) -> tuple[LinkedPeakBand, ...]:
     """Join established segments by level, distance to a reference, or a weak line.
 
+    ``coordinates`` are ``linking_rt`` values with no band's drift removed: a
+    band's own drift is evidence only where its peaks are, and extrapolating it
+    over a gap made distinct compounds coincide (see "Injection adjacency only
+    chains" in docs/product/alignment.md).
+
     Level and reference proposals retain the ambiguity check on co-occurring bands.
     Weaker peaks (sample, RT in these coordinates, m/z) can then link bands whose
     members mostly follow the same line. Candidates never become members or support.

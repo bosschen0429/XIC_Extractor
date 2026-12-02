@@ -15,8 +15,8 @@ from xic_extractor.acquisition_contract import (
     mint_trace_acquisition_capability,
 )
 from xic_extractor.alignment.backfill.cid_nl_planning import CidNlBackfillQuestion
-from xic_extractor.alignment.band_rt_location import BackfillPeakLocation
 from xic_extractor.alignment.cid_nl_inputs import UntargetedCidNlBackfillInput
+from xic_extractor.alignment.feature_rt_trend import BackfillPeakLocation
 from xic_extractor.configuration.signal_processing_profile import (
     SignalProcessingProfile,
 )

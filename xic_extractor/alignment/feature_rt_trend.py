@@ -1,4 +1,4 @@
-"""Locate missing samples using the accepted band's measured members."""
+"""Forecast a settled group's RT where it has no member, from its members."""
 
 from __future__ import annotations
 
@@ -43,11 +43,13 @@ class BackfillPeakLocation:
 
 
 @dataclass(frozen=True, slots=True)
-class BandRtLocator:
-    """Forecast a band's missing injections from its member apices.
+class FeatureRtTrend:
+    """Forecast a feature's RT in injections where its group has no member.
 
-    ``raw_trajectory`` fits the band in raw RT, bypassing the batch calibration
-    and the band's drift fit. A group-center fallback is not a fitted forecast.
+    This answers where Backfill looks, not which peaks form the group: grouping
+    links peaks in ``linking_rt`` coordinates. ``raw_trajectory`` fits the
+    member apices in raw RT, bypassing the batch calibration and the group's
+    drift fit. A group-center fallback is not a fitted forecast.
     """
 
     sample_apices: tuple[tuple[str, float], ...]
@@ -174,9 +176,9 @@ class BandRtLocator:
             if s in rt_frame.sample_cohorts
         }
 
-        def score(locator: BandRtLocator) -> dict[str, float]:
+        def score(trend: FeatureRtTrend) -> dict[str, float]:
             return (
-                locator._held_out_p90(
+                trend._held_out_p90(
                     reference_samples=reference_samples,
                     needed_cohorts=cohorts,
                     rt_frame=rt_frame,
@@ -187,15 +189,15 @@ class BandRtLocator:
                 else {}
             )
 
-        locator = self
-        p90 = score(locator)
+        trend = self
+        p90 = score(trend)
         if compare_coordinates and p90:
             alternate = replace(self, raw_trajectory=not self.raw_trajectory)
             alternative_p90 = score(alternate)
             if alternative_p90 and max(alternative_p90.values()) < max(p90.values()):
-                locator, p90 = alternate, alternative_p90
+                trend, p90 = alternate, alternative_p90
         forecasts = {
-            sample: locator._forecast(
+            sample: trend._forecast(
                 sample,
                 rt_frame=rt_frame,
                 backfill_half_window_min=backfill_half_window_min,
@@ -239,7 +241,7 @@ class BandRtLocator:
                 for cohort, orders in reference_orders.items()
                 if len(orders) >= 3
             }
-            reference = replace(locator, sample_apices=reference_points)
+            reference = replace(trend, sample_apices=reference_points)
             reference_p90 = reference._held_out_p90(
                 reference_samples=reference_samples,
                 needed_cohorts=comparable_cohorts,

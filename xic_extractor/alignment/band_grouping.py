@@ -38,8 +38,10 @@ from xic_extractor.alignment.rt_frame import RtFrame
 from xic_extractor.mass_accuracy import within_ppm
 
 
-def band_rt(owner: SampleLocalMS1Owner, rt_frame: RtFrame) -> float:
-    """Use the calibrated coordinate when supported, otherwise the measured RT.
+def linking_rt(owner: SampleLocalMS1Owner, rt_frame: RtFrame) -> float:
+    """The RT in which grouping links an owner to peaks of other injections.
+
+    Use the calibrated coordinate when supported, otherwise the measured RT.
 
     An under-equilibrated injection's early peak is first placed where it would
     elute without that injection's early-segment shift.
@@ -54,8 +56,8 @@ def band_rt(owner: SampleLocalMS1Owner, rt_frame: RtFrame) -> float:
     return raw if rt_frame.drift_model is not None else rt_frame.corrected_rt_min(owner)
 
 
-def _measured_rt_in_frame(sample_stem: str, raw: float, rt_frame: RtFrame) -> float:
-    """``band_rt`` for a measured apex that is not an owner."""
+def _measured_linking_rt(sample_stem: str, raw: float, rt_frame: RtFrame) -> float:
+    """``linking_rt`` for a measured apex that is not an owner."""
     early = rt_frame.early_segment_rt_min(sample_stem, raw)
     if early is not None:
         return early
@@ -98,7 +100,7 @@ def group_peak_bands(
             owner,
             owner.peak.rt_apex_min
             if stage == "bootstrap"
-            else band_rt(owner, rt_frame),
+            else linking_rt(owner, rt_frame),
         )
         for owner in ordinary
     )
@@ -130,7 +132,7 @@ def group_peak_bands(
                 bands,
                 points,
                 candidates=tuple(
-                    (stem, _measured_rt_in_frame(stem, rt, rt_frame), mz)
+                    (stem, _measured_linking_rt(stem, rt, rt_frame), mz)
                     for stem, mz, rt in link_candidates
                 ),
                 injections=injections,
@@ -295,7 +297,7 @@ def band_shift_rows(
     if len(direct) < ROW_MIN_SAMPLES:
         return ()
     return tuple(
-        {owner.sample_stem: band_rt(owner, rt_frame) for owner in group.owners}
+        {owner.sample_stem: linking_rt(owner, rt_frame) for owner in group.owners}
         for group in group_peak_bands(
             direct, config=config, rt_frame=rt_frame, stage="vote"
         )

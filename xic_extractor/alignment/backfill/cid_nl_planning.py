@@ -11,11 +11,6 @@ from xic_extractor.alignment.backfill.conservative import (
     plan_conservative_backfill_targets,
 )
 from xic_extractor.alignment.band_grouping import group_peak_bands
-from xic_extractor.alignment.band_rt_location import (
-    MIN_APEX_TOLERANCE_SEC,
-    BackfillPeakLocation,
-    BandRtLocator,
-)
 from xic_extractor.alignment.cell_observation.group_context import (
     cid_nl_group_search_subject,
 )
@@ -23,6 +18,11 @@ from xic_extractor.alignment.cid_nl_grouping import has_cid_nl_activation_suppor
 from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.alignment.cross_sample.peak_groups import (
     CrossSamplePeakGroupHypothesis,
+)
+from xic_extractor.alignment.feature_rt_trend import (
+    MIN_APEX_TOLERANCE_SEC,
+    BackfillPeakLocation,
+    FeatureRtTrend,
 )
 from xic_extractor.alignment.hypothesis_owner_adapter import (
     compose_cid_nl_peak_hypotheses_from_assessment,
@@ -82,7 +82,7 @@ def plan_grouped_cid_nl_backfills(
                 if has_cid_nl_activation_support(owner)
             )
             drift_offsets = _group_drift_offsets(group, rt_frame)
-            locations = _band_locator(group).backfill_locations(
+            locations = _feature_rt_trend(group).backfill_locations(
                 tuple(samples[sample_id].raw_stem for sample_id in sorted(target_ids)),
                 reference_samples=reference_samples,
                 rt_frame=rt_frame,
@@ -142,8 +142,8 @@ def plan_subject_cid_nl_backfills(
     )
 
 
-def _band_locator(group: CrossSamplePeakGroupHypothesis) -> BandRtLocator:
-    """Member apices, with the apex tolerance floored at the band's peak half-width."""
+def _feature_rt_trend(group: CrossSamplePeakGroupHypothesis) -> FeatureRtTrend:
+    """Member apices, with the apex tolerance floored at the group's peak half-width."""
     apices = tuple(
         (owner.sample_stem, owner.peak.rt_apex_min) for owner in group.owners
     )
@@ -152,7 +152,7 @@ def _band_locator(group: CrossSamplePeakGroupHypothesis) -> BandRtLocator:
         for owner in group.owners
         if (integration := owner.peak.integration) is not None
     ]
-    return BandRtLocator(
+    return FeatureRtTrend(
         apices,
         tolerance_floor_sec=max(MIN_APEX_TOLERANCE_SEC, median(half_widths_sec))
         if half_widths_sec
