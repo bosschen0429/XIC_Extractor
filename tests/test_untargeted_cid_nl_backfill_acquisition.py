@@ -17,7 +17,7 @@ from tests.cid_nl_raw_fixture import (
 from tests.untargeted_cid_nl_real_data_adapter_fixtures import (
     build_sample_adapter_fixture,
 )
-from xic_extractor.alignment.band_rt_location import BackfillPeakLocation, PeakLocation
+from xic_extractor.alignment.feature_rt_trend import BackfillPeakLocation, PeakLocation
 from xic_extractor.peak_detection.cid_nl_peak_support import (
     DdaCidNlPeakSupportPolicy,
 )

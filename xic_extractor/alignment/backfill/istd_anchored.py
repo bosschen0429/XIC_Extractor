@@ -24,7 +24,6 @@ from xic_extractor.alignment.backfill.conservative import (
     mint_conservative_backfill_candidate_universe,
 )
 from xic_extractor.alignment.band_grouping import group_peak_bands
-from xic_extractor.alignment.band_rt_location import BandRtLocator
 from xic_extractor.alignment.cell_observation.observations import (
     CidNlCellGroupContext,
     CidNlCellGroupSupport,
@@ -34,6 +33,7 @@ from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.alignment.cross_sample.peak_groups import (
     CrossSamplePeakGroupHypothesis,
 )
+from xic_extractor.alignment.feature_rt_trend import FeatureRtTrend
 from xic_extractor.alignment.hypothesis_owner_adapter import (
     owner_from_cid_nl_assessment_support,
 )
@@ -167,7 +167,7 @@ def resolve_istd_anchored_backfill(
         facts = assess_conservative_backfill_group(
             cells, sample_population=sample_population
         )
-        locator = BandRtLocator(
+        trend = FeatureRtTrend(
             tuple(
                 (
                     support.sample.raw_stem,
@@ -183,7 +183,7 @@ def resolve_istd_anchored_backfill(
             support.sample.raw_stem for support in direct_supports
         )
         locations = (
-            locator.backfill_locations(
+            trend.backfill_locations(
                 missing_stems,
                 reference_samples=reference_samples,
                 rt_frame=rt_frame,
@@ -191,7 +191,7 @@ def resolve_istd_anchored_backfill(
                 paired_istd_rts=pair_rts,
             )
             if target.is_istd
-            else locator.paired_istd_locations(
+            else trend.paired_istd_locations(
                 missing_stems,
                 reference_samples=reference_samples,
                 rt_frame=rt_frame,

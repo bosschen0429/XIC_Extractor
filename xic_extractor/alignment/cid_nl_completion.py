@@ -20,7 +20,6 @@ from xic_extractor.alignment.backfill.evaluation_coverage import (
     BackfillPlanningPosition,
     BackfillPlanningReason,
 )
-from xic_extractor.alignment.band_rt_location import BackfillPeakLocation
 from xic_extractor.alignment.cell_observation.group_context import CidNlCellGroupContext
 from xic_extractor.alignment.cell_observation.observations import CellObservation
 from xic_extractor.alignment.cid_nl_predecessor_cells import (
@@ -35,6 +34,7 @@ from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.alignment.cross_sample.grouping_result import (
     CrossSampleGroupingResult,
 )
+from xic_extractor.alignment.feature_rt_trend import BackfillPeakLocation
 from xic_extractor.alignment.grouping_bootstrap import (
     InitialGroupingScope,
 )
