@@ -51,19 +51,11 @@ class UntargetedCandidateExclusion:
 
 
 @dataclass(frozen=True, slots=True)
-class FinalizedTargetApplicationResult:
+class TargetMeasurements:
+    """One target across the batch, before paired-ISTD reporting decisions."""
+
     scientific_core: FinalizedScientificAlignment
     completed_projection: TargetPostCellProjection
-
-    @property
-    def variant(self) -> Literal["targeted"]:
-        return "targeted"
-
-    @property
-    def canonical_samples(
-        self,
-    ) -> tuple[SampleMetadata, ...]:
-        return self.scientific_core.canonical_samples
 
 
 @dataclass(frozen=True, slots=True)
@@ -181,7 +173,7 @@ def _sample_sort_key(sample: SampleMetadata) -> str:
 
 
 __all__ = (
-    "FinalizedTargetApplicationResult",
+    "TargetMeasurements",
     "FinalizedUntargetApplicationResult",
     "FinalizedUntargetBatchApplicationResult",
     "UntargetedCandidateExclusion",

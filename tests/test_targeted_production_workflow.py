@@ -13,13 +13,13 @@ from tests.targeted_production_workflow_fixtures import (
     production_case,
     with_method_universe,
 )
-from xic_extractor.applications.targeted import production_workflow
 from xic_extractor.applications.targeted.application import (
     build_targeted_application_request,
 )
 from xic_extractor.extraction import pipeline as extraction_pipeline
 from xic_extractor.extraction import (
     targeted_cid_nl_assessment,
+    targeted_report,
 )
 from xic_extractor.extraction.targeted_inputs import (
     THERMO_RAW_ACQUISITION_FORMAT,
@@ -131,7 +131,7 @@ def test_unavailable_istd_alternate_does_not_block_workbook_publication(
     source = acquired[0]
     assert source.context_admissible_candidate_indexes is not None
     assert any(e.state != "available" for e in source.candidate_physical_evaluations)
-    published = execution.active_output.file_results[0].results[target.label]
+    published = execution.report.file_results[0].results[target.label]
     assert published.reported_rt == pytest.approx(9.0, abs=0.01)
     assert published.reported_peak_area == pytest.approx(source.reported_peak_area)
     assert (
@@ -207,7 +207,7 @@ def test_publication_uses_final_peak_evidence_not_stale_selected_summary(tmp_pat
         injection_order={"SampleA": 1, "SampleB": 2},
     )
     completed = complete_targeted_fixture(request, output)
-    published = completed.publication_output
+    published = completed.report
     first_final, second_final = [
         f.results[target.label] for f in published.file_results
     ]
@@ -239,8 +239,8 @@ def test_reordered_acquisition_results_bind_by_raw_sample_identity(
     )
 
     assert [
-        (sample.raw_stem, sample.sample_name)
-        for sample in finalized[0].canonical_samples
+        (file.sample_metadata.raw_stem, file.sample_name)
+        for file in finalized.report.file_results
     ] == [("SampleA", "SampleA"), ("SampleB", "SampleB")]
 
 
@@ -309,7 +309,7 @@ def test_reported_peak_quality_replaces_only_peak_local_reasons() -> None:
         review_reasons=("trace_morphology_review", "sample_review"),
         conflict_reasons=("hard_local_quality_conflict", "sample_conflict"),
     )
-    updated = production_workflow._projection_with_reported_peak_quality(
+    updated = targeted_report._projection_with_reported_peak_quality(
         original,
         captured=captured,
         reported=reported,
@@ -327,7 +327,7 @@ def test_same_reported_peak_keeps_its_quality_reasons(tmp_path: Path) -> None:
         result.targeted_product_projection,
         review_reasons=("trace_morphology_review", "sample_review"),
     )
-    updated = production_workflow._projection_with_reported_peak_quality(
+    updated = targeted_report._projection_with_reported_peak_quality(
         projection,
         captured=result.physical_evaluation,
         reported=result.physical_evaluation,
@@ -360,7 +360,7 @@ def test_backfill_keeps_peak_shape_review_of_the_peak_it_accepts(same_peak):
         review_reasons=("missing_ms2_not_observed", "trace_morphology_review"),
         not_counted_reasons=("missing_ms2_policy_not_counted",),
     )
-    reported = production_workflow._projection_with_reported_peak_quality(
+    reported = targeted_report._projection_with_reported_peak_quality(
         captured,
         captured=evaluation(8.0),
         reported=evaluation(8.0 if same_peak else 8.3),

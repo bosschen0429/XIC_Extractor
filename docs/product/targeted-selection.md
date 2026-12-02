@@ -14,10 +14,11 @@ the [Targeted guide](../user/targeted.md#看結果).
 - **One lifecycle.** Targeted reuses the shared capture, grouping, Backfill
   and cell-decision owners; a second Target-only implementation is not
   justified because the output rows differ.
-- **Selection does not create authority.** The cell decision owns the value;
-  Targeted projection renders it and closes inclusion, counting and reasons
-  without rerunning selection or integration. A counted value is never
-  manufactured after a no-write, and a not-counted value is still rendered.
+- **A measurement is not a report decision.** The cell decision supplies the
+  measured value or a no-write reason. After the batch's targets are measured,
+  Targeted decides what to report and count without reselecting or integrating.
+  An area can be reported without being counted; a peak rejected by the
+  [paired-ISTD position](#paired-istd-identity) remains evidence, not a reported area.
 - **Shared evidence informs, Targeted decides.** Shared providers do not
   choose Targeted product state, and Targeted and Untargeted authority do not
   extend to each other.

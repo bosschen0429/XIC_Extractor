@@ -47,7 +47,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     collision_policy=WorkbookCollisionPolicy.NUMBER,
                 )
             )
-            .active_output
+            .report
         )
     except (
         ConfigError,

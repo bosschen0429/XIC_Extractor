@@ -3,6 +3,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
+OFF_PAIRED_ISTD_POSITION = "analyte_peak_off_paired_istd_position"
+
 ProductState = Literal[
     "detected_clean",
     "detected_flagged",

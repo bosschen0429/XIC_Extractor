@@ -852,18 +852,16 @@ def test_batch_context_uses_supported_bodies_and_retention_uncertainty(
     finalized = execute_targeted_production_workflow(
         request, output, expected_inputs=snapshot
     )
-    main = next(
-        result
-        for result in finalized
-        if result.completed_projection.row_binding.target.label == "Main"
-    )
-    assert [d.variant for d in main.completed_projection.decisions] == (
-        ["searched_no_observation"] * 2 if reference_bias == 22.5 else ["numeric"] * 2
-    )
-    assert tuple(d.value for d in main.completed_projection.decisions) == (
-        results["Control"].reported_peak_area,
-        results["Treated"].reported_peak_area,
-    )
+    assert {
+        file.sample_name: (
+            file.results["Main"].reported_rt,
+            file.results["Main"].reported_peak_area,
+        )
+        for file in finalized.report.file_results
+    } == {
+        sample: (result.reported_rt, result.reported_peak_area)
+        for sample, result in results.items()
+    }
     assert len(acquisitions) == len(set(acquisitions)) == 6
 
 
@@ -906,9 +904,9 @@ def test_positive_cid_nl_cannot_manufacture_area_from_one_acquired_impulse(
     finalized = execute_targeted_production_workflow(
         request, output, expected_inputs=snapshot
     )
-    assert [d.variant for d in finalized[0].completed_projection.decisions] == [
-        "searched_no_observation"
-    ]
+    published = finalized.report.file_results[0].results[target.label]
+    assert published.reported_peak_area is None
+    assert published.peak_result.reason == "finalized_searched_no_observation"
 
 
 def test_run_raises_before_processing_when_reader_preflight_fails(
@@ -1221,11 +1219,15 @@ def test_retained_apex_outside_rt_hint_is_measured_without_inventing_nl_support(
         ),
         output,
     )
-    assert len(finalized) == 1
-    assert finalized[0].scientific_core.cell_observations == ()
-    assert [d.variant for d in finalized[0].completed_projection.decisions] == [
-        "numeric"
-    ]
+    published = finalized.report.file_results[0].results[target.label]
+    assert published.reported_rt == pytest.approx(12.6, abs=0.02)
+    assert (
+        published.reported_peak_area
+        == evaluation.answer.selected_segment.area_counts_seconds
+    )
+    assert published.targeted_product_projection.counted_detection is (
+        neutral_loss_da is None
+    )
 
 
 def test_target_selection_window_uses_one_wide_physical_context(
