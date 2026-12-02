@@ -15,6 +15,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from urllib.parse import unquote
 
+from xic_extractor.output.targeted_product_model import OFF_PAIRED_ISTD_POSITION
+
 BASIS_NEEDS_LOOK: dict[str, bool | None] = {
     "NL 確認": False,
     "NL 偏差大": True,
@@ -68,7 +70,6 @@ REVIEW_LABELS: dict[str, str | None] = {
 MISSING_NL_NOT_COUNTED = frozenset(
     {"cid_nl_method_not_supported", "missing_ms2_policy_not_counted"}
 )
-OFF_PAIRED_ISTD_POSITION = "analyte_peak_off_paired_istd_position"
 SEARCHED_NO_OBSERVATION = "finalized_searched_no_observation"
 NOT_QUANTIFIABLE = "finalized_not_quantifiable"
 _COHERENT_MS1_PEAK = frozenset({"ms1_peak_present", "ms1_coherent", "trace_coherent"})

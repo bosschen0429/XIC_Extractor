@@ -29,8 +29,10 @@ Complete Untargeted intent is `FullAnalysisRequest`, executed directly by
 `UntargetedAnalysis`; Workbench parses JSON and adds the Inspector overview to
 the completed result. Only the CID-NL route enters Alignment/Backfill and
 publishes Matrix. Delta Mass and CID-NL dR composite routes publish diagnostics.
-The composite reads existing per-sample peak tables; the downloadable merged
-peak table is an output, not an analysis handoff. Stage CLI inputs remain valid.
+The composite reads dR peaks from the batch's CID-NL `discovery.sqlite`.
+The Alignment publisher returns the committed product paths, including the
+correspondence table for a multi-batch run. Workbench uses those paths for
+downloads; diagnostic replay inputs are not part of that list.
 
 ## Cross-Cutting Modules
 
@@ -38,7 +40,7 @@ peak table is an output, not an analysis handoff. Stage CLI inputs remain valid.
 | --- | --- |
 | `sample_metadata.py` | sample metadata parsing, RAW mapping and role inference; a run's samples are `SampleMetadata` rows |
 | `matrix_curation/` | post-Alignment curation over a published Matrix and its export; never Alignment decisions or normalization |
-| `evidence_artifacts.py` | completed-evidence locator: report and Matrix paths, Matrix SHA-256, attempt UUID |
+| `evidence_artifacts.py` | locates the completed report and Matrix by path and identifies the attempt; the published metadata and explanation store the Matrix digest, not the locator |
 | `processing_identity.py` | RAW source fingerprints checked at file handoffs |
 | `acquisition_contract.py` | capability-bound acquisition batches and call/point facts |
 
@@ -87,6 +89,10 @@ resources in `configuration/data/`.
   `targeted_curves` projects those observations into `CurveBundle`; Workbench
   passes it directly to `prepare_curve_view`. Diagnostic reference RT remains the
   saved ISTD RT, separate from the formal method's reference-RT adjustment.
+- Untargeted review uses saved curves when available. For diagnostic reads,
+  `xic_workbench.review_curves` keeps RAW handles for the review session and
+  reads the requested windows using the run's settings. These traces do not
+  select peaks or change saved Matrix values.
 
 ## Evidence And Decisions
 
@@ -96,8 +102,9 @@ selection and `AuditTrail` before any Matrix change; activation rules are in
 
 - `peak_detection.evidence_semantics` is role-neutral and shared by candidate
   selection, product projection and Alignment, so changes there reach both
-  paths. Targeted role policy is in `extraction.targeted_product_projection`;
-  writers consume `output.targeted_product_model`.
+  paths. `extraction.targeted_product_projection` owns Targeted role and
+  paired-ISTD policy. `extraction.targeted_report` applies it to the measured
+  targets together; workbook and completion summary both consume that report.
 - Targeted chooses a physical segment with `TargetedBatchContext.select`.
   `TargetedCandidateAssessment.score_selected_segment` scores the measurable
   candidates but keeps that chosen segment; the standalone evidence ranking

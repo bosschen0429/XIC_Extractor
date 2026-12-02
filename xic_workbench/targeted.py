@@ -76,13 +76,8 @@ class TargetedRun:
         self.available_outputs = tuple(
             ("已發布 Targeted 結果", path) for path in published_paths if path.is_file()
         )
-        if self._should_cancel() and not published_paths:
-            if self.sample_summary is None:
-                raise InterruptedError("RAW 樣本準備已停止。")
-            raise InterruptedError(self.cancellation_reason)
-
         self.stage = "Targeted 結果摘要"
-        summary = build_summary(targets, execution.active_output, excel_path)
+        summary = build_summary(targets, execution.report, excel_path)
         summary["published_paths"] = [str(path) for path in published_paths]
         summary["sample_summary"] = self.sample_summary
         return summary

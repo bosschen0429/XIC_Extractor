@@ -15,15 +15,12 @@ from typing import TYPE_CHECKING, Generator
 
 from xic_extractor.applications.targeted.application import (
     TargetedOutputBoundaryError,
-    TargetedPublication,
     WorkbookCollisionPolicy,
 )
 from xic_extractor.output.excel_pipeline import write_excel_from_run_output
 
 if TYPE_CHECKING:
-    from xic_extractor.applications.targeted.production_workflow import (
-        CompletedTargetedProductionWorkflow,
-    )
+    from xic_extractor.applications.targeted.application import TargetedBatchResult
 
 
 class _TargetedPublicationCancelled(Exception):
@@ -46,27 +43,26 @@ def targeted_workbook_path(output_dir: Path) -> Path:
 
 
 def publish_targeted_outputs(
-    completed_workflow: CompletedTargetedProductionWorkflow,
+    batch: TargetedBatchResult,
     *,
     excel_output_path: Path | None,
     collision_policy: WorkbookCollisionPolicy = WorkbookCollisionPolicy.REFUSE,
     should_cancel: Callable[[], bool] | None = None,
-) -> TargetedPublication:
+) -> tuple[Path, ...]:
     """Publish a completed workbook; automatic names may claim a numbered suffix."""
 
-    render_view = completed_workflow.publication_output
     if excel_output_path is None or (should_cancel is not None and should_cancel()):
-        return TargetedPublication(paths=(), output=render_view)
-    output_dir = completed_workflow.config.output_dir
+        return ()
+    output_dir = batch.config.output_dir
     output_dir.mkdir(parents=True, exist_ok=True)
     stage_root = Path(tempfile.mkdtemp(prefix=".xic-targeted-publish-", dir=output_dir))
     preserve_stage_root = False
     try:
         stage_excel = stage_root / _STAGE_EXCEL_OUTPUT
         write_excel_from_run_output(
-            completed_workflow.config,
-            list(completed_workflow.targets),
-            render_view,
+            batch.config,
+            list(batch.targets),
+            batch.report,
             output_path=stage_excel,
         )
         final = excel_output_path
@@ -90,9 +86,9 @@ def publish_targeted_outputs(
                 )
                 suffix += 1
             else:
-                return TargetedPublication(paths=(final,), output=render_view)
+                return (final,)
     except _TargetedPublicationCancelled:
-        return TargetedPublication(paths=(), output=render_view)
+        return ()
     except _TargetedRollbackRecoveryRequired:
         preserve_stage_root = True
         raise

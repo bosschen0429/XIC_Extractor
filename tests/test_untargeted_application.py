@@ -564,7 +564,7 @@ def test_pure_cid_nl_targets_csv_integration(
     monkeypatch.setattr(
         publication_module,
         "write_completed_untargeted_outputs_atomic",
-        lambda *_args, **_kwargs: 0,
+        lambda *_args, **_kwargs: (),
     )
     monkeypatch.setattr(
         publication_module,

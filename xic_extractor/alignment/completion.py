@@ -33,8 +33,8 @@ from xic_extractor.alignment.projection.untarget.matrix import (
     project_untarget_matrix,
 )
 from xic_extractor.alignment.result.application_result import (
-    FinalizedTargetApplicationResult,
     FinalizedUntargetApplicationResult,
+    TargetMeasurements,
     UntargetedCandidateExclusion,
 )
 from xic_extractor.alignment.result.scientific_alignment import (
@@ -146,7 +146,7 @@ def compose_untarget_subject(
 def _compose_application_result(
     request: WorkflowRequest,
     adapter: WorkflowAdapter,
-) -> FinalizedTargetApplicationResult | FinalizedUntargetApplicationResult:
+) -> TargetMeasurements | FinalizedUntargetApplicationResult:
     stage = WorkflowStage.CROSS_SAMPLE_GROUPING
     try:
         if type(adapter) is TargetWorkflowAdapter:
@@ -217,7 +217,7 @@ def _finish_variant(
     *,
     request: WorkflowRequest,
     scientific: FinalizedScientificAlignment,
-) -> FinalizedTargetApplicationResult | FinalizedUntargetApplicationResult:
+) -> TargetMeasurements | FinalizedUntargetApplicationResult:
     stage = WorkflowStage.PRE_CELL_PROJECTION
     try:
         if type(request) is TargetWorkflowRequest:
@@ -233,7 +233,7 @@ def _finish_variant(
                 target_pre_cell, target_decisions
             )
             stage = WorkflowStage.APPLICATION_RESULT
-            return FinalizedTargetApplicationResult(
+            return TargetMeasurements(
                 scientific_core=scientific,
                 completed_projection=target_projection,
             )
@@ -257,7 +257,7 @@ def _finish_variant(
 def complete_analysis(
     request: WorkflowRequest,
     adapter: WorkflowAdapter,
-) -> FinalizedTargetApplicationResult | FinalizedUntargetApplicationResult:
+) -> TargetMeasurements | FinalizedUntargetApplicationResult:
     """Complete acquired evidence without invoking runtime or persistence."""
     return _compose_application_result(request, adapter)
 

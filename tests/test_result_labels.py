@@ -65,7 +65,6 @@ NOT_REASON_CODES = frozenset(
         "review_required",
         "exclusion_reasons",
         "support_reasons",
-        "execute_targeted_production_workflow",
     }
 )
 

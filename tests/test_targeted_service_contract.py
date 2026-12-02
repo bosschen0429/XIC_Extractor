@@ -56,7 +56,8 @@ def test_service_retains_noncopyable_bound_lifecycle_callbacks(tmp_path: Path) -
         should_stop=should_stop,
     )
 
-    TargetedApplicationService(runner).execute(request)
+    with pytest.raises(InterruptedError):
+        TargetedApplicationService(runner).execute(request)
 
     assert adapter.progress_calls == [(1, 1, "SampleA.raw")]
 
@@ -187,15 +188,12 @@ def test_cancellation_after_partial_acquisition_skips_handoff_and_publication(
         forbid_publication,
     )
 
-    execution = TargetedApplicationService(acquire).execute_application(
-        build_targeted_application_request(
-            config, [_target()], should_stop=lambda: cancelled
+    with pytest.raises(InterruptedError):
+        TargetedApplicationService(acquire).execute_application(
+            build_targeted_application_request(
+                config, [_target()], should_stop=lambda: cancelled
+            )
         )
-    )
-
-    assert execution.active_output is acquisition
-    assert execution.finalized_results == ()
-    assert execution.published_paths == ()
     assert calls == ["acquire"]
 
 

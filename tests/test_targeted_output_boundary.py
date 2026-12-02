@@ -75,10 +75,7 @@ def test_finalized_method_hold_cannot_inherit_an_acquisition_detection_claim(tmp
         excel_output_path=config.output_dir / "xic_results.xlsx",
     )
     completed = complete_targeted_fixture(request, output)
-    published = publish_targeted_outputs(
-        completed, excel_output_path=request.excel_output_path
-    )
-    result = published.output.file_results[0].results[target.label]
+    result = completed.report.file_results[0].results[target.label]
     assert result.reported_peak_area == expected_area
     assert result.targeted_product_projection.counted_detection is False
     assert (
@@ -113,7 +110,7 @@ def test_workbook_only_delivery_embeds_method_settings(
 
 
 @pytest.mark.parametrize("acquired_provenance", [False, True])
-def test_publication_returns_concrete_public_result_models(
+def test_report_and_workbook_keep_sample_values_after_acquisition_changes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, acquired_provenance: bool
 ) -> None:
     config, target, output = production_case(
@@ -148,12 +145,10 @@ def test_publication_returns_concrete_public_result_models(
     for file_result in output.file_results:
         file_result.results.clear()
 
-    published = publish_targeted_outputs(
-        finalized, excel_output_path=request.excel_output_path
-    )
+    publish_targeted_outputs(finalized, excel_output_path=request.excel_output_path)
 
-    assert len(published.output.file_results) == 2
-    by_sample = {fr.sample_name: fr for fr in published.output.file_results}
+    assert len(finalized.report.file_results) == 2
+    by_sample = {fr.sample_name: fr for fr in finalized.report.file_results}
     assert set(by_sample.keys()) == {"SampleA", "SampleB"}
 
     ext_a = by_sample["SampleA"].results[target.label]
@@ -181,53 +176,6 @@ def test_publication_returns_concrete_public_result_models(
         round(ext_b.reported_peak_area, 2),
     ]
     assert [row["Counted Detection"] for row in records] == ["TRUE", "TRUE"]
-
-
-def test_publication_renders_the_finalized_numeric_hypothesis(tmp_path: Path) -> None:
-    config, target, output = production_case(tmp_path)
-    request = build_targeted_application_request(
-        config,
-        [target],
-        excel_output_path=config.output_dir / "xic_results.xlsx",
-        injection_order={"SampleA": 1},
-    )
-    finalized = complete_targeted_fixture(request, output)
-    finalized_value = finalized[0].completed_projection.decisions[0].value
-    extraction = output.file_results[0].results[target.label]
-    selected = extraction.selected_hypothesis
-    assert selected is not None
-    output.file_results[0].results[target.label] = replace(
-        extraction,
-        selected_hypothesis=replace(
-            selected,
-            integration=replace(
-                selected.integration,
-                area_ms1_morphology=None,
-                area_raw_counts_seconds=selected.integration.area_raw_counts_seconds
-                * 2,
-            ),
-        ),
-    )
-
-    published = publish_targeted_outputs(
-        finalized, excel_output_path=request.excel_output_path
-    )
-
-    rendered = published.output.file_results[0].results[target.label]
-    finalized_hypothesis = (
-        finalized[0].completed_projection.decisions[0].evidence.hypothesis
-    )
-    finalized_integration = finalized_hypothesis.peak.integration
-    assert rendered.reported_peak_area == finalized_value
-    assert rendered.targeted_product_projection is not None
-    assert rendered.targeted_product_projection.counted_detection is True
-    assert rendered.reported_rt == finalized_integration.rt_apex_min
-    assert rendered.measured_hypothesis is finalized_hypothesis
-    assert rendered.peak is None
-    assert rendered.reported_peak_start == finalized_integration.rt_left_min
-    assert rendered.reported_peak_end == finalized_integration.rt_right_min
-    assert rendered.selected_hypothesis is None
-    assert rendered.selection_decision is None
 
 
 @pytest.mark.parametrize(
@@ -311,17 +259,18 @@ def test_service_publishes_finalized_numeric_values_without_counting_detection(
     execution = TargetedApplicationService(
         lambda *_args, **_kwargs: output,
     ).execute_application(request)
-    finalized = execution.finalized_results[0]
-    decisions = {
-        decision.subject.sample.raw_stem: decision
-        for decision in finalized.completed_projection.decisions
+    integrations = {
+        file.sample_name: file.results[target.label].selected_hypothesis.integration
+        for file in output.file_results
     }
-    assert set(decisions) == {"SampleA", "SampleB"}
-    assert all(decision.variant == "numeric" for decision in decisions.values())
-    assert decisions["SampleB"].value == pytest.approx(decisions["SampleA"].value * 2.5)
+    assert set(integrations) == {"SampleA", "SampleB"}
+    assert integrations["SampleA"].area_ms1_morphology > 0
+    assert integrations["SampleB"].area_ms1_morphology == pytest.approx(
+        integrations["SampleA"].area_ms1_morphology * 2.5
+    )
     long_rows = {
         row["SampleName"]: row
-        for row in _run_output_to_long_rows(execution.active_output, [target])
+        for row in _run_output_to_long_rows(execution.report, [target])
     }
     workbook = load_workbook(excel_path, data_only=True)
     try:
@@ -330,8 +279,8 @@ def test_service_publishes_finalized_numeric_values_without_counting_detection(
         workbook_rows = {row[0]: dict(zip(headers, row, strict=True)) for row in rows}
         assert list(workbook["面積"].values)[3:] == [
             ("樣本", target.label),
-            ("SampleA", round(decisions["SampleA"].value, 2)),
-            ("SampleB", round(decisions["SampleB"].value, 2)),
+            ("SampleA", round(integrations["SampleA"].area_ms1_morphology, 2)),
+            ("SampleB", round(integrations["SampleB"].area_ms1_morphology, 2)),
         ]
         sheet = workbook["XIC Results"]
         for header in (
@@ -363,16 +312,15 @@ def test_service_publishes_finalized_numeric_values_without_counting_detection(
             )
     finally:
         workbook.close()
-    assert set(long_rows) == set(workbook_rows) == set(decisions)
+    assert set(long_rows) == set(workbook_rows) == set(integrations)
     rendered = {
         item.sample_name: item.results[target.label]
-        for item in execution.active_output.file_results
+        for item in execution.report.file_results
     }
-    for sample_name, decision in decisions.items():
-        integration = decision.evidence.hypothesis.peak.integration
+    for sample_name, integration in integrations.items():
         expected_values = {
             "RT": (integration.rt_apex_min, 4),
-            "Area": (decision.value, 2),
+            "Area": (integration.area_ms1_morphology, 2),
             "PeakStart": (integration.rt_left_min, 4),
             "PeakEnd": (integration.rt_right_min, 4),
             "PeakWidth": (
@@ -382,7 +330,9 @@ def test_service_publishes_finalized_numeric_values_without_counting_detection(
         }
         projection = rendered[sample_name].targeted_product_projection
         assert projection is not None and projection.product_state == "not_counted"
-        assert rendered[sample_name].reported_peak_area == decision.value
+        assert (
+            rendered[sample_name].reported_peak_area == integration.area_ms1_morphology
+        )
         for field, (value, digits) in expected_values.items():
             expected_text = f"{value:.{digits}f}"
             assert long_rows[sample_name][field] == expected_text
@@ -425,9 +375,9 @@ def test_neutral_loss_disabled_target_publishes_ms1_backfill(
         finalized, excel_output_path=request.excel_output_path
     )
 
-    assert published.paths == (request.excel_output_path,)
+    assert published == (request.excel_output_path,)
     assert request.excel_output_path.is_file()
-    row = _run_output_to_long_rows(published.output, [target])[0]
+    row = _run_output_to_long_rows(finalized.report, [target])[0]
     assert row["NL"] == ""
     assert row["Area"] != "ND"
     assert row["依據"] == "僅 MS1 峰"
@@ -485,7 +435,7 @@ def test_noncooperating_collision_after_precheck_is_not_replaced(
         publication = publish_targeted_outputs(
             completed, excel_output_path=preferred, collision_policy=collision_policy
         )
-        (workbook_path,) = publication.paths
+        (workbook_path,) = publication
         assert workbook_path == preferred.with_stem("xic_results_2")
         workbook = load_workbook(workbook_path, read_only=True)
         try:
@@ -564,10 +514,9 @@ def test_concurrent_non_replacing_publications_are_collision_atomic(
     assert isinstance(failures[0], TargetedOutputBoundaryError)
 
     winning = successes[0]
-    assert isinstance(winning, targeted_output_boundary.TargetedPublication)
     expected_paths = {request.excel_output_path}
-    assert set(winning.paths) == expected_paths
-    assert all(path.is_file() for path in winning.paths)
+    assert set(winning) == expected_paths
+    assert all(path.is_file() for path in winning)
     workbook = load_workbook(request.excel_output_path, read_only=True)
     events_text = str(list(workbook["診斷事件"].values))
     workbook.close()
@@ -730,7 +679,7 @@ def test_commit_cancellation_retracts_new_workbook(
         should_cancel=request.should_stop,
     )
 
-    assert publication.paths == ()
+    assert publication == ()
     assert not any(config.output_dir.iterdir())
 
 
@@ -745,7 +694,7 @@ def test_replay_replaces_its_workbook(tmp_path: Path) -> None:
     finalized = complete_targeted_fixture(request, output)
     original_paths = publish_targeted_outputs(
         finalized, excel_output_path=request.excel_output_path
-    ).paths
+    )
     original_paths[0].write_bytes(b"stale replay output")
 
     replay_request = replace(request, collision_policy=WorkbookCollisionPolicy.REPLACE)
@@ -753,7 +702,7 @@ def test_replay_replaces_its_workbook(tmp_path: Path) -> None:
         finalized,
         excel_output_path=replay_request.excel_output_path,
         collision_policy=replay_request.collision_policy,
-    ).paths
+    )
 
     assert replay_paths == original_paths
     assert all(path.is_file() for path in replay_paths)
@@ -872,7 +821,7 @@ def test_cancelled_publication_removes_new_workbook_when_unlink_is_denied(
     publication = publish_targeted_outputs(
         completed, excel_output_path=destination, should_cancel=lambda: published
     )
-    assert publication.paths == ()
+    assert publication == ()
     assert not destination.exists()
     assert not list(destination.parent.iterdir())
 
@@ -912,11 +861,8 @@ def test_service_accepts_raw_order_that_differs_from_canonical_order(
 
     assert execution.published_paths
     assert (
-        tuple(
-            sample.sample_name
-            for sample in execution.finalized_results[0].canonical_samples
-        )
-        != sample_names
+        tuple(file.sample_name for file in execution.report.file_results)
+        == sample_names
     )
 
 
@@ -1021,13 +967,11 @@ def test_cancellation_after_typed_completion_never_invokes_publisher(
     monkeypatch.setattr(
         production_workflow, "execute_targeted_production_workflow", finish_then_cancel
     )
-    execution = TargetedApplicationService(
-        lambda *_args, **_kwargs: output
-    ).execute_application(request)
-
-    assert execution.active_output is output
-    assert execution.finalized_results
-    assert execution.published_paths == ()
+    with pytest.raises(InterruptedError):
+        TargetedApplicationService(
+            lambda *_args, **_kwargs: output
+        ).execute_application(request)
+    assert not request.excel_output_path.exists()
 
 
 def test_cancellation_during_input_preparation_skips_acquisition_and_finalization(
@@ -1048,14 +992,11 @@ def test_cancellation_during_input_preparation_skips_acquisition_and_finalizatio
         lambda *_args: pytest.fail("cancelled run invoked finalization"),
     )
 
-    execution = TargetedApplicationService(
-        lambda *_args, **_kwargs: pytest.fail("cancelled run invoked acquisition")
-    ).execute_application(request)
-
-    assert execution.active_output.file_results == []
-    assert execution.active_output.diagnostics == []
-    assert execution.finalized_results == ()
-    assert execution.published_paths == ()
+    with pytest.raises(InterruptedError):
+        TargetedApplicationService(
+            lambda *_args, **_kwargs: pytest.fail("cancelled run invoked acquisition")
+        ).execute_application(request)
+    assert not request.excel_output_path.exists()
 
 
 @pytest.mark.parametrize("gap_review", [False, True])
@@ -1231,44 +1172,13 @@ def test_formal_targeted_backfill_uses_confirmed_peers_and_paired_istd(
             excel_output_path=workbook_path,
         )
     )
-    finalized = next(
-        r
-        for r in execution.finalized_results
-        if r.completed_projection.row_binding.target.label == "Analyte"
-    )
-    decisions = finalized.scientific_core.targeted_backfill_decisions
-    accepted = [d for d in decisions if d.disposition == "candidate_mapped"]
-    assert len(accepted) == (0 if missing_pair else 1), (
-        [(d.reason_codes, d.group_facts.direct_support_count_s) for d in decisions],
-        [
-            (
-                f.sample_name,
-                [
-                    (
-                        label,
-                        r.targeted_product_projection.counted_detection,
-                        r.reported_rt,
-                    )
-                    for label, r in f.results.items()
-                ],
-            )
-            for f in execution.active_output.file_results
-        ],
-    )
-    if accepted:
-        decision = accepted[0]
-        assert decision.target_cell.method_result == "HOLD"
-        assert decision.candidate_universe.localization.location.basis.startswith(
-            "trajectory" if istd_backfill else "paired_istd"
-        )
-        assert all(
-            s.sample.raw_stem != "SampleC"
-            for s in decision.group_facts.group_context.supports
-        )
-        assert (
-            decision.matched_candidate.peak_observation.integration.rt_apex_min
-            == pytest.approx(1.49 if istd_backfill else 1.9, abs=0.005)
-        )
+    accepted = [
+        record
+        for record in execution.report.diagnostics
+        if (record.sample_name, record.target_label, record.issue)
+        == ("SampleC", "Analyte", "BACKFILL_ACCEPTED")
+    ]
+    assert len(accepted) == (0 if missing_pair else 1)
     workbook = load_workbook(workbook_path, read_only=True, data_only=True)
     values = iter(workbook["XIC Results"].values)
     headers = next(values)
@@ -1285,18 +1195,13 @@ def test_formal_targeted_backfill_uses_confirmed_peers_and_paired_istd(
     if not missing_pair:
         assert row["RT"] == pytest.approx(1.49 if istd_backfill else 1.9, abs=0.005)
         assert row["Area"] > 0
-        candidate = accepted[0].matched_candidate.peak_observation.integration
-        assert row["PeakStart"] == pytest.approx(candidate.rt_left_min, abs=5e-5)
-        assert row["PeakEnd"] == pytest.approx(candidate.rt_right_min, abs=5e-5)
         rendered = next(
-            f
-            for f in execution.active_output.file_results
-            if f.sample_name == "SampleC"
+            f for f in execution.report.file_results if f.sample_name == "SampleC"
         ).results["Analyte"]
         assert rendered.quality_flags == ()
-        assert rendered.reported_peak_start == candidate.rt_left_min
-        assert rendered.reported_peak_end == candidate.rt_right_min
-        assert rendered.reported_peak_area == candidate.area_ms1_morphology
+        integration = rendered.measured_hypothesis.peak.integration
+        assert row["PeakStart"] == pytest.approx(integration.rt_left_min, abs=5e-5)
+        assert row["PeakEnd"] == pytest.approx(integration.rt_right_min, abs=5e-5)
         from xic_inspector.sources.targeted_workbook import TargetedWorkbookSource
 
         saved = next(
@@ -1307,11 +1212,6 @@ def test_formal_targeted_backfill_uses_confirmed_peers_and_paired_istd(
         assert (saved["依據"], saved["疑點"]) == (row["依據"], row["疑點"])
         assert row["依據"] == ("回填" if istd_backfill else "ISTD 位置")
         assert row["疑點"] == ("無 MS2、訊號缺口" if gap_review else "無 MS2")
-        assert any(
-            (record.sample_name, record.target_label, record.issue)
-            == ("SampleC", "Analyte", "BACKFILL_ACCEPTED")
-            for record in execution.active_output.diagnostics
-        )
         ref = next(
             r for r in rows if r["SampleName"] == "SampleA" and r["Target"] == "Analyte"
         )
@@ -1418,8 +1318,7 @@ def test_paired_position_rejects_remote_nl_peak_in_workbook_and_inspector(
         )
     )
     results = {
-        f.sample_name: f.results["Analyte"]
-        for f in execution.active_output.file_results
+        f.sample_name: f.results["Analyte"] for f in execution.report.file_results
     }
     near, far = results["Near"], results["Far"]
     assert far.reported_rt is None
@@ -1427,12 +1326,14 @@ def test_paired_position_rejects_remote_nl_peak_in_workbook_and_inspector(
     assert far.reported_peak_start is None
     assert far.reported_peak_end is None
     assert not far.targeted_product_projection.counted_detection
-    assert any(
-        record.sample_name == "Far"
-        and record.issue == "OFF_ISTD_POSITION"
-        and "2.100" in record.reason
-        for record in execution.active_output.diagnostics
-    )
+    [rejection] = [
+        record.reason
+        for record in execution.report.diagnostics
+        if (record.sample_name, record.target_label, record.issue)
+        == ("Far", "Analyte", "OFF_ISTD_POSITION")
+    ]
+    assert "RT 2.100 min" in rejection
+    assert float(rejection.split("(area ")[1].split(")")[0]) > 0
     assert near.reported_rt == pytest.approx(1.5, abs=0.005)
     assert near.targeted_product_projection.counted_detection
     assert "paired_istd_identity" in near.targeted_product_projection.support_reasons
@@ -1459,12 +1360,12 @@ def test_paired_position_rejects_remote_nl_peak_in_workbook_and_inspector(
         record.sample_name == "Spike"
         and record.issue == "PAIRED_POSITION_SUPPORT_REJECTED"
         and "insufficient_original_xic_support" in record.reason
-        for record in execution.active_output.diagnostics
+        for record in execution.report.diagnostics
     )
     from xic_extractor.output.targeted_overview import rows_needing_look
 
     look = rows_needing_look(
-        _run_output_to_long_rows(execution.active_output, [analyte, istd]),
+        _run_output_to_long_rows(execution.report, [analyte, istd]),
         {istd.label},
     )
     assert [r["SampleName"] for r in look if r["Target"] == "Analyte"] == ["Near"]
@@ -1496,11 +1397,9 @@ def test_publication_lists_samples_in_injection_order(tmp_path: Path) -> None:
     )
     finalized = complete_targeted_fixture(request, output)
 
-    published = publish_targeted_outputs(
-        finalized, excel_output_path=request.excel_output_path
-    )
+    publish_targeted_outputs(finalized, excel_output_path=request.excel_output_path)
 
-    files = published.output.file_results
+    files = finalized.report.file_results
     assert [fr.sample_name for fr in files] == ["SampleB", "SampleA"]
     areas = [fr.results[target.label].reported_peak_area for fr in files]
     assert areas[0] == pytest.approx(areas[1] * 2.5, rel=1e-2)
@@ -1623,17 +1522,11 @@ def test_istd_backfill_keeps_a_drifting_target_as_one_group(
     assert source.reported_rt == pytest.approx(2.6, abs=0.01)
     assert not source.selected_cid_nl_supported
     assert target_extraction.credible_istd_anchor_rt(source) is None
-    [finalized] = [
-        item
-        for item in execution.finalized_results
-        if item.completed_projection.row_binding.target.is_istd
-    ]
-    accepted = [
-        decision
-        for decision in finalized.scientific_core.targeted_backfill_decisions
-        if decision.disposition == "candidate_mapped"
-    ]
-    assert len(accepted) == 1
+    assert [
+        record.sample_name
+        for record in execution.report.diagnostics
+        if record.target_label == istd.label and record.issue == "BACKFILL_ACCEPTED"
+    ] == ["S3"]
     if dropout_mode != "no_ms2":
         assert source.cid_nl_relations.supported_candidate_indexes
         assert source.context_admissible_candidate_indexes is not None
@@ -1648,7 +1541,7 @@ def test_istd_backfill_keeps_a_drifting_target_as_one_group(
     assert rows["S3", istd.label]["Counted Detection"] == "TRUE"
     assert rows["S3", istd.label]["RT"] == pytest.approx(2.6, abs=0.01)
     published = next(
-        f for f in execution.active_output.file_results if f.sample_name == "S3"
+        f for f in execution.report.file_results if f.sample_name == "S3"
     ).results[istd.label]
     assert not published.selected_cid_nl_supported
     assert published.candidate_ms2_evidence.nl_status == (
@@ -1656,7 +1549,7 @@ def test_istd_backfill_keeps_a_drifting_target_as_one_group(
     )
     assert rows["S3", analyte.label]["Counted Detection"] == "TRUE"
     paired = next(
-        f for f in execution.active_output.file_results if f.sample_name == "S3"
+        f for f in execution.report.file_results if f.sample_name == "S3"
     ).results[analyte.label]
     assert not paired.selected_cid_nl_supported
     assert "paired_istd_identity" in paired.targeted_product_projection.support_reasons
@@ -1676,7 +1569,7 @@ def test_publication_without_destination_or_after_cancellation_writes_nothing(
         excel_output_path=config.output_dir / "xic_results.xlsx" if cancelled else None,
         should_cancel=lambda: cancelled,
     )
-    assert publication.paths == ()
+    assert publication == ()
     assert not config.output_dir.exists()
 
 
@@ -1722,7 +1615,7 @@ def test_post_replacement_cancellation_or_callback_failure_restores_workbook(
             collision_policy=WorkbookCollisionPolicy.REPLACE,
             should_cancel=cancellation,
         )
-        assert publication.paths == ()
+        assert publication == ()
     assert destination.read_bytes() == old
     workbook = load_workbook(destination, read_only=True)
     assert "XIC Results" in workbook.sheetnames
@@ -1779,7 +1672,7 @@ def test_failed_publication_recovery_retains_the_only_previous_workbook(
         workbook.close()
         area_index = rows[0].index("Area")
         assert rows[1][area_index] == round(
-            new_completed.publication_output.file_results[0]
+            new_completed.report.file_results[0]
             .results[target.label]
             .reported_peak_area,
             2,

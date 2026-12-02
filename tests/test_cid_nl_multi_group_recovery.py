@@ -1394,9 +1394,13 @@ def test_matrix_preserves_empty_batch_sample_column(tmp_path, monkeypatch):
         rows = list(csv.DictReader(stream, delimiter="\t"))
     assert rows and all(row["Missing"] == "" for row in rows)
     formal = tmp_path / "formal"
-    application.run_untargeted_application(
+    published = application.run_untargeted_application(
         replace(request, output_dir=formal, replay=AlignmentReplayOptions(matrix=True))
     )
+    assert {
+        formal / "matrix-cells.pickle.gz",
+        formal / "matrix-join.pickle.gz",
+    }.isdisjoint(published.published_paths)
     assert not any(
         (formal / name).exists()
         for name in ("grouping-inputs.json.gz", "backfill-inputs", "pairing-inputs")

@@ -157,7 +157,7 @@ def publish_untargeted_outputs(
                     )
                 )
         frame = completed.sample_rt_frame
-        extra_tables = {}
+        replay_inputs = {}
         if save_matrix_inputs:
             result = completed.application_result
             batch_id = result.canonical_samples[0].batch_id
@@ -169,10 +169,10 @@ def publish_untargeted_outputs(
                 if batch_id
                 else lambda _: None,
             )
-            extra_tables[output_dir / "matrix-cells.pickle.gz"] = lambda path: (
+            replay_inputs[output_dir / "matrix-cells.pickle.gz"] = lambda path: (
                 save_matrix_cells(path, (source,))
             )
-        write_completed_untargeted_outputs_atomic(
+        tables = write_completed_untargeted_outputs_atomic(
             outputs,
             completed.application_result,
             metadata=metadata,
@@ -184,29 +184,32 @@ def publish_untargeted_outputs(
             before_write=lambda: _ensure_output_publication_not_cancelled(
                 should_cancel
             ),
-            extra_tables=extra_tables,
+            replay_inputs=replay_inputs,
         )
         db_path: Path | None = None
         if explanation is not None:
             assert matrix_path is not None
             with timing_recorder.stage("alignment.write_alignment_explanation"):
                 db_path = explanation.finalize(matrix_path)
-        evidence: EvidenceLocator | None = None
-        if (
-            db_path is not None
-            and outputs.matrix_tsv is not None
-            and (outputs.matrix_tsv.is_file())
-        ):
-            evidence = EvidenceLocator(
-                report_path=db_path,
-                matrix_path=outputs.matrix_tsv,
-                processing_attempt_id=completed.processing_attempt_id,
-            )
-
-        return replace(
-            outputs,
-            evidence=evidence,
+        return _published_outputs(
+            outputs, tables, db_path, completed.processing_attempt_id
         )
+
+
+def _published_outputs(
+    outputs: AlignmentRunOutputs,
+    tables: tuple[Path, ...],
+    report: Path | None,
+    attempt_id: str,
+) -> AlignmentRunOutputs:
+    if report is None:
+        return replace(outputs, published_paths=tables)
+    assert outputs.matrix_tsv is not None
+    return replace(
+        outputs,
+        evidence=EvidenceLocator(report, outputs.matrix_tsv, attempt_id),
+        published_paths=(*tables, report),
+    )
 
 
 def _explanation_required(
@@ -390,14 +393,15 @@ def publish_batch_untargeted_outputs(
                 write_batch_correspondence_table(path, correspondence, features)
             )
         }
+        replay_inputs = {}
         if save_matrix_inputs:
-            extra_tables[output_dir / "matrix-cells.pickle.gz"] = lambda path: (
+            replay_inputs[output_dir / "matrix-cells.pickle.gz"] = lambda path: (
                 save_matrix_cells(path, sources)
             )
-            extra_tables[output_dir / "matrix-join.pickle.gz"] = lambda path: (
+            replay_inputs[output_dir / "matrix-join.pickle.gz"] = lambda path: (
                 save_matrix_join(path, correspondence)
             )
-        write_completed_untargeted_outputs_atomic(
+        tables = write_completed_untargeted_outputs_atomic(
             outputs,
             None,
             metadata=metadata,
@@ -408,8 +412,9 @@ def publish_batch_untargeted_outputs(
             ),
             render_rows=render_rows,
             extra_tables=extra_tables,
+            replay_inputs=replay_inputs,
         )
-        evidence: EvidenceLocator | None = None
+        db_path = None
         if write_explanation:
             assert matrix_path is not None
             with timing_recorder.stage("alignment.write_alignment_explanation"):
@@ -425,13 +430,9 @@ def publish_batch_untargeted_outputs(
                     matrix_path=matrix_path,
                     progress_callback=timing_recorder.heartbeat_event,
                 )
-            if matrix_path.is_file():
-                evidence = EvidenceLocator(
-                    report_path=db_path,
-                    matrix_path=matrix_path,
-                    processing_attempt_id=reference.processing_attempt_id,
-                )
-        return replace(outputs, evidence=evidence)
+        return _published_outputs(
+            outputs, tables, db_path, reference.processing_attempt_id
+        )
 
 
 def _write_batch_explanation(

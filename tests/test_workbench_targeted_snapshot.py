@@ -286,7 +286,7 @@ def test_targeted_dispatch_freezes_inputs_until_completion(tmp_path, monkeypatch
         def execute_application(self, request):
             captured.append(request)
             return SimpleNamespace(
-                active_output=SimpleNamespace(file_results=[], diagnostics=[]),
+                report=SimpleNamespace(file_results=[], diagnostics=[]),
                 published_paths=(),
             )
 
@@ -417,7 +417,7 @@ def test_queued_targeted_metadata_membership_is_frozen(
             assert request.config.injection_order_source.read_bytes() == original_order
             captured.append((request, inputs.raw_paths, inputs))
             return SimpleNamespace(
-                active_output=SimpleNamespace(file_results=[], diagnostics=[]),
+                report=SimpleNamespace(file_results=[], diagnostics=[]),
                 published_paths=(),
             )
 
@@ -495,7 +495,7 @@ def test_relative_workbench_config_uses_absolute_temporary_inputs(
             captured.append(request)
             assert request.config.injection_order_source.read_bytes() == original
             return SimpleNamespace(
-                active_output=SimpleNamespace(file_results=[], diagnostics=[]),
+                report=SimpleNamespace(file_results=[], diagnostics=[]),
                 published_paths=(),
             )
 

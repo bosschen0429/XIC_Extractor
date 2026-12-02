@@ -331,13 +331,13 @@ def test_one_pass_writes_every_requested_file(tmp_path: Path) -> None:
         run_metadata_json=directory / "alignment_run_metadata.json",
     )
 
-    row_count = _write(outputs, batch, metadata={"schema_version": "test"})
+    published = _write(outputs, batch, metadata={"schema_version": "test"})
 
     manifest = json.loads(outputs.run_metadata_json.read_text(encoding="utf-8"))
     assert manifest["matrix_identity"]["rows"][0][0] == "F000001"
     assert manifest["matrix_identity"]["rows"][1] == ["F000003", 612.250049]
-    assert row_count == 3
-    assert sorted(path.name for path in directory.iterdir()) == [
+    assert set(published) == set(directory.iterdir())
+    assert sorted(path.name for path in published) == [
         "alignment_backfill_cell_evidence.tsv",
         "alignment_cells.tsv",
         "alignment_matrix.tsv",
@@ -354,7 +354,7 @@ def test_one_pass_writes_every_requested_file(tmp_path: Path) -> None:
     }
 
 
-def _write(outputs, batch, *, metadata, timing_recorder=None) -> int:
+def _write(outputs, batch, *, metadata, timing_recorder=None) -> tuple[Path, ...]:
     return pipeline_outputs_module.write_completed_untargeted_outputs_atomic(
         outputs,
         projected(batch),
