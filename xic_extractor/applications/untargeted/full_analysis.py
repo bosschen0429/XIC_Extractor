@@ -118,9 +118,7 @@ class UntargetedAnalysis:
                 recipe, raw_dir=raw_dir, raw_paths=raw_paths, analysis_set=analysis_set
             )
             modules = {"alignment": "completed", "backfill": "enabled"}
-        summary["published_paths"] = [
-            str(path) for path in _ordered_existing_paths(self.available_outputs)
-        ]
+        summary["published_paths"] = [str(path) for _, path in self.available_outputs]
         summary["modules"] = modules
         return summary
 
@@ -268,7 +266,9 @@ class UntargetedAnalysis:
                 progress_callback=self._alignment_progress,
             ),
         )
-        self.available_outputs += _alignment_available_outputs(outputs)
+        self.available_outputs += tuple(
+            (path.name, path) for path in outputs.published_paths
+        )
         self.stage = "Alignment 結果摘要"
         return outputs
 
@@ -350,36 +350,3 @@ def _alignment_summary(outputs: AlignmentRunOutputs) -> dict[str, Any]:
         "run_metadata_json": alignment_outputs.get("run_metadata_json"),
         "evidence": outputs.evidence,
     }
-
-
-def _alignment_available_outputs(
-    outputs: AlignmentRunOutputs,
-) -> tuple[tuple[str, Path], ...]:
-    published = (
-        ("matrix_tsv", outputs.matrix_tsv),
-        ("backfill_cell_evidence_tsv", outputs.backfill_cell_evidence_tsv),
-        ("cells_tsv", outputs.cells_tsv),
-        ("rt_anchors_tsv", outputs.rt_anchors_tsv),
-        ("run_metadata_json", outputs.run_metadata_json),
-    )
-    found = [
-        (f"Alignment {name}", Path(path))
-        for name, path in published
-        if path is not None and Path(path).is_file()
-    ]
-    if outputs.evidence is not None and Path(outputs.evidence.report_path).is_file():
-        found.append(("Alignment review evidence", Path(outputs.evidence.report_path)))
-    return tuple(found)
-
-
-def _ordered_existing_paths(
-    outputs: tuple[tuple[str, Path], ...],
-) -> tuple[Path, ...]:
-    ordered: list[Path] = []
-    seen: set[Path] = set()
-    for _label, path in outputs:
-        candidate = Path(path)
-        if candidate.is_file() and candidate not in seen:
-            ordered.append(candidate)
-            seen.add(candidate)
-    return tuple(ordered)

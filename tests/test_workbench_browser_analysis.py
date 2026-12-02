@@ -407,10 +407,28 @@ def test_untargeted_browser_executes_application_owners_and_downloads(
     workbench, config_dir, tmp_path, monkeypatch, preset
 ):
     from tests.untargeted_full_flow_fixtures import install_full_flow_raws
+    from xic_workbench.samples import save_batch_samples
     from xic_workbench.untargeted_config import write_untargeted_config
 
     raw_dir = tmp_path / "route-raw"
-    install_full_flow_raws(monkeypatch, raw_dir, delta_mass=preset != "dna_dr")
+    stems = ("first", "second", "third") if preset == "dna_dr" else ("first", "second")
+    install_full_flow_raws(
+        monkeypatch, raw_dir, delta_mass=preset != "dna_dr", sample_stems=stems
+    )
+    if preset == "dna_dr":
+        save_batch_samples(
+            config_dir,
+            raw_dir,
+            [
+                dict(
+                    raw_stem=stem,
+                    sample_name=stem,
+                    sample_role="sample",
+                    batch_id=batch,
+                )
+                for stem, batch in zip(stems, ("A", "A", "B"), strict=True)
+            ],
+        )
     page = workbench
     istd_reads = []
     moved = str(tmp_path / "moved.csv")
@@ -433,7 +451,7 @@ def test_untargeted_browser_executes_application_owners_and_downloads(
     _set_reader_path(page, str(raw_dir))
     page.locator("#u-raw_dir").fill(str(raw_dir))
     page.locator("#u-raw_dir").press("Tab")
-    expect(page.locator("#role-summary")).to_contain_text("2")
+    expect(page.locator("#role-summary")).to_contain_text(str(len(stems)))
     expect(page.locator("#u-preset")).to_have_value(preset)
     page.locator("#u-output_dir").fill(str(tmp_path / "route-results"))
     if preset == "dna_dr":
@@ -443,9 +461,17 @@ def test_untargeted_browser_executes_application_owners_and_downloads(
     _start(page, "untargeted")
     _wait_for_analysis_status(page, "已完成")
     if preset == "dna_dr":
-        page.locator("#untargeted-result").get_by_role(
-            "button", name="檢閱結果"
-        ).click()
+        result = page.locator("#untargeted-result")
+        result.locator(".artifact-details > summary").click()
+        table = result.get_by_role("link", name="alignment_batch_correspondence.tsv")
+        expect(table).to_be_visible()
+        with page.expect_download() as download:
+            table.click()
+        with Path(download.value.path()).open(encoding="utf-8", newline="") as source:
+            assert "A" in {
+                row["batch_id"] for row in csv.DictReader(source, delimiter="\t")
+            }
+        result.get_by_role("button", name="檢閱結果").click()
         expect(page.locator("#targeted-overview")).to_be_visible()
         with page.expect_download() as download:
             page.locator("#result-download").click()
