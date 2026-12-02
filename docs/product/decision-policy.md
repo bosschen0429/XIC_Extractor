@@ -14,10 +14,13 @@ Selection rules live with their owners:
 | Untargeted Matrix | The shared cell decision selects the value or no-write reason. The Matrix projection places those decisions in group-by-sample rows. | Projected Matrix rows, not candidate measurements to choose from. |
 | Targeted workbook | The Targeted batch report decides what to report and count once the measurements for the targets and their paired ISTDs are known. | The same completed report the Workbench summary reads. |
 
-A Targeted area can be reported without counting as a detection. Conversely,
-a measured analyte peak rejected by its [paired ISTD](targeted-selection.md#paired-istd-identity)
-is reported as `ND`; its measured RT and area remain in the diagnostic event.
-That is a **reporting decision**, not a [failure to quantify the signal](#targeted-quantitative-support).
+**Off the paired ISTD position means `ND`.** When a counted [paired ISTD](targeted-selection.md#paired-istd-identity)
+establishes the position and the analyte peak falls outside it, the Targeted
+report must withhold the peak, even if the analyte has its own neutral-loss
+evidence. The workbook shows `RT = ND`, `Area = ND` and `Counted Detection = FALSE`.
+The diagnostic event retains the measured RT and area; neither is a reported
+value. This is not the case of a reportable area that does not count as a
+detection, nor a [failure to quantify the signal](#targeted-quantitative-support).
 Neither the writer nor Inspector may reintegrate, substitute a different peak
 or turn a no-write into an area.
 
