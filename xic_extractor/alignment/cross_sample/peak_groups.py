@@ -7,7 +7,7 @@ the one representation of a group from grouping to the written outputs.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Literal, TypeAlias
 
@@ -25,6 +25,7 @@ from xic_extractor.alignment.cross_sample.neighborhood_graph import (
 from xic_extractor.alignment.membership_risk import AcceptedMembershipRisk
 from xic_extractor.alignment.ownership_models import SampleLocalMS1Owner
 from xic_extractor.alignment.rt_drift import DriftCoefficients
+from xic_extractor.peak_detection.observations import PeakObservation
 
 GroupDestination: TypeAlias = Literal["matrix", "archive"]
 
@@ -61,9 +62,14 @@ class CrossSamplePeakGroupHypothesis:
     drift_reference: tuple[tuple[str, ...], float] | None = field(
         default=None, compare=False
     )
-    one_band: bool = field(default=False, compare=False)
-    """Members are pieces of one chromatographic band; each sample's value is
-    the whole envelope holding its member (see ``band_identity``)."""
+    joined_peaks: Mapping[str, tuple[PeakObservation, ...]] = field(
+        default_factory=dict, compare=False
+    )
+    """Additional measured members absorbed by the band merge, by sample key."""
+
+    @property
+    def one_band(self) -> bool:
+        return bool(self.joined_peaks)
 
     @property
     def group_hypothesis_id(self) -> str:
@@ -91,7 +97,7 @@ def _hypothesis_from_owner_group(
     inference_basis: BandInference | None = None,
     member_risks: tuple[tuple[str, AcceptedMembershipRisk], ...] = (),
     drift_reference: tuple[tuple[str, ...], float] | None = None,
-    one_band: bool = False,
+    joined_peaks: Mapping[str, tuple[PeakObservation, ...]] | None = None,
 ) -> CrossSamplePeakGroupHypothesis:
     """Build one group from its owners; ``center`` keeps an earlier decision."""
 
@@ -120,7 +126,7 @@ def _hypothesis_from_owner_group(
         inference_basis=inference_basis,
         member_risks=member_risks,
         drift_reference=drift_reference,
-        one_band=one_band,
+        joined_peaks=joined_peaks or {},
     )
 
 

@@ -587,7 +587,7 @@ def admit_cid_nl_group_backfills(
                 inference_basis=group.inference_basis,
                 member_risks=group.member_risks,
                 drift_reference=group.drift_reference,
-                one_band=group.one_band,
+                joined_peaks=group.joined_peaks,
             )
             admitted.extend(owner.cross_sample_member_subject for owner in owners)
         completed.append(successor)
