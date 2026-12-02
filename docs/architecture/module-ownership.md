@@ -9,11 +9,11 @@ expanding these tables.
 | Surface | Owns | Does not own |
 | --- | --- | --- |
 | `configuration/` | settings, target/config loading, validation, typed runtime settings | extraction or rendering |
-| `applications/targeted/` | Targeted composition, request/result interface, input binding and publication | peak selection, cell decisions, RAW acquisition or workbook formatting |
+| `applications/targeted/` | admits the request, checks acquired rows against its RAW samples and targets, and [publishes the completed workbook](../../xic_extractor/applications/targeted/output_boundary.py) | deciding which area to report, reading spectra or formatting the workbook |
 | `applications/untargeted/` | complete method routing, frozen run inputs, Discovery-to-Matrix CID-NL composition or Delta Mass diagnostics, stage outputs and cancellation; Alignment from existing Discovery remains a separate intent | grouping, cell decisions, a second runtime owner or writer algorithm |
 | `discovery/` | candidate discovery, seed generation, workflow-neutral discovery facts and the published Discovery file | matrix decisions or target-list policy |
 | `execution/` | generic attempt lifecycle, scheduling, workers, cancellation, cleanup, result storage and runtime metrics | method-specific science, subject splitting, or writer authority |
-| `extraction/` | Targeted acquisition, result models, product projection, input binding and capture population | application composition, UI, or Alignment decisions |
+| `extraction/` | resolves Targeted samples and injection order, acquires peak evidence, and projects measured targets into the batch report | job lifecycle, workbook publication or shared cell decisions |
 | `untargeted_execution/` | retained Untargeted planning, partition execution and private result lifetime | Targeted policy, application composition, Matrix writing or a second runtime owner |
 | `peak_detection/` | physical observations, hypotheses, resolvers, boundaries, integration, evidence composition | cross-sample grouping, workflow policy, or writers |
 | `alignment/` | cross-sample grouping, Backfill and Alignment adapters | a second runtime owner, transport authority, or reading Targeted acquisition results |
@@ -22,17 +22,21 @@ expanding these tables.
 | `exclusion_list/` | blank background ions, target-safe row selection and import CSVs for DDA exclusion lists | Untargeted discovery, the background library used by Discovery, or instrument method files |
 | `diagnostics/` | reusable diagnostics and method-specific projections of completed facts | published product artifacts, CLI parsing, production mutation, or domain recomputation |
 | `xic_inspector/` | read-only review API, source adapters, selection and the shared review renderer | RAW acquisition, scientific recomputation, identity/Matrix decisions, or write authority |
-| `xic_workbench/` and `scripts/` | HTML interaction, local transport, and thin orchestration | reusable domain behavior or scientific authority |
+| `xic_workbench/` | HTML interaction, local transport, jobs, downloads and [review-session RAW reads](#raw-acquisition) | choosing reportable values or declaring which files a run published |
+| `scripts/` | command-line entry points and repository maintenance | a second implementation of application decisions |
 | root facades | current public compatibility and thin orchestration | new implementation detail |
 
-Complete Untargeted intent is `FullAnalysisRequest`, executed directly by
-`UntargetedAnalysis`; Workbench parses JSON and adds the Inspector overview to
-the completed result. Only the CID-NL route enters Alignment/Backfill and
-publishes Matrix. Delta Mass and CID-NL dR composite routes publish diagnostics.
-The composite reads dR peaks from the batch's CID-NL `discovery.sqlite`.
-The Alignment publisher returns the committed product paths, including the
-correspondence table for a multi-batch run. Workbench uses those paths for
-downloads; diagnostic replay inputs are not part of that list.
+**Which Untargeted stages run?** [`UntargetedAnalysis`](../../xic_extractor/applications/untargeted/full_analysis.py)
+routes a `FullAnalysisRequest`; Workbench only adapts the request and presents
+the result. The CID-NL route sends Discovery to Alignment/Backfill and produces
+a Matrix. Delta Mass produces diagnostics instead. For the dR composite, CID-NL
+Discovery produces the batch's `discovery.sqlite`; Delta Mass reads its dR
+peaks. The downloadable candidate table is an output, not the handoff.
+
+**Which Alignment files are downloadable?** The [Alignment publisher](../../xic_extractor/applications/untargeted/publication.py)
+returns committed product paths, including the multi-batch correspondence table
+when written. Workbench displays those paths; it does not infer them from
+filenames. Files saved only to replay the Matrix stage are not downloads.
 
 ## Cross-Cutting Modules
 
@@ -40,9 +44,16 @@ downloads; diagnostic replay inputs are not part of that list.
 | --- | --- |
 | `sample_metadata.py` | sample metadata parsing, RAW mapping and role inference; a run's samples are `SampleMetadata` rows |
 | `matrix_curation/` | post-Alignment curation over a published Matrix and its export; never Alignment decisions or normalization |
-| `evidence_artifacts.py` | locates the completed report and Matrix by path and identifies the attempt; the published metadata and explanation store the Matrix digest, not the locator |
+| [`EvidenceLocator`](../../xic_extractor/evidence_artifacts.py) | tells a reader where the explanation and Matrix are and which attempt to expect; it does not certify their contents |
 | `processing_identity.py` | RAW source fingerprints checked at file handoffs |
 | `acquisition_contract.py` | capability-bound acquisition batches and call/point facts |
+
+**Does this explanation belong to this Matrix?** Publication records the Matrix
+SHA-256 in run metadata and in the explanation when written. When opening the
+explanation, [Inspector](../../xic_inspector/api.py) hashes the Matrix it actually
+opened. [`require_matrix_binding`](../../xic_extractor/alignment_explanation/storage.py)
+compares that digest with the explanation and checks the attempt ID when supplied.
+Matching filenames alone do not establish either fact.
 
 ## Method Modules
 
@@ -76,23 +87,22 @@ resources in `configuration/data/`.
 
 ## RAW Acquisition
 
-- `raw_reader` owns Thermo DLL loading, native handle lifetime and copying
-  RAW/SLD facts into Python values. DLL access stays in the adapter.
+- `raw_reader` loads the Thermo DLL, opens and closes native handles, and
+  copies RAW/SLD facts into Python values. Its caller controls how long to
+  keep a handle open; only the adapter calls the DLL.
 - `raw_source_binding` verifies file revisions at admission, cache replay and
   before/after vendor opening; it does not interpret spectra.
 - `raw_sequence` resolves analysis membership and chronology from adapter facts.
 - `raw_mass_recalibration` owns in-memory restoration decisions and arithmetic;
   it is not implemented by a facade.
-- Targeted review uses `xic_inspector.sources.targeted_workbook` for saved
-  facts/settings and `acquisition.review_xics` for RAW lifetime, recalibration,
-  full-trace preparation and near-ISTD signal diagnostics. Inspector's
-  `targeted_curves` projects those observations into `CurveBundle`; Workbench
-  passes it directly to `prepare_curve_view`. Diagnostic reference RT remains the
-  saved ISTD RT, separate from the formal method's reference-RT adjustment.
-- Untargeted review uses saved curves when available. For diagnostic reads,
-  `xic_workbench.review_curves` keeps RAW handles for the review session and
-  reads the requested windows using the run's settings. These traces do not
-  select peaks or change saved Matrix values.
+
+| When a user opens a curve | Who supplies the trace? | Who owns the RAW handle lifetime? |
+| --- | --- | --- |
+| Targeted workbook | The workbook supplies saved facts/settings. [`acquisition.review_xics`](../../xic_extractor/acquisition/review_xics.py) prepares full XICs and near-ISTD diagnostics; [`xic_inspector.targeted_curves`](../../xic_inspector/targeted_curves.py) builds the display bundle. | The acquisition reader opens each sample with `raw_reader` and closes it after reading the requested targets. |
+| Untargeted Alignment | [`xic_workbench.review_curves`](../../xic_workbench/review_curves.py) uses saved curves when available; for missing traces or a same-m/z diagnostic view it reads RAW windows using the run's settings. | The [Workbench review workspace](../../xic_workbench/workspace.py) keeps handles across window reads and closes them when it replaces or closes the opened result. |
+
+Neither review path reselects a peak or writes back an area. Targeted near-ISTD
+diagnostics use the saved ISTD RT, not the formal method's reference-RT adjustment.
 
 ## Evidence And Decisions
 
@@ -102,9 +112,13 @@ selection and `AuditTrail` before any Matrix change; activation rules are in
 
 - `peak_detection.evidence_semantics` is role-neutral and shared by candidate
   selection, product projection and Alignment, so changes there reach both
-  paths. `extraction.targeted_product_projection` owns Targeted role and
-  paired-ISTD policy. `extraction.targeted_report` applies it to the measured
-  targets together; workbook and completion summary both consume that report.
+  paths.
+- To change what a cell can quantify, start at the shared [cell decision](../../xic_extractor/alignment/cell_decision/owner.py).
+  To change whether Targeted reports or counts that measurement, start at
+  [`targeted_product_projection`](../../xic_extractor/extraction/targeted_product_projection.py)
+  for role and paired-ISTD rules, and [`targeted_report`](../../xic_extractor/extraction/targeted_report.py)
+  for their application across the batch. The writer consumes the report;
+  it does not make either decision ([Writer Authority](../product/decision-policy.md#writer-authority)).
 - Targeted chooses a physical segment with `TargetedBatchContext.select`.
   `TargetedCandidateAssessment.score_selected_segment` scores the measurable
   candidates but keeps that chosen segment; the standalone evidence ranking

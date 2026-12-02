@@ -1,23 +1,25 @@
 # Decision Policy
 
-The cell decision selects one value or one typed no-write reason per cell;
-writers render that decision and nothing else. This page owns who may write a
-value, the closed set of no-write reasons, and when a Targeted value is
-withheld. Selection rules live with their owners:
+A cell decision answers what the evidence supports for one cell: a measured
+value or a [typed no-write reason](#no-write-reasons). It does not decide
+whether the Targeted batch will report that value or count it as a detection.
+Selection rules live with their owners:
 [Targeted selection](targeted-selection.md), [Backfill](backfill.md),
 [Alignment](alignment.md) and the [Quant Matrix](quant-matrix.md).
 
-| Question | Rule | Detail |
-| --- | --- | --- |
-| Who selects a cell's value? | Only the cell decision; writers render it and never take a value from review rows, counts or diagnostics. | [Writer authority](#writer-authority) |
-| What does a cell without a value say? | Exactly one reason from a closed set; never zero or absence. | [No-write reasons](#no-write-reasons) |
-| When is a Target value withheld? | When low S/N, sparse scans and no majority continuous run all hold: `not_quantifiable`. | [Targeted quantitative support](#targeted-quantitative-support) |
-
 ## Writer Authority
 
-Only the decision owner selects a cell's value and state. A writer renders that
-decision; it does not recompute it, and it does not take a value or state from
-review rows, manifests, counts or diagnostics.
+| Output | Who decides what appears? | What the writer receives |
+| --- | --- | --- |
+| Untargeted Matrix | The shared cell decision selects the value or no-write reason. The Matrix projection places those decisions in group-by-sample rows. | Projected Matrix rows, not candidate measurements to choose from. |
+| Targeted workbook | The Targeted batch report decides what to report and count once the measurements for the targets and their paired ISTDs are known. | The same completed report the Workbench summary reads. |
+
+A Targeted area can be reported without counting as a detection. Conversely,
+a measured analyte peak rejected by its [paired ISTD](targeted-selection.md#paired-istd-identity)
+is reported as `ND`; its measured RT and area remain in the diagnostic event.
+That is a **reporting decision**, not a [failure to quantify the signal](#targeted-quantitative-support).
+Neither the writer nor Inspector may reintegrate, substitute a different peak
+or turn a no-write into an area.
 
 The Targeted workbook and the Untargeted Matrix are published only by their
 workflow writers; Targeted and Untargeted keep their own writers. Output is

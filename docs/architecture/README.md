@@ -8,19 +8,20 @@ exports, schemas and construction rules are in source and executable checks.
 Targeted 用已知 target 約束搜尋並輸出固定列；Untargeted 找一般候選並輸出
 feature-by-sample Matrix。兩者共用科學判斷，但保留不同搜尋政策及 writer。
 
-```text
-HTML workbench / CLI
-    │
-configuration ──► extraction / discovery
-                         │
-                  peak_detection
-                         │
-                     alignment
-                         │
-                 output renderers
-                         │
-                completed evidence ──► xic_inspector
+```mermaid
+flowchart TD
+    T["Targeted 擷取"] --> C["共用核心：峰證據、分組、Backfill 與 cell decision"]
+    D["Untargeted CID-NL Discovery"] --> C
+    C -->|逐 target 量測| R["Targeted 批次報告：決定報值與檢出"]
+    C -->|各組的樣本格值| M["Untargeted Matrix 投影"]
+    R --> X["發布 Targeted XLSX"]
+    M --> U["發布 Matrix 與 Alignment 產物"]
+    X --> I["Inspector：唯讀檢閱"]
+    U --> I
 ```
+
+圖中是產生定量表格的兩條路徑。Delta Mass 與 CID-NL dR composite
+交付診斷結果，不走 Matrix 分支。各步驟的程式入口見[責任分工](module-ownership.md)。
 
 Targeted and Untargeted are applications of one evidence lifecycle. Targeted
 adds target-list search and fixed-row delivery; Untargeted adds general
