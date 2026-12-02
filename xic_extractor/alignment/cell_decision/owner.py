@@ -6,6 +6,9 @@ import math
 from dataclasses import dataclass, fields
 from typing import Literal, TypeAlias, cast
 
+from xic_extractor.alignment.cell_decision.integral_ownership import (
+    competing_integral_decisions,
+)
 from xic_extractor.alignment.cell_observation.observations import (
     FinalGroupCellObservation,
 )
@@ -30,10 +33,8 @@ from xic_extractor.alignment.result import (
 from xic_extractor.peak_detection.integration_result import IntegrationResult
 from xic_extractor.peak_detection.observations import PeakObservation
 from xic_extractor.peak_detection.physical_peak_evaluation import (
-    measure_peak_envelope,
-    peak_envelope,
+    measure_joined_peak_segments,
 )
-from xic_extractor.peak_detection.physical_peak_models import PhysicalPeakEvaluation
 
 
 class CellDecisionContractError(ValueError):
@@ -163,8 +164,7 @@ def decide_target_cell_population(
     """Decide the complete Target subject population in canonical identity order."""
 
     decisions = tuple(
-        _decide_sealed_subject(subject, evidence=subject.terminal_subject)
-        for subject in projection.cell_subjects
+        _decide_target_subject(subject) for subject in projection.cell_subjects
     )
     return tuple(sorted(decisions, key=_decision_sort_key))
 
@@ -188,48 +188,28 @@ def decide_group_cell_population(
         }
         for group in finalized_alignment.final_population
     }
-    return {
-        observation.key: _decide_group(
-            observation,
-            is_member=observation.sample_key
-            in member_samples[observation.group_hypothesis_id],
-        )
-        for observation in finalized_alignment.cell_observations
-    }
-
-
-def _decide_sealed_subject(
-    subject: CellSubject,
-    *,
-    evidence: CellEvidence,
-) -> ProductionCellDecision:
-    if type(subject) is TargetCellSubject:
-        if evidence is not subject.terminal_subject:
-            raise CellDecisionContractError(
-                "Target decision crossed its exact terminal subject"
-            )
-        payload, integration = _decide_target(subject)
-    elif type(subject) is GroupCellSubject:
-        if type(evidence) is not FinalGroupCellObservation:
-            raise CellDecisionContractError(
-                "Group decision requires an exact final cell observation"
-            )
+    decisions = {}
+    numeric = []
+    for obs in finalized_alignment.cell_observations:
         payload, integration = _decide_group(
-            evidence,
-            is_member=any(
-                member.sample_key == evidence.sample_key
-                for member in evidence.group.member_subjects
-            ),
+            obs, is_member=obs.sample_key in member_samples[obs.group_hypothesis_id]
         )
-    else:
-        raise CellDecisionContractError(
-            "cell decision requires an exact TargetCellSubject or GroupCellSubject"
-        )
+        decisions[obs.key] = (payload, integration)
+        if (
+            isinstance(payload, NumericCellDecision)
+            and integration is not None
+            and obs.group.destination == "matrix"
+        ):
+            numeric.append((obs, integration))
+    for key, reason in competing_integral_decisions(numeric).items():
+        decisions[key] = (NoWriteCellDecision(reason), None)
+    return decisions
+
+
+def _decide_target_subject(subject: TargetCellSubject) -> ProductionCellDecision:
+    payload, integration = _decide_target(subject)
     return ProductionCellDecision(
-        subject=subject,
-        evidence=evidence,
-        payload=payload,
-        selected_integration=integration,
+        subject, subject.terminal_subject, payload, integration
     )
 
 
@@ -335,27 +315,14 @@ def _decide_group(
     return NoWriteCellDecision(cast(NoWriteState, state)), None
 
 
-def _measures_envelope(
-    group: CrossSamplePeakGroupHypothesis, peak: PeakObservation
-) -> bool:
-    """A one-band member that is only part of its envelope: a cut half."""
-    evaluation = peak.physical_evaluation
-    if not group.one_band or evaluation is None:
-        return False
-    selected = evaluation.answer.selected_segment
-    return (
-        selected is not None
-        and len(peak_envelope(evaluation.segment_universe, selected)) > 1
-    )
-
-
 def _selected_integration(
     group: CrossSamplePeakGroupHypothesis, peak: PeakObservation
 ) -> IntegrationResult | None:
-    """A one-band group measures the whole envelope holding its member."""
-    if _measures_envelope(group, peak):
-        return measure_peak_envelope(
-            cast(PhysicalPeakEvaluation, peak.physical_evaluation)
+    others = group.joined_peaks.get(peak.sample_key)
+    if others and peak.physical_evaluation is not None:
+        return measure_joined_peak_segments(
+            peak.physical_evaluation,
+            tuple((other.rt_left_min, other.rt_right_min) for other in others),
         )
     return peak.integration
 

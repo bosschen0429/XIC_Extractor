@@ -137,12 +137,22 @@ so one compound becomes two rows; two co-eluting compounds give the same
 single-injection shape, and only cross-injection behaviour separates them.
 Consolidation therefore merges same-m/z groups only when their members share
 one [envelope](signal-processing.md#separable-valleys) in every common sample
-and the halves keep a bounded area ratio, and reports the whole envelope's
-integration. The factor of two is product policy chosen on the 8RAW split
-bands and true pairs of #1283: splits cut in up to seven of eight injections
+and the halves keep a bounded area ratio. Only adjacent lobes actually joined
+in that injection contribute to the cell's integral. A lone member or Backfill
+retains its measured segment. The factor of two is product policy chosen on the
+8RAW split bands and true pairs of #1283: splits cut in up to seven of eight injections
 had ratio ranges of at most 1.9-fold, and every true pair was resolved in some
 injection. A pair resolved only by zero-scan dropouts in a weak channel stays
 separate, the conservative direction.
+
+Two established rows in a CID-NL workset can see the same ion through overlapping extraction
+windows. If all positive scan intensities of one integral, on both sides of
+its apex, are present unchanged in one measured lobe of the other integral,
+they cannot both quantify that signal in the same injection. Equal apices,
+overlapping tails or shared zero scans alone do not establish this. For alternate
+views of one lobe, a direct measurement takes precedence over MS1-only Backfill;
+for equally supported views, the more complete scan record takes precedence.
+This selects a quantity, not a chemical identity or a different row membership.
 
 ### Reject rows without one elution shape
 

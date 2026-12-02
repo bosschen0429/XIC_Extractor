@@ -941,20 +941,29 @@ def peak_envelope(
     return tuple(ordered[first : last + 1])
 
 
-def measure_peak_envelope(
+def measure_joined_peak_segments(
     evaluation: PhysicalPeakEvaluation,
+    other_bounds: tuple[tuple[float, float], ...],
 ) -> IntegrationResult | None:
-    """Integrate the whole envelope holding the selected segment.
-
-    Its area is the sum of the segment areas on the same canonical signal; its
-    height and apex are the highest segment's. A single-segment envelope is the
-    selected segment's own integration.
-    """
+    """Measure contiguous lobes actually joined to this selection on its XIC."""
     selected = evaluation.answer.selected_segment
     prepared = evaluation.retained_prepared_signal
     if selected is None or prepared is None:
         return None
-    segments = peak_envelope(evaluation.segment_universe, selected)
+    envelope = peak_envelope(evaluation.segment_universe, selected)
+    start = stop = envelope.index(selected)
+
+    def joined(segment: PhysicalSegment) -> bool:
+        return any(
+            segment.left_rt_min <= left < right <= segment.right_rt_min
+            for left, right in other_bounds
+        )
+
+    while start and joined(envelope[start - 1]):
+        start -= 1
+    while stop + 1 < len(envelope) and joined(envelope[stop + 1]):
+        stop += 1
+    segments = envelope[start : stop + 1]
     if len(segments) == 1:
         return evaluation.integration
     first, last = segments[0], segments[-1]

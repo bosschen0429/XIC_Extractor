@@ -18,7 +18,7 @@ from xic_extractor.alignment.ownership_models import SampleLocalMS1Owner
 from xic_extractor.peak_detection.physical_peak_evaluation import (
     PHYSICAL_PEAK_POINT_POLICY,
     evaluate_physical_peak,
-    measure_peak_envelope,
+    measure_joined_peak_segments,
     peak_envelope,
     prepare_physical_signal,
 )
@@ -122,22 +122,29 @@ def test_merge_is_independent_of_group_order() -> None:
     )
 
 
-def test_envelope_value_is_the_whole_band_from_either_half() -> None:
-    early, late = _split("S1")
+def test_joined_halves_do_not_absorb_a_third_lobe_on_the_same_trace() -> None:
+    raw = _trace((9.0, 1e5), (9.3, 1e5), (9.6, 1e5))
+    early, late = (_member("S1", str(rt), raw, rt) for rt in (9.0, 9.3))
     evaluation = early.peak.physical_evaluation
     segments = peak_envelope(
         evaluation.segment_universe, evaluation.answer.selected_segment
     )
 
-    from_early = measure_peak_envelope(early.peak.physical_evaluation)
-    from_late = measure_peak_envelope(late.peak.physical_evaluation)
+    from_early = measure_joined_peak_segments(
+        early.peak.physical_evaluation,
+        ((late.peak.rt_left_min, late.peak.rt_right_min),),
+    )
+    from_late = measure_joined_peak_segments(
+        late.peak.physical_evaluation,
+        ((early.peak.rt_left_min, early.peak.rt_right_min),),
+    )
 
-    assert len(segments) == 2
+    assert len(segments) == 3
     assert from_early.area_ms1_morphology == from_late.area_ms1_morphology
     assert from_early.area_ms1_morphology == sum(
-        segment.area_counts_seconds for segment in segments
+        segment.area_counts_seconds for segment in segments[:2]
     )
     assert (from_early.rt_left_min, from_early.rt_right_min) == (
         segments[0].left_rt_min,
-        segments[-1].right_rt_min,
+        segments[1].right_rt_min,
     )

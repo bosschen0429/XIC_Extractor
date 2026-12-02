@@ -11,9 +11,8 @@ cross-injection behaviour separates them:
 - a split band never does, and the area ratio of its two halves stays within a
   factor of two across the injections where both halves are members.
 
-Groups judged to be one band are merged into one group whose value in each
-sample is the whole envelope holding its member. The rule reads only member
-observations and is independent of group ids and input order.
+Groups judged to be one band retain the contributing measurements in each
+sample. A merge in another injection does not enlarge this injection's integral.
 """
 
 from __future__ import annotations
@@ -118,8 +117,8 @@ def merge_one_band_groups(
     """Merge established groups that the band rule judges to be one band.
 
     A merged group keeps one member per sample: where several groups hold a
-    member, the earliest apex. Its value is the whole envelope holding that
-    member, so which piece is kept does not change the value.
+    member, the earliest apex. The other measured pieces remain available
+    to that sample's cell.
     """
     established = sorted(
         (group for group in groups if group.disposition == "established"),
@@ -178,16 +177,17 @@ def _merged_group(
     *,
     precursor_ppm: float,
 ) -> CrossSamplePeakGroupHypothesis | None:
-    by_sample: dict[str, SampleLocalMS1Owner] = {}
+    by_sample: dict[str, list[SampleLocalMS1Owner]] = defaultdict(list)
     for part in parts:
         for owner in part.owners:
-            held = by_sample.get(owner.sample_stem)
-            if (
-                held is None
-                or owner.peak.measured_order_key < held.peak.measured_order_key
-            ):
-                by_sample[owner.sample_stem] = owner
-    members = tuple(sorted(by_sample.values(), key=lambda owner: owner.sample_stem))
+            by_sample[owner.sample_stem].append(owner)
+    members = []
+    joined = {}
+    for _, owners in sorted(by_sample.items()):
+        first, *others = sorted(owners, key=lambda owner: owner.peak.measured_order_key)
+        members.append(first)
+        if others:
+            joined[first.peak.sample_key] = tuple(owner.peak for owner in others)
     mzs = [owner.peak.mz for owner in members]
     if (
         not within_ppm(max(mzs), min(mzs), precursor_ppm)
@@ -197,7 +197,7 @@ def _merged_group(
     kept_ids = {owner.owner_id for owner in members}
     largest = max(parts, key=lambda part: (len(part.owners), -part.group_center_rt))
     return _hypothesis_from_owner_group(
-        members,
+        tuple(members),
         disposition="established",
         evidence=";".join(sorted({part.evidence for part in parts if part.evidence}))
         + ";one_band",
@@ -209,5 +209,5 @@ def _merged_group(
             if owner_id in kept_ids
         ),
         drift_reference=largest.drift_reference,
-        one_band=True,
+        joined_peaks=joined,
     )
