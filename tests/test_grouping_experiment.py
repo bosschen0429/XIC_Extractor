@@ -502,6 +502,11 @@ def test_replay_only_recomputes_when_grouping_inputs_change(tmp_path, monkeypatc
         (row["owner_id"], row["before_members"], row["after_members"])
         for row in rows(variant, "changes.tsv")
     } == {(a, "1", "2"), (b, "1", "2")}
+    (merged,) = {row["group_id"] for row in rows(variant, "members.tsv")}
+    assert {row["after_group"] for row in rows(variant, "changes.tsv")} == {merged}
+    assert {row["before_group"] for row in rows(variant, "changes.tsv")} == {
+        row["group_id"] for row in rows(baseline, "members.tsv")
+    }
     assert (variant / "changes.tsv").read_bytes() == (
         replayed_baseline / "changes.tsv"
     ).read_bytes()

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import statistics
 from collections import Counter, defaultdict
@@ -241,6 +242,11 @@ def _membership_changes(
     return rows
 
 
+def _group_label(group: CrossSamplePeakGroupHypothesis) -> str:
+    key = group.group_hypothesis_id.encode("utf-8")
+    return hashlib.blake2b(key, digest_size=6).hexdigest()
+
+
 def write_grouping_result(
     output: Path,
     inputs: GroupingInputs,
@@ -252,12 +258,16 @@ def write_grouping_result(
 ) -> dict[str, Any]:
     """Write the replay tables; ``changes.tsv`` compares with ``baseline``, the
     grouping or a directory holding its ``groups.tsv`` and ``members.tsv``.
+
+    ``group_id`` is a digest of the in-process group key, so equal labels
+    mean equal membership across outputs. The key itself joins every member
+    key; writing it on each member row grows with the square of group size.
     """
     before = (
         _baseline_from_tables(baseline)
         if isinstance(baseline, Path)
         else {
-            owner.owner_id: (group.group_hypothesis_id, _group_decision(group))
+            owner.owner_id: (_group_label(group), _group_decision(group))
             for group in baseline
             for owner in group.owners
         }
@@ -271,12 +281,13 @@ def write_grouping_result(
         for owner in workset.owners
     }
     for group in groups:
+        group_id = _group_label(group)
         basis = group.inference_basis
         signature = _group_decision(group)
         risks = dict(group.member_risks)
         group_rows.append(
             {
-                "group_id": group.group_hypothesis_id,
+                "group_id": group_id,
                 "mz": group.group_center_mz,
                 "rt": group.group_center_rt,
                 "sample_count": len({owner.sample_stem for owner in group.owners}),
@@ -301,7 +312,7 @@ def write_grouping_result(
                     comparison_rt = risk.rt_estimate.rt_min
             members.append(
                 {
-                    "group_id": group.group_hypothesis_id,
+                    "group_id": group_id,
                     "owner_id": owner.owner_id,
                     "candidate_ids": "|".join(
                         inputs.candidate_ids_by_owner.get(owner.owner_id, ())
@@ -328,7 +339,7 @@ def write_grouping_result(
                         "mz": owner.peak.mz,
                         "observed_rt": owner.peak.rt_apex_min,
                         "before_group": old_group,
-                        "after_group": group.group_hypothesis_id,
+                        "after_group": group_id,
                         "before_members": len(old_owners),
                         "after_members": len(group.owner_ids),
                         "before_reason": old_reason,
