@@ -940,7 +940,7 @@ STUDY = ("S1", "S2", "S3")
 
 
 def _curation_folder(folder: Path, *, with_cells: bool = True) -> Path:
-    """A Matrix whose protonated row fails finite fraction; its adduct passes."""
+    """A Matrix whose protonated row fails group presence; its adduct passes."""
     folder.mkdir(parents=True)
     rows = (
         ("F000001", 300.0, 10.0, ("", "", "5")),
@@ -981,6 +981,7 @@ def _samples(path: Path) -> Path:
                 "sample_name": sample,
                 "raw_stem": sample,
                 "sample_role": "sample",
+                "group": "Tissue",
                 "excluded": "FALSE",
                 "exclusion_reason": "",
             }
@@ -1080,7 +1081,7 @@ def test_nucleoside_removal_is_attributed_only_to_rows_entering_the_step(tmp_pat
         encoding="utf-8",
     )
     protection = (MzRtWindow("standard", 500, 19, 21),)
-    steps = {"finite_fraction": {"min_finite_fraction": 0.6}, "same_compound": {}}
+    steps = {"group_presence": {"stable_min": 0.6}, "same_compound": {}}
     _, before, _ = _export(tmp_path, "off", steps, protection, nucleoside_list=listing)
     _, after, summary = _export(
         tmp_path,
@@ -1092,9 +1093,9 @@ def test_nucleoside_removal_is_attributed_only_to_rows_entering_the_step(tmp_pat
     assert [row["decision"] for row in before.values()] == [
         row["decision"] for row in after.values()
     ]
-    assert before["F000001"]["decision_reason"] == "dropped_by:finite_fraction"
+    assert before["F000001"]["decision_reason"] == "dropped_by:group_presence"
     assert after["F000001"]["decision_reason"] == "dropped_by:known_nucleosides"
-    assert after["F000001"]["finite_fraction_decision"] == "not_evaluated"
+    assert after["F000001"]["group_presence_decision"] == "not_evaluated"
     assert after["F000002"]["decision_reason"] == "dropped_by:same_compound"
     assert after["F000002"]["same_compound_representative_feature_id"] == "F000001"
     assert after["F000002"]["known_nucleosides_decision"] == "not_evaluated"
@@ -1109,7 +1110,7 @@ def test_nucleoside_removal_is_attributed_only_to_rows_entering_the_step(tmp_pat
     ] == [
         ("same_compound", 4, 1),
         ("known_nucleosides", 3, 1),
-        ("finite_fraction", 2, 1),
+        ("group_presence", 2, 1),
     ]
     listing.write_text("label\tmz\texpected_rt_min\nroot\t300\t10\n", encoding="utf-8")
     _, alone, _ = _export(
@@ -1166,25 +1167,26 @@ def test_derivatives_are_removed_before_feature_filtering_and_istd_is_protected(
 ):
     _curation_folder(tmp_path / "alignment")
     _samples(tmp_path / "samples.tsv")
-    fraction = {"min_finite_fraction": 0.6}
+    fraction = {"stable_min": 0.6}
     _, both, summary = _export(
-        tmp_path, "both", {"finite_fraction": fraction, "same_compound": {}}
+        tmp_path, "both", {"group_presence": fraction, "same_compound": {}}
     )
-    _, fraction_only, _ = _export(tmp_path, "ff", {"finite_fraction": fraction})
+    _, fraction_only, _ = _export(tmp_path, "ff", {"group_presence": fraction})
     output, same_only, _ = _export(tmp_path, "sc", {"same_compound": {}})
 
     for feature, decision in both.items():
         for column, value in decision.items():
-            if column.startswith("finite_") and feature != "F000002":
+            presence = column.startswith(("presence_", "group_presence_"))
+            if (presence or column.endswith("_gate")) and feature != "F000002":
                 assert fraction_only[feature][column] == value
             if column.startswith("same_compound_"):
                 assert same_only[feature][column] == value
     assert both["F000002"]["same_compound_representative_feature_id"] == "F000001"
-    assert both["F000002"]["finite_fraction_decision"] == "not_evaluated"
-    assert both["F000002"]["finite_count"] == ""
+    assert both["F000002"]["group_presence_decision"] == "not_evaluated"
+    assert both["F000002"]["presence_rate_Tissue"] == ""
     assert [step["key"] for step in summary["steps"]] == [
         "same_compound",
-        "finite_fraction",
+        "group_presence",
     ]
     assert [step["input_feature_count"] for step in summary["steps"]] == [4, 3]
     assert summary["steps"][0]["removed_by_cause"] == {"cation_adduct": 1}
@@ -1195,7 +1197,7 @@ def test_derivatives_are_removed_before_feature_filtering_and_istd_is_protected(
         "keep",
         "drop",
     ]
-    assert both["F000001"]["decision_reason"] == "dropped_by:finite_fraction"
+    assert both["F000001"]["decision_reason"] == "dropped_by:group_presence"
     assert both["F000002"]["decision_reason"] == "dropped_by:same_compound"
     _, review, _ = read_tsv_with_header_snapshot(
         tmp_path / "both" / "same_compound_review.tsv"
@@ -1211,10 +1213,10 @@ def test_derivatives_are_removed_before_feature_filtering_and_istd_is_protected(
 
     istd = (MzRtWindow("d0", 300.0, 9.0, 11.0),)
     _, protected, summary = _export(
-        tmp_path, "istd", {"finite_fraction": fraction, "same_compound": {}}, istd
+        tmp_path, "istd", {"group_presence": fraction, "same_compound": {}}, istd
     )
     assert protected["F000001"]["istd_label"] == "d0"
-    assert protected["F000001"]["finite_fraction_decision"] == "drop"
+    assert protected["F000001"]["group_presence_decision"] == "drop"
     assert (
         protected["F000001"]["decision"],
         protected["F000001"]["decision_reason"],
@@ -1244,11 +1246,11 @@ def test_same_compound_is_unavailable_without_the_run_explanation(tmp_path):
             {"source_dir": str(source), "sample_metadata_path": str(samples)},
         )["steps"]
     }
-    assert steps["finite_fraction"] == ""
+    assert steps["group_presence"] == ""
     assert "alignment_explanation.sqlite" in steps["same_compound"]
 
     output = tmp_path / "curated"
-    result = _run(source, samples, output, "--same-compound", threshold=None)
+    result = _run(source, samples, output, "--same-compound", presence=False)
     assert result.returncode == 2
     assert "alignment_explanation.sqlite" in result.stderr
     assert not output.exists()
@@ -1263,7 +1265,7 @@ def test_machine_output_without_backfill_ledger_is_curated(tmp_path, monkeypatch
     assert not (source / "alignment_cells.tsv").exists()
     output = tmp_path / "curated"
 
-    result = _run(source, None, output, "--same-compound", threshold=None)
+    result = _run(source, None, output, "--same-compound", presence=False)
 
     assert result.returncode == 0, result.stderr
     _, decisions, _ = read_tsv_with_header_snapshot(output / "feature_decisions.tsv")

@@ -35,18 +35,18 @@ function fakeClock() {
   };
 }
 const detection = source => ({source_dir: source, steps: [{
-  key: 'finite_fraction', label: '有效值比例',
-  parameters: [{key: 'min_finite_fraction', label: '最低比例'}],
+  key: 'group_presence', label: '依組別檢出率篩選',
+  parameters: [{key: 'stable_min', label: 'Stable 門檻'}],
 }]});
 const preview = kept => ({
   preview_id: `preview-${kept}`, feature_count: 4, kept, removed: 4 - kept, steps: [],
 });
-const step = value => ({enabled: true, parameters: {min_finite_fraction: value}});
+const step = value => ({enabled: true, parameters: {stable_min: value}});
 function setup(overrides = {}) {
   const clock = fakeClock(), requests = [], started = [], adopted = [];
   const session = createCurationSession({
-    preferences: {finite_fraction: {enabled: true,
-      parameters: {min_finite_fraction: 0.6}}},
+    preferences: {group_presence: {enabled: true,
+      parameters: {stable_min: 0.6}}},
     request: async (path, values) => {
       requests.push({path, values});
       if (path.endsWith('/source')) return detection(values.source_dir);
@@ -80,12 +80,12 @@ fixture.session.load('/run');
 await fixture.clock.run(2);
 assert.equal(fixture.session.snapshot.canExport, true);
 assert.throws(() => {
-  fixture.session.snapshot.settings.finite_fraction.parameters
-    .min_finite_fraction = '1';
+  fixture.session.snapshot.settings.group_presence.parameters
+    .stable_min = '1';
 }, TypeError);
 const expected = {
   source_dir: '/run', sample_metadata_path: '', istd_path: '', nucleoside_path: '',
-  steps: {finite_fraction: {min_finite_fraction: 0.6}},
+  steps: {group_presence: {stable_min: 0.6}},
 };
 assert.deepEqual(fixture.requests.find(r => r.path.endsWith('/preview')).values,
   expected);
@@ -94,7 +94,7 @@ assert.deepEqual(fixture.started, [
   {kind: 'curation', values: {preview_id: 'preview-2'}},
 ]);
 assert.deepEqual(fixture.adopted, [{theme: 'dark', matrix_curation: {steps: {
-  finite_fraction: {enabled: true, parameters: {min_finite_fraction: 0.6}},
+  group_presence: {enabled: true, parameters: {stable_min: 0.6}},
 }}}]);
 """
     )
@@ -160,16 +160,16 @@ def test_pending_preview_coalesces_edits_and_cannot_approve_an_older_draft():
 const held = deferred(), thresholds = [];
 const fixture = setup({request: async (path, values) => {
   if (path.endsWith('/source')) return detection(values.source_dir);
-  const threshold = values.steps.finite_fraction.min_finite_fraction;
+  const threshold = values.steps.group_presence.stable_min;
   thresholds.push(threshold);
   return threshold === 0.7 ? held.promise : preview(threshold === 0.9 ? 1 : 2);
 }});
 await ready(fixture);
-fixture.session.setStep('finite_fraction', step('0.7'));
+fixture.session.setStep('group_presence', step('0.7'));
 await fixture.clock.run();
-fixture.session.setStep('finite_fraction', step('0.8'));
+fixture.session.setStep('group_presence', step('0.8'));
 await fixture.clock.run();
-fixture.session.setStep('finite_fraction', step('0.9'));
+fixture.session.setStep('group_presence', step('0.9'));
 await fixture.clock.run();
 assert.deepEqual(thresholds, [0.6, 0.7]);
 held.resolve(preview(3));
@@ -237,16 +237,16 @@ def test_missing_parameters_and_disabled_steps_do_not_approve_an_export():
         """
 const fixture = setup();
 await ready(fixture);
-fixture.session.setStep('finite_fraction', {enabled: false,
-  parameters: {min_finite_fraction: '0.6'}});
+fixture.session.setStep('group_presence', {enabled: false,
+  parameters: {stable_min: '0.6'}});
 await fixture.clock.run();
 assert.match(fixture.session.snapshot.message, /至少啟用一個/);
-fixture.session.setStep('finite_fraction', step(''));
+fixture.session.setStep('group_presence', step(''));
 await fixture.clock.run();
-assert.match(fixture.session.snapshot.message, /最低比例/);
+assert.match(fixture.session.snapshot.message, /Stable 門檻/);
 assert.equal(fixture.session.snapshot.canExport, false);
 assert.equal(fixture.requests.filter(r => r.path.endsWith('/preview')).length, 1);
-fixture.session.setStep('finite_fraction', step('0.8'));
+fixture.session.setStep('group_presence', step('0.8'));
 await fixture.clock.run();
 assert.equal(fixture.session.snapshot.canExport, true);
 """
@@ -269,7 +269,7 @@ const exporting = fixture.session.export();
 assert.equal(fixture.session.snapshot.exporting, true);
 await assert.rejects(fixture.session.export(), /預覽更新中/);
 assert.equal(preferenceRequests, 1);
-fixture.session.setStep('finite_fraction', step('0.9'));
+fixture.session.setStep('group_presence', step('0.9'));
 preferences.resolve({matrix_curation: {steps: {}}});
 await assert.rejects(exporting, /設定已變更/);
 assert.deepEqual(fixture.started, []);
@@ -337,7 +337,7 @@ if (phase === 'source') {
   await ready(fixture);
   hold = true;
   if (phase === 'preview') {
-    fixture.session.setStep('finite_fraction', step('0.8'));
+    fixture.session.setStep('group_presence', step('0.8'));
     await fixture.clock.run();
   } else exporting = fixture.session.export();
 }
@@ -351,4 +351,34 @@ assert.equal(fixture.clock.pending, 0);
 assert.equal(fixture.session.snapshot.canExport, false);
 assert.deepEqual(fixture.started, []);
 """.replace("PHASE", json.dumps(phase))
+    )
+
+
+def test_switches_and_defaults_reach_the_preview_request():
+    _run_curation_case(
+        """
+const gated = source => ({source_dir: source, steps: [{
+  key: 'group_presence', label: '依組別檢出率篩選', parameters: [
+    {key: 'mnar', label: 'MNAR', kind: 'switch', default: true},
+    {key: 'mnar_high', label: 'MNAR 高門檻', kind: 'number', default: 0.8},
+  ],
+}]});
+const fixture = setup({
+  preferences: {},
+  request: async (path, values) => {
+    fixture.requests.push({path, values});
+    if (path.endsWith('/source')) return gated(values.source_dir);
+    return preview(2);
+  },
+});
+fixture.session.load('/run');
+await fixture.clock.run(2);
+const sent = () => fixture.requests.filter(r => r.path.endsWith('/preview')).at(-1)
+  .values.steps.group_presence;
+assert.deepEqual(sent(), {mnar: true, mnar_high: 0.8});
+fixture.session.setStep('group_presence', {enabled: true,
+  parameters: {mnar: false, mnar_high: '0.8'}});
+await fixture.clock.run(1);
+assert.deepEqual(sent(), {mnar: false, mnar_high: 0.8});
+"""
     )

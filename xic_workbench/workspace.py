@@ -1028,6 +1028,8 @@ def _cause_counts(removed: dict[str, Removal]) -> list[dict[str, Any]]:
         return []
     counts = Counter(removal.cause for removal in removed.values())
     labels = [*REMOVAL_CAUSES, *STEP_LABELS.items()]
+    known = {key for key, _ in labels}
+    labels += [(key, f"由 {key} 移除") for key in counts if key not in known]
     return [
         {"key": key, "label": label, "count": counts[key]}
         for key, label in labels

@@ -1,7 +1,7 @@
 """Curate a published Alignment Matrix with independently switchable steps.
 
-A step runs when its parameters are given, or its flag for a step without
-parameters. Without --sample-metadata, saved sample roles are reused; older
+A step runs when its flag or any of its settings is given; settings left out
+take their defaults. Without --sample-metadata, saved sample roles are reused; older
 outputs can read the run's RAW headers only with an explicit --dll-dir.
 Internal standards come from --istd-list, or else from the list the run
 declared; they are always kept.
@@ -72,20 +72,26 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     for step in STEPS:
         group = parser.add_argument_group(step.label, step.description)
-        if not step.parameters:
-            group.add_argument(
-                f"--{step.key.replace('_', '-')}",
-                dest=step.key,
-                action="store_true",
-                help=f"Enable {step.label}",
-            )
+        group.add_argument(
+            f"--{step.key.replace('_', '-')}",
+            dest=step.key,
+            action="store_true",
+            help=f"Enable {step.label}",
+        )
         for parameter in step.parameters:
-            group.add_argument(
-                f"--{parameter.key.replace('_', '-')}",
-                dest=parameter.key,
-                type=float,
-                help=f"{parameter.label}: {parameter.help}",
+            flag = f"--{parameter.key.replace('_', '-')}"
+            help_text = (
+                f"{parameter.label}: {parameter.help} (default: {parameter.default})"
             )
+            if parameter.kind == "switch":
+                group.add_argument(
+                    flag,
+                    dest=parameter.key,
+                    action=argparse.BooleanOptionalAction,
+                    help=help_text,
+                )
+            else:
+                group.add_argument(flag, dest=parameter.key, type=float, help=help_text)
     args = parser.parse_args(argv)
     steps = {}
     for step in STEPS:
@@ -94,10 +100,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             for parameter in step.parameters
             if getattr(args, parameter.key) is not None
         }
-        if given or (not step.parameters and getattr(args, step.key)):
+        if given or getattr(args, step.key):
             steps[step.key] = given
     if not steps:
-        parser.error("enable at least one step by its parameters or flag")
+        parser.error("enable at least one step by its flag or settings")
     try:
         source = locate_curation_source(args.source_dir)
         metadata: tuple[SampleMetadata, ...] | None

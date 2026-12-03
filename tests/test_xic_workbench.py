@@ -335,14 +335,14 @@ def test_review_follows_the_latest_curation_unless_one_is_opened(tmp_path):
             {"feature_id": "a-complete", "decision": "keep"},
             {
                 "feature_id": "b-missing",
-                "finite_count": "1",
-                "eligible_sample_count": "2",
+                "qc_presence_rate": "0.1000",
+                "group_presence_reason": "qc_presence_below_minimum",
                 "decision": "drop",
-                "decision_reason": "dropped_by:finite_fraction",
+                "decision_reason": "dropped_by:group_presence",
             },
             {"feature_id": "z-priority", "decision": "keep"},
         ],
-        min_finite_fraction=0.75,
+        qc_min=0.25,
     )
     newer = published_curation(
         tmp_path / "matrix_curation_20261102_090000",
@@ -397,7 +397,7 @@ def test_review_follows_the_latest_curation_unless_one_is_opened(tmp_path):
         assert page["curation"]["name"] == older.name
         assert [i["group_id"] for i in page["items"]] == ["z-priority"]
         assert removed(workspace, page) == [
-            ("b-missing", "有效值比例 1/2，低於門檻 0.75")
+            ("b-missing", "QC 檢出率 0.1000，低於門檻 0.25")
         ]
         page = workspace.query(page["result_id"], {"review_scope": "matrix"})
         detail = workspace.detail(page["page_id"], page["items"][1]["id"])

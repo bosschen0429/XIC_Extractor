@@ -63,7 +63,10 @@ def removal_cause(relations: Iterable[str]) -> str:
     return causes.pop() if len(causes) == 1 else "several"
 
 
-STEP_LABELS = {"known_nucleosides": "排除清單核苷", "finite_fraction": "有效值比例篩選"}
+STEP_LABELS = {
+    "known_nucleosides": "排除清單核苷",
+    "group_presence": "依組別檢出率篩選",
+}
 """Labels of the steps that remove rows for a reason other than same-compound."""
 
 
@@ -169,10 +172,14 @@ def _removal_reason(row: dict[str, str], parameters: dict[str, dict]) -> str:
         return f"{relations}，代表特徵未定"
     if step == "known_nucleosides":
         return f"命中核苷清單視窗：{row['known_nucleosides_label']}"
-    if step == "finite_fraction":
-        threshold = parameters["finite_fraction"]["min_finite_fraction"]
-        return (
-            f"有效值比例 {row['finite_count']}/{row['eligible_sample_count']}，"
-            f"低於門檻 {threshold:g}"
+    if step == "group_presence":
+        if row["group_presence_reason"] == "qc_presence_below_minimum":
+            threshold = parameters["group_presence"]["qc_min"]
+            return f"QC 檢出率 {row['qc_presence_rate']}，低於門檻 {threshold:g}"
+        rates = "、".join(
+            f"{key.removeprefix('presence_rate_')} {value}"
+            for key, value in row.items()
+            if key.startswith("presence_rate_")
         )
+        return f"各組檢出率 {rates}，未通過 Stable 或 MNAR"
     return f"由 {step} 移除"

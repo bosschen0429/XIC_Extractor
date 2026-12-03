@@ -86,10 +86,13 @@ export function createCurationSession(
     for (const step of steps) {
       const saved = settings[step.key] ?? remembered[step.key];
       const parameters = {};
-      for (const parameter of step.parameters)
-        parameters[parameter.key] = String(
-          saved?.parameters?.[parameter.key] ?? "",
-        );
+      for (const parameter of step.parameters) {
+        const value = saved?.parameters?.[parameter.key] ?? parameter.default;
+        parameters[parameter.key] =
+          parameter.kind === "switch"
+            ? Boolean(value)
+            : String(value ?? "");
+      }
       draft[step.key] = {
         enabled:
           !step.unavailable_reason &&
@@ -107,6 +110,10 @@ export function createCurationSession(
       const { enabled, parameters: draft } = settings[step.key];
       const parameters = {};
       for (const parameter of step.parameters) {
+        if (parameter.kind === "switch") {
+          parameters[parameter.key] = draft[parameter.key];
+          continue;
+        }
         const value = draft[parameter.key].trim();
         if (enabled && value === "")
           throw new Error(`請輸入「${step.label}」的${parameter.label}。`);

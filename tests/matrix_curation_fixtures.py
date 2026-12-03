@@ -17,6 +17,7 @@ from xic_extractor.output.alignment.matrix_output_contract import (
 from xic_extractor.tabular_io import file_sha256, write_tsv
 
 SAMPLES = ("S1", "S2", "S3", "QC", "Blank", "Excluded")
+GROUPS = {"S1": "Tumor", "S2": "Tumor", "S3": "Normal"}
 
 
 def write_cell_evidence(
@@ -86,7 +87,11 @@ def write_matrix_identity_metadata(
 
 
 def alignment_output(folder: Path, *, raw_dir: Path | None = None) -> Path:
-    """A published Alignment folder; S1-S3 are the eligible study samples."""
+    """A published Alignment folder; S1-S3 are the eligible study samples.
+
+    Presence per row (Tumor S1-S2, Normal S3; QC always present): 1/2 and 0,
+    0 and 1, 1 and 1, 0 and 0. Default gates keep rows 2 (MNAR) and 3 (Stable).
+    """
     folder.mkdir(parents=True)
     values = (("0", "8", ""), ("", "", "3"), ("10", "20", "30"), ("", "", ""))
     matrix = []
@@ -121,6 +126,7 @@ def sample_rows() -> list[dict[str, str]]:
             else "blank"
             if sample == "Blank"
             else "sample",
+            "group": GROUPS.get(sample, ""),
             "excluded": "TRUE" if sample == "Excluded" else "FALSE",
             "exclusion_reason": "operator exclusion" if sample == "Excluded" else "",
         }
@@ -146,7 +152,7 @@ def _run(
     samples: Path | None,
     output: Path,
     *extra: str,
-    threshold: str | None = "0.6666666666666666",
+    presence: bool = True,
 ):
     return subprocess.run(
         [
@@ -156,7 +162,7 @@ def _run(
             "--source-dir",
             str(source),
             *(["--sample-metadata", str(samples)] if samples else []),
-            *(["--min-finite-fraction", threshold] if threshold is not None else []),
+            *(["--group-presence"] if presence else []),
             "--output-dir",
             str(output),
             *extra,
@@ -174,7 +180,7 @@ def published_curation(
     source_dir: Path,
     decisions: list[dict[str, str]],
     *,
-    min_finite_fraction: float | None = None,
+    qc_min: float | None = None,
 ) -> Path:
     """A completed curation folder in its published layout, written by hand."""
     folder.mkdir()
@@ -186,8 +192,10 @@ def published_curation(
         "same_compound_representative_feature_id",
         "same_compound_relation",
         "same_compound_via_feature_ids",
-        "finite_count",
-        "eligible_sample_count",
+        "presence_rate_Tumor",
+        "presence_rate_Normal",
+        "qc_presence_rate",
+        "group_presence_reason",
         "decision",
         "decision_reason",
     )
@@ -203,13 +211,8 @@ def published_curation(
     kept = sum(row["decision"] == "keep" for row in decisions)
     write_tsv(folder / "analysis_matrix.tsv", [{"Mz": "1"}] * kept, ("Mz",))
     steps = [{"key": "same_compound", "parameters": {}}]
-    if min_finite_fraction is not None:
-        steps.append(
-            {
-                "key": "finite_fraction",
-                "parameters": {"min_finite_fraction": min_finite_fraction},
-            }
-        )
+    if qc_min is not None:
+        steps.append({"key": "group_presence", "parameters": {"qc_min": qc_min}})
     (folder / "matrix_curation_summary.json").write_text(
         json.dumps(
             {

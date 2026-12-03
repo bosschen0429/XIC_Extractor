@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 import numpy as np
 
@@ -15,11 +15,16 @@ from xic_extractor.sample_metadata import SampleMetadata
 
 @dataclass(frozen=True)
 class StepParameter:
+    """A step setting: a number within bounds, or an on/off switch."""
+
     key: str
     label: str
     help: str
-    minimum: float
-    maximum: float
+    minimum: float = 0.0
+    maximum: float = 1.0
+    kind: Literal["number", "switch"] = "number"
+    default: float | bool | None = None
+    """Used when a request leaves the setting out; None makes it required."""
 
 
 @dataclass(frozen=True)

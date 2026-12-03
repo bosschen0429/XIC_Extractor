@@ -244,7 +244,7 @@ forbidden_modules = [
     "xic_extractor.matrix_curation.export",
     "xic_extractor.matrix_curation.same_compound",
     "xic_extractor.matrix_curation.steps",
-    "xic_extractor.matrix_curation.finite_fraction",
+    "xic_extractor.matrix_curation.group_presence",
     "xic_extractor.matrix_curation.known_nucleosides",
     "numpy",
 ]

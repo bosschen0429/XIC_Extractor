@@ -16,7 +16,10 @@ from typing import Any
 import numpy as np
 
 from xic_extractor.alignment_explanation.storage import EXPLANATION_ARTIFACT_NAME
-from xic_extractor.matrix_curation.finite_fraction import FINITE_FRACTION_STEP
+from xic_extractor.matrix_curation.group_presence import (
+    GROUP_PRESENCE_STEP,
+    group_sizes,
+)
 from xic_extractor.matrix_curation.istd import windows_from_target_snapshot
 from xic_extractor.matrix_curation.known_nucleosides import (
     KNOWN_NUCLEOSIDES_STEP,
@@ -74,7 +77,7 @@ from xic_extractor.tabular_io import (
 STEPS: tuple[CurationStep, ...] = (
     SAME_COMPOUND_STEP,
     KNOWN_NUCLEOSIDES_STEP,
-    FINITE_FRACTION_STEP,
+    GROUP_PRESENCE_STEP,
 )
 DECISION_KEY_COLUMNS = (
     "source_matrix_row_index",
@@ -190,12 +193,8 @@ def describe_steps(
             path=source.matrix_path,
             required_columns=("Mz", "RT"),
         )
-    inputs, _ = _curation_inputs(
-        source,
-        bind_samples(header[2:], metadata, missing=missing_samples),
-        STEPS,
-        nucleoside_list,
-    )
+    binding = bind_samples(header[2:], metadata, missing=missing_samples)
+    inputs, _ = _curation_inputs(source, binding, STEPS, nucleoside_list)
     return [
         {
             "key": step.key,
@@ -208,6 +207,11 @@ def describe_steps(
                 if step is KNOWN_NUCLEOSIDES_STEP and inputs.nucleoside_list
                 else {}
             ),
+            **(
+                {"groups": group_sizes(binding.samples)}
+                if step is GROUP_PRESENCE_STEP and binding.samples is not None
+                else {}
+            ),
         }
         for step in STEPS
     ]
@@ -218,7 +222,12 @@ def _step_parameters(
 ) -> dict[str, float]:
     parsed = {}
     for parameter in step.parameters:
-        raw = values.get(parameter.key)
+        raw = values.get(parameter.key, parameter.default)
+        if parameter.kind == "switch":
+            if not isinstance(raw, bool):
+                raise ValueError(f"{step.label}：{parameter.label}必須是開或關。")
+            parsed[parameter.key] = raw
+            continue
         try:
             number = float(raw)  # ty: ignore[invalid-argument-type]
         except TypeError, ValueError:
@@ -523,13 +532,10 @@ def prepare_matrix_curation(
                 for key, label in REMOVAL_CAUSES
                 if key in extras["removed_by_cause"]
             ]
-        if step is FINITE_FRACTION_STEP:
-            denominator = len(result.summary["eligible_matrix_columns"])
-            threshold = parameters[step.key]["min_finite_fraction"]
-            item["eligible_sample_count"] = denominator
-            item["minimum_finite_count"] = sum(
-                n / denominator < threshold for n in range(denominator + 1)
-            )
+        if step is GROUP_PRESENCE_STEP:
+            item["groups"] = result.summary["groups"]
+            item["qc_sample_count"] = result.summary["qc_sample_count"]
+            item["gate_counts"] = result.summary["gate_counts"]
         preview_steps.append(item)
     return CurationEvaluation(
         export_tables,
