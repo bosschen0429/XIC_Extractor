@@ -18,6 +18,7 @@ from xic_extractor.matrix_curation.steps import (
     FeatureIdentity,
     NucleosideList,
     StepParameter,
+    StepPreset,
     StepResult,
 )
 from xic_extractor.tabular_io import read_delimited_rows
@@ -87,6 +88,7 @@ class KnownNucleosidesStep:
         "命中不代表身分確證。"
     )
     parameters: tuple[StepParameter, ...] = ()
+    presets: tuple[StepPreset, ...] = ()
     needs_cell_evidence = False
 
     def unavailable_reason(self, inputs: CurationInputs) -> str:

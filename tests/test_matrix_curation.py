@@ -131,7 +131,7 @@ def test_cli_excludes_only_matching_nucleosides_without_sample_data(tmp_path):
         "--nucleoside-list",
         str(listing),
         "--known-nucleosides",
-        threshold=None,
+        presence=False,
     )
     assert result.returncode == 0, result.stderr
     _, decisions, _ = read_tsv_with_header_snapshot(output / "feature_decisions.tsv")
@@ -290,8 +290,7 @@ def test_cli_keeps_original_rows_and_records_each_decision(tmp_path):
     )
     header, selected, _ = read_tsv_with_header_snapshot(output / "analysis_matrix.tsv")
     assert header == source_header
-    assert selected == [source_rows[0], source_rows[2]]
-    assert selected[0]["S1"] == "0"
+    assert selected == [source_rows[1], source_rows[2]]
     decision_header, decisions, _ = read_tsv_with_header_snapshot(
         output / "feature_decisions.tsv"
     )
@@ -301,11 +300,11 @@ def test_cli_keeps_original_rows_and_records_each_decision(tmp_path):
         "Mz",
         "RT",
         "istd_label",
-        "finite_count",
-        "eligible_sample_count",
-        "finite_fraction",
-        "finite_fraction_decision",
-        "finite_fraction_reason",
+        "presence_rate_Tumor",
+        "presence_rate_Normal",
+        "qc_presence_rate",
+        "group_presence_decision",
+        "group_presence_reason",
         "decision",
         "decision_reason",
     )
@@ -322,26 +321,26 @@ def test_cli_keeps_original_rows_and_records_each_decision(tmp_path):
         "F000004",
     ]
     assert [row["Mz"] for row in decisions] == [row["Mz"] for row in source_rows]
-    assert [row["finite_count"] for row in decisions] == ["2", "1", "3", "0"]
-    assert {row["eligible_sample_count"] for row in decisions} == {"3"}
-    assert [float(row["finite_fraction"]) for row in decisions] == [
-        2 / 3,
-        1 / 3,
-        1,
-        0,
+    assert [
+        (
+            row["presence_rate_Tumor"],
+            row["presence_rate_Normal"],
+            row["qc_presence_rate"],
+            row["group_presence_reason"],
+        )
+        for row in decisions
+    ] == [
+        ("0.5000", "0.0000", "1.0000", "no_positive_gate_passed"),
+        ("0.0000", "1.0000", "1.0000", "mnar"),
+        ("1.0000", "1.0000", "1.0000", "stable"),
+        ("0.0000", "0.0000", "1.0000", "no_positive_gate_passed"),
     ]
-    assert [row["finite_fraction_reason"] for row in decisions] == [
-        "finite_fraction_at_or_above_minimum",
-        "finite_fraction_below_minimum",
-        "finite_fraction_at_or_above_minimum",
-        "finite_fraction_below_minimum",
-    ]
-    assert [row["decision"] for row in decisions] == ["keep", "drop", "keep", "drop"]
+    assert [row["decision"] for row in decisions] == ["drop", "keep", "keep", "drop"]
     assert [row["decision_reason"] for row in decisions] == [
+        "dropped_by:group_presence",
         "kept_by_all_steps",
-        "dropped_by:finite_fraction",
         "kept_by_all_steps",
-        "dropped_by:finite_fraction",
+        "dropped_by:group_presence",
     ]
     assert {row["istd_label"] for row in decisions} == {""}
     _, matched, _ = read_tsv_with_header_snapshot(output / "sample_metadata.tsv")
@@ -354,12 +353,23 @@ def test_cli_keeps_original_rows_and_records_each_decision(tmp_path):
     )
     assert summary["steps"] == [
         {
-            "key": "finite_fraction",
-            "parameters": {"min_finite_fraction": 2 / 3},
+            "key": "group_presence",
+            "preset": "default",
+            "parameters": {
+                "stable": True,
+                "stable_min": 0.33,
+                "mnar": True,
+                "mnar_high": 0.8,
+                "mnar_low": 0.2,
+                "qc": True,
+                "qc_min": 0.25,
+            },
+            "groups": {"Tumor": 2, "Normal": 1},
+            "qc_sample_count": 1,
+            "gate_counts": {"stable": 1, "mnar": 1, "qc_deleted": 0},
             "kept_feature_count": 2,
             "input_feature_count": 4,
             "removed_feature_count": 2,
-            "eligible_matrix_columns": ["S1", "S2", "S3"],
         }
     ]
     assert summary["istd"] == {
@@ -372,13 +382,56 @@ def test_cli_keeps_original_rows_and_records_each_decision(tmp_path):
     assert summary["sample_count"] == len(SAMPLES)
 
 
-@pytest.mark.parametrize("threshold", ["nan", "-0.1", "1.1", None])
-def test_cli_rejects_invalid_or_missing_threshold(tmp_path, threshold):
+def test_cli_preset_sets_every_gate(tmp_path):
+    """Loose: Stable 0.2, MNAR 0.3/0.1, QC 0; row 1 (Tumor 0.5, Normal 0) is MNAR."""
     source, samples = _inputs(tmp_path)
     output = tmp_path / "curated"
-    result = _run(source, samples, output, threshold=threshold)
-    assert result.returncode == 2
-    assert not output.exists()
+    result = _run(source, samples, output, "--group-presence", "loose", presence=False)
+    assert result.returncode == 0, result.stderr
+    _, decisions, _ = read_tsv_with_header_snapshot(output / "feature_decisions.tsv")
+    assert [row["group_presence_reason"] for row in decisions] == [
+        "mnar",
+        "mnar",
+        "stable",
+        "no_positive_gate_passed",
+    ]
+    (step,) = json.loads(
+        (output / "matrix_curation_summary.json").read_text(encoding="utf-8")
+    )["steps"]
+    assert (step["preset"], step["parameters"]) == (
+        "loose",
+        {
+            "stable": True,
+            "stable_min": 0.2,
+            "mnar": True,
+            "mnar_high": 0.3,
+            "mnar_low": 0.1,
+            "qc": True,
+            "qc_min": 0.0,
+        },
+    )
+    rejected = tmp_path / "rejected"
+    args = ("--group-presence", "lenient")
+    assert _run(source, samples, rejected, *args, presence=False).returncode == 2
+    assert not rejected.exists()
+
+
+@pytest.mark.parametrize("threshold", ["nan", -0.1, 1.1, None])
+def test_adjusted_threshold_must_be_between_zero_and_one(tmp_path, threshold):
+    from xic_extractor.matrix_curation.export import prepare_matrix_curation
+    from xic_extractor.matrix_curation.source import (
+        locate_curation_source,
+        read_sample_metadata_file,
+    )
+
+    folder, samples = _inputs(tmp_path)
+    with pytest.raises(ValueError, match="Stable 門檻必須介於 0 與 1"):
+        prepare_matrix_curation(
+            source=locate_curation_source(folder),
+            sample_metadata=read_sample_metadata_file(samples),
+            sample_source=str(samples),
+            steps={"group_presence": {"stable_min": threshold}},
+        )
 
 
 def test_cli_rejects_unbound_samples_and_no_eligible_samples(tmp_path):
@@ -396,6 +449,20 @@ def test_cli_rejects_unbound_samples_and_no_eligible_samples(tmp_path):
     result = _run(source, samples, output)
     assert result.returncode == 2
     assert "sample_role=sample" in result.stderr
+    assert not output.exists()
+
+
+def test_cli_names_study_samples_without_a_group(tmp_path):
+    source, samples = _inputs(tmp_path)
+    header, metadata, _ = read_tsv_with_header_snapshot(samples)
+    for row in metadata:
+        if row["raw_stem"] == "S2":
+            row["group"] = ""
+    write_tsv(samples, metadata, header)
+    output = tmp_path / "curated"
+    result = _run(source, samples, output)
+    assert result.returncode == 2
+    assert "1 個研究樣本沒有組別：sample_S2" in result.stderr
     assert not output.exists()
 
 
@@ -449,17 +516,17 @@ def test_workbench_sample_data_never_uses_imported_reader_paths(tmp_path, monkey
     missing = detect()
     assert missing["sample_source"] is None
 
-    def finite(detection):
+    def presence(detection):
         return next(
-            step for step in detection["steps"] if step["key"] == "finite_fraction"
+            step for step in detection["steps"] if step["key"] == "group_presence"
         )
 
-    assert "找不到本次分析的樣本資訊" in finite(missing)["unavailable_reason"]
+    assert "找不到本次分析的樣本資訊" in presence(missing)["unavailable_reason"]
 
     raw_dir.mkdir()
     still_missing = detect()
     assert still_missing["sample_source"] is None
-    assert "找不到本次分析的樣本資訊" in finite(still_missing)["unavailable_reason"]
+    assert "找不到本次分析的樣本資訊" in presence(still_missing)["unavailable_reason"]
 
     confirmed = save_batch_samples(config, raw_dir, sample_payload())["path"]
     assert detect()["sample_source"] == {"kind": "confirmed", "label": confirmed}
@@ -540,7 +607,7 @@ def test_workbench_exports_the_same_tables_as_the_cli(tmp_path):
     with _launch(config) as (_process, url):
         values = {
             "source_dir": str(source),
-            "steps": {"finite_fraction": {"min_finite_fraction": 0.6}},
+            "steps": {"group_presence": {}},
         }
         status, preview = _request(url, "/api/matrix-curation/preview", values)
         assert status == 200 and preview["kept"] == 2, preview
@@ -568,11 +635,11 @@ def test_workbench_exports_the_same_tables_as_the_cli(tmp_path):
         2,
     )
     _, rows, _ = read_tsv_with_header_snapshot(output / "analysis_matrix.tsv")
-    assert [row["Mz"] for row in rows] == ["101.0000", "103.0000"]
+    assert [row["Mz"] for row in rows] == ["102.0000", "103.0000"]
     samples = tmp_path / "samples.tsv"
     write_tsv(samples, sample_rows(), SAMPLE_METADATA_COLUMNS)
     cli_output = tmp_path / "cli"
-    result = _run(source, samples, cli_output, threshold="0.6")
+    result = _run(source, samples, cli_output)
     assert result.returncode == 0, result.stderr
     for name in OUTPUT_FILES - {"matrix_curation_summary.json"}:
         assert (output / name).read_bytes() == (cli_output / name).read_bytes()
@@ -593,7 +660,7 @@ def test_preview_matches_export_without_writing_or_changing_inputs(tmp_path, pro
         source=locate_curation_source(folder),
         sample_metadata=read_sample_metadata_file(samples),
         sample_source=str(samples),
-        steps={"finite_fraction": {"min_finite_fraction": 2 / 3}},
+        steps={"group_presence": {}},
         istd_windows=(MzRtWindow("blank-only", 104, 2, 3),) if protected else (),
     )
     preview = evaluation.preview
@@ -603,7 +670,11 @@ def test_preview_matches_export_without_writing_or_changing_inputs(tmp_path, pro
     assert preview["kept"] == 2 + protected
     assert preview["removed"] == 2 - protected
     step = preview["steps"][0]
-    assert (step["minimum_finite_count"], step["eligible_sample_count"]) == (2, 3)
+    assert (step["groups"], step["qc_sample_count"], step["gate_counts"]) == (
+        {"Tumor": 2, "Normal": 1},
+        1,
+        {"stable": 1, "mnar": 1, "qc_deleted": 0},
+    )
     assert step["protected"] == int(protected)
     assert step["undetermined"] == 0
     output = tmp_path / "export"
@@ -611,7 +682,7 @@ def test_preview_matches_export_without_writing_or_changing_inputs(tmp_path, pro
     _, rows, _ = read_tsv_with_header_snapshot(output / "analysis_matrix.tsv")
     assert len(rows) == preview["kept"]
     assert [row["Mz"] for row in rows] == (
-        ["101.0000", "103.0000", "104.0000"] if protected else ["101.0000", "103.0000"]
+        ["102.0000", "103.0000", "104.0000"] if protected else ["102.0000", "103.0000"]
     )
 
 
@@ -621,7 +692,7 @@ def curation_request(tmp_path):
     return {
         "source_dir": str(source),
         "sample_metadata_path": str(samples),
-        "steps": {"finite_fraction": {"min_finite_fraction": 0.5}},
+        "steps": {"group_presence": {}},
     }
 
 
@@ -712,15 +783,21 @@ def test_published_curation_reads_the_export_and_says_why_each_row_left(tmp_path
 
     source, samples = _inputs(tmp_path)
     output = tmp_path / "curated"
-    assert _run(source, samples, output, threshold="0.5").returncode == 0
+    assert _run(source, samples, output).returncode == 0
 
     curation = read_published_curation(output)
 
     assert curation.source_dir == source.resolve()
     assert curation.matrix_path == output / "analysis_matrix.tsv"
     assert curation.removed == {
-        "F000002": Removal("有效值比例 1/3，低於門檻 0.5", "finite_fraction"),
-        "F000004": Removal("有效值比例 0/3，低於門檻 0.5", "finite_fraction"),
+        "F000001": Removal(
+            "各組檢出率 Tumor 0.5000、Normal 0.0000，未通過 Stable 或 MNAR",
+            "group_presence",
+        ),
+        "F000004": Removal(
+            "各組檢出率 Tumor 0.0000、Normal 0.0000，未通過 Stable 或 MNAR",
+            "group_presence",
+        ),
     }
 
 
@@ -795,7 +872,7 @@ def test_reopening_reuses_preview_but_rechecks_a_changed_matrix(tmp_path, monkey
     monkeypatch.setattr(matrix_curation, "prepare_matrix_curation", counted)
     values = {
         "source_dir": str(folder),
-        "steps": {"finite_fraction": {"min_finite_fraction": 0.5}},
+        "steps": {"group_presence": {}},
     }
     first = matrix_curation.preview_curation(tmp_path / "config", values)
     assert matrix_curation.preview_curation(tmp_path / "config", values) is first

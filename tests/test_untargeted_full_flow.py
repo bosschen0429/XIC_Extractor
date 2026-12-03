@@ -117,7 +117,7 @@ def test_complete_cid_nl_matches_workbench_intake_with_sample_values(
         source=locate_curation_source(intake.output_dir),
         sample_metadata=edited,
         sample_source="curation overrides",
-        steps={"finite_fraction": {"min_finite_fraction": 0.5}},
+        steps={"group_presence": {}},
     ).write_to(curated_path)
     assert load_sample_metadata(curated_path / "sample_metadata.tsv") == edited
 

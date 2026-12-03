@@ -422,7 +422,7 @@ def _open_curation_folder(page, tmp_path, fake_runs):
     fake_runs.release.set()
     _wait_for_analysis_status(page, "已完成")
     page.locator("#untargeted-result").get_by_role("button", name="整理矩陣").click()
-    threshold = page.locator("#curation-finite_fraction-min_finite_fraction")
+    threshold = page.locator("#curation-group_presence-stable_min")
     expect(threshold).to_be_enabled()
     threshold.fill("0.6")
     expect(page.locator("#curation-export")).to_be_enabled()
@@ -463,10 +463,10 @@ def test_picking_a_nucleoside_list_preserves_draft_and_exports_only_when_enabled
     assert [
         (r["known_nucleosides_label"], r["decision_reason"]) for r in decisions
     ] == [
+        ("", "dropped_by:group_presence"),
         ("", "kept_by_all_steps"),
-        ("", "dropped_by:finite_fraction"),
         ("X", "dropped_by:known_nucleosides"),
-        ("", "dropped_by:finite_fraction"),
+        ("", "dropped_by:group_presence"),
     ]
 
 
@@ -485,7 +485,7 @@ def test_reselecting_same_curation_metadata_refreshes_preview(
     page.locator("#curation-input-tools > summary").click()
     page.locator("#curation-sample_metadata").fill(str(metadata))
     page.locator("#curation-sample_metadata").press("Tab")
-    threshold = page.locator("#curation-finite_fraction-min_finite_fraction")
+    threshold = page.locator("#curation-group_presence-stable_min")
     expect(threshold).to_be_enabled()
     threshold.fill("0.6")
     expect(page.locator("#curation-preview")).to_contain_text("保留 2 列")
@@ -500,7 +500,7 @@ def test_reselecting_same_curation_metadata_refreshes_preview(
         page.locator('[data-browse="curation-sample_metadata"]').click()
     expect(threshold).to_be_enabled()
     threshold.fill("0.6")
-    expect(page.locator("#curation-preview")).to_contain_text("保留 1 列")
+    expect(page.locator("#curation-preview")).to_contain_text("保留 3 列")
     expect(page.locator("#curation-export")).to_be_enabled()
 
 
@@ -551,14 +551,14 @@ def test_curation_uses_the_same_samples_from_a_completed_run_and_reopened_result
             "已沿用這次分析保存的樣本資訊（6 個樣本，3 個未排除研究樣本）"
         )
         page.locator("#curation-step-same_compound").uncheck()
-        threshold = page.locator("#curation-finite_fraction-min_finite_fraction")
+        threshold = page.locator("#curation-group_presence-stable_min")
         with page.expect_request("**/api/matrix-curation/preview") as preview:
             threshold.fill("0.6")
         expect(page.locator("#curation-preview")).to_contain_text(
             "保留 2 列、移除 2 列"
         )
         expect(page.locator("#curation-preview")).to_contain_text(
-            "至少 2/3 個研究樣本有值"
+            "Stable 通過 1 列、MNAR 通過 1 列、QC 刪除 0 列"
         )
         return source.value.post_data_json, preview.value.post_data_json
 
@@ -631,7 +631,7 @@ def test_curation_does_not_export_changed_settings_while_preferences_are_saving(
     try:
         page.locator("#curation-export").click()
         page.wait_for_function("window.curationPreferencesHeld === true")
-        page.locator("#curation-finite_fraction-min_finite_fraction").fill("0.8")
+        page.locator("#curation-group_presence-stable_min").fill("0.8")
         with page.expect_response("**/api/preferences") as saved:
             pending.pop().continue_()
         saved.value.finished()
@@ -683,7 +683,7 @@ def test_matrix_curation_from_a_run_and_from_an_existing_folder(
     expect(page.locator("#curation-steps .curation-step").first).to_contain_text(
         "同化合物收斂"
     )
-    step = page.locator("#curation-step-finite_fraction")
+    step = page.locator("#curation-step-group_presence")
     expect(step).to_be_enabled()
     expect(step).to_be_checked()
     expect(page.locator("#curation-step-same_compound")).to_be_disabled()
@@ -707,22 +707,22 @@ def test_matrix_curation_from_a_run_and_from_an_existing_folder(
         return result
 
     monkeypatch.setattr(matrix_curation, "preview_curation", slow_preview)
-    page.locator("#curation-finite_fraction-min_finite_fraction").fill("0.6")
+    page.locator("#curation-group_presence-stable_min").fill("0.6")
     try:
         assert entered.wait(HANDSHAKE_TIMEOUT_S)
         expect(page.locator("#curation-preview")).to_contain_text("正在計算")
         with page.expect_response("**/api/preferences"):
             page.locator("#theme-toggle").click()
-        expect(
-            page.locator("#curation-finite_fraction-min_finite_fraction")
-        ).to_be_enabled()
+        expect(page.locator("#curation-group_presence-stable_min")).to_be_enabled()
     finally:
         released.set()
     expect(page.locator("#curation-preview")).to_contain_text("保留 2 列、移除 2 列")
-    expect(page.locator("#curation-preview")).to_contain_text("至少 2/3 個研究樣本有值")
+    expect(page.locator("#curation-preview")).to_contain_text(
+        "Stable 通過 1 列、MNAR 通過 1 列、QC 刪除 0 列"
+    )
     expect(page.locator("#curation-preview")).to_contain_text("本次沒有 ISTD 保護")
     expect(page.locator("#curation-preview")).to_contain_text("同位素峰：2 列")
-    page.locator("#curation-finite_fraction-min_finite_fraction").press("Enter")
+    page.locator("#curation-group_presence-stable_min").press("Enter")
     expect(page.locator("#curation-export")).to_be_enabled()
     updated = sample_rows()
     for row in updated:
@@ -740,7 +740,7 @@ def test_matrix_curation_from_a_run_and_from_an_existing_folder(
     (curated,) = run_output.glob("matrix_curation_*")
     _, kept, _ = read_tsv_with_header_snapshot(curated / "analysis_matrix.tsv")
     assert [(row["Mz"], row["S1"], row["S2"], row["S3"]) for row in kept] == [
-        ("101.0000", "0", "8", ""),
+        ("102.0000", "", "", "3"),
         ("103.0000", "10", "20", "30"),
     ]
 
@@ -756,10 +756,10 @@ def test_matrix_curation_from_a_run_and_from_an_existing_folder(
     expect(page.locator("#analysis-job")).to_be_visible()
     expect(step).to_be_disabled()
     source_row = page.locator("#curation-source li").filter(has_text="樣本資料")
-    expect(source_row).to_contain_text("未找到；有效值比例篩選無法使用")
+    expect(source_row).to_contain_text("未找到；依組別檢出率篩選無法使用")
     expect(source_row.locator("#curation-sample_metadata")).to_be_visible()
     curation = page.locator("#result-curation").inner_text()
-    assert curation.count("有效值比例篩選無法使用") == 1
+    assert curation.count("依組別檢出率篩選無法使用") == 1
     samples = tmp_path / "samples.tsv"
     write_tsv(samples, sample_rows(), SAMPLE_METADATA_COLUMNS)
     field = source_row.locator("#curation-sample_metadata")
@@ -767,13 +767,31 @@ def test_matrix_curation_from_a_run_and_from_an_existing_folder(
     expect(field).to_be_focused()
     field.press("Tab")
     expect(step).to_be_enabled()
-    expect(page.locator("#curation-finite_fraction-min_finite_fraction")).to_have_value(
-        "0.6"
-    )
+    expect(page.locator("#curation-group_presence-stable_min")).to_have_value("0.6")
     expect(page.locator("#curation-preview")).to_contain_text("保留 2 列、移除 2 列")
-    expect(page.locator("#curation-preview")).to_contain_text("至少 2/3 個研究樣本有值")
+    expect(page.locator("#curation-preview")).to_contain_text(
+        "Stable 通過 1 列、MNAR 通過 1 列、QC 刪除 0 列"
+    )
     expect(page.locator("#curation-preview")).to_contain_text("本次沒有 ISTD 保護")
     page.locator("#curation-export").click()
     _wait_for_analysis_status(page, "已完成")
     expect(result).to_contain_text(str(existing))
     assert len(list(existing.glob("matrix_curation_*"))) == 1
+
+
+def test_group_presence_starts_from_a_preset_and_each_gate_can_be_adjusted(
+    workbench, fake_runs, tmp_path
+):
+    page = workbench
+    _open_curation_folder(page, tmp_path, fake_runs)
+    step = page.locator(".curation-step[data-step=group_presence]")
+    expect(step).to_contain_text("組別（未排除研究樣本）：Tumor 2、Normal 1")
+    preview = page.locator("#curation-preview")
+    expect(preview).to_contain_text("保留 2 列")
+    page.locator("#curation-group_presence-preset").select_option("loose")
+    expect(page.locator("#curation-group_presence-stable_min")).to_have_value("0.2")
+    expect(page.locator("#curation-group_presence-mnar_high")).to_have_value("0.3")
+    expect(preview).to_contain_text("保留 3 列")
+    page.locator("#curation-group_presence-mnar").uncheck()
+    expect(preview).to_contain_text("保留 1 列")
+    expect(preview).to_contain_text("Stable 通過 1 列、MNAR 未套用、QC 刪除 0 列")

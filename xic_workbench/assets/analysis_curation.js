@@ -21,7 +21,7 @@ import {
 
 export let curation = null;
 let sampleLine = null;
-const SAMPLE_STEP = "finite_fraction";
+const SAMPLE_STEP = "group_presence";
 const shownReason = (step, detection) =>
   detection.sample_source || step.key !== SAMPLE_STEP
     ? step.unavailable_reason
@@ -86,7 +86,7 @@ function renderSources(list, detection, error) {
       source ? "ok" : "info",
       "樣本資料",
       !source
-        ? "未找到；有效值比例篩選無法使用"
+        ? "未找到；依組別檢出率篩選無法使用"
         : {
             file: `選擇的檔案 ${pathTail(source.label)}`,
             run: `${source.label}（${detection.sample_count} 個樣本，${detection.study_sample_count} 個未排除研究樣本）`,
@@ -150,23 +150,43 @@ function renderCuration(snapshot) {
     toggle.title = step.description;
     block.append(toggle);
     if (step.list_label) block.append(el("small", step.list_label, "subtle"));
-    for (const parameter of step.parameters) {
+    if (step.presets?.length) {
       const field = el("label", undefined, "field");
+      const select = el("select");
+      select.id = `curation-${step.key}-preset`;
+      for (const preset of step.presets) {
+        const option = el("option", `${preset.label}：${preset.description}`);
+        option.value = preset.key;
+        select.append(option);
+      }
+      select.value = remembered.preset;
+      if (unavailable) select.disabled = true;
+      else select.dataset.analysisIdle = "";
+      field.append(el("span", "Preset"), select);
+      block.append(field);
+    }
+    if (step.groups && Object.keys(step.groups).length)
+      block.append(el("small", `組別（未排除研究樣本）：${groupCounts(step.groups)}`, "subtle"));
+    for (const parameter of step.parameters) {
+      const switched = parameter.kind === "switch";
+      const field = el("label", undefined, switched ? "field checkbox" : "field");
       const value = el("input");
-      value.type = "number";
-      value.step = "any";
-      value.min = parameter.minimum;
-      value.max = parameter.maximum;
       value.id = `curation-${step.key}-${parameter.key}`;
-      value.placeholder = `${parameter.minimum}–${parameter.maximum}`;
       value.title = parameter.help;
-      value.value = remembered.parameters[parameter.key];
+      if (switched) {
+        value.type = "checkbox";
+        value.checked = remembered.parameters[parameter.key];
+      } else {
+        value.type = "number";
+        value.step = "any";
+        value.min = parameter.minimum;
+        value.max = parameter.maximum;
+        value.placeholder = `${parameter.minimum}–${parameter.maximum}`;
+        value.value = remembered.parameters[parameter.key];
+      }
       if (unavailable) value.disabled = true;
       else value.dataset.analysisIdle = "";
-      field.append(
-        el("span", parameter.label),
-        value,
-      );
+      field.append(...(switched ? [value, el("span", parameter.label)] : [el("span", parameter.label), value]));
       block.append(field);
     }
     if (reason) {
@@ -177,6 +197,8 @@ function renderCuration(snapshot) {
     container.append(block);
   }
 }
+const groupCounts = (groups) =>
+  Object.entries(groups).map(([name, count]) => `${name} ${count}`).join("、");
 export function removalCauses(step) {
   if (!step.causes?.length) return [];
   const list = el("ul", undefined, "removal-causes");
@@ -222,11 +244,22 @@ function renderPreview(snapshot) {
     ])
       row.append(el("td", String(value)));
     table.append(row);
-    if (step.eligible_sample_count != null)
+    if (step.gate_counts)
       host.append(
         el(
           "p",
-          `至少 ${step.minimum_finite_count}/${step.eligible_sample_count} 個研究樣本有值才保留（QC、Blank 與已排除樣本不計）。`,
+          `${step.label}：組別 ${groupCounts(step.groups)}，QC ${step.qc_sample_count} 針；` +
+            `輸入 ${step.input} 列中 ` +
+            [
+              ["Stable", "通過", step.gate_counts.stable],
+              ["MNAR", "通過", step.gate_counts.mnar],
+              ["QC", "刪除", step.gate_counts.qc_deleted],
+            ]
+              .map(([gate, verb, count]) =>
+                count == null ? `${gate} 未套用` : `${gate} ${verb} ${count} 列`,
+              )
+              .join("、") +
+            "。",
         ),
       );
   }
@@ -339,13 +372,26 @@ export function bindCuration() {
       (step) => step.key === key,
     );
     if (!step) return;
+    const preset = $(`curation-${key}-preset`);
+    const chosen = step.presets?.find((item) => item.key === preset?.value);
+    if (chosen && event.target === preset && event.type === "change")
+      for (const parameter of step.parameters) {
+        const input = $(`curation-${key}-${parameter.key}`);
+        const value = chosen.values[parameter.key];
+        if (parameter.kind === "switch") input.checked = value;
+        else input.value = String(value);
+      }
     curation.setStep(key, {
       enabled: $(`curation-step-${key}`).checked,
+      preset: preset?.value ?? "",
       parameters: Object.fromEntries(
-        step.parameters.map((parameter) => [
-          parameter.key,
-          $(`curation-${key}-${parameter.key}`).value,
-        ]),
+        step.parameters.map((parameter) => {
+          const input = $(`curation-${key}-${parameter.key}`);
+          return [
+            parameter.key,
+            parameter.kind === "switch" ? input.checked : input.value,
+          ];
+        }),
       ),
     });
   };

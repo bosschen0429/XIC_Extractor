@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 import numpy as np
 
@@ -15,11 +15,28 @@ from xic_extractor.sample_metadata import SampleMetadata
 
 @dataclass(frozen=True)
 class StepParameter:
+    """A step setting: a number within bounds, or an on/off switch."""
+
     key: str
     label: str
     help: str
-    minimum: float
-    maximum: float
+    minimum: float = 0.0
+    maximum: float = 1.0
+    kind: Literal["number", "switch"] = "number"
+
+
+DEFAULT_PRESET = "default"
+"""The preset a step with presets uses when a request names none."""
+
+
+@dataclass(frozen=True)
+class StepPreset:
+    """A named set of values for every parameter of a step."""
+
+    key: str
+    label: str
+    description: str
+    values: Mapping[str, float | bool]
 
 
 @dataclass(frozen=True)
@@ -97,6 +114,7 @@ class CurationStep(Protocol):
     label: str
     description: str
     parameters: tuple[StepParameter, ...]
+    presets: tuple[StepPreset, ...]
     needs_cell_evidence: bool
 
     def unavailable_reason(self, inputs: CurationInputs) -> str:

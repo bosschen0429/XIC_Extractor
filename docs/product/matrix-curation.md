@@ -63,8 +63,21 @@ states.
 - **The built-in nucleoside list** is offered only for the single DNA_dR
   channel, which identifies the channel, not the LC gradient; RNA, mixed and
   unidentified methods do not inherit it.
-- **The finite-value fraction** counts numeric availability, not detection,
-  and has no scientific default threshold.
+- **Group presence counts published values, not counted detection.** A cell
+  is present when it holds a value above zero, Backfill included, so a row's
+  rate describes what the curated Matrix will contain. Rates pool every batch:
+  a group is one study population, and a batch-by-batch rate would drop rows a
+  smaller batch misses.
+- **Three gates, each optional.** Stable keeps rows present across groups,
+  MNAR keeps rows present in one group and absent in another, and the QC
+  deletion removes rows the pooled QC does not show; there is no signal
+  threshold, ratio or intensity gate. Three presets set every gate for
+  exploratory, routine and publication use; Workbench adjusts single gates on
+  top, while the CLI takes a preset only. The summary records the preset and
+  the values actually used.
+- **The step reads each sample's recorded group and infers none itself**; a
+  study sample without a group makes the step unavailable rather than
+  silently joining or leaving a group.
 
 ## Limits
 
