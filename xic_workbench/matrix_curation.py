@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
-from dataclasses import replace
 from functools import lru_cache, partial
 from pathlib import Path
 from typing import Any
@@ -26,7 +25,6 @@ from xic_extractor.matrix_curation.source import (
     read_run_samples,
     read_sample_metadata_file,
 )
-from xic_extractor.sample_groups import sample_group_key
 from xic_extractor.sample_metadata import SampleMetadata
 from xic_extractor.tabular_io import file_sha256
 from xic_workbench.errors import CurationPreviewStale
@@ -44,8 +42,6 @@ def resolve_samples(
     """Pick sample data and say where it came from.
 
     Order: a chosen file, the saved run snapshot, then confirmed folder rows.
-    A study sample the run snapshot leaves without a group takes the group the
-    RAW folder's confirmed rows give it, so groups entered after the run apply.
     Results never initiate RAW or DLL reads.
     """
     if sample_metadata_path.strip():
@@ -53,11 +49,10 @@ def resolve_samples(
         return read_sample_metadata_file(path), {"kind": "file", "label": str(path)}
     saved = read_run_samples(source)
     if saved is not None:
-        saved, supplemented = _supplement_groups(config_dir, source, saved)
-        label = "已沿用這次分析保存的樣本資訊"
-        if supplemented:
-            label += f"；{supplemented} 個研究樣本的組別取自 RAW 資料夾的樣本資訊"
-        return saved, {"kind": "run", "label": label}
+        return saved, {
+            "kind": "run",
+            "label": "已沿用這次分析保存的樣本資訊",
+        }
     if source.raw_dir is not None:
         confirmed = sample_annotations_path(config_dir, source.raw_dir)
         if confirmed.is_file():
@@ -66,34 +61,6 @@ def resolve_samples(
                 "label": str(confirmed),
             }
     return None, None
-
-
-def _supplement_groups(
-    config_dir: Path, source: CurationSource, samples: tuple[SampleMetadata, ...]
-) -> tuple[tuple[SampleMetadata, ...], int]:
-    ungrouped = [
-        row.sample_role == "sample"
-        and not row.excluded
-        and not sample_group_key(row.group)
-        for row in samples
-    ]
-    if source.raw_dir is None or not any(ungrouped):
-        return samples, 0
-    confirmed = sample_annotations_path(config_dir, source.raw_dir)
-    if not confirmed.is_file():
-        return samples, 0
-    groups = {
-        row.raw_stem.casefold(): row.group
-        for row in read_sample_metadata_file(confirmed)
-        if sample_group_key(row.group)
-    }
-    filled = tuple(
-        replace(row, group=groups[row.raw_stem.casefold()])
-        if missing and row.raw_stem.casefold() in groups
-        else row
-        for row, missing in zip(samples, ungrouped, strict=True)
-    )
-    return filled, sum(new is not old for new, old in zip(filled, samples, strict=True))
 
 
 def resolve_istd(

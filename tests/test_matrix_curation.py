@@ -572,34 +572,6 @@ def test_read_run_samples_uses_the_saved_snapshot_without_raw(tmp_path):
     assert rows[0].group == "original batch"
 
 
-def test_groups_entered_after_the_run_reach_curation(tmp_path):
-    """The run snapshot has roles but no groups; the RAW folder rows have them."""
-    from xic_workbench.matrix_curation import describe_source
-    from xic_workbench.samples import save_batch_samples
-
-    config = tmp_path / "config"
-    raw_dir = tmp_path / "raw"
-    source = alignment_output(tmp_path / "alignment", raw_dir=raw_dir)
-    saved = [row | {"group": ""} for row in sample_rows()]
-    write_tsv(source / "sample_metadata.tsv", saved, SAMPLE_METADATA_COLUMNS)
-    raw_dir.mkdir()
-
-    def presence():
-        detection = describe_source(config, {"source_dir": str(source)})
-        step = next(s for s in detection["steps"] if s["key"] == "group_presence")
-        return detection["sample_source"]["label"], step
-
-    label, step = presence()
-    assert "3 個研究樣本沒有組別" in step["unavailable_reason"]
-    save_batch_samples(config, raw_dir, sample_payload())
-    label, step = presence()
-    assert label.endswith("3 個研究樣本的組別取自 RAW 資料夾的樣本資訊")
-    assert (step["unavailable_reason"], step["groups"]) == (
-        "",
-        {"Tumor": 2, "Normal": 1},
-    )
-
-
 def test_workbench_exports_the_same_tables_as_the_cli(tmp_path):
     import time
 

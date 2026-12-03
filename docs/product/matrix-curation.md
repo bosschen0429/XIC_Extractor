@@ -75,9 +75,7 @@ states.
   applied, not as a failure.
 - **The step reads each sample's recorded group and infers none itself**; a
   study sample without a group makes the step unavailable rather than
-  silently joining or leaving a group. Workbench takes
-  a group the run's saved samples lack from the RAW folder's confirmed
-  samples, so groups entered after the run apply.
+  silently joining or leaving a group.
 
 ## Limits
 
