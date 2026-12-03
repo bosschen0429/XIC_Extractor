@@ -215,10 +215,11 @@ class GroupPresenceStep:
         if samples is None:
             raise ValueError(matrix.sample_binding.problem)
         groups = column_groups(samples)
+        qc_mask = qc_columns(samples)
         decisions = evaluate_group_presence(
             matrix.values,
             groups=groups,
-            qc=qc_columns(samples),
+            qc=qc_mask,
             gates=PresenceGates(
                 stable=bool(parameters["stable"]),
                 stable_min=parameters["stable_min"],
@@ -259,15 +260,19 @@ class GroupPresenceStep:
             keep=tuple(decision.keep for decision in decisions),
             summary={
                 "groups": sizes,
-                "qc_sample_count": sum(qc_columns(samples)),
+                "qc_sample_count": sum(qc_mask),
                 "gate_counts": {
-                    gate: sum(getattr(d, gate) == PASS for d in decisions)
-                    for gate in ("stable", "mnar")
-                }
-                | {
+                    "stable": sum(d.stable == PASS for d in decisions)
+                    if parameters["stable"]
+                    else None,
+                    "mnar": sum(d.mnar == PASS for d in decisions)
+                    if parameters["mnar"]
+                    else None,
                     "qc_deleted": sum(
                         d.reason == "qc_presence_below_minimum" for d in decisions
                     )
+                    if parameters["qc"] and any(qc_mask)
+                    else None,
                 },
             },
         )

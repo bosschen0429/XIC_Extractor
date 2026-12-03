@@ -792,4 +792,4 @@ def test_group_presence_shows_its_groups_and_each_gate_can_be_switched_off(
     expect(mnar).to_be_checked()
     mnar.uncheck()
     expect(preview).to_contain_text("保留 1 列")
-    expect(preview).to_contain_text("MNAR 通過 0 列")
+    expect(preview).to_contain_text("Stable 通過 1 列、MNAR 未套用、QC 刪除 0 列")

@@ -234,8 +234,17 @@ function renderPreview(snapshot) {
         el(
           "p",
           `${step.label}：組別 ${groupCounts(step.groups)}，QC ${step.qc_sample_count} 針；` +
-            `輸入 ${step.input} 列中 Stable 通過 ${step.gate_counts.stable} 列、` +
-            `MNAR 通過 ${step.gate_counts.mnar} 列、QC 刪除 ${step.gate_counts.qc_deleted} 列。`,
+            `輸入 ${step.input} 列中 ` +
+            [
+              ["Stable", "通過", step.gate_counts.stable],
+              ["MNAR", "通過", step.gate_counts.mnar],
+              ["QC", "刪除", step.gate_counts.qc_deleted],
+            ]
+              .map(([gate, verb, count]) =>
+                count == null ? `${gate} 未套用` : `${gate} ${verb} ${count} 列`,
+              )
+              .join("、") +
+            "。",
         ),
       );
   }

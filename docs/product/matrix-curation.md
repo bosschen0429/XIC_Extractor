@@ -68,13 +68,14 @@ states.
   rate describes what the curated Matrix will contain. Rates pool every batch:
   a group is one study population, and a batch-by-batch rate would drop rows a
   smaller batch misses.
-- **Gates are the lab's Step 4, reduced.** Stable, MNAR and the QC deletion
-  keep their earlier semantics and defaults; Ratio rescue, Intensity FC and a
-  signal threshold are left out. Each gate can be switched off, and a disabled
-  gate is recorded as not applied, not as a failure.
-- **Groups come from declared group names**, never from inferring names
-  inside sample names; a study sample without a group makes the step
-  unavailable rather than silently joining or leaving a group. Workbench takes
+- **Three gates, each optional.** Stable keeps rows present across groups,
+  MNAR keeps rows present in one group and absent in another, and the QC
+  deletion removes rows the pooled QC does not show; there is no signal
+  threshold, ratio or intensity gate. A disabled gate is recorded as not
+  applied, not as a failure.
+- **The step reads each sample's recorded group and infers none itself**; a
+  study sample without a group makes the step unavailable rather than
+  silently joining or leaving a group. Workbench takes
   a group the run's saved samples lack from the RAW folder's confirmed
   samples, so groups entered after the run apply.
 

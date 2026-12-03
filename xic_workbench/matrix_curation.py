@@ -72,7 +72,9 @@ def _supplement_groups(
     config_dir: Path, source: CurationSource, samples: tuple[SampleMetadata, ...]
 ) -> tuple[tuple[SampleMetadata, ...], int]:
     ungrouped = [
-        row.sample_role == "sample" and not sample_group_key(row.group)
+        row.sample_role == "sample"
+        and not row.excluded
+        and not sample_group_key(row.group)
         for row in samples
     ]
     if source.raw_dir is None or not any(ungrouped):
