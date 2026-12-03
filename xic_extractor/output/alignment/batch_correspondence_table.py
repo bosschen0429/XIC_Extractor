@@ -13,6 +13,7 @@ from xic_extractor.alignment.batch_correspondence import (
     BatchCorrespondence,
     BatchFeature,
 )
+from xic_extractor.alignment.cross_sample.peak_groups import group_key_digest
 from xic_extractor.tabular_io import write_tsv
 
 BATCH_CORRESPONDENCE_ARTIFACT_NAME = "alignment_batch_correspondence.tsv"
@@ -48,7 +49,7 @@ def write_batch_correspondence_table(
         (
             {
                 "batch_id": decision.batch_id,
-                "group_id": decision.key,
+                "group_id": group_key_digest(decision.key),
                 "neutral_loss_tag": feature.neutral_loss_tag,
                 "precursor_mz": feature.precursor_mz,
                 "batch_rt_min": feature.reference_rt_min,
@@ -59,9 +60,11 @@ def write_batch_correspondence_table(
                 "known_identity_label": feature.known_identity_label or "",
                 "anchor": anchors.get((decision.batch_id, decision.key), ""),
                 "state": decision.state,
-                "partner_group_id": ";".join(key for _, key in decision.partners),
+                "partner_group_id": ";".join(
+                    group_key_digest(key) for _, key in decision.partners
+                ),
                 "competitor_group_ids": ";".join(
-                    key for _, key in decision.competitors
+                    group_key_digest(key) for _, key in decision.competitors
                 ),
             }
             for decision in correspondence.features

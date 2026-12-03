@@ -31,6 +31,14 @@ from xic_extractor.peak_detection.observations import PeakObservation
 GroupDestination: TypeAlias = Literal["matrix", "archive"]
 
 
+def group_key_digest(group_hypothesis_id: str) -> str:
+    """File label for a group key: the key joins every member key, so writing
+    it on each row it labels grows with the group size."""
+
+    key = group_hypothesis_id.encode("utf-8")
+    return hashlib.blake2b(key, digest_size=6).hexdigest()
+
+
 @dataclass(frozen=True, slots=True)
 class BandInference:
     """Membership's RT coordinate and any independently known identity."""
@@ -80,11 +88,7 @@ class CrossSamplePeakGroupHypothesis:
 
     @property
     def group_digest(self) -> str:
-        """File label: a digest of ``group_hypothesis_id``, which joins every
-        member key and so grows with group size on each row it labels."""
-
-        key = self.group_hypothesis_id.encode("utf-8")
-        return hashlib.blake2b(key, digest_size=6).hexdigest()
+        return group_key_digest(self.group_hypothesis_id)
 
     @property
     def owner_ids(self) -> tuple[str, ...]:
