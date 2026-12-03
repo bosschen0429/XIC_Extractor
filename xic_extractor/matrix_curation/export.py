@@ -138,7 +138,9 @@ def read_run_istd(source: CurationSource) -> tuple[MzRtWindow, ...] | None:
     if source.target_snapshot is None:
         return None
     try:
-        return windows_from_target_snapshot(source.target_snapshot)
+        return windows_from_target_snapshot(
+            source.target_snapshot, source.istd_coordinates
+        )
     except ValueError:
         return None
 

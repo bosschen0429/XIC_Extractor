@@ -414,7 +414,7 @@ def prepare_batch_alignment_explanation(
                 sid = samples[stem].sample_name
                 for candidate in phase_items("candidates", declared):
                     key = candidate.peak_id, sid
-                    subject_id = memberships[candidate.peak_id]
+                    subject_id = memberships.get(candidate.peak_id)
                     sink.add_candidate(
                         *key,
                         precursor_mz=batch.precursor_mz_by_candidate[candidate.peak_id],

@@ -80,6 +80,12 @@ def test_owner_decides_membership_and_exact_exclusion_from_acquired_evidence(
         if scenario == "rejected" or scenario == "missing_capture" and index == 1:
             raw.intensity[:] = 0.0
         raws[path] = raw
+    if scenario == "composite":
+        monkeypatch.setattr(
+            "xic_extractor.untargeted_execution.input_planning."
+            "_exclude_unreachable_intersections",
+            lambda batch, **_: (batch, ()),
+        )
     batch = build_dense_partition(
         raw_paths=paths,
         sample_metadata=tuple(

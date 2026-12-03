@@ -19,7 +19,11 @@ def explanation_summary(values):
 
 
 def run_alignment_fixture(tmp_path, monkeypatch, scenario):
-    """Run a two-sample synthetic Alignment; metadata-only users load no runtime."""
+    """Run a two-sample synthetic Alignment; metadata-only users load no runtime.
+
+    ``all_hold`` keeps its subject past planning, so acquisition reaches the
+    composite exclusion that planning cannot always predict.
+    """
     from tests.cid_nl_raw_fixture import (
         TEST_PROFILE,
         _current_candidates,
@@ -62,6 +66,14 @@ def run_alignment_fixture(tmp_path, monkeypatch, scenario):
             source,
             raw_file=path,
             settings=settings,
+        )
+    if scenario == "all_hold":
+        from xic_extractor.untargeted_execution import input_planning
+
+        monkeypatch.setattr(
+            input_planning,
+            "_exclude_unreachable_intersections",
+            lambda batch, **_: (batch, ()),
         )
     batch = build_dense_partition(
         raw_paths=paths,

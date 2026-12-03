@@ -7,6 +7,7 @@ from collections.abc import Mapping, Sequence
 from typing import Literal
 
 from xic_extractor.alignment.cid_nl_grouping import (
+    MIN_ESTABLISHING_PEAKS,
     cid_nl_pair_failures,
     has_cid_nl_activation_support,
 )
@@ -159,7 +160,8 @@ def group_peak_bands(
         band
         for band in bands
         if stage == "final"
-        and sum(has_cid_nl_activation_support(o) for o in band.members) >= 2
+        and sum(has_cid_nl_activation_support(o) for o in band.members)
+        >= MIN_ESTABLISHING_PEAKS
     )
     planes = {}
     for band in established_bands:
@@ -172,11 +174,15 @@ def group_peak_bands(
             offsets = drift.sample_offsets(
                 band.coefficients, lookup(*band.drift_reference)
             )
-            plane = tuple(
-                (owner, rt - offsets[owner.sample_stem])
-                for owner, rt in points
-                if owner.sample_stem in offsets
+            fit_places_every_member = all(
+                owner.sample_stem in offsets for owner in band.members
             )
+            if fit_places_every_member:
+                plane = tuple(
+                    (owner, rt - offsets[owner.sample_stem])
+                    for owner, rt in points
+                    if owner.sample_stem in offsets
+                )
         planes[id(band)] = plane
         member_ids = {member.owner_id for member in band.members}
         band_points = tuple(point for point in plane if point[0].owner_id in member_ids)
@@ -228,7 +234,10 @@ def _group(
     risks: tuple[tuple[str, AcceptedMembershipRisk], ...] = (),
 ) -> CrossSamplePeakGroupHypothesis:
     members = tuple(sorted(band.members, key=lambda owner: owner.sample_stem))
-    established = sum(has_cid_nl_activation_support(owner) for owner in members) >= 2
+    established = (
+        sum(has_cid_nl_activation_support(owner) for owner in members)
+        >= MIN_ESTABLISHING_PEAKS
+    )
     return _hypothesis_from_owner_group(
         members,
         disposition="established" if established else "provisional",

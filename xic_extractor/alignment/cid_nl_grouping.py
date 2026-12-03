@@ -22,6 +22,9 @@ from xic_extractor.peak_detection.cid_nl_method_subject import (
     cid_nl_alignment_subject_worksets,
 )
 
+MIN_ESTABLISHING_PEAKS = 2
+"""Directly supported peaks, one per injection, that establish a Matrix row."""
+
 
 def alignment_subject_worksets(
     subjects: tuple[CidNlMethodSubject, ...],

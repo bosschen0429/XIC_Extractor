@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+from bisect import bisect_left, bisect_right
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from xic_extractor.alignment.cid_nl_grouping import alignment_subject_worksets
+from xic_extractor.alignment.cid_nl_grouping import (
+    MIN_ESTABLISHING_PEAKS,
+    alignment_subject_worksets,
+)
 from xic_extractor.alignment.drift_evidence import KnownIstdReference
 from xic_extractor.alignment.result.application_result import (
     UntargetedCandidateExclusion,
@@ -18,11 +22,13 @@ from xic_extractor.discovery.input_source import DiscoveryInputSource
 from xic_extractor.discovery.models import DiscoveryPeak, representative_event_rt
 from xic_extractor.discovery.settings import DiscoverySettings
 from xic_extractor.injection_timeline import InjectionSequence
+from xic_extractor.mass_accuracy import mz_window
 from xic_extractor.peak_detection.cid_nl_method_subject import (
     CidNlComposition,
     CidNlMethodSubject,
     UntargetedCidNlMethodSubjectBatch,
     mint_cid_nl_subject_membership,
+    mint_untargeted_cid_nl_method_subject_batch,
 )
 from xic_extractor.processing_identity import AcquisitionSourceExpectation
 from xic_extractor.processing_run_spec import validate_cid_nl_discovery_settings
@@ -256,6 +262,17 @@ def prepare_indexed_untargeted_plan(
         )
 
     subject_batch = bind(ordered)
+    excluded: tuple[UntargetedCandidateExclusion, ...] = ()
+    if composition is not None and composition.combine_mode == "intersection":
+        subject_batch, excluded = _exclude_unreachable_intersections(
+            subject_batch,
+            source=source,
+            composition=composition,
+            precursor_by_id=precursor_by_id,
+            sample_key_by_stem={
+                sample.raw_stem: sample.sample_name for sample in sample_metadata
+            },
+        )
     expectations = {
         path.stem: expectation
         for path, expectation in zip(
@@ -277,7 +294,67 @@ def prepare_indexed_untargeted_plan(
         subject_batch=subject_batch,
         context=context,
         runtime_subjects=subject_batch.subjects,
-        excluded_candidates=(),
+        excluded_candidates=excluded,
         partition_input_loader=load_partition,
         dll_dir=dll_dir,
+    )
+
+
+def _exclude_unreachable_intersections(
+    batch: UntargetedCidNlMethodSubjectBatch,
+    *,
+    source: DiscoveryInputSource,
+    composition: CidNlComposition,
+    precursor_by_id: Mapping[str, float],
+    sample_key_by_stem: Mapping[str, str],
+) -> tuple[UntargetedCidNlMethodSubjectBatch, tuple[UntargetedCandidateExclusion, ...]]:
+    """Exclude subjects that no pair of injections can establish.
+
+    Acquisition gives a measured peak only the events that locate Discovery
+    peaks, and a supplemental relink never activates a row, so a row needs
+    ``MIN_ESTABLISHING_PEAKS`` injections whose located events cover every
+    required loss. A subject's measured peak lies within one window of its
+    center, an event that supports it within one window of the peak, and the
+    peak that event locates within one window of the event; coverage is counted
+    over that reach, so no neighbour could lend a dropped subject a loss.
+    """
+    required = frozenset(tag for tag, _ in composition.tags)
+    ordered = sorted((precursor_by_id[cid], cid) for cid in precursor_by_id)
+    masses = [mz for mz, _ in ordered]
+    reachable = set()
+    for subject in batch.subjects:
+        low, high = mz_window(subject.precursor_mz, 3 * subject.precursor_tolerance_ppm)
+        tags_by_sample: dict[str, set[str]] = {}
+        for _, cid in ordered[bisect_left(masses, low) : bisect_right(masses, high)]:
+            location = source.locations[cid]
+            tags_by_sample.setdefault(location.sample_stem, set()).update(
+                location.located_tags
+            )
+        if (
+            sum(required <= tags for tags in tags_by_sample.values())
+            >= MIN_ESTABLISHING_PEAKS
+        ):
+            reachable.add(subject.method_subject_id)
+    kept = tuple(pair for pair in batch.candidate_memberships if pair[1] in reachable)
+    exclusions = tuple(
+        UntargetedCandidateExclusion(
+            candidate_id=cid,
+            method_subject_id=subject_id,
+            sample_key=sample_key_by_stem[source.locations[cid].sample_stem],
+            peak_status="admitted",
+            reason_code="composite_requirement_not_supported",
+        )
+        for cid, subject_id in batch.candidate_memberships
+        if subject_id not in reachable
+    )
+    return (
+        mint_untargeted_cid_nl_method_subject_batch(
+            subjects=tuple(
+                subject
+                for subject in batch.subjects
+                if subject.method_subject_id in reachable
+            ),
+            candidate_memberships=kept,
+        ),
+        exclusions,
     )
