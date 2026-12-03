@@ -20,6 +20,11 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from xic_extractor.alignment.injection_order_trend import (
+    SAMPLE_SHIFT_SPREAD_SEC,
+    order_trend,
+    robust_spread_sec,
+)
 from xic_extractor.alignment.sample_rt_calibration import BatchRtCalibration
 from xic_extractor.injection_timeline import InjectionSequence
 
@@ -27,7 +32,6 @@ if TYPE_CHECKING:
     from xic_extractor.alignment.rt_anchors import RtAnchorObservation
 
 _DRIFT_SPREAD_SEC = 12.0
-_SAMPLE_SHIFT_SPREAD_SEC = 8.0
 _SYNC_CORRELATION = 0.75
 _MIN_COMMON_SAMPLES = 6
 _FAMILY_RT_MIN = 0.05
@@ -303,11 +307,6 @@ def _families(channels: Mapping[str, Mapping[str, float]]) -> dict[str, int]:
     return family
 
 
-def _robust_spread_sec(values: Sequence[float]) -> float:
-    center = median(values)
-    return 1.4826 * float(median(abs(v - center) for v in values)) * 60.0
-
-
 def _cohort_residuals(
     values: Mapping[str, float],
     injections: InjectionSequence,
@@ -339,7 +338,7 @@ def _unsettled_channels(
         channel: values
         for channel, values in residuals.items()
         if len(values) >= 2
-        and _robust_spread_sec(list(values.values())) >= _DRIFT_SPREAD_SEC
+        and robust_spread_sec(list(values.values())) >= _DRIFT_SPREAD_SEC
     }
 
 
@@ -384,36 +383,6 @@ def _ranks(values: Sequence[float]) -> np.ndarray:
     return ranks
 
 
-def _smooth(
-    values: Mapping[str, float], injections: InjectionSequence
-) -> dict[str, float]:
-    """Running median along injection order, interpolated to every sample."""
-    known = [
-        (injections.required_order(sample), values[sample])
-        for sample in injections.ordered_rows(
-            (sample for sample in values if sample in injections),
-            stem=lambda sample: sample,
-            within_sample=lambda sample: (values[sample],),
-        )
-    ]
-    if not known:
-        return {}
-    width = max(3, round(len(known) / 6))
-    width += 1 - width % 2
-    half = width // 2
-    xs = np.array([x for x, _ in known], dtype=float)
-    smoothed = np.array(
-        [
-            float(np.median([v for _, v in known[max(0, i - half) : i + half + 1]]))
-            for i in range(len(known))
-        ]
-    )
-    return {
-        sample: float(np.interp(injections.required_order(sample), xs, smoothed))
-        for sample in injections.stems
-    }
-
-
 def _unit_range(shape: Mapping[str, float]) -> dict[str, float]:
     if not shape:
         return {}
@@ -450,15 +419,19 @@ def _drift_model(
     scatter = {}
     for channel, values in residual.items():
         qc = {s: v for s, v in values.items() if s in qc_samples}
-        trend = _smooth(qc, injections) if len(qc) >= 2 else _smooth(values, injections)
+        trend = (
+            order_trend(qc, injections)
+            if len(qc) >= 2
+            else order_trend(values, injections)
+        )
         detrended[channel] = {s: v - trend[s] for s, v in values.items()}
-        local = _smooth(values, injections)
+        local = order_trend(values, injections)
         scatter[channel] = {s: v - local[s] for s, v in values.items()}
     members = _synchronized(
         {
             channel: values
             for channel, values in scatter.items()
-            if _robust_spread_sec(list(values.values())) >= _SAMPLE_SHIFT_SPREAD_SEC
+            if robust_spread_sec(list(values.values())) >= SAMPLE_SHIFT_SPREAD_SEC
         },
         families,
     )
@@ -491,7 +464,7 @@ def _drift_model(
             [own_shift[s] for s in values if s in own_shift],
             [detrended[channel][s] for s in values if s in own_shift],
         )
-        trend = _smooth(
+        trend = order_trend(
             {
                 s: v - (response * own_shift[s] if response else 0.0)
                 for s, v in values.items()
@@ -698,7 +671,7 @@ def _own_fit(
     points: Sequence[tuple[float, float | None, float | None]],
 ) -> DriftCoefficients:
     """The candidate leaving the least robust residual spread; zero if none."""
-    best = (_robust_spread_sec([y for y, _, _ in points]), 0, DriftCoefficients())
+    best = (robust_spread_sec([y for y, _, _ in points]), 0, DriftCoefficients())
     for model in candidate_coefficients(points):
         adjusted = [
             y - offset
@@ -708,7 +681,7 @@ def _own_fit(
         if len(adjusted) >= MIN_COEFFICIENT_MEMBERS:
             best = min(
                 best,
-                (_robust_spread_sec(adjusted), model.nonzero_count, model),
+                (robust_spread_sec(adjusted), model.nonzero_count, model),
                 key=lambda item: (item[0], item[1]),
             )
     return best[2]

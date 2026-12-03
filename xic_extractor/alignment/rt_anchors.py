@@ -142,7 +142,9 @@ def fit_batch_rt_model(
     the drift model's sample shift.
     """
     calibration = BatchRtCalibrationAccumulator(
-        sample_stems=inputs.sample_stems, sample_cohorts=inputs.sample_cohorts
+        sample_stems=inputs.sample_stems,
+        sample_cohorts=inputs.sample_cohorts,
+        injections=inputs.injections,
     )
     drift = BatchRtModelAccumulator(
         sample_cohorts=inputs.sample_cohorts,

@@ -31,6 +31,28 @@ consumes the frame.
   from anchors: it may have set a channel center or changed which bootstrap
   bands formed. Final rows and coefficients are therefore inferred on the full
   population.
+- **The map carries what an injection adds, not a compound's trend.** Each
+  anchor's own trend along injection order is removed before the fit, and an
+  anchor that leaves its own trend by the drift model's sample-shift spread
+  calibrates nothing. Fitting every injection's curve to raw anchors made
+  neighbouring compounds with different trends pull one curve apart: on
+  85RAW, with about ten distinct anchor compounds per injection, dropping a
+  few single-position anchors moved the map by more than 12 s in 46 of 85
+  injections, and 1 after the change. With simulated isomers (each
+  mass-unique compound copied 0.4 min later, its elution family withheld from
+  every fit) wrong members fell from 4.5% to 2.7% and missed members from
+  16.3% to 14.2%; fitting no curve at all was worse than either (5.8% and
+  18.6%). The oil batch, which barely drifts along injection order, showed no
+  difference. One drifting batch is the whole evidence for the gain. Without
+  injection order no trend is known and the reference is the cohort median.
+- **A displaced injection is placed before pairing.** A column still warm
+  from the previous method moved one oil QC by more than a minute (#1417):
+  its anchors paired with neighbouring compounds and outvoted its standards.
+  When at least two measured standards sit farther from the same standards
+  in the surrounding injections than bootstrap bands link, bootstrap linking
+  reads that injection's peaks at the position its standards imply. In the
+  full oil run that QC's missing cells in rows with at least 40 of 44 samples
+  fell from 278 of 693 to 45 of 698.
 - **Eight positions** is a conservative application support floor per
   injection, not a universal LOESS theorem; local support, degree, bandwidth
   and sampling density still matter
@@ -70,8 +92,9 @@ consumes the frame.
 The user guide's [RT 漂移模型](../user/rt-drift.md) page explains this section
 with figures; keep it consistent when the model changes.
 
-The general map moves every compound at one RT together. A few compounds move
-more, and differently: after general calibration,
+The general map moves every compound at one RT together by what that injection
+adds. Compounds also follow the batch along injection order, each by its own
+amount: after general calibration,
 
 > RT(c, s) = center(c) + a(c) × B(s) + b(c) × M(s) + error
 
@@ -80,8 +103,8 @@ more, and differently: after general calibration,
 - **Sample shift M** is each sample's own retention offset, felt only by some
   compounds (a matrix effect is the likely cause; tissue type explains little of
   it, so it is measured per sample).
-- **a, b** are one group's two coefficients; ordinary compounds have both near
-  zero.
+- **a, b** are one group's two coefficients; a compound that neither follows
+  the batch nor a sample's shift has both near zero.
 
 B and M are frozen once, after the general fit and before final grouping, from
 method channels' only direct-supported peaks, so compounds that drift too far
@@ -100,4 +123,6 @@ borrow the wrong shape; isomers in different injection segments can be
 explained by a segment-aligned M only when the shift within each segment does
 not contradict it. A seed's coefficients come only from seed members: a seed
 holding two lines in some injections cannot merge with the rest of either, and
-an earlier seed can take peaks a later seed's fit would have joined.
+an earlier seed can take peaks a later seed's fit would have joined. A
+compound whose shift alternates regularly between consecutive injections is
+followed by the running median and is not recognised as leaving its trend.
