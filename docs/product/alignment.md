@@ -75,6 +75,15 @@ method support, and a found peak no writable value
 
 ## Why It Works This Way
 
+- **An intersection subject needs two injections with every loss.** A row is
+  established by two directly supported peaks, and under intersection a peak
+  is direct only when the events located on Discovery peaks give it every
+  loss; a loss found by relinking never activates a row. A subject where
+  fewer than two injections reach every loss, counting Discovery peaks within
+  three method windows, is excluded as `composite_requirement_not_supported`
+  before any RAW is read. On the 20260810 oil batch (6 RAW, dR∩2dR) this left
+  the Matrix and RT anchors byte-identical and cut Alignment from 169 s to
+  47 s.
 - **Linking in calibrated RT, nearest first.** Injections are counted by
   their position in the batch, so an injection outside the batch does not
   widen a gap, and missing injection order invents no links. Competitions are

@@ -15,7 +15,10 @@ from tests.cid_nl_raw_fixture import (
     _FakeRaw,
     _multi_tag_settings,
 )
-from tests.cid_nl_runtime_fixtures import install_runtime_raws
+from tests.cid_nl_runtime_fixtures import (
+    install_runtime_raws,
+    prepare_persisted_discovery_plan,
+)
 from tests.discovery_store_fixtures import stored_events
 from tests.untargeted_alignment_entry_fixtures import (
     raw_paths,
@@ -112,17 +115,33 @@ def test_configured_composition_runs_discovery_to_owner_matrix(
             raw_file=path,
             settings=settings,
         )
+    metadata = tuple(
+        SampleMetadata(
+            sample_name=p.stem,
+            raw_stem=p.stem,
+            injection_order=i + 1,
+            sample_role="sample",
+        )
+        for i, p in enumerate(paths)
+    )
+    if scenario == "pooled":
+        plan = prepare_persisted_discovery_plan(
+            raw_paths=paths,
+            sample_metadata=metadata,
+            settings=settings,
+            peaks_by_sample=candidates,
+            dll_dir=tmp_path,
+            signal_processing_profile=TEST_PROFILE,
+            root=tmp_path / "persisted",
+        )
+        assert plan.subject_batch.subjects == ()
+        assert {
+            (item.sample_key, item.reason_code) for item in plan.excluded_candidates
+        } == {(stem, "composite_requirement_not_supported") for stem in ("S1", "S2")}
+        return
     batch = build_dense_partition(
         raw_paths=paths,
-        sample_metadata=tuple(
-            SampleMetadata(
-                sample_name=p.stem,
-                raw_stem=p.stem,
-                injection_order=i + 1,
-                sample_role="sample",
-            )
-            for i, p in enumerate(paths)
-        ),
+        sample_metadata=metadata,
         settings=settings,
         peaks_by_sample=candidates,
         dll_dir=tmp_path,
@@ -153,17 +172,6 @@ def test_configured_composition_runs_discovery_to_owner_matrix(
         batch, runtime, alignment_config=alignment_config
     )
     writer = completed.application_result
-    if scenario == "pooled":
-        assert all(item.method_result == "HOLD" for item in by_sample.values())
-        assert not written_groups(writer)
-        _assert_unsupported_exclusion_closes_exact_coverage(completed)
-        destination = tmp_path / "empty-matrix.tsv"
-        render("matrix", destination, writer)
-        with destination.open(encoding="utf-8-sig", newline="") as handle:
-            reader = csv.DictReader(handle, delimiter="\t")
-            assert {"S1", "S2"}.issubset(reader.fieldnames)
-            assert list(reader) == []
-        return
     rows = written_groups(writer)
     assert sum(row.destination == "matrix" for row in rows) == 1
     cells = tuple(written_cells(writer))
@@ -206,19 +214,6 @@ def test_configured_composition_runs_discovery_to_owner_matrix(
         assert float(rows[0]["S4"]) > 0
 
 
-def _assert_unsupported_exclusion_closes_exact_coverage(completed):
-
-    result = completed.application_result
-    assert not result.child_outputs
-    exclusions = result.excluded_candidates
-    assert exclusions
-    assert all(
-        item.reason_code == "composite_requirement_not_supported"
-        and len(item.composite_assessments) == 2
-        for item in exclusions
-    )
-
-
 def test_composite_requirement_identity_distinguishes_each_composition():
     from xic_extractor.peak_detection.cid_nl_method_subject import (
         CidNlComposition,
@@ -258,7 +253,9 @@ def test_intersection_rechecks_an_observed_peak_outside_the_discovery_window(
     tmp_path, monkeypatch, local_losses, seed_count
 ):
     """A partial composite in the late sample is an MS1-only value, not a
-    detection; only both losses make it detected."""
+    detection; only both losses make it detected. One injection with both
+    losses cannot establish a row, so its subject is excluded before any RAW
+    is read."""
     stems = (*("S1", "S2", "S3")[:seed_count], "Late")
     paths = raw_paths(tmp_path, stems)
     settings = replace(
@@ -334,22 +331,21 @@ def test_intersection_rechecks_an_observed_peak_outside_the_discovery_window(
     )
 
     matrix_rows = read_tsv(out / "alignment_matrix.tsv")
+    if seed_count == 1:
+        assert matrix_rows == []
+        assert read_tsv(out / "alignment_cells.tsv") == []
+        assert method_windows == []
+        return
     (cell,) = [
         item
         for item in read_tsv(out / "alignment_cells.tsv")
         if item["sample_stem"] == "Late"
     ]
     assert cell["source_candidate_id"] == ""
-    if seed_count == 1:
-        assert matrix_rows == []
-        assert cell["status"] == "detected"
-    else:
-        (matrix,) = matrix_rows
-        assert float(matrix["Late"]) > 0
-        assert cell["status"] == (
-            "detected" if len(local_losses) == 2 else "backfilled"
-        )
-        assert float(cell["apex_rt"]) == pytest.approx(8.54)
+    (matrix,) = matrix_rows
+    assert float(matrix["Late"]) > 0
+    assert cell["status"] == ("detected" if len(local_losses) == 2 else "backfilled")
+    assert float(cell["apex_rt"]) == pytest.approx(8.54)
     ((local_source, lower_rt, upper_rt),) = method_windows
     assert local_source == sources[paths["Late"]]
     assert lower_rt == pytest.approx(8.46, abs=0.011)

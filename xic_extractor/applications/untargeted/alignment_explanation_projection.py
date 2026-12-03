@@ -408,7 +408,10 @@ def prepare_batch_alignment_explanation(
             completed = batch.completed
             application = completed.application_result
             subjects = application.method_subjects
-            memberships = dict(subjects.candidate_memberships)
+            memberships = dict(subjects.candidate_memberships) | {
+                excluded.candidate_id: excluded.method_subject_id
+                for excluded in application.excluded_candidates
+            }
             measured_mz = batch.ms1_apex_mz_by_candidate or {}
             for stem, declared in batch.peaks_by_sample.items():
                 sid = samples[stem].sample_name

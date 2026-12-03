@@ -28,6 +28,8 @@ class CandidateLocation:
     neutral_loss_tag: str
     admitted: bool
     row_id: int
+    located_tags: frozenset[str]
+    """Neutral-loss tags of the events that locate this peak."""
 
 
 def _chunks(values: Sequence[int], size: int = 900) -> Iterator[Sequence[int]]:
@@ -59,6 +61,12 @@ class DiscoveryInputSource(Mapping[str, tuple[DiscoveryPeak, ...]]):
         by_row: dict[int, str] = {}
         pools: dict[str, list[tuple[bool, tuple[object, ...], float]]] = {}
         with open_discovery(batch.path) as db:
+            located_tags: dict[int, set[str]] = {}
+            for row_id, tag in db.execute(
+                "SELECT DISTINCT peak,neutral_loss_tag FROM events "
+                "WHERE peak IS NOT NULL"
+            ):
+                located_tags.setdefault(row_id, set()).add(tag)
             for row_id, cid, stem, mz, tag, status, apex_mz in db.execute(
                 "SELECT p.id,p.peak_id,s.sample_stem,p.peak_mz,p.neutral_loss_tag,"
                 "p.status,p.ms1_apex_mz FROM peaks p "
@@ -67,7 +75,13 @@ class DiscoveryInputSource(Mapping[str, tuple[DiscoveryPeak, ...]]):
                 if stem not in wanted:
                     continue
                 self.locations[cid] = CandidateLocation(
-                    cid, stem, mz, tag, status == "admitted", row_id
+                    cid,
+                    stem,
+                    mz,
+                    tag,
+                    status == "admitted",
+                    row_id,
+                    frozenset(located_tags.get(row_id, ())),
                 )
                 if apex_mz is not None:
                     self.ms1_apex_mz_by_candidate[cid] = apex_mz
