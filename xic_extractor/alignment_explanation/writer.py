@@ -187,10 +187,10 @@ class ExplanationReportWriter:
         *,
         precursor_mz: float | None,
         neutral_loss_tag: str,
-        method_subject_id: str,
+        method_subject_id: str | None,
         ms1_apex_mz: float | None = None,
     ) -> None:
-        """One declared Discovery candidate."""
+        """One declared Discovery candidate; a subject excluded at planning has none."""
         (row_id,) = self._db.execute(
             "INSERT INTO candidates "
             "(candidate_id,sample,precursor_mz,ms1_apex_mz,neutral_loss_tag) "
@@ -203,10 +203,11 @@ class ExplanationReportWriter:
                 neutral_loss_tag,
             ),
         ).fetchone()
-        self._db.execute(
-            "INSERT INTO temp.candidate_subjects VALUES (?,?)",
-            (row_id, method_subject_id),
-        )
+        if method_subject_id is not None:
+            self._db.execute(
+                "INSERT INTO temp.candidate_subjects VALUES (?,?)",
+                (row_id, method_subject_id),
+            )
         self._candidates[candidate_id, sample_key] = row_id
         self.candidate_count += 1
 

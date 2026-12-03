@@ -408,16 +408,13 @@ def prepare_batch_alignment_explanation(
             completed = batch.completed
             application = completed.application_result
             subjects = application.method_subjects
-            memberships = dict(subjects.candidate_memberships) | {
-                excluded.candidate_id: excluded.method_subject_id
-                for excluded in application.excluded_candidates
-            }
+            memberships = dict(subjects.candidate_memberships)
             measured_mz = batch.ms1_apex_mz_by_candidate or {}
             for stem, declared in batch.peaks_by_sample.items():
                 sid = samples[stem].sample_name
                 for candidate in phase_items("candidates", declared):
                     key = candidate.peak_id, sid
-                    subject_id = memberships[candidate.peak_id]
+                    subject_id = memberships.get(candidate.peak_id)
                     sink.add_candidate(
                         *key,
                         precursor_mz=batch.precursor_mz_by_candidate[candidate.peak_id],
