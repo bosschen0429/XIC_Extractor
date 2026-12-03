@@ -60,6 +60,11 @@ from xic_extractor.untargeted_execution.input_planning import (
 
 def main(argv: Sequence[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] in {"archive", "restore"}:
+        from scripts.run_archive import main as archive_main
+
+        return archive_main(argv)
+
     if argv and argv[0] == "regroup":
         from tools.diagnostics.grouping_experiment import regroup_main
 
@@ -386,7 +391,8 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
             "from a saved snapshot, use: %(prog)s regroup --help. "
             "To rerun only Backfill, use: %(prog)s backfill --help. "
             "To match finished batches, use: %(prog)s pair-batches --help. "
-            "To write only the Matrix, use: %(prog)s matrix --help."
+            "To write only the Matrix, use: %(prog)s matrix --help. "
+            "Save or restore a completed run with archive / restore --help."
         ),
     )
     parser.add_argument(

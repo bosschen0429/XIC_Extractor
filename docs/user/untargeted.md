@@ -158,6 +158,19 @@ ISTD 清單直接用 Targeted 的[目標清單](targeted.md#目標清單)檔案�
 
 Pt pattern ＋ CID-NL dR 另有 `cid_nl_dR/discovery.sqlite`，是同一批樣本的 dR 探索結果。
 
+### 封存已完成的結果
+
+不再頻繁檢閱時，可以整包保存 CID-NL 結果或重分組診斷，不用選散檔，也不需要 RAW 或 DLL。等分析結束、關閉正在寫入的程式後，在命令列指定完成的目錄與**目錄以外**的新檔名；要檢閱時還原至一個**尚不存在**的目錄：
+
+```powershell
+xic-align-cli archive "D:\results\run" "D:\archives\run.xicrun"
+xic-align-cli restore "D:\archives\run.xicrun" "D:\review\restored-run"
+```
+
+在原始碼 checkout 可用 `.\.venv\Scripts\python.exe -m scripts.run_alignment` 取代 `xic-align-cli`。還原完成會逐檔核對 SHA-256，再從「開啟既有結果」選還原目錄，或用原本的診斷命令讀取。兩個命令都不覆寫既有目的地；封存不會刪除原件。要回收空間，先試還原成功。
+
+分析曲線的精簡封存會在**封存目的地**暫放一份檢閱 SQLite；還原則要能放下原本的完整結果。曲線需要能重建原始壓縮位元的 zlib 實作，所以封存記錄了 Python 與 zlib／zlib-ng 版本；若日後的執行環境不相容，會報出原環境，不會留下未驗證的結果。可在原始碼 checkout 用相容的 Python 執行 `python -S -m scripts.run_archive restore 封存檔 新目錄`，不需重裝分析套件。純表格診斷沒有這項限制。
+
 ## 下一批與重開結果
 
 - **開始新批次**：清空 RAW 資料夾、上機資訊與樣本，保留方法、ISTD 清單與結果存放位置。

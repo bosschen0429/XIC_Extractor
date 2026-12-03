@@ -210,18 +210,29 @@ def encode_review_curve(rt: Iterable[float], raw: Iterable[float]) -> bytes:
     times, intensities = tuple(rt), tuple(raw)
     packed = struct.pack(f"<{2 * len(times)}d", *times, *intensities)
     shuffled = b"".join(packed[byte::8] for byte in range(8))
+    return compress_curve_bytes(shuffled)
+
+
+def compress_curve_bytes(shuffled: bytes) -> bytes:
+    """Encode XICF64 byte planes; run archives also reproduce this representation."""
     return _REVIEW_CURVE_FLOAT64 + zlib.compress(shuffled, 6)
+
+
+def expand_curve_bytes(payload: bytes) -> bytes:
+    """Return the sixteen equal byte lanes (RT and intensity float64) of XICF64."""
+    if not payload.startswith(_REVIEW_CURVE_FLOAT64):
+        raise ExplanationError("unsupported review curve format; rerun Alignment")
+    shuffled = zlib.decompress(payload[len(_REVIEW_CURVE_FLOAT64) :])
+    if len(shuffled) % 16:
+        raise ExplanationError("malformed review curve: unequal float64 series")
+    return shuffled
 
 
 def decode_review_curve(
     payload: bytes,
 ) -> tuple[tuple[float, ...], tuple[float, ...]]:
     """Read the lossless binary curve format."""
-    if not payload.startswith(_REVIEW_CURVE_FLOAT64):
-        raise ExplanationError("unsupported review curve format; rerun Alignment")
-    shuffled = zlib.decompress(payload[len(_REVIEW_CURVE_FLOAT64) :])
-    if len(shuffled) % 16:
-        raise ExplanationError("malformed review curve: unequal float64 series")
+    shuffled = expand_curve_bytes(payload)
     value_count = len(shuffled) // 8
     packed = bytearray(len(shuffled))
     for byte in range(8):
