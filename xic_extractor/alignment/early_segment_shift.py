@@ -86,6 +86,17 @@ class EarlySegmentShift:
                 high = middle
         return (low + high) / 2
 
+    def shifted_rt_min(self, sample_stem: str, elution_rt: float) -> float | None:
+        """Where a peak eluting at ``elution_rt`` appears in this injection.
+
+        The inverse of ``elution_rt_min``; None where no shift applies.
+        """
+        amplitude = self.amplitude_min.get(sample_stem)
+        if amplitude is None:
+            return None
+        observed = elution_rt + amplitude * early_segment_shape(elution_rt)
+        return observed if observed < SEGMENT_END_MIN else None
+
 
 def measure_early_segment_shift(
     calibration: BatchRtCalibration, injections: InjectionSequence

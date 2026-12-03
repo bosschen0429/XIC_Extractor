@@ -313,7 +313,27 @@ class SampleRtFrame:
         return None
 
     def estimate_rt(self, sample_stem: str, observed_rt: float) -> RtEstimate | None:
+        """The common coordinate Backfill forecasts in, graded by its support.
+
+        An under-equilibrated injection's early peak is answered through the
+        injections around it, as linking places it.
+        """
         if self._sample_calibration is not None:
+            elution = self._early_segment.elution_rt_min(sample_stem, observed_rt)
+            if elution is not None:
+                around = [
+                    estimate.rt_min
+                    for other in self._early_segment.neighbours[sample_stem]
+                    if (
+                        estimate := self._sample_calibration.samples[other].estimate_rt(
+                            elution
+                        )
+                    )
+                    is not None
+                ]
+                return RtEstimate(
+                    median(around) if around else elution, "early_segment_shift"
+                )
             sample = self._sample_calibration.samples.get(sample_stem)
             return sample.estimate_rt(observed_rt) if sample is not None else None
         calibrated = self.calibrated_rt_min(sample_stem, observed_rt)
@@ -325,6 +345,22 @@ class SampleRtFrame:
         self, sample_stem: str, common_rt: float
     ) -> RtEstimate | None:
         if self._sample_calibration is not None:
+            around = [
+                estimate.rt_min
+                for other in self._early_segment.neighbours.get(sample_stem, ())
+                if (
+                    estimate := self._sample_calibration.samples[
+                        other
+                    ].estimate_observed_rt(common_rt)
+                )
+                is not None
+            ]
+            if around:
+                shifted = self._early_segment.shifted_rt_min(
+                    sample_stem, median(around)
+                )
+                if shifted is not None:
+                    return RtEstimate(shifted, "early_segment_shift")
             sample = self._sample_calibration.samples.get(sample_stem)
             return (
                 sample.estimate_observed_rt(common_rt) if sample is not None else None

@@ -85,7 +85,8 @@ class RtEstimate:
 
     @property
     def rt_weight(self) -> float:
-        return 0.5 if self.method in ("median_shift", "boundary_shift") else 1.0
+        weak = ("median_shift", "boundary_shift", "early_segment_shift")
+        return 0.5 if self.method in weak else 1.0
 
 
 @dataclass(frozen=True)
