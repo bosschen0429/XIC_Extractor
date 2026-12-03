@@ -10,8 +10,10 @@ from xic_extractor.diagnostics.injection_timeline_review import (
     PerturbationPolicy,
     compare_sequence,
     possibly_perturbed,
+    summarize_instrument_traces,
 )
 from xic_extractor.injection_timeline import InjectionHeader, build_injection_timeline
+from xic_extractor.raw_reader import InstrumentTrace
 from xic_extractor.raw_sequence import ScheduledInjection
 
 BASE = datetime(2026, 1, 1, 12)
@@ -199,6 +201,18 @@ def test_cli_persists_policy_provenance_and_review_values(
             15 if path.stem == "blank" else 60,
         ),
     )
+    monkeypatch.setattr(
+        cli,
+        "read_instrument_traces",
+        lambda timeline, dll: {
+            row.header.raw_path: (
+                (InstrumentTrace("CC_Temp °C", (32.0, 29.0, 26.0)),)
+                if row.raw_stem == "sample"
+                else ()
+            )
+            for row in timeline
+        },
+    )
     out = tmp_path / "review.json"
     args = [
         "--raw-root",
@@ -214,7 +228,7 @@ def test_cli_persists_policy_provenance_and_review_values(
     assert cli.main([*args, "--output", str(out)]) == 0
     data = json.loads(out.read_text(encoding="utf-8"))
     assert data["schema"] == "injection_timeline"
-    assert data["schema_version"] == 1
+    assert data["schema_version"] == 2
     assert data["evidence_status"] == "diagnostic_only"
     assert data["policy"] == {
         "max_previous_run_min": 20,
@@ -224,4 +238,66 @@ def test_cli_persists_policy_provenance_and_review_values(
     assert data["injections"][1]["previous_raw_stem"] == "blank"
     assert data["injections"][1]["possibly_perturbed"] is True
     assert data["injections"][1]["header"]["creation_date"] == "2026-01-01T12:17:00"
-    assert "sample" in out.with_suffix(".tsv").read_text(encoding="utf-8")
+    assert data["injections"][0]["instrument_traces"] == []
+    assert data["injections"][1]["instrument_traces"] == [
+        {
+            "label": "CC_Temp °C",
+            "start": 32.0,
+            "mean": 29.0,
+            "minimum": 26.0,
+            "maximum": 32.0,
+            "end": 26.0,
+            "start_vs_neighbours": None,
+        }
+    ]
+    assert data["instrument_trace_ranges"] == {
+        "CC_Temp °C": {
+            "injections": 1,
+            "mean_minimum": 29.0,
+            "mean_median": 29.0,
+            "mean_maximum": 29.0,
+        }
+    }
+    table = out.with_suffix(".tsv").read_text(encoding="utf-8").splitlines()
+    assert table[0].split("\t")[-6:] == [
+        "CC_Temp °C start",
+        "CC_Temp °C mean",
+        "CC_Temp °C min",
+        "CC_Temp °C max",
+        "CC_Temp °C end",
+        "CC_Temp °C start vs neighbours",
+    ]
+    sample_row = next(line for line in table if line.split("\t")[1] == "sample")
+    assert sample_row.split("\t")[-6:] == ["32.0", "29.0", "26.0", "32.0", "26.0", ""]
+
+
+def test_a_trace_start_is_compared_with_neighbours_that_ran_the_same_method() -> None:
+    """Seven injections of one method start at 26 degrees except one at 32; a
+    45 degree method runs between them and is no reference for the others."""
+    rows = build_injection_timeline(
+        [
+            *(header(f"s{i}", 70 * i, 60) for i in range(4)),
+            header("other", 280, 30),
+            *(header(f"s{i}", 70 * i + 40, 60) for i in range(4, 7)),
+        ]
+    )
+    starts = dict.fromkeys((f"s{i}" for i in range(7)), 26.0) | {
+        "s3": 32.0,
+        "other": 45.0,
+    }
+    summaries = summarize_instrument_traces(
+        rows,
+        {
+            row.header.raw_path: (
+                InstrumentTrace("CC_Temp °C", (starts[row.raw_stem], 26.0)),
+            )
+            for row in rows
+        },
+    )
+    deviation = {
+        row.raw_stem: summaries[row.injection_order][0].start_vs_neighbours
+        for row in rows
+    }
+    assert deviation["s3"] == pytest.approx(6.0)
+    assert deviation["s1"] == pytest.approx(0.0)
+    assert deviation["other"] is None

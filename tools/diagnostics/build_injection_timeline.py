@@ -8,8 +8,12 @@ headers missing acquisition identity, date or run times, fail. Optional
 ``raw_stem`` is the local filename stem, ``acquisition_stem`` the original one,
 and ``renamed_after_acquisition`` marks a rename. Writes
 timeline JSON and TSV with chronology, copy provenance, previous injection,
-idle time and the persisted pre-flag policy. It has no selection, RT, value or
-analysis-set authority.
+idle time and the persisted pre-flag policy. Every analog channel the
+instrument recorded (column temperature, pump pressure, ...) is read whole and
+described per injection by its start, mean, minimum, maximum and end, and by
+how far its start sits from the injections around it that ran the same method;
+a pump-pressure trace can hold several hundred thousand points per RAW. It has
+no selection, RT, value or analysis-set authority.
 """
 
 from __future__ import annotations
@@ -20,6 +24,7 @@ import json
 from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
+from statistics import median
 from time import perf_counter
 
 from xic_extractor.analysis_set import discover_raw_files
@@ -27,11 +32,15 @@ from xic_extractor.diagnostics.injection_timeline_review import (
     PerturbationPolicy,
     compare_sequence,
     possibly_perturbed,
+    read_instrument_traces,
+    summarize_instrument_traces,
     validate_perturbation_policy,
 )
 from xic_extractor.injection_timeline import build_injection_timeline
 from xic_extractor.raw_reader import preflight_raw_reader, read_raw_injection_header
 from xic_extractor.raw_sequence import read_sld_injections
+
+_TRACE_STATISTICS = ("start", "mean", "min", "max", "end", "start vs neighbours")
 
 
 def _datetime_json(value: object) -> str:
@@ -109,13 +118,17 @@ def main(argv: list[str] | None = None) -> int:
         print(f"RAW {index}/{len(paths)}: {path.name}", flush=True)
     timeline = build_injection_timeline(headers)
     flags = [possibly_perturbed(row, policy) for row in timeline]
+    traces = summarize_instrument_traces(
+        timeline, read_instrument_traces(timeline, args.dll_dir)
+    )
+    labels = sorted({item.label for items in traces.values() for item in items})
     scheduled = tuple(
         entry for path in args.sld for entry in read_sld_injections(path, args.dll_dir)
     )
     comparisons = compare_sequence(scheduled, timeline)
     payload = {
         "schema": "injection_timeline",
-        "schema_version": 1,
+        "schema_version": 2,
         "evidence_status": "diagnostic_only",
         "raw_root": str(args.raw_root.resolve()),
         "policy": asdict(policy),
@@ -123,9 +136,32 @@ def main(argv: list[str] | None = None) -> int:
         "injection_count": len(timeline),
         "duplicate_copy_count": len(paths) - len(timeline),
         "injections": [
-            {**asdict(row), "possibly_perturbed": flag}
+            {
+                **asdict(row),
+                "possibly_perturbed": flag,
+                "instrument_traces": [
+                    asdict(item) for item in traces.get(row.injection_order, ())
+                ],
+            }
             for row, flag in zip(timeline, flags, strict=True)
         ],
+        "instrument_trace_ranges": {
+            label: {
+                "injections": len(means),
+                "mean_minimum": min(means),
+                "mean_median": median(means),
+                "mean_maximum": max(means),
+            }
+            for label in labels
+            if (
+                means := [
+                    item.mean
+                    for items in traces.values()
+                    for item in items
+                    if item.label == label
+                ]
+            )
+        },
         "sequence_comparisons": [asdict(row) for row in comparisons],
         "elapsed_seconds": perf_counter() - started,
     }
@@ -166,6 +202,11 @@ def main(argv: list[str] | None = None) -> int:
                 "instrument_method",
                 "acquisition_source",
                 "copy_count",
+                *(
+                    f"{label} {statistic}"
+                    for label in labels
+                    for statistic in _TRACE_STATISTICS
+                ),
             ),
             delimiter="\t",
         )
@@ -178,6 +219,22 @@ def main(argv: list[str] | None = None) -> int:
                     "instrument_method": row.header.instrument_method,
                     "acquisition_source": row.header.acquisition_source,
                     "copy_count": len(row.copy_paths),
+                    **{
+                        f"{item.label} {statistic}": value
+                        for item in traces.get(row.injection_order, ())
+                        for statistic, value in zip(
+                            _TRACE_STATISTICS,
+                            (
+                                item.start,
+                                item.mean,
+                                item.minimum,
+                                item.maximum,
+                                item.end,
+                                item.start_vs_neighbours,
+                            ),
+                            strict=True,
+                        )
+                    },
                 }
             )
     print(
