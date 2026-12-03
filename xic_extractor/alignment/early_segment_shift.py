@@ -18,6 +18,11 @@ from dataclasses import dataclass, field
 from statistics import median
 from typing import TYPE_CHECKING
 
+from xic_extractor.alignment.injection_displacement import (
+    NEIGHBOURS,
+    neighbour_deviations,
+)
+
 if TYPE_CHECKING:
     from xic_extractor.alignment.sample_rt_calibration import BatchRtCalibration
     from xic_extractor.injection_timeline import InjectionSequence
@@ -36,7 +41,6 @@ _SHAPE_BEFORE_END = (
     (8.5, 1.0),
 )
 _SHAPE_MAX = max(value for _, value in _SHAPE_BEFORE_END)
-_NEIGHBOURS = 3
 _MIN_SHIFT_MIN = 10 / 60
 _JITTER_MULTIPLIER = 5
 _BISECTION_STEPS = 30
@@ -97,7 +101,7 @@ def measure_early_segment_shift(
     """
     injections = injections.restrict(calibration.samples)
     neighbours = {
-        stem: injections.around(stem, _NEIGHBOURS) for stem in injections.stems
+        stem: injections.around(stem, NEIGHBOURS) for stem in injections.stems
     }
     observed: dict[str, dict[str, float]] = defaultdict(dict)
     references: dict[str, list[float]] = defaultdict(list)
@@ -109,10 +113,10 @@ def measure_early_segment_shift(
     if len(labels) < 2:
         return EarlySegmentShift()
     first_shape = early_segment_shape(median(references[labels[0]]))
-    first = _deviations(observed[labels[0]], neighbours)
+    first = neighbour_deviations(observed[labels[0]], neighbours)
     if not first_shape or not first:
         return EarlySegmentShift()
-    second = _deviations(observed[labels[1]], neighbours)
+    second = neighbour_deviations(observed[labels[1]], neighbours)
     limit = max(
         _MIN_SHIFT_MIN,
         _JITTER_MULTIPLIER * median(abs(value) for value in first.values()),
@@ -135,14 +139,3 @@ def measure_early_segment_shift(
             for stem in amplitude
         },
     )
-
-
-def _deviations(
-    values: Mapping[str, float], neighbours: Mapping[str, tuple[str, ...]]
-) -> dict[str, float]:
-    result = {}
-    for stem, peers in neighbours.items():
-        near = [values[other] for other in peers if other in values]
-        if stem in values and len(near) >= _NEIGHBOURS:
-            result[stem] = values[stem] - median(near)
-    return result

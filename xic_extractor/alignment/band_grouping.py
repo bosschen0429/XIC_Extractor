@@ -99,7 +99,7 @@ def group_peak_bands(
     points = tuple(
         (
             owner,
-            owner.peak.rt_apex_min
+            rt_frame.bootstrap_rt_min(owner.sample_stem, owner.peak.rt_apex_min)
             if stage == "bootstrap"
             else linking_rt(owner, rt_frame),
         )

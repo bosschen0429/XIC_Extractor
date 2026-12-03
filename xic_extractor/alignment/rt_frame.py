@@ -20,6 +20,10 @@ from xic_extractor.alignment.early_segment_shift import (
     EarlySegmentShift,
     measure_early_segment_shift,
 )
+from xic_extractor.alignment.injection_displacement import (
+    InjectionDisplacement,
+    measure_injection_displacement,
+)
 from xic_extractor.alignment.ownership_models import SampleLocalMS1Owner
 from xic_extractor.alignment.sample_rt_calibration import RtEstimate
 from xic_extractor.injection_timeline import InjectionSequence
@@ -44,6 +48,8 @@ class RtFrame(Protocol):
 
     @property
     def drift_model(self) -> RtDriftModel | None: ...
+
+    def bootstrap_rt_min(self, sample_stem: str, observed_rt: float) -> float: ...
 
     def corrected_rt_min(self, owner: SampleLocalMS1Owner) -> float: ...
 
@@ -88,6 +94,9 @@ class SampleRtFrame:
         repr=False,
     )
     _reference: KnownIstdReference | None = field(default=None, repr=False)
+    _displacement: InjectionDisplacement = field(
+        default_factory=InjectionDisplacement, repr=False
+    )
     _sample_calibration: BatchRtCalibration | None = field(default=None, repr=False)
     _drift_model: RtDriftModel | None = field(default=None, repr=False)
     _early_segment: EarlySegmentShift = field(
@@ -122,7 +131,13 @@ class SampleRtFrame:
         *,
         known_istd_reference: KnownIstdReference | None = None,
     ) -> SampleRtFrame:
-        return replace(self, _istd_bindings=None, _reference=known_istd_reference)
+        frame = replace(self, _istd_bindings=None, _reference=known_istd_reference)
+        return replace(
+            frame,
+            _displacement=measure_injection_displacement(
+                frame.measured_istd_coordinates, self.injections
+            ),
+        )
 
     def bind_owners(
         self,
@@ -205,6 +220,14 @@ class SampleRtFrame:
     @property
     def known_identity_bindings(self) -> tuple[tuple[str, str], ...]:
         return self._istd_bindings.bindings if self._istd_bindings is not None else ()
+
+    def bootstrap_rt_min(self, sample_stem: str, observed_rt: float) -> float:
+        """The RT in which bootstrap bands link, before any map exists.
+
+        A displaced injection's peak is placed where the injections around it
+        elute it; every other peak keeps its measured RT.
+        """
+        return self._displacement.neighbour_rt_min(sample_stem, observed_rt)
 
     def corrected_rt_min(self, owner: SampleLocalMS1Owner) -> float:
         if self._coordinate_override is not None:
