@@ -486,23 +486,24 @@ def test_cli_writes_calibration_and_heldout_evidence(tmp_path: Path) -> None:
 ORDERED = tuple(f"R{i:02d}" for i in range(30))
 
 
-def _ordered_batch(shift) -> dict[str, dict[str, float]]:
-    """Features at REFERENCE_RTS in 30 injections; ``shift(feature, run)`` in min."""
+def _ordered_batch(shift, *, runs: int = 30) -> dict[str, dict[str, float]]:
+    """Features at REFERENCE_RTS in ``runs`` injections; ``shift(feature, run)`` min."""
     return {
         f"F{index}": {
-            sample: reference + shift(index, run) for run, sample in enumerate(ORDERED)
+            sample: reference + shift(index, run)
+            for run, sample in enumerate(ORDERED[:runs])
         }
         for index, reference in enumerate(REFERENCE_RTS)
     }
 
 
-def _calibrate_ordered(detected, *, with_order: bool = True):
+def _calibrate_ordered(detected, *, with_order: bool = True, runs: int = 30):
     from xic_extractor.injection_timeline import InjectionSequence
 
-    order = {sample: run for run, sample in enumerate(ORDERED)}
+    order = {sample: run for run, sample in enumerate(ORDERED[:runs])}
     return build_batch_rt_calibration(
         detected,
-        sample_stems=ORDERED,
+        sample_stems=ORDERED[:runs],
         policy=RtCalibrationPolicy(),
         injections=InjectionSequence(order) if with_order else None,
     )
@@ -542,4 +543,19 @@ def test_a_compound_that_leaves_its_own_trend_calibrates_nothing() -> None:
     )
     assert calibration.samples["R07"].calibrated_rt(18.0) == pytest.approx(
         18.0, abs=0.02
+    )
+
+
+def test_a_batch_too_small_to_tell_a_trend_from_a_shift_keeps_it_in_the_map() -> None:
+    """Twelve injections: a row cannot yet separate a trend from one injection's
+    shift, so the map still carries every compound to its cohort median."""
+
+    def shift(_feature: int, run: int) -> float:
+        return -0.5 + run / 11
+
+    calibration = _calibrate_ordered(_ordered_batch(shift, runs=12), runs=12)
+    late = 20.0 + shift(0, 10)
+    cohort_median = 20.0 + float(np.median([shift(0, run) for run in range(12)]))
+    assert calibration.samples["R10"].calibrated_rt(late) == pytest.approx(
+        cohort_median, abs=0.02
     )

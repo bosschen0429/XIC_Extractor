@@ -45,6 +45,10 @@ consumes the frame.
   18.6%). The oil batch, which barely drifts along injection order, showed no
   difference. One drifting batch is the whole evidence for the gain. Without
   injection order no trend is known and the reference is the cohort median.
+  The same holds for an anchor measured in fewer than twenty ordered
+  injections, the number a row needs before it can vote a sample shift: the
+  drift model cannot yet take the trend over, and on 8RAW removing it left
+  227 rows with at least 7 of 8 samples where the map alone gives 305.
 - **A displaced injection is placed before pairing.** A column still warm
   from the previous method moved one oil QC by more than a minute (#1417):
   its anchors paired with neighbouring compounds and outvoted its standards.

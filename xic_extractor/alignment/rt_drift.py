@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from xic_extractor.alignment.injection_order_trend import (
+    ROW_MIN_SAMPLES,
     SAMPLE_SHIFT_SPREAD_SEC,
     order_trend,
     robust_spread_sec,
@@ -520,7 +521,6 @@ def _drift_model(
     )
 
 
-ROW_MIN_SAMPLES = 20
 _ROW_NEIGHBORS = 8
 _MIN_ROW_RESPONSE = 0.3
 _MIN_ROW_VOTES = 3

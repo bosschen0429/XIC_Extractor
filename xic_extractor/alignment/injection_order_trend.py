@@ -17,6 +17,8 @@ import numpy as np
 from xic_extractor.injection_timeline import InjectionSequence
 
 SAMPLE_SHIFT_SPREAD_SEC = 8.0
+ROW_MIN_SAMPLES = 20
+"""Injections a row needs before it can tell a trend from one injection's shift."""
 _MIN_WINDOW = 3
 
 

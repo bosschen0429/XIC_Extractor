@@ -1809,7 +1809,8 @@ def test_final_grouping_uses_the_sample_shift_voted_by_direct_evidence_rows(
 ):
     import xic_extractor.alignment.cid_nl_initial_grouping as grouping_owner
     import xic_extractor.untargeted_execution.execution as bounded_owner
-    from xic_extractor.alignment.rt_drift import ROW_MIN_SAMPLES, RtDriftModel
+    from xic_extractor.alignment.injection_order_trend import ROW_MIN_SAMPLES
+    from xic_extractor.alignment.rt_drift import RtDriftModel
     from xic_extractor.alignment.sample_rt_calibration import (
         BatchRtCalibration,
         RtCalibrationPolicy,

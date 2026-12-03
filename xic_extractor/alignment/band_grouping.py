@@ -18,6 +18,7 @@ from xic_extractor.alignment.cross_sample.peak_groups import (
     CrossSamplePeakGroupHypothesis,
     _hypothesis_from_owner_group,
 )
+from xic_extractor.alignment.injection_order_trend import ROW_MIN_SAMPLES
 from xic_extractor.alignment.membership_risk import (
     AcceptedMembershipRisk,
     OwnerGroup,
@@ -34,7 +35,6 @@ from xic_extractor.alignment.peak_band_linking import (
     link_peak_bands,
     link_with_band_drift,
 )
-from xic_extractor.alignment.rt_drift import ROW_MIN_SAMPLES
 from xic_extractor.alignment.rt_frame import RtFrame
 from xic_extractor.mass_accuracy import within_ppm
 

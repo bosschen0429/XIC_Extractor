@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from xic_extractor.alignment.injection_order_trend import (
+    ROW_MIN_SAMPLES,
     SAMPLE_SHIFT_SPREAD_SEC,
     order_trend,
     robust_spread_sec,
@@ -217,8 +218,10 @@ def build_batch_rt_calibration(
     cohort median plus that correspondence's own trend along injection order,
     so the map carries only what the injection adds. A correspondence that
     leaves its own trend by the drift model's sample-shift spread measures a
-    compound-specific shift and calibrates nothing. Without injection order no
-    trend is known and the reference is the cohort median.
+    compound-specific shift and calibrates nothing. A correspondence measured
+    in fewer ordered injections than a row needs to separate a trend from one
+    injection's shift keeps the cohort median as its reference, as does every
+    correspondence without injection order: there the map carries the trend.
     """
     samples = tuple(sorted(set(sample_stems)))
     candidates, observations_by_knot = _anchor_coordinates(
@@ -240,6 +243,7 @@ def build_batch_rt_calibration(
                 injections,
             )
             if injections is not None
+            and sum(sample in injections for sample in observed) >= ROW_MIN_SAMPLES
             else {}
         )
         off_trend = [
