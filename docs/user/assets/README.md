@@ -22,12 +22,12 @@ Files used by the [user guides](../README.md) and the developer maps.
   update the numbers the page quotes from them:
 
   ```powershell
-  .venv\Scripts\python.exe -m tools.rt_drift_guide_figures output/<run>/grouping-inputs.json.gz
+  .venv\Scripts\python.exe -m tools.rt_drift_guide_figures output/<run>/grouping-inputs.json.gz --mz 348.21
   ```
 
   To show the same figures for another single-batch run, pass its snapshot
   and `--output-dir`; `--mz` picks the drift anchor to decompose (only drift
-  anchors can be decomposed).
+  anchors can be decomposed), and the page's example is m/z 348.21.
 
 The SVG maps below are implementation responsibility maps linked from the
 [developer reading path](../../development/README.md). They are not embedded

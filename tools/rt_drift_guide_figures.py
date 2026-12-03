@@ -23,6 +23,9 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 
+from xic_extractor.alignment.injection_order_trend import (  # noqa: E402
+    robust_spread_sec,
+)
 from xic_extractor.alignment.rt_anchors import BatchRtModelInputs  # noqa: E402
 from xic_extractor.alignment.rt_drift import DriftAnchor, RtDriftModel  # noqa: E402
 from xic_extractor.alignment.sample_rt_calibration import (  # noqa: E402
@@ -34,6 +37,7 @@ DEFAULT_OUTPUT = Path("docs/user/assets/rt-drift")
 SAMPLE = "#2563a8"
 QC = "#c2410c"
 MUTED = "#9ca3af"
+ORDINARY_SPREAD_SEC = 12.0
 
 plt.rcParams.update(
     {
@@ -136,13 +140,20 @@ class Figures:
         return self._calibrated(lambda o: o.owner_id in anchor.owner_ids)
 
     def _ordinary_rt(self) -> tuple[str, dict[str, float]]:
+        """The widest-observed steady channel: under a drift anchor's spread."""
         drifting = {a.channel for a in self.drift.anchors}
-        counts: dict[str, set[str]] = {}
-        for o in self.observations:
-            if o.channel not in drifting:
-                counts.setdefault(o.channel, set()).add(o.sample_stem)
-        channel = max(counts, key=lambda c: (len(counts[c]), c))
-        return channel, self._calibrated(lambda o: o.channel == channel)
+        channels = {o.channel for o in self.observations} - drifting
+        calibrated = {
+            c: self._calibrated(lambda o, c=c: o.channel == c) for c in channels
+        }
+        steady = [
+            c
+            for c in channels
+            if calibrated[c]
+            and robust_spread_sec(list(calibrated[c].values())) < ORDINARY_SPREAD_SEC
+        ]
+        channel = max(steady, key=lambda c: (len(calibrated[c]), c))
+        return channel, calibrated[channel]
 
     def _scatter(self, ax, values: Mapping[str, float], label: str = "") -> None:
         for qc, color, marker, name in (
