@@ -85,6 +85,16 @@ consumes the frame.
 
 ## Limits
 
+- A correspondence calibrates nothing when it leaves its own order trend by a
+  robust spread of 8 s, and that spread is measured before the injection's
+  own shift is known. A batch whose injections each move every compound by
+  that much would lose every correspondence and with them its map: synthetic
+  injections jittering by 10 s kept none of 12. On 85RAW and oil the shared
+  shift between injections has a robust spread of 1.2 s and about 0 s.
+  Subtracting what RT-neighbouring correspondences share before measuring the
+  spread removes the failure but scored worse on 85RAW (simulated isomers
+  0.4 min apart: missed 13.8% to 15.7% on 15 elution positions), because
+  neighbours there share shifts that other compounds at that RT do not.
 - Batch maps extrapolate from the endpoint, and leave-one-out errors measure
   only between ISTDs: drift bending beyond the outermost ISTD is invisible, so
   the method needs ISTDs at both ends of the gradient or nonlinear drift there
