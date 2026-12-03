@@ -27,6 +27,7 @@ class CurationSource:
     raw_dir: Path | None = None
     explanation_path: Path | None = None
     target_snapshot: str | None = None
+    istd_coordinates: str | None = None
     processing_attempt_id: str | None = None
 
 
@@ -61,6 +62,7 @@ def locate_curation_source(source_dir: Path) -> CurationSource:
         raise ValueError("找不到矩陣列身分；請使用包含發布資訊的 Alignment 結果。")
     explanation = source_dir / EXPLANATION_ARTIFACT_NAME
     snapshot = run.get("known_istd_reference_target_snapshot")
+    coordinates = run.get("known_istd_reference_coordinates")
     return CurationSource(
         source_dir=source_dir,
         matrix_path=matrix,
@@ -68,6 +70,7 @@ def locate_curation_source(source_dir: Path) -> CurationSource:
         raw_dir=_recorded_raw_dir(run),
         explanation_path=explanation if explanation.is_file() else None,
         target_snapshot=snapshot if isinstance(snapshot, str) else None,
+        istd_coordinates=coordinates if isinstance(coordinates, str) else None,
         processing_attempt_id=run.get("processing_attempt_id"),
     )
 

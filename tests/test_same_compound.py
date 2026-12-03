@@ -898,7 +898,7 @@ def test_decisions_follow_bound_rows_not_their_order_or_ids(seed):
     } == expected
 
 
-def test_istd_window_uses_range_or_expected_rt():
+def test_istd_window_centres_on_measured_rt_else_range_or_expected():
     assert mz_rt_window(
         label="d3", mz=245.0, rt_min=11.0, rt_max=13.0, expected_rt_min=12.0
     ) == MzRtWindow("d3", 245.0, 11.0, 13.0)
@@ -932,6 +932,10 @@ def test_istd_window_uses_range_or_expected_rt():
     )
     assert windows_from_target_snapshot(snapshot) == (
         MzRtWindow("d3", 245.0, 11.25, 12.75),
+    )
+    measured = json.dumps([["d3", "S1", 12.9, 0.0], ["d3", "S2", 13.1, 0.0]])
+    assert windows_from_target_snapshot(snapshot, measured) == (
+        MzRtWindow("d3", 245.0, 12.25, 13.75),
     )
     assert windows_from_target_snapshot(None) == ()
 
