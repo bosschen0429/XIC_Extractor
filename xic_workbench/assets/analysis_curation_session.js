@@ -85,9 +85,13 @@ export function createCurationSession(
     const draft = {};
     for (const step of steps) {
       const saved = settings[step.key] ?? remembered[step.key];
+      const preset = step.presets?.find(
+        (item) => item.key === saved?.preset,
+      ) ?? step.presets?.find((item) => item.default);
       const parameters = {};
       for (const parameter of step.parameters) {
-        const value = saved?.parameters?.[parameter.key] ?? parameter.default;
+        const value =
+          saved?.parameters?.[parameter.key] ?? preset?.values[parameter.key];
         parameters[parameter.key] =
           parameter.kind === "switch"
             ? Boolean(value)
@@ -97,6 +101,7 @@ export function createCurationSession(
         enabled:
           !step.unavailable_reason &&
           (saved?.enabled ?? step.key !== "known_nucleosides"),
+        preset: preset?.key ?? "",
         parameters,
       };
     }
@@ -107,7 +112,7 @@ export function createCurationSession(
     const saved = structuredClone(remembered);
     for (const step of detection.steps) {
       if (step.unavailable_reason) continue;
-      const { enabled, parameters: draft } = settings[step.key];
+      const { enabled, preset, parameters: draft } = settings[step.key];
       const parameters = {};
       for (const parameter of step.parameters) {
         if (parameter.kind === "switch") {
@@ -119,8 +124,10 @@ export function createCurationSession(
           throw new Error(`請輸入「${step.label}」的${parameter.label}。`);
         if (value !== "") parameters[parameter.key] = Number(value);
       }
-      saved[step.key] = { enabled, parameters };
-      if (enabled) steps[step.key] = parameters;
+      saved[step.key] = preset
+        ? { enabled, preset, parameters }
+        : { enabled, parameters };
+      if (enabled) steps[step.key] = preset ? { preset, ...parameters } : parameters;
     }
     if (!Object.keys(steps).length)
       throw new Error("請至少啟用一個可用的整理步驟。");
@@ -229,6 +236,7 @@ export function createCurationSession(
       const previous = settings[key];
       if (
         previous.enabled === values.enabled &&
+        previous.preset === values.preset &&
         step.parameters.every((parameter) =>
           previous.parameters[parameter.key] === values.parameters[parameter.key],
         )

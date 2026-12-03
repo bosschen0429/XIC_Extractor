@@ -1177,7 +1177,7 @@ def test_derivatives_are_removed_before_feature_filtering_and_istd_is_protected(
     for feature, decision in both.items():
         for column, value in decision.items():
             presence = column.startswith(("presence_", "group_presence_"))
-            if (presence or column.endswith("_gate")) and feature != "F000002":
+            if presence and feature != "F000002":
                 assert fraction_only[feature][column] == value
             if column.startswith("same_compound_"):
                 assert same_only[feature][column] == value

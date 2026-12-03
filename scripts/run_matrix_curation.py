@@ -1,7 +1,7 @@
 """Curate a published Alignment Matrix with independently switchable steps.
 
-A step runs when its flag or any of its settings is given; settings left out
-take their defaults. Without --sample-metadata, saved sample roles are reused; older
+A step runs when its flag is given; a step with presets takes the named one
+(default: default). Without --sample-metadata, saved sample roles are reused; older
 outputs can read the run's RAW headers only with an explicit --dll-dir.
 Internal standards come from --istd-list, or else from the list the run
 declared; they are always kept.
@@ -28,6 +28,7 @@ from xic_extractor.matrix_curation.source import (
     read_run_samples,
     read_sample_metadata_file,
 )
+from xic_extractor.matrix_curation.steps import DEFAULT_PRESET
 from xic_extractor.sample_metadata import SampleMetadata
 
 
@@ -72,38 +73,33 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     for step in STEPS:
         group = parser.add_argument_group(step.label, step.description)
-        group.add_argument(
-            f"--{step.key.replace('_', '-')}",
-            dest=step.key,
-            action="store_true",
-            help=f"Enable {step.label}",
-        )
-        for parameter in step.parameters:
-            flag = f"--{parameter.key.replace('_', '-')}"
-            help_text = (
-                f"{parameter.label}: {parameter.help} (default: {parameter.default})"
+        flag = f"--{step.key.replace('_', '-')}"
+        if step.presets:
+            presets = "; ".join(
+                f"{preset.key} = {preset.label}（{preset.description}）"
+                for preset in step.presets
             )
-            if parameter.kind == "switch":
-                group.add_argument(
-                    flag,
-                    dest=parameter.key,
-                    action=argparse.BooleanOptionalAction,
-                    help=help_text,
-                )
-            else:
-                group.add_argument(flag, dest=parameter.key, type=float, help=help_text)
+            group.add_argument(
+                flag,
+                dest=step.key,
+                nargs="?",
+                const=DEFAULT_PRESET,
+                choices=[preset.key for preset in step.presets],
+                help=f"Enable {step.label} with a preset (default: "
+                f"{DEFAULT_PRESET}): {presets}. Adjust single settings in Workbench.",
+            )
+        else:
+            group.add_argument(
+                flag, dest=step.key, action="store_true", help=f"Enable {step.label}"
+            )
     args = parser.parse_args(argv)
     steps = {}
     for step in STEPS:
-        given = {
-            parameter.key: getattr(args, parameter.key)
-            for parameter in step.parameters
-            if getattr(args, parameter.key) is not None
-        }
-        if given or getattr(args, step.key):
-            steps[step.key] = given
+        chosen = getattr(args, step.key)
+        if chosen:
+            steps[step.key] = {"preset": chosen} if step.presets else {}
     if not steps:
-        parser.error("enable at least one step by its flag or settings")
+        parser.error("enable at least one step by its flag")
     try:
         source = locate_curation_source(args.source_dir)
         metadata: tuple[SampleMetadata, ...] | None

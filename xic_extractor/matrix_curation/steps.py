@@ -23,8 +23,20 @@ class StepParameter:
     minimum: float = 0.0
     maximum: float = 1.0
     kind: Literal["number", "switch"] = "number"
-    default: float | bool | None = None
-    """Used when a request leaves the setting out; None makes it required."""
+
+
+DEFAULT_PRESET = "default"
+"""The preset a step with presets uses when a request names none."""
+
+
+@dataclass(frozen=True)
+class StepPreset:
+    """A named set of values for every parameter of a step."""
+
+    key: str
+    label: str
+    description: str
+    values: Mapping[str, float | bool]
 
 
 @dataclass(frozen=True)
@@ -102,6 +114,7 @@ class CurationStep(Protocol):
     label: str
     description: str
     parameters: tuple[StepParameter, ...]
+    presets: tuple[StepPreset, ...]
     needs_cell_evidence: bool
 
     def unavailable_reason(self, inputs: CurationInputs) -> str:

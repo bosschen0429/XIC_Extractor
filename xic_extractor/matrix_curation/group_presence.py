@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 
 import numpy as np
 
@@ -11,6 +11,7 @@ from xic_extractor.matrix_curation.steps import (
     CurationInputs,
     CurationMatrix,
     StepParameter,
+    StepPreset,
     StepResult,
 )
 from xic_extractor.sample_groups import canonicalize_sample_groups, sample_group_key
@@ -22,7 +23,10 @@ QC_DELETE, QC_OVERRIDDEN = "delete", "overridden_by_mnar"
 
 @dataclass(frozen=True)
 class PresenceGates:
-    """Which gates run and their thresholds, all on presence rates 0-1."""
+    """Which gates run and their thresholds, all on presence rates 0-1.
+
+    The defaults are the default preset.
+    """
 
     stable: bool = True
     stable_min: float = 0.33
@@ -147,43 +151,45 @@ class GroupPresenceStep:
             "Stable",
             "至少兩組（只有一組時為該組）的檢出率達到門檻即保留。",
             kind="switch",
-            default=True,
         ),
         StepParameter(
-            "stable_min",
-            "Stable 門檻",
-            "0 至 1；組檢出率大於或等於此值算通過。",
-            default=0.33,
+            "stable_min", "Stable 門檻", "0 至 1；組檢出率大於或等於此值算通過。"
         ),
         StepParameter(
             "mnar",
             "MNAR",
             "至少兩組，且某組達到高門檻、另一組不超過低門檻即保留。",
             kind="switch",
-            default=True,
         ),
+        StepParameter("mnar_high", "MNAR 高門檻", "0 至 1；某組檢出率大於或等於此值。"),
         StepParameter(
-            "mnar_high",
-            "MNAR 高門檻",
-            "0 至 1；某組檢出率大於或等於此值。",
-            default=0.8,
-        ),
-        StepParameter(
-            "mnar_low",
-            "MNAR 低門檻",
-            "0 至 1；另一組檢出率小於或等於此值。",
-            default=0.2,
+            "mnar_low", "MNAR 低門檻", "0 至 1；另一組檢出率小於或等於此值。"
         ),
         StepParameter(
             "qc",
             "QC 刪除",
             "QC 檢出率為 0 或低於門檻時刪除，除非 MNAR 已保留；沒有 QC 時不套用。",
             kind="switch",
-            default=True,
         ),
-        StepParameter(
-            "qc_min", "QC 門檻", "0 至 1；QC 檢出率低於此值時刪除。", default=0.25
-        ),
+        StepParameter("qc_min", "QC 門檻", "0 至 1；QC 檢出率低於此值時刪除。"),
+    )
+    presets: tuple[StepPreset, ...] = tuple(
+        StepPreset(key, label, description, asdict(gates))
+        for key, label, description, gates in (
+            (
+                "loose",
+                "寬鬆",
+                "探索型分析，保留較多候選特徵",
+                PresenceGates(stable_min=0.2, mnar_high=0.3, mnar_low=0.1, qc_min=0.0),
+            ),
+            ("default", "預設", "主力用途，平衡保留與 QC 穩定性", PresenceGates()),
+            (
+                "strict",
+                "嚴謹",
+                "發表品質，強調高確信與 QC 穩定",
+                PresenceGates(stable_min=0.5, qc_min=0.5),
+            ),
+        )
     )
 
     needs_cell_evidence = False
@@ -236,9 +242,6 @@ class GroupPresenceStep:
             columns=(
                 *rate_columns,
                 "qc_presence_rate",
-                "stable_gate",
-                "mnar_gate",
-                "qc_gate",
                 "group_presence_decision",
                 "group_presence_reason",
             ),
@@ -249,9 +252,6 @@ class GroupPresenceStep:
                         for column, name in zip(rate_columns, sizes, strict=True)
                     },
                     "qc_presence_rate": _rate(decision.qc_rate),
-                    "stable_gate": decision.stable,
-                    "mnar_gate": decision.mnar,
-                    "qc_gate": decision.qc,
                     "group_presence_decision": "keep" if decision.keep else "drop",
                     "group_presence_reason": decision.reason,
                 }

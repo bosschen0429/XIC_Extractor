@@ -779,7 +779,7 @@ def test_matrix_curation_from_a_run_and_from_an_existing_folder(
     assert len(list(existing.glob("matrix_curation_*"))) == 1
 
 
-def test_group_presence_shows_its_groups_and_each_gate_can_be_switched_off(
+def test_group_presence_starts_from_a_preset_and_each_gate_can_be_adjusted(
     workbench, fake_runs, tmp_path
 ):
     page = workbench
@@ -788,8 +788,10 @@ def test_group_presence_shows_its_groups_and_each_gate_can_be_switched_off(
     expect(step).to_contain_text("組別（未排除研究樣本）：Tumor 2、Normal 1")
     preview = page.locator("#curation-preview")
     expect(preview).to_contain_text("保留 2 列")
-    mnar = page.locator("#curation-group_presence-mnar")
-    expect(mnar).to_be_checked()
-    mnar.uncheck()
+    page.locator("#curation-group_presence-preset").select_option("loose")
+    expect(page.locator("#curation-group_presence-stable_min")).to_have_value("0.2")
+    expect(page.locator("#curation-group_presence-mnar_high")).to_have_value("0.3")
+    expect(preview).to_contain_text("保留 3 列")
+    page.locator("#curation-group_presence-mnar").uncheck()
     expect(preview).to_contain_text("保留 1 列")
     expect(preview).to_contain_text("Stable 通過 1 列、MNAR 未套用、QC 刪除 0 列")

@@ -303,9 +303,6 @@ def test_cli_keeps_original_rows_and_records_each_decision(tmp_path):
         "presence_rate_Tumor",
         "presence_rate_Normal",
         "qc_presence_rate",
-        "stable_gate",
-        "mnar_gate",
-        "qc_gate",
         "group_presence_decision",
         "group_presence_reason",
         "decision",
@@ -329,33 +326,14 @@ def test_cli_keeps_original_rows_and_records_each_decision(tmp_path):
             row["presence_rate_Tumor"],
             row["presence_rate_Normal"],
             row["qc_presence_rate"],
-            row["stable_gate"],
-            row["mnar_gate"],
-            row["qc_gate"],
             row["group_presence_reason"],
         )
         for row in decisions
     ] == [
-        (
-            "0.5000",
-            "0.0000",
-            "1.0000",
-            "fail",
-            "fail",
-            "pass",
-            "no_positive_gate_passed",
-        ),
-        ("0.0000", "1.0000", "1.0000", "fail", "pass", "pass", "mnar"),
-        ("1.0000", "1.0000", "1.0000", "pass", "fail", "pass", "stable"),
-        (
-            "0.0000",
-            "0.0000",
-            "1.0000",
-            "fail",
-            "fail",
-            "pass",
-            "no_positive_gate_passed",
-        ),
+        ("0.5000", "0.0000", "1.0000", "no_positive_gate_passed"),
+        ("0.0000", "1.0000", "1.0000", "mnar"),
+        ("1.0000", "1.0000", "1.0000", "stable"),
+        ("0.0000", "0.0000", "1.0000", "no_positive_gate_passed"),
     ]
     assert [row["decision"] for row in decisions] == ["drop", "keep", "keep", "drop"]
     assert [row["decision_reason"] for row in decisions] == [
@@ -376,6 +354,7 @@ def test_cli_keeps_original_rows_and_records_each_decision(tmp_path):
     assert summary["steps"] == [
         {
             "key": "group_presence",
+            "preset": "default",
             "parameters": {
                 "stable": True,
                 "stable_min": 0.33,
@@ -403,13 +382,56 @@ def test_cli_keeps_original_rows_and_records_each_decision(tmp_path):
     assert summary["sample_count"] == len(SAMPLES)
 
 
-@pytest.mark.parametrize("threshold", ["nan", "-0.1", "1.1"])
-def test_cli_rejects_invalid_threshold(tmp_path, threshold):
+def test_cli_preset_sets_every_gate(tmp_path):
+    """Loose: Stable 0.2, MNAR 0.3/0.1, QC 0; row 1 (Tumor 0.5, Normal 0) is MNAR."""
     source, samples = _inputs(tmp_path)
     output = tmp_path / "curated"
-    result = _run(source, samples, output, "--stable-min", threshold)
-    assert result.returncode == 2
-    assert not output.exists()
+    result = _run(source, samples, output, "--group-presence", "loose", presence=False)
+    assert result.returncode == 0, result.stderr
+    _, decisions, _ = read_tsv_with_header_snapshot(output / "feature_decisions.tsv")
+    assert [row["group_presence_reason"] for row in decisions] == [
+        "mnar",
+        "mnar",
+        "stable",
+        "no_positive_gate_passed",
+    ]
+    (step,) = json.loads(
+        (output / "matrix_curation_summary.json").read_text(encoding="utf-8")
+    )["steps"]
+    assert (step["preset"], step["parameters"]) == (
+        "loose",
+        {
+            "stable": True,
+            "stable_min": 0.2,
+            "mnar": True,
+            "mnar_high": 0.3,
+            "mnar_low": 0.1,
+            "qc": True,
+            "qc_min": 0.0,
+        },
+    )
+    rejected = tmp_path / "rejected"
+    args = ("--group-presence", "lenient")
+    assert _run(source, samples, rejected, *args, presence=False).returncode == 2
+    assert not rejected.exists()
+
+
+@pytest.mark.parametrize("threshold", ["nan", -0.1, 1.1, None])
+def test_adjusted_threshold_must_be_between_zero_and_one(tmp_path, threshold):
+    from xic_extractor.matrix_curation.export import prepare_matrix_curation
+    from xic_extractor.matrix_curation.source import (
+        locate_curation_source,
+        read_sample_metadata_file,
+    )
+
+    folder, samples = _inputs(tmp_path)
+    with pytest.raises(ValueError, match="Stable 門檻必須介於 0 與 1"):
+        prepare_matrix_curation(
+            source=locate_curation_source(folder),
+            sample_metadata=read_sample_metadata_file(samples),
+            sample_source=str(samples),
+            steps={"group_presence": {"stable_min": threshold}},
+        )
 
 
 def test_cli_rejects_unbound_samples_and_no_eligible_samples(tmp_path):

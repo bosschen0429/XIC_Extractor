@@ -22,6 +22,7 @@ from xic_extractor.matrix_curation.steps import (
     CurationMatrix,
     FeatureIdentity,
     StepParameter,
+    StepPreset,
     StepResult,
     StepTable,
 )
@@ -1078,6 +1079,7 @@ class SameCompoundStep:
         "且質量差與強度比例符合預期。"
     )
     parameters: tuple[StepParameter, ...] = ()
+    presets: tuple[StepPreset, ...] = ()
     needs_cell_evidence = True
 
     def unavailable_reason(self, inputs: CurationInputs) -> str:

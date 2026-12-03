@@ -354,13 +354,17 @@ assert.deepEqual(fixture.started, []);
     )
 
 
-def test_switches_and_defaults_reach_the_preview_request():
+def test_preset_values_and_adjustments_reach_the_preview_request():
     _run_curation_case(
         """
 const gated = source => ({source_dir: source, steps: [{
   key: 'group_presence', label: '依組別檢出率篩選', parameters: [
-    {key: 'mnar', label: 'MNAR', kind: 'switch', default: true},
-    {key: 'mnar_high', label: 'MNAR 高門檻', kind: 'number', default: 0.8},
+    {key: 'mnar', label: 'MNAR', kind: 'switch'},
+    {key: 'mnar_high', label: 'MNAR 高門檻', kind: 'number'},
+  ],
+  presets: [
+    {key: 'loose', values: {mnar: true, mnar_high: 0.3}, default: false},
+    {key: 'default', values: {mnar: true, mnar_high: 0.8}, default: true},
   ],
 }]});
 const fixture = setup({
@@ -375,10 +379,10 @@ fixture.session.load('/run');
 await fixture.clock.run(2);
 const sent = () => fixture.requests.filter(r => r.path.endsWith('/preview')).at(-1)
   .values.steps.group_presence;
-assert.deepEqual(sent(), {mnar: true, mnar_high: 0.8});
-fixture.session.setStep('group_presence', {enabled: true,
-  parameters: {mnar: false, mnar_high: '0.8'}});
+assert.deepEqual(sent(), {preset: 'default', mnar: true, mnar_high: 0.8});
+fixture.session.setStep('group_presence', {enabled: true, preset: 'loose',
+  parameters: {mnar: false, mnar_high: '0.3'}});
 await fixture.clock.run(1);
-assert.deepEqual(sent(), {mnar: false, mnar_high: 0.8});
+assert.deepEqual(sent(), {preset: 'loose', mnar: false, mnar_high: 0.3});
 """
     )

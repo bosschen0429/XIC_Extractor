@@ -230,6 +230,6 @@ def test_a_group_spread_over_batches_is_rated_as_one_group(tmp_path):
     assert (
         decision["presence_rate_Tumor"],
         decision["presence_rate_Normal"],
-        decision["stable_gate"],
+        decision["group_presence_reason"],
         decision["decision"],
-    ) == ("0.5000", "0.5000", "pass", "keep")
+    ) == ("0.5000", "0.5000", "stable", "keep")

@@ -71,8 +71,10 @@ states.
 - **Three gates, each optional.** Stable keeps rows present across groups,
   MNAR keeps rows present in one group and absent in another, and the QC
   deletion removes rows the pooled QC does not show; there is no signal
-  threshold, ratio or intensity gate. A disabled gate is recorded as not
-  applied, not as a failure.
+  threshold, ratio or intensity gate. Three presets set every gate for
+  exploratory, routine and publication use; Workbench adjusts single gates on
+  top, while the CLI takes a preset only. The summary records the preset and
+  the values actually used.
 - **The step reads each sample's recorded group and infers none itself**; a
   study sample without a group makes the step unavailable rather than
   silently joining or leaving a group.
