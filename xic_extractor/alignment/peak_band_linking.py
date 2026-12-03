@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+from bisect import bisect_left, bisect_right
 from collections import Counter, defaultdict
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import cache
 from itertools import combinations
-from math import isclose
+from math import inf, isclose
 from statistics import median
 
 from xic_extractor.alignment.membership_risk import measured_members
@@ -28,6 +29,8 @@ MAX_BOOTSTRAP_RT_STEP_MIN = 0.6
 MAX_BAND_PRECURSOR_SPAN_PPM = 10.0
 MAX_SEGMENT_LEVEL_DIFFERENCE_MIN = 0.1
 MAX_REFERENCE_DIFFERENCE_MIN = 0.1
+SHARED_SHIFT_WINDOW_MIN = 1.5
+MAX_SHARED_SHIFT_DIFFERENCE_MIN = 0.08
 MIN_REFERENCE_INJECTIONS = 2
 
 
@@ -86,6 +89,15 @@ def _linked_components(
 
     With ``far_step_min``, peaks more than ``MAX_INJECTION_GAP`` injections
     apart also link when their RT agree within it.
+
+    Peaks of one mass around one RT keep their elution order and spacing from
+    one injection to the next, whatever moves them together. A link between
+    two injections implies a shift; when that shift also joins another pair of
+    their same-mass peaks, both pairs say the same thing about the two
+    injections. Such links are made before every other link, so a peak follows
+    its own line through a step that would otherwise bring it nearer to a
+    neighbouring line's earlier peak. Without a same-mass neighbour nothing
+    changes.
     """
     ordered = injections.ordered_rows(
         list(enumerate(points)),
@@ -95,7 +107,44 @@ def _linked_components(
     )
     stems = [point[0] for _, point in ordered]
     ranks = [injections.position(stem) for stem in stems]
-    edges: list[tuple[float, int, int, int]] = []
+    peaks_at: dict[int | None, list[tuple[float, float]]] = defaultdict(list)
+    for (_, (_, rt, mz, _)), rank in zip(ordered, ranks, strict=True):
+        if rank is not None:
+            peaks_at[rank].append((rt, mz))
+    for peaks in peaks_at.values():
+        peaks.sort()
+
+    def alone(i: int, j: int) -> bool:
+        """False when the shift from i to j also joins another same-mass pair.
+
+        A peak within the tolerance of either end is the same evidence, not
+        another pair.
+        """
+        _, left_rt, mz, _ = ordered[i][1]
+        right_rt = ordered[j][1][1]
+        lefts, rights = peaks_at[ranks[i]], peaks_at[ranks[j]]
+        if len(lefts) < 2 or len(rights) < 2:
+            return True
+        shift = right_rt - left_rt
+        tolerance = MAX_SHARED_SHIFT_DIFFERENCE_MIN
+        first = bisect_left(lefts, (left_rt - SHARED_SHIFT_WINDOW_MIN,))
+        last = bisect_right(lefts, (left_rt + SHARED_SHIFT_WINDOW_MIN, inf))
+        for rt, other_mz in lefts[first:last]:
+            if abs(rt - left_rt) <= tolerance or not within_ppm(
+                max(mz, other_mz), min(mz, other_mz), precursor_ppm
+            ):
+                continue
+            low = bisect_left(rights, (rt + shift - tolerance,))
+            high = bisect_right(rights, (rt + shift + tolerance, inf))
+            if any(
+                abs(partner_rt - right_rt) > tolerance
+                and within_ppm(max(mz, partner_mz), min(mz, partner_mz), precursor_ppm)
+                for partner_rt, partner_mz in rights[low:high]
+            ):
+                return False
+        return True
+
+    edges: list[tuple[bool, float, int, int, int]] = []
     for i, (_, (_, left_rt, _, _)) in enumerate(ordered):
         if ranks[i] is None:
             break
@@ -107,7 +156,9 @@ def _linked_components(
                 continue
             step = abs(left_rt - ordered[j][1][1])
             if _within_link_step(step, max_rt_step_min):
-                edges.append((step + INJECTION_GAP_WEIGHT_MIN * gap, gap, i, j))
+                edges.append(
+                    (alone(i, j), step + INJECTION_GAP_WEIGHT_MIN * gap, gap, i, j)
+                )
     if far_step_min is not None:
         by_rt = sorted(
             (point[1], i, rank)
@@ -123,6 +174,7 @@ def _linked_components(
                 if gap > MAX_INJECTION_GAP:
                     edges.append(
                         (
+                            True,
                             step + INJECTION_GAP_WEIGHT_MIN * gap,
                             gap,
                             min(i, j),
@@ -142,7 +194,7 @@ def _linked_components(
             index = parent[index]
         return index
 
-    for _, _, i, j in edges:
+    for _, _, _, i, j in edges:
         left, right = root(i), root(j)
         if left == right or occupied[left] & occupied[right]:
             continue
