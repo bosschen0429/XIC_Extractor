@@ -223,6 +223,7 @@ def test_pair_finished_batches_from_independent_four_sample_files(tmp_path):
 
     from scripts.run_alignment import main
     from xic_extractor.alignment.batch_correspondence import GroupedBatch
+    from xic_extractor.alignment.cross_sample.peak_groups import group_key_digest
     from xic_extractor.diagnostics.batch_pairing import save_pairing_input
 
     features = [replace(item, sample_count=4) for item in _anchor_features()] + [
@@ -252,10 +253,15 @@ def test_pair_finished_batches_from_independent_four_sample_files(tmp_path):
         encoding="utf-8", newline=""
     ) as stream:
         rows = {r["group_id"]: r for r in csv.DictReader(stream, delimiter="\t")}
-    assert rows["o0"]["state"] == "paired" and rows["o0"]["partner_group_id"] == "n0"
-    assert rows["solo"]["state"] == "unpaired_no_candidate"
-    assert rows["amb"]["state"] == "unpaired_ambiguous"
-    assert set(rows["amb"]["competitor_group_ids"].split(";")) == {"c1", "c2"}
+    label = group_key_digest
+    assert rows[label("o0")]["state"] == "paired"
+    assert rows[label("o0")]["partner_group_id"] == label("n0")
+    assert rows[label("solo")]["state"] == "unpaired_no_candidate"
+    assert rows[label("amb")]["state"] == "unpaired_ambiguous"
+    assert set(rows[label("amb")]["competitor_group_ids"].split(";")) == {
+        label("c1"),
+        label("c2"),
+    }
     summary = json.loads((output / "summary.json").read_text())
     assert summary["batch_correspondence"]["reference_batch"] == "new"
 

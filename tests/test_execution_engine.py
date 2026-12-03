@@ -303,6 +303,25 @@ def test_scheduler_execute_acquisition_failure_cleans_up(tmp_path: Path) -> None
     assert cleanup_calls == 1
 
 
+def test_scheduler_interrupt_removes_spool(tmp_path: Path) -> None:
+    """Ctrl+C, or a script exiting at a stage barrier, leaves no spool behind."""
+    fixture = build_processing_identity_no_raw_fixture(
+        tmp_path, sample_stems=("sample-1",)
+    )
+    adapter = MockAdapter(fixture.samples, num_partitions=2)
+
+    def interrupt(store, composition_outputs):
+        raise KeyboardInterrupt
+
+    adapter.finalize_application = interrupt
+    output_dir = tmp_path / "output"
+
+    with pytest.raises(KeyboardInterrupt):
+        PartitionPipelineScheduler.execute(adapter, output_dir=output_dir)
+
+    assert not list(output_dir.glob(".partition_spool-*"))
+
+
 def test_pipeline_overlap_temporal_intersection(tmp_path: Path) -> None:
     """Prove acquire(P1) and compose(P0) overlap temporally (> 0)."""
     acquire1_started = threading.Event()

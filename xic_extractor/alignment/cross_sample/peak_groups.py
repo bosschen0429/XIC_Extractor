@@ -7,6 +7,7 @@ the one representation of a group from grouping to the written outputs.
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Literal, TypeAlias
@@ -28,6 +29,14 @@ from xic_extractor.alignment.rt_drift import DriftCoefficients
 from xic_extractor.peak_detection.observations import PeakObservation
 
 GroupDestination: TypeAlias = Literal["matrix", "archive"]
+
+
+def group_key_digest(group_hypothesis_id: str) -> str:
+    """File label for a group key: the key joins every member key, so writing
+    it on each row it labels grows with the group size."""
+
+    key = group_hypothesis_id.encode("utf-8")
+    return hashlib.blake2b(key, digest_size=6).hexdigest()
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,6 +85,10 @@ class CrossSamplePeakGroupHypothesis:
         """In-process key: the sample-ordered member hypothesis keys."""
 
         return " + ".join(member.subject_id for member in self.member_subjects)
+
+    @property
+    def group_digest(self) -> str:
+        return group_key_digest(self.group_hypothesis_id)
 
     @property
     def owner_ids(self) -> tuple[str, ...]:

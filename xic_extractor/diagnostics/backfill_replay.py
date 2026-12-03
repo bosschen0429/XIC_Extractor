@@ -75,7 +75,7 @@ def _replay_partition(
     )
     rows = tuple(
         (
-            group.group_hypothesis_id,
+            group.group_digest,
             group.group_center_rt,
             cell.subject.canonical_sample.raw_stem,
             cell.value,
