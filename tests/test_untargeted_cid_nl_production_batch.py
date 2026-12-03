@@ -1162,7 +1162,7 @@ def test_grouping_only_matches_formal_initial_batch_results(
                     == mass_results[job.sample.raw_stem]
                 )
             groups.update(
-                (group.group_hypothesis_id, owner.owner_id, owner.sample_stem)
+                (group.group_digest, owner.owner_id, owner.sample_stem)
                 for workset in capture.grouping.worksets
                 for group in workset.grouping_scope.groups
                 for owner in group.owners
