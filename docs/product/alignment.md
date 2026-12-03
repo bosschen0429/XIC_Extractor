@@ -97,25 +97,30 @@ method support, and a found peak no writable value
   pair of their same-mass peaks within 0.8 min, the link is made before every
   link without such a pair. A peak within 0.08 min of either end is the same
   evidence, not a second pair, and counting pairs instead of asking for one
-  made crowded channels worse. Where an injection holds one peak of the mass,
-  nothing changes: 15% of the peaks of 85RAW and of oil have a same-mass
-  neighbour within 0.8 min. On 85RAW's simulated isomers, with the scored
+  made crowded channels worse. A mass with one peak in every injection links
+  as before; 15% of the peaks of 85RAW and of oil have a same-mass neighbour
+  within 0.8 min. The evidence is simulated isomers on 85RAW: every
+  mass-unique compound copied 0.2 or 0.4 min later. With the scored
   compound's elution family withheld from every model, missed members fell
   from 11.6% to 4.4% and wrong members from 2.4% to 0.4% at 0.4 min, and from
   18.2% to 5.0% and 11.5% to 0.4% at 0.2 min; lines recovered whole rose from
-  48% to 59% and from 20% to 54%. Without a simulated isomer the first link
-  splits 6.9% of the same lines' members either way, so what remains is not
-  caused by the neighbour. The simulated isomer is a copy that moves exactly
-  as its original; with 2 s of independent noise the result held, with the
-  copy drifting 30% more or less than the original the first link alone
-  missed 8-9% at 0.4 min (nearest-first 12-18%), and with the copy present in
-  half the injections 9% (17%). Both bounds were chosen on this batch: 0.08
-  min on the simulated isomers, and 0.8 min because a 1.5 min window let
-  evenly spaced same-mass lines support a shift by one line, which raised the
-  injections where two same-mass rows swap elution order from 20 to 51 of
-  25,730 on 85RAW and from 7 to 19 on oil; at 0.8 min they are 17 and 8. On
-  real peaks the rule moved 10.2% of 85RAW's and 0.6% of oil's into a
-  different group.
+  48% to 59% and from 20% to 54%. A copy moves exactly as its original, which
+  is what the rule uses. Through the whole grouping, without withholding, a
+  copy at 0.4 min with 2 s of independent noise that drifts 30% less or more
+  than its original still went from 10.3% missed and 3.6% wrong to 5.7% and
+  1.6%, and from 13.2% and 3.3% to 6.3% and 1.3%; at 0.2 min from 18.9% and
+  5.3% to 7.7% and 2.6%, and from 27.6% and 9.4% to 11.6% and 4.6%. Real
+  peaks show no gain: with the rule off and on in the same code, the
+  injections where two same-mass rows swap elution order are 20 and 17 of
+  about 25,700 on 85RAW and 7 and 8 on oil, the members more than 6 s off
+  their row's own order trend are 11.1% and 11.4% on 85RAW (35.8% and 37.7%
+  in the rows that differ) and 9.0% and 9.0% on oil, and Matrix size and
+  pooled-QC area CV are unchanged, although 10.2% of 85RAW's peaks and 0.6%
+  of oil's changed group. Mass-unique compounds have no same-mass neighbour,
+  so the truth set cannot see the rule on real peaks. Both bounds were chosen
+  on this batch: 0.08 min on the simulated isomers, and 0.8 min because a
+  1.5 min window let evenly spaced same-mass lines support a shift by one
+  line (order swaps 51 on 85RAW and 19 on oil).
 - **Drift seeds merge first** when one joint fit explains them; relinking
   uses the seed's frozen drift, never a fit refitted to the peaks it would
   add.
