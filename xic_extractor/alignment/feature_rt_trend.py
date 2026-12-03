@@ -47,7 +47,7 @@ class FeatureRtTrend:
     """Forecast a feature's RT in injections where its group has no member.
 
     This answers where Backfill looks, not which peaks form the group: grouping
-    links peaks in ``linking_rt`` coordinates. ``raw_trajectory`` fits the
+    links peaks in the frame's linking coordinates. ``raw_trajectory`` fits the
     member apices in raw RT, bypassing the batch calibration and the group's
     drift fit. A group-center fallback is not a fitted forecast.
     """

@@ -59,9 +59,11 @@ class RtFrame(Protocol):
         self, sample_stem: str, observed_rt: float
     ) -> float | None: ...
 
-    def early_segment_rt_min(
-        self, sample_stem: str, observed_rt: float
-    ) -> float | None: ...
+    def linking_rt_min(self, owner: SampleLocalMS1Owner) -> float: ...
+
+    def apex_linking_rt_min(self, sample_stem: str, observed_rt: float) -> float: ...
+
+    def links_at_measured_rt(self, sample_stem: str, observed_rt: float) -> bool: ...
 
     def observed_rt_min(self, sample_stem: str, common_rt: float) -> float | None: ...
 
@@ -254,18 +256,43 @@ class SampleRtFrame:
             return sample.calibrated_rt(observed_rt) if sample is not None else None
         return None
 
-    def early_segment_rt_min(
-        self, sample_stem: str, observed_rt: float
-    ) -> float | None:
-        """An under-equilibrated injection's early peak, in its neighbours' maps.
+    def linking_rt_min(self, owner: SampleLocalMS1Owner) -> float:
+        """The RT in which grouping links an owner to peaks of other injections.
 
-        The peak is first moved to where it would elute without the shift, then
-        read through the maps of the unaffected injections around it; without
-        their answer it keeps that unshifted RT. None where no shift applies.
+        An under-equilibrated injection's early peak is first placed where it
+        would elute without that injection's early-segment shift; otherwise the
+        calibrated coordinate when supported, otherwise the measured RT.
+        """
+        raw = owner.peak.rt_apex_min
+        placed = self._placed_rt_min(owner.sample_stem, raw)
+        if placed is not None:
+            return placed
+        if self._drift_model is None and self._coordinate_override is not None:
+            return self._coordinate_override(owner)
+        return raw
+
+    def apex_linking_rt_min(self, sample_stem: str, observed_rt: float) -> float:
+        """``linking_rt_min`` for a measured apex that is not an owner."""
+        placed = self._placed_rt_min(sample_stem, observed_rt)
+        return observed_rt if placed is None else placed
+
+    def links_at_measured_rt(self, sample_stem: str, observed_rt: float) -> bool:
+        """False where the linking coordinate is a prediction of the peak's place.
+
+        A peak placed by the early-segment shift is not a measured coordinate.
+        """
+        return self._early_segment.elution_rt_min(sample_stem, observed_rt) is None
+
+    def _placed_rt_min(self, sample_stem: str, observed_rt: float) -> float | None:
+        """The frame's own coordinate for a peak; None where it has none.
+
+        An under-equilibrated injection's early peak is moved to where it would
+        elute without the shift, then read through the maps of the unaffected
+        injections around it; without their answer it keeps that unshifted RT.
         """
         elution = self._early_segment.elution_rt_min(sample_stem, observed_rt)
         if elution is None:
-            return None
+            return self.calibrated_rt_min(sample_stem, observed_rt)
         mapped = [
             rt
             for other in self._early_segment.neighbours[sample_stem]

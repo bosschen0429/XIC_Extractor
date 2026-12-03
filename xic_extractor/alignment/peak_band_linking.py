@@ -348,7 +348,7 @@ def join_bands_across_gaps(
 ) -> tuple[LinkedPeakBand, ...]:
     """Join established segments by level, distance to a reference, or a weak line.
 
-    ``coordinates`` are ``linking_rt`` values with no band's drift removed: a
+    ``coordinates`` are the frame's linking RT with no band's drift removed: a
     band's own drift is evidence only where its peaks are, and extrapolating it
     over a gap made distinct compounds coincide (see "Injection adjacency only
     chains" in docs/product/alignment.md).

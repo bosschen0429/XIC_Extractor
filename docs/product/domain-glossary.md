@@ -67,7 +67,7 @@ tests.
   holds at most one member per sample.
 - `band`: measured peaks within one precursor m/z span, linked across
   injections in injection order before final grouping decides which bands form
-  one group. Linking uses `linking_rt` coordinates; a band is not yet a group.
+  one group. Linking uses the RT frame's linking coordinate; a band is not yet a group.
 - `group disposition`: exactly one of `established`, `provisional`,
   `unresolved` or `rejected`. Disposition does not decide output inclusion.
 - `CID-NL method subject`: the exact acquisition/assessment question retained
@@ -164,7 +164,7 @@ Keep these facts on separate axes:
 - `Feature RT trend` (`FeatureRtTrend`): where a settled group's feature is
   expected in an injection without a member, and how far from it a peak may
   be, estimated from the members in nearby injections. It is distinct from the
-  shared sample warp and from `linking_rt`, which decides membership; Backfill
+  shared sample warp and from the frame's linking coordinate, which decides membership; Backfill
   queries there.
 - `Backfill query RT`: the target sample's request center. It controls
   extraction bounds and preferred peak location; it does not replace the

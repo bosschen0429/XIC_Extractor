@@ -11,7 +11,7 @@ from xic_extractor.alignment.backfill.cid_nl_evidence import (
     AdjudicatedBackfill,
     BackfillPeakAssignment,
 )
-from xic_extractor.alignment.band_grouping import group_peak_bands, linking_rt
+from xic_extractor.alignment.band_grouping import group_peak_bands
 from xic_extractor.alignment.band_identity import merge_one_band_groups
 from xic_extractor.alignment.cid_nl_grouping import cid_nl_pair_failures
 from xic_extractor.alignment.config import AlignmentConfig
@@ -450,9 +450,9 @@ def admit_cid_nl_group_backfills(
         if evaluation is None:
             if group_id not in centers:
                 centers[group_id] = median(
-                    linking_rt(peer, result.rt_frame) for peer in group.owners
+                    result.rt_frame.linking_rt_min(peer) for peer in group.owners
                 )
-            distance = abs(linking_rt(owner, result.rt_frame) - centers[group_id])
+            distance = abs(result.rt_frame.linking_rt_min(owner) - centers[group_id])
             if distance * 60.0 > alignment_config.preferred_rt_sec:
                 continue
             unlocated = True
