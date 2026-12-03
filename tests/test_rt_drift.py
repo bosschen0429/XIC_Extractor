@@ -262,3 +262,24 @@ def test_a_channel_measured_in_few_injections_is_not_a_drift_anchor():
     dense, mixed = model(False), model(True)
     assert {anchor.channel for anchor in mixed.anchors} == {"c0", "c1"}
     assert mixed.sample_shift_min == dense.sample_shift_min
+
+
+def test_rows_drifting_along_injection_order_add_no_order_trend_to_the_shift():
+    """Each row rises by its own amount across the batch; that is its B, not M."""
+    rows = [
+        {
+            sample: row[sample] + amplitude / (1 + math.exp(-(_ROW_ORDER[sample] - 12)))
+            for sample in _ROW_SAMPLES
+        }
+        for row, amplitude in zip(
+            _shift_rows((0.5, 0.8, 1.0, 1.2, 1.5)),
+            (3.0, 6.0, 9.0, 12.0, 15.0),
+            strict=True,
+        )
+    ]
+
+    voted = _row_voted_shift(_TRUE_SHIFT, rows, InjectionSequence(_ROW_ORDER))
+
+    early = median(voted[s] - _TRUE_SHIFT[s] for s in _ROW_SAMPLES[:10])
+    late = median(voted[s] - _TRUE_SHIFT[s] for s in _ROW_SAMPLES[-10:])
+    assert late - early == pytest.approx(0.0, abs=0.3)

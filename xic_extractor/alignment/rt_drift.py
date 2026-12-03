@@ -521,7 +521,6 @@ def _drift_model(
     )
 
 
-_ROW_NEIGHBORS = 8
 _MIN_ROW_RESPONSE = 0.3
 _MIN_ROW_VOTES = 3
 
@@ -536,62 +535,45 @@ def _row_voted_shift(
     The anchors' M (``base``) rests on the few channels that hold one peak per
     sample, so some samples are voted by one or two of them. A row is one
     compound's general-map RT per sample, already separated from same-mass
-    neighbours, which gives every sample many more voters. Each row is compared
-    with its injection-order neighbours, so a slow trend cancels; a row votes
-    when that local offset follows the anchors' M, and its vote is the offset
-    divided by its own response. A sample with too few votes keeps the anchors'
-    M; without a voting row, ``base`` itself is returned.
+    neighbours, which gives every sample many more voters. Rows vote only what
+    one injection adds: each row and the anchors' M are read off their own
+    trend along injection order, a row votes when what leaves its trend
+    follows what leaves M's, and its vote is that offset divided by its own
+    response. M's slow part stays the anchors'; a row's own trend is its B. A
+    sample with too few votes keeps the anchors' M; without a voting row,
+    ``base`` itself is returned.
     """
+    slow = order_trend(base, injections)
+    fast = {sample: value - slow[sample] for sample, value in base.items()}
     voters = []
     for row in rows:
-        members = tuple(stem for stem in injections.stems if stem in row)
-        if len(members) < ROW_MIN_SAMPLES:
+        if sum(stem in injections for stem in row) < ROW_MIN_SAMPLES:
             continue
-        neighbors = {
-            sample: injections.nearest_by_order(sample, members, _ROW_NEIGHBORS)
-            for sample in members
-        }
-        local = {
-            sample: row[sample] - float(median(row[n] for n in neighbors[sample]))
-            for sample in members
-        }
-        known = [
-            sample
-            for sample in members
-            if sample in base and all(n in base for n in neighbors[sample])
-        ]
+        trend = order_trend(row, injections)
+        local = {sample: rt - trend[sample] for sample, rt in row.items()}
+        known = [sample for sample in local if sample in fast]
         if len(known) < _MIN_COMMON_SAMPLES:
             continue
-        shift = [
-            base[sample] - float(median(base[n] for n in neighbors[sample]))
-            for sample in known
-        ]
+        shift = [fast[sample] for sample in known]
         offsets = [local[sample] for sample in known]
         response = _slope(shift, offsets)
         if (
             response >= _MIN_ROW_RESPONSE
             and _spearman(shift, offsets) >= _SYNC_CORRELATION
         ):
-            voters.append((local, neighbors, response))
+            voters.append((local, response))
     if not voters:
         return base
-    refined = dict(base)
-    for _ in range(_BACKFIT_ITERATIONS):
-        updated = {}
-        for sample, current in refined.items():
-            votes = [
-                local[sample] / response
-                + float(median(refined[n] for n in neighbors[sample]))
-                for local, neighbors, response in voters
-                if sample in local and all(n in refined for n in neighbors[sample])
-            ]
-            updated[sample] = (
-                float(median(votes)) if len(votes) >= _MIN_ROW_VOTES else current
-            )
-        converged = all(abs(updated[s] - refined[s]) < 1e-9 for s in refined)
-        refined = updated
-        if converged:
-            break
+    refined = {}
+    for sample, current in base.items():
+        votes = [
+            local[sample] / response for local, response in voters if sample in local
+        ]
+        refined[sample] = (
+            slow[sample] + float(median(votes))
+            if len(votes) >= _MIN_ROW_VOTES
+            else current
+        )
     return refined
 
 
