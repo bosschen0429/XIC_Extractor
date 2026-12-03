@@ -596,6 +596,6 @@ class PartitionPipelineScheduler:
                 ) from failure
             progress("batch_completed", len(partitions))
             return adapter.build_workflow_result(application_result, store)
-        except Exception:
+        except BaseException:
             store.cleanup()
             raise
