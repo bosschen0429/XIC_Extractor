@@ -94,24 +94,28 @@ method support, and a found peak no writable value
   within the eight injections a link may span, its peak is as near to the
   neighbour's earlier peak as to its own. A link implies a shift between its
   two injections; when the same shift (within 0.08 min) also joins another
-  pair of their same-mass peaks within 1.5 min, the link is made before every
+  pair of their same-mass peaks within 0.8 min, the link is made before every
   link without such a pair. A peak within 0.08 min of either end is the same
   evidence, not a second pair, and counting pairs instead of asking for one
   made crowded channels worse. Where an injection holds one peak of the mass,
-  nothing changes: 29% of 85RAW's peaks and 41% of oil's have a same-mass
-  neighbour within 1.5 min. On 85RAW's simulated isomers, with the scored
+  nothing changes: 15% of the peaks of 85RAW and of oil have a same-mass
+  neighbour within 0.8 min. On 85RAW's simulated isomers, with the scored
   compound's elution family withheld from every model, missed members fell
-  from 11.6% to 4.5% and wrong members from 2.4% to 0.3% at 0.4 min, and from
-  18.2% to 5.0% and 11.5% to 0.5% at 0.2 min; lines recovered whole rose from
-  48% to 59% and from 20% to 55%. Without a simulated isomer the same lines
-  split 6.9% of their members either way, so what remained is not caused by
-  the neighbour. The simulated isomer is a copy that moves exactly as its
-  original; with 2 s of independent noise the result held, with the copy
-  drifting 30% more or less than the original the first link alone missed
-  8-9% at 0.4 min (nearest-first 12-18%), and with the copy present in half
-  the injections 9% (17%). The 0.08 min was chosen on this batch. On real
-  peaks the rule moved 11.3% of 85RAW's and 0.9% of oil's into a different
-  group.
+  from 11.6% to 4.4% and wrong members from 2.4% to 0.4% at 0.4 min, and from
+  18.2% to 5.0% and 11.5% to 0.4% at 0.2 min; lines recovered whole rose from
+  48% to 59% and from 20% to 54%. Without a simulated isomer the first link
+  splits 6.9% of the same lines' members either way, so what remains is not
+  caused by the neighbour. The simulated isomer is a copy that moves exactly
+  as its original; with 2 s of independent noise the result held, with the
+  copy drifting 30% more or less than the original the first link alone
+  missed 8-9% at 0.4 min (nearest-first 12-18%), and with the copy present in
+  half the injections 9% (17%). Both bounds were chosen on this batch: 0.08
+  min on the simulated isomers, and 0.8 min because a 1.5 min window let
+  evenly spaced same-mass lines support a shift by one line, which raised the
+  injections where two same-mass rows swap elution order from 20 to 51 of
+  25,730 on 85RAW and from 7 to 19 on oil; at 0.8 min they are 17 and 8. On
+  real peaks the rule moved 10.2% of 85RAW's and 0.6% of oil's into a
+  different group.
 - **Drift seeds merge first** when one joint fit explains them; relinking
   uses the seed's frozen drift, never a fit refitted to the peaks it would
   add.
