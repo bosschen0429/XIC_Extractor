@@ -621,3 +621,35 @@ def test_a_segment_level_with_one_it_shares_injections_with_joins_nothing():
         _members(second),
         _members(late),
     }
+
+
+def test_a_segment_joined_beyond_a_band_drift_fit_keeps_the_row():
+    """The drift fit covers only the first twenty injections. A later segment
+    at the same level joins that band although the fit has no offset for its
+    injections; a second peak in a fitted injection still asks for a ranking."""
+    fitted = {f"s{i:02}": i for i in range(1, 21)}
+    order = fitted | {f"s{i:02}": i for i in range(21, 46)}
+    state = {stem: 0.0 if position <= 10 else 1.0 for stem, position in fitted.items()}
+    early = tuple(
+        cid_nl_owner(stem, "x", apex_rt=10.0 + 0.6 * state[stem]) for stem in fitted
+    )
+    late = tuple(cid_nl_owner(f"s{i}", "x", apex_rt=10.3) for i in (40, 41, 42))
+    rival = cid_nl_owner("s05", "rival", apex_rt=10.05)
+    frame = SampleRtFrame(injections=InjectionSequence(order)).with_sample_calibration(
+        BatchRtCalibration(
+            policy=RtCalibrationPolicy(),
+            knots=(),
+            samples={
+                stem: SampleRtCalibration(
+                    stem, "calibrated", ((2.0, 2.0), (40.0, 40.0))
+                )
+                for stem in order
+            },
+        ),
+        RtDriftModel(anchors=(DriftAnchor("anchor", 10.3, 0, state),)),
+    )
+    joined, alone = group_peak_bands(
+        (*early, *late, rival), config=AlignmentConfig(), rt_frame=frame
+    )
+    assert set(joined.owners) == {*early, *late}
+    assert alone.owners == (rival,)
