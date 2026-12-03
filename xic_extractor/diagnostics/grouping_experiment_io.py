@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import statistics
 from collections import Counter, defaultdict
@@ -242,11 +241,6 @@ def _membership_changes(
     return rows
 
 
-def _group_label(group: CrossSamplePeakGroupHypothesis) -> str:
-    key = group.group_hypothesis_id.encode("utf-8")
-    return hashlib.blake2b(key, digest_size=6).hexdigest()
-
-
 def write_grouping_result(
     output: Path,
     inputs: GroupingInputs,
@@ -259,15 +253,14 @@ def write_grouping_result(
     """Write the replay tables; ``changes.tsv`` compares with ``baseline``, the
     grouping or a directory holding its ``groups.tsv`` and ``members.tsv``.
 
-    ``group_id`` is a digest of the in-process group key, so equal labels
-    mean equal membership across outputs. The key itself joins every member
-    key; writing it on each member row grows with the square of group size.
+    ``group_id`` is the group's digest, so equal labels mean equal membership
+    across outputs.
     """
     before = (
         _baseline_from_tables(baseline)
         if isinstance(baseline, Path)
         else {
-            owner.owner_id: (_group_label(group), _group_decision(group))
+            owner.owner_id: (group.group_digest, _group_decision(group))
             for group in baseline
             for owner in group.owners
         }
@@ -281,7 +274,7 @@ def write_grouping_result(
         for owner in workset.owners
     }
     for group in groups:
-        group_id = _group_label(group)
+        group_id = group.group_digest
         basis = group.inference_basis
         signature = _group_decision(group)
         risks = dict(group.member_risks)

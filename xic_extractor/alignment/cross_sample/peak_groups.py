@@ -7,6 +7,7 @@ the one representation of a group from grouping to the written outputs.
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Literal, TypeAlias
@@ -76,6 +77,14 @@ class CrossSamplePeakGroupHypothesis:
         """In-process key: the sample-ordered member hypothesis keys."""
 
         return " + ".join(member.subject_id for member in self.member_subjects)
+
+    @property
+    def group_digest(self) -> str:
+        """File label: a digest of ``group_hypothesis_id``, which joins every
+        member key and so grows with group size on each row it labels."""
+
+        key = self.group_hypothesis_id.encode("utf-8")
+        return hashlib.blake2b(key, digest_size=6).hexdigest()
 
     @property
     def owner_ids(self) -> tuple[str, ...]:
