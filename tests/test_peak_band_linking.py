@@ -653,3 +653,44 @@ def test_a_segment_joined_beyond_a_band_drift_fit_keeps_the_row():
     )
     assert set(joined.owners) == {*early, *late}
     assert alone.owners == (rival,)
+
+
+def test_a_flattened_band_takes_its_peaks_across_any_injection_gap():
+    """A compound drifts two minutes with the batch state. It is measured in the
+    first ten injections and again in five, twelve injections later, beside an
+    isomer that elutes a quarter of a minute after it."""
+    order = {f"S{i:02}": i for i in range(1, 31)}
+    state = {sample: (i - 1) / 29 for sample, i in order.items()}
+    early = tuple(
+        cid_nl_owner(sample, "band", apex_rt=10.0 + 2.0 * state[sample])
+        for sample in list(order)[:10]
+    )
+    late = tuple(
+        cid_nl_owner(sample, "band", apex_rt=10.0 + 2.0 * state[sample])
+        for sample in list(order)[21:26]
+    )
+    isomer = tuple(
+        cid_nl_owner(sample, "isomer", apex_rt=10.25 + 2.0 * state[sample])
+        for sample in list(order)[21:26]
+    )
+    drift = RtDriftModel(
+        anchors=(
+            DriftAnchor(
+                "measured",
+                10.3,
+                0,
+                state,
+                owner_ids=frozenset(owner.owner_id for owner in early),
+            ),
+        )
+    )
+    linked = link_with_band_drift(
+        [(owner, owner.peak.rt_apex_min) for owner in (*early, *late, *isomer)],
+        injections=InjectionSequence(order),
+        drift=drift,
+        has_direct_support=lambda owner: owner.primary_identity_event is not None,
+    )
+    assert {frozenset(band.members) for band in linked} == {
+        frozenset((*early, *late)),
+        frozenset(isomer),
+    }

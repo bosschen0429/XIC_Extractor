@@ -90,6 +90,21 @@ method support, and a found peak no writable value
 - **Drift seeds merge first** when one joint fit explains them; relinking
   uses the seed's frozen drift, never a fit refitted to the peaks it would
   add.
+- **A flattened band is one level across the batch.** Links reach eight
+  injections because a coordinate that still drifts is comparable only
+  between neighbours. With a seed's drift removed that reason is gone: the
+  batch state and sample shift are measured in every injection, so the fit is
+  applied across a gap, not extrapolated. Flattened relinks therefore also
+  join peaks any number of injections apart that agree within 0.1 min, the
+  bound segments already join by. On 85RAW's simulated isomers 0.4 min apart
+  this moved missed members from 13.1% to 11.9% and lines recovered whole from
+  36% to 47%, with wrong members 2.2% to 2.5%. Bands that never reached six
+  members have no fit and still chain only between neighbours.
+- **The linking coordinate continues past an injection's map.** A map spans
+  only the RT where the injection has anchors (to about 44 min of 60 on
+  85RAW, where 16% of weaker peaks and 10% of measured peaks lay outside it).
+  Beyond it the coordinate keeps the nearest end's offset, as Backfill does,
+  instead of stepping back to the measured RT at the edge.
 - **Injection adjacency only chains; identity across gaps is the level.**
   Linking neighbours within a few injections builds segments, but a compound
   need not appear in every injection: samples are often injected in tissue

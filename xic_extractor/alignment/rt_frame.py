@@ -261,7 +261,8 @@ class SampleRtFrame:
 
         An under-equilibrated injection's early peak is first placed where it
         would elute without that injection's early-segment shift; otherwise the
-        calibrated coordinate when supported, otherwise the measured RT.
+        calibrated coordinate, continued beyond the map's span by its nearest
+        end's offset, or the measured RT where the injection has no map.
         """
         raw = owner.peak.rt_apex_min
         placed = self._placed_rt_min(owner.sample_stem, raw)
@@ -269,12 +270,26 @@ class SampleRtFrame:
             return placed
         if self._drift_model is None and self._coordinate_override is not None:
             return self._coordinate_override(owner)
-        return raw
+        return self._beyond_map_rt_min(owner.sample_stem, raw)
 
     def apex_linking_rt_min(self, sample_stem: str, observed_rt: float) -> float:
         """``linking_rt_min`` for a measured apex that is not an owner."""
         placed = self._placed_rt_min(sample_stem, observed_rt)
-        return observed_rt if placed is None else placed
+        if placed is not None:
+            return placed
+        return self._beyond_map_rt_min(sample_stem, observed_rt)
+
+    def _beyond_map_rt_min(self, sample_stem: str, observed_rt: float) -> float:
+        """Outside the injection's map span, keep the nearest end's offset.
+
+        Reading the measured RT there would step by that offset at the edge of
+        the span and separate one compound's peaks on either side of it.
+        """
+        if self._sample_calibration is None:
+            return observed_rt
+        sample = self._sample_calibration.samples.get(sample_stem)
+        estimate = sample.estimate_rt(observed_rt) if sample is not None else None
+        return observed_rt if estimate is None else estimate.rt_min
 
     def links_at_measured_rt(self, sample_stem: str, observed_rt: float) -> bool:
         """False where the linking coordinate is a prediction of the peak's place.

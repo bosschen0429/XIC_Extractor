@@ -41,6 +41,7 @@ def link_peak_bands(
     injections: InjectionSequence,
     max_rt_step_min: float = MAX_CALIBRATED_RT_STEP_MIN,
     precursor_ppm: float = MAX_BAND_PRECURSOR_SPAN_PPM,
+    on_one_level: bool = False,
 ) -> tuple[tuple[SampleLocalMS1Owner, ...], ...]:
     """Partition one workset, joining the closest admissible links first.
 
@@ -50,6 +51,12 @@ def link_peak_bands(
     Components carry their occupied injections and their *whole* mass span;
     transitive pairwise bounds alone would allow an out-of-tolerance band.
     Peaks with no known injection position have no links.
+
+    Links reach ``MAX_INJECTION_GAP`` injections because a coordinate that
+    still drifts is comparable only between neighbours. ``on_one_level`` says
+    the coordinates have a band's drift removed, so its peaks sit on one level
+    however far apart they were injected: peaks farther apart then also link
+    when they agree within ``MAX_SEGMENT_LEVEL_DIFFERENCE_MIN``.
     """
     points = [
         (owner.sample_stem, rt, owner.peak.mz, (0, owner.peak.measured_order_key))
@@ -61,6 +68,7 @@ def link_peak_bands(
         injections=injections,
         max_rt_step_min=max_rt_step_min,
         precursor_ppm=precursor_ppm,
+        far_step_min=MAX_SEGMENT_LEVEL_DIFFERENCE_MIN if on_one_level else None,
     ):
         bands.setdefault(component, []).append(coordinates[index][0])
     return tuple(tuple(band) for band in bands.values())
@@ -72,8 +80,13 @@ def _linked_components(
     injections: InjectionSequence,
     max_rt_step_min: float,
     precursor_ppm: float,
+    far_step_min: float | None = None,
 ) -> tuple[tuple[int, int], ...]:
-    """(input index, component) of each (sample, RT, m/z, tie key), in link order."""
+    """(input index, component) of each (sample, RT, m/z, tie key), in link order.
+
+    With ``far_step_min``, peaks more than ``MAX_INJECTION_GAP`` injections
+    apart also link when their RT agree within it.
+    """
     ordered = injections.ordered_rows(
         list(enumerate(points)),
         stem=lambda item: item[1][0],
@@ -95,6 +108,27 @@ def _linked_components(
             step = abs(left_rt - ordered[j][1][1])
             if _within_link_step(step, max_rt_step_min):
                 edges.append((step + INJECTION_GAP_WEIGHT_MIN * gap, gap, i, j))
+    if far_step_min is not None:
+        by_rt = sorted(
+            (point[1], i, rank)
+            for (i, (_, point)), rank in zip(enumerate(ordered), ranks, strict=True)
+            if rank is not None
+        )
+        for first, (left_rt, i, left_rank) in enumerate(by_rt):
+            for right_rt, j, right_rank in by_rt[first + 1 :]:
+                step = right_rt - left_rt
+                if not _within_link_step(step, far_step_min):
+                    break
+                gap = abs(left_rank - right_rank)
+                if gap > MAX_INJECTION_GAP:
+                    edges.append(
+                        (
+                            step + INJECTION_GAP_WEIGHT_MIN * gap,
+                            gap,
+                            min(i, j),
+                            max(i, j),
+                        )
+                    )
     edges.sort()
 
     parent = list(range(len(ordered)))
@@ -149,13 +183,21 @@ def link_with_band_drift(
     two seeds join when, flattened by the fit of their union, the union alone
     links into one band. Fits only ever use seed members, never peaks that a
     flattened relink would add, so a band cannot fit away its own jumps.
+    Flattened by a fit, the band is one level across the batch (B and M are
+    measured in every injection, not extrapolated), so those relinks also join
+    peaks any number of injections apart that agree at that level.
     """
 
-    def link(points: Sequence[tuple[SampleLocalMS1Owner, float]]):
+    def link(
+        points: Sequence[tuple[SampleLocalMS1Owner, float]],
+        *,
+        flattened: bool = False,
+    ):
         return link_peak_bands(
             points,
             injections=injections,
             precursor_ppm=precursor_ppm,
+            on_one_level=flattened,
         )
 
     first = link(coordinates)
@@ -204,7 +246,7 @@ def link_with_band_drift(
             (owner, rt_by_owner[owner.owner_id] - offsets[owner.sample_stem])
             for owner in band
         ]
-        return len(link(flat)) == 1
+        return len(link(flat, flattened=True)) == 1
 
     seeds = sorted(
         (
@@ -235,7 +277,7 @@ def link_with_band_drift(
         ]
         candidates = (
             (overlap, len(band), band)
-            for band in link(flat)
+            for band in link(flat, flattened=True)
             if (overlap := sum(o.owner_id in reference_set for o in band))
             and direct(band) >= 2
         )
