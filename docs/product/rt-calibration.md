@@ -77,7 +77,8 @@ consumes the frame.
   exist, so early peaks kept shifts of up to two minutes and fell out of their
   bands. g was measured on the 60 min dna_dr gradient; another gradient needs
   it measured again, and single compounds at 4–7 min spread from 1.2 to 3.1
-  times A. Only band linking reads the correction.
+  times A. Band linking reads the correction, and so does Backfill when it
+  forecasts a missing cell there, as a weak answer.
 - **Batch pairing windows** follow the ISTD leave-one-out error, so a region
   the ISTDs measure well keeps a narrow window; the multiplier 2 and 0.2 min
   floor were fixed before results were read.
