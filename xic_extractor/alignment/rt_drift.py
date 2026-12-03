@@ -12,7 +12,7 @@ Everything here is an in-memory calculation on measured RTs.
 
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from statistics import median
@@ -25,7 +25,10 @@ from xic_extractor.alignment.injection_order_trend import (
     order_trend,
     robust_spread_sec,
 )
-from xic_extractor.alignment.sample_rt_calibration import BatchRtCalibration
+from xic_extractor.alignment.sample_rt_calibration import (
+    BatchRtCalibration,
+    ordinary_anchor_min_samples,
+)
 from xic_extractor.injection_timeline import InjectionSequence
 
 if TYPE_CHECKING:
@@ -329,7 +332,15 @@ def _unsettled_channels(
     injections: InjectionSequence,
     cohorts: Mapping[str, str],
 ) -> dict[str, dict[str, float]]:
-    """Residuals of channels whose spread the general map leaves large."""
+    """Residuals of channels whose spread the general map leaves large.
+
+    A channel is one precursor mass and neutral loss, not one compound: where
+    it is measured in few injections, the single peak of each may be a
+    different compound, and the difference between them would read as drift.
+    Only a channel measured in the calibration anchors' share of a cohort can
+    describe the batch.
+    """
+    cohort_sizes = Counter(cohorts.get(sample, "") for sample in injections.stems)
     residuals = {
         channel: _cohort_residuals(values, injections, cohorts)
         for channel, values in calibrated.items()
@@ -337,7 +348,12 @@ def _unsettled_channels(
     return {
         channel: values
         for channel, values in residuals.items()
-        if len(values) >= 2
+        if any(
+            count >= ordinary_anchor_min_samples(cohort_sizes[cohort])
+            for cohort, count in Counter(
+                cohorts.get(sample, "") for sample in values
+            ).items()
+        )
         and robust_spread_sec(list(values.values())) >= _DRIFT_SPREAD_SEC
     }
 

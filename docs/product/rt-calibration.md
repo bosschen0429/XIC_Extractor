@@ -109,7 +109,14 @@ amount: after general calibration,
 B and M are frozen once, after the general fit and before final grouping, from
 method channels' only direct-supported peaks, so compounds that drift too far
 to link before calibration still contribute; channels measure drift only and do
-not anchor the general map. Unknown M is not zero, and the zero of M is
+not anchor the general map. A channel is a mass and a neutral loss, not a
+compound, so only one measured in the calibration anchors' share of its cohort
+is a drift anchor: where few injections hold it, each one's single peak can be
+a different compound and their RT difference would read as a sample shift. In
+the oil batch (twelve sample classes, three injections each) 45 of 54 drift
+anchors were such channels and gave one pooled QC a shift of 682 s; on 85RAW
+the requirement left 33 of 115 anchors and lowered simulated-isomer errors
+(wrong 2.7% to 2.2%, missed 14.2% to 13.1% at 0.4 min). Unknown M is not zero, and the zero of M is
 arbitrary because a constant is absorbed by the group center. Shapes are
 frozen per drift anchor rather than as one batch-wide curve because early and
 late RT drift differently. No group fits a free curve during grouping, and
