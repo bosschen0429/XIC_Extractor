@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from sqlite3 import DatabaseError
@@ -23,6 +25,7 @@ from xic_inspector.selection.canonical import (
 )
 
 DELTA_MASS_DISCOVERY = "delta_mass_discovery"
+MAX_REVIEW_JSON_BYTES = 50 * 1024 * 1024
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,13 +65,20 @@ class DeltaMassReviewSource:
         }
 
     @classmethod
-    def from_json(cls, path: Path, loaded: tuple[object, str]) -> DeltaMassReviewSource:
+    def from_json(cls, path: Path) -> DeltaMassReviewSource:
+        if path.stat().st_size > MAX_REVIEW_JSON_BYTES:
+            raise ExplanationError("Delta Mass review JSON exceeds 50 MiB")
+        data = path.read_bytes()
+        if len(data) > MAX_REVIEW_JSON_BYTES:
+            raise ExplanationError("Delta Mass review JSON exceeds 50 MiB")
         try:
-            review = decode_delta_mass_review(loaded[0])
+            review = decode_delta_mass_review(
+                json.loads(data.decode("utf-8"), object_pairs_hook=_unique_object)
+            )
         except (KeyError, TypeError, ValueError) as exc:
             raise ExplanationError(f"Invalid Delta Mass review: {exc}") from exc
         return cls(
-            DeltaMassReviewLocator(path, loaded[1]),
+            DeltaMassReviewLocator(path, hashlib.sha256(data).hexdigest()),
             review,
             sorted({c.sample_stem for c in review.candidates}),
         )
@@ -194,3 +204,12 @@ def render_candidate(
             "can_read_xic": can_read_xic,
         },
     }
+
+
+def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate JSON key {key!r}")
+        result[key] = value
+    return result

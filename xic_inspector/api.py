@@ -23,14 +23,12 @@ from xic_inspector.selection.sampler import (
     sample_cross_sample_sha256,
 )
 from xic_inspector.sources import (
-    CurveBundleLocator,
-    CurveBundleSource,
     EvidenceLocator,
     ExplanationError,
     ExplanationUnavailableError,
     open_source,
 )
-from xic_inspector.sources.curve_bundle import CurveBundle
+from xic_inspector.sources.curve_bundle import CurveBundle, CurveBundleSource
 from xic_inspector.sources.delta_mass import (
     DeltaMassReviewLocator,
     DeltaMassReviewSource,
@@ -265,13 +263,7 @@ class PreparedReport:
     ``source`` is None for curves prepared in this process, which have no file.
     """
 
-    source: (
-        EvidenceLocator
-        | CurveBundleLocator
-        | TargetedWorkbookLocator
-        | DeltaMassReviewLocator
-        | None
-    )
+    source: EvidenceLocator | TargetedWorkbookLocator | DeltaMassReviewLocator | None
     run_total: int
     matched_count: int
     selected_count: int
@@ -284,7 +276,6 @@ def prepare_report(
     selection: SelectionRequest | Callable[[dict[str, Any]], SelectionRequest],
     *,
     expected_source: EvidenceLocator
-    | CurveBundleLocator
     | TargetedWorkbookLocator
     | DeltaMassReviewLocator
     | None = None,
@@ -331,15 +322,9 @@ def prepare_report(
         }
 
     att_id = summary.get("processing_attempt_id", "")
-    if isinstance(
-        source, (CurveBundleSource, TargetedWorkbookSource, DeltaMassReviewSource)
-    ):
+    if isinstance(source, (TargetedWorkbookSource, DeltaMassReviewSource)):
         source_locator: (
-            EvidenceLocator
-            | CurveBundleLocator
-            | TargetedWorkbookLocator
-            | DeltaMassReviewLocator
-            | None
+            EvidenceLocator | TargetedWorkbookLocator | DeltaMassReviewLocator | None
         ) = source.locator
         if expected_source is not None and expected_source != source_locator:
             raise InspectorError("Source does not match expected_source contract")
@@ -423,7 +408,6 @@ def _prepare_selection(
     source: Any,
     summary: dict[str, Any],
     source_locator: EvidenceLocator
-    | CurveBundleLocator
     | TargetedWorkbookLocator
     | DeltaMassReviewLocator
     | None,

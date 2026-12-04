@@ -762,12 +762,10 @@ def test_nearest_mz_rejects_mixed_modes(conflict):
         SelectionRequest(**values).validate()
 
 
-def test_nearest_mz_rejects_portable_curve_bundles(tmp_path):
-    from tests.xic_inspector_curve_bundle_fixtures import _fixture_bundle
-    from xic_inspector.sources.curve_bundle import write_curve_bundle
+def test_nearest_mz_rejects_delta_mass_review(tmp_path):
+    from tests.delta_mass_review_fixtures import write_review
 
-    source = tmp_path / "curves.json"
-    write_curve_bundle(_fixture_bundle(), source)
+    source = write_review(tmp_path)
     with pytest.raises(InspectorError, match="indexed Untargeted matrix"):
         prepare_report(
             source,
@@ -793,12 +791,10 @@ def test_target_role_rejects_untargeted_evidence(tmp_path):
         prepare_report(report, SelectionRequest(strategy="query", target_role="ISTD"))
 
 
-def test_target_role_rejects_portable_curve_bundles(tmp_path):
-    from tests.xic_inspector_curve_bundle_fixtures import _fixture_bundle
-    from xic_inspector.sources.curve_bundle import write_curve_bundle
+def test_target_role_rejects_delta_mass_review(tmp_path):
+    from tests.delta_mass_review_fixtures import write_review
 
-    source = tmp_path / "curves.json"
-    write_curve_bundle(_fixture_bundle(), source)
+    source = write_review(tmp_path)
     with pytest.raises(InspectorError, match="Targeted XLSX"):
         prepare_report(source, SelectionRequest(strategy="query", target_role="ISTD"))
 

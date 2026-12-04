@@ -175,13 +175,7 @@ def test_targeted_http_loads_saved_values_and_diagnostic_pair_without_writes(
     from tests.output_metadata_fixtures import _config
     from xic_extractor.configuration.mass_recalibration import MassRecalibration
     from xic_extractor.output.metadata import build_metadata_rows
-    from xic_inspector.sources import curve_bundle
 
-    def unexpected_file_handoff(*args, **kwargs):
-        raise AssertionError("Interactive curves must not use a bundle file")
-
-    monkeypatch.setattr(curve_bundle, "write_curve_bundle", unexpected_file_handoff)
-    monkeypatch.setattr(curve_bundle.CurveBundleSource, "read", unexpected_file_handoff)
     expected = MassRecalibration(policy)
     book = load_workbook(workbook)
     metadata = dict(

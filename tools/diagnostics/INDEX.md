@@ -28,7 +28,7 @@ workflow owner rather than chaining similarly named commands.
 | Produce initial groups from a Discovery batch index and matching RAW files | `scripts.run_alignment --stop-after grouping`; add `--save-grouping-inputs` only to retain a replay snapshot; [capture and replay](../../docs/agent/local-execution.md#replay-only-the-stage-you-changed) |
 | Query measured candidates in a saved Discovery batch | `tools.diagnostics.grouping_experiment query` — no RAW or grouping; [details](grouping_experiment.py) |
 | Extract, discover, or align samples | [GUI and CLI user guides](../../docs/user/README.md) |
-| Inspect chromatograms | Workbench: open the result folder, XLSX or review JSON; [Workbench and review](../../docs/product/workbench.md) owns what review may mean |
+| Inspect chromatograms | Workbench: open the result folder, XLSX or Delta Mass review JSON; [Workbench and review](../../docs/product/workbench.md) owns what review may mean |
 | Select Matrix features for downstream analysis | GUI **矩陣整理** or `xic-matrix-curation`; `xic_extractor.matrix_curation` owns the steps and output; [Matrix Curation](../../docs/product/matrix-curation.md) keeps their boundaries |
 | Generate instrument DDA exclusion lists from a solvent blank | Workbench **工具 → DDA 排除清單** or `xic-exclusion-list`; [DDA exclusion lists](../../docs/product/dda-exclusion-list.md) protects the targets the instrument must still fragment |
 | Build a solvent-blank background library | `scripts.extract_blank_library`; `xic_extractor.discovery.blank_qualification` owns extraction and serialization |

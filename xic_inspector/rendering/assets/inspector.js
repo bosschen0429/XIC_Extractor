@@ -28,22 +28,17 @@
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const $ = id => root.querySelector(`[data-inspector-id="${id}"]`);
   let destroyed = false;
-  const cleanups = [], frames = new Set();
+  const cleanups = [];
   let deltaView = null;
   cleanups.push(() => deltaView?.destroy());
   const instance = {element: root, destroy() {
     if (destroyed) return;
     destroyed = true;
     cleanups.forEach(cleanup => cleanup());
-    frames.forEach(id => cancelAnimationFrame(id));
     root.querySelectorAll('dialog[open]').forEach(dialog => dialog.close());
     root.remove();
     if (mounted.get(container) === instance) mounted.delete(container);
   }};
-  const afterPaint = callback => {
-    const id = requestAnimationFrame(() => { frames.delete(id); if (!destroyed) callback(); });
-    frames.add(id);
-  };
   function setHTML(element, content) {
     element.innerHTML = String(content)
       .replace(/(^|\s)id="([^"]+)"/g, (_, space, id) => `${space}data-inspector-id="${id}" id="${instanceId}${id}"`)
@@ -421,7 +416,7 @@
   const witnesses=item=>Array.isArray(item.witnesses)?item.witnesses:(Array.isArray(item.candidates)?item.candidates:[]);
   const candidateId=w=>w?.candidate_id||w?.id||'', witnessSample=w=>w?.sample_key||w?.sample_id||'';
   const itemTitle=item=>item.title||'已記錄的結果';
-  const state={id:items[0]?.id,sample:null,visible:new Set(samples.map(s=>s.id))};
+  const state={id:items[0]?.id,visible:new Set(samples.map(s=>s.id))};
   const curveUi={model:null,query:'',sort:'order',collapsed:new Set(),pinned:null,hover:null,observer:null};
   cleanups.push(()=>curveUi.observer?.disconnect());
   let dialogOpener=null;
@@ -905,54 +900,8 @@
     const hoverData=mode==='curves'||presentation.coordinateData?`data-curve-chart="true" data-domain-start="${lo}" data-domain-end="${hi}" data-signal-low="${lowY}" data-signal-high="${highY}" data-chart-left="${L}" data-chart-width="${IW}" data-chart-top="${T}" data-chart-height="${IH}"`:'';
     return `<svg role="img" ${hoverData} aria-label="${timeAxisTitle(axis)}層析圖" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">${svg}<text x="${L+IW/2}" y="${H-6}" text-anchor="middle" font-size="12" class="plot-label">${axis==='centered'?'距中心時間（秒）':`原始 RT（min）`}</text></svg>`;
   }
-  function differentialSeries(curve){
-    if(display.signal==='raw')return {rts:curve.raw_rts||[],intensities:curve.raw_intensities||[]};
-    return (curve.processed_curves||[]).find(s=>s.kind==='smoothed')||{rts:[],intensities:[]};
-  }
-  function differentialColor(curve){
-    const decision=curve.quality_flags?.successor_decision;
-    return decision==='write_authorized'?'#0072B2':decision==='no_write_detected_baseline_preserved'?'#D55E00':'#888888';
-  }
-  function differentialPlot(item,side,sharedMax){
-    const f=item.transition_review,window=f[`${side}_rt_window`],center=f[`${side}_center_rt`];
-    const lo=window[0],hi=window[1],W=760,H=330,L=62,T=24,IW=672,IH=248;
-    const x=v=>L+(v-lo)/(hi-lo)*IW,y=v=>T+IH-v/sharedMax*IH;
-    let svg=`<defs><clipPath id="differential-${side}"><rect x="${L}" y="${T}" width="${IW}" height="${IH}"/></clipPath></defs><text x="8" y="14" font-size="13" class="plot-label">訊號強度</text>`;
-    for(let i=0;i<=4;i++){const v=sharedMax*i/4;svg+=`<line x1="${L}" y1="${y(v)}" x2="${L+IW}" y2="${y(v)}" class="plot-grid"/><text x="${L-8}" y="${y(v)+4}" text-anchor="end" font-size="10">${v===0?'0':v.toExponential(1)}</text><text x="${x(lo+(hi-lo)*i/4)}" y="296" text-anchor="middle" font-size="10">${rt(lo+(hi-lo)*i/4)}</text>`;}
-    svg+=`<path d="M${L},${T}V${T+IH}H${L+IW}" class="plot-axis"/><line data-marker="centre-rt" x1="${x(center)}" x2="${x(center)}" y1="${T}" y2="${T+IH}" class="plot-marker" stroke-dasharray="6 4"><title>Hypothesis centre RT ${drt(center)} min</title></line>`;
-    (item.curves||[]).filter(c=>c.kind===side&&state.visible.has(c.sample_id)&&(!state.sample||state.sample===c.sample_id)).forEach(c=>{
-      const s=differentialSeries(c),points=s.rts.map((v,i)=>finite(v)&&finite(s.intensities[i])?`${x(v)},${y(s.intensities[i])}`:'').filter(Boolean).join(' ');
-      if(points)svg+=`<polyline data-kind="${display.signal}" data-decision="${esc(c.quality_flags?.successor_decision||'')}" clip-path="url(#differential-${side})" fill="none" stroke="${differentialColor(c)}" stroke-width="2" opacity=".75" points="${points}"><title>${esc(sampleName(c.sample_id))} · ${esc(c.quality_flags?.successor_decision||'unclassified')}</title></polyline>`;
-    });
-    return `<svg role="img" aria-label="${side} hypothesis chromatogram, shared absolute y scale" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">${svg}<text x="398" y="324" text-anchor="middle" font-size="11">原始 RT（min）</text></svg>`;
-  }
-  function differentialScatter(item){
-    const bySample=new Map();(item.curves||[]).forEach(c=>{if(!state.visible.has(c.sample_id)||state.sample&&state.sample!==c.sample_id)return;const pair=bySample.get(c.sample_id)||{};pair[c.kind]=c;bySample.set(c.sample_id,pair);});
-    const maximum=c=>Math.max(0,...((c?.processed_curves||[]).find(s=>s.kind==='smoothed')?.intensities||[]));
-    const pairs=[...bySample.values()].filter(p=>p.source&&p.successor).map(p=>({source:maximum(p.source)+1,successor:maximum(p.successor)+1,curve:p.successor}));
-    const max=Math.max(1,...pairs.map(p=>Math.max(p.source,p.successor))),logMax=Math.max(1,Math.log10(max));
-    const L=68,T=22,S=230,x=v=>L+Math.log10(v)/logMax*S,y=v=>T+S-Math.log10(v)/logMax*S;
-    let svg=`<path d="M${L},${T}V${T+S}H${L+S}" class="plot-axis"/><line data-reference="identity" x1="${x(1)}" y1="${y(1)}" x2="${x(max)}" y2="${y(max)}" class="plot-reference" stroke-dasharray="6 4"/><text x="${L+S/2}" y="285" text-anchor="middle" font-size="11">Source Gaussian15 max + 1</text><text transform="translate(16 ${T+S/2}) rotate(-90)" text-anchor="middle" font-size="11">Successor Gaussian15 max + 1</text>`;
-    pairs.forEach(p=>svg+=`<circle data-decision="${esc(p.curve.quality_flags?.successor_decision||'')}" cx="${x(p.source)}" cy="${y(p.successor)}" r="5" fill="${differentialColor(p.curve)}" opacity=".8"><title>${esc(sampleName(p.curve.sample_id))}: ${num(p.source)} / ${num(p.successor)}</title></circle>`);
-    return `<svg role="img" aria-label="Log-log source versus successor Gaussian15 maxima with y equals x" viewBox="0 0 330 300" xmlns="http://www.w3.org/2000/svg">${svg}</svg>`;
-  }
-  function differentialNotes(f){
-    const fields=[['Feature inclusion gate',f.feature_inclusion_gate],['Identity authority gate',f.identity_authority_gate],['Relationship',f.source_successor_relationship],['Source identity',f.source_identity_decision],['Source accepted cells',f.source_accepted_cell_count],['Successor identity',f.successor_identity_decision],['Successor accepted cells',f.successor_accepted_cell_count],['Δm/z',f.mz_delta],['ΔRT (min)',f.rt_delta],['Median Gaussian15 successor/source max ratio',f.median_gaussian15_successor_source_max_ratio]];
-    return `<p>Diagnostic only: feature inclusion does not grant matrix write authority. Replacement, merge, or deduplication requires a separate expected diff. A source peak does not invalidate successor inclusion; different m/z values may be expected.</p><dl class="factlist">${fields.map(([label,value])=>`<dt>${esc(label)}</dt><dd>${esc(value)}</dd>`).join('')}</dl>`;
-  }
-  function differentialDetail(item){
-    const f=item.transition_review,shown=(item.curves||[]).filter(c=>state.visible.has(c.sample_id)&&(!state.sample||state.sample===c.sample_id));
-    const sharedMax=Math.max(1,...shown.flatMap(c=>differentialSeries(c).intensities.filter(finite)))*1.05;
-    const roster=itemRows(item).map(r=>{const c=(item.curves||[]).find(x=>x.sample_id===r.sample_id),decision=c?.quality_flags?.successor_decision||'unclassified';return `<label class="legend-item"><input type="checkbox" data-sample-visible="${esc(r.sample_id)}" ${state.visible.has(r.sample_id)?'checked':''}><span class="legend-line" style="background:${differentialColor(c||{})}"></span>${esc(sampleName(r.sample_id))} · ${esc(decision)} · ${esc(r.status_label||'')}</label><button type="button" data-focus="${esc(r.sample_id)}" aria-label="查看 ${esc(sampleName(r.sample_id))}">查看樣本</button>`;}).join('');
-    setHTML($('workspace-content'),`<div class="detail-top"><div><p class="detail-eyebrow">CID-NL feature inclusion / identity relationship review</p><h2>${esc(item.title)} | Candidate ${esc(f.write_authorized_count)} / Existing ${esc(f.no_write_detected_baseline_preserved_count)}</h2><p class="detail-summary">${esc(f.sample_count)} samples · ${esc(f.source_peak_hypothesis_id)} → ${esc(f.successor_peak_hypothesis_id)}</p></div><span class="badge badge-rest">診斷曲線</span></div><section class="advanced-inspection" aria-label="Source / successor differential review"><div class="inspection-heading"><h3 id="inspection-title" tabindex="-1">${state.sample?esc(sampleName(state.sample)):'所有可見樣本'}</h3>${state.sample?'<button type="button" class="return-all" id="btn-unfocus">← 返回所有樣本</button>':''}</div><div class="sample-legend" aria-label="樣本曲線顯示">${roster}</div><div class="charts-grid"><section class="plot-card"><h4>Source · ${esc(f.source_peak_hypothesis_id)} · m/z ${mz(f.source_mz)} · RT ${drt(f.source_center_rt)}</h4><div class="svg-container">${differentialPlot(item,'source',sharedMax)}</div></section><section class="plot-card"><h4>Successor · ${esc(f.successor_peak_hypothesis_id)} · m/z ${mz(f.successor_mz)} · RT ${drt(f.successor_center_rt)}</h4><div class="svg-container">${differentialPlot(item,'successor',sharedMax)}</div></section><section class="plot-card"><h4>Same-sample max relationship · log-log</h4><div class="svg-container">${differentialScatter(item)}</div></section><section class="plot-card"><h4>Review notes</h4>${differentialNotes(f)}</section></div><p class="reading-hint">兩側使用相同絕對訊號上限；黑色虛線標示各 hypothesis 中心 RT。藍色：write authorized；橘色：baseline preserved；灰色：其他。</p></section>`);
-  }
-  const sameMzOpen=new Map();
-  function sameMzSamples(item){
-    const m=item.same_mz;if(!sameMzOpen.has(item.id))sameMzOpen.set(item.id,[...m.expanded]);return sameMzOpen.get(item.id);
-  }
   function sameMzLabel(m,sid){return sampleById.has(sid)?sampleName(sid):(m.points.find(p=>p.sample_key===sid)?.sample_stem||sid);}
   const farShift=deviation=>`${deviation>0?'+':'−'}${fixed(Math.abs(deviation),1)} min`;
-  const sameMzRowTag=id=>String(id).replace(/^[A-Za-z]+0*/,'')||id;
   const trajectoryPoints=item=>(item.same_mz?.points||[]).filter(p=>finite(p.injection_order)&&finite(p.apex_rt_min));
   const hasTrajectory=item=>trajectoryPoints(item).some(p=>p.feature_id===item.same_mz.row);
   const trajectoryMark=(kind,stroke)=>kind==='detected'?`fill="${stroke}" stroke="${stroke}"`:`fill="var(--surface)" stroke="${stroke}" stroke-width="1.8"${kind==='backfilled'?'':' stroke-dasharray="2 2"'}`;
@@ -971,7 +920,7 @@
     const m=item.same_mz,range=trajectoryRange(item);
     if(!range)return '';
     const pts=trajectoryPoints(item).filter(range.inside);
-    const own=p=>p.feature_id===m.row,far=new Set(m.far.map(f=>f.sample_id)),withCurves=Object.keys(m.curves).length>0,open=new Set(withCurves?sameMzSamples(item):[]),clickable=mode!=='curves'&&withCurves;
+    const own=p=>p.feature_id===m.row,far=new Set(m.far.map(f=>f.sample_id));
     const L=56,T=24,IW=W-L-16,IH=H-T-58;
     const {x0,x1,y0,y1}=trajectoryRange(item);
     const x=v=>L+(v-x0)/(x1-x0)*IW,y=v=>T+IH-(v-y0)/(y1-y0)*IH;
@@ -988,8 +937,8 @@
       if(mine&&!state.visible.has(sid))return;
       const cx=x(p.injection_order),cy=y(p.apex_rt_min),circled=mine&&far.has(sid),kind=originClass(curveOrigin(item,sid));
       const mark=mine?`<circle class="trajectory-mark" cx="${cx}" cy="${cy}" r="4" ${trajectoryMark(kind,curveColor(item,sid))}/>`:`<circle cx="${cx}" cy="${cy}" r="2.4" fill="var(--subtle)" opacity=".35"/>`;
-      const ring=circled?`<circle cx="${cx}" cy="${cy}" r="8" fill="none" stroke="var(--warn)" stroke-width="${open.has(sid)?2.2:1.3}"/>`:'';
-      const pointer=clickable||mine&&mode==='curves',target=`${mine?`data-trajectory-sample="${esc(sid)}" `:''}${clickable?`data-same-mz-sample="${esc(sid)}" `:''}${pointer?'style="cursor:pointer" ':''}`;
+      const ring=circled?`<circle cx="${cx}" cy="${cy}" r="8" fill="none" stroke="var(--warn)" stroke-width="1.3"/>`:'';
+      const pointer=mine&&mode==='curves',target=`${mine?`data-trajectory-sample="${esc(sid)}" `:''}${pointer?'style="cursor:pointer" ':''}`;
       const title=mine&&mode==='curves'?'':`<title>${esc(sameMzLabel(m,sid))} · ${esc(p.feature_id)} · 順序 ${p.injection_order} · ${rt(p.apex_rt_min)} min</title>`;
       if(pointer)hits+=`<g class="trajectory-hit" ${target}><circle cx="${cx}" cy="${cy}" r="8" fill="transparent"/>${title}</g>`;
       marks+=`<g ${target}${mine?`data-support-origin="${kind}" `:''}data-same-mz-row="${esc(p.feature_id)}" data-same-mz-far="${circled}">${ring}${mark}${title}</g>`;
@@ -998,43 +947,9 @@
     svg+=hits+marks+labels;
     return `<svg role="img" data-trajectory="true" data-rt-low="${y0}" data-rt-high="${y1}" data-order-low="${x0}" data-order-high="${x1}" data-chart-left="${L}" data-chart-top="${T}" data-chart-width="${IW}" data-chart-height="${IH}" aria-label="進樣順序對峰頂 RT" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">${svg}</svg>`;
   }
-  function sameMzXic(item,sid,lo,hi,last){
-    const m=item.same_mz,c=m.curves[sid];
-    if(!c)return '<p class="plot-limit">沒有可用訊號。</p>';
-    const ys=display.signal==='raw'?c.raw:c.smoothed,W=760,H=last?104:84,L=48,T=22,IW=W-60,IH=58;
-    let top=0;c.rts.forEach((v,i)=>{if(v>=lo&&v<=hi&&finite(ys[i]))top=Math.max(top,ys[i]);});if(top<=0)top=1;
-    const x=v=>L+(v-lo)/(hi-lo)*IW,y=v=>T+IH-Math.max(0,v)/top*IH;
-    let svg=`<line x1="${L}" x2="${L+IW}" y1="${T+IH}" y2="${T+IH}" class="plot-axis"/>`;
-    if(last)for(let i=0;i<=4;i++){const v=lo+(hi-lo)*i/4;svg+=`<text x="${x(v)}" y="${T+IH+16}" text-anchor="middle" font-size="12" class="plot-label">${rt(v)}${i===4?' min':''}</text>`;}
-    const points=c.rts.map((v,i)=>v>=lo&&v<=hi&&finite(ys[i])?`${x(v).toFixed(1)},${y(ys[i]).toFixed(1)}`:'').filter(Boolean).join(' ');
-    svg+=`<polyline fill="none" stroke="var(--muted)" stroke-width="1.2" points="${points}"/>`;
-    const lanes=[];
-    m.points.filter(p=>p.sample_key===sid).sort((a,b)=>a.apex_rt_min-b.apex_rt_min).forEach(p=>{
-      const own=p.feature_id===m.row,stroke=own?'var(--accent)':'var(--subtle)',px=x(p.apex_rt_min);
-      let lane=lanes.findIndex(end=>px-end>34);if(lane<0)lane=Math.min(lanes.length,1);lanes[lane]=px;
-      svg+=`<g data-same-mz-peak="${esc(p.feature_id)}"><line x1="${px}" x2="${px}" y1="${T-2-lane*11}" y2="${T+IH}" stroke="${stroke}" stroke-width="${own?1.8:1}" stroke-dasharray="${own?'':'2 3'}"/><text x="${px}" y="${T-5-lane*11}" text-anchor="middle" font-size="11" fill="${stroke}">${esc(sameMzRowTag(p.feature_id))}</text><title>${esc(p.feature_id)} ${rt(p.apex_rt_min)} min</title></g>`;
-    });
-    return `<svg role="img" aria-label="${esc(sameMzLabel(m,sid))} 的 XIC" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">${svg}</svg>`;
-  }
-  function sameMzInner(item){
-    const m=item.same_mz,withCurves=Object.keys(m.curves).length>0,open=withCurves?sameMzSamples(item):[],dev=new Map(m.far.map(f=>[f.sample_id,f.deviation_min]));
-    const rts=Object.values(m.curves).flatMap(c=>[c.rts[0],c.rts[c.rts.length-1]]).filter(finite);
-    const lo=rts.length?Math.min(...rts):0,hi=rts.length?Math.max(...rts):1;
-    const shift=sid=>dev.has(sid)?farShift(dev.get(sid)):sid===m.typical_sample_id?'典型':'';
-    const rows=open.map((sid,i)=>`<div class="same-mz-panel" data-same-mz-panel="${esc(sid)}"><div class="same-mz-panel-head"><span>${esc(sameMzLabel(m,sid))}</span><span class="same-mz-shift">${shift(sid)}</span>${withCurves?`<button type="button" class="same-mz-close" data-same-mz-sample="${esc(sid)}" aria-label="收起 ${esc(sameMzLabel(m,sid))}">×</button>`:''}</div>${withCurves?sameMzXic(item,sid,lo,hi,i===open.length-1):''}</div>`).join('');
-    return `<h3>${m.far.length} 針的峰離前後針超過 ${num(m.threshold_min)} 分鐘</h3>${rows}`;
-  }
-  function sameMzSection(item){
-    if(!Object.keys(item.same_mz?.curves||{}).length)return '';
-    return item.same_mz?.far?.length?`<section class="same-mz" id="same-mz" aria-label="同 m/z 各列">${sameMzInner(item)}</section>`:'';
-  }
-  function appendSameMz(item){
-    const html=sameMzSection(item);if(!html)return;
-    const host=document.createElement('div');setHTML(host,html);$('workspace-content').append(...host.childNodes);
-  }
   function detail(){
     deltaView?.destroy();deltaView=null;
-    const item=items.find(i=>i.id===state.id);if(!item){setHTML($('workspace-content'),'<p class="empty-state">沒有可檢閱的項目。</p>');return;}if(item.transition_review?.review_kind==='cid_nl_differential'){differentialDetail(item);return;}
+    const item=items.find(i=>i.id===state.id);if(!item){setHTML($('workspace-content'),'<p class="empty-state">沒有可檢閱的項目。</p>');return;}
     if(item.delta_mass){
       deltaView=window.XicInspectorDeltaMass.mount($('workspace-content'),item,{
         onRequestXic:item.delta_mass.can_read_xic && requestableSamples.has(item.title)
@@ -1049,20 +964,9 @@
     }
     if(mode==='curves'){
       renderCurveWorkspace(item);
-      appendSameMz(item);
       return;
     }
   }
-  $('detail-panel').addEventListener('click', event => {
-    const toggle = event.target.closest('[data-same-mz-sample]');
-    if (!toggle) return;
-    const item = items.find(i => i.id === state.id);
-    if (!item?.same_mz) return;
-    const sid = toggle.dataset.sameMzSample, open = sameMzSamples(item), index = open.indexOf(sid);
-    if (index >= 0) open.splice(index, 1); else open.push(sid);
-    setHTML($('same-mz'), sameMzInner(item));
-    event.stopPropagation();
-  });
   $('detail-panel').addEventListener('change',event=>{
     const sample=event.target.dataset.sampleVisible;
     if(!sample)return;
@@ -1071,17 +975,6 @@
   });
   $('detail-panel').addEventListener('click',event=>{
     const item=items.find(i=>i.id===state.id);if(!item)return;
-    const focus=event.target.closest('[data-focus]');
-    if(focus||event.target.closest('[data-inspector-id="btn-unfocus"]')){
-      state.sample=focus?.dataset.focus??null;
-      detail();
-      afterPaint(()=>{
-        const heading=$('inspection-title');
-        heading?.focus({preventScroll:true});
-        heading?.scrollIntoView({behavior:'smooth',block:'start'});
-      });
-      return;
-    }
     const zoom=event.target.closest('[data-zoom]');
     if(!zoom)return;
     dialogOpener=zoom;

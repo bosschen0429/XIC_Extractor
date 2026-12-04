@@ -161,6 +161,13 @@ def test_owner_facts_survive_persisted_candidate_query(tmp_path, monkeypatch, sc
     )
     assert process.returncode == 0, process.stderr
     assert json.loads(process.stdout) == detail
+    if scenario == "positive":
+        command = [sys.executable, "-c", script, "--report", str(report)]
+        summary_process = subprocess.run(
+            [*command, "--json"], capture_output=True, text=True
+        )
+        assert summary_process.returncode == 0, summary_process.stderr
+        assert json.loads(summary_process.stdout) == summary
     assert report.read_bytes() == before
     with pytest.raises(CandidateNotFoundError, match="not found"):
         read_alignment_explanation(report, candidate_id="unknown")
@@ -224,7 +231,6 @@ def test_a_fully_detected_row_reviews_its_same_mz_peaks(tmp_path, monkeypatch):
     curves = read_review_curves(report, feature_id="F000001")
 
     assert all(location.physical_peak_key for location in curves.locations)
-    assert (curves.row_mz, curves.row_ppm) == (pytest.approx(500.0, rel=1e-12), 10.0)
     assert {peak.sample_key for peak in curves.same_mz_peaks} == {
         location.sample_key for location in curves.locations
     }
