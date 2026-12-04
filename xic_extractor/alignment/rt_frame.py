@@ -283,13 +283,17 @@ class SampleRtFrame:
         """Outside the injection's map span, keep the nearest end's offset.
 
         Reading the measured RT there would step by that offset at the edge of
-        the span and separate one compound's peaks on either side of it.
+        the span and separate one compound's peaks on either side of it. An
+        injection without a curve has no end to continue: its median shift is
+        a location forecast, and its peaks link at their measured RT.
         """
         if self._sample_calibration is None:
             return observed_rt
         sample = self._sample_calibration.samples.get(sample_stem)
         estimate = sample.estimate_rt(observed_rt) if sample is not None else None
-        return observed_rt if estimate is None else estimate.rt_min
+        if estimate is None or estimate.method != "boundary_shift":
+            return observed_rt
+        return estimate.rt_min
 
     def links_at_measured_rt(self, sample_stem: str, observed_rt: float) -> bool:
         """False where the linking coordinate is a prediction of the peak's place.
@@ -331,10 +335,13 @@ class SampleRtFrame:
         """The common coordinate Backfill forecasts in, graded by its support.
 
         An under-equilibrated injection's early peak is answered through the
-        injections around it, as linking places it.
+        injections around it, as linking places it, wherever that answer and
+        its inverse name one place; elsewhere the injection's own map answers.
         """
         if self._sample_calibration is not None:
-            elution = self._early_segment.elution_rt_min(sample_stem, observed_rt)
+            elution = self._early_segment.located_elution_rt_min(
+                sample_stem, observed_rt
+            )
             if elution is not None:
                 around = [
                     estimate.rt_min

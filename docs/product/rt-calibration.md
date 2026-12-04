@@ -78,7 +78,12 @@ consumes the frame.
   bands. g was measured on the 60 min dna_dr gradient; another gradient needs
   it measured again, and single compounds at 4–7 min spread from 1.2 to 3.1
   times A. Band linking reads the correction, and so does Backfill when it
-  forecasts a missing cell there, as a weak answer.
+  forecasts a missing cell there; the forecast is then labelled an estimate
+  and is otherwise computed as any other. A large shift folds the earliest
+  gradient: on 85RAW seven of the eight affected injections show several
+  elution times at one observed RT between about 2.5 and 2.9 min, where a
+  forecast and its read-back differed by up to 95 s. Backfill is answered by
+  the injection's own map there.
 - **Batch pairing windows** follow the ISTD leave-one-out error, so a region
   the ISTDs measure well keeps a narrow window; the multiplier 2 and 0.2 min
   floor were fixed before results were read.

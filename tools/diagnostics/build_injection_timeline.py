@@ -32,7 +32,7 @@ from xic_extractor.diagnostics.injection_timeline_review import (
     PerturbationPolicy,
     compare_sequence,
     possibly_perturbed,
-    read_instrument_traces,
+    raw_trace_reader,
     summarize_instrument_traces,
     validate_perturbation_policy,
 )
@@ -118,9 +118,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"RAW {index}/{len(paths)}: {path.name}", flush=True)
     timeline = build_injection_timeline(headers)
     flags = [possibly_perturbed(row, policy) for row in timeline]
-    traces = summarize_instrument_traces(
-        timeline, read_instrument_traces(timeline, args.dll_dir)
-    )
+    traces = summarize_instrument_traces(timeline, raw_trace_reader(args.dll_dir))
     labels = sorted({item.label for items in traces.values() for item in items})
     scheduled = tuple(
         entry for path in args.sld for entry in read_sld_injections(path, args.dll_dir)

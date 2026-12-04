@@ -89,13 +89,45 @@ class EarlySegmentShift:
     def shifted_rt_min(self, sample_stem: str, elution_rt: float) -> float | None:
         """Where a peak eluting at ``elution_rt`` appears in this injection.
 
-        The inverse of ``elution_rt_min``; None where no shift applies.
+        The inverse of ``located_elution_rt_min``: None where no shift applies
+        or where that observed RT has several elution times.
         """
         amplitude = self.amplitude_min.get(sample_stem)
         if amplitude is None:
             return None
         observed = elution_rt + amplitude * early_segment_shape(elution_rt)
-        return observed if observed < SEGMENT_END_MIN else None
+        if observed >= SEGMENT_END_MIN or _folded(amplitude, observed):
+            return None
+        return observed
+
+    def located_elution_rt_min(
+        self, sample_stem: str, observed_rt: float
+    ) -> float | None:
+        """``elution_rt_min`` where the observed RT has one elution time.
+
+        g rises faster than a large shift lets the observed RT advance, so a
+        stretch of observed RT is reached from several elution times; a
+        location forecast there would name one of them arbitrarily.
+        """
+        amplitude = self.amplitude_min.get(sample_stem)
+        if amplitude is None or _folded(amplitude, observed_rt):
+            return None
+        return self.elution_rt_min(sample_stem, observed_rt)
+
+
+def _folded(amplitude: float, observed_rt: float) -> bool:
+    """Whether several elution times appear at this observed RT.
+
+    observed = elution + A × g(elution) is linear between g's knots, so the
+    observed RTs reached more than once are those of the stretches where it
+    falls.
+    """
+    observed = [rt + amplitude * value for rt, value in _SHAPE_BEFORE_END]
+    return any(
+        right <= observed_rt <= left
+        for left, right in zip(observed, observed[1:], strict=False)
+        if right < left
+    )
 
 
 def measure_early_segment_shift(

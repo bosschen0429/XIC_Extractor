@@ -16,6 +16,7 @@ from xic_extractor.alignment.rt_frame import SampleRtFrame
 from xic_extractor.alignment.sample_rt_calibration import (
     BatchRtCalibration,
     RtCalibrationPolicy,
+    RtEstimateSupport,
     SampleRtCalibration,
 )
 from xic_extractor.injection_timeline import InjectionSequence
@@ -716,3 +717,35 @@ def test_a_flattened_band_takes_its_peaks_across_any_injection_gap():
         frozenset((*early, *late)),
         frozenset(isomer),
     }
+
+
+def test_an_injection_without_a_curve_links_at_its_measured_rt():
+    """S4 has too few anchors for a curve; its median shift is a location
+    forecast for Backfill and moves no measured peak out of its band."""
+    order = {f"S{i}": i for i in range(1, 9)}
+    calibration = BatchRtCalibration(
+        policy=RtCalibrationPolicy(),
+        knots=(),
+        samples={
+            stem: SampleRtCalibration(stem, "calibrated", ((5.0, 5.0), (30.0, 30.0)))
+            for stem in order
+        }
+        | {
+            "S4": SampleRtCalibration(
+                "S4",
+                "insufficient_anchors",
+                (),
+                estimate_support=RtEstimateSupport((10.0, 20.0), -0.5, 0.0, None),
+            )
+        },
+    )
+    frame = SampleRtFrame(injections=InjectionSequence(order)).with_sample_calibration(
+        calibration
+    )
+    owners = tuple(cid_nl_owner(stem, "peak", apex_rt=15.0) for stem in order)
+    assert frame.linking_rt_min(owners[3]) == 15.0
+    assert frame.estimate_rt("S4", 15.0).rt_min == 14.5
+    assert link_peak_bands(
+        [(owner, frame.linking_rt_min(owner)) for owner in owners],
+        injections=frame.injections,
+    ) == (owners,)

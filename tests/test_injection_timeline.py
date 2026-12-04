@@ -203,15 +203,14 @@ def test_cli_persists_policy_provenance_and_review_values(
     )
     monkeypatch.setattr(
         cli,
-        "read_instrument_traces",
-        lambda timeline, dll: {
-            row.header.raw_path: (
+        "raw_trace_reader",
+        lambda dll: (
+            lambda raw_path: (
                 (InstrumentTrace("CC_Temp °C", (32.0, 29.0, 26.0)),)
-                if row.raw_stem == "sample"
+                if Path(raw_path).stem == "sample"
                 else ()
             )
-            for row in timeline
-        },
+        ),
     )
     out = tmp_path / "review.json"
     args = [
@@ -287,12 +286,9 @@ def test_a_trace_start_is_compared_with_neighbours_that_ran_the_same_method() ->
     }
     summaries = summarize_instrument_traces(
         rows,
-        {
-            row.header.raw_path: (
-                InstrumentTrace("CC_Temp °C", (starts[row.raw_stem], 26.0)),
-            )
-            for row in rows
-        },
+        lambda raw_path: (
+            InstrumentTrace("CC_Temp °C", (starts[Path(raw_path).stem], 26.0)),
+        ),
     )
     deviation = {
         row.raw_stem: summaries[row.injection_order][0].start_vs_neighbours
