@@ -546,25 +546,34 @@ main.analysis-page .analysis-rail {
   background: linear-gradient(transparent, var(--bg) 16px);
 }
 main.analysis-page .run-card {
-  flex-flow: row wrap;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(260px, auto) minmax(0, 1fr);
   align-items: center;
+  gap: 8px 16px;
 }
 main.analysis-page .run-card > :not(button) {
-  flex-basis: 100%;
+  grid-column: 1 / -1;
+  justify-self: center;
 }
 main.analysis-page .run-card > h2 {
-  flex-basis: auto;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 main.analysis-page .run-card > .checklist {
-  flex: 1 1 0;
   flex-flow: row wrap;
+  justify-content: center;
   gap: 2px 16px;
   margin: 0;
 }
 main.analysis-page .run-card > .primary {
-  flex: 1;
+  grid-column: 2;
 }
 main.analysis-page .run-card > button:not(.primary) {
+  grid-column: 3;
+  justify-self: start;
   width: auto;
 }
 @media (max-width: 1180px) {
