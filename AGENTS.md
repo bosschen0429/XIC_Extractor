@@ -52,8 +52,8 @@ XIC-specific task routing and invariants; global rules own general defaults.
   a later boundary when a change there could invalidate the result.
 - **Current state only:** code, comments, tests and docs describe current
   behavior and non-obvious constraints. History stays in Git and PRs.
-- **Module naming:** name modules for their capability, following
-  [Module Naming](docs/project-layout.md#module-naming).
+- **Module naming:** name modules for their capability; the census rejects
+  version, ticket and phase labels.
 - **Runtime:** use this worktree's documented Python runner. Run output stays in
   ignored `output/`; a tracked artifact needs a current consumer.
 - **Performance:** follow

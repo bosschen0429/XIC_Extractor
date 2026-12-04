@@ -21,12 +21,14 @@ from scripts import check_architecture_census as census
         (
             "def reject(x):\n if x < 0:\n  raise ValueError\n"
             "class Ref:\n def __post_init__(self):\n  reject(self.x)\n",
-            "6: __post_init__ calls raising helper reject",
+            "6: __post_init__ calls raising helper reject; "
+            "validate at the input or decision owner",
         ),
         (
             "class Ref:\n def reject(self):\n  raise ValueError\n"
             " def __post_init__(self):\n  self.reject()\n",
-            "5: __post_init__ calls raising helper self.reject",
+            "5: __post_init__ calls raising helper self.reject; "
+            "validate at the input or decision owner",
         ),
     ),
 )
@@ -106,7 +108,8 @@ def test_typed_guard_gate_rejects_dataclass_field_guard(tmp_path: Path) -> None:
     )
     assert census.validate_typed_input_guards(tmp_path, (relative,)) == [
         "xic_extractor/example.py:5: redundant type guard for self.value; "
-        "the input annotation is already covered by the runtime types"
+        "the input annotation is already covered by the runtime types; "
+        "annotate unparsed input as object or Any, or admit it at its parser"
     ]
 
 
@@ -246,6 +249,43 @@ def test_semantic_identifier_gate_scans_python_values_and_maintained_docs(
         f"docs/product/example.md:2: versioned identifier {schema_label}",
     }
     assert expected <= set(problems)
+
+
+@pytest.mark.parametrize(
+    "label",
+    ("phase" + "7", "issue" + "367_bundle", "nl_tick" + "et_42", "issue_" + "1184"),
+)
+def test_semantic_identifier_gate_rejects_ticket_and_phase_labels(
+    tmp_path: Path, label: str
+) -> None:
+    markdown_path = Path("docs/product/example.md")
+    module_path = Path(f"tools/diagnostics/{label}.py")
+    for path in (markdown_path, module_path):
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+    (tmp_path / markdown_path).write_text(f"Run `{label}`.\n", encoding="utf-8")
+    (tmp_path / module_path).write_text("", encoding="utf-8")
+
+    problems = census.validate_semantic_identifiers(
+        tmp_path, (markdown_path, module_path)
+    )
+
+    assert problems == sorted(
+        {
+            f"docs/product/example.md:1: versioned identifier {label}",
+            f"{module_path.as_posix()}: versioned path {label}",
+        }
+    )
+
+
+@pytest.mark.parametrize("text", ("tissue_85raw", "Issue #1184", "phase 2", "prefix"))
+def test_semantic_identifier_gate_allows_prose_and_unrelated_words(
+    tmp_path: Path, text: str
+) -> None:
+    markdown_path = Path("docs/product/example.md")
+    (tmp_path / markdown_path).parent.mkdir(parents=True)
+    (tmp_path / markdown_path).write_text(f"{text}\n", encoding="utf-8")
+
+    assert census.validate_semantic_identifiers(tmp_path, (markdown_path,)) == []
 
 
 def test_documented_code_name_gate_rejects_names_no_source_defines(

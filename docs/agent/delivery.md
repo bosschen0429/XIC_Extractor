@@ -48,10 +48,8 @@ final change only affects documentation.
 
 ## Before Push
 
-- `.github/workflows/ci.yml` owns the full command set; hosted checks on the
-  final remote SHA decide merge readiness.
-- Generated output stays in ignored `output/`. Check a clean checkout only when
-  packaging, installation, CI or tracked generated files change.
+Check a clean checkout only when packaging, installation, CI or tracked
+generated files change.
 
 ## PR Body
 

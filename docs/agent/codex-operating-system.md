@@ -3,16 +3,6 @@
 The repo-local agent layer keeps only XIC-specific mechanisms that something
 currently uses.
 
-## Placement
-
-- `AGENTS.md`: always-on invariants and pointers to the right document.
-- `docs/agent/`: detailed rules, read when the task needs them.
-- `.codex/skills/`: XIC workflows with domain-specific mechanics.
-- `.codex/rules/xic-safety.rules`: destructive Git protection.
-
-Host permissions and global hooks are host-owned; a repository edit does not
-change them.
-
 ## Keep Or Remove A Mechanism
 
 A rule, hook, skill, checker or document stays only while it prevents a real,

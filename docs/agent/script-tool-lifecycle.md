@@ -6,7 +6,6 @@ construction history, command diaries, or filename-by-filename snapshots.
 
 ## Authority
 
-- `pyproject.toml` owns installed command names and entry points.
 - Each diagnostic entry point's module docstring owns its description;
   [`tools/diagnostics/INDEX.md`](../../tools/diagnostics/INDEX.md) routes tasks
   to entry points and names the command that lists them.
@@ -39,15 +38,10 @@ RAW-reading diagnostics require an explicit acquisition owner, call-cost model,
 cache/locality boundary and method-appropriate oracle. Similar CLI flags are not
 evidence that two RAW paths are interchangeable.
 
-XIC Inspector is the human-facing chromatogram viewer. A new review need adds
-Inspector rendering over existing evidence, or a producer that writes curves,
-peak bounds, and quality flags for Inspector to read; it does not add a
-Matplotlib or other static-image review script under `tools/diagnostics/`.
-User-guide mechanism figures are not review views: their generator sits in
-`tools/` and its redraw rule in
-[`docs/user/assets/README.md`](../user/assets/README.md).
-Inspector does not read RAW; RAW acquisition stays with the producing
-diagnostic.
+A new review need adds Inspector rendering over existing evidence, or a
+producer that writes curves, peak bounds and quality flags for Inspector to
+read (`review-views-belong-to-inspector` import contract). RAW acquisition
+stays with the producing diagnostic.
 
 ## Retention And Retirement
 
