@@ -87,40 +87,57 @@ method support, and a found peak no writable value
   widen a gap, and missing injection order invents no links. Competitions are
   member facts that keep the measured alternate; no displayed ID decides a
   tie.
+- **Same-mass neighbours come from the peak's own XIC.** Every measured peak
+  carries the other segments of the XIC it was measured in that lie 0.1 to
+  1.5 min from its apex and are at least 5% of its height: the other peaks of
+  its mass in its own injection. They are read once, when the peak is
+  measured, kept with the peak and in the grouping snapshot, and are the only
+  answer linking, joining, a row's place and Backfill use. A neighbour at
+  least 20% as tall is comparable: another compound's peak, not a shoulder.
+  The XIC holds 94% of the same-mass peaks Discovery accepted in the same
+  injection, 60% of the weaker peaks final grouping reads, and peaks no
+  CID-NL event marked.
 - **A shift two same-mass pairs share is linked first.** Peaks of one mass
   around one RT keep their elution order and spacing between injections,
   whatever moves them. Nearest-first alone loses that: when a compound steps
   by about half the distance to a same-mass neighbour, or drifts that distance
   within the eight injections a link may span, its peak is as near to the
   neighbour's earlier peak as to its own. A link implies a shift between its
-  two injections; when the same shift (within 0.08 min) also joins another
-  pair of their same-mass peaks within 0.8 min, the link is made before every
-  link without such a pair. A peak within 0.08 min of either end is the same
-  evidence, not a second pair, and counting pairs instead of asking for one
-  made crowded channels worse. A mass with one peak in every injection links
-  as before; 15% of the peaks of 85RAW and of oil have a same-mass neighbour
-  within 0.8 min. The evidence is simulated isomers on 85RAW: every
-  mass-unique compound copied 0.2 or 0.4 min later. With the scored
-  compound's elution family withheld from every model, missed members fell
-  from 11.6% to 4.4% and wrong members from 2.4% to 0.4% at 0.4 min, and from
-  18.2% to 5.0% and 11.5% to 0.4% at 0.2 min; lines recovered whole rose from
-  48% to 59% and from 20% to 54%. A copy moves exactly as its original, which
-  is what the rule uses. Through the whole grouping, without withholding, a
-  copy at 0.4 min with 2 s of independent noise that drifts 30% less or more
-  than its original still went from 10.3% missed and 3.6% wrong to 5.7% and
-  1.6%, and from 13.2% and 3.3% to 6.3% and 1.3%; at 0.2 min from 18.9% and
-  5.3% to 7.7% and 2.6%, and from 27.6% and 9.4% to 11.6% and 4.6%. Real
-  peaks show no gain: with the rule off and on in the same code, the
-  injections where two same-mass rows swap elution order are 20 and 17 of
-  about 25,700 on 85RAW and 7 and 8 on oil, the members more than 6 s off
-  their row's own order trend are 11.1% and 11.4% on 85RAW (35.8% and 37.7%
-  in the rows that differ) and 9.0% and 9.0% on oil, and Matrix size and
-  pooled-QC area CV are unchanged, although 10.2% of 85RAW's peaks and 0.6%
-  of oil's changed group. Mass-unique compounds have no same-mass neighbour,
-  so the truth set cannot see the rule on real peaks. Both bounds were chosen
-  on this batch: 0.08 min on the simulated isomers, and 0.8 min because a
-  1.5 min window let evenly spaced same-mass lines support a shift by one
-  line (order swaps 51 on 85RAW and 19 on oil).
+  two injections; when both peaks have a comparable neighbour within 0.8 min
+  at offsets agreeing within 0.08 min, the shift also joins that pair, and
+  the link is made before every link without such a pair. A mass with one
+  peak in every injection links as before. The evidence is simulated isomers
+  on 85RAW: every mass-unique compound copied 0.2 or 0.4 min later, copy and
+  original seeing each other in their XIC, the scored compound's elution
+  family withheld from every model. At 0.4 min missed members fell from 9.3%
+  to 2.0%, wrong members from 1.7% to 0.3% and lines recovered whole rose from
+  62% to 81%; at 0.2 min from 14.9% to 2.5%, 8.3% to 0.4% and 23% to 75%.
+  Mass-unique compounds have no same-mass neighbour, so the truth set cannot
+  see the rule on real peaks. The bounds were chosen on this batch: 0.08 min
+  on the simulated isomers; 0.8 min because a 1.5 min window let evenly
+  spaced same-mass lines support a shift by one line (order swaps 51 on 85RAW
+  and 19 on oil); and 20% because shorter segments paired shifts by chance:
+  replaying 85RAW's final grouping, the injections where two same-mass rows
+  swap elution order were 44 with every neighbour counted and 24 with
+  comparable ones only.
+- **A row keeps its place between two same-mass peaks.** Two compounds of
+  one mass keep their elution order in every injection, but where a
+  coordinate is off by about their distance the wrong one is the nearer. A
+  row is the earlier of two when nine in ten of its direct peaks have no
+  neighbour before them and at least three have a comparable one after them,
+  and the later of two the other way round. Final grouping releases a member
+  that stands where the companion stands, with a neighbour at least half its
+  height on the row's empty side and no comparable one on the other, and gives
+  the row that injection's peak in the row's place where a smaller band holds
+  it. [Backfill](backfill.md) reads the same place. A member with comparable
+  neighbours on both sides is one of three and is not judged; only a side
+  that is always empty places a row, because which other compounds of the
+  mass a sample holds varies with the tissue. On 85RAW the m/z 348.212 row
+  took the 12.29 min peak in five injections, each with a peak 0.7 to 1.2 min
+  before it left in a rejected five-member band; it now holds the earlier
+  one, as `BenignfatBC1067_DNA` at 11.50 min. The bounds come from three rows
+  of this batch. A released cell with no peak in the row's place stays empty:
+  a removed wrong value is not replaced by a guess.
 - **Drift seeds merge first** when one joint fit explains them; relinking
   uses the seed's frozen drift, never a fit refitted to the peaks it would
   add.
@@ -176,8 +193,8 @@ method support, and a found peak no writable value
   Linking follows the nearest peak, so it can step onto the neighbouring line
   where every line of an injection jumps together. The spacing inside one
   injection survives such a jump: two bands whose members mostly sit on
-  opposite sides of one pair of peaks do not join on the strength of a weak
-  line or a shared distance to a third band. The direct level match above
+  opposite sides of one pair of peaks, as their own XICs show, do not join on
+  the strength of a weak line or a shared distance to a third band. The direct level match above
   keeps its own co-occurrence and whole-row checks.
 - **A join that fails the row checks is undone, not discarded.** Joined bands
   are checked for shape and contrast as one row. When the joined row fails and

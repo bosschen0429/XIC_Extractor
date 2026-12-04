@@ -45,6 +45,13 @@ their limits.
   In Untargeted, the distance beyond those neighbors does not by itself
   invalidate the fitted location. A group-center fallback is not a fitted
   location. The center stays a reference and display coordinate, not an identity key.
+- **A row's place picks between same-mass peaks.** A forecast names an RT,
+  and the peak found there may be the other one of a row's two
+  [same-mass peaks](alignment.md#why-it-works-this-way). Where the row's place
+  is known and the found peak stands where the companion stands, Backfill
+  measures the segment on the row's side of the same XIC instead, provided
+  that segment has the row's empty side empty itself. Admission refuses a
+  found peak that is still the companion's (`claimed_elsewhere`).
 - **Unreliable localization does not block.** When held-out residuals are too
   large, Backfill still evaluates qualified candidates inside the acquired
   window, flagged as low confidence, rather than guessing a peak or widening
