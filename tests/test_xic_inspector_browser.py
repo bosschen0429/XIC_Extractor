@@ -1420,16 +1420,30 @@ def test_low_snr_hint_is_sample_scoped_and_does_not_replace_matrix_value(
     assert matrix.read_bytes() == before
 
 
+_REGROUPED = "可能改歸另一組：1 個峰，RT 1.2 min"
+
+
 @pytest.mark.parametrize(
-    "phase,flag",
-    [("initial", "accepted_competition"), ("backfill", "backfill_competition")],
+    "phase,flag,alternative,label",
+    [
+        ("initial", "accepted_competition", None, _REGROUPED),
+        ("backfill", "backfill_competition", None, _REGROUPED),
+        (
+            "initial",
+            "accepted_competition",
+            [[["S1", 500.0, 1.0], ["S2", 500.0, 1.3]]],
+            "◇ 選了 RT 1.10 min 的峰；另一個可行選擇是 RT 1.30 min 的峰",
+        ),
+    ],
 )
 def test_accepted_competition_is_visible_only_on_its_sample(
-    review_page, tmp_path, phase, flag
+    review_page, tmp_path, phase, flag, alternative, label
 ):
     from tests.explanation_review_fixtures import _competition_review_report
 
-    report, matrix = _competition_review_report(tmp_path, phase=phase, flag=flag)
+    report, matrix = _competition_review_report(
+        tmp_path, phase=phase, flag=flag, alternative=alternative
+    )
     before = matrix.read_bytes()
     payload = prepare_report(
         report, SelectionRequest(strategy="query", group_ids=("G1",))
@@ -1448,9 +1462,7 @@ def test_accepted_competition_is_visible_only_on_its_sample(
     expect(strong.locator(".competition-mark")).to_have_count(0)
     expect(competing.locator(".competition-mark")).to_have_count(1)
     competing.hover()
-    expect(root.locator(".curve-tooltip")).to_contain_text(
-        "可能改歸另一組：1 個峰，RT 1.2 min"
-    )
+    expect(root.locator(".curve-tooltip")).to_contain_text(label)
     expect(strong).to_contain_text("1.000e+3")
     expect(competing).to_contain_text("2.000e+3")
     expect(root).not_to_contain_text("成本")
