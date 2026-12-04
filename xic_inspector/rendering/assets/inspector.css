@@ -208,7 +208,7 @@
 .xic-inspector .curve-list-tools [data-curve-clear] { flex:none;padding:3px 7px;border-color:transparent;background:transparent;color:var(--accent);font-size:18px; }
 .xic-inspector .curve-sort { min-height:24px;padding:0;border:0;background:none;color:inherit;font:inherit;cursor:pointer; }
 .xic-inspector .curve-sort[aria-pressed="true"]::after { content:" ▾"; }
-.xic-inspector .curve-sample-table { --cell-name-w:calc(min(var(--cell-name,24ch) * .8,340px) + 52px);--cell-col:calc(var(--cell-name-w) + 208px);--cell-gap:28px;display:block;max-width:max(640px,calc(var(--cell-max,6) * (var(--cell-col) + var(--cell-gap)) * 1.4));font-size:12px; }
+.xic-inspector .curve-sample-table { --cell-col:var(--cell-width,320px);--cell-gap:28px;display:block;max-width:max(640px,calc(var(--cell-max,6) * (var(--cell-col) + var(--cell-gap)) * 1.4));font-size:12px; }
 .xic-inspector .curve-sample-table :is(thead,tbody) { display:block;columns:var(--cell-col) var(--cell-max,6);column-gap:var(--cell-gap); }
 .xic-inspector .curve-sample-table thead { column-fill:auto;height:33px;overflow:hidden;background:var(--surface); }
 .xic-inspector .curve-sample-table tr { display:grid;grid-template-columns:28px minmax(0,1fr) 68px;align-items:center;min-height:32px;border-bottom:1px solid var(--line);break-inside:avoid; }

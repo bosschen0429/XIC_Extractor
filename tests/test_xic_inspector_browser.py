@@ -979,6 +979,25 @@ def test_sample_table_lists_many_samples_below_a_full_width_plot(review_page):
         assert sample_list.evaluate(
             "node=>node.scrollHeight<=node.clientHeight&&node.scrollWidth<=node.clientWidth"
         )
+        layout = sample_list.evaluate("""node => {
+            const rows = [...node.querySelectorAll('.curve-sample-row')];
+            const names = [...node.querySelectorAll('.curve-sample-name')];
+            const distinct = s =>
+                new Set(rows.map(r => Math.round(r.getBoundingClientRect()[s]))).size;
+            return {
+                columns: distinct('left'),
+                heights: distinct('height'),
+                clipped: names.filter(n => n.scrollWidth > n.clientWidth + 1).length,
+                overflowing: rows.filter(r => {
+                    const cell = r.querySelector('.cell-sample');
+                    return cell.scrollWidth > cell.clientWidth + 1;
+                }).length,
+            };
+        }""")
+        assert layout["columns"] == {1360: 2, 1024: 1, 390: 1}[width]
+        if width > 390:
+            assert layout["heights"] == 1
+            assert layout["clipped"] == 0 and layout["overflowing"] == 0
         expect(_control(root, "svg-raw").locator("polyline")).to_have_count(85)
 
 
