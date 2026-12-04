@@ -527,6 +527,46 @@
   min-height: 30px;
 }
 
+main.analysis-page .page-header,
+main.analysis-page .analysis-layout {
+  max-width: 920px;
+  margin-inline: auto;
+}
+main.analysis-page .analysis-layout {
+  grid-template-columns: minmax(0, 1fr);
+}
+main.analysis-page .analysis-rail {
+  position: sticky;
+  top: auto;
+  bottom: 0;
+  z-index: 5;
+  max-height: 50vh;
+  overflow: auto;
+  padding-bottom: 16px;
+  background: linear-gradient(transparent, var(--bg) 16px);
+}
+main.analysis-page .run-card {
+  flex-flow: row wrap;
+  align-items: center;
+}
+main.analysis-page .run-card > :not(button) {
+  flex-basis: 100%;
+}
+main.analysis-page .run-card > h2 {
+  flex-basis: auto;
+}
+main.analysis-page .run-card > .checklist {
+  flex: 1 1 0;
+  flex-flow: row wrap;
+  gap: 2px 16px;
+  margin: 0;
+}
+main.analysis-page .run-card > .primary {
+  flex: 1;
+}
+main.analysis-page .run-card > button:not(.primary) {
+  width: auto;
+}
 @media (max-width: 1180px) {
   .analysis-layout {
     grid-template-columns: minmax(0, 1fr) 300px;
@@ -540,29 +580,6 @@
     position: static;
     max-height: none;
     overflow: visible;
-  }
-  main.analysis-page .analysis-rail {
-    position: sticky;
-    top: auto;
-    bottom: 0;
-    z-index: 5;
-    max-height: 50vh;
-    overflow: auto;
-    padding-bottom: 12px;
-    background: var(--bg);
-  }
-  main.analysis-page .run-card {
-    flex-flow: row wrap;
-    align-items: center;
-  }
-  main.analysis-page .run-card > :not(button) {
-    flex-basis: 100%;
-  }
-  main.analysis-page .run-card > .primary {
-    flex: 1;
-  }
-  main.analysis-page .run-card > button:not(.primary) {
-    width: auto;
   }
 }
 @media (max-width: 700px) {
