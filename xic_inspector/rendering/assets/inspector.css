@@ -211,10 +211,10 @@
 .xic-inspector .curve-sample-table { --cell-name-w:calc(min(var(--cell-name,24ch) * .8,340px) + 52px);--cell-col:calc(var(--cell-name-w) + 208px);--cell-gap:28px;display:block;max-width:max(640px,calc(var(--cell-max,6) * (var(--cell-col) + var(--cell-gap)) * 1.4));font-size:12px; }
 .xic-inspector .curve-sample-table :is(thead,tbody) { display:block;columns:var(--cell-col) var(--cell-max,6);column-gap:var(--cell-gap); }
 .xic-inspector .curve-sample-table thead { column-fill:auto;height:33px;overflow:hidden;background:var(--surface); }
-.xic-inspector .curve-sample-table tr { display:grid;grid-template-columns:28px minmax(0,1fr) 68px;align-items:center;min-height:32px;border-bottom:1px solid var(--line);break-inside:avoid; }
+.xic-inspector .curve-sample-table tr { display:grid;grid-template-columns:28px minmax(0,1fr) 68px;align-items:center;min-height:32px;max-width:var(--cell-col);border-bottom:1px solid var(--line);break-inside:avoid; }
 .xic-inspector .curve-sample-table :is(td,th) { min-width:0;padding:3px 8px;border:0;background:none; }
 .xic-inspector .curve-sample-table :is(td.num,th:nth-child(n+3)) { text-align:center; }
-.xic-inspector .curve-sample-table .curve-group-row { display:block;column-span:all;min-height:0;border-bottom:0; }
+.xic-inspector .curve-sample-table .curve-group-row { display:block;column-span:all;min-height:0;max-width:none;border-bottom:0; }
 .xic-inspector .curve-sample-table .curve-group-row th { display:block;padding:0; }
 .xic-inspector .curve-sample-group[data-collapsed] .curve-sample-row { display:none; }
 .xic-inspector .curve-collapse { display:flex;align-items:center;gap:5px;width:100%;padding:5px 3px;border:0;background:transparent;color:var(--muted);text-align:left;font-size:12px;font-weight:600; }
@@ -223,7 +223,7 @@
 .xic-inspector .curve-group-name { min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis; }
 .xic-inspector .curve-group-count { flex:none;color:var(--subtle);font-size:11px;font-variant-numeric:tabular-nums; }
 .xic-inspector .curve-sample-table .cell-sample { display:flex;flex-wrap:nowrap;align-items:center;gap:0 10px; }
-.xic-inspector .curve-sample-table .cell-explain { flex:0 1000 auto;min-width:0;margin:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis; }
+.xic-inspector .curve-sample-table .cell-explain { flex:1 1 0;min-width:0;margin:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis; }
 .xic-inspector .curve-sample-table .cell-curve { flex:none;margin-left:auto;white-space:nowrap; }
 .xic-inspector .curve-sample-focus { flex:0 1 auto;display:flex;align-items:center;justify-content:flex-start;gap:7px;min-width:0;min-height:0;padding:3px 0;border:0;background:transparent;color:var(--ink);text-align:left;font-size:12px; }
 .xic-inspector .curve-sample-focus:hover { background:transparent; }
