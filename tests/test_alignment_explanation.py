@@ -620,10 +620,15 @@ def test_each_producible_cell_state_round_trips_distinctly(tmp_path):
 
     from xic_extractor.alignment.cell_decision.owner import CellOrigin, NoWriteState
     from xic_extractor.alignment_explanation.reader import read_row_cell_values
-    from xic_extractor.alignment_explanation.review import review_cell
+    from xic_extractor.alignment_explanation.review import (
+        NO_VALUE_STATES,
+        VALUE_STATES,
+        review_cell,
+    )
 
     origins = get_args(CellOrigin)
     reasons = get_args(NoWriteState)
+    assert (set(VALUE_STATES), set(NO_VALUE_STATES)) == (set(origins), set(reasons))
     decisions = [("numeric", origin) for origin in origins]
     decisions.append(("not_quantifiable", "detected"))
     decisions += [(reason, None) for reason in reasons]
