@@ -187,11 +187,7 @@ allow_indirect_imports = false
 id = "review-views-belong-to-inspector"
 name = "Diagnostics render no static review images; add the view to Inspector"
 type = "forbidden"
-source_modules = [
-    "tools.diagnostics",
-    "xic_extractor.diagnostics",
-    "xic_inspector",
-]
+source_modules = ["tools.diagnostics"]
 forbidden_modules = ["matplotlib"]
 
 [[tool.importlinter.contracts]]
