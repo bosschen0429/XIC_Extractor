@@ -1,6 +1,6 @@
 "use strict";
 import { bindCuration, curation, prepareResult } from "./analysis_curation.js";
-import { bindExclusion } from "./analysis_exclusion.js";
+import { bindTools } from "./analysis_tools.js";
 import { bindJobs, renderJob } from "./analysis_jobs.js";
 import { bindReader, renderReaderSetup } from "./analysis_reader.js";
 import { renderResults } from "./analysis_results.js";
@@ -174,7 +174,7 @@ try {
   bindUntargeted();
   bindSamples();
   const observeAnalysis = bindJobs(state.config.analysis);
-  bindExclusion();
+  bindTools();
   bindCuration();
   bindShell();
   targetCount();
@@ -246,7 +246,7 @@ function bindShell() {
     } else if (event.key === "Enter") {
       event.preventDefault();
       if (!isBusy() && !showingResult())
-        $(`${state.view}-start`).click();
+        (state.view === "tools" ? document.querySelector(".tool-panel:not([hidden]) .tool-head .primary") : $(`${state.view}-start`))?.click();
     } else if (
       event.key.toLowerCase() === "s" &&
       ["targeted", "untargeted"].includes(state.view)

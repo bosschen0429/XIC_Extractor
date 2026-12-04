@@ -8,7 +8,7 @@ import {
   renderSampleSummary,
   resumeSampleListing,
 } from "./analysis_samples.js";
-import { openTools } from "./analysis_exclusion.js";
+import { openTools, toolJobs, toolShown } from "./analysis_tools.js";
 import { createAnalysisSession } from "./analysis_session.js";
 import {
   dirty,
@@ -51,6 +51,7 @@ const jobNames = {
   samples: "讀取樣本資訊",
   curation: "整理矩陣",
   exclusion: "DDA 排除清單",
+  timeline: "進樣時間軸",
 };
 const jobPage = { targeted: "targeted", curation: "untargeted" };
 export const pageOf = (job) => job?.page || jobPage[job?.kind] || "untargeted";
@@ -64,7 +65,7 @@ async function acceptedStart(kind, job, acceptSampleRead) {
   if (acceptSampleRead) acceptSampleRead(job);
   if (kind === "untargeted") dirty("untargeted", false);
   if (kind === "targeted") dirtyTargeted(false);
-  if (!["exclusion", "samples"].includes(kind))
+  if (!toolJobs.has(kind) && kind !== "samples")
     status("分析已開始；關閉分頁不會中斷。");
 }
 const publishing = (snapshot, job) =>
@@ -75,12 +76,12 @@ function renderActivity() {
   const job = snapshot.job;
   const pill = $("activity");
   const page = pageOf(job);
-  const exclusion = job?.kind === "exclusion";
+  const tool = toolJobs.has(job?.kind);
   const recentlyFinished =
     snapshot.lastCompletionAt && Date.now() - snapshot.lastCompletionAt < 20000;
   const visible =
     job &&
-    (snapshot.running || ((exclusion || state.view !== page) && recentlyFinished));
+    (snapshot.running || ((tool || state.view !== page) && recentlyFinished));
   pill.hidden = !visible;
   if (!visible) return;
   const percent =
@@ -97,7 +98,7 @@ function renderActivity() {
       : ui.icon(job.status === "succeeded" ? "check-circle" : "alert"),
     el("span", label, "activity-label"),
   );
-  pill.onclick = exclusion ? openTools : () => selectView(page);
+  pill.onclick = tool ? () => openTools(job.kind) : () => selectView(page);
 }
 const curationResultShown = () =>
   showingResult() && $("curation-result").checkVisibility();
@@ -112,8 +113,8 @@ export function renderJob() {
   if (sampleSummary) renderSampleSummary(sampleSummary, "target-samples");
   const card = $("analysis-job");
   const onResult = showingResult();
-  const exclusion = job?.kind === "exclusion";
-  const slotName = exclusion ? "exclusion" : onResult ? "curation" : state.view;
+  const tool = toolJobs.has(job?.kind);
+  const slotName = tool ? job.kind : onResult ? "curation" : state.view;
   const slot = document.querySelector(`[data-job-slot="${slotName}"]`);
   if (slot && card.parentElement !== slot) slot.append(card);
   const summarizedByResult =
@@ -124,7 +125,7 @@ export function renderJob() {
   card.hidden =
     !job ||
     summarizedByResult ||
-    (!exclusion &&
+    (!tool &&
       (onResult ? job.kind !== "curation" : pageOf(job) !== state.view));
   lock();
   renderActivity();
@@ -162,7 +163,7 @@ export function renderJob() {
     $("analysis-progress").max = job.total;
     $("analysis-progress").value = job.completed;
   } else $("analysis-progress").removeAttribute("value");
-  $("analysis-stop").hidden = !snapshot.running || job.kind === "exclusion";
+  $("analysis-stop").hidden = !snapshot.running || toolJobs.has(job.kind);
   $("analysis-stop").disabled = !snapshot.canCancel;
   const filesOpen = $("analysis-job-outputs").querySelector("details")?.open;
   $("analysis-job-outputs").replaceChildren();
@@ -178,7 +179,7 @@ export function renderJob() {
 
 async function completeJob(snapshot, job, resumed) {
   const card = $("analysis-job");
-  const showingExclusion = job.kind === "exclusion" && $("tools-dialog").open;
+  const showingTool = toolJobs.has(job.kind) && toolShown(job.kind);
   if (job.kind === "samples") {
     const applied = sampleMetadata.completeJob(job, resumed);
     resumeSampleListing(job.status === "cancelled");
@@ -190,10 +191,10 @@ async function completeJob(snapshot, job, resumed) {
       curationPublished(snapshot.results.curation);
       if (!curationResultShown())
         done(`整理矩陣完成：${snapshot.results.curation.output_dir}`);
-    } else if (job.kind !== "samples" && !showingExclusion) {
+    } else if (job.kind !== "samples" && !showingTool) {
       done(`${jobNames[job.kind]}完成。`);
     }
-  } else if (card.hidden || (job.kind === "exclusion" && !showingExclusion))
+  } else if (card.hidden || (toolJobs.has(job.kind) && !showingTool))
     status(
       `${jobNames[job.kind]}${jobLabels[job.status]}：${job.error || "先前結果仍可檢閱。"}`,
       job.status === "failed",

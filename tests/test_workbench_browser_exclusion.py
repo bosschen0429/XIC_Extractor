@@ -68,7 +68,10 @@ def test_dda_exclusion_builds_fresh_import_files_with_target_protection(
     )
     tools = topbar.get_by_role("button", name="工具", exact=True)
     tools.click()
-    dialog = page.get_by_role("dialog", name="工具", exact=True)
+    expect(page.locator("#workspace-tools")).to_be_visible()
+    expect(tools).to_have_attribute("aria-current", "page")
+    page.locator(".tools-nav [data-tool=exclusion]").click()
+    dialog = page.locator("#tool-exclusion")
     expect(
         dialog.get_by_role("heading", name="DDA 排除清單", exact=True)
     ).to_be_visible()
@@ -119,8 +122,7 @@ def test_dda_exclusion_builds_fresh_import_files_with_target_protection(
     expect(result.get_by_text(str(second), exact=True)).to_be_visible()
     assert not (tmp_path / "methods_exclusion_3").exists()
 
-    page.keyboard.press("Escape")
+    page.locator(".view-tabs [data-view=untargeted]").click()
     expect(dialog).not_to_be_visible()
-    expect(tools).to_be_focused()
     expect(draft).to_be_visible()
     expect(draft).to_have_value(draft_path)

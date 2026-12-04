@@ -16,6 +16,7 @@ PICKER_KINDS: dict[str, tuple[str, str] | None] = {
     "samples": ("樣本資料", "*.tsv *.csv"),
     "preset": ("方法設定", "*.toml"),
     "exclusion-recipe": ("排除清單配方", "*.toml"),
+    "sequence": ("序列檔", "*.sld"),
     "file": ("設定檔", "*.csv *.tsv *.xlsx *.json *.toml *.txt"),
 }
 

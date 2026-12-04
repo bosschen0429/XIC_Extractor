@@ -44,6 +44,10 @@ export function showMode(mode) {
         mode === "setup" && node.dataset.view === state.view ? "page" : "false",
       ),
     );
+  $("open-tools").setAttribute(
+    "aria-current",
+    mode === "setup" && state.view === "tools" ? "page" : "false",
+  );
 }
 export function showResult() {
   if (!showingResult()) navigation.push();
@@ -51,7 +55,7 @@ export function showResult() {
   window.scrollTo(0, 0);
   $("batch-title").focus({ preventScroll: true });
 }
-export const setupViews = ["targeted", "untargeted"];
+export const setupViews = ["targeted", "untargeted", "tools"];
 export function selectView(view, persist = true) {
   if (persist && (view !== state.view || showingResult()))
     navigation.push();

@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from tools.diagnostics import build_injection_timeline as cli
+from xic_extractor.applications import injection_timeline as publisher
 from xic_extractor.diagnostics.injection_timeline_review import (
     PerturbationPolicy,
     compare_sequence,
@@ -71,7 +72,7 @@ def test_recursive_discovery_preserves_cross_folder_previous_injection(
     (tmp_path / "except sample").mkdir()
     for name in ("sample.raw", "blank.RAW", "except sample/normal.raw", "ignore.txt"):
         (tmp_path / name).touch()
-    paths = cli.discover_raw_files(tmp_path)
+    paths = publisher.discover_raw_files(tmp_path)
     assert {p.relative_to(tmp_path).as_posix() for p in paths} == {
         "sample.raw",
         "blank.RAW",
@@ -191,9 +192,9 @@ def test_cli_persists_policy_provenance_and_review_values(
 ) -> None:
     (tmp_path / "blank.raw").touch()
     (tmp_path / "sample.raw").touch()
-    monkeypatch.setattr(cli, "preflight_raw_reader", lambda dll: [])
+    monkeypatch.setattr(publisher, "preflight_raw_reader", lambda dll: [])
     monkeypatch.setattr(
-        cli,
+        publisher,
         "read_raw_injection_header",
         lambda path, dll: header(
             path.stem,
@@ -202,7 +203,7 @@ def test_cli_persists_policy_provenance_and_review_values(
         ),
     )
     monkeypatch.setattr(
-        cli,
+        publisher,
         "raw_trace_reader",
         lambda dll: (
             lambda raw_path: (

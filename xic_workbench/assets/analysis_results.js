@@ -5,6 +5,7 @@ import {
   showCurationResult,
 } from "./analysis_curation.js";
 import { analysis } from "./analysis_state.js";
+import { renderTimeline } from "./analysis_tools.js";
 import { $, api, button, el, pathTail, ui } from "./analysis_ui.js";
 import { openReview } from "./workspace.js";
 
@@ -13,6 +14,7 @@ export const resultIds = {
   untargeted: "untargeted-result",
   curation: "curation-result",
   exclusion: "exclusion-result",
+  timeline: "timeline-result",
 };
 
 export function artifactLink(artifact, label = artifact.name) {
@@ -107,6 +109,18 @@ function resultBase(kind, result) {
   return { container, downloads, details };
 }
 export function renderResults() {
+  const timeline = analysis.snapshot.results.timeline;
+  if (timeline) {
+    const downloads = el("div", undefined, "artifact-list");
+    for (const artifact of timeline.artifacts || [])
+      downloads.append(
+        artifactLink(
+          artifact,
+          artifact.path === timeline.tsv_path ? "下載 TSV" : "下載 JSON",
+        ),
+      );
+    renderTimeline(timeline, downloads);
+  }
   const exclusion = analysis.snapshot.results.exclusion;
   if (exclusion) {
     const container = $(resultIds.exclusion);

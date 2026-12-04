@@ -83,8 +83,8 @@ _ASSETS = {
         "analysis_curation.js",
         "text/javascript; charset=utf-8",
     ),
-    "/assets/analysis_exclusion.js": (
-        "analysis_exclusion.js",
+    "/assets/analysis_tools.js": (
+        "analysis_tools.js",
         "text/javascript; charset=utf-8",
     ),
     "/assets/analysis_reader.js": (

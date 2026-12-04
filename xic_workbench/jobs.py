@@ -100,7 +100,14 @@ class AnalysisJobs:
         *,
         curation: Callable[[], dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
-        if kind not in {"targeted", "untargeted", "samples", "curation", "exclusion"}:
+        if kind not in {
+            "targeted",
+            "untargeted",
+            "samples",
+            "curation",
+            "exclusion",
+            "timeline",
+        }:
             raise ValueError("不支援此工作類型。")
         with self._lock:
             if self.busy:
@@ -299,6 +306,22 @@ class AnalysisJobs:
                 "dll_dir": str(inputs.get("dll_dir") or ""),
             }
             return result
+        if kind == "timeline":
+            from xic_extractor.applications.injection_timeline import (
+                publish_injection_timeline,
+            )
+
+            raw_dir = Path(values["raw_dir"]).expanduser().resolve()
+            output_root = Path(values["output_dir"]).expanduser().resolve()
+            stamp = time.strftime("%Y%m%d_%H%M%S")
+            folder = output_root / f"{stamp}_injection_timeline_{raw_dir.name}"
+            return publish_injection_timeline(
+                raw_dir,
+                Path(values["dll_dir"]),
+                folder / "injection_timeline.json",
+                sld_paths=[Path(path) for path in values.get("sld") or []],
+                progress=self._progress,
+            )
         if kind == "exclusion":
             from xic_extractor.applications.exclusion_list import (
                 generate_exclusion_lists,

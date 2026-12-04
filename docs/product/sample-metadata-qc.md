@@ -45,7 +45,8 @@ batches.
   header and order parity alone is engineering evidence.
 - **Unreadable RAW** fails only when it would be analyzed; other unreadable
   files stay listed with a warning, because listing decides no membership.
-- **The injection timeline pre-flag** targets a short method followed closely
+- **The injection timeline pre-flag** (Workbench Tools, or the
+  `build_injection_timeline` diagnostic) targets a short method followed closely
   by a long one, which can leave the gradient or column unsettled. Its
   thresholds describe a possible perturbation, not a validated classifier.
   A RAW missing from the supplied root is not proof that an injection never
