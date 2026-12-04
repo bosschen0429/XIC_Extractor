@@ -45,8 +45,6 @@ filenames. Files saved only to replay the Matrix stage are not downloads.
 | `sample_metadata.py` | sample metadata parsing, RAW mapping and role inference; a run's samples are `SampleMetadata` rows |
 | `matrix_curation/` | post-Alignment curation over a published Matrix and its export; never Alignment decisions or normalization |
 | [`EvidenceLocator`](../../xic_extractor/evidence_artifacts.py) | tells a reader where the explanation and Matrix are and which attempt to expect; it does not certify their contents |
-| `processing_identity.py` | RAW source fingerprints checked at file handoffs |
-| `acquisition_contract.py` | capability-bound acquisition batches and call/point facts |
 
 **Does this explanation belong to this Matrix?** Publication records the Matrix
 SHA-256 in run metadata and in the explanation when written. When opening the
@@ -70,13 +68,6 @@ partition is never a feature boundary.
 
 ## Configuration
 
-| Owner | Responsibility |
-| --- | --- |
-| `configuration.target_list_files` | strict Targeted target-list XLSX exchange |
-| `configuration.workspace_state` | local JSON application, batch and target persistence |
-| `configuration.delta_mass` | shared pure pattern settings and bound Discovery strategy |
-| `configuration.targeted_identification` | named all/any condition intake and quantitation-relative Delta Mass conversion |
-
 Targeted acquisition reuses Discovery's matcher and CID-NL evaluation on the
 same physical candidates; only method-admitted candidates enter completion, and
 `evidence.targeted_identification` keeps clause answers for output and Inspector.
@@ -90,9 +81,6 @@ resources in `configuration/data/`.
 - `raw_reader` loads the Thermo DLL, opens and closes native handles, and
   copies RAW/SLD facts into Python values. Its caller controls how long to
   keep a handle open; only the adapter calls the DLL.
-- `raw_source_binding` verifies file revisions at admission, cache replay and
-  before/after vendor opening; it does not interpret spectra.
-- `raw_sequence` resolves analysis membership and chronology from adapter facts.
 - `raw_mass_recalibration` owns in-memory restoration decisions and arithmetic;
   it is not implemented by a facade.
 
