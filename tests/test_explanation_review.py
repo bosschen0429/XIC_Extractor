@@ -10,6 +10,7 @@ from tests.alignment_explanation_fixtures import (
     explanation_summary,
     run_alignment_fixture,
     write_alignment_explanation,
+    write_pre_1410_explanation,
 )
 from tests.explanation_review_fixtures import (
     _competition_review_report,
@@ -90,6 +91,18 @@ def test_explanation_from_an_older_alignment_is_rejected_on_open(
         read_alignment_explanation(source)
     with pytest.raises(ExplanationError, match="請重新執行 Alignment"):
         read_review_evidence(source)
+
+
+def test_explanation_written_before_integer_peak_references_is_rejected(tmp_path):
+    """A file in the pre-#1410 format (string peak keys, variant + origin) is
+    not read or converted; its Alignment is rerun."""
+    source = write_pre_1410_explanation(tmp_path / "alignment_explanation.sqlite")
+    before = source.read_bytes()
+    with pytest.raises(ExplanationError, match="請重新執行 Alignment"):
+        read_alignment_explanation(source)
+    with pytest.raises(ExplanationError, match="請重新執行 Alignment"):
+        read_review_evidence(source)
+    assert source.read_bytes() == before
 
 
 @pytest.mark.parametrize(
