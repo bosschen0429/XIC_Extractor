@@ -12,8 +12,11 @@
   --shadow-lg: 0 24px 64px rgb(16 28 26 / 22%);
   --focus: 0 0 0 3px rgb(21 94 117 / 24%);
   --backdrop: rgb(19 28 26 / 42%);
+  --ring: 0 0 0 1px rgb(16 28 26 / 9%), 0 2px 2px rgb(16 28 26 / 4%);
+  --ring-raised: 0 0 0 1px rgb(16 28 26 / 9%), 0 2px 2px rgb(16 28 26 / 4%),
+    0 10px 20px -10px rgb(16 28 26 / 14%);
   --radius: 12px;
-  --radius-sm: 8px;
+  --radius-sm: 6px;
   --topbar-h: 56px;
   scroll-padding-top: calc(var(--topbar-h) + 16px);
   font:
@@ -30,6 +33,8 @@
   --shadow-lg: 0 24px 70px rgb(0 0 0 / 55%);
   --focus: 0 0 0 3px rgb(163 194 239 / 28%);
   --backdrop: rgb(6 8 12 / 66%);
+  --ring: 0 0 0 1px rgb(255 255 255 / 9%);
+  --ring-raised: 0 0 0 1px rgb(255 255 255 / 11%), 0 10px 24px rgb(0 0 0 / 40%);
 }
 * {
   box-sizing: border-box;
@@ -125,8 +130,8 @@ button,
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-height: 34px;
-  padding: 6px 13px;
+  min-height: 32px;
+  padding: 6px 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--surface);
@@ -382,10 +387,10 @@ input.path,
 .list-panel,
 .detail-card {
   min-width: 0;
-  border: 1px solid var(--border);
+  border: 1px solid transparent;
   border-radius: var(--radius);
   background: var(--surface);
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--ring);
 }
 .source-card {
   padding: 18px 20px;
@@ -599,30 +604,25 @@ body.offline .brand-name small::before {
 }
 .view-tabs {
   display: flex;
-  gap: 2px;
-  padding: 3px;
-  border-radius: 10px;
-  background: var(--surface-2);
-  border: 1px solid var(--line);
+  align-self: stretch;
+  gap: 20px;
 }
 .view-tabs button {
-  min-height: 30px;
-  padding: 5px 14px;
+  height: 100%;
+  padding: 0 2px;
   border: 0;
-  border-radius: 7px;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
   background: transparent;
   color: var(--muted);
 }
 .view-tabs button:hover {
-  background: var(--surface);
+  background: transparent;
   color: var(--ink);
 }
 .view-tabs button[aria-current="page"] {
-  background: var(--surface);
+  border-bottom-color: var(--ink);
   color: var(--ink);
-  box-shadow:
-    var(--shadow-sm),
-    0 0 0 1px var(--border);
 }
 .view-tabs button[aria-current="page"] .icon {
   color: var(--accent);
@@ -632,6 +632,15 @@ body.offline .brand-name small::before {
   align-items: center;
   gap: 4px;
   justify-self: end;
+}
+#open-result {
+  color: var(--ink);
+}
+#open-tools {
+  margin-left: 4px;
+  border-left: 1px solid var(--line);
+  border-radius: 0;
+  font-weight: 500;
 }
 .activity-pill {
   min-height: 30px;

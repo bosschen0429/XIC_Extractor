@@ -147,6 +147,11 @@ export function checklist(kind) {
         ];
   const shown = [...items, excludedItem(kind)].filter(Boolean);
   unfinished[kind] = shown.filter((item) => item.tone === "todo");
+  const pending = new Set(
+    unfinished[kind].map((item) => $(item.focus)?.closest(".step")),
+  );
+  for (const step of $(`${kind}-form`).querySelectorAll(":scope > .step"))
+    step.classList.toggle("pending", pending.has(step));
   const list = $(`${kind === "targeted" ? "target" : "untargeted"}-checklist`);
   list.replaceChildren(
     ...shown.map((item) => {

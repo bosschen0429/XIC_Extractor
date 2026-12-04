@@ -53,18 +53,73 @@
   margin-top: 1px;
 }
 .step-no {
+  position: relative;
+  z-index: 1;
   display: grid;
   place-items: center;
   width: 26px;
   height: 26px;
   flex: none;
   margin-top: -1px;
-  border-radius: 50%;
-  background: var(--accent-soft);
-  color: var(--accent);
-  font-size: 13px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--muted);
+  font: 600 12px/1 var(--mono);
+}
+.step.pending .step-no {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+:is(#targeted-form, #untargeted-form) {
+  position: relative;
+  gap: 0;
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--ring);
+}
+:is(#targeted-form, #untargeted-form)::before {
+  content: "";
+  position: absolute;
+  top: 34px;
+  bottom: 34px;
+  left: 33px;
+  width: 1px;
+  background: var(--border);
+}
+:is(#targeted-form, #untargeted-form) > .step {
+  position: relative;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+:is(#targeted-form, #untargeted-form) > .step + .step::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 58px;
+  right: 20px;
+  height: 1px;
+  background: var(--line);
+}
+.analysis-page .page-header h1 {
+  font-size: 28px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+}
+.analysis-rail .run-card {
+  box-shadow: var(--ring-raised);
+}
+.run-card > button:not(.primary) {
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+}
+.run-card > button:not(.primary):hover {
+  background: var(--surface-2);
+  color: var(--ink);
 }
 .step-action {
   flex: none;
@@ -485,6 +540,29 @@
     position: static;
     max-height: none;
     overflow: visible;
+  }
+  main.analysis-page .analysis-rail {
+    position: sticky;
+    top: auto;
+    bottom: 0;
+    z-index: 5;
+    max-height: 50vh;
+    overflow: auto;
+    padding-bottom: 12px;
+    background: var(--bg);
+  }
+  main.analysis-page .run-card {
+    flex-flow: row wrap;
+    align-items: center;
+  }
+  main.analysis-page .run-card > :not(button) {
+    flex-basis: 100%;
+  }
+  main.analysis-page .run-card > .primary {
+    flex: 1;
+  }
+  main.analysis-page .run-card > button:not(.primary) {
+    width: auto;
   }
 }
 @media (max-width: 700px) {
@@ -920,10 +998,15 @@
   display: none;
 }
 #curation-source-step.carried {
-  padding: 0;
+  order: 1;
+  padding: 0 4px;
   border: 0;
   background: none;
   box-shadow: none;
+}
+#curation-source-step.carried summary {
+  color: var(--muted);
+  font-weight: 500;
 }
 #curation-source-step.carried .step-body {
   margin-top: 0;
