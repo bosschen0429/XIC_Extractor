@@ -41,8 +41,8 @@ def test_tests_share_helpers_through_fixture_modules():
     found = sorted(_test_module_imports())
 
     assert not found, (
-        "Move the shared helper into a non-test module under tests/ "
-        "(docs/agent/testing.md#test-placement) instead of importing another "
+        "Move the shared helper into a fixture module under tests/ "
+        "(such as tests/membership_fixtures.py) instead of importing another "
         "test module:\n"
         + "\n".join(f"  {importer} imports {module}" for importer, module in found)
     )

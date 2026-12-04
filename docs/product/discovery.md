@@ -3,13 +3,11 @@
 Discovery answers which sample-local signals warrant further evaluation. It
 turns method-specific seed evidence and MS1 traces into reviewable candidates;
 a candidate does not establish cross-sample correspondence or a final value,
-and Discovery publishes no product value
-([Writer Authority](decision-policy.md#writer-authority)). Providers generate
+and Discovery publishes no product value. Providers generate
 candidates their own way but publish through one evidence contract, so
 Alignment, Backfill and the cell decision do not fork per provider. The code
 and its tests own the tolerances, statuses, tables and thresholds; this page
 keeps the boundaries, reasons, evidence and limits. The
-[Untargeted method](untargeted-method.md) owns the literature basis; the
 [Untargeted guide](../user/untargeted.md) owns commands and outputs.
 
 ## CID-NL Peaks And Events

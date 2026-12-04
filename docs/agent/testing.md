@@ -51,11 +51,7 @@ internal check retires its rejection tests in the same change.
    Workbook coordinates or formatting are valid oracles when the published
    layout or review meaning requires them; name that contract. Avoid coupling
    tests to incidental helper names, widget geometry, or object identity.
-   Tests do not read or loosely patch production source; the test-source gate
-   in `scripts/check_architecture_census.py` rejects both. One-time scans for
-   retired identifiers belong in PR evidence.
-
-See the [numerical regression oracles](../adr/0011-use-independent-regression-oracles.md) for the analytical references, reviewed acquisitions and limits of those comparisons.
+   One-time scans for retired identifiers belong in PR evidence.
 
 ## Choose The Observable
 
@@ -78,35 +74,16 @@ is itself a product contract. Otherwise, timeouts serve only as hang watchdogs.
 
 ## Test Placement
 
-`tests/test_test_helper_imports.py` rejects importing another test module;
-shared domain builders go in a fixture module such as
-`tests/membership_fixtures.py`. State synthetic evidence defaults there; cases changing evidence
-strength name their overrides beside the expected outcome.
+State synthetic evidence defaults in the shared fixture module; cases changing
+evidence strength name their overrides beside the expected outcome.
 
 ## Affected-Test Selection
 
-tools.testing.test_selection derives which tests a change can affect from the
-import graph and the paths tests and code name; a new test file needs no
-registration. Pull-request CI runs that selection, master runs every test, and
-anything the derivation cannot place runs every test. See the
-[selection decision](../adr/0007-select-tests-by-their-inputs.md) for what counts as a reader.
-
-For local changes, use the selector as the default validation entry point:
+Validate local changes with the selector; `--help` owns how it selects and
+runs. Plain `pytest` without a target collects the whole suite instead. For a
+known failure or a bounded behavior, run its pytest file or node directly.
 
     .venv\Scripts\python.exe -m tools.testing.test_selection
-
-Like CI, the selector runs the selection under xdist (`-n auto --dist
-worksteal`, with `OPENBLAS_NUM_THREADS=1` unless already set), then runs
-`serial_ci` tests in a separate session without workers. Pass xdist options
-after `--` to override the worker count; `-n 0` runs one session in one
-process. Local runs skip `packaging_build`: CI builds the wheel and frozen
-archive for every change that can affect them; run
-`tests/test_pyinstaller_spec.py` directly to build locally.
-
-For a known failure or a bounded behavior, run its existing pytest file or node
-directly. Plain `pytest` without a target collects the whole suite; it does not
-derive affected tests. `--help` owns the selector's other options; do not copy
-selection rules into another hook or document.
 
 ## Browser Workbench Checks
 
@@ -153,18 +130,7 @@ results; its name does not identify a Python version.
 
 ## Verification
 
-Pytest manages temporary files under the worktree's ignored `tmp_runtime/`.
-The lightweight `tools.testing.pytest_temp` plugin is loaded by project
-`addopts`, including `--noconftest` runs. Keep project `addopts`; runs that
-override it load this plugin explicitly with `-p`.
-Temporary-directory initialization errors stop before test assertions with
-`ENVIRONMENT_BLOCKED` and exit code 4; they are environment failures, not
-census or product assertion failures. Other test errors retain their usual
-failure status.
-Ordinary `tmp_path` retention uses the call outcome, not teardown failures;
-browser evidence follows the full-lifecycle policy above. Concurrent sessions use
-distinct numbered directories. `PYTEST_DEBUG_TEMPROOT` and `--basetemp` allow explicit
-overrides; do not share a fixed `--basetemp` across concurrent runs.
+Concurrent sessions must not share a fixed `--basetemp`.
 
 When a run fails, the expected value keeps its independent source: do not
 regenerate it from the failing implementation. A selection with no eligible

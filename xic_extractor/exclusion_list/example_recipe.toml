@@ -1,8 +1,5 @@
 # Exclusion-list recipe. Paths are relative to this file.
-# Run:  xic-exclusion-list recipe.toml
-# All <name>.csv files and exclusion_report.txt are published together in the new
-# recipe_exclusion folder beside recipe.toml, or recipe_exclusion_2, _3, etc.
-# if one already exists. An explicit --output-dir must not exist.
+# Run:  xic-exclusion-list recipe.toml   (--help lists where the outputs go)
 
 # Solvent blank acquired with a full-scan MS1 method whose scan range covers every list below.
 blank = "Blank_background.raw"

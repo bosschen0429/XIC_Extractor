@@ -45,7 +45,9 @@ _GIT_LOCAL_ENVIRONMENT_VARIABLES = frozenset(
 
 HISTORICAL_IDENTIFIER_ALLOWLIST: Mapping[tuple[str, str], str] = {}
 VERSIONED_IDENTIFIER = re.compile(
-    r"(?<![a-z0-9_])([a-z][a-z0-9_]*(?:[_.]v[0-9]+|_by_[0-9]+))(?![a-z0-9_])"
+    r"(?<![a-z0-9_])([a-z][a-z0-9_]*(?:[_.]v[0-9]+|_by_[0-9]+)"
+    r"|(?:[a-z][a-z0-9_]*_)?(?:phase|issue|ticket)_?[0-9]+(?:_[a-z0-9_]*)?)"
+    r"(?![a-z0-9_])"
 )
 
 
@@ -570,7 +572,8 @@ def validate_typed_input_guards(
         for line, value in sorted(_typed_input_guards(tree)):
             problems.append(
                 f"{path.as_posix()}:{line}: redundant type guard for {value}; "
-                "the input annotation is already covered by the runtime types"
+                "the input annotation is already covered by the runtime types; "
+                "annotate unparsed input as object or Any, or admit it at its parser"
             )
     return problems
 
@@ -742,7 +745,10 @@ def validate_semantic_identifiers(
     repo_root: Path,
     paths: Sequence[Path] | None = None,
 ) -> list[str]:
-    """Reject historical version and ticket labels used as current identifiers."""
+    """Reject version, ticket and phase labels used as current identifiers.
+
+    Name a module, command or schema for its capability instead.
+    """
     scan_repository = paths is None
     if paths is None:
         paths = tuple(
@@ -763,6 +769,8 @@ def validate_semantic_identifiers(
             )
     for relative_path in paths:
         path_key = relative_path.as_posix()
+        for match in VERSIONED_IDENTIFIER.finditer(path_key):
+            problems.append(f"{path_key}: versioned path {match.group(1)}")
         try:
             source = (repo_root / relative_path).read_text(encoding="utf-8")
         except OSError as exc:
@@ -919,7 +927,11 @@ def _post_init_raises(tree: ast.Module) -> Iterator[tuple[int, str]]:
                     continue
                 target = node.func
                 if isinstance(target, ast.Name) and target.id in module_helpers:
-                    yield node.lineno, f"__post_init__ calls raising helper {target.id}"
+                    yield (
+                        node.lineno,
+                        f"__post_init__ calls raising helper {target.id}; "
+                        "validate at the input or decision owner",
+                    )
                 if isinstance(target, ast.Attribute) and isinstance(
                     target.value, ast.Name
                 ):
@@ -932,7 +944,9 @@ def _post_init_raises(tree: ast.Module) -> Iterator[tuple[int, str]]:
                     if target.attr in methods:
                         yield (
                             node.lineno,
-                            f"__post_init__ calls raising helper {owner}.{target.attr}",
+                            f"__post_init__ calls raising helper "
+                            f"{owner}.{target.attr}; "
+                            "validate at the input or decision owner",
                         )
 
 

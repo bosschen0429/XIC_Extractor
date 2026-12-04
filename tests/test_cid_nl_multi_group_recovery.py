@@ -973,10 +973,15 @@ def test_batch_ms1_only_publishes_only_one_selected_peak_in_the_established_row(
         assert "accepted_competition" in group.risk_flags
 
 
-def test_backfill_reaches_a_sample_whose_support_belongs_to_another_group(
-    tmp_path, monkeypatch
+@pytest.mark.parametrize("has_group_peak", [True, False])
+def test_alignment_keeps_support_in_its_own_group(
+    tmp_path, monkeypatch, has_group_peak
 ):
-    ms1_centers = {"S1": (8.0,), "S2": (8.0,), "Missing": (8.0, 9.6)}
+    ms1_centers = {
+        "S1": (8.0,),
+        "S2": (8.0,),
+        "Missing": (8.0, 9.6) if has_group_peak else (9.6,),
+    }
     nl_centers = {"S1": (8.0,), "S2": (8.0,), "Missing": (9.6,)}
     settings = replace(SETTINGS, rt_max=10.1)
     paths = raw_paths(tmp_path, tuple(ms1_centers))
@@ -996,12 +1001,18 @@ def test_backfill_reaches_a_sample_whose_support_belongs_to_another_group(
         raws=raws,
         peaks=peaks,
         settings=settings,
-        alignment_config=ALIGNMENT,
+        alignment_config=replace(ALIGNMENT, backfill_enabled=has_group_peak),
     )
 
     missing = _cells_at_supported_rt(output, "Missing")
-    assert missing[8.0]["status"] == "backfilled"
-    assert float(missing[8.0]["area"]) > 0
+    matrix_cell = published_matrix(output)[missing[8.0]["feature_id"]]["Missing"]
+    if has_group_peak:
+        assert missing[8.0]["status"] == "backfilled"
+        assert float(matrix_cell) == pytest.approx(float(missing[8.0]["area"]))
+        assert float(matrix_cell) > 0
+    else:
+        assert missing[8.0]["status"] == "unresolved"
+        assert missing[8.0]["area"] == matrix_cell == ""
     assert missing[8.0]["source_candidate_id"] == ""
     assert missing[9.6]["status"] == "detected"
     assert missing[9.6]["source_candidate_id"] == own.peak_id

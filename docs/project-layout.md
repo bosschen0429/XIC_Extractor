@@ -5,70 +5,9 @@
 
 ## Repository Tree
 
-省略個別實作檔案。執行入口與責任見[架構導覽](architecture/README.md)。
-
-```text
-XIC_Extractor/
-├── scripts/                     已宣告 CLI、操作與驗證入口
-├── xic_extractor/               分析產品的實作
-│   ├── configuration/          載入設定與 target；驗證設定值
-│   ├── presets/                方法配方與綁定
-│   ├── applications/           產品流程組合、政策與其結果模型
-│   │   ├── targeted/          正式 Targeted application、計數與 review 原因
-│   │   └── untargeted/        Untargeted 執行、結果發布與暫存生命週期
-│   ├── acquisition/           量測來源定位與有界資料擷取 adapter
-│   ├── evidence/              已擷取資料的純科學證據解讀
-│   ├── discovery/              候選探索、證據及 Discovery 結果檔
-│   ├── extraction/             Targeted 擷取／workflow adapter
-│   ├── untargeted_execution/    保留的 Untargeted 規劃、partition 執行與完成 adapter
-│   ├── peak_detection/         單次觀察、峰假設、選擇與積分
-│   ├── alignment/              跨樣本組合、Backfill、格值決策及其交付 adapter
-│   │   ├── completion.py       已取得 evidence → 完成的科學結果；不呼叫 runtime
-│   │   ├── cid_nl_completion.py 群組及已取得證據 → 完整 CID-NL 格值結果
-│   │   ├── cid_nl_inputs.py    正式 partition／diagnostic 共用的純 CID-NL input contract
-│   │   ├── cross_sample/       跨樣本關聯
-│   │   ├── backfill/           有限度的 observation revisit
-│   │   ├── cell_observation/   每個樣本格的 observation 紀錄與群組脈絡
-│   │   ├── cell_decision/      每個樣本格的科學決策
-│   │   ├── projection/         Targeted 固定列前後投影／Untargeted 完成格值的 Matrix 投影
-│   │   └── result/             科學結果與 application 結果
-│   ├── execution/             attempt、工作分區、workers、結果暫存與終局記錄
-│   ├── output/                CSV／workbook／HTML 等輸出程式
-│   │   └── alignment/         Matrix 格式、artifact 選擇、串流／實體化與 atomic publishing
-│   ├── exclusion_list/        從空白針產生 DDA Targeted Mass Exclusion 清單
-│   ├── alignment_explanation/ 共用 SQLite 儲存格式、寫入、索引查詢與已發布格值讀取
-│   ├── diagnostics/           可重用的診斷與說明工具
-│   └── *.py                   RAW adapter、共享模型／規則、公開入口
-├── xic_inspector/              完成證據的只讀檢視
-│   ├── sources/               解讀來源證據
-│   ├── selection/             選擇要呈現的記錄
-│   └── rendering/             共用可掛載檢閱視圖與其 CSS／JavaScript
-├── xic_workbench/              本機 HTML 分析、結果檢閱、進度／取消及按需 XIC
-│   ├── assets/                分析／檢閱 HTML、JavaScript 與 CSS
-│   └── *.py                   loopback server、設定、工作與 workflow adapters
-├── tools/                     維護工具；diagnostics/ 為診斷，testing/ 管測試選取
-├── tests/                     行為測試與小型 fixtures
-├── docs/
-│   ├── user/                  使用者操作、欄位參考、概念 HTML 與截圖（assets/）；README.md 是索引
-│   ├── product/               產品行為與科學規則；README.md 依主題找文件
-│   ├── agent/                 按任務讀的執行、驗證與交付規則；含診斷結論 ledger
-│   ├── adr/                   已採納的架構決策與其理由
-│   ├── development/           從原始碼執行、CLI 與維護者解說頁；不隨 ZIP 提供
-│   ├── architecture/          程式入口、核心模型、模組責任、依賴方向與執行；README.md 是索引
-│   ├── ui-design.md              UI 設計與呈現原則
-│   └── project-layout.md      本檔
-├── config/                    未追蹤的本機狀態與設定範本；公開 Targeted 範例在 xic_extractor/configuration/data/
-├── .github/                   CI 與 issue 範本
-├── .codex/                    Repo 的 agent skill 與規則
-├── pyproject.toml             套件、依賴、已安裝 CLI、測試與 import-linter 依賴限制
-├── packaging/                 Windows 打包：PyInstaller spec 與 app icon
-├── launch_gui.bat / .vbs      雙擊啟動 HTML 工作區
-└── output/                    本機執行產物，不追蹤
-```
-
+目錄清單看 `git ls-files`，各 package 的責任看 module docstring。
 `xic_extractor/output/` 是輸出**程式**；根目錄 `output/` 是不追蹤的執行**產物**。
-`alignment/` 同時容納演算法、流程、I/O 與交付 adapter，不是純計算層；正式 owner 見
-[模組責任](architecture/module-ownership.md)。`docs/` 根目錄只放 `ui-design.md` 與本檔。
+`alignment/` 同時容納演算法、流程、I/O 與交付 adapter，不是純計算層。`docs/` 根目錄只放本檔。
 
 ## 新檔案放哪裡
 
@@ -92,21 +31,14 @@ Repo root 留給專案級設定、必要入口與主要目錄。Git、套件與�
 
 ## Module Naming
 
-模組與命令以它提供的能力命名，讀者不需要知道開發歷史：`quant_matrix_export`，
-不是 `phase7` 或 `issue367_bundle`。識別字、schema 名稱與 artifact 名稱不帶版本
-後綴：內容改變時沿用名稱，意義改變時換新名稱。日期、Issue、PR 與 ticket 編號，
-以及施工 phase，都不能當識別字、路徑或 schema 名稱。這條規則不要求順手改掉無關的舊名稱。
+模組與命令以它提供的能力命名，讀者不需要知道開發歷史。內容改變時沿用名稱，意義改變時換新名稱；版本、Issue／ticket 與 phase 標籤由 architecture census 拒絕。這條規則不要求順手改掉無關的舊名稱。
 
 ## 文件放哪裡
 
 | 內容 | 位置 |
 | --- | --- |
 | 產品行為與科學規則 | `docs/product/<topic>.md` |
-| Readiness 與 expected-diff | `docs/agent/product-validation-contract.md` |
-| Writer authority | [`decision-policy.md`](product/decision-policy.md#writer-authority) |
 | 架構與依賴 | `docs/architecture/` |
-| UI 設計原則 | `docs/ui-design.md` |
-| 診斷結論與重跑條件 | `docs/agent/diagnostic-ledger.md` |
 | 要做的事：計畫、acceptance、未決的產品決策 | GitHub Issue |
 | 交付的 diff、驗證結果、review 結論 | GitHub PR body |
 | 下一步 1–3 個動作、目前卡點 | 本機 `.handoffs/`（不追蹤） |

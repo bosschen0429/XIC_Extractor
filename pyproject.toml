@@ -184,6 +184,13 @@ forbidden_modules = ["xic_extractor.diagnostics"]
 allow_indirect_imports = false
 
 [[tool.importlinter.contracts]]
+id = "review-views-belong-to-inspector"
+name = "Diagnostics render no static review images; add the view to Inspector"
+type = "forbidden"
+source_modules = ["tools.diagnostics"]
+forbidden_modules = ["matplotlib"]
+
+[[tool.importlinter.contracts]]
 id = "inner-layers-do-not-import-applications"
 name = "Inner layers do not import applications"
 type = "forbidden"
