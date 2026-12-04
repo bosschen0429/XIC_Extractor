@@ -809,7 +809,7 @@ def test_shared_backfill_peak_prefers_bracketing_then_apex_distance(
     from xic_inspector.api import SelectionRequest, prepare_report
 
     report = output / "alignment_explanation.sqlite"
-    for feature, chosen, other in ((early, "8.00", "8.14"), (late, "8.14", "8.00")):
+    for feature, other in ((early, "8.14"), (late, "8.00")):
         (item,) = prepare_report(
             report, SelectionRequest(strategy="query", group_ids=(feature,))
         ).payload["items"]
@@ -817,8 +817,7 @@ def test_shared_backfill_peak_prefers_bracketing_then_apex_distance(
         for stem in ("Late1", "Late2"):
             assert samples[stem]["competition"] == [
                 {
-                    "label": f"選了 RT {chosen} min 的峰；"
-                    f"另一個可行選擇是 RT {other} min 的峰",
+                    "label": f"另一可行峰：RT {other} min",
                     "peers": [
                         {
                             "sample_id": stem,
