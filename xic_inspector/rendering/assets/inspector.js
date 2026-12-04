@@ -42,7 +42,7 @@
   function setHTML(element, content) {
     element.innerHTML = String(content)
       .replace(/(^|\s)id="([^"]+)"/g, (_, space, id) => `${space}data-inspector-id="${id}" id="${instanceId}${id}"`)
-      .replace(/(^|\s)for="([^"]+)"/g, (_, space, id) => `${space}for="${instanceId}${id}"`)
+      .replace(/(^|\s)(for|aria-labelledby)="([^"]+)"/g, (_, space, name, id) => `${space}${name}="${instanceId}${id}"`)
       .replace(/url\(#([^)]+)\)/g, (_, id) => `url(#${instanceId}${id})`);
   }
   container.append(root);
@@ -724,8 +724,8 @@
     curveUi.observer?.disconnect();
     const groups=model.groups.length>1?`<div class="curve-group-options" role="group" aria-label="顯示組別">${model.groups.map(group=>`<label class="curve-group-option"><input type="checkbox" data-curve-group="${esc(group.name)}" aria-label="顯示 ${esc(group.name)} 整組">${groupDot(group)}<span>${esc(group.name)}</span></label>`).join('')}</div>`:'';
     const tools=plotted?`<div class="curve-plot-tools">${signalSwitchMarkup}<button type="button" class="zoom-btn" data-zoom="centered" aria-label="放大層析圖">放大 ↗</button></div>`:'';
-    const chart=plotted?`<section class="curve-main" aria-label="層析圖"><div class="svg-container" id="svg-raw"></div></section>`:'';
-    const track=hasTrajectory(item)?`<section class="trajectory" aria-label="峰頂 RT 軌跡"><div class="svg-container" id="trajectory-plot"></div></section>`:'';
+    const chart=plotted?`<section class="curve-main" aria-labelledby="curve-main-title"><h3 class="curve-view-title" id="curve-main-title">層析圖（峰頂置中）</h3><div class="svg-container" id="svg-raw"></div></section>`:'';
+    const track=hasTrajectory(item)?`<section class="trajectory" aria-labelledby="trajectory-title"><h3 class="curve-view-title" id="trajectory-title">峰頂 RT 軌跡</h3><div class="svg-container" id="trajectory-plot"></div></section>`:'';
     setHTML($('workspace-content'),`<section class="curve-section" id="curve-workspace"><div class="curve-head">${curveLegend(item)}${tools}</div><div class="curve-views">${track}${chart}</div><section class="curve-samples" aria-label="樣本"><div class="curve-list-tools"><input type="search" id="curve-search" aria-label="搜尋樣本名稱" placeholder="搜尋樣本" value="${esc(curveUi.query)}">${groups}<span class="curve-list-actions">${unread>1?`<button type="button" class="row-action" data-request-curve-all>讀其餘 ${unread} 個 RAW</button>`:''}<button type="button" id="curve-clear-focus" data-curve-clear aria-label="解除聚焦" title="解除聚焦" hidden>×</button></span></div><div class="curve-sample-list" id="curve-sample-list">${curveSampleTable(model)}</div></section><div class="curve-tooltip" id="curve-tooltip" role="tooltip" hidden></div></section>`);
     syncSignalSwitch();syncCurveSelection();
     const sized=$('svg-raw')||$('trajectory-plot');

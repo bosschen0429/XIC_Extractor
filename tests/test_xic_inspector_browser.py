@@ -537,6 +537,13 @@ def test_curve_review_states_origin_competition_and_outliers_by_marks(review_pag
     assert len(heights) == 6 and len(set(heights)) == 1
     expect(row["E"].locator("td.num")).to_have_text("無可用 MS1 峰")
 
+    for title, plot in (
+        ("峰頂 RT 軌跡", "svg[data-trajectory]"),
+        ("層析圖（峰頂置中）", "[data-inspector-id=svg-raw] svg"),
+    ):
+        view = root.get_by_role("region", name=title, exact=True)
+        expect(view.get_by_role("heading", name=title)).to_be_visible()
+        expect(view.locator(plot)).to_be_visible()
     track = root.locator("svg[data-trajectory]")
     peers = track.locator("[data-competition-peer]")
     expect(peers).to_have_count(0)
