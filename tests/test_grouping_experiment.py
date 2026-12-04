@@ -14,7 +14,7 @@ from tests.alignment_pipeline_helpers import _owner
 from tests.execution_fixtures import in_process_execution
 from tests.rt_calibration_fixtures import calibration_from_knots
 from tests.untargeted_cid_nl_bounded_runtime_fixtures import _plan
-from tools.diagnostics.grouping_experiment import main
+from tools.diagnostics.grouping_experiment import main as grouping_diagnostic
 from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.alignment.grouping_experiment import (
     GroupingInputs,
@@ -96,7 +96,9 @@ def test_snapshot_from_a_previous_format_asks_for_a_new_capture(
     output = tmp_path / "replay"
     output.mkdir()
     with pytest.raises(SystemExit) as error:
-        main(["replay", "--inputs", str(snapshot), "--output-dir", str(output)])
+        run_alignment(
+            ["regroup", "--inputs", str(snapshot), "--output-dir", str(output)]
+        )
     assert error.value.code == 2
     with pytest.raises(ValueError, match="capture it again"):
         read_grouping_inputs(snapshot)
@@ -333,10 +335,15 @@ def test_istd_experiment_and_saved_replay_use_formal_batch_coordinates(
     ) != group_signature(expected)
     counted_replay = Mock(wraps=_replay_without_execution)
     monkeypatch.setattr(
-        "tools.diagnostics.grouping_experiment._replay_grouping", counted_replay
+        "xic_extractor.diagnostics.grouping_replay._replay_grouping", counted_replay
     )
     output = tmp_path / "istd-replay"
-    assert main(["replay", "--inputs", str(snapshot), "--output-dir", str(output)]) == 0
+    assert (
+        run_alignment(
+            ["regroup", "--inputs", str(snapshot), "--output-dir", str(output)]
+        )
+        == 0
+    )
     assert counted_replay.call_count == 1
     with (output / "members.tsv").open(encoding="utf-8") as stream:
         members = list(csv.DictReader(stream, delimiter="\t"))
@@ -419,9 +426,14 @@ def test_replay_refits_batch_rt_models_from_retained_anchors(
     assert first.rt_model_inputs is second.rt_model_inputs
     counted_replay = Mock(wraps=_replay_without_execution)
     monkeypatch.setattr(
-        "tools.diagnostics.grouping_experiment._replay_grouping", counted_replay
+        "xic_extractor.diagnostics.grouping_replay._replay_grouping", counted_replay
     )
-    assert main(["replay", "--inputs", str(snapshot), "--output-dir", str(output)]) == 0
+    assert (
+        run_alignment(
+            ["regroup", "--inputs", str(snapshot), "--output-dir", str(output)]
+        )
+        == 0
+    )
     summary = json.loads((output / "summary.json").read_text(encoding="utf-8"))
     assert (summary["rt_model"], summary["rt_model_changed"]) == (
         ("refit", True) if retained else ("snapshot", False)
@@ -443,7 +455,7 @@ def test_replay_only_recomputes_when_grouping_inputs_change(tmp_path, monkeypatc
     a, b = "a|hypothesis|peak", "b|hypothesis|peak"
     counted_replay = Mock(wraps=_replay_without_execution)
     monkeypatch.setattr(
-        "tools.diagnostics.grouping_experiment._replay_grouping", counted_replay
+        "xic_extractor.diagnostics.grouping_replay._replay_grouping", counted_replay
     )
 
     def run(name, *options):
@@ -517,7 +529,7 @@ def test_replay_only_recomputes_when_grouping_inputs_change(tmp_path, monkeypatc
 
 
 def test_parallel_regroup_writes_the_sequential_tables(tmp_path, monkeypatch):
-    import tools.diagnostics.grouping_experiment as experiment
+    import scripts.run_alignment as cli
 
     samples = ("a", "b", "c")
     worksets = []
@@ -539,16 +551,16 @@ def test_parallel_regroup_writes_the_sequential_tables(tmp_path, monkeypatch):
         ),
         provenance={"evidence": "synthetic"},
     )
-    command = ["replay", "--inputs", str(snapshot), "--output-dir"]
+    command = ["regroup", "--inputs", str(snapshot), "--output-dir"]
     outputs = []
     for workers in (1, 2):
         monkeypatch.setattr(
-            experiment,
+            cli,
             "load_execution_profile",
             lambda count=workers: ExecutionProfile(parallel_workers=count),
         )
         outputs.append(tmp_path / f"workers{workers}")
-        assert main([*command, str(outputs[-1])]) == 0
+        assert run_alignment([*command, str(outputs[-1])]) == 0
     sequential, parallel = outputs
     with (parallel / "groups.tsv").open(encoding="utf-8") as stream:
         rows = list(csv.DictReader(stream, delimiter="\t"))
@@ -563,7 +575,7 @@ def test_saved_memberships_compare_splits_and_merges_without_replay(
     from xic_extractor.diagnostics.grouping_experiment_io import write_table
 
     monkeypatch.setattr(
-        "tools.diagnostics.grouping_experiment._replay_grouping",
+        "xic_extractor.diagnostics.grouping_replay._replay_grouping",
         lambda *a, **kw: pytest.fail("comparison must not regroup observations"),
     )
     observations = [
@@ -605,7 +617,7 @@ def test_saved_memberships_compare_splits_and_merges_without_replay(
         "--output-dir",
         str(out),
     ]
-    assert main(args) == 0
+    assert grouping_diagnostic(args) == 0
     counts = json.loads((out / "summary.json").read_text())["membership_diff"]
     with (out / "membership-diff.tsv").open() as stream:
         rows = list(csv.DictReader(stream, delimiter="\t"))
@@ -626,7 +638,7 @@ def test_saved_memberships_compare_splits_and_merges_without_replay(
     assert merge["part_owners"] == "a,b|c"
     after.write_text(after.read_text().splitlines()[0] + "\n")
     with pytest.raises(SystemExit) as error:
-        main(args)
+        grouping_diagnostic(args)
     assert error.value.code == 2
 
 

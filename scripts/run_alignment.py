@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from collections.abc import Sequence
 from contextlib import nullcontext
@@ -60,12 +61,7 @@ from xic_extractor.untargeted_execution.input_planning import (
 
 def main(argv: Sequence[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
-    if argv and argv[0] == "regroup":
-        from tools.diagnostics.grouping_experiment import regroup_main
-
-        return regroup_main(argv[1:])
-
-    if argv and argv[0] in {"matrix", "pair-batches", "backfill"}:
+    if argv and argv[0] in {"regroup", "matrix", "pair-batches", "backfill"}:
         return _run_stage_replay(argv)
 
     args = _parse_args(argv)
@@ -307,6 +303,47 @@ def _resolve_istd_input(args: argparse.Namespace) -> KnownIstdReference | None:
 def _run_stage_replay(argv: Sequence[str]) -> int:
     parser = argparse.ArgumentParser(prog="run_alignment")
     stages = parser.add_subparsers(dest="stage", required=True)
+    regroup = stages.add_parser(
+        "regroup",
+        description=(
+            "Refit batch RT models from the snapshot's anchors and recompute "
+            "initial scalar CID-NL groups without Discovery, RAW, DLL, Backfill "
+            "or Matrix publication."
+        ),
+    )
+    regroup.add_argument(
+        "--inputs",
+        required=True,
+        type=Path,
+        help="Snapshot captured with --save-grouping-inputs",
+    )
+    regroup.add_argument(
+        "--output-dir",
+        required=True,
+        type=Path,
+        help="New or empty directory for grouping results",
+    )
+    regroup.add_argument(
+        "--set",
+        action="append",
+        default=[],
+        metavar="FIELD=JSON",
+        help="Override an AlignmentConfig field (Backfill does not affect grouping)",
+    )
+    regroup.add_argument(
+        "--rt-calibration",
+        type=Path,
+        help="Use an existing sample_rt_calibration JSON instead of the batch RT "
+        "models refitted from the snapshot's anchors",
+    )
+    regroup.add_argument(
+        "--compare-to",
+        type=Path,
+        help="Previous replay or capture output dir of the same snapshot (e.g. "
+        "another commit); a variant uses it as baseline instead of replaying the "
+        "frozen snapshot, so its changes include any grouping-code difference "
+        "from that run",
+    )
     backfill = stages.add_parser(
         "backfill", description="Rerun Backfill on a local grouping checkpoint."
     )
@@ -350,6 +387,23 @@ def _run_stage_replay(argv: Sequence[str]) -> int:
     for stage in (backfill, pairing, matrix):
         stage.add_argument("--output-dir", required=True, type=Path)
     args = parser.parse_args(argv)
+    if args.stage == "regroup":
+        from xic_extractor.diagnostics.grouping_replay import regroup_snapshot
+
+        try:
+            summary = regroup_snapshot(
+                args.inputs,
+                args.output_dir,
+                execution=load_execution_profile(),
+                settings=args.set,
+                rt_calibration_path=args.rt_calibration,
+                compare_to=args.compare_to,
+            )
+        except (ValueError, OSError, KeyError, TypeError) as exc:
+            regroup.exit(2, f"{regroup.prog}: {exc}\n")
+        print(json.dumps(summary, ensure_ascii=False, indent=2))
+        return 0
+
     try:
         if args.stage == "backfill":
             from xic_extractor.diagnostics.backfill_replay import replay_backfill
