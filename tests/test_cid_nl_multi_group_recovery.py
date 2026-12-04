@@ -750,7 +750,11 @@ def test_shared_physical_recovery_claim_is_not_assigned_to_two_groups(
 def test_shared_backfill_peak_prefers_bracketing_then_apex_distance(
     tmp_path, monkeypatch, reverse, missing_order
 ):
-    """A sparse MS1 peak qualifies at Backfill, not as an initial band member."""
+    """A sparse MS1 peak qualifies at Backfill, not as an initial band member.
+
+    Each Late sample has a peak in both rows, so each row's band records the
+    sample's other peak as another viable choice, not as a lost contest.
+    """
     orders = {
         "Left": 10,
         "Missing": missing_order,
@@ -802,6 +806,29 @@ def test_shared_backfill_peak_prefers_bracketing_then_apex_distance(
     assert float(cells[winner, "Missing"]["apex_rt"]) == pytest.approx(8.10, abs=0.005)
     assert cells[loser, "Missing"]["area"] == ""
 
+    from xic_inspector.api import SelectionRequest, prepare_report
+
+    report = output / "alignment_explanation.sqlite"
+    for feature, chosen, other in ((early, "8.00", "8.14"), (late, "8.14", "8.00")):
+        (item,) = prepare_report(
+            report, SelectionRequest(strategy="query", group_ids=(feature,))
+        ).payload["items"]
+        samples = {sample["sample_id"]: sample for sample in item["samples"]}
+        for stem in ("Late1", "Late2"):
+            assert samples[stem]["competition"] == [
+                {
+                    "label": f"選了 RT {chosen} min 的峰；"
+                    f"另一個可行選擇是 RT {other} min 的峰",
+                    "peers": [
+                        {
+                            "sample_id": stem,
+                            "sample_label": stem,
+                            "rt_min": pytest.approx(float(other), abs=0.005),
+                        }
+                    ],
+                }
+            ]
+
 
 @pytest.mark.parametrize("mz_separation_ppm", [0.0, 6.0, -6.0, 10.6])
 @pytest.mark.parametrize("reverse", [False, True])
@@ -813,6 +840,8 @@ def test_shared_ms1_only_backfill_peak_is_not_written_to_two_rows(
 
     The claim goes to the row its measurements favour: reversing the input
     order, or the m/z sign that orders the two rows' IDs, does not move it.
+    The other row's claim on the same signal is recorded with that row's
+    peaks, never as an empty "may not join".
     """
     from xic_extractor.alignment_explanation.reader import read_review_evidence
 
@@ -890,6 +919,7 @@ def test_shared_ms1_only_backfill_peak_is_not_written_to_two_rows(
     assert len(competing) == 1
     (cell,) = competing
     assert cell["competition"]
+    assert all(entry.get("peers") for entry in cell["competition"])
     if mz_separation_ppm == 0 and not reverse and not sloped_background:
         from xic_inspector.api import SelectionRequest, prepare_report
 

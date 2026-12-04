@@ -35,12 +35,25 @@ def cell_risks(cell: dict[str, Any]) -> list[str]:
     return labels
 
 
-def competition_label(peers: list[list[Any]]) -> str:
+def competition_label(alternative: Mapping[str, Any]) -> str:
     """One line on what one recorded alternative would do with this cell's peak.
 
-    It counts the peaks the alternative groups with it and spans their native
-    apex RT; where they are is drawn on the RT trajectory, not listed here.
+    A known other peak of this sample reads as another viable choice beside
+    the chosen one, by native apex RT (and m/z where RT alone does not tell
+    them apart). Otherwise it counts the peaks the alternative groups with
+    this one and spans their native apex RT; where they are is drawn on the RT
+    trajectory, not listed here.
     """
+    if "other_choice" in alternative:
+        chosen, other = alternative["chosen"], alternative["other_choice"]
+        rts = [f"RT {owner[2]:.2f} min" for owner in (chosen, other)]
+        if rts[0] == rts[1]:
+            rts = [
+                f"m/z {owner[1]:.4f}、{rt}"
+                for owner, rt in zip((chosen, other), rts, strict=True)
+            ]
+        return f"選了 {rts[0]} 的峰；另一個可行選擇是 {rts[1]} 的峰"
+    peers = alternative["peers"]
     if not peers:
         return "可能不併入本組"
     low, high = (
@@ -51,15 +64,21 @@ def competition_label(peers: list[list[Any]]) -> str:
 
 
 def competition_entry(
-    peers: list[list[Any]], sample_labels: Mapping[str, str]
+    alternative: Mapping[str, Any], sample_labels: Mapping[str, str]
 ) -> dict[str, Any]:
     """One recorded alternative: its label and the peaks it names, for plotting.
 
-    Each peer keeps its sample and native apex RT, the coordinates the RT
-    trajectory plots.
+    Each named peak (the other choice, or the peers it would be grouped with)
+    keeps its sample and native apex RT, the coordinates the RT trajectory
+    plots.
     """
+    peers = (
+        [alternative["other_choice"]]
+        if "other_choice" in alternative
+        else alternative["peers"]
+    )
     return {
-        "label": competition_label(peers),
+        "label": competition_label(alternative),
         "peers": [
             {
                 "sample_id": owner[0],
@@ -129,9 +148,9 @@ def build_sample(
     cells = [c for c in view.cells if c["sample_key"] == sid]
     values = [c["quantitative_value"] for c in cells]
     competition = [
-        competition_entry(peers, sample_labels)
+        competition_entry(alternative, sample_labels)
         for cell in cells
-        for peers in cell.get("competition", ())
+        for alternative in cell.get("competition", ())
     ]
     blank_reason = (
         cells[0]["variant"]

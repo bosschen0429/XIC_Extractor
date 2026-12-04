@@ -292,13 +292,16 @@ def _quality_review_report(tmp_path, *, membership_risks=None):
 
 
 def _competition_review_report(
-    tmp_path, *, phase="initial", flag="accepted_competition"
+    tmp_path, *, phase="initial", flag="accepted_competition", alternative=None
 ):
+    """S2's recorded alternative regroups it with S3 unless ``alternative``
+    gives another partition, e.g. one taking another S2 peak in its place."""
     risk = {
         "status": "evaluated_alternative",
         "phase": phase,
         "selected_owners": [["S1", 500.0, 1.0], ["S2", 500.0, 1.1]],
-        "alternative_partition": [
+        "alternative_partition": alternative
+        or [
             [["S1", 500.0, 1.0]],
             [["S2", 500.0, 1.1], ["S3", 500.0, 1.2]],
         ],

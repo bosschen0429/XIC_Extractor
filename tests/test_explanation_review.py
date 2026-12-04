@@ -261,7 +261,7 @@ def test_accepted_competition_roundtrip_keeps_sample_attribution_and_values(tmp_
     stored = _cells(report)
     assert stored["G1", "S1"]["competition"] == []
     assert stored["G1", "S2"]["risk_flags"] == ["accepted_competition"]
-    assert stored["G1", "S2"]["competition"] == [[["S3", 500.0, 1.2]]]
+    assert stored["G1", "S2"]["competition"] == [{"peers": [["S3", 500.0, 1.2]]}]
     assert rows["S1"]["risk_labels"] == []
     assert [entry["label"] for entry in rows["S2"]["competition"]] == [
         "可能改歸另一組：1 個峰，RT 1.2 min"

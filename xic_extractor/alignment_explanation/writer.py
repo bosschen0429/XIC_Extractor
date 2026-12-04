@@ -22,7 +22,7 @@ from typing import Any
 
 from xic_extractor.alignment_explanation.errors import ExplanationError
 
-from .review import competition_peers
+from .review import competition_alternatives
 from .storage import create_schema, encode_json
 
 PeakCoordinates = tuple[float | None, float | None, float | None]
@@ -402,15 +402,17 @@ class ExplanationReportWriter:
         )
         self._db.executemany(
             "INSERT OR IGNORE INTO cell_competition "
-            + cell.format(":batch,:position,:peers"),
+            + cell.format(":batch,:position,:alternative"),
             (
                 {
                     **key,
                     "batch": batch,
                     "position": position,
-                    "peers": encode_json(peers),
+                    "alternative": encode_json(alternative),
                 }
-                for position, peers in enumerate(competition_peers(risks, sample_key))
+                for position, alternative in enumerate(
+                    competition_alternatives(risks, sample_key)
+                )
             ),
         )
 
