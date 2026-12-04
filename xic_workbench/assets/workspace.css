@@ -6,6 +6,7 @@
   --field: #ffffff;
   --field-border: #ccd4d0;
   --accent-line: #b8d4dd;
+  --decor: rgb(21 94 117 / 20%);
   --on-accent: #ffffff;
   --shadow-sm: 0 1px 2px rgb(16 28 26 / 5%);
   --shadow-md: 0 6px 20px rgb(16 28 26 / 8%);
@@ -27,6 +28,7 @@
   --field: #181b20;
   --field-border: #454c59;
   --accent-line: #3d5373;
+  --decor: rgb(163 194 239 / 16%);
   --on-accent: #0f1c2e;
   --shadow-sm: 0 1px 2px rgb(0 0 0 / 30%);
   --shadow-md: 0 8px 24px rgb(0 0 0 / 35%);
