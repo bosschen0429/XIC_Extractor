@@ -52,8 +52,8 @@ from xic_extractor.alignment.row_contrast import reject_low_contrast_groups
 from xic_extractor.alignment.rt_frame import RtFrame, SampleRtFrame
 from xic_extractor.alignment.same_mass_elution_order import (
     band_place,
+    companions_in_own_xic,
     out_of_place,
-    place_in_own_xic,
 )
 from xic_extractor.alignment.shape_consistency import reject_inconsistent_groups
 from xic_extractor.mass_accuracy import within_ppm
@@ -418,7 +418,7 @@ def admit_cid_nl_group_backfills(
                 has_direct_support=has_cid_nl_activation_support,
             )
         if proposal[1] in occupied or out_of_place(
-            places[group_id], place_in_own_xic(proposal[2].peak)
+            places[group_id], companions_in_own_xic(proposal[2].peak)
         ):
             assign(group_id, proposal[4], "claimed_elsewhere")
         else:

@@ -21,73 +21,95 @@ from xic_extractor.peak_detection.observations import PeakObservation
 
 COMPANION_WINDOW_MIN = 1.5
 MIN_COMPANION_HEIGHT_RATIO = 0.2
+MAX_EMPTY_SIDE_HEIGHT_RATIO = 0.05
+MIN_DISPLACING_HEIGHT_RATIO = 0.5
 _SAME_PEAK_MIN = 0.1
 _MIN_REFERENCES = 3
 _MIN_CONSISTENT_SHARE = 0.9
 
+type Companions = tuple[float, float]
+"""The tallest other same-mass segment before the peak and after it, as a
+fraction of the peak's own height; 0 where there is none."""
+
 type Place = tuple[bool, bool]
-"""Whether a comparable same-mass peak elutes before the peak, and after it."""
+"""Whether a band is the earlier of two same-mass peaks, and the later."""
 
 
-def place_in_own_xic(peak: PeakObservation) -> Place | None:
-    """The peak's companions among the segments of its own XIC; None if unmeasured.
-
-    A companion is another segment within ``COMPANION_WINDOW_MIN`` at least
-    ``MIN_COMPANION_HEIGHT_RATIO`` as tall as the peak; lower segments are the
-    trace's own unevenness.
-    """
+def companions_in_own_xic(peak: PeakObservation) -> Companions | None:
+    """The peak's tallest neighbours in its own XIC; None if unmeasured."""
     evaluation = peak.physical_evaluation
     if evaluation is None:
         return None
     own = evaluation.answer.selected_segment
     if own is None or own.height <= 0:
         return None
-    before = after = False
+    before = after = 0.0
     for segment in evaluation.segment_universe.segments:
         offset = segment.apex_rt_min - own.apex_rt_min
-        if (
-            _SAME_PEAK_MIN < abs(offset) <= COMPANION_WINDOW_MIN
-            and segment.height >= MIN_COMPANION_HEIGHT_RATIO * own.height
-        ):
+        if _SAME_PEAK_MIN < abs(offset) <= COMPANION_WINDOW_MIN:
+            ratio = segment.height / own.height
             if offset < 0:
-                before = True
+                before = max(before, ratio)
             else:
-                after = True
+                after = max(after, ratio)
     return before, after
-
-
-def out_of_place(band: Place | None, peak: Place | None) -> bool:
-    """Whether a peak with these companions is the other one of the band's two."""
-    if band is None or peak is None:
-        return False
-    earlier, later = band
-    return (earlier and peak[0]) or (later and peak[1])
 
 
 def band_place(
     members: Sequence[SampleLocalMS1Owner],
     *,
     has_direct_support: Callable[[SampleLocalMS1Owner], bool],
-    place_of: Callable[[PeakObservation], Place | None] = place_in_own_xic,
+    companions_of: Callable[
+        [PeakObservation], Companions | None
+    ] = companions_in_own_xic,
 ) -> Place | None:
-    """(is the earlier of two, is the later of two) from the direct members.
+    """Which of two the band is, from its direct members; None if neither.
 
-    The earlier of two: at least three direct peaks have a companion after
-    them and nine in ten have none before. None when neither holds.
+    The earlier of two: nine in ten direct peaks have nothing before them, not
+    even a segment ``MAX_EMPTY_SIDE_HEIGHT_RATIO`` as tall, and at least three
+    have a companion after them. Which other compounds of the mass a sample
+    holds varies with the sample, so a side that is sometimes occupied says
+    nothing: only a side that is always empty places the band.
     """
-    places = [
-        place
+    measured = [
+        found
         for owner in members
-        if has_direct_support(owner) and (place := place_of(owner.peak)) is not None
+        if has_direct_support(owner)
+        and (found := companions_of(owner.peak)) is not None
     ]
 
     def known(own: int, other: int) -> bool:
-        return sum(place[other] for place in places) >= _MIN_REFERENCES and sum(
-            not place[own] for place in places
-        ) >= _MIN_CONSISTENT_SHARE * len(places)
+        return sum(
+            found[other] >= MIN_COMPANION_HEIGHT_RATIO for found in measured
+        ) >= _MIN_REFERENCES and sum(
+            found[own] < MAX_EMPTY_SIDE_HEIGHT_RATIO for found in measured
+        ) >= _MIN_CONSISTENT_SHARE * len(measured)
 
     result = known(0, 1), known(1, 0)
     return result if any(result) else None
+
+
+def out_of_place(band: Place | None, peak: Companions | None) -> bool:
+    """Whether the peak is the other one of the band's two.
+
+    The side the band always has empty holds, for this peak, a segment at
+    least ``MIN_DISPLACING_HEIGHT_RATIO`` as tall as the peak itself.
+    """
+    if band is None or peak is None:
+        return False
+    return any(
+        empty and peak[side] >= MIN_DISPLACING_HEIGHT_RATIO
+        for side, empty in enumerate(band)
+    )
+
+
+def in_place(band: Place, peak: Companions | None) -> bool:
+    """Whether the peak has the band's empty side empty, as its members do."""
+    return peak is not None and all(
+        peak[side] < MAX_EMPTY_SIDE_HEIGHT_RATIO
+        for side, empty in enumerate(band)
+        if empty
+    )
 
 
 def keep_bands_in_place(
@@ -95,14 +117,16 @@ def keep_bands_in_place(
     *,
     has_direct_support: Callable[[SampleLocalMS1Owner], bool],
     precursor_ppm: float,
-    place_of: Callable[[PeakObservation], Place | None] = place_in_own_xic,
+    companions_of: Callable[
+        [PeakObservation], Companions | None
+    ] = companions_in_own_xic,
 ) -> tuple[LinkedPeakBand, ...]:
     """Give each band with a known place the peak that has it in every injection.
 
     A member out of the band's place leaves the band. Where the same injection
-    holds a peak of that mass on the side the member's companion is on, itself
-    in the band's place and in a smaller band, that peak takes the member's
-    position: it is the one the band's other peaks correspond to.
+    holds a peak of that mass on the side of the member's displacing segment,
+    itself in the band's place and in a smaller band, that peak takes the
+    member's position: it is the one the band's other peaks correspond to.
     """
     members = [list(band.members) for band in bands]
     by_sample: dict[str, list[tuple[int, SampleLocalMS1Owner]]] = defaultdict(list)
@@ -111,7 +135,9 @@ def keep_bands_in_place(
             by_sample[owner.sample_stem].append((index, owner))
     places = [
         band_place(
-            band.members, has_direct_support=has_direct_support, place_of=place_of
+            band.members,
+            has_direct_support=has_direct_support,
+            companions_of=companions_of,
         )
         if len(band.members) >= _MIN_REFERENCES
         else None
@@ -124,12 +150,12 @@ def keep_bands_in_place(
     ):
         place = places[index]
         assert place is not None
-        earlier = place[0]
         for owner in bands[index].members:
-            if owner not in members[index] or not out_of_place(
-                place, place_of(owner.peak)
-            ):
+            found = companions_of(owner.peak)
+            if owner not in members[index] or not out_of_place(place, found):
                 continue
+            assert found is not None
+            companion_is_before = place[0] and (found[0] >= MIN_DISPLACING_HEIGHT_RATIO)
             rt = owner.peak.rt_apex_min
             mzs = [member.peak.mz for member in members[index] if member is not owner]
             candidates = [
@@ -139,14 +165,14 @@ def keep_bands_in_place(
                 and other in members[source]
                 and len(members[source]) < len(members[index])
                 and _SAME_PEAK_MIN
-                < (rt - other.peak.rt_apex_min) * (1 if earlier else -1)
+                < (rt - other.peak.rt_apex_min) * (1 if companion_is_before else -1)
                 <= COMPANION_WINDOW_MIN
                 and within_ppm(
                     max((*mzs, other.peak.mz)),
                     min((*mzs, other.peak.mz)),
                     precursor_ppm,
                 )
-                and not out_of_place(place, place_of(other.peak))
+                and in_place(place, companions_of(other.peak))
             ]
             members[index].remove(owner)
             released.append(owner)

@@ -10,9 +10,9 @@ from xic_extractor.alignment.same_mass_elution_order import (
 )
 
 SAMPLES = tuple(f"S{i}" for i in range(1, 13))
-ALONE = (False, False)
-FIRST_OF_TWO = (False, True)
-SECOND_OF_TWO = (True, False)
+ALONE = (0.0, 0.0)
+FIRST_OF_TWO = (0.0, 1.5)
+SECOND_OF_TWO = (1.0, 0.0)
 
 
 def _places(assigned):
@@ -27,7 +27,7 @@ def _kept(bands, assigned):
             bands,
             has_direct_support=has_cid_nl_activation_support,
             precursor_ppm=10.0,
-            place_of=_places(assigned),
+            companions_of=_places(assigned),
         )
     }
 
@@ -38,7 +38,7 @@ def test_a_band_is_the_earlier_of_two_when_its_direct_peaks_show_it():
     place = band_place(
         front,
         has_direct_support=has_cid_nl_activation_support,
-        place_of=_places(assigned),
+        companions_of=_places(assigned),
     )
     assert place == (True, False)
     assert out_of_place(place, SECOND_OF_TWO)
@@ -59,7 +59,7 @@ def test_too_few_companions_or_both_sides_give_no_place():
             band_place(
                 front,
                 has_direct_support=has_cid_nl_activation_support,
-                place_of=_places(assigned),
+                companions_of=_places(assigned),
             )
             is None
         )
@@ -103,7 +103,23 @@ def test_bands_without_a_measured_place_are_left_as_linked():
             bands,
             has_direct_support=has_cid_nl_activation_support,
             precursor_ppm=10.0,
-            place_of=lambda peak: None,
+            companions_of=lambda peak: None,
         )
         == bands
     )
+
+
+def test_a_side_that_is_sometimes_occupied_places_nothing():
+    """Other compounds of the mass come and go with the sample: half the peaks
+    have a modest segment after them. A member with a taller one stays."""
+    row = tuple(cid_nl_owner(s, "row", apex_rt=8.0) for s in SAMPLES)
+    member = cid_nl_owner("S20", "row", apex_rt=8.0)
+    other = cid_nl_owner("S20", "after", apex_rt=8.8)
+    assigned = {
+        (s, 8.0): (1.2, 0.25 if i % 2 else 0.1) for i, s in enumerate(SAMPLES)
+    } | {("S20", 8.0): (0.0, 0.6), ("S20", 8.8): (1.6, 0.0)}
+    bands = (LinkedPeakBand((*row, member)), LinkedPeakBand((other,)))
+    assert _kept(bands, assigned) == {
+        frozenset({*((s, 8.0) for s in SAMPLES), ("S20", 8.0)}),
+        frozenset({("S20", 8.8)}),
+    }
