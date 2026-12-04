@@ -18,7 +18,7 @@ boundaries and reasons. For reading and curating the result, use the
 - **One decision set.** Every renderer formats one finalized decision set from
   the live cell-decision owner and cannot rebuild values, statuses, counts or
   row inclusion from raw cells; only the workflow writer publishes
-  ([Writer Authority](decision-policy.md#writer-authority)), and a past
+  (Writer Authority), and a past
   validation packet cannot authorize current values.
 - **A backfilled value is not a detection.** A `backfilled` peak can supply an
   area in an established row but does not establish the row or count as direct

@@ -21,14 +21,14 @@ flowchart TD
 ```
 
 圖中是產生定量表格的兩條路徑。Delta Mass 與 CID-NL dR composite
-交付診斷結果，不走 Matrix 分支。各步驟的程式入口見[責任分工](module-ownership.md)。
+交付診斷結果，不走 Matrix 分支。各步驟的程式入口見責任分工。
 
 Targeted and Untargeted are applications of one evidence lifecycle. Targeted
 adds target-list search and fixed-row delivery; Untargeted adds general
 discovery, grouping and Matrix delivery. Separate entry points and writers do
 not justify duplicate capture, peak identity, cross-sample, revisit or
 cell-decision owners. The scientific lifecycle is in the
-[Domain Glossary](../product/domain-glossary.md#product-shape),
+Domain Glossary,
 [`alignment.md`](../product/alignment.md) and
 [`backfill.md`](../product/backfill.md).
 
@@ -36,14 +36,14 @@ cell-decision owners. The scientific lifecycle is in the
 
 | Question | Read |
 | --- | --- |
-| Which concepts exist, and what does a change to a fact's producer, format or identity check? | [Core model](core-model.md) |
-| Which package or module owns a behavior? | [Module ownership](module-ownership.md) |
-| Which imports are allowed, and which checks enforce them? | [Dependency direction](dependency-direction.md) |
-| How is work scheduled, parallelized and timed? | [Runtime execution](runtime-execution.md) |
-| Who can write a value? | [Writer Authority](../product/decision-policy.md#writer-authority) |
-| What is a public contract? | [Public Contracts](../agent/product-validation-contract.md#public-contracts) |
+| Which concepts exist, and what does a change to a fact's producer, format or identity check? | Core model |
+| Which package or module owns a behavior? | Module ownership |
+| Which imports are allowed, and which checks enforce them? | Dependency direction |
+| How is work scheduled, parallelized and timed? | Runtime execution |
+| Who can write a value? | Writer Authority |
+| What is a public contract? | Public Contracts |
 | How are modules named, and where do files go? | [Project layout](../project-layout.md#module-naming) |
-| Where does diagnostic code live? | [Diagnostic Boundaries](../agent/script-tool-lifecycle.md#diagnostic-boundaries) |
+| Where does diagnostic code live? | Diagnostic Boundaries |
 | 只想理解分析概念 | [人讀版核心導覽](../development/core-modules-explainer.html) |
 
 ## Entry Points And Handoffs

@@ -209,7 +209,7 @@ A separable valley can cut one band into two segments in some injections only,
 so one compound becomes two rows; two co-eluting compounds give the same
 single-injection shape, and only cross-injection behaviour separates them.
 Consolidation therefore merges same-m/z groups only when their members share
-one [envelope](signal-processing.md#separable-valleys) in every common sample
+one envelope in every common sample
 and the halves keep a bounded area ratio. Only adjacent lobes actually joined
 in that injection contribute to the cell's integral. A lone member or Backfill
 retains its measured segment. The factor of two is product policy chosen on the
@@ -245,5 +245,5 @@ calibrated error rate.
 This page describes the source, which is not scientific validation; local
 diagnostics support only the data they compared, and tests confirm declared
 behavior. Retained fixtures and their interpretation are owned by the
-[Diagnostic Ledger](../agent/diagnostic-ledger.md); evidence labels follow the
-[Product Validation Contract](../agent/product-validation-contract.md).
+Diagnostic Ledger; evidence labels follow the
+Product Validation Contract.

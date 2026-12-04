@@ -3,7 +3,7 @@
 Backfill（回填）revisits a missing cell after Discovery and Alignment have
 established an owner-backed Target or cross-sample group. A revisit can produce
 a local observation; it does not create a group, decide membership, count a
-detection or grant [writer authority](decision-policy.md#writer-authority).
+detection or grant writer authority.
 The code and its tests own how each step works; this page keeps what no single
 module states: the boundaries across modules, the reasons behind them, and
 their limits.

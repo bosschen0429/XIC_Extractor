@@ -53,7 +53,7 @@ the public template.
 | XIC_MANUAL_2RAW_ROOT | manual-truth calibration inputs |
 
 Stable accepted-input paths and hashes live in
-[Stable Inputs](diagnostic-ledger.md#stable-inputs). The runner validates the selected inputs;
+Stable Inputs. The runner validates the selected inputs;
 do not silently substitute another dataset when the configured input is missing.
 
 Reader setup is documented in [the application guide](../../README.md#run-the-html-workbench).
