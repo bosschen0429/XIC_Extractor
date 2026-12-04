@@ -12,7 +12,7 @@ Everything here is an in-memory calculation on measured RTs.
 
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from statistics import median
@@ -20,14 +20,22 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from xic_extractor.alignment.sample_rt_calibration import BatchRtCalibration
+from xic_extractor.alignment.injection_order_trend import (
+    ROW_MIN_SAMPLES,
+    SAMPLE_SHIFT_SPREAD_SEC,
+    order_trend,
+    robust_spread_sec,
+)
+from xic_extractor.alignment.sample_rt_calibration import (
+    BatchRtCalibration,
+    ordinary_anchor_min_samples,
+)
 from xic_extractor.injection_timeline import InjectionSequence
 
 if TYPE_CHECKING:
     from xic_extractor.alignment.rt_anchors import RtAnchorObservation
 
 _DRIFT_SPREAD_SEC = 12.0
-_SAMPLE_SHIFT_SPREAD_SEC = 8.0
 _SYNC_CORRELATION = 0.75
 _MIN_COMMON_SAMPLES = 6
 _FAMILY_RT_MIN = 0.05
@@ -303,11 +311,6 @@ def _families(channels: Mapping[str, Mapping[str, float]]) -> dict[str, int]:
     return family
 
 
-def _robust_spread_sec(values: Sequence[float]) -> float:
-    center = median(values)
-    return 1.4826 * float(median(abs(v - center) for v in values)) * 60.0
-
-
 def _cohort_residuals(
     values: Mapping[str, float],
     injections: InjectionSequence,
@@ -330,7 +333,15 @@ def _unsettled_channels(
     injections: InjectionSequence,
     cohorts: Mapping[str, str],
 ) -> dict[str, dict[str, float]]:
-    """Residuals of channels whose spread the general map leaves large."""
+    """Residuals of channels whose spread the general map leaves large.
+
+    A channel is one precursor mass and neutral loss, not one compound: where
+    it is measured in few injections, the single peak of each may be a
+    different compound, and the difference between them would read as drift.
+    Only a channel measured in the calibration anchors' share of a cohort can
+    describe the batch.
+    """
+    cohort_sizes = Counter(cohorts.get(sample, "") for sample in injections.stems)
     residuals = {
         channel: _cohort_residuals(values, injections, cohorts)
         for channel, values in calibrated.items()
@@ -338,8 +349,13 @@ def _unsettled_channels(
     return {
         channel: values
         for channel, values in residuals.items()
-        if len(values) >= 2
-        and _robust_spread_sec(list(values.values())) >= _DRIFT_SPREAD_SEC
+        if any(
+            count >= ordinary_anchor_min_samples(cohort_sizes[cohort])
+            for cohort, count in Counter(
+                cohorts.get(sample, "") for sample in values
+            ).items()
+        )
+        and robust_spread_sec(list(values.values())) >= _DRIFT_SPREAD_SEC
     }
 
 
@@ -384,36 +400,6 @@ def _ranks(values: Sequence[float]) -> np.ndarray:
     return ranks
 
 
-def _smooth(
-    values: Mapping[str, float], injections: InjectionSequence
-) -> dict[str, float]:
-    """Running median along injection order, interpolated to every sample."""
-    known = [
-        (injections.required_order(sample), values[sample])
-        for sample in injections.ordered_rows(
-            (sample for sample in values if sample in injections),
-            stem=lambda sample: sample,
-            within_sample=lambda sample: (values[sample],),
-        )
-    ]
-    if not known:
-        return {}
-    width = max(3, round(len(known) / 6))
-    width += 1 - width % 2
-    half = width // 2
-    xs = np.array([x for x, _ in known], dtype=float)
-    smoothed = np.array(
-        [
-            float(np.median([v for _, v in known[max(0, i - half) : i + half + 1]]))
-            for i in range(len(known))
-        ]
-    )
-    return {
-        sample: float(np.interp(injections.required_order(sample), xs, smoothed))
-        for sample in injections.stems
-    }
-
-
 def _unit_range(shape: Mapping[str, float]) -> dict[str, float]:
     if not shape:
         return {}
@@ -450,15 +436,19 @@ def _drift_model(
     scatter = {}
     for channel, values in residual.items():
         qc = {s: v for s, v in values.items() if s in qc_samples}
-        trend = _smooth(qc, injections) if len(qc) >= 2 else _smooth(values, injections)
+        trend = (
+            order_trend(qc, injections)
+            if len(qc) >= 2
+            else order_trend(values, injections)
+        )
         detrended[channel] = {s: v - trend[s] for s, v in values.items()}
-        local = _smooth(values, injections)
+        local = order_trend(values, injections)
         scatter[channel] = {s: v - local[s] for s, v in values.items()}
     members = _synchronized(
         {
             channel: values
             for channel, values in scatter.items()
-            if _robust_spread_sec(list(values.values())) >= _SAMPLE_SHIFT_SPREAD_SEC
+            if robust_spread_sec(list(values.values())) >= SAMPLE_SHIFT_SPREAD_SEC
         },
         families,
     )
@@ -491,7 +481,7 @@ def _drift_model(
             [own_shift[s] for s in values if s in own_shift],
             [detrended[channel][s] for s in values if s in own_shift],
         )
-        trend = _smooth(
+        trend = order_trend(
             {
                 s: v - (response * own_shift[s] if response else 0.0)
                 for s, v in values.items()
@@ -531,8 +521,6 @@ def _drift_model(
     )
 
 
-ROW_MIN_SAMPLES = 20
-_ROW_NEIGHBORS = 8
 _MIN_ROW_RESPONSE = 0.3
 _MIN_ROW_VOTES = 3
 
@@ -547,62 +535,45 @@ def _row_voted_shift(
     The anchors' M (``base``) rests on the few channels that hold one peak per
     sample, so some samples are voted by one or two of them. A row is one
     compound's general-map RT per sample, already separated from same-mass
-    neighbours, which gives every sample many more voters. Each row is compared
-    with its injection-order neighbours, so a slow trend cancels; a row votes
-    when that local offset follows the anchors' M, and its vote is the offset
-    divided by its own response. A sample with too few votes keeps the anchors'
-    M; without a voting row, ``base`` itself is returned.
+    neighbours, which gives every sample many more voters. Rows vote only what
+    one injection adds: each row and the anchors' M are read off their own
+    trend along injection order, a row votes when what leaves its trend
+    follows what leaves M's, and its vote is that offset divided by its own
+    response. M's slow part stays the anchors'; a row's own trend is its B. A
+    sample with too few votes keeps the anchors' M; without a voting row,
+    ``base`` itself is returned.
     """
+    slow = order_trend(base, injections)
+    fast = {sample: value - slow[sample] for sample, value in base.items()}
     voters = []
     for row in rows:
-        members = tuple(stem for stem in injections.stems if stem in row)
-        if len(members) < ROW_MIN_SAMPLES:
+        if sum(stem in injections for stem in row) < ROW_MIN_SAMPLES:
             continue
-        neighbors = {
-            sample: injections.nearest_by_order(sample, members, _ROW_NEIGHBORS)
-            for sample in members
-        }
-        local = {
-            sample: row[sample] - float(median(row[n] for n in neighbors[sample]))
-            for sample in members
-        }
-        known = [
-            sample
-            for sample in members
-            if sample in base and all(n in base for n in neighbors[sample])
-        ]
+        trend = order_trend(row, injections)
+        local = {sample: rt - trend[sample] for sample, rt in row.items()}
+        known = [sample for sample in local if sample in fast]
         if len(known) < _MIN_COMMON_SAMPLES:
             continue
-        shift = [
-            base[sample] - float(median(base[n] for n in neighbors[sample]))
-            for sample in known
-        ]
+        shift = [fast[sample] for sample in known]
         offsets = [local[sample] for sample in known]
         response = _slope(shift, offsets)
         if (
             response >= _MIN_ROW_RESPONSE
             and _spearman(shift, offsets) >= _SYNC_CORRELATION
         ):
-            voters.append((local, neighbors, response))
+            voters.append((local, response))
     if not voters:
         return base
-    refined = dict(base)
-    for _ in range(_BACKFIT_ITERATIONS):
-        updated = {}
-        for sample, current in refined.items():
-            votes = [
-                local[sample] / response
-                + float(median(refined[n] for n in neighbors[sample]))
-                for local, neighbors, response in voters
-                if sample in local and all(n in refined for n in neighbors[sample])
-            ]
-            updated[sample] = (
-                float(median(votes)) if len(votes) >= _MIN_ROW_VOTES else current
-            )
-        converged = all(abs(updated[s] - refined[s]) < 1e-9 for s in refined)
-        refined = updated
-        if converged:
-            break
+    refined = {}
+    for sample, current in base.items():
+        votes = [
+            local[sample] / response for local, response in voters if sample in local
+        ]
+        refined[sample] = (
+            slow[sample] + float(median(votes))
+            if len(votes) >= _MIN_ROW_VOTES
+            else current
+        )
     return refined
 
 
@@ -698,7 +669,7 @@ def _own_fit(
     points: Sequence[tuple[float, float | None, float | None]],
 ) -> DriftCoefficients:
     """The candidate leaving the least robust residual spread; zero if none."""
-    best = (_robust_spread_sec([y for y, _, _ in points]), 0, DriftCoefficients())
+    best = (robust_spread_sec([y for y, _, _ in points]), 0, DriftCoefficients())
     for model in candidate_coefficients(points):
         adjusted = [
             y - offset
@@ -708,7 +679,7 @@ def _own_fit(
         if len(adjusted) >= MIN_COEFFICIENT_MEMBERS:
             best = min(
                 best,
-                (_robust_spread_sec(adjusted), model.nonzero_count, model),
+                (robust_spread_sec(adjusted), model.nonzero_count, model),
                 key=lambda item: (item[0], item[1]),
             )
     return best[2]

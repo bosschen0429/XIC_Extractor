@@ -830,6 +830,44 @@ def read_raw_injection_header(path: Path, dll_dir: Path) -> InjectionHeader:
         return _injection_header(handle, path)
 
 
+@dataclass(frozen=True, slots=True)
+class InstrumentTrace:
+    """One analog channel of a RAW file as the instrument recorded it.
+
+    ``label`` is the channel's own axis label, which carries its unit, such as
+    a column compartment temperature or a pump pressure.
+    """
+
+    label: str
+    values: tuple[float, ...]
+
+
+def read_raw_instrument_traces(
+    path: Path, dll_dir: Path
+) -> tuple[InstrumentTrace, ...]:
+    """Read every analog channel's whole trace; no spectra are read."""
+    with open_raw(path, dll_dir=dll_dir) as handle:
+        raw = handle._raw_file
+        business = importlib.import_module("ThermoFisher.CommonCore.Data.Business")
+        analog = business.Device.Analog
+        traces = []
+        for index in range(1, int(raw.GetInstrumentCountOfType(analog)) + 1):
+            raw.SelectInstrument(analog, index)
+            info = raw.GetInstrumentData()
+            data = raw.GetChromatogramData(
+                [business.ChromatogramTraceSettings(business.TraceType.Analog1)],
+                -1,
+                -1,
+            )
+            traces.append(
+                InstrumentTrace(
+                    label=str(info.AxisLabelY or "").strip(),
+                    values=tuple(float(value) for value in data.IntensitiesArray[0]),
+                )
+            )
+        return tuple(traces)
+
+
 def _injection_header(handle: RawFileHandle, path: Path) -> InjectionHeader:
     raw = handle._raw_file
     creation = handle.sample_header.creation_date

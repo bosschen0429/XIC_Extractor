@@ -20,6 +20,10 @@ from xic_extractor.alignment.early_segment_shift import (
     EarlySegmentShift,
     measure_early_segment_shift,
 )
+from xic_extractor.alignment.injection_displacement import (
+    InjectionDisplacement,
+    measure_injection_displacement,
+)
 from xic_extractor.alignment.ownership_models import SampleLocalMS1Owner
 from xic_extractor.alignment.sample_rt_calibration import RtEstimate
 from xic_extractor.injection_timeline import InjectionSequence
@@ -45,6 +49,8 @@ class RtFrame(Protocol):
     @property
     def drift_model(self) -> RtDriftModel | None: ...
 
+    def bootstrap_rt_min(self, sample_stem: str, observed_rt: float) -> float: ...
+
     def corrected_rt_min(self, owner: SampleLocalMS1Owner) -> float: ...
 
     def common_rt_min(self, sample_stem: str, observed_rt: float) -> float: ...
@@ -53,9 +59,11 @@ class RtFrame(Protocol):
         self, sample_stem: str, observed_rt: float
     ) -> float | None: ...
 
-    def early_segment_rt_min(
-        self, sample_stem: str, observed_rt: float
-    ) -> float | None: ...
+    def linking_rt_min(self, owner: SampleLocalMS1Owner) -> float: ...
+
+    def apex_linking_rt_min(self, sample_stem: str, observed_rt: float) -> float: ...
+
+    def links_at_measured_rt(self, sample_stem: str, observed_rt: float) -> bool: ...
 
     def observed_rt_min(self, sample_stem: str, common_rt: float) -> float | None: ...
 
@@ -88,6 +96,9 @@ class SampleRtFrame:
         repr=False,
     )
     _reference: KnownIstdReference | None = field(default=None, repr=False)
+    _displacement: InjectionDisplacement = field(
+        default_factory=InjectionDisplacement, repr=False
+    )
     _sample_calibration: BatchRtCalibration | None = field(default=None, repr=False)
     _drift_model: RtDriftModel | None = field(default=None, repr=False)
     _early_segment: EarlySegmentShift = field(
@@ -122,7 +133,13 @@ class SampleRtFrame:
         *,
         known_istd_reference: KnownIstdReference | None = None,
     ) -> SampleRtFrame:
-        return replace(self, _istd_bindings=None, _reference=known_istd_reference)
+        frame = replace(self, _istd_bindings=None, _reference=known_istd_reference)
+        return replace(
+            frame,
+            _displacement=measure_injection_displacement(
+                frame.measured_istd_coordinates, self.injections
+            ),
+        )
 
     def bind_owners(
         self,
@@ -206,6 +223,14 @@ class SampleRtFrame:
     def known_identity_bindings(self) -> tuple[tuple[str, str], ...]:
         return self._istd_bindings.bindings if self._istd_bindings is not None else ()
 
+    def bootstrap_rt_min(self, sample_stem: str, observed_rt: float) -> float:
+        """The RT in which bootstrap bands link, before any map exists.
+
+        A displaced injection's peak is placed where the injections around it
+        elute it; every other peak keeps its measured RT.
+        """
+        return self._displacement.neighbour_rt_min(sample_stem, observed_rt)
+
     def corrected_rt_min(self, owner: SampleLocalMS1Owner) -> float:
         if self._coordinate_override is not None:
             return self._coordinate_override(owner)
@@ -231,18 +256,62 @@ class SampleRtFrame:
             return sample.calibrated_rt(observed_rt) if sample is not None else None
         return None
 
-    def early_segment_rt_min(
-        self, sample_stem: str, observed_rt: float
-    ) -> float | None:
-        """An under-equilibrated injection's early peak, in its neighbours' maps.
+    def linking_rt_min(self, owner: SampleLocalMS1Owner) -> float:
+        """The RT in which grouping links an owner to peaks of other injections.
 
-        The peak is first moved to where it would elute without the shift, then
-        read through the maps of the unaffected injections around it; without
-        their answer it keeps that unshifted RT. None where no shift applies.
+        An under-equilibrated injection's early peak is first placed where it
+        would elute without that injection's early-segment shift; otherwise the
+        calibrated coordinate, continued beyond the map's span by its nearest
+        end's offset, or the measured RT where the injection has no map.
+        """
+        raw = owner.peak.rt_apex_min
+        placed = self._placed_rt_min(owner.sample_stem, raw)
+        if placed is not None:
+            return placed
+        if self._drift_model is None and self._coordinate_override is not None:
+            return self._coordinate_override(owner)
+        return self._beyond_map_rt_min(owner.sample_stem, raw)
+
+    def apex_linking_rt_min(self, sample_stem: str, observed_rt: float) -> float:
+        """``linking_rt_min`` for a measured apex that is not an owner."""
+        placed = self._placed_rt_min(sample_stem, observed_rt)
+        if placed is not None:
+            return placed
+        return self._beyond_map_rt_min(sample_stem, observed_rt)
+
+    def _beyond_map_rt_min(self, sample_stem: str, observed_rt: float) -> float:
+        """Outside the injection's map span, keep the nearest end's offset.
+
+        Reading the measured RT there would step by that offset at the edge of
+        the span and separate one compound's peaks on either side of it. An
+        injection without a curve has no end to continue: its median shift is
+        a location forecast, and its peaks link at their measured RT.
+        """
+        if self._sample_calibration is None:
+            return observed_rt
+        sample = self._sample_calibration.samples.get(sample_stem)
+        estimate = sample.estimate_rt(observed_rt) if sample is not None else None
+        if estimate is None or estimate.method != "boundary_shift":
+            return observed_rt
+        return estimate.rt_min
+
+    def links_at_measured_rt(self, sample_stem: str, observed_rt: float) -> bool:
+        """False where the linking coordinate is a prediction of the peak's place.
+
+        A peak placed by the early-segment shift is not a measured coordinate.
+        """
+        return self._early_segment.elution_rt_min(sample_stem, observed_rt) is None
+
+    def _placed_rt_min(self, sample_stem: str, observed_rt: float) -> float | None:
+        """The frame's own coordinate for a peak; None where it has none.
+
+        An under-equilibrated injection's early peak is moved to where it would
+        elute without the shift, then read through the maps of the unaffected
+        injections around it; without their answer it keeps that unshifted RT.
         """
         elution = self._early_segment.elution_rt_min(sample_stem, observed_rt)
         if elution is None:
-            return None
+            return self.calibrated_rt_min(sample_stem, observed_rt)
         mapped = [
             rt
             for other in self._early_segment.neighbours[sample_stem]
@@ -263,7 +332,30 @@ class SampleRtFrame:
         return None
 
     def estimate_rt(self, sample_stem: str, observed_rt: float) -> RtEstimate | None:
+        """The common coordinate Backfill forecasts in, graded by its support.
+
+        An under-equilibrated injection's early peak is answered through the
+        injections around it, as linking places it, wherever that answer and
+        its inverse name one place; elsewhere the injection's own map answers.
+        """
         if self._sample_calibration is not None:
+            elution = self._early_segment.located_elution_rt_min(
+                sample_stem, observed_rt
+            )
+            if elution is not None:
+                around = [
+                    estimate.rt_min
+                    for other in self._early_segment.neighbours[sample_stem]
+                    if (
+                        estimate := self._sample_calibration.samples[other].estimate_rt(
+                            elution
+                        )
+                    )
+                    is not None
+                ]
+                return RtEstimate(
+                    median(around) if around else elution, "early_segment_shift"
+                )
             sample = self._sample_calibration.samples.get(sample_stem)
             return sample.estimate_rt(observed_rt) if sample is not None else None
         calibrated = self.calibrated_rt_min(sample_stem, observed_rt)
@@ -275,6 +367,22 @@ class SampleRtFrame:
         self, sample_stem: str, common_rt: float
     ) -> RtEstimate | None:
         if self._sample_calibration is not None:
+            around = [
+                estimate.rt_min
+                for other in self._early_segment.neighbours.get(sample_stem, ())
+                if (
+                    estimate := self._sample_calibration.samples[
+                        other
+                    ].estimate_observed_rt(common_rt)
+                )
+                is not None
+            ]
+            if around:
+                shifted = self._early_segment.shifted_rt_min(
+                    sample_stem, median(around)
+                )
+                if shifted is not None:
+                    return RtEstimate(shifted, "early_segment_shift")
             sample = self._sample_calibration.samples.get(sample_stem)
             return (
                 sample.estimate_observed_rt(common_rt) if sample is not None else None

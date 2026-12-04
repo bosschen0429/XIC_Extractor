@@ -1,7 +1,9 @@
 """One measured-anchor RT map for batch grouping, localization and replay.
 
 ISTDs and agreed ordinary features establish the same cohort-median reference.
-Robust local-linear regression estimates each injection's RT-dependent offset;
+Each anchor's own trend along injection order stays with that compound, for the
+drift model; robust local-linear regression estimates the RT-dependent offset an
+injection adds to every compound.
 bounded identity landmarks retain local measured evidence without moving the
 neighboring fitted positions. Measured peaks and areas remain unchanged.
 """
@@ -18,7 +20,14 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from xic_extractor.alignment.injection_order_trend import (
+    ROW_MIN_SAMPLES,
+    SAMPLE_SHIFT_SPREAD_SEC,
+    order_trend,
+    robust_spread_sec,
+)
 from xic_extractor.alignment.ownership_models import SampleLocalMS1Owner
+from xic_extractor.injection_timeline import InjectionSequence
 
 if TYPE_CHECKING:
     from xic_extractor.alignment.rt_anchors import RtAnchorObservation
@@ -76,7 +85,8 @@ class RtEstimate:
 
     @property
     def rt_weight(self) -> float:
-        return 0.5 if self.method in ("median_shift", "boundary_shift") else 1.0
+        weak = ("median_shift", "boundary_shift", "early_segment_shift")
+        return 0.5 if self.method in weak else 1.0
 
 
 @dataclass(frozen=True)
@@ -194,6 +204,7 @@ def build_batch_rt_calibration(
     sample_cohorts: Mapping[str, str] | None = None,
     measured_istds: Sequence[tuple[str, str, float]] = (),
     channels_by_feature: Mapping[str, Mapping[str, AnchorChannel]] | None = None,
+    injections: InjectionSequence | None = None,
 ) -> BatchRtCalibration:
     """Fit one map from same-cohort measured correspondences and ISTDs.
 
@@ -203,33 +214,68 @@ def build_batch_rt_calibration(
     Ordinary correspondences need at least half their cohort and two peers.
     Measured identity anchors need a peer, not ordinary-feature prevalence.
     Predicted, interpolated or backfilled coordinates are never training data.
+
+    With ``injections``, a sample's reference for a correspondence is the
+    cohort median plus that correspondence's own trend along injection order,
+    so the map carries only what the injection adds. A correspondence that
+    leaves its own trend by the drift model's sample-shift spread measures a
+    compound-specific shift and calibrates nothing. A correspondence measured
+    in fewer ordered injections than a row needs to separate a trend from one
+    injection's shift keeps the cohort median as its reference, as does every
+    correspondence without injection order: there the map carries the trend.
     """
     samples = tuple(sorted(set(sample_stems)))
-    knots, observations_by_knot, standards, ordinary_samples = _anchor_coordinates(
+    candidates, observations_by_knot = _anchor_coordinates(
         detected_rt_by_feature,
         samples,
         sample_cohorts,
         measured_istds,
         channels_by_feature or {},
     )
+    knots = []
+    points: dict[str, list[tuple[float, float]]] = defaultdict(list)
+    standards: dict[str, list[tuple[str, float, float]]] = defaultdict(list)
+    ordinary_samples: set[str] = set()
+    for knot in candidates:
+        observed = observations_by_knot[knot.knot_id]
+        trend = (
+            order_trend(
+                {s: rt - knot.reference_rt_min for s, rt in observed.items()},
+                injections,
+            )
+            if injections is not None
+            and sum(sample in injections for sample in observed) >= ROW_MIN_SAMPLES
+            else {}
+        )
+        off_trend = [
+            rt - knot.reference_rt_min - trend[sample]
+            for sample, rt in observed.items()
+            if sample in trend
+        ]
+        if (
+            len(off_trend) >= 2
+            and robust_spread_sec(off_trend) >= SAMPLE_SHIFT_SPREAD_SEC
+        ):
+            continue
+        knots.append(knot)
+        for sample, rt in observed.items():
+            reference = knot.reference_rt_min + trend.get(sample, 0.0)
+            points[sample].append((rt, reference))
+            if knot.istd_label is not None:
+                standards[sample].append((knot.istd_label, rt, reference))
+            else:
+                ordinary_samples.add(sample)
     fits = {
         sample: fit_sample_rt_calibration(
             sample,
-            tuple(
-                (
-                    observations_by_knot[knot.knot_id][sample],
-                    knot.reference_rt_min,
-                )
-                for knot in knots
-                if sample in observations_by_knot[knot.knot_id]
-            ),
+            tuple(points.get(sample, ())),
             fraction=policy.loess_fraction,
             standards=tuple(standards.get(sample, ())),
             has_ordinary_support=sample in ordinary_samples,
         )
         for sample in samples
     }
-    return BatchRtCalibration(policy=policy, knots=knots, samples=fits)
+    return BatchRtCalibration(policy=policy, knots=tuple(knots), samples=fits)
 
 
 def ordinary_anchor_min_samples(cohort_size: int) -> int:
@@ -306,12 +352,7 @@ def _anchor_coordinates(
     sample_cohorts: Mapping[str, str] | None,
     measured_istds: Sequence[tuple[str, str, float]],
     channels_by_feature: Mapping[str, Mapping[str, AnchorChannel]],
-) -> tuple[
-    tuple[CalibrationKnot, ...],
-    dict[str, dict[str, float]],
-    dict[str, list[tuple[str, float, float]]],
-    frozenset[str],
-]:
+) -> tuple[tuple[CalibrationKnot, ...], dict[str, dict[str, float]]]:
     sample_set = set(samples)
     cohorts = (
         dict(sample_cohorts)
@@ -368,8 +409,6 @@ def _anchor_coordinates(
     anchors.sort(key=lambda item: (item[0], item[1], tuple(sorted(item[2]))))
     knots: list[CalibrationKnot] = []
     observations_by_knot: dict[str, dict[str, float]] = {}
-    standards: dict[str, list[tuple[str, float, float]]] = defaultdict(list)
-    ordinary_samples: set[str] = set()
     for index, (
         reference,
         feature,
@@ -390,17 +429,7 @@ def _anchor_coordinates(
             )
         )
         observations_by_knot[knot_id] = observed
-        if is_standard:
-            for sample, rt in observed.items():
-                standards[sample].append((feature, rt, reference))
-        else:
-            ordinary_samples.update(observed)
-    return (
-        tuple(knots),
-        observations_by_knot,
-        dict(standards),
-        frozenset(ordinary_samples),
-    )
+    return tuple(knots), observations_by_knot
 
 
 def _distinct_anchor_positions(
@@ -537,10 +566,15 @@ class BatchRtCalibrationAccumulator:
     """Retain compact bootstrap anchors and fit once after the last partition."""
 
     def __init__(
-        self, *, sample_stems: Sequence[str], sample_cohorts: Mapping[str, str]
+        self,
+        *,
+        sample_stems: Sequence[str],
+        sample_cohorts: Mapping[str, str],
+        injections: InjectionSequence | None = None,
     ) -> None:
         self._samples = tuple(sample_stems)
         self._cohorts = sample_cohorts
+        self._injections = injections
         self._observations: dict[str, dict[str, float]] = {}
         self._channels: dict[str, dict[str, AnchorChannel]] = {}
 
@@ -568,6 +602,7 @@ class BatchRtCalibrationAccumulator:
             sample_cohorts=self._cohorts,
             measured_istds=measured_istds,
             channels_by_feature=self._channels,
+            injections=self._injections,
             policy=RtCalibrationPolicy(),
         )
 

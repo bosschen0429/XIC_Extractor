@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+from bisect import bisect_left, bisect_right
 from collections import Counter, defaultdict
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import cache
 from itertools import combinations
-from math import isclose
+from math import inf, isclose
 from statistics import median
 
 from xic_extractor.alignment.membership_risk import measured_members
@@ -28,6 +29,8 @@ MAX_BOOTSTRAP_RT_STEP_MIN = 0.6
 MAX_BAND_PRECURSOR_SPAN_PPM = 10.0
 MAX_SEGMENT_LEVEL_DIFFERENCE_MIN = 0.1
 MAX_REFERENCE_DIFFERENCE_MIN = 0.1
+SHARED_SHIFT_WINDOW_MIN = 0.8
+MAX_SHARED_SHIFT_DIFFERENCE_MIN = 0.08
 MIN_REFERENCE_INJECTIONS = 2
 
 
@@ -41,6 +44,7 @@ def link_peak_bands(
     injections: InjectionSequence,
     max_rt_step_min: float = MAX_CALIBRATED_RT_STEP_MIN,
     precursor_ppm: float = MAX_BAND_PRECURSOR_SPAN_PPM,
+    on_one_level: bool = False,
 ) -> tuple[tuple[SampleLocalMS1Owner, ...], ...]:
     """Partition one workset, joining the closest admissible links first.
 
@@ -50,6 +54,12 @@ def link_peak_bands(
     Components carry their occupied injections and their *whole* mass span;
     transitive pairwise bounds alone would allow an out-of-tolerance band.
     Peaks with no known injection position have no links.
+
+    Links reach ``MAX_INJECTION_GAP`` injections because a coordinate that
+    still drifts is comparable only between neighbours. ``on_one_level`` says
+    the coordinates have a band's drift removed, so its peaks sit on one level
+    however far apart they were injected: peaks farther apart then also link
+    when they agree within ``MAX_SEGMENT_LEVEL_DIFFERENCE_MIN``.
     """
     points = [
         (owner.sample_stem, rt, owner.peak.mz, (0, owner.peak.measured_order_key))
@@ -61,6 +71,7 @@ def link_peak_bands(
         injections=injections,
         max_rt_step_min=max_rt_step_min,
         precursor_ppm=precursor_ppm,
+        far_step_min=MAX_SEGMENT_LEVEL_DIFFERENCE_MIN if on_one_level else None,
     ):
         bands.setdefault(component, []).append(coordinates[index][0])
     return tuple(tuple(band) for band in bands.values())
@@ -72,8 +83,22 @@ def _linked_components(
     injections: InjectionSequence,
     max_rt_step_min: float,
     precursor_ppm: float,
+    far_step_min: float | None = None,
 ) -> tuple[tuple[int, int], ...]:
-    """(input index, component) of each (sample, RT, m/z, tie key), in link order."""
+    """(input index, component) of each (sample, RT, m/z, tie key), in link order.
+
+    With ``far_step_min``, peaks more than ``MAX_INJECTION_GAP`` injections
+    apart also link when their RT agree within it.
+
+    Peaks of one mass around one RT keep their elution order and spacing from
+    one injection to the next, whatever moves them together. A link between
+    two injections implies a shift; when that shift also joins another pair of
+    their same-mass peaks, both pairs say the same thing about the two
+    injections. Such links are made before every other link, so a peak follows
+    its own line through a step that would otherwise bring it nearer to a
+    neighbouring line's earlier peak. Without a same-mass neighbour nothing
+    changes.
+    """
     ordered = injections.ordered_rows(
         list(enumerate(points)),
         stem=lambda item: item[1][0],
@@ -82,7 +107,44 @@ def _linked_components(
     )
     stems = [point[0] for _, point in ordered]
     ranks = [injections.position(stem) for stem in stems]
-    edges: list[tuple[float, int, int, int]] = []
+    peaks_at: dict[int | None, list[tuple[float, float]]] = defaultdict(list)
+    for (_, (_, rt, mz, _)), rank in zip(ordered, ranks, strict=True):
+        if rank is not None:
+            peaks_at[rank].append((rt, mz))
+    for peaks in peaks_at.values():
+        peaks.sort()
+
+    def alone(i: int, j: int) -> bool:
+        """False when the shift from i to j also joins another same-mass pair.
+
+        A peak within the tolerance of either end is the same evidence, not
+        another pair.
+        """
+        _, left_rt, mz, _ = ordered[i][1]
+        right_rt = ordered[j][1][1]
+        lefts, rights = peaks_at[ranks[i]], peaks_at[ranks[j]]
+        if len(lefts) < 2 or len(rights) < 2:
+            return True
+        shift = right_rt - left_rt
+        tolerance = MAX_SHARED_SHIFT_DIFFERENCE_MIN
+        first = bisect_left(lefts, (left_rt - SHARED_SHIFT_WINDOW_MIN,))
+        last = bisect_right(lefts, (left_rt + SHARED_SHIFT_WINDOW_MIN, inf))
+        for rt, other_mz in lefts[first:last]:
+            if abs(rt - left_rt) <= tolerance or not within_ppm(
+                max(mz, other_mz), min(mz, other_mz), precursor_ppm
+            ):
+                continue
+            low = bisect_left(rights, (rt + shift - tolerance,))
+            high = bisect_right(rights, (rt + shift + tolerance, inf))
+            if any(
+                abs(partner_rt - right_rt) > tolerance
+                and within_ppm(max(mz, partner_mz), min(mz, partner_mz), precursor_ppm)
+                for partner_rt, partner_mz in rights[low:high]
+            ):
+                return False
+        return True
+
+    edges: list[tuple[bool, float, int, int, int]] = []
     for i, (_, (_, left_rt, _, _)) in enumerate(ordered):
         if ranks[i] is None:
             break
@@ -94,7 +156,31 @@ def _linked_components(
                 continue
             step = abs(left_rt - ordered[j][1][1])
             if _within_link_step(step, max_rt_step_min):
-                edges.append((step + INJECTION_GAP_WEIGHT_MIN * gap, gap, i, j))
+                edges.append(
+                    (alone(i, j), step + INJECTION_GAP_WEIGHT_MIN * gap, gap, i, j)
+                )
+    if far_step_min is not None:
+        by_rt = sorted(
+            (point[1], i, rank)
+            for (i, (_, point)), rank in zip(enumerate(ordered), ranks, strict=True)
+            if rank is not None
+        )
+        for first, (left_rt, i, left_rank) in enumerate(by_rt):
+            for right_rt, j, right_rank in by_rt[first + 1 :]:
+                step = right_rt - left_rt
+                if not _within_link_step(step, far_step_min):
+                    break
+                gap = abs(left_rank - right_rank)
+                if gap > MAX_INJECTION_GAP:
+                    edges.append(
+                        (
+                            True,
+                            step + INJECTION_GAP_WEIGHT_MIN * gap,
+                            gap,
+                            min(i, j),
+                            max(i, j),
+                        )
+                    )
     edges.sort()
 
     parent = list(range(len(ordered)))
@@ -108,7 +194,7 @@ def _linked_components(
             index = parent[index]
         return index
 
-    for _, _, i, j in edges:
+    for _, _, _, i, j in edges:
         left, right = root(i), root(j)
         if left == right or occupied[left] & occupied[right]:
             continue
@@ -149,13 +235,21 @@ def link_with_band_drift(
     two seeds join when, flattened by the fit of their union, the union alone
     links into one band. Fits only ever use seed members, never peaks that a
     flattened relink would add, so a band cannot fit away its own jumps.
+    Flattened by a fit, the band is one level across the batch (B and M are
+    measured in every injection, not extrapolated), so those relinks also join
+    peaks any number of injections apart that agree at that level.
     """
 
-    def link(points: Sequence[tuple[SampleLocalMS1Owner, float]]):
+    def link(
+        points: Sequence[tuple[SampleLocalMS1Owner, float]],
+        *,
+        flattened: bool = False,
+    ):
         return link_peak_bands(
             points,
             injections=injections,
             precursor_ppm=precursor_ppm,
+            on_one_level=flattened,
         )
 
     first = link(coordinates)
@@ -204,7 +298,7 @@ def link_with_band_drift(
             (owner, rt_by_owner[owner.owner_id] - offsets[owner.sample_stem])
             for owner in band
         ]
-        return len(link(flat)) == 1
+        return len(link(flat, flattened=True)) == 1
 
     seeds = sorted(
         (
@@ -235,7 +329,7 @@ def link_with_band_drift(
         ]
         candidates = (
             (overlap, len(band), band)
-            for band in link(flat)
+            for band in link(flat, flattened=True)
             if (overlap := sum(o.owner_id in reference_set for o in band))
             and direct(band) >= 2
         )
@@ -348,7 +442,7 @@ def join_bands_across_gaps(
 ) -> tuple[LinkedPeakBand, ...]:
     """Join established segments by level, distance to a reference, or a weak line.
 
-    ``coordinates`` are ``linking_rt`` values with no band's drift removed: a
+    ``coordinates`` are the frame's linking RT with no band's drift removed: a
     band's own drift is evidence only where its peaks are, and extrapolating it
     over a gap made distinct compounds coincide (see "Injection adjacency only
     chains" in docs/product/alignment.md).

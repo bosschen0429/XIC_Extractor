@@ -18,6 +18,7 @@ from xic_extractor.alignment.grouping_workflow import (
 from xic_extractor.alignment.hypothesis_owner_adapter import (
     compose_peak_hypotheses_from_assessment_universe,
 )
+from xic_extractor.alignment.injection_order_trend import ROW_MIN_SAMPLES
 from xic_extractor.alignment.result.application_result import (
     UntargetedCandidateExclusion,
 )
@@ -28,7 +29,6 @@ from xic_extractor.alignment.rt_anchors import (
     fit_batch_rt_model,
     rt_anchor_observations,
 )
-from xic_extractor.alignment.rt_drift import ROW_MIN_SAMPLES
 from xic_extractor.alignment.rt_frame import SampleRtFrame
 from xic_extractor.discovery.models import DiscoveryPeak
 from xic_extractor.peak_detection.cid_nl_method_assessment import (

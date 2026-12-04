@@ -481,3 +481,81 @@ def test_cli_writes_calibration_and_heldout_evidence(tmp_path: Path) -> None:
     assert abs(float(early["calibrated_median_offset_min"])) < 0.01
     assert ("S09", "10-15") not in rows
     assert ("S09", "20-30") in rows
+
+
+ORDERED = tuple(f"R{i:02d}" for i in range(30))
+
+
+def _ordered_batch(shift, *, runs: int = 30) -> dict[str, dict[str, float]]:
+    """Features at REFERENCE_RTS in ``runs`` injections; ``shift(feature, run)`` min."""
+    return {
+        f"F{index}": {
+            sample: reference + shift(index, run)
+            for run, sample in enumerate(ORDERED[:runs])
+        }
+        for index, reference in enumerate(REFERENCE_RTS)
+    }
+
+
+def _calibrate_ordered(detected, *, with_order: bool = True, runs: int = 30):
+    from xic_extractor.injection_timeline import InjectionSequence
+
+    order = {sample: run for run, sample in enumerate(ORDERED[:runs])}
+    return build_batch_rt_calibration(
+        detected,
+        sample_stems=ORDERED[:runs],
+        policy=RtCalibrationPolicy(),
+        injections=InjectionSequence(order) if with_order else None,
+    )
+
+
+def test_the_map_carries_an_injections_shift_not_the_compounds_order_trend() -> None:
+    """Every compound drifts one minute across the batch; R15 is also 0.3 min early."""
+
+    def shift(_feature: int, run: int) -> float:
+        return -0.5 + run / 29 - (0.3 if run == 15 else 0.0)
+
+    calibration = _calibrate_ordered(_ordered_batch(shift))
+    late = 20.0 + shift(0, 25)
+    assert calibration.samples["R25"].calibrated_rt(late) == pytest.approx(
+        late, abs=0.02
+    )
+    displaced = 20.0 + shift(0, 15)
+    assert calibration.samples["R15"].calibrated_rt(displaced) - displaced == (
+        pytest.approx(0.3, abs=0.05)
+    )
+    unordered = _calibrate_ordered(_ordered_batch(shift), with_order=False)
+    cohort_median = 20.0 + float(np.median([shift(0, run) for run in range(30)]))
+    assert unordered.samples["R25"].calibrated_rt(late) == pytest.approx(
+        cohort_median, abs=0.02
+    )
+
+
+def test_a_compound_that_leaves_its_own_trend_calibrates_nothing() -> None:
+    """One compound moves up to 0.3 min either way from one injection to the next."""
+
+    def shift(feature: int, run: int) -> float:
+        return 0.15 * (run * 7 % 5 - 2) if feature == 5 else 0.0
+
+    calibration = _calibrate_ordered(_ordered_batch(shift))
+    assert sorted(knot.reference_rt_min for knot in calibration.knots) == pytest.approx(
+        [rt for index, rt in enumerate(REFERENCE_RTS) if index != 5]
+    )
+    assert calibration.samples["R07"].calibrated_rt(18.0) == pytest.approx(
+        18.0, abs=0.02
+    )
+
+
+def test_a_batch_too_small_to_tell_a_trend_from_a_shift_keeps_it_in_the_map() -> None:
+    """Twelve injections: a row cannot yet separate a trend from one injection's
+    shift, so the map still carries every compound to its cohort median."""
+
+    def shift(_feature: int, run: int) -> float:
+        return -0.5 + run / 11
+
+    calibration = _calibrate_ordered(_ordered_batch(shift, runs=12), runs=12)
+    late = 20.0 + shift(0, 10)
+    cohort_median = 20.0 + float(np.median([shift(0, run) for run in range(12)]))
+    assert calibration.samples["R10"].calibrated_rt(late) == pytest.approx(
+        cohort_median, abs=0.02
+    )

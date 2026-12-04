@@ -18,6 +18,7 @@ from xic_extractor.alignment.cross_sample.peak_groups import (
     CrossSamplePeakGroupHypothesis,
     _hypothesis_from_owner_group,
 )
+from xic_extractor.alignment.injection_order_trend import ROW_MIN_SAMPLES
 from xic_extractor.alignment.membership_risk import (
     AcceptedMembershipRisk,
     OwnerGroup,
@@ -34,36 +35,8 @@ from xic_extractor.alignment.peak_band_linking import (
     link_peak_bands,
     link_with_band_drift,
 )
-from xic_extractor.alignment.rt_drift import ROW_MIN_SAMPLES
 from xic_extractor.alignment.rt_frame import RtFrame
 from xic_extractor.mass_accuracy import within_ppm
-
-
-def linking_rt(owner: SampleLocalMS1Owner, rt_frame: RtFrame) -> float:
-    """The RT in which grouping links an owner to peaks of other injections.
-
-    Use the calibrated coordinate when supported, otherwise the measured RT.
-
-    An under-equilibrated injection's early peak is first placed where it would
-    elute without that injection's early-segment shift.
-    """
-    raw = owner.peak.rt_apex_min
-    early = rt_frame.early_segment_rt_min(owner.sample_stem, raw)
-    if early is not None:
-        return early
-    calibrated = rt_frame.calibrated_rt_min(owner.sample_stem, raw)
-    if calibrated is not None:
-        return calibrated
-    return raw if rt_frame.drift_model is not None else rt_frame.corrected_rt_min(owner)
-
-
-def _measured_linking_rt(sample_stem: str, raw: float, rt_frame: RtFrame) -> float:
-    """``linking_rt`` for a measured apex that is not an owner."""
-    early = rt_frame.early_segment_rt_min(sample_stem, raw)
-    if early is not None:
-        return early
-    calibrated = rt_frame.calibrated_rt_min(sample_stem, raw)
-    return raw if calibrated is None else calibrated
 
 
 def group_peak_bands(
@@ -99,9 +72,9 @@ def group_peak_bands(
     points = tuple(
         (
             owner,
-            owner.peak.rt_apex_min
+            rt_frame.bootstrap_rt_min(owner.sample_stem, owner.peak.rt_apex_min)
             if stage == "bootstrap"
-            else linking_rt(owner, rt_frame),
+            else rt_frame.linking_rt_min(owner),
         )
         for owner in ordinary
     )
@@ -133,7 +106,7 @@ def group_peak_bands(
                 bands,
                 points,
                 candidates=tuple(
-                    (stem, _measured_linking_rt(stem, rt, rt_frame), mz)
+                    (stem, rt_frame.apex_linking_rt_min(stem, rt), mz)
                     for stem, mz, rt in link_candidates
                 ),
                 injections=injections,
@@ -300,13 +273,12 @@ def band_shift_rows(
         owner
         for owner in owners
         if has_cid_nl_activation_support(owner)
-        and rt_frame.early_segment_rt_min(owner.sample_stem, owner.peak.rt_apex_min)
-        is None
+        and rt_frame.links_at_measured_rt(owner.sample_stem, owner.peak.rt_apex_min)
     )
     if len(direct) < ROW_MIN_SAMPLES:
         return ()
     return tuple(
-        {owner.sample_stem: linking_rt(owner, rt_frame) for owner in group.owners}
+        {owner.sample_stem: rt_frame.linking_rt_min(owner) for owner in group.owners}
         for group in group_peak_bands(
             direct, config=config, rt_frame=rt_frame, stage="vote"
         )

@@ -108,3 +108,44 @@ def test_a_peak_placed_by_the_shift_does_not_vote_on_sample_shift():
         ).with_sample_calibration(calibration),
     )
     assert set(row) == set(order) - {"s10"}
+
+
+def test_backfill_coordinates_follow_the_early_segment_shift():
+    """The compound at 5.0 min is forecast at 3.44 in the affected injection, and
+    its peak there reads back as 5.0."""
+    order = {f"s{i}": i for i in range(1, 10)}
+    frame = SampleRtFrame(injections=InjectionSequence(order)).with_sample_calibration(
+        _calibration(
+            dict.fromkeys(order, (9.0, 12.5)) | {"s5": FADING},
+            unsupported_before={"s5": 8.0},
+        )
+    )
+    forecast = frame.estimate_observed_rt("s5", 5.0)
+    assert forecast is not None and forecast.rt_min == pytest.approx(3.44, abs=1e-2)
+    assert forecast.rt_weight < 1.0
+    measured = frame.estimate_rt("s5", 3.44)
+    assert measured is not None and measured.rt_min == pytest.approx(5.0, abs=1e-2)
+    assert frame.estimate_observed_rt("s4", 5.0).rt_min == pytest.approx(5.0)
+    assert frame.estimate_observed_rt("s5", 20.0).rt_min == pytest.approx(20.0)
+
+
+def test_a_backfill_forecast_from_the_early_shift_reads_back_as_itself():
+    """The shift 0.6 min at the segment end folds the early gradient: several
+    compounds would appear at one RT there, so the shift names no place."""
+    order = {f"s{i}": i for i in range(1, 10)}
+    frame = SampleRtFrame(injections=InjectionSequence(order)).with_sample_calibration(
+        _calibration(
+            dict.fromkeys(order, (9.0, 12.5)) | {"s5": FADING},
+            unsupported_before={"s5": 8.0},
+        )
+    )
+    answered = 0
+    for step in range(60):
+        common = 2.6 + step * 0.1
+        forecast = frame.estimate_observed_rt("s5", common)
+        if forecast is None or forecast.method != "early_segment_shift":
+            continue
+        answered += 1
+        back = frame.estimate_rt("s5", forecast.rt_min)
+        assert back is not None and back.rt_min == pytest.approx(common, abs=1e-3)
+    assert 0 < answered < 60

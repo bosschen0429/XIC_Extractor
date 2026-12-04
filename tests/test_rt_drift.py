@@ -209,3 +209,77 @@ def test_several_supported_peaks_leave_that_channel_sample_unknown():
     }
     assert "s00:0" not in owners["c0"] and "s01:0" in owners["c0"]
     assert "s00:1" in owners["c1"]
+
+
+def test_a_channel_measured_in_few_injections_is_not_a_drift_anchor():
+    """Two channels hold a different compound in some of the seven injections
+    that measure them, five and nine minutes away; they agree with each other."""
+    samples = tuple(f"t{i:02}" for i in range(20))
+    shifts = dict(
+        zip(samples, (*SHIFT.values(), *list(SHIFT.values())[:8]), strict=True)
+    )
+    other_compound = (0.0, 5.0, 0.0, 5.0, 0.0, 5.0, 9.0)
+
+    def model(with_sparse_channels: bool) -> RtDriftModel:
+        accumulator = BatchRtModelAccumulator(
+            sample_cohorts=dict.fromkeys(samples, ""),
+            injections=InjectionSequence({s: i + 1 for i, s in enumerate(samples)}),
+        )
+        observations = [
+            RtAnchorObservation(
+                f"c{channel}",
+                500.0,
+                None,
+                sample,
+                f"{sample}:{channel}",
+                10.0 * (channel + 1) + shift,
+                None,
+            )
+            for channel in range(2)
+            for sample, shift in shifts.items()
+        ]
+        if with_sparse_channels:
+            observations += [
+                RtAnchorObservation(
+                    f"c{channel}",
+                    500.0,
+                    None,
+                    sample,
+                    f"{sample}:{channel}",
+                    10.0 * (channel + 1) + jump,
+                    None,
+                )
+                for channel in (2, 3)
+                for sample, jump in zip(samples, other_compound, strict=False)
+            ]
+        accumulator.add_observations(observations)
+        return accumulator.freeze(
+            calibration_from_knots(
+                tuple((sample, ((0.0, 0.0), (60.0, 60.0))) for sample in samples)
+            )
+        )
+
+    dense, mixed = model(False), model(True)
+    assert {anchor.channel for anchor in mixed.anchors} == {"c0", "c1"}
+    assert mixed.sample_shift_min == dense.sample_shift_min
+
+
+def test_rows_drifting_along_injection_order_add_no_order_trend_to_the_shift():
+    """Each row rises by its own amount across the batch; that is its B, not M."""
+    rows = [
+        {
+            sample: row[sample] + amplitude / (1 + math.exp(-(_ROW_ORDER[sample] - 12)))
+            for sample in _ROW_SAMPLES
+        }
+        for row, amplitude in zip(
+            _shift_rows((0.5, 0.8, 1.0, 1.2, 1.5)),
+            (3.0, 6.0, 9.0, 12.0, 15.0),
+            strict=True,
+        )
+    ]
+
+    voted = _row_voted_shift(_TRUE_SHIFT, rows, InjectionSequence(_ROW_ORDER))
+
+    early = median(voted[s] - _TRUE_SHIFT[s] for s in _ROW_SAMPLES[:10])
+    late = median(voted[s] - _TRUE_SHIFT[s] for s in _ROW_SAMPLES[-10:])
+    assert late - early == pytest.approx(0.0, abs=0.3)

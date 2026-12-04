@@ -16,6 +16,7 @@ from xic_extractor.alignment.rt_frame import SampleRtFrame
 from xic_extractor.alignment.sample_rt_calibration import (
     BatchRtCalibration,
     RtCalibrationPolicy,
+    RtEstimateSupport,
     SampleRtCalibration,
 )
 from xic_extractor.injection_timeline import InjectionSequence
@@ -194,6 +195,28 @@ def test_between_nearly_equal_rt_steps_the_nearer_injection_links_first():
         ],
         injections=InjectionSequence({f"S{i}": i for i in range(1, 5)}),
     ) == ((earlier, member, adjacent), (three_back,))
+
+
+def test_two_same_mass_lines_stepping_together_each_keep_their_own_peaks():
+    """Both lines rise 0.24 min between S6 and S7, where the lower line's peak
+    is nearer to the upper line's last peak (0.16 min) than to its own."""
+    order = {f"S{i}": i for i in range(1, 11)}
+
+    def rt(i: int) -> float:
+        return 10.0 + 0.02 * i + (0.22 if i >= 7 else 0.0)
+
+    lower = tuple(cid_nl_owner(f"S{i}", "lower", apex_rt=rt(i)) for i in order.values())
+    upper = tuple(
+        cid_nl_owner(f"S{i}", "upper", apex_rt=rt(i) + 0.4) for i in order.values()
+    )
+    bands = link_peak_bands(
+        [(owner, owner.peak.rt_apex_min) for owner in (*upper, *lower)],
+        injections=InjectionSequence(order),
+    )
+    assert {frozenset(o.owner_id for o in band) for band in bands} == {
+        frozenset(o.owner_id for o in lower),
+        frozenset(o.owner_id for o in upper),
+    }
 
 
 def test_bootstrap_wider_rt_step_crosses_a_whole_injection_jump():
@@ -653,3 +676,76 @@ def test_a_segment_joined_beyond_a_band_drift_fit_keeps_the_row():
     )
     assert set(joined.owners) == {*early, *late}
     assert alone.owners == (rival,)
+
+
+def test_a_flattened_band_takes_its_peaks_across_any_injection_gap():
+    """A compound drifts two minutes with the batch state. It is measured in the
+    first ten injections and again in five, twelve injections later, beside an
+    isomer that elutes a quarter of a minute after it."""
+    order = {f"S{i:02}": i for i in range(1, 31)}
+    state = {sample: (i - 1) / 29 for sample, i in order.items()}
+    early = tuple(
+        cid_nl_owner(sample, "band", apex_rt=10.0 + 2.0 * state[sample])
+        for sample in list(order)[:10]
+    )
+    late = tuple(
+        cid_nl_owner(sample, "band", apex_rt=10.0 + 2.0 * state[sample])
+        for sample in list(order)[21:26]
+    )
+    isomer = tuple(
+        cid_nl_owner(sample, "isomer", apex_rt=10.25 + 2.0 * state[sample])
+        for sample in list(order)[21:26]
+    )
+    drift = RtDriftModel(
+        anchors=(
+            DriftAnchor(
+                "measured",
+                10.3,
+                0,
+                state,
+                owner_ids=frozenset(owner.owner_id for owner in early),
+            ),
+        )
+    )
+    linked = link_with_band_drift(
+        [(owner, owner.peak.rt_apex_min) for owner in (*early, *late, *isomer)],
+        injections=InjectionSequence(order),
+        drift=drift,
+        has_direct_support=lambda owner: owner.primary_identity_event is not None,
+    )
+    assert {frozenset(band.members) for band in linked} == {
+        frozenset((*early, *late)),
+        frozenset(isomer),
+    }
+
+
+def test_an_injection_without_a_curve_links_at_its_measured_rt():
+    """S4 has too few anchors for a curve; its median shift is a location
+    forecast for Backfill and moves no measured peak out of its band."""
+    order = {f"S{i}": i for i in range(1, 9)}
+    calibration = BatchRtCalibration(
+        policy=RtCalibrationPolicy(),
+        knots=(),
+        samples={
+            stem: SampleRtCalibration(stem, "calibrated", ((5.0, 5.0), (30.0, 30.0)))
+            for stem in order
+        }
+        | {
+            "S4": SampleRtCalibration(
+                "S4",
+                "insufficient_anchors",
+                (),
+                estimate_support=RtEstimateSupport((10.0, 20.0), -0.5, 0.0, None),
+            )
+        },
+    )
+    frame = SampleRtFrame(injections=InjectionSequence(order)).with_sample_calibration(
+        calibration
+    )
+    owners = tuple(cid_nl_owner(stem, "peak", apex_rt=15.0) for stem in order)
+    assert frame.linking_rt_min(owners[3]) == 15.0
+    assert frame.estimate_rt("S4", 15.0).rt_min == 14.5
+    assert link_peak_bands(
+        [(owner, frame.linking_rt_min(owner)) for owner in owners],
+        injections=frame.injections,
+    ) == (owners,)

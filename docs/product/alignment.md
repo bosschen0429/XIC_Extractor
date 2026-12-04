@@ -87,9 +87,58 @@ method support, and a found peak no writable value
   widen a gap, and missing injection order invents no links. Competitions are
   member facts that keep the measured alternate; no displayed ID decides a
   tie.
+- **A shift two same-mass pairs share is linked first.** Peaks of one mass
+  around one RT keep their elution order and spacing between injections,
+  whatever moves them. Nearest-first alone loses that: when a compound steps
+  by about half the distance to a same-mass neighbour, or drifts that distance
+  within the eight injections a link may span, its peak is as near to the
+  neighbour's earlier peak as to its own. A link implies a shift between its
+  two injections; when the same shift (within 0.08 min) also joins another
+  pair of their same-mass peaks within 0.8 min, the link is made before every
+  link without such a pair. A peak within 0.08 min of either end is the same
+  evidence, not a second pair, and counting pairs instead of asking for one
+  made crowded channels worse. A mass with one peak in every injection links
+  as before; 15% of the peaks of 85RAW and of oil have a same-mass neighbour
+  within 0.8 min. The evidence is simulated isomers on 85RAW: every
+  mass-unique compound copied 0.2 or 0.4 min later. With the scored
+  compound's elution family withheld from every model, missed members fell
+  from 11.6% to 4.4% and wrong members from 2.4% to 0.4% at 0.4 min, and from
+  18.2% to 5.0% and 11.5% to 0.4% at 0.2 min; lines recovered whole rose from
+  48% to 59% and from 20% to 54%. A copy moves exactly as its original, which
+  is what the rule uses. Through the whole grouping, without withholding, a
+  copy at 0.4 min with 2 s of independent noise that drifts 30% less or more
+  than its original still went from 10.3% missed and 3.6% wrong to 5.7% and
+  1.6%, and from 13.2% and 3.3% to 6.3% and 1.3%; at 0.2 min from 18.9% and
+  5.3% to 7.7% and 2.6%, and from 27.6% and 9.4% to 11.6% and 4.6%. Real
+  peaks show no gain: with the rule off and on in the same code, the
+  injections where two same-mass rows swap elution order are 20 and 17 of
+  about 25,700 on 85RAW and 7 and 8 on oil, the members more than 6 s off
+  their row's own order trend are 11.1% and 11.4% on 85RAW (35.8% and 37.7%
+  in the rows that differ) and 9.0% and 9.0% on oil, and Matrix size and
+  pooled-QC area CV are unchanged, although 10.2% of 85RAW's peaks and 0.6%
+  of oil's changed group. Mass-unique compounds have no same-mass neighbour,
+  so the truth set cannot see the rule on real peaks. Both bounds were chosen
+  on this batch: 0.08 min on the simulated isomers, and 0.8 min because a
+  1.5 min window let evenly spaced same-mass lines support a shift by one
+  line (order swaps 51 on 85RAW and 19 on oil).
 - **Drift seeds merge first** when one joint fit explains them; relinking
   uses the seed's frozen drift, never a fit refitted to the peaks it would
   add.
+- **A flattened band is one level across the batch.** Links reach eight
+  injections because a coordinate that still drifts is comparable only
+  between neighbours. With a seed's drift removed that reason is gone: the
+  batch state and sample shift are measured in every injection, so the fit is
+  applied across a gap, not extrapolated. Flattened relinks therefore also
+  join peaks any number of injections apart that agree within 0.1 min, the
+  bound segments already join by. On 85RAW's simulated isomers 0.4 min apart
+  this moved missed members from 13.1% to 11.9% and lines recovered whole from
+  36% to 47%, with wrong members 2.2% to 2.5%. Bands that never reached six
+  members have no fit and still chain only between neighbours.
+- **The linking coordinate continues past an injection's map.** A map spans
+  only the RT where the injection has anchors (to about 44 min of 60 on
+  85RAW, where 16% of weaker peaks and 10% of measured peaks lay outside it).
+  Beyond it the coordinate keeps the nearest end's offset, as Backfill does,
+  instead of stepping back to the measured RT at the edge.
 - **Injection adjacency only chains; identity across gaps is the level.**
   Linking neighbours within a few injections builds segments, but a compound
   need not appear in every injection: samples are often injected in tissue
