@@ -120,7 +120,7 @@ def test_completed_empty_recovery_preserves_each_compatible_source_subject(
             if location.sample_key == "Missing"
         ]
         assert len(missing_queries) == 1
-        assert missing_queries[0].physical_peak_key is None
+        assert missing_queries[0].peak is None
         assert missing_queries[0].rt_apex_min == pytest.approx(7.98, abs=0.02)
         assert missing_queries[0].ppm == settings.precursor_mz_tolerance_ppm
 

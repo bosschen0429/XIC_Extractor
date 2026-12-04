@@ -62,7 +62,7 @@ def test_cells_with_values_show_their_run_curves_without_raw(tmp_path, monkeypat
         matrix_path=matrix,
     )
     peaks = {
-        peak.physical_peak_key: peak
+        (peak.sample_key, peak.rt_apex_min): peak
         for child in children
         for terminal in child.scientific_core.terminal_subjects
         if (hypothesis := getattr(terminal, "hypothesis", None)) is not None
@@ -91,11 +91,13 @@ def test_cells_with_values_show_their_run_curves_without_raw(tmp_path, monkeypat
     assert not curves.needs_raw(saved)
 
     bundle, _ = review_curve_bundle(report, curves, key=group_id, sample_ids=saved)
-    keys = {loc.sample_key: loc.physical_peak_key for loc in curves.locations}
+    locations = {loc.sample_key: loc for loc in curves.locations}
     traces = bundle.transitions[0].traces
     assert {trace.sample_id for trace in traces} == {"S1", "S2"}
     for trace in traces:
-        peak = peaks[keys[trace.sample_id]]
+        location = locations[trace.sample_id]
+        peak = peaks[location.sample_key, location.rt_apex_min]
+        assert location.signal_rt_span == (peak.rt[0], peak.rt[-1])
         prepared = peak.physical_evaluation.retained_prepared_signal
         assert tuple(trace.raw.rt) == tuple(peak.source_trace.rt)
         assert tuple(trace.raw.intensity) == tuple(peak.source_trace.intensity)

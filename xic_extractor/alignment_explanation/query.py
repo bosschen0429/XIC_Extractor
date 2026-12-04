@@ -54,7 +54,7 @@ class IndexedItem:
     group_id: str | None
     sample_ids: tuple[str, ...]
     candidate_sample_id: str | None
-    witnesses: tuple[tuple[str, str, float | None, float | None, str | None, str], ...]
+    witnesses: tuple[tuple[str, str, float | None, float | None, int | None, str], ...]
 
 
 @contextmanager

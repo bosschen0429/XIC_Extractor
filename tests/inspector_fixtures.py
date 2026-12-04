@@ -77,7 +77,10 @@ def create_review_batch(tmp_path, sample_count=2, *, keep_curves=False):
 
 
 def create_nearest_review_batch(tmp_path):
-    """Saved matrix rows whose review order differs from numeric proximity."""
+    """Saved matrix rows whose review order differs from numeric proximity.
+
+    A group has one member per sample; a row's witnesses are its peaks.
+    """
     from xic_extractor.alignment_explanation.writer import (
         ExplanationReportWriter,
     )
@@ -97,12 +100,18 @@ def create_nearest_review_batch(tmp_path):
     with ExplanationReportWriter(report) as writer:
         writer.declare_samples(samples)
         for rid, witnesses, unresolved in rows:
-            members = [
+            witnessed = [
                 add_witness(writer, f"{rid}-{index}", "S1", rt=rt, precursor_mz=mz)
                 for index, (mz, rt) in enumerate(witnesses)
             ]
+            member = {
+                **witnessed[0],
+                "physical_peak_keys": [
+                    peak for item in witnessed for peak in item["physical_peak_keys"]
+                ],
+            }
             writer.add_final_group(
-                rid, feature_id=rid, disposition="recorded", members=members
+                rid, feature_id=rid, disposition="recorded", members=[member]
             )
             writer.set_row_destination(rid, "matrix")
             writer.add_cells(
@@ -170,7 +179,6 @@ def add_witness(
     writer.add_terminal(
         candidate_id,
         sample_key,
-        hypothesis_id=hypothesis,
         physical_peak_key=peak,
     )
     return witness_member(sample_key, hypothesis, peak)
@@ -240,7 +248,6 @@ def create_inspector_report(
             writer.add_terminal(
                 "C1",
                 sid,
-                hypothesis_id=hypothesis_id,
                 physical_peak_key="obs-01",
             )
         if prepare is not None:

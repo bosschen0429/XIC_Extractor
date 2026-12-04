@@ -90,7 +90,7 @@ class _Report:
         self.scoped = candidate_id is not None or candidate_keys is not None
         query = (
             "SELECT c.id,c.candidate_id,c.sample,c.precursor_mz,c.ms1_apex_mz,"
-            "c.neutral_loss_tag,c.exclusion_reason,p.physical_peak_key,p.mz,"
+            "c.neutral_loss_tag,c.exclusion_reason,p.id,p.mz,"
             "p.rt_apex_min,p.ppm FROM candidates c "
             "LEFT JOIN peaks p ON p.id=c.terminal_peak"
         )
@@ -153,11 +153,11 @@ class _Report:
             terminal=None
             if peak is None
             else {
-                "physical_peak_keys": [peak],
+                "peaks": [peak],
                 "observations": [
                     {
                         "mz": peak_mz,
-                        "physical_peak_key": peak,
+                        "peak": peak,
                         "ppm": ppm,
                         "rt_apex_min": rt,
                     }
@@ -167,27 +167,21 @@ class _Report:
         )
 
     def members(self, group_ids: Sequence[int]) -> dict[int, list[dict[str, Any]]]:
-        rows: dict[tuple[int, int, str], list[str]] = defaultdict(list)
+        """Each group's members by sample, with the ids of their peaks."""
+        rows: dict[tuple[int, int, int], list[int]] = defaultdict(list)
         for chunk in _chunks(group_ids):
-            for group, sample, subject, peak in self.db.execute(
-                "SELECT m.group_id,m.sample,m.subject_id,p.physical_peak_key "
+            for group, sample, member, peak in self.db.execute(
+                "SELECT m.group_id,m.sample,m.id,mp.peak "
                 "FROM members m LEFT JOIN member_peaks mp ON mp.member=m.id "
-                "LEFT JOIN peaks p ON p.id=mp.peak "
-                f"WHERE {_in('m.group_id', chunk)} ORDER BY m.id,p.id",
+                f"WHERE {_in('m.group_id', chunk)} ORDER BY m.id,mp.peak",
                 chunk,
             ):
-                peaks = rows[group, sample, subject]
+                peaks = rows[group, sample, member]
                 if peak is not None:
                     peaks.append(peak)
         result: dict[int, list[dict[str, Any]]] = defaultdict(list)
-        for (group, sample, subject), peaks in sorted(rows.items()):
-            result[group].append(
-                {
-                    "physical_peak_keys": peaks,
-                    "sample_key": self.samples[sample],
-                    "subject_id": subject,
-                }
-            )
+        for (group, sample, _member), peaks in sorted(rows.items()):
+            result[group].append({"peaks": peaks, "sample_key": self.samples[sample]})
         return result
 
     def cells(
@@ -213,13 +207,13 @@ class _Report:
                     chunk,
                 )
             ]
-        peaks: dict[tuple[int, int], list[tuple[str, int | None]]] = defaultdict(list)
+        peaks: dict[tuple[int, int], list[tuple[int, int | None]]] = defaultdict(list)
         for chunk in _chunks(sorted({row[1] for row in rows})):
             for group, sample, key, low in self.db.execute(
-                "SELECT cp.group_id,cp.sample,p.physical_peak_key,"
+                "SELECT cp.group_id,cp.sample,cp.peak,"
                 "cp.low_signal_to_noise FROM cell_peaks cp "
                 "JOIN peaks p ON p.id=cp.peak "
-                f"WHERE {_in('cp.group_id', chunk)} ORDER BY p.physical_peak_key",
+                f"WHERE {_in('cp.group_id', chunk)} ORDER BY p.rt_apex_min,p.id",
                 chunk,
             ):
                 peaks[group, sample].append((key, low))
@@ -370,17 +364,20 @@ def open_explanation_run(
 class ReviewCurveLocation:
     """Where one sample's review curve of a group or candidate is read.
 
-    A peak's location is its measured apex; ``physical_peak_key`` is None at the
-    recorded group position of an empty cell. ``curve`` is the saved RT and raw
-    intensity of the peak that gave a cell its value, when the run kept it.
+    A peak's location is its measured apex; ``peak`` (the peak's row id) is
+    None at the recorded group position of an empty cell. ``signal_rt_span`` is
+    the first and last RT of the peak's selected signal, when recorded.
+    ``curve`` is the saved RT and raw intensity of the peak that gave a cell
+    its value, when the run kept it.
     """
 
     sample_key: str
     sample_stem: str
-    physical_peak_key: str | None
+    peak: int | None
     mz: float
     ppm: float
     rt_apex_min: float
+    signal_rt_span: tuple[float, float] | None
     curve: tuple[tuple[float, ...], tuple[float, ...]] | None
 
 
@@ -426,19 +423,20 @@ _SAVED_CURVE = (
     "AND vp.peak=p.id{scope})"
 )
 _GROUP_LOCATIONS = (
-    "SELECT s.sample_key,s.sample_stem,p.physical_peak_key,"
+    "SELECT s.sample_key,s.sample_stem,p.id,"
     "CASE WHEN p.id IS NULL THEN g.center_mz ELSE p.mz END,"
     "CASE WHEN p.id IS NULL THEN g.ppm ELSE p.ppm END,"
-    "CASE WHEN p.id IS NULL THEN c.position_rt_min ELSE p.rt_apex_min END,{curve} "
+    "CASE WHEN p.id IS NULL THEN c.position_rt_min ELSE p.rt_apex_min END,"
+    "p.signal_rt_start_min,p.signal_rt_end_min,{curve} "
     "FROM groups g JOIN cells c ON c.group_id=g.id JOIN samples s ON s.id=c.sample "
     "LEFT JOIN cell_peaks j ON j.group_id=c.group_id AND j.sample=c.sample "
     "LEFT JOIN peaks p ON p.id=j.peak "
     "WHERE g.feature_id=? AND (p.id IS NOT NULL OR c.position_rt_min IS NOT NULL) "
-    "ORDER BY c.sample,p.id"
+    "ORDER BY c.sample,p.rt_apex_min,p.id"
 )
 _CANDIDATE_LOCATIONS = (
-    "SELECT s.sample_key,s.sample_stem,p.physical_peak_key,p.mz,p.ppm,"
-    "p.rt_apex_min,{curve} "
+    "SELECT s.sample_key,s.sample_stem,p.id,p.mz,p.ppm,p.rt_apex_min,"
+    "p.signal_rt_start_min,p.signal_rt_end_min,{curve} "
     "FROM candidates k JOIN samples s ON s.id=k.sample "
     "JOIN peaks p ON p.id=k.terminal_peak WHERE k.candidate_id=? ORDER BY k.sample"
 )
@@ -488,13 +486,14 @@ def read_review_curves(
             ReviewCurveLocation(
                 sample_key,
                 stem,
-                peak_key,
+                peak,
                 mz,
                 ppm,
                 rt,
+                None if start is None or end is None else (start, end),
                 None if payload is None else decode_review_curve(payload),
             )
-            for sample_key, stem, peak_key, mz, ppm, rt, payload in rows
+            for sample_key, stem, peak, mz, ppm, rt, start, end, payload in rows
         ),
         None if calibration is None else json.loads(calibration),
         injection_order,

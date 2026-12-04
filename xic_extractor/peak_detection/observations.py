@@ -132,21 +132,6 @@ class PeakObservation:
         return (self.rt_apex_min, self.mz, self.rt, self.intensity)
 
 
-def physical_peak_trace_span(key: str) -> tuple[float, float] | None:
-    """First and last RT of the peak region a ``physical_peak_key`` records.
-
-    None when ``key`` was not written by ``PeakObservation.physical_peak_key``.
-    """
-    fields = key.split("|")
-    if len(fields) < 7:
-        return None
-    try:
-        start, end = float(fields[-5]), float(fields[-4])
-    except ValueError:
-        return None
-    return (start, end) if math.isfinite(start) and start <= end else None
-
-
 def mint_physical_peak_observations(
     *,
     sample: SampleMetadata,

@@ -134,7 +134,8 @@ def test_review_selection_keeps_witness_scope_and_counts(
             writer.add_candidate(cid, sid, precursor_mz=mz, **discovery(cid))
             peak, peak_rt = ("unrelated", 99) if cid == "C5" else (cid + "-obs", rt)
             writer.add_peak(sid, peak, (None, peak_rt, None))
-            writer.add_terminal(cid, sid, hypothesis_id=cid, physical_peak_key=peak)
+            writer.add_terminal(cid, sid, physical_peak_key=peak)
+        writer.add_backfill_support("S1", "subject-C5", ("C5-obs",))
         for gid, rid, keys in (
             ("G1", "row-α", [("C1", "S1"), ("C2", "S2")]),
             ("G2", None, [("C3", "S1")]),

@@ -19,7 +19,7 @@ class Witness:
     row_key_id: str | None = None
     precursor_mz: float | None = None
     rt_apex_min: float | None = None
-    observation_id: str | None = None
+    observation_id: int | None = None
     sample_stem: str | None = None
 
 

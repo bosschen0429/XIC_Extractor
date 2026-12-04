@@ -217,7 +217,6 @@ def test_real_source_query_uses_one_scoped_candidate_observation(tmp_path):
         writer.add_terminal(
             "C2",
             "S2",
-            hypothesis_id="h2",
             physical_peak_key="obs-02",
         )
 
@@ -339,8 +338,17 @@ def test_sample_without_a_cell_keeps_evidence_but_has_no_origin(tmp_path):
     origin = item["samples"][0]["support_origin"]
     assert origin == {
         "kind": "unavailable",
-        "observation_refs": ["obs-01"],
+        "observation_refs": [_obs_01(report)],
     }
+
+
+def _obs_01(report: Path) -> int:
+    """Row id of the fixture's peak ``obs-01``, S1's only peak, at apex 1.0."""
+    with sqlite3.connect(report) as connection:
+        (peak,) = connection.execute(
+            "SELECT id FROM peaks WHERE sample=0 AND rt_apex_min=1.0"
+        ).fetchone()
+    return peak
 
 
 def test_recovery_origin_survives_zero_terminal_final_cell_binding(tmp_path):
@@ -375,7 +383,10 @@ def test_recovery_origin_survives_zero_terminal_final_cell_binding(tmp_path):
     assert item["review_summary"]["observed_sample_count"] == 1
     assert item["review_summary"]["origin_kinds"] == ["backfilled"]
     origin = item["samples"][0]["support_origin"]
-    assert (origin["kind"], origin["observation_refs"]) == ("backfilled", ["obs-01"])
+    assert (origin["kind"], origin["observation_refs"]) == (
+        "backfilled",
+        [_obs_01(report)],
+    )
 
 
 def test_obsolete_istd_display_calibration_requires_rerun_alignment(tmp_path):

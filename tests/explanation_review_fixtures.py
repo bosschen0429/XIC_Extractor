@@ -84,7 +84,7 @@ def _group_with_missing_apex_review(
         for (cid, sid), mz, rt in zip(keys, (499.0, 501.0), (7.9, 8.1), strict=True):
             writer.add_peak(sid, cid, (extraction[sid][0], rt, extraction[sid][1]))
             writer.add_candidate(cid, sid, precursor_mz=mz, **discovery(cid))
-            writer.add_terminal(cid, sid, hypothesis_id=cid, physical_peak_key=cid)
+            writer.add_terminal(cid, sid, physical_peak_key=cid)
         writer.add_final_group(
             "G1",
             feature_id="G1",
@@ -144,7 +144,6 @@ def _group_with_missing_apex_review(
             writer.add_terminal(
                 peak,
                 owner,
-                hypothesis_id=peak,
                 physical_peak_key=peak,
             )
             writer.add_final_group(
@@ -266,7 +265,6 @@ def _quality_review_report(tmp_path, *, membership_risks=None):
             writer.add_terminal(
                 cid,
                 sid,
-                hypothesis_id=f"member-{sid}",
                 physical_peak_key=f"obs-{sid}",
             )
         writer.add_final_group(

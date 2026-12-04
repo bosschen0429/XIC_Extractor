@@ -15,6 +15,7 @@ class LocatedPeak:
     sample_key: str
     key: str
     coordinates: tuple[float, float, float]
+    signal_rt_span: tuple[float, float]
     signal_digest: str
 
 
@@ -22,7 +23,6 @@ class LocatedPeak:
 class CandidateTerminal:
     candidate_id: str
     sample_key: str
-    hypothesis_id: str
     physical_peak_key: str
 
 
@@ -66,7 +66,6 @@ class ChildExplanation:
             writer.add_terminal(
                 terminal.candidate_id,
                 terminal.sample_key,
-                hypothesis_id=terminal.hypothesis_id,
                 physical_peak_key=terminal.physical_peak_key,
             )
         merged: dict[str, str] = {}

@@ -44,16 +44,20 @@ CREATE TABLE samples (
 CREATE TABLE peaks (
     id INTEGER PRIMARY KEY,
     sample INTEGER NOT NULL REFERENCES samples,
-    physical_peak_key TEXT NOT NULL,
     mz REAL,
     rt_apex_min REAL,
     ppm REAL,
-    UNIQUE (sample, physical_peak_key)
+    signal_rt_start_min REAL,
+    signal_rt_end_min REAL
 ) STRICT;
 CREATE TRIGGER peaks_fixed BEFORE UPDATE ON peaks
 WHEN (OLD.mz IS NOT NULL AND NEW.mz IS NOT OLD.mz)
     OR (OLD.rt_apex_min IS NOT NULL AND NEW.rt_apex_min IS NOT OLD.rt_apex_min)
     OR (OLD.ppm IS NOT NULL AND NEW.ppm IS NOT OLD.ppm)
+    OR (OLD.signal_rt_start_min IS NOT NULL
+        AND NEW.signal_rt_start_min IS NOT OLD.signal_rt_start_min)
+    OR (OLD.signal_rt_end_min IS NOT NULL
+        AND NEW.signal_rt_end_min IS NOT OLD.signal_rt_end_min)
 BEGIN SELECT RAISE(ABORT, 'distinct peaks share one locator'); END;
 CREATE TABLE groups (
     id INTEGER PRIMARY KEY,
@@ -67,12 +71,8 @@ CREATE TABLE members (
     id INTEGER PRIMARY KEY,
     group_id INTEGER NOT NULL REFERENCES groups,
     sample INTEGER NOT NULL REFERENCES samples,
-    subject_id TEXT NOT NULL,
-    UNIQUE (sample, subject_id)
+    UNIQUE (group_id, sample)
 ) STRICT;
-CREATE TRIGGER members_one_group BEFORE UPDATE OF group_id ON members
-WHEN NEW.group_id IS NOT OLD.group_id
-BEGIN SELECT RAISE(ABORT, 'group member belongs to two groups'); END;
 CREATE TABLE member_peaks (
     member INTEGER NOT NULL REFERENCES members,
     peak INTEGER NOT NULL REFERENCES peaks,
@@ -141,7 +141,6 @@ CREATE TABLE group_candidates (
 CREATE INDEX candidates_mz ON candidates (precursor_mz);
 CREATE INDEX candidates_terminal ON candidates (terminal_peak);
 CREATE INDEX group_candidates_candidate ON group_candidates (candidate);
-CREATE INDEX members_group ON members (group_id);
 CREATE INDEX member_peaks_peak ON member_peaks (peak);
 CREATE INDEX cells_sample_apex ON cells (sample, apex_rt_min)
     WHERE apex_rt_min IS NOT NULL;
@@ -182,7 +181,7 @@ CREATE VIEW review_witnesses AS
         sample_stem
     FROM (
         SELECT ic.item, c.sample, s.sample_key, c.candidate_id,
-            c.precursor_mz AS mz, p.rt_apex_min AS rt, p.physical_peak_key AS peak,
+            c.precursor_mz AS mz, p.rt_apex_min AS rt, p.id AS peak,
             s.sample_stem,
             NOT EXISTS (SELECT 1 FROM members m
                         WHERE m.group_id = ic.item AND m.sample = c.sample)

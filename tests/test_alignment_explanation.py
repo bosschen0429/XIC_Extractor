@@ -123,9 +123,9 @@ def test_owner_facts_survive_persisted_candidate_query(tmp_path, monkeypatch, sc
         assert detail["candidates"][0]["terminal_peak"] is None
         assert not any("destination" in group for group in detail["groups"])
     else:
-        assert detail["candidates"][0]["terminal_peak"]["physical_peak_key"]
+        assert isinstance(detail["candidates"][0]["terminal_peak"]["peak"], int)
         assert all(
-            member["physical_peak_keys"]
+            member["peaks"]
             for group in detail["groups"]
             for member in group["member_subjects"]
         )
@@ -192,7 +192,6 @@ def test_actual_observation_apex_is_retained_in_query_metadata(tmp_path, monkeyp
             if hypothesis is not None:
                 expected[(terminal.candidate_id, terminal.sample_key)] = [
                     {
-                        "physical_peak_key": (ref.physical_peak_key),
                         "rt_apex_min": ref.integration.rt_apex_min,
                         "mz": ref.mz,
                         "ppm": ref.generation_provenance.query_ppm_tol,
@@ -209,7 +208,10 @@ def test_actual_observation_apex_is_retained_in_query_metadata(tmp_path, monkeyp
     )
     completed.close()
     actual = {
-        key: candidate.terminal["observations"]
+        key: [
+            {name: value for name, value in observation.items() if name != "peak"}
+            for observation in candidate.terminal["observations"]
+        ]
         for key, candidate in read_review_evidence(report).candidates.items()
         if candidate.terminal is not None
     }
@@ -230,7 +232,7 @@ def test_a_fully_detected_row_reviews_its_same_mz_peaks(tmp_path, monkeypatch):
 
     curves = read_review_curves(report, feature_id="F000001")
 
-    assert all(location.physical_peak_key for location in curves.locations)
+    assert all(location.peak is not None for location in curves.locations)
     assert {peak.sample_key for peak in curves.same_mz_peaks} == {
         location.sample_key for location in curves.locations
     }
@@ -389,7 +391,6 @@ def test_exact_candidate_loads_only_its_evidence_across_samples(tmp_path, monkey
                 writer.add_terminal(
                     cid,
                     sample,
-                    hypothesis_id=f"h{idx}",
                     physical_peak_key=f"p{idx}",
                 )
             writer.finalize(
@@ -517,7 +518,6 @@ def test_indexed_query_preserves_many_groups_and_skips_unrelated_payloads(tmp_pa
             writer.add_terminal(
                 cid,
                 sid,
-                hypothesis_id=f"h-{cid}",
                 physical_peak_key=f"p-{cid}",
             )
 
@@ -587,3 +587,124 @@ def test_invalid_report_never_returns_empty_success(tmp_path, corruption):
     )
     with pytest.raises(ExplanationError, match=message):
         read_alignment_explanation(report)
+
+
+def test_peaks_are_rows_not_keys_so_equal_coordinates_stay_distinct(tmp_path):
+    """Peaks at one sample, m/z and apex but with different signals stay apart,
+    each with its own selected-signal RT span."""
+    report = tmp_path / "peaks.sqlite"
+    spans = {"narrow": (7.9, 8.1), "wide": (7.5, 8.5), "late": (7.9, 8.7)}
+    with ExplanationReportWriter(report) as writer:
+        writer.declare_samples([{"sample_key": "S1", "sample_stem": "S1"}])
+        for key, span in spans.items():
+            writer.add_peak("S1", key, (500.0, 8.0, 5.0), signal_rt_span=span)
+            writer.add_candidate(
+                key,
+                "S1",
+                precursor_mz=500.0,
+                neutral_loss_tag="A",
+                method_subject_id=None,
+            )
+            writer.add_terminal(key, "S1", physical_peak_key=key)
+        writer.add_peak("S1", "wide")
+        writer.finalize(explanation_summary({"neutral_loss_by_tag": {"A": 116.0}}))
+
+    with sqlite3.connect(report) as connection:
+        columns = {row[1] for row in connection.execute("PRAGMA table_info(peaks)")}
+        stored = connection.execute(
+            "SELECT sample,mz,rt_apex_min,ppm,signal_rt_start_min,signal_rt_end_min "
+            "FROM peaks ORDER BY id"
+        ).fetchall()
+    assert "physical_peak_key" not in columns
+    assert stored == [(0, 500.0, 8.0, 5.0, *span) for span in spans.values()]
+    terminals = {
+        key: candidate.terminal["peaks"]
+        for (key, _), candidate in read_review_evidence(report).candidates.items()
+    }
+    assert sorted(map(tuple, terminals.values())) == [(1,), (2,), (3,)]
+    for key, span in spans.items():
+        (location,) = read_review_curves(report, candidate_id=key).locations
+        assert (location.peak, location.signal_rt_span) == (terminals[key][0], span)
+
+
+def test_a_terminal_peak_shared_by_two_candidates_explains_its_group_for_both(
+    tmp_path,
+):
+    report = tmp_path / "shared.sqlite"
+    with ExplanationReportWriter(report) as writer:
+        writer.declare_samples(
+            [{"sample_key": s, "sample_stem": s} for s in ("S1", "S2")]
+        )
+        for cid in ("first", "second"):
+            writer.add_candidate(
+                cid,
+                "S1",
+                precursor_mz=500.0,
+                neutral_loss_tag="A",
+                method_subject_id=None,
+            )
+            writer.add_terminal(cid, "S1", physical_peak_key="peak")
+        writer.add_final_group(
+            "G",
+            feature_id="G",
+            disposition="established",
+            members=[
+                {"sample_key": "S1", "subject_id": "h", "physical_peak_keys": ["peak"]}
+            ],
+        )
+        writer.finalize(explanation_summary({"neutral_loss_by_tag": {"A": 116.0}}))
+
+    for cid in ("first", "second"):
+        detail = read_alignment_explanation(report, candidate_id=cid)
+        assert [group["feature_id"] for group in detail["groups"]] == ["G"]
+        (member,) = detail["groups"][0]["member_subjects"]
+        assert member["peaks"] == [detail["candidates"][0]["terminal_peak"]["peak"]]
+
+
+def test_a_member_subject_is_one_row_of_one_group(tmp_path):
+    summary = explanation_summary({"neutral_loss_by_tag": {"A": 116.0}})
+    samples = [{"sample_key": s, "sample_stem": s} for s in ("S1", "S2")]
+
+    def member(sample, subject, peak):
+        return {
+            "sample_key": sample,
+            "subject_id": subject,
+            "physical_peak_keys": [peak],
+        }
+
+    report = tmp_path / "members.sqlite"
+    with ExplanationReportWriter(report) as writer:
+        writer.declare_samples(samples)
+        writer.add_final_group(
+            "G",
+            feature_id="G",
+            disposition="established",
+            members=[member("S1", "h1", "p1")],
+        )
+        writer.extend_final_group(
+            "G", members=[member("S1", "h1", "p1"), member("S2", "h2", "p2")]
+        )
+        writer.add_cells("G", [{"sample_key": "S2", "variant": "numeric"}])
+        writer.add_member_risks(
+            {
+                ("S2", "h2"): {"risk_flags": ["member_flag"]},
+                ("S2", "not-a-final-member"): {"risk_flags": ["other"]},
+            }
+        )
+        writer.finalize(summary)
+    detail = read_review_evidence(report).groups["G"]
+    assert [m["sample_key"] for m in detail.members] == ["S1", "S2"]
+    assert detail.cells["S2"]["risk_flags"] == ["member_flag"]
+
+    failed = tmp_path / "two-groups.sqlite"
+    with pytest.raises(ExplanationError, match="two groups"):
+        with ExplanationReportWriter(failed) as writer:
+            writer.declare_samples(samples)
+            for group in ("G", "H"):
+                writer.add_final_group(
+                    group,
+                    feature_id=group,
+                    disposition="established",
+                    members=[member("S1", "h1", "p1")],
+                )
+    assert not failed.exists()
