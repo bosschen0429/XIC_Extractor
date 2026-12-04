@@ -1,11 +1,8 @@
-import csv
 import json
-from pathlib import Path
 
 import numpy as np
 import pytest
 
-from tools.diagnostics.build_sample_rt_calibration import main
 from xic_extractor.alignment.rt_frame import SampleRtFrame
 from xic_extractor.alignment.sample_rt_calibration import (
     RtCalibrationPolicy,
@@ -429,58 +426,6 @@ def test_neighboring_identity_conflicts_do_not_reverse_the_supported_map():
         detected, measured_istds=tuple(reversed(measured)), **kwargs
     )
     assert reversed_labels.samples == known.samples
-
-
-def test_cli_writes_calibration_and_heldout_evidence(tmp_path: Path) -> None:
-    detected = _batch({"S01": (-0.6,) * len(REFERENCE_RTS)})
-    detected.update({f"F1-view{i}": dict(detected["F1"]) for i in range(6)})
-    detected["heldout"] = {s: 11.0 for s in SAMPLES[:9]}
-    detected["heldout"]["S01"] = 10.4
-    detected["heldout"]["S09"] = 33.0
-    cells = tmp_path / "alignment_cells.tsv"
-    lines = ["feature_id\tsample_stem\tstatus\tapex_rt"]
-    for feature, rts in detected.items():
-        status = "detected"
-        lines += [f"{feature}\t{s}\t{status}\t{rt}" for s, rt in rts.items()]
-    lines.append("F0\tS11\tbackfilled\t8.0")
-    cells.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    out = tmp_path / "out"
-
-    assert (
-        main(
-            [
-                "--alignment-cells",
-                str(cells),
-                "--output-dir",
-                str(out),
-                "--loess-fraction",
-                "0.3",
-                "--heldout-min-sample-fraction",
-                "0.7",
-            ]
-        )
-        == 0
-    )
-
-    payload = json.loads((out / "sample_rt_calibration.json").read_text("utf-8"))
-    assert payload["evidence_status"] == "diagnostic_only"
-    assert payload["sample_count"] == 11
-    assert len(payload["knots"]) == len(REFERENCE_RTS) + 1
-    by_sample = {row["sample_stem"]: row for row in payload["samples"]}
-    assert by_sample["S11"]["status"] == "insufficient_anchors"
-    heldout = payload["heldout_validation"]
-    assert heldout["paired_feature_count"] == 2
-    assert heldout["calibrated_median_feature_mad_min"] < 0.01
-    with (out / "sample_rt_calibration_heldout.tsv").open(encoding="utf-8") as f:
-        rows = {
-            (row["sample_stem"], row["rt_band"]): row
-            for row in csv.DictReader(f, delimiter="\t")
-        }
-    early = rows["S01", "10-15"]
-    assert float(early["raw_median_offset_min"]) == pytest.approx(-0.6, abs=0.01)
-    assert abs(float(early["calibrated_median_offset_min"])) < 0.01
-    assert ("S09", "10-15") not in rows
-    assert ("S09", "20-30") in rows
 
 
 ORDERED = tuple(f"R{i:02d}" for i in range(30))

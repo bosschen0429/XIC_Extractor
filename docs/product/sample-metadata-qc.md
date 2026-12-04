@@ -47,7 +47,6 @@ batches.
   files stay listed with a warning, because listing decides no membership.
 - **The injection timeline pre-flag** targets a short method followed closely
   by a long one, which can leave the gradient or column unsettled. Its
-  thresholds describe a possible perturbation, not a validated classifier; the
-  [sample RT calibration diagnostic](../../tools/diagnostics/build_sample_rt_calibration.py)
-  confirms it from measured data. A RAW missing from the supplied root is not
-  proof that an injection never occurred.
+  thresholds describe a possible perturbation, not a validated classifier.
+  A RAW missing from the supplied root is not proof that an injection never
+  occurred.
