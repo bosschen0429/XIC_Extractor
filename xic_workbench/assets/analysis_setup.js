@@ -51,7 +51,7 @@ export function showResult() {
   window.scrollTo(0, 0);
   $("batch-title").focus({ preventScroll: true });
 }
-export const setupViews = ["targeted", "untargeted", "exclusion"];
+export const setupViews = ["targeted", "untargeted"];
 export function selectView(view, persist = true) {
   if (persist && (view !== state.view || showingResult()))
     navigation.push();

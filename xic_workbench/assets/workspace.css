@@ -1532,6 +1532,20 @@ kbd {
     grid-area: 1 / 2;
   }
 }
+@media (max-width: 380px) {
+  .brand {
+    grid-area: 2 / 1;
+  }
+  .topbar-actions {
+    grid-column: 1 / -1;
+    justify-self: center;
+    gap: 2px;
+  }
+  #open-result,
+  #open-tools {
+    padding-inline: 8px;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before {

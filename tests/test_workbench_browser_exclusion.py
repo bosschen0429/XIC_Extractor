@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 from playwright.sync_api import expect
 
+from tests.workbench_browser_fixtures import _view
 from tests.workbench_browser_fixtures import browser as browser
 from tests.workbench_browser_fixtures import browser_errors as browser_errors
 from tests.workbench_browser_fixtures import config_dir as config_dir
@@ -57,20 +58,34 @@ def test_dda_exclusion_builds_fresh_import_files_with_target_protection(
 
     monkeypatch.setattr("xic_extractor.raw_reader.open_raw", open_blank)
     page = workbench
-    page.get_by_role("button", name="DDA 排除清單", exact=True).click()
+    _view(page, "untargeted")
+    draft = page.locator("#u-output_dir")
+    draft_path = str(tmp_path / "analysis-draft")
+    draft.fill(draft_path)
+    topbar = page.locator(".topbar")
+    expect(topbar.get_by_role("button", name="DDA 排除清單", exact=True)).to_have_count(
+        0
+    )
+    tools = topbar.get_by_role("button", name="工具", exact=True)
+    tools.click()
+    dialog = page.get_by_role("dialog", name="工具", exact=True)
+    expect(
+        dialog.get_by_role("heading", name="DDA 排除清單", exact=True)
+    ).to_be_visible()
+    expect(dialog.get_by_text("Delta Mass")).to_have_count(0)
     with page.expect_download() as template_download:
-        page.get_by_role("link", name="下載配方範本").click()
+        dialog.get_by_role("link", name="下載配方範本").click()
     assert b"[[lists]]" in template_download.value.path().read_bytes()
     with page.expect_popup() as setup_guide:
-        page.get_by_role("link", name="設定說明").click()
+        dialog.get_by_role("link", name="設定說明").click()
     guide = setup_guide.value
     expect(guide.get_by_role("heading", name="DDA 排除清單")).to_be_visible()
     guide.close()
 
-    page.get_by_label("排除清單配方（TOML）").fill(str(recipe))
-    page.get_by_label("替換空白 RAW").fill(str(selected_blank))
-    start = page.get_by_role("button", name="產生排除清單", exact=True)
-    result = page.get_by_role("region", name="排除清單結果")
+    dialog.get_by_label("排除清單配方（TOML）").fill(str(recipe))
+    dialog.get_by_label("替換空白 RAW").fill(str(selected_blank))
+    start = dialog.get_by_role("button", name="產生排除清單", exact=True)
+    result = dialog.get_by_role("region", name="排除清單結果")
     first = tmp_path / "methods_exclusion"
     second = tmp_path / "methods_exclusion_2"
 
@@ -96,10 +111,16 @@ def test_dda_exclusion_builds_fresh_import_files_with_target_protection(
     assert {item.name: item.read_bytes() for item in first.iterdir()} == before
     assert {item.name: item.read_bytes() for item in second.iterdir()} == before
 
-    page.get_by_label("替換空白 RAW").fill("")
+    dialog.get_by_label("替換空白 RAW").fill("")
     start.click()
     expect(
-        page.get_by_text(f"blank RAW not found: {tmp_path / 'old_blank.raw'}")
+        dialog.get_by_text(f"blank RAW not found: {tmp_path / 'old_blank.raw'}")
     ).to_be_visible()
     expect(result.get_by_text(str(second), exact=True)).to_be_visible()
     assert not (tmp_path / "methods_exclusion_3").exists()
+
+    page.keyboard.press("Escape")
+    expect(dialog).not_to_be_visible()
+    expect(tools).to_be_focused()
+    expect(draft).to_be_visible()
+    expect(draft).to_have_value(draft_path)

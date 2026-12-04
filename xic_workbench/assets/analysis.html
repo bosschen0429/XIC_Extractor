@@ -200,59 +200,6 @@
   </div>
 </main>
 
-<main id="workspace-exclusion" class="page analysis-page" hidden>
-  <header class="page-header">
-    <div>
-      <h1>DDA 排除清單</h1>
-      <p class="subtle">用溶劑空白 RAW 產生 Method Editor 匯入用 CSV。</p>
-    </div>
-  </header>
-  <div class="analysis-layout">
-    <div class="analysis-main">
-      <section id="exclusion-result" class="card result-card" aria-label="排除清單結果" hidden></section>
-      <form id="exclusion-form">
-        <section class="card step">
-          <div class="step-head">
-            <span class="step-no">1</span>
-            <div><h2>配方與空白</h2></div>
-          </div>
-          <div class="step-body">
-            <div class="path-line">
-              <label for="exclusion-recipe">排除清單配方（TOML）</label>
-              <input id="exclusion-recipe" class="path" required data-analysis-idle />
-              <button type="button" data-browse="exclusion-recipe" data-kind="exclusion-recipe"
-                aria-label="瀏覽排除清單配方" data-analysis-idle>瀏覽</button>
-            </div>
-            <div class="path-line">
-              <label for="exclusion-blank">替換空白 RAW</label>
-              <input id="exclusion-blank" class="path" placeholder="留白使用配方中的空白"
-                data-analysis-idle />
-              <button type="button" data-browse="exclusion-blank" data-kind="raw"
-                aria-label="瀏覽空白 RAW" data-analysis-idle>瀏覽</button>
-            </div>
-            <p class="subtle">
-              第一次使用？
-              <a href="/examples/exclusion_recipe.toml" download>下載配方範本</a>，
-              用純文字編輯器填入方法與所有 inclusion lists。
-              <a href="/help/#dda-排除清單" target="_blank" rel="noopener">設定說明</a>
-            </p>
-          </div>
-        </section>
-      </form>
-    </div>
-    <aside class="analysis-rail">
-      <section class="card run-card">
-        <p class="subtle">每次在配方旁建立新結果資料夾，不覆寫舊結果。</p>
-        <button type="button" id="exclusion-start" form="exclusion-form"
-          class="primary large block" data-analysis-idle>
-          <svg class="icon"><use href="#i-play" /></svg>產生排除清單
-        </button>
-      </section>
-      <div class="job-slot" data-job-slot="exclusion"></div>
-    </aside>
-  </div>
-</main>
-
 <details id="result-curation" class="analysis-page" hidden>
   <summary>整理矩陣</summary>
   <div class="analysis-layout">
