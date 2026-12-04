@@ -40,17 +40,15 @@ def write_cell_evidence(
         writer.declare_samples(samples)
         for feature, cells in by_feature.items():
             writer.add_final_group(
-                feature, feature_id=feature, disposition="recorded", members=[]
+                feature, feature_id=feature, disposition="established", members=[]
             )
-            writer.set_row_destination(feature, "matrix")
             writer.add_cells(
                 feature,
                 [
                     {
                         "sample_key": key,
-                        "variant": "numeric",
+                        "state": cell.origin,
                         "value": cell.value,
-                        "support_origin": cell.origin,
                         "apex_rt_min": cell.apex_rt_min,
                     }
                     for key, cell in cells.items()

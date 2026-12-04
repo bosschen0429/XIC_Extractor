@@ -130,18 +130,17 @@ def test_saved_curves_stay_with_their_own_cell(tmp_path):
         writer.add_final_group(
             "G1",
             feature_id="G1",
-            disposition="saved",
+            disposition="established",
             members=[],
             center_mz=500.0,
             ppm=5.0,
         )
-        writer.set_row_destination("G1", "matrix")
         writer.add_cells(
             "G1",
             [
                 {
                     "sample_key": sid,
-                    "variant": "numeric" if sid in saved else "unavailable",
+                    "state": "detected" if sid in saved else "unavailable",
                     "value": 100.0 if sid in saved else None,
                     "apex_rt_min": {"S1": 8.0, "S2": 8.1}.get(sid),
                     "observation_ids": [f"P{sid}"] if sid in saved else [],

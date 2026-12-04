@@ -10,13 +10,36 @@ from xic_inspector.sources.cid_nl_presentation import (
 )
 
 
+def test_every_blank_cell_state_reaches_review_as_its_own_reason(tmp_path):
+    from xic_extractor.alignment_explanation.review import NO_VALUE_STATES
+
+    samples = [f"S{i}" for i in range(len(NO_VALUE_STATES))]
+    report, _, _ = create_inspector_report(
+        tmp_path,
+        samples=[{"sample_key": sid, "sample_stem": sid} for sid in samples],
+        cells=[
+            {"sample_key": sid, "state": state, "value": None}
+            for sid, state in zip(samples, NO_VALUE_STATES, strict=True)
+        ],
+    )
+    item = prepare_report(
+        report, SelectionRequest(strategy="query", group_ids=("G1",))
+    ).payload["items"][0]
+    by_sample = {sample["sample_id"]: sample for sample in item["samples"]}
+    assert [by_sample[sid]["blank_reason"] for sid in samples] == list(NO_VALUE_STATES)
+    assert {by_sample[sid]["support_origin"]["kind"] for sid in samples} == {
+        "unavailable"
+    }
+    assert item["group_counts"]["empty"] == len(samples)
+    assert item["group_counts"]["unresolved"] == 1
+
+
 def test_three_cell_questions_keep_origins_values_and_real_risks(tmp_path):
     cells = [
         {
             "sample_key": "S1",
             "value": 123.0,
-            "variant": "numeric",
-            "support_origin": "detected",
+            "state": "detected",
             "signal_quality": [
                 {
                     "observation_id": "obs-01",
@@ -28,14 +51,12 @@ def test_three_cell_questions_keep_origins_values_and_real_risks(tmp_path):
         {
             "sample_key": "S2",
             "value": 456.0,
-            "variant": "numeric",
-            "support_origin": "backfilled",
+            "state": "backfilled",
         },
         {
             "sample_key": "S3",
             "value": None,
-            "variant": "unavailable",
-            "support_origin": "unavailable",
+            "state": "unavailable",
         },
     ]
     report, matrix, _ = create_inspector_report(

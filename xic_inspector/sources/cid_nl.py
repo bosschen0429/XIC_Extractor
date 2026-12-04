@@ -24,6 +24,7 @@ from xic_extractor.alignment_explanation.reader import (
     read_review_evidence,
 )
 from xic_extractor.alignment_explanation.review import (
+    VALUE_STATES,
     cell_attention,
     group_attention,
 )
@@ -90,7 +91,7 @@ def build_item_evidence(
     witnesses = _witnesses(evidence, kind, identifier, gid, group, scoped)
 
     attention = (group is not None and group_attention(group.disposition)) or any(
-        cell_attention(cell["variant"], cell["value"], bool(cell["risk_flags"]))
+        cell_attention(cell["state"], bool(cell["risk_flags"]))
         for cell in cells_by_sample.values()
     )
     stratum = classify_scoped_stratum(
@@ -221,9 +222,9 @@ def _support_observation_refs(sample_id, members, witnesses, cell):
 
 
 def _support_origin(observation_refs, cell):
-    """Read the cell owner; without a cell, show evidence but no origin."""
-    kind = cell["support_origin"] if cell is not None else "unavailable"
-    kind = kind if kind in ("backfilled", "detected") else "unavailable"
+    """Read the cell owner; without a value, show evidence but no origin."""
+    kind = cell["state"] if cell is not None else "unavailable"
+    kind = kind if kind in VALUE_STATES else "unavailable"
     return {
         "kind": kind,
         "observation_refs": observation_refs,

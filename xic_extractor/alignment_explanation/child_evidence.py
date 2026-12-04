@@ -38,7 +38,6 @@ class ChildGroup:
 @dataclass(frozen=True, slots=True)
 class ChildRow:
     group_id: str
-    destination: str
     cells: tuple[dict[str, Any], ...]
     curves: tuple[tuple[str, bytes], ...]
     positions: tuple[tuple[str, float], ...]
@@ -89,8 +88,6 @@ class ChildExplanation:
                 final_groups[offset] = merged.get(group.group_id, group.group_id)
         for row in self.rows:
             group_id = merged.get(row.group_id, row.group_id)
-            if row.group_id not in merged:
-                writer.set_row_destination(group_id, row.destination)
             writer.add_cells(group_id, row.cells)
             for sample, curve in row.curves:
                 writer.set_cell_curve(group_id, sample, curve)

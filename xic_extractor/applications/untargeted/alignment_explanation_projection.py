@@ -232,9 +232,7 @@ def project_alignment_explanation_child(
             for cell in cells
             if (rt := positions.get((group_id, cell["sample_key"]))) is not None
         )
-        rows.append(
-            ChildRow(group_id, group.destination, cells, tuple(curves), row_positions)
-        )
+        rows.append(ChildRow(group_id, cells, tuple(curves), row_positions))
     return ChildExplanation(
         tuple(located), tuple(terminals), tuple(groups), tuple(rows)
     )

@@ -144,7 +144,7 @@ def test_review_selection_keeps_witness_scope_and_counts(
             writer.add_final_group(
                 gid,
                 feature_id=rid,
-                disposition="completed",
+                disposition="established",
                 members=[
                     witness_member(sid, cid, "C5-obs" if cid == "C5" else cid + "-obs")
                     for cid, sid in keys
@@ -156,7 +156,7 @@ def test_review_selection_keeps_witness_scope_and_counts(
                     [
                         {
                             "sample_key": sid,
-                            "variant": "unresolved",
+                            "state": "unresolved",
                             "value": None,
                         }
                         for sid in sorted({s for _, s in keys} or {"S2"})
@@ -182,7 +182,7 @@ def test_review_selection_keeps_witness_scope_and_counts(
 
 
 @pytest.mark.parametrize("scenario", ("positive", "all_hold", "review_only"))
-@pytest.mark.parametrize("missing_cell_column", ("support_origin", "apex_rt_min"))
+@pytest.mark.parametrize("missing_cell_column", ("source", "apex_rt_min"))
 def test_default_review_keeps_values_and_query_without_curves(
     tmp_path, monkeypatch, scenario, missing_cell_column
 ):
@@ -200,15 +200,15 @@ def test_default_review_keeps_values_and_query_without_curves(
     expected = sorted(
         (
             decision.subject.canonical_sample.sample_name,
-            decision.variant,
-            getattr(decision, "value", None),
+            decision.origin if decision.value is not None else decision.variant,
+            decision.value,
         )
         for child in children_of(completed.application_result)
         for _group, cells in child.group_cells
         for decision in cells
     )
     actual = sorted(
-        (row["sample_key"], row["variant"], row["value"])
+        (row["sample_key"], row["state"], row["value"])
         for row in _cells(report).values()
     )
     assert actual == expected
@@ -352,13 +352,13 @@ def test_named_cells_preserve_values_and_details_across_input_order(tmp_path):
     cells = [
         {
             "sample_key": "S1",
-            "variant": "numeric",
+            "state": "detected",
             "value": 11.0,
             "source": "first",
         },
         {
             "sample_key": "S2",
-            "variant": "numeric",
+            "state": "backfilled",
             "value": 22.0,
             "source": "second",
         },
@@ -373,7 +373,7 @@ def test_named_cells_preserve_values_and_details_across_input_order(tmp_path):
             writer.add_final_group(
                 "F1",
                 feature_id="F1",
-                disposition="completed",
+                disposition="established",
                 members=(),
             )
             writer.add_cells("F1", ordered)
@@ -398,14 +398,14 @@ def test_named_cells_reject_duplicate_group_sample(tmp_path):
             writer.add_final_group(
                 "F1",
                 feature_id="F1",
-                disposition="completed",
+                disposition="established",
                 members=(),
             )
             writer.add_cells(
                 "F1",
                 [
-                    {"sample_key": "S1", "variant": "numeric", "value": 11.0},
-                    {"sample_key": "S1", "variant": "numeric", "value": 22.0},
+                    {"sample_key": "S1", "state": "detected", "value": 11.0},
+                    {"sample_key": "S1", "state": "detected", "value": 22.0},
                 ],
             )
     assert not path.exists()

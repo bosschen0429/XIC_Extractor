@@ -46,12 +46,12 @@ def read_matrix_evidence(
                 row=rows[group][0],
                 row_mz=rows[group][1],
                 sample=samples[sample_key],
-                origin=origin,
+                origin=state,
                 apex_rt_min=apex,
                 feature_id=group,
                 value=float(value),
             )
-            for group, sample_key, value, origin, apex in query_row_cell_values(
+            for group, sample_key, value, state, apex in query_row_cell_values(
                 connection, rows
             )
             if value is not None

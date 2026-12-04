@@ -12,7 +12,28 @@ if TYPE_CHECKING:
         FinalGroupCellObservation,
     )
 
-SUPPORT_ORIGINS = frozenset(("detected", "backfilled", "unavailable"))
+VALUE_STATES = ("detected", "backfilled")
+"""A valued cell's state: where its peak came from."""
+NO_VALUE_STATES = (
+    "not_searched",
+    "searched_no_observation",
+    "unresolved",
+    "not_quantifiable",
+    "unavailable",
+)
+"""A blank cell's state: why it has no value (``unavailable``: evaluation failed)."""
+CELL_STATES = (*VALUE_STATES, *NO_VALUE_STATES)
+
+
+def cell_state(variant: Any, value: Any, origin: Any) -> str:
+    """One stored state: with a value, its origin; without one, the reason."""
+    if value is not None:
+        if origin not in VALUE_STATES:
+            raise ValueError(f"a valued cell has no recorded origin: {origin!r}")
+        return cast(str, origin)
+    if variant not in NO_VALUE_STATES:
+        raise ValueError(f"a blank cell has no recorded reason: {variant!r}")
+    return cast(str, variant)
 
 
 def competition_alternatives(
@@ -78,11 +99,11 @@ def group_attention(disposition: Any) -> bool:
     return disposition in ("provisional", "unresolved")
 
 
-def cell_attention(variant: Any, value: Any, risk_flagged: bool) -> str | None:
-    """Why a recorded cell needs attention, from its variant, value and risks."""
+def cell_attention(state: Any, risk_flagged: bool) -> str | None:
+    """Why a recorded cell needs attention, from its state and risks."""
     if risk_flagged:
         return "accepted_membership_risk"
-    if variant == "unresolved" and value is None:
+    if state == "unresolved":
         return "unresolved"
     return None
 
@@ -104,7 +125,11 @@ def review_cell(decision: ProductionCellDecision) -> dict[str, Any]:
         }
     return {
         "sample_key": (decision.subject.canonical_sample.sample_name),
-        "variant": decision.variant,
+        "state": cell_state(
+            decision.variant,
+            decision.value,
+            decision.origin if decision.value is not None else None,
+        ),
         "value": decision.value,
         "apex_rt_min": (
             decision.selected_integration.rt_apex_min
@@ -112,11 +137,6 @@ def review_cell(decision: ProductionCellDecision) -> dict[str, Any]:
             else None
         ),
         "source": decision.source,
-        "support_origin": (
-            decision.origin
-            if decision.value is not None and decision.origin is not None
-            else "unavailable"
-        ),
         "signal_quality": [qualities[key] for key in sorted(qualities)],
         "observation_ids": sorted(
             {
