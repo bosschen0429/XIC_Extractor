@@ -1,75 +1,109 @@
-"""A group's place among same-mass peaks, read from its directly detected members."""
+"""A band's place among same-mass peaks, read from each peak's own XIC."""
 
 from tests.membership_fixtures import cid_nl_owner
 from xic_extractor.alignment.cid_nl_grouping import has_cid_nl_activation_support
-from xic_extractor.alignment.same_mass_elution_order import SameMassElutionOrder
+from xic_extractor.alignment.peak_band_linking import LinkedPeakBand
+from xic_extractor.alignment.same_mass_elution_order import (
+    band_place,
+    keep_bands_in_place,
+    out_of_place,
+)
 
-SAMPLES = tuple(f"S{i}" for i in range(1, 7))
+SAMPLES = tuple(f"S{i}" for i in range(1, 13))
+ALONE = (False, False)
+FIRST_OF_TWO = (False, True)
+SECOND_OF_TWO = (True, False)
 
 
-def _order(front, rear, orphans=()):
-    return SameMassElutionOrder(
-        {"front": front, "rear": rear, "orphan": orphans},
+def _places(assigned):
+    """Companions by (sample, apex RT), as each peak's own XIC would show them."""
+    return lambda peak: assigned.get((peak.sample_key, peak.rt_apex_min))
+
+
+def _kept(bands, assigned):
+    return {
+        frozenset((o.sample_stem, o.peak.rt_apex_min) for o in band.members)
+        for band in keep_bands_in_place(
+            bands,
+            has_direct_support=has_cid_nl_activation_support,
+            precursor_ppm=10.0,
+            place_of=_places(assigned),
+        )
+    }
+
+
+def test_a_band_is_the_earlier_of_two_when_its_direct_peaks_show_it():
+    front = tuple(cid_nl_owner(s, "front", apex_rt=10.0) for s in SAMPLES)
+    assigned = {(s, 10.0): FIRST_OF_TWO for s in SAMPLES}
+    place = band_place(
+        front,
         has_direct_support=has_cid_nl_activation_support,
-        precursor_ppm=10.0,
+        place_of=_places(assigned),
     )
+    assert place == (True, False)
+    assert out_of_place(place, SECOND_OF_TWO)
+    assert not out_of_place(place, FIRST_OF_TWO)
+    assert not out_of_place(place, ALONE)
+    assert not out_of_place(place, None)
 
 
-def _lines(samples=SAMPLES, *, front_rt=10.0, rear_rt=10.8):
-    return (
-        tuple(cid_nl_owner(s, "front", apex_rt=front_rt) for s in samples),
-        tuple(cid_nl_owner(s, "rear", apex_rt=rear_rt) for s in samples),
-    )
-
-
-def test_the_earlier_of_two_does_not_take_the_peak_behind_a_detected_one():
-    """S9's two peaks elute a minute early: 9.0 was detected and belongs to no
-    row, and the front row's forecast lands on the later one at 9.8."""
-    front, rear = _lines()
-    orphan = (cid_nl_owner("S9", "orphan", apex_rt=9.0),)
-    order = _order(front, rear, orphan)
-
-    assert order.takes_the_companions_peak("front", "S9", 9.8, front[0].peak.mz)
-    assert not order.takes_the_companions_peak("rear", "S9", 9.8, rear[0].peak.mz)
-    assert not order.takes_the_companions_peak("front", "S9", 9.0, front[0].peak.mz)
-
-
-def test_the_later_of_two_does_not_take_the_peak_ahead_of_a_detected_one():
-    front, rear = _lines()
-    orphan = (cid_nl_owner("S9", "orphan", apex_rt=11.6),)
-    order = _order(front, rear, orphan)
-
-    assert order.takes_the_companions_peak("rear", "S9", 10.9, rear[0].peak.mz)
-    assert not order.takes_the_companions_peak("front", "S9", 10.9, front[0].peak.mz)
-
-
-def test_a_group_seen_beside_a_companion_too_rarely_is_never_refused():
-    """Two injections show a companion; that is not yet a place."""
-    front, rear = _lines(SAMPLES[:2])
-    orphan = (cid_nl_owner("S9", "orphan", apex_rt=9.0),)
-    order = _order(front, rear, orphan)
-
-    assert not order.takes_the_companions_peak("front", "S9", 9.8, front[0].peak.mz)
-
-
-def test_a_group_on_both_sides_of_its_companions_has_no_place():
-    front = tuple(
-        cid_nl_owner(s, "front", apex_rt=10.0 if i % 2 else 11.6)
+def test_too_few_companions_or_both_sides_give_no_place():
+    front = tuple(cid_nl_owner(s, "front", apex_rt=10.0) for s in SAMPLES)
+    two = {(s, 10.0): FIRST_OF_TWO if s in SAMPLES[:2] else ALONE for s in SAMPLES}
+    mixed = {
+        (s, 10.0): FIRST_OF_TWO if i % 2 else SECOND_OF_TWO
         for i, s in enumerate(SAMPLES)
+    }
+    for assigned in (two, mixed):
+        assert (
+            band_place(
+                front,
+                has_direct_support=has_cid_nl_activation_support,
+                place_of=_places(assigned),
+            )
+            is None
+        )
+
+
+def test_a_member_that_is_the_later_peak_gives_way_to_the_earlier_one():
+    """S7 elutes a minute early. The band linked its later peak at 9.8; the
+    earlier one at 9.0 sat in a fragment. The band takes 9.0 and releases 9.8."""
+    front = tuple(cid_nl_owner(s, "front", apex_rt=10.0) for s in SAMPLES)
+    wrong = cid_nl_owner("S20", "later", apex_rt=9.8)
+    right = cid_nl_owner("S20", "earlier", apex_rt=9.0)
+    assigned = {(s, 10.0): FIRST_OF_TWO for s in SAMPLES} | {
+        ("S20", 9.8): SECOND_OF_TWO,
+        ("S20", 9.0): FIRST_OF_TWO,
+    }
+    kept = _kept((LinkedPeakBand((*front, wrong)), LinkedPeakBand((right,))), assigned)
+    assert kept == {
+        frozenset({*((s, 10.0) for s in SAMPLES), ("S20", 9.0)}),
+        frozenset({("S20", 9.8)}),
+    }
+
+
+def test_a_member_out_of_place_leaves_even_when_no_other_peak_takes_its_position():
+    front = tuple(cid_nl_owner(s, "front", apex_rt=10.0) for s in SAMPLES)
+    wrong = cid_nl_owner("S20", "later", apex_rt=9.8)
+    assigned = {(s, 10.0): FIRST_OF_TWO for s in SAMPLES} | {
+        ("S20", 9.8): SECOND_OF_TWO
+    }
+    assert _kept((LinkedPeakBand((*front, wrong)),), assigned) == {
+        frozenset((s, 10.0) for s in SAMPLES),
+        frozenset({("S20", 9.8)}),
+    }
+
+
+def test_bands_without_a_measured_place_are_left_as_linked():
+    front = tuple(cid_nl_owner(s, "front", apex_rt=10.0) for s in SAMPLES)
+    other = cid_nl_owner("S20", "later", apex_rt=9.8)
+    bands = (LinkedPeakBand((*front, other)),)
+    assert (
+        keep_bands_in_place(
+            bands,
+            has_direct_support=has_cid_nl_activation_support,
+            precursor_ppm=10.0,
+            place_of=lambda peak: None,
+        )
+        == bands
     )
-    rear = tuple(cid_nl_owner(s, "rear", apex_rt=10.8) for s in SAMPLES)
-    orphan = (cid_nl_owner("S9", "orphan", apex_rt=9.0),)
-    order = _order(front, rear, orphan)
-
-    assert not order.takes_the_companions_peak("front", "S9", 9.8, front[0].peak.mz)
-
-
-def test_a_peak_of_another_mass_or_far_away_is_no_companion():
-    front, rear = _lines()
-    elsewhere = (
-        cid_nl_owner("S9", "other-mass", apex_rt=9.0, precursor_mz=500.1),
-        cid_nl_owner("S9", "far", apex_rt=7.0),
-    )
-    order = _order(front, rear, elsewhere)
-
-    assert not order.takes_the_companions_peak("front", "S9", 9.8, front[0].peak.mz)

@@ -50,7 +50,11 @@ from xic_extractor.alignment.result.scientific_alignment import (
 )
 from xic_extractor.alignment.row_contrast import reject_low_contrast_groups
 from xic_extractor.alignment.rt_frame import RtFrame, SampleRtFrame
-from xic_extractor.alignment.same_mass_elution_order import SameMassElutionOrder
+from xic_extractor.alignment.same_mass_elution_order import (
+    band_place,
+    out_of_place,
+    place_in_own_xic,
+)
 from xic_extractor.alignment.shape_consistency import reject_inconsistent_groups
 from xic_extractor.mass_accuracy import within_ppm
 from xic_extractor.peak_detection.cid_nl_method_assessment import (
@@ -317,8 +321,8 @@ def admit_cid_nl_group_backfills(
     """Choose bounded acquired candidates while preserving all original owners.
 
     Every attempted search carries its own assignment, including a peak held
-    by an existing member or a winning rival, and a peak on the wrong side of
-    a directly detected same-mass companion: that one is the companion's.
+    by an existing member or a winning rival, and a peak that is the other
+    one of the group's two same-mass peaks: that one is the companion's.
     """
     by_id = {group.group_hypothesis_id: group for group in groups}
     proposals = []
@@ -404,20 +408,19 @@ def admit_cid_nl_group_backfills(
         physical_peak_views=comparison_views,
         direct_only=True,
     )
-    elution_order = SameMassElutionOrder(
-        {group.group_hypothesis_id: group.owners for group in groups},
-        has_direct_support=has_cid_nl_activation_support,
-        precursor_ppm=min(
-            alignment_config.precursor_mz_tolerance_ppm, MAX_BAND_PRECURSOR_SPAN_PPM
-        ),
-    )
+    places = {}
     eligible = []
     for proposal in proposals:
-        owner = proposal[2]
-        if proposal[1] in occupied or elution_order.takes_the_companions_peak(
-            proposal[0], owner.sample_stem, owner.peak.rt_apex_min, owner.peak.mz
+        group_id = proposal[0]
+        if group_id not in places:
+            places[group_id] = band_place(
+                by_id[group_id].owners,
+                has_direct_support=has_cid_nl_activation_support,
+            )
+        if proposal[1] in occupied or out_of_place(
+            places[group_id], place_in_own_xic(proposal[2].peak)
         ):
-            assign(proposal[0], proposal[4], "claimed_elsewhere")
+            assign(group_id, proposal[4], "claimed_elsewhere")
         else:
             eligible.append(proposal)
     if not eligible:
