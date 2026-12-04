@@ -20,10 +20,16 @@ from pathlib import Path
 from typing import Any
 
 from .errors import ExplanationError, ExplanationUnavailableError
-from .review import SUPPORT_ORIGINS
+from .review import CELL_STATES, VALUE_STATES
 
 EXPLANATION_ARTIFACT_NAME = "alignment_explanation.sqlite"
-_ORIGINS = ", ".join(f"'{origin}'" for origin in sorted(SUPPORT_ORIGINS))
+_STATES = ", ".join(f"'{state}'" for state in CELL_STATES)
+_VALUED = ", ".join(f"'{state}'" for state in VALUE_STATES)
+ROW_DESTINATION = (
+    "CASE WHEN feature_id IS NULL THEN NULL "
+    "WHEN disposition = 'established' THEN 'matrix' ELSE 'archive' END"
+)
+"""A row's destination, read from its disposition; a non-row group has none."""
 
 SCHEMA = f"""
 CREATE TABLE run (
@@ -44,22 +50,25 @@ CREATE TABLE samples (
 CREATE TABLE peaks (
     id INTEGER PRIMARY KEY,
     sample INTEGER NOT NULL REFERENCES samples,
-    physical_peak_key TEXT NOT NULL,
     mz REAL,
     rt_apex_min REAL,
     ppm REAL,
-    UNIQUE (sample, physical_peak_key)
+    signal_rt_start_min REAL,
+    signal_rt_end_min REAL
 ) STRICT;
 CREATE TRIGGER peaks_fixed BEFORE UPDATE ON peaks
 WHEN (OLD.mz IS NOT NULL AND NEW.mz IS NOT OLD.mz)
     OR (OLD.rt_apex_min IS NOT NULL AND NEW.rt_apex_min IS NOT OLD.rt_apex_min)
     OR (OLD.ppm IS NOT NULL AND NEW.ppm IS NOT OLD.ppm)
+    OR (OLD.signal_rt_start_min IS NOT NULL
+        AND NEW.signal_rt_start_min IS NOT OLD.signal_rt_start_min)
+    OR (OLD.signal_rt_end_min IS NOT NULL
+        AND NEW.signal_rt_end_min IS NOT OLD.signal_rt_end_min)
 BEGIN SELECT RAISE(ABORT, 'distinct peaks share one locator'); END;
 CREATE TABLE groups (
     id INTEGER PRIMARY KEY,
     feature_id TEXT UNIQUE,
     disposition TEXT NOT NULL,
-    destination TEXT CHECK (destination IN ('matrix', 'archive')),
     center_mz REAL,
     ppm REAL
 ) STRICT;
@@ -67,12 +76,8 @@ CREATE TABLE members (
     id INTEGER PRIMARY KEY,
     group_id INTEGER NOT NULL REFERENCES groups,
     sample INTEGER NOT NULL REFERENCES samples,
-    subject_id TEXT NOT NULL,
-    UNIQUE (sample, subject_id)
+    UNIQUE (group_id, sample)
 ) STRICT;
-CREATE TRIGGER members_one_group BEFORE UPDATE OF group_id ON members
-WHEN NEW.group_id IS NOT OLD.group_id
-BEGIN SELECT RAISE(ABORT, 'group member belongs to two groups'); END;
 CREATE TABLE member_peaks (
     member INTEGER NOT NULL REFERENCES members,
     peak INTEGER NOT NULL REFERENCES peaks,
@@ -81,13 +86,12 @@ CREATE TABLE member_peaks (
 CREATE TABLE cells (
     group_id INTEGER NOT NULL REFERENCES groups,
     sample INTEGER NOT NULL REFERENCES samples,
-    variant TEXT NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ({_STATES})),
     value REAL,
     apex_rt_min REAL,
     position_rt_min REAL,
     source TEXT,
-    support_origin TEXT NOT NULL
-        CHECK (support_origin IN ({_ORIGINS})),
+    CHECK ((value IS NOT NULL) = (state IN ({_VALUED}))),
     PRIMARY KEY (group_id, sample)
 ) STRICT, WITHOUT ROWID;
 CREATE TABLE cell_risk_flags (
@@ -102,9 +106,8 @@ CREATE TABLE cell_competition (
     sample INTEGER NOT NULL,
     batch INTEGER NOT NULL,
     position INTEGER NOT NULL,
-    peers TEXT NOT NULL CHECK (json_type(peers) = 'array'),
+    alternative TEXT NOT NULL CHECK (json_type(alternative) = 'object'),
     PRIMARY KEY (group_id, sample, batch, position),
-    UNIQUE (group_id, sample, peers),
     FOREIGN KEY (group_id, sample) REFERENCES cells
 ) STRICT, WITHOUT ROWID;
 CREATE TABLE cell_peaks (
@@ -141,7 +144,6 @@ CREATE TABLE group_candidates (
 CREATE INDEX candidates_mz ON candidates (precursor_mz);
 CREATE INDEX candidates_terminal ON candidates (terminal_peak);
 CREATE INDEX group_candidates_candidate ON group_candidates (candidate);
-CREATE INDEX members_group ON members (group_id);
 CREATE INDEX member_peaks_peak ON member_peaks (peak);
 CREATE INDEX cells_sample_apex ON cells (sample, apex_rt_min)
     WHERE apex_rt_min IS NOT NULL;
@@ -157,11 +159,11 @@ CREATE VIEW review_items AS
         NULL AS sample_key,
         json_array(CASE WHEN feature_id IS NULL THEN 'group' ELSE 'row' END,
             COALESCE(feature_id, CAST(id AS TEXT))) AS sort_key,
-        CASE WHEN feature_id IS NOT NULL THEN destination END AS destination,
+        {ROW_DESTINATION} AS destination,
         (SELECT COUNT(*) FROM cells c
-         WHERE c.group_id = groups.id AND c.variant = 'numeric') AS numeric_count,
+         WHERE c.group_id = groups.id AND c.value IS NOT NULL) AS numeric_count,
         (SELECT COUNT(*) FROM cells c
-         WHERE c.group_id = groups.id AND c.variant = 'unresolved')
+         WHERE c.group_id = groups.id AND c.state = 'unresolved')
             AS unresolved_count
     FROM groups
     UNION ALL
@@ -182,7 +184,7 @@ CREATE VIEW review_witnesses AS
         sample_stem
     FROM (
         SELECT ic.item, c.sample, s.sample_key, c.candidate_id,
-            c.precursor_mz AS mz, p.rt_apex_min AS rt, p.physical_peak_key AS peak,
+            c.precursor_mz AS mz, p.rt_apex_min AS rt, p.id AS peak,
             s.sample_stem,
             NOT EXISTS (SELECT 1 FROM members m
                         WHERE m.group_id = ic.item AND m.sample = c.sample)
@@ -317,7 +319,7 @@ def read_counts(connection: sqlite3.Connection) -> dict[str, Any]:
             "SELECT COUNT(*) FROM candidates"
         ).fetchone()[0],
         "matrix_row_count": connection.execute(
-            "SELECT COUNT(*) FROM groups WHERE destination = 'matrix'"
+            f"SELECT COUNT(*) FROM groups WHERE {ROW_DESTINATION} = 'matrix'"
         ).fetchone()[0],
         "reason_counts": dict(sorted(reasons.items())),
     }

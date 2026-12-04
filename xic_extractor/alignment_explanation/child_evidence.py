@@ -15,6 +15,7 @@ class LocatedPeak:
     sample_key: str
     key: str
     coordinates: tuple[float, float, float]
+    signal_rt_span: tuple[float, float]
     signal_digest: str
 
 
@@ -22,7 +23,6 @@ class LocatedPeak:
 class CandidateTerminal:
     candidate_id: str
     sample_key: str
-    hypothesis_id: str
     physical_peak_key: str
 
 
@@ -38,7 +38,6 @@ class ChildGroup:
 @dataclass(frozen=True, slots=True)
 class ChildRow:
     group_id: str
-    destination: str
     cells: tuple[dict[str, Any], ...]
     curves: tuple[tuple[str, bytes], ...]
     positions: tuple[tuple[str, float], ...]
@@ -66,7 +65,6 @@ class ChildExplanation:
             writer.add_terminal(
                 terminal.candidate_id,
                 terminal.sample_key,
-                hypothesis_id=terminal.hypothesis_id,
                 physical_peak_key=terminal.physical_peak_key,
             )
         merged: dict[str, str] = {}
@@ -89,8 +87,6 @@ class ChildExplanation:
                 final_groups[offset] = merged.get(group.group_id, group.group_id)
         for row in self.rows:
             group_id = merged.get(row.group_id, row.group_id)
-            if row.group_id not in merged:
-                writer.set_row_destination(group_id, row.destination)
             writer.add_cells(group_id, row.cells)
             for sample, curve in row.curves:
                 writer.set_cell_curve(group_id, sample, curve)

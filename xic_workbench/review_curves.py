@@ -37,7 +37,6 @@ from xic_extractor.configuration.signal_processing_profile import (
     resolve_signal_processing_profile,
 )
 from xic_extractor.peak_detection.ms1_morphology import gaussian15_morphology_trace
-from xic_extractor.peak_detection.observations import physical_peak_trace_span
 from xic_extractor.raw_reader import RawFileHandle, open_raw
 from xic_inspector.sources.curve_bundle import (
     ChromatogramCurve,
@@ -214,8 +213,8 @@ def review_curve_bundle(
         unusable |= missing
     represented = {trace.sample_id for trace in traces}
     cells = [
-        (sid, value, origin, apex)
-        for _, sid, value, origin, apex in values
+        (sid, value, state if value is not None else "unavailable", apex)
+        for _, sid, value, state, apex in values
         if sid in represented
     ]
     quantities = tuple(
@@ -305,7 +304,7 @@ def _raw_traces(
                 role="diagnostic_reacquisition",
                 flags={
                     "new_diagnostic_extraction": True,
-                    "acquired_at_group_position": location.physical_peak_key is None,
+                    "acquired_at_group_position": location.peak is None,
                 },
                 window=read.window,
             )
@@ -339,6 +338,8 @@ def _curve_bundle(
     traces: list[CurveBundleTrace],
     quantities: tuple[SampleQuantification, ...],
 ) -> CurveBundle:
+    """Traces by sample key, a sample's peaks in the order the report lists
+    them: by apex RT, then peak row id."""
     if not traces:
         raise ExplanationError("所選樣本在擷取範圍內都沒有可用訊號。")
     window = (
@@ -348,6 +349,9 @@ def _curve_bundle(
     read_from_raw = any(
         trace.quality_flags.get("new_diagnostic_extraction") for trace in traces
     )
+    order: dict[str, int] = {}
+    for location in curves.locations:
+        order.setdefault(_trace_id(location), len(order))
     return CurveBundle(
         (
             TransitionCurves(
@@ -356,7 +360,12 @@ def _curve_bundle(
                 quality_flags={"new_diagnostic_extraction": True}
                 if read_from_raw
                 else {},
-                traces=tuple(sorted(traces, key=lambda trace: trace.trace_id)),
+                traces=tuple(
+                    sorted(
+                        traces,
+                        key=lambda trace: (trace.sample_id, order[trace.trace_id]),
+                    )
+                ),
                 quantifications=quantities,
                 same_mz_peaks=curves.same_mz_peaks,
             ),
@@ -387,10 +396,7 @@ def _trace(
         return None
     smoothed = gaussian15_morphology_trace(signal, window_points=profile.window_points)
     return CurveBundleTrace(
-        trace_id=(
-            f"review:{location.sample_key}:"
-            f"{location.physical_peak_key or 'group-position'}"
-        ),
+        trace_id=_trace_id(location),
         sample_id=location.sample_key,
         sample_label=location.sample_stem,
         role=role,
@@ -407,13 +413,14 @@ def _trace(
     )
 
 
+def _trace_id(location: ReviewCurveLocation) -> str:
+    peak = "group-position" if location.peak is None else location.peak
+    return f"review:{location.sample_key}:{peak}"
+
+
 def _view_rt_span(location: ReviewCurveLocation) -> tuple[float, float] | None:
-    """RT the peak's recorded region spans; it sets the default view, not bounds."""
-    span = (
-        physical_peak_trace_span(location.physical_peak_key)
-        if location.physical_peak_key is not None
-        else None
-    )
+    """RT the peak's selected signal spans; it sets the default view, not bounds."""
+    span = location.signal_rt_span
     return span if span is not None and span[0] < span[1] else None
 
 

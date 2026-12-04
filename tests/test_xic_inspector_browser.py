@@ -537,6 +537,13 @@ def test_curve_review_states_origin_competition_and_outliers_by_marks(review_pag
     assert len(heights) == 6 and len(set(heights)) == 1
     expect(row["E"].locator("td.num")).to_have_text("無可用 MS1 峰")
 
+    for title, plot in (
+        ("峰頂 RT 軌跡", "svg[data-trajectory]"),
+        ("層析圖（峰頂置中）", "[data-inspector-id=svg-raw] svg"),
+    ):
+        view = root.get_by_role("region", name=title, exact=True)
+        expect(view.get_by_role("heading", name=title)).to_be_visible()
+        expect(view.locator(plot)).to_be_visible()
     track = root.locator("svg[data-trajectory]")
     peers = track.locator("[data-competition-peer]")
     expect(peers).to_have_count(0)
@@ -979,6 +986,25 @@ def test_sample_table_lists_many_samples_below_a_full_width_plot(review_page):
         assert sample_list.evaluate(
             "node=>node.scrollHeight<=node.clientHeight&&node.scrollWidth<=node.clientWidth"
         )
+        layout = sample_list.evaluate("""node => {
+            const rows = [...node.querySelectorAll('.curve-sample-row')];
+            const names = [...node.querySelectorAll('.curve-sample-name')];
+            const distinct = s =>
+                new Set(rows.map(r => Math.round(r.getBoundingClientRect()[s]))).size;
+            return {
+                columns: distinct('left'),
+                heights: distinct('height'),
+                clipped: names.filter(n => n.scrollWidth > n.clientWidth + 1).length,
+                overflowing: rows.filter(r => {
+                    const cell = r.querySelector('.cell-sample');
+                    return cell.scrollWidth > cell.clientWidth + 1;
+                }).length,
+            };
+        }""")
+        assert layout["columns"] == {1360: 2, 1024: 1, 390: 1}[width]
+        if width > 390:
+            assert layout["heights"] == 1
+            assert layout["clipped"] == 0 and layout["overflowing"] == 0
         expect(_control(root, "svg-raw").locator("polyline")).to_have_count(85)
 
 
@@ -1420,16 +1446,30 @@ def test_low_snr_hint_is_sample_scoped_and_does_not_replace_matrix_value(
     assert matrix.read_bytes() == before
 
 
+_REGROUPED = "可能改歸另一組：1 個峰，RT 1.2 min"
+
+
 @pytest.mark.parametrize(
-    "phase,flag",
-    [("initial", "accepted_competition"), ("backfill", "backfill_competition")],
+    "phase,flag,alternative,label",
+    [
+        ("initial", "accepted_competition", None, _REGROUPED),
+        ("backfill", "backfill_competition", None, _REGROUPED),
+        (
+            "initial",
+            "accepted_competition",
+            [[["S1", 500.0, 1.0], ["S2", 500.0, 1.3]]],
+            "◇ 另一可行峰：RT 1.30 min",
+        ),
+    ],
 )
 def test_accepted_competition_is_visible_only_on_its_sample(
-    review_page, tmp_path, phase, flag
+    review_page, tmp_path, phase, flag, alternative, label
 ):
     from tests.explanation_review_fixtures import _competition_review_report
 
-    report, matrix = _competition_review_report(tmp_path, phase=phase, flag=flag)
+    report, matrix = _competition_review_report(
+        tmp_path, phase=phase, flag=flag, alternative=alternative
+    )
     before = matrix.read_bytes()
     payload = prepare_report(
         report, SelectionRequest(strategy="query", group_ids=("G1",))
@@ -1448,9 +1488,7 @@ def test_accepted_competition_is_visible_only_on_its_sample(
     expect(strong.locator(".competition-mark")).to_have_count(0)
     expect(competing.locator(".competition-mark")).to_have_count(1)
     competing.hover()
-    expect(root.locator(".curve-tooltip")).to_contain_text(
-        "可能改歸另一組：1 個峰，RT 1.2 min"
-    )
+    expect(root.locator(".curve-tooltip")).to_contain_text(label)
     expect(strong).to_contain_text("1.000e+3")
     expect(competing).to_contain_text("2.000e+3")
     expect(root).not_to_contain_text("成本")

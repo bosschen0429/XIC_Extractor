@@ -23,7 +23,8 @@ boundary, and a fixed Target output row is not a cross-sample Feature.
 
 - A group is identified by its members, at most one per canonical sample;
   distinguishable peaks in one sample cannot share a band.
-- Disposition and output inclusion are separate decisions. Observation-only
+- Disposition decides output inclusion: only an `established` group becomes a
+  Matrix row; every other disposition is archived. Observation-only
   members can bridge a band but cannot establish it, and low support alone is
   not rejection.
 - `feature_id` is not identity. Neither label, row order, sample stem, display

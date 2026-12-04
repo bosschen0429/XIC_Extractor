@@ -134,22 +134,9 @@ def _cells_at_supported_rt(output, stem):
     }
 
 
-@pytest.mark.parametrize("conflicting", [False, True])
-@pytest.mark.parametrize("with_order", [False, True])
-@pytest.mark.parametrize("reverse", [False, True])
-def test_backfill_batch_retains_shape_contradictions_as_soft_risk(
-    tmp_path,
-    conflicting,
-    with_order,
-    reverse,
-):
-    widths = {
-        "reference1": 0.07,
-        "reference2": 0.07,
-        "narrow": 0.03,
-        "other": 0.25 if conflicting else 0.05,
-        "compatible": 0.07,
-    }
+def _reference_row_backfills(tmp_path, widths, *, with_order=True):
+    """A target row of ``reference1`` and ``reference2`` and one supported
+    Gaussian peak at 8.0 min in each sample of ``widths``, its width."""
     fixture = build_processing_identity_no_raw_fixture(
         tmp_path,
         sample_stems=tuple(widths),
@@ -246,15 +233,43 @@ def test_backfill_batch_retains_shape_contradictions_as_soft_risk(
             reason="unchanged_membership_no_lineage",
         ),
     )
+    return fixture, owners, assessments, group, initial, config
+
+
+def _backfill_key(group, fixture, name, assessment):
+    return (
+        group.group_hypothesis_id,
+        fixture.sample(name).sample_name,
+        assessment.method_subject.method_subject_id,
+    )
+
+
+@pytest.mark.parametrize("conflicting", [False, True])
+@pytest.mark.parametrize("with_order", [False, True])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_backfill_batch_retains_shape_contradictions_as_soft_risk(
+    tmp_path,
+    conflicting,
+    with_order,
+    reverse,
+):
+    widths = {
+        "reference1": 0.07,
+        "reference2": 0.07,
+        "narrow": 0.03,
+        "other": 0.25 if conflicting else 0.05,
+        "compatible": 0.07,
+    }
+    fixture, owners, assessments, group, initial, config = _reference_row_backfills(
+        tmp_path, widths, with_order=with_order
+    )
+    references = (owners["reference1"], owners["reference2"])
     backfills = {}
     for name in ("narrow", "other", "compatible"):
-        backfills[
-            (
-                group.group_hypothesis_id,
-                fixture.sample(name).sample_name,
-                assessments[name].method_subject.method_subject_id,
-            )
-        ] = (fixture.sample(name), assessments[name])
+        backfills[_backfill_key(group, fixture, name, assessments[name])] = (
+            fixture.sample(name),
+            assessments[name],
+        )
     if reverse:
         backfills = dict(reversed(tuple(backfills.items())))
     grouping, (successor,), successor_ids, attempts = admit_cid_nl_group_backfills(
@@ -287,6 +302,47 @@ def test_backfill_batch_retains_shape_contradictions_as_soft_risk(
         for attempt in attempts.values()
         if (peak := attempt.assigned_peak) is not None
     } == {(assessments[name], owners[name].owner_id) for name in accepted}
+
+
+def test_one_peak_backfilled_twice_into_its_row_is_not_a_competing_choice(tmp_path):
+    """Two method subjects of one sample offer the same peak to the same row,
+    while another sample's Backfill also joins: one is admitted, and the
+    other offers no other configuration, so neither is a competition risk."""
+    widths = {"reference1": 0.07, "reference2": 0.07, "narrow": 0.05, "other": 0.05}
+    fixture, owners, assessments, group, initial, config = _reference_row_backfills(
+        tmp_path, widths
+    )
+    narrow = assessments["narrow"]
+    twin = replace(
+        narrow,
+        method_subject=replace(
+            narrow.method_subject,
+            target=replace(narrow.method_subject.target, label="Analyte twin"),
+        ),
+    )
+    offers = (("narrow", narrow), ("narrow", twin), ("other", assessments["other"]))
+    grouping, (successor,), *_ = admit_cid_nl_group_backfills(
+        result=initial,
+        groups=(group,),
+        backfills={
+            _backfill_key(group, fixture, name, assessment): (
+                fixture.sample(name),
+                assessment,
+            )
+            for name, assessment in offers
+        },
+        alignment_config=config,
+        member_observations={
+            peak.physical_identity: peak
+            for assessment in assessments.values()
+            for peak in assessment.candidate_peaks
+        },
+    )
+    assert {owner.sample_stem for owner in successor.owners} == set(widths)
+    assert not any(
+        "accepted_competition" in risk.risk_flags
+        for _, _, risk in grouping.backfill_membership_risks
+    )
 
 
 def test_backfill_peak_refused_without_a_rival_is_no_usable_peak(tmp_path):
@@ -750,7 +806,11 @@ def test_shared_physical_recovery_claim_is_not_assigned_to_two_groups(
 def test_shared_backfill_peak_prefers_bracketing_then_apex_distance(
     tmp_path, monkeypatch, reverse, missing_order
 ):
-    """A sparse MS1 peak qualifies at Backfill, not as an initial band member."""
+    """A sparse MS1 peak qualifies at Backfill, not as an initial band member.
+
+    Each Late sample has a peak in both rows, so each row's band records the
+    sample's other peak as another viable choice, not as a lost contest.
+    """
     orders = {
         "Left": 10,
         "Missing": missing_order,
@@ -802,6 +862,28 @@ def test_shared_backfill_peak_prefers_bracketing_then_apex_distance(
     assert float(cells[winner, "Missing"]["apex_rt"]) == pytest.approx(8.10, abs=0.005)
     assert cells[loser, "Missing"]["area"] == ""
 
+    from xic_inspector.api import SelectionRequest, prepare_report
+
+    report = output / "alignment_explanation.sqlite"
+    for feature, other in ((early, "8.14"), (late, "8.00")):
+        (item,) = prepare_report(
+            report, SelectionRequest(strategy="query", group_ids=(feature,))
+        ).payload["items"]
+        samples = {sample["sample_id"]: sample for sample in item["samples"]}
+        for stem in ("Late1", "Late2"):
+            assert samples[stem]["competition"] == [
+                {
+                    "label": f"另一可行峰：RT {other} min",
+                    "peers": [
+                        {
+                            "sample_id": stem,
+                            "sample_label": stem,
+                            "rt_min": pytest.approx(float(other), abs=0.005),
+                        }
+                    ],
+                }
+            ]
+
 
 @pytest.mark.parametrize("mz_separation_ppm", [0.0, 6.0, -6.0, 10.6])
 @pytest.mark.parametrize("reverse", [False, True])
@@ -813,6 +895,8 @@ def test_shared_ms1_only_backfill_peak_is_not_written_to_two_rows(
 
     The claim goes to the row its measurements favour: reversing the input
     order, or the m/z sign that orders the two rows' IDs, does not move it.
+    The other row's claim on the same signal is recorded with that row's
+    peaks, never as an empty "may not join".
     """
     from xic_extractor.alignment_explanation.reader import read_review_evidence
 
@@ -890,6 +974,7 @@ def test_shared_ms1_only_backfill_peak_is_not_written_to_two_rows(
     assert len(competing) == 1
     (cell,) = competing
     assert cell["competition"]
+    assert all(entry.get("peers") for entry in cell["competition"])
     if mz_separation_ppm == 0 and not reverse and not sloped_background:
         from xic_inspector.api import SelectionRequest, prepare_report
 

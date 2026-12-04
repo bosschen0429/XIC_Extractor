@@ -67,6 +67,7 @@ def _located_peak(peak: PeakObservation) -> LocatedPeak:
         peak.sample_key,
         peak.physical_peak_key,
         (peak.mz, peak.rt_apex_min, peak.generation_provenance.query_ppm_tol),
+        (peak.rt[0], peak.rt[-1]),
         digest,
     )
 
@@ -91,14 +92,11 @@ def project_alignment_explanation_child(
     for terminal in core.terminal_subjects:
         if not isinstance(terminal, ObservedSearchSubject):
             continue
-        hypothesis = terminal.hypothesis
-        ref = hypothesis.peak
         terminals.append(
             CandidateTerminal(
                 terminal.candidate_id,
                 terminal.sample_key,
-                hypothesis.hypothesis_id,
-                locate(ref),
+                locate(terminal.hypothesis.peak),
             )
         )
     feature_offsets = {
@@ -176,7 +174,6 @@ def project_alignment_explanation_child(
         members = tuple(
             {
                 "sample_key": member.sample_key,
-                "subject_kind": member.subject_kind,
                 "subject_id": member.subject_id,
                 "physical_peak_keys": [locate(peak) for peak in member.physical_peaks],
             }
@@ -232,9 +229,7 @@ def project_alignment_explanation_child(
             for cell in cells
             if (rt := positions.get((group_id, cell["sample_key"]))) is not None
         )
-        rows.append(
-            ChildRow(group_id, group.destination, cells, tuple(curves), row_positions)
-        )
+        rows.append(ChildRow(group_id, cells, tuple(curves), row_positions))
     return ChildExplanation(
         tuple(located), tuple(terminals), tuple(groups), tuple(rows)
     )
@@ -353,7 +348,12 @@ def prepare_batch_alignment_explanation(
                 raise ValueError(
                     f"distinct physical peaks share one locator: {peak.key}"
                 )
-            sink.add_peak(peak.sample_key, peak.key, peak.coordinates)
+            sink.add_peak(
+                peak.sample_key,
+                peak.key,
+                peak.coordinates,
+                signal_rt_span=peak.signal_rt_span,
+            )
 
         def locate(content: PeakObservation) -> str:
             peak = _located_peak(content)

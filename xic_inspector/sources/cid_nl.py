@@ -24,6 +24,7 @@ from xic_extractor.alignment_explanation.reader import (
     read_review_evidence,
 )
 from xic_extractor.alignment_explanation.review import (
+    VALUE_STATES,
     cell_attention,
     group_attention,
 )
@@ -90,7 +91,7 @@ def build_item_evidence(
     witnesses = _witnesses(evidence, kind, identifier, gid, group, scoped)
 
     attention = (group is not None and group_attention(group.disposition)) or any(
-        cell_attention(cell["variant"], cell["value"], bool(cell["risk_flags"]))
+        cell_attention(cell["state"], bool(cell["risk_flags"]))
         for cell in cells_by_sample.values()
     )
     stratum = classify_scoped_stratum(
@@ -174,10 +175,10 @@ def _witnesses(
     scoped: list[CandidateKey],
 ) -> list[Witness]:
     """Each scoped candidate's terminal observation that the group kept."""
-    members_by_sample: dict[str, set[str]] = {}
+    members_by_sample: dict[str, set[int]] = {}
     for member in group.members if group is not None else ():
         members_by_sample.setdefault(member["sample_key"], set()).update(
-            member["physical_peak_keys"]
+            member["peaks"]
         )
     witnesses: list[Witness] = []
     for cid, sid in scoped:
@@ -186,7 +187,7 @@ def _witnesses(
         observations = [
             observation
             for observation in (candidate.terminal or {}).get("observations", [])
-            if not member_peaks or observation["physical_peak_key"] in member_peaks
+            if not member_peaks or observation["peak"] in member_peaks
         ] or [{}]
         witnesses.extend(
             Witness(
@@ -196,7 +197,7 @@ def _witnesses(
                 row_key_id=identifier if kind == "row" else None,
                 precursor_mz=candidate.fields["precursor_mz"],
                 rt_apex_min=observation.get("rt_apex_min"),
-                observation_id=observation.get("physical_peak_key"),
+                observation_id=observation.get("peak"),
                 sample_stem=candidate.fields["sample_stem"],
             )
             for observation in observations
@@ -208,22 +209,22 @@ def _support_observation_refs(sample_id, members, witnesses, cell):
     refs = {
         witness.observation_id
         for witness in witnesses
-        if witness.sample_key == sample_id and witness.observation_id
+        if witness.sample_key == sample_id and witness.observation_id is not None
     }
     refs.update(
         peak
         for member in members
         if member["sample_key"] == sample_id
-        for peak in member["physical_peak_keys"]
+        for peak in member["peaks"]
     )
     refs.update(cell["observation_ids"] if cell is not None else ())
     return sorted(refs)
 
 
 def _support_origin(observation_refs, cell):
-    """Read the cell owner; without a cell, show evidence but no origin."""
-    kind = cell["support_origin"] if cell is not None else "unavailable"
-    kind = kind if kind in ("backfilled", "detected") else "unavailable"
+    """Read the cell owner; without a value, show evidence but no origin."""
+    kind = cell["state"] if cell is not None else "unavailable"
+    kind = kind if kind in VALUE_STATES else "unavailable"
     return {
         "kind": kind,
         "observation_refs": observation_refs,

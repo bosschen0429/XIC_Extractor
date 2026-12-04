@@ -12,7 +12,12 @@ if TYPE_CHECKING:
 
 OwnerFacts = tuple[str, float, float]
 OwnerGroup = tuple[OwnerFacts, ...]
-OwnerPartition = tuple[OwnerGroup, ...]
+RiskOwner = tuple[str, float, float, float, float, str]
+"""An owner as a risk names it: its facts (sample, m/z, apex RT), then its
+selected signal's start and end RT and its physical peak key, so two peaks
+that share the facts stay apart."""
+RiskGroup = tuple[RiskOwner, ...]
+RiskPartition = tuple[RiskGroup, ...]
 
 
 def measured_members(owners: Iterable[SampleLocalMS1Owner]) -> OwnerGroup:
@@ -24,13 +29,29 @@ def measured_members(owners: Iterable[SampleLocalMS1Owner]) -> OwnerGroup:
     )
 
 
+def risk_members(owners: Iterable[SampleLocalMS1Owner]) -> RiskGroup:
+    return tuple(
+        sorted(
+            (
+                owner.peak.sample_key,
+                owner.peak.mz,
+                owner.peak.rt_apex_min,
+                owner.peak.rt[0],
+                owner.peak.rt[-1],
+                owner.peak.physical_peak_key,
+            )
+            for owner in owners
+        )
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class AcceptedMembershipRisk:
     status: str
     phase: str
-    selected_owners: OwnerGroup
-    alternative_partition: OwnerPartition | None
-    equivalent_alternatives: tuple[OwnerPartition, ...]
+    selected_owners: RiskGroup
+    alternative_partition: RiskPartition | None
+    equivalent_alternatives: tuple[RiskPartition, ...]
     rt_basis: str
     risk_flags: tuple[str, ...]
     rt_estimate: RtEstimate | None = None

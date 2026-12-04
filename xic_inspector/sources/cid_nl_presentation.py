@@ -7,7 +7,7 @@ scientific evidence.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict
 from typing import TYPE_CHECKING, Any
 
@@ -35,12 +35,27 @@ def cell_risks(cell: dict[str, Any]) -> list[str]:
     return labels
 
 
-def competition_label(peers: list[list[Any]]) -> str:
+def competition_label(alternative: Mapping[str, Any]) -> str:
     """One line on what one recorded alternative would do with this cell's peak.
 
-    It counts the peaks the alternative groups with it and spans their native
-    apex RT; where they are is drawn on the RT trajectory, not listed here.
+    A known other peak of this sample reads as another viable peak, named by
+    native apex RT, or by m/z where its RT matches the chosen one, or, where
+    both match, by its peak range (signal start–end RT) at the fewest decimals
+    that differ from the chosen one's; the chosen peak's RT is already on the
+    same tooltip. Otherwise it counts the peaks the alternative groups with
+    this one and spans their native apex RT; where they are is drawn on the
+    RT trajectory, not listed here.
     """
+    if "other_choice" in alternative:
+        chosen, other = alternative["chosen"], alternative["other_choice"]
+        rt = f"{other[2]:.2f}"
+        if rt != f"{chosen[2]:.2f}":
+            return f"另一可行峰：RT {rt} min"
+        if "signal_rt_min" in alternative:
+            span = _peak_range(*alternative["signal_rt_min"])
+            return f"另一可行峰：峰範圍 {span} min"
+        return f"另一可行峰：m/z {other[1]:.4f}"
+    peers = alternative["peers"]
     if not peers:
         return "可能不併入本組"
     low, high = (
@@ -50,16 +65,32 @@ def competition_label(peers: list[list[Any]]) -> str:
     return f"可能改歸另一組：{len(peers)} 個峰，RT {span} min"
 
 
+def _peak_range(chosen: Sequence[float], other: Sequence[float]) -> str:
+    """The other peak's start–end RT, at the fewest decimals (2 to 4) that
+    tell it from the chosen one."""
+    for digits in (2, 3, 4):
+        text = f"{other[0]:.{digits}f}–{other[1]:.{digits}f}"
+        if text != f"{chosen[0]:.{digits}f}–{chosen[1]:.{digits}f}":
+            break
+    return text
+
+
 def competition_entry(
-    peers: list[list[Any]], sample_labels: Mapping[str, str]
+    alternative: Mapping[str, Any], sample_labels: Mapping[str, str]
 ) -> dict[str, Any]:
     """One recorded alternative: its label and the peaks it names, for plotting.
 
-    Each peer keeps its sample and native apex RT, the coordinates the RT
-    trajectory plots.
+    Each named peak (the other choice, or the peers it would be grouped with)
+    keeps its sample and native apex RT, the coordinates the RT trajectory
+    plots.
     """
+    peers = (
+        [alternative["other_choice"]]
+        if "other_choice" in alternative
+        else alternative["peers"]
+    )
     return {
-        "label": competition_label(peers),
+        "label": competition_label(alternative),
         "peers": [
             {
                 "sample_id": owner[0],
@@ -95,11 +126,7 @@ def _item_labels(view: ItemEvidence, samples):
         labels["group_counts"] = {
             **_group_counts(samples),
             "unresolved": len(
-                {
-                    c["sample_key"]
-                    for c in view.cells
-                    if c.get("variant") == "unresolved"
-                }
+                {c["sample_key"] for c in view.cells if c.get("state") == "unresolved"}
             ),
         }
     return labels
@@ -107,7 +134,7 @@ def _item_labels(view: ItemEvidence, samples):
 
 def _group_counts(samples: list[dict[str, Any]]) -> dict[str, int]:
     """Count samples by the extraction stage of their value, or why there is none."""
-    counts = dict.fromkeys(("detect", "backfill", "unrecorded", "empty", "missing"), 0)
+    counts = dict.fromkeys(("detect", "backfill", "empty", "missing"), 0)
     stage = {"detected": "detect", "backfilled": "backfill"}
     for sample in samples:
         if "quantitative_value" not in sample:
@@ -115,7 +142,7 @@ def _group_counts(samples: list[dict[str, Any]]) -> dict[str, int]:
         elif sample["quantitative_value"] is None:
             counts["empty"] += 1
         else:
-            counts[stage.get(sample["support_origin"]["kind"], "unrecorded")] += 1
+            counts[stage[sample["support_origin"]["kind"]]] += 1
     return counts
 
 
@@ -129,12 +156,12 @@ def build_sample(
     cells = [c for c in view.cells if c["sample_key"] == sid]
     values = [c["quantitative_value"] for c in cells]
     competition = [
-        competition_entry(peers, sample_labels)
+        competition_entry(alternative, sample_labels)
         for cell in cells
-        for peers in cell.get("competition", ())
+        for alternative in cell.get("competition", ())
     ]
     blank_reason = (
-        cells[0]["variant"]
+        cells[0]["state"]
         if view.item.kind == "row" and len(values) == 1 and values[0] is None
         else None
     )

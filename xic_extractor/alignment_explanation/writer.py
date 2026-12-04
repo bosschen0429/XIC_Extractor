@@ -4,6 +4,12 @@ The producer names samples, peaks, candidates and groups by their domain keys;
 the writer inserts each fact as it arrives and keeps only the key-to-row-id
 maps. Facts needed only to relate candidates to groups live in TEMP tables of
 the write connection and are gone once the relation is materialized.
+
+A candidate explains a group when one of its peaks is a member's peak. A
+member's hypothesis key is its peak's measured coordinates plus the method
+(``measured_hypothesis_key``), so a candidate whose terminal hypothesis is a
+member has that member's peak as its terminal peak: the peak relation alone
+relates every candidate to the groups it explains.
 """
 
 from __future__ import annotations
@@ -16,20 +22,20 @@ from typing import Any
 
 from xic_extractor.alignment_explanation.errors import ExplanationError
 
-from .review import competition_peers
+from .review import competition_alternatives
 from .storage import create_schema, encode_json
 
 PeakCoordinates = tuple[float | None, float | None, float | None]
+_NO_COORDINATES: PeakCoordinates = (None, None, None)
 
 _CELL_FIELDS = frozenset(
     {
         "feature_id",
         "sample_key",
-        "variant",
+        "state",
         "value",
         "apex_rt_min",
         "source",
-        "support_origin",
         "observation_ids",
         "signal_quality",
         "membership_risks",
@@ -39,11 +45,6 @@ _CELL_FIELDS = frozenset(
 _WRITE_ONLY = """
 CREATE TEMP TABLE candidate_subjects (
     candidate INTEGER PRIMARY KEY, method_subject_id TEXT NOT NULL);
-CREATE TEMP TABLE hypotheses (
-    candidate INTEGER PRIMARY KEY, sample INTEGER NOT NULL,
-    hypothesis_id TEXT NOT NULL);
-CREATE INDEX temp.hypotheses_subject ON hypotheses (sample, hypothesis_id);
-CREATE TEMP TABLE member_kinds (member INTEGER PRIMARY KEY, subject_kind TEXT);
 CREATE TEMP TABLE backfill_support (
     sample INTEGER NOT NULL, method_subject_id TEXT NOT NULL,
     peak INTEGER NOT NULL);
@@ -59,31 +60,10 @@ CREATE TEMP TABLE peak_candidates AS
     JOIN main.candidates c ON c.id = s.candidate AND c.sample = b.sample;
 CREATE INDEX temp.peak_candidates_peak ON peak_candidates (peak);
 INSERT INTO main.group_candidates
-    SELECT DISTINCT m.group_id, candidate FROM (
-        SELECT m.id AS member, h.candidate FROM main.members m
-        JOIN temp.member_kinds k ON k.member = m.id
-        JOIN temp.hypotheses h
-          ON h.sample = m.sample AND h.hypothesis_id = m.subject_id
-        WHERE k.subject_kind = 'peak_hypothesis'
-        UNION
-        SELECT m.id, pc.candidate FROM main.members m
-        LEFT JOIN temp.member_kinds k ON k.member = m.id
-        JOIN main.peaks p
-          ON p.sample = m.sample AND p.physical_peak_key = m.subject_id
-        JOIN temp.peak_candidates pc ON pc.peak = p.id
-        WHERE k.subject_kind IS NOT 'peak_hypothesis'
-        UNION
-        SELECT mp.member, pc.candidate FROM main.member_peaks mp
-        JOIN temp.peak_candidates pc ON pc.peak = mp.peak
-    ) related JOIN main.members m ON m.id = related.member;
+    SELECT DISTINCT m.group_id, pc.candidate FROM main.member_peaks mp
+    JOIN temp.peak_candidates pc ON pc.peak = mp.peak
+    JOIN main.members m ON m.id = mp.member;
 """
-
-_CELL = "VALUES (:group,:sample,{})"
-_MEMBER_CELL = (
-    "SELECT c.group_id,c.sample,{} FROM members m "
-    "JOIN cells c ON c.group_id=m.group_id AND c.sample=m.sample "
-    "WHERE m.sample=:sample AND m.subject_id=:subject"
-)
 
 
 def _low_signal_to_noise(quality: Mapping[str, Any]) -> int | None:
@@ -100,9 +80,11 @@ class ExplanationReportWriter:
         self.connection: sqlite3.Connection | None = None
         self._samples: dict[str, int] = {}
         self._peaks: dict[tuple[str, str], int] = {}
+        self._member_ids: dict[tuple[str, str], tuple[int, int]] = {}
         self._groups: dict[str, int] = {}
         self._candidates: dict[tuple[str, str], int] = {}
         self._risk_batch = 0
+        self._competition: dict[tuple[int, int], set[str]] = {}
         self.candidate_count = 0
         self.record_count = 0
 
@@ -159,23 +141,37 @@ class ExplanationReportWriter:
         self,
         sample_key: str,
         physical_peak_key: str,
-        coordinates: PeakCoordinates = (None, None, None),
+        coordinates: PeakCoordinates = _NO_COORDINATES,
+        *,
+        signal_rt_span: tuple[float, float] | None = None,
     ) -> int:
-        """Record one physical peak once; its coordinates are fixed by the peak."""
+        """Record one physical peak once and return its row id.
+
+        ``physical_peak_key`` names the peak only while writing; the file refers
+        to it by row id. Its coordinates and the first and last RT of its
+        selected signal are fixed by the peak.
+        """
         key = sample_key, physical_peak_key
+        values = (*coordinates, *(signal_rt_span or (None, None)))
         known = self._peaks.get(key)
-        if known is not None and coordinates == (None, None, None):
-            return known
-        (peak_id,) = self._db.execute(
-            "INSERT INTO peaks (sample,physical_peak_key,mz,rt_apex_min,ppm) "
-            "VALUES (?,?,?,?,?) ON CONFLICT (sample,physical_peak_key) DO UPDATE SET "
-            "mz=COALESCE(excluded.mz,mz),"
-            "rt_apex_min=COALESCE(excluded.rt_apex_min,rt_apex_min),"
-            "ppm=COALESCE(excluded.ppm,ppm) RETURNING id",
-            (self._sample(sample_key), physical_peak_key, *coordinates),
-        ).fetchone()
-        self._peaks[key] = peak_id
-        return peak_id
+        if known is None:
+            (peak_id,) = self._db.execute(
+                "INSERT INTO peaks (sample,mz,rt_apex_min,ppm,"
+                "signal_rt_start_min,signal_rt_end_min) "
+                "VALUES (?,?,?,?,?,?) RETURNING id",
+                (self._sample(sample_key), *values),
+            ).fetchone()
+            self._peaks[key] = peak_id
+            return peak_id
+        if any(value is not None for value in values):
+            self._db.execute(
+                "UPDATE peaks SET mz=COALESCE(?,mz),"
+                "rt_apex_min=COALESCE(?,rt_apex_min),ppm=COALESCE(?,ppm),"
+                "signal_rt_start_min=COALESCE(?,signal_rt_start_min),"
+                "signal_rt_end_min=COALESCE(?,signal_rt_end_min) WHERE id=?",
+                (*values, known),
+            )
+        return known
 
     def _peak_ids(self, sample_key: str, keys: Iterable[str]) -> list[int]:
         return [self.add_peak(sample_key, key) for key in keys]
@@ -224,16 +220,10 @@ class ExplanationReportWriter:
         candidate_id: str,
         sample_key: str,
         *,
-        hypothesis_id: str | None = None,
         physical_peak_key: str | None = None,
     ) -> None:
-        """A candidate's terminal hypothesis and the peak it observed."""
+        """The peak a candidate's terminal hypothesis observed."""
         candidate = self._candidate(candidate_id, sample_key)
-        if hypothesis_id is not None:
-            self._db.execute(
-                "INSERT INTO temp.hypotheses VALUES (?,?,?)",
-                (candidate, self._sample(sample_key), hypothesis_id),
-            )
         if physical_peak_key is not None:
             (peak,) = self._peak_ids(sample_key, (physical_peak_key,))
             self._db.execute(
@@ -272,18 +262,27 @@ class ExplanationReportWriter:
             )
 
     def _members(self, group: int, members: Sequence[Mapping[str, Any]]) -> None:
+        """Each member subject is one row of one group, at most one per sample.
+
+        The subject names the member only while writing; a subject repeated in
+        its own group is the same member, in another group it is an error.
+        """
         for member in members:
             sample_key = member["sample_key"]
-            (member_id,) = self._db.execute(
-                "INSERT INTO members (group_id,sample,subject_id) VALUES (?,?,?) "
-                "ON CONFLICT (sample,subject_id) "
-                "DO UPDATE SET group_id=excluded.group_id RETURNING id",
-                (group, self._sample(sample_key), member["subject_id"]),
-            ).fetchone()
-            self._db.execute(
-                "INSERT OR IGNORE INTO temp.member_kinds VALUES (?,?)",
-                (member_id, member.get("subject_kind")),
-            )
+            subject = sample_key, member["subject_id"]
+            known = self._member_ids.get(subject)
+            if known is None:
+                (member_id,) = self._db.execute(
+                    "INSERT INTO members (group_id,sample) VALUES (?,?) RETURNING id",
+                    (group, self._sample(sample_key)),
+                ).fetchone()
+                self._member_ids[subject] = member_id, group
+            elif known[1] != group:
+                raise ExplanationError(
+                    f"group member belongs to two groups: {subject[1]}"
+                )
+            else:
+                member_id = known[0]
             self._db.executemany(
                 "INSERT OR IGNORE INTO member_peaks VALUES (?,?)",
                 (
@@ -322,12 +321,6 @@ class ExplanationReportWriter:
         """Add members of another batch's established group to the Matrix row."""
         self._members(self._groups[group_id], members)
 
-    def set_row_destination(self, group_id: str, destination: str) -> None:
-        self._db.execute(
-            "UPDATE groups SET destination=? WHERE id=?",
-            (destination, self._groups[group_id]),
-        )
-
     def add_cells(self, group_id: str, cells: Sequence[Mapping[str, Any]]) -> None:
         """A result row's cells; one cell per sample, scalars as columns.
 
@@ -342,20 +335,18 @@ class ExplanationReportWriter:
             sample_key = cell["sample_key"]
             sample = self._sample(sample_key)
             self._db.execute(
-                "INSERT INTO cells VALUES (?,?,?,?,?,NULL,?,?)",
+                "INSERT INTO cells VALUES (?,?,?,?,?,NULL,?)",
                 (
                     group,
                     sample,
-                    cell["variant"],
+                    cell["state"],
                     cell.get("value"),
                     cell.get("apex_rt_min"),
                     cell.get("source"),
-                    cell.get("support_origin", "unavailable"),
                 ),
             )
             self._risks(
-                _CELL,
-                {"group": group, "sample": sample},
+                (group, sample),
                 cell.get("membership_risks", ()),
                 sample_key,
                 batch=0,
@@ -378,33 +369,35 @@ class ExplanationReportWriter:
 
     def _risks(
         self,
-        cell: str,
-        key: Mapping[str, Any],
+        cell: tuple[int, int],
         risks: Iterable[Mapping[str, Any]],
         sample_key: str,
         *,
         batch: int,
     ) -> None:
-        """Record risks on the cell ``cell`` selects with ``key``.
+        """Record risks on the (group, sample) cell ``cell``.
 
         A flag or a competing alternative the cell already has is kept once.
         """
         risks = tuple(risks)
         self._db.executemany(
-            "INSERT OR IGNORE INTO cell_risk_flags " + cell.format(":flag"),
-            ({**key, "flag": flag} for risk in risks for flag in risk["risk_flags"]),
+            "INSERT OR IGNORE INTO cell_risk_flags VALUES (?,?,?)",
+            ((*cell, flag) for risk in risks for flag in risk["risk_flags"]),
         )
+        alternatives = [
+            encode_json(alternative)
+            for alternative in competition_alternatives(risks, sample_key)
+        ]
+        if not alternatives:
+            return
+        seen = self._competition.setdefault(cell, set())
+        kept = [text for text in dict.fromkeys(alternatives) if text not in seen]
+        seen.update(kept)
         self._db.executemany(
-            "INSERT OR IGNORE INTO cell_competition "
-            + cell.format(":batch,:position,:peers"),
+            "INSERT INTO cell_competition VALUES (?,?,?,?,?)",
             (
-                {
-                    **key,
-                    "batch": batch,
-                    "position": position,
-                    "peers": encode_json(peers),
-                }
-                for position, peers in enumerate(competition_peers(risks, sample_key))
+                (*cell, batch, position, alternative)
+                for position, alternative in enumerate(kept)
             ),
         )
 
@@ -413,16 +406,21 @@ class ExplanationReportWriter:
     ) -> None:
         """Accepted membership risks by (sample, member subject); each is shown
         on its member's cell in the member's final group, ahead of the risks
-        recorded before it."""
+        recorded before it. A subject no final group kept has no cell."""
         for (sample_key, subject_id), risk in risks.items():
             self._risk_batch -= 1
-            self._risks(
-                _MEMBER_CELL,
-                {"sample": self._sample(sample_key), "subject": subject_id},
-                (risk,),
-                sample_key,
-                batch=self._risk_batch,
-            )
+            member = self._member_ids.get((sample_key, subject_id))
+            if member is None:
+                continue
+            cell = member[1], self._sample(sample_key)
+            if (
+                self._db.execute(
+                    "SELECT 1 FROM cells WHERE group_id=? AND sample=?", cell
+                ).fetchone()
+                is None
+            ):
+                continue
+            self._risks(cell, (risk,), sample_key, batch=self._risk_batch)
 
     def set_cell_position(self, group_id: str, sample_key: str, rt_min: float) -> None:
         """The recorded group position used to inspect an empty cell."""

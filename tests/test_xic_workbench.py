@@ -730,6 +730,19 @@ def test_http_open_explains_unreadable_report_in_plain_language(tmp_path):
     assert body["detail"]
 
 
+def test_http_open_asks_to_rerun_alignment_for_a_pre_1410_result(tmp_path):
+    from tests.alignment_explanation_fixtures import write_pre_1410_explanation
+
+    report = write_pre_1410_explanation(tmp_path / "alignment_explanation.sqlite")
+    with workbench_client(
+        review_workspace(), read_user_guide=read_user_guide
+    ) as request:
+        status, body, _ = request("/api/open", {"source": str(report)})
+    assert status == 400
+    assert body["error"] == "無法讀取這份結果（舊版本或已損壞）；請重新執行 Alignment。"
+    assert "不支援此解釋資料格式" in body["detail"]
+
+
 def test_interactive_views_keep_original_sample_snapshots(tmp_path, monkeypatch):
     report, _ = create_review_batch(tmp_path, keep_curves=True)
     with workbench_client(
@@ -1233,9 +1246,8 @@ def test_http_saved_curves_answer_in_the_same_request_without_raw(
         tmp_path,
         base_cell={"observation_ids": ["obs-01"], "apex_rt_min": 1.0},
         prepare=lambda writer: writer.add_peak("S1", "obs-01", (500.0, 1.0, 5.0)),
-        extend=lambda writer: (
-            writer.set_row_destination("G1", "matrix"),
-            writer.set_cell_curve("G1", "S1", encode_review_curve(rt, raw)),
+        extend=lambda writer: writer.set_cell_curve(
+            "G1", "S1", encode_review_curve(rt, raw)
         ),
     )
     workspace = review_workspace(config_dir=tmp_path / "config")

@@ -10,6 +10,7 @@ from tests.alignment_explanation_fixtures import (
     explanation_summary,
     run_alignment_fixture,
     write_alignment_explanation,
+    write_pre_1410_explanation,
 )
 from tests.explanation_review_fixtures import (
     _competition_review_report,
@@ -92,6 +93,18 @@ def test_explanation_from_an_older_alignment_is_rejected_on_open(
         read_review_evidence(source)
 
 
+def test_explanation_written_before_integer_peak_references_is_rejected(tmp_path):
+    """A file in the pre-#1410 format (string peak keys, variant + origin) is
+    not read or converted; its Alignment is rerun."""
+    source = write_pre_1410_explanation(tmp_path / "alignment_explanation.sqlite")
+    before = source.read_bytes()
+    with pytest.raises(ExplanationError, match="請重新執行 Alignment"):
+        read_alignment_explanation(source)
+    with pytest.raises(ExplanationError, match="請重新執行 Alignment"):
+        read_review_evidence(source)
+    assert source.read_bytes() == before
+
+
 @pytest.mark.parametrize(
     "criteria,counts,witnesses",
     [
@@ -134,7 +147,8 @@ def test_review_selection_keeps_witness_scope_and_counts(
             writer.add_candidate(cid, sid, precursor_mz=mz, **discovery(cid))
             peak, peak_rt = ("unrelated", 99) if cid == "C5" else (cid + "-obs", rt)
             writer.add_peak(sid, peak, (None, peak_rt, None))
-            writer.add_terminal(cid, sid, hypothesis_id=cid, physical_peak_key=peak)
+            writer.add_terminal(cid, sid, physical_peak_key=peak)
+        writer.add_backfill_support("S1", "subject-C5", ("C5-obs",))
         for gid, rid, keys in (
             ("G1", "row-α", [("C1", "S1"), ("C2", "S2")]),
             ("G2", None, [("C3", "S1")]),
@@ -144,7 +158,7 @@ def test_review_selection_keeps_witness_scope_and_counts(
             writer.add_final_group(
                 gid,
                 feature_id=rid,
-                disposition="completed",
+                disposition="established",
                 members=[
                     witness_member(sid, cid, "C5-obs" if cid == "C5" else cid + "-obs")
                     for cid, sid in keys
@@ -156,7 +170,7 @@ def test_review_selection_keeps_witness_scope_and_counts(
                     [
                         {
                             "sample_key": sid,
-                            "variant": "unresolved",
+                            "state": "unresolved",
                             "value": None,
                         }
                         for sid in sorted({s for _, s in keys} or {"S2"})
@@ -182,7 +196,7 @@ def test_review_selection_keeps_witness_scope_and_counts(
 
 
 @pytest.mark.parametrize("scenario", ("positive", "all_hold", "review_only"))
-@pytest.mark.parametrize("missing_cell_column", ("support_origin", "apex_rt_min"))
+@pytest.mark.parametrize("missing_cell_column", ("source", "apex_rt_min"))
 def test_default_review_keeps_values_and_query_without_curves(
     tmp_path, monkeypatch, scenario, missing_cell_column
 ):
@@ -200,15 +214,15 @@ def test_default_review_keeps_values_and_query_without_curves(
     expected = sorted(
         (
             decision.subject.canonical_sample.sample_name,
-            decision.variant,
-            getattr(decision, "value", None),
+            decision.origin if decision.value is not None else decision.variant,
+            decision.value,
         )
         for child in children_of(completed.application_result)
         for _group, cells in child.group_cells
         for decision in cells
     )
     actual = sorted(
-        (row["sample_key"], row["variant"], row["value"])
+        (row["sample_key"], row["state"], row["value"])
         for row in _cells(report).values()
     )
     assert actual == expected
@@ -260,7 +274,7 @@ def test_accepted_competition_roundtrip_keeps_sample_attribution_and_values(tmp_
     stored = _cells(report)
     assert stored["G1", "S1"]["competition"] == []
     assert stored["G1", "S2"]["risk_flags"] == ["accepted_competition"]
-    assert stored["G1", "S2"]["competition"] == [[["S3", 500.0, 1.2]]]
+    assert stored["G1", "S2"]["competition"] == [{"peers": [["S3", 500.0, 1.2]]}]
     assert rows["S1"]["risk_labels"] == []
     assert [entry["label"] for entry in rows["S2"]["competition"]] == [
         "可能改歸另一組：1 個峰，RT 1.2 min"
@@ -268,6 +282,60 @@ def test_accepted_competition_roundtrip_keeps_sample_attribution_and_values(tmp_
     assert rows["S1"]["quantitative_value"] == 1000.0
     assert rows["S2"]["quantitative_value"] == 2000.0
     assert matrix.read_bytes() == original
+
+
+def test_a_rival_sharing_mz_and_apex_reads_as_another_choice_by_peak_range(tmp_path):
+    """Two peaks of one sample at the same m/z and apex RT, apart only in their
+    selected signal: band linking keeps one and records the other as a
+    rival; the recorded alternative names it, not this group again."""
+    from dataclasses import asdict, replace
+
+    from tests.membership_fixtures import cid_nl_owner
+    from xic_extractor.alignment.band_grouping import group_peak_bands
+    from xic_extractor.alignment.config import AlignmentConfig
+    from xic_extractor.alignment.rt_frame import SampleRtFrame
+
+    order = {"S1": 1, "S2": 2, "S3": 3}
+    owners = [
+        cid_nl_owner(sid, "a", apex_rt=1.0 + 0.05 * index)
+        for index, sid in enumerate(order)
+    ]
+    chosen = owners[1]
+    longer = replace(chosen.peak, rt=(*chosen.peak.rt[:-1], chosen.peak.rt[-1] + 0.03))
+    twin = replace(
+        chosen, hypothesis=replace(chosen.hypothesis, hypothesis_id="twin", peak=longer)
+    )
+    assert (twin.peak.mz, twin.peak.rt_apex_min) == (
+        chosen.peak.mz,
+        chosen.peak.rt_apex_min,
+    )
+    groups = group_peak_bands(
+        (*owners, twin),
+        config=AlignmentConfig(),
+        rt_frame=SampleRtFrame(injections=InjectionSequence(order)),
+    )
+    (row,) = (group for group in groups if group.destination == "matrix")
+    assert row.owners == tuple(owners)
+    risk = dict(row.member_risks)[chosen.owner_id]
+    assert risk.risk_flags == ("accepted_competition",)
+
+    report, _ = _quality_review_report(
+        tmp_path, membership_risks={"S2": [asdict(risk)]}
+    )
+    assert _cells(report)["G1", "S2"]["competition"] == [
+        {
+            "chosen": ["S2", 500.0, 1.05],
+            "other_choice": ["S2", 500.0, 1.05],
+            "signal_rt_min": [[1.0, chosen.peak.rt[-1]], [1.0, longer.rt[-1]]],
+        }
+    ]
+    item = prepare_report(
+        report, SelectionRequest(strategy="query", group_ids=("G1",))
+    ).payload["items"][0]
+    (sample,) = (s for s in item["samples"] if s["sample_id"] == "S2")
+    assert [entry["label"] for entry in sample["competition"]] == [
+        "另一可行峰：峰範圍 1.00–1.13 min"
+    ]
 
 
 def test_production_publication_automatically_includes_recorded_risk(
@@ -352,13 +420,13 @@ def test_named_cells_preserve_values_and_details_across_input_order(tmp_path):
     cells = [
         {
             "sample_key": "S1",
-            "variant": "numeric",
+            "state": "detected",
             "value": 11.0,
             "source": "first",
         },
         {
             "sample_key": "S2",
-            "variant": "numeric",
+            "state": "backfilled",
             "value": 22.0,
             "source": "second",
         },
@@ -373,7 +441,7 @@ def test_named_cells_preserve_values_and_details_across_input_order(tmp_path):
             writer.add_final_group(
                 "F1",
                 feature_id="F1",
-                disposition="completed",
+                disposition="established",
                 members=(),
             )
             writer.add_cells("F1", ordered)
@@ -398,14 +466,14 @@ def test_named_cells_reject_duplicate_group_sample(tmp_path):
             writer.add_final_group(
                 "F1",
                 feature_id="F1",
-                disposition="completed",
+                disposition="established",
                 members=(),
             )
             writer.add_cells(
                 "F1",
                 [
-                    {"sample_key": "S1", "variant": "numeric", "value": 11.0},
-                    {"sample_key": "S1", "variant": "numeric", "value": 22.0},
+                    {"sample_key": "S1", "state": "detected", "value": 11.0},
+                    {"sample_key": "S1", "state": "detected", "value": 22.0},
                 ],
             )
     assert not path.exists()

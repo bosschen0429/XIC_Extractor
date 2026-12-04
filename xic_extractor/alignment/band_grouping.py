@@ -22,7 +22,9 @@ from xic_extractor.alignment.injection_order_trend import ROW_MIN_SAMPLES
 from xic_extractor.alignment.membership_risk import (
     AcceptedMembershipRisk,
     OwnerGroup,
+    RiskGroup,
     measured_members,
+    risk_members,
 )
 from xic_extractor.alignment.ownership_models import SampleLocalMS1Owner
 from xic_extractor.alignment.peak_band_linking import (
@@ -135,7 +137,7 @@ def group_peak_bands(
         else:
             groups.append(_group(LinkedPeakBand(tuple(members)), label=label))
 
-    competing_extensions: dict[str, tuple[float, OwnerGroup]] = {}
+    competing_extensions: dict[str, tuple[tuple[float, OwnerGroup], RiskGroup]] = {}
     established_bands = tuple(
         band
         for band in bands
@@ -179,8 +181,11 @@ def group_peak_bands(
             if distance is not None:
                 key = (distance, measured_members((*band.members, candidate)))
                 old = competing_extensions.get(candidate.owner_id)
-                if old is None or key < old:
-                    competing_extensions[candidate.owner_id] = key
+                if old is None or key < old[0]:
+                    competing_extensions[candidate.owner_id] = (
+                        key,
+                        risk_members((*band.members, candidate)),
+                    )
 
     for band in bands:
         risks: tuple[tuple[str, AcceptedMembershipRisk], ...] = ()
@@ -231,9 +236,9 @@ def _group(
 def _competition_risks(
     band: LinkedPeakBand,
     competitors: Sequence[tuple[SampleLocalMS1Owner, SampleLocalMS1Owner]],
-    extensions: Mapping[str, tuple[float, OwnerGroup]],
+    extensions: Mapping[str, tuple[tuple[float, OwnerGroup], RiskGroup]],
 ) -> tuple[tuple[str, AcceptedMembershipRisk], ...]:
-    selected = measured_members(band.members)
+    selected = risk_members(band.members)
     by_member: dict[str, list[SampleLocalMS1Owner]] = defaultdict(list)
     for member, rival in competitors:
         by_member[member.owner_id].append(rival)
@@ -243,7 +248,7 @@ def _competition_risks(
             alternative = (extension[1],)
         elif member.owner_id in by_member:
             peers = tuple(owner for owner in band.members if owner is not member)
-            alternative = (measured_members((*peers, by_member[member.owner_id][0])),)
+            alternative = (risk_members((*peers, by_member[member.owner_id][0])),)
         else:
             continue
         result.append(
