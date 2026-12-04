@@ -19,7 +19,7 @@ workflow owner rather than chaining similarly named commands.
 
 | Task | Entry and owner |
 | --- | --- |
-| Show that a change left product output unchanged | Run the same inputs at both revisions into two directories (`scripts.run_tissue_validation --dataset 8 --output-dir`, `tools.diagnostics.targeted_validation --suite tissue-fixture-cohort --output-root`), then `tools.diagnostics.compare_run_outputs LEFT RIGHT`; [details](compare_run_outputs.py) |
+| Compare published outputs before and after a change | `tools.diagnostics.compare_run_outputs LEFT RIGHT` on two matching publication directories (Targeted, tissue Discovery and Alignment, Delta Mass, DDA exclusion or Matrix Curation). Use `tools.diagnostics.compare_workbooks` for two standalone Targeted workbooks. Logs and replay subdirectories are not compared; [details](compare_run_outputs.py) |
 | Compare two saved `members.tsv` tables from the same observations | `tools.diagnostics.grouping_experiment compare` — no snapshot or regrouping; [details](grouping_experiment.py) |
 | Regenerate only the Matrix from completed Backfill and cross-batch pairing | `scripts.run_alignment matrix` from finalized cells and the saved batch join; [capture and replay](../../docs/agent/local-execution.md#alignment-and-handoff) |
 | Match finished batches without RAW, within-batch grouping or Backfill | `scripts.run_alignment pair-batches` from per-batch `--save-pairing-inputs` files; [capture and replay](../../docs/agent/local-execution.md#alignment-and-handoff) |
