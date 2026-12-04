@@ -26,7 +26,6 @@ from xic_inspector.api import (
     InspectorError,
     SelectionRequest,
     prepare_report,
-    resolve_source,
 )
 
 _EASY_IC_RESTORE = (
@@ -270,14 +269,6 @@ def test_review_queries_the_exact_discovery_center_not_the_partner_mass(
     assert partner.expected_mz == 103.0000001234
     assert partner.observed_mz == 103.008
     assert partner.query_mz == 103.008
-
-
-def test_discovery_directory_points_to_review_export_not_alignment(tmp_path):
-    write_discovery(tmp_path)
-    with pytest.raises(
-        FileNotFoundError, match="delta_mass_review.*不需執行 Alignment"
-    ):
-        resolve_source(tmp_path)
 
 
 def test_position_query_selects_the_whole_candidate_and_raw_only_curves(tmp_path):

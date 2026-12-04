@@ -36,7 +36,7 @@ def review_payload(source: Path, index: int = 0) -> dict:
     File order selects the fixture's items; API tests own query/sampling policy.
     Browser assertions protect the resulting DOM and SVG, not source dispatch.
     """
-    adapter = DeltaMassReviewSource(
+    adapter = DeltaMassReviewSource.from_json(
         source, (json.loads(source.read_text(encoding="utf-8")), "browser-fixture")
     )
     samples = adapter.summary["samples"]

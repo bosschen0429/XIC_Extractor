@@ -161,7 +161,9 @@ ISTD 清單直接用 Targeted 的[目標清單](targeted.md#目標清單)檔案�
 
 ### Delta Mass 方法
 
-結果只列成立的候選，沒有矩陣：
+結果只列成立的候選，沒有矩陣。按 **檢閱候選** 查看保存的 m/z、RT 與位置證據；也可以從 **開啟既有結果** 重開結果資料夾，兩者都不需要 RAW。
+
+要看曲線時，在該筆候選按 **讀取 XIC**。Workbench 只讀取該樣本的 RAW，顯示新的診斷曲線，不更改候選判定。
 
 | 檔案 | 內容 |
 | --- | --- |
@@ -183,5 +185,5 @@ Pt pattern ＋ CID-NL dR 另有 `cid_nl_dR/discovery.sqlite`，是同一批樣�
 | Workbench 顯示 `discovery_gui.json` 無法讀取 | 按訊息中的路徑修正檔案，或改名保留原檔後重開 Workbench。改名會將該檔的流程設定重設為預設值；共用 RAW、DLL 設定和既有結果不變。 |
 | 按 **開始 Untargeted 分析** 後跳到某個欄位 | 那一欄還沒完成，見 **執行前確認** 列出的原因 |
 | ISTD 清單顯示 0 個適用 | 檢查 `role` 是否為 `istd`，以及中性丟失是否和方法相同 |
-| 選了 Delta Mass 方法，沒有矩陣 | Delta Mass 方法只產生候選表，按 **下載 Delta Mass 候選表** |
+| 選了 Delta Mass 方法，沒有矩陣 | Delta Mass 方法只發布候選、不產生矩陣；按 **檢閱候選** 或 **下載 Delta Mass 候選表** |
 | RAW 讀取環境未備妥 | 依畫面提示安裝 .NET 或 RawFileReader，見[開始使用](README.md#第一次使用準備-rawfilereader) |

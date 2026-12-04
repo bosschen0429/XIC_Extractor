@@ -1037,6 +1037,9 @@
     const item=items.find(i=>i.id===state.id);if(!item){setHTML($('workspace-content'),'<p class="empty-state">沒有可檢閱的項目。</p>');return;}if(item.transition_review?.review_kind==='cid_nl_differential'){differentialDetail(item);return;}
     if(item.delta_mass){
       deltaView=window.XicInspectorDeltaMass.mount($('workspace-content'),item,{
+        onRequestXic:item.delta_mass.can_read_xic && requestableSamples.has(item.title)
+          ? () => onRequestCurves({item_id:item.id, sample_ids:[item.title]})
+          : null,
         renderXic(target,window,width,presentation){
           state.plotWindow=window;
           setHTML(target,plot(item,'raw',true,width,'raw',presentation));
@@ -1108,7 +1111,7 @@
     root.querySelectorAll('[data-signal]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.signal===display.signal)));
   }
   function refreshViews(){displayViews.forEach(view=>view());}
-  const showDisplay=()=>{syncSignalSwitch();if(data.summary?.source_kind!=='delta_mass_review')detail();};
+  const showDisplay=()=>{syncSignalSwitch();if(!items.some(item=>item.delta_mass))detail();};
   displayViews.add(showDisplay);cleanups.push(()=>displayViews.delete(showDisplay));
   root.addEventListener('click',event=>{
     const button=event.target.closest('[data-signal]');

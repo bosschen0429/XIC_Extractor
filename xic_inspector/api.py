@@ -13,6 +13,7 @@ from xic_extractor.alignment_explanation.storage import (
     EXPLANATION_ARTIFACT_NAME,
     require_matrix_binding,
 )
+from xic_extractor.discovery.store import DELTA_MASS_TABLE_NAME, DISCOVERY_ARTIFACT_NAME
 from xic_inspector.errors import InspectorCancelled as InspectorCancelled
 from xic_inspector.errors import InspectorError as InspectorError
 from xic_inspector.rendering.group_colors import group_colors
@@ -44,8 +45,12 @@ def read_evidence_summary(path):
     """Read metadata from a supported saved-result source."""
     from xic_inspector.sources.cid_nl import read_summary
 
-    if Path(path).suffix.lower() in {".xlsx", ".json"}:
-        return open_source(Path(path)).summary
+    source = Path(path)
+    if (
+        source.suffix.lower() in {".xlsx", ".json"}
+        or source.name == DISCOVERY_ARTIFACT_NAME
+    ):
+        return open_source(source).summary
     return read_summary(path)
 
 
@@ -59,17 +64,13 @@ def resolve_source(path: Path) -> Path:
     ):
         if candidate.is_file():
             return candidate
+    if (path / DELTA_MASS_TABLE_NAME).is_file():
+        return path / DISCOVERY_ARTIFACT_NAME
     workbooks = sorted(p for p in path.glob("*.xlsx") if not p.name.startswith("~$"))
     if len(workbooks) == 1:
         return workbooks[0]
     if len(workbooks) > 1:
         raise ValueError("資料夾有多份 XLSX；請明確選擇 Targeted XLSX 檔案。")
-    if (path / "delta_mass_candidates.csv").is_file():
-        raise FileNotFoundError(
-            "Delta Mass Discovery 沒有檢閱曲線；請以 "
-            "tools.diagnostics.delta_mass_review 建立 review JSON，"
-            "再用 Inspector 開啟；不需執行 Alignment。"
-        )
     raise FileNotFoundError(
         f"No Targeted XLSX or {EXPLANATION_ARTIFACT_NAME} in {path}; "
         "rerun Alignment（請重新執行 Alignment 產生新輸出）。"
@@ -474,7 +475,11 @@ def _prepare_selection(
             all_items = source.load_items(normalized_set)
         except ExplanationError as exc:
             raise InspectorError(str(exc), cause=exc) from exc
-        run_total = len(all_items)
+        run_total = (
+            len(source.review.candidates)
+            if isinstance(source, DeltaMassReviewSource)
+            else len(all_items)
+        )
 
         if not normalized_set:
             eligible_items = []

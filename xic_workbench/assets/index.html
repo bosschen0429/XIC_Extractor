@@ -336,16 +336,16 @@
         <aside class="list-panel">
           <form id="query-form">
             <div id="targeted-filters" hidden>
-              <label class="field"><span class="sr-only">類別</span>
+              <label class="field" data-targeted-only><span class="sr-only">類別</span>
                 <select id="target-role" data-idle>
                   <option value="">全部類別</option>
                   <option value="Analyte">Analyte（分析物）</option>
                   <option value="ISTD">ISTD（內標）</option>
                 </select>
               </label>
-              <label class="field"><span class="sr-only">目標</span><select id="target-id" data-idle></select></label>
+              <label class="field" data-targeted-only><span class="sr-only">目標</span><select id="target-id" data-idle></select></label>
               <label class="field"><span class="sr-only">樣本</span><select id="target-sample" data-idle></select></label>
-              <label class="check-line"><input id="target-attention" type="checkbox" data-idle />只列需先看的目標</label>
+              <label class="check-line" data-targeted-only><input id="target-attention" type="checkbox" data-idle />只列需先看的目標</label>
             </div>
             <div id="untargeted-search" hidden>
               <select id="untargeted-search-mode" aria-label="搜尋方式" data-idle>

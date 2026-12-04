@@ -28,6 +28,7 @@ from xic_extractor.alignment_explanation.reader import (
     ReviewCurves,
     read_review_curves,
 )
+from xic_extractor.discovery.store import DISCOVERY_ARTIFACT_NAME
 from xic_extractor.evidence_artifacts import EvidenceLocator
 from xic_extractor.matrix_curation.published import (
     DECISIONS_NAME,
@@ -51,6 +52,11 @@ from xic_inspector.api import (
     resolve_source,
 )
 from xic_inspector.rendering.group_colors import group_colors
+from xic_inspector.sources.delta_mass import (
+    DELTA_MASS_DISCOVERY,
+    DeltaMassReviewLocator,
+    render_candidate,
+)
 from xic_inspector.sources.targeted_workbook import (
     TargetedWorkbookLocator,
 )
@@ -286,7 +292,11 @@ class ReviewWorkspace:
                 raise ValueError(f"找不到這次整理的原始結果：{curation.source_dir}")
             given = curation.source_dir
         path = resolve_source(given).resolve()
-        if curation is None and path.suffix.lower() == ".sqlite":
+        if (
+            curation is None
+            and path.suffix.lower() == ".sqlite"
+            and path.name != DISCOVERY_ARTIFACT_NAME
+        ):
             folder = latest_curation(path.parent)
             curation = read_published_curation(folder) if folder else None
         with self._lock:
@@ -297,29 +307,41 @@ class ReviewWorkspace:
                 sample_ids = tuple(
                     sample["sample_key"] for sample in summary["samples"]
                 )
-                if not sample_ids:
+                delta_mass = summary.get("source_kind") == DELTA_MASS_DISCOVERY
+                if not sample_ids and not delta_mass:
                     raise ValueError("這份結果沒有可檢閱的樣本。")
                 return SelectionRequest(
                     strategy="query",
                     sample_ids=sample_ids,
                     limit=25,
-                    review_scope="matrix"
-                    if path.suffix.lower() == ".sqlite"
-                    else "all",
+                    review_scope=(
+                        "candidates"
+                        if delta_mass
+                        else "matrix"
+                        if path.suffix.lower() == ".sqlite"
+                        else "all"
+                    ),
                     curation_removed_ids=tuple(sorted(removed)),
                 )
 
             try:
                 page = prepare_report(path, first_page)
                 recorded_raw, recorded_groups = self._recorded_sample_context(page)
-                self._supplement_sample_groups(page, recorded_raw, recorded_groups)
+                if page.payload["summary"].get("source_kind") != DELTA_MASS_DISCOVERY:
+                    self._supplement_sample_groups(page, recorded_raw, recorded_groups)
             except InspectorError as exc:
                 cause = exc.__cause__
                 if not isinstance(cause, ExplanationError):
                     raise
                 if isinstance(cause, ExplanationUnavailableError):
                     raise cause from None
-                rerun = "Alignment" if path.suffix.lower() == ".sqlite" else "分析"
+                rerun = (
+                    "Discovery"
+                    if path.name == DISCOVERY_ARTIFACT_NAME
+                    else "Alignment"
+                    if path.suffix.lower() == ".sqlite"
+                    else "分析"
+                )
                 raise ValueError(
                     f"無法讀取這份結果（舊版本或已損壞）；請重新執行 {rerun}。"
                 ) from cause
@@ -651,6 +673,8 @@ class ReviewWorkspace:
             "numeric_sample_ids": numeric_samples,
             "unresolved_count": item.get("group_counts", {}).get("unresolved", 0),
         }
+        if item.get("delta_mass"):
+            summary["candidate_id"] = item["delta_mass"]["candidate_id"]
         if "mz_distance" in item:
             summary["mz_distance"] = item["mz_distance"]
         if group_id in removed:
@@ -739,6 +763,13 @@ class ReviewWorkspace:
                     self.view_payload(view_id),
                     self._detail_curves(result, reply["item"]),
                 )
+
+            source = result.first.source
+            if isinstance(source, DeltaMassReviewLocator) and (
+                not source.is_discovery
+                or list(samples) != reply["item"]["curve_sample_ids"]
+            ):
+                raise ValueError("只可讀取此候選的 RAW。")
             self._warm_raw_files(result, detail, values)
             raw_needed = detail.curves is None or detail.curves.needs_raw(samples)
             raw_dir = dll_dir = None
@@ -902,6 +933,32 @@ class ReviewWorkspace:
                     bundle,
                     samples,
                     is_cancelled=cancel.is_set,
+                )
+            elif isinstance(result.first.source, DeltaMassReviewLocator):
+                from xic_extractor.diagnostics.delta_mass_review_acquisition import (
+                    acquire_delta_mass_review,
+                )
+
+                assert raw_dir is not None and dll_dir is not None
+                if cancel.is_set():
+                    raise ReviewAcquisitionCancelled()
+                result.first.source.require_unchanged()
+                review = acquire_delta_mass_review(
+                    result.path.parent,
+                    candidate_ids=(description["candidate_id"],),
+                    raw_directory=raw_dir,
+                    dll_directory=dll_dir,
+                )
+                (candidate,) = review.candidates
+                item = render_candidate(
+                    detail.payload["items"][0], candidate, review.discovery_directory
+                )
+                if not any(p.raw_rt for p in candidate.positions):
+                    unusable = [candidate.sample_stem]
+                prepared = replace(
+                    result.first,
+                    payload=dict(detail.payload, items=[item]),
+                    selected_count=1,
                 )
             else:
                 from xic_workbench.review_curves import (

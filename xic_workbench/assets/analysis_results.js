@@ -187,7 +187,10 @@ export function renderResults() {
       );
     const actions = el("div", undefined, "button-row");
     const evidence = result.evidence?.path || result.evidence?.report_path;
-    if (evidence) {
+    if (result.delta_mass) {
+      actions.append(button("檢閱候選",
+        () => openReview(result.output_dir, result.review_paths), "primary", "review"));
+    } else if (evidence) {
       actions.append(
         button(
           result.overview_warning ? "重試檢閱" : "檢閱結果",

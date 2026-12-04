@@ -53,7 +53,7 @@
     while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (values[mid] < target) lo = mid; else hi = mid; }
     return Math.abs(values[lo] - target) <= Math.abs(values[hi] - target) ? lo : hi;
   }
-  function mount(container, item, {renderXic}) {
+  function mount(container, item, {renderXic, onRequestXic}) {
     const saved = item.delta_mass, root = node('section', undefined, 'dm-review');
     const labelFor = label => positionName(saved, label);
     const nlResults = saved.neutral_losses || [];
@@ -122,6 +122,17 @@
     );
     positions.setAttribute('aria-label', '保存的 Delta Mass 位置證據');
     advanced.append(node('h3', 'Delta Mass 位置證據'), positions);
+    if (saved.can_read_xic) {
+      if (onRequestXic) {
+        const read = node('button', '讀取 XIC', 'primary');
+        read.type = 'button';
+        read.dataset.idle = '';
+        read.addEventListener('click', onRequestXic);
+        root.append(read);
+      }
+      root.append(advanced);
+      return {destroy() { root.remove(); }};
+    }
     const legend = node('div', undefined, 'dm-legend');
     saved.positions.forEach((p, index) => {
       const entry = node('span'), key = mark('svg', {viewBox:'0 0 30 12', width:30, height:12, 'aria-hidden':true});
@@ -129,6 +140,7 @@
       const label = item.curves[index]?.raw_rts.length ? labelFor(p.label) : `${labelFor(p.label)}（無曲線）`;
       entry.append(key, document.createTextNode(label)); legend.append(entry);
     });
+    if (saved.raw_file) root.append(node('p', 'RAW 診斷曲線 · 不改候選判定', 'dm-note'));
     root.append(legend);
     const chart = node('div', undefined, 'svg-container dm-xic');
     const readout = node('output', '', 'dm-readout');
