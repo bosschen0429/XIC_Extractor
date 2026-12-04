@@ -106,9 +106,9 @@ CREATE TABLE cell_competition (
     sample INTEGER NOT NULL,
     batch INTEGER NOT NULL,
     position INTEGER NOT NULL,
-    peers TEXT NOT NULL CHECK (json_type(peers) = 'array'),
+    alternative TEXT NOT NULL CHECK (json_type(alternative) = 'object'),
     PRIMARY KEY (group_id, sample, batch, position),
-    UNIQUE (group_id, sample, peers),
+    UNIQUE (group_id, sample, alternative),
     FOREIGN KEY (group_id, sample) REFERENCES cells
 ) STRICT, WITHOUT ROWID;
 CREATE TABLE cell_peaks (

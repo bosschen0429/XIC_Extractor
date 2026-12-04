@@ -234,7 +234,7 @@ class _Report:
         competition: dict[tuple[int, int], list[Any]] = defaultdict(list)
         for chunk in _chunks(sorted({row[1] for row in rows})):
             for group, sample, alternative in self.db.execute(
-                "SELECT group_id,sample,peers FROM cell_competition "
+                "SELECT group_id,sample,alternative FROM cell_competition "
                 f"WHERE {_in('group_id', chunk)} "
                 "ORDER BY group_id,sample,batch,position",
                 chunk,

@@ -36,17 +36,23 @@ def cell_state(variant: Any, value: Any, origin: Any) -> str:
     return cast(str, variant)
 
 
-def competition_peers(
+def competition_alternatives(
     risks: Iterable[Mapping[str, Any]], sample_key: str
-) -> list[list[list[Any]]]:
-    """The peers each recorded alternative would give one cell's peak.
+) -> list[dict[str, list[Any]]]:
+    """What each recorded alternative does with one cell's peak.
 
-    The peak is its full owner key (sample, measured m/z, native apex RT), so
-    another peak of the same sample is not mistaken for it. An empty entry
-    means the alternative leaves the peak out of this group. Alternatives are
-    compared configurations, not published features.
+    A peak is its full owner key (sample, measured m/z, native apex RT), so
+    another peak of the same sample is not mistaken for it. Where the
+    alternative keeps this group's other members but takes exactly one other
+    peak of this sample in place of this one, the entry is
+    ``{"chosen": peak, "other_choice": that peak}``: another viable choice,
+    not a verdict. Otherwise it is ``{"peers": [...]}``, the peaks the
+    alternative groups this sample's signal with (a same-sample peak placed in
+    an unrelated group stands for this one); empty when only "this peak may
+    not join this group" is known. Alternatives are compared configurations,
+    not published features.
     """
-    groups: list[list[list[Any]]] = []
+    entries: list[dict[str, list[Any]]] = []
     for risk in risks:
         if not {"accepted_competition", "backfill_competition"}.intersection(
             risk["risk_flags"]
@@ -62,14 +68,30 @@ def competition_peers(
             *([alternative] if alternative is not None else []),
             *risk.get("equivalent_alternatives", []),
         ]:
-            members = [[list(owner) for owner in group] for group in partition]
-            group = next((group for group in members if peak in group), [peak])
-            if sorted(group) == sorted(selected):
-                continue
-            peers = [owner for owner in group if owner != peak]
-            if peers not in groups:
-                groups.append(peers)
-    return groups
+            entry = _alternative_for(
+                peak, selected, [[list(owner) for owner in g] for g in partition]
+            )
+            if entry is not None and entry not in entries:
+                entries.append(entry)
+    return entries
+
+
+def _alternative_for(
+    peak: list[Any], selected: list[list[Any]], partition: list[list[list[Any]]]
+) -> dict[str, list[Any]] | None:
+    group = next((group for group in partition if peak in group), None)
+    if group is None:
+        group = [peak]
+        others = [(owner, g) for g in partition for owner in g if owner[0] == peak[0]]
+        if len(others) == 1:
+            other, other_group = others[0]
+            rest = [owner for owner in other_group if owner != other]
+            if any(owner in selected for owner in rest):
+                return {"chosen": peak, "other_choice": other}
+            group = [peak, *rest]
+    if sorted(group) == sorted(selected):
+        return None
+    return {"peers": [owner for owner in group if owner != peak]}
 
 
 def group_attention(disposition: Any) -> bool:

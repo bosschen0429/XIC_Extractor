@@ -4,7 +4,10 @@ import pytest
 
 from tests.inspector_fixtures import create_inspector_report
 from xic_inspector.api import SelectionRequest, prepare_report
-from xic_inspector.sources.cid_nl_presentation import competition_label
+from xic_inspector.sources.cid_nl_presentation import (
+    competition_entry,
+    competition_label,
+)
 
 
 def test_every_blank_cell_state_reaches_review_as_its_own_reason(tmp_path):
@@ -111,7 +114,34 @@ def test_three_cell_questions_keep_origins_values_and_real_risks(tmp_path):
     ],
 )
 def test_competition_label_is_one_line_without_sample_names(peers, label):
-    assert competition_label(peers) == label
+    assert competition_label({"peers": peers}) == label
+
+
+@pytest.mark.parametrize(
+    "chosen,other,label",
+    [
+        (
+            ["S2", 500.0, 8.0012],
+            ["S2", 500.0011, 8.1398],
+            "選了 RT 8.00 min 的峰；另一個可行選擇是 RT 8.14 min 的峰",
+        ),
+        (
+            ["S2", 500.0, 8.001],
+            ["S2", 500.0031, 8.004],
+            "選了 m/z 500.0000、RT 8.00 min 的峰；"
+            "另一個可行選擇是 m/z 500.0031、RT 8.00 min 的峰",
+        ),
+    ],
+)
+def test_known_alternative_reads_as_another_choice_not_a_verdict(chosen, other, label):
+    entry = {"chosen": chosen, "other_choice": other}
+    assert competition_label(entry) == label
+    assert competition_entry(entry, {"S2": "Display S2"}) == {
+        "label": label,
+        "peers": [
+            {"sample_id": "S2", "sample_label": "Display S2", "rt_min": other[2]}
+        ],
+    }
 
 
 def test_competition_names_the_other_group_by_sample_and_measured_rt(tmp_path):
@@ -153,23 +183,56 @@ S1, S2, S2_OTHER, S3 = (
 )
 
 
+S2_THIRD = ["S2", 500.0, 5.0]
+
+
 @pytest.mark.parametrize(
     ("risks", "expected"),
     [
-        ([_competition([S1, S2], [[S1], [S2, S3]])], [[S3]]),
-        ([_competition([S1, S2], [[S1], [S2]])], [[]]),
-        ([_competition([S1, S2], [[S1], [S2], [S2_OTHER, S3]])], [[]]),
+        ([_competition([S1, S2], [[S1], [S2, S3]])], [{"peers": [S3]}]),
+        ([_competition([S1, S2], [[S1], [S2]])], [{"peers": []}]),
+        (
+            [_competition([S1, S2], [[S1], [S2], [S2_OTHER, S3]])],
+            [{"peers": []}],
+        ),
         (
             [
                 _competition([S1, S2], [[S1], [S2, S3]]),
                 _competition([S1, S2], [[S1], [S2]]),
             ],
-            [[S3], []],
+            [{"peers": [S3]}, {"peers": []}],
         ),
+        pytest.param(
+            [_competition([S1, S2], [[S1, S2_OTHER]])],
+            [{"chosen": S2, "other_choice": S2_OTHER}],
+            id="another-peak-of-this-sample-takes-its-place",
+        ),
+        pytest.param(
+            [
+                _competition([S1, S2], [[S1, S2_OTHER]]),
+                _competition([S1, S2], [[S1, S2_THIRD]]),
+            ],
+            [
+                {"chosen": S2, "other_choice": S2_OTHER},
+                {"chosen": S2, "other_choice": S2_THIRD},
+            ],
+            id="each-other-choice-is-kept",
+        ),
+        pytest.param(
+            [_competition([S1, S2], [[S2_OTHER, S3]])],
+            [{"peers": [S3]}],
+            id="this-sample-signal-regrouped-elsewhere",
+        ),
+        pytest.param(
+            [_competition([S1, S2], [[S1, S2_OTHER, S2_THIRD]])],
+            [{"peers": []}],
+            id="two-peaks-in-its-place-are-not-one-choice",
+        ),
+        ([_competition([S1, S2], [[S1], [S3]])], [{"peers": []}]),
         ([_competition([S1, S2], None)], []),
     ],
 )
 def test_competition_names_what_the_alternative_does_with_this_peak(risks, expected):
-    from xic_extractor.alignment_explanation.review import competition_peers
+    from xic_extractor.alignment_explanation.review import competition_alternatives
 
-    assert competition_peers(risks, "S2") == expected
+    assert competition_alternatives(risks, "S2") == expected
