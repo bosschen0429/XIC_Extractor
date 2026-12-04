@@ -1136,10 +1136,6 @@ main.analysis-page .run-card > button:not(.primary) {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
-.timeline-table tr.flagged td.attention {
-  color: var(--warn);
-  font-weight: 600;
-}
 .timeline-table td.unusual {
   background: var(--warn-soft);
   color: var(--warn);

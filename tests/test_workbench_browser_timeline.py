@@ -62,8 +62,10 @@ def test_instrument_status_flags_a_short_run_before_a_long_one(
     flagged = result.locator("tr.flagged")
     expect(flagged).to_have_count(1)
     expect(flagged).to_contain_text("sample")
-    expect(flagged).to_contain_text("blank（15.0）")
-    expect(flagged).to_contain_text("短方法後緊接長方法")
+    expect(flagged.locator("td.unusual")).to_have_attribute(
+        "title", "短方法後緊接長方法"
+    )
+    expect(flagged.locator("td.unusual")).to_have_text("60.0")
     expect(result.get_by_role("columnheader", name="CC_Temp °C")).to_be_visible()
 
     (folder,) = (tmp_path / "out").iterdir()

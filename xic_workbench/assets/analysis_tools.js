@@ -97,12 +97,10 @@ export function renderTimeline(result, downloads) {
   for (const [text, title] of [
     ["#", "上機順序"],
     ["RAW", ""],
-    ["提醒", "和全批相比明顯偏離的通道，或短方法後緊接長方法；是提示，不是判定"],
     ["開始", "採集開始時間"],
-    ["長度 min", "這一針的採集長度"],
-    ["前一針", "時間上緊鄰的前一針與其長度（min）"],
+    ["長度 min", "這一針的採集長度；標色：短方法後緊接長方法"],
     ["間隔 min", "前一針結束到這一針開始"],
-    ...labels.map((label) => [label, "起點與前後同方法針的差距"]),
+    ...labels.map((label) => [label, "起點與前後同方法針的差距；標色：明顯偏離"]),
   ]) {
     const cell = el("th", text);
     if (title) cell.title = title;
@@ -112,20 +110,19 @@ export function renderTimeline(result, downloads) {
   for (const row of result.rows || []) {
     const line = el("tr");
     if (row.attention) line.className = "flagged";
-    const previous = row.previous_raw_stem
-      ? `${row.previous_raw_stem}（${minutes(row.previous_run_length_min)}）`
-      : "—";
     const reasons = row.attention ? row.attention.split("；") : [];
-    for (const [value, cls] of [
-      [row.injection_order, "num"],
-      [row.raw_stem, "mono"],
-      [row.attention, "attention"],
-      [clock(row.acquisition_start), "num"],
-      [minutes(row.run_length_min), "num"],
-      [previous, "mono"],
-      [minutes(row.idle_min), "num"],
-    ])
-      line.append(el("td", String(value), cls));
+    const length = el("td", minutes(row.run_length_min), "num");
+    if (row.possibly_perturbed) {
+      length.classList.add("unusual");
+      length.title = "短方法後緊接長方法";
+    }
+    line.append(
+      el("td", String(row.injection_order), "num"),
+      el("td", String(row.raw_stem), "mono"),
+      el("td", clock(row.acquisition_start), "num"),
+      length,
+      el("td", minutes(row.idle_min), "num"),
+    );
     for (const label of labels) {
       const value = row[`${label} start vs neighbours`];
       const cell = el(
@@ -133,8 +130,10 @@ export function renderTimeline(result, downloads) {
         value == null || value === "" ? "—" : Number(value).toFixed(2),
         "num",
       );
-      if (reasons.some((reason) => reason.startsWith(`${label} 起點`)))
+      if (reasons.some((reason) => reason.startsWith(`${label} 起點`))) {
         cell.classList.add("unusual");
+        cell.title = "起點明顯偏離前後同方法針";
+      }
       line.append(cell);
     }
     table.append(line);
