@@ -260,6 +260,9 @@ class ReviewWorkspace:
             self.analysis.config_dir, values
         )
         source = Path(evaluation.summary["inputs"]["source_dir"])
+        from xic_workbench.matrix_curation import published_twin
+
+        twin = published_twin(evaluation)
         with self._lock:
             if self._curation_preview != (preview_id, None):
                 raise CurationPreviewStale()
@@ -275,10 +278,18 @@ class ReviewWorkspace:
                 self._previews[result.path] = removals(
                     evaluation.tables[DECISIONS_NAME].rows, evaluation.summary
                 )
+            published = (
+                self.analysis.register_artifact(
+                    twin, sha256=file_sha256(twin, uppercase=False)
+                )
+                if twin
+                else None
+            )
         return {
             **evaluation.preview,
             "review_follows": follows,
             "preview_id": preview_id,
+            "published_matrix": published,
         }
 
     def open(

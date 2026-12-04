@@ -638,13 +638,12 @@ function renderPage(page) {
   $("batch-curation").textContent = page.curation ? `依整理結果 ${page.curation.name}` : "";
   $("batch-curation").title = page.curation?.path || "";
   const download = $("result-download");
-  download.hidden = !page.result_artifact;
+  download.hidden = !page.result_artifact || Boolean(page.curation);
   if (page.result_artifact) {
     download.href = page.result_artifact.url;
     download.download = page.result_artifact.name;
     download.title = page.result_artifact.name;
-    download.querySelector("span").textContent = targeted ? downloadLabels.workbook
-      : page.curation ? downloadLabels.curatedMatrix : downloadLabels.matrix;
+    download.querySelector("span").textContent = targeted ? downloadLabels.workbook : downloadLabels.matrix;
   } else {
     download.removeAttribute("href");
     download.removeAttribute("download");

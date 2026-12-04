@@ -10,7 +10,6 @@ import {
 import {
   $,
   act,
-  bindJobButton,
   api,
   el,
   lock,
@@ -126,9 +125,6 @@ function renderCuration(snapshot) {
         snapshot.sources.source_dir === snapshot.runSource,
     ),
   );
-  $("curation-output").textContent = detection
-    ? `新資料夾：${detection.output_dir.replace(/_\d{8}_\d{6}$/, "_<開始時間>")}`
-    : "選擇 Alignment 輸出後顯示";
   const container = $("curation-steps");
   container.replaceChildren();
   if (!detection) {
@@ -242,9 +238,30 @@ export function removalCauses(step) {
   return [el("p", `${step.label}移除的 ${step.removed} 列，依原因：`), list];
 }
 let breakdownOpen = false;
+let deliveryPending = false;
+function deliver(artifact) {
+  const link = document.createElement("a");
+  link.href = artifact.url;
+  link.download = artifact.name;
+  link.addEventListener("click", ui.downloadResult);
+  link.click();
+}
+export function deliverCuratedMatrix(curated) {
+  if (!deliveryPending) return;
+  const matrix = (curated.artifacts || []).find(
+    (artifact) => artifact.path === curated.matrix_tsv,
+  );
+  if (!matrix) return;
+  deliveryPending = false;
+  deliver(matrix);
+  curation.setSources(curation.snapshot.sources, { refresh: true });
+}
 function renderPreview(snapshot) {
   const host = $("curation-preview");
   const preview = snapshot.preview;
+  $("curation-export").querySelector("span").textContent = preview
+    ? `下載整理後矩陣（${preview.kept} 列）`
+    : "下載整理後矩陣";
   if (!preview) {
     host.textContent = snapshot.message;
     return;
@@ -383,7 +400,28 @@ export function bindCuration() {
     prepareResult(event.detail);
     showResult();
   });
-  bindJobButton($("curation-export"), () => curation.export());
+  const download = $("curation-export");
+  download.form.onsubmit = (event) => event.preventDefault();
+  download.onclick = (event) => {
+    event.preventDefault();
+    const published = curation.snapshot.preview?.published_matrix;
+    if (published) return deliver(published);
+    const panel = $("result-curation");
+    if (!download.form.checkValidity()) {
+      panel.open = true;
+      download.form.reportValidity();
+      return;
+    }
+    act(async () => {
+      deliveryPending = true;
+      try {
+        await curation.export();
+      } catch (error) {
+        deliveryPending = false;
+        throw error;
+      }
+    });
+  };
   const sourceFields = {
     source_dir: $("curation-source_dir"),
     sample_metadata_path: $("curation-sample_metadata"),

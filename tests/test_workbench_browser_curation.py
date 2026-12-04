@@ -165,7 +165,8 @@ def test_a_lapsed_curation_preview_returns_the_review_to_the_matrix(
         download.value.path().read_bytes()
         == (curatable_review.parent / "matrix.tsv").read_bytes()
     )
-    expect(page.get_by_role("button", name="匯出整理後矩陣")).to_be_enabled()
+    expect(page.locator("#curation-export")).to_be_enabled()
+    expect(page.locator("#curation-export")).to_have_text("下載整理後矩陣（2 列）")
     page.locator("#curation-step-same_compound").uncheck()
     expect(page.locator("#curation-preview")).to_contain_text("請至少啟用")
     expect(heading).to_have_text("3 個 feature 進入矩陣")
@@ -345,7 +346,8 @@ def test_curated_result_names_its_curation_and_lists_removed_rows(workbench, tmp
     expect(page.locator("#batch-curation")).to_have_text(
         "依整理結果 matrix_curation_20261101_090000"
     )
-    expect(page.locator("#result-download")).to_contain_text("下載整理後矩陣")
+    expect(page.locator("#result-download")).to_be_hidden()
+    expect(page.locator("#curation-export")).to_contain_text("下載整理後矩陣")
     expect(page.locator("#targeted-overview h2")).to_have_text("2 個 feature 進入矩陣")
     page.locator("#targeted-overview .overview-more > summary").click()
     expect(page.locator("#targeted-overview .overview-more")).to_contain_text(
@@ -456,11 +458,13 @@ def test_picking_a_nucleoside_list_preserves_draft_and_exports_only_when_enabled
     expect(preview).to_contain_text("保留 2 列")
     toggle.check()
     expect(preview).to_contain_text("保留 1 列")
-    page.locator("#curation-export").click()
-    expect(page.locator("#curation-result")).to_contain_text(
-        "1保留 feature", timeout=BACKGROUND_JOB_TIMEOUT_MS
-    )
+    with page.expect_download(timeout=BACKGROUND_JOB_TIMEOUT_MS) as download:
+        page.locator("#curation-export").click()
     (folder,) = source.glob("matrix_curation_*")
+    assert (
+        download.value.path().read_bytes()
+        == (folder / "analysis_matrix.tsv").read_bytes()
+    )
     _, decisions, _ = read_tsv_with_header_snapshot(folder / "feature_decisions.tsv")
     assert [
         (r["known_nucleosides_label"], r["decision_reason"]) for r in decisions
@@ -731,20 +735,36 @@ def test_matrix_curation_from_a_run_and_from_an_existing_folder(
         if row["raw_stem"] in {"S1", "S2"}:
             row["sample_role"] = "qc"
     write_tsv(run_output / "sample_metadata.tsv", updated, SAMPLE_METADATA_COLUMNS)
-    page.locator("#curation-export").click()
+    with page.expect_download(timeout=BACKGROUND_JOB_TIMEOUT_MS) as generated:
+        page.locator("#curation-export").click()
     _wait_for_analysis_status(page, "已完成")
     result = page.locator("#curation-result")
-    expect(result).to_contain_text("2保留 feature")
-    expect(result).to_contain_text("4原始 feature")
-    expect(result.get_by_role("link", name="下載整理後矩陣")).to_be_in_viewport()
+    expect(result).to_contain_text("已存到")
+    expect(result).to_be_in_viewport()
     expect(page.locator("#analysis-job")).to_be_hidden()
     expect(page.locator("#toasts")).not_to_contain_text("整理矩陣完成")
     (curated,) = run_output.glob("matrix_curation_*")
+    published = (curated / "analysis_matrix.tsv").read_bytes()
+    assert generated.value.path().read_bytes() == published
     _, kept, _ = read_tsv_with_header_snapshot(curated / "analysis_matrix.tsv")
     assert [(row["Mz"], row["S1"], row["S2"], row["S3"]) for row in kept] == [
         ("102.0000", "", "", "3"),
         ("103.0000", "10", "20", "30"),
     ]
+    starts = []
+    page.on(
+        "request",
+        lambda request: (
+            starts.append(request.url)
+            if request.url.endswith("/api/analysis/start")
+            else None
+        ),
+    )
+    with page.expect_download() as unchanged:
+        page.locator("#curation-export").click()
+    assert unchanged.value.path().read_bytes() == published
+    assert starts == []
+    assert len(list(run_output.glob("matrix_curation_*"))) == 1
 
     page.reload()
     page.locator("#untargeted-result").get_by_role("button", name="整理矩陣").click()
