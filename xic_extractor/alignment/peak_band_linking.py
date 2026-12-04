@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-from bisect import bisect_left, bisect_right
 from collections import Counter, defaultdict
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import cache
 from itertools import combinations
-from math import inf, isclose
+from math import isclose
 from statistics import median
 
 from xic_extractor.alignment.membership_risk import measured_members
@@ -21,6 +20,10 @@ from xic_extractor.alignment.rt_drift import (
 )
 from xic_extractor.injection_timeline import InjectionSequence
 from xic_extractor.mass_accuracy import within_ppm
+from xic_extractor.peak_detection.same_mass_neighbours import (
+    Neighbours,
+    comparable_offsets,
+)
 
 MAX_INJECTION_GAP = 8
 INJECTION_GAP_WEIGHT_MIN = 0.005
@@ -61,10 +64,7 @@ def link_peak_bands(
     however far apart they were injected: peaks farther apart then also link
     when they agree within ``MAX_SEGMENT_LEVEL_DIFFERENCE_MIN``.
     """
-    points = [
-        (owner.sample_stem, rt, owner.peak.mz, (0, owner.peak.measured_order_key))
-        for owner, rt in coordinates
-    ]
+    points = [_point(owner, rt) for owner, rt in coordinates]
     bands: dict[int, list[SampleLocalMS1Owner]] = {}
     for index, component in _linked_components(
         points,
@@ -77,27 +77,41 @@ def link_peak_bands(
     return tuple(tuple(band) for band in bands.values())
 
 
+type _Point = tuple[str, float, float, tuple[object, ...], Neighbours | None]
+"""(sample, RT, m/z, tie key, the peak's same-mass neighbours)."""
+
+
+def _point(owner: SampleLocalMS1Owner, rt: float) -> _Point:
+    return (
+        owner.sample_stem,
+        rt,
+        owner.peak.mz,
+        (0, owner.peak.measured_order_key),
+        owner.same_mass_neighbours,
+    )
+
+
 def _linked_components(
-    points: Sequence[tuple[str, float, float, tuple[object, ...]]],
+    points: Sequence[_Point],
     *,
     injections: InjectionSequence,
     max_rt_step_min: float,
     precursor_ppm: float,
     far_step_min: float | None = None,
 ) -> tuple[tuple[int, int], ...]:
-    """(input index, component) of each (sample, RT, m/z, tie key), in link order.
+    """(input index, component) of each point, in link order.
 
     With ``far_step_min``, peaks more than ``MAX_INJECTION_GAP`` injections
     apart also link when their RT agree within it.
 
     Peaks of one mass around one RT keep their elution order and spacing from
     one injection to the next, whatever moves them together. A link between
-    two injections implies a shift; when that shift also joins another pair of
-    their same-mass peaks, both pairs say the same thing about the two
-    injections. Such links are made before every other link, so a peak follows
-    its own line through a step that would otherwise bring it nearer to a
-    neighbouring line's earlier peak. Without a same-mass neighbour nothing
-    changes.
+    two injections implies a shift; when both peaks have a comparable same-mass
+    neighbour at one offset, the shift also joins that pair, and both pairs say the same
+    thing about the two injections. Such links are made before every other
+    link, so a peak follows its own line through a step that would otherwise
+    bring it nearer to a neighbouring line's earlier peak. Without a same-mass
+    neighbour nothing changes.
     """
     ordered = injections.ordered_rows(
         list(enumerate(points)),
@@ -107,45 +121,21 @@ def _linked_components(
     )
     stems = [point[0] for _, point in ordered]
     ranks = [injections.position(stem) for stem in stems]
-    peaks_at: dict[int | None, list[tuple[float, float]]] = defaultdict(list)
-    for (_, (_, rt, mz, _)), rank in zip(ordered, ranks, strict=True):
-        if rank is not None:
-            peaks_at[rank].append((rt, mz))
-    for peaks in peaks_at.values():
-        peaks.sort()
+    offsets = [
+        comparable_offsets(point[4], SHARED_SHIFT_WINDOW_MIN) for _, point in ordered
+    ]
 
     def alone(i: int, j: int) -> bool:
-        """False when the shift from i to j also joins another same-mass pair.
-
-        A peak within the tolerance of either end is the same evidence, not
-        another pair.
-        """
-        _, left_rt, mz, _ = ordered[i][1]
-        right_rt = ordered[j][1][1]
-        lefts, rights = peaks_at[ranks[i]], peaks_at[ranks[j]]
-        if len(lefts) < 2 or len(rights) < 2:
-            return True
-        shift = right_rt - left_rt
-        tolerance = MAX_SHARED_SHIFT_DIFFERENCE_MIN
-        first = bisect_left(lefts, (left_rt - SHARED_SHIFT_WINDOW_MIN,))
-        last = bisect_right(lefts, (left_rt + SHARED_SHIFT_WINDOW_MIN, inf))
-        for rt, other_mz in lefts[first:last]:
-            if abs(rt - left_rt) <= tolerance or not within_ppm(
-                max(mz, other_mz), min(mz, other_mz), precursor_ppm
-            ):
-                continue
-            low = bisect_left(rights, (rt + shift - tolerance,))
-            high = bisect_right(rights, (rt + shift + tolerance, inf))
-            if any(
-                abs(partner_rt - right_rt) > tolerance
-                and within_ppm(max(mz, partner_mz), min(mz, partner_mz), precursor_ppm)
-                for partner_rt, partner_mz in rights[low:high]
-            ):
-                return False
-        return True
+        """False when both peaks have a comparable same-mass neighbour at one
+        offset."""
+        return not any(
+            abs(left - right) <= MAX_SHARED_SHIFT_DIFFERENCE_MIN
+            for left in offsets[i]
+            for right in offsets[j]
+        )
 
     edges: list[tuple[bool, float, int, int, int]] = []
-    for i, (_, (_, left_rt, _, _)) in enumerate(ordered):
+    for i, (_, (_, left_rt, _, _, _)) in enumerate(ordered):
         if ranks[i] is None:
             break
         for j in range(i + 1, len(ordered)):
@@ -216,6 +206,9 @@ class LinkedPeakBand:
     members: tuple[SampleLocalMS1Owner, ...]
     coefficients: DriftCoefficients = DriftCoefficients()
     drift_reference: tuple[tuple[str, ...], float] | None = None
+    same_mass_place: tuple[bool, bool] | None = None
+    """Whether the band is the earlier of two same-mass peaks, and the later;
+    None where its direct members do not show it."""
 
 
 def link_with_band_drift(
@@ -414,11 +407,8 @@ def _candidate_lines(
     precursor_ppm: float,
 ) -> dict[str, int]:
     """Line of each measured owner after linking with the weaker peaks."""
-    points = [
-        (owner.sample_stem, rt, owner.peak.mz, (0, owner.peak.measured_order_key))
-        for owner, rt in coordinates
-    ]
-    weaker = [(stem, rt, mz, (1, mz)) for stem, rt, mz in candidates]
+    points = [_point(owner, rt) for owner, rt in coordinates]
+    weaker = [(stem, rt, mz, (1, mz), None) for stem, rt, mz in candidates]
     return {
         coordinates[index][0].owner_id: line
         for index, line in _linked_components(
@@ -451,8 +441,9 @@ def join_bands_across_gaps(
     Weaker peaks (sample, RT in these coordinates, m/z) can then link bands whose
     members mostly follow the same line. Candidates never become members or support.
     A reference or weak line cannot bridge bands on opposite sides of a
-    same-injection pair. For weak links, check both the original segments and
-    the bands entering that step: the other peak may recur once per segment.
+    same-injection pair, as the members' same-mass neighbours show it. For
+    weak links, check both the original segments and the bands entering that
+    step: the other peak may recur once per segment.
     A directly matching level keeps its own checks.
     """
     supported = [
@@ -543,23 +534,15 @@ def join_bands_across_gaps(
 
     joinable = {i for i in supported if compatible[i] and unambiguous(i)}
     weak = sorted({point for point in candidates if point[0] in injections})
-    peaks_of_sample: dict[str, list[tuple[float, float]]] = defaultdict(list)
-    for owner, rt in coordinates:
-        peaks_of_sample[owner.sample_stem].append((rt, owner.peak.mz))
-    for stem, rt, mz in weak:
-        peaks_of_sample[stem].append((rt, mz))
 
     @cache
     def neighbours(i: int) -> list[list[float]]:
         return [
-            [
-                rt - rt_by_owner[owner.owner_id]
-                for rt, mz in peaks_of_sample[owner.sample_stem]
-                if within_ppm(mz, owner.peak.mz, precursor_ppm)
-                and MAX_SEGMENT_LEVEL_DIFFERENCE_MIN
-                < abs(rt - rt_by_owner[owner.owner_id])
-                <= 2 * MAX_CALIBRATED_RT_STEP_MIN
-            ]
+            list(
+                comparable_offsets(
+                    owner.same_mass_neighbours, 2 * MAX_CALIBRATED_RT_STEP_MIN
+                )
+            )
             for owner in bands[i].members
         ]
 

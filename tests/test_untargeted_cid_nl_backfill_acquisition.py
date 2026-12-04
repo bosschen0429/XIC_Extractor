@@ -126,6 +126,72 @@ def test_backfill_uses_sample_pattern_location_without_claiming_method_support(
         assert evaluation.answer.selected_segment.right_rt_min <= receipt.query_rt_max
 
 
+@pytest.mark.parametrize(
+    "place,expected_apex",
+    [((True, False), 7.8), (None, 8.5)],
+    ids=["group is the earlier of two", "group shows no place"],
+)
+def test_backfill_keeps_the_peak_in_the_groups_place_through_requalification(
+    tmp_path: Path, place: tuple[bool, bool] | None, expected_apex: float
+) -> None:
+    """Two equal peaks of the mass, 0.7 min apart; the forecast lands on the
+    later one. A group that is the earlier of two is answered with the earlier
+    peak, and the conservative re-ask at the forecast accepts that answer."""
+    from types import SimpleNamespace
+
+    from xic_extractor.alignment.backfill.conservative import (
+        _localized_backfill_candidates,
+    )
+    from xic_extractor.configuration.signal_processing_profile import (
+        SignalProcessingProfile,
+    )
+
+    fixture = build_sample_adapter_fixture(tmp_path, sample_stem="S1")
+    source = _FakeRaw((7.8, 8.5))
+    source.rt = np.linspace(6.5, 9.5, 1201)
+    source.intensity = sum(
+        1200.0 * np.exp(-0.5 * ((source.rt - apex) / 0.035) ** 2) for apex in (7.8, 8.5)
+    )
+    raw, _ = _open_bound_raw(fixture, "S1", source, tmp_path=tmp_path)
+    localization = BackfillPeakLocation(
+        PeakLocation(8.5, "calibrated_trajectory_fit"),
+        apex_tolerance_sec=12.0,
+        place=place,
+    )
+    target = UntargetedCidNlBackfillTarget(
+        "group", fixture.method_subject, 500.0, 8.5, localization=localization
+    )
+    batch = acquire_untargeted_cid_nl_backfill_trace_batch(
+        half_window_min=BACKFILL_HALF_WINDOW_MIN,
+        sample=fixture.sample("S1"),
+        acquisition_source=fixture.source(fixture.sample("S1")),
+        backfill_requests=(target,),
+        raw=raw,
+    )
+    result = backfill_untargeted_cid_nl_sample_subject(
+        half_window_min=BACKFILL_HALF_WINDOW_MIN,
+        sample=fixture.sample("S1"),
+        acquisition_source=fixture.source(fixture.sample("S1")),
+        method_subject=fixture.method_subject,
+        group_center_mz=500.0,
+        group_center_rt=8.5,
+        group_hypothesis_id="group",
+        localization=localization,
+        support_policy=DdaCidNlPeakSupportPolicy(
+            precursor_tolerance_da=0.5, neutral_loss_tolerance_ppm=20.0
+        ),
+        raw=raw,
+        signal_processing_profile=SignalProcessingProfile(),
+        _preacquired_traces=batch,
+    )
+    (peak,) = result.assessment.candidate_peaks
+    assert peak.integration.rt_apex_min == pytest.approx(expected_apex, abs=0.005)
+    candidate = SimpleNamespace(peak_observation=peak)
+    assert _localized_backfill_candidates(
+        SimpleNamespace(localization=localization), (candidate,)
+    ) == (candidate,)
+
+
 def test_recovery_batch_canonicalizes_shared_group_queries_without_merging_centers(
     tmp_path: Path,
 ) -> None:

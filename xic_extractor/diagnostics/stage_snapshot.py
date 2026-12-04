@@ -8,8 +8,9 @@ tuple it holds; a capture whose classes no longer have those fields is
 rejected before any of it is unpickled, because a ``slots`` class restores its
 fields by position and would otherwise load with values in the wrong fields.
 
-The grouping snapshot retains selected peak subtraces and batch models, not
-acquisition traces or method assessments. It replays band linking.
+The grouping snapshot retains selected peak subtraces, each peak's same-mass
+neighbours and batch models, not acquisition traces or method assessments. It
+replays band linking.
 
 Replay captures you made yourself, and recapture after upstream code changes.
 """
@@ -58,7 +59,7 @@ from xic_extractor.rt_calibration_codec import (
     rt_drift_payload,
 )
 
-_GROUPING_SCHEMA = "grouping_band_inputs"
+_GROUPING_SCHEMA = "grouping_bands_and_same_mass_neighbours"
 _LAYOUT_KEY = "class_field_layouts"
 _RtModel = tuple[
     BatchRtCalibration | None,
@@ -323,6 +324,7 @@ def _owner_payload(owner: SampleLocalMS1Owner) -> dict[str, Any]:
         "assignment_reason": owner.assignment_reason,
         "quantification_eligible": owner.quantification_eligible,
         "quantification_exclusion_reason": owner.quantification_exclusion_reason,
+        "same_mass_neighbours": owner.same_mass_neighbours,
     }
 
 
@@ -429,6 +431,10 @@ def _read_owner(value: dict[str, Any]) -> SampleLocalMS1Owner:
         method=hypothesis["method"],
         peak=_read_peak(hypothesis["peak"]),
     )
+    if value["same_mass_neighbours"] is not None:
+        value["same_mass_neighbours"] = tuple(
+            (offset, ratio) for offset, ratio in value["same_mass_neighbours"]
+        )
     owner = SampleLocalMS1Owner(**value)
     if not all(
         math.isfinite(number)

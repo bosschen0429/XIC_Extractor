@@ -36,6 +36,7 @@ from xic_extractor.alignment.peak_band_linking import (
     link_with_band_drift,
 )
 from xic_extractor.alignment.rt_frame import RtFrame
+from xic_extractor.alignment.same_mass_elution_order import keep_bands_in_place
 from xic_extractor.mass_accuracy import within_ppm
 
 
@@ -110,6 +111,12 @@ def group_peak_bands(
                     for stem, mz, rt in link_candidates
                 ),
                 injections=injections,
+                has_direct_support=has_cid_nl_activation_support,
+                precursor_ppm=precursor_ppm,
+            )
+        if stage == "final":
+            bands = keep_bands_in_place(
+                bands,
                 has_direct_support=has_cid_nl_activation_support,
                 precursor_ppm=precursor_ppm,
             )
@@ -215,7 +222,7 @@ def _group(
         members,
         disposition="established" if established else "provisional",
         evidence="known_identity" if label is not None else "peak_band",
-        inference_basis=BandInference(label, band.coefficients),
+        inference_basis=BandInference(label, band.coefficients, band.same_mass_place),
         drift_reference=band.drift_reference,
         member_risks=risks,
     )

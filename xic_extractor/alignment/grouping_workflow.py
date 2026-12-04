@@ -47,6 +47,10 @@ from xic_extractor.alignment.result.scientific_alignment import (
 )
 from xic_extractor.alignment.row_contrast import reject_low_contrast_groups
 from xic_extractor.alignment.rt_frame import RtFrame, SampleRtFrame
+from xic_extractor.alignment.same_mass_elution_order import (
+    out_of_place,
+    owner_companions,
+)
 from xic_extractor.alignment.shape_consistency import reject_inconsistent_groups
 from xic_extractor.mass_accuracy import within_ppm
 from xic_extractor.peak_detection.cid_nl_method_assessment import (
@@ -313,7 +317,8 @@ def admit_cid_nl_group_backfills(
     """Choose bounded acquired candidates while preserving all original owners.
 
     Every attempted search carries its own assignment, including a peak held
-    by an existing member or a winning rival.
+    by an existing member or a winning rival, and a peak that is the other
+    one of the group's two same-mass peaks: that one is the companion's.
     """
     by_id = {group.group_hypothesis_id: group for group in groups}
     proposals = []
@@ -401,8 +406,13 @@ def admit_cid_nl_group_backfills(
     )
     eligible = []
     for proposal in proposals:
-        if proposal[1] in occupied:
-            assign(proposal[0], proposal[4], "claimed_elsewhere")
+        group_id = proposal[0]
+        basis = by_id[group_id].inference_basis
+        if proposal[1] in occupied or out_of_place(
+            basis.same_mass_place if basis is not None else None,
+            owner_companions(proposal[2]),
+        ):
+            assign(group_id, proposal[4], "claimed_elsewhere")
         else:
             eligible.append(proposal)
     if not eligible:

@@ -36,6 +36,8 @@ class BackfillPeakLocation:
     location: PeakLocation
     apex_tolerance_sec: float | None
     bracketed: bool = False
+    place: tuple[bool, bool] | None = None
+    """Which of two same-mass peaks the group is, where its members show it."""
 
     @property
     def reliable(self) -> bool:
