@@ -535,9 +535,12 @@ def admit_cid_nl_group_backfills(
     for unlocated, _, _, _, i in ranked:
         if i not in selected:
             continue
-        group_id, _, owner, _, _ = eligible[i]
+        group_id, physical_key, owner, _, _ = eligible[i]
         peers = (*by_id[group_id].owners, *accepted_by_group[group_id])
-        alternatives = sorted(rivals[i], key=ranks_by_index.__getitem__)
+        alternatives = sorted(
+            (j for j in rivals[i] if eligible[j][:2] != (group_id, physical_key)),
+            key=ranks_by_index.__getitem__,
+        )
         flags: list[str] = []
         alternative_partition = None
         if alternatives:
