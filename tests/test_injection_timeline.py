@@ -1,10 +1,11 @@
 import json
 from dataclasses import replace
-from datetime import datetime, timedelta
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
 
+from tests.injection_timeline_fixtures import BASE, header
 from tools.diagnostics import build_injection_timeline as cli
 from xic_extractor.applications import injection_timeline as publisher
 from xic_extractor.diagnostics.injection_timeline_review import (
@@ -13,24 +14,9 @@ from xic_extractor.diagnostics.injection_timeline_review import (
     possibly_perturbed,
     summarize_instrument_traces,
 )
-from xic_extractor.injection_timeline import InjectionHeader, build_injection_timeline
+from xic_extractor.injection_timeline import build_injection_timeline
 from xic_extractor.raw_reader import InstrumentTrace
 from xic_extractor.raw_sequence import ScheduledInjection
-
-BASE = datetime(2026, 1, 1, 12)
-
-
-def header(
-    name: str, minute: float, duration: float, *, folder: str = ""
-) -> InjectionHeader:
-    return InjectionHeader(
-        raw_path=f"/batch/{folder}{name}.raw",
-        acquisition_source=f"D:/acquired/{name}.raw",
-        creation_date=BASE + timedelta(minutes=minute),
-        start_time_min=0,
-        end_time_min=duration,
-        instrument_method=f"{duration}.meth",
-    )
 
 
 def test_copies_do_not_create_extra_injections_or_negative_idle() -> None:
