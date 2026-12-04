@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
@@ -14,9 +16,10 @@ from xic_extractor.diagnostics.nl_adduct_count import (
     RunCount,
     count_candidates,
 )
+from xic_extractor.discovery.models import DiscoveryPeak
 from xic_extractor.discovery.store import (
     DISCOVERY_ARTIFACT_NAME,
-    read_discovery_batch,
+    open_discovery,
     read_sample_peaks,
 )
 from xic_extractor.mass_accuracy import mz_tolerance_da
@@ -47,41 +50,93 @@ def read_nucleosides(path: Path) -> list[tuple[MzRtWindow, str]]:
     return list(zip(read_nucleoside_list(path), tags, strict=True))
 
 
+@dataclass(frozen=True)
+class AdductCountInput:
+    sample: str
+    raw: Path
+    peaks: tuple[DiscoveryPeak, ...]
+    tag: str
+    loss: float
+
+
+def read_count_inputs(
+    directory: Path, samples: Sequence[str | None]
+) -> list[AdductCountInput]:
+    """Read only the requested injections and the stored neutral-loss method."""
+    store = directory / DISCOVERY_ARTIFACT_NAME
+    with open_discovery(store) as db:
+        raw_by_sample: dict[str, str] = dict(
+            db.execute("SELECT sample_stem, raw_file FROM samples ORDER BY id")
+        )
+        selected: list[str] = []
+        for sample in samples:
+            if sample is None and len(raw_by_sample) == 1:
+                sample = next(iter(raw_by_sample))
+            if sample is None or sample not in raw_by_sample:
+                available = ", ".join(raw_by_sample) or "(none)"
+                problem = (
+                    f"sample {sample!r} was not found"
+                    if sample is not None
+                    else "use --sample STEM for the main index, or pass a "
+                    "single-injection directory to --control-dir"
+                )
+                raise ValueError(f"{store}: {problem}. Available: {available}")
+            if sample in selected:
+                raise ValueError(f"{store}: select injection {sample!r} only once")
+            selected.append(sample)
+        method = dict(
+            db.execute("SELECT tag, neutral_loss_da FROM tags ORDER BY position")
+        )
+        return [
+            _count_input(
+                store,
+                sample,
+                Path(raw_by_sample[sample]),
+                method,
+                read_sample_peaks(db, sample),
+            )
+            for sample in selected
+        ]
+
+
+def _count_input(
+    store: Path,
+    sample: str,
+    raw: Path,
+    method: dict[str, float],
+    peaks: tuple[DiscoveryPeak, ...],
+) -> AdductCountInput:
+    admitted = tuple(p for p in peaks if p.admitted)
+    tags = {event.neutral_loss_tag for p in admitted for event in p.located_events}
+    if not tags:
+        raise ValueError(f"{store}: {sample}: no event locates an admitted peak")
+    if len(tags) != 1:
+        raise ValueError(
+            f"{store}: {sample}: this count covers one neutral loss; "
+            f"the admitted peaks use {sorted(tags)}"
+        )
+    (tag,) = tags
+    return AdductCountInput(sample, raw, admitted, tag, method[tag])
+
+
 def count_run(
-    discovery_dir: Path,
+    prepared: AdductCountInput,
     *,
     dll_dir: Path,
-    neutral_loss_by_tag: dict[str, float],
     sugar_losses: dict[str, float],
     nucleosides: list[tuple[MzRtWindow, str]],
 ) -> RunCount:
-    """``sugar_losses`` holds every sugar's neutral loss by tag; those outside
-    ``neutral_loss_by_tag`` show when a compound fragments as another sugar."""
-    store = discovery_dir / DISCOVERY_ARTIFACT_NAME
-    batch = read_discovery_batch(store)
-    (sample,) = batch.sample_order
-    raw = batch.samples[sample].raw_file
-    peaks = [p for p in read_sample_peaks(store, sample) if p.admitted]
+    """Count one selected injection using its persisted method and RAW evidence."""
+    raw, sample = prepared.raw, prepared.sample
+    peaks, tag, loss = prepared.peaks, prepared.tag, prepared.loss
     scans: dict[str, set[int]] = defaultdict(set)
-    losses: set[float] = set()
     for peak in peaks:
-        for event in peak.located_events:
-            scans[peak.peak_id].add(event.scan.scan_number)
-            losses.add(event.scan.configured_neutral_loss_da)
-    if not losses:
-        raise ValueError(f"{discovery_dir}: no event locates an admitted peak")
-    if len(losses) > 1:
-        raise ValueError(
-            f"{discovery_dir}: this count covers one neutral loss; "
-            f"the Discovery run has {sorted(losses)}"
+        scans[peak.peak_id].update(
+            event.scan.scan_number for event in peak.located_events
         )
-    (loss,) = losses
-    same = [w for w, tag in nucleosides if tag in neutral_loss_by_tag]
-    other = [w for w, tag in nucleosides if tag not in neutral_loss_by_tag]
-
-    other_losses = {
-        tag: da for tag, da in sugar_losses.items() if tag not in neutral_loss_by_tag
-    }
+    same = [w for w, sugar in nucleosides if sugar == tag]
+    other = [w for w, sugar in nucleosides if sugar != tag]
+    other_losses = {sugar: da for sugar, da in sugar_losses.items() if sugar != tag}
 
     recalibration = MassRecalibration.EASY_IC_RESTORE
     with open_raw(raw, dll_dir, mass_recalibration=recalibration) as handle:

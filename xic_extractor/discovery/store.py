@@ -575,16 +575,17 @@ def read_events(
         yield event_from_row(row)
 
 
-def read_sample_peaks(path: Path, sample_stem: str) -> tuple[DiscoveryPeak, ...]:
-    """One sample's peaks with their located events, for diagnostics."""
-    with open_discovery(path) as db:
-        peaks = read_peaks(db, "WHERE sample_stem=?", (sample_stem,))
-        located: dict[int, list[DiscoveryEvent]] = {}
-        for peak, _reason, event in read_events(
-            db, "WHERE sample_stem=? AND peak IS NOT NULL", (sample_stem,)
-        ):
-            assert peak is not None
-            located.setdefault(peak, []).append(event)
+def read_sample_peaks(
+    db: sqlite3.Connection, sample_stem: str
+) -> tuple[DiscoveryPeak, ...]:
+    """One sample's peaks with their located events on an open Discovery file."""
+    peaks = read_peaks(db, "WHERE sample_stem=?", (sample_stem,))
+    located: dict[int, list[DiscoveryEvent]] = {}
+    for peak, _reason, event in read_events(
+        db, "WHERE sample_stem=? AND peak IS NOT NULL", (sample_stem,)
+    ):
+        assert peak is not None
+        located.setdefault(peak, []).append(event)
     return tuple(_with_events(peak, located.get(row_id, ())) for row_id, peak in peaks)
 
 

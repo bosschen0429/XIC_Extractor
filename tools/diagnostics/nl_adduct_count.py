@@ -5,9 +5,13 @@ difference and synchronized peak shape) or from a nucleoside are removed, so
 are compounds whose MS2 fragments mainly by losing another preset's sugar and
 compounds whose every ion leaves a negative mass defect after the loss (no
 organic nucleobase); single-MS2 compounds are listed as unconfirmed.
-Optional replicate controls from the same batch add per-injection and
-cumulative counts; their RT is compared as measured. Writes
-``nl_adduct_count.json`` and ``nl_adduct_candidates.tsv`` with each
+Use a Discovery result directory directly. Choose a sample explicitly only
+when the saved index has several injections. Repeat --control-sample to use
+controls from that index, or --control-dir for separately saved single
+injections. Use one control source per invocation. The controls must share
+the sample's neutral-loss channel; counts accumulate in the order supplied,
+and RT is compared as measured. The tag saved by Discovery selects the
+nucleosides. Writes ``nl_adduct_count.json`` and ``nl_adduct_candidates.tsv`` with each
 candidate's fate; a derived ion also names the ion it derives from and its
 known relation (isotope, adduct, metal complex, dimer). Rules live in
 ``xic_extractor.diagnostics.nl_adduct_count``. The result screens Discovery
@@ -20,16 +24,18 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import sys
 from collections.abc import Sequence
 from pathlib import Path
 
 from xic_extractor.configuration import paths
 from xic_extractor.diagnostics.nl_adduct_count import cumulative, union_runs
 from xic_extractor.diagnostics.nl_adduct_count_acquisition import (
+    AdductCountInput,
     count_run,
+    read_count_inputs,
     read_nucleosides,
 )
-from xic_extractor.presets.apply import bind_cid_nl_recipe
 from xic_extractor.presets.loader import list_presets, load_preset
 
 NUCLEOSIDES = Path(paths.__file__).with_name("data") / "nl_adduct_nucleosides.tsv"
@@ -37,8 +43,12 @@ NUCLEOSIDES = Path(paths.__file__).with_name("data") / "nl_adduct_nucleosides.ts
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parse_args(argv)
-    preset = bind_cid_nl_recipe(load_preset(args.preset))
-    nucleosides = read_nucleosides(args.nucleosides)
+    try:
+        inputs = _count_inputs(args)
+        nucleosides = read_nucleosides(args.nucleosides)
+    except (OSError, ValueError) as exc:
+        print(f"NL adduct count: {exc}", file=sys.stderr)
+        return 2
     sugar_losses = {
         tag.name: tag.value
         for name in list_presets()
@@ -47,13 +57,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     }
     runs = [
         count_run(
-            directory,
+            prepared,
             dll_dir=args.dll_dir,
-            neutral_loss_by_tag=preset.discovery_settings.neutral_loss_by_tag,
             sugar_losses=sugar_losses,
             nucleosides=nucleosides,
         )
-        for directory in (args.discovery_dir, *args.control_dir)
+        for prepared in inputs
     ]
     sample, controls = runs[0], runs[1:]
     report: dict[str, object] = {"sample": sample.summary()}
@@ -80,6 +89,34 @@ def main(argv: Sequence[str] | None = None) -> int:
     return 0
 
 
+def _count_inputs(args: argparse.Namespace) -> list[AdductCountInput]:
+    requests: dict[Path, list[str | None]] = {
+        args.discovery_dir.resolve(): [args.sample, *args.control_sample]
+    }
+    for directory in args.control_dir:
+        requests.setdefault(directory.resolve(), []).append(None)
+    inputs = [
+        prepared
+        for directory, stems in requests.items()
+        for prepared in read_count_inputs(directory, stems)
+    ]
+    seen: set[Path] = set()
+    for prepared in inputs:
+        raw = prepared.raw.resolve()
+        if raw in seen:
+            raise ValueError(f"{raw.name}: select each RAW injection only once")
+        seen.add(raw)
+    sample = inputs[0]
+    for control in inputs[1:]:
+        if (control.tag, control.loss) != (sample.tag, sample.loss):
+            raise ValueError(
+                f"Control {control.sample!r} has saved neutral loss "
+                f"{control.tag}={control.loss:g} Da; expected "
+                f"{sample.tag}={sample.loss:g} Da from {sample.sample!r}"
+            )
+    return inputs
+
+
 def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
@@ -88,9 +125,27 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
             "compounds apart, and compare with replicate control "
             "injections."
         ),
+        epilog="The neutral-loss method comes from the saved Discovery index.",
     )
-    parser.add_argument("--discovery-dir", type=Path, required=True)
     parser.add_argument(
+        "--discovery-dir",
+        type=Path,
+        required=True,
+        help="Existing result directory containing discovery.sqlite.",
+    )
+    parser.add_argument(
+        "--sample",
+        help="Exact Discovery sample stem; required for a multi-sample index.",
+    )
+    controls = parser.add_mutually_exclusive_group()
+    controls.add_argument(
+        "--control-sample",
+        action="append",
+        default=[],
+        metavar="STEM",
+        help="Control sample stem from the same index; repeat per injection.",
+    )
+    controls.add_argument(
         "--control-dir",
         type=Path,
         action="append",
@@ -99,11 +154,6 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     )
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--dll-dir", type=Path, required=True)
-    parser.add_argument(
-        "--preset",
-        default="dna_dr",
-        help="Discovery preset; its neutral-loss tags pick the same-sugar nucleosides.",
-    )
     parser.add_argument(
         "--nucleosides",
         type=Path,

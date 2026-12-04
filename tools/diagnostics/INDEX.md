@@ -20,6 +20,7 @@ workflow owner rather than chaining similarly named commands.
 | Task | Entry and owner |
 | --- | --- |
 | Compare published outputs before and after a change | `tools.diagnostics.compare_run_outputs LEFT RIGHT` on two matching publication directories (Targeted, tissue Discovery and Alignment, Delta Mass, DDA exclusion or Matrix Curation). Use `tools.diagnostics.compare_workbooks` for two standalone Targeted workbooks. Logs and replay subdirectories are not compared; [details](compare_run_outputs.py) |
+| Screen CID-NL candidates for adducts in a saved injection | `tools.diagnostics.nl_adduct_count` selects `--sample` and optional `--control-sample` from an existing Discovery result; [details](nl_adduct_count.py) |
 | Compare two saved `members.tsv` tables from the same observations | `tools.diagnostics.grouping_experiment compare` — no snapshot or regrouping; [details](grouping_experiment.py) |
 | Regenerate only the Matrix from completed Backfill and cross-batch pairing | `scripts.run_alignment matrix` from finalized cells and the saved batch join; [capture and replay](../../docs/agent/local-execution.md#alignment-and-handoff) |
 | Match finished batches without RAW, within-batch grouping or Backfill | `scripts.run_alignment pair-batches` from per-batch `--save-pairing-inputs` files; [capture and replay](../../docs/agent/local-execution.md#alignment-and-handoff) |
