@@ -598,6 +598,71 @@
 .curation-step p {
   margin: 0;
 }
+.curation-breakdown {
+  display: grid;
+  gap: 8px;
+}
+.curation-breakdown > summary {
+  color: var(--muted);
+  font-weight: 500;
+}
+.curation-preset-row,
+.curation-gates {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 20px;
+}
+.curation-inline,
+.curation-gate {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+.curation-inline > span {
+  color: var(--muted);
+}
+.curation-inline select {
+  width: auto;
+  min-width: 96px;
+}
+.curation-gate strong {
+  font-weight: 600;
+}
+.curation-gate input[type="number"] {
+  width: 64px;
+  min-height: 30px;
+  padding: 4px 8px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.curation-custom {
+  color: var(--warn);
+  font-weight: 600;
+}
+.curation-breakdown {
+  margin-top: 4px;
+  font-size: 13px;
+}
+.curation-step-counts {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  color: var(--muted);
+  font-size: 13px;
+  list-style: none;
+}
+#curation-preview {
+  display: grid;
+  gap: 8px;
+}
+#curation-preview > p:first-child {
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 650;
+}
 
 .delta-editor {
   display: grid;

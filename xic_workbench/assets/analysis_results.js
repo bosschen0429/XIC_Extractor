@@ -218,10 +218,9 @@ export function renderResults() {
     const metrics = el("div", undefined, "result-metrics");
     metric(metrics, curated.kept_feature_count, "保留 feature");
     metric(metrics, curated.feature_count, "原始 feature");
-    container.append(metrics);
+    container.append(metrics, downloads, details);
     for (const step of curated.steps || [])
-      container.append(...removalCauses(step));
-    container.append(downloads, details);
+      details.append(...removalCauses(step));
     details.append(el("p", `來源：${curated.source_dir}`, "subtle mono"));
     showCurationResult();
   }

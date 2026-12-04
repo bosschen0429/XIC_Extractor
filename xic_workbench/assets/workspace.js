@@ -141,7 +141,8 @@ function syncQueryMode() {
   for (const id of ["mz-min", "mz-max"]) $(id).disabled = busy || nearest;
   $("review-range-filters").querySelector("summary").textContent = nearest
     ? "RT 範圍" : "m/z / RT 範圍";
-  if (nearest) $("review-range-filters").open = true;
+  const ranges = nearest ? ["rt-min", "rt-max"] : ["mz-min", "mz-max", "rt-min", "rt-max"];
+  if (ranges.some((id) => $(id).value)) $("review-range-filters").open = true;
   validateNearestMz();
 }
 export const folderKey = (path) =>
@@ -616,7 +617,6 @@ function renderPage(page) {
   $("targeted-filters").hidden = !(targeted || deltaMass);
   for (const field of $("targeted-filters").querySelectorAll("[data-targeted-only]"))
     field.hidden = !targeted;
-  $("review-range-filters").open = false;
   syncQueryMode();
   const selectedTarget = state.filters.target_id || "";
   $("target-role").value = state.filters.target_role || "";

@@ -110,6 +110,8 @@ def curatable_review(tmp_path, monkeypatch):
 def _open_curation_review(page, report):
     page.locator("#source").fill(str(report))
     page.locator("#open-form button[type=submit]").click()
+    expect(page.locator("#targeted-overview")).to_be_visible()
+    _expand_section(page, "#result-curation")
 
 
 @contextmanager
@@ -720,7 +722,7 @@ def test_matrix_curation_from_a_run_and_from_an_existing_folder(
     expect(page.locator("#curation-preview")).to_contain_text(
         "Stable 通過 1 列、MNAR 通過 1 列、QC 刪除 0 列"
     )
-    expect(page.locator("#curation-preview")).to_contain_text("本次沒有 ISTD 保護")
+    expect(page.locator("#curation-source")).to_contain_text("本次未宣告 ISTD")
     expect(page.locator("#curation-preview")).to_contain_text("同位素峰：2 列")
     page.locator("#curation-group_presence-stable_min").press("Enter")
     expect(page.locator("#curation-export")).to_be_enabled()
@@ -772,7 +774,7 @@ def test_matrix_curation_from_a_run_and_from_an_existing_folder(
     expect(page.locator("#curation-preview")).to_contain_text(
         "Stable 通過 1 列、MNAR 通過 1 列、QC 刪除 0 列"
     )
-    expect(page.locator("#curation-preview")).to_contain_text("本次沒有 ISTD 保護")
+    expect(page.locator("#curation-source")).to_contain_text("本次未宣告 ISTD")
     page.locator("#curation-export").click()
     _wait_for_analysis_status(page, "已完成")
     expect(result).to_contain_text(str(existing))

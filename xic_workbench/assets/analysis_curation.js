@@ -36,13 +36,18 @@ export function loadCurationSource(sourceDir) {
 }
 export function showCurationResult() {
   const curated = analysis.snapshot.results.curation;
-  $("curation-result").hidden =
+  const card = $("curation-result");
+  const wasHidden = card.hidden;
+  card.hidden =
     !curated ||
     folderKey(curated.source_dir) !==
       folderKey(curation.snapshot.sources.source_dir);
+  if (wasHidden && !card.hidden) card.scrollIntoView({ block: "nearest" });
   document.dispatchEvent(new CustomEvent("xic:page-layout"));
 }
+let openedForSource = false;
 export function openCuration(sourceDir) {
+  openedForSource = !$("result-curation").open;
   showResult();
   showBatchOverview();
   $("result-curation").hidden = false;
@@ -59,8 +64,10 @@ export function prepareResult(page) {
     else curation.setSources(curation.snapshot.sources, { refresh: true });
   };
   panel.hidden = page.overview?.kind !== "untargeted";
-  panel.open = Boolean(page.curatable);
-  panel.ontoggle = () => panel.open && load();
+  panel.ontoggle = () => {
+    if (openedForSource) openedForSource = false;
+    else if (panel.open && !page.curatable) load();
+  };
   if (page.curatable) load();
 }
 function renderSources(list, detection, error) {
@@ -150,52 +157,80 @@ function renderCuration(snapshot) {
     toggle.title = step.description;
     block.append(toggle);
     if (step.list_label) block.append(el("small", step.list_label, "subtle"));
+    if (unavailable) {
+      if (reason) {
+        const warning = el("p", undefined, "result-warning");
+        warning.append(ui.icon("alert"), `目前無法使用：${reason}`);
+        block.append(warning);
+      }
+      container.append(block);
+      continue;
+    }
+    const presetRow = el("div", undefined, "curation-preset-row");
+    let marker;
     if (step.presets?.length) {
-      const field = el("label", undefined, "field");
+      const field = el("label", undefined, "curation-inline");
       const select = el("select");
       select.id = `curation-${step.key}-preset`;
       for (const preset of step.presets) {
-        const option = el("option", `${preset.label}：${preset.description}`);
+        const option = el("option", preset.label);
         option.value = preset.key;
+        option.title = preset.description;
         select.append(option);
       }
       select.value = remembered.preset;
-      if (unavailable) select.disabled = true;
-      else select.dataset.analysisIdle = "";
+      select.dataset.analysisIdle = "";
+      marker = el("small", undefined, "curation-custom");
       field.append(el("span", "Preset"), select);
-      block.append(field);
+      presetRow.append(field, marker);
     }
     if (step.groups && Object.keys(step.groups).length)
-      block.append(el("small", `組別（未排除研究樣本）：${groupCounts(step.groups)}`, "subtle"));
+      presetRow.append(el("small", `組別（未排除研究樣本）：${groupCounts(step.groups)}`, "subtle"));
+    if (presetRow.childElementCount) block.append(presetRow);
+    const gates = el("div", undefined, "curation-gates");
+    let gate;
     for (const parameter of step.parameters) {
       const switched = parameter.kind === "switch";
-      const field = el("label", undefined, switched ? "field checkbox" : "field");
       const value = el("input");
       value.id = `curation-${step.key}-${parameter.key}`;
       value.title = parameter.help;
+      value.dataset.analysisIdle = "";
       if (switched) {
         value.type = "checkbox";
         value.checked = remembered.parameters[parameter.key];
-      } else {
-        value.type = "number";
-        value.step = "any";
-        value.min = parameter.minimum;
-        value.max = parameter.maximum;
-        value.placeholder = `${parameter.minimum}–${parameter.maximum}`;
-        value.value = remembered.parameters[parameter.key];
+        gate = el("label", undefined, "curation-gate");
+        gate.append(value, el("strong", parameter.label));
+        gates.append(gate);
+        continue;
       }
-      if (unavailable) value.disabled = true;
-      else value.dataset.analysisIdle = "";
-      field.append(...(switched ? [value, el("span", parameter.label)] : [el("span", parameter.label), value]));
-      block.append(field);
+      value.type = "number";
+      value.step = "any";
+      value.min = parameter.minimum;
+      value.max = parameter.maximum;
+      value.value = remembered.parameters[parameter.key];
+      value.setAttribute("aria-label", parameter.label);
+      const prefix = gate?.querySelector("strong")?.textContent.split(" ")[0] ?? "";
+      const short = parameter.label.replace(prefix, "").replace("門檻", "").trim();
+      const holder = gate ?? gates;
+      if (short) holder.append(el("span", short, "subtle"));
+      holder.append(value);
     }
-    if (reason) {
-      const warning = el("p", undefined, "result-warning");
-      warning.append(ui.icon("alert"), `目前無法使用：${reason}`);
-      block.append(warning);
-    }
+    if (gates.childElementCount) block.append(gates);
+    if (marker) summarizeThresholds(step, remembered, marker);
     container.append(block);
   }
+}
+function summarizeThresholds(step, values, marker) {
+  const preset = step.presets?.find((item) => item.key === values.preset);
+  const changed = step.parameters.filter((parameter) => {
+    const value = values.parameters[parameter.key];
+    const base = preset?.values[parameter.key];
+    return parameter.kind === "switch"
+      ? Boolean(value) !== Boolean(base)
+      : value === "" || Number(value) !== Number(base);
+  });
+  marker.textContent = preset && changed.length ? "已自訂" : "";
+  marker.title = changed.map((parameter) => parameter.label).join("、");
 }
 const groupCounts = (groups) =>
   Object.entries(groups).map(([name, count]) => `${name} ${count}`).join("、");
@@ -206,6 +241,7 @@ export function removalCauses(step) {
     list.append(el("li", `${cause.label}：${cause.count} 列`));
   return [el("p", `${step.label}移除的 ${step.removed} 列，依原因：`), list];
 }
+let breakdownOpen = false;
 function renderPreview(snapshot) {
   const host = $("curation-preview");
   const preview = snapshot.preview;
@@ -219,20 +255,18 @@ function renderPreview(snapshot) {
       `原始 ${preview.feature_count} 列 → 保留 ${preview.kept} 列、移除 ${preview.removed} 列。`,
     ),
   );
-  host.append(
-    el(
-      "p",
-      preview.istd_count
-        ? `本次 ${preview.istd_count} 個 ISTD，保護 ${preview.protected} 列。`
-        : "本次沒有 ISTD 保護。",
-    ),
-  );
+  const counts = el("ul", undefined, "curation-step-counts");
   const table = el("table");
   const head = el("tr");
   for (const name of ["步驟", "輸入", "保留", "本步移除", "ISTD 保護", "無法判定"])
     head.append(el("th", name));
   table.append(head);
+  const breakdown = el("details", undefined, "curation-breakdown");
+  const scroll = el("div", undefined, "table-scroll");
+  scroll.append(table);
+  breakdown.append(el("summary", "各步驟明細"), scroll);
   for (const step of preview.steps) {
+    counts.append(el("li", `${step.label}：移除 ${step.removed} 列`));
     const row = el("tr");
     for (const value of [
       step.label,
@@ -245,11 +279,10 @@ function renderPreview(snapshot) {
       row.append(el("td", String(value)));
     table.append(row);
     if (step.gate_counts)
-      host.append(
+      breakdown.append(
         el(
           "p",
-          `${step.label}：組別 ${groupCounts(step.groups)}，QC ${step.qc_sample_count} 針；` +
-            `輸入 ${step.input} 列中 ` +
+          `${step.label}：QC ${step.qc_sample_count} 針；輸入 ${step.input} 列中 ` +
             [
               ["Stable", "通過", step.gate_counts.stable],
               ["MNAR", "通過", step.gate_counts.mnar],
@@ -262,9 +295,9 @@ function renderPreview(snapshot) {
             "。",
         ),
       );
+    breakdown.append(...removalCauses(step));
   }
-  host.append(table);
-  for (const step of preview.steps) host.append(...removalCauses(step));
+  host.append(counts);
   for (const step of snapshot.detection.steps.filter(
     (step) => step.unavailable_reason,
   )) {
@@ -277,6 +310,11 @@ function renderPreview(snapshot) {
       ),
     );
   }
+  breakdown.open = breakdownOpen;
+  breakdown.addEventListener("toggle", () => {
+    breakdownOpen = breakdown.open;
+  });
+  host.append(breakdown);
 }
 
 export function bindCuration() {
@@ -381,7 +419,7 @@ export function bindCuration() {
         if (parameter.kind === "switch") input.checked = value;
         else input.value = String(value);
       }
-    curation.setStep(key, {
+    const values = {
       enabled: $(`curation-step-${key}`).checked,
       preset: preset?.value ?? "",
       parameters: Object.fromEntries(
@@ -393,7 +431,10 @@ export function bindCuration() {
           ];
         }),
       ),
-    });
+    };
+    const marker = block.querySelector(".curation-custom");
+    if (marker) summarizeThresholds(step, values, marker);
+    curation.setStep(key, values);
   };
   $("curation-steps").addEventListener("input", editStep);
   $("curation-steps").addEventListener("change", editStep);

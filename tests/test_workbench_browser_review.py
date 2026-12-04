@@ -125,6 +125,8 @@ def test_nearest_mz_search_ranks_before_paging_and_keeps_optional_rt(
     page.locator("#open-form button[type=submit]").click()
     page.get_by_role("button", name="瀏覽矩陣 feature").click()
     expect(page.locator("#untargeted-search-mode")).to_have_value("nearest")
+    expect(page.locator("#review-range-filters")).not_to_have_attribute("open", "")
+    page.locator("#review-range-filters summary").click()
     expect(page.locator("#rt-min")).to_be_visible()
     expect(page.locator("#rt-min")).to_have_value("")
     page.locator("#nearest-mz").fill("123.4000")
@@ -175,6 +177,7 @@ def test_nearest_mode_ignores_exact_filters_and_rejects_invalid_input(
     page.locator("#open-form button[type=submit]").click()
     page.get_by_role("button", name="瀏覽矩陣 feature").click()
     page.locator("#untargeted-search-mode").select_option("exact")
+    page.locator("#review-range-filters summary").click()
     page.locator("#mz-min").fill("123.4")
     page.locator("#mz-max").fill("123.4")
     page.locator("#query-form button[type=submit]").click()
@@ -953,6 +956,7 @@ def test_untargeted_zero_results_keep_search_mode_and_remaining_bounds(
     page.locator("#open-form button[type=submit]").click()
     page.get_by_role("button", name="瀏覽矩陣 feature").click()
     page.locator("#untargeted-search-mode").select_option(mode)
+    page.locator("#review-range-filters summary").click()
     if mode == "nearest":
         page.locator("#nearest-mz").fill("123.4")
     else:
@@ -965,8 +969,7 @@ def test_untargeted_zero_results_keep_search_mode_and_remaining_bounds(
     for condition in ("矩陣 feature", "123.4", "RT ≥ 20"):
         expect(empty).to_contain_text(condition)
     expect(page.locator("#page-label")).to_have_text("0 筆")
-    if mode == "exact":
-        page.locator("#review-range-filters summary").click()
+    expect(page.locator("#review-range-filters")).to_have_attribute("open", "")
     page.locator("#rt-min").fill("")
     page.locator("#query-form button[type=submit]").click()
     expect(empty).to_be_hidden()
