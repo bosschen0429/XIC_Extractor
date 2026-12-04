@@ -1233,9 +1233,8 @@ def test_http_saved_curves_answer_in_the_same_request_without_raw(
         tmp_path,
         base_cell={"observation_ids": ["obs-01"], "apex_rt_min": 1.0},
         prepare=lambda writer: writer.add_peak("S1", "obs-01", (500.0, 1.0, 5.0)),
-        extend=lambda writer: (
-            writer.set_row_destination("G1", "matrix"),
-            writer.set_cell_curve("G1", "S1", encode_review_curve(rt, raw)),
+        extend=lambda writer: writer.set_cell_curve(
+            "G1", "S1", encode_review_curve(rt, raw)
         ),
     )
     workspace = review_workspace(config_dir=tmp_path / "config")

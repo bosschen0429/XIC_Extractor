@@ -38,21 +38,18 @@ def cell_risks(cell: dict[str, Any]) -> list[str]:
 def competition_label(alternative: Mapping[str, Any]) -> str:
     """One line on what one recorded alternative would do with this cell's peak.
 
-    A known other peak of this sample reads as another viable choice beside
-    the chosen one, by native apex RT (and m/z where RT alone does not tell
-    them apart). Otherwise it counts the peaks the alternative groups with
-    this one and spans their native apex RT; where they are is drawn on the RT
-    trajectory, not listed here.
+    A known other peak of this sample reads as another viable peak, named by
+    native apex RT, or by m/z where its RT matches the chosen one; the chosen
+    peak's RT is already on the same tooltip. Otherwise it counts the peaks
+    the alternative groups with this one and spans their native apex RT;
+    where they are is drawn on the RT trajectory, not listed here.
     """
     if "other_choice" in alternative:
         chosen, other = alternative["chosen"], alternative["other_choice"]
-        rts = [f"RT {owner[2]:.2f} min" for owner in (chosen, other)]
-        if rts[0] == rts[1]:
-            rts = [
-                f"m/z {owner[1]:.4f}、{rt}"
-                for owner, rt in zip((chosen, other), rts, strict=True)
-            ]
-        return f"選了 {rts[0]} 的峰；另一個可行選擇是 {rts[1]} 的峰"
+        rt = f"{other[2]:.2f}"
+        if rt == f"{chosen[2]:.2f}":
+            return f"另一可行峰：m/z {other[1]:.4f}"
+        return f"另一可行峰：RT {rt} min"
     peers = alternative["peers"]
     if not peers:
         return "可能不併入本組"
@@ -114,11 +111,7 @@ def _item_labels(view: ItemEvidence, samples):
         labels["group_counts"] = {
             **_group_counts(samples),
             "unresolved": len(
-                {
-                    c["sample_key"]
-                    for c in view.cells
-                    if c.get("variant") == "unresolved"
-                }
+                {c["sample_key"] for c in view.cells if c.get("state") == "unresolved"}
             ),
         }
     return labels
@@ -153,7 +146,7 @@ def build_sample(
         for alternative in cell.get("competition", ())
     ]
     blank_reason = (
-        cells[0]["variant"]
+        cells[0]["state"]
         if view.item.kind == "row" and len(values) == 1 and values[0] is None
         else None
     )

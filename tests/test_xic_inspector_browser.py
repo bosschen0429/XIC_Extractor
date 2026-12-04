@@ -1432,7 +1432,7 @@ _REGROUPED = "可能改歸另一組：1 個峰，RT 1.2 min"
             "initial",
             "accepted_competition",
             [[["S1", 500.0, 1.0], ["S2", 500.0, 1.3]]],
-            "◇ 選了 RT 1.10 min 的峰；另一個可行選擇是 RT 1.30 min 的峰",
+            "◇ 另一可行峰：RT 1.30 min",
         ),
     ],
 )

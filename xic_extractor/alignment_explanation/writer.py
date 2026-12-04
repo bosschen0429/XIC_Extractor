@@ -32,11 +32,10 @@ _CELL_FIELDS = frozenset(
     {
         "feature_id",
         "sample_key",
-        "variant",
+        "state",
         "value",
         "apex_rt_min",
         "source",
-        "support_origin",
         "observation_ids",
         "signal_quality",
         "membership_risks",
@@ -328,12 +327,6 @@ class ExplanationReportWriter:
         """Add members of another batch's established group to the Matrix row."""
         self._members(self._groups[group_id], members)
 
-    def set_row_destination(self, group_id: str, destination: str) -> None:
-        self._db.execute(
-            "UPDATE groups SET destination=? WHERE id=?",
-            (destination, self._groups[group_id]),
-        )
-
     def add_cells(self, group_id: str, cells: Sequence[Mapping[str, Any]]) -> None:
         """A result row's cells; one cell per sample, scalars as columns.
 
@@ -348,15 +341,14 @@ class ExplanationReportWriter:
             sample_key = cell["sample_key"]
             sample = self._sample(sample_key)
             self._db.execute(
-                "INSERT INTO cells VALUES (?,?,?,?,?,NULL,?,?)",
+                "INSERT INTO cells VALUES (?,?,?,?,?,NULL,?)",
                 (
                     group,
                     sample,
-                    cell["variant"],
+                    cell["state"],
                     cell.get("value"),
                     cell.get("apex_rt_min"),
                     cell.get("source"),
-                    cell.get("support_origin", "unavailable"),
                 ),
             )
             self._risks(

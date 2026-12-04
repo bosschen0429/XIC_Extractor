@@ -221,10 +221,9 @@ def test_review_search_and_saved_results_keep_one_scroll_and_visible_evidence(
             writer.add_final_group(
                 group,
                 feature_id=group,
-                disposition="completed",
+                disposition="established",
                 members=[witness_member("S1", f"{group}-member", "obs-01")],
             )
-            writer.set_row_destination(group, "matrix")
 
     create_inspector_report(tmp_path, extend=more_rows)
     _open_results(page)

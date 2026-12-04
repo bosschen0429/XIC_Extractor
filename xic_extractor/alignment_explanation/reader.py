@@ -18,11 +18,19 @@ from typing import Any
 
 from xic_extractor.alignment_explanation.errors import CandidateNotFoundError
 
-from .storage import decode_review_curve, open_readonly, read_counts, read_run
+from .storage import (
+    ROW_DESTINATION,
+    decode_review_curve,
+    open_readonly,
+    read_counts,
+    read_run,
+)
 
 CandidateKey = tuple[str, str]
 
-_GROUPS = "SELECT id,feature_id,disposition,destination,center_mz,ppm FROM groups"
+_GROUPS = (
+    f"SELECT id,feature_id,disposition,{ROW_DESTINATION},center_mz,ppm FROM groups"
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -189,8 +197,8 @@ class _Report:
     ) -> dict[str, dict[str, dict[str, Any]]]:
         """Cells of the given rows (or of every row) by feature and sample."""
         query = (
-            "SELECT g.feature_id,c.group_id,c.sample,c.variant,c.value,c.apex_rt_min,"
-            "c.source,c.support_origin,"
+            "SELECT g.feature_id,c.group_id,c.sample,c.state,c.value,c.apex_rt_min,"
+            "c.source,"
             "(SELECT json_group_array(flag) FROM (SELECT flag FROM cell_risk_flags f "
             "WHERE f.group_id=c.group_id AND f.sample=c.sample ORDER BY flag)) "
             "FROM cells c JOIN groups g ON g.id=c.group_id"
@@ -231,11 +239,10 @@ class _Report:
             feature_id,
             group,
             sample,
-            variant,
+            state,
             value,
             apex,
             source,
-            origin,
             risk_flags,
         ) in rows:
             sid = self.samples[sample]
@@ -243,11 +250,10 @@ class _Report:
             result.setdefault(feature_id, {})[sid] = {
                 "feature_id": feature_id,
                 "sample_key": sid,
-                "variant": variant,
+                "state": state,
                 "value": value,
                 "apex_rt_min": apex,
                 "source": source,
-                "support_origin": origin,
                 "observation_ids": [key for key, _ in observed],
                 "signal_quality": [
                     {"observation_id": key, "low_signal_to_noise": bool(low)}
@@ -504,7 +510,7 @@ def read_review_curves(
 def read_row_cell_values(
     path: Path, feature_ids: Iterable[str], *, expected_attempt_id: str | None = None
 ) -> Iterator[tuple[str, str, float | None, str, float | None]]:
-    """Read owner value, support origin and selected apex of the given rows."""
+    """Read owner value, cell state and selected apex of the given rows."""
     with open_readonly(path, expected_attempt_id=expected_attempt_id) as db:
         yield from query_row_cell_values(db, feature_ids)
 
@@ -513,7 +519,7 @@ def query_row_cell_values(
     db: sqlite3.Connection, feature_ids: Iterable[str]
 ) -> Iterator[tuple[str, str, float | None, str, float | None]]:
     yield from db.execute(
-        "SELECT g.feature_id,s.sample_key,c.value,c.support_origin,c.apex_rt_min "
+        "SELECT g.feature_id,s.sample_key,c.value,c.state,c.apex_rt_min "
         "FROM cells c JOIN groups g ON g.id=c.group_id "
         "JOIN samples s ON s.id=c.sample "
         "WHERE g.feature_id IN (SELECT value FROM json_each(?)) "

@@ -61,7 +61,7 @@ def test_normalized_links_preserve_candidate_query_and_inspector_scope(tmp_path)
     assert result.selected_count == 1
     item = payload["items"][0]
     assert json.loads(item["id"])[-1] == "G1"
-    assert item["group_counts"]["unrecorded"] == len(item["samples"])
+    assert item["group_counts"]["detect"] == len(item["samples"])
     assert [group["feature_id"] for group in detail["groups"]] == ["G1"]
     assert "destination" in detail["groups"][0]
     assert detail["groups"][0]["cells"]
@@ -72,16 +72,16 @@ def test_group_query_keeps_unlinked_stored_cells_scoped_and_readable(tmp_path):
 
     def other_group_and_hold(writer):
         writer.add_final_group(
-            "G2", feature_id="G2", disposition="completed", members=[]
+            "G2", feature_id="G2", disposition="established", members=[]
         )
-        writer.add_cells("G2", [{**stored_cell, "variant": "not_searched"}])
+        writer.add_cells("G2", [{**stored_cell, "state": "not_searched"}])
 
     report, _, _ = create_inspector_report(
         tmp_path,
         candidate={"method_subject_id": "M1", "neutral_loss_tag": "dR"},
         cells=[
-            {"sample_key": "S1", "variant": "numeric", "value": 1000.0},
-            {**stored_cell, "variant": "not_searched"},
+            {"sample_key": "S1", "state": "detected", "value": 1000.0},
+            {**stored_cell, "state": "not_searched"},
         ],
         extend=other_group_and_hold,
     )
@@ -100,9 +100,9 @@ def test_group_query_keeps_unlinked_stored_cells_scoped_and_readable(tmp_path):
     assert {witness["sample_key"] for witness in item["witnesses"]} == {"S1"}
 
     assert item["group_counts"] == {
-        "detect": 0,
+        "detect": 1,
         "backfill": 0,
-        "unrecorded": 1,
+        "unrecorded": 0,
         "empty": 1,
         "missing": 0,
         "unresolved": 0,
@@ -267,8 +267,8 @@ def test_source_strata_use_only_selected_samples_actual_cells(tmp_path):
     report, _, _ = create_inspector_report(
         tmp_path,
         cells=[
-            {"sample_key": "S1", "variant": "numeric", "value": 1000.0},
-            {"sample_key": "S2", "variant": "unavailable", "value": None},
+            {"sample_key": "S1", "state": "detected", "value": 1000.0},
+            {"sample_key": "S2", "state": "unavailable", "value": None},
         ],
     )
     full = served_payload(report, ALL_SAMPLES)
@@ -370,7 +370,7 @@ def test_recovery_origin_survives_zero_terminal_final_cell_binding(tmp_path):
             ]
         },
         base_cell={
-            "support_origin": "backfilled",
+            "state": "backfilled",
             "observation_ids": ["obs-01"],
         },
         extend=backfill_recovery,
@@ -413,8 +413,8 @@ def test_sample_answers_keep_null_zero_and_unknown_distinct(
     report, _, _ = create_inspector_report(
         tmp_path,
         cells=[
-            {"sample_key": "S1", "variant": "unavailable", "value": None},
-            {"sample_key": "S2", "variant": "numeric", "value": 0},
+            {"sample_key": "S1", "state": "unavailable", "value": None},
+            {"sample_key": "S2", "state": "detected", "value": 0},
         ],
     )
 
@@ -426,9 +426,9 @@ def test_sample_answers_keep_null_zero_and_unknown_distinct(
     assert samples["S1"]["blank_reason"] == "unavailable"
     assert "blank_reason" not in samples["S2"]
     assert item["group_counts"] == {
-        "detect": 0,
+        "detect": 1,
         "backfill": 0,
-        "unrecorded": 1,
+        "unrecorded": 0,
         "empty": 1,
         "missing": 0,
         "unresolved": 0,
@@ -491,13 +491,13 @@ def test_source_labels_explain_recorded_group_and_sample_outcome(
     cells = [
         {
             "sample_key": "S1",
-            "variant": "numeric",
+            "state": "detected",
             "value": 1000.0,
             "source": source_code,
         },
         {
             "sample_key": "S2",
-            "variant": "numeric",
+            "state": "detected",
             "value": 700.0,
             "source": source_code,
         },
@@ -512,7 +512,7 @@ def test_source_labels_explain_recorded_group_and_sample_outcome(
     item = payload["items"][0]
     assert len(item["samples"]) == sample_count
     assert ("已建立" if state == "established" else "暫定") in item["title"]
-    assert item["group_counts"]["unrecorded"] == sample_count
+    assert item["group_counts"]["detect"] == sample_count
     assert item["method_label"] == "NL 116.0474"
     assert all("blank_reason" not in s for s in item["samples"])
     assert not any(
@@ -520,7 +520,7 @@ def test_source_labels_explain_recorded_group_and_sample_outcome(
         for token in ("G1", "G1", "一致", "成功", "有效", "信心", "原始理由")
     )
     for sample in item["samples"]:
-        assert sample["support_origin"]["kind"] == "unavailable"
+        assert sample["support_origin"]["kind"] == "detected"
         assert sample["risk_labels"] == []
 
 
@@ -539,15 +539,19 @@ def _create_nearest_mz_db(directory, rows):
                 for sid, mz, rt in row["witnesses"]
             ]
             writer.add_final_group(
-                rid, feature_id=rid, disposition="recorded", members=members
+                rid,
+                feature_id=rid,
+                disposition="established"
+                if row.get("route", "matrix") == "matrix"
+                else "provisional",
+                members=members,
             )
-            writer.set_row_destination(rid, row.get("route", "matrix"))
             writer.add_cells(
                 rid,
                 [
                     {
                         "sample_key": sid,
-                        "variant": "unresolved" if row.get("unresolved") else "numeric",
+                        "state": "unresolved" if row.get("unresolved") else "detected",
                         "value": None if row.get("unresolved") else 10,
                     }
                     for sid in row.get(

@@ -37,9 +37,11 @@ def create_review_batch(tmp_path, sample_count=2, *, keep_curves=False):
                 if isinstance(value, int)
             ]
             writer.add_final_group(
-                rid, feature_id=rid, disposition="recorded", members=members
+                rid,
+                feature_id=rid,
+                disposition="established" if route == "matrix" else "provisional",
+                members=members,
             )
-            writer.set_row_destination(rid, route)
             peaks = {
                 member["sample_key"]: member["physical_peak_keys"] for member in members
             }
@@ -48,7 +50,7 @@ def create_review_batch(tmp_path, sample_count=2, *, keep_curves=False):
                 [
                     {
                         "sample_key": sid,
-                        "variant": "numeric" if isinstance(value, int) else value,
+                        "state": "detected" if isinstance(value, int) else value,
                         "value": value if isinstance(value, int) else None,
                         "observation_ids": peaks.get(sid, []),
                         "apex_rt_min": 1 if isinstance(value, int) else None,
@@ -111,15 +113,14 @@ def create_nearest_review_batch(tmp_path):
                 ],
             }
             writer.add_final_group(
-                rid, feature_id=rid, disposition="recorded", members=[member]
+                rid, feature_id=rid, disposition="established", members=[member]
             )
-            writer.set_row_destination(rid, "matrix")
             writer.add_cells(
                 rid,
                 [
                     {
                         "sample_key": "S1",
-                        "variant": "unresolved" if unresolved else "numeric",
+                        "state": "unresolved" if unresolved else "detected",
                         "value": None if unresolved else 100.0,
                     }
                 ],
@@ -256,12 +257,11 @@ def create_inspector_report(
             "G1",
             **{
                 "feature_id": "G1",
-                "disposition": "completed",
+                "disposition": "established",
                 "members": [witness_member(sid, hypothesis_id, "obs-01")],
                 **(group or {}),
             },
         )
-        writer.set_row_destination("G1", "matrix")
         writer.add_cells(
             "G1",
             cells
@@ -269,7 +269,7 @@ def create_inspector_report(
             else [
                 {
                     "sample_key": sid,
-                    "variant": "numeric",
+                    "state": "detected",
                     "value": 1000.0,
                     **(base_cell or {}),
                 }

@@ -20,10 +20,16 @@ from pathlib import Path
 from typing import Any
 
 from .errors import ExplanationError, ExplanationUnavailableError
-from .review import SUPPORT_ORIGINS
+from .review import CELL_STATES, VALUE_STATES
 
 EXPLANATION_ARTIFACT_NAME = "alignment_explanation.sqlite"
-_ORIGINS = ", ".join(f"'{origin}'" for origin in sorted(SUPPORT_ORIGINS))
+_STATES = ", ".join(f"'{state}'" for state in CELL_STATES)
+_VALUED = ", ".join(f"'{state}'" for state in VALUE_STATES)
+ROW_DESTINATION = (
+    "CASE WHEN feature_id IS NULL THEN NULL "
+    "WHEN disposition = 'established' THEN 'matrix' ELSE 'archive' END"
+)
+"""A row's destination, read from its disposition; a non-row group has none."""
 
 SCHEMA = f"""
 CREATE TABLE run (
@@ -63,7 +69,6 @@ CREATE TABLE groups (
     id INTEGER PRIMARY KEY,
     feature_id TEXT UNIQUE,
     disposition TEXT NOT NULL,
-    destination TEXT CHECK (destination IN ('matrix', 'archive')),
     center_mz REAL,
     ppm REAL
 ) STRICT;
@@ -81,13 +86,12 @@ CREATE TABLE member_peaks (
 CREATE TABLE cells (
     group_id INTEGER NOT NULL REFERENCES groups,
     sample INTEGER NOT NULL REFERENCES samples,
-    variant TEXT NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ({_STATES})),
     value REAL,
     apex_rt_min REAL,
     position_rt_min REAL,
     source TEXT,
-    support_origin TEXT NOT NULL
-        CHECK (support_origin IN ({_ORIGINS})),
+    CHECK ((value IS NOT NULL) = (state IN ({_VALUED}))),
     PRIMARY KEY (group_id, sample)
 ) STRICT, WITHOUT ROWID;
 CREATE TABLE cell_risk_flags (
@@ -156,11 +160,11 @@ CREATE VIEW review_items AS
         NULL AS sample_key,
         json_array(CASE WHEN feature_id IS NULL THEN 'group' ELSE 'row' END,
             COALESCE(feature_id, CAST(id AS TEXT))) AS sort_key,
-        CASE WHEN feature_id IS NOT NULL THEN destination END AS destination,
+        {ROW_DESTINATION} AS destination,
         (SELECT COUNT(*) FROM cells c
-         WHERE c.group_id = groups.id AND c.variant = 'numeric') AS numeric_count,
+         WHERE c.group_id = groups.id AND c.value IS NOT NULL) AS numeric_count,
         (SELECT COUNT(*) FROM cells c
-         WHERE c.group_id = groups.id AND c.variant = 'unresolved')
+         WHERE c.group_id = groups.id AND c.state = 'unresolved')
             AS unresolved_count
     FROM groups
     UNION ALL
@@ -316,7 +320,7 @@ def read_counts(connection: sqlite3.Connection) -> dict[str, Any]:
             "SELECT COUNT(*) FROM candidates"
         ).fetchone()[0],
         "matrix_row_count": connection.execute(
-            "SELECT COUNT(*) FROM groups WHERE destination = 'matrix'"
+            f"SELECT COUNT(*) FROM groups WHERE {ROW_DESTINATION} = 'matrix'"
         ).fetchone()[0],
         "reason_counts": dict(sorted(reasons.items())),
     }
