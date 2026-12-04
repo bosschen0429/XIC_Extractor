@@ -113,12 +113,7 @@ export function renderResults() {
   if (timeline) {
     const downloads = el("div", undefined, "artifact-list");
     for (const artifact of timeline.artifacts || [])
-      downloads.append(
-        artifactLink(
-          artifact,
-          artifact.path === timeline.tsv_path ? "下載 TSV" : "下載 JSON",
-        ),
-      );
+      downloads.append(artifactLink(artifact, "下載 TSV"));
     renderTimeline(timeline, downloads);
   }
   const exclusion = analysis.snapshot.results.exclusion;

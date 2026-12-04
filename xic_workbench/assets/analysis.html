@@ -209,7 +209,7 @@
   <div class="tools-layout">
     <nav class="tools-nav" aria-label="工具">
       <button type="button" data-tool="timeline" aria-current="page">
-        <strong>進樣時間軸</strong><small>上機順序、間隔與儀器通道</small>
+        <strong>儀器狀態</strong><small>每針的管柱溫度、泵壓與異常提醒</small>
       </button>
       <button type="button" data-tool="exclusion">
         <strong>DDA 排除清單</strong><small>空白 RAW → Method Editor CSV</small>
@@ -218,11 +218,11 @@
     <section id="tool-timeline" class="card tool-panel" aria-labelledby="timeline-title">
       <div class="tool-head">
         <div>
-          <h2 id="timeline-title">進樣時間軸</h2>
-          <p class="subtle">只讀 RAW 檔頭與儀器通道，不選樣本、不改數值。</p>
+          <h2 id="timeline-title">儀器狀態</h2>
+          <p class="subtle">找出儀器數值和前後針明顯不同的針；只讀 RAW，不改數值。</p>
         </div>
         <button type="button" id="timeline-start" form="timeline-form" class="primary" data-analysis-idle>
-          <svg class="icon"><use href="#i-play" /></svg>建立時間軸
+          <svg class="icon"><use href="#i-play" /></svg>檢查
         </button>
       </div>
       <form id="timeline-form">
@@ -236,15 +236,10 @@
           <input id="timeline-output" class="path" required data-analysis-idle />
           <button type="button" data-browse="timeline-output" aria-label="瀏覽結果存放位置" data-analysis-idle>瀏覽</button>
         </div>
-        <div class="path-line">
-          <label for="timeline-sld">序列檔（選用）</label>
-          <input id="timeline-sld" class="path" placeholder="比對排程與實際進樣" data-analysis-idle />
-          <button type="button" data-browse="timeline-sld" data-kind="sequence" aria-label="瀏覽序列檔" data-analysis-idle>瀏覽</button>
-        </div>
       </form>
       <p id="timeline-error" class="inline-status error" role="alert" hidden></p>
       <div class="job-slot" data-job-slot="timeline"></div>
-      <section id="timeline-result" class="tool-result" aria-label="進樣時間軸結果" hidden></section>
+      <section id="timeline-result" class="tool-result" aria-label="儀器狀態結果" hidden></section>
     </section>
     <section id="tool-exclusion" class="card tool-panel" aria-labelledby="exclusion-title" hidden>
       <div class="tool-head">

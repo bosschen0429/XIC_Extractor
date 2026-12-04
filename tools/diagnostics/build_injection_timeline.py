@@ -77,7 +77,8 @@ def main(argv: list[str] | None = None) -> int:
     result = publish_injection_timeline(
         args.raw_root,
         args.dll_dir,
-        args.output,
+        args.output.with_suffix(".tsv"),
+        output_json=args.output,
         sld_paths=args.sld,
         policy=policy,
         progress=lambda done, total, message: print(
@@ -90,7 +91,7 @@ def main(argv: list[str] | None = None) -> int:
                 "output": str(args.output),
                 "injections": result["injection_count"],
                 "duplicates": result["duplicate_copy_count"],
-                "flagged": result["flagged_count"],
+                "attention": result["attention_count"],
                 "elapsed_seconds": result["elapsed_seconds"],
             }
         )

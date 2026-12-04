@@ -1,4 +1,4 @@
-"""Workbench injection timeline journey, substituting only Thermo RAW reads."""
+"""Workbench instrument status journey, substituting only Thermo RAW reads."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ pytestmark = pytest.mark.browser_e2e
 pytest_plugins = ("tests.browser_diagnostics",)
 
 
-def test_tools_page_builds_a_timeline_and_flags_a_short_run_before_a_long_one(
+def test_instrument_status_flags_a_short_run_before_a_long_one(
     workbench, tmp_path, monkeypatch
 ):
     raw_dir = tmp_path / "batch"
@@ -55,20 +55,20 @@ def test_tools_page_builds_a_timeline_and_flags_a_short_run_before_a_long_one(
     expect(tool).to_be_visible()
     tool.get_by_label("RAW 資料夾", exact=True).fill(str(raw_dir))
     tool.get_by_label("結果存放位置", exact=True).fill(str(tmp_path / "out"))
-    tool.get_by_role("button", name="建立時間軸").click()
+    tool.get_by_role("button", name="檢查", exact=True).click()
 
-    result = page.get_by_role("region", name="進樣時間軸結果")
-    expect(result.locator(".tool-result-summary")).to_have_text("2 針 · 1 針可能受擾動")
+    result = page.get_by_role("region", name="儀器狀態結果")
+    expect(result.locator(".tool-result-summary")).to_have_text("2 針 · 1 針需留意")
     flagged = result.locator("tr.flagged")
     expect(flagged).to_have_count(1)
     expect(flagged).to_contain_text("sample")
     expect(flagged).to_contain_text("blank（15.0）")
+    expect(flagged).to_contain_text("短方法後緊接長方法")
     expect(result.get_by_role("columnheader", name="CC_Temp °C")).to_be_visible()
 
     (folder,) = (tmp_path / "out").iterdir()
     with page.expect_download() as tsv:
         result.get_by_role("link", name="下載 TSV").click()
     assert (
-        tsv.value.path().read_bytes()
-        == (folder / "injection_timeline.tsv").read_bytes()
+        tsv.value.path().read_bytes() == (folder / "instrument_status.tsv").read_bytes()
     )

@@ -24,14 +24,17 @@ from time import perf_counter
 from typing import Any
 
 from xic_extractor.analysis_set import discover_raw_files
+from xic_extractor.configuration.execution_profile import RAW_HEADER_READ_THREADS
 from xic_extractor.diagnostics.injection_timeline_review import (
     PerturbationPolicy,
+    TraceSummary,
     compare_sequence,
     possibly_perturbed,
     raw_trace_reader,
     summarize_instrument_traces,
     validate_perturbation_policy,
 )
+from xic_extractor.execution.workers import iter_thread_results
 from xic_extractor.injection_timeline import build_injection_timeline
 from xic_extractor.raw_reader import preflight_raw_reader, read_raw_injection_header
 from xic_extractor.raw_sequence import read_sld_injections
@@ -73,28 +76,33 @@ def check_inputs(
 def publish_injection_timeline(
     raw_root: Path,
     dll_dir: Path,
-    output_json: Path,
+    output_tsv: Path,
     *,
+    output_json: Path | None = None,
     sld_paths: Sequence[Path] = (),
     policy: PerturbationPolicy | None = None,
     progress: Callable[[int, int, str], None] | None = None,
 ) -> dict[str, Any]:
-    """Write the timeline JSON and a readable TSV beside it."""
-    if output_json.suffix.lower() != ".json":
-        raise ValueError("output must have a .json suffix")
+    """Write the readable TSV, and the full JSON record when asked for."""
+    if output_tsv.suffix.lower() != ".tsv":
+        raise ValueError("output must have a .tsv suffix")
     started = perf_counter()
     policy = policy or PerturbationPolicy()
     validate_perturbation_policy(policy)
     paths = check_inputs(raw_root, dll_dir, sld_paths)
-    headers = []
-    for index, path in enumerate(paths, start=1):
-        if progress is not None:
-            progress(index - 1, len(paths) + 1, f"讀取 RAW 檔頭：{path.name}")
-        headers.append(read_raw_injection_header(path, dll_dir))
+    if progress is not None:
+        progress(0, 2, f"讀取 {len(paths)} 個 RAW 檔頭")
+    headers = list(
+        iter_thread_results(
+            lambda path: read_raw_injection_header(path, dll_dir),
+            paths,
+            max_workers=RAW_HEADER_READ_THREADS,
+        )
+    )
     timeline = build_injection_timeline(headers)
     flags = [possibly_perturbed(row, policy) for row in timeline]
     if progress is not None:
-        progress(len(paths), len(paths) + 1, "讀取儀器通道")
+        progress(1, 2, "讀取儀器通道")
     traces = summarize_instrument_traces(timeline, raw_trace_reader(dll_dir))
     labels = sorted({item.label for items in traces.values() for item in items})
     scheduled = tuple(
@@ -140,25 +148,27 @@ def publish_injection_timeline(
         "sequence_comparisons": [asdict(row) for row in comparisons],
         "elapsed_seconds": perf_counter() - started,
     }
-    output_json.parent.mkdir(parents=True, exist_ok=True)
-    output_json.write_text(
-        json.dumps(
-            payload,
-            default=_datetime_json,
-            indent=2,
-            ensure_ascii=False,
-            allow_nan=False,
+    output_tsv.parent.mkdir(parents=True, exist_ok=True)
+    if output_json is not None:
+        output_json.write_text(
+            json.dumps(
+                payload,
+                default=_datetime_json,
+                indent=2,
+                ensure_ascii=False,
+                allow_nan=False,
+            )
+            + "\n",
+            encoding="utf-8",
         )
-        + "\n",
-        encoding="utf-8",
-    )
-    tsv = output_json.with_suffix(".tsv")
+    tsv = output_tsv
     rows = []
     for row, flag in zip(timeline, flags, strict=True):
         record = {**asdict(row), "possibly_perturbed": flag}
         rows.append(
             {
                 **{key: record[key] for key in _COLUMNS},
+                "attention": attention(flag, traces.get(row.injection_order, ())),
                 "instrument_method": row.header.instrument_method,
                 "acquisition_source": row.header.acquisition_source,
                 "copy_count": len(row.copy_paths),
@@ -185,6 +195,7 @@ def publish_injection_timeline(
             stream,
             fieldnames=(
                 *_COLUMNS,
+                "attention",
                 "instrument_method",
                 "acquisition_source",
                 "copy_count",
@@ -199,13 +210,15 @@ def publish_injection_timeline(
         writer.writeheader()
         writer.writerows(rows)
     return {
-        "output_dir": str(output_json.parent),
-        "json_path": str(output_json),
+        "output_dir": str(tsv.parent),
         "tsv_path": str(tsv),
-        "published_paths": [str(output_json), str(tsv)],
+        "published_paths": [
+            str(tsv),
+            *([str(output_json)] if output_json is not None else []),
+        ],
         "injection_count": len(timeline),
         "duplicate_copy_count": len(paths) - len(timeline),
-        "flagged_count": sum(flags),
+        "attention_count": sum(bool(row["attention"]) for row in rows),
         "trace_labels": labels,
         "rows": [
             {
@@ -216,6 +229,18 @@ def publish_injection_timeline(
         ],
         "elapsed_seconds": payload["elapsed_seconds"],
     }
+
+
+def attention(perturbed: bool, traces: Sequence[TraceSummary]) -> str:
+    """Why a person should look at this injection, in the table's own words."""
+    reasons = [
+        f"{item.label} 起點 {item.start_vs_neighbours:+.2f}"
+        for item in traces
+        if item.unusual and item.start_vs_neighbours is not None
+    ]
+    if perturbed:
+        reasons.append("短方法後緊接長方法")
+    return "；".join(reasons)
 
 
 def _datetime_json(value: object) -> str:

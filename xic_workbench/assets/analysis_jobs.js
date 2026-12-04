@@ -51,7 +51,7 @@ const jobNames = {
   samples: "讀取樣本資訊",
   curation: "整理矩陣",
   exclusion: "DDA 排除清單",
-  timeline: "進樣時間軸",
+  timeline: "儀器狀態",
 };
 const jobPage = { targeted: "targeted", curation: "untargeted" };
 export const pageOf = (job) => job?.page || jobPage[job?.kind] || "untargeted";

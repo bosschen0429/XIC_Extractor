@@ -314,12 +314,11 @@ class AnalysisJobs:
             raw_dir = Path(values["raw_dir"]).expanduser().resolve()
             output_root = Path(values["output_dir"]).expanduser().resolve()
             stamp = time.strftime("%Y%m%d_%H%M%S")
-            folder = output_root / f"{stamp}_injection_timeline_{raw_dir.name}"
+            folder = output_root / f"{stamp}_instrument_status_{raw_dir.name}"
             return publish_injection_timeline(
                 raw_dir,
                 Path(values["dll_dir"]),
-                folder / "injection_timeline.json",
-                sld_paths=[Path(path) for path in values.get("sld") or []],
+                folder / "instrument_status.tsv",
                 progress=self._progress,
             )
         if kind == "exclusion":

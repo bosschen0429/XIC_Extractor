@@ -1095,8 +1095,14 @@
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
-.timeline-table tr.flagged {
+.timeline-table tr.flagged td.attention {
+  color: var(--warn);
+  font-weight: 600;
+}
+.timeline-table td.unusual {
   background: var(--warn-soft);
+  color: var(--warn);
+  font-weight: 650;
 }
 @media (max-width: 860px) {
   .tools-layout {

@@ -248,6 +248,7 @@ def test_cli_persists_policy_provenance_and_review_values(
             "maximum": 32.0,
             "end": 26.0,
             "start_vs_neighbours": None,
+            "unusual": False,
         }
     ]
     assert data["instrument_trace_ranges"] == {
@@ -298,3 +299,26 @@ def test_a_trace_start_is_compared_with_neighbours_that_ran_the_same_method() ->
     assert deviation["s3"] == pytest.approx(6.0)
     assert deviation["s1"] == pytest.approx(0.0)
     assert deviation["other"] is None
+
+
+def test_a_channel_start_far_outside_the_batch_spread_asks_for_attention() -> None:
+    """Twelve injections of one method start within a tenth of a degree; one
+    starts six degrees warm, as after a hot method, and only it is unusual."""
+    from xic_extractor.applications.injection_timeline import attention
+
+    rows = build_injection_timeline(
+        [header(f"s{i:02d}", 70 * i, 60) for i in range(12)]
+    )
+    starts = {f"s{i:02d}": 26.0 + 0.03 * ((i * 7) % 5 - 2) for i in range(12)}
+    starts["s06"] = 32.0
+    summaries = summarize_instrument_traces(
+        rows,
+        lambda raw_path: (
+            InstrumentTrace("CC_Temp °C", (starts[Path(raw_path).stem], 26.0)),
+        ),
+    )
+    flagged = {
+        row.raw_stem: attention(False, summaries[row.injection_order]) for row in rows
+    }
+    assert [stem for stem, text in flagged.items() if text] == ["s06"]
+    assert flagged["s06"].startswith("CC_Temp °C 起點 +6.0")

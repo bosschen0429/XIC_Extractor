@@ -7,13 +7,17 @@ from collections import defaultdict
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
-from statistics import fmean
+from statistics import median
 from typing import TYPE_CHECKING
+
+import numpy as np
 
 from xic_extractor.alignment.injection_displacement import (
     NEIGHBOURS,
     neighbour_deviations,
 )
+from xic_extractor.configuration.execution_profile import RAW_HEADER_READ_THREADS
+from xic_extractor.execution.workers import iter_thread_results
 from xic_extractor.injection_timeline import Injection, acquisition_key
 from xic_extractor.raw_reader import InstrumentTrace, read_raw_instrument_traces
 
@@ -106,6 +110,13 @@ class TraceSummary:
     maximum: float
     end: float
     start_vs_neighbours: float | None = None
+    unusual: bool = False
+
+
+UNUSUAL_SPREAD = 10.0
+"""How many robust standard deviations of the batch's ``start_vs_neighbours``
+make a channel start unusual. On the 20260810 oil batch, steady injections sit
+below 6 and the warm-column starts after a hot method sit between 20 and 240."""
 
 
 def raw_trace_reader(
@@ -131,23 +142,34 @@ def summarize_instrument_traces(
     summaries: dict[int, list[TraceSummary]] = defaultdict(list)
     starts: dict[tuple[str, str], dict[str, float]] = defaultdict(dict)
     sequences: dict[str, list[str]] = defaultdict(list)
-    for row in timeline:
-        key = str(row.injection_order)
-        sequences[row.header.instrument_method].append(key)
+
+    def summarize(row: Injection) -> list[TraceSummary]:
+        found = []
         for trace in traces_of(row.header.raw_path):
-            if not trace.values:
+            values = np.asarray(trace.values, dtype=float)
+            if not values.size:
                 continue
-            summaries[row.injection_order].append(
+            found.append(
                 TraceSummary(
                     label=trace.label,
-                    start=trace.values[0],
-                    mean=fmean(trace.values),
-                    minimum=min(trace.values),
-                    maximum=max(trace.values),
-                    end=trace.values[-1],
+                    start=float(values[0]),
+                    mean=float(values.mean()),
+                    minimum=float(values.min()),
+                    maximum=float(values.max()),
+                    end=float(values[-1]),
                 )
             )
-            starts[(row.header.instrument_method, trace.label)][key] = trace.values[0]
+        return found
+
+    read = iter_thread_results(
+        summarize, list(timeline), max_workers=RAW_HEADER_READ_THREADS
+    )
+    for row, found in zip(timeline, read, strict=True):
+        key = str(row.injection_order)
+        sequences[row.header.instrument_method].append(key)
+        for item in found:
+            summaries[row.injection_order].append(item)
+            starts[(row.header.instrument_method, item.label)][key] = item.start
     deviations: dict[tuple[str, str], float] = {}
     for (method, label), values in starts.items():
         sequence = sequences[method]
@@ -160,13 +182,33 @@ def summarize_instrument_traces(
         }
         for key, deviation in neighbour_deviations(values, neighbours).items():
             deviations[(key, label)] = deviation
+    unusual = _unusual(deviations)
     return {
         order: tuple(
             replace(
                 item,
                 start_vs_neighbours=deviations.get((str(order), item.label)),
+                unusual=(str(order), item.label) in unusual,
             )
             for item in items
         )
         for order, items in summaries.items()
     }
+
+
+def _unusual(deviations: dict[tuple[str, str], float]) -> set[tuple[str, str]]:
+    """Starts that stand out from the batch's own channel-to-channel spread;
+    a channel with no spread to measure flags nothing."""
+    by_label: dict[str, dict[str, float]] = defaultdict(dict)
+    for (key, label), value in deviations.items():
+        by_label[label][key] = value
+    flagged = set()
+    for label, values in by_label.items():
+        centre = median(values.values())
+        spread = 1.4826 * median(abs(value - centre) for value in values.values())
+        if spread <= 0:
+            continue
+        for key, value in values.items():
+            if abs(value - centre) >= UNUSUAL_SPREAD * spread:
+                flagged.add((key, label))
+    return flagged

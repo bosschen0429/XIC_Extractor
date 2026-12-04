@@ -42,12 +42,10 @@ export function bindTools() {
   bindJobButton($("timeline-start"), async () => {
     $("timeline-error").hidden = true;
     if (!readerReady()) return;
-    const sld = $("timeline-sld").value.trim();
     try {
       await analysis.start("timeline", {
         raw_dir: $("timeline-raw").value.trim(),
         output_dir: $("timeline-output").value.trim(),
-        sld: sld ? [sld] : [],
         dll_dir: state.config.settings.dll_dir,
       });
     } catch (error) {
@@ -87,11 +85,8 @@ export function renderTimeline(result, downloads) {
   host.hidden = false;
   const summary = el(
     "p",
-    `${result.injection_count} 針` +
-      (result.duplicate_copy_count
-        ? `（另有 ${result.duplicate_copy_count} 個重複複本）`
-        : "") +
-      ` · ${result.flagged_count} 針可能受擾動`,
+    `${result.injection_count} 針 · ` +
+      (result.attention_count ? `${result.attention_count} 針需留意` : "沒有需留意的針"),
     "tool-result-summary",
   );
   const head = el("div", undefined, "tool-result-head");
@@ -102,12 +97,12 @@ export function renderTimeline(result, downloads) {
   for (const [text, title] of [
     ["#", "上機順序"],
     ["RAW", ""],
+    ["提醒", "和全批相比明顯偏離的通道，或短方法後緊接長方法；是提示，不是判定"],
     ["開始", "採集開始時間"],
     ["長度 min", "這一針的採集長度"],
-    ["前一針", "時間上緊鄰的前一針與其長度"],
+    ["前一針", "時間上緊鄰的前一針與其長度（min）"],
     ["間隔 min", "前一針結束到這一針開始"],
-    ["可能受擾動", "短方法後緊接長方法；門檻是提示，不是判定"],
-    ...labels.map((label) => [label, "起點與前後同方法進樣的差距"]),
+    ...labels.map((label) => [label, "起點與前後同方法針的差距"]),
   ]) {
     const cell = el("th", text);
     if (title) cell.title = title;
@@ -116,27 +111,32 @@ export function renderTimeline(result, downloads) {
   table.append(header);
   for (const row of result.rows || []) {
     const line = el("tr");
-    if (row.possibly_perturbed) line.className = "flagged";
+    if (row.attention) line.className = "flagged";
     const previous = row.previous_raw_stem
       ? `${row.previous_raw_stem}（${minutes(row.previous_run_length_min)}）`
       : "—";
+    const reasons = row.attention ? row.attention.split("；") : [];
     for (const [value, cls] of [
       [row.injection_order, "num"],
       [row.raw_stem, "mono"],
+      [row.attention, "attention"],
       [clock(row.acquisition_start), "num"],
       [minutes(row.run_length_min), "num"],
       [previous, "mono"],
       [minutes(row.idle_min), "num"],
-      [row.possibly_perturbed ? "是" : "", ""],
-      ...labels.map((label) => {
-        const value = row[`${label} start vs neighbours`];
-        return [
-          value == null || value === "" ? "—" : Number(value).toFixed(2),
-          "num",
-        ];
-      }),
     ])
       line.append(el("td", String(value), cls));
+    for (const label of labels) {
+      const value = row[`${label} start vs neighbours`];
+      const cell = el(
+        "td",
+        value == null || value === "" ? "—" : Number(value).toFixed(2),
+        "num",
+      );
+      if (reasons.some((reason) => reason.startsWith(`${label} 起點`)))
+        cell.classList.add("unusual");
+      line.append(cell);
+    }
     table.append(line);
   }
   const scroll = el("div", undefined, "table-scroll");
