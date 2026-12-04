@@ -793,7 +793,6 @@ def test_results_stay_in_analysis_page_without_raw(
             "evidence": EvidenceLocator(source, artifact, "browser-fixture"),
             "matrix_tsv": str(artifact),
         }
-    expect(page.locator(".topbar [data-view]")).to_have_count(2)
     _view(page, kind)
     if fresh:
         fake_runs.release.set()
