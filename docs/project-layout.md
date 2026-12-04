@@ -5,9 +5,9 @@
 
 ## Repository Tree
 
-目錄清單看 `git ls-files`，各 package 的責任看 module docstring 與模組責任。
+目錄清單看 `git ls-files`，各 package 的責任看 module docstring。
 `xic_extractor/output/` 是輸出**程式**；根目錄 `output/` 是不追蹤的執行**產物**。
-`alignment/` 同時容納演算法、流程、I/O 與交付 adapter，不是純計算層。`docs/` 根目錄只放 `ui-design.md` 與本檔。
+`alignment/` 同時容納演算法、流程、I/O 與交付 adapter，不是純計算層。`docs/` 根目錄只放本檔。
 
 ## 新檔案放哪裡
 
@@ -38,11 +38,7 @@ Repo root 留給專案級設定、必要入口與主要目錄。Git、套件與�
 | 內容 | 位置 |
 | --- | --- |
 | 產品行為與科學規則 | `docs/product/<topic>.md` |
-| Readiness 與 expected-diff | `docs/agent/product-validation-contract.md` |
-| Writer authority | `decision-policy.md` |
 | 架構與依賴 | `docs/architecture/` |
-| UI 設計原則 | `docs/ui-design.md` |
-| 診斷結論與重跑條件 | `docs/agent/diagnostic-ledger.md` |
 | 要做的事：計畫、acceptance、未決的產品決策 | GitHub Issue |
 | 交付的 diff、驗證結果、review 結論 | GitHub PR body |
 | 下一步 1–3 個動作、目前卡點 | 本機 `.handoffs/`（不追蹤） |

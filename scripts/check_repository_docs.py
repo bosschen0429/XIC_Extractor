@@ -1,8 +1,9 @@
-"""CI guard: relative links in tracked Markdown and HTML resolve.
+"""CI guard: tracked Markdown and HTML do not point at missing documents.
 
 Each relative link must point at a tracked file or directory, so a moved or
 deleted document cannot leave a dangling route. Absolute paths (``/...``) are
-server routes and are not checked.
+server routes and are not checked. A Markdown file named in Markdown prose or
+code, linked or not, must have a tracked file with the same name.
 
 Exit code 0 when clean, 1 with one line per problem otherwise.
 """
@@ -22,6 +23,7 @@ _INLINE_CODE_RE = re.compile(r"`[^`\n]*`")
 _LINK_RE = re.compile(r"\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
 _HREF_RE = re.compile(r'\bhref="([^"]+)"')
 _SCHEME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
+_NAMED_MARKDOWN_RE = re.compile(r"(?<![\w./-])(?:[\w.-]+/)*([\w.-]+\.md)(?![\w-])")
 
 
 def tracked_paths(root: Path) -> tuple[str, ...]:
@@ -66,9 +68,19 @@ def broken_links(
     return problems
 
 
+def missing_named_documents(source: str, text: str, names: set[str]) -> list[str]:
+    text = _LINK_RE.sub("]", _FENCE_RE.sub("", text))
+    return [
+        f"{source}: names missing document -> {match.group(0)}"
+        for match in _NAMED_MARKDOWN_RE.finditer(text)
+        if match.group(1) not in names
+    ]
+
+
 def check(root: Path) -> list[str]:
     paths = tracked_paths(root)
     tracked = set(paths)
+    names = {posixpath.basename(path) for path in paths}
     directories = {
         path[:index] for path in paths for index, char in enumerate(path) if char == "/"
     }
@@ -81,6 +93,8 @@ def check(root: Path) -> list[str]:
             continue
         text = source.read_text(encoding="utf-8")
         problems.extend(broken_links(path, text, tracked, directories))
+        if path.endswith(".md"):
+            problems.extend(missing_named_documents(path, text, names))
     return problems
 
 

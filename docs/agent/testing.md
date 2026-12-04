@@ -53,8 +53,6 @@ internal check retires its rejection tests in the same change.
    tests to incidental helper names, widget geometry, or object identity.
    One-time scans for retired identifiers belong in PR evidence.
 
-See the numerical regression oracles for the analytical references, reviewed acquisitions and limits of those comparisons.
-
 ## Choose The Observable
 
 | Surface | Protect |

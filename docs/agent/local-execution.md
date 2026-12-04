@@ -52,8 +52,7 @@ the public template.
 | THERMO_RAWFILE_READER_DLL_DIR | RawFileReader 8.0.42 DLL directory (not Xcalibur) |
 | XIC_MANUAL_2RAW_ROOT | manual-truth calibration inputs |
 
-Stable accepted-input paths and hashes live in
-Stable Inputs. The runner validates the selected inputs;
+The runner validates the selected inputs;
 do not silently substitute another dataset when the configured input is missing.
 
 Reader setup is documented in [the application guide](../../README.md#run-the-html-workbench).
@@ -107,8 +106,7 @@ The current command surface is:
     .venv\Scripts\python.exe -m scripts.run_alignment --help
 
 Output semantics, cell decisions and preset compatibility are owned by the
-code and tests that docs/product/quant-matrix.md, decision-policy.md and
-presets.md name. Task-specific paths and accepted parameter values stay in the
+code and tests that docs/product/quant-matrix.md names. Task-specific paths and accepted parameter values stay in the
 Issue or validation owner.
 
 ### Replay only the stage you changed
@@ -180,7 +178,7 @@ when settings need inspection, and keep timing outputs in the task-specific
 output directory.
 
 The live timing file is the heartbeat for interrupted runs; the final timing
-file is the completed history. Use `xic-performance-diagnosis` to interpret it.
+file is the completed history.
 
 On Windows the cache path budget is measured below the run directory: a
 141-character prefix plus a 48-character cache path leaves 70 of the 259

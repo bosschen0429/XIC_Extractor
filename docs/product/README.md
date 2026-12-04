@@ -5,8 +5,7 @@ XIC results — what the code and tests cannot explain on their own. Audience:
 maintainers, reviewers and agents changing product behavior. For operation and
 conceptual guides, use the [user guide index](../user/README.md); for module
 responsibilities, the [architecture index](../architecture/README.md);
-for task rules, [AGENTS.md](../../AGENTS.md). Terms are defined once in the
-Domain Glossary.
+for task rules, [AGENTS.md](../../AGENTS.md).
 
 ## Find The Rule Behind A Result
 
@@ -16,15 +15,12 @@ conceptual journey.
 
 | Analysis question | Topic owners |
 | --- | --- |
-| What evidence does my method search, and what do the inputs mean? | [Discovery](discovery.md), Presets, [Sample metadata and QC](sample-metadata-qc.md), [RAW evidence is a query](discovery.md#raw-evidence-is-a-query) |
-| How does a trace support a peak and an area? | Signal processing |
+| What evidence does my method search, and what do the inputs mean? | [Discovery](discovery.md), [Sample metadata and QC](sample-metadata-qc.md), [RAW evidence is a query](discovery.md#raw-evidence-is-a-query) |
 | How are RT differences between injections corrected? | [RT calibration](rt-calibration.md) |
-| Which observations belong to the same cross-sample feature? | [Alignment](alignment.md), Untargeted method |
+| Which observations belong to the same cross-sample feature? | [Alignment](alignment.md) |
 | What happens when a sample lacks usable evidence? | [Backfill](backfill.md) |
-| Why is an area counted, flagged, written or left blank? | Decision policy, Targeted selection |
-| What did I receive, and how can I inspect or prepare it for use? | Targeted workbook, [Quant Matrix](quant-matrix.md), [Workbench and review](workbench.md), Matrix Curation |
+| What did I receive, and how can I inspect or prepare it for use? | [Quant Matrix](quant-matrix.md), [Workbench and review](workbench.md) |
 | Which blank ions should a DDA method skip without losing a target? | [DDA exclusion lists](dda-exclusion-list.md) |
-| Which evidence establishes readiness? | Product validation contract |
 
 ## Authority Boundary
 
@@ -32,7 +28,6 @@ Topic pages summarize durable rules but do not replace their upstream owners.
 If a topic page conflicts with an owner below, the owner wins.
 
 - [Architecture](../architecture/README.md)
-- Product validation contract
 
 ## Contributor Rules
 
@@ -51,12 +46,7 @@ If a topic page conflicts with an owner below, the owner wins.
 
 ### Shared Conventions
 
-- **Evidence labels** are defined in the
-  product validation contract.
-- **Writer authority**: see Writer Authority.
-- The code and its tests are the executable contract;
-  module-ownership.md says which module
-  owns a behavior. Topic pages keep only boundaries, reasons, evidence and
+- The code and its tests are the executable contract. Topic pages keep only boundaries, reasons, evidence and
   limits.
 
 ## Writing Standard
@@ -72,8 +62,7 @@ contract change.
 3. **Rule words.** `must` / `must not` for a contract, `does` / `does not` for
    current behavior, `can` for a permitted option. Never `should`, `may` or
    `ideally` for a contract.
-4. **One word, one meaning.** Use the Domain Glossary
-   terms; do not introduce synonyms such as `rescue` or `repair` for Backfill.
+4. **One word, one meaning.** Use one term per concept; do not introduce synonyms such as `rescue` or `repair` for Backfill.
    Write identifiers in backticks with their exact spelling, and capitalize
    `Targeted` and `Untargeted` when they name a workflow.
 5. **No filler.** Delete words that do not change the meaning.

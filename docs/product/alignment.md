@@ -244,6 +244,4 @@ calibrated error rate.
 
 This page describes the source, which is not scientific validation; local
 diagnostics support only the data they compared, and tests confirm declared
-behavior. Retained fixtures and their interpretation are owned by the
-Diagnostic Ledger; evidence labels follow the
-Product Validation Contract.
+behavior.

@@ -63,3 +63,22 @@ def test_html_href_is_checked_and_server_routes_are_skipped(tmp_path: Path) -> N
     assert docs_check.check(root) == [
         "docs/user/guide.html: broken link -> ../gone.md#x"
     ]
+
+
+def test_markdown_naming_a_retired_document_is_reported(tmp_path: Path) -> None:
+    root = _repo(
+        tmp_path,
+        {
+            "docs/a.md": (
+                "Owned by `docs/agent/retired.md` and decision-policy.md.\n"
+                "See `topic.md`, docs/b.md and `docs/<topic>.md`.\n"
+            ),
+            "docs/b.md": "b\n",
+            "docs/product/topic.md": "topic\n",
+        },
+    )
+
+    assert docs_check.check(root) == [
+        "docs/a.md: names missing document -> docs/agent/retired.md",
+        "docs/a.md: names missing document -> decision-policy.md",
+    ]

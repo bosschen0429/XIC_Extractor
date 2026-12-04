@@ -97,6 +97,4 @@ arguments, and the code and its tests own layout, views and interactions.
 - A frozen release is verified only by its artifact build and smoke run;
   source tests cover the Python and resource contract.
 
-See also Targeted workbook ·
-[Quant Matrix](quant-matrix.md) · Matrix Curation ·
-Dependency direction
+See also [Quant Matrix](quant-matrix.md)
