@@ -25,6 +25,7 @@ from xic_extractor.alignment.cross_sample.peak_groups import (
     CrossSamplePeakGroupHypothesis,
 )
 from xic_extractor.alignment.feature_rt_trend import BackfillPeakLocation
+from xic_extractor.alignment.same_mass_elution_order import segment_in_place
 from xic_extractor.mass_accuracy import absolute_ppm_error
 from xic_extractor.peak_detection.cid_nl_method_assessment import (
     CidNlMethodAssessment,
@@ -399,12 +400,20 @@ def _localized_backfill_candidates(
     )
     if answer.state != "available":
         return ()
+    selected = answer.answer.selected_segment
+    if selected is not None:
+        selected = (
+            segment_in_place(
+                location.place, evaluation.segment_universe.segments, selected
+            )
+            or selected
+        )
     return tuple(
         candidate
         for candidate in candidates
         if candidate.peak_observation.physical_evaluation is not None
         and candidate.peak_observation.physical_evaluation.answer.selected_segment
-        == answer.answer.selected_segment
+        == selected
     )
 
 

@@ -18,6 +18,7 @@ from xic_extractor.alignment.ownership_models import SampleLocalMS1Owner
 from xic_extractor.alignment.peak_band_linking import LinkedPeakBand
 from xic_extractor.mass_accuracy import within_ppm
 from xic_extractor.peak_detection.observations import PeakObservation
+from xic_extractor.peak_detection.physical_peak_models import PhysicalSegment
 
 COMPANION_WINDOW_MIN = 1.5
 MIN_COMPANION_HEIGHT_RATIO = 0.2
@@ -35,16 +36,14 @@ type Place = tuple[bool, bool]
 """Whether a band is the earlier of two same-mass peaks, and the later."""
 
 
-def companions_in_own_xic(peak: PeakObservation) -> Companions | None:
-    """The peak's tallest neighbours in its own XIC; None if unmeasured."""
-    evaluation = peak.physical_evaluation
-    if evaluation is None:
-        return None
-    own = evaluation.answer.selected_segment
-    if own is None or own.height <= 0:
+def segment_companions(
+    segments: Sequence[PhysicalSegment], own: PhysicalSegment
+) -> Companions | None:
+    """One segment's tallest neighbours among its XIC's segments."""
+    if own.height <= 0:
         return None
     before = after = 0.0
-    for segment in evaluation.segment_universe.segments:
+    for segment in segments:
         offset = segment.apex_rt_min - own.apex_rt_min
         if _SAME_PEAK_MIN < abs(offset) <= COMPANION_WINDOW_MIN:
             ratio = segment.height / own.height
@@ -53,6 +52,54 @@ def companions_in_own_xic(peak: PeakObservation) -> Companions | None:
             else:
                 after = max(after, ratio)
     return before, after
+
+
+def companions_in_own_xic(peak: PeakObservation) -> Companions | None:
+    """The peak's tallest neighbours in its own XIC; None if unmeasured."""
+    evaluation = peak.physical_evaluation
+    if evaluation is None:
+        return None
+    own = evaluation.answer.selected_segment
+    if own is None:
+        return None
+    return segment_companions(evaluation.segment_universe.segments, own)
+
+
+def segment_in_place(
+    band: Place | None,
+    segments: Sequence[PhysicalSegment],
+    selected: PhysicalSegment,
+) -> PhysicalSegment | None:
+    """The segment the band corresponds to where ``selected`` is its companion's.
+
+    A location names an RT; the segment found there may be the other one of
+    the band's two. Then the band's own is the tallest segment on the side the
+    band always has empty, provided that segment has that side empty itself.
+    None when ``selected`` is in place, or when no segment is.
+    """
+    found = segment_companions(segments, selected)
+    if band is None or found is None:
+        return None
+    displaced_from = [
+        side
+        for side, empty in enumerate(band)
+        if empty
+        and found[side] >= MIN_DISPLACING_HEIGHT_RATIO
+        and found[1 - side] < MIN_COMPANION_HEIGHT_RATIO
+    ]
+    if not displaced_from:
+        return None
+    sign = -1 if displaced_from[0] == 0 else 1
+    candidates = [
+        segment
+        for segment in segments
+        if _SAME_PEAK_MIN
+        < (segment.apex_rt_min - selected.apex_rt_min) * sign
+        <= COMPANION_WINDOW_MIN
+        and segment.height >= MIN_DISPLACING_HEIGHT_RATIO * selected.height
+        and in_place(band, segment_companions(segments, segment))
+    ]
+    return max(candidates, key=lambda segment: segment.height, default=None)
 
 
 def band_place(

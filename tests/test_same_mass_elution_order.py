@@ -7,12 +7,39 @@ from xic_extractor.alignment.same_mass_elution_order import (
     band_place,
     keep_bands_in_place,
     out_of_place,
+    segment_in_place,
 )
+from xic_extractor.peak_detection.physical_peak_models import PhysicalSegment
 
 SAMPLES = tuple(f"S{i}" for i in range(1, 13))
 ALONE = (0.0, 0.0)
 FIRST_OF_TWO = (0.0, 1.5)
 SECOND_OF_TWO = (1.0, 0.0)
+EARLIER = (True, False)
+
+
+def _segment(apex: float, height: float) -> PhysicalSegment:
+    return PhysicalSegment(0, 2, 1, apex - 0.1, apex + 0.1, apex, height, 5, height, ())
+
+
+def test_a_forecast_landing_on_the_later_peak_is_answered_with_the_earlier_one():
+    """The band is the earlier of two. The location finds 12.29; the XIC also
+    holds 11.50, as tall and with nothing before it."""
+    front, rear = _segment(11.50, 100.0), _segment(12.29, 104.0)
+    assert segment_in_place(EARLIER, (front, rear), rear) is front
+    assert segment_in_place(EARLIER, (front, rear), front) is None
+    assert segment_in_place(None, (front, rear), rear) is None
+
+
+def test_no_segment_is_in_place_among_three_or_behind_another_peak():
+    low, front, rear = (
+        _segment(10.6, 60.0),
+        _segment(11.50, 100.0),
+        _segment(12.29, 104.0),
+    )
+    extra = _segment(13.0, 90.0)
+    assert segment_in_place(EARLIER, (low, front, rear), rear) is None
+    assert segment_in_place(EARLIER, (front, rear, extra), rear) is None
 
 
 def _places(assigned):

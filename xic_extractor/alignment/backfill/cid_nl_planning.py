@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from statistics import median
 from typing import TYPE_CHECKING
 
@@ -30,6 +30,7 @@ from xic_extractor.alignment.hypothesis_owner_adapter import (
 )
 from xic_extractor.alignment.ownership_models import SampleLocalMS1Owner
 from xic_extractor.alignment.rt_frame import SampleRtFrame
+from xic_extractor.alignment.same_mass_elution_order import band_place
 from xic_extractor.peak_detection.cid_nl_method_assessment import (
     CidNlMethodAssessment,
 )
@@ -82,6 +83,9 @@ def plan_grouped_cid_nl_backfills(
                 if has_cid_nl_activation_support(owner)
             )
             drift_offsets = _group_drift_offsets(group, rt_frame)
+            place = band_place(
+                group.owners, has_direct_support=has_cid_nl_activation_support
+            )
             locations = _feature_rt_trend(group).backfill_locations(
                 tuple(samples[sample_id].raw_stem for sample_id in sorted(target_ids)),
                 reference_samples=reference_samples,
@@ -95,7 +99,9 @@ def plan_grouped_cid_nl_backfills(
                     sample_key=sample_id,
                     group=group,
                     method_subject=subject,
-                    localization=locations[samples[sample_id].raw_stem],
+                    localization=replace(
+                        locations[samples[sample_id].raw_stem], place=place
+                    ),
                 )
                 for sample_id in sorted(target_ids)
             )

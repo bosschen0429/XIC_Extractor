@@ -17,6 +17,7 @@ from xic_extractor.acquisition_contract import (
 from xic_extractor.alignment.backfill.cid_nl_planning import CidNlBackfillQuestion
 from xic_extractor.alignment.cid_nl_inputs import UntargetedCidNlBackfillInput
 from xic_extractor.alignment.feature_rt_trend import BackfillPeakLocation
+from xic_extractor.alignment.same_mass_elution_order import segment_in_place
 from xic_extractor.configuration.signal_processing_profile import (
     SignalProcessingProfile,
 )
@@ -429,6 +430,26 @@ def backfill_untargeted_cid_nl_sample_subject(
             profile=signal_processing_profile,
             evaluation_sink=physical_evaluations.append,
         )
+        found = physical_evaluations[0]
+        own = (
+            segment_in_place(
+                localization.place,
+                found.segment_universe.segments,
+                found.answer.selected_segment,
+            )
+            if localization is not None and found.answer.selected_segment is not None
+            else None
+        )
+        if own is not None:
+            physical_evaluations.clear()
+            observation = physical_backfill_observation(
+                sample=sample,
+                trace=trace,
+                query_rt_min=own.apex_rt_min,
+                search_rt_window=(own.left_rt_min, own.right_rt_min),
+                profile=signal_processing_profile,
+                evaluation_sink=physical_evaluations.append,
+            )
         if physical_evaluations[0].reason != "incomplete_peak_context":
             break
     observations = (observation,) if observation is not None else ()
