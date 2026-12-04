@@ -216,6 +216,9 @@ class LinkedPeakBand:
     members: tuple[SampleLocalMS1Owner, ...]
     coefficients: DriftCoefficients = DriftCoefficients()
     drift_reference: tuple[tuple[str, ...], float] | None = None
+    same_mass_place: tuple[bool, bool] | None = None
+    """Whether the band is the earlier of two same-mass peaks, and the later;
+    None where its direct members do not show it."""
 
 
 def link_with_band_drift(

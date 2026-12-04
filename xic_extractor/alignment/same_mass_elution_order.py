@@ -175,6 +175,9 @@ def keep_bands_in_place(
 ) -> tuple[LinkedPeakBand, ...]:
     """Give each band with a known place the peak that has it in every injection.
 
+    The place is read once, here, from the band as it was linked, and stays
+    on the band: what plans and admits its Backfill reads it from there.
+
     A member out of the band's place leaves the band. Where the same injection
     holds a peak of that mass on the side of the member's displacing segment,
     itself in the band's place and in a smaller band, that peak takes the
@@ -239,11 +242,8 @@ def keep_bands_in_place(
                 members[source].remove(replacement)
                 members[index].append(replacement)
     kept = tuple(
-        band
-        if len(current) == len(band.members)
-        and all(a is b for a, b in zip(current, band.members, strict=True))
-        else LinkedPeakBand(tuple(current), band.coefficients, band.drift_reference)
-        for band, current in zip(bands, members, strict=True)
+        LinkedPeakBand(tuple(current), band.coefficients, band.drift_reference, place)
+        for band, current, place in zip(bands, members, places, strict=True)
         if current
     )
     return (*kept, *(LinkedPeakBand((owner,)) for owner in released))

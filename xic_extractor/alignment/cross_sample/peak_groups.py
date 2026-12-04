@@ -45,6 +45,9 @@ class BandInference:
 
     known_identity_label: str | None = None
     rt_drift: DriftCoefficients = DriftCoefficients()
+    same_mass_place: tuple[bool, bool] | None = None
+    """Whether the band is the earlier of two same-mass peaks, and the later,
+    as its direct members showed when it was linked."""
 
 
 @dataclass(frozen=True)

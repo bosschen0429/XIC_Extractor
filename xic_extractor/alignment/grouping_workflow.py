@@ -15,7 +15,6 @@ from xic_extractor.alignment.band_grouping import group_peak_bands
 from xic_extractor.alignment.band_identity import merge_one_band_groups
 from xic_extractor.alignment.cid_nl_grouping import (
     cid_nl_pair_failures,
-    has_cid_nl_activation_support,
 )
 from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.alignment.cross_sample.grouping_result import (
@@ -51,7 +50,6 @@ from xic_extractor.alignment.result.scientific_alignment import (
 from xic_extractor.alignment.row_contrast import reject_low_contrast_groups
 from xic_extractor.alignment.rt_frame import RtFrame, SampleRtFrame
 from xic_extractor.alignment.same_mass_elution_order import (
-    band_place,
     companions_in_own_xic,
     out_of_place,
 )
@@ -408,17 +406,13 @@ def admit_cid_nl_group_backfills(
         physical_peak_views=comparison_views,
         direct_only=True,
     )
-    places = {}
     eligible = []
     for proposal in proposals:
         group_id = proposal[0]
-        if group_id not in places:
-            places[group_id] = band_place(
-                by_id[group_id].owners,
-                has_direct_support=has_cid_nl_activation_support,
-            )
+        basis = by_id[group_id].inference_basis
         if proposal[1] in occupied or out_of_place(
-            places[group_id], companions_in_own_xic(proposal[2].peak)
+            basis.same_mass_place if basis is not None else None,
+            companions_in_own_xic(proposal[2].peak),
         ):
             assign(group_id, proposal[4], "claimed_elsewhere")
         else:

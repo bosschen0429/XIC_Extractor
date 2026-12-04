@@ -30,7 +30,6 @@ from xic_extractor.alignment.hypothesis_owner_adapter import (
 )
 from xic_extractor.alignment.ownership_models import SampleLocalMS1Owner
 from xic_extractor.alignment.rt_frame import SampleRtFrame
-from xic_extractor.alignment.same_mass_elution_order import band_place
 from xic_extractor.peak_detection.cid_nl_method_assessment import (
     CidNlMethodAssessment,
 )
@@ -83,8 +82,10 @@ def plan_grouped_cid_nl_backfills(
                 if has_cid_nl_activation_support(owner)
             )
             drift_offsets = _group_drift_offsets(group, rt_frame)
-            place = band_place(
-                group.owners, has_direct_support=has_cid_nl_activation_support
+            place = (
+                group.inference_basis.same_mass_place
+                if group.inference_basis is not None
+                else None
             )
             locations = _feature_rt_trend(group).backfill_locations(
                 tuple(samples[sample_id].raw_stem for sample_id in sorted(target_ids)),

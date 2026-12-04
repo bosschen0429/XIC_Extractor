@@ -222,7 +222,7 @@ def _group(
         members,
         disposition="established" if established else "provisional",
         evidence="known_identity" if label is not None else "peak_band",
-        inference_basis=BandInference(label, band.coefficients),
+        inference_basis=BandInference(label, band.coefficients, band.same_mass_place),
         drift_reference=band.drift_reference,
         member_risks=risks,
     )
