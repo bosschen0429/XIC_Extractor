@@ -7,7 +7,7 @@ scientific evidence.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict
 from typing import TYPE_CHECKING, Any
 
@@ -39,17 +39,22 @@ def competition_label(alternative: Mapping[str, Any]) -> str:
     """One line on what one recorded alternative would do with this cell's peak.
 
     A known other peak of this sample reads as another viable peak, named by
-    native apex RT, or by m/z where its RT matches the chosen one; the chosen
-    peak's RT is already on the same tooltip. Otherwise it counts the peaks
-    the alternative groups with this one and spans their native apex RT;
-    where they are is drawn on the RT trajectory, not listed here.
+    native apex RT, or by m/z where its RT matches the chosen one, or, where
+    both match, by its peak range (signal start–end RT) at the fewest decimals
+    that differ from the chosen one's; the chosen peak's RT is already on the
+    same tooltip. Otherwise it counts the peaks the alternative groups with
+    this one and spans their native apex RT; where they are is drawn on the
+    RT trajectory, not listed here.
     """
     if "other_choice" in alternative:
         chosen, other = alternative["chosen"], alternative["other_choice"]
         rt = f"{other[2]:.2f}"
-        if rt == f"{chosen[2]:.2f}":
-            return f"另一可行峰：m/z {other[1]:.4f}"
-        return f"另一可行峰：RT {rt} min"
+        if rt != f"{chosen[2]:.2f}":
+            return f"另一可行峰：RT {rt} min"
+        if "signal_rt_min" in alternative:
+            span = _peak_range(*alternative["signal_rt_min"])
+            return f"另一可行峰：峰範圍 {span} min"
+        return f"另一可行峰：m/z {other[1]:.4f}"
     peers = alternative["peers"]
     if not peers:
         return "可能不併入本組"
@@ -58,6 +63,16 @@ def competition_label(alternative: Mapping[str, Any]) -> str:
     )
     span = low if low == high else f"{low}–{high}"
     return f"可能改歸另一組：{len(peers)} 個峰，RT {span} min"
+
+
+def _peak_range(chosen: Sequence[float], other: Sequence[float]) -> str:
+    """The other peak's start–end RT, at the fewest decimals (2 to 4) that
+    tell it from the chosen one."""
+    for digits in (2, 3, 4):
+        text = f"{other[0]:.{digits}f}–{other[1]:.{digits}f}"
+        if text != f"{chosen[0]:.{digits}f}–{chosen[1]:.{digits}f}":
+            break
+    return text
 
 
 def competition_entry(
@@ -119,7 +134,7 @@ def _item_labels(view: ItemEvidence, samples):
 
 def _group_counts(samples: list[dict[str, Any]]) -> dict[str, int]:
     """Count samples by the extraction stage of their value, or why there is none."""
-    counts = dict.fromkeys(("detect", "backfill", "unrecorded", "empty", "missing"), 0)
+    counts = dict.fromkeys(("detect", "backfill", "empty", "missing"), 0)
     stage = {"detected": "detect", "backfilled": "backfill"}
     for sample in samples:
         if "quantitative_value" not in sample:
@@ -127,7 +142,7 @@ def _group_counts(samples: list[dict[str, Any]]) -> dict[str, int]:
         elif sample["quantitative_value"] is None:
             counts["empty"] += 1
         else:
-            counts[stage.get(sample["support_origin"]["kind"], "unrecorded")] += 1
+            counts[stage[sample["support_origin"]["kind"]]] += 1
     return counts
 
 

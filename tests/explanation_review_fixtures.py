@@ -93,7 +93,6 @@ def _group_with_missing_apex_review(
                 {
                     "sample_key": sid,
                     "subject_id": cid,
-                    "subject_kind": "peak_hypothesis",
                     "physical_peak_keys": [cid],
                 }
                 for cid, sid in keys
@@ -153,7 +152,6 @@ def _group_with_missing_apex_review(
                     {
                         "sample_key": owner,
                         "subject_id": peak,
-                        "subject_kind": "peak_hypothesis",
                         "physical_peak_keys": [peak],
                     }
                 ],
@@ -242,7 +240,6 @@ def _quality_review_report(tmp_path, *, membership_risks=None):
         {
             "sample_key": sid,
             "subject_id": f"member-{sid}",
-            "subject_kind": "peak_hypothesis",
             "physical_peak_keys": [f"obs-{sid}"],
         }
         for sid in ("S1", "S2")

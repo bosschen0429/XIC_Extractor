@@ -74,7 +74,6 @@ def test_three_cell_questions_keep_origins_values_and_real_risks(tmp_path):
     assert item["group_counts"] == {
         "detect": 1,
         "backfill": 1,
-        "unrecorded": 0,
         "empty": 1,
         "missing": 0,
         "unresolved": 0,
@@ -141,6 +140,32 @@ def test_known_alternative_reads_as_another_choice_not_a_verdict(chosen, other, 
             {"sample_id": "S2", "sample_label": "Display S2", "rt_min": other[2]}
         ],
     }
+
+
+@pytest.mark.parametrize(
+    "ranges,label",
+    [
+        pytest.param(
+            [[10.7251134096, 10.814753164533332], [10.7251134096, 10.822529446916667]],
+            "另一可行峰：峰範圍 10.73–10.82 min",
+            id="85raw-pooled-QC7",
+        ),
+        pytest.param(
+            [[16.979556817583333, 17.14445840425], [17.020702584516666, 17.1444584]],
+            "另一可行峰：峰範圍 17.02–17.14 min",
+            id="85raw-BC1028",
+        ),
+        pytest.param(
+            [[1.0, 1.101], [1.0, 1.104]],
+            "另一可行峰：峰範圍 1.000–1.104 min",
+            id="more-decimals-only-where-two-would-tie",
+        ),
+    ],
+)
+def test_another_peak_at_the_same_mz_and_apex_reads_by_its_peak_range(ranges, label):
+    same = ["S2", 416.20908, 10.7857]
+    entry = {"chosen": same, "other_choice": same, "signal_rt_min": ranges}
+    assert competition_label(entry) == label
 
 
 def test_competition_names_the_other_group_by_sample_and_measured_rt(tmp_path):
@@ -235,3 +260,51 @@ def test_competition_names_what_the_alternative_does_with_this_peak(risks, expec
     from xic_extractor.alignment_explanation.review import competition_alternatives
 
     assert competition_alternatives(risks, "S2") == expected
+
+
+def _risk_owner(sample, end, key):
+    """A risk names an owner by its facts, signal start/end RT and peak key."""
+    return [sample, 500.0, 1.0, 0.9, end, key]
+
+
+B1, B2, B3 = (_risk_owner(f"S{i}", 1.1, f"S{i}-peak") for i in (1, 2, 3))
+B2_TWIN = _risk_owner("S2", 1.13, "S2-twin")
+BACKFILL_FLAGS = ["accepted_competition", "backfill_competition"]
+
+
+@pytest.mark.parametrize(
+    ("risk", "expected"),
+    [
+        pytest.param(
+            {
+                "risk_flags": BACKFILL_FLAGS,
+                "selected_owners": [B1, B2, B3],
+                "alternative_partition": [[B1, B2_TWIN]],
+            },
+            [
+                {
+                    "chosen": B2[:3],
+                    "other_choice": B2_TWIN[:3],
+                    "signal_rt_min": [B2[3:5], B2_TWIN[3:5]],
+                }
+            ],
+            id="same-group-backfill-twin",
+        ),
+        pytest.param(
+            {
+                "risk_flags": BACKFILL_FLAGS,
+                "selected_owners": [B1, B2],
+                "alternative_partition": [[B2, B3]],
+            },
+            [{"peers": [B3[:3]]}],
+            id="same-peak-claimed-by-another-group",
+        ),
+    ],
+)
+def test_peaks_sharing_their_facts_are_told_apart_by_identity(risk, expected):
+    """Backfill's same-group rival is the group's original members with the
+    twin, while another sample's Backfill (S3) was also accepted; the same
+    peak offered to another group is regrouped there."""
+    from xic_extractor.alignment_explanation.review import competition_alternatives
+
+    assert competition_alternatives([risk], "S2") == expected

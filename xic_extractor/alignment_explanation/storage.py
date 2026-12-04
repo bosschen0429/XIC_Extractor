@@ -108,7 +108,6 @@ CREATE TABLE cell_competition (
     position INTEGER NOT NULL,
     alternative TEXT NOT NULL CHECK (json_type(alternative) = 'object'),
     PRIMARY KEY (group_id, sample, batch, position),
-    UNIQUE (group_id, sample, alternative),
     FOREIGN KEY (group_id, sample) REFERENCES cells
 ) STRICT, WITHOUT ROWID;
 CREATE TABLE cell_peaks (

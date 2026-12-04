@@ -151,7 +151,6 @@ def witness_member(sample_key: str, hypothesis_id: str, *peaks: str) -> dict:
     return {
         "sample_key": sample_key,
         "subject_id": hypothesis_id,
-        "subject_kind": "peak_hypothesis",
         "physical_peak_keys": list(peaks),
     }
 

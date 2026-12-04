@@ -65,13 +65,6 @@ INSERT INTO main.group_candidates
     JOIN main.members m ON m.id = mp.member;
 """
 
-_CELL = "VALUES (:group,:sample,{})"
-_MEMBER_CELL = (
-    "SELECT c.group_id,c.sample,{} FROM members m "
-    "JOIN cells c ON c.group_id=m.group_id AND c.sample=m.sample "
-    "WHERE m.id=:member"
-)
-
 
 def _low_signal_to_noise(quality: Mapping[str, Any]) -> int | None:
     flag = quality.get("low_signal_to_noise")
@@ -91,6 +84,7 @@ class ExplanationReportWriter:
         self._groups: dict[str, int] = {}
         self._candidates: dict[tuple[str, str], int] = {}
         self._risk_batch = 0
+        self._competition: dict[tuple[int, int], set[str]] = {}
         self.candidate_count = 0
         self.record_count = 0
 
@@ -352,8 +346,7 @@ class ExplanationReportWriter:
                 ),
             )
             self._risks(
-                _CELL,
-                {"group": group, "sample": sample},
+                (group, sample),
                 cell.get("membership_risks", ()),
                 sample_key,
                 batch=0,
@@ -376,35 +369,35 @@ class ExplanationReportWriter:
 
     def _risks(
         self,
-        cell: str,
-        key: Mapping[str, Any],
+        cell: tuple[int, int],
         risks: Iterable[Mapping[str, Any]],
         sample_key: str,
         *,
         batch: int,
     ) -> None:
-        """Record risks on the cell ``cell`` selects with ``key``.
+        """Record risks on the (group, sample) cell ``cell``.
 
         A flag or a competing alternative the cell already has is kept once.
         """
         risks = tuple(risks)
         self._db.executemany(
-            "INSERT OR IGNORE INTO cell_risk_flags " + cell.format(":flag"),
-            ({**key, "flag": flag} for risk in risks for flag in risk["risk_flags"]),
+            "INSERT OR IGNORE INTO cell_risk_flags VALUES (?,?,?)",
+            ((*cell, flag) for risk in risks for flag in risk["risk_flags"]),
         )
+        alternatives = [
+            encode_json(alternative)
+            for alternative in competition_alternatives(risks, sample_key)
+        ]
+        if not alternatives:
+            return
+        seen = self._competition.setdefault(cell, set())
+        kept = [text for text in dict.fromkeys(alternatives) if text not in seen]
+        seen.update(kept)
         self._db.executemany(
-            "INSERT OR IGNORE INTO cell_competition "
-            + cell.format(":batch,:position,:alternative"),
+            "INSERT INTO cell_competition VALUES (?,?,?,?,?)",
             (
-                {
-                    **key,
-                    "batch": batch,
-                    "position": position,
-                    "alternative": encode_json(alternative),
-                }
-                for position, alternative in enumerate(
-                    competition_alternatives(risks, sample_key)
-                )
+                (*cell, batch, position, alternative)
+                for position, alternative in enumerate(kept)
             ),
         )
 
@@ -419,13 +412,15 @@ class ExplanationReportWriter:
             member = self._member_ids.get((sample_key, subject_id))
             if member is None:
                 continue
-            self._risks(
-                _MEMBER_CELL,
-                {"member": member[0]},
-                (risk,),
-                sample_key,
-                batch=self._risk_batch,
-            )
+            cell = member[1], self._sample(sample_key)
+            if (
+                self._db.execute(
+                    "SELECT 1 FROM cells WHERE group_id=? AND sample=?", cell
+                ).fetchone()
+                is None
+            ):
+                continue
+            self._risks(cell, (risk,), sample_key, batch=self._risk_batch)
 
     def set_cell_position(self, group_id: str, sample_key: str, rt_min: float) -> None:
         """The recorded group position used to inspect an empty cell."""

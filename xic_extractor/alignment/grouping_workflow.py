@@ -38,6 +38,7 @@ from xic_extractor.alignment.hypothesis_owner_adapter import (
 from xic_extractor.alignment.membership_risk import (
     AcceptedMembershipRisk,
     measured_members,
+    risk_members,
 )
 from xic_extractor.alignment.ownership_models import SampleLocalMS1Owner
 from xic_extractor.alignment.peak_band_linking import MAX_BAND_PRECURSOR_SPAN_PPM
@@ -542,7 +543,7 @@ def admit_cid_nl_group_backfills(
         if alternatives:
             other_group_id, _, other_owner, _, _ = eligible[alternatives[0]]
             alternative_partition = (
-                measured_members((*by_id[other_group_id].owners, other_owner)),
+                risk_members((*by_id[other_group_id].owners, other_owner)),
             )
             flags.extend(("accepted_competition", "backfill_competition"))
         if unlocated:
@@ -565,7 +566,7 @@ def admit_cid_nl_group_backfills(
             risks[i] = AcceptedMembershipRisk(
                 status="accepted",
                 phase="backfill",
-                selected_owners=measured_members(peers),
+                selected_owners=risk_members(peers),
                 alternative_partition=alternative_partition,
                 equivalent_alternatives=(),
                 rt_basis="unlocated" if unlocated else "band_location",

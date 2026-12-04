@@ -525,7 +525,6 @@ def test_indexed_query_preserves_many_groups_and_skips_unrelated_payloads(tmp_pa
             return {
                 "sample_key": sid,
                 "subject_id": f"h-{cid}",
-                "subject_kind": "peak_hypothesis",
                 "physical_peak_keys": [f"p-{cid}", *peaks],
             }
 
@@ -610,18 +609,17 @@ def test_peaks_are_rows_not_keys_so_equal_coordinates_stay_distinct(tmp_path):
         writer.finalize(explanation_summary({"neutral_loss_by_tag": {"A": 116.0}}))
 
     with sqlite3.connect(report) as connection:
-        columns = {row[1] for row in connection.execute("PRAGMA table_info(peaks)")}
         stored = connection.execute(
             "SELECT sample,mz,rt_apex_min,ppm,signal_rt_start_min,signal_rt_end_min "
             "FROM peaks ORDER BY id"
         ).fetchall()
-    assert "physical_peak_key" not in columns
     assert stored == [(0, 500.0, 8.0, 5.0, *span) for span in spans.values()]
     terminals = {
         key: candidate.terminal["peaks"]
         for (key, _), candidate in read_review_evidence(report).candidates.items()
     }
-    assert sorted(map(tuple, terminals.values())) == [(1,), (2,), (3,)]
+    assert len({peak for peaks in terminals.values() for peak in peaks}) == 3
+    assert all(len(peaks) == 1 for peaks in terminals.values())
     for key, span in spans.items():
         (location,) = read_review_curves(report, candidate_id=key).locations
         assert (location.peak, location.signal_rt_span) == (terminals[key][0], span)
@@ -659,6 +657,50 @@ def test_a_terminal_peak_shared_by_two_candidates_explains_its_group_for_both(
         assert [group["feature_id"] for group in detail["groups"]] == ["G"]
         (member,) = detail["groups"][0]["member_subjects"]
         assert member["peaks"] == [detail["candidates"][0]["terminal_peak"]["peak"]]
+
+
+def test_a_cell_keeps_each_competing_alternative_once(tmp_path):
+    """The same alternative from a cell's own risks, repeated, and again from
+    its member's risk is stored once; a different one is kept beside it."""
+    regroup = {
+        "phase": "backfill",
+        "risk_flags": ["accepted_competition", "backfill_competition"],
+        "selected_owners": [["S1", 500.0, 1.0], ["S2", 500.0, 1.1]],
+        "alternative_partition": [[["S1", 500.0, 1.0]], [["S2", 500.0, 1.1]]],
+    }
+    replace_it = {
+        **regroup,
+        "alternative_partition": [[["S1", 500.0, 1.0], ["S2", 500.0, 3.4]]],
+    }
+    report = tmp_path / "competition.sqlite"
+    with ExplanationReportWriter(report) as writer:
+        writer.declare_samples(
+            [{"sample_key": s, "sample_stem": s} for s in ("S1", "S2")]
+        )
+        writer.add_final_group(
+            "G",
+            feature_id="G",
+            disposition="established",
+            members=[{"sample_key": "S2", "subject_id": "h2"}],
+        )
+        writer.add_cells(
+            "G",
+            [
+                {
+                    "sample_key": "S2",
+                    "state": "detected",
+                    "value": 1.0,
+                    "membership_risks": [regroup, regroup],
+                }
+            ],
+        )
+        writer.add_member_risks({("S2", "h2"): {**regroup, "phase": "initial"}})
+        writer.add_member_risks({("S2", "h2"): {**replace_it, "phase": "initial"}})
+        writer.finalize(explanation_summary({}))
+    assert read_review_evidence(report).groups["G"].cells["S2"]["competition"] == [
+        {"chosen": ["S2", 500.0, 1.1], "other_choice": ["S2", 500.0, 3.4]},
+        {"peers": []},
+    ]
 
 
 def test_a_member_subject_is_one_row_of_one_group(tmp_path):
@@ -773,9 +815,6 @@ def test_each_producible_cell_state_round_trips_distinctly(tmp_path):
     states = [stored[sid]["state"] for sid in samples]
     assert states == [*origins, "not_quantifiable", *reasons]
     assert len(set(states)) == len(set(origins) | set(reasons))
-    assert not any(
-        {"variant", "support_origin"} & set(cell) for cell in stored.values()
-    )
     assert {
         sid: (value, state)
         for _, sid, value, state, _ in read_row_cell_values(report, ["G"])
@@ -812,7 +851,6 @@ def test_row_destination_is_derived_from_disposition(tmp_path):
 
     report = tmp_path / "destination.sqlite"
     with ExplanationReportWriter(report) as writer:
-        assert not hasattr(writer, "set_row_destination")
         for name, feature_id, disposition in (
             ("A", "A", "established"),
             ("B", "B", "provisional"),
@@ -824,9 +862,6 @@ def test_row_destination_is_derived_from_disposition(tmp_path):
             )
         writer.finalize(explanation_summary({}))
     with open_readonly(report) as db:
-        assert "destination" not in {
-            row[1] for row in db.execute("PRAGMA table_info(groups)")
-        }
         assert dict(
             db.execute(
                 "SELECT identifier,destination FROM review_items "

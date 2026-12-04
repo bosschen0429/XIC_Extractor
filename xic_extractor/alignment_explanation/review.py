@@ -41,16 +41,20 @@ def competition_alternatives(
 ) -> list[dict[str, list[Any]]]:
     """What each recorded alternative does with one cell's peak.
 
-    A peak is its full owner key (sample, measured m/z, native apex RT), so
-    another peak of the same sample is not mistaken for it. Where the
+    A risk names a peak by its facts (sample, measured m/z, native apex RT),
+    then its selected signal's start and end RT and its physical peak key;
+    peaks are compared on all of it, so another peak of the same sample is not
+    mistaken for this one even where they share the facts. Where the
     alternative keeps this group's other members but takes exactly one other
     peak of this sample in place of this one, the entry is
     ``{"chosen": peak, "other_choice": that peak}``: another viable choice,
-    not a verdict. Otherwise it is ``{"peers": [...]}``, the peaks the
-    alternative groups this sample's signal with (a same-sample peak placed in
-    an unrelated group stands for this one); empty when only "this peak may
-    not join this group" is known. Alternatives are compared configurations,
-    not published features.
+    not a verdict; where the two share the facts, ``"signal_rt_min"`` adds
+    each one's signal [start, end] RT, chosen first, which tells them apart.
+    Otherwise it is ``{"peers": [...]}``, the peaks the alternative groups
+    this sample's signal with (a same-sample peak placed in an unrelated group
+    stands for this one); empty when only "this peak may not join this group"
+    is known. Entries name peaks by their facts. Alternatives are compared
+    configurations, not published features.
     """
     entries: list[dict[str, list[Any]]] = []
     for risk in risks:
@@ -58,7 +62,7 @@ def competition_alternatives(
             risk["risk_flags"]
         ):
             continue
-        selected = [list(owner) for owner in risk["selected_owners"]]
+        selected = [tuple(owner) for owner in risk["selected_owners"]]
         own = [owner for owner in selected if owner[0] == sample_key]
         if len(own) != 1:
             continue
@@ -69,15 +73,17 @@ def competition_alternatives(
             *risk.get("equivalent_alternatives", []),
         ]:
             entry = _alternative_for(
-                peak, selected, [[list(owner) for owner in g] for g in partition]
+                peak, selected, [[tuple(owner) for owner in g] for g in partition]
             )
-            if entry is not None and entry not in entries:
+            if entry is not None:
                 entries.append(entry)
     return entries
 
 
 def _alternative_for(
-    peak: list[Any], selected: list[list[Any]], partition: list[list[list[Any]]]
+    peak: tuple[Any, ...],
+    selected: list[tuple[Any, ...]],
+    partition: list[list[tuple[Any, ...]]],
 ) -> dict[str, list[Any]] | None:
     group = next((group for group in partition if peak in group), None)
     if group is None:
@@ -87,11 +93,20 @@ def _alternative_for(
             other, other_group = others[0]
             rest = [owner for owner in other_group if owner != other]
             if any(owner in selected for owner in rest):
-                return {"chosen": peak, "other_choice": other}
+                return _other_choice(peak, other)
             group = [peak, *rest]
     if sorted(group) == sorted(selected):
         return None
-    return {"peers": [owner for owner in group if owner != peak]}
+    return {"peers": [list(owner[:3]) for owner in group if owner != peak]}
+
+
+def _other_choice(
+    peak: tuple[Any, ...], other: tuple[Any, ...]
+) -> dict[str, list[Any]]:
+    entry = {"chosen": list(peak[:3]), "other_choice": list(other[:3])}
+    if entry["chosen"] == entry["other_choice"] and min(len(peak), len(other)) > 3:
+        entry["signal_rt_min"] = [list(peak[3:5]), list(other[3:5])]
+    return entry
 
 
 def group_attention(disposition: Any) -> bool:

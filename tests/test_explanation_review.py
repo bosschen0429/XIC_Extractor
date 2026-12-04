@@ -284,6 +284,60 @@ def test_accepted_competition_roundtrip_keeps_sample_attribution_and_values(tmp_
     assert matrix.read_bytes() == original
 
 
+def test_a_rival_sharing_mz_and_apex_reads_as_another_choice_by_peak_range(tmp_path):
+    """Two peaks of one sample at the same m/z and apex RT, apart only in their
+    selected signal: band linking keeps one and records the other as a
+    rival; the recorded alternative names it, not this group again."""
+    from dataclasses import asdict, replace
+
+    from tests.membership_fixtures import cid_nl_owner
+    from xic_extractor.alignment.band_grouping import group_peak_bands
+    from xic_extractor.alignment.config import AlignmentConfig
+    from xic_extractor.alignment.rt_frame import SampleRtFrame
+
+    order = {"S1": 1, "S2": 2, "S3": 3}
+    owners = [
+        cid_nl_owner(sid, "a", apex_rt=1.0 + 0.05 * index)
+        for index, sid in enumerate(order)
+    ]
+    chosen = owners[1]
+    longer = replace(chosen.peak, rt=(*chosen.peak.rt[:-1], chosen.peak.rt[-1] + 0.03))
+    twin = replace(
+        chosen, hypothesis=replace(chosen.hypothesis, hypothesis_id="twin", peak=longer)
+    )
+    assert (twin.peak.mz, twin.peak.rt_apex_min) == (
+        chosen.peak.mz,
+        chosen.peak.rt_apex_min,
+    )
+    groups = group_peak_bands(
+        (*owners, twin),
+        config=AlignmentConfig(),
+        rt_frame=SampleRtFrame(injections=InjectionSequence(order)),
+    )
+    (row,) = (group for group in groups if group.destination == "matrix")
+    assert row.owners == tuple(owners)
+    risk = dict(row.member_risks)[chosen.owner_id]
+    assert risk.risk_flags == ("accepted_competition",)
+
+    report, _ = _quality_review_report(
+        tmp_path, membership_risks={"S2": [asdict(risk)]}
+    )
+    assert _cells(report)["G1", "S2"]["competition"] == [
+        {
+            "chosen": ["S2", 500.0, 1.05],
+            "other_choice": ["S2", 500.0, 1.05],
+            "signal_rt_min": [[1.0, chosen.peak.rt[-1]], [1.0, longer.rt[-1]]],
+        }
+    ]
+    item = prepare_report(
+        report, SelectionRequest(strategy="query", group_ids=("G1",))
+    ).payload["items"][0]
+    (sample,) = (s for s in item["samples"] if s["sample_id"] == "S2")
+    assert [entry["label"] for entry in sample["competition"]] == [
+        "另一可行峰：峰範圍 1.00–1.13 min"
+    ]
+
+
 def test_production_publication_automatically_includes_recorded_risk(
     tmp_path, monkeypatch
 ):

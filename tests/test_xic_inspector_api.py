@@ -102,7 +102,6 @@ def test_group_query_keeps_unlinked_stored_cells_scoped_and_readable(tmp_path):
     assert item["group_counts"] == {
         "detect": 1,
         "backfill": 0,
-        "unrecorded": 0,
         "empty": 1,
         "missing": 0,
         "unresolved": 0,
@@ -363,7 +362,6 @@ def test_recovery_origin_survives_zero_terminal_final_cell_binding(tmp_path):
             "members": [
                 {
                     "sample_key": "S1",
-                    "subject_kind": "peak_hypothesis",
                     "subject_id": "hypothesis-01",
                     "physical_peak_keys": ["obs-01"],
                 }
@@ -428,7 +426,6 @@ def test_sample_answers_keep_null_zero_and_unknown_distinct(
     assert item["group_counts"] == {
         "detect": 1,
         "backfill": 0,
-        "unrecorded": 0,
         "empty": 1,
         "missing": 0,
         "unresolved": 0,
