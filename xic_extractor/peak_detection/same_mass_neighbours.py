@@ -18,6 +18,10 @@ from xic_extractor.peak_detection.physical_peak_models import (
 
 NEIGHBOUR_WINDOW_MIN = 1.5
 MIN_NEIGHBOUR_HEIGHT_RATIO = 0.05
+COMPARABLE_HEIGHT_RATIO = 0.2
+"""A neighbour at least this tall is a peak comparable to the peak itself:
+what linking pairs across injections and a row's place counts as a companion.
+Shorter neighbours only show that a side is not empty."""
 SAME_PEAK_MIN = 0.1
 
 type Neighbours = tuple[tuple[float, float], ...]
@@ -42,6 +46,17 @@ def segment_neighbours(
             <= NEIGHBOUR_WINDOW_MIN
             and segment.height >= MIN_NEIGHBOUR_HEIGHT_RATIO * own.height
         )
+    )
+
+
+def comparable_offsets(
+    neighbours: Neighbours | None, window_min: float
+) -> tuple[float, ...]:
+    """Offsets of the comparable neighbours within ``window_min``."""
+    return tuple(
+        offset
+        for offset, ratio in neighbours or ()
+        if ratio >= COMPARABLE_HEIGHT_RATIO and abs(offset) <= window_min
     )
 
 

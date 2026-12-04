@@ -20,7 +20,10 @@ from xic_extractor.alignment.rt_drift import (
 )
 from xic_extractor.injection_timeline import InjectionSequence
 from xic_extractor.mass_accuracy import within_ppm
-from xic_extractor.peak_detection.same_mass_neighbours import Neighbours
+from xic_extractor.peak_detection.same_mass_neighbours import (
+    Neighbours,
+    comparable_offsets,
+)
 
 MAX_INJECTION_GAP = 8
 INJECTION_GAP_WEIGHT_MIN = 0.005
@@ -103,8 +106,8 @@ def _linked_components(
 
     Peaks of one mass around one RT keep their elution order and spacing from
     one injection to the next, whatever moves them together. A link between
-    two injections implies a shift; when both peaks have a same-mass neighbour
-    at one offset, the shift also joins that pair, and both pairs say the same
+    two injections implies a shift; when both peaks have a comparable same-mass
+    neighbour at one offset, the shift also joins that pair, and both pairs say the same
     thing about the two injections. Such links are made before every other
     link, so a peak follows its own line through a step that would otherwise
     bring it nearer to a neighbouring line's earlier peak. Without a same-mass
@@ -119,16 +122,12 @@ def _linked_components(
     stems = [point[0] for _, point in ordered]
     ranks = [injections.position(stem) for stem in stems]
     offsets = [
-        tuple(
-            offset
-            for offset, _ in point[4] or ()
-            if abs(offset) <= SHARED_SHIFT_WINDOW_MIN
-        )
-        for _, point in ordered
+        comparable_offsets(point[4], SHARED_SHIFT_WINDOW_MIN) for _, point in ordered
     ]
 
     def alone(i: int, j: int) -> bool:
-        """False when both peaks have a same-mass neighbour at one offset."""
+        """False when both peaks have a comparable same-mass neighbour at one
+        offset."""
         return not any(
             abs(left - right) <= MAX_SHARED_SHIFT_DIFFERENCE_MIN
             for left in offsets[i]
@@ -539,11 +538,11 @@ def join_bands_across_gaps(
     @cache
     def neighbours(i: int) -> list[list[float]]:
         return [
-            [
-                offset
-                for offset, _ in owner.same_mass_neighbours or ()
-                if abs(offset) <= 2 * MAX_CALIBRATED_RT_STEP_MIN
-            ]
+            list(
+                comparable_offsets(
+                    owner.same_mass_neighbours, 2 * MAX_CALIBRATED_RT_STEP_MIN
+                )
+            )
             for owner in bands[i].members
         ]
 

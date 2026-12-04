@@ -19,13 +19,13 @@ from xic_extractor.alignment.peak_band_linking import LinkedPeakBand
 from xic_extractor.mass_accuracy import within_ppm
 from xic_extractor.peak_detection.physical_peak_models import PhysicalSegment
 from xic_extractor.peak_detection.same_mass_neighbours import (
+    COMPARABLE_HEIGHT_RATIO,
     NEIGHBOUR_WINDOW_MIN,
     SAME_PEAK_MIN,
     Neighbours,
     segment_neighbours,
 )
 
-MIN_COMPANION_HEIGHT_RATIO = 0.2
 MIN_DISPLACING_HEIGHT_RATIO = 0.5
 _MIN_REFERENCES = 3
 _MIN_CONSISTENT_SHARE = 0.9
@@ -72,7 +72,7 @@ def segment_in_place(
         for side, empty in enumerate(band)
         if empty
         and found[side] >= MIN_DISPLACING_HEIGHT_RATIO
-        and found[1 - side] < MIN_COMPANION_HEIGHT_RATIO
+        and found[1 - side] < COMPARABLE_HEIGHT_RATIO
     ]
     if not displaced_from:
         return None
@@ -110,7 +110,7 @@ def band_place(
 
     def known(own: int, other: int) -> bool:
         return sum(
-            found[other] >= MIN_COMPANION_HEIGHT_RATIO for found in measured
+            found[other] >= COMPARABLE_HEIGHT_RATIO for found in measured
         ) >= _MIN_REFERENCES and sum(
             not found[own] for found in measured
         ) >= _MIN_CONSISTENT_SHARE * len(measured)
@@ -133,7 +133,7 @@ def out_of_place(band: Place | None, peak: Companions | None) -> bool:
     return any(
         empty
         and peak[side] >= MIN_DISPLACING_HEIGHT_RATIO
-        and peak[1 - side] < MIN_COMPANION_HEIGHT_RATIO
+        and peak[1 - side] < COMPARABLE_HEIGHT_RATIO
         for side, empty in enumerate(band)
     )
 
@@ -187,7 +187,7 @@ def keep_bands_in_place(
             companion_is_before = (
                 place[0]
                 and found[0] >= MIN_DISPLACING_HEIGHT_RATIO
-                and found[1] < MIN_COMPANION_HEIGHT_RATIO
+                and found[1] < COMPARABLE_HEIGHT_RATIO
             )
             rt = owner.peak.rt_apex_min
             mzs = [member.peak.mz for member in members[index] if member is not owner]

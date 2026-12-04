@@ -219,6 +219,41 @@ def test_two_same_mass_lines_stepping_together_each_keep_their_own_peaks():
     }
 
 
+def test_a_neighbour_far_shorter_than_the_peak_pairs_no_shift():
+    """Small segments beside a peak are not another compound's line: crowded
+    XICs would otherwise pair a shift by chance and link it first."""
+    order = {f"S{i}": i for i in range(1, 11)}
+
+    def rt(i: int) -> float:
+        return 10.0 + 0.02 * i + (0.22 if i >= 7 else 0.0)
+
+    lower = tuple(cid_nl_owner(f"S{i}", "lower", apex_rt=rt(i)) for i in order.values())
+    upper = tuple(
+        cid_nl_owner(f"S{i}", "upper", apex_rt=rt(i) + 0.4) for i in order.values()
+    )
+
+    def linked(owners):
+        return {
+            frozenset(o.owner_id for o in band)
+            for band in link_peak_bands(
+                [(owner, owner.peak.rt_apex_min) for owner in owners],
+                injections=InjectionSequence(order),
+            )
+        }
+
+    short = tuple(
+        replace(
+            o, same_mass_neighbours=tuple((d, 0.1) for d, _ in o.same_mass_neighbours)
+        )
+        for o in in_own_xics((*upper, *lower))
+    )
+    assert (
+        linked(short)
+        == linked((*upper, *lower))
+        != linked(in_own_xics((*upper, *lower)))
+    )
+
+
 def test_bootstrap_wider_rt_step_crosses_a_whole_injection_jump():
     first = cid_nl_owner("S1", "before", apex_rt=9.0)
     shifted = cid_nl_owner("S2", "shifted", apex_rt=8.5)
