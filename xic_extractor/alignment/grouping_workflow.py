@@ -13,9 +13,7 @@ from xic_extractor.alignment.backfill.cid_nl_evidence import (
 )
 from xic_extractor.alignment.band_grouping import group_peak_bands
 from xic_extractor.alignment.band_identity import merge_one_band_groups
-from xic_extractor.alignment.cid_nl_grouping import (
-    cid_nl_pair_failures,
-)
+from xic_extractor.alignment.cid_nl_grouping import cid_nl_pair_failures
 from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.alignment.cross_sample.grouping_result import (
     CrossSampleGroupingContractError,
@@ -50,8 +48,8 @@ from xic_extractor.alignment.result.scientific_alignment import (
 from xic_extractor.alignment.row_contrast import reject_low_contrast_groups
 from xic_extractor.alignment.rt_frame import RtFrame, SampleRtFrame
 from xic_extractor.alignment.same_mass_elution_order import (
-    companions_in_own_xic,
     out_of_place,
+    owner_companions,
 )
 from xic_extractor.alignment.shape_consistency import reject_inconsistent_groups
 from xic_extractor.mass_accuracy import within_ppm
@@ -412,7 +410,7 @@ def admit_cid_nl_group_backfills(
         basis = by_id[group_id].inference_basis
         if proposal[1] in occupied or out_of_place(
             basis.same_mass_place if basis is not None else None,
-            companions_in_own_xic(proposal[2].peak),
+            owner_companions(proposal[2]),
         ):
             assign(group_id, proposal[4], "claimed_elsewhere")
         else:

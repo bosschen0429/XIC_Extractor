@@ -1,15 +1,23 @@
 """In-memory CID-NL peak owners for membership tests; no RAW or runtime setup."""
 
+from collections.abc import Sequence
+from dataclasses import replace
+
 from tests.owner_peak_fixtures import measured_peak
 from xic_extractor.alignment.ownership_models import (
     IdentityEvent,
     SampleLocalMS1Owner,
 )
 from xic_extractor.alignment.rt_anchors import RtAnchorObservation
+from xic_extractor.mass_accuracy import within_ppm
 from xic_extractor.peak_detection.cid_nl_method_subject import (
     CidNlMethodSubject,
 )
 from xic_extractor.peak_detection.peak_hypothesis_identity import MeasuredPeakHypothesis
+from xic_extractor.peak_detection.same_mass_neighbours import (
+    NEIGHBOUR_WINDOW_MIN,
+    SAME_PEAK_MIN,
+)
 
 
 def cid_nl_owner(
@@ -55,6 +63,39 @@ def cid_nl_owner(
         primary_identity_event=event,
         supporting_events=supporting_events,
         assignment_reason="same_apex_window",
+    )
+
+
+def in_own_xics(
+    owners: Sequence[SampleLocalMS1Owner],
+    weaker: Sequence[tuple[str, float, float]] = (),
+    *,
+    weaker_ratio: float = 0.5,
+) -> tuple[SampleLocalMS1Owner, ...]:
+    """Give each owner the same-mass neighbours its own XIC would show.
+
+    Its XIC holds the other owners of its sample and mass as tall as itself,
+    and the ``weaker`` (sample, m/z, RT) peaks at ``weaker_ratio``.
+    """
+    peaks = [(o.sample_stem, o.peak.mz, o.peak.rt_apex_min, 1.0) for o in owners] + [
+        (stem, mz, rt, weaker_ratio) for stem, mz, rt in weaker
+    ]
+    return tuple(
+        replace(
+            owner,
+            same_mass_neighbours=tuple(
+                sorted(
+                    (offset, ratio)
+                    for stem, mz, rt, ratio in peaks
+                    if stem == owner.sample_stem
+                    and within_ppm(mz, owner.peak.mz, 10.0)
+                    and SAME_PEAK_MIN
+                    < abs(offset := rt - owner.peak.rt_apex_min)
+                    <= NEIGHBOUR_WINDOW_MIN
+                )
+            ),
+        )
+        for owner in owners
     )
 
 

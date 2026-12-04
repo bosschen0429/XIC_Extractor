@@ -1,5 +1,7 @@
 """A band's place among same-mass peaks, read from each peak's own XIC."""
 
+from dataclasses import replace
+
 from tests.membership_fixtures import cid_nl_owner
 from xic_extractor.alignment.cid_nl_grouping import has_cid_nl_activation_support
 from xic_extractor.alignment.peak_band_linking import LinkedPeakBand
@@ -42,19 +44,31 @@ def test_no_segment_is_in_place_among_three_or_behind_another_peak():
     assert segment_in_place(EARLIER, (front, rear, extra), rear) is None
 
 
-def _places(assigned):
-    """Companions by (sample, apex RT), as each peak's own XIC would show them."""
-    return lambda peak: assigned.get((peak.sample_key, peak.rt_apex_min))
+def _seen(owners, assigned):
+    """Owners whose own XIC shows the (before, after) companion heights given
+    by (sample, apex RT), each 0.8 min away."""
+
+    def neighbours(owner):
+        found = assigned.get((owner.sample_stem, owner.peak.rt_apex_min))
+        if found is None:
+            return None
+        before, after = found
+        return tuple(
+            (offset, ratio) for offset, ratio in ((-0.8, before), (0.8, after)) if ratio
+        )
+
+    return tuple(
+        replace(owner, same_mass_neighbours=neighbours(owner)) for owner in owners
+    )
 
 
 def _kept(bands, assigned):
     return {
         frozenset((o.sample_stem, o.peak.rt_apex_min) for o in band.members)
         for band in keep_bands_in_place(
-            bands,
+            tuple(LinkedPeakBand(_seen(band.members, assigned)) for band in bands),
             has_direct_support=has_cid_nl_activation_support,
             precursor_ppm=10.0,
-            companions_of=_places(assigned),
         )
     }
 
@@ -63,9 +77,7 @@ def test_a_band_is_the_earlier_of_two_when_its_direct_peaks_show_it():
     front = tuple(cid_nl_owner(s, "front", apex_rt=10.0) for s in SAMPLES)
     assigned = {(s, 10.0): FIRST_OF_TWO for s in SAMPLES}
     place = band_place(
-        front,
-        has_direct_support=has_cid_nl_activation_support,
-        companions_of=_places(assigned),
+        _seen(front, assigned), has_direct_support=has_cid_nl_activation_support
     )
     assert place == (True, False)
     assert out_of_place(place, SECOND_OF_TWO)
@@ -84,9 +96,8 @@ def test_too_few_companions_or_both_sides_give_no_place():
     for assigned in (two, mixed):
         assert (
             band_place(
-                front,
+                _seen(front, assigned),
                 has_direct_support=has_cid_nl_activation_support,
-                companions_of=_places(assigned),
             )
             is None
         )
@@ -130,7 +141,6 @@ def test_bands_without_a_measured_place_are_left_as_linked():
             bands,
             has_direct_support=has_cid_nl_activation_support,
             precursor_ppm=10.0,
-            companions_of=lambda peak: None,
         )
         == bands
     )

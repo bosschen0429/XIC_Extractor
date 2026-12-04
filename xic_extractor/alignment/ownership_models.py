@@ -11,6 +11,10 @@ from xic_extractor.peak_detection.cid_nl_method_assessment import (
 from xic_extractor.peak_detection.ms1_shape_identity import LocalPeakShape
 from xic_extractor.peak_detection.observations import PeakObservation
 from xic_extractor.peak_detection.peak_hypothesis_identity import MeasuredPeakHypothesis
+from xic_extractor.peak_detection.same_mass_neighbours import (
+    Neighbours,
+    evaluated_neighbours,
+)
 
 MS1_OBSERVATION_ASSIGNMENT = "ms1_observation_hypothesis"
 
@@ -40,9 +44,18 @@ class SampleLocalMS1Owner:
     quantification_exclusion_reason: str = ""
     assessment: CidNlMethodAssessment | None = None
     peak_shape: LocalPeakShape | None = None
+    same_mass_neighbours: Neighbours | None = None
+    """The other peaks of this mass in the peak's own XIC; read from its
+    physical evaluation when not given, None where it has none."""
 
     def __post_init__(self) -> None:
         peak = self.peak
+        if self.same_mass_neighbours is None:
+            object.__setattr__(
+                self,
+                "same_mass_neighbours",
+                evaluated_neighbours(peak.physical_evaluation),
+            )
         if peak.integration is None or not (
             peak.rt_left_min < peak.rt_apex_min < peak.rt_right_min
         ):

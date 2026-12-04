@@ -2,7 +2,7 @@
 
 from dataclasses import replace
 
-from tests.membership_fixtures import cid_nl_owner
+from tests.membership_fixtures import cid_nl_owner, in_own_xics
 from xic_extractor.alignment.band_grouping import band_shift_rows, group_peak_bands
 from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.alignment.peak_band_linking import (
@@ -210,7 +210,7 @@ def test_two_same_mass_lines_stepping_together_each_keep_their_own_peaks():
         cid_nl_owner(f"S{i}", "upper", apex_rt=rt(i) + 0.4) for i in order.values()
     )
     bands = link_peak_bands(
-        [(owner, owner.peak.rt_apex_min) for owner in (*upper, *lower)],
+        [(owner, owner.peak.rt_apex_min) for owner in in_own_xics((*upper, *lower))],
         injections=InjectionSequence(order),
     )
     assert {frozenset(o.owner_id for o in band) for band in bands} == {
@@ -358,7 +358,9 @@ def _rows(owners, positions=50):
     )
     return {
         frozenset((o.sample_stem, o.peak.rt_apex_min) for o in row.owners)
-        for row in group_peak_bands(owners, config=AlignmentConfig(), rt_frame=frame)
+        for row in group_peak_bands(
+            in_own_xics(owners), config=AlignmentConfig(), rt_frame=frame
+        )
     }
 
 
@@ -428,7 +430,7 @@ def _rows_with_candidates(owners, candidates, positions=50):
     return {
         frozenset((o.sample_stem, o.peak.rt_apex_min) for o in row.owners)
         for row in group_peak_bands(
-            owners,
+            in_own_xics(owners, candidates),
             config=AlignmentConfig(),
             rt_frame=frame,
             link_candidates=candidates,

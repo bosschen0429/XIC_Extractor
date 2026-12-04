@@ -12,6 +12,7 @@ import pytest
 from scripts.run_alignment import main as run_alignment
 from tests.alignment_pipeline_helpers import _owner
 from tests.execution_fixtures import in_process_execution
+from tests.membership_fixtures import in_own_xics
 from tests.rt_calibration_fixtures import calibration_from_knots
 from tests.untargeted_cid_nl_bounded_runtime_fixtures import _plan
 from tools.diagnostics.grouping_experiment import main as grouping_diagnostic
@@ -765,3 +766,31 @@ def test_saved_replay_joins_what_the_weaker_peaks_joined(tmp_path):
 
     assert rows(()) == [3, 5]
     assert rows(between) == [8]
+
+
+def test_saved_replay_keeps_each_peaks_same_mass_neighbours(tmp_path):
+    """Linking reads them, and a replay has no XIC to read them from again."""
+    order = {"S1": 1, "S2": 2}
+    owners = in_own_xics(
+        tuple(
+            _owner(stem, name, apex_rt=rt, precursor_mz=500.0)
+            for stem in order
+            for name, rt in (("lower", 10.0), ("upper", 10.4))
+        )
+    )
+    path = tmp_path / "grouping-inputs.json.gz"
+    write_grouping_inputs(
+        path,
+        GroupingInputs(
+            sample_stems=tuple(order),
+            injection_order=order,
+            alignment_config=AlignmentConfig(),
+            worksets=(GroupingWorkset("channel", owners, ()),),
+            candidate_ids_by_owner={},
+        ),
+        provenance={},
+    )
+    inputs, _ = read_grouping_inputs(path)
+    restored = {o.owner_id: o.same_mass_neighbours for o in inputs.worksets[0].owners}
+    assert restored == {o.owner_id: o.same_mass_neighbours for o in owners}
+    assert all(restored.values())
