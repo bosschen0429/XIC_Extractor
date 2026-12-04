@@ -93,12 +93,17 @@ def out_of_place(band: Place | None, peak: Companions | None) -> bool:
     """Whether the peak is the other one of the band's two.
 
     The side the band always has empty holds, for this peak, a segment at
-    least ``MIN_DISPLACING_HEIGHT_RATIO`` as tall as the peak itself.
+    least ``MIN_DISPLACING_HEIGHT_RATIO`` as tall as the peak itself, and the
+    peak's other side holds no companion: it stands where the band's companion
+    stands. A peak with a companion on both sides is one of three and is not
+    judged.
     """
     if band is None or peak is None:
         return False
     return any(
-        empty and peak[side] >= MIN_DISPLACING_HEIGHT_RATIO
+        empty
+        and peak[side] >= MIN_DISPLACING_HEIGHT_RATIO
+        and peak[1 - side] < MIN_COMPANION_HEIGHT_RATIO
         for side, empty in enumerate(band)
     )
 
@@ -155,7 +160,11 @@ def keep_bands_in_place(
             if owner not in members[index] or not out_of_place(place, found):
                 continue
             assert found is not None
-            companion_is_before = place[0] and (found[0] >= MIN_DISPLACING_HEIGHT_RATIO)
+            companion_is_before = (
+                place[0]
+                and found[0] >= MIN_DISPLACING_HEIGHT_RATIO
+                and found[1] < MIN_COMPANION_HEIGHT_RATIO
+            )
             rt = owner.peak.rt_apex_min
             mzs = [member.peak.mz for member in members[index] if member is not owner]
             candidates = [

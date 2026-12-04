@@ -123,3 +123,20 @@ def test_a_side_that_is_sometimes_occupied_places_nothing():
         frozenset({*((s, 8.0) for s in SAMPLES), ("S20", 8.0)}),
         frozenset({("S20", 8.8)}),
     }
+
+
+def test_a_member_with_a_companion_on_both_sides_is_one_of_three_and_stays():
+    """The band is the later of two. S20 has the usual peak before it and an
+    extra one after: nothing says the extra one is the band's."""
+    row = tuple(cid_nl_owner(s, "row", apex_rt=8.6) for s in SAMPLES)
+    member = cid_nl_owner("S20", "row", apex_rt=8.5)
+    extra = cid_nl_owner("S20", "extra", apex_rt=8.8)
+    assigned = {(s, 8.6): (0.6, 0.0) for s in SAMPLES} | {
+        ("S20", 8.5): (1.2, 0.7),
+        ("S20", 8.8): (1.6, 0.0),
+    }
+    bands = (LinkedPeakBand((*row, member)), LinkedPeakBand((extra,)))
+    assert _kept(bands, assigned) == {
+        frozenset({*((s, 8.6) for s in SAMPLES), ("S20", 8.5)}),
+        frozenset({("S20", 8.8)}),
+    }
