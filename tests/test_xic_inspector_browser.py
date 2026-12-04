@@ -569,7 +569,7 @@ def test_each_blank_reason_is_named_on_its_sample_row(review_page):
     labels = {
         "not_searched": "未搜尋",
         "searched_no_observation": "無可用 MS1 峰",
-        "unresolved": "峰已歸別列",
+        "unresolved": "跨列競用",
         "not_quantifiable": "不足以定量",
         "unavailable": "無法評估",
     }
@@ -596,6 +596,15 @@ def test_each_blank_reason_is_named_on_its_sample_row(review_page):
         area = table.locator(f'.curve-sample-row[data-sample-id="{variant}"] td.num')
         expect(area).to_be_visible()
         expect(area).to_have_text(label)
+
+    area = table.locator('[data-sample-id="unresolved"] td.num')
+    for width in (420, 1280):
+        page.set_viewport_size({"width": width, "height": 800})
+        assert area.evaluate("""cell => {
+            const available = cell.getBoundingClientRect();
+            const label = cell.querySelector('.area-empty').getBoundingClientRect();
+            return label.left >= available.left && label.right <= available.right;
+        }""")
 
 
 def test_trajectory_point_without_a_curve_is_shown_hidden_and_focused_like_a_row(

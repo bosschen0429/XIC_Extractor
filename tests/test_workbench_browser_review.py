@@ -302,7 +302,8 @@ def test_untargeted_review_starts_with_results_and_explains_missing_curves(
 ):
     from tests.inspector_fixtures import create_review_batch
 
-    report, _ = create_review_batch(tmp_path)
+    report, matrix = create_review_batch(tmp_path)
+    before = [path.read_bytes() for path in (report, matrix)]
     page = workbench
     _open_results(page)
     page.locator("#source").fill(str(report))
@@ -315,11 +316,18 @@ def test_untargeted_review_starts_with_results_and_explains_missing_curves(
         "primary"
     )
     expect(page.locator("#review")).to_be_hidden()
-    overview.get_by_role("button", name="1 / 3 部分樣本的峰歸別列").click()
+    overview.get_by_role("button", name="1 / 3 含跨列競用空格").click()
+    expect(page.locator("#list-summary strong")).to_have_text("含跨列競用空格")
     expect(page.locator("#item-list button")).to_have_count(1)
+    expect(page.locator("#item-list button").first).to_contain_text("1 格跨列競用")
     saved = page.locator("#inline-curve-review")
     expect(saved.locator("[data-request-curve]").first).to_be_visible()
-    expect(saved.locator(".curve-sample-row").first).to_contain_text("4.000e+2")
+    expect(saved.locator('[data-sample-id="S1"] td.num')).to_have_text("4.000e+2")
+    blank = saved.locator('[data-sample-id="S2"]')
+    expect(blank.locator("td.num")).to_have_text("跨列競用")
+    expect(blank.locator(".competition-mark")).to_have_count(0)
+    blank.hover()
+    expect(saved.get_by_role("tooltip")).to_contain_text("訊號涉及別列，未單獨定量")
     expect(saved.locator("[data-inspector-id='svg-raw']")).to_have_count(0)
     page.locator("#batch-title").click()
     expect(overview).to_be_visible()
@@ -335,6 +343,7 @@ def test_untargeted_review_starts_with_results_and_explains_missing_curves(
     expect(
         page.locator("#inline-curve-review").locator(".curve-sample-row").first
     ).to_contain_text("5.000e+2")
+    assert [path.read_bytes() for path in (report, matrix)] == before
 
 
 def test_targeted_overview_opens_and_leaves_single_target_review(workbench, tmp_path):
