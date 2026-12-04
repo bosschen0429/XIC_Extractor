@@ -90,24 +90,7 @@ def test_cells_with_values_show_their_run_curves_without_raw(tmp_path, monkeypat
     assert saved == {"S1", "S2"}
     assert not curves.needs_raw(saved)
 
-    from tools.diagnostics.explain_cid_nl_run import main
-    from xic_inspector.sources.curve_bundle import CurveBundleSource
-
-    path = tmp_path / "saved.json"
-    assert (
-        main(
-            [
-                "--report",
-                str(report),
-                "--group-id",
-                group_id,
-                "--curve-bundle",
-                str(path),
-            ]
-        )
-        == 0
-    )
-    bundle = CurveBundleSource.read(path).bundle
+    bundle, _ = review_curve_bundle(report, curves, key=group_id, sample_ids=saved)
     keys = {loc.sample_key: loc.physical_peak_key for loc in curves.locations}
     traces = bundle.transitions[0].traces
     assert {trace.sample_id for trace in traces} == {"S1", "S2"}
@@ -188,23 +171,8 @@ def test_saved_curves_stay_with_their_own_cell(tmp_path):
     }
     assert not curves.needs_raw(("S1", "S2"))
     assert curves.needs_raw(("S1", "S3"))
-    from tools.diagnostics.explain_cid_nl_run import main
-
-    bundle_path = tmp_path / "incomplete.json"
-    assert (
-        main(
-            [
-                "--report",
-                str(report),
-                "--group-id",
-                "G1",
-                "--curve-bundle",
-                str(bundle_path),
-            ]
-        )
-        == 2
-    )
-    assert not bundle_path.exists()
+    with pytest.raises(ExplanationError, match="需要 RAW 與 DLL"):
+        review_curve_bundle(report, curves, key="G1", sample_ids=("S1", "S3"))
 
 
 def test_unsaved_samples_read_raw_at_their_recorded_coordinates(tmp_path, monkeypatch):
@@ -255,8 +223,7 @@ def test_unsaved_samples_read_raw_at_their_recorded_coordinates(tmp_path, monkey
 def test_empty_cell_reads_the_group_position_and_leaves_results_unchanged(
     tmp_path, monkeypatch, sample_ids
 ):
-    from xic_inspector.api import SelectionRequest, prepare_report
-    from xic_inspector.sources.curve_bundle import write_curve_bundle
+    from xic_inspector.api import prepare_curve_view
 
     review, matrix = _group_with_missing_apex_review(tmp_path)
     originals = [path.read_bytes() for path in (review, matrix)]
@@ -274,9 +241,7 @@ def test_empty_cell_reads_the_group_position_and_leaves_results_unchanged(
 
     traces = {trace.sample_id: trace for trace in bundle.transitions[0].traces}
     assert set(traces) == set(sample_ids)
-    bundle_path = tmp_path / "review-curves.json"
-    write_curve_bundle(bundle, bundle_path)
-    rendered = prepare_report(bundle_path, SelectionRequest()).payload["items"][0]
+    rendered = prepare_curve_view(bundle, sample_ids).payload["items"][0]
     assert {
         sample["sample_id"]: (
             sample["quantitative_value"],
@@ -495,39 +460,7 @@ def test_raw_reads_replay_each_samples_saved_mass_result(tmp_path, monkeypatch, 
     assert replayed == ({"S1": saved_outcome, "S2": "none"} if saved else {})
 
 
-@pytest.mark.parametrize("target", ["report", "other"])
-def test_curve_bundle_command_never_replaces_an_existing_file(
-    tmp_path, monkeypatch, target
-):
-    from tools.diagnostics import explain_cid_nl_run
-
-    report, _ = _group_with_missing_apex_review(tmp_path)
-    _install_distinct_curve_raws(monkeypatch, [])
-    output = report if target == "report" else tmp_path / "earlier.json"
-    if target == "other":
-        output.write_text("an earlier bundle", encoding="utf-8")
-    before = output.read_bytes()
-    with pytest.raises(SystemExit):
-        explain_cid_nl_run.main(
-            [
-                "--report",
-                str(report),
-                "--group-id",
-                "G1",
-                "--curve-bundle",
-                str(output),
-                "--raw-dir",
-                str(tmp_path),
-                "--dll-dir",
-                str(tmp_path),
-            ]
-        )
-    assert output.read_bytes() == before
-
-
-def test_a_row_reads_every_row_at_its_mz_once_per_raw(tmp_path, monkeypatch):
-    from xic_inspector.sources.curve_bundle import SAME_MZ_ROLE
-
+def test_peak_trajectory_keeps_other_rows_at_the_same_mz(tmp_path):
     report, _ = _group_with_missing_apex_review(
         tmp_path,
         extraction_by_sample={sid: (500.0, 20.0) for sid in ("S1", "S2", "S3")},
@@ -538,42 +471,3 @@ def test_a_row_reads_every_row_at_its_mz_once_per_raw(tmp_path, monkeypatch):
         (peak.feature_id, peak.sample_key, peak.apex_rt_min)
         for peak in curves.same_mz_peaks
     } == {("G1", "S1", 7.9), ("G1", "S2", 8.1), ("G1", "S3", 8.0), ("G2", "S2", 11.0)}
-
-    opened, reads = [], []
-
-    @contextmanager
-    def raw(path, dll, **kwargs):
-        opened.append(path.stem)
-
-        class Raw:
-            def extract_xic(self, mz, lower, upper, ppm):
-                reads.append((path.stem, mz, round(lower, 6), round(upper, 6), ppm))
-                rt = np.linspace(lower, upper, 51)
-                return rt, 1000 * np.exp(-(((rt - 8) / 0.08) ** 2))
-
-        yield Raw()
-
-    monkeypatch.setattr("xic_workbench.review_curves.open_raw", raw)
-    bundle, _ = review_curve_bundle(
-        report,
-        curves,
-        key="G1",
-        sample_ids=("S1", "S2", "S3"),
-        raw_dir=tmp_path,
-        dll_dir=tmp_path,
-        same_mz_curves=True,
-    )
-    assert sorted(opened) == ["S1", "S2", "S3"]
-    assert {read for read in reads if read[2:4] == (7.4, 11.5)} == {
-        (sid, 500.0, 7.4, 11.5, 20.0) for sid in ("S1", "S2", "S3")
-    }
-    transition = bundle.transitions[0]
-    assert {
-        trace.sample_id for trace in transition.traces if trace.role == SAME_MZ_ROLE
-    } == {"S1", "S2", "S3"}
-    assert len(transition.same_mz_peaks) == 4
-    assert sorted(q.sample_id for q in transition.quantifications) == [
-        "S1",
-        "S2",
-        "S3",
-    ]

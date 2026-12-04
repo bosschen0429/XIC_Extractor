@@ -87,8 +87,9 @@ def run_smoke(report_path: Path) -> int:
         from xic_extractor.configuration.paths import targets_template_path
         from xic_extractor.configuration.target_list_files import load_target_list
 
-        if not request("/examples/targets.xlsx"):
-            raise RuntimeError("Empty example: targets.xlsx")
+        for name in ("targets.xlsx", "exclusion_recipe.toml"):
+            if not request(f"/examples/{name}"):
+                raise RuntimeError(f"Empty example: {name}")
         config["targets"] = [
             dict(row) for row in load_target_list(targets_template_path()).target_rows
         ]

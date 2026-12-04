@@ -1,8 +1,21 @@
+import csv
+import json
 from collections import Counter
+from contextlib import contextmanager
+from unittest.mock import Mock
 
 import numpy as np
 import pytest
 
+from tests.discovery_store_fixtures import (
+    SampleRecords,
+    attached,
+    event,
+    peak,
+    write_discovery,
+)
+from tools.diagnostics.nl_adduct_count import main
+from xic_extractor.diagnostics import nl_adduct_count_acquisition as acquisition
 from xic_extractor.diagnostics.nl_adduct_count import (
     Anchor,
     Candidate,
@@ -272,15 +285,6 @@ def test_nucleoside_table_pairs_windows_with_tags_and_locates_bad_rows(tmp_path)
 def test_count_refuses_a_discovery_run_with_two_neutral_losses(
     tmp_path, stored_order
 ) -> None:
-    from tests.discovery_store_fixtures import (
-        SampleRecords,
-        attached,
-        event,
-        peak,
-        write_discovery,
-    )
-    from xic_extractor.diagnostics.nl_adduct_count_acquisition import count_run
-
     losses = {"DNA_dR": 116.0474, "RNA_R": 132.0423}
     peaks = (
         peak("s", peak_mz=500.1, ms1_apex_rt=12.0, best_ms2_scan_id=1),
@@ -321,10 +325,209 @@ def test_count_refuses_a_discovery_run_with_two_neutral_losses(
     )
 
     with pytest.raises(ValueError, match="one neutral loss"):
-        count_run(
-            tmp_path,
-            dll_dir=tmp_path,
-            neutral_loss_by_tag=losses,
-            sugar_losses=losses,
-            nucleosides=[],
+        acquisition.read_count_inputs(tmp_path, [None])
+
+
+@pytest.fixture
+def rna_count_inputs(tmp_path):
+    def sample(stem, mz, rt=8.5):
+        found = peak(stem, peak_mz=mz, ms1_apex_rt=rt, neutral_loss_tag="RNA_ribose")
+        located = attached(
+            found,
+            *(
+                event(
+                    stem,
+                    scan_number=scan,
+                    precursor_mz=mz,
+                    rt=rt,
+                    neutral_loss_tag="RNA_ribose",
+                    neutral_loss_da=132.0423,
+                )
+                for scan in (1, 2)
+            ),
         )
+        return SampleRecords(stem, tmp_path / f"{stem}.raw", [found], located)
+
+    sample_a = sample("A", 245.0768)
+    control = sample("QC", 500.1)
+    control_late = sample("QC2", 510.1, rt=12.0)
+    batch, solo, separate, separate_late = (
+        tmp_path / name for name in ("batch", "solo", "separate", "separate-late")
+    )
+    for folder, entries in (
+        (batch, [sample("unused", 600.2), control, sample_a, control_late]),
+        (solo, [sample_a]),
+        (separate, [control]),
+        (separate_late, [control_late]),
+    ):
+        write_discovery(folder, entries, neutral_loss_by_tag={"RNA_ribose": 132.0423})
+    return batch, solo, separate, separate_late
+
+
+class _RnaTrace:
+    def acquisition_rt_bounds(self):
+        return 0.0, 30.0
+
+    def iter_ms2_scan_subset(self, *_args):
+        return iter(())
+
+    def extract_xic_many(self, requests):
+        return [
+            XICTrace(trace.rt, trace.intensity * 3e6)
+            for req in requests
+            for trace in [
+                _trace(
+                    np.linspace(req.rt_min, req.rt_max, 41),
+                    8.5 if req.mz == 245.0768 else None,
+                )
+            ]
+        ]
+
+
+def _count(directory, output, *selection):
+    return main(
+        [
+            "--discovery-dir",
+            str(directory),
+            "--dll-dir",
+            str(directory.parent),
+            "--output-dir",
+            str(output),
+            *map(str, selection),
+        ]
+    )
+
+
+def test_batch_and_separate_controls_publish_identical_reports(
+    tmp_path, monkeypatch, rna_count_inputs
+):
+    batch, solo, separate, separate_late = rna_count_inputs
+    opened = []
+
+    @contextmanager
+    def raw(path, *_args, **_kwargs):
+        opened.append(path.stem)
+        yield _RnaTrace()
+
+    monkeypatch.setattr(acquisition, "open_raw", raw)
+    stores = Mock(wraps=acquisition.open_discovery)
+    monkeypatch.setattr(acquisition, "open_discovery", stores)
+    outputs = []
+    for folder, options, expected_opens in (
+        (
+            batch,
+            ["--sample", "A", "--control-sample", "QC2", "--control-sample", "QC"],
+            1,
+        ),
+        (
+            solo,
+            ["--control-dir", str(separate_late), "--control-dir", str(separate)],
+            3,
+        ),
+    ):
+        opened.clear()
+        stores.reset_mock()
+        output = tmp_path / f"out-{folder.name}"
+        outputs.append(output)
+        assert _count(folder, output, *options) == 0
+        assert stores.call_count == expected_opens
+        assert opened == ["A", "QC2", "QC"]
+
+    left, right = outputs
+    for name in ("nl_adduct_count.json", "nl_adduct_candidates.tsv"):
+        assert (left / name).read_bytes() == (right / name).read_bytes()
+    result = json.loads((left / "nl_adduct_count.json").read_text(encoding="utf-8"))
+    assert result["sample"]["counted_kinds"]["nucleoside"] == 1
+    assert result["controls"]["cumulative"]["counted"] == [1, 1]
+    assert result["controls"]["injections"][1]["derived_nucleoside"] == 1
+    with (left / "nl_adduct_candidates.tsv").open(
+        encoding="utf-8", newline=""
+    ) as handle:
+        assert [
+            (row["sample"], row["mz"]) for row in csv.DictReader(handle, delimiter="\t")
+        ] == [
+            ("A", "245.0768"),
+            ("QC2", "510.1"),
+            ("QC", "500.1"),
+        ]
+
+
+@pytest.mark.parametrize(
+    "selection,message",
+    [
+        ([], "use --sample STEM"),
+        (["--sample", "missing"], "sample 'missing' was not found"),
+        (
+            ["--sample", "A", "--control-sample", "unknown"],
+            "sample 'unknown' was not found",
+        ),
+    ],
+)
+def test_cli_explains_selection_errors_before_raw(
+    tmp_path, monkeypatch, capsys, rna_count_inputs, selection, message
+):
+    batch, _, _, _ = rna_count_inputs
+    opened = Mock(side_effect=AssertionError("invalid selection must not read RAW"))
+    monkeypatch.setattr(acquisition, "open_raw", opened)
+    output = tmp_path / "out"
+    assert _count(batch, output, *selection) == 2
+    stderr = capsys.readouterr().err
+    assert message in stderr and "Available: unused, QC, A, QC2" in stderr
+    opened.assert_not_called()
+    assert not output.exists()
+
+
+def test_cli_refuses_a_control_with_an_incompatible_saved_method(
+    tmp_path, monkeypatch, capsys, rna_count_inputs
+):
+    _, solo, _, _ = rna_count_inputs
+    control = tmp_path / "different-method"
+    write_discovery(
+        control,
+        [
+            SampleRecords(
+                "dR-QC",
+                tmp_path / "dR.raw",
+                [peak("dR-QC")],
+                attached(peak("dR-QC"), event("dR-QC")),
+            )
+        ],
+    )
+    opened = Mock(side_effect=AssertionError("incompatible method must not read RAW"))
+    monkeypatch.setattr(acquisition, "open_raw", opened)
+    assert _count(solo, tmp_path / "out", "--control-dir", control) == 2
+    assert "expected RNA_ribose=132.042 Da" in capsys.readouterr().err
+    opened.assert_not_called()
+
+
+def test_cli_refuses_mixed_control_selectors(tmp_path, capsys):
+    with pytest.raises(SystemExit) as error:
+        _count(
+            tmp_path,
+            tmp_path / "out",
+            "--control-sample",
+            "QC",
+            "--control-dir",
+            tmp_path,
+        )
+    assert error.value.code == 2
+    assert "not allowed with argument --control-sample" in capsys.readouterr().err
+
+
+def test_cli_rejects_the_same_raw_in_two_discovery_results(
+    tmp_path, monkeypatch, capsys, rna_count_inputs
+):
+    _, solo, separate, _ = rna_count_inputs
+    copy = tmp_path / "copy"
+    copy.mkdir()
+    (copy / "discovery.sqlite").write_bytes(
+        (separate / "discovery.sqlite").read_bytes()
+    )
+    opened = Mock(side_effect=AssertionError("duplicated injection must not read RAW"))
+    monkeypatch.setattr(acquisition, "open_raw", opened)
+    assert (
+        _count(solo, tmp_path / "out", "--control-dir", separate, "--control-dir", copy)
+        == 2
+    )
+    assert "QC.raw: select each RAW injection only once" in capsys.readouterr().err
+    opened.assert_not_called()

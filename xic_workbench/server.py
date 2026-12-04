@@ -83,6 +83,10 @@ _ASSETS = {
         "analysis_curation.js",
         "text/javascript; charset=utf-8",
     ),
+    "/assets/analysis_tools.js": (
+        "analysis_tools.js",
+        "text/javascript; charset=utf-8",
+    ),
     "/assets/analysis_reader.js": (
         "analysis_reader.js",
         "text/javascript; charset=utf-8",
@@ -91,9 +95,20 @@ _ASSETS = {
 }
 _EXAMPLES = {
     "/examples/targets.xlsx": (
-        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        "xic_extractor.configuration",
+        "data/targets.xlsx",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     ),
-    "/examples/dna_dr_nucleosides.tsv": "text/tab-separated-values; charset=utf-8",
+    "/examples/dna_dr_nucleosides.tsv": (
+        "xic_extractor.configuration",
+        "data/dna_dr_nucleosides.tsv",
+        "text/tab-separated-values; charset=utf-8",
+    ),
+    "/examples/exclusion_recipe.toml": (
+        "xic_extractor.exclusion_list",
+        "example_recipe.toml",
+        "application/toml",
+    ),
 }
 _INSPECTOR_ASSETS = {
     "/assets/inspector.js": ("inspector.js", "text/javascript; charset=utf-8"),
@@ -285,11 +300,12 @@ def create_server(
                 self._send(200, data, content_type)
             elif url.path in _EXAMPLES:
                 name = url.path.rsplit("/", 1)[-1]
-                resource = files("xic_extractor.configuration").joinpath("data", name)
+                package, relative_path, content_type = _EXAMPLES[url.path]
+                resource = files(package).joinpath(*relative_path.split("/"))
                 self._send(
                     200,
                     resource.read_bytes(),
-                    _EXAMPLES[url.path],
+                    content_type,
                     Content_Disposition=f'attachment; filename="{name}"',
                 )
             elif url.path == "/api/session":

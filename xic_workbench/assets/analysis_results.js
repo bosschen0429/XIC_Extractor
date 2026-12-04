@@ -1,9 +1,11 @@
 import {
+  deliverCuratedMatrix,
   openCuration,
   removalCauses,
   showCurationResult,
 } from "./analysis_curation.js";
 import { analysis } from "./analysis_state.js";
+import { renderTimeline } from "./analysis_tools.js";
 import { $, api, button, el, pathTail, ui } from "./analysis_ui.js";
 import { openReview } from "./workspace.js";
 
@@ -11,6 +13,8 @@ export const resultIds = {
   targeted: "target-result",
   untargeted: "untargeted-result",
   curation: "curation-result",
+  exclusion: "exclusion-result",
+  timeline: "timeline-result",
 };
 
 export function artifactLink(artifact, label = artifact.name) {
@@ -66,7 +70,7 @@ function resultBase(kind, result) {
     {
       targeted: "Targeted 分析結果",
       untargeted: "Untargeted 分析結果",
-      curation: "整理結果",
+      curation: "已存檔",
     }[kind],
   );
   const titleBlock = el("div");
@@ -84,14 +88,16 @@ function resultBase(kind, result) {
     result.excel_path || result.matrix_tsv || result.delta_mass?.candidates_csv;
   const artifacts = result.artifacts || [];
   const downloads = el("div", undefined, "artifact-list");
-  const primary = artifacts.find((artifact) => artifact.path === primaryPath);
+  const primary =
+    kind === "curation"
+      ? undefined
+      : artifacts.find((artifact) => artifact.path === primaryPath);
   if (primary) {
     const link = artifactLink(primary, {
       targeted: ui.downloadLabels.workbook,
       untargeted: result.delta_mass
         ? ui.downloadLabels.candidates
         : ui.downloadLabels.matrix,
-      curation: ui.downloadLabels.curatedMatrix,
     }[kind]);
     link.addEventListener("click", ui.downloadResult);
     downloads.append(link);
@@ -103,6 +109,40 @@ function resultBase(kind, result) {
   return { container, downloads, details };
 }
 export function renderResults() {
+  const timeline = analysis.snapshot.results.timeline;
+  if (timeline) {
+    const downloads = el("div", undefined, "artifact-list");
+    for (const artifact of timeline.artifacts || [])
+      downloads.append(artifactLink(artifact, "下載 TSV"));
+    renderTimeline(timeline, downloads);
+  }
+  const exclusion = analysis.snapshot.results.exclusion;
+  if (exclusion) {
+    const container = $(resultIds.exclusion);
+    const head = el("div", undefined, "result-head");
+    const title = el("h2");
+    title.append(ui.icon("check-circle"), "排除清單結果");
+    head.append(title);
+    const location = el("p", exclusion.output_dir, "subtle mono");
+    const actions = el("div", undefined, "artifact-list");
+    actions.append(
+      button(
+        "開啟結果資料夾",
+        () => api("/api/open-local", { path: exclusion.output_dir }),
+        "",
+        "folder",
+      ),
+    );
+    for (const artifact of exclusion.artifacts)
+      actions.append(
+        artifactLink(
+          artifact,
+          artifact.path === exclusion.report_path ? "排除報告" : artifact.name,
+        ),
+      );
+    container.replaceChildren(head, location, actions);
+    container.hidden = false;
+  }
   const targeted = analysis.snapshot.results.targeted;
   if (targeted) {
     const { container, downloads, details } = resultBase("targeted", targeted);
@@ -159,7 +199,10 @@ export function renderResults() {
       );
     const actions = el("div", undefined, "button-row");
     const evidence = result.evidence?.path || result.evidence?.report_path;
-    if (evidence) {
+    if (result.delta_mass) {
+      actions.append(button("檢閱候選",
+        () => openReview(result.output_dir, result.review_paths), "primary", "review"));
+    } else if (evidence) {
       actions.append(
         button(
           result.overview_warning ? "重試檢閱" : "檢閱結果",
@@ -184,14 +227,14 @@ export function renderResults() {
   const curated = analysis.snapshot.results.curation;
   if (curated) {
     const { container, downloads, details } = resultBase("curation", curated);
-    const metrics = el("div", undefined, "result-metrics");
-    metric(metrics, curated.kept_feature_count, "保留 feature");
-    metric(metrics, curated.feature_count, "原始 feature");
-    container.append(metrics);
+    container.append(
+      el("p", `已存到 ${pathTail(curated.output_dir, 1)}`, "subtle mono"),
+      details,
+    );
     for (const step of curated.steps || [])
-      container.append(...removalCauses(step));
-    container.append(downloads, details);
+      details.append(...removalCauses(step));
     details.append(el("p", `來源：${curated.source_dir}`, "subtle mono"));
     showCurationResult();
+    deliverCuratedMatrix(curated);
   }
 }

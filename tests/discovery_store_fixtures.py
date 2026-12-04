@@ -185,9 +185,10 @@ def write_discovery(
 def stored_peaks(store: Path) -> list[DiscoveryPeak]:
     """Every published peak with its located events, in sample order."""
     batch = read_discovery_batch(store)
-    return [
-        item for stem in batch.sample_order for item in read_sample_peaks(store, stem)
-    ]
+    with open_discovery(store) as db:
+        return [
+            item for stem in batch.sample_order for item in read_sample_peaks(db, stem)
+        ]
 
 
 def stored_events(store: Path) -> list[EventAttachment]:

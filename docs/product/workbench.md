@@ -55,11 +55,12 @@ arguments, and the code and its tests own layout, views and interactions.
   while an outcome every sample shares is a batch fact. Only study samples
   enter that count; Blank, QC, STD and unassigned rows are expected to differ.
   For Untargeted the overview leads with the Matrix and its rows most samples
-  quantify; a peak another row claimed is context, and ordinary missing
-  values are not treated as abnormal. Before a curation is published, the open result's
-  curation preview scopes the review, so its list is the Matrix the preview
-  keeps; downloads stay what the run published. Sort orders and m/z search are
-  not scientific scores or identity confirmation.
+  quantify; a blank due to cross-row competition means no separate value
+  for that sample, and ordinary missing values are not treated as abnormal.
+  Before a curation is published, the open result's curation preview scopes
+  the review, so its list is the Matrix the preview keeps; downloads stay
+  what the run published. Sort orders and m/z search are not scientific scores
+  or identity confirmation.
 - **No recorded risk is not acceptance.** Ordinary MS1-only backfill is not
   a risk by itself; recorded competition names
   what the alternative would do, and an unselected alternative gets no

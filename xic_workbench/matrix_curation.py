@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import filecmp
 import json
+import tempfile
 from collections.abc import Callable
 from functools import lru_cache, partial
 from pathlib import Path
@@ -17,7 +19,7 @@ from xic_extractor.matrix_curation.export import (
 )
 from xic_extractor.matrix_curation.istd import read_istd_file
 from xic_extractor.matrix_curation.mass_rt_windows import MzRtWindow
-from xic_extractor.matrix_curation.published import CURATED_MATRIX_NAME
+from xic_extractor.matrix_curation.published import CURATED_MATRIX_NAME, latest_curation
 from xic_extractor.matrix_curation.source import (
     RUN_METADATA_NAME,
     CurationSource,
@@ -26,7 +28,7 @@ from xic_extractor.matrix_curation.source import (
     read_sample_metadata_file,
 )
 from xic_extractor.sample_metadata import SampleMetadata
-from xic_extractor.tabular_io import file_sha256
+from xic_extractor.tabular_io import file_sha256, write_tsv
 from xic_workbench.errors import CurationPreviewStale
 from xic_workbench.samples import sample_annotations_path
 
@@ -201,6 +203,25 @@ def _write_curation(evaluation: CurationEvaluation, output_dir: Path) -> dict[st
             str(summary),
         ],
     }
+
+
+def published_twin(evaluation: CurationEvaluation) -> Path | None:
+    """The source's newest published Matrix when this evaluation would write
+    the same bytes; the person then downloads it instead of a new copy."""
+    folder = latest_curation(Path(evaluation.summary["inputs"]["source_dir"]))
+    if folder is None:
+        return None
+    published = folder / CURATED_MATRIX_NAME
+    table = evaluation.tables[CURATED_MATRIX_NAME]
+    try:
+        with tempfile.TemporaryDirectory() as scratch:
+            candidate = Path(scratch) / CURATED_MATRIX_NAME
+            write_tsv(candidate, table.rows, table.columns)
+            return (
+                published if filecmp.cmp(candidate, published, shallow=False) else None
+            )
+    except OSError:
+        return None
 
 
 def preview_curation(config_dir: Path, values: dict[str, Any]) -> CurationEvaluation:

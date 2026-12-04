@@ -40,7 +40,6 @@ from xic_extractor.peak_detection.ms1_morphology import gaussian15_morphology_tr
 from xic_extractor.peak_detection.observations import physical_peak_trace_span
 from xic_extractor.raw_reader import RawFileHandle, open_raw
 from xic_inspector.sources.curve_bundle import (
-    SAME_MZ_ROLE,
     ChromatogramCurve,
     CurveBundle,
     CurveBundleSource,
@@ -56,17 +55,15 @@ PUBLISHED_VALUE_METHOD = "published_matrix_value"
 
 
 class _RawRead:
-    """One RAW window to read: around a location, or across a row's m/z."""
+    """One RAW window around a recorded location."""
 
     def __init__(
         self,
         location: ReviewCurveLocation,
         window: tuple[float, float],
-        same_mz: bool = False,
     ) -> None:
         self.location = location
         self.window = window
-        self.same_mz = same_mz
 
 
 _WARM_MZ, _WARM_SPAN_MIN, _WARM_PPM = 500.0, 0.05, 10.0
@@ -167,7 +164,6 @@ def review_curve_bundle(
     raw_dir: Path | None = None,
     dll_dir: Path | None = None,
     padding_min: float = 0.5,
-    same_mz_curves: bool = False,
     settings: RunSettings | None = None,
     is_cancelled: Callable[[], bool] = lambda: False,
     on_progress: Callable[[int, int, str], None] | None = None,
@@ -178,8 +174,6 @@ def review_curve_bundle(
     RAW files stay open in ``raw_files`` for its owner to close; without one,
     they are closed before returning.
 
-    With ``same_mz_curves`` and a RAW folder, every sample with a value at this
-    m/z also gets one curve spanning all rows' apexes there.
     Returns the bundle and the samples whose window has no usable signal.
     """
     requested = set(sample_ids)
@@ -204,8 +198,6 @@ def review_curve_bundle(
     ]
     if reads and (raw_dir is None or dll_dir is None):
         raise ExplanationError("讀取未保存曲線的樣本需要 RAW 與 DLL 資料夾。")
-    if same_mz_curves and raw_dir is not None and dll_dir is not None:
-        reads += _same_mz_reads(curves, padding_min)
     if reads:
         assert raw_dir is not None and dll_dir is not None
         with nullcontext(raw_files) if raw_files else ReviewRawFiles() as files:
@@ -220,7 +212,7 @@ def review_curve_bundle(
             )
         traces += read
         unusable |= missing
-    represented = {trace.sample_id for trace in traces if trace.role != SAME_MZ_ROLE}
+    represented = {trace.sample_id for trace in traces}
     cells = [
         (sid, value, origin, apex)
         for _, sid, value, origin, apex in values
@@ -232,25 +224,6 @@ def review_curve_bundle(
     )
     traces = _with_published_values(traces, cells)
     return _curve_bundle(key, curves, traces, quantities), sorted(unusable)
-
-
-def _same_mz_reads(curves: ReviewCurves, padding_min: float) -> list[_RawRead]:
-    """One read per sample at the row's m/z, across every row's apex there."""
-    if not curves.same_mz_peaks or curves.row_mz is None or curves.row_ppm is None:
-        return []
-    apexes = [peak.apex_rt_min for peak in curves.same_mz_peaks]
-    window = (max(0.0, min(apexes) - padding_min), max(apexes) + padding_min)
-    samples = {peak.sample_key: peak.sample_stem for peak in curves.same_mz_peaks}
-    return [
-        _RawRead(
-            ReviewCurveLocation(
-                key, stem, None, curves.row_mz, curves.row_ppm, window[0], None
-            ),
-            window,
-            same_mz=True,
-        )
-        for key, stem in sorted(samples.items())
-    ]
 
 
 def _with_published_values(
@@ -270,7 +243,7 @@ def _with_published_values(
     }
     return [
         replace(trace, integration=published[trace.sample_id])
-        if trace.role != SAME_MZ_ROLE and trace.sample_id in published
+        if trace.sample_id in published
         else trace
         for trace in traces
     ]
@@ -329,10 +302,8 @@ def _raw_traces(
                 rt,
                 intensity,
                 settings.profile,
-                role=SAME_MZ_ROLE if read.same_mz else "diagnostic_reacquisition",
-                flags={"new_diagnostic_extraction": True}
-                if read.same_mz
-                else {
+                role="diagnostic_reacquisition",
+                flags={
                     "new_diagnostic_extraction": True,
                     "acquired_at_group_position": location.physical_peak_key is None,
                 },
@@ -340,12 +311,9 @@ def _raw_traces(
             )
             if trace is None:
                 continue
-            if read.same_mz:
-                trace = replace(trace, trace_id=f"same-mz:{location.sample_key}")
-            else:
-                usable = True
+            usable = True
             traces.append(trace)
-        if not usable and any(not read.same_mz for read in sample_reads):
+        if not usable:
             unusable.add(stem)
         if on_progress is not None:
             on_progress(completed + 1, len(by_stem), stem)
@@ -371,15 +339,14 @@ def _curve_bundle(
     traces: list[CurveBundleTrace],
     quantities: tuple[SampleQuantification, ...],
 ) -> CurveBundle:
-    reviewed = [trace for trace in traces if trace.role != SAME_MZ_ROLE]
-    if not reviewed:
+    if not traces:
         raise ExplanationError("所選樣本在擷取範圍內都沒有可用訊號。")
     window = (
-        min(trace.extraction_rt_window[0] for trace in reviewed),
-        max(trace.extraction_rt_window[1] for trace in reviewed),
+        min(trace.extraction_rt_window[0] for trace in traces),
+        max(trace.extraction_rt_window[1] for trace in traces),
     )
     read_from_raw = any(
-        trace.quality_flags.get("new_diagnostic_extraction") for trace in reviewed
+        trace.quality_flags.get("new_diagnostic_extraction") for trace in traces
     )
     return CurveBundle(
         (

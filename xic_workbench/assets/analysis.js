@@ -1,5 +1,6 @@
 "use strict";
 import { bindCuration, curation, prepareResult } from "./analysis_curation.js";
+import { bindTools } from "./analysis_tools.js";
 import { bindJobs, renderJob } from "./analysis_jobs.js";
 import { bindReader, renderReaderSetup } from "./analysis_reader.js";
 import { renderResults } from "./analysis_results.js";
@@ -19,6 +20,7 @@ import {
   registerNavigation,
   reloadedOnResult,
   selectView,
+  setupViews,
   showingResult,
   showMode,
 } from "./analysis_setup.js";
@@ -172,6 +174,7 @@ try {
   bindUntargeted();
   bindSamples();
   const observeAnalysis = bindJobs(state.config.analysis);
+  bindTools();
   bindCuration();
   bindShell();
   targetCount();
@@ -179,7 +182,7 @@ try {
   renderRoleSummary("untargeted");
   renderResults();
   selectView(
-    ["targeted", "untargeted"].includes(state.config.preferences.view)
+    setupViews.includes(state.config.preferences.view)
       ? state.config.preferences.view
       : "targeted",
     false,
@@ -243,7 +246,7 @@ function bindShell() {
     } else if (event.key === "Enter") {
       event.preventDefault();
       if (!isBusy() && !showingResult())
-        $(`${state.view}-start`).click();
+        (state.view === "tools" ? document.querySelector(".tool-panel:not([hidden]) .tool-head .primary") : $(`${state.view}-start`))?.click();
     } else if (
       event.key.toLowerCase() === "s" &&
       ["targeted", "untargeted"].includes(state.view)

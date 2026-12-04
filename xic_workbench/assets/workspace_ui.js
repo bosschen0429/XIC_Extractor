@@ -34,7 +34,6 @@ function toast(message, kind = "info", timeout) {
 export const downloadLabels = {
   workbook: "下載結果 Excel",
   matrix: "下載原始矩陣",
-  curatedMatrix: "下載整理後矩陣",
   candidates: "下載 Delta Mass 候選表",
 };
 async function downloadResult(event) {

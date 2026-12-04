@@ -13,6 +13,7 @@ from xic_extractor.alignment_explanation.storage import (
     EXPLANATION_ARTIFACT_NAME,
     require_matrix_binding,
 )
+from xic_extractor.discovery.store import DELTA_MASS_TABLE_NAME, DISCOVERY_ARTIFACT_NAME
 from xic_inspector.errors import InspectorCancelled as InspectorCancelled
 from xic_inspector.errors import InspectorError as InspectorError
 from xic_inspector.rendering.group_colors import group_colors
@@ -22,14 +23,12 @@ from xic_inspector.selection.sampler import (
     sample_cross_sample_sha256,
 )
 from xic_inspector.sources import (
-    CurveBundleLocator,
-    CurveBundleSource,
     EvidenceLocator,
     ExplanationError,
     ExplanationUnavailableError,
     open_source,
 )
-from xic_inspector.sources.curve_bundle import CurveBundle
+from xic_inspector.sources.curve_bundle import CurveBundle, CurveBundleSource
 from xic_inspector.sources.delta_mass import (
     DeltaMassReviewLocator,
     DeltaMassReviewSource,
@@ -44,8 +43,12 @@ def read_evidence_summary(path):
     """Read metadata from a supported saved-result source."""
     from xic_inspector.sources.cid_nl import read_summary
 
-    if Path(path).suffix.lower() in {".xlsx", ".json"}:
-        return open_source(Path(path)).summary
+    source = Path(path)
+    if (
+        source.suffix.lower() in {".xlsx", ".json"}
+        or source.name == DISCOVERY_ARTIFACT_NAME
+    ):
+        return open_source(source).summary
     return read_summary(path)
 
 
@@ -59,17 +62,13 @@ def resolve_source(path: Path) -> Path:
     ):
         if candidate.is_file():
             return candidate
+    if (path / DELTA_MASS_TABLE_NAME).is_file():
+        return path / DISCOVERY_ARTIFACT_NAME
     workbooks = sorted(p for p in path.glob("*.xlsx") if not p.name.startswith("~$"))
     if len(workbooks) == 1:
         return workbooks[0]
     if len(workbooks) > 1:
         raise ValueError("資料夾有多份 XLSX；請明確選擇 Targeted XLSX 檔案。")
-    if (path / "delta_mass_candidates.csv").is_file():
-        raise FileNotFoundError(
-            "Delta Mass Discovery 沒有檢閱曲線；請以 "
-            "tools.diagnostics.delta_mass_review 建立 review JSON，"
-            "再用 Inspector 開啟；不需執行 Alignment。"
-        )
     raise FileNotFoundError(
         f"No Targeted XLSX or {EXPLANATION_ARTIFACT_NAME} in {path}; "
         "rerun Alignment（請重新執行 Alignment 產生新輸出）。"
@@ -264,13 +263,7 @@ class PreparedReport:
     ``source`` is None for curves prepared in this process, which have no file.
     """
 
-    source: (
-        EvidenceLocator
-        | CurveBundleLocator
-        | TargetedWorkbookLocator
-        | DeltaMassReviewLocator
-        | None
-    )
+    source: EvidenceLocator | TargetedWorkbookLocator | DeltaMassReviewLocator | None
     run_total: int
     matched_count: int
     selected_count: int
@@ -283,7 +276,6 @@ def prepare_report(
     selection: SelectionRequest | Callable[[dict[str, Any]], SelectionRequest],
     *,
     expected_source: EvidenceLocator
-    | CurveBundleLocator
     | TargetedWorkbookLocator
     | DeltaMassReviewLocator
     | None = None,
@@ -330,15 +322,9 @@ def prepare_report(
         }
 
     att_id = summary.get("processing_attempt_id", "")
-    if isinstance(
-        source, (CurveBundleSource, TargetedWorkbookSource, DeltaMassReviewSource)
-    ):
+    if isinstance(source, (TargetedWorkbookSource, DeltaMassReviewSource)):
         source_locator: (
-            EvidenceLocator
-            | CurveBundleLocator
-            | TargetedWorkbookLocator
-            | DeltaMassReviewLocator
-            | None
+            EvidenceLocator | TargetedWorkbookLocator | DeltaMassReviewLocator | None
         ) = source.locator
         if expected_source is not None and expected_source != source_locator:
             raise InspectorError("Source does not match expected_source contract")
@@ -422,7 +408,6 @@ def _prepare_selection(
     source: Any,
     summary: dict[str, Any],
     source_locator: EvidenceLocator
-    | CurveBundleLocator
     | TargetedWorkbookLocator
     | DeltaMassReviewLocator
     | None,
@@ -474,7 +459,11 @@ def _prepare_selection(
             all_items = source.load_items(normalized_set)
         except ExplanationError as exc:
             raise InspectorError(str(exc), cause=exc) from exc
-        run_total = len(all_items)
+        run_total = (
+            len(source.review.candidates)
+            if isinstance(source, DeltaMassReviewSource)
+            else len(all_items)
+        )
 
         if not normalized_set:
             eligible_items = []

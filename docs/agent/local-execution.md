@@ -140,9 +140,10 @@ upstream change to what the stage receives; that is not detected.
 
 **Regroup without RAW, a preset or a DLL.** `--set` changes an `AlignmentConfig`
 value; `members.tsv` shows the new membership and `changes.tsv` the
-reassignments. See the
-[grouping diagnostic](../../tools/diagnostics/grouping_experiment.py) for
-baseline comparisons and which RT model changes replay covers.
+reassignments. Replay refits batch RT models only when the capture retained
+their anchors; which peaks are anchors is fixed at capture. Run
+`scripts.run_alignment regroup --help` for options, including how to compare
+against the saved result of another run.
 
     .venv\Scripts\python.exe -m scripts.run_alignment regroup --inputs output/baseline/grouping-inputs.json.gz --set precursor_mz_tolerance_ppm=20 --output-dir output/regroup-trial
 

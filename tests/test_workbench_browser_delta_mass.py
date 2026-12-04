@@ -1,0 +1,116 @@
+"""Open a completed Delta Mass result and request one diagnostic view."""
+
+from contextlib import contextmanager
+
+import pytest
+from playwright.sync_api import expect
+
+from tests.delta_mass_review_fixtures import write_discovery
+from tests.workbench_browser_fixtures import (
+    _open_results,
+    _start,
+    _view,
+    _wait_for_analysis_status,
+)
+from tests.workbench_browser_fixtures import browser as browser
+from tests.workbench_browser_fixtures import browser_errors as browser_errors
+from tests.workbench_browser_fixtures import config_dir as config_dir
+from tests.workbench_browser_fixtures import fake_runs as fake_runs
+from tests.workbench_browser_fixtures import reader_ready as reader_ready
+from tests.workbench_browser_fixtures import workbench as workbench
+from tests.workbench_browser_fixtures import workbench_defaults as workbench_defaults
+from xic_extractor.diagnostics import delta_mass_review_acquisition as acquisition
+from xic_extractor.xic_models import XICTrace
+
+pytestmark = pytest.mark.browser_e2e
+pytest_plugins = ("tests.browser_diagnostics",)
+
+
+def test_reopen_delta_mass_folder_and_read_only_the_requested_candidate(
+    workbench, tmp_path, monkeypatch
+):
+    directory = tmp_path / "published"
+    write_discovery(directory)
+    original = {p.name: p.read_bytes() for p in directory.iterdir()}
+    reads = []
+
+    class Reader:
+        def acquisition_rt_bounds(self):
+            return 0.0, 5.0
+
+        def extract_xic_many(self, requests):
+            return tuple(
+                XICTrace.from_arrays([1.0, 2.0, 3.0], [0.0, request.mz, 0.0])
+                for request in requests
+            )
+
+    @contextmanager
+    def open_reader(path, **_kwargs):
+        reads.append(path.name)
+        yield Reader()
+
+    monkeypatch.setattr(acquisition, "open_raw", open_reader)
+    raw, dll = tmp_path / "raw", tmp_path / "dll"
+    (raw / "sample-a.raw").touch()
+    nested = raw / "second-injection"
+    nested.mkdir()
+    (nested / "sample-b.raw").touch()
+    page = workbench
+    _open_results(page)
+    page.locator("#source").fill(str(directory))
+    page.locator("#open-form button[type=submit]").click()
+    expect(page.locator("#batch-title")).to_have_text("Delta Mass 候選")
+    expect(page.locator("#item-list button")).to_have_count(3)
+    page.locator("#target-sample").select_option("sample-b")
+    items = page.locator("#item-list button")
+    expect(items).to_have_count(1)
+    expect(items.first).to_contain_text("sample-b")
+    expect(items.first).to_contain_text("m/z 200.0000")
+    expect(page.locator("#list-summary")).to_contain_text("1 / 3")
+    review = page.locator(".dm-review")
+    expect(review.get_by_label("Δm/z partner − M", exact=True)).to_have_text(
+        "Δm/z partner − M：實測 3 · 設定 3"
+    )
+    assert reads == []
+    expect(page.locator("#raw-dir")).not_to_be_visible()
+    expect(review.locator(".dm-xic svg")).to_have_count(0)
+    review.get_by_role("button", name="讀取 XIC").click()
+    page.locator("#raw-dir").fill(str(raw))
+    page.locator("#dll-dir").fill(str(dll))
+    page.locator("#dll-dir").press("Tab")
+    expect(review.locator(".dm-xic polyline")).to_have_count(3)
+    expect(review.get_by_text("RAW 診斷曲線 · 不改候選判定")).to_be_visible()
+    chart = review.locator(".dm-xic svg")
+    chart.focus()
+    chart.press("ArrowRight")
+    expect(review.locator(".dm-readout").first).to_contain_text("partner: RT 2 · 203")
+    assert reads == ["sample-b.raw"]
+    assert {p.name: p.read_bytes() for p in directory.iterdir()} == original
+
+
+def test_completed_delta_mass_card_opens_the_published_candidates(
+    workbench, fake_runs, tmp_path
+):
+    directory = tmp_path / "results"
+    candidates = write_discovery(directory)
+    table = directory / "delta_mass_candidates.csv"
+    fake_runs.result = {
+        "output_dir": str(directory),
+        "delta_mass": {
+            "candidate_count": len(candidates),
+            "candidates_csv": str(table),
+        },
+        "published_paths": [str(table)],
+    }
+    page = workbench
+    _view(page, "untargeted")
+    _start(page, "untargeted")
+    fake_runs.release.set()
+    _wait_for_analysis_status(page, "已完成")
+    card = page.locator("#untargeted-result")
+    expect(card.get_by_role("link", name="下載 Delta Mass 候選表")).to_be_visible()
+    card.get_by_role("button", name="檢閱候選").click()
+    expect(page.locator("#batch-title")).to_have_text("Delta Mass 候選")
+    expect(page.locator("#item-list button")).to_have_count(len(candidates))
+    expect(page.get_by_role("button", name="讀取 XIC")).to_be_visible()
+    expect(page.locator(".dm-xic svg")).to_have_count(0)

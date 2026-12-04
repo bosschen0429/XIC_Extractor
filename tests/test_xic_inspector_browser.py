@@ -17,18 +17,17 @@ from tests.xic_inspector_html_fixtures import (
     build_peak_comparison_payload,
 )
 from tests.xic_inspector_targeted_workbook_fixtures import write_rare_detection_workbook
-from xic_inspector.api import SelectionRequest, prepare_report
+from xic_inspector.api import SelectionRequest, prepare_curve_view, prepare_report
 from xic_inspector.sources.curve_bundle import (
     CurveBundle,
     SampleQuantification,
-    write_curve_bundle,
 )
 
 pytestmark = pytest.mark.browser_e2e
 pytest_plugins = ("tests.browser_diagnostics",)
 
 
-def _curve_source(tmp_path):
+def _curve_payload():
     transition = replace(
         _fixture_bundle().transitions[0],
         quantifications=(
@@ -36,9 +35,7 @@ def _curve_source(tmp_path):
             SampleQuantification("sample-2", None, "counts·s"),
         ),
     )
-    path = tmp_path / "saved-curves.json"
-    write_curve_bundle(CurveBundle((transition,)), path)
-    return path
+    return prepare_curve_view(CurveBundle((transition,)), ()).payload
 
 
 def _load_view_assets(page):
@@ -564,7 +561,6 @@ def test_curve_review_states_origin_competition_and_outliers_by_marks(review_pag
     expect(root.get_by_role("tooltip")).to_contain_text("可能不併入本組")
 
     expect(track.locator('[data-far-label="C"]')).to_have_text("C −4.2 min")
-    expect(root.locator("[data-same-mz-panel]")).to_have_count(0)
 
 
 def test_each_blank_reason_is_named_on_its_sample_row(review_page):
@@ -573,7 +569,7 @@ def test_each_blank_reason_is_named_on_its_sample_row(review_page):
     labels = {
         "not_searched": "未搜尋",
         "searched_no_observation": "無可用 MS1 峰",
-        "unresolved": "峰已歸別列",
+        "unresolved": "跨列競用",
         "not_quantifiable": "不足以定量",
         "unavailable": "無法評估",
     }
@@ -600,6 +596,15 @@ def test_each_blank_reason_is_named_on_its_sample_row(review_page):
         area = table.locator(f'.curve-sample-row[data-sample-id="{variant}"] td.num')
         expect(area).to_be_visible()
         expect(area).to_have_text(label)
+
+    area = table.locator('[data-sample-id="unresolved"] td.num')
+    for width in (420, 1280):
+        page.set_viewport_size({"width": width, "height": 800})
+        assert area.evaluate("""cell => {
+            const available = cell.getBoundingClientRect();
+            const label = cell.querySelector('.area-empty').getBoundingClientRect();
+            return label.left >= available.left && label.right <= available.right;
+        }""")
 
 
 def test_trajectory_point_without_a_curve_is_shown_hidden_and_focused_like_a_row(
@@ -982,11 +987,9 @@ def _targeted_rows(root):
     return root.locator(".tgt-table tbody tr:not([hidden])")
 
 
-def test_multiple_views_keep_controls_theme_dialogs_and_lifetime_local(
-    review_page, tmp_path
-):
+def test_multiple_views_keep_controls_theme_dialogs_and_lifetime_local(review_page):
     page = review_page
-    payload = prepare_report(_curve_source(tmp_path), SelectionRequest()).payload
+    payload = _curve_payload()
     page.set_content(
         "<style>body{margin:17px}#host-button{padding:13px;font-size:19px}</style>"
         '<button id="host-button">Host action</button>'
@@ -1454,13 +1457,12 @@ def test_accepted_competition_is_visible_only_on_its_sample(
     assert matrix.read_bytes() == before
 
 
-def test_bundle_trace_roles_keep_distinct_lines_in_curve_review(review_page, tmp_path):
+def test_curve_roles_keep_distinct_lines_in_curve_review(review_page):
     transition = _fixture_bundle().transitions[0]
     base = replace(transition.traces[0], trace_id="base", role="base")
     plus = replace(base, trace_id="plus", role="plus_1", mz=502.2)
-    source = tmp_path / "channels.json"
-    write_curve_bundle(CurveBundle((replace(transition, traces=(base, plus)),)), source)
-    payload = prepare_report(source, SelectionRequest()).payload
+    bundle = CurveBundle((replace(transition, traces=(base, plus)),))
+    payload = prepare_curve_view(bundle, ()).payload
     page = review_page
     page.set_content('<div id="host"></div>')
     _load_view_assets(page)

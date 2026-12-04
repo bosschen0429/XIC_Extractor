@@ -14,6 +14,7 @@ from typing import Any
 
 from xic_extractor.discovery.delta_mass_patterns import DeltaMassCandidate
 from xic_extractor.discovery.store import (
+    DELTA_MASS_TABLE_NAME,
     DISCOVERY_ARTIFACT_NAME,
     DiscoverySample,
     open_discovery,
@@ -23,7 +24,6 @@ from xic_extractor.discovery.store import (
 )
 from xic_extractor.tabular_io import format_machine_float, write_delimited_rows
 
-DELTA_MASS_TABLE_NAME = "delta_mass_candidates.csv"
 DELTA_MASS_TABLE_COLUMNS = (
     "sample",
     "candidate_id",

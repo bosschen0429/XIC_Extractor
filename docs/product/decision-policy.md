@@ -44,7 +44,7 @@ The closed set is:
 | --- | --- |
 | `not_searched` | No search ran for this cell |
 | `searched_no_observation` | A completed search found no usable peak at this row's position |
-| `unresolved` | The search found a peak, but another row claimed it |
+| `unresolved` | No separate value: a related peak has support in another group, or another row had priority for the competing signal |
 | `not_quantifiable` | An observed peak cannot support a reliable quantity (below) |
 | `unavailable` | The evaluation was technically unsupported or failed |
 

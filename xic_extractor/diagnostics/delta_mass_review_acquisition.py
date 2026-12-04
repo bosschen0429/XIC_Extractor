@@ -2,41 +2,38 @@
 
 from __future__ import annotations
 
-import json
 import math
 from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import fields, replace
 from pathlib import Path
 
+from xic_extractor.alignment_explanation.errors import RawFolderError
+from xic_extractor.analysis_set import discover_raw_files
 from xic_extractor.configuration.cid_nl_profile import CidNlMassPolicy
 from xic_extractor.configuration.mass_recalibration import (
     VENDOR_MASS_RECALIBRATION_RESULT,
     MassRecalibration,
-    MassRecalibrationResult,
-    deserialize_mass_recalibration_result,
-    resolve_mass_recalibration,
 )
 from xic_extractor.diagnostics.delta_mass_nl_review import assess_review_neutral_losses
 from xic_extractor.diagnostics.delta_mass_review_data import (
     DeltaMassReview,
     ReviewCandidate,
     ReviewNlMethod,
-    ReviewPosition,
     ReviewReadError,
     ReviewSpectrum,
+)
+from xic_extractor.diagnostics.delta_mass_review_saved import (
+    read_saved_delta_mass_review,
 )
 from xic_extractor.discovery.models import DiscoveryEvent
 from xic_extractor.discovery.ms2_events import (
     discovery_events_from_scan,
     read_parent_ms1_observations,
 )
-from xic_extractor.discovery.store import DISCOVERY_ARTIFACT_NAME, open_discovery
+from xic_extractor.discovery.store import DISCOVERY_ARTIFACT_NAME
 from xic_extractor.evidence.pt_envelope import EnvelopeTrace, compare_pt_envelope
 from xic_extractor.mass_accuracy import mz_tolerance_da
-from xic_extractor.peak_detection.cid_nl_method_assessment import (
-    CidNlCandidateInterval,
-)
 from xic_extractor.precursor_evidence import PrecursorMassScope
 from xic_extractor.presets.apply import apply_to_discovery
 from xic_extractor.presets.loader import load_preset
@@ -60,21 +57,33 @@ def acquire_delta_mass_review(
     """
     if not math.isfinite(padding_min) or padding_min <= 0:
         raise ValueError("padding_min must be positive and finite")
-    selected, mass_results, features = _read_selected_candidates(
-        discovery_directory, candidate_ids, padding_min
+    saved = read_saved_delta_mass_review(
+        discovery_directory / DISCOVERY_ARTIFACT_NAME,
+        candidate_ids=candidate_ids,
+        padding_min=padding_min,
+        include_mass_results=True,
+        include_nl_features=nl_preset is not None,
     )
+    selected = saved.review.candidates
+    if not selected:
+        raise ValueError("No saved Delta Mass candidates to review")
     nl_settings = apply_to_discovery(load_preset(nl_preset)) if nl_preset else None
     by_sample: dict[str, list[ReviewCandidate]] = defaultdict(list)
     for candidate in selected:
         by_sample[candidate.sample_stem].append(candidate)
-    raw_paths = {
-        p.stem: p
-        for p in raw_directory.iterdir()
-        if p.is_file() and p.suffix.lower() == ".raw"
-    }
+    raw_paths: dict[str, Path] = {}
+    try:
+        paths = discover_raw_files(raw_directory)
+    except ValueError as exc:
+        raise RawFolderError(str(exc)) from exc
+    for path in paths:
+        if path.stem in by_sample:
+            if path.stem in raw_paths:
+                raise RawFolderError(f"所選樣本有多個同名 RAW：{path.stem}")
+            raw_paths[path.stem] = path
     missing = by_sample.keys() - raw_paths.keys()
     if missing:
-        raise ValueError(f"No RAW with the exact saved sample name: {sorted(missing)}")
+        raise RawFolderError(f"找不到所選樣本的 RAW：{', '.join(sorted(missing))}")
 
     acquired: dict[str, ReviewCandidate] = {}
     for sample, candidates in by_sample.items():
@@ -98,7 +107,7 @@ def acquire_delta_mass_review(
             if nl_settings
             else None
         )
-        mass_result = mass_results.get(sample, VENDOR_MASS_RECALIBRATION_RESULT)
+        mass_result = saved.mass_results.get(sample, VENDOR_MASS_RECALIBRATION_RESULT)
         with open_raw(
             raw_path, dll_dir=dll_directory, mass_recalibration=mass_result.policy
         ) as reader:
@@ -227,7 +236,7 @@ def acquire_delta_mass_review(
                         result,
                         neutral_losses=assess_review_neutral_losses(
                             result,
-                            features=features.get(sample, {}),
+                            features=saved.features.get(sample, {}),
                             seeds=qualified_seeds,
                             settings=nl_settings,
                         ),
@@ -262,124 +271,6 @@ def acquire_delta_mass_review(
         if nl_preset and nl_settings
         else None,
     )
-
-
-def _read_selected_candidates(
-    directory: Path, candidate_ids: Sequence[str] | None, padding_min: float
-) -> tuple[
-    tuple[ReviewCandidate, ...],
-    dict[str, MassRecalibrationResult],
-    dict[str, dict[str, CidNlCandidateInterval]],
-]:
-    if candidate_ids is not None and not candidate_ids:
-        raise ValueError(
-            "Select at least one candidate ID, or request all candidates explicitly"
-        )
-    with open_discovery(directory / DISCOVERY_ARTIFACT_NAME) as db:
-        run = db.execute("SELECT method_label,method FROM delta_mass_run").fetchone()
-        if run is None:
-            raise ValueError("No Delta Mass result in this Discovery output")
-        method_label, method = run[0], json.loads(run[1])
-        rows = {
-            cid: (row_id, stem, pattern, mz, rt, recalibration)
-            for row_id, cid, stem, pattern, mz, rt, recalibration in db.execute(
-                "SELECT c.id,c.candidate_id,s.sample_stem,c.pattern_id,c.base_mz,"
-                "c.base_rt_apex_min,s.mass_recalibration_result "
-                "FROM delta_mass_candidates c JOIN samples s ON s.id=c.sample "
-                "ORDER BY c.id"
-            )
-        }
-        features: dict[str, dict[str, CidNlCandidateInterval]] = {}
-        for stem, feature_id, mz, start, end in db.execute(
-            "SELECT s.sample_stem,f.feature_id,f.mz,f.rt_start_min,f.rt_end_min "
-            "FROM delta_mass_features f JOIN samples s ON s.id=f.sample "
-            "WHERE f.rt_start_min IS NOT NULL AND f.rt_end_min IS NOT NULL"
-        ):
-            features.setdefault(stem, {})[feature_id] = CidNlCandidateInterval(
-                mz, start, end
-            )
-        positions: dict[int, list[tuple[ReviewPosition, float | None]]] = {}
-        for (
-            row_id,
-            stem,
-            label,
-            delta,
-            expected,
-            observed,
-            status,
-            feature,
-            apex,
-        ) in db.execute(
-            "SELECT p.candidate,s.sample_stem,p.position_label,p.delta_da,"
-            "p.expected_mz,p.observed_mz,p.position_status,"
-            "COALESCE(p.feature_id,''),p.apex_rt_min "
-            "FROM delta_mass_positions p "
-            "JOIN delta_mass_candidates c ON c.id=p.candidate "
-            "JOIN samples s ON s.id=c.sample ORDER BY p.candidate,p.ordinal"
-        ):
-            interval = features.get(stem, {}).get(feature)
-            positions.setdefault(row_id, []).append(
-                (
-                    ReviewPosition(
-                        label=label,
-                        delta_da=delta,
-                        expected_mz=expected,
-                        observed_mz=observed,
-                        position_status=status,
-                        feature_id=feature,
-                        peak_rt_window=None
-                        if interval is None
-                        else (interval.rt_left_min, interval.rt_right_min),
-                        feature_mz=None if interval is None else interval.mz,
-                    ),
-                    apex,
-                )
-            )
-    if candidate_ids is None:
-        candidate_ids = list(rows)
-        if not candidate_ids:
-            raise ValueError("No saved Delta Mass candidates to review")
-    policy = resolve_mass_recalibration(method.get("mass_recalibration", "none"))
-    ppm = float(method["mz_tolerance_ppm"])
-    selected = []
-    mass_results: dict[str, MassRecalibrationResult] = {}
-    for candidate_id in dict.fromkeys(candidate_ids):
-        if candidate_id not in rows:
-            raise ValueError(
-                f"Candidate ID must identify exactly one saved row: {candidate_id}"
-            )
-        row_id, stem, pattern, base_mz, base_rt, recalibration = rows[candidate_id]
-        saved = positions.get(row_id, [])
-        parsed = tuple(position for position, _apex in saved)
-        if not parsed:
-            raise ValueError(f"Missing saved positions: {candidate_id}")
-        apices = [base_rt, *(apex for _position, apex in saved if apex is not None)]
-        windows = [
-            (max(0.0, min(apices) - padding_min), max(apices) + padding_min),
-            *(p.peak_rt_window for p in parsed if p.peak_rt_window is not None),
-        ]
-        if policy is not MassRecalibration.NONE:
-            result = deserialize_mass_recalibration_result(recalibration)
-            if result.policy is not policy:
-                raise ValueError(f"Missing saved mass restoration for sample: {stem}")
-            mass_results[stem] = result
-        selected.append(
-            ReviewCandidate(
-                candidate_id=candidate_id,
-                sample_stem=stem,
-                method_label=method_label,
-                pattern_id=pattern,
-                status="candidate",
-                reject_reason="",
-                base_mz=base_mz,
-                base_rt_apex_min=base_rt,
-                positions=parsed,
-                raw_file="",
-                xic_ppm=ppm,
-                rt_window=(min(w[0] for w in windows), max(w[1] for w in windows)),
-            )
-        )
-    return tuple(selected), mass_results, features
 
 
 def _merged_windows(

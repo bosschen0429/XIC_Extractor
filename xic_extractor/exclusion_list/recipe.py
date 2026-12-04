@@ -52,7 +52,9 @@ class Recipe:
     lists: tuple[ListSpec, ...]
 
 
-def read_recipe(path: Path, output_dir: Path | None = None) -> Recipe:
+def read_recipe(
+    path: Path, output_dir: Path | None = None, *, blank: Path | None = None
+) -> Recipe:
     try:
         document = tomllib.loads(path.read_text(encoding="utf-8"))
     except (OSError, tomllib.TOMLDecodeError) as exc:
@@ -61,7 +63,8 @@ def read_recipe(path: Path, output_dir: Path | None = None) -> Recipe:
     _only_keys(
         document, {"blank", "targets", "named_exclusions", "method", "lists"}, "recipe"
     )
-    blank = base / _required(document, "blank", str, "recipe")
+    if blank is None:
+        blank = base / _required(document, "blank", str, "recipe")
     if not blank.is_file():
         raise ExclusionListError(f"blank RAW not found: {blank}")
     lists = tuple(

@@ -22,6 +22,9 @@ discovery_datas = collect_data_files(
     "xic_extractor.discovery",
     includes=["data/*"],
 )
+exclusion_datas = collect_data_files(
+    "xic_extractor.exclusion_list", includes=["example_recipe.toml"]
+)
 inspector_datas = collect_data_files("xic_inspector.rendering", includes=["assets/*"])
 workbench_datas = collect_data_files(
     "xic_workbench",
@@ -40,6 +43,7 @@ a = Analysis(
     ]
     + preset_datas
     + discovery_datas
+    + exclusion_datas
     + inspector_datas
     + workbench_datas,
     hiddenimports=[

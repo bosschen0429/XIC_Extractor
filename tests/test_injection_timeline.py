@@ -1,35 +1,22 @@
 import json
 from dataclasses import replace
-from datetime import datetime, timedelta
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
 
+from tests.injection_timeline_fixtures import BASE, header
 from tools.diagnostics import build_injection_timeline as cli
+from xic_extractor.applications import injection_timeline as publisher
 from xic_extractor.diagnostics.injection_timeline_review import (
     PerturbationPolicy,
     compare_sequence,
     possibly_perturbed,
     summarize_instrument_traces,
 )
-from xic_extractor.injection_timeline import InjectionHeader, build_injection_timeline
+from xic_extractor.injection_timeline import build_injection_timeline
 from xic_extractor.raw_reader import InstrumentTrace
 from xic_extractor.raw_sequence import ScheduledInjection
-
-BASE = datetime(2026, 1, 1, 12)
-
-
-def header(
-    name: str, minute: float, duration: float, *, folder: str = ""
-) -> InjectionHeader:
-    return InjectionHeader(
-        raw_path=f"/batch/{folder}{name}.raw",
-        acquisition_source=f"D:/acquired/{name}.raw",
-        creation_date=BASE + timedelta(minutes=minute),
-        start_time_min=0,
-        end_time_min=duration,
-        instrument_method=f"{duration}.meth",
-    )
 
 
 def test_copies_do_not_create_extra_injections_or_negative_idle() -> None:
@@ -71,7 +58,7 @@ def test_recursive_discovery_preserves_cross_folder_previous_injection(
     (tmp_path / "except sample").mkdir()
     for name in ("sample.raw", "blank.RAW", "except sample/normal.raw", "ignore.txt"):
         (tmp_path / name).touch()
-    paths = cli.discover_raw_files(tmp_path)
+    paths = publisher.discover_raw_files(tmp_path)
     assert {p.relative_to(tmp_path).as_posix() for p in paths} == {
         "sample.raw",
         "blank.RAW",
@@ -191,9 +178,9 @@ def test_cli_persists_policy_provenance_and_review_values(
 ) -> None:
     (tmp_path / "blank.raw").touch()
     (tmp_path / "sample.raw").touch()
-    monkeypatch.setattr(cli, "preflight_raw_reader", lambda dll: [])
+    monkeypatch.setattr(publisher, "preflight_raw_reader", lambda dll: [])
     monkeypatch.setattr(
-        cli,
+        publisher,
         "read_raw_injection_header",
         lambda path, dll: header(
             path.stem,
@@ -202,7 +189,7 @@ def test_cli_persists_policy_provenance_and_review_values(
         ),
     )
     monkeypatch.setattr(
-        cli,
+        publisher,
         "raw_trace_reader",
         lambda dll: (
             lambda raw_path: (
@@ -247,6 +234,7 @@ def test_cli_persists_policy_provenance_and_review_values(
             "maximum": 32.0,
             "end": 26.0,
             "start_vs_neighbours": None,
+            "unusual": False,
         }
     ]
     assert data["instrument_trace_ranges"] == {
@@ -297,3 +285,26 @@ def test_a_trace_start_is_compared_with_neighbours_that_ran_the_same_method() ->
     assert deviation["s3"] == pytest.approx(6.0)
     assert deviation["s1"] == pytest.approx(0.0)
     assert deviation["other"] is None
+
+
+def test_a_channel_start_far_outside_the_batch_spread_asks_for_attention() -> None:
+    """Twelve injections of one method start within a tenth of a degree; one
+    starts six degrees warm, as after a hot method, and only it is unusual."""
+    from xic_extractor.applications.injection_timeline import attention
+
+    rows = build_injection_timeline(
+        [header(f"s{i:02d}", 70 * i, 60) for i in range(12)]
+    )
+    starts = {f"s{i:02d}": 26.0 + 0.03 * ((i * 7) % 5 - 2) for i in range(12)}
+    starts["s06"] = 32.0
+    summaries = summarize_instrument_traces(
+        rows,
+        lambda raw_path: (
+            InstrumentTrace("CC_Temp °C", (starts[Path(raw_path).stem], 26.0)),
+        ),
+    )
+    flagged = {
+        row.raw_stem: attention(False, summaries[row.injection_order]) for row in rows
+    }
+    assert [stem for stem, text in flagged.items() if text] == ["s06"]
+    assert flagged["s06"].startswith("CC_Temp °C 起點 +6.0")

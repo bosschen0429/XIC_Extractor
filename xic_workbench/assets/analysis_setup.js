@@ -44,6 +44,10 @@ export function showMode(mode) {
         mode === "setup" && node.dataset.view === state.view ? "page" : "false",
       ),
     );
+  $("open-tools").setAttribute(
+    "aria-current",
+    mode === "setup" && state.view === "tools" ? "page" : "false",
+  );
 }
 export function showResult() {
   if (!showingResult()) navigation.push();
@@ -51,12 +55,13 @@ export function showResult() {
   window.scrollTo(0, 0);
   $("batch-title").focus({ preventScroll: true });
 }
+export const setupViews = ["targeted", "untargeted", "tools"];
 export function selectView(view, persist = true) {
   if (persist && (view !== state.view || showingResult()))
     navigation.push();
   setView(view);
   document.body.dataset.view = view;
-  for (const name of ["targeted", "untargeted"])
+  for (const name of setupViews)
     $(`workspace-${name}`).hidden = name !== view;
   showMode("setup");
   if (persist) act(() => api("/api/preferences", { view }));
@@ -146,6 +151,11 @@ export function checklist(kind) {
         ];
   const shown = [...items, excludedItem(kind)].filter(Boolean);
   unfinished[kind] = shown.filter((item) => item.tone === "todo");
+  const pending = new Set(
+    unfinished[kind].map((item) => $(item.focus)?.closest(".step")),
+  );
+  for (const step of $(`${kind}-form`).querySelectorAll(":scope > .step"))
+    step.classList.toggle("pending", pending.has(step));
   const list = $(`${kind === "targeted" ? "target" : "untargeted"}-checklist`);
   list.replaceChildren(
     ...shown.map((item) => {

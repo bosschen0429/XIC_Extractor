@@ -489,28 +489,26 @@ def test_review_follows_the_preview_of_an_unpublished_curation(tmp_path):
         workspace.close()
 
 
-def test_first_bundle_page_reads_the_json_once(tmp_path, monkeypatch):
+def test_first_delta_review_page_reads_the_json_once(tmp_path, monkeypatch):
     from pathlib import Path
 
-    from tests.xic_inspector_curve_bundle_fixtures import _fixture_bundle
-    from xic_inspector.sources.curve_bundle import write_curve_bundle
+    from tests.delta_mass_review_fixtures import write_review
 
-    bundle = tmp_path / "saved.json"
-    write_curve_bundle(_fixture_bundle(), bundle)
+    review = write_review(tmp_path)
     read_bytes = Path.read_bytes
     reads = []
 
     def counted(path):
-        if path == bundle:
+        if path == review:
             reads.append(path)
         return read_bytes(path)
 
     monkeypatch.setattr(Path, "read_bytes", counted)
     workspace = review_workspace(config_dir=tmp_path / "config")
     try:
-        page = workspace.open(str(bundle))
-        assert page["selected_count"] == 1
-        assert reads == [bundle]
+        page = workspace.open(str(review))
+        assert page["selected_count"] == 2
+        assert reads == [review]
     finally:
         workspace.close()
 

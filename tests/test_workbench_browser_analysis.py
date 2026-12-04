@@ -793,7 +793,6 @@ def test_results_stay_in_analysis_page_without_raw(
             "evidence": EvidenceLocator(source, artifact, "browser-fixture"),
             "matrix_tsv": str(artifact),
         }
-    expect(page.locator(".topbar [data-view]")).to_have_count(2)
     _view(page, kind)
     if fresh:
         fake_runs.release.set()
@@ -821,7 +820,8 @@ def test_results_stay_in_analysis_page_without_raw(
     assert page.evaluate("window.analysisSubmissions") == []
     if kind == "untargeted":
         expect(page.locator("#targeted-overview")).not_to_contain_text("HIGH")
-        expect(page.locator("#result-curation")).to_have_attribute("open", "")
+        expect(page.locator("#result-curation")).not_to_have_attribute("open", "")
+        page.locator("#result-curation > summary").click()
         expect(page.locator("#curation-source_dir")).to_have_value(str(source.parent))
         page.get_by_role("button", name="瀏覽矩陣 feature").click()
         expect(page.locator("#result-scope")).to_have_text("矩陣 feature")

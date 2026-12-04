@@ -125,6 +125,8 @@ def test_nearest_mz_search_ranks_before_paging_and_keeps_optional_rt(
     page.locator("#open-form button[type=submit]").click()
     page.get_by_role("button", name="瀏覽矩陣 feature").click()
     expect(page.locator("#untargeted-search-mode")).to_have_value("nearest")
+    expect(page.locator("#review-range-filters")).not_to_have_attribute("open", "")
+    page.locator("#review-range-filters summary").click()
     expect(page.locator("#rt-min")).to_be_visible()
     expect(page.locator("#rt-min")).to_have_value("")
     page.locator("#nearest-mz").fill("123.4000")
@@ -175,6 +177,7 @@ def test_nearest_mode_ignores_exact_filters_and_rejects_invalid_input(
     page.locator("#open-form button[type=submit]").click()
     page.get_by_role("button", name="瀏覽矩陣 feature").click()
     page.locator("#untargeted-search-mode").select_option("exact")
+    page.locator("#review-range-filters summary").click()
     page.locator("#mz-min").fill("123.4")
     page.locator("#mz-max").fill("123.4")
     page.locator("#query-form button[type=submit]").click()
@@ -302,7 +305,8 @@ def test_untargeted_review_starts_with_results_and_explains_missing_curves(
 ):
     from tests.inspector_fixtures import create_review_batch
 
-    report, _ = create_review_batch(tmp_path)
+    report, matrix = create_review_batch(tmp_path)
+    before = [path.read_bytes() for path in (report, matrix)]
     page = workbench
     _open_results(page)
     page.locator("#source").fill(str(report))
@@ -315,11 +319,18 @@ def test_untargeted_review_starts_with_results_and_explains_missing_curves(
         "primary"
     )
     expect(page.locator("#review")).to_be_hidden()
-    overview.get_by_role("button", name="1 / 3 部分樣本的峰歸別列").click()
+    overview.get_by_role("button", name="1 / 3 含跨列競用空格").click()
+    expect(page.locator("#list-summary strong")).to_have_text("含跨列競用空格")
     expect(page.locator("#item-list button")).to_have_count(1)
+    expect(page.locator("#item-list button").first).to_contain_text("1 格跨列競用")
     saved = page.locator("#inline-curve-review")
     expect(saved.locator("[data-request-curve]").first).to_be_visible()
-    expect(saved.locator(".curve-sample-row").first).to_contain_text("4.000e+2")
+    expect(saved.locator('[data-sample-id="S1"] td.num')).to_have_text("4.000e+2")
+    blank = saved.locator('[data-sample-id="S2"]')
+    expect(blank.locator("td.num")).to_have_text("跨列競用")
+    expect(blank.locator(".competition-mark")).to_have_count(0)
+    blank.hover()
+    expect(saved.get_by_role("tooltip")).to_contain_text("訊號涉及別列，未單獨定量")
     expect(saved.locator("[data-inspector-id='svg-raw']")).to_have_count(0)
     page.locator("#batch-title").click()
     expect(overview).to_be_visible()
@@ -335,6 +346,7 @@ def test_untargeted_review_starts_with_results_and_explains_missing_curves(
     expect(
         page.locator("#inline-curve-review").locator(".curve-sample-row").first
     ).to_contain_text("5.000e+2")
+    assert [path.read_bytes() for path in (report, matrix)] == before
 
 
 def test_targeted_overview_opens_and_leaves_single_target_review(workbench, tmp_path):
@@ -944,6 +956,7 @@ def test_untargeted_zero_results_keep_search_mode_and_remaining_bounds(
     page.locator("#open-form button[type=submit]").click()
     page.get_by_role("button", name="瀏覽矩陣 feature").click()
     page.locator("#untargeted-search-mode").select_option(mode)
+    page.locator("#review-range-filters summary").click()
     if mode == "nearest":
         page.locator("#nearest-mz").fill("123.4")
     else:
@@ -956,8 +969,7 @@ def test_untargeted_zero_results_keep_search_mode_and_remaining_bounds(
     for condition in ("矩陣 feature", "123.4", "RT ≥ 20"):
         expect(empty).to_contain_text(condition)
     expect(page.locator("#page-label")).to_have_text("0 筆")
-    if mode == "exact":
-        page.locator("#review-range-filters summary").click()
+    expect(page.locator("#review-range-filters")).to_have_attribute("open", "")
     page.locator("#rt-min").fill("")
     page.locator("#query-form button[type=submit]").click()
     expect(empty).to_be_hidden()

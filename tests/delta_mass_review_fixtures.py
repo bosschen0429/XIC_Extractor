@@ -1,6 +1,5 @@
 """Analytical candidate/scan examples, independent of the detection algorithm."""
 
-import json
 from dataclasses import asdict, replace
 from pathlib import Path
 
@@ -36,9 +35,7 @@ def review_payload(source: Path, index: int = 0) -> dict:
     File order selects the fixture's items; API tests own query/sampling policy.
     Browser assertions protect the resulting DOM and SVG, not source dispatch.
     """
-    adapter = DeltaMassReviewSource(
-        source, (json.loads(source.read_text(encoding="utf-8")), "browser-fixture")
-    )
+    adapter = DeltaMassReviewSource.from_json(source)
     samples = adapter.summary["samples"]
     items = adapter.load_items({s["sample_key"] for s in samples})
     rendered = adapter.load_render_items([items[index]], check_cancel=lambda: None)

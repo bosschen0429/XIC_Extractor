@@ -839,7 +839,7 @@ class InstrumentTrace:
     """
 
     label: str
-    values: tuple[float, ...]
+    values: np.ndarray
 
 
 def read_raw_instrument_traces(
@@ -862,7 +862,7 @@ def read_raw_instrument_traces(
             traces.append(
                 InstrumentTrace(
                     label=str(info.AxisLabelY or "").strip(),
-                    values=tuple(float(value) for value in data.IntensitiesArray[0]),
+                    values=np.asarray(data.IntensitiesArray[0], dtype=float),
                 )
             )
         return tuple(traces)

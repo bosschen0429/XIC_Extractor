@@ -19,6 +19,7 @@ const state = {
   pendingOverview: false,
   filters: {},
 };
+const isDeltaMass = (page) => ["delta_mass_discovery", "delta_mass_review"].includes(page?.source_kind);
 const fmt = (value, digits) =>
   Number.isFinite(value) ? value.toFixed(digits) : "—";
 const count = (value) => Number(value).toLocaleString();
@@ -140,7 +141,8 @@ function syncQueryMode() {
   for (const id of ["mz-min", "mz-max"]) $(id).disabled = busy || nearest;
   $("review-range-filters").querySelector("summary").textContent = nearest
     ? "RT 範圍" : "m/z / RT 範圍";
-  if (nearest) $("review-range-filters").open = true;
+  const ranges = nearest ? ["rt-min", "rt-max"] : ["mz-min", "mz-max", "rt-min", "rt-max"];
+  if (ranges.some((id) => $(id).value)) $("review-range-filters").open = true;
   validateNearestMz();
 }
 export const folderKey = (path) =>
@@ -276,6 +278,7 @@ function clearSelection() {
   setCurveJob(null);
   $("inline-curves").hidden = true;
   $("curve-source-status").textContent = "";
+  state.pendingCurves = null;
   clearReview("inline-curve-review");
   state.detail = null;
   state.curveCache.clear();
@@ -289,7 +292,9 @@ function clearSelection() {
   $("job-progress").hidden = true;
 }
 function renderSelectionEmpty() {
-  if (state.page?.matched_count === 0)
+  if (isDeltaMass(state.page) && state.page.run_total === 0)
+    selectionEmpty("沒有保存的候選", "");
+  else if (state.page?.matched_count === 0)
     selectionEmpty("沒有符合的結果", emptyResultGuidance());
   else selectionEmpty("", "");
 }
@@ -300,13 +305,14 @@ function selectionEmpty(title, description) {
 const scopeLabel = (page) => [scopeName(page) || "所有紀錄",
   page.curation_causes?.find(cause => cause.key === page.curation_cause)?.label,
 ].filter(Boolean).join(" · ");
-const scopeName = (page) => page.curation_preview && page.review_scope === "matrix"
+const scopeName = (page) => isDeltaMass(page) ? "Delta Mass 候選"
+  : page.curation_preview && page.review_scope === "matrix"
   ? "整理後 feature" : reviewScopes[page.review_scope];
-const reviewScopes = {matrix: "矩陣 feature", unresolved: "有峰歸別列的 feature", archive: "未採用的 feature", curation_removed: "整理時移除", candidates: "未分組候選"};
+const reviewScopes = {matrix: "矩陣 feature", unresolved: "含跨列競用空格", archive: "未採用的 feature", curation_removed: "整理時移除", candidates: "未分組候選"};
 function emptyResultGuidance() {
   const filters = state.filters, parts = [];
   if (state.page.source_kind !== "targeted_workbook") {
-    parts.push(`範圍：${reviewScopes[state.page.review_scope] || "所有紀錄"}`);
+    parts.push(`範圍：${scopeLabel(state.page)}`);
   }
   if (filters.target_role) parts.push(`類別：${filters.target_role}`);
   if (filters.target_id) parts.push(`目標：${filters.target_id}`);
@@ -565,8 +571,8 @@ function renderUntargetedOverview(summary, causes = []) {
   const complete = node("div"); complete.append(node("strong", share(summary.complete_count)), node("span", "全部樣本都有值")); metrics.append(complete);
   if (summary.unresolved_count) {
     const unresolved = node("button", undefined, "overview-metric-link"); unresolved.type = "button"; unresolved.dataset.idle = "";
-    unresolved.title = "多峰無法判定，矩陣留空";
-    unresolved.append(node("strong", share(summary.unresolved_count)), node("span", "部分樣本的峰歸別列"));
+    unresolved.title = "有樣本的訊號涉及別列，未單獨定量";
+    unresolved.append(node("strong", share(summary.unresolved_count)), node("span", reviewScopes.unresolved));
     unresolved.addEventListener("click", () => action(async () => {
       navigation.push(); $("query-form").reset(); await query(0, {review_scope: "unresolved"});
     }));
@@ -603,25 +609,27 @@ function renderPage(page) {
       if (page[key] != null) state.filters[key] = page[key];
     }
   }
-  const noun = targeted ? "目標" : "項目";
+  const deltaMass = isDeltaMass(page);
+  const noun = targeted ? "目標" : deltaMass ? "候選" : "項目";
   $("targeted-overview").hidden = true;
   if (page.overview?.kind === "untargeted") renderUntargetedOverview(page.overview, page.curation_causes);
   else renderTargetedOverview(page.overview);
-  $("targeted-filters").hidden = !targeted;
-  $("review-range-filters").open = false;
+  $("targeted-filters").hidden = !(targeted || deltaMass);
+  for (const field of $("targeted-filters").querySelectorAll("[data-targeted-only]"))
+    field.hidden = !targeted;
   syncQueryMode();
   const selectedTarget = state.filters.target_id || "";
   $("target-role").value = state.filters.target_role || "";
   document.querySelector(".review-grid").classList.toggle("single-target", targeted && Boolean(selectedTarget) && page.matched_count === 1);
   $("target-id").replaceChildren(new Option("全部目標", ""), ...(page.target_names || []).map(name => new Option(name, name)));
   $("target-id").value = selectedTarget;
-  $("curve-padding").hidden = targeted;
-  const selectedSample = $("target-sample").value;
+  $("curve-padding").hidden = targeted || deltaMass;
+  const selectedSample = state.filters.sample_id || "";
   $("target-sample").replaceChildren(new Option("全部樣本", ""), ...(page.all_samples || page.samples).map(s => new Option(s.label, s.id)));
   $("target-sample").value = selectedSample;
   clearSelection();
   $("review").hidden = false;
-  $("batch-title").textContent = targeted ? "Targeted 結果" : "Untargeted 結果";
+  $("batch-title").textContent = targeted ? "Targeted 結果" : deltaMass ? "Delta Mass 候選" : "Untargeted 結果";
   const sourceParts = page.source.split(/[\\/]/);
   $("batch-description").textContent = targeted ? sourceParts.at(-1) : sourceParts.at(-2) || sourceParts.at(-1);
   document.querySelector(".result-path-name").hidden = false;
@@ -630,13 +638,12 @@ function renderPage(page) {
   $("batch-curation").textContent = page.curation ? `依整理結果 ${page.curation.name}` : "";
   $("batch-curation").title = page.curation?.path || "";
   const download = $("result-download");
-  download.hidden = !page.result_artifact;
+  download.hidden = !page.result_artifact || Boolean(page.curation);
   if (page.result_artifact) {
     download.href = page.result_artifact.url;
     download.download = page.result_artifact.name;
     download.title = page.result_artifact.name;
-    download.querySelector("span").textContent = targeted ? downloadLabels.workbook
-      : page.curation ? downloadLabels.curatedMatrix : downloadLabels.matrix;
+    download.querySelector("span").textContent = targeted ? downloadLabels.workbook : downloadLabels.matrix;
   } else {
     download.removeAttribute("href");
     download.removeAttribute("download");
@@ -644,7 +651,7 @@ function renderPage(page) {
   $("batch-count").hidden = false;
   $("batch-count").textContent = page.overview?.kind === "untargeted"
     ? `${count(page.samples.length)} 樣本 · ${count(page.overview.matrix_count + (page.curation_preview ? page.overview.curation_removed_count : 0))} 個 feature`
-    : `${count(page.samples.length)} 樣本 · ${count(page.run_total)} ${targeted ? "目標" : "項目"}`;
+    : `${count(page.samples.length)} 樣本 · ${count(page.run_total)} ${noun}`;
   const filtered = page.matched_count !== page.run_total;
   const untargetedScope = page.overview?.kind === "untargeted";
   $("list-summary").replaceChildren(
@@ -678,10 +685,11 @@ function renderPage(page) {
     const bottom = document.createElement("span");
     bottom.className = "item-bottom";
     if (targeted) bottom.append(node("span", `${item.review_summary.scope_sample_count} 樣本`));
+    else if (deltaMass) bottom.append(node("span", item.title));
     else bottom.append(meter(item.numeric_count, page.samples.length, "有值樣本"));
     const label = targeted
       ? item.badge === "check_first" && !state.filters.attention_only ? window.XicInspector.badges.check_first : ""
-      : item.unresolved_count ? `${item.unresolved_count} 峰歸別列` : "";
+      : item.unresolved_count ? `${count(item.unresolved_count)} 格跨列競用` : "";
     if (label) bottom.append(node("span", label, targeted ? "chip warn" : "chip"));
     button.append(top);
     if (nearest) {
@@ -699,7 +707,7 @@ function renderPage(page) {
   if (!page.items.length) {
     const empty = document.createElement("p");
     empty.className = "empty";
-    empty.textContent = "沒有符合條件的項目。";
+    empty.textContent = deltaMass && page.run_total === 0 ? "沒有保存的候選。" : `沒有符合條件的${noun}。`;
     list.append(empty);
   }
   list.scrollTop = 0;
@@ -731,6 +739,8 @@ function restoreDetail(detail) {
   state.curveView = null;
   state.detail = detail;
   const item = detail.item;
+  if (isDeltaMass(state.page)) $("curve-settings").open = false;
+  state.pendingCurves = null;
   state.curveCache.clear();
   $("selection").hidden = false;
   $("selection-empty").hidden = true;
@@ -742,6 +752,7 @@ function restoreDetail(detail) {
   $("item-kept").hidden = !kept;
   $("item-kept").textContent = kept ? `${keptLabel(kept)} →` : "";
   $("item-kept").dataset.featureId = kept?.id || "";
+  $("item-title").hidden = isDeltaMass(state.page);
   $("item-title").textContent = targeted
     ? `${item.title} · m/z ${fmt(item.precursor_mz, 4)}`
     : `m/z ${fmt(item.precursor_mz, 4)} · RT ${fmt(item.rt_apex_min, 2)} min`;
@@ -850,6 +861,7 @@ function queryFields() {
   const filters = state.page?.source_kind === "targeted_workbook"
     ? { target_role: $("target-role").value, target_id: $("target-id").value.trim(), sample_id: $("target-sample").value, attention_only: $("target-attention").checked }
     : { review_scope: state.page.review_scope,
+      ...(isDeltaMass(state.page) ? {sample_id: $("target-sample").value} : {}),
       ...(state.filters.curation_cause ? { curation_cause: state.filters.curation_cause } : {}) };
   if (nearest) {
     if (!validateNearestMz()) throw new Error($("nearest-mz-error").textContent);
@@ -1134,7 +1146,7 @@ $("item-previous").addEventListener("click", () =>
 $("item-next").addEventListener("click", () =>
   action(() => stepItem(1), "正在開啟下一筆…"));
 $("padding").addEventListener("change", () => {
-  if (state.page?.source_kind !== "targeted_workbook" && state.item && needsRaw())
+  if (state.page?.source_kind !== "targeted_workbook" && !isDeltaMass(state.page) && state.item && needsRaw())
     action(startCurves);
 });
 for (const id of ["raw-dir", "dll-dir"])

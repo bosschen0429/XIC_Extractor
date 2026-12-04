@@ -8,6 +8,7 @@ import {
   renderSampleSummary,
   resumeSampleListing,
 } from "./analysis_samples.js";
+import { openTools, toolJobs, toolShown } from "./analysis_tools.js";
 import { createAnalysisSession } from "./analysis_session.js";
 import {
   dirty,
@@ -49,6 +50,8 @@ const jobNames = {
   untargeted: "Untargeted 分析",
   samples: "讀取樣本資訊",
   curation: "整理矩陣",
+  exclusion: "DDA 排除清單",
+  timeline: "儀器狀態",
 };
 const jobPage = { targeted: "targeted", curation: "untargeted" };
 export const pageOf = (job) => job?.page || jobPage[job?.kind] || "untargeted";
@@ -62,7 +65,8 @@ async function acceptedStart(kind, job, acceptSampleRead) {
   if (acceptSampleRead) acceptSampleRead(job);
   if (kind === "untargeted") dirty("untargeted", false);
   if (kind === "targeted") dirtyTargeted(false);
-  if (kind !== "samples") status("分析已開始；關閉分頁不會中斷。");
+  if (!toolJobs.has(kind) && kind !== "samples")
+    status("分析已開始；關閉分頁不會中斷。");
 }
 const publishing = (snapshot, job) =>
   snapshot.running && job.total > 0 && job.completed >= job.total;
@@ -72,10 +76,12 @@ function renderActivity() {
   const job = snapshot.job;
   const pill = $("activity");
   const page = pageOf(job);
+  const tool = toolJobs.has(job?.kind);
   const recentlyFinished =
     snapshot.lastCompletionAt && Date.now() - snapshot.lastCompletionAt < 20000;
   const visible =
-    job && (snapshot.running || (state.view !== page && recentlyFinished));
+    job &&
+    (snapshot.running || ((tool || state.view !== page) && recentlyFinished));
   pill.hidden = !visible;
   if (!visible) return;
   const percent =
@@ -83,13 +89,16 @@ function renderActivity() {
       ? ` ${Math.round((job.completed / job.total) * 100)}%`
       : "";
   pill.className = `activity-pill${job.status === "succeeded" ? " done" : job.status === "failed" ? " failed" : ""}`;
+  const label = `${jobNames[job.kind]} · ${jobLabels[job.status]}${snapshot.running ? percent : ""}`;
+  pill.title = `${label}；前往目前工作`;
+  pill.setAttribute("aria-label", label);
   pill.replaceChildren(
     snapshot.running
       ? el("span", undefined, "spinner")
       : ui.icon(job.status === "succeeded" ? "check-circle" : "alert"),
-    `${jobNames[job.kind]} · ${jobLabels[job.status]}${snapshot.running ? percent : ""}`,
+    el("span", label, "activity-label"),
   );
-  pill.onclick = () => selectView(page);
+  pill.onclick = tool ? () => openTools(job.kind) : () => selectView(page);
 }
 const curationResultShown = () =>
   showingResult() && $("curation-result").checkVisibility();
@@ -104,9 +113,9 @@ export function renderJob() {
   if (sampleSummary) renderSampleSummary(sampleSummary, "target-samples");
   const card = $("analysis-job");
   const onResult = showingResult();
-  const slot = document.querySelector(
-    `[data-job-slot="${onResult ? "curation" : state.view}"]`,
-  );
+  const tool = toolJobs.has(job?.kind);
+  const slotName = tool ? job.kind : onResult ? "curation" : state.view;
+  const slot = document.querySelector(`[data-job-slot="${slotName}"]`);
   if (slot && card.parentElement !== slot) slot.append(card);
   const summarizedByResult =
     job?.status === "succeeded" &&
@@ -116,7 +125,8 @@ export function renderJob() {
   card.hidden =
     !job ||
     summarizedByResult ||
-    (onResult ? job.kind !== "curation" : pageOf(job) !== state.view);
+    (!tool &&
+      (onResult ? job.kind !== "curation" : pageOf(job) !== state.view));
   lock();
   renderActivity();
   if (!job) return;
@@ -153,7 +163,7 @@ export function renderJob() {
     $("analysis-progress").max = job.total;
     $("analysis-progress").value = job.completed;
   } else $("analysis-progress").removeAttribute("value");
-  $("analysis-stop").hidden = !snapshot.running;
+  $("analysis-stop").hidden = !snapshot.running || toolJobs.has(job.kind);
   $("analysis-stop").disabled = !snapshot.canCancel;
   const filesOpen = $("analysis-job-outputs").querySelector("details")?.open;
   $("analysis-job-outputs").replaceChildren();
@@ -169,6 +179,7 @@ export function renderJob() {
 
 async function completeJob(snapshot, job, resumed) {
   const card = $("analysis-job");
+  const showingTool = toolJobs.has(job.kind) && toolShown(job.kind);
   if (job.kind === "samples") {
     const applied = sampleMetadata.completeJob(job, resumed);
     resumeSampleListing(job.status === "cancelled");
@@ -180,10 +191,10 @@ async function completeJob(snapshot, job, resumed) {
       curationPublished(snapshot.results.curation);
       if (!curationResultShown())
         done(`整理矩陣完成：${snapshot.results.curation.output_dir}`);
-    } else if (job.kind !== "samples") {
+    } else if (job.kind !== "samples" && !showingTool) {
       done(`${jobNames[job.kind]}完成。`);
     }
-  } else if (card.hidden)
+  } else if (card.hidden || (toolJobs.has(job.kind) && !showingTool))
     status(
       `${jobNames[job.kind]}${jobLabels[job.status]}：${job.error || "先前結果仍可檢閱。"}`,
       job.status === "failed",

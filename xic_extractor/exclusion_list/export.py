@@ -23,7 +23,8 @@ from xic_extractor.exclusion_list.selection import (
     Target,
 )
 
-RT_COLUMNS = ["t start (min)", "t stop (min)"]
+EXCLUSION_CSV_COLUMNS = ("Compound", "m/z")
+EXCLUSION_CSV_RT_COLUMNS = (*EXCLUSION_CSV_COLUMNS, "t start (min)", "t stop (min)")
 
 
 def write_exclusion_lists(result: BuildResult, recipe: Recipe) -> Path:
@@ -65,7 +66,7 @@ def _write_csv(path: Path, exclusion: ExclusionList) -> None:
     rt = exclusion.spec.rt
     with path.open("x", encoding="utf-8", newline="") as output:
         writer = csv.writer(output)
-        writer.writerow(["Compound", "m/z", *(RT_COLUMNS if rt else [])])
+        writer.writerow(EXCLUSION_CSV_RT_COLUMNS if rt else EXCLUSION_CSV_COLUMNS)
         writer.writerows(
             [
                 r.compound,

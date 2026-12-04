@@ -399,7 +399,7 @@ class ReviewCurves:
     """The locations of one item and the run facts that place them in time.
 
     A result row also carries the valued apexes of every published row whose
-    center m/z lies within its ppm, itself included, and that m/z and ppm.
+    center m/z lies within its ppm, itself included.
     """
 
     processing_attempt_id: str
@@ -407,8 +407,6 @@ class ReviewCurves:
     sample_rt_calibration: dict[str, Any] | None
     injection_order: dict[str, int]
     same_mz_peaks: tuple[SameMzPeak, ...] = ()
-    row_mz: float | None = None
-    row_ppm: float | None = None
 
     def needs_raw(self, sample_ids: Iterable[str]) -> bool:
         """Whether a requested sample has a location without a saved curve."""
@@ -480,16 +478,10 @@ def read_review_curves(
             )
         )
         same_mz: tuple[SameMzPeak, ...] = ()
-        row_mz = row_ppm = None
         if feature_id is not None:
             same_mz = tuple(
                 SameMzPeak(*row) for row in db.execute(_SAME_MZ_PEAKS, (feature_id,))
             )
-            center = db.execute(
-                "SELECT center_mz,ppm FROM groups WHERE feature_id=?", (feature_id,)
-            ).fetchone()
-            if center is not None:
-                row_mz, row_ppm = center
     return ReviewCurves(
         attempt,
         tuple(
@@ -507,8 +499,6 @@ def read_review_curves(
         None if calibration is None else json.loads(calibration),
         injection_order,
         same_mz,
-        row_mz,
-        row_ppm,
     )
 
 
