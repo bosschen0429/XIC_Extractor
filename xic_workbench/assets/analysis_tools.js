@@ -79,6 +79,8 @@ const minutes = (value) =>
   value == null || value === "" ? "—" : Number(value).toFixed(1);
 const clock = (value) =>
   value ? String(value).replace("T", " ").slice(5, 16) : "—";
+const middle = (text, size = 24) =>
+  text.length <= size ? text : `${text.slice(0, 11)}…${text.slice(-(size - 12))}`;
 
 export function renderTimeline(result, downloads) {
   const host = $("timeline-result");
@@ -97,10 +99,10 @@ export function renderTimeline(result, downloads) {
   for (const [text, title] of [
     ["#", "上機順序"],
     ["RAW", ""],
-    ["開始", "採集開始時間"],
+    ...labels.map((label) => [label, "起點與前後同方法針的差距；標色：明顯偏離"]),
     ["長度 min", "這一針的採集長度；標色：短方法後緊接長方法"],
     ["間隔 min", "前一針結束到這一針開始"],
-    ...labels.map((label) => [label, "起點與前後同方法針的差距；標色：明顯偏離"]),
+    ["開始", "採集開始時間"],
   ]) {
     const cell = el("th", text);
     if (title) cell.title = title;
@@ -116,13 +118,9 @@ export function renderTimeline(result, downloads) {
       length.classList.add("unusual");
       length.title = "短方法後緊接長方法";
     }
-    line.append(
-      el("td", String(row.injection_order), "num"),
-      el("td", String(row.raw_stem), "mono"),
-      el("td", clock(row.acquisition_start), "num"),
-      length,
-      el("td", minutes(row.idle_min), "num"),
-    );
+    const raw = el("td", middle(String(row.raw_stem)), "mono");
+    raw.title = row.raw_stem;
+    line.append(el("td", String(row.injection_order), "num"), raw);
     for (const label of labels) {
       const value = row[`${label} start vs neighbours`];
       const cell = el(
@@ -136,6 +134,11 @@ export function renderTimeline(result, downloads) {
       }
       line.append(cell);
     }
+    line.append(
+      length,
+      el("td", minutes(row.idle_min), "num"),
+      el("td", clock(row.acquisition_start), "num"),
+    );
     table.append(line);
   }
   const scroll = el("div", undefined, "table-scroll");

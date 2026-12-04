@@ -1132,6 +1132,10 @@ main.analysis-page .run-card > button:not(.primary) {
   text-align: left;
   white-space: nowrap;
 }
+.timeline-table th {
+  white-space: normal;
+  vertical-align: bottom;
+}
 .timeline-table .num {
   text-align: right;
   font-variant-numeric: tabular-nums;
