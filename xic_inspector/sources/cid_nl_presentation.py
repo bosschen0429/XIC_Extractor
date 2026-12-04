@@ -95,11 +95,7 @@ def _item_labels(view: ItemEvidence, samples):
         labels["group_counts"] = {
             **_group_counts(samples),
             "unresolved": len(
-                {
-                    c["sample_key"]
-                    for c in view.cells
-                    if c.get("variant") == "unresolved"
-                }
+                {c["sample_key"] for c in view.cells if c.get("state") == "unresolved"}
             ),
         }
     return labels
@@ -134,7 +130,7 @@ def build_sample(
         for peers in cell.get("competition", ())
     ]
     blank_reason = (
-        cells[0]["variant"]
+        cells[0]["state"]
         if view.item.kind == "row" and len(values) == 1 and values[0] is None
         else None
     )

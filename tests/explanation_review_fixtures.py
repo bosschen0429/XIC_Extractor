@@ -88,7 +88,7 @@ def _group_with_missing_apex_review(
         writer.add_final_group(
             "G1",
             feature_id="G1",
-            disposition="saved",
+            disposition="established",
             members=[
                 {
                     "sample_key": sid,
@@ -101,7 +101,6 @@ def _group_with_missing_apex_review(
             center_mz=extraction["S3"][0],
             ppm=extraction["S3"][1],
         )
-        writer.set_row_destination("G1", "matrix")
         if extraction_by_sample:
             writer.add_peak(
                 "S3",
@@ -113,16 +112,16 @@ def _group_with_missing_apex_review(
             [
                 {
                     "sample_key": sid,
-                    "variant": "numeric" if value else "unavailable",
+                    "state": {"S1": "detected", "S2": "backfilled"}.get(
+                        sid, "backfilled"
+                    )
+                    if value
+                    else "unavailable",
                     "value": value,
                     "apex_rt_min": {"S1": 7.9, "S2": 8.1, "S3": 8.0}[sid]
                     if value
                     else None,
                     "observation_ids": observations,
-                    "support_origin": {
-                        "S1": "detected",
-                        "S2": "backfilled",
-                    }.get(sid, "unavailable"),
                 }
                 for sid, value, observations in (
                     ("S1", 100, ["C1"]),
@@ -150,7 +149,7 @@ def _group_with_missing_apex_review(
             writer.add_final_group(
                 feature_id,
                 feature_id=feature_id,
-                disposition="saved",
+                disposition="established",
                 members=[
                     {
                         "sample_key": owner,
@@ -162,17 +161,15 @@ def _group_with_missing_apex_review(
                 center_mz=center_mz,
                 ppm=20.0,
             )
-            writer.set_row_destination(feature_id, "matrix")
             writer.add_cells(
                 feature_id,
                 [
                     {
                         "sample_key": sid,
-                        "variant": "numeric" if sid == owner else "unavailable",
+                        "state": "detected" if sid == owner else "unavailable",
                         "value": 50 if sid == owner else None,
                         "apex_rt_min": apex if sid == owner else None,
                         "observation_ids": [peak] if sid == owner else [],
-                        "support_origin": "detected" if sid == owner else "unavailable",
                     }
                     for sid in ("S1", "S2", "S3")
                 ],
@@ -272,7 +269,7 @@ def _quality_review_report(tmp_path, *, membership_risks=None):
         writer.add_final_group(
             "G1",
             feature_id="G1",
-            disposition="completed",
+            disposition="established",
             members=members,
         )
         writer.add_cells("G1", cells)

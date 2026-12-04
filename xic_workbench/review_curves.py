@@ -214,8 +214,8 @@ def review_curve_bundle(
         unusable |= missing
     represented = {trace.sample_id for trace in traces}
     cells = [
-        (sid, value, origin, apex)
-        for _, sid, value, origin, apex in values
+        (sid, value, state if value is not None else "unavailable", apex)
+        for _, sid, value, state, apex in values
         if sid in represented
     ]
     quantities = tuple(

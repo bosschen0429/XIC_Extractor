@@ -535,12 +535,12 @@ def test_indexed_query_preserves_many_groups_and_skips_unrelated_payloads(tmp_pa
             ("unrelated", [member("s2", "b2", "p-b")]),
         ):
             writer.add_final_group(
-                name, feature_id=name, disposition="completed", members=members
+                name, feature_id=name, disposition="established", members=members
             )
             writer.add_cells(
                 name,
                 [
-                    {"sample_key": member["sample_key"], "variant": "numeric"}
+                    {"sample_key": member["sample_key"], "state": "not_searched"}
                     for member in members
                 ],
             )
@@ -587,3 +587,127 @@ def test_invalid_report_never_returns_empty_success(tmp_path, corruption):
     )
     with pytest.raises(ExplanationError, match=message):
         read_alignment_explanation(report)
+
+
+def _cell_decision(variant, *, origin=None, sample="S1"):
+    """A real owner decision over evidence holding only what ``origin`` reads."""
+    from types import SimpleNamespace as NS
+
+    from xic_extractor.alignment.cell_decision.owner import (
+        NoWriteCellDecision,
+        NumericCellDecision,
+        ProductionCellDecision,
+    )
+
+    peak = () if origin is None else (NS(physical_peak_key=None),)
+    return ProductionCellDecision(
+        subject=NS(canonical_sample=NS(sample_name=sample)),
+        evidence=NS(
+            effective_cells=(),
+            direct_observations=peak,
+            ms1_only_group_observations=(),
+            own_cid_nl_support=origin == "detected",
+        ),
+        payload=NumericCellDecision(value=10.0, source="raw")
+        if variant == "numeric"
+        else NoWriteCellDecision(variant),
+        selected_integration=None,
+    )
+
+
+def test_each_producible_cell_state_round_trips_distinctly(tmp_path):
+    from typing import get_args
+
+    from xic_extractor.alignment.cell_decision.owner import CellOrigin, NoWriteState
+    from xic_extractor.alignment_explanation.reader import read_row_cell_values
+    from xic_extractor.alignment_explanation.review import review_cell
+
+    origins = get_args(CellOrigin)
+    reasons = get_args(NoWriteState)
+    decisions = [("numeric", origin) for origin in origins]
+    decisions.append(("not_quantifiable", "detected"))
+    decisions += [(reason, None) for reason in reasons]
+    samples = [f"S{i}" for i in range(len(decisions))]
+    cells = [
+        review_cell(_cell_decision(variant, origin=origin, sample=sid))
+        for (variant, origin), sid in zip(decisions, samples, strict=True)
+    ]
+    report = tmp_path / "states.sqlite"
+    with ExplanationReportWriter(report) as writer:
+        writer.declare_samples([{"sample_key": s, "sample_stem": s} for s in samples])
+        writer.add_final_group(
+            "G", feature_id="G", disposition="established", members=[]
+        )
+        writer.add_cells("G", cells)
+        writer.finalize(
+            explanation_summary({"samples": [{"sample_key": s} for s in samples]})
+        )
+
+    stored = read_review_evidence(report).groups["G"].cells
+    states = [stored[sid]["state"] for sid in samples]
+    assert states == [*origins, "not_quantifiable", *reasons]
+    assert len(set(states)) == len(set(origins) | set(reasons))
+    assert not any(
+        {"variant", "support_origin"} & set(cell) for cell in stored.values()
+    )
+    assert {
+        sid: (value, state)
+        for _, sid, value, state, _ in read_row_cell_values(report, ["G"])
+    } == {
+        sid: (10.0 if state in origins else None, state)
+        for sid, state in zip(samples, states, strict=True)
+    }
+
+
+def test_a_valued_cell_without_origin_is_refused(tmp_path):
+    from xic_extractor.alignment_explanation.review import review_cell
+
+    with pytest.raises(ValueError, match="origin"):
+        review_cell(_cell_decision("numeric"))
+    report = tmp_path / "refused.sqlite"
+    with ExplanationReportWriter(report) as writer:
+        writer.declare_samples([{"sample_key": "S1", "sample_stem": "S1"}])
+        writer.add_final_group(
+            "G", feature_id="G", disposition="established", members=[]
+        )
+        for cell in (
+            {"sample_key": "S1", "state": "detected", "value": None},
+            {"sample_key": "S1", "state": "not_searched", "value": 1.0},
+            {"sample_key": "S1", "state": "quantified", "value": 1.0},
+        ):
+            with pytest.raises(sqlite3.IntegrityError):
+                writer.add_cells("G", [cell])
+        with pytest.raises(KeyError):
+            writer.add_cells("G", [{"sample_key": "S1", "value": 1.0}])
+
+
+def test_row_destination_is_derived_from_disposition(tmp_path):
+    from xic_extractor.alignment_explanation.storage import open_readonly, read_counts
+
+    report = tmp_path / "destination.sqlite"
+    with ExplanationReportWriter(report) as writer:
+        assert not hasattr(writer, "set_row_destination")
+        for name, feature_id, disposition in (
+            ("A", "A", "established"),
+            ("B", "B", "provisional"),
+            ("C", "C", "unresolved"),
+            ("D", None, "established"),
+        ):
+            writer.add_final_group(
+                name, feature_id=feature_id, disposition=disposition, members=[]
+            )
+        writer.finalize(explanation_summary({}))
+    with open_readonly(report) as db:
+        assert "destination" not in {
+            row[1] for row in db.execute("PRAGMA table_info(groups)")
+        }
+        assert dict(
+            db.execute(
+                "SELECT identifier,destination FROM review_items "
+                "WHERE kind != 'candidate'"
+            )
+        ) == {"A": "matrix", "B": "archive", "C": "archive", "4": None}
+        assert read_counts(db)["matrix_row_count"] == 1
+    expected = {"A": "matrix", "B": "archive", "C": "archive", "4": None}
+    evidence = read_review_evidence(report).groups
+    assert {key: group.destination for key, group in evidence.items()} == expected
