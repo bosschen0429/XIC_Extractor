@@ -49,8 +49,13 @@ const jobNames = {
   untargeted: "Untargeted 分析",
   samples: "讀取樣本資訊",
   curation: "整理矩陣",
+  exclusion: "DDA 排除清單",
 };
-const jobPage = { targeted: "targeted", curation: "untargeted" };
+const jobPage = {
+  targeted: "targeted",
+  curation: "untargeted",
+  exclusion: "exclusion",
+};
 export const pageOf = (job) => job?.page || jobPage[job?.kind] || "untargeted";
 function prepareStart(kind, values) {
   if (isBusy()) throw new Error("請等待目前工作完成或先停止。");
@@ -62,7 +67,8 @@ async function acceptedStart(kind, job, acceptSampleRead) {
   if (acceptSampleRead) acceptSampleRead(job);
   if (kind === "untargeted") dirty("untargeted", false);
   if (kind === "targeted") dirtyTargeted(false);
-  if (kind !== "samples") status("分析已開始；關閉分頁不會中斷。");
+  if (kind === "exclusion") status("已開始產生排除清單；關閉分頁不會中斷。");
+  else if (kind !== "samples") status("分析已開始；關閉分頁不會中斷。");
 }
 const publishing = (snapshot, job) =>
   snapshot.running && job.total > 0 && job.completed >= job.total;
@@ -83,11 +89,14 @@ function renderActivity() {
       ? ` ${Math.round((job.completed / job.total) * 100)}%`
       : "";
   pill.className = `activity-pill${job.status === "succeeded" ? " done" : job.status === "failed" ? " failed" : ""}`;
+  const label = `${jobNames[job.kind]} · ${jobLabels[job.status]}${snapshot.running ? percent : ""}`;
+  pill.title = `${label}；前往目前工作`;
+  pill.setAttribute("aria-label", label);
   pill.replaceChildren(
     snapshot.running
       ? el("span", undefined, "spinner")
       : ui.icon(job.status === "succeeded" ? "check-circle" : "alert"),
-    `${jobNames[job.kind]} · ${jobLabels[job.status]}${snapshot.running ? percent : ""}`,
+    el("span", label, "activity-label"),
   );
   pill.onclick = () => selectView(page);
 }
@@ -153,7 +162,7 @@ export function renderJob() {
     $("analysis-progress").max = job.total;
     $("analysis-progress").value = job.completed;
   } else $("analysis-progress").removeAttribute("value");
-  $("analysis-stop").hidden = !snapshot.running;
+  $("analysis-stop").hidden = !snapshot.running || job.kind === "exclusion";
   $("analysis-stop").disabled = !snapshot.canCancel;
   const filesOpen = $("analysis-job-outputs").querySelector("details")?.open;
   $("analysis-job-outputs").replaceChildren();

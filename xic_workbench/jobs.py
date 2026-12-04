@@ -100,7 +100,7 @@ class AnalysisJobs:
         *,
         curation: Callable[[], dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
-        if kind not in {"targeted", "untargeted", "samples", "curation"}:
+        if kind not in {"targeted", "untargeted", "samples", "curation", "exclusion"}:
             raise ValueError("不支援此工作類型。")
         with self._lock:
             if self.busy:
@@ -142,7 +142,7 @@ class AnalysisJobs:
                 raise ValueError("這個工作已不是目前工作。")
             if self.busy:
                 if not self._current["cancellable"]:
-                    raise ValueError("此匯出需等待目前寫入完成。")
+                    raise ValueError("請等待目前工作完成。")
                 self._cancel.set()
                 self._current["status"] = "cancelling"
             return self.state()
@@ -299,6 +299,27 @@ class AnalysisJobs:
                 "dll_dir": str(inputs.get("dll_dir") or ""),
             }
             return result
+        if kind == "exclusion":
+            from xic_extractor.applications.exclusion_list import (
+                generate_exclusion_lists,
+            )
+
+            recipe_path = Path(values["recipe"]).expanduser().resolve()
+            blank = (
+                Path(values["blank_raw"]).expanduser().resolve()
+                if values.get("blank_raw")
+                else None
+            )
+            self._progress(0, 0, "從空白 RAW 產生排除清單")
+            result, report = generate_exclusion_lists(
+                recipe_path, Path(values["dll_dir"]), blank=blank
+            )
+            csv_paths = [report.parent / item.spec.csv_name for item in result.lists]
+            return {
+                "output_dir": str(report.parent),
+                "report_path": str(report),
+                "published_paths": [str(path) for path in (*csv_paths, report)],
+            }
         from xic_workbench.samples import read_batch_samples
 
         result = read_batch_samples(

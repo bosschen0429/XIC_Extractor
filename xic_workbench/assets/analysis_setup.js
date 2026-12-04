@@ -51,12 +51,13 @@ export function showResult() {
   window.scrollTo(0, 0);
   $("batch-title").focus({ preventScroll: true });
 }
+export const setupViews = ["targeted", "untargeted", "exclusion"];
 export function selectView(view, persist = true) {
   if (persist && (view !== state.view || showingResult()))
     navigation.push();
   setView(view);
   document.body.dataset.view = view;
-  for (const name of ["targeted", "untargeted"])
+  for (const name of setupViews)
     $(`workspace-${name}`).hidden = name !== view;
   showMode("setup");
   if (persist) act(() => api("/api/preferences", { view }));

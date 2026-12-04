@@ -1,5 +1,6 @@
 "use strict";
 import { bindCuration, curation, prepareResult } from "./analysis_curation.js";
+import { bindExclusion } from "./analysis_exclusion.js";
 import { bindJobs, renderJob } from "./analysis_jobs.js";
 import { bindReader, renderReaderSetup } from "./analysis_reader.js";
 import { renderResults } from "./analysis_results.js";
@@ -19,6 +20,7 @@ import {
   registerNavigation,
   reloadedOnResult,
   selectView,
+  setupViews,
   showingResult,
   showMode,
 } from "./analysis_setup.js";
@@ -172,6 +174,7 @@ try {
   bindUntargeted();
   bindSamples();
   const observeAnalysis = bindJobs(state.config.analysis);
+  bindExclusion();
   bindCuration();
   bindShell();
   targetCount();
@@ -179,7 +182,7 @@ try {
   renderRoleSummary("untargeted");
   renderResults();
   selectView(
-    ["targeted", "untargeted"].includes(state.config.preferences.view)
+    setupViews.includes(state.config.preferences.view)
       ? state.config.preferences.view
       : "targeted",
     false,

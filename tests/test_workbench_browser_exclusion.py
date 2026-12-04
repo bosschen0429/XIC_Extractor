@@ -1,0 +1,105 @@
+"""Workbench DDA exclusion list journey, substituting only Thermo RAW reads."""
+
+from __future__ import annotations
+
+import csv
+from contextlib import nullcontext
+
+import numpy as np
+import pytest
+from playwright.sync_api import expect
+
+from tests.workbench_browser_fixtures import browser as browser
+from tests.workbench_browser_fixtures import browser_errors as browser_errors
+from tests.workbench_browser_fixtures import config_dir as config_dir
+from tests.workbench_browser_fixtures import reader_ready as reader_ready
+from tests.workbench_browser_fixtures import workbench as workbench
+from tests.workbench_browser_fixtures import workbench_defaults as workbench_defaults
+from xic_extractor.ms1_scan_index import MS1Scan
+
+pytestmark = pytest.mark.browser_e2e
+pytest_plugins = ("tests.browser_diagnostics",)
+
+
+def test_dda_exclusion_builds_fresh_import_files_with_target_protection(
+    workbench, tmp_path, monkeypatch
+):
+    class Blank:
+        def ms1_scan_mass_ranges(self):
+            return [(100.0, 900.0)]
+
+        def acquisition_rt_bounds(self):
+            return 0.0, 30.0
+
+        def read_ms1_scan_index(self, *, centroid):
+            assert centroid
+            return [
+                MS1Scan(
+                    i + 1, i * 0.3, np.array([500.0, 600.0]), np.array([30_000.0] * 2)
+                )
+                for i in range(100)
+            ]
+
+    selected_blank = tmp_path / "new_blank.raw"
+    selected_blank.touch()
+    recipe = tmp_path / "methods.toml"
+    recipe.write_text(
+        'blank = "old_blank.raw"\ntargets = ["targets.csv"]\n'
+        '[[lists]]\nname = "EX"\nscan_range = [100, 900]\nrt = false\n'
+        '[[lists]]\nname = "EX_rt"\nscan_range = [100, 900]\nrt = true\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "targets.csv").write_text("m/z\n500\n", encoding="utf-8")
+
+    def open_blank(path, _dll_dir):
+        assert path == selected_blank
+        return nullcontext(Blank())
+
+    monkeypatch.setattr("xic_extractor.raw_reader.open_raw", open_blank)
+    page = workbench
+    page.get_by_role("button", name="DDA 排除清單", exact=True).click()
+    with page.expect_download() as template_download:
+        page.get_by_role("link", name="下載配方範本").click()
+    assert b"[[lists]]" in template_download.value.path().read_bytes()
+    with page.expect_popup() as setup_guide:
+        page.get_by_role("link", name="設定說明").click()
+    guide = setup_guide.value
+    expect(guide.get_by_role("heading", name="DDA 排除清單")).to_be_visible()
+    guide.close()
+
+    page.get_by_label("排除清單配方（TOML）").fill(str(recipe))
+    page.get_by_label("替換空白 RAW").fill(str(selected_blank))
+    start = page.get_by_role("button", name="產生排除清單", exact=True)
+    result = page.get_by_role("region", name="排除清單結果")
+    first = tmp_path / "methods_exclusion"
+    second = tmp_path / "methods_exclusion_2"
+
+    start.click()
+    expect(result.get_by_text(str(first), exact=True)).to_be_visible()
+    expect(result.get_by_role("button", name="開啟結果資料夾")).to_be_visible()
+    with page.expect_download() as csv_download:
+        result.get_by_role("link", name="EX.csv", exact=True).click()
+    assert csv_download.value.suggested_filename == "EX.csv"
+    csv_path = csv_download.value.path()
+    with csv_path.open(newline="", encoding="utf-8") as stream:
+        csv_rows = list(csv.DictReader(stream))
+    assert [float(row["m/z"]) for row in csv_rows] == [600.0]
+    expect(result.get_by_role("link", name="EX_rt.csv")).to_be_visible()
+    expect(result.get_by_role("link", name="排除報告")).to_be_visible()
+
+    before = {item.name: item.read_bytes() for item in first.iterdir()}
+    assert set(before) == {"EX.csv", "EX_rt.csv", "exclusion_report.txt"}
+    assert b"Blank: new_blank.raw" in before["exclusion_report.txt"]
+
+    start.click()
+    expect(result.get_by_text(str(second), exact=True)).to_be_visible()
+    assert {item.name: item.read_bytes() for item in first.iterdir()} == before
+    assert {item.name: item.read_bytes() for item in second.iterdir()} == before
+
+    page.get_by_label("替換空白 RAW").fill("")
+    start.click()
+    expect(
+        page.get_by_text(f"blank RAW not found: {tmp_path / 'old_blank.raw'}")
+    ).to_be_visible()
+    expect(result.get_by_text(str(second), exact=True)).to_be_visible()
+    assert not (tmp_path / "methods_exclusion_3").exists()

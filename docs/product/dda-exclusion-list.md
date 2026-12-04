@@ -2,7 +2,8 @@
 
 A Targeted Mass Exclusion list keeps a DDA method from spending MS2 scans on
 ions that the solvent and the system emit in every injection.
-`xic-exclusion-list` builds one list per method family from a blank injection;
+The [Workbench DDA page](../user/README.md#dda-排除清單) and
+`xic-exclusion-list` build one list per method family from a blank injection;
 `--help` and the starter recipe (`--new`) describe the inputs, and the code and
 its tests own the tolerances, ranking and windows.
 

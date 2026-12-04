@@ -11,6 +11,7 @@ export const resultIds = {
   targeted: "target-result",
   untargeted: "untargeted-result",
   curation: "curation-result",
+  exclusion: "exclusion-result",
 };
 
 export function artifactLink(artifact, label = artifact.name) {
@@ -103,6 +104,33 @@ function resultBase(kind, result) {
   return { container, downloads, details };
 }
 export function renderResults() {
+  const exclusion = analysis.snapshot.results.exclusion;
+  if (exclusion) {
+    const container = $(resultIds.exclusion);
+    const head = el("div", undefined, "result-head");
+    const title = el("h2");
+    title.append(ui.icon("check-circle"), "排除清單結果");
+    head.append(title);
+    const location = el("p", exclusion.output_dir, "subtle mono");
+    const actions = el("div", undefined, "artifact-list");
+    actions.append(
+      button(
+        "開啟結果資料夾",
+        () => api("/api/open-local", { path: exclusion.output_dir }),
+        "",
+        "folder",
+      ),
+    );
+    for (const artifact of exclusion.artifacts)
+      actions.append(
+        artifactLink(
+          artifact,
+          artifact.path === exclusion.report_path ? "排除報告" : artifact.name,
+        ),
+      );
+    container.replaceChildren(head, location, actions);
+    container.hidden = false;
+  }
   const targeted = analysis.snapshot.results.targeted;
   if (targeted) {
     const { container, downloads, details } = resultBase("targeted", targeted);
