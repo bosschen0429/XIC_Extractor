@@ -14,6 +14,10 @@ from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.alignment.cross_sample.peak_groups import (
     _hypothesis_from_owner_group,
 )
+from xic_extractor.alignment.membership_risk import (
+    AcceptedMembershipRisk,
+    risk_members,
+)
 from xic_extractor.alignment.ownership_models import SampleLocalMS1Owner
 from xic_extractor.peak_detection.physical_peak_evaluation import (
     PHYSICAL_PEAK_POINT_POLICY,
@@ -87,6 +91,36 @@ def test_split_halves_with_a_stable_ratio_become_one_band() -> None:
         "S3",
         "S4",
     ]
+
+
+def _could_join(selected, alternative) -> AcceptedMembershipRisk:
+    return AcceptedMembershipRisk(
+        status="accepted",
+        phase="initial",
+        selected_owners=risk_members(selected),
+        alternative_partition=(risk_members(alternative),),
+        equivalent_alternatives=(),
+        rt_basis="calibrated_band",
+        risk_flags=("accepted_competition",),
+    )
+
+
+def test_joining_two_halves_retires_the_alternative_it_made_true() -> None:
+    whole = _member("S4", "early", _trace((9.15, 2e5)), 9.15)
+    outside = _member("S5", "early", _trace((9.0, 1e5)), 9.0)
+    early, late = _rows(_split("S1"), _split("S2", 1.2e5, 1e5), _split("S3"), (whole,))
+    first = early.owners[0]
+    early = replace(
+        early,
+        member_risks=(
+            (whole.owner_id, _could_join(early.owners, (*late.owners, whole))),
+            (first.owner_id, _could_join(early.owners, (outside, first))),
+        ),
+    )
+
+    (merged,) = merge_one_band_groups((early, late), config=_CONFIG)
+
+    assert [owner_id for owner_id, _ in merged.member_risks] == [first.owner_id]
 
 
 def test_a_pair_resolved_in_any_injection_stays_two_rows() -> None:

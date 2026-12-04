@@ -28,6 +28,7 @@ from xic_extractor.alignment.cross_sample.peak_groups import (
     CrossSamplePeakGroupHypothesis,
     _hypothesis_from_owner_group,
 )
+from xic_extractor.alignment.membership_risk import AcceptedMembershipRisk
 from xic_extractor.alignment.ownership_models import SampleLocalMS1Owner
 from xic_extractor.alignment.peak_band_linking import MAX_BAND_PRECURSOR_SPAN_PPM
 from xic_extractor.mass_accuracy import within_ppm
@@ -195,6 +196,15 @@ def _merged_group(
     ):
         return None
     kept_ids = {owner.owner_id for owner in members}
+    held = {owner.peak.physical_peak_key for owner in members} | {
+        peak.physical_peak_key for peaks in joined.values() for peak in peaks
+    }
+
+    def still_open(risk: AcceptedMembershipRisk) -> bool:
+        return risk.alternative_partition is None or not all(
+            owner[5] in held for group in risk.alternative_partition for owner in group
+        )
+
     largest = max(parts, key=lambda part: (len(part.owners), -part.group_center_rt))
     return _hypothesis_from_owner_group(
         tuple(members),
@@ -206,7 +216,7 @@ def _merged_group(
             (owner_id, risk)
             for part in parts
             for owner_id, risk in part.member_risks
-            if owner_id in kept_ids
+            if owner_id in kept_ids and still_open(risk)
         ),
         drift_reference=largest.drift_reference,
         joined_peaks=joined,
