@@ -119,6 +119,15 @@ abort requests. Workbench console errors and page exceptions fail tests;
 Inspector contexts preserve their page-exception gate and record console errors
 as diagnostics.
 
+To inspect the live Workbench by hand, start
+`.venv\Scripts\xic-workbench.exe --no-open --port <N> --config-dir <scratch dir>`
+so the session cannot touch real settings, then open the
+`http://127.0.0.1:<N>/#launch=…` URL it prints. The server refuses any other
+host, including `localhost`, and any first visit without that launch URL. A
+browser pane that is off screen runs the page as a background tab, throttling
+animation and skipping view transitions; check motion and timing in headless
+Playwright instead.
+
 ## RAW And Scientific Validation
 
 Default pytest must not depend on local RAW paths. Synthetic/unit tests prove
