@@ -505,9 +505,8 @@ detail opened. This is not an A/B against the historical validation CLI.
   3.1 MiB. Page inputs include file-backed reads. Workbench status latency
   was 60 ms at p95, 398 ms maximum; neither this nor host counters measure
   foreground app responsiveness under a different workload.
-- **Decision:** test bounded two-partition read sharing through actual
-  independent partition composition, spooling and release before scaling;
-  see [the four-RAW comparison](#coalescing-initial-reads-by-raw). Even
+- **Decision:** prioritize bounded read sharing; see the
+  [partition handoff comparison](#coalescing-initial-reads-by-raw). Even
   eliminating the entire initial phase would leave 368.0 s. Retain the
   production scheduler and Python kernels pending comparable evidence.
   Local evidence: `output/wb85-pressure-20261206/summary.json` and
@@ -534,9 +533,37 @@ initial sample assessments in the parent, including RAW opens and IPC.
   fields of 5,796 initial job outcomes. The C# probe covered ordered masses
   with no applied EASY-IC restoration. Local evidence:
   `output/full-initial-probe-20261206/summary.json`.
-- **Limit:** input preparation, partition composition/spooling, final grouping,
-  Backfill and publication were outside the clock. Check bounded read sharing
-  at the real partition handoff before projecting a full-batch saving.
+- That worker-only clock excluded partition composition and spooling.
+
+**Actual initial handoff** (`diagnostic_only`, `548809b74`): reused the
+85RAW Workbench Discovery and tissue roster, four process workers, normal
+desktop load. Both arms measured the scheduler from entry through last
+partition release, including bootstrap grouping, composition and spool
+writes. Both instrumented XICs identically. A read each sample/partition
+separately. B coalesced reads for two adjacent admitted partitions per RAW,
+with a 350 ms rendezvous limit before falling back to A. No cross-pair cache.
+
+| Scope | A wall (s) | B wall (s) | RAW opens A → B | Centroid reads A → B |
+| --- | --- | --- | --- | --- |
+| 4 samples, 17 partitions (ABBA) | 11.38, 11.87 | 10.06, 9.91 | 68 → 36 | 128,105 → 75,472 |
+| 85 samples, first 2 partitions (ABBA then BA) | 59.94, 46.37, 46.60 | 44.92, 43.94, 43.77 | 170 → 85 | 573,645 → 304,260 |
+
+- The four-sample slice kept the 85RAW subject layout but used its own four
+  samples' candidate memberships and region planning. At each scale all
+  cropped XIC checks and sealed partition bytes matched across trials (fixed
+  attempt ID). The 85RAW pair covered 22,220 XICs, 13,789,829 points and
+  465.4 MiB of sealed initial results and grouping inputs.
+- On the 85RAW pair the wall median fell 46.60 → 43.94 s (5.7%); the final
+  warm pair saved 2.84 s. First release was earlier (A: 44.30–57.94 s;
+  B: 41.59–42.89 s). Do not attribute the much slower first A run to scheduling.
+  Peak tree RSS was 2,835–2,956 vs 2,690–2,795 MiB; on four samples B was
+  slightly higher (2,025–2,041 vs A's 1,985–2,002 MiB). Memory was sampled
+  about every 100 ms; no claim about other apps' responsiveness.
+- **Decision:** bounded sharing merits a complete Workbench A/B with memory
+  monitoring and Matrix/review parity. Do not apply the two-partition
+  percentage to the remaining partitions or the five-minute goal.
+  No scheduler change adopted. Local evidence:
+  `output/handoff-85x2-20261206/summary.json`.
 
 ### Where Discovery and Alignment workers spend time
 
