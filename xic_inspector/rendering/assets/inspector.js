@@ -888,11 +888,11 @@
     if(!finite(lo)||!finite(hi))return '<div class="empty-state">未提供成對的時間與訊號數值。</div>';if(lo===hi){lo-=.5;hi+=.5;}if(lowY===highY)highY=lowY+1;
     const W=width||(wide?1060:760),H=presentation.height??(width?420:330),L=62,T=24,IW=W-88,IH=H-82,x=v=>L+(v-lo)/(hi-lo)*IW,y=v=>T+IH-(v-lowY)/(highY-lowY)*IH;
     const clipId=`curve-window-${axis}${mode==='curves'?(width?'-main':'-zoom'):''}`;
-    let svg=`<defs><clipPath id="${clipId}"><rect x="${L}" y="${T}" width="${IW}" height="${IH}"/></clipPath></defs><text x="8" y="14" font-size="12" class="plot-label">訊號強度</text>`;
-    for(let i=0;i<=4;i++){const v=lowY+(highY-lowY)*i/4;svg+=`<line x1="${L}" y1="${y(v)}" x2="${L+IW}" y2="${y(v)}" class="plot-grid"/><text x="${L-8}" y="${y(v)+4}" text-anchor="end" font-size="12" class="plot-label">${tickNum(v)}</text>`;}
+    let svg=`<defs><clipPath id="${clipId}"><rect x="${L}" y="${T}" width="${IW}" height="${IH}"/></clipPath></defs><text x="8" y="14" class="plot-label">訊號強度</text>`;
+    for(let i=0;i<=4;i++){const v=lowY+(highY-lowY)*i/4;svg+=`<line x1="${L}" y1="${y(v)}" x2="${L+IW}" y2="${y(v)}" class="plot-grid"/><text x="${L-8}" y="${y(v)+4}" text-anchor="end" class="plot-label">${tickNum(v)}</text>`;}
     svg+=`<path d="M${L},${T}V${T+IH}H${L+IW}" class="plot-axis"/>`;
     const ticks=[0,1,2,3,4].map(i=>lo+(hi-lo)*i/4),wholeSeconds=ticks.every(v=>Math.abs(v-Math.round(v))<1e-6);
-    ticks.forEach((v,i)=>{svg+=`<text x="${x(v)}" y="${H-32}" text-anchor="${width&&i===0?'start':width&&i===4?'end':'middle'}" font-size="12" class="plot-label">${axis==='centered'?fixed(Math.abs(v)<1e-9?0:v,wholeSeconds?0:1):rt(v)}</text>`;});
+    ticks.forEach((v,i)=>{svg+=`<text x="${x(v)}" y="${H-32}" text-anchor="${width&&i===0?'start':width&&i===4?'end':'middle'}" class="plot-label">${axis==='centered'?fixed(Math.abs(v)<1e-9?0:v,wholeSeconds?0:1):rt(v)}</text>`;});
     if(axis==='centered'&&lo<=0&&hi>=0)svg+=`<line data-marker="peak-center" x1="${x(0)}" x2="${x(0)}" y1="${T}" y2="${T+IH}" stroke="var(--muted)" stroke-dasharray="4 4"><title>置中參考 · 0 秒</title></line>`;
     const dash=lineDash(item);
     drawable.forEach(({curve,series:s})=>{
@@ -911,7 +911,7 @@
       }
     });
     const hoverData=mode==='curves'||presentation.coordinateData?`data-curve-chart="true" data-domain-start="${lo}" data-domain-end="${hi}" data-signal-low="${lowY}" data-signal-high="${highY}" data-chart-left="${L}" data-chart-width="${IW}" data-chart-top="${T}" data-chart-height="${IH}"`:'';
-    return `<svg role="img" ${hoverData} aria-label="${timeAxisTitle(axis)}層析圖" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">${svg}<text x="${L+IW/2}" y="${H-6}" text-anchor="middle" font-size="12" class="plot-label">${axis==='centered'?'距中心時間（秒）':`原始 RT（min）`}</text></svg>`;
+    return `<svg role="img" ${hoverData} aria-label="${timeAxisTitle(axis)}層析圖" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">${svg}<text x="${L+IW/2}" y="${H-6}" text-anchor="middle" class="plot-label">${axis==='centered'?'距中心時間（秒）':`原始 RT（min）`}</text></svg>`;
   }
   const farShift=deviation=>`${deviation>0?'+':'−'}${fixed(Math.abs(deviation),1)} min`;
   const trajectoryPoints=item=>(item.trajectory?.points||[]).filter(p=>finite(p.injection_order)&&finite(p.apex_rt_min));
@@ -931,12 +931,12 @@
     const L=56,T=24,IW=W-L-16,IH=H-T-58;
     const {x0,x1,y0,y1}=trajectoryRange(item);
     const x=v=>L+(v-x0)/(x1-x0)*IW,y=v=>T+IH-(v-y0)/(y1-y0)*IH;
-    let svg=`<text x="8" y="14" font-size="12" class="plot-label">峰頂 RT（min）</text>`;
+    let svg=`<text x="8" y="14" class="plot-label">峰頂 RT（min）</text>`;
     const ticks=(lo,hi,count,least=0)=>{const step=[.1,.2,.25,.5,1,2,5,10,20,25,50,100,200,500].find(s=>s>=least&&(hi-lo)/s<=count)||1000;return {step,values:Array.from({length:Math.floor(hi/step)-Math.ceil(lo/step)+1},(_,i)=>(Math.ceil(lo/step)+i)*step)};};
     const rtTicks=ticks(y0,y1,5);
-    rtTicks.values.forEach(v=>{svg+=`<line x1="${L}" x2="${L+IW}" y1="${y(v)}" y2="${y(v)}" class="plot-grid"/><text x="${L-6}" y="${y(v)+4}" text-anchor="end" font-size="12" class="plot-label">${fixed(v,String(rtTicks.step).split('.')[1]?.length||0)}</text>`;});
-    ticks(x0,x1,6,1).values.forEach(v=>{svg+=`<text x="${x(v)}" y="${H-32}" text-anchor="middle" font-size="12" class="plot-label">${v}</text>`;});
-    svg+=`<path d="M${L},${T}V${T+IH}H${L+IW}" class="plot-axis"/><text x="${L+IW/2}" y="${H-6}" text-anchor="middle" font-size="12" class="plot-label">進樣順序</text>`;
+    rtTicks.values.forEach(v=>{svg+=`<line x1="${L}" x2="${L+IW}" y1="${y(v)}" y2="${y(v)}" class="plot-grid"/><text x="${L-6}" y="${y(v)+4}" text-anchor="end" class="plot-label">${fixed(v,String(rtTicks.step).split('.')[1]?.length||0)}</text>`;});
+    ticks(x0,x1,6,1).values.forEach(v=>{svg+=`<text x="${x(v)}" y="${H-32}" text-anchor="middle" class="plot-label">${v}</text>`;});
+    svg+=`<path d="M${L},${T}V${T+IH}H${L+IW}" class="plot-axis"/><text x="${L+IW/2}" y="${H-6}" text-anchor="middle" class="plot-label">進樣順序</text>`;
     let hits='',marks='',labels='';
     const deviation=new Map(m.far.map(f=>[f.sample_id,f.deviation_min]));
     trajectoryPoints(item).forEach(p=>{
@@ -948,7 +948,7 @@
       const target=`data-trajectory-sample="${esc(sid)}" style="cursor:pointer" `;
       hits+=`<g class="trajectory-hit" ${target}><circle cx="${cx}" cy="${cy}" r="8" fill="transparent"/></g>`;
       marks+=`<g ${target}data-support-origin="${kind}" data-trajectory-far="${circled}">${ring}${mark}</g>`;
-      if(circled){const end=cx>L+IW*.6,name=sampleById.has(sid)?sampleName(sid):p.sample_stem;labels+=`<text class="far-label" data-far-label="${esc(sid)}" x="${cx+(end?-12:12)}" y="${cy+4}" text-anchor="${end?'end':'start'}" font-size="12">${esc(name)} ${farShift(deviation.get(sid))}</text>`;}
+      if(circled){const end=cx>L+IW*.6,name=sampleById.has(sid)?sampleName(sid):p.sample_stem;labels+=`<text class="far-label" data-far-label="${esc(sid)}" x="${cx+(end?-12:12)}" y="${cy+4}" text-anchor="${end?'end':'start'}">${esc(name)} ${farShift(deviation.get(sid))}</text>`;}
     });
     svg+=hits+marks+labels;
     return `<svg role="img" data-trajectory="true" data-rt-low="${y0}" data-rt-high="${y1}" data-order-low="${x0}" data-order-high="${x1}" data-chart-left="${L}" data-chart-top="${T}" data-chart-width="${IW}" data-chart-height="${IH}" aria-label="進樣順序對峰頂 RT" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">${svg}</svg>`;

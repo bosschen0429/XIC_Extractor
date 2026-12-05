@@ -78,6 +78,28 @@ function applyThemeButton() {
   toggle.title = dark ? "切換淺色模式" : "切換深色模式";
   toggle.setAttribute("aria-label", toggle.title);
 }
+let fontScale = 100;
+function applyFontScale(scale) {
+  fontScale = ui.setFontScale(scale);
+  $("font-scale-value").textContent = `${fontScale}%`;
+  $("font-scale-down").disabled = fontScale === ui.fontScales[0];
+  $("font-scale-up").disabled = fontScale === ui.fontScales.at(-1);
+  placeFontScalePanel();
+}
+function placeFontScalePanel() {
+  const panel = $("font-scale-panel");
+  if (!panel.matches(":popover-open")) return;
+  const anchor = $("font-scale-toggle").getBoundingClientRect();
+  panel.style.top = `${anchor.bottom + 6}px`;
+  panel.style.right = `${innerWidth - anchor.right}px`;
+}
+function stepFontScale(step) {
+  const scales = ui.fontScales;
+  const index = scales.indexOf(fontScale) + step;
+  if (index < 0 || index >= scales.length) return;
+  applyFontScale(scales[index]);
+  act(() => api("/api/preferences", { font_scale: fontScale }));
+}
 async function shutdown() {
   if (isBusy()) throw new Error("請等待目前工作完成或先停止。");
   const accepted = await ui.confirm({
@@ -132,6 +154,7 @@ try {
   ui.setTheme(state.config.preferences.theme);
   $("dll-dir").value = state.config.settings.dll_dir || "";
   applyThemeButton();
+  applyFontScale(state.config.preferences.font_scale);
   renderReaderSetup(state.config.thermo_reader);
   renderSettings(state.config.settings);
   for (const [key, label, kind, help] of pathFields)
@@ -265,6 +288,20 @@ function bindShell() {
       await api("/api/preferences", { theme });
     });
 
+  $("font-scale-down").onclick = () => stepFontScale(-1);
+  $("font-scale-up").onclick = () => stepFontScale(1);
+  $("font-scale-panel").addEventListener("toggle", placeFontScalePanel);
+  const runBar = new IntersectionObserver(
+    (entries) => {
+      for (const { target, intersectionRatio, boundingClientRect, rootBounds } of entries)
+        target.classList.toggle(
+          "stuck",
+          intersectionRatio < 1 && boundingClientRect.bottom > rootBounds.bottom,
+        );
+    },
+    { threshold: [0, 1], rootMargin: "0px 0px -1px 0px" },
+  );
+  for (const step of document.querySelectorAll(".run-step")) runBar.observe(step);
   $("about-workspace").onclick = () => $("about-dialog").showModal();
   $("shutdown-workspace").onclick = () => act(shutdown);
   document.addEventListener("keydown", (event) => {
