@@ -21,6 +21,7 @@ from xic_extractor.alignment.result.scientific_alignment import (
     ObservedSearchSubject,
 )
 from xic_extractor.output.alignment.tsv_writer import (
+    group_centres,
     project_untarget_child_rows,
     untarget_sample_order,
     write_alignment_tsvs,
@@ -197,21 +198,23 @@ def projected(batch: Any, **inputs: Any) -> Any:
     if not isinstance(batch, WriterBatch):
         return batch
     sample_order = untarget_sample_order(batch.canonical_samples)
+    child_outputs = tuple(
+        ComposedChildOutputs(
+            project_untarget_child_rows(
+                child,
+                outputs=("matrix", "backfill", "cells", "status"),
+                sample_order=sample_order,
+                **inputs,
+            ),
+            None,
+            child,
+        )
+        for child in batch.children
+    )
     return SimpleNamespace(
         canonical_samples=batch.canonical_samples,
-        child_outputs=tuple(
-            ComposedChildOutputs(
-                project_untarget_child_rows(
-                    child,
-                    outputs=("matrix", "backfill", "cells", "status"),
-                    sample_order=sample_order,
-                    **inputs,
-                ),
-                None,
-                child,
-            )
-            for child in batch.children
-        ),
+        child_outputs=child_outputs,
+        row_centres=tuple(map(group_centres, child_outputs)),
     )
 
 

@@ -13,6 +13,7 @@ from xic_extractor.output.alignment.tsv_writer import (
     BatchRowSource,
     FinalMatrixValues,
     UntargetGroupRows,
+    group_centres,
     write_batch_alignment_tsvs,
 )
 from xic_extractor.sample_metadata import SampleMetadata
@@ -87,7 +88,7 @@ def _group(batch_id, key, rt, *, destination="matrix", detected=None):
         destination=destination,
         physical_peaks=tuple((f"{key}:{stem}", "d") for stem in detected),
         source_candidate_ids=tuple(f"{key}:{stem}" for stem in detected),
-        matrix=FinalMatrixValues(300.0, rt, tuple(areas.get(s) for s in stems)),
+        values=FinalMatrixValues(300.0, rt, tuple(areas.get(s) for s in stems)),
         rows=(("cells", cells),),
     )
 
@@ -107,7 +108,11 @@ def _source(batch_id, groups):
         return rows.physical_peaks[0][0].split(":")[0]
 
     return BatchRowSource(
-        batch_id, completed.canonical_samples, completed.child_outputs, feature_key
+        batch_id,
+        completed.canonical_samples,
+        completed.child_outputs,
+        feature_key,
+        tuple(map(group_centres, completed.child_outputs)),
     )
 
 
@@ -130,6 +135,8 @@ def _write(tmp_path, sources, partners):
 
 
 def test_paired_rows_share_one_row_and_single_batch_rows_keep_their_batch(tmp_path):
+    """Rows of every batch are ordered together by their written RT, in the
+    reference batch's coordinate."""
     sources = [
         _source("old", [_group("old", "O1", 10.5), _group("old", "O2", 20.5)]),
         _source("new", [_group("new", "N1", 10.0), _group("new", "N2", 30.0)]),
@@ -144,11 +151,11 @@ def test_paired_rows_share_one_row_and_single_batch_rows_keep_their_batch(tmp_pa
     assert matrix[0] == ["Mz", "RT", "o1", "o2", "n1", "n2", "n3"]
     assert [[float(v) if v else None for v in row] for row in matrix[1:]] == [
         [300, 10, 11, 12, 13, 14, 15],
-        [300, 30, None, None, 23, 24, 25],
         [300, 20, 21, 22, None, None, None],
+        [300, 30, None, None, 23, 24, 25],
     ]
 
-    cells = [row for row in tables["cells"][1:] if row[0] == "F000002"]
+    cells = [row for row in tables["cells"][1:] if row[0] == "F000003"]
     assert [(row[1], row[2]) for row in cells] == [
         ("o1", "not_searched"),
         ("o2", "not_searched"),

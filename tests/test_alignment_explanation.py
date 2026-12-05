@@ -298,6 +298,7 @@ def test_exclusions_load_once_with_restored_duplicate_assessments(
         processing_attempt_id=application.processing_attempt_id,
         acquisition_sources=application.acquisition_sources,
         child_outputs=application.child_outputs,
+        row_centres=application.row_centres,
         excluded_candidates=ImmutableSequence((len(excluded),), load_exclusions),
     )
     duplicated = replace(

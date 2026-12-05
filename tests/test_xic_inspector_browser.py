@@ -499,8 +499,8 @@ def test_curve_review_states_origin_competition_and_outliers_by_marks(review_pag
     legend = root.locator(".curve-legend")
     expect(legend).to_have_count(1)
     expect(root.get_by_text("同 m/z 其他 1 列")).to_have_count(1)
-    detect = legend.locator("span", has_text="detect").first
-    backfill = legend.locator("span", has_text="backfill")
+    detect = legend.locator("span", has_text="detected").first
+    backfill = legend.locator("span", has_text="MS1-only")
     dot = detect.locator("circle")
     assert dot.get_attribute("fill") == dot.get_attribute("stroke")
     expect(detect.locator("line")).to_have_attribute("stroke-dasharray", "")
@@ -520,7 +520,7 @@ def test_curve_review_states_origin_competition_and_outliers_by_marks(review_pag
         sid: table.locator(f'.curve-sample-row[data-sample-id="{sid}"]')
         for sid in "ABCDE"
     }
-    expect(row["B"].locator(".sr-only")).to_have_text("backfill")
+    expect(row["B"].locator(".sr-only")).to_have_text("MS1-only")
     expect(row["B"].locator(".curve-swatch line")).to_have_attribute(
         "stroke-dasharray", "6 4"
     )

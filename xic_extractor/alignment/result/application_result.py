@@ -121,14 +121,16 @@ class FinalizedUntargetBatchApplicationResult:
 
     Each finalized child was projected into its published rows when it
     composed; ``child_outputs`` holds those projections in the batch's child
-    order. The batch does not regroup rows, select values, or synthesize
-    missing evidence; those decisions stay with the workset-local owners.
+    order, and ``row_centres`` each child's group (m/z, RT) centres. The batch
+    does not regroup rows, select values, or synthesize missing evidence; those
+    decisions stay with the workset-local owners.
     """
 
     scope: UntargetedSearchScope
     processing_attempt_id: str
     acquisition_sources: tuple[AcquisitionSourceIdentity, ...]
     child_outputs: tuple[object, ...] | ImmutableSequence[object]
+    row_centres: tuple[tuple[tuple[float, float], ...], ...] = ()
     excluded_candidates: (
         tuple[UntargetedCandidateExclusion, ...]
         | ImmutableSequence[UntargetedCandidateExclusion]

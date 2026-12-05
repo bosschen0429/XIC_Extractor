@@ -25,6 +25,9 @@ boundaries and reasons. For reading and curating the result, use the
   CID-NL support.
 - **Established groups only.** Provisional, unresolved and rejected groups
   stay review and audit facts.
+- **Rows follow mass.** Rows are ordered by the written `Mz`, then `RT`, then
+  the unrounded centre; only an exact centre tie keeps composition order.
+  `feature_id` numbers rows in that order, archived groups by their own centre.
 - **`feature_id` is report-scoped**, not identity; a change to public keys,
   filenames, ordering, columns or schema versions is a public-contract change
   needing expected-diff and downstream checks.

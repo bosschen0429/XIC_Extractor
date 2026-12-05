@@ -40,6 +40,7 @@ from xic_extractor.execution.result_store import (
     StreamedResultStore,
 )
 from xic_extractor.immutable_sequence import ImmutableSequence
+from xic_extractor.output.alignment.tsv_writer import RowCentre, group_centres
 from xic_extractor.peak_detection.cid_nl_method_assessment import (
     CidNlMethodAssessment,
     is_unsearched_cid_nl_discovery_assessment,
@@ -128,6 +129,7 @@ class ComposedUntargetedPartition:
 
     excluded_candidate_ids: tuple[str, ...] = ()
     child_order_keys: tuple[str, ...] = ()
+    child_row_centres: tuple[tuple[RowCentre, ...], ...] = ()
     has_flagged_backfill_risk: bool = False
     has_flagged_membership_risk: bool = False
     rt_drift_groups: RtDriftGroupCounts = RtDriftGroupCounts()
@@ -157,6 +159,9 @@ def compose_untargeted_batch(
     context = plan.context
     exclusion_positions: list[tuple[str, int, int]] = []
     child_positions: list[tuple[str, int, int]] = []
+    composed_by_index = {
+        persisted.sealed.index: persisted.composed for persisted in partitions
+    }
     for persisted in partitions:
         composed = persisted.composed
         child_positions.extend(
@@ -178,8 +183,13 @@ def compose_untargeted_batch(
         capture_bindings=(),
     )
     child_outputs = store.sequence("child_outputs")
+    row_centres: tuple[tuple[RowCentre, ...], ...] = ()
     if child_positions:
         ordered_outputs = tuple(sorted(child_positions))
+        row_centres = tuple(
+            composed_by_index[index].child_row_centres[offset]
+            for _key, index, offset in ordered_outputs
+        )
         if len(ordered_outputs) != len(child_outputs):
             raise ValueError("partition child order lost a projected child")
         child_outputs = ImmutableSequence(
@@ -198,6 +208,7 @@ def compose_untargeted_batch(
             for sample in context.samples
         ),
         child_outputs=child_outputs,
+        row_centres=row_centres,
         excluded_candidates=_ordered_exclusions(
             store, exclusion_positions, plan.excluded_candidates
         ),
@@ -278,6 +289,7 @@ def compose_and_persist_untargeted_partition(
         known_istd_reference=known_istd_reference,
     )
     child_order_keys: list[str] = []
+    child_row_centres: list[tuple[RowCentre, ...]] = []
     has_flagged_backfill_risk = False
     membership_risks = accepted_membership_risks(inputs.initial_groups)
     projection_context = ChildProjectionContext(
@@ -296,8 +308,10 @@ def compose_and_persist_untargeted_partition(
                     child.scientific_core.grouping_result.backfill_membership_risks
                 )
             )
-            yield project_child(child, projection_context)
-            del child
+            output = project_child(child, projection_context)
+            child_row_centres.append(group_centres(output))
+            yield output
+            del child, output
 
     written = write(
         _PersistedPartitionComposition(
@@ -313,6 +327,7 @@ def compose_and_persist_untargeted_partition(
             item.candidate_id for item in inputs.request.excluded_candidates
         ),
         child_order_keys=tuple(child_order_keys),
+        child_row_centres=tuple(child_row_centres),
         has_flagged_backfill_risk=has_flagged_backfill_risk,
         has_flagged_membership_risk=any(
             risk.risk_flags for risk in membership_risks.values()

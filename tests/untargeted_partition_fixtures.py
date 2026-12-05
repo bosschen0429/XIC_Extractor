@@ -36,7 +36,10 @@ from xic_extractor.discovery.processing_run_spec_adapter import (
 from xic_extractor.discovery.settings import DiscoverySettings
 from xic_extractor.execution.workers import WorkerAdmissionPool
 from xic_extractor.output.alignment.pipeline_outputs import AlignmentRunOutputs
-from xic_extractor.output.alignment.tsv_writer import UntargetChildOutputs
+from xic_extractor.output.alignment.tsv_writer import (
+    UntargetChildOutputs,
+    group_centres,
+)
 from xic_extractor.peak_detection.search_scope import (
     SEARCH_SCOPE_SCHEMA_VERSION,
     EvidenceProviderBinding,
@@ -248,11 +251,14 @@ def complete_dense_partition(
             context.acquisition_sources_by_sample[sample.raw_stem].source
             for sample in context.samples
         ),
-        child_outputs=composed_child_outputs(
-            partition.children,
-            partition.initial_groups,
-            samples=context.samples,
+        child_outputs=(
+            outputs := composed_child_outputs(
+                partition.children,
+                partition.initial_groups,
+                samples=context.samples,
+            )
         ),
+        row_centres=tuple(map(group_centres, outputs)),
         excluded_candidates=partition.excluded_candidates,
         has_flagged_backfill_risk=has_flagged_backfill_risk(partition.children),
         has_flagged_membership_risk=any(

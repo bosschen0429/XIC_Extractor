@@ -15,6 +15,7 @@ from xic_extractor.output.alignment.tsv_writer import (
     UntargetChildOutputs,
     UntargetGroupRows,
     feature_key_by_peaks,
+    group_centres,
     project_untarget_child_rows,
     untarget_sample_order,
     write_batch_alignment_tsvs,
@@ -94,13 +95,11 @@ def _matrix_source(
     keys: dict[UntargetGroupRows, str | None] = {}
     for groups, feature_key in children:
         for group in groups:
-            if group.matrix is not None:
+            if group.destination == "matrix":
                 keys[replace(group, rows=())] = feature_key(group)
+    child = UntargetChildOutputs(tuple(keys))
     return BatchRowSource(
-        batch_id,
-        tuple(samples),
-        (UntargetChildOutputs(tuple(keys)),),
-        keys.__getitem__,
+        batch_id, tuple(samples), (child,), keys.__getitem__, (group_centres(child),)
     )
 
 
@@ -147,6 +146,7 @@ def replay_matrix(
                 {"matrix": staged[output]},
                 source.canonical_samples,
                 source.child_outputs,
+                source.row_centres,
             )
         else:
             reference = correspondence.reference_batch
