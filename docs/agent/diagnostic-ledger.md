@@ -604,9 +604,48 @@ resident for a neighboring partition.
 - **Decision:** retain the index as a candidate, not a production default.
   The 156.1 s difference is against an earlier run, not a same-session causal
   speedup. Adding the reference's unchanged 127.9 s yields 476.2 s, **not**
-  a timed end-to-end result. To pursue five minutes, measure the remaining
-  per-sample assessment, transfer and spool costs before tuning a kernel.
+  a timed end-to-end result. For an indexed, timed end-to-end result, see
+  [peak measurement after indexing](#peak-measurement-after-indexing).
   Local evidence: `output/ms1-index-alignment85-20261206/comparison.json`.
+
+### Peak measurement after indexing
+
+`diagnostic_only` (`1b2a77ff9`, tissue `dna_dr`). Two initial partitions,
+all 85 samples, four workers, same prebuilt MS1 indices. Interleaved ABBA
+from scheduler entry to last partition release; the separate six-task
+function profile is not in those times.
+
+- **Bottleneck:** in the two controls, 36.0–37.3 s from first submission
+  through last reply; for 31.8–33.2 s of that window all four workers were
+  active. Region peak measurement used 116–121 summed worker-seconds,
+  versus 5.7–6.0 for assigning assessments to subjects. The 210.6 MiB of
+  replies had a median 5–6 ms from worker packing to future readiness per
+  task, including notification overhead. Composing and spooling 465.4 MiB
+  took 4.2–4.3 s. These are not additive elapsed times.
+- **Candidate:** assemble the invariant AsLS curvature bands once per trace;
+  solve the same weighted system with the same solver, stopping only at
+  exactly unchanged weights. No grid resampling or tolerance relaxation.
+  Controls 42.07/44.23 s; candidate 33.83/33.11 s (median reduction 22.4%).
+  Solves fell from 222,890 to 120,412 for 22,289 fits. Both sealed partitions
+  were byte-identical to the reference in every arm; 480 numerical cases
+  also matched the original baseline arrays byte-for-byte.
+- **Fresh full Workbench:** one run from request to successful status poll,
+  397.5 s, including Discovery, 85 new indices, 17 partitions and
+  Matrix/review publication. Discovery 84.8 s, initial 166.2 s, batch grouping
+  48.3 s, Backfill 61.1 s, publication 29.6 s, other 7.6 s. Alignment alone
+  was 310.5 s vs 348.4 s in the earlier index-only run. Do not attribute the
+  entire cross-run difference to AsLS: even unmodified Discovery took 84.8 s
+  vs 126.2 s in the earlier full run.
+- **Output and footprint:** 836-row Matrix and fresh Discovery DB matched
+  the unmodified full reference byte-for-byte. All review tables matched on
+  application content including curve blobs, ignoring only the attempt ID
+  and verified identical inputs at different paths. Matrix download and
+  review detail opened. Minimum sampled available system RAM 13.98 GiB;
+  the run's 2.45 GiB transient indices were released. Not a test of other
+  foreground apps or validation of every method. Prototype only; the
+  five-minute target still needs 97.5 s on this observation.
+  Local evidence: `output/indexed-initial-cost-20261206/summary.json` and
+  `output/indexed-bands-workbench85-20261206/comparison.json`.
 
 ### Where Discovery and Alignment workers spend time
 
