@@ -459,14 +459,15 @@ def test_raw_reads_replay_each_samples_saved_mass_result(tmp_path, monkeypatch, 
     assert replayed == ({"S1": saved_outcome, "S2": "none"} if saved else {})
 
 
-def test_peak_trajectory_keeps_other_rows_at_the_same_mz(tmp_path):
+def test_peak_trajectory_reads_only_the_rows_own_apexes(tmp_path):
     report, _ = _group_with_missing_apex_review(
         tmp_path,
         extraction_by_sample={sid: (500.0, 20.0) for sid in ("S1", "S2", "S3")},
         other_rows=(("G2", 500.004, "S2", 11.0), ("G3", 500.05, "S1", 3.0)),
     )
     curves = read_review_curves(report, feature_id="G1")
-    assert {
-        (peak.feature_id, peak.sample_key, peak.apex_rt_min)
-        for peak in curves.same_mz_peaks
-    } == {("G1", "S1", 7.9), ("G1", "S2", 8.1), ("G1", "S3", 8.0), ("G2", "S2", 11.0)}
+    assert {(apex.sample_key, apex.apex_rt_min) for apex in curves.valued_apexes} == {
+        ("S1", 7.9),
+        ("S2", 8.1),
+        ("S3", 8.0),
+    }

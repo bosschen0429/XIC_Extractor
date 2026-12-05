@@ -74,10 +74,9 @@ arguments, and the code and its tests own layout, views and interactions.
   sample's raw apex RT against injection order, the coordinate grouping joins
   drifting rows on, beside an overlay centred on each curve's own raw apex.
   Batch calibration does not flatten one compound's own drift, so the slope is
-  information, so the trajectory's range follows the row's own points; other
-  rows at the same m/z appear only where they fall inside it. Results without
-  injection order show only the overlay. An
-  empty cell read from RAW has no apex and is centred on its read position.
+  information, so the trajectory plots and ranges only the row's own points.
+  Results without injection order show only the overlay. An empty cell read
+  from RAW has no apex and is centred on its read position.
   The overlay spans every recorded peak region; a curve without one does not
   widen it.
 - **Neighbouring-row outliers only circle.** The trajectory circles samples

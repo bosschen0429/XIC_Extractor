@@ -317,32 +317,24 @@ def _trajectory_payload():
     far = deepcopy(item["curves"][0])
     far.update(sample_id="C")
     item["curves"].append(far)
-    item["same_mz"] = {
-        "row": "F1",
-        "rows": ["F1", "F2", "F3"],
+    item["trajectory"] = {
         "points": [
             {
                 "sample_key": sid,
                 "sample_stem": sid,
-                "feature_id": row,
                 "apex_rt_min": raw,
                 "aligned_apex_rt_min": aligned,
                 "injection_order": order,
             }
-            for sid, row, raw, aligned, order in (
-                ("A", "F1", 5.0, 10.0, 1),
-                ("B", "F1", 7.0, 10.2, 2),
-                ("C", "F1", 5.0, 10.0, 3),
-                ("D", "F1", 6.0, 10.1, 4),
-                ("A", "F2", 7.5, 12.5, 1),
-                ("B", "F3", 12.0, 15.0, 2),
+            for sid, raw, aligned, order in (
+                ("A", 5.0, 10.0, 1),
+                ("B", 7.0, 10.2, 2),
+                ("C", 5.0, 10.0, 3),
+                ("D", 6.0, 10.1, 4),
             )
         ],
         "far": [{"sample_id": "C", "deviation_min": -4.2}],
-        "expanded": ["C"],
-        "typical_sample_id": None,
         "threshold_min": 3.5,
-        "curves": {},
     }
     return payload
 
@@ -395,10 +387,7 @@ def test_curve_review_shows_raw_rt_trajectory_beside_the_centered_overlay(
         "D": (4, 6.0),
     }.items():
         assert values[sid] == pytest.approx(expected)
-    expect(track.locator('[data-same-mz-row="F2"]')).to_have_count(1)
-    expect(track.locator('[data-same-mz-row="F3"]')).to_have_count(0)
-    assert float(track.get_attribute("data-rt-high")) < 12.0
-    expect(track.locator('[data-same-mz-far="true"]')).to_have_attribute(
+    expect(track.locator('[data-trajectory-far="true"]')).to_have_attribute(
         "data-trajectory-sample", "C"
     )
     marks = track.locator(".trajectory-mark")
@@ -498,7 +487,6 @@ def test_curve_review_states_origin_competition_and_outliers_by_marks(review_pag
     root = page.locator("#host")
     legend = root.locator(".curve-legend")
     expect(legend).to_have_count(1)
-    expect(root.get_by_text("同 m/z 其他 1 列")).to_have_count(1)
     detect = legend.locator("span", has_text="detected").first
     backfill = legend.locator("span", has_text="MS1-only")
     dot = detect.locator("circle")
@@ -618,7 +606,7 @@ def test_trajectory_point_without_a_curve_is_shown_hidden_and_focused_like_a_row
     review_page,
 ):
     payload = _trajectory_payload()
-    point = payload["items"][0]["same_mz"]["points"][3]
+    point = payload["items"][0]["trajectory"]["points"][3]
     point.update(injection_order=1, apex_rt_min=5.06)
     page = review_page
     page.set_content('<div id="host"></div>')
@@ -689,7 +677,7 @@ def test_empty_cell_read_from_raw_is_centred_on_its_read_position(review_page):
 
 def test_curve_review_without_injection_order_keeps_only_the_overlay(review_page):
     payload = _trajectory_payload()
-    for point in payload["items"][0]["same_mz"]["points"]:
+    for point in payload["items"][0]["trajectory"]["points"]:
         point["injection_order"] = None
     page = review_page
     page.set_content('<div id="host"></div>')

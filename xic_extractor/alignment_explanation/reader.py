@@ -389,12 +389,11 @@ class ReviewCurveLocation:
 
 
 @dataclass(frozen=True, slots=True)
-class SameMzPeak:
-    """The apex of one Matrix value of a row sharing the reviewed row's m/z."""
+class ValuedApex:
+    """The apex of one Matrix value of the reviewed row."""
 
     sample_key: str
     sample_stem: str
-    feature_id: str
     apex_rt_min: float
 
 
@@ -402,15 +401,14 @@ class SameMzPeak:
 class ReviewCurves:
     """The locations of one item and the run facts that place them in time.
 
-    A result row also carries the valued apexes of every published row whose
-    center m/z lies within its ppm, itself included.
+    A result row also carries the apexes of its Matrix values.
     """
 
     processing_attempt_id: str
     locations: tuple[ReviewCurveLocation, ...]
     sample_rt_calibration: dict[str, Any] | None
     injection_order: dict[str, int]
-    same_mz_peaks: tuple[SameMzPeak, ...] = ()
+    valued_apexes: tuple[ValuedApex, ...] = ()
 
     def needs_raw(self, sample_ids: Iterable[str]) -> bool:
         """Whether a requested sample has a location without a saved curve."""
@@ -454,13 +452,11 @@ _CANDIDATE_LOCATIONS = (
     + _WAVE
     + "WHERE k.candidate_id=? ORDER BY k.sample"
 )
-_SAME_MZ_PEAKS = (
-    "SELECT s.sample_key,s.sample_stem,o.feature_id,c.apex_rt_min "
-    "FROM groups g CROSS JOIN groups o ON o.feature_id IS NOT NULL "
-    "AND abs(o.center_mz-g.center_mz)<=g.center_mz*g.ppm*1e-6 "
-    "CROSS JOIN cells c ON c.group_id=o.id JOIN samples s ON s.id=c.sample "
+_VALUED_APEXES = (
+    "SELECT s.sample_key,s.sample_stem,c.apex_rt_min "
+    "FROM groups g JOIN cells c ON c.group_id=g.id JOIN samples s ON s.id=c.sample "
     "WHERE g.feature_id=? AND c.value IS NOT NULL AND c.apex_rt_min IS NOT NULL "
-    "ORDER BY o.feature_id,c.sample"
+    "ORDER BY c.sample"
 )
 
 
@@ -489,10 +485,10 @@ def read_review_curves(
                 "WHERE injection_order IS NOT NULL ORDER BY id"
             )
         )
-        same_mz: tuple[SameMzPeak, ...] = ()
+        apexes: tuple[ValuedApex, ...] = ()
         if feature_id is not None:
-            same_mz = tuple(
-                SameMzPeak(*row) for row in db.execute(_SAME_MZ_PEAKS, (feature_id,))
+            apexes = tuple(
+                ValuedApex(*row) for row in db.execute(_VALUED_APEXES, (feature_id,))
             )
         return ReviewCurves(
             attempt,
@@ -508,7 +504,7 @@ def read_review_curves(
             ),
             None if calibration is None else json.loads(calibration),
             injection_order,
-            same_mz,
+            apexes,
         )
 
 

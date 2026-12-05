@@ -7,7 +7,7 @@ from dataclasses import asdict, dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from xic_extractor.alignment_explanation.errors import ExplanationError
-from xic_extractor.alignment_explanation.reader import SameMzPeak
+from xic_extractor.alignment_explanation.reader import ValuedApex
 from xic_extractor.injection_timeline import InjectionSequence
 from xic_inspector.selection.canonical import (
     CanonicalItem,
@@ -78,7 +78,7 @@ class CurveBundleTrace:
 class TransitionCurves:
     """Curves of one reviewed item.
 
-    ``same_mz_peaks`` holds the valued apexes of every row at this m/z.
+    ``valued_apexes`` holds the apexes of the row's Matrix values.
     """
 
     key: str
@@ -86,7 +86,7 @@ class TransitionCurves:
     quality_flags: dict[str, Any]
     traces: tuple[CurveBundleTrace, ...]
     quantifications: tuple[SampleQuantification, ...] = ()
-    same_mz_peaks: tuple[SameMzPeak, ...] = ()
+    valued_apexes: tuple[ValuedApex, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -268,7 +268,7 @@ class CurveBundleSource:
                     "stratum": item.stratum,
                     "title": (
                         f"{transition.key} · m/z {item.witnesses[0].precursor_mz:.4f}"
-                        if transition.same_mz_peaks
+                        if transition.valued_apexes
                         else f"診斷 XIC · m/z {item.witnesses[0].precursor_mz:.4f}"
                         if transition.quality_flags.get("new_diagnostic_extraction")
                         else transition.key
@@ -292,20 +292,20 @@ class CurveBundleSource:
                     ],
                     "review_summary": item.details["review_summary"],
                     "curves": projected_curves,
-                    "same_mz": self.same_mz(transition),
+                    "trajectory": self.trajectory(transition),
                 }
             )
         return rendered
 
-    def same_mz(self, transition: TransitionCurves) -> dict[str, Any] | None:
-        """Every row's apexes at this m/z, and this row's samples far from theirs.
+    def trajectory(self, transition: TransitionCurves) -> dict[str, Any] | None:
+        """The row's apexes by injection order, and its samples far from theirs.
 
         A sample is far when its apex lies more than ``FAR_FROM_NEIGHBOURS_MIN``
         from the median apex of this row's ``NEIGHBOUR_COUNT`` nearest injections,
         on the run's calibrated time: a row whose apex drifts with injection
         order stays close to its neighbours. This only annotates the trajectory.
         """
-        if not transition.same_mz_peaks:
+        if not transition.valued_apexes:
             return None
         points: list[dict[str, Any]] = [
             {
@@ -313,23 +313,18 @@ class CurveBundleSource:
                 "aligned_apex_rt_min": self._aligned(peak),
                 "injection_order": self.injections.order(peak.sample_stem),
             }
-            for peak in transition.same_mz_peaks
+            for peak in transition.valued_apexes
         ]
-        own = self.injections.ordered_rows(
-            (
-                p
-                for p in points
-                if p["feature_id"] == transition.key
-                and p["injection_order"] is not None
-            ),
+        ordered = self.injections.ordered_rows(
+            (p for p in points if p["injection_order"] is not None),
             stem=lambda p: p["sample_stem"],
             within_sample=lambda p: (p["aligned_apex_rt_min"], p["sample_key"]),
         )
         deviations: dict[str, float] = {}
-        for point in own:
+        for point in ordered:
             nearest = self.injections.nearest_rows_by_order(
                 point["sample_stem"],
-                (other for other in own if other is not point),
+                (other for other in ordered if other is not point),
                 NEIGHBOUR_COUNT,
                 stem=lambda p: p["sample_stem"],
                 within_sample=lambda p: (p["aligned_apex_rt_min"], p["sample_key"]),
@@ -351,13 +346,12 @@ class CurveBundleSource:
             )
         ]
         return {
-            "row": transition.key,
             "points": points,
             "far": far,
             "threshold_min": FAR_FROM_NEIGHBOURS_MIN,
         }
 
-    def _aligned(self, peak: SameMzPeak) -> float:
+    def _aligned(self, peak: ValuedApex) -> float:
         sample = (
             self.rt_calibration.samples.get(peak.sample_stem)
             if self.rt_calibration is not None
