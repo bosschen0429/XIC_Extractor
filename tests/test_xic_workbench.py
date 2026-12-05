@@ -27,7 +27,7 @@ from tests.inspector_fixtures import (
 )
 from tests.workbench_http import workbench_client
 from tests.workbench_review_fixtures import review_workspace
-from xic_extractor.alignment_explanation.storage import encode_review_curve
+from xic_extractor.alignment_explanation.curves import encode_review_curve
 from xic_workbench.server import create_server
 from xic_workbench.user_guide import read_user_guide
 

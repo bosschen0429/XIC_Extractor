@@ -17,14 +17,11 @@ from tests.explanation_review_fixtures import (
     _install_distinct_curve_raws,
 )
 from tests.untargeted_partition_fixtures import children_of
+from xic_extractor.alignment_explanation.curves import encode_review_curve
 from xic_extractor.alignment_explanation.errors import ExplanationError
 from xic_extractor.alignment_explanation.reader import (
     read_alignment_explanation,
     read_review_curves,
-)
-from xic_extractor.alignment_explanation.storage import (
-    decode_review_curve,
-    encode_review_curve,
 )
 from xic_extractor.configuration.signal_processing_profile import (
     serialize_signal_processing_profile,
@@ -35,14 +32,6 @@ from xic_workbench.review_curves import (
     ReviewRawFiles,
     review_curve_bundle,
 )
-
-
-def test_review_curve_codec_keeps_float64_bits():
-    rt = (0.0, 0.1, float(np.nextafter(0.1, 1.0)), 59.99999999999999)
-    raw = (-0.0, 1.23456789012345, 16777217.0, 1000000000.000001)
-    payload = encode_review_curve(rt, raw)
-    times, intensities = decode_review_curve(payload)
-    assert struct.pack("<8d", *times, *intensities) == struct.pack("<8d", *rt, *raw)
 
 
 def test_cells_with_values_show_their_run_curves_without_raw(tmp_path, monkeypatch):
@@ -122,37 +111,44 @@ def test_saved_curves_stay_with_their_own_cell(tmp_path):
     report = tmp_path / "review.sqlite"
     samples = [{"sample_key": s, "sample_stem": s} for s in ("S1", "S2", "S3")]
     saved = {
-        "S1": ((7.9, 8.0, 8.1), (10.0, 30.0, 10.0)),
+        "S1": (
+            (7.9, 8.0, float(np.nextafter(8.0, 9.0))),
+            (-0.0, 16777217.0, 1.23456789012345),
+        ),
         "S2": ((8.0, 8.1, 8.2, 8.3), (5.0, 50.0, 40.0, 5.0)),
+    }
+    windows = {
+        "G1": saved,
+        "G2": {"S1": saved["S1"], "S2": ((8.1, 8.15, 8.2), (1.0, 9.0, 2.0))},
     }
     with ExplanationReportWriter(report) as writer:
         writer.declare_samples(samples)
-        for sid, apex in (("S1", 8.0), ("S2", 8.1)):
-            writer.add_peak(sid, f"P{sid}", (500.0, apex, 5.0))
-        writer.add_final_group(
-            "G1",
-            feature_id="G1",
-            disposition="established",
-            members=[],
-            center_mz=500.0,
-            ppm=5.0,
-        )
-        writer.add_cells(
-            "G1",
-            [
-                {
-                    "sample_key": sid,
-                    "state": "detected" if sid in saved else "unavailable",
-                    "value": 100.0 if sid in saved else None,
-                    "apex_rt_min": {"S1": 8.0, "S2": 8.1}.get(sid),
-                    "observation_ids": [f"P{sid}"] if sid in saved else [],
-                }
-                for sid in ("S1", "S2", "S3")
-            ],
-        )
-        writer.set_cell_position("G1", "S3", 8.05)
-        for sid, (rt, raw) in saved.items():
-            writer.set_cell_curve("G1", sid, encode_review_curve(rt, raw))
+        for group, traces in windows.items():
+            writer.add_final_group(
+                group,
+                feature_id=group,
+                disposition="established",
+                members=[],
+                center_mz=500.0,
+                ppm=5.0,
+            )
+            cells = [{"sample_key": "S3", "state": "unavailable"}]
+            for sid, (rt, _) in traces.items():
+                peak = f"{group}:{sid}"
+                writer.add_peak(sid, peak, (500.0, rt[1], 5.0))
+                cells.append(
+                    {
+                        "sample_key": sid,
+                        "state": "detected",
+                        "value": 100.0,
+                        "apex_rt_min": rt[1],
+                        "observation_ids": [peak],
+                    }
+                )
+            writer.add_cells(group, cells)
+            writer.set_cell_position(group, "S3", 8.05)
+            for sid, (rt, raw) in traces.items():
+                writer.set_cell_curve(group, sid, encode_review_curve(rt, raw))
         writer.finalize(
             explanation_summary(
                 {
@@ -164,16 +160,18 @@ def test_saved_curves_stay_with_their_own_cell(tmp_path):
             )
         )
 
-    curves = read_review_curves(report, feature_id="G1")
-
-    assert {loc.sample_key: loc.curve for loc in curves.locations} == {
-        **saved,
-        "S3": None,
-    }
-    assert not curves.needs_raw(("S1", "S2"))
-    assert curves.needs_raw(("S1", "S3"))
+    for group, traces in windows.items():
+        curves = read_review_curves(report, feature_id=group)
+        observed = {loc.sample_key: loc.curve for loc in curves.locations}
+        assert observed == {**traces, "S3": None}
+        for sid, expected in traces.items():
+            for got, want in zip(observed[sid], expected, strict=True):
+                fmt = f"<{len(want)}d"
+                assert struct.pack(fmt, *got) == struct.pack(fmt, *want)
+        assert not curves.needs_raw(("S1", "S2"))
+        assert curves.needs_raw(("S1", "S3"))
     with pytest.raises(ExplanationError, match="需要 RAW 與 DLL"):
-        review_curve_bundle(report, curves, key="G1", sample_ids=("S1", "S3"))
+        review_curve_bundle(report, curves, key=group, sample_ids=("S1", "S3"))
 
 
 def test_unsaved_samples_read_raw_at_their_recorded_coordinates(tmp_path, monkeypatch):

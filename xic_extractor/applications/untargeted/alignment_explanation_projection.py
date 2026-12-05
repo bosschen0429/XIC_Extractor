@@ -30,8 +30,8 @@ from xic_extractor.alignment_explanation.child_evidence import (
     ChildRow,
     LocatedPeak,
 )
+from xic_extractor.alignment_explanation.curves import encode_review_curve
 from xic_extractor.alignment_explanation.review import review_cell
-from xic_extractor.alignment_explanation.storage import encode_review_curve
 from xic_extractor.alignment_explanation.writer import (
     ExplanationReportWriter,
 )

@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
+    from .curves import PackedCurve
     from .writer import ExplanationReportWriter
 
 
@@ -39,7 +40,7 @@ class ChildGroup:
 class ChildRow:
     group_id: str
     cells: tuple[dict[str, Any], ...]
-    curves: tuple[tuple[str, bytes], ...]
+    curves: tuple[tuple[str, PackedCurve], ...]
     positions: tuple[tuple[str, float], ...]
 
 

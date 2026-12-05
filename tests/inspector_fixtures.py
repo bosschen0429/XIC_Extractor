@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from tests.alignment_explanation_fixtures import explanation_summary
-from xic_extractor.alignment_explanation.storage import encode_review_curve
+from xic_extractor.alignment_explanation.curves import encode_review_curve
 
 
 def create_review_batch(tmp_path, sample_count=2, *, keep_curves=False):

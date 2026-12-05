@@ -33,7 +33,10 @@ arguments, and the code and its tests own layout, views and interactions.
   Tabs share progress and published result cards. Open a new result explicitly
   to switch the shared Inspector source.
 - **Review curves are not measurements.** Saved curves reproduce the run's
-  processed signal; RAW reads for samples without a saved curve are new
+  processed signal. Alignment stores exact RT points once per sample and
+  identical traces once per sample; Workbench reads the selected traces
+  directly from the explanation file without unpacking a run or opening RAW.
+  RAW reads for samples without a saved curve are new
   diagnostic views matched by file name, not checked against the analysed
   acquisition. A diagnostic RAW folder belongs to the opened result, not
   the workstation. Reopening unchanged evidence can keep a manually chosen

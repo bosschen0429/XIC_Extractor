@@ -546,8 +546,9 @@ def test_indexed_query_preserves_many_groups_and_skips_unrelated_payloads(tmp_pa
         writer.finalize(explanation_summary({"neutral_loss_by_tag": {"dR": 116.0}}))
     with sqlite3.connect(report) as connection:
         connection.execute("PRAGMA ignore_check_constraints = ON")
+        connection.execute("INSERT INTO alternatives VALUES (1,'not json')")
         connection.execute(
-            "INSERT INTO cell_competition SELECT group_id,sample,0,0,'not json' "
+            "INSERT INTO cell_competition SELECT group_id,sample,0,0,1 "
             "FROM cells WHERE group_id="
             "(SELECT id FROM groups WHERE feature_id='unrelated') LIMIT 1"
         )

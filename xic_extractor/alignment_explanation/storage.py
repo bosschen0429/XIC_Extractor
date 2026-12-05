@@ -13,7 +13,7 @@ import json
 import sqlite3
 import struct
 import zlib
-from collections.abc import Generator, Iterable, Mapping
+from collections.abc import Generator, Mapping
 from contextlib import closing, contextmanager
 from functools import cache
 from pathlib import Path
@@ -101,12 +101,16 @@ CREATE TABLE cell_risk_flags (
     PRIMARY KEY (group_id, sample, flag),
     FOREIGN KEY (group_id, sample) REFERENCES cells
 ) STRICT, WITHOUT ROWID;
+CREATE TABLE alternatives (
+    id INTEGER PRIMARY KEY,
+    detail TEXT NOT NULL CHECK (json_type(detail) = 'object')
+) STRICT;
 CREATE TABLE cell_competition (
     group_id INTEGER NOT NULL,
     sample INTEGER NOT NULL,
     batch INTEGER NOT NULL,
     position INTEGER NOT NULL,
-    alternative TEXT NOT NULL CHECK (json_type(alternative) = 'object'),
+    alternative INTEGER NOT NULL REFERENCES alternatives,
     PRIMARY KEY (group_id, sample, batch, position),
     FOREIGN KEY (group_id, sample) REFERENCES cells
 ) STRICT, WITHOUT ROWID;
@@ -118,13 +122,25 @@ CREATE TABLE cell_peaks (
     PRIMARY KEY (group_id, sample, peak),
     FOREIGN KEY (group_id, sample) REFERENCES cells
 ) STRICT, WITHOUT ROWID;
+CREATE TABLE curve_axes (
+    sample INTEGER PRIMARY KEY REFERENCES samples,
+    times BLOB NOT NULL
+) STRICT;
+CREATE TABLE saved_curves (
+    sample INTEGER NOT NULL REFERENCES curve_axes DEFERRABLE INITIALLY DEFERRED,
+    id INTEGER NOT NULL,
+    positions BLOB NOT NULL,
+    signal BLOB NOT NULL,
+    PRIMARY KEY (sample, id)
+) STRICT, WITHOUT ROWID;
 CREATE TABLE cell_curves (
     group_id INTEGER NOT NULL,
     sample INTEGER NOT NULL,
-    curve BLOB NOT NULL,
+    wave INTEGER NOT NULL,
+    FOREIGN KEY (sample, wave) REFERENCES saved_curves,
     PRIMARY KEY (group_id, sample),
     FOREIGN KEY (group_id, sample) REFERENCES cells
-) STRICT;
+) STRICT, WITHOUT ROWID;
 CREATE TABLE candidates (
     id INTEGER PRIMARY KEY,
     candidate_id TEXT NOT NULL,
@@ -202,35 +218,6 @@ CREATE VIEW review_witnesses AS
 def encode_json(value: Any) -> str:
     """JSON keeping the producer's field order, as readers display it."""
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
-
-
-_REVIEW_CURVE_FLOAT64 = b"XICF64\x01"
-
-
-def encode_review_curve(rt: Iterable[float], raw: Iterable[float]) -> bytes:
-    """Store both series bit-for-bit, without decimal conversion or rounding."""
-    times, intensities = tuple(rt), tuple(raw)
-    packed = struct.pack(f"<{2 * len(times)}d", *times, *intensities)
-    shuffled = b"".join(packed[byte::8] for byte in range(8))
-    return _REVIEW_CURVE_FLOAT64 + zlib.compress(shuffled, 6)
-
-
-def decode_review_curve(
-    payload: bytes,
-) -> tuple[tuple[float, ...], tuple[float, ...]]:
-    """Read the lossless binary curve format."""
-    if not payload.startswith(_REVIEW_CURVE_FLOAT64):
-        raise ExplanationError("unsupported review curve format; rerun Alignment")
-    shuffled = zlib.decompress(payload[len(_REVIEW_CURVE_FLOAT64) :])
-    if len(shuffled) % 16:
-        raise ExplanationError("malformed review curve: unequal float64 series")
-    value_count = len(shuffled) // 8
-    packed = bytearray(len(shuffled))
-    for byte in range(8):
-        packed[byte::8] = shuffled[byte * value_count : (byte + 1) * value_count]
-    values = struct.unpack(f"<{value_count}d", packed)
-    midpoint = value_count // 2
-    return values[:midpoint], values[midpoint:]
 
 
 def create_schema(db: sqlite3.Connection) -> None:
@@ -349,5 +336,11 @@ def open_readonly(
             ).fetchone() != (expected_attempt_id,):
                 raise ExplanationError("這份檢閱結果已變更，請重新開啟。")
             yield db
-    except (sqlite3.Error, json.JSONDecodeError, zlib.error, UnicodeError) as exc:
+    except (
+        sqlite3.Error,
+        json.JSONDecodeError,
+        struct.error,
+        zlib.error,
+        UnicodeError,
+    ) as exc:
         raise ExplanationError(f"malformed explanation: {exc}") from exc
