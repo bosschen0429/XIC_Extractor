@@ -62,17 +62,12 @@ def build_peak_comparison_payload() -> dict:
 
 def build_origin_curve_payload() -> dict:
     kinds = ["detected", "backfilled", "unavailable"]
-    labels = ["detect", "backfill", "來源未提供"]
     samples = [{"id": f"S{i}", "label": f"Sample {i}"} for i in range(3)]
     rows = [
         {
             "sample_id": f"S{i}",
             "quantitative_value": 100 + i if i < 2 else None,
-            "support_origin": {
-                "kind": kind,
-                "label": labels[i],
-                "capture_refs": [f"curve-{i}"],
-            },
+            "support_origin": {"kind": kind, "capture_refs": [f"curve-{i}"]},
         }
         for i, kind in enumerate(kinds)
     ]

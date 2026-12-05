@@ -480,7 +480,7 @@ def test_group_position_curves_are_labelled_and_leave_saved_empty_cell_unchanged
     expect(curves).to_have_count(3)
     expect(review).not_to_contain_text("無法置中")
     expect(review.locator(".summary-line")).to_have_text(
-        "3 個樣本1 detect1 backfill1 空值"
+        "3 個樣本1 detected1 MS1-only1 空值"
     )
     expect(review.locator('polyline[data-sample-id="S1"]')).to_have_attribute(
         "stroke-dasharray", ""
@@ -512,11 +512,14 @@ def test_group_position_curves_are_labelled_and_leave_saved_empty_cell_unchanged
     expect(curves).to_have_count(2)
     review.get_by_role("checkbox", name="顯示 QC 整組", exact=True).check()
     expect(curves).to_have_count(3)
-    saved = review.locator(".curve-sample-row")
-    expect(saved.filter(has_text="S1")).to_contain_text("1.000e+2")
-    expect(saved.filter(has_text="S2")).to_contain_text("2.000e+2")
-    expect(saved.filter(has_text="S3")).to_contain_text("空值")
-    expect(saved.filter(has_text="S3")).to_contain_text("空值樣本的檢閱曲線")
+
+    def saved(sample: str):
+        return review.locator(f'.curve-sample-row[data-sample-id="{sample}"]')
+
+    expect(saved("S1")).to_contain_text("1.000e+2")
+    expect(saved("S2")).to_contain_text("2.000e+2")
+    expect(saved("S3")).to_contain_text("空值")
+    expect(saved("S3")).to_contain_text("空值樣本的檢閱曲線")
     expect(review.locator("[data-request-curve]")).to_have_count(0)
     assert sorted(opened) == ["S1.raw", "S2.raw", "S3.raw"]
     assert [path.read_bytes() for path in (report, matrix)] == originals

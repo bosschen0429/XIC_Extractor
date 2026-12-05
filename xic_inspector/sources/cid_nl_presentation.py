@@ -133,7 +133,7 @@ def _item_labels(view: ItemEvidence, samples):
 
 
 def _group_counts(samples: list[dict[str, Any]]) -> dict[str, int]:
-    """Count samples by the extraction stage of their value, or why there is none."""
+    """Count samples by the evidence of their value, or why there is none."""
     counts = dict.fromkeys(("detect", "backfill", "empty", "missing"), 0)
     stage = {"detected": "detect", "backfilled": "backfill"}
     for sample in samples:
