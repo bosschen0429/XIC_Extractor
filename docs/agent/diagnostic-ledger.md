@@ -713,6 +713,33 @@ Two further experiments distinguish local CPU wins from end-to-end gains:
   Local evidence: `output/night-handoff-codec-20261206/progress.json` and
   `output/night-xic-scan-20261206/progress.json`.
 
+### One transient MS1 index from Discovery through Alignment
+
+`diagnostic_only` (85 tissue RAWs, `dna_dr`, 11 Discovery / 8 Alignment
+workers, unchanged 17 partitions). Build the per-RAW index during Discovery;
+Alignment checks the acquisition-source and mass-recalibration binding and
+opens the same read-only index. No prior run's data are used.
+
+- Four-RAW ABBA: identical Discovery database bytes. Warm Discovery alone
+  was essentially tied (15.47 vs 15.46 s). Including a separately timed
+  later index build/open, the control totals were 26.56/16.39 s and the
+  shared-index totals 15.48/15.46 s. These are sums of serial measurements,
+  not full analysis times.
+- Two independent Workbench requests to first successful status:
+  **289.15 / 270.83 s**, both under 300 s. Each built 85 indices in Discovery,
+  rebuilt none in Alignment, then released the 2.45 GiB temporary index.
+  Backfill accounted for 15.45 s of the 18.32 s run-to-run difference.
+  Minimum sampled available RAM was 10.30 / 10.82 GiB; peak process-tree RSS
+  was 9.71 / 9.78 GiB.
+- Both Discovery databases and 836-row Matrix downloads matched the reference
+  byte-for-byte. All logical review tables, including curve bytes, matched
+  after normalization of per-attempt provenance; Workbench list and detail
+  requests succeeded. This establishes the five-minute target twice on this
+  cohort under overnight conditions, not a new desktop worker default,
+  general scaling bound, or isolated full-run speedup from moving the index.
+  Local measurements: `output/night-discovery-index-20261206/progress.json`;
+  operator report: `output/night-peak-lanes-20261206/report.html`.
+
 ### Where Discovery and Alignment workers spend time
 
 `diagnostic_only` (2026-11-30, tissue 8RAW, centroid-only reads).
