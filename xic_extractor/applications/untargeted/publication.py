@@ -168,6 +168,7 @@ def publish_untargeted_outputs(
                 feature_key_by_peaks(completed.initial_groups)
                 if batch_id
                 else lambda _: None,
+                result.row_centres,
             )
             replay_inputs[output_dir / "matrix-cells.pickle.gz"] = lambda path: (
                 save_matrix_cells(path, (source,))
@@ -355,6 +356,7 @@ def publish_batch_untargeted_outputs(
                 completed_by_batch[batch_id].application_result.canonical_samples,
                 completed_by_batch[batch_id].application_result.child_outputs,
                 feature_key_by_peaks(completed_by_batch[batch_id].initial_groups),
+                completed_by_batch[batch_id].application_result.row_centres,
             )
             for batch_id in batch_order
         ]

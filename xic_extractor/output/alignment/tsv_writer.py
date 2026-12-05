@@ -1,24 +1,26 @@
 """Untargeted TSV outputs rendered from each finalized group and its cells.
 
 Each finalized child is formatted into rows when it is composed; the batch
-then writes those rows in one pass in its global child order, adding only the
-batch-scoped values (the ordinal ``feature_id`` and Matrix row index) and the
-cross-row checks. Row-level values that exist only in the written outputs
-(the reported RT, the cell's source candidate) are derived when formatting;
-the reported m/z is the group's own centre.
+then writes those rows ordered by their written Mz, then RT, adding only the
+batch-scoped values (the ordinal ``feature_id``) and the cross-row checks.
+Row-level values that exist only in the written outputs (the reported RT, the
+cell's source candidate) are derived when formatting; the reported m/z is the
+group's own centre.
 """
 
 from __future__ import annotations
 
 import csv
 import hashlib
+import io
 import math
+import tempfile
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import ExitStack
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import IO, TYPE_CHECKING, TypeAlias, cast
 
 from xic_extractor.alignment.backfill.evidence_contract import (
     ALIGNMENT_BACKFILL_CELL_EVIDENCE_COLUMNS,
@@ -37,6 +39,7 @@ from xic_extractor.alignment.result.scientific_alignment import (
 from xic_extractor.injection_timeline import InjectionSequence
 from xic_extractor.output.alignment.matrix_output_contract import (
     MatrixRowIdentity,
+    public_matrix_mz_text,
     serialize_public_matrix_table,
 )
 from xic_extractor.output.alignment.output_rows import (
@@ -98,7 +101,7 @@ def untarget_sample_order(
 
 @dataclass(frozen=True, slots=True)
 class FinalMatrixValues:
-    """One finalized group's unformatted values, in batch sample order."""
+    """One finalized group's unformatted centre and areas, in batch sample order."""
 
     mz: float
     rt: float
@@ -125,7 +128,9 @@ class FinalMatrixValues:
 class UntargetGroupRows:
     """One written group's TSV rows before the batch numbers its rows.
 
-    Matrix values stay numeric until serialization; other rows are formatted.
+    ``values`` stay numeric until serialization; their centre also places an
+    archived group, and only a Matrix group writes them as a Matrix row. Other
+    rows are formatted.
     Their first cell is the ``feature_id`` slot. Physical peaks are named by their
     key and a digest of the measured signal.
     """
@@ -134,14 +139,14 @@ class UntargetGroupRows:
     physical_peaks: tuple[tuple[str, str], ...]
     source_candidate_ids: tuple[str, ...]
     rows: tuple[tuple[str, tuple[tuple[str, ...], ...]], ...]
-    matrix: FinalMatrixValues | None
+    values: FinalMatrixValues
 
     def formatted_rows(
         self, sample_order: tuple[str, ...]
     ) -> dict[str, tuple[tuple[str, ...], ...]]:
         rows = dict(self.rows)
-        if self.matrix is not None:
-            rows["matrix"] = (self.matrix.row(sample_order),)
+        if self.destination == "matrix":
+            rows["matrix"] = (self.values.row(sample_order),)
         return rows
 
 
@@ -154,6 +159,41 @@ class UntargetChildOutputs:
 
 
 WrittenChildConsumer = Callable[[UntargetChildOutputs, Sequence[str]], None]
+RowCentre: TypeAlias = tuple[float, float]
+
+
+def group_centres(child: object) -> tuple[RowCentre, ...]:
+    """The (m/z, RT) centre of each of a projected child's groups, which places
+    its written row; kept beside the child so the batch orders rows unread."""
+    return tuple(
+        (group.values.mz, group.values.rt)
+        for group in cast(UntargetChildOutputs, child).groups
+    )
+
+
+def _written_order(
+    centre: RowCentre, written_rt: Callable[[str], str] = str
+) -> tuple[float, float, float, float]:
+    """A row's place: its written Mz, then its written RT; the unrounded centre
+    breaks ties between equal written values."""
+    mz, rt = centre
+    return (
+        float(public_matrix_mz_text(mz)),
+        float(written_rt(format_value(rt))),
+        mz,
+        rt,
+    )
+
+
+def _ordinals(
+    places: Iterable[tuple[tuple[float, ...], tuple[object, ...]]],
+) -> dict[tuple[object, ...], int]:
+    """Number rows from 1 in written order; exact ties keep the given order."""
+    ranked = sorted(
+        ((order, position, place) for position, (order, place) in enumerate(places)),
+        key=lambda item: item[:2],
+    )
+    return {place: ordinal for ordinal, (_, _, place) in enumerate(ranked, start=1)}
 
 
 def _output_headers(sample_order: tuple[str, ...]) -> dict[str, tuple[str, ...]]:
@@ -224,11 +264,6 @@ def project_untarget_child_rows(
             )
             is not None
         }
-        matrix_values = None
-        if group.destination == "matrix" and "matrix" in requested:
-            matrix_values = FinalMatrixValues(
-                center_mz, center_rt, tuple(cell.value for cell in cells)
-            )
         emit(
             "backfill",
             (
@@ -256,7 +291,9 @@ def project_untarget_child_rows(
                     (peak.physical_peak_key, peak_signal_digest(peak)) for peak in peaks
                 ),
                 source_candidate_ids=tuple(candidate_ids.values()),
-                matrix=matrix_values,
+                values=FinalMatrixValues(
+                    center_mz, center_rt, tuple(cell.value for cell in cells)
+                ),
                 rows=tuple((name, tuple(values)) for name, values in rows.items()),
             )
         )
@@ -264,7 +301,11 @@ def project_untarget_child_rows(
 
 
 class _AlignmentRowWriter:
-    """Number and publish the finalized rows of either batch layout."""
+    """Check each numbered row as it arrives; publish all rows in number order.
+
+    Rows are staged in temporary files and only their positions are kept, so
+    rows arriving in child order cost no more memory than writing them directly.
+    """
 
     def __init__(
         self,
@@ -275,25 +316,43 @@ class _AlignmentRowWriter:
     ) -> None:
         self.group_count = 0
         self._matrix_identities = matrix_identities
+        self._identities: dict[int, MatrixRowIdentity] = {}
         self._source_candidate_owners: dict[str, str] = {}
         self._seen_physical_peaks: set[tuple[str, str]] = set()
-        self._write_rows: dict[str, Callable[[Iterable[str]], object]] = {}
+        self._buffer = io.StringIO()
+        self._csv = csv.writer(self._buffer, delimiter="\t", lineterminator="\n")
+        self._finals: dict[str, IO[bytes]] = {}
+        self._staged: dict[str, IO[bytes]] = {}
+        self._blocks: dict[str, dict[int, tuple[int, int]]] = {}
         for name, path in paths.items():
             path.parent.mkdir(parents=True, exist_ok=True)
-            handle = stack.enter_context(
-                path.open("w", newline="", encoding="utf-8", buffering=1024 * 1024)
+            final = stack.enter_context(path.open("wb", buffering=1024 * 1024))
+            final.write(
+                self._encode(
+                    ([escape_excel_formula(column) for column in headers[name]],)
+                )
             )
-            writer = csv.writer(handle, delimiter="\t", lineterminator="\n")
-            writer.writerow([escape_excel_formula(column) for column in headers[name]])
-            self._write_rows[name] = writer.writerow
+            self._finals[name] = final
+            self._staged[name] = stack.enter_context(
+                tempfile.TemporaryFile(dir=path.parent)
+            )
+            self._blocks[name] = {}
+
+    def _encode(self, rows: Iterable[Iterable[str]]) -> bytes:
+        self._buffer.seek(0)
+        self._buffer.truncate()
+        self._csv.writerows(rows)
+        return self._buffer.getvalue().encode("utf-8")
 
     def write(
         self,
+        ordinal: int,
         groups: Sequence[UntargetGroupRows],
         tables: Iterable[tuple[str, tuple[tuple[str, ...], ...]]],
     ) -> str:
+        """Stage the ``ordinal``-th row's lines and return its feature ID."""
         self.group_count += 1
-        feature_id = format_value(feature_id_label(self.group_count))
+        feature_id = format_value(feature_id_label(ordinal))
         peaks = {peak for group in groups for peak in group.physical_peaks}
         duplicates = self._seen_physical_peaks.intersection(peaks)
         if duplicates:
@@ -315,20 +374,31 @@ class _AlignmentRowWriter:
                         )
 
         for name, rows in tables:
-            write_row = self._write_rows.get(name)
-            if write_row is None:
+            staged = self._staged.get(name)
+            if staged is None or not rows:
                 continue
-            for row in rows:
-                if name == "matrix":
-                    write_row(row)
-                    if self._matrix_identities is not None:
-                        assert groups[0].matrix is not None
-                        self._matrix_identities.append(
-                            (feature_id, groups[0].matrix.mz)
-                        )
-                else:
-                    write_row((feature_id, *row[1:]))
+            if name == "matrix":
+                data = self._encode(rows)
+                if self._matrix_identities is not None:
+                    self._identities[ordinal] = (feature_id, groups[0].values.mz)
+            else:
+                data = self._encode((feature_id, *row[1:]) for row in rows)
+            self._blocks[name][ordinal] = (staged.tell(), len(data))
+            staged.write(data)
         return feature_id
+
+    def publish(self) -> None:
+        """Write every staged row in number order."""
+        for name, final in self._finals.items():
+            staged = self._staged[name]
+            for ordinal in sorted(self._blocks[name]):
+                offset, size = self._blocks[name][ordinal]
+                staged.seek(offset)
+                final.write(staged.read(size))
+        if self._matrix_identities is not None:
+            self._matrix_identities.extend(
+                self._identities[ordinal] for ordinal in sorted(self._identities)
+            )
 
 
 def write_alignment_tsvs(
@@ -342,6 +412,7 @@ def write_alignment_tsvs(
         paths,
         completed.canonical_samples,
         completed.child_outputs,
+        completed.row_centres,
         consume_child=consume_child,
         matrix_identities=matrix_identities,
     )
@@ -351,33 +422,47 @@ def write_projected_alignment_tsvs(
     paths: Mapping[str, Path],
     canonical_samples: Sequence[SampleMetadata],
     child_outputs: Sequence[object],
+    row_centres: Sequence[Sequence[RowCentre]],
     *,
     consume_child: WrittenChildConsumer | None = None,
     matrix_identities: list[MatrixRowIdentity] | None = None,
 ) -> int:
-    """Number and write the requested TSVs from the batch's projected rows in
-    one bounded pass, and return the group count.
+    """Write the requested TSVs from the batch's projected rows, numbered in
+    written order, and return the group count.
 
-    ``consume_child`` receives each child's outputs and the writer-assigned
-    feature IDs in that child's group order, including archived groups.
+    ``row_centres`` holds each child's group centres, so every row is numbered
+    before any child is read; each child is then read once, in child order.
+    ``consume_child`` receives each child's outputs and the feature IDs in that
+    child's group order, including archived groups.
     """
 
+    if len(row_centres) != len(child_outputs):
+        raise ValueError("row centres do not match the batch's children")
     sample_order = untarget_sample_order(canonical_samples)
+    ordinals = _ordinals(
+        (_written_order(centre), (index, offset))
+        for index, centres in enumerate(row_centres)
+        for offset, centre in enumerate(centres)
+    )
     with ExitStack() as stack:
         writer = _AlignmentRowWriter(
             stack, paths, _output_headers(sample_order), matrix_identities
         )
-        for child in child_outputs:
+        for index, child in enumerate(child_outputs):
             child = cast(UntargetChildOutputs, child)
-            feature_ids: list[str] = []
-            for group in child.groups:
-                feature_id = writer.write(
-                    (group,), group.formatted_rows(sample_order).items()
+            if group_centres(child) != tuple(row_centres[index]):
+                raise ValueError("row centres do not match the batch's children")
+            feature_ids = [
+                writer.write(
+                    ordinals[index, offset],
+                    (group,),
+                    group.formatted_rows(sample_order).items(),
                 )
-                if consume_child is not None:
-                    feature_ids.append(feature_id)
+                for offset, group in enumerate(child.groups)
+            ]
             if consume_child is not None:
                 consume_child(child, feature_ids)
+        writer.publish()
     return writer.group_count
 
 
@@ -533,12 +618,14 @@ class BatchRowSource:
 
     ``feature_key`` names the correspondence feature a row carries, or None
     for a row the correspondence did not consider (an archived group).
+    ``row_centres`` holds each child's group centres.
     """
 
     batch_id: str
     canonical_samples: Sequence[SampleMetadata]
     child_outputs: Sequence[object]
     feature_key: Callable[[UntargetGroupRows], str | None]
+    row_centres: Sequence[Sequence[RowCentre]]
 
 
 def write_batch_alignment_tsvs(
@@ -589,15 +676,37 @@ def write_batch_alignment_tsvs(
                         (source.batch_id, child_index, offset),
                     )
 
-    written_partners: set[tuple[str, str]] = set()
     ordered_sources = sorted(
         sources, key=lambda item: (item.batch_id != reference_batch, item.batch_id)
     )
+    joined = {place for _group, place in located.values()}
+    ordinals = _ordinals(
+        (
+            _written_order(
+                centre,
+                partial(
+                    _reference_rt_text,
+                    to_reference_rt,
+                    None if source.batch_id == reference_batch else source.batch_id,
+                ),
+            ),
+            place,
+        )
+        for source in ordered_sources
+        for child_index, centres in enumerate(source.row_centres)
+        for offset, centre in enumerate(centres)
+        if (place := (source.batch_id, child_index, offset)) not in joined
+    )
+    written_partners: set[tuple[str, str]] = set()
     with ExitStack() as stack:
         writer = _AlignmentRowWriter(stack, paths, headers, matrix_identities)
         for source in ordered_sources:
+            if len(source.row_centres) != len(source.child_outputs):
+                raise ValueError("row centres do not match the batch's children")
             for child_index, child in enumerate(source.child_outputs):
                 groups = cast(UntargetChildOutputs, child).groups
+                if group_centres(child) != tuple(source.row_centres[child_index]):
+                    raise ValueError("row centres do not match the batch's children")
                 for offset, group in enumerate(groups):
                     key = source.feature_key(group)
                     member = (source.batch_id, key or "")
@@ -622,6 +731,7 @@ def write_batch_alignment_tsvs(
                         _reference_rt_text, to_reference_rt, mapped_batch
                     )
                     feature_id = writer.write(
+                        ordinals[places[0]],
                         [part for _, part in parts],
                         (
                             (
@@ -642,6 +752,7 @@ def write_batch_alignment_tsvs(
                     )
                     if consume_row is not None:
                         consume_row(feature_id, places)
+        writer.publish()
     if written_partners != paired_elsewhere:
         raise ValueError(
             "paired features without a written reference row: "

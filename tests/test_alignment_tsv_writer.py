@@ -14,10 +14,12 @@ from tests.alignment_pipeline_helpers import (
     render,
     writer_batch,
     writer_group,
+    written_rows,
 )
 from xic_extractor.alignment.cell_decision.owner import ProductionCellDecision
 from xic_extractor.output.alignment.tsv_writer import (
     ALIGNMENT_CELLS_COLUMNS,
+    group_centres,
     write_alignment_tsvs,
 )
 from xic_extractor.peak_detection.hypotheses import IntegrationResult
@@ -153,6 +155,58 @@ def test_write_alignment_matrix_tsv_excludes_archived_rows(
     assert rows[0]["sample-b"] == "1.10000e+02"
 
 
+def test_rows_follow_written_mz_then_rt_whatever_order_the_groups_arrive_in(
+    tmp_path: Path,
+) -> None:
+    """Groups arrive ordered by their member keys, which start with a sample's
+    display name, so renaming a sample reorders them. Every table and feature ID
+    is written the same either way; an archived group takes its place by its own
+    centre."""
+    groups = {
+        "heavy": _row(
+            owner_cell(area=1.0), owner_cell(area=2.0), center_mz=1000.5, center_rt=5
+        ),
+        "late": _row(
+            owner_cell(area=3.0), owner_cell(area=4.0), center_mz=300.25, center_rt=9
+        ),
+        "early": _row(
+            owner_cell(area=5.0), owner_cell(area=6.0), center_mz=300.25, center_rt=7
+        ),
+        "archived": _row(
+            owner_cell(area=7.0), owner_cell(None), center_mz=400, destination="archive"
+        ),
+    }
+    samples = ("sample-a", "sample-b")
+    arrived = ("heavy", "late", "early", "archived")
+    renamed = ("early", "archived", "heavy", "late")
+
+    written = written_rows(
+        tmp_path / "arrived", _matrix(samples, *(groups[name] for name in arrived))
+    )
+
+    assert written == written_rows(
+        tmp_path / "renamed", _matrix(samples, *(groups[name] for name in renamed))
+    )
+    assert [(row["Mz"], row["RT"], row["sample-a"]) for row in written["matrix"]] == [
+        ("300.2500", "7", "5.00000e+00"),
+        ("300.2500", "9", "3.00000e+00"),
+        ("1000.5000", "5", "1.00000e+00"),
+    ]
+    assert [
+        (row["feature_id"], row["area"])
+        for row in written["cells"]
+        if row["sample_stem"] == "sample-a"
+    ] == [("F000001", "5"), ("F000002", "3"), ("F000003", "7"), ("F000004", "1")]
+
+    consumed = []
+    write_alignment_tsvs(
+        {"matrix": tmp_path / "consumed.tsv"},
+        projected(_matrix(samples, *(groups[name] for name in arrived))),
+        consume_child=lambda _child, feature_ids: consumed.append(list(feature_ids)),
+    )
+    assert consumed == [["F000004", "F000002", "F000001", "F000003"]]
+
+
 def test_write_alignment_matrix_rejects_duplicate_source_candidate_writes(
     tmp_path: Path,
 ) -> None:
@@ -186,8 +240,11 @@ def test_write_alignment_tsvs_rejects_one_physical_peak_in_two_rows(
             for key, digest in group.physical_peaks
         ),
     )
+    children = (child, replace(child, groups=(other,)))
     batch = replace_namespace(
-        batch, child_outputs=(child, replace(child, groups=(other,)))
+        batch,
+        child_outputs=children,
+        row_centres=tuple(map(group_centres, children)),
     )
 
     if same_signal:

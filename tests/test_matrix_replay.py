@@ -13,6 +13,7 @@ from xic_extractor.output.alignment.tsv_writer import (
     FinalMatrixValues,
     UntargetChildOutputs,
     UntargetGroupRows,
+    group_centres,
 )
 from xic_extractor.sample_metadata import SampleMetadata
 
@@ -24,7 +25,7 @@ def test_matrix_only_joins_batch_qualified_groups_and_keeps_missing_cells(tmp_pa
             ((f"{sample}-{key}", "digest"),),
             (),
             rows=(),
-            matrix=FinalMatrixValues(mz, 2, areas),
+            values=FinalMatrixValues(mz, 2, areas),
         )
 
     def cells(batch, order, groups):
@@ -41,6 +42,7 @@ def test_matrix_only_joins_batch_qualified_groups_and_keeps_missing_cells(tmp_pa
                     ),
                     (UntargetChildOutputs(tuple(keys)),),
                     keys.__getitem__,
+                    (group_centres(UntargetChildOutputs(tuple(keys))),),
                 ),
             ),
         )
