@@ -696,6 +696,23 @@ vs 1.97/1.94 s with a byte-verified contiguous-axis shortcut. All three
 curve tables matched between replay arms. This saves only about one second
 in the replay; it was not included in the full candidate.
 
+Two further experiments distinguish local CPU wins from end-to-end gains:
+
+- Specializing the frozen dataclass field layout for partition serialization
+  preserved both spool files across an 85-sample, two-partition ABBA. Parent
+  codec seconds were 3.10 / 2.81 / 2.75 / 3.33; the first pair missed the
+  prespecified 10% gate. No full run used this codec.
+- Rust gathering over the same tiled index matched all 2,424,367 RT/intensity
+  pairs from 1,492 queries (four RAWs, 17 partitions); cumulative call time
+  fell from 0.154 to 0.031 s. The 85RAW Workbench candidate performed 130,842
+  XIC and 175,725 apex queries in **279.84 / 329.91 s**, with exact Matrix and
+  normalized review parity. Minimum sampled available RAM: 10.95 / 11.07
+  GiB. The second run had a 27.41 s system-sampler gap; its cause is unknown
+  and no time was subtracted. The local kernel result does not demonstrate a
+  whole-run win over the 277.99 / 303.70 s apex-index candidate.
+  Local evidence: `output/night-handoff-codec-20261206/progress.json` and
+  `output/night-xic-scan-20261206/progress.json`.
+
 ### Where Discovery and Alignment workers spend time
 
 `diagnostic_only` (2026-11-30, tissue 8RAW, centroid-only reads).
