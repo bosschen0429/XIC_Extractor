@@ -453,10 +453,34 @@ model.
   for this change.
 - **Rejected:** a list built in each worker process: its 32 full passes and a
   per-scan `raw.FileName` read cancelled the gain.
-- **Not measured:** each MS1 spectrum is still read about six times across
-  Alignment tasks; sharing reads or handles across tasks.
+- For shared reads across tasks, see [Coalescing initial reads by RAW](#coalescing-initial-reads-by-raw).
 - **Reopen:** when Alignment stops opening the RAW per task or Discovery stops
   reading every scan.
+
+### Coalescing initial reads by RAW
+
+`diagnostic_only` (`50536a28f`, tissue `dna_dr`). Four RAWs (normal, tumor,
+benign fat, pooled QC) used all 17 partitions planned from the same 85-RAW
+Discovery. Four process workers ran from pool creation through receipt of all
+initial sample assessments in the parent, including RAW opens and IPC.
+
+| Read schedule | Wall seconds (observed range) | RAW opens / centroid reads | Peak tree RSS (MiB) |
+| --- | ---: | ---: | ---: |
+| Current Python, one RAW open per partition/sample | 14.70–17.40 | 68 / 162,945 | 1,674–1,692 |
+| Python, two adjacent partitions per RAW task | 12.55–13.07 | 36 / 92,476 | 1,626–1,644 |
+| Python, all 17 partitions per RAW task | 10.37–11.85 | 4 / 21,375 | ~1,900 |
+| C# XIC kernel, same 17-partition schedule | 10.26–11.14 | 4 / 21,375 | ~1,974 |
+
+- The two-partition schedule saved time without a higher observed memory
+  peak. The 17-partition schedules returned a whole sample at once; their
+  wall ranges overlap, so these runs do not establish a C# adoption benefit.
+- All nine runs matched on 8,576 cropped XICs (5,086,861 points) and all
+  fields of 5,796 initial job outcomes. The C# probe covered ordered masses
+  with no applied EASY-IC restoration. Local evidence:
+  `output/full-initial-probe-20261206/summary.json`.
+- **Limit:** input preparation, partition composition/spooling, final grouping,
+  Backfill and publication were outside the clock. Check bounded read sharing
+  at the real partition handoff before projecting a full-batch saving.
 
 ### Where Discovery and Alignment workers spend time
 
