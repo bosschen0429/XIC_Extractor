@@ -72,6 +72,16 @@ function confirm({ title, message, accept = "確定", danger = false }) {
     ),
   );
 }
+const fontScales = [100, 110, 125];
+function setFontScale(scale) {
+  const value = fontScales.includes(scale) ? scale : 100;
+  document.documentElement.style.fontSize = value === 100 ? "" : `${value}%`;
+  try {
+    if (value === 100) localStorage.removeItem("xic-font-scale");
+    else localStorage.setItem("xic-font-scale", value);
+  } catch (_) {}
+  return value;
+}
 function setTheme(theme) {
   document.documentElement.dataset.theme =
     theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
@@ -213,6 +223,8 @@ export {
   toast,
   confirm,
   setTheme,
+  fontScales,
+  setFontScale,
   formatDuration,
   navigation,
   trackWindow,

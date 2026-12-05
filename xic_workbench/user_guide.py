@@ -29,10 +29,12 @@ GUIDE_PAGES = (
     ("concepts.md", "判讀原理"),
     ("rt-drift.md", "RT 漂移模型"),
 )
-THEME_SCRIPT = (
+PREFERENCE_SCRIPT = (
     "try{var t=localStorage.getItem('xic-theme')"
     "||(location.protocol==='file:'?'':'light');"
-    "if(t)document.documentElement.dataset.theme=t}catch(e){}"
+    "if(t)document.documentElement.dataset.theme=t;"
+    "var f=localStorage.getItem('xic-font-scale');"
+    "if(f)document.documentElement.style.fontSize=f+'%'}catch(e){}"
 )
 
 
@@ -72,7 +74,7 @@ def _markdown_html(source: str, page: str) -> str:
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
         f"<title>{escape(title)}</title>"
         '<link rel="stylesheet" href="assets/guide.css">'
-        f"<script>{THEME_SCRIPT}</script></head><body>"
+        f"<script>{PREFERENCE_SCRIPT}</script></head><body>"
         '<header class="topbar"><a class="brand" href="README.md">'
         "<b>XIC Extractor</b><span>使用說明</span></a>"
         f'<nav aria-label="使用說明">{links}</nav></header>'

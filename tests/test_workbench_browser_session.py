@@ -244,6 +244,28 @@ def test_navigation_and_theme_survive_reload(workbench):
     expect(page.locator("#workspace-untargeted")).to_be_visible()
 
 
+def test_font_size_scales_text_with_layout_and_survives_reload(workbench):
+    page = workbench
+    _view(page, "targeted")
+    measure = """() => [
+      parseFloat(getComputedStyle(document.body).fontSize),
+      parseFloat(getComputedStyle(document.querySelector('#targeted-form .path-line'))
+        .gridTemplateColumns),
+    ]"""
+    standard = page.evaluate(measure)
+    page.locator("#font-scale-toggle").click()
+    expect(page.locator("#font-scale-down")).to_be_disabled()
+    for _ in range(2):
+        with page.expect_response("**/api/preferences"):
+            page.locator("#font-scale-up").click()
+    expect(page.locator("#font-scale-up")).to_be_disabled()
+    page.reload()
+    expect(page.locator("#font-scale-value")).to_have_text("125%")
+    largest = page.evaluate(measure)
+    ratios = [b / a for a, b in zip(standard, largest, strict=True)]
+    assert ratios == pytest.approx([1.25, 1.25])
+
+
 @pytest.mark.parametrize("kind", ["targeted", "untargeted"])
 def test_setup_orders_primary_choices_and_reveals_auxiliary_tools(workbench, kind):
     page = workbench
