@@ -38,6 +38,10 @@ def test_complete_cid_nl_matches_workbench_intake_with_sample_values(
 ):
     from xic_extractor.matrix_curation.export import prepare_matrix_curation
     from xic_extractor.matrix_curation.source import locate_curation_source
+    from xic_workbench.matrix_curation import (
+        CurationPreviewStale,
+        prepare_curation_export,
+    )
     from xic_workbench.samples import save_batch_samples
 
     _raws, opened = install_full_flow_raws(monkeypatch, tmp_path)
@@ -72,12 +76,16 @@ def test_complete_cid_nl_matches_workbench_intake_with_sample_values(
         (s.raw_stem, s.sample_role, s.group)
         for s in load_sample_metadata(request.output_dir / "sample_metadata.tsv")
     ] == [("first", "qc", "control"), ("second", "sample", "case")]
-    assert {
-        "sample_metadata.tsv",
-        "discovery.sqlite",
-        "alignment_matrix.tsv",
-        "alignment_explanation.sqlite",
-    } <= {Path(path).name for path in direct["published_paths"]}
+    assert (
+        {
+            "sample_metadata.tsv",
+            "discovery.sqlite",
+            "alignment_matrix.tsv",
+            "alignment_explanation.sqlite",
+        }
+        == {Path(path).name for path in direct["published_paths"]}
+        == {p.name for p in request.output_dir.iterdir()}
+    )
     with Path(direct["matrix_tsv"]).open(encoding="utf-8", newline="") as handle:
         rows = list(csv.DictReader(handle, delimiter="\t"))
     assert len(rows) == 1
@@ -113,12 +121,13 @@ def test_complete_cid_nl_matches_workbench_intake_with_sample_values(
     )
     save_batch_samples(config, tmp_path, [asdict(sample) for sample in edited])
     curated_path = tmp_path / "curated"
-    prepare_matrix_curation(
+    evaluation = prepare_matrix_curation(
         source=locate_curation_source(intake.output_dir),
         sample_metadata=edited,
         sample_source="curation overrides",
         steps={"group_presence": {}},
-    ).write_to(curated_path)
+    )
+    prepare_curation_export(evaluation, str(curated_path))()
     assert load_sample_metadata(curated_path / "sample_metadata.tsv") == edited
 
     recorded_groups = {"first": "control", "second": "case"}
@@ -144,6 +153,10 @@ def test_complete_cid_nl_matches_workbench_intake_with_sample_values(
             "first": "edited",
             "second": "edited",
         }
+    report = "alignment_explanation.sqlite"
+    (intake.output_dir / report).write_bytes((request.output_dir / report).read_bytes())
+    with pytest.raises(CurationPreviewStale):
+        prepare_curation_export(evaluation, str(curated_path))
     assert all(handle.disposed for handles in opened.values() for handle in handles)
 
 

@@ -3,8 +3,8 @@
 The file serves Matrix review, Matrix curation and the records that did not
 enter the Matrix. Each concept has one table; relations are tables with keys,
 and the writer materializes which candidates explain a group. The schema text
-is the format: a file whose ``sqlite_schema`` differs from ``SCHEMA`` is not
-admitted and its Alignment is rerun.
+is the format: only the evidence schema, with or without its Matrix publication
+table, is admitted.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ import json
 import sqlite3
 import struct
 import zlib
-from collections.abc import Generator, Iterable, Mapping
+from collections.abc import Generator, Mapping
 from contextlib import closing, contextmanager
 from functools import cache
 from pathlib import Path
@@ -23,7 +23,10 @@ from .errors import ExplanationError, ExplanationUnavailableError
 from .review import CELL_STATES, VALUE_STATES
 
 EXPLANATION_ARTIFACT_NAME = "alignment_explanation.sqlite"
-_STATES = ", ".join(f"'{state}'" for state in CELL_STATES)
+CELL_STATE_CODES = {state: code for code, state in enumerate(CELL_STATES)}
+_STATE_LABEL = " ".join(
+    f"WHEN {code} THEN '{state}'" for state, code in CELL_STATE_CODES.items()
+)
 _VALUED = ", ".join(f"'{state}'" for state in VALUE_STATES)
 ROW_DESTINATION = (
     "CASE WHEN feature_id IS NULL THEN NULL "
@@ -86,7 +89,8 @@ CREATE TABLE member_peaks (
 CREATE TABLE cells (
     group_id INTEGER NOT NULL REFERENCES groups,
     sample INTEGER NOT NULL REFERENCES samples,
-    state TEXT NOT NULL CHECK (state IN ({_STATES})),
+    state_code INTEGER NOT NULL,
+    state TEXT AS (CASE state_code {_STATE_LABEL} END) VIRTUAL NOT NULL,
     value REAL,
     apex_rt_min REAL,
     position_rt_min REAL,
@@ -101,12 +105,16 @@ CREATE TABLE cell_risk_flags (
     PRIMARY KEY (group_id, sample, flag),
     FOREIGN KEY (group_id, sample) REFERENCES cells
 ) STRICT, WITHOUT ROWID;
+CREATE TABLE alternatives (
+    id INTEGER PRIMARY KEY,
+    detail TEXT NOT NULL CHECK (json_type(detail) = 'object')
+) STRICT;
 CREATE TABLE cell_competition (
     group_id INTEGER NOT NULL,
     sample INTEGER NOT NULL,
     batch INTEGER NOT NULL,
     position INTEGER NOT NULL,
-    alternative TEXT NOT NULL CHECK (json_type(alternative) = 'object'),
+    alternative INTEGER NOT NULL REFERENCES alternatives,
     PRIMARY KEY (group_id, sample, batch, position),
     FOREIGN KEY (group_id, sample) REFERENCES cells
 ) STRICT, WITHOUT ROWID;
@@ -118,13 +126,25 @@ CREATE TABLE cell_peaks (
     PRIMARY KEY (group_id, sample, peak),
     FOREIGN KEY (group_id, sample) REFERENCES cells
 ) STRICT, WITHOUT ROWID;
+CREATE TABLE curve_axes (
+    sample INTEGER PRIMARY KEY REFERENCES samples,
+    times BLOB NOT NULL
+) STRICT;
+CREATE TABLE saved_curves (
+    sample INTEGER NOT NULL REFERENCES curve_axes DEFERRABLE INITIALLY DEFERRED,
+    id INTEGER NOT NULL,
+    rt_spans BLOB NOT NULL,
+    signal BLOB NOT NULL,
+    PRIMARY KEY (sample, id)
+) STRICT;
 CREATE TABLE cell_curves (
     group_id INTEGER NOT NULL,
     sample INTEGER NOT NULL,
-    curve BLOB NOT NULL,
+    wave INTEGER NOT NULL,
+    FOREIGN KEY (sample, wave) REFERENCES saved_curves,
     PRIMARY KEY (group_id, sample),
     FOREIGN KEY (group_id, sample) REFERENCES cells
-) STRICT;
+) STRICT, WITHOUT ROWID;
 CREATE TABLE candidates (
     id INTEGER PRIMARY KEY,
     candidate_id TEXT NOT NULL,
@@ -199,38 +219,18 @@ CREATE VIEW review_witnesses AS
 """
 
 
+MATRIX_PUBLICATION_SCHEMA = """
+CREATE TABLE matrix_publication (
+    run_id INTEGER PRIMARY KEY CHECK (run_id = 1) REFERENCES run,
+    settings TEXT NOT NULL CHECK (json_type(settings) = 'object'),
+    row_identities TEXT NOT NULL CHECK (json_type(row_identities) = 'array')
+) STRICT
+"""
+
+
 def encode_json(value: Any) -> str:
     """JSON keeping the producer's field order, as readers display it."""
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
-
-
-_REVIEW_CURVE_FLOAT64 = b"XICF64\x01"
-
-
-def encode_review_curve(rt: Iterable[float], raw: Iterable[float]) -> bytes:
-    """Store both series bit-for-bit, without decimal conversion or rounding."""
-    times, intensities = tuple(rt), tuple(raw)
-    packed = struct.pack(f"<{2 * len(times)}d", *times, *intensities)
-    shuffled = b"".join(packed[byte::8] for byte in range(8))
-    return _REVIEW_CURVE_FLOAT64 + zlib.compress(shuffled, 6)
-
-
-def decode_review_curve(
-    payload: bytes,
-) -> tuple[tuple[float, ...], tuple[float, ...]]:
-    """Read the lossless binary curve format."""
-    if not payload.startswith(_REVIEW_CURVE_FLOAT64):
-        raise ExplanationError("unsupported review curve format; rerun Alignment")
-    shuffled = zlib.decompress(payload[len(_REVIEW_CURVE_FLOAT64) :])
-    if len(shuffled) % 16:
-        raise ExplanationError("malformed review curve: unequal float64 series")
-    value_count = len(shuffled) // 8
-    packed = bytearray(len(shuffled))
-    for byte in range(8):
-        packed[byte::8] = shuffled[byte * value_count : (byte + 1) * value_count]
-    values = struct.unpack(f"<{value_count}d", packed)
-    midpoint = value_count // 2
-    return values[:midpoint], values[midpoint:]
 
 
 def create_schema(db: sqlite3.Connection) -> None:
@@ -245,18 +245,27 @@ def _schema_of(db: sqlite3.Connection) -> list[tuple[Any, ...]]:
 
 
 @cache
-def _expected_schema() -> tuple[tuple[Any, ...], ...]:
+def _expected_schema(embedded: bool) -> tuple[tuple[Any, ...], ...]:
     with closing(sqlite3.connect(":memory:")) as db:
         create_schema(db)
+        if embedded:
+            db.execute(MATRIX_PUBLICATION_SCHEMA)
         return tuple(_schema_of(db))
 
 
+def _has_matrix_publication(connection: sqlite3.Connection) -> bool:
+    """Admit the two published layouts before reading either one's facts."""
+    schema = tuple(_schema_of(connection))
+    if schema == _expected_schema(False):
+        return False
+    if schema == _expected_schema(True):
+        return True
+    raise ExplanationError("不支援此解釋資料格式；請重新執行 Alignment 產生新輸出。")
+
+
 def read_run(connection: sqlite3.Connection) -> dict[str, Any]:
-    """Admit only a file built from ``SCHEMA``; return its run and samples."""
-    if tuple(_schema_of(connection)) != _expected_schema():
-        raise ExplanationError(
-            "不支援此解釋資料格式；請重新執行 Alignment 產生新輸出。"
-        )
+    """Read the admitted report's run and samples."""
+    _has_matrix_publication(connection)
     row = connection.execute(
         "SELECT processing_attempt_id,matrix_file,matrix_sha256,"
         "neutral_loss_by_tag,sample_rt_calibration FROM run"
@@ -279,6 +288,25 @@ def read_run(connection: sqlite3.Connection) -> dict[str, Any]:
             )
         ],
     }
+
+
+def embedded_metadata_bytes(
+    report: Path, *, expected_attempt_id: str | None = None
+) -> bytes | None:
+    """Read the Matrix writer's settings and ordered row identities, not curves."""
+    with open_readonly(report, expected_attempt_id=expected_attempt_id) as db:
+        if not _has_matrix_publication(db):
+            return None
+        row = db.execute(
+            "SELECT json_set(p.settings,"
+            "'$.processing_attempt_id',r.processing_attempt_id,"
+            "'$.matrix_identity',json_object('matrix_sha256',upper(r.matrix_sha256),"
+            "'rows',json(p.row_identities))) "
+            "FROM matrix_publication p JOIN run r ON r.id=p.run_id"
+        ).fetchone()
+        if row is None:
+            raise ValueError("缺少 Matrix 發布資訊。")
+        return row[0].encode("utf-8")
 
 
 def require_matrix_binding(
@@ -349,5 +377,11 @@ def open_readonly(
             ).fetchone() != (expected_attempt_id,):
                 raise ExplanationError("這份檢閱結果已變更，請重新開啟。")
             yield db
-    except (sqlite3.Error, json.JSONDecodeError, zlib.error, UnicodeError) as exc:
+    except (
+        sqlite3.Error,
+        json.JSONDecodeError,
+        struct.error,
+        zlib.error,
+        UnicodeError,
+    ) as exc:
         raise ExplanationError(f"malformed explanation: {exc}") from exc

@@ -26,6 +26,7 @@ from xic_extractor.alignment_explanation.reader import (
     ReviewCurves,
     read_row_cell_values,
 )
+from xic_extractor.alignment_explanation.storage import embedded_metadata_bytes
 from xic_extractor.configuration.mass_recalibration import (
     MassRecalibration,
     MassRecalibrationResult,
@@ -36,6 +37,7 @@ from xic_extractor.configuration.signal_processing_profile import (
     deserialize_signal_processing_profile,
     resolve_signal_processing_profile,
 )
+from xic_extractor.output.alignment.matrix_output_contract import RUN_METADATA_NAME
 from xic_extractor.peak_detection.ms1_morphology import gaussian15_morphology_trace
 from xic_extractor.raw_reader import RawFileHandle, open_raw
 from xic_inspector.sources.curve_bundle import (
@@ -48,7 +50,6 @@ from xic_inspector.sources.curve_bundle import (
     TransitionCurves,
 )
 
-RUN_METADATA_NAME = "alignment_run_metadata.json"
 SAVED_ROLE = "分析時保存的曲線"
 PUBLISHED_VALUE_METHOD = "published_matrix_value"
 
@@ -129,10 +130,11 @@ class RunSettings:
     """The run's signal-processing profile, mass recalibration and RAW folder."""
 
     def __init__(self, report: Path, attempt_id: str) -> None:
-        path = report.parent / RUN_METADATA_NAME
-        metadata: dict[str, Any] = (
-            json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
-        )
+        payload = embedded_metadata_bytes(report, expected_attempt_id=attempt_id)
+        if payload is None:
+            sidecar = report.parent / RUN_METADATA_NAME
+            payload = sidecar.read_bytes() if sidecar.is_file() else b"{}"
+        metadata: dict[str, Any] = json.loads(payload)
         if metadata.get("processing_attempt_id", attempt_id) != attempt_id:
             raise ExplanationError("曲線設定屬於不同的分析結果，請重新開啟。")
         profile = metadata.get("signal_processing_profile_json")

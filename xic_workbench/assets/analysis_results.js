@@ -212,7 +212,7 @@ export function renderResults() {
         ),
       );
     }
-    if (result.matrix_tsv && result.alignment_outputs?.run_metadata_json)
+    if (result.matrix_tsv)
       actions.append(
         button(
           "整理矩陣",

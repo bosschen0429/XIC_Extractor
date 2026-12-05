@@ -52,7 +52,6 @@ def output_paths(
     *,
     output_level: AlignmentOutputLevel,
     emit_alignment_cells: bool,
-    emit_target_snapshot_metadata: bool = False,
 ) -> AlignmentRunOutputs:
     artifacts = set(artifact_names_for_output_level(output_level))
     if emit_alignment_cells:
@@ -74,9 +73,7 @@ def output_paths(
             else None
         ),
         run_metadata_json=(
-            output_dir / RUN_METADATA_NAME
-            if emit_target_snapshot_metadata or RUN_METADATA_NAME in artifacts
-            else None
+            output_dir / RUN_METADATA_NAME if RUN_METADATA_NAME in artifacts else None
         ),
         rt_anchors_tsv=(
             output_dir / "alignment_rt_anchors.tsv"
@@ -135,8 +132,8 @@ def write_completed_untargeted_outputs_atomic(
     | None = None,
     extra_tables: Mapping[Path, Callable[[Path], None]] | None = None,
     replay_inputs: Mapping[Path, Callable[[Path], None]] | None = None,
-) -> tuple[Path, ...]:
-    """Atomically commit the requested files and return the product paths.
+) -> tuple[tuple[Path, ...], dict[str, object] | None]:
+    """Publish the tables and return metadata not written to a separate file.
 
     ``render_rows`` replaces rendering ``completed``'s rows (several
     independently aligned batches). Replay inputs commit alongside the products
@@ -162,9 +159,7 @@ def write_completed_untargeted_outputs_atomic(
         _staged_alignment_artifacts([*paths, *replay_inputs], recorder) as temp_paths,
     ):
         row_temp_paths = {name: temp_paths[path] for name, path in row_paths.items()}
-        identities: list[MatrixRowIdentity] | None = (
-            [] if outputs.run_metadata_json and outputs.matrix_tsv else None
-        )
+        identities: list[MatrixRowIdentity] | None = [] if outputs.matrix_tsv else None
         if render_rows is not None:
             render_rows(row_temp_paths, identities)
         else:
@@ -178,7 +173,15 @@ def write_completed_untargeted_outputs_atomic(
         for tables in (extra_tables or {}, replay_inputs):
             for path, write_table in tables.items():
                 write_table(temp_paths[path])
-        if outputs.run_metadata_json is not None:
+        embedded = None
+        if outputs.run_metadata_json is None and identities is not None:
+            embedded = {
+                "settings": {
+                    k: v for k, v in metadata.items() if k != "processing_attempt_id"
+                },
+                "rows": identities,
+            }
+        elif outputs.run_metadata_json is not None:
             run_metadata: dict[str, object] = dict(metadata)
             if identities is not None and outputs.matrix_tsv is not None:
                 run_metadata["matrix_identity"] = {
@@ -188,7 +191,7 @@ def write_completed_untargeted_outputs_atomic(
             _write_metadata_json(temp_paths[outputs.run_metadata_json], run_metadata)
         if outputs.rt_anchors_tsv is not None:
             write_rt_anchor_table(temp_paths[outputs.rt_anchors_tsv], rt_calibration)
-    return tuple(paths)
+    return tuple(paths), embedded
 
 
 def alignment_artifact_collisions(paths: Iterable[Path]) -> list[Path]:

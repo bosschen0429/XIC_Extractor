@@ -143,7 +143,7 @@ def write_alignment_explanation(
         write_alignment_tsvs(
             {}, completed.application_result, consume_child=explanation.consume_child
         )
-        return explanation.finalize(matrix_path)
+        return explanation.finalize(matrix_path, None)
 
 
 def write_pre_1410_explanation(path):

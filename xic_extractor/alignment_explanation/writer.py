@@ -22,8 +22,14 @@ from typing import Any
 
 from xic_extractor.alignment_explanation.errors import ExplanationError
 
+from .curves import CurveWriter, PackedCurve
 from .review import competition_alternatives
-from .storage import create_schema, encode_json
+from .storage import (
+    CELL_STATE_CODES,
+    MATRIX_PUBLICATION_SCHEMA,
+    create_schema,
+    encode_json,
+)
 
 PeakCoordinates = tuple[float | None, float | None, float | None]
 _NO_COORDINATES: PeakCoordinates = (None, None, None)
@@ -83,8 +89,10 @@ class ExplanationReportWriter:
         self._member_ids: dict[tuple[str, str], tuple[int, int]] = {}
         self._groups: dict[str, int] = {}
         self._candidates: dict[tuple[str, str], int] = {}
+        self._curves = CurveWriter()
         self._risk_batch = 0
-        self._competition: dict[tuple[int, int], set[str]] = {}
+        self._alternatives: dict[str, int] = {}
+        self._competition: dict[tuple[int, int], set[int]] = {}
         self.candidate_count = 0
         self.record_count = 0
 
@@ -339,7 +347,7 @@ class ExplanationReportWriter:
                 (
                     group,
                     sample,
-                    cell["state"],
+                    CELL_STATE_CODES.get(cell["state"]),
                     cell.get("value"),
                     cell.get("apex_rt_min"),
                     cell.get("source"),
@@ -384,21 +392,23 @@ class ExplanationReportWriter:
             "INSERT OR IGNORE INTO cell_risk_flags VALUES (?,?,?)",
             ((*cell, flag) for risk in risks for flag in risk["risk_flags"]),
         )
-        alternatives = [
-            encode_json(alternative)
-            for alternative in competition_alternatives(risks, sample_key)
-        ]
+        alternatives = competition_alternatives(risks, sample_key)
         if not alternatives:
             return
         seen = self._competition.setdefault(cell, set())
-        kept = [text for text in dict.fromkeys(alternatives) if text not in seen]
-        seen.update(kept)
+        kept = []
+        for alternative in alternatives:
+            text = encode_json(alternative)
+            key = self._alternatives.get(text)
+            if key is None:
+                key = self._alternatives[text] = len(self._alternatives)
+                self._db.execute("INSERT INTO alternatives VALUES (?,?)", (key, text))
+            if key not in seen:
+                seen.add(key)
+                kept.append(key)
         self._db.executemany(
             "INSERT INTO cell_competition VALUES (?,?,?,?,?)",
-            (
-                (*cell, batch, position, alternative)
-                for position, alternative in enumerate(kept)
-            ),
+            ((*cell, batch, i, key) for i, key in enumerate(kept)),
         )
 
     def add_member_risks(
@@ -429,14 +439,11 @@ class ExplanationReportWriter:
             (rt_min, self._groups[group_id], self._sample(sample_key)),
         )
 
-    def set_cell_curve(self, group_id: str, sample_key: str, curve: bytes) -> None:
-        """The measured RT and raw intensity of the extraction window that gave
-        a cell its value, as ``encode_review_curve`` stores them at full
-        precision; readers recompute processed signals.
-        """
-        self._db.execute(
-            "INSERT INTO cell_curves VALUES (?,?,?)",
-            (self._groups[group_id], self._sample(sample_key), curve),
+    def set_cell_curve(
+        self, group_id: str, sample_key: str, curve: PackedCurve
+    ) -> None:
+        self._curves.add(
+            self._db, self._groups[group_id], self._sample(sample_key), curve
         )
 
     def finalize(self, summary: Mapping[str, Any]) -> Path:
@@ -456,6 +463,16 @@ class ExplanationReportWriter:
                 None if calibration is None else encode_json(calibration),
             ),
         )
+        if (publication := summary.get("matrix_publication")) is not None:
+            db.execute(MATRIX_PUBLICATION_SCHEMA)
+            db.execute(
+                "INSERT INTO matrix_publication VALUES (1,?,?)",
+                (
+                    encode_json(publication["settings"]),
+                    encode_json(publication["rows"]),
+                ),
+            )
+        self._curves.finish(db)
         db.executescript(_GROUP_CANDIDATES)
         db.execute("ANALYZE")
         db.commit()

@@ -8,10 +8,8 @@ from pathlib import Path
 from typing import Any
 
 from xic_extractor.alignment_explanation.storage import EXPLANATION_ARTIFACT_NAME
-from xic_extractor.output.alignment.matrix_output_contract import (
-    MATRIX_NAME,
-    RUN_METADATA_NAME,
-)
+from xic_extractor.output.alignment.matrix_output_contract import MATRIX_NAME
+from xic_extractor.output.alignment.run_metadata import metadata_bytes, metadata_path
 from xic_extractor.sample_metadata import (
     SampleMetadata,
     is_sample_metadata_source,
@@ -31,9 +29,9 @@ class CurationSource:
     processing_attempt_id: str | None = None
 
 
-def _run_metadata(source_dir: Path) -> dict[str, Any]:
+def _run_metadata(path: Path) -> dict[str, Any]:
     try:
-        loaded = json.loads((source_dir / RUN_METADATA_NAME).read_text("utf-8"))
+        loaded = json.loads(metadata_bytes(path))
     except OSError, ValueError:
         return {}
     return loaded if isinstance(loaded, dict) else {}
@@ -47,7 +45,9 @@ def _recorded_raw_dir(run: dict[str, Any]) -> Path | None:
 
 def run_raw_dir(source_dir: Path) -> Path | None:
     """The RAW folder of the Alignment run published in ``source_dir``."""
-    return _recorded_raw_dir(_run_metadata(source_dir))
+    return _recorded_raw_dir(
+        _run_metadata(metadata_path(source_dir / EXPLANATION_ARTIFACT_NAME))
+    )
 
 
 def locate_curation_source(source_dir: Path) -> CurationSource:
@@ -57,16 +57,17 @@ def locate_curation_source(source_dir: Path) -> CurationSource:
     matrix = source_dir / MATRIX_NAME
     if not matrix.is_file():
         raise ValueError(f"資料夾中沒有 {MATRIX_NAME}：{source_dir}")
-    run = _run_metadata(source_dir)
+    explanation = source_dir / EXPLANATION_ARTIFACT_NAME
+    identity_path = metadata_path(explanation)
+    run = _run_metadata(identity_path)
     if "matrix_identity" not in run:
         raise ValueError("找不到矩陣列身分；請使用包含發布資訊的 Alignment 結果。")
-    explanation = source_dir / EXPLANATION_ARTIFACT_NAME
     snapshot = run.get("known_istd_reference_target_snapshot")
     coordinates = run.get("known_istd_reference_coordinates")
     return CurationSource(
         source_dir=source_dir,
         matrix_path=matrix,
-        identity_path=source_dir / RUN_METADATA_NAME,
+        identity_path=identity_path,
         raw_dir=_recorded_raw_dir(run),
         explanation_path=explanation if explanation.is_file() else None,
         target_snapshot=snapshot if isinstance(snapshot, str) else None,

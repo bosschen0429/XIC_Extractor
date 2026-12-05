@@ -18,9 +18,9 @@ from typing import Any
 
 from xic_extractor.alignment_explanation.errors import CandidateNotFoundError
 
+from .curves import decode_review_curve
 from .storage import (
     ROW_DESTINATION,
-    decode_review_curve,
     open_readonly,
     read_counts,
     read_run,
@@ -228,7 +228,8 @@ class _Report:
         competition: dict[tuple[int, int], list[Any]] = defaultdict(list)
         for chunk in _chunks(sorted({row[1] for row in rows})):
             for group, sample, alternative in self.db.execute(
-                "SELECT group_id,sample,alternative FROM cell_competition "
+                "SELECT group_id,sample,a.detail FROM cell_competition "
+                "JOIN alternatives a ON a.id=alternative "
                 f"WHERE {_in('group_id', chunk)} "
                 "ORDER BY group_id,sample,batch,position",
                 chunk,
@@ -422,29 +423,36 @@ class ReviewCurves:
 
 
 _SAVED_CURVE = (
-    "(SELECT cc.curve FROM cells v JOIN cell_peaks vp "
+    "(SELECT cc.wave FROM cells v JOIN cell_peaks vp "
     "ON vp.group_id=v.group_id AND vp.sample=v.sample "
     "JOIN cell_curves cc ON cc.group_id=v.group_id AND cc.sample=v.sample "
     "WHERE v.sample=p.sample AND v.apex_rt_min=p.rt_apex_min "
     "AND vp.peak=p.id{scope})"
+)
+_WAVE = (
+    "LEFT JOIN saved_curves w ON w.sample=s.id AND w.id={curve} "
+    "LEFT JOIN curve_axes a ON a.sample=w.sample "
 )
 _GROUP_LOCATIONS = (
     "SELECT s.sample_key,s.sample_stem,p.id,"
     "CASE WHEN p.id IS NULL THEN g.center_mz ELSE p.mz END,"
     "CASE WHEN p.id IS NULL THEN g.ppm ELSE p.ppm END,"
     "CASE WHEN p.id IS NULL THEN c.position_rt_min ELSE p.rt_apex_min END,"
-    "p.signal_rt_start_min,p.signal_rt_end_min,{curve} "
+    "p.signal_rt_start_min,p.signal_rt_end_min,a.times,w.rt_spans,w.signal "
     "FROM groups g JOIN cells c ON c.group_id=g.id JOIN samples s ON s.id=c.sample "
     "LEFT JOIN cell_peaks j ON j.group_id=c.group_id AND j.sample=c.sample "
     "LEFT JOIN peaks p ON p.id=j.peak "
-    "WHERE g.feature_id=? AND (p.id IS NOT NULL OR c.position_rt_min IS NOT NULL) "
+    + _WAVE
+    + "WHERE g.feature_id=? AND (p.id IS NOT NULL OR c.position_rt_min IS NOT NULL) "
     "ORDER BY c.sample,p.rt_apex_min,p.id"
 )
 _CANDIDATE_LOCATIONS = (
     "SELECT s.sample_key,s.sample_stem,p.id,p.mz,p.ppm,p.rt_apex_min,"
-    "p.signal_rt_start_min,p.signal_rt_end_min,{curve} "
+    "p.signal_rt_start_min,p.signal_rt_end_min,a.times,w.rt_spans,w.signal "
     "FROM candidates k JOIN samples s ON s.id=k.sample "
-    "JOIN peaks p ON p.id=k.terminal_peak WHERE k.candidate_id=? ORDER BY k.sample"
+    "JOIN peaks p ON p.id=k.terminal_peak "
+    + _WAVE
+    + "WHERE k.candidate_id=? ORDER BY k.sample"
 )
 _SAME_MZ_PEAKS = (
     "SELECT s.sample_key,s.sample_stem,o.feature_id,c.apex_rt_min "
@@ -486,25 +494,22 @@ def read_review_curves(
             same_mz = tuple(
                 SameMzPeak(*row) for row in db.execute(_SAME_MZ_PEAKS, (feature_id,))
             )
-    return ReviewCurves(
-        attempt,
-        tuple(
-            ReviewCurveLocation(
-                sample_key,
-                stem,
-                peak,
-                mz,
-                ppm,
-                rt,
-                None if start is None or end is None else (start, end),
-                None if payload is None else decode_review_curve(payload),
-            )
-            for sample_key, stem, peak, mz, ppm, rt, start, end, payload in rows
-        ),
-        None if calibration is None else json.loads(calibration),
-        injection_order,
-        same_mz,
-    )
+        return ReviewCurves(
+            attempt,
+            tuple(
+                ReviewCurveLocation(
+                    *facts,
+                    None if start is None or end is None else (start, end),
+                    None
+                    if signal is None
+                    else decode_review_curve(axis, slots, signal),
+                )
+                for *facts, start, end, axis, slots, signal in rows
+            ),
+            None if calibration is None else json.loads(calibration),
+            injection_order,
+            same_mz,
+        )
 
 
 def read_row_cell_values(

@@ -564,17 +564,7 @@ def test_pure_cid_nl_targets_csv_integration(
     monkeypatch.setattr(
         publication_module,
         "write_completed_untargeted_outputs_atomic",
-        lambda *_args, **_kwargs: (),
-    )
-    monkeypatch.setattr(
-        publication_module,
-        "prepare_alignment_explanation",
-        lambda path, **_kwargs: nullcontext(
-            SimpleNamespace(
-                consume_child=None,
-                finalize=lambda _matrix: path,
-            )
-        ),
+        lambda *_args, **_kwargs: ((), None),
     )
     (tmp_path / "out").mkdir(parents=True, exist_ok=True)
 

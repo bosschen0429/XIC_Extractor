@@ -172,7 +172,7 @@ def publish_untargeted_outputs(
             replay_inputs[output_dir / "matrix-cells.pickle.gz"] = lambda path: (
                 save_matrix_cells(path, (source,))
             )
-        tables = write_completed_untargeted_outputs_atomic(
+        tables, embedded = write_completed_untargeted_outputs_atomic(
             outputs,
             completed.application_result,
             metadata=metadata,
@@ -190,7 +190,7 @@ def publish_untargeted_outputs(
         if explanation is not None:
             assert matrix_path is not None
             with timing_recorder.stage("alignment.write_alignment_explanation"):
-                db_path = explanation.finalize(matrix_path)
+                db_path = explanation.finalize(matrix_path, embedded)
         return _published_outputs(
             outputs, tables, db_path, completed.processing_attempt_id
         )
@@ -401,7 +401,7 @@ def publish_batch_untargeted_outputs(
             replay_inputs[output_dir / "matrix-join.pickle.gz"] = lambda path: (
                 save_matrix_join(path, correspondence)
             )
-        tables = write_completed_untargeted_outputs_atomic(
+        tables, embedded = write_completed_untargeted_outputs_atomic(
             outputs,
             None,
             metadata=metadata,
@@ -428,6 +428,7 @@ def publish_batch_untargeted_outputs(
                     joins,
                     calibration=calibration,
                     matrix_path=matrix_path,
+                    embedded=embedded,
                     progress_callback=timing_recorder.heartbeat_event,
                 )
         return _published_outputs(
@@ -443,6 +444,7 @@ def _write_batch_explanation(
     *,
     calibration: BatchRtCalibration | None,
     matrix_path: Path,
+    embedded: Mapping[str, object] | None,
     progress_callback: Callable[[Mapping[str, object]], None] | None,
 ) -> Path:
     """Replay every batch's children, the reference batch's first.
@@ -493,4 +495,4 @@ def _write_batch_explanation(
                     ((batch_id, child_index, offset), group_id)
                     for offset, group_id in written.items()
                 )
-        return replay.finalize(matrix_path)
+        return replay.finalize(matrix_path, embedded)

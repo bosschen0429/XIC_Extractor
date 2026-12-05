@@ -21,16 +21,16 @@ from xic_extractor.alignment_explanation.storage import EXPLANATION_ARTIFACT_NAM
 from xic_extractor.mass_accuracy import signed_ppm_error
 from xic_extractor.output.alignment.matrix_output_contract import (
     MATRIX_NAME,
-    RUN_METADATA_NAME,
     read_matrix_identities,
 )
+from xic_extractor.output.alignment.run_metadata import metadata_bytes, metadata_path
 from xic_extractor.tabular_io import read_tsv_with_header_snapshot
 
 
 def read_published_cells(alignment_dir: Path) -> tuple[PublishedCell, ...]:
     """Read the Matrix row identities and their bound numeric cells for screening."""
-    run_path = alignment_dir / RUN_METADATA_NAME
-    run = json.loads(run_path.read_text(encoding="utf-8")) if run_path.is_file() else {}
+    run_path = metadata_path(alignment_dir / EXPLANATION_ARTIFACT_NAME)
+    run = json.loads(metadata_bytes(run_path)) if run_path.is_file() else {}
     _, matrix, digest = read_tsv_with_header_snapshot(
         alignment_dir / MATRIX_NAME, required_columns=("Mz", "RT"), encoding="utf-8-sig"
     )

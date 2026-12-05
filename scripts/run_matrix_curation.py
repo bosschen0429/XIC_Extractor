@@ -23,7 +23,6 @@ from xic_extractor.matrix_curation.export import (
 from xic_extractor.matrix_curation.istd import read_istd_file
 from xic_extractor.matrix_curation.mass_rt_windows import MzRtWindow
 from xic_extractor.matrix_curation.source import (
-    RUN_METADATA_NAME,
     locate_curation_source,
     read_run_samples,
     read_sample_metadata_file,
@@ -120,9 +119,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             istd, istd_source = read_istd_file(args.istd_list), str(args.istd_list)
         else:
             istd = read_run_istd(source)
-            istd_source = (
-                f"run metadata: {source.source_dir / RUN_METADATA_NAME}" if istd else ""
-            )
+            istd_source = f"run metadata: {source.identity_path}" if istd else ""
         output_dir = args.output_dir or default_output_dir(source.source_dir)
         evaluation = prepare_matrix_curation(
             source=source,

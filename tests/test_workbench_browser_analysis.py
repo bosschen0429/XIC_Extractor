@@ -673,7 +673,7 @@ def test_untargeted_result_shows_one_matrix_and_groups_technical_files(
         matrix,
         f"{folder}/sample_metadata.tsv",
         f"{folder}/discovery.sqlite",
-        f"{folder}/alignment_run_metadata.json",
+        f"{folder}/alignment_explanation.sqlite",
     ]
     state["job"].update(kind="untargeted", job_id="untargeted-result")
     state["results"] = {
@@ -683,9 +683,6 @@ def test_untargeted_result_shows_one_matrix_and_groups_technical_files(
             "sample_count": 2,
             "overview": {"matrix_count": 4, "complete_count": 3, "unresolved_count": 1},
             "evidence": {"path": f"{folder}/alignment_explanation.sqlite"},
-            "alignment_outputs": {
-                "run_metadata_json": f"{folder}/alignment_run_metadata.json"
-            },
             "artifacts": [
                 {
                     "name": path.rsplit("/", 1)[-1],

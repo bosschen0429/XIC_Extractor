@@ -63,6 +63,7 @@ from xic_extractor.output.alignment.matrix_output_contract import (
     MatrixRowIdentity,
     read_matrix_identities,
 )
+from xic_extractor.output.alignment.run_metadata import metadata_bytes
 from xic_extractor.sample_metadata import (
     SAMPLE_METADATA_COLUMNS,
     SAMPLE_METADATA_SCHEMA_VERSION,
@@ -309,7 +310,7 @@ def prepare_matrix_curation(
     header, rows, matrix_digest = read_tsv_with_header_snapshot(
         source.matrix_path, required_columns=("Mz", "RT"), encoding="utf-8-sig"
     )
-    identity_bytes = source.identity_path.read_bytes()
+    identity_bytes = metadata_bytes(source.identity_path)
     identities = read_matrix_identities(
         json.loads(identity_bytes.decode("utf-8")),
         matrix_row_count=len(rows),
