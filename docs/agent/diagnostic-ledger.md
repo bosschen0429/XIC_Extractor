@@ -647,6 +647,29 @@ function profile is not in those times.
   Local evidence: `output/indexed-initial-cost-20261206/summary.json` and
   `output/indexed-bands-workbench85-20261206/comparison.json`.
 
+### Idle-machine worker budget and the short-scale noise kernel
+
+`diagnostic_only` (`0a109f96b`, 85 tissue RAWs). On top of the temporary
+MS1 index and fixed-point AsLS candidate, compare Python/NumPy and Rust for
+the same acquired-signal residual MAD. Four versus eight Alignment workers
+was a separate factor; partition sizes and Discovery's 11 workers did not
+change. Mirrored runs on the first two partitions, 85 samples each:
+
+| Implementation | 4 workers (s) | 8 workers (s) |
+| --- | --- | --- |
+| Indexed + AsLS | 32.69 / 29.50 | 23.84 / 23.92 |
+| Same, with Rust noise estimate | 27.55 / 27.51 | 22.61 / 22.62 |
+
+All eight runs matched the two sealed partitions; 404 numerical cases matched
+bit-for-bit or both returned unavailable. Full Workbench under the same night's
+conditions, separately rebuilding Discovery and all 85 indices: 356.71 s
+(Python/4) vs **301.48 s** (Rust/8), not below five minutes. Minimum sampled
+available RAM was 14.63 vs 11.30 GiB, so the higher worker budget is an
+idle-machine candidate, not a new desktop default. Both Matrix downloads and
+review data matched the reference, with only per-run provenance normalized.
+Do not assign the combined full-run delta to Rust alone. Local evidence:
+`output/night-peak-lanes-20261206/progress.json`.
+
 ### Where Discovery and Alignment workers spend time
 
 `diagnostic_only` (2026-11-30, tissue 8RAW, centroid-only reads).
