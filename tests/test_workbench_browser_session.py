@@ -267,6 +267,15 @@ def test_font_size_scales_text_with_layout_and_survives_reload(workbench):
 
 
 @pytest.mark.parametrize("kind", ["targeted", "untargeted"])
+def test_start_stays_on_screen_while_setup_scrolls(workbench, kind):
+    page = workbench
+    page.set_viewport_size({"width": 1280, "height": 480})
+    _view(page, kind)
+    page.evaluate("scrollTo(0, 0)")
+    expect(page.locator(f"#{kind}-start")).to_be_in_viewport(ratio=1)
+
+
+@pytest.mark.parametrize("kind", ["targeted", "untargeted"])
 def test_setup_orders_primary_choices_and_reveals_auxiliary_tools(workbench, kind):
     page = workbench
     _view(page, kind)

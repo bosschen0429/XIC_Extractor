@@ -291,6 +291,17 @@ function bindShell() {
   $("font-scale-down").onclick = () => stepFontScale(-1);
   $("font-scale-up").onclick = () => stepFontScale(1);
   $("font-scale-panel").addEventListener("toggle", placeFontScalePanel);
+  const runBar = new IntersectionObserver(
+    (entries) => {
+      for (const { target, intersectionRatio, boundingClientRect, rootBounds } of entries)
+        target.classList.toggle(
+          "stuck",
+          intersectionRatio < 1 && boundingClientRect.bottom > rootBounds.bottom,
+        );
+    },
+    { threshold: [0, 1], rootMargin: "0px 0px -1px 0px" },
+  );
+  for (const step of document.querySelectorAll(".run-step")) runBar.observe(step);
   $("about-workspace").onclick = () => $("about-dialog").showModal();
   $("shutdown-workspace").onclick = () => act(shutdown);
   document.addEventListener("keydown", (event) => {

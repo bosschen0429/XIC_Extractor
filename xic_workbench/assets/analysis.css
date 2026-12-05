@@ -95,6 +95,19 @@
   background: transparent;
   box-shadow: none;
 }
+:is(#targeted-form, #untargeted-form) > .run-step {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  max-height: 60vh;
+  overflow-y: auto;
+  border-radius: 0 0 var(--radius) var(--radius);
+  background: var(--surface);
+  transition: box-shadow 0.15s;
+}
+:is(#targeted-form, #untargeted-form) > .run-step.stuck {
+  box-shadow: 0 -0.75rem 1.25rem -1rem rgb(0 0 0 / 35%);
+}
 :is(#targeted-form, #untargeted-form) > .step + .step::after {
   content: "";
   position: absolute;
