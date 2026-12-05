@@ -670,6 +670,32 @@ review data matched the reference, with only per-run provenance normalized.
 Do not assign the combined full-run delta to Rust alone. Local evidence:
 `output/night-peak-lanes-20261206/progress.json`.
 
+### Reusing the tiled MS1 index for peak-apex queries
+
+`diagnostic_only` (same 85 tissue RAWs, Rust noise, eight Alignment workers).
+Resolve RT to the actual scan with the vendor reader, then query the existing
+index for its highest-intensity ion in the specified mass interval. Fall back
+to the original reader when the index cannot represent its answer. Across four
+representative RAWs and all 17 partitions, 4,743 paired lookups took 0.25 s
+in the index vs 7.13 s in the original reader (summed call time); answers,
+cropped XICs and sealed partition bytes agreed.
+
+Two independent complete Workbench requests, each building Discovery and all
+85 indices from scratch: **277.99 and 303.70 s**. Both answered 175,725 apex
+queries without fallback on this cohort. Both downloaded 836-row matrices
+matched byte-for-byte; review tables and curves matched with the same
+provenance normalization as above. Minimum available RAM was 11.24 and
+11.25 GiB. Only the first was under five minutes. Discovery accounted for
+17.02 s of the 25.71 s difference; do not discard the slower run.
+Local evidence: `output/night-apex-gate-20261206/progress.json`.
+
+Publication was 29–30 s, but writing RT spans was not its dominant cost.
+Replaying all 68,983 curve bindings (25,528,080 points), in Matrix order,
+against an in-memory SQLite writer took 2.95/3.00 s for the original loop
+vs 1.97/1.94 s with a byte-verified contiguous-axis shortcut. All three
+curve tables matched between replay arms. This saves only about one second
+in the replay; it was not included in the full candidate.
+
 ### Where Discovery and Alignment workers spend time
 
 `diagnostic_only` (2026-11-30, tissue 8RAW, centroid-only reads).
