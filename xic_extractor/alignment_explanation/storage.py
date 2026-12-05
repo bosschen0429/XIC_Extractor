@@ -23,7 +23,10 @@ from .errors import ExplanationError, ExplanationUnavailableError
 from .review import CELL_STATES, VALUE_STATES
 
 EXPLANATION_ARTIFACT_NAME = "alignment_explanation.sqlite"
-_STATES = ", ".join(f"'{state}'" for state in CELL_STATES)
+CELL_STATE_CODES = {state: code for code, state in enumerate(CELL_STATES)}
+_STATE_LABEL = " ".join(
+    f"WHEN {code} THEN '{state}'" for state, code in CELL_STATE_CODES.items()
+)
 _VALUED = ", ".join(f"'{state}'" for state in VALUE_STATES)
 ROW_DESTINATION = (
     "CASE WHEN feature_id IS NULL THEN NULL "
@@ -86,7 +89,8 @@ CREATE TABLE member_peaks (
 CREATE TABLE cells (
     group_id INTEGER NOT NULL REFERENCES groups,
     sample INTEGER NOT NULL REFERENCES samples,
-    state TEXT NOT NULL CHECK (state IN ({_STATES})),
+    state_code INTEGER NOT NULL,
+    state TEXT AS (CASE state_code {_STATE_LABEL} END) VIRTUAL NOT NULL,
     value REAL,
     apex_rt_min REAL,
     position_rt_min REAL,
@@ -129,10 +133,10 @@ CREATE TABLE curve_axes (
 CREATE TABLE saved_curves (
     sample INTEGER NOT NULL REFERENCES curve_axes DEFERRABLE INITIALLY DEFERRED,
     id INTEGER NOT NULL,
-    positions BLOB NOT NULL,
+    rt_spans BLOB NOT NULL,
     signal BLOB NOT NULL,
     PRIMARY KEY (sample, id)
-) STRICT, WITHOUT ROWID;
+) STRICT;
 CREATE TABLE cell_curves (
     group_id INTEGER NOT NULL,
     sample INTEGER NOT NULL,

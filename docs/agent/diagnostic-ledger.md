@@ -233,6 +233,21 @@ HESI, Split NSI) with good specificity but known tailing and double peaks.
 
 ## Alignment Performance
 
+### Directly readable review storage
+
+- **85RAW CID-NL, validation-minimal:** replaying the same 655,602 publication
+  calls from the completed `57e4bc3ce` run reduced the complete result from
+  324,916,604 to 97,887,612 bytes. Only Explanation changed (278,532,096 to
+  51,503,104 bytes). SQLite stores a sample's RT words once, addresses windows
+  by spans, and shares identical traces and competition alternatives.
+- **Evidence:** all 68,983 cell-to-trace bindings and 25,528,080 float64 pairs
+  matched bit-for-bit, the other logical tables matched by primary key, and the
+  other 12 files matched by SHA-256. An independent 8RAW Discovery→Alignment
+  directly published the native format. Local evidence: `output/cs85/`.
+- **Scope:** completed analysis files, not input RAW, transient disk usage, an
+  archive, or a size ceiling on other runs and output levels.
+
+
 ### Full85 Alignment completes with process workers
 
 `diagnostic_only`.

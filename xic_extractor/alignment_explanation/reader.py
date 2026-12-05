@@ -438,7 +438,7 @@ _GROUP_LOCATIONS = (
     "CASE WHEN p.id IS NULL THEN g.center_mz ELSE p.mz END,"
     "CASE WHEN p.id IS NULL THEN g.ppm ELSE p.ppm END,"
     "CASE WHEN p.id IS NULL THEN c.position_rt_min ELSE p.rt_apex_min END,"
-    "p.signal_rt_start_min,p.signal_rt_end_min,a.times,w.positions,w.signal "
+    "p.signal_rt_start_min,p.signal_rt_end_min,a.times,w.rt_spans,w.signal "
     "FROM groups g JOIN cells c ON c.group_id=g.id JOIN samples s ON s.id=c.sample "
     "LEFT JOIN cell_peaks j ON j.group_id=c.group_id AND j.sample=c.sample "
     "LEFT JOIN peaks p ON p.id=j.peak "
@@ -448,7 +448,7 @@ _GROUP_LOCATIONS = (
 )
 _CANDIDATE_LOCATIONS = (
     "SELECT s.sample_key,s.sample_stem,p.id,p.mz,p.ppm,p.rt_apex_min,"
-    "p.signal_rt_start_min,p.signal_rt_end_min,a.times,w.positions,w.signal "
+    "p.signal_rt_start_min,p.signal_rt_end_min,a.times,w.rt_spans,w.signal "
     "FROM candidates k JOIN samples s ON s.id=k.sample "
     "JOIN peaks p ON p.id=k.terminal_peak "
     + _WAVE

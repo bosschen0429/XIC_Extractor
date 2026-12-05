@@ -2,7 +2,8 @@
 
 The child packs intensities in their final form. Publication assigns RT indices
 in encounter order, so it neither needs a RAW scan grid nor buffers a run's
-curves to sort the axis. A wave keeps its own point order, including repeats.
+curves to sort the axis. Each trace addresses consecutive indices as spans;
+separate spans preserve gaps, reordering and repeated points.
 """
 
 from __future__ import annotations
@@ -11,7 +12,7 @@ import sqlite3
 import struct
 import zlib
 from collections.abc import Iterable
-from itertools import accumulate, pairwise
+from itertools import chain
 
 from .errors import ExplanationError
 
@@ -48,12 +49,14 @@ class CurveWriter:
     ) -> None:
         times, signal = curve
         axis = self.axes.setdefault(sample, {})
-        ids = [
-            axis.setdefault(word, len(axis))
-            for word in struct.unpack(f"<{len(times) // 8}Q", times)
-        ]
-        deltas = [b - a for a, b in pairwise([0, *ids])]
-        positions = zlib.compress(_planes(struct.pack(f"<{len(ids)}i", *deltas), 4))
+        spans: list[int] = []
+        for word in struct.unpack(f"<{len(times) // 8}Q", times):
+            index = axis.setdefault(word, len(axis))
+            if spans and index == spans[-2] + spans[-1]:
+                spans[-1] += 1
+            else:
+                spans.extend((index, 1))
+        positions = struct.pack(f"<{len(spans)}I", *spans)
         waves = self.waves.setdefault(sample, {})
         key = positions, signal
         wave = waves.get(key)
@@ -78,16 +81,13 @@ class CurveWriter:
 def decode_review_curve(
     axis: bytes, positions: bytes, signal: bytes
 ) -> tuple[tuple[float, ...], tuple[float, ...]]:
-    deltas = _words(zlib.decompress(positions), 4)
-    n = len(deltas) // 4
-    ids = accumulate(struct.unpack(f"<{n}i", deltas))
+    times = tuple(
+        chain.from_iterable(
+            struct.unpack_from(f"<{count}d", axis, first * 8)
+            for first, count in struct.iter_unpack("<II", positions)
+        )
+    )
     intensities = _words(zlib.decompress(signal), 8)
-    if len(intensities) != n * 8:
+    if len(intensities) != len(times) * 8:
         raise ExplanationError("malformed review curve: unequal series")
-    grid = struct.unpack(f"<{len(axis) // 8}d", axis)
-    times = []
-    for index in ids:
-        if not 0 <= index < len(grid):
-            raise ExplanationError("malformed review curve: time outside sample axis")
-        times.append(grid[index])
-    return tuple(times), struct.unpack(f"<{n}d", intensities)
+    return times, struct.unpack(f"<{len(times)}d", intensities)

@@ -24,7 +24,7 @@ from xic_extractor.alignment_explanation.errors import ExplanationError
 
 from .curves import CurveWriter, PackedCurve
 from .review import competition_alternatives
-from .storage import create_schema, encode_json
+from .storage import CELL_STATE_CODES, create_schema, encode_json
 
 PeakCoordinates = tuple[float | None, float | None, float | None]
 _NO_COORDINATES: PeakCoordinates = (None, None, None)
@@ -342,7 +342,7 @@ class ExplanationReportWriter:
                 (
                     group,
                     sample,
-                    cell["state"],
+                    CELL_STATE_CODES.get(cell["state"]),
                     cell.get("value"),
                     cell.get("apex_rt_min"),
                     cell.get("source"),
