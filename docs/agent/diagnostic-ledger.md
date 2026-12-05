@@ -323,6 +323,26 @@ measurements.
 - **Reopen:** when drift fitting, pair scoring or the comparison population
   changes.
 
+### In-memory RT refit and peak-band linking
+
+`diagnostic_only`; tissue 8RAW, current-format grouping inputs captured at
+`7a908d607`. One process replayed 563 worksets (3,756 owners). Four
+interleaved trials per arm timed RT refit through band grouping, including
+packing numeric buffers for Rust and returning the results to Python.
+
+- Median combined wall: Python 0.515 s; Rust co-elution families only 0.386 s;
+  Rust link components only 0.463 s; both 0.350 s. In a separate paired
+  Python-only control, reusing two equal family inputs across the two fits
+  gave 0.440 s versus 0.515 s. This is not a process-wide cache.
+- All four replay tables were byte-identical. A shadow replay also matched
+  the family assignments and the ordered link components on every call.
+  Sampled peak RSS was about 70 MiB in each arm. The replay does not include
+  envelope/shape checks, RAW acquisition, Backfill or publication.
+- **Decision:** retain the Python path. The 0.165 s saving on eight injections
+  does not establish whole-run savings or memory headroom on 85. Reopen with
+  current 85RAW inputs if formal RT fitting or grouping contributes material
+  critical-path time. Local measurements: `output/rust-grouping-probe-20261206/result.json`.
+
 ### Grouping snapshot stays curve-free JSON
 
 `diagnostic_only` (#1165, 2026-11-17; #1246, 2026-11-22). Single observations;
