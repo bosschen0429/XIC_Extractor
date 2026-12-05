@@ -741,10 +741,11 @@ class ReviewWorkspace:
                     }
                 )
                 if summary["group_id"]:
-                    from xic_workbench.review_curves import review_same_mz
+                    from xic_workbench.review_curves import review_trajectory
 
                     item = dict(
-                        item, same_mz=review_same_mz(curves, summary["group_id"])
+                        item,
+                        trajectory=review_trajectory(curves, summary["group_id"]),
                     )
             payload = dict(page.payload, items=[item])
             payload["selection"] = dict(page.payload["selection"], limit=1)
@@ -1007,7 +1008,7 @@ class ReviewWorkspace:
                         "curves": curve_item["curves"],
                         "witnesses": curve_item["witnesses"],
                         "review_rt_window": curve_item["review_rt_window"],
-                        "same_mz": curve_item["same_mz"],
+                        "trajectory": curve_item["trajectory"],
                     }
                 ]
                 prepared.payload["samples"] = detail.payload["samples"]

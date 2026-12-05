@@ -120,7 +120,7 @@ def test_far_samples_leave_a_rows_drift_without_loading_their_curves():
         RtEstimateSupport,
         SampleRtCalibration,
     )
-    from xic_extractor.alignment_explanation.reader import SameMzPeak
+    from xic_extractor.alignment_explanation.reader import ValuedApex
     from xic_extractor.rt_calibration_codec import rt_calibration_payload
 
     base = _fixture_bundle()
@@ -133,9 +133,7 @@ def test_far_samples_leave_a_rows_drift_without_loading_their_curves():
         (),
         estimate_support=RtEstimateSupport((7.0, 9.0), -3.0, 0.1, None),
     )
-    peaks = tuple(SameMzPeak(sid, sid, "R", apex) for sid, apex in drift.items()) + (
-        SameMzPeak("s40", "s40", "Q", 10.0),
-    )
+    apexes = tuple(ValuedApex(sid, sid, apex) for sid, apex in drift.items())
     bundle = CurveBundle(
         (
             replace(
@@ -143,7 +141,7 @@ def test_far_samples_leave_a_rows_drift_without_loading_their_curves():
                 key="R",
                 quality_flags={},
                 traces=(reviewed,),
-                same_mz_peaks=peaks,
+                valued_apexes=apexes,
             ),
         ),
         sample_rt_calibration=rt_calibration_payload(
@@ -152,16 +150,11 @@ def test_far_samples_leave_a_rows_drift_without_loading_their_curves():
         injection_order={f"s{order}": order for order in range(1, 81)},
     )
     item = prepare_curve_view(bundle, ("s1",)).payload["items"][0]
-    same_mz = item["same_mz"]
-    (outlier,) = same_mz["far"]
+    trajectory = item["trajectory"]
+    (outlier,) = trajectory["far"]
     assert outlier["sample_id"] == "s40"
     assert outlier["deviation_min"] == pytest.approx(-5.0)
-    point = next(
-        p
-        for p in same_mz["points"]
-        if (p["sample_key"], p["feature_id"]) == ("s40", "R")
-    )
+    point = next(p for p in trajectory["points"] if p["sample_key"] == "s40")
     assert point["apex_rt_min"] == 8.0
-    assert {point["feature_id"] for point in same_mz["points"]} == {"Q", "R"}
     assert [curve["kind"] for curve in item["curves"]] == ["saved"]
     assert [row["sample_id"] for row in item["samples"]] == ["s1"]

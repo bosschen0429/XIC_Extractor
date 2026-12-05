@@ -443,8 +443,8 @@
   const emptySample=(item,sid)=>itemRows(item).some(r=>r.sample_id===sid&&has(r,'quantitative_value')&&r.quantitative_value===null);
   const curveColor=(item,sid)=>emptySample(item,sid)?'var(--curve-empty)':color(sid);
   function curveLegend(item){
-    const m=item.same_mz,c=item.group_counts,track=hasTrajectory(item);
-    const kinds=new Set(track?trajectoryPoints(item).filter(p=>p.feature_id===m.row).map(p=>originClass(curveOrigin(item,p.sample_key))):[]);
+    const m=item.trajectory,c=item.group_counts,track=hasTrajectory(item);
+    const kinds=new Set(trajectoryPoints(item).map(p=>originClass(curveOrigin(item,p.sample_key))));
     const key=(text,{point='',dash=null,width=2,stroke='currentColor'}={})=>`<span>${point||dash!==null?`<svg class="legend-key" viewBox="0 0 ${dash===null?12:36} 10" style="width:${dash===null?12:36}px" aria-hidden="true">${point}${dash===null?'':`<line x1="${point?13:0}" x2="36" y1="5" y2="5" stroke="${stroke}" stroke-width="${width}" stroke-dasharray="${dash}"/>`}</svg>`:''}${esc(text)}</span>`;
     const dot=kind=>track&&kinds.has(kind)?`<circle cx="5" cy="5" r="3.6" ${trajectoryMark(kind,'var(--muted)')}/>`:'';
     const label=(count,text)=>c?`${count} ${text}`:text;
@@ -455,8 +455,6 @@
     if(c)parts.push(key(`${c.empty} 空值`,{dash:'',width:1,stroke:'var(--curve-empty)'}));
     if(kinds.has('unavailable'))parts.push(key(originLabels.unavailable,{point:dot('unavailable'),dash:'1 5'}));
     if(c?.missing)parts.push(key(`${c.missing} 無單一結果`));
-    const others=track?nearbyRows(item):0;
-    if(others)parts.push(key(`同 m/z 其他 ${others} 列`,{point:'<circle cx="5" cy="5" r="2.6" fill="var(--subtle)" opacity=".45"/>'}));
     if(track&&m.far.length)parts.push(key(`離前後針 > ${num(m.threshold_min)} min`,{point:'<circle cx="5" cy="5" r="4.4" fill="none" stroke="var(--warn)" stroke-width="1.3"/>'}));
     return parts.length?`<p class="summary-line curve-legend">${parts.join('')}</p>`:'';
   }
@@ -514,7 +512,7 @@
       bySample.get(curve.sample_id).push(curve);
     }
     const dash=lineDash(item),groups=new Map(),results=new Map(itemRows(item).map(r=>[r.sample_id,r]));
-    const pointed=new Set(hasTrajectory(item)?trajectoryPoints(item).filter(p=>p.feature_id===item.same_mz.row).map(p=>p.sample_key):[]);
+    const pointed=new Set(trajectoryPoints(item).map(p=>p.sample_key));
     const rows=catalog.filter(s=>!scope||scope.has(s.id)).map(s=>{
       const curves=bySample.get(s.id)||[], first=curves[0];
       return {id:s.id,name:sampleName(s.id),order:injectionOrders[sampleName(s.id)]??trajectoryPoints(item).find(p=>p.sample_key===s.id)?.injection_order,group:s.group||'樣本',curves,result:results.get(s.id)||{},
@@ -645,7 +643,7 @@
       const name=document.createElement('strong');name.textContent=row.name;
       lines.push(name,line(origin||(row.available?[...new Set(row.curves.map(curveAcquisitionLabel))].join(' / '):'無曲線')));
     }
-    const m=curveUi.model.item.same_mz,apex=m?.points.find(p=>p.sample_key===id&&p.feature_id===m.row)?.apex_rt_min;
+    const apex=curveUi.model.item.trajectory?.points.find(p=>p.sample_key===id)?.apex_rt_min;
     if(!row.available&&finite(apex))lines.push(line(`原始 RT ${timeValue(apex,'raw')}`));
     if(row.available){
       const rts=[...new Set(row.curves.filter(c=>!fromRow||finite(c.apex_rt)).map(c=>`原始 RT ${finite(c.apex_rt)?timeValue(c.apex_rt,'raw'):'未記錄'}`))];
@@ -857,7 +855,7 @@
       if(row)showCurveTooltip(row.dataset.sampleId,event,row.querySelector('[data-curve-focus]'),'','',true);
       const point=event.target.closest('[data-trajectory-sample]');
       if(!point)return;
-      const id=point.dataset.trajectorySample,m=curveUi.model.item.same_mz,p=m.points.find(p=>p.sample_key===id&&p.feature_id===m.row);
+      const id=point.dataset.trajectorySample,p=curveUi.model.item.trajectory.points.find(p=>p.sample_key===id);
       showCurveTooltip(id,event,point,`進樣順序 ${p.injection_order}`);
     });
     root.addEventListener('pointermove',event=>{
@@ -915,27 +913,21 @@
     const hoverData=mode==='curves'||presentation.coordinateData?`data-curve-chart="true" data-domain-start="${lo}" data-domain-end="${hi}" data-signal-low="${lowY}" data-signal-high="${highY}" data-chart-left="${L}" data-chart-width="${IW}" data-chart-top="${T}" data-chart-height="${IH}"`:'';
     return `<svg role="img" ${hoverData} aria-label="${timeAxisTitle(axis)}層析圖" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">${svg}<text x="${L+IW/2}" y="${H-6}" text-anchor="middle" font-size="12" class="plot-label">${axis==='centered'?'距中心時間（秒）':`原始 RT（min）`}</text></svg>`;
   }
-  function sameMzLabel(m,sid){return sampleById.has(sid)?sampleName(sid):(m.points.find(p=>p.sample_key===sid)?.sample_stem||sid);}
   const farShift=deviation=>`${deviation>0?'+':'−'}${fixed(Math.abs(deviation),1)} min`;
-  const trajectoryPoints=item=>(item.same_mz?.points||[]).filter(p=>finite(p.injection_order)&&finite(p.apex_rt_min));
-  const hasTrajectory=item=>trajectoryPoints(item).some(p=>p.feature_id===item.same_mz.row);
+  const trajectoryPoints=item=>(item.trajectory?.points||[]).filter(p=>finite(p.injection_order)&&finite(p.apex_rt_min));
+  const hasTrajectory=item=>trajectoryPoints(item).length>0;
   const trajectoryMark=(kind,stroke)=>kind==='detected'?`fill="${stroke}" stroke="${stroke}"`:`fill="var(--surface)" stroke="${stroke}" stroke-width="1.8"${kind==='backfilled'?'':' stroke-dasharray="2 2"'}`;
-  function nearbyRows(item){
-    const range=trajectoryRange(item);
-    return range?new Set(trajectoryPoints(item).filter(p=>p.feature_id!==item.same_mz.row&&range.inside(p)).map(p=>p.feature_id)).size:0;
-  }
   function trajectoryRange(item){
-    const m=item.same_mz,own=trajectoryPoints(item).filter(p=>p.feature_id===m.row);
-    if(!own.length)return null;
-    let x0=Math.min(...own.map(p=>p.injection_order)),x1=Math.max(...own.map(p=>p.injection_order)),y0=Math.min(...own.map(p=>p.apex_rt_min)),y1=Math.max(...own.map(p=>p.apex_rt_min));
+    const m=item.trajectory,pts=trajectoryPoints(item);
+    if(!pts.length)return null;
+    let x0=Math.min(...pts.map(p=>p.injection_order)),x1=Math.max(...pts.map(p=>p.injection_order)),y0=Math.min(...pts.map(p=>p.apex_rt_min)),y1=Math.max(...pts.map(p=>p.apex_rt_min));
     const xPad=Math.max(1,(x1-x0)*.02),yPad=Math.max(.3,(y1-y0)*.05,(m.threshold_min-(y1-y0))/2);x0-=xPad;x1+=xPad;y0-=yPad;y1+=yPad;
     return {x0,x1,y0,y1,inside:p=>p.injection_order>=x0&&p.injection_order<=x1&&p.apex_rt_min>=y0&&p.apex_rt_min<=y1};
   }
   function trajectoryPlot(item,W,H){
-    const m=item.same_mz,range=trajectoryRange(item);
+    const m=item.trajectory,range=trajectoryRange(item);
     if(!range)return '';
-    const pts=trajectoryPoints(item).filter(range.inside);
-    const own=p=>p.feature_id===m.row,far=new Set(m.far.map(f=>f.sample_id));
+    const far=new Set(m.far.map(f=>f.sample_id));
     const L=56,T=24,IW=W-L-16,IH=H-T-58;
     const {x0,x1,y0,y1}=trajectoryRange(item);
     const x=v=>L+(v-x0)/(x1-x0)*IW,y=v=>T+IH-(v-y0)/(y1-y0)*IH;
@@ -947,17 +939,16 @@
     svg+=`<path d="M${L},${T}V${T+IH}H${L+IW}" class="plot-axis"/><text x="${L+IW/2}" y="${H-6}" text-anchor="middle" font-size="12" class="plot-label">進樣順序</text>`;
     let hits='',marks='',labels='';
     const deviation=new Map(m.far.map(f=>[f.sample_id,f.deviation_min]));
-    [...pts.filter(p=>!own(p)),...pts.filter(own)].forEach(p=>{
-      const sid=p.sample_key,mine=own(p);
-      if(mine&&!state.visible.has(sid))return;
-      const cx=x(p.injection_order),cy=y(p.apex_rt_min),circled=mine&&far.has(sid),kind=originClass(curveOrigin(item,sid));
-      const mark=mine?`<circle class="trajectory-mark" cx="${cx}" cy="${cy}" r="4" ${trajectoryMark(kind,curveColor(item,sid))}/>`:`<circle cx="${cx}" cy="${cy}" r="2.4" fill="var(--subtle)" opacity=".35"/>`;
+    trajectoryPoints(item).forEach(p=>{
+      const sid=p.sample_key;
+      if(!state.visible.has(sid))return;
+      const cx=x(p.injection_order),cy=y(p.apex_rt_min),circled=far.has(sid),kind=originClass(curveOrigin(item,sid));
+      const mark=`<circle class="trajectory-mark" cx="${cx}" cy="${cy}" r="4" ${trajectoryMark(kind,curveColor(item,sid))}/>`;
       const ring=circled?`<circle cx="${cx}" cy="${cy}" r="8" fill="none" stroke="var(--warn)" stroke-width="1.3"/>`:'';
-      const pointer=mine&&mode==='curves',target=`${mine?`data-trajectory-sample="${esc(sid)}" `:''}${pointer?'style="cursor:pointer" ':''}`;
-      const title=mine&&mode==='curves'?'':`<title>${esc(sameMzLabel(m,sid))} · ${esc(p.feature_id)} · 順序 ${p.injection_order} · ${rt(p.apex_rt_min)} min</title>`;
-      if(pointer)hits+=`<g class="trajectory-hit" ${target}><circle cx="${cx}" cy="${cy}" r="8" fill="transparent"/>${title}</g>`;
-      marks+=`<g ${target}${mine?`data-support-origin="${kind}" `:''}data-same-mz-row="${esc(p.feature_id)}" data-same-mz-far="${circled}">${ring}${mark}${title}</g>`;
-      if(circled){const end=cx>L+IW*.6;labels+=`<text class="far-label" data-far-label="${esc(sid)}" x="${cx+(end?-12:12)}" y="${cy+4}" text-anchor="${end?'end':'start'}" font-size="12">${esc(sameMzLabel(m,sid))} ${farShift(deviation.get(sid))}</text>`;}
+      const target=`data-trajectory-sample="${esc(sid)}" style="cursor:pointer" `;
+      hits+=`<g class="trajectory-hit" ${target}><circle cx="${cx}" cy="${cy}" r="8" fill="transparent"/></g>`;
+      marks+=`<g ${target}data-support-origin="${kind}" data-trajectory-far="${circled}">${ring}${mark}</g>`;
+      if(circled){const end=cx>L+IW*.6,name=sampleById.has(sid)?sampleName(sid):p.sample_stem;labels+=`<text class="far-label" data-far-label="${esc(sid)}" x="${cx+(end?-12:12)}" y="${cy+4}" text-anchor="${end?'end':'start'}" font-size="12">${esc(name)} ${farShift(deviation.get(sid))}</text>`;}
     });
     svg+=hits+marks+labels;
     return `<svg role="img" data-trajectory="true" data-rt-low="${y0}" data-rt-high="${y1}" data-order-low="${x0}" data-order-high="${x1}" data-chart-left="${L}" data-chart-top="${T}" data-chart-width="${IW}" data-chart-height="${IH}" aria-label="進樣順序對峰頂 RT" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">${svg}</svg>`;

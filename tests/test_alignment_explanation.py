@@ -218,7 +218,7 @@ def test_actual_observation_apex_is_retained_in_query_metadata(tmp_path, monkeyp
     assert actual == expected
 
 
-def test_a_fully_detected_row_reviews_its_same_mz_peaks(tmp_path, monkeypatch):
+def test_a_fully_detected_row_reviews_its_valued_apexes(tmp_path, monkeypatch):
     completed, candidates, matrix, config = run_alignment_fixture(
         tmp_path, monkeypatch, "positive"
     )
@@ -233,7 +233,7 @@ def test_a_fully_detected_row_reviews_its_same_mz_peaks(tmp_path, monkeypatch):
     curves = read_review_curves(report, feature_id="F000001")
 
     assert all(location.peak is not None for location in curves.locations)
-    assert {peak.sample_key for peak in curves.same_mz_peaks} == {
+    assert {apex.sample_key for apex in curves.valued_apexes} == {
         location.sample_key for location in curves.locations
     }
 

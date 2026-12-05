@@ -321,17 +321,17 @@ def _raw_traces(
     return traces, unusable
 
 
-def review_same_mz(curves: ReviewCurves, key: str) -> dict[str, Any] | None:
-    """Every row's apexes at this row's m/z by injection order, before any read."""
+def review_trajectory(curves: ReviewCurves, key: str) -> dict[str, Any] | None:
+    """The row's apexes by injection order, before any read."""
     transition = TransitionCurves(
-        key, (0.0, 0.0), {}, (), same_mz_peaks=curves.same_mz_peaks
+        key, (0.0, 0.0), {}, (), valued_apexes=curves.valued_apexes
     )
     bundle = CurveBundle(
         (transition,),
         sample_rt_calibration=curves.sample_rt_calibration,
         injection_order=curves.injection_order,
     )
-    return CurveBundleSource(bundle).same_mz(transition)
+    return CurveBundleSource(bundle).trajectory(transition)
 
 
 def _curve_bundle(
@@ -369,7 +369,7 @@ def _curve_bundle(
                     )
                 ),
                 quantifications=quantities,
-                same_mz_peaks=curves.same_mz_peaks,
+                valued_apexes=curves.valued_apexes,
             ),
         ),
         sample_rt_calibration=curves.sample_rt_calibration,

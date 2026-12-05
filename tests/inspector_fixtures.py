@@ -32,7 +32,9 @@ def create_review_batch(tmp_path, sample_count=2, *, keep_curves=False):
             ("archive", "archive", (500,) + ("unresolved",) * (sample_count - 1)),
         ):
             members = [
-                add_witness(writer, f"{rid}-{sid}", sid, rt=1, precursor_mz=value)
+                add_witness(
+                    writer, f"{rid}-{sid}", sid, rt=1, peak_mz=value, precursor_mz=value
+                )
                 for sid, value in zip(sample_ids, values, strict=True)
                 if isinstance(value, int)
             ]
