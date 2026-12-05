@@ -565,6 +565,49 @@ with a 350 ms rendezvous limit before falling back to A. No cross-pair cache.
   No scheduler change adopted. Local evidence:
   `output/handoff-85x2-20261206/summary.json`.
 
+### Per-RAW on-disk MS1 index across initial reads and Backfill
+
+`diagnostic_only` (`b2c10820e`, tissue `dna_dr`). Instead of coalescing
+partition tasks, the prototype kept their existing scheduling and opened a
+read-only index per handle. It indexed the exact restored MS1 centroids once
+per sample in 128-scan tiles; each tile orders the points by mass. RAW still
+supplied RT/scan bounds and apex-ion measurements. No spectra were kept
+resident for a neighboring partition.
+
+- **Small paired check:** four RAWs, all 17 partitions, four workers. To last
+  partition release, two-zone coalescing took 9.82/9.71 s and indexing
+  **including fresh builds** took 9.17/9.07 s (coalesced, indexed, indexed,
+  coalesced). All 2,982 cropped XICs and all 17 sealed files matched.
+- **85RAW stage measurement:** reused the Discovery database, roster and ISTD
+  inputs of the [Workbench baseline](#85raw-workbench-wall-time-and-desktop-memory-headroom).
+  Same Workbench Alignment entry through publication, same 17 partitions and
+  four workers, no prebuilt index. Earlier unindexed vs this indexed run:
+
+  | Wall seconds | Earlier baseline | Fresh index |
+  | --- | ---: | ---: |
+  | Initial acquisition through composition/spooling | 264.3 | 186.1 |
+  | Batch grouping and planning | 55.3 | 52.2 |
+  | Backfill | 145.5 | 74.0 |
+  | Publication | 33.7 | 32.0 |
+  | Other Alignment setup and closure | 5.7 | 4.0 |
+  | **Alignment total** | **504.5** | **348.4** |
+
+- 85 indices (2.45 GiB) served 91,966 physical initial and 38,876 Backfill
+  XIC queries. Sampled peak tree RSS was 5.92 GiB (baseline 6.16); system
+  RAM available at Alignment start was 19.96 vs 13.91 GiB, so the larger
+  absolute headroom is not a measured memory saving.
+- The 836-row Matrix matched byte-for-byte. All application SQLite tables
+  matched logically including curve BLOBs, excluding the unique attempt ID
+  and the run-specific path of an ISTD workbook confirmed identical by SHA-256.
+  Workbench served the Matrix and opened a review item. This is output parity
+  on this cohort, not a general reader validation.
+- **Decision:** retain the index as a candidate, not a production default.
+  The 156.1 s difference is against an earlier run, not a same-session causal
+  speedup. Adding the reference's unchanged 127.9 s yields 476.2 s, **not**
+  a timed end-to-end result. To pursue five minutes, measure the remaining
+  per-sample assessment, transfer and spool costs before tuning a kernel.
+  Local evidence: `output/ms1-index-alignment85-20261206/comparison.json`.
+
 ### Where Discovery and Alignment workers spend time
 
 `diagnostic_only` (2026-11-30, tissue 8RAW, centroid-only reads).
