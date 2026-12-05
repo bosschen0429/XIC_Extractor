@@ -477,6 +477,42 @@ model.
 - **Reopen:** when Alignment stops opening the RAW per task or Discovery stops
   reading every scan.
 
+### 85RAW Workbench wall time and desktop memory headroom
+
+`diagnostic_only` (`d86529e47`, tissue `dna_dr`). One normal Workbench
+request with fresh Discovery, 85 RAWs, 17 partitions and 11 Discovery / 4
+Alignment workers. Request to first successful status poll: **632.4 s**.
+The Matrix download (836 rows) matched the file; the review list and an item
+detail opened. This is not an A/B against the historical validation CLI.
+
+| Non-overlapping elapsed time | Seconds | Share |
+| --- | ---: | ---: |
+| Discovery, including its plan | 126.2 | 20.0% |
+| Initial acquisition, bootstrap, composition and spool | 264.3 | 41.8% |
+| Batch calibration, regrouping and Backfill planning | 55.3 | 8.7% |
+| Backfill | 145.5 | 23.0% |
+| Workbench publication | 33.7 | 5.3% |
+| Other setup, handoffs and terminal poll | 7.3 | 1.2% |
+
+- Inside the 55.3 s barrier, the two RT fits took 2.75 s total. Their
+  four co-elution family calls took 1.28 s (0.2% of the run); the second
+  fit received byte-identical captures for both family inputs. Native
+  family matching alone cannot close the 332.4 s gap. Final partition
+  regrouping/planning took 48.4 s **including** spool I/O, not pure CPU.
+- Available system RAM: 16.15 GiB median just before start, minimum 9.95 GiB
+  during Backfill, no sample below 8 GiB (632 samples, max gap 1.05 s).
+  Pagefile usage stayed at 0.661–0.687%; estimated host page output was
+  3.1 MiB. Page inputs include file-backed reads. Workbench status latency
+  was 60 ms at p95, 398 ms maximum; neither this nor host counters measure
+  foreground app responsiveness under a different workload.
+- **Decision:** test bounded two-partition read sharing through actual
+  independent partition composition, spooling and release before scaling;
+  see [the four-RAW comparison](#coalescing-initial-reads-by-raw). Even
+  eliminating the entire initial phase would leave 368.0 s. Retain the
+  production scheduler and Python kernels pending comparable evidence.
+  Local evidence: `output/wb85-pressure-20261206/summary.json` and
+  `verified.json` in the same directory.
+
 ### Coalescing initial reads by RAW
 
 `diagnostic_only` (`50536a28f`, tissue `dna_dr`). Four RAWs (normal, tumor,
