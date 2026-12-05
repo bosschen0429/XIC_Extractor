@@ -111,6 +111,8 @@ function unboot() {
   document.body.classList.remove("booting");
   document.body.inert = false;
   document.body.removeAttribute("aria-busy");
+  document.body.classList.add("intro");
+  setTimeout(() => document.body.classList.remove("intro"), 1600);
 }
 try {
   const response = await fetch("/assets/analysis.html");
@@ -219,13 +221,47 @@ try {
   ui.toast(error.message, "error");
 }
 
+function revealTheme(origin, flip) {
+  if (
+    !document.startViewTransition ||
+    matchMedia("(prefers-reduced-motion: reduce)").matches
+  )
+    return flip();
+  const { left, top, width, height } = origin.getBoundingClientRect();
+  const x = left + width / 2;
+  const y = top + height / 2;
+  const radius = Math.hypot(
+    Math.max(x, innerWidth - x),
+    Math.max(y, innerHeight - y),
+  );
+  document.startViewTransition(flip).ready.then(
+    () =>
+      document.documentElement.animate(
+        {
+          clipPath: [
+            `circle(0 at ${x}px ${y}px)`,
+            `circle(${radius}px at ${x}px ${y}px)`,
+          ],
+        },
+        {
+          duration: 300,
+          easing: "ease-out",
+          pseudoElement: "::view-transition-new(root)",
+        },
+      ),
+    () => {},
+  );
+}
+
 function bindShell() {
   $("theme-toggle").onclick = () =>
     act(async () => {
       const theme =
         document.documentElement.dataset.theme === "dark" ? "light" : "dark";
-      ui.setTheme(theme);
-      applyThemeButton();
+      revealTheme($("theme-toggle"), () => {
+        ui.setTheme(theme);
+        applyThemeButton();
+      });
       await api("/api/preferences", { theme });
     });
 

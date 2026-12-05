@@ -206,9 +206,7 @@ def test_start_goes_to_the_first_unfinished_field_and_runs_once_ready(
     page = workbench
     _view(page, "untargeted")
     checklist = page.locator("#untargeted-checklist")
-    heading = page.locator(".run-card h2:has(+ #untargeted-checklist)")
     expect(checklist.locator("li")).to_have_count(0)
-    expect(heading).to_be_hidden()
     requests = []
     page.on(
         "request",
@@ -221,7 +219,6 @@ def test_start_goes_to_the_first_unfinished_field_and_runs_once_ready(
     page.locator("#u-raw_dir").fill("")
     expect(checklist.locator("li")).to_have_count(1)
     expect(checklist).to_contain_text("RAW 資料夾")
-    expect(heading).to_have_text("執行前確認")
     page.locator("#u-output_dir").focus()
     _start(page, "untargeted")
     expect(page.locator("#u-raw_dir")).to_be_focused()
@@ -231,7 +228,6 @@ def test_start_goes_to_the_first_unfinished_field_and_runs_once_ready(
     page.locator("#u-raw_dir").press("Tab")
     _wait_for_analysis_status(page, "讀取樣本資訊 · 已完成")
     expect(checklist.locator("li")).to_have_count(0)
-    expect(heading).to_be_hidden()
     page.locator("#u-output_dir").fill(str(tmp_path / "typed-output"))
     _start(page, "untargeted")
     expect(page.locator("#analysis-job-message")).to_contain_text(

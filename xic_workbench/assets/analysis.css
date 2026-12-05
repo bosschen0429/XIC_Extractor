@@ -112,15 +112,6 @@
 .analysis-rail .run-card {
   box-shadow: var(--ring-raised);
 }
-.run-card > button:not(.primary) {
-  border-color: transparent;
-  background: transparent;
-  color: var(--muted);
-}
-.run-card > button:not(.primary):hover {
-  background: var(--surface-2);
-  color: var(--ink);
-}
 .step-action {
   flex: none;
 }
@@ -259,8 +250,7 @@
 .run-card h2 {
   font-size: 15px;
 }
-.checklist:empty,
-.run-card > h2:has(+ .checklist:empty) {
+.checklist:empty {
   display: none;
 }
 .checklist {
@@ -539,11 +529,6 @@ main.tools-page .tools-layout {
 main.analysis-page .analysis-layout {
   grid-template-columns: minmax(0, 1fr);
 }
-main.analysis-page .analysis-rail {
-  position: static;
-  max-height: none;
-  overflow: visible;
-}
 @media (min-width: 1280px) {
   :is(main.analysis-page, main.tools-page)::before,
   :is(main.analysis-page, main.tools-page)::after {
@@ -554,7 +539,8 @@ main.analysis-page .analysis-rail {
     left: 0;
     width: calc((100% - var(--column)) / 2);
     background: var(--decor);
-    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 300' fill='none' stroke='%23000' stroke-width='1.2' stroke-linejoin='round'%3E%3Cpath d='M0 288 36 288 39 287 42 285 45 281 48 272 51 254 54 226 57 185 60 136 63 88 66 52 69 38 72 52 75 88 78 136 81 185 84 226 87 254 90 272 93 281 96 285 99 287 102 288 105 288 108 287 111 285 114 281 117 272 120 257 123 240 126 224 129 218 132 224 135 240 138 257 141 272 144 281 147 285 150 285 153 282 156 275 159 264 162 253 165 248 168 253 171 264 174 275 177 283 180 286 183 288 198 288' stroke-opacity='0.9'/%3E%3Cpath d='M0 288 12 288 15 286 18 283 21 277 24 267 27 257 30 253 33 257 36 267 39 277 42 283 45 286 48 286 51 283 54 278 57 269 60 254 63 233 66 205 69 175 72 146 75 125 78 118 81 125 84 146 87 175 90 205 93 232 96 253 99 266 102 271 105 266 108 254 111 234 114 212 117 195 120 188 123 195 126 213 129 235 132 256 135 271 138 280 141 285 144 287 147 288 198 288' stroke-opacity='0.55'/%3E%3Cpath d='M0 288 21 288 24 287 27 287 30 285 33 283 36 279 39 273 42 264 45 252 48 238 51 221 54 205 57 191 60 181 63 178 66 181 69 191 72 205 75 221 78 238 81 252 84 264 87 273 90 279 93 283 96 285 99 287 102 287 105 288 108 288 111 287 114 287 117 284 120 280 123 271 126 257 129 237 132 212 135 188 138 170 141 163 144 170 147 188 150 212 153 237 156 257 159 271 162 280 165 284 168 286 171 287 174 284 177 279 180 270 183 263 186 265 189 273 192 281 195 286 198 288' stroke-opacity='0.35'/%3E%3Cpath d='M0 288H200M9 288v5M39 288v5M69 288v5M99 288v5M129 288v5M159 288v5M189 288v5' stroke-opacity='.6'/%3E%3C/svg%3E") center bottom 32px / min(320px, 100% - 80px) auto no-repeat;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 300' fill='none' stroke='%23000' stroke-width='1.2' stroke-linejoin='round'%3E%3Cpath d='M0 288 36 288 39 287 42 285 45 281 48 272 51 254 54 226 57 185 60 136 63 88 66 52 69 38 72 52 75 88 78 136 81 185 84 226 87 254 90 272 93 281 96 285 99 287 102 288 105 288 108 287 111 285 114 281 117 272 120 257 123 240 126 224 129 218 132 224 135 240 138 257 141 272 144 281 147 285 150 285 153 282 156 275 159 264 162 253 165 248 168 253 171 264 174 275 177 283 180 286 183 288 198 288' stroke-opacity='0.9'/%3E%3Cpath d='M0 288 12 288 15 286 18 283 21 277 24 267 27 257 30 253 33 257 36 267 39 277 42 283 45 286 48 286 51 283 54 278 57 269 60 254 63 233 66 205 69 175 72 146 75 125 78 118 81 125 84 146 87 175 90 205 93 232 96 253 99 266 102 271 105 266 108 254 111 234 114 212 117 195 120 188 123 195 126 213 129 235 132 256 135 271 138 280 141 285 144 287 147 288 198 288' stroke-opacity='0.55'/%3E%3Cpath d='M0 288 21 288 24 287 27 287 30 285 33 283 36 279 39 273 42 264 45 252 48 238 51 221 54 205 57 191 60 181 63 178 66 181 69 191 72 205 75 221 78 238 81 252 84 264 87 273 90 279 93 283 96 285 99 287 102 287 105 288 108 288 111 287 114 287 117 284 120 280 123 271 126 257 129 237 132 212 135 188 138 170 141 163 144 170 147 188 150 212 153 237 156 257 159 271 162 280 165 284 168 286 171 287 174 284 177 279 180 270 183 263 186 265 189 273 192 281 195 286 198 288' stroke-opacity='0.35'/%3E%3Cpath d='M0 288H200M9 288v5M39 288v5M69 288v5M99 288v5M129 288v5M159 288v5M189 288v5' stroke-opacity='.6'/%3E%3C/svg%3E") center bottom 32px / min(320px, 100% - 80px) auto no-repeat,
+      radial-gradient(closest-side, rgb(0 0 0 / var(--decor-glow)), transparent) center bottom -40px / min(420px, 100%) 520px no-repeat;
     pointer-events: none;
   }
   :is(main.analysis-page, main.tools-page)::after {
@@ -562,37 +548,41 @@ main.analysis-page .analysis-rail {
     right: 0;
     transform: scaleX(-1);
   }
+  body.intro :is(main.analysis-page, main.tools-page)::before,
+  body.intro :is(main.analysis-page, main.tools-page)::after {
+    animation: decor-trace 1.4s cubic-bezier(0.4, 0, 0.2, 1) both;
+  }
 }
-main.analysis-page .run-card {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(260px, auto) minmax(0, 1fr);
-  align-items: center;
-  gap: 8px 16px;
+@keyframes decor-trace {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
 }
-main.analysis-page .run-card > :not(button) {
-  grid-column: 1 / -1;
-  justify-self: center;
+body.intro :is(.steps > .step, .tools-nav, .tool-panel) {
+  animation: card-rise 360ms ease-out both;
 }
-main.analysis-page .run-card > h2 {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
+body.intro .steps > .step:nth-child(2) {
+  animation-delay: 60ms;
 }
-main.analysis-page .run-card > .checklist {
+body.intro :is(.steps > .step:nth-child(3), .tool-panel) {
+  animation-delay: 120ms;
+}
+body.intro .steps > .step:nth-child(4) {
+  animation-delay: 180ms;
+}
+@keyframes card-rise {
+  from {
+    opacity: 0;
+    translate: 0 12px;
+  }
+}
+.run-step .checklist {
   flex-flow: row wrap;
-  justify-content: center;
   gap: 2px 16px;
   margin: 0;
 }
-main.analysis-page .run-card > .primary {
-  grid-column: 2;
-}
-main.analysis-page .run-card > button:not(.primary) {
-  grid-column: 3;
-  justify-self: start;
-  width: auto;
+.run-step .checklist li {
+  border-bottom: 0;
 }
 @media (max-width: 1180px) {
   .analysis-layout {
@@ -655,6 +645,7 @@ main.analysis-page .run-card > button:not(.primary) {
 .drop-target {
   display: flex;
   align-items: center;
+  min-width: 0;
   min-height: 38px;
   padding: 0 12px;
   border: 1px dashed var(--field-border);
@@ -1000,18 +991,6 @@ main.analysis-page .run-card > button:not(.primary) {
   margin-top: 12px;
 }
 
-.analysis-page .target-method-row {
-  display: grid;
-  grid-template-columns: 140px minmax(0, 1fr) 120px;
-  align-items: center;
-  gap: 12px;
-}
-.analysis-page .target-method-row select,
-.analysis-page .target-method-row button {
-  width: 100%;
-  min-width: 0;
-  height: 38px;
-}
 .analysis-page .target-identification-summary {
   min-width: 0;
   padding-left: 14px;
@@ -1019,23 +998,6 @@ main.analysis-page .run-card > button:not(.primary) {
   color: var(--muted);
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-@media (max-width: 860px) {
-  .analysis-page .target-method-row {
-    grid-template-columns: minmax(0, 1fr) 120px;
-  }
-  .target-method-row label {
-    grid-column: 1 / -1;
-  }
-}
-
-.analysis-page .target-method-row .drop-target {
-  display: flex;
-  align-items: center;
-  box-sizing: border-box;
-  min-width: 0;
-  height: 38px;
-  min-height: 38px;
 }
 #curation-source-step.carried .step-head,
 #curation-source-step.carried #curation-source {

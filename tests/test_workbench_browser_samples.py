@@ -302,7 +302,7 @@ def test_targeted_reports_sequence_warnings_before_analysis_and_after_reload(
     _choose_sequence(
         page, "#t-injection_order_source", str(sequence), list_samples=False
     )
-    page.locator('button[form="targeted-form"]').click()
+    page.locator("#targeted-start").click()
     try:
         expect(page.locator("#target-samples-conflicts")).to_contain_text(
             "序號 7 出現 2 次"
@@ -320,7 +320,7 @@ def test_targeted_reports_sequence_warnings_before_analysis_and_after_reload(
         "序號 7 出現 2 次"
     )
     (raw / "Blank_bad.raw").touch()
-    page.locator('button[form="targeted-form"]').click()
+    page.locator("#targeted-start").click()
     expect(page.locator("#analysis-job-title")).to_contain_text("執行失敗")
     expect(page.locator("#analysis-job")).to_contain_text("Blank_bad.raw")
     excluded.write_text(
@@ -332,7 +332,7 @@ def test_targeted_reports_sequence_warnings_before_analysis_and_after_reload(
     _choose_sequence(
         page, "#t-injection_order_source", str(excluded), list_samples=False
     )
-    page.locator('button[form="targeted-form"]').click()
+    page.locator("#targeted-start").click()
     expect(page.locator("#target-result")).to_be_visible()
     expect(page.locator("#target-samples-conflicts")).to_contain_text("Blank_bad.raw")
 
