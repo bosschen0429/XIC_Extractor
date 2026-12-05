@@ -3,8 +3,8 @@
 The file serves Matrix review, Matrix curation and the records that did not
 enter the Matrix. Each concept has one table; relations are tables with keys,
 and the writer materializes which candidates explain a group. The schema text
-is the format: a file whose ``sqlite_schema`` differs from ``SCHEMA`` is not
-admitted and its Alignment is rerun.
+is the format: only the evidence schema, with or without its Matrix publication
+table, is admitted.
 """
 
 from __future__ import annotations
@@ -219,6 +219,15 @@ CREATE VIEW review_witnesses AS
 """
 
 
+MATRIX_PUBLICATION_SCHEMA = """
+CREATE TABLE matrix_publication (
+    run_id INTEGER PRIMARY KEY CHECK (run_id = 1) REFERENCES run,
+    settings TEXT NOT NULL CHECK (json_type(settings) = 'object'),
+    row_identities TEXT NOT NULL CHECK (json_type(row_identities) = 'array')
+) STRICT
+"""
+
+
 def encode_json(value: Any) -> str:
     """JSON keeping the producer's field order, as readers display it."""
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
@@ -236,18 +245,27 @@ def _schema_of(db: sqlite3.Connection) -> list[tuple[Any, ...]]:
 
 
 @cache
-def _expected_schema() -> tuple[tuple[Any, ...], ...]:
+def _expected_schema(embedded: bool) -> tuple[tuple[Any, ...], ...]:
     with closing(sqlite3.connect(":memory:")) as db:
         create_schema(db)
+        if embedded:
+            db.execute(MATRIX_PUBLICATION_SCHEMA)
         return tuple(_schema_of(db))
 
 
+def _has_matrix_publication(connection: sqlite3.Connection) -> bool:
+    """Admit the two published layouts before reading either one's facts."""
+    schema = tuple(_schema_of(connection))
+    if schema == _expected_schema(False):
+        return False
+    if schema == _expected_schema(True):
+        return True
+    raise ExplanationError("不支援此解釋資料格式；請重新執行 Alignment 產生新輸出。")
+
+
 def read_run(connection: sqlite3.Connection) -> dict[str, Any]:
-    """Admit only a file built from ``SCHEMA``; return its run and samples."""
-    if tuple(_schema_of(connection)) != _expected_schema():
-        raise ExplanationError(
-            "不支援此解釋資料格式；請重新執行 Alignment 產生新輸出。"
-        )
+    """Read the admitted report's run and samples."""
+    _has_matrix_publication(connection)
     row = connection.execute(
         "SELECT processing_attempt_id,matrix_file,matrix_sha256,"
         "neutral_loss_by_tag,sample_rt_calibration FROM run"
@@ -270,6 +288,25 @@ def read_run(connection: sqlite3.Connection) -> dict[str, Any]:
             )
         ],
     }
+
+
+def embedded_metadata_bytes(
+    report: Path, *, expected_attempt_id: str | None = None
+) -> bytes | None:
+    """Read the Matrix writer's settings and ordered row identities, not curves."""
+    with open_readonly(report, expected_attempt_id=expected_attempt_id) as db:
+        if not _has_matrix_publication(db):
+            return None
+        row = db.execute(
+            "SELECT json_set(p.settings,"
+            "'$.processing_attempt_id',r.processing_attempt_id,"
+            "'$.matrix_identity',json_object('matrix_sha256',upper(r.matrix_sha256),"
+            "'rows',json(p.row_identities))) "
+            "FROM matrix_publication p JOIN run r ON r.id=p.run_id"
+        ).fetchone()
+        if row is None:
+            raise ValueError("缺少 Matrix 發布資訊。")
+        return row[0].encode("utf-8")
 
 
 def require_matrix_binding(

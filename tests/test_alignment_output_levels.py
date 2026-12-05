@@ -4,13 +4,6 @@ from xic_extractor.output.alignment.output_levels import (
 )
 
 
-def test_production_output_level_is_matrix_and_rt_anchors_only():
-    assert artifact_names_for_output_level("production") == (
-        "alignment_matrix.tsv",
-        "alignment_rt_anchors.tsv",
-    )
-
-
 def test_machine_output_level_adds_run_metadata():
     assert artifact_names_for_output_level("machine") == (
         "alignment_matrix.tsv",

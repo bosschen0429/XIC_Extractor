@@ -4,7 +4,6 @@ import hashlib
 import json
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import ExitStack, nullcontext
-from dataclasses import replace
 from functools import cache
 from pathlib import Path
 from typing import cast
@@ -141,10 +140,7 @@ def run_untargeted_application(
     )
     batch = _admitted_batch(request.discovery, recorder)
     source = _read_candidate_source(batch, recorder)
-    outputs = replace(
-        request.publication.output_paths(request.output_dir),
-        run_metadata_json=request.output_dir / "alignment_run_metadata.json",
-    )
+    outputs = request.publication.output_paths(request.output_dir)
     _reject_alignment_output_collisions(output_dir=request.output_dir, outputs=outputs)
     batches = _split_batches(request, batch)
     if request.replay.backfill and not request.alignment_config.backfill_enabled:

@@ -18,6 +18,7 @@ from xic_extractor.applications.untargeted.full_analysis import (
 )
 from xic_extractor.matrix_curation.export import prepare_matrix_curation
 from xic_extractor.matrix_curation.source import locate_curation_source
+from xic_extractor.output.alignment.run_metadata import metadata_bytes
 from xic_extractor.sample_metadata import SampleMetadata
 from xic_extractor.tabular_io import write_tsv
 
@@ -255,11 +256,11 @@ def test_alignment_metadata_compares_full_precision_matrix_identity(
     before, after = tmp_path / "before", tmp_path / "after"
     published = _full_run(raw, before, preset="dna_dr")
     assert published == _full_run(raw, after, preset="dna_dr")
-    name = "alignment_run_metadata.json"
+    name = "alignment_explanation.sqlite"
     assert name in published
 
-    left = json.loads((before / name).read_text(encoding="utf-8"))
-    right = json.loads((after / name).read_text(encoding="utf-8"))
+    left = json.loads(metadata_bytes(before / name))
+    right = json.loads(metadata_bytes(after / name))
     assert left["processing_attempt_id"] != right["processing_attempt_id"]
     assert left["discovery"] != right["discovery"]
     assert main([str(before), str(after)]) == 0
@@ -268,8 +269,14 @@ def test_alignment_metadata_compares_full_precision_matrix_identity(
     } == published
 
     right["matrix_identity"]["rows"][0][1] += 0.000001
-    (after / name).write_text(json.dumps(right), encoding="utf-8")
-    assert compare_run_outputs(before, after) == [f"{name}: contents differ"]
+    with closing(sqlite3.connect(after / name)) as db, db:
+        db.execute(
+            "UPDATE matrix_publication SET row_identities=?",
+            (json.dumps(right["matrix_identity"]["rows"], separators=(",", ":")),),
+        )
+    assert compare_run_outputs(before, after) == [
+        f"{name}: table matrix_publication differs (1 and 1 rows)"
+    ]
 
 
 def test_matrix_curation_compares_published_summary_values(tmp_path, monkeypatch):

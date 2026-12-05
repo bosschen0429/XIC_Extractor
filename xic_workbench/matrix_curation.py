@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import filecmp
+import hashlib
 import json
 import tempfile
 from collections.abc import Callable
@@ -21,12 +22,12 @@ from xic_extractor.matrix_curation.istd import read_istd_file
 from xic_extractor.matrix_curation.mass_rt_windows import MzRtWindow
 from xic_extractor.matrix_curation.published import CURATED_MATRIX_NAME, latest_curation
 from xic_extractor.matrix_curation.source import (
-    RUN_METADATA_NAME,
     CurationSource,
     locate_curation_source,
     read_run_samples,
     read_sample_metadata_file,
 )
+from xic_extractor.output.alignment.run_metadata import metadata_bytes
 from xic_extractor.sample_metadata import SampleMetadata
 from xic_extractor.tabular_io import file_sha256, write_tsv
 from xic_workbench.errors import CurationPreviewStale
@@ -175,9 +176,15 @@ def prepare_curation_export(
     """
     try:
         current = all(
-            file_sha256(path) == digest for path, digest in evaluation.source_digests
+            (
+                hashlib.sha256(metadata_bytes(path)).hexdigest().upper()
+                if path.suffix == ".sqlite"
+                else file_sha256(path)
+            )
+            == digest
+            for path, digest in evaluation.source_digests
         )
-    except OSError:
+    except OSError, ValueError:
         current = False
     if not current:
         _read_cached.cache_clear()
@@ -261,5 +268,5 @@ def _istd_label(source: CurationSource, istd_source: dict[str, str] | None) -> s
     if istd_source is None:
         return ""
     if istd_source["kind"] == "run":
-        return f"run metadata: {source.source_dir / RUN_METADATA_NAME}"
+        return f"run metadata: {source.identity_path}"
     return istd_source["label"]

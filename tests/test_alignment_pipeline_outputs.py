@@ -62,19 +62,6 @@ def test_validation_minimal_outputs_keep_gate_artifacts_without_debug_surfaces(
     assert outputs.run_metadata_json == tmp_path / "alignment_run_metadata.json"
 
 
-def test_target_snapshot_binding_requests_existing_run_metadata_sidecar(
-    tmp_path: Path,
-) -> None:
-    outputs = output_paths(
-        tmp_path,
-        output_level="validation-minimal",
-        emit_alignment_cells=False,
-        emit_target_snapshot_metadata=True,
-    )
-
-    assert outputs.run_metadata_json == tmp_path / "alignment_run_metadata.json"
-
-
 def test_writer_timing_observations_are_truthful_with_live_output(
     tmp_path: Path,
 ) -> None:
@@ -282,7 +269,7 @@ def test_failed_anchor_table_restores_the_published_matrix(
     assert anchors_path.read_bytes() == b"prior anchors"
 
 
-def test_production_output_plan_writes_the_matrix_and_rt_anchors(
+def test_production_output_without_explanation_keeps_matrix_identity(
     tmp_path: Path,
 ) -> None:
     outputs = output_paths(
@@ -296,7 +283,9 @@ def test_production_output_plan_writes_the_matrix_and_rt_anchors(
     assert sorted(path.name for path in (tmp_path / "out").iterdir()) == [
         "alignment_matrix.tsv",
         "alignment_rt_anchors.tsv",
+        "alignment_run_metadata.json",
     ]
+    assert json.loads(outputs.run_metadata_json.read_bytes())["matrix_identity"]["rows"]
 
 
 def test_one_pass_writes_every_requested_file(tmp_path: Path) -> None:
@@ -355,13 +344,15 @@ def test_one_pass_writes_every_requested_file(tmp_path: Path) -> None:
 
 
 def _write(outputs, batch, *, metadata, timing_recorder=None) -> tuple[Path, ...]:
-    return pipeline_outputs_module.write_completed_untargeted_outputs_atomic(
+    paths, _ = pipeline_outputs_module.write_completed_untargeted_outputs_atomic(
         outputs,
         projected(batch),
         metadata=metadata,
         rt_calibration=None,
         timing_recorder=timing_recorder or TimingRecorder.disabled("alignment"),
     )
+
+    return paths
 
 
 class _Timer:

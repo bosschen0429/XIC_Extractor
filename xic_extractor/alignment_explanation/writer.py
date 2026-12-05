@@ -24,7 +24,12 @@ from xic_extractor.alignment_explanation.errors import ExplanationError
 
 from .curves import CurveWriter, PackedCurve
 from .review import competition_alternatives
-from .storage import CELL_STATE_CODES, create_schema, encode_json
+from .storage import (
+    CELL_STATE_CODES,
+    MATRIX_PUBLICATION_SCHEMA,
+    create_schema,
+    encode_json,
+)
 
 PeakCoordinates = tuple[float | None, float | None, float | None]
 _NO_COORDINATES: PeakCoordinates = (None, None, None)
@@ -458,6 +463,15 @@ class ExplanationReportWriter:
                 None if calibration is None else encode_json(calibration),
             ),
         )
+        if (publication := summary.get("matrix_publication")) is not None:
+            db.execute(MATRIX_PUBLICATION_SCHEMA)
+            db.execute(
+                "INSERT INTO matrix_publication VALUES (1,?,?)",
+                (
+                    encode_json(publication["settings"]),
+                    encode_json(publication["rows"]),
+                ),
+            )
         self._curves.finish(db)
         db.executescript(_GROUP_CANDIDATES)
         db.execute("ANALYZE")

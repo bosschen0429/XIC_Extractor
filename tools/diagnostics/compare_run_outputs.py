@@ -175,20 +175,19 @@ def _file_differences(
     left: Path, right: Path, *, left_root: Path, right_root: Path
 ) -> Iterator[str]:
     if left.suffix == ".sqlite":
-        yield from _sqlite_differences(left, right)
+        yield from _sqlite_differences(left, right, left_root, right_root)
     elif left.suffix.lower() == ".xlsx":
         yield from compare_workbooks(left, right).differences
     elif left.name == RUN_METADATA_NAME:
-        if _alignment_metadata(left, left_root) != _alignment_metadata(
-            right, right_root
-        ):
+        if _alignment_metadata(
+            json.loads(left.read_bytes()), left_root
+        ) != _alignment_metadata(json.loads(right.read_bytes()), right_root):
             yield "contents differ"
     elif left.read_bytes() != right.read_bytes():
         yield "contents differ"
 
 
-def _alignment_metadata(path: Path, root: Path) -> str:
-    metadata = json.loads(path.read_text(encoding="utf-8"))
+def _alignment_metadata(metadata: dict, root: Path) -> str:
     for key in _PER_RUN_COLUMNS:
         metadata.pop(key, None)
     if isinstance(discovery := metadata.get("discovery"), str):
@@ -199,8 +198,13 @@ def _alignment_metadata(path: Path, root: Path) -> str:
     return json.dumps(metadata, sort_keys=True)
 
 
-def _sqlite_differences(left: Path, right: Path) -> Iterator[str]:
-    left_tables, right_tables = _sqlite_rows(left), _sqlite_rows(right)
+def _sqlite_differences(
+    left: Path, right: Path, left_root: Path, right_root: Path
+) -> Iterator[str]:
+    left_tables, right_tables = (
+        _sqlite_rows(left, left_root),
+        _sqlite_rows(right, right_root),
+    )
     for table in sorted(left_tables.keys() | right_tables.keys()):
         if table not in left_tables or table not in right_tables:
             yield f"table {table} exists on one side only"
@@ -211,7 +215,7 @@ def _sqlite_differences(left: Path, right: Path) -> Iterator[str]:
             )
 
 
-def _sqlite_rows(path: Path) -> dict[str, list[str]]:
+def _sqlite_rows(path: Path, root: Path) -> dict[str, list[str]]:
     with closing(sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True)) as db:
         tables = [
             name
@@ -221,6 +225,20 @@ def _sqlite_rows(path: Path) -> dict[str, list[str]]:
         ]
         rows = {}
         for table in tables:
+            if table == "matrix_publication":
+                rows[table] = sorted(
+                    repr(
+                        (
+                            run,
+                            _alignment_metadata(json.loads(settings), root),
+                            identities,
+                        )
+                    )
+                    for run, settings, identities in db.execute(
+                        "SELECT run_id,settings,row_identities FROM matrix_publication"
+                    )
+                )
+                continue
             columns = [
                 column[1]
                 for column in db.execute(f'PRAGMA table_info("{table}")')

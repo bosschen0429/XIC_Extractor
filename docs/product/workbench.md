@@ -47,7 +47,9 @@ arguments, and the code and its tests own layout, views and interactions.
   export; a missing curve is not zero signal, and review never infers an
   extraction stage from method evidence.
 - **The explanation file explains.** `alignment_explanation.sqlite` records the
-  decisions for review, curation and the records outside the Matrix; it
+  decisions for review, curation and the records outside the Matrix. For a
+  Workbench analysis it also carries the Matrix writer’s ordered row identities
+  and run settings; the frozen calibration already contains the RT anchors. It
   authorizes no writer and proves no readiness, and a file whose schema differs
   is rejected, not upgraded.
 

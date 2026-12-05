@@ -240,7 +240,7 @@ class PreparedAlignmentExplanation:
     """Consume projected children now; publish only after the Matrix exists."""
 
     consume_child: WrittenChildConsumer
-    finalize: Callable[[Path], Path]
+    finalize: Callable[[Path, Mapping[str, object] | None], Path]
 
 
 @dataclass(frozen=True)
@@ -269,7 +269,7 @@ class BatchExplanationReplay:
         [UntargetChildOutputs, Callable[[int], str], Mapping[int, str]],
         dict[int, str],
     ]
-    finalize: Callable[[Path], Path]
+    finalize: Callable[[Path, Mapping[str, object] | None], Path]
 
 
 @contextmanager
@@ -459,7 +459,7 @@ def prepare_batch_alignment_explanation(
                 report_progress("children", child_count, child_total)
             return final_groups
 
-        def finalize(matrix_path: Path) -> Path:
+        def finalize(matrix_path: Path, embedded: Mapping[str, object] | None) -> Path:
             if child_count != child_total:
                 raise ValueError("explanation did not consume every finalized child")
             if child_count % 256:
@@ -489,6 +489,7 @@ def prepare_batch_alignment_explanation(
                     0
                 ].completed.application_result.processing_attempt_id,
                 "matrix_path": matrix_path,
+                "matrix_publication": embedded,
                 "matrix_sha256": matrix_hash,
                 "neutral_loss_by_tag": {
                     tag: loss

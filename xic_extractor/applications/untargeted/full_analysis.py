@@ -257,8 +257,7 @@ class UntargetedAnalysis:
                 targets_csv=request.targets_csv,
                 execution=UntargetedExecutionPolicy(profile=request.execution_profile),
                 publication=UntargetedPublicationPolicy(
-                    output_level="machine",
-                    emit_alignment_explanation=True,
+                    output_level="workbench",
                 ),
             ),
             UntargetedExecutionContext(
