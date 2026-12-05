@@ -112,15 +112,6 @@
 .analysis-rail .run-card {
   box-shadow: var(--ring-raised);
 }
-.run-card > button:not(.primary) {
-  border-color: transparent;
-  background: transparent;
-  color: var(--muted);
-}
-.run-card > button:not(.primary):hover {
-  background: var(--surface-2);
-  color: var(--ink);
-}
 .step-action {
   flex: none;
 }
@@ -259,8 +250,7 @@
 .run-card h2 {
   font-size: 15px;
 }
-.checklist:empty,
-.run-card > h2:has(+ .checklist:empty) {
+.checklist:empty {
   display: none;
 }
 .checklist {
@@ -539,11 +529,6 @@ main.tools-page .tools-layout {
 main.analysis-page .analysis-layout {
   grid-template-columns: minmax(0, 1fr);
 }
-main.analysis-page .analysis-rail {
-  position: static;
-  max-height: none;
-  overflow: visible;
-}
 @media (min-width: 1280px) {
   :is(main.analysis-page, main.tools-page)::before,
   :is(main.analysis-page, main.tools-page)::after {
@@ -573,7 +558,7 @@ main.analysis-page .analysis-rail {
     clip-path: inset(0 100% 0 0);
   }
 }
-body.intro :is(.steps > .step, .run-card, .tools-nav, .tool-panel) {
+body.intro :is(.steps > .step, .tools-nav, .tool-panel) {
   animation: card-rise 360ms ease-out both;
 }
 body.intro .steps > .step:nth-child(2) {
@@ -582,7 +567,7 @@ body.intro .steps > .step:nth-child(2) {
 body.intro :is(.steps > .step:nth-child(3), .tool-panel) {
   animation-delay: 120ms;
 }
-body.intro .run-card {
+body.intro .steps > .step:nth-child(4) {
   animation-delay: 180ms;
 }
 @keyframes card-rise {
@@ -591,36 +576,13 @@ body.intro .run-card {
     translate: 0 12px;
   }
 }
-main.analysis-page .run-card {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(260px, auto) minmax(0, 1fr);
-  align-items: center;
-  gap: 8px 16px;
-}
-main.analysis-page .run-card > :not(button) {
-  grid-column: 1 / -1;
-  justify-self: center;
-}
-main.analysis-page .run-card > h2 {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-}
-main.analysis-page .run-card > .checklist {
+.run-step .checklist {
   flex-flow: row wrap;
-  justify-content: center;
   gap: 2px 16px;
   margin: 0;
 }
-main.analysis-page .run-card > .primary {
-  grid-column: 2;
-}
-main.analysis-page .run-card > button:not(.primary) {
-  grid-column: 3;
-  justify-self: start;
-  width: auto;
+.run-step .checklist li {
+  border-bottom: 0;
 }
 @media (max-width: 1180px) {
   .analysis-layout {
@@ -683,6 +645,7 @@ main.analysis-page .run-card > button:not(.primary) {
 .drop-target {
   display: flex;
   align-items: center;
+  min-width: 0;
   min-height: 38px;
   padding: 0 12px;
   border: 1px dashed var(--field-border);
@@ -1028,18 +991,6 @@ main.analysis-page .run-card > button:not(.primary) {
   margin-top: 12px;
 }
 
-.analysis-page .target-method-row {
-  display: grid;
-  grid-template-columns: 140px minmax(0, 1fr) 120px;
-  align-items: center;
-  gap: 12px;
-}
-.analysis-page .target-method-row select,
-.analysis-page .target-method-row button {
-  width: 100%;
-  min-width: 0;
-  height: 38px;
-}
 .analysis-page .target-identification-summary {
   min-width: 0;
   padding-left: 14px;
@@ -1047,23 +998,6 @@ main.analysis-page .run-card > button:not(.primary) {
   color: var(--muted);
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-@media (max-width: 860px) {
-  .analysis-page .target-method-row {
-    grid-template-columns: minmax(0, 1fr) 120px;
-  }
-  .target-method-row label {
-    grid-column: 1 / -1;
-  }
-}
-
-.analysis-page .target-method-row .drop-target {
-  display: flex;
-  align-items: center;
-  box-sizing: border-box;
-  min-width: 0;
-  height: 38px;
-  min-height: 38px;
 }
 #curation-source-step.carried .step-head,
 #curation-source-step.carried #curation-source {
