@@ -49,7 +49,7 @@ cache-keys = [{ file = "pyproject.toml" }, { file = "setup.py" }, { file = "xic_
 
 [tool.setuptools.package-data]
 "xic_inspector.rendering" = ["assets/*.js", "assets/*.css"]
-"xic_workbench" = ["assets/*.html", "assets/*.js", "assets/*.css"]
+"xic_workbench" = ["assets/*.html", "assets/*.js", "assets/*.css", "assets/*.svg"]
 "xic_extractor.presets.data" = ["*.toml"]
 "xic_extractor.exclusion_list" = ["*.toml"]
 "xic_extractor.discovery" = ["data/*"]

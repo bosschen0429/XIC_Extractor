@@ -92,11 +92,17 @@ a {
 }
 .brand {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 0.5rem;
   color: var(--ink);
   text-decoration: none;
   white-space: nowrap;
+}
+.brand-mark {
+  display: block;
+  width: 1.5rem;
+  height: 1.5rem;
+  flex: none;
 }
 .brand span {
   color: var(--muted);
@@ -187,7 +193,7 @@ kbd {
   border-radius: 4px;
   background: var(--surface);
 }
-img {
+.doc img {
   display: block;
   width: min(65rem, 100vw - 2rem);
   max-width: none;
@@ -198,7 +204,7 @@ img {
   border-radius: 10px;
   box-shadow: var(--shadow);
 }
-td img {
+.doc td img {
   width: 10rem;
   margin: 2px 0;
   transform: none;

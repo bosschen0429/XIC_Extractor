@@ -28,7 +28,7 @@ exclusion_datas = collect_data_files(
 inspector_datas = collect_data_files("xic_inspector.rendering", includes=["assets/*"])
 workbench_datas = collect_data_files(
     "xic_workbench",
-    includes=["assets/*.html", "assets/*.js", "assets/*.css"],
+    includes=["assets/*.html", "assets/*.js", "assets/*.css", "assets/*.svg"],
 )
 
 a = Analysis(
