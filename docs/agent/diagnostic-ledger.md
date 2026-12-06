@@ -902,6 +902,47 @@ arms used the production index reader and Discovery method.
   builder and four-worker Alignment default. Evidence and isolated source:
   `output/discovery-managed-index-20261206/decision.json` and `abba.json`.
 
+### Discovery cost, core contention and bulk MS2 reading
+
+`diagnostic_only` at `e30fc27d5`, tissue `dna_dr`, production Discovery path
+with index build, RAWs pre-read into the file cache. Host: 6 physical /
+12 logical cores, 31.7 GiB. Its process CPU clock read 0.98 s for a 2.00 s
+busy loop at idle, so these conclusions use wall time only.
+
+- **Serial cost** (four representative RAWs, unprofiled, 16.11 / 16.22 s):
+  MS2 event search 8.2–8.4 s, MS1 capture 3.7–3.8 s, mass-restoration pass
+  2.0 s (reads every scan filter; all four files `unavailable`), index build
+  about 1.25 s, everything else about 0.4 s. Vendor calls per MS2 scan
+  (one RAW, 47,234 scans): trailer 12.5, filter 7.9, spectrum 6.5,
+  array conversion 5.5, RT 2.3 µs. No RAW hashing in this path.
+- **Scaling** (22 RAWs including the four): serial 81.4 s; 6 workers
+  24.3 / 24.8 s; 11 workers 22.2 / 22.4 s. Per-sample stage time rose to
+  1.41× (6) and 2.10× (11) of serial; MS2 search to 1.44× / 2.26×.
+  Discovery is CPU-bound by physical cores, which explains 85RAW Workbench
+  Discovery at 66–100 s; cutting per-RAW CPU work shortens it about
+  proportionally. Keep 11 workers: extrapolated to 85 RAWs they still beat 6.
+- **Bulk MS2 prototype:** one C# call per RAW returns every MS2 scan's
+  RT, reaction, four trailer values and spectrum as flat arrays; any scan it
+  cannot decide (missing reaction, unparsed trailer text, vendor error) is
+  replayed by the Python reader; applied mass restoration uses the Python
+  path. All 189,596 MS2 events of the four RAWs matched field by field, and
+  every run's Discovery database matched the original bytes. Serial four
+  RAWs 16.18 / 16.12 → 11.57 / 11.40 s (MS2 search 8.1 → 3.6 s).
+  11 workers, 22 RAWs, two ABBA blocks (four runs per arm): original
+  22.4–26.6 s, prototype 17.6–20.7 s (median about −20%); in the second
+  block peak tree RSS rose about 400 MiB (4.70 → 5.10 GiB), because each
+  worker holds a whole RAW's spectra at once.
+- **Initial read duplication:** the 85RAW plan's 91,144 Initial ion reads
+  contain no identical read, no repeated sample/m/z and no cross-partition
+  window overlap; region planning already reads one XIC per ion and sample.
+  Do not pursue request deduplication there.
+- **Decision:** not adopted. About 13–20 s of an 85RAW Workbench run does
+  not yet justify a second native toolchain that compiles against the
+  user-installed Thermo assembly in CI and PyInstaller. Reopen when Discovery
+  time becomes the constraint; read in scan chunks to bound memory, and add
+  applied restoration before shipping. Evidence: `output/discovery-cost-20261206/`
+  and `output/ms2-bulk-20261206/` (`parity.json`, `runs/`, `Ms2Bulk.cs`).
+
 ### Small fused scan in indexed Initial measurement
 
 At `2df5248f3`, profiled real region measurement rather than an isolated
