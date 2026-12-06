@@ -16,6 +16,10 @@ from collections.abc import Callable, Container, Mapping, Sequence
 from dataclasses import dataclass, replace
 
 from xic_extractor.mass_accuracy import mz_window, signed_ppm_error
+from xic_extractor.matrix_curation._same_compound_folding import (
+    folding_edges,
+    folding_paths,
+)
 from xic_extractor.matrix_curation.steps import (
     CellEvidence,
     CurationInputs,
@@ -335,6 +339,52 @@ def collapse_same_compound(
     by_key = {relation.key: relation for relation in relations}
     evidence = {pair: pair_evidence(cells[pair[0]], cells[pair[1]]) for pair in matches}
 
+    outcomes, metal_isotope_pairs = _evaluate_relations(mz, matches, by_key, evidence)
+    edges = folding_edges(outcomes)
+
+    def direct_consistent(root: int, heavy: int) -> bool:
+        if (root, heavy) not in evidence:
+            evidence[(root, heavy)] = pair_evidence(cells[root], cells[heavy])
+        return evidence[(root, heavy)].direct_consistent
+
+    parents, representative, ambiguous_roots, uncertain_paths = folding_paths(
+        len(features), mz, edges, direct_consistent
+    )
+    decisions = _derivative_decisions(
+        len(features), edges, parents, representative, ambiguous_roots, uncertain_paths
+    )
+
+    decisions, family_reviews = _ion_family_decisions(
+        features, cells, decisions, evidence, metal_isotope_pairs
+    )
+    decisions = _recurring_difference_decisions(features, cells, decisions, matches)
+    removed, representative = _annotate_representatives(decisions, edges, by_key)
+    relation_rows = _relation_rows(
+        features, matches, outcomes, evidence, removed, by_key
+    )
+    review_rows = _review_rows(
+        features,
+        matches,
+        outcomes,
+        evidence,
+        edges,
+        representative,
+        removed,
+        ambiguous_roots,
+    )
+    return SameCompoundResult(
+        tuple(decisions),
+        relation_rows,
+        review_rows + family_reviews,
+    )
+
+
+def _evaluate_relations(
+    mz: Sequence[float],
+    matches: Mapping[tuple[int, int], Mapping[str, float]],
+    by_key: Mapping[str, Relation],
+    evidence: Mapping[tuple[int, int], PairEvidence],
+) -> tuple[dict[tuple[int, int], dict[str, str]], set[tuple[int, int]]]:
     outcomes: dict[tuple[int, int], dict[str, str]] = {}
     for pair, matched in matches.items():
         outcomes[pair] = {
@@ -355,58 +405,22 @@ def collapse_same_compound(
                 pair_outcomes[key] = relation_outcome(
                     by_key[key], mz[pair[0]], evidence[pair], metal_carrier=True
                 )
-    edges: dict[tuple[int, int], tuple[str, ...]] = {}
-    for pair, pair_outcomes in outcomes.items():
-        folding = tuple(
-            sorted(key for key, value in pair_outcomes.items() if value == "collapse")
-        )
-        if folding:
-            edges[pair] = folding
+    return outcomes, metal_isotope_pairs
 
-    parents: dict[int, set[int]] = defaultdict(set)
-    children: dict[int, set[int]] = defaultdict(set)
-    for light, heavy in edges:
-        parents[heavy].add(light)
-        children[light].add(heavy)
-    roots = {index for index in range(len(features)) if not parents.get(index)}
-    reached_from: dict[int, set[int]] = defaultdict(set)
-    for root in roots:
-        stack = [root]
-        seen = {root}
-        while stack:
-            for child in children.get(stack.pop(), ()):
-                if child not in seen:
-                    seen.add(child)
-                    stack.append(child)
-                    reached_from[child].add(root)
-    representative: dict[int, int] = {}
-    ambiguous_roots: dict[int, set[int]] = {}
-    for heavy in parents:
-        coeluting_roots = set()
-        for root in reached_from[heavy]:
-            if (root, heavy) not in evidence:
-                evidence[(root, heavy)] = pair_evidence(cells[root], cells[heavy])
-            if evidence[(root, heavy)].direct_consistent:
-                coeluting_roots.add(root)
-        if len(coeluting_roots) == 1:
-            representative[heavy] = next(iter(coeluting_roots))
-        else:
-            ambiguous_roots[heavy] = coeluting_roots or reached_from[heavy]
+
+def _derivative_decisions(
+    feature_count: int,
+    edges: Mapping[tuple[int, int], tuple[str, ...]],
+    parents: Mapping[int, set[int]],
+    representative: Mapping[int, int],
+    ambiguous_roots: Mapping[int, set[int]],
+    uncertain_paths: set[int],
+) -> list[RowDecision]:
     removed = representative.keys() | ambiguous_roots.keys()
     assigned_roots = set(representative.values())
 
-    uncertain_paths: set[int] = set()
-    for index in sorted(parents, key=lambda index: mz[index]):
-        if index in ambiguous_roots or any(
-            parent in uncertain_paths
-            or len(edges[(parent, index)]) > 1
-            or "M+2_unassigned" in edges[(parent, index)]
-            for parent in parents[index]
-        ):
-            uncertain_paths.add(index)
-
     decisions = []
-    for index in range(len(features)):
+    for index in range(feature_count):
         if index in removed:
             assigned_root = representative.get(index)
             sources = sorted(parents[index])
@@ -436,11 +450,14 @@ def collapse_same_compound(
                 else "no_folding_relation",
             )
         )
+    return decisions
 
-    decisions, family_reviews = _ion_family_decisions(
-        features, cells, decisions, evidence, metal_isotope_pairs
-    )
-    decisions = _recurring_difference_decisions(features, cells, decisions, matches)
+
+def _annotate_representatives(
+    decisions: list[RowDecision],
+    edges: Mapping[tuple[int, int], tuple[str, ...]],
+    by_key: Mapping[str, Relation],
+) -> tuple[set[int], dict[int, int]]:
     removed = {index for index, decision in enumerate(decisions) if not decision.keep}
     representative = {
         index: decision.representative
@@ -464,24 +481,7 @@ def collapse_same_compound(
                 ion_form=decision.ion_form
                 or (CONFIRMED_MH if index in adduct_roots else UNCONFIRMED),
             )
-    relation_rows = _relation_rows(
-        features, matches, outcomes, evidence, removed, by_key
-    )
-    review_rows = _review_rows(
-        features,
-        matches,
-        outcomes,
-        evidence,
-        edges,
-        representative,
-        removed,
-        ambiguous_roots,
-    )
-    return SameCompoundResult(
-        tuple(decisions),
-        relation_rows,
-        review_rows + family_reviews,
-    )
+    return removed, representative
 
 
 @dataclass(frozen=True)

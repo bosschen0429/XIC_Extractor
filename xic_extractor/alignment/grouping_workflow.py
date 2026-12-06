@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from statistics import median
 
 from xic_extractor.alignment.backfill.cid_nl_evidence import (
@@ -37,6 +37,7 @@ from xic_extractor.alignment.hypothesis_owner_adapter import (
 )
 from xic_extractor.alignment.membership_risk import (
     AcceptedMembershipRisk,
+    OwnerGroup,
     measured_members,
     risk_members,
 )
@@ -300,6 +301,33 @@ def finalize_cid_nl_bands(
     return tuple(result)
 
 
+_BackfillSearches = Mapping[
+    tuple[str, str, str],
+    tuple[SampleMetadata, CidNlMethodAssessment],
+]
+_BackfillAttempts = dict[tuple[str, str, str], AdjudicatedBackfill]
+_BackfillProposal = tuple[
+    str,
+    tuple[str, PeakObservation],
+    SampleLocalMS1Owner,
+    MeasuredPeakHypothesis,
+    CidNlMethodAssessment,
+]
+_BackfillRank = tuple[
+    bool,
+    float,
+    OwnerGroup,
+    tuple[float, float, tuple[float, ...], tuple[float, ...]],
+    int,
+]
+_BackfillAdmission = tuple[
+    CrossSampleGroupingResult,
+    tuple[CrossSamplePeakGroupHypothesis, ...],
+    dict[str, str],
+    _BackfillAttempts,
+]
+
+
 def admit_cid_nl_group_backfills(
     *,
     result: CrossSampleGroupingResult,
@@ -325,24 +353,83 @@ def admit_cid_nl_group_backfills(
     one of the group's two same-mass peaks: that one is the companion's.
     """
     by_id = {group.group_hypothesis_id: group for group in groups}
-    proposals = []
     attempts = {
         key: AdjudicatedBackfill(sample, assessment, "unassigned")
         for key, (sample, assessment) in backfills.items()
     }
 
-    def assign(
-        group_id: str,
-        assessment: CidNlMethodAssessment,
-        assignment: BackfillPeakAssignment,
-    ) -> None:
-        key = (
-            group_id,
-            assessment.sample_key,
-            assessment.method_subject.method_subject_id,
+    proposals = _collect_backfill_proposals(backfills, by_id)
+    eligible, comparison_views = (
+        _exclude_claimed_backfills(
+            proposals,
+            by_id,
+            groups,
+            backfills,
+            member_observations,
+            physical_peak_views,
+            attempts,
         )
-        attempts[key] = replace(attempts[key], peak_assignment=assignment)
+        if proposals
+        else ([], {})
+    )
+    if not eligible:
+        return (
+            result,
+            tuple(sorted(groups, key=lambda group: group.group_hypothesis_id)),
+            {g.group_hypothesis_id: g.group_hypothesis_id for g in groups},
+            attempts,
+        )
+    conflicts = _backfill_conflicts(eligible, comparison_views)
+    precursor_ppm = min(
+        alignment_config.precursor_mz_tolerance_ppm, MAX_BAND_PRECURSOR_SPAN_PPM
+    )
+    spans = {
+        group.group_hypothesis_id: (
+            min(owner.peak.mz for owner in group.owners),
+            max(owner.peak.mz for owner in group.owners),
+        )
+        for group in groups
+        if group.owners
+    }
+    ranked, bracketing = _rank_backfill_proposals(
+        eligible,
+        by_id,
+        result,
+        alignment_config,
+        spans,
+        precursor_ppm,
+        claim_bracketing,
+    )
+    selection = _select_backfill_claims(
+        eligible, ranked, bracketing, conflicts, spans, precursor_ppm, attempts
+    )
+    risks = _backfill_membership_risks(
+        eligible, ranked, by_id, selection, alignment_config
+    )
+    return _apply_backfill_admission(
+        result, groups, eligible, selection.selected, risks, attempts
+    )
 
+
+def _assign_backfill_attempt(
+    attempts: _BackfillAttempts,
+    group_id: str,
+    assessment: CidNlMethodAssessment,
+    assignment: BackfillPeakAssignment,
+) -> None:
+    key = (
+        group_id,
+        assessment.sample_key,
+        assessment.method_subject.method_subject_id,
+    )
+    attempts[key] = replace(attempts[key], peak_assignment=assignment)
+
+
+def _collect_backfill_proposals(
+    backfills: _BackfillSearches,
+    by_id: Mapping[str, CrossSamplePeakGroupHypothesis],
+) -> list[_BackfillProposal]:
+    proposals: list[_BackfillProposal] = []
     for key, (sample, assessment) in sorted(backfills.items()):
         group_id, sample_id, subject_id = key
         group = by_id[group_id]
@@ -386,13 +473,18 @@ def admit_cid_nl_group_backfills(
         ):
             continue
         proposals.append((group_id, physical_key, owner, hypothesis, assessment))
-    if not proposals:
-        return (
-            result,
-            tuple(sorted(groups, key=lambda group: group.group_hypothesis_id)),
-            {g.group_hypothesis_id: g.group_hypothesis_id for g in groups},
-            attempts,
-        )
+    return proposals
+
+
+def _exclude_claimed_backfills(
+    proposals: Sequence[_BackfillProposal],
+    by_id: Mapping[str, CrossSamplePeakGroupHypothesis],
+    groups: tuple[CrossSamplePeakGroupHypothesis, ...],
+    backfills: _BackfillSearches,
+    member_observations: Mapping[PeakObservation, PeakObservation],
+    physical_peak_views: Mapping[PeakObservation, PhysicalPeakView] | None,
+    attempts: _BackfillAttempts,
+) -> tuple[list[_BackfillProposal], dict[PeakObservation, PhysicalPeakView]]:
     comparison_views = dict(physical_peak_views or {})
     for _, _, _, hypothesis, _ in proposals:
         observation = hypothesis.peak
@@ -416,18 +508,20 @@ def admit_cid_nl_group_backfills(
             basis.same_mass_place if basis is not None else None,
             owner_companions(proposal[2]),
         ):
-            assign(group_id, proposal[4], "claimed_elsewhere")
+            _assign_backfill_attempt(
+                attempts, group_id, proposal[4], "claimed_elsewhere"
+            )
         else:
             eligible.append(proposal)
-    if not eligible:
-        return (
-            result,
-            tuple(sorted(groups, key=lambda group: group.group_hypothesis_id)),
-            {g.group_hypothesis_id: g.group_hypothesis_id for g in groups},
-            attempts,
-        )
+    return eligible, comparison_views
+
+
+def _backfill_conflicts(
+    eligible: Sequence[_BackfillProposal],
+    comparison_views: Mapping[PeakObservation, PhysicalPeakView],
+) -> frozenset[tuple[int, int]]:
     views = [comparison_views[p[1][1]] for p in eligible]
-    conflicts = frozenset(
+    return frozenset(
         (j, i)
         for i, proposal in enumerate(eligible)
         for j, other in enumerate(eligible[:i])
@@ -438,18 +532,18 @@ def admit_cid_nl_group_backfills(
             or compare_physical_peak_views(views[i], views[j]) == "same"
         )
     )
-    precursor_ppm = min(
-        alignment_config.precursor_mz_tolerance_ppm, MAX_BAND_PRECURSOR_SPAN_PPM
-    )
-    spans = {
-        group.group_hypothesis_id: (
-            min(owner.peak.mz for owner in group.owners),
-            max(owner.peak.mz for owner in group.owners),
-        )
-        for group in groups
-        if group.owners
-    }
-    ranked = []
+
+
+def _rank_backfill_proposals(
+    eligible: Sequence[_BackfillProposal],
+    by_id: Mapping[str, CrossSamplePeakGroupHypothesis],
+    result: CrossSampleGroupingResult,
+    alignment_config: AlignmentConfig,
+    spans: Mapping[str, tuple[float, float]],
+    precursor_ppm: float,
+    claim_bracketing: Mapping[tuple[str, str], bool] | None,
+) -> tuple[list[_BackfillRank], dict[int, bool]]:
+    ranked: list[_BackfillRank] = []
     bracketing = {}
     group_keys = {}
     centers: dict[str, float] = {}
@@ -501,6 +595,26 @@ def admit_cid_nl_group_backfills(
             )
         )
     ranked.sort(key=lambda item: item[:-1])
+    return ranked, bracketing
+
+
+@dataclass(frozen=True)
+class _BackfillSelection:
+    selected: set[int]
+    rivals: Mapping[int, list[int]]
+    ranks_by_index: Mapping[int, int]
+    accepted_by_group: Mapping[str, list[SampleLocalMS1Owner]]
+
+
+def _select_backfill_claims(
+    eligible: Sequence[_BackfillProposal],
+    ranked: Sequence[_BackfillRank],
+    bracketing: Mapping[int, bool],
+    conflicts: frozenset[tuple[int, int]],
+    spans: dict[str, tuple[float, float]],
+    precursor_ppm: float,
+    attempts: _BackfillAttempts,
+) -> _BackfillSelection:
     rivals = defaultdict(list)
     allowed = {item[-1] for item in ranked}
     for a, b in conflicts:
@@ -525,7 +639,9 @@ def admit_cid_nl_group_backfills(
     for i in order:
         group_id, _, owner, _, _ = eligible[i]
         if any(j in selected for j in rivals[i]):
-            assign(group_id, eligible[i][4], "claimed_elsewhere")
+            _assign_backfill_attempt(
+                attempts, group_id, eligible[i][4], "claimed_elsewhere"
+            )
             continue
         lo, hi = spans[group_id]
         lo, hi = min(lo, owner.peak.mz), max(hi, owner.peak.mz)
@@ -534,16 +650,30 @@ def admit_cid_nl_group_backfills(
         spans[group_id] = lo, hi
         selected.add(i)
         accepted_by_group[group_id].append(owner)
+    return _BackfillSelection(selected, rivals, ranks_by_index, accepted_by_group)
+
+
+def _backfill_membership_risks(
+    eligible: Sequence[_BackfillProposal],
+    ranked: Sequence[_BackfillRank],
+    by_id: Mapping[str, CrossSamplePeakGroupHypothesis],
+    selection: _BackfillSelection,
+    alignment_config: AlignmentConfig,
+) -> dict[int, AcceptedMembershipRisk]:
     risks = {}
     shape_preparations = LocalShapePreparations()
     for unlocated, _, _, _, i in ranked:
-        if i not in selected:
+        if i not in selection.selected:
             continue
         group_id, physical_key, owner, _, _ = eligible[i]
-        peers = (*by_id[group_id].owners, *accepted_by_group[group_id])
+        peers = (*by_id[group_id].owners, *selection.accepted_by_group[group_id])
         alternatives = sorted(
-            (j for j in rivals[i] if eligible[j][:2] != (group_id, physical_key)),
-            key=ranks_by_index.__getitem__,
+            (
+                j
+                for j in selection.rivals[i]
+                if eligible[j][:2] != (group_id, physical_key)
+            ),
+            key=selection.ranks_by_index.__getitem__,
         )
         flags: list[str] = []
         alternative_partition = None
@@ -579,10 +709,21 @@ def admit_cid_nl_group_backfills(
                 rt_basis="unlocated" if unlocated else "band_location",
                 risk_flags=tuple(sorted(flags)),
             )
+    return risks
+
+
+def _apply_backfill_admission(
+    result: CrossSampleGroupingResult,
+    groups: tuple[CrossSamplePeakGroupHypothesis, ...],
+    eligible: Sequence[_BackfillProposal],
+    selected: set[int],
+    risks: Mapping[int, AcceptedMembershipRisk],
+    attempts: _BackfillAttempts,
+) -> _BackfillAdmission:
     additions: dict[str, list[SampleLocalMS1Owner]] = defaultdict(list)
     for index in sorted(selected):
         group_id, physical_key, owner, hypothesis, assessment = eligible[index]
-        assign(group_id, assessment, hypothesis)
+        _assign_backfill_attempt(attempts, group_id, assessment, hypothesis)
         if assessment.method_result != "SUPPORT":
             continue
         additions[group_id].append(owner)

@@ -307,6 +307,96 @@ def prepare_matrix_curation(
         raise ValueError("請至少啟用一個整理步驟。")
     parameters = {step.key: _step_parameters(step, steps[step.key]) for step in enabled}
 
+    snapshot = _read_curation_matrix(source, sample_metadata, enabled, nucleoside_list)
+    matrix = snapshot.matrix
+    windows = tuple(istd_windows or ())
+    istd_labels = [
+        match_labels(feature.matrix_mz, feature.matrix_rt, windows)
+        for feature in matrix.features
+    ]
+    decisions = _evaluate_curation_steps(matrix, enabled, parameters, istd_labels)
+    export_tables, kept_count = _build_export_tables(
+        snapshot, enabled, decisions, istd_labels
+    )
+    summary = {
+        "steps": [
+            {
+                "key": step.key,
+                **(
+                    {"preset": preset.key}
+                    if (preset := _preset(step, steps[step.key]))
+                    else {}
+                ),
+                "parameters": parameters[step.key],
+                **decisions.results[step.key].summary,
+                **decisions.step_extras.get(step.key, {}),
+                **decisions.stage_counts[step.key],
+            }
+            for step in enabled
+        ],
+        "istd": {
+            "source": istd_source,
+            "standard_count": len(windows),
+            "protected_feature_count": sum(bool(label) for label in istd_labels),
+        },
+        "inputs": {
+            "source_dir": str(source.source_dir.resolve()),
+            "matrix": str(source.matrix_path.resolve()),
+            "matrix_identity": str(source.identity_path.resolve()),
+            "explanation": (
+                str(source.explanation_path.resolve())
+                if snapshot.needs_cells and source.explanation_path is not None
+                else ""
+            ),
+            "sample_metadata": sample_source,
+            **(
+                {"nucleoside_list": str(snapshot.enabled_list.resolve())}
+                if snapshot.enabled_list
+                else {}
+            ),
+        },
+        "feature_count": len(snapshot.rows),
+        "kept_feature_count": kept_count,
+        "sample_count": len(matrix.sample_binding.columns),
+    }
+    return CurationEvaluation(
+        export_tables,
+        summary,
+        _curation_preview(
+            enabled,
+            decisions,
+            len(snapshot.rows),
+            kept_count,
+            istd_labels,
+            len(windows),
+        ),
+        source_digests=(
+            (source.matrix_path.absolute(), snapshot.matrix_digest),
+            (
+                source.identity_path.absolute(),
+                hashlib.sha256(snapshot.identity_bytes).hexdigest().upper(),
+            ),
+        ),
+    )
+
+
+@dataclass(frozen=True)
+class _CurationSourceSnapshot:
+    header: tuple[str, ...]
+    rows: list[dict[str, str]]
+    matrix_digest: str
+    identity_bytes: bytes
+    matrix: CurationMatrix
+    needs_cells: bool
+    enabled_list: Path | None
+
+
+def _read_curation_matrix(
+    source: CurationSource,
+    sample_metadata: Sequence[SampleMetadata] | None,
+    enabled: Sequence[CurationStep],
+    nucleoside_list: Path | None,
+) -> _CurationSourceSnapshot:
     header, rows, matrix_digest = read_tsv_with_header_snapshot(
         source.matrix_path, required_columns=("Mz", "RT"), encoding="utf-8-sig"
     )
@@ -360,11 +450,28 @@ def prepare_matrix_curation(
         nucleoside_windows=read_nucleoside_list(enabled_list) if enabled_list else (),
         cells=cells if needs_cells else None,
     )
-    windows = tuple(istd_windows or ())
-    istd_labels = [
-        match_labels(feature.matrix_mz, feature.matrix_rt, windows)
-        for feature in features
-    ]
+    return _CurationSourceSnapshot(
+        header, rows, matrix_digest, identity_bytes, matrix, needs_cells, enabled_list
+    )
+
+
+@dataclass(frozen=True)
+class _CurationDecisions:
+    final_keep: list[bool]
+    results: Mapping[str, StepResult]
+    stage_counts: Mapping[str, dict[str, int]]
+    tables: Mapping[str, StepTable]
+    step_extras: Mapping[str, dict[str, Any]]
+    same_compound_undetermined: int
+
+
+def _evaluate_curation_steps(
+    matrix: CurationMatrix,
+    enabled: Sequence[CurationStep],
+    parameters: Mapping[str, Mapping[str, float]],
+    istd_labels: Sequence[str],
+) -> _CurationDecisions:
+    features = matrix.features
     final_keep = [True] * len(features)
     results = {}
     stage_counts = {}
@@ -451,6 +558,29 @@ def prepare_matrix_curation(
             ),
         }
 
+    return _CurationDecisions(
+        final_keep,
+        results,
+        stage_counts,
+        tables,
+        step_extras,
+        same_compound_undetermined,
+    )
+
+
+def _build_export_tables(
+    snapshot: _CurationSourceSnapshot,
+    enabled: Sequence[CurationStep],
+    decisions: _CurationDecisions,
+    istd_labels: Sequence[str],
+) -> tuple[dict[str, StepTable], int]:
+    header = snapshot.header
+    rows = snapshot.rows
+    features = snapshot.matrix.features
+    binding = snapshot.matrix.sample_binding
+    samples = binding.columns
+    results = decisions.results
+    final_keep = decisions.final_keep
     decision_columns = [*DECISION_KEY_COLUMNS]
     for step in enabled:
         decision_columns.extend(results[step.key].columns)
@@ -482,7 +612,7 @@ def prepare_matrix_curation(
     export_tables = {
         CURATED_MATRIX_NAME: StepTable(tuple(header), tuple(kept_rows)),
         DECISIONS_NAME: StepTable(tuple(decision_columns), tuple(decision_rows)),
-        **tables,
+        **decisions.tables,
     }
     if binding.samples is not None:
         export_tables["sample_metadata.tsv"] = StepTable(
@@ -497,50 +627,22 @@ def prepare_matrix_curation(
                 for column, row in zip(samples, binding.samples, strict=True)
             ),
         )
-    summary = {
-        "steps": [
-            {
-                "key": step.key,
-                **(
-                    {"preset": preset.key}
-                    if (preset := _preset(step, steps[step.key]))
-                    else {}
-                ),
-                "parameters": parameters[step.key],
-                **results[step.key].summary,
-                **step_extras.get(step.key, {}),
-                **stage_counts[step.key],
-            }
-            for step in enabled
-        ],
-        "istd": {
-            "source": istd_source,
-            "standard_count": len(windows),
-            "protected_feature_count": sum(bool(label) for label in istd_labels),
-        },
-        "inputs": {
-            "source_dir": str(source.source_dir.resolve()),
-            "matrix": str(source.matrix_path.resolve()),
-            "matrix_identity": str(source.identity_path.resolve()),
-            "explanation": (
-                str(source.explanation_path.resolve())
-                if needs_cells and source.explanation_path is not None
-                else ""
-            ),
-            "sample_metadata": sample_source,
-            **(
-                {"nucleoside_list": str(enabled_list.resolve())} if enabled_list else {}
-            ),
-        },
-        "feature_count": len(rows),
-        "kept_feature_count": len(kept_rows),
-        "sample_count": len(samples),
-    }
+    return export_tables, len(kept_rows)
+
+
+def _curation_preview(
+    enabled: Sequence[CurationStep],
+    decisions: _CurationDecisions,
+    feature_count: int,
+    kept_count: int,
+    istd_labels: Sequence[str],
+    istd_count: int,
+) -> dict[str, Any]:
     preview_steps = []
     protected = sum(bool(label) for label in istd_labels)
     for step in enabled:
-        result = results[step.key]
-        counts = stage_counts[step.key]
+        result = decisions.results[step.key]
+        counts = decisions.stage_counts[step.key]
         item = {
             "key": step.key,
             "label": step.label,
@@ -548,11 +650,11 @@ def prepare_matrix_curation(
             "kept": counts["kept_feature_count"],
             "removed": counts["removed_feature_count"],
             "protected": protected,
-            "undetermined": same_compound_undetermined
+            "undetermined": decisions.same_compound_undetermined
             if step is SAME_COMPOUND_STEP
             else 0,
         }
-        extras = step_extras.get(step.key, {})
+        extras = decisions.step_extras.get(step.key, {})
         if "removed_by_cause" in extras:
             item["causes"] = [
                 {"label": label, "count": extras["removed_by_cause"][key]}
@@ -564,22 +666,11 @@ def prepare_matrix_curation(
             item["qc_sample_count"] = result.summary["qc_sample_count"]
             item["gate_counts"] = result.summary["gate_counts"]
         preview_steps.append(item)
-    return CurationEvaluation(
-        export_tables,
-        summary,
-        {
-            "feature_count": len(rows),
-            "kept": len(kept_rows),
-            "removed": len(rows) - len(kept_rows),
-            "protected": protected,
-            "istd_count": len(windows),
-            "steps": preview_steps,
-        },
-        source_digests=(
-            (source.matrix_path.absolute(), matrix_digest),
-            (
-                source.identity_path.absolute(),
-                hashlib.sha256(identity_bytes).hexdigest().upper(),
-            ),
-        ),
-    )
+    return {
+        "feature_count": feature_count,
+        "kept": kept_count,
+        "removed": feature_count - kept_count,
+        "protected": protected,
+        "istd_count": istd_count,
+        "steps": preview_steps,
+    }
