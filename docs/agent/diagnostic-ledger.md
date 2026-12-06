@@ -809,6 +809,22 @@ neutral-loss mass-span preselection. Neither change alters worker budgets.
   end-to-end estimate of the two production changes. Evidence:
   `output/discovery-initial-owner-20261206/progress.json`.
 
+**Shared MS1 index alone at the desktop worker budget** (`diagnostic_only`).
+Keep 11 Discovery / 4 Alignment workers, all 17 partitions and production
+peak/shape routines. Compared with the 437.62 s default above, a fresh
+85RAW Workbench request using the shared NumPy index for XIC and apex reads
+took **362.28 s** (no Rust kernels). Discovery took 74.57 vs 64.43 s;
+initial measurement 120.81 vs 178.68 s; Backfill 66.02 vs 109.99 s.
+All 85 indices were built in Discovery, reused for 130,842 XIC and 175,725
+apex queries in Alignment without rebuilding, then removed (2.45 GiB on disk).
+Discovery, Matrix, normalized review and Workbench access passed the same
+parity checks. Peak tree RSS was 5.98 vs 6.16 GiB; minimum available system
+RAM was 14.05 vs 14.59 GiB, with 0.46 GiB less available before this trial.
+One run per arm, uncontrolled OS cache and foreground load: the observed
+75.34 s saving is not a repeatable-speed or interactivity guarantee. The
+index removes repeated reads without raising the worker budget, but alone
+did not meet five minutes. Evidence: `output/shared-only4-85-20261206/decision.json`.
+
 ### Where Discovery and Alignment workers spend time
 
 `diagnostic_only` (2026-11-30, tissue 8RAW, centroid-only reads).
