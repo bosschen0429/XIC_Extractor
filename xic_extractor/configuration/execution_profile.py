@@ -10,6 +10,7 @@ import os
 from dataclasses import dataclass, field
 
 DEFAULT_ALIGNMENT_WORKERS = 4
+IDLE_ALIGNMENT_WORKERS = 8
 DEFAULT_WORKER_BACKEND = "process"
 WORKER_BACKENDS = ("process", "thread")
 RAW_HEADER_READ_THREADS = 8

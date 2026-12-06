@@ -750,7 +750,10 @@ export function bindUntargeted() {
 
   bindJobButton($("untargeted-start"), () => {
     if (blockedStart("untargeted")) return;
-    return analysis.start("untargeted", untargetedValues());
+    return analysis.start("untargeted", {
+      ...untargetedValues(),
+      idle_machine: $("untargeted-idle-machine").checked,
+    });
   });
 
   $("untargeted-save").onclick = () => act(() => saveUntargeted());

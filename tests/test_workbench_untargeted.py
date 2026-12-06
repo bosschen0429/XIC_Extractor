@@ -609,3 +609,16 @@ def test_cancelled_delta_mass_run_is_not_reported_as_completed(tmp_path, monkeyp
     )
     with pytest.raises(InterruptedError):
         run.execute()
+
+
+def test_idle_machine_is_an_explicit_untargeted_run_budget(tmp_path):
+    values = {"dll_dir": str(tmp_path), "output_dir": str(tmp_path)}
+    assert parse_request(values).execution_profile.alignment_workers == 4
+    assert (
+        parse_request(
+            {**values, "idle_machine": True}
+        ).execution_profile.alignment_workers
+        == 8
+    )
+    with pytest.raises(TypeError, match="boolean"):
+        parse_request({**values, "idle_machine": "false"})

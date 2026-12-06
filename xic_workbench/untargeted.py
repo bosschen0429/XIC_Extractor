@@ -7,7 +7,10 @@ from pathlib import Path
 from typing import Any
 
 from xic_extractor.applications.untargeted.full_analysis import FullAnalysisRequest
-from xic_extractor.configuration.execution_profile import load_execution_profile
+from xic_extractor.configuration.execution_profile import (
+    IDLE_ALIGNMENT_WORKERS,
+    load_execution_profile,
+)
 from xic_workbench.methods import preset_from_payload
 from xic_workbench.samples import from_payload as samples_from_payload
 
@@ -33,6 +36,7 @@ def parse_request(values: dict[str, Any]) -> FullAnalysisRequest:
         "sequence_source",
         "samples",
         "preset_snapshot",
+        "idle_machine",
     }
     unknown = sorted(set(values) - allowed)
     if unknown:
@@ -45,6 +49,9 @@ def parse_request(values: dict[str, Any]) -> FullAnalysisRequest:
     snapshot = (
         preset_from_payload(snapshot_value) if snapshot_value is not None else None
     )
+    idle_machine = values.get("idle_machine", False)
+    if not isinstance(idle_machine, bool):
+        raise TypeError("idle_machine must be a boolean")
     return FullAnalysisRequest(
         preset=preset,
         tuning_overrides=dict(overrides),
@@ -54,7 +61,9 @@ def parse_request(values: dict[str, Any]) -> FullAnalysisRequest:
         targets_csv=_optional_path(values.get("targets_csv")),
         sample_metadata=samples_from_payload(values.get("samples")),
         preset_snapshot=snapshot,
-        execution_profile=load_execution_profile(),
+        execution_profile=load_execution_profile(
+            alignment_workers=IDLE_ALIGNMENT_WORKERS if idle_machine else None
+        ),
     )
 
 
