@@ -740,6 +740,21 @@ opens the same read-only index. No prior run's data are used.
   Local measurements: `output/night-discovery-index-20261206/progress.json`;
   operator report: `output/night-peak-lanes-20261206/report.html`.
 
+**Backfill admission order (`diagnostic_only`):** on the shared-index candidate,
+replayed all 17 immutable partition tasks from the same 85RAW analysis, with
+eight workers. A used the original order. B dispatched larger combined initial
+and final spool files first, without changing partition membership or output
+order. ABBA stage wall: **43.11 / 36.07 / 44.82 / 44.26 s**. The final
+single-worker tail shortened (A: 4.98/5.48 s; B: 0.57/1.86 s), but the paired
+wall gains were +7.04 and -0.57 s. The memory/sampling gate passed; the paired
+time gate did not. Do not adopt the order or infer a faster complete run.
+All 17 sealed payloads, record offsets and composed metadata matched across
+arms; the published Matrix and review matched the reference. With original
+admission, partition index 11 finished last twice; composition including spool
+write took 15.87/16.31 s there versus 6.71/6.35 s for the revisit itself.
+Source: `output/backfill-order-85-20261206/progress.json`, per-partition spans
+in `output/backfill-order-screen85-20261206/screen.json`.
+
 ### Where Discovery and Alignment workers spend time
 
 `diagnostic_only` (2026-11-30, tissue 8RAW, centroid-only reads).
