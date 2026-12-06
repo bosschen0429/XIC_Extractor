@@ -30,7 +30,17 @@ _ASSETS = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/assets/workspace.js": ("workspace.js", "text/javascript; charset=utf-8"),
     "/assets/workspace_ui.js": ("workspace_ui.js", "text/javascript; charset=utf-8"),
+    "/assets/workspace_curves.js": (
+        "workspace_curves.js",
+        "text/javascript; charset=utf-8",
+    ),
+    "/assets/workspace_overview.js": (
+        "workspace_overview.js",
+        "text/javascript; charset=utf-8",
+    ),
     "/assets/workspace.css": ("workspace.css", "text/css; charset=utf-8"),
+    "/assets/workspace_shell.css": ("workspace_shell.css", "text/css; charset=utf-8"),
+    "/assets/workspace_review.css": ("workspace_review.css", "text/css; charset=utf-8"),
     "/assets/analysis.html": ("analysis.html", "text/html; charset=utf-8"),
     "/assets/analysis.js": ("analysis.js", "text/javascript; charset=utf-8"),
     "/assets/analysis_state.js": (
@@ -112,6 +122,10 @@ _EXAMPLES = {
 }
 _INSPECTOR_ASSETS = {
     "/assets/inspector.js": ("inspector.js", "text/javascript; charset=utf-8"),
+    "/assets/inspector_targeted.js": (
+        "inspector_targeted.js",
+        "text/javascript; charset=utf-8",
+    ),
     "/assets/delta_mass.js": ("delta_mass.js", "text/javascript; charset=utf-8"),
     "/assets/inspector.css": ("inspector.css", "text/css; charset=utf-8"),
 }

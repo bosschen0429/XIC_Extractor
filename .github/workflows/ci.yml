@@ -19,6 +19,10 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          package-manager-cache: false
       - uses: astral-sh/setup-uv@v8.2.0
         with:
           version: "0.13.7"
@@ -31,6 +35,8 @@ jobs:
           python-version: "3.15"
       - id: install
         run: uv sync --locked --all-extras --dev
+      - name: Frontend static checks
+        run: python scripts/check_frontend_assets.py
       - run: uv run ruff check xic_extractor xic_inspector xic_workbench scripts tools tests
       - run: uv run ruff format --check xic_extractor xic_inspector xic_workbench scripts tools tests
       - name: Reject new source comments

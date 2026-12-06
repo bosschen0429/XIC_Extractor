@@ -29,6 +29,13 @@ repos:
         files: \.md$
         pass_filenames: false
 
+      - id: frontend-assets
+        name: Check Workbench and Inspector frontend assets (Node.js 24)
+        entry: uv run --cache-dir .uv-cache python scripts/check_frontend_assets.py
+        language: system
+        files: ^(xic_workbench/(assets/|server\.py$)|xic_inspector/rendering/assets/|scripts/check_frontend_assets\.py$|\.pre-commit-config\.yaml$)
+        pass_filenames: false
+
       - id: architecture-census
         name: Check current repository architecture census
         entry: uv run --cache-dir .uv-cache python scripts/check_architecture_census.py
