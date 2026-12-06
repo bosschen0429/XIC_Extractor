@@ -279,6 +279,7 @@ def packaging_source(tmp_path_factory: pytest.TempPathFactory) -> Path:
     source_root.mkdir()
 
     shutil.copy2(PROJECT_ROOT / "pyproject.toml", source_root / "pyproject.toml")
+    shutil.copy2(PROJECT_ROOT / "setup.py", source_root / "setup.py")
     shutil.copy2(PROJECT_ROOT / "MANIFEST.in", source_root / "MANIFEST.in")
     for directory in PACKAGING_SOURCE_DIRECTORIES:
         if directory == "config":
@@ -290,7 +291,9 @@ def packaging_source(tmp_path_factory: pytest.TempPathFactory) -> Path:
         shutil.copytree(
             PROJECT_ROOT / directory,
             source_root / directory,
-            ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyd", "*.so"),
+            ignore=shutil.ignore_patterns(
+                "__pycache__", "*.pyc", "*.pyd", "*.so", "target"
+            ),
         )
 
     return source_root

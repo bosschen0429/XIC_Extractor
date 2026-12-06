@@ -82,6 +82,8 @@ jobs:
       - name: Build executable
         shell: pwsh
         run: |
+          & .\.venv\Scripts\python.exe -c "from xic_extractor.measurement_kernels import measurement_kernels; assert measurement_kernels() is not None"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & .\.venv\Scripts\python.exe -m PyInstaller packaging/xic_extractor.spec --clean --noconfirm
 
       - name: Package distribution

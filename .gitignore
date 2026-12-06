@@ -56,3 +56,5 @@ progress-report.server-info.json
 # Private user config/profiles (only the environment template is versioned)
 config/*
 !config/env.example
+
+/xic_extractor/_kernels/target/

@@ -3,7 +3,7 @@
 import os
 import sys
 
-from PyInstaller.utils.hooks import collect_data_files
+from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs
 
 if sys.platform == "win32":
     system32 = os.path.join(os.environ["SystemRoot"], "System32")
@@ -34,7 +34,7 @@ workbench_datas = collect_data_files(
 a = Analysis(
     [os.path.join(ROOT, "xic_workbench", "__main__.py")],
     pathex=[ROOT],
-    binaries=[],
+    binaries=collect_dynamic_libs("xic_extractor", search_patterns=["_measurement_kernels*.pyd", "_measurement_kernels*.so"]),
     datas=[
         (
             os.path.join(ROOT, "xic_extractor", "configuration", "data"),

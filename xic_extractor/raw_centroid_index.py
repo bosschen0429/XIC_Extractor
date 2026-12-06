@@ -13,6 +13,7 @@ import numpy as np
 
 from xic_extractor.configuration.mass_recalibration import MassRecalibrationResult
 from xic_extractor.mass_accuracy import mz_tolerance_da
+from xic_extractor.measurement_kernels import measurement_kernels
 from xic_extractor.processing_identity import AcquisitionSourceIdentity
 from xic_extractor.raw_reader_errors import RawReaderError
 from xic_extractor.xic_models import XICRequest, XICTrace
@@ -64,15 +65,17 @@ def write_centroid_index(
                 np.arange(start, stop, dtype="<u4"), [len(m) for _, m, _, _ in tile]
             )
             columns = (masses, np.concatenate([y for _, _, y, _ in tile]), ids)
-            for values, output in zip(columns, files, strict=True):
-                values[order].tofile(output)
+            for values, (_, dtype), output in zip(
+                columns, _COLUMNS, files, strict=True
+            ):
+                values[order].astype(dtype, copy=False).tofile(output)
             offsets.append(offsets[-1] + len(order))
     np.savez(
         folder / "meta",
         scans=np.asarray(scans, dtype=np.int64),
         times=np.asarray(times, dtype=float),
         flags=np.asarray(flags, dtype=np.uint8),
-        offsets=offsets,
+        offsets=np.asarray(offsets, dtype=np.int64),
         source=source.acquisition_source_id,
         calibration=json.dumps(asdict(calibration), sort_keys=True),
     )
@@ -95,8 +98,9 @@ class CentroidIndex:
             self.scans = meta["scans"]
             self.times = meta["times"]
             self.flags = meta["flags"]
-            self.offsets = meta["offsets"]
+            self.offsets = np.ascontiguousarray(meta["offsets"], dtype=np.int64)
         self.applied = calibration.outcome == "applied"
+        self._kernels = measurement_kernels() if np.little_endian else None
         resources = ExitStack()
 
         def column(name: str, dtype: str) -> np.ndarray:
@@ -111,6 +115,15 @@ class CentroidIndex:
         with resources:
             self.mass, self.signal, self.scan = [column(*spec) for spec in _COLUMNS]
             self._maps = resources.pop_all()
+        self._columns = (
+            self.mass.ctypes.data,
+            self.signal.ctypes.data,
+            self.scan.ctypes.data,
+            len(self.scan),
+            self.offsets.ctypes.data,
+            len(self.offsets) - 1,
+            _TILE,
+        )
 
     def close(self) -> None:
         self._maps.close()
@@ -152,7 +165,7 @@ class CentroidIndex:
         scan_window: Callable[[XICRequest], tuple[int, int]],
     ) -> tuple[XICTrace, ...]:
         windows: dict[tuple[float, float], tuple[int, int]] = {}
-        starts, stops, lows, highs, signals = [], [], [], [], []
+        starts, stops, lows, highs, signals, pending = [], [], [], [], [], []
         for q in requests:
             key = q.rt_min, q.rt_max
             if key not in windows:
@@ -167,13 +180,39 @@ class CentroidIndex:
             tol = mz_tolerance_da(q.mz, q.ppm_tol)
             lows.append(q.mz - tol)
             highs.append(q.mz + tol)
-            signals.append(np.zeros(max(0, b - a)))
+            y = np.zeros(max(0, b - a))
+            signals.append(y)
+            if b > a and not (
+                self._kernels is not None
+                and self._kernels.gather(
+                    *self._columns, a, b, lows[-1], highs[-1], y.ctypes.data
+                )
+            ):
+                y.fill(0.0)
+                pending.append(len(signals) - 1)
+        if pending:
+            self._sum_windows(starts, stops, lows, highs, signals, pending)
+        return tuple(
+            XICTrace.from_arrays(self.times[a:b].copy(), y)
+            for a, b, y in zip(starts, stops, signals, strict=True)
+        )
+
+    def _sum_windows(
+        self,
+        starts: list[int],
+        stops: list[int],
+        lows: list[float],
+        highs: list[float],
+        signals: list[np.ndarray],
+        pending: list[int],
+    ) -> None:
+        indices = np.asarray(pending)
         first, last, lo, hi = map(np.asarray, (starts, stops, lows, highs))
         for k, (p, z) in enumerate(
             zip(self.offsets[:-1], self.offsets[1:], strict=True)
         ):
             start = k * _TILE
-            active = np.flatnonzero((first < start + _TILE) & (last > start))
+            active = indices[(first[indices] < start + _TILE) & (last[indices] > start)]
             if not len(active):
                 continue
             masses = self.mass[p:z]
@@ -192,7 +231,3 @@ class CentroidIndex:
                     sums[j] = values[ids == j].sum()
                 a, b = max(start, starts[i]), min(start + _TILE, stops[i])
                 signals[i][a - starts[i] : b - starts[i]] = sums[a - start : b - start]
-        return tuple(
-            XICTrace.from_arrays(self.times[a:b].copy(), y)
-            for a, b, y in zip(starts, stops, signals, strict=True)
-        )

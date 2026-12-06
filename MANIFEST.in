@@ -1,1 +1,2 @@
 recursive-include docs/user *.md *.html *.png *.svg *.css *.txt
+include xic_extractor/_kernels/Cargo.toml xic_extractor/_kernels/Cargo.lock xic_extractor/_kernels/lib.rs

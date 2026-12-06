@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=69", "wheel", "markdown-it-py>=4.2,<5"]
+requires = ["setuptools>=69", "wheel", "markdown-it-py>=4.2,<5", "setuptools-rust>=1.11,<2"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -44,8 +44,8 @@ xic-workbench = "xic_workbench.cli:main"
 include = ["scripts*", "tools*", "xic_extractor*", "xic_inspector*", "xic_workbench*"]
 exclude = ["tests*"]
 
-[tool.setuptools.cmdclass]
-build_py = "tools.build_user_guides.BuildPy"
+[tool.uv]
+cache-keys = [{ file = "pyproject.toml" }, { file = "setup.py" }, { file = "xic_extractor/_kernels/*" }]
 
 [tool.setuptools.package-data]
 "xic_inspector.rendering" = ["assets/*.js", "assets/*.css"]
