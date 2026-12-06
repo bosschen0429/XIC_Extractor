@@ -240,6 +240,8 @@ class _GroupingPartition:
     initial_results: tuple[UntargetedInitialSampleResult, ...] = ()
     child_outputs: tuple[()] = ()
     excluded_candidates: tuple[()] = ()
+    backfill_support: tuple[()] = ()
+    member_risks: tuple[()] = ()
     method_assessments: tuple[()] = ()
     initial_groups: tuple[()] = ()
 

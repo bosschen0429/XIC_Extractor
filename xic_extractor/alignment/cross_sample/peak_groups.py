@@ -8,7 +8,7 @@ the one representation of a group from grouping to the written outputs.
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Literal, TypeAlias
 
@@ -150,6 +150,26 @@ def _settled_members(group: Sequence[SampleLocalMS1Owner]) -> bool:
     return len(group) >= 2
 
 
+type MemberRiskBatch = dict[tuple[str, str], AcceptedMembershipRisk]
+
+
+def member_risk_batches(
+    groups: Iterable[CrossSamplePeakGroupHypothesis],
+) -> Iterator[MemberRiskBatch]:
+    """Nonempty risk maps in group and member order, keyed as used by review."""
+    for group in groups:
+        if not group.member_risks:
+            continue
+        risks = dict(group.member_risks)
+        batch = {
+            (member.sample_key, member.subject_id): risks[member.subject_id]
+            for member in group.member_subjects
+            if member.subject_id in risks
+        }
+        if batch:
+            yield batch
+
+
 def accepted_membership_risks(
     groups: Iterable[CrossSamplePeakGroupHypothesis],
 ) -> dict[str, AcceptedMembershipRisk]:
@@ -160,6 +180,8 @@ def accepted_membership_risks(
 
 __all__ = (
     "accepted_membership_risks",
+    "member_risk_batches",
+    "MemberRiskBatch",
     "CrossSampleContractError",
     "CrossSampleGroupDisposition",
     "CrossSampleGroupMemberSubject",

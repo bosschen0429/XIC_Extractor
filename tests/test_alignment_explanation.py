@@ -351,7 +351,7 @@ def test_explanation_progress_failure_does_not_publish_report(tmp_path, monkeypa
     report = tmp_path / "interrupted.sqlite"
 
     def interrupted(event):
-        if event["stage"] == "alignment.explanation.method_assessments":
+        if event["stage"] == "alignment.explanation.backfill_support":
             raise OSError("progress unavailable")
 
     with pytest.raises(OSError, match="progress unavailable"):
