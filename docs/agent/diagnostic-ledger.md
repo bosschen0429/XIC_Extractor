@@ -868,6 +868,39 @@ idle configuration, not a guarantee for other hosts, inputs or foreground load.
 Evidence: `output/product-index-20261206/accepted{,-kernels,-final}.json`;
 final per-run comparisons: `output/ship-final85-{fast1,fast2,desktop}-20261206/comparison.json`.
 
+### C# index construction inside Discovery
+
+At `8d4cf143f`, compared the production Python/NumPy builder to a local
+C# builder using the same open Thermo handle, 128-scan tiles, float64
+columns, stable mass ties and ordinal scan IDs. C# reads, filters, sorts
+and writes the three columns without handing each scan's arrays to Python.
+Only index construction changed; Python wrote the same metadata and both
+arms used the production index reader and Discovery method.
+
+- Four earlier test RAWs (normal, pooled QC, tumor, benign fat), 13,044
+  MS1 scans, one serial Discovery worker. Each fresh process built four
+  fresh indices; no cache flush, Alignment or 85RAW run. Initial diagnostic:
+  writer 6.54 / 26.90 s total. After repeated file access: writer 1.20 /
+  16.95 s (7.1%), including 0.42 s of vendor reads plus array conversion.
+  Attaching the index took 3.58 s in that warm profile *including* the writer.
+  These nested spans are not additive; the first run is not a controlled
+  cold-cache comparison.
+- Unprofiled ABBA complete Discovery: A 17.80, B 17.62, B 15.99, A 16.55 s.
+  Build-and-attach A 3.82 / 3.51 vs B 3.08 / 2.91 s. C# saved 0.74 /
+  0.60 s locally; complete paired gains 0.19 / 0.56 s (1.0% / 3.4%),
+  below the 1.25 s difference between controls. Sampled peak process RSS
+  **increased** by 12 / 17 MiB in the matched pairs.
+- Identical Discovery database bytes, all four indices' column bytes and
+  metadata arrays. Query checks matched for 1,328 XICs (41,168 points)
+  and 2,656 apex probes including misses. All four files reported
+  recalibration unavailable; the prototype refuses applied calibration.
+  This cannot establish cold-cache benefit, applied-calibration equivalence,
+  11-worker Discovery RAM or complete Workbench speed.
+- **Decision:** local gain, overall Discovery speedup inconclusive. Do not
+  ship the prototype or repeat at 85RAW on this evidence; retain the current
+  builder and four-worker Alignment default. Evidence and isolated source:
+  `output/discovery-managed-index-20261206/decision.json` and `abba.json`.
+
 ### Matrix and review publication: restore only the evidence the writer consumes
 
 At `752bf47db`, the three accepted Workbench runs spent 28.94–31.84 s
