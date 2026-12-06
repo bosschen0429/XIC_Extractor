@@ -228,6 +228,9 @@ def test_start_goes_to_the_first_unfinished_field_and_runs_once_ready(
     page.locator("#u-raw_dir").press("Tab")
     _wait_for_analysis_status(page, "讀取樣本資訊 · 已完成")
     expect(checklist.locator("li")).to_have_count(0)
+    idle_machine = page.get_by_role("checkbox", name="閒置機器加速", exact=False)
+    expect(idle_machine).not_to_be_checked()
+    idle_machine.check()
     page.locator("#u-output_dir").fill(str(tmp_path / "typed-output"))
     _start(page, "untargeted")
     expect(page.locator("#analysis-job-message")).to_contain_text(
@@ -235,6 +238,7 @@ def test_start_goes_to_the_first_unfinished_field_and_runs_once_ready(
     )
     started = [request for request in requests if request["kind"] == "untargeted"]
     assert len(started) == 1
+    assert started[0]["values"]["idle_machine"] is True
     assert started[0]["values"]["output_dir"] == str(tmp_path / "typed-output")
     expect(checklist.locator("li")).to_have_count(0)
     fake_runs.release.set()

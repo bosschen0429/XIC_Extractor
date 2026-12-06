@@ -174,7 +174,10 @@
         </div>
         <div class="step-body">
           <ul id="untargeted-checklist" class="checklist"></ul>
-          <label><input type="checkbox" id="untargeted-idle-machine" data-analysis-idle> 閒置機器加速（Alignment 使用 8 個 workers，較耗記憶體）</label>
+          <label id="untargeted-idle-option" class="field checkbox">
+            <input type="checkbox" id="untargeted-idle-machine" data-analysis-idle>
+            閒置機器加速（Alignment 使用 8 個 workers，較耗記憶體）
+          </label>
           <button type="button" id="untargeted-start" class="primary large block" data-analysis-idle>
             <svg class="icon"><use href="#i-play" /></svg>開始 Untargeted 分析
           </button>

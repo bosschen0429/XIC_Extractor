@@ -437,6 +437,7 @@ def test_cancel_preserves_previous_matrix(tmp_path, monkeypatch, stage):
     )
     with pytest.raises(InterruptedError):
         run.execute()
+    assert not list(output.glob(".ms1-*"))
     assert previous.read_bytes() == b"previous completed matrix"
     assert previous not in [path for _label, path in run.available_outputs]
     assert any(
