@@ -755,6 +755,35 @@ write took 15.87/16.31 s there versus 6.71/6.35 s for the revisit itself.
 Source: `output/backfill-order-85-20261206/progress.json`, per-partition spans
 in `output/backfill-order-screen85-20261206/screen.json`.
 
+**Reuse in Backfill peak-shape comparison:** the costly part of composition
+was preparing group completions, not compressing review curves (7.04 vs
+0.27 s in the captured live worker for partition index 11). The prototype
+reuses a shape's array and centered values only for the same jointly observed
+points; caches are bounded and scoped to one partition. The other grid sizes
+use the original implementation.
+
+- **Local verdict: optimized on the two measured partitions.** Separate
+  processes replayed identical captured composition inputs in ABBA order.
+  Index 8: 7.63 / 5.30 / 5.35 / 7.63 s; index 11:
+  9.96 / 6.51 / 6.47 / 10.02 s. Both paired CPU measurements also improved
+  in each partition. All 57,055 + 81,909 real comparisons matched for status,
+  reason and similarity bits. Live original and candidate sealed bytes,
+  record offsets and composition metadata matched on the same worker inputs.
+- **Replay boundary:** hashing a live pickle against a separately restored
+  input's output gave a false alarm. A second capture retained the live files.
+  One child record per partition had a different encoding across that boundary;
+  every decoded value matched. This does not relax byte equality *between
+  algorithms* when both are run on the same side of that boundary.
+- **Full-run verdict: sub-five observed once; incremental speedup inconclusive.**
+  The same shared-index 85RAW Workbench request with 8 Alignment workers
+  took 271.12 s (Backfill 37.92 s; 620,543 optimized comparisons), within the
+  preceding candidate's 270.83–289.15 s range. Minimum observed available
+  RAM 11.24 GiB, peak tree RSS 9.59 GiB. Fresh Discovery and the 836-row
+  Matrix matched byte-for-byte; normalized review tables and Workbench
+  download/list/detail checks passed. No production default change.
+  Evidence: `output/backfill-compose-20261206/recovery.json` and
+  `output/shape-reuse-candidate85-20261206/comparison.json`.
+
 ### Where Discovery and Alignment workers spend time
 
 `diagnostic_only` (2026-11-30, tissue 8RAW, centroid-only reads).
