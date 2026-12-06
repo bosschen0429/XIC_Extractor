@@ -82,8 +82,6 @@ jobs:
       - name: Build executable
         shell: pwsh
         run: |
-          & .\.venv\Scripts\python.exe -c "from xic_extractor.measurement_kernels import measurement_kernels; assert measurement_kernels() is not None"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & .\.venv\Scripts\python.exe -m PyInstaller packaging/xic_extractor.spec --clean --noconfirm
 
       - name: Package distribution
@@ -117,7 +115,7 @@ jobs:
             throw "Delivered archive smoke failed (exit $($process.ExitCode)): $reportPath"
           }
           $report = Get-Content -LiteralPath $reportPath -Raw | ConvertFrom-Json
-          if ($report.status -ne "passed" -or -not $report.frozen -or -not $report.server_started -or -not $report.preset_roundtrip) {
+          if ($report.status -ne "passed" -or -not $report.frozen -or -not $report.server_started -or -not $report.preset_roundtrip -or -not $report.measurement_kernels) {
             throw "Delivered archive smoke did not complete: $reportPath"
           }
           if ((Get-FileHash -LiteralPath $archivePath -Algorithm SHA256).Hash -ne $archiveHash) {
