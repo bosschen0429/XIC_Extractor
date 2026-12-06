@@ -26,9 +26,9 @@ from xic_extractor.discovery.tag_profiles import (
 )
 from xic_extractor.execution.timing import TimingRecorder
 from xic_extractor.presets import PresetError, bind_cid_nl_recipe, load_preset
-from xic_extractor.raw_reader_errors import RawReaderError
-from xic_extractor.raw_sequence import read_analysis_set
-from xic_extractor.sample_metadata import SampleMetadataError
+from xic_extractor.raw.errors import RawReaderError
+from xic_extractor.raw.sequence import read_analysis_set
+from xic_extractor.samples.metadata import SampleMetadataError
 
 _RT_BOUND_ERROR = "RT bounds must be finite values >= 0"
 _RUN_SPEC_ERROR_TEXT_LIMIT = 400

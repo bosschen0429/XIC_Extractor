@@ -27,7 +27,7 @@ from xic_extractor.peak_detection.physical_peak_evaluation import (
     prepare_physical_signal,
 )
 from xic_extractor.peak_detection.traces import Trace
-from xic_extractor.sample_metadata import SampleMetadata
+from xic_extractor.samples.metadata import SampleMetadata
 
 _RT = np.round(np.arange(8.0, 10.5, 0.02), 5)
 

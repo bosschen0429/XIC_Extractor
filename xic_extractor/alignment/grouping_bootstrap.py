@@ -36,7 +36,7 @@ from xic_extractor.peak_detection.peak_hypothesis_identity import (
     HYPOTHESIS_METHOD_DDA_CID_NL,
     MeasuredPeakHypothesis,
 )
-from xic_extractor.sample_metadata import SampleMetadata
+from xic_extractor.samples.metadata import SampleMetadata
 
 
 class GroupingBootstrapError(ValueError):

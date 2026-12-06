@@ -32,7 +32,7 @@ from xic_extractor.diagnostics.stage_snapshot import (
     read_grouping_inputs,
     write_grouping_inputs,
 )
-from xic_extractor.injection_timeline import InjectionSequence
+from xic_extractor.samples.injection_timeline import InjectionSequence
 from xic_extractor.untargeted_execution import alignment as alignment_execution
 from xic_extractor.untargeted_execution.execution import execute_untargeted_plan
 

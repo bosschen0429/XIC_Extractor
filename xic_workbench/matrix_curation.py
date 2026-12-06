@@ -28,7 +28,7 @@ from xic_extractor.matrix_curation.source import (
     read_sample_metadata_file,
 )
 from xic_extractor.output.alignment.run_metadata import metadata_bytes
-from xic_extractor.sample_metadata import SampleMetadata
+from xic_extractor.samples.metadata import SampleMetadata
 from xic_extractor.tabular_io import file_sha256, write_tsv
 from xic_workbench.errors import CurationPreviewStale
 from xic_workbench.samples import sample_annotations_path

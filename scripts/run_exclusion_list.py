@@ -20,8 +20,8 @@ from importlib.resources import files
 from pathlib import Path
 
 from xic_extractor.exclusion_list import ExclusionListError
-from xic_extractor.raw_reader_errors import RawReaderError
-from xic_extractor.thermo_reader_install import default_thermo_reader_dir
+from xic_extractor.raw.errors import RawReaderError
+from xic_extractor.raw.thermo_install import default_thermo_reader_dir
 
 
 def main(argv: Sequence[str] | None = None) -> int:

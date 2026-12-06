@@ -10,6 +10,12 @@ from typing import Protocol
 
 import numpy as np
 
+from xic_extractor.acquisition.contract import (
+    AcquiredTrace,
+    TraceAcquisitionCapability,
+    acquire_trace_batch,
+    mint_trace_acquisition_capability,
+)
 from xic_extractor.acquisition.peak_apex_ion import (
     APEX_ION_SPREAD_PPM,
     MS1Centroid,
@@ -18,12 +24,6 @@ from xic_extractor.acquisition.peak_apex_ion import (
 from xic_extractor.acquisition.physical_capture import (
     PHYSICAL_CAPTURE_BATCH_MAX_REQUESTS,
     same_acquired_signal,
-)
-from xic_extractor.acquisition_contract import (
-    AcquiredTrace,
-    TraceAcquisitionCapability,
-    acquire_trace_batch,
-    mint_trace_acquisition_capability,
 )
 from xic_extractor.configuration.signal_processing_profile import (
     SignalProcessingProfile,
@@ -67,15 +67,15 @@ from xic_extractor.peak_detection.physical_peak_population import (
 )
 from xic_extractor.peak_detection.traces import Trace, trace_from_xic_request
 from xic_extractor.processing_identity import AcquisitionSourceIdentity
-from xic_extractor.raw_superwindow_source import (
+from xic_extractor.raw.superwindow_source import (
     RawSuperWindowSource,
     ScanResolvedXICSource,
 )
-from xic_extractor.sample_metadata import SampleMetadata
+from xic_extractor.samples.metadata import SampleMetadata
+from xic_extractor.spectra.xic_models import XICRequest, XICTrace
 from xic_extractor.untargeted_execution.partition.cid_nl_discovery_evidence import (
     discovery_scan_evidence,
 )
-from xic_extractor.xic_models import XICRequest, XICTrace
 
 EVENT_NEIGHBORHOOD_MIN = 3.0
 """A peak apex this far from every batch event of its region is not minted."""

@@ -23,7 +23,6 @@ from xic_extractor.extraction.targeted_product_projection import (
     build_targeted_product_projection,
     paired_istd_positions,
 )
-from xic_extractor.injection_timeline import InjectionSequence
 from xic_extractor.output.messages import DiagnosticRecord, build_ms2_diagnostic_records
 from xic_extractor.output.targeted_product_model import (
     OFF_PAIRED_ISTD_POSITION,
@@ -34,7 +33,8 @@ from xic_extractor.peak_detection.peak_hypothesis_identity import (
     HYPOTHESIS_METHOD_DDA_CID_NL,
 )
 from xic_extractor.peak_detection.physical_peak_models import PhysicalPeakEvaluation
-from xic_extractor.sample_metadata import SampleMetadata
+from xic_extractor.samples.injection_timeline import InjectionSequence
+from xic_extractor.samples.metadata import SampleMetadata
 
 
 def project_targeted_report(

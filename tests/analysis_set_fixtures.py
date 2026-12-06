@@ -3,7 +3,7 @@
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from xic_extractor.injection_timeline import (
+from xic_extractor.samples.injection_timeline import (
     InjectionHeader,
 )
 

@@ -39,7 +39,7 @@ from xic_extractor.configuration.signal_processing_profile import (
 )
 from xic_extractor.output.alignment.matrix_output_contract import RUN_METADATA_NAME
 from xic_extractor.peak_detection.ms1_morphology import gaussian15_morphology_trace
-from xic_extractor.raw_reader import RawFileHandle, open_raw
+from xic_extractor.raw.reader import RawFileHandle, open_raw
 from xic_inspector.sources.curve_bundle import (
     ChromatogramCurve,
     CurveBundle,

@@ -28,7 +28,7 @@ from xic_extractor.matrix_curation.source import (
     read_sample_metadata_file,
 )
 from xic_extractor.matrix_curation.steps import DEFAULT_PRESET
-from xic_extractor.sample_metadata import SampleMetadata
+from xic_extractor.samples.metadata import SampleMetadata
 
 
 def main(argv: Sequence[str] | None = None) -> int:

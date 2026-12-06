@@ -11,14 +11,14 @@ from tests.raw_header_fakes import install_fake_raw_headers
 from xic_extractor.configuration.execution_profile import ExecutionProfile
 from xic_extractor.configuration.mass_recalibration import MassRecalibrationResult
 from xic_extractor.mass_accuracy import absolute_ppm_error
-from xic_extractor.ms1_scan_index import build_ms1_scan_index
 from xic_extractor.presets.delta_mass import resolve_delta_mass_discovery
 from xic_extractor.processing_identity import build_local_acquisition_source_identity
-from xic_extractor.raw_source_binding import (
+from xic_extractor.raw.source_binding import (
     THERMO_RAW_ACQUISITION_FORMAT,
     THERMO_RAW_OBSERVATION_NAMESPACE,
 )
-from xic_extractor.xic_models import XICTrace
+from xic_extractor.spectra.ms1_scan_index import build_ms1_scan_index
+from xic_extractor.spectra.xic_models import XICTrace
 
 FULL_FLOW_EXECUTION = ExecutionProfile(parallel_workers=1, backend="thread")
 
@@ -124,7 +124,7 @@ def install_full_flow_raws(
         opened[path.resolve()].append(raw)
         return raw
 
-    monkeypatch.setattr("xic_extractor.raw_reader.open_raw", open_raw)
+    monkeypatch.setattr("xic_extractor.raw.reader.open_raw", open_raw)
     monkeypatch.setattr(
         "xic_extractor.discovery.delta_mass_pipeline.open_raw", open_raw
     )

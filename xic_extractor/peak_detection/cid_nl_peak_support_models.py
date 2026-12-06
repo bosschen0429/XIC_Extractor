@@ -9,7 +9,7 @@ from xic_extractor.peak_detection.cid_nl_evidence import (
     CidNlEvidenceObservation,
 )
 from xic_extractor.peak_detection.observations import PeakObservation
-from xic_extractor.precursor_evidence import (
+from xic_extractor.spectra.precursor_evidence import (
     PrecursorLossAssessment,
 )
 

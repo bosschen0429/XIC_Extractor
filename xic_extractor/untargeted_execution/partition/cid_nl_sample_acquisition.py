@@ -40,7 +40,7 @@ from xic_extractor.peak_detection.observations import (
     PeakObservation,
 )
 from xic_extractor.processing_identity import AcquisitionSourceIdentity
-from xic_extractor.sample_metadata import SampleMetadata
+from xic_extractor.samples.metadata import SampleMetadata
 from xic_extractor.untargeted_execution.partition.cid_nl_raw_source import (
     CidNlAcquisitionError,
     CidNlRawSource,

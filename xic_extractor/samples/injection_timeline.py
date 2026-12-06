@@ -10,7 +10,7 @@ from pathlib import PureWindowsPath
 from typing import TYPE_CHECKING, Any, TypeVar
 
 if TYPE_CHECKING:
-    from xic_extractor.sample_metadata import SampleMetadata
+    from xic_extractor.samples.metadata import SampleMetadata
 
 _Row = TypeVar("_Row")
 

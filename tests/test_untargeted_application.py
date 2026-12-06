@@ -69,8 +69,8 @@ from xic_extractor.discovery.processing_run_spec_adapter import (
 )
 from xic_extractor.discovery.store import read_discovery_batch
 from xic_extractor.execution.timing import TimingRecorder
-from xic_extractor.sample_metadata import SampleMetadata
-from xic_extractor.xic_models import XICTrace
+from xic_extractor.samples.metadata import SampleMetadata
+from xic_extractor.spectra.xic_models import XICTrace
 
 
 def _bind_mock_publication_inputs(completed, request, candidates):

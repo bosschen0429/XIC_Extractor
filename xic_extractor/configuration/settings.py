@@ -10,7 +10,7 @@ from xic_extractor.configuration.parsing import (
     _parse_existing_dir,
     _parse_optional_path,
 )
-from xic_extractor.settings_schema import CANONICAL_SETTINGS_DEFAULTS
+from xic_extractor.configuration.settings_schema import CANONICAL_SETTINGS_DEFAULTS
 
 
 def resolve_settings(

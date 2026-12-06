@@ -167,7 +167,7 @@ def extract(tmp_path, raw, target_row, delta_mass, *, acquire_ms2=False):
     from tests.target_extraction_fixtures import complete_targeted_sample
     from tests.targeted_peak_selection_fixtures import _config
     from xic_extractor.extraction.target_extraction import extract_one_target
-    from xic_extractor.ms2_scan_models import Ms2Window
+    from xic_extractor.spectra.ms2_scan_models import Ms2Window
 
     (target,) = create_target_list([target_row], delta_mass=delta_mass).targets
     config = _config(tmp_path)
@@ -236,12 +236,12 @@ def test_cid_nl_uses_the_declared_loss_value_on_the_same_peak(
     import numpy as np
 
     from tests.targeted_delta_mass_fixtures import PatternRaw
-    from xic_extractor.ms2_scan_models import (
+    from xic_extractor.spectra.ms2_scan_models import (
         Ms2PrecursorMetadata,
         Ms2Scan,
         Ms2ScanEvent,
     )
-    from xic_extractor.precursor_evidence import Ms1PrecursorObservation
+    from xic_extractor.spectra.precursor_evidence import Ms1PrecursorObservation
 
     class CidRaw(ScopedMs2WindowReader, PatternRaw):
         ms2_calls = 0

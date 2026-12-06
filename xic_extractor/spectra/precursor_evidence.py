@@ -16,7 +16,7 @@ from xic_extractor.mass_accuracy import (
     mz_tolerance_da,
     neutral_loss_match,
 )
-from xic_extractor.ms2_scan_models import Ms2PrecursorMetadata, Ms2Scan
+from xic_extractor.spectra.ms2_scan_models import Ms2PrecursorMetadata, Ms2Scan
 
 RecordedPrecursorMzBasis = Literal["scan_precursor", "scan_monoisotopic"]
 PrecursorMzBasis = Literal[

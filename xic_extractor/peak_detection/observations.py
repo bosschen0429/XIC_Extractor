@@ -20,7 +20,7 @@ from xic_extractor.peak_detection.physical_peak_models import (
     PhysicalPeakEvaluation,
 )
 from xic_extractor.peak_detection.traces import Trace
-from xic_extractor.sample_metadata import SampleMetadata
+from xic_extractor.samples.metadata import SampleMetadata
 
 
 class PeakObservationContractError(ValueError):

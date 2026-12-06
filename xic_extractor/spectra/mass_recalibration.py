@@ -15,10 +15,10 @@ from xic_extractor.mass_accuracy import (
     mz_tolerance_da,
     ppm_scale_factor,
 )
-from xic_extractor.ms2_scan_models import Ms2PrecursorMetadata
 from xic_extractor.processing_identity import AcquisitionSourceExpectation
-from xic_extractor.raw_reader_errors import RawReaderError
-from xic_extractor.xic_models import XICRequest, XICTrace
+from xic_extractor.raw.errors import RawReaderError
+from xic_extractor.spectra.ms2_scan_models import Ms2PrecursorMetadata
+from xic_extractor.spectra.xic_models import XICRequest, XICTrace
 
 _RECORDED_PRECURSOR_ROUNDING_MZ = 1e-4
 

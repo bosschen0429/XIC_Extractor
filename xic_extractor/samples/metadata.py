@@ -8,8 +8,8 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Literal
 
-from xic_extractor.sample_groups import SAMPLE_CODE as _SAMPLE_CODE
-from xic_extractor.sample_groups import canonicalize_sample_groups
+from xic_extractor.samples.groups import SAMPLE_CODE as _SAMPLE_CODE
+from xic_extractor.samples.groups import canonicalize_sample_groups
 
 SAMPLE_METADATA_SCHEMA_VERSION = "sample_metadata"
 SAMPLE_METADATA_COLUMNS: tuple[str, ...] = (

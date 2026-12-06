@@ -30,7 +30,7 @@ from xic_extractor.alignment.sample_rt_calibration import (
     BatchRtCalibration,
     ordinary_anchor_min_samples,
 )
-from xic_extractor.injection_timeline import InjectionSequence
+from xic_extractor.samples.injection_timeline import InjectionSequence
 
 if TYPE_CHECKING:
     from xic_extractor.alignment.rt_anchors import RtAnchorObservation

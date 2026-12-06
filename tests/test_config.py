@@ -3,13 +3,13 @@ import pytest
 from xic_extractor.configuration.cid_nl_profile import DEFAULT_CID_NL_MASS_POLICY
 from xic_extractor.configuration.models import ConfigError
 from xic_extractor.configuration.settings import resolve_settings
+from xic_extractor.configuration.settings_schema import CANONICAL_SETTINGS_DEFAULTS
 from xic_extractor.configuration.targeted_strategy import TARGET_MZ_TOLERANCE_PPM
 from xic_extractor.configuration.targets import (
     parse_target_rows,
     read_istd_targets,
     read_targets,
 )
-from xic_extractor.settings_schema import CANONICAL_SETTINGS_DEFAULTS
 
 
 def _target_row(**overrides):

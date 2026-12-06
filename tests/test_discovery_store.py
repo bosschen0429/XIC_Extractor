@@ -26,8 +26,8 @@ from xic_extractor.discovery.store import (
     open_discovery,
     read_discovery_batch,
 )
-from xic_extractor.ms2_scan_models import Ms2PrecursorMetadata
-from xic_extractor.precursor_evidence import Ms1PrecursorObservation
+from xic_extractor.spectra.ms2_scan_models import Ms2PrecursorMetadata
+from xic_extractor.spectra.precursor_evidence import Ms1PrecursorObservation
 
 _LOSSES = {"DNA_dR": 116.0474, "R": 132.0423}
 

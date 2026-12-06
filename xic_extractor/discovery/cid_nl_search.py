@@ -181,7 +181,7 @@ def _open_source_bound_raw(
     timing_recorder: TimingRecorder,
 ) -> AbstractContextManager[DiscoveryRawHandle]:
     """The production reader, bound to the RAW revision the run spec fingerprinted."""
-    from xic_extractor.raw_reader import open_raw
+    from xic_extractor.raw.reader import open_raw
 
     return cast(
         AbstractContextManager[DiscoveryRawHandle],

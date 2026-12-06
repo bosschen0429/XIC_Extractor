@@ -3,14 +3,14 @@ from types import SimpleNamespace
 
 import pytest
 
-from xic_extractor import raw_reader_errors
+from xic_extractor.raw import errors as raw_reader_errors
 
 
 def test_injection_header_reads_vendor_clock_source_and_method(monkeypatch):
     from contextlib import contextmanager
     from datetime import datetime
 
-    from xic_extractor import raw_reader
+    from xic_extractor.raw import reader as raw_reader
 
     raw = SimpleNamespace(
         SampleInformation=SimpleNamespace(
@@ -45,7 +45,8 @@ def test_injection_header_reads_vendor_clock_source_and_method(monkeypatch):
 
 
 def test_sld_reader_projects_sequence_rows_without_clock(monkeypatch):
-    from xic_extractor import raw_reader, raw_sequence
+    from xic_extractor.raw import reader as raw_reader
+    from xic_extractor.raw import sequence as raw_sequence
 
     sequence = SimpleNamespace(
         IsError=False,

@@ -443,7 +443,7 @@ def _ordered_batch(shift, *, runs: int = 30) -> dict[str, dict[str, float]]:
 
 
 def _calibrate_ordered(detected, *, with_order: bool = True, runs: int = 30):
-    from xic_extractor.injection_timeline import InjectionSequence
+    from xic_extractor.samples.injection_timeline import InjectionSequence
 
     order = {sample: run for run, sample in enumerate(ORDERED[:runs])}
     return build_batch_rt_calibration(

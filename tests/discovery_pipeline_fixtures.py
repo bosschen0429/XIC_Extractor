@@ -19,11 +19,11 @@ from xic_extractor.discovery.processing_run_spec_adapter import (
     compile_discovery_processing_run_spec,
 )
 from xic_extractor.discovery.settings import DiscoverySettings
-from xic_extractor.ms2_scan_models import Ms2Scan, Ms2ScanEvent
 from xic_extractor.processing_identity import (
     AcquisitionSourceIdentity,
 )
-from xic_extractor.xic_models import XICRequest, XICTrace
+from xic_extractor.spectra.ms2_scan_models import Ms2Scan, Ms2ScanEvent
+from xic_extractor.spectra.xic_models import XICRequest, XICTrace
 
 NEUTRAL_LOSS_DA = 116.0474
 
@@ -209,7 +209,7 @@ def vendor_fake_open_raw(job):
     from types import SimpleNamespace
 
     from tests.cid_nl_raw_fixture import _FakeRaw, _FakeThermoRaw, _working_imports
-    from xic_extractor.raw_reader import open_raw
+    from xic_extractor.raw.reader import open_raw
 
     raw_path = job.acquisition_input.raw_path
     mode = raw_path.read_text()

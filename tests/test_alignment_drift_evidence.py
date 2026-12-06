@@ -12,7 +12,7 @@ from xic_extractor.alignment.sample_rt_calibration import (
     BatchRtCalibrationAccumulator,
 )
 from xic_extractor.configuration.models import Target
-from xic_extractor.injection_timeline import InjectionSequence
+from xic_extractor.samples.injection_timeline import InjectionSequence
 
 
 def test_measured_istd_binding_uses_observed_peak_not_expected_rt() -> None:

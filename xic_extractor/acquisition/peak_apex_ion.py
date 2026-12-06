@@ -4,7 +4,7 @@ from collections.abc import Callable
 
 import numpy as np
 
-from xic_extractor.acquisition_contract import AcquiredTrace
+from xic_extractor.acquisition.contract import AcquiredTrace
 from xic_extractor.mass_accuracy import mz_window, weighted_ion_mz
 
 MS1Centroid = Callable[[float, float, float], tuple[float, float] | None]

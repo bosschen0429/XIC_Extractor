@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from xic_extractor.raw_reader import (
+from xic_extractor.raw.reader import (
     RawFileHandle,
     RawSampleHeader,
     _ThermoApi,

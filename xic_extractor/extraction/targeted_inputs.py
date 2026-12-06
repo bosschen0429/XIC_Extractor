@@ -5,19 +5,19 @@ from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path
 
-from xic_extractor.analysis_set import AnalysisSet, AnalysisSetEntry
 from xic_extractor.configuration.models import ExtractionConfig
-from xic_extractor.injection_timeline import InjectionSequence
 from xic_extractor.processing_identity import (
     AcquisitionSourceIdentity,
     IdentityContractError,
     build_local_acquisition_source_identity,
 )
-from xic_extractor.raw_sequence import read_analysis_set
-from xic_extractor.raw_source_binding import (
+from xic_extractor.raw.sequence import read_analysis_set
+from xic_extractor.raw.source_binding import (
     THERMO_RAW_ACQUISITION_FORMAT,
     THERMO_RAW_OBSERVATION_NAMESPACE,
 )
+from xic_extractor.samples.analysis_set import AnalysisSet, AnalysisSetEntry
+from xic_extractor.samples.injection_timeline import InjectionSequence
 
 
 @dataclass(frozen=True)

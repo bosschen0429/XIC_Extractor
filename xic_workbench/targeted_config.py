@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from xic_extractor.settings_schema import CANONICAL_SETTINGS_DEFAULTS
+from xic_extractor.configuration.settings_schema import CANONICAL_SETTINGS_DEFAULTS
 
 _SETTING_FIELDS: tuple[tuple[str, str, str, dict[str, Any]], ...] = (
     ("data_dir", "RAW 資料夾", "folder", {}),

@@ -41,7 +41,7 @@ from xic_extractor.configuration.execution_profile import (
 )
 from xic_extractor.configuration.mass_recalibration import MassRecalibration
 from xic_extractor.execution.timing import TimingRecorder
-from xic_extractor.sample_metadata import SampleMetadata
+from xic_extractor.samples.metadata import SampleMetadata
 
 SETTINGS = replace(_settings(), mass_recalibration=MassRecalibration.NONE)
 

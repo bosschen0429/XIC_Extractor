@@ -16,7 +16,6 @@ from xic_extractor.alignment.completion import (
 from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.alignment.result.application_result import TargetMeasurements
 from xic_extractor.alignment.rt_frame import SampleRtFrame
-from xic_extractor.analysis_set import discover_raw_files
 from xic_extractor.applications.targeted.application import (
     TargetedApplicationRequest,
     TargetedBatchResult,
@@ -47,8 +46,9 @@ from xic_extractor.processing_identity import (
     AcquisitionSourceExpectation,
     AcquisitionSourceIdentity,
 )
-from xic_extractor.raw_source_binding import stat_identity
-from xic_extractor.sample_metadata import SampleMetadata
+from xic_extractor.raw.source_binding import stat_identity
+from xic_extractor.samples.analysis_set import discover_raw_files
+from xic_extractor.samples.metadata import SampleMetadata
 
 
 @dataclass(frozen=True, slots=True)

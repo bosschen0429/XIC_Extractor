@@ -6,7 +6,7 @@ import argparse
 from collections.abc import Sequence
 from pathlib import Path
 
-from xic_extractor.thermo_reader_install import (
+from xic_extractor.raw.thermo_install import (
     THERMO_LICENSE_URL,
     THERMO_READER_VERSION,
     ThermoReaderInstallError,

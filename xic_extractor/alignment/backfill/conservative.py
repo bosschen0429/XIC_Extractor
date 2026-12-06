@@ -39,7 +39,7 @@ from xic_extractor.peak_detection.physical_peak_models import (
     PHYSICAL_PEAK_BACKFILL_POLICY,
     PreparedSignalResult,
 )
-from xic_extractor.sample_metadata import SampleMetadata
+from xic_extractor.samples.metadata import SampleMetadata
 
 ACTIVATION_ELIGIBLE_SAMPLE_ROLES = frozenset({"sample", "qc"})
 

@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Literal
 from xic_extractor.alignment.cross_sample.peak_groups import (
     CrossSamplePeakGroupHypothesis,
 )
-from xic_extractor.sample_metadata import SampleMetadata
+from xic_extractor.samples.metadata import SampleMetadata
 
 if TYPE_CHECKING:
     from xic_extractor.alignment.backfill.conservative import (

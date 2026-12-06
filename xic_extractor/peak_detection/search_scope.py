@@ -8,7 +8,7 @@ from xic_extractor.peak_detection.cid_nl_method_subject import (
     CidNlMethodSubject,
     UntargetedCidNlMethodSubjectBatch,
 )
-from xic_extractor.sample_metadata import SampleMetadata
+from xic_extractor.samples.metadata import SampleMetadata
 
 SEARCH_SCOPE_SCHEMA_VERSION = "search_scope"
 

@@ -33,8 +33,8 @@ from tests.workbench_browser_fixtures import fake_runs as fake_runs
 from tests.workbench_browser_fixtures import reader_ready as reader_ready
 from tests.workbench_browser_fixtures import workbench as workbench
 from tests.workbench_browser_fixtures import workbench_defaults as workbench_defaults
-from xic_extractor.sample_metadata import SampleMetadata, load_sample_metadata
-from xic_extractor.settings_schema import CANONICAL_SETTINGS_DEFAULTS
+from xic_extractor.configuration.settings_schema import CANONICAL_SETTINGS_DEFAULTS
+from xic_extractor.samples.metadata import SampleMetadata, load_sample_metadata
 from xic_workbench.config_io import read_settings, write_application_settings
 from xic_workbench.samples import sample_annotations_path, save_batch_samples
 
@@ -120,7 +120,8 @@ def test_sequence_warnings_are_visible_in_sample_loading(
 def test_sample_import_preview_finishes_or_stops_without_losing_confirmed_samples(
     workbench, config_dir, tmp_path, monkeypatch, outcome
 ):
-    from xic_extractor import raw_sequence, sample_metadata
+    from xic_extractor.raw import sequence as raw_sequence
+    from xic_extractor.samples import metadata as sample_metadata
     from xic_workbench.samples import save_batch_samples
 
     page = workbench
@@ -219,7 +220,7 @@ def test_sample_import_preview_finishes_or_stops_without_losing_confirmed_sample
 def test_stopping_a_listing_drops_the_input_changed_while_it_ran(
     workbench, config_dir, tmp_path, monkeypatch
 ):
-    from xic_extractor import raw_sequence
+    from xic_extractor.raw import sequence as raw_sequence
 
     page = workbench
     install_fake_raw_headers(monkeypatch)
@@ -269,7 +270,7 @@ def test_targeted_reports_sequence_warnings_before_analysis_and_after_reload(
     from tests.analysis_set_fixtures import header
     from tests.targeted_cli_fixtures import install_gaussian_reader
     from xic_extractor import extractor
-    from xic_extractor.raw_reader_errors import RawReaderError
+    from xic_extractor.raw.errors import RawReaderError
 
     page = workbench
     install_gaussian_reader(monkeypatch, lambda _path: 1000)
@@ -289,7 +290,7 @@ def test_targeted_reports_sequence_warnings_before_analysis_and_after_reload(
             path.stem,
         )
 
-    monkeypatch.setattr("xic_extractor.raw_sequence._analysis_header", read_header)
+    monkeypatch.setattr("xic_extractor.raw.sequence._analysis_header", read_header)
     release = threading.Event()
 
     acquire = extractor.acquire

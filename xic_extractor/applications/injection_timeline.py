@@ -23,7 +23,6 @@ from statistics import median
 from time import perf_counter
 from typing import Any
 
-from xic_extractor.analysis_set import discover_raw_files
 from xic_extractor.configuration.execution_profile import RAW_HEADER_READ_THREADS
 from xic_extractor.diagnostics.injection_timeline_review import (
     PerturbationPolicy,
@@ -35,9 +34,10 @@ from xic_extractor.diagnostics.injection_timeline_review import (
     validate_perturbation_policy,
 )
 from xic_extractor.execution.workers import iter_thread_results
-from xic_extractor.injection_timeline import build_injection_timeline
-from xic_extractor.raw_reader import preflight_raw_reader, read_raw_injection_header
-from xic_extractor.raw_sequence import read_sld_injections
+from xic_extractor.raw.reader import preflight_raw_reader, read_raw_injection_header
+from xic_extractor.raw.sequence import read_sld_injections
+from xic_extractor.samples.analysis_set import discover_raw_files
+from xic_extractor.samples.injection_timeline import build_injection_timeline
 
 TRACE_STATISTICS = ("start", "mean", "min", "max", "end", "start vs neighbours")
 _COLUMNS = (

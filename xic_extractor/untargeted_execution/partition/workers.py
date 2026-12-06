@@ -26,7 +26,7 @@ from xic_extractor.peak_detection.cid_nl_method_assessment import (
 from xic_extractor.peak_detection.cid_nl_peak_support_models import (
     DdaCidNlPeakSupportPolicy,
 )
-from xic_extractor.raw_reader import RawFileHandle, ensure_assemblies_loaded, open_raw
+from xic_extractor.raw.reader import RawFileHandle, ensure_assemblies_loaded, open_raw
 from xic_extractor.untargeted_execution.partition import (
     cid_nl_backfill_acquisition,
 )

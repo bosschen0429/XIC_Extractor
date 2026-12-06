@@ -14,8 +14,8 @@ from xic_extractor.matrix_curation.steps import (
     StepPreset,
     StepResult,
 )
-from xic_extractor.sample_groups import canonicalize_sample_groups, sample_group_key
-from xic_extractor.sample_metadata import SampleMetadata
+from xic_extractor.samples.groups import canonicalize_sample_groups, sample_group_key
+from xic_extractor.samples.metadata import SampleMetadata
 
 PASS, FAIL, NOT_APPLIED = "pass", "fail", "not_applied"
 QC_DELETE, QC_OVERRIDDEN = "delete", "overridden_by_mnar"

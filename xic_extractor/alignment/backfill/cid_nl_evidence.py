@@ -10,7 +10,7 @@ from xic_extractor.peak_detection.cid_nl_method_assessment import (
     is_unsearched_cid_nl_discovery_assessment,
 )
 from xic_extractor.peak_detection.peak_hypothesis_identity import MeasuredPeakHypothesis
-from xic_extractor.sample_metadata import SampleMetadata
+from xic_extractor.samples.metadata import SampleMetadata
 
 type BackfillPeakAssignment = (
     MeasuredPeakHypothesis | Literal["claimed_elsewhere", "unassigned"]

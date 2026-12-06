@@ -8,6 +8,9 @@ expanding these tables.
 
 | Surface | Owns | Does not own |
 | --- | --- | --- |
+| `raw/` | Thermo DLL loading, native handle lifecycle, RAW/SLD sequence reading, source binding and centroid/superwindow readers | mass recalibration arithmetic, peak detection or workflow policy |
+| `spectra/` | MS1/MS2 scan and XIC trace data models, precursor/MS2 trace evidence and in-memory mass recalibration arithmetic | Thermo DLL calls, RAW handle ownership or output writers |
+| `samples/` | sample metadata parsing, RAW mapping, role inference, sample groups, analysis sets and injection timelines | RAW acquisition, grouping decisions or workbook rendering |
 | `configuration/` | settings, target/config loading, validation, typed runtime settings | extraction or rendering |
 | `applications/targeted/` | admits the request, checks acquired rows against its RAW samples and targets, and [publishes the completed workbook](../../xic_extractor/applications/targeted/output_boundary.py) | deciding which area to report, reading spectra or formatting the workbook |
 | `applications/untargeted/` | complete method routing, frozen run inputs, Discovery-to-Matrix CID-NL composition or Delta Mass diagnostics, stage outputs and cancellation; Alignment from existing Discovery remains a separate intent | grouping, cell decisions, a second runtime owner or writer algorithm |
@@ -42,7 +45,7 @@ filenames. Files saved only to replay the Matrix stage are not downloads.
 
 | Cross-cutting owner | Responsibility |
 | --- | --- |
-| `sample_metadata.py` | sample metadata parsing, RAW mapping and role inference; a run's samples are `SampleMetadata` rows |
+| `samples/metadata.py` | sample metadata parsing, RAW mapping and role inference; a run's samples are `SampleMetadata` rows |
 | `matrix_curation/` | post-Alignment curation over a published Matrix and its export; never Alignment decisions or normalization |
 | [`EvidenceLocator`](../../xic_extractor/evidence_artifacts.py) | tells a reader where the explanation and Matrix are and which attempt to expect; it does not certify their contents |
 
@@ -78,15 +81,15 @@ resources in `configuration/data/`.
 
 ## RAW Acquisition
 
-- `raw_reader` loads the Thermo DLL, opens and closes native handles, and
+- `raw.reader` loads the Thermo DLL, opens and closes native handles, and
   copies RAW/SLD facts into Python values. Its caller controls how long to
   keep a handle open; only the adapter calls the DLL.
-- `raw_mass_recalibration` owns in-memory restoration decisions and arithmetic;
+- `spectra.mass_recalibration` owns in-memory restoration decisions and arithmetic;
   it is not implemented by a facade.
 
 | When a user opens a curve | Who supplies the trace? | Who owns the RAW handle lifetime? |
 | --- | --- | --- |
-| Targeted workbook | The workbook supplies saved facts/settings. [`acquisition.review_xics`](../../xic_extractor/acquisition/review_xics.py) prepares full XICs and near-ISTD diagnostics; [`xic_inspector.targeted_curves`](../../xic_inspector/targeted_curves.py) builds the display bundle. | The acquisition reader opens each sample with `raw_reader` and closes it after reading the requested targets. |
+| Targeted workbook | The workbook supplies saved facts/settings. [`acquisition.review_xics`](../../xic_extractor/acquisition/review_xics.py) prepares full XICs and near-ISTD diagnostics; [`xic_inspector.targeted_curves`](../../xic_inspector/targeted_curves.py) builds the display bundle. | The acquisition reader opens each sample with `raw.reader` and closes it after reading the requested targets. |
 | Untargeted Alignment | [`xic_workbench.review_curves`](../../xic_workbench/review_curves.py) uses saved curves when available; for missing traces or a same-m/z diagnostic view it reads RAW windows using the run's settings. | The [Workbench review workspace](../../xic_workbench/workspace.py) keeps handles across window reads and closes them when it replaces or closes the opened result. |
 
 Neither review path reselects a peak or writes back an area. Targeted near-ISTD

@@ -9,7 +9,6 @@ from dataclasses import fields, replace
 from pathlib import Path
 
 from xic_extractor.alignment_explanation.errors import RawFolderError
-from xic_extractor.analysis_set import discover_raw_files
 from xic_extractor.configuration.cid_nl_profile import CidNlMassPolicy
 from xic_extractor.configuration.mass_recalibration import (
     VENDOR_MASS_RECALIBRATION_RESULT,
@@ -34,11 +33,12 @@ from xic_extractor.discovery.ms2_events import (
 from xic_extractor.discovery.store import DISCOVERY_ARTIFACT_NAME
 from xic_extractor.evidence.pt_envelope import EnvelopeTrace, compare_pt_envelope
 from xic_extractor.mass_accuracy import mz_tolerance_da
-from xic_extractor.precursor_evidence import PrecursorMassScope
 from xic_extractor.presets.apply import apply_to_discovery
 from xic_extractor.presets.loader import load_preset
-from xic_extractor.raw_reader import open_raw
-from xic_extractor.xic_models import XICRequest
+from xic_extractor.raw.reader import open_raw
+from xic_extractor.samples.analysis_set import discover_raw_files
+from xic_extractor.spectra.precursor_evidence import PrecursorMassScope
+from xic_extractor.spectra.xic_models import XICRequest
 
 
 def acquire_delta_mass_review(

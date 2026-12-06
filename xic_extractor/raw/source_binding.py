@@ -9,7 +9,7 @@ from xic_extractor.processing_identity import (
     IdentityContractError,
     fingerprint_file_content,
 )
-from xic_extractor.raw_reader_errors import RawReaderError
+from xic_extractor.raw.errors import RawReaderError
 
 THERMO_RAW_ACQUISITION_FORMAT = "thermo_raw"
 THERMO_MS_DEVICE = "MS"

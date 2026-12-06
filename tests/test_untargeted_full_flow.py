@@ -27,7 +27,7 @@ from xic_extractor.discovery.store import (
 )
 from xic_extractor.presets import load_preset
 from xic_extractor.presets.delta_mass import resolve_delta_mass_discovery
-from xic_extractor.sample_metadata import SampleMetadata, load_sample_metadata
+from xic_extractor.samples.metadata import SampleMetadata, load_sample_metadata
 from xic_workbench.application import create_workspace
 from xic_workbench.methods import method_details
 from xic_workbench.untargeted import parse_request
@@ -162,7 +162,7 @@ def test_complete_cid_nl_matches_workbench_intake_with_sample_values(
 
 def test_complete_cid_nl_aligns_the_resolved_acquisitions(tmp_path, monkeypatch):
     from xic_extractor.applications.untargeted import application
-    from xic_extractor.injection_timeline import PreviousInjection
+    from xic_extractor.samples.injection_timeline import PreviousInjection
 
     raw_dir = tmp_path / "raw"
     sample_stems = ("first", "second", "third", "fourth")
@@ -190,7 +190,7 @@ def test_complete_cid_nl_aligns_the_resolved_acquisitions(tmp_path, monkeypatch)
         minute, role, name, method = facts[path]
         return replace(header(str(path), minute), instrument_method=method), role, name
 
-    monkeypatch.setattr("xic_extractor.raw_sequence._analysis_header", read_header)
+    monkeypatch.setattr("xic_extractor.raw.sequence._analysis_header", read_header)
     monkeypatch.setattr(
         "xic_extractor.untargeted_execution.batch_split.read_raw_injection_header",
         lambda path, _dll: header(str(path), facts[path][0]),

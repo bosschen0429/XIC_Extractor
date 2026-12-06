@@ -10,20 +10,20 @@ from io import StringIO
 from pathlib import Path
 from typing import Any
 
-from xic_extractor.analysis_set import (
+from xic_extractor.configuration.paths import sample_annotations_path
+from xic_extractor.raw.sequence import read_analysis_set
+from xic_extractor.samples.analysis_set import (
     AnalysisKind,
     AnalysisSet,
     discover_raw_files,
     raws_by_name,
 )
-from xic_extractor.configuration.paths import sample_annotations_path
-from xic_extractor.raw_sequence import read_analysis_set
-from xic_extractor.sample_groups import (
+from xic_extractor.samples.groups import (
     canonicalize_sample_groups,
     resolve_sample_group,
     sample_group_key,
 )
-from xic_extractor.sample_metadata import (
+from xic_extractor.samples.metadata import (
     SAMPLE_METADATA_COLUMNS,
     SAMPLE_METADATA_SCHEMA_VERSION,
     SAMPLE_ROLES,

@@ -25,7 +25,7 @@ from xic_extractor.alignment.injection_displacement import (
 
 if TYPE_CHECKING:
     from xic_extractor.alignment.sample_rt_calibration import BatchRtCalibration
-    from xic_extractor.injection_timeline import InjectionSequence
+    from xic_extractor.samples.injection_timeline import InjectionSequence
 
 SEGMENT_END_MIN = 8.5
 _DECAY_MIN = 5.26

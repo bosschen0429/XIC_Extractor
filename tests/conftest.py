@@ -70,12 +70,12 @@ def _isolate_raw_reader_assembly_cache(
     monkeypatch: pytest.MonkeyPatch,
 ) -> Iterator[None]:
     """Isolate fake DLL loads without importing RAW support for unrelated tests."""
-    raw_reader = sys.modules.get("xic_extractor.raw_reader")
+    raw_reader = sys.modules.get("xic_extractor.raw.reader")
 
     if raw_reader is not None:
         monkeypatch.setattr(raw_reader, "_ASSEMBLIES_LOADED", False)
     yield
     if raw_reader is None:
-        imported_reader = sys.modules.get("xic_extractor.raw_reader")
+        imported_reader = sys.modules.get("xic_extractor.raw.reader")
         if imported_reader is not None:
             vars(imported_reader)["_ASSEMBLIES_LOADED"] = False

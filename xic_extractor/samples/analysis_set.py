@@ -8,12 +8,12 @@ from functools import cached_property
 from pathlib import Path, PureWindowsPath
 from typing import Literal
 
-from xic_extractor.injection_timeline import (
+from xic_extractor.samples.injection_timeline import (
     Injection,
     InjectionSequence,
     PreviousInjection,
 )
-from xic_extractor.sample_metadata import (
+from xic_extractor.samples.metadata import (
     SAMPLE_ROLES,
     SampleMetadata,
     SampleRole,

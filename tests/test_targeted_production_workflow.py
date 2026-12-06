@@ -25,7 +25,6 @@ from xic_extractor.extraction.targeted_inputs import (
     THERMO_RAW_ACQUISITION_FORMAT,
     THERMO_RAW_OBSERVATION_NAMESPACE,
 )
-from xic_extractor.ms2_scan_models import Ms2Scan, Ms2ScanEvent
 from xic_extractor.peak_detection.physical_peak_evaluation import (
     evaluate_physical_peak,
     prepare_physical_signal,
@@ -34,6 +33,7 @@ from xic_extractor.processing_identity import (
     AcquisitionSourceExpectation,
     build_local_acquisition_source_identity,
 )
+from xic_extractor.spectra.ms2_scan_models import Ms2Scan, Ms2ScanEvent
 
 
 @pytest.fixture(autouse=True)

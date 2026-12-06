@@ -26,8 +26,8 @@ from xic_extractor.alignment.injection_displacement import (
 )
 from xic_extractor.alignment.ownership_models import SampleLocalMS1Owner
 from xic_extractor.alignment.sample_rt_calibration import RtEstimate
-from xic_extractor.injection_timeline import InjectionSequence
-from xic_extractor.sample_metadata import SampleMetadata
+from xic_extractor.samples.injection_timeline import InjectionSequence
+from xic_extractor.samples.metadata import SampleMetadata
 
 if TYPE_CHECKING:
     from xic_extractor.alignment.rt_drift import RtDriftModel

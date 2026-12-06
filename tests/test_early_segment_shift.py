@@ -15,7 +15,7 @@ from xic_extractor.alignment.sample_rt_calibration import (
     RtCalibrationPolicy,
     SampleRtCalibration,
 )
-from xic_extractor.injection_timeline import InjectionSequence
+from xic_extractor.samples.injection_timeline import InjectionSequence
 
 REFERENCES = (("first", 9.0), ("second", 12.5))
 FADING = (8.4544, 12.2195)

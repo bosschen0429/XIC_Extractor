@@ -24,7 +24,7 @@ from xic_extractor.alignment.cid_nl_initial_grouping import (
     regroup_cid_nl_grouping,
 )
 from xic_extractor.alignment.config import AlignmentConfig
-from xic_extractor.sample_metadata import SampleMetadata
+from xic_extractor.samples.metadata import SampleMetadata
 
 
 @pytest.mark.parametrize(

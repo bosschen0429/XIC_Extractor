@@ -64,7 +64,7 @@ from xic_extractor.output.alignment.matrix_output_contract import (
     read_matrix_identities,
 )
 from xic_extractor.output.alignment.run_metadata import metadata_bytes
-from xic_extractor.sample_metadata import (
+from xic_extractor.samples.metadata import (
     SAMPLE_METADATA_COLUMNS,
     SAMPLE_METADATA_SCHEMA_VERSION,
     SampleMetadata,

@@ -41,7 +41,7 @@ def run_alignment_fixture(tmp_path, monkeypatch, scenario):
     from xic_extractor.output.alignment.tsv_writer import write_alignment_tsvs
     from xic_extractor.presets.apply import apply_to_discovery
     from xic_extractor.presets.loader import load_preset
-    from xic_extractor.sample_metadata import SampleMetadata
+    from xic_extractor.samples.metadata import SampleMetadata
 
     preset = tmp_path / "method.toml"
     mode = "intersection" if scenario == "all_hold" else "union"

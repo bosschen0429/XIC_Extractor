@@ -20,7 +20,7 @@ from tests.workbench_browser_fixtures import reader_ready as reader_ready
 from tests.workbench_browser_fixtures import workbench as workbench
 from tests.workbench_browser_fixtures import workbench_defaults as workbench_defaults
 from xic_extractor.diagnostics import delta_mass_review_acquisition as acquisition
-from xic_extractor.xic_models import XICTrace
+from xic_extractor.spectra.xic_models import XICTrace
 
 pytestmark = pytest.mark.browser_e2e
 pytest_plugins = ("tests.browser_diagnostics",)

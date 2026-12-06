@@ -46,9 +46,9 @@ from xic_extractor.execution.workers import WorkerAdmissionPool
 from xic_extractor.peak_detection.cid_nl_method_subject import (
     UntargetedCidNlMethodSubjectBatch,
 )
-from xic_extractor.raw_mass_recalibration import PreparedRawMassRecalibration
-from xic_extractor.raw_reader import ensure_assemblies_loaded
-from xic_extractor.sample_metadata import SampleMetadata
+from xic_extractor.raw.reader import ensure_assemblies_loaded
+from xic_extractor.samples.metadata import SampleMetadata
+from xic_extractor.spectra.mass_recalibration import PreparedRawMassRecalibration
 from xic_extractor.untargeted_execution.execution_result import (
     CompletedUntargetBatchWorkflowResult,
 )

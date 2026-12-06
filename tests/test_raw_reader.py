@@ -6,11 +6,11 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from xic_extractor import raw_reader_errors
+from xic_extractor.raw import errors as raw_reader_errors
 
 
 def test_importing_raw_reader_does_not_import_clr() -> None:
-    module = importlib.import_module("xic_extractor.raw_reader")
+    module = importlib.import_module("xic_extractor.raw.reader")
 
     assert "clr" not in module.__dict__
 
@@ -18,8 +18,8 @@ def test_importing_raw_reader_does_not_import_clr() -> None:
 def test_injection_header_translates_missing_ms_device_with_file_context():
     from datetime import datetime
 
-    from xic_extractor.raw_reader import _injection_header
-    from xic_extractor.raw_reader_errors import RawReaderError
+    from xic_extractor.raw.errors import RawReaderError
+    from xic_extractor.raw.reader import _injection_header
 
     class MissingDevice(Exception):
         pass
@@ -49,7 +49,7 @@ def test_default_ms2_acquisition_uses_each_raw_span_without_fixed_ceiling() -> N
     from xic_extractor.configuration.cid_nl_profile import NeutralLossProfile
     from xic_extractor.discovery.ms2_events import collect_strict_nl_events
     from xic_extractor.discovery.settings import DiscoverySettings
-    from xic_extractor.raw_reader import RawFileHandle
+    from xic_extractor.raw.reader import RawFileHandle
 
     settings = DiscoverySettings(
         neutral_loss_profiles=(NeutralLossProfile("NL", 116.0),)
@@ -95,7 +95,7 @@ def test_default_ms2_acquisition_uses_each_raw_span_without_fixed_ceiling() -> N
 
 @pytest.mark.parametrize("bounds", [(4.0, 3.0), (float("nan"), 4.0)])
 def test_default_ms2_acquisition_rejects_invalid_raw_span(bounds) -> None:
-    from xic_extractor.raw_reader import RawFileHandle
+    from xic_extractor.raw.reader import RawFileHandle
 
     raw = _FakeRaw()
     raw.RunHeaderEx = SimpleNamespace(StartTime=bounds[0], EndTime=bounds[1])
@@ -104,7 +104,7 @@ def test_default_ms2_acquisition_rejects_invalid_raw_span(bounds) -> None:
 
 
 def test_parent_ms1_mass_windows_keep_ambiguity_and_share_one_spectrum_read():
-    from xic_extractor.raw_reader import RawFileHandle
+    from xic_extractor.raw.reader import RawFileHandle
 
     calls = []
 
@@ -136,8 +136,8 @@ def test_parent_ms1_mass_windows_keep_ambiguity_and_share_one_spectrum_read():
 
 
 def test_recorded_ms1_scans_give_the_traces_scan_filters_give():
-    from xic_extractor.raw_reader import RawFileHandle
-    from xic_extractor.xic_models import XICRequest
+    from xic_extractor.raw.reader import RawFileHandle
+    from xic_extractor.spectra.xic_models import XICRequest
 
     def vendor():
         return SimpleNamespace(
@@ -173,7 +173,7 @@ def test_recorded_ms1_scans_give_the_traces_scan_filters_give():
 
 
 def test_preflight_reports_missing_pythonnet(tmp_path: Path) -> None:
-    from xic_extractor.raw_reader import preflight_raw_reader
+    from xic_extractor.raw.reader import preflight_raw_reader
 
     errors = preflight_raw_reader(tmp_path, import_module_func=_missing_pythonnet)
 
@@ -181,7 +181,7 @@ def test_preflight_reports_missing_pythonnet(tmp_path: Path) -> None:
 
 
 def test_preflight_reports_missing_dotnet_runtime(tmp_path: Path) -> None:
-    from xic_extractor.raw_reader import preflight_raw_reader
+    from xic_extractor.raw.reader import preflight_raw_reader
 
     tmp_path.mkdir(exist_ok=True)
     _write_expected_dlls(tmp_path)
@@ -200,7 +200,7 @@ def test_preflight_selects_dotnet_runtime_with_packaged_roll_forward_config(
 ) -> None:
     import json
 
-    from xic_extractor.raw_reader import preflight_raw_reader
+    from xic_extractor.raw.reader import preflight_raw_reader
 
     _write_expected_dlls(tmp_path)
     selected: list[tuple[str, dict[str, str]]] = []
@@ -222,7 +222,7 @@ def test_preflight_selects_dotnet_runtime_with_packaged_roll_forward_config(
 def test_direct_assembly_loading_selects_coreclr_before_importing_clr(
     tmp_path: Path, monkeypatch
 ) -> None:
-    from xic_extractor import raw_reader
+    from xic_extractor.raw import reader as raw_reader
 
     monkeypatch.setattr(raw_reader, "_ASSEMBLIES_LOADED", False)
     runtime = None
@@ -253,7 +253,7 @@ def test_direct_assembly_loading_selects_coreclr_before_importing_clr(
 def test_direct_assembly_loading_reports_unavailable_runtime_before_clr(
     tmp_path: Path, monkeypatch
 ) -> None:
-    from xic_extractor import raw_reader
+    from xic_extractor.raw import reader as raw_reader
 
     monkeypatch.setattr(raw_reader, "_ASSEMBLIES_LOADED", False)
     with pytest.raises(
@@ -266,7 +266,7 @@ def test_direct_assembly_loading_reports_unavailable_runtime_before_clr(
 def test_preflight_names_an_xcalibur_folder_as_an_older_rawfilereader(
     tmp_path: Path,
 ) -> None:
-    from xic_extractor.raw_reader import preflight_raw_reader
+    from xic_extractor.raw.reader import preflight_raw_reader
 
     for name in (
         "ThermoFisher.CommonCore.Data.dll",
@@ -281,7 +281,7 @@ def test_preflight_names_an_xcalibur_folder_as_an_older_rawfilereader(
 
 
 def test_preflight_reports_missing_dll_dir(tmp_path: Path) -> None:
-    from xic_extractor.raw_reader import preflight_raw_reader
+    from xic_extractor.raw.reader import preflight_raw_reader
 
     missing = tmp_path / "missing"
     errors = preflight_raw_reader(missing, import_module_func=_working_imports())
@@ -293,7 +293,7 @@ def test_preflight_reports_missing_dll_dir(tmp_path: Path) -> None:
 
 
 def test_preflight_reports_missing_expected_thermo_dll(tmp_path: Path) -> None:
-    from xic_extractor.raw_reader import preflight_raw_reader
+    from xic_extractor.raw.reader import preflight_raw_reader
 
     tmp_path.mkdir(exist_ok=True)
     errors = preflight_raw_reader(tmp_path, import_module_func=_working_imports())
@@ -303,8 +303,8 @@ def test_preflight_reports_missing_expected_thermo_dll(tmp_path: Path) -> None:
 
 
 def test_open_raw_raises_raw_reader_error_when_dll_load_fails(tmp_path: Path) -> None:
-    from xic_extractor.raw_reader import open_raw
-    from xic_extractor.raw_reader_errors import RawReaderError
+    from xic_extractor.raw.errors import RawReaderError
+    from xic_extractor.raw.reader import open_raw
 
     _write_expected_dlls(tmp_path)
     raw_path = tmp_path / "sample.raw"
@@ -320,8 +320,8 @@ def test_open_raw_raises_raw_reader_error_when_dll_load_fails(tmp_path: Path) ->
 
 
 def test_open_raw_raises_raw_reader_error_when_preflight_fails(tmp_path: Path) -> None:
-    from xic_extractor.raw_reader import open_raw
-    from xic_extractor.raw_reader_errors import RawReaderError
+    from xic_extractor.raw.errors import RawReaderError
+    from xic_extractor.raw.reader import open_raw
 
     with pytest.raises(RawReaderError, match="RawFileReader DLL directory"):
         open_raw(
@@ -334,8 +334,8 @@ def test_open_raw_raises_raw_reader_error_when_preflight_fails(tmp_path: Path) -
 def test_open_raw_disposes_vendor_handle_when_select_instrument_fails(
     tmp_path: Path,
 ) -> None:
-    from xic_extractor.raw_reader import open_raw
-    from xic_extractor.raw_reader_errors import RawReaderOpenError
+    from xic_extractor.raw.errors import RawReaderOpenError
+    from xic_extractor.raw.reader import open_raw
 
     class _SelectFailRaw(_FakeRaw):
         def SelectInstrument(self, *_args) -> None:
@@ -359,8 +359,8 @@ def test_open_raw_disposes_vendor_handle_when_select_instrument_fails(
 def test_open_raw_reports_cleanup_failure_after_vendor_open_error(
     tmp_path: Path,
 ) -> None:
-    from xic_extractor.raw_reader import open_raw
-    from xic_extractor.raw_reader_errors import RawReaderOpenError
+    from xic_extractor.raw.errors import RawReaderOpenError
+    from xic_extractor.raw.reader import open_raw
 
     class _CleanupFailRaw(_FakeRaw):
         def SelectInstrument(self, *_args) -> None:
@@ -387,7 +387,7 @@ def test_open_raw_reports_cleanup_failure_after_vendor_open_error(
 
 
 def test_open_raw_loads_only_expected_absolute_dll_paths(tmp_path: Path) -> None:
-    from xic_extractor.raw_reader import EXPECTED_THERMO_DLLS, open_raw
+    from xic_extractor.raw.reader import EXPECTED_THERMO_DLLS, open_raw
 
     _write_expected_dlls(tmp_path)
     raw = SimpleNamespace(SelectInstrument=lambda *_: None)
@@ -407,7 +407,7 @@ def test_open_raw_loads_only_expected_absolute_dll_paths(tmp_path: Path) -> None
 def test_open_raw_binds_only_the_verified_acquisition_source(tmp_path: Path) -> None:
     from xic_extractor.execution.timing import TimingRecorder
     from xic_extractor.processing_identity import build_acquisition_source_identity
-    from xic_extractor.raw_reader import open_raw
+    from xic_extractor.raw.reader import open_raw
 
     _write_expected_dlls(tmp_path)
     raw_path = tmp_path / "sample.raw"
@@ -451,7 +451,7 @@ def test_open_raw_binds_only_the_verified_acquisition_source(tmp_path: Path) -> 
             "unit": "opens",
             "aggregation": "sum",
             "availability": "measured",
-            "source": "xic_extractor.raw_reader.open_raw",
+            "source": "xic_extractor.raw.reader.open_raw",
             "reason": "",
         }
     ]
@@ -460,7 +460,7 @@ def test_open_raw_binds_only_the_verified_acquisition_source(tmp_path: Path) -> 
 def test_open_raw_does_not_observe_success_when_vendor_open_fails(
     tmp_path: Path,
 ) -> None:
-    import xic_extractor.raw_reader as raw_reader
+    import xic_extractor.raw.reader as raw_reader
     from xic_extractor.execution.timing import TimingRecorder
     from xic_extractor.processing_identity import build_acquisition_source_identity
 
@@ -506,8 +506,8 @@ def test_open_raw_rejects_source_identity_for_wrong_adapter_semantics(
     observation_namespace: str,
 ) -> None:
     from xic_extractor.processing_identity import build_acquisition_source_identity
-    from xic_extractor.raw_reader import open_raw
-    from xic_extractor.raw_reader_errors import RawReaderError
+    from xic_extractor.raw.errors import RawReaderError
+    from xic_extractor.raw.reader import open_raw
 
     _write_expected_dlls(tmp_path)
     raw_path = tmp_path / "sample.raw"
@@ -533,8 +533,8 @@ def test_open_raw_rejects_source_identity_for_wrong_adapter_semantics(
 
 def test_open_raw_rejects_path_content_from_another_source(tmp_path: Path) -> None:
     from xic_extractor.processing_identity import build_acquisition_source_identity
-    from xic_extractor.raw_reader import open_raw
-    from xic_extractor.raw_reader_errors import RawReaderError
+    from xic_extractor.raw.errors import RawReaderError
+    from xic_extractor.raw.reader import open_raw
 
     _write_expected_dlls(tmp_path)
     expected_path = tmp_path / "sample-a.raw"
@@ -564,8 +564,8 @@ def test_open_raw_rejects_source_path_replacement_during_vendor_open(
     tmp_path: Path,
 ) -> None:
     from xic_extractor.processing_identity import build_acquisition_source_identity
-    from xic_extractor.raw_reader import open_raw
-    from xic_extractor.raw_reader_errors import RawReaderError
+    from xic_extractor.raw.errors import RawReaderError
+    from xic_extractor.raw.reader import open_raw
 
     _write_expected_dlls(tmp_path)
     raw_path = tmp_path / "sample.raw"
@@ -607,12 +607,12 @@ def test_open_raw_uses_owner_verified_path_state_without_rehashing(
     monkeypatch: pytest.MonkeyPatch,
     local_revision: bool,
 ) -> None:
-    import xic_extractor.raw_reader as raw_reader
-    from xic_extractor import raw_source_binding
+    import xic_extractor.raw.reader as raw_reader
     from xic_extractor.processing_identity import (
         build_acquisition_source_identity,
         build_local_acquisition_source_identity,
     )
+    from xic_extractor.raw import source_binding as raw_source_binding
 
     _write_expected_dlls(tmp_path)
     raw_path = tmp_path / "sample.raw"
@@ -663,7 +663,7 @@ def test_open_raw_rejects_stale_owner_verified_path_state(
     replacement_phase: str,
     local_revision: bool,
 ) -> None:
-    import xic_extractor.raw_reader as raw_reader
+    import xic_extractor.raw.reader as raw_reader
     from xic_extractor.processing_identity import (
         build_acquisition_source_identity,
         build_local_acquisition_source_identity,
@@ -725,9 +725,9 @@ def test_open_raw_rechecks_content_after_vendor_open(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import xic_extractor.raw_reader as raw_reader
-    from xic_extractor import raw_source_binding
+    import xic_extractor.raw.reader as raw_reader
     from xic_extractor.processing_identity import build_acquisition_source_identity
+    from xic_extractor.raw import source_binding as raw_source_binding
 
     _write_expected_dlls(tmp_path)
     raw_path = tmp_path / "sample.raw"
@@ -767,7 +767,7 @@ def test_open_raw_rechecks_content_after_vendor_open(
 
 
 def test_raw_file_handle_exit_disposes_raw_object() -> None:
-    from xic_extractor.raw_reader import RawFileHandle
+    from xic_extractor.raw.reader import RawFileHandle
 
     raw = _FakeRaw()
     with RawFileHandle(raw, _fake_thermo(raw)):
@@ -777,7 +777,7 @@ def test_raw_file_handle_exit_disposes_raw_object() -> None:
 
 
 def test_ms1_centroid_reads_the_most_intense_centroid_in_range() -> None:
-    from xic_extractor.raw_reader import RawFileHandle
+    from xic_extractor.raw.reader import RawFileHandle
 
     raw = _FakeRaw(
         filters={
@@ -797,7 +797,7 @@ def test_ms1_centroid_reads_the_most_intense_centroid_in_range() -> None:
 
 
 def test_iter_ms2_scans_yields_parsed_scans() -> None:
-    from xic_extractor.raw_reader import RawFileHandle
+    from xic_extractor.raw.reader import RawFileHandle
 
     raw = _FakeRaw(
         filters={1: _FakeFilter(is_ms2=True, precursor_mz=258.1)},
@@ -818,7 +818,7 @@ def test_iter_ms2_scans_yields_parsed_scans() -> None:
 
 
 def test_iter_ms2_scans_skips_non_ms2_scans() -> None:
-    from xic_extractor.raw_reader import RawFileHandle
+    from xic_extractor.raw.reader import RawFileHandle
 
     raw = _FakeRaw(filters={1: _FakeFilter(is_ms2=False, precursor_mz=258.1)})
     handle = RawFileHandle(raw, _fake_thermo(raw))
@@ -827,7 +827,7 @@ def test_iter_ms2_scans_skips_non_ms2_scans() -> None:
 
 
 def test_iter_ms2_scans_reports_missing_precursor_reaction() -> None:
-    from xic_extractor.raw_reader import RawFileHandle
+    from xic_extractor.raw.reader import RawFileHandle
 
     raw = _FakeRaw(filters={1: _FakeFilter(is_ms2=True, precursor_mz=258.1)})
     raw.filters[1].Filter.Reactions = []
@@ -841,7 +841,7 @@ def test_iter_ms2_scans_reports_missing_precursor_reaction() -> None:
 
 
 def test_iter_ms2_scans_reads_precursor_from_scan_filter_get_reaction() -> None:
-    from xic_extractor.raw_reader import RawFileHandle
+    from xic_extractor.raw.reader import RawFileHandle
 
     raw = _FakeRaw(
         filters={1: _FakeScanFilterWithReaction(precursor_mz=537.0779)},
@@ -873,7 +873,7 @@ def test_raw_monoisotopic_precursor_recovers_direct_nl_without_widening_isolatio
     from xic_extractor.configuration.cid_nl_profile import NeutralLossProfile
     from xic_extractor.discovery.ms2_events import discovery_events_from_scan
     from xic_extractor.discovery.settings import DiscoverySettings
-    from xic_extractor.raw_reader import RawFileHandle
+    from xic_extractor.raw.reader import RawFileHandle
 
     scan_filter = _FakeScanFilterWithReaction(precursor_mz=selected)
     scan_filter.reaction.IsolationWidth = 1.6
@@ -918,7 +918,7 @@ def test_raw_monoisotopic_precursor_recovers_direct_nl_without_widening_isolatio
 
 
 def test_iter_ms2_scans_yields_parse_error_events() -> None:
-    from xic_extractor.raw_reader import RawFileHandle
+    from xic_extractor.raw.reader import RawFileHandle
 
     raw = _FakeRaw(
         filters={1: _FakeFilter(is_ms2=True, precursor_mz=258.1)},
@@ -936,7 +936,7 @@ def test_iter_ms2_scans_yields_parse_error_events() -> None:
 
 
 def test_iter_ms2_scan_subset_matches_full_window_for_selected_scans() -> None:
-    from xic_extractor.raw_reader import RawFileHandle
+    from xic_extractor.raw.reader import RawFileHandle
 
     class _TrackingRaw(_FakeRaw):
         def __init__(self, **kwargs):
@@ -989,8 +989,8 @@ def test_iter_ms2_scan_subset_matches_full_window_for_selected_scans() -> None:
 
 
 def test_precursor_scoped_ms2_window_reads_only_admitted_spectra() -> None:
-    from xic_extractor.precursor_evidence import PrecursorMassScope
-    from xic_extractor.raw_reader import RawFileHandle
+    from xic_extractor.raw.reader import RawFileHandle
+    from xic_extractor.spectra.precursor_evidence import PrecursorMassScope
 
     class _TrackingRaw(_FakeRaw):
         def __init__(self, **kwargs):
@@ -1033,7 +1033,7 @@ def test_precursor_scoped_ms2_window_reads_only_admitted_spectra() -> None:
 
 
 def _write_expected_dlls(path: Path) -> None:
-    from xic_extractor.raw_reader import EXPECTED_THERMO_DLLS
+    from xic_extractor.raw.reader import EXPECTED_THERMO_DLLS
 
     path.mkdir(parents=True, exist_ok=True)
     for dll_name in EXPECTED_THERMO_DLLS:
@@ -1156,7 +1156,7 @@ class _FakeScan:
 
 @pytest.mark.parametrize("value", ("0", "NaN", ""))
 def test_unavailable_vendor_precursor_fields_do_not_replace_selected_mass(value):
-    from xic_extractor.raw_reader import RawFileHandle
+    from xic_extractor.raw.reader import RawFileHandle
 
     raw = _FakeRaw(
         filters={1: _FakeFilter(is_ms2=True, precursor_mz=300.2)},
@@ -1176,7 +1176,7 @@ def test_unavailable_vendor_precursor_fields_do_not_replace_selected_mass(value)
 
 
 def test_ms2_trailer_headers_are_file_local_and_reused_across_windows() -> None:
-    from xic_extractor.raw_reader import RawFileHandle
+    from xic_extractor.raw.reader import RawFileHandle
 
     labels = [
         "Monoisotopic M/Z:",
@@ -1227,7 +1227,7 @@ def test_two_threads_select_the_dotnet_runtime_once_and_never_together():
     import threading
     import time
 
-    from xic_extractor import raw_reader
+    from xic_extractor.raw import reader as raw_reader
 
     selected, inside, most = [], [0], [0]
 
@@ -1259,9 +1259,9 @@ def test_two_threads_select_the_dotnet_runtime_once_and_never_together():
 
 def test_shared_index_keeps_sums_vendor_apex_order_and_source_binding(tmp_path):
     from xic_extractor.processing_identity import build_acquisition_source_identity
-    from xic_extractor.raw_reader import open_raw
-    from xic_extractor.raw_reader_errors import RawReaderError
-    from xic_extractor.xic_models import XICRequest
+    from xic_extractor.raw.errors import RawReaderError
+    from xic_extractor.raw.reader import open_raw
+    from xic_extractor.spectra.xic_models import XICRequest
 
     _write_expected_dlls(tmp_path)
     path = tmp_path / "sample.raw"

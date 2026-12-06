@@ -24,7 +24,7 @@ import numpy as np
 
 from xic_extractor.mass_accuracy import within_ppm
 from xic_extractor.matrix_curation.same_compound import PROTON
-from xic_extractor.xic_models import XICTrace
+from xic_extractor.spectra.xic_models import XICTrace
 
 NA = 21.981944
 ISOTOPE_DA = {

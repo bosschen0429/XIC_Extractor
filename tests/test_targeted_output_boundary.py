@@ -1023,7 +1023,7 @@ def test_formal_targeted_backfill_uses_confirmed_peers_and_paired_istd(
 
     from xic_extractor.configuration.models import ExtractionConfig, Target
     from xic_extractor.extraction import pipeline, target_extraction
-    from xic_extractor.ms2_scan_models import Ms2Scan, Ms2ScanEvent
+    from xic_extractor.spectra.ms2_scan_models import Ms2Scan, Ms2ScanEvent
 
     data = tmp_path / "raw"
     data.mkdir()
@@ -1230,7 +1230,7 @@ def test_paired_position_rejects_remote_nl_peak_in_workbook_and_inspector(
     from xic_extractor.configuration.models import ExtractionConfig
     from xic_extractor.configuration.targets import parse_target_rows
     from xic_extractor.extraction import pipeline, target_extraction
-    from xic_extractor.ms2_scan_models import Ms2Scan, Ms2ScanEvent
+    from xic_extractor.spectra.ms2_scan_models import Ms2Scan, Ms2ScanEvent
     from xic_inspector.sources.targeted_workbook import TargetedWorkbookSource
 
     data = tmp_path / "raw"
@@ -1418,7 +1418,7 @@ def test_istd_backfill_keeps_a_drifting_target_as_one_group(
 
     from xic_extractor.configuration.models import ExtractionConfig, Target
     from xic_extractor.extraction import pipeline, target_extraction
-    from xic_extractor.ms2_scan_models import Ms2Scan, Ms2ScanEvent
+    from xic_extractor.spectra.ms2_scan_models import Ms2Scan, Ms2ScanEvent
 
     mz, loss = 255.0, 116.0474
     apex = {"S1": 1.0, "S2": 1.8, "S3": 2.6, "S4": 3.4, "S5": 4.2}

@@ -19,7 +19,7 @@ from xic_extractor.alignment.sample_rt_calibration import (
     RtEstimateSupport,
     SampleRtCalibration,
 )
-from xic_extractor.injection_timeline import InjectionSequence
+from xic_extractor.samples.injection_timeline import InjectionSequence
 
 
 def test_competing_peaks_keep_their_parallel_bands_without_using_owner_ids():

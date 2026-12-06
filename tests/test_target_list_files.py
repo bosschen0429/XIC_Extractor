@@ -6,7 +6,7 @@ import pytest
 from tests.targeted_fixtures import targeted_rows
 from xic_extractor.configuration import target_list_files as files
 from xic_extractor.configuration.models import ConfigError
-from xic_extractor.settings_schema import CANONICAL_SETTINGS_DEFAULTS
+from xic_extractor.configuration.settings_schema import CANONICAL_SETTINGS_DEFAULTS
 
 
 def test_editing_a_copy_leaves_the_shipped_example_unchanged(tmp_path):

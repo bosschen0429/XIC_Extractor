@@ -9,8 +9,8 @@ import pytest
 from tests.raw_header_fakes import install_raw_sample_headers
 from xic_extractor.applications.untargeted.full_analysis import UntargetedAnalysis
 from xic_extractor.presets import load_preset
-from xic_extractor.raw_reader import RawSampleHeader
-from xic_extractor.sample_metadata import SampleMetadata
+from xic_extractor.raw.reader import RawSampleHeader
+from xic_extractor.samples.metadata import SampleMetadata
 from xic_workbench.methods import list_methods, method_details, save_method
 from xic_workbench.samples import export_samples, from_payload, load_samples
 from xic_workbench.untargeted import parse_request, present_result

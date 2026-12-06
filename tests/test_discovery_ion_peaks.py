@@ -25,7 +25,7 @@ from xic_extractor.discovery.models import build_discovery_peak_id
 from xic_extractor.discovery.ms1_capture import capture_ms1_peaks
 from xic_extractor.discovery.settings import DiscoverySettings
 from xic_extractor.mass_accuracy import within_ppm
-from xic_extractor.xic_models import XICTrace
+from xic_extractor.spectra.xic_models import XICTrace
 
 
 def _capture(raw, seeds, settings: DiscoverySettings):
@@ -323,7 +323,7 @@ class _RecentredWindowRaw(_FakeRaw):
 
 
 def test_a_recentred_window_that_selects_another_peak_keeps_the_first() -> None:
-    from xic_extractor.ms2_scan_models import Ms2PrecursorMetadata
+    from xic_extractor.spectra.ms2_scan_models import Ms2PrecursorMetadata
 
     rt = np.linspace(8.4, 9.8, 281)
     raw = _RecentredWindowRaw(

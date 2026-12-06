@@ -73,14 +73,14 @@ from xic_extractor.alignment.rt_frame import SampleRtFrame
 from xic_extractor.configuration.execution_profile import ExecutionProfile
 from xic_extractor.diagnostics.stage_snapshot import load_snapshot
 from xic_extractor.execution.timing import TimingRecorder
-from xic_extractor.injection_timeline import InjectionSequence
 from xic_extractor.peak_detection.cid_nl_method_assessment import (
     CidNlEvaluationReceipt,
     mint_cid_nl_method_assessment,
 )
 from xic_extractor.peak_detection.hypotheses import IntegrationResult
 from xic_extractor.peak_detection.traces import Trace
-from xic_extractor.sample_metadata import SampleMetadata
+from xic_extractor.samples.injection_timeline import InjectionSequence
+from xic_extractor.samples.metadata import SampleMetadata
 from xic_extractor.untargeted_execution.partition.models import (
     BACKFILL_HALF_WINDOW_MIN,
 )

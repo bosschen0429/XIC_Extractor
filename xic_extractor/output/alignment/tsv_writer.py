@@ -36,7 +36,6 @@ from xic_extractor.alignment.result.scientific_alignment import (
     FinalizedScientificAlignment,
     ObservedSearchSubject,
 )
-from xic_extractor.injection_timeline import InjectionSequence
 from xic_extractor.output.alignment.matrix_output_contract import (
     MatrixRowIdentity,
     public_matrix_mz_text,
@@ -47,7 +46,8 @@ from xic_extractor.output.alignment.output_rows import (
     format_value,
 )
 from xic_extractor.peak_detection.observations import PeakObservation
-from xic_extractor.sample_metadata import SampleMetadata
+from xic_extractor.samples.injection_timeline import InjectionSequence
+from xic_extractor.samples.metadata import SampleMetadata
 from xic_extractor.tabular_io import escape_excel_formula
 
 if TYPE_CHECKING:

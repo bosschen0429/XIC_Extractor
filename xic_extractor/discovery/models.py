@@ -4,10 +4,12 @@ from dataclasses import field as dataclass_field
 from pathlib import Path
 from typing import Literal
 
-from xic_extractor.precursor_evidence import (
+from xic_extractor.spectra.precursor_evidence import (
     CidNlScan,
 )
-from xic_extractor.precursor_evidence import PrecursorMzBasis as PrecursorMzBasis
+from xic_extractor.spectra.precursor_evidence import (
+    PrecursorMzBasis as PrecursorMzBasis,
+)
 
 GroupPrecursorMzBasis = Literal[
     "scan_precursor", "scan_monoisotopic", "product_plus_neutral_loss", "mixed"

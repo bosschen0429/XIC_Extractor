@@ -34,7 +34,7 @@ from tests.workbench_browser_fixtures import reader_ready as reader_ready
 from tests.workbench_browser_fixtures import workbench as workbench
 from tests.workbench_browser_fixtures import workbench_defaults as workbench_defaults
 from xic_extractor.alignment_explanation.curves import encode_review_curve
-from xic_extractor.sample_metadata import SampleMetadata
+from xic_extractor.samples.metadata import SampleMetadata
 from xic_workbench.workspace import ReviewWorkspace
 
 pytestmark = pytest.mark.browser_e2e

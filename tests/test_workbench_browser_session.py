@@ -108,7 +108,8 @@ def test_help_opens_task_guide_without_changing_the_analysis(
 def test_reader_setup_acceptance_install_and_reload(
     workbench, config_dir, tmp_path, monkeypatch, theme
 ):
-    from xic_extractor import raw_reader, thermo_reader_install
+    from xic_extractor.raw import reader as raw_reader
+    from xic_extractor.raw import thermo_install as thermo_reader_install
 
     installed = tmp_path / "RawFileReader-8.0.42"
 
@@ -159,7 +160,7 @@ def test_reader_setup_acceptance_install_and_reload(
 def test_dll_readiness_follows_validation_not_just_a_nonempty_path(
     workbench, tmp_path, monkeypatch
 ):
-    from xic_extractor import raw_reader
+    from xic_extractor.raw import reader as raw_reader
 
     monkeypatch.setattr(raw_reader, "dotnet_runtime_errors", lambda: [])
     page = workbench
@@ -184,7 +185,7 @@ def test_dll_readiness_follows_validation_not_just_a_nonempty_path(
 def test_existing_reader_can_be_selected_without_downloading_or_accepting_again(
     workbench, config_dir, tmp_path
 ):
-    from xic_extractor.raw_reader import EXPECTED_THERMO_DLLS
+    from xic_extractor.raw.reader import EXPECTED_THERMO_DLLS
 
     installed = tmp_path / "managed-reader"
     installed.mkdir()

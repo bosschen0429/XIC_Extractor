@@ -27,7 +27,7 @@ from xic_extractor.discovery.models import DiscoveryPeak
 from xic_extractor.discovery.pipeline import raise_if_discovery_cancelled
 from xic_extractor.discovery.store import DiscoverySample, open_discovery, read_peaks
 from xic_extractor.mass_accuracy import absolute_ppm_error
-from xic_extractor.raw_reader import open_raw
+from xic_extractor.raw.reader import open_raw
 
 _ALLOWED_CID_NL_TAG = "DNA_dR"
 _JOINABLE_STATUSES = frozenset({"admitted"})

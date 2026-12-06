@@ -34,7 +34,7 @@ from xic_extractor.peak_detection.cid_nl_method_assessment import (
     CidNlMethodAssessment,
 )
 from xic_extractor.peak_detection.cid_nl_method_subject import CidNlMethodSubject
-from xic_extractor.sample_metadata import SampleMetadata
+from xic_extractor.samples.metadata import SampleMetadata
 
 if TYPE_CHECKING:
     from xic_extractor.alignment.cid_nl_completion import CidNlWorksetGrouping

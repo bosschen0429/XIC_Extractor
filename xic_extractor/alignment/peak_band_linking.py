@@ -18,12 +18,12 @@ from xic_extractor.alignment.rt_drift import (
     RtDriftModel,
     _own_fit,
 )
-from xic_extractor.injection_timeline import InjectionSequence
 from xic_extractor.mass_accuracy import within_ppm
 from xic_extractor.peak_detection.same_mass_neighbours import (
     Neighbours,
     comparable_offsets,
 )
+from xic_extractor.samples.injection_timeline import InjectionSequence
 
 MAX_INJECTION_GAP = 8
 INJECTION_GAP_WEIGHT_MIN = 0.005

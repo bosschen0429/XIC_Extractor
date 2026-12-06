@@ -18,11 +18,11 @@ from xic_extractor.alignment.injection_displacement import (
 )
 from xic_extractor.configuration.execution_profile import RAW_HEADER_READ_THREADS
 from xic_extractor.execution.workers import iter_thread_results
-from xic_extractor.injection_timeline import Injection, acquisition_key
-from xic_extractor.raw_reader import InstrumentTrace, read_raw_instrument_traces
+from xic_extractor.raw.reader import InstrumentTrace, read_raw_instrument_traces
+from xic_extractor.samples.injection_timeline import Injection, acquisition_key
 
 if TYPE_CHECKING:
-    from xic_extractor.raw_sequence import ScheduledInjection
+    from xic_extractor.raw.sequence import ScheduledInjection
 
 
 @dataclass(frozen=True)

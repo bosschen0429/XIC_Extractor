@@ -21,7 +21,7 @@ from xic_extractor.execution.process_memory import ProcessMemoryPeak
 from xic_extractor.output.alignment.pipeline_outputs import (
     AlignmentRunOutputs,
 )
-from xic_extractor.raw_reader_errors import RawReaderError
+from xic_extractor.raw.errors import RawReaderError
 
 
 def _write_empty_discovery(path: Path) -> None:
@@ -846,7 +846,7 @@ def test_run_alignment_cli_routes_sample_metadata_without_losing_cohorts(
     explicit_metadata: bool,
 ) -> None:
     from tests.raw_header_fakes import install_fake_raw_headers
-    from xic_extractor.sample_metadata import SampleMetadata
+    from xic_extractor.samples.metadata import SampleMetadata
 
     install_fake_raw_headers(monkeypatch)
     batch_index = tmp_path / "discovery.sqlite"

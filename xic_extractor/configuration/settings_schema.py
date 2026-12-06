@@ -1,4 +1,4 @@
-from xic_extractor.thermo_reader_install import default_thermo_reader_dir
+from xic_extractor.raw.thermo_install import default_thermo_reader_dir
 
 TARGETED_STRATEGY = "cid-nl"
 

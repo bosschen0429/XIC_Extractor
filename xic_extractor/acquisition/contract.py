@@ -9,8 +9,8 @@ from typing import Protocol
 import numpy as np
 
 from xic_extractor.processing_identity import AcquisitionSourceIdentity
+from xic_extractor.spectra.xic_models import XICRequest, XICTrace
 from xic_extractor.validation_primitives import require_owner_normalized_text
-from xic_extractor.xic_models import XICRequest, XICTrace
 
 
 class AcquisitionContractError(ValueError):

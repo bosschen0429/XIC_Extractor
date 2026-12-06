@@ -3,11 +3,11 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Literal
 
-from xic_extractor.ms2_trace_evidence import (
+from xic_extractor.spectra.ms2_trace_evidence import (
     MS2TraceEvidence,
     empty_ms2_trace_evidence,
 )
-from xic_extractor.precursor_evidence import (
+from xic_extractor.spectra.precursor_evidence import (
     CidNlScan,
 )
 

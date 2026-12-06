@@ -6,7 +6,7 @@ from pathlib import Path
 import openpyxl
 import pytest
 
-from xic_extractor.sample_metadata import (
+from xic_extractor.samples.metadata import (
     SampleMetadataError,
     load_and_match_sample_metadata,
     normalize_for_matching,

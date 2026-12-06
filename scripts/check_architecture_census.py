@@ -393,7 +393,7 @@ def _is_ppm_scale(node: ast.expr) -> bool:
     )
 
 
-INJECTION_COORDINATE_OWNER = "xic_extractor/injection_timeline.py"
+INJECTION_COORDINATE_OWNER = "xic_extractor/samples/injection_timeline.py"
 _INJECTION_FIELDS = frozenset({"injection_order", "injection_positions"})
 _INJECTION_QUERIES = frozenset(
     {"order", "required_order", "position", "snapshot_orders"}
@@ -451,7 +451,7 @@ def _injection_coordinate_violations(tree: ast.Module, path: str) -> set[int]:
         if not isinstance(scope, (ast.Module, *scope_types)):
             continue
         if (
-            path == "xic_extractor/sample_metadata.py"
+            path == "xic_extractor/samples/metadata.py"
             and isinstance(scope, ast.FunctionDef)
             and scope.name == "match_sample_metadata"
         ):

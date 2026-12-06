@@ -10,8 +10,8 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Protocol
 
-from xic_extractor.acquisition_contract import BatchXICAdapter
-from xic_extractor.xic_models import (
+from xic_extractor.acquisition.contract import BatchXICAdapter
+from xic_extractor.spectra.xic_models import (
     XICRequest,
     XICTrace,
     crop_xic_trace_by_rt,

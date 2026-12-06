@@ -10,10 +10,10 @@ from statistics import median
 from typing import TYPE_CHECKING
 
 from xic_extractor.output.result_labels import needs_look
-from xic_extractor.sample_groups import is_study_group, resolve_sample_group
+from xic_extractor.samples.groups import is_study_group, resolve_sample_group
 
 if TYPE_CHECKING:
-    from xic_extractor.sample_metadata import SampleRole
+    from xic_extractor.samples.metadata import SampleRole
 
 MINORITY_SHARE = 0.2
 

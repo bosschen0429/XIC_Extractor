@@ -35,7 +35,6 @@ from xic_extractor.configuration.signal_processing_profile import (
     DEFAULT_SIGNAL_PROCESSING_PROFILE,
     SignalProcessingProfile,
 )
-from xic_extractor.injection_timeline import InjectionSequence
 from xic_extractor.peak_detection.cid_nl_method_assessment import (
     CidNlEvaluationReceipt,
     mint_cid_nl_method_assessment,
@@ -52,6 +51,7 @@ from xic_extractor.peak_detection.physical_peak_evaluation import (
     prepare_physical_signal,
 )
 from xic_extractor.peak_detection.traces import Trace
+from xic_extractor.samples.injection_timeline import InjectionSequence
 
 
 def _view(
@@ -272,17 +272,17 @@ def test_one_measured_lobe_keeps_one_direct_claim_or_one_backfill_winner(
         assert not all(lower < i.rt_apex_min < upper for i in integrations)
     comparison_views = {}
     if fresh_context:
-        from xic_extractor.acquisition_contract import (
+        from xic_extractor.acquisition.contract import (
             acquire_trace_batch,
             mint_trace_acquisition_capability,
         )
         from xic_extractor.peak_detection.physical_peak_equivalence import (
             physical_peak_view_from_observation,
         )
+        from xic_extractor.spectra.xic_models import XICRequest, XICTrace
         from xic_extractor.untargeted_execution.physical_comparison_context import (
             comparison_views_from_acquisitions,
         )
-        from xic_extractor.xic_models import XICRequest, XICTrace
 
         assert (
             compare_physical_peak_views(

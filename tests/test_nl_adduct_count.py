@@ -27,7 +27,7 @@ from xic_extractor.diagnostics.nl_adduct_count import (
     union_runs,
 )
 from xic_extractor.diagnostics.nl_adduct_count_acquisition import read_nucleosides
-from xic_extractor.xic_models import XICTrace
+from xic_extractor.spectra.xic_models import XICTrace
 
 DR = 116.0474
 DC = (Anchor("dC", 228.0979, 8.66), Anchor("dU", 229.0822, None))

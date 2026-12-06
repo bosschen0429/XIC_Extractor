@@ -5,6 +5,10 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
+from xic_extractor.acquisition.contract import (
+    BatchXICAdapter,
+    TraceAcquisitionBatch,
+)
 from xic_extractor.acquisition.peak_apex_ion import (
     MS1Centroid,
     read_peak_apex_ion,
@@ -14,10 +18,6 @@ from xic_extractor.acquisition.physical_capture import (
     CapturedPhysicalPeak,
     PhysicalPeakCapture,
     PhysicalPeakSearch,
-)
-from xic_extractor.acquisition_contract import (
-    BatchXICAdapter,
-    TraceAcquisitionBatch,
 )
 from xic_extractor.configuration.signal_processing_profile import (
     SignalProcessingProfile,
@@ -50,9 +50,9 @@ from xic_extractor.peak_detection.physical_peak_models import (
     PhysicalPeakEvaluation,
     PhysicalSegment,
 )
-from xic_extractor.precursor_evidence import MS1MassWindowSource
 from xic_extractor.processing_identity import AcquisitionSourceIdentity
-from xic_extractor.xic_models import XICRequest
+from xic_extractor.spectra.precursor_evidence import MS1MassWindowSource
+from xic_extractor.spectra.xic_models import XICRequest
 
 DISCOVERY_TRACE_ADAPTER_NAMESPACE = "xic_extractor.discovery.ms1_capture"
 SPARSE_REACQUISITION_PRODUCT_INTENSITY_MIN = 100_000.0

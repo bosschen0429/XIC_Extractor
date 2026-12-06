@@ -37,7 +37,6 @@ from xic_extractor.execution._serialization import (
     owner_pickle_dumps,
     owner_pickle_loads,
 )
-from xic_extractor.injection_timeline import InjectionSequence
 from xic_extractor.peak_detection.integration_result import (
     IntegrationResult,
     validate_stored_integration_numbers,
@@ -58,6 +57,7 @@ from xic_extractor.rt_calibration_codec import (
     rt_drift_from_payload,
     rt_drift_payload,
 )
+from xic_extractor.samples.injection_timeline import InjectionSequence
 
 _GROUPING_SCHEMA = "grouping_bands_and_same_mass_neighbours"
 _LAYOUT_KEY = "class_field_layouts"

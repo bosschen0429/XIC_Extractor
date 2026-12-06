@@ -35,7 +35,7 @@ from xic_extractor.peak_detection.peak_hypothesis_identity import (
     HYPOTHESIS_METHOD_MS1_OBSERVATION,
     MeasuredPeakHypothesis,
 )
-from xic_extractor.sample_metadata import SampleMetadata
+from xic_extractor.samples.metadata import SampleMetadata
 
 FinalCellEvidenceAggregate: TypeAlias = FinalCellEvidenceState | Literal["mixed"]
 

@@ -4,7 +4,7 @@ import pytest
 
 from xic_extractor.alignment.feature_rt_trend import FeatureRtTrend
 from xic_extractor.alignment.rt_frame import SampleRtFrame
-from xic_extractor.injection_timeline import InjectionSequence
+from xic_extractor.samples.injection_timeline import InjectionSequence
 
 
 @pytest.mark.parametrize("offset_scatter", [0.04, 2.0])

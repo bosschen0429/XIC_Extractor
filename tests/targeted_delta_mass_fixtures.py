@@ -62,7 +62,7 @@ class PatternRaw:
         return self.rt[keep], values[keep]
 
     def extract_xic_many(self, requests):
-        from xic_extractor.xic_models import XICTrace
+        from xic_extractor.spectra.xic_models import XICTrace
 
         self.requests.extend(requests)
         return tuple(

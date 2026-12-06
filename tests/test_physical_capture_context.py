@@ -22,8 +22,8 @@ from xic_extractor.acquisition.physical_capture import (
 )
 from xic_extractor.discovery.ion_grouping import build_discovery_ions
 from xic_extractor.discovery.ms1_capture import capture_ms1_peaks
-from xic_extractor.raw_superwindow_source import RawSuperWindowSource
-from xic_extractor.xic_models import XICRequest
+from xic_extractor.raw.superwindow_source import RawSuperWindowSource
+from xic_extractor.spectra.xic_models import XICRequest
 
 
 def test_overlapping_queries_share_peak_population_and_prepare_once(monkeypatch):
@@ -258,7 +258,7 @@ def test_identical_narrow_probes_do_not_substitute_final_mass_windows():
 
     class MassResolvedRaw(_BoundedRaw):
         def extract_xic_many(self, requests):
-            from xic_extractor.xic_models import XICTrace
+            from xic_extractor.spectra.xic_models import XICTrace
 
             return tuple(
                 XICTrace.from_arrays(
@@ -358,7 +358,7 @@ def test_mass_channels_take_the_first_channel_whose_every_member_is_within_ppm()
 def test_signal_reuse_finds_every_mass_window_match_in_insertion_order() -> None:
     """Signal reuse may only skip requests that no tolerance direction matches."""
     from xic_extractor.mass_accuracy import mz_tolerance_da, within_ppm
-    from xic_extractor.xic_models import XICRequest
+    from xic_extractor.spectra.xic_models import XICRequest
 
     center = 500.0
     edge = mz_tolerance_da(center, 10.0)

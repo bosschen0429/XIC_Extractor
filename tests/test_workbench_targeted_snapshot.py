@@ -359,7 +359,7 @@ def test_queued_targeted_metadata_membership_is_frozen(
     from xic_extractor.applications.targeted.production_workflow import (
         snapshot_targeted_production_inputs,
     )
-    from xic_extractor.sample_metadata import SAMPLE_METADATA_COLUMNS
+    from xic_extractor.samples.metadata import SAMPLE_METADATA_COLUMNS
     from xic_workbench.config_io import read_settings
     from xic_workbench.samples import sample_annotations_path
 

@@ -31,7 +31,6 @@ from xic_extractor.extraction.targeted_peak_selection import (
     targeted_physical_segmentation,
 )
 from xic_extractor.extraction.trace_context import targeted_extraction_trace_group
-from xic_extractor.ms2_scan_models import Ms2Window
 from xic_extractor.output.messages import (
     DiagnosticRecord,
     build_diagnostic_records,
@@ -41,7 +40,8 @@ from xic_extractor.peak_detection.physical_peak_evaluation import (
     prepare_physical_signal,
 )
 from xic_extractor.processing_identity import AcquisitionSourceExpectation
-from xic_extractor.raw_reader import open_raw
+from xic_extractor.raw.reader import open_raw
+from xic_extractor.spectra.ms2_scan_models import Ms2Window
 
 if TYPE_CHECKING:
     from xic_extractor.discovery.models import DiscoveryEvent

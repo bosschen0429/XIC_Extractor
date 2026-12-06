@@ -6,7 +6,6 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from xic_extractor.acquisition.raw_paths import existing_raw_paths
-from xic_extractor.analysis_set import AnalysisSet, injection_sequence_for_entries
 from xic_extractor.configuration.execution_profile import ExecutionProfile
 from xic_extractor.configuration.signal_processing_profile import (
     SignalProcessingProfile,
@@ -19,7 +18,11 @@ from xic_extractor.discovery.settings import DiscoverySettings
 from xic_extractor.discovery.store import DiscoveryBatchInput
 from xic_extractor.execution.timing import TimingRecorder
 from xic_extractor.processing_identity import AcquisitionSourceExpectation
-from xic_extractor.sample_metadata import SampleMetadata
+from xic_extractor.samples.analysis_set import (
+    AnalysisSet,
+    injection_sequence_for_entries,
+)
+from xic_extractor.samples.metadata import SampleMetadata
 from xic_extractor.untargeted_execution.input_planning import (
     UntargetedInputPlan,
     prepare_indexed_untargeted_plan,
@@ -71,7 +74,7 @@ def prepare_untargeted_alignment_inputs(
         )
     else:
         if sample_metadata is None:
-            from xic_extractor.raw_sequence import read_analysis_set
+            from xic_extractor.raw.sequence import read_analysis_set
 
             sample_entries = read_analysis_set(
                 raw_dir, dll_dir, analysis="untargeted"

@@ -404,8 +404,11 @@ def test_output_cannot_reach_raw_through_an_intermediate_import(tmp_path: Path) 
         package.mkdir()
         (package / "__init__.py").touch()
     domain = tmp_path / "xic_extractor"
-    (domain / "raw_reader.py").touch()
-    (domain / "bridge.py").write_text("from . import raw_reader\n", encoding="utf-8")
+    raw_pkg = domain / "raw"
+    raw_pkg.mkdir()
+    (raw_pkg / "__init__.py").touch()
+    (raw_pkg / "reader.py").touch()
+    (domain / "bridge.py").write_text("from .raw import reader\n", encoding="utf-8")
     (domain / "output.py").write_text(
         "from typing import TYPE_CHECKING\n"
         "if TYPE_CHECKING:\n    from . import bridge\n",
@@ -428,7 +431,7 @@ def test_output_cannot_reach_raw_through_an_intermediate_import(tmp_path: Path) 
     )
     assert result.returncode == 1, result.stdout + result.stderr
     assert "xic_extractor.output -> xic_extractor.bridge" in result.stdout
-    assert "xic_extractor.bridge -> xic_extractor.raw_reader" in result.stdout
+    assert "xic_extractor.bridge -> xic_extractor.raw.reader" in result.stdout
 
 
 def test_import_linter_ignore_is_exact_and_expires_with_legacy_edge(

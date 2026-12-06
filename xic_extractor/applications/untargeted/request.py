@@ -10,7 +10,6 @@ from xic_extractor.alignment.config import (
 from xic_extractor.alignment.drift_evidence import (
     KnownIstdReference,
 )
-from xic_extractor.analysis_set import AnalysisSet
 from xic_extractor.applications.untargeted.publication import (
     UntargetedPublicationPolicy,
 )
@@ -24,7 +23,8 @@ from xic_extractor.configuration.signal_processing_profile import (
 from xic_extractor.discovery.settings import DiscoverySettings
 from xic_extractor.discovery.store import DiscoveryBatchInput
 from xic_extractor.execution.timing import TimingRecorder
-from xic_extractor.sample_metadata import SampleMetadata
+from xic_extractor.samples.analysis_set import AnalysisSet
+from xic_extractor.samples.metadata import SampleMetadata
 from xic_extractor.untargeted_execution.input_planning import (
     is_supported_alignment_discovery,
 )

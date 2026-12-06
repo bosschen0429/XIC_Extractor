@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 from xic_extractor.configuration.atomic_write import atomic_write_text
 from xic_extractor.configuration.models import ConfigError
-from xic_extractor.settings_schema import CANONICAL_SETTINGS_DEFAULTS
+from xic_extractor.configuration.settings_schema import CANONICAL_SETTINGS_DEFAULTS
 
 if TYPE_CHECKING:
     from xic_extractor.configuration.target_list_files import TargetList

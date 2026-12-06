@@ -25,7 +25,7 @@ from xic_extractor.discovery.delta_mass_patterns import (
 )
 from xic_extractor.discovery.delta_mass_publication import write_delta_mass_outputs
 from xic_extractor.discovery.store import DiscoverySample
-from xic_extractor.ms2_scan_models import Ms2PrecursorMetadata
+from xic_extractor.spectra.ms2_scan_models import Ms2PrecursorMetadata
 from xic_inspector.sources.delta_mass import DeltaMassReviewSource
 
 

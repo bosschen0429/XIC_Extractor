@@ -15,8 +15,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from xic_extractor.injection_timeline import InjectionHeader
-from xic_extractor.sample_metadata import infer_sample_role
+from xic_extractor.samples.injection_timeline import InjectionHeader
+from xic_extractor.samples.metadata import infer_sample_role
 
 _CLOCK_ORIGIN = datetime(2026, 1, 1, 9)
 
@@ -34,7 +34,7 @@ def install_fake_raw_headers(monkeypatch: pytest.MonkeyPatch) -> None:
         )
         return header, infer_sample_role(None, sample_name=path.stem), path.stem
 
-    monkeypatch.setattr("xic_extractor.raw_sequence._analysis_header", analysis_header)
+    monkeypatch.setattr("xic_extractor.raw.sequence._analysis_header", analysis_header)
 
 
 def install_raw_sample_headers(
@@ -47,7 +47,8 @@ def install_raw_sample_headers(
     ``sample_header`` returns the vendor sample header (name, type, comment,
     method); ``clock_minutes`` places each RAW on the acquisition clock.
     """
-    from xic_extractor import raw_reader, raw_sequence
+    from xic_extractor.raw import reader as raw_reader
+    from xic_extractor.raw import sequence as raw_sequence
 
     monkeypatch.setattr(raw_sequence, "_ANALYSIS_HEADER_CACHE", {})
     monkeypatch.setattr(
@@ -74,7 +75,7 @@ def install_raw_sample_headers(
 def write_sample_metadata(path: Path, rows):
     import csv
 
-    from xic_extractor.sample_metadata import SAMPLE_METADATA_COLUMNS
+    from xic_extractor.samples.metadata import SAMPLE_METADATA_COLUMNS
 
     with path.open("w", encoding="utf-8", newline="") as handle:
         writer = csv.DictWriter(

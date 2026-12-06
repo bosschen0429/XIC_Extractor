@@ -188,7 +188,7 @@ def test_a_group_spread_over_batches_is_rated_as_one_group(tmp_path):
     from tests.matrix_curation_fixtures import write_matrix_identity_metadata
     from xic_extractor.matrix_curation.export import prepare_matrix_curation
     from xic_extractor.matrix_curation.source import locate_curation_source
-    from xic_extractor.sample_metadata import SampleMetadata
+    from xic_extractor.samples.metadata import SampleMetadata
     from xic_extractor.tabular_io import write_tsv
 
     columns = ("old_T", "old_N", "new_T", "new_N")

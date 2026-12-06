@@ -4,7 +4,8 @@ import pytest
 
 from tests.workbench_config_fixtures import ConfigurationWorkspace
 from tests.workbench_http import workbench_client
-from xic_extractor import raw_reader, thermo_reader_install
+from xic_extractor.raw import reader as raw_reader
+from xic_extractor.raw import thermo_install as thermo_reader_install
 from xic_workbench.config_io import read_settings, write_dll_dir
 
 

@@ -13,7 +13,7 @@ from xic_extractor.diagnostics.delta_mass_review_data import (
     write_delta_mass_nl_summary,
     write_delta_mass_review,
 )
-from xic_extractor.raw_reader_errors import RawReaderError
+from xic_extractor.raw.errors import RawReaderError
 
 
 def main(argv: list[str] | None = None) -> int:

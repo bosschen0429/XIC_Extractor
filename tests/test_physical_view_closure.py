@@ -19,8 +19,8 @@ from tests.discovery_store_fixtures import (
     write_discovery,
 )
 from xic_extractor.discovery.ms1_capture import capture_ms1_peaks
-from xic_extractor.precursor_evidence import Ms1PrecursorObservation
-from xic_extractor.xic_models import XICTrace
+from xic_extractor.spectra.precursor_evidence import Ms1PrecursorObservation
+from xic_extractor.spectra.xic_models import XICTrace
 
 
 @pytest.mark.parametrize("centroids", [(500.013,), (500.013, 500.019), ()])

@@ -409,7 +409,7 @@ def test_curated_result_names_its_curation_and_lists_removed_rows(workbench, tmp
 
 def _open_curation_folder(page, tmp_path, fake_runs):
     from tests.matrix_curation_fixtures import alignment_output, sample_rows
-    from xic_extractor.sample_metadata import SAMPLE_METADATA_COLUMNS
+    from xic_extractor.samples.metadata import SAMPLE_METADATA_COLUMNS
     from xic_extractor.tabular_io import write_tsv
 
     output = alignment_output(tmp_path / "results")
@@ -480,7 +480,7 @@ def test_reselecting_same_curation_metadata_refreshes_preview(
     workbench, fake_runs, tmp_path, monkeypatch
 ):
     from tests.matrix_curation_fixtures import sample_rows
-    from xic_extractor.sample_metadata import SAMPLE_METADATA_COLUMNS
+    from xic_extractor.samples.metadata import SAMPLE_METADATA_COLUMNS
     from xic_extractor.tabular_io import write_tsv
 
     page = workbench
@@ -519,7 +519,7 @@ def test_curation_uses_the_same_samples_from_a_completed_run_and_reopened_result
         write_cell_evidence,
     )
     from xic_extractor.matrix_curation.steps import CellEvidence
-    from xic_extractor.sample_metadata import SAMPLE_METADATA_COLUMNS
+    from xic_extractor.samples.metadata import SAMPLE_METADATA_COLUMNS
     from xic_extractor.tabular_io import read_tsv_with_header_snapshot, write_tsv
 
     page = workbench
@@ -656,7 +656,7 @@ def test_matrix_curation_from_a_run_and_from_an_existing_folder(
         alignment_output,
         sample_rows,
     )
-    from xic_extractor.sample_metadata import SAMPLE_METADATA_COLUMNS
+    from xic_extractor.samples.metadata import SAMPLE_METADATA_COLUMNS
     from xic_extractor.tabular_io import read_tsv_with_header_snapshot, write_tsv
 
     page = workbench

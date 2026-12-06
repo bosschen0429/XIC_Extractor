@@ -5,7 +5,7 @@ from collections.abc import Iterable
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from xic_extractor.sample_metadata import SampleMetadata, SampleRole
+    from xic_extractor.samples.metadata import SampleMetadata, SampleRole
 
 SAMPLE_CODE = re.compile(r"[A-Z]{1,3}\d{3,}")
 

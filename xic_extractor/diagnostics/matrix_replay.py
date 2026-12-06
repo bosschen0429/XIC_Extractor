@@ -21,7 +21,7 @@ from xic_extractor.output.alignment.tsv_writer import (
     write_batch_alignment_tsvs,
     write_projected_alignment_tsvs,
 )
-from xic_extractor.sample_metadata import SampleMetadata
+from xic_extractor.samples.metadata import SampleMetadata
 
 if TYPE_CHECKING:
     from xic_extractor.untargeted_execution.partition_composition import (

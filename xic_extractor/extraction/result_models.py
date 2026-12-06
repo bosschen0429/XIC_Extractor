@@ -41,7 +41,7 @@ from xic_extractor.peak_detection.selection_decision import (
     PeakHypothesisSelectionDecision,
 )
 from xic_extractor.peak_detection.traces import Trace
-from xic_extractor.sample_metadata import SampleMetadata
+from xic_extractor.samples.metadata import SampleMetadata
 
 
 @dataclass(frozen=True)

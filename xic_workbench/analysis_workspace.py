@@ -182,7 +182,9 @@ class AnalysisWorkspace:
         from xic_extractor.configuration.settings import (
             resolve_settings,
         )
-        from xic_extractor.settings_schema import CANONICAL_SETTINGS_DEFAULTS
+        from xic_extractor.configuration.settings_schema import (
+            CANONICAL_SETTINGS_DEFAULTS,
+        )
         from xic_workbench.config_io import (
             read_delta_mass,
             read_settings,
@@ -224,7 +226,7 @@ class AnalysisWorkspace:
         discovery["dll_dir"] = settings.get("dll_dir", "")
         batch = settings.get("data_dir", "")
         discovery["raw_dir"] = "" if batch == unset else batch
-        from xic_extractor.analysis_set import ANALYZED_ROLES
+        from xic_extractor.samples.analysis_set import ANALYZED_ROLES
 
         return {
             "config_dir": str(self.config_dir),
@@ -250,12 +252,12 @@ class AnalysisWorkspace:
 
     def thermo_reader_status(self, dll_dir: str) -> dict[str, Any]:
         """What the RAW reader still needs on this computer, for first-run setup."""
-        from xic_extractor.raw_reader import (
+        from xic_extractor.raw.reader import (
             DOTNET_INSTALL_COMMAND,
             dotnet_runtime_errors,
             thermo_dll_errors,
         )
-        from xic_extractor.thermo_reader_install import (
+        from xic_extractor.raw.thermo_install import (
             THERMO_LICENSE_URL,
             THERMO_READER_VERSION,
             default_thermo_reader_dir,
@@ -412,7 +414,7 @@ class AnalysisWorkspace:
     def _thermo_reader_install(
         self, values: dict[str, Any], *, install: bool
     ) -> dict[str, Any]:
-        from xic_extractor.thermo_reader_install import (
+        from xic_extractor.raw.thermo_install import (
             default_thermo_reader_dir,
             install_thermo_reader,
         )
@@ -424,7 +426,7 @@ class AnalysisWorkspace:
             )
             message = f"RawFileReader 已安裝，DLL 資料夾已設為 {target}"
         else:
-            from xic_extractor.raw_reader import thermo_dll_errors
+            from xic_extractor.raw.reader import thermo_dll_errors
 
             target = default_thermo_reader_dir()
             errors = thermo_dll_errors(target)
@@ -446,7 +448,9 @@ class AnalysisWorkspace:
         }
 
     def _untargeted_save(self, values: dict[str, Any]) -> dict[str, Any]:
-        from xic_extractor.settings_schema import CANONICAL_SETTINGS_DEFAULTS
+        from xic_extractor.configuration.settings_schema import (
+            CANONICAL_SETTINGS_DEFAULTS,
+        )
         from xic_workbench.untargeted_config import write_untargeted_config
 
         shared = {}

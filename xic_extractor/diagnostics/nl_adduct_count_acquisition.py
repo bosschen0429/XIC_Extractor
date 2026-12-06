@@ -25,9 +25,9 @@ from xic_extractor.discovery.store import (
 from xic_extractor.mass_accuracy import mz_tolerance_da
 from xic_extractor.matrix_curation.known_nucleosides import read_nucleoside_list
 from xic_extractor.matrix_curation.mass_rt_windows import MzRtWindow
-from xic_extractor.raw_reader import open_raw
+from xic_extractor.raw.reader import open_raw
+from xic_extractor.spectra.xic_models import XICRequest
 from xic_extractor.tabular_io import read_delimited_rows
-from xic_extractor.xic_models import XICRequest
 
 ANCHOR_PPM = 20.0
 ANCHOR_MIN_INTENSITY = 1e6

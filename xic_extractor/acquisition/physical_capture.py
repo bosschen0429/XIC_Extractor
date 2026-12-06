@@ -14,7 +14,7 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 
-from xic_extractor.acquisition_contract import (
+from xic_extractor.acquisition.contract import (
     AcquiredTrace,
     BatchXICAdapter,
     TraceAcquisitionBatch,
@@ -39,7 +39,7 @@ from xic_extractor.peak_detection.physical_peak_population import (
     measure_physical_peak_population,
 )
 from xic_extractor.processing_identity import AcquisitionSourceIdentity
-from xic_extractor.xic_models import XICRequest
+from xic_extractor.spectra.xic_models import XICRequest
 
 PHYSICAL_CONTEXT_HALF_WINDOW_MIN = 0.60
 PHYSICAL_CAPTURE_BATCH_MAX_REQUESTS = 256

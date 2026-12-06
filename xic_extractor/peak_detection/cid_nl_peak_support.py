@@ -12,7 +12,7 @@ from xic_extractor.peak_detection.cid_nl_peak_support_models import (
 from xic_extractor.peak_detection.observations import (
     PeakObservation,
 )
-from xic_extractor.precursor_evidence import PrecursorLossAssessment
+from xic_extractor.spectra.precursor_evidence import PrecursorLossAssessment
 
 
 def bind_dda_cid_nl_peak_support(

@@ -14,7 +14,7 @@ from statistics import median
 
 import numpy as np
 
-from xic_extractor.injection_timeline import InjectionSequence
+from xic_extractor.samples.injection_timeline import InjectionSequence
 
 SAMPLE_SHIFT_SPREAD_SEC = 8.0
 ROW_MIN_SAMPLES = 20

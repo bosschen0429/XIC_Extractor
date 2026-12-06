@@ -19,7 +19,7 @@ from xic_extractor.alignment.rt_drift import (
     _row_voted_shift,
     candidate_coefficients,
 )
-from xic_extractor.injection_timeline import InjectionSequence
+from xic_extractor.samples.injection_timeline import InjectionSequence
 
 SAMPLES = tuple(f"s{i:02}" for i in range(12))
 ORDERS = {sample: index + 1 for index, sample in enumerate(SAMPLES)}

@@ -9,7 +9,7 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 
 from xic_extractor.alignment.rt_frame import RtFrame
-from xic_extractor.injection_timeline import extrapolation_distance
+from xic_extractor.samples.injection_timeline import extrapolation_distance
 
 _TRAJECTORY_NEIGHBORS = 12
 _TREND_SCALE_FLOOR_MIN = 0.5 / 60.0

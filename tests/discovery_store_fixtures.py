@@ -28,11 +28,11 @@ from xic_extractor.discovery.store import (
     read_sample_peaks,
     write_sample_part,
 )
-from xic_extractor.precursor_evidence import CidNlScan
 from xic_extractor.processing_identity import (
     AcquisitionSourceIdentity,
     build_local_acquisition_source_identity,
 )
+from xic_extractor.spectra.precursor_evidence import CidNlScan
 
 DNA_DR_LOSS_DA = 116.0474
 NEUTRAL_LOSS_BY_TAG = {"DNA_dR": DNA_DR_LOSS_DA}

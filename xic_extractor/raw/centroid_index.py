@@ -15,8 +15,8 @@ from xic_extractor.configuration.mass_recalibration import MassRecalibrationResu
 from xic_extractor.mass_accuracy import mz_tolerance_da
 from xic_extractor.measurement_kernels import measurement_kernels
 from xic_extractor.processing_identity import AcquisitionSourceIdentity
-from xic_extractor.raw_reader_errors import RawReaderError
-from xic_extractor.xic_models import XICRequest, XICTrace
+from xic_extractor.raw.errors import RawReaderError
+from xic_extractor.spectra.xic_models import XICRequest, XICTrace
 
 _TILE = 128
 _COLUMNS = (("mass", "<f8"), ("signal", "<f8"), ("scan", "<u4"))

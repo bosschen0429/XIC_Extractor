@@ -15,7 +15,7 @@ from tests.workbench_browser_fixtures import reader_ready as reader_ready
 from tests.workbench_browser_fixtures import workbench as workbench
 from tests.workbench_browser_fixtures import workbench_defaults as workbench_defaults
 from xic_extractor.applications import injection_timeline as publisher
-from xic_extractor.raw_reader import InstrumentTrace
+from xic_extractor.raw.reader import InstrumentTrace
 
 pytestmark = pytest.mark.browser_e2e
 pytest_plugins = ("tests.browser_diagnostics",)

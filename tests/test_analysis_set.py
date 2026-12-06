@@ -7,13 +7,13 @@ from tests.analysis_set_fixtures import (
     header,
 )
 from tests.execution_fixtures import in_process_execution
-from xic_extractor import raw_reader_errors
-from xic_extractor.analysis_set import select_analysis_set
-from xic_extractor.injection_timeline import (
+from xic_extractor.raw import errors as raw_reader_errors
+from xic_extractor.samples.analysis_set import select_analysis_set
+from xic_extractor.samples.injection_timeline import (
     PreviousInjection,
     build_injection_timeline,
 )
-from xic_extractor.sample_metadata import SampleMetadata
+from xic_extractor.samples.metadata import SampleMetadata
 
 
 def test_batch_header_reads_overlap_without_changing_acquisition_order(
@@ -22,7 +22,7 @@ def test_batch_header_reads_overlap_without_changing_acquisition_order(
 ) -> None:
     from threading import Barrier
 
-    from xic_extractor import raw_sequence
+    from xic_extractor.raw import sequence as raw_sequence
 
     paths = [tmp_path / "A.raw", tmp_path / "B.raw"]
     for path in paths:
@@ -150,7 +150,7 @@ def test_retained_alignment_keeps_full_root_injection_order(
     )
     from tests.cid_nl_runtime_fixtures import persist_discovery_batch
     from xic_extractor.discovery.input_source import DiscoveryInputSource
-    from xic_extractor.raw_sequence import read_analysis_set
+    from xic_extractor.raw.sequence import read_analysis_set
     from xic_extractor.untargeted_execution.alignment import (
         prepare_untargeted_alignment_inputs,
     )
@@ -173,7 +173,7 @@ def test_retained_alignment_keeps_full_root_injection_order(
         for i, path in enumerate(paths)
     }
     monkeypatch.setattr(
-        "xic_extractor.raw_sequence._analysis_header", lambda p, d: facts[p]
+        "xic_extractor.raw.sequence._analysis_header", lambda p, d: facts[p]
     )
     selected_paths = paths[1:]
     if retained_copy:
@@ -409,7 +409,7 @@ def test_listing_keeps_unreadable_raw_without_deciding_membership() -> None:
 
 
 def test_reader_stops_on_an_unreadable_analysis_raw(tmp_path: Path) -> None:
-    from xic_extractor.raw_sequence import read_analysis_set
+    from xic_extractor.raw.sequence import read_analysis_set
 
     (tmp_path / "S1.raw").write_bytes(b"not a raw")
     with pytest.raises(ValueError, match="S1.raw"):
@@ -417,7 +417,7 @@ def test_reader_stops_on_an_unreadable_analysis_raw(tmp_path: Path) -> None:
 
 
 def test_selected_analysis_does_not_open_explicit_context(tmp_path, monkeypatch):
-    from xic_extractor import raw_sequence
+    from xic_extractor.raw import sequence as raw_sequence
 
     paths = {name: tmp_path / f"{name}.raw" for name in ("S1", "S2", "Blank", "old")}
     for path in paths.values():
@@ -455,7 +455,7 @@ def test_selected_analysis_does_not_open_explicit_context(tmp_path, monkeypatch)
 
 @pytest.mark.parametrize("last", ["readable", "unreadable", "unopened"])
 def test_header_progress_ends_at_every_listed_raw(tmp_path, monkeypatch, last):
-    from xic_extractor import raw_sequence
+    from xic_extractor.raw import sequence as raw_sequence
 
     paths = [tmp_path / f"{stem}.raw" for stem in ("S1", "S2", "Z")]
     for path in paths:
@@ -483,7 +483,7 @@ def test_header_progress_ends_at_every_listed_raw(tmp_path, monkeypatch, last):
 def test_selected_unreadable_header_reports_the_file_and_original_reason(
     tmp_path, monkeypatch
 ):
-    from xic_extractor import raw_sequence
+    from xic_extractor.raw import sequence as raw_sequence
 
     (tmp_path / "S1.raw").write_bytes(b"")
 
@@ -498,7 +498,7 @@ def test_selected_unreadable_header_reports_the_file_and_original_reason(
 def test_raw_owns_names_and_order_while_a_partial_sequence_annotates(
     tmp_path: Path, monkeypatch
 ) -> None:
-    from xic_extractor import raw_sequence
+    from xic_extractor.raw import sequence as raw_sequence
 
     clock = {
         "older/Old_S1": 0,
@@ -552,7 +552,7 @@ def test_raw_owns_names_and_order_while_a_partial_sequence_annotates(
 def test_repeated_sequence_names_match_injections_not_nested_copies(
     tmp_path: Path, monkeypatch
 ) -> None:
-    from xic_extractor import raw_sequence
+    from xic_extractor.raw import sequence as raw_sequence
 
     clock = {"A_1": 0, "A_2": 11, "validation/A_1": 0}
     for rel in clock:
@@ -585,8 +585,8 @@ def test_unchanged_raw_header_is_read_once(tmp_path: Path, monkeypatch) -> None:
     from contextlib import nullcontext
     from types import SimpleNamespace
 
-    from xic_extractor import raw_reader as native_reader
-    from xic_extractor import raw_sequence
+    from xic_extractor.raw import reader as native_reader
+    from xic_extractor.raw import sequence as raw_sequence
 
     raw = tmp_path / "S1.raw"
     raw.write_bytes(b"x")
@@ -631,7 +631,7 @@ def test_discovery_cli_excludes_metadata_flagged_nested_samples(
 ) -> None:
     from scripts.run_discovery import _raw_paths_from_dir
     from tests.raw_header_fakes import install_fake_raw_headers
-    from xic_extractor.sample_metadata import SAMPLE_METADATA_COLUMNS
+    from xic_extractor.samples.metadata import SAMPLE_METADATA_COLUMNS
 
     install_fake_raw_headers(monkeypatch)
     raws = tmp_path / "raws"
