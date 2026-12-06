@@ -27,7 +27,7 @@ from xic_extractor.peak_detection.observations import (
     PeakObservation,
 )
 from xic_extractor.peak_detection.traces import Trace
-from xic_extractor.precursor_evidence import CidNlScan
+from xic_extractor.spectra.precursor_evidence import CidNlScan
 
 
 def cid_nl_peak(

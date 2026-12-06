@@ -20,12 +20,16 @@ from xic_extractor.diagnostics.delta_mass_review_data import (
 )
 from xic_extractor.discovery.ms2_events import discovery_events_from_scan
 from xic_extractor.discovery.settings import DiscoverySettings
-from xic_extractor.ms2_scan_models import Ms2PrecursorMetadata, Ms2Scan, Ms2ScanEvent
 from xic_extractor.peak_detection.cid_nl_method_assessment import (
     CidNlCandidateInterval,
 )
-from xic_extractor.precursor_evidence import Ms1PrecursorObservation
-from xic_extractor.xic_models import XICTrace
+from xic_extractor.spectra.ms2_scan_models import (
+    Ms2PrecursorMetadata,
+    Ms2Scan,
+    Ms2ScanEvent,
+)
+from xic_extractor.spectra.precursor_evidence import Ms1PrecursorObservation
+from xic_extractor.spectra.xic_models import XICTrace
 
 
 def test_peak_nl_support_uses_shared_matching_and_retains_competing_peak_ambiguity():

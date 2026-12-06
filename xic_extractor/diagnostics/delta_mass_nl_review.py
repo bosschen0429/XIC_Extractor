@@ -25,7 +25,7 @@ from xic_extractor.peak_detection.cid_nl_method_assessment import (
 from xic_extractor.peak_detection.cid_nl_peak_support_models import (
     DdaCidNlPeakSupportPolicy,
 )
-from xic_extractor.precursor_evidence import PrecursorMassScope
+from xic_extractor.spectra.precursor_evidence import PrecursorMassScope
 
 
 def assess_review_neutral_losses(

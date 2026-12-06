@@ -30,7 +30,7 @@ from xic_extractor.discovery.ms1_capture import (
 from xic_extractor.discovery.ms2_events import collect_strict_nl_events
 from xic_extractor.execution.result_store import StreamedResultStore
 from xic_extractor.output.alignment.tsv_writer import cell_status
-from xic_extractor.sample_metadata import SampleMetadata
+from xic_extractor.samples.metadata import SampleMetadata
 from xic_extractor.untargeted_execution.execution import (
     UntargetedPartitionPipelineAdapter,
 )

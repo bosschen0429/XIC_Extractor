@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
-from xic_extractor.sample_groups import ROLE_GROUPS, sample_group_key
+from xic_extractor.samples.groups import ROLE_GROUPS, sample_group_key
 
 PALETTE_SIZE = 8
 _DISTINCT_SLOTS = (1, 4, 3, 2, 8, 7, 5, 6)

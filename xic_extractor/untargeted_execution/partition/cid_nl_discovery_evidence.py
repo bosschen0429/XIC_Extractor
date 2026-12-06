@@ -7,7 +7,7 @@ from xic_extractor.peak_detection.cid_nl_evidence import (
     cid_nl_evidence_observation,
 )
 from xic_extractor.processing_identity import AcquisitionSourceIdentity
-from xic_extractor.sample_metadata import SampleMetadata
+from xic_extractor.samples.metadata import SampleMetadata
 
 
 def discovery_scan_evidence(

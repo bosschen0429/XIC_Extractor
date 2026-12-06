@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING
 from xic_extractor.alignment.peak_band_linking import MAX_BOOTSTRAP_RT_STEP_MIN
 
 if TYPE_CHECKING:
-    from xic_extractor.injection_timeline import InjectionSequence
+    from xic_extractor.samples.injection_timeline import InjectionSequence
 
 NEIGHBOURS = 3
 _MIN_DISPLACED_STANDARDS = 2

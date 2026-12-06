@@ -21,7 +21,7 @@ from xic_extractor.alignment.rt_frame import SampleRtFrame
 from xic_extractor.configuration.signal_processing_profile import (
     DEFAULT_SIGNAL_PROCESSING_PROFILE,
 )
-from xic_extractor.injection_timeline import InjectionSequence
+from xic_extractor.samples.injection_timeline import InjectionSequence
 
 _CONFIG = AlignmentConfig()
 _MZ = 261.1273

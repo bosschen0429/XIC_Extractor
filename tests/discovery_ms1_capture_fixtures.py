@@ -11,11 +11,11 @@ from xic_extractor.configuration.cid_nl_profile import NeutralLossProfile
 from xic_extractor.discovery.ion_grouping import build_discovery_ions
 from xic_extractor.discovery.models import DiscoveryEvent
 from xic_extractor.discovery.settings import DiscoverySettings
-from xic_extractor.precursor_evidence import CidNlScan
 from xic_extractor.processing_identity import (
     AcquisitionSourceIdentity,
 )
-from xic_extractor.xic_models import XICRequest, XICTrace
+from xic_extractor.spectra.precursor_evidence import CidNlScan
+from xic_extractor.spectra.xic_models import XICRequest, XICTrace
 
 NEUTRAL_LOSS_DA = 116.0474
 

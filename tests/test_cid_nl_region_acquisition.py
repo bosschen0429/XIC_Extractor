@@ -14,15 +14,15 @@ from xic_extractor.configuration.signal_processing_profile import (
 )
 from xic_extractor.discovery.ms2_events import discovery_events_from_scan
 from xic_extractor.discovery.settings import DiscoverySettings
-from xic_extractor.ms2_scan_models import Ms2Scan
-from xic_extractor.raw_reader_errors import RawReaderError
-from xic_extractor.sample_metadata import SampleMetadata
+from xic_extractor.raw.errors import RawReaderError
+from xic_extractor.samples.metadata import SampleMetadata
+from xic_extractor.spectra.ms2_scan_models import Ms2Scan
+from xic_extractor.spectra.xic_models import XICRequest, XICTrace
 from xic_extractor.untargeted_execution.partition import cid_nl_region_acquisition
 from xic_extractor.untargeted_execution.partition.cid_nl_region_acquisition import (
     acquire_cid_nl_sample_regions,
     plan_cid_nl_mass_regions,
 )
-from xic_extractor.xic_models import XICRequest, XICTrace
 
 SETTINGS = DiscoverySettings(
     neutral_loss_profiles=(NeutralLossProfile("DNA_dR", NEUTRAL_LOSS_DA),),

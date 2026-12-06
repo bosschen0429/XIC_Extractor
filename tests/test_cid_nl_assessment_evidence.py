@@ -25,7 +25,6 @@ from xic_extractor.alignment.hypothesis_owner_adapter import (
     compose_cid_nl_peak_hypotheses_from_assessment,
     owner_from_cid_nl_assessment_support,
 )
-from xic_extractor.ms2_scan_models import Ms2PrecursorMetadata
 from xic_extractor.peak_detection import cid_nl_method_assessment as assessment_module
 from xic_extractor.peak_detection.cid_nl_evidence import (
     CidNlEvidenceContractError,
@@ -35,7 +34,11 @@ from xic_extractor.peak_detection.cid_nl_method_assessment import (
     CidNlEvaluationReceipt,
     mint_cid_nl_method_assessment,
 )
-from xic_extractor.precursor_evidence import CidNlScan, precursor_isolation_membership
+from xic_extractor.spectra.ms2_scan_models import Ms2PrecursorMetadata
+from xic_extractor.spectra.precursor_evidence import (
+    CidNlScan,
+    precursor_isolation_membership,
+)
 
 
 @pytest.mark.parametrize(
@@ -64,7 +67,7 @@ def test_recorded_monoisotopic_reference_accepts_isolated_vendor_isotope(
     membership,
     product_matches,
 ) -> None:
-    from xic_extractor.ms2_scan_models import Ms2PrecursorMetadata
+    from xic_extractor.spectra.ms2_scan_models import Ms2PrecursorMetadata
 
     fixture = build_processing_identity_no_raw_fixture(tmp_path, sample_stems=("s1",))
     mono = 300.1615
@@ -140,8 +143,8 @@ def test_parent_ms1_measurement_qualifies_inference_without_rewriting_origin(
     supported,
     reference_requirement,
 ):
-    from xic_extractor.ms2_scan_models import Ms2PrecursorMetadata
-    from xic_extractor.precursor_evidence import Ms1PrecursorObservation
+    from xic_extractor.spectra.ms2_scan_models import Ms2PrecursorMetadata
+    from xic_extractor.spectra.precursor_evidence import Ms1PrecursorObservation
 
     fixture = build_processing_identity_no_raw_fixture(tmp_path, sample_stems=("s1",))
     evidence = cid_nl_evidence_observation(
@@ -890,7 +893,7 @@ def _support_assessment(
 
 
 def test_monoisotopic_canonical_evidence_binds_vendor_metadata(tmp_path):
-    from xic_extractor.ms2_scan_models import Ms2PrecursorMetadata
+    from xic_extractor.spectra.ms2_scan_models import Ms2PrecursorMetadata
 
     fixture = build_processing_identity_no_raw_fixture(tmp_path, sample_stems=("s1",))
     direct = cid_nl_evidence(fixture, "s1", scan_number=42, scan_rt_min=8.0)

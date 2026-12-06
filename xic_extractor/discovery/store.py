@@ -35,9 +35,9 @@ from xic_extractor.discovery.models import (
     located_event_order,
 )
 from xic_extractor.mass_accuracy import absolute_ppm_error
-from xic_extractor.ms2_scan_models import Ms2PrecursorMetadata
-from xic_extractor.precursor_evidence import CidNlScan, Ms1PrecursorObservation
 from xic_extractor.processing_identity import AcquisitionSourceIdentity
+from xic_extractor.spectra.ms2_scan_models import Ms2PrecursorMetadata
+from xic_extractor.spectra.precursor_evidence import CidNlScan, Ms1PrecursorObservation
 
 DISCOVERY_ARTIFACT_NAME = "discovery.sqlite"
 DELTA_MASS_TABLE_NAME = "delta_mass_candidates.csv"

@@ -9,8 +9,8 @@ import numpy as np
 import pytest
 
 from scripts.run_exclusion_list import main
-from xic_extractor.ms1_scan_index import MS1Scan
-from xic_extractor.raw_reader import RawFileHandle
+from xic_extractor.raw.reader import RawFileHandle
+from xic_extractor.spectra.ms1_scan_index import MS1Scan
 
 DEFAULT_OUTPUT = "recipe_exclusion"
 
@@ -44,7 +44,7 @@ def blank(monkeypatch):
 
     source = Blank()
     monkeypatch.setattr(
-        "xic_extractor.raw_reader.open_raw", lambda *_: nullcontext(source)
+        "xic_extractor.raw.reader.open_raw", lambda *_: nullcontext(source)
     )
     return source
 
@@ -185,7 +185,7 @@ def test_multilist_publish_and_rerun_create_separate_output_directories(
     empty.mkdir()
     with monkeypatch.context() as patch:
         patch.setattr(
-            "xic_extractor.raw_reader.open_raw",
+            "xic_extractor.raw.reader.open_raw",
             lambda *_: pytest.fail("opened RAW for an existing destination"),
         )
         for collision in (output, empty):

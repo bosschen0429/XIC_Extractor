@@ -11,10 +11,10 @@ from xic_extractor.configuration.mass_recalibration import (
     MassRecalibrationResult,
 )
 from xic_extractor.mass_accuracy import mz_tolerance_da
-from xic_extractor.precursor_evidence import supports_direct_nl
-from xic_extractor.raw_mass_recalibration import restored_xics
-from xic_extractor.raw_reader import RawFileHandle
-from xic_extractor.xic_models import XICRequest
+from xic_extractor.raw.reader import RawFileHandle
+from xic_extractor.spectra.mass_recalibration import restored_xics
+from xic_extractor.spectra.precursor_evidence import supports_direct_nl
+from xic_extractor.spectra.xic_models import XICRequest
 
 TRUE_MZ = 500.0
 NEIGHBOUR_MZ = TRUE_MZ * (1 + 20e-6)
@@ -433,7 +433,7 @@ def test_saved_legacy_fit_replays_its_formula_without_new_preparation():
 
 
 def test_legacy_policy_without_saved_fit_does_not_silently_run_a_new_model():
-    from xic_extractor.raw_reader_errors import RawReaderError
+    from xic_extractor.raw.errors import RawReaderError
 
     with pytest.raises(RawReaderError, match="replay-only"):
         _ = _handle(
@@ -442,7 +442,7 @@ def test_legacy_policy_without_saved_fit_does_not_silently_run_a_new_model():
 
 
 def test_missing_scan_lm_is_not_inferred_from_baseline():
-    from xic_extractor.raw_reader_errors import RawReaderError
+    from xic_extractor.raw.errors import RawReaderError
 
     vendor = _Vendor()
     handle = _handle(vendor)
@@ -592,7 +592,7 @@ def test_restored_xics_equal_one_window_at_a_time_sums_bit_for_bit():
 
 
 def test_superwindow_crops_shared_recalibrated_reads_back_to_each_request():
-    from xic_extractor.raw_superwindow_source import RawSuperWindowSource
+    from xic_extractor.raw.superwindow_source import RawSuperWindowSource
 
     peak = XICRequest(mz=100.0, rt_min=4.0, rt_max=5.0, ppm_tol=10.0)
     context = XICRequest(mz=100.0, rt_min=1.0, rt_max=5.0, ppm_tol=10.0)

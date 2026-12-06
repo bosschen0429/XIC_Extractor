@@ -16,7 +16,7 @@ from xic_extractor.output.alignment.tsv_writer import (
     group_centres,
     write_batch_alignment_tsvs,
 )
-from xic_extractor.sample_metadata import SampleMetadata
+from xic_extractor.samples.metadata import SampleMetadata
 from xic_extractor.untargeted_execution.batch_split import split_discovery_batch
 
 SAMPLES = {"old": ("o1", "o2"), "new": ("n1", "n2", "n3")}

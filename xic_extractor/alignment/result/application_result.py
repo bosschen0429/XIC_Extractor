@@ -21,7 +21,7 @@ from xic_extractor.peak_detection.search_scope import (
     UntargetedSearchScope,
 )
 from xic_extractor.processing_identity import AcquisitionSourceIdentity
-from xic_extractor.sample_metadata import SampleMetadata
+from xic_extractor.samples.metadata import SampleMetadata
 
 if TYPE_CHECKING:
     from xic_extractor.alignment.cross_sample.peak_groups import (

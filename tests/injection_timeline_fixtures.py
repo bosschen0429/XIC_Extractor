@@ -2,7 +2,7 @@
 
 from datetime import datetime, timedelta
 
-from xic_extractor.injection_timeline import InjectionHeader
+from xic_extractor.samples.injection_timeline import InjectionHeader
 
 BASE = datetime(2026, 1, 1, 12)
 

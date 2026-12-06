@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from xic_extractor.alignment.cross_sample.peak_groups import (
     CrossSamplePeakGroupHypothesis,
 )
-from xic_extractor.sample_metadata import SampleMetadata
+from xic_extractor.samples.metadata import SampleMetadata
 
 
 class UntargetProjectionContractError(ValueError):

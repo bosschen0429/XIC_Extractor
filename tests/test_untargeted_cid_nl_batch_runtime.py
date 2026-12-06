@@ -20,7 +20,7 @@ from tests.untargeted_partition_fixtures import (
 )
 from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.discovery.models import DiscoveryPeak
-from xic_extractor.sample_metadata import SampleMetadata
+from xic_extractor.samples.metadata import SampleMetadata
 
 
 @pytest.mark.parametrize("missing_second_ion", [False, True])

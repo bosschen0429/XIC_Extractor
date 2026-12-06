@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from tests.raw_header_fakes import install_raw_sample_headers, write_sample_metadata
-from xic_extractor.sample_metadata import SampleMetadata, load_sample_metadata
+from xic_extractor.samples.metadata import SampleMetadata, load_sample_metadata
 from xic_workbench.samples import (
     folder_sample_groups,
     read_batch_samples,
@@ -451,8 +451,8 @@ def test_an_exclusion_without_reason_is_saved_and_reused(tmp_path, monkeypatch) 
 def test_confirmed_annotations_reach_raw_whose_header_cannot_be_read(
     tmp_path, monkeypatch
 ) -> None:
-    from xic_extractor.raw_reader_errors import RawReaderError
-    from xic_extractor.raw_sequence import read_analysis_set
+    from xic_extractor.raw.errors import RawReaderError
+    from xic_extractor.raw.sequence import read_analysis_set
 
     config = tmp_path / "config"
     raw_dir = tmp_path / "raws"

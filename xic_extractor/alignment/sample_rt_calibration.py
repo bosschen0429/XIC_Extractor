@@ -27,7 +27,7 @@ from xic_extractor.alignment.injection_order_trend import (
     robust_spread_sec,
 )
 from xic_extractor.alignment.ownership_models import SampleLocalMS1Owner
-from xic_extractor.injection_timeline import InjectionSequence
+from xic_extractor.samples.injection_timeline import InjectionSequence
 
 if TYPE_CHECKING:
     from xic_extractor.alignment.rt_anchors import RtAnchorObservation

@@ -51,7 +51,7 @@ from xic_extractor.peak_detection.search_scope import (
 )
 from xic_extractor.peak_detection.traces import Trace
 from xic_extractor.processing_identity import AcquisitionSourceIdentity
-from xic_extractor.sample_metadata import SampleMetadata
+from xic_extractor.samples.metadata import SampleMetadata
 
 ResultsBySample = tuple[
     tuple[SampleMetadata, FileResult],

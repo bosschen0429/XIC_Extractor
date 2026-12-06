@@ -11,7 +11,7 @@ from tests.execution_fixtures import in_process_execution
 from tests.raw_header_fakes import install_fake_raw_headers
 from xic_extractor.discovery import processing_run_spec_adapter as adapter
 from xic_extractor.discovery.store import read_discovery_batch
-from xic_extractor.raw_reader_errors import RawReaderError
+from xic_extractor.raw.errors import RawReaderError
 
 
 @pytest.mark.parametrize(
@@ -53,7 +53,7 @@ def test_cli_publishes_selected_neutral_losses_by_sample(
             intensity=1 + 1000 * np.exp(-0.5 * ((grid - rt) / 0.08) ** 2),
         )
 
-    monkeypatch.setattr("xic_extractor.raw_reader.open_raw", read)
+    monkeypatch.setattr("xic_extractor.raw.reader.open_raw", read)
     if batch:
         tags = tmp_path / "tags.csv"
         tags.write_text(
@@ -163,7 +163,7 @@ def test_reader_failure_is_reported_without_a_published_store(
     def unavailable(*args, **kwargs):
         raise RawReaderError("reader unavailable")
 
-    monkeypatch.setattr("xic_extractor.raw_reader.open_raw", unavailable)
+    monkeypatch.setattr("xic_extractor.raw.reader.open_raw", unavailable)
     assert (
         run_discovery.main(
             [

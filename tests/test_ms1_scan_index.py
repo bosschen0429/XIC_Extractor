@@ -3,7 +3,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from xic_extractor.ms1_scan_index import (
+from xic_extractor.spectra.ms1_scan_index import (
     MS1ScanReadError,
     build_ms1_scan_index,
     validate_ms1_scan_index,

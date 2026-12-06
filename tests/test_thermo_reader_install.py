@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from xic_extractor import thermo_reader_install as install
+from xic_extractor.raw import thermo_install as install
 
 
 def _package(member: str, payload: bytes) -> bytes:

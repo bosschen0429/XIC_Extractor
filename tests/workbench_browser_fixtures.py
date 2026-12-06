@@ -75,7 +75,7 @@ def workbench(
     reader_ready,
     monkeypatch,
 ):
-    from xic_extractor import thermo_reader_install
+    from xic_extractor.raw import thermo_install as thermo_reader_install
     from xic_workbench.analysis_workspace import AnalysisWorkspace
 
     if reader_ready:
@@ -154,7 +154,7 @@ def fake_runs(monkeypatch, tmp_path):
             raw_paths=None,
         ):
             if raw_paths is not None:
-                from xic_extractor.sample_metadata import load_sample_metadata
+                from xic_extractor.samples.metadata import load_sample_metadata
 
                 control.output_dirs.append(_inputs.config.output_dir)
                 source = _inputs.config.injection_order_source

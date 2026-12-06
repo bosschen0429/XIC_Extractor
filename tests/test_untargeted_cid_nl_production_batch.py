@@ -32,7 +32,7 @@ from tests.untargeted_alignment_entry_fixtures import (
 )
 from tests.untargeted_cid_nl_batch_runtime_fixtures import _nearby_subject_candidates
 from xic_extractor.alignment.config import AlignmentConfig
-from xic_extractor.sample_metadata import SampleMetadata
+from xic_extractor.samples.metadata import SampleMetadata
 
 
 @pytest.mark.parametrize("backfill_enabled", (True, False))

@@ -27,7 +27,7 @@ from xic_extractor.discovery.pipeline import run_discovery_batch
 from xic_extractor.discovery.processing_run_spec_adapter import (
     compile_discovery_processing_run_spec,
 )
-from xic_extractor.xic_models import XICTrace
+from xic_extractor.spectra.xic_models import XICTrace
 
 
 @pytest.mark.parametrize("workers", (1, 2))
@@ -85,7 +85,7 @@ def test_discovery_persists_feature_facts_and_measured_review_support(
         cid_nl_search, "publish_discovery_batch_sample", capture_publication
     )
     monkeypatch.setattr(
-        "xic_extractor.raw_reader.open_raw",
+        "xic_extractor.raw.reader.open_raw",
         lambda path, _dll, **_kwargs: handles[path],
     )
 
@@ -171,7 +171,7 @@ def test_batch_serial_and_process_share_one_run_spec_and_sample_bindings(
         for index, path in enumerate(raw_paths)
     }
     monkeypatch.setattr(
-        "xic_extractor.raw_reader.open_raw",
+        "xic_extractor.raw.reader.open_raw",
         lambda path, dll_dir, **_kwargs: process_handles[path],
     )
 

@@ -14,9 +14,9 @@ from xic_extractor.diagnostics.injection_timeline_review import (
     possibly_perturbed,
     summarize_instrument_traces,
 )
-from xic_extractor.injection_timeline import build_injection_timeline
-from xic_extractor.raw_reader import InstrumentTrace
-from xic_extractor.raw_sequence import ScheduledInjection
+from xic_extractor.raw.reader import InstrumentTrace
+from xic_extractor.raw.sequence import ScheduledInjection
+from xic_extractor.samples.injection_timeline import build_injection_timeline
 
 
 def test_copies_do_not_create_extra_injections_or_negative_idle() -> None:

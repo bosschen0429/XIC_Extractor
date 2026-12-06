@@ -15,7 +15,6 @@ from xic_extractor.discovery.models import DiscoveryPeak
 from xic_extractor.discovery.settings import (
     DiscoverySettings,
 )
-from xic_extractor.injection_timeline import InjectionSequence
 from xic_extractor.peak_detection.cid_nl_method_subject import (
     CidNlMethodSubject,
     UntargetedCidNlMethodSubjectBatch,
@@ -24,7 +23,8 @@ from xic_extractor.processing_identity import (
     AcquisitionSourceExpectation,
     IdentityContractError,
 )
-from xic_extractor.sample_metadata import (
+from xic_extractor.samples.injection_timeline import InjectionSequence
+from xic_extractor.samples.metadata import (
     SampleMetadata,
 )
 

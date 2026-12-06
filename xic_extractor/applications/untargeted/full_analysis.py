@@ -10,7 +10,6 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
-from xic_extractor.analysis_set import AnalysisSet
 from xic_extractor.applications.untargeted.application import run_untargeted_application
 from xic_extractor.applications.untargeted.publication import (
     UntargetedPublicationPolicy,
@@ -39,8 +38,9 @@ from xic_extractor.presets import (
     load_preset,
 )
 from xic_extractor.presets.untargeted import bind_untargeted_method
-from xic_extractor.raw_sequence import read_analysis_set
-from xic_extractor.sample_metadata import (
+from xic_extractor.raw.sequence import read_analysis_set
+from xic_extractor.samples.analysis_set import AnalysisSet
+from xic_extractor.samples.metadata import (
     SAMPLE_METADATA_COLUMNS,
     SAMPLE_METADATA_SCHEMA_VERSION,
     SampleMetadata,

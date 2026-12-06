@@ -18,8 +18,8 @@ from xic_extractor.output.targeted_overview import (
     rows_needing_look,
     summarize_targeted_results,
 )
-from xic_extractor.sample_groups import resolve_sample_group
-from xic_extractor.sample_metadata import recorded_sample_metadata
+from xic_extractor.samples.groups import resolve_sample_group
+from xic_extractor.samples.metadata import recorded_sample_metadata
 from xic_inspector.selection.canonical import CanonicalItem, build_canonical_ref
 from xic_inspector.selection.sampler import sample_cross_sample_sha256
 

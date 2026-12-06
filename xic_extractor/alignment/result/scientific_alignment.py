@@ -28,7 +28,7 @@ from xic_extractor.alignment.cross_sample.peak_groups import (
 )
 from xic_extractor.peak_detection.peak_hypothesis_identity import MeasuredPeakHypothesis
 from xic_extractor.peak_detection.search_scope import SearchScope
-from xic_extractor.sample_metadata import SampleMetadata
+from xic_extractor.samples.metadata import SampleMetadata
 
 
 class FinalizedScientificAlignmentContractError(ValueError):

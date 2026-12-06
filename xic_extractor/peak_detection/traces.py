@@ -5,7 +5,7 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import NDArray
 
-from xic_extractor.xic_models import XICRequest, XICTrace, validate_xic_window
+from xic_extractor.spectra.xic_models import XICRequest, XICTrace, validate_xic_window
 
 
 @dataclass(frozen=True)

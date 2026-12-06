@@ -30,7 +30,7 @@ from tests.workbench_browser_fixtures import fake_runs as fake_runs
 from tests.workbench_browser_fixtures import reader_ready as reader_ready
 from tests.workbench_browser_fixtures import workbench as workbench
 from tests.workbench_browser_fixtures import workbench_defaults as workbench_defaults
-from xic_extractor.sample_metadata import SampleMetadata, load_sample_metadata
+from xic_extractor.samples.metadata import SampleMetadata, load_sample_metadata
 from xic_workbench.config_io import read_settings
 from xic_workbench.samples import sample_annotations_path, save_batch_samples
 from xic_workbench.workspace import ReviewWorkspace

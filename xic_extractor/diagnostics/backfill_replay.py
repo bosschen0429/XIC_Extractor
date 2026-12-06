@@ -12,7 +12,7 @@ from xic_extractor.diagnostics.stage_snapshot import load_snapshot, save_snapsho
 from xic_extractor.execution.workers import WorkerAdmissionPool
 from xic_extractor.output.alignment.pipeline_outputs import new_alignment_artifacts
 from xic_extractor.output.alignment.tsv_writer import cell_status
-from xic_extractor.sample_metadata import SampleMetadata
+from xic_extractor.samples.metadata import SampleMetadata
 from xic_extractor.untargeted_execution.execution import FrozenBackfillPartition
 from xic_extractor.untargeted_execution.partition_composition import (
     UntargetedPartitionComposition,

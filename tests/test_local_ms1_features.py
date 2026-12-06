@@ -10,7 +10,7 @@ from xic_extractor.discovery.local_ms1_features import (
     _peak_regions_from_smoothed_trace,
     build_local_ms1_feature_table,
 )
-from xic_extractor.ms1_scan_index import MS1Scan
+from xic_extractor.spectra.ms1_scan_index import MS1Scan
 
 
 def _scan(scan_number: int, rt: float, peaks: list[tuple[float, float]]) -> MS1Scan:

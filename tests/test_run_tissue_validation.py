@@ -9,7 +9,7 @@ from scripts import run_tissue_validation
 from tests.raw_header_fakes import install_fake_raw_headers
 from xic_extractor.configuration.execution_profile import default_parallel_workers
 from xic_extractor.discovery.blank_qualification import BlankBackgroundLibrary
-from xic_extractor.raw_reader import EXPECTED_THERMO_DLLS
+from xic_extractor.raw.reader import EXPECTED_THERMO_DLLS
 
 
 @pytest.fixture(autouse=True)

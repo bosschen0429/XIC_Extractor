@@ -22,7 +22,7 @@ from xic_extractor.exclusion_list.selection import (
     ListSpec,
     select_exclusion_list,
 )
-from xic_extractor.ms1_scan_index import MS1Scan
+from xic_extractor.spectra.ms1_scan_index import MS1Scan
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,7 +34,7 @@ class BuildResult:
 
 def build_exclusion_lists(recipe: Recipe, dll_dir: Path) -> BuildResult:
     """Read the blank once, then select each list from its scan range."""
-    from xic_extractor.raw_reader import open_raw
+    from xic_extractor.raw.reader import open_raw
 
     with open_raw(recipe.blank, dll_dir) as handle:
         scan_ranges = handle.ms1_scan_mass_ranges()

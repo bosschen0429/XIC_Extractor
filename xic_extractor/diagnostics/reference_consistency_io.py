@@ -18,9 +18,9 @@ from xic_extractor.diagnostics.reference_consistency import (
     check_reference_consistency,
     trace_clusters,
 )
-from xic_extractor.raw_reader import open_raw
+from xic_extractor.raw.reader import open_raw
+from xic_extractor.spectra.xic_models import XICRequest
 from xic_extractor.tabular_io import file_sha256
-from xic_extractor.xic_models import XICRequest
 
 _DEFAULT_REFERENCE_POLICY = ReferencePolicy()
 

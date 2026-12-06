@@ -23,7 +23,6 @@ from xic_extractor.extraction.targeted_peak_evidence import (
     targeted_trigger_events,
 )
 from xic_extractor.mass_accuracy import mz_tolerance_da
-from xic_extractor.ms2_scan_models import Ms2Window
 from xic_extractor.peak_detection.cid_nl_method_assessment import (
     CidNlCandidateInterval,
     CidNlEvaluationReceipt,
@@ -67,7 +66,8 @@ from xic_extractor.peak_detection.targeted_context import (
     observed_component_apex_rts,
 )
 from xic_extractor.peak_detection.traces import TraceGroup
-from xic_extractor.precursor_evidence import PrecursorMassScope
+from xic_extractor.spectra.ms2_scan_models import Ms2Window
+from xic_extractor.spectra.precursor_evidence import PrecursorMassScope
 
 if TYPE_CHECKING:
     from xic_extractor.discovery.models import DiscoveryEvent

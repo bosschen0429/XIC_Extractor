@@ -18,7 +18,7 @@ from xic_extractor.configuration.models import Target
 from xic_extractor.peak_detection.search_scope import (
     TargetSearchScope,
 )
-from xic_extractor.sample_metadata import SampleMetadata
+from xic_extractor.samples.metadata import SampleMetadata
 
 
 class TargetProjectionContractError(ValueError):

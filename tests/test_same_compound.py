@@ -26,7 +26,7 @@ from xic_extractor.matrix_curation.steps import (
 from xic_extractor.output.alignment.matrix_output_contract import (
     public_matrix_mz_text,
 )
-from xic_extractor.sample_metadata import SAMPLE_METADATA_COLUMNS, load_sample_metadata
+from xic_extractor.samples.metadata import SAMPLE_METADATA_COLUMNS, load_sample_metadata
 from xic_extractor.tabular_io import read_tsv_with_header_snapshot, write_tsv
 
 SAMPLES = tuple(f"s{index}" for index in range(1, 7))

@@ -7,10 +7,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from xic_extractor.analysis_set import AnalysisSet
     from xic_extractor.configuration.loader import PreparedTargetedConfig
     from xic_extractor.configuration.models import Target
     from xic_extractor.extraction.result_models import RunOutput
+    from xic_extractor.samples.analysis_set import AnalysisSet
 
 
 class TargetedRun:

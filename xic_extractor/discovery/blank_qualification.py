@@ -11,7 +11,7 @@ from typing import Any
 import numpy as np
 
 from xic_extractor.mass_accuracy import absolute_ppm_error, mz_window, signed_ppm_error
-from xic_extractor.raw_reader import open_raw
+from xic_extractor.raw.reader import open_raw
 
 BLANK_BACKGROUND_LIBRARY_SCHEMA = "blank_background_library"
 

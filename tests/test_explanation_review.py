@@ -25,7 +25,7 @@ from xic_extractor.alignment_explanation.reader import (
 from xic_extractor.alignment_explanation.writer import (
     ExplanationReportWriter,
 )
-from xic_extractor.injection_timeline import InjectionSequence
+from xic_extractor.samples.injection_timeline import InjectionSequence
 from xic_inspector.api import (
     InspectorError,
     SelectionRequest,

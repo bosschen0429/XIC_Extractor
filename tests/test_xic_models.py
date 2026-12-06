@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from xic_extractor.xic_models import XICTrace, crop_xic_trace_by_rt
+from xic_extractor.spectra.xic_models import XICTrace, crop_xic_trace_by_rt
 
 
 def test_xic_trace_normalizes_arrays_to_float() -> None:

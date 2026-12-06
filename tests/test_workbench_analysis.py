@@ -14,7 +14,7 @@ from tests.workbench_analysis_fixtures import (
     _terminal,
 )
 from tests.workbench_http import workbench_client
-from xic_extractor.raw_reader import RawSampleHeader
+from xic_extractor.raw.reader import RawSampleHeader
 from xic_workbench import matrix_curation
 from xic_workbench.analysis_workspace import AnalysisWorkspace
 from xic_workbench.application import create_workspace

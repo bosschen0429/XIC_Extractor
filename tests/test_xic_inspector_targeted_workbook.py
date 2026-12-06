@@ -329,12 +329,12 @@ def test_targeted_curve_reads_the_copy_analysis_read(tmp_path, monkeypatch, copi
     )
     install_fake_raw_headers(monkeypatch)
     if copies == "unreadable":
-        from xic_extractor.raw_reader import RawReaderError
+        from xic_extractor.raw.reader import RawReaderError
 
         def unreadable(path, _dll_dir):
             raise RawReaderError(f"cannot open {path.name}")
 
-        monkeypatch.setattr("xic_extractor.raw_sequence._analysis_header", unreadable)
+        monkeypatch.setattr("xic_extractor.raw.sequence._analysis_header", unreadable)
     original = raw_dir / "Sample A.raw"
     copy = raw_dir / "other-batch" / "Sample A.RAW"
     copy.parent.mkdir()
@@ -1015,7 +1015,7 @@ def test_a_targeted_result_opens_on_its_raw_folder_and_its_sample_info_groups(
 ):
     from dataclasses import asdict
 
-    from xic_extractor.sample_metadata import SampleMetadata
+    from xic_extractor.samples.metadata import SampleMetadata
     from xic_workbench.samples import save_batch_samples
 
     path = _written_workbook(
@@ -1043,7 +1043,7 @@ def test_a_targeted_result_opens_on_its_raw_folder_and_its_sample_info_groups(
 def test_reopening_targeted_review_keeps_recorded_groups_after_folder_edits(tmp_path):
     from dataclasses import asdict
 
-    from xic_extractor.sample_metadata import SampleMetadata
+    from xic_extractor.samples.metadata import SampleMetadata
     from xic_workbench.samples import save_batch_samples
 
     path = _written_workbook(

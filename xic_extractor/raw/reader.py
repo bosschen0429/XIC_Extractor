@@ -19,29 +19,27 @@ from xic_extractor.configuration.mass_recalibration import (
     resolve_mass_recalibration,
 )
 from xic_extractor.execution.timing import TimingRecorder
-from xic_extractor.injection_timeline import (
-    InjectionHeader,
-)
-from xic_extractor.ms1_scan_index import MS1Scan, build_ms1_scan_index
-from xic_extractor.ms2_scan_models import (
-    Ms2PrecursorMetadata,
-    Ms2PrecursorScope,
-    Ms2Scan,
-    Ms2ScanEvent,
-)
-from xic_extractor.precursor_evidence import (
-    Ms1PrecursorObservation,
-    validate_ms1_precursor_coordinates,
-)
 from xic_extractor.processing_identity import (
     AcquisitionSourceIdentity,
 )
-from xic_extractor.raw_centroid_index import (
+from xic_extractor.raw.centroid_index import (
     CentroidIndex,
     vendor_apex_flags,
     write_centroid_index,
 )
-from xic_extractor.raw_mass_recalibration import (
+from xic_extractor.raw.errors import RawReaderError, RawReaderOpenError
+from xic_extractor.raw.source_binding import (
+    THERMO_MS_CONTROLLER,
+    THERMO_MS_DEVICE,
+    _verify_expected_acquisition_source,
+    _verify_source_path_still_bound,
+    bind_expected_path_identity,
+)
+from xic_extractor.raw.superwindow_source import RawSuperWindowSource
+from xic_extractor.samples.injection_timeline import (
+    InjectionHeader,
+)
+from xic_extractor.spectra.mass_recalibration import (
     PreparedRawMassRecalibration,
     is_recorded_precursor,
     mass_restoration_scale,
@@ -51,16 +49,18 @@ from xic_extractor.raw_mass_recalibration import (
     restore_ms2_precursor,
     restored_xics,
 )
-from xic_extractor.raw_reader_errors import RawReaderError, RawReaderOpenError
-from xic_extractor.raw_source_binding import (
-    THERMO_MS_CONTROLLER,
-    THERMO_MS_DEVICE,
-    _verify_expected_acquisition_source,
-    _verify_source_path_still_bound,
-    bind_expected_path_identity,
+from xic_extractor.spectra.ms1_scan_index import MS1Scan, build_ms1_scan_index
+from xic_extractor.spectra.ms2_scan_models import (
+    Ms2PrecursorMetadata,
+    Ms2PrecursorScope,
+    Ms2Scan,
+    Ms2ScanEvent,
 )
-from xic_extractor.raw_superwindow_source import RawSuperWindowSource
-from xic_extractor.xic_models import XICRequest, XICTrace, validate_xic_window
+from xic_extractor.spectra.precursor_evidence import (
+    Ms1PrecursorObservation,
+    validate_ms1_precursor_coordinates,
+)
+from xic_extractor.spectra.xic_models import XICRequest, XICTrace, validate_xic_window
 
 EXPECTED_THERMO_DLLS = (
     "OpenMcdf.dll",
@@ -69,8 +69,10 @@ EXPECTED_THERMO_DLLS = (
 )
 THERMO_READER_INSTALL_COMMAND = "xic-install-thermo-reader"
 DOTNET_INSTALL_COMMAND = "winget install Microsoft.DotNet.Runtime.10"
-_DOTNET_RUNTIME_CONFIG = Path(__file__).parent.joinpath(
-    "configuration", "data", "thermo_dotnet.runtimeconfig.json"
+_DOTNET_RUNTIME_CONFIG = (
+    Path(__file__)
+    .parents[1]
+    .joinpath("configuration", "data", "thermo_dotnet.runtimeconfig.json")
 )
 _LM_CORRECTION_TRAILER = "lm correction (ppm)"
 _LM_FOUND_TRAILER = "number of lm found"
@@ -856,7 +858,7 @@ def open_raw(
                 value=1,
                 scope=path.stem,
                 unit="opens",
-                source="xic_extractor.raw_reader.open_raw",
+                source="xic_extractor.raw.reader.open_raw",
             )
         if prepared_mass_recalibration is not None:
             handle.use_mass_recalibration_result(prepared_mass_recalibration.result)

@@ -3,7 +3,11 @@
 from collections.abc import Iterator
 from typing import Protocol
 
-from xic_extractor.ms2_scan_models import Ms2PrecursorScope, Ms2ScanEvent, Ms2Window
+from xic_extractor.spectra.ms2_scan_models import (
+    Ms2PrecursorScope,
+    Ms2ScanEvent,
+    Ms2Window,
+)
 
 
 class MS2ScanSource(Protocol):

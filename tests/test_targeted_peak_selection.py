@@ -23,11 +23,11 @@ def test_completed_result_preserves_selected_candidate_through_workbook(
     from xic_extractor.configuration.signal_processing_profile import (
         resolve_signal_processing_profile,
     )
-    from xic_extractor.ms2_scan_models import Ms2Window
     from xic_extractor.peak_detection.physical_peak_evaluation import (
         enumerate_physical_segment_universe,
         prepare_physical_signal,
     )
+    from xic_extractor.spectra.ms2_scan_models import Ms2Window
 
     config = _config(tmp_path)
     target = replace(_target(), rt_min=7.0, rt_max=10.5)

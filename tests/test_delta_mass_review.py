@@ -21,7 +21,7 @@ from xic_extractor.diagnostics.delta_mass_review_data import (
     decode_delta_mass_review,
 )
 from xic_extractor.discovery.store import DISCOVERY_ARTIFACT_NAME
-from xic_extractor.xic_models import XICTrace
+from xic_extractor.spectra.xic_models import XICTrace
 from xic_inspector.api import (
     InspectorError,
     SelectionRequest,

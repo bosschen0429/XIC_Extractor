@@ -7,8 +7,8 @@ from typing import TYPE_CHECKING
 
 from xic_extractor.configuration.models import ConfigError, ExtractionConfig, Target
 from xic_extractor.processing_identity import AcquisitionSourceExpectation
-from xic_extractor.raw_reader import preflight_raw_reader
-from xic_extractor.raw_reader_errors import RawReaderError
+from xic_extractor.raw.errors import RawReaderError
+from xic_extractor.raw.reader import preflight_raw_reader
 
 if TYPE_CHECKING:
     from xic_extractor.extraction.result_models import RunOutput

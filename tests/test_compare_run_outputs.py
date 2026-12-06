@@ -19,7 +19,7 @@ from xic_extractor.applications.untargeted.full_analysis import (
 from xic_extractor.matrix_curation.export import prepare_matrix_curation
 from xic_extractor.matrix_curation.source import locate_curation_source
 from xic_extractor.output.alignment.run_metadata import metadata_bytes
-from xic_extractor.sample_metadata import SampleMetadata
+from xic_extractor.samples.metadata import SampleMetadata
 from xic_extractor.tabular_io import write_tsv
 
 

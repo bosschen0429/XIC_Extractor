@@ -23,7 +23,7 @@ def test_inspector_import_does_not_load_raw_reader(module: str) -> None:
             (
                 "import importlib, sys; "
                 f"importlib.import_module({module!r}); "
-                "assert 'xic_extractor.raw_reader' not in sys.modules"
+                "assert 'xic_extractor.raw.reader' not in sys.modules"
             ),
         ],
         capture_output=True,

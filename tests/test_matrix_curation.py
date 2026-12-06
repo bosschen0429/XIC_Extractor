@@ -16,7 +16,7 @@ from tests.matrix_curation_fixtures import (
     write_cell_evidence,
     write_matrix_identity_metadata,
 )
-from xic_extractor.sample_metadata import SAMPLE_METADATA_COLUMNS
+from xic_extractor.samples.metadata import SAMPLE_METADATA_COLUMNS
 from xic_extractor.tabular_io import read_tsv_with_header_snapshot, write_tsv
 
 OUTPUT_FILES = {
@@ -506,7 +506,7 @@ def test_workbench_sample_data_never_uses_imported_reader_paths(tmp_path, monkey
     raw_dir = tmp_path / "raw"
     source = alignment_output(tmp_path / "alignment", raw_dir=raw_dir)
     monkeypatch.setattr(
-        "xic_extractor.raw_sequence.read_analysis_set",
+        "xic_extractor.raw.sequence.read_analysis_set",
         lambda *_args, **_kwargs: pytest.fail("Workbench opened imported RAW metadata"),
     )
 
@@ -566,7 +566,7 @@ def test_run_samples_requires_an_explicit_reader_directory(tmp_path, monkeypatch
         return SimpleNamespace(sample_metadata=from_payload(sample_payload()))
 
     monkeypatch.setattr(
-        "xic_extractor.raw_sequence.read_analysis_set", read_analysis_set
+        "xic_extractor.raw.sequence.read_analysis_set", read_analysis_set
     )
 
     assert read_run_samples(source) is None
@@ -856,7 +856,7 @@ def test_same_compound_reasons_name_the_relation_and_the_kept_row(tmp_path):
 
 def test_reopening_reuses_preview_but_rechecks_a_changed_matrix(tmp_path, monkeypatch):
     from tests.matrix_curation_fixtures import sample_rows
-    from xic_extractor.sample_metadata import SAMPLE_METADATA_COLUMNS
+    from xic_extractor.samples.metadata import SAMPLE_METADATA_COLUMNS
     from xic_extractor.tabular_io import write_tsv
     from xic_workbench import matrix_curation
 

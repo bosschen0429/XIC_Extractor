@@ -31,7 +31,7 @@ from xic_extractor.discovery.store import (
     read_peaks,
 )
 from xic_extractor.peak_detection.traces import Trace
-from xic_extractor.sample_metadata import SampleMetadata
+from xic_extractor.samples.metadata import SampleMetadata
 from xic_extractor.untargeted_execution.alignment import (
     prepare_untargeted_alignment_inputs,
 )

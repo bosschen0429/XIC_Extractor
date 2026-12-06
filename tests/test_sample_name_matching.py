@@ -4,7 +4,7 @@ from pathlib import Path
 import openpyxl
 import pytest
 
-from xic_extractor.sample_metadata import (
+from xic_extractor.samples.metadata import (
     SAMPLE_METADATA_COLUMNS,
     SampleMetadata,
     load_and_match_sample_metadata,

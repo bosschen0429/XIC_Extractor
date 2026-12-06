@@ -493,7 +493,7 @@ class ReviewWorkspace:
             read_run_samples,
             run_raw_dir,
         )
-        from xic_extractor.sample_groups import resolve_sample_group
+        from xic_extractor.samples.groups import resolve_sample_group
 
         source_dir = page.source.matrix_path.parent
         try:
@@ -847,7 +847,7 @@ class ReviewWorkspace:
     ) -> None:
         """Warm one RAW per task, so a read the user asks for waits for one at most."""
         from xic_extractor.acquisition.review_xics import review_raw_paths
-        from xic_extractor.raw_reader_errors import RawReaderError
+        from xic_extractor.raw.errors import RawReaderError
         from xic_workbench.review_curves import ReviewRawFiles, RunSettings
 
         with self._lock:

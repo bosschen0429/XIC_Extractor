@@ -79,7 +79,7 @@ from xic_extractor.peak_detection.physical_peak_equivalence import (
 from xic_extractor.peak_detection.physical_peak_evaluation import (
     PHYSICAL_PEAK_UNLOCATED_BACKFILL_POLICY,
 )
-from xic_extractor.sample_metadata import SampleMetadata
+from xic_extractor.samples.metadata import SampleMetadata
 
 
 def build_targeted_cross_sample_groups(

@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from xic_extractor.acquisition_contract import (
+from xic_extractor.acquisition.contract import (
     AcquiredTrace,
     TraceAcquisitionBatch,
     acquire_trace_batch,
@@ -59,8 +59,9 @@ from xic_extractor.peak_detection.physical_peak_models import (
 )
 from xic_extractor.peak_detection.traces import Trace, trace_from_xic_request
 from xic_extractor.processing_identity import AcquisitionSourceIdentity
-from xic_extractor.raw_superwindow_source import RawSuperWindowSource
-from xic_extractor.sample_metadata import SampleMetadata
+from xic_extractor.raw.superwindow_source import RawSuperWindowSource
+from xic_extractor.samples.metadata import SampleMetadata
+from xic_extractor.spectra.xic_models import XICRequest
 from xic_extractor.untargeted_execution.partition.cid_nl_discovery_evidence import (
     discovery_scan_evidence,
 )
@@ -72,7 +73,6 @@ from xic_extractor.untargeted_execution.partition.cid_nl_raw_source import (
     _within_ppm,
     read_direct_cid_nl_seeds,
 )
-from xic_extractor.xic_models import XICRequest
 
 if TYPE_CHECKING:
     pass

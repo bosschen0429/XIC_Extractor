@@ -1,8 +1,8 @@
 import numpy as np
 import pytest
 
-from xic_extractor.raw_superwindow_source import RawSuperWindowSource
-from xic_extractor.xic_models import XICRequest, XICTrace
+from xic_extractor.raw.superwindow_source import RawSuperWindowSource
+from xic_extractor.spectra.xic_models import XICRequest, XICTrace
 
 
 def test_raw_superwindow_source_merges_overlaps_and_crops_to_request_order() -> None:

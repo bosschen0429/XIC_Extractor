@@ -26,7 +26,7 @@ from tests.untargeted_partition_fixtures import (
     execute_partition_inline,
     partition_context,
 )
-from xic_extractor.acquisition_contract import (
+from xic_extractor.acquisition.contract import (
     acquire_trace_batch,
     mint_trace_acquisition_capability,
 )
@@ -35,15 +35,15 @@ from xic_extractor.peak_detection.cid_nl_method_subject import (
     mint_untargeted_cid_nl_method_subject,
     mint_untargeted_cid_nl_method_subject_batch,
 )
-from xic_extractor.raw_superwindow_source import RawSuperWindowSource
-from xic_extractor.sample_metadata import SampleMetadata
+from xic_extractor.raw.superwindow_source import RawSuperWindowSource
+from xic_extractor.samples.metadata import SampleMetadata
+from xic_extractor.spectra.xic_models import XICRequest
 from xic_extractor.untargeted_execution.partition import execution as runtime_module
 from xic_extractor.untargeted_execution.partition import models as partition_models
 from xic_extractor.untargeted_execution.partition.models import (
     UntargetedPartitionJob,
     build_sample_jobs,
 )
-from xic_extractor.xic_models import XICRequest
 
 
 @pytest.fixture(autouse=True)

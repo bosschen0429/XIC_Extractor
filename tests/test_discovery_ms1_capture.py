@@ -18,7 +18,7 @@ from tests.discovery_ms1_capture_fixtures import (
     with_scan,
 )
 from tests.discovery_physical_measurement_fixtures import measured_peak_evaluations
-from xic_extractor.acquisition_contract import AcquisitionContractError
+from xic_extractor.acquisition.contract import AcquisitionContractError
 from xic_extractor.discovery.ion_grouping import build_discovery_ions
 from xic_extractor.discovery.models import (
     DiscoveryIon,
@@ -33,12 +33,12 @@ from xic_extractor.processing_identity import (
     AcquisitionSourceIdentity,
     build_acquisition_source_identity,
 )
-from xic_extractor.raw_source_binding import (
+from xic_extractor.raw.source_binding import (
     THERMO_RAW_ACQUISITION_FORMAT,
     THERMO_RAW_OBSERVATION_NAMESPACE,
 )
-from xic_extractor.raw_superwindow_source import RawSuperWindowSource
-from xic_extractor.xic_models import XICRequest, XICTrace
+from xic_extractor.raw.superwindow_source import RawSuperWindowSource
+from xic_extractor.spectra.xic_models import XICRequest, XICTrace
 
 
 def _acquisition_totals(batches):
@@ -71,8 +71,8 @@ def _acquisition_totals(batches):
 def test_discovery_verifies_inferred_seeds_after_ms1_without_moving_peak(
     monkeypatch: pytest.MonkeyPatch, masses, parent_rt, status, state
 ) -> None:
-    from xic_extractor.ms2_scan_models import Ms2PrecursorMetadata
-    from xic_extractor.precursor_evidence import Ms1PrecursorObservation
+    from xic_extractor.spectra.ms2_scan_models import Ms2PrecursorMetadata
+    from xic_extractor.spectra.precursor_evidence import Ms1PrecursorObservation
 
     group = _channel(
         tuple(
@@ -148,8 +148,8 @@ def test_measured_precursor_event_must_fall_on_its_peak(scan_rt, state) -> None:
 def test_parent_scan_on_a_neighbor_peak_does_not_support_this_peak(
     monkeypatch: pytest.MonkeyPatch, neighbor_height, state
 ) -> None:
-    from xic_extractor.ms2_scan_models import Ms2PrecursorMetadata
-    from xic_extractor.precursor_evidence import Ms1PrecursorObservation
+    from xic_extractor.spectra.ms2_scan_models import Ms2PrecursorMetadata
+    from xic_extractor.spectra.precursor_evidence import Ms1PrecursorObservation
 
     seed = with_scan(
         _seed(scan_number=10, rt=8.97),
@@ -321,7 +321,7 @@ def test_capture_merges_candidates_inside_same_ms1_peak_boundary() -> None:
 def test_verified_multitag_peak_persists_each_tags_best_scan(
     tmp_path: Path, dominant_tag: str, equal_intensity: bool
 ) -> None:
-    from xic_extractor.ms2_scan_models import Ms2PrecursorMetadata
+    from xic_extractor.spectra.ms2_scan_models import Ms2PrecursorMetadata
 
     settings = _multi_tag_settings()
     seeds = []

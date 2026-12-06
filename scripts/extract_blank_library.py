@@ -10,7 +10,7 @@ from pathlib import Path
 from xic_extractor.discovery.blank_qualification import (
     extract_blank_background_library,
 )
-from xic_extractor.thermo_reader_install import default_thermo_reader_dir
+from xic_extractor.raw.thermo_install import default_thermo_reader_dir
 
 
 def parse_args() -> argparse.Namespace:

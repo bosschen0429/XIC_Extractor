@@ -18,11 +18,11 @@ from xic_extractor.alignment.rt_frame import SampleRtFrame
 from xic_extractor.alignment.sample_rt_calibration import (
     BatchRtCalibrationAccumulator,
 )
-from xic_extractor.injection_timeline import InjectionSequence
 from xic_extractor.output.alignment.rt_anchor_table import write_rt_anchor_table
 from xic_extractor.peak_detection.cid_nl_method_subject import (
     mint_untargeted_cid_nl_method_subject,
 )
+from xic_extractor.samples.injection_timeline import InjectionSequence
 
 DR = 116.0474
 

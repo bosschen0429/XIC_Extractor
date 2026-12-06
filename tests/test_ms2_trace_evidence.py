@@ -1,4 +1,4 @@
-from xic_extractor.ms2_trace_evidence import MS2TracePoint, summarize_ms2_trace
+from xic_extractor.spectra.ms2_trace_evidence import MS2TracePoint, summarize_ms2_trace
 
 
 def test_two_aligned_strict_product_points_yield_strong_trace() -> None:

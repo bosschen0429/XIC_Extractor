@@ -40,11 +40,11 @@ from xic_extractor.execution.timing import TimingRecord, TimingRecorder
 from xic_extractor.processing_identity import (
     build_local_acquisition_source_identity,
 )
-from xic_extractor.raw_source_binding import (
+from xic_extractor.raw.source_binding import (
     THERMO_RAW_ACQUISITION_FORMAT,
     THERMO_RAW_OBSERVATION_NAMESPACE,
 )
-from xic_extractor.xic_models import XICTrace
+from xic_extractor.spectra.xic_models import XICTrace
 
 
 @pytest.mark.parametrize(
@@ -85,7 +85,7 @@ def test_method_toml_runs_sample_local_cli_to_compatible_csvs(
         raw.acquisition_source = expected_acquisition_source
         return raw
 
-    monkeypatch.setattr("xic_extractor.raw_reader.open_raw", open_raw)
+    monkeypatch.setattr("xic_extractor.raw.reader.open_raw", open_raw)
     for sample, apex, height in (("a", 8.0, 1000.0), ("b", 9.0, 2300.0)):
         raw_path = tmp_path / f"{sample}.raw"
         raw_path.write_bytes(f"sample:{sample}".encode())
@@ -160,7 +160,7 @@ def test_cancelled_batch_retains_completed_samples_without_publishing_the_batch(
         return handles[path]
 
     monkeypatch.setattr(
-        "xic_extractor.raw_reader.open_raw",
+        "xic_extractor.raw.reader.open_raw",
         lambda path, dll_dir, **_kwargs: opener(path, dll_dir),
     )
 
@@ -388,7 +388,7 @@ def test_parallel_batch_preserves_serial_artifacts_and_sample_order(
 
     parallel_handles = _handles()
     monkeypatch.setattr(
-        "xic_extractor.raw_reader.open_raw",
+        "xic_extractor.raw.reader.open_raw",
         lambda path, dll_dir, **_kwargs: parallel_handles[path],
     )
 
@@ -468,7 +468,7 @@ def test_parallel_batch_reports_the_first_failure_without_publishing(
                                 "scope": stem,
                                 "unit": "opens",
                                 "aggregation": "sum",
-                                "source": "xic_extractor.raw_reader.open_raw",
+                                "source": "xic_extractor.raw.reader.open_raw",
                                 "availability": "measured",
                                 "value": 1,
                                 "reason": "",
@@ -646,7 +646,7 @@ def test_batch_pipeline_binds_production_open_to_raw_content_and_recorder(
         raw.acquisition_source = expected_acquisition_source
         return raw
 
-    monkeypatch.setattr("xic_extractor.raw_reader.open_raw", _open)
+    monkeypatch.setattr("xic_extractor.raw.reader.open_raw", _open)
 
     recorder = TimingRecorder("discovery")
     _run_discovery_batch(
@@ -699,8 +699,8 @@ def test_failed_sample_keeps_completed_parts_and_closes_its_raw(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str
 ) -> None:
     from xic_extractor.configuration.mass_recalibration import MassRecalibration
-    from xic_extractor.raw_reader import EXPECTED_THERMO_DLLS
-    from xic_extractor.raw_reader_errors import RawReaderOpenError
+    from xic_extractor.raw.errors import RawReaderOpenError
+    from xic_extractor.raw.reader import EXPECTED_THERMO_DLLS
 
     paths = (tmp_path / "observed.raw", tmp_path / "case.raw")
     for path, content in zip(paths, ("success", mode), strict=True):
@@ -731,7 +731,7 @@ def test_failed_sample_keeps_completed_parts_and_closes_its_raw(
         for index, item in enumerate(spec.acquisition_inputs)
     }
     monkeypatch.setattr(
-        "xic_extractor.raw_reader.open_raw",
+        "xic_extractor.raw.reader.open_raw",
         lambda path, dll, **kwargs: openers[path](path, dll, **kwargs),
     )
 
@@ -780,7 +780,7 @@ def test_process_worker_records_raw_open_through_its_production_opener(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str
 ) -> None:
     from xic_extractor.configuration.mass_recalibration import MassRecalibration
-    from xic_extractor.raw_reader import EXPECTED_THERMO_DLLS
+    from xic_extractor.raw.reader import EXPECTED_THERMO_DLLS
 
     raw_path = tmp_path / "sample.raw"
     raw_path.write_text(mode)
@@ -801,7 +801,7 @@ def test_process_worker_records_raw_open_through_its_production_opener(
         dll_dir,
         item,
     )
-    monkeypatch.setattr("xic_extractor.raw_reader.open_raw", vendor_fake_open_raw(job))
+    monkeypatch.setattr("xic_extractor.raw.reader.open_raw", vendor_fake_open_raw(job))
 
     result = run_discovery_sample_process_job(job, record_timing=True)
 

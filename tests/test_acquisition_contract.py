@@ -3,13 +3,13 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from xic_extractor.acquisition_contract import (
+from xic_extractor.acquisition.contract import (
     AcquisitionContractError,
     acquire_trace_batch,
     mint_trace_acquisition_capability,
 )
 from xic_extractor.processing_identity import build_acquisition_source_identity
-from xic_extractor.xic_models import XICRequest, XICTrace
+from xic_extractor.spectra.xic_models import XICRequest, XICTrace
 
 
 class _NoRawBatchAdapter:

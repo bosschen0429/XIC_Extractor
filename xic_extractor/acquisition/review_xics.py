@@ -11,7 +11,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from xic_extractor.alignment_explanation.errors import ExplanationError, RawFolderError
-from xic_extractor.analysis_set import discover_raw_files, raws_by_name
 from xic_extractor.configuration.mass_recalibration import (
     MassRecalibration,
 )
@@ -29,15 +28,16 @@ from xic_extractor.processing_identity import (
     FingerprintCancelledError,
     build_acquisition_source_identity,
 )
-from xic_extractor.raw_mass_recalibration import PreparedRawMassRecalibration
-from xic_extractor.raw_reader import open_raw
-from xic_extractor.raw_sequence import read_analysis_set
-from xic_extractor.raw_source_binding import (
+from xic_extractor.raw.reader import open_raw
+from xic_extractor.raw.sequence import read_analysis_set
+from xic_extractor.raw.source_binding import (
     THERMO_RAW_ACQUISITION_FORMAT,
     THERMO_RAW_OBSERVATION_NAMESPACE,
     stat_identity,
 )
-from xic_extractor.xic_models import XICTrace
+from xic_extractor.samples.analysis_set import discover_raw_files, raws_by_name
+from xic_extractor.spectra.mass_recalibration import PreparedRawMassRecalibration
+from xic_extractor.spectra.xic_models import XICTrace
 
 
 class ReviewAcquisitionCancelled(Exception):

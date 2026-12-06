@@ -122,9 +122,9 @@ forbidden_modules = [
     "xic_extractor.extraction",
     "xic_extractor.untargeted_execution",
     "xic_extractor.output",
-    "xic_extractor.raw_reader",
-    "xic_extractor.raw_source_binding",
-    "xic_extractor.raw_sequence",
+    "xic_extractor.raw.reader",
+    "xic_extractor.raw.source_binding",
+    "xic_extractor.raw.sequence",
 ]
 allow_indirect_imports = false
 
@@ -141,10 +141,10 @@ forbidden_modules = [
     "xic_extractor.untargeted_execution",
     "xic_extractor.output",
     "xic_extractor.peak_detection",
-    "xic_extractor.precursor_evidence",
-    "xic_extractor.raw_reader",
-    "xic_extractor.raw_source_binding",
-    "xic_extractor.raw_sequence",
+    "xic_extractor.spectra.precursor_evidence",
+    "xic_extractor.raw.reader",
+    "xic_extractor.raw.source_binding",
+    "xic_extractor.raw.sequence",
 ]
 allow_indirect_imports = false
 
@@ -158,9 +158,9 @@ forbidden_modules = [
     "xic_extractor.extraction",
     "xic_extractor.untargeted_execution",
     "xic_extractor.extractor",
-    "xic_extractor.raw_reader",
-    "xic_extractor.raw_source_binding",
-    "xic_extractor.raw_sequence",
+    "xic_extractor.raw.reader",
+    "xic_extractor.raw.source_binding",
+    "xic_extractor.raw.sequence",
 ]
 allow_indirect_imports = false
 
@@ -236,9 +236,9 @@ forbidden_modules = [
     "xic_extractor.applications",
     "xic_extractor.untargeted_execution",
     "xic_extractor.extraction",
-    "xic_extractor.raw_reader",
-    "xic_extractor.raw_source_binding",
-    "xic_extractor.raw_sequence",
+    "xic_extractor.raw.reader",
+    "xic_extractor.raw.source_binding",
+    "xic_extractor.raw.sequence",
 ]
 allow_indirect_imports = false
 
@@ -304,9 +304,9 @@ name = "Completed Discovery reader does not load RAW"
 type = "forbidden"
 source_modules = ["xic_extractor.discovery.store"]
 forbidden_modules = [
-    "xic_extractor.raw_reader",
-    "xic_extractor.raw_source_binding",
-    "xic_extractor.raw_sequence",
+    "xic_extractor.raw.reader",
+    "xic_extractor.raw.source_binding",
+    "xic_extractor.raw.sequence",
 ]
 allow_indirect_imports = false
 
@@ -320,9 +320,9 @@ source_modules = [
 ]
 forbidden_modules = [
     "xic_extractor.output",
-    "xic_extractor.raw_reader",
-    "xic_extractor.raw_source_binding",
-    "xic_extractor.raw_sequence",
+    "xic_extractor.raw.reader",
+    "xic_extractor.raw.source_binding",
+    "xic_extractor.raw.sequence",
     "openpyxl",
     "csv",
 ]
@@ -337,9 +337,9 @@ source_modules = [
     "xic_extractor.discovery.delta_mass_patterns",
 ]
 forbidden_modules = [
-    "xic_extractor.raw_reader",
-    "xic_extractor.raw_source_binding",
-    "xic_extractor.raw_sequence",
+    "xic_extractor.raw.reader",
+    "xic_extractor.raw.source_binding",
+    "xic_extractor.raw.sequence",
     "xic_extractor.alignment",
     "xic_extractor.output",
     "xic_extractor.acquisition",
@@ -398,9 +398,9 @@ forbidden_modules = [
     "xic_extractor.discovery.output_publication",
     "xic_extractor.extractor",
     "xic_extractor.output",
-    "xic_extractor.raw_reader",
-    "xic_extractor.raw_source_binding",
-    "xic_extractor.raw_sequence",
+    "xic_extractor.raw.reader",
+    "xic_extractor.raw.source_binding",
+    "xic_extractor.raw.sequence",
 ]
 allow_indirect_imports = false
 
@@ -428,9 +428,9 @@ source_modules = ["xic_extractor.processing_identity"]
 forbidden_modules = [
     "xic_extractor.extraction",
     "xic_extractor.output",
-    "xic_extractor.raw_reader",
-    "xic_extractor.raw_source_binding",
-    "xic_extractor.raw_sequence",
+    "xic_extractor.raw.reader",
+    "xic_extractor.raw.source_binding",
+    "xic_extractor.raw.sequence",
 ]
 allow_indirect_imports = false
 
@@ -455,11 +455,11 @@ allow_indirect_imports = true
 id = "mass-restoration-stays-pure"
 name = "Mass-restoration arithmetic does not acquire RAW or schedule workers"
 type = "forbidden"
-source_modules = ["xic_extractor.raw_mass_recalibration"]
+source_modules = ["xic_extractor.spectra.mass_recalibration"]
 forbidden_modules = [
-    "xic_extractor.raw_reader",
-    "xic_extractor.raw_source_binding",
-    "xic_extractor.raw_sequence",
+    "xic_extractor.raw.reader",
+    "xic_extractor.raw.source_binding",
+    "xic_extractor.raw.sequence",
     "xic_extractor.execution",
 ]
 allow_indirect_imports = false
@@ -480,7 +480,7 @@ id = "targeted-contracts-stay-headless"
 name = "Targeted contracts do not directly import outer adapters"
 type = "forbidden"
 source_modules = [
-    "xic_extractor.acquisition_contract",
+    "xic_extractor.acquisition.contract",
     "xic_extractor.execution.partitions",
     "xic_extractor.applications.targeted.application",
 ]
@@ -488,7 +488,7 @@ forbidden_modules = [
     "scripts",
     "xic_workbench",
     "xic_extractor.output",
-    "xic_extractor.raw_reader",
+    "xic_extractor.raw.reader",
 ]
 allow_indirect_imports = true
 

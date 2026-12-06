@@ -25,7 +25,7 @@ from xic_extractor.processing_run_spec import (
     ProcessingRunSpec,
     validate_cid_nl_discovery_settings,
 )
-from xic_extractor.raw_source_binding import (
+from xic_extractor.raw.source_binding import (
     THERMO_RAW_ACQUISITION_FORMAT,
     THERMO_RAW_OBSERVATION_NAMESPACE,
     bind_expected_path_identity,

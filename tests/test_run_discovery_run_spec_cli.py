@@ -19,7 +19,7 @@ from xic_extractor.presets import (
     load_preset,
     save_preset,
 )
-from xic_extractor.raw_reader_errors import RawReaderError
+from xic_extractor.raw.errors import RawReaderError
 
 
 @pytest.fixture(autouse=True)

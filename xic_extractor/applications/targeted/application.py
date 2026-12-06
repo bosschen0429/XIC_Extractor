@@ -10,11 +10,11 @@ from typing import TYPE_CHECKING, Protocol
 from xic_extractor.configuration.models import ConfigError, ExtractionConfig, Target
 
 if TYPE_CHECKING:
-    from xic_extractor.analysis_set import AnalysisSet
     from xic_extractor.extraction.result_models import RunOutput
     from xic_extractor.processing_identity import (
         AcquisitionSourceExpectation,
     )
+    from xic_extractor.samples.analysis_set import AnalysisSet
 
 
 class TargetedOutputBoundaryError(RuntimeError):

@@ -31,7 +31,7 @@ from xic_extractor.peak_detection.peak_hypothesis_identity import (
     compose_cid_nl_peak_hypothesis,
     compose_ms1_observation_peak_hypothesis,
 )
-from xic_extractor.sample_metadata import SampleMetadata
+from xic_extractor.samples.metadata import SampleMetadata
 
 
 class HypothesisOwnerAdapterError(ValueError):

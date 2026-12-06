@@ -1,11 +1,11 @@
 import pytest
 
-from xic_extractor.sample_groups import (
+from xic_extractor.samples.groups import (
     canonicalize_sample_groups,
     resolve_sample_group,
     sample_group_key,
 )
-from xic_extractor.sample_metadata import SampleMetadata, parse_sample_metadata
+from xic_extractor.samples.metadata import SampleMetadata, parse_sample_metadata
 
 
 @pytest.mark.parametrize(

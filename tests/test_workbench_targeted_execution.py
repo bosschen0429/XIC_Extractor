@@ -11,10 +11,10 @@ import pytest
 from openpyxl import load_workbook
 
 from tests.targeted_cli_fixtures import TARGET, synthetic_batch
-from xic_extractor.analysis_set import discover_raw_files
 from xic_extractor.configuration.loader import prepare_targeted_config
 from xic_extractor.configuration.target_list_files import create_target_list
 from xic_extractor.configuration.workspace_state import save_workspace
+from xic_extractor.samples.analysis_set import discover_raw_files
 from xic_workbench import targeted
 
 

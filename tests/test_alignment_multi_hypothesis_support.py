@@ -27,8 +27,6 @@ from xic_extractor.alignment.hypothesis_owner_adapter import (
 )
 from xic_extractor.alignment.rt_anchors import rt_anchor_observations
 from xic_extractor.alignment.rt_frame import SampleRtFrame
-from xic_extractor.injection_timeline import InjectionSequence
-from xic_extractor.ms2_scan_models import Ms2PrecursorMetadata
 from xic_extractor.peak_detection.cid_nl_evidence import (
     CidNlEvidenceObservation,
     cid_nl_evidence_observation,
@@ -37,7 +35,9 @@ from xic_extractor.peak_detection.cid_nl_method_assessment import (
     CidNlEvaluationReceipt,
     mint_cid_nl_method_assessment,
 )
-from xic_extractor.precursor_evidence import CidNlScan, Ms1PrecursorObservation
+from xic_extractor.samples.injection_timeline import InjectionSequence
+from xic_extractor.spectra.ms2_scan_models import Ms2PrecursorMetadata
+from xic_extractor.spectra.precursor_evidence import CidNlScan, Ms1PrecursorObservation
 
 
 def test_one_assessment_preserves_two_individually_supported_peaks(

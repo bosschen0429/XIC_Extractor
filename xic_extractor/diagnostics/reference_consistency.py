@@ -15,7 +15,7 @@ from scipy.signal import find_peaks
 
 from xic_extractor.configuration.models import Target
 from xic_extractor.mass_accuracy import mz_tolerance_da
-from xic_extractor.xic_models import XICTrace
+from xic_extractor.spectra.xic_models import XICTrace
 
 
 @dataclass(frozen=True)

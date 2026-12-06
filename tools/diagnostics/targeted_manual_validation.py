@@ -34,11 +34,11 @@ from xic_extractor.configuration.execution_profile import (
 )
 from xic_extractor.configuration.extraction_defaults import default_extraction_config
 from xic_extractor.configuration.models import ConfigError, Target
+from xic_extractor.configuration.settings_schema import CANONICAL_SETTINGS_DEFAULTS
 from xic_extractor.configuration.targets import read_targets
 from xic_extractor.extraction.result_models import RunOutput
 from xic_extractor.output.metadata import execution_metadata_rows
-from xic_extractor.raw_reader_errors import RawReaderError
-from xic_extractor.settings_schema import CANONICAL_SETTINGS_DEFAULTS
+from xic_extractor.raw.errors import RawReaderError
 
 
 @dataclass(frozen=True)

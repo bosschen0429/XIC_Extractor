@@ -9,7 +9,7 @@ import pytest
 
 import xic_extractor.discovery.processing_run_spec_adapter as processing_spec_adapter
 import xic_extractor.processing_identity as identity_owner
-import xic_extractor.raw_source_binding as raw_source_binding_owner
+import xic_extractor.raw.source_binding as raw_source_binding_owner
 from tests.cid_nl_raw_fixture import TEST_PROFILE, _settings
 from tests.cid_nl_runtime_fixtures import (
     install_runtime_raws,
@@ -22,7 +22,7 @@ from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.discovery.processing_run_spec_adapter import (
     fingerprint_acquisition_sources,
 )
-from xic_extractor.sample_metadata import SampleMetadata
+from xic_extractor.samples.metadata import SampleMetadata
 from xic_extractor.untargeted_execution.execution import (
     execute_untargeted_plan,
 )

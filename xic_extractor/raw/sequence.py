@@ -4,27 +4,27 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path, PureWindowsPath
 
-from xic_extractor.analysis_set import (
+from xic_extractor.configuration.execution_profile import RAW_HEADER_READ_THREADS
+from xic_extractor.execution.workers import iter_thread_results
+from xic_extractor.raw.errors import RawReaderError
+from xic_extractor.raw.reader import (
+    RawSampleHeader,
+    read_raw_headers,
+    read_sequence_samples,
+)
+from xic_extractor.raw.source_binding import stat_identity
+from xic_extractor.samples.analysis_set import (
     ANALYZED_ROLES,
     AnalysisKind,
     AnalysisSet,
     discover_raw_files,
     select_analysis_set,
 )
-from xic_extractor.configuration.execution_profile import RAW_HEADER_READ_THREADS
-from xic_extractor.execution.workers import iter_thread_results
-from xic_extractor.injection_timeline import (
+from xic_extractor.samples.injection_timeline import (
     InjectionHeader,
     build_injection_timeline,
 )
-from xic_extractor.raw_reader import (
-    RawSampleHeader,
-    read_raw_headers,
-    read_sequence_samples,
-)
-from xic_extractor.raw_reader_errors import RawReaderError
-from xic_extractor.raw_source_binding import stat_identity
-from xic_extractor.sample_metadata import (
+from xic_extractor.samples.metadata import (
     SampleMetadata,
     SampleRole,
     SequenceMatchReport,

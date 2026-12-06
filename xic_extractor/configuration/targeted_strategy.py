@@ -14,11 +14,11 @@ from xic_extractor.configuration.cid_nl_profile import (
     NeutralLossProfile,
     PrecursorReferenceRequirement,
 )
+from xic_extractor.configuration.settings_schema import TARGETED_STRATEGY
 from xic_extractor.configuration.signal_processing_profile import (
     DEFAULT_SIGNAL_PROCESSING_PROFILE,
     LOCALIZED_VALLEY_MIN_DROP_FRACTION,
 )
-from xic_extractor.settings_schema import TARGETED_STRATEGY
 
 TARGETED_PRECURSOR_REFERENCE: PrecursorReferenceRequirement = "recorded_precursor"
 TARGET_MZ_TOLERANCE_PPM = 20.0

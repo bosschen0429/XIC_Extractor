@@ -222,7 +222,7 @@ def test_pure_domain_test_does_not_load_raw_reader(tmp_path):
 
         def test_domain_calculation():
             assert bounded_trace_interval(-1, 4, 3) == (0, 3)
-            assert 'xic_extractor.raw_reader' not in sys.modules
+            assert 'xic_extractor.raw.reader' not in sys.modules
         """,
     )
 
@@ -251,7 +251,7 @@ def test_lazily_imported_raw_reader_cache_is_isolated_between_tests(tmp_path):
         from types import SimpleNamespace
 
         def test_first_fake_dll_load(tmp_path):
-            from xic_extractor import raw_reader
+            from xic_extractor.raw import reader as raw_reader
             def fake_import(name):
                 return SimpleNamespace(get_runtime_info=lambda: 'ready',
                                        AddReference=lambda _path: None)
@@ -259,7 +259,7 @@ def test_lazily_imported_raw_reader_cache_is_isolated_between_tests(tmp_path):
             assert raw_reader._ASSEMBLIES_LOADED
 
         def test_next_test_starts_without_fake_dll_cache():
-            from xic_extractor import raw_reader
+            from xic_extractor.raw import reader as raw_reader
             assert not raw_reader._ASSEMBLIES_LOADED
         """,
     )

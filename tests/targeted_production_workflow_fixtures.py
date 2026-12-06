@@ -25,7 +25,6 @@ from xic_extractor.extraction.targeted_peak_evidence import build_targeted_peak_
 from xic_extractor.extraction.targeted_product_projection import (
     build_targeted_product_projection,
 )
-from xic_extractor.ms2_scan_models import Ms2Scan, Ms2ScanEvent, Ms2Window
 from xic_extractor.output.targeted_product_model import (
     TargetedProductContext,
 )
@@ -44,10 +43,11 @@ from xic_extractor.peak_detection.physical_peak_evaluation import (
     prepare_physical_signal,
 )
 from xic_extractor.peak_detection.traces import Trace
-from xic_extractor.precursor_evidence import CidNlScan
 from xic_extractor.processing_identity import (
     build_local_acquisition_source_identity,
 )
+from xic_extractor.spectra.ms2_scan_models import Ms2Scan, Ms2ScanEvent, Ms2Window
+from xic_extractor.spectra.precursor_evidence import CidNlScan
 
 
 def production_case(

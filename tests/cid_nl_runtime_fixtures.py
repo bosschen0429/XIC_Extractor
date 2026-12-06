@@ -27,12 +27,12 @@ from xic_extractor.processing_identity import (
     AcquisitionSourceIdentity,
     build_local_acquisition_source_identity,
 )
-from xic_extractor.raw_reader import EXPECTED_THERMO_DLLS, open_raw
-from xic_extractor.raw_source_binding import (
+from xic_extractor.raw.reader import EXPECTED_THERMO_DLLS, open_raw
+from xic_extractor.raw.source_binding import (
     THERMO_RAW_ACQUISITION_FORMAT,
     THERMO_RAW_OBSERVATION_NAMESPACE,
 )
-from xic_extractor.sample_metadata import SampleMetadata
+from xic_extractor.samples.metadata import SampleMetadata
 from xic_extractor.untargeted_execution.alignment import (
     prepare_untargeted_alignment_inputs,
 )
@@ -142,7 +142,7 @@ def install_runtime_raws(
     def _forbid_vendor_api(_import_module):
         pytest.fail("Synthetic RAW fixtures must not reach the real Thermo API")
 
-    monkeypatch.setattr("xic_extractor.raw_reader._load_thermo_api", _forbid_vendor_api)
+    monkeypatch.setattr("xic_extractor.raw.reader._load_thermo_api", _forbid_vendor_api)
 
     install_fake_raw_headers(monkeypatch)
     for filename in EXPECTED_THERMO_DLLS:
@@ -187,7 +187,7 @@ def install_runtime_raws(
         )
 
     monkeypatch.setattr(partition_workers, "open_raw", _open_runtime_raw)
-    monkeypatch.setattr("xic_extractor.raw_reader.open_raw", _open_runtime_raw)
+    monkeypatch.setattr("xic_extractor.raw.reader.open_raw", _open_runtime_raw)
     return opened
 
 

@@ -13,7 +13,7 @@ from typing import Any, TypeVar, cast
 
 from xic_extractor.configuration.cid_nl_profile import CidNlMassPolicy
 from xic_extractor.evidence.pt_envelope import PtEnvelopeComparison
-from xic_extractor.ms2_scan_models import (
+from xic_extractor.spectra.ms2_scan_models import (
     Ms2PrecursorMetadata,
     validate_precursor_metadata,
 )

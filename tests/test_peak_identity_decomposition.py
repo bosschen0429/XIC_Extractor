@@ -15,8 +15,8 @@ from xic_extractor.discovery.ms1_capture import (
     capture_ms1_peaks,
 )
 from xic_extractor.discovery.settings import DiscoverySettings
-from xic_extractor.precursor_evidence import CidNlScan
-from xic_extractor.xic_models import XICRequest, XICTrace
+from xic_extractor.spectra.precursor_evidence import CidNlScan
+from xic_extractor.spectra.xic_models import XICRequest, XICTrace
 
 _RAW_FILE = Path("synthetic/SampleA.raw")
 _NEUTRAL_LOSS_DA = 116.0474

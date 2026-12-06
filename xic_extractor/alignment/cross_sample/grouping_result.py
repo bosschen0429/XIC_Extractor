@@ -10,7 +10,7 @@ from xic_extractor.alignment.cross_sample.peak_groups import (
 )
 from xic_extractor.alignment.membership_risk import AcceptedMembershipRisk
 from xic_extractor.alignment.rt_frame import SampleRtFrame
-from xic_extractor.sample_metadata import SampleMetadata
+from xic_extractor.samples.metadata import SampleMetadata
 
 
 class CrossSampleGroupingContractError(ValueError):

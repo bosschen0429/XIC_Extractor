@@ -14,11 +14,11 @@ from xic_extractor.discovery.detected_features import (
     DetectedFeature,
 )
 from xic_extractor.mass_accuracy import mz_window, signed_ppm_errors
-from xic_extractor.ms1_scan_index import MS1Scan, validate_ms1_scan_index
 from xic_extractor.peak_detection.ms1_morphology import (
     DEFAULT_GAUSSIAN15_WINDOW_POINTS,
     gaussian15_morphology_trace,
 )
+from xic_extractor.spectra.ms1_scan_index import MS1Scan, validate_ms1_scan_index
 
 
 @dataclass(frozen=True)

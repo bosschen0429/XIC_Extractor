@@ -15,7 +15,7 @@ from xic_extractor.output.alignment.tsv_writer import (
     UntargetGroupRows,
     group_centres,
 )
-from xic_extractor.sample_metadata import SampleMetadata
+from xic_extractor.samples.metadata import SampleMetadata
 
 
 def test_matrix_only_joins_batch_qualified_groups_and_keeps_missing_cells(tmp_path):

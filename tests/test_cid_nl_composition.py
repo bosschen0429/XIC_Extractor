@@ -31,7 +31,6 @@ from tests.untargeted_partition_fixtures import (
     execute_dense_partition,
     fixture_assessment,
 )
-from xic_extractor import raw_reader
 from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.applications.untargeted.application import run_untargeted_application
 from xic_extractor.applications.untargeted.publication import (
@@ -51,7 +50,8 @@ from xic_extractor.discovery.processing_run_spec_adapter import (
 from xic_extractor.discovery.store import read_discovery_batch
 from xic_extractor.presets.apply import apply_to_discovery
 from xic_extractor.presets.loader import load_preset
-from xic_extractor.sample_metadata import SampleMetadata
+from xic_extractor.raw import reader as raw_reader
+from xic_extractor.samples.metadata import SampleMetadata
 
 
 @pytest.mark.parametrize(
@@ -305,7 +305,7 @@ def test_intersection_rechecks_an_observed_peak_outside_the_discovery_window(
     assert local_losses == tuple(
         round(scan.precursor_mz - float(scan.masses[0]), 4) for scan in late.scans
     )
-    from xic_extractor.raw_reader import RawFileHandle
+    from xic_extractor.raw.reader import RawFileHandle
 
     method_windows = []
     acquire_ms2 = RawFileHandle.iter_ms2_scans

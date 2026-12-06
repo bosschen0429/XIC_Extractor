@@ -18,7 +18,7 @@ from xic_extractor.configuration.loader import (
     prepare_targeted_config,
 )
 from xic_extractor.configuration.models import ConfigError
-from xic_extractor.raw_reader_errors import RawReaderError
+from xic_extractor.raw.errors import RawReaderError
 
 
 def main(argv: Sequence[str] | None = None) -> int:

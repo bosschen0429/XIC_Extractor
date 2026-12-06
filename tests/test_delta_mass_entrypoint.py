@@ -32,8 +32,8 @@ from xic_extractor.discovery.delta_mass_patterns import DeltaMassCandidate
 from xic_extractor.discovery.delta_mass_publication import write_delta_mass_outputs
 from xic_extractor.discovery.models import EventAttachment
 from xic_extractor.discovery.store import DISCOVERY_ARTIFACT_NAME, DiscoverySample
-from xic_extractor.ms1_scan_index import build_ms1_scan_index
-from xic_extractor.xic_models import XICTrace
+from xic_extractor.spectra.ms1_scan_index import build_ms1_scan_index
+from xic_extractor.spectra.xic_models import XICTrace
 
 
 @pytest.fixture

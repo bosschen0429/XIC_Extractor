@@ -38,7 +38,7 @@ from xic_extractor.peak_detection.cid_nl_method_assessment import (
     CidNlMethodAssessment,
     mint_cid_nl_method_assessment,
 )
-from xic_extractor.sample_metadata import SampleRole
+from xic_extractor.samples.metadata import SampleRole
 
 
 def test_roles_votes_and_full_support_trace_set_are_owner_derived(

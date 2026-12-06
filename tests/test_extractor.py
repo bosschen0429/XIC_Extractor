@@ -9,12 +9,12 @@ from tests.execution_fixtures import in_process_execution
 from tests.raw_header_fakes import install_fake_raw_headers
 from tests.targeted_fixtures import ScopedMs2WindowReader
 from xic_extractor.configuration.models import ExtractionConfig, Target
-from xic_extractor.ms2_scan_models import Ms2Scan, Ms2ScanEvent
 from xic_extractor.output.excel_pipeline import (
     _diagnostics_to_rows,
     _run_output_to_long_rows,
 )
-from xic_extractor.raw_reader_errors import RawReaderError
+from xic_extractor.raw.errors import RawReaderError
+from xic_extractor.spectra.ms2_scan_models import Ms2Scan, Ms2ScanEvent
 
 _OPEN_RAW_SEAM = "xic_extractor.extraction.target_extraction.open_raw"
 
@@ -1692,8 +1692,8 @@ def test_paired_analyte_keeps_its_own_measurements_without_borrowing_istd_suppor
 
 
 def _run(config: ExtractionConfig, targets: list[Target], **kwargs):
-    from xic_extractor.analysis_set import discover_raw_files
     from xic_extractor.extractor import acquire
+    from xic_extractor.samples.analysis_set import discover_raw_files
 
     return acquire(
         config, targets, raw_paths=discover_raw_files(config.data_dir), **kwargs

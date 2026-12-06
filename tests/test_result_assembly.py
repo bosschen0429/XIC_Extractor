@@ -28,7 +28,7 @@ from xic_extractor.peak_detection.models import (
     PeakResult,
 )
 from xic_extractor.peak_detection.physical_peak_models import PhysicalPeakEvaluation
-from xic_extractor.precursor_evidence import PrecursorLossAssessment
+from xic_extractor.spectra.precursor_evidence import PrecursorLossAssessment
 
 
 def test_extraction_result_reports_selected_integration_values() -> None:

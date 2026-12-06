@@ -328,7 +328,7 @@ def test_workbook_labels_carry_the_configured_nl_observation(
     ],
 )
 def test_long_output_group_uses_resolved_metadata(group, role, expected):
-    from xic_extractor.sample_metadata import SampleMetadata
+    from xic_extractor.samples.metadata import SampleMetadata
 
     target = _target("WithNL")
     result = FileResult(

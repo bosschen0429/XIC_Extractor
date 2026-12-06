@@ -16,7 +16,7 @@ from tests.workbench_browser_fixtures import config_dir as config_dir
 from tests.workbench_browser_fixtures import reader_ready as reader_ready
 from tests.workbench_browser_fixtures import workbench as workbench
 from tests.workbench_browser_fixtures import workbench_defaults as workbench_defaults
-from xic_extractor.ms1_scan_index import MS1Scan
+from xic_extractor.spectra.ms1_scan_index import MS1Scan
 
 pytestmark = pytest.mark.browser_e2e
 pytest_plugins = ("tests.browser_diagnostics",)
@@ -56,7 +56,7 @@ def test_dda_exclusion_builds_fresh_import_files_with_target_protection(
         assert path == selected_blank
         return nullcontext(Blank())
 
-    monkeypatch.setattr("xic_extractor.raw_reader.open_raw", open_blank)
+    monkeypatch.setattr("xic_extractor.raw.reader.open_raw", open_blank)
     page = workbench
     _view(page, "untargeted")
     draft = page.locator("#u-output_dir")

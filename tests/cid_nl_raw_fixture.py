@@ -22,17 +22,17 @@ from xic_extractor.discovery.ms2_events import (
 )
 from xic_extractor.discovery.settings import DiscoverySettings
 from xic_extractor.mass_accuracy import mz_window
-from xic_extractor.ms2_scan_models import Ms2Scan, Ms2ScanEvent
 from xic_extractor.processing_identity import (
     AcquisitionSourceIdentity,
     build_local_acquisition_source_identity,
 )
-from xic_extractor.raw_reader import EXPECTED_THERMO_DLLS, RawFileHandle, open_raw
-from xic_extractor.raw_source_binding import (
+from xic_extractor.raw.reader import EXPECTED_THERMO_DLLS, RawFileHandle, open_raw
+from xic_extractor.raw.source_binding import (
     THERMO_RAW_ACQUISITION_FORMAT,
     THERMO_RAW_OBSERVATION_NAMESPACE,
 )
-from xic_extractor.xic_models import XICRequest, XICTrace
+from xic_extractor.spectra.ms2_scan_models import Ms2Scan, Ms2ScanEvent
+from xic_extractor.spectra.xic_models import XICRequest, XICTrace
 
 TEST_PROFILE = SignalProcessingProfile(window_points=15)
 

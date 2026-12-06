@@ -17,7 +17,7 @@ from tests.discovery_peak_fixtures import representative_event
 from tests.untargeted_partition_fixtures import (
     build_dense_partition,
 )
-from xic_extractor.sample_metadata import SampleMetadata
+from xic_extractor.samples.metadata import SampleMetadata
 
 
 def test_alignment_subject_worksets_preserve_only_compatible_overlap() -> None:

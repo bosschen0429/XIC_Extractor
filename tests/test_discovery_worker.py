@@ -14,7 +14,7 @@ from xic_extractor.applications.untargeted.full_analysis import (
 )
 from xic_extractor.configuration.execution_profile import ExecutionProfile
 from xic_extractor.presets import load_preset
-from xic_extractor.sample_metadata import SampleMetadata
+from xic_extractor.samples.metadata import SampleMetadata
 
 
 def _execute(request: FullAnalysisRequest) -> dict[str, Any]:

@@ -13,11 +13,11 @@ from xic_extractor.processing_identity import (
     AcquisitionSourceIdentity,
     build_local_acquisition_source_identity,
 )
-from xic_extractor.raw_source_binding import (
+from xic_extractor.raw.source_binding import (
     THERMO_RAW_ACQUISITION_FORMAT,
     THERMO_RAW_OBSERVATION_NAMESPACE,
 )
-from xic_extractor.sample_metadata import (
+from xic_extractor.samples.metadata import (
     SampleMetadata,
     SampleRole,
 )

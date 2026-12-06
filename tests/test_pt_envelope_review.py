@@ -102,7 +102,7 @@ def test_real_review_entry_adds_envelope_without_changing_saved_candidates(
         write_delta_mass_outputs,
     )
     from xic_extractor.discovery.store import DiscoverySample
-    from xic_extractor.xic_models import XICTrace
+    from xic_extractor.spectra.xic_models import XICTrace
 
     deltas = (0.0, 1.002111, 2.002271, 4.005214)
     settings = DeltaMassPatternSettings(

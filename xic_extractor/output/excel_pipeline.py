@@ -10,8 +10,8 @@ from xic_extractor.output.result_labels import result_labels
 from xic_extractor.output.sheet_identification import identification_evidence_rows
 from xic_extractor.output.targeted_product_model import TargetedProductProjection
 from xic_extractor.output.workbook_builder import write_workbook_from_rows
-from xic_extractor.sample_groups import resolve_sample_group
-from xic_extractor.sample_metadata import SampleMetadata
+from xic_extractor.samples.groups import resolve_sample_group
+from xic_extractor.samples.metadata import SampleMetadata
 
 
 class ExtractionResultLike(Protocol):

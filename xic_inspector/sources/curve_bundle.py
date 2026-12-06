@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from xic_extractor.alignment_explanation.errors import ExplanationError
 from xic_extractor.alignment_explanation.reader import ValuedApex
-from xic_extractor.injection_timeline import InjectionSequence
+from xic_extractor.samples.injection_timeline import InjectionSequence
 from xic_inspector.selection.canonical import (
     CanonicalItem,
     Witness,

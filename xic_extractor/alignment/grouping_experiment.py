@@ -15,7 +15,7 @@ from xic_extractor.alignment.rt_anchors import BatchRtModelInputs, fit_batch_rt_
 from xic_extractor.alignment.rt_drift import RtDriftModel
 from xic_extractor.alignment.rt_frame import RtFrame, SampleRtFrame
 from xic_extractor.alignment.sample_rt_calibration import BatchRtCalibration
-from xic_extractor.injection_timeline import InjectionSequence
+from xic_extractor.samples.injection_timeline import InjectionSequence
 
 
 @dataclass(frozen=True, slots=True)

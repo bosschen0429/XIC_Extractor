@@ -17,8 +17,8 @@ from xic_extractor.mass_accuracy import (
     signed_ppm_errors,
     within_ppm_span,
 )
-from xic_extractor.ms2_scan_models import Ms2Scan, Ms2ScanEvent
-from xic_extractor.precursor_evidence import (
+from xic_extractor.spectra.ms2_scan_models import Ms2Scan, Ms2ScanEvent
+from xic_extractor.spectra.precursor_evidence import (
     CidNlScan,
     MS1MassWindowSource,
     precursor_inference_bounds,

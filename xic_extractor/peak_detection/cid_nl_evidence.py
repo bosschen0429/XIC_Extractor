@@ -10,9 +10,9 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, replace
 
-from xic_extractor.precursor_evidence import CidNlScan
 from xic_extractor.processing_identity import AcquisitionSourceIdentity
-from xic_extractor.sample_metadata import SampleMetadata
+from xic_extractor.samples.metadata import SampleMetadata
+from xic_extractor.spectra.precursor_evidence import CidNlScan
 
 
 class CidNlEvidenceContractError(ValueError):

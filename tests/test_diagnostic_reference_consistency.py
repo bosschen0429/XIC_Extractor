@@ -17,7 +17,7 @@ from xic_extractor.diagnostics.reference_consistency import (
     check_reference_consistency,
     trace_clusters,
 )
-from xic_extractor.xic_models import XICTrace
+from xic_extractor.spectra.xic_models import XICTrace
 
 
 def target(label: str, rt: float) -> Target:

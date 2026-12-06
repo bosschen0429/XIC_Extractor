@@ -12,7 +12,7 @@ import numpy as np
 from xic_extractor.configuration.delta_mass import DeltaMassPatternSettings
 from xic_extractor.discovery.detected_features import DetectedFeature
 from xic_extractor.mass_accuracy import mz_window
-from xic_extractor.xic_models import XICRequest, XICTrace
+from xic_extractor.spectra.xic_models import XICRequest, XICTrace
 
 
 @dataclass

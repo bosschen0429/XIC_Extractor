@@ -12,11 +12,11 @@ from typing import TYPE_CHECKING
 
 from xic_extractor.configuration.models import Target
 from xic_extractor.evidence.neutral_loss import CandidateMS2Evidence, MS2ProductEvidence
-from xic_extractor.ms2_scan_models import Ms2Window
-from xic_extractor.ms2_trace_evidence import MS2TracePoint, summarize_ms2_trace
 from xic_extractor.peak_detection.cid_nl_method_assessment import CidNlMethodRelations
 from xic_extractor.peak_detection.physical_peak_models import PhysicalPeakEvaluation
-from xic_extractor.precursor_evidence import recorded_precursor_references
+from xic_extractor.spectra.ms2_scan_models import Ms2Window
+from xic_extractor.spectra.ms2_trace_evidence import MS2TracePoint, summarize_ms2_trace
+from xic_extractor.spectra.precursor_evidence import recorded_precursor_references
 
 if TYPE_CHECKING:
     from xic_extractor.extraction.result_models import ExtractionResult

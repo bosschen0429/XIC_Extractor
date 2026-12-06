@@ -24,7 +24,7 @@ from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.applications.untargeted.istd_reference import (
     read_known_istd_reference,
 )
-from xic_extractor.sample_metadata import SampleMetadata
+from xic_extractor.samples.metadata import SampleMetadata
 
 
 def scenario_settings(scenario: str, settings=None):

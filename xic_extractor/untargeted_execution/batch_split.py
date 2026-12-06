@@ -14,8 +14,8 @@ from pathlib import Path
 
 from xic_extractor.acquisition.raw_paths import existing_raw_paths
 from xic_extractor.discovery.store import DiscoveryBatchInput
-from xic_extractor.raw_reader import read_raw_injection_header
-from xic_extractor.sample_metadata import SampleMetadata
+from xic_extractor.raw.reader import read_raw_injection_header
+from xic_extractor.samples.metadata import SampleMetadata
 
 
 def split_discovery_batch(

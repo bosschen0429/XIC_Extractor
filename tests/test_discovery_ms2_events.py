@@ -9,7 +9,7 @@ from xic_extractor.discovery.ion_grouping import build_discovery_ions
 from xic_extractor.discovery.ms2_events import collect_strict_nl_events
 from xic_extractor.discovery.settings import DiscoverySettings
 from xic_extractor.mass_accuracy import neutral_loss_match
-from xic_extractor.ms2_scan_models import Ms2Scan, Ms2ScanEvent
+from xic_extractor.spectra.ms2_scan_models import Ms2Scan, Ms2ScanEvent
 
 NEUTRAL_LOSS_DA = 116.0474
 RAW_FILE = Path("C:/data/TumorBC2312_DNA.raw")
@@ -289,7 +289,7 @@ def test_monoisotopic_loss_at_tolerance_outside_isolation_window_is_kept() -> No
     """A recorded monoisotopic ion can lie beyond the isolation window."""
     from dataclasses import replace
 
-    from xic_extractor.ms2_scan_models import Ms2PrecursorMetadata
+    from xic_extractor.spectra.ms2_scan_models import Ms2PrecursorMetadata
 
     scan_precursor_mz = 260.1152
     monoisotopic_mz = scan_precursor_mz - 2.00671
@@ -466,7 +466,7 @@ def test_inference_uses_scan_isolation_geometry_and_configured_cap(
 ):
     from dataclasses import replace
 
-    from xic_extractor.ms2_scan_models import Ms2PrecursorMetadata
+    from xic_extractor.spectra.ms2_scan_models import Ms2PrecursorMetadata
 
     event = _scan_event(
         precursor_mz=300.0,
@@ -497,7 +497,7 @@ def test_inference_uses_scan_isolation_geometry_and_configured_cap(
 def test_recorded_mono_and_selected_ions_keep_distinct_direct_evidence(charge):
     from dataclasses import replace
 
-    from xic_extractor.ms2_scan_models import Ms2PrecursorMetadata
+    from xic_extractor.spectra.ms2_scan_models import Ms2PrecursorMetadata
 
     event = _scan_event(
         precursor_mz=301.165, masses=[184.1141, 185.1176], intensities=[100.0, 100.0]
@@ -531,7 +531,7 @@ def test_recorded_mono_and_selected_ions_keep_distinct_direct_evidence(charge):
 def test_reference_product_failing_neutral_loss_still_infers_precursor_seed():
     from dataclasses import replace
 
-    from xic_extractor.ms2_scan_models import Ms2PrecursorMetadata
+    from xic_extractor.spectra.ms2_scan_models import Ms2PrecursorMetadata
 
     product_mz = 383.9376
     event = _scan_event(precursor_mz=500.5, masses=[product_mz], intensities=[100.0])

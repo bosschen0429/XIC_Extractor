@@ -173,7 +173,7 @@ def test_configuration_reads_are_read_only_and_discovery_does_not_parse_targeted
 def test_reader_setup_installs_and_points_both_workflows_at_rawfilereader(
     tmp_path, monkeypatch, launch_override
 ):
-    from xic_extractor import thermo_reader_install
+    from xic_extractor.raw import thermo_install as thermo_reader_install
 
     installed = tmp_path / "RawFileReader-8"
 

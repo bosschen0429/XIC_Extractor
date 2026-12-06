@@ -1,6 +1,6 @@
 import pytest
 
-from xic_extractor.sample_metadata import (
+from xic_extractor.samples.metadata import (
     SampleMetadata,
     infer_sample_role,
 )

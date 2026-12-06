@@ -53,11 +53,11 @@ from xic_extractor.peak_detection.physical_peak_evaluation import (
     prepare_physical_signal,
 )
 from xic_extractor.processing_identity import build_acquisition_source_identity
-from xic_extractor.raw_source_binding import (
+from xic_extractor.raw.source_binding import (
     THERMO_RAW_ACQUISITION_FORMAT,
     THERMO_RAW_OBSERVATION_NAMESPACE,
 )
-from xic_extractor.xic_models import XICTrace
+from xic_extractor.spectra.xic_models import XICTrace
 
 
 def _acquisition_totals(batches):
@@ -76,9 +76,9 @@ def _acquisition_totals(batches):
 def test_recorded_mono_nl_match_keeps_distinct_inferred_physical_search(
     tmp_path: Path, parent_support: bool
 ) -> None:
-    from xic_extractor.ms2_scan_models import Ms2PrecursorMetadata
-    from xic_extractor.precursor_evidence import Ms1PrecursorObservation
-    from xic_extractor.xic_models import XICTrace
+    from xic_extractor.spectra.ms2_scan_models import Ms2PrecursorMetadata
+    from xic_extractor.spectra.precursor_evidence import Ms1PrecursorObservation
+    from xic_extractor.spectra.xic_models import XICTrace
 
     raw_path = tmp_path / "coisolated.raw"
     raw_path.write_bytes(b"distinct monoisotopic and inferred mass windows")
@@ -372,8 +372,8 @@ def test_merged_physical_candidate_round_trips_through_the_discovery_file(
         )
     )
     if fallback:
-        from xic_extractor.ms2_scan_models import Ms2PrecursorMetadata
-        from xic_extractor.precursor_evidence import Ms1PrecursorObservation
+        from xic_extractor.spectra.ms2_scan_models import Ms2PrecursorMetadata
+        from xic_extractor.spectra.precursor_evidence import Ms1PrecursorObservation
 
         seeds = tuple(
             with_scan(

@@ -21,7 +21,7 @@ from xic_extractor.configuration.workspace_state import (
     read_workspace,
     workspace_settings,
 )
-from xic_extractor.sample_metadata import SampleMetadataError, sequence_table_suffix
+from xic_extractor.samples.metadata import SampleMetadataError, sequence_table_suffix
 
 
 @dataclass(frozen=True)

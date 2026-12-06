@@ -7,7 +7,7 @@ from dataclasses import replace
 
 import numpy as np
 
-from xic_extractor.acquisition_contract import (
+from xic_extractor.acquisition.contract import (
     AcquiredTrace,
     TraceAcquisitionBatch,
     TraceCoordinate,

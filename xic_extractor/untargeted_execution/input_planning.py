@@ -21,7 +21,6 @@ from xic_extractor.configuration.signal_processing_profile import (
 from xic_extractor.discovery.input_source import DiscoveryInputSource
 from xic_extractor.discovery.models import DiscoveryPeak, representative_event_rt
 from xic_extractor.discovery.settings import DiscoverySettings
-from xic_extractor.injection_timeline import InjectionSequence
 from xic_extractor.mass_accuracy import mz_window
 from xic_extractor.peak_detection.cid_nl_method_subject import (
     CidNlComposition,
@@ -32,7 +31,8 @@ from xic_extractor.peak_detection.cid_nl_method_subject import (
 )
 from xic_extractor.processing_identity import AcquisitionSourceExpectation
 from xic_extractor.processing_run_spec import validate_cid_nl_discovery_settings
-from xic_extractor.sample_metadata import (
+from xic_extractor.samples.injection_timeline import InjectionSequence
+from xic_extractor.samples.metadata import (
     SampleMetadata,
 )
 from xic_extractor.untargeted_execution.partition.request import (

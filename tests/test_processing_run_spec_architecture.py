@@ -59,7 +59,7 @@ def test_settings_validation_local_imports_keep_forbidden_modules_absent() -> No
             "xic_extractor.discovery.ms1_capture",
             "xic_extractor.discovery.ms2_events",
             "xic_extractor.discovery.csv_writer",
-            "xic_extractor.raw_reader",
+            "xic_extractor.raw.reader",
             "xic_workbench",
             "scripts.run_discovery",
         }

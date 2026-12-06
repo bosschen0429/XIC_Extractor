@@ -13,15 +13,15 @@ from xic_extractor.extraction.targeted_inputs import (
     build_targeted_acquisition_sources,
     resolve_targeted_inputs,
 )
-from xic_extractor.injection_timeline import InjectionHeader, InjectionSequence
 from xic_extractor.processing_identity import (
     FingerprintCancelledError,
     IdentityContractError,
     build_acquisition_source_identity,
     fingerprint_file_content,
 )
-from xic_extractor.raw_source_binding import THERMO_RAW_OBSERVATION_NAMESPACE
-from xic_extractor.sample_metadata import (
+from xic_extractor.raw.source_binding import THERMO_RAW_OBSERVATION_NAMESPACE
+from xic_extractor.samples.injection_timeline import InjectionHeader, InjectionSequence
+from xic_extractor.samples.metadata import (
     SAMPLE_METADATA_COLUMNS,
     SAMPLE_METADATA_SCHEMA_VERSION,
     infer_sample_role,
@@ -347,7 +347,7 @@ def test_sample_metadata_alias_projection_binds_targeted_sources(
 def test_targeted_and_untargeted_read_one_sequence_owner(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from xic_extractor import raw_sequence
+    from xic_extractor.raw import sequence as raw_sequence
     from xic_workbench.samples import load_samples
 
     clock = {

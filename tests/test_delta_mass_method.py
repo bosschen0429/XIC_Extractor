@@ -82,7 +82,7 @@ def test_raw_confirmation_and_discriminating_shape_complete_the_hypothesis():
     from xic_extractor.discovery.delta_mass_patterns import (
         complete_delta_mass_candidates,
     )
-    from xic_extractor.xic_models import XICTrace
+    from xic_extractor.spectra.xic_models import XICTrace
 
     settings = DeltaMassPatternSettings(
         pattern_id="three",
@@ -119,7 +119,7 @@ def test_missing_base_measures_ratios_without_using_them_for_admission():
     from xic_extractor.discovery.delta_mass_patterns import (
         complete_delta_mass_candidates,
     )
-    from xic_extractor.xic_models import XICTrace
+    from xic_extractor.spectra.xic_models import XICTrace
 
     settings = DeltaMassPatternSettings(
         pattern_id="missing-base",
@@ -210,7 +210,7 @@ def test_only_discriminating_table_positions_need_shape_and_can_reject():
     from xic_extractor.discovery.delta_mass_patterns import (
         complete_delta_mass_candidates,
     )
-    from xic_extractor.xic_models import XICTrace
+    from xic_extractor.spectra.xic_models import XICTrace
 
     settings = DeltaMassPatternSettings(
         pattern_id="three",
@@ -268,7 +268,7 @@ def test_raw_apex_tolerance_uses_acquired_scan_times_without_relaxing_shape(kind
     from xic_extractor.discovery.delta_mass_patterns import (
         complete_delta_mass_candidates,
     )
-    from xic_extractor.xic_models import XICTrace
+    from xic_extractor.spectra.xic_models import XICTrace
 
     settings = DeltaMassPatternSettings(
         pattern_id="three",
@@ -316,7 +316,7 @@ def test_missing_raw_position_requires_an_aligned_apex():
     from xic_extractor.discovery.delta_mass_patterns import (
         complete_delta_mass_candidates,
     )
-    from xic_extractor.xic_models import XICTrace
+    from xic_extractor.spectra.xic_models import XICTrace
 
     settings = DeltaMassPatternSettings(
         pattern_id="three",
@@ -400,7 +400,7 @@ def test_raw_base_apex_owns_reported_deltas_and_table_partner_gate():
     from xic_extractor.discovery.delta_mass_patterns import (
         complete_delta_mass_candidates,
     )
-    from xic_extractor.xic_models import XICTrace
+    from xic_extractor.spectra.xic_models import XICTrace
 
     settings = DeltaMassPatternSettings(
         pattern_id="missing-base",
@@ -476,7 +476,7 @@ def test_lowest_position_requires_measured_net_height_and_background_support(
     from xic_extractor.discovery.delta_mass_patterns import (
         complete_delta_mass_candidates,
     )
-    from xic_extractor.xic_models import XICTrace
+    from xic_extractor.spectra.xic_models import XICTrace
 
     settings = DeltaMassPatternSettings(
         pattern_id="signal",
@@ -575,7 +575,7 @@ def test_base_support_uses_pooled_raw_net_heights_without_a_heavy_ratio_gate(
     from xic_extractor.discovery.delta_mass_patterns import (
         complete_delta_mass_candidates,
     )
-    from xic_extractor.xic_models import XICTrace
+    from xic_extractor.spectra.xic_models import XICTrace
 
     settings = DeltaMassPatternSettings(
         pattern_id="synthetic",

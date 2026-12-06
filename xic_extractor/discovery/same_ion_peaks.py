@@ -32,7 +32,7 @@ from typing import Protocol, TypeVar
 
 import numpy as np
 
-from xic_extractor.acquisition_contract import AcquiredTrace
+from xic_extractor.acquisition.contract import AcquiredTrace
 from xic_extractor.mass_accuracy import mz_window
 from xic_extractor.peak_detection.physical_peak_models import PhysicalPeakEvaluation
 

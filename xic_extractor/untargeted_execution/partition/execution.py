@@ -11,7 +11,7 @@ from xic_extractor.alignment.backfill.conservative import is_backfill_eligible_s
 from xic_extractor.alignment.cid_nl_initial_grouping import CidNlGrouping
 from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.execution.workers import WorkerAdmissionPool
-from xic_extractor.raw_reader import ensure_assemblies_loaded
+from xic_extractor.raw.reader import ensure_assemblies_loaded
 from xic_extractor.untargeted_execution.partition.cid_nl_region_acquisition import (
     plan_cid_nl_mass_regions,
     sparse_region_sample_count,

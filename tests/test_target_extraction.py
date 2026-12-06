@@ -17,7 +17,6 @@ from xic_extractor.configuration.signal_processing_profile import (
     DEFAULT_SIGNAL_PROCESSING_PROFILE,
 )
 from xic_extractor.extraction.result_models import ExtractionResult
-from xic_extractor.ms2_scan_models import Ms2Scan, Ms2ScanEvent
 from xic_extractor.output.targeted_product_model import (
     TargetedProductProjection,
 )
@@ -32,6 +31,7 @@ from xic_extractor.peak_detection.physical_peak_models import (
     PreparedSignalProjection,
     PreparedSignalResult,
 )
+from xic_extractor.spectra.ms2_scan_models import Ms2Scan, Ms2ScanEvent
 
 _OPEN_RAW_SEAM = "xic_extractor.extraction.target_extraction.open_raw"
 
@@ -386,7 +386,7 @@ def test_targeted_products_use_discovery_seeds_once_per_tag(
         discovery_settings_for_loss,
         prepare_targeted_method_seeds,
     )
-    from xic_extractor.ms2_scan_models import Ms2Window
+    from xic_extractor.spectra.ms2_scan_models import Ms2Window
 
     target = _intent_target()
     scan = Ms2Scan(
@@ -447,8 +447,8 @@ def test_targeted_products_use_discovery_seeds_once_per_tag(
 def test_target_identity_does_not_promote_coisolated_mass_compatibility(
     tmp_path, precursor_offset, event_rt, expected_rt, supported
 ):
-    from xic_extractor.ms2_scan_models import Ms2PrecursorMetadata, Ms2Window
-    from xic_extractor.precursor_evidence import Ms1PrecursorObservation
+    from xic_extractor.spectra.ms2_scan_models import Ms2PrecursorMetadata, Ms2Window
+    from xic_extractor.spectra.precursor_evidence import Ms1PrecursorObservation
 
     target = replace(_intent_target(2.0), is_istd=False, istd_pair="ISTD")
     config = _strategy_config(tmp_path)
@@ -523,8 +523,8 @@ def test_targeted_scan_resolution_keeps_recorded_support_over_precise_inference(
     from xic_extractor.extraction.targeted_peak_selection import (
         discovery_settings_for_loss,
     )
-    from xic_extractor.ms2_scan_models import Ms2PrecursorMetadata
-    from xic_extractor.precursor_evidence import Ms1PrecursorObservation
+    from xic_extractor.spectra.ms2_scan_models import Ms2PrecursorMetadata
+    from xic_extractor.spectra.precursor_evidence import Ms1PrecursorObservation
 
     scan = Ms2Scan(
         7,
@@ -568,7 +568,7 @@ def test_targeted_scan_resolution_keeps_recorded_support_over_precise_inference(
 
 
 def test_shared_scan_preserves_each_targets_recorded_precursor_support(tmp_path):
-    from xic_extractor.ms2_scan_models import Ms2PrecursorMetadata, Ms2Window
+    from xic_extractor.spectra.ms2_scan_models import Ms2PrecursorMetadata, Ms2Window
 
     targets = [
         replace(_intent_target(8.0), label=label, mz=mz)
@@ -622,7 +622,7 @@ def test_shared_scan_preserves_each_targets_recorded_precursor_support(tmp_path)
 
 
 def test_precursor_scoped_ms2_keeps_every_target_evidence_route(tmp_path):
-    from xic_extractor.ms2_scan_models import Ms2PrecursorMetadata, Ms2Window
+    from xic_extractor.spectra.ms2_scan_models import Ms2PrecursorMetadata, Ms2Window
 
     target = _intent_target(8.0)
     product = target.mz - target.neutral_loss_da
@@ -702,7 +702,7 @@ def test_precursor_scoped_ms2_keeps_every_target_evidence_route(tmp_path):
 def test_target_peak_evidence_does_not_reward_missing_or_foreign_ms2(
     tmp_path, neighbour_loss_match
 ):
-    from xic_extractor.ms2_scan_models import Ms2Window
+    from xic_extractor.spectra.ms2_scan_models import Ms2Window
 
     target = _intent_target(8.0)
     config = _strategy_config(tmp_path)

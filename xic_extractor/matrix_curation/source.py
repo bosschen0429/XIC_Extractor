@@ -10,7 +10,7 @@ from typing import Any
 from xic_extractor.alignment_explanation.storage import EXPLANATION_ARTIFACT_NAME
 from xic_extractor.output.alignment.matrix_output_contract import MATRIX_NAME
 from xic_extractor.output.alignment.run_metadata import metadata_bytes, metadata_path
-from xic_extractor.sample_metadata import (
+from xic_extractor.samples.metadata import (
     SampleMetadata,
     is_sample_metadata_source,
     load_sample_metadata,
@@ -101,8 +101,8 @@ def read_run_samples(
         return None
     if not source.raw_dir.is_dir():
         return None
-    from xic_extractor.raw_reader_errors import RawReaderError
-    from xic_extractor.raw_sequence import read_analysis_set
+    from xic_extractor.raw.errors import RawReaderError
+    from xic_extractor.raw.sequence import read_analysis_set
 
     try:
         return read_analysis_set(

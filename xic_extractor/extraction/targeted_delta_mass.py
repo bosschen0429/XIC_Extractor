@@ -30,7 +30,7 @@ from xic_extractor.peak_detection.physical_peak_evaluation import (
 from xic_extractor.peak_detection.physical_peak_models import (
     PHYSICAL_PEAK_ENVELOPE_POLICY,
 )
-from xic_extractor.xic_models import XICRequest
+from xic_extractor.spectra.xic_models import XICRequest
 
 if TYPE_CHECKING:
     from xic_extractor.extraction.targeted_peak_selection import (

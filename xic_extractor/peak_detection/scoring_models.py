@@ -5,9 +5,9 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from xic_extractor.ms2_trace_evidence import MS2TraceStrength
 from xic_extractor.peak_detection.peak_scoring_evidence import EvidenceScore
 from xic_extractor.peak_detection.signal_quality import SignalQuality
+from xic_extractor.spectra.ms2_trace_evidence import MS2TraceStrength
 
 if TYPE_CHECKING:
     from xic_extractor.peak_detection.evidence_facts import CandidateEvidenceFacts

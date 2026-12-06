@@ -191,8 +191,8 @@ class AnalysisJobs:
                 )
 
     def _prepare_targeted(self, values: dict[str, Any]) -> Any:
-        from xic_extractor.analysis_set import discover_raw_files
         from xic_extractor.configuration.loader import prepare_targeted_inputs
+        from xic_extractor.samples.analysis_set import discover_raw_files
         from xic_workbench.config_io import (
             admit_targeted_draft,
             write_dll_dir,

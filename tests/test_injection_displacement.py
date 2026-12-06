@@ -13,7 +13,7 @@ from xic_extractor.alignment.injection_displacement import (
 )
 from xic_extractor.alignment.rt_frame import SampleRtFrame
 from xic_extractor.configuration.targets import parse_target_rows
-from xic_extractor.injection_timeline import InjectionSequence
+from xic_extractor.samples.injection_timeline import InjectionSequence
 
 ORDER = {f"s{i}": i for i in range(1, 10)}
 STANDARDS = {"early": 15.0, "late": 25.0}

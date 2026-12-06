@@ -33,11 +33,11 @@ from xic_extractor.peak_detection.detector_invocations import GROUP_BACKFILL_DET
 from xic_extractor.peak_detection.observations import (
     PeakObservation,
 )
-from xic_extractor.precursor_evidence import PrecursorLossAssessment
 from xic_extractor.processing_identity import (
     AcquisitionSourceIdentity,
 )
-from xic_extractor.sample_metadata import SampleMetadata
+from xic_extractor.samples.metadata import SampleMetadata
+from xic_extractor.spectra.precursor_evidence import PrecursorLossAssessment
 
 CidNlTechnicalState: TypeAlias = Literal[
     "evaluated",
