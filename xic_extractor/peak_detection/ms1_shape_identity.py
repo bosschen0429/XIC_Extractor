@@ -3,6 +3,7 @@ from __future__ import annotations
 import math
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
+from functools import lru_cache
 
 import numpy as np
 
@@ -107,9 +108,71 @@ def prepare_local_peak_shape(
     )
 
 
+@dataclass(eq=False, frozen=True, slots=True)
+class _ShapeSamples:
+    original: tuple[float | None, ...]
+    values: np.ndarray
+    finite: int
+
+
+class LocalShapePreparations:
+    """Bounded work shared by Backfill comparisons in a single admission."""
+
+    def __init__(self) -> None:
+        self._waves: dict[int, _ShapeSamples] = {}
+
+        @lru_cache(maxsize=128)
+        def selected(mask: int, size: int) -> np.ndarray:
+            packed = mask.to_bytes((size + 7) // 8, "little")
+            return np.unpackbits(
+                np.frombuffer(packed, dtype=np.uint8), bitorder="little", count=size
+            ).view(np.bool_)
+
+        @lru_cache(maxsize=1024)
+        def centered(wave: _ShapeSamples, mask: int) -> np.ndarray | None:
+            x = wave.values
+            if mask.bit_count() != len(wave.original):
+                x = x[selected(mask, len(x))]
+            return None if float(np.std(x)) <= 1e-12 else x - np.mean(x)
+
+        self._centered = centered
+
+    def _wave(self, samples: tuple[float | None, ...]) -> _ShapeSamples:
+        key = id(samples)
+        if key not in self._waves:
+            if len(self._waves) >= 512:
+                self._waves.clear()
+            x = np.asarray(samples, dtype=float)
+            mask = int.from_bytes(
+                np.packbits(np.isfinite(x), bitorder="little").tobytes(), "little"
+            )
+            self._waves[key] = _ShapeSamples(samples, x, mask)
+        return self._waves[key]
+
+    def pearson(
+        self, left: LocalPeakShape, right: LocalPeakShape
+    ) -> tuple[float | None, int]:
+        a, b = self._wave(left.intensity), self._wave(right.intensity)
+        mask = a.finite & b.finite
+        count = mask.bit_count()
+        if count < 5:
+            return None, count
+        x, y = self._centered(a, mask), self._centered(b, mask)
+        if x is None or y is None:
+            return None, count
+        rows = np.empty((2, count))
+        rows[0], rows[1] = x, y
+        cov = rows @ rows.T
+        cov *= np.true_divide(1, count - 1)
+        corr = cov[0, 1] / np.sqrt(cov[0, 0]) / np.sqrt(cov[1, 1])
+        return float(np.clip(corr, -1.0, 1.0)), count
+
+
 def compare_local_peak_shapes(
     left: LocalPeakShape,
     right: LocalPeakShape,
+    *,
+    preparations: LocalShapePreparations | None = None,
 ) -> ShapeSimilarityResult:
     """Compare only jointly observed points on the same relative RT grid."""
     if left.half_window_min != right.half_window_min or len(left.intensity) != len(
@@ -118,10 +181,7 @@ def compare_local_peak_shapes(
         return ShapeSimilarityResult("inconclusive", "shape_grid_mismatch")
     if min(left.source_point_count, right.source_point_count) < 5:
         return ShapeSimilarityResult("inconclusive", "too_few_acquired_shape_points")
-    similarity, count = _pearson_similarity(
-        np.asarray(left.intensity, dtype=float),
-        np.asarray(right.intensity, dtype=float),
-    )
+    similarity, count = (preparations or LocalShapePreparations()).pearson(left, right)
     return _local_shape_comparison_result(left, right, similarity, count)
 
 
@@ -192,21 +252,6 @@ def gaussian_smooth_values(
     padded = np.pad(array, pad_width=pad, mode="edge")
     smoothed = np.convolve(padded, kernel, mode="valid")
     return tuple(float(value) for value in smoothed)
-
-
-def _pearson_similarity(
-    values: np.ndarray,
-    reference: np.ndarray,
-) -> tuple[float | None, int]:
-    mask = np.isfinite(values) & np.isfinite(reference)
-    count = int(np.sum(mask))
-    if count < 5:
-        return None, count
-    x = values[mask]
-    y = reference[mask]
-    if float(np.std(x)) <= 1e-12 or float(np.std(y)) <= 1e-12:
-        return None, count
-    return float(np.corrcoef(x, y)[0, 1]), count
 
 
 def _float_array(values: Iterable[float | int | None]) -> np.ndarray:

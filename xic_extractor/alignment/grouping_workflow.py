@@ -58,7 +58,10 @@ from xic_extractor.peak_detection.cid_nl_method_assessment import (
     CidNlMethodAssessment,
     is_ms1_only_cid_nl_backfill_assessment,
 )
-from xic_extractor.peak_detection.ms1_shape_identity import compare_local_peak_shapes
+from xic_extractor.peak_detection.ms1_shape_identity import (
+    LocalShapePreparations,
+    compare_local_peak_shapes,
+)
 from xic_extractor.peak_detection.observations import (
     PeakObservation,
 )
@@ -532,6 +535,7 @@ def admit_cid_nl_group_backfills(
         selected.add(i)
         accepted_by_group[group_id].append(owner)
     risks = {}
+    shape_preparations = LocalShapePreparations()
     for unlocated, _, _, _, i in ranked:
         if i not in selected:
             continue
@@ -555,7 +559,7 @@ def admit_cid_nl_group_backfills(
             peer.peak_shape is not None
             and (
                 similarity := compare_local_peak_shapes(
-                    owner.peak_shape, peer.peak_shape
+                    owner.peak_shape, peer.peak_shape, preparations=shape_preparations
                 ).similarity
             )
             is not None
