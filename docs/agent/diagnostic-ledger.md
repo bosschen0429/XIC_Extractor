@@ -835,15 +835,38 @@ for index only; initial measurement 109.23 vs 120.81 s; Backfill 63.67 vs
 Discovery bytes, 836-row Matrix, normalized review tables/curves and
 Workbench download/detail passed. Source: `output/shared-rust4-final-20261206/decision.json`.
 
-**Integration decision:** retain the production AsLS and Discovery changes.
-Prioritize a bounded per-run shared MS1 index at the existing desktop worker
-budget; keep Rust MAD a separate optional candidate. The earlier mirrored
-two-partition runs support a local CPU benefit, not a 24.86 s guaranteed
-end-to-end saving: this full comparison has one observation per arm and even
-grouping differed by 9.95 s. The four-worker candidate missed 300 s by 37.42 s.
-Sub-five has been observed with the eight-worker *combined* experimental
-configuration, not the production default. No new worker policy, language
-rewrite or further benchmark sweep follows from these observations.
+### Integrated Workbench CID-NL: five-minute acceptance
+
+At `800630ae6`, two consecutive fresh 85-tissue-RAW Workbench requests in
+**idle-machine mode** finished under 300 s. Timing starts at job submission
+and ends when Workbench reports success. Both modes keep 17 partitions and
+11 Discovery workers; 8 Alignment workers require explicit opt-in.
+
+| Mode | End to end | Discovery | Initial | Grouping | Backfill | Publish | Peak tree RSS | Min. available RAM |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Idle, 8 (first) | 279.33 s | 86.17 s | 78.89 s | 36.41 s | 34.28 s | 31.84 s | 9.40 GiB | 10.41 GiB |
+| Idle, 8 (repeat) | 285.72 s | 100.14 s | 77.79 s | 35.74 s | 33.92 s | 28.94 s | 9.48 GiB | 10.36 GiB |
+| Desktop, 4 (default) | 322.41 s | 66.54 s | 96.00 s | 48.39 s | 74.04 s | 30.01 s | 5.86 GiB | 13.85 GiB |
+
+The total also includes setup, handoffs and readiness. On each run all 85
+temporary MS1 indices were built in Discovery and removed by job completion.
+`exact_safe` for these outputs on this cohort: Discovery and the 836-row
+Matrix matched reference bytes; review tables and curves matched after
+normalizing per-run identifiers and verified input paths. The Workbench
+Matrix download, review list and detail opened. Lower desktop RSS is not
+a test of responsiveness under other foreground workloads.
+
+**Decision:** keep the shared index, native kernels for indexed sparse XIC
+and short MAD, and bounded reuse of Backfill shape preparations. No language
+rewrite or increase in default workers. Five minutes was not met by every
+configuration: the integrated index alone at 8 workers took 319.90 s; with
+native kernels before shape reuse it took 298.26 and 326.25 s. The 4-worker
+times for those versions were 420.88 and 361.48 s. Do not use those
+non-interleaved timings to assign the whole difference to individual changes.
+This closes the repeated sub-five target on the measured host, cohort and
+idle configuration, not a guarantee for other hosts, inputs or foreground load.
+Evidence: `output/product-index-20261206/accepted{,-kernels,-final}.json`;
+final per-run comparisons: `output/ship-final85-{fast1,fast2,desktop}-20261206/comparison.json`.
 
 ### Where Discovery and Alignment workers spend time
 
