@@ -14,6 +14,7 @@ import sys
 from functools import cache
 from html import escape
 from html.parser import HTMLParser
+from importlib.resources import files
 from pathlib import Path
 from urllib.parse import quote, unquote, urlsplit, urlunsplit
 
@@ -36,6 +37,17 @@ PREFERENCE_SCRIPT = (
     "var f=localStorage.getItem('xic-font-scale');"
     "if(f)document.documentElement.style.fontSize=f+'%'}catch(e){}"
 )
+
+
+@cache
+def _brand_mark_data_uri() -> str:
+    svg = (
+        files("xic_workbench")
+        .joinpath("assets", "brand_mark.svg")
+        .read_text(encoding="utf-8")
+        .strip()
+    )
+    return "data:image/svg+xml," + quote(svg, safe="")
 
 
 def _markdown_html(source: str, page: str) -> str:
@@ -69,13 +81,17 @@ def _markdown_html(source: str, page: str) -> str:
         f"{escape(label)}</a>"
         for name, label in GUIDE_PAGES
     )
+    brand_uri = _brand_mark_data_uri()
     return (
         '<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
         f"<title>{escape(title)}</title>"
+        f'<link rel="icon" type="image/svg+xml" href="{brand_uri}">'
         '<link rel="stylesheet" href="assets/guide.css">'
         f"<script>{PREFERENCE_SCRIPT}</script></head><body>"
         '<header class="topbar"><a class="brand" href="README.md">'
+        f'<img class="brand-mark" src="{brand_uri}" alt="" '
+        'width="24" height="24" aria-hidden="true">'
         "<b>XIC Extractor</b><span>使用說明</span></a>"
         f'<nav aria-label="使用說明">{links}</nav></header>'
         f'<main class="doc">{body}</main></body></html>'

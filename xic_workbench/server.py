@@ -102,6 +102,7 @@ _ASSETS = {
         "text/javascript; charset=utf-8",
     ),
     "/assets/analysis.css": ("analysis.css", "text/css; charset=utf-8"),
+    "/assets/brand_mark.svg": ("brand_mark.svg", "image/svg+xml"),
 }
 _EXAMPLES = {
     "/examples/targets.xlsx": (
