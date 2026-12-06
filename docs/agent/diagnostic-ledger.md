@@ -868,6 +868,42 @@ idle configuration, not a guarantee for other hosts, inputs or foreground load.
 Evidence: `output/product-index-20261206/accepted{,-kernels,-final}.json`;
 final per-run comparisons: `output/ship-final85-{fast1,fast2,desktop}-20261206/comparison.json`.
 
+### Matrix and review publication: restore only the evidence the writer consumes
+
+At `752bf47db`, the three accepted Workbench runs spent 28.94–31.84 s
+in publication. Their completed objects and private spools no longer exist.
+Without reopening RAW, replayed the current Workbench publisher on two
+retained, verified partition outputs (8 and 11; 85 samples). The capture
+and final run have identical Discovery hashes. The replay declared all
+23,397 candidates but only those two partitions' children and exclusions,
+without planning-only exclusions. All 171 Matrix data rows occur verbatim
+in the accepted 836-row Matrix. This is not a replay of all 17 partitions.
+
+- Instrumented control: 4.73 s wall. Review preparation 1.65 s; combined
+  Matrix/child-review writing 1.79 s; review finalization 1.27 s. Nested
+  timings (not additive to the stages): spool record reads/decodes 2.39 s,
+  measured Matrix row write and file publication 0.008 s, SQLite writer
+  finalization 0.054 s. Child serialization/projection in Backfill is outside
+  this clock. Do not interpret the shared child-writing stage as TSV I/O.
+- Hypothesis: instead of rehydrating complete measurements and groups in
+  the publisher, pass just the qualifying Backfill support assessments
+  (435 of 16,391) and nonempty membership-risk maps (35 of 826 groups).
+  The prototype kept the rest of the writer unchanged; made 6.24 MiB of
+  additional private inputs for these two partitions. Preparation/serialization
+  cost 0.074 s per trial starting from resident objects, as at the existing
+  partition handoff. Untimed loading from the archived inputs simulates that
+  precondition; production producer scheduling and peak RAM were not measured.
+- Separate-process ABBA, warmed files, same sealed inputs and Workbench
+  output level. A publisher wall: 4.45 / 4.94 s. B publisher plus measured
+  producer cost: 2.25 / 2.27 s (sum, not a continuous job clock).
+  Paired reduction 49% / 54%. Both complete review SQLite files (including
+  curves, risk flags and publication metadata) and Matrix files matched the
+  control byte-for-byte; SQLite integrity and foreign-key checks passed.
+- **Verdict:** local mechanism verified, suitable for a bounded implementation
+  at the composer/publisher boundary; not an integrated speedup or a new
+  85RAW baseline. Do not optimize TSV formatting or extrapolate by 17/2.
+  Evidence: `output/publication-study-20261206/summary.json`.
+
 ### Where Discovery and Alignment workers spend time
 
 `diagnostic_only` (2026-11-30, tissue 8RAW, centroid-only reads).
