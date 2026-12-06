@@ -68,6 +68,12 @@ def short_scale_noise_sigma(rt: np.ndarray, intensity: np.ndarray) -> float | No
     """
     import numpy as np
 
+    from xic_extractor.measurement_kernels import native_noise
+
+    measured = native_noise(rt, intensity, MAD_TO_SIGMA)
+    if measured is not NotImplemented:
+        return measured
+
     if (
         rt.ndim != 1
         or intensity.ndim != 1

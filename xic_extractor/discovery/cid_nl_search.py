@@ -36,6 +36,7 @@ from xic_extractor.discovery.output_publication import (
 )
 from xic_extractor.discovery.settings import DiscoverySettings
 from xic_extractor.execution.timing import TimingRecorder
+from xic_extractor.measurement_kernels import indexed_peak_measurement
 from xic_extractor.processing_identity import AcquisitionSourceIdentity
 from xic_extractor.processing_run_spec import ProcessingAcquisitionInput
 
@@ -68,6 +69,7 @@ class DiscoverySampleJob:
     signal_processing_profile: SignalProcessingProfile
     dll_dir: Path
     acquisition_input: ProcessingAcquisitionInput
+    centroid_index_dir: Path | None = None
 
 
 def discover_sample(
@@ -84,7 +86,10 @@ def discover_sample(
         _open_source_bound_raw, job=job, timing_recorder=timing_recorder
     )
     try:
-        with opener(raw_path, job.dll_dir) as raw:
+        with (
+            opener(raw_path, job.dll_dir) as raw,
+            indexed_peak_measurement(job.centroid_index_dir is not None),
+        ):
             with timing_recorder.stage(
                 "discover.ms1_scan_list", sample_stem=raw_path.stem
             ):
@@ -185,6 +190,8 @@ def _open_source_bound_raw(
             dll_dir,
             mass_recalibration=job.settings.mass_recalibration,
             expected_acquisition_source=job.acquisition_input.acquisition_source,
+            centroid_index_dir=job.centroid_index_dir,
+            build_centroid_index=True,
             timing_recorder=timing_recorder,
         ),
     )

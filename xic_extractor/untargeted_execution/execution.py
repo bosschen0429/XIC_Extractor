@@ -240,6 +240,8 @@ class _GroupingPartition:
     initial_results: tuple[UntargetedInitialSampleResult, ...] = ()
     child_outputs: tuple[()] = ()
     excluded_candidates: tuple[()] = ()
+    backfill_support: tuple[()] = ()
+    member_risks: tuple[()] = ()
     method_assessments: tuple[()] = ()
     initial_groups: tuple[()] = ()
 
@@ -291,6 +293,7 @@ def materialize_untargeted_partition(
                 subject_partition=subject_batch,
                 support_candidates=support[stem],
                 ms1_scan_numbers=context.ms1_scans_by_sample.get(stem),
+                centroid_index_dir=plan.centroid_index_dir,
             )
         )
     jobs = []

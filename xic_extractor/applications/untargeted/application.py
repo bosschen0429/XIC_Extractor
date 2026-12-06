@@ -4,6 +4,7 @@ import hashlib
 import json
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import ExitStack, nullcontext
+from dataclasses import replace
 from functools import cache
 from pathlib import Path
 from typing import cast
@@ -561,6 +562,8 @@ def _execute_batch(
             else None
         ),
     )
+    if context.centroid_index_dir is not None:
+        plan = replace(plan, centroid_index_dir=context.centroid_index_dir)
     if capture is not None:
         capture.record_samples(plan.context.samples)
 

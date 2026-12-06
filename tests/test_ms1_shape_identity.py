@@ -6,6 +6,8 @@ import numpy as np
 import pytest
 
 from xic_extractor.peak_detection.ms1_shape_identity import (
+    LocalPeakShape,
+    LocalShapePreparations,
     compare_local_peak_shapes,
     prepare_local_peak_shape,
 )
@@ -93,3 +95,29 @@ def test_same_analytic_peak_at_sparse_and_dense_sampling_is_not_contradiction() 
     result = compare_local_peak_shapes(*shapes)
     assert result.reason == "insufficient_primary_shape_resolution"
     assert result.similarity is None
+
+
+def test_reused_shape_is_centered_on_each_pairs_observed_grid() -> None:
+    rng = np.random.default_rng(450)
+    left = LocalPeakShape(0.35, tuple(rng.random(17)), 17, 10)
+    preparations = LocalShapePreparations()
+    values = rng.random(17)
+    for missing in (1, 5, 3, 1):
+        right = replace(
+            left,
+            intensity=tuple(None if i < missing else v for i, v in enumerate(values)),
+        )
+        actual = compare_local_peak_shapes(left, right, preparations=preparations)
+        expected = np.corrcoef(left.intensity[missing:], values[missing:])[0, 1]
+        assert actual.status == "ok" and actual.similarity == expected
+    flat = replace(left, intensity=tuple(0.5 + 1e-14 * values))
+    assert (
+        compare_local_peak_shapes(left, flat, preparations=preparations).reason
+        == "similarity_unavailable"
+    )
+    first = replace(left, intensity=left.intensity[:7] + (None,) * 10)
+    last = replace(left, intensity=(None,) * 7 + left.intensity[7:])
+    assert (
+        compare_local_peak_shapes(first, last, preparations=preparations).reason
+        == "similarity_unavailable"
+    )

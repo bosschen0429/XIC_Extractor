@@ -7,6 +7,7 @@ from collections.abc import Callable, Mapping
 from copy import deepcopy
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 from xic_extractor.analysis_set import AnalysisSet
@@ -114,9 +115,14 @@ class UntargetedAnalysis:
             summary = self._run_delta_mass(recipe, raw_dir=raw_dir, raw_paths=raw_paths)
             modules = {"delta_mass": "completed"}
         else:
-            summary = self._run_full(
-                recipe, raw_dir=raw_dir, raw_paths=raw_paths, analysis_set=analysis_set
-            )
+            with TemporaryDirectory(prefix=".ms1-", dir=self.output_dir) as index_dir:
+                summary = self._run_full(
+                    recipe,
+                    raw_dir=raw_dir,
+                    raw_paths=raw_paths,
+                    analysis_set=analysis_set,
+                    centroid_index_dir=Path(index_dir),
+                )
             modules = {"alignment": "completed", "backfill": "enabled"}
         summary["published_paths"] = [str(path) for _, path in self.available_outputs]
         summary["modules"] = modules
@@ -129,6 +135,7 @@ class UntargetedAnalysis:
         raw_dir: Path,
         raw_paths: tuple[Path, ...],
         analysis_set: AnalysisSet,
+        centroid_index_dir: Path,
     ) -> dict[str, Any]:
         request = self.request
         total_steps = len(raw_paths) + 1
@@ -144,6 +151,7 @@ class UntargetedAnalysis:
             output_dir=request.output_dir,
             dll_dir=request.dll_dir,
             execution=request.execution_profile,
+            centroid_index_dir=centroid_index_dir,
             should_cancel=self.should_cancel,
             progress_callback=lambda done, _total, sample: self.progress(
                 done, total_steps, f"Discovery: {sample}"
@@ -158,6 +166,7 @@ class UntargetedAnalysis:
             raw_dir=raw_dir,
             recipe=recipe,
             analysis_set=analysis_set,
+            centroid_index_dir=centroid_index_dir,
         )
         self.progress(total_steps, total_steps, "完成")
         summary = self._discovery_summary(index_path)
@@ -240,6 +249,7 @@ class UntargetedAnalysis:
         raw_dir: Path,
         recipe: BoundCidNlRecipe,
         analysis_set: AnalysisSet,
+        centroid_index_dir: Path,
     ) -> AlignmentRunOutputs:
         request = self.request
         self.stage = "Alignment 設定"
@@ -261,6 +271,7 @@ class UntargetedAnalysis:
                 ),
             ),
             UntargetedExecutionContext(
+                centroid_index_dir=centroid_index_dir,
                 should_cancel=self.should_cancel,
                 progress_callback=self._alignment_progress,
             ),

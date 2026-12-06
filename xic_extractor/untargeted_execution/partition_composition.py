@@ -25,7 +25,9 @@ from xic_extractor.alignment.completion import (
 from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.alignment.cross_sample.peak_groups import (
     CrossSamplePeakGroupHypothesis,
+    MemberRiskBatch,
     accepted_membership_risks,
+    member_risk_batches,
 )
 from xic_extractor.alignment.drift_evidence import KnownIstdReference
 from xic_extractor.alignment.result.application_result import (
@@ -118,6 +120,8 @@ class _PersistedPartitionComposition:
     excluded_candidates: tuple[UntargetedCandidateExclusion, ...]
     method_assessments: tuple[CidNlMethodAssessment, ...]
     initial_groups: tuple[CrossSamplePeakGroupHypothesis, ...]
+    backfill_support: tuple[CidNlMethodAssessment, ...]
+    member_risks: tuple[MemberRiskBatch, ...]
 
 
 TWritten = TypeVar("TWritten")
@@ -315,6 +319,10 @@ def compose_and_persist_untargeted_partition(
 
     written = write(
         _PersistedPartitionComposition(
+            backfill_support=tuple(
+                a for a in inputs.method_assessments if a.supports_group_backfill
+            ),
+            member_risks=tuple(member_risk_batches(inputs.initial_groups)),
             child_outputs=(),
             excluded_candidates=inputs.request.excluded_candidates,
             method_assessments=inputs.method_assessments,

@@ -323,6 +323,26 @@ measurements.
 - **Reopen:** when drift fitting, pair scoring or the comparison population
   changes.
 
+### In-memory RT refit and peak-band linking
+
+`diagnostic_only`; tissue 8RAW, current-format grouping inputs captured at
+`7a908d607`. One process replayed 563 worksets (3,756 owners). Four
+interleaved trials per arm timed RT refit through band grouping, including
+packing numeric buffers for Rust and returning the results to Python.
+
+- Median combined wall: Python 0.515 s; Rust co-elution families only 0.386 s;
+  Rust link components only 0.463 s; both 0.350 s. In a separate paired
+  Python-only control, reusing two equal family inputs across the two fits
+  gave 0.440 s versus 0.515 s. This is not a process-wide cache.
+- All four replay tables were byte-identical. A shadow replay also matched
+  the family assignments and the ordered link components on every call.
+  Sampled peak RSS was about 70 MiB in each arm. The replay does not include
+  envelope/shape checks, RAW acquisition, Backfill or publication.
+- **Decision:** retain the Python path. The 0.165 s saving on eight injections
+  does not establish whole-run savings or memory headroom on 85. Reopen with
+  current 85RAW inputs if formal RT fitting or grouping contributes material
+  critical-path time. Local measurements: `output/rust-grouping-probe-20261206/result.json`.
+
 ### Grouping snapshot stays curve-free JSON
 
 `diagnostic_only` (#1165, 2026-11-17; #1246, 2026-11-22). Single observations;
@@ -453,10 +473,577 @@ model.
   for this change.
 - **Rejected:** a list built in each worker process: its 32 full passes and a
   per-scan `raw.FileName` read cancelled the gain.
-- **Not measured:** each MS1 spectrum is still read about six times across
-  Alignment tasks; sharing reads or handles across tasks.
+- For shared reads across tasks, see [Coalescing initial reads by RAW](#coalescing-initial-reads-by-raw).
 - **Reopen:** when Alignment stops opening the RAW per task or Discovery stops
   reading every scan.
+
+### 85RAW Workbench wall time and desktop memory headroom
+
+`diagnostic_only` (`d86529e47`, tissue `dna_dr`). One normal Workbench
+request with fresh Discovery, 85 RAWs, 17 partitions and 11 Discovery / 4
+Alignment workers. Request to first successful status poll: **632.4 s**.
+The Matrix download (836 rows) matched the file; the review list and an item
+detail opened. This is not an A/B against the historical validation CLI.
+
+| Non-overlapping elapsed time | Seconds | Share |
+| --- | ---: | ---: |
+| Discovery, including its plan | 126.2 | 20.0% |
+| Initial acquisition, bootstrap, composition and spool | 264.3 | 41.8% |
+| Batch calibration, regrouping and Backfill planning | 55.3 | 8.7% |
+| Backfill | 145.5 | 23.0% |
+| Workbench publication | 33.7 | 5.3% |
+| Other setup, handoffs and terminal poll | 7.3 | 1.2% |
+
+- Inside the 55.3 s barrier, the two RT fits took 2.75 s total. Their
+  four co-elution family calls took 1.28 s (0.2% of the run); the second
+  fit received byte-identical captures for both family inputs. Native
+  family matching alone cannot close the 332.4 s gap. Final partition
+  regrouping/planning took 48.4 s **including** spool I/O, not pure CPU.
+- Available system RAM: 16.15 GiB median just before start, minimum 9.95 GiB
+  during Backfill, no sample below 8 GiB (632 samples, max gap 1.05 s).
+  Pagefile usage stayed at 0.661–0.687%; estimated host page output was
+  3.1 MiB. Page inputs include file-backed reads. Workbench status latency
+  was 60 ms at p95, 398 ms maximum; neither this nor host counters measure
+  foreground app responsiveness under a different workload.
+- **Decision:** prioritize bounded read sharing; see the
+  [partition handoff comparison](#coalescing-initial-reads-by-raw). Even
+  eliminating the entire initial phase would leave 368.0 s. Retain the
+  production scheduler and Python kernels pending comparable evidence.
+  Local evidence: `output/wb85-pressure-20261206/summary.json` and
+  `verified.json` in the same directory.
+
+### Coalescing initial reads by RAW
+
+`diagnostic_only` (`50536a28f`, tissue `dna_dr`). Four RAWs (normal, tumor,
+benign fat, pooled QC) used all 17 partitions planned from the same 85-RAW
+Discovery. Four process workers ran from pool creation through receipt of all
+initial sample assessments in the parent, including RAW opens and IPC.
+
+| Read schedule | Wall seconds (observed range) | RAW opens / centroid reads | Peak tree RSS (MiB) |
+| --- | ---: | ---: | ---: |
+| Current Python, one RAW open per partition/sample | 14.70–17.40 | 68 / 162,945 | 1,674–1,692 |
+| Python, two adjacent partitions per RAW task | 12.55–13.07 | 36 / 92,476 | 1,626–1,644 |
+| Python, all 17 partitions per RAW task | 10.37–11.85 | 4 / 21,375 | ~1,900 |
+| C# XIC kernel, same 17-partition schedule | 10.26–11.14 | 4 / 21,375 | ~1,974 |
+
+- The two-partition schedule saved time without a higher observed memory
+  peak. The 17-partition schedules returned a whole sample at once; their
+  wall ranges overlap, so these runs do not establish a C# adoption benefit.
+- All nine runs matched on 8,576 cropped XICs (5,086,861 points) and all
+  fields of 5,796 initial job outcomes. The C# probe covered ordered masses
+  with no applied EASY-IC restoration. Local evidence:
+  `output/full-initial-probe-20261206/summary.json`.
+- That worker-only clock excluded partition composition and spooling.
+
+**Actual initial handoff** (`diagnostic_only`, `548809b74`): reused the
+85RAW Workbench Discovery and tissue roster, four process workers, normal
+desktop load. Both arms measured the scheduler from entry through last
+partition release, including bootstrap grouping, composition and spool
+writes. Both instrumented XICs identically. A read each sample/partition
+separately. B coalesced reads for two adjacent admitted partitions per RAW,
+with a 350 ms rendezvous limit before falling back to A. No cross-pair cache.
+
+| Scope | A wall (s) | B wall (s) | RAW opens A → B | Centroid reads A → B |
+| --- | --- | --- | --- | --- |
+| 4 samples, 17 partitions (ABBA) | 11.38, 11.87 | 10.06, 9.91 | 68 → 36 | 128,105 → 75,472 |
+| 85 samples, first 2 partitions (ABBA then BA) | 59.94, 46.37, 46.60 | 44.92, 43.94, 43.77 | 170 → 85 | 573,645 → 304,260 |
+
+- The four-sample slice kept the 85RAW subject layout but used its own four
+  samples' candidate memberships and region planning. At each scale all
+  cropped XIC checks and sealed partition bytes matched across trials (fixed
+  attempt ID). The 85RAW pair covered 22,220 XICs, 13,789,829 points and
+  465.4 MiB of sealed initial results and grouping inputs.
+- On the 85RAW pair the wall median fell 46.60 → 43.94 s (5.7%); the final
+  warm pair saved 2.84 s. First release was earlier (A: 44.30–57.94 s;
+  B: 41.59–42.89 s). Do not attribute the much slower first A run to scheduling.
+  Peak tree RSS was 2,835–2,956 vs 2,690–2,795 MiB; on four samples B was
+  slightly higher (2,025–2,041 vs A's 1,985–2,002 MiB). Memory was sampled
+  about every 100 ms; no claim about other apps' responsiveness.
+- **Decision:** bounded sharing merits a complete Workbench A/B with memory
+  monitoring and Matrix/review parity. Do not apply the two-partition
+  percentage to the remaining partitions or the five-minute goal.
+  No scheduler change adopted. Local evidence:
+  `output/handoff-85x2-20261206/summary.json`.
+
+### Per-RAW on-disk MS1 index across initial reads and Backfill
+
+`diagnostic_only` (`b2c10820e`, tissue `dna_dr`). Instead of coalescing
+partition tasks, the prototype kept their existing scheduling and opened a
+read-only index per handle. It indexed the exact restored MS1 centroids once
+per sample in 128-scan tiles; each tile orders the points by mass. RAW still
+supplied RT/scan bounds and apex-ion measurements. No spectra were kept
+resident for a neighboring partition.
+
+- **Small paired check:** four RAWs, all 17 partitions, four workers. To last
+  partition release, two-zone coalescing took 9.82/9.71 s and indexing
+  **including fresh builds** took 9.17/9.07 s (coalesced, indexed, indexed,
+  coalesced). All 2,982 cropped XICs and all 17 sealed files matched.
+- **85RAW stage measurement:** reused the Discovery database, roster and ISTD
+  inputs of the [Workbench baseline](#85raw-workbench-wall-time-and-desktop-memory-headroom).
+  Same Workbench Alignment entry through publication, same 17 partitions and
+  four workers, no prebuilt index. Earlier unindexed vs this indexed run:
+
+  | Wall seconds | Earlier baseline | Fresh index |
+  | --- | ---: | ---: |
+  | Initial acquisition through composition/spooling | 264.3 | 186.1 |
+  | Batch grouping and planning | 55.3 | 52.2 |
+  | Backfill | 145.5 | 74.0 |
+  | Publication | 33.7 | 32.0 |
+  | Other Alignment setup and closure | 5.7 | 4.0 |
+  | **Alignment total** | **504.5** | **348.4** |
+
+- 85 indices (2.45 GiB) served 91,966 physical initial and 38,876 Backfill
+  XIC queries. Sampled peak tree RSS was 5.92 GiB (baseline 6.16); system
+  RAM available at Alignment start was 19.96 vs 13.91 GiB, so the larger
+  absolute headroom is not a measured memory saving.
+- The 836-row Matrix matched byte-for-byte. All application SQLite tables
+  matched logically including curve BLOBs, excluding the unique attempt ID
+  and the run-specific path of an ISTD workbook confirmed identical by SHA-256.
+  Workbench served the Matrix and opened a review item. This is output parity
+  on this cohort, not a general reader validation.
+- **Decision:** retain the index as a candidate, not a production default.
+  The 156.1 s difference is against an earlier run, not a same-session causal
+  speedup. Adding the reference's unchanged 127.9 s yields 476.2 s, **not**
+  a timed end-to-end result. For an indexed, timed end-to-end result, see
+  [peak measurement after indexing](#peak-measurement-after-indexing).
+  Local evidence: `output/ms1-index-alignment85-20261206/comparison.json`.
+
+### Peak measurement after indexing
+
+`diagnostic_only` (`1b2a77ff9`, tissue `dna_dr`). Two initial partitions,
+all 85 samples, four workers, same prebuilt MS1 indices. Interleaved ABBA
+from scheduler entry to last partition release; the separate six-task
+function profile is not in those times.
+
+- **Bottleneck:** in the two controls, 36.0–37.3 s from first submission
+  through last reply; for 31.8–33.2 s of that window all four workers were
+  active. Region peak measurement used 116–121 summed worker-seconds,
+  versus 5.7–6.0 for assigning assessments to subjects. The 210.6 MiB of
+  replies had a median 5–6 ms from worker packing to future readiness per
+  task, including notification overhead. Composing and spooling 465.4 MiB
+  took 4.2–4.3 s. These are not additive elapsed times.
+- **Candidate:** assemble the invariant AsLS curvature bands once per trace;
+  solve the same weighted system with the same solver, stopping only at
+  exactly unchanged weights. No grid resampling or tolerance relaxation.
+  Controls 42.07/44.23 s; candidate 33.83/33.11 s (median reduction 22.4%).
+  Solves fell from 222,890 to 120,412 for 22,289 fits. Both sealed partitions
+  were byte-identical to the reference in every arm; 480 numerical cases
+  also matched the original baseline arrays byte-for-byte.
+- **Fresh full Workbench:** one run from request to successful status poll,
+  397.5 s, including Discovery, 85 new indices, 17 partitions and
+  Matrix/review publication. Discovery 84.8 s, initial 166.2 s, batch grouping
+  48.3 s, Backfill 61.1 s, publication 29.6 s, other 7.6 s. Alignment alone
+  was 310.5 s vs 348.4 s in the earlier index-only run. Do not attribute the
+  entire cross-run difference to AsLS: even unmodified Discovery took 84.8 s
+  vs 126.2 s in the earlier full run.
+- **Output and footprint:** 836-row Matrix and fresh Discovery DB matched
+  the unmodified full reference byte-for-byte. All review tables matched on
+  application content including curve blobs, ignoring only the attempt ID
+  and verified identical inputs at different paths. Matrix download and
+  review detail opened. Minimum sampled available system RAM 13.98 GiB;
+  the run's 2.45 GiB transient indices were released. Not a test of other
+  foreground apps or validation of every method. Prototype only; the
+  five-minute target still needs 97.5 s on this observation.
+  Local evidence: `output/indexed-initial-cost-20261206/summary.json` and
+  `output/indexed-bands-workbench85-20261206/comparison.json`.
+
+### Idle-machine worker budget and the short-scale noise kernel
+
+`diagnostic_only` (`0a109f96b`, 85 tissue RAWs). On top of the temporary
+MS1 index and fixed-point AsLS candidate, compare Python/NumPy and Rust for
+the same acquired-signal residual MAD. Four versus eight Alignment workers
+was a separate factor; partition sizes and Discovery's 11 workers did not
+change. Mirrored runs on the first two partitions, 85 samples each:
+
+| Implementation | 4 workers (s) | 8 workers (s) |
+| --- | --- | --- |
+| Indexed + AsLS | 32.69 / 29.50 | 23.84 / 23.92 |
+| Same, with Rust noise estimate | 27.55 / 27.51 | 22.61 / 22.62 |
+
+All eight runs matched the two sealed partitions; 404 numerical cases matched
+bit-for-bit or both returned unavailable. Full Workbench under the same night's
+conditions, separately rebuilding Discovery and all 85 indices: 356.71 s
+(Python/4) vs **301.48 s** (Rust/8), not below five minutes. Minimum sampled
+available RAM was 14.63 vs 11.30 GiB, so the higher worker budget is an
+idle-machine candidate, not a new desktop default. Both Matrix downloads and
+review data matched the reference, with only per-run provenance normalized.
+Do not assign the combined full-run delta to Rust alone. Local evidence:
+`output/night-peak-lanes-20261206/progress.json`.
+
+### Reusing the tiled MS1 index for peak-apex queries
+
+`diagnostic_only` (same 85 tissue RAWs, Rust noise, eight Alignment workers).
+Resolve RT to the actual scan with the vendor reader, then query the existing
+index for its highest-intensity ion in the specified mass interval. Fall back
+to the original reader when the index cannot represent its answer. Across four
+representative RAWs and all 17 partitions, 4,743 paired lookups took 0.25 s
+in the index vs 7.13 s in the original reader (summed call time); answers,
+cropped XICs and sealed partition bytes agreed.
+
+Two independent complete Workbench requests, each building Discovery and all
+85 indices from scratch: **277.99 and 303.70 s**. Both answered 175,725 apex
+queries without fallback on this cohort. Both downloaded 836-row matrices
+matched byte-for-byte; review tables and curves matched with the same
+provenance normalization as above. Minimum available RAM was 11.24 and
+11.25 GiB. Only the first was under five minutes. Discovery accounted for
+17.02 s of the 25.71 s difference; do not discard the slower run.
+Local evidence: `output/night-apex-gate-20261206/progress.json`.
+
+Publication was 29–30 s, but writing RT spans was not its dominant cost.
+Replaying all 68,983 curve bindings (25,528,080 points), in Matrix order,
+against an in-memory SQLite writer took 2.95/3.00 s for the original loop
+vs 1.97/1.94 s with a byte-verified contiguous-axis shortcut. All three
+curve tables matched between replay arms. This saves only about one second
+in the replay; it was not included in the full candidate.
+
+Two further experiments distinguish local CPU wins from end-to-end gains:
+
+- Specializing the frozen dataclass field layout for partition serialization
+  preserved both spool files across an 85-sample, two-partition ABBA. Parent
+  codec seconds were 3.10 / 2.81 / 2.75 / 3.33; the first pair missed the
+  prespecified 10% gate. No full run used this codec.
+- Rust gathering over the same tiled index matched all 2,424,367 RT/intensity
+  pairs from 1,492 queries (four RAWs, 17 partitions); cumulative call time
+  fell from 0.154 to 0.031 s. The 85RAW Workbench candidate performed 130,842
+  XIC and 175,725 apex queries in **279.84 / 329.91 s**, with exact Matrix and
+  normalized review parity. Minimum sampled available RAM: 10.95 / 11.07
+  GiB. The second run had a 27.41 s system-sampler gap; its cause is unknown
+  and no time was subtracted. The local kernel result does not demonstrate a
+  whole-run win over the 277.99 / 303.70 s apex-index candidate.
+  Local evidence: `output/night-handoff-codec-20261206/progress.json` and
+  `output/night-xic-scan-20261206/progress.json`.
+
+### One transient MS1 index from Discovery through Alignment
+
+`diagnostic_only` (85 tissue RAWs, `dna_dr`, 11 Discovery / 8 Alignment
+workers, unchanged 17 partitions). Build the per-RAW index during Discovery;
+Alignment checks the acquisition-source and mass-recalibration binding and
+opens the same read-only index. No prior run's data are used.
+
+- Four-RAW ABBA: identical Discovery database bytes. Warm Discovery alone
+  was essentially tied (15.47 vs 15.46 s). Including a separately timed
+  later index build/open, the control totals were 26.56/16.39 s and the
+  shared-index totals 15.48/15.46 s. These are sums of serial measurements,
+  not full analysis times.
+- Two independent Workbench requests to first successful status:
+  **289.15 / 270.83 s**, both under 300 s. Each built 85 indices in Discovery,
+  rebuilt none in Alignment, then released the 2.45 GiB temporary index.
+  Backfill accounted for 15.45 s of the 18.32 s run-to-run difference.
+  Minimum sampled available RAM was 10.30 / 10.82 GiB; peak process-tree RSS
+  was 9.71 / 9.78 GiB.
+- Both Discovery databases and 836-row Matrix downloads matched the reference
+  byte-for-byte. All logical review tables, including curve bytes, matched
+  after normalization of per-attempt provenance; Workbench list and detail
+  requests succeeded. This establishes the five-minute target twice on this
+  cohort under overnight conditions, not a new desktop worker default,
+  general scaling bound, or isolated full-run speedup from moving the index.
+  Local measurements: `output/night-discovery-index-20261206/progress.json`;
+  operator report: `output/night-peak-lanes-20261206/report.html`.
+
+**Backfill admission order (`diagnostic_only`):** on the shared-index candidate,
+replayed all 17 immutable partition tasks from the same 85RAW analysis, with
+eight workers. A used the original order. B dispatched larger combined initial
+and final spool files first, without changing partition membership or output
+order. ABBA stage wall: **43.11 / 36.07 / 44.82 / 44.26 s**. The final
+single-worker tail shortened (A: 4.98/5.48 s; B: 0.57/1.86 s), but the paired
+wall gains were +7.04 and -0.57 s. The memory/sampling gate passed; the paired
+time gate did not. Do not adopt the order or infer a faster complete run.
+All 17 sealed payloads, record offsets and composed metadata matched across
+arms; the published Matrix and review matched the reference. With original
+admission, partition index 11 finished last twice; composition including spool
+write took 15.87/16.31 s there versus 6.71/6.35 s for the revisit itself.
+Source: `output/backfill-order-85-20261206/progress.json`, per-partition spans
+in `output/backfill-order-screen85-20261206/screen.json`.
+
+**Reuse in Backfill peak-shape comparison:** the costly part of composition
+was preparing group completions, not compressing review curves (7.04 vs
+0.27 s in the captured live worker for partition index 11). The prototype
+reuses a shape's array and centered values only for the same jointly observed
+points; caches are bounded and scoped to one partition. The other grid sizes
+use the original implementation.
+
+- **Local verdict: optimized on the two measured partitions.** Separate
+  processes replayed identical captured composition inputs in ABBA order.
+  Index 8: 7.63 / 5.30 / 5.35 / 7.63 s; index 11:
+  9.96 / 6.51 / 6.47 / 10.02 s. Both paired CPU measurements also improved
+  in each partition. All 57,055 + 81,909 real comparisons matched for status,
+  reason and similarity bits. Live original and candidate sealed bytes,
+  record offsets and composition metadata matched on the same worker inputs.
+- **Replay boundary:** hashing a live pickle against a separately restored
+  input's output gave a false alarm. A second capture retained the live files.
+  One child record per partition had a different encoding across that boundary;
+  every decoded value matched. This does not relax byte equality *between
+  algorithms* when both are run on the same side of that boundary.
+- **Full-run verdict: sub-five observed once; incremental speedup inconclusive.**
+  The same shared-index 85RAW Workbench request with 8 Alignment workers
+  took 271.12 s (Backfill 37.92 s; 620,543 optimized comparisons), within the
+  preceding candidate's 270.83–289.15 s range. Minimum observed available
+  RAM 11.24 GiB, peak tree RSS 9.59 GiB. Fresh Discovery and the 836-row
+  Matrix matched byte-for-byte; normalized review tables and Workbench
+  download/list/detail checks passed. No production default change.
+  Evidence: `output/backfill-compose-20261206/recovery.json` and
+  `output/shape-reuse-candidate85-20261206/comparison.json`.
+
+### Production RT baseline and Discovery signal masks
+
+`exact_safe` on the measured tissue cohort (`0c5daa541`). The production
+AsLS solver fills the RT-dependent bands once and stops on exactly unchanged
+weights; Discovery applies the shared signal-quality mask only after the
+neutral-loss mass-span preselection. Neither change alters worker budgets.
+
+- On 47,234 acquired MS2 scans the event loop took 0.354/0.337 s before vs
+  0.245/0.245 s after, with the same 2,692 events. Four representative RAWs,
+  serial Discovery with fresh shared indices, ABBA: 21.20 / 15.01 / 14.75 /
+  17.13 s, all four Discovery databases byte-identical. Across 2,822 fits,
+  AsLS time fell from 2.45–2.46 to 0.61 s. Keep this local comparison
+  separate from whole-request timing.
+- Two fresh 85RAW Workbench requests on the same implementation, one per
+  configuration: **437.62 s** with the production default (4 Alignment
+  workers), **250.71 s** with the experimental indexed configuration (8).
+  Discovery/initial/Backfill: 64.43/178.68/109.99 vs 56.46/79.54/41.24 s.
+  Minimum sampled available RAM: 14.59 vs 10.96 GiB. Discovery databases and
+  836-row matrices matched the reference byte-for-byte; normalized review
+  data and Workbench download/list/detail checks passed.
+- Five minutes is observed for the experimental configuration, not the
+  shipped default. These are not worker-only A/B runs or a controlled
+  end-to-end estimate of the two production changes. Evidence:
+  `output/discovery-initial-owner-20261206/progress.json`.
+
+**Shared MS1 index alone at the desktop worker budget** (`diagnostic_only`).
+Keep 11 Discovery / 4 Alignment workers, all 17 partitions and production
+peak/shape routines. Compared with the 437.62 s default above, a fresh
+85RAW Workbench request using the shared NumPy index for XIC and apex reads
+took **362.28 s** (no Rust kernels). Discovery took 74.57 vs 64.43 s;
+initial measurement 120.81 vs 178.68 s; Backfill 66.02 vs 109.99 s.
+All 85 indices were built in Discovery, reused for 130,842 XIC and 175,725
+apex queries in Alignment without rebuilding, then removed (2.45 GiB on disk).
+Discovery, Matrix, normalized review and Workbench access passed the same
+parity checks. Peak tree RSS was 5.98 vs 6.16 GiB; minimum available system
+RAM was 14.05 vs 14.59 GiB, with 0.46 GiB less available before this trial.
+One run per arm, uncontrolled OS cache and foreground load: the observed
+75.34 s saving is not a repeatable-speed or interactivity guarantee. The
+index removes repeated reads without raising the worker budget, but alone
+did not meet five minutes. Evidence: `output/shared-only4-85-20261206/decision.json`.
+
+**Final four-worker comparison: Rust for short-scale noise only.** Same shared
+NumPy XIC/apex index, 85 RAWs, 17 partitions, 11/4 process workers and fresh
+Workbench request. All four Alignment workers used the Rust MAD kernel
+(1,064,629 successful native results). End to end: **337.42 vs 362.28 s**
+for index only; initial measurement 109.23 vs 120.81 s; Backfill 63.67 vs
+66.02 s. Peak tree RSS 6.01 vs 5.98 GiB; minimum sampled available RAM
+13.21 vs 14.05 GiB. The 85 Discovery indices were removed. Input roster,
+Discovery bytes, 836-row Matrix, normalized review tables/curves and
+Workbench download/detail passed. Source: `output/shared-rust4-final-20261206/decision.json`.
+
+### Integrated Workbench CID-NL: five-minute acceptance
+
+At `800630ae6`, two consecutive fresh 85-tissue-RAW Workbench requests in
+**idle-machine mode** finished under 300 s. Timing starts at job submission
+and ends when Workbench reports success. Both modes keep 17 partitions and
+11 Discovery workers. The 8-worker idle option is not shipped: the final
+product SHA has no completed 8-worker run (see the publication entry below).
+
+| Mode | End to end | Discovery | Initial | Grouping | Backfill | Publish | Peak tree RSS | Min. available RAM |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Idle, 8 (first) | 279.33 s | 86.17 s | 78.89 s | 36.41 s | 34.28 s | 31.84 s | 9.40 GiB | 10.41 GiB |
+| Idle, 8 (repeat) | 285.72 s | 100.14 s | 77.79 s | 35.74 s | 33.92 s | 28.94 s | 9.48 GiB | 10.36 GiB |
+| Desktop, 4 (default) | 322.41 s | 66.54 s | 96.00 s | 48.39 s | 74.04 s | 30.01 s | 5.86 GiB | 13.85 GiB |
+
+The total also includes setup, handoffs and readiness. On each run all 85
+temporary MS1 indices were built in Discovery and removed by job completion.
+`exact_safe` for these outputs on this cohort: Discovery and the 836-row
+Matrix matched reference bytes; review tables and curves matched after
+normalizing per-run identifiers and verified input paths. The Workbench
+Matrix download, review list and detail opened. Lower desktop RSS is not
+a test of responsiveness under other foreground workloads.
+
+**Decision:** keep the shared index, native kernels for indexed sparse XIC
+and short MAD, and bounded reuse of Backfill shape preparations. No language
+rewrite or increase in default workers. Five minutes was not met by every
+configuration: the integrated index alone at 8 workers took 319.90 s; with
+native kernels before shape reuse it took 298.26 and 326.25 s. The 4-worker
+times for those versions were 420.88 and 361.48 s. Do not use those
+non-interleaved timings to assign the whole difference to individual changes.
+This closes the repeated sub-five target on the measured host, cohort and
+idle configuration, not a guarantee for other hosts, inputs or foreground load.
+Evidence: `output/product-index-20261206/accepted{,-kernels,-final}.json`;
+final per-run comparisons: `output/ship-final85-{fast1,fast2,desktop}-20261206/comparison.json`.
+
+### C# index construction inside Discovery
+
+At `8d4cf143f`, compared the production Python/NumPy builder to a local
+C# builder using the same open Thermo handle, 128-scan tiles, float64
+columns, stable mass ties and ordinal scan IDs. C# reads, filters, sorts
+and writes the three columns without handing each scan's arrays to Python.
+Only index construction changed; Python wrote the same metadata and both
+arms used the production index reader and Discovery method.
+
+- Four earlier test RAWs (normal, pooled QC, tumor, benign fat), 13,044
+  MS1 scans, one serial Discovery worker. Each fresh process built four
+  fresh indices; no cache flush, Alignment or 85RAW run. Initial diagnostic:
+  writer 6.54 / 26.90 s total. After repeated file access: writer 1.20 /
+  16.95 s (7.1%), including 0.42 s of vendor reads plus array conversion.
+  Attaching the index took 3.58 s in that warm profile *including* the writer.
+  These nested spans are not additive; the first run is not a controlled
+  cold-cache comparison.
+- Unprofiled ABBA complete Discovery: A 17.80, B 17.62, B 15.99, A 16.55 s.
+  Build-and-attach A 3.82 / 3.51 vs B 3.08 / 2.91 s. C# saved 0.74 /
+  0.60 s locally; complete paired gains 0.19 / 0.56 s (1.0% / 3.4%),
+  below the 1.25 s difference between controls. Sampled peak process RSS
+  **increased** by 12 / 17 MiB in the matched pairs.
+- Identical Discovery database bytes, all four indices' column bytes and
+  metadata arrays. Query checks matched for 1,328 XICs (41,168 points)
+  and 2,656 apex probes including misses. All four files reported
+  recalibration unavailable; the prototype refuses applied calibration.
+  This cannot establish cold-cache benefit, applied-calibration equivalence,
+  11-worker Discovery RAM or complete Workbench speed.
+- **Decision:** local gain, overall Discovery speedup inconclusive. Do not
+  ship the prototype or repeat at 85RAW on this evidence; retain the current
+  builder and four-worker Alignment default. Evidence and isolated source:
+  `output/discovery-managed-index-20261206/decision.json` and `abba.json`.
+
+### Discovery cost, core contention and bulk MS2 reading
+
+`diagnostic_only` at `e30fc27d5`, tissue `dna_dr`, production Discovery path
+with index build, RAWs pre-read into the file cache. Host: 6 physical /
+12 logical cores, 31.7 GiB. Its process CPU clock read 0.98 s for a 2.00 s
+busy loop at idle, so these conclusions use wall time only.
+
+- **Serial cost** (four representative RAWs, unprofiled, 16.11 / 16.22 s):
+  MS2 event search 8.2–8.4 s, MS1 capture 3.7–3.8 s, mass-restoration pass
+  2.0 s (reads every scan filter; all four files `unavailable`), index build
+  about 1.25 s, everything else about 0.4 s. Vendor calls per MS2 scan
+  (one RAW, 47,234 scans): trailer 12.5, filter 7.9, spectrum 6.5,
+  array conversion 5.5, RT 2.3 µs. No RAW hashing in this path.
+- **Scaling** (22 RAWs including the four): serial 81.4 s; 6 workers
+  24.3 / 24.8 s; 11 workers 22.2 / 22.4 s. Per-sample stage time rose to
+  1.41× (6) and 2.10× (11) of serial; MS2 search to 1.44× / 2.26×.
+  Discovery is CPU-bound by physical cores, which explains 85RAW Workbench
+  Discovery at 66–100 s; cutting per-RAW CPU work shortens it about
+  proportionally. Keep 11 workers: extrapolated to 85 RAWs they still beat 6.
+- **Bulk MS2 prototype:** one C# call per RAW returns every MS2 scan's
+  RT, reaction, four trailer values and spectrum as flat arrays; any scan it
+  cannot decide (missing reaction, unparsed trailer text, vendor error) is
+  replayed by the Python reader; applied mass restoration uses the Python
+  path. All 189,596 MS2 events of the four RAWs matched field by field, and
+  every run's Discovery database matched the original bytes. Serial four
+  RAWs 16.18 / 16.12 → 11.57 / 11.40 s (MS2 search 8.1 → 3.6 s).
+  11 workers, 22 RAWs, two ABBA blocks (four runs per arm): original
+  22.4–26.6 s, prototype 17.6–20.7 s (median about −20%); in the second
+  block peak tree RSS rose about 400 MiB (4.70 → 5.10 GiB), because each
+  worker holds a whole RAW's spectra at once.
+- **Initial read duplication:** the 85RAW plan's 91,144 Initial ion reads
+  contain no identical read, no repeated sample/m/z and no cross-partition
+  window overlap; region planning already reads one XIC per ion and sample.
+  Do not pursue request deduplication there.
+- **Decision:** not adopted. About 13–20 s of an 85RAW Workbench run does
+  not yet justify a second native toolchain that compiles against the
+  user-installed Thermo assembly in CI and PyInstaller. Reopen when Discovery
+  time becomes the constraint; read in scan chunks to bound memory, and add
+  applied restoration before shipping. Evidence: `output/discovery-cost-20261206/`
+  and `output/ms2-bulk-20261206/` (`parity.json`, `runs/`, `Ms2Bulk.cs`).
+
+### Small fused scan in indexed Initial measurement
+
+At `2df5248f3`, profiled real region measurement rather than an isolated
+peak finder. Captured 1,272 region calls in partitions 8 and 11 for normal,
+pooled QC, tumor and benign fat from the accepted 85-sample plan and four
+matching indices. There were 1,408 signal preparations over 480,709 points,
+including the background contexts. Current preparation boxes RT and
+intensity, traverses them for validity, ordering and signal, then converts
+the tuples back into arrays for numerical work.
+
+- A: current code, including the shipped native noise and XIC kernels.
+  B: reuse the input arrays for numerical work, materialize the same tuple
+  values via `tolist`, and perform the checks in NumPy. C: identical to B
+  but fuse finiteness, increasing RT and the presence of positive signal
+  into a single Rust scan; noncontiguous inputs stay on the NumPy path.
+  No change to baseline solving, peak selection or output types.
+- Isolated check over all 1,408 actual inputs: median B **7.92 ms**, C
+  **4.08 ms**, including the native call boundary. The 3.84 ms difference
+  is only 0.27% of B's median region-replay time (1.45 s). All serialized
+  region results matched; edge probes covered malformed, empty, short and
+  strided inputs as well as nonfinite data and invalid RT order.
+- Broader check: actual Initial worker requests on all 17 planned
+  partitions for those four RAWs; four warmed processes per trial.
+  Orders ABC / BCA / CAB. Wall seconds by block: A **6.16 / 6.02 / 6.27**,
+  B **5.94 / 5.81 / 6.52**, C **5.72 / 5.56 / 6.42**. Each clock sums
+  disjoint four-sample partition admissions through receipt of the results,
+  including indexed acquisition and sample assessment. Pool startup, result
+  hashing, batch composition, grouping and publication are outside it.
+  All 68 serialized worker replies (5,796 job outcomes) matched in all
+  nine trials. Peak tree RSS ranges overlap: A 1,230–1,376 MiB, B
+  1,259–1,375 MiB, C 1,221–1,353 MiB.
+- **Decision:** local Rust reduction verified, no defensible material worker
+  benefit attributable to that seam. Both variants lost to A in block 3.
+  Leave production unchanged; no 85RAW run. Evidence:
+  `output/initial-scan-seam-20261206/decision.json`, `flag-cost.json` and
+  `worker-trials.json` in that directory.
+
+### Matrix and review publication: restore only the evidence the writer consumes
+
+At `752bf47db`, the three accepted Workbench runs spent 28.94–31.84 s
+in publication. Their completed objects and private spools no longer exist.
+Without reopening RAW, replayed the current Workbench publisher on two
+retained, verified partition outputs (8 and 11; 85 samples). The capture
+and final run have identical Discovery hashes. The replay declared all
+23,397 candidates but only those two partitions' children and exclusions,
+without planning-only exclusions. All 171 Matrix data rows occur verbatim
+in the accepted 836-row Matrix. This is not a replay of all 17 partitions.
+
+- Instrumented control: 4.73 s wall. Review preparation 1.65 s; combined
+  Matrix/child-review writing 1.79 s; review finalization 1.27 s. Nested
+  timings (not additive to the stages): spool record reads/decodes 2.39 s,
+  measured Matrix row write and file publication 0.008 s, SQLite writer
+  finalization 0.054 s. Child serialization/projection in Backfill is outside
+  this clock. Do not interpret the shared child-writing stage as TSV I/O.
+- Hypothesis: instead of rehydrating complete measurements and groups in
+  the publisher, pass just the qualifying Backfill support assessments
+  (435 of 16,391) and nonempty membership-risk maps (35 of 826 groups).
+  The prototype kept the rest of the writer unchanged; made 6.24 MiB of
+  additional private inputs for these two partitions. Preparation/serialization
+  cost 0.074 s per trial starting from resident objects, as at the existing
+  partition handoff. Untimed loading from the archived inputs simulates that
+  precondition; production producer scheduling and peak RAM were not measured.
+- Separate-process ABBA, warmed files, same sealed inputs and Workbench
+  output level. A publisher wall: 4.45 / 4.94 s. B publisher plus measured
+  producer cost: 2.25 / 2.27 s (sum, not a continuous job clock).
+  Paired reduction 49% / 54%. Both complete review SQLite files (including
+  curves, risk flags and publication metadata) and Matrix files matched the
+  control byte-for-byte; SQLite integrity and foreign-key checks passed.
+- **Verdict:** local mechanism verified, suitable for a bounded implementation
+  at the composer/publisher boundary; not an integrated speedup or a new
+  85RAW baseline. Do not optimize TSV formatting or extrapolate by 17/2.
+  Evidence: `output/publication-study-20261206/summary.json`.
+
+**Integrated handoff** (`8b0548494`). Final partition composition now writes
+the review support and ordered member-risk batches while the owners are in
+memory. The publisher reads those views. The fully retained assessment
+and group views remain available to analysis callers (including cross-batch
+group pairing). No Matrix or SQLite schema change; no worker-budget change.
+
+- Re-composed and published the same two partition inputs in fresh processes
+  (ABBA) on the previous and integrated code. Publication: **4.62 / 2.87 /
+  2.21 / 5.01 s**; adding measured partition composition gives **19.17 /
+  17.52 / 16.15 / 18.48 s** (serial stage sums, not a Workbench clock).
+  The new private spools were 5.61 MiB larger in total. Each 171-row Matrix
+  and entire review database matched the prior slice byte-for-byte.
+- One fresh full 85RAW Workbench request at the default 11 Discovery / 4
+  Alignment workers: **330.47 s total, 15.64 s publication**, vs 322.41 /
+  30.01 s in the preceding desktop run. Initial measurement increased from
+  96.00 to 119.33 s; no overall speedup or sub-five claim. Peak tree RSS
+  5.91 GiB, minimum available system RAM 12.86 GiB. Across 17 partitions,
+  the two added review fields used 32.11 MiB of spool records (1,911 support
+  assessments, 232 nonempty risk maps). Discovery and the 836-row Matrix
+  matched reference bytes; normalized review tables/curves, roster, Matrix
+  download, review list/detail and final index cleanup passed.
+- The 8-worker attempt hit the benchmark's existing memory guard before
+  publication (7/17 final partitions received; available RAM reached
+  6.17 GiB, peak tree RSS 9.37 GiB). It cancelled and removed its temporary
+  index. No completed Matrix, no 8-worker timing/parity claim on this SHA.
+  Do not attribute the system-wide pressure to the handoff or retry by
+  weakening the guard. Evidence: `output/publication-integrated-20261206/`
+  (`slice.json`, `desktop.json`, `fast1.json`).
 
 ### Where Discovery and Alignment workers spend time
 

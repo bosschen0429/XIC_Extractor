@@ -4,6 +4,20 @@ import pytest
 from xic_extractor.peak_detection.baseline import asls_baseline_on_rt
 
 
+def test_asymmetric_baseline_on_three_unevenly_spaced_scans() -> None:
+    rt = np.array([0.0, 1.0, 3.0])
+    values = np.array([0.0, 5.0, 0.0])
+    derivative = np.array([2.0 / 3.0, -1.0, 1.0 / 3.0])
+    data_weights = np.array([0.5 * 0.9, 1.5 * 0.1, 1.0 * 0.9])
+    expected = np.linalg.solve(
+        np.diag(data_weights) + 1.5 * np.outer(derivative, derivative),
+        data_weights * values,
+    )
+
+    actual = asls_baseline_on_rt(rt, values, lam=1.0, p=0.1, n_iter=2)
+    np.testing.assert_allclose(actual, expected, rtol=1e-12, atol=1e-12)
+
+
 @pytest.mark.parametrize("lam", [0.1, 1.0, 10.0])
 @pytest.mark.parametrize("n_points", [301, 901, 2701])
 @pytest.mark.parametrize("slope", [0.0, 1.25])

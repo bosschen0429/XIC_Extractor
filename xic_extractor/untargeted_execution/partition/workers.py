@@ -19,6 +19,7 @@ from xic_extractor.alignment.cid_nl_inputs import (
     UntargetedCidNlBackfillInput,
 )
 from xic_extractor.alignment.config import AlignmentConfig
+from xic_extractor.measurement_kernels import indexed_peak_measurement
 from xic_extractor.peak_detection.cid_nl_method_assessment import (
     CidNlMethodAssessment,
 )
@@ -137,6 +138,7 @@ def _open_job_raw(job: UntargetedPartitionJob) -> RawFileHandle:
         _expected_path_identity=expectation.path_identity,
         prepared_mass_recalibration=job.prepared_mass_recalibration,
         ms1_scan_numbers=job.ms1_scan_numbers,
+        centroid_index_dir=job.centroid_index_dir,
     )
 
 
@@ -402,7 +404,8 @@ def _execute_initial_sample_phase(
     phase: _BatchSamplePhaseState,
 ) -> _SampleInitialWorkerResponse:
     local = phase.isolated_worker_state()
-    _execute_initial_assessment_batch(local)
+    with indexed_peak_measurement(local.job.centroid_index_dir is not None):
+        _execute_initial_assessment_batch(local)
     return _SampleInitialWorkerResponse(
         job_outcomes=tuple(
             _InitialJobOutcome(
@@ -473,7 +476,8 @@ def _execute_backfill_sample_phase(
     )
     for state in pending:
         state.backfill_attempts = ()
-    _execute_backfill_batch(local)
+    with indexed_peak_measurement(local.job.centroid_index_dir is not None):
+        _execute_backfill_batch(local)
     return _SampleBackfillWorkerResponse(
         job_outcomes=tuple(
             _BackfillJobOutcome(

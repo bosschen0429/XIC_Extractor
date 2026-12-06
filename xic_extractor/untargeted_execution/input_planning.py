@@ -62,6 +62,7 @@ class UntargetedInputPlan:
         ],
     ]
     dll_dir: Path
+    centroid_index_dir: Path | None = None
 
 
 @dataclass(frozen=True, slots=True)

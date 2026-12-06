@@ -1,0 +1,10 @@
+[package]
+name = "xic_measurement"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "_measurement_kernels"
+path = "lib.rs"
+crate-type = ["cdylib"]

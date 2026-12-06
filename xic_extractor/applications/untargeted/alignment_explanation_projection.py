@@ -19,9 +19,6 @@ from pathlib import Path
 from statistics import median
 from typing import TYPE_CHECKING, Any, cast
 
-from xic_extractor.alignment.cross_sample.peak_groups import (
-    CrossSamplePeakGroupHypothesis,
-)
 from xic_extractor.alignment.result.scientific_alignment import ObservedSearchSubject
 from xic_extractor.alignment_explanation.child_evidence import (
     CandidateTerminal,
@@ -39,7 +36,6 @@ from xic_extractor.output.alignment.tsv_writer import (
     UntargetChildOutputs,
     WrittenChildConsumer,
 )
-from xic_extractor.peak_detection.detector_invocations import GROUP_BACKFILL_DETECTOR
 from xic_extractor.rt_calibration_codec import rt_calibration_payload
 
 if TYPE_CHECKING:
@@ -391,11 +387,7 @@ def prepare_batch_alignment_explanation(
                 report_progress(stage, completed_count, total)
 
         def emit_backfill_support(assessment: CidNlMethodAssessment) -> None:
-            if (
-                assessment.detector_invocation_id != GROUP_BACKFILL_DETECTOR
-                or assessment.method_result != "SUPPORT"
-                or assessment in emitted_support
-            ):
+            if assessment in emitted_support:
                 return
             sink.add_backfill_support(
                 assessment.sample_key,
@@ -424,7 +416,7 @@ def prepare_batch_alignment_explanation(
                     )
 
             for assessment in phase_items(
-                "method_assessments", completed.method_assessments
+                "backfill_support", completed.backfill_support
             ):
                 emit_backfill_support(assessment)
 
@@ -433,7 +425,8 @@ def prepare_batch_alignment_explanation(
                 refs = (*excluded.method_assessments, *excluded.composite_assessments)
                 sink.add_exclusion(*key, excluded.reason_code)
                 for assessment in refs:
-                    emit_backfill_support(assessment)
+                    if assessment.supports_group_backfill:
+                        emit_backfill_support(assessment)
 
         child_count = 0
         child_total = sum(
@@ -465,20 +458,9 @@ def prepare_batch_alignment_explanation(
             if child_count % 256:
                 report_progress("children", child_count, child_total)
             for batch in batches:
-                for group in phase_items(
-                    "initial_groups", batch.completed.initial_groups
-                ):
-                    if not isinstance(group, CrossSamplePeakGroupHypothesis):
-                        continue
-                    risks = dict(group.member_risks)
+                for risks in phase_items("member_risks", batch.completed.member_risks):
                     sink.add_member_risks(
-                        {
-                            (member.sample_key, member.subject_id): asdict(
-                                risks[member.subject_id]
-                            )
-                            for member in group.member_subjects
-                            if member.subject_id in risks
-                        }
+                        {key: asdict(risk) for key, risk in risks.items()}
                     )
 
             report_progress("finalizing", sink.record_count, None)

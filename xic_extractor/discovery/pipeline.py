@@ -27,6 +27,7 @@ def run_discovery_batch(
     output_dir: Path,
     dll_dir: Path,
     execution: ExecutionProfile,
+    centroid_index_dir: Path | None = None,
     raw_opener: RawOpener | None = None,
     timing_recorder: TimingRecorder | None = None,
     executor_factory: Callable[..., Any] | None = None,
@@ -44,6 +45,7 @@ def run_discovery_batch(
             signal_processing_profile=run_spec.signal_processing_profile,
             dll_dir=dll_dir,
             acquisition_input=acquisition_input,
+            centroid_index_dir=centroid_index_dir,
         )
         for sample_index, acquisition_input in enumerate(run_spec.acquisition_inputs)
     )

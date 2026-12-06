@@ -247,6 +247,10 @@ class CidNlMethodAssessment:
         """Whether a group-bounded Backfill search produced this attempt."""
         return self.detector_invocation_id == GROUP_BACKFILL_DETECTOR
 
+    @property
+    def supports_group_backfill(self) -> bool:
+        return self.group_backfill and self.method_result == "SUPPORT"
+
 
 def resolve_cid_nl_method_relations(
     *,

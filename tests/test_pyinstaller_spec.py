@@ -279,7 +279,16 @@ def packaging_source(tmp_path_factory: pytest.TempPathFactory) -> Path:
     source_root.mkdir()
 
     shutil.copy2(PROJECT_ROOT / "pyproject.toml", source_root / "pyproject.toml")
+    shutil.copy2(PROJECT_ROOT / "setup.py", source_root / "setup.py")
     shutil.copy2(PROJECT_ROOT / "MANIFEST.in", source_root / "MANIFEST.in")
+    ignore_build_files = shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyd", "*.so")
+
+    def ignore_local_builds(path: str, names: list[str]) -> set[str]:
+        ignored = ignore_build_files(path, names)
+        if Path(path) == PROJECT_ROOT / "xic_extractor/_kernels":
+            ignored.add("target")
+        return ignored
+
     for directory in PACKAGING_SOURCE_DIRECTORIES:
         if directory == "config":
             (source_root / "config").mkdir()
@@ -290,7 +299,7 @@ def packaging_source(tmp_path_factory: pytest.TempPathFactory) -> Path:
         shutil.copytree(
             PROJECT_ROOT / directory,
             source_root / directory,
-            ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyd", "*.so"),
+            ignore=ignore_local_builds,
         )
 
     return source_root
@@ -539,7 +548,19 @@ def test_built_wheel_exposes_public_cid_nl_activation_surface(
 @pytest.mark.serial_ci
 def test_final_pyinstaller_archive_runs_html_workbench_smoke(
     packaging_source: Path,
+    built_wheel: Path,
 ) -> None:
+    with zipfile.ZipFile(built_wheel) as wheel:
+        kernels = [
+            n
+            for n in wheel.namelist()
+            if n.startswith("xic_extractor/_measurement_kernels.")
+            and n.endswith((".pyd", ".so"))
+        ]
+        if shutil.which("rustc"):
+            assert len(kernels) == 1, "wheel omitted the compiled measurement kernels"
+        for name in kernels:
+            (packaging_source / name).write_bytes(wheel.read(name))
     artifact_root = packaging_source.parent / "pyinstaller-artifacts"
     dist_root = artifact_root / "dist"
     work_root = artifact_root / "work"
@@ -608,6 +629,7 @@ def test_final_pyinstaller_archive_runs_html_workbench_smoke(
     report = json.loads(smoke_report.read_text(encoding="utf-8"))
     assert report["status"] == "passed"
     assert report["frozen"] and report["server_started"] and report["preset_roundtrip"]
+    assert report["measurement_kernels"] == bool(kernels)
     assert report["user_guide"]
     assert Path(report["executable"]).resolve() == executable.resolve()
     assert report["resources"]["target_rows"] > 0
@@ -745,6 +767,7 @@ def test_delivered_archive_gate_rejects_failed_or_timed_out_smoke(
                 "frozen": True,
                 "server_started": True,
                 "preset_roundtrip": True,
+                "measurement_kernels": True,
             }
         ),
         encoding="utf-8",

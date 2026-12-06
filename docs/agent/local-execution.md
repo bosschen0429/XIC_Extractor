@@ -29,6 +29,12 @@ The bootstrap uses locked dev dependencies and creates a worktree-local copy of
 the ignored local env. Treat a failed runtime check as environment uncertainty,
 not a product finding.
 
+Indexed CID-NL runs use the bundled native XIC and short-scale noise kernels
+when available. Building them from source requires a Rust toolchain; an
+installation without it uses the NumPy implementation. No compiler or network
+is needed at analysis time. Windows releases verify kernel loading from the
+unpacked application, not just from the build environment.
+
 ## Git commit hooks
 
 Install the hook runner outside the worktree environments:

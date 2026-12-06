@@ -136,12 +136,6 @@ def _events_from_scan_profile(
     ):
         return ()
 
-    intensity_floor = scan.base_peak * settings.nl_min_intensity_ratio
-    finite_signal_mask = (
-        (intensities >= intensity_floor)
-        & np.isfinite(masses)
-        & np.isfinite(intensities)
-    )
     lower, upper = precursor_inference_bounds(
         scan.precursor_mz, scan.precursor_metadata, settings.ms2_precursor_tol_da
     )
@@ -154,13 +148,17 @@ def _events_from_scan_profile(
         neutral_loss_da=neutral_loss_da,
     ):
         return ()
-    inferred_precursors = masses + neutral_loss_da
-    inferred_mask = (
-        (inferred_precursors >= lower)
-        & (inferred_precursors <= upper)
-        & (intensities >= intensity_floor)
+    intensity_floor = scan.base_peak * settings.nl_min_intensity_ratio
+    finite_signal_mask = (
+        (intensities >= intensity_floor)
         & np.isfinite(masses)
         & np.isfinite(intensities)
+    )
+    inferred_precursors = masses + neutral_loss_da
+    inferred_mask = (
+        finite_signal_mask
+        & (inferred_precursors >= lower)
+        & (inferred_precursors <= upper)
         & np.isfinite(inferred_precursors)
         & (inferred_precursors > 0.0)
     )
@@ -168,13 +166,11 @@ def _events_from_scan_profile(
     candidates: list[DiscoveryEvent] = []
     direct_indices: set[int] = set()
     for precursor_mz, basis in references:
-        direct_mask = _direct_product_mask(
+        direct_mask = _direct_product_mass_mask(
             masses,
-            intensities,
             precursor_mz=precursor_mz,
             settings=settings,
             neutral_loss_da=neutral_loss_da,
-            intensity_floor=intensity_floor,
         )
         direct_candidates: list[DiscoveryEvent] = []
         for index in np.flatnonzero(direct_mask & finite_signal_mask):
@@ -283,26 +279,19 @@ def _direct_product_search(
     )
 
 
-def _direct_product_mask(
+def _direct_product_mass_mask(
     masses: np.ndarray,
-    intensities: np.ndarray,
     *,
     precursor_mz: float,
     settings: DiscoverySettings,
     neutral_loss_da: float,
-    intensity_floor: float,
 ) -> np.ndarray:
     search = _direct_product_search(precursor_mz, settings, neutral_loss_da)
     if search is None:
         return np.zeros_like(masses, dtype=bool)
     expected_product, effective_product_search_ppm = search
     product_window_ppm = np.abs(signed_ppm_errors(masses, expected_product))
-    return (
-        (product_window_ppm <= effective_product_search_ppm)
-        & (intensities >= intensity_floor)
-        & np.isfinite(masses)
-        & np.isfinite(intensities)
-    )
+    return product_window_ppm <= effective_product_search_ppm
 
 
 def _build_event(

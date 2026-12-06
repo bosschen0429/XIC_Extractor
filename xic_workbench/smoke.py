@@ -12,6 +12,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from xic_extractor.discovery.blank_qualification import get_default_background_library
+from xic_extractor.measurement_kernels import measurement_kernels
 from xic_extractor.presets import bind_cid_nl_recipe, load_preset
 from xic_workbench.application import create_workspace
 from xic_workbench.server import _ASSETS, create_server
@@ -139,6 +140,7 @@ def run_smoke(report_path: Path) -> int:
             status="passed",
             stage="complete",
             preset_roundtrip=True,
+            measurement_kernels=measurement_kernels() is not None,
             preset_path=str(destination),
             target_list_roundtrip=True,
         )

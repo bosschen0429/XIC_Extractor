@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 
@@ -10,6 +10,8 @@ from xic_extractor.alignment.completion import AlignmentWorkflowContractError
 from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.alignment.cross_sample.peak_groups import (
     CrossSamplePeakGroupHypothesis,
+    MemberRiskBatch,
+    member_risk_batches,
 )
 from xic_extractor.alignment.result.application_result import (
     FinalizedUntargetBatchApplicationResult,
@@ -90,6 +92,18 @@ class CompletedUntargetBatchWorkflowResult:
             initial_groups=store.sequence("initial_groups"),
             _resources=_CompletedResultResources(store),
         )
+
+    @property
+    def backfill_support(self) -> Iterable[CidNlMethodAssessment]:
+        if self._resources.store is not None:
+            return self._resources.store.sequence("backfill_support")
+        return (a for a in self.method_assessments if a.supports_group_backfill)
+
+    @property
+    def member_risks(self) -> Iterable[MemberRiskBatch]:
+        if self._resources.store is not None:
+            return self._resources.store.sequence("member_risks")
+        return member_risk_batches(self.initial_groups)
 
     def bind_publication_inputs(
         self,

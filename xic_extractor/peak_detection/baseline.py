@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import numpy as np
-from scipy import sparse
 from scipy.linalg import solve_banded
 
 
@@ -30,56 +29,43 @@ def asls_baseline_on_rt(
     cell_widths = np.empty(n, dtype=float)
     cell_widths[0] = spacing[0] / 2.0
     cell_widths[-1] = spacing[-1] / 2.0
-    cell_widths[1:-1] = (spacing[:-1] + spacing[1:]) / 2.0
-
     previous_spacing = spacing[:-1]
     next_spacing = spacing[1:]
-    interior_widths = (previous_spacing + next_spacing) / 2.0
+    cell_widths[1:-1] = (previous_spacing + next_spacing) / 2.0
     derivative_scale = 2.0 / (previous_spacing + next_spacing)
-    curvature = sparse.diags(
-        [
-            derivative_scale / previous_spacing,
-            -derivative_scale * (1.0 / previous_spacing + 1.0 / next_spacing),
-            derivative_scale / next_spacing,
-        ],
-        [0, 1, 2],
-        shape=(n - 2, n),
-        dtype=float,
-        format="csc",
-    )
     objective_scale = float(np.median(cell_widths))
-    weighted_curvature = (
-        sparse.diags(
-            np.sqrt(float(lam) * interior_widths / objective_scale), 0, format="csc"
-        )
-        @ curvature
-    )
-    curvature_rows = weighted_curvature.tocsr()
+    curvature_weight = np.sqrt(float(lam) * cell_widths[1:-1] / objective_scale)
     system_size = 2 * n - 2
     z_positions = np.concatenate((2 * np.arange(n - 1), [system_size - 1]))
     curvature_positions = 2 * np.arange(n - 2) + 1
+    bands = np.zeros((7, system_size), dtype=float)
+    bands[3, curvature_positions] = -1.0
+    for offset, derivative in enumerate(
+        (
+            derivative_scale / previous_spacing,
+            -derivative_scale * (1.0 / previous_spacing + 1.0 / next_spacing),
+            derivative_scale / next_spacing,
+        )
+    ):
+        columns = z_positions[offset : offset + n - 2]
+        coefficients = curvature_weight * derivative
+        bands[3 + curvature_positions - columns, columns] = coefficients
+        bands[3 + columns - curvature_positions, curvature_positions] = coefficients
+    target = np.zeros(system_size, dtype=float)
     weights = np.ones(n, dtype=float)
     baseline = values.copy()
     for _ in range(n_iter):
         data_weights = cell_widths * weights / objective_scale
-        bands = np.zeros((7, system_size), dtype=float)
         bands[3, z_positions] = data_weights
-        bands[3, curvature_positions] = -1.0
-        for offset in range(3):
-            coefficients = curvature_rows.diagonal(offset)
-            rows = curvature_positions
-            columns = z_positions[offset : offset + n - 2]
-            bands[3 + rows - columns, columns] = coefficients
-            bands[3 + columns - rows, rows] = coefficients
-        target = np.zeros(system_size, dtype=float)
         target[z_positions] = data_weights * values
-        solution = solve_banded(
-            (3, 3), bands, target, overwrite_ab=True, check_finite=False
-        )
+        solution = solve_banded((3, 3), bands, target, check_finite=False)
         baseline = solution[z_positions]
         if not np.all(np.isfinite(baseline)):
             raise FloatingPointError("RT-aware AsLS solve produced non-finite values")
-        weights = np.where(values > baseline, p, 1.0 - p)
+        next_weights = np.where(values > baseline, p, 1.0 - p)
+        if np.array_equal(next_weights, weights):
+            break
+        weights = next_weights
     return baseline
 
 
