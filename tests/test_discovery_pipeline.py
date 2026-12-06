@@ -621,6 +621,7 @@ def test_batch_pipeline_binds_production_open_to_raw_content_and_recorder(
     raw_path.write_bytes(b"owner-bound-raw")
     raw = _FakeRawHandle(events=[])
     calls: list[tuple[Path, Path, object]] = []
+    index_dir = tmp_path / "ms1-index"
 
     def _open(
         path: Path,
@@ -629,6 +630,8 @@ def test_batch_pipeline_binds_production_open_to_raw_content_and_recorder(
         expected_acquisition_source: object = None,
         mass_recalibration: object = None,
         timing_recorder: object = None,
+        centroid_index_dir: Path | None = None,
+        build_centroid_index: bool = False,
     ) -> _FakeRawHandle:
         calls.append(
             (
@@ -638,6 +641,8 @@ def test_batch_pipeline_binds_production_open_to_raw_content_and_recorder(
             )
         )
         assert timing_recorder is recorder
+        assert centroid_index_dir == index_dir
+        assert build_centroid_index is True
         raw.acquisition_source = expected_acquisition_source
         return raw
 
@@ -649,6 +654,7 @@ def test_batch_pipeline_binds_production_open_to_raw_content_and_recorder(
         output_dir=tmp_path / "out",
         settings=_settings(),
         dll_dir=tmp_path / "dll",
+        centroid_index_dir=index_dir,
         timing_recorder=recorder,
     )
 
