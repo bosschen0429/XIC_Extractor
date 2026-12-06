@@ -281,6 +281,14 @@ def packaging_source(tmp_path_factory: pytest.TempPathFactory) -> Path:
     shutil.copy2(PROJECT_ROOT / "pyproject.toml", source_root / "pyproject.toml")
     shutil.copy2(PROJECT_ROOT / "setup.py", source_root / "setup.py")
     shutil.copy2(PROJECT_ROOT / "MANIFEST.in", source_root / "MANIFEST.in")
+    ignore_build_files = shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyd", "*.so")
+
+    def ignore_local_builds(path: str, names: list[str]) -> set[str]:
+        ignored = ignore_build_files(path, names)
+        if Path(path) == PROJECT_ROOT / "xic_extractor/_kernels":
+            ignored.add("target")
+        return ignored
+
     for directory in PACKAGING_SOURCE_DIRECTORIES:
         if directory == "config":
             (source_root / "config").mkdir()
@@ -291,9 +299,7 @@ def packaging_source(tmp_path_factory: pytest.TempPathFactory) -> Path:
         shutil.copytree(
             PROJECT_ROOT / directory,
             source_root / directory,
-            ignore=shutil.ignore_patterns(
-                "__pycache__", "*.pyc", "*.pyd", "*.so", "target"
-            ),
+            ignore=ignore_local_builds,
         )
 
     return source_root
