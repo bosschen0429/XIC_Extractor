@@ -18,33 +18,35 @@ from urllib.parse import unquote
 from xic_extractor.output.targeted_product_model import OFF_PAIRED_ISTD_POSITION
 
 BASIS_NEEDS_LOOK: dict[str, bool | None] = {
-    "NL 確認": False,
+    "方法確認": False,
+    "ISTD 確認": False,
+    "MS1 確認": False,
     "NL 偏差大": True,
-    "ISTD 位置": False,
-    "特異性條件": False,
-    "回填": False,
-    "僅 MS1 峰": False,
     "無可用 MS1 峰": None,
     "偏離 ISTD 位置": False,
     "峰形不完整": True,
     "ISTD 未計入": True,
-    "未見 NL": True,
+    "未符方法條件": True,
     "無 MS2": True,
-    "不符特異性條件": True,
     "不足以定量": True,
-    "證據衝突": True,
+    "多個候選峰": True,
     "共用離子區段": True,
 }
+_LEGACY_BASIS_NEEDS_LOOK: dict[str, bool] = {
+    "NL 確認": False,
+    "ISTD 位置": False,
+    "回填": False,
+    "特異性條件": False,
+    "僅 MS1 峰": False,
+}
 DOUBT_LABELS: tuple[str, ...] = (
-    "未見 NL",
+    "未符方法條件",
     "無 MS2",
     "NL 偏差大",
     "峰形不完整",
-    "訊號缺口",
     "多個候選峰",
     "RT 偏移",
     "共用離子區段",
-    "證據單薄",
 )
 DOUBT_SEPARATOR = "、"
 _PARTNER_SEPARATOR = " / "
@@ -56,14 +58,14 @@ REVIEW_LABELS: dict[str, str | None] = {
     "missing_nl_support_review": _NL_FAMILY,
     "missing_ms2_not_observed": _NL_FAMILY,
     "trace_morphology_review": "峰形不完整",
-    "targeted_acquired_signal_gaps": "訊號缺口",
+    "targeted_acquired_signal_gaps": "峰形不完整",
+    "insufficient_typed_evidence": "峰形不完整",
+    "chrom_peak_segment_requires_correlated_evidence": "峰形不完整",
     "targeted_competing_regions": "多個候選峰",
     "targeted_reference_displacement": "RT 偏移",
     "targeted_retention_transfer_uncertain": "RT 偏移",
     "targeted_retention_context_unavailable": "RT 偏移",
     SHARED_ION_REGION: "共用離子區段",
-    "insufficient_typed_evidence": "證據單薄",
-    "chrom_peak_segment_requires_correlated_evidence": "證據單薄",
     "targeted_cross_sample_region_conflict": None,
     "targeted_no_plausible_measurable_region": None,
 }
@@ -77,7 +79,9 @@ _BACKFILL_LOCALIZATION = "cross_sample_backfill_localization"
 _MISSING_MS2_CODES = frozenset(
     {"missing_ms2_not_observed", "missing_ms2_policy_not_counted"}
 )
-_NL_BASES = frozenset({"NL 確認", "NL 偏差大", "未見 NL", "無 MS2", "ISTD 未計入"})
+_NL_BASES = frozenset(
+    {"方法確認", "NL 偏差大", "未符方法條件", "無 MS2", "ISTD 未計入"}
+)
 
 
 def basis_label(row: Mapping[str, object]) -> str:
@@ -86,27 +90,27 @@ def basis_label(row: Mapping[str, object]) -> str:
     if SHARED_ION_REGION in conflicts:
         return _shared_ion_label(row)
     if conflicts:
-        return "證據衝突"
+        return "多個候選峰"
     reason = str(row.get("Projection Reason") or "")
     if reason == NOT_QUANTIFIABLE:
         return "不足以定量"
     support = _codes(row, "Projection Support Reasons")
     not_counted = _codes(row, "Projection Not Counted Reasons")
     if "identification_method_not_supported" in not_counted:
-        return "不符特異性條件"
+        return "未符方法條件"
     nl = str(row.get("NL") or "")
     if str(row.get("Counted Detection", "")).upper() == "TRUE":
         if "identification_method_supported" in support:
-            return "特異性條件"
+            return "方法確認"
         if "cross_sample_backfill_identity" in support:
-            return "回填"
+            return "MS1 確認"
         if "paired_istd_identity" in support:
-            return "ISTD 位置"
+            return "ISTD 確認"
         if nl == "OK":
-            return "NL 確認"
+            return "方法確認"
         if nl.startswith("WARN"):
             return "NL 偏差大"
-        return "僅 MS1 峰"
+        return "MS1 確認"
     if reason == SEARCHED_NO_OBSERVATION or "missing_positive_ms1_peak" in not_counted:
         return "無可用 MS1 峰"
     if reason == OFF_PAIRED_ISTD_POSITION:
@@ -156,7 +160,7 @@ def doubt_labels(row: Mapping[str, object], basis: str) -> tuple[str, ...]:
         if label is not None:
             found.add(label)
     if basis in _NL_BASES:
-        found -= {"未見 NL", "無 MS2", "NL 偏差大"}
+        found -= {"未符方法條件", "無 MS2", "NL 偏差大"}
     found.discard(_label_name(basis))
     return tuple(
         shared if label == "共用離子區段" and shared else label
@@ -175,7 +179,8 @@ def needs_look(basis: object, doubts: object, *, is_istd: bool) -> bool:
     """A row needs a look when its 依據 is marked so or any 疑點 is saved."""
     if str(doubts or "").strip():
         return True
-    marked = BASIS_NEEDS_LOOK.get(_label_name(str(basis or "")), True)
+    name = _label_name(str(basis or ""))
+    marked = BASIS_NEEDS_LOOK.get(name, _LEGACY_BASIS_NEEDS_LOOK.get(name, True))
     return is_istd if marked is None else marked
 
 
@@ -207,7 +212,7 @@ def _missing_nl_label(nl: str, not_counted: set[str]) -> str:
         return "NL 偏差大"
     if nl == "NO_MS2" or (nl != "NL_FAIL" and not_counted & _MISSING_MS2_CODES):
         return "無 MS2"
-    return "未見 NL"
+    return "未符方法條件"
 
 
 def _nl_doubt_label(nl: str, code: str) -> str | None:
@@ -218,7 +223,7 @@ def _nl_doubt_label(nl: str, code: str) -> str | None:
         return "NL 偏差大"
     if nl == "NO_MS2" or (nl != "NL_FAIL" and code in _MISSING_MS2_CODES):
         return "無 MS2"
-    return "未見 NL"
+    return "未符方法條件"
 
 
 def _has_reported_peak(row: Mapping[str, object]) -> bool:

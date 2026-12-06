@@ -15,6 +15,7 @@ XIC-specific task routing and invariants; global rules own general defaults.
 | Scheduling, workers, pools or timing | [`runtime-execution.md`](docs/architecture/runtime-execution.md) |
 | Workbench/Inspector backend: job replies, review sources and downloads | [Workbench contract](docs/product/workbench.md#boundaries) and [loopback HTTP harness](tests/workbench_http.py) |
 | UI information hierarchy, interactions, wording, styling or theme roles | [`ui-design.md`](docs/ui-design.md) |
+| Writing or revising user guides (`docs/user/`, `README.md`) | [`ui-design.md`](docs/ui-design.md) (`Remove before hiding`, `One style per role`) and [`assets/README.md`](docs/user/assets/README.md) |
 | Imports in startup-sensitive or lightweight readers | [`dependency-direction.md`](docs/architecture/dependency-direction.md) |
 | Issue scope, implementation completion, push, PR or review | [`delivery.md`](docs/agent/delivery.md) |
 | Untargeted output as test input | [Replay only the stage you changed](docs/agent/local-execution.md#replay-only-the-stage-you-changed) from a capture whose upstream stages match current code; regenerate with the [8RAW runner](docs/agent/local-execution.md#validation-scale) only for what no replay covers. Other runs under `output/` are not current-format input |
@@ -33,10 +34,20 @@ XIC-specific task routing and invariants; global rules own general defaults.
 - **Code navigation:** for code-level questions or changes, use Codebase Memory
   (CBM) for callers, dependencies and impact once its index matches this checkout;
   read current source for exact text and negative claims.
-- **Core model:** one concept, one representation, one source. Name the concept
-  a new class, column or value belongs to before adding it; see
+- **Core model:** one concept, one representation, one source — including UI
+  wording, saved output labels and user guides. Name the concept a new class,
+  column, label or value belongs to before adding it; converge overlapping
+  concepts at the source rather than explaining their difference in prose. See
   [Core Model](docs/architecture/core-model.md) and
   [Change Locality](docs/architecture/core-model.md#change-locality).
+- **User guides & examples:** model user guides on [`rt-drift.md`](docs/user/rt-drift.md):
+  walk through one neutral concrete case with real application screenshots
+  instead of walls of text or hand-drawn UI wireframes; cut redundant prose
+  before folding reference details. Verify every example dataset and screenshot
+  against current program logic (never invent a demo outcome that contradicts
+  the code). Treat persisted display labels (e.g. `result_labels.py`) as part of
+  the public output contract: check backward compatibility for saved files and
+  run `tools.testing.test_selection`.
 - **Change scope:** Merge duplication and remove what a change replaces in the
   same delivery; add no feature, abstraction, defensive branch or document the
   task does not need.

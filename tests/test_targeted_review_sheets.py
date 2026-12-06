@@ -97,14 +97,14 @@ def test_area_matrix_groups_analytes_that_share_an_istd():
 def test_worklist_lists_only_results_that_differ_from_the_majority():
     labels = {
         ("S3", "Common"): ("無 MS2", ""),
-        ("S1", "Standard"): ("NL 確認", "峰形不完整"),
+        ("S1", "Standard"): ("方法確認", "峰形不完整"),
     }
     rows = [
         row
         | dict(
             zip(
                 ("依據", "疑點"),
-                labels.get((row["SampleName"], row["Target"]), ("NL 確認", "")),
+                labels.get((row["SampleName"], row["Target"]), ("方法確認", "")),
                 strict=True,
             )
         )
@@ -126,7 +126,7 @@ def test_minority_counted_without_a_doubt_shows_its_identity_basis():
         r
         | {
             "Counted Detection": "TRUE" if r["SampleName"] == "S3" else "FALSE",
-            "依據": "ISTD 位置" if r["SampleName"] == "S3" else "未見 NL",
+            "依據": "ISTD 確認" if r["SampleName"] == "S3" else "未符方法條件",
             "疑點": "",
         }
         for r in _saved_rows()
@@ -137,7 +137,7 @@ def test_minority_counted_without_a_doubt_shows_its_identity_basis():
     assert (record["Sample"], record["Outcome"], record["依據"], record["疑點"]) == (
         "S3",
         "已計入",
-        "ISTD 位置",
+        "ISTD 確認",
         "",
     )
     assert record["Area"] == "13.5"
@@ -192,7 +192,7 @@ def test_summary_counts_study_samples_and_names_the_rest():
             "Group": group,
             "Target": target,
             "Counted Detection": "TRUE" if group == "Tumor" else "FALSE",
-            "依據": "NL 確認" if group == "Tumor" else "未見 NL",
+            "依據": "方法確認" if group == "Tumor" else "未符方法條件",
         }
         for sample, group in [
             ("S1", "Tumor"),

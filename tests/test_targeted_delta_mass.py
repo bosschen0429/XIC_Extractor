@@ -299,7 +299,7 @@ def test_delta_mass_reaches_finalized_workbook_and_readonly_inspector(
         )
         results = list(book["XIC Results"].values)
         bases = {dict(zip(results[0], row, strict=True))["依據"] for row in results[1:]}
-        assert "特異性條件" in bases
+        assert "方法確認" in bases
     finally:
         book.close()
     source = TargetedWorkbookSource(path)

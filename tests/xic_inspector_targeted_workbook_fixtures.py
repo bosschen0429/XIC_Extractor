@@ -98,7 +98,7 @@ def write_rare_detection_workbook(path, *, counted_area=55.5, raw_dir=None):
                 counted_area if hit else "ND",
                 None,
                 None,
-                "ISTD 位置" if hit else "未見 NL",
+                "ISTD 確認" if hit else "未符方法條件",
                 None,
                 "TRUE" if hit else "FALSE",
             ]
@@ -111,7 +111,7 @@ def write_rare_detection_workbook(path, *, counted_area=55.5, raw_dir=None):
                 1000 + index,
                 None,
                 None,
-                "NL 確認",
+                "方法確認",
                 None,
                 "TRUE",
             ]

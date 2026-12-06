@@ -338,7 +338,9 @@ def test_service_publishes_finalized_numeric_values_without_counting_detection(
             assert long_rows[sample_name][field] == expected_text
             assert workbook_rows[sample_name][field] == float(expected_text)
         for row in (long_rows[sample_name], workbook_rows[sample_name]):
-            assert row["依據"] == ("未見 NL" if nl_status == "NL_FAIL" else "無 MS2")
+            assert row["依據"] == (
+                "未符方法條件" if nl_status == "NL_FAIL" else "無 MS2"
+            )
             assert row["Counted Detection"] == "FALSE"
         assert (
             long_rows[sample_name]["Projection Not Counted Reasons"]
@@ -380,7 +382,7 @@ def test_neutral_loss_disabled_target_publishes_ms1_backfill(
     row = _run_output_to_long_rows(finalized.report, [target])[0]
     assert row["NL"] == ""
     assert row["Area"] != "ND"
-    assert row["依據"] == "僅 MS1 峰"
+    assert row["依據"] == "MS1 確認"
 
 
 def test_collision_leaves_existing_output_and_publishes_nothing_else(
@@ -1210,8 +1212,8 @@ def test_formal_targeted_backfill_uses_confirmed_peers_and_paired_istd(
             if r["SampleName"] == "SampleC" and r["Target"] == "Analyte"
         )
         assert (saved["依據"], saved["疑點"]) == (row["依據"], row["疑點"])
-        assert row["依據"] == ("回填" if istd_backfill else "ISTD 位置")
-        assert row["疑點"] == ("無 MS2、訊號缺口" if gap_review else "無 MS2")
+        assert row["依據"] == ("MS1 確認" if istd_backfill else "ISTD 確認")
+        assert row["疑點"] == ("無 MS2、峰形不完整" if gap_review else "無 MS2")
         ref = next(
             r for r in rows if r["SampleName"] == "SampleA" and r["Target"] == "Analyte"
         )
@@ -1350,7 +1352,7 @@ def test_paired_position_rejects_remote_nl_peak_in_workbook_and_inspector(
     assert rows["Far"]["Area"] == "ND"
     assert rows["Far"]["RT"] == "ND"
     assert {s: (r["依據"], r["疑點"]) for s, r in rows.items()} == {
-        "Near": ("ISTD 位置", "無 MS2"),
+        "Near": ("ISTD 確認", "無 MS2"),
         "Far": ("偏離 ISTD 位置", None),
         "Spike": ("偏離 ISTD 位置", None),
     }

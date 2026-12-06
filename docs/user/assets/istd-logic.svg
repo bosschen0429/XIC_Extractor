@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 236" width="880" height="236">
+  <style>
+    .bg { fill: #ffffff; }
+    .panel { fill: #fbfaf7; stroke: #d8dedb; stroke-width: 1.2; }
+    .h { font: 700 15px "Microsoft JhengHei UI", "Segoe UI", system-ui, sans-serif; fill: #131c1a; }
+    .p { font: 400 12.5px "Microsoft JhengHei UI", "Segoe UI", system-ui, sans-serif; fill: #4d5955; }
+    .badge-ok { fill: #e7f1f4; stroke: #b8d4dd; }
+    .badge-ok-t { font: 700 12px "Microsoft JhengHei UI", "Segoe UI", system-ui, sans-serif; fill: #155e75; }
+    .badge-nd { fill: #fcf1e1; stroke: #e2c08e; }
+    .badge-nd-t { font: 700 12px "Microsoft JhengHei UI", "Segoe UI", system-ui, sans-serif; fill: #83470f; }
+    .cap { font: 500 11.5px "Microsoft JhengHei UI", "Segoe UI", system-ui, sans-serif; fill: #5c6662; }
+  </style>
+  <rect class="bg" width="880" height="236" rx="10"/>
+  <rect class="panel" x="20" y="18" width="410" height="200" rx="10"/>
+  <text class="h" x="38" y="46">情境 A：低濃度無 MS2，靠 ISTD 確認</text>
+  <rect class="badge-ok" x="334" y="29" width="80" height="24" rx="12"/>
+  <text class="badge-ok-t" x="374" y="45" text-anchor="middle">計入偵測</text>
+  <rect x="38" y="64" width="374" height="104" rx="6" fill="#ffffff" stroke="#e5e2d9"/>
+  <rect x="192" y="72" width="66" height="80" fill="#e9b949" fill-opacity="0.24"/>
+  <path d="M 52 152 H 398" stroke="#c9c4b8" stroke-width="1"/>
+  <path d="M 164 152 C 188 152 198 82 214 82 C 230 82 240 152 264 152" fill="none" stroke="#8a94a6" stroke-width="1.8" stroke-dasharray="5 3"/>
+  <path d="M 184 152 C 204 152 214 106 226 106 C 238 106 248 152 268 152 Z" fill="#2563a8" fill-opacity="0.18"/>
+  <path d="M 52 152 L 184 152 C 204 152 214 106 226 106 C 238 106 248 152 268 152 H 398" fill="none" stroke="#2563a8" stroke-width="2.2" stroke-linejoin="round"/>
+  <text class="cap" x="150" y="90" text-anchor="end">配對 ISTD（灰虛線）</text>
+  <text class="cap" x="272" y="90">預期位置（黃帶）</text>
+  <text class="p" x="38" y="194">峰形完整且落在相對 ISTD 的預期位置內 → 沒有 MS2 也能計入</text>
+
+  <rect class="panel" x="450" y="18" width="410" height="200" rx="10"/>
+  <text class="h" x="468" y="46">情境 B：峰位偏離 ISTD，視為干擾峰</text>
+  <rect class="badge-nd" x="764" y="29" width="80" height="24" rx="12"/>
+  <text class="badge-nd-t" x="804" y="45" text-anchor="middle">記為 ND</text>
+  <rect x="468" y="64" width="374" height="104" rx="6" fill="#ffffff" stroke="#e5e2d9"/>
+  <rect x="596" y="72" width="66" height="80" fill="#e9b949" fill-opacity="0.24"/>
+  <path d="M 482 152 H 828" stroke="#c9c4b8" stroke-width="1"/>
+  <path d="M 568 152 C 592 152 602 82 618 82 C 634 82 644 152 668 152" fill="none" stroke="#8a94a6" stroke-width="1.8" stroke-dasharray="5 3"/>
+  <path d="M 698 152 C 718 152 728 96 742 96 C 756 96 766 152 786 152 Z" fill="#2563a8" fill-opacity="0.16"/>
+  <path d="M 482 152 L 698 152 C 718 152 728 96 742 96 C 756 96 766 152 786 152 H 828" fill="none" stroke="#2563a8" stroke-width="2.2" stroke-linejoin="round"/>
+  <polygon points="742,155 737,163 747,163" fill="#2e7d32"/>
+  <text class="cap" x="742" y="88" text-anchor="middle">落在預期帶外</text>
+  <text class="p" x="468" y="194">ISTD 已計入時，不在預期位置的峰一律記 ND（即使有 ▲ NL）</text>
+</svg>

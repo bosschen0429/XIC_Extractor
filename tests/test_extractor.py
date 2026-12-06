@@ -943,8 +943,8 @@ def test_shared_ion_region_keeps_ms1_only_and_confirmed_nl_distinct(
     output = _run(config, targets)
     rows = _run_output_to_long_rows(output, targets)
     assert {(r["Target"], r["NL"], r["依據"]) for r in rows} == {
-        ("NoNL", "", "僅 MS1 峰"),
-        ("WithNL", "OK", "NL 確認"),
+        ("NoNL", "", "MS1 確認"),
+        ("WithNL", "OK", "方法確認"),
     }
     for row in rows:
         assert float(row["RT"]) == pytest.approx(9.5, abs=0.003)

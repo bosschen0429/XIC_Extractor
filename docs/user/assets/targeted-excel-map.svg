@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 236" width="880" height="236">
+  <style>
+    .bg { fill: #ffffff; }
+    .tab-main { fill: #f4fafb; stroke: #155e75; stroke-width: 1.5; }
+    .tab { fill: #f7f9f8; stroke: #d8dedb; stroke-width: 1.2; }
+    .h { font: 700 14.5px "Microsoft JhengHei UI", "Segoe UI", system-ui, sans-serif; fill: #131c1a; }
+    .tag { font: 700 11.5px "Microsoft JhengHei UI", "Segoe UI", system-ui, sans-serif; fill: #155e75; }
+    .p { font: 400 12px "Microsoft JhengHei UI", "Segoe UI", system-ui, sans-serif; fill: #4d5955; }
+    .cell { fill: #ffffff; stroke: #d8dedb; stroke-width: 1; }
+    .black { font: 700 12px "Cascadia Mono", Consolas, monospace; fill: #131c1a; }
+    .gray { font: 600 12px "Cascadia Mono", Consolas, monospace; fill: #8b9692; }
+    .nd { font: 700 12px "Cascadia Mono", Consolas, monospace; fill: #83470f; }
+  </style>
+  <rect class="bg" width="880" height="236" rx="10"/>
+  <rect class="tab-main" x="16" y="16" width="202" height="114" rx="10"/>
+  <text class="tag" x="30" y="38">① 從這裡開始</text>
+  <text class="h" x="30" y="62">摘要</text>
+  <text class="p" x="30" y="84">整批結論、ISTD 是否全數</text>
+  <text class="p" x="30" y="102">計入，以及需先看清單</text>
+
+  <rect class="tab-main" x="230" y="16" width="202" height="114" rx="10"/>
+  <text class="tag" x="244" y="38">② 帶去下游計算</text>
+  <text class="h" x="244" y="62">面積</text>
+  <text class="p" x="244" y="84">樣本 × 目標面積表；分析物</text>
+  <text class="p" x="244" y="102">排在配對 ISTD 旁方便除比值</text>
+
+  <rect class="tab" x="444" y="16" width="202" height="114" rx="10"/>
+  <text class="tag" x="458" y="38">③ 追查單筆</text>
+  <text class="h" x="458" y="62">XIC Results</text>
+  <text class="p" x="458" y="84">每筆樣本 × 目標一列，含</text>
+  <text class="p" x="458" y="102">RT、計入狀態、依據與疑點</text>
+
+  <rect class="tab" x="658" y="16" width="206" height="114" rx="10"/>
+  <text class="tag" x="672" y="38">④ 本次參數</text>
+  <text class="h" x="672" y="62">Targets</text>
+  <text class="p" x="672" y="84">本次採用的目標清單、特異</text>
+  <text class="p" x="672" y="102">性條件與實際套用容差</text>
+  <text class="h" x="18" y="158">「面積」工作表四種格值一眼看懂：</text>
+
+  <rect class="cell" x="16" y="170" width="202" height="50" rx="8"/>
+  <text class="black" x="30" y="191">1,245,800</text>
+  <text class="p" x="30" y="210">黑字數值 ＝ 已計入偵測</text>
+
+  <rect class="cell" x="230" y="170" width="202" height="50" rx="8"/>
+  <text class="gray" x="244" y="191">38,420</text>
+  <text class="p" x="244" y="210">灰字數值 ＝ 未計入（供參考）</text>
+
+  <rect class="cell" x="444" y="170" width="202" height="50" rx="8"/>
+  <text class="nd" x="458" y="191">ND</text>
+  <text class="p" x="458" y="210">未偵測（AVERAGE 自動略過）</text>
+
+  <rect class="cell" x="658" y="170" width="206" height="50" rx="8"/>
+  <text class="p" x="672" y="191">（留白）</text>
+  <text class="p" x="672" y="210">訊號不足以可靠定量（非 0）</text>
+</svg>

@@ -55,7 +55,7 @@ Stable accepted-input paths and hashes live in
 [Stable Inputs](diagnostic-ledger.md#stable-inputs). The runner validates the selected inputs;
 do not silently substitute another dataset when the configured input is missing.
 
-Reader setup is documented in [the application guide](../../README.md#run-the-html-workbench).
+Reader setup is documented in [the application guide](../../README.md#安裝與啟動工作區).
 For a checkout,
 run `.venv\Scripts\python.exe -m scripts.install_thermo_reader --accept-thermo-license`
 after license acceptance. Set `THERMO_RAWFILE_READER_DLL_DIR` to the printed
