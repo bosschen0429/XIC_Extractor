@@ -901,6 +901,43 @@ arms used the production index reader and Discovery method.
   builder and four-worker Alignment default. Evidence and isolated source:
   `output/discovery-managed-index-20261206/decision.json` and `abba.json`.
 
+### Small fused scan in indexed Initial measurement
+
+At `2df5248f3`, profiled real region measurement rather than an isolated
+peak finder. Captured 1,272 region calls in partitions 8 and 11 for normal,
+pooled QC, tumor and benign fat from the accepted 85-sample plan and four
+matching indices. There were 1,408 signal preparations over 480,709 points,
+including the background contexts. Current preparation boxes RT and
+intensity, traverses them for validity, ordering and signal, then converts
+the tuples back into arrays for numerical work.
+
+- A: current code, including the shipped native noise and XIC kernels.
+  B: reuse the input arrays for numerical work, materialize the same tuple
+  values via `tolist`, and perform the checks in NumPy. C: identical to B
+  but fuse finiteness, increasing RT and the presence of positive signal
+  into a single Rust scan; noncontiguous inputs stay on the NumPy path.
+  No change to baseline solving, peak selection or output types.
+- Isolated check over all 1,408 actual inputs: median B **7.92 ms**, C
+  **4.08 ms**, including the native call boundary. The 3.84 ms difference
+  is only 0.27% of B's median region-replay time (1.45 s). All serialized
+  region results matched; edge probes covered malformed, empty, short and
+  strided inputs as well as nonfinite data and invalid RT order.
+- Broader check: actual Initial worker requests on all 17 planned
+  partitions for those four RAWs; four warmed processes per trial.
+  Orders ABC / BCA / CAB. Wall seconds by block: A **6.16 / 6.02 / 6.27**,
+  B **5.94 / 5.81 / 6.52**, C **5.72 / 5.56 / 6.42**. Each clock sums
+  disjoint four-sample partition admissions through receipt of the results,
+  including indexed acquisition and sample assessment. Pool startup, result
+  hashing, batch composition, grouping and publication are outside it.
+  All 68 serialized worker replies (5,796 job outcomes) matched in all
+  nine trials. Peak tree RSS ranges overlap: A 1,230–1,376 MiB, B
+  1,259–1,375 MiB, C 1,221–1,353 MiB.
+- **Decision:** local Rust reduction verified, no defensible material worker
+  benefit attributable to that seam. Both variants lost to A in block 3.
+  Leave production unchanged; no 85RAW run. Evidence:
+  `output/initial-scan-seam-20261206/decision.json`, `flag-cost.json` and
+  `worker-trials.json` in that directory.
+
 ### Matrix and review publication: restore only the evidence the writer consumes
 
 At `752bf47db`, the three accepted Workbench runs spent 28.94–31.84 s
