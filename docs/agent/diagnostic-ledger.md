@@ -825,6 +825,26 @@ One run per arm, uncontrolled OS cache and foreground load: the observed
 index removes repeated reads without raising the worker budget, but alone
 did not meet five minutes. Evidence: `output/shared-only4-85-20261206/decision.json`.
 
+**Final four-worker comparison: Rust for short-scale noise only.** Same shared
+NumPy XIC/apex index, 85 RAWs, 17 partitions, 11/4 process workers and fresh
+Workbench request. All four Alignment workers used the Rust MAD kernel
+(1,064,629 successful native results). End to end: **337.42 vs 362.28 s**
+for index only; initial measurement 109.23 vs 120.81 s; Backfill 63.67 vs
+66.02 s. Peak tree RSS 6.01 vs 5.98 GiB; minimum sampled available RAM
+13.21 vs 14.05 GiB. The 85 Discovery indices were removed. Input roster,
+Discovery bytes, 836-row Matrix, normalized review tables/curves and
+Workbench download/detail passed. Source: `output/shared-rust4-final-20261206/decision.json`.
+
+**Integration decision:** retain the production AsLS and Discovery changes.
+Prioritize a bounded per-run shared MS1 index at the existing desktop worker
+budget; keep Rust MAD a separate optional candidate. The earlier mirrored
+two-partition runs support a local CPU benefit, not a 24.86 s guaranteed
+end-to-end saving: this full comparison has one observation per arm and even
+grouping differed by 9.95 s. The four-worker candidate missed 300 s by 37.42 s.
+Sub-five has been observed with the eight-worker *combined* experimental
+configuration, not the production default. No new worker policy, language
+rewrite or further benchmark sweep follows from these observations.
+
 ### Where Discovery and Alignment workers spend time
 
 `diagnostic_only` (2026-11-30, tissue 8RAW, centroid-only reads).
