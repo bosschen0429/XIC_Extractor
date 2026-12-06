@@ -37,24 +37,16 @@ sys.path.insert(0, str(target))
 from xic_workbench import config_io
 from xic_workbench import cli as workbench_cli
 from xic_workbench.cli import main as workbench_main
+from xic_workbench.server import _ASSETS, _INSPECTOR_ASSETS
 if not Path(workbench_cli.__file__).resolve().is_relative_to(target):
     raise RuntimeError("workbench was not loaded from the installed target")
-for asset in ("inspector.js", "delta_mass.js", "inspector.css"):
-    if not files("xic_inspector.rendering").joinpath("assets", asset).read_bytes():
-        raise RuntimeError(f"installed Inspector asset is empty: {asset}")
-for asset in (
-    "index.html", "workspace.js", "workspace_ui.js", "workspace.css",
-    "analysis.html", "analysis.js", "analysis.css",
-    "analysis_state.js", "analysis_session.js", "analysis_sample_metadata.js",
-    "analysis_curation_session.js",
-    "analysis_ui.js", "analysis_setup.js",
-    "analysis_targeted.js", "analysis_untargeted.js", "analysis_samples.js",
-    "analysis_delta_mass.js", "analysis_row_selection.js",
-    "analysis_jobs.js", "analysis_results.js", "analysis_curation.js",
-    "analysis_reader.js",
+for package, routes in (
+    ("xic_workbench", _ASSETS),
+    ("xic_inspector.rendering", _INSPECTOR_ASSETS),
 ):
-    if not files("xic_workbench").joinpath("assets", asset).read_bytes():
-        raise RuntimeError(f"installed workspace asset is empty: {asset}")
+    for url, (asset, _) in routes.items():
+        if not files(package).joinpath("assets", asset).read_bytes():
+            raise RuntimeError(f"installed asset is empty: {package} {url}")
 from xic_extractor.configuration.paths import targets_template_path
 if (target / "config" / "settings.example.csv").exists():
     raise RuntimeError("retired settings template was shipped")

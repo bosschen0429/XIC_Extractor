@@ -1,4 +1,23 @@
 const $ = (id) => document.getElementById(id);
+const fmt = (value, digits) =>
+  Number.isFinite(value) ? value.toFixed(digits) : "—";
+const count = (value) => Number(value).toLocaleString();
+const node = (tag, text, className = "") => {
+  const element = document.createElement(tag);
+  if (text !== undefined) element.textContent = text;
+  element.className = className;
+  return element;
+};
+function meter(value, total, label = "") {
+  const wrap = node("span", undefined, "meter");
+  const bar = node("span", undefined, "meter-bar");
+  const fill = node("span");
+  fill.style.width = `${total ? Math.round((value / total) * 100) : 0}%`;
+  bar.append(fill);
+  wrap.append(bar, node("span", `${count(value)} / ${count(total)}`, "meter-text"));
+  if (label) wrap.title = `${label} ${count(value)} / ${count(total)}`;
+  return wrap;
+}
 function icon(name, cls = "") {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.setAttribute("class", `icon${cls ? ` ${cls}` : ""}`);
@@ -217,7 +236,12 @@ async function openSession() {
   return opened;
 }
 export {
+  $,
   api,
+  count,
+  fmt,
+  meter,
+  node,
   downloadResult,
   icon,
   toast,
