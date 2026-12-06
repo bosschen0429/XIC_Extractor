@@ -124,10 +124,10 @@ def test_workbook_shows_backfill_labels_without_changing_saved_counts(tmp_path):
                 "9.1",
                 "123.45",
                 "TRUE",
-                "回填",
-                "未見 NL",
+                "MS1 確認",
+                "未符方法條件",
             ),
-            ("Held", "9.2", "678.90", "FALSE", "未見 NL", ""),
+            ("Held", "9.2", "678.90", "FALSE", "未符方法條件", ""),
         )
     ]
     diagnostics = [
@@ -155,9 +155,12 @@ def test_workbook_shows_backfill_labels_without_changing_saved_counts(tmp_path):
     records = {row[1]: dict(zip(values[0], row, strict=True)) for row in values[1:]}
     assert (records["Recovered"]["結果"], records["Recovered"]["疑點"]) == (
         "已計入",
-        "未見 NL",
+        "未符方法條件",
     )
-    assert (records["Held"]["結果"], records["Held"]["依據"]) == ("未計入", "未見 NL")
+    assert (records["Held"]["結果"], records["Held"]["依據"]) == (
+        "未計入",
+        "未符方法條件",
+    )
     assert records["Held"]["Area"] == 678.90
     book.close()
     source = TargetedWorkbookSource(path)
@@ -168,7 +171,7 @@ def test_workbook_shows_backfill_labels_without_changing_saved_counts(tmp_path):
         ("Recovered", 123.45, 9.1, "TRUE"),
         ("Held", 678.90, 9.2, "FALSE"),
     ]
-    assert source.records[0]["依據"] == "回填"
+    assert source.records[0]["依據"] == "MS1 確認"
 
 
 def test_saved_workbook_overview_takes_roles_from_targets(tmp_path):
@@ -340,7 +343,7 @@ def test_counted_backfill_doubt_names_quality_not_identity(
         output_path=tmp_path / "final-peak-review.xlsx",
     )
     saved = TargetedWorkbookSource(path).records[0]
-    assert (saved["依據"], saved["疑點"]) == ("回填", f"NL 偏差大、{expected}")
+    assert (saved["依據"], saved["疑點"]) == ("MS1 確認", f"NL 偏差大、{expected}")
     assert saved["Counted Detection"] == "TRUE"
     assert saved["RT"] == result.reported_rt
     assert saved["Area"] == result.reported_peak_area
@@ -354,7 +357,7 @@ def test_data_sheet_preserves_measurements_and_marks_labels_to_look_at() -> None
             "9.1234",
             "12345.6",
             counted_detection="TRUE",
-            basis="NL 確認",
+            basis="方法確認",
         ),
         _long_row(
             "Tumor_2",
@@ -362,8 +365,8 @@ def test_data_sheet_preserves_measurements_and_marks_labels_to_look_at() -> None
             "9.2",
             "22345.6",
             counted_detection="TRUE",
-            basis="ISTD 位置",
-            doubts="無 MS2、訊號缺口",
+            basis="ISTD 確認",
+            doubts="無 MS2、峰形不完整",
         ),
         _long_row(
             "Tumor_3",
@@ -393,8 +396,8 @@ def test_data_sheet_preserves_measurements_and_marks_labels_to_look_at() -> None
         ("Tumor_4", 9.3, 100),
     ]
     assert [(r["依據"], r["疑點"] or "") for r in records] == [
-        ("NL 確認", ""),
-        ("ISTD 位置", "無 MS2、訊號缺口"),
+        ("方法確認", ""),
+        ("ISTD 確認", "無 MS2、峰形不完整"),
         ("無可用 MS1 峰", ""),
         ("峰形不完整", ""),
     ]
@@ -440,7 +443,7 @@ def test_data_sheet_shows_saved_labels_without_dumping_projection_codes() -> Non
         "9.1",
         "123",
         counted_detection="FALSE",
-        basis="證據衝突",
+        basis="多個候選峰",
     )
     row.update(
         {
@@ -451,7 +454,7 @@ def test_data_sheet_shows_saved_labels_without_dumping_projection_codes() -> Non
     wb = Workbook()
     _build_data_sheet(wb.active, [row])
     record = _sheet_records(wb.active)[0]
-    assert record["依據"] == "證據衝突"
+    assert record["依據"] == "多個候選峰"
     assert record["Area"] == 123
     assert record["Counted Detection"] == "FALSE"
     assert not any(header.startswith("Projection ") for header in record)

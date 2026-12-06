@@ -118,7 +118,7 @@ def test_every_finalized_no_write_variant_has_a_label():
 def test_every_review_label_is_a_doubt_label():
     named = {label for label in labels.REVIEW_LABELS.values() if label}
     assert named - {"NL"} <= set(DOUBT_LABELS)
-    assert set(DOUBT_LABELS) - named == {"未見 NL", "無 MS2", "NL 偏差大"}
+    assert set(DOUBT_LABELS) - named == {"未符方法條件", "無 MS2", "NL 偏差大"}
 
 
 def _row(**fields: str) -> dict[str, str]:
@@ -146,12 +146,12 @@ _COHERENT = "ms1_peak_present; ms1_coherent; trace_coherent"
 @pytest.mark.parametrize(
     ("fields", "expected"),
     [
-        ({"NL": "OK"}, ("NL 確認", "")),
+        ({"NL": "OK"}, ("方法確認", "")),
         ({"NL": "WARN_12.3ppm"}, ("NL 偏差大", "")),
-        ({}, ("僅 MS1 峰", "")),
+        ({}, ("MS1 確認", "")),
         (
             {"Projection Support Reasons": "identification_method_supported"},
-            ("特異性條件", ""),
+            ("方法確認", ""),
         ),
         (
             {
@@ -159,7 +159,7 @@ _COHERENT = "ms1_peak_present; ms1_coherent; trace_coherent"
                 "Projection Support Reasons": f"{_COHERENT}; paired_istd_identity",
                 "Projection Review Reasons": "missing_ms2_not_observed",
             },
-            ("ISTD 位置", "無 MS2"),
+            ("ISTD 確認", "無 MS2"),
         ),
         (
             {
@@ -168,14 +168,14 @@ _COHERENT = "ms1_peak_present; ms1_coherent; trace_coherent"
                 "Projection Support Reasons": "cross_sample_backfill_identity",
                 "Projection Review Reasons": "missing_nl_support_review",
             },
-            ("回填", "未見 NL"),
+            ("MS1 確認", "未符方法條件"),
         ),
         (
             {
                 "NL": "WARN_31.0ppm",
                 "Projection Support Reasons": f"{_COHERENT}; paired_istd_identity",
             },
-            ("ISTD 位置", "NL 偏差大"),
+            ("ISTD 確認", "NL 偏差大"),
         ),
         (
             {
@@ -183,7 +183,7 @@ _COHERENT = "ms1_peak_present; ms1_coherent; trace_coherent"
                 "NL": "WARN_31.0ppm",
                 "Projection Support Reasons": "cross_sample_backfill_identity",
             },
-            ("回填", "NL 偏差大"),
+            ("MS1 確認", "NL 偏差大"),
         ),
         (
             {
@@ -194,7 +194,7 @@ _COHERENT = "ms1_peak_present; ms1_coherent; trace_coherent"
                     " insufficient_typed_evidence"
                 )
             },
-            ("僅 MS1 峰", "訊號缺口、RT 偏移、證據單薄"),
+            ("MS1 確認", "峰形不完整、RT 偏移"),
         ),
         (
             {
@@ -202,7 +202,7 @@ _COHERENT = "ms1_peak_present; ms1_coherent; trace_coherent"
                     "targeted_shared_ion_region:B%2F1,C; targeted_competing_regions"
                 )
             },
-            ("僅 MS1 峰", "多個候選峰、共用離子區段（B/1 / C）"),
+            ("MS1 確認", "多個候選峰、共用離子區段（B/1 / C）"),
         ),
     ],
 )
@@ -215,7 +215,7 @@ def _labels_without_repeat(row: dict[str, str]) -> tuple[str, str]:
     assert basis not in doubts.split("、")
     if row["RT"] not in {"", "ND", "ERROR"} and row["NL"] not in {"", "OK"}:
         assert {basis, *doubts.split("、")} & {
-            "未見 NL",
+            "未符方法條件",
             "無 MS2",
             "NL 偏差大",
             "ISTD 未計入",
@@ -285,15 +285,15 @@ def _labels_without_repeat(row: dict[str, str]) -> tuple[str, str]:
                 "NL": "NL_FAIL",
                 "Projection Not Counted Reasons": "cid_nl_method_not_supported",
             },
-            ("未見 NL", ""),
+            ("未符方法條件", ""),
         ),
         (
             {"Projection Not Counted Reasons": "identification_method_not_supported"},
-            ("不符特異性條件", ""),
+            ("未符方法條件", ""),
         ),
         (
             {"Projection Conflict Reasons": "ambiguous_evidence"},
-            ("證據衝突", ""),
+            ("多個候選峰", ""),
         ),
         (
             {
@@ -314,14 +314,16 @@ def test_an_unknown_saved_code_fails_instead_of_disappearing():
 
 
 def test_needs_look_follows_the_label_table():
-    assert not needs_look("ISTD 位置", "", is_istd=False)
-    assert needs_look("ISTD 位置", "無 MS2", is_istd=False)
+    assert not needs_look("ISTD 確認", "", is_istd=False)
+    assert needs_look("ISTD 確認", "無 MS2", is_istd=False)
     assert needs_look("峰形不完整", "", is_istd=False)
     assert needs_look("共用離子區段（B）", "", is_istd=False)
     assert not needs_look("偏離 ISTD 位置", "", is_istd=False)
     assert not needs_look("無可用 MS1 峰", "", is_istd=False)
     assert needs_look("無可用 MS1 峰", "", is_istd=True)
-    assert not needs_look("NL 確認", "", is_istd=False)
+    assert not needs_look("方法確認", "", is_istd=False)
+    for legacy_normal in ("NL 確認", "ISTD 位置", "回填", "特異性條件", "僅 MS1 峰"):
+        assert not needs_look(legacy_normal, "", is_istd=False)
 
 
 def test_user_guide_explains_every_label_with_a_figure():

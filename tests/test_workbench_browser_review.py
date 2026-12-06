@@ -401,7 +401,7 @@ def test_saved_method_and_delta_evidence_is_visible_and_readonly(workbench, tmp_
             123.5,
             1.9,
             2.1,
-            "特異性條件",
+            "方法確認",
             "",
             "TRUE",
         ]
@@ -497,7 +497,7 @@ def test_earlier_workbook_evidence_shows_without_the_delta_mass_sheet(
         ]
     )
     results.append(
-        ["Sample A", "Custom target", 2, 123.5, 1.9, 2.1, "特異性條件", "", "TRUE"]
+        ["Sample A", "Custom target", 2, 123.5, 1.9, 2.1, "方法確認", "", "TRUE"]
     )
     metadata = book.create_sheet("Run Metadata")
     metadata.append(["Key", "Value"])

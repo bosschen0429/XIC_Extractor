@@ -385,4 +385,4 @@ def test_backfill_keeps_peak_shape_review_of_the_peak_it_accepts(same_peak):
     }
 
     assert counted.counted_detection is True
-    assert ("峰形不完整" in doubt_labels(row, "ISTD 位置")) is same_peak
+    assert ("峰形不完整" in doubt_labels(row, "ISTD 確認")) is same_peak

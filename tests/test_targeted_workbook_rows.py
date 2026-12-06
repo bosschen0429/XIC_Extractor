@@ -172,7 +172,7 @@ def test_long_labels_name_a_conflict_without_repeating_support() -> None:
         RunOutput([FileResult("SampleA", {target.label: result})], []), [target]
     )[0]
 
-    assert (row["依據"], row["疑點"]) == ("證據衝突", "")
+    assert (row["依據"], row["疑點"]) == ("多個候選峰", "")
     assert row["RT"] == "9.0000"
     assert row["Area"] == "123.45"
     assert row["Counted Detection"] == "FALSE"
@@ -214,7 +214,7 @@ def test_workbook_rows_project_selected_integration_values_when_present() -> Non
     assert long_row["PeakEnd"] == "9.3000"
     assert long_row["PeakWidth"] == "0.4200"
     assert long_row["NL"] == "WARN_12.3ppm"
-    assert (long_row["依據"], long_row["疑點"]) == ("NL 偏差大", "訊號缺口")
+    assert (long_row["依據"], long_row["疑點"]) == ("NL 偏差大", "峰形不完整")
 
 
 def test_workbook_rows_preserve_no_peak_nd_projection() -> None:
@@ -278,25 +278,25 @@ _IDENTIFIED = TargetedProductProjection(
 @pytest.mark.parametrize(
     ("nl", "configured", "projection", "expected"),
     [
-        (None, False, None, ("僅 MS1 峰", "訊號缺口")),
-        (candidate_ms2_evidence("OK", 1.0), True, None, ("NL 確認", "訊號缺口")),
+        (None, False, None, ("MS1 確認", "峰形不完整")),
+        (candidate_ms2_evidence("OK", 1.0), True, None, ("方法確認", "峰形不完整")),
         (
             candidate_ms2_evidence("WARN", 25.0),
             True,
             None,
-            ("NL 偏差大", "訊號缺口"),
+            ("NL 偏差大", "峰形不完整"),
         ),
         (
             candidate_ms2_evidence("NL_FAIL", 125.0),
             True,
             _IDENTIFIED,
-            ("ISTD 位置", "未見 NL"),
+            ("ISTD 確認", "未符方法條件"),
         ),
         (
             candidate_ms2_evidence("NO_MS2", None),
             True,
             _IDENTIFIED,
-            ("ISTD 位置", "無 MS2"),
+            ("ISTD 確認", "無 MS2"),
         ),
     ],
 )

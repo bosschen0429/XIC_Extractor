@@ -1038,7 +1038,7 @@ def _grouped_workbook(path: Path, groups: dict[str, str]) -> Path:
     )
     for sample, group in groups.items():
         results.append(
-            [sample, group, "Analyte", 9.0, 10.0, 8.9, 9.1, "僅 MS1 峰", None, "TRUE"]
+            [sample, group, "Analyte", 9.0, 10.0, 8.9, 9.1, "MS1 確認", None, "TRUE"]
         )
     metadata = book.create_sheet("Run Metadata")
     metadata.append(["Key", "Value"])

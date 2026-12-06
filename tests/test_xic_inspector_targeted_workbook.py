@@ -56,7 +56,7 @@ def workbook(tmp_path):
             "ND",
             "ND",
             "ND",
-            "未見 NL",
+            "未符方法條件",
             None,
             "FALSE",
         ]
@@ -73,7 +73,7 @@ def workbook(tmp_path):
             123.456,
             9.0,
             9.2,
-            "ISTD 位置",
+            "ISTD 確認",
             '<script>alert("unsafe")</script>',
             "TRUE",
         ]
@@ -521,7 +521,7 @@ def test_targeted_http_review_preserves_values_scope_and_source(workbook):
         details = payload["items"][0]["details"]
         assert [r["SampleName"] for r in details["records"]] == ["Sample B"]
         assert [(r["依據"], r["Counted Detection"]) for r in details["records"]] == [
-            ("ISTD 位置", "TRUE")
+            ("ISTD 確認", "TRUE")
         ]
         _, zero, _ = request(
             "/api/query", {"result_id": page["result_id"], "target_id": "ISTD"}
@@ -880,11 +880,11 @@ def test_first_look_counts_study_samples_and_names_the_rest(tmp_path):
     )
     for sample in ("S1", "S2", "S3", "S4", "S5"):
         results.append(
-            [sample, "Tumor", "Analyte", 9.1, 100, 9, 9.2, "NL 確認", None, "TRUE"]
+            [sample, "Tumor", "Analyte", 9.1, 100, 9, 9.2, "方法確認", None, "TRUE"]
         )
     for sample in ("Blank_1", "Blank_2"):
         results.append(
-            [sample, "Blank", "Analyte", "ND", "ND", None, None, "未見 NL", None]
+            [sample, "Blank", "Analyte", "ND", "ND", None, None, "未符方法條件", None]
             + ["FALSE"]
         )
     metadata = book.create_sheet("Run Metadata")
@@ -929,7 +929,7 @@ def _written_workbook(tmp_path, results, *, istd=()):
             "RT": "9.0" if counted else "",
             "Area": "100" if counted else "ND",
             "Counted Detection": "TRUE" if counted else "FALSE",
-            "依據": "NL 確認" if counted else "未見 NL",
+            "依據": "方法確認" if counted else "未符方法條件",
             "疑點": "",
         }
         for sample, group, target, counted in results
