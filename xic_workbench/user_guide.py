@@ -14,7 +14,6 @@ import sys
 from functools import cache
 from html import escape
 from html.parser import HTMLParser
-from importlib.resources import files
 from pathlib import Path
 from urllib.parse import quote, unquote, urlsplit, urlunsplit
 
@@ -42,8 +41,7 @@ PREFERENCE_SCRIPT = (
 @cache
 def _brand_mark_data_uri() -> str:
     svg = (
-        files("xic_workbench")
-        .joinpath("assets", "brand_mark.svg")
+        (Path(__file__).resolve().parent / "assets" / "brand_mark.svg")
         .read_text(encoding="utf-8")
         .strip()
     )
