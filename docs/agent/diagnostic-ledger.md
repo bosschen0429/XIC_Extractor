@@ -784,6 +784,31 @@ use the original implementation.
   Evidence: `output/backfill-compose-20261206/recovery.json` and
   `output/shape-reuse-candidate85-20261206/comparison.json`.
 
+### Production RT baseline and Discovery signal masks
+
+`exact_safe` on the measured tissue cohort (`0c5daa541`). The production
+AsLS solver fills the RT-dependent bands once and stops on exactly unchanged
+weights; Discovery applies the shared signal-quality mask only after the
+neutral-loss mass-span preselection. Neither change alters worker budgets.
+
+- On 47,234 acquired MS2 scans the event loop took 0.354/0.337 s before vs
+  0.245/0.245 s after, with the same 2,692 events. Four representative RAWs,
+  serial Discovery with fresh shared indices, ABBA: 21.20 / 15.01 / 14.75 /
+  17.13 s, all four Discovery databases byte-identical. Across 2,822 fits,
+  AsLS time fell from 2.45–2.46 to 0.61 s. Keep this local comparison
+  separate from whole-request timing.
+- Two fresh 85RAW Workbench requests on the same implementation, one per
+  configuration: **437.62 s** with the production default (4 Alignment
+  workers), **250.71 s** with the experimental indexed configuration (8).
+  Discovery/initial/Backfill: 64.43/178.68/109.99 vs 56.46/79.54/41.24 s.
+  Minimum sampled available RAM: 14.59 vs 10.96 GiB. Discovery databases and
+  836-row matrices matched the reference byte-for-byte; normalized review
+  data and Workbench download/list/detail checks passed.
+- Five minutes is observed for the experimental configuration, not the
+  shipped default. These are not worker-only A/B runs or a controlled
+  end-to-end estimate of the two production changes. Evidence:
+  `output/discovery-initial-owner-20261206/progress.json`.
+
 ### Where Discovery and Alignment workers spend time
 
 `diagnostic_only` (2026-11-30, tissue 8RAW, centroid-only reads).
