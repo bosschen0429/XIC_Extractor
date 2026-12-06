@@ -131,6 +131,43 @@ def test_terminal_failure_cancels_pending_and_preserves_census() -> None:
     assert executor.shutdown_calls == [(False, True)]
 
 
+def test_terminal_failure_returns_only_after_running_workers_release_inputs() -> None:
+    """Callers may delete run-scoped files the moment a failure is reported."""
+
+    class Executor:
+        def __init__(self) -> None:
+            self.futures: list[Future] = []
+            self.shutdown_calls: list[tuple[bool, bool]] = []
+
+        def submit(self, worker, job):
+            future = Future()
+            self.futures.append(future)
+            if job.index == 0:
+                future.set_result(_Failure(0, "owner boom"))
+            else:
+                future.set_running_or_notify_cancel()
+            return future
+
+        def shutdown(self, *, wait: bool, cancel_futures: bool = False) -> None:
+            self.shutdown_calls.append((wait, cancel_futures))
+            if wait:
+                self.futures[1].set_result(10)
+
+    executor = Executor()
+    report = execute_process_jobs(
+        tuple(_Job(index=index) for index in range(3)),
+        worker=lambda job: job,
+        error_factory=lambda job, exc: _Failure(job.index, str(exc)),
+        is_terminal_failure=lambda result: isinstance(result, _Failure),
+        max_workers=2,
+        executor_factory=lambda **kwargs: executor,
+    )
+
+    assert executor.shutdown_calls == [(True, True)]
+    assert executor.futures[1].done()
+    assert report.first_failure == _Failure(0, "owner boom")
+
+
 def test_worker_failure_remains_failure_when_cancellation_is_requested() -> None:
     executor = _ImmediateFailureExecutor()
     report = execute_process_jobs(

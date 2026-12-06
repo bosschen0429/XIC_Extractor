@@ -352,7 +352,8 @@ def execute_process_jobs(
 ) -> ProcessJobExecutionReport:
     """Stop dispatch on failure/cancellation; drain active work on cancellation.
 
-    Finished work never waits for idle workers to exit.
+    Return only after running workers stop, so callers may release run-scoped
+    inputs on failure. Finished work never waits for idle workers to exit.
     """
 
     pending_jobs = tuple(jobs)
@@ -463,7 +464,8 @@ def execute_process_jobs(
             _observe_cancellation()
         _shutdown_executor(
             executor,
-            wait_for_workers=cancellation_requested,
+            wait_for_workers=cancellation_requested
+            or not all(future.done() for future in future_to_ordinal),
             cancel_futures=first_failure is not None or cancellation_requested,
         )
 
