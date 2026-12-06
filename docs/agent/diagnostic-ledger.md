@@ -904,6 +904,35 @@ in the accepted 836-row Matrix. This is not a replay of all 17 partitions.
   85RAW baseline. Do not optimize TSV formatting or extrapolate by 17/2.
   Evidence: `output/publication-study-20261206/summary.json`.
 
+**Integrated handoff** (`8b0548494`). Final partition composition now writes
+the review support and ordered member-risk batches while the owners are in
+memory. The publisher reads those views. The fully retained assessment
+and group views remain available to analysis callers (including cross-batch
+group pairing). No Matrix or SQLite schema change; no worker-budget change.
+
+- Re-composed and published the same two partition inputs in fresh processes
+  (ABBA) on the previous and integrated code. Publication: **4.62 / 2.87 /
+  2.21 / 5.01 s**; adding measured partition composition gives **19.17 /
+  17.52 / 16.15 / 18.48 s** (serial stage sums, not a Workbench clock).
+  The new private spools were 5.61 MiB larger in total. Each 171-row Matrix
+  and entire review database matched the prior slice byte-for-byte.
+- One fresh full 85RAW Workbench request at the default 11 Discovery / 4
+  Alignment workers: **330.47 s total, 15.64 s publication**, vs 322.41 /
+  30.01 s in the preceding desktop run. Initial measurement increased from
+  96.00 to 119.33 s; no overall speedup or sub-five claim. Peak tree RSS
+  5.91 GiB, minimum available system RAM 12.86 GiB. Across 17 partitions,
+  the two added review fields used 32.11 MiB of spool records (1,911 support
+  assessments, 232 nonempty risk maps). Discovery and the 836-row Matrix
+  matched reference bytes; normalized review tables/curves, roster, Matrix
+  download, review list/detail and final index cleanup passed.
+- The 8-worker attempt hit the benchmark's existing memory guard before
+  publication (7/17 final partitions received; available RAM reached
+  6.17 GiB, peak tree RSS 9.37 GiB). It cancelled and removed its temporary
+  index. No completed Matrix, no 8-worker timing/parity claim on this SHA.
+  Do not attribute the system-wide pressure to the handoff or retry by
+  weakening the guard. Evidence: `output/publication-integrated-20261206/`
+  (`slice.json`, `desktop.json`, `fast1.json`).
+
 ### Where Discovery and Alignment workers spend time
 
 `diagnostic_only` (2026-11-30, tissue 8RAW, centroid-only reads).
