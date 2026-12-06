@@ -148,7 +148,6 @@ async function applyMethodDetails(data, preset, overrides = {}) {
 function updateMethodPreview() {
   if (!state.method) return;
   const preview = state.method.preview;
-  $("untargeted-idle-option").hidden = preview.delta_mass_companions !== undefined;
   const named = $("u-preset").selectedOptions[0]?.textContent || "";
   const chips = preview.tags
     .filter((tag) => !named.includes(String(tag.neutral_loss_da)))
@@ -751,11 +750,7 @@ export function bindUntargeted() {
 
   bindJobButton($("untargeted-start"), () => {
     if (blockedStart("untargeted")) return;
-    return analysis.start("untargeted", {
-      ...untargetedValues(),
-      idle_machine:
-        !$("untargeted-idle-option").hidden && $("untargeted-idle-machine").checked,
-    });
+    return analysis.start("untargeted", untargetedValues());
   });
 
   $("untargeted-save").onclick = () => act(() => saveUntargeted());

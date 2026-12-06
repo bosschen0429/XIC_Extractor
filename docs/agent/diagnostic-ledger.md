@@ -840,7 +840,8 @@ Workbench download/detail passed. Source: `output/shared-rust4-final-20261206/de
 At `800630ae6`, two consecutive fresh 85-tissue-RAW Workbench requests in
 **idle-machine mode** finished under 300 s. Timing starts at job submission
 and ends when Workbench reports success. Both modes keep 17 partitions and
-11 Discovery workers; 8 Alignment workers require explicit opt-in.
+11 Discovery workers. The 8-worker idle option is not shipped: the final
+product SHA has no completed 8-worker run (see the publication entry below).
 
 | Mode | End to end | Discovery | Initial | Grouping | Backfill | Publish | Peak tree RSS | Min. available RAM |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
