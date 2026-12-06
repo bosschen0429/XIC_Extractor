@@ -85,3 +85,4 @@ class UntargetedExecutionContext:
     timing_recorder: TimingRecorder | None = None
     should_cancel: Callable[[], bool] | None = None
     progress_callback: Callable[[Mapping[str, object]], None] | None = None
+    centroid_index_dir: Path | None = None

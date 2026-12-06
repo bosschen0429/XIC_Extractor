@@ -36,6 +36,11 @@ from xic_extractor.precursor_evidence import (
 from xic_extractor.processing_identity import (
     AcquisitionSourceIdentity,
 )
+from xic_extractor.raw_centroid_index import (
+    CentroidIndex,
+    vendor_apex_flags,
+    write_centroid_index,
+)
 from xic_extractor.raw_mass_recalibration import (
     PreparedRawMassRecalibration,
     is_recorded_precursor,
@@ -126,6 +131,7 @@ class RawFileHandle:
         "_mass_recalibration_result",
         "_mass_scale_by_scan",
         "_ms1_centroids",
+        "_centroid_index",
         "_ms1_scans",
     )
 
@@ -145,13 +151,18 @@ class RawFileHandle:
         self._mass_recalibration_result: MassRecalibrationResult | None = None
         self._mass_scale_by_scan: dict[int, float] = {}
         self._ms1_centroids: dict[int, tuple[float, np.ndarray, np.ndarray] | None] = {}
+        self._centroid_index: CentroidIndex | None = None
         self._ms1_scans: frozenset[int] | None = None
 
     def __enter__(self) -> "RawFileHandle":
         return self
 
     def __exit__(self, *_args: object) -> None:
-        self._raw_file.Dispose()
+        try:
+            if self._centroid_index is not None:
+                self._centroid_index.close()
+        finally:
+            self._raw_file.Dispose()
 
     @property
     def mass_recalibration(self) -> MassRecalibration:
@@ -290,6 +301,8 @@ class RawFileHandle:
             return ()
         for request in requests:
             validate_xic_window(request.rt_min, request.rt_max, request.ppm_tol)
+        if self._centroid_index is not None:
+            return self._centroid_index.traces(requests, self.scan_window_for_request)
         return self._centroid_xics(requests)
 
     def scan_window_for_request(self, request: XICRequest) -> tuple[int, int]:
@@ -332,6 +345,10 @@ class RawFileHandle:
         """
         raw = self._raw_file
         scan_number = int(raw.ScanNumberFromRetentionTime(rt))
+        if self._centroid_index is not None:
+            usable, apex = self._centroid_index.apex(scan_number, mz_min, mz_max)
+            if usable:
+                return apex
         if (
             getattr(raw.GetFilterForScanNumber(scan_number), "MSOrder", None)
             == self._thermo.ms2_order
@@ -343,11 +360,7 @@ class RawFileHandle:
                 return None
             _, masses, intensities = spectrum
         else:
-            centroids = raw.GetCentroidStream(scan_number, False)
-            masses = np.asarray(getattr(centroids, "Masses", None) or [], dtype=float)
-            intensities = np.asarray(
-                getattr(centroids, "Intensities", None) or [], dtype=float
-            )
+            masses, intensities = self._vendor_centroids(scan_number)
         inside = (masses >= mz_min) & (masses <= mz_max)
         if not inside.any():
             return None
@@ -381,11 +394,7 @@ class RawFileHandle:
                 continue
             if self._thermo.ms1_order is None or not self._is_ms1(scan_number):
                 continue
-            spectrum = raw.GetCentroidStream(scan_number, False)
-            masses = np.asarray(getattr(spectrum, "Masses", None) or [], dtype=float)
-            intensities = np.asarray(
-                getattr(spectrum, "Intensities", None) or [], dtype=float
-            )
+            masses, intensities = self._vendor_centroids(scan_number)
             valid = (
                 np.isfinite(masses)
                 & np.isfinite(intensities)
@@ -623,6 +632,28 @@ class RawFileHandle:
             self._mass_scale_by_scan[scan_number] = scale
         return scale
 
+    def _vendor_centroids(self, scan_number: int) -> tuple[np.ndarray, np.ndarray]:
+        centroids = self._raw_file.GetCentroidStream(scan_number, False)
+        return (
+            np.asarray(getattr(centroids, "Masses", None) or [], dtype=float),
+            np.asarray(getattr(centroids, "Intensities", None) or [], dtype=float),
+        )
+
+    def _index_spectra(
+        self, scans: Sequence[int]
+    ) -> Iterator[tuple[float, np.ndarray, np.ndarray, int]]:
+        for scan in scans:
+            masses, signals = self._vendor_centroids(scan)
+            yield (
+                *restore_ms1_spectrum(
+                    self.retention_time_for_scan(scan),
+                    masses,
+                    signals,
+                    self._mass_scale(scan),
+                ),
+                vendor_apex_flags(masses, signals),
+            )
+
     def _ms1_centroid_spectrum(
         self, scan_number: int
     ) -> tuple[float, np.ndarray, np.ndarray] | None:
@@ -632,11 +663,7 @@ class RawFileHandle:
         raw = self._raw_file
         spectrum: tuple[float, np.ndarray, np.ndarray] | None = None
         if self._is_ms1(scan_number):
-            centroids = raw.GetCentroidStream(scan_number, False)
-            masses = np.asarray(getattr(centroids, "Masses", None) or [], dtype=float)
-            intensities = np.asarray(
-                getattr(centroids, "Intensities", None) or [], dtype=float
-            )
+            masses, intensities = self._vendor_centroids(scan_number)
             spectrum = restore_ms1_spectrum(
                 float(raw.RetentionTimeFromScanNumber(scan_number)),
                 masses,
@@ -714,6 +741,21 @@ class _SourceBoundRawFileHandle(RawFileHandle):
         super().__init__(raw_file, thermo, mass_recalibration)
         self._bound_acquisition_source = source
 
+    def attach_centroid_index(self, folder: Path, *, build: bool) -> None:
+        calibration = self.mass_recalibration_result
+        if build:
+            scans = self.ms1_scan_numbers()
+            write_centroid_index(
+                folder,
+                scans,
+                self._index_spectra(scans),
+                self.acquisition_source,
+                calibration,
+            )
+        self._centroid_index = CentroidIndex(
+            folder, self.acquisition_source, calibration
+        )
+
     @property
     def acquisition_source(self) -> AcquisitionSourceIdentity:
         return self._bound_acquisition_source
@@ -728,6 +770,8 @@ def open_raw(
     expected_acquisition_source: AcquisitionSourceIdentity | None = None,
     ms1_scan_numbers: Sequence[int] | None = None,
     timing_recorder: TimingRecorder | None = None,
+    centroid_index_dir: Path | None = None,
+    build_centroid_index: bool = False,
     _expected_path_identity: tuple[int, int, int, int, int] | None = None,
     _import_module: Callable[[str], Any] = importlib.import_module,
     _thermo: _ThermoApi | None = None,
@@ -818,6 +862,9 @@ def open_raw(
             handle.use_mass_recalibration_result(prepared_mass_recalibration.result)
         if ms1_scan_numbers is not None:
             handle.use_ms1_scan_numbers(ms1_scan_numbers)
+        if centroid_index_dir is not None:
+            folder = centroid_index_dir / path.stem
+            handle.attach_centroid_index(folder, build=build_centroid_index)
     except BaseException:
         handle.__exit__()
         raise

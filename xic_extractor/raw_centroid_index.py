@@ -1,0 +1,198 @@
+"""Run-local, read-only index of restored MS1 centroids in bounded scan tiles."""
+
+from __future__ import annotations
+
+import json
+import mmap
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import ExitStack
+from dataclasses import asdict
+from pathlib import Path
+
+import numpy as np
+
+from xic_extractor.configuration.mass_recalibration import MassRecalibrationResult
+from xic_extractor.mass_accuracy import mz_tolerance_da
+from xic_extractor.processing_identity import AcquisitionSourceIdentity
+from xic_extractor.raw_reader_errors import RawReaderError
+from xic_extractor.xic_models import XICRequest, XICTrace
+
+_TILE = 128
+_COLUMNS = (("mass", "<f8"), ("signal", "<f8"), ("scan", "<u4"))
+
+
+_FINITE = 1
+_POSITIVE_SIGNAL = 2
+_VENDOR_MASS_ORDER = 4
+
+
+def vendor_apex_flags(masses: np.ndarray, signals: np.ndarray) -> int:
+    """Record when filtered, sorted XIC points can also answer a vendor-order apex."""
+    if not (np.isfinite(masses).all() and np.isfinite(signals).all()):
+        return 0
+    return (
+        _FINITE
+        | (_POSITIVE_SIGNAL if (signals > 0).all() else 0)
+        | (_VENDOR_MASS_ORDER if (masses[1:] >= masses[:-1]).all() else 0)
+    )
+
+
+def write_centroid_index(
+    folder: Path,
+    scans: Sequence[int],
+    spectra: Iterator[tuple[float, np.ndarray, np.ndarray, int]],
+    source: AcquisitionSourceIdentity,
+    calibration: MassRecalibrationResult,
+) -> None:
+    """One producer per RAW; consumers start only after Discovery succeeds."""
+    folder.mkdir()
+    offsets = [0]
+    times = []
+    flags = []
+    with ExitStack() as stack:
+        files = [
+            stack.enter_context((folder / name).open("xb")) for name, _ in _COLUMNS
+        ]
+        for start in range(0, len(scans), _TILE):
+            stop = min(start + _TILE, len(scans))
+            tile = [next(spectra) for _ in range(start, stop)]
+            times.extend(rt for rt, _, _, _ in tile)
+            flags.extend(flag for _, _, _, flag in tile)
+            masses = np.concatenate([m for _, m, _, _ in tile])
+            order = masses.argsort(kind="stable")
+            ids = np.repeat(
+                np.arange(start, stop, dtype="<u4"), [len(m) for _, m, _, _ in tile]
+            )
+            columns = (masses, np.concatenate([y for _, _, y, _ in tile]), ids)
+            for values, output in zip(columns, files, strict=True):
+                values[order].tofile(output)
+            offsets.append(offsets[-1] + len(order))
+    np.savez(
+        folder / "meta",
+        scans=np.asarray(scans, dtype=np.int64),
+        times=np.asarray(times, dtype=float),
+        flags=np.asarray(flags, dtype=np.uint8),
+        offsets=offsets,
+        source=source.acquisition_source_id,
+        calibration=json.dumps(asdict(calibration), sort_keys=True),
+    )
+
+
+class CentroidIndex:
+    def __init__(
+        self,
+        folder: Path,
+        source: AcquisitionSourceIdentity,
+        calibration: MassRecalibrationResult,
+    ):
+        with np.load(folder / "meta.npz", allow_pickle=False) as meta:
+            if str(meta["source"]) != source.acquisition_source_id or json.loads(
+                str(meta["calibration"])
+            ) != asdict(calibration):
+                raise RawReaderError(
+                    "MS1 index belongs to another RAW or mass calibration"
+                )
+            self.scans = meta["scans"]
+            self.times = meta["times"]
+            self.flags = meta["flags"]
+            self.offsets = meta["offsets"]
+        self.applied = calibration.outcome == "applied"
+        resources = ExitStack()
+
+        def column(name: str, dtype: str) -> np.ndarray:
+            if self.offsets[-1] == 0:
+                return np.empty(0, dtype=dtype)
+            with (folder / name).open("rb") as f:
+                mapped = resources.enter_context(
+                    mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)
+                )
+            return np.ndarray((int(self.offsets[-1]),), dtype=dtype, buffer=mapped)
+
+        with resources:
+            self.mass, self.signal, self.scan = [column(*spec) for spec in _COLUMNS]
+            self._maps = resources.pop_all()
+
+    def close(self) -> None:
+        self._maps.close()
+
+    def apex(
+        self, scan_number: int, low: float, high: float
+    ) -> tuple[bool, tuple[float, float] | None]:
+        """False asks the vendor reader to resolve an unrepresented scan or tie."""
+        j = int(self.scans.searchsorted(scan_number))
+        if (
+            j == len(self.scans)
+            or self.scans[j] != scan_number
+            or not (0 < low <= high and np.isfinite(high))
+        ):
+            return False, None
+        flags = int(self.flags[j])
+        if not self.applied and not flags & _FINITE:
+            return False, None
+        start, stop = self.offsets[j // _TILE : j // _TILE + 2]
+        masses = self.mass[start:stop]
+        a = start + masses.searchsorted(low)
+        b = start + masses.searchsorted(high, side="right")
+        hits = np.flatnonzero(self.scan[a:b] == j) + a
+        if not len(hits):
+            return self.applied or bool(flags & _POSITIVE_SIGNAL), None
+        signals = self.signal[hits]
+        best = int(signals.argmax())
+        if (
+            not self.applied
+            and not flags & _VENDOR_MASS_ORDER
+            and np.count_nonzero(signals == signals[best]) > 1
+        ):
+            return False, None
+        return True, (float(self.mass[hits[best]]), float(signals[best]))
+
+    def traces(
+        self,
+        requests: Sequence[XICRequest],
+        scan_window: Callable[[XICRequest], tuple[int, int]],
+    ) -> tuple[XICTrace, ...]:
+        windows: dict[tuple[float, float], tuple[int, int]] = {}
+        starts, stops, lows, highs, signals = [], [], [], [], []
+        for q in requests:
+            key = q.rt_min, q.rt_max
+            if key not in windows:
+                a, b = scan_window(q)
+                windows[key] = (
+                    int(self.scans.searchsorted(a)),
+                    int(self.scans.searchsorted(b, side="right")),
+                )
+            a, b = windows[key]
+            starts.append(a)
+            stops.append(b)
+            tol = mz_tolerance_da(q.mz, q.ppm_tol)
+            lows.append(q.mz - tol)
+            highs.append(q.mz + tol)
+            signals.append(np.zeros(max(0, b - a)))
+        first, last, lo, hi = map(np.asarray, (starts, stops, lows, highs))
+        for k, (p, z) in enumerate(
+            zip(self.offsets[:-1], self.offsets[1:], strict=True)
+        ):
+            start = k * _TILE
+            active = np.flatnonzero((first < start + _TILE) & (last > start))
+            if not len(active):
+                continue
+            masses = self.mass[p:z]
+            for i, left, right in zip(
+                active,
+                p + masses.searchsorted(lo[active]),
+                p + masses.searchsorted(hi[active], side="right"),
+                strict=True,
+            ):
+                if left >= right:
+                    continue
+                ids = self.scan[left:right].astype(np.intp) - start
+                values = self.signal[left:right]
+                sums = np.bincount(ids, weights=values, minlength=_TILE)
+                for j in np.flatnonzero(np.bincount(ids, minlength=_TILE) > 2):
+                    sums[j] = values[ids == j].sum()
+                a, b = max(start, starts[i]), min(start + _TILE, stops[i])
+                signals[i][a - starts[i] : b - starts[i]] = sums[a - start : b - start]
+        return tuple(
+            XICTrace.from_arrays(self.times[a:b].copy(), y)
+            for a, b, y in zip(starts, stops, signals, strict=True)
+        )

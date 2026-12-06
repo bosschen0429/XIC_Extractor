@@ -68,6 +68,7 @@ class DiscoverySampleJob:
     signal_processing_profile: SignalProcessingProfile
     dll_dir: Path
     acquisition_input: ProcessingAcquisitionInput
+    centroid_index_dir: Path | None = None
 
 
 def discover_sample(
@@ -185,6 +186,8 @@ def _open_source_bound_raw(
             dll_dir,
             mass_recalibration=job.settings.mass_recalibration,
             expected_acquisition_source=job.acquisition_input.acquisition_source,
+            centroid_index_dir=job.centroid_index_dir,
+            build_centroid_index=True,
             timing_recorder=timing_recorder,
         ),
     )

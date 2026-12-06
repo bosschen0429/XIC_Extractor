@@ -1080,6 +1080,7 @@ def _working_imports(
 def _fake_thermo(raw):
     return SimpleNamespace(
         raw_file_reader_adapter=SimpleNamespace(FileFactory=lambda _: raw),
+        ms1_order="Ms1",
         device_ms="MS",
         ms2_order="Ms2",
     )
@@ -1254,3 +1255,51 @@ def test_two_threads_select_the_dotnet_runtime_once_and_never_together():
     for thread in threads:
         thread.join(5)
     assert (most[0], selected) == (1, ["coreclr"])
+
+
+def test_shared_index_keeps_sums_vendor_apex_order_and_source_binding(tmp_path):
+    from xic_extractor.processing_identity import build_acquisition_source_identity
+    from xic_extractor.raw_reader import open_raw
+    from xic_extractor.raw_reader_errors import RawReaderError
+    from xic_extractor.xic_models import XICRequest
+
+    _write_expected_dlls(tmp_path)
+    path = tmp_path / "sample.raw"
+    path.write_bytes(b"original")
+
+    def identity():
+        return build_acquisition_source_identity(
+            path,
+            acquisition_format="thermo_raw",
+            observation_namespace="thermo_raw_file_reader:Device.MS:1",
+        )
+
+    raw = _FakeRaw(
+        filters={i: _FakeFilter(is_ms2=False, precursor_mz=0.0) for i in (1, 2)}
+    )
+    raw.RunHeaderEx = SimpleNamespace(FirstSpectrum=1, LastSpectrum=2)
+    raw.GetCentroidStream = lambda i, _: _FakeScan(
+        [500.002, 500.0, 500.001, 700.0], [float(i), float(i), 0.5, -1.0]
+    )
+
+    def handle(build):
+        return open_raw(
+            path,
+            tmp_path,
+            expected_acquisition_source=identity(),
+            centroid_index_dir=tmp_path,
+            build_centroid_index=build,
+            _import_module=_working_imports(),
+            _thermo=_fake_thermo(raw),
+        )
+
+    for build in (True, False):
+        with handle(build) as h:
+            (trace,) = h.extract_xic_many((XICRequest(500.0, 8.0, 8.1, 10.0),))
+            assert trace.rt.tolist() == [8.0, 8.1]
+            assert trace.intensity.tolist() == [2.5, 4.5]
+            assert h.ms1_centroid(8.1, 499.0, 501.0) == (500.002, 2.0)
+            assert h.ms1_centroid(8.0, 699.0, 701.0) == (700.0, -1.0)
+    path.write_bytes(b"replaced")
+    with pytest.raises(RawReaderError, match="another RAW"):
+        handle(False)
