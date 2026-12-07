@@ -468,23 +468,11 @@ def test_review_follows_the_preview_of_an_unpublished_curation(tmp_path):
         assert page["curation_preview"]
         assert page["overview"]["matrix_count"] == 1
         assert [i["group_id"] for i in page["items"]] == ["a-complete"]
-        page = workspace.query(
-            page["result_id"],
-            {"review_scope": "curation_removed", "curation_cause": "isotope"},
-        )
-        assert [(i["group_id"], i["curation_reason"]) for i in page["items"]] == [
-            ("b-missing", "13C 同位素")
-        ]
+        page = workspace.query(page["result_id"], {"review_scope": "curation_removed"})
+        reasons = {i["group_id"]: i["curation_reason"] for i in page["items"]}
+        assert sorted(reasons) == ["b-missing", "z-priority"]
+        assert reasons["b-missing"] == "13C 同位素"
         assert page["overview"]["curation_removed_count"] == 2
-        assert [(c["key"], c["count"]) for c in page["curation_causes"]] == [
-            ("isotope", 1),
-            ("cation_adduct", 1),
-        ]
-        with pytest.raises(ValueError, match="沒有這個移除原因"):
-            workspace.query(
-                page["result_id"],
-                {"review_scope": "curation_removed", "curation_cause": "multimer"},
-            )
     finally:
         workspace.close()
 

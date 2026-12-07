@@ -10,7 +10,6 @@ import copy
 import json
 import threading
 import uuid
-from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from dataclasses import dataclass, replace
@@ -32,8 +31,6 @@ from xic_extractor.discovery.store import DISCOVERY_ARTIFACT_NAME
 from xic_extractor.evidence_artifacts import EvidenceLocator
 from xic_extractor.matrix_curation.published import (
     DECISIONS_NAME,
-    REMOVAL_CAUSES,
-    STEP_LABELS,
     PublishedCuration,
     Removal,
     is_curation,
@@ -398,7 +395,7 @@ class ReviewWorkspace:
                 self._executor.submit(previous.raw_files.close)
             if isinstance(page.source, EvidenceLocator):
                 self._executor.submit(_load_review_curves)
-            return self._issue_page(result, page, None, "")
+            return self._issue_page(result, page, None)
 
     def query(self, result_id: str, values: dict[str, Any]) -> dict[str, Any]:
         with self._lock:
@@ -411,12 +408,6 @@ class ReviewWorkspace:
             if values.get("without_curation_preview"):
                 self._previews.pop(result.path, None)
             removed = self._removals(result)
-            cause = values.get("curation_cause") or ""
-            caused = tuple(
-                sorted(key for key, value in removed.items() if value.cause == cause)
-            )
-            if cause and not caused:
-                raise ValueError("目前的整理結果沒有這個移除原因；請回總覽重新選擇。")
             request = SelectionRequest(
                 strategy="query",
                 review_scope=values.get(
@@ -434,7 +425,7 @@ class ReviewWorkspace:
                 if values.get("target_role") == ""
                 else values.get("target_role"),
                 curation_removed_ids=tuple(sorted(removed)),
-                group_ids=caused or tuple(values.get("group_ids") or ()),
+                group_ids=tuple(values.get("group_ids") or ()),
                 **{
                     key: value
                     for key, value in values.items()
@@ -444,7 +435,6 @@ class ReviewWorkspace:
                         "target_role",
                         "sample_id",
                         "review_scope",
-                        "curation_cause",
                         "without_curation_preview",
                         "group_ids",
                     }
@@ -452,7 +442,7 @@ class ReviewWorkspace:
             )
             page = self._prepare_page(result, request, result.listing.get("overview"))
             self._replace_job()
-            return self._issue_page(result, page, request, cause)
+            return self._issue_page(result, page, request)
 
     def _prepare_page(
         self,
@@ -572,7 +562,6 @@ class ReviewWorkspace:
         result: _OpenedResult,
         page: PreparedReport,
         selection: SelectionRequest | None,
-        cause: str,
     ) -> dict[str, Any]:
         page_id = result.id if selection is None else uuid.uuid4().hex
         colors = group_colors(
@@ -590,8 +579,6 @@ class ReviewWorkspace:
             else None,
             "curation_preview": result.curation is None
             and result.path in self._previews,
-            "curation_cause": cause,
-            "curation_causes": _cause_counts(self._removals(result)),
             "result_artifact": result.artifact,
             "curatable": isinstance(page.source, EvidenceLocator)
             and _curatable(page.source.matrix_path.parent),
@@ -1096,21 +1083,6 @@ class ReviewWorkspace:
         if self._opened is not None and self._opened.raw_files is not None:
             self._opened.raw_files.close()
         self._temporary.cleanup()
-
-
-def _cause_counts(removed: dict[str, Removal]) -> list[dict[str, Any]]:
-    """How many rows each removal cause took, in the curation's display order."""
-    if not removed:
-        return []
-    counts = Counter(removal.cause for removal in removed.values())
-    labels = [*REMOVAL_CAUSES, *STEP_LABELS.items()]
-    known = {key for key, _ in labels}
-    labels += [(key, f"由 {key} 移除") for key in counts if key not in known]
-    return [
-        {"key": key, "label": label, "count": counts[key]}
-        for key, label in labels
-        if counts[key]
-    ]
 
 
 def _load_review_curves() -> None:

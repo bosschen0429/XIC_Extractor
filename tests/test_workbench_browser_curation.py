@@ -262,7 +262,7 @@ def test_returning_to_the_steps_discards_a_running_scope_query(
     expect(page.locator("#curation-steps")).to_be_in_viewport()
 
 
-def test_published_curation_filters_removed_rows_by_cause(workbench, tmp_path):
+def test_published_curation_lists_its_removed_rows(workbench, tmp_path):
     from tests.inspector_fixtures import create_review_batch
     from tests.matrix_curation_fixtures import published_curation
 
@@ -293,16 +293,10 @@ def test_published_curation_filters_removed_rows_by_cause(workbench, tmp_path):
     page.locator("#open-form button[type=submit]").click()
     page.get_by_role("button", name="瀏覽矩陣 feature").click()
     removed = page.locator("#scope-buttons button").filter(has_text="移除")
-    expect(page.locator("#scope-causes")).to_be_hidden()
     expect(page.locator("#item-list .item")).to_have_count(1)
     removed.click()
     expect(removed).to_have_attribute("aria-pressed", "true")
-    causes = page.locator("#scope-causes button")
-    expect(causes).to_have_text(["全部2", "同位素峰1", "依組別檢出率篩選1"])
     expect(page.locator("#item-list .item")).to_have_count(2)
-    causes.filter(has_text="同位素峰").click()
-    expect(causes.filter(has_text="同位素峰")).to_have_attribute("aria-pressed", "true")
-    expect(page.locator("#item-list .item")).to_have_count(1)
 
 
 def test_a_deferred_curation_preview_does_not_query_a_different_result(

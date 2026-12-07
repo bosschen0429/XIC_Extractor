@@ -291,12 +291,12 @@ function renderPreview(snapshot) {
     host.textContent = snapshot.message;
     return;
   }
-  const link = (text, scope, cause = "") => {
+  const link = (text, scope) => {
     if (!preview.review_follows) return text;
     const button = el("button", text, "text-button review-link");
     button.type = "button";
     button.dataset.analysisIdle = "";
-    button.onclick = () => browseUntargetedScope(scope, cause);
+    button.onclick = () => browseUntargetedScope(scope);
     return button;
   };
   const summary = el("p");
@@ -319,17 +319,7 @@ function renderPreview(snapshot) {
   scroll.append(table);
   breakdown.append(el("summary", "各步驟明細"), scroll);
   for (const step of preview.steps) {
-    const line = el("li", `${step.label}：移除 `);
-    if (!step.removed) line.append("0 列");
-    else if (!step.causes?.length) line.append(link(`${step.removed} 列`, "curation_removed", step.key));
-    else {
-      line.append(`${step.removed} 列（`);
-      step.causes.forEach((cause, index) =>
-        line.append(index ? "、" : "", link(`${cause.label} ${cause.count}`, "curation_removed", cause.key)),
-      );
-      line.append("）");
-    }
-    counts.append(line);
+    counts.append(el("li", `${step.label}：移除 ${step.removed} 列`));
     const row = el("tr");
     for (const value of [
       step.label,

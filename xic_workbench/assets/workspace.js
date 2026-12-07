@@ -254,11 +254,7 @@ function selectionEmpty(title, description) {
   $("selection-empty-title").textContent = title;
   $("selection-empty-description").textContent = description;
 }
-const scopeLabel = (page) => [scopeName(page) || "所有紀錄",
-  page.curation_causes?.find(cause => cause.key === page.curation_cause)?.label,
-].filter(Boolean).join(" · ");
-const causeLabel = (page) =>
-  page.curation_causes?.find(cause => cause.key === page.curation_cause)?.label;
+const scopeLabel = (page) => scopeName(page) || "所有紀錄";
 function renderScopes(page) {
   const counts = page.overview?.kind === "untargeted" && !isDeltaMass(page) ? page.overview : null;
   $("review-scopes").hidden = !counts;
@@ -274,12 +270,6 @@ function renderScopes(page) {
   ].filter(([scope, , n]) => n || scope === "matrix" || scope === page.review_scope);
   $("scope-buttons").replaceChildren(...scopes.map(([scope, label, n]) =>
     scopeButton(label, n, page.review_scope === scope, () => browseUntargetedScope(scope))));
-  const causes = page.review_scope === "curation_removed" && page.curation_causes?.length > 1
-    ? [{key: "", label: "全部", count: counts.curation_removed_count}, ...page.curation_causes] : [];
-  $("scope-causes").hidden = !causes.length;
-  $("scope-causes").replaceChildren(...causes.map(cause =>
-    scopeButton(cause.label, cause.count, (page.curation_cause || "") === cause.key,
-      () => browseUntargetedScope("curation_removed", cause.key))));
 }
 function scopeButton(label, n, pressed, open) {
   const button = node("button", undefined, "scope-button");
@@ -422,10 +412,10 @@ async function openTargetedResults(target = "", attentionOnly = false) {
   if (await query(0, {target_id: target, attention_only: attentionOnly}))
     $("source-card").scrollIntoView({ block: "start" });
 }
-export function browseUntargetedScope(scope, cause) {
+export function browseUntargetedScope(scope) {
   return action(async () => {
     navigation.push(); $("query-form").reset();
-    await query(0, cause ? {review_scope: scope, curation_cause: cause} : {review_scope: scope});
+    await query(0, {review_scope: scope});
   });
 }
 function showUntargetedSummary(page) {
@@ -498,7 +488,7 @@ function renderPage(page) {
   const untargetedScope = page.overview?.kind === "untargeted";
   renderScopes(page);
   $("list-summary").replaceChildren(
-    node("strong", untargetedScope ? $("scope-causes").hidden && causeLabel(page) || "" : noun),
+    node("strong", untargetedScope ? "" : noun),
     node("span", untargetedScope ? `${count(page.matched_count)} 筆`
       : filtered ? `${count(page.matched_count)} / ${count(page.run_total)}` : count(page.run_total)),
   );
@@ -651,8 +641,7 @@ function queryFields() {
   const filters = state.page?.source_kind === "targeted_workbook"
     ? { target_role: $("target-role").value, target_id: $("target-id").value.trim(), sample_id: $("target-sample").value, attention_only: $("target-attention").checked }
     : { review_scope: state.page.review_scope,
-      ...(isDeltaMass(state.page) ? {sample_id: $("target-sample").value} : {}),
-      ...(state.filters.curation_cause ? { curation_cause: state.filters.curation_cause } : {}) };
+      ...(isDeltaMass(state.page) ? {sample_id: $("target-sample").value} : {}) };
   if (nearest) {
     if (!validateNearestMz()) throw new Error($("nearest-mz-error").textContent);
     if ($("nearest-mz").value.trim()) filters.nearest_mz = Number($("nearest-mz").value);

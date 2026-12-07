@@ -63,13 +63,6 @@ def removal_cause(relations: Iterable[str]) -> str:
     return causes.pop() if len(causes) == 1 else "several"
 
 
-STEP_LABELS = {
-    "known_nucleosides": "排除清單核苷",
-    "group_presence": "依組別檢出率篩選",
-}
-"""Labels of the steps that remove rows for a reason other than same-compound."""
-
-
 @dataclass(frozen=True)
 class KeptFeature:
     """The kept row a removed same-compound row belongs to."""
@@ -81,8 +74,6 @@ class KeptFeature:
 @dataclass(frozen=True)
 class Removal:
     reason: str
-    cause: str
-    """A same-compound removal cause, else the key of the step that removed it."""
     kept: KeptFeature | None = None
 
 
@@ -135,7 +126,6 @@ def removals(
             kept = row.get("same_compound_representative_feature_id", "")
             removed[row["feature_id"]] = Removal(
                 _removal_reason(row, parameters),
-                _removal_cause(row),
                 KeptFeature(kept, places.get(kept)) if kept else None,
             )
     return removed
@@ -146,13 +136,6 @@ def _number(text: str | None) -> float | None:
         return float(text) if text else None
     except ValueError:
         return None
-
-
-def _removal_cause(row: dict[str, str]) -> str:
-    step = row["decision_reason"].removeprefix("dropped_by:").split(",")[0]
-    if step != "same_compound":
-        return step
-    return removal_cause(filter(None, row["same_compound_relation"].split("|")))
 
 
 def _removal_reason(row: dict[str, str], parameters: dict[str, dict]) -> str:
