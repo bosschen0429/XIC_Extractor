@@ -195,7 +195,7 @@ def test_peak_centering_preserves_full_shape_intensity_and_rt_evidence(
     root = page.locator("#host")
     chart = _control(root, "svg-raw").locator("svg")
     expect(root.locator("[data-time-axis]")).to_have_count(0)
-    expect(chart).to_contain_text("距中心時間（秒）")
+    expect(chart).to_contain_text("距峰頂時間（秒）")
 
     def coordinates():
         return chart.evaluate("""svg=>Object.fromEntries(
@@ -229,7 +229,7 @@ def test_peak_centering_preserves_full_shape_intensity_and_rt_evidence(
     })""") == pytest.approx([-30, 60])
     expect(chart.locator('[data-curve-bounds][data-sample-id="B"]')).to_be_visible()
     root.get_by_role("button", name="放大層析圖").click()
-    expect(_control(root, "zoom-container")).to_contain_text("距中心時間（秒）")
+    expect(_control(root, "zoom-container")).to_contain_text("距峰頂時間（秒）")
     _control(root, "zoom-close").click()
     assert page.evaluate("window.peakPayload") == payload
 
@@ -415,11 +415,12 @@ def test_curve_review_shows_raw_rt_trajectory_beside_the_centered_overlay(
     expect(root.get_by_role("tooltip")).to_contain_text("原始 RT 7.000 min")
     assert "校正" not in root.inner_text()
 
+    before = listed.evaluate_all(order)
     track.locator('[data-trajectory-sample="B"] .trajectory-mark').click()
     expect(root.get_by_role("button", name="聚焦 B", exact=True)).to_have_attribute(
         "aria-pressed", "true"
     )
-    assert listed.evaluate_all(order)[0] == "B"
+    assert listed.evaluate_all(order) == before
     page.mouse.move(0, 0)
     opacity = (
         _control(root, "svg-raw")
@@ -530,7 +531,7 @@ def test_curve_review_states_origin_competition_and_outliers_by_marks(review_pag
         ("層析圖（峰頂置中）", "[data-inspector-id=svg-raw] svg"),
     ):
         view = root.get_by_role("region", name=title, exact=True)
-        expect(view.get_by_role("heading", name=title)).to_be_visible()
+        expect(view.get_by_role("heading")).to_have_count(0)
         expect(view.locator(plot)).to_be_visible()
     track = root.locator("svg[data-trajectory]")
     peers = track.locator("[data-competition-peer]")
@@ -771,7 +772,7 @@ def test_sample_table_groups_are_additive_and_collapse_does_not_hide_curves(
     expect(
         root.get_by_role("checkbox", name="在圖中顯示 missing_sample", exact=True)
     ).to_be_disabled()
-    root.get_by_role("searchbox", name="搜尋樣本名稱").fill("QC7")
+    root.get_by_role("searchbox", name="搜尋樣本名稱").fill("QC1")
     expect(root.locator(".curve-sample-row")).to_have_count(1)
     expect(lines).to_have_count(7)
     root.get_by_role("checkbox", name="顯示 Benign 整組", exact=True).check()
@@ -917,6 +918,8 @@ def test_enlarged_curves_pin_and_unpin_samples_without_hiding_other_curves(revie
         return {x:screen.x,y:screen.y};
     }""")
     button = root.locator('[data-curve-focus="sample-3"]')
+    rows = root.locator(".curve-sample-row")
+    order = rows.evaluate_all("rows => rows.map(row => row.dataset.sampleId)")
     for pressed in (True, False):
         page.mouse.click(point["x"], point["y"])
         dialog.locator(".dialog-header").hover()
@@ -926,6 +929,9 @@ def test_enlarged_curves_pin_and_unpin_samples_without_hiding_other_curves(revie
             "opacity", "0.15" if pressed else "0.92"
         )
         expect(dialog.locator("polyline")).to_have_count(8)
+        assert (
+            rows.evaluate_all("rows => rows.map(row => row.dataset.sampleId)") == order
+        )
     page.keyboard.press("Escape")
     expect(dialog).to_be_hidden()
     expect(

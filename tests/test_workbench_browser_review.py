@@ -1015,20 +1015,25 @@ def test_arrow_keys_step_features_from_anywhere_and_reload_keeps_the_place(
     page.locator("#targeted-overview").get_by_role(
         "button", name="瀏覽矩陣 feature"
     ).click()
-    position = page.locator("#item-position")
-    expect(position).to_have_text("1 / 3")
+    items = page.locator("#item-list .item")
+    expect(items.nth(0)).to_have_attribute("aria-current", "true")
 
+    page.locator("#list-toggle").click()
+    expect(page.locator("#list-panel")).to_be_hidden()
+    expect(page.locator("#list-toggle")).to_have_attribute("aria-expanded", "false")
     page.keyboard.press("ArrowDown")
     page.keyboard.press("ArrowDown")
-    expect(position).to_have_text("3 / 3")
+    expect(items.nth(2)).to_have_attribute("aria-current", "true")
+    page.locator("#list-toggle").click()
+    expect(page.locator("#list-panel")).to_be_visible()
     page.locator("#nearest-mz").focus()
     page.keyboard.press("ArrowUp")
-    expect(position).to_have_text("3 / 3")
+    expect(items.nth(2)).to_have_attribute("aria-current", "true")
     title = page.locator("#item-title").inner_text()
 
     page.reload()
     expect(page.locator("#review")).to_be_visible()
-    expect(position).to_have_text("3 / 3")
+    expect(items.nth(2)).to_have_attribute("aria-current", "true")
     expect(page.locator("#item-title")).to_have_text(title)
 
     page.locator("#batch-title").click()
@@ -1048,7 +1053,9 @@ def test_reopening_a_result_does_not_return_to_an_earlier_place(workbench, tmp_p
     page.locator("#open-form button[type=submit]").click()
     overview = page.locator("#targeted-overview")
     overview.get_by_role("button", name="瀏覽矩陣 feature").click()
-    expect(page.locator("#item-position")).to_have_text("1 / 3")
+    expect(page.locator("#item-list .item").nth(0)).to_have_attribute(
+        "aria-current", "true"
+    )
 
     page.locator("#batch-description").click()
     page.locator("#open-form button[type=submit]").click()

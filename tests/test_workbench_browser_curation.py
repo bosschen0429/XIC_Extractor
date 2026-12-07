@@ -315,7 +315,7 @@ def test_unpreviewable_result_shows_its_matrix_instead_of_waiting(
     page.locator("#source").fill(str(report))
     page.locator("#open-form button[type=submit]").click()
     expect(page.locator("#targeted-overview h2")).to_have_text("3 個 feature 進入矩陣")
-    expect(page.locator("#batch-count")).to_contain_text("3 個 feature")
+    expect(page.locator("#batch-count")).not_to_contain_text("feature")
 
 
 def test_curated_result_names_its_curation_and_lists_removed_rows(workbench, tmp_path):

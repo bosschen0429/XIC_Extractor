@@ -366,7 +366,7 @@
       ></div>
       <section id="targeted-overview" class="targeted-overview" aria-label="整批結果總覽" hidden></section>
       <section id="review" class="review-grid" hidden>
-        <aside class="list-panel">
+        <aside class="list-panel" id="list-panel">
           <form id="query-form">
             <div id="targeted-filters" hidden>
               <label class="field" data-targeted-only><span class="sr-only">類別</span>
@@ -462,17 +462,14 @@
           </div>
           <div id="selection" hidden>
             <div class="detail-heading">
+              <button type="button" id="list-toggle" class="list-toggle"
+                aria-controls="list-panel" aria-expanded="true" aria-label="收合清單" title="收合清單"
+                ><svg class="icon"><use href="#i-list" /></svg
+              ></button>
               <div>
                 <span class="eyebrow" id="item-kind"></span>
                 <h2 id="item-title"></h2>
                 <button type="button" id="item-kept" class="text-button" data-idle hidden></button>
-              </div>
-              <div class="detail-actions">
-                <nav class="item-stepper" aria-label="逐筆檢閱">
-                  <button id="item-previous" type="button" aria-label="上一筆" title="上一筆（↑）">‹</button
-                  ><span id="item-position"></span
-                  ><button id="item-next" type="button" aria-label="下一筆" title="下一筆（↓）">›</button>
-                </nav>
               </div>
             </div>
             <section id="inline-curves" hidden aria-label="feature XIC">
