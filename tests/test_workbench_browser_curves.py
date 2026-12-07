@@ -792,8 +792,7 @@ def test_missing_curve_recovers_to_cached_sample_feedback(cached_paired_curves):
     expect(page.locator("#xic-status")).to_contain_text(
         "找不到", timeout=BACKGROUND_JOB_TIMEOUT_MS
     )
-    expect(page.locator("#status")).to_contain_text("S5")
-    expect(page.locator("#status")).to_have_class(re.compile(r"\berror\b"))
+    expect(page.locator("#status")).to_have_text("")
     expect(page.locator("#xic-review")).to_be_hidden()
     expect(page.locator("#xic-retry")).to_be_visible()
     for sample in ("S4", "S3"):
@@ -803,12 +802,11 @@ def test_missing_curve_recovers_to_cached_sample_feedback(cached_paired_curves):
         expect(review).to_have_attribute("data-view-id", views[sample])
         expect(review.locator(".tx-sample-name")).to_have_text(sample)
         expect(page.locator("#xic-retry")).to_be_hidden()
-        for status in ("#xic-status", "#status"):
-            expect(page.locator(status)).to_contain_text("診斷曲線已載入")
-            expect(page.locator(status)).to_contain_text(sample)
-        expect(page.locator("#status")).not_to_have_class(re.compile(r"\berror\b"))
+        expect(page.locator("#xic-status")).to_contain_text("診斷曲線已載入")
+        expect(page.locator("#xic-status")).to_contain_text(sample)
+        expect(page.locator("#status")).to_have_text("")
     page.locator("#xic-close").click()
-    expect(page.locator("#status")).to_contain_text("S3")
+    expect(page.locator("#status")).to_have_text("")
     assert len(reads) == 4 and len(posts) == 3
 
 
@@ -878,8 +876,7 @@ def test_delayed_cached_curve_cannot_replace_current_sample_feedback(
         review = page.locator("#xic-review")
         expect(review.locator(".tx-sample-name")).to_have_text("S4")
         expect(review).to_have_attribute("data-view-id", views["S4"])
-        expect(page.locator("#status")).to_contain_text("診斷曲線已載入")
-        expect(page.locator("#status")).to_contain_text("S4")
+        expect(page.locator("#status")).to_have_text("")
         expect(page.locator("#xic-status")).to_contain_text("S4")
         current_global = page.locator("#status").text_content()
         current_local = page.locator("#xic-status").text_content()
