@@ -9,17 +9,26 @@ const state = {
   curveView: null,
   curveCache: new Map(),
   curveOpener: null,
-  busy: false,
   previewChange: null,
   publishedCuration: null,
   job: null,
   samples: new Set(),
   viewSamples: new Set(),
   pendingCurves: null,
-  pendingStep: 0,
-  pendingOverview: false,
   filters: {},
 };
+const ops = {running: null, queued: null, epoch: 0};
+const opening = () => Boolean(ops.running?.opens);
+function fresh() {
+  const epoch = ops.epoch;
+  return () => epoch === ops.epoch;
+}
+function supersede() {
+  ops.epoch += 1;
+  if (ops.queued?.opens) return;
+  ops.queued?.resolve();
+  ops.queued = null;
+}
 const isDeltaMass = (page) => ["delta_mass_discovery", "delta_mass_review"].includes(page?.source_kind);
 const ppm = (distance, mz) => {
   const value = (distance / mz) * 1e6;
@@ -70,7 +79,7 @@ function validateNearestMz() {
   return !invalid;
 }
 function syncQueryMode() {
-  const nearest = supportsNearestSearch(), busy = state.busy;
+  const nearest = supportsNearestSearch(), busy = opening();
   $("untargeted-search").hidden = !nearest;
   $("nearest-mz").disabled = busy || !nearest;
   $("exact-mz-range").hidden = nearest;
@@ -87,14 +96,14 @@ const resultFolder = (page) => page?.source.replace(/[\\/][^\\/]+$/, "");
 function applyPendingCuration() {
   const published = state.publishedCuration;
   const change = state.previewChange;
-  if (state.busy || (!published && !change)) return;
+  if (ops.running || (!published && !change)) return;
   const page = state.page;
   const folder = folderKey(resultFolder(page));
   state.publishedCuration = null;
   if (page && published && folderKey(published) === folder) {
     if (page.curation && folderKey($("source").value) === folderKey(page.curation.path))
       $("source").value = published;
-    action(loadBatch, "正在套用新的整理結果…");
+    action(() => loadBatch(), "正在套用新的整理結果…", {opens: true});
     return;
   }
 
@@ -116,12 +125,12 @@ function applyPendingCuration() {
 
   const dropping = change.kind === "drop";
   const removed = dropping && page.review_scope === "curation_removed";
-  const revision = navigation.revision;
+  const unchanged = fresh();
   const current = () => {
     if (state.previewChange !== change) return false;
     const stillOverview = !$("targeted-overview").hidden;
     if (state.page === page && overview === stillOverview &&
-        (overview || navigation.revision === revision)) return true;
+        (overview || unchanged())) return true;
     change.pending = true;
     return false;
   };
@@ -146,7 +155,7 @@ function applyPendingCuration() {
   });
 }
 function controls() {
-  const busy = state.busy, analysisBusy = Boolean(analysis?.snapshot.busy);
+  const busy = opening(), analysisBusy = Boolean(analysis?.snapshot.busy);
   document
     .querySelectorAll("[data-idle]")
     .forEach((element) => (element.disabled = busy));
@@ -169,35 +178,53 @@ function controls() {
   $("xic-retry").disabled = busy || analysisBusy;
   syncQueryMode();
 }
-async function action(work, message) {
-  if (state.busy) return;
-  state.busy = true;
+function action(work, message, {opens = false, step = 0} = {}) {
+  return new Promise((resolve) => enqueue({work, message, opens, step, resolve}));
+}
+function enqueue(op) {
+  if (!ops.running) return void run(op);
+  if (opening() || (ops.queued?.opens && !op.opens)) return op.resolve();
+  if (op.work === stepWork && ops.queued?.work === stepWork) {
+    const queued = ops.queued;
+    queued.step += op.step;
+    queued.message = stepMessage(queued.step);
+    if (!queued.step) {
+      queued.resolve();
+      ops.queued = null;
+    }
+    return op.resolve();
+  }
+  ops.queued?.resolve();
+  ops.queued = op;
+  if (op.work !== stepWork) ops.epoch += 1;
+}
+async function run(op) {
+  ops.running = op;
+  const rest = op.step - Math.sign(op.step);
+  if (rest) ops.queued = {...op, step: rest};
+  const current = fresh();
   controls();
-  if (message) status(message, "working");
+  if (op.message) status(op.message, "working");
   try {
-    return await work();
+    op.resolve(await op.work(op));
   } catch (error) {
-    status(error.message, "error", "review", error.detail);
+    if (current()) status(error.message, "error", "review", error.detail);
+    op.resolve();
   } finally {
-    state.busy = false;
-    applyPendingCuration();
+    ops.running = null;
+    const next = ops.queued;
+    ops.queued = null;
+    if (next) run(next);
+    else applyPendingCuration();
     controls();
-    const step = Math.sign(state.pendingStep);
-    state.pendingStep -= step;
-    if (state.pendingOverview) {
-      state.pendingOverview = false;
-      state.pendingStep = 0;
-      $("batch-title").click();
-    } else if (step) openStep(step);
   }
 }
-function openStep(step) {
-  if (itemIndex() >= 0)
-    action(() => stepItem(step), step > 0 ? "正在開啟下一筆…" : "正在開啟上一筆…");
+function stepWork(op) {
+  if (op.step && itemIndex() >= 0) return stepItem(Math.sign(op.step));
 }
+const stepMessage = (step) => step > 0 ? "正在開啟下一筆…" : "正在開啟上一筆…";
 function stepByKey(step) {
-  if (state.busy) state.pendingStep += step;
-  else openStep(step);
+  if (itemIndex() >= 0) action(stepWork, stepMessage(step), {step});
 }
 function clearSelection() {
   setCurveJob(null);
@@ -230,6 +257,39 @@ function selectionEmpty(title, description) {
 const scopeLabel = (page) => [scopeName(page) || "所有紀錄",
   page.curation_causes?.find(cause => cause.key === page.curation_cause)?.label,
 ].filter(Boolean).join(" · ");
+const causeLabel = (page) =>
+  page.curation_causes?.find(cause => cause.key === page.curation_cause)?.label;
+function renderScopes(page) {
+  const counts = page.overview?.kind === "untargeted" && !isDeltaMass(page) ? page.overview : null;
+  $("review-scopes").hidden = !counts;
+  $("adjust-curation").hidden = !counts || !page.curatable;
+  if (!counts) return;
+  const kept = page.curation || page.curation_preview;
+  const scopes = [
+    ["matrix", kept ? "保留" : "矩陣", counts.matrix_count],
+    ["curation_removed", "移除", counts.curation_removed_count],
+    ["unresolved", "跨列競用", counts.unresolved_count],
+    ["archive", "未採用", counts.archive_count],
+    ["candidates", "候選", counts.candidate_count],
+  ].filter(([scope, , n]) => n || scope === "matrix" || scope === page.review_scope);
+  $("scope-buttons").replaceChildren(...scopes.map(([scope, label, n]) =>
+    scopeButton(label, n, page.review_scope === scope, () => browseUntargetedScope(scope))));
+  const causes = page.review_scope === "curation_removed" && page.curation_causes?.length > 1
+    ? [{key: "", label: "全部", count: counts.curation_removed_count}, ...page.curation_causes] : [];
+  $("scope-causes").hidden = !causes.length;
+  $("scope-causes").replaceChildren(...causes.map(cause =>
+    scopeButton(cause.label, cause.count, (page.curation_cause || "") === cause.key,
+      () => browseUntargetedScope("curation_removed", cause.key))));
+}
+function scopeButton(label, n, pressed, open) {
+  const button = node("button", undefined, "scope-button");
+  button.type = "button";
+  button.dataset.idle = "";
+  button.setAttribute("aria-pressed", String(pressed));
+  button.append(node("span", label), node("span", count(n), "scope-count"));
+  button.addEventListener("click", open);
+  return button;
+}
 const scopeName = (page) => isDeltaMass(page) ? "Delta Mass 候選"
   : page.curation_preview && page.review_scope === "matrix"
   ? "整理後 feature" : reviewScopes[page.review_scope];
@@ -274,6 +334,7 @@ function showTargetedOverview() {
   syncPath();
 }
 function returnToOverview() {
+  supersede();
   showTargetedOverview();
   applyPendingCuration();
   forgetPosition();
@@ -313,11 +374,6 @@ export function resumePosition() {
     if (item && item.id !== state.item?.id) await selectItem(item);
   }, "正在回到上次檢閱的位置…");
 }
-export function showBatchOverview() {
-  if ($("review").hidden || !state.page?.overview) return;
-  navigation.push();
-  returnToOverview();
-}
 navigation.register("review", {
   capture: () => ({
     page: state.page, detail: state.detail, filters: state.filters,
@@ -328,6 +384,7 @@ navigation.register("review", {
     sample: $("xic-sample").value,
   }),
   restore(saved) {
+    supersede();
     if (saved.page && sameResult(saved.page, state.page)) {
       if (!saved.overview && (state.page !== saved.page || state.detail !== saved.detail)) {
         for (const [id, value, checked] of saved.fields) {
@@ -365,19 +422,20 @@ async function openTargetedResults(target = "", attentionOnly = false) {
   if (await query(0, {target_id: target, attention_only: attentionOnly}))
     $("source-card").scrollIntoView({ block: "start" });
 }
-function browseUntargetedScope(scope, cause) {
+export function browseUntargetedScope(scope, cause) {
   return action(async () => {
     navigation.push(); $("query-form").reset();
     await query(0, cause ? {review_scope: scope, curation_cause: cause} : {review_scope: scope});
   });
 }
 function showUntargetedSummary(page) {
-  renderUntargetedOverview(page.overview, page.curation_causes, {
+  renderUntargetedOverview(page.overview, {
     awaitingPreview: state.awaitingPreview,
     preview: page.curation_preview,
     browseScope: browseUntargetedScope,
     unresolvedLabel: reviewScopes.unresolved,
   });
+  controls();
 }
 const keptLabel = (kept) => `屬於 m/z ${fmt(kept.mz, 3)}`;
 function renderPage(page) {
@@ -438,8 +496,9 @@ function renderPage(page) {
   $("batch-count").textContent = `${count(page.samples.length)} 樣本`;
   const filtered = page.matched_count !== page.run_total;
   const untargetedScope = page.overview?.kind === "untargeted";
+  renderScopes(page);
   $("list-summary").replaceChildren(
-    node("strong", untargetedScope ? scopeLabel(page) : noun),
+    node("strong", untargetedScope ? $("scope-causes").hidden && causeLabel(page) || "" : noun),
     node("span", untargetedScope ? `${count(page.matched_count)} 筆`
       : filtered ? `${count(page.matched_count)} / ${count(page.run_total)}` : count(page.run_total)),
   );
@@ -499,12 +558,13 @@ function renderPage(page) {
     ? `${count(Math.floor(page.offset / page.limit) + 1)} / ${count(Math.max(1, Math.ceil(page.matched_count / page.limit)))} 頁`
     : "0 筆";
   status("");
+  controls();
 }
 async function selectItem(item) {
-  const revision = navigation.revision;
+  const current = fresh();
   setCurveJob(null);
   const detail = await api("/api/detail", { page_id: state.page.page_id, item_id: item.id });
-  if (revision === navigation.revision) {
+  if (current()) {
     restoreDetail(detail);
     if (state.page.source_kind !== "targeted_workbook" && state.samples.size)
       await startCurves();
@@ -564,6 +624,7 @@ function restoreDetail(detail) {
 async function openBatch(reviewPaths) {
   const page = await loadBatch(reviewPaths);
   document.dispatchEvent(new CustomEvent("xic:result-opened", {detail: page}));
+  return page;
 }
 async function loadBatch(reviewPaths) {
   setCurveJob(null);
@@ -603,24 +664,24 @@ function queryFields() {
   return filters;
 }
 async function query(offset, filters = state.filters, select = null) {
-  const revision = navigation.revision;
+  const current = fresh();
   if (!$("selection-empty").hidden)
     selectionEmpty("正在查詢結果…", "");
   let page;
   try {
     page = await requestQuery({ ...filters, offset, limit: 25 });
   } catch (error) {
-    if (revision !== navigation.revision) return false;
+    if (!current()) return false;
     if (!$("selection-empty").hidden)
       selectionEmpty("查詢未完成", `${error.message}。這不代表零筆結果。`);
     throw error;
   }
-  if (revision !== navigation.revision) return false;
+  if (!current()) return false;
   state.filters = filters;
   renderPage(page);
   if (page.items.length)
     await selectItem(page.items[select === "last" ? page.items.length - 1 : 0]);
-  return revision === navigation.revision;
+  return current();
 }
 function itemIndex() {
   return state.page && state.item
@@ -648,7 +709,7 @@ $("item-kept").addEventListener("click", () => action(async () => {
 $("result-download").addEventListener("click", downloadResult);
 $("open-form").addEventListener("submit", (event) => {
   event.preventDefault();
-  action(openBatch, "正在讀取批次結果…");
+  action(() => openBatch(), "正在讀取批次結果…", {opens: true});
 });
 $("nearest-mz").addEventListener("input", validateNearestMz);
 $("query-form").addEventListener("submit", (event) => {
@@ -666,15 +727,17 @@ for (const id of ["target-id", "target-sample", "target-attention"]) {
 }
 $("batch-title").addEventListener("click", () => {
   if (!state.page?.overview || !$("targeted-overview").hidden) return;
-  if (state.busy) {
-    state.pendingOverview = true;
-    return;
-  }
   navigation.back(
     returnToOverview,
     saved => saved.review?.overview &&
       saved.review.page?.source === state.page?.source,
   );
+});
+$("adjust-curation").addEventListener("click", () => {
+  navigation.push();
+  returnToOverview();
+  $("result-curation").open = true;
+  $("curation-steps").scrollIntoView({ block: "start" });
 });
 $("batch-description").addEventListener("click", () =>
   showSourceForm($("open-form").hidden));
@@ -731,10 +794,10 @@ document.addEventListener("click", async (event) => {
   }
 });
 export function openReview(source, reviewPaths) {
-  action(() => {
+  return action(() => {
     $("source").value = source;
     return openBatch(reviewPaths);
-  }, "正在讀取分析結果…");
+  }, "正在讀取分析結果…", {opens: true});
 }
 export function curationPreviewSettled(sourceDir) {
   const source = folderKey(sourceDir);
@@ -788,4 +851,4 @@ export const ready = action(async () => {
   } else if ($("source").value) await openBatch({raw_dir: defaults.review_raw_dir});
   else status("");
   return { page: state.page, opened: !review.page && !!defaults.source };
-}, "正在連接本機工作區…");
+}, "正在連接本機工作區…", {opens: true});

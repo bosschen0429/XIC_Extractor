@@ -414,47 +414,69 @@
       <svg class="icon"><use href="#i-x" /></svg>
     </button>
   </div>
-  <div class="dialog-body">
-    <div class="toolbar">
+  <div class="dialog-body sample-editor-body">
+    <aside class="sample-side">
+      <div id="sample-groups" class="sample-groups" aria-label="組別"></div>
+      <div class="sample-proposals">
+        <input
+          id="sample-keywords"
+          placeholder="例：Tumor, Normal"
+          aria-label="分組關鍵字"
+        />
+        <button id="sample-group-by-keyword" type="button">依關鍵字分組</button>
+      </div>
+    </aside>
+    <div class="sample-main">
       <input
         id="sample-filter"
         type="search"
         placeholder="以檔名或樣品名稱選取"
       />
-      <span class="toolbar-group" id="sample-actions"
-        ><span id="sample-selection" class="subtle">先框選或搜尋</span></span
-      >
-    </div>
-    <div class="toolbar">
-      <input
-        id="sample-group"
-        list="sample-group-options"
-        placeholder="組名，例：Tumor, Normal, Benign"
-        aria-label="組名"
-      /><button id="sample-group-by-name" type="button">依名稱分組</button
-      ><button id="sample-apply-group" type="button">套用到選取</button>
-      <datalist id="sample-group-options"></datalist>
-      <span id="sample-group-status" class="subtle" role="status"></span>
-    </div>
-    <div class="table-scroll editor-table" id="sample-table" tabindex="-1">
-      <table>
-        <thead>
-          <tr>
-            <th>RAW 檔名</th>
-            <th>樣品名稱</th>
-            <th>角色</th>
-            <th>組別</th>
-          </tr>
-        </thead>
-        <tbody id="sample-rows"></tbody>
-      </table>
+      <div class="table-scroll editor-table" id="sample-table" tabindex="-1">
+        <table>
+          <colgroup>
+            <col class="col-stem" /><col class="col-name" /><col
+              class="col-role"
+            /><col class="col-group" />
+          </colgroup>
+          <thead>
+            <tr>
+              <th>RAW 檔名</th>
+              <th>樣品名稱</th>
+              <th>角色</th>
+              <th>組別</th>
+            </tr>
+          </thead>
+          <tbody id="sample-rows"></tbody>
+        </table>
+      </div>
     </div>
   </div>
   <div class="dialog-foot">
-    <button id="sample-export" type="button" class="text-button" data-analysis-idle>
-      匯出樣本資料
-    </button>
-    <span class="subtle spacer">拖曳框選 · Ctrl 加選 · Shift 連選</span>
+    <span id="sample-file-actions" class="toolbar-group">
+      <button id="sample-import" type="button" class="text-button" data-kind="metadata" data-analysis-idle>
+        匯入樣本表
+      </button>
+      <button id="sample-export" type="button" class="text-button" data-analysis-idle>
+        匯出樣本表
+      </button>
+    </span>
+    <div class="sample-actions" id="sample-actions" hidden>
+      <span id="sample-selection"></span>
+      <span class="toolbar-group" id="sample-roles"></span>
+      <span class="toolbar-group">
+        <input
+          id="sample-group"
+          list="sample-group-options"
+          placeholder="組名"
+          aria-label="組名"
+        /><button id="sample-apply-group" type="button">套用組名</button
+        ><button id="sample-clear-group" type="button">清空組別</button
+        ><button id="sample-exclude" type="button">排除</button>
+      </span>
+      <datalist id="sample-group-options"></datalist>
+    </div>
+    <span class="spacer"></span>
     <button type="button" class="primary" data-close="sample-editor">完成</button>
   </div>
 </dialog>

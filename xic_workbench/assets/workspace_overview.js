@@ -91,12 +91,12 @@ export function renderTargetedOverview(summary, openResults) {
   quantities.append(values);
   host.append(quantities);
 }
-export function renderUntargetedOverview(summary, causes = [], {awaitingPreview, preview, browseScope, unresolvedLabel}) {
+export function renderUntargetedOverview(summary, {awaitingPreview, preview, browseScope, unresolvedLabel}) {
   const host = $("targeted-overview");
   host.replaceChildren();
-  const openScope = (label, scope, parent, className = "", cause = "") => {
+  const openScope = (label, scope, parent, className = "") => {
     const button = node("button", label, className); button.type = "button"; button.dataset.idle = "";
-    button.addEventListener("click", () => browseScope(scope, cause));
+    button.addEventListener("click", () => browseScope(scope));
     parent.append(button);
   };
   const lead = node("div", undefined, "overview-lead");
@@ -123,17 +123,4 @@ export function renderUntargetedOverview(summary, causes = [], {awaitingPreview,
   }
   lead.append(heading, metrics);
   host.append(lead);
-  const more = node("details", undefined, "overview-more"); more.append(node("summary", "未進入矩陣的紀錄"));
-  const archived = node("div", undefined, "overview-actions");
-  openScope(`${count(summary.archive_count)} 個未採用`, "archive", archived);
-  openScope(`${count(summary.candidate_count)} 筆未分組候選`, "candidates", archived);
-  more.append(archived);
-  if (summary.curation_removed_count) {
-    const removed = node("div", undefined, "overview-actions");
-    removed.append(node("span", `${count(summary.curation_removed_count)} 個整理時移除：`));
-    for (const cause of causes)
-      openScope(`${cause.label} ${count(cause.count)}`, "curation_removed", removed, "", cause.key);
-    more.append(removed);
-  }
-  host.append(more);
 }

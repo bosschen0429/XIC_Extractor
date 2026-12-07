@@ -19,14 +19,13 @@ export function createCurationSession(
     source_dir: "", sample_metadata_path: "", istd_path: "", nucleoside_path: "",
   };
   let sources = owned(emptySources);
-  let runSource = "";
   let detection = null;
   let settings = owned({});
   let remembered = owned(preferences);
   let approved = null;
   let preview = null;
   let sourceError = "";
-  let message = "請選擇 Untargeted 結果資料夾。";
+  let message = "開啟 Untargeted 結果後才能整理。";
   let revision = 0;
   let requestPending = false;
   let timer = null;
@@ -37,7 +36,6 @@ export function createCurationSession(
   function snapshot() {
     return Object.freeze({
       sources,
-      runSource,
       detection,
       settings,
       preview,
@@ -66,7 +64,7 @@ export function createCurationSession(
     preview = null;
     message = sources.source_dir
       ? "正在更新預覽…"
-      : "請選擇 Untargeted 結果資料夾。";
+      : "開啟 Untargeted 結果後才能整理。";
   }
   function replaceSources(values) {
     if (values.source_dir !== sources.source_dir) settings = owned({});
@@ -213,15 +211,19 @@ export function createCurationSession(
     },
     load(sourceDir) {
       if (disposed) return;
-      runSource = sourceDir.trim();
-      replaceSources({ ...emptySources, source_dir: runSource });
+      replaceSources({ ...emptySources, source_dir: sourceDir.trim() });
       schedule(0);
     },
-    setSources(values, { refresh = false } = {}) {
+    reload() {
       if (disposed) return;
-      const next = Object.fromEntries(
-        Object.keys(sources).map((key) => [key, values[key].trim()]),
-      );
+      replaceSources(sources);
+      schedule(0);
+    },
+    setOverrides(values, { refresh = false } = {}) {
+      if (disposed) return;
+      const next = { ...sources };
+      for (const key of Object.keys(sources))
+        if (key !== "source_dir") next[key] = values[key].trim();
       if (
         refresh ||
         sourceError ||

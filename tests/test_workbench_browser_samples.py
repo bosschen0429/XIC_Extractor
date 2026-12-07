@@ -509,16 +509,15 @@ def test_sample_role_applies_to_the_selection_with_one_click(
     )
     _wait_for_analysis_status(page, "已完成")
     page.locator("#t-samples-edit").click()
-    expect(page.locator("#sample-selection")).to_have_text("先框選或搜尋")
-    expect(_sample_action(page, "QC")).to_be_disabled()
+    expect(page.locator("#sample-actions")).to_be_hidden()
     _sample_row(page, "Tumor_A").click()
-    expect(page.locator("#sample-selection")).to_have_text("選取的 1 個 設為")
+    expect(page.locator("#sample-selection")).to_have_text("已選 1")
     pending = []
     page.route("**/api/samples/save", lambda route: pending.append(route))
     _sample_action(page, "QC").click()
     expect(_sample_row(page, "Tumor_A").locator("td").nth(2)).to_have_text("QC")
     expect(_sample_row(page, "Tumor_A")).not_to_have_class(re.compile("selected"))
-    expect(_sample_action(page, "QC")).to_be_disabled()
+    expect(page.locator("#sample-actions")).to_be_hidden()
     assert len(pending) == 1
     with page.expect_response(lambda r: r.url.endswith("/api/samples/save")):
         pending.pop().continue_()
@@ -572,7 +571,7 @@ def test_sample_editor_selects_by_drag_search_and_shift_and_marks_other_rows(
 
     page.locator("#sample-filter").fill("QC")
     expect(page.locator("#sample-rows tr[data-stem]")).to_have_count(2)
-    expect(page.locator("#sample-selection")).to_have_text("選取的 2 個 設為")
+    expect(page.locator("#sample-selection")).to_have_text("已選 2")
     with page.expect_response(lambda r: r.url.endswith("/api/samples/save")):
         _sample_action(page, "STD").click()
     expect(page.locator("#sample-rows tr[data-stem] td:nth-child(3)")).to_have_text(
@@ -587,7 +586,7 @@ def test_sample_editor_selects_by_drag_search_and_shift_and_marks_other_rows(
     page.mouse.down()
     page.mouse.move(last["x"] + 20, last["y"] + last["height"] / 2, steps=6)
     page.mouse.up()
-    expect(page.locator("#sample-selection")).to_have_text("選取的 2 個 設為")
+    expect(page.locator("#sample-selection")).to_have_text("已選 2")
     with page.expect_response(lambda r: r.url.endswith("/api/samples/save")):
         page.keyboard.press("4")
     expect(_sample_row(page, "Tumor_2").locator("td").nth(2)).to_have_text("Blank")
@@ -595,7 +594,7 @@ def test_sample_editor_selects_by_drag_search_and_shift_and_marks_other_rows(
     _sample_row(page, "Tumor_2").click()
     _sample_row(page, "Tumor_3").click(modifiers=["Shift"])
     _sample_row(page, "Run_17").click(modifiers=["Control"])
-    expect(page.locator("#sample-selection")).to_have_text("選取的 3 個 設為")
+    expect(page.locator("#sample-selection")).to_have_text("已選 3")
     expect(_sample_action(page, "排除")).to_be_enabled()
     with page.expect_response(lambda r: r.url.endswith("/api/samples/save")):
         _sample_action(page, "排除").click()
@@ -650,16 +649,17 @@ def test_sample_editor_lists_raw_names_in_file_explorer_order(
             "Tumor_1",
         ]
     )
-    expect(page.locator("#sample-actions kbd")).to_have_text(["1", "2", "3", "4", "5"])
-    for name in ("Sample", "QC", "STD", "Blank", "Other"):
-        expect(_sample_action(page, name)).to_be_visible()
+    expect(page.locator("#sample-actions")).to_be_hidden()
 
     _sample_row(page, "blank_1").click()
     _sample_row(page, "Blank-waste").click(modifiers=["Shift"])
-    expect(page.locator("#sample-selection")).to_have_text("選取的 4 個 設為")
+    expect(page.locator("#sample-selection")).to_have_text("已選 4")
+    expect(page.locator("#sample-actions kbd")).to_have_text(["1", "2", "3", "4", "5"])
+    for name in ("Sample", "QC", "STD", "Blank", "Other"):
+        expect(_sample_action(page, name)).to_be_visible()
     page.locator("#sample-filter").fill("SDOL")
     expect(rows).to_have_text(["SDOL_1", "SDOL_2"])
-    expect(page.locator("#sample-selection")).to_have_text("選取的 2 個 設為")
+    expect(page.locator("#sample-selection")).to_have_text("已選 2")
     with page.expect_response(lambda r: r.url.endswith("/api/samples/save")):
         _sample_action(page, "排除").click()
     page.locator("#sample-filter").fill("blank")
@@ -936,6 +936,49 @@ def test_reopening_the_sample_editor_reads_other_tabs_confirmed_annotations(
         other.close()
 
 
+def test_group_chips_select_and_clear_groups(
+    workbench, config_dir, tmp_path, monkeypatch
+):
+    page = workbench
+    install_fake_raw_headers(monkeypatch)
+    batch = tmp_path / "raw"
+    _placeholder_batch(batch, ("Ctrl_1", "Ctrl_2", "Exp-1", "Exp-2", "TumorBC101_DNA"))
+    _relist_samples(page)
+    expect(page.locator("#t-role-summary")).to_have_text(
+        "Sample 5", timeout=BACKGROUND_JOB_TIMEOUT_MS
+    )
+    _wait_for_analysis_status(page, "已完成")
+    page.locator("#t-samples-edit").click()
+    chips = page.locator("#sample-groups .group-chip")
+    expect(page.locator("#sample-actions")).to_be_hidden()
+
+    page.locator("#sample-keywords").fill("Ctrl, Exp")
+    with page.expect_response(lambda r: r.url.endswith("/api/samples/save")):
+        page.get_by_role("button", name="依關鍵字分組", exact=True).click()
+    expect(chips).to_have_text(["Ctrl 2", "Exp 2", "未分組 1"])
+
+    chips.filter(has_text="未分組").click()
+    expect(page.locator("#sample-selection")).to_have_text("已選 1")
+    expect(_sample_row(page, "TumorBC101_DNA")).to_have_class(re.compile("selected"))
+
+    chips.filter(has_text="Ctrl").click()
+    expect(page.locator("#sample-rows tr.selected")).to_have_count(2)
+    with page.expect_response(lambda r: r.url.endswith("/api/samples/save")):
+        _sample_action(page, "清空組別").click()
+    expect(chips).to_have_text(["Exp 2", "未分組 3"])
+    expect(page.locator("#sample-actions")).to_be_hidden()
+    assert {
+        row.raw_stem: row.group
+        for row in load_sample_metadata(sample_annotations_path(config_dir, batch))
+    } == {
+        "Ctrl_1": "",
+        "Ctrl_2": "",
+        "Exp-1": "Exp",
+        "Exp-2": "Exp",
+        "TumorBC101_DNA": "",
+    }
+
+
 def test_both_flows_share_roles_and_exclusions(
     workbench, fake_runs, config_dir, tmp_path, monkeypatch
 ):
@@ -960,7 +1003,7 @@ def test_both_flows_share_roles_and_exclusions(
         _sample_action(page, "排除").click()
     expect(_sample_row(page, "TumorBC2_DNA")).to_have_class(re.compile("excluded"))
     exported = tmp_path / "exported.tsv"
-    editor.get_by_role("button", name="匯出樣本資料", exact=True).click()
+    editor.get_by_role("button", name="匯出樣本表", exact=True).click()
     page.locator("#path-dialog-value").fill(str(exported))
     page.locator("#path-dialog").get_by_role("button", name="確定").click()
     expect(page.locator("#toasts")).to_contain_text("樣本資料已匯出")
@@ -1068,14 +1111,11 @@ def test_groups_set_in_sample_info_reach_the_run_and_colour_review(
     _wait_for_analysis_status(page, "已完成")
     expect(page.locator("#t-group-summary")).to_be_hidden()
     page.locator("#t-samples-edit").click()
-    page.locator("#sample-group").fill("tumor")
+    expect(page.locator("#sample-groups .group-chip")).to_have_text(["未分組 3"])
+    page.locator("#sample-keywords").fill("tumor")
     with page.expect_response(lambda r: r.url.endswith("/api/samples/save")):
-        page.locator("#sample-group").press("Enter")
-    expect(page.locator("#sample-group-status")).to_have_text(
-        "2 個研究樣本已依名稱分組；1 個對不到或同時符合多個組名，"
-        "已選取，輸入組名後按「套用到選取」"
-    )
-    expect(page.locator("#sample-rows tr.selected")).to_have_count(1)
+        page.locator("#sample-keywords").press("Enter")
+    expect(page.locator("#sample-selection")).to_have_text("未對到關鍵字 1")
     expect(_sample_row(page, "NormalBC101_DNA")).to_have_class(re.compile("selected"))
     page.locator("#sample-group").fill("Normal")
     with page.expect_response(lambda r: r.url.endswith("/api/samples/save")):

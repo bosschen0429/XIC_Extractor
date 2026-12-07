@@ -369,10 +369,7 @@ def test_saved_curves_show_without_raw_and_unsaved_items_wait_for_a_request(
     expect(review.locator("[data-inspector-id='svg-raw'] polyline")).to_have_count(3)
     assert len(curve_requests) == 1
     _configure_curve_sources(page, tmp_path, tmp_path)
-    page.locator("#batch-title").click()
-    overview = page.locator("#targeted-overview")
-    overview.locator("summary").click()
-    overview.get_by_role("button", name="1 筆未分組候選").click()
+    page.locator("#scope-buttons button", has_text="候選").click()
     review = page.locator("#inline-curve-review")
     rows = review.locator(".curve-sample-row")
     expect(rows).to_have_count(1)

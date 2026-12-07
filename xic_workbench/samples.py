@@ -193,7 +193,10 @@ def _write_confirmed(
 
 
 def sample_overview(rows: Sequence[SampleMetadata]) -> dict[str, Any]:
-    """Pre-run facts the setup checklist shows."""
+    """Pre-run facts the setup checklist shows.
+
+    ``ungrouped`` counts the study samples (Sample, not excluded) without a group.
+    """
     groups = Counter(
         canonicalize_sample_groups(
             row.group
@@ -209,6 +212,12 @@ def sample_overview(rows: Sequence[SampleMetadata]) -> dict[str, Any]:
                 groups.items(), key=lambda item: item[0].casefold()
             )
         ],
+        "ungrouped": sum(
+            row.sample_role == "sample"
+            and not row.excluded
+            and not sample_group_key(row.group)
+            for row in rows
+        ),
         "excluded": [
             {"raw_stem": row.raw_stem, "reason": row.exclusion_reason}
             for row in rows

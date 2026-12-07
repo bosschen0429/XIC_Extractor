@@ -132,7 +132,6 @@ const mark = () => ({ xicNavigation: session, position });
 history.replaceState(mark(), "");
 history.scrollRestoration = "manual";
 const navigation = {
-  get revision() { return revision; },
   register(name, reader) { readers.set(name, reader); },
   push() {
     if (restoring) return;

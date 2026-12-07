@@ -125,6 +125,13 @@ function renderSequenceLine(page) {
   $(sampleId(page, "sequence-remove")).hidden = !path;
   $(sampleId(page, "sequence-browse")).textContent = path ? "更換" : "選擇";
 }
+function groupChip(tag, { group, count, color }) {
+  const chip = el(tag, undefined, "group-chip");
+  const swatch = el("span", undefined, "group-swatch");
+  if (color) swatch.style.background = color;
+  chip.append(swatch, `${group} `, el("span", String(count), "group-count"));
+  return chip;
+}
 export function roleSummary(page, rows) {
   const counts = new Map();
   for (const sample of rows.filter((row) => !row.excluded))
@@ -149,15 +156,7 @@ export function renderRoleSummary(page) {
     : "尚未讀取樣本";
   const groups = set.rows.length ? set.overview?.groups || [] : [];
   const line = $(sampleId(page, "group-summary"));
-  line.replaceChildren(
-    ...groups.map(({ group, count, color }) => {
-      const chip = el("span", `${group} ${count}`, "group-chip");
-      const swatch = el("span", undefined, "group-swatch");
-      swatch.style.background = color;
-      chip.prepend(swatch);
-      return chip;
-    }),
-  );
+  line.replaceChildren(...groups.map((group) => groupChip("span", group)));
   line.hidden = !groups.length;
   renderSequenceLine(page);
 }
@@ -193,6 +192,7 @@ export function resumeSampleListing(stopped) {
   if (pending && !stopped)
     act(() => listSamples(pending.page, pending.importSequence));
 }
+let unmatched = null;
 const selection = createRowSelection({
   box: () => $("sample-table"),
   rowSelector: "tr[data-stem]",
@@ -210,27 +210,36 @@ function visibleRows() {
         !filter ||
         [row.raw_stem, row.sample_name].join(" ").toLowerCase().includes(filter),
     )
-    .sort((a, b) => byRawName.compare(a.raw_stem, b.raw_stem));
+    .sort(
+      (a, b) =>
+        Number(Boolean(a.excluded)) - Number(Boolean(b.excluded)) ||
+        byRawName.compare(a.raw_stem, b.raw_stem),
+    );
 }
 function clearSelection() {
   selection.clear();
+  unmatched = null;
 }
 export function renderSampleActions() {
   if ($("sample-editor")?.open) renderSelection();
 }
+const groupKey = (group) =>
+  (group || "").trim().split(/\s+/).join(" ").toLowerCase().replace(/^other$/, "");
+const isStudy = (row) => row.sample_role === "sample" && !row.excluded;
 function renderSelection() {
   const count = selection.keys.size;
   const rows = sampleMetadata
     .forPage(editing)
     .rows.filter((row) => selection.keys.has(row.raw_stem));
-  const disabled = !count || !sampleMetadata.canEdit;
-  $("sample-selection").textContent = count
-    ? `選取的 ${count} 個 設為`
-    : "先框選或搜尋";
+  const disabled = !sampleMetadata.canEdit;
+  $("sample-actions").hidden = !count;
+  $("sample-file-actions").hidden = Boolean(count);
+  const leftover =
+    unmatched?.size === count && [...unmatched].every((key) => selection.keys.has(key));
+  $("sample-selection").textContent = `${leftover ? "未對到關鍵字" : "已選"} ${count}`;
   for (const node of $("sample-actions").querySelectorAll("button"))
     node.disabled = disabled;
-  $("sample-apply-group").disabled = disabled;
-  $("sample-group-by-name").disabled = !sampleMetadata.canEdit;
+  $("sample-group-by-keyword").disabled = disabled;
   $("sample-exclude").textContent =
     rows.length && rows.every((row) => row.excluded) ? "取消排除" : "排除";
   for (const tr of $("sample-rows").querySelectorAll("tr[data-stem]"))
@@ -253,9 +262,11 @@ function renderSamples() {
         el("td", roleLabels[row.sample_role] || row.sample_role),
         el("td", row.group || ""),
       );
+      for (const td of tr.cells) td.title = td.textContent;
       return tr;
     }),
   );
+  renderGroupChips(set);
   $("sample-group-options").replaceChildren(
     ...[...new Set(set.rows.map((row) => row.group).filter(Boolean))].map(
       (group) => Object.assign(el("option"), { value: group }),
@@ -275,6 +286,45 @@ function renderSamples() {
   renderSelection();
   lock();
 }
+function renderGroupChips(set) {
+  const overview = set.rows.length ? set.overview : null;
+  const chips = (overview?.groups || []).map((group) => {
+    const chip = groupChip("button", group);
+    chip.onclick = () =>
+      selectRows((row) => !row.excluded && groupKey(row.group) === groupKey(group.group));
+    return chip;
+  });
+  if (overview?.ungrouped) {
+    const chip = groupChip("button", { group: "未分組", count: overview.ungrouped });
+    chip.classList.add("ungrouped");
+    chip.onclick = () => selectRows((row) => isStudy(row) && !groupKey(row.group));
+    chips.push(chip);
+  }
+  for (const chip of chips) chip.type = "button";
+  $("sample-groups").replaceChildren(...chips);
+  $("sample-groups").hidden = !chips.length;
+}
+function selectRows(match) {
+  $("sample-filter").value = "";
+  unmatched = null;
+  selection.keys = new Set(
+    sampleMetadata
+      .forPage(editing)
+      .rows.filter(match)
+      .map((row) => row.raw_stem),
+  );
+  renderSamples();
+  $("sample-rows").querySelector("tr.selected")?.scrollIntoView({ block: "nearest" });
+}
+function assignGroups(groups) {
+  if (!sampleMetadata.canEdit) return;
+  $("sample-filter").value = "";
+  act(() =>
+    Promise.all(
+      groups.map(([group, stems]) => sampleMetadata.edit(editing, stems, { group })),
+    ),
+  );
+}
 function apply(change) {
   const stems = [...selection.keys];
   if (!stems.length || !sampleMetadata.canEdit) return;
@@ -282,10 +332,10 @@ function apply(change) {
   act(() => sampleMetadata.edit(editing, stems, change));
   renderSamples();
 }
-function groupByName() {
+function groupByKeyword() {
   const names = [
     ...new Set(
-      $("sample-group")
+      $("sample-keywords")
         .value.split(/[,，、]/)
         .map((name) => name.trim())
         .filter(Boolean),
@@ -294,29 +344,16 @@ function groupByName() {
   if (!names.length || !sampleMetadata.canEdit) return;
   const assigned = new Map(names.map((name) => [name, []]));
   const left = [];
-  for (const row of sampleMetadata.forPage(editing).rows) {
-    if (row.sample_role !== "sample") continue;
+  for (const row of sampleMetadata.forPage(editing).rows.filter(isStudy)) {
     const text = `${row.raw_stem} ${row.sample_name || ""}`.toLowerCase();
     const hits = names.filter((name) => text.includes(name.toLowerCase()));
     if (hits.length === 1) assigned.get(hits[0]).push(row.raw_stem);
     else left.push(row.raw_stem);
   }
-  const grouped = [...assigned.values()].reduce((n, stems) => n + stems.length, 0);
-  $("sample-filter").value = "";
-  act(() =>
-    Promise.all(
-      [...assigned]
-        .filter(([, stems]) => stems.length)
-        .map(([group, stems]) => sampleMetadata.edit(editing, stems, { group })),
-    ),
-  );
+  assignGroups([...assigned].filter(([, stems]) => stems.length));
   selection.keys = new Set(left);
-  $("sample-group").value = "";
-  $("sample-group-status").textContent =
-    `${grouped} 個研究樣本已依名稱分組` +
-    (left.length
-      ? `；${left.length} 個對不到或同時符合多個組名，已選取，輸入組名後按「套用到選取」`
-      : "");
+  unmatched = new Set(left);
+  $("sample-keywords").value = "";
   renderSamples();
 }
 function toggleExclusion() {
@@ -350,7 +387,7 @@ export function bindSamples() {
         editing = page;
         clearSelection();
         $("sample-filter").value = "";
-        $("sample-group-status").textContent = "";
+        $("sample-import").dataset.browse = spec.sequence;
         renderSamples();
         $("sample-editor").showModal();
         if (listing === "relist") await listSamples(page);
@@ -376,23 +413,24 @@ export function bindSamples() {
     key.setAttribute("aria-hidden", "true");
     node.prepend(key, " ");
     node.onclick = () => apply({ sample_role: role });
-    $("sample-actions").append(node);
+    $("sample-roles").append(node);
   }
   $("sample-apply-group").onclick = () => {
-    $("sample-group-status").textContent = "";
-    apply({ group: $("sample-group").value.trim() });
+    const group = $("sample-group").value.trim();
+    if (group) apply({ group });
   };
-  $("sample-group-by-name").onclick = groupByName;
-  $("sample-group").addEventListener("keydown", (event) => {
-    if (event.key !== "Enter") return;
-    event.preventDefault();
-    (selection.keys.size ? $("sample-apply-group") : $("sample-group-by-name")).click();
-  });
-  const exclude = el("button", "排除");
-  exclude.type = "button";
-  exclude.id = "sample-exclude";
-  exclude.onclick = toggleExclusion;
-  $("sample-actions").append(exclude);
+  $("sample-clear-group").onclick = () => apply({ group: "" });
+  $("sample-group-by-keyword").onclick = groupByKeyword;
+  for (const [input, button] of [
+    ["sample-group", "sample-apply-group"],
+    ["sample-keywords", "sample-group-by-keyword"],
+  ])
+    $(input).addEventListener("keydown", (event) => {
+      if (event.key !== "Enter") return;
+      event.preventDefault();
+      $(button).click();
+    });
+  $("sample-exclude").onclick = toggleExclusion;
   $("sample-filter").oninput = () => {
     clearSelection();
     if ($("sample-filter").value.trim())
@@ -412,7 +450,7 @@ export function bindSamples() {
     act(async () => {
       const page = editing;
       const path = await requestPath(
-        "匯出樣本資料 TSV / CSV",
+        "匯出樣本表 TSV / CSV",
         `${$(samplePages[page].output).value.replace(/[\\/]+$/, "")}\\sample_metadata.tsv`,
       );
       if (path) {

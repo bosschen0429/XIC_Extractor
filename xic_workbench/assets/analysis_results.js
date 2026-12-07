@@ -212,11 +212,11 @@ export function renderResults() {
         ),
       );
     }
-    if (result.matrix_tsv)
+    if (result.matrix_tsv && evidence)
       actions.append(
         button(
           "整理矩陣",
-          () => openCuration(result.output_dir),
+          () => openCuration(evidence, result.review_paths),
           "",
           "sliders",
         ),
