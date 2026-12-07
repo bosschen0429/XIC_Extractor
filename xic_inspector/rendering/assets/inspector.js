@@ -77,6 +77,7 @@
   const witnesses=item=>Array.isArray(item.witnesses)?item.witnesses:(Array.isArray(item.candidates)?item.candidates:[]);
   const candidateId=w=>w?.candidate_id||w?.id||'', witnessSample=w=>w?.sample_key||w?.sample_id||'';
   const itemTitle=item=>item.title||'已記錄的結果';
+  const zoomSubject=item=>[itemTitle(item),...(/m\/z/.test(itemTitle(item))||!finite(item.precursor_mz)?[]:[`m/z ${item.precursor_mz.toFixed(4)}`]),...(finite(item.rt_apex_min)?[`RT ${item.rt_apex_min.toFixed(2)} min`]:[])].join(' · ');
   const state={id:items[0]?.id,visible:new Set(samples.map(s=>s.id))};
   const curveUi={model:null,query:'',sort:'order',collapsed:new Set(),pinned:null,hover:null,observer:null};
   cleanups.push(()=>curveUi.observer?.disconnect());
@@ -638,7 +639,7 @@
     const zoom=event.target.closest('[data-zoom]');
     if(!zoom)return;
     dialogOpener=zoom;
-    $('zoom-title').textContent=`${itemTitle(item)} · 所有可見樣本 · ${timeAxisTitle(zoom.dataset.zoom)}`;
+    $('zoom-title').textContent=`${zoomSubject(item)} · 所有可見樣本 · ${timeAxisTitle(zoom.dataset.zoom)}`;
     setHTML($('zoom-container'),plot(item,zoom.dataset.zoom)+(mode==='curves'?curveWindowNotes(item):''));
     $('zoom-dialog').showModal();
     if(mode==='curves')applyCurveEmphasis();

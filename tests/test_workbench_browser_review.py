@@ -327,12 +327,14 @@ def test_untargeted_review_starts_with_results_and_explains_missing_curves(
     overview.get_by_role("button", name="瀏覽矩陣 feature").click()
     expect(page.locator("#item-list button")).to_have_count(3)
     expect(page.locator("#item-list button").first).to_be_enabled()
+    expect(page.locator("#item-kind")).to_be_empty()
     expect(page.locator("#scope-buttons button")).to_have_text(
         ["矩陣3", "跨列競用1", "未採用1", "候選1"]
     )
     page.locator("#scope-buttons button", has_text="未採用").click()
     expect(page.locator("#result-scope")).to_have_text("未採用的 feature")
     expect(page.locator("#list-summary")).to_have_text("1 筆")
+    expect(page.locator("#item-kind")).not_to_be_empty()
     expect(
         page.locator("#inline-curve-review").locator(".curve-sample-row").first
     ).to_contain_text("5.000e+2")

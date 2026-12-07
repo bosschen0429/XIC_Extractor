@@ -72,7 +72,8 @@
 .xic-inspector .dialog-header { display:flex;align-items:center;justify-content:space-between;margin-bottom:0.75rem; }
 .xic-inspector .dialog-header h3 { font-size:1rem; }
 .xic-inspector .dialog-header button { border:0;background:none;font-size:1.375rem;line-height:1; }
-.xic-inspector .zoom-container svg { width:100%;height:auto;max-height:70vh; }
+.xic-inspector [data-inspector-id="zoom-dialog"] { width:min(90rem,96vw); }
+.xic-inspector .zoom-container svg { width:100%;height:auto;max-height:78vh; }
 .xic-inspector svg .plot-label { fill:var(--muted);font-size:0.75rem; }
 .xic-inspector svg .plot-grid { stroke:var(--line); }
 .xic-inspector svg .plot-axis { fill:none;stroke:#91a0a8; }
