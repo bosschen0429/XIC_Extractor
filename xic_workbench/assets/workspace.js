@@ -57,13 +57,10 @@ function supportsNearestSearch() {
   return state.page?.source_kind !== "targeted_workbook" &&
     ["matrix", "unresolved"].includes(state.page?.review_scope);
 }
-function nearestSearchMode() {
-  return supportsNearestSearch() && $("untargeted-search-mode").value === "nearest";
-}
 function validateNearestMz() {
   const text = $("nearest-mz").value.trim();
   const value = Number(text);
-  const invalid = nearestSearchMode() && text !== "" &&
+  const invalid = supportsNearestSearch() && text !== "" &&
     (!Number.isFinite(value) || value <= 0);
   const message = invalid ? "請輸入大於 0 的 m/z，或留白瀏覽全部。" : "";
   $("nearest-mz").setCustomValidity(message);
@@ -73,10 +70,8 @@ function validateNearestMz() {
   return !invalid;
 }
 function syncQueryMode() {
-  const nearest = nearestSearchMode(), busy = state.busy;
-  $("untargeted-search").hidden = !supportsNearestSearch();
-  $("untargeted-search-mode").disabled = busy || !supportsNearestSearch();
-  $("nearest-mz-field").hidden = !nearest;
+  const nearest = supportsNearestSearch(), busy = state.busy;
+  $("untargeted-search").hidden = !nearest;
   $("nearest-mz").disabled = busy || !nearest;
   $("exact-mz-range").hidden = nearest;
   for (const id of ["mz-min", "mz-max"]) $(id).disabled = busy || nearest;
@@ -253,7 +248,7 @@ function emptyResultGuidance() {
     parts.push(`樣本：${sample?.label || filters.sample_id}`);
   }
   if (filters.attention_only) parts.push("需先看");
-  if (filters.nearest_mz != null) parts.push(`約略 m/z：${filters.nearest_mz}`);
+  if (filters.nearest_mz != null) parts.push(`m/z：${filters.nearest_mz}`);
   for (const [key, label] of [["mz_min", "m/z ≥"], ["mz_max", "m/z ≤"], ["rt_min", "RT ≥"], ["rt_max", "RT ≤"]]) {
     if (filters[key] != null) parts.push(`${label} ${filters[key]}${key.startsWith("rt_") ? " min" : ""}`);
   }
@@ -392,7 +387,6 @@ function renderPage(page) {
   const targeted = page.source_kind === "targeted_workbook";
   const nearest = Number.isFinite(page.nearest_mz);
   if (nearest) {
-    $("untargeted-search-mode").value = "nearest";
     if (Number($("nearest-mz").value) !== page.nearest_mz)
       $("nearest-mz").value = String(page.nearest_mz);
     state.filters = {nearest_mz: page.nearest_mz, review_scope: page.review_scope};
@@ -595,7 +589,7 @@ async function loadBatch(reviewPaths) {
   return page;
 }
 function queryFields() {
-  const nearest = nearestSearchMode();
+  const nearest = supportsNearestSearch();
   const filters = state.page?.source_kind === "targeted_workbook"
     ? { target_role: $("target-role").value, target_id: $("target-id").value.trim(), sample_id: $("target-sample").value, attention_only: $("target-attention").checked }
     : { review_scope: state.page.review_scope,
@@ -660,7 +654,6 @@ $("open-form").addEventListener("submit", (event) => {
   event.preventDefault();
   action(openBatch, "正在讀取批次結果…");
 });
-$("untargeted-search-mode").addEventListener("change", syncQueryMode);
 $("nearest-mz").addEventListener("input", validateNearestMz);
 $("query-form").addEventListener("submit", (event) => {
   event.preventDefault();

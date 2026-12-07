@@ -381,11 +381,7 @@
               <label class="check-line" data-targeted-only><input id="target-attention" type="checkbox" data-idle />只列需先看的目標</label>
             </div>
             <div id="untargeted-search" hidden>
-              <select id="untargeted-search-mode" aria-label="搜尋方式" data-idle>
-                <option value="nearest">約略 m/z</option>
-                <option value="exact">精確範圍</option>
-              </select>
-              <label id="nearest-mz-field" class="field"><span class="sr-only">約略 m/z</span>
+              <label class="field"><span class="sr-only">m/z</span>
                 <input id="nearest-mz" type="text" inputmode="decimal"
                   placeholder="m/z，留白瀏覽全部" aria-describedby="nearest-mz-error"
                   data-idle />
@@ -451,9 +447,9 @@
             tabindex="-1"
           ></div>
           <div class="pagination">
-            <button id="previous" type="button">前 25 筆</button
+            <button id="previous" type="button">上一頁</button
             ><span id="page-label"></span
-            ><button id="next" type="button">後 25 筆</button>
+            ><button id="next" type="button">下一頁</button>
           </div>
         </aside>
         <section class="detail-card">

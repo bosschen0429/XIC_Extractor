@@ -124,9 +124,9 @@ def test_nearest_mz_search_ranks_before_paging_and_keeps_optional_rt(
     page.locator("#source").fill(str(report))
     page.locator("#open-form button[type=submit]").click()
     page.get_by_role("button", name="瀏覽矩陣 feature").click()
-    expect(page.locator("#untargeted-search-mode")).to_have_value("nearest")
     expect(page.locator("#review-range-filters")).not_to_have_attribute("open", "")
     page.locator("#review-range-filters summary").click()
+    expect(page.locator("#exact-mz-range")).to_be_hidden()
     expect(page.locator("#rt-min")).to_be_visible()
     expect(page.locator("#rt-min")).to_have_value("")
     page.locator("#nearest-mz").fill("123.4000")
@@ -165,7 +165,7 @@ def test_nearest_mz_search_ranks_before_paging_and_keeps_optional_rt(
     assert [path.read_bytes() for path in (report, matrix)] == before
 
 
-def test_nearest_mode_ignores_exact_filters_and_rejects_invalid_input(
+def test_matrix_search_sends_only_nearest_mz_and_rejects_invalid_input(
     workbench, tmp_path
 ):
     from tests.inspector_fixtures import create_nearest_review_batch
@@ -176,15 +176,6 @@ def test_nearest_mode_ignores_exact_filters_and_rejects_invalid_input(
     page.locator("#source").fill(str(report))
     page.locator("#open-form button[type=submit]").click()
     page.get_by_role("button", name="瀏覽矩陣 feature").click()
-    page.locator("#untargeted-search-mode").select_option("exact")
-    page.locator("#review-range-filters summary").click()
-    page.locator("#mz-min").fill("123.4")
-    page.locator("#mz-max").fill("123.4")
-    page.locator("#query-form button[type=submit]").click()
-    expect(page.locator("#item-list button")).to_have_count(1)
-    expect(page.locator("#item-list .item-top strong")).to_have_text("m/z 123.4012")
-    expect(page.locator("#nearest-results-note")).to_be_hidden()
-    page.locator("#untargeted-search-mode").select_option("nearest")
     expect(page.locator("#mz-min")).to_be_disabled()
     page.locator("#nearest-mz").fill("123.4")
     with page.expect_request("**/api/query") as request:
@@ -939,12 +930,7 @@ def test_targeted_zero_results_explain_applied_filters_and_restore_one_condition
     assert workbook.read_bytes() == original
 
 
-@pytest.mark.parametrize("mode", ["nearest", "exact"])
-def test_untargeted_zero_results_keep_search_mode_and_remaining_bounds(
-    workbench,
-    tmp_path,
-    mode,
-):
+def test_untargeted_zero_results_keep_mz_and_remaining_bounds(workbench, tmp_path):
     from tests.inspector_fixtures import create_nearest_review_batch
 
     page = workbench
@@ -954,13 +940,8 @@ def test_untargeted_zero_results_keep_search_mode_and_remaining_bounds(
     page.locator("#source").fill(str(report))
     page.locator("#open-form button[type=submit]").click()
     page.get_by_role("button", name="瀏覽矩陣 feature").click()
-    page.locator("#untargeted-search-mode").select_option(mode)
     page.locator("#review-range-filters summary").click()
-    if mode == "nearest":
-        page.locator("#nearest-mz").fill("123.4")
-    else:
-        page.locator("#mz-min").fill("123.4")
-        page.locator("#mz-max").fill("123.4")
+    page.locator("#nearest-mz").fill("123.4")
     page.locator("#rt-min").fill("20")
     page.locator("#query-form button[type=submit]").click()
     empty = page.locator("#selection-empty")
@@ -973,18 +954,12 @@ def test_untargeted_zero_results_keep_search_mode_and_remaining_bounds(
     page.locator("#query-form button[type=submit]").click()
     expect(empty).to_be_hidden()
     expect(page.locator("#item-list .item[aria-current=true]")).to_have_count(1)
-    expect(page.locator("#untargeted-search-mode")).to_have_value(mode)
     titles = page.locator("#item-list .item-top strong")
-    if mode == "nearest":
-        expect(page.locator("#nearest-mz")).to_have_value("123.4")
-        expect(titles).to_have_count(25)
-        expect(titles.nth(0)).to_have_text("m/z 123.3998")
-        expect(titles.nth(1)).to_have_text("m/z 123.4003")
-        expect(page.locator("#list-summary")).to_contain_text("32")
-    else:
-        expect(page.locator("#mz-min")).to_have_value("123.4")
-        expect(page.locator("#mz-max")).to_have_value("123.4")
-        expect(titles).to_have_text(["m/z 123.4012"])
+    expect(page.locator("#nearest-mz")).to_have_value("123.4")
+    expect(titles).to_have_count(25)
+    expect(titles.nth(0)).to_have_text("m/z 123.3998")
+    expect(titles.nth(1)).to_have_text("m/z 123.4003")
+    expect(page.locator("#list-summary")).to_contain_text("32")
     assert [path.read_bytes() for path in (report, matrix)] == original
 
 
