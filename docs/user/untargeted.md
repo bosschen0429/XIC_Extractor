@@ -18,7 +18,7 @@
 
 分析完成後，你可以直接下載原始矩陣 `alignment_matrix.tsv`，或按 **檢閱結果** 進入 feature 清單核對每一個訊號。
 
-![Untargeted 檢閱畫面：左側列出 8 個 feature，右側顯示 m/z 258.1085 的疊加峰形與 8 針樣本明細](assets/untargeted-review.png)
+![Untargeted 檢閱畫面：左側列出整理後保留的 5 個 feature，右側顯示 m/z 258.1085 的疊加峰形與 8 針樣本明細](assets/untargeted-review.png)
 
 拿圖中選取的 **`m/z 258.1085 · RT 9.05 min`** 來看，這 8 針裡同時出現了三種典型狀況：
 
