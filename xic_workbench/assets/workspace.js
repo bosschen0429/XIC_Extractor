@@ -584,7 +584,8 @@ function restoreDetail(detail) {
   $("job-progress").hidden = true;
   const targeted = state.page.source_kind === "targeted_workbook";
   (targeted ? $("recorded-review") : $("inline-curves")).after($("curve-settings"));
-  $("item-kind").textContent = targeted ? "" : item.title;
+  const matrixRow = ["matrix", "unresolved", "curation_removed"].includes(state.page.review_scope);
+  $("item-kind").textContent = targeted || matrixRow ? "" : item.title;
   const kept = state.page.items.find((listed) => listed.id === item.id)?.curation_kept;
   $("item-kept").hidden = !kept;
   $("item-kept").textContent = kept ? `${keptLabel(kept)} →` : "";

@@ -901,15 +901,22 @@ def test_sample_table_focus_names_and_colours_stay_bound_to_each_sample(review_p
 def test_enlarged_curves_pin_and_unpin_samples_without_hiding_other_curves(review_page):
     page = review_page
     payload, catalog = _sample_table_payload()
-    page.set_content('<div id="host"></div>')
+    payload["items"][0] |= {"precursor_mz": 258.1085, "rt_apex_min": 9.05}
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.set_content('<div id="host" style="width:900px"></div>')
     _load_view_assets(page)
     page.evaluate(
         "payload=>XicInspector.mount(document.getElementById('host'),payload,{mode:'curves'})",
         payload,
     )
     root = page.locator("#host")
+    inline = _control(root, "svg-raw").locator("svg").bounding_box()
     root.get_by_role("button", name="放大層析圖").click()
     dialog = _control(root, "zoom-dialog")
+    expect(dialog.locator("h3")).to_have_text(
+        "saved group · m/z 258.1085 · RT 9.05 min · 所有可見樣本 · 峰頂置中"
+    )
+    assert dialog.locator("svg").first.bounding_box()["width"] > inline["width"] * 1.2
     line = dialog.locator('polyline[data-sample-id="sample-3"]')
     point = line.evaluate("""line=>{
         const svg=line.ownerSVGElement, point=svg.createSVGPoint();
