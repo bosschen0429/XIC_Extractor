@@ -1270,6 +1270,8 @@ def paired_curve_payload():
                     ],
                     "provenance": {"mz": mz, "ppm": 5},
                     "apex_rt": None,
+                    "bound_left_rt": 8.9 if label == "ISTD" else None,
+                    "bound_right_rt": 9.1 if label == "ISTD" else None,
                     "quality_flags": {
                         "target_label": label,
                         "paired_istd": label == "ISTD",
@@ -1308,6 +1310,10 @@ def test_targeted_curve_rendering_preserves_raw_spikes_and_independent_scales(
     review = page.locator("#host")
     expect(review.locator(".tx-chart-title")).to_have_text(["Analyte", "ISTD"])
     expect(review.locator(".tx-chart-meta").first).to_contain_text("面積 ND")
+    expect(review.locator(".tx-chart-meta").first).not_to_contain_text("積分")
+    expect(review.locator(".tx-chart-meta").nth(1)).to_contain_text(
+        "積分 8.9000–9.1000 min"
+    )
     expect(review.locator(".tx-support-note")).to_contain_text("原始訊號支撐不足")
     expect(review.locator(".tx-support-note")).to_contain_text("僅依本次讀取的 XIC")
     raw = review.locator(".tx-chart").first.locator('circle[data-kind="raw"]')
@@ -1393,13 +1399,11 @@ def test_targeted_rows_keep_rare_detection_and_labels_in_place(review_page, tmp_
     expect(rows.nth(2).locator(".tgt-sample")).to_have_text("S3")
     expect(rows.nth(2).locator(".tgt-badge")).to_have_text("與多數不同")
     expect(rows.nth(2).locator(".tgt-istd").first).to_contain_text("1.00E+03")
-    rows.nth(2).locator(".tgt-sample").click()
-    detail = review.locator(".tgt-table tbody tr:nth-child(4)")
-    expect(detail).to_have_class("tgt-detail-row")
-    expect(detail).to_contain_text("積分範圍")
-    expect(detail).not_to_contain_text("NL 證據")
-    expect(detail).not_to_contain_text("配對 ISTD（ISTD）")
-    expect(detail).not_to_contain_text("檢閱註記")
+    method = review.locator(".tgt-method")
+    method.locator("summary").first.click()
+    expect(method).to_contain_text("NL (Da)未提供")
+    expect(method).not_to_contain_text("NL 容差")
+    expect(method).not_to_contain_text("樣本適用範圍")
 
 
 def test_targeted_result_opens_on_the_rows_to_check_first(review_page, tmp_path):

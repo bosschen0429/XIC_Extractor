@@ -432,7 +432,6 @@ navigation.register("review", {
 async function openTargetedResults(target = "", attentionOnly = false) {
   navigation.push();
   $("query-form").reset();
-  $("target-attention").checked = attentionOnly;
   if (await query(0, {target_id: target, attention_only: attentionOnly}))
     $("source-card").scrollIntoView({ block: "start" });
 }
@@ -578,7 +577,7 @@ function restoreDetail(detail) {
   state.curveView = null;
   state.detail = detail;
   const item = detail.item;
-  if (isDeltaMass(state.page)) $("curve-settings").open = false;
+  $("curve-settings").open = false;
   state.pendingCurves = null;
   state.curveCache.clear();
   $("selection").hidden = false;
@@ -655,7 +654,7 @@ async function loadBatch(reviewPaths, keepCuration = false) {
 function queryFields() {
   const nearest = supportsNearestSearch();
   const filters = state.page?.source_kind === "targeted_workbook"
-    ? { target_role: $("target-role").value, target_id: $("target-id").value.trim(), sample_id: $("target-sample").value, attention_only: $("target-attention").checked }
+    ? { target_role: $("target-role").value, target_id: $("target-id").value.trim(), sample_id: $("target-sample").value }
     : { review_scope: state.page.review_scope,
       ...(isDeltaMass(state.page) ? {sample_id: $("target-sample").value} : {}) };
   if (nearest) {
@@ -725,11 +724,16 @@ $("query-form").addEventListener("submit", (event) => {
   event.preventDefault();
   action(() => query(0, queryFields()), "正在搜尋全批結果…");
 });
+$("query-form").addEventListener("keydown", (event) => {
+  if (event.key !== "Enter" || !event.target.matches("input")) return;
+  event.preventDefault();
+  $("query-form").requestSubmit();
+});
 $("target-role").addEventListener("change", () => {
   $("target-id").value = "";
   action(() => query(0, queryFields()), "正在更新類別結果…");
 });
-for (const id of ["target-id", "target-sample", "target-attention"]) {
+for (const id of ["target-id", "target-sample"]) {
   $(id).addEventListener("change", () =>
     action(() => query(0, queryFields()), "正在更新結果…"),
   );
@@ -750,12 +754,6 @@ $("adjust-curation").addEventListener("click", () => {
   navigation.push();
   showCuration();
 });
-$("reset-query").addEventListener("click", () =>
-  action(async () => {
-    $("query-form").reset();
-    await query(0, {});
-  }, "正在讀取全批結果…"),
-);
 $("previous").addEventListener("click", () =>
   action(() => query(Math.max(0, state.page.offset - 25)), "正在載入上一頁…"),
 );

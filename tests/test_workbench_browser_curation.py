@@ -566,11 +566,12 @@ def test_curated_result_names_its_curation_and_lists_removed_rows(workbench, tmp
             str(tmp_path),
         )
 
+    page.locator("#review-range-filters summary").click()
     pending = []
     page.route("**/api/query", lambda route: pending.append(route))
     try:
         with page.expect_request("**/api/query"):
-            page.locator("#query-form button[type=submit]").click()
+            page.locator("#rt-min").press("Enter")
         publish("matrix_curation_20261102_090000")
         expect(page.locator("#batch-title")).to_have_attribute(
             "title", re.compile("依整理結果 matrix_curation_20261101_090000$")

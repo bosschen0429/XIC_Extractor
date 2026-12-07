@@ -157,8 +157,6 @@ export function createCurveReview(state, {action, controls, status, curveStatus}
     $("xic-navigation").hidden = !targeted;
     if (targeted) {
       $("xic-sample").value = [...state.samples][0];
-      const ids = curveSequence(), index = ids.indexOf($("xic-sample").value);
-      $("xic-position").textContent = index < 0 ? "" : `${index + 1} / ${ids.length}`;
       const note = state.curveNotes?.[$("xic-sample").value];
       $("xic-note").textContent = note || "";
       $("xic-note").hidden = !$("xic-note").textContent;

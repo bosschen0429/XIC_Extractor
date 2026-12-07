@@ -20,7 +20,6 @@ export function renderTargetedOverview(summary, openResults) {
   title.title = `需先看：各目標中占 ${Math.round(summary.minority_share * 100)}% 以下的一方；只影響閱讀順序，不改判定。`;
   heading.append(title);
   const actions = node("div", undefined, "overview-actions");
-  if (summary.focus_count) actions.append(resultButton(`先看這 ${count(summary.focus_count)} 筆 →`, "", true, "primary"));
   actions.append(resultButton("查看所有樣本結果 →"));
   heading.append(actions);
   const metrics = node("div", undefined, "overview-metrics");

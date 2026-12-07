@@ -129,7 +129,7 @@ def test_nearest_mz_search_ranks_before_paging_and_keeps_optional_rt(
     expect(page.locator("#rt-min")).to_have_value("")
     page.locator("#nearest-mz").fill("123.4000")
     with page.expect_response("**/api/query") as query:
-        page.locator("#query-form button[type=submit]").click()
+        page.locator("#nearest-mz").press("Enter")
     titles = page.locator("#item-list .item-top strong")
     expect(titles).to_have_count(25)
     expect(titles.nth(0)).to_have_text("m/z 123.3998")
@@ -148,14 +148,14 @@ def test_nearest_mz_search_ranks_before_paging_and_keeps_optional_rt(
     expect(titles.nth(0)).to_have_text("m/z 123.3998")
 
     page.locator("#rt-min").fill("0.5")
-    page.locator("#query-form button[type=submit]").click()
+    page.locator("#nearest-mz").press("Enter")
     expect(titles.nth(0)).to_have_text("m/z 123.4003")
     page.locator("#next").click()
     expect(titles).to_have_count(6)
     expect(titles.last).to_have_text("m/z 123.4012")
-    page.locator("#reset-query").click()
-    expect(page.locator("#nearest-mz")).to_have_value("")
-    expect(page.locator("#rt-min")).to_have_value("")
+    page.locator("#nearest-mz").fill("")
+    page.locator("#rt-min").fill("")
+    page.locator("#rt-min").press("Enter")
     expect(page.locator("#nearest-results-note")).to_be_hidden()
     expect(page.locator("#list-summary")).to_have_text("")
     expect(titles).to_have_count(25)
@@ -176,7 +176,7 @@ def test_matrix_search_sends_only_nearest_mz_and_rejects_invalid_input(
     expect(page.locator("#mz-min")).to_be_disabled()
     page.locator("#nearest-mz").fill("123.4")
     with page.expect_request("**/api/query") as request:
-        page.locator("#query-form button[type=submit]").click()
+        page.locator("#nearest-mz").press("Enter")
     filters = request.value.post_data_json
     assert filters["nearest_mz"] == 123.4
     assert "mz_min" not in filters and "mz_max" not in filters
@@ -188,11 +188,11 @@ def test_matrix_search_sends_only_nearest_mz_and_rejects_invalid_input(
         page.locator("#nearest-mz").fill(invalid)
         expect(page.locator("#nearest-mz-error")).to_contain_text("大於 0 的 m/z")
         assert not page.locator("#query-form").evaluate("form => form.checkValidity()")
-        page.locator("#query-form button[type=submit]").click()
+        page.locator("#nearest-mz").press("Enter")
         expect(page.locator("#list-summary")).to_contain_text("123.4")
     page.locator("#nearest-mz").fill("123.4000")
     expect(page.locator("#nearest-mz-error")).to_be_hidden()
-    page.locator("#query-form button[type=submit]").click()
+    page.locator("#nearest-mz").press("Enter")
     expect(page.locator("#item-list .item-top strong").first).to_have_text(
         "m/z 123.3998"
     )
@@ -521,9 +521,9 @@ def test_review_back_forward_preserves_target_and_filters(workbench, tmp_path):
     _open_results(page)
     page.locator("#source").fill(str(workbook))
     page.locator("#open-form button[type=submit]").click()
-    page.locator("#targeted-overview td button", has_text="Analyte").click()
+    page.locator("#targeted-overview .focus-link").first.click()
     expect(page.locator("#item-title")).to_contain_text("Analyte")
-    page.locator("#target-attention").check()
+    expect(page.locator("#curve-settings")).not_to_have_attribute("open", "")
     expect(
         page.locator("#recorded-review").locator(".tgt-table tbody tr:not([hidden])")
     ).to_have_count(1)
@@ -532,7 +532,6 @@ def test_review_back_forward_preserves_target_and_filters(workbench, tmp_path):
     page.go_forward()
     expect(page.locator("#review")).to_be_visible()
     expect(page.locator("#target-id")).to_have_value("Analyte")
-    expect(page.locator("#target-attention")).to_be_checked()
     expect(
         page.locator("#recorded-review").locator(".tgt-table tbody tr:not([hidden])")
     ).to_have_count(1)
@@ -543,7 +542,7 @@ def test_review_back_forward_preserves_target_and_filters(workbench, tmp_path):
     _view(page, "targeted")
     page.go_back()
     expect(page.locator("#analysis-result")).to_be_visible()
-    expect(page.locator("#target-attention")).to_be_checked()
+    expect(page.locator("#target-id")).to_have_value("Analyte")
     page.go_forward()
     expect(page.locator("#workspace-targeted")).to_be_visible()
 
@@ -640,7 +639,9 @@ def test_review_overview_button_skips_workspace_tab_history(workbench, tmp_path)
     expect(page.locator("#item-title")).to_contain_text("Analyte")
 
 
-def test_read_first_opens_on_minority_rows_and_clearing_lists_all(workbench, tmp_path):
+def test_read_first_opens_on_minority_rows_and_all_lists_every_sample(
+    workbench, tmp_path
+):
     from tests.xic_inspector_targeted_workbook_fixtures import (
         write_rare_detection_workbook,
     )
@@ -652,7 +653,7 @@ def test_read_first_opens_on_minority_rows_and_clearing_lists_all(workbench, tmp
     page.locator("#open-form button[type=submit]").click()
     analyte = page.locator("#targeted-overview tbody tr").filter(has_text="Analyte")
     expect(analyte.locator(".focus-link")).to_have_text("1 筆 · 是否抓錯峰")
-    page.locator("#targeted-overview .overview-actions .primary").click()
+    analyte.locator(".focus-link").click()
     review = page.locator("#recorded-review")
     rows = review.locator(".tgt-table tbody tr:not([hidden])")
     expect(rows).to_have_count(1)
@@ -664,12 +665,7 @@ def test_read_first_opens_on_minority_rows_and_clearing_lists_all(workbench, tmp
     )
     expect(review.locator(".tgt-focus-banner")).to_have_count(0)
     expect(review.locator(".tgt-badge.attention:visible")).to_have_count(0)
-    expect(page.locator(".item .chip")).to_have_count(0)
-    target = page.locator(".item[aria-current=true] .item-top strong").inner_text()
-    page.locator("#target-attention").uncheck()
-    expect(page.locator("#selection-empty")).to_be_hidden()
-    expect(page.locator(".item .chip.warn")).to_have_text(["需先看"])
-    page.locator(".item").filter(has_text=target).first.click()
+    review.locator(".tgt-filter button", has_text="全部").click()
     expect(rows).to_have_count(5)
     expect(review.locator(".tgt-badge.attention:visible")).to_have_count(1)
 
@@ -777,7 +773,6 @@ def test_targeted_role_change_preserves_other_filter_inputs(role_review):
     ):
         page.locator(f"#{field_id}").fill(value)
     page.locator("#target-id").select_option("Alpha")
-    page.locator("#target-attention").check()
     expect(titles).to_have_text(["Alpha"])
     expect(names).to_have_text(["全部目標", "Alpha", "Beta"])
     with page.expect_request("**/api/query") as grouped:
@@ -786,7 +781,6 @@ def test_targeted_role_change_preserves_other_filter_inputs(role_review):
         "target_role": "ISTD",
         "target_id": "",
         "sample_id": "S3",
-        "attention_only": True,
         "mz_min": 250,
         "mz_max": 400,
         "rt_min": 8,
@@ -797,13 +791,7 @@ def test_targeted_role_change_preserves_other_filter_inputs(role_review):
     } == expected_filters
     expect(page.locator("#target-id")).to_have_value("")
     expect(names).to_have_text(["全部目標", "Gamma"])
-    empty = page.locator("#selection-empty")
-    expect(empty.locator("h2")).to_have_text("沒有符合的結果")
-    expect(empty).to_contain_text("ISTD")
     expect(page.locator("#target-sample")).to_have_value("S3")
-    expect(page.locator("#target-attention")).to_be_checked()
-    page.locator("#target-attention").uncheck()
-    expect(empty).to_be_hidden()
     expect(titles).to_have_text(["Gamma"])
     expect(page.locator("#item-title")).to_contain_text("Gamma")
     expect(
@@ -816,7 +804,7 @@ def test_targeted_role_change_preserves_other_filter_inputs(role_review):
     expect(titles).to_have_text(["Alpha", "Beta"])
 
 
-def test_targeted_role_history_and_reset_restore_available_targets(role_review):
+def test_targeted_role_history_restores_available_targets(role_review):
     page = role_review
     role = page.locator("#target-role")
     names = page.locator("#target-id option")
@@ -845,14 +833,6 @@ def test_targeted_role_history_and_reset_restore_available_targets(role_review):
     expect(names).to_have_text(["全部目標", "Gamma"])
     expect(page.locator("#target-id")).to_have_value("")
     expect(titles).to_have_text(["Gamma"])
-    page.locator("#reset-query").click()
-    expect(role).to_have_value("")
-    expect(names).to_have_text(["全部目標", "Alpha", "Beta", "Gamma"])
-    expect(titles).to_have_text(["Alpha", "Beta", "Gamma"])
-    expect(page.locator("#target-sample")).to_have_value("")
-    expect(page.locator("#target-attention")).not_to_be_checked()
-    role.select_option("ISTD")
-    expect(names).to_have_text(["全部目標", "Gamma"])
     page.locator("#batch-title").click()
     page.locator("#targeted-overview td button", has_text="Alpha").click()
     expect(role).to_have_value("")
@@ -876,27 +856,29 @@ def test_targeted_zero_results_explain_applied_filters_and_restore_one_condition
     _open_results(page)
     page.locator("#source").fill(str(workbook))
     page.locator("#open-form button[type=submit]").click()
-    page.locator("#targeted-overview td button", has_text="Analyte").click()
-    page.locator("#target-attention").check()
+    page.locator("#targeted-overview .overview-actions button").click()
+    page.locator("#target-role").select_option("ISTD")
     page.locator("#target-sample").select_option("S3")
-    page.locator("#target-id").select_option("ISTD")
+    page.locator("#review-range-filters summary").click()
+    page.locator("#rt-min").fill("100")
+    page.locator("#rt-min").press("Enter")
     empty = page.locator("#selection-empty")
     expect(empty).to_be_visible()
     expect(empty.locator("h2")).to_have_text("沒有符合的結果")
-    for condition in ("目標：ISTD", "樣本：S3", "需先看"):
+    for condition in ("類別：ISTD", "樣本：S3", "RT ≥ 100"):
         expect(empty).to_contain_text(condition)
     expect(page.locator(".pagination")).to_be_hidden()
     expect(page.locator("#selection")).to_be_hidden()
     _view(page, "untargeted")
     page.go_back()
     expect(empty.locator("h2")).to_have_text("沒有符合的結果")
-    expect(page.locator("#target-id")).to_have_value("ISTD")
-    expect(page.locator("#target-attention")).to_be_checked()
+    expect(page.locator("#target-role")).to_have_value("ISTD")
+    expect(page.locator("#rt-min")).to_have_value("100")
 
     pending = []
     page.route("**/api/query", lambda route: pending.append(route))
     with page.expect_request("**/api/query"):
-        page.locator("#target-id").select_option("Analyte")
+        page.locator("#target-sample").select_option("")
     expect(empty.locator("h2")).to_have_text("正在查詢結果…")
     pending.pop().fulfill(status=500, json={"error": "查詢測試失敗"})
     expect(empty.locator("h2")).to_have_text("查詢未完成")
@@ -907,12 +889,13 @@ def test_targeted_zero_results_explain_applied_filters_and_restore_one_condition
         "500 (Internal Server Error)"
     )
     page.unroute("**/api/query")
-    page.locator("#target-id").select_option("ISTD")
+    page.locator("#target-sample").select_option("S3")
     expect(empty.locator("h2")).to_have_text("沒有符合的結果")
-    page.locator("#target-attention").uncheck()
+    page.locator("#rt-min").fill("")
+    page.locator("#rt-min").press("Enter")
     expect(empty).to_be_hidden()
     expect(page.locator("#item-title")).to_contain_text("ISTD")
-    expect(page.locator("#target-id")).to_have_value("ISTD")
+    expect(page.locator("#target-role")).to_have_value("ISTD")
     expect(page.locator("#target-sample")).to_have_value("S3")
     expect(
         page.locator("#recorded-review .tgt-table tbody tr:not([hidden])")
@@ -932,7 +915,7 @@ def test_untargeted_zero_results_keep_mz_and_remaining_bounds(workbench, tmp_pat
     page.locator("#review-range-filters summary").click()
     page.locator("#nearest-mz").fill("123.4")
     page.locator("#rt-min").fill("20")
-    page.locator("#query-form button[type=submit]").click()
+    page.locator("#nearest-mz").press("Enter")
     empty = page.locator("#selection-empty")
     expect(empty.locator("h2")).to_have_text("沒有符合的結果")
     for condition in ("範圍：矩陣", "123.4", "RT ≥ 20"):
@@ -940,7 +923,7 @@ def test_untargeted_zero_results_keep_mz_and_remaining_bounds(workbench, tmp_pat
     expect(page.locator(".pagination")).to_be_hidden()
     expect(page.locator("#review-range-filters")).to_have_attribute("open", "")
     page.locator("#rt-min").fill("")
-    page.locator("#query-form button[type=submit]").click()
+    page.locator("#nearest-mz").press("Enter")
     expect(empty).to_be_hidden()
     expect(page.locator("#item-list .item[aria-current=true]")).to_have_count(1)
     titles = page.locator("#item-list .item-top strong")
@@ -964,15 +947,17 @@ def test_zero_result_history_discards_pending_query_feedback(
     _open_results(page)
     page.locator("#source").fill(str(workbook))
     page.locator("#open-form button[type=submit]").click()
-    page.locator("#targeted-overview td button", has_text="Analyte").click()
-    page.locator("#target-attention").check()
-    page.locator("#target-id").select_option("ISTD")
+    page.locator("#targeted-overview .overview-actions button").click()
+    page.locator("#target-role").select_option("ISTD")
+    page.locator("#review-range-filters summary").click()
+    page.locator("#rt-min").fill("100")
+    page.locator("#rt-min").press("Enter")
     empty = page.locator("#selection-empty")
     expect(empty.locator("h2")).to_have_text("沒有符合的結果")
     pending = []
     page.route("**/api/query", lambda route: pending.append(route))
     with page.expect_request("**/api/query"):
-        page.locator("#target-id").select_option("Analyte")
+        page.locator("#target-role").select_option("Analyte")
     expect(empty.locator("h2")).to_have_text("正在查詢結果…")
     _view(page, "untargeted")
     page.go_back()
@@ -986,8 +971,8 @@ def test_zero_result_history_discards_pending_query_feedback(
         pending.pop().fulfill(status=500, json={"error": "Discarded query failure"})
     browser_errors.remove(expected_http_error)
     expect(empty.locator("h2")).to_have_text("沒有符合的結果")
-    expect(empty).to_contain_text("目標：ISTD")
-    expect(empty).to_contain_text("需先看")
+    expect(empty).to_contain_text("類別：ISTD")
+    expect(empty).to_contain_text("RT ≥ 100")
     expect(page.locator("#status")).not_to_contain_text("Discarded query failure")
 
 

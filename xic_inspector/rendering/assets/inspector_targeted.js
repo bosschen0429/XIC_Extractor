@@ -62,7 +62,8 @@
         const head = node('div', undefined, 'tx-chart-heading');
         const identity = node('div');
         identity.append(node('span', paired ? '配對 ISTD' : flags.target_role === 'ISTD' ? 'ISTD' : '目標', 'tx-role'), node('h2', flags.target_label, 'tx-chart-title'));
-        const metadata = node('p', `m/z ${curve.provenance.mz.toFixed(4)} · 保存 RT ${finite(curve.apex_rt) ? curve.apex_rt.toFixed(4) + ' min' : '—'} · 面積 ${area(flags.saved_area)}`, 'tx-chart-meta');
+        const integrated = finite(curve.bound_left_rt) && finite(curve.bound_right_rt) ? ` · 積分 ${curve.bound_left_rt.toFixed(4)}–${curve.bound_right_rt.toFixed(4)} min` : '';
+        const metadata = node('p', `m/z ${curve.provenance.mz.toFixed(4)} · 保存 RT ${finite(curve.apex_rt) ? curve.apex_rt.toFixed(4) + ' min' : '—'}${integrated} · 面積 ${area(flags.saved_area)}`, 'tx-chart-meta');
         head.append(identity, metadata); card.append(head);
         const failures = flags.reference_support_failures || [];
         const supportReason = failures.includes('insufficient_original_xic_support')
@@ -198,30 +199,16 @@
       }
       const thead = element('thead');thead.append(head);
       const body = element('tbody');
-      let openRow = null;
-      const closeDetail = () => {
-        if (!openRow) return;
-        openRow.detail.remove();
-        openRow.row.classList.remove('selected');
-        openRow.button.setAttribute('aria-expanded', 'false');
-        openRow = null;
-      };
-      const detailFor = record => {
-        const panel = element('div', undefined, 'tgt-evidence');
-        panel.append(facts([['積分範圍', range(record.PeakStart, record.PeakEnd)]]));
-        return panel;
-      };
       const rows = records.map(record => {
         const row = element('tr');
-        const sampleCell = element('td'), button = element('button', record.SampleName, 'tgt-sample');
-        button.type = 'button';button.setAttribute('aria-expanded', 'false');
+        const sampleCell = element('td'), name = element('span', record.SampleName, 'tgt-sample');
         const grouped = groupOf.get(record.SampleName);
         if (grouped?.group_color) {
           const dot = element('span', undefined, 'sample-dot');
           dot.style.background = grouped.group_color;
           sampleCell.append(dot);
         }
-        sampleCell.append(button);
+        sampleCell.append(name);
         if (grouped && 'group' in grouped) sampleCell.append(element('span', grouped.group || 'Other', 'sample-group'));
         let badge = null;
         if (focusSet.has(record.SampleName)) {
@@ -249,20 +236,10 @@
           cell.append(view);
           row.append(cell);
         }
-        button.addEventListener('click', () => {
-          const same = openRow?.row === row;
-          closeDetail();
-          if (same) return;
-          const detail = element('tr', undefined, 'tgt-detail-row'), cell = element('td');
-          cell.colSpan = titles.length;cell.append(detailFor(record));detail.append(cell);
-          row.after(detail);row.classList.add('selected');button.setAttribute('aria-expanded', 'true');
-          openRow = {row, detail, button};
-        });
         body.append(row);
         return {record, row, badge};
       });
       const applyFilter = active => {
-        closeDetail();
         for (const {record, row, badge} of rows) {
           row.hidden = !active.keep(record);
           if (badge) badge.hidden = active.key === 'focus';
@@ -284,12 +261,15 @@
       section.append(scroll);
       const method = element('details', undefined, 'tgt-method');
       method.append(element('summary', '方法設定'));
+      const provided = v => v !== null && v !== undefined && v !== '';
       method.append(facts([
         ['目標 m/z', target['m/z']], ['m/z 容差 (ppm)', target['ppm tol']],
-        ['NL (Da)', target['NL (Da)']], ['NL 容差 warn / max (ppm)', `${value(target['NL ppm warn'])} / ${value(target['NL ppm max'])}`],
+        ['NL (Da)', target['NL (Da)']],
+        ['NL 容差 warn / max (ppm)', provided(target['NL ppm warn']) || provided(target['NL ppm max'])
+          ? `${value(target['NL ppm warn'])} / ${value(target['NL ppm max'])}` : null],
         ['樣本適用範圍', target['Sample applicability']],
         ['特異性', target['Specificity']],
-      ]));
+      ].filter(([label, saved]) => label === 'NL (Da)' || provided(saved))));
       const ions = item.details.delta_mass_ions || [];
       if (ions.length) {
         const definitions = element('details'); definitions.append(element('summary', 'Delta Mass 伴隨離子'));

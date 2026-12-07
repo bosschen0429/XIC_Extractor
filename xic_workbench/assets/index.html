@@ -373,7 +373,6 @@
               </label>
               <label class="field" data-targeted-only><span class="sr-only">目標</span><select id="target-id" data-idle></select></label>
               <label class="field"><span class="sr-only">樣本</span><select id="target-sample" data-idle></select></label>
-              <label class="check-line" data-targeted-only><input id="target-attention" type="checkbox" data-idle />只列需先看的目標</label>
             </div>
             <div id="untargeted-search" hidden>
               <label class="field"><span class="sr-only">m/z</span>
@@ -424,14 +423,6 @@
               />
             </div>
             </details>
-            <div class="query-actions">
-              <button class="search-button" type="submit" data-idle>
-                <svg class="icon"><use href="#i-search" /></svg>搜尋
-              </button>
-              <button type="button" id="reset-query" class="text-button" data-idle>
-                清除
-              </button>
-            </div>
           </form>
           <div id="list-summary" class="list-summary"></div>
           <p id="nearest-results-note" class="nearest-results-note" role="status" hidden></p>
@@ -537,14 +528,13 @@
       <header class="xic-heading">
         <div><h2 id="xic-title">XIC</h2></div>
         <div class="xic-heading-actions">
-          <button id="xic-close" type="button"><span aria-hidden="true">← </span>返回樣本結果</button>
+          <button id="xic-close" type="button" aria-label="返回樣本結果">×</button>
         </div>
       </header>
       <div id="xic-navigation" class="xic-navigation">
         <button id="xic-previous" type="button" aria-label="上一個樣本">←</button>
         <label><span class="sr-only">檢閱樣本</span><select id="xic-sample"></select></label>
         <button id="xic-next" type="button" aria-label="下一個樣本">→</button>
-        <span id="xic-position" class="subtle"></span>
       </div>
       <p id="xic-note" class="xic-note" hidden></p>
       <div id="xic-loading" class="xic-loading" role="status" aria-live="polite">

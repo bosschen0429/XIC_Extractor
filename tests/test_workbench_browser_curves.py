@@ -826,7 +826,7 @@ def test_cached_curve_does_not_clear_a_current_query_error(
     with page.expect_console_message(
         lambda message: message.type == "error" and message.text == expected_http_error
     ):
-        page.locator("#target-attention").check()
+        page.locator("#target-role").select_option("Analyte")
     browser_errors.remove(expected_http_error)
     expect(page.locator("#status")).to_have_text(failure)
     page.get_by_role("button", name="看 S3 的 Analyte XIC", exact=True).click()
