@@ -577,6 +577,9 @@ def test_picking_a_nucleoside_list_preserves_draft_and_exports_only_when_enabled
     source = _open_curation_folder(page, tmp_path, fake_runs)
     toggle = page.locator("#curation-step-known_nucleosides")
     expect(toggle).to_be_disabled()
+    expect(page.locator("#curation-nucleosides")).to_have_attribute(
+        "placeholder", "此結果沒有內建清單，請選擇 TSV"
+    )
     listing = tmp_path / "chosen.tsv"
     listing.write_text("label\tmz\texpected_rt_min\nX\t103\t2.5\n", encoding="utf-8")
 

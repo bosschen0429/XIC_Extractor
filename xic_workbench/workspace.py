@@ -250,8 +250,9 @@ class ReviewWorkspace:
             return self.analysis.action(action, values)
 
     def preview_curation(self, values: dict[str, Any]) -> dict[str, Any]:
-        """Preview a curation; an unpublished one of the open result also scopes
-        its review, so the list follows the previewed Matrix."""
+        """Preview a curation. When the open result's review shows this same
+        split (unpublished, or the published Matrix it would rewrite), the
+        review follows the previewed Matrix."""
         with self._lock:
             self._require_open()
             preview_id = uuid.uuid4().hex
@@ -271,10 +272,16 @@ class ReviewWorkspace:
             follows = bool(
                 result
                 and result.path.suffix.lower() == ".sqlite"
-                and result.curation is None
                 and result.path.parent.resolve() == source
+                and (
+                    result.curation is None
+                    or (
+                        twin is not None
+                        and result.curation.matrix_path.resolve() == twin.resolve()
+                    )
+                )
             )
-            if result and follows:
+            if result and follows and result.curation is None:
                 self._previews[result.path] = removals(
                     evaluation.tables[DECISIONS_NAME].rows, evaluation.summary
                 )

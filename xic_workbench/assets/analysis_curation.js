@@ -145,6 +145,12 @@ function renderCuration(snapshot) {
   );
   const container = $("curation-steps");
   container.replaceChildren();
+  const nucleosides = detection?.steps.find((step) => step.key === "known_nucleosides");
+  $("curation-nucleosides").placeholder = !nucleosides
+    ? ""
+    : nucleosides.unavailable_reason
+      ? "此結果沒有內建清單，請選擇 TSV"
+      : "留白使用方法預設";
   if (!detection) {
     const note = el("p", undefined, error ? "result-warning" : "subtle");
     if (error) note.append(ui.icon("alert"));
@@ -358,11 +364,10 @@ function renderPreview(snapshot) {
   for (const step of snapshot.detection.steps.filter(
     (step) => step.unavailable_reason,
   )) {
-    const reason = shownReason(step, snapshot.detection);
     host.append(
       el(
         "p",
-        `${step.label}：未執行，${preview.feature_count} 列無法判定${reason ? `；${reason}` : "。"}`,
+        `${step.label}：未執行，${preview.feature_count} 列無法判定。`,
         "subtle",
       ),
     );
@@ -401,7 +406,7 @@ export function bindCuration() {
   pathField(
     $("curation-overrides"), "nucleosides", "自訂核苷清單 TSV（選填）",
     "nucleosides", "", "curation-",
-  ).placeholder = "留白使用方法預設";
+  );
   let displayedDetection;
   let displayedError;
   let previous;

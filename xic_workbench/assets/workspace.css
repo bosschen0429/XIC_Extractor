@@ -342,6 +342,9 @@ input.path,
   font-weight: 500;
   cursor: pointer;
 }
+.field.checkbox:has(input:disabled) {
+  cursor: default;
+}
 .field.checkbox input {
   flex: none;
   width: 1rem;
