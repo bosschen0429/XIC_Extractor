@@ -114,6 +114,34 @@ def _open_curation_review(page, report):
     _expand_section(page, "#result-curation")
 
 
+def _published_run(output):
+    from tests.matrix_curation_fixtures import write_cell_evidence
+    from xic_extractor.evidence_artifacts import EvidenceLocator
+    from xic_extractor.matrix_curation.steps import CellEvidence
+    from xic_extractor.tabular_io import read_tsv_with_header_snapshot
+
+    matrix = output / "alignment_matrix.tsv"
+    columns, rows, _ = read_tsv_with_header_snapshot(matrix)
+    report = write_cell_evidence(
+        output,
+        {
+            f"F{index:06d}": {
+                key: CellEvidence("detected", float(row[key]), 2.5)
+                for key in columns[2:]
+                if row[key]
+            }
+            for index, row in enumerate(rows, 1)
+        },
+    )
+    return {
+        "matrix_tsv": str(matrix),
+        "alignment_outputs": {
+            "run_metadata_json": str(output / "alignment_run_metadata.json")
+        },
+        "evidence": EvidenceLocator(report, matrix, "fixture"),
+    }
+
+
 @contextmanager
 def _hold_curation_review_preview(page, tmp_path):
     pending = []
@@ -197,21 +225,6 @@ def test_curation_counts_open_their_review_scope_and_return_to_the_steps(
     preview.get_by_role("button", name="2 列", exact=True).click()
     expect(scopes.filter(has_text="保留")).to_have_attribute("aria-pressed", "true")
     expect(page.locator("#item-list .item")).to_have_count(2)
-
-
-def test_adjusting_curation_from_a_review_edits_that_result(
-    workbench, tmp_path, curatable_review
-):
-    page = workbench
-    _open_results(page)
-    _open_curation_review(page, curatable_review)
-    _expand_section(page, "#curation-input-tools")
-    source = page.locator("#curation-source_dir")
-    source.fill(str(tmp_path / "another-result"))
-    source.press("Tab")
-    page.locator("#targeted-overview .overview-actions button").click()
-    page.get_by_role("button", name="調整整理規則").click()
-    expect(source).to_have_value(str(tmp_path))
 
 
 def test_published_curation_filters_removed_rows_by_cause(workbench, tmp_path):
@@ -499,12 +512,7 @@ def _open_curation_folder(page, tmp_path, fake_runs):
 
     output = alignment_output(tmp_path / "results")
     write_tsv(output / "sample_metadata.tsv", sample_rows(), SAMPLE_METADATA_COLUMNS)
-    fake_runs.result = {
-        "matrix_tsv": str(output / "alignment_matrix.tsv"),
-        "alignment_outputs": {
-            "run_metadata_json": str(output / "alignment_run_metadata.json")
-        },
-    }
+    fake_runs.result = _published_run(output)
     _view(page, "untargeted")
     page.locator("#u-output_dir").fill(str(output))
     _start(page, "untargeted")
@@ -513,6 +521,8 @@ def _open_curation_folder(page, tmp_path, fake_runs):
     page.locator("#untargeted-result").get_by_role("button", name="整理矩陣").click()
     threshold = page.locator("#curation-group_presence-stable_min")
     expect(threshold).to_be_enabled()
+    with page.expect_response("**/api/matrix-curation/preview"):
+        page.locator("#curation-step-same_compound").uncheck()
     threshold.fill("0.6")
     expect(page.locator("#curation-export")).to_be_enabled()
     return output
@@ -599,37 +609,15 @@ def test_reselecting_same_curation_metadata_refreshes_preview(
 def test_curation_uses_the_same_samples_from_a_completed_run_and_reopened_result(
     workbench, tmp_path, fake_runs
 ):
-    from tests.matrix_curation_fixtures import (
-        alignment_output,
-        sample_rows,
-        write_cell_evidence,
-    )
-    from xic_extractor.matrix_curation.steps import CellEvidence
+    from tests.matrix_curation_fixtures import alignment_output, sample_rows
     from xic_extractor.samples.metadata import SAMPLE_METADATA_COLUMNS
-    from xic_extractor.tabular_io import read_tsv_with_header_snapshot, write_tsv
+    from xic_extractor.tabular_io import write_tsv
 
     page = workbench
     output = alignment_output(tmp_path / "results")
     write_tsv(output / "sample_metadata.tsv", sample_rows(), SAMPLE_METADATA_COLUMNS)
-    matrix = output / "alignment_matrix.tsv"
-    columns, rows, _ = read_tsv_with_header_snapshot(matrix)
-    report = write_cell_evidence(
-        output,
-        {
-            f"F{index:06d}": {
-                key: CellEvidence("detected", float(row[key]), 2.5)
-                for key in columns[2:]
-                if row[key]
-            }
-            for index, row in enumerate(rows, 1)
-        },
-    )
-    fake_runs.result = {
-        "matrix_tsv": str(matrix),
-        "alignment_outputs": {
-            "run_metadata_json": str(output / "alignment_run_metadata.json")
-        },
-    }
+    fake_runs.result = _published_run(output)
+    report = fake_runs.result["evidence"].report_path
     _view(page, "untargeted")
     page.locator("#u-output_dir").fill(str(output))
     _start(page, "untargeted")
@@ -659,7 +647,7 @@ def test_curation_uses_the_same_samples_from_a_completed_run_and_reopened_result
         page.locator("#untargeted-result").get_by_role("button", name="整理矩陣").click
     )
     page.reload()
-    _open_results(page)
+    page.locator("#batch-description").click()
     from_saved = curation_preview(lambda: _open_curation_review(page, report))
     assert from_run == from_saved
     assert all("samples" not in values for values in from_run)
@@ -686,12 +674,7 @@ def test_regrouped_folder_samples_are_offered_over_the_run_snapshot(
         if row["sample_role"] == "sample" and not row["excluded"]:
             row["group"] = "Regrouped"
     confirmed = save_batch_samples(config_dir, raw_dir, payload)["path"]
-    fake_runs.result = {
-        "matrix_tsv": str(output / "alignment_matrix.tsv"),
-        "alignment_outputs": {
-            "run_metadata_json": str(output / "alignment_run_metadata.json")
-        },
-    }
+    fake_runs.result = _published_run(output)
     _view(page, "untargeted")
     page.locator("#u-output_dir").fill(str(output))
     _start(page, "untargeted")
@@ -702,22 +685,21 @@ def test_regrouped_folder_samples_are_offered_over_the_run_snapshot(
     sources = page.locator("#curation-source")
     use = sources.get_by_role("button", name="改用目前的樣本設定")
     expect(use).to_be_visible()
-    _expand_section(page, "#curation-input-tools")
-    source_dir = page.locator("#curation-source_dir")
+    another = _published_run(alignment_output(tmp_path / "another"))
     held = []
     page.route("**/api/matrix-curation/source", lambda route: held.append(route))
     try:
+        page.locator("#batch-description").click()
         with page.expect_request("**/api/matrix-curation/source"):
-            source_dir.fill(str(alignment_output(tmp_path / "another")))
-            source_dir.press("Tab")
+            _open_curation_review(page, another["evidence"].report_path)
         expect(use).to_have_count(0)
     finally:
         for route in held:
             route.continue_()
         page.unroute("**/api/matrix-curation/source")
     expect(sources).not_to_contain_text("改用目前的樣本設定")
-    source_dir.fill(str(output))
-    source_dir.press("Tab")
+    page.locator("#batch-description").click()
+    _open_curation_review(page, fake_runs.result["evidence"].report_path)
     expect(use).to_be_visible()
 
     with page.expect_request("**/api/matrix-curation/source") as source:
@@ -742,33 +724,12 @@ def test_run_card_curation_returns_a_feature_list_to_the_overview(
     expect(page.locator("#selection")).to_be_visible()
     expect(page.locator("#result-curation")).to_be_hidden()
     page.locator("#result-back").click()
-    output = _open_curation_folder(page, tmp_path, fake_runs)
-    expect(page.locator("#targeted-overview")).to_be_visible()
-    expect(page.locator("#result-curation")).to_be_visible()
-    expect(page.locator("#curation-source_dir")).to_have_value(str(output))
-
-
-def test_editing_curation_source_invalidates_steps_before_blur(
-    workbench, tmp_path, fake_runs
-):
-    from tests.matrix_curation_fixtures import alignment_output
-
-    page = workbench
     _open_curation_folder(page, tmp_path, fake_runs)
-    another = alignment_output(tmp_path / "another-output")
-    page.locator("#curation-input-tools > summary").click()
-    pending = []
-    page.route("**/api/matrix-curation/source", lambda route: pending.append(route))
-    try:
-        source = page.locator("#curation-source_dir")
-        source.fill(str(another))
-        expect(source).to_be_focused()
-        expect(page.locator("#curation-export")).to_be_disabled()
-        expect(page.locator("#curation-steps [data-step]")).to_have_count(0)
-    finally:
-        for route in pending:
-            route.continue_()
-        page.unroute("**/api/matrix-curation/source")
+    expect(page.locator("#targeted-overview")).to_be_visible()
+    expect(page.locator("#result-curation")).to_have_attribute("open", "")
+    expect(page.locator("#batch-description")).to_have_attribute(
+        "title", str(fake_runs.result["evidence"].report_path)
+    )
 
 
 def test_curation_does_not_export_changed_settings_while_preferences_are_saving(
@@ -814,12 +775,7 @@ def test_matrix_curation_from_a_run_and_from_an_existing_folder(
     write_tsv(
         run_output / "sample_metadata.tsv", sample_rows(), SAMPLE_METADATA_COLUMNS
     )
-    fake_runs.result = {
-        "matrix_tsv": str(run_output / "alignment_matrix.tsv"),
-        "alignment_outputs": {
-            "run_metadata_json": str(run_output / "alignment_run_metadata.json")
-        },
-    }
+    fake_runs.result = _published_run(run_output)
     _view(page, "untargeted")
     page.locator("#u-raw_dir").fill(str(tmp_path / "raw"))
     page.locator("#u-output_dir").fill(str(run_output))
@@ -828,8 +784,7 @@ def test_matrix_curation_from_a_run_and_from_an_existing_folder(
     _wait_for_analysis_status(page, "已完成")
 
     page.locator("#untargeted-result").get_by_role("button", name="整理矩陣").click()
-    expect(page.locator("#result-curation")).to_be_visible()
-    expect(page.locator("#curation-source_dir")).to_have_value(str(run_output))
+    expect(page.locator("#result-curation")).to_have_attribute("open", "")
     expect(page.locator("#curation-input-tools")).not_to_have_attribute("open", "")
     expect(page.locator("#curation-sample_metadata")).to_be_hidden()
     expect(page.locator("#curation-source")).to_contain_text(
@@ -841,10 +796,8 @@ def test_matrix_curation_from_a_run_and_from_an_existing_folder(
     step = page.locator("#curation-step-group_presence")
     expect(step).to_be_enabled()
     expect(step).to_be_checked()
-    expect(page.locator("#curation-step-same_compound")).to_be_disabled()
-    expect(page.locator(".curation-step[data-step=same_compound]")).to_contain_text(
-        "alignment_explanation.sqlite"
-    )
+    with page.expect_response("**/api/matrix-curation/preview"):
+        page.locator("#curation-step-same_compound").uncheck()
     expect(page.locator("#curation-source")).to_contain_text("ISTD 清單")
     from xic_workbench import matrix_curation
 
@@ -917,16 +870,10 @@ def test_matrix_curation_from_a_run_and_from_an_existing_folder(
     assert starts == []
     assert len(list(run_output.glob("matrix_curation_*"))) == 1
 
-    page.reload()
-    page.locator("#untargeted-result").get_by_role("button", name="整理矩陣").click()
-    expect(page.locator("#result-curation")).to_be_visible()
-    page.locator("#curation-input-tools > summary").click()
     existing = alignment_output(tmp_path / "existing")
-    page.locator("#curation-source_dir").fill(str(existing))
-    page.locator("#curation-source_dir").press("Tab")
+    page.locator("#batch-description").click()
+    _open_curation_review(page, _published_run(existing)["evidence"].report_path)
     expect(page.locator("#curation-result")).to_be_hidden()
-    expect(page.locator("#analysis-job-title")).to_contain_text("整理矩陣 · 已完成")
-    expect(page.locator("#analysis-job")).to_be_visible()
     expect(step).to_be_disabled()
     source_row = page.locator("#curation-source li").filter(has_text="樣本資料")
     expect(source_row).to_contain_text("未找到；依組別檢出率篩選無法使用")

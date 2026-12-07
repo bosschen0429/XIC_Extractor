@@ -6,8 +6,7 @@ import {
   curationPreviewed,
   curationPreviewSettled,
   folderKey,
-  followsReview,
-  showBatchOverview,
+  openReview,
 } from "./workspace.js";
 import {
   $,
@@ -36,8 +35,7 @@ function chooseFile(field, kind) {
   return button;
 }
 
-export function loadCurationSource(sourceDir) {
-  $("curation-source_dir").value = sourceDir;
+function loadCurationSource(sourceDir) {
   $("curation-sample_metadata").value = "";
   $("curation-istd").value = "";
   $("curation-nucleosides").value = "";
@@ -54,31 +52,30 @@ export function showCurationResult() {
   if (wasHidden && !card.hidden) card.scrollIntoView({ block: "nearest" });
   document.dispatchEvent(new CustomEvent("xic:page-layout"));
 }
-let openedForSource = false;
-export function openCuration(sourceDir) {
-  openedForSource = !$("result-curation").open;
-  showResult();
-  showBatchOverview();
-  $("result-curation").hidden = false;
-  $("result-curation").open = true;
-  $("result-curation").scrollIntoView({ behavior: "smooth" });
-  return loadCurationSource(sourceDir);
+let focusOnOpen = false;
+export async function openCuration(evidence, reviewPaths) {
+  focusOnOpen = true;
+  try {
+    await openReview(evidence, reviewPaths);
+  } finally {
+    focusOnOpen = false;
+  }
 }
-const curationFolder = (page) => page.source.replace(/[\\/][^\\/]+$/, "");
+const resultFolder = (page) => page.source.replace(/[\\/][^\\/]+$/, "");
 export function prepareResult(page) {
   const panel = $("result-curation");
-  const load = () => {
-    const folder = curationFolder(page);
-    if (curation.snapshot.runSource !== folder)
-      act(() => loadCurationSource(folder));
-    else curation.setSources(curation.snapshot.sources, { refresh: true });
-  };
   panel.hidden = page.overview?.kind !== "untargeted";
-  panel.ontoggle = () => {
-    if (openedForSource) openedForSource = false;
-    else if (panel.open && !page.curatable) load();
+  const folder = panel.hidden ? "" : resultFolder(page);
+  const follow = () => {
+    if (folderKey(curation.snapshot.sources.source_dir) !== folderKey(folder))
+      act(() => loadCurationSource(folder));
+    else if (folder) curation.reload();
   };
-  if (page.curatable) load();
+  panel.ontoggle = () => {
+    if (panel.open && !page.curatable) follow();
+  };
+  if (page.curatable || panel.open) follow();
+  else act(() => loadCurationSource(""));
 }
 function renderSources(list, detection, error) {
   list.replaceChildren();
@@ -145,8 +142,7 @@ function renderCuration(snapshot) {
         !error &&
         detection.sample_source?.kind === "run" &&
         detection.istd_source &&
-        !detection.current_samples &&
-        snapshot.sources.source_dir === snapshot.runSource,
+        !detection.current_samples,
     ),
   );
   const container = $("curation-steps");
@@ -154,7 +150,7 @@ function renderCuration(snapshot) {
   if (!detection) {
     const note = el("p", undefined, error ? "result-warning" : "subtle");
     if (error) note.append(ui.icon("alert"));
-    note.append(error || "選擇 Untargeted 結果資料夾後列出整理步驟。");
+    note.append(error || "開啟 Untargeted 結果後列出整理步驟。");
     container.append(note);
     return;
   }
@@ -279,7 +275,7 @@ export function deliverCuratedMatrix(curated) {
   if (!matrix) return;
   deliveryPending = false;
   deliver(matrix);
-  curation.setSources(curation.snapshot.sources, { refresh: true });
+  curation.reload();
 }
 function renderPreview(snapshot) {
   const host = $("curation-preview");
@@ -292,7 +288,7 @@ function renderPreview(snapshot) {
     return;
   }
   const link = (text, scope, cause = "") => {
-    if (!preview.review_follows || !followsReview(snapshot.detection?.source_dir)) return text;
+    if (!preview.review_follows) return text;
     const button = el("button", text, "text-button review-link");
     button.type = "button";
     button.dataset.analysisIdle = "";
@@ -389,14 +385,6 @@ export function bindCuration() {
   });
   pathField(
     $("curation-overrides"),
-    "source_dir",
-    "Untargeted 結果資料夾",
-    "folder",
-    "",
-    "curation-",
-  );
-  pathField(
-    $("curation-overrides"),
     "sample_metadata",
     "樣本資料 TSV",
     "samples",
@@ -426,8 +414,8 @@ export function bindCuration() {
       if (snapshot.preview !== last?.preview)
         curationPreviewed(snapshot.detection.source_dir);
     } else if (snapshot.settled && (!last?.settled || snapshot.preview !== last.preview ||
-        snapshot.runSource !== last.runSource)) {
-      curationPreviewSettled(snapshot.runSource);
+        snapshot.sources.source_dir !== last.sources.source_dir)) {
+      curationPreviewSettled(snapshot.sources.source_dir);
     }
     if (
       snapshot.detection !== displayedDetection ||
@@ -443,13 +431,12 @@ export function bindCuration() {
   });
   document.addEventListener("xic:result-opened", (event) => {
     prepareResult(event.detail);
-    renderPreview(curation.snapshot);
     showResult();
-  });
-  document.addEventListener("xic:adjust-curation", (event) => {
-    const folder = curationFolder(event.detail);
-    if (folderKey(curation.snapshot.sources.source_dir) !== folderKey(folder))
-      act(() => loadCurationSource(folder));
+    const panel = $("result-curation");
+    if (focusOnOpen && !panel.hidden) {
+      panel.open = true;
+      panel.scrollIntoView({ behavior: "smooth" });
+    }
   });
   const download = $("curation-export");
   download.form.onsubmit = (event) => event.preventDefault();
@@ -474,13 +461,12 @@ export function bindCuration() {
     });
   };
   const sourceFields = {
-    source_dir: $("curation-source_dir"),
     sample_metadata_path: $("curation-sample_metadata"),
     istd_path: $("curation-istd"),
     nucleoside_path: $("curation-nucleosides"),
   };
   const editSources = (event) => {
-    curation.setSources(
+    curation.setOverrides(
       Object.fromEntries(
         Object.entries(sourceFields).map(([key, field]) => [key, field.value]),
       ),

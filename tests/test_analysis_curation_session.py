@@ -137,9 +137,9 @@ def test_a_new_source_immediately_retires_detection_and_preview():
         """
 const fixture = setup();
 await ready(fixture);
-fixture.session.setSources({
-  source_dir: '/another', sample_metadata_path: '/samples.tsv',
-  istd_path: '', nucleoside_path: '',
+fixture.session.load('/another');
+fixture.session.setOverrides({
+  sample_metadata_path: '/samples.tsv', istd_path: '', nucleoside_path: '',
 });
 assert.equal(fixture.session.snapshot.detection, null);
 assert.equal(fixture.session.snapshot.preview, null);
@@ -222,8 +222,7 @@ const fixture = setup({request: async (path, values) => {
 fixture.session.load('/run');
 await fixture.clock.run();
 assert.equal(fixture.session.snapshot.sourceError, 'source unavailable');
-fixture.session.setSources({source_dir: '/run', sample_metadata_path: '',
-  istd_path: '', nucleoside_path: ''});
+fixture.session.reload();
 await fixture.clock.run(2);
 assert.equal(attempts, 2);
 assert.equal(fixture.session.snapshot.sourceError, '');

@@ -84,8 +84,6 @@ function syncQueryMode() {
 export const folderKey = (path) =>
   (path || "").trim().replace(/[\\/]+/g, "/").replace(/\/$/, "").toLowerCase();
 const resultFolder = (page) => page?.source.replace(/[\\/][^\\/]+$/, "");
-export const followsReview = (sourceDir) => Boolean(state.page && !state.page.curation &&
-  folderKey(resultFolder(state.page)) === folderKey(sourceDir));
 function applyPendingCuration() {
   const published = state.publishedCuration;
   const change = state.previewChange;
@@ -347,11 +345,6 @@ export function resumePosition() {
     const item = state.page.items.find(listed => listed.id === saved.item);
     if (item && item.id !== state.item?.id) await selectItem(item);
   }, "正在回到上次檢閱的位置…");
-}
-export function showBatchOverview() {
-  if ($("review").hidden || !state.page?.overview) return;
-  navigation.push();
-  returnToOverview();
 }
 navigation.register("review", {
   capture: () => ({
@@ -717,7 +710,6 @@ $("batch-title").addEventListener("click", () => {
 $("adjust-curation").addEventListener("click", () => {
   navigation.push();
   returnToOverview();
-  document.dispatchEvent(new CustomEvent("xic:adjust-curation", {detail: state.page}));
   $("result-curation").open = true;
   $("curation-steps").scrollIntoView({ block: "start" });
 });
@@ -776,7 +768,7 @@ document.addEventListener("click", async (event) => {
   }
 });
 export function openReview(source, reviewPaths) {
-  action(() => {
+  return action(() => {
     $("source").value = source;
     return openBatch(reviewPaths);
   }, "正在讀取分析結果…");
