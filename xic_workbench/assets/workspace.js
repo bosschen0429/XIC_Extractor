@@ -10,6 +10,7 @@ const state = {
   curveCache: new Map(),
   curveOpener: null,
   previewChange: null,
+  landing: false,
   publishedCuration: null,
   job: null,
   samples: new Set(),
@@ -30,6 +31,8 @@ function supersede() {
   ops.queued = null;
 }
 const isDeltaMass = (page) => ["delta_mass_discovery", "delta_mass_review"].includes(page?.source_kind);
+const untargetedResult = (page) => page?.overview?.kind === "untargeted" && !isDeltaMass(page);
+const showingCuration = () => untargetedResult(state.page) && !$("targeted-overview").hidden && !state.landing;
 const ppm = (distance, mz) => {
   const value = (distance / mz) * 1e6;
   return value < 10 ? value.toFixed(1) : Math.round(value).toLocaleString();
@@ -103,7 +106,7 @@ function applyPendingCuration() {
   if (page && published && folderKey(published) === folder) {
     if (page.curation && folderKey($("source").value) === folderKey(page.curation.path))
       $("source").value = published;
-    action(() => loadBatch(), "正在套用新的整理結果…", {opens: true});
+    action(() => loadBatch(undefined, showingCuration()), "正在套用新的整理結果…", {opens: true});
     return;
   }
 
@@ -119,7 +122,8 @@ function applyPendingCuration() {
     state.previewChange = null;
     state.awaitingPreview = false;
     showUntargetedSummary(page);
-    showTargetedOverview();
+    if (state.landing) action(() => landOnList(page));
+    else showTargetedOverview();
     return;
   }
 
@@ -151,7 +155,8 @@ function applyPendingCuration() {
     state.awaitingPreview = false;
     if (removed) state.filters = {review_scope: "matrix"};
     renderPage(updated);
-    if (overview) showTargetedOverview();
+    if (state.landing) await landOnList(updated);
+    else if (overview) showTargetedOverview();
   });
 }
 function controls() {
@@ -256,7 +261,7 @@ function selectionEmpty(title, description) {
 }
 const scopeLabel = (page) => scopeName(page) || "所有紀錄";
 function renderScopes(page) {
-  const counts = page.overview?.kind === "untargeted" && !isDeltaMass(page) ? page.overview : null;
+  const counts = untargetedResult(page) ? page.overview : null;
   $("review-scopes").hidden = !counts;
   $("adjust-curation").hidden = !counts || !page.curatable;
   if (!counts) return;
@@ -308,14 +313,16 @@ function emptyResultGuidance() {
 }
 function syncPath() {
   const page = state.page, overview = !$("targeted-overview").hidden;
-  const scoped = Boolean(page?.overview) && !overview;
+  const untargeted = untargetedResult(page), curating = showingCuration();
+  const scoped = Boolean(page?.overview) && (untargeted ? !state.landing || !overview : !overview);
   const title = $("batch-title");
-  if (scoped) title.removeAttribute("aria-current");
+  if (untargeted ? curating : scoped) title.removeAttribute("aria-current");
   else title.setAttribute("aria-current", "page");
   document.querySelector(".result-path-scope").hidden = !scoped;
   $("result-scope").textContent = !scoped ? ""
-    : page.source_kind !== "targeted_workbook" ? scopeLabel(page)
-      : state.filters.attention_only ? "需先看" : state.filters.target_id || "全部目標";
+    : curating ? "整理矩陣"
+      : page.source_kind !== "targeted_workbook" ? scopeLabel(page)
+        : state.filters.attention_only ? "需先看" : state.filters.target_id || "全部目標";
 }
 export function showSourceForm(open) {
   $("open-form").hidden = !open && Boolean(state.page);
@@ -326,6 +333,18 @@ function showTargetedOverview() {
   $("targeted-overview").hidden = false;
   $("review").hidden = true;
   syncPath();
+}
+async function landOnList(page) {
+  state.landing = false;
+  $("targeted-overview").hidden = true;
+  $("review").hidden = false;
+  syncPath();
+  if (page.items.length) await selectItem(page.items[0]);
+}
+export function showCuration() {
+  state.landing = false;
+  returnToOverview();
+  $("result-curation").open = true;
 }
 function returnToOverview() {
   supersede();
@@ -373,6 +392,7 @@ navigation.register("review", {
     page: state.page, detail: state.detail, filters: state.filters,
     fields: queryFieldValues(),
     overview: !$("targeted-overview").hidden,
+    waiting: state.landing,
     curves: $("xic-dialog").open,
     curveView: state.curveView,
     sample: $("xic-sample").value,
@@ -389,7 +409,7 @@ navigation.register("review", {
         renderPage(saved.page);
         if (saved.detail) restoreDetail(saved.detail);
       }
-      if (saved.overview) {
+      if (saved.overview && !(saved.waiting && !state.landing)) {
         showTargetedOverview();
         forgetPosition();
       } else {
@@ -422,13 +442,8 @@ export function browseUntargetedScope(scope) {
     await query(0, {review_scope: scope});
   });
 }
-function showUntargetedSummary(page) {
-  renderUntargetedOverview(page.overview, {
-    awaitingPreview: state.awaitingPreview,
-    preview: page.curation_preview,
-    browseScope: browseUntargetedScope,
-    unresolvedLabel: reviewScopes(page).unresolved,
-  });
+function showUntargetedSummary() {
+  renderUntargetedOverview(state.awaitingPreview);
   controls();
 }
 const keptLabel = (kept) => `屬於 m/z ${fmt(kept.mz, 3)}`;
@@ -448,7 +463,7 @@ function renderPage(page) {
   const deltaMass = isDeltaMass(page);
   const noun = targeted ? "目標" : deltaMass ? "候選" : "項目";
   $("targeted-overview").hidden = true;
-  if (page.overview?.kind === "untargeted") showUntargetedSummary(page);
+  if (page.overview?.kind === "untargeted") showUntargetedSummary();
   else renderTargetedOverview(page.overview, (target, attentionOnly) => action(
     () => openTargetedResults(target, attentionOnly), "正在開啟樣本結果…",
   ));
@@ -614,7 +629,7 @@ async function openBatch(reviewPaths) {
   document.dispatchEvent(new CustomEvent("xic:result-opened", {detail: page}));
   return page;
 }
-async function loadBatch(reviewPaths) {
+async function loadBatch(reviewPaths, keepCuration = false) {
   setCurveJob(null);
   const paths = reviewPaths ? {raw_dir: reviewPaths.raw_dir} : state.page
     ? {previous_result_id: state.page.result_id, raw_dir: $("raw-dir").value} : {};
@@ -629,8 +644,12 @@ async function loadBatch(reviewPaths) {
     !page.curation && !page.curation_preview;
   renderPage(page);
   showSourceForm(false);
-  if (page.overview) showTargetedOverview();
-  else if (page.items.length) await selectItem(page.items[0]);
+  state.landing = untargetedResult(page) && !keepCuration;
+  if (!state.landing) {
+    if (page.overview) showTargetedOverview();
+    else if (page.items.length) await selectItem(page.items[0]);
+  } else if (state.awaitingPreview) showTargetedOverview();
+  else await landOnList(page);
   return page;
 }
 function queryFields() {
@@ -716,7 +735,11 @@ for (const id of ["target-id", "target-sample", "target-attention"]) {
   );
 }
 $("batch-title").addEventListener("click", () => {
-  if (!state.page?.overview || !$("targeted-overview").hidden) return;
+  if (showingCuration()) {
+    browseUntargetedScope("matrix");
+    return;
+  }
+  if (untargetedResult(state.page) || !state.page?.overview || !$("targeted-overview").hidden) return;
   navigation.back(
     returnToOverview,
     saved => saved.review?.overview &&
@@ -725,9 +748,7 @@ $("batch-title").addEventListener("click", () => {
 });
 $("adjust-curation").addEventListener("click", () => {
   navigation.push();
-  returnToOverview();
-  $("result-curation").open = true;
-  $("curation-steps").scrollIntoView({ block: "start" });
+  showCuration();
 });
 $("reset-query").addEventListener("click", () =>
   action(async () => {
@@ -828,8 +849,9 @@ export const ready = action(async () => {
     renderPage(review.page);
     showSourceForm(false);
     if (review.job) state.samples = new Set(review.job.sample_ids);
-    if (review.page.overview) showTargetedOverview();
+    if (review.page.overview && !untargetedResult(review.page)) showTargetedOverview();
     else if (review.detail) restoreDetail(review.detail);
+    else if (untargetedResult(review.page)) await landOnList(review.page);
     if (review.job) {
       setCurveJob(review.job);
       state.curveView = {id: null};

@@ -91,7 +91,6 @@ def test_saved_result_needs_no_curve_source_until_requested(workbench, tmp_path)
     page.locator("#source").fill(str(report))
     page.locator("#open-form button[type=submit]").click()
     expect(page.locator("#result-download")).to_be_visible()
-    page.get_by_role("button", name="瀏覽矩陣 feature").click()
     expect(page.locator("#item-list button").first).to_have_attribute(
         "aria-current", "true"
     )
@@ -123,7 +122,6 @@ def test_nearest_mz_search_ranks_before_paging_and_keeps_optional_rt(
     _open_results(page)
     page.locator("#source").fill(str(report))
     page.locator("#open-form button[type=submit]").click()
-    page.get_by_role("button", name="瀏覽矩陣 feature").click()
     expect(page.locator("#review-range-filters")).not_to_have_attribute("open", "")
     page.locator("#review-range-filters summary").click()
     expect(page.locator("#exact-mz-range")).to_be_hidden()
@@ -175,7 +173,6 @@ def test_matrix_search_sends_only_nearest_mz_and_rejects_invalid_input(
     _open_results(page)
     page.locator("#source").fill(str(report))
     page.locator("#open-form button[type=submit]").click()
-    page.get_by_role("button", name="瀏覽矩陣 feature").click()
     expect(page.locator("#mz-min")).to_be_disabled()
     page.locator("#nearest-mz").fill("123.4")
     with page.expect_request("**/api/query") as request:
@@ -220,7 +217,6 @@ def test_review_search_and_saved_results_keep_one_scroll_and_visible_evidence(
     _open_results(page)
     page.locator("#source").fill(str(tmp_path))
     page.locator("#open-form button[type=submit]").click()
-    page.get_by_role("button", name="瀏覽矩陣 feature", exact=True).click()
     expect(page.locator("#item-list button")).to_have_count(25)
     page.locator("#next").click()
     expect(page.locator("#item-list button")).to_have_count(1)
@@ -300,15 +296,10 @@ def test_untargeted_review_starts_with_results_and_explains_missing_curves(
     _open_results(page)
     page.locator("#source").fill(str(report))
     page.locator("#open-form button[type=submit]").click()
-    overview = page.locator("#targeted-overview")
-    expect(
-        overview.get_by_role("heading", name="3 個 feature 進入矩陣")
-    ).to_be_visible()
-    expect(overview.get_by_role("button", name="瀏覽矩陣 feature")).to_have_class(
-        "primary"
-    )
-    expect(page.locator("#review")).to_be_hidden()
-    overview.get_by_role("button", name="1 / 3 跨列競用").click()
+    expect(page.locator("#review")).to_be_visible()
+    expect(page.locator("#targeted-overview")).to_be_hidden()
+    expect(page.locator("#item-list button")).to_have_count(3)
+    page.locator("#scope-buttons button", has_text="跨列競用").click()
     expect(page.locator("#result-scope")).to_have_text("跨列競用")
     expect(page.locator("#item-list button")).to_have_count(1)
     expect(page.locator("#item-list button").first).to_contain_text("1 格跨列競用")
@@ -321,9 +312,7 @@ def test_untargeted_review_starts_with_results_and_explains_missing_curves(
     blank.hover()
     expect(saved.get_by_role("tooltip")).to_contain_text("訊號涉及別列，未單獨定量")
     expect(saved.locator("[data-inspector-id='svg-raw']")).to_have_count(0)
-    page.locator("#batch-title").click()
-    expect(overview).to_be_visible()
-    overview.get_by_role("button", name="瀏覽矩陣 feature").click()
+    page.locator("#scope-buttons button", has_text="矩陣").click()
     expect(page.locator("#item-list button")).to_have_count(3)
     expect(page.locator("#item-list button").first).to_be_enabled()
     expect(page.locator("#item-kind")).to_be_empty()
@@ -940,7 +929,6 @@ def test_untargeted_zero_results_keep_mz_and_remaining_bounds(workbench, tmp_pat
     _open_results(page)
     page.locator("#source").fill(str(report))
     page.locator("#open-form button[type=submit]").click()
-    page.get_by_role("button", name="瀏覽矩陣 feature").click()
     page.locator("#review-range-filters summary").click()
     page.locator("#nearest-mz").fill("123.4")
     page.locator("#rt-min").fill("20")
@@ -1013,9 +1001,6 @@ def test_arrow_keys_step_features_from_anywhere_and_reload_keeps_the_place(
     _open_results(page)
     page.locator("#source").fill(str(report))
     page.locator("#open-form button[type=submit]").click()
-    page.locator("#targeted-overview").get_by_role(
-        "button", name="瀏覽矩陣 feature"
-    ).click()
     items = page.locator("#item-list .item")
     expect(items.nth(0)).to_have_attribute("aria-current", "true")
 
@@ -1037,12 +1022,6 @@ def test_arrow_keys_step_features_from_anywhere_and_reload_keeps_the_place(
     expect(items.nth(2)).to_have_attribute("aria-current", "true")
     expect(page.locator("#item-title")).to_have_text(title)
 
-    page.locator("#batch-title").click()
-    expect(page.locator("#targeted-overview")).to_be_visible()
-    page.reload()
-    expect(page.locator("#targeted-overview")).to_be_visible()
-    expect(page.locator("#review")).to_be_hidden()
-
 
 def test_a_later_selection_replaces_a_held_detail(workbench, tmp_path):
     from tests.inspector_fixtures import create_review_batch
@@ -1052,9 +1031,6 @@ def test_a_later_selection_replaces_a_held_detail(workbench, tmp_path):
     _open_results(page)
     page.locator("#source").fill(str(report))
     page.locator("#open-form button[type=submit]").click()
-    page.locator("#targeted-overview").get_by_role(
-        "button", name="瀏覽矩陣 feature"
-    ).click()
     items = page.locator("#item-list .item")
     expect(items.nth(0)).to_have_attribute("aria-current", "true")
     held = []
@@ -1088,7 +1064,6 @@ def test_more_arrow_presses_preserve_steps_already_queued(workbench, tmp_path):
     _open_results(page)
     page.locator("#source").fill(str(report))
     page.locator("#open-form button[type=submit]").click()
-    page.get_by_role("button", name="瀏覽矩陣 feature").click()
     items = page.locator("#item-list .item")
     expect(items.first).to_have_attribute("aria-current", "true")
 
@@ -1116,9 +1091,6 @@ def test_steps_that_cancel_out_while_a_detail_is_held_change_nothing(
     _open_results(page)
     page.locator("#source").fill(str(report))
     page.locator("#open-form button[type=submit]").click()
-    page.locator("#targeted-overview").get_by_role(
-        "button", name="瀏覽矩陣 feature"
-    ).click()
     items = page.locator("#item-list .item")
     expect(items.nth(0)).to_have_attribute("aria-current", "true")
     requests = []
@@ -1154,8 +1126,6 @@ def test_a_queued_open_is_not_replaced_by_a_later_click(workbench, tmp_path):
     _open_results(page)
     page.locator("#source").fill(str(report))
     page.locator("#open-form button[type=submit]").click()
-    overview = page.locator("#targeted-overview")
-    overview.get_by_role("button", name="瀏覽矩陣 feature").click()
     items = page.locator("#item-list .item")
     expect(items.nth(0)).to_have_attribute("aria-current", "true")
     held = []
@@ -1172,7 +1142,8 @@ def test_a_queued_open_is_not_replaced_by_a_later_click(workbench, tmp_path):
         for route in held:
             route.continue_()
         page.unroute("**/api/detail")
-    expect(overview).to_be_visible()
+    expect(page.locator("#open-form")).to_be_hidden()
+    expect(items.nth(0)).to_have_attribute("aria-current", "true")
 
 
 def test_reopening_a_result_does_not_return_to_an_earlier_place(workbench, tmp_path):
@@ -1183,18 +1154,16 @@ def test_reopening_a_result_does_not_return_to_an_earlier_place(workbench, tmp_p
     _open_results(page)
     page.locator("#source").fill(str(report))
     page.locator("#open-form button[type=submit]").click()
-    overview = page.locator("#targeted-overview")
-    overview.get_by_role("button", name="瀏覽矩陣 feature").click()
-    expect(page.locator("#item-list .item").nth(0)).to_have_attribute(
-        "aria-current", "true"
-    )
+    items = page.locator("#item-list .item")
+    items.nth(2).click()
+    expect(items.nth(2)).to_have_attribute("aria-current", "true")
 
     page.locator("#open-result").click()
     page.locator("#open-form button[type=submit]").click()
-    expect(overview).to_be_visible()
+    expect(items.nth(0)).to_have_attribute("aria-current", "true")
     page.reload()
-    expect(overview).to_be_visible()
-    expect(page.locator("#review")).to_be_hidden()
+    expect(page.locator("#review")).to_be_visible()
+    expect(items.nth(0)).to_have_attribute("aria-current", "true")
 
 
 def test_theme_follows_the_system_until_one_is_chosen(workbench):

@@ -7,6 +7,7 @@ import {
   curationPreviewSettled,
   folderKey,
   openReview,
+  showCuration,
 } from "./workspace.js";
 import {
   $,
@@ -53,26 +54,15 @@ export function showCurationResult() {
 }
 export async function openCuration(evidence, reviewPaths) {
   const page = await openReview(evidence, reviewPaths);
-  const panel = $("result-curation");
-  if (!page || panel.hidden) return;
-  panel.open = true;
-  panel.scrollIntoView({ behavior: "smooth" });
+  if (page?.curatable) showCuration();
 }
 const resultFolder = (page) => page.source.replace(/[\\/][^\\/]+$/, "");
 export function prepareResult(page) {
-  const panel = $("result-curation");
-  panel.hidden = page.overview?.kind !== "untargeted";
-  const folder = panel.hidden ? "" : resultFolder(page);
-  const follow = () => {
-    if (folderKey(curation.snapshot.sources.source_dir) !== folderKey(folder))
-      act(() => loadCurationSource(folder));
-    else if (folder) curation.reload();
-  };
-  panel.ontoggle = () => {
-    if (panel.open && !page.curatable) follow();
-  };
-  if (page.curatable || panel.open) follow();
-  else act(() => loadCurationSource(""));
+  $("result-curation").hidden = !page.curatable;
+  const folder = page.curatable ? resultFolder(page) : "";
+  if (!folder || folderKey(curation.snapshot.sources.source_dir) !== folderKey(folder))
+    act(() => loadCurationSource(folder));
+  else curation.reload();
 }
 function renderSources(list, detection, error) {
   list.replaceChildren();

@@ -180,6 +180,9 @@ th.num {
   display: none;
 }
 
+.targeted-overview:empty {
+  display: none;
+}
 .targeted-overview {
   padding: 1.75rem 2rem;
   border: 1px solid var(--border);
@@ -212,8 +215,6 @@ th.num {
 .overview-quantities summary { cursor: pointer; color: var(--muted); }
 .overview-quantities table { margin-top: 0.875rem; }
 .overview-unknown { color: var(--warn); font-size: 0.8125rem; }
-.overview-metrics .overview-metric-link { display: flex; flex-direction: column; align-items: flex-start; gap: 0.25rem; min-height: 0; padding: 0; border: 0; background: none; font-weight: inherit; }
-.overview-metrics .overview-metric-link:hover span { color: var(--accent); text-decoration: underline; }
 .overview-lead { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 1.25rem 3rem; margin-bottom: 1.25rem; }
 .overview-lead:last-child { margin-bottom: 0; }
 .overview-lead .overview-heading h2 { margin: 0 0 1rem; }

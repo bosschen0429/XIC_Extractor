@@ -554,9 +554,8 @@ def test_published_untargeted_matrix_can_be_downloaded_and_review_retried(
     assert commands == ["start"]
     reads = {path: len(handles) for path, handles in opened.items()}
     card.get_by_role("button", name="重試檢閱", exact=True).click()
-    overview = page.locator("#targeted-overview")
-    expect(overview).to_be_visible()
-    expect(overview.get_by_role("heading")).to_contain_text("1 個 feature")
+    expect(page.locator("#review")).to_be_visible()
+    expect(page.locator("#item-list .item")).to_have_count(1)
     assert commands == ["start", "open"]
     assert {path: len(handles) for path, handles in opened.items()} == reads
 
@@ -796,11 +795,12 @@ def test_results_stay_in_analysis_page_without_raw(
         page.locator("#open-result").click()
         page.locator("#source").fill(str(source))
         page.locator("#open-form button[type=submit]").click()
+    landing = page.locator("#review" if kind == "untargeted" else "#targeted-overview")
     expect(page.locator("#analysis-result")).to_be_visible()
-    expect(page.locator("#targeted-overview")).to_be_visible()
+    expect(landing).to_be_visible()
     expect(page.locator("#analysis-root")).to_be_hidden()
     expect(page.locator("#batch-title")).to_be_focused()
-    expect(page.locator("#targeted-overview")).to_be_in_viewport()
+    expect(landing).to_be_in_viewport()
     expect(page.locator("#open-form")).to_be_hidden()
     started = len(fake_runs.requests)
     page.evaluate("""() => {
@@ -812,18 +812,18 @@ def test_results_stay_in_analysis_page_without_raw(
     page.keyboard.press("Control+Enter")
     assert page.evaluate("window.analysisSubmissions") == []
     if kind == "untargeted":
-        expect(page.locator("#targeted-overview")).not_to_contain_text("HIGH")
-        expect(page.locator("#result-curation")).not_to_have_attribute("open", "")
-        page.locator("#result-curation > summary").click()
-        page.get_by_role("button", name="瀏覽矩陣 feature").click()
         expect(page.locator("#result-scope")).to_have_text("矩陣")
         expect(page.locator("#result-curation")).to_be_hidden()
+        page.get_by_role("button", name="調整整理規則").click()
+        expect(page.locator("#result-curation")).to_have_attribute("open", "")
+        expect(page.locator("#result-scope")).to_have_text("整理矩陣")
         page.locator("#batch-title").click()
-        expect(page.locator("#targeted-overview")).to_be_visible()
-        expect(page.locator("#result-curation")).to_be_visible()
+        expect(page.locator("#review")).to_be_visible()
+        expect(page.locator("#result-curation")).to_be_hidden()
+        landing = page.locator("#item-list")
     else:
         expect(page.locator("#result-curation")).not_to_be_visible()
-    before = page.locator("#targeted-overview").text_content()
+    before = landing.text_content()
     page.locator("#home").click()
     expect(page.locator(f"#workspace-{kind}")).to_be_visible()
     expect(page.locator("#analysis-result")).to_be_hidden()
@@ -831,7 +831,7 @@ def test_results_stay_in_analysis_page_without_raw(
     page.locator(field).fill(str(tmp_path / "next-analysis"))
     page.go_back()
     expect(page.locator("#analysis-result")).to_be_visible()
-    expect(page.locator("#targeted-overview")).to_have_text(before)
+    expect(landing).to_have_text(before)
     with page.expect_download() as pending:
         page.locator("#result-download").click()
     assert Path(pending.value.path()).read_bytes() == artifact.read_bytes()
