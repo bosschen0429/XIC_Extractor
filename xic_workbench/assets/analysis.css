@@ -406,6 +406,9 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.checklist small:has(button) {
+  white-space: normal;
+}
 .checklist .mono {
   font-size: 0.71875rem;
 }
@@ -850,8 +853,13 @@ body.intro .steps > .step:nth-child(4) {
   font-weight: 600;
 }
 .curation-breakdown {
+  grid-template-columns: minmax(0, 1fr);
   margin-top: 0.25rem;
   font-size: 0.8125rem;
+}
+.curation-breakdown :is(th, td) {
+  padding: 0.3125rem 0.375rem;
+  white-space: nowrap;
 }
 .curation-step-counts {
   display: grid;
@@ -864,7 +872,13 @@ body.intro .steps > .step:nth-child(4) {
 }
 #curation-preview {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.5rem;
+}
+@media (min-width: 981px) {
+  #result-curation .analysis-layout {
+    grid-template-columns: minmax(0, 1fr) 26rem;
+  }
 }
 #curation-preview > p:first-child {
   color: var(--ink);
