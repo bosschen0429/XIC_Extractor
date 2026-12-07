@@ -30,6 +30,10 @@ workbench_datas = collect_data_files(
     "xic_workbench",
     includes=["assets/*.html", "assets/*.js", "assets/*.css", "assets/*.svg"],
 )
+raw_reader_datas = collect_data_files(
+    "xic_extractor.raw",
+    includes=["_targeted_reader/*.dll"],
+)
 
 a = Analysis(
     [os.path.join(ROOT, "xic_workbench", "__main__.py")],
@@ -45,7 +49,8 @@ a = Analysis(
     + discovery_datas
     + exclusion_datas
     + inspector_datas
-    + workbench_datas,
+    + workbench_datas
+    + raw_reader_datas,
     hiddenimports=[
         "pythonnet",
         "clr",

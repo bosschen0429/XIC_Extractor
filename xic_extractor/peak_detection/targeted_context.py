@@ -185,20 +185,10 @@ def _noncontained_regions(
     return tuple(outer)
 
 
-_SAME_ION_CACHE: dict[tuple[float, float, float, float], bool] = {}
-
-
 def _same_ion(
     left: TargetedPopulationContext, right: TargetedPopulationContext
 ) -> bool:
-    key = (left.mz, left.ppm_tol, right.mz, right.ppm_tol)
-    cached = _SAME_ION_CACHE.get(key)
-    if cached is None:
-        cached = within_both_mz_tolerances(
-            left.mz, left.ppm_tol, right.mz, right.ppm_tol
-        )
-        _SAME_ION_CACHE[key] = cached
-    return cached
+    return within_both_mz_tolerances(left.mz, left.ppm_tol, right.mz, right.ppm_tol)
 
 
 def _overlaps(left: tuple[float, float], right: tuple[float, float]) -> bool:
@@ -304,6 +294,21 @@ class TargetedBatchContext:
     populations: tuple[TargetedPopulationContext, ...]
 
     @cached_property
+    def _same_ion_cache(self) -> dict[tuple[float, float, float, float], bool]:
+        return {}
+
+    def _is_same_ion(
+        self, left: TargetedPopulationContext, right: TargetedPopulationContext
+    ) -> bool:
+        key = (left.mz, left.ppm_tol, right.mz, right.ppm_tol)
+        cache = self._same_ion_cache
+        cached = cache.get(key)
+        if cached is None:
+            cached = _same_ion(left, right)
+            cache[key] = cached
+        return cached
+
+    @cached_property
     def population_by_cell(self) -> dict[tuple[str, str], TargetedPopulationContext]:
         return {(p.sample_name, p.target_label): p for p in self.populations}
 
@@ -355,14 +360,14 @@ class TargetedBatchContext:
             p
             for p in self._populations_by_sample[population.sample_name]
             if p.target_label in self._seeded_targets
-            and not _same_ion(p, population)
+            and not self._is_same_ion(p, population)
             and p.calibration_region is not None
         )
         return tuple(
             _offset_bounds(p, p.competitors[0])
             for p in anchors
             if any(
-                not _same_ion(p, other)
+                not self._is_same_ion(p, other)
                 and _overlaps(
                     _offset_bounds(p, p.competitors[0]),
                     _offset_bounds(other, other.competitors[0]),
@@ -409,12 +414,12 @@ class TargetedBatchContext:
                 (p, region)
                 for p in sample
                 if p.target_label in self._seeded_targets
-                and not _same_ion(p, population)
+                and not self._is_same_ion(p, population)
                 if (region := p.calibration_region) is not None
             )
             for p, region in external:
                 if not any(
-                    not _same_ion(p, other)
+                    not self._is_same_ion(p, other)
                     and _overlaps(
                         _offset_bounds(p, region), _offset_bounds(other, other_region)
                     )
@@ -470,7 +475,7 @@ class TargetedBatchContext:
             result[(population.sample_name, population.target_label)] = tuple(
                 (p, region)
                 for p in self._populations_by_sample[population.sample_name]
-                if p.target_label in seeded and not _same_ion(p, population)
+                if p.target_label in seeded and not self._is_same_ion(p, population)
                 if (region := p.calibration_region) is not None
                 and any(
                     _overlaps(_offset_bounds(p, region), interval)
@@ -716,7 +721,7 @@ class TargetedBatchContext:
                     {
                         self.reference_rt(p)
                         for p in self._populations_by_sample[population.sample_name]
-                        if _same_ion(p, population)
+                        if self._is_same_ion(p, population)
                     }
                 )
             )
@@ -734,7 +739,7 @@ class TargetedBatchContext:
                 {
                     self.reference_rt(p)
                     for p in self._populations_by_sample[population.sample_name]
-                    if _same_ion(p, population)
+                    if self._is_same_ion(p, population)
                 }
             )
         )

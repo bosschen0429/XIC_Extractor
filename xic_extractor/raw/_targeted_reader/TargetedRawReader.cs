@@ -207,16 +207,6 @@ public static class TargetedBulkReader
         double[] cleanMasses = new double[4096];
         double[] cleanInts = new double[4096];
 
-        // Coarse ±10 Da pre-gate skips trailer reads for MS2 scans far from every target.
-        const double coarseMarginDa = 10.0;
-        var coarseLows = new double[scopeLows.Length];
-        var coarseHighs = new double[scopeLows.Length];
-        for (int i = 0; i < scopeLows.Length; i++)
-        {
-            coarseLows[i] = scopeLows[i] - coarseMarginDa;
-            coarseHighs[i] = scopeHighs[i] + coarseMarginDa;
-        }
-
         for (int scan = firstScan; scan <= lastScan; scan++)
         {
             var scanEvent = rawFile.GetScanEventForScanNumber(scan);
@@ -323,23 +313,6 @@ public static class TargetedBulkReader
                     {
                         fallbackScans.Add(scan);
                         continue;
-                    }
-
-                    if (coarseLows.Length > 0)
-                    {
-                        bool nearAny = false;
-                        for (int i = 0; i < coarseLows.Length; i++)
-                        {
-                            if (precursorMz >= coarseLows[i] && precursorMz <= coarseHighs[i])
-                            {
-                                nearAny = true;
-                                break;
-                            }
-                        }
-                        if (!nearAny)
-                        {
-                            continue;
-                        }
                     }
 
                     var trailer = rawFile.GetTrailerExtraInformation(scan);

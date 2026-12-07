@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import os
 import threading
 from collections.abc import Callable, Mapping
 from pathlib import Path
@@ -79,11 +78,10 @@ def collect_raw_file_results_process(
         for index, raw_path in enumerate(raw_paths, start=1)
     ]
     raw_runner = runner if runner is not None else run_raw_file_jobs
-    physical_budget = max(1, (os.cpu_count() or 2) // 2)
     effective_workers = (
         config.execution.parallel_workers
         if runner is not None
-        else min(config.execution.parallel_workers, physical_budget)
+        else config.execution.targeted_workers
     )
     stop_preread = threading.Event()
     preread_thread = (

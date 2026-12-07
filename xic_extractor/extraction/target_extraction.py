@@ -12,6 +12,9 @@ from xic_extractor.configuration.models import ExtractionConfig, Target
 from xic_extractor.configuration.signal_processing_profile import (
     resolve_signal_processing_profile,
 )
+from xic_extractor.configuration.targeted_strategy import (
+    TARGETED_LOCAL_RT_HALF_WINDOW_MIN,
+)
 from xic_extractor.extraction.diagnostics import (
     istd_anchor_missing_diagnostic,
 )
@@ -228,9 +231,6 @@ def process_file(
         )
 
 
-TARGETED_LOCAL_RT_HALF_WINDOW_MIN = 5.0
-
-
 def extract_one_target(
     raw: Any,
     config: ExtractionConfig,
@@ -270,17 +270,19 @@ def extract_one_target(
         selection_rt_min, selection_rt_max = win_start, win_end
         context_rt_min, context_rt_max = win_start, win_end
         if precomputed_xic is not None:
-            full_rt, full_intensity = precomputed_xic
-            i0 = int(np.searchsorted(full_rt, win_start, side="left"))
-            i1 = int(np.searchsorted(full_rt, win_end, side="right"))
-            rt, intensity = full_rt[i0:i1], full_intensity[i0:i1]
+            raw_rt, raw_intensity = precomputed_xic
         else:
-            rt, intensity = raw.extract_xic(
+            raw_rt, raw_intensity = raw.extract_xic(
                 target.mz,
                 context_rt_min,
                 context_rt_max,
                 target.ppm_tol,
             )
+        raw_rt_arr = np.asarray(raw_rt, dtype=float)
+        raw_int_arr = np.asarray(raw_intensity, dtype=float)
+        i0 = int(np.searchsorted(raw_rt_arr, win_start, side="left"))
+        i1 = int(np.searchsorted(raw_rt_arr, win_end, side="right"))
+        rt, intensity = raw_rt_arr[i0:i1], raw_int_arr[i0:i1]
     if sample_window is None:
         sample_window = (
             acquire_ms2_window(

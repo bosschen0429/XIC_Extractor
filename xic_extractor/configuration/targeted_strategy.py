@@ -22,6 +22,7 @@ from xic_extractor.configuration.signal_processing_profile import (
 
 TARGETED_PRECURSOR_REFERENCE: PrecursorReferenceRequirement = "recorded_precursor"
 TARGET_MZ_TOLERANCE_PPM = 20.0
+TARGETED_LOCAL_RT_HALF_WINDOW_MIN = 5.0
 
 
 @dataclass(frozen=True)
@@ -42,8 +43,9 @@ def targeted_loss_profile(neutral_loss_da: float) -> TargetedTagProfile:
 def strategy_receipt() -> dict:
     return {
         "strategy": TARGETED_STRATEGY,
-        "candidate_coverage": "complete_acquisition_exact_mass",
-        "expected_rt_usage": "identity_reference_not_acquisition_window",
+        "candidate_coverage": "reference_rt_local_window_exact_mass",
+        "expected_rt_usage": "identity_reference_and_local_window",
+        "local_rt_half_window_min": TARGETED_LOCAL_RT_HALF_WINDOW_MIN,
         "ms1_only": {
             "selection": "contextual_provisional_mapping",
             "integration": "valley_bounded_envelope_with_tenth_height_outer_return",
