@@ -357,8 +357,6 @@ def test_curve_review_shows_raw_rt_trajectory_beside_the_centered_overlay(
 ):
     page = review_page
     payload = _trajectory_payload()
-    for row, area in zip(payload["items"][0]["samples"], (1, 9), strict=False):
-        row["quantitative_value"] = area
     page.set_content('<div id="host"></div>')
     _load_view_assets(page)
     page.evaluate(
@@ -371,9 +369,6 @@ def test_curve_review_shows_raw_rt_trajectory_beside_the_centered_overlay(
     listed = root.locator(".curve-sample-row")
     order = "rows=>rows.map(row=>row.dataset.sampleId)"
     assert listed.evaluate_all(order) == ["A", "B", "C", "D"]
-    root.get_by_role("button", name="Area", exact=True).click()
-    assert listed.evaluate_all(order) == ["B", "C", "A", "D"]
-    root.get_by_role("button", name="樣本", exact=True).click()
     expect(_control(root, "svg-raw").locator("svg")).to_have_attribute(
         "aria-label", "峰頂置中層析圖"
     )
@@ -430,15 +425,6 @@ def test_curve_review_shows_raw_rt_trajectory_beside_the_centered_overlay(
         )
     )
     assert opacity == {"A": "0.15", "B": "1", "C": "0.15"}
-
-    root.get_by_label("在圖中顯示 A", exact=True).uncheck()
-    expect(track.locator('[data-trajectory-sample="A"]')).to_have_count(0)
-    expect(
-        _control(root, "svg-raw").locator('polyline[data-sample-id="A"]')
-    ).to_have_count(0)
-    expect(
-        track.locator('[data-trajectory-sample="D"] .trajectory-mark')
-    ).to_have_count(1)
 
 
 def test_curve_review_states_origin_competition_and_outliers_by_marks(review_page):
@@ -501,7 +487,6 @@ def test_curve_review_states_origin_competition_and_outliers_by_marks(review_pag
 
     table = root.locator(".curve-sample-table")
     assert table.locator("thead tr").first.locator("th").all_inner_texts() == [
-        "",
         "樣本",
         "Area",
     ]
@@ -603,7 +588,7 @@ def test_each_blank_reason_is_named_on_its_sample_row(review_page):
         }""")
 
 
-def test_trajectory_point_without_a_curve_is_shown_hidden_and_focused_like_a_row(
+def test_trajectory_point_without_a_curve_is_shown_and_focused_like_a_row(
     review_page,
 ):
     payload = _trajectory_payload()
@@ -628,11 +613,6 @@ def test_trajectory_point_without_a_curve_is_shown_hidden_and_focused_like_a_row
     expect(root.get_by_role("button", name="聚焦 D", exact=True)).to_have_attribute(
         "aria-pressed", "true"
     )
-    root.get_by_label("在圖中顯示全部樣本").uncheck()
-    expect(track.locator(".trajectory-mark")).to_have_count(0)
-    root.get_by_label("在圖中顯示 D", exact=True).check()
-    expect(track.locator(".trajectory-mark")).to_have_count(1)
-    expect(_control(root, "svg-raw").locator("polyline")).to_have_count(0)
 
 
 def test_empty_cell_read_from_raw_is_centred_on_its_read_position(review_page):
@@ -711,16 +691,12 @@ def test_inspector_reads_injection_order_from_final_calibration_summary(review_p
     )
 
 
-@pytest.mark.parametrize("theme", ["light", "dark"])
-def test_sample_table_groups_are_additive_and_collapse_does_not_hide_curves(
-    review_page, theme
+def test_sample_table_group_focus_dims_other_groups_without_hiding_curves(
+    review_page,
 ):
-    from itertools import combinations
-
     page = review_page
     payload, catalog = _sample_table_payload()
     page.set_content('<div id="host"></div>')
-    page.evaluate("theme=>document.documentElement.dataset.theme=theme", theme)
     _load_view_assets(page)
     page.evaluate(
         """({payload,catalog})=>XicInspector.mount(
@@ -737,47 +713,36 @@ def test_sample_table_groups_are_additive_and_collapse_does_not_hide_curves(
     root = page.locator("#host")
     lines = _control(root, "svg-raw").locator("polyline[data-sample-id]")
     expect(lines).to_have_count(8)
-    everything = root.get_by_role("checkbox", name="在圖中顯示全部樣本", exact=True)
-    for pair in combinations(("Benign", "Normal", "Tumor", "QC"), 2):
-        everything.check()
-        everything.uncheck()
-        for group in pair:
-            root.get_by_role("checkbox", name=f"顯示 {group} 整組", exact=True).check()
-        expect(lines).to_have_count(4)
-        assert set(
-            lines.evaluate_all("lines=>lines.map(line=>line.dataset.sampleId)")
-        ) == {
-            sample["id"]
-            for sample in catalog
-            if sample.get("group") in pair and sample["id"] != "without-curve"
-        }
-    expect(everything).to_have_js_property("indeterminate", True)
-    everything.check()
-    root.get_by_role("button", name="收合 Benign 組別", exact=True).click()
+    group_of = {sample["id"]: sample.get("group") for sample in catalog}
+
+    def bright():
+        opacity = lines.evaluate_all(
+            "lines=>lines.map(line=>[line.dataset.sampleId,line.style.opacity])"
+        )
+        return {group_of[sid] for sid, value in opacity if value == "1"}
+
+    benign = root.get_by_role("button", name="聚焦 Benign 組", exact=True)
+    tumor = root.get_by_role("button", name="聚焦 Tumor 組", exact=True)
+    benign.click()
+    expect(benign).to_have_attribute("aria-pressed", "true")
+    assert bright() == {"Benign"}
+    tumor.click()
+    expect(benign).to_have_attribute("aria-pressed", "false")
+    assert bright() == {"Tumor"}
     expect(lines).to_have_count(8)
-    root.get_by_role("checkbox", name="顯示 Benign 整組", exact=True).uncheck()
-    expect(lines).to_have_count(6)
-    root.get_by_role("checkbox", name="顯示 Benign 整組", exact=True).check()
-    expect(
-        root.get_by_role("button", name="展開 Benign 組別", exact=True)
-    ).to_be_visible()
-    root.get_by_role("button", name="展開 Benign 組別", exact=True).click()
-    root.get_by_role(
-        "checkbox", name=f"在圖中顯示 {catalog[0]['label']}", exact=True
-    ).uncheck()
-    expect(lines).to_have_count(7)
-    expect(
-        root.get_by_role("checkbox", name="顯示 Benign 整組", exact=True)
-    ).to_have_attribute("aria-checked", "mixed")
-    expect(
-        root.get_by_role("checkbox", name="在圖中顯示 missing_sample", exact=True)
-    ).to_be_disabled()
     root.get_by_role("searchbox", name="搜尋樣本名稱").fill("QC1")
     expect(root.locator(".curve-sample-row")).to_have_count(1)
-    expect(lines).to_have_count(7)
-    root.get_by_role("checkbox", name="顯示 Benign 整組", exact=True).check()
-    expect(lines).to_have_count(8)
+    assert bright() == {"Tumor"}
     root.get_by_role("searchbox", name="搜尋樣本名稱").fill("")
+    root.get_by_role("button", name=f"聚焦 {catalog[0]['label']}", exact=True).click()
+    expect(tumor).to_have_attribute("aria-pressed", "false")
+    benign.click()
+    root.get_by_role("button", name="解除聚焦", exact=True).click()
+    expect(benign).to_have_attribute("aria-pressed", "false")
+    assert bright() == set()
+    expect(
+        root.get_by_role("button", name="聚焦 missing_sample", exact=True)
+    ).to_be_disabled()
     rows = root.locator(".curve-sample-row")
     expect(rows).to_have_count(9)
     expect(rows.filter(has_text="filename_3_QC3")).to_contain_text("1.300e+1")
@@ -860,11 +825,6 @@ def test_sample_table_focus_names_and_colours_stay_bound_to_each_sample(review_p
     expect(pinned).to_have_attribute("aria-pressed", "true")
     expect(_control(root, "svg-raw").locator("polyline")).to_have_count(8)
     expect(fourth).to_have_attribute("data-kind", "raw")
-    root.get_by_role(
-        "checkbox", name=f"在圖中顯示 {catalog[4]['label']}", exact=True
-    ).uncheck()
-    expect(pinned).to_have_attribute("aria-pressed", "false")
-    expect(root.get_by_role("button", name="解除聚焦", exact=True)).to_be_hidden()
     button.click()
     root.get_by_role("button", name="放大層析圖").click()
     enlarged = _control(root, "zoom-container").locator(
@@ -913,9 +873,7 @@ def test_enlarged_curves_pin_and_unpin_samples_without_hiding_other_curves(revie
     inline = _control(root, "svg-raw").locator("svg").bounding_box()
     root.get_by_role("button", name="放大層析圖").click()
     dialog = _control(root, "zoom-dialog")
-    expect(dialog.locator("h3")).to_have_text(
-        "saved group · m/z 258.1085 · RT 9.05 min · 所有可見樣本 · 峰頂置中"
-    )
+    expect(dialog.locator("h3")).to_have_text("m/z 258.1085 · RT 9.05 min")
     assert dialog.locator("svg").first.bounding_box()["width"] > inline["width"] * 1.2
     line = dialog.locator('polyline[data-sample-id="sample-3"]')
     point = line.evaluate("""line=>{
@@ -1023,7 +981,6 @@ def test_sample_table_keeps_each_group_whole_across_the_section(review_page):
         payload,
     )
     root = page.locator("#host")
-    root.locator('[data-curve-collapse="Normal"]').click()
     layout = root.locator(".curve-sample-list").evaluate("""node => {
         const box = e => e.getBoundingClientRect();
         const table = node.querySelector('.curve-sample-table');
@@ -1082,9 +1039,13 @@ def test_multiple_views_keep_controls_theme_dialogs_and_lifetime_local(review_pa
     left, right = page.locator("#left"), page.locator("#right")
     expect(_control(left, "svg-raw").locator("polyline")).to_have_count(2)
     expect(_control(right, "svg-raw").locator("polyline")).to_have_count(2)
-    right.locator('[data-sample-visible="sample-2"]').uncheck()
-    expect(_control(right, "svg-raw").locator("polyline")).to_have_count(1)
-    expect(_control(left, "svg-raw").locator("polyline")).to_have_count(2)
+    right.locator('[data-curve-focus="sample-2"]').click()
+    expect(right.locator('[data-curve-focus="sample-2"]')).to_have_attribute(
+        "aria-pressed", "true"
+    )
+    expect(left.locator('[data-curve-focus="sample-2"]')).to_have_attribute(
+        "aria-pressed", "false"
+    )
     assert (
         page.locator("#host-button").evaluate(
             "node => [getComputedStyle(document.body).margin, "
@@ -1149,7 +1110,9 @@ def test_multiple_views_keep_controls_theme_dialogs_and_lifetime_local(review_pa
     )
     expect(left.locator(".xic-inspector")).to_have_count(1)
     expect(_control(left, "svg-raw").locator("polyline")).to_have_count(2)
-    expect(_control(right, "svg-raw").locator("polyline")).to_have_count(1)
+    expect(right.locator('[data-curve-focus="sample-2"]')).to_have_attribute(
+        "aria-pressed", "true"
+    )
     page.evaluate("window.leftView.destroy(); window.rightView.destroy()")
     expect(page.locator(".xic-inspector")).to_have_count(0)
     expect(page.locator("#host-button")).to_be_visible()
