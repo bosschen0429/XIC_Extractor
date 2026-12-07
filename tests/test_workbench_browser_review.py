@@ -231,7 +231,7 @@ def test_review_search_and_saved_results_keep_one_scroll_and_visible_evidence(
         "buttons => buttons.map(button => button.dataset.itemId)"
     )
     first = page.locator("#item-list button").first
-    expect(page.locator("#query-form button[type=submit]")).to_be_enabled()
+    expect(first).to_have_attribute("aria-current", "true")
     with page.expect_response(
         lambda response: response.url.endswith("/api/detail")
     ) as detail:
