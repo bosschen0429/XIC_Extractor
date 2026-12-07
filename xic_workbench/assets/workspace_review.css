@@ -661,7 +661,6 @@ kbd {
 .xic-navigation label { flex: 1; min-width: 0; }
 .xic-navigation select { width: 100%; font-weight: 600; text-overflow: ellipsis; }
 .xic-navigation > button { min-width: 2.25rem; }
-.xic-navigation .subtle { min-width: 2.875rem; text-align: right; font-size: 0.75rem; }
 .xic-note { margin: 0; padding: 0.625rem 1.5rem; border-bottom: 1px solid var(--line); font-size: 0.8125rem; color: var(--muted); }
 #xic-review { flex: 1; min-height: 0; width: 100%; overflow: auto; background: var(--surface); }
 .xic-loading { flex: 1; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 1.125rem; padding: 2rem; text-align: center; color: var(--muted); }
@@ -672,7 +671,6 @@ kbd {
   .xic-heading { padding: 0.875rem 1rem; gap: 0.5rem; }
   .xic-heading h2 { font-size: 1.25rem; }
   .xic-navigation { padding: 0 1rem 0.75rem; gap: 0.3125rem; }
-  .xic-navigation .subtle { display: none; }
 }
 
 #untargeted-search .subtle { margin-top: 0.5rem; }

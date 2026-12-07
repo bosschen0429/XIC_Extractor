@@ -1001,3 +1001,33 @@ def test_group_presence_starts_from_a_preset_and_each_gate_can_be_adjusted(
     page.locator("#curation-group_presence-mnar").uncheck()
     expect(preview).to_contain_text("保留 1 列")
     expect(preview).to_contain_text("Stable 通過 1 列、MNAR 未套用、QC 刪除 0 列")
+
+
+def test_detected_sample_source_can_be_replaced_after_a_bad_choice(
+    workbench, fake_runs, tmp_path, monkeypatch, browser_errors
+):
+    from tests.matrix_curation_fixtures import sample_rows
+    from xic_extractor.samples.metadata import SAMPLE_METADATA_COLUMNS
+    from xic_extractor.tabular_io import write_tsv
+
+    page = workbench
+    _open_curation_folder(page, tmp_path, fake_runs)
+    picker = page.locator('[data-browse="curation-sample_metadata"]')
+    expect(picker).to_be_visible()
+    bad = tmp_path / "bad-samples.tsv"
+    bad.write_text("name\nS1\n", encoding="utf-8")
+    good = tmp_path / "good-samples.tsv"
+    write_tsv(good, sample_rows(), SAMPLE_METADATA_COLUMNS)
+    chosen = [bad]
+    monkeypatch.setattr("xic_workbench.server.choose_path", lambda *_: str(chosen[0]))
+    picker.click()
+    expect(page.locator("#curation-source")).to_contain_text("bad-samples.tsv")
+    expect(page.locator("#curation-step-group_presence")).to_have_count(0)
+    browser_errors.remove(
+        "Failed to load resource: the server responded with a status of "
+        "400 (Bad Request)"
+    )
+    chosen[0] = good
+    picker.click()
+    expect(page.locator("#curation-group_presence-stable_min")).to_be_enabled()
+    expect(page.locator("#curation-source")).to_contain_text("good-samples.tsv")

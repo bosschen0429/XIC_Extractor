@@ -25,6 +25,11 @@ const shownReason = (step, detection) =>
   detection.sample_source || step.key !== SAMPLE_STEP
     ? step.unavailable_reason
     : "";
+const chosenFiles = [
+  ["sample_metadata", "samples", "樣本資料"],
+  ["istd", "targets", "ISTD 清單"],
+  ["nucleosides", "nucleosides", "核苷清單"],
+];
 const fileFor = { group_presence: ["sample_metadata", "samples"], known_nucleosides: ["nucleosides", "nucleosides"] };
 function chooseFile(field, kind) {
   const button = el("button", "選擇檔案", "text-button");
@@ -79,7 +84,15 @@ function renderSources(list, detection, error) {
     list.append(line);
     return line;
   };
-  if (error) item("todo", "Alignment 輸出", error);
+  if (error) {
+    item("todo", "Alignment 輸出", error);
+    for (const [field, kind, label] of chosenFiles) {
+      const path = $(`curation-${field}`).value;
+      if (path)
+        item("todo", label, `選擇的檔案 ${pathTail(path)}`)
+          .querySelector("small").append(" ", chooseFile(field, kind));
+    }
+  }
   else if (detection) {
     const source = detection.sample_source;
     const samples = item(
@@ -93,8 +106,7 @@ function renderSources(list, detection, error) {
             confirmed: "RAW 資料夾已確認的樣本資訊",
           }[source.kind],
     );
-    if (!source || $("curation-sample_metadata").value)
-      samples.querySelector("small").append(" ", chooseFile(...fileFor.group_presence));
+    samples.querySelector("small").append(" ", chooseFile(...fileFor.group_presence));
     if (detection.current_samples) {
       const use = el("button", "改用目前的樣本設定", "text-button current-samples");
       use.type = "button";
@@ -115,8 +127,7 @@ function renderSources(list, detection, error) {
         ? "本次未宣告"
         : `${istd.kind === "file" ? `選擇的檔案 ${pathTail(istd.label)}` : istd.label}（${detection.istd_count} 個 ISTD，一律保留）`,
     );
-    if (!istd || $("curation-istd").value)
-      istdLine.querySelector("small").append(" ", chooseFile("istd", "targets"));
+    istdLine.querySelector("small").append(" ", chooseFile("istd", "targets"));
   }
 }
 function renderCuration(snapshot) {
@@ -163,8 +174,7 @@ function renderCuration(snapshot) {
     block.append(toggle);
     if (step.list_label) {
       const list = el("small", step.list_label, "subtle");
-      if (fileFor[step.key] && $(`curation-${fileFor[step.key][0]}`).value)
-        list.append(" ", chooseFile(...fileFor[step.key]));
+      if (fileFor[step.key]) list.append(" ", chooseFile(...fileFor[step.key]));
       block.append(list);
     }
     if (unavailable) {

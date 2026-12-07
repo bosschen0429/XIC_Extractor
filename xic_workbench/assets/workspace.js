@@ -654,7 +654,8 @@ async function loadBatch(reviewPaths, keepCuration = false) {
 function queryFields() {
   const nearest = supportsNearestSearch();
   const filters = state.page?.source_kind === "targeted_workbook"
-    ? { target_role: $("target-role").value, target_id: $("target-id").value.trim(), sample_id: $("target-sample").value }
+    ? { target_role: $("target-role").value, target_id: $("target-id").value.trim(), sample_id: $("target-sample").value,
+      attention_only: Boolean(state.filters.attention_only) }
     : { review_scope: state.page.review_scope,
       ...(isDeltaMass(state.page) ? {sample_id: $("target-sample").value} : {}) };
   if (nearest) {

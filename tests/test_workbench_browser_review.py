@@ -1165,3 +1165,23 @@ def test_theme_follows_the_system_until_one_is_chosen(workbench):
     expect(page.locator("html")).to_have_attribute("data-theme", "dark")
     page.reload()
     expect(page.locator("html")).to_have_attribute("data-theme", "dark")
+
+
+def test_read_first_keeps_its_scope_when_a_sample_is_chosen(workbench, tmp_path):
+    from tests.xic_inspector_targeted_workbook_fixtures import (
+        write_rare_detection_workbook,
+    )
+
+    page = workbench
+    workbook = write_rare_detection_workbook(tmp_path / "rare.xlsx")
+    _open_results(page)
+    page.locator("#source").fill(str(workbook))
+    page.locator("#open-form button[type=submit]").click()
+    page.locator("#targeted-overview tbody tr").filter(has_text="Analyte").locator(
+        ".focus-link"
+    ).click()
+    expect(page.locator("#result-scope")).to_have_text("需先看")
+    page.locator("#target-sample").select_option("S1")
+    expect(page.locator("#selection-empty")).to_be_visible()
+    expect(page.locator("#selection-empty")).to_contain_text("需先看")
+    expect(page.locator("#result-scope")).to_have_text("需先看")
