@@ -1043,6 +1043,42 @@ def test_arrow_keys_step_features_from_anywhere_and_reload_keeps_the_place(
     expect(page.locator("#review")).to_be_hidden()
 
 
+def test_a_later_selection_replaces_a_held_detail(workbench, tmp_path):
+    from tests.inspector_fixtures import create_review_batch
+
+    report, _ = create_review_batch(tmp_path)
+    page = workbench
+    _open_results(page)
+    page.locator("#source").fill(str(report))
+    page.locator("#open-form button[type=submit]").click()
+    page.locator("#targeted-overview").get_by_role(
+        "button", name="瀏覽矩陣 feature"
+    ).click()
+    items = page.locator("#item-list .item")
+    expect(items.nth(0)).to_have_attribute("aria-current", "true")
+    held = []
+    page.route("**/api/detail", lambda route: held.append(route))
+    try:
+        with page.expect_request("**/api/detail"):
+            items.nth(1).click()
+        page.keyboard.press("ArrowDown")
+        items.nth(2).click()
+        assert len(held) == 1
+        with page.expect_request("**/api/detail") as replaced:
+            held.pop().continue_()
+        assert replaced.value.post_data_json["item_id"] == items.nth(2).get_attribute(
+            "data-item-id"
+        )
+        expect(items.nth(0)).to_have_attribute("aria-current", "true")
+        held.pop().continue_()
+    finally:
+        for route in held:
+            route.continue_()
+        page.unroute("**/api/detail")
+    expect(items.nth(2)).to_have_attribute("aria-current", "true")
+    expect(page.locator("#status")).to_have_text("")
+
+
 def test_reopening_a_result_does_not_return_to_an_earlier_place(workbench, tmp_path):
     from tests.inspector_fixtures import create_review_batch
 

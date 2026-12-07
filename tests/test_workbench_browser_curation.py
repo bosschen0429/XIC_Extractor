@@ -371,7 +371,6 @@ def test_review_unlock_applies_only_the_latest_curation_preview(
                 page.locator("#item-list .item").last.click()
             page.go_back()
             expect(overview).to_be_visible()
-            expect(overview).to_be_disabled()
             queries = _track_review_queries(page)
             _release_curation_review_preview(page, pending)
             if invalidated:

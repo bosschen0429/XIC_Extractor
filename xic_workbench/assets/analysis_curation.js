@@ -52,14 +52,12 @@ export function showCurationResult() {
   if (wasHidden && !card.hidden) card.scrollIntoView({ block: "nearest" });
   document.dispatchEvent(new CustomEvent("xic:page-layout"));
 }
-let focusOnOpen = false;
 export async function openCuration(evidence, reviewPaths) {
-  focusOnOpen = true;
-  try {
-    await openReview(evidence, reviewPaths);
-  } finally {
-    focusOnOpen = false;
-  }
+  const page = await openReview(evidence, reviewPaths);
+  const panel = $("result-curation");
+  if (!page || panel.hidden) return;
+  panel.open = true;
+  panel.scrollIntoView({ behavior: "smooth" });
 }
 const resultFolder = (page) => page.source.replace(/[\\/][^\\/]+$/, "");
 export function prepareResult(page) {
@@ -432,11 +430,6 @@ export function bindCuration() {
   document.addEventListener("xic:result-opened", (event) => {
     prepareResult(event.detail);
     showResult();
-    const panel = $("result-curation");
-    if (focusOnOpen && !panel.hidden) {
-      panel.open = true;
-      panel.scrollIntoView({ behavior: "smooth" });
-    }
   });
   const download = $("curation-export");
   download.form.onsubmit = (event) => event.preventDefault();
