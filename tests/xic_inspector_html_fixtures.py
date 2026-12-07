@@ -5,7 +5,12 @@ from importlib.resources import files
 _ASSETS = files("xic_inspector.rendering").joinpath("assets")
 INSPECTOR_JS = "\n".join(
     _ASSETS.joinpath(name).read_text(encoding="utf-8")
-    for name in ("delta_mass.js", "inspector_targeted.js", "inspector.js")
+    for name in (
+        "scientific.js",
+        "delta_mass.js",
+        "inspector_targeted.js",
+        "inspector.js",
+    )
 )
 
 

@@ -67,7 +67,6 @@
   const finite=v=>typeof v==='number'&&Number.isFinite(v), fixed=(v,d)=>finite(v)?v.toFixed(d):'未提供';
   const mz=v=>fixed(v,4), rt=v=>fixed(v,2), drt=v=>fixed(v,3);
   const rtMin=v=>finite(v)?`${rt(v)} min`:'未提供', drtMin=v=>finite(v)?`${drt(v)} min`:'未提供';
-  const tickNum=v=>v===0?'0':Math.abs(v)>=1e6?v.toExponential(1):Math.abs(v)>=100?Math.round(v).toLocaleString('en-US'):num(v);
   const num=v=>finite(v)?v.toLocaleString('en-US',{maximumFractionDigits:3}):'未提供';
   const sample=id=>sampleById.get(id), sampleName=id=>sample(id)?.label||id||'未記錄樣本名稱';
   const byGroup=catalog.some(s=>String(s.group_color||'').startsWith('var(--curve-'));
@@ -124,7 +123,7 @@
     if(track&&m.far.length)parts.push(key(`離前後針 > ${num(m.threshold_min)} min`,{point:'<circle cx="5" cy="5" r="4.4" fill="none" stroke="var(--warn)" stroke-width="1.3"/>'}));
     return parts.length?`<p class="summary-line curve-legend">${parts.join('')}</p>`:'';
   }
-  const areaText=row=>!has(row,'quantitative_value')?'<span class="area-missing">—</span>':row.quantitative_value===null?`<span class="area-empty">${esc(blankReasons[row.blank_reason]||'空值')}</span>`:row.quantitative_value===0?'0':finite(row.quantitative_value)?row.quantitative_value.toExponential(3):esc(row.quantitative_value);
+  const areaText=row=>!has(row,'quantitative_value')?'<span class="area-missing">—</span>':row.quantitative_value===null?`<span class="area-empty">${esc(blankReasons[row.blank_reason]||'空值')}</span>`:row.quantitative_value===0?'0':finite(row.quantitative_value)?scientific(row.quantitative_value):esc(row.quantitative_value);
   const injectionOrders=data.summary?.injection_order||{};
   function centerSource(curve){
     if(finite(curve.apex_rt))return 'apex';
@@ -476,7 +475,7 @@
     root.addEventListener('pointermove',event=>{
       const svg=event.target.closest('svg[data-curve-chart]');if(!svg)return;
       const nearest=nearestCurve(svg,event);
-      if(nearest)showCurveTooltip(nearest.line.dataset.sampleId,event,svg,`距中心 ${timeValue(nearest.rt,'centered')} · 訊號 ≈ ${num(nearest.signal)}`,nearest.line.dataset.curveOrigin);
+      if(nearest)showCurveTooltip(nearest.line.dataset.sampleId,event,svg,`距中心 ${timeValue(nearest.rt,'centered')} · 訊號 ≈ ${scientific(nearest.signal)}`,nearest.line.dataset.curveOrigin);
       else hideCurveTooltip();
     });
     root.addEventListener('pointerout',event=>{
@@ -504,7 +503,7 @@
     const W=width||(wide?1060:760),H=presentation.height??(width?420:330),L=62,T=24,IW=W-88,IH=H-82,x=v=>L+(v-lo)/(hi-lo)*IW,y=v=>T+IH-(v-lowY)/(highY-lowY)*IH;
     const clipId=`curve-window-${axis}${mode==='curves'?(width?'-main':'-zoom'):''}`;
     let svg=`<defs><clipPath id="${clipId}"><rect x="${L}" y="${T}" width="${IW}" height="${IH}"/></clipPath></defs><text x="8" y="14" class="plot-label">訊號強度</text>`;
-    for(let i=0;i<=4;i++){const v=lowY+(highY-lowY)*i/4;svg+=`<line x1="${L}" y1="${y(v)}" x2="${L+IW}" y2="${y(v)}" class="plot-grid"/><text x="${L-8}" y="${y(v)+4}" text-anchor="end" class="plot-label">${tickNum(v)}</text>`;}
+    for(let i=0;i<=4;i++){const v=lowY+(highY-lowY)*i/4;svg+=`<line x1="${L}" y1="${y(v)}" x2="${L+IW}" y2="${y(v)}" class="plot-grid"/><text x="${L-8}" y="${y(v)+4}" text-anchor="end" class="plot-label">${scientific(v,1)}</text>`;}
     svg+=`<path d="M${L},${T}V${T+IH}H${L+IW}" class="plot-axis"/>`;
     const ticks=[0,1,2,3,4].map(i=>lo+(hi-lo)*i/4),wholeSeconds=ticks.every(v=>Math.abs(v-Math.round(v))<1e-6);
     ticks.forEach((v,i)=>{svg+=`<text x="${x(v)}" y="${H-32}" text-anchor="${width&&i===0?'start':width&&i===4?'end':'middle'}" class="plot-label">${axis==='centered'?fixed(Math.abs(v)<1e-9?0:v,wholeSeconds?0:1):rt(v)}</text>`;});

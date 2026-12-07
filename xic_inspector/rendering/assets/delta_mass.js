@@ -220,7 +220,7 @@
       const d = svg.dataset, lo = +d.domainStart, hi = +d.domainEnd;
       const rows = item.curves.filter(c => c.raw_rts.length).map(c => {
         const index = nearest(c.raw_rts, target);
-        return `${labelFor(c.position_label)}: RT ${number(c.raw_rts[index])} · ${number(c.raw_intensities[index])}`;
+        return `${labelFor(c.position_label)}: RT ${number(c.raw_rts[index])} · ${scientific(c.raw_intensities[index])}`;
       });
       readout.textContent = rows.join('　');
       let crosshair = svg.querySelector('[data-dm-crosshair]');
@@ -334,7 +334,7 @@
         const mz = lo + (hi - lo) * i / 4, value = max * i / 4;
         svg.append(mark('line', {x1:L, x2:R, y1:y(value), y2:y(value), stroke:'var(--line)'}));
         svg.append(mark('text', {x:x(mz), y:B+20, 'text-anchor':'middle', fill:'var(--muted)'}, mz.toFixed(1)));
-        svg.append(mark('text', {x:L-7, y:y(value)+4, 'text-anchor':'end', fill:'var(--muted)'}, number(value)));
+        svg.append(mark('text', {x:L-7, y:y(value)+4, 'text-anchor':'end', fill:'var(--muted)'}, scientific(value, 1)));
       }
       svg.append(mark('text', {x:match ? 8 : L, y:T-10, fill:'var(--muted)'}, '原始強度'));
       svg.append(mark('text', {x:(L+R)/2, y:H-3, 'text-anchor':'middle', fill:'var(--muted)'}, 'm/z'));
@@ -352,7 +352,7 @@
       function showPeak(index) {
         const mz = scan.mz[index], intensity = scan.intensity[index];
         for (const [key, value] of Object.entries({x1:x(mz), x2:x(mz), y1:B, y2:y(intensity)})) highlight.setAttribute(key, value);
-        spectrumReadout.textContent = `m/z ${mz} · 原始強度 ${intensity}`;
+        spectrumReadout.textContent = `m/z ${mz} · 原始強度 ${scientific(intensity)}`;
       }
       svg.addEventListener('pointermove', event => {
         const box = svg.getBoundingClientRect(), target = lo + ((event.clientX - box.left) / box.width * W - L) / (R - L) * (hi - lo);

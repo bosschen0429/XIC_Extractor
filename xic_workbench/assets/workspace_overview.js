@@ -1,11 +1,5 @@
 import { $, count, fmt, meter, node } from "./workspace_ui.js";
 
-const scientific = (value) => {
-  const [mantissa, exponent] = value.toExponential(2).split("e");
-  const power = Number(exponent);
-  return `${mantissa}E${power < 0 ? "-" : "+"}${String(Math.abs(power)).padStart(2, "0")}`;
-};
-
 export function renderTargetedOverview(summary, openResults) {
   const host = $("targeted-overview");
   host.replaceChildren();

@@ -83,7 +83,9 @@ def test_reopen_delta_mass_folder_and_read_only_the_requested_candidate(
     chart = review.locator(".dm-xic svg")
     chart.focus()
     chart.press("ArrowRight")
-    expect(review.locator(".dm-readout").first).to_contain_text("partner: RT 2 · 203")
+    expect(review.locator(".dm-readout").first).to_contain_text(
+        "partner: RT 2 · 2.03E+02"
+    )
     assert reads == ["sample-b.raw"]
     assert {p.name: p.read_bytes() for p in directory.iterdir()} == original
 

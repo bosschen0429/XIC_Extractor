@@ -8,7 +8,7 @@
     };
     const finite = value => typeof value === 'number' && Number.isFinite(value);
     const number = value => finite(value) ? Number(value.toPrecision(4)).toLocaleString('en-US') : '—';
-    const area = value => finite(value) ? value.toExponential(2) : String(value ?? '—');
+    const area = value => finite(value) ? scientific(value) : String(value ?? '—');
     const review = node('main', undefined, 'tx-review');
     root.classList.add('tx-body');
     root.append(review);
@@ -88,7 +88,7 @@
         let markup = '';
         for (let i = 0; i <= 3; i++) {
           const value = low + (high - low) * i / 3, yp = y(value);
-          markup += `<line class="tx-grid" x1="${left}" x2="${right}" y1="${yp}" y2="${yp}"/><text x="${left - 9}" y="${yp + 4}" text-anchor="end">${value === 0 ? '0' : Math.abs(value) >= 1e5 ? value.toExponential(1) : number(value)}</text>`;
+          markup += `<line class="tx-grid" x1="${left}" x2="${right}" y1="${yp}" y2="${yp}"/><text x="${left - 9}" y="${yp + 4}" text-anchor="end">${scientific(value, 1)}</text>`;
         }
         for (let i = 0; i <= 4; i++) {
           const value = lo + (hi - lo) * i / 4;
@@ -100,7 +100,7 @@
           if (finite(curve.apex_rt) && curve.apex_rt >= lo && curve.apex_rt <= hi) markup += `<line class="tx-apex" x1="${x(curve.apex_rt)}" x2="${x(curve.apex_rt)}" y1="${top}" y2="${bottom}"/>`;
         }
         markup += `<polyline data-kind="smoothed" points="${points.map(([rt, intensity]) => `${x(rt)},${y(intensity)}`).join(' ')}"/>`;
-        markup += rawPoints.map(([rt, intensity]) => `<circle data-kind="raw" cx="${x(rt)}" cy="${y(intensity)}" r="2.2"><title>RT ${rt.toFixed(4)} min · ${number(intensity)}</title></circle>`).join('');
+        markup += rawPoints.map(([rt, intensity]) => `<circle data-kind="raw" cx="${x(rt)}" cy="${y(intensity)}" r="2.2"><title>RT ${rt.toFixed(4)} min · ${scientific(intensity)}</title></circle>`).join('');
         setHTML(svg, markup); card.append(svg); charts.append(card);
       }
     }
@@ -159,12 +159,7 @@
       return cell;
     };
     const isNumber = v => typeof v === 'number' && Number.isFinite(v);
-    const scientific = v => {
-      if (!isNumber(v)) return value(v);
-      const [mantissa, exponent] = v.toExponential(2).split('e');
-      const power = Number(exponent);
-      return `${mantissa}E${power < 0 ? '-' : '+'}${String(Math.abs(power)).padStart(2, '0')}`;
-    };
+    const savedArea = v => isNumber(v) ? scientific(v) : value(v);
     const facts = pairs => {
       const grid = element('dl', undefined, 'tgt-facts');
       for (const [label, saved] of pairs) {
@@ -234,10 +229,10 @@
           badge = element('span', focus.kind === 'mixed' ? badges.check_first : '與多數不同', 'tgt-badge attention');
           sampleCell.append(badge);
         }
-        row.append(sampleCell, element('td', value(record.RT), 'tgt-number'), element('td', scientific(record.Area), 'tgt-number'), element('td', counted(record['Counted Detection']), 'tgt-counted'));
+        row.append(sampleCell, element('td', value(record.RT), 'tgt-number'), element('td', savedArea(record.Area), 'tgt-number'), element('td', counted(record['Counted Detection']), 'tgt-counted'));
         if (paired) {
           const istd = istdRecords[record.SampleName];
-          const istdArea = element('td', istd ? scientific(istd.Area) : '—', 'tgt-number tgt-istd');
+          const istdArea = element('td', istd ? savedArea(istd.Area) : '—', 'tgt-number tgt-istd');
           if (istd && counted(istd['Counted Detection']) !== '已計入') istdArea.append(element('span', 'ISTD 未計入', 'tgt-badge'));
           row.append(istdArea);
         }

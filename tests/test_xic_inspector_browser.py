@@ -748,8 +748,8 @@ def test_sample_table_shows_or_hides_whole_groups_only(
     ).to_be_disabled()
     rows = root.locator(".curve-sample-row")
     expect(rows).to_have_count(9)
-    expect(rows.filter(has_text="filename_3_QC3")).to_contain_text("1.300e+1")
-    expect(rows.filter(has_text="filename_4_QC4")).to_contain_text("1.400e+1")
+    expect(rows.filter(has_text="filename_3_QC3")).to_contain_text("1.30E+01")
+    expect(rows.filter(has_text="filename_4_QC4")).to_contain_text("1.40E+01")
     assert rows.evaluate_all("rows=>rows.map(row=>row.dataset.sampleId)")[:3] == [
         "sample-4",
         "sample-5",
@@ -1450,8 +1450,8 @@ def test_low_snr_hint_is_sample_scoped_and_does_not_replace_matrix_value(
     weak = page.locator('tr[data-sample-id="S2"]')
     expect(strong).not_to_contain_text("低 SNR")
     expect(weak).to_contain_text("低 SNR")
-    expect(strong).to_contain_text("1.000e+3")
-    expect(weak).to_contain_text("2.000e+3")
+    expect(strong).to_contain_text("1.00E+03")
+    expect(weak).to_contain_text("2.00E+03")
     assert matrix.read_bytes() == before
 
 
@@ -1498,8 +1498,8 @@ def test_accepted_competition_is_visible_only_on_its_sample(
     expect(competing.locator(".competition-mark")).to_have_count(1)
     competing.hover()
     expect(root.locator(".curve-tooltip")).to_contain_text(label)
-    expect(strong).to_contain_text("1.000e+3")
-    expect(competing).to_contain_text("2.000e+3")
+    expect(strong).to_contain_text("1.00E+03")
+    expect(competing).to_contain_text("2.00E+03")
     expect(root).not_to_contain_text("成本")
     assert matrix.read_bytes() == before
 

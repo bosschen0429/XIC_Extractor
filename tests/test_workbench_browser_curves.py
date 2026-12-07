@@ -508,8 +508,8 @@ def test_group_position_curves_are_labelled_and_leave_saved_empty_cell_unchanged
     def saved(sample: str):
         return review.locator(f'.curve-sample-row[data-sample-id="{sample}"]')
 
-    expect(saved("S1")).to_contain_text("1.000e+2")
-    expect(saved("S2")).to_contain_text("2.000e+2")
+    expect(saved("S1")).to_contain_text("1.00E+02")
+    expect(saved("S2")).to_contain_text("2.00E+02")
     expect(saved("S3")).to_contain_text("空值")
     expect(saved("S3")).to_contain_text("空值樣本的檢閱曲線")
     expect(review.locator("[data-request-curve]")).to_have_count(0)
@@ -692,8 +692,8 @@ def test_curve_history_restores_snapshot_after_pending_load(
     expect(review).to_have_attribute("data-view-id", view_id)
     expect(page.locator("#target-id")).to_have_value("Analyte")
     expect(review.locator(".tx-sample-name")).to_have_text("S3")
-    expect(review.locator(".tx-chart-meta").nth(0)).to_contain_text("面積 5.55e+1")
-    expect(review.locator(".tx-chart-meta").nth(1)).to_contain_text("面積 1.00e+3")
+    expect(review.locator(".tx-chart-meta").nth(0)).to_contain_text("面積 5.55E+01")
+    expect(review.locator(".tx-chart-meta").nth(1)).to_contain_text("面積 1.00E+03")
     assert len(reads) == 2
     assert workbook.read_bytes() == original
 

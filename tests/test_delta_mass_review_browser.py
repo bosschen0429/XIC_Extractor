@@ -297,7 +297,9 @@ def test_positions_share_a_scale_and_keep_original_scan_values(review_page, tmp_
     })""") == pytest.approx([100.0, 200.0, 300.0])
     chart.focus()
     chart.press("ArrowRight")
-    expect(root.locator(".dm-readout").first).to_contain_text("partner: RT 1.9 · 40")
+    expect(root.locator(".dm-readout").first).to_contain_text(
+        "partner: RT 1.9 · 4.00E+01"
+    )
     root.locator(".dm-data summary").first.click()
     expect(root.locator(".dm-data").first).to_contain_text("200")
     assert not requests
