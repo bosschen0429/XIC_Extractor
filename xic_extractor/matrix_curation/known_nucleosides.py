@@ -95,7 +95,7 @@ class KnownNucleosidesStep:
         return (
             ""
             if inputs.nucleoside_list
-            else "此結果沒有適用的內建清單。可在「改用其他來源」選擇自訂核苷 TSV。"
+            else "此結果沒有適用的內建清單，需要自訂核苷 TSV。"
         )
 
     def evaluate(

@@ -657,7 +657,7 @@ def _curation_preview(
         extras = decisions.step_extras.get(step.key, {})
         if "removed_by_cause" in extras:
             item["causes"] = [
-                {"label": label, "count": extras["removed_by_cause"][key]}
+                {"key": key, "label": label, "count": extras["removed_by_cause"][key]}
                 for key, label in REMOVAL_CAUSES
                 if key in extras["removed_by_cause"]
             ]

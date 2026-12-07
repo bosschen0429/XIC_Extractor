@@ -174,6 +174,31 @@ def test_a_lapsed_curation_preview_returns_the_review_to_the_matrix(
     expect(page.locator("#item-list .item")).to_have_count(3)
 
 
+def test_curation_counts_open_their_review_scope_and_return_to_the_steps(
+    workbench, curatable_review
+):
+    page = workbench
+    _open_results(page)
+    _open_curation_review(page, curatable_review)
+    preview = page.locator("#curation-preview")
+    expect(preview).to_contain_text("保留 2 列、移除 1 列")
+    preview.get_by_role("button", name="1 列", exact=True).first.click()
+    scopes = page.locator("#scope-buttons button")
+    expect(scopes.filter(has_text="移除")).to_have_attribute("aria-pressed", "true")
+    expect(page.locator("#item-list .item")).to_have_count(1)
+
+    page.get_by_role("button", name="調整整理規則").click()
+    expect(page.locator("#review")).to_be_hidden()
+    expect(page.locator("#curation-steps")).to_be_in_viewport()
+    page.go_back()
+    expect(scopes.filter(has_text="移除")).to_have_attribute("aria-pressed", "true")
+
+    page.locator("#batch-title").click()
+    preview.get_by_role("button", name="2 列", exact=True).click()
+    expect(scopes.filter(has_text="保留")).to_have_attribute("aria-pressed", "true")
+    expect(page.locator("#item-list .item")).to_have_count(2)
+
+
 def test_a_deferred_curation_preview_does_not_query_a_different_result(
     workbench, tmp_path, curatable_review
 ):
@@ -349,17 +374,17 @@ def test_curated_result_names_its_curation_and_lists_removed_rows(workbench, tmp
     expect(page.locator("#result-download")).to_be_hidden()
     expect(page.locator("#curation-export")).to_contain_text("下載整理後矩陣")
     expect(page.locator("#targeted-overview h2")).to_have_text("2 個 feature 進入矩陣")
-    page.locator("#targeted-overview .overview-more > summary").click()
-    expect(page.locator("#targeted-overview .overview-more")).to_contain_text(
-        "1 個整理時移除"
-    )
-    page.locator("#targeted-overview button", has_text="同位素峰 1").click()
-    expect(page.locator("#list-summary")).to_contain_text("整理時移除 · 同位素峰")
+    page.get_by_role("button", name="瀏覽矩陣 feature").click()
+    scopes = page.locator("#scope-buttons button")
+    expect(scopes).to_have_text(["保留2", "移除1", "未採用1", "候選1"])
+    scopes.filter(has_text="移除").click()
+    expect(page.locator("#result-scope")).to_have_text("整理時移除")
+    expect(scopes.filter(has_text="移除")).to_have_attribute("aria-pressed", "true")
     expect(page.locator("#item-list .item-reason")).to_have_text(
         ["13C 同位素，屬於 m/z 300.000"]
     )
     page.locator("#item-kept").click()
-    expect(page.locator("#list-summary")).to_contain_text("矩陣 feature")
+    expect(scopes.filter(has_text="保留")).to_have_attribute("aria-pressed", "true")
     expect(page.locator("#item-list .item")).to_have_count(1)
     expect(page.locator("#item-title")).to_contain_text("m/z 300.0000")
     page.go_back()
@@ -450,8 +475,9 @@ def test_picking_a_nucleoside_list_preserves_draft_and_exports_only_when_enabled
         return str(listing)
 
     monkeypatch.setattr("xic_workbench.server.choose_path", choose)
-    page.locator("#curation-input-tools > summary").click()
-    page.locator('[data-browse="curation-nucleosides"]').click()
+    page.locator(".curation-step[data-step=known_nucleosides]").get_by_role(
+        "button", name="選擇檔案"
+    ).click()
     expect(toggle).to_be_enabled()
     expect(toggle).not_to_be_checked()
     preview = page.locator("#curation-preview")
@@ -726,7 +752,9 @@ def test_matrix_curation_from_a_run_and_from_an_existing_folder(
     expect(page.locator("#curation-preview")).to_contain_text(
         "Stable 通過 1 列、MNAR 通過 1 列、QC 刪除 0 列"
     )
-    expect(page.locator("#curation-source")).to_contain_text("本次未宣告 ISTD")
+    expect(
+        page.locator("#curation-source li").filter(has_text="ISTD 清單")
+    ).to_contain_text("本次未宣告 選擇檔案")
     expect(page.locator("#curation-preview")).to_contain_text("同位素峰：2 列")
     page.locator("#curation-group_presence-stable_min").press("Enter")
     expect(page.locator("#curation-export")).to_be_enabled()
@@ -779,22 +807,26 @@ def test_matrix_curation_from_a_run_and_from_an_existing_folder(
     expect(step).to_be_disabled()
     source_row = page.locator("#curation-source li").filter(has_text="樣本資料")
     expect(source_row).to_contain_text("未找到；依組別檢出率篩選無法使用")
-    expect(source_row.locator("#curation-sample_metadata")).to_be_visible()
     curation = page.locator("#result-curation").inner_text()
     assert curation.count("依組別檢出率篩選無法使用") == 1
     samples = tmp_path / "samples.tsv"
     write_tsv(samples, sample_rows(), SAMPLE_METADATA_COLUMNS)
-    field = source_row.locator("#curation-sample_metadata")
-    field.fill(str(samples))
-    expect(field).to_be_focused()
-    field.press("Tab")
+    page.route(
+        "**/api/pick",
+        lambda route: route.fulfill(json={"path": str(samples)}),
+    )
+    source_row.get_by_role("button", name="選擇檔案").click()
+    expect(page.locator("#curation-sample_metadata")).to_have_value(str(samples))
+    page.unroute("**/api/pick")
     expect(step).to_be_enabled()
     expect(page.locator("#curation-group_presence-stable_min")).to_have_value("0.6")
     expect(page.locator("#curation-preview")).to_contain_text("保留 2 列、移除 2 列")
     expect(page.locator("#curation-preview")).to_contain_text(
         "Stable 通過 1 列、MNAR 通過 1 列、QC 刪除 0 列"
     )
-    expect(page.locator("#curation-source")).to_contain_text("本次未宣告 ISTD")
+    expect(
+        page.locator("#curation-source li").filter(has_text="ISTD 清單")
+    ).to_contain_text("本次未宣告 選擇檔案")
     page.locator("#curation-export").click()
     _wait_for_analysis_status(page, "已完成")
     expect(result).to_contain_text(str(existing))

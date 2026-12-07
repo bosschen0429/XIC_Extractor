@@ -33,7 +33,7 @@ from xic_extractor.tabular_io import file_sha256, write_tsv
 from xic_workbench.errors import CurationPreviewStale
 from xic_workbench.samples import sample_annotations_path
 
-MISSING_SAMPLES = "找不到本次分析的樣本資訊；請在「改用其他來源」補入樣本資料。"
+MISSING_SAMPLES = "找不到本次分析的樣本資訊，需要樣本資料 TSV。"
 
 
 def resolve_samples(

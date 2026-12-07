@@ -310,7 +310,7 @@ def test_untargeted_review_starts_with_results_and_explains_missing_curves(
     )
     expect(page.locator("#review")).to_be_hidden()
     overview.get_by_role("button", name="1 / 3 含跨列競用空格").click()
-    expect(page.locator("#list-summary strong")).to_have_text("含跨列競用空格")
+    expect(page.locator("#result-scope")).to_have_text("含跨列競用空格")
     expect(page.locator("#item-list button")).to_have_count(1)
     expect(page.locator("#item-list button").first).to_contain_text("1 格跨列競用")
     saved = page.locator("#inline-curve-review")
@@ -327,12 +327,12 @@ def test_untargeted_review_starts_with_results_and_explains_missing_curves(
     overview.get_by_role("button", name="瀏覽矩陣 feature").click()
     expect(page.locator("#item-list button")).to_have_count(3)
     expect(page.locator("#item-list button").first).to_be_enabled()
-    page.locator("#batch-title").click()
-    expect(overview).to_be_visible()
-    overview.locator("summary").click()
-    overview.get_by_role("button", name="1 個未採用").click()
-    expect(page.locator("#list-summary strong")).to_have_text("未採用的 feature")
-    expect(page.locator("#list-summary")).to_contain_text("1 筆")
+    expect(page.locator("#scope-buttons button")).to_have_text(
+        ["矩陣3", "跨列競用1", "未採用1", "候選1"]
+    )
+    page.locator("#scope-buttons button", has_text="未採用").click()
+    expect(page.locator("#result-scope")).to_have_text("未採用的 feature")
+    expect(page.locator("#list-summary")).to_have_text("1 筆")
     expect(
         page.locator("#inline-curve-review").locator(".curve-sample-row").first
     ).to_contain_text("5.000e+2")

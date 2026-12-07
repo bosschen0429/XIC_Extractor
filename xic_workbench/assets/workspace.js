@@ -230,6 +230,31 @@ function selectionEmpty(title, description) {
 const scopeLabel = (page) => [scopeName(page) || "所有紀錄",
   page.curation_causes?.find(cause => cause.key === page.curation_cause)?.label,
 ].filter(Boolean).join(" · ");
+const causeLabel = (page) =>
+  page.curation_causes?.find(cause => cause.key === page.curation_cause)?.label;
+function renderScopes(page) {
+  const counts = page.overview?.kind === "untargeted" && !isDeltaMass(page) ? page.overview : null;
+  $("review-scopes").hidden = !counts;
+  $("adjust-curation").hidden = !counts || !page.curatable;
+  if (!counts) return;
+  const kept = page.curation || page.curation_preview;
+  const scopes = [
+    ["matrix", kept ? "保留" : "矩陣", counts.matrix_count],
+    ["curation_removed", "移除", counts.curation_removed_count],
+    ["unresolved", "跨列競用", counts.unresolved_count],
+    ["archive", "未採用", counts.archive_count],
+    ["candidates", "候選", counts.candidate_count],
+  ].filter(([scope, , n]) => n || scope === "matrix" || scope === page.review_scope);
+  $("scope-buttons").replaceChildren(...scopes.map(([scope, label, n]) => {
+    const button = node("button", undefined, "scope-button");
+    button.type = "button";
+    button.dataset.idle = "";
+    button.setAttribute("aria-pressed", String(page.review_scope === scope));
+    button.append(node("span", label), node("span", count(n), "scope-count"));
+    button.addEventListener("click", () => browseUntargetedScope(scope));
+    return button;
+  }));
+}
 const scopeName = (page) => isDeltaMass(page) ? "Delta Mass 候選"
   : page.curation_preview && page.review_scope === "matrix"
   ? "整理後 feature" : reviewScopes[page.review_scope];
@@ -365,14 +390,14 @@ async function openTargetedResults(target = "", attentionOnly = false) {
   if (await query(0, {target_id: target, attention_only: attentionOnly}))
     $("source-card").scrollIntoView({ block: "start" });
 }
-function browseUntargetedScope(scope, cause) {
+export function browseUntargetedScope(scope, cause) {
   return action(async () => {
     navigation.push(); $("query-form").reset();
     await query(0, cause ? {review_scope: scope, curation_cause: cause} : {review_scope: scope});
   });
 }
 function showUntargetedSummary(page) {
-  renderUntargetedOverview(page.overview, page.curation_causes, {
+  renderUntargetedOverview(page.overview, {
     awaitingPreview: state.awaitingPreview,
     preview: page.curation_preview,
     browseScope: browseUntargetedScope,
@@ -438,8 +463,9 @@ function renderPage(page) {
   $("batch-count").textContent = `${count(page.samples.length)} 樣本`;
   const filtered = page.matched_count !== page.run_total;
   const untargetedScope = page.overview?.kind === "untargeted";
+  renderScopes(page);
   $("list-summary").replaceChildren(
-    node("strong", untargetedScope ? scopeLabel(page) : noun),
+    node("strong", untargetedScope ? causeLabel(page) || "" : noun),
     node("span", untargetedScope ? `${count(page.matched_count)} 筆`
       : filtered ? `${count(page.matched_count)} / ${count(page.run_total)}` : count(page.run_total)),
   );
@@ -675,6 +701,12 @@ $("batch-title").addEventListener("click", () => {
     saved => saved.review?.overview &&
       saved.review.page?.source === state.page?.source,
   );
+});
+$("adjust-curation").addEventListener("click", () => {
+  navigation.push();
+  returnToOverview();
+  $("result-curation").open = true;
+  $("curation-steps").scrollIntoView({ block: "start" });
 });
 $("batch-description").addEventListener("click", () =>
   showSourceForm($("open-form").hidden));
