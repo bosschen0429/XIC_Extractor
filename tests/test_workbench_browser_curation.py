@@ -582,7 +582,8 @@ def test_curation_uses_the_same_samples_from_a_completed_run_and_reopened_result
         expect(page.locator("#curation-source")).to_contain_text(
             "已沿用這次分析保存的樣本資訊（6 個樣本，3 個未排除研究樣本）"
         )
-        page.locator("#curation-step-same_compound").uncheck()
+        with page.expect_response("**/api/matrix-curation/preview"):
+            page.locator("#curation-step-same_compound").uncheck()
         threshold = page.locator("#curation-group_presence-stable_min")
         with page.expect_request("**/api/matrix-curation/preview") as preview:
             threshold.fill("0.6")
