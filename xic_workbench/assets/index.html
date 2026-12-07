@@ -188,7 +188,7 @@
         </button>
       </nav>
       <div class="topbar-actions">
-        <button type="button" id="open-result" class="ghost">開啟既有結果</button>
+        <button type="button" id="open-result" class="ghost" aria-expanded="false" aria-controls="open-form">開啟既有結果</button>
         <button type="button" id="open-tools" class="ghost">工具</button>
         <button
           type="button"
@@ -307,12 +307,6 @@
               <svg class="icon"><use href="#i-chevron-right" /></svg>設定</button
             ><span aria-hidden="true">／</span
             ><button type="button" id="batch-title" aria-current="page">開啟結果</button
-            ><span class="result-path-name" hidden
-              ><span aria-hidden="true">·</span
-              ><button type="button" id="batch-description" class="mono"
-                aria-expanded="false" aria-controls="open-form"></button
-              ><span id="batch-curation" class="mono" hidden></span
-            ></span
             ><span class="result-path-scope" hidden
               ><span aria-hidden="true">／</span
               ><span id="result-scope" aria-current="page"></span

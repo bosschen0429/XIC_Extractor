@@ -1023,7 +1023,9 @@ def test_launch_result_only_uses_a_raw_folder_supplied_for_it(
         page = context.new_page()
         browser_diagnostics.attach(page, browser_errors)
         page.goto(url)
-        expect(page.locator("#batch-description")).to_have_text(workbook.name)
+        expect(page.locator("#batch-title")).to_have_attribute(
+            "title", re.compile(f"{re.escape(workbook.name)}$")
+        )
         expect(page.locator("#raw-dir")).to_have_value(str(raw) if explicit else "")
 
 
@@ -1051,7 +1053,7 @@ def test_switching_result_without_raw_asks_once_and_reads_the_selected_folder(
     page.locator("#source").fill(str(first))
     page.locator("#open-form button[type=submit]").click()
     expect(page.locator("#raw-dir")).to_have_value(str(prior_raw))
-    page.locator("#batch-description").click()
+    page.locator("#open-result").click()
     page.locator("#source").fill(str(workbook))
     page.locator("#open-form button[type=submit]").click()
     expect(page.locator("#raw-dir")).to_have_value("")
@@ -1112,12 +1114,12 @@ def test_targeted_row_xic_reads_the_raw_folder_the_result_recorded(
     page.locator("#xic-close").click()
     _expand_section(page, "#curve-settings")
     page.locator("#raw-dir").fill(moved)
-    page.locator("#batch-description").click()
+    page.locator("#open-result").click()
     with page.expect_response("**/api/open"):
         page.locator("#open-form button[type=submit]").click()
     expect(page.locator("#raw-dir")).to_have_value(moved)
     write_rare_detection_workbook(workbook, counted_area=99)
-    page.locator("#batch-description").click()
+    page.locator("#open-result").click()
     with page.expect_response("**/api/open"):
         page.locator("#open-form button[type=submit]").click()
     expect(page.locator("#raw-dir")).to_have_value("")

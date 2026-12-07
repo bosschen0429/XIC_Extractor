@@ -86,9 +86,6 @@ th.num {
 .back-link .icon {
   transform: rotate(180deg);
 }
-body[data-mode="result"] #open-result {
-  display: none;
-}
 .result-path {
   display: flex;
   flex: 1;
@@ -130,13 +127,6 @@ body[data-mode="result"] #open-result {
 }
 .result-path .back-link {
   padding-left: 2px;
-}
-.result-path .mono {
-  font-family: var(--mono);
-  font-size: 0.78125rem;
-}
-#batch-curation {
-  color: var(--subtle);
 }
 #open-form {
   margin-top: 0.75rem;

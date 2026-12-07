@@ -5,6 +5,7 @@ No RAW/DLL analysis is run.
 
 from __future__ import annotations
 
+import re
 import threading
 from contextlib import contextmanager
 from pathlib import Path
@@ -317,10 +318,10 @@ def test_a_deferred_curation_preview_does_not_query_a_different_result(
         _release_curation_review_preview(page, pending)
 
     queries = _track_review_queries(page)
-    page.locator("#batch-description").click()
+    page.locator("#open-result").click()
     _open_curation_review(page, other_report)
-    expect(page.locator("#batch-description")).to_have_attribute(
-        "title", str(other_report)
+    expect(page.locator("#batch-title")).to_have_attribute(
+        "title", re.compile(f"^{re.escape(str(other_report))}")
     )
     expect(page.locator("#result-curation")).to_contain_text(
         "資料夾中沒有 alignment_matrix.tsv"
@@ -475,8 +476,8 @@ def test_curated_result_names_its_curation_and_lists_removed_rows(workbench, tmp
     _open_results(page)
     page.locator("#source").fill(str(tmp_path))
     page.locator("#open-form button[type=submit]").click()
-    expect(page.locator("#batch-curation")).to_have_text(
-        "依整理結果 matrix_curation_20261101_090000"
+    expect(page.locator("#batch-title")).to_have_attribute(
+        "title", re.compile("依整理結果 matrix_curation_20261101_090000$")
     )
     expect(page.locator("#result-download")).to_be_hidden()
     expect(page.locator("#curation-export")).to_contain_text("下載整理後矩陣")
@@ -518,23 +519,23 @@ def test_curated_result_names_its_curation_and_lists_removed_rows(workbench, tmp
         with page.expect_request("**/api/query"):
             page.locator("#query-form button[type=submit]").click()
         publish("matrix_curation_20261102_090000")
-        expect(page.locator("#batch-curation")).to_have_text(
-            "依整理結果 matrix_curation_20261101_090000"
+        expect(page.locator("#batch-title")).to_have_attribute(
+            "title", re.compile("依整理結果 matrix_curation_20261101_090000$")
         )
         pending.pop().continue_()
     finally:
         for route in pending:
             route.continue_()
         page.unroute("**/api/query")
-    expect(page.locator("#batch-curation")).to_have_text(
-        "依整理結果 matrix_curation_20261102_090000"
+    expect(page.locator("#batch-title")).to_have_attribute(
+        "title", re.compile("依整理結果 matrix_curation_20261102_090000$")
     )
 
     page.locator("#result-back").click()
     expect(page.locator("#analysis-result")).to_be_hidden()
     publish("matrix_curation_20261103_090000")
-    expect(page.locator("#batch-curation")).to_have_text(
-        "依整理結果 matrix_curation_20261103_090000"
+    expect(page.locator("#batch-title")).to_have_attribute(
+        "title", re.compile("依整理結果 matrix_curation_20261103_090000$")
     )
     expect(page.locator("#analysis-result")).to_be_hidden()
 
@@ -684,7 +685,7 @@ def test_curation_uses_the_same_samples_from_a_completed_run_and_reopened_result
         page.locator("#untargeted-result").get_by_role("button", name="整理矩陣").click
     )
     page.reload()
-    page.locator("#batch-description").click()
+    page.locator("#open-result").click()
     from_saved = curation_preview(lambda: _open_curation_review(page, report))
     assert from_run == from_saved
     assert all("samples" not in values for values in from_run)
@@ -726,7 +727,7 @@ def test_regrouped_folder_samples_are_offered_over_the_run_snapshot(
     held = []
     page.route("**/api/matrix-curation/source", lambda route: held.append(route))
     try:
-        page.locator("#batch-description").click()
+        page.locator("#open-result").click()
         with page.expect_request("**/api/matrix-curation/source"):
             _open_curation_review(page, another["evidence"].report_path)
         expect(use).to_have_count(0)
@@ -735,7 +736,7 @@ def test_regrouped_folder_samples_are_offered_over_the_run_snapshot(
             route.continue_()
         page.unroute("**/api/matrix-curation/source")
     expect(sources).not_to_contain_text("改用目前的樣本設定")
-    page.locator("#batch-description").click()
+    page.locator("#open-result").click()
     _open_curation_review(page, fake_runs.result["evidence"].report_path)
     expect(use).to_be_visible()
 
@@ -764,8 +765,9 @@ def test_run_card_curation_returns_a_feature_list_to_the_overview(
     _open_curation_folder(page, tmp_path, fake_runs)
     expect(page.locator("#targeted-overview")).to_be_visible()
     expect(page.locator("#result-curation")).to_have_attribute("open", "")
-    expect(page.locator("#batch-description")).to_have_attribute(
-        "title", str(fake_runs.result["evidence"].report_path)
+    expect(page.locator("#batch-title")).to_have_attribute(
+        "title",
+        re.compile(f"^{re.escape(str(fake_runs.result['evidence'].report_path))}"),
     )
 
 
@@ -908,7 +910,7 @@ def test_matrix_curation_from_a_run_and_from_an_existing_folder(
     assert len(list(run_output.glob("matrix_curation_*"))) == 1
 
     existing = alignment_output(tmp_path / "existing")
-    page.locator("#batch-description").click()
+    page.locator("#open-result").click()
     _open_curation_review(page, _published_run(existing)["evidence"].report_path)
     expect(page.locator("#curation-result")).to_be_hidden()
     expect(step).to_be_disabled()

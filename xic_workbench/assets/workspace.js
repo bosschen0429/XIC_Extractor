@@ -315,7 +315,7 @@ function syncPath() {
 }
 export function showSourceForm(open) {
   $("open-form").hidden = !open && Boolean(state.page);
-  $("batch-description").setAttribute("aria-expanded", String(!$("open-form").hidden));
+  $("open-result").setAttribute("aria-expanded", String(!$("open-form").hidden));
   if (open) $("source").focus();
 }
 function showTargetedOverview() {
@@ -464,13 +464,7 @@ function renderPage(page) {
   clearSelection();
   $("review").hidden = false;
   $("batch-title").textContent = targeted ? "Targeted 結果" : deltaMass ? "Delta Mass 候選" : "Untargeted 結果";
-  const sourceParts = page.source.split(/[\\/]/);
-  $("batch-description").textContent = targeted ? sourceParts.at(-1) : sourceParts.at(-2) || sourceParts.at(-1);
-  document.querySelector(".result-path-name").hidden = false;
-  $("batch-description").title = page.source;
-  $("batch-curation").hidden = !page.curation;
-  $("batch-curation").textContent = page.curation ? `依整理結果 ${page.curation.name}` : "";
-  $("batch-curation").title = page.curation?.path || "";
+  $("batch-title").title = [page.source, page.curation && `依整理結果 ${page.curation.name}`].filter(Boolean).join("\n");
   const download = $("result-download");
   download.hidden = !page.result_artifact || Boolean(page.curation);
   if (page.result_artifact) {
@@ -732,8 +726,6 @@ $("adjust-curation").addEventListener("click", () => {
   $("result-curation").open = true;
   $("curation-steps").scrollIntoView({ block: "start" });
 });
-$("batch-description").addEventListener("click", () =>
-  showSourceForm($("open-form").hidden));
 $("reset-query").addEventListener("click", () =>
   action(async () => {
     $("query-form").reset();

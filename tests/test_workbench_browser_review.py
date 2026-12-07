@@ -1164,7 +1164,7 @@ def test_a_queued_open_is_not_replaced_by_a_later_click(workbench, tmp_path):
     try:
         with page.expect_request("**/api/detail"):
             items.nth(1).click()
-        page.locator("#batch-description").click()
+        page.locator("#open-result").click()
         page.locator("#open-form button[type=submit]").click()
         items.nth(2).click()
         with page.expect_request("**/api/open"):
@@ -1190,7 +1190,7 @@ def test_reopening_a_result_does_not_return_to_an_earlier_place(workbench, tmp_p
         "aria-current", "true"
     )
 
-    page.locator("#batch-description").click()
+    page.locator("#open-result").click()
     page.locator("#open-form button[type=submit]").click()
     expect(overview).to_be_visible()
     page.reload()

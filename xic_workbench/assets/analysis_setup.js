@@ -217,8 +217,9 @@ export function bindSetup() {
     );
 
   $("open-result").onclick = () => {
+    const shown = showingResult();
     showResult();
-    showSourceForm(true);
+    showSourceForm(!shown || $("open-form").hidden);
   };
   $("result-back").onclick = () => selectView(state.view);
 }
