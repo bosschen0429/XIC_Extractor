@@ -824,7 +824,7 @@ def test_results_stay_in_analysis_page_without_raw(
     else:
         expect(page.locator("#result-curation")).not_to_be_visible()
     before = page.locator("#targeted-overview").text_content()
-    page.locator("#result-back").click()
+    page.locator("#home").click()
     expect(page.locator(f"#workspace-{kind}")).to_be_visible()
     expect(page.locator("#analysis-result")).to_be_hidden()
     field = "#t-output_dir" if kind == "targeted" else "#u-output_dir"

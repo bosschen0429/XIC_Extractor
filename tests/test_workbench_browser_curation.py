@@ -531,7 +531,7 @@ def test_curated_result_names_its_curation_and_lists_removed_rows(workbench, tmp
         "title", re.compile("依整理結果 matrix_curation_20261102_090000$")
     )
 
-    page.locator("#result-back").click()
+    page.locator("#home").click()
     expect(page.locator("#analysis-result")).to_be_hidden()
     publish("matrix_curation_20261103_090000")
     expect(page.locator("#batch-title")).to_have_attribute(
@@ -761,7 +761,7 @@ def test_run_card_curation_returns_a_feature_list_to_the_overview(
     page.get_by_role("button", name="瀏覽矩陣 feature").click()
     expect(page.locator("#selection")).to_be_visible()
     expect(page.locator("#result-curation")).to_be_hidden()
-    page.locator("#result-back").click()
+    page.locator("#home").click()
     _open_curation_folder(page, tmp_path, fake_runs)
     expect(page.locator("#targeted-overview")).to_be_visible()
     expect(page.locator("#result-curation")).to_have_attribute("open", "")

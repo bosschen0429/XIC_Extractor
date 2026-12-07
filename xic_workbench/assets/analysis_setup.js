@@ -221,5 +221,5 @@ export function bindSetup() {
     showResult();
     showSourceForm(!shown || $("open-form").hidden);
   };
-  $("result-back").onclick = () => selectView(state.view);
+  $("home").onclick = () => selectView(state.view);
 }

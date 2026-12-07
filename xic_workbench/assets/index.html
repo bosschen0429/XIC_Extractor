@@ -160,7 +160,7 @@
 
     <header class="topbar">
       <div class="topbar-inner">
-      <div class="brand">
+      <button type="button" id="home" class="brand" title="回到設定">
         <img
           class="brand-mark"
           src="/assets/brand_mark.svg"
@@ -170,7 +170,7 @@
           aria-hidden="true"
         />
         <span class="brand-name">XIC Extractor<small>本機工作區</small></span>
-      </div>
+      </button>
       <nav class="view-tabs" aria-label="工作區">
         <button
           type="button"
@@ -303,10 +303,7 @@
       <section class="source-card source-bar" id="source-card">
         <div class="source-summary">
           <nav class="result-path" aria-label="結果位置">
-            <button type="button" id="result-back" class="back-link">
-              <svg class="icon"><use href="#i-chevron-right" /></svg>設定</button
-            ><span aria-hidden="true">／</span
-            ><button type="button" id="batch-title" aria-current="page">開啟結果</button
+            <button type="button" id="batch-title" aria-current="page">開啟結果</button
             ><span class="result-path-scope" hidden
               ><span aria-hidden="true">／</span
               ><span id="result-scope" aria-current="page"></span
