@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <Optimize>true</Optimize>
+    <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
+    <AssemblyName>XicTargetedReader</AssemblyName>
+    <ThermoDllDir Condition="'$(ThermoDllDir)' == '' and '$(THERMO_RAWFILE_READER_DLL_DIR)' != ''">$(THERMO_RAWFILE_READER_DLL_DIR)</ThermoDllDir>
+    <ThermoDllDir Condition="'$(ThermoDllDir)' == ''">$(LOCALAPPDATA)\XIC_Extractor\RawFileReader-8.0.42</ThermoDllDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="ThermoFisher.CommonCore.Data">
+      <HintPath>$(ThermoDllDir)\ThermoFisher.CommonCore.Data.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="ThermoFisher.CommonCore.RawFileReader">
+      <HintPath>$(ThermoDllDir)\ThermoFisher.CommonCore.RawFileReader.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+</Project>

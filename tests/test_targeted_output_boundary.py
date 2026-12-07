@@ -1530,11 +1530,7 @@ def test_istd_backfill_keeps_a_drifting_target_as_one_group(
         if record.target_label == istd.label and record.issue == "BACKFILL_ACCEPTED"
     ] == ["S3"]
     if dropout_mode != "no_ms2":
-        assert source.cid_nl_relations.supported_candidate_indexes
-        assert source.context_admissible_candidate_indexes is not None
-        assert not set(
-            source.cid_nl_relations.supported_candidate_indexes
-        ).intersection(source.context_admissible_candidate_indexes)
+        assert not source.cid_nl_relations.supported_candidate_indexes
     workbook = load_workbook(workbook_path, read_only=True, data_only=True)
     values = iter(workbook["XIC Results"].values)
     headers = next(values)

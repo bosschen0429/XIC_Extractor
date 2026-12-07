@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+import threading
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -77,14 +79,60 @@ def collect_raw_file_results_process(
         for index, raw_path in enumerate(raw_paths, start=1)
     ]
     raw_runner = runner if runner is not None else run_raw_file_jobs
-    results = raw_runner(
-        jobs,
-        max_workers=config.execution.parallel_workers,
-        should_stop=should_stop,
-        progress_callback=progress_callback,
-        total=len(raw_paths),
+    physical_budget = max(1, (os.cpu_count() or 2) // 2)
+    effective_workers = (
+        config.execution.parallel_workers
+        if runner is not None
+        else min(config.execution.parallel_workers, physical_budget)
     )
+    stop_preread = threading.Event()
+    preread_thread = (
+        _start_raw_prereader(raw_paths, stop_preread, should_stop=should_stop)
+        if runner is None and len(raw_paths) > 1
+        else None
+    )
+    try:
+        results = raw_runner(
+            jobs,
+            max_workers=effective_workers,
+            should_stop=should_stop,
+            progress_callback=progress_callback,
+            total=len(raw_paths),
+        )
+    finally:
+        stop_preread.set()
+        if preread_thread is not None:
+            preread_thread.join(timeout=1.0)
     return collect_ordered_results(results)
+
+
+def _start_raw_prereader(
+    raw_paths: list[Path],
+    stop_event: threading.Event,
+    *,
+    should_stop: Callable[[], bool] | None = None,
+) -> threading.Thread:
+    """Warm OS page cache sequentially so RawFileReader avoids random SSD seeks."""
+
+    def _run() -> None:
+        chunk_bytes = 8 * 1024 * 1024
+        for path in raw_paths:
+            if stop_event.is_set() or (should_stop is not None and should_stop()):
+                return
+            try:
+                with path.open("rb") as handle:
+                    while (
+                        not stop_event.is_set()
+                        and (should_stop is None or not should_stop())
+                        and handle.read(chunk_bytes)
+                    ):
+                        pass
+            except OSError:
+                continue
+
+    thread = threading.Thread(target=_run, name="targeted-raw-preread", daemon=True)
+    thread.start()
+    return thread
 
 
 def _expected_source(

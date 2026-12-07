@@ -105,6 +105,7 @@ class TargetedCandidateAssessment:
     )
     paired_istd_fwhm: float | None = None
     paired_istd_anchor_rt: float | None = None
+    cached_population_context: TargetedPopulationContext | None = None
 
     def method_admits(self, candidate: PeakCandidate) -> bool:
         return (
@@ -113,6 +114,8 @@ class TargetedCandidateAssessment:
         )
 
     def population_context(self) -> TargetedPopulationContext:
+        if self.cached_population_context is not None:
+            return self.cached_population_context
         prepared = self.prepared_result.prepared
         set_members = (
             self.method_relations.set_related_candidate_indexes

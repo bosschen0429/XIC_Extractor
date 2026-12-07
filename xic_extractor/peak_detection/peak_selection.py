@@ -23,29 +23,23 @@ def score_selected_peak(
     istd_pair: str,
     paired_istd_anchor_rt: float | None,
 ) -> PeakDetectionResult:
-    """Record evidence for the supplied population without choosing its peak."""
+    """Record evidence for the selected peak without re-scoring unselected peers."""
     candidates = candidates_result.candidates
-    scored = []
-    for candidate in candidates:
-        context = scoring_context_builder(candidate)
-        scored.append(
-            score_candidate(
-                candidate,
-                context,
-                prior_rt=context.rt_prior,
-                evidence_role=evidence_role,
-                istd_pair=istd_pair,
-                paired_istd_anchor_rt=paired_istd_anchor_rt,
-            )
-        )
-    chosen = next(item for item in scored if item.candidate == selected)
-    candidate_scores = tuple(candidate_score_summary(item) for item in scored)
+    context = scoring_context_builder(selected)
+    chosen = score_candidate(
+        selected,
+        context,
+        prior_rt=context.rt_prior,
+        evidence_role=evidence_role,
+        istd_pair=istd_pair,
+        paired_istd_anchor_rt=paired_istd_anchor_rt,
+    )
     return PeakDetectionResult(
         status="OK",
         selected_candidate=selected,
         n_prominent_peaks=candidates_result.n_prominent_peaks,
         candidates=candidates,
         reason=chosen.reason,
-        candidate_scores=candidate_scores,
+        candidate_scores=(candidate_score_summary(chosen),),
         paired_istd_anchor_rt=paired_istd_anchor_rt,
     )
