@@ -51,6 +51,34 @@ def test_desktop_relaunch_authenticates_a_browser_without_session_cookie(
                 assert urlsplit(page.url).fragment == ""
 
 
+def test_launch_result_that_cannot_open_stays_at_the_source_with_its_error(
+    browser, browser_diagnostics, browser_errors, tmp_path
+):
+    from tests.workbench_lifecycle_fixtures import _launch
+
+    broken = tmp_path / "alignment_explanation.sqlite"
+    broken.write_text("not a database", encoding="utf-8")
+    with (
+        _launch(tmp_path / "config", str(broken)) as (_, url),
+        browser.new_context() as context,
+    ):
+        page = context.new_page()
+        browser_diagnostics.attach(page, browser_errors)
+        expected_http_error = (
+            "Failed to load resource: the server responded with a status of "
+            "400 (Bad Request)"
+        )
+        with page.expect_console_message(
+            lambda message: message.text == expected_http_error
+        ):
+            page.goto(url)
+        browser_errors.remove(expected_http_error)
+        expect(page.locator("#status")).to_be_visible()
+        expect(page.locator("#status")).to_have_class(re.compile(r"\berror\b"))
+        expect(page.locator("#source")).to_have_value(str(broken))
+        expect(page.locator("#analysis-root")).to_be_hidden()
+
+
 @pytest.mark.parametrize("theme", ["light", "dark"])
 def test_help_opens_task_guide_without_changing_the_analysis(
     workbench, tmp_path, theme

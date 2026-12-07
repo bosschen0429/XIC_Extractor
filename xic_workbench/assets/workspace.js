@@ -46,7 +46,7 @@ function curveStatus(message, kind = "", detail = "") {
   $("inline-curve-status").textContent = message;
   $("inline-curve-status").className = kind;
   $("inline-curve-status").title = detail;
-  if (state.page?.source_kind !== "targeted_workbook") {
+  if (state.page?.source_kind !== "targeted_workbook" || $("xic-dialog").open) {
     if (statusOwner === "curves") status("", "", "curves");
     return;
   }
@@ -700,6 +700,9 @@ async function stepItem(step) {
   if (offset < 0 || offset >= page.matched_count) return;
   await query(offset, state.filters, step < 0 ? "last" : "first");
 }
+$("xic-dialog").addEventListener("close", () => {
+  if (statusOwner === "curves") status("");
+});
 bindDialog();
 $("item-kept").addEventListener("click", () => action(async () => {
   navigation.push();
