@@ -111,9 +111,9 @@
     const label=(count,text)=>c?`${count} ${text}`:text;
     const parts=[];
     if(c)parts.push(key(`${itemRows(item).length} 個樣本`));
-    if(c||kinds.has('detected'))parts.push(key(label(c?.detect,originLabels.detected),{point:dot('detected'),dash:''}));
-    if(c||kinds.has('backfilled'))parts.push(key(label(c?.backfill,originLabels.backfilled),{point:dot('backfilled'),dash:'6 4'}));
-    if(c)parts.push(key(`${c.empty} 空值`,{dash:'',width:1,stroke:'var(--curve-empty)'}));
+    if(c?c.detect:kinds.has('detected'))parts.push(key(label(c?.detect,originLabels.detected),{point:dot('detected'),dash:''}));
+    if(c?c.backfill:kinds.has('backfilled'))parts.push(key(label(c?.backfill,originLabels.backfilled),{point:dot('backfilled'),dash:'6 4'}));
+    if(c?.empty)parts.push(key(`${c.empty} 空值`,{dash:'',width:1,stroke:'var(--curve-empty)'}));
     if(kinds.has('unavailable'))parts.push(key(originLabels.unavailable,{point:dot('unavailable'),dash:'1 5'}));
     if(c?.missing)parts.push(key(`${c.missing} 無單一結果`));
     if(track&&m.far.length)parts.push(key(`離前後針 > ${num(m.threshold_min)} min`,{point:'<circle cx="5" cy="5" r="4.4" fill="none" stroke="var(--warn)" stroke-width="1.3"/>'}));
@@ -186,7 +186,6 @@
     state.visible=new Set(rows.filter(row=>row.plotted).map(row=>row.id));
     curveUi.model={item,rows,groups:[...groups].map(([name,rows])=>({name,rows:[...rows.filter(row=>row.available),...rows.filter(row=>!row.available)],plotted:rows.filter(row=>row.plotted)}))};
     curveUi.pinned=null;curveUi.hover=null;
-    curveUi.lifted=null;
     return curveUi.model;
   }
   function curveNote(row){
@@ -212,12 +211,10 @@
     const sortButton=(key,text)=>`<button type="button" class="curve-sort" data-curve-sort="${key}" aria-pressed="${curveUi.sort===key}">${text}</button>`;
     const labels=first=>`<tr${first?'':' aria-hidden="true"'}><th>${first?'<input type="checkbox" data-curve-all aria-label="在圖中顯示全部樣本">':''}</th><th>${first?sortButton('order','樣本'):'樣本'}</th><th class="num">${first?sortButton('area','Area'):'Area'}</th></tr>`;
     const area=row=>finite(row.result.quantitative_value)?row.result.quantitative_value:-Infinity;
-    const lifted=curveUi.lifted&&curveUi.lifted===curveUi.pinned?curveUi.lifted:null;
-    const sorted=rows=>curveUi.sort==='area'?[...rows].sort((a,b)=>area(b)-area(a)):[...rows].sort((a,b)=>(finite(a.order)?a.order:Infinity)-(finite(b.order)?b.order:Infinity));
-    const ordered=rows=>sorted(rows).sort((a,b)=>(b.id===lifted)-(a.id===lifted));
+    const ordered=rows=>curveUi.sort==='area'?[...rows].sort((a,b)=>area(b)-area(a)):[...rows].sort((a,b)=>(finite(a.order)?a.order:Infinity)-(finite(b.order)?b.order:Infinity));
     const body=shown.map(({group,rows})=>{
       const open=!curveUi.collapsed.has(group.name);
-      const heading=grouped?`<tr class="curve-group-row"><th colspan="3"><button type="button" class="curve-collapse" data-curve-collapse="${esc(group.name)}" aria-expanded="${open}" aria-label="${open?'收合':'展開'} ${esc(group.name)} 組別"><span class="curve-chevron" aria-hidden="true">›</span>${groupDot(group)}<span class="curve-group-name">${esc(group.name)}</span><span class="curve-group-count" data-curve-count="${esc(group.name)}"></span></button></th></tr>`:'';
+      const heading=grouped?`<tr class="curve-group-row"><th colspan="3"><input type="checkbox" data-curve-group="${esc(group.name)}" aria-label="顯示 ${esc(group.name)} 整組"><button type="button" class="curve-collapse" data-curve-collapse="${esc(group.name)}" aria-expanded="${open}" aria-label="${open?'收合':'展開'} ${esc(group.name)} 組別"><span class="curve-chevron" aria-hidden="true">›</span>${groupDot(group)}<span class="curve-group-name">${esc(group.name)}</span><span class="curve-group-count" data-curve-count="${esc(group.name)}"></span></button></th></tr>`:'';
       return `<tbody class="curve-sample-group"${open?'':' data-collapsed'}>${heading}${[...ordered(rows.filter(row=>row.available)),...ordered(rows.filter(row=>!row.available))].map(row=>{
         const result=row.result,valued=has(result,'quantitative_value')&&result.quantitative_value!==null,contested=competition(result);
         const risks=result.risk_labels||[];
@@ -381,11 +378,10 @@
     const model=curveSampleModel(item),plotted=model.rows.some(row=>row.available),unread=model.rows.filter(row=>row.requestable).length;
     hideCurveTooltip();$('curve-tooltip')?.remove();
     curveUi.observer?.disconnect();
-    const groups=model.groups.length>1?`<div class="curve-group-options" role="group" aria-label="顯示組別">${model.groups.map(group=>`<label class="curve-group-option"><input type="checkbox" data-curve-group="${esc(group.name)}" aria-label="顯示 ${esc(group.name)} 整組">${groupDot(group)}<span>${esc(group.name)}</span></label>`).join('')}</div>`:'';
     const tools=plotted?`<div class="curve-plot-tools">${signalSwitchMarkup}<button type="button" class="zoom-btn" data-zoom="centered" aria-label="放大層析圖">放大 ↗</button></div>`:'';
-    const chart=plotted?`<section class="curve-main" aria-labelledby="curve-main-title"><h3 class="curve-view-title" id="curve-main-title">層析圖（峰頂置中）</h3><div class="svg-container" id="svg-raw"></div></section>`:'';
-    const track=hasTrajectory(item)?`<section class="trajectory" aria-labelledby="trajectory-title"><h3 class="curve-view-title" id="trajectory-title">峰頂 RT 軌跡</h3><div class="svg-container" id="trajectory-plot"></div></section>`:'';
-    setHTML($('workspace-content'),`<section class="curve-section" id="curve-workspace"><div class="curve-head">${curveLegend(item)}${tools}</div><div class="curve-views">${track}${chart}</div><section class="curve-samples" aria-label="樣本"><div class="curve-list-tools"><input type="search" id="curve-search" aria-label="搜尋樣本名稱" placeholder="搜尋樣本" value="${esc(curveUi.query)}">${groups}<span class="curve-list-actions">${unread>1?`<button type="button" class="row-action" data-request-curve-all>讀其餘 ${unread} 個 RAW</button>`:''}<button type="button" id="curve-clear-focus" data-curve-clear aria-label="解除聚焦" title="解除聚焦" hidden>×</button></span></div><div class="curve-sample-list" id="curve-sample-list">${curveSampleTable(model)}</div></section><div class="curve-tooltip" id="curve-tooltip" role="tooltip" hidden></div></section>`);
+    const chart=plotted?`<section class="curve-main" aria-label="層析圖（峰頂置中）"><div class="svg-container" id="svg-raw"></div></section>`:'';
+    const track=hasTrajectory(item)?`<section class="trajectory" aria-label="峰頂 RT 軌跡"><div class="svg-container" id="trajectory-plot"></div></section>`:'';
+    setHTML($('workspace-content'),`<section class="curve-section" id="curve-workspace"><div class="curve-head">${curveLegend(item)}${tools}</div><div class="curve-views">${track}${chart}</div><section class="curve-samples" aria-label="樣本"><div class="curve-list-tools"><input type="search" id="curve-search" aria-label="搜尋樣本名稱" placeholder="搜尋樣本" value="${esc(curveUi.query)}"><span class="curve-list-actions">${unread>1?`<button type="button" class="row-action" data-request-curve-all>讀其餘 ${unread} 個 RAW</button>`:''}<button type="button" id="curve-clear-focus" data-curve-clear aria-label="解除聚焦" title="解除聚焦" hidden>×</button></span></div><div class="curve-sample-list" id="curve-sample-list">${curveSampleTable(model)}</div></section><div class="curve-tooltip" id="curve-tooltip" role="tooltip" hidden></div></section>`);
     syncSignalSwitch();syncCurveSelection();
     const sized=$('svg-raw')||$('trajectory-plot');
     if(!sized)return;
@@ -444,10 +440,7 @@
     return false;
   }
   function revealPinnedRow(){
-    if(!curveUi.pinned&&!curveUi.lifted)return;
-    curveUi.lifted=curveUi.pinned;
-    setHTML($('curve-sample-list'),curveSampleTable(curveUi.model));syncCurveSelection();
-    if(curveUi.lifted)root.querySelector(`.curve-sample-row[data-sample-id="${CSS.escape(curveUi.lifted)}"]`)?.scrollIntoView({block:'nearest'});
+    if(curveUi.pinned)root.querySelector(`.curve-sample-row[data-sample-id="${CSS.escape(curveUi.pinned)}"]`)?.scrollIntoView({block:'nearest'});
   }
   function nearestTrajectoryPoint(event){
     let nearest=null,distance=Infinity;
@@ -572,7 +565,7 @@
       }
     });
     const hoverData=mode==='curves'||presentation.coordinateData?`data-curve-chart="true" data-domain-start="${lo}" data-domain-end="${hi}" data-signal-low="${lowY}" data-signal-high="${highY}" data-chart-left="${L}" data-chart-width="${IW}" data-chart-top="${T}" data-chart-height="${IH}"`:'';
-    return `<svg role="img" ${hoverData} aria-label="${timeAxisTitle(axis)}層析圖" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">${svg}<text x="${L+IW/2}" y="${H-6}" text-anchor="middle" class="plot-label">${axis==='centered'?'距中心時間（秒）':`原始 RT（min）`}</text></svg>`;
+    return `<svg role="img" ${hoverData} aria-label="${timeAxisTitle(axis)}層析圖" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">${svg}<text x="${L+IW/2}" y="${H-6}" text-anchor="middle" class="plot-label">${axis==='centered'?'距峰頂時間（秒）':`原始 RT（min）`}</text></svg>`;
   }
   const farShift=deviation=>`${deviation>0?'+':'−'}${fixed(Math.abs(deviation),1)} min`;
   const trajectoryPoints=item=>(item.trajectory?.points||[]).filter(p=>finite(p.injection_order)&&finite(p.apex_rt_min));

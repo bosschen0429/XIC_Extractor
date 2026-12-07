@@ -57,13 +57,10 @@ function supportsNearestSearch() {
   return state.page?.source_kind !== "targeted_workbook" &&
     ["matrix", "unresolved"].includes(state.page?.review_scope);
 }
-function nearestSearchMode() {
-  return supportsNearestSearch() && $("untargeted-search-mode").value === "nearest";
-}
 function validateNearestMz() {
   const text = $("nearest-mz").value.trim();
   const value = Number(text);
-  const invalid = nearestSearchMode() && text !== "" &&
+  const invalid = supportsNearestSearch() && text !== "" &&
     (!Number.isFinite(value) || value <= 0);
   const message = invalid ? "請輸入大於 0 的 m/z，或留白瀏覽全部。" : "";
   $("nearest-mz").setCustomValidity(message);
@@ -73,10 +70,8 @@ function validateNearestMz() {
   return !invalid;
 }
 function syncQueryMode() {
-  const nearest = nearestSearchMode(), busy = state.busy;
-  $("untargeted-search").hidden = !supportsNearestSearch();
-  $("untargeted-search-mode").disabled = busy || !supportsNearestSearch();
-  $("nearest-mz-field").hidden = !nearest;
+  const nearest = supportsNearestSearch(), busy = state.busy;
+  $("untargeted-search").hidden = !nearest;
   $("nearest-mz").disabled = busy || !nearest;
   $("exact-mz-range").hidden = nearest;
   for (const id of ["mz-min", "mz-max"]) $(id).disabled = busy || nearest;
@@ -158,12 +153,6 @@ function controls() {
   document
     .querySelectorAll(".item")
     .forEach((element) => (element.disabled = busy));
-  const index = itemIndex();
-  $("item-position").textContent = index < 0 ? ""
-    : `${count(state.page.offset + index + 1)} / ${count(state.page.matched_count)}`;
-  $("item-previous").disabled = busy || index < 0 || state.page.offset + index === 0;
-  $("item-next").disabled = busy || index < 0 ||
-    state.page.offset + index >= state.page.matched_count - 1;
   $("previous").disabled = busy || !state.page || state.page.offset === 0;
   $("next").disabled =
     busy ||
@@ -199,12 +188,16 @@ async function action(work, message) {
       state.pendingOverview = false;
       state.pendingStep = 0;
       $("batch-title").click();
-    } else if (step) $(step > 0 ? "item-next" : "item-previous").click();
+    } else if (step) openStep(step);
   }
+}
+function openStep(step) {
+  if (itemIndex() >= 0)
+    action(() => stepItem(step), step > 0 ? "正在開啟下一筆…" : "正在開啟上一筆…");
 }
 function stepByKey(step) {
   if (state.busy) state.pendingStep += step;
-  else $(step > 0 ? "item-next" : "item-previous").click();
+  else openStep(step);
 }
 function clearSelection() {
   setCurveJob(null);
@@ -253,7 +246,7 @@ function emptyResultGuidance() {
     parts.push(`樣本：${sample?.label || filters.sample_id}`);
   }
   if (filters.attention_only) parts.push("需先看");
-  if (filters.nearest_mz != null) parts.push(`約略 m/z：${filters.nearest_mz}`);
+  if (filters.nearest_mz != null) parts.push(`m/z：${filters.nearest_mz}`);
   for (const [key, label] of [["mz_min", "m/z ≥"], ["mz_max", "m/z ≤"], ["rt_min", "RT ≥"], ["rt_max", "RT ≤"]]) {
     if (filters[key] != null) parts.push(`${label} ${filters[key]}${key.startsWith("rt_") ? " min" : ""}`);
   }
@@ -392,7 +385,6 @@ function renderPage(page) {
   const targeted = page.source_kind === "targeted_workbook";
   const nearest = Number.isFinite(page.nearest_mz);
   if (nearest) {
-    $("untargeted-search-mode").value = "nearest";
     if (Number($("nearest-mz").value) !== page.nearest_mz)
       $("nearest-mz").value = String(page.nearest_mz);
     state.filters = {nearest_mz: page.nearest_mz, review_scope: page.review_scope};
@@ -443,9 +435,7 @@ function renderPage(page) {
     download.removeAttribute("download");
   }
   $("batch-count").hidden = false;
-  $("batch-count").textContent = page.overview?.kind === "untargeted"
-    ? `${count(page.samples.length)} 樣本 · ${count(page.overview.matrix_count + (page.curation_preview ? page.overview.curation_removed_count : 0))} 個 feature`
-    : `${count(page.samples.length)} 樣本 · ${count(page.run_total)} ${noun}`;
+  $("batch-count").textContent = `${count(page.samples.length)} 樣本`;
   const filtered = page.matched_count !== page.run_total;
   const untargetedScope = page.overview?.kind === "untargeted";
   $("list-summary").replaceChildren(
@@ -595,7 +585,7 @@ async function loadBatch(reviewPaths) {
   return page;
 }
 function queryFields() {
-  const nearest = nearestSearchMode();
+  const nearest = supportsNearestSearch();
   const filters = state.page?.source_kind === "targeted_workbook"
     ? { target_role: $("target-role").value, target_id: $("target-id").value.trim(), sample_id: $("target-sample").value, attention_only: $("target-attention").checked }
     : { review_scope: state.page.review_scope,
@@ -660,7 +650,6 @@ $("open-form").addEventListener("submit", (event) => {
   event.preventDefault();
   action(openBatch, "正在讀取批次結果…");
 });
-$("untargeted-search-mode").addEventListener("change", syncQueryMode);
 $("nearest-mz").addEventListener("input", validateNearestMz);
 $("query-form").addEventListener("submit", (event) => {
   event.preventDefault();
@@ -701,10 +690,13 @@ $("previous").addEventListener("click", () =>
 $("next").addEventListener("click", () =>
   action(() => query(state.page.offset + 25), "正在載入下一頁…"),
 );
-$("item-previous").addEventListener("click", () =>
-  action(() => stepItem(-1), "正在開啟上一筆…"));
-$("item-next").addEventListener("click", () =>
-  action(() => stepItem(1), "正在開啟下一筆…"));
+$("list-toggle").addEventListener("click", () => {
+  const collapsed = $("review").classList.toggle("list-collapsed");
+  const label = collapsed ? "展開清單" : "收合清單";
+  $("list-toggle").setAttribute("aria-expanded", String(!collapsed));
+  $("list-toggle").setAttribute("aria-label", label);
+  $("list-toggle").title = label;
+});
 bindSources(isDeltaMass);
 document.addEventListener("keydown", (event) => {
   if (

@@ -144,7 +144,7 @@ def test_untargeted_curves_and_saved_values_share_one_review(
     )
     expect(review.locator("[data-time-axis]")).to_have_count(0)
     expect(review.locator("[data-inspector-id='svg-raw'] svg")).to_contain_text(
-        "距中心時間（秒）"
+        "距峰頂時間（秒）"
     )
     saved = review.locator(".curve-sample-table")
     expect(page.locator("#xic-dialog")).to_be_hidden()
@@ -199,8 +199,7 @@ def test_raw_curve_read_never_locks_review_and_a_new_action_replaces_it(
     page.locator("#source").fill(str(report))
     page.locator("#open-form button[type=submit]").click()
     page.get_by_role("button", name="瀏覽矩陣 feature").click()
-    page.locator("#untargeted-search-mode").select_option("exact")
-    page.locator("#mz-min").press("Enter")
+    page.locator("#nearest-mz").press("Enter")
     expect(page.locator("#item-list button")).to_have_count(3)
     expect(page.locator("#selection")).to_be_visible()
     complete_item = page.locator("#item-list button").filter(has_text="3 / 3")
@@ -212,10 +211,12 @@ def test_raw_curve_read_never_locks_review_and_a_new_action_replaces_it(
     expect(page.locator("#cancel")).to_be_hidden()
     assert cancelled_reads(1) == 1 and cancelled[0] == ("S1", "S2", "S3")
     load_from_raw(partial_item)
-    page.locator("#review-range-filters > summary").click()
-    page.locator("#mz-max").fill("250")
-    page.locator("#mz-max").press("Enter")
-    expect(page.locator("#item-list button")).to_have_count(1)
+    page.locator("#nearest-mz").fill("100")
+    page.locator("#nearest-mz").press("Enter")
+    expect(page.locator("#item-list button").first).to_have_attribute(
+        "aria-current", "true"
+    )
+    expect(page.locator("#item-list button").first).to_contain_text("3 / 3")
     expect(page.locator("#cancel")).to_be_hidden()
     assert cancelled_reads(2) == 2 and cancelled[1] == ("S1",)
     load_from_raw(complete_item)
@@ -418,7 +419,7 @@ def test_untargeted_curves_take_the_colour_of_their_sample_info_group(
             review.locator(f'polyline[data-sample-id="{sample}"]')
         ).to_have_attribute("stroke", colors[groups[sample]])
     for group in ("Tumor", "Normal"):
-        option = review.locator(".curve-group-option", has_text=group)
+        option = review.locator(".curve-group-row", has_text=group)
         expect(option.locator(".sample-dot")).to_have_attribute(
             "style", f"background:{colors[group]}"
         )

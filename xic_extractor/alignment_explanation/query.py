@@ -17,8 +17,6 @@ from typing import Any, Literal
 from xic_extractor.alignment_explanation.storage import (
     open_readonly,
 )
-from xic_extractor.configuration.cid_nl_profile import DEFAULT_CID_NL_MASS_POLICY
-from xic_extractor.mass_accuracy import mz_tolerance_da
 
 ReviewScope = Literal[
     "all", "matrix", "unresolved", "archive", "curation_removed", "candidates"
@@ -232,7 +230,7 @@ class ReviewQuery:
     ) -> tuple[list[int], int, int, int, int, int, dict[int, float]]:
         """Rank the first scoped witness, as display does, not the nearest one.
 
-        Only rows within the precursor m/z tolerance of ``mz`` are listed.
+        Every row with a usable m/z is listed, nearest first.
         """
         matched, parameters = self._matched(
             scope, review_scope=review_scope, removed=removed, **criteria
@@ -248,25 +246,20 @@ class ReviewQuery:
             "FROM first JOIN selected USING (item) WHERE mz > 0 AND mz < 9e999) "
             "SELECT total.matched, total.without_rt, "
             "(SELECT COUNT(*) FROM ranked), "
-            "(SELECT COUNT(*) FROM ranked WHERE distance <= :within), "
             "page.item, page.distance FROM ("
             "SELECT COUNT(*) FILTER (WHERE in_rt) AS matched, "
             "COUNT(*) FILTER (WHERE NOT has_rt) AS without_rt FROM matched) total "
             "LEFT JOIN (SELECT item, distance, sort_key FROM ranked "
-            "WHERE distance <= :within "
             "ORDER BY distance, sort_key, item LIMIT :limit OFFSET :offset) page ON 1 "
             "ORDER BY page.distance, page.sort_key, page.item",
             {
                 **parameters,
                 "mz": mz,
-                "within": mz_tolerance_da(
-                    mz, DEFAULT_CID_NL_MASS_POLICY.precursor_mz_tolerance_ppm
-                ),
                 "limit": limit,
                 "offset": offset,
             },
         ).fetchall()
-        population, without_rt, ranked_count, within_count, _, _ = rows[0]
+        population, without_rt, ranked_count, _, _ = rows[0]
         distances = {item: distance for *_, item, distance in rows if item is not None}
         filtered = (
             criteria.get("rt_min") is not None or criteria.get("rt_max") is not None
@@ -280,7 +273,7 @@ class ReviewQuery:
             list(distances),
             self._run_total(),
             self._eligible(parameters),
-            within_count,
+            ranked_count,
             without_rt if filtered else 0,
             population - ranked_count,
             distances,

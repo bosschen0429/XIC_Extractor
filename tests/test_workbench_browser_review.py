@@ -124,9 +124,9 @@ def test_nearest_mz_search_ranks_before_paging_and_keeps_optional_rt(
     page.locator("#source").fill(str(report))
     page.locator("#open-form button[type=submit]").click()
     page.get_by_role("button", name="瀏覽矩陣 feature").click()
-    expect(page.locator("#untargeted-search-mode")).to_have_value("nearest")
     expect(page.locator("#review-range-filters")).not_to_have_attribute("open", "")
     page.locator("#review-range-filters summary").click()
+    expect(page.locator("#exact-mz-range")).to_be_hidden()
     expect(page.locator("#rt-min")).to_be_visible()
     expect(page.locator("#rt-min")).to_have_value("")
     page.locator("#nearest-mz").fill("123.4000")
@@ -165,7 +165,7 @@ def test_nearest_mz_search_ranks_before_paging_and_keeps_optional_rt(
     assert [path.read_bytes() for path in (report, matrix)] == before
 
 
-def test_nearest_mode_ignores_exact_filters_and_rejects_invalid_input(
+def test_matrix_search_sends_only_nearest_mz_and_rejects_invalid_input(
     workbench, tmp_path
 ):
     from tests.inspector_fixtures import create_nearest_review_batch
@@ -176,15 +176,6 @@ def test_nearest_mode_ignores_exact_filters_and_rejects_invalid_input(
     page.locator("#source").fill(str(report))
     page.locator("#open-form button[type=submit]").click()
     page.get_by_role("button", name="瀏覽矩陣 feature").click()
-    page.locator("#untargeted-search-mode").select_option("exact")
-    page.locator("#review-range-filters summary").click()
-    page.locator("#mz-min").fill("123.4")
-    page.locator("#mz-max").fill("123.4")
-    page.locator("#query-form button[type=submit]").click()
-    expect(page.locator("#item-list button")).to_have_count(1)
-    expect(page.locator("#item-list .item-top strong")).to_have_text("m/z 123.4012")
-    expect(page.locator("#nearest-results-note")).to_be_hidden()
-    page.locator("#untargeted-search-mode").select_option("nearest")
     expect(page.locator("#mz-min")).to_be_disabled()
     page.locator("#nearest-mz").fill("123.4")
     with page.expect_request("**/api/query") as request:
@@ -939,12 +930,7 @@ def test_targeted_zero_results_explain_applied_filters_and_restore_one_condition
     assert workbook.read_bytes() == original
 
 
-@pytest.mark.parametrize("mode", ["nearest", "exact"])
-def test_untargeted_zero_results_keep_search_mode_and_remaining_bounds(
-    workbench,
-    tmp_path,
-    mode,
-):
+def test_untargeted_zero_results_keep_mz_and_remaining_bounds(workbench, tmp_path):
     from tests.inspector_fixtures import create_nearest_review_batch
 
     page = workbench
@@ -954,13 +940,8 @@ def test_untargeted_zero_results_keep_search_mode_and_remaining_bounds(
     page.locator("#source").fill(str(report))
     page.locator("#open-form button[type=submit]").click()
     page.get_by_role("button", name="瀏覽矩陣 feature").click()
-    page.locator("#untargeted-search-mode").select_option(mode)
     page.locator("#review-range-filters summary").click()
-    if mode == "nearest":
-        page.locator("#nearest-mz").fill("123.4")
-    else:
-        page.locator("#mz-min").fill("123.4")
-        page.locator("#mz-max").fill("123.4")
+    page.locator("#nearest-mz").fill("123.4")
     page.locator("#rt-min").fill("20")
     page.locator("#query-form button[type=submit]").click()
     empty = page.locator("#selection-empty")
@@ -973,18 +954,12 @@ def test_untargeted_zero_results_keep_search_mode_and_remaining_bounds(
     page.locator("#query-form button[type=submit]").click()
     expect(empty).to_be_hidden()
     expect(page.locator("#item-list .item[aria-current=true]")).to_have_count(1)
-    expect(page.locator("#untargeted-search-mode")).to_have_value(mode)
     titles = page.locator("#item-list .item-top strong")
-    if mode == "nearest":
-        expect(page.locator("#nearest-mz")).to_have_value("123.4")
-        expect(titles).to_have_count(25)
-        expect(titles.nth(0)).to_have_text("m/z 123.3998")
-        expect(titles.nth(1)).to_have_text("m/z 123.4003")
-        expect(page.locator("#list-summary")).to_contain_text("32")
-    else:
-        expect(page.locator("#mz-min")).to_have_value("123.4")
-        expect(page.locator("#mz-max")).to_have_value("123.4")
-        expect(titles).to_have_text(["m/z 123.4012"])
+    expect(page.locator("#nearest-mz")).to_have_value("123.4")
+    expect(titles).to_have_count(25)
+    expect(titles.nth(0)).to_have_text("m/z 123.3998")
+    expect(titles.nth(1)).to_have_text("m/z 123.4003")
+    expect(page.locator("#list-summary")).to_contain_text("32")
     assert [path.read_bytes() for path in (report, matrix)] == original
 
 
@@ -1040,20 +1015,25 @@ def test_arrow_keys_step_features_from_anywhere_and_reload_keeps_the_place(
     page.locator("#targeted-overview").get_by_role(
         "button", name="瀏覽矩陣 feature"
     ).click()
-    position = page.locator("#item-position")
-    expect(position).to_have_text("1 / 3")
+    items = page.locator("#item-list .item")
+    expect(items.nth(0)).to_have_attribute("aria-current", "true")
 
+    page.locator("#list-toggle").click()
+    expect(page.locator("#list-panel")).to_be_hidden()
+    expect(page.locator("#list-toggle")).to_have_attribute("aria-expanded", "false")
     page.keyboard.press("ArrowDown")
     page.keyboard.press("ArrowDown")
-    expect(position).to_have_text("3 / 3")
+    expect(items.nth(2)).to_have_attribute("aria-current", "true")
+    page.locator("#list-toggle").click()
+    expect(page.locator("#list-panel")).to_be_visible()
     page.locator("#nearest-mz").focus()
     page.keyboard.press("ArrowUp")
-    expect(position).to_have_text("3 / 3")
+    expect(items.nth(2)).to_have_attribute("aria-current", "true")
     title = page.locator("#item-title").inner_text()
 
     page.reload()
     expect(page.locator("#review")).to_be_visible()
-    expect(position).to_have_text("3 / 3")
+    expect(items.nth(2)).to_have_attribute("aria-current", "true")
     expect(page.locator("#item-title")).to_have_text(title)
 
     page.locator("#batch-title").click()
@@ -1073,7 +1053,9 @@ def test_reopening_a_result_does_not_return_to_an_earlier_place(workbench, tmp_p
     page.locator("#open-form button[type=submit]").click()
     overview = page.locator("#targeted-overview")
     overview.get_by_role("button", name="瀏覽矩陣 feature").click()
-    expect(page.locator("#item-position")).to_have_text("1 / 3")
+    expect(page.locator("#item-list .item").nth(0)).to_have_attribute(
+        "aria-current", "true"
+    )
 
     page.locator("#batch-description").click()
     page.locator("#open-form button[type=submit]").click()

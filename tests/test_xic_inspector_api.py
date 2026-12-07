@@ -569,7 +569,7 @@ def _create_nearest_mz_db(directory, rows):
     return report, matrix
 
 
-def test_nearest_mz_lists_numeric_neighbors_within_precursor_tolerance(tmp_path):
+def test_nearest_mz_lists_every_row_nearest_first(tmp_path):
     report, matrix = _create_nearest_mz_db(
         tmp_path,
         [
@@ -585,11 +585,15 @@ def test_nearest_mz_lists_numeric_neighbors_within_precursor_tolerance(tmp_path)
             SelectionRequest(strategy="query", review_scope="matrix", nearest_mz=query),
         )
         items = prepared.payload["items"]
-        assert [item["precursor_mz"] for item in items] == [123.3998, 123.4006]
+        assert [item["precursor_mz"] for item in items] == [
+            123.3998,
+            123.4006,
+            123.4567,
+        ]
         assert [item["mz_distance"] for item in items] == pytest.approx(
-            [0.0002, 0.0006]
+            [0.0002, 0.0006, 0.0567]
         )
-        assert prepared.matched_count == 2
+        assert prepared.matched_count == 3
         assert prepared.payload["selection"]["nearest_mz"] == query
         assert prepared.payload["selection"]["missing_mz_count"] == 0
     exact = prepare_report(
