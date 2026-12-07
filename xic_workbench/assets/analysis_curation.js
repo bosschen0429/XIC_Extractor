@@ -14,7 +14,6 @@ import {
   api,
   el,
   lock,
-  pathField,
   pathTail,
   ui,
 } from "./analysis_ui.js";
@@ -104,7 +103,8 @@ function renderSources(list, detection, error) {
             confirmed: "RAW 資料夾已確認的樣本資訊",
           }[source.kind],
     );
-    if (!source) samples.querySelector("small").append(" ", chooseFile(...fileFor.group_presence));
+    if (!source || $("curation-sample_metadata").value)
+      samples.querySelector("small").append(" ", chooseFile(...fileFor.group_presence));
     if (detection.current_samples) {
       const use = el("button", "改用目前的樣本設定", "text-button current-samples");
       use.type = "button";
@@ -125,7 +125,8 @@ function renderSources(list, detection, error) {
         ? "本次未宣告"
         : `${istd.kind === "file" ? `選擇的檔案 ${pathTail(istd.label)}` : istd.label}（${detection.istd_count} 個 ISTD，一律保留）`,
     );
-    if (!istd) istdLine.querySelector("small").append(" ", chooseFile("istd", "targets"));
+    if (!istd || $("curation-istd").value)
+      istdLine.querySelector("small").append(" ", chooseFile("istd", "targets"));
   }
 }
 function renderCuration(snapshot) {
@@ -145,12 +146,6 @@ function renderCuration(snapshot) {
   );
   const container = $("curation-steps");
   container.replaceChildren();
-  const nucleosides = detection?.steps.find((step) => step.key === "known_nucleosides");
-  $("curation-nucleosides").placeholder = !nucleosides
-    ? ""
-    : nucleosides.unavailable_reason
-      ? "此結果沒有內建清單，請選擇 TSV"
-      : "留白使用方法預設";
   if (!detection) {
     const note = el("p", undefined, error ? "result-warning" : "subtle");
     if (error) note.append(ui.icon("alert"));
@@ -176,7 +171,12 @@ function renderCuration(snapshot) {
     toggle.append(input, el("span", `${index + 1}. ${step.label}`));
     toggle.title = step.description;
     block.append(toggle);
-    if (step.list_label) block.append(el("small", step.list_label, "subtle"));
+    if (step.list_label) {
+      const list = el("small", step.list_label, "subtle");
+      if (fileFor[step.key] && $(`curation-${fileFor[step.key][0]}`).value)
+        list.append(" ", chooseFile(...fileFor[step.key]));
+      block.append(list);
+    }
     if (unavailable) {
       if (reason) {
         const warning = el("p", undefined, "result-warning");
@@ -362,27 +362,6 @@ export function bindCuration() {
     preferences: state.config.preferences.matrix_curation?.steps || {},
     adoptPreferences: (preferences) => updateConfig({ preferences }),
   });
-  pathField(
-    $("curation-overrides"),
-    "sample_metadata",
-    "樣本資料 TSV",
-    "samples",
-    "",
-    "curation-",
-    "預設沿用該次分析的樣本角色、注射順序與排除。",
-  );
-  pathField(
-    $("curation-overrides"),
-    "istd",
-    "ISTD 清單（選填）",
-    "targets",
-    "",
-    "curation-",
-  );
-  pathField(
-    $("curation-overrides"), "nucleosides", "自訂核苷清單 TSV（選填）",
-    "nucleosides", "", "curation-",
-  );
   let displayedDetection;
   let displayedError;
   let previous;

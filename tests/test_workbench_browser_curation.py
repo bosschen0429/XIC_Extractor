@@ -152,16 +152,23 @@ def _hold_curation_review_preview(page, tmp_path):
     url = "**/api/matrix-curation/preview"
     page.route(url, lambda route: pending.append(route))
     try:
-        _expand_section(page, "#curation-input-tools")
-        metadata = page.locator("#curation-sample_metadata")
         with page.expect_request(url):
-            metadata.fill(str(tmp_path / "changed-samples.tsv"))
-            metadata.press("Tab")
+            _choose_source(page, "sample_metadata", tmp_path / "changed-samples.tsv")
         yield pending
     finally:
         for route in pending:
             route.continue_()
         page.unroute(url)
+
+
+def _choose_source(page, field, path):
+    page.locator(f"#curation-{field}").evaluate(
+        """(input, path) => {
+            input.value = path;
+            input.dispatchEvent(new Event("change", {bubbles: true}));
+        }""",
+        str(path),
+    )
 
 
 def _release_curation_review_preview(page, pending):
@@ -571,9 +578,7 @@ def test_picking_a_nucleoside_list_preserves_draft_and_exports_only_when_enabled
     source = _open_curation_folder(page, tmp_path, fake_runs)
     toggle = page.locator("#curation-step-known_nucleosides")
     expect(toggle).to_be_disabled()
-    expect(page.locator("#curation-nucleosides")).to_have_attribute(
-        "placeholder", "此結果沒有內建清單，請選擇 TSV"
-    )
+    expect(page.locator('[data-browse="curation-nucleosides"]')).to_be_visible()
     listing = tmp_path / "chosen.tsv"
     listing.write_text("label\tmz\texpected_rt_min\nX\t103\t2.5\n", encoding="utf-8")
 
@@ -621,9 +626,7 @@ def test_reselecting_same_curation_metadata_refreshes_preview(
     rows = sample_rows()
     metadata = tmp_path / "chosen-samples.tsv"
     write_tsv(metadata, rows, SAMPLE_METADATA_COLUMNS)
-    page.locator("#curation-input-tools > summary").click()
-    page.locator("#curation-sample_metadata").fill(str(metadata))
-    page.locator("#curation-sample_metadata").press("Tab")
+    _choose_source(page, "sample_metadata", metadata)
     threshold = page.locator("#curation-group_presence-stable_min")
     expect(threshold).to_be_enabled()
     threshold.fill("0.6")
@@ -823,8 +826,6 @@ def test_matrix_curation_from_a_run_and_from_an_existing_folder(
 
     page.locator("#untargeted-result").get_by_role("button", name="整理矩陣").click()
     expect(page.locator("#result-curation")).to_have_attribute("open", "")
-    expect(page.locator("#curation-input-tools")).not_to_have_attribute("open", "")
-    expect(page.locator("#curation-sample_metadata")).to_be_hidden()
     expect(page.locator("#curation-source")).to_contain_text(
         "已沿用這次分析保存的樣本資訊"
     )
