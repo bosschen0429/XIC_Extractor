@@ -1002,6 +1002,48 @@ def test_sample_table_lists_many_samples_below_a_full_width_plot(review_page):
         expect(_control(root, "svg-raw").locator("polyline")).to_have_count(85)
 
 
+def test_sample_table_keeps_each_group_whole_across_the_section(review_page):
+    page = review_page
+    payload, _ = _sample_table_payload()
+    for index, sample in enumerate(payload["samples"]):
+        sample["label"] = f"S{index}"
+        sample["group"] = ("Tumor", "Normal", "QC")[index // 3]
+    page.set_viewport_size({"width": 1360, "height": 900})
+    page.set_content('<div id="host"></div>')
+    _load_view_assets(page)
+    page.evaluate(
+        "payload=>XicInspector.mount(document.getElementById('host'),payload,{mode:'curves'})",
+        payload,
+    )
+    root = page.locator("#host")
+    root.locator('[data-curve-collapse="Normal"]').click()
+    layout = root.locator(".curve-sample-list").evaluate("""node => {
+        const box = e => e.getBoundingClientRect();
+        const table = node.querySelector('.curve-sample-table');
+        return {
+            spare: box(node).width - box(table).width,
+            groups: [...table.tBodies].map(group => ({
+                head: box(group.querySelector('.curve-group-row')),
+                rows: [...group.querySelectorAll('.curve-sample-row')]
+                    .filter(row => row.offsetParent).map(box),
+            })),
+        };
+    }""")
+    assert layout["spare"] < 1
+    groups = layout["groups"]
+    for group, below in zip(groups, groups[1:] + [None], strict=True):
+        bottom = max(
+            [group["head"]["bottom"], *(row["bottom"] for row in group["rows"])]
+        )
+        if below:
+            assert below["head"]["top"] - bottom < 1
+        for row in group["rows"]:
+            assert group["head"]["bottom"] <= row["top"] + 1
+    first, second, third = groups[0]["rows"]
+    assert first["top"] == second["top"] < third["top"]
+    assert third["left"] == first["left"]
+
+
 def _targeted_rows(root):
     root.get_by_role("button", name=re.compile(r"^全部")).click()
     return root.locator(".tgt-table tbody tr:not([hidden])")
