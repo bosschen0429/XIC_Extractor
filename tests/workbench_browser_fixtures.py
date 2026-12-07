@@ -75,6 +75,7 @@ def workbench(
     reader_ready,
     monkeypatch,
 ):
+    import xic_workbench.review_curves  # noqa: F401
     from xic_extractor.raw import thermo_install as thermo_reader_install
     from xic_workbench.analysis_workspace import AnalysisWorkspace
 
