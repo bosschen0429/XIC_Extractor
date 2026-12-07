@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import threading
 from contextlib import contextmanager
+from pathlib import Path
 from urllib.parse import urlsplit
 
 import pytest
@@ -51,10 +52,11 @@ def curatable_review(tmp_path, monkeypatch):
         "parameters": [],
         "unavailable_reason": None,
     }
-    monkeypatch.setattr(
-        matrix_curation,
-        "describe_source",
-        lambda config_dir, values: {
+
+    def describe_source(config_dir, values):
+        if Path(values["source_dir"]) != tmp_path:
+            raise ValueError("資料夾中沒有 alignment_matrix.tsv")
+        return {
             "source_dir": str(tmp_path),
             "sample_source": None,
             "sample_count": 0,
@@ -63,8 +65,9 @@ def curatable_review(tmp_path, monkeypatch):
             "istd_count": 0,
             "steps": [step],
             "output_dir": str(tmp_path / "matrix_curation_x"),
-        },
-    )
+        }
+
+    monkeypatch.setattr(matrix_curation, "describe_source", describe_source)
     dropped = {
         "feature_id": "b-missing",
         "same_compound_reason": "",
@@ -271,7 +274,7 @@ def test_published_curation_filters_removed_rows_by_cause(workbench, tmp_path):
 
 
 def test_a_deferred_curation_preview_does_not_query_a_different_result(
-    workbench, tmp_path, curatable_review
+    workbench, tmp_path, curatable_review, browser_errors
 ):
     from tests.inspector_fixtures import create_review_batch
 
@@ -293,7 +296,13 @@ def test_a_deferred_curation_preview_does_not_query_a_different_result(
     expect(page.locator("#batch-description")).to_have_attribute(
         "title", str(other_report)
     )
-    expect(page.locator("#curation-preview")).to_contain_text("保留 2 列")
+    expect(page.locator("#result-curation")).to_contain_text(
+        "資料夾中沒有 alignment_matrix.tsv"
+    )
+    browser_errors.remove(
+        "Failed to load resource: the server responded with a status of "
+        "400 (Bad Request)"
+    )
     expect(page.locator("#curation-preview .review-link")).to_have_count(0)
     expect(page.get_by_role("button", name="瀏覽矩陣 feature")).to_be_enabled()
     assert queries == []
