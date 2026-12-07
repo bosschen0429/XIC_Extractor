@@ -192,6 +192,7 @@ export function resumeSampleListing(stopped) {
   if (pending && !stopped)
     act(() => listSamples(pending.page, pending.importSequence));
 }
+let unmatched = null;
 const selection = createRowSelection({
   box: () => $("sample-table"),
   rowSelector: "tr[data-stem]",
@@ -217,6 +218,7 @@ function visibleRows() {
 }
 function clearSelection() {
   selection.clear();
+  unmatched = null;
 }
 export function renderSampleActions() {
   if ($("sample-editor")?.open) renderSelection();
@@ -232,7 +234,9 @@ function renderSelection() {
   const disabled = !sampleMetadata.canEdit;
   $("sample-actions").hidden = !count;
   $("sample-file-actions").hidden = Boolean(count);
-  $("sample-selection").textContent = `已選 ${count}`;
+  const leftover =
+    unmatched?.size === count && [...unmatched].every((key) => selection.keys.has(key));
+  $("sample-selection").textContent = `${leftover ? "未對到關鍵字" : "已選"} ${count}`;
   for (const node of $("sample-actions").querySelectorAll("button"))
     node.disabled = disabled;
   $("sample-group-by-keyword").disabled = disabled;
@@ -302,6 +306,7 @@ function renderGroupChips(set) {
 }
 function selectRows(match) {
   $("sample-filter").value = "";
+  unmatched = null;
   selection.keys = new Set(
     sampleMetadata
       .forPage(editing)
@@ -347,6 +352,7 @@ function groupByKeyword() {
   }
   assignGroups([...assigned].filter(([, stems]) => stems.length));
   selection.keys = new Set(left);
+  unmatched = new Set(left);
   $("sample-keywords").value = "";
   renderSamples();
 }

@@ -6,6 +6,7 @@ import {
   curationPreviewed,
   curationPreviewSettled,
   folderKey,
+  followsReview,
   showBatchOverview,
 } from "./workspace.js";
 import {
@@ -63,10 +64,11 @@ export function openCuration(sourceDir) {
   $("result-curation").scrollIntoView({ behavior: "smooth" });
   return loadCurationSource(sourceDir);
 }
+const curationFolder = (page) => page.source.replace(/[\\/][^\\/]+$/, "");
 export function prepareResult(page) {
   const panel = $("result-curation");
   const load = () => {
-    const folder = page.source.replace(/[\\/][^\\/]+$/, "");
+    const folder = curationFolder(page);
     if (curation.snapshot.runSource !== folder)
       act(() => loadCurationSource(folder));
     else curation.setSources(curation.snapshot.sources, { refresh: true });
@@ -109,7 +111,7 @@ function renderSources(list, detection, error) {
     );
     if (!source) samples.querySelector("small").append(" ", chooseFile(...fileFor.group_presence));
     if (detection.current_samples) {
-      const use = el("button", "改用目前的樣本設定", "text-button");
+      const use = el("button", "改用目前的樣本設定", "text-button current-samples");
       use.type = "button";
       use.dataset.analysisIdle = "";
       use.onclick = () => {
@@ -135,6 +137,7 @@ function renderCuration(snapshot) {
   const { detection, sourceError: error } = snapshot;
   const list = $("curation-source");
   if (detection || error) renderSources(list, detection, error);
+  else list.querySelector(".current-samples")?.remove();
   $("curation-source-step").classList.toggle(
     "carried",
     Boolean(
@@ -289,7 +292,7 @@ function renderPreview(snapshot) {
     return;
   }
   const link = (text, scope, cause = "") => {
-    if (!preview.review_follows) return text;
+    if (!preview.review_follows || !followsReview(snapshot.detection?.source_dir)) return text;
     const button = el("button", text, "text-button review-link");
     button.type = "button";
     button.dataset.analysisIdle = "";
@@ -440,7 +443,13 @@ export function bindCuration() {
   });
   document.addEventListener("xic:result-opened", (event) => {
     prepareResult(event.detail);
+    renderPreview(curation.snapshot);
     showResult();
+  });
+  document.addEventListener("xic:adjust-curation", (event) => {
+    const folder = curationFolder(event.detail);
+    if (folderKey(curation.snapshot.sources.source_dir) !== folderKey(folder))
+      act(() => loadCurationSource(folder));
   });
   const download = $("curation-export");
   download.form.onsubmit = (event) => event.preventDefault();

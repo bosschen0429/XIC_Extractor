@@ -1115,7 +1115,7 @@ def test_groups_set_in_sample_info_reach_the_run_and_colour_review(
     page.locator("#sample-keywords").fill("tumor")
     with page.expect_response(lambda r: r.url.endswith("/api/samples/save")):
         page.locator("#sample-keywords").press("Enter")
-    expect(page.locator("#sample-selection")).to_have_text("已選 1")
+    expect(page.locator("#sample-selection")).to_have_text("未對到關鍵字 1")
     expect(_sample_row(page, "NormalBC101_DNA")).to_have_class(re.compile("selected"))
     page.locator("#sample-group").fill("Normal")
     with page.expect_response(lambda r: r.url.endswith("/api/samples/save")):

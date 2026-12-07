@@ -199,6 +199,64 @@ def test_curation_counts_open_their_review_scope_and_return_to_the_steps(
     expect(page.locator("#item-list .item")).to_have_count(2)
 
 
+def test_adjusting_curation_from_a_review_edits_that_result(
+    workbench, tmp_path, curatable_review
+):
+    page = workbench
+    _open_results(page)
+    _open_curation_review(page, curatable_review)
+    _expand_section(page, "#curation-input-tools")
+    source = page.locator("#curation-source_dir")
+    source.fill(str(tmp_path / "another-result"))
+    source.press("Tab")
+    page.locator("#targeted-overview .overview-actions button").click()
+    page.get_by_role("button", name="調整整理規則").click()
+    expect(source).to_have_value(str(tmp_path))
+
+
+def test_published_curation_filters_removed_rows_by_cause(workbench, tmp_path):
+    from tests.inspector_fixtures import create_review_batch
+    from tests.matrix_curation_fixtures import published_curation
+
+    page = workbench
+    report, _ = create_review_batch(tmp_path)
+    report.rename(tmp_path / "alignment_explanation.sqlite")
+    published_curation(
+        tmp_path / "matrix_curation_20261101_090000",
+        tmp_path,
+        [
+            {"feature_id": "a-complete", "decision": "keep"},
+            {
+                "feature_id": "b-missing",
+                "decision": "drop",
+                "decision_reason": "dropped_by:group_presence",
+            },
+            {
+                "feature_id": "z-priority",
+                "same_compound_representative_feature_id": "a-complete",
+                "same_compound_relation": "13C_M+1",
+                "decision": "drop",
+                "decision_reason": "dropped_by:same_compound",
+            },
+        ],
+    )
+    _open_results(page)
+    page.locator("#source").fill(str(tmp_path))
+    page.locator("#open-form button[type=submit]").click()
+    page.get_by_role("button", name="瀏覽矩陣 feature").click()
+    removed = page.locator("#scope-buttons button").filter(has_text="移除")
+    expect(page.locator("#scope-causes")).to_be_hidden()
+    expect(page.locator("#item-list .item")).to_have_count(1)
+    removed.click()
+    expect(removed).to_have_attribute("aria-pressed", "true")
+    causes = page.locator("#scope-causes button")
+    expect(causes).to_have_text(["全部2", "同位素峰1", "依組別檢出率篩選1"])
+    expect(page.locator("#item-list .item")).to_have_count(2)
+    causes.filter(has_text="同位素峰").click()
+    expect(causes.filter(has_text="同位素峰")).to_have_attribute("aria-pressed", "true")
+    expect(page.locator("#item-list .item")).to_have_count(1)
+
+
 def test_a_deferred_curation_preview_does_not_query_a_different_result(
     workbench, tmp_path, curatable_review
 ):
@@ -222,6 +280,8 @@ def test_a_deferred_curation_preview_does_not_query_a_different_result(
     expect(page.locator("#batch-description")).to_have_attribute(
         "title", str(other_report)
     )
+    expect(page.locator("#curation-preview")).to_contain_text("保留 2 列")
+    expect(page.locator("#curation-preview .review-link")).to_have_count(0)
     expect(page.get_by_role("button", name="瀏覽矩陣 feature")).to_be_enabled()
     assert queries == []
 
@@ -642,6 +702,24 @@ def test_regrouped_folder_samples_are_offered_over_the_run_snapshot(
     sources = page.locator("#curation-source")
     use = sources.get_by_role("button", name="改用目前的樣本設定")
     expect(use).to_be_visible()
+    _expand_section(page, "#curation-input-tools")
+    source_dir = page.locator("#curation-source_dir")
+    held = []
+    page.route("**/api/matrix-curation/source", lambda route: held.append(route))
+    try:
+        with page.expect_request("**/api/matrix-curation/source"):
+            source_dir.fill(str(alignment_output(tmp_path / "another")))
+            source_dir.press("Tab")
+        expect(use).to_have_count(0)
+    finally:
+        for route in held:
+            route.continue_()
+        page.unroute("**/api/matrix-curation/source")
+    expect(sources).not_to_contain_text("改用目前的樣本設定")
+    source_dir.fill(str(output))
+    source_dir.press("Tab")
+    expect(use).to_be_visible()
+
     with page.expect_request("**/api/matrix-curation/source") as source:
         use.click()
     assert source.value.post_data_json["sample_metadata_path"] == confirmed

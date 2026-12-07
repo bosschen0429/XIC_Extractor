@@ -800,6 +800,9 @@ kbd {
 .review-scopes[hidden] {
   display: none;
 }
+.scope-buttons[hidden] {
+  display: none;
+}
 .scope-buttons {
   display: flex;
   flex-wrap: wrap;
