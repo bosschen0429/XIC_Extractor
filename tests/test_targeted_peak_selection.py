@@ -112,7 +112,7 @@ def test_completed_result_preserves_selected_candidate_through_workbook(
     assert result.selection_decision is not None
     assert result.candidate_ms2_evidence == (first_ms2, second_ms2)[selected_index]
     scores = {row.candidate: row.raw_score for row in peak_result.candidate_scores}
-    assert scores[first] < scores[second]
+    assert list(scores) == [selected]
     assert result.selected_hypothesis.evidence.raw_score == scores[selected]
     assert f"{selected.peak.rt:.5f}" in result.selected_hypothesis.hypothesis_id
     assert result.selected_hypothesis.integration.rt_apex_min == pytest.approx(

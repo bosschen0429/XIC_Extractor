@@ -59,3 +59,7 @@ config/*
 
 /xic_extractor/_kernels/target/
 /xic_extractor/_measurement_kernels*.so
+
+# Managed C# targeted reader build intermediates
+xic_extractor/raw/_targeted_reader/bin/
+xic_extractor/raw/_targeted_reader/obj/

@@ -294,6 +294,21 @@ class TargetedBatchContext:
     populations: tuple[TargetedPopulationContext, ...]
 
     @cached_property
+    def _same_ion_cache(self) -> dict[tuple[float, float, float, float], bool]:
+        return {}
+
+    def _is_same_ion(
+        self, left: TargetedPopulationContext, right: TargetedPopulationContext
+    ) -> bool:
+        key = (left.mz, left.ppm_tol, right.mz, right.ppm_tol)
+        cache = self._same_ion_cache
+        cached = cache.get(key)
+        if cached is None:
+            cached = _same_ion(left, right)
+            cache[key] = cached
+        return cached
+
+    @cached_property
     def population_by_cell(self) -> dict[tuple[str, str], TargetedPopulationContext]:
         return {(p.sample_name, p.target_label): p for p in self.populations}
 
@@ -345,14 +360,14 @@ class TargetedBatchContext:
             p
             for p in self._populations_by_sample[population.sample_name]
             if p.target_label in self._seeded_targets
-            and not _same_ion(p, population)
+            and not self._is_same_ion(p, population)
             and p.calibration_region is not None
         )
         return tuple(
             _offset_bounds(p, p.competitors[0])
             for p in anchors
             if any(
-                not _same_ion(p, other)
+                not self._is_same_ion(p, other)
                 and _overlaps(
                     _offset_bounds(p, p.competitors[0]),
                     _offset_bounds(other, other.competitors[0]),
@@ -399,12 +414,12 @@ class TargetedBatchContext:
                 (p, region)
                 for p in sample
                 if p.target_label in self._seeded_targets
-                and not _same_ion(p, population)
+                and not self._is_same_ion(p, population)
                 if (region := p.calibration_region) is not None
             )
             for p, region in external:
                 if not any(
-                    not _same_ion(p, other)
+                    not self._is_same_ion(p, other)
                     and _overlaps(
                         _offset_bounds(p, region), _offset_bounds(other, other_region)
                     )
@@ -438,55 +453,115 @@ class TargetedBatchContext:
             and self._conflicts_with_peers(region, transfers)
         )
 
+    @cached_property
+    def _supported_anchors_by_cell(
+        self,
+    ) -> dict[
+        tuple[str, str],
+        tuple[tuple[TargetedPopulationContext, TargetedRegionContext], ...],
+    ]:
+        result: dict[
+            tuple[str, str],
+            tuple[tuple[TargetedPopulationContext, TargetedRegionContext], ...],
+        ] = {}
+        seeded = self._seeded_targets
+        for population in self.populations:
+            if population.reference_istd_rt_min is not None:
+                continue
+            supported = self.retention_intervals(population)
+            if not supported:
+                result[(population.sample_name, population.target_label)] = ()
+                continue
+            result[(population.sample_name, population.target_label)] = tuple(
+                (p, region)
+                for p in self._populations_by_sample[population.sample_name]
+                if p.target_label in seeded and not self._is_same_ion(p, population)
+                if (region := p.calibration_region) is not None
+                and any(
+                    _overlaps(_offset_bounds(p, region), interval)
+                    for interval in supported
+                )
+            )
+        return result
+
+    @cached_property
+    def _qualified_peers_by_target(
+        self,
+    ) -> dict[
+        str,
+        tuple[
+            tuple[
+                TargetedPopulationContext,
+                TargetedRegionContext,
+                dict[str, TargetedRegionContext],
+            ],
+            ...,
+        ],
+    ]:
+        qualified: dict[
+            str,
+            list[
+                tuple[
+                    TargetedPopulationContext,
+                    TargetedRegionContext,
+                    dict[str, TargetedRegionContext],
+                ]
+            ],
+        ] = {}
+        seeded = self._seeded_targets
+        for target_label, peers in self._populations_by_target.items():
+            entries = []
+            for peer in peers:
+                chosen = self._local_choices[(peer.sample_name, peer.target_label)]
+                if chosen is None or not self._identity_specific(peer, chosen):
+                    continue
+                peer_supported = self.retention_intervals(peer)
+                if not any(
+                    _overlaps(_offset_bounds(peer, chosen), interval)
+                    for interval in peer_supported
+                ):
+                    continue
+                peer_anchor_regions: dict[str, TargetedRegionContext] = {}
+                for other in self._populations_by_sample[peer.sample_name]:
+                    if other.target_label not in seeded:
+                        continue
+                    other_region = other.calibration_region
+                    if other_region is None:
+                        continue
+                    if any(
+                        _overlaps(_offset_bounds(other, other_region), interval)
+                        for interval in peer_supported
+                    ):
+                        peer_anchor_regions[other.target_label] = other_region
+                if peer_anchor_regions:
+                    entries.append((peer, chosen, peer_anchor_regions))
+            qualified[target_label] = entries
+        return {label: tuple(items) for label, items in qualified.items()}
+
     def _peer_region_transfers(
         self, population: TargetedPopulationContext
     ) -> tuple[TargetedPeerRegionTransfer, ...]:
         if population.reference_istd_rt_min is not None:
             return ()
-        supported = self.retention_intervals(population)
-        anchors = tuple(
-            (p, region)
-            for p in self._populations_by_sample[population.sample_name]
-            if p.target_label in self._seeded_targets and not _same_ion(p, population)
-            if (region := p.calibration_region) is not None
-            and any(
-                _overlaps(_offset_bounds(p, region), interval) for interval in supported
-            )
+        anchors = self._supported_anchors_by_cell.get(
+            (population.sample_name, population.target_label), ()
         )
+        if not anchors:
+            return ()
         transfers = []
-        for peer in self._populations_by_target[population.target_label]:
+        for peer, chosen, peer_anchors in self._qualified_peers_by_target.get(
+            population.target_label, ()
+        ):
             if peer.sample_name == population.sample_name:
                 continue
-            chosen = self._local_choices[(peer.sample_name, peer.target_label)]
-            peer_supported = self.retention_intervals(peer)
-            if (
-                chosen is None
-                or not self._identity_specific(peer, chosen)
-                or not any(
-                    _overlaps(_offset_bounds(peer, chosen), interval)
-                    for interval in peer_supported
+            displacements = [
+                (
+                    region.segment.left_rt_min - other_region.segment.right_rt_min,
+                    region.segment.right_rt_min - other_region.segment.left_rt_min,
                 )
-            ):
-                continue
-            displacements = []
-            for anchor, region in anchors:
-                other = self.population_by_cell.get(
-                    (peer.sample_name, anchor.target_label)
-                )
-                other_region = other.calibration_region if other is not None else None
-                if other is None or other_region is None:
-                    continue
-                if not any(
-                    _overlaps(_offset_bounds(other, other_region), interval)
-                    for interval in peer_supported
-                ):
-                    continue
-                displacements.append(
-                    (
-                        region.segment.left_rt_min - other_region.segment.right_rt_min,
-                        region.segment.right_rt_min - other_region.segment.left_rt_min,
-                    )
-                )
+                for anchor, region in anchors
+                if (other_region := peer_anchors.get(anchor.target_label)) is not None
+            ]
             if displacements:
                 transfers.append(
                     TargetedPeerRegionTransfer(peer, chosen, tuple(displacements))
@@ -632,14 +707,39 @@ class TargetedBatchContext:
             (population.sample_name, population.target_label)
         ]
 
+    @cached_property
+    def _reference_rts_by_sample_ion(
+        self,
+    ) -> dict[tuple[str, float, float], tuple[float, ...]]:
+        cache: dict[tuple[str, float, float], tuple[float, ...]] = {}
+        for population in self.populations:
+            key = (population.sample_name, population.mz, population.ppm_tol)
+            if key in cache:
+                continue
+            cache[key] = tuple(
+                sorted(
+                    {
+                        self.reference_rt(p)
+                        for p in self._populations_by_sample[population.sample_name]
+                        if self._is_same_ion(p, population)
+                    }
+                )
+            )
+        return cache
+
     def reference_rts(self, population: TargetedPopulationContext) -> tuple[float, ...]:
         """Same-ion references in the sample's supported retention frame."""
+        cached = self._reference_rts_by_sample_ion.get(
+            (population.sample_name, population.mz, population.ppm_tol)
+        )
+        if cached is not None:
+            return cached
         return tuple(
             sorted(
                 {
                     self.reference_rt(p)
                     for p in self._populations_by_sample[population.sample_name]
-                    if _same_ion(p, population)
+                    if self._is_same_ion(p, population)
                 }
             )
         )
@@ -721,8 +821,9 @@ class TargetedBatchContext:
             return abs(region.segment.apex_rt_min - reference)
         rt_difference = abs(region.segment.apex_rt_min - reference) / width
         width_difference = abs(float(np.log(region.width_min / width)))
-        contour_difference = median(
-            float(np.sqrt(np.mean((np.asarray(region.contour) - p.contour) ** 2)))
-            for p in peers
+        region_contour = np.asarray(region.contour, dtype=float)
+        peer_contours = np.asarray([p.contour for p in peers], dtype=float)
+        contour_difference = float(
+            np.median(np.sqrt(np.mean((peer_contours - region_contour) ** 2, axis=1)))
         )
         return rt_difference + width_difference + contour_difference

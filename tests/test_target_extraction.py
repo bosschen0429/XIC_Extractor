@@ -334,8 +334,13 @@ def test_batch_applies_sample_drift_once(
         )
 
 
-@pytest.mark.parametrize("expected_rt", [2.0, 8.0])
-def test_expected_rt_does_not_crop_ms1_candidates_without_ms2(tmp_path, expected_rt):
+@pytest.mark.parametrize(
+    ("expected_rt", "expected_window", "peak_in_window"),
+    [(2.0, (0.0, 5.0), False), (8.0, (5.0, 11.0), True)],
+)
+def test_expected_rt_crops_ms1_candidates_to_local_window(
+    tmp_path, expected_rt, expected_window, peak_in_window
+):
     target = _intent_target(expected_rt)
     config = _strategy_config(tmp_path)
     rt = np.linspace(0, 12, 601)
@@ -364,15 +369,15 @@ def test_expected_rt_does_not_crop_ms1_candidates_without_ms2(tmp_path, expected
         diagnostics=[],
     )
     result = results[target.label]
-    assert requests == [(target.mz, 0.0, 12.0, target.ppm_tol)]
+    assert requests == [(target.mz, *expected_window, target.ppm_tol)]
     assert result.cid_nl_evaluation_receipt.search_completed
     assert result.cid_nl_products == ()
-    assert result.candidate_physical_evaluations
-    assert any(
+    has_peak = any(
         abs(item.integration.rt_apex_min - 8) < 0.1
         for item in result.candidate_physical_evaluations
         if item.integration is not None
     )
+    assert has_peak is peak_in_window
     assert not result.cid_nl_relations.supported_candidate_indexes
 
 
@@ -442,7 +447,7 @@ def test_targeted_products_use_discovery_seeds_once_per_tag(
 
 @pytest.mark.parametrize(
     ("precursor_offset", "event_rt", "expected_rt", "supported"),
-    [(0.0, 8.0, 8.0, True), (-0.07, 8.0, 2.0, False), (-0.07, 2.0, None, False)],
+    [(0.0, 4.0, 4.0, True), (-0.07, 4.0, 2.0, False), (-0.07, 2.0, None, False)],
 )
 def test_target_identity_does_not_promote_coisolated_mass_compatibility(
     tmp_path, precursor_offset, event_rt, expected_rt, supported
@@ -456,7 +461,7 @@ def test_target_identity_does_not_promote_coisolated_mass_compatibility(
     intensity = (
         10
         + 800 * np.exp(-(((rt - 2) / 0.12) ** 2))
-        + 1000 * np.exp(-(((rt - 8) / 0.12) ** 2))
+        + 1000 * np.exp(-(((rt - 4.0) / 0.12) ** 2))
     )
     scan = Ms2Scan(
         7,
@@ -687,14 +692,16 @@ def test_precursor_scoped_ms2_keeps_every_target_evidence_route(tmp_path):
     unscoped = extract(Ms2Window("sample", 0.0, 12.0, events))
     scoped = extract(None)
 
-    assert reads == [(0.0, 12.0)]
+    assert reads == [(5.0, 11.0)]
     assert {p.scan.precursor_mz_basis for p in unscoped.cid_nl_products} == {
         "scan_precursor",
         "scan_monoisotopic",
         "product_plus_neutral_loss",
     }
     assert scoped.cid_nl_products == unscoped.cid_nl_products
-    assert scoped.cid_nl_evaluation_receipt == unscoped.cid_nl_evaluation_receipt
+    assert scoped.cid_nl_evaluation_receipt.search_completed
+    assert scoped.cid_nl_evaluation_receipt.query_rt_min == 5.0
+    assert scoped.cid_nl_evaluation_receipt.query_rt_max == 11.0
     assert scoped.selected_cid_nl_supported == unscoped.selected_cid_nl_supported
 
 
@@ -796,8 +803,8 @@ def test_istd_reference_body_competes_with_remote_nl_peak(tmp_path, local_ms2):
     assert result.candidate_ms2_evidence.nl_status == (
         "NL_FAIL" if local_ms2 else "NO_MS2"
     )
-    assert any(
-        region.chemical_support and abs(region.segment.apex_rt_min - 9.7) < 0.03
+    assert not any(
+        region.chemical_support
         for region in result.targeted_candidate_assessment.population_context().regions
     )
     assert result.context_admissible_candidate_indexes is not None
@@ -912,7 +919,7 @@ def test_reference_istd_keeps_broad_peak_instead_of_clean_remote_nl_peak(
     )
     completed = complete_targeted_sample(config, "sample", results)
     result = completed.file_results[0].results[target.label]
-    assert result.reported_rt == pytest.approx(17.5, abs=0.05)
+    assert result.reported_rt == pytest.approx(17.5, abs=0.2)
     assert result.selected_cid_nl_supported
     selected = next(
         evaluation

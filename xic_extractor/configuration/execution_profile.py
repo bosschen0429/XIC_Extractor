@@ -20,20 +20,37 @@ def default_parallel_workers() -> int:
     return max(1, cpu_count - 1)
 
 
+def default_targeted_workers() -> int:
+    """Default Targeted RAW workers to physical-core scale to avoid .NET contention."""
+    cpu_count = os.cpu_count() or 2
+    return max(1, cpu_count // 2)
+
+
 @dataclass(frozen=True, slots=True)
 class ExecutionProfile:
     """Worker budgets and where the workers live.
 
     ``parallel_workers`` bounds work that takes one worker per RAW or per
-    independent grouping workset; ``alignment_workers`` bounds Alignment's RAW
-    sample phases and source fingerprinting. ``backend="thread"`` keeps every
-    worker inside this process, where per-RAW extraction runs one file at a
-    time.
+    independent grouping workset; ``targeted_workers`` optionally caps Targeted
+    RAW workers (defaulting to physical-core scale via ``load_execution_profile``
+    unless ``parallel_workers`` is explicitly overridden); ``alignment_workers``
+    bounds Alignment's RAW sample phases and source fingerprinting.
+    ``backend="thread"`` keeps every worker inside this process, where per-RAW
+    extraction runs one file at a time.
     """
 
     parallel_workers: int = field(default_factory=default_parallel_workers)
     alignment_workers: int = DEFAULT_ALIGNMENT_WORKERS
     backend: str = DEFAULT_WORKER_BACKEND
+    targeted_workers: int | None = field(default=None, compare=False)
+
+    @property
+    def effective_targeted_workers(self) -> int:
+        return (
+            self.targeted_workers
+            if self.targeted_workers is not None
+            else self.parallel_workers
+        )
 
 
 def load_execution_profile(
@@ -45,11 +62,16 @@ def load_execution_profile(
     """Worker counts come from the machine; only an explicit argument overrides."""
     if backend not in WORKER_BACKENDS:
         raise ValueError(f"backend must be one of {', '.join(WORKER_BACKENDS)}")
+    validated_parallel = (
+        None
+        if parallel_workers is None
+        else _validate_workers(parallel_workers, field="parallel_workers")
+    )
     return ExecutionProfile(
         parallel_workers=(
             default_parallel_workers()
-            if parallel_workers is None
-            else _validate_workers(parallel_workers, field="parallel_workers")
+            if validated_parallel is None
+            else validated_parallel
         ),
         alignment_workers=(
             DEFAULT_ALIGNMENT_WORKERS
@@ -57,6 +79,9 @@ def load_execution_profile(
             else _validate_workers(alignment_workers, field="alignment_workers")
         ),
         backend=backend,
+        targeted_workers=(
+            default_targeted_workers() if validated_parallel is None else None
+        ),
     )
 
 

@@ -54,6 +54,7 @@ cache-keys = [{ file = "pyproject.toml" }, { file = "setup.py" }, { file = "xic_
 "xic_extractor.exclusion_list" = ["*.toml"]
 "xic_extractor.discovery" = ["data/*"]
 "xic_extractor.configuration" = ["data/*.json", "data/*.xlsx", "data/*.tsv"]
+"xic_extractor.raw" = ["_targeted_reader/*.dll"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

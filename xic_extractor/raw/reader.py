@@ -376,6 +376,11 @@ class RawFileHandle:
         self, requests: Sequence[tuple[int, float, float]]
     ) -> tuple[Ms1PrecursorObservation | None, ...]:
         """Read all positive centroids, once per exact MS1 scan in this batch."""
+        from xic_extractor.raw.targeted_bulk import read_ms1_mass_windows_bulk
+
+        bulk = read_ms1_mass_windows_bulk(self, requests)
+        if bulk is not None:
+            return bulk
         by_scan: dict[int, list[tuple[int, float, float]]] = defaultdict(list)
         for index, (scan_number, low, high) in enumerate(requests):
             by_scan[scan_number].append((index, low, high))
@@ -461,6 +466,23 @@ class RawFileHandle:
     ) -> Iterator[Ms2ScanEvent]:
         """Read declared scans within the same native RT-to-scan window."""
         yield from self._iter_ms2_scans(rt_min, rt_max, scan_numbers=scan_numbers)
+
+    def read_targeted_batch(
+        self,
+        *,
+        sample_key: str,
+        target_windows: Sequence[tuple[float, float]],
+        precursor_scope: Any,
+    ):
+        """Read all target XICs and scoped MS2 events in one pass when supported."""
+        from xic_extractor.raw.targeted_bulk import read_targeted_single_pass
+
+        return read_targeted_single_pass(
+            self,
+            sample_key=sample_key,
+            target_windows=target_windows,
+            precursor_scope=precursor_scope,
+        )
 
     def read_ms2_window(
         self, rt_min: float, rt_max: float, *, precursor_scope: Ms2PrecursorScope

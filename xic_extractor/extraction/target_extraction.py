@@ -12,6 +12,9 @@ from xic_extractor.configuration.models import ExtractionConfig, Target
 from xic_extractor.configuration.signal_processing_profile import (
     resolve_signal_processing_profile,
 )
+from xic_extractor.configuration.targeted_strategy import (
+    TARGETED_LOCAL_RT_HALF_WINDOW_MIN,
+)
 from xic_extractor.extraction.diagnostics import (
     istd_anchor_missing_diagnostic,
 )
@@ -120,19 +123,37 @@ def process_file(
                 return result_models.FileResult(sample_name=sample_name, results={}), []
             start, end = raw.acquisition_rt_bounds()
             precursor_scope = targeted_ms2_precursor_scope(targets)
-            sample_window = (
-                acquire_ms2_window(
-                    raw,
+            try:
+                bulk = raw.read_targeted_batch(
                     sample_key=sample_name,
-                    rt_min=start,
-                    rt_max=end,
+                    target_windows=tuple(
+                        (target.mz, target.ppm_tol) for target in targets
+                    ),
                     precursor_scope=precursor_scope,
                 )
-                if precursor_scope is not None
-                else Ms2Window(
-                    sample_key=sample_name, rt_min=start, rt_max=end, events=()
+            except AttributeError:
+                bulk = None
+            if bulk is not None:
+                sample_window = bulk.ms2_window
+                xics_by_label: dict[str, tuple[np.ndarray, np.ndarray]] = {
+                    target.label: xic
+                    for target, xic in zip(targets, bulk.xics_by_target, strict=True)
+                }
+            else:
+                sample_window = (
+                    acquire_ms2_window(
+                        raw,
+                        sample_key=sample_name,
+                        rt_min=start,
+                        rt_max=end,
+                        precursor_scope=precursor_scope,
+                    )
+                    if precursor_scope is not None
+                    else Ms2Window(
+                        sample_key=sample_name, rt_min=start, rt_max=end, events=()
+                    )
                 )
-            )
+                xics_by_label = {}
             seeds_by_loss = prepare_sample_method_seeds(raw, sample_window, targets)
             results: dict[str, ExtractionResult] = {}
             diagnostics: list[DiagnosticRecord] = []
@@ -154,6 +175,7 @@ def process_file(
                     results=results,
                     diagnostics=diagnostics,
                     shape_metrics_by_label=istd_shape_metrics_by_label,
+                    precomputed_xic=xics_by_label.get(target.label),
                 )
                 anchor_rt = credible_istd_anchor_rt(results.get(target.label))
                 if anchor_rt is not None:
@@ -195,6 +217,7 @@ def process_file(
                         target,
                         istd_shape_metrics_by_label,
                     ),
+                    precomputed_xic=xics_by_label.get(target.label),
                 )
             return result_models.FileResult(
                 sample_name=sample_name,
@@ -226,6 +249,7 @@ def extract_one_target(
     istd_rt_in_this_sample: float | None = None,
     paired_istd_fwhm: float | None = None,
     shape_metrics_by_label: dict[str, tuple[float, float | None]] | None = None,
+    precomputed_xic: tuple[np.ndarray, np.ndarray] | None = None,
 ) -> float | None:
     target_reference_rt = current_target_reference_rt(
         target,
@@ -233,15 +257,32 @@ def extract_one_target(
         paired_target=paired_target,
         sample_drift=sample_drift,
     )
-    selection_rt_min, selection_rt_max = raw.acquisition_rt_bounds()
-    context_rt_min, context_rt_max = selection_rt_min, selection_rt_max
+    full_rt_min, full_rt_max = raw.acquisition_rt_bounds()
     anchor_rt = target_reference_rt
-    rt, intensity = raw.extract_xic(
-        target.mz,
-        context_rt_min,
-        context_rt_max,
-        target.ppm_tol,
-    )
+    win_start = max(full_rt_min, anchor_rt - TARGETED_LOCAL_RT_HALF_WINDOW_MIN)
+    win_end = min(full_rt_max, anchor_rt + TARGETED_LOCAL_RT_HALF_WINDOW_MIN)
+    if win_start >= win_end:
+        selection_rt_min, selection_rt_max = full_rt_min, full_rt_max
+        context_rt_min, context_rt_max = full_rt_min, full_rt_max
+        rt = np.empty(0, dtype=float)
+        intensity = np.empty(0, dtype=float)
+    else:
+        selection_rt_min, selection_rt_max = win_start, win_end
+        context_rt_min, context_rt_max = win_start, win_end
+        if precomputed_xic is not None:
+            raw_rt, raw_intensity = precomputed_xic
+        else:
+            raw_rt, raw_intensity = raw.extract_xic(
+                target.mz,
+                context_rt_min,
+                context_rt_max,
+                target.ppm_tol,
+            )
+        raw_rt_arr = np.asarray(raw_rt, dtype=float)
+        raw_int_arr = np.asarray(raw_intensity, dtype=float)
+        i0 = int(np.searchsorted(raw_rt_arr, win_start, side="left"))
+        i1 = int(np.searchsorted(raw_rt_arr, win_end, side="right"))
+        rt, intensity = raw_rt_arr[i0:i1], raw_int_arr[i0:i1]
     if sample_window is None:
         sample_window = (
             acquire_ms2_window(
@@ -326,6 +367,11 @@ def extract_one_target(
                 prepared_method_seeds,
             ),
         )
+
+    candidate_assessment = replace(
+        candidate_assessment,
+        cached_population_context=candidate_assessment.population_context(),
+    )
 
     scoring_context_builder = None
     context_selection = None
