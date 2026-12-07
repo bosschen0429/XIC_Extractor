@@ -28,6 +28,7 @@ from xic_extractor.matrix_curation.source import (
     read_sample_metadata_file,
 )
 from xic_extractor.output.alignment.run_metadata import metadata_bytes
+from xic_extractor.samples.groups import sample_group_key
 from xic_extractor.samples.metadata import SampleMetadata
 from xic_extractor.tabular_io import file_sha256, write_tsv
 from xic_workbench.errors import CurationPreviewStale
@@ -64,6 +65,40 @@ def resolve_samples(
                 "label": str(confirmed),
             }
     return None, None
+
+
+def current_samples_path(
+    config_dir: Path,
+    source: CurationSource,
+    metadata: tuple[SampleMetadata, ...] | None,
+    sample_source: dict[str, str] | None,
+) -> str:
+    """The folder's current sample settings when they differ from the ones in use.
+
+    Only roles, exclusions and groups of the samples in use count; the caller
+    offers the file and never switches to it on its own.
+    """
+    if source.raw_dir is None or metadata is None:
+        return ""
+    path = sample_annotations_path(config_dir, source.raw_dir)
+    if not path.is_file() or (sample_source or {}).get("label") == str(path):
+        return ""
+    try:
+        current = {
+            row.raw_stem.casefold(): row for row in read_sample_metadata_file(path)
+        }
+    except OSError, ValueError:
+        return ""
+
+    def setting(row: SampleMetadata) -> tuple[str | None, bool, str]:
+        return row.sample_role, row.excluded, sample_group_key(row.group)
+
+    differs = any(
+        (row.raw_stem.casefold() in current)
+        and setting(current[row.raw_stem.casefold()]) != setting(row)
+        for row in metadata
+    )
+    return str(path) if differs else ""
 
 
 def resolve_istd(
@@ -150,6 +185,9 @@ def _describe(
         "matrix_path": str(source.matrix_path),
         "identity_path": str(source.identity_path),
         "sample_source": sample_source,
+        "current_samples": current_samples_path(
+            config_dir, source, metadata, sample_source
+        ),
         "sample_count": len(metadata or ()),
         "study_sample_count": sum(
             row.sample_role == "sample" and not row.excluded for row in metadata or ()

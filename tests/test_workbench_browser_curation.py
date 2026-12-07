@@ -604,6 +604,50 @@ def test_curation_uses_the_same_samples_from_a_completed_run_and_reopened_result
     assert all("samples" not in values for values in from_run)
 
 
+def test_regrouped_folder_samples_are_offered_over_the_run_snapshot(
+    workbench, config_dir, tmp_path, fake_runs
+):
+    from tests.matrix_curation_fixtures import (
+        alignment_output,
+        sample_payload,
+        sample_rows,
+    )
+    from xic_extractor.samples.metadata import SAMPLE_METADATA_COLUMNS
+    from xic_extractor.tabular_io import write_tsv
+    from xic_workbench.samples import save_batch_samples
+
+    page = workbench
+    raw_dir = tmp_path / "raw"
+    output = alignment_output(tmp_path / "results", raw_dir=raw_dir)
+    write_tsv(output / "sample_metadata.tsv", sample_rows(), SAMPLE_METADATA_COLUMNS)
+    payload = sample_payload()
+    for row in payload:
+        if row["sample_role"] == "sample" and not row["excluded"]:
+            row["group"] = "Regrouped"
+    confirmed = save_batch_samples(config_dir, raw_dir, payload)["path"]
+    fake_runs.result = {
+        "matrix_tsv": str(output / "alignment_matrix.tsv"),
+        "alignment_outputs": {
+            "run_metadata_json": str(output / "alignment_run_metadata.json")
+        },
+    }
+    _view(page, "untargeted")
+    page.locator("#u-output_dir").fill(str(output))
+    _start(page, "untargeted")
+    fake_runs.release.set()
+    _wait_for_analysis_status(page, "已完成")
+    page.locator("#untargeted-result").get_by_role("button", name="整理矩陣").click()
+
+    sources = page.locator("#curation-source")
+    use = sources.get_by_role("button", name="改用目前的樣本設定")
+    expect(use).to_be_visible()
+    with page.expect_request("**/api/matrix-curation/source") as source:
+        use.click()
+    assert source.value.post_data_json["sample_metadata_path"] == confirmed
+    expect(sources).to_contain_text("選擇的檔案")
+    expect(use).to_have_count(0)
+
+
 def test_run_card_curation_returns_a_feature_list_to_the_overview(
     workbench, tmp_path, fake_runs
 ):

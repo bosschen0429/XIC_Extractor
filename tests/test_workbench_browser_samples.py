@@ -936,7 +936,7 @@ def test_reopening_the_sample_editor_reads_other_tabs_confirmed_annotations(
         other.close()
 
 
-def test_replicate_numbers_group_samples_and_chips_select_and_clear_groups(
+def test_group_chips_select_and_clear_groups(
     workbench, config_dir, tmp_path, monkeypatch
 ):
     page = workbench
@@ -952,8 +952,9 @@ def test_replicate_numbers_group_samples_and_chips_select_and_clear_groups(
     chips = page.locator("#sample-groups .group-chip")
     expect(page.locator("#sample-actions")).to_be_hidden()
 
+    page.locator("#sample-keywords").fill("Ctrl, Exp")
     with page.expect_response(lambda r: r.url.endswith("/api/samples/save")):
-        page.get_by_role("button", name="依重複編號分組", exact=True).click()
+        page.get_by_role("button", name="依關鍵字分組", exact=True).click()
     expect(chips).to_have_text(["Ctrl 2", "Exp 2", "未分組 1"])
 
     chips.filter(has_text="未分組").click()

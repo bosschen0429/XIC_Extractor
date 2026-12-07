@@ -545,6 +545,35 @@ def test_workbench_sample_data_never_uses_imported_reader_paths(tmp_path, monkey
     assert Path(chosen["output_dir"]).parent == source
 
 
+def test_differing_folder_sample_settings_are_offered_not_used(tmp_path):
+    from xic_workbench.matrix_curation import describe_source
+    from xic_workbench.samples import save_batch_samples
+
+    config = tmp_path / "config"
+    raw_dir = tmp_path / "raw"
+    raw_dir.mkdir()
+    source = alignment_output(tmp_path / "alignment", raw_dir=raw_dir)
+    write_tsv(source / "sample_metadata.tsv", sample_rows(), SAMPLE_METADATA_COLUMNS)
+
+    def detect(**values):
+        return describe_source(config, {"source_dir": str(source), **values})
+
+    payload = sample_payload()
+    save_batch_samples(config, raw_dir, payload)
+    assert detect()["current_samples"] == ""
+
+    for row in payload:
+        if row["sample_role"] == "sample" and not row["excluded"]:
+            row["group"] = "Regrouped"
+    confirmed = save_batch_samples(config, raw_dir, payload)["path"]
+    detection = detect()
+    assert detection["sample_source"]["kind"] == "run"
+    assert detection["current_samples"] == confirmed
+    chosen = detect(sample_metadata_path=confirmed)
+    assert chosen["sample_source"] == {"kind": "file", "label": confirmed}
+    assert chosen["current_samples"] == ""
+
+
 def test_run_samples_requires_an_explicit_reader_directory(tmp_path, monkeypatch):
     from xic_extractor.matrix_curation.source import (
         locate_curation_source,

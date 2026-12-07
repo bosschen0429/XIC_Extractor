@@ -224,15 +224,6 @@ export function renderSampleActions() {
 const groupKey = (group) =>
   (group || "").trim().split(/\s+/).join(" ").toLowerCase().replace(/^other$/, "");
 const isStudy = (row) => row.sample_role === "sample" && !row.excluded;
-function stemGroups() {
-  const groups = new Map();
-  for (const row of sampleMetadata.forPage(editing).rows.filter(isStudy)) {
-    const stem = row.raw_stem.replace(/[\s_.-]*\d+$/, "");
-    if (stem && stem !== row.raw_stem)
-      groups.set(stem, [...(groups.get(stem) || []), row.raw_stem]);
-  }
-  return [...groups].filter(([, stems]) => stems.length > 1);
-}
 function renderSelection() {
   const count = selection.keys.size;
   const rows = sampleMetadata
@@ -244,7 +235,6 @@ function renderSelection() {
   $("sample-selection").textContent = `已選 ${count}`;
   for (const node of $("sample-actions").querySelectorAll("button"))
     node.disabled = disabled;
-  $("sample-group-by-stem").disabled = disabled || !stemGroups().length;
   $("sample-group-by-keyword").disabled = disabled;
   $("sample-exclude").textContent =
     rows.length && rows.every((row) => row.excluded) ? "取消排除" : "排除";
@@ -360,11 +350,6 @@ function groupByKeyword() {
   $("sample-keywords").value = "";
   renderSamples();
 }
-function groupByStem() {
-  assignGroups(stemGroups());
-  clearSelection();
-  renderSamples();
-}
 function toggleExclusion() {
   const rows = sampleMetadata
     .forPage(editing)
@@ -430,7 +415,6 @@ export function bindSamples() {
   };
   $("sample-clear-group").onclick = () => apply({ group: "" });
   $("sample-group-by-keyword").onclick = groupByKeyword;
-  $("sample-group-by-stem").onclick = groupByStem;
   for (const [input, button] of [
     ["sample-group", "sample-apply-group"],
     ["sample-keywords", "sample-group-by-keyword"],

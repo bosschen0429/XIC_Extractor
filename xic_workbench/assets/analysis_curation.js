@@ -108,6 +108,18 @@ function renderSources(list, detection, error) {
           }[source.kind],
     );
     if (!source) samples.querySelector("small").append(" ", chooseFile(...fileFor.group_presence));
+    if (detection.current_samples) {
+      const use = el("button", "改用目前的樣本設定", "text-button");
+      use.type = "button";
+      use.dataset.analysisIdle = "";
+      use.onclick = () => {
+        const field = $("curation-sample_metadata");
+        field.value = detection.current_samples;
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+        field.dispatchEvent(new Event("change", { bubbles: true }));
+      };
+      samples.querySelector("small").append("；RAW 資料夾目前的樣本設定已不同 ", use);
+    }
     const istd = detection.istd_source;
     const istdLine = item(
       istd ? "ok" : "todo",
@@ -130,6 +142,7 @@ function renderCuration(snapshot) {
         !error &&
         detection.sample_source?.kind === "run" &&
         detection.istd_source &&
+        !detection.current_samples &&
         snapshot.sources.source_dir === snapshot.runSource,
     ),
   );
