@@ -387,9 +387,7 @@ export function bindCuration() {
     event.preventDefault();
     const published = curation.snapshot.preview?.published_matrix;
     if (published) return deliver(published);
-    const panel = $("result-curation");
     if (!download.form.checkValidity()) {
-      panel.open = true;
       download.form.reportValidity();
       return;
     }

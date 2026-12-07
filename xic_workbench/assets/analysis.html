@@ -249,20 +249,7 @@
   </div>
 </main>
 
-<details id="result-curation" class="analysis-page" hidden>
-  <summary>
-    <span>整理矩陣</span>
-    <button
-      type="button"
-      form="curation-form"
-      id="curation-export"
-      disabled
-      class="primary"
-      data-analysis-idle
-    >
-      <svg class="icon"><use href="#i-download" /></svg><span>下載整理後矩陣</span>
-    </button>
-  </summary>
+<section id="result-curation" class="analysis-page" aria-label="整理矩陣" hidden>
   <div class="analysis-layout">
     <div class="analysis-main">
       <form id="curation-form" class="steps">
@@ -293,12 +280,22 @@
       <section class="card run-card">
         <h2>整理結果</h2>
         <div id="curation-preview" aria-live="polite"></div>
+        <button
+          type="button"
+          form="curation-form"
+          id="curation-export"
+          disabled
+          class="primary"
+          data-analysis-idle
+        >
+          <svg class="icon"><use href="#i-download" /></svg><span>下載整理後矩陣</span>
+        </button>
       </section>
       <div class="job-slot" data-job-slot="curation"></div>
       <section id="curation-result" class="card result-card" hidden></section>
     </aside>
   </div>
-</details>
+</section>
 
 <template id="sample-step-template">
   <div class="step-head">

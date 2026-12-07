@@ -222,7 +222,6 @@ export function bindJobs(initial) {
   }));
   $("analysis-stop").onclick = () => act(() => analysis.cancel());
   document.addEventListener("xic:page-layout", renderJob);
-  $("result-curation").addEventListener("toggle", renderJob);
   let wasBusy = false;
   return () =>
     analysis.subscribe((snapshot, completed) => {

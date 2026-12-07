@@ -115,7 +115,7 @@ def _open_curation_review(page, report):
     page.locator("#open-form button[type=submit]").click()
     expect(page.locator("#review")).to_be_visible()
     page.get_by_role("button", name="調整整理規則").click()
-    expect(page.locator("#result-curation")).to_have_attribute("open", "")
+    expect(page.locator("#result-curation")).to_be_visible()
 
 
 def _published_run(output):
@@ -873,7 +873,7 @@ def test_matrix_curation_from_a_run_and_from_an_existing_folder(
     _wait_for_analysis_status(page, "已完成")
 
     page.locator("#untargeted-result").get_by_role("button", name="整理矩陣").click()
-    expect(page.locator("#result-curation")).to_have_attribute("open", "")
+    expect(page.locator("#result-curation")).to_be_visible()
     expect(page.locator("#curation-source")).to_contain_text(
         "已沿用這次分析保存的樣本資訊"
     )

@@ -815,7 +815,7 @@ def test_results_stay_in_analysis_page_without_raw(
         expect(page.locator("#result-scope")).to_have_text("矩陣")
         expect(page.locator("#result-curation")).to_be_hidden()
         page.get_by_role("button", name="調整整理規則").click()
-        expect(page.locator("#result-curation")).to_have_attribute("open", "")
+        expect(page.locator("#result-curation")).to_be_visible()
         expect(page.locator("#result-scope")).to_have_text("整理矩陣")
         page.locator("#batch-title").click()
         expect(page.locator("#review")).to_be_visible()

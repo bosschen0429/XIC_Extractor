@@ -344,7 +344,7 @@ async function landOnList(page) {
 export function showCuration() {
   state.landing = false;
   returnToOverview();
-  $("result-curation").open = true;
+  document.dispatchEvent(new CustomEvent("xic:page-layout"));
 }
 function returnToOverview() {
   supersede();
