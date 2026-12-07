@@ -25,6 +25,7 @@ function fresh() {
 }
 function supersede() {
   ops.epoch += 1;
+  if (ops.queued?.opens) return;
   ops.queued?.resolve();
   ops.queued = null;
 }
@@ -182,9 +183,15 @@ function action(work, message, {opens = false, step = 0} = {}) {
 }
 function enqueue(op) {
   if (!ops.running) return void run(op);
-  if (opening()) return op.resolve();
+  if (opening() || (ops.queued?.opens && !op.opens)) return op.resolve();
   if (op.work === stepWork && ops.queued?.work === stepWork) {
-    ops.queued.step += op.step;
+    const queued = ops.queued;
+    queued.step += op.step;
+    queued.message = stepMessage(queued.step);
+    if (!queued.step) {
+      queued.resolve();
+      ops.queued = null;
+    }
     return op.resolve();
   }
   ops.queued?.resolve();
@@ -215,9 +222,9 @@ async function run(op) {
 function stepWork(op) {
   if (op.step && itemIndex() >= 0) return stepItem(Math.sign(op.step));
 }
+const stepMessage = (step) => step > 0 ? "正在開啟下一筆…" : "正在開啟上一筆…";
 function stepByKey(step) {
-  if (itemIndex() >= 0)
-    action(stepWork, step > 0 ? "正在開啟下一筆…" : "正在開啟上一筆…", {step});
+  if (itemIndex() >= 0) action(stepWork, stepMessage(step), {step});
 }
 function clearSelection() {
   setCurveJob(null);
@@ -327,6 +334,7 @@ function showTargetedOverview() {
   syncPath();
 }
 function returnToOverview() {
+  supersede();
   showTargetedOverview();
   applyPendingCuration();
   forgetPosition();

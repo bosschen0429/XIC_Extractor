@@ -229,6 +229,38 @@ def test_curation_counts_open_their_review_scope_and_return_to_the_steps(
     expect(scopes.filter(has_text="保留")).to_have_attribute("aria-pressed", "true")
     expect(page.locator("#item-list .item")).to_have_count(2)
 
+    page.reload()
+    page.locator("#batch-title").click()
+    expect(page.locator("#targeted-overview")).to_be_visible()
+    expect(preview).to_contain_text("保留 2 列、移除 1 列")
+
+
+def test_returning_to_the_steps_discards_a_running_scope_query(
+    workbench, curatable_review
+):
+    page = workbench
+    _open_results(page)
+    _open_curation_review(page, curatable_review)
+    preview = page.locator("#curation-preview")
+    preview.get_by_role("button", name="1 列", exact=True).first.click()
+    scopes = page.locator("#scope-buttons button")
+    expect(scopes.filter(has_text="移除")).to_have_attribute("aria-pressed", "true")
+    held = []
+    page.route("**/api/query", lambda route: held.append(route))
+    try:
+        with page.expect_request("**/api/query"):
+            scopes.filter(has_text="保留").click()
+        page.get_by_role("button", name="調整整理規則").click()
+        expect(page.locator("#review")).to_be_hidden()
+        with page.expect_response("**/api/query"):
+            held.pop().continue_()
+    finally:
+        for route in held:
+            route.continue_()
+        page.unroute("**/api/query")
+    expect(page.locator("#review")).to_be_hidden()
+    expect(page.locator("#curation-steps")).to_be_in_viewport()
+
 
 def test_published_curation_filters_removed_rows_by_cause(workbench, tmp_path):
     from tests.inspector_fixtures import create_review_batch

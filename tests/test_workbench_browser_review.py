@@ -1079,6 +1079,75 @@ def test_a_later_selection_replaces_a_held_detail(workbench, tmp_path):
     expect(page.locator("#status")).to_have_text("")
 
 
+def test_steps_that_cancel_out_while_a_detail_is_held_change_nothing(
+    workbench, tmp_path
+):
+    from tests.inspector_fixtures import create_review_batch
+
+    report, _ = create_review_batch(tmp_path)
+    page = workbench
+    _open_results(page)
+    page.locator("#source").fill(str(report))
+    page.locator("#open-form button[type=submit]").click()
+    page.locator("#targeted-overview").get_by_role(
+        "button", name="瀏覽矩陣 feature"
+    ).click()
+    items = page.locator("#item-list .item")
+    expect(items.nth(0)).to_have_attribute("aria-current", "true")
+    requests = []
+    held = []
+    page.route("**/api/detail", lambda route: held.append(route))
+    page.on(
+        "request",
+        lambda request: (
+            requests.append(request) if request.url.endswith("/api/detail") else None
+        ),
+    )
+    try:
+        with page.expect_request("**/api/detail"):
+            page.keyboard.press("ArrowDown")
+        page.keyboard.press("ArrowDown")
+        page.keyboard.press("ArrowUp")
+        with page.expect_response("**/api/detail"):
+            held.pop().continue_()
+    finally:
+        for route in held:
+            route.continue_()
+        page.unroute("**/api/detail")
+    expect(items.nth(1)).to_have_attribute("aria-current", "true")
+    expect(page.locator("#status")).to_have_text("")
+    assert len(requests) == 1
+
+
+def test_a_queued_open_is_not_replaced_by_a_later_click(workbench, tmp_path):
+    from tests.inspector_fixtures import create_review_batch
+
+    report, _ = create_review_batch(tmp_path)
+    page = workbench
+    _open_results(page)
+    page.locator("#source").fill(str(report))
+    page.locator("#open-form button[type=submit]").click()
+    overview = page.locator("#targeted-overview")
+    overview.get_by_role("button", name="瀏覽矩陣 feature").click()
+    items = page.locator("#item-list .item")
+    expect(items.nth(0)).to_have_attribute("aria-current", "true")
+    held = []
+    page.route("**/api/detail", lambda route: held.append(route))
+    try:
+        with page.expect_request("**/api/detail"):
+            items.nth(1).click()
+        page.locator("#batch-description").click()
+        page.locator("#open-form button[type=submit]").click()
+        items.nth(2).click()
+        with page.expect_request("**/api/open"):
+            held.pop().continue_()
+    finally:
+        for route in held:
+            route.continue_()
+        page.unroute("**/api/detail")
+    expect(overview).to_be_visible()
+
+
 def test_reopening_a_result_does_not_return_to_an_earlier_place(workbench, tmp_path):
     from tests.inspector_fixtures import create_review_batch
 
