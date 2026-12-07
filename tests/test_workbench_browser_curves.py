@@ -501,12 +501,11 @@ def test_group_position_curves_are_labelled_and_leave_saved_empty_cell_unchanged
     review.get_by_role("button", name="聚焦 S3", exact=True).hover()
     expect(review.get_by_role("tooltip")).to_contain_text("以讀取位置")
     expect(review.get_by_role("tooltip")).not_to_contain_text("空值樣本的檢閱曲線")
-    review.get_by_role("button", name="聚焦 QC 組", exact=True).click()
+    review.get_by_role("checkbox", name="顯示 Sample 整組", exact=True).uncheck()
+    expect(curves).to_have_count(1)
+    expect(curves).to_have_attribute("data-sample-id", "S3")
+    review.get_by_role("checkbox", name="顯示 Sample 整組", exact=True).check()
     expect(curves).to_have_count(3)
-    expect(review.locator('polyline[data-sample-id="S3"]')).to_have_css("opacity", "1")
-    expect(review.locator('polyline[data-sample-id="S1"]')).to_have_css(
-        "opacity", "0.15"
-    )
 
     def saved(sample: str):
         return review.locator(f'.curve-sample-row[data-sample-id="{sample}"]')

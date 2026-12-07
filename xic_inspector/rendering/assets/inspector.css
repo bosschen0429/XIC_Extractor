@@ -210,8 +210,8 @@
 .xic-inspector .curve-sample-table :is(td.num,th:nth-child(n+2)) { text-align:center; }
 .xic-inspector .curve-sample-table .curve-group-row { display:block;grid-column:1 / -1;min-height:0;border-bottom:0; }
 .xic-inspector .curve-sample-table .curve-group-row th { display:block;padding:0; }
-.xic-inspector .curve-group-focus { display:flex;align-items:center;gap:0.3125rem;max-width:100%;min-height:0;padding:0.3125rem 0.5rem;border:0;border-radius:var(--radius-sm,6px);background:transparent;color:var(--muted);text-align:left;font-size:0.75rem;font-weight:600; }
-.xic-inspector .curve-group-focus[aria-pressed="true"] { background:var(--accent-soft);color:var(--ink); }
+.xic-inspector .curve-group-toggle { display:inline-flex;align-items:center;gap:0.375rem;max-width:100%;padding:0.3125rem 0.5rem;color:var(--muted);font-size:0.75rem;font-weight:600;cursor:pointer; }
+.xic-inspector .curve-sample-row.is-off { opacity:.45; }
 .xic-inspector .curve-group-name { min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis; }
 .xic-inspector .curve-sample-table .cell-sample { display:flex;flex-wrap:nowrap;align-items:center;gap:0 0.625rem; }
 .xic-inspector .curve-sample-table .cell-explain { flex:0 1000 auto;min-width:0;margin:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis; }

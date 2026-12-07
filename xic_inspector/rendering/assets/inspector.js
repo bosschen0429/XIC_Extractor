@@ -83,7 +83,8 @@
     return [...(named?[title]:[]),...mz,...(finite(item.rt_apex_min)?[`RT ${item.rt_apex_min.toFixed(2)} min`]:[])].join(' · ');
   }
   const state={id:items[0]?.id,plotted:new Set(samples.map(s=>s.id))};
-  const curveUi={model:null,query:'',pinned:null,group:null,hover:null,observer:null};
+  const curveUi={model:null,query:'',pinned:null,hidden:new Set(),groupOf:new Map(),hover:null,observer:null};
+  const shown=id=>state.plotted.has(id)&&!curveUi.hidden.has(curveUi.groupOf.get(id));
   cleanups.push(()=>curveUi.observer?.disconnect());
   let dialogOpener=null;
 
@@ -160,7 +161,7 @@
     return processed?[processed]:[];
   }
   function curvesForPlot(item){
-    return (item.curves||[]).filter(c=>state.plotted.has(c.sample_id));
+    return (item.curves||[]).filter(c=>shown(c.sample_id));
   }
 
   const cellExplain=(notes,risks)=>notes.length||risks.length?`<div class="cell-explain" title="${esc([...notes,...risks].join('；'))}">${notes.length?`<span class="cell-note">${esc(notes.join('；'))}</span>`:''}${risks.length?`<span class="cell-risk">${esc(risks.join('；'))}</span>`:''}</div>`:'';
@@ -190,7 +191,8 @@
     }
     state.plotted=new Set(rows.filter(row=>row.plotted).map(row=>row.id));
     curveUi.model={item,rows,groups:[...groups].map(([name,rows])=>({name,rows:[...rows.filter(row=>row.available),...rows.filter(row=>!row.available)],plotted:rows.filter(row=>row.plotted)}))};
-    curveUi.pinned=null;curveUi.group=null;curveUi.hover=null;
+    curveUi.groupOf=new Map(rows.map(row=>[row.id,row.group]));
+    curveUi.pinned=null;curveUi.hover=null;
     return curveUi.model;
   }
   function curveNote(row){
@@ -216,7 +218,7 @@
     const labels=first=>`<tr${first?'':' aria-hidden="true"'}><th><span class="sr-only">樣本</span></th><th class="num">Area</th></tr>`;
     const ordered=rows=>[...rows].sort((a,b)=>(finite(a.order)?a.order:Infinity)-(finite(b.order)?b.order:Infinity));
     const body=shown.map(({group,rows})=>{
-      const heading=grouped?`<tr class="curve-group-row"><th colspan="2"><button type="button" class="curve-group-focus" data-curve-group="${esc(group.name)}" aria-label="聚焦 ${esc(group.name)} 組" aria-pressed="false" ${group.plotted.length?'':'disabled'}>${groupDot(group)}<span class="curve-group-name">${esc(group.name)}</span></button></th></tr>`:'';
+      const heading=grouped?`<tr class="curve-group-row"><th colspan="2"><label class="curve-group-toggle"><input type="checkbox" data-curve-group="${esc(group.name)}" aria-label="顯示 ${esc(group.name)} 整組" ${curveUi.hidden.has(group.name)?'':'checked'} ${group.plotted.length?'':'disabled'}>${groupDot(group)}<span class="curve-group-name">${esc(group.name)}</span></label></th></tr>`:'';
       return `<tbody class="curve-sample-group">${heading}${[...ordered(rows.filter(row=>row.available)),...ordered(rows.filter(row=>!row.available))].map(row=>{
         const result=row.result,valued=has(result,'quantitative_value')&&result.quantitative_value!==null,contested=competition(result);
         const risks=result.risk_labels||[];
@@ -226,21 +228,17 @@
     }).join('');
     return `<table class="curve-sample-table" style="--cell-width:${sampleColumnWidth(model)}px;--cell-max:${columns}"><thead>${labels(true)}${labels(false).repeat(columns-1)}</thead>${body}</table>`;
   }
-  function focusedSamples(){
-    const id=curveUi.hover||curveUi.pinned;
-    if(id)return new Set([id]);
-    return curveUi.group?new Set(curveUi.model.groups.find(group=>group.name===curveUi.group)?.plotted.map(row=>row.id)):null;
-  }
-  function curveLineOpacity(id,focus=focusedSamples()){
-    return focus?(focus.has(id)?1:.15):.92;
+  function curveLineOpacity(id){
+    const focused=curveUi.hover||curveUi.pinned;
+    return focused?(id===focused?1:.15):.92;
   }
   function applyCurveEmphasis(){
-    const focus=focusedSamples(),focused=curveUi.hover||curveUi.pinned;
+    const focused=curveUi.hover||curveUi.pinned;
     for(const line of root.querySelectorAll('svg[data-curve-chart] polyline[data-sample-id]')){
-      line.style.opacity=String(curveLineOpacity(line.dataset.sampleId,focus));
+      line.style.opacity=String(curveLineOpacity(line.dataset.sampleId));
     }
     for(const point of root.querySelectorAll('[data-trajectory-sample]')){
-      point.style.opacity=String(!focus||focus.has(point.dataset.trajectorySample)?1:.2);
+      point.style.opacity=String(!focused||point.dataset.trajectorySample===focused?1:.2);
       point.classList.toggle('is-pinned',point.dataset.trajectorySample===curveUi.pinned);
     }
     for(const bounds of root.querySelectorAll('[data-curve-bounds]')){
@@ -251,8 +249,8 @@
       row.classList.toggle('is-pinned',row.dataset.sampleId===curveUi.pinned);
       row.querySelector('[data-curve-focus]').setAttribute('aria-pressed',String(row.dataset.sampleId===curveUi.pinned));
     }
-    for(const button of root.querySelectorAll('[data-curve-group]'))button.setAttribute('aria-pressed',String(button.dataset.curveGroup===curveUi.group));
-    if($('curve-clear-focus'))$('curve-clear-focus').hidden=!curveUi.pinned&&!curveUi.group;
+    for(const row of root.querySelectorAll('.curve-sample-row'))row.classList.toggle('is-off',state.plotted.has(row.dataset.sampleId)&&!shown(row.dataset.sampleId));
+    if($('curve-clear-focus'))$('curve-clear-focus').hidden=!curveUi.pinned;
     markCompetitionPeers(focused);
   }
   function peerPoints(item,result){
@@ -384,12 +382,8 @@
       onRequestCurves({item_id:model.item.id,sample_ids:request.dataset.requestCurve?[request.dataset.requestCurve]:model.rows.filter(row=>row.requestable).map(row=>row.id)});
       return true;
     }
-    const group=event.target.closest('[data-curve-group]');
-    if(group){
-      curveUi.group=curveUi.group===group.dataset.curveGroup?null:group.dataset.curveGroup;curveUi.pinned=null;hideCurveTooltip();return true;
-    }
     if(event.target.closest('[data-curve-clear]')){
-      curveUi.pinned=null;curveUi.group=null;hideCurveTooltip();return true;
+      curveUi.pinned=null;hideCurveTooltip();return true;
     }
     const focus=event.target.closest('[data-curve-focus]');
     if(focus){
@@ -409,7 +403,16 @@
     return false;
   }
   function pinSample(id){
-    curveUi.pinned=curveUi.pinned===id?null:id;curveUi.group=null;applyCurveEmphasis();revealPinnedRow();
+    curveUi.pinned=curveUi.pinned===id?null:id;
+    if(curveUi.pinned&&!shown(id))showGroup(curveUi.groupOf.get(id),true);
+    applyCurveEmphasis();revealPinnedRow();
+  }
+  function showGroup(name,on){
+    if(on)curveUi.hidden.delete(name);else curveUi.hidden.add(name);
+    const input=root.querySelector(`[data-curve-group="${CSS.escape(name)}"]`);
+    if(input)input.checked=on;
+    if(curveUi.pinned&&!shown(curveUi.pinned))curveUi.pinned=null;
+    drawCurveWorkspacePlot();hideCurveTooltip();
   }
   function revealPinnedRow(){
     if(curveUi.pinned)root.querySelector(`.curve-sample-row[data-sample-id="${CSS.escape(curveUi.pinned)}"]`)?.scrollIntoView({block:'nearest'});
@@ -446,12 +449,17 @@
   }
   if(mode==='curves'){
     root.addEventListener('keydown',event=>{
-      if(event.key==='Escape'&&!root.querySelector('dialog[open]')&&(curveUi.pinned||curveUi.group||curveUi.hover)){
-        event.preventDefault();event.stopPropagation();curveUi.pinned=null;curveUi.group=null;hideCurveTooltip();
+      if(event.key==='Escape'&&!root.querySelector('dialog[open]')&&(curveUi.pinned||curveUi.hover)){
+        event.preventDefault();event.stopPropagation();curveUi.pinned=null;hideCurveTooltip();
       }
     });
     root.addEventListener('click',event=>{
       if(curveWorkspaceClick(event))event.stopPropagation();
+    },true);
+    root.addEventListener('change',event=>{
+      const name=event.target.dataset.curveGroup;
+      if(name===undefined||!curveUi.model)return;
+      event.stopPropagation();showGroup(name,event.target.checked);
     },true);
     root.addEventListener('input',event=>{
       if(event.target.dataset.inspectorId!=='curve-search')return;
@@ -549,7 +557,7 @@
     const deviation=new Map(m.far.map(f=>[f.sample_id,f.deviation_min]));
     trajectoryPoints(item).forEach(p=>{
       const sid=p.sample_key;
-      if(!state.plotted.has(sid))return;
+      if(!shown(sid))return;
       const cx=x(p.injection_order),cy=y(p.apex_rt_min),circled=far.has(sid),kind=originClass(curveOrigin(item,sid));
       const mark=`<circle class="trajectory-mark" cx="${cx}" cy="${cy}" r="4" ${trajectoryMark(kind,curveColor(item,sid))}/>`;
       const ring=circled?`<circle cx="${cx}" cy="${cy}" r="8" fill="none" stroke="var(--warn)" stroke-width="1.3"/>`:'';

@@ -691,7 +691,7 @@ def test_inspector_reads_injection_order_from_final_calibration_summary(review_p
     )
 
 
-def test_sample_table_group_focus_dims_other_groups_without_hiding_curves(
+def test_sample_table_shows_or_hides_whole_groups_only(
     review_page,
 ):
     page = review_page
@@ -715,31 +715,34 @@ def test_sample_table_group_focus_dims_other_groups_without_hiding_curves(
     expect(lines).to_have_count(8)
     group_of = {sample["id"]: sample.get("group") for sample in catalog}
 
-    def bright():
-        opacity = lines.evaluate_all(
-            "lines=>lines.map(line=>[line.dataset.sampleId,line.style.opacity])"
-        )
-        return {group_of[sid] for sid, value in opacity if value == "1"}
+    def drawn_groups():
+        ids = lines.evaluate_all("lines=>lines.map(line=>line.dataset.sampleId)")
+        return {group_of[sid] for sid in ids}
 
-    benign = root.get_by_role("button", name="聚焦 Benign 組", exact=True)
-    tumor = root.get_by_role("button", name="聚焦 Tumor 組", exact=True)
-    benign.click()
-    expect(benign).to_have_attribute("aria-pressed", "true")
-    assert bright() == {"Benign"}
-    tumor.click()
-    expect(benign).to_have_attribute("aria-pressed", "false")
-    assert bright() == {"Tumor"}
-    expect(lines).to_have_count(8)
+    expect(root.locator("input[type=checkbox]:not([data-curve-group])")).to_have_count(
+        0
+    )
+    benign = root.get_by_role("checkbox", name="顯示 Benign 整組", exact=True)
+    tumor = root.get_by_role("checkbox", name="顯示 Tumor 整組", exact=True)
+    benign.uncheck()
+    expect(lines).to_have_count(6)
+    assert drawn_groups() == {"Normal", "Tumor", "QC"}
+    tumor.uncheck()
+    expect(lines).to_have_count(4)
     root.get_by_role("searchbox", name="搜尋樣本名稱").fill("QC1")
     expect(root.locator(".curve-sample-row")).to_have_count(1)
-    assert bright() == {"Tumor"}
+    expect(lines).to_have_count(4)
     root.get_by_role("searchbox", name="搜尋樣本名稱").fill("")
-    root.get_by_role("button", name=f"聚焦 {catalog[0]['label']}", exact=True).click()
-    expect(tumor).to_have_attribute("aria-pressed", "false")
-    benign.click()
-    root.get_by_role("button", name="解除聚焦", exact=True).click()
-    expect(benign).to_have_attribute("aria-pressed", "false")
-    assert bright() == set()
+    expect(tumor).not_to_be_checked()
+    hidden_sample = root.get_by_role(
+        "button", name=f"聚焦 {catalog[0]['label']}", exact=True
+    )
+    hidden_sample.click()
+    expect(benign).to_be_checked()
+    expect(hidden_sample).to_have_attribute("aria-pressed", "true")
+    assert drawn_groups() == {"Benign", "Normal", "QC"}
+    tumor.check()
+    expect(lines).to_have_count(8)
     expect(
         root.get_by_role("button", name="聚焦 missing_sample", exact=True)
     ).to_be_disabled()
