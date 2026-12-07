@@ -415,9 +415,11 @@ def test_confirmed_sample_metadata_preserves_qc_and_blank_roles(
     ]
 
 
-def test_overview_lists_excluded_samples_with_their_reasons() -> None:
+def test_overview_counts_groups_ungrouped_samples_and_excluded_reasons() -> None:
     rows = (
         SampleMetadata("a", "a", sample_role="sample"),
+        SampleMetadata("t", "t", sample_role="sample", group="Tumor"),
+        SampleMetadata("q", "q", sample_role="qc", group="Tumor"),
         SampleMetadata(
             "g",
             "g",
@@ -428,8 +430,10 @@ def test_overview_lists_excluded_samples_with_their_reasons() -> None:
         SampleMetadata("h", "h", sample_role="blank", excluded=True),
     )
 
-    assert sample_overview(rows) == {
-        "groups": [],
+    overview = sample_overview(rows)
+    assert [(g["group"], g["count"]) for g in overview["groups"]] == [("Tumor", 2)]
+    assert {k: v for k, v in overview.items() if k != "groups"} == {
+        "ungrouped": 1,
         "excluded": [
             {"raw_stem": "g", "reason": "clogged"},
             {"raw_stem": "h", "reason": ""},
