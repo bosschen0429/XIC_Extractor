@@ -31,17 +31,26 @@ class ExecutionProfile:
     """Worker budgets and where the workers live.
 
     ``parallel_workers`` bounds work that takes one worker per RAW or per
-    independent grouping workset; ``targeted_workers`` defaults to physical-core
-    scale for Targeted RAW workers unless ``parallel_workers`` is explicitly
-    overridden; ``alignment_workers`` bounds Alignment's RAW sample phases and
-    source fingerprinting. ``backend="thread"`` keeps every worker inside this
-    process, where per-RAW extraction runs one file at a time.
+    independent grouping workset; ``targeted_workers`` optionally caps Targeted
+    RAW workers (defaulting to physical-core scale via ``load_execution_profile``
+    unless ``parallel_workers`` is explicitly overridden); ``alignment_workers``
+    bounds Alignment's RAW sample phases and source fingerprinting.
+    ``backend="thread"`` keeps every worker inside this process, where per-RAW
+    extraction runs one file at a time.
     """
 
     parallel_workers: int = field(default_factory=default_parallel_workers)
     alignment_workers: int = DEFAULT_ALIGNMENT_WORKERS
     backend: str = DEFAULT_WORKER_BACKEND
-    targeted_workers: int = field(default_factory=default_targeted_workers)
+    targeted_workers: int | None = field(default=None, compare=False)
+
+    @property
+    def effective_targeted_workers(self) -> int:
+        return (
+            self.targeted_workers
+            if self.targeted_workers is not None
+            else self.parallel_workers
+        )
 
 
 def load_execution_profile(
@@ -71,9 +80,7 @@ def load_execution_profile(
         ),
         backend=backend,
         targeted_workers=(
-            default_targeted_workers()
-            if validated_parallel is None
-            else validated_parallel
+            default_targeted_workers() if validated_parallel is None else None
         ),
     )
 

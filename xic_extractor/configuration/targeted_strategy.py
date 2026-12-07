@@ -22,7 +22,7 @@ from xic_extractor.configuration.signal_processing_profile import (
 
 TARGETED_PRECURSOR_REFERENCE: PrecursorReferenceRequirement = "recorded_precursor"
 TARGET_MZ_TOLERANCE_PPM = 20.0
-TARGETED_LOCAL_RT_HALF_WINDOW_MIN = 5.0
+TARGETED_LOCAL_RT_HALF_WINDOW_MIN = 3.0
 
 
 @dataclass(frozen=True)

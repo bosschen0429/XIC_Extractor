@@ -81,7 +81,7 @@ def collect_raw_file_results_process(
     effective_workers = (
         config.execution.parallel_workers
         if runner is not None
-        else config.execution.targeted_workers
+        else config.execution.effective_targeted_workers
     )
     stop_preread = threading.Event()
     preread_thread = (

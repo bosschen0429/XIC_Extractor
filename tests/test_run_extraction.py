@@ -59,7 +59,7 @@ def test_default_cli_publishes_sample_measurements(tmp_path, monkeypatch, capsys
         )
         receipt = json.loads(meta["targeted_strategy"])
         assert receipt["strategy"] == "cid-nl"
-        assert receipt["candidate_coverage"] == "complete_acquisition_exact_mass"
+        assert receipt["candidate_coverage"] == "reference_rt_local_window_exact_mass"
         assert receipt["cid_nl_mass_policy"]["nl_tolerance_ppm"] == 10
         header, *values = book["Sample Context"].values
         assert {

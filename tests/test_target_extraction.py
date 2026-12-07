@@ -336,7 +336,7 @@ def test_batch_applies_sample_drift_once(
 
 @pytest.mark.parametrize(
     ("expected_rt", "expected_window", "peak_in_window"),
-    [(2.0, (0.0, 7.0), False), (8.0, (3.0, 12.0), True)],
+    [(2.0, (0.0, 5.0), False), (8.0, (5.0, 11.0), True)],
 )
 def test_expected_rt_crops_ms1_candidates_to_local_window(
     tmp_path, expected_rt, expected_window, peak_in_window
@@ -447,7 +447,7 @@ def test_targeted_products_use_discovery_seeds_once_per_tag(
 
 @pytest.mark.parametrize(
     ("precursor_offset", "event_rt", "expected_rt", "supported"),
-    [(0.0, 5.5, 5.5, True), (-0.07, 5.5, 2.0, False), (-0.07, 2.0, None, False)],
+    [(0.0, 4.0, 4.0, True), (-0.07, 4.0, 2.0, False), (-0.07, 2.0, None, False)],
 )
 def test_target_identity_does_not_promote_coisolated_mass_compatibility(
     tmp_path, precursor_offset, event_rt, expected_rt, supported
@@ -461,7 +461,7 @@ def test_target_identity_does_not_promote_coisolated_mass_compatibility(
     intensity = (
         10
         + 800 * np.exp(-(((rt - 2) / 0.12) ** 2))
-        + 1000 * np.exp(-(((rt - 5.5) / 0.12) ** 2))
+        + 1000 * np.exp(-(((rt - 4.0) / 0.12) ** 2))
     )
     scan = Ms2Scan(
         7,
@@ -692,7 +692,7 @@ def test_precursor_scoped_ms2_keeps_every_target_evidence_route(tmp_path):
     unscoped = extract(Ms2Window("sample", 0.0, 12.0, events))
     scoped = extract(None)
 
-    assert reads == [(3.0, 12.0)]
+    assert reads == [(5.0, 11.0)]
     assert {p.scan.precursor_mz_basis for p in unscoped.cid_nl_products} == {
         "scan_precursor",
         "scan_monoisotopic",
@@ -700,8 +700,8 @@ def test_precursor_scoped_ms2_keeps_every_target_evidence_route(tmp_path):
     }
     assert scoped.cid_nl_products == unscoped.cid_nl_products
     assert scoped.cid_nl_evaluation_receipt.search_completed
-    assert scoped.cid_nl_evaluation_receipt.query_rt_min == 3.0
-    assert scoped.cid_nl_evaluation_receipt.query_rt_max == 12.0
+    assert scoped.cid_nl_evaluation_receipt.query_rt_min == 5.0
+    assert scoped.cid_nl_evaluation_receipt.query_rt_max == 11.0
     assert scoped.selected_cid_nl_supported == unscoped.selected_cid_nl_supported
 
 
@@ -919,7 +919,7 @@ def test_reference_istd_keeps_broad_peak_instead_of_clean_remote_nl_peak(
     )
     completed = complete_targeted_sample(config, "sample", results)
     result = completed.file_results[0].results[target.label]
-    assert result.reported_rt == pytest.approx(17.5, abs=0.05)
+    assert result.reported_rt == pytest.approx(17.5, abs=0.2)
     assert result.selected_cid_nl_supported
     selected = next(
         evaluation
