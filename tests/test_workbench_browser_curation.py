@@ -198,7 +198,7 @@ def test_a_lapsed_curation_preview_returns_the_review_to_the_matrix(
         == (curatable_review.parent / "matrix.tsv").read_bytes()
     )
     expect(page.locator("#curation-export")).to_be_enabled()
-    expect(page.locator("#curation-export")).to_have_text("下載整理後矩陣（2 列）")
+    expect(page.locator("#curation-export")).to_have_text("下載整理後矩陣")
     page.locator("#curation-step-same_compound").uncheck()
     expect(page.locator("#curation-preview")).to_contain_text("請至少啟用")
     expect(heading).to_have_text("3 個 feature 進入矩陣")
@@ -448,7 +448,6 @@ def test_unpreviewable_result_shows_its_matrix_instead_of_waiting(
     page.locator("#source").fill(str(report))
     page.locator("#open-form button[type=submit]").click()
     expect(page.locator("#targeted-overview h2")).to_have_text("3 個 feature 進入矩陣")
-    expect(page.locator("#batch-count")).not_to_contain_text("feature")
 
 
 def test_curated_result_names_its_curation_and_lists_removed_rows(workbench, tmp_path):
@@ -486,7 +485,7 @@ def test_curated_result_names_its_curation_and_lists_removed_rows(workbench, tmp
     scopes = page.locator("#scope-buttons button")
     expect(scopes).to_have_text(["保留2", "移除1", "未採用1", "候選1"])
     scopes.filter(has_text="移除").click()
-    expect(page.locator("#result-scope")).to_have_text("整理時移除")
+    expect(page.locator("#result-scope")).to_have_text("移除")
     expect(scopes.filter(has_text="移除")).to_have_attribute("aria-pressed", "true")
     expect(page.locator("#item-list .item-reason")).to_have_text(
         ["13C 同位素，屬於 m/z 300.000"]
@@ -847,11 +846,7 @@ def test_matrix_curation_from_a_run_and_from_an_existing_folder(
     def slow_preview(*args, **kwargs):
         entered.set()
         assert released.wait(HANDSHAKE_TIMEOUT_S)
-        result = preview(*args, **kwargs)
-        result.preview["steps"][0] |= {
-            "causes": [{"label": "同位素峰", "count": 2}],
-        }
-        return result
+        return preview(*args, **kwargs)
 
     monkeypatch.setattr(matrix_curation, "preview_curation", slow_preview)
     page.locator("#curation-group_presence-stable_min").fill("0.6")
@@ -870,7 +865,6 @@ def test_matrix_curation_from_a_run_and_from_an_existing_folder(
     expect(
         page.locator("#curation-source li").filter(has_text="ISTD 清單")
     ).to_contain_text("本次未宣告 選擇檔案")
-    expect(page.locator("#curation-preview")).to_contain_text("同位素峰：2 列")
     page.locator("#curation-group_presence-stable_min").press("Enter")
     expect(page.locator("#curation-export")).to_be_enabled()
     updated = sample_rows()

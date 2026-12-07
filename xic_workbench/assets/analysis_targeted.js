@@ -304,9 +304,7 @@ function visibleTargets() {
 function renderSelection() {
   selection.retain(new Set(state.targets));
   const count = selection.keys.size;
-  $("target-selection").textContent = count
-    ? `已選 ${count} 個目標`
-    : "框選列號或搜尋以批次設定";
+  $("target-selection").textContent = count ? `已選 ${count} 個目標` : "";
   $("target-bulk").hidden = !count;
   for (const tr of $("target-rows").querySelectorAll("tr[data-target]"))
     tr.classList.toggle(

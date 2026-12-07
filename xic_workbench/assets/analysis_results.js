@@ -1,7 +1,6 @@
 import {
   deliverCuratedMatrix,
   openCuration,
-  removalCauses,
   showCurationResult,
 } from "./analysis_curation.js";
 import { analysis } from "./analysis_state.js";
@@ -231,8 +230,6 @@ export function renderResults() {
       el("p", `已存到 ${pathTail(curated.output_dir, 1)}`, "subtle mono"),
       details,
     );
-    for (const step of curated.steps || [])
-      details.append(...removalCauses(step));
     details.append(el("p", `來源：${curated.source_dir}`, "subtle mono"));
     showCurationResult();
     deliverCuratedMatrix(curated);

@@ -72,9 +72,7 @@ def test_dda_exclusion_builds_fresh_import_files_with_target_protection(
     expect(tools).to_have_attribute("aria-current", "page")
     page.locator(".tools-nav [data-tool=exclusion]").click()
     dialog = page.locator("#tool-exclusion")
-    expect(
-        dialog.get_by_role("heading", name="DDA 排除清單", exact=True)
-    ).to_be_visible()
+    expect(dialog).to_be_visible()
     expect(dialog.get_by_text("Delta Mass")).to_have_count(0)
     with page.expect_download() as template_download:
         dialog.get_by_role("link", name="下載配方範本").click()

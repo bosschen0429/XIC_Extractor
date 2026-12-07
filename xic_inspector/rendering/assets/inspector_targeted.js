@@ -196,7 +196,11 @@
       const paired = Object.keys(istdRecords).length > 0;
       const canLoadCurves = Boolean(onRequestCurves);
       const titles = ['樣本', 'RT (min)', '面積', '結果', ...(paired ? ['ISTD 面積'] : []), '依據', '疑點', ...(canLoadCurves ? ['操作'] : [])];
-      for (const title of titles) head.append(element('th', title, title === '操作' ? 'tgt-action' : ''));
+      for (const title of titles) {
+        const cell = element('th', title === '操作' ? undefined : title, title === '操作' ? 'tgt-action' : '');
+        if (title === '操作') cell.append(element('span', title, 'sr-only'));
+        head.append(cell);
+      }
       const thead = element('thead');thead.append(head);
       const body = element('tbody');
       let openRow = null;
@@ -331,11 +335,13 @@
       review.append(section);
     }
     if (!payload.items.length) review.append(element('p', '沒有符合條件的目標。'));
-    const provenance = element('details', undefined, 'tgt-provenance');
-    provenance.append(element('summary', '執行資訊'));
     const labels = {generated_at: '建立時間', app_version: '版本', target_config_hash: '目標設定識別', parallel_mode: '執行模式', parallel_workers: 'Workers', limited_identity_gate: 'Limited identity gate'};
-    provenance.append(facts(payload.summary.method_context.filter(([key]) => labels[key]).map(([key, saved]) => [labels[key], saved])));
-    review.append(provenance);
+    const runFacts = payload.summary.method_context.filter(([key]) => labels[key]).map(([key, saved]) => [labels[key], saved]);
+    if (runFacts.length) {
+      const provenance = element('details', undefined, 'tgt-provenance');
+      provenance.append(element('summary', '執行資訊'), facts(runFacts));
+      review.append(provenance);
+    }
     root.append(review);
   }
 

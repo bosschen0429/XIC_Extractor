@@ -302,7 +302,7 @@
     <section id="analysis-result" class="page review-page" hidden>
       <section class="source-card source-bar" id="source-card">
         <div class="source-summary">
-          <nav class="result-path" aria-label="結果位置">
+          <nav class="result-path" aria-label="結果位置" hidden>
             <button type="button" id="batch-title" aria-current="page">開啟結果</button
             ><span class="result-path-scope" hidden
               ><span aria-hidden="true">／</span
@@ -310,7 +310,6 @@
             ></span>
           </nav>
           <div class="source-meta">
-            <span id="batch-count" class="chip" hidden></span>
             <a id="result-download" class="button-link" hidden>
               <svg class="icon"><use href="#i-download" /></svg>
               <span></span>
@@ -318,9 +317,9 @@
           </div>
         </div>
           <form id="open-form" class="path-line">
-            <label for="source">結果</label
-            ><input
+            <input
               id="source"
+              aria-label="結果路徑"
               type="text"
               class="path"
               placeholder="資料夾、Targeted XLSX 或 SQLite"

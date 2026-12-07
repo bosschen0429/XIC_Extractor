@@ -123,6 +123,7 @@ th.num {
   background: transparent;
 }
 #open-form {
+  grid-template-columns: minmax(0, 1fr) auto;
   margin-top: 0.75rem;
 }
 

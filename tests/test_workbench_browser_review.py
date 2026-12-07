@@ -159,7 +159,7 @@ def test_nearest_mz_search_ranks_before_paging_and_keeps_optional_rt(
     expect(page.locator("#nearest-mz")).to_have_value("")
     expect(page.locator("#rt-min")).to_have_value("")
     expect(page.locator("#nearest-results-note")).to_be_hidden()
-    expect(page.locator("#list-summary")).to_contain_text("33")
+    expect(page.locator("#list-summary")).to_have_text("")
     expect(titles).to_have_count(25)
     assert not curve_requests
     assert [path.read_bytes() for path in (report, matrix)] == before
@@ -247,7 +247,6 @@ def test_review_search_and_saved_results_keep_one_scroll_and_visible_evidence(
         "container => container.scrollHeight <= container.clientHeight + 2"
     )
     expect(review.get_by_role("button", name="查看依據")).to_have_count(0)
-    expect(review.locator(".summary-line")).to_contain_text("1 個樣本")
 
 
 @pytest.mark.parametrize("targeted", [True, False])
@@ -309,8 +308,8 @@ def test_untargeted_review_starts_with_results_and_explains_missing_curves(
         "primary"
     )
     expect(page.locator("#review")).to_be_hidden()
-    overview.get_by_role("button", name="1 / 3 含跨列競用空格").click()
-    expect(page.locator("#result-scope")).to_have_text("含跨列競用空格")
+    overview.get_by_role("button", name="1 / 3 跨列競用").click()
+    expect(page.locator("#result-scope")).to_have_text("跨列競用")
     expect(page.locator("#item-list button")).to_have_count(1)
     expect(page.locator("#item-list button").first).to_contain_text("1 格跨列競用")
     saved = page.locator("#inline-curve-review")
@@ -332,8 +331,8 @@ def test_untargeted_review_starts_with_results_and_explains_missing_curves(
         ["矩陣3", "跨列競用1", "未採用1", "候選1"]
     )
     page.locator("#scope-buttons button", has_text="未採用").click()
-    expect(page.locator("#result-scope")).to_have_text("未採用的 feature")
-    expect(page.locator("#list-summary")).to_have_text("1 筆")
+    expect(page.locator("#result-scope")).to_have_text("未採用")
+    expect(page.locator("#list-summary")).to_have_text("")
     expect(page.locator("#item-kind")).not_to_be_empty()
     expect(
         page.locator("#inline-curve-review").locator(".curve-sample-row").first
@@ -897,7 +896,7 @@ def test_targeted_zero_results_explain_applied_filters_and_restore_one_condition
     expect(empty.locator("h2")).to_have_text("沒有符合的結果")
     for condition in ("目標：ISTD", "樣本：S3", "需先看"):
         expect(empty).to_contain_text(condition)
-    expect(page.locator("#page-label")).to_have_text("0 筆")
+    expect(page.locator(".pagination")).to_be_hidden()
     expect(page.locator("#selection")).to_be_hidden()
     _view(page, "untargeted")
     page.go_back()
@@ -948,9 +947,9 @@ def test_untargeted_zero_results_keep_mz_and_remaining_bounds(workbench, tmp_pat
     page.locator("#query-form button[type=submit]").click()
     empty = page.locator("#selection-empty")
     expect(empty.locator("h2")).to_have_text("沒有符合的結果")
-    for condition in ("矩陣 feature", "123.4", "RT ≥ 20"):
+    for condition in ("範圍：矩陣", "123.4", "RT ≥ 20"):
         expect(empty).to_contain_text(condition)
-    expect(page.locator("#page-label")).to_have_text("0 筆")
+    expect(page.locator(".pagination")).to_be_hidden()
     expect(page.locator("#review-range-filters")).to_have_attribute("open", "")
     page.locator("#rt-min").fill("")
     page.locator("#query-form button[type=submit]").click()

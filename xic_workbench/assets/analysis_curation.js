@@ -255,13 +255,6 @@ function summarizeThresholds(step, values, marker) {
 }
 const groupCounts = (groups) =>
   Object.entries(groups).map(([name, count]) => `${name} ${count}`).join("、");
-export function removalCauses(step) {
-  if (!step.causes?.length) return [];
-  const list = el("ul", undefined, "removal-causes");
-  for (const cause of step.causes)
-    list.append(el("li", `${cause.label}：${cause.count} 列`));
-  return [el("p", `${step.label}移除的 ${step.removed} 列，依原因：`), list];
-}
 let breakdownOpen = false;
 let deliveryPending = false;
 function deliver(artifact) {
@@ -284,9 +277,6 @@ export function deliverCuratedMatrix(curated) {
 function renderPreview(snapshot) {
   const host = $("curation-preview");
   const preview = snapshot.preview;
-  $("curation-export").querySelector("span").textContent = preview
-    ? `下載整理後矩陣（${preview.kept} 列）`
-    : "下載整理後矩陣";
   if (!preview) {
     host.textContent = snapshot.message;
     return;
@@ -308,7 +298,6 @@ function renderPreview(snapshot) {
     "。",
   );
   host.replaceChildren(summary);
-  const counts = el("ul", undefined, "curation-step-counts");
   const table = el("table");
   const head = el("tr");
   for (const name of ["步驟", "輸入", "保留", "本步移除", "ISTD 保護", "無法判定"])
@@ -319,7 +308,6 @@ function renderPreview(snapshot) {
   scroll.append(table);
   breakdown.append(el("summary", "各步驟明細"), scroll);
   for (const step of preview.steps) {
-    counts.append(el("li", `${step.label}：移除 ${step.removed} 列`));
     const row = el("tr");
     for (const value of [
       step.label,
@@ -348,9 +336,7 @@ function renderPreview(snapshot) {
             "。",
         ),
       );
-    breakdown.append(...removalCauses(step));
   }
-  host.append(counts);
   for (const step of snapshot.detection.steps.filter(
     (step) => step.unavailable_reason,
   )) {

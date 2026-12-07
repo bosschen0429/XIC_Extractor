@@ -477,9 +477,7 @@ def test_group_position_curves_are_labelled_and_leave_saved_empty_cell_unchanged
     review.get_by_role("button", name="讀其餘 2 個 RAW", exact=True).click()
     expect(curves).to_have_count(3)
     expect(review).not_to_contain_text("無法置中")
-    expect(review.locator(".summary-line")).to_have_text(
-        "3 個樣本1 detected1 MS1-only1 空值"
-    )
+    expect(review.locator(".summary-line")).to_have_text("1 detected1 MS1-only1 空值")
     expect(review.locator('polyline[data-sample-id="S1"]')).to_have_attribute(
         "stroke-dasharray", ""
     )

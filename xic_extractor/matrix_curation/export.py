@@ -654,13 +654,6 @@ def _curation_preview(
             if step is SAME_COMPOUND_STEP
             else 0,
         }
-        extras = decisions.step_extras.get(step.key, {})
-        if "removed_by_cause" in extras:
-            item["causes"] = [
-                {"key": key, "label": label, "count": extras["removed_by_cause"][key]}
-                for key, label in REMOVAL_CAUSES
-                if key in extras["removed_by_cause"]
-            ]
         if step is GROUP_PRESENCE_STEP:
             item["groups"] = result.summary["groups"]
             item["qc_sample_count"] = result.summary["qc_sample_count"]

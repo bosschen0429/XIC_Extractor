@@ -260,16 +260,16 @@ function renderScopes(page) {
   $("review-scopes").hidden = !counts;
   $("adjust-curation").hidden = !counts || !page.curatable;
   if (!counts) return;
-  const kept = page.curation || page.curation_preview;
+  const labels = reviewScopes(page);
   const scopes = [
-    ["matrix", kept ? "保留" : "矩陣", counts.matrix_count],
-    ["curation_removed", "移除", counts.curation_removed_count],
-    ["unresolved", "跨列競用", counts.unresolved_count],
-    ["archive", "未採用", counts.archive_count],
-    ["candidates", "候選", counts.candidate_count],
-  ].filter(([scope, , n]) => n || scope === "matrix" || scope === page.review_scope);
-  $("scope-buttons").replaceChildren(...scopes.map(([scope, label, n]) =>
-    scopeButton(label, n, page.review_scope === scope, () => browseUntargetedScope(scope))));
+    ["matrix", counts.matrix_count],
+    ["curation_removed", counts.curation_removed_count],
+    ["unresolved", counts.unresolved_count],
+    ["archive", counts.archive_count],
+    ["candidates", counts.candidate_count],
+  ].filter(([scope, n]) => n || scope === "matrix" || scope === page.review_scope);
+  $("scope-buttons").replaceChildren(...scopes.map(([scope, n]) =>
+    scopeButton(labels[scope], n, page.review_scope === scope, () => browseUntargetedScope(scope))));
 }
 function scopeButton(label, n, pressed, open) {
   const button = node("button", undefined, "scope-button");
@@ -280,10 +280,14 @@ function scopeButton(label, n, pressed, open) {
   button.addEventListener("click", open);
   return button;
 }
-const scopeName = (page) => isDeltaMass(page) ? "Delta Mass 候選"
-  : page.curation_preview && page.review_scope === "matrix"
-  ? "整理後 feature" : reviewScopes[page.review_scope];
-const reviewScopes = {matrix: "矩陣 feature", unresolved: "含跨列競用空格", archive: "未採用的 feature", curation_removed: "整理時移除", candidates: "未分組候選"};
+const scopeName = (page) => isDeltaMass(page) ? "Delta Mass 候選" : reviewScopes(page)[page.review_scope];
+const reviewScopes = (page) => ({
+  matrix: page.curation || page.curation_preview ? "保留" : "矩陣",
+  curation_removed: "移除",
+  unresolved: "跨列競用",
+  archive: "未採用",
+  candidates: "候選",
+});
 function emptyResultGuidance() {
   const filters = state.filters, parts = [];
   if (state.page.source_kind !== "targeted_workbook") {
@@ -423,7 +427,7 @@ function showUntargetedSummary(page) {
     awaitingPreview: state.awaitingPreview,
     preview: page.curation_preview,
     browseScope: browseUntargetedScope,
-    unresolvedLabel: reviewScopes.unresolved,
+    unresolvedLabel: reviewScopes(page).unresolved,
   });
   controls();
 }
@@ -463,6 +467,7 @@ function renderPage(page) {
   $("target-sample").value = selectedSample;
   clearSelection();
   $("review").hidden = false;
+  document.querySelector(".result-path").hidden = false;
   $("batch-title").textContent = targeted ? "Targeted 結果" : deltaMass ? "Delta Mass 候選" : "Untargeted 結果";
   $("batch-title").title = [page.source, page.curation && `依整理結果 ${page.curation.name}`].filter(Boolean).join("\n");
   const download = $("result-download");
@@ -476,14 +481,13 @@ function renderPage(page) {
     download.removeAttribute("href");
     download.removeAttribute("download");
   }
-  $("batch-count").hidden = false;
-  $("batch-count").textContent = `${count(page.samples.length)} 樣本`;
   const filtered = page.matched_count !== page.run_total;
   const untargetedScope = page.overview?.kind === "untargeted";
+  const narrowed = ["nearest_mz", "mz_min", "mz_max", "rt_min", "rt_max"].some((key) => key in state.filters);
   renderScopes(page);
   $("list-summary").replaceChildren(
     node("strong", untargetedScope ? "" : noun),
-    node("span", untargetedScope ? `${count(page.matched_count)} 筆`
+    node("span", untargetedScope ? (narrowed ? `${count(page.matched_count)} 筆` : "")
       : filtered ? `${count(page.matched_count)} / ${count(page.run_total)}` : count(page.run_total)),
   );
   if (nearest) $("list-summary").append(node("span", `≈ m/z ${page.nearest_mz}`, "list-sort"));
@@ -538,9 +542,8 @@ function renderPage(page) {
     list.append(empty);
   }
   list.scrollTop = 0;
-  $("page-label").textContent = page.matched_count
-    ? `${count(Math.floor(page.offset / page.limit) + 1)} / ${count(Math.max(1, Math.ceil(page.matched_count / page.limit)))} 頁`
-    : "0 筆";
+  document.querySelector(".pagination").hidden = page.matched_count <= page.limit;
+  $("page-label").textContent = `${count(Math.floor(page.offset / page.limit) + 1)} / ${count(Math.ceil(page.matched_count / page.limit))} 頁`;
   status("");
   controls();
 }
