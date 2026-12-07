@@ -1079,6 +1079,32 @@ def test_a_later_selection_replaces_a_held_detail(workbench, tmp_path):
     expect(page.locator("#status")).to_have_text("")
 
 
+def test_more_arrow_presses_preserve_steps_already_queued(workbench, tmp_path):
+    from tests.inspector_fixtures import create_nearest_review_batch
+
+    report, _ = create_nearest_review_batch(tmp_path)
+    page = workbench
+    _open_results(page)
+    page.locator("#source").fill(str(report))
+    page.locator("#open-form button[type=submit]").click()
+    page.get_by_role("button", name="瀏覽矩陣 feature").click()
+    items = page.locator("#item-list .item")
+    expect(items.first).to_have_attribute("aria-current", "true")
+
+    held = []
+    page.route("**/api/detail", lambda route: held.append(route), times=2)
+    with page.expect_request("**/api/detail"):
+        page.keyboard.press("ArrowDown")
+    for _ in range(3):
+        page.keyboard.press("ArrowDown")
+    with page.expect_request("**/api/detail"):
+        held.pop().continue_()
+    page.keyboard.press("ArrowDown")
+    held.pop().continue_()
+
+    expect(items.nth(5)).to_have_attribute("aria-current", "true")
+
+
 def test_steps_that_cancel_out_while_a_detail_is_held_change_nothing(
     workbench, tmp_path
 ):

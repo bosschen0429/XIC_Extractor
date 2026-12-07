@@ -200,6 +200,8 @@ function enqueue(op) {
 }
 async function run(op) {
   ops.running = op;
+  const rest = op.step - Math.sign(op.step);
+  if (rest) ops.queued = {...op, step: rest};
   const current = fresh();
   controls();
   if (op.message) status(op.message, "working");
@@ -210,8 +212,6 @@ async function run(op) {
     op.resolve();
   } finally {
     ops.running = null;
-    const rest = op.step - Math.sign(op.step);
-    if (rest && !ops.queued && current()) ops.queued = {...op, step: rest};
     const next = ops.queued;
     ops.queued = null;
     if (next) run(next);
