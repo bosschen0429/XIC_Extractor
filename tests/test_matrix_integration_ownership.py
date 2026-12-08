@@ -16,6 +16,7 @@ from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.alignment.cross_sample.peak_groups import (
     _hypothesis_from_owner_group,
 )
+from xic_extractor.alignment.grouping_workflow import contested_backfill_peaks
 from xic_extractor.alignment.projection.untarget.matrix import project_untarget_matrix
 from xic_extractor.configuration.signal_processing_profile import (
     DEFAULT_SIGNAL_PROCESSING_PROFILE,
@@ -114,11 +115,35 @@ def test_a_band_merge_only_integrates_the_lobes_it_joined_in_that_injection():
         (late if sample in {"S1", "S2"} else adjacent).append(
             _measured(sample, 500.0, raw, right, "right")
         )
+    early[0] = replace(early[0], primary_identity_event=None, supporting_events=())
     groups = merge_one_band_groups(
         (_group(early), _group(late), _group(adjacent)), config=AlignmentConfig()
     )
-    (merged,) = [g for g in groups if g.one_band]
+    (merged,) = [g for g in groups if len(g.owners) == 4]
+    assert next(o for o in merged.owners if o.sample_stem == "S1").peak == late[0].peak
     (neighbour,) = [g for g in groups if g is not merged]
+    member = next(m for m in merged.member_subjects if m.sample_key == "S1")
+    assert set(member.physical_peaks) == {
+        early[0].peak.physical_identity,
+        late[0].peak.physical_identity,
+    }
+    claims = {"S1": early[0].peak, "S3": adjacent[0].peak}
+    assert contested_backfill_peaks(
+        groups=(merged,),
+        backfills={
+            ("rival", sample, "subject"): (
+                SampleMetadata(sample, sample),
+                SimpleNamespace(candidate_peaks=(peak,)),
+            )
+            for sample, peak in claims.items()
+        },
+        member_observations={
+            p.physical_identity: p
+            for owner in merged.owners
+            for p in owner.measured_peaks
+        },
+        direct_only=True,
+    ) == {("S1", early[0].peak.physical_identity)}
     s1 = _matrix((merged,), "S1")[merged]
     assert s1.value == pytest.approx(
         early[0].peak.integration.area_ms1_morphology

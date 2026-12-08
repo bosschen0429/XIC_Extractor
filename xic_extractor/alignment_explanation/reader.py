@@ -21,6 +21,7 @@ from xic_extractor.alignment_explanation.errors import CandidateNotFoundError
 from .curves import decode_review_curve
 from .storage import (
     ROW_DESTINATION,
+    has_integration_spans,
     open_readonly,
     read_counts,
     read_run,
@@ -386,6 +387,7 @@ class ReviewCurveLocation:
     rt_apex_min: float
     signal_rt_span: tuple[float, float] | None
     curve: tuple[tuple[float, ...], tuple[float, ...]] | None
+    integration_span: tuple[float, float] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -435,18 +437,18 @@ _GROUP_LOCATIONS = (
     "SELECT s.sample_key,s.sample_stem,p.id,"
     "CASE WHEN p.id IS NULL THEN g.center_mz ELSE p.mz END,"
     "CASE WHEN p.id IS NULL THEN g.ppm ELSE p.ppm END,"
-    "CASE WHEN p.id IS NULL THEN c.position_rt_min ELSE p.rt_apex_min END,"
-    "p.signal_rt_start_min,p.signal_rt_end_min,a.times,w.rt_spans,w.signal "
+    "CASE WHEN p.id IS NULL THEN c.position_rt_min ELSE {apex} END,"
+    "p.signal_rt_start_min,p.signal_rt_end_min,a.times,w.rt_spans,w.signal,{span} "
     "FROM groups g JOIN cells c ON c.group_id=g.id JOIN samples s ON s.id=c.sample "
     "LEFT JOIN cell_peaks j ON j.group_id=c.group_id AND j.sample=c.sample "
-    "LEFT JOIN peaks p ON p.id=j.peak "
+    "LEFT JOIN peaks p ON p.id=j.peak {join_span} "
     + _WAVE
     + "WHERE g.feature_id=? AND (p.id IS NOT NULL OR c.position_rt_min IS NOT NULL) "
     "ORDER BY c.sample,p.rt_apex_min,p.id"
 )
 _CANDIDATE_LOCATIONS = (
     "SELECT s.sample_key,s.sample_stem,p.id,p.mz,p.ppm,p.rt_apex_min,"
-    "p.signal_rt_start_min,p.signal_rt_end_min,a.times,w.rt_spans,w.signal "
+    "p.signal_rt_start_min,p.signal_rt_end_min,a.times,w.rt_spans,w.signal,NULL,NULL "
     "FROM candidates k JOIN samples s ON s.id=k.sample "
     "JOIN peaks p ON p.id=k.terminal_peak "
     + _WAVE
@@ -469,13 +471,31 @@ def read_review_curves(
 ) -> ReviewCurves:
     """Read one result row's or candidate's curve locations and saved curves."""
     with open_readonly(path, expected_attempt_id=expected_attempt_id) as db:
+        join_span, span, apex = "", "NULL,NULL", "p.rt_apex_min"
         if feature_id is not None:
             curve = _SAVED_CURVE.format(scope=" AND v.group_id=g.id")
+            if has_integration_spans(db):
+                join_span = (
+                    "LEFT JOIN cell_integration_spans b "
+                    "ON b.group_id=c.group_id AND b.sample=c.sample AND b.peak=p.id"
+                )
+                span = "b.start,b.end"
+                apex = (
+                    "CASE WHEN b.peak IS NULL THEN p.rt_apex_min ELSE c.apex_rt_min END"
+                )
+                curve = (
+                    "CASE WHEN b.peak IS NOT NULL THEN (SELECT wave FROM cell_curves "
+                    "WHERE group_id=c.group_id AND sample=c.sample) ELSE "
+                    + curve
+                    + " END"
+                )
             query, key = _GROUP_LOCATIONS, feature_id
         else:
             curve = _SAVED_CURVE.format(scope=" LIMIT 1")
             query, key = _CANDIDATE_LOCATIONS, str(candidate_id)
-        rows = db.execute(query.format(curve=curve), (key,)).fetchall()
+        rows = db.execute(
+            query.format(curve=curve, join_span=join_span, span=span, apex=apex), (key,)
+        ).fetchall()
         attempt, calibration = db.execute(
             "SELECT processing_attempt_id,sample_rt_calibration FROM run"
         ).fetchone()
@@ -499,8 +519,9 @@ def read_review_curves(
                     None
                     if signal is None
                     else decode_review_curve(axis, slots, signal),
+                    None if left is None else (left, right),
                 )
-                for *facts, start, end, axis, slots, signal in rows
+                for *facts, start, end, axis, slots, signal, left, right in rows
             ),
             None if calibration is None else json.loads(calibration),
             injection_order,

@@ -15,6 +15,7 @@ from xic_extractor.alignment.cell_observation.observations import (
 from xic_extractor.alignment.cross_sample.peak_groups import (
     CrossSamplePeakGroupHypothesis,
 )
+from xic_extractor.alignment.ownership_models import SampleLocalMS1Owner
 from xic_extractor.alignment.primary_matrix_area import (
     primary_matrix_area_from_integration,
 )
@@ -32,9 +33,6 @@ from xic_extractor.alignment.result import (
 )
 from xic_extractor.peak_detection.integration_result import IntegrationResult
 from xic_extractor.peak_detection.observations import PeakObservation
-from xic_extractor.peak_detection.physical_peak_evaluation import (
-    measure_joined_peak_segments,
-)
 
 
 class CellDecisionContractError(ValueError):
@@ -182,17 +180,15 @@ def decide_group_cell_population(
     payload and selected integration pass unchanged to output packaging.
     """
 
-    member_samples = {
-        group.group_hypothesis_id: {
-            member.sample_key for member in group.member_subjects
-        }
+    members = {
+        group.group_hypothesis_id: {o.peak.sample_key: o for o in group.owners}
         for group in finalized_alignment.final_population
     }
     decisions = {}
     numeric = []
     for obs in finalized_alignment.cell_observations:
         payload, integration = _decide_group(
-            obs, is_member=obs.sample_key in member_samples[obs.group_hypothesis_id]
+            obs, member=members[obs.group_hypothesis_id].get(obs.sample_key)
         )
         decisions[obs.key] = (payload, integration)
         if (
@@ -266,12 +262,12 @@ def _target_has_fragmented_low_signal(
 def _decide_group(
     observation: FinalGroupCellObservation,
     *,
-    is_member: bool,
+    member: SampleLocalMS1Owner | None,
 ) -> tuple[CellDecisionPayload, IntegrationResult | None]:
     state = observation.evidence_state
     states = observation.evidence_states
     value_state_count = sum(item in _GROUP_VALUE_STATES for item in states)
-    if is_member:
+    if member is not None:
         allowed_states = _GROUP_VALUE_STATES | _GROUP_TERMINAL_COMPANION_STATES
         if value_state_count == 1 and all(item in allowed_states for item in states):
             peaks = observation.value_peaks
@@ -279,7 +275,7 @@ def _decide_group(
                 raise CellDecisionContractError(
                     "Group numeric decision requires exactly one integration"
                 )
-            integration = _selected_integration(observation.group, peaks[0])
+            integration = member.selected_integration
             if integration is None:
                 return NoWriteCellDecision("not_quantifiable"), None
             return _payload_from_integration(integration), integration
@@ -300,7 +296,7 @@ def _decide_group(
             raise CellDecisionContractError(
                 "Group closure contains competing Backfill evidence"
             )
-        integration = _selected_integration(observation.group, peaks[0])
+        integration = peaks[0].integration
         if integration is None:
             return NoWriteCellDecision("not_quantifiable"), None
         return _payload_from_integration(integration), integration
@@ -313,18 +309,6 @@ def _decide_group(
             "Group closure uses an unsupported or partial evidence state"
         )
     return NoWriteCellDecision(cast(NoWriteState, state)), None
-
-
-def _selected_integration(
-    group: CrossSamplePeakGroupHypothesis, peak: PeakObservation
-) -> IntegrationResult | None:
-    others = group.joined_peaks.get(peak.sample_key)
-    if others and peak.physical_evaluation is not None:
-        return measure_joined_peak_segments(
-            peak.physical_evaluation,
-            tuple((other.rt_left_min, other.rt_right_min) for other in others),
-        )
-    return peak.integration
 
 
 def _payload_from_integration(integration: IntegrationResult) -> CellDecisionPayload:

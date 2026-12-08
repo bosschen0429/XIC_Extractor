@@ -746,7 +746,6 @@ def _apply_backfill_admission(
                 inference_basis=group.inference_basis,
                 member_risks=group.member_risks,
                 drift_reference=group.drift_reference,
-                joined_peaks=group.joined_peaks,
             )
             admitted.extend(owner.cross_sample_member_subject for owner in owners)
         completed.append(successor)

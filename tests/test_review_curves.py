@@ -91,8 +91,13 @@ def test_cells_with_values_show_their_run_curves_without_raw(tmp_path, monkeypat
         assert tuple(trace.raw.rt) == tuple(peak.source_trace.rt)
         assert tuple(trace.raw.intensity) == tuple(peak.source_trace.intensity)
         assert tuple(trace.gaussian15.intensity) == tuple(prepared.smoothed)
-        assert trace.view_rt_span == (peak.rt[0], peak.rt[-1])
-        assert trace.peak_bounds is None
+        bounds = trace.peak_bounds
+        assert bounds is not None
+        assert (
+            trace.view_rt_span
+            == (bounds.start, bounds.end)
+            == (peak.integration.rt_left_min, peak.integration.rt_right_min)
+        )
         assert (
             peak.rt[0] > peak.source_trace.rt[0]
             or peak.rt[-1] < (peak.source_trace.rt[-1])
@@ -135,7 +140,8 @@ def test_saved_curves_stay_with_their_own_cell(tmp_path):
             cells = [{"sample_key": "S3", "state": "unavailable"}]
             for sid, (rt, _) in traces.items():
                 peak = f"{group}:{sid}"
-                writer.add_peak(sid, peak, (500.0, rt[1], 5.0))
+                representative = rt[0] if group == "G2" else rt[1]
+                writer.add_peak(sid, peak, (500.0, representative, 5.0))
                 cells.append(
                     {
                         "sample_key": sid,
@@ -143,6 +149,7 @@ def test_saved_curves_stay_with_their_own_cell(tmp_path):
                         "value": 100.0,
                         "apex_rt_min": rt[1],
                         "observation_ids": [peak],
+                        "integration_span": (peak, rt[0], rt[-1]),
                     }
                 )
             writer.add_cells(group, cells)
@@ -162,6 +169,11 @@ def test_saved_curves_stay_with_their_own_cell(tmp_path):
 
     for group, traces in windows.items():
         curves = read_review_curves(report, feature_id=group)
+        for loc in curves.locations:
+            if loc.sample_key in traces:
+                rt = traces[loc.sample_key][0]
+                assert loc.integration_span == (rt[0], rt[-1])
+                assert loc.rt_apex_min == rt[1]
         observed = {loc.sample_key: loc.curve for loc in curves.locations}
         assert observed == {**traces, "S3": None}
         for sid, expected in traces.items():

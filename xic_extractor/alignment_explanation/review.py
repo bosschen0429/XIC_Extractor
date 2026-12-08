@@ -151,6 +151,12 @@ def review_cell(decision: ProductionCellDecision) -> dict[str, Any]:
             if decision.selected_integration is not None
             else None
         ),
+        "integration_span": (
+            (peak.physical_peak_key, integration.rt_left_min, integration.rt_right_min)
+            if (integration := decision.selected_integration) is not None
+            and (peak := decision.value_peak) is not None
+            else None
+        ),
         "source": decision.source,
         "signal_quality": [qualities[key] for key in sorted(qualities)],
         "observation_ids": sorted(

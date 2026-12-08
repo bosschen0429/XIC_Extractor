@@ -3,8 +3,8 @@
 A compound elutes with the same shape in every injection, give or take
 intensity. Background plateaus, noise texture and tail extensions do not: each
 injection shows a different slice of differently shaped signal. Each member's
-canonical signal is aligned at its apex (for one band, the apex of the whole
-envelope, since members may be either half) and scaled to its height; the group's
+canonical signal is aligned at its own integration apex and scaled to its
+height; the group's
 consistency is the median pairwise correlation. A group below the floor does
 not enter the Matrix. The floor and window are product policy chosen on the
 8RAW background rows and true peaks reviewed in #1283.
@@ -21,8 +21,7 @@ import numpy as np
 from xic_extractor.alignment.cross_sample.peak_groups import (
     CrossSamplePeakGroupHypothesis,
 )
-from xic_extractor.peak_detection.observations import PeakObservation
-from xic_extractor.peak_detection.physical_peak_evaluation import peak_envelope
+from xic_extractor.alignment.ownership_models import SampleLocalMS1Owner
 
 SHAPE_HALF_WINDOW_MIN = 0.6
 SHAPE_GRID_POINTS = 61
@@ -30,19 +29,15 @@ MIN_SHAPE_CONSISTENCY = 0.6
 _GRID = np.linspace(-SHAPE_HALF_WINDOW_MIN, SHAPE_HALF_WINDOW_MIN, SHAPE_GRID_POINTS)
 
 
-def _profile(peak: PeakObservation, *, one_band: bool) -> np.ndarray | None:
-    evaluation = peak.physical_evaluation
+def _profile(owner: SampleLocalMS1Owner) -> np.ndarray | None:
+    evaluation = owner.peak.physical_evaluation
     prepared = None if evaluation is None else evaluation.retained_prepared_signal
-    if evaluation is None or prepared is None:
+    integral = owner.selected_integration
+    if integral is None or prepared is None:
         return None
     rt = np.asarray(prepared.rt, dtype=float)
     signal = np.asarray(prepared.smoothed, dtype=float)
-    apex = peak.rt_apex_min
-    selected = evaluation.answer.selected_segment
-    if one_band and selected is not None:
-        envelope = peak_envelope(evaluation.segment_universe, selected)
-        span = slice(envelope[0].start_index, envelope[-1].end_index)
-        apex = float(rt[span][int(np.argmax(signal[span]))])
+    apex = integral.rt_apex_min
     profile = np.interp(apex + _GRID, rt, signal, left=0.0, right=0.0)
     top = float(profile.max())
     return profile / top if top > 0.0 else None
@@ -51,9 +46,7 @@ def _profile(peak: PeakObservation, *, one_band: bool) -> np.ndarray | None:
 def shape_consistency(group: CrossSamplePeakGroupHypothesis) -> float | None:
     """Median pairwise correlation of member shapes; ``None`` below two shapes."""
     profiles = [
-        profile
-        for owner in group.owners
-        if (profile := _profile(owner.peak, one_band=group.one_band)) is not None
+        profile for owner in group.owners if (profile := _profile(owner)) is not None
     ]
     correlations = [
         float(np.corrcoef(first, second)[0, 1])

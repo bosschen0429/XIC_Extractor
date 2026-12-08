@@ -20,7 +20,7 @@ from __future__ import annotations
 import math
 from collections import defaultdict
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from xic_extractor.alignment.cid_nl_grouping import has_cid_nl_activation_support
 from xic_extractor.alignment.config import AlignmentConfig
@@ -118,8 +118,8 @@ def merge_one_band_groups(
     """Merge established groups that the band rule judges to be one band.
 
     A merged group keeps one member per sample: where several groups hold a
-    member, the earliest apex. The other measured pieces remain available
-    to that sample's cell.
+    member, use a directly supported representative when present. All lobes
+    remain part of that sample's measured member.
     """
     established = sorted(
         (group for group in groups if group.disposition == "established"),
@@ -183,12 +183,24 @@ def _merged_group(
         for owner in part.owners:
             by_sample[owner.sample_stem].append(owner)
     members = []
-    joined = {}
     for _, owners in sorted(by_sample.items()):
-        first, *others = sorted(owners, key=lambda owner: owner.peak.measured_order_key)
-        members.append(first)
+        first, *others = sorted(
+            owners,
+            key=lambda o: (
+                not has_cid_nl_activation_support(o),
+                o.peak.measured_order_key,
+            ),
+        )
         if others:
-            joined[first.peak.sample_key] = tuple(owner.peak for owner in others)
+            first = replace(first, joined_lobes=tuple(o.peak for o in others))
+            integral = first.selected_integration
+            if integral is None or any(
+                p.rt_left_min < integral.rt_left_min - _RT_TOLERANCE
+                or p.rt_right_min > integral.rt_right_min + _RT_TOLERANCE
+                for p in first.measured_peaks
+            ):
+                return None
+        members.append(first)
     mzs = [owner.peak.mz for owner in members]
     if (
         not within_ppm(max(mzs), min(mzs), precursor_ppm)
@@ -196,8 +208,8 @@ def _merged_group(
     ):
         return None
     kept_ids = {owner.owner_id for owner in members}
-    held = {owner.peak.physical_peak_key for owner in members} | {
-        peak.physical_peak_key for peaks in joined.values() for peak in peaks
+    held = {
+        peak.physical_peak_key for owner in members for peak in owner.measured_peaks
     }
 
     def still_open(risk: AcceptedMembershipRisk) -> bool:
@@ -219,5 +231,4 @@ def _merged_group(
             if owner_id in kept_ids and still_open(risk)
         ),
         drift_reference=largest.drift_reference,
-        joined_peaks=joined,
     )

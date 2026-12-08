@@ -46,6 +46,7 @@ from xic_inspector.sources.curve_bundle import (
     CurveBundleSource,
     CurveBundleTrace,
     CurveIntegration,
+    PeakBounds,
     SampleQuantification,
     TransitionCurves,
 )
@@ -410,7 +411,12 @@ def _trace(
         producer_version="1",
         raw=raw,
         gaussian15=ChromatogramCurve(raw.rt, tuple(map(float, smoothed))),
-        view_rt_span=_view_rt_span(location),
+        peak_bounds=(
+            PeakBounds(span[0], location.rt_apex_min, span[1])
+            if (span := location.integration_span) is not None
+            else None
+        ),
+        view_rt_span=location.integration_span or _view_rt_span(location),
         quality_flags=flags,
     )
 
