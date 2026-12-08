@@ -19,13 +19,16 @@ from xic_extractor.diagnostics.injection_timeline_review import (
     PerturbationPolicy,
     validate_perturbation_policy,
 )
+from xic_extractor.raw.reader import preflight_raw_reader
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     defaults = PerturbationPolicy()
     parser.add_argument("--raw-root", type=Path, required=True)
-    parser.add_argument("--dll-dir", type=Path, required=True)
+    parser.add_argument(
+        "--dll-dir", type=Path, help="Reader for SLD or unsupported RAW layouts"
+    )
     parser.add_argument(
         "--output",
         type=Path,
@@ -53,6 +56,8 @@ def main(argv: list[str] | None = None) -> int:
         help="Check paths, DLLs and count RAW without opening RAW",
     )
     args = parser.parse_args(argv)
+    if args.sld and args.dll_dir is None:
+        parser.error("--sld requires --dll-dir")
     if not args.preflight_only and args.output is None:
         parser.error("--output is required to write the timeline")
     if args.output is not None and args.output.suffix.lower() != ".json":
@@ -62,7 +67,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     validate_perturbation_policy(policy)
     if args.preflight_only:
-        paths = check_inputs(args.raw_root, args.dll_dir, args.sld)
+        paths = check_inputs(args.raw_root, args.sld)
+        if args.dll_dir is not None and (errors := preflight_raw_reader(args.dll_dir)):
+            raise ValueError("; ".join(errors))
         print(
             json.dumps(
                 {

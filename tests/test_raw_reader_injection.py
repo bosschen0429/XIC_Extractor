@@ -96,7 +96,7 @@ def _build_finnigan_v66_raw(
     acq_source: str = r"D:\Data\QC_1.raw",
     start_time: float = 0.001,
     end_time: float = 59.998,
-    preceding_analog_controllers: int = 2,
+    analog_channels: tuple[tuple[str, tuple[float, ...]], ...] = (),
     truncate_before_trailer: bool = False,
 ) -> Path:
     import struct
@@ -131,11 +131,27 @@ def _build_finnigan_v66_raw(
     buf.extend(pascal("B"))
     buf.extend(b"\x00" * 816)
 
-    run_header_offset = len(buf) + 16 * (preceding_analog_controllers + 2) + 64
-    for idx in range(preceding_analog_controllers):
-        buf.extend(struct.pack("<IIQ", 2, idx, run_header_offset - 32))
-    buf.extend(struct.pack("<IIQ", 0, preceding_analog_controllers, run_header_offset))
-    buf.extend(struct.pack("<IIQ", 0, 0, 0))
+    table_start = len(buf)
+    buf.extend(bytes(16 * (len(analog_channels) + 2)))
+    for index, (label, values) in enumerate(analog_channels):
+        data = len(buf)
+        buf.extend(struct.pack(f"<{len(values)}d", *values))
+        addr = len(buf)
+        struct.pack_into("<IIQ", buf, table_start + index * 16, 2, index, addr)
+        buf.extend(bytes(7588))
+        struct.pack_into("<II", buf, addr + 8, 1, len(values))
+        buf.extend(bytes(4 * 8))
+        buf.extend(pascal(label))
+        struct.pack_into("<QQ", buf, addr + 7416, data, len(buf))
+    run_header_offset = len(buf)
+    struct.pack_into(
+        "<IIQ",
+        buf,
+        table_start + 16 * len(analog_channels),
+        0,
+        len(analog_channels),
+        run_header_offset,
+    )
 
     if len(buf) < run_header_offset + 72:
         buf.extend(b"\x00" * (run_header_offset + 72 - len(buf)))
@@ -161,13 +177,13 @@ def _build_finnigan_v66_raw(
     return path
 
 
-def test_fast_raw_header_reads_v66_and_skips_non_ms_controllers(tmp_path, monkeypatch):
+def test_finnigan_header_reads_v66_and_skips_non_ms_controllers(tmp_path, monkeypatch):
     from datetime import datetime
 
     from xic_extractor.raw import reader as raw_reader
 
     raw_path = _build_finnigan_v66_raw(
-        tmp_path / "QC_1.raw", preceding_analog_controllers=3
+        tmp_path / "QC_1.raw", analog_channels=(("Pressure psi", (1.5,)),)
     )
     monkeypatch.setattr(
         raw_reader,
@@ -188,23 +204,64 @@ def test_fast_raw_header_reads_v66_and_skips_non_ms_controllers(tmp_path, monkey
     assert sample.comment == "batch A"
 
 
-def test_fast_raw_header_returns_none_for_unsupported_or_corrupt_files(tmp_path):
-    from xic_extractor.raw.fast_header import read_raw_headers_fast
+def test_finnigan_header_returns_none_for_unsupported_or_corrupt_files(tmp_path):
+    from xic_extractor.raw.finnigan import read_headers
 
-    assert read_raw_headers_fast(tmp_path / "missing.raw") is None
+    assert read_headers(tmp_path / "missing.raw") is None
     fake = tmp_path / "fake.raw"
     fake.write_bytes(b"not a thermo raw" * 200)
-    assert read_raw_headers_fast(fake) is None
+    assert read_headers(fake) is None
 
     old_ver = _build_finnigan_v66_raw(tmp_path / "v63.raw", version=63)
-    assert read_raw_headers_fast(old_ver) is None
+    assert read_headers(old_ver) is None
 
     bad_times = _build_finnigan_v66_raw(
         tmp_path / "bad_times.raw", start_time=10.0, end_time=5.0
     )
-    assert read_raw_headers_fast(bad_times) is None
+    assert read_headers(bad_times) is None
 
     truncated = _build_finnigan_v66_raw(
         tmp_path / "truncated.raw", truncate_before_trailer=True
     )
-    assert read_raw_headers_fast(truncated) is None
+    assert read_headers(truncated) is None
+
+
+@pytest.mark.parametrize(
+    "channels", [(), (("CC_Temp °C", (0.5, -2.0)), ("Pump_Pressure psi", (2000.125,)))]
+)
+def test_v66_reads_complete_ordered_instrument_channels_without_a_reader(
+    tmp_path, channels
+):
+    from xic_extractor.raw.reader import read_raw_instrument_traces
+
+    path = _build_finnigan_v66_raw(tmp_path / "channels.raw", analog_channels=channels)
+    traces = read_raw_instrument_traces(path, None)
+    assert [(item.label, tuple(item.values)) for item in traces] == list(channels)
+
+
+@pytest.mark.parametrize(
+    ("version", "last_channel"),
+    [(65, ("Pressure", (2.0,))), (66, ("", (2.0,))), (66, ("Pressure", ()))],
+)
+def test_unrecognized_analog_layout_uses_vendor_instead_of_partial_results(
+    tmp_path, monkeypatch, version, last_channel
+):
+    from xic_extractor.raw import reader
+
+    path = _build_finnigan_v66_raw(
+        tmp_path / "unrecognized.raw",
+        version=version,
+        analog_channels=(("Temperature", (1.0,)), last_channel),
+    )
+    with pytest.raises(
+        raw_reader_errors.RawReaderError, match=r"unrecognized.raw.*RawFileReader"
+    ):
+        reader.read_raw_instrument_traces(path, None)
+
+    def open_vendor(actual_path, dll_dir):
+        assert (actual_path, dll_dir) == (path, tmp_path)
+        raise FileNotFoundError("vendor fallback")
+
+    monkeypatch.setattr(reader, "open_raw", open_vendor)
+    with pytest.raises(FileNotFoundError, match="vendor fallback"):
+        reader.read_raw_instrument_traces(path, tmp_path)

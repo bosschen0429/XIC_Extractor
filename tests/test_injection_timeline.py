@@ -178,7 +178,6 @@ def test_cli_persists_policy_provenance_and_review_values(
 ) -> None:
     (tmp_path / "blank.raw").touch()
     (tmp_path / "sample.raw").touch()
-    monkeypatch.setattr(publisher, "preflight_raw_reader", lambda dll: [])
     monkeypatch.setattr(
         publisher,
         "read_raw_injection_header",
@@ -202,8 +201,6 @@ def test_cli_persists_policy_provenance_and_review_values(
     out = tmp_path / "review.json"
     args = [
         "--raw-root",
-        str(tmp_path),
-        "--dll-dir",
         str(tmp_path),
     ]
     assert cli.main([*args, "--preflight-only"]) == 0

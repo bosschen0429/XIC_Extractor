@@ -22,12 +22,14 @@ from xic_extractor.execution.timing import TimingRecorder
 from xic_extractor.processing_identity import (
     AcquisitionSourceIdentity,
 )
+from xic_extractor.raw import finnigan
 from xic_extractor.raw.centroid_index import (
     CentroidIndex,
     vendor_apex_flags,
     write_centroid_index,
 )
 from xic_extractor.raw.errors import RawReaderError, RawReaderOpenError
+from xic_extractor.raw.finnigan import InstrumentTrace, RawSampleHeader
 from xic_extractor.raw.source_binding import (
     THERMO_MS_CONTROLLER,
     THERMO_MS_DEVICE,
@@ -90,18 +92,6 @@ class _ThermoApi:
     ms2_order: Any
     ms1_order: Any = None
     header_errors: tuple[type[Exception], ...] = ()
-
-
-@dataclass(frozen=True, slots=True)
-class RawSampleHeader:
-    raw_path: str
-    raw_stem: str
-    sample_name: str
-    sample_id: str
-    sample_type: str
-    creation_date: datetime | None
-    comment: str
-    instrument_method: str = ""
 
 
 def _to_python_datetime(dt: Any) -> datetime | None:
@@ -895,34 +885,31 @@ def open_raw(
     return handle
 
 
-def read_raw_injection_header(path: Path, dll_dir: Path) -> InjectionHeader:
+def read_raw_injection_header(path: Path, dll_dir: Path | None) -> InjectionHeader:
     """Read chronology facts only, without spectra or content hashing."""
-    from xic_extractor.raw.fast_header import read_raw_headers_fast
-
-    fast = read_raw_headers_fast(path)
-    if fast is not None:
-        return fast[0]
-    with open_raw(path, dll_dir=dll_dir) as handle:
+    headers = finnigan.read_headers(path)
+    if headers is not None:
+        return headers[0]
+    with open_raw(path, dll_dir=_vendor_directory(path, dll_dir)) as handle:
         return _injection_header(handle, path)
 
 
-@dataclass(frozen=True, slots=True)
-class InstrumentTrace:
-    """One analog channel of a RAW file as the instrument recorded it.
-
-    ``label`` is the channel's own axis label, which carries its unit, such as
-    a column compartment temperature or a pump pressure.
-    """
-
-    label: str
-    values: np.ndarray
+def _vendor_directory(path: Path, dll_dir: Path | None) -> Path:
+    if dll_dir is None:
+        raise RawReaderError(
+            f"讀取 {path.name} 需要 Thermo RawFileReader，請設定 DLL 資料夾。"
+        )
+    return dll_dir
 
 
 def read_raw_instrument_traces(
-    path: Path, dll_dir: Path
+    path: Path, dll_dir: Path | None
 ) -> tuple[InstrumentTrace, ...]:
     """Read every analog channel's whole trace; no spectra are read."""
-    with open_raw(path, dll_dir=dll_dir) as handle:
+    traces_direct = finnigan.read_instrument_traces(path)
+    if traces_direct is not None:
+        return traces_direct
+    with open_raw(path, dll_dir=_vendor_directory(path, dll_dir)) as handle:
         raw = handle._raw_file
         business = importlib.import_module("ThermoFisher.CommonCore.Data.Business")
         analog = business.Device.Analog
@@ -1164,13 +1151,10 @@ def _positive_float_or_none(value: Any) -> float | None:
 def read_raw_headers(
     path: Path, dll_dir: Path
 ) -> tuple[InjectionHeader, RawSampleHeader]:
-    """Read chronology and sample facts; fast binary header with vendor fallback."""
-    from xic_extractor.raw.fast_header import read_raw_headers_fast
-
-    fast = read_raw_headers_fast(path)
-    if fast is not None:
-        injection, fields = fast
-        return injection, RawSampleHeader(**fields)
+    """Read chronology and sample facts, with vendor fallback for unknown layouts."""
+    headers = finnigan.read_headers(path)
+    if headers is not None:
+        return headers
     with open_raw(path, dll_dir=dll_dir) as handle:
         return _injection_header(handle, path), handle.sample_header
 

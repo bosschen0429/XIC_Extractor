@@ -327,7 +327,7 @@ class AnalysisJobs:
             folder = output_root / f"{stamp}_instrument_status_{raw_dir.name}"
             return publish_injection_timeline(
                 raw_dir,
-                Path(values["dll_dir"]),
+                Path(values["dll_dir"]) if values.get("dll_dir") else None,
                 folder / "instrument_status.tsv",
                 progress=self._progress,
             )

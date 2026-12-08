@@ -23,6 +23,7 @@
 ## 關鍵量測特性與硬體約束
 
 - **Workbench 選 RAW 資料夾**：85RAW 是分析樣本數，不是瀏覽器列冊的工作量；組織資料夾連子目錄共 140 個 RAW，整理為 120 筆。量「選好資料夾到名冊可用」須分開記錄後端工作耗時和瀏覽器完成時間；不要把等狀態回報算成檔頭 I/O，也不要拿已讀過的檔案代表磁碟冷啟動。
+- **Workbench 儀器狀態**：同一批 85RAW 的 120 針都有 3 條類比通道。Finnigan v66 連續 double 資料直接讀取後，整份 TSV 與 RawFileReader 逐位元組相同（14 針需留意），vendor 開檔從 120 次降為 0。此結論不外推到質譜或其他 RAW 格式。
 - **量測雜訊極大**：本機執行器相同 cache-only 測試單次壁鐘時間波動可達 **42%**；效能宣稱禁止用單次 wall time。
 - **8RAW 分區大小不可外推 85RAW**：8RAW 僅觸及 8 個 mass bin，測不到 85RAW（4.3 萬成員）的 candidate budget 切分行為。
 - **Worker 數與記憶體**：Process workers 在全組織 85RAW 比 threads 快約一倍且位元組一致；本機預設 4 workers（8 workers 僅快 ~4.5% 但記憶體近倍增，需要時以 `--raw-workers 8` 指定）。

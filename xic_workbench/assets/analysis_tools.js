@@ -41,7 +41,6 @@ export function bindTools() {
 
   bindJobButton($("timeline-start"), async () => {
     $("timeline-error").hidden = true;
-    if (!readerReady()) return;
     try {
       await analysis.start("timeline", {
         raw_dir: $("timeline-raw").value.trim(),

@@ -12,7 +12,7 @@
 
 ## 第一次使用：準備 RawFileReader
 
-讀 RAW 需要 .NET 8 以上與 Thermo RawFileReader。缺少時，工作區上方會出現「讀取 RAW 前還需要準備 RawFileReader」。
+讀取質譜需要 .NET 8 以上與 Thermo RawFileReader。缺少時，工作區上方會出現「讀取質譜前還需要準備 RawFileReader」。工具中的「儀器狀態」可直接讀取支援的 RAW，不必先安裝 Reader。
 
 1. 缺 .NET：按 **複製指令**，在 PowerShell 執行後重新啟動 XIC Extractor。
 2. 缺 RawFileReader：勾選 **我已閱讀並同意**，按 **下載並設定 RawFileReader**。
