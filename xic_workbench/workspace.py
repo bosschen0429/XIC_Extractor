@@ -11,8 +11,7 @@ import json
 import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -20,46 +19,37 @@ from typing import TYPE_CHECKING, Any
 
 from xic_extractor.alignment_explanation.errors import (
     ExplanationError,
-    ExplanationUnavailableError,
     RawFolderError,
 )
-from xic_extractor.alignment_explanation.reader import (
-    ReviewCurves,
-    read_review_curves,
-)
-from xic_extractor.discovery.store import DISCOVERY_ARTIFACT_NAME
 from xic_extractor.evidence_artifacts import EvidenceLocator
 from xic_extractor.matrix_curation.published import (
     DECISIONS_NAME,
-    PublishedCuration,
     Removal,
-    is_curation,
-    latest_curation,
-    read_published_curation,
     removals,
 )
 from xic_extractor.tabular_io import file_sha256
 from xic_inspector.api import (
     InspectorCancelled,
-    InspectorError,
     PreparedReport,
     SelectionRequest,
-    prepare_curve_view,
-    prepare_report,
-    resolve_source,
 )
-from xic_inspector.rendering.group_colors import group_colors
 from xic_inspector.sources.delta_mass import (
-    DELTA_MASS_DISCOVERY,
     DeltaMassReviewLocator,
-    render_candidate,
 )
 from xic_inspector.sources.targeted_workbook import (
     TargetedWorkbookLocator,
 )
 from xic_workbench.analysis_workspace import AnalysisWorkspace
+from xic_workbench.curve_reads import detail_curves, prepare_curve_read
 from xic_workbench.errors import CurationPreviewStale
 from xic_workbench.errors import WorkspaceBusy as WorkspaceBusy
+from xic_workbench.review_results import (
+    OpenedResult,
+    ReviewDetail,
+    item_summary,
+    prepare_first_page,
+    resolve_result,
+)
 
 if TYPE_CHECKING:
     from xic_extractor.matrix_curation.export import CurationEvaluation
@@ -115,50 +105,6 @@ class _CurveRead:
             self.state.update(status="cancelled", phase="已取消", message=replacement)
 
 
-@dataclass(frozen=True, slots=True)
-class _IssuedPage:
-    listing: dict[str, Any]
-    selection: SelectionRequest | None
-
-
-@dataclass(frozen=True, slots=True)
-class _ReviewDetail:
-    reply: dict[str, Any]
-    payload: dict[str, Any]
-    curves: ReviewCurves | None
-
-
-class _OpenedResult:
-    """The pages and details issued for one result and its curation."""
-
-    def __init__(
-        self,
-        path: Path,
-        first: PreparedReport,
-        curation: PublishedCuration | None,
-        artifact: dict[str, str] | None,
-        raw_dir: str,
-    ) -> None:
-        self.id = uuid.uuid4().hex
-        self.path = path
-        self.first = first
-        self.curation = curation
-        self.artifact = artifact
-        self.review_raw_dir = raw_dir
-        self.page_id, self.page = self.id, first
-        self.pages: dict[str, _IssuedPage] = {}
-        self.details: dict[str, dict[str, Any]] = {}
-        self.detail: _ReviewDetail | None = None
-        self.verified_raws: dict[Path, Any] = {}
-        self.raw_files: Any = None
-        self.warming = False
-
-    @property
-    def listing(self) -> dict[str, Any]:
-        page_id = self.detail.reply["page_id"] if self.detail else self.page_id
-        return self.pages[page_id].listing
-
-
 class ReviewWorkspace:
     """Keep source selection and acquisition jobs outside the offline Inspector."""
 
@@ -172,7 +118,7 @@ class ReviewWorkspace:
         self._executor = ThreadPoolExecutor(
             max_workers=1, thread_name_prefix="xic-review"
         )
-        self._opened: _OpenedResult | None = None
+        self._opened: OpenedResult | None = None
         self._previews: dict[Path, dict[str, Removal]] = {}
         self._curation_preview: tuple[str, CurationEvaluation | None] | None = None
         self._job: _CurveRead | None = None
@@ -299,67 +245,16 @@ class ReviewWorkspace:
     def open(
         self, source: Any, *, raw_dir: str = "", previous_result_id: str | None = None
     ) -> dict[str, Any]:
-        given = Path(_text(source, "結果資料夾、Targeted XLSX 或 SQLite 檔案"))
-        curation = None
-        if given.is_dir() and is_curation(given):
-            curation = read_published_curation(given)
-            if not curation.source_dir.is_dir():
-                raise ValueError(f"找不到這次整理的原始結果：{curation.source_dir}")
-            given = curation.source_dir
-        path = resolve_source(given).resolve()
-        if (
-            curation is None
-            and path.suffix.lower() == ".sqlite"
-            and path.name != DISCOVERY_ARTIFACT_NAME
-        ):
-            folder = latest_curation(path.parent)
-            curation = read_published_curation(folder) if folder else None
+        path, curation = resolve_result(
+            Path(_text(source, "結果資料夾、Targeted XLSX 或 SQLite 檔案"))
+        )
         with self._lock:
             self._require_open()
             removed = curation.removed if curation else self._previews.get(path, {})
 
-            def first_page(summary: dict[str, Any]) -> SelectionRequest:
-                sample_ids = tuple(
-                    sample["sample_key"] for sample in summary["samples"]
-                )
-                delta_mass = summary.get("source_kind") == DELTA_MASS_DISCOVERY
-                if not sample_ids and not delta_mass:
-                    raise ValueError("這份結果沒有可檢閱的樣本。")
-                return SelectionRequest(
-                    strategy="query",
-                    sample_ids=sample_ids,
-                    limit=25,
-                    review_scope=(
-                        "candidates"
-                        if delta_mass
-                        else "matrix"
-                        if path.suffix.lower() == ".sqlite"
-                        else "all"
-                    ),
-                    curation_removed_ids=tuple(sorted(removed)),
-                )
-
-            try:
-                page = prepare_report(path, first_page)
-                recorded_raw, recorded_groups = self._recorded_sample_context(page)
-                if page.payload["summary"].get("source_kind") != DELTA_MASS_DISCOVERY:
-                    self._supplement_sample_groups(page, recorded_raw, recorded_groups)
-            except InspectorError as exc:
-                cause = exc.__cause__
-                if not isinstance(cause, ExplanationError):
-                    raise
-                if isinstance(cause, ExplanationUnavailableError):
-                    raise cause from None
-                rerun = (
-                    "Discovery"
-                    if path.name == DISCOVERY_ARTIFACT_NAME
-                    else "Alignment"
-                    if path.suffix.lower() == ".sqlite"
-                    else "分析"
-                )
-                raise ValueError(
-                    f"無法讀取這份結果（舊版本或已損壞）；請重新執行 {rerun}。"
-                ) from cause
+            page, recorded_raw = prepare_first_page(
+                path, removed, self.analysis.config_dir
+            )
             if page.payload["selection"].get("review_scope") != "matrix":
                 curation = None
                 self._previews.pop(path, None)
@@ -387,7 +282,7 @@ class ReviewWorkspace:
                 selected_raw = raw_dir
             else:
                 selected_raw = str(recorded_raw or "")
-            result = self._opened = _OpenedResult(
+            result = self._opened = OpenedResult(
                 path, page, curation, artifact, selected_raw
             )
             self._replace_job()
@@ -395,7 +290,7 @@ class ReviewWorkspace:
                 self._executor.submit(previous.raw_files.close)
             if isinstance(page.source, EvidenceLocator):
                 self._executor.submit(_load_review_curves)
-            return self._issue_page(result, page, None)
+            return result.issue_page(page, None, self._previews)
 
     def query(self, result_id: str, values: dict[str, Any]) -> dict[str, Any]:
         with self._lock:
@@ -407,7 +302,7 @@ class ReviewWorkspace:
             sample_id = values.get("sample_id", "")
             if values.get("without_curation_preview"):
                 self._previews.pop(result.path, None)
-            removed = self._removals(result)
+            removed = result.removals(self._previews)
             request = SelectionRequest(
                 strategy="query",
                 review_scope=values.get(
@@ -440,273 +335,9 @@ class ReviewWorkspace:
                     }
                 },
             )
-            page = self._prepare_page(result, request, result.listing.get("overview"))
+            page = result.prepare_page(request, result.listing.get("overview"))
             self._replace_job()
-            return self._issue_page(result, page, request)
-
-    def _prepare_page(
-        self,
-        result: _OpenedResult,
-        request: SelectionRequest,
-        overview: dict[str, Any] | None,
-    ) -> PreparedReport:
-        page = prepare_report(result.path, request, expected_source=result.first.source)
-        self._apply_sample_groups(
-            page,
-            {
-                sample["sample_key"]: sample["group"]
-                for sample in result.first.payload["summary"]["samples"]
-                if "group" in sample
-            },
-        )
-        if overview and overview.get("kind") == "untargeted":
-            page.payload["summary"].setdefault("overview", overview)
-        return page
-
-    def _selected_page(self, result: _OpenedResult, page_id: str) -> PreparedReport:
-        if page_id == result.page_id:
-            return result.page
-        if page_id == result.id:
-            return result.first
-        issued = result.pages.get(page_id)
-        if issued is None or issued.selection is None:
-            raise ValueError("此頁已不屬於開啟的結果；請重新選擇。")
-        return self._prepare_page(
-            result, issued.selection, issued.listing.get("overview")
-        )
-
-    @staticmethod
-    def _recorded_sample_context(
-        page: PreparedReport,
-    ) -> tuple[Path | None, dict[str, str]]:
-        """Read sample context from the original analysis, not its curation."""
-        summary = page.payload["summary"]
-        if not isinstance(page.source, EvidenceLocator):
-            recorded = dict(summary.get("method_context") or ()).get("raw_dir")
-            return (Path(recorded) if recorded else None), {}
-
-        from xic_extractor.matrix_curation.source import (
-            locate_curation_source,
-            read_run_samples,
-            run_raw_dir,
-        )
-        from xic_extractor.samples.groups import resolve_sample_group
-
-        source_dir = page.source.matrix_path.parent
-        try:
-            run = locate_curation_source(source_dir)
-        except ValueError:
-            return run_raw_dir(source_dir), {}
-        if (
-            run.matrix_path != page.source.matrix_path
-            or run.processing_attempt_id != page.source.processing_attempt_id
-        ):
-            return run.raw_dir, {}
-        try:
-            samples = read_run_samples(run) or ()
-        except OSError, ValueError:
-            return run.raw_dir, {}
-        return run.raw_dir, {
-            row.raw_stem.casefold(): resolve_sample_group(row)
-            for row in samples
-            if row.group or row.sample_role is not None
-        }
-
-    def _supplement_sample_groups(
-        self, page: PreparedReport, folder: Path | None, recorded: dict[str, str]
-    ) -> None:
-        """Use the RAW folder only for samples without recorded group evidence."""
-        missing = {
-            sample["sample_key"]: sample.get(
-                "sample_stem", sample["sample_key"]
-            ).casefold()
-            for sample in page.payload["summary"]["samples"]
-            if not sample.get("group")
-        }
-        groups = recorded
-        if folder and any(stem not in recorded for stem in missing.values()):
-            from xic_workbench.samples import folder_sample_groups
-
-            groups = folder_sample_groups(self.analysis.config_dir, folder) | recorded
-        self._apply_sample_groups(
-            page, {key: groups[stem] for key, stem in missing.items() if stem in groups}
-        )
-
-    @staticmethod
-    def _apply_sample_groups(page: PreparedReport, groups: dict[str, str]) -> None:
-        if not groups:
-            return
-        summary = page.payload["summary"]["samples"]
-        changed = False
-        for sample in summary:
-            group = groups.get(sample["sample_key"])
-            if group is not None and sample.get("group") != group:
-                sample["group"] = group
-                changed = True
-        if not changed:
-            return
-        colors = group_colors(s["group"] for s in summary if "group" in s)
-        by_key = {s["sample_key"]: s["group"] for s in summary if "group" in s}
-        for sample in page.payload["samples"]:
-            if sample["id"] in by_key:
-                group = by_key[sample["id"]]
-                sample.update(group=group, group_color=colors[group])
-
-    def _removals(self, result: _OpenedResult) -> dict[str, Removal]:
-        if result.curation:
-            return result.curation.removed
-        return self._previews.get(result.path, {})
-
-    def _issue_page(
-        self,
-        result: _OpenedResult,
-        page: PreparedReport,
-        selection: SelectionRequest | None,
-    ) -> dict[str, Any]:
-        page_id = result.id if selection is None else uuid.uuid4().hex
-        colors = group_colors(
-            row["group"] for row in page.payload["summary"]["samples"] if "group" in row
-        )
-        response = {
-            "source": str(result.path),
-            "result_id": result.id,
-            "page_id": page_id,
-            "curation": {
-                "name": result.curation.folder.name,
-                "path": str(result.curation.folder),
-            }
-            if result.curation
-            else None,
-            "curation_preview": result.curation is None
-            and result.path in self._previews,
-            "result_artifact": result.artifact,
-            "curatable": isinstance(page.source, EvidenceLocator)
-            and _curatable(page.source.matrix_path.parent),
-            "source_kind": page.payload["summary"].get("source_kind", "evidence"),
-            "raw_dir": result.review_raw_dir,
-            "target_names": page.payload["summary"].get("target_names", []),
-            "target_role": page.payload["selection"].get("target_role"),
-            "overview": page.payload["summary"].get("overview"),
-            "review_scope": page.payload["selection"].get("review_scope", "all"),
-            "all_samples": [
-                {
-                    "id": row["sample_key"],
-                    "label": row.get("sample_stem", row["sample_key"]),
-                    **(
-                        {"group": row["group"], "group_color": colors[row["group"]]}
-                        if "group" in row
-                        else {}
-                    ),
-                }
-                for row in page.payload["summary"]["samples"]
-            ],
-            "samples": page.payload["samples"],
-            "run_total": page.run_total,
-            "matched_count": page.matched_count,
-            "selected_count": page.selected_count,
-            "offset": page.payload["selection"]["offset"],
-            "limit": page.payload["selection"]["limit"],
-            "items": [
-                self._item_summary(item, page.source, self._removals(result))
-                for item in page.payload["items"]
-            ],
-        }
-        applied = page.payload["selection"]
-        if applied.get("nearest_mz") is not None:
-            response.update(
-                {
-                    key: applied[key]
-                    for key in ("nearest_mz", "missing_mz_count", "rt_min", "rt_max")
-                }
-            )
-        result.pages[page_id] = _IssuedPage(response, selection)
-        result.page_id, result.page = page_id, page
-        result.detail = None
-        return response
-
-    @staticmethod
-    def _item_summary(
-        item: dict[str, Any],
-        source: object,
-        removed: dict[str, Removal],
-    ) -> dict[str, Any]:
-        identifier = (
-            json.loads(item["id"])[-1] if isinstance(source, EvidenceLocator) else None
-        )
-        group_id = identifier if item["kind"] == "row" else None
-        candidate_id = identifier if item["kind"] == "candidate" else None
-        observed = sorted(
-            {
-                witness["sample_key"]
-                for witness in item.get("witnesses", [])
-                if witness.get("rt_apex_min") is not None
-                and witness.get("precursor_mz") is not None
-            }
-        )
-        target_id = None
-        curve_samples = (
-            sorted(s["sample_id"] for s in item.get("samples", []))
-            if group_id and observed
-            else observed
-        )
-        numeric_samples = [
-            s["sample_id"]
-            for s in item.get("samples", [])
-            if isinstance(s.get("quantitative_value"), (int, float))
-        ]
-        if item["kind"] == "target":
-            target_id = item["details"]["target"]["Label"]
-            curve_samples = [row["SampleName"] for row in item["details"]["records"]]
-        summary = {
-            key: item.get(key)
-            for key in (
-                "id",
-                "kind",
-                "title",
-                "precursor_mz",
-                "rt_apex_min",
-                "badge",
-            )
-        } | {
-            "group_id": group_id,
-            "candidate_id": candidate_id,
-            "target_id": target_id,
-            "observed_sample_ids": observed,
-            "curve_sample_ids": curve_samples,
-            "review_summary": item.get("review_summary", {}),
-            "numeric_count": len(numeric_samples),
-            "numeric_sample_ids": numeric_samples,
-            "unresolved_count": item.get("group_counts", {}).get("unresolved", 0),
-        }
-        if item.get("delta_mass"):
-            summary["candidate_id"] = item["delta_mass"]["candidate_id"]
-        if "mz_distance" in item:
-            summary["mz_distance"] = item["mz_distance"]
-        if group_id in removed:
-            removal = removed[group_id]
-            summary["curation_reason"] = removal.reason
-            if removal.kept is not None:
-                summary["curation_kept"] = {
-                    "id": removal.kept.feature_id,
-                    "mz": removal.kept.mz,
-                }
-        return summary
-
-    @staticmethod
-    def _detail_curves(
-        result: _OpenedResult, summary: dict[str, Any]
-    ) -> ReviewCurves | None:
-        source = result.first.source
-        if isinstance(source, EvidenceLocator) and (
-            summary["group_id"] or summary["candidate_id"]
-        ):
-            return read_review_curves(
-                result.path,
-                feature_id=summary["group_id"],
-                candidate_id=summary["candidate_id"],
-                expected_attempt_id=source.processing_attempt_id,
-            )
-        return None
+            return result.issue_page(page, request, self._previews)
 
     def detail(self, page_id: str, item_id: str) -> dict[str, Any]:
         with self._lock:
@@ -714,15 +345,15 @@ class ReviewWorkspace:
             result = self._opened
             if not result:
                 raise ValueError("請先開啟一個批次。")
-            page = self._selected_page(result, page_id)
+            page = result.selected_page(page_id)
             item = next(
                 (row for row in page.payload["items"] if row["id"] == item_id), None
             )
             if item is None:
                 raise ValueError("選取項目不在這個查詢頁；請重新選擇。")
             view_id = uuid.uuid4().hex
-            summary = self._item_summary(item, page.source, {})
-            curves = self._detail_curves(result, summary)
+            summary = item_summary(item, page.source, {})
+            curves = detail_curves(result, summary)
             if curves is not None:
                 summary["curve_sample_ids"] = sorted(
                     {location.sample_key for location in curves.locations}
@@ -750,7 +381,7 @@ class ReviewWorkspace:
                 "page_id": page_id,
                 "item": summary,
             }
-            result.detail = _ReviewDetail(reply, payload, curves)
+            result.detail = ReviewDetail(reply, payload, curves)
             return copy.deepcopy(reply)
 
     def start_curves(self, values: dict[str, Any]) -> dict[str, Any]:
@@ -764,10 +395,10 @@ class ReviewWorkspace:
             reply = result.details[view_id]
             detail = result.detail
             if detail is None or detail.reply is not reply:
-                detail = _ReviewDetail(
+                detail = ReviewDetail(
                     reply,
                     self.view_payload(view_id),
-                    self._detail_curves(result, reply["item"]),
+                    detail_curves(result, reply["item"]),
                 )
 
             source = result.first.source
@@ -810,7 +441,7 @@ class ReviewWorkspace:
             return dict(job.state)
 
     def _warm_raw_files(
-        self, result: _OpenedResult, detail: _ReviewDetail, values: dict[str, Any]
+        self, result: OpenedResult, detail: ReviewDetail, values: dict[str, Any]
     ) -> None:
         """Open the result's RAW files in the background once their folder is known."""
         if result.warming or detail.curves is None:
@@ -832,7 +463,7 @@ class ReviewWorkspace:
 
     def _warm_next(
         self,
-        result: _OpenedResult,
+        result: OpenedResult,
         stems: list[str],
         raw_dir: Path,
         dll_dir: Path,
@@ -872,8 +503,8 @@ class ReviewWorkspace:
     def _read_curves(
         self,
         job: _CurveRead,
-        result: _OpenedResult,
-        detail: _ReviewDetail,
+        result: OpenedResult,
+        detail: ReviewDetail,
         samples: tuple[str, ...],
         *,
         raw_dir: Path | None,
@@ -895,117 +526,17 @@ class ReviewWorkspace:
         except ImportError as exc:
             update(status="failed", phase="未完成", message=str(exc))
             return
-        description = detail.reply["item"]
         try:
-            unusable: list[str] = []
-            if isinstance(result.first.source, TargetedWorkbookLocator):
-                from xic_extractor.acquisition.review_xics import (
-                    acquire_review_xics,
-                )
-                from xic_inspector.sources.targeted_workbook import (
-                    TargetedWorkbookSource,
-                )
-                from xic_inspector.targeted_curves import targeted_curve_bundle
-
-                assert raw_dir is not None and dll_dir is not None
-                source = TargetedWorkbookSource(
-                    result.path,
-                    expected_source=result.first.source,
-                )
-                coordinates = source.curve_targets(description["target_id"], samples)
-                mass_policy, profile = source.curve_processing_settings()
-                signals = acquire_review_xics(
-                    raw_dir=raw_dir,
-                    dll_dir=dll_dir,
-                    sample_ids=samples,
-                    coordinates=coordinates,
-                    mass_policy=mass_policy,
-                    profile=profile,
-                    support_reference_rts=source.support_reference_rts(
-                        samples, tuple(coordinates)
-                    ),
-                    is_cancelled=cancel.is_set,
-                    on_progress=progress,
-                    verified_raws=result.verified_raws,
-                )
-                with closing(signals):
-                    bundle = targeted_curve_bundle(
-                        source,
-                        description["target_id"],
-                        signals,
-                        padding_min=padding_min,
-                    )
-                prepared = prepare_curve_view(
-                    bundle,
-                    samples,
-                    is_cancelled=cancel.is_set,
-                )
-            elif isinstance(result.first.source, DeltaMassReviewLocator):
-                from xic_extractor.diagnostics.delta_mass_review_acquisition import (
-                    acquire_delta_mass_review,
-                )
-
-                assert raw_dir is not None and dll_dir is not None
-                if cancel.is_set():
-                    raise ReviewAcquisitionCancelled()
-                result.first.source.require_unchanged()
-                review = acquire_delta_mass_review(
-                    result.path.parent,
-                    candidate_ids=(description["candidate_id"],),
-                    raw_directory=raw_dir,
-                    dll_directory=dll_dir,
-                )
-                (candidate,) = review.candidates
-                item = render_candidate(
-                    detail.payload["items"][0], candidate, review.discovery_directory
-                )
-                if not any(p.raw_rt for p in candidate.positions):
-                    unusable = [candidate.sample_stem]
-                prepared = replace(
-                    result.first,
-                    payload=dict(detail.payload, items=[item]),
-                    selected_count=1,
-                )
-            else:
-                from xic_workbench.review_curves import (
-                    ReviewRawFiles,
-                    RunSettings,
-                    review_curve_bundle,
-                )
-
-                curves = detail.curves
-                if curves is None:
-                    raise ValueError("這筆明細沒有可讀取的曲線。")
-                settings = RunSettings(result.path, curves.processing_attempt_id)
-                if raw_dir is not None and result.raw_files is None:
-                    result.raw_files = ReviewRawFiles()
-                bundle, unusable = review_curve_bundle(
-                    result.path,
-                    curves,
-                    key=description["group_id"] or description["candidate_id"],
-                    settings=settings,
-                    sample_ids=samples,
-                    raw_dir=raw_dir,
-                    dll_dir=dll_dir,
-                    padding_min=padding_min,
-                    is_cancelled=cancel.is_set,
-                    on_progress=progress,
-                    raw_files=result.raw_files,
-                )
-                prepared = prepare_curve_view(
-                    bundle, samples, is_cancelled=cancel.is_set
-                )
-                curve_item = prepared.payload["items"][0]
-                prepared.payload["items"] = [
-                    {
-                        **detail.payload["items"][0],
-                        "curves": curve_item["curves"],
-                        "witnesses": curve_item["witnesses"],
-                        "review_rt_window": curve_item["review_rt_window"],
-                        "trajectory": curve_item["trajectory"],
-                    }
-                ]
-                prepared.payload["samples"] = detail.payload["samples"]
+            prepared, unusable = prepare_curve_read(
+                result,
+                detail,
+                samples,
+                raw_dir=raw_dir,
+                dll_dir=dll_dir,
+                padding_min=padding_min,
+                is_cancelled=cancel.is_set,
+                on_progress=progress,
+            )
             with self._lock:
                 if cancel.is_set():
                     raise ReviewAcquisitionCancelled("已取消曲線載入。")
@@ -1087,13 +618,3 @@ class ReviewWorkspace:
 
 def _load_review_curves() -> None:
     import xic_workbench.review_curves  # noqa: F401
-
-
-def _curatable(folder: Path) -> bool:
-    from xic_extractor.matrix_curation.source import locate_curation_source
-
-    try:
-        locate_curation_source(folder)
-    except ValueError:
-        return False
-    return True
