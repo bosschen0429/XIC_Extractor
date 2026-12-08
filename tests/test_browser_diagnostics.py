@@ -55,7 +55,7 @@ def broken_asset(request, browser, monkeypatch):
                 route.abort("failed")
             else:
                 route.fulfill(status=503, body="asset unavailable")
-        result.route("**/assets/analysis.css", fail)
+        result.route("**/assets/analysis_shell.css", fail)
         return result
     monkeypatch.setattr(browser, "new_context", context)
 
@@ -145,7 +145,7 @@ def test_both_success(workbench, review_page):
         e["kind"] == "requestfailed"
         and e["phase"] == "setup"
         and e["resource_type"] == "stylesheet"
-        and e["url"].endswith("/assets/analysis.css")
+        and e["url"].endswith("/assets/analysis_shell.css")
         for e in asset_events
     )
     assert any(
