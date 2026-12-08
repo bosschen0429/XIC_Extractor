@@ -897,6 +897,11 @@ def open_raw(
 
 def read_raw_injection_header(path: Path, dll_dir: Path) -> InjectionHeader:
     """Read chronology facts only, without spectra or content hashing."""
+    from xic_extractor.raw.fast_header import read_raw_headers_fast
+
+    fast = read_raw_headers_fast(path)
+    if fast is not None:
+        return fast[0]
     with open_raw(path, dll_dir=dll_dir) as handle:
         return _injection_header(handle, path)
 
@@ -1159,7 +1164,13 @@ def _positive_float_or_none(value: Any) -> float | None:
 def read_raw_headers(
     path: Path, dll_dir: Path
 ) -> tuple[InjectionHeader, RawSampleHeader]:
-    """Read chronology and sample facts using one selected native handle."""
+    """Read chronology and sample facts; fast binary header with vendor fallback."""
+    from xic_extractor.raw.fast_header import read_raw_headers_fast
+
+    fast = read_raw_headers_fast(path)
+    if fast is not None:
+        injection, fields = fast
+        return injection, RawSampleHeader(**fields)
     with open_raw(path, dll_dir=dll_dir) as handle:
         return _injection_header(handle, path), handle.sample_header
 

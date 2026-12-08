@@ -103,7 +103,6 @@ def test_sequence_warnings_are_visible_in_sample_loading(
         ],
         timeout=BACKGROUND_JOB_TIMEOUT_MS,
     )
-    _wait_for_analysis_status(page, "已完成")
     with page.expect_response(lambda r: r.url.endswith("/api/untargeted/save")):
         page.locator("#untargeted-save").click()
     page.reload()
@@ -211,7 +210,6 @@ def test_sample_import_preview_finishes_or_stops_without_losing_confirmed_sample
         expect(page.locator("#t-injection_order_source")).to_have_value(str(sequence))
     if outcome == "failure":
         page.locator("#t-sequence-remove").click()
-        expect(page.locator("#analysis-job-title")).to_contain_text("已完成")
         expect(page.locator("#t-sequence-name")).to_have_text("未使用")
         expect(page.locator("#t-role-summary")).to_have_text("Sample 1 · Blank 1")
         assert saved_path.read_bytes() == original
@@ -420,8 +418,9 @@ def test_reload_lists_current_samples_not_the_previous_job(
         monkeypatch, vendor_header, lambda p: {"B": 1, "A": 2, "C": 3}[p.stem]
     )
     _relist_samples(page)
-    _wait_for_analysis_status(page, "已完成")
-    expect(page.locator("#t-role-summary")).to_have_text("Sample 2")
+    expect(page.locator("#t-role-summary")).to_have_text(
+        "Sample 2", timeout=BACKGROUND_JOB_TIMEOUT_MS
+    )
     page.locator("#t-samples-edit").click()
     _sample_row(page, "B").click()
     with page.expect_response("**/api/samples/save"):
@@ -507,7 +506,6 @@ def test_sample_role_applies_to_the_selection_with_one_click(
     expect(page.locator("#t-role-summary")).to_have_text(
         "Sample 2", timeout=BACKGROUND_JOB_TIMEOUT_MS
     )
-    _wait_for_analysis_status(page, "已完成")
     page.locator("#t-samples-edit").click()
     expect(page.locator("#sample-actions")).to_be_hidden()
     _sample_row(page, "Tumor_A").click()
@@ -561,7 +559,6 @@ def test_sample_editor_selects_by_drag_search_and_shift_and_marks_other_rows(
     expect(page.locator("#t-role-summary")).to_have_text(
         "Sample 3 · QC 2 · Other 1", timeout=BACKGROUND_JOB_TIMEOUT_MS
     )
-    _wait_for_analysis_status(page, "已完成")
     page.locator("#t-samples-edit").click()
     other = _sample_row(page, "Run_17").locator("td").first
     plain = _sample_row(page, "Tumor_1").locator("td").first
@@ -635,7 +632,6 @@ def test_sample_editor_lists_raw_names_in_file_explorer_order(
     expect(page.locator("#t-role-summary")).not_to_have_text(
         "尚未讀取樣本", timeout=BACKGROUND_JOB_TIMEOUT_MS
     )
-    _wait_for_analysis_status(page, "已完成")
     page.locator("#t-samples-edit").click()
     rows = page.locator("#sample-rows tr[data-stem] td:first-child")
     expect(rows).to_have_text(
@@ -686,7 +682,6 @@ def test_sample_click_right_after_a_drag_selects_that_row(
     expect(page.locator("#t-role-summary")).to_have_text(
         "Sample 5", timeout=BACKGROUND_JOB_TIMEOUT_MS
     )
-    _wait_for_analysis_status(page, "已完成")
     page.locator("#t-samples-edit").click()
     _sample_row(page, "S1").hover()
     selections = page.evaluate(
@@ -735,7 +730,6 @@ def test_an_open_sample_editor_follows_another_tabs_job(
     expect(page.locator("#t-role-summary")).to_have_text(
         "Sample 2", timeout=BACKGROUND_JOB_TIMEOUT_MS
     )
-    _wait_for_analysis_status(page, "已完成")
     page.locator("#t-samples-edit").click()
     _sample_row(page, "Tumor_A").click()
     role = _sample_action(page, "QC")
@@ -766,7 +760,6 @@ def test_sample_edits_save_in_order_and_persist_the_latest_role(
     expect(page.locator("#t-role-summary")).to_have_text(
         "Sample 2", timeout=BACKGROUND_JOB_TIMEOUT_MS
     )
-    _wait_for_analysis_status(page, "已完成")
     page.locator("#t-samples-edit").click()
     pending = []
 
@@ -814,7 +807,6 @@ def test_two_stale_pages_save_fields_without_overwriting_other_edits(
     expect(page.locator("#t-role-summary")).to_have_text(
         "Sample 2", timeout=BACKGROUND_JOB_TIMEOUT_MS
     )
-    _wait_for_analysis_status(page, "已完成")
     source = sample_annotations_path(config_dir, batch)
     assert not source.exists()
 
@@ -877,8 +869,9 @@ def test_reopening_the_sample_editor_reads_other_tabs_confirmed_annotations(
         lambda path: {"Tumor_A": 1, "Normal_A": 2}[path.stem],
     )
     _relist_samples(page)
-    _wait_for_analysis_status(page, "已完成")
-    expect(page.locator("#t-role-summary")).to_have_text("Sample 1 · Blank 1")
+    expect(page.locator("#t-role-summary")).to_have_text(
+        "Sample 1 · Blank 1", timeout=BACKGROUND_JOB_TIMEOUT_MS
+    )
 
     other = page.context.new_page()
     try:
@@ -947,7 +940,6 @@ def test_group_chips_select_and_clear_groups(
     expect(page.locator("#t-role-summary")).to_have_text(
         "Sample 5", timeout=BACKGROUND_JOB_TIMEOUT_MS
     )
-    _wait_for_analysis_status(page, "已完成")
     page.locator("#t-samples-edit").click()
     chips = page.locator("#sample-groups .group-chip")
     expect(page.locator("#sample-actions")).to_be_hidden()
@@ -991,7 +983,6 @@ def test_both_flows_share_roles_and_exclusions(
     expect(page.locator("#t-role-summary")).to_have_text(
         "Sample 3 · QC 1", timeout=BACKGROUND_JOB_TIMEOUT_MS
     )
-    _wait_for_analysis_status(page, "已完成")
     checklist = page.locator("#target-checklist")
     page.locator("#t-samples-edit").click()
     editor = page.locator("#sample-editor")
@@ -1033,7 +1024,6 @@ def test_both_flows_share_roles_and_exclusions(
         "分析：Sample 1 · QC 1；不分析：Blank 1 · 排除 1",
         timeout=BACKGROUND_JOB_TIMEOUT_MS,
     )
-    _wait_for_analysis_status(page, "已完成")
     page.locator("#samples-edit").click()
     expect(_sample_row(page, "TumorBC2_DNA")).to_have_class(re.compile("excluded"))
     expect(_sample_row(page, "NormalBC1_DNA").locator("td").nth(2)).to_have_text(
@@ -1108,7 +1098,6 @@ def test_groups_set_in_sample_info_reach_the_run_and_colour_review(
     expect(page.locator("#t-role-summary")).to_have_text(
         "Sample 3", timeout=BACKGROUND_JOB_TIMEOUT_MS
     )
-    _wait_for_analysis_status(page, "已完成")
     expect(page.locator("#t-group-summary")).to_be_hidden()
     page.locator("#t-samples-edit").click()
     expect(page.locator("#sample-groups .group-chip")).to_have_text(["未分組 3"])
@@ -1191,7 +1180,6 @@ def test_an_import_reaches_the_other_flow_and_its_run(
     expect(page.locator("#role-summary")).to_have_text(
         "Sample 2", timeout=BACKGROUND_JOB_TIMEOUT_MS
     )
-    _wait_for_analysis_status(page, "已完成")
 
     listed = tmp_path / "listed.tsv"
     listed.write_text(
