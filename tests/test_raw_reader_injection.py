@@ -205,7 +205,7 @@ def test_finnigan_header_reads_v66_and_skips_non_ms_controllers(tmp_path, monkey
 
 
 def test_finnigan_header_returns_none_for_unsupported_or_corrupt_files(tmp_path):
-    from xic_extractor.raw.thermo_raw import read_headers
+    from xic_extractor.raw.binary_reader import read_headers
 
     assert read_headers(tmp_path / "missing.raw") is None
     fake = tmp_path / "fake.raw"
