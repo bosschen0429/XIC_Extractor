@@ -820,12 +820,10 @@ def test_published_curation_reads_the_export_and_says_why_each_row_left(tmp_path
     assert curation.matrix_path == output / "analysis_matrix.tsv"
     assert curation.removed == {
         "F000001": Removal(
-            "各組檢出率 Tumor 0.5000、Normal 0.0000，未通過 Stable 或 MNAR",
-            "group_presence",
+            "各組檢出率 Tumor 0.5000、Normal 0.0000，未通過 Stable 或 MNAR"
         ),
         "F000004": Removal(
-            "各組檢出率 Tumor 0.0000、Normal 0.0000，未通過 Stable 或 MNAR",
-            "group_presence",
+            "各組檢出率 Tumor 0.0000、Normal 0.0000，未通過 Stable 或 MNAR"
         ),
     }
 
@@ -876,10 +874,10 @@ def test_same_compound_reasons_name_the_relation_and_the_kept_row(tmp_path):
     )
 
     assert read_published_curation(folder).removed == {
-        "F2": Removal("13C 同位素、[M+Na]+", "several", KeptFeature("F1", 250.1234)),
-        "F3": Removal("[M+Mg+HCOO]+、[M+Na]+，代表特徵未定", "several"),
-        "F5": Removal("[3M-H+Mg]+", "multimer", KeptFeature("F72", None)),
-        "F6": Removal("[M+Na]+，沒有保留的 [M+H]+", "cation_adduct"),
+        "F2": Removal("13C 同位素、[M+Na]+", KeptFeature("F1", 250.1234)),
+        "F3": Removal("[M+Mg+HCOO]+、[M+Na]+，代表特徵未定"),
+        "F5": Removal("[3M-H+Mg]+", KeptFeature("F72", None)),
+        "F6": Removal("[M+Na]+，沒有保留的 [M+H]+"),
     }
 
 
@@ -911,12 +909,3 @@ def test_reopening_reuses_preview_but_rechecks_a_changed_matrix(tmp_path, monkey
     with pytest.raises(ValueError, match="SHA-256"):
         matrix_curation.preview_curation(tmp_path / "config", values)
     assert len(calls) == 2
-
-
-def test_review_labels_each_removing_step_as_the_step_names_itself():
-    from xic_extractor.matrix_curation.export import STEPS
-    from xic_extractor.matrix_curation.published import STEP_LABELS
-
-    assert STEP_LABELS == {
-        step.key: step.label for step in STEPS if step.key != "same_compound"
-    }

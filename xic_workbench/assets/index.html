@@ -19,6 +19,7 @@
     <link rel="stylesheet" href="/assets/workspace_shell.css" />
     <link rel="stylesheet" href="/assets/workspace_review.css" />
     <link rel="stylesheet" href="/assets/analysis.css" />
+    <script src="/assets/scientific.js" defer></script>
     <script src="/assets/delta_mass.js" defer></script>
     <script src="/assets/inspector_targeted.js" defer></script>
     <script src="/assets/inspector.js" defer></script>
@@ -129,10 +130,6 @@
       <symbol id="i-plus" viewBox="0 0 24 24">
         <path d="M12 5v14M5 12h14" />
       </symbol>
-      <symbol id="i-search" viewBox="0 0 24 24">
-        <circle cx="11" cy="11" r="6.5" />
-        <path d="m20 20-4.4-4.4" />
-      </symbol>
       <symbol id="i-refresh" viewBox="0 0 24 24">
         <path
           d="M19.5 11A7.5 7.5 0 0 0 6 7l-2 2M4 4.5V9h4.5M4.5 13A7.5 7.5 0 0 0 18 17l2-2M20 19.5V15h-4.5"
@@ -160,7 +157,7 @@
 
     <header class="topbar">
       <div class="topbar-inner">
-      <div class="brand">
+      <button type="button" id="home" class="brand" title="回到設定">
         <img
           class="brand-mark"
           src="/assets/brand_mark.svg"
@@ -170,7 +167,7 @@
           aria-hidden="true"
         />
         <span class="brand-name">XIC Extractor<small>本機工作區</small></span>
-      </div>
+      </button>
       <nav class="view-tabs" aria-label="工作區">
         <button
           type="button"
@@ -188,7 +185,7 @@
         </button>
       </nav>
       <div class="topbar-actions">
-        <button type="button" id="open-result" class="ghost">開啟既有結果</button>
+        <button type="button" id="open-result" class="ghost" aria-expanded="false" aria-controls="open-form">開啟既有結果</button>
         <button type="button" id="open-tools" class="ghost">工具</button>
         <button
           type="button"
@@ -302,24 +299,14 @@
     <section id="analysis-result" class="page review-page" hidden>
       <section class="source-card source-bar" id="source-card">
         <div class="source-summary">
-          <nav class="result-path" aria-label="結果位置">
-            <button type="button" id="result-back" class="back-link">
-              <svg class="icon"><use href="#i-chevron-right" /></svg>設定</button
-            ><span aria-hidden="true">／</span
-            ><button type="button" id="batch-title" aria-current="page">開啟結果</button
-            ><span class="result-path-name" hidden
-              ><span aria-hidden="true">·</span
-              ><button type="button" id="batch-description" class="mono"
-                aria-expanded="false" aria-controls="open-form"></button
-              ><span id="batch-curation" class="mono" hidden></span
-            ></span
+          <nav class="result-path" aria-label="結果位置" hidden>
+            <button type="button" id="batch-title" aria-current="page">開啟結果</button
             ><span class="result-path-scope" hidden
               ><span aria-hidden="true">／</span
               ><span id="result-scope" aria-current="page"></span
             ></span>
           </nav>
           <div class="source-meta">
-            <span id="batch-count" class="chip" hidden></span>
             <a id="result-download" class="button-link" hidden>
               <svg class="icon"><use href="#i-download" /></svg>
               <span></span>
@@ -327,9 +314,9 @@
           </div>
         </div>
           <form id="open-form" class="path-line">
-            <label for="source">結果</label
-            ><input
+            <input
               id="source"
+              aria-label="結果路徑"
               type="text"
               class="path"
               placeholder="資料夾、Targeted XLSX 或 SQLite"
@@ -369,7 +356,6 @@
         <aside class="list-panel" id="list-panel">
           <div id="review-scopes" class="review-scopes" hidden>
             <div id="scope-buttons" class="scope-buttons" role="group" aria-label="範圍"></div>
-            <div id="scope-causes" class="scope-buttons" role="group" aria-label="移除原因" hidden></div>
             <button type="button" id="adjust-curation" class="text-button" data-idle>調整整理規則</button>
           </div>
           <form id="query-form">
@@ -383,7 +369,6 @@
               </label>
               <label class="field" data-targeted-only><span class="sr-only">目標</span><select id="target-id" data-idle></select></label>
               <label class="field"><span class="sr-only">樣本</span><select id="target-sample" data-idle></select></label>
-              <label class="check-line" data-targeted-only><input id="target-attention" type="checkbox" data-idle />只列需先看的目標</label>
             </div>
             <div id="untargeted-search" hidden>
               <label class="field"><span class="sr-only">m/z</span>
@@ -434,14 +419,6 @@
               />
             </div>
             </details>
-            <div class="query-actions">
-              <button class="search-button" type="submit" data-idle>
-                <svg class="icon"><use href="#i-search" /></svg>搜尋
-              </button>
-              <button type="button" id="reset-query" class="text-button" data-idle>
-                清除
-              </button>
-            </div>
           </form>
           <div id="list-summary" class="list-summary"></div>
           <p id="nearest-results-note" class="nearest-results-note" role="status" hidden></p>
@@ -547,14 +524,13 @@
       <header class="xic-heading">
         <div><h2 id="xic-title">XIC</h2></div>
         <div class="xic-heading-actions">
-          <button id="xic-close" type="button" aria-label="關閉曲線，返回結果">← 返回樣本結果</button>
+          <button id="xic-close" type="button" aria-label="返回樣本結果">×</button>
         </div>
       </header>
       <div id="xic-navigation" class="xic-navigation">
         <button id="xic-previous" type="button" aria-label="上一個樣本">←</button>
         <label><span class="sr-only">檢閱樣本</span><select id="xic-sample"></select></label>
         <button id="xic-next" type="button" aria-label="下一個樣本">→</button>
-        <span id="xic-position" class="subtle"></span>
       </div>
       <p id="xic-note" class="xic-note" hidden></p>
       <div id="xic-loading" class="xic-loading" role="status" aria-live="polite">

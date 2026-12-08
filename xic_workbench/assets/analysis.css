@@ -117,7 +117,7 @@
   height: 1px;
   background: var(--line);
 }
-:is(.analysis-page, .tools-page) .page-header h1 {
+.analysis-page .page-header h1 {
   font-size: 1.75rem;
   font-weight: 600;
   letter-spacing: -0.03em;
@@ -406,6 +406,9 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.checklist small:has(button) {
+  white-space: normal;
+}
 .checklist .mono {
   font-size: 0.71875rem;
 }
@@ -615,7 +618,7 @@
   position: relative;
   max-width: none;
 }
-:is(main.analysis-page, main.tools-page) .page-header,
+main.analysis-page .page-header,
 main.analysis-page .analysis-layout,
 main.tools-page .tools-layout {
   max-width: var(--column);
@@ -850,21 +853,23 @@ body.intro .steps > .step:nth-child(4) {
   font-weight: 600;
 }
 .curation-breakdown {
+  grid-template-columns: minmax(0, 1fr);
   margin-top: 0.25rem;
   font-size: 0.8125rem;
 }
-.curation-step-counts {
-  display: grid;
-  gap: 2px;
-  margin: 0;
-  padding: 0;
-  color: var(--muted);
-  font-size: 0.8125rem;
-  list-style: none;
+.curation-breakdown :is(th, td) {
+  padding: 0.3125rem 0.375rem;
+  white-space: nowrap;
 }
 #curation-preview {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.5rem;
+}
+@media (min-width: 981px) {
+  #result-curation .analysis-layout {
+    grid-template-columns: minmax(0, 1fr) 26rem;
+  }
 }
 #curation-preview > p:first-child {
   color: var(--ink);
@@ -1163,6 +1168,9 @@ body.intro .steps > .step:nth-child(4) {
 }
 .tool-head .subtle {
   margin-top: 2px;
+}
+.tool-head > .primary {
+  margin-left: auto;
 }
 .tool-result {
   display: grid;

@@ -1070,7 +1070,6 @@ def test_a_row_that_absorbed_a_listed_nucleoside_leaves_with_it(
         assert member["known_nucleosides_decision"] == "not_evaluated"
         assert groups == [("group_removed_by_feature_filter", "F000001", "F000002")]
         assert removed["F000001"].reason == "命中核苷清單視窗：folded"
-        assert removed["F000002"].cause == "cation_adduct"
         assert removed["F000002"].kept is not None
         assert removed["F000002"].kept.feature_id == "F000001"
 

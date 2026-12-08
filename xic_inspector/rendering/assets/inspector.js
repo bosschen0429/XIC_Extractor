@@ -67,7 +67,6 @@
   const finite=v=>typeof v==='number'&&Number.isFinite(v), fixed=(v,d)=>finite(v)?v.toFixed(d):'未提供';
   const mz=v=>fixed(v,4), rt=v=>fixed(v,2), drt=v=>fixed(v,3);
   const rtMin=v=>finite(v)?`${rt(v)} min`:'未提供', drtMin=v=>finite(v)?`${drt(v)} min`:'未提供';
-  const tickNum=v=>v===0?'0':Math.abs(v)>=1e6?v.toExponential(1):Math.abs(v)>=100?Math.round(v).toLocaleString('en-US'):num(v);
   const num=v=>finite(v)?v.toLocaleString('en-US',{maximumFractionDigits:3}):'未提供';
   const sample=id=>sampleById.get(id), sampleName=id=>sample(id)?.label||id||'未記錄樣本名稱';
   const byGroup=catalog.some(s=>String(s.group_color||'').startsWith('var(--curve-'));
@@ -77,8 +76,14 @@
   const witnesses=item=>Array.isArray(item.witnesses)?item.witnesses:(Array.isArray(item.candidates)?item.candidates:[]);
   const candidateId=w=>w?.candidate_id||w?.id||'', witnessSample=w=>w?.sample_key||w?.sample_id||'';
   const itemTitle=item=>item.title||'已記錄的結果';
-  const state={id:items[0]?.id,visible:new Set(samples.map(s=>s.id))};
-  const curveUi={model:null,query:'',sort:'order',collapsed:new Set(),pinned:null,hover:null,observer:null};
+  function zoomSubject(item){
+    const title=itemTitle(item),mz=/m\/z/.test(title)||!finite(item.precursor_mz)?[]:[`m/z ${item.precursor_mz.toFixed(4)}`];
+    const named=item.kind==='target'||!mz.length;
+    return [...(named?[title]:[]),...mz,...(finite(item.rt_apex_min)?[`RT ${item.rt_apex_min.toFixed(2)} min`]:[])].join(' · ');
+  }
+  const state={id:items[0]?.id,plotted:new Set(samples.map(s=>s.id))};
+  const curveUi={model:null,query:'',pinned:null,hidden:new Set(),groupOf:new Map(),hover:null,observer:null};
+  const shown=id=>state.plotted.has(id)&&!curveUi.hidden.has(curveUi.groupOf.get(id));
   cleanups.push(()=>curveUi.observer?.disconnect());
   let dialogOpener=null;
 
@@ -110,7 +115,6 @@
     const dot=kind=>track&&kinds.has(kind)?`<circle cx="5" cy="5" r="3.6" ${trajectoryMark(kind,'var(--muted)')}/>`:'';
     const label=(count,text)=>c?`${count} ${text}`:text;
     const parts=[];
-    if(c)parts.push(key(`${itemRows(item).length} 個樣本`));
     if(c?c.detect:kinds.has('detected'))parts.push(key(label(c?.detect,originLabels.detected),{point:dot('detected'),dash:''}));
     if(c?c.backfill:kinds.has('backfilled'))parts.push(key(label(c?.backfill,originLabels.backfilled),{point:dot('backfilled'),dash:'6 4'}));
     if(c?.empty)parts.push(key(`${c.empty} 空值`,{dash:'',width:1,stroke:'var(--curve-empty)'}));
@@ -119,7 +123,7 @@
     if(track&&m.far.length)parts.push(key(`離前後針 > ${num(m.threshold_min)} min`,{point:'<circle cx="5" cy="5" r="4.4" fill="none" stroke="var(--warn)" stroke-width="1.3"/>'}));
     return parts.length?`<p class="summary-line curve-legend">${parts.join('')}</p>`:'';
   }
-  const areaText=row=>!has(row,'quantitative_value')?'<span class="area-missing">—</span>':row.quantitative_value===null?`<span class="area-empty">${esc(blankReasons[row.blank_reason]||'空值')}</span>`:row.quantitative_value===0?'0':finite(row.quantitative_value)?row.quantitative_value.toExponential(3):esc(row.quantitative_value);
+  const areaText=row=>!has(row,'quantitative_value')?'<span class="area-missing">—</span>':row.quantitative_value===null?`<span class="area-empty">${esc(blankReasons[row.blank_reason]||'空值')}</span>`:row.quantitative_value===0?'0':finite(row.quantitative_value)?scientific(row.quantitative_value):esc(row.quantitative_value);
   const injectionOrders=data.summary?.injection_order||{};
   function centerSource(curve){
     if(finite(curve.apex_rt))return 'apex';
@@ -155,7 +159,7 @@
     return processed?[processed]:[];
   }
   function curvesForPlot(item){
-    return (item.curves||[]).filter(c=>state.visible.has(c.sample_id));
+    return (item.curves||[]).filter(c=>shown(c.sample_id));
   }
 
   const cellExplain=(notes,risks)=>notes.length||risks.length?`<div class="cell-explain" title="${esc([...notes,...risks].join('；'))}">${notes.length?`<span class="cell-note">${esc(notes.join('；'))}</span>`:''}${risks.length?`<span class="cell-risk">${esc(risks.join('；'))}</span>`:''}</div>`:'';
@@ -183,8 +187,9 @@
       if(!groups.has(row.group))groups.set(row.group,[]);
       groups.get(row.group).push(row);
     }
-    state.visible=new Set(rows.filter(row=>row.plotted).map(row=>row.id));
+    state.plotted=new Set(rows.filter(row=>row.plotted).map(row=>row.id));
     curveUi.model={item,rows,groups:[...groups].map(([name,rows])=>({name,rows:[...rows.filter(row=>row.available),...rows.filter(row=>!row.available)],plotted:rows.filter(row=>row.plotted)}))};
+    curveUi.groupOf=new Map(rows.map(row=>[row.id,row.group]));
     curveUi.pinned=null;curveUi.hover=null;
     return curveUi.model;
   }
@@ -201,60 +206,35 @@
       const note=curveNote(entry);
       return Math.min(width(entry.name),340)+(competition(entry.result).length?22:0)+(note?10+width(note):0);
     };
-    return Math.ceil(Math.max(0,...model.rows.map(row))+155);
+    return Math.ceil(Math.max(0,...model.rows.map(row))+127);
   }
   function curveSampleTable(model){
     const query=curveUi.query.trim().toLocaleLowerCase(),item=model.item,grouped=model.groups.length>1;
     const shown=model.groups.map(group=>({group,rows:group.rows.filter(row=>row.name.toLocaleLowerCase().includes(query))})).filter(entry=>entry.rows.length);
     if(!shown.length)return '<p class="curve-list-empty">沒有符合的樣本</p>';
     const columns=Math.min(6,Math.max(1,Math.ceil(shown.reduce((count,entry)=>count+entry.rows.length,0)/4)));
-    const sortButton=(key,text)=>`<button type="button" class="curve-sort" data-curve-sort="${key}" aria-pressed="${curveUi.sort===key}">${text}</button>`;
-    const labels=first=>`<tr${first?'':' aria-hidden="true"'}><th>${first?'<input type="checkbox" data-curve-all aria-label="在圖中顯示全部樣本">':''}</th><th>${first?sortButton('order','樣本'):'樣本'}</th><th class="num">${first?sortButton('area','Area'):'Area'}</th></tr>`;
-    const area=row=>finite(row.result.quantitative_value)?row.result.quantitative_value:-Infinity;
-    const ordered=rows=>curveUi.sort==='area'?[...rows].sort((a,b)=>area(b)-area(a)):[...rows].sort((a,b)=>(finite(a.order)?a.order:Infinity)-(finite(b.order)?b.order:Infinity));
+    const labels=first=>`<tr${first?'':' aria-hidden="true"'}><th><span class="sr-only">樣本</span></th><th class="num">Area</th></tr>`;
+    const ordered=rows=>[...rows].sort((a,b)=>(finite(a.order)?a.order:Infinity)-(finite(b.order)?b.order:Infinity));
     const body=shown.map(({group,rows})=>{
-      const open=!curveUi.collapsed.has(group.name);
-      const heading=grouped?`<tr class="curve-group-row"><th colspan="3"><input type="checkbox" data-curve-group="${esc(group.name)}" aria-label="顯示 ${esc(group.name)} 整組"><button type="button" class="curve-collapse" data-curve-collapse="${esc(group.name)}" aria-expanded="${open}" aria-label="${open?'收合':'展開'} ${esc(group.name)} 組別"><span class="curve-chevron" aria-hidden="true">›</span>${groupDot(group)}<span class="curve-group-name">${esc(group.name)}</span><span class="curve-group-count" data-curve-count="${esc(group.name)}"></span></button></th></tr>`:'';
-      return `<tbody class="curve-sample-group"${open?'':' data-collapsed'}>${heading}${[...ordered(rows.filter(row=>row.available)),...ordered(rows.filter(row=>!row.available))].map(row=>{
+      const heading=grouped?`<tr class="curve-group-row"><th colspan="2"><label class="curve-group-toggle"><input type="checkbox" data-curve-group="${esc(group.name)}" aria-label="顯示 ${esc(group.name)} 整組" ${curveUi.hidden.has(group.name)?'':'checked'} ${group.plotted.length?'':'disabled'}>${groupDot(group)}<span class="curve-group-name">${esc(group.name)}</span></label></th></tr>`:'';
+      return `<tbody class="curve-sample-group">${heading}${[...ordered(rows.filter(row=>row.available)),...ordered(rows.filter(row=>!row.available))].map(row=>{
         const result=row.result,valued=has(result,'quantitative_value')&&result.quantitative_value!==null,contested=competition(result);
         const risks=result.risk_labels||[];
         const curve=row.requestable?`<button type="button" class="row-action" data-request-curve="${esc(row.id)}" aria-label="讀 ${esc(row.name)} 的 RAW">讀 RAW</button>`:esc(curveNote(row));
-        return `<tr class="curve-sample-row${row.plotted?'':' curve-unavailable'}" data-sample-id="${esc(row.id)}"><td><input type="checkbox" data-sample-visible="${esc(row.id)}" aria-label="在圖中顯示 ${esc(row.name)}" ${state.visible.has(row.id)?'checked':''} ${row.plotted?'':'disabled'}></td><td class="cell-sample"><button type="button" class="curve-sample-focus" data-curve-focus="${esc(row.id)}" aria-label="聚焦 ${esc(row.name)}" aria-pressed="false" ${row.plotted?'':'disabled'}><svg class="curve-swatch" aria-hidden="true" viewBox="0 0 28 8">${row.available?`<line x1="1" y1="4" x2="27" y2="4" stroke="${curveColor(item,row.id)}" stroke-width="${emptySample(item,row.id)?1:2.2}" stroke-dasharray="${row.dash}"/>`:''}</svg><span class="curve-sample-name" aria-hidden="true">${esc(row.name)}</span>${contested.length?'<svg class="competition-mark" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 11.5V1.2"/><path d="M2.5 1.2h7L7.7 3.8l1.8 2.6h-7z"/></svg>':''}</button>${valued?`<span class="sr-only">${esc(originLabel(result.support_origin))}</span>`:''}${cellExplain([],risks)}${curve?`<span class="cell-curve">${curve}</span>`:''}</td><td class="num">${areaText(result)}</td></tr>`;
+        return `<tr class="curve-sample-row${row.plotted?'':' curve-unavailable'}" data-sample-id="${esc(row.id)}"><td class="cell-sample"><button type="button" class="curve-sample-focus" data-curve-focus="${esc(row.id)}" aria-label="聚焦 ${esc(row.name)}" aria-pressed="false" ${row.plotted?'':'disabled'}><svg class="curve-swatch" aria-hidden="true" viewBox="0 0 28 8">${row.available?`<line x1="1" y1="4" x2="27" y2="4" stroke="${curveColor(item,row.id)}" stroke-width="${emptySample(item,row.id)?1:2.2}" stroke-dasharray="${row.dash}"/>`:''}</svg><span class="curve-sample-name" aria-hidden="true">${esc(row.name)}</span>${contested.length?'<svg class="competition-mark" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 11.5V1.2"/><path d="M2.5 1.2h7L7.7 3.8l1.8 2.6h-7z"/></svg>':''}</button>${valued?`<span class="sr-only">${esc(originLabel(result.support_origin))}</span>`:''}${cellExplain([],risks)}${curve?`<span class="cell-curve">${curve}</span>`:''}</td><td class="num">${areaText(result)}</td></tr>`;
       }).join('')}</tbody>`;
     }).join('');
     return `<table class="curve-sample-table" style="--cell-width:${sampleColumnWidth(model)}px;--cell-max:${columns}"><thead>${labels(true)}${labels(false).repeat(columns-1)}</thead>${body}</table>`;
-  }
-  function syncCurveSelection(){
-    const model=curveUi.model;
-    const inputs=[...root.querySelectorAll('[data-curve-group]')],counts=[...root.querySelectorAll('[data-curve-count]')];
-    for(const group of model.groups){
-      const selected=group.plotted.filter(row=>state.visible.has(row.id)).length;
-      for(const input of inputs){
-        if(input.dataset.curveGroup!==group.name)continue;
-        input.checked=selected>0&&selected===group.plotted.length;
-        input.indeterminate=selected>0&&selected<group.plotted.length;
-        input.disabled=!group.plotted.length;
-        input.setAttribute('aria-checked',input.indeterminate?'mixed':String(input.checked));
-      }
-      for(const count of counts){
-        if(count.dataset.curveCount===group.name)count.textContent=`${selected}/${group.plotted.length}`;
-      }
-    }
-    for(const input of root.querySelectorAll('[data-sample-visible]'))input.checked=state.visible.has(input.dataset.sampleVisible);
-    const plotted=model.rows.filter(row=>row.plotted),selected=plotted.filter(row=>state.visible.has(row.id)).length,all=root.querySelector('[data-curve-all]');
-    if(all){all.checked=selected>0&&selected===plotted.length;all.indeterminate=selected>0&&selected<plotted.length;all.disabled=!plotted.length;}
-    if(curveUi.pinned&&!state.visible.has(curveUi.pinned))curveUi.pinned=null;
-    applyCurveEmphasis();
   }
   function curveLineOpacity(id){
     const focused=curveUi.hover||curveUi.pinned;
     return focused?(id===focused?1:.15):.92;
   }
   function applyCurveEmphasis(){
+    const focused=curveUi.hover||curveUi.pinned;
     for(const line of root.querySelectorAll('svg[data-curve-chart] polyline[data-sample-id]')){
       line.style.opacity=String(curveLineOpacity(line.dataset.sampleId));
     }
-    const focused=curveUi.hover||curveUi.pinned;
     for(const point of root.querySelectorAll('[data-trajectory-sample]')){
       point.style.opacity=String(!focused||point.dataset.trajectorySample===focused?1:.2);
       point.classList.toggle('is-pinned',point.dataset.trajectorySample===curveUi.pinned);
@@ -267,6 +247,7 @@
       row.classList.toggle('is-pinned',row.dataset.sampleId===curveUi.pinned);
       row.querySelector('[data-curve-focus]').setAttribute('aria-pressed',String(row.dataset.sampleId===curveUi.pinned));
     }
+    for(const row of root.querySelectorAll('.curve-sample-row'))row.classList.toggle('is-off',state.plotted.has(row.dataset.sampleId)&&!shown(row.dataset.sampleId));
     if($('curve-clear-focus'))$('curve-clear-focus').hidden=!curveUi.pinned;
     markCompetitionPeers(focused);
   }
@@ -382,7 +363,7 @@
     const chart=plotted?`<section class="curve-main" aria-label="層析圖（峰頂置中）"><div class="svg-container" id="svg-raw"></div></section>`:'';
     const track=hasTrajectory(item)?`<section class="trajectory" aria-label="峰頂 RT 軌跡"><div class="svg-container" id="trajectory-plot"></div></section>`:'';
     setHTML($('workspace-content'),`<section class="curve-section" id="curve-workspace"><div class="curve-head">${curveLegend(item)}${tools}</div><div class="curve-views">${track}${chart}</div><section class="curve-samples" aria-label="樣本"><div class="curve-list-tools"><input type="search" id="curve-search" aria-label="搜尋樣本名稱" placeholder="搜尋樣本" value="${esc(curveUi.query)}"><span class="curve-list-actions">${unread>1?`<button type="button" class="row-action" data-request-curve-all>讀其餘 ${unread} 個 RAW</button>`:''}<button type="button" id="curve-clear-focus" data-curve-clear aria-label="解除聚焦" title="解除聚焦" hidden>×</button></span></div><div class="curve-sample-list" id="curve-sample-list">${curveSampleTable(model)}</div></section><div class="curve-tooltip" id="curve-tooltip" role="tooltip" hidden></div></section>`);
-    syncSignalSwitch();syncCurveSelection();
+    syncSignalSwitch();applyCurveEmphasis();
     const sized=$('svg-raw')||$('trajectory-plot');
     if(!sized)return;
     drawCurveWorkspacePlot();
@@ -392,9 +373,6 @@
     });
     curveUi.observer.observe(sized);
   }
-  function changeCurveVisibility(update){
-    hideCurveTooltip();update();syncCurveSelection();drawCurveWorkspacePlot();
-  }
   function curveWorkspaceClick(event){
     const request=event.target.closest('[data-request-curve],[data-request-curve-all]');
     if(request){
@@ -402,42 +380,37 @@
       onRequestCurves({item_id:model.item.id,sample_ids:request.dataset.requestCurve?[request.dataset.requestCurve]:model.rows.filter(row=>row.requestable).map(row=>row.id)});
       return true;
     }
-    const sort=event.target.closest('[data-curve-sort]');
-    if(sort){
-      curveUi.sort=sort.dataset.curveSort;setHTML($('curve-sample-list'),curveSampleTable(curveUi.model));syncCurveSelection();return true;
-    }
-    const collapse=event.target.closest('[data-curve-collapse]');
-    if(collapse){
-      const group=collapse.dataset.curveCollapse,open=curveUi.collapsed.has(group);
-      if(open)curveUi.collapsed.delete(group);else curveUi.collapsed.add(group);
-      collapse.setAttribute('aria-expanded',String(open));
-      collapse.setAttribute('aria-label',`${open?'收合':'展開'} ${group} 組別`);
-      collapse.closest('.curve-sample-group').toggleAttribute('data-collapsed',!open);return true;
-    }
     if(event.target.closest('[data-curve-clear]')){
-      curveUi.pinned=null;hideCurveTooltip();revealPinnedRow();return true;
+      curveUi.pinned=null;hideCurveTooltip();applyCurveEmphasis();return true;
     }
     const focus=event.target.closest('[data-curve-focus]');
     if(focus){
-      const id=focus.dataset.curveFocus;
-      curveUi.pinned=curveUi.pinned===id?null:id;
-      if(!state.visible.has(id))changeCurveVisibility(()=>state.visible.add(id));
-      else applyCurveEmphasis();
-      return true;
+      pinSample(focus.dataset.curveFocus);return true;
     }
     const point=event.target.closest('[data-trajectory-sample]')&&nearestTrajectoryPoint(event);
     if(point){
-      const id=point.dataset.trajectorySample;
-      if(curveUi.model.rows.find(row=>row.id===id)?.plotted){curveUi.pinned=curveUi.pinned===id?null:id;applyCurveEmphasis();revealPinnedRow();}
+      if(curveUi.model.rows.find(row=>row.id===point.dataset.trajectorySample)?.plotted)pinSample(point.dataset.trajectorySample);
       return true;
     }
     const svg=event.target.closest('svg[data-curve-chart]');
     if(svg){
       const nearest=nearestCurve(svg,event);
-      if(nearest){curveUi.pinned=curveUi.pinned===nearest.line.dataset.sampleId?null:nearest.line.dataset.sampleId;applyCurveEmphasis();revealPinnedRow();}
+      if(nearest)pinSample(nearest.line.dataset.sampleId);
       return true;
     }
     return false;
+  }
+  function pinSample(id){
+    curveUi.pinned=curveUi.pinned===id?null:id;
+    if(curveUi.pinned&&!shown(id))showGroup(curveUi.groupOf.get(id),true);
+    applyCurveEmphasis();revealPinnedRow();
+  }
+  function showGroup(name,on){
+    if(on)curveUi.hidden.delete(name);else curveUi.hidden.add(name);
+    const input=root.querySelector(`[data-curve-group="${CSS.escape(name)}"]`);
+    if(input)input.checked=on;
+    if(curveUi.pinned&&!shown(curveUi.pinned))curveUi.pinned=null;
+    drawCurveWorkspacePlot();hideCurveTooltip();
   }
   function revealPinnedRow(){
     if(curveUi.pinned)root.querySelector(`.curve-sample-row[data-sample-id="${CSS.escape(curveUi.pinned)}"]`)?.scrollIntoView({block:'nearest'});
@@ -481,28 +454,15 @@
     root.addEventListener('click',event=>{
       if(curveWorkspaceClick(event))event.stopPropagation();
     },true);
-    $('detail-panel').addEventListener('change',event=>{
-      const input=event.target;
-      if(input.dataset.curveGroup!==undefined){
-        const group=curveUi.model.groups.find(group=>group.name===input.dataset.curveGroup);
-        changeCurveVisibility(()=>group.plotted.forEach(row=>{
-          if(input.checked)state.visible.add(row.id);else state.visible.delete(row.id);
-        }));
-      }else if(input.dataset.curveAll!==undefined){
-        changeCurveVisibility(()=>{
-          state.visible=new Set(input.checked?curveUi.model.rows.filter(row=>row.plotted).map(row=>row.id):[]);
-        });
-      }else if(input.dataset.sampleVisible&&curveUi.model){
-        changeCurveVisibility(()=>{
-          if(input.checked)state.visible.add(input.dataset.sampleVisible);else state.visible.delete(input.dataset.sampleVisible);
-        });
-      }else return;
-      event.stopPropagation();
+    root.addEventListener('change',event=>{
+      const name=event.target.dataset.curveGroup;
+      if(name===undefined||!curveUi.model)return;
+      event.stopPropagation();showGroup(name,event.target.checked);
     },true);
     root.addEventListener('input',event=>{
       if(event.target.dataset.inspectorId!=='curve-search')return;
       curveUi.query=event.target.value;hideCurveTooltip();
-      setHTML($('curve-sample-list'),curveSampleTable(curveUi.model));syncCurveSelection();
+      setHTML($('curve-sample-list'),curveSampleTable(curveUi.model));applyCurveEmphasis();
     });
     root.addEventListener('pointerover',event=>{
       const row=event.target.closest('.curve-sample-row');
@@ -515,7 +475,7 @@
     root.addEventListener('pointermove',event=>{
       const svg=event.target.closest('svg[data-curve-chart]');if(!svg)return;
       const nearest=nearestCurve(svg,event);
-      if(nearest)showCurveTooltip(nearest.line.dataset.sampleId,event,svg,`距中心 ${timeValue(nearest.rt,'centered')} · 訊號 ≈ ${num(nearest.signal)}`,nearest.line.dataset.curveOrigin);
+      if(nearest)showCurveTooltip(nearest.line.dataset.sampleId,event,svg,`距中心 ${timeValue(nearest.rt,'centered')} · 訊號 ≈ ${scientific(nearest.signal)}`,nearest.line.dataset.curveOrigin);
       else hideCurveTooltip();
     });
     root.addEventListener('pointerout',event=>{
@@ -543,7 +503,7 @@
     const W=width||(wide?1060:760),H=presentation.height??(width?420:330),L=62,T=24,IW=W-88,IH=H-82,x=v=>L+(v-lo)/(hi-lo)*IW,y=v=>T+IH-(v-lowY)/(highY-lowY)*IH;
     const clipId=`curve-window-${axis}${mode==='curves'?(width?'-main':'-zoom'):''}`;
     let svg=`<defs><clipPath id="${clipId}"><rect x="${L}" y="${T}" width="${IW}" height="${IH}"/></clipPath></defs><text x="8" y="14" class="plot-label">訊號強度</text>`;
-    for(let i=0;i<=4;i++){const v=lowY+(highY-lowY)*i/4;svg+=`<line x1="${L}" y1="${y(v)}" x2="${L+IW}" y2="${y(v)}" class="plot-grid"/><text x="${L-8}" y="${y(v)+4}" text-anchor="end" class="plot-label">${tickNum(v)}</text>`;}
+    for(let i=0;i<=4;i++){const v=lowY+(highY-lowY)*i/4;svg+=`<line x1="${L}" y1="${y(v)}" x2="${L+IW}" y2="${y(v)}" class="plot-grid"/><text x="${L-8}" y="${y(v)+4}" text-anchor="end" class="plot-label">${scientific(v,1)}</text>`;}
     svg+=`<path d="M${L},${T}V${T+IH}H${L+IW}" class="plot-axis"/>`;
     const ticks=[0,1,2,3,4].map(i=>lo+(hi-lo)*i/4),wholeSeconds=ticks.every(v=>Math.abs(v-Math.round(v))<1e-6);
     ticks.forEach((v,i)=>{svg+=`<text x="${x(v)}" y="${H-32}" text-anchor="${width&&i===0?'start':width&&i===4?'end':'middle'}" class="plot-label">${axis==='centered'?fixed(Math.abs(v)<1e-9?0:v,wholeSeconds?0:1):rt(v)}</text>`;});
@@ -595,7 +555,7 @@
     const deviation=new Map(m.far.map(f=>[f.sample_id,f.deviation_min]));
     trajectoryPoints(item).forEach(p=>{
       const sid=p.sample_key;
-      if(!state.visible.has(sid))return;
+      if(!shown(sid))return;
       const cx=x(p.injection_order),cy=y(p.apex_rt_min),circled=far.has(sid),kind=originClass(curveOrigin(item,sid));
       const mark=`<circle class="trajectory-mark" cx="${cx}" cy="${cy}" r="4" ${trajectoryMark(kind,curveColor(item,sid))}/>`;
       const ring=circled?`<circle cx="${cx}" cy="${cy}" r="8" fill="none" stroke="var(--warn)" stroke-width="1.3"/>`:'';
@@ -627,18 +587,12 @@
       return;
     }
   }
-  $('detail-panel').addEventListener('change',event=>{
-    const sample=event.target.dataset.sampleVisible;
-    if(!sample)return;
-    if(event.target.checked)state.visible.add(sample);else state.visible.delete(sample);
-    detail();
-  });
   $('detail-panel').addEventListener('click',event=>{
     const item=items.find(i=>i.id===state.id);if(!item)return;
     const zoom=event.target.closest('[data-zoom]');
     if(!zoom)return;
     dialogOpener=zoom;
-    $('zoom-title').textContent=`${itemTitle(item)} · 所有可見樣本 · ${timeAxisTitle(zoom.dataset.zoom)}`;
+    $('zoom-title').textContent=zoomSubject(item);
     setHTML($('zoom-container'),plot(item,zoom.dataset.zoom)+(mode==='curves'?curveWindowNotes(item):''));
     $('zoom-dialog').showModal();
     if(mode==='curves')applyCurveEmphasis();

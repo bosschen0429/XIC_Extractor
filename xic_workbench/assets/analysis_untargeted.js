@@ -135,9 +135,9 @@ async function applyMethodDetails(data, preset, overrides = {}) {
     "預設分析完整採集範圍；任一端留空沿用該 RAW 的起點／終點。",
     "settings-notice span-all",
   );
-  cropFields.hidden = !hasCrop;
+  cropFields.hidden = cropNote.hidden = !hasCrop;
   crop.addEventListener("change", () => {
-    cropFields.hidden = !crop.checked;
+    cropFields.hidden = cropNote.hidden = !crop.checked;
     lock();
   });
   if (cropFields.childElementCount) tuning.append(cropLabel, cropNote, cropFields);

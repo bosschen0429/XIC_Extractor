@@ -57,7 +57,7 @@ import {
   reloadIstd,
   saveUntargeted,
 } from "./analysis_untargeted.js";
-import { ready, resumePosition, session } from "./workspace.js";
+import { ready, resumePosition, session, showSourceForm } from "./workspace.js";
 
 connectPage({
   busy: () => Boolean(analysis?.snapshot.busy) || sampleMetadata.saving,
@@ -218,6 +218,9 @@ try {
     prepareResult(initialReview.page);
     if (reloadedOnResult || initialReview.opened) showMode("result");
     if (reloadedOnResult) resumePosition();
+  } else if (!initialReview && (await session).defaults.source) {
+    showMode("result");
+    showSourceForm(true);
   }
   markBooted();
   checklist("targeted");

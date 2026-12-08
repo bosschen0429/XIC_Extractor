@@ -468,23 +468,62 @@ def test_review_follows_the_preview_of_an_unpublished_curation(tmp_path):
         assert page["curation_preview"]
         assert page["overview"]["matrix_count"] == 1
         assert [i["group_id"] for i in page["items"]] == ["a-complete"]
-        page = workspace.query(
-            page["result_id"],
-            {"review_scope": "curation_removed", "curation_cause": "isotope"},
-        )
-        assert [(i["group_id"], i["curation_reason"]) for i in page["items"]] == [
-            ("b-missing", "13C 同位素")
-        ]
+        page = workspace.query(page["result_id"], {"review_scope": "curation_removed"})
+        reasons = {i["group_id"]: i["curation_reason"] for i in page["items"]}
+        assert sorted(reasons) == ["b-missing", "z-priority"]
+        assert reasons["b-missing"] == "13C 同位素"
         assert page["overview"]["curation_removed_count"] == 2
-        assert [(c["key"], c["count"]) for c in page["curation_causes"]] == [
-            ("isotope", 1),
-            ("cation_adduct", 1),
-        ]
-        with pytest.raises(ValueError, match="沒有這個移除原因"):
-            workspace.query(
-                page["result_id"],
-                {"review_scope": "curation_removed", "curation_cause": "multimer"},
+    finally:
+        workspace.close()
+
+
+def test_review_follows_a_preview_that_rewrites_the_opened_curation(
+    tmp_path, monkeypatch
+):
+    """After export the review shows the published curation; a preview that
+    would write the same Matrix still leads to its rows, a different one not."""
+    from tests.matrix_curation_fixtures import published_curation
+    from xic_extractor.matrix_curation.export import CurationEvaluation
+    from xic_workbench import matrix_curation
+
+    report, _ = create_review_batch(tmp_path)
+    report.rename(tmp_path / "alignment_explanation.sqlite")
+    folder = published_curation(
+        tmp_path / "matrix_curation_20261101_090000",
+        tmp_path,
+        [
+            {"feature_id": "a-complete", "decision": "keep"},
+            {"feature_id": "b-missing", "decision": "keep"},
+            {
+                "feature_id": "z-priority",
+                "same_compound_representative_feature_id": "b-missing",
+                "same_compound_relation": "13C_M+1",
+                "decision": "drop",
+                "decision_reason": "dropped_by:same_compound",
+            },
+        ],
+    )
+
+    class Preview:
+        def preview_curation(self, config_dir, values):
+            return CurationEvaluation(
+                {},
+                {"inputs": {"source_dir": str(Path(values["source_dir"]).resolve())}},
+                {"kept": 2},
+                source_digests=(),
             )
+
+    twin = {"path": folder / "analysis_matrix.tsv"}
+    monkeypatch.setattr(matrix_curation, "published_twin", lambda _: twin["path"])
+    workspace = review_workspace(config_dir=tmp_path / "config")
+    workspace.analysis.curation = Preview()
+    try:
+        page = workspace.open(str(tmp_path))
+        assert page["curation"]["name"] == folder.name
+        values = {"source_dir": str(tmp_path)}
+        assert workspace.preview_curation(values)["review_follows"]
+        twin["path"] = None
+        assert not workspace.preview_curation(values)["review_follows"]
     finally:
         workspace.close()
 

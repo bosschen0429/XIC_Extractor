@@ -63,8 +63,7 @@
             <button id="target-import" type="button" data-analysis-idle>瀏覽</button>
           </div>
           <p id="target-start" class="target-start">
-            還沒有清單？<button id="target-from-example" type="button" class="text-button" data-analysis-idle>從範例開始</button>
-            或按「新增目標」。
+            <button id="target-from-example" type="button" class="text-button" data-analysis-idle>從範例開始</button>
           </p>
           <p id="target-import-status" role="status" aria-live="polite"></p>
         </div>
@@ -133,9 +132,7 @@
           </button>
         </div>
         <div class="step-body">
-          <label class="field"
-            >方法<select id="u-preset" data-analysis-idle></select
-          ></label>
+          <select id="u-preset" aria-label="方法" data-analysis-idle></select>
           <div id="method-preview" class="chip-row method-preview"></div>
         </div>
       </section>
@@ -184,12 +181,7 @@
   </div>
 </main>
 
-<main id="workspace-tools" class="page tools-page" hidden>
-  <header class="page-header">
-    <div>
-      <h1>工具</h1>
-    </div>
-  </header>
+<main id="workspace-tools" class="page tools-page" aria-label="工具" hidden>
   <div class="tools-layout">
     <nav class="tools-nav" aria-label="工具">
       <button type="button" data-tool="timeline" aria-current="page">
@@ -199,12 +191,9 @@
         <strong>DDA 排除清單</strong><small>空白 RAW → Method Editor CSV</small>
       </button>
     </nav>
-    <section id="tool-timeline" class="card tool-panel" aria-labelledby="timeline-title">
+    <section id="tool-timeline" class="card tool-panel" aria-label="儀器狀態">
       <div class="tool-head">
-        <div>
-          <h2 id="timeline-title">儀器狀態</h2>
-          <p class="subtle">找出儀器數值和前後針明顯不同的針；只讀 RAW，不改數值。</p>
-        </div>
+        <p class="subtle">只讀 RAW，不改數值。</p>
         <button type="button" id="timeline-start" form="timeline-form" class="primary" data-analysis-idle>
           <svg class="icon"><use href="#i-play" /></svg>檢查
         </button>
@@ -225,12 +214,9 @@
       <div class="job-slot" data-job-slot="timeline"></div>
       <section id="timeline-result" class="tool-result" aria-label="儀器狀態結果" hidden></section>
     </section>
-    <section id="tool-exclusion" class="card tool-panel" aria-labelledby="exclusion-title" hidden>
+    <section id="tool-exclusion" class="card tool-panel" aria-label="DDA 排除清單" hidden>
       <div class="tool-head">
-        <div>
-          <h2 id="exclusion-title">DDA 排除清單</h2>
-          <p class="subtle">每次在配方旁建立新結果資料夾，不覆寫舊結果。</p>
-        </div>
+        <p class="subtle">每次在配方旁建立新結果資料夾，不覆寫舊結果。</p>
         <button type="button" id="exclusion-start" form="exclusion-form" class="primary" data-analysis-idle>
           <svg class="icon"><use href="#i-play" /></svg>產生排除清單
         </button>
@@ -263,20 +249,7 @@
   </div>
 </main>
 
-<details id="result-curation" class="analysis-page" hidden>
-  <summary>
-    <span>整理矩陣</span>
-    <button
-      type="button"
-      form="curation-form"
-      id="curation-export"
-      disabled
-      class="primary"
-      data-analysis-idle
-    >
-      <svg class="icon"><use href="#i-download" /></svg><span>下載整理後矩陣</span>
-    </button>
-  </summary>
+<section id="result-curation" class="analysis-page" aria-label="整理矩陣" hidden>
   <div class="analysis-layout">
     <div class="analysis-main">
       <form id="curation-form" class="steps">
@@ -288,10 +261,9 @@
           </div>
           <div class="step-body">
             <ul id="curation-source" class="checklist"></ul>
-            <details id="curation-input-tools">
-              <summary>改用其他來源（選用）</summary>
-              <div id="curation-overrides"></div>
-            </details>
+            <input id="curation-sample_metadata" type="hidden" />
+            <input id="curation-istd" type="hidden" />
+            <input id="curation-nucleosides" type="hidden" />
           </div>
         </section>
         <section class="card step">
@@ -308,12 +280,22 @@
       <section class="card run-card">
         <h2>整理結果</h2>
         <div id="curation-preview" aria-live="polite"></div>
+        <button
+          type="button"
+          form="curation-form"
+          id="curation-export"
+          disabled
+          class="primary"
+          data-analysis-idle
+        >
+          <svg class="icon"><use href="#i-download" /></svg><span>下載整理後矩陣</span>
+        </button>
       </section>
       <div class="job-slot" data-job-slot="curation"></div>
       <section id="curation-result" class="card result-card" hidden></section>
     </aside>
   </div>
-</details>
+</section>
 
 <template id="sample-step-template">
   <div class="step-head">
@@ -368,7 +350,7 @@
   <div class="dialog-body">
     <div class="target-toolbar">
       <input id="target-filter" type="search" placeholder="搜尋目標" aria-label="搜尋目標；符合的目標會被選取" />
-      <span id="target-selection" class="target-selection" aria-live="polite">框選列號或搜尋以批次設定</span>
+      <span id="target-selection" class="target-selection" aria-live="polite"></span>
       <div id="target-bulk" class="target-bulk" hidden>
         <label>CID-NL 中性丟失（Da）<input id="target-bulk-cid" list="cid-nl-losses" inputmode="decimal" placeholder="例如 116.0474" /></label>
         <label>Delta Mass Δm/z<input id="target-bulk-delta" placeholder="例如 +1.0021, +4.0052" /></label>
@@ -504,7 +486,7 @@
       >
       <p id="method-combine-fixed" class="method-combine-fixed" hidden>組合：兩者都要符合</p>
     </div>
-    <p class="subtle">套用後可執行本批次；要在重開工作區後繼續用，請按保存批次設定。另存方法檔可供其他批次使用。</p>
+    <p class="subtle">套用只影響本批次；保存批次設定才會保留。</p>
     <section class="evidence-card">
       <label class="evidence-toggle"><input id="method-cid-on" type="checkbox" /> <strong>CID-NL 中性丟失</strong> <span class="subtle">MS2 失去固定質量的片段</span></label>
       <div id="method-cid-body"></div>

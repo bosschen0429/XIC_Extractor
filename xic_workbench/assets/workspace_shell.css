@@ -30,6 +30,16 @@ body:has(#analysis-result:not([hidden])) {
   align-items: center;
   gap: 0.625rem;
   justify-self: start;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  transition: opacity 0.15s ease;
+}
+.brand:hover {
+  background: transparent;
+  opacity: 0.78;
 }
 .brand-mark {
   display: block;

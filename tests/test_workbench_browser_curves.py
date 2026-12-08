@@ -52,7 +52,6 @@ def test_reload_after_feature_curves_returns_to_that_feature_and_its_curves(
     _open_results(page)
     page.locator("#source").fill(str(db))
     page.locator("#open-form button[type=submit]").click()
-    page.get_by_role("button", name="瀏覽矩陣 feature").click()
     review = _wait_for_curve_report(page, inline=True)
     expect(
         review.locator("[data-inspector-id='svg-raw'] polyline").first
@@ -121,7 +120,6 @@ def test_untargeted_curves_and_saved_values_share_one_review(
     _open_results(page)
     page.locator("#source").fill(str(db))
     page.locator("#open-form button[type=submit]").click()
-    page.get_by_role("button", name="瀏覽矩陣 feature").click()
     if sample_count > 1:
         shown = page.locator("#inline-curve-review")
         polylines = shown.locator("[data-inspector-id='svg-raw'] polyline")
@@ -198,7 +196,6 @@ def test_raw_curve_read_never_locks_review_and_a_new_action_replaces_it(
     _open_results(page)
     page.locator("#source").fill(str(report))
     page.locator("#open-form button[type=submit]").click()
-    page.get_by_role("button", name="瀏覽矩陣 feature").click()
     page.locator("#nearest-mz").press("Enter")
     expect(page.locator("#item-list button")).to_have_count(3)
     expect(page.locator("#selection")).to_be_visible()
@@ -245,7 +242,6 @@ def test_cancel_confirmation_only_updates_the_current_curve_job(
     _open_results(page)
     page.locator("#source").fill(str(report))
     page.locator("#open-form button[type=submit]").click()
-    page.get_by_role("button", name="瀏覽矩陣 feature").click()
     first = page.locator('#item-list button[data-item-id*="a-complete"]')
     next_item = page.locator('#item-list button[data-item-id*="z-priority"]')
     first.click()
@@ -314,7 +310,6 @@ def test_starting_analysis_ends_the_curve_job_and_its_poll(
     _open_results(page)
     page.locator("#source").fill(str(report))
     page.locator("#open-form button[type=submit]").click()
-    page.get_by_role("button", name="瀏覽矩陣 feature").click()
     page.locator("#item-list button").first.click()
     _configure_curve_sources(page, tmp_path, tmp_path)
     _read_unread_curves(page)
@@ -360,7 +355,6 @@ def test_saved_curves_show_without_raw_and_unsaved_items_wait_for_a_request(
     _open_results(page)
     page.locator("#source").fill(str(report))
     page.locator("#open-form button[type=submit]").click()
-    page.get_by_role("button", name="瀏覽矩陣 feature").click()
     expect(page.locator("#item-list .item[aria-current=true]")).to_have_count(1)
     _wait_for_curve_report(page, inline=True)
     curve_requests.clear()
@@ -406,7 +400,6 @@ def test_untargeted_curves_take_the_colour_of_their_sample_info_group(
     _open_results(page)
     page.locator("#source").fill(str(report))
     page.locator("#open-form button[type=submit]").click()
-    page.get_by_role("button", name="瀏覽矩陣 feature").click()
     _configure_curve_sources(page, tmp_path, tmp_path)
     review = _wait_for_curve_report(page, inline=True)
     review.get_by_role("button", name="讀其餘 3 個 RAW", exact=True).click()
@@ -459,7 +452,6 @@ def test_group_position_curves_are_labelled_and_leave_saved_empty_cell_unchanged
     _open_results(page)
     page.locator("#source").fill(str(report))
     page.locator("#open-form button[type=submit]").click()
-    page.get_by_role("button", name="瀏覽矩陣 feature").click()
     _configure_curve_sources(page, tmp_path, tmp_path)
     review = _wait_for_curve_report(page, inline=True)
     points = review.locator("svg[data-trajectory] .trajectory-mark")
@@ -477,9 +469,7 @@ def test_group_position_curves_are_labelled_and_leave_saved_empty_cell_unchanged
     review.get_by_role("button", name="讀其餘 2 個 RAW", exact=True).click()
     expect(curves).to_have_count(3)
     expect(review).not_to_contain_text("無法置中")
-    expect(review.locator(".summary-line")).to_have_text(
-        "3 個樣本1 detected1 MS1-only1 空值"
-    )
+    expect(review.locator(".summary-line")).to_have_text("1 detected1 MS1-only1 空值")
     expect(review.locator('polyline[data-sample-id="S1"]')).to_have_attribute(
         "stroke-dasharray", ""
     )
@@ -504,18 +494,14 @@ def test_group_position_curves_are_labelled_and_leave_saved_empty_cell_unchanged
     review.get_by_role("checkbox", name="顯示 Sample 整組", exact=True).uncheck()
     expect(curves).to_have_count(1)
     expect(curves).to_have_attribute("data-sample-id", "S3")
-    review.get_by_role("checkbox", name="顯示 QC 整組", exact=True).uncheck()
-    expect(curves).to_have_count(0)
     review.get_by_role("checkbox", name="顯示 Sample 整組", exact=True).check()
-    expect(curves).to_have_count(2)
-    review.get_by_role("checkbox", name="顯示 QC 整組", exact=True).check()
     expect(curves).to_have_count(3)
 
     def saved(sample: str):
         return review.locator(f'.curve-sample-row[data-sample-id="{sample}"]')
 
-    expect(saved("S1")).to_contain_text("1.000e+2")
-    expect(saved("S2")).to_contain_text("2.000e+2")
+    expect(saved("S1")).to_contain_text("1.00E+02")
+    expect(saved("S2")).to_contain_text("2.00E+02")
     expect(saved("S3")).to_contain_text("空值")
     expect(saved("S3")).to_contain_text("空值樣本的檢閱曲線")
     expect(review.locator("[data-request-curve]")).to_have_count(0)
@@ -698,8 +684,8 @@ def test_curve_history_restores_snapshot_after_pending_load(
     expect(review).to_have_attribute("data-view-id", view_id)
     expect(page.locator("#target-id")).to_have_value("Analyte")
     expect(review.locator(".tx-sample-name")).to_have_text("S3")
-    expect(review.locator(".tx-chart-meta").nth(0)).to_contain_text("面積 5.55e+1")
-    expect(review.locator(".tx-chart-meta").nth(1)).to_contain_text("面積 1.00e+3")
+    expect(review.locator(".tx-chart-meta").nth(0)).to_contain_text("面積 5.55E+01")
+    expect(review.locator(".tx-chart-meta").nth(1)).to_contain_text("面積 1.00E+03")
     assert len(reads) == 2
     assert workbook.read_bytes() == original
 
@@ -792,8 +778,7 @@ def test_missing_curve_recovers_to_cached_sample_feedback(cached_paired_curves):
     expect(page.locator("#xic-status")).to_contain_text(
         "找不到", timeout=BACKGROUND_JOB_TIMEOUT_MS
     )
-    expect(page.locator("#status")).to_contain_text("S5")
-    expect(page.locator("#status")).to_have_class(re.compile(r"\berror\b"))
+    expect(page.locator("#status")).to_have_text("")
     expect(page.locator("#xic-review")).to_be_hidden()
     expect(page.locator("#xic-retry")).to_be_visible()
     for sample in ("S4", "S3"):
@@ -803,12 +788,11 @@ def test_missing_curve_recovers_to_cached_sample_feedback(cached_paired_curves):
         expect(review).to_have_attribute("data-view-id", views[sample])
         expect(review.locator(".tx-sample-name")).to_have_text(sample)
         expect(page.locator("#xic-retry")).to_be_hidden()
-        for status in ("#xic-status", "#status"):
-            expect(page.locator(status)).to_contain_text("診斷曲線已載入")
-            expect(page.locator(status)).to_contain_text(sample)
-        expect(page.locator("#status")).not_to_have_class(re.compile(r"\berror\b"))
+        expect(page.locator("#xic-status")).to_contain_text("診斷曲線已載入")
+        expect(page.locator("#xic-status")).to_contain_text(sample)
+        expect(page.locator("#status")).to_have_text("")
     page.locator("#xic-close").click()
-    expect(page.locator("#status")).to_contain_text("S3")
+    expect(page.locator("#status")).to_have_text("")
     assert len(reads) == 4 and len(posts) == 3
 
 
@@ -842,7 +826,7 @@ def test_cached_curve_does_not_clear_a_current_query_error(
     with page.expect_console_message(
         lambda message: message.type == "error" and message.text == expected_http_error
     ):
-        page.locator("#target-attention").check()
+        page.locator("#target-role").select_option("Analyte")
     browser_errors.remove(expected_http_error)
     expect(page.locator("#status")).to_have_text(failure)
     page.get_by_role("button", name="看 S3 的 Analyte XIC", exact=True).click()
@@ -878,8 +862,7 @@ def test_delayed_cached_curve_cannot_replace_current_sample_feedback(
         review = page.locator("#xic-review")
         expect(review.locator(".tx-sample-name")).to_have_text("S4")
         expect(review).to_have_attribute("data-view-id", views["S4"])
-        expect(page.locator("#status")).to_contain_text("診斷曲線已載入")
-        expect(page.locator("#status")).to_contain_text("S4")
+        expect(page.locator("#status")).to_have_text("")
         expect(page.locator("#xic-status")).to_contain_text("S4")
         current_global = page.locator("#status").text_content()
         current_local = page.locator("#xic-status").text_content()
@@ -1029,7 +1012,9 @@ def test_launch_result_only_uses_a_raw_folder_supplied_for_it(
         page = context.new_page()
         browser_diagnostics.attach(page, browser_errors)
         page.goto(url)
-        expect(page.locator("#batch-description")).to_have_text(workbook.name)
+        expect(page.locator("#batch-title")).to_have_attribute(
+            "title", re.compile(f"{re.escape(workbook.name)}$")
+        )
         expect(page.locator("#raw-dir")).to_have_value(str(raw) if explicit else "")
 
 
@@ -1057,7 +1042,7 @@ def test_switching_result_without_raw_asks_once_and_reads_the_selected_folder(
     page.locator("#source").fill(str(first))
     page.locator("#open-form button[type=submit]").click()
     expect(page.locator("#raw-dir")).to_have_value(str(prior_raw))
-    page.locator("#batch-description").click()
+    page.locator("#open-result").click()
     page.locator("#source").fill(str(workbook))
     page.locator("#open-form button[type=submit]").click()
     expect(page.locator("#raw-dir")).to_have_value("")
@@ -1118,12 +1103,12 @@ def test_targeted_row_xic_reads_the_raw_folder_the_result_recorded(
     page.locator("#xic-close").click()
     _expand_section(page, "#curve-settings")
     page.locator("#raw-dir").fill(moved)
-    page.locator("#batch-description").click()
+    page.locator("#open-result").click()
     with page.expect_response("**/api/open"):
         page.locator("#open-form button[type=submit]").click()
     expect(page.locator("#raw-dir")).to_have_value(moved)
     write_rare_detection_workbook(workbook, counted_area=99)
-    page.locator("#batch-description").click()
+    page.locator("#open-result").click()
     with page.expect_response("**/api/open"):
         page.locator("#open-form button[type=submit]").click()
     expect(page.locator("#raw-dir")).to_have_value("")

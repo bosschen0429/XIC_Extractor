@@ -1,11 +1,5 @@
 import { $, count, fmt, meter, node } from "./workspace_ui.js";
 
-const scientific = (value) => {
-  const [mantissa, exponent] = value.toExponential(2).split("e");
-  const power = Number(exponent);
-  return `${mantissa}E${power < 0 ? "-" : "+"}${String(Math.abs(power)).padStart(2, "0")}`;
-};
-
 export function renderTargetedOverview(summary, openResults) {
   const host = $("targeted-overview");
   host.replaceChildren();
@@ -26,7 +20,6 @@ export function renderTargetedOverview(summary, openResults) {
   title.title = `需先看：各目標中占 ${Math.round(summary.minority_share * 100)}% 以下的一方；只影響閱讀順序，不改判定。`;
   heading.append(title);
   const actions = node("div", undefined, "overview-actions");
-  if (summary.focus_count) actions.append(resultButton(`先看這 ${count(summary.focus_count)} 筆 →`, "", true, "primary"));
   actions.append(resultButton("查看所有樣本結果 →"));
   heading.append(actions);
   const metrics = node("div", undefined, "overview-metrics");
@@ -91,36 +84,8 @@ export function renderTargetedOverview(summary, openResults) {
   quantities.append(values);
   host.append(quantities);
 }
-export function renderUntargetedOverview(summary, {awaitingPreview, preview, browseScope, unresolvedLabel}) {
-  const host = $("targeted-overview");
-  host.replaceChildren();
-  const openScope = (label, scope, parent, className = "") => {
-    const button = node("button", label, className); button.type = "button"; button.dataset.idle = "";
-    button.addEventListener("click", () => browseScope(scope));
-    parent.append(button);
-  };
-  const lead = node("div", undefined, "overview-lead");
-  const heading = node("div", undefined, "overview-heading");
-  if (awaitingPreview) {
-    host.append(node("p", "正在計算整理預覽…", "subtle"));
-    return;
-  }
-  heading.append(node("h2", preview
-    ? `矩陣 ${count(summary.matrix_count + summary.curation_removed_count)} 個 feature，整理後剩 ${count(summary.matrix_count)} 個`
-    : `${count(summary.matrix_count)} 個 feature 進入矩陣`));
-  const actions = node("div", undefined, "overview-actions");
-  openScope(preview ? "瀏覽整理後 feature" : "瀏覽矩陣 feature", "matrix", actions, "primary");
-  heading.append(actions);
-  const metrics = node("div", undefined, "overview-metrics");
-  const share = (n) => `${count(n)} / ${count(summary.matrix_count)}`;
-  const complete = node("div"); complete.append(node("strong", share(summary.complete_count)), node("span", "全部樣本都有值")); metrics.append(complete);
-  if (summary.unresolved_count) {
-    const unresolved = node("button", undefined, "overview-metric-link"); unresolved.type = "button"; unresolved.dataset.idle = "";
-    unresolved.title = "有樣本的訊號涉及別列，未單獨定量";
-    unresolved.append(node("strong", share(summary.unresolved_count)), node("span", unresolvedLabel));
-    unresolved.addEventListener("click", () => browseScope("unresolved"));
-    metrics.append(unresolved);
-  }
-  lead.append(heading, metrics);
-  host.append(lead);
+export function renderUntargetedOverview(awaitingPreview) {
+  $("targeted-overview").replaceChildren(
+    ...(awaitingPreview ? [node("p", "正在計算整理預覽…", "subtle")] : []),
+  );
 }

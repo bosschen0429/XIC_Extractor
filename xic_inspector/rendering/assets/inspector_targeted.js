@@ -8,7 +8,7 @@
     };
     const finite = value => typeof value === 'number' && Number.isFinite(value);
     const number = value => finite(value) ? Number(value.toPrecision(4)).toLocaleString('en-US') : '—';
-    const area = value => finite(value) ? value.toExponential(2) : String(value ?? '—');
+    const area = value => finite(value) ? scientific(value) : String(value ?? '—');
     const review = node('main', undefined, 'tx-review');
     root.classList.add('tx-body');
     root.append(review);
@@ -62,7 +62,8 @@
         const head = node('div', undefined, 'tx-chart-heading');
         const identity = node('div');
         identity.append(node('span', paired ? '配對 ISTD' : flags.target_role === 'ISTD' ? 'ISTD' : '目標', 'tx-role'), node('h2', flags.target_label, 'tx-chart-title'));
-        const metadata = node('p', `m/z ${curve.provenance.mz.toFixed(4)} · 保存 RT ${finite(curve.apex_rt) ? curve.apex_rt.toFixed(4) + ' min' : '—'} · 面積 ${area(flags.saved_area)}`, 'tx-chart-meta');
+        const integrated = finite(curve.bound_left_rt) && finite(curve.bound_right_rt) ? ` · 積分 ${curve.bound_left_rt.toFixed(4)}–${curve.bound_right_rt.toFixed(4)} min` : '';
+        const metadata = node('p', `m/z ${curve.provenance.mz.toFixed(4)} · 保存 RT ${finite(curve.apex_rt) ? curve.apex_rt.toFixed(4) + ' min' : '—'}${integrated} · 面積 ${area(flags.saved_area)}`, 'tx-chart-meta');
         head.append(identity, metadata); card.append(head);
         const failures = flags.reference_support_failures || [];
         const supportReason = failures.includes('insufficient_original_xic_support')
@@ -88,7 +89,7 @@
         let markup = '';
         for (let i = 0; i <= 3; i++) {
           const value = low + (high - low) * i / 3, yp = y(value);
-          markup += `<line class="tx-grid" x1="${left}" x2="${right}" y1="${yp}" y2="${yp}"/><text x="${left - 9}" y="${yp + 4}" text-anchor="end">${value === 0 ? '0' : Math.abs(value) >= 1e5 ? value.toExponential(1) : number(value)}</text>`;
+          markup += `<line class="tx-grid" x1="${left}" x2="${right}" y1="${yp}" y2="${yp}"/><text x="${left - 9}" y="${yp + 4}" text-anchor="end">${scientific(value, 1)}</text>`;
         }
         for (let i = 0; i <= 4; i++) {
           const value = lo + (hi - lo) * i / 4;
@@ -100,7 +101,7 @@
           if (finite(curve.apex_rt) && curve.apex_rt >= lo && curve.apex_rt <= hi) markup += `<line class="tx-apex" x1="${x(curve.apex_rt)}" x2="${x(curve.apex_rt)}" y1="${top}" y2="${bottom}"/>`;
         }
         markup += `<polyline data-kind="smoothed" points="${points.map(([rt, intensity]) => `${x(rt)},${y(intensity)}`).join(' ')}"/>`;
-        markup += rawPoints.map(([rt, intensity]) => `<circle data-kind="raw" cx="${x(rt)}" cy="${y(intensity)}" r="2.2"><title>RT ${rt.toFixed(4)} min · ${number(intensity)}</title></circle>`).join('');
+        markup += rawPoints.map(([rt, intensity]) => `<circle data-kind="raw" cx="${x(rt)}" cy="${y(intensity)}" r="2.2"><title>RT ${rt.toFixed(4)} min · ${scientific(intensity)}</title></circle>`).join('');
         setHTML(svg, markup); card.append(svg); charts.append(card);
       }
     }
@@ -159,12 +160,7 @@
       return cell;
     };
     const isNumber = v => typeof v === 'number' && Number.isFinite(v);
-    const scientific = v => {
-      if (!isNumber(v)) return value(v);
-      const [mantissa, exponent] = v.toExponential(2).split('e');
-      const power = Number(exponent);
-      return `${mantissa}E${power < 0 ? '-' : '+'}${String(Math.abs(power)).padStart(2, '0')}`;
-    };
+    const savedArea = v => isNumber(v) ? scientific(v) : value(v);
     const facts = pairs => {
       const grid = element('dl', undefined, 'tgt-facts');
       for (const [label, saved] of pairs) {
@@ -196,33 +192,23 @@
       const paired = Object.keys(istdRecords).length > 0;
       const canLoadCurves = Boolean(onRequestCurves);
       const titles = ['樣本', 'RT (min)', '面積', '結果', ...(paired ? ['ISTD 面積'] : []), '依據', '疑點', ...(canLoadCurves ? ['操作'] : [])];
-      for (const title of titles) head.append(element('th', title, title === '操作' ? 'tgt-action' : ''));
+      for (const title of titles) {
+        const cell = element('th', title === '操作' ? undefined : title, title === '操作' ? 'tgt-action' : '');
+        if (title === '操作') cell.append(element('span', title, 'sr-only'));
+        head.append(cell);
+      }
       const thead = element('thead');thead.append(head);
       const body = element('tbody');
-      let openRow = null;
-      const closeDetail = () => {
-        if (!openRow) return;
-        openRow.detail.remove();
-        openRow.row.classList.remove('selected');
-        openRow.button.setAttribute('aria-expanded', 'false');
-        openRow = null;
-      };
-      const detailFor = record => {
-        const panel = element('div', undefined, 'tgt-evidence');
-        panel.append(facts([['積分範圍', range(record.PeakStart, record.PeakEnd)]]));
-        return panel;
-      };
       const rows = records.map(record => {
         const row = element('tr');
-        const sampleCell = element('td'), button = element('button', record.SampleName, 'tgt-sample');
-        button.type = 'button';button.setAttribute('aria-expanded', 'false');
+        const sampleCell = element('td'), name = element('span', record.SampleName, 'tgt-sample');
         const grouped = groupOf.get(record.SampleName);
         if (grouped?.group_color) {
           const dot = element('span', undefined, 'sample-dot');
           dot.style.background = grouped.group_color;
           sampleCell.append(dot);
         }
-        sampleCell.append(button);
+        sampleCell.append(name);
         if (grouped && 'group' in grouped) sampleCell.append(element('span', grouped.group || 'Other', 'sample-group'));
         let badge = null;
         if (focusSet.has(record.SampleName)) {
@@ -230,10 +216,10 @@
           badge = element('span', focus.kind === 'mixed' ? badges.check_first : '與多數不同', 'tgt-badge attention');
           sampleCell.append(badge);
         }
-        row.append(sampleCell, element('td', value(record.RT), 'tgt-number'), element('td', scientific(record.Area), 'tgt-number'), element('td', counted(record['Counted Detection']), 'tgt-counted'));
+        row.append(sampleCell, element('td', value(record.RT), 'tgt-number'), element('td', savedArea(record.Area), 'tgt-number'), element('td', counted(record['Counted Detection']), 'tgt-counted'));
         if (paired) {
           const istd = istdRecords[record.SampleName];
-          const istdArea = element('td', istd ? scientific(istd.Area) : '—', 'tgt-number tgt-istd');
+          const istdArea = element('td', istd ? savedArea(istd.Area) : '—', 'tgt-number tgt-istd');
           if (istd && counted(istd['Counted Detection']) !== '已計入') istdArea.append(element('span', 'ISTD 未計入', 'tgt-badge'));
           row.append(istdArea);
         }
@@ -250,20 +236,10 @@
           cell.append(view);
           row.append(cell);
         }
-        button.addEventListener('click', () => {
-          const same = openRow?.row === row;
-          closeDetail();
-          if (same) return;
-          const detail = element('tr', undefined, 'tgt-detail-row'), cell = element('td');
-          cell.colSpan = titles.length;cell.append(detailFor(record));detail.append(cell);
-          row.after(detail);row.classList.add('selected');button.setAttribute('aria-expanded', 'true');
-          openRow = {row, detail, button};
-        });
         body.append(row);
         return {record, row, badge};
       });
       const applyFilter = active => {
-        closeDetail();
         for (const {record, row, badge} of rows) {
           row.hidden = !active.keep(record);
           if (badge) badge.hidden = active.key === 'focus';
@@ -285,12 +261,15 @@
       section.append(scroll);
       const method = element('details', undefined, 'tgt-method');
       method.append(element('summary', '方法設定'));
+      const provided = v => v !== null && v !== undefined && v !== '';
       method.append(facts([
         ['目標 m/z', target['m/z']], ['m/z 容差 (ppm)', target['ppm tol']],
-        ['NL (Da)', target['NL (Da)']], ['NL 容差 warn / max (ppm)', `${value(target['NL ppm warn'])} / ${value(target['NL ppm max'])}`],
+        ['NL (Da)', target['NL (Da)']],
+        ['NL 容差 warn / max (ppm)', provided(target['NL ppm warn']) || provided(target['NL ppm max'])
+          ? `${value(target['NL ppm warn'])} / ${value(target['NL ppm max'])}` : null],
         ['樣本適用範圍', target['Sample applicability']],
         ['特異性', target['Specificity']],
-      ]));
+      ].filter(([label, saved]) => label === 'NL (Da)' || provided(saved))));
       const ions = item.details.delta_mass_ions || [];
       if (ions.length) {
         const definitions = element('details'); definitions.append(element('summary', 'Delta Mass 伴隨離子'));
@@ -331,11 +310,13 @@
       review.append(section);
     }
     if (!payload.items.length) review.append(element('p', '沒有符合條件的目標。'));
-    const provenance = element('details', undefined, 'tgt-provenance');
-    provenance.append(element('summary', '執行資訊'));
     const labels = {generated_at: '建立時間', app_version: '版本', target_config_hash: '目標設定識別', parallel_mode: '執行模式', parallel_workers: 'Workers', limited_identity_gate: 'Limited identity gate'};
-    provenance.append(facts(payload.summary.method_context.filter(([key]) => labels[key]).map(([key, saved]) => [labels[key], saved])));
-    review.append(provenance);
+    const runFacts = payload.summary.method_context.filter(([key]) => labels[key]).map(([key, saved]) => [labels[key], saved]);
+    if (runFacts.length) {
+      const provenance = element('details', undefined, 'tgt-provenance');
+      provenance.append(element('summary', '執行資訊'), facts(runFacts));
+      review.append(provenance);
+    }
     root.append(review);
   }
 

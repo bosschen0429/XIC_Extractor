@@ -357,8 +357,6 @@ def test_curve_review_shows_raw_rt_trajectory_beside_the_centered_overlay(
 ):
     page = review_page
     payload = _trajectory_payload()
-    for row, area in zip(payload["items"][0]["samples"], (1, 9), strict=False):
-        row["quantitative_value"] = area
     page.set_content('<div id="host"></div>')
     _load_view_assets(page)
     page.evaluate(
@@ -371,9 +369,6 @@ def test_curve_review_shows_raw_rt_trajectory_beside_the_centered_overlay(
     listed = root.locator(".curve-sample-row")
     order = "rows=>rows.map(row=>row.dataset.sampleId)"
     assert listed.evaluate_all(order) == ["A", "B", "C", "D"]
-    root.get_by_role("button", name="Area", exact=True).click()
-    assert listed.evaluate_all(order) == ["B", "C", "A", "D"]
-    root.get_by_role("button", name="樣本", exact=True).click()
     expect(_control(root, "svg-raw").locator("svg")).to_have_attribute(
         "aria-label", "峰頂置中層析圖"
     )
@@ -430,15 +425,6 @@ def test_curve_review_shows_raw_rt_trajectory_beside_the_centered_overlay(
         )
     )
     assert opacity == {"A": "0.15", "B": "1", "C": "0.15"}
-
-    root.get_by_label("在圖中顯示 A", exact=True).uncheck()
-    expect(track.locator('[data-trajectory-sample="A"]')).to_have_count(0)
-    expect(
-        _control(root, "svg-raw").locator('polyline[data-sample-id="A"]')
-    ).to_have_count(0)
-    expect(
-        track.locator('[data-trajectory-sample="D"] .trajectory-mark')
-    ).to_have_count(1)
 
 
 def test_curve_review_states_origin_competition_and_outliers_by_marks(review_page):
@@ -501,7 +487,6 @@ def test_curve_review_states_origin_competition_and_outliers_by_marks(review_pag
 
     table = root.locator(".curve-sample-table")
     assert table.locator("thead tr").first.locator("th").all_inner_texts() == [
-        "",
         "樣本",
         "Area",
     ]
@@ -603,7 +588,7 @@ def test_each_blank_reason_is_named_on_its_sample_row(review_page):
         }""")
 
 
-def test_trajectory_point_without_a_curve_is_shown_hidden_and_focused_like_a_row(
+def test_trajectory_point_without_a_curve_is_shown_and_focused_like_a_row(
     review_page,
 ):
     payload = _trajectory_payload()
@@ -628,11 +613,6 @@ def test_trajectory_point_without_a_curve_is_shown_hidden_and_focused_like_a_row
     expect(root.get_by_role("button", name="聚焦 D", exact=True)).to_have_attribute(
         "aria-pressed", "true"
     )
-    root.get_by_label("在圖中顯示全部樣本").uncheck()
-    expect(track.locator(".trajectory-mark")).to_have_count(0)
-    root.get_by_label("在圖中顯示 D", exact=True).check()
-    expect(track.locator(".trajectory-mark")).to_have_count(1)
-    expect(_control(root, "svg-raw").locator("polyline")).to_have_count(0)
 
 
 def test_empty_cell_read_from_raw_is_centred_on_its_read_position(review_page):
@@ -711,16 +691,12 @@ def test_inspector_reads_injection_order_from_final_calibration_summary(review_p
     )
 
 
-@pytest.mark.parametrize("theme", ["light", "dark"])
-def test_sample_table_groups_are_additive_and_collapse_does_not_hide_curves(
-    review_page, theme
+def test_sample_table_shows_or_hides_whole_groups_only(
+    review_page,
 ):
-    from itertools import combinations
-
     page = review_page
     payload, catalog = _sample_table_payload()
     page.set_content('<div id="host"></div>')
-    page.evaluate("theme=>document.documentElement.dataset.theme=theme", theme)
     _load_view_assets(page)
     page.evaluate(
         """({payload,catalog})=>XicInspector.mount(
@@ -737,51 +713,43 @@ def test_sample_table_groups_are_additive_and_collapse_does_not_hide_curves(
     root = page.locator("#host")
     lines = _control(root, "svg-raw").locator("polyline[data-sample-id]")
     expect(lines).to_have_count(8)
-    everything = root.get_by_role("checkbox", name="在圖中顯示全部樣本", exact=True)
-    for pair in combinations(("Benign", "Normal", "Tumor", "QC"), 2):
-        everything.check()
-        everything.uncheck()
-        for group in pair:
-            root.get_by_role("checkbox", name=f"顯示 {group} 整組", exact=True).check()
-        expect(lines).to_have_count(4)
-        assert set(
-            lines.evaluate_all("lines=>lines.map(line=>line.dataset.sampleId)")
-        ) == {
-            sample["id"]
-            for sample in catalog
-            if sample.get("group") in pair and sample["id"] != "without-curve"
-        }
-    expect(everything).to_have_js_property("indeterminate", True)
-    everything.check()
-    root.get_by_role("button", name="收合 Benign 組別", exact=True).click()
-    expect(lines).to_have_count(8)
-    root.get_by_role("checkbox", name="顯示 Benign 整組", exact=True).uncheck()
+    group_of = {sample["id"]: sample.get("group") for sample in catalog}
+
+    def drawn_groups():
+        ids = lines.evaluate_all("lines=>lines.map(line=>line.dataset.sampleId)")
+        return {group_of[sid] for sid in ids}
+
+    expect(root.locator("input[type=checkbox]:not([data-curve-group])")).to_have_count(
+        0
+    )
+    benign = root.get_by_role("checkbox", name="顯示 Benign 整組", exact=True)
+    tumor = root.get_by_role("checkbox", name="顯示 Tumor 整組", exact=True)
+    benign.uncheck()
     expect(lines).to_have_count(6)
-    root.get_by_role("checkbox", name="顯示 Benign 整組", exact=True).check()
-    expect(
-        root.get_by_role("button", name="展開 Benign 組別", exact=True)
-    ).to_be_visible()
-    root.get_by_role("button", name="展開 Benign 組別", exact=True).click()
-    root.get_by_role(
-        "checkbox", name=f"在圖中顯示 {catalog[0]['label']}", exact=True
-    ).uncheck()
-    expect(lines).to_have_count(7)
-    expect(
-        root.get_by_role("checkbox", name="顯示 Benign 整組", exact=True)
-    ).to_have_attribute("aria-checked", "mixed")
-    expect(
-        root.get_by_role("checkbox", name="在圖中顯示 missing_sample", exact=True)
-    ).to_be_disabled()
+    assert drawn_groups() == {"Normal", "Tumor", "QC"}
+    tumor.uncheck()
+    expect(lines).to_have_count(4)
     root.get_by_role("searchbox", name="搜尋樣本名稱").fill("QC1")
     expect(root.locator(".curve-sample-row")).to_have_count(1)
-    expect(lines).to_have_count(7)
-    root.get_by_role("checkbox", name="顯示 Benign 整組", exact=True).check()
-    expect(lines).to_have_count(8)
+    expect(lines).to_have_count(4)
     root.get_by_role("searchbox", name="搜尋樣本名稱").fill("")
+    expect(tumor).not_to_be_checked()
+    hidden_sample = root.get_by_role(
+        "button", name=f"聚焦 {catalog[0]['label']}", exact=True
+    )
+    hidden_sample.click()
+    expect(benign).to_be_checked()
+    expect(hidden_sample).to_have_attribute("aria-pressed", "true")
+    assert drawn_groups() == {"Benign", "Normal", "QC"}
+    tumor.check()
+    expect(lines).to_have_count(8)
+    expect(
+        root.get_by_role("button", name="聚焦 missing_sample", exact=True)
+    ).to_be_disabled()
     rows = root.locator(".curve-sample-row")
     expect(rows).to_have_count(9)
-    expect(rows.filter(has_text="filename_3_QC3")).to_contain_text("1.300e+1")
-    expect(rows.filter(has_text="filename_4_QC4")).to_contain_text("1.400e+1")
+    expect(rows.filter(has_text="filename_3_QC3")).to_contain_text("1.30E+01")
+    expect(rows.filter(has_text="filename_4_QC4")).to_contain_text("1.40E+01")
     assert rows.evaluate_all("rows=>rows.map(row=>row.dataset.sampleId)")[:3] == [
         "sample-4",
         "sample-5",
@@ -860,11 +828,6 @@ def test_sample_table_focus_names_and_colours_stay_bound_to_each_sample(review_p
     expect(pinned).to_have_attribute("aria-pressed", "true")
     expect(_control(root, "svg-raw").locator("polyline")).to_have_count(8)
     expect(fourth).to_have_attribute("data-kind", "raw")
-    root.get_by_role(
-        "checkbox", name=f"在圖中顯示 {catalog[4]['label']}", exact=True
-    ).uncheck()
-    expect(pinned).to_have_attribute("aria-pressed", "false")
-    expect(root.get_by_role("button", name="解除聚焦", exact=True)).to_be_hidden()
     button.click()
     root.get_by_role("button", name="放大層析圖").click()
     enlarged = _control(root, "zoom-container").locator(
@@ -901,15 +864,20 @@ def test_sample_table_focus_names_and_colours_stay_bound_to_each_sample(review_p
 def test_enlarged_curves_pin_and_unpin_samples_without_hiding_other_curves(review_page):
     page = review_page
     payload, catalog = _sample_table_payload()
-    page.set_content('<div id="host"></div>')
+    payload["items"][0] |= {"precursor_mz": 258.1085, "rt_apex_min": 9.05}
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.set_content('<div id="host" style="width:900px"></div>')
     _load_view_assets(page)
     page.evaluate(
         "payload=>XicInspector.mount(document.getElementById('host'),payload,{mode:'curves'})",
         payload,
     )
     root = page.locator("#host")
+    inline = _control(root, "svg-raw").locator("svg").bounding_box()
     root.get_by_role("button", name="放大層析圖").click()
     dialog = _control(root, "zoom-dialog")
+    expect(dialog.locator("h3")).to_have_text("m/z 258.1085 · RT 9.05 min")
+    assert dialog.locator("svg").first.bounding_box()["width"] > inline["width"] * 1.2
     line = dialog.locator('polyline[data-sample-id="sample-3"]')
     point = line.evaluate("""line=>{
         const svg=line.ownerSVGElement, point=svg.createSVGPoint();
@@ -1002,6 +970,47 @@ def test_sample_table_lists_many_samples_below_a_full_width_plot(review_page):
         expect(_control(root, "svg-raw").locator("polyline")).to_have_count(85)
 
 
+def test_sample_table_keeps_each_group_whole_across_the_section(review_page):
+    page = review_page
+    payload, _ = _sample_table_payload()
+    for index, sample in enumerate(payload["samples"]):
+        sample["label"] = f"S{index}"
+        sample["group"] = ("Tumor", "Normal", "QC")[index // 3]
+    page.set_viewport_size({"width": 1360, "height": 900})
+    page.set_content('<div id="host"></div>')
+    _load_view_assets(page)
+    page.evaluate(
+        "payload=>XicInspector.mount(document.getElementById('host'),payload,{mode:'curves'})",
+        payload,
+    )
+    root = page.locator("#host")
+    layout = root.locator(".curve-sample-list").evaluate("""node => {
+        const box = e => e.getBoundingClientRect();
+        const table = node.querySelector('.curve-sample-table');
+        return {
+            spare: box(node).width - box(table).width,
+            groups: [...table.tBodies].map(group => ({
+                head: box(group.querySelector('.curve-group-row')),
+                rows: [...group.querySelectorAll('.curve-sample-row')]
+                    .filter(row => row.offsetParent).map(box),
+            })),
+        };
+    }""")
+    assert layout["spare"] < 1
+    groups = layout["groups"]
+    for group, below in zip(groups, groups[1:] + [None], strict=True):
+        bottom = max(
+            [group["head"]["bottom"], *(row["bottom"] for row in group["rows"])]
+        )
+        if below:
+            assert below["head"]["top"] - bottom < 1
+        for row in group["rows"]:
+            assert group["head"]["bottom"] <= row["top"] + 1
+    first, second, third = groups[0]["rows"]
+    assert first["top"] == second["top"] < third["top"]
+    assert third["left"] == first["left"]
+
+
 def _targeted_rows(root):
     root.get_by_role("button", name=re.compile(r"^全部")).click()
     return root.locator(".tgt-table tbody tr:not([hidden])")
@@ -1033,9 +1042,13 @@ def test_multiple_views_keep_controls_theme_dialogs_and_lifetime_local(review_pa
     left, right = page.locator("#left"), page.locator("#right")
     expect(_control(left, "svg-raw").locator("polyline")).to_have_count(2)
     expect(_control(right, "svg-raw").locator("polyline")).to_have_count(2)
-    right.locator('[data-sample-visible="sample-2"]').uncheck()
-    expect(_control(right, "svg-raw").locator("polyline")).to_have_count(1)
-    expect(_control(left, "svg-raw").locator("polyline")).to_have_count(2)
+    right.locator('[data-curve-focus="sample-2"]').click()
+    expect(right.locator('[data-curve-focus="sample-2"]')).to_have_attribute(
+        "aria-pressed", "true"
+    )
+    expect(left.locator('[data-curve-focus="sample-2"]')).to_have_attribute(
+        "aria-pressed", "false"
+    )
     assert (
         page.locator("#host-button").evaluate(
             "node => [getComputedStyle(document.body).margin, "
@@ -1100,7 +1113,9 @@ def test_multiple_views_keep_controls_theme_dialogs_and_lifetime_local(review_pa
     )
     expect(left.locator(".xic-inspector")).to_have_count(1)
     expect(_control(left, "svg-raw").locator("polyline")).to_have_count(2)
-    expect(_control(right, "svg-raw").locator("polyline")).to_have_count(1)
+    expect(right.locator('[data-curve-focus="sample-2"]')).to_have_attribute(
+        "aria-pressed", "true"
+    )
     page.evaluate("window.leftView.destroy(); window.rightView.destroy()")
     expect(page.locator(".xic-inspector")).to_have_count(0)
     expect(page.locator("#host-button")).to_be_visible()
@@ -1255,6 +1270,8 @@ def paired_curve_payload():
                     ],
                     "provenance": {"mz": mz, "ppm": 5},
                     "apex_rt": None,
+                    "bound_left_rt": 8.9 if label == "ISTD" else None,
+                    "bound_right_rt": 9.1 if label == "ISTD" else None,
                     "quality_flags": {
                         "target_label": label,
                         "paired_istd": label == "ISTD",
@@ -1293,6 +1310,10 @@ def test_targeted_curve_rendering_preserves_raw_spikes_and_independent_scales(
     review = page.locator("#host")
     expect(review.locator(".tx-chart-title")).to_have_text(["Analyte", "ISTD"])
     expect(review.locator(".tx-chart-meta").first).to_contain_text("面積 ND")
+    expect(review.locator(".tx-chart-meta").first).not_to_contain_text("積分")
+    expect(review.locator(".tx-chart-meta").nth(1)).to_contain_text(
+        "積分 8.9000–9.1000 min"
+    )
     expect(review.locator(".tx-support-note")).to_contain_text("原始訊號支撐不足")
     expect(review.locator(".tx-support-note")).to_contain_text("僅依本次讀取的 XIC")
     raw = review.locator(".tx-chart").first.locator('circle[data-kind="raw"]')
@@ -1378,13 +1399,11 @@ def test_targeted_rows_keep_rare_detection_and_labels_in_place(review_page, tmp_
     expect(rows.nth(2).locator(".tgt-sample")).to_have_text("S3")
     expect(rows.nth(2).locator(".tgt-badge")).to_have_text("與多數不同")
     expect(rows.nth(2).locator(".tgt-istd").first).to_contain_text("1.00E+03")
-    rows.nth(2).locator(".tgt-sample").click()
-    detail = review.locator(".tgt-table tbody tr:nth-child(4)")
-    expect(detail).to_have_class("tgt-detail-row")
-    expect(detail).to_contain_text("積分範圍")
-    expect(detail).not_to_contain_text("NL 證據")
-    expect(detail).not_to_contain_text("配對 ISTD（ISTD）")
-    expect(detail).not_to_contain_text("檢閱註記")
+    method = review.locator(".tgt-method")
+    method.locator("summary").first.click()
+    expect(method).to_contain_text("NL (Da)未提供")
+    expect(method).not_to_contain_text("NL 容差")
+    expect(method).not_to_contain_text("樣本適用範圍")
 
 
 def test_targeted_result_opens_on_the_rows_to_check_first(review_page, tmp_path):
@@ -1435,8 +1454,8 @@ def test_low_snr_hint_is_sample_scoped_and_does_not_replace_matrix_value(
     weak = page.locator('tr[data-sample-id="S2"]')
     expect(strong).not_to_contain_text("低 SNR")
     expect(weak).to_contain_text("低 SNR")
-    expect(strong).to_contain_text("1.000e+3")
-    expect(weak).to_contain_text("2.000e+3")
+    expect(strong).to_contain_text("1.00E+03")
+    expect(weak).to_contain_text("2.00E+03")
     assert matrix.read_bytes() == before
 
 
@@ -1483,8 +1502,8 @@ def test_accepted_competition_is_visible_only_on_its_sample(
     expect(competing.locator(".competition-mark")).to_have_count(1)
     competing.hover()
     expect(root.locator(".curve-tooltip")).to_contain_text(label)
-    expect(strong).to_contain_text("1.000e+3")
-    expect(competing).to_contain_text("2.000e+3")
+    expect(strong).to_contain_text("1.00E+03")
+    expect(competing).to_contain_text("2.00E+03")
     expect(root).not_to_contain_text("成本")
     assert matrix.read_bytes() == before
 
@@ -1508,3 +1527,24 @@ def test_curve_roles_keep_distinct_lines_in_curve_review(review_page):
         "lines=>lines.map(line=>line.getAttribute('stroke-dasharray'))"
     )
     assert len(set(dashes)) == 2
+
+
+def test_clear_focus_button_restores_curve_emphasis(review_page):
+    page = review_page
+    page.set_content('<div id="host"></div>')
+    _load_view_assets(page)
+    page.evaluate(
+        "payload=>XicInspector.mount(document.getElementById('host'),payload,{mode:'curves'})",
+        build_peak_comparison_payload(),
+    )
+    row_a = page.locator('#host tr[data-sample-id="A"]')
+    line_b = page.locator('#host svg[data-curve-chart] polyline[data-sample-id="B"]')
+    clear = page.locator("#host [data-curve-clear]")
+    row_a.locator("[data-curve-focus]").click()
+    expect(clear).to_be_visible()
+    expect(row_a).to_have_class(re.compile(r"\bis-pinned\b"))
+    expect(line_b).to_have_css("opacity", "0.15")
+    clear.click()
+    expect(clear).to_be_hidden()
+    expect(row_a).not_to_have_class(re.compile(r"\bis-pinned\b"))
+    expect(line_b).to_have_css("opacity", "0.92")
