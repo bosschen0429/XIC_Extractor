@@ -45,6 +45,8 @@ _CONTROLLER_TABLE_OFFSET = 816
 _MAX_CONTROLLERS = 32
 _DEVICE_MS = 0
 _RUN_HEADER_START_TIME_OFFSET = 72
+_RUN_HEADER_SECTION_ADDRS_OFFSET = 7408
+_RUN_HEADER_SECTION_ADDRS_BYTES = 56
 
 _SAMPLE_TYPE_NAMES: dict[int, str] = {
     0: "Unknown",
@@ -148,7 +150,10 @@ def read_raw_headers_fast(
 
             if (
                 ms_run_header_addr is None
-                or ms_run_header_addr + _RUN_HEADER_START_TIME_OFFSET + 16 > file_size
+                or ms_run_header_addr
+                + _RUN_HEADER_SECTION_ADDRS_OFFSET
+                + _RUN_HEADER_SECTION_ADDRS_BYTES
+                > file_size
             ):
                 return None
 
@@ -157,6 +162,19 @@ def read_raw_headers_fast(
             if len(times) != 16:
                 return None
             start_time, end_time = struct.unpack("<dd", times)
+
+            handle.seek(ms_run_header_addr + _RUN_HEADER_SECTION_ADDRS_OFFSET)
+            section_bytes = handle.read(_RUN_HEADER_SECTION_ADDRS_BYTES)
+            if len(section_bytes) != _RUN_HEADER_SECTION_ADDRS_BYTES:
+                return None
+            section_addrs = struct.unpack("<7Q", section_bytes)
+            if (
+                section_addrs[0] == 0
+                or section_addrs[1] == 0
+                or section_addrs[6] == 0
+                or any(addr >= file_size for addr in section_addrs)
+            ):
+                return None
     except OSError:
         return None
 

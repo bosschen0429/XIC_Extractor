@@ -20,6 +20,7 @@ export function createSampleMetadata({ request, inputs, jobBusy = () => false })
   const sets = Object.fromEntries(pages.map((page) => [page, empty()]));
   const revisions = { targeted: 0, untargeted: 0 };
   const saves = new Map();
+  const inFlightReads = new Map();
   const listeners = new Set();
   let pendingWrites = 0;
   let jobRead = null;
@@ -171,16 +172,32 @@ export function createSampleMetadata({ request, inputs, jobBusy = () => false })
       }
       return "ready";
     },
-    async readHeaders(page) {
-      for (let attempt = 0; attempt < 3; attempt++) {
-        const read = beginRead(page, inputs(page));
-        if (!read.paths.dll_dir) return false;
-        const result = await request("/api/samples/read", read.paths);
-        if (adopt(read, result)) return true;
-        if (!matching(page, read.paths)) return false;
-        await (saves.get(read.paths.raw_dir) || Promise.resolve()).catch(() => {});
+    readHeaders(page) {
+      const paths = inputs(page);
+      const active = inFlightReads.get(page);
+      if (
+        active &&
+        Object.entries(active.paths).every(([key, value]) => paths[key] === value)
+      ) {
+        return active.promise;
       }
-      return false;
+      const promise = (async () => {
+        for (let attempt = 0; attempt < 3; attempt++) {
+          const read = beginRead(page, inputs(page));
+          if (!read.paths.dll_dir) return false;
+          const result = await request("/api/samples/read", read.paths);
+          if (adopt(read, result)) return true;
+          if (!matching(page, read.paths)) return false;
+          await (saves.get(read.paths.raw_dir) || Promise.resolve()).catch(() => {});
+        }
+        return false;
+      })();
+      const entry = { paths: { ...paths }, promise };
+      inFlightReads.set(page, entry);
+      promise.finally(() => {
+        if (inFlightReads.get(page) === entry) inFlightReads.delete(page);
+      });
+      return promise;
     },
     prepareJob({ page, raw_dir, dll_dir, sequence_source }) {
       const read = beginRead(page, { raw_dir, dll_dir, sequence_source });

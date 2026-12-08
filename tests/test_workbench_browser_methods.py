@@ -780,7 +780,6 @@ def test_new_batch_preserves_method_but_uses_the_new_folders_samples(
     expect(page.locator(f"#{prefix}role-summary")).to_have_text(
         "排除 1", timeout=BACKGROUND_JOB_TIMEOUT_MS
     )
-    _wait_for_analysis_status(page, "已完成")
     page.locator(f"#{new}").click()
     expect(page.locator(f"#{raw}")).to_have_value("")
     expect(page.locator(f"#{sequence}")).to_have_value("")
@@ -803,7 +802,6 @@ def test_new_batch_preserves_method_but_uses_the_new_folders_samples(
     expect(page.locator(f"#{prefix}role-summary")).to_have_text(
         "Sample 1", timeout=BACKGROUND_JOB_TIMEOUT_MS
     )
-    _wait_for_analysis_status(page, "已完成")
     fake_runs.release.set()
     entered, release_start = threading.Event(), threading.Event()
     start_analysis = ReviewWorkspace.start_analysis
@@ -818,9 +816,7 @@ def test_new_batch_preserves_method_but_uses_the_new_folders_samples(
     try:
         _start(page, kind)
         assert entered.wait(HANDSHAKE_TIMEOUT_S)
-        expect(page.locator("#analysis-job-title")).to_have_text(
-            "讀取樣本資訊 · 已完成"
-        )
+        expect(page.locator("#analysis-job")).to_be_hidden()
         assert not fake_runs.requests
         with page.expect_response("**/api/analysis/start") as started:
             release_start.set()

@@ -97,6 +97,7 @@ def _build_finnigan_v66_raw(
     start_time: float = 0.001,
     end_time: float = 59.998,
     preceding_analog_controllers: int = 2,
+    truncate_before_trailer: bool = False,
 ) -> Path:
     import struct
     from datetime import datetime
@@ -139,6 +140,23 @@ def _build_finnigan_v66_raw(
     if len(buf) < run_header_offset + 72:
         buf.extend(b"\x00" * (run_header_offset + 72 - len(buf)))
     buf.extend(struct.pack("<dd", start_time, end_time))
+    if len(buf) < run_header_offset + 7408:
+        buf.extend(b"\x00" * (run_header_offset + 7408 - len(buf)))
+    trailer_addr = run_header_offset + 7408 + 56 + 64
+    buf.extend(
+        struct.pack(
+            "<7Q",
+            run_header_offset + 128,
+            64,
+            run_header_offset + 96,
+            run_header_offset + 112,
+            0,
+            run_header_offset + 144,
+            trailer_addr,
+        )
+    )
+    if not truncate_before_trailer:
+        buf.extend(b"\x00" * (trailer_addr + 32 - len(buf)))
     path.write_bytes(buf)
     return path
 
@@ -185,3 +203,8 @@ def test_fast_raw_header_returns_none_for_unsupported_or_corrupt_files(tmp_path)
         tmp_path / "bad_times.raw", start_time=10.0, end_time=5.0
     )
     assert read_raw_headers_fast(bad_times) is None
+
+    truncated = _build_finnigan_v66_raw(
+        tmp_path / "truncated.raw", truncate_before_trailer=True
+    )
+    assert read_raw_headers_fast(truncated) is None
