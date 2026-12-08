@@ -1,182 +1,69 @@
 # Discovery
 
-Discovery answers which sample-local signals warrant further evaluation. It
-turns method-specific seed evidence and MS1 traces into reviewable candidates;
-a candidate does not establish cross-sample correspondence or a final value,
-and Discovery publishes no product value
-([Writer Authority](decision-policy.md#writer-authority)). Providers generate
-candidates their own way but publish through one evidence contract, so
-Alignment, Backfill and the cell decision do not fork per provider. The code
-and its tests own the tolerances, statuses, tables and thresholds; this page
-keeps the boundaries, reasons, evidence and limits. The
-[Untargeted method](untargeted-method.md) owns the literature basis; the
-[Untargeted guide](../user/untargeted.md) owns commands and outputs.
+Discovery 回答「單一樣本裡哪些訊號值得進入後續分析」。不同 provider 依各自方法產生樣本內候選與證據，透過統一契約交給 [Alignment](alignment.md)，使下游不因 provider 分叉。Discovery 本身不發布最終數值（見 [Writer Authority](quant-matrix.md#writer-authority)）。操作與輸出見 [Untargeted 指南](../user/untargeted.md)。
 
-## CID-NL Peaks And Events
+```mermaid
+flowchart LR
+    PRE["Presets + Easy-IC 質量還原"] --> QUERY["RAW 查詢<br/>(scan filter / mass & RT window)"]
+    QUERY --> CID["CID-NL<br/>MS1 實體峰 + MS2 NL 附著 + 電荷篩選"]
+    QUERY --> DM["Delta Mass / Pt<br/>MS1 質量差與共沖提（diagnostic_only）"]
+    CID --> BLK["選用：Blank 資格過濾<br/>（預設關閉）"]
+    BLK --> ALIGN["送入 Alignment"]
+```
 
-### Ions, peaks and events
+## CID-NL 候選與支持關係
 
-One raw valley-separated MS1 peak is one candidate and one measurement; NL
-events only locate it and add method evidence, so several events on one peak
-never compete as areas. Events group by their MS1-measured ion, never by tag,
-product or RT. Adjacent XIC windows overlap, so the same ion is recognized by
-identical intensity readings rather than mass proximity: different ions in
-overlapping windows, such as ¹³C and ¹⁵N isotopes about 25 ppm apart, never
-read equal intensity. A peak row is not cross-sample identity, selected-peak
-truth or Backfill authority; sharing an MS2 scan does not make two ions'
-peaks duplicates.
+### 1. 離子、峰與事件分層
 
-Only admitted peaks can enter Alignment, choose query centers, mint method
-subjects or authorize Backfill; Backfill can still find a new MS1-only
-observation of a legitimate group in another sample, but never resurrects a
-rejected peak. A shoulder alone does not hold a peak, and plateaus or tails are
-rejected per row by
-[shape consistency](alignment.md#reject-rows-without-one-elution-shape).
+| 層級 | 定義與核心規則 |
+| --- | --- |
+| **Discovery ion** | 單樣本中依 MS1 實測離子（`xic_mz`）歸組的 NL 事件，不依 tag、product 或 RT 歸組。因相鄰 XIC 視窗重疊，以**完全相同的強度序列**辨識同一離子，而非質量接近度（避免把相距 ~25 ppm 的 ¹³C 與 ¹⁵N 混為一談）。 |
+| **Discovery peak** | 該離子 XIC 上經谷底切分的單一實體 MS1 峰（`peak_id`、`peak_mz`、`status`）。多個 NL 事件落於同峰時共用同一面積，不互相競爭；共享一張 MS2 不代表兩個離子的峰是重複峰。 |
+| **Discovery event** | 單一嚴格 NL 事件（MS2 scan、tag、product）。僅定位並提供方法證據。 |
 
-### Accurate-mass reading
+- **只有通過資格的峰（admitted peak）能進入 Alignment**、決定查詢中心、產生 method subject 或授權 Backfill；被拒絕的峰不會被 Backfill 復活（Backfill 只能在其他樣本為已成立群組另找 MS1 觀測）。
+- 肩峰本身不構成獨立峰；平台與拖尾由跨針[形狀一致性](alignment.md#step-3-拆併與形狀篩選)整列排除。
 
-Product + loss only points at an ion: ddMS2 runs at a quarter of MS1's
-resolution, so an inferred precursor is re-read in MS1 at the apex, and the
-peak's mass is the center of the window that measured it. Selected precursors
-keep the selected m/z: in the 85-sample tissue cohort, about half of the
-selected precursors a reading would have moved landed on a neighbouring ion
-present at the selected m/z when the scan was triggered.
+### 2. 精確質量與母離子電荷
 
-### Precursor charge
+- **精確質量重讀**：ddMS2 解析度僅為 MS1 的四分之一，因此推算母離子（inferred precursor）會在峰頂重讀 MS1 並以量測視窗中心為 `peak_mz`。已選定母離子（selected precursor）則保留選定 m/z，避免在共沖提鄰離子上誤跳。
+- **僅保留單電荷母離子**：CID-NL 規則假設單電荷，多電荷峰（無論 selected 或 inferred）一律不進入 Alignment：
+  - **規則**：峰頂多數掃描點在 +¹³C/2 或 +¹³C/3（10 ppm 內，容許未解析精細結構偏移）出現 ≥ 10% 強度同位素，或本身位於更強離子的 +¹³C/2、+¹³C/3 位置，皆判為多電荷並攔截（HOLD）。
+  - **邊界**：下方離子若更弱則保留本峰（避免強單電荷離子被微弱雙電荷鄰離子誤殺）；同位素只在單一峰頂掃描出現時維持未定並保留。真正帶該中性丟失的雙電荷化合物會一併被排除。
 
-Product + loss and the CID-NL tags assume a singly charged precursor, so no
-multiply charged peak reaches Alignment, whether its precursor was selected or
-inferred. A peak is held when the ion read at its apex has an isotope one 13C
-spacing / 2 or / 3 above it, at least 10% of the ion, in most of the apex
-scans; the isotope is read within 10 ppm, because unresolved fine structure
-moves its centroid several ppm off the 13C position. A peak is also held when
-its ion is itself that isotope: one 13C spacing / 2 or / 3 below it, in most of
-the apex scans, a stronger ion is read, whether or not that ion is a Discovery
-peak. A weaker ion there leaves the peak its own, so a strong singly charged
-ion with a minor doubly charged neighbour is kept. Genuine doubly charged
-compounds carrying the loss are excluded with them. An ion whose isotope shows
-in only one apex scan stays undecided and is kept: on 8RAW, 294.605 has a
-21–23% companion in one scan of two samples and none in a third; on 85RAW,
-420.627 has a 26–71% companion in the apex scan only, and in three samples it
-is absent from flanking scans where that ratio would clear the noise floor.
+### 3. MS2 附著與支持證據
 
-### Precursor and loss evidence
+- **統一附著規則**：所有母離子來源共用同一套 MS2 → MS1 實體峰附著規則。RT 容忍邊際涵蓋 DDA 觸發於峰腳或拖尾，但絕不跨越另一個已量測峰去附著。
+- **重複掃描算一次事件**：同峰內多次嚴格掃描算單一色層事件，不是多個獨立投票；落在共享端點或重疊區的事件只支持整個相連集合，不單獨指派給其中一峰。
+- **推算母離子與誤差**：`product + loss` 推算出的母離子不提供獨立量測（loss 誤差為 null 而非 0），也不直接給予嚴格關聯或偵測計數；母 MS1 驗證僅為方法支持。AND 複合條件要求每個 loss 都落於同一樣本的同一實體峰上。
+- **DDA 範圍限制**：本系統針對 DDA/ddMS2 設計，不含 DIA 契約。技術失敗絕不轉為 `REJECT`；未搜尋或未觸發 MS2 不構成負面證據。
 
-- The loss tolerance combines both ions' independent mass errors. On 85RAW,
-  events whose loss fragment ranks in the top three of the spectrum have a
-  median error of 2.5 ppm, flat from m/z 150 to 700, and 93% lie within
-  10 ppm.
-- An inferred precursor alone grants no strict relation or detection count;
-  its loss error is null, not zero, because derived equality is not an
-  independent measurement. Verification in the parent MS1 is method support,
-  not proof of a unique precursor–product pairing.
-- A vendor monoisotopic reference is recorded evidence independent of
-  product + loss arithmetic, but no precursor basis proves unique chemical
-  parentage.
-- Physical trace context and precursor-identity confidence are separate:
-  reacquiring a short trace answers the physical question, not identity.
+## RAW 證據即查詢（RAW Evidence Is a Query）
 
-## CID-NL support relations
+任何以 RAW 為據的結論都對應一次可重現查詢，必須保留其 scan filter、trace 類型（XIC / TIC / base-peak / NL / product-ion）、質量視窗、RT 視窗、擷取後端與處理階段（raw / smoothed / boundary / quantitation）。
 
-The method binds MS2 evidence to physical MS1 peaks under one attachment rule
-for every precursor basis. The RT margin covers DDA sampling a foot or tail
-just past the peak's return; an RT inside another measured peak never attaches
-through it. Evidence on a shared endpoint or overlap supports only the
-connected set, not an individual peak. Repeated strict scans inside one peak
-are one chromatographic event, not independent votes. Shared class fragments
-or common losses support class confidence, not analyte-specific proof. AND
-composites need every loss on the same physical peak in the same sample.
+- 只有查詢條件已知且一致時，兩條 trace 才可比較；不主張與廠商積分器（ICIS、Avalon、Genesis）等價。
+- **XIC 中的零值不等於離子不存在**：調整視窗或演算法前，應先檢查原始 centroid 串流、相鄰掃描與掃描模式。
+- 人工檢閱與覆寫留在檢閱層，不改寫自動規則。
 
-- Technical failure never becomes `REJECT`, non-qualifying scans cannot
-  manufacture it, and absent positive evidence does not prove a search ran;
-  an unsearched slot supplies no negative evidence.
-- The lab acquisition is DDA/ddMS2; DIA is outside this contract because the
-  lab has no mature DIA method.
+## Blank 資格過濾（預設關閉）
 
-## RAW evidence is a query
+- 產生 blank library 不會自動啟用過濾；啟用前須經對應方法的驗證。過濾只影響資格，不改峰邊界、峰頂或面積。
+- Blank library 不存 RT 也不審形狀。短梯度溶劑空白（如 15 分鐘）僅供診斷參考，不得線性縮放 RT 套用到長梯度（如 60 分鐘）作為硬排除。
+- 儀器採集排除清單（見 [DDA 排除清單](inputs-and-review.md#dda-排除清單)）與軟體空白過濾是兩回事：關閉軟體過濾無法還原未採集的光譜。
 
-A RAW-backed claim answers one reproducible query, so it keeps its scan filter,
-trace type, mass window, RT window, extraction backend and processing basis.
+## Delta Mass 與 Pt Presets（`diagnostic_only`）
 
-- The scan filter selects which scans contribute; it is not display metadata.
-- Mass-range XIC, TIC, base-peak, neutral-loss and product-ion views are
-  different evidence; compare traces only when both queries are known.
-- Name which view drove a decision: raw, smoothed, detection, boundary or
-  quantitation basis.
-- Peak detection is a strategy over the query result. Vendor integration (ICIS,
-  Avalon, Genesis) parity is not claimed without deliberately mapped settings.
-- Manual review and overrides are review-layer facts; they never rewrite
-  automatic rules.
-- Compare acquisition methods by their role: a high-resolution full-scan MS1 run
-  can be Discovery evidence while a lower-resolution DDA run supports found
-  bases. Absent DDA MS2 is not negative evidence unless the inclusion list shows
-  the candidate should have been queried.
+- **定位**：在樣本內尋找符合預設質量差、共沖提與（在鑑別位點上的）形狀相關的 MS1 峰組合。無內建化學知識，輸出皆標示 **`diagnostic_only`**，不進入 Alignment、Backfill、計數或 Matrix。
+- **證據邊界**：同位素／豐度比例只作證據，不預測缺失訊號，也不回頭補全孤立種子；偵測高度為平滑篩選高度而非面積；背景門檻為篩選條件而非校準後偵測極限。
+- **Pt Presets**：屬試用版應用，先執行 Easy-IC 質量還原再建構特徵；豐度參考 NIST Pt 同位素組成，但比例門檻屬暫定規則，不等於 Pt 確認機率。
+- **唯讀候選檢閱**：檢閱不改寫 Discovery 結論；檢閱時按檔名重讀 RAW 屬新診斷視圖（Inspector 本身不讀 RAW）；Pt 包絡擬合分數（Pt+C / Cl / S / 2S）越接近 1 僅代表擬合較近，不觸發門檻或狀態切換。
 
-A zero in an extracted trace does not prove ion absence. Inspect the acquired
-centroid stream, adjacent scans and scan mode before changing the mass window or
-peak algorithm. Sources:
-[Xcalibur 4.6 Qual Browser User Guide](https://docs.thermofisher.com/v/u/Xcalibur-4.6-Qual-Browser-User-Guide)
-and [Thermo RawFileReader](https://github.com/thermofisherlsms/RawFileReader).
+## Presets 與 Easy-IC 質量還原
 
-## Blank qualification
-
-Blank qualification is off by default; producing a blank library does not
-enable it, and opting in requires method-appropriate validation. It changes
-eligibility only, never boundaries, apex or area.
-
-- The library keeps no RT and qualifies no shape.
-- A short solvent blank on a different LC gradient is diagnostic background,
-  not a hard-exclusion reference for a longer method; RT must not be scaled
-  linearly between different 15-minute and 60-minute gradients.
-- A method-matched blank is a prerequisite for evaluating removal, not proof
-  that an m/z-only rule is valid; clean pre-sample solvent injections differ
-  from carryover monitors and waste-directed runs.
-- Instrument acquisition exclusion and software blank qualification are
-  separate: disabling software filtering does not recreate an unacquired
-  spectrum.
-
-## Delta Mass Discovery
-
-Delta Mass finds sample-local MS1 peak combinations at preset-defined mass
-separations, with co-elution and, at discriminating positions, shape
-correlation. It has no built-in chemistry, and its output is
-`diagnostic_only`: no Alignment handoff and no Matrix, Backfill,
-counted-detection or export authority.
-
-- Ratios are evidence only: expected abundance never predicts missing signal,
-  and RAW never completes a solitary seed.
-- Detector heights are smoothed screening heights, not areas; the background
-  statistic is a screen, not a calibrated detection limit, and its floor exists
-  because sparse flanks can have zero MAD.
-- Shape similarity never establishes membership; real-sample counts are
-  method-development evidence, not an accuracy threshold.
-
-### Pt presets
-
-The built-in Pt presets are provisional applications of this method. They
-restore Easy-IC mass coordinates before building features, and matching, RAW
-confirmation and review use that same per-sample result. Restoration changes
-the measured input, not the configured window or thresholds. The abundance
-reference is
-[NIST platinum isotope composition](https://physics.nist.gov/cgi-bin/Compositions/stand_alone.pl?ele=Pt);
-the base-support tolerance is provisional, not implied by natural abundance,
-and ratio agreement is not a calibrated Pt probability.
-
-### Read-only candidate review
-
-Review never changes Discovery, admission or Matrix eligibility. Its RAW reads
-are new diagnostic views matched by sample name, not a replay of the detector
-or verified original bytes; Inspector itself never reads RAW. NL support there
-is `diagnostic_only`, not identity, and its absence is not chemical absence.
-The Pt envelope spread compares synchronous intensities with Pt+C, Pt+C+Cl,
-Pt+C+S and Pt+C+2S models: closer to 1 is a closer fit, not identity, and no
-threshold or status change follows from it.
-
-## Method-specific validation
-
-Discovery validation is method-specific. CID-NL 8RAW/85RAW fixtures are not
-universal Discovery gates; the 8RAW fixture is a subset of the 85RAW cohort with
-the same processing recipe. Pt pattern work uses Pt-method real samples, trace
-and co-elution evidence, no-write authority checks and independent human
-adjudication. Reviewed Pt labels are method-development evidence, not ground
-truth. Vendor RAW-to-mzML conversion is not an implicit product dependency.
+- **Preset 只含方法意圖**：不含檔案路徑、worker 數或應用程式狀態；預設值與鍵名由內建 TOML 與程式碼擁有。標準 Alignment 只接受 CID-NL 路徑；Pt 與 Pt + CID-NL 複合方法走 Delta Mass 路徑。
+- **RAW 質量還原（Easy-IC）**：CID-NL preset 預設還原 lock-mass 座標，下游直接吃修正後質量，不再二次校正。
+  - **僅適用正離子模式**：其他極性維持廠商原質量。
+  - **非絕對質量校準**：固定基準也會移動正常掃描間波動，且不消除背景離子原生偏差；inclusion list 設定點不變。
+  - **重播依原執行結果**：各 RAW 校正結果隨執行保存，檢閱重播沿用保存值；有／無還原屬於不同科學結果。
+- **驗證集原則**：8RAW 為 85RAW 組織世代的子集，共用同一 `dna_dr` preset，不另建專屬 preset。不同 Discovery 方法須各自以對應方法樣本驗證，CID-NL 測試集不作為其他方法的通用門檻。

@@ -1,51 +1,77 @@
-# Quant Matrix
+# Quant Matrix, Decision Policy & Curation
 
-The quant matrix delivers finalized feature × sample numeric values for
-downstream analysis. A published area, counted detection and chemical identity
-are different facts; a blank cell is not an inferred zero. The code and its
-tests own the files, columns, status values and row rules; this page keeps the
-boundaries and reasons. For reading and curating the result, use the
-[user guide](../user/untargeted.md#整理矩陣).
+本頁定義 **Writer Authority**（誰有權寫出最終結果）、**Cell Decision 與 `no-write` 原因**、**Untargeted Quant Matrix**，以及下游 **Matrix Curation（矩陣整理）**的邊界與規則。操作指南見 [Untargeted 指南](../user/untargeted.md#整理矩陣)。
 
-## Boundaries
+```mermaid
+flowchart LR
+    CD["Cell Decision<br/>數值 或 5 種 typed no-write"] --> PROJ["Workflow Projection<br/>只收 established 群組"]
+    PROJ --> WR["Workflow Writer<br/>唯一發布權（原子寫入）"]
+    WR --> MAT["Final Quant Matrix<br/>feature × sample 數值表"]
+    MAT --> CUR["Matrix Curation（另存新資料夾）<br/>同化合物合併 → 群組存在率 / QC 過濾"]
+```
 
-- **Final only.** The type name `Matrix` is reserved for the finalized shape;
-  owner observations, Backfill results, consolidation snapshots and
-  provisional cell collections cannot cross the delivery seam as if final.
-- **Values only.** The primary Matrix carries numeric values and a stable
-  row/sample structure; identity, evidence and review details belong in
-  sidecars, and diagnostic risk flags authorize no value or row.
-- **One decision set.** Every renderer formats one finalized decision set from
-  the live cell-decision owner and cannot rebuild values, statuses, counts or
-  row inclusion from raw cells; only the workflow writer publishes
-  ([Writer Authority](decision-policy.md#writer-authority)), and a past
-  validation packet cannot authorize current values.
-- **A backfilled value is not a detection.** A `backfilled` peak can supply an
-  area in an established row but does not establish the row or count as direct
-  CID-NL support.
-- **Established groups only.** Provisional, unresolved and rejected groups
-  stay review and audit facts.
-- **Rows follow mass.** Rows are ordered by the written `Mz`, then `RT`, then
-  the unrounded centre; only an exact centre tie keeps composition order.
-  `feature_id` numbers rows in that order, archived groups by their own centre.
-- **`feature_id` is report-scoped**, not identity; a change to public keys,
-  filenames, ordering, columns or schema versions is a public-contract change
-  needing expected-diff and downstream checks.
+## Writer Authority {#writer-authority}
 
-## Why It Works This Way
+| 交付產物 | 決策擁有者 | Writer 接收的內容 |
+| --- | --- | --- |
+| **Untargeted Matrix** | 共用 Cell Decision 選出數值或 no-write 原因；Matrix projection 依群組×樣本排入最終列。 | 已投影的最終 Matrix 列，不含候選清單供重選。 |
+| **Targeted Workbook** | Targeted batch report 在所有 Target 與配對 ISTD 量測完後決定報告值與計數（見 [Targeted](targeted.md)）。 | 與 Workbench 摘要一致的完整報告。 |
 
-- A censored area is published as observed, never imputed; publishing it
-  does not change counted detection or physical selection.
-- A row's m/z is decided once when the group is built; Backfill searches
-  that same centre. A member's own m/z is its peak's `peak_mz`
-  ([accurate-mass reading](discovery.md#accurate-mass-reading)), because an
-  inferred precursor's product + loss can sit up to 10 ppm from the MS1 ion.
-- Owners without an integration, or with an apex on an integration
-  boundary, do not train RT calibration; cell values come from peak
-  integrations, not the anchor-eligibility flag.
-- The fast `validation-minimal` profile also writes the explanation report so
-  a run can be reviewed without a rerun; it does not establish production
-  readiness.
+- **唯一發布路徑**：Targeted workbook 與 Untargeted Matrix 各自只有單一 workflow writer 能發布；寫入完整成功後才替換發布，失敗時保留舊檔不動。
+- **其他元件一律無寫入權**：Discovery provider、候選表、品質旗標、sidecar、replay、檢閱包、Inspector 與診斷腳本皆不能授權數值、重積分、替換峰或把 no-write 轉成面積。
+- 新增 writer 路徑必須具備獨立契約、expected-diff 與對應測試（見 [Product Validation Contract](../agent/product-validation-contract.md#expected-diff-contract)）。
 
-See also [Backfill](backfill.md) · [Alignment](alignment.md) ·
-[Workbench and review](workbench.md)
+## Cell Decision 與 No-Write 原因 {#no-write-reasons}
+
+每個儲存格的決策結果只有兩種：一個已選數值，或以下**封閉集合**中的單一 typed no-write 原因：
+
+| 原因代碼 | 意義 |
+| --- | --- |
+| `not_searched` | 此儲存格未執行搜尋（例如關閉 Backfill） |
+| `searched_no_observation` | 已完成搜尋，但在該列位置未找到可用峰 |
+| `unresolved` | 無獨立數值：相關峰已被他組支持，或重疊競爭訊號由他列優先取得 |
+| `not_quantifiable` | 有觀測峰但不足以支撐可靠定量（Targeted 專用，見 [Targeted](targeted.md#targeted-quantitative-support)） |
+| `unavailable` | 評估在技術上不支援或失敗 |
+
+- 人類閱讀文字由上述 typed 事實單向渲染，絕不反向解析為科學邏輯；失敗、歧義或缺乏正證據絕不轉寫為 `0` 或「化學不存在」。
+- 在 Alignment cell 表中，`status` 記錄峰來源：`detected`（本針具直接 CID-NL SUPPORT）、`backfilled`（MS1-only，不論哪次搜尋找到）或上述 no-write 原因。若直接觀測本身無數值，`status` 仍維持 `detected`，由 `reason` 欄載明 no-write 原因。
+
+## Untargeted Quant Matrix
+
+- **`Matrix` 專指最終成品**：尚未定案的 owner 觀測、Backfill 結果或暫存集合不得跨越交付介面冒充 Matrix。
+- **純數值主表 + sidecar 稽核**：主表只放數值與穩定的列／樣本結構；身份、證據與檢閱細節放在 sidecar。診斷風險旗標不授權也不取消數值。
+- **僅收錄 `established` 群組**：`provisional`、`unresolved`、`rejected` 留作檢閱與稽核。
+- **Backfill 值不等於直接偵測**：`backfilled` 峰可提供已成立列的面積，但不建立新列，也不計為直接 CID-NL SUPPORT。截斷（censored）面積如實輸出，不插補。
+- **列中心與排序**：
+  - 列的 m/z 於建組時一次決定（成員各自採 [精確質量重讀](discovery.md#2-精確質量與母離子電荷) 的 `peak_mz`），Backfill 亦查詢同一中心。
+  - 列依輸出 `Mz` → `RT` → 未四捨五入中心排序，`feature_id` 按此序號編號，僅限該次報告有效。
+  - 訓練 RT 錨點會排除無積分或峰頂觸邊的 owner，但儲存格數值只取決於峰積分，不看錨點資格旗標。
+- `validation-minimal` 設定檔也會寫出 explanation report 以便直接檢閱，但不代表上線就緒。
+
+## Matrix Curation（矩陣整理）
+
+Matrix Curation 在已發布的 Alignment Matrix 上執行可獨立開關的篩選步驟，輸出到**新資料夾**，絕不重跑 Untargeted、不改動原始 Matrix 或 Alignment 決策。
+
+### 邊界
+
+- **只做列篩選**：不修改任何儲存格數值、零值或缺失狀態；QC 漂移校正與正規化屬於下游統計後端，且下游不得靜默重複全域特徵過濾。
+- **移出即不再參與**：同化合物合併移除的衍生離子不進入後續步驟；即使其代表離子稍後被過濾，衍生離子也不會遞補復活。
+- **內標（ISTD）永遠保留**於每一步。
+- **綁定來源與預覽一致**：需用到 explanation 的步驟會核對 Matrix SHA-256 與 processing attempt；不含 summary 的輸出資料夾屬不完整匯出。Workbench 匯出的是已預覽的列與數值（磁碟上修改樣本表須重新預覽才生效），且絕不重開 RAW。
+
+### 核心規則與理由
+
+| 步驟 / 規則 | 內容與原因 |
+| --- | --- |
+| **同化合物合併（`[M+H]⁺` 為代表）** | 統計矩陣不以較強的 Na/K 加合物取代 `[M+H]⁺`。無 `[M+H]⁺` 的離子家族依實測家族判定（`[M+H]⁺` 超出掃描質量範圍不等於不存在）。 |
+| **直接偵測優先 + 5.5 s 共沖提** | Backfill 在預期 RT 附近搜尋，共沖提證據較弱，僅補直接偵測不足處而不推翻之。5.5 s 對應約兩次 ~2.5 s CID-NL MS1 掃描週期。 |
+| **加合物不設比值門檻** | 加合物、鹽簇與多聚體比例隨樣本鹽度與濃度變動，比值差異不代表不同化合物。 |
+| **根節點共沖提** | 保留飽和峰（峰頂易散開）的衍生離子；歧義根節點如實記錄，不任意合併或擇一。 |
+| **內建核苷清單** | 僅對單一 `DNA_dR` 通道提供（視窗比對標籤，非鑑定）；RNA、混合或未辨識方法不繼承。 |
+| **群組存在率與三道選用門檻** | 存在率計算所有 > 0 的已發布數值（含 Backfill），並跨批次合併同一研究群組。三道獨立門檻：**Stable**（跨組穩定出現）、**MNAR**（單組出現、他組缺失）、**QC 刪除**（pooled QC 未見即移除），無強度或比值門檻；預設提供三組 preset（探索／常規／發表），Workbench 可單獨微調。樣本群組直接讀自 metadata，研究樣本缺群組時該步停用而非靜默歸類。 |
+
+### 已知限制
+
+- 同化合物、Zn 比值與離子家族門檻係依單一／局部批次診斷建立，尚未跨批次驗證。
+- `M+2_unassigned`、Mg/Ca 等關係名稱僅代表質量與同位素豐度相容，非元素確認；`+CH₂`、`+H₂`、`+CH₂O`、`+CH₃OH`、`−H₂O` 僅標註檢閱（可能為真實化學差異）。
+- 比值篩選使用已發布中心 m/z，非逐樣本質量證據。

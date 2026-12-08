@@ -39,7 +39,7 @@ Repo root 留給專案級設定、必要入口與主要目錄。Git、套件與�
 | --- | --- |
 | 產品行為與科學規則 | `docs/product/<topic>.md` |
 | Readiness 與 expected-diff | `docs/agent/product-validation-contract.md` |
-| Writer authority | [`decision-policy.md`](product/decision-policy.md#writer-authority) |
+| Writer authority | [`quant-matrix.md`](product/quant-matrix.md#writer-authority) |
 | 架構與依賴 | `docs/architecture/` |
 | UI 設計原則 | `docs/ui-design.md` |
 | 診斷結論與重跑條件 | `docs/agent/diagnostic-ledger.md` |

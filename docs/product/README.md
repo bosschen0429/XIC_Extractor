@@ -1,79 +1,38 @@
-# Product Topic Index
+# Product Rules Index
 
-Reference pages for the scientific rules, trade-offs and domain language behind
-XIC results — what the code and tests cannot explain on their own. Audience:
-maintainers, reviewers and agents changing product behavior. For operation and
-conceptual guides, use the [user guide index](../user/README.md); for module
-responsibilities, the [architecture index](../architecture/README.md);
-for task rules, [AGENTS.md](../../AGENTS.md). Terms are defined once in the
-[Domain Glossary](domain-glossary.md).
+本目錄收錄 XIC Extractor 的**科學規則、階段邊界與已知限制**（供維護者、審閱者與 Agent 查閱）。操作教學見[使用者指南](../user/README.md)；模組責任見[架構索引](../architecture/README.md)；驗證與就緒門檻見[產品驗證契約](../agent/product-validation-contract.md)。
 
-## Find The Rule Behind A Result
+## 整體管線與文件對應
 
-Start with the analysis question, then open the page that owns the decision.
-The [interpretation guide](../user/concepts.md) supplies the
-conceptual journey.
+```mermaid
+flowchart LR
+    IN["輸入與設定<br/>inputs-and-review.md"] --> SIG["MS1 訊號與實體峰<br/>signal-processing.md"]
+    SIG --> DIS["Discovery & Presets<br/>discovery.md"]
+    DIS --> RTC["RT 校正與漂移 B/M<br/>rt-calibration.md"]
+    RTC --> ALI["Alignment & Backfill<br/>alignment.md"]
+    ALI --> MAT["Untargeted Matrix & 整理<br/>quant-matrix.md"]
+    ALI --> TGT["Targeted 選峰與 Workbook<br/>targeted.md"]
+    MAT --> REV["唯讀檢閱<br/>inputs-and-review.md"]
+    TGT --> REV
+```
 
-| Analysis question | Topic owners |
+## 快速導覽
+
+| 你想查的問題 | 負責文件 |
 | --- | --- |
-| What evidence does my method search, and what do the inputs mean? | [Discovery](discovery.md), [Presets](presets.md), [Sample metadata and QC](sample-metadata-qc.md), [RAW evidence is a query](discovery.md#raw-evidence-is-a-query) |
-| How does a trace support a peak and an area? | [Signal processing](signal-processing.md) |
-| How are RT differences between injections corrected? | [RT calibration](rt-calibration.md) |
-| Which observations belong to the same cross-sample feature? | [Alignment](alignment.md), [Untargeted method](untargeted-method.md) |
-| What happens when a sample lacks usable evidence? | [Backfill](backfill.md) |
-| Why is an area counted, flagged, written or left blank? | [Decision policy](decision-policy.md), [Targeted selection](targeted-selection.md) |
-| What did I receive, and how can I inspect or prepare it for use? | [Targeted workbook](targeted-workbook.md), [Quant Matrix](quant-matrix.md), [Workbench and review](workbench.md), [Matrix Curation](matrix-curation.md) |
-| Which blank ions should a DDA method skip without losing a target? | [DDA exclusion lists](dda-exclusion-list.md) |
-| Which evidence establishes readiness? | [Product validation contract](../agent/product-validation-contract.md) |
+| 專有名詞、核心概念與禁用同義詞？ | [domain-glossary.md](domain-glossary.md) |
+| MS1 標準訊號怎麼算、峰怎麼過資格、邊界怎麼切？ | [signal-processing.md](signal-processing.md) |
+| CID-NL 候選與電荷怎麼篩、Easy-IC / Blank / Delta Mass 規則？ | [discovery.md](discovery.md) |
+| 批次 RT 校正、早期未平衡修正、漂移模型 `B`/`M` 怎麼運作？ | [rt-calibration.md](rt-calibration.md) |
+| 跨樣本怎麼連結成 band、跨缺口合併、拆併與 Backfill 回填？ | [alignment.md](alignment.md) |
+| Targeted 怎麼選峰、paired-ISTD 何時確認／判 ND、Workbook 規則？ | [targeted.md](targeted.md) |
+| 誰有權寫出數值（Writer Authority）、no-write 代碼、Matrix 與整理規則？ | [quant-matrix.md](quant-matrix.md) |
+| Sample Metadata/QC、Workbench/Inspector 唯讀邊界、DDA 排除清單？ | [inputs-and-review.md](inputs-and-review.md) |
 
-## Authority Boundary
+## 全域不變原則（全目錄適用，各頁不重複贅述）
 
-Topic pages summarize durable rules but do not replace their upstream owners.
-If a topic page conflicts with an owner below, the owner wins.
-
-- [Architecture](../architecture/README.md)
-- [Product validation contract](../agent/product-validation-contract.md)
-
-## Contributor Rules
-
-- Keep what the code cannot say: scientific reasons, trade-offs, limits and
-  domain language. Behavior that code or tests already enforce gets at most one
-  sentence and a link to its test; internal type details belong in docstrings;
-  command arguments belong in `--help`.
-- State each rule in one place and link to it elsewhere.
-- Describe current behavior only. Dated plans, retired designs, command
-  transcripts and private investigation stay in Git history or private notes.
-- Topic pages do not change writer authority, Matrix behavior, schema or
-  validation verdicts. If a change affects them, update the owning code and
-  tests first.
-- Explanations for users belong in the [user guides](../user/README.md);
-  explanatory pages for maintainers belong in [development](../development/README.md).
-
-### Shared Conventions
-
-- **Evidence labels** are defined in the
-  [product validation contract](../agent/product-validation-contract.md#evidence-labels).
-- **Writer authority**: see [Writer Authority](decision-policy.md#writer-authority).
-- The code and its tests are the executable contract;
-  [module-ownership.md](../architecture/module-ownership.md) says which module
-  owns a behavior. Topic pages keep only boundaries, reasons, evidence and
-  limits.
-
-## Writing Standard
-
-Topic pages follow plain-language principles (ISO 24495-1). A rewrite for
-clarity must not change a claim; a rewrite that would change a claim is a
-contract change.
-
-1. **One claim per sentence.** A rule with its condition or exception is one
-   claim.
-2. **Name the subject.** Each rule names the owner that acts, and puts
-   conditions first: `If S < K, Backfill does not start.`
-3. **Rule words.** `must` / `must not` for a contract, `does` / `does not` for
-   current behavior, `can` for a permitted option. Never `should`, `may` or
-   `ideally` for a contract.
-4. **One word, one meaning.** Use the [Domain Glossary](domain-glossary.md)
-   terms; do not introduce synonyms such as `rescue` or `repair` for Backfill.
-   Write identifiers in backticks with their exact spelling, and capitalize
-   `Targeted` and `Untargeted` when they name a workflow.
-5. **No filler.** Delete words that do not change the meaning.
+1. **管線分離與方法定位**：比照 LC-MS 社群主流架構（XCMS / MZmine / asari / CAMERA），Discovery、Alignment、Backfill 與 Matrix 輸出各自獨立；**候選命中 ≠ 跨樣本特徵 ≠ 已鑑定化合物 ≠ 可發布數值**。
+2. **缺失不等於零或不存在**：技術失敗、未搜尋、無 MS2 或截斷訊號一律保留明確狀態，絕不轉寫為 `0` 或「化學不存在」。
+3. **門檻是運作策略，非校準機率**：除另有說明外，各項容差與門檻（RT、m/z、SNR、形狀、同化合物比值）皆為依實驗批次建立的產品策略，不是校準後的 LOD/LOQ 或誤報率。
+4. **程式碼與測試為可執行契約**：精確常數、欄位、錯誤碼以程式碼與測試為準；本目錄記錄設計骨架、規則邊界、理由與限制。公開輸出或預設值變更須遵循[產品驗證契約](../agent/product-validation-contract.md)與 [Writer Authority](quant-matrix.md#writer-authority)。
+5. **只寫現行行為**：歷史沿革、過渡設計與一次性實驗紀錄留在 Git、PR 與[診斷帳本](../agent/diagnostic-ledger.md)。

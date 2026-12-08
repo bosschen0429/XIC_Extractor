@@ -1,153 +1,50 @@
 # Testing
 
-Tests protect current observable behavior. They are not a record of how a
-change was constructed.
+測試只保護**現行可觀測行為**，不是開發過程的紀錄。
 
-## Add A Test Only When It Can Fail Usefully
+## 加測試與刪測試的準則
 
-Every change needs evidence, but not every change needs a new test. Add or
-modify a test only when all are true:
+只在以下條件全數成立時新增或修改測試：
+1. 保護可觸及的行為、公開契約或語意 owner 邊界。
+2. 輸入能重現真實失敗機制，斷言能區分正確結果與可觀測損失。
+3. 沒有現有測試或驗證器在相同真實路徑上已覆蓋同一損失。
+4. 變更合併後仍具長期價值（非鎖死私有 helper 或過渡版型）。
 
-1. it protects a reachable behavior, public contract, or semantic-owner boundary;
-2. its input reproduces the failure mechanism;
-3. its assertion distinguishes the expected result from the observable loss;
-4. no existing test, validator, schema check, artifact inspection, or focused
-   review covers the same observable loss on the same actual path; matching
-   expected values alone do not establish equivalent boundary coverage;
-5. the check remains useful after the current branch or migration ends.
+- **替換實作同次清理**：換掉舊 owner 或移除多餘內部防禦時，於同一次變更刪掉只測舊實作或只測「手造非法內部物件被拒」的測試。拒絕測試必須對應真實可觸及的輸入來源（外部檔案、使用者操作、實際呼叫端）。
+- **先紅後綠**：有穩定 oracle 的行為修復，先讓測試在缺陷上失敗再修復。
 
-For a production behavior change with a stable oracle, make the test red on the
-loss before fixing it. Do not freeze private helpers, temporary file layout, or
-cleanup state without a current consumer. Temporary compatibility tests name
-their removal condition.
+## Oracle 與歸因邊界
 
-Owner replacement retires tests of obsolete helpers, duplicate parsing, and
-superseded internal representations in the same change. Keep the correctness oracle
-with the owner and consumer-visible behavior with the consumer. A test alone
-does not justify retaining a retired interface or compatibility branch.
+1. **獨立 Oracle**：預期值須來自解析公式、獨立化學標準或已確認產品契約，不可用被測程式反算預期值，也不可把未驗證歷史數字當黃金真值（詳見 [ADR 0011](../adr/0011-use-independent-regression-oracles.md)）。
+2. **多樣本歸因**：凡可能混亂樣本間擷取、對齊或寫入結果的變更，至少用兩個預期值不同的樣本分別斷言；僅檢查檔案存在、非空或 mock 被呼叫不算正確性證明。
+3. **斷言真實產物**：只在昂貴或外部邊界 mock，不可 mock 掉被測策略本身。非同步測試除非延遲屬產品契約，否則 timeout 僅作防卡死上限。
 
-A rejection test needs a reachable producer of the rejected input: external or
-persisted data, a user action, or an actual caller path. Hand-assembling forged,
-crossed, tampered, or substituted internal objects only to show that a
-constructor rejects them tests the defense itself, not product behavior; it
-does not justify adding or retaining that defense. Removing an unneeded
-internal check retires its rejection tests in the same change.
-
-## Oracle, Attribution, And Contract Boundaries
-
-1. **Independent oracle:** derive expected results from an analytical formula,
-   independent chemical standard, or confirmed product contract. Do not use the
-   production calculation under test to generate its own expected result or
-   turn unverified historical run numbers into golden truths.
-2. **Sample attribution:** when a change can mix extraction, alignment, batch,
-   or writer results between samples, use at least two samples with distinct
-   expected values and assert each sample's result. For other observables,
-   such as invalid-input rejection, cancellation, an empty result, or workbook
-   sheet visibility, use the smallest fixture that reproduces that behavior.
-   File existence, non-empty collections, and mock calls alone do not prove
-   numerical or attribution correctness. When publication or absence itself is
-   the contract, assert the expected artifact set.
-3. **Stable contracts:** assert owner results and consumer-visible behavior.
-   Workbook coordinates or formatting are valid oracles when the published
-   layout or review meaning requires them; name that contract. Avoid coupling
-   tests to incidental helper names, widget geometry, or object identity.
-   One-time scans for retired identifiers belong in PR evidence.
-
-See the [numerical regression oracles](../adr/0011-use-independent-regression-oracles.md) for the analytical references, reviewed acquisitions and limits of those comparisons.
-
-## Choose The Observable
-
-| Surface | Protect |
+| 介面 | 應保護的可觀測契約 |
 | --- | --- |
-| CLI/config | accepted input, defaults, invalid-input error, output schema |
-| CSV/workbook | headers, sheet/column order, key values, visibility, safe text |
-| scoring/selection | selected peak, reason, confidence, candidate-scoped evidence |
-| GUI | settings round-trip, defaults, enable/disable, validation error |
-| parallel work | serial/process equivalence, cancellation, progress, readable errors |
-| report | user-visible sections, escaped text, critical markers |
+| CLI / Config | 合法輸入、預設值、無效輸入報錯、輸出 schema |
+| CSV / Workbook | 標題、工作表／欄序、關鍵數值、隱藏狀態、安全文字 |
+| Scoring / Selection | 選中峰、原因標籤、信心、候選範圍內證據 |
+| GUI / Report | 設定往返、預設與啟停狀態、驗證錯誤、使用者可見區塊與跳脫 |
+| Parallel Work | 單／多工等價性、取消、進度與可讀錯誤 |
 
-Assert the artifact or result, not only that a helper was called. Mock only
-external or expensive boundaries at the import seam used by production code;
-do not mock away the policy under test.
+## 常用執行指令 {#affected-test-selection}
 
-For asynchronous work, assert events, results, and resource lifetime. Scheduling
-outcomes and elapsed time are correctness oracles only when scheduling or latency
-is itself a product contract. Otherwise, timeouts serve only as hang watchdogs.
+```powershell
+# 依變更自動選取受影響測試（取代整包 pytest；細節見 --help）
+.venv\Scripts\python.exe -m tools.testing.test_selection
 
-## Test Placement
+# 安裝鎖定 Chromium（首次）並跑 Browser E2E
+.venv\Scripts\python.exe -m playwright install chromium
+.venv\Scripts\python.exe -m pytest -m browser_e2e -q
 
-State synthetic evidence defaults in the shared fixture module; cases changing
-evidence strength name their overrides beside the expected outcome.
+# 手動啟動隔離設定的本機 Workbench 檢閱（僅接受 127.0.0.1 與印出的 launch URL）
+.venv\Scripts\xic-workbench.exe --no-open --port <N> --config-dir <scratch dir>
+```
 
-## Affected-Test Selection
+- **平行 session 隔離**：同時跑多個 pytest 時不可共用固定 `--basetemp`。
+- **空選取不算通過**：`test_selection` 沒選到測試等同略過，須補跑對應 pytest 節點。
 
-Validate local changes with the selector; `--help` owns how it selects and
-runs. Plain `pytest` without a target collects the whole suite instead. For a
-known failure or a bounded behavior, run its pytest file or node directly.
+## Browser 與 RAW 驗證分工
 
-    .venv\Scripts\python.exe -m tools.testing.test_selection
-
-## Browser Workbench Checks
-
-Use the smallest real environment that exposes the loss: data rules stay with
-their actual owner, DOM/SVG behavior uses directly mounted browser tests, and
-cross-boundary wiring retains representative integration journeys. Limit each
-scenario's setup to what exposes that loss; split long journeys that combine
-unrelated purposes.
-
-`browser_e2e` uses Python Playwright's sync API for directly mounted Inspector
-payloads or Workbench journeys against an ephemeral loopback server and isolated
-config. Interactive demonstrations and UI tests use production components with
-controllable fixtures, not visual replicas. Keep writes and analysis side effects
-isolated from real user state; provide a reset when exploration can leave fixtures
-confusing. Workbench uses fake application runners instead of RAW/DLL analysis.
-After bootstrap, install the locked Chromium once and run the browser checks;
-Workbench checks live in `tests/test_workbench_browser_<topic>.py`:
-
-    .venv\Scripts\python.exe -m playwright install chromium
-    .venv\Scripts\python.exe -m pytest -m browser_e2e -q
-
-CI uses bundled Chromium; `XIC_PLAYWRIGHT_CHANNEL=chrome` (or `msedge`) is an
-explicit local opt-in. A browser lane skipped by the coverage plan is not a passing browser run.
-For CI jobs, sharding and watchdog settings, see the
-[workflow](../../.github/workflows/ci.yml). On a browser failure, inspect
-`browser-trace.zip` and `browser-events.json` under `output/browser-failures/`
-(or `XIC_BROWSER_ARTIFACT_DIR`); CI uploads these artifacts. Evidence includes
-Inspector contexts and setup or teardown failures.
-Request failures are diagnostic, since navigation/download can intentionally
-abort requests. Workbench console errors and page exceptions fail tests;
-Inspector contexts preserve their page-exception gate and record console errors
-as diagnostics.
-
-To inspect the live Workbench by hand, start
-`.venv\Scripts\xic-workbench.exe --no-open --port <N> --config-dir <scratch dir>`
-so the session cannot touch real settings, then open the
-`http://127.0.0.1:<N>/#launch=…` URL it prints. The server refuses any other
-host, including `localhost`, and any first visit without that launch URL. A
-browser pane that is off screen runs the page as a background tab, throttling
-animation and skipping view transitions; check motion and timing in headless
-Playwright instead.
-
-## RAW And Scientific Validation
-
-Default pytest must not depend on local RAW paths. Synthetic/unit tests prove
-engineering regression coverage only. Manual-2RAW, lane-specific subsets, and
-85RAW runs are validation evidence only when the active Issue and method owner
-require them.
-
-Use the [local execution guide](local-execution.md#validation-scale) for the
-method-specific RAW runner. The hosted `test gate` check aggregates test-lane
-results; its name does not identify a Python version.
-
-## Verification
-
-Concurrent sessions must not share a fixed `--basetemp`.
-
-When a run fails, the expected value keeps its independent source: do not
-regenerate it from the failing implementation. A selection with no eligible
-tests is a skip, not evidence of correctness, even when the selector exits
-successfully. Use a known relevant pytest node when the change still needs
-verification.
-
-A missing stable oracle is an unknown to resolve, not a reason to add a test
-that only checks structure.
+- **Browser E2E**（`tests/test_workbench_browser_<topic>.py`）：以 Playwright sync API 透過 ephemeral loopback server 與假 runner 測真實元件與 DOM/SVG；資料規則留在 Python 層。CI 用內建 Chromium（本機可選 `XIC_PLAYWRIGHT_CHANNEL=chrome|msedge`）。失敗產物見 `output/browser-failures/`（`browser-trace.zip`、`browser-events.json`）。Workbench console error 與 page exception 均判失敗。背景分頁會節流動畫，動效與時序改用 headless Playwright 檢驗。
+- **RAW 科學驗證**：預設 pytest 不可依賴本機 RAW 路徑；單元測試只代表工程回歸。實跑 RAW 請見 [local-execution.md](local-execution.md#validation-scale)。

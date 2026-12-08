@@ -9,18 +9,18 @@ XIC-specific task routing and invariants; global rules own general defaults.
 | Python runner, worktree setup, RAW/DLL, validation scale, environment failure | [`local-execution.md`](docs/agent/local-execution.md) |
 | Product terminology | [`domain-glossary.md`](docs/product/domain-glossary.md) |
 | Product behavior or method evidence | [`docs/product/README.md`](docs/product/README.md) |
-| Readiness claim, scientific decision, public contract or change to published values | [`product-validation-contract.md`](docs/agent/product-validation-contract.md) and [Writer Authority](docs/product/decision-policy.md#writer-authority) |
+| Readiness claim, scientific decision, public contract or change to published values | [`product-validation-contract.md`](docs/agent/product-validation-contract.md) and [Writer Authority](docs/product/quant-matrix.md#writer-authority) |
 | Choosing, adding or running tests; UI demonstration | [`testing.md`](docs/agent/testing.md) |
 | Which module owns a behavior | [`module-ownership.md`](docs/architecture/module-ownership.md) |
 | Scheduling, workers, pools or timing | [`runtime-execution.md`](docs/architecture/runtime-execution.md) |
-| Workbench/Inspector backend: job replies, review sources and downloads | [Workbench contract](docs/product/workbench.md#boundaries) and [loopback HTTP harness](tests/workbench_http.py) |
+| Workbench/Inspector backend: job replies, review sources and downloads | [Workbench contract](docs/product/inputs-and-review.md#boundaries) and [loopback HTTP harness](tests/workbench_http.py) |
 | UI information hierarchy, interactions, wording, styling or theme roles | [`ui-design.md`](docs/ui-design.md) |
 | Writing or revising user guides (`docs/user/`, `README.md`) | [`ui-design.md`](docs/ui-design.md) (`Remove before hiding`, `One style per role`) and [`assets/README.md`](docs/user/assets/README.md) |
 | Imports in startup-sensitive or lightweight readers | [`dependency-direction.md`](docs/architecture/dependency-direction.md) |
 | Issue scope, implementation completion, push, PR or review | [`delivery.md`](docs/agent/delivery.md) |
 | Untargeted output as test input | [Replay only the stage you changed](docs/agent/local-execution.md#replay-only-the-stage-you-changed) from a capture whose upstream stages match current code; regenerate with the [8RAW runner](docs/agent/local-execution.md#validation-scale) only for what no replay covers. Other runs under `output/` are not current-format input |
-| Scripts and diagnostics | [`script-tool-lifecycle.md`](docs/agent/script-tool-lifecycle.md) to add or retire one; [`INDEX.md`](tools/diagnostics/INDEX.md) to pick one; [`diagnostic-ledger.md`](docs/agent/diagnostic-ledger.md) before repeating evidence |
-| Docs, skills, hooks, rules or agent config | [`codex-operating-system.md`](docs/agent/codex-operating-system.md) |
+| Scripts and diagnostics | [Diagnostic boundaries](docs/agent/delivery.md#diagnostic-boundaries) to add or retire one; [`INDEX.md`](tools/diagnostics/INDEX.md) to pick one; [`diagnostic-ledger.md`](docs/agent/diagnostic-ledger.md) before repeating evidence |
+| Docs, skills, hooks, rules or agent config | [`delivery.md`](docs/agent/delivery.md) |
 | GitHub issues | [Operations](docs/agent/issue-tracker.md); [labels](docs/agent/triage-labels.md) for triage |
 | Explaining an algorithm mechanism to the user | Show the user guide's figures first, e.g. [`rt-drift.md`](docs/user/rt-drift.md); to redraw them for another run, use the generator in [`assets/README.md`](docs/user/assets/README.md) |
 | File placement, tracking, where a document belongs | [`project-layout.md`](docs/project-layout.md) |

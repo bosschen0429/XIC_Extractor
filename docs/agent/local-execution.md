@@ -1,187 +1,85 @@
 # Local Execution
 
-This file owns stable XIC runner, local-input, and expensive-run constraints.
-CLI help owns flag inventories; Issues and validation owners own task-specific
-values and artifacts.
+本頁提供 XIC 的本機執行環境、Worktree 設定、RAW 驗證規模與分階段 Replay 指令速查。完整參數以各指令 `--help` 為準。
 
-## Runner And Environment
+## Runner 與環境
 
-Use the current checkout's .venv\Scripts\python.exe on Windows, or
-.venv/bin/python on Linux, for project tests and scripts. Formal RAW validation
-uses Windows Native. Each worktree owns its .venv; linked worktrees share only
-.uv-cache. Do not borrow another checkout's interpreter.
+- **Python 執行器**：Windows 一律使用當前 checkout 的 `.venv\Scripts\python.exe`（Linux 用 `.venv/bin/python`）；正式 RAW 驗證走 Windows Native。每個 worktree 擁有獨立 `.venv`（僅共用 `.uv-cache`），不可借用其他 checkout 的解譯器。
+- **跨 OS／版本隔離**：`.venv` 綁定單一 OS；測試其他 Python 或 OS 時用 `UV_PROJECT_ENVIRONMENT` 另建環境。WSL 下環境與 pytest 暫存檔放 Linux 檔案系統。
+- **Worktree 初始化與健康檢查**：
 
-A .venv belongs to one OS. When checking another Python or OS against the same
-checkout, use a separate, checkout-owned environment and keep the normal .venv
-intact. Set UV_PROJECT_ENVIRONMENT when syncing it. On WSL, keep that environment
-and pytest temporary files on the Linux filesystem rather than a Windows mount;
-keep source changes and evidence in this checkout and ignored output/.
+```powershell
+# 首次建立 worktree（複製本機 .env.xic-local 與鎖定依賴）
+uv run --cache-dir .uv-cache --no-project python scripts/bootstrap_worktree.py --local
 
-Check a worktree after setup changes or an environment failure with:
+# 檢查環境（失敗視為環境問題，非產品缺陷）
+uv run --cache-dir .uv-cache --no-project python scripts/bootstrap_worktree.py --check --local --json
+```
 
-    uv run --cache-dir .uv-cache --no-project python scripts/bootstrap_worktree.py --check --local --json
+- **原生加速核心**：索引式 CID-NL 會優先載入內建 Rust/native XIC 與雜訊核心（無 Rust 時自動退回 NumPy；分析時無需編譯器或網路）。
+- **Git Commit Hooks**（每台機器裝一次 `prek`，每個 clone 跑一次 `install`）：
 
-Bootstrap a new worktree once with:
+```powershell
+uv tool install prek==0.6.0
+prek install
+```
 
-    uv run --cache-dir .uv-cache --no-project python scripts/bootstrap_worktree.py --local
+## 本機輸入與 Thermo Reader
 
-The bootstrap uses locked dev dependencies and creates a worktree-local copy of
-the ignored local env. Treat a failed runtime check as environment uncertainty,
-not a product finding.
+- 機器專屬路徑放於 ignored `.env.xic-local`（變數名稱見 `config/env.example`）；穩定輸入位置見 [Stable Inputs](diagnostic-ledger.md#stable-inputs)。缺少設定輸入時不得靜默換用其他資料集。
+- 安裝 Thermo Reader（詳見 [README](../../README.md#安裝與啟動工作區)）：
 
-Indexed CID-NL runs use the bundled native XIC and short-scale noise kernels
-when available. Building them from source requires a Rust toolchain; an
-installation without it uses the NumPy implementation. No compiler or network
-is needed at analysis time. Windows releases verify kernel loading from the
-unpacked application, not just from the build environment.
+```powershell
+.venv\Scripts\python.exe -m scripts.install_thermo_reader --accept-thermo-license
+```
 
-## Git commit hooks
+將輸出路徑設為 `THERMO_RAWFILE_READER_DLL_DIR`。
 
-Install the hook runner outside the worktree environments:
+## Validation Scale {#validation-scale}
 
-    uv tool install prek==0.6.0
-    prek install
+驗證資料依方法選擇，並非固定階梯；只跑足以回答當前問題的最小範圍，8RAW 已判 `NO_GO` 時不升級 85RAW。
 
-Run the first command once per machine user and the second once per clone.
-Linked worktrees share the Git hook; its checks still run in the committing
-worktree. The checks are configured in `.pre-commit-config.yaml`.
-
-## Local Inputs
-
-Machine-specific values live in ignored .env.xic-local; config/env.example is
-the public template and names each variable.
-
-Stable accepted-input paths and hashes live in
-[Stable Inputs](diagnostic-ledger.md#stable-inputs). The runner validates the selected inputs;
-do not silently substitute another dataset when the configured input is missing.
-
-Reader setup is documented in [the application guide](../../README.md#安裝與啟動工作區).
-For a checkout,
-run `.venv\Scripts\python.exe -m scripts.install_thermo_reader --accept-thermo-license`
-after license acceptance. Set `THERMO_RAWFILE_READER_DLL_DIR` to the printed
-path; existing local overrides are not changed by the CLI installer.
-
-## Validation Scale
-
-Validation data is method-specific, not a universal ladder.
-
-| Scale | Meaning |
+| 規模 | 意義 |
 | --- | --- |
-| synthetic/unit | engineering regression only |
-| manual-2RAW | manual-truth or resolver calibration |
-| lane subset | smoke, parity, or benchmark evidence named by the owner |
-| 85RAW | expensive full-tissue evidence explicitly required by the owner |
+| `synthetic/unit` | 僅工程回歸覆蓋 |
+| `manual-2RAW` | 人工真值與選峰校準（身分核對，非面積真值） |
+| `lane subset`（如 8RAW） | Smoke、parity 或指定基準 |
+| `85RAW` | 昂貴的全組織驗證，僅在明確要求時執行 |
 
-Select the data and comparison that answer the current task. Reuse existing
-evidence when its producing state and inputs support that decision; a historical
-run does not by itself validate changed code. Do not enlarge a run merely because
-a smaller one was inconclusive.
+**CID-NL 組織驗證入口**（自動驗證輸入、印出計畫並建新輸出目錄；加 `--preflight-only` 僅檢視計畫）：
 
-For current CID-NL tissue validation, use the shared maintained entry point:
+```powershell
+.venv\Scripts\python.exe -m scripts.run_tissue_validation --dataset 8
+# 全世代驗證改用 --dataset 85
+```
 
-    .venv\Scripts\python.exe -m scripts.run_tissue_validation --dataset 8
+8RAW 與 85RAW 共用同一科學 preset、blank library、ISTD 與 [execution_profile.py](../../xic_extractor/configuration/execution_profile.py)。`output/` 下舊腳本與指令紀錄皆為歷史產物，非預設入口。
 
-Use `--dataset 85` from this worktree’s virtual environment for formal full-cohort
-validation. A sample count on the standalone Alignment CLI checks only the index
-size. Normal tissue execution validates local inputs,
-prints and saves the effective plan, then runs Discovery followed by Alignment.
-Add `--preflight-only` to inspect that plan without running analysis; it is not
-a required extra invocation. `--help` owns runtime overrides; the plan owns the
-actual paths and effective settings.
+## Alignment And Handoff {#alignment-and-handoff}
 
-Both datasets use the same scientific preset, background library, ISTD input,
-and shared [execution profile](../../xic_extractor/configuration/execution_profile.py).
-`--help` lists the worker-budget options, and the preflight plan prints the
-effective worker counts. The runner reads the ignored local environment file;
-explicit CLI arguments and process environment take precedence. It creates a
-fresh run directory and does not select historical Discovery indexes or
-workbooks implicitly. The older targeted validation harness remains a separate
-method, not this mainline's launch recipe. Scripts under `output/` and old
-command transcripts are historical evidence, not defaults.
+主指令：`.venv\Scripts\python.exe -m scripts.run_alignment --help`（需純 CID-NL preset；語意與輸出契約見 [quant-matrix.md](../product/quant-matrix.md) 與 [discovery.md](../product/discovery.md)）。Timing 檔解讀使用 `xic-performance-diagnosis` skill。
 
-## Alignment And Handoff
+### Replay only the stage you changed {#replay-only-the-stage-you-changed}
 
-The current command surface is:
+在完整 Alignment 執行時加上對應 capture flag 保留該階段輸入，即可只重跑改動的階段（每次試跑用新 `--output-dir`；若只看初始分群可加 `--stop-after grouping`）：
 
-    .venv\Scripts\python.exe -m scripts.run_alignment --help
-
-Output semantics, cell decisions and preset compatibility are owned by the
-code and tests that docs/product/quant-matrix.md, decision-policy.md and
-presets.md name. Task-specific paths and accepted parameter values stay in the
-Issue or validation owner.
-
-### Replay only the stage you changed
-
-Add only the capture flags you need to the usual full Alignment command.
-This leaves its formal output as the baseline and retains the selected inputs
-from the same run. Use a fresh output directory for each trial. If you only
-want initial grouping results, `--stop-after grouping` still works with the
-first three flags below.
-
-| Stage | Input to retain | What to compare |
+| 階段 | 擷取參數 → 產物 | 比較對象與限制 |
 | --- | --- | --- |
-| `regroup` | `--save-grouping-inputs` → `grouping-inputs.json.gz` | Initial groups, members and reassignments, after refitting batch RT calibration and drift from the retained anchors and voting the sample shift with the snapshot's direct-evidence rows; `--compare-to <capture output dir>` keeps a variant to one replay when that capture ran the current grouping code |
-| `backfill` | `--save-backfill-inputs` → `backfill-inputs/` | `backfill-cells.tsv`: competing rows, sample, area, decision and status |
-| `pair-batches` | `--save-pairing-inputs` → one file per declared batch | `batch_correspondence.tsv`: partners, competitors and unpaired reasons; `summary.json`: reference and RT map diagnostics |
-| `matrix` | `--save-matrix-inputs` → `matrix-cells.pickle.gz` and, for multiple batches, `matrix-join.pickle.gz` | Only `alignment_matrix.tsv`, from the formal writer |
+| `regroup` | `--save-grouping-inputs` → `grouping-inputs.json.gz` | `members.tsv`、`changes.tsv`（免 RAW/DLL；用 `--set key=val` 調參、`--compare-to <dir>` 單次比對）。僅含連結與漂移重擬，不含共包絡合併與形狀篩選。 |
+| `backfill` | `--save-backfill-inputs` → `backfill-inputs/` | `backfill-cells.tsv`（需待完整跑完寫出樣本名冊；唯一會讀 RAW 的 replay；改動 query 規劃須重擷取）。 |
+| `pair-batches` | `--save-pairing-inputs` → 每批一個 `.pickle.gz` | `batch_correspondence.tsv`、`summary.json`（免 RAW，可跨次擷取混搭）。 |
+| `matrix` | `--save-matrix-inputs` → `matrix-cells.pickle.gz`（多批另含 `matrix-join.pickle.gz`） | 僅比較正式 writer 寫出的 `alignment_matrix.tsv`（免 RAW 與前置計算）。 |
 
-The Backfill, pairing and Matrix inputs are the compressed pickle of the formal
-objects that stage consumes, so replay sees exactly what the full run handed it.
-The grouping input is JSON with selected peak subtraces, not the original
-acquisition traces or method assessments. It also holds the weaker peaks that
-final grouping reads as links between bands. Replay covers band linking, not
-envelope consolidation or shape/contrast checks, so a join those checks undo
-in the formal run stays joined in a replay. A pickle runs code when
-loaded: replay captures you made yourself. A capture is rejected with a request
-to capture it again when a class it holds has since gained, lost or reordered
-fields, or when it is in an earlier format. Capture again as well after an
-upstream change to what the stage receives; that is not detected.
+```powershell
+# 1. Regroup（免 RAW/DLL）
+.venv\Scripts\python.exe -m scripts.run_alignment regroup --inputs output/baseline/grouping-inputs.json.gz --set precursor_mz_tolerance_ppm=20 --output-dir output/regroup-trial
 
-**Regroup without RAW, a preset or a DLL.** `--set` changes an `AlignmentConfig`
-value; `members.tsv` shows the new membership and `changes.tsv` the
-reassignments. Replay refits batch RT models only when the capture retained
-their anchors; which peaks are anchors is fixed at capture. Run
-`scripts.run_alignment regroup --help` for options, including how to compare
-against the saved result of another run.
+# 2. Backfill / Pair-batches
+.venv\Scripts\python.exe -m scripts.run_alignment backfill --inputs output/baseline/backfill-inputs --output-dir output/backfill-trial
+.venv\Scripts\python.exe -m scripts.run_alignment pair-batches --inputs output/baseline/pairing-inputs/batch-1.pickle.gz output/baseline/pairing-inputs/batch-2.pickle.gz --output-dir output/pairing-trial
 
-    .venv\Scripts\python.exe -m scripts.run_alignment regroup --inputs output/baseline/grouping-inputs.json.gz --set precursor_mz_tolerance_ppm=20 --output-dir output/regroup-trial
+# 3. Matrix writer（單批省略 --pairing；重繪改動後的 backfill/pairing 結果改用各自輸出）
+.venv\Scripts\python.exe -m scripts.run_alignment matrix --backfill output/baseline/matrix-cells.pickle.gz --pairing output/baseline/matrix-join.pickle.gz --output-dir output/matrix-trial
+```
 
-**Replay Backfill or pairing independently.** These examples use captures in
-`output/baseline`. Only Backfill may read RAW: it reuses initial assessments,
-grouping and the Backfill questions planned with it (band RT locations), not
-the measurements needed for new Backfill queries; recapture after changing how
-those questions are planned. Pairing accepts batches captured together or
-separately, in any order.
-
-    .venv\Scripts\python.exe -m scripts.run_alignment backfill --inputs output/baseline/backfill-inputs --output-dir output/backfill-trial
-    .venv\Scripts\python.exe -m scripts.run_alignment pair-batches --inputs output/baseline/pairing-inputs/batch-1.pickle.gz output/baseline/pairing-inputs/batch-2.pickle.gz --output-dir output/pairing-trial
-
-A Backfill capture is usable once its run completes and writes the sample
-roster beside the partitions.
-
-**After a Matrix writer edit, run only this command.** No RAW, grouping,
-Backfill or pair fitting is needed. For a single batch, omit `--pairing`
-even when a batch ID is declared. Multiple batches require the matching join
-and a common canonical injection order. The inputs retain unrounded values,
-samples with no candidates, batch-qualified partners and fitted RT maps;
-old report TSVs cannot substitute for them.
-
-    .venv\Scripts\python.exe -m scripts.run_alignment matrix --backfill output/baseline/matrix-cells.pickle.gz --pairing output/baseline/matrix-join.pickle.gz --output-dir output/matrix-trial
-
-To render a changed Backfill or pairing result, use the cells exported by
-`backfill --save-matrix-inputs` or the join exported by `pair-batches`,
-respectively.
-
-RAW-backed Alignment requires a bound pure CID-NL preset. Its retained runtime owns
-acquisition and scheduling; CLI help defines supported execution options.
-The command validates its inputs before acquisition. Use its preflight option
-when settings need inspection, and keep timing outputs in the task-specific
-output directory.
-
-The live timing file is the heartbeat for interrupted runs; the final timing
-file is the completed history. Use `xic-performance-diagnosis` to interpret it.
-
-On Windows the cache path budget is measured below the run directory: a
-141-character prefix plus a 48-character cache path leaves 70 of the 259
-usable characters for longer installations and batch names. Paths distribute
-entries; the stored namespace, key and numeric content identify the fact.
+> **Capture 有效條件**：只重播自己產生的 pickle；若資料類別欄位變動、格式舊版或上游輸出已改，必須重新擷取。Windows 快取路徑受 259 字元上限限制，執行目錄名稱不宜過長。

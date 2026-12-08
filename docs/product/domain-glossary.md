@@ -1,276 +1,91 @@
-# XIC Extractor Domain Glossary
+# Domain Glossary
 
-This file is the single stable vocabulary owner for XIC Extractor. Internal
-type names belong in their module docstrings; volatile status, counts and
-blockers belong in Issues and PRs.
+本頁是 XIC Extractor 的單一詞彙表與命名規範（One Word, One Meaning）。內部類別細節歸模組 docstring；流程與決策規則見各主題頁（[索引](README.md)）。
 
-| Section | Defines |
+## Product Shape {#product-shape}
+
+XIC Extractor 是一套以證據為核心的 LC-MS 分析系統，**Untargeted 與 Targeted 共用同一條科學管線**（Targeted 以精確目標清單約束同一流程，不是第二套核心）：
+
+1. **Discovery**：依方法（CID-NL、Delta Mass 等）產出樣本內觀測與峰假說。
+2. **Alignment**：跨樣本連結與分群，決定群組身份、成員、disposition 與系譜。
+3. **Backfill（回填）**：對已成立群組／Target 的缺失儲存格進行有界回查，不建群組、不改成員、不計直接偵測。
+4. **Cell Decision**：為每格選出單一數值或 typed no-write 原因。
+5. **Workflow Projection & Writer**：決定列收錄、計數、原因標籤與最終交付（Untargeted Matrix 或 Targeted Workbook）。
+
+> `broad` 指方法檢視的證據關係範圍（如 dR、R、MeR），兩條工作流皆可使用，並非 Untargeted 專用。
+
+---
+
+## 核心詞彙表
+
+### 訊號、證據與群組
+
+| 詞彙 | 定義 |
 | --- | --- |
-| [Product Shape](#product-shape) | The shared lifecycle and how Targeted and Untargeted use it |
-| [Evidence Terms](#evidence-terms) | Traces, hypotheses, groups, cells and Discovery records; missing versus absent |
-| [LC-MS/MS Terms](#lc-msms-terms) | Instrument, method and RT-calibration vocabulary |
-| [Product Authority Terms](#product-authority-terms) | Authority, evidence status and expected-diff words |
-| [Lane Boundaries](#lane-boundaries) | What each workflow may share or must keep apart |
-| [One Word, One Meaning](#one-word-one-meaning) | Reserved words, forbidden synonyms and preserved spellings |
+| `Trace` | 單一 m/z 視窗在 retention time 上的強度序列（即 XIC）。 |
+| `Discovery ion` / `peak` / `event` | 單樣本中依實測 MS1 離子（`xic_mz`）歸組的 NL 事件群 / 該 XIC 上的單一實體 MS1 峰（`peak_id`、`peak_mz`、`status`）/ 單一嚴格 NL 掃描事件。 |
+| `owner` | 通過資格的樣本內 MS1 實體峰（`SampleLocalMS1Owner`），為 Alignment 對齊的基本單位。也用於指稱模組責任與決策權擁有者。 |
+| `band` | 在同一母離子 m/z 範圍內、沿注射順序連結而成的峰序列（每針至多一峰），為最終分群前的中間結構。 |
+| `cross-sample group` / `Feature` | 跨樣本特徵假說，由其成員定義（每標準樣本至多一成員）。 |
+| `group disposition` | 恰好四種：`established`、`provisional`、`unresolved`、`rejected`。僅 `established` 進入最終 Matrix。 |
+| `feature_id` | Alignment 輸出中單次報告範圍的編號（如 `F000001`），跨報告不具身份意義。 |
+| `CID-NL method subject` / `alignment workset` | 單次評估問題（非 Matrix 列）/ 一同排程以達相同分群決策的相容 subject 集合（計算範圍，非化學身份）。 |
+| `selected hypothesis` / `IntegrationResult` | 選中的 `PeakHypothesis` 及其稽核語境 / 選中邊界、面積與積分診斷。 |
+| `final Matrix` | 決策關閉後不可變的 feature × sample 數值表。 |
+| `sidecar` / `provenance` | 隨主輸出附帶的稽核或說明表（TSV/JSON）/ 記錄輸入、有效設定與決策路徑的來源資訊。 |
+| `unattached event` | 未附著到任何 MS1 峰的 NL 事件（含 `unattached_reason`），不等於隨機雜訊。 |
+| `family` | 舊版檢閱／搜尋用的相關證據容器，不代表同一峰或產品授權。 |
 
-## Product Shape
+### 缺失、不存在與失敗（獨立軸線）
 
-XIC Extractor is an LC-MS evidence and model-selection system. Peak choice,
-integration, review and export decisions must be traceable through evidence
-rather than through dataset-specific shortcuts.
+- **`missing` vs `absent`**：`missing` 指未完成科學評估；`absent` 指完成評估後未找到支持假說。缺失證據、技術失敗或檔案不存在**絕不**等同化學不存在或數值 `0`。
+- **`unassessable`**：已完成檢閱的結論，非待檢閱狀態。
+- **缺 DDA MS2**：預設僅為「未觀測」，不是負面證據；無掃描的峰不因此優先於有 MS2 但無支持的參考峰。
+- **過期（Staleness）**：是不可變成品與當前請求之間的關係；絕不修改舊成品來宣稱其為最新。
 
-The three core stages are **Discovery → Alignment → Backfill（回填）**.
-Backfill is the bounded revisit of a missing cell under an existing Target or
-group; cells with sufficient observations need no revisit.
+### LC-MS/MS 與校正詞彙
 
-XIC has one shared scientific lifecycle. Untargeted extraction is its general
-application; Targeted extraction is a constrained application, not a second
-core:
-
-1. Discovery providers interpret method-specific inputs and produce
-   sample-local observations and peak hypotheses.
-2. CrossSample grouping decides group membership, identity, disposition and
-   lineage.
-3. Optional bounded Backfill revisits missing cells of an established Target
-   or group. It can return the first usable observation for a cell, but cannot
-   originate a Target or group, mint membership, or select a value.
-4. The cell decision selects one value or typed no-write answer per cell.
-5. The workflow projection owns row inclusion, counts, reasons, review routing
-   and delivery shape.
-
-- Both applications can use a broad candidate-discovery policy. `broad`
-  describes which evidence relationships a method inspects, such as dR, R or
-  MeR; it does not mean Untargeted-only.
-- Untargeted searches the configured evidence space, retains all qualifying
-  groups, and projects established groups into the feature-by-sample Matrix for
-  downstream preprocessing, calibration and statistics.
-- Targeted supplies an exact target list. It retains one fixed output row per
-  target and discards unrelated groups from that delivery. Target lists and
-  method settings constrain the shared lifecycle; they create no second
-  capture, peak-identity, grouping, Backfill or cell-decision core.
-
-Shared does not mean method-blind: downstream owners can use typed provider
-provenance or an explicit provider strategy when the science requires it.
-Evidence or output authority in one workflow does not grant write authority in
-the other without an explicit contract, expected-diff evidence and focused
-tests.
-
-## Evidence Terms
-
-- `Trace`: intensity over retention time for a feature, target or candidate.
-- `selected hypothesis`: the chosen `PeakHypothesis` and its audit context.
-  Selection identifies the candidate a projection uses; it does not by itself
-  grant counted detection or writer authority.
-- `IntegrationResult`: selected boundaries, area and integration diagnostics.
-- `cross-sample group`: one cross-sample feature hypothesis, identified by its
-  members. A member is one canonical sample plus one peak hypothesis; a group
-  holds at most one member per sample.
-- `band`: measured peaks within one precursor m/z span, linked across
-  injections in injection order before final grouping decides which bands form
-  one group. Linking uses the RT frame's linking coordinate; a band is not yet a group.
-- `group disposition`: exactly one of `established`, `provisional`,
-  `unresolved` or `rejected`. Disposition does not decide output inclusion.
-- `CID-NL method subject`: the exact acquisition/assessment question retained
-  in an assessment. It is not a cross-sample feature or a Matrix row.
-- `CID-NL alignment workset`: compatible method subjects scheduled together so
-  their observations reach the same grouping decision. Workset membership is
-  computational scope, not chemical identity.
-- cell `status`: in the Alignment cell tables, the origin of the cell's peak
-  (`detected` when this injection has its own CID-NL SUPPORT for the peak,
-  `backfilled` when the peak is MS1-only, whichever search found it),
-  otherwise the cell's
-  [no-write reason](decision-policy.md#no-write-reasons). An Untargeted cell
-  is one of these three: HOLD, REJECT and a sample without NL all take the
-  same MS1 search, and only SUPPORT makes a peak `detected`. A cell whose
-  direct observation yields no value keeps `detected`; its `reason` column
-  gives the no-write reason.
-- `workflow projection`: the owner of output row/cell identity, inclusion,
-  counts, reasons and review routing. It never selects the cell value.
-- `feature_id`: in Alignment output, the report-scoped `F000001` label of one
-  published group. It carries no identity across reports.
-- `Discovery ion`, `Discovery peak`, `Discovery event`: one sample's CID-NL
-  events grouped by MS1-measured ion (XIC center `xic_mz`); one physical MS1
-  peak on that ion's XIC (`peak_id`, mass `peak_mz`, `status`); one strict NL
-  event (MS2 scan, tag and product). [Discovery](discovery.md#ions-peaks-and-events)
-  owns their rules.
-- `final Matrix`: the immutable grid produced after cell and row-inclusion
-  decisions close. Pre-final collections use other names and cannot cross the
-  Matrix interface.
-- `Discovery record`: a retained sample-local observation and its
-  qualification. A Discovery peak row is not by itself a feature for
-  cross-sample grouping.
-- `Alignment feature candidate`: an admitted Discovery peak. An NL match alone
-  does not grant that standing.
-- `unattached event`: NL evidence attached to no peak, with its
-  `unattached_reason`. It is not proof of random noise.
-- `seed evidence`: initial MS1/MS2 evidence that triggers peak acquisition.
-  A seed is not same-peak proof or counted detection.
-- `family`: legacy review/search container for related evidence. Family
-  membership is not same-peak proof or product authority.
-- `morphology`: peak-shape characteristics such as width, symmetry, boundaries
-  and quality flags used as selection or integration evidence.
-- `sidecar`: accompanying TSV, JSON or similar metadata that explains or audits
-  a primary output.
-- `provenance`: the inputs, effective settings, runtime and decision path that
-  identify how an artifact or decision was produced.
-- `RAW-tier evidence label`: the actual fixture or real-sample review used for
-  a claim. CID-NL 8RAW/85RAW fixtures are not universal gates for other methods.
-
-Evidence providers include CID-NL, HCD-PI, Delta Mass, RT/iRT, MS1 shape,
-standards, library matches, trace overlays, review labels and future models.
-`pt_pattern` is a method or preset label for the first `delta_mass` pattern
-(`pt`, see Pt pattern below). Composites such as `pt_pattern + cid_nl(dR)`
-intersect providers and do not become product authority by themselves.
-
-### Missing, absent and failed
-
-Keep these facts on separate axes:
-
-- Missing evidence, a failed attempt or a missing artifact never becomes
-  scientific `absent` or numeric zero.
-- `missing` means no completed scientific evaluation; `absent` means a completed
-  evaluation found no supported hypothesis.
-- `unassessable` is a reviewed evidence conclusion, not a pending-review status.
-- Missing DDA MS2/product/NL evidence counts as not observed by default. It is
-  negative evidence only when acquisition opportunity, local sensitivity,
-  precursor selection or scan coverage, and comparable positive controls show it
-  should have been observed; a DDA trigger alone does not show that. A scan-free
-  peak never gains ranking priority over a reference peak whose MS2 lacks target
-  support.
-- Staleness is a relationship between an immutable artifact and the request or
-  input now being evaluated; an artifact is never mutated to call it fresh.
-
-## LC-MS/MS Terms
-
-- `XIC`: extracted-ion chromatogram, signal intensity over time for one m/z
-  window.
-- `CID-NL`: Collision-Induced Dissociation Neutral Loss, a fragmentation pattern
-  used as Discovery seed evidence.
-- `Delta Mass`: Discovery strategy family for configured MS1 mass-difference
-  patterns.
-- `Pt pattern`: the first built-in `delta_mass` pattern for Pt-related MS1
-  features. Its provisional parameters produce diagnostic candidates.
-- `HCD`: Higher-energy Collision Dissociation. Its product-ion audit is a review
-  surface unless a contract grants stronger meaning.
-- `DDA`: Data-Dependent Acquisition, where MS2 triggering depends on MS1
-  observations and instrument acquisition policy.
-- `Batch RT warp`: a frozen per-injection RT mapping fitted from agreed anchors
-  across the whole request, with residual neighbours restricted to the declared
-  acquisition batch. Unsupported calibration is not measured zero drift.
-- `Batch state` (B) and `sample shift` (M): drift the shared warp cannot carry,
-  measured from method channels' only direct-supported peaks and frozen per
-  batch; a group's two RT drift coefficients respond to them.
-  Unknown M is not zero.
-- `Feature RT trend` (`FeatureRtTrend`): where a settled group's feature is
-  expected in an injection without a member, and how far from it a peak may
-  be, estimated from the members in nearby injections. It is distinct from the
-  shared sample warp and from the frame's linking coordinate, which decides membership; Backfill
-  queries there.
-- `Backfill query RT`: the target sample's request center. It controls
-  extraction bounds and preferred peak location; it does not replace the
-  group's `group_center_rt`.
-- `ISTD`: internal standard, a spiked reference used for RT calibration,
-  paired-area context and method QC.
-- `NL`: neutral loss, the mass difference between precursor and product ion.
-- `sample matrix`: the chemical background of a sample, such as a solvent
-  standard or tissue extract. Do not shorten it to `matrix`; `Matrix` is the
-  product output.
-- `SDO/LEK`: the lab's two-standard instrument-check set. Sample-role
-  inference treats these injections as `other`.
-
-## Product Authority Terms
-
-- `authority`: the permission boundary for Matrix, workbook or value writes;
-  [Writer Authority](decision-policy.md#writer-authority) owns how it is granted.
-- `activation contract`: the evidence, tests, authority and expected-diff
-  conditions required before diagnostic or shadow behavior can affect values.
-- `parity`: a replacement preserves the declared observable contract unless an
-  explicit expected diff authorizes a change.
-- `expected-diff`: explicit evidence that a public output change is intended,
-  bounded and test-covered.
-
-Diagnostics, sidecars and reports are observability unless an authority
-contract says otherwise. Public output surfaces include CLI flags, config keys,
-TSV/CSV schemas, workbook sheets, run metadata, Matrix identity, selected peak,
-selected area and counted detection.
-
-## Lane Boundaries
-
-Targeted lane:
-
-- The Targeted workbook is its own delivery contract. It does not require an
-  analytical downstream reader when no such consumer exists.
-- Limited Targeted rescue produces `detected_flagged` only where explicitly
-  contracted. It does not expand to new analytes or default extraction behavior
-  without expected-diff evidence and a product decision.
-
-Untargeted lane:
-
-- The feature-by-sample Matrix is the downstream analytical handoff. Its sample
-  identity and order can share method-derived metadata with Targeted delivery
-  without sharing its output schema.
-- Backfill stays bounded and owner-backed. Only the cell decision and the
-  owning projection authorize a delivered value.
-
-Shared lane:
-
-- Sample metadata, QC roles, blanks, batches and Matrix annotations can be shown
-  as metadata. They never change quantitative output or counted detection
-  without a separate expected-diff gate.
-- Shared evidence concepts (traces, candidates, boundaries, regions, integration
-  audit, product/NL evidence) use common low-level models when that prevents
-  schema drift, but only once their semantics match.
-- Targeted outputs can serve as benchmarks or shared evidence, but target labels
-  and Targeted pass/fail logic never leak into Untargeted Matrix identity
-  without an approved contract. Targeted lessons feed Untargeted at the rule
-  level: a correction names the shared rule it changes, the cases it improves and
-  the guard cases showing it does not overfit one target or sample.
-- In Untargeted identity, RAW-overlay or raw-mode grouping is a hypothesis
-  source: it does not change labels by itself, nor mask a named wrong-peak
-  conflict or a complete positive evidence chain.
-
-## One Word, One Meaning
-
-A word earns its place in an identifier when removing it changes the meaning.
-New internal names use one word per concept. Persisted spellings below remain
-stable because they identify existing data or public interfaces.
-
-| Word | Meaning | Not this word |
-| --- | --- | --- |
-| `backfill` | the bounded missing-cell revisit stage; each workflow's missing cell is defined by the Backfill code; see [Backfill](backfill.md) | — |
-| `Matrix` | the finalized product-facing numeric feature-by-sample grid; see [Quant Matrix](quant-matrix.md) | a sample matrix; a pre-final cell collection |
-| `sample matrix` | the chemical background of a sample (clean standard, biological extract) | the product `Matrix` |
-| `SDO/LEK` | the lab's two-standard instrument-check set (SDO and LEK) | `SDOLEK` in prose |
-| `revisit` | one context-directed Backfill attempt, represented by the retained `ObservationRevisit*` receipt types | a repair of a previously observed peak |
-| `recovery` | resuming or closing a run after a runtime failure | Backfill; candidate search; oracle recall |
-| `recall` | the fraction of oracle reference compounds a run finds | — |
-| `Workbench` | the daily HTML application (`xic_workbench/`) where users set up, run, and review analyses; see [Workbench](workbench.md) | a second review program |
-| `Inspector` | the shared review view (`xic_inspector/`) that Workbench embeds | a separate application to launch |
-
-The `recovery`, `repair`, and `rescue` words must not describe Backfill in
-prose either. Use them only in the senses in this table or in the preserved
-spellings below.
-
-The surviving `owner` senses are the sample-local MS1 peak to which candidates
-are attributed (`SampleLocalMS1Owner` and its `peak`), processing authority,
-and module responsibility.
-
-`physical` means the MS1-measured ion or chromatographic peak itself, as opposed
-to CID-NL/MS2 evidence about it. It never implies chemical identity or CID-NL
-support. The word names three views of the same MS1 peak in one sample, so a
-name should say which view it means:
-
-| Name in code | Plain meaning | Kind |
-| --- | --- | --- |
-| physical peak (`PeakObservation`) | the MS1 peak itself | a thing |
-| `peak_detection/physical_peak_*` evaluation | finding and judging that peak on its XIC | a step |
-| `physical_mz` | the measured MS1 mass used to extract the peak; not the precursor key that replays MS2 evidence | a number |
-
-Persisted and public exceptions retain their exact spelling:
-
-| Spelling | Why it remains |
+| 詞彙 | 定義 |
 | --- | --- |
-| `alignment_owner_backfill_*`, `alignment.owner_backfill` | Existing artifact names, source labels, and timing stage |
+| `CID-NL` / `NL` | 碰撞誘導解離中性丟失（母離子與產物離子之質量差），作為 Discovery 種子證據。 |
+| `Delta Mass` / `Pt pattern` | 依設定 MS1 質量差搜尋共沖提峰的 Discovery 策略家族；`pt_pattern` 為第一個內建模式（輸出為 `diagnostic_only`）。 |
+| `HCD` / `DDA` | 高能碰撞解離（預設僅作檢閱層）/ 資料相依採集。 |
+| `ISTD` | 內標（internal standard），用於 RT 校正、配對確認／面積參考與方法 QC。 |
+| `Batch RT warp` | 依共識錨點對每針凍結一次的一般 RT 映射。 |
+| `Batch state (B)` / `Sample shift (M)` | 一般校正無法吸收的批次慢變（由 pooled QC 承載）與逐樣本位移；未知 `M` 非 0。 |
+| `Feature RT trend` (`FeatureRtTrend`) | 由鄰針成員估計之已成立群組預期位置與容差，供 Backfill 查詢（區別於一般校正與連結座標）。 |
+| `Backfill query RT` | 目標樣本的回填查詢中心，控制擷取與偏好位置，不取代群組 `group_center_rt`。 |
+| `SDO/LEK` | 實驗室雙標準品儀器檢查組（角色推斷為 `other`）。 |
 
-The MS2 boundary search's `boundary_rescue` names a distinct peak-detection
-fallback and stays outside Backfill vocabulary.
+### 產品授權詞彙
+
+- `authority`：寫入 Matrix、Workbook 或數值的權限（見 [Writer Authority](quant-matrix.md#writer-authority)）。
+- `expected-diff` / `parity`：公開輸出變更有意、有界且受測試覆蓋的證據 / 替換實作維持既有公開契約。
+- `activation contract`：診斷或 shadow 行為升級影響正式數值前須滿足的證據與測試條件。
+
+---
+
+## One Word, One Meaning（禁用同義詞與保留拼法）
+
+| 規定用詞 | 專指意義 | 禁止混用 |
+| --- | --- | --- |
+| `backfill` | 缺失儲存格的有界回查階段（見 [Alignment & Backfill](alignment.md#step-4-backfill回填)） | 不可在文中稱 `recovery`、`repair`、`rescue` |
+| `Matrix` | 最終發布的 feature × sample 數值表 | 不可指稱樣本基質或未定案集合 |
+| `sample matrix` | 樣本的化學背景（溶劑標準品、組織萃取液等） | 不可簡稱為 `Matrix` |
+| `SDO/LEK` | 雙標準品儀器檢查組 | 正文不寫 `SDOLEK` |
+| `revisit` | 單次有語境導引的 Backfill 嘗試（`ObservationRevisit*`） | 非「修復既有峰」 |
+| `recovery` | 執行期失敗後的續跑或收尾 | 非 Backfill、非召回率 |
+| `recall` | 命中 oracle 參考化合物的比例 | — |
+| `Workbench` / `Inspector` | 日常 HTML 應用（`xic_workbench/`）與其內嵌的共用檢閱視圖（`xic_inspector/`） | 非兩個獨立啟動程式 |
+
+### `physical` 的三種用法
+
+`physical` 指 MS1 實測離子或色層峰本體（相對於 MS2/CID-NL 證據），絕不暗示化學鑑定：
+- **physical peak**（`PeakObservation`）：MS1 峰物件本身。
+- **`peak_detection/physical_peak_*`**：在 XIC 上偵測與審查該峰的步驟。
+- **`physical_mz`**：量測該峰所用的 MS1 實測質量（不同於重播 MS2 證據的母離子鍵）。
+
+### 保留既有拼法（因已持久化或屬公開介面）
+
+- `alignment_owner_backfill_*`、`alignment.owner_backfill`：既有產物檔名、來源標籤與計時階段名。
+- `boundary_rescue`：MS2 邊界搜尋的獨立峰偵測 fallback，不屬於 Backfill 詞彙。

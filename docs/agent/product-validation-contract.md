@@ -1,97 +1,42 @@
 # Product Validation Contract
 
-This file owns readiness claims, public contracts, expected differences and
-validation discipline.
-How evidence is interpreted is in [`docs/product/`](../product/README.md).
+本頁定義就緒宣稱、公開契約與 Expected-Diff 紀律。一般不改輸出數值或契約的回歸修改無需查本頁；凡涉及**科學決策、公開輸出、選峰／面積／計數、Matrix 身份或寫入權**時適用。科學規則本身見 [docs/product/](../product/README.md)。
 
-Ordinary regression verification does not need this file. Read it when a change
-claims readiness, changes a scientific decision, or can change selected values,
-counted detection, Matrix identity, output schema or writer behavior.
+## Evidence Labels {#evidence-labels}
 
-## Evidence Labels
+每個標籤只描述該次驗證已建立的事實，本身不授予寫入權（唯一寫入權見 [Writer Authority](../product/quant-matrix.md#writer-authority)）：
 
-Each label says what a run or comparison established. A label describes
-evidence; it grants no authority.
-
-| Label | Meaning |
+| 標籤 | 意義 |
 | --- | --- |
-| `diagnostic_only` | Measured or checked; changes no product behavior |
-| `exact_safe` | A cost or worker-budget change whose product output was compared and is identical |
-| `expected_diff` | A reviewed, intended change in product output |
-| `production_ready` | Validated for production on its stated scope |
-| `inconclusive` | The evidence did not establish a stronger claim |
+| `diagnostic_only` | 僅量測或檢驗，未改變任何產品行為 |
+| `exact_safe` | 效能或資源調整，已比對產品輸出完全一致 |
+| `expected_diff` | 經審閱、有意且有界的產品輸出變更 |
+| `production_ready` | 在宣告範圍內完成上線驗證 |
+| `inconclusive` | 證據不足以支持更強宣稱 |
 
-## Readiness Claims
+- 測試綠燈、候選表、sidecar、診斷報告皆不等於 `production_ready` 或寫入授權。
 
-A readiness claim states its [evidence label](#evidence-labels). Validation notes
-are evidence, never authority.
+## Public Contracts {#public-contracts}
 
-Candidate rows, diagnostic sidecars, quality explanations, round-trip oracles,
-ISTD comparisons, and review packets are evidence or routing inputs. They never
-grant writer authority; only the workflow writers described in
-[Writer Authority](../product/decision-policy.md#writer-authority)
-publish values. No readiness word by itself grants Matrix, selected-value, or
-counted-detection authority, and tests passing alone never establish production
-readiness.
+宣告於 `[project.scripts]` 或受產品／下游契約綁定的介面皆屬公開契約（僅位於 `scripts/` 或可匯入不算公開）：
 
-## Public Contracts
+- 公開 CLI 指令、設定鍵與預設值
+- TSV/CSV schema、Workbook 工作表／順序／隱藏狀態／欄位
+- HTML 報告命名與執行 metadata 鍵
+- 持久化識別字、Matrix 列／儲存格身份
+- 選中峰、面積、數值、計數偵測與跨 repo 交付契約
 
-A command is public when declared in `[project.scripts]` or named by an explicit
-product/downstream contract. Being under `scripts/`, runnable, imported, tested,
-or packaged is not sufficient.
+變更公開契約前須明列受影響 consumer、可觀測差異與回退方式。
 
-Treat these as public unless an approved change says otherwise:
+## Expected-Diff Contract {#expected-diff-contract}
 
-- declared console scripts and contract-bearing commands
-- config keys and example/default settings
-- TSV/CSV schemas
-- workbook sheets, order, hidden states, and columns
-- HTML report path naming and run metadata keys
-- persisted identifiers and matrix row/cell identity
-- domain-selected peaks, areas, values, and counted detections
-- cross-repository handoff schemas and contracts
+凡可能改動選峰、計數、Matrix 身份、公開 schema、CLI/設定/HTML 或 writer 行為的變更，PR body 必須載明：
 
-Preserve public contracts unless an approved change names the consumer,
-observable delta and rollback. When changing a public entry point, show its
-inputs, outputs and key failures with existing tests or a minimal example.
+1. **會變什麼**：具體到受影響的輸出檔、列、Target 或樣本。
+2. **什麼不可變**：受保護的回歸邊界。
+3. **驗證方式**：分開列出合成測試與真實資料（依對應方法與 lane 選取，CID-NL 8RAW/85RAW 非 Pt/HCD/Delta Mass 的通用門檻）。
+4. **回退方式與殘餘風險**。
 
-## Expected-Diff Contract
-
-A change that can alter selected values, counted detections, Matrix identity,
-output schema, CLI/config/HTML behavior or writer behavior records, in the PR
-body:
-
-- what changes, and for which outputs, rows, targets or samples;
-- what must not change;
-- how both were verified, with synthetic and real data named separately;
-- how to roll it back, and the remaining risk.
-
-A product-value change without an expected diff, or without a way back, stops.
-
-## Product And Validation Discipline
-
-- Treat 8RAW and 85RAW as validation fixtures, not product boundaries.
-  Architecture stays dataset-agnostic.
-- Choose validation data by Discovery method and lane. CID-NL 8RAW/85RAW
-  fixtures are not default science gates for Pt pattern, HCD-PI, Delta Mass or
-  future evidence providers unless the active owner names them.
-- CID-NL, HCD-PI, Delta Mass, RT/iRT, MS1 pattern, shape, standards, library
-  matches and learned models are evidence providers. None becomes permanent
-  matrix-writing authority without an explicit activation contract.
-- When manual EIC/MS2 review contradicts a diagnostic label, find whether the
-  shared rule, the wording or the reviewed row is wrong. Fix the shared rule
-  with regression tests; do not encode one-off sample or target exceptions.
-- Behavior-preserving refactors use the existing affected-output oracle;
-  numerical parity is required when numerical results are at risk. Intentional
-  behavior changes name their expected difference.
-
-## Cross-Owner Expected Differences
-
-When a change crosses acquisition, qualification, persistence or publication,
-trace the smallest affected case through the real interfaces and report both
-the intended change and the required non-changes. Interacting changes need
-evidence from their combined head.
-
-An explained difference is not automatically an accepted difference. Bind each
-material loss to the current acceptance or trade-off; keep it unresolved when no
-such decision exists. CI establishes regression coverage, not that trade-off.
+- 缺少 expected-diff 或無法回退的數值變更不得合併。
+- 當人工 EIC/MS2 檢閱與診斷標籤矛盾時，修正共用規則並補回歸測試，不寫單樣本／單目標特例。
+- 跨階段交互變更須在合併後的 head 上取得證據；「能解釋差異」不等於「已接受取捨」，重大損失須綁定明確裁決。

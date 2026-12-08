@@ -1,155 +1,63 @@
 # Retention Time Calibration
 
-Retention Time (RT) calibration places every injection on a common RT
-coordinate frame so cross-sample correspondence, Backfill forecasting and
-review can compare observations across runs. It models run-to-run retention
-drift, not compound identification. The code and its tests own the fits,
-thresholds, voting rules and output columns; this page keeps the boundaries,
-reasons, evidence and limits. [Alignment](alignment.md) describes how grouping
-consumes the frame.
+RT 校正把同批次所有注射對齊到共同 RT 座標系，供 [Alignment](alignment.md) 分群、Backfill 預測與檢閱使用。校正分為兩層：**一般注射校正（General Map）**處理全注射共移，**漂移模型（`B` / `M`）**處理各化合物各自的批次與樣本偏移。操作圖解見 [RT 漂移模型](../user/rt-drift.md)。
 
-## Boundaries
+```mermaid
+flowchart TD
+    A["1. Bootstrap Anchors<br/>（ISTD + 高覆蓋直接峰，去各自順序趨勢）"] --> B["2. General Map（逐針凍結一次）<br/>LOESS 共移映射 + 局部摺疊合併"]
+    B --> C["3. 早期未平衡修正<br/>（短方法後緊接長方法：shift = A × g(RT)）"]
+    B --> D["4. 漂移模型（B 批次慢變 + M 逐針位移）<br/>由單一直接峰的 method channel 凍結一次"]
+    C --> E["供 Alignment 連結與 Backfill 預測使用"]
+    D --> E
+```
 
-- **Frozen once.** Each batch gets one frozen map from fixed bootstrap anchors;
-  final regrouping and Backfill never feed their results back into it, and
-  replay refits only from the same retained anchors.
-- **Measured anchors only.** Missing ISTDs, predicted coordinates and Backfill
-  observations are never imputed as anchors; anchor quorums qualify anchors,
-  not features.
-- **Display changes nothing.** Replayed coordinates change display, not
-  measured signal, area, grouping or quantification; display alignment cannot
-  repair grouping built without the intended ISTD input.
-- **Batches stay apart.** A declared batch aligns alone; pairing relates
-  finished Matrix groups and never changes a batch's membership. There is no
-  cross-batch Backfill.
-- **Calibration is not identity.** Unsupported calibration is not measured zero
-  drift; a fitted ISTD residual does not reselect that standard's peak.
+## 核心邊界
 
-## Why It Works This Way
+| 規則 | 說明 |
+| --- | --- |
+| **凍結一次（Frozen once）** | 每批只從初始 bootstrap anchors 擬合一次；最終分群與 Backfill 結果絕不回寫重訓，重播也只用同一批保留 anchors。 |
+| **只用實測錨點** | 缺失 ISTD、預測座標與 Backfill 觀測絕不補進錨點。 |
+| **批次獨立** | 每個宣告批次各自校正，無跨批次 Backfill；跨批次配對只在 Matrix 完成後對群組執行，不改批內成員。 |
+| **顯示不改數據** | 檢閱重播只影響顯示座標，不改變實測 RT、峰邊界、面積或分群；顯示對齊無法補救少了 ISTD 的分群結果。 |
+| **ISTD 是有界地標** | 過大或順序衝突的 ISTD 殘差保持可見，不硬拉曲線穿過每個標準品；殘差也不會回頭改選 ISTD 峰。 |
 
-- **Removing a peak only after grouping is not equivalent** to excluding it
-  from anchors: it may have set a channel center or changed which bootstrap
-  bands formed. Final rows and coefficients are therefore inferred on the full
-  population.
-- **The map carries what an injection adds, not a compound's trend.** Each
-  anchor's own trend along injection order is removed before the fit, and an
-  anchor that leaves its own trend by the drift model's sample-shift spread
-  calibrates nothing. Fitting every injection's curve to raw anchors made
-  neighbouring compounds with different trends pull one curve apart: on
-  85RAW, with about ten distinct anchor compounds per injection, dropping a
-  few single-position anchors moved the map by more than 12 s in 46 of 85
-  injections, and 1 after the change. With simulated isomers (each
-  mass-unique compound copied 0.4 min later, its elution family withheld from
-  every fit) wrong members fell from 4.5% to 2.7% and missed members from
-  16.3% to 14.2%; fitting no curve at all was worse than either (5.8% and
-  18.6%). The oil batch, which barely drifts along injection order, showed no
-  difference. One drifting batch is the whole evidence for the gain. Without
-  injection order no trend is known and the reference is the cohort median.
-  The same holds for an anchor measured in fewer than twenty ordered
-  injections, the number a row needs before it can vote a sample shift: the
-  drift model cannot yet take the trend over, and on 8RAW removing it left
-  227 rows with at least 7 of 8 samples where the map alone gives 305.
-- **A displaced injection is placed before pairing.** A column still warm
-  from the previous method moved one oil QC by more than a minute (#1417):
-  its anchors paired with neighbouring compounds and outvoted its standards.
-  When at least two measured standards sit farther from the same standards
-  in the surrounding injections than bootstrap bands link, bootstrap linking
-  reads that injection's peaks at the position its standards imply. In the
-  full oil run that QC's missing cells in rows with at least 40 of 44 samples
-  fell from 278 of 693 to 45 of 698.
-- **Eight positions** is a conservative application support floor per
-  injection, not a universal LOESS theorem; local support, degree, bandwidth
-  and sampling density still matter
-  ([Cleveland (1979)](https://doi.org/10.1080/01621459.1979.10481038),
-  [NIST LOESS guidance](https://www.itl.nist.gov/div898/handbook/pmd/section1/pmd144.htm)).
-  A deficient fit is unavailable rather than replaced by a two-point line.
-- **Folds are merged locally.** In 85RAW two Tumor injections folded at one
-  pair 0.04 min apart, where the offset drops from about +40 s to about 0 s.
-- **ISTDs are bounded landmarks.** Large or order-conflicting standard
-  residuals stay visible rather than forcing the curve through every standard;
-  the bound limits influence and is not a confidence interval.
-- **Graded queries** let Backfill forecast outside the strong fit while
-  keeping order and a unique inverse; a weak answer is a forecast, not
-  extended strong support.
-- **Under-equilibrated injections.** After a short method (a 15 min Blank or
-  an 8 min SDOLEK) the next injection's early compounds elute early (#786):
-  shift = A × g(RT). The map absorbs it only from about 9 min, where anchors
-  exist, so early peaks kept shifts of up to two minutes and fell out of their
-  bands. g was measured on the 60 min dna_dr gradient; another gradient needs
-  it measured again, and single compounds at 4–7 min spread from 1.2 to 3.1
-  times A. Band linking reads the correction, and so does Backfill when it
-  forecasts a missing cell there; the forecast is then labelled an estimate
-  and is otherwise computed as any other. A large shift folds the earliest
-  gradient: on 85RAW seven of the eight affected injections show several
-  elution times at one observed RT between about 2.5 and 2.9 min, where a
-  forecast and its read-back differed by up to 95 s. Backfill is answered by
-  the injection's own map there.
-- **Batch pairing windows** follow the ISTD leave-one-out error, so a region
-  the ISTDs measure well keeps a narrow window; the multiplier 2 and 0.2 min
-  floor were fixed before results were read.
+## 第一層：General Map（共移校正）
 
-## Limits
+1. **移除錨點自身趨勢再擬合**
+   - **規則**：每個錨點先扣除自己隨注射順序的趨勢，只把「單針額外偏移」放進該針曲線；偏離自身趨勢過大的錨點（超過樣本位移離散度）不參與校正。無注射順序或覆蓋少於 20 針的錨點，改以群體中位數為基準（因樣本數不足以交給漂移模型接手）。
+   - **原因**：相鄰化合物常有不同斜率，直接對原始錨點擬合會讓少數錨點進出就把曲線扯裂。
+2. **異常大位移注射先定位再配對**
+   - **規則**：若單針至少有兩個實測 ISTD 偏離相鄰注射超過 bootstrap 連結距離（例如熱柱殘留導致整針偏移 > 1 分鐘），bootstrap 先按 ISTD 指示的位置讀該針的峰再配對。
+   - **原因**：避免整針偏移時，大量普通錨點錯配到鄰近化合物並反過來否決 ISTD。
+3. **支持門檻與摺疊處理**
+   - **最低支持數**：每針至少 8 個錨點位置才建構 LOESS 曲線，不足即標為不可用，不以兩點直線充數。
+   - **局部摺疊合併**：兩相近點造成順序反轉時局部合併，維持單調性與唯一反函數。
+   - **分級查詢（Graded queries）**：強支持區以外仍允許有界外推供 Backfill 預測，但外推結果標為弱預測，不等於強支持延伸。
+4. **早期未平衡注射修正**
+   - **規則**：短方法（如 15 min Blank 或 8 min SDO/LEK）後緊接長梯度時，早期化合物（約 < 9 min，尚未有錨點覆蓋）常提早沖提，以 $\text{shift} = A \times g(\text{RT})$ 修正並供連結與 Backfill 使用（Backfill 預測標記為估計值）。
+   - **限制**：$g(\text{RT})$ 係針對 60 min `dna_dr` 梯度量測，換梯度須重新量測；極大偏移會在最早段（約 2.5–2.9 min）產生反折，該區 Backfill 改回該針自身 map。
+5. **跨批次配對視窗**
+   - 依 ISTD leave-one-out 誤差決定（倍數 2、下限 0.2 min），ISTD 覆蓋佳的區段維持窄視窗。
 
-- A correspondence calibrates nothing when it leaves its own order trend by a
-  robust spread of 8 s, and that spread is measured before the injection's
-  own shift is known. A batch whose injections each move every compound by
-  that much would lose every correspondence and with them its map: synthetic
-  injections jittering by 10 s kept none of 12. On 85RAW and oil the shared
-  shift between injections has a robust spread of 1.2 s and about 0 s.
-  Subtracting what RT-neighbouring correspondences share before measuring the
-  spread removes the failure but scored worse on 85RAW (simulated isomers
-  0.4 min apart: missed 13.8% to 15.7% on 15 elution positions), because
-  neighbours there share shifts that other compounds at that RT do not.
-- Batch maps extrapolate from the endpoint, and leave-one-out errors measure
-  only between ISTDs: drift bending beyond the outermost ISTD is invisible, so
-  the method needs ISTDs at both ends of the gradient or nonlinear drift there
-  can pair a feature with a neighboring same-channel feature.
-- Graded-query support facts are descriptive, not probabilities or bounds on
-  true error.
+## 第二層：漂移模型（`B` 與 `M`）
 
-## Drift beyond the map
+一般 map 處理「同一 RT 下所有化合物共同移動」；校正後，各化合物仍各自響應批次慢變與單針位移：
 
-The user guide's [RT 漂移模型](../user/rt-drift.md) page explains this section
-with figures; keep it consistent when the model changes.
+$$\text{RT}(c, s) = \text{center}(c) + a(c) \times B(s) + b(c) \times M(s) + \text{error}$$
 
-The general map moves every compound at one RT together by what that injection
-adds. Compounds also follow the batch along injection order, each by its own
-amount: after general calibration,
+- **Batch state `B(s)`**：批次隨注射順序的緩慢色層變化；固定基質的 pooled QC 單獨承載此項。
+- **Sample shift `M(s)`**：單一樣本特有的滯留偏移（可能來自基質效應，無法單靠組織類別解釋，故逐樣本估計）。未知 `M` 不是 0；`M` 的零點可任意平移（由 `center` 吸收）。
+- **群組係數 `a(c), b(c)`**：不隨批次也不隨樣本偏移的化合物兩者皆近 0。
 
-> RT(c, s) = center(c) + a(c) × B(s) + b(c) × M(s) + error
+凍結與估計規則：
+- **來源**：在 General Map 完成後、最終分群前，由各 method channel 僅含單一直接支持峰的觀測凍結一次，且該 channel 覆蓋率須達校正錨點同級門檻（避免低覆蓋 channel 在不同樣本混進不同化合物，造成假位移）。
+- **不參與一般校正**：這些 channel 只量漂移，不反饋成 General Map 錨點；各漂移錨點保留各自形狀，不壓成單一全批曲線（因早／晚 RT 漂移形態不同）。
+- **不自由重擬**：分群期間不為群組自由擬合曲線；Backfill 直接沿用已接受 band 的係數，不改原始 RT、峰邊界與面積。
 
-- **Batch state B** is the batch's slow chromatographic change along injection
-  order. Pooled QC, a fixed matrix, carries it alone.
-- **Sample shift M** is each sample's own retention offset, felt only by some
-  compounds (a matrix effect is the likely cause; tissue type explains little of
-  it, so it is measured per sample).
-- **a, b** are one group's two coefficients; a compound that neither follows
-  the batch nor a sample's shift has both near zero.
+## 已知限制
 
-B and M are frozen once, after the general fit and before final grouping, from
-method channels' only direct-supported peaks, so compounds that drift too far
-to link before calibration still contribute; channels measure drift only and do
-not anchor the general map. A channel is a mass and a neutral loss, not a
-compound, so only one measured in the calibration anchors' share of its cohort
-is a drift anchor: where few injections hold it, each one's single peak can be
-a different compound and their RT difference would read as a sample shift. In
-the oil batch (twelve sample classes, three injections each) 45 of 54 drift
-anchors were such channels and gave one pooled QC a shift of 682 s; on 85RAW
-the requirement left 33 of 115 anchors and lowered simulated-isomer errors
-(wrong 2.7% to 2.2%, missed 14.2% to 13.1% at 0.4 min). Unknown M is not zero, and the zero of M is
-arbitrary because a constant is absorbed by the group center. Shapes are
-frozen per drift anchor rather than as one batch-wide curve because early and
-late RT drift differently. No group fits a free curve during grouping, and
-Backfill reads the accepted band's coefficients without refitting them.
-Observed RT, peak boundaries and area are unchanged.
-
-Known limits: without pooled QC, M is measured against the samples' running
-trend, so injecting samples in tissue blocks mixes time and tissue. A
-non-anchor drifting compound near the RT boundary between two shape types can
-borrow the wrong shape; isomers in different injection segments can be
-explained by a segment-aligned M only when the shift within each segment does
-not contradict it. A seed's coefficients come only from seed members: a seed
-holding two lines in some injections cannot merge with the rest of either, and
-an earlier seed can take peaks a later seed's fit would have joined. A
-compound whose shift alternates regularly between consecutive injections is
-followed by the running median and is not recognised as leaving its trend.
+- **全批劇烈隨機抖動**：錨點離群過濾門檻（約 8 s 穩健離散度）在未知單針共移前量測；若每針全體化合物隨機抖動達 10 s 等級，所有錨點都會被濾掉而無 map（實務 85RAW 與 oil 的針間共移離散度僅約 0–1.2 s）。
+- **無 pooled QC 時的混淆**：少了 pooled QC，`M` 只能對樣本移動趨勢估計；若樣本按組織分塊連續注射，時間漂移與組織效應會混在一起。
+- **外推盲區**：跨批次配對與 LOO 誤差只量測最外側 ISTD 之間；超出最外側 ISTD 的非線性彎曲不可見，方法須在梯度兩端皆配置 ISTD。
+- **交替偏移與邊界形狀**：連續相鄰針規則交替偏移的化合物會被移動中位數跟上而不被辨識；落在兩類漂移形狀交界處的非錨點化合物可能借到錯誤形狀。
+- **種子鎖定**：漂移種子只用種子成員估係數；若種子本身已混入兩條線，便無法正確合併其餘成員。
