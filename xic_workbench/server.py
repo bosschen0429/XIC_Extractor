@@ -101,7 +101,9 @@ _ASSETS = {
         "analysis_reader.js",
         "text/javascript; charset=utf-8",
     ),
-    "/assets/analysis.css": ("analysis.css", "text/css; charset=utf-8"),
+    "/assets/analysis_shell.css": ("analysis_shell.css", "text/css; charset=utf-8"),
+    "/assets/analysis_forms.css": ("analysis_forms.css", "text/css; charset=utf-8"),
+    "/assets/analysis_tools.css": ("analysis_tools.css", "text/css; charset=utf-8"),
     "/assets/brand_mark.svg": ("brand_mark.svg", "image/svg+xml"),
 }
 _EXAMPLES = {

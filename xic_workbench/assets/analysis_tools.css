@@ -1,0 +1,425 @@
+.curation-step {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.75rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.curation-step:first-child {
+  padding-top: 0;
+}
+.curation-step:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+.curation-step p {
+  margin: 0;
+}
+.curation-breakdown {
+  display: grid;
+  gap: 0.5rem;
+}
+.curation-breakdown > summary {
+  color: var(--muted);
+  font-weight: 500;
+}
+.curation-preset-row,
+.curation-gates {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.25rem;
+}
+.curation-inline,
+.curation-gate {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  font-size: 0.8125rem;
+}
+.curation-inline > span {
+  color: var(--muted);
+}
+.curation-inline select {
+  width: auto;
+  min-width: 6rem;
+}
+.curation-gate strong {
+  font-weight: 600;
+}
+.curation-gate input[type="number"] {
+  width: 4rem;
+  min-height: 1.875rem;
+  padding: 0.25rem 0.5rem;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.curation-custom {
+  color: var(--warn);
+  font-weight: 600;
+}
+.curation-breakdown {
+  grid-template-columns: minmax(0, 1fr);
+  margin-top: 0.25rem;
+  font-size: 0.8125rem;
+}
+.curation-breakdown :is(th, td) {
+  padding: 0.3125rem 0.375rem;
+  white-space: nowrap;
+}
+#curation-preview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+}
+@media (min-width: 981px) {
+  #result-curation .analysis-layout {
+    grid-template-columns: minmax(0, 1fr) 26rem;
+  }
+}
+#curation-preview > p:first-child {
+  color: var(--ink);
+  font-size: 0.9375rem;
+  font-weight: 650;
+}
+
+.delta-editor {
+  display: grid;
+  gap: 0.5rem;
+  justify-items: start;
+}
+.delta-editor > .table-scroll {
+  max-width: 100%;
+}
+.delta-editor > p {
+  max-width: 62ch;
+  margin: 0;
+  text-align: left;
+}
+.delta-empty {
+  font-weight: 600;
+}
+.delta-ion-table caption {
+  padding: 0 0 0.375rem;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  text-align: left;
+}
+.method-ion-table {
+  width: auto;
+}
+.method-ion-table td {
+  vertical-align: middle;
+}
+.method-ion-table td input:not([type="checkbox"]) {
+  width: 100%;
+  min-width: 0;
+}
+.method-ion-table th.num,
+.method-ion-table td.num {
+  width: 11em;
+  text-align: right;
+}
+.method-ion-table .center {
+  width: 6em;
+  text-align: center;
+}
+.method-ion-table th:last-child {
+  width: 3rem;
+}
+.delta-plot {
+  width: min(32.5rem, 100%);
+  height: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+.delta-plot .axis {
+  stroke: var(--border);
+}
+.delta-plot .grid {
+  stroke: var(--line);
+  stroke-dasharray: 3 3;
+}
+.delta-plot .tick {
+  fill: var(--subtle);
+  font-size: 0.625rem;
+}
+.delta-plot .band {
+  fill: var(--accent-soft);
+  stroke: var(--accent-line);
+}
+.delta-plot .stick {
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+.delta-plot .stick.base {
+  stroke: var(--ink);
+}
+.method-advanced-grid > label {
+  display: grid;
+  gap: 0.375rem;
+  margin: 0;
+}
+.method-advanced-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 10em));
+  gap: 0.75rem;
+  margin: 0.625rem 0 0.375rem;
+}
+.method-advanced-grid input {
+  width: 100%;
+}
+@media (max-width: 760px) {
+  .method-advanced-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.method-dialog {
+  display: grid;
+  gap: 0.75rem;
+}
+.method-dialog > p {
+  margin: 0;
+}
+.method-head {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: 0.75rem;
+}
+.method-combine-fixed {
+  align-self: end;
+  margin: 0 0 0.625rem;
+  color: var(--muted);
+}
+.evidence-card {
+  display: grid;
+  gap: 0.625rem;
+  padding: 0.75rem 0.875rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+.evidence-toggle {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  margin: 0;
+}
+.evidence-card > div {
+  display: grid;
+  gap: 0.5rem;
+  justify-items: start;
+}
+.method-advanced {
+  justify-self: stretch;
+}
+.evidence-card > .settings-grid {
+  gap: 1rem 0.875rem;
+  justify-items: stretch;
+}
+.method-role-table th.center,
+.method-role-table td.center {
+  width: 8em;
+}
+@media (max-width: 760px) {
+  .method-head {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.target-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.625rem 0.875rem;
+  margin-bottom: 0.625rem;
+}
+.target-toolbar input[type="search"] {
+  min-width: 12.5rem;
+  height: 2.375rem;
+}
+.target-selection {
+  align-self: center;
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+.target-bulk {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.5rem;
+  margin-left: auto;
+}
+.target-bulk label {
+  display: grid;
+  gap: 0.25rem;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+.target-bulk input {
+  width: 13em;
+  height: 2.125rem;
+}
+#target-table {
+  position: relative;
+}
+#target-rows td.target-handle,
+#target-head th.target-handle {
+  width: 2.5em;
+  color: var(--subtle);
+  cursor: pointer;
+  user-select: none;
+}
+#target-rows tr.selected td {
+  background: var(--accent-soft);
+}
+#target-rows .target-delta-cell {
+  min-width: 7em;
+  justify-content: flex-start;
+  font-variant-numeric: tabular-nums;
+}
+#target-rows tr.target-delta-row > td {
+  padding: 0.625rem 0.75rem 0.875rem 3em;
+  background: var(--surface-2);
+}
+#target-rows tr.target-delta-row .delta-editor {
+  position: sticky;
+  left: 3em;
+  width: max-content;
+  max-width: calc(100vw - 8em);
+}
+#target-rows input[aria-label^="CID-NL"] {
+  width: 7.5em;
+}
+.target-advanced {
+  margin-top: 0.75rem;
+}
+
+.analysis-page .target-identification-summary {
+  min-width: 0;
+  padding-left: 0.875rem;
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#curation-source-step.carried .step-head,
+#curation-source-step.carried #curation-source {
+  display: none;
+}
+#curation-source-step.carried {
+  order: 1;
+  padding: 0 0.25rem;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+#curation-source-step.carried summary {
+  color: var(--muted);
+  font-weight: 500;
+}
+#curation-source-step.carried .step-body {
+  margin-top: 0;
+}
+#curation-form .step-body {
+  margin-left: 0;
+}
+
+.tools-layout {
+  display: grid;
+  gap: 1rem;
+}
+.tools-nav {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: 0.5rem;
+}
+.tools-nav button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-height: 0;
+  padding: 0.625rem 0.75rem;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  white-space: normal;
+}
+.tools-nav button:hover {
+  background: var(--surface-2);
+}
+.tools-nav button[aria-current="page"] {
+  background: var(--surface);
+  box-shadow: var(--ring);
+}
+.tools-nav small {
+  color: var(--subtle);
+  font-size: 0.75rem;
+  font-weight: 400;
+}
+.tool-panel {
+  display: grid;
+  gap: 1rem;
+  padding: 1.25rem 1.375rem 1.375rem;
+}
+.tool-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.tool-head .subtle {
+  margin-top: 2px;
+}
+.tool-head > .primary {
+  margin-left: auto;
+}
+.tool-result {
+  display: grid;
+  gap: 0.625rem;
+}
+.tool-result-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+.tool-result-summary {
+  font-size: 0.9375rem;
+  font-weight: 650;
+}
+.timeline-table {
+  width: 100%;
+  font-size: 0.8125rem;
+}
+.timeline-table th,
+.timeline-table td {
+  padding: 0.375rem 0.625rem;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  white-space: nowrap;
+}
+.timeline-table th {
+  white-space: normal;
+  vertical-align: bottom;
+}
+.timeline-table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.timeline-table td.unusual {
+  background: var(--warn-soft);
+  color: var(--warn);
+  font-weight: 650;
+}
+.review-link {
+  display: inline;
+  min-height: 0;
+  padding: 0;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
