@@ -60,7 +60,7 @@ def test_result_curation_probe_leaves_curation_computation_unloaded(tmp_path):
     folder = alignment_output(tmp_path / "run")
     script = (
         "import sys; from pathlib import Path; "
-        "from xic_workbench.workspace import _curatable; "
+        "from xic_workbench.review_results import _curatable; "
         f"assert _curatable(Path({str(folder)!r})); "
         f"assert not _curatable(Path({str(tmp_path)!r})); "
         "loaded = {'xic_extractor.matrix_curation.export', "
@@ -837,7 +837,7 @@ def test_interactive_views_keep_original_sample_snapshots(tmp_path, monkeypatch)
             raise AssertionError("View reads must not reopen the source")
 
         monkeypatch.setattr(
-            "xic_workbench.workspace.prepare_report", unexpected_prepare
+            "xic_workbench.review_results.prepare_report", unexpected_prepare
         )
         for view_id, original in views:
             assert request(f"/api/views/{view_id}")[1] == original

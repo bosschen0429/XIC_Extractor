@@ -14,6 +14,7 @@ from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 from pathlib import Path
+from typing import cast
 from urllib.parse import quote, urlencode, urlsplit
 
 from xic_extractor.alignment_explanation.errors import ExplanationError
@@ -139,6 +140,11 @@ class _WorkbenchHTTPServer(ThreadingHTTPServer):
     browser_lifetime: BrowserLifetime | None = None
     launch_url: str
     workspace: WorkbenchSession
+    read_user_guide: Callable[[str], tuple[bytes, str] | None]
+    desktop_key: str | None
+    session_token: str
+    cookie_name: str
+    launch_capability: str
 
     def service_actions(self) -> None:
         if (
@@ -151,6 +157,270 @@ class _WorkbenchHTTPServer(ThreadingHTTPServer):
 
 class _ResponseDisconnected(Exception):
     """The peer disconnected while this handler was writing its response."""
+
+
+class _WorkbenchRequestHandler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    @property
+    def _workbench(self) -> _WorkbenchHTTPServer:
+        return cast(_WorkbenchHTTPServer, self.server)
+
+    def log_message(self, format, *args):
+        logging.getLogger(__name__).info(format, *args)
+
+    def _send(
+        self,
+        status,
+        data,
+        content_type="application/json; charset=utf-8",
+        **headers,
+    ):
+        if isinstance(data, dict):
+            data = json.dumps(
+                json_value(data), ensure_ascii=False, allow_nan=False
+            ).encode("utf-8")
+        if (
+            status >= 400
+            or self.headers.get("Transfer-Encoding")
+            or (self.command == "GET" and self.headers.get("Content-Length"))
+        ):
+            self.close_connection = True
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "SAMEORIGIN")
+        self.send_header("Referrer-Policy", "same-origin")
+        if self.close_connection:
+            self.send_header("Connection", "close")
+        for key, value in headers.items():
+            self.send_header(key.replace("_", "-"), value)
+        try:
+            self.end_headers()
+            self.wfile.write(data)
+        except (
+            BrokenPipeError,
+            ConnectionResetError,
+            ConnectionAbortedError,
+        ) as exc:
+            raise _ResponseDisconnected() from exc
+
+    def _has_session(self):
+        cookie = SimpleCookie(self.headers.get("Cookie", ""))
+        token = cookie.get(self._workbench.cookie_name)
+        return (
+            token is not None
+            and secrets.compare_digest(token.value, self._workbench.session_token)
+            and self.headers.get("X-XIC-Client") == "workbench"
+        )
+
+    def _has_launch_capability(self):
+        capability = self.headers.get("X-XIC-Launch")
+        return capability is not None and secrets.compare_digest(
+            capability, self._workbench.launch_capability
+        )
+
+    def _guard(self, *, api=False):
+        authority = f"127.0.0.1:{self._workbench.server_port}"
+        if self.headers.get("Host") != authority:
+            raise PermissionError("工作區僅接受本機入口。")
+        origin = self.headers.get("Origin")
+        if origin is not None and origin != f"http://{authority}":
+            raise PermissionError("工作區不接受其他網站的要求。")
+        if api and not self._has_session():
+            raise PermissionError("請重新載入工作區頁面。")
+
+    def _open_session(self):
+        workspace = self._workbench.workspace
+        if not self._has_session() and not self._has_launch_capability():
+            raise PermissionError("請從啟動網址開啟工作區。")
+        self._send(
+            200,
+            {
+                "defaults": workspace.defaults,
+                "desktop_key": None
+                if workspace.closing
+                else self._workbench.desktop_key,
+            },
+            Set_Cookie=(
+                f"{self._workbench.cookie_name}={self._workbench.session_token}; "
+                "Path=/; HttpOnly; SameSite=Strict"
+            ),
+        )
+
+    def _handle(self, action):
+        try:
+            try:
+                action()
+            except _ResponseDisconnected:
+                raise
+            except UnknownOperation as exc:
+                self._send(404, {"error": str(exc)})
+            except PermissionError as exc:
+                self._send(403, {"error": str(exc)})
+            except CurationPreviewStale as exc:
+                self._send(409, {"error": str(exc), "code": "curation_preview_stale"})
+            except (WorkspaceBusy, PickerBusy) as exc:
+                self._send(409, {"error": str(exc)})
+            except (
+                ValueError,
+                TypeError,
+                KeyError,
+                OSError,
+                InspectorError,
+                ExplanationError,
+                ConfigError,
+                PresetError,
+            ) as exc:
+                payload = {"error": str(exc)}
+                if exc.__cause__ is not None:
+                    payload["detail"] = str(exc.__cause__)
+                self._send(400, payload)
+            except Exception:
+                logging.getLogger(__name__).exception("Local workspace request failed")
+                self._send(
+                    500, {"error": "工作區無法完成要求；請查看啟動終端的錯誤訊息。"}
+                )
+        except _ResponseDisconnected:
+            self.close_connection = True
+
+    def do_GET(self):
+        self._handle(self._get)
+
+    def _get(self):
+        workspace = self._workbench.workspace
+        url = urlsplit(self.path)
+        self._guard(api=url.path.startswith("/api/") and url.path != "/api/session")
+        if url.path in _ASSETS:
+            asset, content_type = _ASSETS[url.path]
+            data = files("xic_workbench").joinpath("assets", asset).read_bytes()
+            self._send(200, data, content_type)
+        elif url.path.startswith("/help/"):
+            help_resource = self._workbench.read_user_guide(
+                url.path.removeprefix("/help/")
+            )
+            if help_resource is None:
+                self._send(404, {"error": "找不到這份使用說明。"})
+            else:
+                data, content_type = help_resource
+                self._send(200, data, content_type)
+        elif url.path in _INSPECTOR_ASSETS:
+            asset, content_type = _INSPECTOR_ASSETS[url.path]
+            data = (
+                files("xic_inspector.rendering").joinpath("assets", asset).read_bytes()
+            )
+            self._send(200, data, content_type)
+        elif url.path in _EXAMPLES:
+            name = url.path.rsplit("/", 1)[-1]
+            package, relative_path, content_type = _EXAMPLES[url.path]
+            resource = files(package).joinpath(*relative_path.split("/"))
+            self._send(
+                200,
+                resource.read_bytes(),
+                content_type,
+                Content_Disposition=f'attachment; filename="{name}"',
+            )
+        elif url.path == "/api/session":
+            self._open_session()
+        elif match := re.fullmatch(r"/api/jobs/([a-f0-9]{32})", url.path):
+            self._send(200, workspace.job(match[1]))
+        elif match := re.fullmatch(r"/api/views/([a-f0-9]{32})", url.path):
+            self._send(200, workspace.view_bytes(match[1]))
+        elif url.path == "/api/review":
+            self._send(200, workspace.state())
+        elif url.path == "/api/config":
+            self._send(200, workspace.analysis.bootstrap())
+        elif url.path == "/api/analysis":
+            state = workspace.analysis.state()
+            self._send(200, state)
+            job = state.get("job")
+            if job and job["status"] not in {"running", "cancelling"}:
+                workspace.analysis.jobs.acknowledge_completion(job["job_id"])
+        elif match := re.fullmatch(r"/files/([a-f0-9]{32})", url.path):
+            path, data = workspace.analysis.read_artifact(match[1])
+            content_type = (
+                mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+            )
+            disposition = f"attachment; filename*=UTF-8''{quote(path.name)}"
+            self._send(200, data, content_type, Content_Disposition=disposition)
+        else:
+            self._send(404, {"error": "找不到此頁面。"})
+
+    def do_POST(self):
+        self._handle(self._post)
+
+    def _post(self):
+        length = int(self.headers.get("Content-Length", "0"))
+        if not 0 < length <= 2 * 1024 * 1024:
+            raise ValueError("要求大小超過限制。")
+        body = self.rfile.read(length)
+        self._guard(api=True)
+        if self.headers.get_content_type() != "application/json":
+            raise ValueError("請以 JSON 傳送要求。")
+        values = json.loads(body)
+        path = urlsplit(self.path).path
+        workspace = self._workbench.workspace
+        if path == "/api/window":
+            browser_lifetime = self._workbench.browser_lifetime
+            if browser_lifetime is not None:
+                browser_lifetime.update(
+                    values["window"], closed=values.get("closed", False)
+                )
+            self._send(200, {"ok": True})
+            return
+        elif path == "/api/open":
+            result = workspace.open(
+                values["source"],
+                raw_dir=values.get("raw_dir", ""),
+                previous_result_id=values.get("previous_result_id"),
+            )
+        elif path == "/api/query":
+            result = workspace.query(values.pop("result_id"), values)
+        elif path == "/api/detail":
+            result = workspace.detail(values["page_id"], values["item_id"])
+        elif path == "/api/curves":
+            self._send(202, workspace.start_curves(values))
+            return
+        elif path == "/api/pick":
+            result = {"path": choose_path(values["kind"], values.get("path", ""))}
+        elif path in {"/api/samples/preview", "/api/samples/read"}:
+            from xic_workbench.samples import read_batch_samples
+
+            headers = path == "/api/samples/read" and bool(values.get("dll_dir"))
+            result = read_batch_samples(
+                workspace.analysis.config_dir,
+                Path(values["raw_dir"]),
+                dll_dir=Path(values["dll_dir"]) if headers else None,
+                sequence_source=Path(values["sequence_source"])
+                if values.get("sequence_source")
+                else None,
+                read_headers=headers,
+            )
+        elif path == "/api/matrix-curation/preview":
+            result = workspace.preview_curation(values)
+        elif path == "/api/analysis/start":
+            self._send(202, workspace.start_analysis(values["kind"], values["values"]))
+            return
+        elif path == "/api/analysis/cancel":
+            cancelled = workspace.analysis.jobs.cancel(values["job_id"])
+            result = workspace.analysis.state(cancelled)
+        elif path == "/api/shutdown":
+            if not workspace.request_shutdown():
+                raise WorkspaceBusy("請等待目前工作完成或先停止。")
+            self.close_connection = True
+            self._send(200, {"message": "工作區已結束。"})
+            threading.Thread(target=self.server.shutdown, daemon=True).start()
+            return
+        elif match := re.fullmatch(r"/api/jobs/([a-f0-9]{32})/cancel", path):
+            result = workspace.cancel(match[1])
+        elif path.startswith("/api/"):
+            result = workspace.analysis_action(path.removeprefix("/api/"), values)
+        else:
+            self._send(404, {"error": "找不到此操作。"})
+            return
+        self._send(200, result)
 
 
 def create_server(
@@ -166,266 +436,13 @@ def create_server(
     cookie_name = f"xic_session_{secrets.token_hex(8)}"
     launch_capability = secrets.token_urlsafe(32)
 
-    class Handler(BaseHTTPRequestHandler):
-        protocol_version = "HTTP/1.1"
-
-        def log_message(self, format, *args):
-            logging.getLogger(__name__).info(format, *args)
-
-        def _send(
-            self,
-            status,
-            data,
-            content_type="application/json; charset=utf-8",
-            **headers,
-        ):
-            if isinstance(data, dict):
-                data = json.dumps(
-                    json_value(data), ensure_ascii=False, allow_nan=False
-                ).encode("utf-8")
-            if (
-                status >= 400
-                or self.headers.get("Transfer-Encoding")
-                or (self.command == "GET" and self.headers.get("Content-Length"))
-            ):
-                self.close_connection = True
-            self.send_response(status)
-            self.send_header("Content-Type", content_type)
-            self.send_header("Content-Length", str(len(data)))
-            self.send_header("Cache-Control", "no-store")
-            self.send_header("X-Content-Type-Options", "nosniff")
-            self.send_header("X-Frame-Options", "SAMEORIGIN")
-            self.send_header("Referrer-Policy", "same-origin")
-            if self.close_connection:
-                self.send_header("Connection", "close")
-            for key, value in headers.items():
-                self.send_header(key.replace("_", "-"), value)
-            try:
-                self.end_headers()
-                self.wfile.write(data)
-            except (
-                BrokenPipeError,
-                ConnectionResetError,
-                ConnectionAbortedError,
-            ) as exc:
-                raise _ResponseDisconnected() from exc
-
-        def _has_session(self):
-            cookie = SimpleCookie(self.headers.get("Cookie", ""))
-            token = cookie.get(cookie_name)
-            return (
-                token is not None
-                and secrets.compare_digest(token.value, session)
-                and self.headers.get("X-XIC-Client") == "workbench"
-            )
-
-        def _has_launch_capability(self):
-            capability = self.headers.get("X-XIC-Launch")
-            return capability is not None and secrets.compare_digest(
-                capability, launch_capability
-            )
-
-        def _guard(self, *, api=False):
-            authority = f"127.0.0.1:{server.server_port}"
-            if self.headers.get("Host") != authority:
-                raise PermissionError("工作區僅接受本機入口。")
-            origin = self.headers.get("Origin")
-            if origin is not None and origin != f"http://{authority}":
-                raise PermissionError("工作區不接受其他網站的要求。")
-            if api and not self._has_session():
-                raise PermissionError("請重新載入工作區頁面。")
-
-        def _open_session(self):
-            if not self._has_session() and not self._has_launch_capability():
-                raise PermissionError("請從啟動網址開啟工作區。")
-            self._send(
-                200,
-                {
-                    "defaults": workspace.defaults,
-                    "desktop_key": None if workspace.closing else desktop_key,
-                },
-                Set_Cookie=(
-                    f"{cookie_name}={session}; Path=/; HttpOnly; SameSite=Strict"
-                ),
-            )
-
-        def _handle(self, action):
-            try:
-                try:
-                    action()
-                except _ResponseDisconnected:
-                    raise
-                except UnknownOperation as exc:
-                    self._send(404, {"error": str(exc)})
-                except PermissionError as exc:
-                    self._send(403, {"error": str(exc)})
-                except CurationPreviewStale as exc:
-                    self._send(
-                        409, {"error": str(exc), "code": "curation_preview_stale"}
-                    )
-                except (WorkspaceBusy, PickerBusy) as exc:
-                    self._send(409, {"error": str(exc)})
-                except (
-                    ValueError,
-                    TypeError,
-                    KeyError,
-                    OSError,
-                    InspectorError,
-                    ExplanationError,
-                    ConfigError,
-                    PresetError,
-                ) as exc:
-                    payload = {"error": str(exc)}
-                    if exc.__cause__ is not None:
-                        payload["detail"] = str(exc.__cause__)
-                    self._send(400, payload)
-                except Exception:
-                    logging.getLogger(__name__).exception(
-                        "Local workspace request failed"
-                    )
-                    self._send(
-                        500, {"error": "工作區無法完成要求；請查看啟動終端的錯誤訊息。"}
-                    )
-            except _ResponseDisconnected:
-                self.close_connection = True
-
-        def do_GET(self):
-            self._handle(self._get)
-
-        def _get(self):
-            url = urlsplit(self.path)
-            self._guard(api=url.path.startswith("/api/") and url.path != "/api/session")
-            if url.path in _ASSETS:
-                asset, content_type = _ASSETS[url.path]
-                data = files("xic_workbench").joinpath("assets", asset).read_bytes()
-                self._send(200, data, content_type)
-            elif url.path.startswith("/help/"):
-                help_resource = read_user_guide(url.path.removeprefix("/help/"))
-                if help_resource is None:
-                    self._send(404, {"error": "找不到這份使用說明。"})
-                else:
-                    data, content_type = help_resource
-                    self._send(200, data, content_type)
-            elif url.path in _INSPECTOR_ASSETS:
-                asset, content_type = _INSPECTOR_ASSETS[url.path]
-                data = (
-                    files("xic_inspector.rendering")
-                    .joinpath("assets", asset)
-                    .read_bytes()
-                )
-                self._send(200, data, content_type)
-            elif url.path in _EXAMPLES:
-                name = url.path.rsplit("/", 1)[-1]
-                package, relative_path, content_type = _EXAMPLES[url.path]
-                resource = files(package).joinpath(*relative_path.split("/"))
-                self._send(
-                    200,
-                    resource.read_bytes(),
-                    content_type,
-                    Content_Disposition=f'attachment; filename="{name}"',
-                )
-            elif url.path == "/api/session":
-                self._open_session()
-            elif match := re.fullmatch(r"/api/jobs/([a-f0-9]{32})", url.path):
-                self._send(200, workspace.job(match[1]))
-            elif match := re.fullmatch(r"/api/views/([a-f0-9]{32})", url.path):
-                self._send(200, workspace.view_bytes(match[1]))
-            elif url.path == "/api/review":
-                self._send(200, workspace.state())
-            elif url.path == "/api/config":
-                self._send(200, workspace.analysis.bootstrap())
-            elif url.path == "/api/analysis":
-                state = workspace.analysis.state()
-                self._send(200, state)
-                job = state.get("job")
-                if job and job["status"] not in {"running", "cancelling"}:
-                    workspace.analysis.jobs.acknowledge_completion(job["job_id"])
-            elif match := re.fullmatch(r"/files/([a-f0-9]{32})", url.path):
-                path, data = workspace.analysis.read_artifact(match[1])
-                content_type = (
-                    mimetypes.guess_type(path.name)[0] or "application/octet-stream"
-                )
-                disposition = f"attachment; filename*=UTF-8''{quote(path.name)}"
-                self._send(200, data, content_type, Content_Disposition=disposition)
-            else:
-                self._send(404, {"error": "找不到此頁面。"})
-
-        def do_POST(self):
-            self._handle(self._post)
-
-        def _post(self):
-            length = int(self.headers.get("Content-Length", "0"))
-            if not 0 < length <= 2 * 1024 * 1024:
-                raise ValueError("要求大小超過限制。")
-            body = self.rfile.read(length)
-            self._guard(api=True)
-            if self.headers.get_content_type() != "application/json":
-                raise ValueError("請以 JSON 傳送要求。")
-            values = json.loads(body)
-            path = urlsplit(self.path).path
-            if path == "/api/window":
-                if browser_lifetime is not None:
-                    browser_lifetime.update(
-                        values["window"], closed=values.get("closed", False)
-                    )
-                self._send(200, {"ok": True})
-                return
-            elif path == "/api/open":
-                result = workspace.open(
-                    values["source"],
-                    raw_dir=values.get("raw_dir", ""),
-                    previous_result_id=values.get("previous_result_id"),
-                )
-            elif path == "/api/query":
-                result = workspace.query(values.pop("result_id"), values)
-            elif path == "/api/detail":
-                result = workspace.detail(values["page_id"], values["item_id"])
-            elif path == "/api/curves":
-                self._send(202, workspace.start_curves(values))
-                return
-            elif path == "/api/pick":
-                result = {"path": choose_path(values["kind"], values.get("path", ""))}
-            elif path in {"/api/samples/preview", "/api/samples/read"}:
-                from xic_workbench.samples import read_batch_samples
-
-                headers = path == "/api/samples/read" and bool(values.get("dll_dir"))
-                result = read_batch_samples(
-                    workspace.analysis.config_dir,
-                    Path(values["raw_dir"]),
-                    dll_dir=Path(values["dll_dir"]) if headers else None,
-                    sequence_source=Path(values["sequence_source"])
-                    if values.get("sequence_source")
-                    else None,
-                    read_headers=headers,
-                )
-            elif path == "/api/matrix-curation/preview":
-                result = workspace.preview_curation(values)
-            elif path == "/api/analysis/start":
-                self._send(
-                    202, workspace.start_analysis(values["kind"], values["values"])
-                )
-                return
-            elif path == "/api/analysis/cancel":
-                cancelled = workspace.analysis.jobs.cancel(values["job_id"])
-                result = workspace.analysis.state(cancelled)
-            elif path == "/api/shutdown":
-                if not workspace.request_shutdown():
-                    raise WorkspaceBusy("請等待目前工作完成或先停止。")
-                self.close_connection = True
-                self._send(200, {"message": "工作區已結束。"})
-                threading.Thread(target=self.server.shutdown, daemon=True).start()
-                return
-            elif match := re.fullmatch(r"/api/jobs/([a-f0-9]{32})/cancel", path):
-                result = workspace.cancel(match[1])
-            elif path.startswith("/api/"):
-                result = workspace.analysis_action(path.removeprefix("/api/"), values)
-            else:
-                self._send(404, {"error": "找不到此操作。"})
-                return
-            self._send(200, result)
-
-    server = _WorkbenchHTTPServer(("127.0.0.1", port), Handler)
+    server = _WorkbenchHTTPServer(("127.0.0.1", port), _WorkbenchRequestHandler)
     server.workspace = workspace
+    server.read_user_guide = read_user_guide
+    server.desktop_key = desktop_key
+    server.session_token = session
+    server.cookie_name = cookie_name
+    server.launch_capability = launch_capability
     server.browser_lifetime = browser_lifetime
     server.daemon_threads = True
     server.launch_url = (

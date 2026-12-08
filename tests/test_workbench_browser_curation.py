@@ -41,10 +41,10 @@ def curatable_review(tmp_path, monkeypatch):
     from tests.inspector_fixtures import create_review_batch
     from xic_extractor.matrix_curation.export import CurationEvaluation
     from xic_extractor.matrix_curation.steps import StepTable
-    from xic_workbench import matrix_curation, workspace
+    from xic_workbench import matrix_curation, review_results
 
     report, _ = create_review_batch(tmp_path)
-    monkeypatch.setattr(workspace, "_curatable", lambda folder: folder == tmp_path)
+    monkeypatch.setattr(review_results, "_curatable", lambda folder: folder == tmp_path)
     step = {
         "key": "same_compound",
         "label": "同化合物收斂",
@@ -364,12 +364,14 @@ def test_a_deferred_curation_preview_does_not_query_a_different_result(
     workbench, tmp_path, curatable_review, browser_errors, monkeypatch
 ):
     from tests.inspector_fixtures import create_review_batch
-    from xic_workbench import workspace
+    from xic_workbench import review_results
 
     other_dir = tmp_path / "different-result"
     other_dir.mkdir()
     other_report, _ = create_review_batch(other_dir)
-    monkeypatch.setattr(workspace, "_curatable", lambda f: f in {tmp_path, other_dir})
+    monkeypatch.setattr(
+        review_results, "_curatable", lambda f: f in {tmp_path, other_dir}
+    )
     page = workbench
     _open_results(page)
     _open_curation_review(page, curatable_review)
@@ -478,10 +480,10 @@ def test_unpreviewable_result_shows_its_matrix_instead_of_waiting(
 ):
     """Counts wait for the curation preview; without one they are the run's."""
     from tests.inspector_fixtures import create_review_batch
-    from xic_workbench import matrix_curation, workspace
+    from xic_workbench import matrix_curation, review_results
 
     report, _ = create_review_batch(tmp_path)
-    monkeypatch.setattr(workspace, "_curatable", lambda folder: True)
+    monkeypatch.setattr(review_results, "_curatable", lambda folder: True)
     monkeypatch.setattr(
         matrix_curation,
         "describe_source",
