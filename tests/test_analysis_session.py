@@ -68,6 +68,32 @@ assert.equal(session.snapshot.lastCompletionAt, 5250);
     )
 
 
+def test_sample_roster_arrives_without_waiting_for_the_analysis_clock():
+    _run_session_case(
+        """
+const clock = fakeClock(), finished = deferred();
+const listing = status => ({...idle(), job: {kind: 'samples', job_id: 'list', status}});
+let reads = 0;
+const session = createAnalysisSession(idle(), {request: async path => {
+  if (path.endsWith('/start')) return listing('running');
+  assert.equal(path, '/api/analysis?sample_job=list');
+  reads++;
+  return finished.promise;
+}}, clock);
+const completions = [];
+session.subscribe((_, job) => { if (job) completions.push(job.job_id); });
+await session.start('samples', {});
+assert.equal(reads, 1);
+await clock.tick(2);
+assert.equal(reads, 1);
+finished.resolve(listing('succeeded'));
+await flush();
+assert.equal(session.snapshot.busy, false);
+assert.deepEqual(completions, ['list']);
+"""
+    )
+
+
 def test_pending_start_captures_inputs_blocks_duplicates_and_can_retry_failure():
     _run_session_case(
         """
