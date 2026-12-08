@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import math
+import os
 from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import dataclass
@@ -15,7 +16,6 @@ from xic_extractor.alignment_explanation.storage import (
     require_matrix_binding,
 )
 from xic_extractor.discovery.store import DELTA_MASS_TABLE_NAME, DISCOVERY_ARTIFACT_NAME
-from xic_extractor.raw.source_binding import stat_identity
 from xic_inspector.errors import InspectorCancelled as InspectorCancelled
 from xic_inspector.errors import InspectorError as InspectorError
 from xic_inspector.rendering.group_colors import group_colors
@@ -276,6 +276,16 @@ class PreparedReport:
     payload: dict[str, Any]
 
 
+def _file_revision(state: os.stat_result) -> tuple[int, int, int, int, int]:
+    return (
+        state.st_dev,
+        state.st_ino,
+        state.st_size,
+        state.st_mtime_ns,
+        state.st_ctime_ns,
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class OpenedReport:
     """An admitted saved source, reusable while its file revisions match.
@@ -291,7 +301,7 @@ class OpenedReport:
     def _require_current(self) -> None:
         for path, revision in self._revisions.items():
             try:
-                current = stat_identity(path.stat())
+                current = _file_revision(path.stat())
             except OSError as exc:
                 raise InspectorError(
                     f"結果檔案已變更：{path.name}；請重新開啟結果。"
@@ -351,7 +361,7 @@ def open_report(
     if not report_path.is_file():
         raise InspectorError(f"Source unavailable: {report_path}")
 
-    revisions = {report_path: stat_identity(report_path.stat())}
+    revisions = {report_path: _file_revision(report_path.stat())}
     try:
         source = open_source(report_path)
     except ExplanationUnavailableError as exc:
@@ -370,7 +380,7 @@ def open_report(
         matrix_file = (report_path.parent / matrix_path_str).resolve()
         if not matrix_file.is_file():
             raise InspectorError(f"Bound matrix file missing: {matrix_file}")
-        revisions[matrix_file] = stat_identity(matrix_file.stat())
+        revisions[matrix_file] = _file_revision(matrix_file.stat())
         with matrix_file.open("rb") as handle:
             actual_matrix_sha256 = hashlib.file_digest(handle, "sha256").hexdigest()
         try:

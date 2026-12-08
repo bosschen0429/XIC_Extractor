@@ -452,9 +452,7 @@ class AnalysisWorkspace:
         return {
             "message": message,
             "dll_dir": str(target),
-            "thermo_reader": self.thermo_reader_status(
-                str(target), check_runtime=False
-            ),
+            "thermo_reader": self.thermo_reader_status(str(target), check_runtime=True),
         }
 
     def _untargeted_save(self, values: dict[str, Any]) -> dict[str, Any]:
