@@ -22,14 +22,13 @@ from xic_extractor.execution.timing import TimingRecorder
 from xic_extractor.processing_identity import (
     AcquisitionSourceIdentity,
 )
-from xic_extractor.raw import finnigan
+from xic_extractor.raw import thermo_raw
 from xic_extractor.raw.centroid_index import (
     CentroidIndex,
     vendor_apex_flags,
     write_centroid_index,
 )
 from xic_extractor.raw.errors import RawReaderError, RawReaderOpenError
-from xic_extractor.raw.finnigan import InstrumentTrace, RawSampleHeader
 from xic_extractor.raw.source_binding import (
     THERMO_MS_CONTROLLER,
     THERMO_MS_DEVICE,
@@ -38,6 +37,7 @@ from xic_extractor.raw.source_binding import (
     bind_expected_path_identity,
 )
 from xic_extractor.raw.superwindow_source import RawSuperWindowSource
+from xic_extractor.raw.thermo_raw import InstrumentTrace, RawSampleHeader
 from xic_extractor.samples.injection_timeline import (
     InjectionHeader,
 )
@@ -887,7 +887,7 @@ def open_raw(
 
 def read_raw_injection_header(path: Path, dll_dir: Path | None) -> InjectionHeader:
     """Read chronology facts only, without spectra or content hashing."""
-    headers = finnigan.read_headers(path)
+    headers = thermo_raw.read_headers(path)
     if headers is not None:
         return headers[0]
     with open_raw(path, dll_dir=_vendor_directory(path, dll_dir)) as handle:
@@ -906,7 +906,7 @@ def read_raw_instrument_traces(
     path: Path, dll_dir: Path | None
 ) -> tuple[InstrumentTrace, ...]:
     """Read every analog channel's whole trace; no spectra are read."""
-    traces_direct = finnigan.read_instrument_traces(path)
+    traces_direct = thermo_raw.read_instrument_traces(path)
     if traces_direct is not None:
         return traces_direct
     with open_raw(path, dll_dir=_vendor_directory(path, dll_dir)) as handle:
@@ -1152,7 +1152,7 @@ def read_raw_headers(
     path: Path, dll_dir: Path
 ) -> tuple[InjectionHeader, RawSampleHeader]:
     """Read chronology and sample facts, with vendor fallback for unknown layouts."""
-    headers = finnigan.read_headers(path)
+    headers = thermo_raw.read_headers(path)
     if headers is not None:
         return headers
     with open_raw(path, dll_dir=dll_dir) as handle:
