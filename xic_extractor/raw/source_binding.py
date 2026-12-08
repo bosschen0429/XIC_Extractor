@@ -7,7 +7,7 @@ from pathlib import Path
 from xic_extractor.processing_identity import (
     AcquisitionSourceIdentity,
     IdentityContractError,
-    fingerprint_file_content,
+    build_acquisition_source_identity,
 )
 from xic_extractor.raw.errors import RawReaderError
 
@@ -47,7 +47,11 @@ def _verify_expected_acquisition_source(
         )
     try:
         before = path.stat()
-        fingerprint = fingerprint_file_content(path)
+        actual = build_acquisition_source_identity(
+            path,
+            acquisition_format=THERMO_RAW_ACQUISITION_FORMAT,
+            observation_namespace=THERMO_RAW_OBSERVATION_NAMESPACE,
+        )
         after = path.stat()
     except IdentityContractError as exc:
         raise RawReaderError(
@@ -62,8 +66,8 @@ def _verify_expected_acquisition_source(
     ):
         raise RawReaderError("RAW source path changed while it was being verified")
     if (
-        fingerprint.content_sha256 != expected.content_sha256
-        or fingerprint.byte_size != expected.byte_size
+        actual.content_sha256 != expected.content_sha256
+        or actual.byte_size != expected.byte_size
     ):
         raise RawReaderError(
             "RAW path content does not match expected acquisition source"

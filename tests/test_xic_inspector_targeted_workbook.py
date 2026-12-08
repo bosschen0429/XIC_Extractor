@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import re
+from contextlib import contextmanager
 from time import monotonic, sleep
+from unittest.mock import Mock
 
 import pytest
 from openpyxl import Workbook, load_workbook
@@ -124,17 +127,13 @@ def _finish_curve_job(request, job):
 def test_targeted_xic_reuses_raw_identity_while_the_file_is_unchanged(
     tmp_path, monkeypatch
 ):
+    from xic_extractor import processing_identity
     from xic_extractor.acquisition import review_xics
 
     raw_dir = tmp_path / "raw"
     install_targeted_raws(monkeypatch, raw_dir, {"Sample A": 100, "Sample B": 300})
-    identified = []
-    real = review_xics.build_acquisition_source_identity
-    monkeypatch.setattr(
-        review_xics,
-        "build_acquisition_source_identity",
-        lambda path, **kwargs: identified.append(path.name) or real(path, **kwargs),
-    )
+    fingerprint = Mock(wraps=processing_identity.fingerprint_file_content)
+    monkeypatch.setattr(processing_identity, "fingerprint_file_content", fingerprint)
     from xic_extractor.configuration.mass_recalibration import MassRecalibration
     from xic_extractor.configuration.signal_processing_profile import (
         DEFAULT_SIGNAL_PROCESSING_PROFILE,
@@ -150,12 +149,57 @@ def test_targeted_xic_reuses_raw_identity_while_the_file_is_unchanged(
         support_reference_rts={},
         verified_raws={},
     )
-    for _ in range(2):
-        tuple(review_xics.acquire_review_xics(**inputs))
-    assert identified == ["Sample A.raw"]
+    (first,) = review_xics.acquire_review_xics(**inputs)
+    (repeated,) = review_xics.acquire_review_xics(**inputs)
+    assert first.acquisition_source_id == repeated.acquisition_source_id
     (raw_dir / "Sample A.raw").write_bytes(b"replaced acquisition")
-    tuple(review_xics.acquire_review_xics(**inputs))
-    assert identified == ["Sample A.raw", "Sample A.raw"]
+    (changed,) = review_xics.acquire_review_xics(**inputs)
+    assert changed.acquisition_source_id != first.acquisition_source_id
+    assert fingerprint.call_count == 0
+
+
+@pytest.mark.parametrize("changed_field", ["mtime", "size"])
+def test_targeted_xic_rejects_raw_changed_during_trace_read(
+    workbook, tmp_path, monkeypatch, changed_field
+):
+    from xic_extractor.acquisition import review_xics
+
+    raw_dir = tmp_path / "raw"
+    install_targeted_raws(monkeypatch, raw_dir, {"Sample A": 100})
+    open_raw = review_xics.open_raw
+
+    @contextmanager
+    def open_changing_raw(path, dll_dir, **kwargs):
+        with open_raw(path, dll_dir, **kwargs) as raw:
+            extract = raw.extract_xic
+
+            def extract_and_change(*args):
+                trace = extract(*args)
+                before = path.stat()
+                if changed_field == "size":
+                    with path.open("ab") as file:
+                        file.write(b"x")
+                os.utime(
+                    path,
+                    ns=(
+                        before.st_atime_ns,
+                        before.st_mtime_ns
+                        + int(changed_field == "mtime") * 2_000_000_000,
+                    ),
+                )
+                return trace
+
+            raw.extract_xic = extract_and_change
+            yield raw
+
+    monkeypatch.setattr(review_xics, "open_raw", open_changing_raw)
+    with workbench_client(review_workspace(config_dir=tmp_path / "config")) as request:
+        _, _, job = _start_targeted_curve(
+            request, workbook, ["Sample A"], raw_dir, tmp_path
+        )
+        finished = _finish_curve_job(request, job)
+        assert finished["status"] == "failed"
+        assert "在讀取時被修改" in finished["message"]
 
 
 @pytest.mark.parametrize(
@@ -617,6 +661,49 @@ def test_workbook_binding_and_ambiguous_directory(workbook):
         prepare_report(
             workbook, SelectionRequest(strategy="sample"), expected_source=report.source
         )
+
+
+def test_workspace_queries_reuse_opened_workbook_until_it_is_overwritten(
+    workbook, tmp_path, monkeypatch
+):
+    import openpyxl
+
+    content = workbook.read_bytes()
+    digest = hashlib.sha256
+    hashes = Mock(wraps=digest)
+    loader = Mock(wraps=openpyxl.load_workbook)
+    monkeypatch.setattr(
+        hashlib,
+        "sha256",
+        lambda data=b"": hashes(data) if data == content else digest(data),
+    )
+    monkeypatch.setattr(openpyxl, "load_workbook", loader)
+    with workbench_client(review_workspace(config_dir=tmp_path / "config")) as request:
+        status, page, _ = request("/api/open", {"source": str(workbook)})
+        assert status == 200, page
+        assert loader.call_count == 1
+        assert hashes.call_count == 1
+        loader.reset_mock()
+        hashes.reset_mock()
+        for filters, expected in (
+            ({"target_role": "ISTD"}, "ISTD"),
+            ({"target_id": "Analyte", "sample_id": "Sample B"}, "Analyte"),
+            ({"offset": 1, "limit": 1}, "ISTD"),
+        ):
+            status, page, _ = request(
+                "/api/query", {"result_id": page["result_id"], **filters}
+            )
+            assert status == 200, page
+            assert [item["title"] for item in page["items"]] == [expected]
+        assert loader.call_count == 0
+        assert hashes.call_count == 0
+        book = load_workbook(workbook)
+        book["XIC Results"]["E4"] = 987654321
+        book.save(workbook)
+        book.close()
+        status, error, _ = request("/api/query", {"result_id": page["result_id"]})
+        assert status == 400
+        assert "請重新開啟" in error["error"]
 
 
 def test_review_filter_lists_targets_and_keeps_every_sample(workbook):

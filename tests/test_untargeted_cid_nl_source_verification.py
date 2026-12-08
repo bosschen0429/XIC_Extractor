@@ -9,7 +9,6 @@ import pytest
 
 import xic_extractor.discovery.processing_run_spec_adapter as processing_spec_adapter
 import xic_extractor.processing_identity as identity_owner
-import xic_extractor.raw.source_binding as raw_source_binding_owner
 from tests.cid_nl_raw_fixture import TEST_PROFILE, _settings
 from tests.cid_nl_runtime_fixtures import (
     install_runtime_raws,
@@ -70,9 +69,6 @@ def test_production_reuses_source_verification_across_runtime_opens(
 
     plan = prepare_persisted_discovery_plan(**arguments, root=tmp_path / "persisted")
     monkeypatch.setattr(identity_owner, "fingerprint_file_content", count_fingerprint)
-    monkeypatch.setattr(
-        raw_source_binding_owner, "fingerprint_file_content", count_fingerprint
-    )
     opened = install_runtime_raws(
         monkeypatch, sources_by_path={path: raw}, tmp_path=tmp_path
     )

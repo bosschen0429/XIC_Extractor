@@ -24,9 +24,10 @@ from xic_extractor.matrix_curation.published import (
 )
 from xic_inspector.api import (
     InspectorError,
+    OpenedReport,
     PreparedReport,
     SelectionRequest,
-    prepare_report,
+    open_report,
     resolve_source,
 )
 from xic_inspector.rendering.group_colors import group_colors
@@ -52,6 +53,7 @@ class OpenedResult:
     def __init__(
         self,
         path: Path,
+        report: OpenedReport,
         first: PreparedReport,
         curation: PublishedCuration | None,
         artifact: dict[str, str] | None,
@@ -59,6 +61,7 @@ class OpenedResult:
     ) -> None:
         self.id = uuid.uuid4().hex
         self.path = path
+        self.report = report
         self.first = first
         self.curation = curation
         self.artifact = artifact
@@ -81,7 +84,7 @@ class OpenedResult:
         request: SelectionRequest,
         overview: dict[str, Any] | None,
     ) -> PreparedReport:
-        page = prepare_report(self.path, request, expected_source=self.first.source)
+        page = self.report.prepare(request)
         _apply_sample_groups(
             page,
             {
@@ -196,7 +199,7 @@ def resolve_result(given: Path) -> tuple[Path, PublishedCuration | None]:
 
 def prepare_first_page(
     path: Path, removed: dict[str, Removal], config_dir: Path
-) -> tuple[PreparedReport, Path | None]:
+) -> tuple[OpenedReport, PreparedReport, Path | None]:
     def first_page(summary: dict[str, Any]) -> SelectionRequest:
         sample_ids = tuple(sample["sample_key"] for sample in summary["samples"])
         delta_mass = summary.get("source_kind") == DELTA_MASS_DISCOVERY
@@ -217,7 +220,8 @@ def prepare_first_page(
         )
 
     try:
-        page = prepare_report(path, first_page)
+        report = open_report(path)
+        page = report.prepare(first_page)
         recorded_raw, recorded_groups = _recorded_sample_context(page)
         if page.payload["summary"].get("source_kind") != DELTA_MASS_DISCOVERY:
             _supplement_sample_groups(page, recorded_raw, recorded_groups, config_dir)
@@ -237,7 +241,7 @@ def prepare_first_page(
         raise ValueError(
             f"無法讀取這份結果（舊版本或已損壞）；請重新執行 {rerun}。"
         ) from cause
-    return page, recorded_raw
+    return report, page, recorded_raw
 
 
 def _recorded_sample_context(

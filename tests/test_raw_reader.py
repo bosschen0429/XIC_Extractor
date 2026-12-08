@@ -608,11 +608,11 @@ def test_open_raw_uses_owner_verified_path_state_without_rehashing(
     local_revision: bool,
 ) -> None:
     import xic_extractor.raw.reader as raw_reader
+    from xic_extractor import processing_identity
     from xic_extractor.processing_identity import (
         build_acquisition_source_identity,
         build_local_acquisition_source_identity,
     )
-    from xic_extractor.raw import source_binding as raw_source_binding
 
     _write_expected_dlls(tmp_path)
     raw_path = tmp_path / "sample.raw"
@@ -636,11 +636,11 @@ def test_open_raw_uses_owner_verified_path_state_without_rehashing(
         stat.st_ctime_ns,
     )
 
-    def _unexpected_fingerprint(_path: Path):
+    def _unexpected_fingerprint(_path: Path, **kwargs):
         raise AssertionError("owner-verified RAW path state must not be rehashed")
 
     monkeypatch.setattr(
-        raw_source_binding,
+        processing_identity,
         "fingerprint_file_content",
         _unexpected_fingerprint,
     )

@@ -84,10 +84,9 @@ def workbench(
         monkeypatch.setattr(
             AnalysisWorkspace,
             "thermo_reader_status",
-            lambda self, dll_dir: {
-                **status(self, dll_dir),
+            lambda self, dll_dir, *, check_runtime: {
+                **status(self, dll_dir, check_runtime=False),
                 "dll_errors": [],
-                "dotnet_errors": [],
             },
         )
     monkeypatch.setattr(

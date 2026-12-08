@@ -157,6 +157,9 @@ def test_reader_setup_acceptance_install_and_reload(
     expect(page.locator("html")).to_have_attribute("data-theme", theme)
     notice = page.locator("#reader-setup")
     expect(notice).to_be_visible()
+    expect(page.locator("#reader-setup-dotnet")).to_be_hidden()
+    page.locator("#about-workspace").click()
+    page.get_by_role("button", name="檢查 RAW 讀取環境").click()
     expect(page.locator("#reader-setup-dotnet")).to_be_visible()
     expect(page.locator("#reader-setup-command")).to_have_text(
         raw_reader.DOTNET_INSTALL_COMMAND

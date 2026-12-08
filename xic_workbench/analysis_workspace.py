@@ -212,7 +212,9 @@ class AnalysisWorkspace:
             warnings.append(f"workspace.json 有無效值，修正後才能執行 Targeted：{exc}")
         if overrides:
             warnings.append("啟動選項覆寫：" + ", ".join(overrides))
-        reader = self.thermo_reader_status(settings.get("dll_dir", ""))
+        reader = self.thermo_reader_status(
+            settings.get("dll_dir", ""), check_runtime=False
+        )
         configured = (
             settings.get("dll_dir", "").replace("\\", "/").rstrip("/").casefold()
         )
@@ -252,7 +254,9 @@ class AnalysisWorkspace:
             "thermo_reader": reader,
         }
 
-    def thermo_reader_status(self, dll_dir: str) -> dict[str, Any]:
+    def thermo_reader_status(
+        self, dll_dir: str, *, check_runtime: bool
+    ) -> dict[str, Any]:
         """What the RAW reader still needs on this computer, for first-run setup."""
         from xic_extractor.raw.reader import (
             DOTNET_INSTALL_COMMAND,
@@ -277,7 +281,7 @@ class AnalysisWorkspace:
         return {
             "dll_dir": dll_dir,
             "installed_dir": "" if installed_errors else str(installed),
-            "dotnet_errors": dotnet_runtime_errors(),
+            "dotnet_errors": dotnet_runtime_errors() if check_runtime else [],
             "dll_errors": dll_errors,
             "dotnet_install_command": DOTNET_INSTALL_COMMAND,
             "license_url": THERMO_LICENSE_URL,
@@ -411,7 +415,9 @@ class AnalysisWorkspace:
         dll_dir = values.get("dll_dir", "")
         if not isinstance(dll_dir, str):
             raise ValueError("請提供 DLL 資料夾。")
-        return self.thermo_reader_status(dll_dir)
+        return self.thermo_reader_status(
+            dll_dir, check_runtime=values.get("files_only") is not True
+        )
 
     def _thermo_reader_install(
         self, values: dict[str, Any], *, install: bool
@@ -446,7 +452,9 @@ class AnalysisWorkspace:
         return {
             "message": message,
             "dll_dir": str(target),
-            "thermo_reader": self.thermo_reader_status(str(target)),
+            "thermo_reader": self.thermo_reader_status(
+                str(target), check_runtime=False
+            ),
         }
 
     def _untargeted_save(self, values: dict[str, Any]) -> dict[str, Any]:
