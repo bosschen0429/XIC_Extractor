@@ -7,7 +7,7 @@ import {
   updateUntargetedSettings,
 } from "./analysis_state.js";
 import { dirtyTargeted } from "./analysis_targeted.js";
-import { $, api, done, el, status } from "./analysis_ui.js";
+import { $, api, done, el, focusField, status } from "./analysis_ui.js";
 
 let readerValidation = 0;
 let readerTimer;
@@ -42,6 +42,12 @@ export function renderReaderSetup(reader) {
   checklist("targeted");
   checklist("untargeted");
 }
+function applyReaderStatus(reader, checkedRuntime = false) {
+  if (!checkedRuntime)
+    reader = { ...reader, dotnet_errors: state.config.thermo_reader.dotnet_errors };
+  updateConfig({ thermo_reader: reader });
+  renderReaderSetup(reader);
+}
 async function installThermoReader(useInstalled = false) {
   const button = $(useInstalled ? "reader-setup-use" : "reader-setup-install");
   button.disabled = true;
@@ -52,8 +58,7 @@ async function installThermoReader(useInstalled = false) {
       useInstalled ? {} : { accept_license: $("reader-setup-accept").checked },
     );
     setDllDir(result.dll_dir);
-    updateConfig({ thermo_reader: result.thermo_reader });
-    renderReaderSetup(result.thermo_reader);
+    applyReaderStatus(result.thermo_reader);
     done(result.message);
   } catch (error) {
     status(error.message, true);
@@ -78,14 +83,31 @@ export function bindReader() {
       try {
         const reader = await api("/api/thermo-reader/status", {
           dll_dir: dllDir,
+          files_only: true,
         });
         if (version !== readerValidation) return;
-        updateConfig({ thermo_reader: reader });
-        renderReaderSetup(reader);
+        applyReaderStatus(reader);
       } catch (error) {
         if (version === readerValidation) status(error.message, true);
       }
     }, 250);
+  });
+  $("reader-setup-check").addEventListener("click", async () => {
+    $("about-dialog").close();
+    clearTimeout(readerTimer);
+    const version = ++readerValidation;
+    try {
+      const reader = await api("/api/thermo-reader/status", {
+        dll_dir: state.config.settings.dll_dir.trim(),
+      });
+      if (version !== readerValidation) return;
+      applyReaderStatus(reader, true);
+      if (reader.dll_errors.length || reader.dotnet_errors.length)
+        focusField("reader-setup");
+      else done("RAW 讀取環境已就緒。");
+    } catch (error) {
+      if (version === readerValidation) status(error.message, true);
+    }
   });
   $("reader-setup-accept").addEventListener("change", (event) => {
     $("reader-setup-install").disabled = !event.target.checked;

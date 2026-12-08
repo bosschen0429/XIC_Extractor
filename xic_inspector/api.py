@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import hashlib
 import math
+import os
 from collections.abc import Callable
+from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from xic_extractor.alignment_explanation.storage import (
     EXPLANATION_ARTIFACT_NAME,
@@ -37,6 +39,9 @@ from xic_inspector.sources.targeted_workbook import (
     TargetedWorkbookLocator,
     TargetedWorkbookSource,
 )
+
+if TYPE_CHECKING:
+    from xic_inspector.sources.cid_nl import CidNlSource
 
 
 def read_evidence_summary(path):
@@ -271,74 +276,111 @@ class PreparedReport:
     payload: dict[str, Any]
 
 
-def prepare_report(
+def _file_revision(state: os.stat_result) -> tuple[int, int, int, int, int]:
+    return (
+        state.st_dev,
+        state.st_ino,
+        state.st_size,
+        state.st_mtime_ns,
+        state.st_ctime_ns,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class OpenedReport:
+    """An admitted saved source, reusable while its file revisions match.
+
+    Callers serialize selections on one instance; SQLite page reads remain
+    request-local rather than retaining a connection or the full evidence.
+    """
+
+    _source: CidNlSource | TargetedWorkbookSource | DeltaMassReviewSource
+    _locator: EvidenceLocator | TargetedWorkbookLocator | DeltaMassReviewLocator
+    _revisions: dict[Path, tuple[int, int, int, int, int]]
+
+    def _require_current(self) -> None:
+        for path, revision in self._revisions.items():
+            try:
+                current = _file_revision(path.stat())
+            except OSError as exc:
+                raise InspectorError(
+                    f"結果檔案已變更：{path.name}；請重新開啟結果。"
+                ) from exc
+            if current != revision:
+                raise InspectorError(f"結果檔案已變更：{path.name}；請重新開啟結果。")
+
+    def prepare(
+        self, selection: SelectionRequest | Callable[[dict[str, Any]], SelectionRequest]
+    ) -> PreparedReport:
+        """Select a page without reopening or rehashing the admitted source."""
+        from xic_inspector.sources.cid_nl import CidNlSource
+
+        self._require_current()
+        source = self._source
+        summary = source.summary
+        if not isinstance(selection, SelectionRequest):
+            selection = selection(deepcopy(summary))
+        selection.validate()
+
+        if selection.nearest_mz is not None and not isinstance(source, CidNlSource):
+            raise InspectorError(
+                "Nearest m/z requires indexed Untargeted matrix evidence"
+            )
+
+        if (
+            selection.target_ids
+            or selection.target_role is not None
+            or selection.attention_only
+        ) and not isinstance(source, TargetedWorkbookSource):
+            raise InspectorError("Target filters require a Targeted XLSX source")
+
+        if isinstance(source, TargetedWorkbookSource):
+            summary = {
+                **summary,
+                "target_names": source.target_names_for_role(selection.target_role),
+            }
+
+        try:
+            return _prepare_selection(
+                source, summary, self._locator, selection, check_cancel=lambda: None
+            )
+        finally:
+            self._require_current()
+
+
+def open_report(
     report: Path,
-    selection: SelectionRequest | Callable[[dict[str, Any]], SelectionRequest],
     *,
     expected_source: EvidenceLocator
     | TargetedWorkbookLocator
     | DeltaMassReviewLocator
     | None = None,
-) -> PreparedReport:
-    """Validate and select evidence without writing or acquiring any data."""
-    if isinstance(selection, SelectionRequest):
-        selection.validate()
-
+) -> OpenedReport:
+    """Open and fully validate a saved report and any published matrix it binds."""
     report_path = Path(report).resolve()
     if not report_path.is_file():
         raise InspectorError(f"Source unavailable: {report_path}")
 
+    revisions = {report_path: _file_revision(report_path.stat())}
     try:
         source = open_source(report_path)
-        summary = source.summary
     except ExplanationUnavailableError as exc:
         raise InspectorError(str(exc), cause=exc) from exc
     except ExplanationError as exc:
         raise InspectorError(f"Invalid source: {exc}", cause=exc) from exc
 
-    if not isinstance(selection, SelectionRequest):
-        selection = selection(summary)
-        selection.validate()
-
-    if selection.nearest_mz is not None:
-        from xic_inspector.sources.cid_nl import CidNlSource
-
-        if not isinstance(source, CidNlSource):
-            raise InspectorError(
-                "Nearest m/z requires indexed Untargeted matrix evidence"
-            )
-
-    if (
-        selection.target_ids
-        or selection.target_role is not None
-        or selection.attention_only
-    ) and not isinstance(source, TargetedWorkbookSource):
-        raise InspectorError("Target filters require a Targeted XLSX source")
-
-    if isinstance(source, TargetedWorkbookSource):
-        summary = {
-            **summary,
-            "target_names": source.target_names_for_role(selection.target_role),
-        }
-
-    att_id = summary.get("processing_attempt_id", "")
+    source_locator: EvidenceLocator | TargetedWorkbookLocator | DeltaMassReviewLocator
     if isinstance(source, (TargetedWorkbookSource, DeltaMassReviewSource)):
-        source_locator: (
-            EvidenceLocator | TargetedWorkbookLocator | DeltaMassReviewLocator | None
-        ) = source.locator
-        if expected_source is not None and expected_source != source_locator:
-            raise InspectorError("Source does not match expected_source contract")
+        source_locator = source.locator
     else:
+        summary = source.summary
         matrix_path_str = summary.get("matrix_path")
         if not matrix_path_str:
             raise InspectorError("Source summary missing matrix_path")
-        matrix_file = Path(matrix_path_str)
-        if not matrix_file.is_absolute():
-            matrix_file = (report_path.parent / matrix_file).resolve()
-        else:
-            matrix_file = matrix_file.resolve()
+        matrix_file = (report_path.parent / matrix_path_str).resolve()
         if not matrix_file.is_file():
             raise InspectorError(f"Bound matrix file missing: {matrix_file}")
+        revisions[matrix_file] = _file_revision(matrix_file.stat())
         with matrix_file.open("rb") as handle:
             actual_matrix_sha256 = hashlib.file_digest(handle, "sha256").hexdigest()
         try:
@@ -359,25 +401,34 @@ def prepare_report(
         source_locator = EvidenceLocator(
             report_path=report_path,
             matrix_path=matrix_file,
-            processing_attempt_id=att_id,
+            processing_attempt_id=summary["processing_attempt_id"],
         )
-    if expected_source is not None and isinstance(source_locator, EvidenceLocator):
-        if not isinstance(expected_source, EvidenceLocator):
-            raise InspectorError("Source does not match expected_source contract")
-        src = source_locator
-        if (
-            expected_source.report_path.resolve() != src.report_path
-            or expected_source.matrix_path.resolve() != src.matrix_path
-        ):
-            raise InspectorError("Source does not match expected_source contract")
+        if isinstance(expected_source, EvidenceLocator):
+            expected_source = EvidenceLocator(
+                report_path=expected_source.report_path.resolve(),
+                matrix_path=expected_source.matrix_path.resolve(),
+                processing_attempt_id=expected_source.processing_attempt_id,
+            )
+    if expected_source is not None and expected_source != source_locator:
+        raise InspectorError("Source does not match expected_source contract")
+    opened = OpenedReport(source, source_locator, revisions)
+    opened._require_current()
+    return opened
 
-    return _prepare_selection(
-        source,
-        summary,
-        source_locator,
-        selection,
-        check_cancel=lambda: None,
-    )
+
+def prepare_report(
+    report: Path,
+    selection: SelectionRequest | Callable[[dict[str, Any]], SelectionRequest],
+    *,
+    expected_source: EvidenceLocator
+    | TargetedWorkbookLocator
+    | DeltaMassReviewLocator
+    | None = None,
+) -> PreparedReport:
+    """Validate and select evidence without writing or acquiring any data."""
+    if isinstance(selection, SelectionRequest):
+        selection.validate()
+    return open_report(report, expected_source=expected_source).prepare(selection)
 
 
 def prepare_curve_view(
@@ -516,7 +567,7 @@ def _prepare_selection(
     _check_cancel()
 
     payload_dict = {
-        "summary": summary,
+        "summary": deepcopy(summary),
         "selection": {
             "strategy": selection.strategy,
             "algorithm": SAMPLING_ALGORITHM if selection.strategy == "sample" else None,

@@ -16,6 +16,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+from unittest.mock import Mock
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -28,6 +29,7 @@ from tests.inspector_fixtures import (
 from tests.workbench_http import workbench_client
 from tests.workbench_review_fixtures import review_workspace
 from xic_extractor.alignment_explanation.curves import encode_review_curve
+from xic_inspector.errors import InspectorError
 from xic_workbench.server import create_server
 from xic_workbench.user_guide import read_user_guide
 
@@ -40,7 +42,7 @@ def test_workbench_startup_skips_heavy_branch_imports(tmp_path):
         f"workspace = create_workspace(config_dir=Path({str(tmp_path)!r})); "
         "workspace.analysis.bootstrap(); workspace.analysis.state(); "
         "workspace.state(); workspace.close(); "
-        "loaded = {'scipy', 'openpyxl'} & set(sys.modules); "
+        "loaded = {'scipy', 'openpyxl', 'pythonnet'} & set(sys.modules); "
         "assert not loaded, loaded"
     )
     completed = subprocess.run(
@@ -528,7 +530,45 @@ def test_review_follows_a_preview_that_rewrites_the_opened_curation(
         workspace.close()
 
 
-def test_first_delta_review_page_reads_the_json_once(tmp_path, monkeypatch):
+@pytest.mark.parametrize("changed_file", ["matrix", "sqlite"])
+def test_workspace_queries_reuse_opened_alignment_until_it_is_overwritten(
+    tmp_path, monkeypatch, changed_file
+):
+    report, matrix = create_review_batch(tmp_path)
+    file_digest = hashlib.file_digest
+    matrix_hash = Mock(wraps=file_digest)
+
+    def count_matrix_digest(handle, algorithm):
+        if Path(handle.name) == matrix:
+            return matrix_hash(handle, algorithm)
+        return file_digest(handle, algorithm)
+
+    monkeypatch.setattr(hashlib, "file_digest", count_matrix_digest)
+    with workbench_client(review_workspace(config_dir=tmp_path / "config")) as request:
+        status, page, _ = request("/api/open", {"source": str(report)})
+        assert status == 200, page
+        assert matrix_hash.call_count == 1
+        matrix_hash.reset_mock()
+        for filters, expected in (
+            ({"limit": 1}, "a-complete"),
+            ({"offset": 1, "limit": 1}, "b-missing"),
+            ({"review_scope": "unresolved"}, "z-priority"),
+        ):
+            status, page, _ = request(
+                "/api/query", {"result_id": page["result_id"], **filters}
+            )
+            assert status == 200, page
+            assert [item["group_id"] for item in page["items"]] == [expected]
+        assert matrix_hash.call_count == 0
+        (matrix if changed_file == "matrix" else report).write_bytes(b"overwritten")
+        status, error, _ = request("/api/query", {"result_id": page["result_id"]})
+        assert status == 400
+        assert "請重新開啟" in error["error"]
+
+
+def test_opened_delta_review_reads_the_json_once_and_rejects_changes(
+    tmp_path, monkeypatch
+):
     from pathlib import Path
 
     from tests.delta_mass_review_fixtures import write_review
@@ -547,7 +587,12 @@ def test_first_delta_review_page_reads_the_json_once(tmp_path, monkeypatch):
     try:
         page = workspace.open(str(review))
         assert page["selected_count"] == 2
+        queried = workspace.query(page["result_id"], {"offset": 1, "limit": 1})
+        assert queried["items"] == page["items"][1:2]
         assert reads == [review]
+        review.write_bytes(b"overwritten")
+        with pytest.raises(InspectorError, match="請重新開啟"):
+            workspace.query(page["result_id"], {})
     finally:
         workspace.close()
 
@@ -837,7 +882,7 @@ def test_interactive_views_keep_original_sample_snapshots(tmp_path, monkeypatch)
             raise AssertionError("View reads must not reopen the source")
 
         monkeypatch.setattr(
-            "xic_workbench.review_results.prepare_report", unexpected_prepare
+            "xic_workbench.review_results.open_report", unexpected_prepare
         )
         for view_id, original in views:
             assert request(f"/api/views/{view_id}")[1] == original

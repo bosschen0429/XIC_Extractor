@@ -252,7 +252,7 @@ class ReviewWorkspace:
             self._require_open()
             removed = curation.removed if curation else self._previews.get(path, {})
 
-            page, recorded_raw = prepare_first_page(
+            report, page, recorded_raw = prepare_first_page(
                 path, removed, self.analysis.config_dir
             )
             if page.payload["selection"].get("review_scope") != "matrix":
@@ -283,7 +283,7 @@ class ReviewWorkspace:
             else:
                 selected_raw = str(recorded_raw or "")
             result = self._opened = OpenedResult(
-                path, page, curation, artifact, selected_raw
+                path, report, page, curation, artifact, selected_raw
             )
             self._replace_job()
             if previous is not None and previous.raw_files is not None:

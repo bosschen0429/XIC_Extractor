@@ -5,10 +5,11 @@ from __future__ import annotations
 import json
 import threading
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
-from tests.raw_header_fakes import install_raw_sample_headers
+from tests.raw_header_fakes import install_fake_raw_headers, install_raw_sample_headers
 from tests.targeted_fixtures import targeted_rows as sample_target_rows
 from tests.workbench_analysis_fixtures import (
     _terminal,
@@ -690,6 +691,61 @@ def test_targeted_bootstrap_combines_saved_settings_and_launch_values(
         assert config["targeted_warnings"]
     finally:
         workspace.close()
+
+
+def test_reader_runtime_check_is_deferred_until_explicit_status(tmp_path, monkeypatch):
+    from xic_extractor.raw import reader
+
+    runtime = Mock(return_value=["Missing .NET"])
+    monkeypatch.setattr(reader, "dotnet_runtime_errors", runtime)
+    workspace = create_workspace(config_dir=tmp_path / "config")
+    with workbench_client(workspace) as request:
+        status, config, _ = request("/api/config")
+        assert status == 200, config
+        runtime.assert_not_called()
+        assert config["thermo_reader"]["dotnet_errors"] == []
+        status, result, _ = request(
+            "/api/thermo-reader/status", {"dll_dir": str(tmp_path / "missing")}
+        )
+        assert status == 200, result
+        runtime.assert_called_once()
+        assert result["dotnet_errors"] == ["Missing .NET"]
+        assert result["dotnet_install_command"] == reader.DOTNET_INSTALL_COMMAND
+        assert result["dll_errors"]
+
+
+@pytest.mark.parametrize("kind", ["targeted", "untargeted"])
+def test_starting_spectral_analysis_checks_reader_runtime(tmp_path, monkeypatch, kind):
+    from xic_extractor.raw import reader
+
+    runtime = Mock(
+        return_value=[f"Missing .NET; run `{reader.DOTNET_INSTALL_COMMAND}`."]
+    )
+    monkeypatch.setattr(reader, "dotnet_runtime_errors", runtime)
+    install_fake_raw_headers(monkeypatch)
+    raw_dir, dll_dir = tmp_path / "raw", tmp_path / "dll"
+    raw_dir.mkdir()
+    dll_dir.mkdir()
+    (raw_dir / "Sample-A.raw").write_bytes(b"fake RAW")
+    values = (
+        {
+            "settings": {"data_dir": str(raw_dir), "dll_dir": str(dll_dir)},
+            "targets": sample_target_rows(),
+        }
+        if kind == "targeted"
+        else {"preset": "dna_dr", "raw_dir": str(raw_dir), "dll_dir": str(dll_dir)}
+    )
+    workspace = create_workspace(config_dir=tmp_path / "config")
+    with workbench_client(workspace) as request:
+        status, job, _ = request(
+            "/api/analysis/start", {"kind": kind, "values": values}
+        )
+        assert status == 202, job
+        finished = _terminal(workspace.analysis.jobs)["job"]
+        assert finished["status"] == "failed", finished
+        runtime.assert_called_once()
+        assert reader.DOTNET_INSTALL_COMMAND in finished["error"]
+        assert reader.THERMO_READER_INSTALL_COMMAND in finished["error"]
 
 
 def test_http_retired_settings_and_removed_routes_are_not_accepted(tmp_path):

@@ -295,6 +295,8 @@ class CidNlSource:
             raise InspectorError(
                 "Alignment evidence is reviewed with the query strategy"
             )
+        self.mz_distances.clear()
+        self.summary.pop("overview", None)
         with open_review_query(self.path, self.summary) as query:
             if review_scope != "all":
                 self.summary["overview"] = {
