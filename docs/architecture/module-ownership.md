@@ -1,150 +1,63 @@
 # Module Ownership
 
-Which package or module owns a behavior. Model fields, exports and
-construction sites are in source; query CBM before moving an owner rather than
-expanding these tables.
+本頁定義各 package 與跨層模組的責任邊界。精確欄位、匯出與建構位置以原始碼為準；搬移 owner 前先用 CBM 查詢。
 
-## Packages
+## Package 責任表
 
-| Surface | Owns | Does not own |
+| Package | 負責（Owns） | 不負責（Does not own） |
 | --- | --- | --- |
-| `raw/` | Thermo DLL loading, native handle lifecycle, RAW/SLD sequence reading, source binding and centroid/superwindow readers | mass recalibration arithmetic, peak detection or workflow policy |
-| `spectra/` | MS1/MS2 scan and XIC trace data models, precursor/MS2 trace evidence and in-memory mass recalibration arithmetic | Thermo DLL calls, RAW handle ownership or output writers |
-| `samples/` | sample metadata parsing, RAW mapping, role inference, sample groups, analysis sets and injection timelines | RAW acquisition, grouping decisions or workbook rendering |
-| `configuration/` | settings, target/config loading, validation, typed runtime settings | extraction or rendering |
-| `applications/targeted/` | admits the request, checks acquired rows against its RAW samples and targets, and [publishes the completed workbook](../../xic_extractor/applications/targeted/output_boundary.py) | deciding which area to report, reading spectra or formatting the workbook |
-| `applications/untargeted/` | complete method routing, frozen run inputs, Discovery-to-Matrix CID-NL composition or Delta Mass diagnostics, stage outputs and cancellation; Alignment from existing Discovery remains a separate intent | grouping, cell decisions, a second runtime owner or writer algorithm |
-| `discovery/` | candidate discovery, seed generation, workflow-neutral discovery facts and the published Discovery file | matrix decisions or target-list policy |
-| `execution/` | generic attempt lifecycle, scheduling, workers, cancellation, cleanup, result storage and runtime metrics | method-specific science, subject splitting, or writer authority |
-| `extraction/` | resolves Targeted samples and injection order, acquires peak evidence, and projects measured targets into the batch report | job lifecycle, workbook publication or shared cell decisions |
-| `untargeted_execution/` | retained Untargeted planning, partition execution and private result lifetime | Targeted policy, application composition, Matrix writing or a second runtime owner |
-| `peak_detection/` | physical observations, hypotheses, resolvers, boundaries, integration, evidence composition | cross-sample grouping, workflow policy, or writers |
-| `alignment/` | cross-sample grouping, Backfill and Alignment adapters | a second runtime owner, transport authority, or reading Targeted acquisition results |
-| `output/` | schema rendering and the Targeted product result model; `output/alignment/` writes Matrix artifacts | evidence recomputation, application store lifetime or RAW access |
-| `alignment_explanation/` | shared SQLite format, retention codecs, atomic publication and completed-evidence queries | scientific decisions, RAW acquisition, or Inspector presentation policy |
-| `exclusion_list/` | blank background ions, target-safe row selection and import CSVs for DDA exclusion lists | Untargeted discovery, the background library used by Discovery, or instrument method files |
-| `diagnostics/` | reusable diagnostics and method-specific projections of completed facts | published product artifacts, CLI parsing, production mutation, or domain recomputation |
-| `xic_inspector/` | read-only review API, source adapters, selection and the shared review renderer | RAW acquisition, scientific recomputation, identity/Matrix decisions, or write authority |
-| `xic_workbench/` | HTML interaction, local transport, jobs, downloads and [review-session RAW reads](#raw-acquisition) | choosing reportable values or declaring which files a run published |
-| `scripts/` | command-line entry points and repository maintenance | a second implementation of application decisions |
-| root facades | current public compatibility and thin orchestration | new implementation detail |
+| `raw/` | Thermo DLL 載入、native handle 生命週期、RAW/SLD 讀取、centroid/superwindow 讀取 | 質量還原演算法、峰偵測或工作流策略 |
+| `spectra/` | MS1/MS2 掃描與 XIC 模型、母離子／MS2 證據、記憶體內質量還原計算 | Thermo DLL 呼叫、RAW handle 或輸出 writer |
+| `samples/` | Sample metadata 解析、RAW 對應、角色推斷、群組與注射時間軸 | RAW 擷取、分群決策或 workbook 呈現 |
+| `configuration/` | 設定、target/config 載入、驗證與 typed 執行設定 | 擷取或呈現 |
+| `applications/targeted/` | 受理請求、核對擷取列與樣本／目標、[發布完成 workbook](../../xic_extractor/applications/targeted/output_boundary.py) | 決定報哪個面積、讀光譜或排版 |
+| `applications/untargeted/` | 完整方法路由、凍結輸入、CID-NL Discovery→Matrix 或 Delta Mass 診斷組合與取消 | 分群、cell 決策、第二套執行期或 writer 演算法 |
+| `discovery/` | 候選搜尋、種子產生、中立 Discovery 事實與 `discovery.sqlite` 發布 | Matrix 決策或 target list 策略 |
+| `execution/` | 通用嘗試生命週期、排程、workers、取消、清理、結果暫存與計時指標 | 方法科學、subject 切分或寫入權 |
+| `extraction/` | 解析 Targeted 樣本與順序、擷取峰證據、投影批次報告 | Job 生命週期、workbook 發布或共用 cell 決策 |
+| `untargeted_execution/` | Untargeted 分區規劃、執行與私有結果生命週期 | Targeted 策略、application 組合或 Matrix 寫入 |
+| `peak_detection/` | 物理觀測、假說、resolver、邊界、積分與證據組合 | 跨樣本分群、工作流策略或 writer |
+| `alignment/` | 跨樣本分群、Backfill 與 Alignment adapter | 第二套執行期、傳輸層或讀 Targeted 擷取結果 |
+| `output/` | Schema 呈現與 Targeted 結果模型；`output/alignment/` 寫出 Matrix 產物 | 重算證據、application store 生命週期或讀 RAW |
+| `alignment_explanation/` | 共用 SQLite 格式、壓縮編碼、原子發布與已完成證據查詢 | 科學決策、RAW 擷取或 Inspector 排版策略 |
+| `exclusion_list/` | 空白背景離子、目標安全篩選與 DDA 排除匯入 CSV | Untargeted discovery、blank library 或儀器方法檔 |
+| `diagnostics/` | 可重用診斷與已完成事實的特定投影 | 正式產品產物、CLI 解析或重算領域決策 |
+| `xic_inspector/` | 唯讀檢閱 API、來源 adapter、選取與共用曲線繪製 | RAW 擷取、科學重算、身份／Matrix 決策或寫入權 |
+| `xic_workbench/` | HTML 互動、本機傳輸、job 佇列、下載與[檢閱期 RAW 讀取](#raw-acquisition) | 決定報值或宣告發布清單 |
+| `scripts/` | CLI 入口與 repo 維護腳本 | 另寫一套 application 決策 |
+| root facades | 既有公開相容與薄層編排 | 新實作細節 |
 
-**Which Untargeted stages run?** [`UntargetedAnalysis`](../../xic_extractor/applications/untargeted/full_analysis.py)
-routes a `FullAnalysisRequest`; Workbench only adapts the request and presents
-the result. The CID-NL route sends Discovery to Alignment/Backfill and produces
-a Matrix. Delta Mass produces diagnostics instead. For the dR composite, CID-NL
-Discovery produces the batch's `discovery.sqlite`; Delta Mass reads its dR
-peaks. The downloadable candidate table is an output, not the handoff.
+## 關鍵協作與邊界
 
-**Which Alignment files are downloadable?** The [Alignment publisher](../../xic_extractor/applications/untargeted/publication.py)
-returns committed product paths, including the multi-batch correspondence table
-when written. Workbench displays those paths; it does not infer them from
-filenames. Files saved only to replay the Matrix stage are not downloads.
+- **Untargeted 階段路由**：[`UntargetedAnalysis`](../../xic_extractor/applications/untargeted/full_analysis.py) 路由 `FullAnalysisRequest`（Workbench 只轉接與呈現）。CID-NL 走 Discovery → Alignment/Backfill → Matrix；Delta Mass 產出診斷（dR 複合由 CID-NL Discovery 產 `discovery.sqlite` 交給 Delta Mass 讀取，下載用候選表非交接媒介）。
+- **可下載檔案清單**：由 [Alignment publisher](../../xic_extractor/applications/untargeted/publication.py) 回傳已提交路徑（含多批對照表）；Workbench 直接顯示而不靠檔名猜測，僅供 replay 的檔案不列下載。
+- **跨切模組與綁定核對**：
+  - `samples/metadata.py` 負責 `SampleMetadata` 解析與角色推斷；`matrix_curation/` 負責發布後整理。
+  - [`EvidenceLocator`](../../xic_extractor/evidence_artifacts.py) 指引 explanation 與 Matrix 位置；開啟時 [Inspector](../../xic_inspector/api.py) 對實際開啟的 Matrix 算 SHA-256，由 [`require_matrix_binding`](../../xic_extractor/alignment_explanation/storage.py) 核對摘要與 attempt ID（同名不算綁定）。
+- **方法模組隔離**：CID-NL 語意位於專屬方法模組；共用分群與 cell closure 不選方法也不讀方法原因字串（`grouping-and-cell-consume-method-answers` 契約），直接消費 `CellObservation` 的狀態答案。分區排程絕非特徵邊界。
+- **設定凍結**：Targeted 共用 Discovery matcher 與 `evidence.targeted_identification`；`prepare_targeted_config` 將設定、Targets 與注射順序凍結於記憶體，公開範例置於 `configuration/data/`。
 
-## Cross-Cutting Modules
+## RAW 讀取與 Handle 生命週期 {#raw-acquisition}
 
-| Cross-cutting owner | Responsibility |
-| --- | --- |
-| `samples/metadata.py` | sample metadata parsing, RAW mapping and role inference; a run's samples are `SampleMetadata` rows |
-| `matrix_curation/` | post-Alignment curation over a published Matrix and its export; never Alignment decisions or normalization |
-| [`EvidenceLocator`](../../xic_extractor/evidence_artifacts.py) | tells a reader where the explanation and Matrix are and which attempt to expect; it does not certify their contents |
+`raw.reader` 是唯一呼叫 Thermo DLL 的層，由呼叫端控制 handle 存活期；`spectra.mass_recalibration` 負責記憶體內還原運算。
 
-**Does this explanation belong to this Matrix?** Publication records the Matrix
-SHA-256 in run metadata and in the explanation when written. When opening the
-explanation, [Inspector](../../xic_inspector/api.py) hashes the Matrix it actually
-opened. [`require_matrix_binding`](../../xic_extractor/alignment_explanation/storage.py)
-compares that digest with the explanation and checks the attempt ID when supplied.
-Matching filenames alone do not establish either fact.
-
-## Method Modules
-
-CID-NL interpretation lives in explicit method modules: tag/composition and mass
-envelopes for grouping, revisit eligibility and assessment-to-cell evidence.
-Shared grouping keeps physical mass/RT/shape and sample uniqueness; shared cell
-composition keeps exact sample/group lineage. Shared inference does not select
-a method or read method reason strings; the
-`grouping-and-cell-consume-method-answers` import contract keeps the method
-modules out of shared grouping and cell closure. The CID-NL cell record (`CellObservation`) answers its own
-evidence state, which shared closure consumes. These are in-memory seams, not a
-registry: another method needs its own evidence adapter. A revisit does not reopen grouping, and a scheduling
-partition is never a feature boundary.
-
-## Configuration
-
-Targeted acquisition reuses Discovery's matcher and CID-NL evaluation on the
-same physical candidates; only method-admitted candidates enter completion, and
-`evidence.targeted_identification` keeps clause answers for output and Inspector.
-`prepare_targeted_config` keeps admitted settings and Targets in memory and
-copies any supplied injection-order input for the run. The manual diagnostic
-reads its supplied target tables directly. Public examples are read-only
-resources in `configuration/data/`.
-
-## RAW Acquisition
-
-- `raw.reader` loads the Thermo DLL, opens and closes native handles, and
-  copies RAW/SLD facts into Python values. Its caller controls how long to
-  keep a handle open; only the adapter calls the DLL.
-- `spectra.mass_recalibration` owns in-memory restoration decisions and arithmetic;
-  it is not implemented by a facade.
-
-| When a user opens a curve | Who supplies the trace? | Who owns the RAW handle lifetime? |
+| 檢閱開啟情境 | 誰提供曲線？ | 誰管 RAW Handle？ |
 | --- | --- | --- |
-| Targeted workbook | The workbook supplies saved facts/settings. [`acquisition.review_xics`](../../xic_extractor/acquisition/review_xics.py) prepares full XICs and near-ISTD diagnostics; [`xic_inspector.targeted_curves`](../../xic_inspector/targeted_curves.py) builds the display bundle. | The acquisition reader opens each sample with `raw.reader` and closes it after reading the requested targets. |
-| Untargeted Alignment | [`xic_workbench.review_curves`](../../xic_workbench/review_curves.py) uses saved curves when available; for missing traces or a same-m/z diagnostic view it reads RAW windows using the run's settings. | The [Workbench review workspace](../../xic_workbench/workspace.py) keeps handles across window reads and closes them when it replaces or closes the opened result. |
+| **Targeted Workbook** | Workbook 提供已存事實／設定；[`acquisition.review_xics`](../../xic_extractor/acquisition/review_xics.py) 備妥全 XIC 與近 ISTD 診斷；[`xic_inspector.targeted_curves`](../../xic_inspector/targeted_curves.py) 組顯示包。 | 擷取讀取器逐樣本開啟並在讀完目標後立即關閉。 |
+| **Untargeted Alignment** | [`xic_workbench.review_curves`](../../xic_workbench/review_curves.py) 優先讀已存曲線；缺曲線或同 m/z 診斷時依執行設定讀 RAW 視窗。 | [Workbench workspace](../../xic_workbench/workspace.py) 跨視窗重用 handle，於切換或關閉結果時釋放。 |
 
-Neither review path reselects a peak or writes back an area. Targeted near-ISTD
-diagnostics use the saved ISTD RT, not the formal method's reference-RT adjustment.
+> 兩條檢閱路徑皆不重選峰或回寫面積；Targeted 近 ISTD 診斷使用已存 ISTD RT，不重跑正式參考 RT 調整。
 
-## Evidence And Decisions
+## 證據與決策入口
 
-Evidence providers enter through `EvidenceVector`, `PeakHypothesis`, model
-selection and `AuditTrail` before any Matrix change; activation rules are in
-[`product-validation-contract.md`](../agent/product-validation-contract.md).
+- `peak_detection.evidence_semantics` 角色中立，Targeted 與 Alignment 共用。
+- **改儲存格能否定量**：從共用 [cell decision](../../xic_extractor/alignment/cell_decision/owner.py) 著手。
+- **改 Targeted 是否報告或計數**：從 [`targeted_product_projection`](../../xic_extractor/extraction/targeted_product_projection.py)（角色與 paired-ISTD）與 [`targeted_report`](../../xic_extractor/extraction/targeted_report.py)（全批套用）著手；writer 只消費報告（見 [Writer Authority](../product/quant-matrix.md#writer-authority)）。
+- **Targeted 選峰與評分**：`TargetedBatchContext.select` 選實體峰段，`TargetedCandidateAssessment.score_selected_segment` 對可量測候選評分但保留該選定段；`physical_peak_candidate_adapter.answer_selected_physical_candidate` 綁定候選與峰段，`candidate_scoring` 負責評分摘要。
 
-- `peak_detection.evidence_semantics` is role-neutral and shared by candidate
-  selection, product projection and Alignment, so changes there reach both
-  paths.
-- To change what a cell can quantify, start at the shared [cell decision](../../xic_extractor/alignment/cell_decision/owner.py).
-  To change whether Targeted reports or counts that measurement, start at
-  [`targeted_product_projection`](../../xic_extractor/extraction/targeted_product_projection.py)
-  for role and paired-ISTD rules, and [`targeted_report`](../../xic_extractor/extraction/targeted_report.py)
-  for their application across the batch. The writer consumes the report;
-  it does not make either decision ([Writer Authority](../product/decision-policy.md#writer-authority)).
-- Targeted chooses a physical segment with `TargetedBatchContext.select`.
-  `TargetedCandidateAssessment.score_selected_segment` scores the measurable
-  candidates but keeps that chosen segment; the standalone evidence ranking
-  does not choose the reported peak.
-- Targeted selection consumes the selected physical answer from
-  `physical_peak_candidate_adapter.answer_selected_physical_candidate`, which owns
-  candidate-to-segment binding and reuse of prepared evaluations.
-  `candidate_scoring` owns evidence scoring and score summaries.
+## Workbench 前端模組
 
-## Workbench Client Modules
-
-Workbench's [Analysis Session](../../xic_workbench/assets/analysis_session.js)
-owns client-side job commands, response ordering, observation lifetime,
-connection status and once-only completion delivery. Its consumers submit
-intentions and read immutable snapshots; rendering does not advance lifecycle.
-`analysis_jobs.js` composes that Module with application-setting adoption and
-presentation. [Sample metadata](../../xic_workbench/assets/analysis_sample_metadata.js)
-owns sample rows, read recency, cross-flow sharing and ordered folder-scoped
-edits. Consumers read immutable page snapshots and submit
-only the changed fields by RAW stem, which the server applies to the folder's
-latest confirmed annotations. Reopening a page reads the folder, not the
-last listing job. RAW header facts are cached by file identity, not with edits.
-Within one Workbench page, metadata writes and Analysis jobs exclude one
-another so sequence-import jobs cannot overlap those writes.
-Ending Analysis observation does not cancel the server job; execution and
-publication authority remain with their Python owners.
-
-The [Curation Session](../../xic_workbench/assets/analysis_curation_session.js) owns
-the source and step draft, debounced single-flight reads, and preview-backed
-export admission. A draft edit retires its previous preview immediately; export
-rechecks that draft after saving preferences. The view renders snapshots and
-submits intentions, without request equality checks or lifecycle timers.
-The server binds export to the retained evaluation that produced the preview;
-the browser cannot submit a replacement set of curation decisions. Curation
-calculations and publication remain with their Python owners.
-
-For saved-result and curve review, see the decision on
-[late review responses](../adr/0010-reject-stale-workbench-review-responses.md).
+- **[Analysis Session](../../xic_workbench/assets/analysis_session.js)**：管理前端 job 指令、回應順序、連線與單次完成送達；consumer 只送意圖並讀不可變快照（由 `analysis_jobs.js` 組合呈現）。結束觀測不取消後端 job。
+- **[Sample Metadata](../../xic_workbench/assets/analysis_sample_metadata.js)**：依 RAW stem 僅送變動欄位套用至資料夾最新已確認註記；重開頁面重讀資料夾，RAW header 依檔身份快取。同頁內 metadata 寫入與 Analysis job 互斥。
+- **[Curation Session](../../xic_workbench/assets/analysis_curation_session.js)**：管理草稿、debounce 單飛預覽與匯出放行；草稿一改舊預覽立即失效，後端匯出綁定該預覽評估，瀏覽器不能代送整理決策。
+- 過期檢閱回應處理見 [ADR 0010](../adr/0010-reject-stale-workbench-review-responses.md)。

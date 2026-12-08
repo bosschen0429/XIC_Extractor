@@ -1,40 +1,15 @@
 # Runtime Execution
 
-`xic_extractor.execution.partitions` schedules partitioned work and decides the
-batch outcome: a batch completes every partition and its global closure, or it
-fails or cancels as a whole. Runtime completion grants no scientific, artifact,
-writer, or publication authority.
+`xic_extractor.execution.partitions` 負責分區排程並決定批次執行狀態（全部分區與全域收斂完成，或整體失敗／取消）。執行期完成本身**不授予**任何科學、產物或寫入權。
 
-- A real execution failure outranks cancellation observed by sibling work.
-- Missing timing observations remain unavailable with a reason. They never
-  become inferred zero.
-- Timing counts describe cost and locality only; they do not select a cell,
-  value, state, or writer decision.
+## 排程與資源擁有權
 
-How a run uses the machine has one owner, `ExecutionProfile`: worker budgets
-and process or thread backend. CLI,
-Workbench and diagnostic entries build one per run; Targeted settings resolve
-theirs in `configuration/settings.py`. Stages receive that value instead of
-worker arguments of their own. RAW header reads use the profile module's fixed
-thread count.
+- **失敗優先於取消**：真實執行錯誤優先於兄弟工作回報的取消；缺失的計時觀測保留不可用原因，絕不補 0，且計時只描述成本，不影響任何科學或寫入決策。
+- **單一資源配置擁有者（`ExecutionProfile`）**：統一管理 worker 預算與 process/thread 後端。CLI、Workbench 與診斷入口於啟動時各建一份傳給各階段（Targeted 於 `configuration/settings.py` 解析；RAW header 讀取使用固定執行緒數），各階段不自收 worker 參數。
+- **集中開池**：僅 `xic_extractor.execution` 能建立分析用 thread/process pool（`only-execution-opens-pools` 契約）。Workbench 單執行緒 job queue 只排使用者請求順序，非分析平行化。
 
-Only `xic_extractor.execution` opens thread or process pools for analysis work
-(`only-execution-opens-pools` import contract). The Workbench's single-thread
-job queues order user requests and are not analysis parallelism.
+## Windows 多行程與暫存約束
 
-A Windows spawn worker reads its initializer after importing the main module:
-pass a shared-memory name, not a payload that serializes each worker's startup.
-Overlapping batches share the executor's capacity. On stop, observe outstanding
-work after the wait; a result closes its RAW handle before publication, but
-failure or cancellation must drain active siblings before returning.
-
-The partition store uses native memo references to preserve object identity.
-Independently addressable tuple fields must restore without loading the whole
-graph; exclusions bind by canonical candidate position. Trusted objects are
-shared by memo reference, not looked up again for every scalar in a trace. Exclusive creation
-does not transfer ownership of an existing file to the failed writer.
-Run wall time and progress use separate clocks from stage timing; charge nested
-wall time to the parent on the stack, not by summing finished stages.
-
-Keep Windows process payloads pickleable; no nested closures or non-pickleable
-factories across process boundaries.
+- **Spawn 啟動與序列化**：Windows spawn worker 匯入主模組後才跑 initializer，應傳共享記憶體名稱而非大型序列化 payload；跨行程物件必須可 pickle（禁止巢狀 closure 或不可 pickle factory）。
+- **中止與收尾**：重疊批次共享 executor 容量；失敗或取消前須等活躍兄弟工作排空並關閉 RAW handle，才可返回或發布。
+- **Partition Store 與計時**：透過原生 memo reference 維持物件身份並避免重複查表，可獨立尋址的欄位須能不載入整張圖即還原；exclusive creation 失敗不移轉既有檔案所有權。整體 wall time 與分階段計時分開計鐘，巢狀耗時歸入父層而不重複加總。
