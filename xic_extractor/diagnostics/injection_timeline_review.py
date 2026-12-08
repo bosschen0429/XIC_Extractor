@@ -120,7 +120,7 @@ below 6 and the warm-column starts after a hot method sit between 20 and 240."""
 
 
 def raw_trace_reader(
-    dll_dir: Path,
+    dll_dir: Path | None,
 ) -> Callable[[str], Sequence[InstrumentTrace]]:
     """Read one RAW path's analog channels; one RAW open per call."""
     return lambda raw_path: read_raw_instrument_traces(Path(raw_path), dll_dir)

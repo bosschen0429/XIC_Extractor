@@ -76,9 +76,13 @@ export function createAnalysisSession(
     if (poll || commandPending || (failures >= 3 && tick % 6)) return;
     const reading = { revision };
     poll = reading;
+    const sample = running(data.job) && data.job.kind === "samples"
+      ? data.job.job_id : null;
     let response;
     try {
-      response = await request("/api/analysis");
+      response = await request(sample
+        ? `/api/analysis?sample_job=${encodeURIComponent(sample)}`
+        : "/api/analysis");
     } catch {
       if (poll === reading && revision === reading.revision) {
         failures += 1;
@@ -92,6 +96,8 @@ export function createAnalysisSession(
     data = freezeSnapshot(response);
     failures = 0;
     publishAccepted();
+    if (listeners.size && sample && data.job?.job_id === sample && running(data.job))
+      void readProgress();
   }
 
   return Object.freeze({
@@ -132,8 +138,11 @@ export function createAnalysisSession(
         return data.job;
       } finally {
         commandPending = false;
-        if (accepted) publishAccepted();
-        else publish();
+        if (accepted) {
+          publishAccepted();
+          if (kind === "samples" && listeners.size && running(data.job))
+            void readProgress();
+        } else publish();
       }
     },
 

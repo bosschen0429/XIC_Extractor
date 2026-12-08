@@ -226,7 +226,6 @@ def test_start_goes_to_the_first_unfinished_field_and_runs_once_ready(
     assert requests == []
     page.locator("#u-raw_dir").fill(str(tmp_path / "raw"))
     page.locator("#u-raw_dir").press("Tab")
-    _wait_for_analysis_status(page, "讀取樣本資訊 · 已完成")
     expect(checklist.locator("li")).to_have_count(0)
     page.locator("#u-output_dir").fill(str(tmp_path / "typed-output"))
     _start(page, "untargeted")

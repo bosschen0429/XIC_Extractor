@@ -232,3 +232,23 @@ assert.equal(requests, 1);
 assert.equal(metadata.forPage('targeted').rows[0].excluded, true);
 """
     )
+
+
+def test_concurrent_header_reads_for_same_inputs_share_one_request():
+    _run_metadata_case(
+        """
+let requests = 0;
+const response = deferred();
+const metadata = createSampleMetadata({
+  inputs,
+  request: () => { requests++; return response.promise; },
+});
+const first = metadata.readHeaders('targeted');
+const second = metadata.readHeaders('targeted');
+assert.equal(requests, 1);
+response.resolve(result());
+assert.deepEqual(await Promise.all([first, second]), [true, true]);
+assert.equal(requests, 1);
+assert.equal(metadata.forPage('targeted').rows.length, 2);
+"""
+    )

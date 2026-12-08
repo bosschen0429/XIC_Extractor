@@ -21,6 +21,7 @@ pytestmark = pytest.mark.browser_e2e
 pytest_plugins = ("tests.browser_diagnostics",)
 
 
+@pytest.mark.parametrize("reader_ready", [False])
 def test_instrument_status_flags_a_short_run_before_a_long_one(
     workbench, tmp_path, monkeypatch
 ):
@@ -28,7 +29,6 @@ def test_instrument_status_flags_a_short_run_before_a_long_one(
     raw_dir.mkdir()
     for name in ("blank.raw", "sample.raw"):
         (raw_dir / name).touch()
-    monkeypatch.setattr(publisher, "preflight_raw_reader", lambda dll: [])
     monkeypatch.setattr(
         publisher,
         "read_raw_injection_header",

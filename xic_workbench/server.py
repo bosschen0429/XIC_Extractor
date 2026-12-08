@@ -15,7 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 from pathlib import Path
 from typing import cast
-from urllib.parse import quote, urlencode, urlsplit
+from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
 from xic_extractor.alignment_explanation.errors import ExplanationError
 from xic_extractor.configuration.models import ConfigError
@@ -335,6 +335,8 @@ class _WorkbenchRequestHandler(BaseHTTPRequestHandler):
         elif url.path == "/api/config":
             self._send(200, workspace.analysis.bootstrap())
         elif url.path == "/api/analysis":
+            if sample_job := parse_qs(url.query).get("sample_job"):
+                workspace.analysis.jobs.wait_for_sample_read(sample_job[0])
             state = workspace.analysis.state()
             self._send(200, state)
             job = state.get("job")

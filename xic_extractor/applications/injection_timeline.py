@@ -34,7 +34,7 @@ from xic_extractor.diagnostics.injection_timeline_review import (
     validate_perturbation_policy,
 )
 from xic_extractor.execution.workers import iter_thread_results
-from xic_extractor.raw.reader import preflight_raw_reader, read_raw_injection_header
+from xic_extractor.raw.reader import read_raw_injection_header
 from xic_extractor.raw.sequence import read_sld_injections
 from xic_extractor.samples.analysis_set import discover_raw_files
 from xic_extractor.samples.injection_timeline import build_injection_timeline
@@ -57,16 +57,11 @@ _COLUMNS = (
 )
 
 
-def check_inputs(
-    raw_root: Path, dll_dir: Path, sld_paths: Sequence[Path] = ()
-) -> tuple[Path, ...]:
+def check_inputs(raw_root: Path, sld_paths: Sequence[Path] = ()) -> tuple[Path, ...]:
     """The RAW files the timeline will read; fails before any RAW is opened."""
     paths = discover_raw_files(raw_root)
     if not paths:
         raise ValueError(f"找不到 RAW 檔：{raw_root}")
-    errors = preflight_raw_reader(dll_dir)
-    if errors:
-        raise ValueError("; ".join(errors))
     for path in sld_paths:
         if not path.is_file():
             raise ValueError(f"找不到序列檔：{path}")
@@ -75,7 +70,7 @@ def check_inputs(
 
 def publish_injection_timeline(
     raw_root: Path,
-    dll_dir: Path,
+    dll_dir: Path | None,
     output_tsv: Path,
     *,
     output_json: Path | None = None,
@@ -89,7 +84,14 @@ def publish_injection_timeline(
     started = perf_counter()
     policy = policy or PerturbationPolicy()
     validate_perturbation_policy(policy)
-    paths = check_inputs(raw_root, dll_dir, sld_paths)
+    paths = check_inputs(raw_root, sld_paths)
+    scheduled = []
+    for path in sld_paths:
+        if dll_dir is None:
+            raise ValueError(
+                "讀取 SLD 序列檔需要 Thermo RawFileReader，請設定 DLL 資料夾。"
+            )
+        scheduled.extend(read_sld_injections(path, dll_dir))
     if progress is not None:
         progress(0, 2, f"讀取 {len(paths)} 個 RAW 檔頭")
     headers = list(
@@ -105,9 +107,6 @@ def publish_injection_timeline(
         progress(1, 2, "讀取儀器通道")
     traces = summarize_instrument_traces(timeline, raw_trace_reader(dll_dir))
     labels = sorted({item.label for items in traces.values() for item in items})
-    scheduled = tuple(
-        entry for path in sld_paths for entry in read_sld_injections(path, dll_dir)
-    )
     comparisons = compare_sequence(scheduled, timeline)
     payload = {
         "schema": "injection_timeline",

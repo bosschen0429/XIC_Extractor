@@ -7,7 +7,7 @@ import threading
 import time
 import uuid
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor, wait
 from contextlib import suppress
 from dataclasses import replace
 from functools import partial
@@ -48,6 +48,7 @@ class AnalysisJobs:
             max_workers=1, thread_name_prefix="xic-analysis"
         )
         self._current: dict[str, Any] | None = None
+        self._sample_read: Future[None] | None = None
         self._cancel = threading.Event()
         self._runner: Any = None
         self._results: dict[str, dict[str, Any]] = {}
@@ -92,6 +93,14 @@ class AnalysisJobs:
                         for label, path in self._runner.available_outputs
                     ]
             return {"job": job, "results": copy.deepcopy(self._results)}
+
+    def wait_for_sample_read(self, job_id: str) -> None:
+        with self._lock:
+            pending = self._sample_read
+            if not self._current or self._current["job_id"] != job_id:
+                return
+        if pending is not None:
+            wait((pending,), timeout=0.75)
 
     def start(
         self,
@@ -140,7 +149,8 @@ class AnalysisJobs:
             }
             if kind == "samples":
                 self._current["page"] = values.get("page") or "untargeted"
-            self._executor.submit(self._execute, kind, run)
+            future = self._executor.submit(self._execute, kind, run)
+            self._sample_read = future if kind == "samples" else None
             return self.state()
 
     def cancel(self, job_id: str) -> dict[str, Any]:
@@ -317,7 +327,7 @@ class AnalysisJobs:
             folder = output_root / f"{stamp}_instrument_status_{raw_dir.name}"
             return publish_injection_timeline(
                 raw_dir,
-                Path(values["dll_dir"]),
+                Path(values["dll_dir"]) if values.get("dll_dir") else None,
                 folder / "instrument_status.tsv",
                 progress=self._progress,
             )

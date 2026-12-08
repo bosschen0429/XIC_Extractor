@@ -165,6 +165,11 @@ let pendingListing = null;
 export async function listSamples(page, importSequence = false) {
   const spec = samplePages[page];
   if (!$(spec.rawDir).value.trim()) return;
+  if (!importSequence) {
+    if ($(spec.dll).value.trim()) await sampleMetadata.readHeaders(page);
+    else await sampleMetadata.preview(page);
+    return;
+  }
   if (isBusy()) {
     if (analysis?.snapshot.job?.kind === "samples") {
       pendingListing = {
