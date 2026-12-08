@@ -1,250 +1,92 @@
-# Alignment
+# Alignment & Backfill
 
-Alignment uses sample-local peak observations and cross-sample evidence to
-decide which observations align into the same Feature, which must stay
-separate, and which stay unresolved. This is a cross-sample correspondence
-problem, not compound identification: the same method signal, nearby m/z or
-RT, and similar local shapes can support comparison, but none alone proves
-identity. The code and its tests own the link radius, costs, merge rules and
-thresholds; this page keeps the principles, reasons, evidence and limits.
+Alignment 把各樣本通過資格的 MS1 實體峰（owner）依跨樣本證據組成 feature，決定哪些觀測歸屬同一列、哪些必須分開、哪些留待未決；**Backfill（回填）**則在已成立群組的缺失樣本中，依預測位置回查原已擷取訊號。演算法常數與門檻以程式碼與測試為準；RT 座標來源見 [RT Calibration](rt-calibration.md)。
 
-## Terms
+```mermaid
+flowchart TD
+    S0["前篩<br/>交集方法若少於 2 針達齊全 loss，讀 RAW 前即排除"] --> S1
+    S1["Step 1：逐針連結成 Band<br/>校正後 RT（超出 map 端點延續端點偏移）<br/>同質量成對鄰峰共移優先 → 最近鄰連結"] --> S2
+    S2["Step 2：漂移去趨勢與跨缺口合併<br/>漂移種子先併（凍結係數）→ 水平一致 / 第三帶參考 / 弱峰橋接<br/>反側同質量位次保護 + 合併失敗只退回不連坐"] --> S3
+    S3["Step 3：跨針拆併與形狀篩選<br/>共包絡穩定比例合併 + 重疊視窗去重 + 跨針形狀一致性"] --> S4
+    S4["Step 4：Backfill（回填）<br/>對已成立群組的空儲存格，依局部鄰針預測 RT 與位次查單一 MS1 峰"]
+```
 
-| Term | Meaning in this document |
-| --- | --- |
-| owner | An established sample-local peak observation carrying a physical peak and local method evidence. It is the object being aligned, not a guarantee that cross-sample correspondence is correct. |
-| Feature | A set of cross-sample observations accepted on the basis of evidence. A group in the code carries its members and decision results; it does not denote a separate scientific entity. |
-| band | Peak hypotheses linked along injection order, with at most one per injection. Missing RTs can be estimated from its members; an estimate is not another observation. |
+## 核心邊界
 
-A method subject is an acquisition or evaluation question, not a Feature
-boundary, and a fixed Target output row is not a cross-sample Feature.
+- **群組身份與成員上限**：一個群組由其成員定義，每個標準樣本至多一個峰；單一樣本中可區分的兩峰不能共享同一 band。`feature_id`（如 `F000001`）只是單次報告編號，跨報告不具身份意義。
+- **四種證據語意不同**：(1) 足夠支持合併；(2) 明確不相容須分開；(3) 資料不足／未比較；(4) 競爭衝突未決。找不到差異不等於同一化合物；找不到支持也不等於不同化合物。
+- **聯合一致性**：局部峰是實測，跨樣本連結是推論。若 A↔B、A↔C(早)、B↔C(晚) 互相衝突，不靠任意挑一個掩蓋矛盾，而是撤回被排除的連結或保留競爭事實。
+- **輸出資格**：只有 disposition 為 `established` 的群組進入最終 Matrix，其餘歸檔。僅含觀測（observation-only）成員可橋接 band，但不能讓群組成立。
+- **Backfill 不越權**：Backfill 不新建群組、不移動既有成員、不重訓 RT 錨點或漂移係數、不展寬擷取視窗，也不計入直接 CID-NL SUPPORT。
 
-## Boundaries
+---
 
-- A group is identified by its members, at most one per canonical sample;
-  distinguishable peaks in one sample cannot share a band.
-- Disposition decides output inclusion: only an `established` group becomes a
-  Matrix row; every other disposition is archived. Observation-only
-  members can bridge a band but cannot establish it, and low support alone is
-  not rejection.
-- `feature_id` is not identity. Neither label, row order, sample stem, display
-  coordinate nor area is an identity basis, and none carries identity across
-  reports or processing requests.
-- Groups never collapse into one product row except through
-  [band consolidation](#join-groups-and-consolidate-split-bands).
-- Initial members stay fixed during Backfill; only CrossSample can admit a
-  missing-sample member and record its lineage.
-- Cross-sample membership is not same-peak proof, and a legacy `family` is not
-  a same-peak or chemical-identity claim.
+## Step 1：前篩與逐針連結（Band Linking）
 
-## Method principles
+1. **交集方法前篩**
+   - **規則**：建立一列至少需要 2 針具備直接支持峰；AND 交集條件下，一峰須在 Discovery 階段同時具備所有指定 loss 才算直接支持（重連補上的 loss 不啟用新列）。若整個 subject 連 2 針都達不到齊全 loss，在讀 RAW 前即標記 `composite_requirement_not_supported` 排除。
+2. **連結座標與批次順序**
+   - **規則**：沿批次內注射順序以校正後 RT 連結，非本批注射不拉寬間隔，缺注射順序不憑空建立連結。超出該針校正 map 範圍的 RT（常見於梯度尾端）**延續最近端點的偏移量**，不突跳回原始 RT。
+   - 競爭連結保留實測備選為成員事實，不以顯示 ID 破平手。
+3. **同質量鄰峰來自峰自身的 XIC**
+   - **規則**：每顆實測峰於量測時一併記錄同一條 XIC 上距離 0.1–1.5 min、高度 ≥ 5% 的其他峰段（存於 peak 與 grouping snapshot）；高度 ≥ 20% 視為**可比鄰峰（comparable neighbour）**，代表另一化合物而非肩峰。連結、合併、位次判斷與 Backfill 統一以此為據。
+4. **共享位移的同質量峰對優先連結**
+   - **規則**：若兩針候選連結所隱含的位移，也同時把雙方 0.8 min 內的可比同質量鄰峰對上（偏移差 ≤ 0.08 min），該連結優先於所有無配對支持的連結建立；單峰質量則維持原本最近鄰邏輯。
+   - **原因**：同質量異構物在各針間維持沖提順序與間距；若漂移達兩峰間距的一半，單純最近鄰會跨到鄰峰線上，成對位移可大幅減少錯跳。
 
-### Unconnected and distinct
+---
 
-Interpretation distinguishes four evidential meanings, without a program state
-for each: (1) enough support to accept a correspondence; (2) explicit evidence
-of incompatibility, requiring separation; (3) not compared, or too little data
-to connect; (4) competing or conflicting correspondences, unresolved.
+## Step 2：漂移去趨勢與跨缺口合併
 
-Failure to find a difference does not establish sameness; failure to find
-support does not establish distinctness. RT distance alone proves neither
-identity nor incompatibility, and lying outside the search scope does not rule
-a candidate out.
+1. **漂移種子與拉平後跨缺口重連**
+   - **規則**：具一致漂移擬合的種子先合併，後續重連使用該種子**凍結的漂移係數**，不因新納入的峰而重擬。
+   - 原本因未去漂移才限制只能連相鄰 8 針；扣除種子漂移（`B` 與 `M` 逐針已知）後，跨過注射空缺不屬外推，因此相隔任意針數、去漂移 RT 差 ≤ 0.1 min 的峰也可重連。未滿 6 成員而無漂移擬合的 band 仍僅限鄰針串聯。
+2. **三條跨缺口合併路徑**（適用無共同注射的兩段直接支持 band，常見於樣本依組織分塊注射時）：
+   - **水平一致（Level match）**：兩段中位校正 RT 差 ≤ 0.1 min，且合併後全列 m/z 跨度與 RT 範圍符合門檻。若任一段與共注射的他段同水平（代表當地有兩化合物），則不合併。
+   - **第三帶相對距離（Third-band reference）**：當校正後該線仍持續漂移而無共同水平，若兩段對同一條支持 band 在 ≥ 2 共注射針內皆維持穩定間距（穩健 SD ≤ 0.1 min）且兩間距差 ≤ 0.1 min，則合併。
+   - **弱峰橋接（Weak-peak bridge）**：首次讀取時僅達 Backfill 標準、靠近 CID-NL 事件的弱峰以 `(sample, m/z, apex RT)` 參與串聯，協助判斷兩條已成立 band 是否落在同一條連續線上。弱峰絕不成為成員、不拆分 band、不計支持、不帶面積；單一直接峰的 band 不走此橋接，交由 Backfill 處理。
+3. **同質量前後位次保護（Row's Place）**
+   - **規則**：若一列 90% 以上的直接峰一側永遠無鄰峰、且至少 3 針另一側有可比鄰峰，即判定該列屬於同質量對的「較早者」或「較晚者」（兩側皆有可比鄰峰屬三峰以上，不判定）。
+   - 應用於三處：
+     - **阻擋錯併**：兩 band 若多數成員分居同質量對的相反兩側，禁止靠弱峰橋接或第三帶距離合併。
+     - **釋放錯收成員**：最終分群若發現某成員站到伴侶峰位置（原本應空的一側出現 ≥ 50% 高度鄰峰、另一側無可比鄰峰），釋放該成員並改收小 band 中正確位次的峰；若正確位次無峰則留空，不以猜測值替補。
+     - **導引 Backfill**：見 Step 4。
+4. **合併後審查失敗只退回、不連坐**
+   - **規則**：合併後的列需整體通過形狀與對比審查；若合併失敗但其中子 band 單獨能過，退回原各自獨立的合格列，只拒絕殘餘不合格段。
 
-### Jointly consistent correspondences
+---
 
-A Feature's observational unit is at most one accepted physical peak per
-sample. Repackaging the same observation adds no support, and arbitrarily
-picking a candidate does not resolve competition. If A ↔ B, A ↔ C's early
-peak, and B ↔ C's late peak are accepted, but C's early and late peaks cannot
-be one observation, these correspondences cannot all hold.
+## Step 3：跨針拆併與形狀篩選
 
-The conflict does not say which link is wrong: a local peak is observed,
-a cross-sample link is inferred. When evidence rules out a correspondence,
-withdraw it and the conclusions that depend on it; otherwise keep the
-uncertainty in the decision facts without rejecting the whole class of
-evidence. A selected configuration does not erase its reasonable alternatives.
-Local maxima, partitioned segments and independently acceptable physical peaks
-are not interchangeable as evidence of distinctness.
+1. **合併跨針被誤切的分叉帶（Split-Band Consolidation）**
+   - **規則**：單針的谷底偶爾只在部分注射切開同一化合物；若兩個同 m/z 群組在所有共同樣本中共享同一 [envelope](signal-processing.md#邊界envelope-與可分離谷底)，且兩半面積比例變化受限（≤ 2 倍），則合併為單一列。單針積分只納入該針實際相連的鄰接峰葉；獨留成員或 Backfill 維持原實測段。僅靠弱通道零掃描中斷分開的配對保守維持分開。
+2. **重疊擷取視窗去重**
+   - **規則**：CID-NL workset 內兩已成立列若因擷取視窗重疊而看到同一離子，且其中一積分在峰頂兩側的所有正掃描強度皆原封不動包含於另一積分的單一峰葉內，兩列不得在該針重複定量。優先序：**直接量測 > MS1-only Backfill**；同等支持時以**掃描紀錄較完整者**優先。此規則只選數值，不改變群組歸屬或化學身份。
+3. **跨針形狀一致性（Reject Rows Without One Elution Shape）**
+   - **規則**：同一化合物在各針的縮放後沖提形狀應一致；背景平台、雜訊紋理或混入不同峰的列則逐針變形，即使單峰 SNR 達標也會被整列排除（背景若碰巧每針長相一致仍會留下；此門檻屬產品策略而非校準誤差率）。
 
-### Backfill versus correspondence
+---
 
-Predicting a position, finding a peak, admitting it to the Feature and writing
-a value are separate questions: a predicted position grants no membership or
-method support, and a found peak no writable value
-([Backfill](backfill.md)).
+## Step 4：Backfill（回填）
 
-## Why It Works This Way
+Backfill 對每個已成立群組的所有空儲存格執行同一套 MS1 回查（無論該樣本原本為 HOLD、REJECT 或無 NL；初始擷取的候選峰不會直接填格）。
 
-- **An intersection subject needs two injections with every loss.** A row is
-  established by two directly supported peaks, and under intersection a peak
-  is direct only when the events located on Discovery peaks give it every
-  loss; a loss found by relinking never activates a row. A subject where
-  fewer than two injections reach every loss, counting Discovery peaks within
-  three method windows, is excluded as `composite_requirement_not_supported`
-  before any RAW is read; such a subject could only ever be archived.
-- **Linking in calibrated RT, nearest first.** Injections are counted by
-  their position in the batch, so an injection outside the batch does not
-  widen a gap, and missing injection order invents no links. Competitions are
-  member facts that keep the measured alternate; no displayed ID decides a
-  tie.
-- **Same-mass neighbours come from the peak's own XIC.** Every measured peak
-  carries the other segments of the XIC it was measured in that lie 0.1 to
-  1.5 min from its apex and are at least 5% of its height: the other peaks of
-  its mass in its own injection. They are read once, when the peak is
-  measured, kept with the peak and in the grouping snapshot, and are the only
-  answer linking, joining, a row's place and Backfill use. A neighbour at
-  least 20% as tall is comparable: another compound's peak, not a shoulder.
-  The XIC holds 94% of the same-mass peaks Discovery accepted in the same
-  injection, 60% of the weaker peaks final grouping reads, and peaks no
-  CID-NL event marked.
-- **A shift two same-mass pairs share is linked first.** Peaks of one mass
-  around one RT keep their elution order and spacing between injections,
-  whatever moves them. Nearest-first alone loses that: when a compound steps
-  by about half the distance to a same-mass neighbour, or drifts that distance
-  within the eight injections a link may span, its peak is as near to the
-  neighbour's earlier peak as to its own. A link implies a shift between its
-  two injections; when both peaks have a comparable neighbour within 0.8 min
-  at offsets agreeing within 0.08 min, the shift also joins that pair, and
-  the link is made before every link without such a pair. A mass with one
-  peak in every injection links as before. The evidence is simulated isomers
-  on 85RAW: every mass-unique compound copied 0.2 or 0.4 min later, copy and
-  original seeing each other in their XIC, the scored compound's elution
-  family withheld from every model. At 0.4 min missed members fell from 9.3%
-  to 2.0%, wrong members from 1.7% to 0.3% and lines recovered whole rose from
-  62% to 81%; at 0.2 min from 14.9% to 2.5%, 8.3% to 0.4% and 23% to 75%.
-  Mass-unique compounds have no same-mass neighbour, so the truth set cannot
-  see the rule on real peaks. The bounds were chosen on this batch: 0.08 min
-  on the simulated isomers; 0.8 min because a 1.5 min window let evenly
-  spaced same-mass lines support a shift by one line (order swaps 51 on 85RAW
-  and 19 on oil); and 20% because shorter segments paired shifts by chance:
-  replaying 85RAW's final grouping, the injections where two same-mass rows
-  swap elution order were 44 with every neighbour counted and 24 with
-  comparable ones only.
-- **A row keeps its place between two same-mass peaks.** Two compounds of
-  one mass keep their elution order in every injection, but where a
-  coordinate is off by about their distance the wrong one is the nearer. A
-  row is the earlier of two when nine in ten of its direct peaks have no
-  neighbour before them and at least three have a comparable one after them,
-  and the later of two the other way round. Final grouping releases a member
-  that stands where the companion stands, with a neighbour at least half its
-  height on the row's empty side and no comparable one on the other, and gives
-  the row that injection's peak in the row's place where a smaller band holds
-  it. [Backfill](backfill.md) reads the same place. A member with comparable
-  neighbours on both sides is one of three and is not judged; only a side
-  that is always empty places a row, because which other compounds of the
-  mass a sample holds varies with the tissue. On 85RAW the m/z 348.212 row
-  took the 12.29 min peak in five injections, each with a peak 0.7 to 1.2 min
-  before it left in a rejected five-member band; it now holds the earlier
-  one, as `BenignfatBC1067_DNA` at 11.50 min. The bounds come from three rows
-  of this batch. A released cell with no peak in the row's place stays empty:
-  a removed wrong value is not replaced by a guess.
-- **Drift seeds merge first** when one joint fit explains them; relinking
-  uses the seed's frozen drift, never a fit refitted to the peaks it would
-  add.
-- **A flattened band is one level across the batch.** Links reach eight
-  injections because a coordinate that still drifts is comparable only
-  between neighbours. With a seed's drift removed that reason is gone: the
-  batch state and sample shift are measured in every injection, so the fit is
-  applied across a gap, not extrapolated. Flattened relinks therefore also
-  join peaks any number of injections apart that agree within 0.1 min, the
-  bound segments already join by. On 85RAW's simulated isomers 0.4 min apart
-  this moved missed members from 13.1% to 11.9% and lines recovered whole from
-  36% to 47%, with wrong members 2.2% to 2.5%. Bands that never reached six
-  members have no fit and still chain only between neighbours.
-- **The linking coordinate continues past an injection's map.** A map spans
-  only the RT where the injection has anchors (to about 44 min of 60 on
-  85RAW, where 16% of weaker peaks and 10% of measured peaks lay outside it).
-  Beyond it the coordinate keeps the nearest end's offset, as Backfill does,
-  instead of stepping back to the measured RT at the edge.
-- **Injection adjacency only chains; identity across gaps is the level.**
-  Linking neighbours within a few injections builds segments, but a compound
-  need not appear in every injection: samples are often injected in tissue
-  blocks and an adduct can be confined to some tissues. Two directly supported
-  segments with no common injection join, however far apart they were
-  injected, when their median calibrated RT agree within 0.1 min and the
-  whole row keeps its precursor mass span and its level range within the same
-  bounds. The batch calibration is the shared model across a gap; a feature's
-  own drift fit is evidence only where its own peaks are, and extrapolating it
-  over a gap made distinct compounds coincide on 85RAW. A segment whose level
-  also matches a segment it shares an injection with, or two segments that
-  share one, matches two compounds and joins nothing. The 0.1 min is about
-  twice the batch's typical within-band scatter (robust SD 0.05 min) and is an
-  operational bound chosen on one 85-injection batch, not a calibrated error
-  rate; isomers seen together only by Backfill remain invisible to it.
-- **A third band can connect segments that do not share a level.** Where
-  the calibration leaves a line drifting, its segments do not share a level.
-  A difference inside one injection does not move with that injection's shift:
-  two supported segments with no common injection join when each keeps a
-  steady distance (robust SD at most 0.1 min over at least two shared
-  injections) to one supported band and the two distances agree within
-  0.1 min. On 85RAW the two segments of the 375.20 left line are 1.97 min
-  apart in calibrated RT and 1.09 and 1.04 min before the main line. A band
-  that drifts on its own gives an unsteady distance and is no reference.
-- **Weaker peaks show which bands are one line.** The first read of a region
-  cuts every peak of each ion in every injection, and grouping links only the
-  ones the Discovery standard accepts: on 85RAW 15 of the 77 injections that
-  hold the 271.14 peak. The peaks only the Backfill standard accepts, near a
-  CID-NL event, reach final grouping as (sample, m/z, apex RT) and nothing
-  else. Linked together with the measured peaks, they join two established
-  bands whose members mostly lie on one line and never share an injection.
-  They never become members, split a band, count as support or hold an area,
-  and a band with a single direct detection is left to Backfill as before:
-  one peak follows whichever line passes nearest.
-  Linking follows the nearest peak, so it can step onto the neighbouring line
-  where every line of an injection jumps together. The spacing inside one
-  injection survives such a jump: two bands whose members mostly sit on
-  opposite sides of one pair of peaks, as their own XICs show, do not join on
-  the strength of a weak line or a shared distance to a third band. The direct level match above
-  keeps its own co-occurrence and whole-row checks.
-- **A join that fails the row checks is undone, not discarded.** Joined bands
-  are checked for shape and contrast as one row. When the joined row fails and
-  a band inside it passes on its own, every row that stands without the join
-  is given back as it stood and only the remainder stays rejected. On 85RAW a
-  band with shape consistency 0.66 joined to one with 0.53 scored 0.58 and
-  took a row of 17 direct detections with it.
+### 預測位置與搜尋規則
 
-### Join groups and consolidate split bands
+- **局部鄰針預測，非群組中心**：依同世代相鄰注射的已接受觀測預測該針 `Backfill query RT`（絕不用新回填的格子重擬）。Untargeted CID-NL 在「校正+漂移座標」與「原始 RT」之間選取對自身留出峰（held-out peaks）預測誤差較小者（平手保留分群座標）。
+- **容忍半徑**：依留出殘差決定，下限為 `max(12 s, 群組中位峰半寬)`，上限不超過擷取視窗。群組中心（`group_center_rt`）僅作參考與顯示，不作身份鍵。
+- **位次導引**：若群組已知同質量前後位次，而預測位置找到的是伴侶峰，Backfill 改量測同 XIC 正確側的峰段（該段本身須滿足空側為空）；若仍指向伴侶峰則拒收（`claimed_elsewhere`）。
+- **定位不可靠時不硬猜**：留出殘差過大時，仍在原已擷取視窗內審查合格候選並標記低信心，不展寬搜尋；可靠定位的宣告永遠勝過未定位競爭者。
 
-A separable valley can cut one band into two segments in some injections only,
-so one compound becomes two rows; two co-eluting compounds give the same
-single-injection shape, and only cross-injection behaviour separates them.
-Consolidation therefore merges same-m/z groups only when their members share
-one [envelope](signal-processing.md#separable-valleys) in every common sample
-and the halves keep a bounded area ratio. Only adjacent lobes actually joined
-in that injection contribute to the cell's integral. A lone member or Backfill
-retains its measured segment. The factor of two is product policy chosen on the
-8RAW split bands and true pairs of #1283: splits cut in up to seven of eight injections
-had ratio ranges of at most 1.9-fold, and every true pair was resolved in some
-injection. A pair resolved only by zero-scan dropouts in a weak channel stays
-separate, the conservative direction.
+### 衝突裁決與狀態判定
 
-Two established rows in a CID-NL workset can see the same ion through overlapping extraction
-windows. If all positive scan intensities of one integral, on both sides of
-its apex, are present unchanged in one measured lobe of the other integral,
-they cannot both quantify that signal in the same injection. Equal apices,
-overlapping tails or shared zero scans alone do not establish this. For alternate
-views of one lobe, a direct measurement takes precedence over MS1-only Backfill;
-for equally supported views, the more complete scan record takes precedence.
-This selects a quantity, not a chemical identity or a different row membership.
+- **一峰僅歸一列**：兩已可靠定位的 Untargeted 列爭搶同一實體峰時，優先序為：**有前後鄰針夾擠（bracketed）> 單側外推 > `|apex − query RT|` 較小 > 實測峰特徵**。預測絕不可擠掉既有 owner。同峰頂但重疊視窗不足以阻擋回填（可能屬不同離子）。
+- **狀態升格與空結果**：回填視窗內若該樣本自身有嚴格附著的 NL 掃描，可使該峰成為 SUPPORT（`detected`）；僅部分或模糊關聯則維持 MS1-only（`backfilled`）。完整搜尋後無可用峰則記為 `searched_no_observation`。關閉 Backfill 則記為 `not_searched`，不補零也不發完成收據。
+- **Targeted 特例**：Targeted Backfill 接受本身不計入分析物偵測；已接受的 ISTD 回填僅作身份確認，且 ISTD 與回填樣本不成為分析物 SUPPORT 投票。
 
-### Reject rows without one elution shape
+## 已知限制
 
-A compound elutes with the same shape in every injection, give or take
-intensity; background plateaus, noise texture and tail extensions show a
-different slice of signal in each, with signal-to-noise that can equal a true
-peak's, so no single-peak measure separates them. Comparing members' scaled
-shapes rejects such rows, and also rows whose members are different peaks in
-different injections; regrouping them is a separate problem. On the 8RAW
-review of #1283 the rule removed 7 of 16 reviewed background rows and 14 other
-rows, mostly rows mixing different peaks; background rows whose slices happen
-to share one shape stay. The window and floor are product policy, not a
-calibrated error rate.
-
-## Evidence
-
-This page describes the source, which is not scientific validation; local
-diagnostics support only the data they compared, and tests confirm declared
-behavior. Retained fixtures and their interpretation are owned by the
-[Diagnostic Ledger](../agent/diagnostic-ledger.md); evidence labels follow the
-[Product Validation Contract](../agent/product-validation-contract.md).
+- 跨缺口 0.1 min、同質量對 0.08 / 0.8 min / 20%、形狀一致性門檻與 Backfill 3× 穩健雜訊門檻皆為在特定批次上選定的運作門檻，不是校準後的誤報率或信賴區間。
+- 只靠 Backfill 才同時出現的異構物，在 Step 2 跨缺口水平檢查中不可見。
+- 可靠定位的 Backfill 會接受被未回報掃描夾住的孤立儀器掃描點（點數過少無法算峰頂或對比），其假陽性率未量測。
+- `alignment_backfill_cell_evidence.tsv` 在無合格回填格時可為空表。

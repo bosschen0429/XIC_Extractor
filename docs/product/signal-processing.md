@@ -1,144 +1,54 @@
 # Signal Processing
 
-This page owns the reasons behind the canonical MS1 signal, physical peak
-qualification, boundaries and area. The code and its tests own the formula,
-parameters, thresholds and failure codes. Targeted measurement policy on top of
-these physical answers is in [Targeted Selection](targeted-selection.md).
+本頁定義 MS1 標準訊號、物理峰資格、邊界切分與面積計算的科學規則。參數數值與錯誤碼以程式碼與測試為準；Targeted 層的選峰與計數規則見 [Targeted](targeted.md)。
+
+```mermaid
+flowchart LR
+    RAW["原始 MS1 Trace"] --> SIG["Canonical Signal<br/>max(0, Gaussian(raw) − AsLS(raw))"]
+    SIG --> QUAL["峰資格審查<br/>原始採樣支撐 + 3 點差分雜訊對比"]
+    QUAL --> ENV["邊界與 Envelope<br/>可分離谷底才切開；觸邊則無數值"]
+    ENV --> AREA["Height（原始） / Area（扣基線）"]
+```
 
 ## Canonical Signal
 
-Boundary detection, area, intensity, scan support and relative-shape
-comparison share one canonical positive signal: Gaussian-smoothed raw minus a
-clipped, RT-aware AsLS baseline. Sharing one definition keeps consumers from
-silently using different preprocessing; it is an engineering contract, not
-proof that smoothing is chemically more accurate than raw integration.
+邊界偵測、面積、強度、掃描點支撐與相對形狀比較共用同一條正值訊號，避免下游各自前處理產生分歧：
 
-- **Clipped baseline.** Extrapolated negative background must not create
-  positive peak signal.
-- **RT penalty.** The AsLS penalty uses retention time, not scan ordinal, so a
-  change in scan density cannot make the baseline follow a broad peak. It does
-  not guarantee unbiased area under every curved background.
-- **Order.** `Gaussian(raw)` and `AsLS(raw)` are computed independently, then
-  subtracted and clipped; the alternatives differ because AsLS is nonlinear.
-  The formula and parameters are part of profile identity, so changing them
-  needs a new profile version and evidence.
-- **Raw intensity** is an input and an audit fact, never a second peak answer
-  or a fallback area.
+$$\text{canonical} = \max\bigl(0,\ \text{Gaussian}(\text{raw}) - \text{AsLS}(\text{raw})\bigr)$$
 
-## Peak Qualification
+- **計算順序不可互換**：`Gaussian(raw)` 與 `AsLS(raw)` 分別作用在原始訊號上再相減截斷；因 AsLS 非線性，交換順序會改變結果。公式與參數屬於 profile 身份，調整需另立 profile 版本與實測證據。
+- **RT 加權基線**：AsLS 平滑懲罰依 retention time 距離而非 scan index，避免掃描密度變化讓基線貼著寬峰上浮。
+- **截斷負基線**：外推的負背景不得製造假正值訊號。
+- **原始強度只作輸入與稽核**：`Area` 與 Matrix/Workbook 數值永遠採用 morphology 面積，絕不以 raw area 作為 fallback；無 morphology 面積即不輸出數值。**Height** 則報告未扣基線強度。
 
-Gaussian spread cannot create acquired evidence, so an ordinary peak needs
-original sampling support around its top, and its relief above its accepted
-boundaries must clear the local raw noise. Sampling support alone would accept
-shallow ripples on a plateau; whole-contour prominence would borrow height
-from a distant trough. A wide smoother would confuse resolved neighbors with
-noise, which is why noise comes from normalized three-point differences,
-related to [Brown and Levine (2007)](https://faculty.wharton.upenn.edu/wp-content/uploads/2012/04/2007b-Variance-estimation-in-nonparametric-regression-via-the-difference-sequence-method.pdf);
-the MAD aggregation and factor are product policy that paper does not
-validate.
+## 峰資格審查（Peak Qualification）
 
-- Censored, near-detection-limit clusters qualify by hit-density enrichment
-  instead, because censoring destroys adjacency and intensity shape; no
-  censored intensity is imputed.
-- There is no seed-height fraction of the envelope or context maximum, so a
-  remote strong peak cannot erase a local weak one before grouping.
-- The qualification factor is a minimum policy, not a calibrated
-  false-positive probability; these checks address missing support and low
-  contrast, not every noise form or chemical identity.
-- Known-reference ISTD localization has its own contour policy
-  ([Targeted Selection](targeted-selection.md)) that does not relax Discovery,
-  Backfill or non-ISTD Targeted qualification.
-- Known limits are conservative false negatives, not proof of absence: in very
-  short peaks the three-point noise estimate can include curvature, and an
-  acquired dropout can suppress a weaker lobe's seed and merge a resolved pair.
+Gaussian 平滑不能無中生有，一般候選峰需同時滿足：
 
-## Boundaries And Envelopes
+1. **峰頂附近有原始採樣支撐**（非純平滑外推）。
+2. **相對已接受邊界的隆起高度超過局部原始雜訊**：雜訊以正規化三點差分（Brown & Levine 2007 差分法）估計，避免寬平滑器把鄰近已分離峰誤當雜訊；MAD 彙總與倍數為產品門檻，非校準後的假陽性率。
 
-A selected interval reaching an acquired trace edge has no observed boundary
-context and no numeric answer; Discovery's bounded reacquisition can recover
-it. The edge tolerance outside Discovery keeps a small context-dependent AsLS
-change near zero from joining a returned peak to an incomplete neighbor, but
-does not guarantee window invariance.
+特殊情境：
+- **近偵測極限截斷訊號（censored cluster）**：因零值截斷破壞連續形狀，改以命中密度富集度判定，不對截斷強度做插補。
+- **不設全域相對高度門檻**：不以整個 envelope 或視窗最高峰的比例過濾，避免遠處強峰在分群前抹掉局部弱峰。
+- **已知參考 ISTD**：定位採用專屬 contour 策略（見 [Targeted](targeted.md)），不放寬 Discovery、Backfill 或非 ISTD 資格。
 
-A single trace cannot tell imperfect chromatography of one component from two
-unresolved components, so no shoulder or overlap flag is emitted and
-shoulder-connected lobes form one envelope. Untargeted decides one band or two
-from cross-sample evidence
-([Alignment](alignment.md#join-groups-and-consolidate-split-bands)); Targeted
-has no such check, so its area can include an unresolved neighbor. NL evidence
-does not change this physical definition, and wider acquisition context does
-not widen a Targeted selection question.
+## 邊界、Envelope 與可分離谷底
 
-### Separable valleys
+- **觸及擷取邊界即無法定量**：選中區間碰到原始 trace 邊界時缺少完整邊界語境，不輸出面積（Discovery 可透過有界重新擷取補救）。各 adapter 與 writer 不得自行補齊側翼或展寬邊界。
+- **單針無法區分肩峰與共沖提**：相連的肩峰合併為同一個 envelope，不發肩峰或重疊旗標。Untargeted 交由跨針行為決定拆併（見 [Alignment](alignment.md#step-3-拆併與形狀篩選)）；Targeted 無跨針拆併，面積可能包含未分離鄰峰。
+- **可分離谷底（Separable Valley）**：只在「谷底兩側各自構成獨立尺度的峰」且非單點 dropout 時切分，結果只取決於原始掃描值，與峰 ID 或輸入順序無關。弱同位素或低訊號雙峰若谷底不深於雜訊，保守維持單一 envelope。
 
-A separable valley answers whether the acquired scans support two regions that
-can be measured separately; it does not claim two compounds, and an apex
-dropout does not establish a boundary. The result depends only on acquired
-values, not peak IDs or input order.
+## 雜訊、SNR 與方法變更邊界
 
-Calibration (#1056) on the 102 reviewed regions of #1049 (8RAW and the enzyme
-control) split separable doublets (B) 13/24, noise ripple or zero dropouts (A)
-0/13, broad single components including peak plus plateau (W) 0/15, and
-unflagged controls 0/27. The "lobe is a peak at its own scale" condition
-removes splits of plateau ripple and dense-sampling noise; the missed doublets
-are mostly weak isotope or adduct channels whose valley is no deeper than the
-noise, and stay one envelope.
+- **短尺度雜訊估計**：假設原始掃描雜訊近似獨立常態；低 SNR 提示本身不清空、不歸零、也不授權 Matrix 數值（Targeted 需結合缺點與破碎度才判 `not_quantifiable`，見 [Targeted](targeted.md#不足以定量not_quantifiable)）。
+- **物理層不跨界決策**：物理峰模組只回答單階段給定的峰問題，不選擇假說、不改寫分群、不以最近 apex/高度/面積強行解歧義。
+- **修改訊號處理時的比較原則**：
+  - 9 點預設視窗對掃描速率敏感；不規則 RT 網格下，固定點數 Gaussian 不保證嚴格保留梯形面積。
+  - 比較新舊方法時需拆開檢查 trace 成員、邊界、基線與面積；不同積分器的面積差異屬可接受差異，不靠第二套計算湊 parity。
 
-## Quantitation Context
+## 已知限制
 
-The quantitation context is the acquired RT trace available to the physical
-owner, not the full search window. Missing or clipped support keeps its
-unavailable reason: no adapter invents flanks, and the writer never extends
-bounds. An unresolved envelope's area is measured, not deconvolved
-compound-specific area. Alternate boundary proposals stay diagnostic evidence.
-Do not integrate every positive residual in a broad RT context.
-
-### Reported height and area
-
-Height is reported without baseline subtraction and area with it. Matrix and
-workbook `Area` are the morphology area; raw area is never a fallback, so a
-peak without a morphology area publishes none.
-
-## Noise And SNR
-
-The short-scale noise scale assumes independent, approximately Gaussian noise
-and describes acquired raw noise, not noise after smoothing. Its thresholds are
-quality policies, not detection probabilities or validated LOD/LOQ. A low-SNR
-hint alone never blanks, zeroes or authorizes a Matrix value; Targeted's
-[quantitative-support policy](decision-policy.md#targeted-quantitative-support)
-combines it with missing and fragmented support. Short-peak curvature,
-correlated noise and censoring remain estimator limits.
-
-## Changing The Method
-
-- **Smoothing versus area.** Preserving trapezoid area under an irregular RT
-  grid requires `w^T S = w^T`, which a unit-sum scan-index Gaussian does not in
-  general satisfy; truncating at acquired edges can lose signal. A fixed point
-  count is a different duration when scan spacing changes, and symmetry does
-  not keep the apex of an asymmetric or overlapping peak.
-- **Area bias.** Raw area can include baseline or overlapping signal;
-  neither a smaller canonical nor a larger raw area shows which is closer to
-  the target, and comparable processing does not prove the bias cancels in
-  ratios.
-- **Evidence.** Compare trace membership, boundaries, background and area
-  separately on the same input. Synthetic components test mechanisms; a
-  chemical quantitation claim needs real concentration, spike or dilution
-  controls, and one high-concentration standard establishes neither a
-  response curve nor low-concentration accuracy.
-- **Expected differences.** Area differences from any other integration are
-  accepted; parity is never manufactured by a second calculation. Apex,
-  boundary, height, scan-support and shape differences need bounded real-RAW
-  and manual-EIC evidence before activation; changes to selected hypotheses,
-  ambiguity, SUPPORT/HOLD/REJECT, Backfill status, identity or writes are
-  hard-zero expected differences.
-- The 9-point default is scan-rate sensitive, so other windows are method
-  parameters.
-
-## Boundary And Area Owners
-
-The physical owner answers a closed stage-supplied peak question; it never
-chooses a hypothesis, group, row, Backfill status or Matrix identity, and it
-never resolves an unavailable or ambiguous question by nearest apex, height,
-area or fallback. Physical questions do not cross profile-bound segment
-universes, and saved answers are never rewritten. Morphology supplies boundary
-and shape evidence, not identity.
+- 極短峰的三點差分雜訊估計可能混入峰曲率，導致保守漏檢（false negative）。
+- 掃描 dropout 可能壓掉較弱側峰的種子，使原本已分離的雙峰併為單一 envelope。
+- 相關雜訊與截斷訊號仍超出短尺度雜訊估計的假設範圍。
