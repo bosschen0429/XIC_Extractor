@@ -407,6 +407,7 @@ export function syncReviewUrl() {
   const params = new URLSearchParams({ page: "result" });
   const page = state.page;
   if (page) {
+    params.set("result", page.result_id);
     if (showingCuration()) {
       params.set("panel", "curation");
     } else if ($("targeted-overview").hidden) {
@@ -459,37 +460,58 @@ function returnToOverview() {
 const queryFieldValues = () =>
   [...$("query-form").elements].filter(input => input.id).map(input =>
     [input.id, input.value, input.checked]);
-export function resumePosition() {
-  if (initialRoute.get("page") !== "result" || !state.page) return;
-  if (initialRoute.get("panel") === "curation") {
+export function resumePosition(route = initialRoute) {
+  if (route.get("page") !== "result") return;
+  if (!state.page) {
+    showSourceForm(true);
+    return;
+  }
+  const routeResult = route.get("result");
+  if (routeResult && routeResult !== state.page.result_id) {
+    syncReviewUrl();
+    return;
+  }
+  if (route.get("panel") === "curation") {
     if (state.page.curatable) showCuration();
     return;
   }
   const num = (key) => {
-    const raw = initialRoute.get(key);
+    const raw = route.get(key);
     if (raw === null || raw === "") return undefined;
     const value = Number(raw);
     return Number.isFinite(value) ? value : undefined;
   };
-  const scope = initialRoute.get("scope");
-  const role = initialRoute.get("role") || "";
-  const target = initialRoute.get("target") || "";
-  const sample = initialRoute.get("sample") || "";
-  const attention = initialRoute.get("attention") === "1";
+  const scope = route.get("scope");
+  const role = route.get("role") || "";
+  const target = route.get("target") || "";
+  const sample = route.get("sample") || "";
+  const attention = route.get("attention") === "1";
   const mz = num("mz");
   const mzMin = num("mz_min");
   const mzMax = num("mz_max");
   const rtMin = num("rt_min");
   const rtMax = num("rt_max");
-  const groups = (initialRoute.get("group") || "").split(",").filter(Boolean);
+  const groups = (route.get("group") || "").split(",").filter(Boolean);
   const offset = num("offset") || 0;
-  const itemId = initialRoute.get("item") || "";
+  const itemId = route.get("item") || "";
   const hasQuery = Boolean(
     scope || role || target || sample || attention ||
     mz !== undefined || mzMin !== undefined || mzMax !== undefined ||
     rtMin !== undefined || rtMax !== undefined || groups.length || offset || itemId,
   );
-  if (!hasQuery) return;
+  if (!hasQuery) {
+    if (untargetedResult(state.page)) {
+      if (!$("targeted-overview").hidden || state.page.review_scope !== "matrix" || Object.keys(state.filters).some(k => k !== "review_scope")) {
+        action(async () => {
+          $("query-form").reset();
+          await query(0, { review_scope: "matrix" });
+        }, "正在回到上次檢閱的位置…");
+      }
+    } else if (state.page.overview) {
+      showTargetedOverview();
+    }
+    return;
+  }
   action(async () => {
     $("target-role").value = role;
     $("target-id").value = target;
@@ -503,7 +525,7 @@ export function resumePosition() {
     const filters = targeted
       ? { target_role: role, target_id: target, sample_id: sample, attention_only: attention }
       : {
-          review_scope: scope || state.page.review_scope || "matrix",
+          review_scope: untargetedResult(state.page) ? (scope || "matrix") : state.page.review_scope,
           ...(isDeltaMass(state.page) && sample ? { sample_id: sample } : {}),
         };
     if (mz !== undefined) filters.nearest_mz = mz;

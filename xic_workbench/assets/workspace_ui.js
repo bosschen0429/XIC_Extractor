@@ -118,13 +118,15 @@ function formatDuration(seconds) {
   if (m) return `${m} 分 ${String(s).padStart(2, "0")} 秒`;
   return `${s} 秒`;
 }
-const initialRoute = (() => {
-  const params = new URLSearchParams(window.location.hash.slice(1));
+const parseRoute = (hash = window.location.hash) => {
+  const params = new URLSearchParams(hash.slice(1));
   params.delete("launch");
   return params;
-})();
+};
+const initialRoute = parseRoute();
 const locations = new Map();
 const readers = new Map();
+let routeFallback = null;
 const session = `${Date.now()}-${Math.random()}`;
 let position = 0;
 let revision = 0;
@@ -138,6 +140,7 @@ history.replaceState(mark(), "");
 history.scrollRestoration = "manual";
 const navigation = {
   register(name, reader) { readers.set(name, reader); },
+  onRoute(handler) { routeFallback = handler; },
   setHash(params) {
     if (restoring) return;
     const text = params instanceof URLSearchParams ? params.toString() : String(params || "");
@@ -164,13 +167,31 @@ const navigation = {
   },
 };
 window.addEventListener("popstate", (event) => {
-  if (event.state?.xicNavigation !== session) return;
   revision += 1;
+  const currentRevision = revision;
+  if (event.state?.xicNavigation !== session) {
+    setTimeout(() => {
+      if (revision !== currentRevision) return;
+      restoring = true;
+      try {
+        routeFallback?.(parseRoute());
+      } finally { restoring = false; }
+    }, 0);
+    return;
+  }
   locations.set(position, capture());
   position = event.state.position;
   const location = locations.get(position);
-  if (!location) return;
-  const currentRevision = revision;
+  if (!location) {
+    setTimeout(() => {
+      if (revision !== currentRevision) return;
+      restoring = true;
+      try {
+        routeFallback?.(parseRoute());
+      } finally { restoring = false; }
+    }, 0);
+    return;
+  }
   setTimeout(() => {
     if (revision !== currentRevision) return;
     restoring = true;

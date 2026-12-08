@@ -220,10 +220,24 @@ try {
     prepareResult(initialReview.page);
     if (reloadedOnResult || initialReview.opened) showMode("result");
     if (reloadedOnResult) resumePosition();
-  } else if (!initialReview && (await session).defaults.source) {
+  } else if (reloadedOnResult || (!initialReview && (await session).defaults.source)) {
     showMode("result");
     showSourceForm(true);
   }
+  ui.navigation.onRoute((route) => {
+    const page = route.get("page");
+    if (page === "result") {
+      showMode("result");
+      resumePosition(route);
+      return;
+    }
+    const view = setupViews.includes(page)
+      ? page
+      : setupViews.includes(state.config.preferences.view)
+        ? state.config.preferences.view
+        : "targeted";
+    selectView(view, false);
+  });
   markBooted();
   checklist("targeted");
   checklist("untargeted");

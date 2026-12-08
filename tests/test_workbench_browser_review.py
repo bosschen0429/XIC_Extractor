@@ -1250,3 +1250,56 @@ def test_targeted_attention_chip_clears_read_first_and_persists_in_url(
     expect(page.locator("#active-filters")).to_be_hidden()
     expect(page.locator("#result-scope")).to_have_text("Analyte")
     assert "attention=1" not in page.evaluate("window.location.hash")
+
+
+def test_url_routing_handles_empty_result_reload_back_after_reload_and_batch_scope(
+    workbench, tmp_path
+):
+    from tests.inspector_fixtures import create_nearest_review_batch
+    from tests.xic_inspector_targeted_workbook_fixtures import (
+        write_rare_detection_workbook,
+    )
+
+    page = workbench
+    page.locator("#open-result").click()
+    expect(page.locator("#open-form")).to_be_visible()
+    page.reload()
+    expect(page.locator("#open-form")).to_be_visible()
+
+    page.locator("#open-tools").click()
+    expect(page.locator("#workspace-tools")).to_be_visible()
+    page.reload()
+    expect(page.locator("#workspace-tools")).to_be_visible()
+    page.go_back()
+    expect(page.locator("#open-form")).to_be_visible()
+
+    report, _ = create_nearest_review_batch(tmp_path)
+    page.locator("#source").fill(str(report))
+    page.locator("#open-form button[type=submit]").click()
+    page.locator("#scope-buttons button").filter(has_text="跨列競用").click()
+    expect(page.locator("#result-scope")).to_have_text("跨列競用")
+    matrix_hash = page.evaluate(
+        """() => {
+            const p = new URLSearchParams(window.location.hash.slice(1));
+            p.delete('scope');
+            p.set('mz', '123.4');
+            return '#' + p.toString();
+        }"""
+    )
+    page.evaluate("hash => window.location.replace(hash)", matrix_hash)
+    page.reload()
+    expect(page.locator("#result-scope")).to_have_text("矩陣")
+    expect(
+        page.locator('#active-filters [data-filter-chip="nearest_mz"]')
+    ).to_be_visible()
+
+    stale_hash = page.evaluate("window.location.hash")
+    workbook = write_rare_detection_workbook(tmp_path / "other.xlsx")
+    page.locator("#open-result").click()
+    page.locator("#source").fill(str(workbook))
+    page.locator("#open-form button[type=submit]").click()
+    expect(page.locator("#targeted-overview")).to_be_visible()
+    page.evaluate("hash => window.location.replace(hash)", stale_hash)
+    page.reload()
+    expect(page.locator("#targeted-overview")).to_be_visible()
+    expect(page.locator("#active-filters")).to_be_hidden()
