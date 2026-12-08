@@ -24,7 +24,15 @@ function fresh() {
   const epoch = ops.epoch;
   return () => epoch === ops.epoch;
 }
+let queryTimer = null;
+function clearQueryTimer() {
+  if (queryTimer !== null) {
+    clearTimeout(queryTimer);
+    queryTimer = null;
+  }
+}
 function supersede() {
+  clearQueryTimer();
   ops.epoch += 1;
   if (ops.queued?.opens) return;
   ops.queued?.resolve();
@@ -505,6 +513,20 @@ function renderPage(page) {
       : filtered ? `${count(page.matched_count)} / ${count(page.run_total)}` : count(page.run_total)),
   );
   if (nearest) $("list-summary").append(node("span", `≈ m/z ${page.nearest_mz}`, "list-sort"));
+  if (narrowed) {
+    const clear = node("button", "清除", "text-button");
+    clear.type = "button";
+    clear.id = "clear-query";
+    clear.dataset.idle = "";
+    if (!nearest) clear.classList.add("list-sort");
+    clear.addEventListener("click", () => {
+      clearQueryTimer();
+      for (const id of ["nearest-mz", "mz-min", "mz-max", "rt-min", "rt-max"]) $(id).value = "";
+      validateNearestMz();
+      action(() => query(0, queryFields()), "正在讀取全批結果…");
+    });
+    $("list-summary").append(clear);
+  }
   syncPath();
   $("nearest-results-note").hidden = !(nearest && page.missing_mz_count);
   $("nearest-results-note").textContent = nearest && page.missing_mz_count
@@ -723,7 +745,18 @@ $("open-form").addEventListener("submit", (event) => {
 $("nearest-mz").addEventListener("input", validateNearestMz);
 $("query-form").addEventListener("submit", (event) => {
   event.preventDefault();
+  clearQueryTimer();
   action(() => query(0, queryFields()), "正在搜尋全批結果…");
+});
+$("query-form").addEventListener("input", (event) => {
+  if (!event.target.matches("input")) return;
+  clearQueryTimer();
+  if (event.target.id === "nearest-mz" && !validateNearestMz()) return;
+  queryTimer = setTimeout(() => {
+    queryTimer = null;
+    if (!state.page || opening() || !validateNearestMz()) return;
+    action(() => query(0, queryFields()), "正在搜尋全批結果…");
+  }, 250);
 });
 $("query-form").addEventListener("keydown", (event) => {
   if (event.key !== "Enter" || !event.target.matches("input")) return;
@@ -732,16 +765,21 @@ $("query-form").addEventListener("keydown", (event) => {
 });
 $("target-role").addEventListener("change", () => {
   $("target-id").value = "";
+  state.filters = { ...state.filters, attention_only: false };
   action(() => query(0, queryFields()), "正在更新類別結果…");
 });
-for (const id of ["target-id", "target-sample"]) {
-  $(id).addEventListener("change", () =>
-    action(() => query(0, queryFields()), "正在更新結果…"),
-  );
-}
+$("target-id").addEventListener("change", () => {
+  state.filters = { ...state.filters, attention_only: false };
+  action(() => query(0, queryFields()), "正在更新結果…");
+});
+$("target-sample").addEventListener("change", () =>
+  action(() => query(0, queryFields()), "正在更新結果…"),
+);
 $("batch-title").addEventListener("click", () => {
   if (showingCuration()) {
-    browseUntargetedScope("matrix");
+    const scope = state.page?.review_scope;
+    const keep = scope && (scope !== "curation_removed" || state.page?.overview?.curation_removed_count);
+    browseUntargetedScope(keep ? scope : "matrix");
     return;
   }
   if (untargetedResult(state.page) || !state.page?.overview || !$("targeted-overview").hidden) return;

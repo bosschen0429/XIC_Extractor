@@ -1185,3 +1185,23 @@ def test_read_first_keeps_its_scope_when_a_sample_is_chosen(workbench, tmp_path)
     expect(page.locator("#selection-empty")).to_be_visible()
     expect(page.locator("#selection-empty")).to_contain_text("需先看")
     expect(page.locator("#result-scope")).to_have_text("需先看")
+    page.locator("#target-id").select_option("")
+    expect(page.locator("#result-scope")).to_have_text("全部目標")
+    expect(page.locator("#item-list .item")).to_have_count(2)
+
+
+def test_untargeted_search_runs_live_and_clears_via_summary_button(workbench, tmp_path):
+    from tests.inspector_fixtures import create_nearest_review_batch
+
+    page = workbench
+    report, _ = create_nearest_review_batch(tmp_path)
+    _open_results(page)
+    page.locator("#source").fill(str(report))
+    page.locator("#open-form button[type=submit]").click()
+    expect(page.locator("#item-list .item")).to_have_count(25)
+    page.locator("#nearest-mz").fill("123.4")
+    expect(page.locator("#clear-query")).to_be_visible()
+    expect(page.locator("#list-summary")).to_contain_text("≈ m/z 123.4")
+    page.locator("#clear-query").click()
+    expect(page.locator("#nearest-mz")).to_have_value("")
+    expect(page.locator("#clear-query")).to_have_count(0)

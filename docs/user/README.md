@@ -41,7 +41,7 @@
 2. **結果** 選 Targeted 的 `xic_results_*.xlsx`，或 Untargeted 的結果資料夾。
 3. 按 **開啟結果**。
 
-點左上角的 logo 回到設定；Targeted 結果按上方的結果名稱回整批總覽。
+按上方的 **Targeted** 或 **Untargeted** 回到設定；Targeted 結果按結果名稱回整批總覽。
 
 重看不會重算，也不需要 RAW。只有要看 XIC 時才需要原 RAW 檔。
 

@@ -1527,3 +1527,24 @@ def test_curve_roles_keep_distinct_lines_in_curve_review(review_page):
         "lines=>lines.map(line=>line.getAttribute('stroke-dasharray'))"
     )
     assert len(set(dashes)) == 2
+
+
+def test_clear_focus_button_restores_curve_emphasis(review_page):
+    page = review_page
+    page.set_content('<div id="host"></div>')
+    _load_view_assets(page)
+    page.evaluate(
+        "payload=>XicInspector.mount(document.getElementById('host'),payload,{mode:'curves'})",
+        build_peak_comparison_payload(),
+    )
+    row_a = page.locator('#host tr[data-sample-id="A"]')
+    line_b = page.locator('#host svg[data-curve-chart] polyline[data-sample-id="B"]')
+    clear = page.locator("#host [data-curve-clear]")
+    row_a.locator("[data-curve-focus]").click()
+    expect(clear).to_be_visible()
+    expect(row_a).to_have_class(re.compile(r"\bis-pinned\b"))
+    expect(line_b).to_have_css("opacity", "0.15")
+    clear.click()
+    expect(clear).to_be_hidden()
+    expect(row_a).not_to_have_class(re.compile(r"\bis-pinned\b"))
+    expect(line_b).to_have_css("opacity", "0.92")

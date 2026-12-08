@@ -39,6 +39,19 @@ function chooseFile(field, kind) {
   button.dataset.analysisIdle = "";
   return button;
 }
+function clearFile(field) {
+  const button = el("button", "恢復預設", "text-button");
+  button.type = "button";
+  button.dataset.clearFile = `curation-${field}`;
+  button.dataset.analysisIdle = "";
+  button.onclick = () => {
+    const input = $(`curation-${field}`);
+    input.value = "";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  return button;
+}
 
 function loadCurationSource(sourceDir) {
   $("curation-sample_metadata").value = "";
@@ -90,7 +103,7 @@ function renderSources(list, detection, error) {
       const path = $(`curation-${field}`).value;
       if (path)
         item("todo", label, `選擇的檔案 ${pathTail(path)}`)
-          .querySelector("small").append(" ", chooseFile(field, kind));
+          .querySelector("small").append(" ", chooseFile(field, kind), " ", clearFile(field));
     }
   }
   else if (detection) {
@@ -106,7 +119,9 @@ function renderSources(list, detection, error) {
             confirmed: "RAW 資料夾已確認的樣本資訊",
           }[source.kind],
     );
-    samples.querySelector("small").append(" ", chooseFile(...fileFor.group_presence));
+    if (!source) samples.querySelector("small").append(" ", chooseFile(...fileFor.group_presence));
+    else if (source.kind === "file")
+      samples.querySelector("small").append(" ", chooseFile(...fileFor.group_presence), " ", clearFile("sample_metadata"));
     if (detection.current_samples) {
       const use = el("button", "改用目前的樣本設定", "text-button current-samples");
       use.type = "button";
@@ -127,7 +142,9 @@ function renderSources(list, detection, error) {
         ? "本次未宣告"
         : `${istd.kind === "file" ? `選擇的檔案 ${pathTail(istd.label)}` : istd.label}（${detection.istd_count} 個 ISTD，一律保留）`,
     );
-    istdLine.querySelector("small").append(" ", chooseFile("istd", "targets"));
+    if (!istd) istdLine.querySelector("small").append(" ", chooseFile("istd", "targets"));
+    else if (istd.kind === "file")
+      istdLine.querySelector("small").append(" ", chooseFile("istd", "targets"), " ", clearFile("istd"));
   }
 }
 function renderCuration(snapshot) {
@@ -174,7 +191,9 @@ function renderCuration(snapshot) {
     block.append(toggle);
     if (step.list_label) {
       const list = el("small", step.list_label, "subtle");
-      if (fileFor[step.key]) list.append(" ", chooseFile(...fileFor[step.key]));
+      const file = fileFor[step.key];
+      if (file && $(`curation-${file[0]}`).value)
+        list.append(" ", chooseFile(...file), " ", clearFile(file[0]));
       block.append(list);
     }
     if (unavailable) {

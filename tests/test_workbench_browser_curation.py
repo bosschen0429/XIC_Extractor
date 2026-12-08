@@ -1003,15 +1003,20 @@ def test_group_presence_starts_from_a_preset_and_each_gate_can_be_adjusted(
     expect(preview).to_contain_text("Stable 通過 1 列、MNAR 未套用、QC 刪除 0 列")
 
 
-def test_detected_sample_source_can_be_replaced_after_a_bad_choice(
+def test_missing_sample_source_recovers_from_bad_choice_and_can_reset(
     workbench, fake_runs, tmp_path, monkeypatch, browser_errors
 ):
-    from tests.matrix_curation_fixtures import sample_rows
+    from tests.matrix_curation_fixtures import alignment_output, sample_rows
     from xic_extractor.samples.metadata import SAMPLE_METADATA_COLUMNS
     from xic_extractor.tabular_io import write_tsv
 
     page = workbench
     _open_curation_folder(page, tmp_path, fake_runs)
+    expect(page.locator('[data-browse="curation-sample_metadata"]')).to_have_count(0)
+
+    existing = alignment_output(tmp_path / "existing")
+    page.locator("#open-result").click()
+    _open_curation_review(page, _published_run(existing)["evidence"].report_path)
     picker = page.locator('[data-browse="curation-sample_metadata"]')
     expect(picker).to_be_visible()
     bad = tmp_path / "bad-samples.tsv"
@@ -1031,3 +1036,19 @@ def test_detected_sample_source_can_be_replaced_after_a_bad_choice(
     picker.click()
     expect(page.locator("#curation-group_presence-stable_min")).to_be_enabled()
     expect(page.locator("#curation-source")).to_contain_text("good-samples.tsv")
+    page.locator('[data-clear-file="curation-sample_metadata"]').click()
+    expect(page.locator("#curation-sample_metadata")).to_have_value("")
+    expect(page.locator("#curation-step-group_presence")).to_be_disabled()
+
+
+def test_curation_breadcrumb_returns_to_previous_review_scope(
+    workbench, fake_runs, tmp_path
+):
+    page = workbench
+    _open_curation_folder(page, tmp_path, fake_runs)
+    page.locator("#curation-preview .review-link").nth(1).click()
+    expect(page.locator("#result-scope")).to_have_text("移除")
+    page.locator("#adjust-curation").click()
+    expect(page.locator("#result-scope")).to_have_text("整理矩陣")
+    page.locator("#batch-title").click()
+    expect(page.locator("#result-scope")).to_have_text("移除")

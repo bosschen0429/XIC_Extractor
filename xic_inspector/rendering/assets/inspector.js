@@ -381,7 +381,7 @@
       return true;
     }
     if(event.target.closest('[data-curve-clear]')){
-      curveUi.pinned=null;hideCurveTooltip();return true;
+      curveUi.pinned=null;hideCurveTooltip();applyCurveEmphasis();return true;
     }
     const focus=event.target.closest('[data-curve-focus]');
     if(focus){
