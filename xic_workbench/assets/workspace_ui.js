@@ -118,6 +118,11 @@ function formatDuration(seconds) {
   if (m) return `${m} 分 ${String(s).padStart(2, "0")} 秒`;
   return `${s} 秒`;
 }
+const initialRoute = (() => {
+  const params = new URLSearchParams(window.location.hash.slice(1));
+  params.delete("launch");
+  return params;
+})();
 const locations = new Map();
 const readers = new Map();
 const session = `${Date.now()}-${Math.random()}`;
@@ -133,6 +138,13 @@ history.replaceState(mark(), "");
 history.scrollRestoration = "manual";
 const navigation = {
   register(name, reader) { readers.set(name, reader); },
+  setHash(params) {
+    if (restoring) return;
+    const text = params instanceof URLSearchParams ? params.toString() : String(params || "");
+    const target = `${window.location.pathname}${window.location.search}${text ? `#${text}` : ""}`;
+    if (`${window.location.pathname}${window.location.search}${window.location.hash}` === target) return;
+    history.replaceState(mark(), "", target);
+  },
   push() {
     if (restoring) return;
     locations.set(position, capture());
@@ -250,6 +262,7 @@ export {
   setFontScale,
   formatDuration,
   navigation,
+  initialRoute,
   trackWindow,
   openSession,
 };

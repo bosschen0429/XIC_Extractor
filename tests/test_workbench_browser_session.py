@@ -25,7 +25,7 @@ pytest_plugins = ("tests.browser_diagnostics",)
 
 
 def test_launch_capability_is_removed_after_session_exchange(workbench):
-    assert urlsplit(workbench.url).fragment == ""
+    assert "launch=" not in urlsplit(workbench.url).fragment
 
 
 def test_desktop_relaunch_authenticates_a_browser_without_session_cookie(
@@ -48,7 +48,7 @@ def test_desktop_relaunch_authenticates_a_browser_without_session_cookie(
                     page.goto(reopened_url)
                 assert exchange.value.status == 200
                 expect(page.locator("#t-data_dir")).to_be_visible()
-                assert urlsplit(page.url).fragment == ""
+                assert "launch=" not in urlsplit(page.url).fragment
 
 
 def test_launch_result_that_cannot_open_stays_at_the_source_with_its_error(

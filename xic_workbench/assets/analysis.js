@@ -17,6 +17,7 @@ import {
   bindSetup,
   checklist,
   firstVisit,
+  initialSetupView,
   registerNavigation,
   reloadedOnResult,
   selectView,
@@ -207,9 +208,10 @@ try {
   renderRoleSummary("untargeted");
   renderResults();
   selectView(
-    setupViews.includes(state.config.preferences.view)
-      ? state.config.preferences.view
-      : "targeted",
+    initialSetupView ||
+      (setupViews.includes(state.config.preferences.view)
+        ? state.config.preferences.view
+        : "targeted"),
     false,
   );
   renderJob();

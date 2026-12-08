@@ -10,29 +10,22 @@ import {
   status,
   ui,
 } from "./analysis_ui.js";
-import { showSourceForm } from "./workspace.js";
-import { navigation } from "./workspace_ui.js";
+import { showSourceForm, syncReviewUrl } from "./workspace.js";
+import { initialRoute, navigation } from "./workspace_ui.js";
 
 export function dirty(kind, value = true) {
   setDirty(kind, value);
   checklist(kind);
 }
 export const showingResult = () => document.body.dataset.mode === "result";
-const savedMode = (() => {
-  try {
-    return sessionStorage.getItem("xic-mode");
-  } catch {
-    return null;
-  }
-})();
-export const reloadedOnResult = savedMode === "result";
-export const firstVisit = savedMode === null;
+const initialPage = initialRoute.get("page");
+export const reloadedOnResult = initialPage === "result";
+export const firstVisit = initialPage === null;
+export const initialSetupView = ["targeted", "untargeted", "tools"].includes(initialPage)
+  ? initialPage
+  : null;
 export function showMode(mode) {
   document.body.dataset.mode = mode;
-  try {
-    sessionStorage.setItem("xic-mode", mode);
-  } catch {
-  }
   $("analysis-root").hidden = mode === "result";
   $("analysis-result").hidden = mode !== "result";
   document.dispatchEvent(new CustomEvent("xic:page-layout"));
@@ -48,6 +41,8 @@ export function showMode(mode) {
     "aria-current",
     mode === "setup" && state.view === "tools" ? "page" : "false",
   );
+  if (mode === "result") syncReviewUrl();
+  else if (state.view) navigation.setHash(new URLSearchParams({ page: state.view }));
 }
 export function showResult() {
   if (!showingResult()) navigation.push();

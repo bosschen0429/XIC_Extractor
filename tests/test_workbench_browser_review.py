@@ -189,7 +189,7 @@ def test_matrix_search_sends_only_nearest_mz_and_rejects_invalid_input(
         expect(page.locator("#nearest-mz-error")).to_contain_text("大於 0 的 m/z")
         assert not page.locator("#query-form").evaluate("form => form.checkValidity()")
         page.locator("#nearest-mz").press("Enter")
-        expect(page.locator("#list-summary")).to_contain_text("123.4")
+        expect(page.locator("#active-filters")).to_contain_text("123.4")
     page.locator("#nearest-mz").fill("123.4000")
     expect(page.locator("#nearest-mz-error")).to_be_hidden()
     page.locator("#nearest-mz").press("Enter")
@@ -1190,7 +1190,7 @@ def test_read_first_keeps_its_scope_when_a_sample_is_chosen(workbench, tmp_path)
     expect(page.locator("#item-list .item")).to_have_count(2)
 
 
-def test_untargeted_search_runs_live_and_clears_via_summary_button(workbench, tmp_path):
+def test_untargeted_search_runs_live_and_clears_via_filter_chips(workbench, tmp_path):
     from tests.inspector_fixtures import create_nearest_review_batch
 
     page = workbench
@@ -1200,8 +1200,53 @@ def test_untargeted_search_runs_live_and_clears_via_summary_button(workbench, tm
     page.locator("#open-form button[type=submit]").click()
     expect(page.locator("#item-list .item")).to_have_count(25)
     page.locator("#nearest-mz").fill("123.4")
-    expect(page.locator("#clear-query")).to_be_visible()
-    expect(page.locator("#list-summary")).to_contain_text("≈ m/z 123.4")
-    page.locator("#clear-query").click()
+    mz_chip = page.locator('#active-filters [data-filter-chip="nearest_mz"]')
+    expect(mz_chip).to_contain_text("m/z ≈ 123.4")
+    expect(page.locator("#clear-all-filters")).to_have_count(0)
+    assert "mz=123.4" in page.evaluate("window.location.hash")
+
+    page.locator("#review-range-filters summary").click()
+    page.locator("#rt-min").fill("1")
+    rt_chip = page.locator('#active-filters [data-filter-chip="rt_range"]')
+    expect(rt_chip).to_contain_text("RT ≥ 1 min")
+    expect(page.locator("#clear-all-filters")).to_be_visible()
+
+    page.reload()
+    expect(
+        page.locator('#active-filters [data-filter-chip="nearest_mz"]')
+    ).to_contain_text("m/z ≈ 123.4")
+    expect(
+        page.locator('#active-filters [data-filter-chip="rt_range"]')
+    ).to_contain_text("RT ≥ 1 min")
+    page.locator("#clear-all-filters").click()
     expect(page.locator("#nearest-mz")).to_have_value("")
-    expect(page.locator("#clear-query")).to_have_count(0)
+    expect(page.locator("#rt-min")).to_have_value("")
+    expect(page.locator("#active-filters")).to_be_hidden()
+
+
+def test_targeted_attention_chip_clears_read_first_and_persists_in_url(
+    workbench, tmp_path
+):
+    from tests.xic_inspector_targeted_workbook_fixtures import (
+        write_rare_detection_workbook,
+    )
+
+    page = workbench
+    workbook = write_rare_detection_workbook(tmp_path / "rare-chip.xlsx")
+    _open_results(page)
+    page.locator("#source").fill(str(workbook))
+    page.locator("#open-form button[type=submit]").click()
+    page.locator("#targeted-overview tbody tr").filter(has_text="Analyte").locator(
+        ".focus-link"
+    ).click()
+    chip = page.locator('#active-filters [data-filter-chip="attention"]')
+    expect(chip).to_contain_text("需先看")
+    assert "attention=1" in page.evaluate("window.location.hash")
+    page.reload()
+    expect(
+        page.locator('#active-filters [data-filter-chip="attention"]')
+    ).to_contain_text("需先看")
+    page.locator('#active-filters [data-filter-chip="attention"]').click()
+    expect(page.locator("#active-filters")).to_be_hidden()
+    expect(page.locator("#result-scope")).to_have_text("Analyte")
+    assert "attention=1" not in page.evaluate("window.location.hash")
