@@ -1,16 +1,11 @@
 # Triage Labels
 
-This file owns the issue-readiness labels used by repo workflows and templates.
-The planning owner defines when an issue changes state; this file defines the
-exact GitHub label vocabulary.
+本頁定義 repo workflows、模板與 `/triage` 共用的 GitHub issue 標籤詞彙（不可自造同義標籤，使用前確認標籤已存在於 GitHub repo 設定）：
 
 | Label | Meaning |
 | --- | --- |
-| `needs-triage` | Maintainer must evaluate the issue |
-| `needs-info` | A material input or frozen contract is missing |
-| `ready-for-agent` | The implementation issue is fully specified and unblocked |
-| `ready-for-human` | Implementation or judgment requires a human |
-| `wontfix` | The issue will not be actioned |
-
-Ensure a label exists in GitHub repository metadata before a template,
-automation, or workflow relies on it. Do not create synonyms for these states.
+| `needs-triage` | 待維護者評估 |
+| `needs-info` | 缺少關鍵輸入或凍結契約 |
+| `ready-for-agent` | 規格完整且無阻塞，可交給 agent 實作 |
+| `ready-for-human` | 需人工實作或判斷 |
+| `wontfix` | 不予處理 |

@@ -1,43 +1,22 @@
 # Issue Tracker: GitHub
 
-Issues and PRDs for this repo live as GitHub issues. Use the `gh` CLI for all operations.
-This file owns GitHub mechanics only. What an Issue and PR contain is in
-[`delivery.md`](delivery.md).
+本 repo 的 Issue 與 PRD 放於 GitHub Issues，一律以 `gh` CLI 操作。交付與驗收規則見 [delivery.md](delivery.md)；標籤詞彙見 [triage-labels.md](triage-labels.md)。
 
-## Conventions
+## 基本規則
 
-Use `--body-file` for multiline text. Read
-only the fields or comments needed for the decision; paginate when an exhaustive
-inventory is required. A limited issue list is not a complete census.
-
-## Pull requests as a triage surface
-
-**PRs as a request surface: no.** _(Set to `yes` if this repo treats external PRs as feature requests; `/triage` reads this flag.)_
-
-GitHub shares one number space across issues and PRs, so a bare `#42` may be either — resolve with `gh pr view 42` and fall back to `gh issue view 42`.
-
-## When a skill says "publish to the issue tracker"
-
-For an authorized publication, create a GitHub issue. A request for a draft
-ends with the draft; the skill's publishing step is not authorization.
-
-## When a skill says "fetch the relevant ticket"
-
-Read the selected issue as above. Include comments when they carry the current
-scope, acceptance, or evidence needed for the task.
+- 多行內文使用 `--body-file`；只讀決策所需欄位，需完整盤點時才分頁。
+- **PRs as a request surface: no.** _(`/triage` 讀取此旗標)_
+- GitHub 共用 Issue/PR 編號：裸 `#42` 先試 `gh pr view 42`，再退回 `gh issue view 42`。
+- 當 skill 要求「發布到 issue tracker」時，須先獲授權才建立 GitHub issue（要求「草稿」即止於草稿）；「抓取相關 ticket」時一併讀取含現行範圍、驗收或證據的留言。
 
 ## Wayfinding operations
 
-Used by `/wayfinder`. Wayfinder children resolve decisions; they do not become
-implementation work by receiving a task label. When the route is clear, keep
-the same parent issue and open implementation children under it, each with its
-own outcome and acceptance. A child carrying an
-implementation contract is excluded from the Wayfinder frontier even when a
-legacy `wayfinder:*` label remains.
+供 `/wayfinder` 使用。Wayfinder 子票只解決策，不因加 task label 變成實作票；路線明確後在同父 Issue 下另開實作子票（含各自 outcome 與 acceptance）。帶實作契約的子票一律排除於 Wayfinder frontier 之外（即使殘留 `wayfinder:*` 標籤）。
 
-- **Map**: a single issue labelled `wayfinder:map`, holding the Notes / Decisions-so-far / Fog body. `gh issue create --label wayfinder:map`.
-- **Decision ticket**: an issue linked to the map as a GitHub sub-issue (`gh api` on the sub-issues endpoint). Where sub-issues aren't enabled, add the child to a task list in the map body and put `Part of #<map>` at the top of the child body. Labels: `wayfinder:<type>` (`research`/`prototype`/`grilling`/`task`). Once claimed, the ticket is assigned to the driving dev.
-- **Blocking**: GitHub's **native issue dependencies** are the canonical, UI-visible schedule gate. Add an edge with `gh api --method POST repos/<owner>/<repo>/issues/<child>/dependencies/blocked_by -F issue_id=<blocker-db-id>`, where `<blocker-db-id>` is the blocker's numeric **database id** (`gh api repos/<owner>/<repo>/issues/<n> --jq .id`, _not_ the `#number` or `node_id`). GitHub reports `issue_dependencies_summary.blocked_by` (open blockers only — the live gate). Where dependencies aren't available, fall back to a `Blocked by: #<n>, #<n>` line at the top of the child body. A ticket is unblocked when every blocker is closed. Native blocking does not define an implementation handoff.
-- **Frontier query**: list only open decision children with a `wayfinder:<type>` label and `## Question` body (`gh issue list --state open`, scoped to the map's sub-issues / task list); exclude children carrying an implementation contract, then drop any with an open blocker (`issue_dependencies_summary.blocked_by > 0`, or an open issue in the `Blocked by` line) or an assignee. First in map order wins.
-- **Claim**: `gh issue edit <n> --add-assignee @me` — the session's first write.
-- **Resolve decision ticket**: `gh issue comment <n> --body "<answer>"`, then `gh issue close <n>`, then append a context pointer (gist + link) to the map's Decisions-so-far. Implementation children close when their acceptance is met ([`delivery.md`](delivery.md#closing)).
+- **Map**：單一標記 `wayfinder:map` 的 issue，正文含 Notes / Decisions-so-far / Fog（`gh issue create --label wayfinder:map`）。
+- **Decision ticket**：以 GitHub sub-issues 關聯至 map（不支援時加入 map task list 並在子票開頭寫 `Part of #<map>`）；標籤 `wayfinder:<type>`（`research`/`prototype`/`grilling`/`task`）。
+- **Blocking**：優先使用 GitHub 原生 issue dependencies：
+  `gh api --method POST repos/<owner>/<repo>/issues/<child>/dependencies/blocked_by -F issue_id=<blocker-db-id>`（`<blocker-db-id>` 為 `gh api repos/<owner>/<repo>/issues/<n> --jq .id` 的數字資料庫 ID，非 `#number` 或 `node_id`）。不支援時退回子票開頭寫 `Blocked by: #<n>, #<n>`。
+- **Frontier query**：只列 open、具 `wayfinder:<type>` 與 `## Question` 的決策子票；排除帶實作契約、有未關閉 blocker（`issue_dependencies_summary.blocked_by > 0`）或已有 assignee 者，按 map 順序取第一個。
+- **Claim**：`gh issue edit <n> --add-assignee @me`（session 第一個寫入動作）。
+- **Resolve**：`gh issue comment <n> --body "<answer>"` → `gh issue close <n>` → 補摘要與連結至 map 的 Decisions-so-far。實作子票於驗收達成後關閉（見 [delivery.md](delivery.md#closing)）。
