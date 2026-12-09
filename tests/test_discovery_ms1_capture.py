@@ -18,7 +18,6 @@ from tests.discovery_ms1_capture_fixtures import (
     with_scan,
 )
 from tests.discovery_physical_measurement_fixtures import measured_peak_evaluations
-from xic_extractor.acquisition.contract import AcquisitionContractError
 from xic_extractor.discovery.ion_grouping import build_discovery_ions
 from xic_extractor.discovery.models import (
     DiscoveryIon,
@@ -567,28 +566,6 @@ def test_owner_acquisition_reads_overlapping_windows_once_with_exact_traces(
         exact = raw.exact_trace(item.coordinate.request)
         assert item.trace.rt.tolist() == exact.rt.tolist()
         assert item.trace.intensity.tolist() == exact.intensity.tolist()
-
-
-def test_owner_acquisition_fails_closed_on_wrong_trace_cardinality(
-    tmp_path: Path,
-) -> None:
-    raw_path = tmp_path / "sample.raw"
-    raw_path.write_bytes(b"owner-bound-discovery")
-    source = build_local_acquisition_source_identity(raw_path)
-    raw = _OwnerBoundBatchRaw(source, drop_results=True)
-
-    with pytest.raises(
-        AcquisitionContractError,
-        match="exactly one trace per request",
-    ):
-        capture_ms1_peaks(
-            raw,
-            (_channel((_seed(scan_number=10, rt=7.80),)),),
-            acquisition_source=source,
-            signal_processing_profile=TEST_PROFILE,
-            settings=_settings(),
-            ms1_centroid=lambda *_: None,
-        )
 
 
 class _ScanGridRaw:

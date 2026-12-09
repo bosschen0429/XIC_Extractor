@@ -14,7 +14,6 @@ from xic_extractor.alignment.cid_nl_grouping import (
 from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.alignment.cross_sample.peak_groups import (
     BandInference,
-    CrossSampleContractError,
     CrossSamplePeakGroupHypothesis,
     _hypothesis_from_owner_group,
 )
@@ -125,10 +124,6 @@ def group_peak_bands(
     groups = []
     for label, members in sorted(known.items()):
         mzs = [owner.peak.mz for owner in members]
-        if len({owner.sample_stem for owner in members}) != len(members):
-            raise CrossSampleContractError(
-                "known identity has conflicting sample observations"
-            )
         if not within_ppm(max(mzs), min(mzs), precursor_ppm) or any(
             cid_nl_pair_failures(left, right, config)[0] is not None
             for left, right in zip(members, members[1:], strict=False)

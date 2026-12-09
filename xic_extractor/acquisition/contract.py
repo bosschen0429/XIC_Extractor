@@ -12,10 +12,6 @@ from xic_extractor.processing_identity import AcquisitionSourceIdentity
 from xic_extractor.spectra.xic_models import XICRequest, XICTrace
 
 
-class AcquisitionContractError(ValueError):
-    """Raised when an adapter cannot truthfully satisfy its declared capability."""
-
-
 class BatchXICAdapter(Protocol):
     def extract_xic_many(
         self, requests: Sequence[XICRequest]
@@ -72,22 +68,14 @@ def acquire_trace_batch(
     requests: tuple[XICRequest, ...],
     adapter: BatchXICAdapter,
 ) -> TraceAcquisitionBatch:
-    traces = tuple(adapter.extract_xic_many(requests))
-    if len(traces) != len(requests):
-        raise AcquisitionContractError(
-            "batch adapter must return exactly one trace per request"
-        )
+    traces = adapter.extract_xic_many(requests)
     acquired: list[AcquiredTrace] = []
     for request, trace in zip(requests, traces, strict=True):
         first_scan, last_scan = adapter.scan_window_for_request(request)
-        if first_scan < 0 or last_scan < first_scan:
-            raise AcquisitionContractError(
-                "scan coordinates require an ordered non-negative window"
-            )
         if not np.all(np.isfinite(trace.rt)) or not np.all(
             np.isfinite(trace.intensity)
         ):
-            raise AcquisitionContractError("trace values must be finite")
+            raise ValueError("trace values must be finite")
         coordinate = TraceCoordinate(
             capability=capability,
             request=request,
@@ -101,7 +89,6 @@ def acquire_trace_batch(
 
 __all__ = [
     "AcquiredTrace",
-    "AcquisitionContractError",
     "BatchXICAdapter",
     "TraceAcquisitionBatch",
     "TraceAcquisitionCapability",

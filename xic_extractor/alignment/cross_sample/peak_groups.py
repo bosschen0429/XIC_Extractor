@@ -13,7 +13,6 @@ from dataclasses import dataclass, field
 from typing import Literal, TypeAlias
 
 from xic_extractor.alignment.cross_sample.identity_models import (
-    CrossSampleContractError,
     CrossSampleGroupDisposition,
     CrossSampleGroupMemberSubject,
     CrossSampleNeighborhoodStatus,
@@ -176,7 +175,6 @@ __all__ = (
     "accepted_membership_risks",
     "member_risk_batches",
     "MemberRiskBatch",
-    "CrossSampleContractError",
     "CrossSampleGroupDisposition",
     "CrossSampleGroupMemberSubject",
     "CrossSampleNeighborhoodStatus",

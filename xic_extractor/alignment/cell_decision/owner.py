@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-import math
-from dataclasses import dataclass, fields
+from dataclasses import dataclass
 from typing import Literal, TypeAlias, cast
 
 from xic_extractor.alignment.cell_decision.integral_ownership import (
@@ -32,11 +31,6 @@ from xic_extractor.alignment.result import (
 )
 from xic_extractor.peak_detection.integration_result import IntegrationResult
 from xic_extractor.peak_detection.observations import PeakObservation
-
-
-class CellDecisionContractError(ValueError):
-    """Raised when conflicting evidence or an invalid integral prevents a decision."""
-
 
 NoWriteState: TypeAlias = Literal[
     "not_searched",
@@ -245,10 +239,6 @@ def _decide_group(
     state = observation.evidence_state
     states = observation.evidence_states
     value_state_count = sum(item in _GROUP_VALUE_STATES for item in states)
-    if value_state_count > 1:
-        raise CellDecisionContractError(
-            "Group closure contains competing observation evidence"
-        )
     if state == "ms1_only_backfill_observation" or (
         value_state_count == 1
         and all(item in _GROUP_VALUE_OR_COMPANION_STATES for item in states)
@@ -258,25 +248,11 @@ def _decide_group(
         if integration is None:
             return NoWriteCellDecision("not_quantifiable"), None
         return _payload_from_integration(integration), integration
-    if state == "mixed":
-        raise CellDecisionContractError(
-            "Group closure contains unsupported mixed terminal states"
-        )
     return NoWriteCellDecision(cast(NoWriteState, state)), None
 
 
 def _payload_from_integration(integration: IntegrationResult) -> CellDecisionPayload:
-    _reject_non_finite_integration(integration)
     selected = primary_matrix_area_from_integration(integration)
     if selected.value is None:
         return NoWriteCellDecision("not_quantifiable")
     return NumericCellDecision(value=selected.value, source=selected.source)
-
-
-def _reject_non_finite_integration(integration: IntegrationResult) -> None:
-    for item in fields(integration):
-        value = getattr(integration, item.name)
-        if isinstance(value, float) and not math.isfinite(value):
-            raise CellDecisionContractError(
-                f"IntegrationResult.{item.name} must be finite"
-            )

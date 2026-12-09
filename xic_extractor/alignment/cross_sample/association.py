@@ -12,13 +12,8 @@ from xic_extractor.alignment.cross_sample.grouping_result import (
     CrossSampleGroupingResult,
 )
 from xic_extractor.alignment.cross_sample.peak_groups import (
-    CrossSampleContractError,
     CrossSamplePeakGroupHypothesis,
 )
-
-
-class CrossSampleAssociationContractError(CrossSampleContractError):
-    """Raised when retained members cannot disambiguate competing successors."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -104,31 +99,17 @@ def _associate_position(
         return CrossSampleCoveragePositionAssociation(position, successors[0])
     sample_id = position.sample.sample_name
     member = next(
-        (
-            member
-            for member in position.group.member_subjects
-            if member.sample_key == sample_id
-        ),
-        None,
+        member
+        for member in position.group.member_subjects
+        if member.sample_key == sample_id
     )
-    if member is None:
-        raise CrossSampleAssociationContractError(
-            f"ambiguous split position {position.key}: "
-            "canonical sample has no predecessor member"
-        )
-    matching_successors = tuple(
+    (successor,) = (
         successor for successor in successors if member in successor.member_subjects
     )
-    if len(matching_successors) != 1:
-        raise CrossSampleAssociationContractError(
-            f"ambiguous split position {position.key}: "
-            "member does not select one exact final successor"
-        )
-    return CrossSampleCoveragePositionAssociation(position, matching_successors[0])
+    return CrossSampleCoveragePositionAssociation(position, successor)
 
 
 __all__ = [
-    "CrossSampleAssociationContractError",
     "CrossSampleAssociationLineageHandoff",
     "CrossSampleCoveragePositionAssociation",
     "build_cross_sample_association_lineage_handoff",

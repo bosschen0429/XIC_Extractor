@@ -19,10 +19,6 @@ CrossSampleGroupDisposition: TypeAlias = Literal[
 CrossSampleNeighborhoodStatus: TypeAlias = Literal["assessable", "unassessable"]
 
 
-class CrossSampleContractError(ValueError):
-    """Raised when cross-sample evidence does not identify a unique assignment."""
-
-
 @dataclass(frozen=True, slots=True)
 class CrossSampleGroupMemberSubject:
     sample_key: str
@@ -51,7 +47,6 @@ def canonical_group_members(
 
 
 __all__ = (
-    "CrossSampleContractError",
     "CrossSampleGroupDisposition",
     "CrossSampleGroupMemberSubject",
     "CrossSampleNeighborhoodStatus",
