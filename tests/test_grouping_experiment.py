@@ -137,19 +137,26 @@ def test_regroup_rejects_wrong_setting_types_in_json_and_cli(tmp_path, override)
         read_grouping_inputs(snapshot)
 
 
-@pytest.mark.parametrize("field", ["mz", "raw_scan_indices", "rt_width_min"])
-def test_snapshot_rejects_corrupt_measurement_of_a_selected_peak(tmp_path, field):
+@pytest.mark.parametrize(
+    ("field", "invalid"),
+    [
+        ("mz", 0),
+        ("raw_scan_indices", [999]),
+        ("rt_width_min", 999),
+        ("height_raw", True),
+        ("ms1_morphology_trace_window_points", 9.5),
+    ],
+)
+def test_snapshot_rejects_corrupt_measurement_of_a_selected_peak(
+    tmp_path, field, invalid
+):
     path = _two_sample_snapshot(tmp_path / "grouping-inputs.json.gz")
 
     def corrupt(payload):
         owner = payload["worksets"][0]["owners"][0]
         peak = owner["hypothesis"]["peak"]
-        if field == "mz":
-            peak[field] = 0
-        elif field == "raw_scan_indices":
-            peak["integration"][field] = [999]
-        else:
-            peak["integration"][field] = 999
+        measurement = peak if field == "mz" else peak["integration"]
+        measurement[field] = invalid
 
     _rewrite(path, corrupt)
     with pytest.raises(ValueError, match="capture it again"):

@@ -52,39 +52,35 @@ class IntegrationResult:
     signal_quality: SignalQuality | None = None
 
     def __post_init__(self) -> None:
+        """Keep a single representation of zero in saved measurements."""
         for field_name in (*_FLOAT_FIELDS, *_OPTIONAL_FLOAT_FIELDS):
-            value = getattr(self, field_name)
-            if value is not None:
-                number = float(value)
-                object.__setattr__(self, field_name, 0.0 if number == 0.0 else number)
-        for field_name in _OPTIONAL_INT_FIELDS:
-            value = getattr(self, field_name)
-            if value is not None:
-                object.__setattr__(self, field_name, int(value))
+            if getattr(self, field_name) == 0.0:
+                object.__setattr__(self, field_name, 0.0)
 
 
-def validate_stored_integration_numbers(values: dict[str, Any]) -> None:
+def decode_stored_integration_numbers(values: dict[str, Any]) -> dict[str, Any]:
+    decoded = values.copy()
     for field in (*_FLOAT_FIELDS, *_OPTIONAL_FLOAT_FIELDS):
         value = values.get(field)
         if value is not None:
-            _canonical_float(value, field=field)
+            decoded[field] = _stored_float(value, field=field)
     for field in _OPTIONAL_INT_FIELDS:
         value = values.get(field)
         if value is not None:
-            _canonical_int(value, field=field)
+            decoded[field] = _stored_int(value, field=field)
+    return decoded
 
 
-def _canonical_float(value: Any, *, field: str) -> float:
+def _stored_float(value: Any, *, field: str) -> float:
     if isinstance(value, bool):
         raise ValueError(f"{field} must be numeric")
     try:
-        normalized = float(value)
+        return float(value)
     except (TypeError, ValueError, OverflowError) as exc:
         raise ValueError(f"{field} must be numeric") from exc
-    return 0.0 if normalized == 0.0 else normalized
 
 
-def _canonical_int(value: Any, *, field: str) -> int:
+def _stored_int(value: Any, *, field: str) -> int:
     if isinstance(value, bool):
         raise ValueError(f"{field} must be an integer")
     try:

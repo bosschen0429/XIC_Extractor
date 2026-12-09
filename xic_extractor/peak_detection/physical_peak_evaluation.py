@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 from collections.abc import Iterable
 from dataclasses import replace
+from typing import cast
 
 import numpy as np
 from scipy.stats import fisher_exact
@@ -34,7 +35,6 @@ from xic_extractor.peak_detection.ms1_morphology import (
     canonical_gaussian_signal_traces,
 )
 from xic_extractor.peak_detection.physical_peak_models import (
-    _PHYSICAL_PEAK_SELECTION_POLICIES,
     DISCOVERY_PHYSICAL_PEAK_POINT_POLICY,
     PHYSICAL_PEAK_BACKFILL_POLICY,
     PHYSICAL_PEAK_ENVELOPE_POLICY,
@@ -91,44 +91,21 @@ def prepare_physical_signal(
             reason=reason,
         )
 
-    trace_context = _derivable_physical_trace_context(rt)
+    trace_context = _derivable_physical_trace_context(rt) or (None, None)
     malformed_reason = _physical_trace_failure_reason(rt, raw)
     if malformed_reason:
-        projection = projection_for(
-            state="failed",
-            reason=malformed_reason,
-        )
-        return PreparedSignalResult(
-            projection,
-            None,
-            *(trace_context or (None, None)),
-        )
+        projection = projection_for(state="failed", reason=malformed_reason)
+        return PreparedSignalResult(projection, None, *trace_context)
+    unavailable_reason = ""
     if not rt:
-        projection = projection_for(
-            state="unavailable",
-            reason="no_signal_above_baseline",
-        )
-        return PreparedSignalResult(projection, None)
-    if len(rt) < profile.window_points:
-        projection = projection_for(
-            state="unavailable",
-            reason="insufficient_points_for_profile",
-        )
-        return PreparedSignalResult(
-            projection,
-            None,
-            *(trace_context or (None, None)),
-        )
-    if max(raw, default=0.0) <= 0.0:
-        projection = projection_for(
-            state="unavailable",
-            reason="no_signal_above_baseline",
-        )
-        return PreparedSignalResult(
-            projection,
-            None,
-            *(trace_context or (None, None)),
-        )
+        unavailable_reason = "no_signal_above_baseline"
+    elif len(rt) < profile.window_points:
+        unavailable_reason = "insufficient_points_for_profile"
+    elif max(raw) <= 0.0:
+        unavailable_reason = "no_signal_above_baseline"
+    if unavailable_reason:
+        projection = projection_for(state="unavailable", reason=unavailable_reason)
+        return PreparedSignalResult(projection, None, *trace_context)
     try:
         baseline_unclipped = asls_baseline_on_rt(
             np.asarray(rt, dtype=float),
@@ -138,32 +115,17 @@ def prepare_physical_signal(
             n_iter=profile.baseline_n_iter,
         )
         baseline = np.maximum(baseline_unclipped, 0.0)
-    except (ValueError, FloatingPointError, ArithmeticError) as exc:
-        projection = projection_for(
-            state="failed",
-            reason=f"numerical_owner_failure:{type(exc).__name__}",
-        )
-        return PreparedSignalResult(
-            projection,
-            None,
-            *(trace_context or (None, None)),
-        )
-    try:
         smoothed, positive = canonical_gaussian_signal_traces(
             np.asarray(raw, dtype=float),
             baseline,
             profile=profile,
         )
-    except (ValueError, FloatingPointError, ArithmeticError) as exc:
+    except (ValueError, ArithmeticError) as exc:
         projection = projection_for(
             state="failed",
             reason=f"numerical_owner_failure:{type(exc).__name__}",
         )
-        return PreparedSignalResult(
-            projection,
-            None,
-            *(trace_context or (None, None)),
-        )
+        return PreparedSignalResult(projection, None, *trace_context)
     state: PhysicalPeakState = (
         "available" if float(np.max(positive)) > 0.0 else "unavailable"
     )
@@ -178,12 +140,10 @@ def prepare_physical_signal(
         smoothed=tuple(float(value) for value in smoothed),
         positive_signal=tuple(float(value) for value in positive),
     )
-    context_start, context_end = trace_context or (None, None)
     return PreparedSignalResult(
         projection,
         prepared,
-        context_start,
-        context_end,
+        *trace_context,
         baseline_unclipped=tuple(float(value) for value in baseline_unclipped),
     )
 
@@ -215,8 +175,8 @@ def enumerate_physical_segment_universe(
     reason = prepared_result.projection.reason
     physical_segments: tuple[PhysicalSegment, ...] = ()
     raw_components: tuple[RawPeakComponent, ...] | None = None
-    prepared = prepared_result.prepared
-    if state == "available" and prepared is not None:
+    if state == "available":
+        prepared = cast(PreparedSignal, prepared_result.prepared)
         rt = np.asarray(prepared.rt, dtype=float)
         signal = np.asarray(prepared.positive_signal, dtype=float)
         acquired = np.asarray(prepared.raw, dtype=float)
@@ -319,9 +279,7 @@ def enumerate_physical_segment_universe(
                     physical_segments = ()
         elif enumeration.status == "NO_SIGNAL":
             state, reason = "unavailable", "no_signal_above_baseline"
-        elif enumeration.status == "PEAK_NOT_FOUND":
-            state, reason = "unavailable", "peak_not_found"
-        elif enumeration.status == "WINDOW_TOO_SHORT":
+        elif enumeration.status in {"PEAK_NOT_FOUND", "WINDOW_TOO_SHORT"}:
             state, reason = "unavailable", "peak_not_found"
         else:
             state, reason = "failed", "malformed_trace"
@@ -550,9 +508,7 @@ def mint_physical_peak_question(
     search_rt_window: tuple[float, float] | None = None,
 ) -> PhysicalPeakQuestion:
     query_rt = _finite_physical_float(query_rt_min, field="query_rt_min")
-    search_rt_window = _validated_search_window(
-        search_rt_window, query_rt, selection_policy_version
-    )
+    search_rt_window = _validated_search_window(search_rt_window, query_rt)
     admissible = _admissible_physical_segments(
         universe, query_rt, selection_policy_version, search_rt_window
     )
@@ -568,12 +524,9 @@ def mint_physical_peak_question(
 def _validated_search_window(
     window: tuple[float, float] | None,
     query_rt: float,
-    selection_policy_version: str,
 ) -> tuple[float, float] | None:
     if window is None:
         return None
-    if selection_policy_version not in _BACKFILL_POLICIES:
-        raise ValueError("search window requires a window selection policy")
     start, end = (
         _finite_physical_float(value, field="search_rt_window") for value in window
     )
@@ -590,8 +543,6 @@ def _admissible_physical_segments(
     selection_policy_version: str,
     search_rt_window: tuple[float, float] | None = None,
 ) -> tuple[PhysicalSegment, ...]:
-    if selection_policy_version not in _PHYSICAL_PEAK_SELECTION_POLICIES:
-        raise ValueError("unsupported physical peak selection policy")
     if selection_policy_version == PHYSICAL_PEAK_NO_SELECTION_POLICY:
         return ()
     if selection_policy_version == DISCOVERY_PHYSICAL_PEAK_POINT_POLICY:
@@ -851,6 +802,7 @@ def answer_physical_peak_question(
     state = universe.state
     reason = universe.reason
     selected: PhysicalSegment | None = None
+    integration: IntegrationResult | None = None
     if state == "available":
         if (
             question.selection_policy_version == DISCOVERY_PHYSICAL_PEAK_POINT_POLICY
@@ -872,9 +824,7 @@ def answer_physical_peak_question(
             state, reason = "unavailable", "ambiguous_segment_candidates"
         else:
             selected = question.admissible_segments[0]
-            prepared = prepared_result.prepared
-            if prepared is None:
-                raise ValueError("available physical answer lacks worker-local signal")
+            prepared = cast(PreparedSignal, prepared_result.prepared)
             support_failure = _physical_segment_support_failure(
                 prepared,
                 selected,
@@ -883,18 +833,14 @@ def answer_physical_peak_question(
             if support_failure:
                 state, reason = "unavailable", support_failure
                 selected = None
+            else:
+                integration = _physical_raw_descriptor_projection(prepared, selected)
     answer = PhysicalPeakAnswer(
         state=state,
         reason=reason,
         question=question,
         selected_segment=selected,
     )
-    integration: IntegrationResult | None = None
-    if selected is not None:
-        prepared = prepared_result.prepared
-        if prepared is None:
-            raise ValueError("available physical answer lacks worker-local signal")
-        integration = _physical_raw_descriptor_projection(prepared, selected)
     return PhysicalPeakEvaluation(
         state=state,
         reason=reason,
@@ -1111,7 +1057,7 @@ def _physical_raw_descriptor_projection(
         prepared.raw[selected.start_index : selected.end_index],
         dtype=float,
     )
-    if len(rt) < 2 or len(raw) != len(rt):
+    if len(rt) < 2:
         raise ValueError("selected physical segment cannot mint a raw descriptor")
     raw_apex_offset = int(np.argmax(raw))
     raw_area_counts_seconds = integrate_area_counts_seconds(raw, rt, 0, len(rt))
@@ -1203,8 +1149,7 @@ def _derivable_physical_trace_context(
 ) -> tuple[float, float] | None:
     if not rt:
         return None
-    start = float(rt[0])
-    end = float(rt[-1])
+    start, end = rt[0], rt[-1]
     if not math.isfinite(start) or not math.isfinite(end) or start > end:
         return None
     return start, end
