@@ -42,6 +42,7 @@ _CELL_FIELDS = frozenset(
         "value",
         "apex_rt_min",
         "source",
+        "held_by",
         "observation_ids",
         "integration_span",
         "signal_quality",
@@ -94,6 +95,7 @@ class ExplanationReportWriter:
         self._risk_batch = 0
         self._alternatives: dict[str, int] = {}
         self._competition: dict[tuple[int, int], set[int]] = {}
+        self._holders: list[tuple[int, int, str]] = []
         self.candidate_count = 0
         self.record_count = 0
 
@@ -325,9 +327,10 @@ class ExplanationReportWriter:
         self._members(row_id, members)
 
     def extend_final_group(
-        self, group_id: str, *, members: Sequence[Mapping[str, Any]]
+        self, group_id: str, *, source: str, members: Sequence[Mapping[str, Any]]
     ) -> None:
-        """Add members of another batch's established group to the Matrix row."""
+        """Add members of another batch's established group ``source`` to the row."""
+        self._groups[source] = self._groups[group_id]
         self._members(self._groups[group_id], members)
 
     def add_cells(self, group_id: str, cells: Sequence[Mapping[str, Any]]) -> None:
@@ -353,6 +356,9 @@ class ExplanationReportWriter:
                     cell.get("apex_rt_min"),
                     cell.get("source"),
                 ),
+            )
+            self._holders.extend(
+                (group, sample, holder) for holder in cell.get("held_by", ())
             )
             if (span := cell.get("integration_span")) is not None:
                 peak_key, start, end = span
@@ -479,6 +485,13 @@ class ExplanationReportWriter:
                     encode_json(publication["rows"]),
                 ),
             )
+        db.executemany(
+            "INSERT INTO cell_holders VALUES (?,?,?)",
+            (
+                (group, sample, self._groups[holder])
+                for group, sample, holder in self._holders
+            ),
+        )
         self._curves.finish(db)
         db.executescript(_GROUP_CANDIDATES)
         db.execute("ANALYZE")

@@ -171,6 +171,11 @@ def build_sample(
         "support_origin": view.support_origins[sid],
         **({"quantitative_value": values[0]} if len(values) == 1 else {}),
         **({"blank_reason": blank_reason} if blank_reason else {}),
+        **(
+            {"held_by": cells[0]["held_by"]}
+            if blank_reason == "held_by_other_row"
+            else {}
+        ),
         "risk_labels": [label for cell in cells for label in cell_risks(cell)],
         **({"competition": competition} if competition else {}),
     }

@@ -5,7 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-from xic_extractor.alignment.backfill.cid_nl_evidence import BackfillPeakAssignment
+from xic_extractor.alignment.backfill.cid_nl_evidence import (
+    BackfillPeakAssignment,
+    HeldByOtherRow,
+)
 from xic_extractor.alignment.cell_observation.cid_nl_evidence import (
     resolve_cid_nl_cell_evidence,
 )
@@ -30,6 +33,8 @@ from xic_extractor.samples.metadata import SampleMetadata
 class OutsideGroupCellRelation:
     """Reference support in one exact sibling without a group-local observation."""
 
+    member_peaks: tuple[PeakObservation, ...]
+    """Physical identities of the sibling member's peaks in this sample."""
     relation: Literal["outside_group"] = "outside_group"
 
 
@@ -53,6 +58,15 @@ class CellObservation:
     @property
     def sample_key(self) -> str:
         return self.method_assessment.sample_key
+
+    @property
+    def held_member_peaks(self) -> tuple[PeakObservation, ...]:
+        """Peaks of the other rows' members holding this cell's peak."""
+        if isinstance(self.backfill_assignment, HeldByOtherRow):
+            return self.backfill_assignment.member_peaks
+        if self.outside_group is not None:
+            return self.outside_group.member_peaks
+        return ()
 
     @property
     def group_hypothesis_id(self) -> str:
@@ -115,7 +129,14 @@ def _outside_group_relation(
         raise CellObservationContractError(
             "outside-group hypothesis belongs to the local group"
         )
-    return OutsideGroupCellRelation()
+    return OutsideGroupCellRelation(
+        member_peaks=tuple(
+            peak
+            for member in outside_group_context.group.member_subjects
+            if member.sample_key == method_assessment.sample_key
+            for peak in member.physical_peaks
+        )
+    )
 
 
 def mint_cell_observation(

@@ -9,11 +9,21 @@ from xic_extractor.peak_detection.cid_nl_method_assessment import (
     CidNlMethodAssessment,
     is_unsearched_cid_nl_discovery_assessment,
 )
+from xic_extractor.peak_detection.observations import PeakObservation
 from xic_extractor.peak_detection.peak_hypothesis_identity import MeasuredPeakHypothesis
 from xic_extractor.samples.metadata import SampleMetadata
 
+
+@dataclass(frozen=True, slots=True)
+class HeldByOtherRow:
+    """The searched peak is one that other rows' members already hold."""
+
+    member_peaks: tuple[PeakObservation, ...]
+    """Physical identities of the holding members' peaks in this sample."""
+
+
 type BackfillPeakAssignment = (
-    MeasuredPeakHypothesis | Literal["claimed_elsewhere", "unassigned"]
+    MeasuredPeakHypothesis | HeldByOtherRow | Literal["claimed_elsewhere", "unassigned"]
 )
 
 

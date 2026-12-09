@@ -181,16 +181,16 @@ _JOINED = ((9.0, 1e5), (9.2, 7e4))
 _WINDOW = (9.14, 9.26)
 
 
-def _backfill(raw, *, discovered, window=_WINDOW, sample="S"):
+def _backfill(raw, *, discovered, window=_WINDOW, sample="S", rt=_RT):
     return physical_backfill_observation(
         sample=SampleMetadata(sample, sample),
         trace=Trace.from_arrays(
             sample_name=sample,
             mz=500.0,
-            rt=_RT,
+            rt=rt,
             intensity=raw,
-            rt_min=_RT[0],
-            rt_max=_RT[-1],
+            rt_min=rt[0],
+            rt_max=rt[-1],
             ppm_tol=10.0,
             acquisition_source_id=sample,
         ),
@@ -205,13 +205,60 @@ def _span(peak):
     return peak.rt_left_min, peak.rt_apex_min, peak.rt_right_min
 
 
-def test_located_window_cuts_a_discovered_joined_pair_at_its_valley():
+@pytest.mark.parametrize(
+    "window", [_WINDOW, (8.95, 9.25)], ids=["query-beside-lobe", "query-beside-peak"]
+)
+def test_located_window_cuts_a_discovered_joined_pair_at_its_valley(window):
+    """The discovered peak is not the searching row's, wherever the query lies."""
     raw = _trace(*_JOINED)
-    lobe = _backfill(raw, discovered=(9.0,))
+    lobe = _backfill(raw, discovered=(9.0,), window=window)
     assert lobe is not None
     assert _span(lobe) == pytest.approx((9.12, 9.2, 9.34))
     selected = lobe.physical_evaluation.answer.selected_segment
     assert LOCATED_VALLEY_EVIDENCE in selected.evidence_sources
+
+
+@pytest.mark.parametrize(
+    ("centres", "discovered", "window", "span"),
+    [
+        pytest.param(
+            ((9.0, 9e4), (9.2, 1e5)), 9.0, _WINDOW, (9.1, 9.2, 9.36), id="after"
+        ),
+        pytest.param(
+            ((9.0, 1e5), (9.2, 9e4)), 9.2, (8.94, 9.06), (8.84, 9.0, 9.1), id="before"
+        ),
+    ],
+)
+def test_located_peak_taller_than_the_discovered_peak_is_cut_at_its_valley(
+    centres, discovered, window, span
+):
+    lobe = _backfill(_trace(*centres), discovered=(discovered,), window=window)
+    assert _span(lobe) == pytest.approx(span)
+    selected = lobe.physical_evaluation.answer.selected_segment
+    assert LOCATED_VALLEY_EVIDENCE in selected.evidence_sources
+
+
+_DOUBLET_RT = np.array(
+    [14.552, 14.593, 14.622, 14.656, 14.697, 14.735, 14.764, 14.802, 14.842]
+    + [14.883, 14.925, 14.966, 15.008, 15.049, 15.091, 15.132, 15.173, 15.214]
+    + [15.255, 15.297, 15.338, 15.38, 15.421, 15.463, 15.504, 15.546, 15.587]
+    + [15.629, 15.67, 15.712]
+)
+_DOUBLET = np.array(
+    [0, 0, 0, 0, 36980, 93676, 156228, 643554, 1661713, 5865622, 15518235]
+    + [31174690, 33800944, 26591640, 16883400, 15993792, 19043018, 25134600]
+    + [36708568, 27502324, 13147743, 3971445, 1905853, 1143483, 742383, 495822]
+    + [411747, 260235, 172828, 178386],
+    dtype=float,
+)
+
+
+def test_lobe_a_separable_valley_cuts_off_is_measured_up_to_that_valley():
+    """Smoothing lifts the valley toward the joined apex; the acquired valley
+    rule already stands for the lobe's contrast."""
+    lobe = _backfill(_DOUBLET, discovered=(), window=(14.737, 15.137), rt=_DOUBLET_RT)
+    assert lobe is not None
+    assert _span(lobe) == pytest.approx((14.802, 15.008, 15.132), abs=1e-3)
 
 
 _FLICKER = 3000.0 * np.where(np.arange(_RT.size) % 2, 1.0, -1.0)
@@ -320,6 +367,7 @@ def test_lobe_is_ceded_only_by_the_peak_it_was_cut_from():
 
 def _contest(lobe, members):
     group = SimpleNamespace(
+        group_hypothesis_id="early",
         destination="matrix",
         member_subjects=(
             SimpleNamespace(
@@ -343,7 +391,9 @@ def test_located_lobe_is_open_only_beside_the_peak_it_was_cut_from():
     lobe = _backfill(raw, discovered=(early.rt_apex_min,))
     held = _backfill(raw, discovered=(), window=(9.14, 9.26))
 
-    assert _contest(lobe, (early,)) == frozenset()
-    assert _contest(lobe, ()) == frozenset({("S", lobe.physical_identity)})
-    assert _contest(held, (early,)) == frozenset({("S", held.physical_identity)})
+    assert _contest(lobe, (early,)) == {}
+    assert _contest(lobe, ()) == {("S", lobe.physical_identity): ()}
+    assert _contest(held, (early,)) == {
+        ("S", held.physical_identity): (early.physical_identity,)
+    }
     assert np.isclose(held.rt_apex_min, early.rt_apex_min)

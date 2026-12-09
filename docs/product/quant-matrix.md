@@ -29,7 +29,8 @@ flowchart LR
 | --- | --- |
 | `not_searched` | 此儲存格未執行搜尋（例如關閉 Backfill） |
 | `searched_no_observation` | 已完成搜尋，但在該列位置未找到可用峰 |
-| `unresolved` | 無獨立數值：相關峰已被他組支持，或重疊競爭訊號由他列優先取得 |
+| `unresolved` | 無獨立數值：與他列的回填預測爭同一峰而落敗、峰的切分無法判定歸屬，或兩列積分互含對方峰頂 |
+| `held_by_other_row` | 無獨立數值：本針在該列位置唯一的峰已是他列成員的峰，與本列訊號之間沒有可切開的谷；記錄持有列 |
 | `not_quantifiable` | 有觀測峰但不足以支撐可靠定量（Targeted 專用，見 [Targeted](targeted.md#targeted-quantitative-support)） |
 | `unavailable` | 評估在技術上不支援或失敗 |
 

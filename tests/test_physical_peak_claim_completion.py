@@ -374,7 +374,7 @@ def test_one_measured_lobe_keeps_one_direct_claim_or_one_backfill_winner(
     ]
     assert len(numeric_sources) == 1
     (loser,) = (cell for cell in sample_cells if cell.peak_observation is None)
-    assert loser.evidence_state() == "unresolved"
+    assert loser.evidence_state() == ("held_by_other_row" if direct else "unresolved")
     if direct:
         assert numeric_sources == list(pairs["S"][1].candidate_peaks)
 

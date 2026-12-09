@@ -26,6 +26,7 @@ from xic_extractor.peak_detection.cid_nl_method_assessment import (
 from xic_extractor.peak_detection.cid_nl_peak_support_models import (
     DdaCidNlPeakSupportPolicy,
 )
+from xic_extractor.peak_detection.observations import PeakObservation
 from xic_extractor.raw.reader import RawFileHandle, ensure_assemblies_loaded, open_raw
 from xic_extractor.untargeted_execution.partition import (
     cid_nl_backfill_acquisition,
@@ -82,12 +83,14 @@ class _RuntimeJobState:
 class _BackfillSupportContext:
     """Narrow backfill-only projection of initial assessment facts.
 
-    Backfill execution consumes the support policy and, when the sample was
-    evaluated, the NL scans its initial assessment measured: a peak the
-    revisit finds may be supported by those inside its query.
+    Backfill execution consumes the support policy, the peaks discovery found
+    in the sample and, when the sample was evaluated, the NL scans its initial
+    assessment measured: a peak the revisit finds may be supported by those
+    inside its query.
     """
 
     initial_assessment: CidNlMethodAssessment | None
+    discovered_peaks: tuple[PeakObservation, ...]
     support_policy: DdaCidNlPeakSupportPolicy
 
 
@@ -101,6 +104,7 @@ def _backfill_support_context(
         initial_assessment=(
             assessment if assessment.technical_state == "evaluated" else None
         ),
+        discovered_peaks=assessment.candidate_peaks,
         support_policy=assessment.evaluation_receipt.support_policy,
     )
 
@@ -335,6 +339,7 @@ def _execute_backfill_batch(phase: _BatchSamplePhaseState) -> None:
                     group_center_mz=target.physical_mz,
                     group_hypothesis_id=target.group_hypothesis_id,
                     initial_assessment=ctx.initial_assessment,
+                    discovered_peaks=ctx.discovered_peaks,
                     support_policy=ctx.support_policy,
                     half_window_min=BACKFILL_HALF_WINDOW_MIN,
                     raw=raw if state.job.method_subject.composition else None,

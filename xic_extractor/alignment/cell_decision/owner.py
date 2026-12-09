@@ -42,6 +42,7 @@ NoWriteState: TypeAlias = Literal[
     "not_searched",
     "searched_no_observation",
     "unresolved",
+    "held_by_other_row",
     "not_quantifiable",
     "unavailable",
 ]
@@ -56,6 +57,7 @@ _NO_WRITE_STATES = frozenset(
         "not_searched",
         "searched_no_observation",
         "unresolved",
+        "held_by_other_row",
         "not_quantifiable",
         "unavailable",
     }
@@ -125,10 +127,10 @@ class ProductionCellDecision:
         A peak with this injection's own CID-NL support is ``detected``,
         whichever search found it; any other peak is ``backfilled``, whether
         the first capture or a later Backfill search found it. A cell left
-        unsearched or unresolved reports no origin.
+        unsearched, unresolved or held by another row reports no origin.
         """
         evidence = cast(FinalGroupCellObservation, self.evidence)
-        if self.variant in {"not_searched", "unresolved"} or not (
+        if self.variant in {"not_searched", "unresolved", "held_by_other_row"} or not (
             evidence.direct_observations or evidence.ms1_only_group_observations
         ):
             return None
