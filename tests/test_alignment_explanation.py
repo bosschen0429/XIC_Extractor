@@ -726,9 +726,24 @@ def test_a_member_subject_is_one_row_of_one_group(tmp_path):
             members=[member("S1", "h1", "p1")],
         )
         writer.extend_final_group(
-            "G", members=[member("S1", "h1", "p1"), member("S2", "h2", "p2")]
+            "G",
+            source="G-batch-2",
+            members=[member("S1", "h1", "p1"), member("S2", "h2", "p2")],
         )
         writer.add_cells("G", [{"sample_key": "S2", "state": "unresolved"}])
+        writer.add_final_group(
+            "H", feature_id="H", disposition="established", members=[]
+        )
+        writer.add_cells(
+            "H",
+            [
+                {
+                    "sample_key": "S2",
+                    "state": "held_by_other_row",
+                    "held_by": ["G-batch-2"],
+                }
+            ],
+        )
         writer.add_member_risks(
             {
                 ("S2", "h2"): {"risk_flags": ["member_flag"]},
@@ -739,6 +754,8 @@ def test_a_member_subject_is_one_row_of_one_group(tmp_path):
     detail = read_review_evidence(report).groups["G"]
     assert [m["sample_key"] for m in detail.members] == ["S1", "S2"]
     assert detail.cells["S2"]["risk_flags"] == ["member_flag"]
+    held = read_review_evidence(report).groups["H"].cells["S2"]
+    assert held["held_by"] == ["G"]
 
     failed = tmp_path / "two-groups.sqlite"
     with pytest.raises(ExplanationError, match="two groups"):
@@ -769,6 +786,7 @@ def _cell_decision(variant, *, origin=None, sample="S1"):
         subject=NS(canonical_sample=NS(sample_name=sample)),
         evidence=NS(
             effective_cells=(),
+            held_by=("H",),
             direct_observations=peak,
             ms1_only_group_observations=(),
             own_cid_nl_support=origin == "detected",
@@ -809,6 +827,9 @@ def test_each_producible_cell_state_round_trips_distinctly(tmp_path):
             "G", feature_id="G", disposition="established", members=[]
         )
         writer.add_cells("G", cells)
+        writer.add_final_group(
+            "H", feature_id="H", disposition="established", members=[]
+        )
         writer.finalize(
             explanation_summary({"samples": [{"sample_key": s} for s in samples]})
         )
@@ -816,6 +837,10 @@ def test_each_producible_cell_state_round_trips_distinctly(tmp_path):
     stored = read_review_evidence(report).groups["G"].cells
     states = [stored[sid]["state"] for sid in samples]
     assert states == [*origins, "not_quantifiable", *reasons]
+    assert {sid: stored[sid]["held_by"] for sid in samples} == {
+        sid: ["H"] if state == "held_by_other_row" else []
+        for sid, state in zip(samples, states, strict=True)
+    }
     assert len(set(states)) == len(set(origins) | set(reasons))
     assert {
         sid: (value, state)

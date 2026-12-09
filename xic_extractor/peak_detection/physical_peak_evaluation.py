@@ -18,6 +18,7 @@ from xic_extractor.peak_detection.baseline import (
     asls_baseline_on_rt,
 )
 from xic_extractor.peak_detection.chrom_peak_segments import (
+    SEPARABLE_VALLEY_EVIDENCE,
     SEPARABLE_VALLEY_NOISE_SIGMA,
     ChromPeakSegment,
     ChromPeakSegmentEnumeration,
@@ -719,9 +720,10 @@ def _physical_segment_support_failure(
 ) -> str:
     """Why the original XIC does not support ``selected``, or ``""``.
 
-    A side of a located valley cut was decided on acquired scans, which
-    smoothing lifts toward the joined apex: its ends are read on them, and the
-    valley rule already stands for its contrast.
+    A side of a valley cut on acquired scans, separable or located, was
+    decided on those scans, which smoothing lifts toward the joined apex: its
+    ends are read on them, and the valley rule already stands for its
+    contrast.
     """
     if physical_segment_has_incomplete_context(prepared.projection, selected):
         return "incomplete_peak_context"
@@ -753,7 +755,9 @@ def _physical_segment_support_failure(
         and _apex_in_isolated_reported_run(prepared.raw, selected)
     ):
         return ""
-    if LOCATED_VALLEY_EVIDENCE in selected.evidence_sources:
+    if not {LOCATED_VALLEY_EVIDENCE, SEPARABLE_VALLEY_EVIDENCE}.isdisjoint(
+        selected.evidence_sources
+    ):
         ends = np.array(signal)
         for end in (0, -1):
             if end % len(ends) != apex_offset:
@@ -934,26 +938,28 @@ def located_valley_universe(
     evaluation: PhysicalPeakEvaluation,
     search_rt_window: tuple[float, float],
     discovered_apices_rt_min: Iterable[float],
-) -> PhysicalSegmentUniverse | None:
-    """Cut a discovered peak that holds a located window at its valley.
+) -> tuple[PhysicalSegmentUniverse, float] | None:
+    """Cut a located peak off a discovered peak it is joined to.
 
     A single injection leaves two peaks joined when their valley is too short
-    or too shallow to separate on its own scans; discovery then reports the
-    pair as the peak at their taller apex. A located window carries what one
-    injection cannot: where another peak is expected. Only a segment holding a
-    discovered apex is cut, and only where the window's side holds none; a
-    segment discovery never reported stays whole. The located peak is the
-    highest acquired local maximum in the window, inside the segment holding
-    the query, that lies nearer the query than the segment's apex. As in a
-    separable valley, zero scans are censored from its shape. The lowest acquired scan
-    between it and the highest scan on the apex side is a valley if it lies
-    SEPARABLE_VALLEY_NOISE_SIGMA short-scale noise sigmas below both, the
-    located peak rises from it over at least one acquired scan (the scan after
-    one dropped scan is not a peak), and the query is on the located peak's
-    side of it. The segment
-    is then measured as its two sides, which share the valley scan as a
-    separable cut does and carry LOCATED_VALLEY_EVIDENCE. None without such a
-    segment, peak and valley.
+    or too shallow to separate on its own scans; discovery then reports one
+    of them. A located window carries what one injection cannot: where another
+    peak is expected. Only the segment holding the query is examined, and only
+    when it holds a discovered apex; a segment discovery never reported stays
+    whole. Zero scans are censored from its shape, as in a separable valley.
+    The located peak is the highest acquired local maximum in the window other
+    than the maximum nearest each discovered apex, which is that discovered
+    peak. It is cut off only where a valley separates it from the nearest
+    discovered apex: the lowest acquired scan between it and the highest local
+    maximum on that apex's side lies SEPARABLE_VALLEY_NOISE_SIGMA short-scale noise
+    sigmas below both, the located peak rises from it over at least one
+    acquired scan (the scan after one dropped scan is not a peak), and its side
+    holds no discovered apex, nor a scan above the located peak. The query
+    may lie on either side: the row searching this sample holds no peak in it,
+    so the discovered peak is not the one it is looking for. The segment is
+    then measured as its two sides, which share the valley scan as a separable
+    cut does and carry LOCATED_VALLEY_EVIDENCE; the located peak's RT comes
+    with them. None without such a segment, peak and valley.
     """
     prepared = evaluation.retained_prepared_signal
     universe = evaluation.segment_universe
@@ -980,42 +986,46 @@ def located_valley_universe(
     raw = np.asarray(prepared.raw, dtype=float)
     scans = np.arange(segment.start_index, segment.end_index)
     scans = scans[raw[scans] > 0.0]
-    apex_distance = abs(segment.apex_rt_min - query)
-    located = [
+    maxima = [
         int(scans[k])
         for k in range(1, len(scans) - 1)
-        if start_rt <= rt[scans[k]] <= end_rt
-        and abs(rt[scans[k]] - query) < apex_distance
-        and raw[scans[k]] >= raw[scans[k - 1]]
-        and raw[scans[k]] >= raw[scans[k + 1]]
+        if raw[scans[k]] >= raw[scans[k - 1]] and raw[scans[k]] >= raw[scans[k + 1]]
+    ]
+    if not maxima:
+        return None
+    owned = {
+        min(maxima, key=lambda index: (abs(rt[index] - apex), index))
+        for apex in discovered
+    }
+    located = [
+        index
+        for index in maxima
+        if index not in owned and start_rt <= rt[index] <= end_rt
     ]
     if not located:
         return None
     peak = max(located, key=lambda index: (raw[index], -index))
-    side = (
-        scans[scans < peak] if segment.apex_rt_min < rt[peak] else scans[scans > peak]
-    )
-    if not len(side):
-        return None
-    other = int(max(side, key=lambda index: (raw[index], -index)))
+    nearest = min(discovered, key=lambda apex: abs(apex - rt[peak]))
+    side = [
+        index
+        for index in maxima
+        if (index < peak if nearest < rt[peak] else index > peak)
+    ]
+    other = max(side, key=lambda index: (raw[index], -index))
     first, last = sorted((other, peak))
     between = scans[(scans > first) & (scans < last)]
     if not len(between):
         return None
     cut = int(between[np.argmin(raw[between])])
-    if (rt[cut] - query) * (rt[cut] - rt[peak]) <= 0:
-        return None
-    if np.count_nonzero((scans > min(cut, peak)) & (scans < max(cut, peak))) < 1:
-        return None
+    lobe = (cut, segment.end_index) if cut < peak else (segment.start_index, cut + 1)
     span = slice(segment.start_index, segment.end_index)
     sigma = short_scale_noise_sigma(rt[span], raw[span]) or 0.0
-    if raw[cut] > min(raw[first], raw[last]) - SEPARABLE_VALLEY_NOISE_SIGMA * sigma:
-        return None
-    if cut < peak:
-        lobe = (rt[cut], rt[segment.end_index - 1])
-    else:
-        lobe = (rt[segment.start_index], rt[cut])
-    if any(lobe[0] < apex < lobe[1] for apex in discovered):
+    if (
+        not np.any((scans > min(cut, peak)) & (scans < max(cut, peak)))
+        or raw[cut] > min(raw[first], raw[last]) - SEPARABLE_VALLEY_NOISE_SIGMA * sigma
+        or raw[peak] < raw[lobe[0] : lobe[1]].max()
+        or any(rt[lobe[0]] < apex < rt[lobe[1] - 1] for apex in discovered)
+    ):
         return None
     sides = measure_chrom_peak_components(
         rt,
@@ -1024,26 +1034,29 @@ def located_valley_universe(
         components=((segment.start_index, cut + 1), (cut, segment.end_index)),
         policy=_physical_segment_policy(prepared.profile),
     )
-    return replace(
-        universe,
-        segments=tuple(
-            sorted(
-                (
-                    *(item for item in universe.segments if item != segment),
-                    *(
-                        replace(
-                            _physical_segment_from_chrom(item),
-                            evidence_sources=(
-                                *item.evidence_sources,
-                                LOCATED_VALLEY_EVIDENCE,
-                            ),
-                        )
-                        for item in sides
+    return (
+        replace(
+            universe,
+            segments=tuple(
+                sorted(
+                    (
+                        *(item for item in universe.segments if item != segment),
+                        *(
+                            replace(
+                                _physical_segment_from_chrom(item),
+                                evidence_sources=(
+                                    *item.evidence_sources,
+                                    LOCATED_VALLEY_EVIDENCE,
+                                ),
+                            )
+                            for item in sides
+                        ),
                     ),
-                ),
-                key=lambda item: item.start_index,
-            )
+                    key=lambda item: item.start_index,
+                )
+            ),
         ),
+        float(rt[peak]),
     )
 
 

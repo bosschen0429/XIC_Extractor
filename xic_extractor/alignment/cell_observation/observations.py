@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal, TypeAlias
 
 from xic_extractor.alignment.cell_observation.group_context import (
@@ -56,6 +56,8 @@ class FinalGroupCellObservation:
     position_associations: tuple[CrossSampleCoveragePositionAssociation, ...]
     evidence_states: tuple[FinalCellEvidenceState, ...]
     backfill_cell: CellObservation | None = None
+    held_by: tuple[str, ...] = ()
+    """Final group hypothesis ids of the other rows holding this cell's peak."""
 
     @property
     def key(self) -> tuple[CrossSamplePeakGroupHypothesis, str]:
@@ -210,6 +212,12 @@ def _compose_final_group_cell_observation_population(
         associations_by_key.setdefault(
             (id(association.final_successor), id(association.position.sample)), []
         ).append(association)
+    holders = {
+        (member.sample_key, peak): group.group_hypothesis_id
+        for group in handoff.final_population
+        for member in group.member_subjects
+        for peak in member.physical_peaks
+    }
     cells: list[FinalGroupCellObservation] = []
     for group in handoff.final_population:
         for sample in handoff.coverage.samples:
@@ -250,15 +258,23 @@ def _compose_final_group_cell_observation_population(
                     )
                     for association in associations
                 )
-            cells.append(
-                FinalGroupCellObservation(
-                    group=group,
-                    canonical_sample=sample,
-                    position_associations=associations,
-                    evidence_states=states,
-                    backfill_cell=recovered,
+            observation = FinalGroupCellObservation(
+                group=group,
+                canonical_sample=sample,
+                position_associations=associations,
+                evidence_states=states,
+                backfill_cell=recovered,
+            )
+            held_by = tuple(
+                dict.fromkeys(
+                    holder
+                    for cell in observation.effective_cells
+                    for peak in cell.held_member_peaks
+                    if (holder := holders.get((sample.sample_name, peak)))
+                    not in (None, group.group_hypothesis_id)
                 )
             )
+            cells.append(replace(observation, held_by=held_by))
     if backfilled_by_key:
         raise CellObservationContractError(
             "backfill cells are outside the final population"
@@ -314,7 +330,7 @@ def _derive_lane_evidence_state(
             raise CellObservationContractError(
                 "outside-group lane cannot supply local observation evidence"
             )
-        return "unresolved"
+        return "held_by_other_row"
     no_request_decision = association.position.no_request_decision
     if association.position.planning_reason == "backfill_disabled":
         return "not_searched"

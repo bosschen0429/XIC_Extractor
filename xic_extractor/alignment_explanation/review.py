@@ -14,14 +14,20 @@ if TYPE_CHECKING:
 
 VALUE_STATES = ("detected", "backfilled")
 """A valued cell's state: where its peak came from."""
+HOLDER_STATE = "held_by_other_row"
+"""A blank cell whose only peak other rows' members hold; it names them."""
 NO_VALUE_STATES = (
     "not_searched",
     "searched_no_observation",
     "unresolved",
     "not_quantifiable",
     "unavailable",
+    HOLDER_STATE,
 )
-"""A blank cell's state: why it has no value (``unavailable``: evaluation failed)."""
+"""A blank cell's state: why it has no value (``unavailable``: evaluation failed).
+
+Stored codes follow this order, so a new state is appended.
+"""
 CELL_STATES = (*VALUE_STATES, *NO_VALUE_STATES)
 
 
@@ -158,6 +164,7 @@ def review_cell(decision: ProductionCellDecision) -> dict[str, Any]:
             else None
         ),
         "source": decision.source,
+        "held_by": list(evidence.held_by) if decision.variant == HOLDER_STATE else [],
         "signal_quality": [qualities[key] for key in sorted(qualities)],
         "observation_ids": sorted(
             {

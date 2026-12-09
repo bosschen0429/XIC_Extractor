@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from xic_extractor.alignment.backfill.cid_nl_evidence import BackfillPeakAssignment
+from xic_extractor.alignment.backfill.cid_nl_evidence import (
+    BackfillPeakAssignment,
+    HeldByOtherRow,
+)
 from xic_extractor.alignment.cell_observation.group_context import (
     CellObservationContractError,
 )
@@ -45,6 +48,8 @@ def resolve_cid_nl_cell_evidence(
         raise CellObservationContractError(
             "retained local owner contradicts a not-evaluated source cell"
         )
+    if isinstance(backfill_assignment, HeldByOtherRow):
+        return "held_by_other_row"
     if backfill_assignment == "claimed_elsewhere":
         return "unresolved"
     if backfill_assignment == "unassigned":

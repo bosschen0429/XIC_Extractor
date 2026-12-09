@@ -34,6 +34,7 @@ ChromPeakSegmentStatus = Literal[
 ]
 
 SEPARABLE_VALLEY_NOISE_SIGMA = 3.0
+SEPARABLE_VALLEY_EVIDENCE = "separable_valley"
 
 
 @dataclass(frozen=True)
@@ -92,6 +93,7 @@ class _ApexSeed:
 class _AdjacentPeakRelation:
     valley_index: int
     relation_class: Literal["clear_split", "shallow_valley"]
+    acquired_valley: bool = False
 
 
 _SeedGroup = tuple[
@@ -497,19 +499,22 @@ def _split_at_separable_valleys(
     end = right_relation.valley_index + 1 if right_relation else context.end_index
     gaps = _sampled_nondetection_cuts(rt, acquired, native_envelope, start, end, policy)
     edges = (start, *gaps, end)
-    cuts: list[int] = []
+    cuts: list[tuple[int, bool]] = []
     for left, right in zip(edges, edges[1:], strict=False):
         cuts.extend(
-            separable_valleys(rt, acquired, left, right, policy, cut_signal=residual)
+            (cut, True)
+            for cut in separable_valleys(
+                rt, acquired, left, right, policy, cut_signal=residual
+            )
         )
         if right != end:
-            cuts.append(right)
+            cuts.append((right, False))
     if not cuts:
         return [group]
-    bounds = (start, *cuts, end)
+    bounds = (start, *(cut for cut, _ in cuts), end)
     relations = (
         left_relation,
-        *(_AdjacentPeakRelation(cut, "clear_split") for cut in cuts),
+        *(_AdjacentPeakRelation(cut, "clear_split", valley) for cut, valley in cuts),
         right_relation,
     )
     parts = []
@@ -747,7 +752,8 @@ def _locate_peak(
         interval=interval,
         apex_index=apex_index,
         evidence_sources=_evidence_sources(
-            _relation_labels(left_relation, right_relation),
+            left_relation,
+            right_relation,
             low_scan=interval.scan_count < policy.min_scan_count,
         ),
     )
@@ -838,29 +844,20 @@ def _trace_interval(rt: np.ndarray, left: int, right: int) -> TraceInterval:
     )
 
 
-def _relation_labels(
-    left_relation: _AdjacentPeakRelation | None,
-    right_relation: _AdjacentPeakRelation | None,
-) -> tuple[str, ...]:
-    labels: list[str] = []
-    for relation in (left_relation, right_relation):
-        if relation is None:
-            continue
-        labels.append(relation.relation_class)
-    return tuple(labels)
-
-
 def _evidence_sources(
-    relation_labels: tuple[str, ...], *, low_scan: bool
+    *relations: _AdjacentPeakRelation | None, low_scan: bool
 ) -> tuple[str, ...]:
+    present = [relation for relation in relations if relation is not None]
     sources = [
         "morphology_trace",
         "morphology_local_maximum",
         "baseline_return",
         "raw_area_asls",
     ]
-    if "clear_split" in relation_labels:
+    if any(relation.relation_class == "clear_split" for relation in present):
         sources.append("local_minimum_valley")
+    if any(relation.acquired_valley for relation in present):
+        sources.append(SEPARABLE_VALLEY_EVIDENCE)
     if low_scan:
         sources.append("scan_support")
     return tuple(sources)

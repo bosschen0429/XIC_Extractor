@@ -98,6 +98,13 @@ CREATE TABLE cells (
     CHECK ((value IS NOT NULL) = (state IN ({_VALUED}))),
     PRIMARY KEY (group_id, sample)
 ) STRICT, WITHOUT ROWID;
+CREATE TABLE cell_holders (
+    group_id INTEGER NOT NULL,
+    sample INTEGER NOT NULL,
+    holder INTEGER NOT NULL REFERENCES groups,
+    PRIMARY KEY (group_id, sample, holder),
+    FOREIGN KEY (group_id, sample) REFERENCES cells
+) STRICT, WITHOUT ROWID;
 CREATE TABLE cell_risk_flags (
     group_id INTEGER NOT NULL,
     sample INTEGER NOT NULL,

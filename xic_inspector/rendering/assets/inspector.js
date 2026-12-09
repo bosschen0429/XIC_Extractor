@@ -5,7 +5,7 @@
   const displayViews = new Set();
   const badges = Object.freeze({attention: '需先看', check_first: '需先看', excluded: '已排除', recorded: '已記錄', diagnostic: '診斷曲線'});
   const originLabels = Object.freeze({detected: 'detected', backfilled: 'MS1-only', unavailable: '來源未記錄'});
-  const blankReasons = Object.freeze({not_searched: '未搜尋', searched_no_observation: '無可用 MS1 峰', unresolved: '跨列競用', not_quantifiable: '不足以定量', unavailable: '無法評估'});
+  const blankReasons = Object.freeze({not_searched: '未搜尋', searched_no_observation: '無可用 MS1 峰', unresolved: '跨列競用', held_by_other_row: '與鄰列共峰', not_quantifiable: '不足以定量', unavailable: '無法評估'});
   const signalSwitchMarkup = `<div class="signal-switch" role="group" aria-label="曲線訊號（套用所有項目）" title="套用到所有項目與檢視" hidden><div class="axis-switch"><button type="button" data-signal="raw">原始</button><button type="button" data-signal="smoothed">平滑</button></div></div>`;
   const detailMarkup = `
 <main class="panel detail-panel" id="detail-panel"><div id="workspace-content"></div></main>
@@ -292,6 +292,7 @@
     }
     if(detail)lines.push(line(detail));
     if(row.result.blank_reason==='unresolved')lines.push(line('訊號涉及別列，未單獨定量'));
+    if(row.result.blank_reason==='held_by_other_row')lines.push(line(`峰已由 ${(row.result.held_by||[]).join('、')||'鄰列'} 持有，本列未單獨定量`));
     for(const entry of competition(row.result))lines.push(line(`${entry.peers.length?'◇ ':''}${entry.label}`,'curve-tooltip-risk'));
     tip.replaceChildren(...lines);
     curveUi.describedElement?.removeAttribute('aria-describedby');
