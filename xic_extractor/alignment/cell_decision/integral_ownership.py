@@ -21,6 +21,8 @@ from xic_extractor.mass_accuracy import mz_window
 from xic_extractor.peak_detection.integration_result import IntegrationResult
 from xic_extractor.peak_detection.observations import PeakObservation
 from xic_extractor.peak_detection.physical_peak_evaluation import (
+    located_valley_lobe,
+    measure_physical_span,
     unique_physical_segment_at_rt,
 )
 
@@ -77,6 +79,13 @@ class _Signal:
             and last <= segment.right_rt_min
         )
 
+    def holds_apex_of(self, other: _Signal) -> bool:
+        return (
+            self.integral.rt_left_min
+            <= other.integral.rt_apex_min
+            <= self.integral.rt_right_min
+        )
+
     @cached_property
     def rank(self) -> tuple:
         """Prefer direct evidence, then the most complete scan record."""
@@ -88,20 +97,48 @@ class _Signal:
         )
 
 
+def _ceded(signal: _Signal, lobes: Iterable[_Signal]) -> IntegrationResult | None:
+    """The integral left to ``signal`` once it gives up the covered lobes."""
+    left, right = signal.integral.rt_left_min, signal.integral.rt_right_min
+    apex = signal.integral.rt_apex_min
+    for lobe in lobes:
+        if lobe.integral.rt_apex_min > apex:
+            right = min(right, lobe.integral.rt_left_min)
+        else:
+            left = max(left, lobe.integral.rt_right_min)
+    evaluation = signal.peak.physical_evaluation
+    if evaluation is None or not left < apex < right:
+        return None
+    return measure_physical_span(evaluation, (left, right))
+
+
 def competing_integral_decisions(
     candidates: Iterable[tuple[FinalGroupCellObservation, IntegrationResult]],
-) -> dict[
-    tuple[CrossSamplePeakGroupHypothesis, str],
-    Literal["unresolved", "not_quantifiable"],
+) -> tuple[
+    dict[
+        tuple[CrossSamplePeakGroupHypothesis, str],
+        Literal["unresolved", "not_quantifiable"],
+    ],
+    dict[tuple[CrossSamplePeakGroupHypothesis, str], IntegrationResult],
 ]:
-    """Report a competing winner only when one actually retained the signal."""
+    """Report a competing winner only when one actually retained the signal.
+
+    An integral that covers another cell's lobe but not its own apex holds two
+    peaks, one of them the other cell's: it cedes that lobe and is measured
+    again without it, unless that cell loses its own competition. A side of a
+    located valley cut is such a lobe wherever an integral holds its apex,
+    whether or not the two traces share scans. Only integrals that hold the
+    same apex compete.
+    """
     samples: dict[str, list[_Signal]] = defaultdict(list)
     for cell, integral in candidates:
         (peak,) = cell.value_peaks
         samples[cell.sample_key].append(_Signal(cell, peak, integral))
     rejected = {}
+    ceded = {}
     for sample in samples.values():
         rivals: dict[_Signal, set[_Signal]] = defaultdict(set)
+        lobes: dict[_Signal, list[_Signal]] = defaultdict(list)
         ordered = sorted(sample, key=lambda s: s.integral.rt_left_min)
         for i, left in enumerate(ordered):
             for j in range(i + 1, len(ordered)):
@@ -118,9 +155,24 @@ def competing_integral_decisions(
                     or right.mass_window[1] < left.mass_window[0]
                 ):
                     continue
-                if left.covers_lobe(right) or right.covers_lobe(left):
-                    rivals[left].add(right)
-                    rivals[right].add(left)
+                for outer, inner in ((left, right), (right, left)):
+                    if outer.covers_lobe(inner) or (
+                        located_valley_lobe(inner.peak.physical_evaluation)
+                        and outer.holds_apex_of(inner)
+                    ):
+                        if inner.holds_apex_of(outer):
+                            rivals[outer].add(inner)
+                            rivals[inner].add(outer)
+                        else:
+                            lobes[outer].append(inner)
+        cedable = {}
+        for signal, held in lobes.items():
+            if _ceded(signal, held) is None:
+                for inner in held:
+                    rivals[signal].add(inner)
+                    rivals[inner].add(signal)
+            else:
+                cedable[signal] = held
         kept: set[_Signal] = set()
         for _, tied in groupby(
             sorted(rivals, key=lambda s: s.rank), key=lambda s: s.rank
@@ -131,4 +183,10 @@ def competing_integral_decisions(
             rejected[signal.cell.key] = (
                 "unresolved" if rivals[signal] & kept else "not_quantifiable"
             )
-    return rejected
+        for signal, held in cedable.items():
+            given = [inner for inner in held if inner.cell.key not in rejected]
+            if signal.cell.key not in rejected and given:
+                narrowed = _ceded(signal, given)
+                assert narrowed is not None, "fewer lobes cannot empty an integral"
+                ceded[signal.cell.key] = narrowed
+    return rejected, ceded

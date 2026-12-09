@@ -77,6 +77,7 @@ from xic_extractor.peak_detection.physical_peak_equivalence import (
 )
 from xic_extractor.peak_detection.physical_peak_evaluation import (
     PHYSICAL_PEAK_UNLOCATED_BACKFILL_POLICY,
+    located_valley_lobe,
 )
 from xic_extractor.samples.metadata import SampleMetadata
 
@@ -799,7 +800,11 @@ def contested_backfill_peaks(
 ) -> frozenset[tuple[str, PeakObservation]]:
     """Resolve physical claims once, before SUPPORT admission or cell creation.
 
-    Direct members of Matrix rows retain occupancy. ``direct_only`` excludes
+    Direct members of Matrix rows retain occupancy. A Backfill peak cut at a
+    located valley is a lobe of a joined pair: a member whose apex it does not
+    hold is the other lobe, not the same peak, and gives up the lobe when cells
+    are decided. A lobe is open only beside such a member; without one, the
+    joined peak is held where its split cannot be decided. ``direct_only`` excludes
     competition between Backfills: the bounded assignment owner resolves those
     claims instead of rejecting every claimant. An archive member writes no
     value and cannot occupy a peak. The caller supplies retained observations,
@@ -831,8 +836,12 @@ def contested_backfill_peaks(
     backfills_by_sample: dict[
         str, list[tuple[str, PeakObservation, PhysicalPeakView]]
     ] = defaultdict(list)
+    lobes: dict[PeakObservation, tuple[float, float] | None] = {}
     for (group_id, sample_id, _), (_, assessment) in backfills.items():
         for peak in assessment.candidate_peaks:
+            lobes[peak.physical_identity] = located_valley_lobe(
+                peak.physical_evaluation
+            )
             backfills_by_sample[sample_id].append(
                 (
                     group_id,
@@ -844,9 +853,25 @@ def contested_backfill_peaks(
     for sample_id, entries in backfills_by_sample.items():
         for index, (group_id, observation_id, view) in enumerate(entries):
             key = (sample_id, observation_id)
-            if key in occupied or any(
-                compare_physical_peak_views(view, member_view) == "same"
+            same = [
+                member_view
                 for _, member_view in members_by_sample[sample_id]
+                if compare_physical_peak_views(view, member_view) == "same"
+            ]
+            lobe = lobes[observation_id]
+            if (
+                key in occupied
+                or (lobe is None and same)
+                or (
+                    lobe is not None
+                    and (
+                        not same
+                        or any(
+                            lobe[0] <= member_view.apex_rt_min <= lobe[1]
+                            for member_view in same
+                        )
+                    )
+                )
             ):
                 contested.add(key)
             for other_group, other_id, other_view in (

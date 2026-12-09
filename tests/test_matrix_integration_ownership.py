@@ -15,7 +15,10 @@ from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.alignment.cross_sample.peak_groups import (
     _hypothesis_from_owner_group,
 )
-from xic_extractor.alignment.grouping_workflow import finalize_cid_nl_bands
+from xic_extractor.alignment.grouping_workflow import (
+    contested_backfill_peaks,
+    finalize_cid_nl_bands,
+)
 from xic_extractor.alignment.projection.untarget.matrix import project_untarget_matrix
 from xic_extractor.alignment.rt_frame import SampleRtFrame
 from xic_extractor.configuration.signal_processing_profile import (
@@ -23,6 +26,7 @@ from xic_extractor.configuration.signal_processing_profile import (
 )
 from xic_extractor.peak_detection.observations import mint_physical_peak_observations
 from xic_extractor.peak_detection.physical_peak_evaluation import (
+    LOCATED_VALLEY_EVIDENCE,
     PHYSICAL_PEAK_POINT_POLICY,
     evaluate_physical_peak,
     prepare_physical_signal,
@@ -30,6 +34,9 @@ from xic_extractor.peak_detection.physical_peak_evaluation import (
 from xic_extractor.peak_detection.traces import Trace
 from xic_extractor.samples.injection_timeline import InjectionSequence
 from xic_extractor.samples.metadata import SampleMetadata
+from xic_extractor.untargeted_execution.partition.cid_nl_backfill_acquisition import (
+    physical_backfill_observation,
+)
 
 _RT = np.round(np.arange(8.0, 10.5, 0.02), 5)
 
@@ -166,3 +173,118 @@ def test_equal_apex_and_shared_flanks_do_not_erase_independent_positive_signal()
     assert [cells[g].value for g in groups] == [
         o.peak.integration.area_ms1_morphology for o in (left, right)
     ]
+
+
+_JOINED = ((9.0, 1e5), (9.2, 7e4))
+_WINDOW = (9.14, 9.26)
+
+
+def _backfill(raw, *, discovered, window=_WINDOW, sample="S"):
+    return physical_backfill_observation(
+        sample=SampleMetadata(sample, sample),
+        trace=Trace.from_arrays(
+            sample_name=sample,
+            mz=500.0,
+            rt=_RT,
+            intensity=raw,
+            rt_min=_RT[0],
+            rt_max=_RT[-1],
+            ppm_tol=10.0,
+            acquisition_source_id=sample,
+        ),
+        query_rt_min=sum(window) / 2,
+        profile=DEFAULT_SIGNAL_PROCESSING_PROFILE,
+        search_rt_window=window,
+        discovered_apices_rt_min=discovered,
+    )
+
+
+def _span(peak):
+    return peak.rt_left_min, peak.rt_apex_min, peak.rt_right_min
+
+
+def test_located_window_cuts_a_discovered_joined_pair_at_its_valley():
+    raw = _trace(*_JOINED)
+    lobe = _backfill(raw, discovered=(9.0,))
+    assert lobe is not None
+    assert _span(lobe) == pytest.approx((9.12, 9.2, 9.34))
+    selected = lobe.physical_evaluation.answer.selected_segment
+    assert LOCATED_VALLEY_EVIDENCE in selected.evidence_sources
+
+
+@pytest.mark.parametrize(
+    ("centres", "discovered"),
+    [
+        pytest.param(_JOINED, (), id="never-discovered"),
+        pytest.param(((9.0, 1e5), (9.12, 9e4)), (9.0,), id="no-valley"),
+        pytest.param(_JOINED, (9.0, 9.2), id="window-side-discovered"),
+    ],
+)
+def test_joined_peak_stays_whole_without_a_located_valley(centres, discovered):
+    whole = _backfill(_trace(*centres), discovered=discovered)
+    assert whole is not None
+    assert whole.rt_left_min < 9.0 < whole.rt_right_min
+    selected = whole.physical_evaluation.answer.selected_segment
+    assert LOCATED_VALLEY_EVIDENCE not in selected.evidence_sources
+
+
+def _rows(sample_raw):
+    """An early row holding the joined peak in S; a late row of its own elsewhere."""
+    early = _measured("S", 500.0, sample_raw, 9.0, "early")
+    anchors = {stem: _trace((9.0, 1e5), (9.45, 7e4)) for stem in ("A", "B")}
+    early_group = _group(
+        (early, *(_measured(s, 500.0, r, 9.0, "early") for s, r in anchors.items()))
+    )
+    late_group = _group(
+        tuple(_measured(s, 500.0, r, 9.45, "late") for s, r in anchors.items())
+    )
+    return early, early_group, late_group
+
+
+def test_row_holding_a_joined_pair_cedes_the_located_lobe():
+    raw = _trace(*_JOINED)
+    early, early_group, late_group = _rows(raw)
+    lobe = _backfill(raw, discovered=(early.peak.rt_apex_min,))
+    whole = early.peak.integration
+
+    cells = _matrix(
+        (early_group, late_group), "S", {late_group: SimpleNamespace(peak=lobe)}
+    )
+
+    kept, given = cells[early_group], cells[late_group]
+    assert kept.selected_integration.rt_right_min == pytest.approx(9.12)
+    assert given.selected_integration == lobe.integration
+    assert kept.value + given.value == pytest.approx(
+        whole.area_ms1_morphology, rel=0.01
+    )
+
+
+def _contest(lobe, members):
+    group = SimpleNamespace(
+        destination="matrix",
+        member_subjects=(
+            SimpleNamespace(
+                sample_key="S",
+                physical_peaks=tuple(p.physical_identity for p in members),
+            ),
+        ),
+    )
+    return contested_backfill_peaks(
+        groups=(group,),
+        backfills={
+            ("late", "S", "subject"): (None, SimpleNamespace(candidate_peaks=(lobe,)))
+        },
+        member_observations={p.physical_identity: p for p in members},
+    )
+
+
+def test_located_lobe_is_open_only_beside_the_peak_it_was_cut_from():
+    raw = _trace(*_JOINED)
+    early = _measured("S", 500.0, raw, 9.0, "early").peak
+    lobe = _backfill(raw, discovered=(early.rt_apex_min,))
+    held = _backfill(raw, discovered=(), window=(9.14, 9.26))
+
+    assert _contest(lobe, (early,)) == frozenset()
+    assert _contest(lobe, ()) == frozenset({("S", lobe.physical_identity)})
+    assert _contest(held, (early,)) == frozenset({("S", held.physical_identity)})
+    assert np.isclose(held.rt_apex_min, early.rt_apex_min)

@@ -196,7 +196,10 @@ def decide_group_cell_population(
             and obs.group.destination == "matrix"
         ):
             numeric.append((obs, integration))
-    for key, reason in competing_integral_decisions(numeric).items():
+    rejected, ceded = competing_integral_decisions(numeric)
+    for key, integration in ceded.items():
+        decisions[key] = (_payload_from_integration(integration), integration)
+    for key, reason in rejected.items():
         decisions[key] = (NoWriteCellDecision(reason), None)
     return decisions
 

@@ -61,6 +61,7 @@ def _candidate(
         generation_provenance=SimpleNamespace(
             query_ppm_tol=query_ppm, acquisition_source_id="source"
         ),
+        physical_evaluation=None,
     )
     peak.source_trace = peak
     return peak
