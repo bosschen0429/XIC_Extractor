@@ -22,7 +22,7 @@ Files used by the [user guides](../README.md) and the developer maps.
   update the numbers the page quotes from them:
 
   ```powershell
-  .venv\Scripts\python.exe -m tools.rt_drift_guide_figures output/<run>/grouping-inputs.json.gz --mz 348.21
+  .venv\Scripts\python.exe -m tools.rt_drift_guide_figures output/<run>/grouping-inputs.pickle.gz --mz 348.21
   ```
 
   To show the same figures for another single-batch run, pass its snapshot

@@ -11,37 +11,23 @@ from collections.abc import (
     Sequence,
 )
 from dataclasses import dataclass
+from itertools import pairwise
 from pathlib import Path
 from tempfile import mkdtemp
-from typing import (
-    Any,
-    Generic,
-    Protocol,
-    TypeVar,
-)
+from typing import Any, Literal, Protocol
 
-from xic_extractor.execution.result_store import (
-    SealedPartition,
-    StreamedResultStore,
-)
-
-TPayload = TypeVar("TPayload")
-TAcquisitionResult = TypeVar("TAcquisitionResult")
-TCompositionResult = TypeVar("TCompositionResult")
-TPartitionPayload = TypeVar("TPartitionPayload")
-TApplicationResult = TypeVar("TApplicationResult")
-TFinalResult = TypeVar("TFinalResult", covariant=True)
+from xic_extractor.execution.result_store import StreamedResultStore
 
 
 @dataclass(frozen=True, slots=True)
-class WorkPartition(Generic[TPayload]):
+class WorkPartition[Payload]:
     index: int
     partition_key: str
-    payload: TPayload
+    payload: Payload
 
 
 @dataclass(frozen=True, slots=True)
-class PartitionPipelinePhase(Generic[TPartitionPayload]):
+class PartitionPipelinePhase[Payload]:
     """An ordered partition batch with a barrier before admission.
 
     Phases divide the adapter's declared partitions into consecutive slices;
@@ -49,192 +35,134 @@ class PartitionPipelinePhase(Generic[TPartitionPayload]):
     """
 
     name: str
-    partitions: Sequence[WorkPartition[TPartitionPayload]]
+    partitions: Sequence[WorkPartition[Payload]]
     prepare_before: Callable[[StreamedResultStore, Callable[[], None]], None] | None = (
         None
     )
 
 
 @dataclass(frozen=True, slots=True)
-class PartitionAcquisitionOutput(Generic[TAcquisitionResult]):
+class PartitionAcquisitionOutput[Acquisition]:
     """One partition's acquisition; ``failure`` is set when any sample failed.
 
     An ``InterruptedError`` failure means the partition observed cancellation.
     """
 
-    result: TAcquisitionResult
+    result: Acquisition
     failure: Exception | None = None
 
-    @property
-    def succeeded(self) -> bool:
-        return self.failure is None
 
-
-@dataclass(frozen=True, slots=True)
-class PartitionCompositionOutput(Generic[TCompositionResult]):
-    result: TCompositionResult
-    sealed: SealedPartition
-
-
-class PartitionPipelineAdapter(
-    Protocol[
-        TPartitionPayload,
-        TAcquisitionResult,
-        TCompositionResult,
-        TApplicationResult,
-        TFinalResult,
-    ]
-):
-    @property
-    def partitions(self) -> Sequence[WorkPartition[TPartitionPayload]]: ...
-
+class PartitionPipelineAdapter[Payload, Acquisition, Application, Result](Protocol):
     def get_shared_objects(self) -> tuple[object, ...]: ...
 
     def execute_acquisition(
         self,
-        partition: WorkPartition[TPartitionPayload],
+        partition: WorkPartition[Payload],
         *,
         should_cancel: Callable[[], bool] | None = None,
         progress_callback: Callable[[Mapping[str, object]], None] | None = None,
-    ) -> PartitionAcquisitionOutput[TAcquisitionResult]: ...
+    ) -> PartitionAcquisitionOutput[Acquisition]: ...
 
     def execute_composition(
         self,
-        partition: WorkPartition[TPartitionPayload],
-        acquisition_output: PartitionAcquisitionOutput[TAcquisitionResult],
+        partition: WorkPartition[Payload],
+        acquisition_output: PartitionAcquisitionOutput[Acquisition],
         store: StreamedResultStore,
-    ) -> PartitionCompositionOutput[TCompositionResult]: ...
+    ) -> None: ...
 
     def finalize_application(
         self,
         store: StreamedResultStore,
-        composition_outputs: Sequence[PartitionCompositionOutput[TCompositionResult]],
-    ) -> TApplicationResult: ...
+    ) -> Application: ...
 
     def build_workflow_result(
         self,
-        application_result: TApplicationResult,
+        application_result: Application,
         store: StreamedResultStore,
-    ) -> TFinalResult: ...
+    ) -> Result: ...
 
 
-_DONE_SENTINEL = object()
+def execute_partition_pipeline[Payload, Acquisition, Application, Result](
+    adapter: PartitionPipelineAdapter[Payload, Acquisition, Application, Result],
+    *,
+    phases: tuple[PartitionPipelinePhase[Payload], ...],
+    output_dir: Path,
+    progress_callback: Callable[[Mapping[str, object]], None] | None = None,
+    should_cancel: Callable[[], bool] | None = None,
+    acquisition_workers: Literal[1, 2] = 1,
+    acquisition_cleanup: Callable[[], None] | None = None,
+) -> Result:
+    """Execute finite partitions; any failure or cancellation fails the batch."""
+    partitions = tuple(p for phase in phases for p in phase.partitions)
+    cancelled = threading.Event()
 
+    output_dir.mkdir(parents=True, exist_ok=True)
+    store = StreamedResultStore(
+        Path(mkdtemp(prefix=".partition_spool-", dir=output_dir)),
+        adapter.get_shared_objects(),
+    )
 
-class PartitionPipelineScheduler:
-    """Generic orchestrator executing partitioned workloads."""
+    def progress(stage: str, completed: int) -> None:
+        if progress_callback is not None:
+            progress_callback(
+                {
+                    "event": "partition_progress",
+                    "stage": stage,
+                    "completed": completed,
+                    "total": len(partitions),
+                }
+            )
 
-    @staticmethod
-    def execute(
-        adapter: PartitionPipelineAdapter[
-            TPartitionPayload,
-            TAcquisitionResult,
-            TCompositionResult,
-            TApplicationResult,
-            TFinalResult,
-        ],
-        *,
-        output_dir: Path,
-        progress_callback: Callable[[Mapping[str, object]], None] | None = None,
-        should_cancel: Callable[[], bool] | None = None,
-        phases: Sequence[PartitionPipelinePhase[TPartitionPayload]] | None = None,
-        acquisition_workers: int = 1,
-        store_factory: Callable[[Path, tuple[object, ...]], StreamedResultStore] = (
-            StreamedResultStore
-        ),
-        acquisition_cleanup: Callable[[], None] | None = None,
-    ) -> TFinalResult:
-        """Execute finite partitions; any failure or cancellation fails the batch."""
-        if isinstance(acquisition_workers, bool) or acquisition_workers not in (1, 2):
-            raise ValueError("acquisition_workers must be 1 or 2")
-        pipeline_phases = (
-            tuple(phases)
-            if phases is not None
-            else (PartitionPipelinePhase("partition-pipeline", adapter.partitions),)
-        )
-        partitions = tuple(p for phase in pipeline_phases for p in phase.partitions)
-        cancelled = threading.Event()
-
-        output_dir = Path(output_dir)
-        output_dir.mkdir(parents=True, exist_ok=True)
-        store = store_factory(
-            Path(mkdtemp(prefix=".partition_spool-", dir=output_dir)),
-            adapter.get_shared_objects(),
-        )
-
-        def progress(stage: str, completed: int) -> None:
-            if progress_callback is not None:
-                progress_callback(
-                    {
-                        "event": "partition_progress",
-                        "stage": stage,
-                        "completed": completed,
-                        "total": len(partitions),
-                    }
-                )
-
-        def close_acquisition() -> None:
-            if acquisition_cleanup is not None:
-                acquisition_cleanup()
-
+    try:
         try:
-            try:
-                application_result = _PartitionRun(
-                    adapter,
-                    store,
-                    partitions,
-                    cancelled=cancelled,
-                    should_cancel=should_cancel,
-                    progress=progress,
-                    progress_callback=progress_callback,
-                    acquisition_workers=acquisition_workers,
-                ).run(pipeline_phases)
-            except Exception as failure:
+            application_result = _PartitionRun(
+                adapter,
+                store,
+                partitions,
+                cancelled=cancelled,
+                should_cancel=should_cancel,
+                progress=progress,
+                progress_callback=progress_callback,
+                acquisition_workers=acquisition_workers,
+            ).run(phases)
+        except Exception as failure:
+            if acquisition_cleanup is not None:
                 try:
-                    close_acquisition()
+                    acquisition_cleanup()
                 except Exception as cleanup_error:
                     failure.add_note(
                         f"Acquisition cleanup also failed: {cleanup_error}"
                     )
-                if isinstance(failure, InterruptedError) and (
-                    cancelled.is_set()
-                    or (should_cancel is not None and should_cancel())
-                ):
-                    raise
-                raise RuntimeError(
-                    "Partition pipeline execution failed before batch publication: "
-                    f"{failure}"
-                ) from failure
-            try:
-                close_acquisition()
-            except Exception as failure:
-                raise RuntimeError(
-                    "Partition pipeline execution failed before batch publication: "
-                    f"{failure}"
-                ) from failure
-            progress("batch_completed", len(partitions))
-            return adapter.build_workflow_result(application_result, store)
-        except BaseException:
-            store.cleanup()
-            raise
+            if isinstance(failure, InterruptedError) and (
+                cancelled.is_set() or (should_cancel is not None and should_cancel())
+            ):
+                raise
+            raise RuntimeError(
+                "Partition pipeline execution failed before batch publication: "
+                f"{failure}"
+            ) from failure
+        else:
+            if acquisition_cleanup is not None:
+                try:
+                    acquisition_cleanup()
+                except Exception as failure:
+                    raise RuntimeError(
+                        "Partition pipeline execution failed before batch publication: "
+                        f"{failure}"
+                    ) from failure
+        progress("batch_completed", len(partitions))
+        return adapter.build_workflow_result(application_result, store)
+    except BaseException:
+        store.cleanup()
+        raise
 
 
-class _PartitionRun(
-    Generic[
-        TPartitionPayload, TAcquisitionResult, TCompositionResult, TApplicationResult
-    ]
-):
+class _PartitionRun[Payload, Acquisition, Application]:
     def __init__(
         self,
-        adapter: PartitionPipelineAdapter[
-            TPartitionPayload,
-            TAcquisitionResult,
-            TCompositionResult,
-            TApplicationResult,
-            object,
-        ],
+        adapter: PartitionPipelineAdapter[Payload, Acquisition, Application, object],
         store: StreamedResultStore,
-        partitions: tuple[WorkPartition[TPartitionPayload], ...],
+        partitions: tuple[WorkPartition[Payload], ...],
         *,
         cancelled: threading.Event,
         should_cancel: Callable[[], bool] | None,
@@ -244,17 +172,11 @@ class _PartitionRun(
     ) -> None:
         self._adapter = adapter
         self._store = store
-        self._partitions = partitions
         self._cancelled = cancelled
         self._should_cancel = should_cancel
         self._progress = progress
         self._progress_callback = progress_callback
         self._acquisition_workers = acquisition_workers
-        self._composition_outputs: list[
-            PartitionCompositionOutput[TCompositionResult]
-        ] = []
-        self._partition_failed = False
-        self._timeline_emitted = False
         self._thread_lock = threading.Lock()
         self._timeline_records: list[dict[str, Any]] = [
             {
@@ -269,46 +191,38 @@ class _PartitionRun(
             for p in partitions
         ]
 
-        self._timeline_by_index = {
-            p.index: r for p, r in zip(partitions, self._timeline_records, strict=True)
-        }
-
     def run(
-        self, pipeline_phases: tuple[PartitionPipelinePhase[TPartitionPayload], ...]
-    ) -> TApplicationResult:
+        self, pipeline_phases: tuple[PartitionPipelinePhase[Payload], ...]
+    ) -> Application:
+        failed = False
         try:
             self._check_cancellation()
-            phase_offset = 0
             for phase in pipeline_phases:
                 self._check_cancellation()
                 if phase.prepare_before is not None:
                     phase.prepare_before(self._store, self._check_cancellation)
                     self._check_cancellation()
-                use_overlap = len(phase.partitions) > 1
-                if not use_overlap:
-                    self._run_serial_phase(phase, phase_offset)
+                if len(phase.partitions) <= 1:
+                    self._run_serial_phase(phase.partitions)
                 else:
-                    self._run_overlapping_phase(phase, phase_offset)
-                phase_offset += len(phase.partitions)
+                    self._run_overlapping_phase(phase.partitions)
 
             self._check_cancellation()
             self._store.seal()
-            self._progress("global_closure", len(self._partitions))
-            application_result = self._adapter.finalize_application(
-                self._store, self._composition_outputs
-            )
+            self._progress("global_closure", len(self._timeline_records))
+            application_result = self._adapter.finalize_application(self._store)
             self._check_cancellation()
             return application_result
         except Exception:
-            self._partition_failed = True
+            failed = True
             raise
         finally:
-            self._emit_timeline()
+            self._emit_timeline(cancel_pending=failed or self._cancelled.is_set())
 
-    def _run_serial_phase(
-        self, phase: PartitionPipelinePhase[TPartitionPayload], phase_offset: int
-    ) -> None:
-        for index, partition in enumerate(phase.partitions, start=phase_offset):
+    def _run_serial_phase(self, partitions: Sequence[WorkPartition[Payload]]) -> None:
+        for partition in partitions:
+            index = partition.index
+            record = self._timeline_records[index]
             self._check_cancellation()
             self._progress("partition_start", index)
             acq_start = time.perf_counter()
@@ -318,61 +232,52 @@ class _PartitionRun(
                 progress_callback=self._progress_callback,
             )
             acq_end = time.perf_counter()
-            self._timeline_records[index]["acquire_start"] = acq_start
-            self._timeline_records[index]["acquire_end"] = acq_end
-            if not acq_out.succeeded:
-                self._raise_acquisition_failure(acq_out, partition)
+            record["acquire_start"] = acq_start
+            record["acquire_end"] = acq_end
+            if acq_out.failure is not None:
+                self._raise_acquisition_failure(acq_out.failure, partition)
             self._check_cancellation()
             self._progress("partition_compose", index)
             comp_start = time.perf_counter()
             try:
-                comp_out = self._adapter.execute_composition(
+                self._adapter.execute_composition(
                     partition,
                     acq_out,
                     self._store,
                 )
             except Exception as exc:
-                self._timeline_records[index]["compose_end"] = time.perf_counter()
+                record["compose_end"] = time.perf_counter()
                 self._record_partition_failure(partition, exc)
                 raise
-            comp_end = time.perf_counter()
-            self._timeline_records[index]["compose_start"] = comp_start
-            self._timeline_records[index]["compose_end"] = comp_end
-            self._timeline_records[index]["status"] = "completed"
-            self._composition_outputs.append(comp_out)
+            record["compose_start"] = comp_start
+            record["compose_end"] = time.perf_counter()
+            record["status"] = "completed"
             self._check_cancellation()
-            del acq_out, comp_out
+            del acq_out
             self._progress("partition_released", index + 1)
 
     def _run_overlapping_phase(
-        self, phase: PartitionPipelinePhase[TPartitionPayload], phase_offset: int
+        self, partitions: Sequence[WorkPartition[Payload]]
     ) -> None:
+        type Handoff = tuple[
+            WorkPartition[Payload], PartitionAcquisitionOutput[Acquisition]
+        ]
         admission_credits = threading.Semaphore(self._acquisition_workers + 1)
-        handoff_queue: queue.Queue[
-            tuple[
-                WorkPartition[TPartitionPayload],
-                PartitionAcquisitionOutput[TAcquisitionResult],
-            ]
-            | object
-        ] = queue.Queue(maxsize=1)
-        stop_event = threading.Event()
+        handoff_queue: queue.Queue[Handoff | None] = queue.Queue(maxsize=1)
         producer_exc: Exception | None = None
         consumer_exc: Exception | None = None
-        pending_partitions: queue.Queue[
-            tuple[int, WorkPartition[TPartitionPayload]]
-        ] = queue.Queue()
-        for entry in enumerate(phase.partitions, start=phase_offset):
-            pending_partitions.put(entry)
+        pending_partitions: queue.Queue[WorkPartition[Payload]] = queue.Queue()
+        for partition in partitions:
+            pending_partitions.put(partition)
 
         def is_stopped() -> bool:
-            return (
-                stop_event.is_set()
-                or self._cancelled.is_set()
-                or (self._should_cancel() if self._should_cancel is not None else False)
+            return self._cancelled.is_set() or (
+                self._should_cancel is not None and self._should_cancel()
             )
 
         def producer_worker() -> None:
             nonlocal producer_exc
+            partition = None
             try:
                 while True:
                     if is_stopped():
@@ -387,12 +292,13 @@ class _PartitionRun(
                             admission_credits.release()
                         break
                     try:
-                        index, partition = pending_partitions.get_nowait()
+                        partition = pending_partitions.get_nowait()
                     except queue.Empty:
                         admission_credits.release()
                         break
 
-                    self._progress("partition_start", index)
+                    record = self._timeline_records[partition.index]
+                    self._progress("partition_start", partition.index)
                     acq_start = time.perf_counter()
                     acq_out = self._adapter.execute_acquisition(
                         partition,
@@ -401,21 +307,19 @@ class _PartitionRun(
                     )
                     acq_end = time.perf_counter()
                     with self._thread_lock:
-                        self._timeline_records[index]["acquire_start"] = acq_start
-                        self._timeline_records[index]["acquire_end"] = acq_end
-                    if not acq_out.succeeded:
+                        record["acquire_start"] = acq_start
+                        record["acquire_end"] = acq_end
+                    if acq_out.failure is not None:
                         admission_credits.release()
-                        self._raise_acquisition_failure(acq_out, partition)
+                        self._raise_acquisition_failure(acq_out.failure, partition)
 
-                    put_done = False
                     while not is_stopped():
                         try:
                             handoff_queue.put((partition, acq_out), timeout=0.05)
-                            put_done = True
                             break
                         except queue.Full:
                             continue
-                    if not put_done:
+                    else:
                         admission_credits.release()
                         break
                     del acq_out
@@ -423,30 +327,27 @@ class _PartitionRun(
                 with self._thread_lock:
                     if producer_exc is None:
                         producer_exc = exc
-                    self._timeline_records[index]["acquire_end"] = time.perf_counter()
-                self._record_partition_failure(partition, exc)
-                stop_event.set()
+                    if partition is not None:
+                        self._timeline_records[partition.index]["acquire_end"] = (
+                            time.perf_counter()
+                        )
+                if partition is not None:
+                    self._record_partition_failure(partition, exc)
                 self._cancelled.set()
             finally:
                 while not is_stopped():
                     try:
-                        handoff_queue.put(_DONE_SENTINEL, timeout=0.05)
+                        handoff_queue.put(None, timeout=0.05)
                         break
                     except queue.Full:
                         continue
 
         def consumer_worker() -> None:
             nonlocal consumer_exc
-            next_index = phase.partitions[0].index
+            next_index = partitions[0].index
             finished_producers = 0
-            waiting: dict[
-                int,
-                tuple[
-                    WorkPartition[TPartitionPayload],
-                    PartitionAcquisitionOutput[TAcquisitionResult],
-                ],
-            ] = {}
-            item: object
+            waiting: dict[int, Handoff] = {}
+            partition = None
             try:
                 while True:
                     if is_stopped():
@@ -458,58 +359,45 @@ class _PartitionRun(
                             item = handoff_queue.get(timeout=0.05)
                         except queue.Empty:
                             continue
-                    if item is _DONE_SENTINEL:
+                    if item is None:
                         finished_producers += 1
                         if finished_producers == self._acquisition_workers:
                             break
                         continue
-                    if not isinstance(item, tuple):
-                        continue
                     if item[0].index != next_index:
                         waiting[item[0].index] = item
                         continue
-                    partition: WorkPartition[TPartitionPayload] = item[0]
-                    acq_out: PartitionAcquisitionOutput[TAcquisitionResult] = item[1]
+                    partition, acq_out = item
                     item = None
-                    credit_released = False
                     try:
                         if is_stopped():
                             break
                         self._progress("partition_compose", partition.index)
                         comp_start = time.perf_counter()
-                        comp_out = self._adapter.execute_composition(
+                        self._adapter.execute_composition(
                             partition,
                             acq_out,
                             self._store,
                         )
                         comp_end = time.perf_counter()
                         with self._thread_lock:
-                            self._composition_outputs.append(comp_out)
-                            self._timeline_by_index[partition.index][
-                                "compose_start"
-                            ] = comp_start
-                            self._timeline_by_index[partition.index]["compose_end"] = (
-                                comp_end
-                            )
-                            self._timeline_by_index[partition.index]["status"] = (
-                                "completed"
-                            )
-                        del acq_out, comp_out
+                            record = self._timeline_records[partition.index]
+                            record["compose_start"] = comp_start
+                            record["compose_end"] = comp_end
+                            record["status"] = "completed"
+                        del acq_out
                         self._progress("partition_released", partition.index + 1)
                         next_index += 1
                     finally:
-                        if not credit_released:
-                            admission_credits.release()
-                            credit_released = True
+                        admission_credits.release()
             except Exception as composition_error:
                 consumer_exc = composition_error
-                if "partition" in locals():
+                if partition is not None:
                     with self._thread_lock:
-                        self._timeline_by_index[partition.index]["compose_end"] = (
+                        self._timeline_records[partition.index]["compose_end"] = (
                             time.perf_counter()
                         )
                     self._record_partition_failure(partition, composition_error)
-                stop_event.set()
                 self._cancelled.set()
                 admission_credits.release()
                 admission_credits.release()
@@ -542,25 +430,22 @@ class _PartitionRun(
 
     def _record_partition_failure(
         self,
-        partition: WorkPartition[TPartitionPayload],
+        partition: WorkPartition[Payload],
         exc: Exception,
     ) -> None:
         partition_cancelled = (
             isinstance(exc, InterruptedError) and self._cancelled.is_set()
         )
         with self._thread_lock:
-            self._timeline_by_index[partition.index]["status"] = (
+            self._timeline_records[partition.index]["status"] = (
                 "cancelled" if partition_cancelled else "failed"
             )
-            if not partition_cancelled:
-                self._partition_failed = True
 
     def _raise_acquisition_failure(
         self,
-        output: PartitionAcquisitionOutput[Any],
-        partition: WorkPartition[TPartitionPayload],
+        failure: Exception,
+        partition: WorkPartition[Payload],
     ) -> None:
-        failure = output.failure
         if isinstance(failure, InterruptedError):
             self._cancelled.set()
             exc: Exception = InterruptedError("Partition acquisition cancelled")
@@ -578,34 +463,29 @@ class _PartitionRun(
             self._cancelled.set()
             raise InterruptedError("Partition pipeline execution cancelled")
 
-    def _emit_timeline(self) -> None:
+    def _emit_timeline(self, *, cancel_pending: bool) -> None:
+        if self._progress_callback is None or not self._timeline_records:
+            return
         with self._thread_lock:
-            if (
-                self._timeline_emitted
-                or self._progress_callback is None
-                or not self._timeline_records
-            ):
-                return
-            self._timeline_emitted = True
-            for i in range(1, len(self._timeline_records)):
-                curr_acq_s = self._timeline_records[i].get("acquire_start")
-                curr_acq_e = self._timeline_records[i].get("acquire_end")
-                prev_comp_s = self._timeline_records[i - 1].get("compose_start")
-                prev_comp_e = self._timeline_records[i - 1].get("compose_end")
+            for prev, curr in pairwise(self._timeline_records):
+                curr_acq_s = curr["acquire_start"]
+                curr_acq_e = curr["acquire_end"]
+                prev_comp_s = prev["compose_start"]
+                prev_comp_e = prev["compose_end"]
                 if (
-                    isinstance(curr_acq_s, (int, float))
-                    and isinstance(curr_acq_e, (int, float))
-                    and isinstance(prev_comp_s, (int, float))
-                    and isinstance(prev_comp_e, (int, float))
+                    curr_acq_s is not None
+                    and curr_acq_e is not None
+                    and prev_comp_s is not None
+                    and prev_comp_e is not None
                 ):
                     overlap = max(
                         0.0,
                         min(curr_acq_e, prev_comp_e) - max(curr_acq_s, prev_comp_s),
                     )
-                    self._timeline_records[i]["overlap_with_previous"] = overlap
-            if self._cancelled.is_set() or self._partition_failed:
+                    curr["overlap_with_previous"] = overlap
+            if cancel_pending:
                 for record in self._timeline_records:
-                    if record.get("status") == "pending":
+                    if record["status"] == "pending":
                         record["status"] = "cancelled"
             payload = {
                 "event": "partition_timeline",

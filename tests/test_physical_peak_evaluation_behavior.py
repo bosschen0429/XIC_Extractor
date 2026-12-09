@@ -380,7 +380,9 @@ def test_supported_short_peak_survives_noise_hits_and_persistence(
         c.peak.rt == result.answer.selected_segment.apex_rt_min
         for c in candidates.candidates
     )
-    assert "near_detection_limit" not in result.integration.boundary_sources
+    assert result.integration.ms1_morphology_area_source == (
+        "trapezoid_counts_seconds_on_canonical_signal"
+    )
 
 
 def test_exterior_context_change_keeps_observed_near_baseline_peak_available() -> None:
@@ -579,7 +581,7 @@ def test_heavily_interrupted_peak_without_contrast_persists_unavailable() -> Non
     "intensity_pattern",
     ["smooth", "irregular", "no_adjacent_hits", "sparse_hits", "brief_continuous_run"],
 )
-def test_censored_hit_cluster_uses_observed_area_and_persists_warning(
+def test_censored_hit_cluster_uses_observed_area_and_records_its_source(
     policy: str,
     intensity_pattern: str,
 ) -> None:
@@ -615,7 +617,9 @@ def test_censored_hit_cluster_uses_observed_area_and_persists_warning(
     assert result.answer.selected_segment.area_counts_seconds == pytest.approx(
         np.trapezoid(raw, rt) * 60
     )
-    assert "near_detection_limit" in result.integration.boundary_sources
+    assert result.integration.ms1_morphology_area_source == (
+        "trapezoid_counts_seconds_on_observed_censored_signal"
+    )
     other_policy = (
         DISCOVERY_PHYSICAL_PEAK_POINT_POLICY
         if policy == PHYSICAL_PEAK_POINT_POLICY
@@ -696,7 +700,6 @@ def test_strong_continuous_peak_with_sparse_tail_keeps_original_segment(
     assert result.integration.area_raw_counts_seconds == pytest.approx(
         np.trapezoid(raw[interval], rt[interval]) * 60.0
     )
-    assert "near_detection_limit" not in result.integration.boundary_sources
 
 
 @pytest.mark.parametrize(
@@ -742,7 +745,6 @@ def test_compact_continuous_doublet_keeps_component_areas(
             * math.erf(math.sqrt(math.log(10.0)))
         )
         assert facts.area_counts_seconds == pytest.approx(expected_area, rel=0.03)
-        assert "near_detection_limit" not in result.integration.boundary_sources
         focused = evaluate_physical_peak(
             focused_prepared,
             query_rt_min=center,
@@ -786,8 +788,6 @@ def test_continuous_peak_with_isolated_dropouts_keeps_morphology_area(
     assert result.integration.ms1_morphology_area_source == (
         "trapezoid_counts_seconds_on_canonical_signal"
     )
-    assert "near_detection_limit" not in result.integration.boundary_sources
-    assert "local_hit_density_enrichment" not in result.integration.boundary_sources
     assert prepared.prepared is not None
     segment = result.answer.selected_segment
     assert segment is not None

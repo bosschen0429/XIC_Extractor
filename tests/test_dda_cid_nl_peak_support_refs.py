@@ -6,9 +6,6 @@ from pathlib import Path
 import pytest
 
 from tests.owner_peak_fixtures import trace_peak
-from xic_extractor.peak_detection.cid_nl_chromatographic_support import (
-    compose_cid_nl_chromatographic_support,
-)
 from xic_extractor.peak_detection.cid_nl_evidence import (
     CidNlEvidenceObservation,
     cid_nl_evidence_observation,
@@ -149,7 +146,7 @@ def test_cid_nl_support_accepts_loss_inside_ion_window(tmp_path: Path) -> None:
     assert support.precursor.observed_loss_error_ppm == pytest.approx(40.0)
 
 
-def test_repeated_dda_scans_compose_one_order_neutral_chromatographic_event(
+def test_repeated_dda_scans_compose_one_order_neutral_hypothesis(
     tmp_path: Path,
 ) -> None:
     fixture = _identity_fixture(tmp_path)
@@ -165,51 +162,44 @@ def test_repeated_dda_scans_compose_one_order_neutral_chromatographic_event(
         peak,
     )
 
-    forward = compose_cid_nl_chromatographic_support(
-        sample=fixture.sample,
+    forward = compose_cid_nl_peak_hypothesis(
+        peak_observation=peak,
         scan_support_refs=(first, second),
+        composite=False,
     )
-    reverse = compose_cid_nl_chromatographic_support(
-        sample=fixture.sample,
+    reverse = compose_cid_nl_peak_hypothesis(
+        peak_observation=peak,
         scan_support_refs=(second, first),
+        composite=False,
     )
 
     assert forward == reverse
-    assert tuple(
-        member.support.dda_scan_number for member in forward.scan_supports
-    ) == (
-        42,
-        43,
-    )
+    assert forward.peak == peak
+    assert forward.hypothesis_id.endswith("|42:None|43:None")
 
 
-def test_scan_mutation_invalidates_chromatographic_event_content(
+def test_different_scan_support_identifies_different_hypotheses_on_one_peak(
     tmp_path: Path,
 ) -> None:
     fixture = _identity_fixture(tmp_path)
     peak = _peak(fixture.source, fixture.sample)
-    first = compose_cid_nl_chromatographic_support(
-        sample=fixture.sample,
-        scan_support_refs=(
-            _resolve(
-                fixture,
-                _evidence(fixture.source, fixture.sample, scan_number=42),
-                peak,
+    first, changed = (
+        compose_cid_nl_peak_hypothesis(
+            peak_observation=peak,
+            scan_support_refs=tuple(
+                _resolve(
+                    fixture,
+                    _evidence(fixture.source, fixture.sample, scan_number=scan_number),
+                    peak,
+                )
+                for scan_number in scan_numbers
             ),
-        ),
-    )
-    changed = compose_cid_nl_chromatographic_support(
-        sample=fixture.sample,
-        scan_support_refs=(
-            _resolve(
-                fixture,
-                _evidence(fixture.source, fixture.sample, scan_number=43),
-                peak,
-            ),
-        ),
+            composite=False,
+        )
+        for scan_numbers in ((42, 43), (42, 44))
     )
 
-    assert first != changed
+    assert first.hypothesis_id != changed.hypothesis_id
 
 
 def _relations(
@@ -239,26 +229,6 @@ def _resolve(
     (support,), sets = _relations(fixture, evidence, candidates, policy)
     assert support.peak_observation == peak and not sets
     return support
-
-
-def _event(
-    source: AcquisitionSourceIdentity,
-    sample: SampleMetadata,
-    peak: PeakObservation,
-    *,
-    scan_numbers: tuple[int, ...] = (42,),
-):
-    return compose_cid_nl_chromatographic_support(
-        sample=sample,
-        scan_support_refs=tuple(
-            _resolve(
-                _IdentityFixture(sample=sample, source=source),
-                _evidence(source, sample, scan_number=scan_number),
-                peak,
-            )
-            for scan_number in scan_numbers
-        ),
-    )
 
 
 def _policy() -> DdaCidNlPeakSupportPolicy:
@@ -324,8 +294,6 @@ def _peak(
         height_raw=apex_intensity,
         height_smoothed=apex_intensity,
         area_raw_counts_seconds=6.0 * (apex_intensity + 50.0),
-        integration_method="raw_trapezoid",
-        boundary_sources=("candidate_interval",),
         raw_scan_indices=(1, 2, 3),
     )
     return trace_peak(
@@ -348,20 +316,3 @@ def _identity_fixture(
         sample=SampleMetadata(sample_name=sample_key, raw_stem=sample_key),
         source=source,
     )
-
-
-def test_cid_nl_hypothesis_producer_keeps_event_and_sample_binding(
-    tmp_path: Path,
-) -> None:
-    fixture = _identity_fixture(tmp_path)
-    peak = _peak(fixture.source, fixture.sample)
-    first_event = _event(fixture.source, fixture.sample, peak, scan_numbers=(42, 43))
-    second_event = _event(fixture.source, fixture.sample, peak, scan_numbers=(42, 44))
-    hypotheses = tuple(
-        compose_cid_nl_peak_hypothesis(
-            peak_observation=peak,
-            chromatographic_support=event,
-        )
-        for event in (first_event, second_event)
-    )
-    assert hypotheses[0].hypothesis_id != hypotheses[1].hypothesis_id

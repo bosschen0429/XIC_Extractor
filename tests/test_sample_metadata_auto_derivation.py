@@ -5,7 +5,6 @@ from xic_extractor.samples.metadata import (
     infer_sample_role,
 )
 from xic_extractor.untargeted_execution.partition.request import (
-    IdentityContractError,
     compose_partition_context,
 )
 
@@ -29,7 +28,13 @@ def test_infer_sample_role() -> None:
     assert infer_sample_role(None, sample_name="") == "other"
 
 
-def test_partition_context_rejects_duplicate_injection_order() -> None:
+@pytest.mark.parametrize(
+    ("second_order", "message"),
+    [(None, "requires injection_order"), (1, "injection_order values must be unique")],
+)
+def test_partition_context_rejects_invalid_injection_order(
+    second_order, message
+) -> None:
     rows = (
         SampleMetadata(
             sample_name="S1",
@@ -40,13 +45,11 @@ def test_partition_context_rejects_duplicate_injection_order() -> None:
         SampleMetadata(
             sample_name="S2",
             raw_stem="S2",
-            injection_order=1,
+            injection_order=second_order,
             batch_id="Batch1",
         ),
     )
-    with pytest.raises(
-        IdentityContractError, match="injection_order values must be unique"
-    ):
+    with pytest.raises(ValueError, match=message):
         compose_partition_context(
             method_subject=None,
             settings=None,

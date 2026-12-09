@@ -4,7 +4,6 @@ import numpy as np
 import pytest
 
 from xic_extractor.acquisition.contract import (
-    AcquisitionContractError,
     TraceAcquisitionCapability,
     acquire_trace_batch,
 )
@@ -56,33 +55,6 @@ def test_capability_aware_batch_trace_coordinates_are_executable_no_raw(
     )
 
 
-def test_acquisition_rejects_a_reversed_window_from_the_adapter(tmp_path: Path) -> None:
-    class ReversedWindowAdapter(_NoRawBatchAdapter):
-        def scan_window_for_request(self, request):
-            return (120, 100)
-
-    capability = TraceAcquisitionCapability(_source(tmp_path))
-    request = XICRequest(mz=258.1085, rt_min=8.0, rt_max=10.0, ppm_tol=20.0)
-
-    with pytest.raises(AcquisitionContractError, match="ordered non-negative window"):
-        acquire_trace_batch(capability, (request,), ReversedWindowAdapter())
-
-
-def test_batch_trace_contract_rejects_wrong_result_cardinality(tmp_path: Path) -> None:
-    capability = TraceAcquisitionCapability(_source(tmp_path))
-
-    class InvalidAdapter(_NoRawBatchAdapter):
-        def extract_xic_many(self, requests):
-            return ()
-
-    with pytest.raises(AcquisitionContractError, match="exactly one trace"):
-        acquire_trace_batch(
-            capability,
-            (XICRequest(mz=258.1085, rt_min=8.0, rt_max=10.0, ppm_tol=20.0),),
-            InvalidAdapter(),
-        )
-
-
 def test_batch_trace_contract_rejects_nonfinite_trace_values(tmp_path: Path) -> None:
     capability = TraceAcquisitionCapability(_source(tmp_path))
 
@@ -90,7 +62,7 @@ def test_batch_trace_contract_rejects_nonfinite_trace_values(tmp_path: Path) -> 
         def extract_xic_many(self, requests):
             return (XICTrace.from_arrays([8.0], [np.nan]),)
 
-    with pytest.raises(AcquisitionContractError, match="finite"):
+    with pytest.raises(ValueError, match="finite"):
         acquire_trace_batch(
             capability,
             (XICRequest(mz=258.1085, rt_min=8.0, rt_max=10.0, ppm_tol=20.0),),

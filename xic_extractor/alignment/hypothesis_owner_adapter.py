@@ -6,13 +6,8 @@ import math
 from typing import cast
 
 from xic_extractor.alignment.ownership_models import (
-    MS1_OBSERVATION_ASSIGNMENT,
     IdentityEvent,
     SampleLocalMS1Owner,
-)
-from xic_extractor.peak_detection.cid_nl_chromatographic_support import (
-    CidNlChromatographicSupport,
-    compose_cid_nl_chromatographic_support,
 )
 from xic_extractor.peak_detection.cid_nl_method_assessment import (
     CidNlMethodAssessment,
@@ -26,7 +21,6 @@ from xic_extractor.peak_detection.observations import (
     PeakObservation,
 )
 from xic_extractor.peak_detection.peak_hypothesis_identity import (
-    HYPOTHESIS_METHOD_MS1_OBSERVATION,
     MeasuredPeakHypothesis,
     compose_cid_nl_peak_hypothesis,
     compose_ms1_observation_peak_hypothesis,
@@ -34,13 +28,8 @@ from xic_extractor.peak_detection.peak_hypothesis_identity import (
 from xic_extractor.samples.metadata import SampleMetadata
 
 
-class HypothesisOwnerAdapterError(ValueError):
-    """Raised when measured SUPPORT identity cannot enter Alignment exactly."""
-
-
 def compose_cid_nl_peak_hypotheses_from_assessment(
     *,
-    sample: SampleMetadata,
     assessment: CidNlMethodAssessment,
 ) -> tuple[MeasuredPeakHypothesis, ...]:
     """Preserve every individually supported physical peak as one hypothesis."""
@@ -54,15 +43,12 @@ def compose_cid_nl_peak_hypotheses_from_assessment(
             [],
         ).append(relation)
     hypotheses: list[MeasuredPeakHypothesis] = []
+    composite = assessment.method_subject.composition is not None
     for supported_peak in supported_cid_nl_peaks(assessment):
-        support = compose_cid_nl_chromatographic_support(
-            sample=sample,
-            scan_support_refs=tuple(supports_by_peak[supported_peak]),
-            composite=assessment.method_subject.composition is not None,
-        )
         hypothesis = compose_cid_nl_peak_hypothesis(
             peak_observation=supported_peak,
-            chromatographic_support=support,
+            scan_support_refs=tuple(supports_by_peak[supported_peak]),
+            composite=composite,
         )
         hypotheses.append(hypothesis)
     return tuple(sorted(hypotheses, key=lambda item: item.hypothesis_id))
@@ -70,15 +56,11 @@ def compose_cid_nl_peak_hypotheses_from_assessment(
 
 def compose_peak_hypotheses_from_assessment_universe(
     *,
-    sample: SampleMetadata,
     assessment: CidNlMethodAssessment,
 ) -> tuple[MeasuredPeakHypothesis, ...]:
     """Preserve direct and observation-only physical peaks without relabeling."""
 
-    direct = compose_cid_nl_peak_hypotheses_from_assessment(
-        sample=sample,
-        assessment=assessment,
-    )
+    direct = compose_cid_nl_peak_hypotheses_from_assessment(assessment=assessment)
     direct_observations = {item.peak for item in direct}
     observation_only = tuple(
         compose_ms1_observation_peak_hypothesis(peak_observation=observation)
@@ -98,11 +80,12 @@ def owner_from_cid_nl_assessment_support(
 ) -> SampleLocalMS1Owner:
     """Project measured values without granting selection or write authority."""
 
-    observation, support, support_relations = _assessment_hypothesis_components(
-        assessment=assessment,
-        hypothesis=hypothesis,
+    observation = hypothesis.peak
+    measured = tuple(
+        relation
+        for relation in assessment.individual_support_refs
+        if relation.peak_observation == observation
     )
-    measured = support_relations
     aggregate_precursor_mz = math.fsum(
         cast(float, relation.precursor.reference_mz) for relation in measured
     ) / len(measured)
@@ -127,22 +110,12 @@ def owner_from_cid_nl_assessment_support(
         product_mz=aggregate_product_mz,
         observed_neutral_loss_da=aggregate_observed_loss,
         evidence_score=100,
-        source_scans=tuple(
-            sorted(
-                {
-                    (relation.dda_scan_number, relation.evidence.scan.rt_min)
-                    for relation in measured
-                }
-            )
-        ),
     )
     return SampleLocalMS1Owner(
         hypothesis=hypothesis,
         sample_stem=sample.raw_stem,
         raw_file=observation.generation_provenance.acquisition_source_id,
         primary_identity_event=event,
-        supporting_events=(),
-        assignment_reason="cid_nl_method_assessment_unique_support",
         assessment=assessment,
         peak_shape=prepare_local_peak_shape(
             observation.rt,
@@ -160,18 +133,12 @@ def owner_from_ms1_observation_hypothesis(
 ) -> SampleLocalMS1Owner:
     """Project one workflow-neutral physical MS1 observation into Alignment."""
 
-    if hypothesis.method != HYPOTHESIS_METHOD_MS1_OBSERVATION:
-        raise HypothesisOwnerAdapterError(
-            "MS1 owner projection requires an MS1 observation MeasuredPeakHypothesis"
-        )
     observation = hypothesis.peak
     return SampleLocalMS1Owner(
         hypothesis=hypothesis,
         sample_stem=sample.raw_stem,
         raw_file=observation.generation_provenance.acquisition_source_id,
         primary_identity_event=None,
-        supporting_events=(),
-        assignment_reason=MS1_OBSERVATION_ASSIGNMENT,
         assessment=assessment,
         peak_shape=prepare_local_peak_shape(
             observation.rt,
@@ -181,39 +148,7 @@ def owner_from_ms1_observation_hypothesis(
     )
 
 
-def _assessment_hypothesis_components(
-    *,
-    assessment: CidNlMethodAssessment,
-    hypothesis: MeasuredPeakHypothesis,
-) -> tuple[
-    PeakObservation,
-    CidNlChromatographicSupport,
-    tuple[DdaCidNlPeakSupport, ...],
-]:
-    if assessment.method_result != "SUPPORT":
-        raise HypothesisOwnerAdapterError(
-            "only a SUPPORT assessment may enter provisional grouping"
-        )
-    observation = hypothesis.peak
-    support = hypothesis.chromatographic_support
-    if support is None:
-        raise HypothesisOwnerAdapterError(
-            "CID-NL hypothesis is missing chromatographic support"
-        )
-    selected_relations = tuple(
-        relation
-        for relation in assessment.individual_support_refs
-        if relation.peak_observation == observation
-    )
-    if not selected_relations:
-        raise HypothesisOwnerAdapterError(
-            "hypothesis does not match an assessment individual support subset"
-        )
-    return observation, support, selected_relations
-
-
 __all__ = [
-    "HypothesisOwnerAdapterError",
     "compose_cid_nl_peak_hypotheses_from_assessment",
     "compose_peak_hypotheses_from_assessment_universe",
     "owner_from_cid_nl_assessment_support",

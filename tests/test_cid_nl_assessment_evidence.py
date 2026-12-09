@@ -608,7 +608,7 @@ def test_assessment_requires_qualifying_evidence_before_reject(
     assert assessment.reason_codes == ("insufficient_method_evidence",)
 
 
-def test_assessment_preserves_mixed_individual_and_set_scan_relations(
+def test_individual_support_takes_precedence_over_set_relation(
     tmp_path: Path,
 ) -> None:
     fixture = build_processing_identity_no_raw_fixture(
@@ -657,7 +657,6 @@ def test_assessment_preserves_mixed_individual_and_set_scan_relations(
 
     assert assessment.method_result == "SUPPORT"
     assert assessment.individual_support_refs == (individual,)
-    assert assessment.set_relation_refs == (set_relation,)
     assert assessment_module.resolve_cid_nl_method_relations(
         sample=sample,
         evidence_refs=(boundary, interior),
@@ -718,13 +717,9 @@ def test_reorder_is_neutral_and_multiple_scans_form_one_support_hypothesis(
     )
 
     assert forward == reverse
-    (hypothesis,) = compose_cid_nl_peak_hypotheses_from_assessment(
-        sample=fixture.sample("multi"),
-        assessment=forward,
-    )
-    support = hypothesis.chromatographic_support
-    assert support is not None
-    assert len({m.support.dda_scan_number for m in support.scan_supports}) == 2
+    (hypothesis,) = compose_cid_nl_peak_hypotheses_from_assessment(assessment=forward)
+    assert hypothesis.peak == peak
+    assert hypothesis.hypothesis_id.endswith("|50:None|51:None")
 
 
 def test_multi_scan_owner_projection_is_order_neutral_across_samples(
@@ -747,7 +742,7 @@ def test_multi_scan_owner_projection_is_order_neutral_across_samples(
     for stem, assessment in (("a", first), ("b", reverse)):
         sample = fixture.sample(stem)
         (hypothesis,) = compose_cid_nl_peak_hypotheses_from_assessment(
-            sample=sample, assessment=assessment
+            assessment=assessment
         )
         owner = owner_from_cid_nl_assessment_support(
             sample=sample, assessment=assessment, hypothesis=hypothesis

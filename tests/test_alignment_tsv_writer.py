@@ -375,7 +375,6 @@ def _integration(
         height_raw=100.0,
         height_smoothed=100.0,
         area_raw_counts_seconds=raw_area,
-        boundary_sources=("test",),
         area_ms1_morphology=morphology_area,
         ms1_morphology_area_source=(
             morphology_area_source if morphology_area is not None else ""

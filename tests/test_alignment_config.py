@@ -37,7 +37,9 @@ def test_default_config_matches_alignment_contract():
     ],
 )
 def test_alignment_config_owner_gate_validation(field, value):
-    from xic_extractor.diagnostics.stage_snapshot import parse_grouping_alignment_config
+    from xic_extractor.diagnostics.grouping_replay import (
+        parse_grouping_alignment_config,
+    )
 
     with pytest.raises(ValueError, match=field):
         parse_grouping_alignment_config({field: value})
@@ -57,7 +59,9 @@ def test_alignment_config_owner_gate_validation(field, value):
     ],
 )
 def test_invalid_tolerance_windows_are_rejected(kwargs):
-    from xic_extractor.diagnostics.stage_snapshot import parse_grouping_alignment_config
+    from xic_extractor.diagnostics.grouping_replay import (
+        parse_grouping_alignment_config,
+    )
 
     with pytest.raises(ValueError):
         parse_grouping_alignment_config(kwargs)
@@ -73,7 +77,9 @@ def test_invalid_tolerance_windows_are_rejected(kwargs):
 )
 @pytest.mark.parametrize("value", [math.nan, math.inf, -math.inf])
 def test_non_finite_tolerance_windows_are_rejected(field, value):
-    from xic_extractor.diagnostics.stage_snapshot import parse_grouping_alignment_config
+    from xic_extractor.diagnostics.grouping_replay import (
+        parse_grouping_alignment_config,
+    )
 
     with pytest.raises(ValueError):
         parse_grouping_alignment_config({field: value})
@@ -88,7 +94,9 @@ def test_non_finite_tolerance_windows_are_rejected(field, value):
     ],
 )
 def test_bool_tolerance_windows_are_rejected(field):
-    from xic_extractor.diagnostics.stage_snapshot import parse_grouping_alignment_config
+    from xic_extractor.diagnostics.grouping_replay import (
+        parse_grouping_alignment_config,
+    )
 
     with pytest.raises(ValueError):
         parse_grouping_alignment_config({field: True})
@@ -102,7 +110,9 @@ def test_bool_tolerance_windows_are_rejected(field):
     ],
 )
 def test_invalid_anchor_and_fixed_fields_are_rejected(kwargs):
-    from xic_extractor.diagnostics.stage_snapshot import parse_grouping_alignment_config
+    from xic_extractor.diagnostics.grouping_replay import (
+        parse_grouping_alignment_config,
+    )
 
     with pytest.raises(ValueError):
         parse_grouping_alignment_config(kwargs)

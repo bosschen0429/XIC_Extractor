@@ -27,7 +27,6 @@ def cid_nl_owner(
     precursor_mz: float = 500.0,
     apex_rt: float = 10.0,
     evidence_score: int = 80,
-    supporting_events: tuple[IdentityEvent, ...] = (),
 ) -> SampleLocalMS1Owner:
     """One MS1 peak with a primary DNA_dR event; RT values are in minutes.
 
@@ -61,8 +60,6 @@ def cid_nl_owner(
         sample_stem=sample,
         raw_file=f"{sample}.raw",
         primary_identity_event=event,
-        supporting_events=supporting_events,
-        assignment_reason="same_apex_window",
     )
 
 

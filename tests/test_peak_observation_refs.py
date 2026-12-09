@@ -98,7 +98,7 @@ def test_integration_fact_mutation_changes_content_identity(tmp_path: Path) -> N
     original = _mint_standard_reference(identity.source, identity.sample)
     changed_integration = replace(
         _integration(raw_scan_indices=(1, 2, 3)),
-        integration_method="alternate_integration",
+        area_raw_counts_seconds=3200.0,
     )
 
     changed = trace_peak(
@@ -188,8 +188,6 @@ def _integration(
         height_raw=apex_intensity,
         height_smoothed=apex_intensity,
         area_raw_counts_seconds=area_raw_counts_seconds,
-        integration_method="raw_trapezoid",
-        boundary_sources=("candidate_interval",),
         raw_scan_indices=raw_scan_indices,
     )
 

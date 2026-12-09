@@ -16,8 +16,6 @@ from xic_extractor.peak_detection.same_mass_neighbours import (
     evaluated_neighbours,
 )
 
-MS1_OBSERVATION_ASSIGNMENT = "ms1_observation_hypothesis"
-
 
 @dataclass(frozen=True)
 class IdentityEvent:
@@ -29,7 +27,6 @@ class IdentityEvent:
     product_mz: float
     observed_neutral_loss_da: float
     evidence_score: int
-    source_scans: tuple[tuple[int, float], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -38,8 +35,6 @@ class SampleLocalMS1Owner:
     sample_stem: str
     raw_file: str
     primary_identity_event: IdentityEvent | None
-    supporting_events: tuple[IdentityEvent, ...]
-    assignment_reason: str
     quantification_eligible: bool = True
     quantification_exclusion_reason: str = ""
     assessment: CidNlMethodAssessment | None = None

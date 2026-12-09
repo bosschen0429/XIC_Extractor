@@ -289,10 +289,7 @@ allow_indirect_imports = false
 id = "extraction-backends-delegate"
 name = "Extraction backends do not orchestrate the pipeline or write outputs"
 type = "forbidden"
-source_modules = [
-    "xic_extractor.extraction.serial_backend",
-    "xic_extractor.extraction.process_backend",
-]
+source_modules = ["xic_extractor.extraction.process_backend"]
 forbidden_modules = [
     "xic_extractor.extractor",
     "xic_extractor.output.excel_pipeline",

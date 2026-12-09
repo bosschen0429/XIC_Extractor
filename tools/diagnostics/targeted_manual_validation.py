@@ -37,7 +37,7 @@ from xic_extractor.configuration.settings import default_extraction_config
 from xic_extractor.configuration.settings_schema import CANONICAL_SETTINGS_DEFAULTS
 from xic_extractor.configuration.targets import read_targets
 from xic_extractor.extraction.result_models import RunOutput
-from xic_extractor.output.metadata import execution_metadata_rows
+from xic_extractor.output.workbook_builder import execution_metadata_rows
 from xic_extractor.raw.errors import RawReaderError
 
 

@@ -121,7 +121,6 @@ def compose_cid_nl_predecessor_cells(
                     hypothesis=hypothesis,
                 )
                 for hypothesis in compose_peak_hypotheses_from_assessment_universe(
-                    sample=sample,
                     assessment=assessment,
                 )
                 if hypothesis.hypothesis_id in missing_owner_ids

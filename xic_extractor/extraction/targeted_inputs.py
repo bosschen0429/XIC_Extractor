@@ -8,7 +8,6 @@ from pathlib import Path
 from xic_extractor.configuration.models import ExtractionConfig
 from xic_extractor.processing_identity import (
     AcquisitionSourceIdentity,
-    IdentityContractError,
     build_local_acquisition_source_identity,
 )
 from xic_extractor.raw.sequence import read_analysis_set
@@ -73,7 +72,7 @@ def build_targeted_acquisition_sources(
     for raw_path in raw_paths:
         stem = raw_path.stem
         if stem in sources_by_stem:
-            raise IdentityContractError(f"ambiguous acquisition source stem: {stem!r}")
+            raise ValueError(f"ambiguous acquisition source stem: {stem!r}")
         sources_by_stem[stem] = build_local_acquisition_source_identity(
             raw_path,
             should_cancel=should_cancel,
@@ -83,10 +82,10 @@ def build_targeted_acquisition_sources(
     if actual_stems != expected_stems:
         missing = sorted(expected_stems - actual_stems)
         unexpected = sorted(actual_stems - expected_stems)
-        raise IdentityContractError(
+        raise ValueError(
             "injection order must bind every acquisition source exactly once; "
             f"missing={missing!r}, unexpected={unexpected!r}"
         )
     if not injections.has_unique_orders:
-        raise IdentityContractError("injection_order values must be unique")
+        raise ValueError("injection_order values must be unique")
     return sources_by_stem

@@ -11,7 +11,7 @@ from tests.owner_peak_fixtures import with_peak
 from xic_extractor.alignment.cross_sample.peak_groups import (
     _hypothesis_from_owner_group,
 )
-from xic_extractor.alignment.shape_consistency import (
+from xic_extractor.alignment.grouping_workflow import (
     reject_inconsistent_groups,
     shape_consistency,
 )

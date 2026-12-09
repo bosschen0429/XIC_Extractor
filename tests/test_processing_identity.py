@@ -11,10 +11,7 @@ from xic_extractor.extraction.targeted_inputs import (
     build_targeted_acquisition_sources,
     resolve_targeted_inputs,
 )
-from xic_extractor.processing_identity import (
-    IdentityContractError,
-    build_local_acquisition_source_identity,
-)
+from xic_extractor.processing_identity import build_local_acquisition_source_identity
 from xic_extractor.samples.injection_timeline import InjectionHeader, InjectionSequence
 from xic_extractor.samples.metadata import (
     SAMPLE_METADATA_COLUMNS,
@@ -57,24 +54,30 @@ def test_missing_ambiguous_or_rebound_inputs_fail_closed(tmp_path: Path) -> None
     first = _raw(tmp_path / "sample_a.raw", b"duplicate-content")
     second = _raw(tmp_path / "sample_b.raw", b"duplicate-content")
 
-    with pytest.raises(IdentityContractError, match="injection order"):
+    with pytest.raises(ValueError, match="injection order"):
         _sources([first, second], injection_order={"sample_a": 1})
 
     sources = _sources([first, second], injection_order={"sample_a": 1, "sample_b": 2})
     assert len({source.acquisition_source_id for source in sources.values()}) == 2
 
-    with pytest.raises(IdentityContractError, match="injection_order values"):
+    with pytest.raises(ValueError, match="injection_order values"):
         _sources(
             [_raw(first, b"first-content"), _raw(second, b"second-content")],
             injection_order={"sample_a": 1, "sample_b": 1},
         )
 
-    with pytest.raises(IdentityContractError, match="unable to stat"):
+    other_dir = tmp_path / "other"
+    other_dir.mkdir()
+    same_stem = _raw(other_dir / first.name, b"other-acquisition")
+    with pytest.raises(ValueError, match="ambiguous acquisition source stem"):
+        _sources([first, same_stem], injection_order={"sample_a": 1})
+
+    with pytest.raises(ValueError, match="unable to stat"):
         build_local_acquisition_source_identity(tmp_path / "missing.raw")
 
     directory = tmp_path / "folder.raw"
     directory.mkdir()
-    with pytest.raises(IdentityContractError, match="regular file"):
+    with pytest.raises(ValueError, match="regular file"):
         build_local_acquisition_source_identity(directory)
 
 

@@ -9,10 +9,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 
-class IdentityContractError(ValueError):
-    """Raised when an acquisition source cannot satisfy its contract."""
-
-
 def stat_identity(value: os.stat_result) -> tuple[int, int, int, int, int]:
     return (
         value.st_dev,
@@ -48,17 +44,14 @@ def build_local_acquisition_source_identity(
     try:
         state = Path(path).stat()
     except OSError as exc:
-        raise IdentityContractError(
-            f"unable to stat acquisition source {path}"
-        ) from exc
+        raise ValueError(f"unable to stat acquisition source {path}") from exc
     if not stat.S_ISREG(state.st_mode):
-        raise IdentityContractError("acquisition source must be a regular file")
+        raise ValueError("acquisition source must be a regular file")
     return AcquisitionSourceIdentity(local_file_revision=stat_identity(state))
 
 
 __all__ = [
     "AcquisitionSourceIdentity",
-    "IdentityContractError",
     "build_local_acquisition_source_identity",
     "stat_identity",
 ]

@@ -1,7 +1,7 @@
 """Draw the RT drift guide figures from one grouping snapshot.
 
 Documentation adapter for ``docs/user/rt-drift.md``. The input is the
-``grouping-inputs.json.gz`` an Alignment run writes with
+``grouping-inputs.pickle.gz`` an Alignment run writes with
 ``--save-grouping-inputs``; it holds the frozen calibration, drift model and
 anchor observations, so nothing is refitted. Figures name no sample, only
 injection order and the pooled-QC role.
@@ -59,7 +59,9 @@ plt.rcParams.update(
 
 def main(argv: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("snapshot", type=Path, help="grouping-inputs.json.gz")
+    parser.add_argument(
+        "snapshot", type=Path, help="grouping-inputs.pickle.gz you captured"
+    )
     parser.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT)
     parser.add_argument(
         "--mz",

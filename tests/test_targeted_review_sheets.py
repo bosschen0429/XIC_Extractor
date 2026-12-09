@@ -1,10 +1,12 @@
 from openpyxl import Workbook
 
-from xic_extractor.output.sheet_area_matrix import build_area_matrix_sheet
-from xic_extractor.output.sheet_overview import build_overview_sheet
 from xic_extractor.output.targeted_overview import (
     focus_worklist,
     summarize_targeted_results,
+)
+from xic_extractor.output.workbook_builder import (
+    build_area_matrix_sheet,
+    build_overview_sheet,
 )
 
 

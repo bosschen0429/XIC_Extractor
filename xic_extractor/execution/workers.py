@@ -26,7 +26,6 @@ from multiprocessing import get_context, shared_memory
 from multiprocessing.context import BaseContext
 from typing import (
     Any,
-    TypeVar,
     cast,
 )
 
@@ -35,14 +34,7 @@ from xic_extractor.execution._serialization import (
     owner_pickle_loads,
 )
 
-TItem = TypeVar("TItem")
-TResult = TypeVar("TResult")
 _PROCESS_SHARED_OBJECTS: tuple[object, ...] = ()
-
-
-@dataclass(frozen=True, slots=True)
-class _OwnerProcessResult:
-    payload: bytes
 
 
 def _initialize_owner_worker(
@@ -56,10 +48,7 @@ def _initialize_owner_worker(
         payload = bytes(cast(memoryview, segment.buf)[:bootstrap_size])
     finally:
         segment.close()
-    shared = owner_pickle_loads(payload, ())
-    if type(shared) is not tuple:
-        raise TypeError("worker shared owner bootstrap must be a tuple")
-    _PROCESS_SHARED_OBJECTS = shared
+    _PROCESS_SHARED_OBJECTS = cast(tuple[object, ...], owner_pickle_loads(payload, ()))
     if initializer is not None:
         initializer()
 
@@ -67,20 +56,17 @@ def _initialize_owner_worker(
 def _execute_owner_task(
     worker_fn: Callable[..., object],
     request_payload: bytes,
-) -> _OwnerProcessResult:
+) -> bytes:
     request = owner_pickle_loads(request_payload, _PROCESS_SHARED_OBJECTS)
-    result = worker_fn(request)
-    return _OwnerProcessResult(
-        payload=owner_pickle_dumps(result, _PROCESS_SHARED_OBJECTS),
-    )
+    return owner_pickle_dumps(worker_fn(request), _PROCESS_SHARED_OBJECTS)
 
 
-def iter_thread_results(
-    worker_fn: Callable[[TItem], TResult],
-    items: Sequence[TItem],
+def iter_thread_results[Item, Result](
+    worker_fn: Callable[[Item], Result],
+    items: Sequence[Item],
     *,
     max_workers: int,
-) -> Generator[TResult]:
+) -> Generator[Result]:
     """Yield results in input order; closing early cancels unstarted items."""
     if max_workers < 2 or len(items) < 2:
         yield from map(worker_fn, items)
@@ -108,10 +94,6 @@ class WorkerAdmissionPool:
         mp_context: BaseContext | None = None,
         shared_objects: tuple[object, ...] = (),
     ) -> None:
-        if isinstance(max_workers, bool) or max_workers < 1:
-            raise ValueError("max_workers must be a positive integer")
-        if backend not in {"thread", "process"}:
-            raise ValueError("backend must be 'thread' or 'process'")
         self._max_workers = max_workers
         self._backend = backend
         self._thread_name_prefix = thread_name_prefix
@@ -171,28 +153,26 @@ class WorkerAdmissionPool:
                 raise RuntimeError("worker admission pool is closed")
             if self._executor is not None:
                 return self._executor
-            effective_workers = min(self._max_workers, max(1, capacity))
             if self._backend == "process":
-                effective_workers = self._max_workers
                 if self._shared_objects:
                     bootstrap = owner_pickle_dumps(self._shared_objects, ())
                     segment = shared_memory.SharedMemory(
-                        create=True, size=max(1, len(bootstrap))
+                        create=True, size=len(bootstrap)
                     )
                     cast(memoryview, segment.buf)[: len(bootstrap)] = bootstrap
                     self._bootstrap_segment = segment
                     self._executor = ProcessPoolExecutor(
-                        max_workers=effective_workers,
+                        max_workers=self._max_workers,
                         mp_context=self._mp_context or get_context("spawn"),
                         initializer=_initialize_owner_worker,
                         initargs=(segment.name, len(bootstrap), self._initializer),
                     )
                 else:
                     self._executor = ProcessPoolExecutor(
-                        max_workers=effective_workers,
+                        max_workers=self._max_workers,
                         mp_context=self._mp_context or get_context("spawn"),
                     )
-            elif effective_workers > 1:
+            elif (effective_workers := min(self._max_workers, capacity)) > 1:
                 if self._initializer is not None:
                     self._initializer()
                 self._executor = ThreadPoolExecutor(
@@ -201,14 +181,14 @@ class WorkerAdmissionPool:
                 )
             return self._executor
 
-    def run_windowed(
+    def run_windowed[Item, Result](
         self,
-        items: Sequence[TItem],
-        worker_fn: Callable[..., TResult],
+        items: Sequence[Item],
+        worker_fn: Callable[..., Result],
         *,
-        task_arg_fn: Callable[[TItem], object] | None = None,
-        on_completed: Callable[[int, int, TItem, TResult], None] | None = None,
-        on_error: Callable[[TItem, Exception], None] | None = None,
+        task_arg_fn: Callable[[Item], object] | None = None,
+        on_completed: Callable[[int, int, Item, Result], None] | None = None,
+        on_error: Callable[[Item, Exception], None] | None = None,
         should_cancel: Callable[[], bool] | None = None,
         stop_on_error: bool = True,
     ) -> None:
@@ -240,12 +220,12 @@ class WorkerAdmissionPool:
                         break
             return
 
-        effective_workers = min(self._max_workers, len(items))
-        pending: dict[Future[object], TItem] = {}
+        effective_workers = min(self._max_workers, total)
+        shared_process = self._backend == "process" and bool(self._shared_objects)
+        pending: dict[Future[Any], Item] = {}
         remaining = iter(items)
 
         def fill_window() -> None:
-            nonlocal completed
             while len(pending) < effective_workers and not self.observe_cancellation(
                 should_cancel
             ):
@@ -253,18 +233,15 @@ class WorkerAdmissionPool:
                 if item is None:
                     break
                 arg = task_arg_fn(item) if task_arg_fn is not None else item
-                if self._backend == "process" and self._shared_objects:
+                if shared_process:
                     request_payload = owner_pickle_dumps(arg, self._shared_objects)
-                    submitted = cast(
-                        Future[object],
-                        executor.submit(
-                            _execute_owner_task,
-                            worker_fn,
-                            request_payload,
-                        ),
+                    submitted = executor.submit(
+                        _execute_owner_task,
+                        worker_fn,
+                        request_payload,
                     )
                 else:
-                    submitted = cast(Future[object], executor.submit(worker_fn, arg))
+                    submitted = executor.submit(worker_fn, arg)
                 pending[submitted] = item
 
         try:
@@ -272,7 +249,7 @@ class WorkerAdmissionPool:
             while pending:
                 self.observe_cancellation(should_cancel)
                 done, _ = wait(
-                    set(pending.keys()),
+                    pending,
                     timeout=0.1,
                     return_when=FIRST_COMPLETED,
                 )
@@ -280,15 +257,11 @@ class WorkerAdmissionPool:
                     item = pending.pop(future)
                     try:
                         raw_result = future.result()
-                        if self._backend == "process" and self._shared_objects:
-                            if not isinstance(raw_result, _OwnerProcessResult):
-                                raise TypeError(
-                                    "shared process worker returned an invalid envelope"
-                                )
+                        if shared_process:
                             raw_result = owner_pickle_loads(
-                                raw_result.payload, self._shared_objects
+                                raw_result, self._shared_objects
                             )
-                        res = cast(TResult, raw_result)
+                        res = cast(Result, raw_result)
                         completed += 1
                         if on_completed is not None:
                             on_completed(completed, total, item, res)
@@ -302,7 +275,7 @@ class WorkerAdmissionPool:
             if stop_on_error:
                 self.stop(exc)
         finally:
-            for future in list(pending.keys()):
+            for future in pending:
                 try:
                     future.result()
                 except Exception:
@@ -409,7 +382,6 @@ def execute_process_jobs(
 
     def _submit_until_capacity() -> None:
         nonlocal next_job_ordinal
-        nonlocal first_failure
         while (
             first_failure is None
             and not _observe_cancellation()
@@ -462,9 +434,8 @@ def execute_process_jobs(
     finally:
         if first_failure is not None:
             _observe_cancellation()
-        _shutdown_executor(
-            executor,
-            wait_for_workers=cancellation_requested
+        executor.shutdown(
+            wait=cancellation_requested
             or not all(future.done() for future in future_to_ordinal),
             cancel_futures=first_failure is not None or cancellation_requested,
         )
@@ -473,7 +444,6 @@ def execute_process_jobs(
         for future, ordinal in future_to_ordinal.items():
             if ordinal in in_flight_ordinals:
                 _record_finished_future(future, ordinal)
-        in_flight_ordinals.clear()
 
     ordered_observed = tuple(
         results_by_ordinal[ordinal] for ordinal in sorted(results_by_ordinal)
@@ -487,21 +457,3 @@ def execute_process_jobs(
         first_failure=first_failure,
         cancellation_requested=cancellation_requested,
     )
-
-
-def _shutdown_executor(
-    executor: Any,
-    *,
-    wait_for_workers: bool,
-    cancel_futures: bool,
-) -> None:
-    shutdown = getattr(executor, "shutdown", None)
-    if callable(shutdown):
-        try:
-            shutdown(wait=wait_for_workers, cancel_futures=cancel_futures)
-        except TypeError:
-            shutdown(wait=wait_for_workers)
-        return
-    exit_context = getattr(executor, "__exit__", None)
-    if callable(exit_context):
-        exit_context(None, None, None)

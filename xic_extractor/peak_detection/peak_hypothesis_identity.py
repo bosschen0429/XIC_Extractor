@@ -1,17 +1,16 @@
 """A captured physical peak proposed by one method.
 
-A measured hypothesis composes one owner-minted physical observation and, for
-DDA CID-NL, its chromatographic support.  It holds the peak itself, so the
-measurement exists only on that observation.  It selects no peak and grants no
-product authority.
+A measured hypothesis holds one owner-minted physical observation. For DDA
+CID-NL, its key includes the supporting DDA scans. It selects no peak and
+grants no product authority.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
-from xic_extractor.peak_detection.cid_nl_chromatographic_support_models import (
-    CidNlChromatographicSupport,
+from xic_extractor.peak_detection.cid_nl_peak_support import (
+    DdaCidNlPeakSupport,
 )
 from xic_extractor.peak_detection.observations import (
     PeakObservation,
@@ -28,23 +27,32 @@ class MeasuredPeakHypothesis:
     hypothesis_id: str
     method: str
     peak: PeakObservation
-    chromatographic_support: CidNlChromatographicSupport | None = None
 
 
 def compose_cid_nl_peak_hypothesis(
     *,
     peak_observation: PeakObservation,
-    chromatographic_support: CidNlChromatographicSupport,
+    scan_support_refs: tuple[DdaCidNlPeakSupport, ...],
+    composite: bool,
 ) -> MeasuredPeakHypothesis:
     """Compose one DDA CID-NL event on its captured physical peak."""
+    scan_keys = sorted(
+        (
+            (
+                support.dda_scan_number,
+                support.configured_neutral_loss_da if composite else None,
+            )
+            for support in scan_support_refs
+        ),
+        key=lambda item: (item[0], item[1] or 0.0),
+    )
 
     hypothesis_id = "|".join(
         (
             measured_hypothesis_key(HYPOTHESIS_METHOD_DDA_CID_NL, peak_observation),
             *(
-                f"{member.support.dda_scan_number}:"
-                f"{member.configured_neutral_loss_da!r}"
-                for member in chromatographic_support.scan_supports
+                f"{scan_number}:{configured_loss!r}"
+                for scan_number, configured_loss in scan_keys
             ),
         )
     )
@@ -52,7 +60,6 @@ def compose_cid_nl_peak_hypothesis(
         hypothesis_id=hypothesis_id,
         method=HYPOTHESIS_METHOD_DDA_CID_NL,
         peak=peak_observation,
-        chromatographic_support=chromatographic_support,
     )
 
 

@@ -19,10 +19,7 @@ from xic_extractor.peak_detection.cid_nl_method_subject import (
     CidNlMethodSubject,
     UntargetedCidNlMethodSubjectBatch,
 )
-from xic_extractor.processing_identity import (
-    AcquisitionSourceIdentity,
-    IdentityContractError,
-)
+from xic_extractor.processing_identity import AcquisitionSourceIdentity
 from xic_extractor.samples.injection_timeline import InjectionSequence
 from xic_extractor.samples.metadata import (
     SampleMetadata,
@@ -59,16 +56,6 @@ class UntargetedPartitionContext:
             SampleRtFrame.from_samples(self.samples, injections=injections),
         )
 
-    def sample(self, raw_stem: str) -> SampleMetadata:
-        matches = tuple(
-            sample for sample in self.samples if sample.raw_stem == raw_stem
-        )
-        if len(matches) != 1:
-            raise IdentityContractError(
-                f"sample {raw_stem!r} is not unique in the real-data context"
-            )
-        return matches[0]
-
 
 def compose_partition_context(
     *,
@@ -86,9 +73,9 @@ def compose_partition_context(
     if injections is None:
         injections = InjectionSequence.from_samples(metadata_by_stem.values())
     if len(injections) != len(metadata_by_stem):
-        raise IdentityContractError("sample metadata requires injection_order")
+        raise ValueError("sample metadata requires injection_order")
     if not injections.has_unique_orders:
-        raise IdentityContractError("injection_order values must be unique")
+        raise ValueError("injection_order values must be unique")
     samples = tuple(metadata_by_stem[stem] for stem in injections.stems)
     return UntargetedPartitionContext(
         processing_attempt_id=str(uuid.uuid4()),

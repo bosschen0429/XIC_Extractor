@@ -94,11 +94,8 @@ class _OwnerBoundBatchRaw:
     def __init__(
         self,
         source: AcquisitionSourceIdentity,
-        *,
-        drop_results: bool = False,
     ) -> None:
         self.acquisition_source = source
-        self.drop_results = drop_results
         self.request_batches: list[tuple[XICRequest, ...]] = []
         self.rt = np.linspace(7.7, 7.9, 21)
         self.intensity = np.zeros(21)
@@ -108,8 +105,6 @@ class _OwnerBoundBatchRaw:
         requests: Sequence[XICRequest],
     ) -> tuple[XICTrace, ...]:
         self.request_batches.append(tuple(requests))
-        if self.drop_results:
-            return ()
         return tuple(
             XICTrace.from_arrays(self.rt, self.intensity) for _request in requests
         )

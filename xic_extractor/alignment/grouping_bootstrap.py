@@ -99,7 +99,6 @@ def bootstrap_cid_nl_initial_population(
             tuple(sorted(retained_hypotheses, key=lambda item: item.hypothesis_id))
             if retained_hypotheses
             else compose_peak_hypotheses_from_assessment_universe(
-                sample=sample,
                 assessment=assessment,
             )
         )

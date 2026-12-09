@@ -7,9 +7,9 @@ from collections.abc import Sequence
 from dataclasses import asdict, replace
 from pathlib import Path
 from time import perf_counter
-from typing import Any
+from typing import Any, get_type_hints
 
-from xic_extractor.alignment.config import AlignmentConfig
+from xic_extractor.alignment.config import AlignmentConfig, validate_alignment_config
 from xic_extractor.alignment.cross_sample.peak_groups import (
     CrossSamplePeakGroupHypothesis,
 )
@@ -26,11 +26,23 @@ from xic_extractor.diagnostics.grouping_experiment_io import (
     write_json,
     write_rt_calibration,
 )
-from xic_extractor.diagnostics.stage_snapshot import (
-    parse_grouping_alignment_config,
-    read_grouping_inputs,
-)
+from xic_extractor.diagnostics.stage_snapshot import read_grouping_inputs
 from xic_extractor.execution.workers import WorkerAdmissionPool
+
+
+def parse_grouping_alignment_config(values: dict[str, Any]) -> AlignmentConfig:
+    """Validate settings supplied by JSON regroup overrides."""
+    for name, annotation in get_type_hints(AlignmentConfig).items():
+        if name not in values:
+            continue
+        setting = values[name]
+        if annotation is bool and type(setting) is not bool:
+            raise ValueError(f"{name} must be a boolean")
+        if annotation is float and not isinstance(setting, (int, float)):
+            raise ValueError(f"{name} must be numeric")
+    config = AlignmentConfig(**values)
+    validate_alignment_config(config)
+    return config
 
 
 def regroup_snapshot(

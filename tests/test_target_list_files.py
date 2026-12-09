@@ -353,7 +353,7 @@ def test_streamed_workbook_allows_omitted_trailing_blank_cells(tmp_path):
 
 def test_run_metadata_identifies_delta_mass_settings(tmp_path):
     from xic_extractor.configuration.loader import prepare_targeted_config
-    from xic_extractor.output.metadata import build_metadata_rows
+    from xic_extractor.output.workbook_builder import build_metadata_rows
 
     config_dir = _workspace(tmp_path)
     rows = targeted_rows()

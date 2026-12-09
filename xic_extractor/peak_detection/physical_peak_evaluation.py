@@ -1112,12 +1112,6 @@ def _physical_raw_descriptor_projection(
         height_raw=float(raw[raw_apex_offset]),
         height_smoothed=float(prepared.smoothed[selected.apex_index]),
         area_raw_counts_seconds=raw_area_counts_seconds,
-        integration_method="canonical_physical_signal_trapezoid",
-        boundary_sources=(
-            ("canonical_physical_segment", "near_detection_limit")
-            if censored
-            else ("canonical_physical_segment",)
-        ),
         raw_scan_indices=(),
         area_ms1_morphology=selected.area_counts_seconds,
         ms1_morphology_area_source=(
@@ -1125,8 +1119,6 @@ def _physical_raw_descriptor_projection(
             if censored
             else "trapezoid_counts_seconds_on_canonical_signal"
         ),
-        ms1_morphology_trace_window_points=prepared.profile.window_points,
-        ms1_morphology_trace_effective_points=prepared.profile.window_points,
         signal_quality=measure_signal_quality(
             rt,
             raw,

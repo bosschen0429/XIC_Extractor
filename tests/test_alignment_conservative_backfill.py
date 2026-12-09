@@ -261,7 +261,7 @@ def test_istd_backfill_revisits_every_evaluated_sample_without_its_own_support(
             sample=fixture.sample(stem),
             assessment=by_stem[stem],
             hypothesis=compose_cid_nl_peak_hypotheses_from_assessment(
-                sample=fixture.sample(stem), assessment=by_stem[stem]
+                assessment=by_stem[stem]
             )[0],
         )
         for stem in ("s1", "s2")
@@ -326,7 +326,7 @@ def test_analyte_backfill_is_located_by_its_paired_istd_without_a_support_count(
             sample=fixture.sample("s1"),
             assessment=support_assessment,
             hypothesis=compose_cid_nl_peak_hypotheses_from_assessment(
-                sample=fixture.sample("s1"), assessment=support_assessment
+                assessment=support_assessment
             )[0],
         ),
     )
@@ -494,7 +494,7 @@ def _grouped_fixture(
         )
         for sample, assessment in assessments
         for hypothesis in compose_cid_nl_peak_hypotheses_from_assessment(
-            sample=sample, assessment=assessment
+            assessment=assessment
         )
     )
     config = AlignmentConfig()

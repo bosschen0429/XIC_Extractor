@@ -18,10 +18,9 @@ from tests.processing_identity_no_raw_fixture import (
 )
 from xic_extractor.execution.partitions import (
     PartitionAcquisitionOutput,
-    PartitionCompositionOutput,
     PartitionPipelinePhase,
-    PartitionPipelineScheduler,
     WorkPartition,
+    execute_partition_pipeline,
 )
 from xic_extractor.execution.result_store import (
     StreamedResultStore,
@@ -129,6 +128,10 @@ class MockAdapter:
     def partitions(self) -> tuple[WorkPartition[dict[str, int]], ...]:
         return self._partitions
 
+    @property
+    def phases(self) -> tuple[PartitionPipelinePhase[dict[str, int]], ...]:
+        return (PartitionPipelinePhase("initial", self.partitions),)
+
     def get_shared_objects(self) -> tuple[object, ...]:
         return (self._owners,)
 
@@ -155,7 +158,7 @@ class MockAdapter:
         partition: WorkPartition[dict[str, int]],
         acquisition_output: PartitionAcquisitionOutput[dict[str, Any]],
         store: StreamedResultStore,
-    ) -> PartitionCompositionOutput[dict[str, Any]]:
+    ) -> None:
         if self.composition_delay > 0:
             time.sleep(self.composition_delay)
         if self.on_composition is not None:
@@ -167,16 +170,11 @@ class MockAdapter:
             method_assessments=(f"assess-{partition.index}",),
             excluded_candidates=(f"ex-{partition.index}",),
         )
-        sealed = store.append(partition.partition_key, payload)
-        return PartitionCompositionOutput(
-            result={"comp_done": partition.index},
-            sealed=sealed,
-        )
+        store.append(partition.partition_key, payload)
 
     def finalize_application(
         self,
         store: StreamedResultStore,
-        composition_outputs: tuple[PartitionCompositionOutput[dict[str, Any]], ...],
     ) -> dict[str, Any]:
         return {"total_children": len(store.sequence("child_outputs"))}
 
@@ -210,8 +208,9 @@ def test_scheduler_closes_acquisition_resources_before_terminal_acknowledgement(
     original_build = adapter.build_workflow_result
     adapter.build_workflow_result = build_workflow_result
 
-    result = PartitionPipelineScheduler.execute(
+    result = execute_partition_pipeline(
         adapter,
+        phases=adapter.phases,
         output_dir=tmp_path / "cleanup-output",
         acquisition_cleanup=cleanup,
     )
@@ -235,8 +234,9 @@ def test_scheduler_cleanup_failure_prevents_successful_terminal_acknowledgement(
         raise OSError("process pool shutdown failed")
 
     with pytest.raises(RuntimeError, match="failed before batch publication"):
-        PartitionPipelineScheduler.execute(
+        execute_partition_pipeline(
             adapter,
+            phases=adapter.phases,
             output_dir=tmp_path / "cleanup-failure-output",
             acquisition_cleanup=cleanup,
         )
@@ -264,8 +264,9 @@ def test_scheduler_execute_cancellation_cleans_up(tmp_path: Path) -> None:
         cleanup_calls += 1
 
     with pytest.raises(InterruptedError, match="cancelled"):
-        PartitionPipelineScheduler.execute(
+        execute_partition_pipeline(
             adapter,
+            phases=adapter.phases,
             output_dir=output_dir,
             should_cancel=should_cancel,
             acquisition_cleanup=cleanup,
@@ -292,8 +293,9 @@ def test_scheduler_execute_acquisition_failure_cleans_up(tmp_path: Path) -> None
         RuntimeError,
         match="Partition pipeline execution failed before batch publication",
     ):
-        PartitionPipelineScheduler.execute(
+        execute_partition_pipeline(
             adapter,
+            phases=adapter.phases,
             output_dir=output_dir,
             acquisition_cleanup=cleanup,
         )
@@ -310,14 +312,16 @@ def test_scheduler_interrupt_removes_spool(tmp_path: Path) -> None:
     )
     adapter = MockAdapter(fixture.samples, num_partitions=2)
 
-    def interrupt(store, composition_outputs):
+    def interrupt(store):
         raise KeyboardInterrupt
 
     adapter.finalize_application = interrupt
     output_dir = tmp_path / "output"
 
     with pytest.raises(KeyboardInterrupt):
-        PartitionPipelineScheduler.execute(adapter, output_dir=output_dir)
+        execute_partition_pipeline(
+            adapter, phases=adapter.phases, output_dir=output_dir
+        )
 
     assert not list(output_dir.glob(".partition_spool-*"))
 
@@ -350,8 +354,9 @@ def test_pipeline_overlap_temporal_intersection(tmp_path: Path) -> None:
     output_dir = tmp_path / "output"
     events: list[dict[str, Any]] = []
 
-    result = PartitionPipelineScheduler.execute(
+    result = execute_partition_pipeline(
         adapter,
+        phases=adapter.phases,
         output_dir=output_dir,
         progress_callback=events.append,
     )
@@ -388,8 +393,9 @@ def test_pipeline_overlap_single_partition_serial(tmp_path: Path) -> None:
     output_dir = tmp_path / "output"
     events: list[dict[str, Any]] = []
 
-    result = PartitionPipelineScheduler.execute(
+    result = execute_partition_pipeline(
         adapter,
+        phases=adapter.phases,
         output_dir=output_dir,
         progress_callback=events.append,
     )
@@ -440,8 +446,9 @@ def test_pipeline_overlap_backpressure(
     output_dir = tmp_path / "output"
 
     if acquisition_workers == 1:
-        result = PartitionPipelineScheduler.execute(
+        result = execute_partition_pipeline(
             adapter,
+            phases=adapter.phases,
             output_dir=output_dir,
             acquisition_workers=acquisition_workers,
         )
@@ -452,8 +459,9 @@ def test_pipeline_overlap_backpressure(
         def run_scheduler() -> None:
             try:
                 result_holder.append(
-                    PartitionPipelineScheduler.execute(
+                    execute_partition_pipeline(
                         adapter,
+                        phases=adapter.phases,
                         output_dir=output_dir,
                         acquisition_workers=acquisition_workers,
                     )
@@ -509,8 +517,9 @@ def test_pipeline_bilateral_abort_consumer_failure(
         RuntimeError,
         match="Partition pipeline execution failed before batch publication",
     ):
-        PartitionPipelineScheduler.execute(
+        execute_partition_pipeline(
             adapter,
+            phases=adapter.phases,
             output_dir=output_dir,
             acquisition_workers=acquisition_workers,
         )
@@ -535,8 +544,9 @@ def test_parallel_partition_acquisition_cancellation_closes_all_producers(
     adapter = MockAdapter(fixture.samples, on_acquisition=cancel_acquisitions)
     output_dir = tmp_path / "output"
     with pytest.raises(InterruptedError, match="cancelled"):
-        PartitionPipelineScheduler.execute(
+        execute_partition_pipeline(
             adapter,
+            phases=adapter.phases,
             output_dir=output_dir,
             should_cancel=cancelled.is_set,
             acquisition_workers=2,
@@ -563,8 +573,9 @@ def test_pipeline_bilateral_abort_producer_failure(
         RuntimeError,
         match="Partition pipeline execution failed before batch publication",
     ):
-        PartitionPipelineScheduler.execute(
+        execute_partition_pipeline(
             adapter,
+            phases=adapter.phases,
             output_dir=output_dir,
             acquisition_workers=acquisition_workers,
         )
@@ -604,8 +615,9 @@ def test_consumer_composition_failure_marks_partition_failed(
         RuntimeError,
         match="Partition pipeline execution failed before batch publication",
     ) as raised:
-        PartitionPipelineScheduler.execute(
+        execute_partition_pipeline(
             adapter,
+            phases=adapter.phases,
             output_dir=output_dir,
             progress_callback=events.append,
         )
@@ -639,8 +651,9 @@ def test_closure_boundary_cancellation_withholds_completed_batch(
             cancel = True
 
     with pytest.raises(InterruptedError, match="cancelled"):
-        PartitionPipelineScheduler.execute(
+        execute_partition_pipeline(
             adapter,
+            phases=adapter.phases,
             output_dir=output_dir,
             progress_callback=progress,
             should_cancel=lambda: cancel,
@@ -650,13 +663,6 @@ def test_closure_boundary_cancellation_withholds_completed_batch(
 
     timeline_events = [e for e in events if e.get("event") == "partition_timeline"]
     assert len(timeline_events) == 1
-
-
-def test_worker_admission_pool_validation() -> None:
-    with pytest.raises(ValueError, match="max_workers"):
-        WorkerAdmissionPool(max_workers=0, backend="thread")
-    with pytest.raises(ValueError, match="backend"):
-        WorkerAdmissionPool(max_workers=1, backend="invalid")
 
 
 def test_worker_admission_pool_thread_single_worker_inline() -> None:
@@ -1083,9 +1089,9 @@ def test_scheduler_phase_barrier_preserves_global_order(tmp_path: Path) -> None:
         events.append(("artifacts", partition.index))
         return result
 
-    def finalize(store, outputs):
+    def finalize(store):
         events.append("finalize")
-        return original_finalize(store, outputs)
+        return original_finalize(store)
 
     adapter.execute_composition = composition
     adapter.finalize_application = finalize
@@ -1099,7 +1105,7 @@ def test_scheduler_phase_barrier_preserves_global_order(tmp_path: Path) -> None:
         events.append("prepare")
 
     progress_events: list[dict[str, Any]] = []
-    result = PartitionPipelineScheduler.execute(
+    result = execute_partition_pipeline(
         adapter,
         phases=(
             PartitionPipelinePhase("initial", adapter.partitions[:2]),
@@ -1147,7 +1153,7 @@ def test_scheduler_phase_preparation_abort_prevents_admission(
         InterruptedError if cancel else RuntimeError,
         match="cancelled" if cancel else "before batch publication",
     ) as raised:
-        PartitionPipelineScheduler.execute(
+        execute_partition_pipeline(
             adapter,
             phases=(
                 PartitionPipelinePhase("initial", adapter.partitions[:2]),

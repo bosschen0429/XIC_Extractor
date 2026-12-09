@@ -1028,7 +1028,7 @@ def test_stop_after_grouping_writes_members_and_replay_inputs_not_a_matrix(
     assert float(member["mz"]) == pytest.approx(500)
     assert float(member["observed_rt"]) == pytest.approx(7.8)
     assert not (output / "alignment_matrix.tsv").exists()
-    assert (output / "grouping-inputs.json.gz").is_file()
+    assert (output / "grouping-inputs.pickle.gz").is_file()
     assert any((output / "backfill-inputs").iterdir())
     assert (output / "pairing-inputs/batch-1.pickle.gz").is_file()
 
