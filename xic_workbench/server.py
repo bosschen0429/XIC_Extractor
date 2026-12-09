@@ -14,7 +14,7 @@ from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 from pathlib import Path
-from typing import cast
+from typing import TYPE_CHECKING, Any, Protocol, cast
 from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
 from xic_extractor.alignment_explanation.errors import ExplanationError
@@ -25,7 +25,9 @@ from xic_workbench.browser_lifetime import BrowserLifetime
 from xic_workbench.errors import CurationPreviewStale, UnknownOperation, WorkspaceBusy
 from xic_workbench.json_transport import json_value
 from xic_workbench.native_picker import PickerBusy, choose_path
-from xic_workbench.session import WorkbenchSession
+
+if TYPE_CHECKING:
+    from xic_workbench.analysis_workspace import AnalysisWorkspace
 
 _ASSETS = {
     "/": ("index.html", "text/html; charset=utf-8"),
@@ -136,12 +138,40 @@ _INSPECTOR_ASSETS = {
 }
 
 
+class _WorkbenchSession(Protocol):
+    """The session surface consumed by the loopback HTTP transport."""
+
+    analysis: AnalysisWorkspace
+    defaults: dict[str, str]
+
+    @property
+    def closing(self) -> bool: ...
+    def request_shutdown(self, *, preserve_unseen_completion: bool = False) -> bool: ...
+    def state(self) -> dict[str, Any]: ...
+    def job(self, job_id: str) -> dict[str, Any]: ...
+    def view_bytes(self, view_id: str) -> bytes: ...
+
+    def open(
+        self, source: Any, *, raw_dir: str = "", previous_result_id: str | None = None
+    ) -> dict[str, Any]: ...
+
+    def query(self, result_id: str, values: dict[str, Any]) -> dict[str, Any]: ...
+    def detail(self, page_id: str, item_id: str) -> dict[str, Any]: ...
+    def start_curves(self, values: dict[str, Any]) -> dict[str, Any]: ...
+    def preview_curation(self, values: dict[str, Any]) -> dict[str, Any]: ...
+    def start_analysis(self, kind: str, values: dict[str, Any]) -> dict[str, Any]: ...
+    def analysis_action(
+        self, action: str, values: dict[str, Any]
+    ) -> dict[str, Any]: ...
+    def cancel(self, job_id: str) -> dict[str, Any]: ...
+
+
 class _WorkbenchHTTPServer(ThreadingHTTPServer):
     request_queue_size = socket.SOMAXCONN
 
     browser_lifetime: BrowserLifetime | None = None
     launch_url: str
-    workspace: WorkbenchSession
+    workspace: _WorkbenchSession
     read_user_guide: Callable[[str], tuple[bytes, str] | None]
     desktop_key: str | None
     session_token: str
@@ -428,7 +458,7 @@ class _WorkbenchRequestHandler(BaseHTTPRequestHandler):
 
 
 def create_server(
-    workspace: WorkbenchSession,
+    workspace: _WorkbenchSession,
     *,
     read_user_guide: Callable[[str], tuple[bytes, str] | None],
     port: int = 0,

@@ -8,10 +8,10 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import replace
+from typing import TYPE_CHECKING
 from urllib.parse import quote
 
 from xic_extractor.configuration.models import ExtractionConfig, Target
-from xic_extractor.extraction.anchors import paired_anchor_mismatch_diagnostic
 from xic_extractor.extraction.result_assembly import prepare_acquired_observation
 from xic_extractor.extraction.result_models import ExtractionResult, RunOutput
 from xic_extractor.extraction.scoring_factory import build_scoring_context
@@ -19,11 +19,16 @@ from xic_extractor.extraction.targeted_product_projection import (
     build_targeted_product_projection,
 )
 from xic_extractor.mass_accuracy import within_both_mz_tolerances
-from xic_extractor.output.messages import build_diagnostic_records
+from xic_extractor.output.messages import DiagnosticRecord, build_diagnostic_records
 from xic_extractor.output.targeted_product_model import TargetedProductContext
 from xic_extractor.peak_detection.targeted_context import (
     TargetedBatchContext,
 )
+
+if TYPE_CHECKING:
+    from xic_extractor.peak_detection.models import PeakDetectionResult
+
+_PAIRED_FALLBACK_ISTD_PEAK_DELTA_MAX_MIN: float = 0.5
 
 
 def _overlapping_measured_regions(
@@ -209,7 +214,7 @@ def complete_targeted_candidate_batch(
             diagnostics.extend(
                 build_diagnostic_records(file.sample_name, assessment.target, result)
             )
-            paired_rejection = paired_anchor_mismatch_diagnostic(
+            paired_rejection = _paired_anchor_mismatch_diagnostic(
                 file.sample_name,
                 assessment.target,
                 result.peak_result,
@@ -264,3 +269,37 @@ def complete_targeted_candidate_batch(
         }
         files.append(replace(file, results=results))
     return RunOutput(file_results=files, diagnostics=diagnostics)
+
+
+def _paired_anchor_mismatch_diagnostic(
+    sample_name: str,
+    target: Target,
+    peak_result: PeakDetectionResult,
+    *,
+    reference_rt: float | None,
+    anchor_rt: float | None,
+    strict_preferred_rt: bool,
+) -> DiagnosticRecord | None:
+    if not strict_preferred_rt or reference_rt is None or peak_result.peak is None:
+        return None
+
+    peak = peak_result.peak
+    expected_rt = anchor_rt if anchor_rt is not None else reference_rt
+    anchor_label = "target RT reference"
+    allowed_delta = _PAIRED_FALLBACK_ISTD_PEAK_DELTA_MAX_MIN
+    secondary_note = f"; ISTD anchor at {reference_rt:.3f} min"
+
+    delta = abs(peak.rt - expected_rt)
+    if delta <= allowed_delta:
+        return None
+    return DiagnosticRecord(
+        sample_name=sample_name,
+        target_label=target.label,
+        issue="ANCHOR_RT_MISMATCH",
+        reason=(
+            f"Paired analyte peak RT {peak.rt:.3f} min deviates "
+            f"{delta:.2f} min from {anchor_label} at "
+            f"{expected_rt:.3f} min (allowed ±{allowed_delta:.2f} min)"
+            f"{secondary_note}; retained as localization review evidence"
+        ),
+    )
