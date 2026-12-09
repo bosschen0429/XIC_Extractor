@@ -18,6 +18,7 @@ from xic_extractor.output.sheet_results import _build_data_sheet
 from xic_extractor.output.sheet_targets import _build_targets_sheet
 from xic_extractor.output.targeted_overview import (
     focus_worklist,
+    recorded_result_groups,
     summarize_targeted_results,
 )
 from xic_extractor.output.workbook_styles import READING_SHEETS, _excel_text
@@ -46,6 +47,9 @@ def write_workbook_from_rows(
     overview = summarize_targeted_results(
         rows,
         istd_targets=istd_targets,
+        sample_groups=recorded_result_groups(
+            rows, {sample.sample_name: sample for sample in sample_context}
+        ),
         roles={
             sample.sample_name: sample.sample_role
             for sample in sample_context

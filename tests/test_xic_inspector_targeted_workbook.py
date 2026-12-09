@@ -1214,3 +1214,30 @@ def test_inspector_reads_sparse_rows_from_streamed_workbook(tmp_path):
         ("S1", 100, None),
         ("S2", "ND", None),
     ]
+
+
+def test_overview_uses_the_recorded_group_even_when_first_result_is_blank(tmp_path):
+    from xic_inspector.sources.targeted_workbook import TargetedWorkbookSource
+
+    path = _written_workbook(
+        tmp_path,
+        [
+            ("Control", "", "A", True),
+            ("Control", "QC", "B", True),
+            ("Study", "Tumor", "A", False),
+            ("Study", "Tumor", "B", True),
+        ],
+    )
+    book = load_workbook(path, read_only=True)
+    try:
+        assert "1 個樣本" in book["摘要"]["A2"].value
+    finally:
+        book.close()
+    summary = TargetedWorkbookSource(path).summary
+    assert {row["sample_key"]: row["group"] for row in summary["samples"]} == {
+        "Control": "QC",
+        "Study": "Tumor",
+    }
+    overview = summary["overview"]
+    assert (overview["sample_count"], overview["other_samples"]) == (1, {"QC": 1})
+    assert (overview["analyte_counted"], overview["analyte_total"]) == (1, 2)

@@ -13,7 +13,7 @@ from xic_extractor.output.result_labels import needs_look
 from xic_extractor.samples.groups import is_study_group, resolve_sample_group
 
 if TYPE_CHECKING:
-    from xic_extractor.samples.metadata import SampleRole
+    from xic_extractor.samples.metadata import SampleMetadata, SampleRole
 
 MINORITY_SHARE = 0.2
 
@@ -48,11 +48,32 @@ class TargetedOverview:
     """Samples left out of the counts, by their recorded group."""
 
 
+def recorded_result_groups(
+    rows: Sequence[Mapping[str, object]],
+    context: Mapping[str, SampleMetadata],
+) -> dict[str, str]:
+    """First recorded nonblank group per sample; use saved context if none."""
+    groups: dict[str, str] = {}
+    for row in rows:
+        name = str(row["SampleName"])
+        if not groups.get(name):
+            groups[name] = " ".join(str(row.get("Group") or "").split())
+    for name, sample in context.items():
+        if (
+            name in groups
+            and not groups[name]
+            and (sample.group or sample.sample_role is not None)
+        ):
+            groups[name] = resolve_sample_group(sample)
+    return groups
+
+
 def summarize_targeted_results(
     rows: Sequence[Mapping[str, object]],
     *,
     istd_targets: Collection[str],
     roles: Mapping[str, SampleRole] | None = None,
+    sample_groups: Mapping[str, str] | None = None,
 ) -> TargetedOverview:
     """Count recorded decisions once; never infer missing decisions from values.
 
@@ -62,22 +83,18 @@ def summarize_targeted_results(
     listed with none. The caller supplies the targets with the ISTD role.
     """
     roles = roles or {}
-    groups: dict[str, str] = {}
-    for row in rows:
-        name = str(row["SampleName"])
-        groups.setdefault(
-            name,
-            resolve_sample_group(sample_role=roles[name])
-            if name in roles
-            else str(row.get("Group") or ""),
-        )
+    groups = (
+        recorded_result_groups(rows, {}) if sample_groups is None else sample_groups
+    )
     studied = {
         name
         for name, group in groups.items()
         if (roles[name] == "sample" if name in roles else is_study_group(group))
     }
     other_samples = Counter(
-        group for name, group in groups.items() if name not in studied
+        resolve_sample_group(sample_role=roles[name]) if name in roles else group
+        for name, group in groups.items()
+        if name not in studied
     )
     by_target: dict[str, list[Mapping[str, object]]] = defaultdict(list)
     for row in rows:
