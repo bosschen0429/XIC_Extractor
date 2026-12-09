@@ -131,7 +131,7 @@ def test_workbook_shows_backfill_labels_without_changing_saved_counts(tmp_path):
         )
     ]
     diagnostics = [
-        {"SampleName": sample, "Target": "ISTD", "Issue": issue, "Reason": reason}
+        DiagnosticRecord(sample, "ISTD", issue, reason)
         for sample, issue, reason in (
             ("Recovered", "NL_FAIL", "Original failed NL observation"),
             ("Recovered", "BACKFILL_ACCEPTED", "ordered_one_to_one_recovery_evidence"),

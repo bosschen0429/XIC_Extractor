@@ -71,12 +71,11 @@ def write_excel_from_run_output(
 ) -> Path:
     """Write an xlsx workbook directly from in-memory extraction output."""
     rows = _run_output_to_long_rows(run_output, targets)
-    diagnostics = _diagnostics_to_rows(run_output.diagnostics)
     return write_workbook_from_rows(
         config,
         targets,
         rows,
-        diagnostics=diagnostics,
+        diagnostics=run_output.diagnostics,
         output_path=output_path,
         sample_context=[
             file.sample_metadata
@@ -160,17 +159,3 @@ def _projection_fields(
 
 def _join_reasons(reasons: tuple[str, ...]) -> str:
     return "; ".join(reasons)
-
-
-def _diagnostics_to_rows(
-    diagnostics: Sequence[DiagnosticRecord],
-) -> list[dict[str, str]]:
-    return [
-        {
-            "SampleName": record.sample_name,
-            "Target": record.target_label,
-            "Issue": record.issue,
-            "Reason": record.reason,
-        }
-        for record in diagnostics
-    ]

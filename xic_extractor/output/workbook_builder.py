@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import asdict
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from openpyxl import Workbook
 
@@ -26,13 +27,16 @@ from xic_extractor.samples.metadata import (
     SampleMetadata,
 )
 
+if TYPE_CHECKING:
+    from xic_extractor.output.messages import DiagnosticRecord
+
 
 def write_workbook_from_rows(
     config: ExtractionConfig,
     targets: list[Target],
     rows: list[dict[str, str]],
     *,
-    diagnostics: list[dict[str, str]],
+    diagnostics: Sequence[DiagnosticRecord],
     output_path: Path,
     sample_context: Sequence[SampleMetadata] = (),
     identification_rows: list[dict] | None = None,
