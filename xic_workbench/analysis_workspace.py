@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import os
 import shutil
 import sys
@@ -30,16 +29,12 @@ class _RegisteredArtifact:
     source: Path
     served: Path
     version: str | None
-    revision: str | tuple[int, ...]
+    revision: tuple[int, ...]
 
     def read(self) -> bytes:
         with self.served.open("rb") as handle:
             data = handle.read()
-            current = (
-                hashlib.sha256(data).hexdigest()
-                if isinstance(self.revision, str)
-                else _file_revision(os.fstat(handle.fileno()))
-            )
+            current = _file_revision(os.fstat(handle.fileno()))
         if current != self.revision:
             raise ValueError("結果檔案已變更；請重新開啟結果。")
         return data
@@ -322,30 +317,34 @@ class AnalysisWorkspace:
         return state
 
     def register_artifact(
-        self, path: Path, *, version: str | None = None, sha256: str | None = None
+        self, path: Path, *, version: str | None = None
     ) -> dict[str, str]:
         """Expose a published or opened result through the local file allowlist."""
         path = path.resolve()
+        snapshot = path.suffix.lower() == ".html"
+        revision = (
+            _file_revision(path.stat()) if version is None and not snapshot else None
+        )
         key = next(
             (
                 key
                 for key, artifact in self._files.items()
                 if artifact.source == path
                 and artifact.version == version
-                and (sha256 is None or artifact.revision == sha256)
+                and (revision is None or artifact.revision == revision)
             ),
             None,
         )
         if key is None:
             key = uuid.uuid4().hex
             served = path
-            if path.suffix.lower() == ".html":
+            if snapshot:
                 snapshot_folder = self._artifact_folder / key
                 snapshot_folder.mkdir()
                 served = snapshot_folder / path.name
                 shutil.copyfile(path, served)
             self._files[key] = _RegisteredArtifact(
-                path, served, version, sha256 or _file_revision(served.stat())
+                path, served, version, revision or _file_revision(served.stat())
             )
         return {"name": path.name, "path": str(path), "url": f"/files/{key}"}
 

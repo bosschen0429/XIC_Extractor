@@ -441,7 +441,6 @@ name = "Shared grouping and cell closure do not select method interpreters"
 type = "forbidden"
 source_modules = [
     "xic_extractor.alignment.cross_sample.peak_groups",
-    "xic_extractor.alignment.cross_sample.neighborhood_graph",
     "xic_extractor.alignment.cell_observation.observations",
     "xic_extractor.alignment.cell_observation.method_evidence",
 ]

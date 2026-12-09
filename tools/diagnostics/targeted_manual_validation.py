@@ -32,8 +32,8 @@ from xic_extractor.configuration.execution_profile import (
     ExecutionProfile,
     load_execution_profile,
 )
-from xic_extractor.configuration.extraction_defaults import default_extraction_config
 from xic_extractor.configuration.models import ConfigError, Target
+from xic_extractor.configuration.settings import default_extraction_config
 from xic_extractor.configuration.settings_schema import CANONICAL_SETTINGS_DEFAULTS
 from xic_extractor.configuration.targets import read_targets
 from xic_extractor.extraction.result_models import RunOutput

@@ -75,11 +75,7 @@ def test_measured_istd_binding_uses_observed_peak_not_expected_rt() -> None:
     assert tuple(owner.peak.integration.rt_apex_min for owner in owners) == (8.0, 9.0)
 
 
-def test_known_reference_uses_declared_targets_rt_and_source_bytes(
-    tmp_path: Path,
-) -> None:
-    import hashlib
-
+def test_known_reference_uses_declared_targets_and_rt_not_area(tmp_path: Path) -> None:
     from xic_extractor.applications.untargeted.istd_reference import (
         read_known_istd_reference,
     )
@@ -91,17 +87,15 @@ def test_known_reference_uses_declared_targets_rt_and_source_bytes(
         ("known", "early", 8, -0.5),
         ("known", "late", 9, 0.5),
     )
-    assert reference.workbook_sha256 == hashlib.sha256(path.read_bytes()).hexdigest()
     workbook["XIC Results"]["D3"] = 123456789
     workbook.save(path)
     changed = read_known_istd_reference(path)
     assert changed.coordinates == reference.coordinates
-    assert changed.workbook_sha256 != reference.workbook_sha256
     assert changed.anchor.targets == reference.anchor.targets
     assert changed.provenance["coordinates"] == reference.provenance["coordinates"]
 
 
-def test_known_reference_content_identity_tracks_declared_and_measured_content():
+def test_known_reference_provenance_records_declared_and_measured_content():
     from dataclasses import replace
 
     from xic_extractor.alignment.drift_evidence import (
@@ -113,30 +107,25 @@ def test_known_reference_content_identity_tracks_declared_and_measured_content()
     reference = mint_known_istd_reference_from_measurements(
         (target,),
         coordinates,
-        source_sha256="a" * 64,
     )
     equivalent = mint_known_istd_reference_from_measurements(
         (target,),
         {("known", "late"): 9.0, ("known", "early"): 8.0},
         source_identifier="elsewhere.xlsx",
-        source_sha256="b" * 64,
     )
     changed_rt = mint_known_istd_reference_from_measurements(
         (target,),
         {**coordinates, ("known", "late"): 9.5},
-        source_sha256="a" * 64,
     )
     changed_target = mint_known_istd_reference_from_measurements(
         (replace(target, ppm_tol=10),),
         coordinates,
-        source_sha256="a" * 64,
     )
 
     assert (
         reference.anchor == equivalent.anchor
         and reference.coordinates == equivalent.coordinates
     )
-    assert reference.workbook_sha256 == changed_rt.workbook_sha256
     assert reference.provenance["coordinates"] != changed_rt.provenance["coordinates"]
     assert (
         reference.provenance["target_snapshot"]

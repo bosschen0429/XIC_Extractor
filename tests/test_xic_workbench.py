@@ -456,7 +456,6 @@ def test_review_follows_the_preview_of_an_unpublished_curation(tmp_path):
                     "inputs": {"source_dir": str(Path(values["source_dir"]).resolve())},
                 },
                 {"kept": 1},
-                source_digests=(),
             )
 
     workspace = review_workspace(config_dir=tmp_path / "config")
@@ -512,7 +511,6 @@ def test_review_follows_a_preview_that_rewrites_the_opened_curation(
                 {},
                 {"inputs": {"source_dir": str(Path(values["source_dir"]).resolve())}},
                 {"kept": 2},
-                source_digests=(),
             )
 
     twin = {"path": folder / "analysis_matrix.tsv"}

@@ -31,7 +31,7 @@ Local HTML Workbench 負責設定、執行與檢閱 Targeted / Untargeted 分析
 
 - **單一科學路徑**：GUI 與 CLI 呼叫同一套應用程式與科學模組，相同有效請求必有相同科學行為；Workbench 表單與本機設定不是第二套科學規則。
 - **檢閱絕不改寫結果**：開啟、篩選、載入曲線、縮放或匯出皆不選峰、不積分、不改計數，也不重建 XLSX 或 Matrix。
-- **下載即原始發布檔**：開啟的 workbook、Matrix（含整理後 Matrix）皆以 SHA-256 綁定；讀取已存曲線或數值須屬於同一 Alignment attempt。來源變動須重新開啟，已擷取畫面維持原資料。
+- **下載即原始發布檔**：下載直接讀取已登記的 workbook 或 Matrix（含整理後 Matrix），以檔案的版本資訊辨識覆寫。開啟 Alignment 時仍核對 Matrix 與 explanation 的 SHA-256 綁定；讀取已存曲線或數值須屬於同一 Alignment attempt。來源變動須重新開啟，已擷取畫面維持原資料。
 - **任務生命週期不撤回已發布結果**：啟動或取消新工作不會移除既有發布下載；分析完成不會自動切換分頁中正在檢閱的來源或覆寫草稿，須手動開啟新結果。
 - **曲線來源區分**：
   - 已存曲線重現執行當下的處理後訊號（`alignment_explanation.sqlite` 每個樣本只存一次精確 RT 與相同 trace，Workbench 直接讀取而不開 RAW）。

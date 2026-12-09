@@ -168,6 +168,8 @@ def test_targeted_http_loads_saved_values_and_diagnostic_pair_without_writes(
 ):
     from dataclasses import replace
 
+    import openpyxl
+
     from tests.output_metadata_fixtures import _config
     from xic_extractor.configuration.mass_recalibration import MassRecalibration
     from xic_extractor.output.metadata import build_metadata_rows
@@ -181,6 +183,8 @@ def test_targeted_http_loads_saved_values_and_diagnostic_pair_without_writes(
     book.save(workbook)
     book.close()
     before = workbook.read_bytes()
+    loader = Mock(wraps=openpyxl.load_workbook)
+    monkeypatch.setattr(openpyxl, "load_workbook", loader)
     raw_dir = tmp_path / "raw"
     reads = install_targeted_raws(
         monkeypatch,
@@ -202,6 +206,7 @@ def test_targeted_http_loads_saved_values_and_diagnostic_pair_without_writes(
         assert job["status"] == "succeeded", job
         _, payload, _ = request(f"/api/views/{job['view_id']}")
         curves = payload["items"][0]["curves"]
+    assert loader.call_count == 1
     assert [(c["sample_id"], c["quality_flags"]["target_label"]) for c in curves] == [
         ("Sample A", "Analyte"),
         ("Sample A", "ISTD"),

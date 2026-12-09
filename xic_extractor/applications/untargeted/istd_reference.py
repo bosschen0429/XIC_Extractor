@@ -1,9 +1,7 @@
 from __future__ import annotations
 
-import hashlib
 import math
 from collections.abc import Iterable, Mapping, Sequence
-from io import BytesIO
 from pathlib import Path
 
 from openpyxl import load_workbook
@@ -69,7 +67,6 @@ def known_istd_reference_from_discovery(
     *,
     neutral_loss_by_tag: Mapping[str, float],
     source_identifier: str,
-    source_sha256: str,
 ) -> KnownIstdReference:
     """The Alignment RT reference from the ISTD apexes Discovery measured."""
     candidate_ids = tuple(
@@ -86,14 +83,12 @@ def known_istd_reference_from_discovery(
         targets,
         istd_apex_rts(targets, peaks, neutral_loss_by_tag=neutral_loss_by_tag),
         source_identifier=source_identifier,
-        source_sha256=source_sha256,
     )
 
 
 def read_known_istd_reference(path: Path) -> KnownIstdReference:
     """Read the current report schema and validate declared targets at their owner."""
-    payload = path.read_bytes()
-    workbook = load_workbook(BytesIO(payload), read_only=True, data_only=True)
+    workbook = load_workbook(path, read_only=True, data_only=True)
 
     def rows(sheet: str, required: tuple[str, ...]) -> Iterable[dict[str, object]]:
         if sheet not in workbook.sheetnames:
@@ -205,7 +200,6 @@ def read_known_istd_reference(path: Path) -> KnownIstdReference:
             targets,
             coordinates,
             source_identifier=str(path.resolve()),
-            source_sha256=hashlib.sha256(payload).hexdigest(),
         )
     finally:
         workbook.close()

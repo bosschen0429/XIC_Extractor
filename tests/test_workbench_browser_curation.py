@@ -104,7 +104,6 @@ def curatable_review(tmp_path, monkeypatch):
                     }
                 ],
             },
-            source_digests=(),
         ),
     )
     return report

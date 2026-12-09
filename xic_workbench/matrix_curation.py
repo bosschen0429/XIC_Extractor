@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import filecmp
-import hashlib
 import json
 import tempfile
 from collections.abc import Callable
@@ -27,11 +26,9 @@ from xic_extractor.matrix_curation.source import (
     read_run_samples,
     read_sample_metadata_file,
 )
-from xic_extractor.output.alignment.run_metadata import metadata_bytes
 from xic_extractor.samples.groups import sample_group_key
 from xic_extractor.samples.metadata import SampleMetadata
-from xic_extractor.tabular_io import file_sha256, write_tsv
-from xic_workbench.errors import CurationPreviewStale
+from xic_extractor.tabular_io import write_tsv
 from xic_workbench.samples import sample_annotations_path
 
 MISSING_SAMPLES = "找不到本次分析的樣本資訊，需要樣本資料 TSV。"
@@ -207,26 +204,7 @@ def _describe(
 def prepare_curation_export(
     evaluation: CurationEvaluation, output: object
 ) -> Callable[[], dict[str, Any]]:
-    """Bind the writer to approved tables and their published source.
-
-    Evict a rejected evaluation so the next preview is fresh even if an edit
-    preserved the file size and mtime used by the preview cache.
-    """
-    try:
-        current = all(
-            (
-                hashlib.sha256(metadata_bytes(path)).hexdigest().upper()
-                if path.suffix == ".sqlite"
-                else file_sha256(path)
-            )
-            == digest
-            for path, digest in evaluation.source_digests
-        )
-    except OSError, ValueError:
-        current = False
-    if not current:
-        _read_cached.cache_clear()
-        raise CurationPreviewStale()
+    """Bind the writer to the approved preview tables."""
     source_dir = Path(evaluation.summary["inputs"]["source_dir"])
     output_text = str(output or "").strip()
     output_dir = Path(output_text) if output_text else default_output_dir(source_dir)

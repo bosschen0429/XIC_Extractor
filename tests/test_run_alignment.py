@@ -538,10 +538,8 @@ def test_run_alignment_cli_preflight_only_prints_launch_contract(
     assert code == 0
     stdout = capsys.readouterr().out
     if reference_kind == "valid":
-        import hashlib
-
         assert f"Known ISTD reference workbook: {reference_path.resolve()}" in stdout
-        assert hashlib.sha256(reference_path.read_bytes()).hexdigest() in stdout
+        assert "Known ISTD labels loaded: 1" in stdout
     if reference_kind is None:
         expected = (
             Path(__file__).resolve().parents[1]

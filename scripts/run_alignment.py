@@ -281,7 +281,6 @@ def _resolve_istd_input(args: argparse.Namespace) -> KnownIstdReference | None:
         reference = read_known_istd_reference(args.known_istd_reference_workbook)
         print("ISTD alignment: enabled (explicit workbook)")
         print(f"Known ISTD reference workbook: {reference.workbook_path}")
-        print(f"Known ISTD reference SHA-256: {reference.workbook_sha256}")
         print(f"Known ISTD labels loaded: {len(reference.anchor.observed_labels)}")
         return reference
     source = "explicit targets CSV" if args.targets_csv is not None else "GUI default"

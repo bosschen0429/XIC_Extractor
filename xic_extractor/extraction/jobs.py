@@ -1,11 +1,8 @@
 from __future__ import annotations
 
-import io
-import pickle
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, fields, is_dataclass
+from dataclasses import dataclass
 from pathlib import Path
-from types import ModuleType
 from typing import Any
 
 from xic_extractor.configuration.models import ExtractionConfig, Target
@@ -35,14 +32,6 @@ class ParallelExecutionError(RuntimeError):
 
 
 WorkerResult = RawFileExtractionResult | WorkerError
-
-
-def validate_job_payload(job: RawFileJob) -> None:
-    _validate_payload_value(job, path="job")
-    try:
-        pickle.dumps(job)
-    except Exception as exc:
-        raise TypeError(f"job payload is not pickleable: {exc}") from exc
 
 
 def collect_ordered_results(
@@ -84,8 +73,6 @@ def run_raw_file_jobs(
 ) -> list[WorkerResult]:
     """Run every job; a failed RAW becomes a WorkerError beside the others."""
     pending_jobs = list(jobs)
-    for job in pending_jobs:
-        validate_job_payload(job)
     raw_names = {job.raw_index: job.raw_path.name for job in pending_jobs}
     reported = 0
 
@@ -134,27 +121,3 @@ def extract_raw_file_job(job: RawFileJob) -> WorkerResult:
             raw_name=job.raw_path.name,
             message=f"{type(exc).__name__}: {exc}",
         )
-
-
-def _validate_payload_value(value: Any, *, path: str) -> None:
-    if callable(value):
-        raise TypeError(f"{path} contains callable value")
-    if isinstance(value, io.IOBase):
-        raise TypeError(f"{path} contains file handle")
-    if isinstance(value, ModuleType):
-        raise TypeError(f"{path} contains module object")
-    if is_dataclass(value) and not isinstance(value, type):
-        for field in fields(value):
-            _validate_payload_value(
-                getattr(value, field.name),
-                path=f"{path}.{field.name}",
-            )
-        return
-    if isinstance(value, dict):
-        for key, item in value.items():
-            _validate_payload_value(key, path=f"{path}.<key>")
-            _validate_payload_value(item, path=f"{path}[{key!r}]")
-        return
-    if isinstance(value, (list, tuple, set, frozenset)):
-        for index, item in enumerate(value):
-            _validate_payload_value(item, path=f"{path}[{index}]")

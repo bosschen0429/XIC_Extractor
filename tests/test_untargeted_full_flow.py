@@ -38,10 +38,7 @@ def test_complete_cid_nl_matches_workbench_intake_with_sample_values(
 ):
     from xic_extractor.matrix_curation.export import prepare_matrix_curation
     from xic_extractor.matrix_curation.source import locate_curation_source
-    from xic_workbench.matrix_curation import (
-        CurationPreviewStale,
-        prepare_curation_export,
-    )
+    from xic_workbench.matrix_curation import prepare_curation_export
     from xic_workbench.samples import save_batch_samples
 
     _raws, opened = install_full_flow_raws(monkeypatch, tmp_path)
@@ -153,10 +150,6 @@ def test_complete_cid_nl_matches_workbench_intake_with_sample_values(
             "first": "edited",
             "second": "edited",
         }
-    report = "alignment_explanation.sqlite"
-    (intake.output_dir / report).write_bytes((request.output_dir / report).read_bytes())
-    with pytest.raises(CurationPreviewStale):
-        prepare_curation_export(evaluation, str(curated_path))
     assert all(handle.disposed for handles in opened.values() for handle in handles)
 
 

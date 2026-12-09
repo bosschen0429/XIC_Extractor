@@ -545,7 +545,7 @@ def test_pure_cid_nl_targets_csv_integration(
         sample_rt_frame=None,
         close=lambda: closed.append(True),
     )
-    fake_ref = SimpleNamespace(provenance={"workbook_sha256": "b" * 64})
+    fake_ref = SimpleNamespace(provenance={"workbook_path": str(targets_csv)})
     captured: dict[str, object] = {}
 
     monkeypatch.setattr(

@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 import csv
-import hashlib
 import json
 import math
 from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
-from dataclasses import asdict, dataclass, field, replace
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -272,7 +271,6 @@ class CurationEvaluation:
     tables: Mapping[str, StepTable]
     summary: dict[str, Any]
     preview: dict[str, Any]
-    source_digests: tuple[tuple[Path, str], ...] = field(kw_only=True)
 
     def write_to(self, output_dir: Path) -> Path:
         """Publish these exact tables into a new directory, summary last."""
@@ -370,13 +368,6 @@ def prepare_matrix_curation(
             istd_labels,
             len(windows),
         ),
-        source_digests=(
-            (source.matrix_path.absolute(), snapshot.matrix_digest),
-            (
-                source.identity_path.absolute(),
-                hashlib.sha256(snapshot.identity_bytes).hexdigest().upper(),
-            ),
-        ),
     )
 
 
@@ -384,8 +375,6 @@ def prepare_matrix_curation(
 class _CurationSourceSnapshot:
     header: tuple[str, ...]
     rows: list[dict[str, str]]
-    matrix_digest: str
-    identity_bytes: bytes
     matrix: CurationMatrix
     needs_cells: bool
     enabled_list: Path | None
@@ -450,9 +439,7 @@ def _read_curation_matrix(
         nucleoside_windows=read_nucleoside_list(enabled_list) if enabled_list else (),
         cells=cells if needs_cells else None,
     )
-    return _CurationSourceSnapshot(
-        header, rows, matrix_digest, identity_bytes, matrix, needs_cells, enabled_list
-    )
+    return _CurationSourceSnapshot(header, rows, matrix, needs_cells, enabled_list)
 
 
 @dataclass(frozen=True)

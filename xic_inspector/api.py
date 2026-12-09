@@ -309,6 +309,13 @@ class OpenedReport:
             if current != revision:
                 raise InspectorError(f"結果檔案已變更：{path.name}；請重新開啟結果。")
 
+    def targeted_workbook(self) -> TargetedWorkbookSource:
+        """Reuse the admitted workbook facts for diagnostic RAW curves."""
+        if not isinstance(self._source, TargetedWorkbookSource):
+            raise InspectorError("Targeted RAW curves require a Targeted XLSX source")
+        self._require_current()
+        return self._source
+
     def prepare(
         self, selection: SelectionRequest | Callable[[dict[str, Any]], SelectionRequest]
     ) -> PreparedReport:

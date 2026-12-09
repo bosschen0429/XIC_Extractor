@@ -760,7 +760,7 @@ def test_qualification_survives_physical_fact_reuse(
     shared_request_count: int,
     rising_background: bool,
 ) -> None:
-    from xic_extractor.peak_detection.background_shape import is_provisional_peak_shape
+    from xic_extractor.peak_detection.signal_quality import is_provisional_peak_shape
 
     raw_path = tmp_path / "sample.raw"
     raw_path.write_bytes(b"provisional-qualification-reuse")

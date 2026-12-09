@@ -46,7 +46,6 @@ def prepare_curve_read(
     if isinstance(source, TargetedWorkbookLocator):
         prepared = _prepare_targeted_curves(
             result,
-            source,
             description["target_id"],
             samples,
             raw_dir=raw_dir,
@@ -59,7 +58,6 @@ def prepare_curve_read(
     if isinstance(source, DeltaMassReviewLocator):
         return _prepare_delta_mass_curves(
             result,
-            source,
             detail,
             description["candidate_id"],
             raw_dir=raw_dir,
@@ -81,7 +79,6 @@ def prepare_curve_read(
 
 def _prepare_targeted_curves(
     result: OpenedResult,
-    locator: TargetedWorkbookLocator,
     target_id: str,
     samples: tuple[str, ...],
     *,
@@ -94,16 +91,10 @@ def _prepare_targeted_curves(
     from xic_extractor.acquisition.review_xics import (
         acquire_review_xics,
     )
-    from xic_inspector.sources.targeted_workbook import (
-        TargetedWorkbookSource,
-    )
     from xic_inspector.targeted_curves import targeted_curve_bundle
 
     assert raw_dir is not None and dll_dir is not None
-    source = TargetedWorkbookSource(
-        result.path,
-        expected_source=locator,
-    )
+    source = result.report.targeted_workbook()
     coordinates = source.curve_targets(target_id, samples)
     mass_policy, profile = source.curve_processing_settings()
     signals = acquire_review_xics(
@@ -134,7 +125,6 @@ def _prepare_targeted_curves(
 
 def _prepare_delta_mass_curves(
     result: OpenedResult,
-    locator: DeltaMassReviewLocator,
     detail: ReviewDetail,
     candidate_id: str,
     *,
@@ -150,7 +140,6 @@ def _prepare_delta_mass_curves(
     assert raw_dir is not None and dll_dir is not None
     if is_cancelled():
         raise ReviewAcquisitionCancelled()
-    locator.require_unchanged()
     review = acquire_delta_mass_review(
         result.path.parent,
         candidate_ids=(candidate_id,),
