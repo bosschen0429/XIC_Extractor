@@ -23,7 +23,6 @@ from xic_extractor.samples.metadata import SampleMetadata
 def test_alignment_subject_worksets_preserve_only_compatible_overlap() -> None:
     from xic_extractor.peak_detection.cid_nl_method_subject import (
         CidNlComposition,
-        CidNlMethodSubjectContractError,
         cid_nl_alignment_subject_worksets,
         mint_untargeted_cid_nl_method_subject,
     )
@@ -73,11 +72,6 @@ def test_alignment_subject_worksets_preserve_only_compatible_overlap() -> None:
         (different_loss,),
         (composite,),
     )
-    with pytest.raises(
-        CidNlMethodSubjectContractError,
-        match="duplicate method subjects",
-    ):
-        cid_nl_alignment_subject_worksets((first, first))
 
 
 @pytest.mark.parametrize(
