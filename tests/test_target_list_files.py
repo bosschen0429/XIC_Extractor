@@ -374,3 +374,14 @@ def test_run_metadata_identifies_delta_mass_settings(tmp_path):
     narrow = published_hash(5)
     assert narrow == published_hash(5)
     assert narrow != published_hash(20)
+
+
+def test_overlong_target_note_does_not_overwrite_the_saved_list(tmp_path):
+    path = tmp_path / "shared.xlsx"
+    rows = targeted_rows()
+    files.save_target_list(files.create_target_list(rows), path)
+    original = path.read_bytes()
+    rows[0]["note"] = "x" * 32767 + "!"
+    with pytest.raises(ConfigError, match="32767"):
+        files.save_target_list(files.create_target_list(rows), path)
+    assert path.read_bytes() == original
