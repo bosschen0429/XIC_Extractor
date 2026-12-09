@@ -122,12 +122,10 @@ class TargetedCapturePopulation:
                 sample=entry.sample,
                 assessment=assessment_by_sample[entry.sample.sample_name],
             )
-            matches = tuple(
+            owner = next(
                 hypothesis for hypothesis in hypotheses if hypothesis.peak == selected
             )
-            if len(matches) != 1:
-                raise RuntimeError("Targeted assessment lost its selected observation")
-            bound_entries.append(replace(entry, owner_hypothesis=matches[0]))
+            bound_entries.append(replace(entry, owner_hypothesis=owner))
         return replace(self, entries=tuple(bound_entries))
 
     def with_recovered_peaks(
@@ -211,28 +209,9 @@ def _capture_sample(
     profile: SignalProcessingProfile,
 ) -> TargetedSampleCapture:
     result = file_result.results[target.label]
-    if result.target_label != target.label:
-        raise RuntimeError(
-            "Targeted acquisition result crossed its declared Target identity"
-        )
+    trace = result.acquisition_trace
     evaluation = result.physical_evaluation
-    if evaluation is not None and any(
-        item.prepared.profile != profile
-        for item in (evaluation, *result.candidate_physical_evaluations)
-    ):
-        raise RuntimeError("Targeted acquisition crossed its configured signal profile")
-
-    ms1_only = target.neutral_loss_da is None
-    if result.acquisition_trace is None:
-        if result.selected_hypothesis is not None:
-            raise RuntimeError("selected Targeted result lost its acquisition trace")
-        if ms1_only:
-            raise RuntimeError(
-                "MS1-only Target is missing retained acquisition evidence"
-            )
-    if evaluation is None and ms1_only:
-        raise RuntimeError("MS1-only Target lost its retained acquisition candidate")
-    if result.acquisition_trace is None or evaluation is None:
+    if trace is None or evaluation is None:
         return TargetedSampleCapture(
             sample=sample,
             source=source,
@@ -243,7 +222,7 @@ def _capture_sample(
             observation_universe=(),
         )
 
-    trace = bound_acquisition_trace(source, sample, result)
+    trace = bound_acquisition_trace(source, sample, trace)
     selected_observation = (
         mint_candidate_peak_observation(
             sample,
@@ -256,7 +235,7 @@ def _capture_sample(
         else None
     )
     owner_hypothesis = None
-    if ms1_only:
+    if target.neutral_loss_da is None:
         universe = () if selected_observation is None else (selected_observation,)
         if selected_observation is not None:
             owner_hypothesis = compose_ms1_observation_peak_hypothesis(
@@ -320,21 +299,10 @@ def _cid_nl_candidate_observations(
 def bound_acquisition_trace(
     source: AcquisitionSourceIdentity,
     sample: SampleMetadata,
-    result: ExtractionResult,
+    trace: Trace,
 ) -> Trace:
     """Return the retained trace re-bound to the canonical sample and source."""
 
-    trace = result.acquisition_trace
-    if trace is None:
-        raise RuntimeError("Targeted result has no retained acquisition trace")
-    if trace.sample_name != sample.sample_name:
-        raise RuntimeError(
-            "Targeted acquisition trace crossed the canonical sample identity"
-        )
-    if trace.acquisition_source_id not in {"", source.acquisition_source_id}:
-        raise RuntimeError(
-            "Targeted acquisition trace crossed the resolved acquisition source"
-        )
     return replace(
         trace,
         sample_name=sample.sample_name,
