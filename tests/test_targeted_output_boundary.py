@@ -618,7 +618,7 @@ def test_commit_failure_publishes_no_workbook(
         injection_order={"SampleA": 1},
     )
     finalized = complete_targeted_fixture(request, output)
-    original_publish = targeted_output_boundary._publish_without_replace
+    original_publish = targeted_output_boundary.os.link
     commit_count = 0
     failed = False
 
@@ -631,8 +631,8 @@ def test_commit_failure_publishes_no_workbook(
         original_publish(source, target_path)
 
     monkeypatch.setattr(
-        targeted_output_boundary,
-        "_publish_without_replace",
+        targeted_output_boundary.os,
+        "link",
         fail_commit,
     )
 
@@ -656,7 +656,7 @@ def test_commit_cancellation_retracts_new_workbook(
         should_stop=lambda: cancellation_requested,
     )
     finalized = complete_targeted_fixture(request, output)
-    original_publish = targeted_output_boundary._publish_without_replace
+    original_publish = targeted_output_boundary.os.link
 
     def cancel_after_first_commit(source: Path, target_path: Path) -> None:
         nonlocal cancellation_requested
@@ -664,8 +664,8 @@ def test_commit_cancellation_retracts_new_workbook(
         cancellation_requested = True
 
     monkeypatch.setattr(
-        targeted_output_boundary,
-        "_publish_without_replace",
+        targeted_output_boundary.os,
+        "link",
         cancel_after_first_commit,
     )
 
@@ -1700,3 +1700,26 @@ def test_windows_open_workbook_rejects_replacement_without_losing_previous_bytes
             )
     assert destination.read_bytes() == old
     assert not list(config.output_dir.glob(".xic-targeted-publish-*"))
+
+
+def test_explicit_workbook_path_is_independent_of_default_output_directory(tmp_path):
+    config, target, output = production_case(tmp_path)
+    request = build_targeted_application_request(
+        config, [target], injection_order={"SampleA": 1}
+    )
+    batch = complete_targeted_fixture(request, output)
+    unavailable = tmp_path / "not-a-directory"
+    unavailable.write_text("leave me alone")
+    batch = replace(batch, config=replace(config, output_dir=unavailable))
+    path = tmp_path / "delivery" / "results.xlsx"
+    path.parent.mkdir()
+    path.write_bytes(b"earlier version")
+    assert publish_targeted_outputs(
+        batch, excel_output_path=path, collision_policy=WorkbookCollisionPolicy.REPLACE
+    ) == (path,)
+    workbook = load_workbook(path, read_only=True)
+    try:
+        assert workbook["XIC Results"]["A2"].value == "SampleA"
+    finally:
+        workbook.close()
+    assert unavailable.read_text() == "leave me alone"

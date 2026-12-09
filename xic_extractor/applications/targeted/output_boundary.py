@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import errno
 import os
 import shutil
 import tempfile
@@ -53,7 +52,7 @@ def publish_targeted_outputs(
 
     if excel_output_path is None or (should_cancel is not None and should_cancel()):
         return ()
-    output_dir = batch.config.output_dir
+    output_dir = excel_output_path.parent
     output_dir.mkdir(parents=True, exist_ok=True)
     stage_root = Path(tempfile.mkdtemp(prefix=".xic-targeted-publish-", dir=output_dir))
     preserve_stage_root = False
@@ -133,7 +132,7 @@ def _commit_workbook(
                 staged.replace(final)
             else:
                 try:
-                    _publish_without_replace(staged, final)
+                    os.link(staged, final)
                 except FileExistsError as exc:
                     raise _TargetedDestinationCollision(
                         f"Targeted output commit failed and was rolled back: "
@@ -189,31 +188,6 @@ def _atomic_copy_replace(source: Path, destination: Path) -> None:
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(temporary, destination)
-    finally:
-        temporary.unlink(missing_ok=True)
-
-
-def _publish_without_replace(staged: Path, final: Path) -> None:
-    """Atomically claim a new destination without replacing an outside writer."""
-
-    try:
-        os.link(staged, final)
-        return
-    except OSError as exc:
-        if exc.errno != errno.EXDEV:
-            raise
-    descriptor, temp_name = tempfile.mkstemp(
-        prefix=f".{final.name}.publish-",
-        dir=final.parent,
-    )
-    os.close(descriptor)
-    temporary = Path(temp_name)
-    try:
-        shutil.copy2(staged, temporary)
-        with temporary.open("r+b") as handle:
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.link(temporary, final)
     finally:
         temporary.unlink(missing_ok=True)
 
