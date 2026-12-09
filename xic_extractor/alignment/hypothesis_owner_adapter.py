@@ -6,7 +6,6 @@ import math
 from typing import cast
 
 from xic_extractor.alignment.ownership_models import (
-    MS1_OBSERVATION_ASSIGNMENT,
     IdentityEvent,
     SampleLocalMS1Owner,
 )
@@ -122,22 +121,12 @@ def owner_from_cid_nl_assessment_support(
         product_mz=aggregate_product_mz,
         observed_neutral_loss_da=aggregate_observed_loss,
         evidence_score=100,
-        source_scans=tuple(
-            sorted(
-                {
-                    (relation.dda_scan_number, relation.evidence.scan.rt_min)
-                    for relation in measured
-                }
-            )
-        ),
     )
     return SampleLocalMS1Owner(
         hypothesis=hypothesis,
         sample_stem=sample.raw_stem,
         raw_file=observation.generation_provenance.acquisition_source_id,
         primary_identity_event=event,
-        supporting_events=(),
-        assignment_reason="cid_nl_method_assessment_unique_support",
         assessment=assessment,
         peak_shape=prepare_local_peak_shape(
             observation.rt,
@@ -161,8 +150,6 @@ def owner_from_ms1_observation_hypothesis(
         sample_stem=sample.raw_stem,
         raw_file=observation.generation_provenance.acquisition_source_id,
         primary_identity_event=None,
-        supporting_events=(),
-        assignment_reason=MS1_OBSERVATION_ASSIGNMENT,
         assessment=assessment,
         peak_shape=prepare_local_peak_shape(
             observation.rt,

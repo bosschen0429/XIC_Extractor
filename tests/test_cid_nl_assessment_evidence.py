@@ -608,7 +608,7 @@ def test_assessment_requires_qualifying_evidence_before_reject(
     assert assessment.reason_codes == ("insufficient_method_evidence",)
 
 
-def test_assessment_preserves_mixed_individual_and_set_scan_relations(
+def test_individual_support_takes_precedence_over_set_relation(
     tmp_path: Path,
 ) -> None:
     fixture = build_processing_identity_no_raw_fixture(
@@ -657,7 +657,6 @@ def test_assessment_preserves_mixed_individual_and_set_scan_relations(
 
     assert assessment.method_result == "SUPPORT"
     assert assessment.individual_support_refs == (individual,)
-    assert assessment.set_relation_refs == (set_relation,)
     assert assessment_module.resolve_cid_nl_method_relations(
         sample=sample,
         evidence_refs=(boundary, interior),

@@ -65,14 +65,14 @@ prek install
 
 | 階段 | 擷取參數 → 產物 | 比較對象與限制 |
 | --- | --- | --- |
-| `regroup` | `--save-grouping-inputs` → `grouping-inputs.json.gz` | `members.tsv`、`changes.tsv`（免 RAW/DLL；用 `--set key=val` 調參、`--compare-to <dir>` 單次比對）。僅含連結與漂移重擬，不含形狀篩選。 |
+| `regroup` | `--save-grouping-inputs` → `grouping-inputs.pickle.gz` | `members.tsv`、`changes.tsv`（免 RAW/DLL；用 `--set key=val` 調參、`--compare-to <dir>` 單次比對）。僅含連結與漂移重擬，不含形狀篩選。 |
 | `backfill` | `--save-backfill-inputs` → `backfill-inputs/` | `backfill-cells.tsv`（需待完整跑完寫出樣本名冊；唯一會讀 RAW 的 replay；改動 query 規劃須重擷取）。 |
 | `pair-batches` | `--save-pairing-inputs` → 每批一個 `.pickle.gz` | `batch_correspondence.tsv`、`summary.json`（免 RAW，可跨次擷取混搭）。 |
 | `matrix` | `--save-matrix-inputs` → `matrix-cells.pickle.gz`（多批另含 `matrix-join.pickle.gz`） | 僅比較正式 writer 寫出的 `alignment_matrix.tsv`（免 RAW 與前置計算）。 |
 
 ```powershell
 # 1. Regroup（免 RAW/DLL）
-.venv\Scripts\python.exe -m scripts.run_alignment regroup --inputs output/baseline/grouping-inputs.json.gz --set precursor_mz_tolerance_ppm=20 --output-dir output/regroup-trial
+.venv\Scripts\python.exe -m scripts.run_alignment regroup --inputs output/baseline/grouping-inputs.pickle.gz --set precursor_mz_tolerance_ppm=20 --output-dir output/regroup-trial
 
 # 2. Backfill / Pair-batches
 .venv\Scripts\python.exe -m scripts.run_alignment backfill --inputs output/baseline/backfill-inputs --output-dir output/backfill-trial

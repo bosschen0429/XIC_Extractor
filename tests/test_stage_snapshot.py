@@ -41,6 +41,15 @@ def test_capture_round_trips_while_its_classes_keep_their_fields(tmp_path: Path)
     assert load_snapshot(path) == captured
 
 
+def test_truncated_capture_asks_for_a_new_capture(tmp_path: Path):
+    path = tmp_path / "capture.pickle.gz"
+    save_snapshot(path, Window(1.0, 2.0))
+    path.write_bytes(path.read_bytes()[:-1])
+
+    with pytest.raises(ValueError, match="capture it again"):
+        load_snapshot(path)
+
+
 @pytest.mark.parametrize(
     "current",
     [

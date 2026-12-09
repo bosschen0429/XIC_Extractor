@@ -20,7 +20,6 @@ def _owner(
     owner_apex_rt: float = 10.00,
     owner_area: float = 1000.0,
     evidence_score: int = 80,
-    assignment_reason: str = "same_apex_window",
 ) -> SampleLocalMS1Owner:
     primary = IdentityEvent(
         candidate_id=f"{sample_stem}#primary",
@@ -48,6 +47,4 @@ def _owner(
         sample_stem=sample_stem,
         raw_file=f"{sample_stem}.raw",
         primary_identity_event=primary,
-        supporting_events=(),
-        assignment_reason=assignment_reason,
     )

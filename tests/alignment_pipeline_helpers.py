@@ -452,6 +452,4 @@ def _owner(
         sample_stem=sample_stem,
         raw_file=f"{sample_stem}.raw",
         primary_identity_event=event,
-        supporting_events=(),
-        assignment_reason="owner_exact_apex_match",
     )

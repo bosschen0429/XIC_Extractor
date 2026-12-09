@@ -74,7 +74,6 @@ class RtEvidenceFacts:
 @dataclass(frozen=True)
 class BoundaryEvidenceFacts:
     proposal_sources: tuple[str, ...] = ()
-    boundary_sources: tuple[str, ...] = ("candidate_interval",)
 
 
 @dataclass(frozen=True)

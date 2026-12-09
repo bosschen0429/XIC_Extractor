@@ -52,7 +52,10 @@ from xic_extractor.diagnostics.grouping_experiment_io import (
     write_grouping_result,
     write_json,
 )
-from xic_extractor.diagnostics.stage_snapshot import write_grouping_inputs
+from xic_extractor.diagnostics.stage_snapshot import (
+    GROUPING_SNAPSHOT_NAME,
+    write_grouping_inputs,
+)
 from xic_extractor.discovery.input_source import DiscoveryInputSource
 from xic_extractor.discovery.store import (
     DiscoveryBatchInput,
@@ -90,8 +93,6 @@ from xic_extractor.untargeted_execution.grouping_experiment import (
 from xic_extractor.untargeted_execution.partition_composition import (
     ChildOutputProjection,
 )
-
-GROUPING_SNAPSHOT_NAME = "grouping-inputs.json.gz"
 
 
 class AlignmentProcessExecutionError(RuntimeError):

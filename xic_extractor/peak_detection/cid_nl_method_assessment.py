@@ -220,8 +220,8 @@ class CidNlEvaluationReceipt:
 class CidNlMethodAssessment:
     """One complete method attempt: its technical and method-result axes.
 
-    Equality uses the attempt's values only; the scan-level relations that
-    decided the result travel with it without changing that equality.
+    Equality uses the attempt's values only; individual support references
+    travel with it without changing that equality.
     """
 
     sample_key: str
@@ -236,7 +236,6 @@ class CidNlMethodAssessment:
     method_result: CidNlMethodResult | None
     reason_codes: tuple[str, ...]
     individual_support_refs: tuple[DdaCidNlPeakSupport, ...] = field(compare=False)
-    set_relation_refs: tuple[DdaCidNlCandidateSetRelation, ...] = field(compare=False)
 
     @property
     def group_backfill(self) -> bool:
@@ -336,7 +335,6 @@ def mint_cid_nl_method_assessment(
     candidates = tuple(sorted(candidate_peaks, key=_measured_order))
     evidence = _canonical_refs(evidence_refs)
     individual = _canonical_refs(individual_support_refs)
-    set_relations = _canonical_refs(set_relation_refs)
     method_result, reason_codes = _method_result(
         method_subject=subject,
         technical_state=technical_state,
@@ -344,7 +342,7 @@ def mint_cid_nl_method_assessment(
         candidate_peaks=candidates,
         evidence_refs=evidence,
         individual_support_refs=individual,
-        set_relation_refs=set_relations,
+        set_relation_refs=set_relation_refs,
     )
     return CidNlMethodAssessment(
         sample_key=sample.sample_name,
@@ -359,7 +357,6 @@ def mint_cid_nl_method_assessment(
         method_result=method_result,
         reason_codes=reason_codes,
         individual_support_refs=individual,
-        set_relation_refs=set_relations,
     )
 
 
@@ -481,9 +478,9 @@ def _measured_order(
     return peak.measured_order_key
 
 
-def _canonical_refs[
-    T: CidNlEvidenceObservation | DdaCidNlPeakSupport | DdaCidNlCandidateSetRelation
-](value: tuple[T, ...]) -> tuple[T, ...]:
+def _canonical_refs[T: CidNlEvidenceObservation | DdaCidNlPeakSupport](
+    value: tuple[T, ...],
+) -> tuple[T, ...]:
     def event_key(
         item: T,
     ) -> tuple:

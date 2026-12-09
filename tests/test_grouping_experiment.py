@@ -62,47 +62,29 @@ def _two_sample_snapshot(path: Path) -> Path:
     return path
 
 
-def _rewrite(path: Path, edit) -> None:
-    with gzip.open(path, "rt", encoding="utf-8") as stream:
-        payload = json.load(stream)
-    edit(payload)
-    with gzip.open(path, "wt", encoding="utf-8") as stream:
-        json.dump(payload, stream)
-
-
-def _inline_rt_model(payload):
-    """The layout before batch RT models were shared by index."""
-    for workset in payload["worksets"]:
-        workset.update(payload["rt_models"][workset.pop("rt_model_index")])
-    payload.pop("rt_models")
-
-
-@pytest.mark.parametrize(
-    "previous_format",
-    (
-        lambda path: path.write_bytes(json.dumps({"schema": "x"}).encode()),
-        lambda path: _rewrite(
-            path,
-            lambda payload: payload["alignment_config"].update(anchor_priorities=[]),
-        ),
-        lambda path: _rewrite(path, _inline_rt_model),
-    ),
-    ids=("uncompressed", "retired_config_key", "inline_rt_model"),
-)
-def test_snapshot_from_a_previous_format_asks_for_a_new_capture(
-    tmp_path, previous_format
-):
-    snapshot = _two_sample_snapshot(tmp_path / "grouping-inputs.json.gz")
-    previous_format(snapshot)
+def test_snapshot_from_a_previous_format_asks_for_a_new_capture(tmp_path, capsys):
+    snapshot = tmp_path / "grouping-inputs.json.gz"
+    with gzip.open(snapshot, "wt", encoding="utf-8") as stream:
+        json.dump(
+            {
+                "schema": "grouping_bands_and_same_mass_neighbours",
+                "provenance": {},
+                "sample_stems": [],
+                "injection_order": {},
+                "alignment_config": {},
+                "candidate_ids_by_owner": {},
+                "rt_models": [],
+                "worksets": [],
+            },
+            stream,
+        )
     output = tmp_path / "replay"
-    output.mkdir()
     with pytest.raises(SystemExit) as error:
         run_alignment(
             ["regroup", "--inputs", str(snapshot), "--output-dir", str(output)]
         )
     assert error.value.code == 2
-    with pytest.raises(ValueError, match="capture it again"):
-        read_grouping_inputs(snapshot)
+    assert "capture it again" in capsys.readouterr().err
     assert list(output.iterdir()) == []
 
 
@@ -110,8 +92,8 @@ def test_snapshot_from_a_previous_format_asks_for_a_new_capture(
     "override",
     ("backfill_enabled=1", 'preferred_rt_sec="60"'),
 )
-def test_regroup_rejects_wrong_setting_types_in_json_and_cli(tmp_path, override):
-    snapshot = _two_sample_snapshot(tmp_path / "grouping-inputs.json.gz")
+def test_regroup_rejects_wrong_cli_override_types(tmp_path, override):
+    snapshot = _two_sample_snapshot(tmp_path / "grouping-inputs.pickle.gz")
     output = tmp_path / "replay"
     with pytest.raises(SystemExit) as error:
         run_alignment(
@@ -127,40 +109,6 @@ def test_regroup_rejects_wrong_setting_types_in_json_and_cli(tmp_path, override)
         )
     assert error.value.code == 2
     assert list(output.iterdir()) == []
-
-    key, raw = override.split("=", 1)
-    _rewrite(
-        snapshot,
-        lambda payload: payload["alignment_config"].update({key: json.loads(raw)}),
-    )
-    with pytest.raises(ValueError, match="capture it again"):
-        read_grouping_inputs(snapshot)
-
-
-@pytest.mark.parametrize(
-    ("field", "invalid"),
-    [
-        ("mz", 0),
-        ("raw_scan_indices", [999]),
-        ("rt_width_min", 999),
-        ("height_raw", True),
-        ("ms1_morphology_trace_window_points", 9.5),
-    ],
-)
-def test_snapshot_rejects_corrupt_measurement_of_a_selected_peak(
-    tmp_path, field, invalid
-):
-    path = _two_sample_snapshot(tmp_path / "grouping-inputs.json.gz")
-
-    def corrupt(payload):
-        owner = payload["worksets"][0]["owners"][0]
-        peak = owner["hypothesis"]["peak"]
-        measurement = peak if field == "mz" else peak["integration"]
-        measurement[field] = invalid
-
-    _rewrite(path, corrupt)
-    with pytest.raises(ValueError, match="capture it again"):
-        read_grouping_inputs(path)
 
 
 def _snapshot_grouping(
@@ -247,7 +195,7 @@ def test_application_outputs_formal_groups_with_an_optional_snapshot(
     assert summary["source"]["initial_job_count"] == 8
     assert summary["group_count"] == 1
     assert not (output / "alignment_matrix.tsv").exists()
-    snapshot = output / "grouping-inputs.json.gz"
+    snapshot = output / "grouping-inputs.pickle.gz"
     assert snapshot.exists() is save_snapshot
     if not save_snapshot:
         return
@@ -336,7 +284,7 @@ def test_istd_experiment_and_saved_replay_use_formal_batch_coordinates(
     expected = replay_grouping(prepared.inputs, rt_coordinates=formal_frame)
     assert len(expected) == 2
     assert group_signature(prepared.groups) == group_signature(expected)
-    snapshot = tmp_path / "istd.json.gz"
+    snapshot = tmp_path / "istd.pickle.gz"
     write_grouping_inputs(snapshot, prepared.inputs, provenance={})
     restored, _ = read_grouping_inputs(snapshot)
     assert group_signature(replay_grouping(restored)) == group_signature(expected)
@@ -412,7 +360,7 @@ def test_replay_refits_batch_rt_models_from_retained_anchors(
         alignment_config=AlignmentConfig(),
         worksets=(
             GroupingWorkset("mass-window", tuple(owners), (), rt_calibration=stale),
-            GroupingWorkset("empty", (), (), rt_calibration=stale),
+            GroupingWorkset("empty", (), (), rt_calibration=replace(stale)),
         ),
         candidate_ids_by_owner={},
     )
@@ -424,14 +372,11 @@ def test_replay_refits_batch_rt_models_from_retained_anchors(
     )
     snapshot, output = tmp_path / "inputs.gz", tmp_path / "replay"
     write_grouping_inputs(snapshot, inputs, provenance={"evidence": "synthetic"})
-    with gzip.open(snapshot, "rt", encoding="utf-8") as stream:
-        payload = json.load(stream)
-    assert payload["injection_order"] == {"a": 1, "b": 5, "c": 6}
-    [model] = payload["rt_models"]
-    if retained:
-        assert model["rt_model_inputs"]["injection_order"] == payload["injection_order"]
-    restored, _ = read_grouping_inputs(snapshot)
+    restored, provenance = read_grouping_inputs(snapshot)
+    assert provenance == {"evidence": "synthetic"}
+    assert restored.injection_order == {"a": 1, "b": 5, "c": 6}
     first, second = restored.worksets
+    assert first.rt_calibration is second.rt_calibration
     assert first.rt_model_inputs == kept
     assert first.rt_model_inputs is second.rt_model_inputs
     counted_replay = Mock(wraps=_replay_without_execution)
@@ -461,7 +406,7 @@ def test_replay_refits_batch_rt_models_from_retained_anchors(
 
 
 def test_replay_only_recomputes_when_grouping_inputs_change(tmp_path, monkeypatch):
-    snapshot = _two_sample_snapshot(tmp_path / "two-sample.json.gz")
+    snapshot = _two_sample_snapshot(tmp_path / "two-sample.pickle.gz")
     a, b = "a|hypothesis|peak", "b|hypothesis|peak"
     counted_replay = Mock(wraps=_replay_without_execution)
     monkeypatch.setattr(
@@ -721,7 +666,7 @@ def test_grouping_anchor_table_lists_istd_knots_without_any_workset(
 def test_regroup_cannot_overwrite_previous_results(tmp_path):
     from scripts.run_alignment import main
 
-    snapshot = _two_sample_snapshot(tmp_path / "two-sample.json.gz")
+    snapshot = _two_sample_snapshot(tmp_path / "two-sample.pickle.gz")
     output = tmp_path / "replay"
     args = ["regroup", "--inputs", str(snapshot), "--output-dir", str(output)]
     assert main(args) == 0
@@ -756,7 +701,7 @@ def test_saved_replay_joins_what_the_weaker_peaks_joined(tmp_path):
     between = tuple((f"S{i}", 500.0, 20.0 + 0.015 * (i - 5)) for i in range(6, 26))
 
     def rows(candidates):
-        path = tmp_path / f"{len(candidates)}.json.gz"
+        path = tmp_path / f"{len(candidates)}.pickle.gz"
         write_grouping_inputs(
             path,
             GroupingInputs(
@@ -787,7 +732,7 @@ def test_saved_replay_keeps_each_peaks_same_mass_neighbours(tmp_path):
             for name, rt in (("lower", 10.0), ("upper", 10.4))
         )
     )
-    path = tmp_path / "grouping-inputs.json.gz"
+    path = tmp_path / "grouping-inputs.pickle.gz"
     write_grouping_inputs(
         path,
         GroupingInputs(

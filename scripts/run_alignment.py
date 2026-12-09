@@ -38,6 +38,7 @@ from xic_extractor.configuration.execution_profile import (
 )
 from xic_extractor.configuration.models import ConfigError
 from xic_extractor.configuration.paths import targets_template_path
+from xic_extractor.diagnostics.stage_snapshot import GROUPING_SNAPSHOT_NAME
 from xic_extractor.discovery.store import (
     DiscoveryBatchInput,
     read_discovery_batch,
@@ -314,7 +315,7 @@ def _run_stage_replay(argv: Sequence[str]) -> int:
         "--inputs",
         required=True,
         type=Path,
-        help="Snapshot captured with --save-grouping-inputs",
+        help=f"{GROUPING_SNAPSHOT_NAME} you captured with --save-grouping-inputs",
     )
     regroup.add_argument(
         "--output-dir",
@@ -606,7 +607,7 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     parser.add_argument(
         "--save-grouping-inputs",
         action="store_true",
-        help="Save grouping-inputs.json.gz for regroup.",
+        help=f"Save {GROUPING_SNAPSHOT_NAME} for regroup.",
     )
     parser.add_argument(
         "--save-backfill-inputs",
