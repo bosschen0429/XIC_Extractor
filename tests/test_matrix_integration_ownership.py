@@ -205,9 +205,13 @@ def _span(peak):
     return peak.rt_left_min, peak.rt_apex_min, peak.rt_right_min
 
 
-def test_located_window_cuts_a_discovered_joined_pair_at_its_valley():
+@pytest.mark.parametrize(
+    "window", [_WINDOW, (8.95, 9.25)], ids=["query-beside-lobe", "query-beside-peak"]
+)
+def test_located_window_cuts_a_discovered_joined_pair_at_its_valley(window):
+    """The discovered peak is not the searching row's, wherever the query lies."""
     raw = _trace(*_JOINED)
-    lobe = _backfill(raw, discovered=(9.0,))
+    lobe = _backfill(raw, discovered=(9.0,), window=window)
     assert lobe is not None
     assert _span(lobe) == pytest.approx((9.12, 9.2, 9.34))
     selected = lobe.physical_evaluation.answer.selected_segment

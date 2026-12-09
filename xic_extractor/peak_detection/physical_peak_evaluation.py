@@ -934,7 +934,7 @@ def located_valley_universe(
     evaluation: PhysicalPeakEvaluation,
     search_rt_window: tuple[float, float],
     discovered_apices_rt_min: Iterable[float],
-) -> PhysicalSegmentUniverse | None:
+) -> tuple[PhysicalSegmentUniverse, float] | None:
     """Cut a located peak off a discovered peak it is joined to.
 
     A single injection leaves two peaks joined when their valley is too short
@@ -950,10 +950,12 @@ def located_valley_universe(
     maximum on that apex's side lies SEPARABLE_VALLEY_NOISE_SIGMA short-scale noise
     sigmas below both, the located peak rises from it over at least one
     acquired scan (the scan after one dropped scan is not a peak), and its side
-    holds the query and no discovered apex, nor a scan above the located peak.
-    The segment is then measured as its
-    two sides, which share the valley scan as a separable cut does and carry
-    LOCATED_VALLEY_EVIDENCE. None without such a segment, peak and valley.
+    holds no discovered apex, nor a scan above the located peak. The query
+    may lie on either side: the row searching this sample holds no peak in it,
+    so the discovered peak is not the one it is looking for. The segment is
+    then measured as its two sides, which share the valley scan as a separable
+    cut does and carry LOCATED_VALLEY_EVIDENCE; the located peak's RT comes
+    with them. None without such a segment, peak and valley.
     """
     prepared = evaluation.retained_prepared_signal
     universe = evaluation.segment_universe
@@ -1017,8 +1019,7 @@ def located_valley_universe(
     cut = int(between[np.argmin(raw[between])])
     lobe = (cut, segment.end_index) if cut < peak else (segment.start_index, cut + 1)
     if (
-        (rt[cut] - query) * (rt[cut] - rt[peak]) <= 0
-        or not np.any((scans > min(cut, peak)) & (scans < max(cut, peak)))
+        not np.any((scans > min(cut, peak)) & (scans < max(cut, peak)))
         or raw[cut] > min(raw[first], raw[last]) - SEPARABLE_VALLEY_NOISE_SIGMA * sigma
         or raw[peak] < raw[lobe[0] : lobe[1]].max()
         or any(rt[lobe[0]] < apex < rt[lobe[1] - 1] for apex in discovered)
@@ -1031,26 +1032,29 @@ def located_valley_universe(
         components=((segment.start_index, cut + 1), (cut, segment.end_index)),
         policy=_physical_segment_policy(prepared.profile),
     )
-    return replace(
-        universe,
-        segments=tuple(
-            sorted(
-                (
-                    *(item for item in universe.segments if item != segment),
-                    *(
-                        replace(
-                            _physical_segment_from_chrom(item),
-                            evidence_sources=(
-                                *item.evidence_sources,
-                                LOCATED_VALLEY_EVIDENCE,
-                            ),
-                        )
-                        for item in sides
+    return (
+        replace(
+            universe,
+            segments=tuple(
+                sorted(
+                    (
+                        *(item for item in universe.segments if item != segment),
+                        *(
+                            replace(
+                                _physical_segment_from_chrom(item),
+                                evidence_sources=(
+                                    *item.evidence_sources,
+                                    LOCATED_VALLEY_EVIDENCE,
+                                ),
+                            )
+                            for item in sides
+                        ),
                     ),
-                ),
-                key=lambda item: item.start_index,
-            )
+                    key=lambda item: item.start_index,
+                )
+            ),
         ),
+        float(rt[peak]),
     )
 
 
