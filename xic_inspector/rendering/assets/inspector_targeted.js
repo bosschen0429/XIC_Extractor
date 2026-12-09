@@ -220,7 +220,10 @@
         if (paired) {
           const istd = istdRecords[record.SampleName];
           const istdArea = element('td', istd ? savedArea(istd.Area) : '—', 'tgt-number tgt-istd');
-          if (istd && counted(istd['Counted Detection']) !== '已計入') istdArea.append(element('span', 'ISTD 未計入', 'tgt-badge'));
+          if (istd) {
+            const outcome = counted(istd['Counted Detection']);
+            if (outcome !== '已計入') istdArea.append(element('span', `ISTD ${outcome}`, 'tgt-badge'));
+          }
           row.append(istdArea);
         }
         row.append(labelCell(record['依據'] || '—'), labelCell(record['疑點'] || ''));
