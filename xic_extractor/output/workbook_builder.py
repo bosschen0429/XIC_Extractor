@@ -17,7 +17,6 @@ from xic_extractor.output.sheet_results import _build_data_sheet
 from xic_extractor.output.sheet_targets import _build_targets_sheet
 from xic_extractor.output.targeted_overview import (
     focus_worklist,
-    rows_needing_look,
     summarize_targeted_results,
 )
 from xic_extractor.output.workbook_styles import READING_SHEETS, _excel_text
@@ -42,7 +41,6 @@ def write_workbook_from_rows(
     istd_targets = {target.label for target in targets if target.is_istd}
     overview = summarize_targeted_results(
         rows,
-        rows_needing_look(rows, istd_targets),
         istd_targets=istd_targets,
         roles={
             sample.sample_name: sample.sample_role

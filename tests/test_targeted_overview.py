@@ -1,7 +1,4 @@
-from xic_extractor.output.targeted_overview import (
-    rows_needing_look,
-    summarize_targeted_results,
-)
+from xic_extractor.output.targeted_overview import summarize_targeted_results
 
 
 def _rows():
@@ -37,37 +34,30 @@ def _rows():
     ]
 
 
-def _labelled_rows():
-    labels = [
-        ("方法確認", "峰形不完整"),
-        ("方法確認", ""),
-        ("無 MS2", ""),
-        ("無可用 MS1 峰", ""),
+def test_mixed_targets_interpret_the_saved_basis_by_role():
+    rows = [
+        {
+            "SampleName": name,
+            "Target": target,
+            "Counted Detection": counted,
+            "依據": basis,
+        }
+        for target in ("Analyte", "ISTD")
+        for name, counted, basis in (
+            ("A", True, "方法確認"),
+            ("B", False, "無可用 MS1 峰"),
+        )
     ]
-    return [
-        row | {"依據": basis, "疑點": doubts}
-        for row, (basis, doubts) in zip(_rows(), labels, strict=True)
-    ]
-
-
-def test_rows_needing_look_follow_their_labels_and_role():
-    rows = _labelled_rows()
-    look = rows_needing_look(rows, {"ISTD"})
-    assert [(r["SampleName"], r["Target"]) for r in look] == [
-        ("A", "ISTD"),
-        ("A", "Analyte"),
-    ]
-    rows[3] = rows[3] | {"Target": "ISTD"}
-    assert ("B", "ISTD") in {
-        (r["SampleName"], r["Target"]) for r in rows_needing_look(rows, {"ISTD"})
+    overview = summarize_targeted_results(rows, istd_targets={"ISTD"})
+    assert {t.label: t.focus_samples for t in overview.targets} == {
+        "Analyte": (),
+        "ISTD": ("B",),
     }
 
 
 def test_overview_summarizes_decisions_not_numeric_availability():
-    rows = _labelled_rows()
-    overview = summarize_targeted_results(
-        rows, rows_needing_look(rows, {"ISTD"}), istd_targets={"ISTD"}
-    )
+    rows = _rows()
+    overview = summarize_targeted_results(rows, istd_targets={"ISTD"})
     assert (overview.sample_count, overview.result_count) == (2, 4)
     assert [target.label for target in overview.targets] == ["ISTD", "Analyte"]
     istd, analyte = overview.targets
@@ -86,10 +76,10 @@ def test_overview_summarizes_decisions_not_numeric_availability():
 
 def test_overview_does_not_infer_missing_legacy_decisions():
     row = _rows()[0] | {"Counted Detection": None}
-    overview = summarize_targeted_results([row], [], istd_targets=set())
+    overview = summarize_targeted_results([row], istd_targets=set())
     assert overview.count_unknown == 1
     assert overview.targets[0].median_area is None
-    empty = summarize_targeted_results([], [], istd_targets=set())
+    empty = summarize_targeted_results([], istd_targets=set())
     assert empty.result_count == 0
     assert empty.targets == ()
 
@@ -108,15 +98,15 @@ def test_review_focus_is_the_minority_outcome_of_each_target():
             "SampleName": sample,
             "Target": target,
             "Counted Detection": "TRUE" if sample in hits else "FALSE",
+            "依據": "方法確認",
+            "疑點": "峰形不完整"
+            if target == "Absent" or (target, sample) == ("Split", "S1")
+            else "",
         }
         for target, hits in counted.items()
         for sample in samples
     ]
-    look = [
-        *(r for r in rows if r["Target"] == "Absent"),
-        next(r for r in rows if (r["SampleName"], r["Target"]) == ("S1", "Split")),
-    ]
-    overview = summarize_targeted_results(rows, look, istd_targets={"ISTD"})
+    overview = summarize_targeted_results(rows, istd_targets={"ISTD"})
     focus = {t.label: (t.focus_kind, t.focus_samples) for t in overview.targets}
     assert focus == {
         "Rare": ("minority_counted", ("S3",)),

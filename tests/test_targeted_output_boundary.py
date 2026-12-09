@@ -1364,18 +1364,18 @@ def test_paired_position_rejects_remote_nl_peak_in_workbook_and_inspector(
         and "insufficient_original_xic_support" in record.reason
         for record in execution.report.diagnostics
     )
-    from xic_extractor.output.targeted_overview import rows_needing_look
+    from xic_extractor.output.result_labels import needs_look
 
-    look = rows_needing_look(
-        _run_output_to_long_rows(execution.report, [analyte, istd]),
-        {istd.label},
-    )
-    assert [r["SampleName"] for r in look if r["Target"] == "Analyte"] == ["Near"]
     saved = {
         r["SampleName"]: r
         for r in TargetedWorkbookSource(path).records
         if r["Target"] == "Analyte"
     }
+    assert [
+        sample
+        for sample, row in saved.items()
+        if needs_look(row["依據"], row["疑點"], is_istd=False)
+    ] == ["Near"]
     for sample in ("Near", "Far", "Spike"):
         assert (saved[sample]["依據"], saved[sample]["疑點"]) == (
             rows[sample]["依據"],

@@ -15,7 +15,6 @@ from zipfile import BadZipFile
 from xic_extractor.alignment_explanation.errors import ExplanationError
 from xic_extractor.configuration.delta_mass_table import DELTA_MASS_SHEET
 from xic_extractor.output.targeted_overview import (
-    rows_needing_look,
     summarize_targeted_results,
 )
 from xic_extractor.samples.groups import resolve_sample_group
@@ -204,7 +203,6 @@ class TargetedWorkbookSource:
                 sample_groups[name] = resolve_sample_group(sample)
         overview = summarize_targeted_results(
             self.records,
-            rows_needing_look(self.records, istd_targets),
             istd_targets=istd_targets,
             roles={
                 name: sample.sample_role
