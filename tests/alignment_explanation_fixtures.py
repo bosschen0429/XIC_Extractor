@@ -165,3 +165,30 @@ def write_pre_1410_explanation(path):
         )
         db.execute("INSERT INTO samples VALUES (1, 'S1', 'S1', 1)")
     return path
+
+
+def write_explanation_without_cell_holders(path):
+    """An explanation file as Alignment wrote it before cells named holding rows.
+
+    Its format is the frozen
+    ``fixtures/alignment_explanation_schema_without_cell_holders.sql``, with
+    one sample and one unresolved cell.
+    """
+    import sqlite3
+    from pathlib import Path
+
+    fixtures = Path(__file__).parent / "fixtures"
+    schema = fixtures / "alignment_explanation_schema_without_cell_holders.sql"
+    with sqlite3.connect(path) as db:
+        db.executescript(schema.read_text(encoding="utf-8"))
+        db.execute(
+            "INSERT INTO run VALUES "
+            "(1, 'fixture', 'alignment_matrix.tsv', '', '{}', NULL)"
+        )
+        db.execute("INSERT INTO samples VALUES (0, 'S1', 'S1', 1)")
+        db.execute(
+            "INSERT INTO groups (id,feature_id,disposition,center_mz,ppm) "
+            "VALUES (1,'F000001','established',500.0,NULL)"
+        )
+        db.execute("INSERT INTO cells VALUES (1, 0, 4, NULL, NULL, NULL, '')")
+    return path

@@ -797,7 +797,10 @@ def test_shared_physical_recovery_claim_is_not_assigned_to_two_groups(
 
     assert len(read_tsv(output / "alignment_matrix.tsv")) == 2
     missing = list(_cells_of(output, "Missing").values())
-    assert sorted(cell["status"] for cell in missing) == ["backfilled", "unresolved"]
+    assert sorted(cell["status"] for cell in missing) == [
+        "backfilled",
+        "held_by_other_row",
+    ]
     assert sum(bool(cell["area"]) for cell in missing) == 1
 
 
@@ -958,12 +961,24 @@ def test_shared_ms1_only_backfill_peak_is_not_written_to_two_rows(
             "detected",
         ]
     missing = [cells[(feature, "Missing")] for feature in features]
-    assert sorted(cell["status"] for cell in missing) == ["backfilled", "unresolved"]
+    assert sorted(cell["status"] for cell in missing) == [
+        "backfilled",
+        "held_by_other_row",
+    ]
     assert sum(bool(cell["area"]) for cell in missing) == 1
     (winner,) = (f for f in features if cells[(f, "Missing")]["status"] == "backfilled")
     assert float(cells[(winner, "S1")]["apex_rt"]) == pytest.approx(8.12, abs=0.005)
 
     evidence = read_review_evidence(output / "alignment_explanation.sqlite")
+    held = [
+        cell
+        for group in evidence.groups.values()
+        for cell in group.cells.values()
+        if cell["state"] == "held_by_other_row"
+    ]
+    assert [(cell["sample_key"], cell["held_by"]) for cell in held] == [
+        ("Missing", [winner])
+    ]
     competing = [
         cell
         for group in evidence.groups.values()
@@ -1096,7 +1111,7 @@ def test_alignment_keeps_support_in_its_own_group(
         assert float(matrix_cell) == pytest.approx(float(missing[8.0]["area"]))
         assert float(matrix_cell) > 0
     else:
-        assert missing[8.0]["status"] == "unresolved"
+        assert missing[8.0]["status"] == "held_by_other_row"
         assert missing[8.0]["area"] == matrix_cell == ""
     assert missing[8.0]["source_candidate_id"] == ""
     assert missing[9.6]["status"] == "detected"
@@ -1336,7 +1351,10 @@ def test_full_alignment_captures_competing_rows_and_single_batch_matrix(
         [item[2] for item in expected], abs=0.006
     )
     missing = [(status, area) for stem, status, area in actual if stem == "Missing"]
-    assert sorted(status for status, _area in missing) == ["backfilled", "unresolved"]
+    assert sorted(status for status, _area in missing) == [
+        "backfilled",
+        "held_by_other_row",
+    ]
     assert sum(area > 0 for _status, area in missing) == 1
 
     from xic_extractor.diagnostics.stage_snapshot import save_snapshot

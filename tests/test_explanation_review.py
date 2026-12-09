@@ -10,6 +10,7 @@ from tests.alignment_explanation_fixtures import (
     explanation_summary,
     run_alignment_fixture,
     write_alignment_explanation,
+    write_explanation_without_cell_holders,
     write_pre_1410_explanation,
 )
 from tests.explanation_review_fixtures import (
@@ -91,6 +92,14 @@ def test_explanation_from_an_older_alignment_is_rejected_on_open(
         read_alignment_explanation(source)
     with pytest.raises(ExplanationError, match="請重新執行 Alignment"):
         read_review_evidence(source)
+
+
+def test_explanation_written_before_cell_holders_is_still_read(tmp_path):
+    source = write_explanation_without_cell_holders(
+        tmp_path / "alignment_explanation.sqlite"
+    )
+    cell = read_review_evidence(source).groups["F000001"].cells["S1"]
+    assert (cell["state"], cell["held_by"]) == ("unresolved", [])
 
 
 def test_explanation_written_before_integer_peak_references_is_rejected(tmp_path):

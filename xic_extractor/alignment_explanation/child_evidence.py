@@ -74,7 +74,9 @@ class ChildExplanation:
             offset = group.feature_offset
             if offset is not None and offset in merge_into:
                 merged[group.group_id] = merge_into[offset]
-                writer.extend_final_group(merge_into[offset], members=group.members)
+                writer.extend_final_group(
+                    merge_into[offset], source=group.group_id, members=group.members
+                )
             else:
                 writer.add_final_group(
                     group.group_id,

@@ -21,6 +21,7 @@ from xic_extractor.alignment_explanation.errors import CandidateNotFoundError
 from .curves import decode_review_curve
 from .storage import (
     ROW_DESTINATION,
+    has_cell_holders,
     has_integration_spans,
     open_readonly,
     read_counts,
@@ -236,6 +237,18 @@ class _Report:
                 chunk,
             ):
                 competition[group, sample].append(json.loads(alternative))
+        holders: dict[tuple[int, int], list[str]] = defaultdict(list)
+        if has_cell_holders(self.db):
+            for chunk in _chunks(sorted({row[1] for row in rows})):
+                for group, sample, holder in self.db.execute(
+                    "SELECT h.group_id,h.sample,"
+                    "COALESCE(g.feature_id,CAST(g.id AS TEXT)) FROM cell_holders h "
+                    "JOIN groups g ON g.id=h.holder "
+                    f"WHERE {_in('h.group_id', chunk)} "
+                    "ORDER BY h.group_id,h.sample,g.feature_id,g.id",
+                    chunk,
+                ):
+                    holders[group, sample].append(holder)
         result: dict[str, dict[str, dict[str, Any]]] = {}
         for (
             feature_id,
@@ -264,6 +277,7 @@ class _Report:
                 ],
                 "risk_flags": json.loads(risk_flags),
                 "competition": competition.get((group, sample), []),
+                "held_by": holders.get((group, sample), []),
             }
         return result
 

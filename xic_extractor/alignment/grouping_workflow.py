@@ -10,6 +10,7 @@ from statistics import median
 from xic_extractor.alignment.backfill.cid_nl_evidence import (
     AdjudicatedBackfill,
     BackfillPeakAssignment,
+    HeldByOtherRow,
 )
 from xic_extractor.alignment.band_grouping import group_peak_bands
 from xic_extractor.alignment.cid_nl_grouping import cid_nl_pair_failures
@@ -482,7 +483,11 @@ def _exclude_claimed_backfills(
     for proposal in proposals:
         group_id = proposal[0]
         basis = by_id[group_id].inference_basis
-        if proposal[1] in occupied or out_of_place(
+        if holders := occupied.get(proposal[1]):
+            _assign_backfill_attempt(
+                attempts, group_id, proposal[4], HeldByOtherRow(holders)
+            )
+        elif proposal[1] in occupied or out_of_place(
             basis.same_mass_place if basis is not None else None,
             owner_companions(proposal[2]),
         ):
@@ -801,8 +806,12 @@ def contested_backfill_peaks(
     member_observations: Mapping[PeakObservation, PeakObservation],
     physical_peak_views: Mapping[PeakObservation, PhysicalPeakView] | None = None,
     direct_only: bool = False,
-) -> frozenset[tuple[str, PeakObservation]]:
+) -> dict[tuple[str, PeakObservation], tuple[PeakObservation, ...]]:
     """Resolve physical claims once, before SUPPORT admission or cell creation.
+
+    Each contested peak maps to the peaks of the members that hold it; a peak
+    whose claim cannot be decided, between Backfills or at an undecidable
+    split, has none.
 
     Direct members of Matrix rows retain occupancy. A Backfill peak cut at a
     located valley is a lobe of a joined pair: a member whose apex it does not
@@ -853,31 +862,29 @@ def contested_backfill_peaks(
                     view_for(peak),
                 )
             )
-    contested = set()
+    contested: dict[tuple[str, PeakObservation], tuple[PeakObservation, ...]] = {}
     for sample_id, entries in backfills_by_sample.items():
         for index, (group_id, observation_id, view) in enumerate(entries):
             key = (sample_id, observation_id)
             same = [
-                member_view
-                for _, member_view in members_by_sample[sample_id]
+                (holder, member_view)
+                for holder, member_view in members_by_sample[sample_id]
                 if compare_physical_peak_views(view, member_view) == "same"
             ]
             lobe = lobes[observation_id]
-            if (
-                key in occupied
-                or (lobe is None and same)
-                or (
-                    lobe is not None
-                    and (
-                        not same
-                        or any(
-                            lobe[0] <= member_view.apex_rt_min <= lobe[1]
-                            for member_view in same
-                        )
-                    )
-                )
-            ):
-                contested.add(key)
+            holding = (
+                [holder for holder, _ in same]
+                if lobe is None
+                else [
+                    holder
+                    for holder, member_view in same
+                    if lobe[0] <= member_view.apex_rt_min <= lobe[1]
+                ]
+            )
+            if key in occupied:
+                holding.append(observation_id)
+            if holding or (lobe is not None and not same):
+                contested[key] = tuple(dict.fromkeys(holding))
             for other_group, other_id, other_view in (
                 () if direct_only else entries[:index]
             ):
@@ -885,8 +892,9 @@ def contested_backfill_peaks(
                     observation_id == other_id
                     or compare_physical_peak_views(view, other_view) == "same"
                 ):
-                    contested.update((key, (sample_id, other_id)))
-    return frozenset(contested)
+                    contested.setdefault(key, ())
+                    contested.setdefault((sample_id, other_id), ())
+    return contested
 
 
 def _validate_complete_partition(model: CrossSamplePartitionTransition) -> None:

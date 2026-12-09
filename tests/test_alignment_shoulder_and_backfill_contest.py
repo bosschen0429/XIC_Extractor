@@ -127,6 +127,7 @@ def test_backfill_different_apices_require_measured_same_lobe(
         del backfills[first_key]
         groups = (
             SimpleNamespace(
+                group_hypothesis_id="row",
                 destination="matrix",
                 member_subjects=(
                     SimpleNamespace(
@@ -139,8 +140,10 @@ def test_backfill_different_apices_require_measured_same_lobe(
         members = {"0": peaks[0]}
     if reverse:
         backfills = dict(reversed(tuple(backfills.items())))
-    assert contested_backfill_peaks(
-        groups=groups, backfills=backfills, member_observations=members
+    assert frozenset(
+        contested_backfill_peaks(
+            groups=groups, backfills=backfills, member_observations=members
+        )
     ) == (
         frozenset(
             {("sample", "1")}
@@ -192,10 +195,12 @@ def test_backfill_peak_of_another_rows_member_is_contested() -> None:
         ),
     }
 
-    contested = contested_backfill_peaks(
-        groups=(group,),
-        backfills=backfills,
-        member_observations=_member_observations(group),
+    contested = frozenset(
+        contested_backfill_peaks(
+            groups=(group,),
+            backfills=backfills,
+            member_observations=_member_observations(group),
+        )
     )
 
     assert contested == frozenset({(s1, "bf-s1"), (s4, "bf-s4-a"), (s4, "bf-s4-b")})
@@ -220,22 +225,26 @@ def test_backfill_peak_held_only_by_an_archived_group_is_not_contested() -> None
     }
 
     assert (
-        contested_backfill_peaks(
-            groups=(
-                replace(
-                    group,
-                    disposition="unresolved",
+        frozenset(
+            contested_backfill_peaks(
+                groups=(
+                    replace(
+                        group,
+                        disposition="unresolved",
+                    ),
                 ),
-            ),
-            backfills=backfills,
-            member_observations=_member_observations(group),
+                backfills=backfills,
+                member_observations=_member_observations(group),
+            )
         )
         == frozenset()
     )
-    assert contested_backfill_peaks(
-        groups=(group,),
-        backfills=backfills,
-        member_observations=_member_observations(group),
+    assert frozenset(
+        contested_backfill_peaks(
+            groups=(group,),
+            backfills=backfills,
+            member_observations=_member_observations(group),
+        )
     ) == frozenset({(s1, "bf-s1")})
 
 
@@ -259,10 +268,12 @@ def test_backfill_peak_at_another_apex_or_mass_is_not_contested() -> None:
     }
 
     assert (
-        contested_backfill_peaks(
-            groups=(group,),
-            backfills=backfills,
-            member_observations=_member_observations(group),
+        frozenset(
+            contested_backfill_peaks(
+                groups=(group,),
+                backfills=backfills,
+                member_observations=_member_observations(group),
+            )
         )
         == frozenset()
     )
@@ -294,8 +305,8 @@ def test_backfill_contest_uses_each_extraction_window(
     }
     if reverse:
         backfills = dict(reversed(tuple(backfills.items())))
-    assert contested_backfill_peaks(
-        groups=(), backfills=backfills, member_observations={}
+    assert frozenset(
+        contested_backfill_peaks(groups=(), backfills=backfills, member_observations={})
     ) == (frozenset({("sample", "a"), ("sample", "b")}) if competing else frozenset())
 
 
@@ -318,7 +329,11 @@ def test_backfill_contest_keeps_sample_apex_and_group_boundaries(
         ),
     }
     assert (
-        contested_backfill_peaks(groups=(), backfills=backfills, member_observations={})
+        frozenset(
+            contested_backfill_peaks(
+                groups=(), backfills=backfills, member_observations={}
+            )
+        )
         == frozenset()
     )
 

@@ -18,15 +18,27 @@ def test_every_blank_cell_state_reaches_review_as_its_own_reason(tmp_path):
         tmp_path,
         samples=[{"sample_key": sid, "sample_stem": sid} for sid in samples],
         cells=[
-            {"sample_key": sid, "state": state, "value": None}
+            {
+                "sample_key": sid,
+                "state": state,
+                "value": None,
+                "held_by": ["G2"] if state == "held_by_other_row" else [],
+            }
             for sid, state in zip(samples, NO_VALUE_STATES, strict=True)
         ],
+        extend=lambda writer: writer.add_final_group(
+            "G2", feature_id="G2", disposition="established", members=[]
+        ),
     )
     item = prepare_report(
         report, SelectionRequest(strategy="query", group_ids=("G1",))
     ).payload["items"][0]
     by_sample = {sample["sample_id"]: sample for sample in item["samples"]}
     assert [by_sample[sid]["blank_reason"] for sid in samples] == list(NO_VALUE_STATES)
+    assert {sid: by_sample[sid].get("held_by") for sid in samples} == {
+        sid: ["G2"] if state == "held_by_other_row" else None
+        for sid, state in zip(samples, NO_VALUE_STATES, strict=True)
+    }
     assert {by_sample[sid]["support_origin"]["kind"] for sid in samples} == {
         "unavailable"
     }

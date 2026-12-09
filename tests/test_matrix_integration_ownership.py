@@ -340,6 +340,7 @@ def test_lobe_is_ceded_only_by_the_peak_it_was_cut_from():
 
 def _contest(lobe, members):
     group = SimpleNamespace(
+        group_hypothesis_id="early",
         destination="matrix",
         member_subjects=(
             SimpleNamespace(
@@ -363,7 +364,9 @@ def test_located_lobe_is_open_only_beside_the_peak_it_was_cut_from():
     lobe = _backfill(raw, discovered=(early.rt_apex_min,))
     held = _backfill(raw, discovered=(), window=(9.14, 9.26))
 
-    assert _contest(lobe, (early,)) == frozenset()
-    assert _contest(lobe, ()) == frozenset({("S", lobe.physical_identity)})
-    assert _contest(held, (early,)) == frozenset({("S", held.physical_identity)})
+    assert _contest(lobe, (early,)) == {}
+    assert _contest(lobe, ()) == {("S", lobe.physical_identity): ()}
+    assert _contest(held, (early,)) == {
+        ("S", held.physical_identity): (early.physical_identity,)
+    }
     assert np.isclose(held.rt_apex_min, early.rt_apex_min)

@@ -9,6 +9,7 @@ FinalCellEvidenceState: TypeAlias = Literal[
     "ms1_only_group_observation",
     "ms1_only_backfill_observation",
     "unresolved",
+    "held_by_other_row",
     "searched_no_observation",
     "unavailable",
     "not_searched",
