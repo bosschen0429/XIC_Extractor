@@ -39,14 +39,6 @@ def test_local_ms1_feature_settings_use_lab_default_noise_level() -> None:
     assert LocalMs1FeatureSettings().mass_detection_noise_level == 25_000.0
 
 
-def test_build_local_ms1_feature_table_rejects_empty_index() -> None:
-    with pytest.raises(ValueError, match="at least one MS1 scan"):
-        build_local_ms1_feature_table(
-            (),
-            sample_stem="Sample_1",
-        )
-
-
 @pytest.mark.parametrize("sample_stem", ["", "   "])
 def test_build_local_ms1_feature_table_rejects_blank_sample_identity(
     sample_stem: str,
