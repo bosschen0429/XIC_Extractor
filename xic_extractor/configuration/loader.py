@@ -3,7 +3,6 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from xic_extractor.configuration.csv_io import encode_target_rows
 from xic_extractor.configuration.hashing import compute_target_config_hash
 from xic_extractor.configuration.models import ConfigError, ExtractionConfig, Target
 from xic_extractor.configuration.paths import sample_annotations_path
@@ -137,9 +136,7 @@ def prepare_targeted_inputs(
             config = replace(config, injection_order_source=frozen_source)
         config = replace(
             config,
-            target_config_hash=compute_target_config_hash(
-                encode_target_rows(target_list.target_rows)
-            ),
+            target_config_hash=compute_target_config_hash(target_list),
         )
         return PreparedTargetedConfig(config, target_list.targets, workspace)
     except BaseException:

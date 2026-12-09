@@ -349,3 +349,28 @@ def test_streamed_workbook_allows_omitted_trailing_blank_cells(tmp_path):
     book.save(path)
     (target,) = files.load_target_list(path).targets
     assert (target.label, target.istd_pair) == ("A", "")
+
+
+def test_run_metadata_identifies_delta_mass_settings(tmp_path):
+    from xic_extractor.configuration.loader import prepare_targeted_config
+    from xic_extractor.output.metadata import build_metadata_rows
+
+    config_dir = _workspace(tmp_path)
+    rows = targeted_rows()
+    rows[0]["delta_mass_mz"] = "+1.0034"
+    path = tmp_path / "targets.xlsx"
+
+    def published_hash(ppm):
+        target_list = files.create_target_list(
+            rows, delta_mass={"settings": {"mz_tolerance_ppm": ppm}}
+        )
+        files.save_target_list(target_list, path)
+        prepared = prepare_targeted_config(config_dir, target_list_path=path)
+        try:
+            return dict(build_metadata_rows(prepared.config))["target_config_hash"]
+        finally:
+            prepared.cleanup()
+
+    narrow = published_hash(5)
+    assert narrow == published_hash(5)
+    assert narrow != published_hash(20)
