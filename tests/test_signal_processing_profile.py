@@ -1,13 +1,12 @@
 from __future__ import annotations
 
-from dataclasses import fields, replace
+import json
 
 import pytest
 
 from xic_extractor.configuration.signal_processing_profile import (
     DEFAULT_SIGNAL_PROCESSING_PROFILE,
     SignalProcessingProfile,
-    canonical_signal_processing_profile_bytes,
     deserialize_signal_processing_profile,
     resolve_signal_processing_profile,
     serialize_signal_processing_profile,
@@ -29,36 +28,13 @@ EXPECTED_DEFAULT_JSON = (
     b'"area_basis":"trapezoid_counts_seconds_on_canonical_signal"}'
 )
 
-_PROFILE_FIELDS = (
-    "method",
-    "window_points",
-    "schema_version",
-    "gaussian_sigma_rule",
-    "gaussian_kernel_normalization",
-    "gaussian_edge_policy",
-    "baseline_method",
-    "baseline_lam",
-    "baseline_lam_unit",
-    "baseline_p",
-    "baseline_n_iter",
-    "physical_signal_formula",
-    "boundary_basis",
-    "boundary_min_sigma_rt",
-    "segment_universe_limit",
-    "segment_selection_behavior",
-    "area_basis",
-)
-_FIXED_PROFILE_FIELDS = tuple(
-    name for name in _PROFILE_FIELDS if name != "window_points"
-)
 
-
-def test_default_profile_has_exact_canonical_bytes() -> None:
+def test_default_profile_preserves_saved_json_bytes() -> None:
     profile = DEFAULT_SIGNAL_PROCESSING_PROFILE
 
     assert profile == SignalProcessingProfile()
-    assert canonical_signal_processing_profile_bytes(profile) == EXPECTED_DEFAULT_JSON
     assert serialize_signal_processing_profile(profile) == EXPECTED_DEFAULT_JSON
+    assert deserialize_signal_processing_profile(EXPECTED_DEFAULT_JSON) == profile
 
 
 @pytest.mark.parametrize("window_points", [True, False, 2, 4, 1000, 3.0, "15"])
@@ -77,59 +53,41 @@ def test_resolver_supports_only_gaussian_and_9_is_default() -> None:
         resolve_signal_processing_profile(signal_processing_method="savgol")
 
 
-def test_profile_schema_is_closed_and_smoothing_windows_have_distinct_values() -> None:
-    profile_9 = DEFAULT_SIGNAL_PROCESSING_PROFILE
-    profile_21 = SignalProcessingProfile(window_points=21)
+def test_profile_round_trips_after_json_reformatting() -> None:
+    profile = resolve_signal_processing_profile(signal_processing_window_points=21)
+    payload = serialize_signal_processing_profile(profile)
+    reformatted = json.dumps(json.loads(payload), indent=2, sort_keys=True)
 
-    assert tuple(field.name for field in fields(SignalProcessingProfile)) == (
-        _PROFILE_FIELDS
-    )
-    assert canonical_signal_processing_profile_bytes(profile_9) != (
-        canonical_signal_processing_profile_bytes(profile_21)
-    )
-    assert profile_9 != profile_21
+    assert deserialize_signal_processing_profile(reformatted) == profile
 
 
-@pytest.mark.parametrize("field_name", _FIXED_PROFILE_FIELDS)
-def test_every_fixed_profile_field_rejects_mutation(field_name: str) -> None:
-    profile = DEFAULT_SIGNAL_PROCESSING_PROFILE
-    value = getattr(profile, field_name)
-    mutated = (
-        f"{value}-mutated"
-        if isinstance(value, str)
-        else value + 1
-        if isinstance(value, int)
-        else value + 0.1
-    )
+@pytest.mark.parametrize(
+    ("field", "value", "error"),
+    [
+        ("schema_version", "unknown", "schema_version"),
+        ("method", "savgol", "gaussian"),
+        ("window_points", 4, "odd integer"),
+        ("window_points", 9.0, "invalid field types"),
+    ],
+)
+def test_profile_reader_rejects_invalid_settings(
+    field: str, value: object, error: str
+) -> None:
+    content = json.loads(EXPECTED_DEFAULT_JSON)
+    content[field] = value
 
-    with pytest.raises(ValueError):
-        deserialize_signal_processing_profile(
-            serialize_signal_processing_profile(
-                replace(profile, **{field_name: mutated})
-            )
-        )
+    with pytest.raises(ValueError, match=error):
+        deserialize_signal_processing_profile(json.dumps(content))
 
 
-def test_profile_reader_rejects_noncanonical_unknown_duplicate_and_invalid() -> None:
-    profile = deserialize_signal_processing_profile(
-        EXPECTED_DEFAULT_JSON,
-    )
-    assert profile == DEFAULT_SIGNAL_PROCESSING_PROFILE
-
-    with pytest.raises(ValueError, match="canonical"):
-        deserialize_signal_processing_profile(EXPECTED_DEFAULT_JSON + b"\n")
-    with pytest.raises(ValueError, match="unknown"):
-        deserialize_signal_processing_profile(
-            EXPECTED_DEFAULT_JSON[:-1] + b',"extra":1}'
-        )
-    with pytest.raises(ValueError, match="duplicate"):
-        deserialize_signal_processing_profile(
-            EXPECTED_DEFAULT_JSON[:-1] + b',"method":"gaussian"}'
-        )
-    with pytest.raises(ValueError, match="baseline_lam"):
-        deserialize_signal_processing_profile(
-            EXPECTED_DEFAULT_JSON.replace(
-                b'"baseline_lam":1.0',
-                b'"baseline_lam":1',
-            )
-        )
+@pytest.mark.parametrize(
+    ("payload", "error"),
+    [
+        (b"{", "valid JSON"),
+        (b"[]", "one JSON object"),
+        (EXPECTED_DEFAULT_JSON[:-1] + b',"extra":1}', "unknown"),
+    ],
+)
+def test_profile_reader_rejects_invalid_json_object(payload: bytes, error: str) -> None:
+    with pytest.raises(ValueError, match=error):
+        deserialize_signal_processing_profile(payload)

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from typing import Any
 
 SIGNAL_PROCESSING_PROFILE_SCHEMA_VERSION = "signal_processing_profile"
 DEFAULT_SIGNAL_PROCESSING_WINDOW_POINTS = 9
@@ -67,9 +66,7 @@ def resolve_signal_processing_profile(
     )
 
 
-def canonical_signal_processing_profile_bytes(
-    profile: SignalProcessingProfile,
-) -> bytes:
+def serialize_signal_processing_profile(profile: SignalProcessingProfile) -> bytes:
     payload = {key: getattr(profile, key) for key in _PROFILE_KEYS}
     return json.dumps(
         payload,
@@ -79,22 +76,15 @@ def canonical_signal_processing_profile_bytes(
     ).encode("utf-8")
 
 
-def serialize_signal_processing_profile(profile: SignalProcessingProfile) -> bytes:
-    return canonical_signal_processing_profile_bytes(profile)
-
-
-def deserialize_signal_processing_profile(
-    payload: bytes | str,
-) -> SignalProcessingProfile:
-    raw = payload.encode("utf-8") if isinstance(payload, str) else payload
-    if not isinstance(raw, bytes):
+def deserialize_signal_processing_profile(payload: object) -> SignalProcessingProfile:
+    if not isinstance(payload, (bytes, str)):
         raise TypeError("profile payload must be bytes or str")
     try:
-        decoded = raw.decode("utf-8")
+        content = json.loads(
+            payload.decode("utf-8") if isinstance(payload, bytes) else payload
+        )
     except UnicodeDecodeError as exc:
         raise ValueError("profile payload must be UTF-8") from exc
-    try:
-        content = json.loads(decoded, object_pairs_hook=_unique_mapping)
     except json.JSONDecodeError as exc:
         raise ValueError("profile payload must be valid JSON") from exc
     if not isinstance(content, dict):
@@ -107,27 +97,16 @@ def deserialize_signal_processing_profile(
         raise ValueError(f"profile payload is missing fields: {missing}")
     if content["schema_version"] != SIGNAL_PROCESSING_PROFILE_SCHEMA_VERSION:
         raise ValueError("unsupported signal-processing profile schema_version")
-    if content["method"] != "gaussian":
-        raise ValueError("signal-processing method must be 'gaussian'")
     try:
-        _validate_window_points(content["window_points"])
-        profile = SignalProcessingProfile(**content)
+        return resolve_signal_processing_profile(
+            signal_processing_method=content["method"],
+            signal_processing_window_points=content["window_points"],
+        )
     except TypeError as exc:
         raise ValueError("profile payload has invalid field types") from exc
-    for field_name in _PROFILE_KEYS[3:]:
-        expected_value = getattr(DEFAULT_SIGNAL_PROCESSING_PROFILE, field_name)
-        actual_value = content[field_name]
-        if (
-            type(actual_value) is not type(expected_value)
-            or actual_value != expected_value
-        ):
-            raise ValueError(f"unsupported signal-processing field: {field_name}")
-    if canonical_signal_processing_profile_bytes(profile) != raw:
-        raise ValueError("profile payload is not the canonical representation")
-    return profile
 
 
-def _validate_window_points(value: Any) -> int:
+def _validate_window_points(value: object) -> int:
     if isinstance(value, bool) or not isinstance(value, int):
         raise TypeError("signal_processing_window_points must be a non-bool integer")
     if value < 3 or value > 999 or value % 2 == 0:
@@ -135,15 +114,6 @@ def _validate_window_points(value: Any) -> int:
             "signal_processing_window_points must be an odd integer from 3 to 999"
         )
     return value
-
-
-def _unique_mapping(pairs: list[tuple[str, object]]) -> dict[str, object]:
-    result: dict[str, object] = {}
-    for key, value in pairs:
-        if key in result:
-            raise ValueError(f"profile payload has duplicate field: {key}")
-        result[key] = value
-    return result
 
 
 DEFAULT_SIGNAL_PROCESSING_PROFILE = SignalProcessingProfile()
@@ -154,7 +124,6 @@ __all__ = [
     "DEFAULT_SIGNAL_PROCESSING_WINDOW_POINTS",
     "SIGNAL_PROCESSING_PROFILE_SCHEMA_VERSION",
     "SignalProcessingProfile",
-    "canonical_signal_processing_profile_bytes",
     "deserialize_signal_processing_profile",
     "resolve_signal_processing_profile",
     "serialize_signal_processing_profile",
