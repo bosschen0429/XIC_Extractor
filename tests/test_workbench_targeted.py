@@ -11,7 +11,7 @@ from xic_extractor.configuration.models import ConfigError
 def test_uploaded_draft_preserves_exact_text_without_runtime_validation(
     extension, separator
 ):
-    from xic_workbench.target_import import preview_target_upload
+    from xic_workbench.analysis_workspace import preview_target_upload
 
     content = (
         f"label{separator}mz{separator}source_note\n"
@@ -38,7 +38,7 @@ def test_uploaded_draft_preserves_exact_text_without_runtime_validation(
     ids=["extension", "base64", "workbook", "oversized"],
 )
 def test_upload_rejects_invalid_or_oversized_input(name, content):
-    from xic_workbench.target_import import preview_target_upload
+    from xic_workbench.analysis_workspace import preview_target_upload
 
     with pytest.raises(ConfigError):
         preview_target_upload(name, content)

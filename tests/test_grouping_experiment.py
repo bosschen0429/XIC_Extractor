@@ -33,7 +33,6 @@ from xic_extractor.diagnostics.stage_snapshot import (
     write_grouping_inputs,
 )
 from xic_extractor.samples.injection_timeline import InjectionSequence
-from xic_extractor.untargeted_execution import alignment as alignment_execution
 from xic_extractor.untargeted_execution.execution import execute_untargeted_plan
 
 
@@ -157,7 +156,7 @@ def test_application_outputs_formal_groups_with_an_optional_snapshot(
     monkeypatch.setattr(workers, "_execute_backfill_batch", forbidden)
     plan, _ = _plan(tmp_path, monkeypatch, scenario="cross_subject_recovery")
     monkeypatch.setattr(
-        alignment_execution,
+        application,
         "prepare_untargeted_alignment_inputs",
         lambda **kwargs: plan,
     )
@@ -613,7 +612,7 @@ def test_grouping_anchor_table_lists_istd_knots_without_any_workset(
 
     plan, _ = _plan(tmp_path, monkeypatch, scenario="cross_subject_recovery")
     monkeypatch.setattr(
-        alignment_execution,
+        application,
         "prepare_untargeted_alignment_inputs",
         lambda **kwargs: plan,
     )

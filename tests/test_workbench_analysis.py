@@ -95,7 +95,7 @@ def test_next_job_keeps_running_clock_after_previous_job_finishes(
 def test_analysis_failure_and_cancel_retain_previous_published_results(
     tmp_path, monkeypatch
 ):
-    from xic_workbench import targeted
+    from xic_workbench import jobs
 
     entered = threading.Event()
     proceed = threading.Event()
@@ -133,7 +133,7 @@ def test_analysis_failure_and_cancel_retain_previous_published_results(
                 raise InterruptedError("使用者停止；已發布結果保留")
             raise ValueError("second.raw 無法讀取")
 
-    monkeypatch.setattr(targeted, "TargetedRun", Run)
+    monkeypatch.setattr(jobs, "TargetedRun", Run)
     workspace = create_workspace(config_dir=tmp_path / "config")
     jobs = workspace.analysis.jobs
     with workbench_client(workspace) as request:
@@ -792,7 +792,7 @@ def test_completed_analysis_keeps_its_own_review_locations(tmp_path, monkeypatch
         def execute(self):
             return {"published_paths": []}
 
-    monkeypatch.setattr("xic_workbench.targeted.TargetedRun", Run)
+    monkeypatch.setattr("xic_workbench.jobs.TargetedRun", Run)
     monkeypatch.setattr(AnalysisJobs, "_prepare_untargeted", lambda *args: Run())
     settings = {"data_dir": "batch-a", "dll_dir": "dll-a"}
     values = (

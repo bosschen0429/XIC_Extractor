@@ -11,9 +11,9 @@ from xic_extractor.applications.untargeted.full_analysis import UntargetedAnalys
 from xic_extractor.presets import load_preset
 from xic_extractor.raw.reader import RawSampleHeader
 from xic_extractor.samples.metadata import SampleMetadata
+from xic_workbench.jobs import parse_untargeted_request, present_untargeted_result
 from xic_workbench.methods import list_methods, method_details, save_method
 from xic_workbench.samples import export_samples, from_payload, load_samples
-from xic_workbench.untargeted import parse_request, present_result
 from xic_workbench.untargeted_config import (
     read_untargeted_config,
     write_untargeted_config,
@@ -304,7 +304,7 @@ def test_method_adapter_preserves_long_rt_windows(tmp_path) -> None:
     request = _request_values(tmp_path)
     request["preset"] = str(destination)
     request["overrides"] = {}
-    parse_request(request)
+    parse_untargeted_request(request)
 
 
 def test_method_adapter_clears_explicit_rt_crop_to_automatic(tmp_path) -> None:
@@ -367,7 +367,7 @@ def _request_values(tmp_path) -> dict:
     }
 
 
-def test_parse_request_preserves_sample_metadata_and_rejects_bad_method(
+def test_parse_untargeted_request_preserves_sample_metadata_and_rejects_bad_method(
     tmp_path,
 ) -> None:
     values = _request_values(tmp_path)
@@ -386,7 +386,7 @@ def test_parse_request_preserves_sample_metadata_and_rejects_bad_method(
         }
     ]
 
-    request = parse_request(values)
+    request = parse_untargeted_request(values)
 
     assert request.sample_metadata is not None
     assert request.sample_metadata[0].exclusion_reason == "operator exclusion"
@@ -395,7 +395,9 @@ def test_parse_request_preserves_sample_metadata_and_rejects_bad_method(
     values["overrides"] = {"invented_knob": 1}
     with pytest.raises(ValueError, match="unknown CID-NL recipe override"):
         UntargetedAnalysis(
-            parse_request(values), progress=lambda *_: None, should_cancel=lambda: False
+            parse_untargeted_request(values),
+            progress=lambda *_: None,
+            should_cancel=lambda: False,
         )
 
 
@@ -404,7 +406,9 @@ def test_saved_matrix_overview_is_presented_without_analysis(tmp_path):
     from xic_extractor.evidence_artifacts import EvidenceLocator
 
     evidence, matrix = create_review_batch(tmp_path)
-    summary = present_result({"evidence": EvidenceLocator(evidence, matrix, "fixture")})
+    summary = present_untargeted_result(
+        {"evidence": EvidenceLocator(evidence, matrix, "fixture")}
+    )
     assert summary["overview"]["matrix_count"] == 3
     assert summary["overview"]["complete_count"] == 1
     assert summary["overview"]["unresolved_count"] == 1
@@ -421,7 +425,7 @@ def test_invalid_saved_review_schema_leaves_overview_unavailable(tmp_path):
         db.execute("CREATE TABLE obsolete (value REAL)")
     matrix = tmp_path / "alignment_matrix.tsv"
     matrix.write_text("Mz\tRT\tfirst\n500.0000\t7.8\t1\n", encoding="utf-8")
-    result = present_result(
+    result = present_untargeted_result(
         {
             "evidence": EvidenceLocator(evidence, matrix, "fixture"),
             "matrix_tsv": str(matrix),
@@ -442,7 +446,7 @@ def test_saved_custom_method_snapshot_preserves_full_effective_values(tmp_path):
     loaded["overrides"]["ms2_precursor_tol_da"] = 0.37
     values = _request_values(tmp_path)
     values["preset_snapshot"] = loaded
-    request = parse_request(values)
+    request = parse_untargeted_request(values)
     assert apply_to_discovery(request.preset_snapshot).ms2_precursor_tol_da == 0.37
     save_method(loaded, path)
     assert load_preset(path).discovery_overrides["ms2_precursor_tol_da"] == 0.37
@@ -595,7 +599,7 @@ def test_cancelled_delta_mass_run_is_not_reported_as_completed(tmp_path, monkeyp
 
     monkeypatch.setattr(module, "run_delta_mass_discovery", delta_mass)
     run = UntargetedAnalysis(
-        parse_request(
+        parse_untargeted_request(
             {
                 "preset": "pt_pattern",
                 "preset_snapshot": method_details("pt_pattern")["draft"],

@@ -15,7 +15,7 @@ from xic_extractor.applications.untargeted.full_analysis import (
 from xic_extractor.configuration.execution_profile import ExecutionProfile
 from xic_extractor.presets import PresetError
 from xic_extractor.processing_run_spec import ProcessingRunSpec
-from xic_workbench.untargeted import parse_request
+from xic_workbench.jobs import parse_untargeted_request
 
 
 def test_actual_workbench_full_and_cli_main_reach_equal_final_run_spec(
@@ -118,7 +118,7 @@ def test_actual_workbench_entry_rejects_invalid_preset_before_fingerprint_or_raw
 
     with pytest.raises(PresetError):
         UntargetedAnalysis(
-            parse_request(
+            parse_untargeted_request(
                 {
                     "preset": "no_such_preset",
                     "raw_dir": str(raw_dir),

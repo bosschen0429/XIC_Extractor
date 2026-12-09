@@ -15,6 +15,9 @@ from tests.cid_nl_raw_fixture import (
 )
 from tests.discovery_store_fixtures import SampleRecords, write_discovery
 from tests.raw_header_fakes import install_fake_raw_headers
+from xic_extractor.applications.untargeted.application import (
+    prepare_untargeted_alignment_inputs,
+)
 from xic_extractor.configuration.signal_processing_profile import (
     SignalProcessingProfile,
 )
@@ -28,9 +31,6 @@ from xic_extractor.processing_identity import (
 )
 from xic_extractor.raw.reader import EXPECTED_THERMO_DLLS, open_raw
 from xic_extractor.samples.metadata import SampleMetadata
-from xic_extractor.untargeted_execution.alignment import (
-    prepare_untargeted_alignment_inputs,
-)
 from xic_extractor.untargeted_execution.input_planning import UntargetedInputPlan
 from xic_extractor.untargeted_execution.partition import execution as runtime_module
 from xic_extractor.untargeted_execution.partition import workers as partition_workers

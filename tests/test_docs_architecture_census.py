@@ -525,7 +525,7 @@ unmatched_ignore_imports_alerting = error
         ),
         (
             "def module():\n"
-            " import xic_workbench.targeted as target\n"
+            " import xic_workbench.jobs as target\n"
             " return target\n"
             'monkeypatch.setattr(module(), "missing", 1, raising=False)',
             "permissive-production-patch",
