@@ -29,7 +29,7 @@ from xic_extractor.peak_detection.cid_nl_method_subject import (
     mint_cid_nl_subject_membership,
     mint_untargeted_cid_nl_method_subject_batch,
 )
-from xic_extractor.processing_identity import AcquisitionSourceExpectation
+from xic_extractor.processing_identity import AcquisitionSourceIdentity
 from xic_extractor.processing_run_spec import validate_cid_nl_discovery_settings
 from xic_extractor.samples.injection_timeline import InjectionSequence
 from xic_extractor.samples.metadata import (
@@ -221,7 +221,7 @@ def prepare_indexed_untargeted_plan(
     settings: DiscoverySettings,
     dll_dir: Path,
     profile: SignalProcessingProfile,
-    acquisition_source_expectations: tuple[AcquisitionSourceExpectation, ...],
+    acquisition_sources: tuple[AcquisitionSourceIdentity, ...],
     ms1_scans_by_sample: Mapping[str, tuple[int, ...]],
     injections: InjectionSequence | None = None,
 ) -> UntargetedInputPlan:
@@ -274,18 +274,16 @@ def prepare_indexed_untargeted_plan(
                 sample.raw_stem: sample.sample_name for sample in sample_metadata
             },
         )
-    expectations = {
-        path.stem: expectation
-        for path, expectation in zip(
-            raw_paths, acquisition_source_expectations, strict=True
-        )
+    sources_by_stem = {
+        path.stem: source
+        for path, source in zip(raw_paths, acquisition_sources, strict=True)
     }
     context = compose_partition_context(
         method_subject=subject_batch,
         settings=settings,
         paths_by_stem={path.stem: path for path in raw_paths},
         metadata_by_stem={sample.raw_stem: sample for sample in sample_metadata},
-        source_expectations=expectations,
+        acquisition_sources=sources_by_stem,
         ms1_scans_by_sample=ms1_scans_by_sample,
         peak_map={stem: () for stem in source},
         signal_processing_profile=profile,

@@ -29,7 +29,7 @@ from xic_extractor.peak_detection.peak_hypothesis_identity import (
 from xic_extractor.peak_detection.traces import Trace
 from xic_extractor.processing_identity import (
     AcquisitionSourceIdentity,
-    build_acquisition_source_identity,
+    build_local_acquisition_source_identity,
 )
 from xic_extractor.samples.metadata import SampleMetadata
 from xic_extractor.spectra.precursor_evidence import CidNlScan
@@ -343,11 +343,7 @@ def _identity_fixture(
 ) -> _IdentityFixture:
     source_path = tmp_path / f"{sample_key}.synthetic"
     source_path.write_bytes(f"synthetic-no-raw-{sample_key}".encode())
-    source = build_acquisition_source_identity(
-        source_path,
-        acquisition_format="synthetic_no_raw",
-        observation_namespace=f"synthetic:{sample_key}",
-    )
+    source = build_local_acquisition_source_identity(source_path)
     return _IdentityFixture(
         sample=SampleMetadata(sample_name=sample_key, raw_stem=sample_key),
         source=source,

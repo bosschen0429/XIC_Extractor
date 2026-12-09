@@ -406,17 +406,15 @@ def test_open_raw_loads_only_expected_absolute_dll_paths(tmp_path: Path) -> None
 
 def test_open_raw_binds_only_the_verified_acquisition_source(tmp_path: Path) -> None:
     from xic_extractor.execution.timing import TimingRecorder
-    from xic_extractor.processing_identity import build_acquisition_source_identity
+    from xic_extractor.processing_identity import (
+        build_local_acquisition_source_identity,
+    )
     from xic_extractor.raw.reader import open_raw
 
     _write_expected_dlls(tmp_path)
     raw_path = tmp_path / "sample.raw"
     raw_path.write_bytes(b"sample-a")
-    source = build_acquisition_source_identity(
-        raw_path,
-        acquisition_format="thermo_raw",
-        observation_namespace="thermo_raw_file_reader:Device.MS:1",
-    )
+    source = build_local_acquisition_source_identity(raw_path)
     raw = _FakeRaw()
     recorder = TimingRecorder("discovery")
 
@@ -430,10 +428,6 @@ def test_open_raw_binds_only_the_verified_acquisition_source(tmp_path: Path) -> 
     )
 
     assert raw.selected_instrument == ("MS", 1)
-    assert (
-        handle.acquisition_source.observation_namespace
-        == "thermo_raw_file_reader:Device.MS:1"
-    )
     assert handle.acquisition_source == source
 
     with handle:
@@ -462,7 +456,9 @@ def test_open_raw_does_not_observe_success_when_vendor_open_fails(
 ) -> None:
     import xic_extractor.raw.reader as raw_reader
     from xic_extractor.execution.timing import TimingRecorder
-    from xic_extractor.processing_identity import build_acquisition_source_identity
+    from xic_extractor.processing_identity import (
+        build_local_acquisition_source_identity,
+    )
 
     class _SelectFailRaw(_FakeRaw):
         def SelectInstrument(self, *_args) -> None:
@@ -471,11 +467,7 @@ def test_open_raw_does_not_observe_success_when_vendor_open_fails(
     _write_expected_dlls(tmp_path)
     raw_path = tmp_path / "sample.raw"
     raw_path.write_bytes(b"sample-a")
-    source = build_acquisition_source_identity(
-        raw_path,
-        acquisition_format="thermo_raw",
-        observation_namespace="thermo_raw_file_reader:Device.MS:1",
-    )
+    source = build_local_acquisition_source_identity(raw_path)
     recorder = TimingRecorder("discovery")
     vendor = _SelectFailRaw()
 
@@ -491,279 +483,6 @@ def test_open_raw_does_not_observe_success_when_vendor_open_fails(
 
     assert recorder.measurement_observations == ()
     assert vendor.disposed is True
-
-
-@pytest.mark.parametrize(
-    ("acquisition_format", "observation_namespace"),
-    (
-        ("synthetic_no_raw", "thermo_raw_file_reader:Device.MS:1"),
-        ("thermo_raw", "thermo_raw_file_reader:Device.MS:2"),
-    ),
-)
-def test_open_raw_rejects_source_identity_for_wrong_adapter_semantics(
-    tmp_path: Path,
-    acquisition_format: str,
-    observation_namespace: str,
-) -> None:
-    from xic_extractor.processing_identity import build_acquisition_source_identity
-    from xic_extractor.raw.errors import RawReaderError
-    from xic_extractor.raw.reader import open_raw
-
-    _write_expected_dlls(tmp_path)
-    raw_path = tmp_path / "sample.raw"
-    raw_path.write_bytes(b"sample-a")
-    source = build_acquisition_source_identity(
-        raw_path,
-        acquisition_format=acquisition_format,
-        observation_namespace=observation_namespace,
-    )
-
-    with pytest.raises(
-        RawReaderError,
-        match="does not describe the Thermo RAW MS-controller-1 adapter",
-    ):
-        open_raw(
-            raw_path,
-            tmp_path,
-            expected_acquisition_source=source,
-            _import_module=_working_imports(),
-            _thermo=_fake_thermo(_FakeRaw()),
-        )
-
-
-def test_open_raw_rejects_path_content_from_another_source(tmp_path: Path) -> None:
-    from xic_extractor.processing_identity import build_acquisition_source_identity
-    from xic_extractor.raw.errors import RawReaderError
-    from xic_extractor.raw.reader import open_raw
-
-    _write_expected_dlls(tmp_path)
-    expected_path = tmp_path / "sample-a.raw"
-    actual_path = tmp_path / "sample-b.raw"
-    expected_path.write_bytes(b"sample-a")
-    actual_path.write_bytes(b"sample-b")
-    expected_source = build_acquisition_source_identity(
-        expected_path,
-        acquisition_format="thermo_raw",
-        observation_namespace="thermo_raw_file_reader:Device.MS:1",
-    )
-
-    with pytest.raises(
-        RawReaderError,
-        match="does not match expected acquisition source",
-    ):
-        open_raw(
-            actual_path,
-            tmp_path,
-            expected_acquisition_source=expected_source,
-            _import_module=_working_imports(),
-            _thermo=_fake_thermo(_FakeRaw()),
-        )
-
-
-def test_open_raw_rejects_source_path_replacement_during_vendor_open(
-    tmp_path: Path,
-) -> None:
-    from xic_extractor.processing_identity import build_acquisition_source_identity
-    from xic_extractor.raw.errors import RawReaderError
-    from xic_extractor.raw.reader import open_raw
-
-    _write_expected_dlls(tmp_path)
-    raw_path = tmp_path / "sample.raw"
-    replacement_path = tmp_path / "replacement.raw"
-    raw_path.write_bytes(b"sample-a")
-    replacement_path.write_bytes(b"sample-b")
-    source = build_acquisition_source_identity(
-        raw_path,
-        acquisition_format="thermo_raw",
-        observation_namespace="thermo_raw_file_reader:Device.MS:1",
-    )
-    raw = _FakeRaw()
-    thermo = _fake_thermo(raw)
-
-    def _replace_before_open(_path: str):
-        replacement_path.replace(raw_path)
-        return raw
-
-    thermo.raw_file_reader_adapter.FileFactory = _replace_before_open
-
-    with pytest.raises(
-        RawReaderError,
-        match="source content or path changed while the vendor handle was opening",
-    ):
-        open_raw(
-            raw_path,
-            tmp_path,
-            expected_acquisition_source=source,
-            _import_module=_working_imports(),
-            _thermo=thermo,
-        )
-
-    assert raw.disposed
-
-
-@pytest.mark.parametrize("local_revision", [False, True])
-def test_open_raw_uses_owner_verified_path_state_without_rehashing(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    local_revision: bool,
-) -> None:
-    import xic_extractor.raw.reader as raw_reader
-    from xic_extractor import processing_identity
-    from xic_extractor.processing_identity import (
-        build_acquisition_source_identity,
-        build_local_acquisition_source_identity,
-    )
-
-    _write_expected_dlls(tmp_path)
-    raw_path = tmp_path / "sample.raw"
-    raw_path.write_bytes(b"sample-a")
-    source_builder = (
-        build_local_acquisition_source_identity
-        if local_revision
-        else build_acquisition_source_identity
-    )
-    source = source_builder(
-        raw_path,
-        acquisition_format="thermo_raw",
-        observation_namespace="thermo_raw_file_reader:Device.MS:1",
-    )
-    stat = raw_path.stat()
-    path_identity = (
-        stat.st_dev,
-        stat.st_ino,
-        stat.st_size,
-        stat.st_mtime_ns,
-        stat.st_ctime_ns,
-    )
-
-    def _unexpected_fingerprint(_path: Path, **kwargs):
-        raise AssertionError("owner-verified RAW path state must not be rehashed")
-
-    monkeypatch.setattr(
-        processing_identity,
-        "fingerprint_file_content",
-        _unexpected_fingerprint,
-    )
-
-    with raw_reader.open_raw(
-        raw_path,
-        tmp_path,
-        expected_acquisition_source=source,
-        _expected_path_identity=None if local_revision else path_identity,
-        _import_module=_working_imports(),
-        _thermo=_fake_thermo(_FakeRaw()),
-    ):
-        pass
-
-
-@pytest.mark.parametrize("replacement_phase", ["before_open", "during_open"])
-@pytest.mark.parametrize("local_revision", [False, True])
-def test_open_raw_rejects_stale_owner_verified_path_state(
-    tmp_path: Path,
-    replacement_phase: str,
-    local_revision: bool,
-) -> None:
-    import xic_extractor.raw.reader as raw_reader
-    from xic_extractor.processing_identity import (
-        build_acquisition_source_identity,
-        build_local_acquisition_source_identity,
-    )
-
-    _write_expected_dlls(tmp_path)
-    raw_path = tmp_path / "sample.raw"
-    replacement_path = tmp_path / "replacement.raw"
-    raw_path.write_bytes(b"sample-a")
-    replacement_path.write_bytes(b"sample-b")
-    source_builder = (
-        build_local_acquisition_source_identity
-        if local_revision
-        else build_acquisition_source_identity
-    )
-    source = source_builder(
-        raw_path,
-        acquisition_format="thermo_raw",
-        observation_namespace="thermo_raw_file_reader:Device.MS:1",
-    )
-    stat = raw_path.stat()
-    path_identity = (
-        stat.st_dev,
-        stat.st_ino,
-        stat.st_size,
-        stat.st_mtime_ns,
-        stat.st_ctime_ns,
-    )
-    raw = _FakeRaw()
-    thermo = _fake_thermo(raw)
-    if replacement_phase == "before_open":
-        replacement_path.replace(raw_path)
-        message = "RAW path state does not match expected acquisition source"
-    else:
-
-        def replace_during_open(_path: str):
-            replacement_path.replace(raw_path)
-            return raw
-
-        thermo.raw_file_reader_adapter.FileFactory = replace_during_open
-        message = "RAW source .*changed while the vendor handle was opening"
-
-    with pytest.raises(
-        raw_reader_errors.RawReaderError,
-        match=message,
-    ):
-        raw_reader.open_raw(
-            raw_path,
-            tmp_path,
-            expected_acquisition_source=source,
-            _expected_path_identity=None if local_revision else path_identity,
-            _import_module=_working_imports(),
-            _thermo=thermo,
-        )
-    assert raw.disposed is (replacement_phase == "during_open")
-
-
-def test_open_raw_rechecks_content_after_vendor_open(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    import xic_extractor.raw.reader as raw_reader
-    from xic_extractor.processing_identity import build_acquisition_source_identity
-    from xic_extractor.raw import source_binding as raw_source_binding
-
-    _write_expected_dlls(tmp_path)
-    raw_path = tmp_path / "sample.raw"
-    raw_path.write_bytes(b"sample-a")
-    source = build_acquisition_source_identity(
-        raw_path,
-        acquisition_format="thermo_raw",
-        observation_namespace="thermo_raw_file_reader:Device.MS:1",
-    )
-    raw = _FakeRaw()
-    thermo = _fake_thermo(raw)
-
-    def _mutate_after_precheck(_path: str):
-        raw_path.write_bytes(b"sample-b")
-        return raw
-
-    thermo.raw_file_reader_adapter.FileFactory = _mutate_after_precheck
-    monkeypatch.setattr(
-        raw_source_binding,
-        "stat_identity",
-        lambda _value: (1, 1, len(b"sample-a"), 1, 1),
-    )
-
-    with pytest.raises(
-        raw_reader_errors.RawReaderError,
-        match="source content or path changed while the vendor handle was opening",
-    ):
-        raw_reader.open_raw(
-            raw_path,
-            tmp_path,
-            expected_acquisition_source=source,
-            _import_module=_working_imports(),
-            _thermo=thermo,
-        )
-
-    assert raw.disposed
 
 
 def test_raw_file_handle_exit_disposes_raw_object() -> None:
@@ -1258,7 +977,9 @@ def test_two_threads_select_the_dotnet_runtime_once_and_never_together():
 
 
 def test_shared_index_keeps_sums_vendor_apex_order_and_source_binding(tmp_path):
-    from xic_extractor.processing_identity import build_acquisition_source_identity
+    from xic_extractor.processing_identity import (
+        build_local_acquisition_source_identity,
+    )
     from xic_extractor.raw.errors import RawReaderError
     from xic_extractor.raw.reader import open_raw
     from xic_extractor.spectra.xic_models import XICRequest
@@ -1268,11 +989,7 @@ def test_shared_index_keeps_sums_vendor_apex_order_and_source_binding(tmp_path):
     path.write_bytes(b"original")
 
     def identity():
-        return build_acquisition_source_identity(
-            path,
-            acquisition_format="thermo_raw",
-            observation_namespace="thermo_raw_file_reader:Device.MS:1",
-        )
+        return build_local_acquisition_source_identity(path)
 
     raw = _FakeRaw(
         filters={i: _FakeFilter(is_ms2=False, precursor_mz=0.0) for i in (1, 2)}

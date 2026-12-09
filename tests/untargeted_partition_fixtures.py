@@ -30,9 +30,6 @@ from xic_extractor.configuration.signal_processing_profile import (
     SignalProcessingProfile,
 )
 from xic_extractor.discovery.models import DiscoveryPeak
-from xic_extractor.discovery.processing_run_spec_adapter import (
-    fingerprint_acquisition_sources,
-)
 from xic_extractor.discovery.settings import DiscoverySettings
 from xic_extractor.execution.workers import WorkerAdmissionPool
 from xic_extractor.output.alignment.pipeline_outputs import AlignmentRunOutputs
@@ -45,6 +42,7 @@ from xic_extractor.peak_detection.search_scope import (
     EvidenceProviderBinding,
     UntargetedSearchScope,
 )
+from xic_extractor.processing_identity import build_local_acquisition_source_identity
 from xic_extractor.samples.metadata import (
     SampleMetadata,
 )
@@ -88,15 +86,13 @@ def partition_context(
 ) -> UntargetedPartitionContext:
     """Compose a run context from fixture RAW files fingerprinted as Alignment does."""
     paths = tuple(sorted(raw_paths, key=lambda path: path.stem))
-    expectations = fingerprint_acquisition_sources(paths)
     return compose_partition_context(
         method_subject=method_subject,
         settings=settings,
         paths_by_stem={path.stem: path for path in paths},
         metadata_by_stem={sample.raw_stem: sample for sample in sample_metadata},
-        source_expectations={
-            path.stem: expectation
-            for path, expectation in zip(paths, expectations, strict=True)
+        acquisition_sources={
+            path.stem: build_local_acquisition_source_identity(path) for path in paths
         },
         peak_map={stem: tuple(peaks) for stem, peaks in peaks_by_sample.items()},
         signal_processing_profile=signal_processing_profile,
@@ -248,7 +244,7 @@ def complete_dense_partition(
         scope=scope,
         processing_attempt_id=context.processing_attempt_id,
         acquisition_sources=tuple(
-            context.acquisition_sources_by_sample[sample.raw_stem].source
+            context.acquisition_sources_by_sample[sample.raw_stem]
             for sample in context.samples
         ),
         child_outputs=(

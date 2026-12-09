@@ -55,7 +55,6 @@ from xic_extractor.diagnostics.stage_snapshot import write_grouping_inputs
 from xic_extractor.discovery.input_source import DiscoveryInputSource
 from xic_extractor.discovery.store import (
     DiscoveryBatchInput,
-    DiscoverySample,
     read_discovery_batch,
 )
 from xic_extractor.execution.timing import TimingRecorder
@@ -74,8 +73,7 @@ from xic_extractor.output.alignment.pipeline_outputs import (
     alignment_metadata,
 )
 from xic_extractor.output.alignment.rt_anchor_table import write_rt_anchor_table
-from xic_extractor.processing_identity import AcquisitionSourceExpectation
-from xic_extractor.raw.source_binding import bind_expected_path_identity
+from xic_extractor.processing_identity import build_local_acquisition_source_identity
 from xic_extractor.samples.analysis_set import AnalysisSet
 from xic_extractor.spectra.mass_recalibration import PreparedRawMassRecalibration
 from xic_extractor.untargeted_execution import alignment as alignment_execution
@@ -283,25 +281,16 @@ def _prepare_mass_recalibration(
     if request.discovery_settings.mass_recalibration is MassRecalibration.NONE:
         return None
     return {
-        stem: _bind_discovery_mass_recalibration(path, batch.samples[stem])
+        stem: PreparedRawMassRecalibration(
+            build_local_acquisition_source_identity(path),
+            batch.samples[stem].mass_recalibration_result,
+        )
         for stem, path in existing_raw_paths(
             sample_order=batch.sample_order,
             raw_files=batch.raw_files,
             raw_dir=request.raw_dir,
         ).items()
     }
-
-
-def _bind_discovery_mass_recalibration(
-    path: Path, sample: DiscoverySample
-) -> PreparedRawMassRecalibration:
-    source = sample.acquisition_source
-    assert source is not None and source.local_file_revision is not None
-    binding = bind_expected_path_identity(path, source, source.local_file_revision)
-    return PreparedRawMassRecalibration(
-        AcquisitionSourceExpectation(source, binding.path_identity),
-        sample.mass_recalibration_result,
-    )
 
 
 def _resolve_known_istd_reference(
@@ -552,15 +541,6 @@ def _execute_batch(
         sample_metadata=request.sample_metadata,
         timing_recorder=recorder,
         signal_processing_profile=signal_processing_profile,
-        execution=request.execution.profile,
-        verified_acquisition_sources=(
-            {
-                stem: prepared.acquisition
-                for stem, prepared in batch_recalibration.items()
-            }
-            if batch_recalibration
-            else None
-        ),
     )
     if context.centroid_index_dir is not None:
         plan = replace(plan, centroid_index_dir=context.centroid_index_dir)

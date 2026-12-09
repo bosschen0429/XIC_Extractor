@@ -20,7 +20,7 @@ from xic_extractor.peak_detection.cid_nl_method_subject import (
     UntargetedCidNlMethodSubjectBatch,
 )
 from xic_extractor.processing_identity import (
-    AcquisitionSourceExpectation,
+    AcquisitionSourceIdentity,
     IdentityContractError,
 )
 from xic_extractor.samples.injection_timeline import InjectionSequence
@@ -40,7 +40,7 @@ class UntargetedPartitionContext:
     raw_paths_by_sample: Mapping[str, Path]
     peaks_by_sample: Mapping[str, tuple[DiscoveryPeak, ...]]
     signal_processing_profile: SignalProcessingProfile
-    acquisition_sources_by_sample: Mapping[str, AcquisitionSourceExpectation] = field(
+    acquisition_sources_by_sample: Mapping[str, AcquisitionSourceIdentity] = field(
         default_factory=dict, repr=False, compare=False
     )
     ms1_scans_by_sample: Mapping[str, tuple[int, ...]] = field(
@@ -76,7 +76,7 @@ def compose_partition_context(
     settings: DiscoverySettings,
     paths_by_stem: Mapping[str, Path],
     metadata_by_stem: Mapping[str, SampleMetadata],
-    source_expectations: dict[str, AcquisitionSourceExpectation],
+    acquisition_sources: dict[str, AcquisitionSourceIdentity],
     ms1_scans_by_sample: Mapping[str, tuple[int, ...]] | None = None,
     peak_map: Mapping[str, tuple[DiscoveryPeak, ...]],
     signal_processing_profile: SignalProcessingProfile,
@@ -98,7 +98,7 @@ def compose_partition_context(
         raw_paths_by_sample=dict(paths_by_stem),
         peaks_by_sample=dict(peak_map),
         signal_processing_profile=signal_processing_profile,
-        acquisition_sources_by_sample=source_expectations,
+        acquisition_sources_by_sample=acquisition_sources,
         ms1_scans_by_sample=dict(ms1_scans_by_sample or {}),
         injections=injections,
     )

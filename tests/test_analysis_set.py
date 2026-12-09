@@ -6,7 +6,6 @@ import pytest
 from tests.analysis_set_fixtures import (
     header,
 )
-from tests.execution_fixtures import in_process_execution
 from xic_extractor.raw import errors as raw_reader_errors
 from xic_extractor.samples.analysis_set import select_analysis_set
 from xic_extractor.samples.injection_timeline import (
@@ -206,7 +205,6 @@ def test_retained_alignment_keeps_full_root_injection_order(
         dll_dir=tmp_path,
         output_dir=tmp_path / "out",
         settings=settings,
-        execution=in_process_execution(),
     )
     orders = {s.raw_stem: s.injection_order for s in plan.context.samples}
     assert orders == {"A": 1 if same_stem_context else 2, "B": 3}
@@ -277,7 +275,6 @@ def test_supplied_metadata_with_an_excluded_sample_aligns_the_analyzed_samples(
         output_dir=tmp_path / "out",
         settings=settings,
         sample_metadata=metadata,
-        execution=in_process_execution(),
     )
     assert [
         (s.raw_stem, s.injection_order, s.sample_role) for s in plan.context.samples

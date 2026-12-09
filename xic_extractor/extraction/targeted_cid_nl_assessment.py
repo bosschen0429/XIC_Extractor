@@ -59,21 +59,15 @@ def _assess_sample(
 
     if result.cid_nl_evaluation_receipt is None or result.cid_nl_relations is None:
         raise RuntimeError("Targeted acquisition lost its complete CID-NL universe")
-    evidence = []
-    for product in result.cid_nl_products:
-        if product.acquisition_source_id != acquisition_source.acquisition_source_id:
-            raise RuntimeError(
-                "Targeted MS2 evidence crossed the resolved acquisition source"
-            )
-        evidence.append(
-            cid_nl_evidence_observation(
-                scan=product.scan,
-                sample=sample,
-                acquisition_source=acquisition_source,
-                precursor_inference_tolerance_da=product.precursor_inference_tolerance_da,
-            )
+    evidence_refs = tuple(
+        cid_nl_evidence_observation(
+            scan=product.scan,
+            sample=sample,
+            acquisition_source=acquisition_source,
+            precursor_inference_tolerance_da=product.precursor_inference_tolerance_da,
         )
-    evidence_refs = tuple(evidence)
+        for product in result.cid_nl_products
+    )
     support_refs, set_refs = resolve_cid_nl_method_relations(
         sample=sample,
         evidence_refs=evidence_refs,

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
-from pathlib import Path
 from typing import cast
 
 from xic_extractor.alignment.completion import (
@@ -42,10 +41,8 @@ from xic_extractor.extraction.targeted_istd_backfill import (
 )
 from xic_extractor.extraction.targeted_report import project_targeted_report
 from xic_extractor.processing_identity import (
-    AcquisitionSourceExpectation,
     AcquisitionSourceIdentity,
 )
-from xic_extractor.raw.source_binding import stat_identity
 from xic_extractor.samples.analysis_set import discover_raw_files
 
 
@@ -54,22 +51,12 @@ class TargetedProductionInputSnapshot:
     """Admitted Targeted inputs and their exact acquisition identity bindings."""
 
     resolved_inputs: ResolvedTargetedInputs
-    candidate_raw_paths: tuple[Path, ...]
-    source_states: Mapping[Path, tuple[int, int, int, int, int]]
     acquisition_sources: Mapping[str, AcquisitionSourceIdentity]
 
-    def acquisition_sources_by_sample(self) -> dict[str, AcquisitionSourceExpectation]:
+    def acquisition_sources_by_sample(self) -> dict[str, AcquisitionSourceIdentity]:
         """Project the admitted RAW identities for the acquisition runner."""
 
-        expectations = {}
-        for stem, source in self.acquisition_sources.items():
-            revision = source.local_file_revision
-            assert revision is not None
-            expectations[stem] = AcquisitionSourceExpectation(
-                source=source,
-                path_identity=revision,
-            )
-        return expectations
+        return dict(self.acquisition_sources)
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,7 +77,7 @@ def execute_targeted_production_workflow(
     """Complete the admitted Target population and build its publication model."""
 
     prepared = _prepare_targeted_production_workflow(
-        request, acquisition_evidence, expected_inputs=expected_inputs
+        acquisition_evidence, expected_inputs=expected_inputs
     )
     measurements = tuple(
         _execute_target(prepared, request, target) for target in request.targets
@@ -108,14 +95,12 @@ def execute_targeted_production_workflow(
 
 
 def _prepare_targeted_production_workflow(
-    request: TargetedApplicationRequest,
     acquisition_evidence: RunOutput,
     *,
     expected_inputs: TargetedProductionInputSnapshot,
 ) -> _PreparedTargetedProductionWorkflow:
     """Bind acquisition rows to exact RAW, request, sample, and Target owners."""
 
-    _validate_targeted_production_input_snapshot(request, expected_inputs)
     resolved_inputs = expected_inputs.resolved_inputs
     results_by_sample = _bind_sample_results(
         resolved_inputs, acquisition_evidence.file_results
@@ -144,15 +129,6 @@ def snapshot_targeted_production_inputs(
         and candidate_raw_paths != request.queued_raw_paths
     ):
         raise ConfigError("排隊期間 RAW 檔案集合已變更；請確認後重新提交。")
-    source_states = {path: stat_identity(path.stat()) for path in candidate_raw_paths}
-    annotations = config.injection_order_source
-    resolved_raw_copies = (
-        {path: path.resolve() for path in candidate_raw_paths}
-        if annotations is not None
-        else {}
-    )
-    if annotations is not None:
-        source_states[annotations] = stat_identity(annotations.stat())
     resolved_inputs = resolve_targeted_inputs(
         config,
         injection_order=request.injection_order,
@@ -160,20 +136,8 @@ def snapshot_targeted_production_inputs(
         progress=request.progress_callback if request.report_sample_progress else None,
         should_cancel=request.should_stop,
     )
-    analysis_set = resolved_inputs.analysis_set
-    if analysis_set.unopened_context:
-        opened = {
-            path
-            for entry in analysis_set.entries
-            if entry.metadata.injection_order is not None
-            for path in entry.copy_paths
-        }
-        unopened = set(analysis_set.unopened_context) - opened
-        for path, copy in resolved_raw_copies.items():
-            if copy in unopened and path != annotations:
-                del source_states[path]
     if request.on_samples_resolved is not None:
-        request.on_samples_resolved(analysis_set)
+        request.on_samples_resolved(resolved_inputs.analysis_set)
     raw_paths = resolved_inputs.raw_paths
     if not raw_paths:
         raise ConfigError("No RAW files were found for Targeted extraction.")
@@ -182,38 +146,10 @@ def snapshot_targeted_production_inputs(
         injections=resolved_inputs.injections,
         should_cancel=request.should_stop,
     )
-    if not _source_states_match(source_states):
-        raise RuntimeError("Targeted production inputs changed during preparation")
     return TargetedProductionInputSnapshot(
         resolved_inputs=resolved_inputs,
-        candidate_raw_paths=candidate_raw_paths,
-        source_states=source_states,
         acquisition_sources=acquisition_sources,
     )
-
-
-def _validate_targeted_production_input_snapshot(
-    request: TargetedApplicationRequest,
-    expected: TargetedProductionInputSnapshot,
-) -> None:
-    if (
-        not request.config.data_dir.is_dir()
-        or discover_raw_files(request.config.data_dir) != expected.candidate_raw_paths
-        or not _source_states_match(expected.source_states)
-    ):
-        raise RuntimeError("Targeted production inputs changed during acquisition")
-
-
-def _source_states_match(
-    expected: Mapping[Path, tuple[int, int, int, int, int]],
-) -> bool:
-    try:
-        return all(
-            stat_identity(path.stat()) == revision
-            for path, revision in expected.items()
-        )
-    except OSError:
-        return False
 
 
 def _bind_sample_results(

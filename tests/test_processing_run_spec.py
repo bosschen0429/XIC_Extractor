@@ -19,82 +19,6 @@ from xic_extractor.discovery.processing_run_spec_adapter import (
 from xic_extractor.discovery.settings import DiscoverySettings
 
 
-def test_parallel_fingerprints_preserve_identity_order_and_overlap(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    import threading
-
-    from xic_extractor.discovery import processing_run_spec_adapter as adapter
-
-    paths = _raws(tmp_path)
-    expected = adapter.fingerprint_acquisition_sources(paths)
-    original = adapter.build_local_acquisition_source_identity
-    barrier = threading.Barrier(2)
-    thread_ids: set[int] = set()
-    lock = threading.Lock()
-
-    def concurrent_fingerprint(*args, **kwargs):
-        with lock:
-            thread_ids.add(threading.get_ident())
-        barrier.wait(timeout=10)
-        return original(*args, **kwargs)
-
-    monkeypatch.setattr(
-        adapter, "build_local_acquisition_source_identity", concurrent_fingerprint
-    )
-    actual = adapter.fingerprint_acquisition_sources(paths, fingerprint_threads=2)
-    assert actual == expected
-    assert len(thread_ids) == 2
-
-
-def test_run_spec_reuses_verified_sources_without_rehashing(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from xic_extractor.discovery import processing_run_spec_adapter as adapter
-    from xic_extractor.raw.errors import RawReaderError
-
-    paths = _raws(tmp_path)
-    expected = adapter.fingerprint_acquisition_sources(paths)
-    sources = {path.stem: source for path, source in zip(paths, expected, strict=True)}
-    monkeypatch.setattr(
-        adapter,
-        "build_local_acquisition_source_identity",
-        lambda *_args, **_kwargs: pytest.fail("rehashed a verified source"),
-    )
-    actual = adapter.fingerprint_acquisition_sources(
-        paths, verified_acquisition_sources=sources
-    )
-    assert actual == expected
-
-    paths[0].write_bytes(b"changed source with different size")
-    with pytest.raises(RawReaderError, match="RAW path state"):
-        adapter.fingerprint_acquisition_sources(
-            paths, verified_acquisition_sources=sources
-        )
-
-
-def test_parallel_fingerprints_reject_source_changed_during_read(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from xic_extractor.discovery import processing_run_spec_adapter as adapter
-    from xic_extractor.processing_identity import IdentityContractError
-
-    paths = _raws(tmp_path)
-    original = adapter.build_local_acquisition_source_identity
-
-    def mutate_after_fingerprint(path, **kwargs):
-        source = original(path, **kwargs)
-        if path == paths[0]:
-            path.write_bytes(b"changed source with different size")
-        return source
-
-    monkeypatch.setattr(
-        adapter, "build_local_acquisition_source_identity", mutate_after_fingerprint
-    )
-    with pytest.raises(IdentityContractError, match="changed during"):
-        adapter.fingerprint_acquisition_sources(paths, fingerprint_threads=2)
-
-
 def test_discovery_preparation_binds_local_revision_without_reading_raw(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -109,8 +33,7 @@ def test_discovery_preparation_binds_local_revision_without_reading_raw(
     monkeypatch.setattr(Path, "open", forbid_raw_read)
     spec = _compile_paths(paths)
     assert all(
-        item.acquisition_source.content_sha256 is None
-        and item.acquisition_source.local_file_revision is not None
+        item.acquisition_source.local_file_revision is not None
         for item in spec.acquisition_inputs
     )
 

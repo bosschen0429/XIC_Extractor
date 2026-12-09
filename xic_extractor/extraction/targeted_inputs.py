@@ -12,10 +12,6 @@ from xic_extractor.processing_identity import (
     build_local_acquisition_source_identity,
 )
 from xic_extractor.raw.sequence import read_analysis_set
-from xic_extractor.raw.source_binding import (
-    THERMO_RAW_ACQUISITION_FORMAT,
-    THERMO_RAW_OBSERVATION_NAMESPACE,
-)
 from xic_extractor.samples.analysis_set import AnalysisSet, AnalysisSetEntry
 from xic_extractor.samples.injection_timeline import InjectionSequence
 
@@ -80,8 +76,6 @@ def build_targeted_acquisition_sources(
             raise IdentityContractError(f"ambiguous acquisition source stem: {stem!r}")
         sources_by_stem[stem] = build_local_acquisition_source_identity(
             raw_path,
-            acquisition_format=THERMO_RAW_ACQUISITION_FORMAT,
-            observation_namespace=THERMO_RAW_OBSERVATION_NAMESPACE,
             should_cancel=should_cancel,
         )
     expected_stems = set(sources_by_stem)

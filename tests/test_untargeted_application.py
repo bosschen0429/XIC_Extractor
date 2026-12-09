@@ -630,12 +630,8 @@ def test_alignment_applies_discovery_mass_result_without_reopening_raw(
     prepared = captured["mass_recalibration_by_sample"]["S1"]
     saved = read_discovery_batch(batch_index).samples["S1"]
     assert prepared.result == discovery_result
-    assert prepared.acquisition.source == saved.acquisition_source
     assert saved.acquisition_source is not None
-    assert (
-        prepared.acquisition.path_identity
-        == saved.acquisition_source.local_file_revision
-    )
+    assert prepared.acquisition == saved.acquisition_source
 
 
 @pytest.mark.parametrize("backfill_enabled", (True, False))

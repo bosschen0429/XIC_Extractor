@@ -1,12 +1,11 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from xic_extractor.configuration.models import ConfigError, ExtractionConfig, Target
-from xic_extractor.processing_identity import AcquisitionSourceExpectation
+from xic_extractor.configuration.models import ExtractionConfig, Target
+from xic_extractor.processing_identity import AcquisitionSourceIdentity
 from xic_extractor.raw.errors import RawReaderError
 from xic_extractor.raw.reader import preflight_raw_reader
 
@@ -21,7 +20,7 @@ def run_pipeline(
     raw_paths: Sequence[Path],
     progress_callback: Callable[[int, int, str], None] | None = None,
     should_stop: Callable[[], bool] | None = None,
-    acquisition_sources_by_sample: Mapping[str, AcquisitionSourceExpectation]
+    acquisition_sources_by_sample: Mapping[str, AcquisitionSourceIdentity]
     | None = None,
 ) -> RunOutput:
     reader_errors = preflight_raw_reader(config.dll_dir)
@@ -55,91 +54,4 @@ def run_pipeline(
         complete_targeted_candidate_batch,
     )
 
-    output = complete_targeted_candidate_batch(output, config)
-    if acquisition_sources_by_sample is not None:
-        output = _bind_acquisition_sources(output, acquisition_sources_by_sample)
-    return output
-
-
-def _bind_acquisition_sources(
-    output: RunOutput,
-    sources_by_sample: Mapping[str, AcquisitionSourceExpectation],
-) -> RunOutput:
-    file_results = []
-    seen_samples: set[str] = set()
-    for file_result in output.file_results:
-        sample_name = file_result.sample_name
-        if sample_name in seen_samples:
-            raise ConfigError(
-                f"Duplicate acquisition output for sample {sample_name!r}."
-            )
-        seen_samples.add(sample_name)
-        expectation = sources_by_sample.get(sample_name)
-        if expectation is None:
-            raise ConfigError(
-                f"Acquisition output sample {sample_name!r} has no processing identity."
-            )
-        source = expectation.source
-        results = {}
-        for target_label, result in file_result.results.items():
-            products = []
-            for method_product in result.cid_nl_products:
-                if method_product.acquisition_source_id not in (
-                    "",
-                    source.acquisition_source_id,
-                ):
-                    raise ConfigError(
-                        "Acquisition output contains MS2 evidence from a different "
-                        f"RAW source for {sample_name!r}/{target_label!r}."
-                    )
-                products.append(
-                    replace(
-                        method_product,
-                        acquisition_source_id=source.acquisition_source_id,
-                    )
-                )
-
-            def bind_candidate(
-                candidate,
-                source=source,
-                sample_name=sample_name,
-                target_label=target_label,
-            ):
-                product = None if candidate is None else candidate.best_product_evidence
-                if product is None:
-                    return candidate
-                if product.acquisition_source_id not in (
-                    "",
-                    source.acquisition_source_id,
-                ):
-                    raise ConfigError(
-                        "Acquisition output contains MS2 evidence from a different "
-                        f"RAW source for {sample_name!r}/{target_label!r}."
-                    )
-                return replace(
-                    candidate,
-                    best_product_evidence=replace(
-                        product,
-                        acquisition_source_id=source.acquisition_source_id,
-                    ),
-                )
-
-            result = replace(
-                result,
-                cid_nl_products=tuple(products),
-                candidate_ms2_evidence=bind_candidate(result.candidate_ms2_evidence),
-                cid_nl_candidate_evidence=tuple(
-                    bind_candidate(candidate)
-                    for candidate in result.cid_nl_candidate_evidence
-                ),
-            )
-            from xic_extractor.extraction.result_assembly import (
-                prepare_acquired_observation,
-            )
-
-            results[target_label] = prepare_acquired_observation(
-                result,
-                acquisition_source_id=source.acquisition_source_id,
-            )
-        file_results.append(replace(file_result, results=results))
-    return replace(output, file_results=file_results)
+    return complete_targeted_candidate_batch(output, config)

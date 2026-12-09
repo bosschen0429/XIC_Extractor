@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from xic_extractor.configuration.models import ConfigError, ExtractionConfig, Target
 from xic_extractor.output.messages import DiagnosticRecord
-from xic_extractor.processing_identity import AcquisitionSourceExpectation
+from xic_extractor.processing_identity import AcquisitionSourceIdentity
 
 if TYPE_CHECKING:
     from xic_extractor.extraction.result_models import (
@@ -23,7 +23,7 @@ def run_process(
     raw_paths: list[Path],
     progress_callback: Callable[[int, int, str], None] | None = None,
     should_stop: Callable[[], bool] | None = None,
-    acquisition_sources_by_sample: Mapping[str, AcquisitionSourceExpectation]
+    acquisition_sources_by_sample: Mapping[str, AcquisitionSourceIdentity]
     | None = None,
 ) -> RunOutput:
     from xic_extractor.extraction import result_models
@@ -52,7 +52,7 @@ def collect_raw_file_results_process(
     *,
     progress_callback: Callable[[int, int, str], None] | None = None,
     should_stop: Callable[[], bool] | None = None,
-    acquisition_sources_by_sample: Mapping[str, AcquisitionSourceExpectation]
+    acquisition_sources_by_sample: Mapping[str, AcquisitionSourceIdentity]
     | None = None,
     runner: Callable[..., list[Any]] | None = None,
 ) -> list[RawFileExtractionResult]:
@@ -135,8 +135,8 @@ def _start_raw_prereader(
 
 def _expected_source(
     raw_path: Path,
-    sources_by_sample: Mapping[str, AcquisitionSourceExpectation] | None,
-) -> AcquisitionSourceExpectation | None:
+    sources_by_sample: Mapping[str, AcquisitionSourceIdentity] | None,
+) -> AcquisitionSourceIdentity | None:
     if sources_by_sample is None:
         return None
     try:

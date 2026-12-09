@@ -127,13 +127,10 @@ def _finish_curve_job(request, job):
 def test_targeted_xic_reuses_raw_identity_while_the_file_is_unchanged(
     tmp_path, monkeypatch
 ):
-    from xic_extractor import processing_identity
     from xic_extractor.acquisition import review_xics
 
     raw_dir = tmp_path / "raw"
     install_targeted_raws(monkeypatch, raw_dir, {"Sample A": 100, "Sample B": 300})
-    fingerprint = Mock(wraps=processing_identity.fingerprint_file_content)
-    monkeypatch.setattr(processing_identity, "fingerprint_file_content", fingerprint)
     from xic_extractor.configuration.mass_recalibration import MassRecalibration
     from xic_extractor.configuration.signal_processing_profile import (
         DEFAULT_SIGNAL_PROCESSING_PROFILE,
@@ -155,51 +152,6 @@ def test_targeted_xic_reuses_raw_identity_while_the_file_is_unchanged(
     (raw_dir / "Sample A.raw").write_bytes(b"replaced acquisition")
     (changed,) = review_xics.acquire_review_xics(**inputs)
     assert changed.acquisition_source_id != first.acquisition_source_id
-    assert fingerprint.call_count == 0
-
-
-@pytest.mark.parametrize("changed_field", ["mtime", "size"])
-def test_targeted_xic_rejects_raw_changed_during_trace_read(
-    workbook, tmp_path, monkeypatch, changed_field
-):
-    from xic_extractor.acquisition import review_xics
-
-    raw_dir = tmp_path / "raw"
-    install_targeted_raws(monkeypatch, raw_dir, {"Sample A": 100})
-    open_raw = review_xics.open_raw
-
-    @contextmanager
-    def open_changing_raw(path, dll_dir, **kwargs):
-        with open_raw(path, dll_dir, **kwargs) as raw:
-            extract = raw.extract_xic
-
-            def extract_and_change(*args):
-                trace = extract(*args)
-                before = path.stat()
-                if changed_field == "size":
-                    with path.open("ab") as file:
-                        file.write(b"x")
-                os.utime(
-                    path,
-                    ns=(
-                        before.st_atime_ns,
-                        before.st_mtime_ns
-                        + int(changed_field == "mtime") * 2_000_000_000,
-                    ),
-                )
-                return trace
-
-            raw.extract_xic = extract_and_change
-            yield raw
-
-    monkeypatch.setattr(review_xics, "open_raw", open_changing_raw)
-    with workbench_client(review_workspace(config_dir=tmp_path / "config")) as request:
-        _, _, job = _start_targeted_curve(
-            request, workbook, ["Sample A"], raw_dir, tmp_path
-        )
-        finished = _finish_curve_job(request, job)
-        assert finished["status"] == "failed"
-        assert "在讀取時被修改" in finished["message"]
 
 
 @pytest.mark.parametrize(
@@ -357,7 +309,6 @@ def test_saved_targeted_result_is_reviewable_without_rebuilding_raw_curves(
 
 @pytest.mark.parametrize("copies", ["same_injection", "distinct", "unreadable"])
 def test_targeted_curve_reads_the_copy_analysis_read(tmp_path, monkeypatch, copies):
-    import os
 
     from tests.raw_header_fakes import install_fake_raw_headers
     from xic_extractor.acquisition import review_xics
@@ -464,7 +415,6 @@ def test_targeted_curve_failure_does_not_publish_or_modify_results(
     workbook, tmp_path, monkeypatch, failure
 ):
     import threading
-    from contextlib import contextmanager
 
     from xic_extractor.acquisition import review_xics
 

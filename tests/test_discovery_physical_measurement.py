@@ -52,11 +52,7 @@ from xic_extractor.peak_detection.physical_peak_evaluation import (
     evaluate_physical_peak,
     prepare_physical_signal,
 )
-from xic_extractor.processing_identity import build_acquisition_source_identity
-from xic_extractor.raw.source_binding import (
-    THERMO_RAW_ACQUISITION_FORMAT,
-    THERMO_RAW_OBSERVATION_NAMESPACE,
-)
+from xic_extractor.processing_identity import build_local_acquisition_source_identity
 from xic_extractor.spectra.xic_models import XICTrace
 
 
@@ -579,11 +575,7 @@ def test_short_discovery_request_reacquires_points_without_assuming_peak_support
 ) -> None:
     raw_path = tmp_path / "TumorBC2312_DNA.raw"
     raw_path.write_bytes(b"owner-bound-discovery")
-    source = build_acquisition_source_identity(
-        raw_path,
-        acquisition_format=THERMO_RAW_ACQUISITION_FORMAT,
-        observation_namespace=THERMO_RAW_OBSERVATION_NAMESPACE,
-    )
+    source = build_local_acquisition_source_identity(raw_path)
     full_rt = np.arange(11.05, 13.25, 0.10, dtype=float)
     full_intensity = 100.0 + 10_000.0 * np.exp(
         -0.5 * ((full_rt - 12.15) / peak_sigma) ** 2
@@ -632,11 +624,7 @@ def test_single_seed_discovery_acquires_complete_physical_context(
 ) -> None:
     raw_path = tmp_path / "TumorBC2312_DNA.raw"
     raw_path.write_bytes(b"owner-bound-discovery")
-    source = build_acquisition_source_identity(
-        raw_path,
-        acquisition_format=THERMO_RAW_ACQUISITION_FORMAT,
-        observation_namespace=THERMO_RAW_OBSERVATION_NAMESPACE,
-    )
+    source = build_local_acquisition_source_identity(raw_path)
     full_rt = np.arange(11.50, 12.80, 0.04, dtype=float)
     full_intensity = 100.0 + 10_000.0 * np.exp(-0.5 * ((full_rt - 12.15) / 0.06) ** 2)
 
@@ -685,11 +673,7 @@ def test_product_inferred_single_seed_uses_widened_initial_context(
 ) -> None:
     raw_path = tmp_path / "TumorBC2312_DNA.raw"
     raw_path.write_bytes(b"owner-bound-discovery")
-    source = build_acquisition_source_identity(
-        raw_path,
-        acquisition_format=THERMO_RAW_ACQUISITION_FORMAT,
-        observation_namespace=THERMO_RAW_OBSERVATION_NAMESPACE,
-    )
+    source = build_local_acquisition_source_identity(raw_path)
     full_rt = np.arange(11.50, 12.80, 0.04, dtype=float)
     full_intensity = 100.0 + 10_000.0 * np.exp(-0.5 * ((full_rt - 12.15) / 0.15) ** 2)
     raw = _CadenceBoundRaw(source, full_rt, full_intensity)
@@ -728,11 +712,7 @@ def test_strong_product_inferred_seed_group_uses_widened_initial_context(
 ) -> None:
     raw_path = tmp_path / "TumorBC2312_DNA.raw"
     raw_path.write_bytes(b"owner-bound-discovery")
-    source = build_acquisition_source_identity(
-        raw_path,
-        acquisition_format=THERMO_RAW_ACQUISITION_FORMAT,
-        observation_namespace=THERMO_RAW_OBSERVATION_NAMESPACE,
-    )
+    source = build_local_acquisition_source_identity(raw_path)
     full_rt = np.arange(11.50, 12.80, 0.04, dtype=float)
     full_intensity = 100.0 + 10_000.0 * np.exp(-0.5 * ((full_rt - 12.15) / 0.15) ** 2)
     raw = _CadenceBoundRaw(source, full_rt, full_intensity)
@@ -784,11 +764,7 @@ def test_qualification_survives_physical_fact_reuse(
 
     raw_path = tmp_path / "sample.raw"
     raw_path.write_bytes(b"provisional-qualification-reuse")
-    source = build_acquisition_source_identity(
-        raw_path,
-        acquisition_format=THERMO_RAW_ACQUISITION_FORMAT,
-        observation_namespace=THERMO_RAW_OBSERVATION_NAMESPACE,
-    )
+    source = build_local_acquisition_source_identity(raw_path)
     raw = _OwnerBoundBatchRaw(source)
     raw.rt = np.linspace(7.45, 8.15, 141)
     background = 1000.0 + (1000.0 * (raw.rt - raw.rt[0]) if rising_background else 0.0)
@@ -831,11 +807,7 @@ def test_spec_bound_physical_owner_reuses_preparation_without_extra_acquisition(
 ) -> None:
     raw_path = tmp_path / "sample.raw"
     raw_path.write_bytes(b"owner-bound-discovery")
-    source = build_acquisition_source_identity(
-        raw_path,
-        acquisition_format=THERMO_RAW_ACQUISITION_FORMAT,
-        observation_namespace=THERMO_RAW_OBSERVATION_NAMESPACE,
-    )
+    source = build_local_acquisition_source_identity(raw_path)
     first = _channel((_seed(scan_number=10, rt=7.80),))
     duplicate_trace = replace(
         first,
@@ -921,11 +893,7 @@ def test_terminal_physical_truth_is_the_events_unattached_reason(
 ) -> None:
     raw_path = tmp_path / "sample.raw"
     raw_path.write_bytes(b"owner-bound-discovery")
-    source = build_acquisition_source_identity(
-        raw_path,
-        acquisition_format=THERMO_RAW_ACQUISITION_FORMAT,
-        observation_namespace=THERMO_RAW_OBSERVATION_NAMESPACE,
-    )
+    source = build_local_acquisition_source_identity(raw_path)
     raw = _OwnerBoundBatchRaw(source)
     raw.rt = rt
     raw.intensity = intensity
@@ -983,11 +951,7 @@ def test_discovery_publishes_physical_qualification(
     profile = SignalProcessingProfile(window_points=15)
     raw_path = tmp_path / "sample.raw"
     raw_path.write_bytes(b"owner-bound-supported-peak")
-    source = build_acquisition_source_identity(
-        raw_path,
-        acquisition_format=THERMO_RAW_ACQUISITION_FORMAT,
-        observation_namespace=THERMO_RAW_OBSERVATION_NAMESPACE,
-    )
+    source = build_local_acquisition_source_identity(raw_path)
     raw = _OwnerBoundBatchRaw(source)
     raw.rt, raw.intensity = rt, intensity
     result = capture_ms1_peaks(
@@ -1115,11 +1079,7 @@ def _inferred_apex_case(
 ):
     raw_path = tmp_path / "TumorBC2312_DNA.raw"
     raw_path.write_bytes(b"owner-bound-discovery")
-    source = build_acquisition_source_identity(
-        raw_path,
-        acquisition_format=THERMO_RAW_ACQUISITION_FORMAT,
-        observation_namespace=THERMO_RAW_OBSERVATION_NAMESPACE,
-    )
+    source = build_local_acquisition_source_identity(raw_path)
     full_rt = np.arange(11.50, 12.80, 0.04, dtype=float)
     full_intensity = 100.0 + 10_000.0 * np.exp(-0.5 * ((full_rt - 12.15) / 0.15) ** 2)
     raw = _CadenceBoundRaw(source, full_rt, full_intensity)
@@ -1476,11 +1436,7 @@ def test_inferred_precursor_rechecks_isotope_after_point_reacquisition(
 ) -> None:
     raw_path = tmp_path / "TumorBC2312_DNA.raw"
     raw_path.write_bytes(b"owner-bound-discovery")
-    source = build_acquisition_source_identity(
-        raw_path,
-        acquisition_format=THERMO_RAW_ACQUISITION_FORMAT,
-        observation_namespace=THERMO_RAW_OBSERVATION_NAMESPACE,
-    )
+    source = build_local_acquisition_source_identity(raw_path)
     full_rt = np.arange(11.05, 13.25, 0.10, dtype=float)
     full_intensity = 100.0 + 10_000.0 * np.exp(-0.5 * ((full_rt - 12.15) / 0.12) ** 2)
     raw = _CadenceBoundRaw(source, full_rt, full_intensity)

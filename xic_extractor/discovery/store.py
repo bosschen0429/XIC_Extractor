@@ -427,9 +427,12 @@ def _sample_from_row(row: Sequence[Any]) -> DiscoverySample:
         identity = None
     else:
         fields = json.loads(source)
-        revision = fields["local_file_revision"]
-        fields["local_file_revision"] = None if revision is None else tuple(revision)
-        identity = AcquisitionSourceIdentity(**fields)
+        revision = fields.get("local_file_revision")
+        identity = (
+            None
+            if revision is None
+            else AcquisitionSourceIdentity(local_file_revision=tuple(revision))
+        )
     return DiscoverySample(
         stem,
         Path(raw_file),

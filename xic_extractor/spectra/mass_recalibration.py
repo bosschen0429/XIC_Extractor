@@ -15,7 +15,7 @@ from xic_extractor.mass_accuracy import (
     mz_tolerance_da,
     ppm_scale_factor,
 )
-from xic_extractor.processing_identity import AcquisitionSourceExpectation
+from xic_extractor.processing_identity import AcquisitionSourceIdentity
 from xic_extractor.raw.errors import RawReaderError
 from xic_extractor.spectra.ms2_scan_models import Ms2PrecursorMetadata
 from xic_extractor.spectra.xic_models import XICRequest, XICTrace
@@ -27,7 +27,7 @@ _RECORDED_PRECURSOR_ROUNDING_MZ = 1e-4
 class PreparedRawMassRecalibration:
     """One run's mass result for an already identified RAW source."""
 
-    acquisition: AcquisitionSourceExpectation
+    acquisition: AcquisitionSourceIdentity
     result: MassRecalibrationResult
 
 

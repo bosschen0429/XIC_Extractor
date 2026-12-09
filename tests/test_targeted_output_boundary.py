@@ -32,10 +32,6 @@ from xic_extractor.applications.targeted.output_boundary import (
     TargetedOutputBoundaryError,
     publish_targeted_outputs,
 )
-from xic_extractor.extraction.targeted_inputs import (
-    THERMO_RAW_ACQUISITION_FORMAT,
-    THERMO_RAW_OBSERVATION_NAMESPACE,
-)
 from xic_extractor.extraction.targeted_product_projection import project_targeted_result
 from xic_extractor.output.excel_pipeline import _run_output_to_long_rows
 from xic_extractor.output.messages import DiagnosticRecord
@@ -65,7 +61,7 @@ def test_finalized_method_hold_cannot_inherit_an_acquisition_detection_claim(tmp
     source = output.file_results[0].results[target.label]
     expected_area = source.reported_peak_area
     output.file_results[0].results[target.label] = with_method_universe(
-        replace(source, candidate_ms2_evidence=None), target
+        replace(source, candidate_ms2_evidence=None, cid_nl_products=()), target
     )
     assert source.targeted_product_projection.counted_detection is True
     request = build_targeted_application_request(
@@ -125,9 +121,7 @@ def test_report_and_workbook_keep_sample_values_after_acquisition_changes(
 
         for file_result in output.file_results:
             source = build_local_acquisition_source_identity(
-                config.data_dir / f"{file_result.sample_name}.raw",
-                acquisition_format=THERMO_RAW_ACQUISITION_FORMAT,
-                observation_namespace=THERMO_RAW_OBSERVATION_NAMESPACE,
+                config.data_dir / f"{file_result.sample_name}.raw"
             )
             file_result.results[target.label] = prepare_acquired_observation(
                 file_result.results[target.label],
@@ -202,8 +196,8 @@ def test_service_publishes_finalized_numeric_values_without_counting_detection(
         evidence = extraction.candidate_ms2_evidence
         assert evidence is not None
         if nl_status == "NL_FAIL":
-            product = evidence.best_product_evidence
-            assert product is not None and target.neutral_loss_da is not None
+            (product,) = extraction.cid_nl_products
+            assert target.neutral_loss_da is not None
             observed_loss_da = 115.9
             loss_ppm = (
                 abs(observed_loss_da - target.neutral_loss_da)
@@ -216,7 +210,9 @@ def test_service_publishes_finalized_numeric_values_without_counting_detection(
                 nl_status="NL_FAIL",
                 strict_nl_scan_count=0,
                 best_loss_ppm=loss_ppm,
-                best_product_evidence=replace(
+            )
+            products = (
+                replace(
                     product,
                     scan=replace(
                         product.scan,
@@ -237,10 +233,13 @@ def test_service_publishes_finalized_numeric_values_without_counting_detection(
                 best_loss_ppm=None,
                 best_scan_rt=None,
                 alignment_source="none",
-                best_product_evidence=None,
             )
+            products = ()
         acquired = with_method_universe(
-            replace(extraction, candidate_ms2_evidence=evidence), target
+            replace(
+                extraction, candidate_ms2_evidence=evidence, cid_nl_products=products
+            ),
+            target,
         )
         file_result.results[target.label] = replace(
             acquired,
@@ -860,74 +859,6 @@ def test_service_accepts_raw_order_that_differs_from_canonical_order(
         tuple(file.sample_name for file in execution.report.file_results)
         == sample_names
     )
-
-
-@pytest.mark.parametrize("mutation", ["raw-revision", "new-raw", "sequence-revision"])
-def test_service_rejects_inputs_mutated_during_acquisition(
-    tmp_path: Path, mutation: str
-) -> None:
-    config, target, output = production_case(tmp_path)
-    sequence_path = tmp_path / "annotations.csv"
-    sequence_path.write_text(
-        "File Name,Sample Type\nSampleA,Sample\n", encoding="utf-8"
-    )
-    config = replace(config, injection_order_source=sequence_path)
-    request = build_targeted_application_request(
-        config,
-        [target],
-        excel_output_path=config.output_dir / "xic_results.xlsx",
-        injection_order={"SampleA": 1},
-    )
-
-    def mutate_then_return(*_args, **_kwargs):
-        if mutation == "raw-revision":
-            (config.data_dir / "SampleA.raw").write_bytes(b"mutated during acquisition")
-        elif mutation == "new-raw":
-            (config.data_dir / "SampleB.raw").write_bytes(b"added during acquisition")
-        else:
-            sequence_path.write_text(
-                "File Name,Sample Type\nSampleA,QC\n", encoding="utf-8"
-            )
-        return output
-
-    with pytest.raises(RuntimeError, match="inputs changed during acquisition"):
-        TargetedApplicationService(mutate_then_return).execute_application(request)
-
-    assert not list(config.output_dir.glob("*.xlsx"))
-
-
-def test_service_publishes_without_full_raw_fingerprinting(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    import xic_extractor.processing_identity as identity
-
-    sample_names = ("SampleA", "SampleB")
-    config, target, output = production_case(
-        tmp_path,
-        sample_names=sample_names,
-    )
-    request = build_targeted_application_request(
-        config,
-        [target],
-        excel_output_path=config.output_dir / "xic_results.xlsx",
-        injection_order={"SampleA": 1, "SampleB": 2},
-    )
-    original_fingerprint = identity.fingerprint_file_content
-    fingerprinted: list[Path] = []
-
-    def observe_fingerprint(path: str | Path, **kwargs):
-        fingerprinted.append(Path(path))
-        return original_fingerprint(path, **kwargs)
-
-    monkeypatch.setattr(identity, "fingerprint_file_content", observe_fingerprint)
-
-    TargetedApplicationService(lambda *_args, **_kwargs: output).execute_application(
-        request
-    )
-
-    assert fingerprinted == []
-    assert (config.output_dir / "xic_results.xlsx").is_file()
 
 
 def test_cancellation_after_typed_completion_never_invokes_publisher(

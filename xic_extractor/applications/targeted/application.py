@@ -12,7 +12,7 @@ from xic_extractor.configuration.models import ConfigError, ExtractionConfig, Ta
 if TYPE_CHECKING:
     from xic_extractor.extraction.result_models import RunOutput
     from xic_extractor.processing_identity import (
-        AcquisitionSourceExpectation,
+        AcquisitionSourceIdentity,
     )
     from xic_extractor.samples.analysis_set import AnalysisSet
 
@@ -39,7 +39,7 @@ class TargetedRunner(Protocol):
         progress_callback: Callable[[int, int, str], None] | None = None,
         should_stop: Callable[[], bool] | None = None,
         acquisition_sources_by_sample: (
-            Mapping[str, AcquisitionSourceExpectation] | None
+            Mapping[str, AcquisitionSourceIdentity] | None
         ) = None,
     ) -> RunOutput: ...
 

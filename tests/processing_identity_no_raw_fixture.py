@@ -8,12 +8,7 @@ from pathlib import Path
 from xic_extractor.configuration.models import Target
 from xic_extractor.processing_identity import (
     AcquisitionSourceIdentity,
-    build_acquisition_source_identity,
     build_local_acquisition_source_identity,
-)
-from xic_extractor.raw.source_binding import (
-    THERMO_RAW_ACQUISITION_FORMAT,
-    THERMO_RAW_OBSERVATION_NAMESPACE,
 )
 from xic_extractor.samples.metadata import (
     SampleMetadata,
@@ -73,11 +68,7 @@ def build_processing_identity_no_raw_fixture(
         source_path.write_bytes(
             f"processing-identity-no-raw:{sample_stem}".encode("utf-8")
         )
-        sources[sample_stem] = build_acquisition_source_identity(
-            source_path,
-            acquisition_format="synthetic_no_raw",
-            observation_namespace=f"synthetic:{sample_stem}",
-        )
+        sources[sample_stem] = build_local_acquisition_source_identity(source_path)
         metadata.append(
             SampleMetadata(
                 sample_name=sample_stem,
@@ -130,23 +121,6 @@ def build_targeted_processing_identity_raw_fixture(
     *,
     sample_stems: tuple[str, ...],
 ) -> ProcessingIdentityNoRawFixture:
-    """Bind the synthetic sources as Thermo local file revisions."""
+    """Bind the synthetic sources as local file revisions."""
 
-    fixture = build_processing_identity_no_raw_fixture(
-        tmp_path, sample_stems=sample_stems
-    )
-    sources = {
-        stem: build_local_acquisition_source_identity(
-            tmp_path / f"{stem}.synthetic",
-            acquisition_format=THERMO_RAW_ACQUISITION_FORMAT,
-            observation_namespace=THERMO_RAW_OBSERVATION_NAMESPACE,
-        )
-        for stem in sample_stems
-    }
-    return ProcessingIdentityNoRawFixture(
-        processing_attempt_id=fixture.processing_attempt_id,
-        samples=fixture.samples,
-        acquisition_sources=sources,
-        target=fixture.target,
-        other_target=fixture.other_target,
-    )
+    return build_processing_identity_no_raw_fixture(tmp_path, sample_stems=sample_stems)

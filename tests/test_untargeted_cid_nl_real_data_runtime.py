@@ -165,9 +165,7 @@ def test_runtime_delivers_one_real_subject_cohort(
             raw_path=context.raw_paths_by_sample[sample.raw_stem],
             dll_dir=tmp_path,
             work_unit_key=f"untargeted-cid-nl:{sample.raw_stem}",
-            acquisition_source_expectation=context.acquisition_sources_by_sample[
-                sample.raw_stem
-            ],
+            acquisition_source=context.acquisition_sources_by_sample[sample.raw_stem],
             signal_processing_profile=context.signal_processing_profile,
         )
         for sample in context.samples
@@ -465,14 +463,14 @@ def test_batch_candidate_selection_preserves_order_and_request_sample_membership
                 settings=settings,
                 raw_path=context.raw_paths_by_sample[sample.raw_stem],
                 dll_dir=tmp_path,
-                acquisition_source_expectation=context.acquisition_sources_by_sample[
+                acquisition_source=context.acquisition_sources_by_sample[
                     sample.raw_stem
                 ],
                 signal_processing_profile=context.signal_processing_profile,
             )
         )
         assert all(
-            job.acquisition_source_expectation
+            job.acquisition_source
             is context.acquisition_sources_by_sample[job.sample.raw_stem]
             for job in jobs
         )
@@ -554,9 +552,7 @@ def test_runtime_reads_a_region_only_where_its_events_are_when_below_quorum(
             processing_attempt_id=context.processing_attempt_id,
             method_subjects=context.method_subject,
             sample=sample,
-            acquisition_source_expectation=context.acquisition_sources_by_sample[
-                sample.raw_stem
-            ],
+            acquisition_source=context.acquisition_sources_by_sample[sample.raw_stem],
             method_subject=context.method_subject,
             candidates=context.peaks_by_sample[sample.raw_stem],
             settings=context.settings,

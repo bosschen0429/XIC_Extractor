@@ -21,17 +21,9 @@ from xic_extractor.extraction import (
     targeted_cid_nl_assessment,
     targeted_report,
 )
-from xic_extractor.extraction.targeted_inputs import (
-    THERMO_RAW_ACQUISITION_FORMAT,
-    THERMO_RAW_OBSERVATION_NAMESPACE,
-)
 from xic_extractor.peak_detection.physical_peak_evaluation import (
     evaluate_physical_peak,
     prepare_physical_signal,
-)
-from xic_extractor.processing_identity import (
-    AcquisitionSourceExpectation,
-    build_local_acquisition_source_identity,
 )
 from xic_extractor.spectra.ms2_scan_models import Ms2Scan, Ms2ScanEvent
 
@@ -173,18 +165,16 @@ def test_publication_uses_final_peak_evidence_not_stale_selected_summary(tmp_pat
     assert first_answer is not None and first_answer.nl_match
     second = output.file_results[1].results[target.label]
     second_answer = second.candidate_ms2_evidence
-    assert second_answer is not None and second_answer.best_product_evidence is not None
+    assert second_answer is not None and second.cid_nl_products
+    (second_product,) = second.cid_nl_products
     outside = second.reported_peak_end + 0.15
     second = with_method_universe(
         replace(
             second,
-            candidate_ms2_evidence=replace(
-                second_answer,
-                best_product_evidence=replace(
-                    second_answer.best_product_evidence,
-                    scan=replace(
-                        second_answer.best_product_evidence.scan, rt_min=outside
-                    ),
+            cid_nl_products=(
+                replace(
+                    second_product,
+                    scan=replace(second_product.scan, rt_min=outside),
                 ),
             ),
         ),
@@ -242,52 +232,6 @@ def test_reordered_acquisition_results_bind_by_raw_sample_identity(
         (file.sample_metadata.raw_stem, file.sample_name)
         for file in finalized.report.file_results
     ] == [("SampleA", "SampleA"), ("SampleB", "SampleB")]
-
-
-def test_acquisition_boundary_stamps_ms2_source_identity(tmp_path: Path) -> None:
-    config, target, output = production_case(tmp_path)
-    extraction = output.file_results[0].results[target.label]
-    candidate = extraction.candidate_ms2_evidence
-    assert candidate is not None
-    product = candidate.best_product_evidence
-    assert product is not None
-    output.file_results[0].results[target.label] = with_method_universe(
-        replace(
-            extraction,
-            candidate_ms2_evidence=replace(
-                candidate,
-                best_product_evidence=replace(product, acquisition_source_id=""),
-            ),
-        ),
-        target,
-    )
-    source = build_local_acquisition_source_identity(
-        config.data_dir / "SampleA.raw",
-        acquisition_format=THERMO_RAW_ACQUISITION_FORMAT,
-        observation_namespace=THERMO_RAW_OBSERVATION_NAMESPACE,
-    )
-    stat = (config.data_dir / "SampleA.raw").stat()
-    expectation = AcquisitionSourceExpectation(
-        source=source,
-        path_identity=(
-            stat.st_dev,
-            stat.st_ino,
-            stat.st_size,
-            stat.st_mtime_ns,
-            stat.st_ctime_ns,
-        ),
-    )
-
-    bound = extraction_pipeline._bind_acquisition_sources(
-        output,
-        {"SampleA": expectation},
-    )
-
-    bound_candidate = bound.file_results[0].results[target.label].candidate_ms2_evidence
-    assert bound_candidate is not None
-    bound_product = bound_candidate.best_product_evidence
-    assert bound_product is not None
-    assert bound_product.acquisition_source_id == source.acquisition_source_id
 
 
 def test_reported_peak_quality_replaces_only_peak_local_reasons() -> None:

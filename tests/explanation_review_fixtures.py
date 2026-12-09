@@ -54,21 +54,15 @@ def _group_with_missing_apex_review(
     """
     from dataclasses import asdict
 
-    from xic_extractor.processing_identity import build_acquisition_source_identity
+    from xic_extractor.processing_identity import (
+        build_local_acquisition_source_identity,
+    )
 
     sources = []
     for sid in ("S1", "S2", "S3"):
         raw = tmp_path / f"{sid}.raw"
         raw.write_bytes(sid.encode())
-        sources.append(
-            asdict(
-                build_acquisition_source_identity(
-                    raw,
-                    acquisition_format="thermo_raw",
-                    observation_namespace="fixture",
-                )
-            )
-        )
+        sources.append(asdict(build_local_acquisition_source_identity(raw)))
     matrix = tmp_path / "matrix.tsv"
     matrix.write_text("saved matrix with an empty S3 cell", encoding="utf-8")
     report = tmp_path / "review.sqlite"
