@@ -2,7 +2,6 @@
 
 from xic_extractor.alignment.projection.untarget.identity import (
     GroupCellSubject,
-    UntargetProjectionContractError,
 )
 from xic_extractor.alignment.projection.untarget.matrix import (
     GroupCells,
@@ -12,6 +11,5 @@ from xic_extractor.alignment.projection.untarget.matrix import (
 __all__ = (
     "GroupCellSubject",
     "GroupCells",
-    "UntargetProjectionContractError",
     "project_untarget_matrix",
 )

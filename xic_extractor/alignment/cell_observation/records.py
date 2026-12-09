@@ -13,7 +13,6 @@ from xic_extractor.alignment.cell_observation.cid_nl_evidence import (
     resolve_cid_nl_cell_evidence,
 )
 from xic_extractor.alignment.cell_observation.group_context import (
-    CellObservationContractError,
     CidNlCellGroupContext,
 )
 from xic_extractor.alignment.cell_observation.method_evidence import (
@@ -26,7 +25,6 @@ from xic_extractor.peak_detection.cid_nl_method_assessment import (
 )
 from xic_extractor.peak_detection.observations import PeakObservation
 from xic_extractor.peak_detection.peak_hypothesis_identity import MeasuredPeakHypothesis
-from xic_extractor.samples.metadata import SampleMetadata
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,47 +91,20 @@ class CellObservation:
         return resolve_cid_nl_cell_evidence(
             self.method_assessment,
             self.peak_observation,
-            self.peak_hypothesis,
             backfill_assignment=self.backfill_assignment,
         )
 
 
 def _outside_group_relation(
     *,
-    group_context: CidNlCellGroupContext,
-    method_assessment: CidNlMethodAssessment,
-    outside_group_context: CidNlCellGroupContext | None,
-) -> OutsideGroupCellRelation | None:
-    if outside_group_context is None:
-        return None
-    if (
-        method_assessment.method_result != "SUPPORT"
-        or outside_group_context.config != group_context.config
-        or outside_group_context.group.group_hypothesis_id
-        == group_context.group.group_hypothesis_id
-    ):
-        raise CellObservationContractError(
-            "outside-group context crossed its sibling owner boundary"
-        )
-    supports = tuple(
-        support
-        for support in outside_group_context.supports
-        if support.assessment is method_assessment
-        and support.sample.sample_name == method_assessment.sample_key
-    )
-    if len(supports) != 1:
-        raise CellObservationContractError(
-            "outside-group context lost its exact sample SUPPORT"
-        )
-    if supports[0].hypothesis.hypothesis_id in group_context.group.owner_ids:
-        raise CellObservationContractError(
-            "outside-group hypothesis belongs to the local group"
-        )
+    sample_key: str,
+    outside_group_context: CidNlCellGroupContext,
+) -> OutsideGroupCellRelation:
     return OutsideGroupCellRelation(
         member_peaks=tuple(
             peak
             for member in outside_group_context.group.member_subjects
-            if member.sample_key == method_assessment.sample_key
+            if member.sample_key == sample_key
             for peak in member.physical_peaks
         )
     )
@@ -141,7 +112,6 @@ def _outside_group_relation(
 
 def mint_cell_observation(
     *,
-    sample: SampleMetadata,
     group_context: CidNlCellGroupContext,
     method_assessment: CidNlMethodAssessment,
     peak_observation: PeakObservation | None = None,
@@ -152,38 +122,19 @@ def mint_cell_observation(
 ) -> CellObservation:
     """Attach a completed assessment to an existing group without creating it."""
 
-    if method_assessment.sample_key != (sample.sample_name):
-        raise CellObservationContractError("assessment references a different sample")
-    support_binding = any(
-        support.assessment == method_assessment
-        and support.sample.sample_name == sample.sample_name
-        for support in group_context.supports
-    )
-    if method_assessment.method_subject != group_context.method_subject and (
-        not support_binding
-    ):
-        raise CellObservationContractError(
-            "assessment differs from the group recovery subject"
-        )
-    if peak_hypothesis is not None and not any(
-        support.hypothesis.hypothesis_id == peak_hypothesis.hypothesis_id
-        and support.assessment == method_assessment
-        for support in group_context.supports
-    ):
-        raise CellObservationContractError(
-            "assessment relations do not bind the group SUPPORT hypothesis"
-        )
-    outside_group = _outside_group_relation(
-        group_context=group_context,
-        method_assessment=method_assessment,
-        outside_group_context=outside_group_context,
-    )
     return CellObservation(
         group_context=group_context,
         method_assessment=method_assessment,
         peak_observation=peak_observation,
         peak_hypothesis=peak_hypothesis,
-        outside_group=outside_group,
+        outside_group=(
+            _outside_group_relation(
+                sample_key=method_assessment.sample_key,
+                outside_group_context=outside_group_context,
+            )
+            if outside_group_context is not None
+            else None
+        ),
         unassigned_support=unassigned_support,
         backfill_assignment=backfill_assignment,
     )

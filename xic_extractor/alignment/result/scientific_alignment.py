@@ -12,7 +12,6 @@ from xic_extractor.alignment.backfill.conservative import (
 )
 from xic_extractor.alignment.cell_observation.observations import (
     CellObservation,
-    CellObservationContractError,
     FinalGroupCellObservation,
     compose_final_group_cell_observation_population,
 )
@@ -124,13 +123,10 @@ def finalize_scientific_alignment(
             )
         canonical_cells = ()
     else:
-        try:
-            canonical_cells = compose_final_group_cell_observation_population(
-                handoff=cell_observation_handoff,
-                backfill_cells=backfill_cell_observations,
-            )
-        except CellObservationContractError as exc:
-            raise FinalizedScientificAlignmentContractError(str(exc)) from exc
+        canonical_cells = compose_final_group_cell_observation_population(
+            handoff=cell_observation_handoff,
+            backfill_cells=backfill_cell_observations,
+        )
     result = FinalizedScientificAlignment(
         scope=scope,
         canonical_samples=canonical_samples,

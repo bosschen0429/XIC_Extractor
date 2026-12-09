@@ -20,11 +20,6 @@ from xic_extractor.peak_detection.search_scope import (
 )
 from xic_extractor.samples.metadata import SampleMetadata
 
-
-class TargetProjectionContractError(ValueError):
-    """Raised when the Target pre-cell projection cannot close exactly."""
-
-
 TargetRowBindingVariant: TypeAlias = Literal[
     "unbound",
     "bound",
@@ -84,12 +79,12 @@ def project_target_pre_cell(
     """Project one finalized Target alignment into a row and cell subjects."""
 
     scope = cast(TargetSearchScope, finalized_alignment.scope)
-    samples = _canonical_samples(scope.samples)
+    samples = finalized_alignment.canonical_samples
     sample_by_id = {sample.sample_name: sample for sample in samples}
-    terminals = _terminals_by_sample(
-        finalized_alignment,
-        samples=sample_by_id,
-    )
+    terminals = {
+        terminal.sample_key: terminal
+        for terminal in finalized_alignment.terminal_subjects
+    }
     eligible_groups = _eligible_groups(
         finalized_alignment,
         sample_by_id=sample_by_id,
@@ -113,32 +108,6 @@ def project_target_pre_cell(
         row_binding=row_binding,
         cell_subjects=subjects,
     )
-
-
-def _canonical_samples(
-    samples: tuple[SampleMetadata, ...],
-) -> tuple[SampleMetadata, ...]:
-    return tuple(sorted(samples, key=lambda sample: sample.sample_name))
-
-
-def _terminals_by_sample(
-    finalized_alignment: FinalizedScientificAlignment,
-    *,
-    samples: dict[str, SampleMetadata],
-) -> dict[str, TerminalSearchObservation]:
-    terminals = {}
-    for terminal in finalized_alignment.terminal_subjects:
-        sample_id = terminal.sample_key
-        if sample_id in terminals:
-            raise TargetProjectionContractError(
-                "finalized terminal population contains duplicate canonical samples"
-            )
-        terminals[sample_id] = terminal
-    if set(terminals) != set(samples):
-        raise TargetProjectionContractError(
-            "finalized terminal population is missing or adds a canonical sample"
-        )
-    return terminals
 
 
 def _eligible_groups(
@@ -203,7 +172,6 @@ def _mint_row_binding(
 __all__ = (
     "TargetCellSubject",
     "TargetPreCellProjection",
-    "TargetProjectionContractError",
     "TargetRowBinding",
     "TargetRowBindingVariant",
     "project_target_pre_cell",

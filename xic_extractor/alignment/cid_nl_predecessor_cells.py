@@ -12,7 +12,6 @@ from xic_extractor.alignment.cell_observation.group_context import (
 )
 from xic_extractor.alignment.cell_observation.records import (
     CellObservation,
-    CellObservationContractError,
     mint_cell_observation,
 )
 from xic_extractor.alignment.config import AlignmentConfig
@@ -56,16 +55,6 @@ def compose_cid_nl_predecessor_cells(
         id(assessment) for _, assessment in sample_assessments
     }
     backfills = backfill_attempts or {}
-    for (_, sample_id, subject_id), attempt in backfills.items():
-        sample, assessment = attempt.sample, attempt.assessment
-        if (
-            sample.sample_name != sample_id
-            or assessment.sample_key != sample_id
-            or assessment.method_subject.method_subject_id != subject_id
-        ):
-            raise CellObservationContractError(
-                "group backfill crossed its sample or method subject"
-            )
     unique_assessments: dict[
         CidNlMethodAssessment,
         tuple[SampleMetadata, CidNlMethodAssessment],
@@ -90,12 +79,9 @@ def compose_cid_nl_predecessor_cells(
             and (assigned := attempt.assigned_peak) is not None
         ):
             retained_by_assessment[attempt.assessment] = (assigned,)
-    consumed_retained_keys: set[CidNlMethodAssessment] = set()
     supports_list: list[CidNlCellGroupSupport] = []
     for sample, assessment in sample_assessments:
         retained_hypotheses = retained_by_assessment.get(assessment, ())
-        if assessment in retained_by_assessment:
-            consumed_retained_keys.add(assessment)
         supports_list.extend(
             CidNlCellGroupSupport(
                 sample=sample,
@@ -104,10 +90,6 @@ def compose_cid_nl_predecessor_cells(
             )
             for hypothesis in retained_hypotheses
             if hypothesis.hypothesis_id in retained_hypothesis_ids
-        )
-    if consumed_retained_keys != set(retained_by_assessment):
-        raise CellObservationContractError(
-            "retained hypotheses reference an assessment outside the cell input"
         )
     retained_support_ids = {
         support.hypothesis.hypothesis_id for support in supports_list
@@ -144,14 +126,9 @@ def compose_cid_nl_predecessor_cells(
                 )
                 if hypothesis.hypothesis_id in missing_owner_ids
             )
-    supports = tuple(supports_list)
     supports_by_hypothesis_id = {
-        support.hypothesis.hypothesis_id: support for support in supports
+        support.hypothesis.hypothesis_id: support for support in supports_list
     }
-    if len(supports_by_hypothesis_id) != len(supports):
-        raise CellObservationContractError(
-            "group SUPPORT closures contain duplicate hypotheses"
-        )
     contexts = tuple(
         CidNlCellGroupContext(
             group=group,
@@ -260,7 +237,6 @@ def compose_cid_nl_predecessor_cells(
                 observation = assigned.peak
             cells.append(
                 mint_cell_observation(
-                    sample=sample,
                     group_context=context,
                     method_assessment=assessment,
                     peak_observation=observation,
