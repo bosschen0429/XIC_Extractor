@@ -188,16 +188,18 @@ def test_application_outputs_formal_groups_with_an_optional_snapshot(
         AlignmentReplayOptions,
         UntargetedRequest,
     )
-    from xic_extractor.execution.partitions import PartitionPipelineScheduler
+    from xic_extractor.untargeted_execution import execution as partition_execution
 
     scheduled = []
-    execute = PartitionPipelineScheduler.execute
+    execute = partition_execution.execute_partition_pipeline
 
     def observe_scheduler(adapter, **kwargs):
         scheduled.append(kwargs)
         return execute(adapter, **kwargs)
 
-    monkeypatch.setattr(PartitionPipelineScheduler, "execute", observe_scheduler)
+    monkeypatch.setattr(
+        partition_execution, "execute_partition_pipeline", observe_scheduler
+    )
 
     monkeypatch.setattr(workers, "ensure_assemblies_loaded", lambda *_: None)
 

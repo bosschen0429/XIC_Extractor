@@ -126,7 +126,7 @@ def test_crowded_doublet_keeps_both_physical_peaks_and_local_cid_lineage(
     assert len(initial_phase.partitions) == 1
     initial_partition = initial_phase.partitions[0]
     initial = adapter.execute_acquisition(initial_partition)
-    assert initial.succeeded
+    assert initial.failure is None
     initial_grouping = initial.result[1].prepared_grouping
     assert initial_grouping is not None
     assert initial_grouping.rt_anchor_observations
@@ -140,7 +140,7 @@ def test_crowded_doublet_keeps_both_physical_peaks_and_local_cid_lineage(
         assert relation.peak_observation.integration.rt_apex_min == pytest.approx(
             expected_initial[sample], abs=0.005
         )
-    initial_composed = adapter.execute_composition(initial_partition, initial, store)
+    adapter.execute_composition(initial_partition, initial, store)
     assert grouping_phase.prepare_before is not None
     grouping_phase.prepare_before(store, lambda: None)
     final = store.read_header_field(adapter._final_groupings[0].index, "grouping")
@@ -175,7 +175,7 @@ def test_crowded_doublet_keeps_both_physical_peaks_and_local_cid_lineage(
         for group in output.child.scientific_core.grouping_result.final_population
     } == group_ids
     store.seal()
-    completed = adapter.finalize_application(store, (initial_composed,))
+    completed = adapter.finalize_application(store)
     writer = completed
     cells = tuple(written_cells(writer))
     assert len(cells) == 8
@@ -278,7 +278,7 @@ def test_review_only_input_supplies_each_physical_member_without_cid(
     initial_phase, grouping_phase, backfill_phase = adapter.execution_phases()
     initial_partition = initial_phase.partitions[0]
     initial = adapter.execute_acquisition(initial_partition)
-    assert initial.succeeded
+    assert initial.failure is None
     (s6_initial,) = (
         result.adapter_result.assessment_input.assessment
         for result in initial.result[1].sample_results
@@ -288,7 +288,7 @@ def test_review_only_input_supplies_each_physical_member_without_cid(
         peak.integration.rt_apex_min for peak in s6_initial.candidate_peaks
     ] == pytest.approx(group_apices, abs=0.005)
     assert not s6_initial.individual_support_refs
-    initial_composed = adapter.execute_composition(initial_partition, initial, store)
+    adapter.execute_composition(initial_partition, initial, store)
     assert grouping_phase.prepare_before is not None
     grouping_phase.prepare_before(store, lambda: None)
     final = store.read_header_field(adapter._final_groupings[0].index, "grouping")
@@ -309,7 +309,7 @@ def test_review_only_input_supplies_each_physical_member_without_cid(
     assert backfill_phase.prepare_before is not None
     backfill_phase.prepare_before(store, lambda: None)
     store.seal()
-    completed = adapter.finalize_application(store, (initial_composed,))
+    completed = adapter.finalize_application(store)
     writer = completed
     cells = tuple(written_cells(writer))
     sources = written_source_candidates(tmp_path / "written", writer)

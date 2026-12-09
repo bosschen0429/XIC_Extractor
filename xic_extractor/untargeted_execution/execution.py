@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import importlib
 import threading
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping
 from contextlib import nullcontext
 from dataclasses import dataclass, fields, replace
 from functools import partial
 from pathlib import Path
-from typing import cast
+from typing import Literal, cast
 
 from xic_extractor.alignment.backfill.cid_nl_planning import CidNlBackfillQuestion
 from xic_extractor.alignment.cid_nl_initial_grouping import (
@@ -28,10 +28,9 @@ from xic_extractor.alignment.rt_frame import SampleRtFrame
 from xic_extractor.configuration.execution_profile import ExecutionProfile
 from xic_extractor.execution.partitions import (
     PartitionAcquisitionOutput,
-    PartitionCompositionOutput,
     PartitionPipelinePhase,
-    PartitionPipelineScheduler,
     WorkPartition,
+    execute_partition_pipeline,
 )
 from xic_extractor.execution.result_store import (
     SealedPartition,
@@ -342,7 +341,7 @@ class UntargetedPartitionPipelineAdapter:
             max_partition_jobs=max_partition_jobs,
             sample_count=len(context.samples),
         )
-        self._acquisition_workers = (
+        self._acquisition_workers: Literal[1, 2] = (
             2 if len(subject_partitions) > 1 and execution.alignment_workers >= 2 else 1
         )
         self._partition_raw_workers = (
@@ -382,12 +381,6 @@ class UntargetedPartitionPipelineAdapter:
                 shared_objects=shared_objects,
             )
 
-    @property
-    def partitions(
-        self,
-    ) -> Sequence[WorkPartition[UntargetedCidNlMethodSubjectBatch]]:
-        return self._partitions
-
     def execution_phases(
         self,
         *,
@@ -419,7 +412,7 @@ class UntargetedPartitionPipelineAdapter:
         )
 
     @property
-    def acquisition_workers(self) -> int:
+    def acquisition_workers(self) -> Literal[1, 2]:
         return self._acquisition_workers
 
     def close_process_worker_pools(self) -> None:
@@ -621,7 +614,7 @@ class UntargetedPartitionPipelineAdapter:
                 progress_callback=progress_callback,
                 should_cancel=should_cancel,
             )
-        if leaf.failure is None:
+        if leaf.succeeded:
             prepared = cast(CidNlGrouping, leaf.prepared_grouping)
             self._bootstrap_anchors[partition.index] = prepared.rt_anchor_observations
         return PartitionAcquisitionOutput(
@@ -639,7 +632,7 @@ class UntargetedPartitionPipelineAdapter:
             ]
         ],
         store: StreamedResultStore,
-    ) -> PartitionCompositionOutput[PersistedUntargetedPartition]:
+    ) -> None:
         batch, leaf = acquisition_output.result
         prepared = cast(CidNlGrouping, leaf.prepared_grouping)
         sealed = store.append(
@@ -655,9 +648,6 @@ class UntargetedPartitionPipelineAdapter:
         self._batch_preparation.add_initial(prepared)
         self._initial_job_count += len(batch.jobs)
         self._initial_partitions[partition.index] = sealed
-        return PartitionCompositionOutput(
-            result=PersistedUntargetedPartition(sealed), sealed=sealed
-        )
 
     def run_backfill(
         self,
@@ -774,9 +764,6 @@ class UntargetedPartitionPipelineAdapter:
     def finalize_application(
         self,
         store: StreamedResultStore,
-        composition_outputs: Sequence[
-            PartitionCompositionOutput[PersistedUntargetedPartition]
-        ],
     ) -> FinalizedUntargetBatchApplicationResult | PreparedGroupingExperiment:
         if self._grouping_only or self._capture_grouping is not None:
             experiment = grouping_experiment_from_prepared(
@@ -820,7 +807,12 @@ class UntargetedPartitionPipelineAdapter:
             self._plan,
             store=store,
             partitions=(
-                *(output.result for output in composition_outputs),
+                *(
+                    PersistedUntargetedPartition(
+                        self._initial_partitions[partition.index]
+                    )
+                    for partition in self._partitions
+                ),
                 *self._backfill_partitions,
             ),
         )
@@ -883,14 +875,13 @@ def execute_untargeted_plan(
         project_child=project_child,
     )
     try:
-        return PartitionPipelineScheduler.execute(
+        return execute_partition_pipeline(
             adapter,
             phases=adapter.execution_phases(progress_callback=progress_callback),
             output_dir=output_dir,
             progress_callback=progress_callback,
             should_cancel=should_cancel,
             acquisition_workers=adapter.acquisition_workers,
-            store_factory=StreamedResultStore,
             acquisition_cleanup=adapter.close_process_worker_pools,
         )
     finally:

@@ -121,7 +121,7 @@ from xic_extractor.untargeted_execution.input_planning import (
     is_supported_alignment_discovery,
 )
 from xic_extractor.configuration.execution_profile import load_execution_profile
-from xic_extractor.execution.partitions import PartitionPipelineScheduler
+from xic_extractor.execution.partitions import execute_partition_pipeline
 from xic_extractor.execution.result_store import StreamedResultStore
 from xic_extractor.execution.workers import WorkerAdmissionPool, execute_process_jobs
 from xic_extractor.extraction.jobs import RawFileJob
@@ -163,7 +163,7 @@ installed_objects = {
     "complete_analysis": complete_analysis,
     "CompletedUntargetBatchWorkflowResult": CompletedUntargetBatchWorkflowResult,
     "load_execution_profile": load_execution_profile,
-    "PartitionPipelineScheduler": PartitionPipelineScheduler,
+    "execute_partition_pipeline": execute_partition_pipeline,
     "StreamedResultStore": StreamedResultStore,
     "WorkerAdmissionPool": WorkerAdmissionPool,
     "execute_process_jobs": execute_process_jobs,
