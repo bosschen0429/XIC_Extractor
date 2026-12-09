@@ -109,8 +109,14 @@ def _run_output_to_long_rows(
                 "疑點": "",
             }
             if projection is not None:
-                row.update(_projection_fields(projection))
-                row["依據"], row["疑點"] = result_labels(row)
+                row["Counted Detection"] = (
+                    "TRUE" if projection.counted_detection else "FALSE"
+                )
+                row["依據"], row["疑點"] = result_labels(
+                    projection,
+                    nl=row["NL"],
+                    has_reported_peak=row["RT"] not in {"ND", ""},
+                )
             rows.append(row)
     return rows
 
@@ -134,7 +140,7 @@ def _peak_fields(result: ExtractionResultLike) -> dict[str, str]:
         missing = (
             ""
             if projection is not None
-            and projection.projection_reason == "finalized_not_quantifiable"
+            and projection.no_write_reason == "finalized_not_quantifiable"
             else "ND"
         )
         return dict.fromkeys(fields, missing)
@@ -142,20 +148,3 @@ def _peak_fields(result: ExtractionResultLike) -> dict[str, str]:
         name: f"{value:.{digits}f}" if value is not None else "ND"
         for name, (value, digits) in fields.items()
     }
-
-
-def _projection_fields(
-    projection: TargetedProductProjection,
-) -> dict[str, str]:
-    return {
-        "Counted Detection": "TRUE" if projection.counted_detection else "FALSE",
-        "Projection Reason": projection.projection_reason,
-        "Projection Support Reasons": _join_reasons(projection.support_reasons),
-        "Projection Review Reasons": _join_reasons(projection.review_reasons),
-        "Projection Conflict Reasons": _join_reasons(projection.conflict_reasons),
-        "Projection Not Counted Reasons": _join_reasons(projection.not_counted_reasons),
-    }
-
-
-def _join_reasons(reasons: tuple[str, ...]) -> str:
-    return "; ".join(reasons)

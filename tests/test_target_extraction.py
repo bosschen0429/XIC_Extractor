@@ -91,9 +91,7 @@ def test_credible_istd_anchor_rt_rejects_not_counted_projection() -> None:
         role="ISTD",
         targeted_product_projection=TargetedProductProjection(
             product_state="not_counted",
-            projection_reason=(
-                "decision: not_counted; not_counted: selected_envelope_boundary_defer"
-            ),
+            basis="selected_envelope_boundary_defer",
         ),
     )
 

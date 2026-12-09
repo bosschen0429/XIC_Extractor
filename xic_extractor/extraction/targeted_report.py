@@ -11,6 +11,7 @@ from xic_extractor.alignment.projection.target.pre_cell import TargetCellSubject
 from xic_extractor.alignment.result.application_result import TargetMeasurements
 from xic_extractor.alignment.result.scientific_alignment import ObservedSearchSubject
 from xic_extractor.configuration.models import Target
+from xic_extractor.evidence.neutral_loss import CandidateMS2Evidence
 from xic_extractor.extraction.result_models import (
     ExtractionResult,
     FileResult,
@@ -271,6 +272,7 @@ def _reported_extraction_result(
     extraction = reselect_targeted_peak_evidence(extraction, reported_evaluation)
     projection = _reported_product_projection(
         extraction.targeted_product_projection,
+        nl_evidence=extraction.candidate_ms2_evidence,
         target=target,
         evidence=evidence,
         value=value,
@@ -362,6 +364,7 @@ def _projection_with_reported_peak_quality(
 def _reported_product_projection(
     projection: TargetedProductProjection | None,
     *,
+    nl_evidence: CandidateMS2Evidence | None,
     target: Target,
     evidence: object,
     value: float | None,
@@ -373,10 +376,19 @@ def _reported_product_projection(
     if projection is None:
         return None
     if no_write_reason:
+        basis = no_write_reason
+        if projection.conflict_reasons:
+            basis = projection.basis
+        elif (
+            no_write_reason != "finalized_not_quantifiable"
+            and "identification_method_not_supported" in projection.not_counted_reasons
+        ):
+            basis = "identification_method_not_supported"
         return replace(
             projection,
             product_state="not_counted",
-            projection_reason=no_write_reason,
+            basis=basis,
+            no_write_reason=no_write_reason,
         )
     evidence = cast(ObservedSearchSubject, evidence)
     physical_evaluation = evidence.hypothesis.peak.physical_evaluation
@@ -386,10 +398,8 @@ def _reported_product_projection(
         reported=physical_evaluation,
     )
     return build_targeted_product_projection(
-        TargetedProductContext(
-            role="ISTD" if target.is_istd else "Analyte",
-            neutral_loss_required=target.neutral_loss_da is not None,
-        ),
+        TargetedProductContext.for_target(target),
+        nl_evidence=nl_evidence,
         rt=evidence.hypothesis.peak.rt_apex_min,
         area=value,
         cid_nl_supported=(evidence.hypothesis.method == HYPOTHESIS_METHOD_DDA_CID_NL),

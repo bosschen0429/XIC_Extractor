@@ -286,9 +286,7 @@ def _run_output(*, with_diagnostics: bool) -> RunOutput:
         quality_flags=("too_broad",),
         targeted_product_projection=TargetedProductProjection(
             product_state="detected_flagged",
-            projection_reason=(
-                "decision: detected_flagged; review: targeted_acquired_signal_gaps"
-            ),
+            basis="neutral_loss_mass_warning",
             support_reasons=("ms1_peak_present",),
             review_reasons=("targeted_acquired_signal_gaps",),
         ),
@@ -331,6 +329,7 @@ def test_counted_backfill_doubt_names_quality_not_identity(
         result,
         targeted_product_projection=replace(
             result.targeted_product_projection,
+            basis="cross_sample_backfill_identity",
             support_reasons=("cross_sample_backfill_identity",),
             review_reasons=(review_reason,),
         ),
@@ -444,12 +443,6 @@ def test_data_sheet_shows_saved_labels_without_dumping_projection_codes() -> Non
         "123",
         counted_detection="FALSE",
         basis="多個候選峰",
-    )
-    row.update(
-        {
-            "Projection Reason": "conflict: ambiguous_evidence",
-            "Projection Conflict Reasons": "ambiguous_evidence",
-        }
     )
     wb = Workbook()
     _build_data_sheet(wb.active, [row])

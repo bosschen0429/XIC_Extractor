@@ -342,13 +342,7 @@ def test_service_publishes_finalized_numeric_values_without_counting_detection(
                 "未符方法條件" if nl_status == "NL_FAIL" else "無 MS2"
             )
             assert row["Counted Detection"] == "FALSE"
-        assert (
-            long_rows[sample_name]["Projection Not Counted Reasons"]
-            == "cid_nl_method_not_supported"
-        )
-        assert (
-            long_rows[sample_name]["Projection Reason"] == projection.projection_reason
-        )
+        assert projection.not_counted_reasons == ("cid_nl_method_not_supported",)
         for field in ("Int", "IntSmoothed"):
             assert workbook_rows[sample_name][field] == float(
                 long_rows[sample_name][field]

@@ -950,9 +950,12 @@ def test_shared_ion_region_keeps_ms1_only_and_confirmed_nl_distinct(
             output.file_results[0].results[row["Target"]].targeted_product_projection
         )
         assert projection is not None and projection.product_state == "detected_flagged"
-        assert not row["Projection Conflict Reasons"]
+        assert not projection.conflict_reasons
         assert "共用離子區段（" in row["疑點"]
-        assert "targeted_shared_ion_region:" in row["Projection Review Reasons"]
+        assert any(
+            reason.startswith("targeted_shared_ion_region:")
+            for reason in projection.review_reasons
+        )
 
 
 @pytest.mark.parametrize("outside_height", [0.0, 50000.0])
@@ -1662,11 +1665,11 @@ def test_paired_analyte_keeps_its_own_measurements_without_borrowing_istd_suppor
     assert row["Counted Detection"] == ("TRUE" if nl_match else "FALSE")
     if not nl_match:
         assert projection.product_state == "not_counted"
-        assert "cid_nl_method_not_supported" in row["Projection Not Counted Reasons"]
+        assert "cid_nl_method_not_supported" in projection.not_counted_reasons
     elif analyte_rt < window[0]:
         assert projection.product_state == "detected_flagged"
-        assert "targeted_reference_displacement" in row["Projection Review Reasons"]
-        assert not row["Projection Conflict Reasons"]
+        assert "targeted_reference_displacement" in projection.review_reasons
+        assert not projection.conflict_reasons
         assert all(d.issue != "NL_ANCHOR_FALLBACK" for d in output.diagnostics)
     mismatches = [
         d.reason

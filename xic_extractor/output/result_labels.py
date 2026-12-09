@@ -12,10 +12,12 @@ stays free of workbook and peak-detection imports.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from urllib.parse import unquote
 
-from xic_extractor.output.targeted_product_model import OFF_PAIRED_ISTD_POSITION
+from xic_extractor.output.targeted_product_model import (
+    OFF_PAIRED_ISTD_POSITION,
+    TargetedProductProjection,
+)
 
 BASIS_NEEDS_LOOK: dict[str, bool | None] = {
     "方法確認": False,
@@ -74,8 +76,6 @@ MISSING_NL_NOT_COUNTED = frozenset(
 )
 SEARCHED_NO_OBSERVATION = "finalized_searched_no_observation"
 NOT_QUANTIFIABLE = "finalized_not_quantifiable"
-_COHERENT_MS1_PEAK = frozenset({"ms1_peak_present", "ms1_coherent", "trace_coherent"})
-_BACKFILL_LOCALIZATION = "cross_sample_backfill_localization"
 _MISSING_MS2_CODES = frozenset(
     {"missing_ms2_not_observed", "missing_ms2_policy_not_counted"}
 )
@@ -84,71 +84,44 @@ _NL_BASES = frozenset(
 )
 
 
-def basis_label(row: Mapping[str, object]) -> str:
-    """Name the one fact the saved decision rests on."""
-    conflicts = _codes(row, "Projection Conflict Reasons")
-    if SHARED_ION_REGION in conflicts:
-        return _shared_ion_label(row)
-    if conflicts:
-        return "多個候選峰"
-    reason = str(row.get("Projection Reason") or "")
-    if reason == NOT_QUANTIFIABLE:
-        return "不足以定量"
-    support = _codes(row, "Projection Support Reasons")
-    not_counted = _codes(row, "Projection Not Counted Reasons")
-    if "identification_method_not_supported" in not_counted:
-        return "未符方法條件"
-    nl = str(row.get("NL") or "")
-    if str(row.get("Counted Detection", "")).upper() == "TRUE":
-        if "identification_method_supported" in support:
-            return "方法確認"
-        if "cross_sample_backfill_identity" in support:
-            return "MS1 確認"
-        if "paired_istd_identity" in support:
-            return "ISTD 確認"
-        if nl == "OK":
-            return "方法確認"
-        if nl.startswith("WARN"):
-            return "NL 偏差大"
-        return "MS1 確認"
-    if reason == SEARCHED_NO_OBSERVATION or "missing_positive_ms1_peak" in not_counted:
-        return "無可用 MS1 峰"
-    if reason == OFF_PAIRED_ISTD_POSITION:
-        return "偏離 ISTD 位置"
-    qualified = _COHERENT_MS1_PEAK <= support or _BACKFILL_LOCALIZATION in support
-    review = _codes(row, "Projection Review Reasons")
-    if (
-        "ms1_peak_present" in support
-        and not qualified
-        and "trace_morphology_review" in review
-    ):
-        return "峰形不完整"
-    if not_counted and not_counted <= MISSING_NL_NOT_COUNTED:
-        if str(row.get("Role", "")).upper() == "ISTD" or not row.get("ISTD Pair"):
-            return _missing_nl_label(nl, not_counted)
-        return "ISTD 未計入" if qualified else "峰形不完整"
-    raise ValueError(f"No 依據 label for saved decision: {reason or not_counted}")
+BASIS_LABELS = {
+    "candidate_aligned_ms2_nl": "方法確認",
+    "ms1_peak_present": "MS1 確認",
+    "neutral_loss_mass_warning": "NL 偏差大",
+    "missing_ms2_policy_not_counted": "無 MS2",
+    "cid_nl_method_not_supported": "未符方法條件",
+    "ambiguous_evidence": "多個候選峰",
+    NOT_QUANTIFIABLE: "不足以定量",
+    "identification_method_not_supported": "未符方法條件",
+    "identification_method_supported": "方法確認",
+    "cross_sample_backfill_identity": "MS1 確認",
+    "paired_istd_identity": "ISTD 確認",
+    SEARCHED_NO_OBSERVATION: "無可用 MS1 峰",
+    "missing_positive_ms1_peak": "無可用 MS1 峰",
+    OFF_PAIRED_ISTD_POSITION: "偏離 ISTD 位置",
+    "trace_morphology_review": "峰形不完整",
+    "paired_istd_identity_required": "ISTD 未計入",
+}
 
 
-def doubt_labels(row: Mapping[str, object], basis: str) -> tuple[str, ...]:
+def _doubt_labels(
+    projection: TargetedProductProjection, nl: str, basis: str
+) -> tuple[str, ...]:
     """Name the saved facts left uncertain about the reported peak.
 
     A row without a reported peak has nothing left to doubt: its 依據 already
     says why no value was reported.
     """
-    if not _has_reported_peak(row):
-        return ()
-    nl = str(row.get("NL") or "")
     found = {
         label
-        for code in _codes(row, "Projection Not Counted Reasons")
+        for code in _reason_names(projection.not_counted_reasons)
         & MISSING_NL_NOT_COUNTED
         if (label := _nl_doubt_label(nl, code)) is not None
     }
     if nl.startswith("WARN"):
         found.add("NL 偏差大")
     shared = ""
-    for code in _codes(row, "Projection Review Reasons", keep_parameters=True):
+    for code in projection.review_reasons:
         name, _, partners = code.partition(":")
         if name not in REVIEW_LABELS:
             raise ValueError(f"No 疑點 label for saved review code: {name}")
@@ -169,10 +142,19 @@ def doubt_labels(row: Mapping[str, object], basis: str) -> tuple[str, ...]:
     )
 
 
-def result_labels(row: Mapping[str, object]) -> tuple[str, str]:
-    """Return the saved `依據` and `疑點` strings for one long row."""
-    basis = basis_label(row)
-    return basis, DOUBT_SEPARATOR.join(doubt_labels(row, basis))
+def result_labels(
+    projection: TargetedProductProjection,
+    *,
+    nl: str,
+    has_reported_peak: bool,
+) -> tuple[str, str]:
+    """Render the reported decision as the workbook's 依據 and 疑點."""
+    if projection.basis == SHARED_ION_REGION:
+        basis = _shared_ion_label(projection.review_reasons)
+    else:
+        basis = BASIS_LABELS[projection.basis]
+    doubts = _doubt_labels(projection, nl, basis) if has_reported_peak else ()
+    return basis, DOUBT_SEPARATOR.join(doubts)
 
 
 def needs_look(basis: object, doubts: object, *, is_istd: bool) -> bool:
@@ -194,8 +176,8 @@ def _label_name(label: str) -> str:
     return label.partition("（")[0]
 
 
-def _shared_ion_label(row: Mapping[str, object]) -> str:
-    for code in _codes(row, "Projection Review Reasons", keep_parameters=True):
+def _shared_ion_label(review_reasons: tuple[str, ...]) -> str:
+    for code in review_reasons:
         name, _, partners = code.partition(":")
         if name == SHARED_ION_REGION and partners:
             return _shared_ion_text(partners)
@@ -205,14 +187,6 @@ def _shared_ion_label(row: Mapping[str, object]) -> str:
 def _shared_ion_text(partners: str) -> str:
     names = _PARTNER_SEPARATOR.join(unquote(name) for name in partners.split(","))
     return f"共用離子區段（{names}）" if names else "共用離子區段"
-
-
-def _missing_nl_label(nl: str, not_counted: set[str]) -> str:
-    if nl.startswith("WARN"):
-        return "NL 偏差大"
-    if nl == "NO_MS2" or (nl != "NL_FAIL" and not_counted & _MISSING_MS2_CODES):
-        return "無 MS2"
-    return "未符方法條件"
 
 
 def _nl_doubt_label(nl: str, code: str) -> str | None:
@@ -226,18 +200,5 @@ def _nl_doubt_label(nl: str, code: str) -> str | None:
     return "未符方法條件"
 
 
-def _has_reported_peak(row: Mapping[str, object]) -> bool:
-    try:
-        float(str(row.get("RT") or ""))
-    except ValueError:
-        return False
-    return True
-
-
-def _codes(
-    row: Mapping[str, object], field: str, *, keep_parameters: bool = False
-) -> set[str]:
-    codes = (part.strip() for part in str(row.get(field) or "").split(";"))
-    return {
-        code if keep_parameters else code.partition(":")[0] for code in codes if code
-    }
+def _reason_names(reasons: tuple[str, ...]) -> set[str]:
+    return {code.partition(":")[0] for code in reasons}
