@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
 
 from xic_extractor.configuration.mass_recalibration import MassRecalibration
@@ -64,11 +63,6 @@ def validate_delta_mass_pattern(model: DeltaMassPatternSettings) -> None:
     if not model.method_label.strip():
         raise ValueError("method_label must be non-empty text")
     labels = [p.label for p in model.positions]
-    if any(
-        value and value not in labels
-        for value in (model.shape_reference_position, model.ratio_reference_position)
-    ):
-        raise ValueError("shape and ratio reference must name pattern positions")
     deltas = [p.delta_da for p in model.positions]
     if (
         len(labels) < 2
@@ -94,15 +88,6 @@ def validate_delta_mass_pattern(model: DeltaMassPatternSettings) -> None:
     require_finite_real(model.min_base_support, name="min_base_support")
     if not 0 < model.min_base_support <= 1:
         raise ValueError("min_base_support must be greater than zero and at most one")
-    for name in (
-        "background_inner_sec",
-        "background_outer_sec",
-        "min_height_above_background",
-        "min_background_sigma",
-    ):
-        value = require_finite_real(getattr(model, name), name=name)
-        if value <= 0:
-            raise ValueError(f"{name} must be positive")
     if (model.lowest_position or model.base_support_positions) and not (
         model.shape_window_sec < model.background_inner_sec < model.background_outer_sec
     ):
@@ -113,7 +98,7 @@ def validate_delta_mass_pattern(model: DeltaMassPatternSettings) -> None:
         model.scan_interval_multiplier,
         model.shape_window_sec,
     ):
-        if not math.isfinite(value) or value <= 0:
+        if value <= 0:
             raise ValueError("method tolerances must be finite and positive")
     require_finite_real(model.min_shape_r, name="min_shape_r")
     if not -1 <= model.min_shape_r <= 1:

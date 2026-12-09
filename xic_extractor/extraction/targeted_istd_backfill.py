@@ -8,6 +8,8 @@ the paired internal standard's observation in each sample.
 
 from __future__ import annotations
 
+from typing import cast
+
 from xic_extractor.alignment.backfill.istd_anchored import (
     IstdAnchoredBackfill,
     SampleAssessments,
@@ -31,6 +33,7 @@ from xic_extractor.peak_detection.observations import PeakObservation
 from xic_extractor.peak_detection.peak_hypothesis_identity import (
     HYPOTHESIS_METHOD_DDA_CID_NL,
 )
+from xic_extractor.peak_detection.traces import Trace
 
 
 def resolve_targeted_istd_backfill(
@@ -98,7 +101,7 @@ def _paired_istd_observations(
                 bound_acquisition_trace(
                     entry.source,
                     entry.sample,
-                    pair,
+                    cast(Trace, pair.acquisition_trace),
                 ),
                 evaluation,
                 profile=profile,

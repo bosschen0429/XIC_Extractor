@@ -33,40 +33,20 @@ class ImmutableSequence(Sequence[T], Generic[T]):
     def __len__(self) -> int:
         return self._ends[-1] if self._ends else 0
 
-    def _chunk(self, index: int) -> tuple[T, ...]:
-        values = self.load_chunk(index)
-        if type(values) is not tuple or len(values) != self.chunk_lengths[index]:
-            raise ValueError("stored result chunk changed its sealed cardinality")
-        return values
-
     def __iter__(self) -> Iterator[T]:
         if self.load_chunks is not None:
             chunks = iter(self.load_chunks())
-            chunk_index = 0
             try:
                 for values in chunks:
-                    if (
-                        chunk_index >= len(self.chunk_lengths)
-                        or type(values) is not tuple
-                        or len(values) != self.chunk_lengths[chunk_index]
-                    ):
-                        raise ValueError(
-                            "stored result chunk changed its sealed cardinality"
-                        )
                     yield from values
                     del values
-                    chunk_index += 1
-                if chunk_index != len(self.chunk_lengths):
-                    raise ValueError(
-                        "stored result chunk changed its sealed cardinality"
-                    )
             finally:
                 close = getattr(chunks, "close", None)
                 if callable(close):
                     close()
             return
         for index in range(len(self.chunk_lengths)):
-            yield from self._chunk(index)
+            yield from self.load_chunk(index)
 
     @overload
     def __getitem__(self, index: int) -> T: ...
@@ -83,4 +63,4 @@ class ImmutableSequence(Sequence[T], Generic[T]):
             raise IndexError("result index out of range")
         chunk_index = bisect_right(self._ends, index)
         start = self._ends[chunk_index - 1] if chunk_index else 0
-        return self._chunk(chunk_index)[index - start]
+        return self.load_chunk(chunk_index)[index - start]

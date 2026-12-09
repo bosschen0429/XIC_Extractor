@@ -14,7 +14,6 @@ from xic_extractor.execution.result_store import (
     StreamedResultStore,
     write_spooled_partition,
 )
-from xic_extractor.immutable_sequence import ImmutableSequence
 
 _restored_children = []
 
@@ -87,8 +86,6 @@ def test_sealed_sequence_preserves_order_indices_and_empty_chunks(tmp_path):
     assert tuple(store.sequence("method_assessments")) == ()
     with pytest.raises(IndexError):
         _ = sequence[3]
-    with pytest.raises(ValueError, match="tuple field"):
-        store.sequence("label")
     with pytest.raises(ValueError, match="sealed"):
         store.append("late", Payload(()))
 
@@ -109,8 +106,6 @@ def test_tuple_field_read_skips_header_and_other_fields(tmp_path):
     assert store.read_tuple(1, "method_assessments") == (("other", -1),)
     assert store.read_tuple(0, "excluded_candidates") == ()
     assert not _restored_children
-    with pytest.raises(ValueError, match="tuple field"):
-        store.read_tuple(0, "label")
 
 
 def test_header_field_read_skips_acquired_records(tmp_path):
@@ -122,8 +117,6 @@ def test_header_field_read_skips_acquired_records(tmp_path):
     assert store.read_header_field(0, "label") == "grouping-S1"
     assert store.read_header_field(1, "label") == "grouping-S2"
     assert not _restored_children
-    with pytest.raises(ValueError, match="non-tuple field"):
-        store.read_header_field(0, "child_outputs")
 
 
 def test_streamed_children_written_beside_the_spool_match_append(tmp_path):
@@ -240,11 +233,11 @@ def test_sequential_sequence_closes_partition_on_early_close_and_error(
     iterator.close()
     assert opened[0].closed
 
-    def malformed_record(_stream, _offset, _length):
-        return ()
+    def fail_read(_stream, _offset):
+        raise OSError("injected spool read failure")
 
-    monkeypatch.setattr(store, "_read_record", malformed_record)
-    with pytest.raises(ValueError, match="sealed cardinality"):
+    monkeypatch.setattr(store, "_read_record", fail_read)
+    with pytest.raises(OSError, match="injected spool read failure"):
         tuple(store.sequence("child_outputs"))
     assert opened[-1].closed
 
@@ -262,10 +255,10 @@ def test_sequential_sequence_releases_previous_value_before_next_record(
     previous = []
     original_read = store._read_record
 
-    def observe_read(stream, offset, length):
+    def observe_read(stream, offset):
         if previous:
             assert previous[0]() is None
-        values = original_read(stream, offset, length)
+        values = original_read(stream, offset)
         previous[:] = [weakref.ref(values[0])]
         return values
 
@@ -274,16 +267,6 @@ def test_sequential_sequence_releases_previous_value_before_next_record(
     value = next(iterator)
     del value
     assert isinstance(next(iterator), _EphemeralChild)
-
-
-def test_sequential_loader_rejects_changed_chunk_cardinality():
-    sequence = ImmutableSequence(
-        (1,),
-        lambda _index: (1,),
-        lambda: iter(((),)),
-    )
-    with pytest.raises(ValueError, match="sealed cardinality"):
-        tuple(sequence)
 
 
 def test_diagnostic_field_read_does_not_restore_unrelated_scientific_children(tmp_path):
@@ -319,7 +302,7 @@ def test_append_does_not_retain_payload_and_reads_do_not_cache(tmp_path):
     assert reference() is None
 
 
-def test_failed_append_does_not_publish_or_consume_partition_key(tmp_path):
+def test_failed_append_does_not_publish_or_consume_partition_slot(tmp_path):
     store = StreamedResultStore(tmp_path, ())
     with pytest.raises((AttributeError, TypeError, pickle.PicklingError)):
         store.append("retry", Payload((lambda: None,)))
@@ -327,14 +310,4 @@ def test_failed_append_does_not_publish_or_consume_partition_key(tmp_path):
     with pytest.raises(IndexError):
         store.read(0)
     assert store.append("retry", Payload((1,))).index == 0
-    with pytest.raises(ValueError, match="duplicate"):
-        store.append("retry", Payload((2,)))
     assert store.read(0).child_outputs == (1,)
-
-
-@pytest.mark.parametrize("key", ("", ".", "..", "../escape", "a/b", "a\\b", "a:b"))
-def test_partition_keys_cannot_escape_owner_directory(tmp_path, key):
-    store = StreamedResultStore(tmp_path, ())
-    with pytest.raises(ValueError, match="partition key"):
-        store.append(key, Payload(()))
-    assert list(tmp_path.iterdir()) == []

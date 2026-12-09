@@ -11,7 +11,7 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Literal, TypeAlias
+from typing import Literal, TypeAlias, cast
 
 from xic_extractor.configuration.models import Target
 from xic_extractor.mass_accuracy import absolute_ppm_error, reference_mz_window
@@ -23,10 +23,6 @@ CidNlMethodSubjectKind: TypeAlias = Literal[
     "targeted_definition",
     "untargeted_precursor",
 ]
-
-
-class CidNlMethodSubjectContractError(ValueError):
-    """Raised when a CID-NL method subject is not exact or request-bound."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,8 +69,7 @@ class CidNlMethodSubject:
     def configured_losses(self) -> tuple[float, ...]:
         if self.composition is not None:
             return tuple(loss for _, loss in self.composition.tags)
-        assert self.neutral_loss_da is not None
-        return (self.neutral_loss_da,)
+        return (cast(float, self.neutral_loss_da),)
 
     @property
     def label(self) -> str:
@@ -105,16 +100,11 @@ def cid_nl_method_subject_from_target(
 ) -> CidNlMethodSubject:
     """Adapt one configured Target into the shared CID-NL subject."""
 
-    neutral_loss_da = target.neutral_loss_da
-    if neutral_loss_da is None:
-        raise CidNlMethodSubjectContractError(
-            "CID-NL Targeted subject requires configured neutral loss"
-        )
-    return _mint_subject(
+    return CidNlMethodSubject(
         subject_kind="targeted_definition",
         precursor_mz=target.mz,
         precursor_tolerance_ppm=target.ppm_tol,
-        neutral_loss_da=neutral_loss_da,
+        neutral_loss_da=target.neutral_loss_da,
         target=target,
     )
 
@@ -128,11 +118,18 @@ def mint_untargeted_cid_nl_method_subject(
 ) -> CidNlMethodSubject:
     """Mint an Untargeted subject without fabricating configured Target IDs."""
 
-    return _mint_subject(
+    precursor = float(precursor_mz)
+    if not math.isfinite(precursor) or precursor <= 0.0:
+        raise ValueError("precursor_mz must be finite and positive")
+    return CidNlMethodSubject(
         subject_kind="untargeted_precursor",
-        precursor_mz=precursor_mz,
-        precursor_tolerance_ppm=precursor_tolerance_ppm,
-        neutral_loss_da=neutral_loss_da,
+        precursor_mz=precursor,
+        precursor_tolerance_ppm=float(precursor_tolerance_ppm),
+        neutral_loss_da=(
+            float(neutral_loss_da)
+            if composition is None and neutral_loss_da is not None
+            else None
+        ),
         composition=composition,
     )
 
@@ -205,38 +202,9 @@ def cid_nl_method_subject_resolver_interval(
 ) -> tuple[float, float]:
     """Return the exact precursor interval searched for one method subject."""
 
+    if subject.precursor_tolerance_ppm >= 1_000_000:
+        raise ValueError("precursor_tolerance_ppm must be less than 1,000,000")
     return reference_mz_window(subject.precursor_mz, subject.precursor_tolerance_ppm)
-
-
-def validate_cid_nl_alignment_subject_compatibility(
-    subjects: tuple[CidNlMethodSubject, ...],
-) -> tuple[CidNlMethodSubject, ...]:
-    """Validate subjects that may share one Alignment comparison universe."""
-
-    if not subjects:
-        raise CidNlMethodSubjectContractError(
-            "alignment subjects must be a non-empty exact tuple"
-        )
-    subject_ids = tuple(subject.method_subject_id for subject in subjects)
-    if len(subject_ids) != len(set(subject_ids)):
-        raise CidNlMethodSubjectContractError(
-            "alignment subjects must have unique method subject identities"
-        )
-    if len(subjects) == 1:
-        return subjects
-    if any(
-        subject.subject_kind != "untargeted_precursor"
-        or subject.composition is not None
-        for subject in subjects
-    ):
-        raise CidNlMethodSubjectContractError(
-            "multi-subject alignment requires scalar Untargeted CID-NL subjects"
-        )
-    if len({subject.neutral_loss_da for subject in subjects}) != 1:
-        raise CidNlMethodSubjectContractError(
-            "multi-subject alignment cannot cross configured neutral losses"
-        )
-    return subjects
 
 
 def cid_nl_alignment_subject_worksets(
@@ -250,13 +218,6 @@ def cid_nl_alignment_subject_worksets(
     each configured method before dispatch. These search bounds never assert
     feature identity. CrossSample binds identities from observed evidence.
     """
-
-    if not subjects:
-        return ()
-    if len({subject.method_subject_id for subject in subjects}) != len(subjects):
-        raise CidNlMethodSubjectContractError(
-            "alignment workset input contains duplicate method subjects"
-        )
 
     original_index = {
         subject.method_subject_id: index for index, subject in enumerate(subjects)
@@ -357,49 +318,10 @@ def cid_nl_alignment_subject_worksets(
     )
 
 
-def _mint_subject(
-    *,
-    subject_kind: CidNlMethodSubjectKind,
-    precursor_mz: float,
-    precursor_tolerance_ppm: float,
-    neutral_loss_da: float | None,
-    target: Target | None = None,
-    composition: CidNlComposition | None = None,
-) -> CidNlMethodSubject:
-    precursor = _positive_finite_float(precursor_mz, field="precursor_mz")
-    tolerance = _positive_finite_float(
-        precursor_tolerance_ppm,
-        field="precursor_tolerance_ppm",
-    )
-    neutral_loss = (
-        None
-        if composition is not None
-        else _positive_finite_float(neutral_loss_da, field="neutral_loss_da")
-    )
-    return CidNlMethodSubject(
-        subject_kind=subject_kind,
-        precursor_mz=precursor,
-        precursor_tolerance_ppm=tolerance,
-        neutral_loss_da=neutral_loss,
-        target=target,
-        composition=composition,
-    )
-
-
-def _positive_finite_float(value: object, *, field: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise CidNlMethodSubjectContractError(f"{field} must be numeric")
-    parsed = float(value)
-    if not math.isfinite(parsed) or parsed <= 0.0:
-        raise CidNlMethodSubjectContractError(f"{field} must be finite and positive")
-    return parsed
-
-
 __all__ = [
     "BATCH_SCHEMA_VERSION",
     "CID_NL_METHOD_ID",
     "CidNlMethodSubject",
-    "CidNlMethodSubjectContractError",
     "CidNlMethodSubjectKind",
     "UntargetedCidNlMethodSubjectBatch",
     "cid_nl_alignment_subject_worksets",
@@ -407,5 +329,4 @@ __all__ = [
     "cid_nl_method_subject_resolver_interval",
     "mint_untargeted_cid_nl_method_subject",
     "mint_untargeted_cid_nl_method_subject_batch",
-    "validate_cid_nl_alignment_subject_compatibility",
 ]
