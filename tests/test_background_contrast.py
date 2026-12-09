@@ -11,7 +11,7 @@ from tests.alignment_pipeline_helpers import _owner
 from xic_extractor.alignment.cross_sample.peak_groups import (
     _hypothesis_from_owner_group,
 )
-from xic_extractor.alignment.row_contrast import reject_low_contrast_groups
+from xic_extractor.alignment.grouping_workflow import reject_low_contrast_groups
 from xic_extractor.configuration.signal_processing_profile import (
     DEFAULT_SIGNAL_PROCESSING_PROFILE,
 )

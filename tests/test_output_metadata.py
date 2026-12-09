@@ -86,7 +86,7 @@ def test_build_metadata_rows_returns_contract_keys_in_order() -> None:
 
 def test_build_metadata_sheet_writes_headers_values_layout_and_styles() -> None:
     from xic_extractor.output.metadata import build_metadata_rows
-    from xic_extractor.output.sheet_metadata import _build_metadata_sheet
+    from xic_extractor.output.workbook_builder import _build_metadata_sheet
 
     wb = Workbook()
     ws = wb.active

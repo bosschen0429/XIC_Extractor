@@ -7,6 +7,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from statistics import median
 
+import numpy as np
+
 from xic_extractor.alignment.backfill.cid_nl_evidence import (
     AdjudicatedBackfill,
     BackfillPeakAssignment,
@@ -44,7 +46,6 @@ from xic_extractor.alignment.result.scientific_alignment import (
     ObservedSearchSubject,
     TerminalSearchObservation,
 )
-from xic_extractor.alignment.row_contrast import reject_low_contrast_groups
 from xic_extractor.alignment.rt_frame import RtFrame, SampleRtFrame
 from xic_extractor.alignment.same_mass_elution_order import (
     out_of_place,
@@ -77,6 +78,8 @@ from xic_extractor.peak_detection.physical_peak_evaluation import (
     located_valley_lobe,
 )
 from xic_extractor.samples.metadata import SampleMetadata
+
+MIN_ROW_CONTRAST = 5.0
 
 
 def build_targeted_cross_sample_groups(
@@ -272,6 +275,37 @@ _BackfillAdmission = tuple[
     dict[str, str],
     _BackfillAttempts,
 ]
+
+
+def row_contrast(group: CrossSamplePeakGroupHypothesis) -> float | None:
+    """Median member contrast, excluding unmeasured members."""
+    contrasts = [
+        contrast
+        for owner in group.owners
+        if (contrast := owner.peak.background_contrast) is not None
+    ]
+    return float(np.median(contrasts)) if contrasts else None
+
+
+def reject_low_contrast_groups(
+    groups: Sequence[CrossSamplePeakGroupHypothesis],
+) -> tuple[CrossSamplePeakGroupHypothesis, ...]:
+    """Reject established groups whose median contrast is below the Matrix floor.
+
+    Member contrast is peak height relative to the median nearby bump; quiet
+    surroundings count as infinite contrast.
+    """
+    result = []
+    for group in groups:
+        contrast = row_contrast(group) if group.disposition == "established" else None
+        if contrast is not None and contrast < MIN_ROW_CONTRAST:
+            group = replace(
+                group,
+                disposition="rejected",
+                evidence=f"{group.evidence};low_contrast:{contrast:.2f}",
+            )
+        result.append(group)
+    return tuple(result)
 
 
 def admit_cid_nl_group_backfills(

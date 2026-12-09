@@ -30,7 +30,6 @@ from xic_extractor.extraction.targeted_peak_selection import (
     targeted_ms2_precursor_scope,
     targeted_physical_segmentation,
 )
-from xic_extractor.extraction.trace_context import targeted_extraction_trace_group
 from xic_extractor.output.messages import (
     DiagnosticRecord,
     build_diagnostic_records,
@@ -39,6 +38,7 @@ from xic_extractor.peak_detection.physical_peak_evaluation import (
     enumerate_physical_segment_universe,
     prepare_physical_signal,
 )
+from xic_extractor.peak_detection.traces import Trace, TraceGroup, targeted_trace_group
 from xic_extractor.processing_identity import AcquisitionSourceIdentity
 from xic_extractor.raw.reader import open_raw
 from xic_extractor.spectra.ms2_scan_models import Ms2Window
@@ -413,6 +413,43 @@ def extract_one_target(
     if target.is_istd:
         diagnostics.extend(build_diagnostic_records(sample_name, target, result))
     return anchor_rt
+
+
+def targeted_extraction_trace_group(
+    *,
+    sample_name: str,
+    target: Target,
+    rt: object,
+    intensity: object,
+    rt_min: float,
+    rt_max: float,
+    expected_rt_min: float | None,
+) -> TraceGroup:
+    trace = Trace.from_arrays(
+        sample_name=sample_name,
+        mz=target.mz,
+        rt=rt,
+        intensity=intensity,
+        rt_min=rt_min,
+        rt_max=rt_max,
+        ppm_tol=target.ppm_tol,
+    )
+    return targeted_trace_group(
+        trace,
+        target_label=target.label,
+        expected_rt_min=expected_rt_min,
+        neutral_loss_tag=_neutral_loss_tag(target),
+        precursor_mz=target.mz,
+        observed_neutral_loss_da=target.neutral_loss_da,
+        role="ISTD" if target.is_istd else "Analyte",
+        istd_pair=target.istd_pair,
+    )
+
+
+def _neutral_loss_tag(target: Target) -> str:
+    if target.neutral_loss_da is None:
+        return ""
+    return f"NL:{target.neutral_loss_da:.4f}"
 
 
 def _estimate_sample_drift(

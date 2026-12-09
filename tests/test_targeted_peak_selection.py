@@ -10,7 +10,7 @@ from xic_extractor.configuration.models import Target
 from xic_extractor.evidence.neutral_loss import CandidateMS2Evidence
 from xic_extractor.extraction import targeted_peak_selection
 from xic_extractor.extraction.scoring_factory import build_scoring_context
-from xic_extractor.extraction.trace_context import targeted_extraction_trace_group
+from xic_extractor.extraction.target_extraction import targeted_extraction_trace_group
 
 
 @pytest.mark.parametrize(
