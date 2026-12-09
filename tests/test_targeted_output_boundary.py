@@ -342,13 +342,7 @@ def test_service_publishes_finalized_numeric_values_without_counting_detection(
                 "未符方法條件" if nl_status == "NL_FAIL" else "無 MS2"
             )
             assert row["Counted Detection"] == "FALSE"
-        assert (
-            long_rows[sample_name]["Projection Not Counted Reasons"]
-            == "cid_nl_method_not_supported"
-        )
-        assert (
-            long_rows[sample_name]["Projection Reason"] == projection.projection_reason
-        )
+        assert projection.not_counted_reasons == ("cid_nl_method_not_supported",)
         for field in ("Int", "IntSmoothed"):
             assert workbook_rows[sample_name][field] == float(
                 long_rows[sample_name][field]
@@ -624,7 +618,7 @@ def test_commit_failure_publishes_no_workbook(
         injection_order={"SampleA": 1},
     )
     finalized = complete_targeted_fixture(request, output)
-    original_publish = targeted_output_boundary._publish_without_replace
+    original_publish = targeted_output_boundary.os.link
     commit_count = 0
     failed = False
 
@@ -637,8 +631,8 @@ def test_commit_failure_publishes_no_workbook(
         original_publish(source, target_path)
 
     monkeypatch.setattr(
-        targeted_output_boundary,
-        "_publish_without_replace",
+        targeted_output_boundary.os,
+        "link",
         fail_commit,
     )
 
@@ -662,7 +656,7 @@ def test_commit_cancellation_retracts_new_workbook(
         should_stop=lambda: cancellation_requested,
     )
     finalized = complete_targeted_fixture(request, output)
-    original_publish = targeted_output_boundary._publish_without_replace
+    original_publish = targeted_output_boundary.os.link
 
     def cancel_after_first_commit(source: Path, target_path: Path) -> None:
         nonlocal cancellation_requested
@@ -670,8 +664,8 @@ def test_commit_cancellation_retracts_new_workbook(
         cancellation_requested = True
 
     monkeypatch.setattr(
-        targeted_output_boundary,
-        "_publish_without_replace",
+        targeted_output_boundary.os,
+        "link",
         cancel_after_first_commit,
     )
 
@@ -1364,18 +1358,18 @@ def test_paired_position_rejects_remote_nl_peak_in_workbook_and_inspector(
         and "insufficient_original_xic_support" in record.reason
         for record in execution.report.diagnostics
     )
-    from xic_extractor.output.targeted_overview import rows_needing_look
+    from xic_extractor.output.result_labels import needs_look
 
-    look = rows_needing_look(
-        _run_output_to_long_rows(execution.report, [analyte, istd]),
-        {istd.label},
-    )
-    assert [r["SampleName"] for r in look if r["Target"] == "Analyte"] == ["Near"]
     saved = {
         r["SampleName"]: r
         for r in TargetedWorkbookSource(path).records
         if r["Target"] == "Analyte"
     }
+    assert [
+        sample
+        for sample, row in saved.items()
+        if needs_look(row["依據"], row["疑點"], is_istd=False)
+    ] == ["Near"]
     for sample in ("Near", "Far", "Spike"):
         assert (saved[sample]["依據"], saved[sample]["疑點"]) == (
             rows[sample]["依據"],
@@ -1706,3 +1700,26 @@ def test_windows_open_workbook_rejects_replacement_without_losing_previous_bytes
             )
     assert destination.read_bytes() == old
     assert not list(config.output_dir.glob(".xic-targeted-publish-*"))
+
+
+def test_explicit_workbook_path_is_independent_of_default_output_directory(tmp_path):
+    config, target, output = production_case(tmp_path)
+    request = build_targeted_application_request(
+        config, [target], injection_order={"SampleA": 1}
+    )
+    batch = complete_targeted_fixture(request, output)
+    unavailable = tmp_path / "not-a-directory"
+    unavailable.write_text("leave me alone")
+    batch = replace(batch, config=replace(config, output_dir=unavailable))
+    path = tmp_path / "delivery" / "results.xlsx"
+    path.parent.mkdir()
+    path.write_bytes(b"earlier version")
+    assert publish_targeted_outputs(
+        batch, excel_output_path=path, collision_policy=WorkbookCollisionPolicy.REPLACE
+    ) == (path,)
+    workbook = load_workbook(path, read_only=True)
+    try:
+        assert workbook["XIC Results"]["A2"].value == "SampleA"
+    finally:
+        workbook.close()
+    assert unavailable.read_text() == "leave me alone"

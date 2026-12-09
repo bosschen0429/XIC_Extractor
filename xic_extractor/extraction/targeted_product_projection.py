@@ -19,6 +19,7 @@ from xic_extractor.peak_detection.selection_decision import (
 )
 
 if TYPE_CHECKING:
+    from xic_extractor.evidence.neutral_loss import CandidateMS2Evidence
     from xic_extractor.extraction.result_models import ExtractionResult
 
 
@@ -79,13 +80,11 @@ def project_targeted_result(
                 not_counted, ("identification_method_not_supported",)
             )
     return build_targeted_product_projection(
-        TargetedProductContext(
-            role=result.role or ("ISTD" if target.is_istd else "Analyte"),
-            neutral_loss_required=target.neutral_loss_da is not None,
-        ),
+        TargetedProductContext.for_target(target),
         rt=result.reported_rt,
         area=result.reported_peak_area,
         cid_nl_supported=result.selected_cid_nl_supported,
+        nl_evidence=result.candidate_ms2_evidence,
         support_reasons=support,
         review_reasons=review,
         conflict_reasons=conflicts,
@@ -226,16 +225,7 @@ def paired_istd_positions(
         deviation = rt - counted_istd[sample] - center
         if abs(deviation) > tolerance:
             off_position[sample] = deviation
-        elif (
-            not projection.counted_detection
-            and not projection.conflict_reasons
-            and not projection.exclusion_reasons
-            and (
-                _COHERENT_MS1_PEAK <= set(projection.support_reasons)
-                or _BACKFILL_LOCALIZATION in projection.support_reasons
-            )
-            and set(projection.not_counted_reasons) <= _MISSING_DIRECT_NL_NOT_COUNTED
-        ):
+        elif projection.basis == "paired_istd_identity_required":
             identified.add(sample)
     return PairedIstdPositions(frozenset(identified), off_position)
 
@@ -283,6 +273,7 @@ def build_targeted_product_projection(
     rt: float | None,
     area: float | None,
     cid_nl_supported: bool = False,
+    nl_evidence: CandidateMS2Evidence | None = None,
     backfill_supported: bool = False,
     paired_istd_identity: bool = False,
     support_reasons: tuple[str, ...] = (),
@@ -319,34 +310,27 @@ def build_targeted_product_projection(
         not_counted = _merge_reasons(not_counted, ("cid_nl_method_not_supported",))
     exclusions = _stable_reasons(exclusion_reasons)
 
-    missing_ms1 = _missing_positive_ms1_peak(rt, area)
-    if exclusions:
-        return _projection(
-            "excluded",
-            support,
-            review,
-            conflicts,
-            not_counted,
-            exclusions,
+    nl = (
+        nl_evidence.nl_status if context.neutral_loss_required and nl_evidence else None
+    )
+
+    def decision(state: ProductState, basis: str) -> TargetedProductProjection:
+        return TargetedProductProjection(
+            state, basis, support, review, conflicts, not_counted, exclusions
         )
-    if conflicts:
-        return _projection(
-            "ambiguous",
-            support,
-            review,
-            conflicts,
-            not_counted,
-            exclusions,
+
+    if exclusions or conflicts:
+        basis = (
+            "targeted_shared_ion_region"
+            if "targeted_shared_ion_region" in conflicts
+            else "ambiguous_evidence"
+            if conflicts
+            else exclusions[0]
         )
-    if missing_ms1:
-        return _projection(
-            "not_counted",
-            support,
-            review,
-            conflicts,
-            ("missing_positive_ms1_peak",),
-            exclusions,
-        )
+        return decision("excluded" if exclusions else "ambiguous", basis)
+    if _missing_positive_ms1_peak(rt, area):
+        not_counted = ("missing_positive_ms1_peak",)
+        return decision("not_counted", not_counted[0])
 
     if backfill_supported and not context.is_istd:
         support = _merge_reasons(support, (_BACKFILL_LOCALIZATION,))
@@ -378,79 +362,53 @@ def build_targeted_product_projection(
         )
 
     if not_counted:
-        return _projection(
-            "not_counted",
-            support,
-            review,
-            conflicts,
-            not_counted,
-            exclusions,
+        qualified = (
+            _COHERENT_MS1_PEAK <= set(support) or _BACKFILL_LOCALIZATION in support
         )
+        if "identification_method_not_supported" in not_counted:
+            basis = "identification_method_not_supported"
+        elif "missing_positive_ms1_peak" in not_counted:
+            basis = "missing_positive_ms1_peak"
+        elif (
+            not qualified
+            and "ms1_peak_present" in support
+            and "trace_morphology_review" in review
+        ):
+            basis = "trace_morphology_review"
+        elif set(not_counted) <= _MISSING_DIRECT_NL_NOT_COUNTED:
+            if context.has_paired_istd:
+                basis = (
+                    "paired_istd_identity_required"
+                    if qualified
+                    else "trace_morphology_review"
+                )
+            elif nl == "WARN":
+                basis = "neutral_loss_mass_warning"
+            elif nl == "NO_MS2" or (
+                nl != "NL_FAIL" and "missing_ms2_policy_not_counted" in not_counted
+            ):
+                basis = "missing_ms2_policy_not_counted"
+            else:
+                basis = "cid_nl_method_not_supported"
+        else:
+            basis = next(
+                r for r in not_counted if r not in _MISSING_DIRECT_NL_NOT_COUNTED
+            )
+        return decision("not_counted", basis)
 
-    if review:
-        return _projection(
-            "detected_flagged",
-            support,
-            review,
-            conflicts,
-            (),
-            exclusions,
-        )
-    return _projection(
-        "detected_clean",
-        support,
-        review,
-        conflicts,
-        (),
-        exclusions,
-    )
-
-
-def _projection(
-    product_state: ProductState,
-    support_reasons: tuple[str, ...],
-    review_reasons: tuple[str, ...],
-    conflict_reasons: tuple[str, ...],
-    not_counted_reasons: tuple[str, ...],
-    exclusion_reasons: tuple[str, ...],
-) -> TargetedProductProjection:
-    return TargetedProductProjection(
-        product_state=product_state,
-        projection_reason=_projection_reason(
-            product_state,
-            support_reasons,
-            review_reasons,
-            conflict_reasons,
-            not_counted_reasons,
-            exclusion_reasons,
-        ),
-        support_reasons=support_reasons,
-        review_reasons=review_reasons,
-        conflict_reasons=conflict_reasons,
-        not_counted_reasons=not_counted_reasons,
-        exclusion_reasons=exclusion_reasons,
-    )
-
-
-def _projection_reason(
-    product_state: ProductState,
-    support_reasons: tuple[str, ...],
-    review_reasons: tuple[str, ...],
-    conflict_reasons: tuple[str, ...],
-    not_counted_reasons: tuple[str, ...],
-    exclusion_reasons: tuple[str, ...],
-) -> str:
-    sections = [f"decision: {product_state}"]
-    for label, reasons in (
-        ("support", support_reasons),
-        ("review", review_reasons),
-        ("conflict", conflict_reasons),
-        ("not_counted", not_counted_reasons),
-        ("excluded", exclusion_reasons),
-    ):
-        if reasons:
-            sections.append(f"{label}: {', '.join(reasons)}")
-    return "; ".join(sections)
+    if "identification_method_supported" in support:
+        basis = "identification_method_supported"
+    elif "cross_sample_backfill_identity" in support:
+        basis = "cross_sample_backfill_identity"
+    elif "paired_istd_identity" in support:
+        basis = "paired_istd_identity"
+    elif nl == "OK":
+        basis = "candidate_aligned_ms2_nl"
+    elif nl == "WARN":
+        basis = "neutral_loss_mass_warning"
+    else:
+        basis = "ms1_peak_present"
+    return decision("detected_flagged" if review else "detected_clean", basis)
 
 
 def _missing_positive_ms1_peak(rt: float | None, area: float | None) -> bool:

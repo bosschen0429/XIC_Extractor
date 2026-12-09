@@ -607,7 +607,7 @@ def test_curve_history_restores_snapshot_after_pending_load(
     row_button = recorded.get_by_role("button", name="看 S3 的 Analyte XIC", exact=True)
     expect(row_button).to_be_visible()
     row_button.scroll_into_view_if_needed()
-    reading_scroll = page.evaluate("window.scrollY")
+    reading_y = row_button.bounding_box()["y"]
     recorded_view = page.locator("#recorded-review").evaluate(
         "container => container.dataset.viewId"
     )
@@ -625,7 +625,8 @@ def test_curve_history_restores_snapshot_after_pending_load(
     expect(dialog).to_be_visible()
     page.go_back()
     expect(dialog).to_be_hidden()
-    page.wait_for_function("y => Math.abs(window.scrollY - y) < 2", arg=reading_scroll)
+    expect(page.locator("#status")).to_have_class(re.compile(r"\bworking\b"))
+    assert row_button.bounding_box()["y"] == pytest.approx(reading_y, abs=2)
     release.set()
     expect(page.locator("#status")).to_contain_text(
         "診斷曲線已載入", timeout=BACKGROUND_JOB_TIMEOUT_MS

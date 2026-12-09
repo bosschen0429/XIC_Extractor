@@ -175,9 +175,14 @@ def _read_workbook(path: Path) -> dict[str, list[dict[str, str]]]:
                     f"{path}/{name}: 缺少欄位："
                     + "、".join(sorted(required - set(data[0])))
                 )
-            tables[name] = [
-                dict(zip(data[0], row, strict=True)) for row in data[1:] if any(row)
-            ]
+            headers = data[0]
+            tables[name] = []
+            for row in data[1:]:
+                if len(row) > len(headers):
+                    raise ConfigError(f"{path}/{name}: 資料列超出標題欄數。")
+                if any(row):
+                    row.extend([""] * (len(headers) - len(row)))
+                    tables[name].append(dict(zip(headers, row, strict=True)))
         return tables
     finally:
         book.close()
@@ -202,18 +207,9 @@ def _save_workbook(path: Path, tables: Mapping) -> None:
     try:
         for name, (fields, rows) in tables.items():
             sheet = book.create_sheet(name)
-            sheet.append(list(fields))
-            for row in rows:
-                sheet.append(
-                    [
-                        "" if row.get(key) is None else str(row.get(key))
-                        for key in fields
-                    ]
-                )
-            for cells in sheet:
-                for cell in cells:
-                    cell.data_type = "s"
-                    cell.number_format = "@"
+            _write_text_row(sheet, 1, fields)
+            for index, row in enumerate(rows, start=2):
+                _write_text_row(sheet, index, (row.get(key) for key in fields))
             notes = _HEADER_NOTES.get(name, {})
             for cell in sheet[1]:
                 if cell.value in notes:
@@ -238,3 +234,16 @@ def _save_workbook(path: Path, tables: Mapping) -> None:
         book.close()
         if staged is not None:
             staged.unlink(missing_ok=True)
+
+
+def _write_text_row(sheet, index, values):
+    for column, value in enumerate(values, start=1):
+        text = "" if value is None else str(value)
+        cell = sheet.cell(index, column)
+        if len(text) > 32767:
+            raise ConfigError(
+                f"{sheet.title}/{cell.coordinate}: 文字超過 32767 字元，未儲存。"
+            )
+        cell.value = text
+        cell.data_type = "s"
+        cell.number_format = "@"

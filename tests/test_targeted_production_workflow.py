@@ -305,7 +305,7 @@ def test_reported_peak_quality_replaces_only_peak_local_reasons() -> None:
     assert reported.state == "available"
     original = TargetedProductProjection(
         "detected_flagged",
-        "old peak concern",
+        "ms1_peak_present",
         review_reasons=("trace_morphology_review", "sample_review"),
         conflict_reasons=("hard_local_quality_conflict", "sample_conflict"),
     )
@@ -344,7 +344,7 @@ def test_backfill_keeps_peak_shape_review_of_the_peak_it_accepts(same_peak):
     from xic_extractor.extraction.targeted_product_projection import (
         build_targeted_product_projection,
     )
-    from xic_extractor.output.result_labels import doubt_labels
+    from xic_extractor.output.result_labels import result_labels
     from xic_extractor.output.targeted_product_model import TargetedProductContext
 
     def evaluation(apex):
@@ -375,14 +375,6 @@ def test_backfill_keeps_peak_shape_review_of_the_peak_it_accepts(same_peak):
         review_reasons=reported.review_reasons,
         not_counted_reasons=reported.not_counted_reasons,
     )
-    row = {
-        "Counted Detection": "TRUE",
-        "RT": 8.0,
-        "Area": 100.0,
-        "NL": "NO_MS2",
-        "Projection Review Reasons": ";".join(counted.review_reasons),
-        "Projection Not Counted Reasons": ";".join(counted.not_counted_reasons),
-    }
-
-    assert counted.counted_detection is True
-    assert ("峰形不完整" in doubt_labels(row, "ISTD 確認")) is same_peak
+    basis, doubts = result_labels(counted, nl="NO_MS2", has_reported_peak=True)
+    assert basis == "ISTD 確認"
+    assert ("峰形不完整" in doubts) is same_peak

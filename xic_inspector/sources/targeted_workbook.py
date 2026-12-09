@@ -15,10 +15,9 @@ from zipfile import BadZipFile
 from xic_extractor.alignment_explanation.errors import ExplanationError
 from xic_extractor.configuration.delta_mass_table import DELTA_MASS_SHEET
 from xic_extractor.output.targeted_overview import (
-    rows_needing_look,
+    recorded_result_groups,
     summarize_targeted_results,
 )
-from xic_extractor.samples.groups import resolve_sample_group
 from xic_extractor.samples.metadata import recorded_sample_metadata
 from xic_inspector.selection.canonical import CanonicalItem, build_canonical_ref
 from xic_inspector.selection.sampler import sample_cross_sample_sha256
@@ -67,7 +66,12 @@ def _table(book, name: str, required: set[str]) -> list[dict[str, Any]]:
                 f"Targeted XLSX {name} 第 {row_index} 列含不支援的儲存格類型。"
             )
         if any(value is not None for value in row):
-            records.append(dict(zip(headers, row, strict=True)))
+            if len(row) > len(headers):
+                raise ExplanationError(
+                    f"Targeted XLSX {name} 第 {row_index} 列超出標題欄數。"
+                )
+            values = row + (None,) * (len(headers) - len(row))
+            records.append(dict(zip(headers, values, strict=True)))
     return records
 
 
@@ -190,22 +194,13 @@ class TargetedWorkbookSource:
         istd_targets = frozenset(
             row["Label"] for row in self.targets if _role(row) == "istd"
         )
-        sample_groups: dict[str, str] = {}
-        for row in self.records:
-            name = row["SampleName"]
-            group = " ".join(str(row.get("Group") or "").split())
-            if not sample_groups.setdefault(name, group):
-                sample_groups[name] = group
-        context = recorded_sample_metadata(sample_context, list(sample_groups))
-        for name, sample in context.items():
-            if not sample_groups[name] and (
-                sample.group or sample.sample_role is not None
-            ):
-                sample_groups[name] = resolve_sample_group(sample)
+        names = list(dict.fromkeys(row["SampleName"] for row in self.records))
+        context = recorded_sample_metadata(sample_context, names)
+        sample_groups = recorded_result_groups(self.records, context)
         overview = summarize_targeted_results(
             self.records,
-            rows_needing_look(self.records, istd_targets),
             istd_targets=istd_targets,
+            sample_groups=sample_groups,
             roles={
                 name: sample.sample_role
                 for name, sample in context.items()

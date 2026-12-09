@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import asdict
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from openpyxl import Workbook
 
@@ -17,7 +18,7 @@ from xic_extractor.output.sheet_results import _build_data_sheet
 from xic_extractor.output.sheet_targets import _build_targets_sheet
 from xic_extractor.output.targeted_overview import (
     focus_worklist,
-    rows_needing_look,
+    recorded_result_groups,
     summarize_targeted_results,
 )
 from xic_extractor.output.workbook_styles import READING_SHEETS, _excel_text
@@ -27,13 +28,16 @@ from xic_extractor.samples.metadata import (
     SampleMetadata,
 )
 
+if TYPE_CHECKING:
+    from xic_extractor.output.messages import DiagnosticRecord
+
 
 def write_workbook_from_rows(
     config: ExtractionConfig,
     targets: list[Target],
     rows: list[dict[str, str]],
     *,
-    diagnostics: list[dict[str, str]],
+    diagnostics: Sequence[DiagnosticRecord],
     output_path: Path,
     sample_context: Sequence[SampleMetadata] = (),
     identification_rows: list[dict] | None = None,
@@ -42,8 +46,10 @@ def write_workbook_from_rows(
     istd_targets = {target.label for target in targets if target.is_istd}
     overview = summarize_targeted_results(
         rows,
-        rows_needing_look(rows, istd_targets),
         istd_targets=istd_targets,
+        sample_groups=recorded_result_groups(
+            rows, {sample.sample_name: sample for sample in sample_context}
+        ),
         roles={
             sample.sample_name: sample.sample_role
             for sample in sample_context

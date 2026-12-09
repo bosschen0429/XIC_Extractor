@@ -26,9 +26,8 @@ from xic_extractor.extraction.result_models import (
     RunOutput,
 )
 from xic_extractor.extraction.targeted_capture_population import (
+    ResultsBySample,
     build_targeted_capture_population,
-    targeted_capture_candidate_id,
-    targeted_signal_processing_profile,
 )
 from xic_extractor.extraction.targeted_cid_nl_assessment import (
     assess_targeted_cid_nl_samples,
@@ -48,7 +47,6 @@ from xic_extractor.processing_identity import (
 )
 from xic_extractor.raw.source_binding import stat_identity
 from xic_extractor.samples.analysis_set import discover_raw_files
-from xic_extractor.samples.metadata import SampleMetadata
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,9 +78,7 @@ class _PreparedTargetedProductionWorkflow:
 
     acquisition_sources: Mapping[str, AcquisitionSourceIdentity]
     rt_frame: SampleRtFrame
-    samples: tuple[SampleMetadata, ...]
-    targets: tuple[Target, ...]
-    results_by_sample: tuple[tuple[SampleMetadata, FileResult], ...]
+    results_by_sample: ResultsBySample
 
 
 def execute_targeted_production_workflow(
@@ -97,7 +93,7 @@ def execute_targeted_production_workflow(
         request, acquisition_evidence, expected_inputs=expected_inputs
     )
     measurements = tuple(
-        _execute_target(prepared, request, target) for target in prepared.targets
+        _execute_target(prepared, request, target) for target in request.targets
     )
     return TargetedBatchResult(
         config=request.config,
@@ -121,62 +117,16 @@ def _prepare_targeted_production_workflow(
 
     _validate_targeted_production_input_snapshot(request, expected_inputs)
     resolved_inputs = expected_inputs.resolved_inputs
-    raw_paths = resolved_inputs.raw_paths
-    if len(raw_paths) != len(acquisition_evidence.file_results):
-        raise RuntimeError("Targeted acquisition returned partial sample coverage")
-    results_by_raw_path = _bind_results_to_raw_paths(
-        raw_paths,
-        acquisition_evidence.file_results,
+    results_by_sample = _bind_sample_results(
+        resolved_inputs, acquisition_evidence.file_results
     )
-    samples = tuple(
-        replace(
-            entry.metadata,
-            sample_name=file_result.sample_name,
-            injection_order=resolved_inputs.injections.required_order(entry.raw_stem),
-        )
-        for entry, (_, file_result) in zip(
-            resolved_inputs.samples, results_by_raw_path, strict=True
-        )
-    )
-    targets = request.targets
-    profile = targeted_signal_processing_profile(request.config)
-    physical_evaluations = {}
-    for sample, (_, file_result) in zip(
-        samples,
-        results_by_raw_path,
-        strict=True,
-    ):
-        for target in targets:
-            result = file_result.results.get(target.label)
-            if result is not None and result.physical_evaluation is not None:
-                candidate_id = targeted_capture_candidate_id(target, sample)
-                physical_evaluations[candidate_id] = result.physical_evaluation
-                for index, evaluation in enumerate(
-                    result.candidate_physical_evaluations
-                ):
-                    physical_evaluations[f"{candidate_id}:universe:{index}"] = (
-                        evaluation
-                    )
-    if any(
-        evaluation.prepared.profile != profile
-        for evaluation in physical_evaluations.values()
-    ):
-        raise RuntimeError("Targeted acquisition crossed its configured signal profile")
     return _PreparedTargetedProductionWorkflow(
         acquisition_sources=expected_inputs.acquisition_sources,
         rt_frame=SampleRtFrame.from_samples(
-            samples, injections=resolved_inputs.injections
+            tuple(sample for sample, _ in results_by_sample),
+            injections=resolved_inputs.injections,
         ),
-        samples=samples,
-        targets=targets,
-        results_by_sample=tuple(
-            (sample, file_result)
-            for sample, (_, file_result) in zip(
-                samples,
-                results_by_raw_path,
-                strict=True,
-            )
-        ),
+        results_by_sample=results_by_sample,
     )
 
 
@@ -266,10 +216,12 @@ def _source_states_match(
         return False
 
 
-def _bind_results_to_raw_paths(
-    raw_paths: tuple[Path, ...],
+def _bind_sample_results(
+    inputs: ResolvedTargetedInputs,
     file_results: list[FileResult],
-) -> tuple[tuple[Path, FileResult], ...]:
+) -> ResultsBySample:
+    if len(inputs.samples) != len(file_results):
+        raise RuntimeError("Targeted acquisition returned partial sample coverage")
     results_by_sample: dict[str, FileResult] = {}
     for file_result in file_results:
         if file_result.error:
@@ -282,13 +234,21 @@ def _bind_results_to_raw_paths(
                 "Targeted acquisition returned duplicate sample identities"
             )
         results_by_sample[file_result.sample_name] = file_result
-    raw_stems = {path.stem for path in raw_paths}
-    result_names = set(results_by_sample)
-    if result_names != raw_stems:
+    if results_by_sample.keys() != {entry.raw_path.stem for entry in inputs.samples}:
         raise RuntimeError(
             "Targeted acquisition sample identities do not match resolved RAW inputs"
         )
-    return tuple((path, results_by_sample[path.stem]) for path in raw_paths)
+    return tuple(
+        (
+            replace(
+                entry.metadata,
+                sample_name=entry.raw_path.stem,
+                injection_order=inputs.injections.required_order(entry.raw_stem),
+            ),
+            results_by_sample[entry.raw_path.stem],
+        )
+        for entry in inputs.samples
+    )
 
 
 def _execute_target(
@@ -299,7 +259,6 @@ def _execute_target(
     population = build_targeted_capture_population(
         target=target,
         acquisition_sources=context.acquisition_sources,
-        samples=context.samples,
         results_by_sample=context.results_by_sample,
         config=request.config,
     )
@@ -313,7 +272,7 @@ def _execute_target(
         alignment_config=alignment_config,
         rt_frame=context.rt_frame,
         paired_target=next(
-            (item for item in context.targets if item.label == target.istd_pair),
+            (item for item in request.targets if item.label == target.istd_pair),
             None,
         ),
     )

@@ -10,7 +10,6 @@ from tests.raw_header_fakes import install_fake_raw_headers
 from tests.targeted_fixtures import ScopedMs2WindowReader
 from xic_extractor.configuration.models import ExtractionConfig, Target
 from xic_extractor.output.excel_pipeline import (
-    _diagnostics_to_rows,
     _run_output_to_long_rows,
 )
 from xic_extractor.raw.errors import RawReaderError
@@ -951,9 +950,12 @@ def test_shared_ion_region_keeps_ms1_only_and_confirmed_nl_distinct(
             output.file_results[0].results[row["Target"]].targeted_product_projection
         )
         assert projection is not None and projection.product_state == "detected_flagged"
-        assert not row["Projection Conflict Reasons"]
+        assert not projection.conflict_reasons
         assert "共用離子區段（" in row["疑點"]
-        assert "targeted_shared_ion_region:" in row["Projection Review Reasons"]
+        assert any(
+            reason.startswith("targeted_shared_ion_region:")
+            for reason in projection.review_reasons
+        )
 
 
 @pytest.mark.parametrize("outside_height", [0.0, 50000.0])
@@ -1361,10 +1363,10 @@ def test_run_does_not_publish_peak_nl_without_a_physical_peak(
         for key in ("RT", "Int", "Area", "PeakStart", "PeakEnd", "PeakWidth")
     )
     assert row["NL"] == ""
-    diagnostics = _diagnostics_to_rows(output.diagnostics)
-    assert diagnostics[0]["Issue"] == "PEAK_NOT_FOUND"
-    assert diagnostics[0]["Target"] == "WithNL"
-    assert diagnostics[0]["Reason"] == "Physical peak unavailable: peak_not_found"
+    event = output.diagnostics[0]
+    assert event.issue == "PEAK_NOT_FOUND"
+    assert event.target_label == "WithNL"
+    assert event.reason == "Physical peak unavailable: peak_not_found"
 
 
 def test_formal_run_does_not_publish_on_raw_read_failure(
@@ -1407,11 +1409,11 @@ def test_acquisition_records_file_error_and_continues(
     output = _run(config, targets)
 
     assert output.file_results[1].sample_name == "Good"
-    diagnostics = _diagnostics_to_rows(output.diagnostics)
-    assert diagnostics[0]["SampleName"] == "Bad"
-    assert diagnostics[0]["Target"] == ""
-    assert diagnostics[0]["Issue"] == "FILE_ERROR"
-    assert "file locked" in diagnostics[0]["Reason"]
+    event = output.diagnostics[0]
+    assert event.sample_name == "Bad"
+    assert event.target_label == ""
+    assert event.issue == "FILE_ERROR"
+    assert "file locked" in event.reason
     assert output.file_results[0].error is not None
 
 
@@ -1479,10 +1481,9 @@ def test_istd_no_ms2_keeps_ms1_peak_and_writes_evidence_diagnostic(
     assert float(row["Area"]) == pytest.approx(
         5000 * 0.08 * math.sqrt(2 * math.pi) * 60, rel=0.05
     )
-    diagnostics = _diagnostics_to_rows(output.diagnostics)
     assert any(
-        record["Target"] == "ISTD" and record["Issue"] == "NO_MS2"
-        for record in diagnostics
+        record.target_label == "ISTD" and record.issue == "NO_MS2"
+        for record in output.diagnostics
     )
 
 
@@ -1664,11 +1665,11 @@ def test_paired_analyte_keeps_its_own_measurements_without_borrowing_istd_suppor
     assert row["Counted Detection"] == ("TRUE" if nl_match else "FALSE")
     if not nl_match:
         assert projection.product_state == "not_counted"
-        assert "cid_nl_method_not_supported" in row["Projection Not Counted Reasons"]
+        assert "cid_nl_method_not_supported" in projection.not_counted_reasons
     elif analyte_rt < window[0]:
         assert projection.product_state == "detected_flagged"
-        assert "targeted_reference_displacement" in row["Projection Review Reasons"]
-        assert not row["Projection Conflict Reasons"]
+        assert "targeted_reference_displacement" in projection.review_reasons
+        assert not projection.conflict_reasons
         assert all(d.issue != "NL_ANCHOR_FALLBACK" for d in output.diagnostics)
     mismatches = [
         d.reason

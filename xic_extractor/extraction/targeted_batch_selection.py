@@ -61,13 +61,11 @@ def _with_context_reasons(
     return replace(
         result,
         targeted_product_projection=build_targeted_product_projection(
-            TargetedProductContext(
-                role="ISTD" if target.is_istd else "Analyte",
-                neutral_loss_required=target.neutral_loss_da is not None,
-            ),
+            TargetedProductContext.for_target(target),
             rt=result.reported_rt,
             area=result.reported_peak_area,
             cid_nl_supported=result.selected_cid_nl_supported,
+            nl_evidence=result.candidate_ms2_evidence,
             support_reasons=projection.support_reasons,
             review_reasons=tuple(dict.fromkeys((*projection.review_reasons, *review))),
             conflict_reasons=tuple(

@@ -336,3 +336,52 @@ def test_workbook_rejects_retired_target_fields(tmp_path, field):
     book.close()
     with pytest.raises(ConfigError, match=field):
         files.load_target_list(path)
+
+
+def test_streamed_workbook_allows_omitted_trailing_blank_cells(tmp_path):
+    from openpyxl import Workbook
+
+    path = tmp_path / "streamed.xlsx"
+    book = Workbook(write_only=True)
+    sheet = book.create_sheet("Targets")
+    sheet.append(["label", "mz", "expected_rt_min", "role", "istd_pair"])
+    sheet.append(["A", 250, 1.5, "analyte"])
+    book.save(path)
+    (target,) = files.load_target_list(path).targets
+    assert (target.label, target.istd_pair) == ("A", "")
+
+
+def test_run_metadata_identifies_delta_mass_settings(tmp_path):
+    from xic_extractor.configuration.loader import prepare_targeted_config
+    from xic_extractor.output.metadata import build_metadata_rows
+
+    config_dir = _workspace(tmp_path)
+    rows = targeted_rows()
+    rows[0]["delta_mass_mz"] = "+1.0034"
+    path = tmp_path / "targets.xlsx"
+
+    def published_hash(ppm):
+        target_list = files.create_target_list(
+            rows, delta_mass={"settings": {"mz_tolerance_ppm": ppm}}
+        )
+        files.save_target_list(target_list, path)
+        prepared = prepare_targeted_config(config_dir, target_list_path=path)
+        try:
+            return dict(build_metadata_rows(prepared.config))["target_config_hash"]
+        finally:
+            prepared.cleanup()
+
+    narrow = published_hash(5)
+    assert narrow == published_hash(5)
+    assert narrow != published_hash(20)
+
+
+def test_overlong_target_note_does_not_overwrite_the_saved_list(tmp_path):
+    path = tmp_path / "shared.xlsx"
+    rows = targeted_rows()
+    files.save_target_list(files.create_target_list(rows), path)
+    original = path.read_bytes()
+    rows[0]["note"] = "x" * 32767 + "!"
+    with pytest.raises(ConfigError, match="32767"):
+        files.save_target_list(files.create_target_list(rows), path)
+    assert path.read_bytes() == original

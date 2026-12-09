@@ -4,7 +4,6 @@ from xic_extractor.output.sheet_area_matrix import build_area_matrix_sheet
 from xic_extractor.output.sheet_overview import build_overview_sheet
 from xic_extractor.output.targeted_overview import (
     focus_worklist,
-    rows_needing_look,
     summarize_targeted_results,
 )
 
@@ -110,9 +109,7 @@ def test_worklist_lists_only_results_that_differ_from_the_majority():
         )
         for row in _saved_rows()
     ]
-    look = rows_needing_look(rows, {"Standard"})
-    overview = summarize_targeted_results(rows, look, istd_targets={"Standard"})
-    assert len(look) == 2
+    overview = summarize_targeted_results(rows, istd_targets={"Standard"})
     worklist = focus_worklist(overview, rows)
     sheet = Workbook().active
     build_overview_sheet(sheet, overview, worklist=worklist, provenance="v1")
@@ -132,7 +129,7 @@ def test_minority_counted_without_a_doubt_shows_its_identity_basis():
         for r in _saved_rows()
         if r["Target"] == "Common"
     ]
-    overview = summarize_targeted_results(rows, [], istd_targets=set())
+    overview = summarize_targeted_results(rows, istd_targets=set())
     [record] = focus_worklist(overview, rows)
     assert (record["Sample"], record["Outcome"], record["依據"], record["疑點"]) == (
         "S3",
@@ -161,7 +158,7 @@ def test_summary_counts_analytes_and_names_only_istds_missing_somewhere():
         for sample in samples
     ]
     istds = {target for target, role in counted if role == "ISTD"}
-    overview = summarize_targeted_results(rows, [], istd_targets=istds)
+    overview = summarize_targeted_results(rows, istd_targets=istds)
     worklist = focus_worklist(overview, rows)
     sheet = Workbook().active
     build_overview_sheet(sheet, overview, worklist=worklist, provenance="v1")
@@ -205,9 +202,7 @@ def test_summary_counts_study_samples_and_names_the_rest():
         ]
         for target in ("Analyte", "ISTD")
     ]
-    overview = summarize_targeted_results(
-        rows, rows_needing_look(rows, {"ISTD"}), istd_targets={"ISTD"}
-    )
+    overview = summarize_targeted_results(rows, istd_targets={"ISTD"})
     worklist = focus_worklist(overview, rows)
     sheet = Workbook().active
     build_overview_sheet(sheet, overview, worklist=worklist, provenance="v1")

@@ -64,6 +64,7 @@ class TargetedSampleCapture:
     """One sample's retained result and, when it has a candidate, its peaks."""
 
     sample: SampleMetadata
+    source: AcquisitionSourceIdentity
     file_result: FileResult
     result: ExtractionResult
     candidate_id: str | None
@@ -91,15 +92,8 @@ class TargetedSampleCapture:
 class TargetedCapturePopulation:
     """Every sample of one Target, with its scope and selected hypotheses."""
 
-    target: Target
-    acquisition_sources: Mapping[str, AcquisitionSourceIdentity]
-    samples: tuple[SampleMetadata, ...]
     scope: TargetSearchScope
     entries: tuple[TargetedSampleCapture, ...]
-
-    @property
-    def ms1_only(self) -> bool:
-        return self.target.neutral_loss_da is None
 
     @property
     def terminal_subjects(self) -> tuple[TerminalSearchObservation, ...]:
@@ -168,14 +162,12 @@ def build_targeted_capture_population(
     *,
     target: Target,
     acquisition_sources: Mapping[str, AcquisitionSourceIdentity],
-    samples: tuple[SampleMetadata, ...],
     results_by_sample: ResultsBySample,
     config: ExtractionConfig,
 ) -> TargetedCapturePopulation:
     """Observe every sample that retained a physical evaluation for ``target``."""
 
     profile = targeted_signal_processing_profile(config)
-    label = target.label
     ms1_only = target.neutral_loss_da is None
     method_subject = None if ms1_only else cid_nl_method_subject_from_target(target)
     method_subject_id = (
@@ -183,166 +175,145 @@ def build_targeted_capture_population(
         if method_subject is None
         else method_subject.method_subject_id
     )
-    candidates = []
-    for sample, file_result in results_by_sample:
-        extraction = file_result.results[label]
-        if extraction.target_label != label:
-            raise RuntimeError(
-                "Targeted acquisition result crossed its declared Target identity"
-            )
-        if extraction.acquisition_trace is None and not ms1_only:
-            if extraction.selected_hypothesis is not None:
-                raise RuntimeError(
-                    "selected Targeted result lost its acquisition trace"
-                )
-            continue
-        if extraction.acquisition_trace is None:
-            if extraction.selected_hypothesis is not None:
-                raise RuntimeError(
-                    "selected Targeted result lost its acquisition trace"
-                )
-            raise RuntimeError(
-                "MS1-only Target is missing retained acquisition evidence"
-            )
-        if extraction.physical_evaluation is not None:
-            candidates.append(
-                (sample, extraction, targeted_capture_candidate_id(target, sample))
-            )
-    bindings = tuple(
-        CaptureCandidateBinding(
-            candidate_id=candidate_id,
-            method_subject_id=method_subject_id,
-            sample_key=sample.sample_name,
+    entries = tuple(
+        _capture_sample(
+            target, sample, file_result, acquisition_sources[sample.raw_stem], profile
         )
-        for sample, _result, candidate_id in candidates
+        for sample, file_result in results_by_sample
     )
     scope = TargetSearchScope(
         schema_version=SEARCH_SCOPE_SCHEMA_VERSION,
-        samples=samples,
+        samples=tuple(entry.sample for entry in entries),
         evidence_providers=(
             ()
             if method_subject is None
-            else (
-                EvidenceProviderBinding(
-                    method_subject_id=method_subject.method_subject_id,
-                ),
-            )
+            else (EvidenceProviderBinding(method_subject_id=method_subject_id),)
         ),
-        capture_bindings=bindings,
+        capture_bindings=tuple(
+            CaptureCandidateBinding(
+                candidate_id=entry.candidate_id,
+                method_subject_id=method_subject_id,
+                sample_key=entry.sample.sample_name,
+            )
+            for entry in entries
+            if entry.candidate_id is not None
+        ),
         target=target,
     )
-    candidate_by_sample = {
-        sample.sample_name: (result, candidate_id)
-        for sample, result, candidate_id in candidates
-    }
-    entries = []
-    for sample, file_result in results_by_sample:
-        result = file_result.results[label]
-        candidate = candidate_by_sample.get(sample.sample_name)
-        if candidate is None:
-            if ms1_only:
-                raise RuntimeError(
-                    "MS1-only Target lost its retained acquisition candidate"
-                )
-            entries.append(
-                TargetedSampleCapture(
-                    sample=sample,
-                    file_result=file_result,
-                    result=result,
-                    candidate_id=None,
-                    selected_observation=None,
-                    observation_universe=(),
-                )
-            )
-            continue
-        result, candidate_id = candidate
-        trace = _target_capture_trace(
-            acquisition_sources[sample.raw_stem],
-            sample,
-            result,
+    return TargetedCapturePopulation(scope=scope, entries=entries)
+
+
+def _capture_sample(
+    target: Target,
+    sample: SampleMetadata,
+    file_result: FileResult,
+    source: AcquisitionSourceIdentity,
+    profile: SignalProcessingProfile,
+) -> TargetedSampleCapture:
+    result = file_result.results[target.label]
+    if result.target_label != target.label:
+        raise RuntimeError(
+            "Targeted acquisition result crossed its declared Target identity"
         )
-        evaluation = result.physical_evaluation
-        selected_observation = (
-            mint_candidate_peak_observation(
-                sample,
-                trace,
-                evaluation,
-                config=config,
-                acquired_trace_provenance=result.acquisition_observation_provenance,
-            )
-            if evaluation is not None and evaluation.state == "available"
-            else None
-        )
+    evaluation = result.physical_evaluation
+    if evaluation is not None and any(
+        item.prepared.profile != profile
+        for item in (evaluation, *result.candidate_physical_evaluations)
+    ):
+        raise RuntimeError("Targeted acquisition crossed its configured signal profile")
+
+    ms1_only = target.neutral_loss_da is None
+    if result.acquisition_trace is None:
+        if result.selected_hypothesis is not None:
+            raise RuntimeError("selected Targeted result lost its acquisition trace")
         if ms1_only:
-            owner_hypothesis = (
-                None
-                if selected_observation is None
-                else compose_ms1_observation_peak_hypothesis(
-                    peak_observation=selected_observation,
-                )
+            raise RuntimeError(
+                "MS1-only Target is missing retained acquisition evidence"
             )
-            entries.append(
-                TargetedSampleCapture(
-                    sample=sample,
-                    file_result=file_result,
-                    result=result,
-                    candidate_id=candidate_id,
-                    selected_observation=selected_observation,
-                    observation_universe=(
-                        () if selected_observation is None else (selected_observation,)
-                    ),
-                    owner_hypothesis=owner_hypothesis,
-                )
+    if evaluation is None and ms1_only:
+        raise RuntimeError("MS1-only Target lost its retained acquisition candidate")
+    if result.acquisition_trace is None or evaluation is None:
+        return TargetedSampleCapture(
+            sample=sample,
+            source=source,
+            file_result=file_result,
+            result=result,
+            candidate_id=None,
+            selected_observation=None,
+            observation_universe=(),
+        )
+
+    trace = bound_acquisition_trace(source, sample, result)
+    selected_observation = (
+        mint_candidate_peak_observation(
+            sample,
+            trace,
+            evaluation,
+            profile=profile,
+            acquired_trace_provenance=result.acquisition_observation_provenance,
+        )
+        if evaluation.state == "available"
+        else None
+    )
+    owner_hypothesis = None
+    if ms1_only:
+        universe = () if selected_observation is None else (selected_observation,)
+        if selected_observation is not None:
+            owner_hypothesis = compose_ms1_observation_peak_hypothesis(
+                peak_observation=selected_observation
             )
-            continue
-        admissible_evaluations = tuple(
-            evaluation
-            for index, evaluation in enumerate(result.candidate_physical_evaluations)
-            if evaluation.state == "available"
-            and (
-                result.context_admissible_candidate_indexes is None
-                or index in result.context_admissible_candidate_indexes
-            )
+    else:
+        universe = _cid_nl_candidate_observations(
+            sample, trace, result, profile, selected_observation
         )
-        alternate_evaluations = tuple(
-            evaluation
-            for evaluation in admissible_evaluations
-            if evaluation is not result.physical_evaluation
-            or selected_observation is None
+    return TargetedSampleCapture(
+        sample=sample,
+        source=source,
+        file_result=file_result,
+        result=result,
+        candidate_id=f"targeted-capture:{target.label}:{sample.sample_name}",
+        selected_observation=selected_observation,
+        observation_universe=universe,
+        owner_hypothesis=owner_hypothesis,
+    )
+
+
+def _cid_nl_candidate_observations(
+    sample: SampleMetadata,
+    trace: Trace,
+    result: ExtractionResult,
+    profile: SignalProcessingProfile,
+    selected_observation: PeakObservation | None,
+) -> tuple[PeakObservation, ...]:
+    admissible_evaluations = tuple(
+        evaluation
+        for index, evaluation in enumerate(result.candidate_physical_evaluations)
+        if evaluation.state == "available"
+        and (
+            result.context_admissible_candidate_indexes is None
+            or index in result.context_admissible_candidate_indexes
         )
-        alternate_observations = iter(
-            mint_physical_peak_observations(
-                sample=sample,
-                trace=trace,
-                evaluations=alternate_evaluations,
-                signal_processing_profile=profile,
-                trace_observation=selected_observation,
-                acquired_trace_provenance=result.acquisition_observation_provenance,
-            )
+    )
+    alternate_evaluations = tuple(
+        evaluation
+        for evaluation in admissible_evaluations
+        if evaluation is not result.physical_evaluation or selected_observation is None
+    )
+    alternate_observations = iter(
+        mint_physical_peak_observations(
+            sample=sample,
+            trace=trace,
+            evaluations=alternate_evaluations,
+            signal_processing_profile=profile,
+            trace_observation=selected_observation,
+            acquired_trace_provenance=result.acquisition_observation_provenance,
         )
-        universe = tuple(
-            selected_observation
-            if evaluation is result.physical_evaluation
-            and selected_observation is not None
-            else next(alternate_observations)
-            for evaluation in admissible_evaluations
-        )
-        entries.append(
-            TargetedSampleCapture(
-                sample=sample,
-                file_result=file_result,
-                result=result,
-                candidate_id=candidate_id,
-                selected_observation=selected_observation,
-                observation_universe=universe,
-            )
-        )
-    return TargetedCapturePopulation(
-        target=target,
-        acquisition_sources=acquisition_sources,
-        samples=samples,
-        scope=scope,
-        entries=tuple(entries),
+    )
+    return tuple(
+        selected_observation
+        if evaluation is result.physical_evaluation and selected_observation is not None
+        else next(alternate_observations)
+        for evaluation in admissible_evaluations
     )
 
 
@@ -371,19 +342,6 @@ def bound_acquisition_trace(
     )
 
 
-def targeted_capture_candidate_id(
-    target: Target,
-    sample: SampleMetadata,
-) -> str:
-    return ":".join(
-        (
-            "targeted-capture",
-            target.label,
-            sample.sample_name,
-        )
-    )
-
-
 def targeted_signal_processing_profile(
     config: ExtractionConfig,
 ) -> SignalProcessingProfile:
@@ -398,24 +356,16 @@ def mint_candidate_peak_observation(
     trace: Trace,
     evaluation: PhysicalPeakEvaluation,
     *,
-    config: ExtractionConfig,
+    profile: SignalProcessingProfile,
     acquired_trace_provenance: PeakObservationGenerationProvenance | None,
 ) -> PeakObservation:
     return mint_physical_peak_observations(
         sample=sample,
         trace=trace,
         evaluations=(evaluation,),
-        signal_processing_profile=targeted_signal_processing_profile(config),
+        signal_processing_profile=profile,
         acquired_trace_provenance=acquired_trace_provenance,
     )[0]
-
-
-def _target_capture_trace(
-    source: AcquisitionSourceIdentity,
-    sample: SampleMetadata,
-    result: ExtractionResult,
-) -> Trace:
-    return bound_acquisition_trace(source, sample, result)
 
 
 __all__ = [
@@ -424,6 +374,5 @@ __all__ = [
     "bound_acquisition_trace",
     "build_targeted_capture_population",
     "mint_candidate_peak_observation",
-    "targeted_capture_candidate_id",
     "targeted_signal_processing_profile",
 ]

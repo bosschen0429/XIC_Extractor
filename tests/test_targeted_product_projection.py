@@ -1,4 +1,4 @@
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 
 import pytest
 
@@ -107,9 +107,12 @@ def _analyte(
     review=(),
     support=_COHERENT,
     backfill=False,
+    **reasons,
 ) -> object:
     return build_targeted_product_projection(
-        TargetedProductContext(role="Analyte", neutral_loss_required=True),
+        TargetedProductContext(
+            role="Analyte", neutral_loss_required=True, has_paired_istd=True
+        ),
         rt=9.1,
         area=2.0e5,
         cid_nl_supported=cid_nl,
@@ -117,6 +120,7 @@ def _analyte(
         backfill_supported=backfill,
         support_reasons=support,
         review_reasons=("plausible_nl_dropout_review", *review),
+        **reasons,
     )
 
 
@@ -254,9 +258,7 @@ def test_uncalibrated_pair_uses_sample_istd_position_and_peak_quality(
         ("exclusion_reasons", "sample_excluded"),
         ("not_counted_reasons", "missing_positive_ms1_peak"),
     ):
-        analyte[field] = _Result(
-            26.04, replace(_analyte(cid_nl=False), **{field: (reason,)})
-        )
+        analyte[field] = _Result(26.04, _analyte(cid_nl=False, **{field: (reason,)}))
         istd[field] = _Result(26.0, _istd())
     if confirmed_count:
         analyte["confirmed"] = _Result(26.05, _analyte(cid_nl=True))

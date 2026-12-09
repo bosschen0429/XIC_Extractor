@@ -1,4 +1,5 @@
 import re
+from dataclasses import replace
 
 import pytest
 
@@ -7,6 +8,7 @@ from scripts.check_architecture_census import (
     targeted_no_write_variants,
     targeted_reason_code_literals,
 )
+from tests.targeted_fixtures import candidate_ms2_evidence
 from xic_extractor.extraction import targeted_product_projection as projection
 from xic_extractor.output import result_labels as labels
 from xic_extractor.output.result_labels import (
@@ -15,6 +17,7 @@ from xic_extractor.output.result_labels import (
     needs_look,
     result_labels,
 )
+from xic_extractor.output.targeted_product_model import TargetedProductContext
 
 NOT_REASON_CODES = frozenset(
     {
@@ -69,22 +72,12 @@ NOT_REASON_CODES = frozenset(
 )
 
 
-_CODES_WITHOUT_A_REVIEW_LABEL = {
-    "ambiguous_evidence",
-    "targeted_cross_sample_region_conflict",
-    labels.SHARED_ION_REGION,
-    "missing_positive_ms1_peak",
-    "identification_method_not_supported",
-    "ms1_peak_present",
+_EVIDENCE_WITHOUT_A_LABEL = {
     "ms1_coherent",
     "trace_coherent",
     "cross_sample_backfill_localization",
-    "identification_method_supported",
-    "cross_sample_backfill_identity",
-    "paired_istd_identity",
     "role_aware_rt_support",
     "paired_istd_anchor_support",
-    "candidate_aligned_ms2_nl",
     "paired_area_ratio_support",
     "chrom_peak_segment_context",
 }
@@ -93,9 +86,8 @@ _CODES_WITHOUT_A_REVIEW_LABEL = {
 def _labelled_codes() -> set[str]:
     return (
         set(labels.REVIEW_LABELS)
-        | _CODES_WITHOUT_A_REVIEW_LABEL
-        | labels.MISSING_NL_NOT_COUNTED
-        | {labels.OFF_PAIRED_ISTD_POSITION, labels.NOT_QUANTIFIABLE}
+        | _EVIDENCE_WITHOUT_A_LABEL
+        | (labels.BASIS_LABELS.keys() - {labels.SEARCHED_NO_OBSERVATION})
         | projection.LOCATING_REVIEWS
         | projection.LOCATING_CONFLICTS
         | set(projection.CONFLICTS_AS_REVIEW)
@@ -121,196 +113,186 @@ def test_every_review_label_is_a_doubt_label():
     assert set(DOUBT_LABELS) - named == {"未符方法條件", "無 MS2", "NL 偏差大"}
 
 
-def _row(**fields: str) -> dict[str, str]:
-    row = {
-        "SampleName": "S1",
-        "Target": "A",
-        "Role": "Analyte",
-        "ISTD Pair": "",
-        "RT": "9.1",
-        "NL": "",
-        "Counted Detection": "TRUE",
-        "Projection Reason": "decision: detected_clean",
-        "Projection Support Reasons": "ms1_peak_present; ms1_coherent; trace_coherent",
-        "Projection Review Reasons": "",
-        "Projection Conflict Reasons": "",
-        "Projection Not Counted Reasons": "",
-    }
-    return row | fields
+_COHERENT = ("ms1_peak_present", "ms1_coherent", "trace_coherent")
 
 
-_NOT_COUNTED = {"Counted Detection": "FALSE"}
-_COHERENT = "ms1_peak_present; ms1_coherent; trace_coherent"
+def _labels(
+    *,
+    nl="",
+    paired_analyte=False,
+    has_reported_peak=True,
+    no_write_reason="",
+    support_reasons=_COHERENT,
+    **reasons,
+):
+    decision = projection.build_targeted_product_projection(
+        TargetedProductContext(
+            role="Analyte",
+            neutral_loss_required=bool(nl),
+            has_paired_istd=paired_analyte,
+        ),
+        nl_evidence=candidate_ms2_evidence(
+            "WARN" if nl.startswith("WARN") else nl, None
+        )
+        if nl
+        else None,
+        cid_nl_supported=not reasons.get("not_counted_reasons"),
+        rt=9.0,
+        area=100.0,
+        support_reasons=support_reasons,
+        **reasons,
+    )
+    if no_write_reason:
+        decision = replace(decision, product_state="not_counted", basis=no_write_reason)
+    return result_labels(decision, nl=nl, has_reported_peak=has_reported_peak)
 
 
 @pytest.mark.parametrize(
     ("fields", "expected"),
     [
-        ({"NL": "OK"}, ("方法確認", "")),
-        ({"NL": "WARN_12.3ppm"}, ("NL 偏差大", "")),
+        ({"nl": "OK"}, ("方法確認", "")),
+        ({"nl": "WARN_12.3ppm"}, ("NL 偏差大", "")),
         ({}, ("MS1 確認", "")),
-        (
-            {"Projection Support Reasons": "identification_method_supported"},
-            ("方法確認", ""),
-        ),
+        ({"support_reasons": ("identification_method_supported",)}, ("方法確認", "")),
         (
             {
-                "NL": "NO_MS2",
-                "Projection Support Reasons": f"{_COHERENT}; paired_istd_identity",
-                "Projection Review Reasons": "missing_ms2_not_observed",
+                "nl": "NO_MS2",
+                "support_reasons": (*_COHERENT, "paired_istd_identity"),
+                "review_reasons": ("missing_ms2_not_observed",),
             },
             ("ISTD 確認", "無 MS2"),
         ),
         (
             {
-                "Role": "ISTD",
-                "NL": "NL_FAIL",
-                "Projection Support Reasons": "cross_sample_backfill_identity",
-                "Projection Review Reasons": "missing_nl_support_review",
+                "nl": "NL_FAIL",
+                "support_reasons": ("cross_sample_backfill_identity",),
+                "review_reasons": ("missing_nl_support_review",),
             },
             ("MS1 確認", "未符方法條件"),
         ),
         (
             {
-                "NL": "WARN_31.0ppm",
-                "Projection Support Reasons": f"{_COHERENT}; paired_istd_identity",
+                "nl": "WARN_31.0ppm",
+                "support_reasons": (*_COHERENT, "paired_istd_identity"),
             },
             ("ISTD 確認", "NL 偏差大"),
         ),
         (
             {
-                "Role": "ISTD",
-                "NL": "WARN_31.0ppm",
-                "Projection Support Reasons": "cross_sample_backfill_identity",
+                "nl": "WARN_31.0ppm",
+                "support_reasons": ("cross_sample_backfill_identity",),
             },
             ("MS1 確認", "NL 偏差大"),
         ),
         (
             {
-                "Projection Review Reasons": (
-                    "targeted_reference_displacement;"
-                    " targeted_acquired_signal_gaps;"
-                    " targeted_retention_transfer_uncertain;"
-                    " insufficient_typed_evidence"
+                "review_reasons": (
+                    "targeted_reference_displacement",
+                    "targeted_acquired_signal_gaps",
+                    "targeted_retention_transfer_uncertain",
+                    "insufficient_typed_evidence",
                 )
             },
             ("MS1 確認", "峰形不完整、RT 偏移"),
         ),
         (
             {
-                "Projection Review Reasons": (
-                    "targeted_shared_ion_region:B%2F1,C; targeted_competing_regions"
+                "review_reasons": (
+                    "targeted_shared_ion_region:B%2F1,C",
+                    "targeted_competing_regions",
                 )
             },
             ("MS1 確認", "多個候選峰、共用離子區段（B/1 / C）"),
         ),
-    ],
-)
-def test_counted_results_name_their_identity_and_doubts(fields, expected):
-    assert _labels_without_repeat(_row(**fields)) == expected
-
-
-def _labels_without_repeat(row: dict[str, str]) -> tuple[str, str]:
-    basis, doubts = result_labels(row)
-    assert basis not in doubts.split("、")
-    if row["RT"] not in {"", "ND", "ERROR"} and row["NL"] not in {"", "OK"}:
-        assert {basis, *doubts.split("、")} & {
-            "未符方法條件",
-            "無 MS2",
-            "NL 偏差大",
-            "ISTD 未計入",
-        }
-    return basis, doubts
-
-
-@pytest.mark.parametrize(
-    ("fields", "expected"),
-    [
         (
             {
-                "RT": "ND",
-                "Projection Reason": labels.SEARCHED_NO_OBSERVATION,
-                "Projection Review Reasons": "targeted_no_plausible_measurable_region",
+                "has_reported_peak": False,
+                "no_write_reason": labels.SEARCHED_NO_OBSERVATION,
+                "review_reasons": ("targeted_no_plausible_measurable_region",),
             },
             ("無可用 MS1 峰", ""),
         ),
         (
             {
-                "RT": "ND",
-                "Projection Reason": labels.OFF_PAIRED_ISTD_POSITION,
-                "Projection Review Reasons": (
-                    "plausible_nl_dropout_review; targeted_competing_regions"
+                "has_reported_peak": False,
+                "no_write_reason": labels.OFF_PAIRED_ISTD_POSITION,
+                "review_reasons": (
+                    "plausible_nl_dropout_review",
+                    "targeted_competing_regions",
                 ),
-                "Projection Not Counted Reasons": "cid_nl_method_not_supported",
+                "not_counted_reasons": ("cid_nl_method_not_supported",),
             },
             ("偏離 ISTD 位置", ""),
         ),
         (
             {
-                "RT": "",
-                "Projection Reason": labels.NOT_QUANTIFIABLE,
+                "has_reported_peak": False,
+                "no_write_reason": labels.NOT_QUANTIFIABLE,
             },
             ("不足以定量", ""),
         ),
         (
             {
-                "NL": "NO_MS2",
-                "ISTD Pair": "d3-A",
-                "Projection Support Reasons": "ms1_peak_present",
-                "Projection Review Reasons": "trace_morphology_review",
-                "Projection Not Counted Reasons": "missing_ms2_policy_not_counted",
+                "nl": "NO_MS2",
+                "paired_analyte": True,
+                "support_reasons": ("ms1_peak_present",),
+                "review_reasons": ("trace_morphology_review",),
+                "not_counted_reasons": ("missing_ms2_policy_not_counted",),
             },
             ("峰形不完整", "無 MS2"),
         ),
         (
             {
-                "NL": "NL_FAIL",
-                "ISTD Pair": "d3-A",
-                "Projection Review Reasons": "plausible_nl_dropout_review",
-                "Projection Not Counted Reasons": "cid_nl_method_not_supported",
+                "nl": "NL_FAIL",
+                "paired_analyte": True,
+                "review_reasons": ("plausible_nl_dropout_review",),
+                "not_counted_reasons": ("cid_nl_method_not_supported",),
             },
             ("ISTD 未計入", ""),
         ),
         (
             {
-                "NL": "NO_MS2",
-                "Projection Review Reasons": "missing_ms2_not_observed",
-                "Projection Not Counted Reasons": "missing_ms2_policy_not_counted",
+                "nl": "NO_MS2",
+                "review_reasons": ("missing_ms2_not_observed",),
+                "not_counted_reasons": ("missing_ms2_policy_not_counted",),
             },
             ("無 MS2", ""),
         ),
         (
             {
-                "Role": "ISTD",
-                "NL": "NL_FAIL",
-                "Projection Not Counted Reasons": "cid_nl_method_not_supported",
+                "nl": "NL_FAIL",
+                "not_counted_reasons": ("cid_nl_method_not_supported",),
             },
             ("未符方法條件", ""),
         ),
         (
-            {"Projection Not Counted Reasons": "identification_method_not_supported"},
+            {
+                "not_counted_reasons": ("identification_method_not_supported",),
+            },
             ("未符方法條件", ""),
         ),
         (
-            {"Projection Conflict Reasons": "ambiguous_evidence"},
+            {
+                "conflict_reasons": ("ambiguous_evidence",),
+            },
             ("多個候選峰", ""),
         ),
         (
             {
-                "Projection Conflict Reasons": "targeted_shared_ion_region",
-                "Projection Review Reasons": "targeted_shared_ion_region:B",
+                "conflict_reasons": ("targeted_shared_ion_region",),
+                "review_reasons": ("targeted_shared_ion_region:B",),
             },
             ("共用離子區段（B）", ""),
         ),
     ],
 )
-def test_uncounted_results_name_the_fact_that_decided_them(fields, expected):
-    assert _labels_without_repeat(_row(**_NOT_COUNTED, **fields)) == expected
+def test_reported_decision_names_its_basis_and_remaining_doubts(fields, expected):
+    assert _labels(**fields) == expected
 
 
 def test_an_unknown_saved_code_fails_instead_of_disappearing():
     with pytest.raises(ValueError, match="new_review_code"):
-        result_labels(_row(**{"Projection Review Reasons": "new_review_code"}))
+        _labels(review_reasons=("new_review_code",))
 
 
 def test_needs_look_follows_the_label_table():

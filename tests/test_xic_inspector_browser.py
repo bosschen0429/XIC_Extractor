@@ -1406,6 +1406,39 @@ def test_targeted_rows_keep_rare_detection_and_labels_in_place(review_page, tmp_
     expect(method).not_to_contain_text("樣本適用範圍")
 
 
+def test_paired_istd_badge_preserves_missing_and_negative_decisions(
+    review_page, tmp_path
+):
+    from openpyxl import load_workbook
+
+    path = write_rare_detection_workbook(tmp_path / "missing-count.xlsx")
+    book = load_workbook(path)
+    results = book["XIC Results"]
+    results["I3"].value = None
+    results["I5"] = False
+    book.save(path)
+    book.close()
+    payload = prepare_report(
+        path, SelectionRequest(strategy="query", target_ids=("Analyte", "ISTD"))
+    ).payload
+    page = review_page
+    page.set_content('<div id="host"></div>')
+    _load_view_assets(page)
+    page.evaluate(
+        """payload => XicInspector.mount(
+        document.getElementById('host'), payload, {mode:'result'})""",
+        payload,
+    )
+    analyte, istd = page.locator(".tgt-table").all()
+    for index, outcome in enumerate(("未記錄", "未計入", "已計入")):
+        expect(istd.locator(".tgt-counted").nth(index)).to_have_text(outcome)
+        badge = analyte.locator(".tgt-istd").nth(index).locator(".tgt-badge")
+        if outcome == "已計入":
+            expect(badge).to_have_count(0)
+        else:
+            expect(badge).to_have_text(f"ISTD {outcome}")
+
+
 def test_targeted_result_opens_on_the_rows_to_check_first(review_page, tmp_path):
     from tests.xic_inspector_targeted_workbook_fixtures import (
         write_rare_detection_workbook,

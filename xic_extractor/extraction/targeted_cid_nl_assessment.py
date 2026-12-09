@@ -29,17 +29,16 @@ def assess_targeted_cid_nl_samples(
 ) -> tuple[tuple[SampleMetadata, CidNlMethodAssessment], ...]:
     """Assess every sample of a CID-NL Target; an MS1-only Target has none."""
 
-    if population.ms1_only:
+    target = population.scope.target
+    if target.neutral_loss_da is None:
         return ()
     return tuple(
         (
             entry.sample,
             _assess_sample(
-                target=population.target,
+                target=target,
                 sample=entry.sample,
-                acquisition_source=population.acquisition_sources[
-                    entry.sample.raw_stem
-                ],
+                acquisition_source=entry.source,
                 result=entry.result,
                 candidate_peaks=entry.observation_universe,
             ),

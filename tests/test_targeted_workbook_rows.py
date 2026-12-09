@@ -15,8 +15,12 @@ from xic_extractor.extraction.result_models import (
     FileResult,
     RunOutput,
 )
+from xic_extractor.extraction.targeted_product_projection import (
+    build_targeted_product_projection,
+)
 from xic_extractor.output.excel_pipeline import _run_output_to_long_rows
 from xic_extractor.output.targeted_product_model import (
+    TargetedProductContext,
     TargetedProductProjection,
 )
 from xic_extractor.peak_detection.hypotheses import (
@@ -90,11 +94,14 @@ def _result(*, nl: CandidateMS2Evidence | None = None) -> ExtractionResult:
         reason="concerns: local_sn (minor)",
         prior_rt=None,
         quality_flags=("too_broad",),
-        targeted_product_projection=TargetedProductProjection(
-            product_state="detected_flagged",
-            projection_reason=(
-                "decision: detected_flagged; review: targeted_acquired_signal_gaps"
+        targeted_product_projection=build_targeted_product_projection(
+            TargetedProductContext(
+                role="Analyte", neutral_loss_required=nl is not None
             ),
+            rt=9.0,
+            area=123.45,
+            nl_evidence=nl,
+            cid_nl_supported=True,
             support_reasons=("ms1_peak_present",),
             review_reasons=("targeted_acquired_signal_gaps",),
         ),
@@ -129,10 +136,7 @@ def test_not_counted_product_projection_preserves_matrix_peak_values() -> None:
         _result(nl=candidate_ms2_evidence("NL_FAIL", 125.0)),
         targeted_product_projection=TargetedProductProjection(
             product_state="not_counted",
-            projection_reason=(
-                "decision: not_counted; not_counted: "
-                "identification_method_not_supported"
-            ),
+            basis="identification_method_not_supported",
             support_reasons=("ms1_peak_present",),
             not_counted_reasons=("identification_method_not_supported",),
         ),
@@ -160,10 +164,7 @@ def test_long_labels_name_a_conflict_without_repeating_support() -> None:
     target = _target("WithNL")
     projection = TargetedProductProjection(
         product_state="ambiguous",
-        projection_reason=(
-            "decision: ambiguous; support: ms1_coherent, candidate_aligned_ms2_nl; "
-            "conflict: ambiguous_evidence"
-        ),
+        basis="ambiguous_evidence",
         support_reasons=("ms1_coherent", "candidate_aligned_ms2_nl"),
         conflict_reasons=("ambiguous_evidence",),
     )
@@ -176,9 +177,6 @@ def test_long_labels_name_a_conflict_without_repeating_support() -> None:
     assert row["RT"] == "9.0000"
     assert row["Area"] == "123.45"
     assert row["Counted Detection"] == "FALSE"
-    assert row["Projection Reason"] == projection.projection_reason
-    assert row["Projection Support Reasons"] == "ms1_coherent; candidate_aligned_ms2_nl"
-    assert row["Projection Conflict Reasons"] == "ambiguous_evidence"
 
 
 def test_workbook_rows_project_selected_integration_values_when_present() -> None:
@@ -255,7 +253,9 @@ def test_not_quantifiable_row_is_blank_not_zero_or_absence():
         peak_result=replace(result.peak_result, selected_candidate=None, candidates=()),
         selected_hypothesis=None,
         targeted_product_projection=TargetedProductProjection(
-            "not_counted", "finalized_not_quantifiable"
+            "not_counted",
+            "finalized_not_quantifiable",
+            no_write_reason="finalized_not_quantifiable",
         ),
     )
     row = _run_output_to_long_rows(
@@ -269,7 +269,7 @@ def test_not_quantifiable_row_is_blank_not_zero_or_absence():
 
 _IDENTIFIED = TargetedProductProjection(
     product_state="detected_flagged",
-    projection_reason="decision: detected_flagged",
+    basis="paired_istd_identity",
     support_reasons=("ms1_peak_present", "paired_istd_identity"),
     review_reasons=("missing_nl_support_review",),
 )

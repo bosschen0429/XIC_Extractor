@@ -15,7 +15,6 @@ from xic_extractor.alignment.backfill.istd_anchored import (
 )
 from xic_extractor.alignment.cell_observation.observations import CidNlCellGroupSupport
 from xic_extractor.alignment.config import AlignmentConfig
-from xic_extractor.alignment.result.scientific_alignment import ObservedSearchSubject
 from xic_extractor.alignment.rt_frame import RtFrame
 from xic_extractor.configuration.models import ExtractionConfig, Target
 from xic_extractor.extraction.target_extraction import (
@@ -26,6 +25,7 @@ from xic_extractor.extraction.targeted_capture_population import (
     TargetedCapturePopulation,
     bound_acquisition_trace,
     mint_candidate_peak_observation,
+    targeted_signal_processing_profile,
 )
 from xic_extractor.peak_detection.observations import PeakObservation
 from xic_extractor.peak_detection.peak_hypothesis_identity import (
@@ -44,26 +44,25 @@ def resolve_targeted_istd_backfill(
 ) -> IstdAnchoredBackfill:
     """Backfill samples without their own SUPPORT from a Target's SUPPORT peers."""
 
-    target = population.target
+    target = population.scope.target
     if not (target.is_istd or target.istd_pair) or not assessments:
         return IstdAnchoredBackfill.none()
     assessment_by_sample = {
         sample.sample_name: assessment for sample, assessment in assessments
     }
-    sample_by_id = {sample.sample_name: sample for sample in population.samples}
     direct_supports = tuple(
         CidNlCellGroupSupport(
-            sample=sample_by_id[item.sample_key],
-            assessment=assessment_by_sample[item.sample_key],
-            hypothesis=item.hypothesis,
+            sample=entry.sample,
+            assessment=assessment_by_sample[entry.sample.sample_name],
+            hypothesis=entry.owner_hypothesis,
         )
-        for item in population.terminal_subjects
-        if isinstance(item, ObservedSearchSubject)
-        and item.hypothesis.method == HYPOTHESIS_METHOD_DDA_CID_NL
+        for entry in population.entries
+        if entry.owner_hypothesis is not None
+        and entry.owner_hypothesis.method == HYPOTHESIS_METHOD_DDA_CID_NL
     )
     return resolve_istd_anchored_backfill(
-        sample_population=population.samples,
-        target=population.target,
+        sample_population=population.scope.samples,
+        target=target,
         direct_supports=direct_supports,
         sample_assessments=assessments,
         paired_istd_observations=lambda: _paired_istd_observations(population, config),
@@ -84,9 +83,10 @@ def _paired_istd_observations(
     population: TargetedCapturePopulation,
     config: ExtractionConfig,
 ) -> tuple[PeakObservation, ...]:
+    profile = targeted_signal_processing_profile(config)
     observations = []
     for entry in population.entries:
-        pair = entry.file_result.results.get(population.target.istd_pair)
+        pair = entry.file_result.results.get(population.scope.target.istd_pair)
         if pair is None or credible_istd_anchor_rt(pair) is None:
             continue
         evaluation = pair.physical_evaluation
@@ -96,12 +96,12 @@ def _paired_istd_observations(
             mint_candidate_peak_observation(
                 entry.sample,
                 bound_acquisition_trace(
-                    population.acquisition_sources[entry.sample.raw_stem],
+                    entry.source,
                     entry.sample,
                     pair,
                 ),
                 evaluation,
-                config=config,
+                profile=profile,
                 acquired_trace_provenance=pair.acquisition_observation_provenance,
             )
         )
