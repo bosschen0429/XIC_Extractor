@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
+from itertools import combinations
 from statistics import median
 
 import numpy as np
@@ -51,7 +52,6 @@ from xic_extractor.alignment.same_mass_elution_order import (
     out_of_place,
     owner_companions,
 )
-from xic_extractor.alignment.shape_consistency import reject_inconsistent_groups
 from xic_extractor.mass_accuracy import within_ppm
 from xic_extractor.peak_detection.cid_nl_method_assessment import (
     CidNlMethodAssessment,
@@ -80,6 +80,12 @@ from xic_extractor.peak_detection.physical_peak_evaluation import (
 from xic_extractor.samples.metadata import SampleMetadata
 
 MIN_ROW_CONTRAST = 5.0
+SHAPE_HALF_WINDOW_MIN = 0.6
+SHAPE_GRID_POINTS = 61
+MIN_SHAPE_CONSISTENCY = 0.6
+_SHAPE_GRID = np.linspace(
+    -SHAPE_HALF_WINDOW_MIN, SHAPE_HALF_WINDOW_MIN, SHAPE_GRID_POINTS
+)
 
 
 def build_targeted_cross_sample_groups(
@@ -303,6 +309,59 @@ def reject_low_contrast_groups(
                 group,
                 disposition="rejected",
                 evidence=f"{group.evidence};low_contrast:{contrast:.2f}",
+            )
+        result.append(group)
+    return tuple(result)
+
+
+def _shape_profile(owner: SampleLocalMS1Owner) -> np.ndarray | None:
+    evaluation = owner.peak.physical_evaluation
+    prepared = None if evaluation is None else evaluation.retained_prepared_signal
+    integral = owner.peak.integration
+    if integral is None or prepared is None:
+        return None
+    rt = np.asarray(prepared.rt, dtype=float)
+    signal = np.asarray(prepared.smoothed, dtype=float)
+    apex = integral.rt_apex_min
+    profile = np.interp(apex + _SHAPE_GRID, rt, signal, left=0.0, right=0.0)
+    top = float(profile.max())
+    return profile / top if top > 0.0 else None
+
+
+def shape_consistency(group: CrossSamplePeakGroupHypothesis) -> float | None:
+    """Median pairwise correlation of member shapes; ``None`` below two shapes.
+
+    Align each member at its integration apex and scale it to its height.
+    A shared elution shape is expected across injections; noise, background
+    and tail extensions can show different shapes.
+    """
+    profiles = [
+        profile
+        for owner in group.owners
+        if (profile := _shape_profile(owner)) is not None
+    ]
+    correlations = [
+        float(np.corrcoef(first, second)[0, 1])
+        for first, second in combinations(profiles, 2)
+        if np.std(first) > 0.0 and np.std(second) > 0.0
+    ]
+    return float(np.median(correlations)) if correlations else None
+
+
+def reject_inconsistent_groups(
+    groups: Sequence[CrossSamplePeakGroupHypothesis],
+) -> tuple[CrossSamplePeakGroupHypothesis, ...]:
+    """Reject established groups whose members do not share one elution shape."""
+    result = []
+    for group in groups:
+        consistency = (
+            shape_consistency(group) if group.disposition == "established" else None
+        )
+        if consistency is not None and consistency < MIN_SHAPE_CONSISTENCY:
+            group = replace(
+                group,
+                disposition="rejected",
+                evidence=f"{group.evidence};inconsistent_shape:{consistency:.2f}",
             )
         result.append(group)
     return tuple(result)

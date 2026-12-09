@@ -1,4 +1,3 @@
-import importlib
 import importlib.metadata
 import json
 import re
@@ -8,44 +7,38 @@ from pathlib import Path
 import pytest
 from openpyxl import Workbook
 
-from tests.output_metadata_fixtures import (
-    _config,
-)
+from tests.output_metadata_fixtures import _config
+from xic_extractor.output import workbook_builder
 
 
 def test_app_version_reads_installed_distribution_version(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    metadata = importlib.import_module("xic_extractor.output.metadata")
-
     def fake_version(name: str) -> str:
         assert name == "xic-extractor"
         return "1.2.3"
 
     monkeypatch.setattr(importlib.metadata, "version", fake_version)
 
-    assert metadata.app_version() == "1.2.3"
+    assert workbook_builder.app_version() == "1.2.3"
 
 
 def test_app_version_returns_unknown_when_package_is_not_installed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    metadata = importlib.import_module("xic_extractor.output.metadata")
-
     def missing_version(name: str) -> str:
         raise importlib.metadata.PackageNotFoundError(name)
 
     monkeypatch.setattr(importlib.metadata, "version", missing_version)
 
-    assert metadata.app_version() == "unknown"
+    assert workbook_builder.app_version() == "unknown"
 
 
 def test_build_metadata_rows_returns_contract_keys_in_order() -> None:
-    metadata = importlib.import_module("xic_extractor.output.metadata")
     config = _config(Path("output"))
     before = datetime.now(timezone.utc).replace(microsecond=0)
 
-    rows = metadata.build_metadata_rows(config)
+    rows = workbook_builder.build_metadata_rows(config)
 
     assert [key for key, _value in rows] == [
         "app_version",
@@ -85,13 +78,12 @@ def test_build_metadata_rows_returns_contract_keys_in_order() -> None:
 
 
 def test_build_metadata_sheet_writes_headers_values_layout_and_styles() -> None:
-    from xic_extractor.output.metadata import build_metadata_rows
-    from xic_extractor.output.workbook_builder import _build_metadata_sheet
-
     wb = Workbook()
     ws = wb.active
 
-    _build_metadata_sheet(ws, build_metadata_rows(_config(Path("output"))))
+    workbook_builder._build_metadata_sheet(
+        ws, workbook_builder.build_metadata_rows(_config(Path("output")))
+    )
 
     assert [ws.cell(1, column).value for column in (1, 2, 3)] == [
         "Key",

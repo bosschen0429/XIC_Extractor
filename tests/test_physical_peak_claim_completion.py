@@ -280,7 +280,7 @@ def test_one_measured_lobe_keeps_one_direct_claim_or_one_backfill_winner(
             physical_peak_view_from_observation,
         )
         from xic_extractor.spectra.xic_models import XICRequest, XICTrace
-        from xic_extractor.untargeted_execution.physical_comparison_context import (
+        from xic_extractor.untargeted_execution.partition_composition import (
             comparison_views_from_acquisitions,
         )
 

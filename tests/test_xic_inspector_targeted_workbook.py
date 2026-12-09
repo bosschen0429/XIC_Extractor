@@ -172,7 +172,7 @@ def test_targeted_http_loads_saved_values_and_diagnostic_pair_without_writes(
 
     from tests.output_metadata_fixtures import _config
     from xic_extractor.configuration.mass_recalibration import MassRecalibration
-    from xic_extractor.output.metadata import build_metadata_rows
+    from xic_extractor.output.workbook_builder import build_metadata_rows
 
     expected = MassRecalibration(policy)
     book = load_workbook(workbook)

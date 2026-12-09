@@ -219,18 +219,25 @@ def test_acquire_uses_explicit_raw_paths(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from xic_extractor import extractor
-    from xic_extractor.extraction import serial_backend
 
     config = _config(tmp_path)
     selected = config.data_dir / "Selected.raw"
     selected.touch()
     (config.data_dir / "Other.raw").touch()
 
-    def _fake_run_serial(config_arg, targets_arg, *, raw_paths, **kwargs) -> RunOutput:
+    def _fake_run_serial(
+        config_arg,
+        targets_arg,
+        *,
+        raw_paths,
+        progress_callback=None,
+        should_stop=None,
+        acquisition_sources_by_sample=None,
+    ) -> RunOutput:
         assert raw_paths == [selected]
         return RunOutput(file_results=[], diagnostics=[])
 
-    monkeypatch.setattr(serial_backend, "run_serial", _fake_run_serial)
+    monkeypatch.setattr(extractor, "_run_serial", _fake_run_serial)
 
     extractor.acquire(config, [_target("Analyte")], raw_paths=(selected,))
 

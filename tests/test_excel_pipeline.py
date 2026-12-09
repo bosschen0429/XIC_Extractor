@@ -15,10 +15,10 @@ from xic_extractor.extraction.result_models import (
     RunOutput,
 )
 from xic_extractor.output.messages import DiagnosticRecord
-from xic_extractor.output.sheet_results import _build_data_sheet
 from xic_extractor.output.targeted_product_model import (
     TargetedProductProjection,
 )
+from xic_extractor.output.workbook_builder import _build_data_sheet
 from xic_extractor.output.workbook_styles import FOCUS, INK, MUTED
 from xic_extractor.peak_detection.integration_result import IntegrationResult
 from xic_extractor.peak_detection.models import (
