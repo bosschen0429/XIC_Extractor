@@ -26,7 +26,6 @@ from xic_extractor.peak_detection.cid_nl_method_subject import (
 from xic_extractor.peak_detection.cid_nl_peak_support import (
     DdaCidNlPeakSupport,
     DdaCidNlPeakSupportPolicy,
-    bind_dda_cid_nl_peak_support,
 )
 from xic_extractor.peak_detection.observations import (
     PeakObservation,
@@ -281,12 +280,10 @@ def resolve_cid_nl_method_relations(
         )
     ordered_candidates = tuple(sorted(candidate_peaks, key=_measured_order))
     individual_refs = tuple(
-        bind_dda_cid_nl_peak_support(
+        DdaCidNlPeakSupport(
             evidence=evidence_refs[event_index],
             precursor=queries[event_index].precursor,
             peak_observation=candidate_peaks[candidate_index],
-            candidate_peaks=ordered_candidates,
-            policy=policy,
         )
         for event_index, candidate_index in relations.individual_relations
     )

@@ -477,7 +477,6 @@ def _collect_backfill_proposals(
         ):
             continue
         hypotheses = compose_peak_hypotheses_from_assessment_universe(
-            sample=sample,
             assessment=assessment,
         )
         if len(hypotheses) != 1:

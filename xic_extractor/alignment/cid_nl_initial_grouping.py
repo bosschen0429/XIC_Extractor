@@ -273,7 +273,6 @@ def prepare_cid_nl_grouping(
     bindings_by_subject: dict[str, list[CaptureCandidateBinding]] = {}
     for binding in bindings:
         bindings_by_subject.setdefault(binding.method_subject_id, []).append(binding)
-    sample_by_id = {sample.sample_name: sample for sample in samples}
     rt_frame = rt_frame.with_sources(known_istd_reference=known_istd_reference)
     active_subjects = tuple(
         subject
@@ -327,7 +326,6 @@ def prepare_cid_nl_grouping(
         }
         hypotheses_by_sample_subject = {
             key: compose_peak_hypotheses_from_assessment_universe(
-                sample=sample_by_id[key[0]],
                 assessment=assessment_by_sample_subject[key],
             )
             for key in dict.fromkeys(

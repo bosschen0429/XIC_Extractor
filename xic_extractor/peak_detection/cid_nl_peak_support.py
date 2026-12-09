@@ -1,41 +1,61 @@
-"""Bind one decided DDA/ddMS2 CID-NL event to its physical MS1 peak."""
+"""Immutable values for one DDA CID-NL event-to-MS1-peak binding."""
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
+from xic_extractor.configuration.cid_nl_profile import PrecursorReferenceRequirement
 from xic_extractor.peak_detection.cid_nl_evidence import (
     CidNlEvidenceObservation,
 )
-from xic_extractor.peak_detection.cid_nl_peak_support_models import (
-    DdaCidNlPeakSupport,
-    DdaCidNlPeakSupportPolicy,
+from xic_extractor.peak_detection.observations import PeakObservation
+from xic_extractor.spectra.precursor_evidence import (
+    PrecursorLossAssessment,
 )
-from xic_extractor.peak_detection.observations import (
-    PeakObservation,
-)
-from xic_extractor.spectra.precursor_evidence import PrecursorLossAssessment
 
 
-def bind_dda_cid_nl_peak_support(
-    *,
-    evidence: CidNlEvidenceObservation,
-    precursor: PrecursorLossAssessment,
-    peak_observation: PeakObservation,
-    candidate_peaks: tuple[PeakObservation, ...],
-    policy: DdaCidNlPeakSupportPolicy,
-) -> DdaCidNlPeakSupport:
-    """Record a relation answer over the measured-order candidate universe."""
+@dataclass(frozen=True, slots=True)
+class DdaCidNlPeakSupportPolicy:
+    """Owner-normalized matching thresholds already present in method inputs."""
 
-    return DdaCidNlPeakSupport(
-        evidence=evidence,
-        peak_observation=peak_observation,
-        candidate_peaks=candidate_peaks,
-        precursor=precursor,
-        policy=policy,
-    )
+    precursor_tolerance_da: float
+    neutral_loss_tolerance_ppm: float
+    precursor_reference_requirement: PrecursorReferenceRequirement = "independent_mass"
+
+    def __post_init__(self) -> None:
+        object.__setattr__(
+            self, "precursor_tolerance_da", float(self.precursor_tolerance_da)
+        )
+        object.__setattr__(
+            self, "neutral_loss_tolerance_ppm", float(self.neutral_loss_tolerance_ppm)
+        )
+
+    def accepts_precursor(self, assessment: PrecursorLossAssessment) -> bool:
+        return assessment.supports_reference(self.precursor_reference_requirement)
+
+
+@dataclass(frozen=True, slots=True)
+class DdaCidNlPeakSupport:
+    """Immutable method relation between one DDA event and one MS1 peak."""
+
+    evidence: CidNlEvidenceObservation
+    peak_observation: PeakObservation
+    precursor: PrecursorLossAssessment
+
+    @property
+    def sample_key(self) -> str:
+        return self.evidence.sample_key
+
+    @property
+    def dda_scan_number(self) -> int:
+        return self.evidence.scan.scan_number
+
+    @property
+    def configured_neutral_loss_da(self) -> float:
+        return self.evidence.scan.configured_neutral_loss_da
 
 
 __all__ = [
     "DdaCidNlPeakSupport",
     "DdaCidNlPeakSupportPolicy",
-    "bind_dda_cid_nl_peak_support",
 ]

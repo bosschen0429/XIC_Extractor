@@ -363,11 +363,12 @@ def test_alignment_does_not_rebuild_unchanged_peak_hypotheses_or_matrix_cells(
     composed = set()
     compose = hypothesis_owner_adapter.compose_cid_nl_peak_hypotheses_from_assessment
 
-    def once_per_assessment(*, sample, assessment):
-        key = (sample.raw_stem, assessment)
-        assert key not in composed, f"repeated peak composition for {sample.raw_stem}"
-        composed.add(key)
-        return compose(sample=sample, assessment=assessment)
+    def once_per_assessment(*, assessment):
+        assert assessment not in composed, (
+            f"repeated peak composition for {assessment.sample_key}"
+        )
+        composed.add(assessment)
+        return compose(assessment=assessment)
 
     projected = []
     project = completion.project_untarget_matrix

@@ -9,9 +9,6 @@ from xic_extractor.alignment.ownership_models import (
     IdentityEvent,
     SampleLocalMS1Owner,
 )
-from xic_extractor.peak_detection.cid_nl_chromatographic_support import (
-    compose_cid_nl_chromatographic_support,
-)
 from xic_extractor.peak_detection.cid_nl_method_assessment import (
     CidNlMethodAssessment,
     supported_cid_nl_peaks,
@@ -33,7 +30,6 @@ from xic_extractor.samples.metadata import SampleMetadata
 
 def compose_cid_nl_peak_hypotheses_from_assessment(
     *,
-    sample: SampleMetadata,
     assessment: CidNlMethodAssessment,
 ) -> tuple[MeasuredPeakHypothesis, ...]:
     """Preserve every individually supported physical peak as one hypothesis."""
@@ -47,15 +43,12 @@ def compose_cid_nl_peak_hypotheses_from_assessment(
             [],
         ).append(relation)
     hypotheses: list[MeasuredPeakHypothesis] = []
+    composite = assessment.method_subject.composition is not None
     for supported_peak in supported_cid_nl_peaks(assessment):
-        support = compose_cid_nl_chromatographic_support(
-            sample=sample,
-            scan_support_refs=tuple(supports_by_peak[supported_peak]),
-            composite=assessment.method_subject.composition is not None,
-        )
         hypothesis = compose_cid_nl_peak_hypothesis(
             peak_observation=supported_peak,
-            chromatographic_support=support,
+            scan_support_refs=tuple(supports_by_peak[supported_peak]),
+            composite=composite,
         )
         hypotheses.append(hypothesis)
     return tuple(sorted(hypotheses, key=lambda item: item.hypothesis_id))
@@ -63,15 +56,11 @@ def compose_cid_nl_peak_hypotheses_from_assessment(
 
 def compose_peak_hypotheses_from_assessment_universe(
     *,
-    sample: SampleMetadata,
     assessment: CidNlMethodAssessment,
 ) -> tuple[MeasuredPeakHypothesis, ...]:
     """Preserve direct and observation-only physical peaks without relabeling."""
 
-    direct = compose_cid_nl_peak_hypotheses_from_assessment(
-        sample=sample,
-        assessment=assessment,
-    )
+    direct = compose_cid_nl_peak_hypotheses_from_assessment(assessment=assessment)
     direct_observations = {item.peak for item in direct}
     observation_only = tuple(
         compose_ms1_observation_peak_hypothesis(peak_observation=observation)

@@ -122,7 +122,7 @@ def plan_subject_cid_nl_backfills(
         if assessment.method_result != "SUPPORT":
             continue
         hypotheses = compose_cid_nl_peak_hypotheses_from_assessment(
-            sample=sample, assessment=assessment
+            assessment=assessment
         )
         support_owners.extend(
             owner_from_cid_nl_assessment_support(

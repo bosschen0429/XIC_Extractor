@@ -23,7 +23,7 @@ from xic_extractor.measurement_kernels import indexed_peak_measurement
 from xic_extractor.peak_detection.cid_nl_method_assessment import (
     CidNlMethodAssessment,
 )
-from xic_extractor.peak_detection.cid_nl_peak_support_models import (
+from xic_extractor.peak_detection.cid_nl_peak_support import (
     DdaCidNlPeakSupportPolicy,
 )
 from xic_extractor.peak_detection.observations import PeakObservation

@@ -67,8 +67,6 @@ def cid_nl_peak(
         height_raw=height,
         height_smoothed=height,
         area_raw_counts_seconds=height * 6.6,
-        integration_method="raw_trapezoid",
-        boundary_sources=("candidate_interval", "gaussian15"),
         raw_scan_indices=(1, 2, 3),
     )
     return trace_peak(

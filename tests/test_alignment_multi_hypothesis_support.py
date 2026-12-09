@@ -105,7 +105,6 @@ def test_one_assessment_preserves_two_individually_supported_peaks(
     )
 
     hypotheses = compose_cid_nl_peak_hypotheses_from_assessment(
-        sample=sample,
         assessment=assessment,
     )
 
@@ -375,7 +374,7 @@ def test_supported_identity_uses_independent_relation_masses_per_sample(
             individual_support_refs=relations,
         )
         (hypothesis,) = compose_cid_nl_peak_hypotheses_from_assessment(
-            sample=sample, assessment=assessment
+            assessment=assessment
         )
         owner = owner_from_cid_nl_assessment_support(
             sample=sample,

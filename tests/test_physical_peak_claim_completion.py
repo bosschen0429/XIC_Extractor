@@ -197,7 +197,7 @@ def test_one_measured_lobe_keeps_one_direct_claim_or_one_backfill_winner(
     owners = {}
     for stem, (sample, assessment) in pairs.items():
         (hypothesis,) = compose_cid_nl_peak_hypotheses_from_assessment(
-            sample=sample, assessment=assessment
+            assessment=assessment
         )
         owners[stem] = owner_from_cid_nl_assessment_support(
             sample=sample,

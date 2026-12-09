@@ -119,7 +119,6 @@ class TargetedCapturePopulation:
                 bound_entries.append(entry)
                 continue
             hypotheses = compose_peak_hypotheses_from_assessment_universe(
-                sample=entry.sample,
                 assessment=assessment_by_sample[entry.sample.sample_name],
             )
             owner = next(

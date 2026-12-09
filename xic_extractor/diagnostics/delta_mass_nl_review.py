@@ -22,7 +22,7 @@ from xic_extractor.peak_detection.cid_nl_method_assessment import (
     CidNlEventQuery,
     evaluate_cid_nl_method_relations,
 )
-from xic_extractor.peak_detection.cid_nl_peak_support_models import (
+from xic_extractor.peak_detection.cid_nl_peak_support import (
     DdaCidNlPeakSupportPolicy,
 )
 from xic_extractor.spectra.precursor_evidence import PrecursorMassScope

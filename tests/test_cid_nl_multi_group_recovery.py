@@ -170,8 +170,6 @@ def _reference_row_backfills(tmp_path, widths, *, with_order=True):
                 height_raw=1000.0,
                 height_smoothed=1000.0,
                 area_raw_counts_seconds=float(np.trapezoid(values, offsets) * 60),
-                integration_method="raw_trapezoid",
-                boundary_sources=("candidate_interval", "gaussian15"),
                 raw_scan_indices=tuple(range(len(offsets))),
             ),
             proposal_sources=("local_minimum", "gaussian15"),
@@ -197,7 +195,6 @@ def _reference_row_backfills(tmp_path, widths, *, with_order=True):
         )
         assert assessment.method_result == "SUPPORT"
         (hypothesis,) = compose_cid_nl_peak_hypotheses_from_assessment(
-            sample=sample,
             assessment=assessment,
         )
         owners[name] = owner_from_cid_nl_assessment_support(
@@ -381,8 +378,6 @@ def test_backfill_peak_refused_without_a_rival_is_no_usable_peak(tmp_path):
                 height_raw=1000.0,
                 height_smoothed=1000.0,
                 area_raw_counts_seconds=float(np.trapezoid(values, offsets) * 60),
-                integration_method="raw_trapezoid",
-                boundary_sources=("candidate_interval",),
                 raw_scan_indices=tuple(range(len(offsets))),
             ),
             proposal_sources=("local_minimum",),
@@ -423,7 +418,7 @@ def test_backfill_peak_refused_without_a_rival_is_no_usable_peak(tmp_path):
             sample=fixture.sample(name),
             assessment=assessments[name],
             hypothesis=compose_cid_nl_peak_hypotheses_from_assessment(
-                sample=fixture.sample(name), assessment=assessments[name]
+                assessment=assessments[name]
             )[0],
         )
         for name in ("reference1", "reference2")

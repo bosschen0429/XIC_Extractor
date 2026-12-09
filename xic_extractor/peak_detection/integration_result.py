@@ -34,16 +34,12 @@ class IntegrationResult:
     height_raw: float
     height_smoothed: float
     area_raw_counts_seconds: float
-    integration_method: str = "raw_trapezoid"
-    boundary_sources: tuple[str, ...] = ("candidate_interval",)
     area_uncertainty: float | None = None
     baseline_residual_mad: float | None = None
     baseline_score: float | None = None
     raw_scan_indices: tuple[int, ...] = ()
     area_ms1_morphology: float | None = None
     ms1_morphology_area_source: str = ""
-    ms1_morphology_trace_window_points: int | None = None
-    ms1_morphology_trace_effective_points: int | None = None
     signal_quality: SignalQuality | None = None
 
     def __post_init__(self) -> None:

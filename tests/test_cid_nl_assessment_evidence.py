@@ -717,13 +717,9 @@ def test_reorder_is_neutral_and_multiple_scans_form_one_support_hypothesis(
     )
 
     assert forward == reverse
-    (hypothesis,) = compose_cid_nl_peak_hypotheses_from_assessment(
-        sample=fixture.sample("multi"),
-        assessment=forward,
-    )
-    support = hypothesis.chromatographic_support
-    assert support is not None
-    assert len({m.support.dda_scan_number for m in support.scan_supports}) == 2
+    (hypothesis,) = compose_cid_nl_peak_hypotheses_from_assessment(assessment=forward)
+    assert hypothesis.peak == peak
+    assert hypothesis.hypothesis_id.endswith("|50:None|51:None")
 
 
 def test_multi_scan_owner_projection_is_order_neutral_across_samples(
@@ -746,7 +742,7 @@ def test_multi_scan_owner_projection_is_order_neutral_across_samples(
     for stem, assessment in (("a", first), ("b", reverse)):
         sample = fixture.sample(stem)
         (hypothesis,) = compose_cid_nl_peak_hypotheses_from_assessment(
-            sample=sample, assessment=assessment
+            assessment=assessment
         )
         owner = owner_from_cid_nl_assessment_support(
             sample=sample, assessment=assessment, hypothesis=hypothesis
