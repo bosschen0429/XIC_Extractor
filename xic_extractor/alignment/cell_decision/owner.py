@@ -35,7 +35,7 @@ from xic_extractor.peak_detection.observations import PeakObservation
 
 
 class CellDecisionContractError(ValueError):
-    """Raised when exact owner evidence cannot produce one closed decision."""
+    """Raised when conflicting evidence or an invalid integral prevents a decision."""
 
 
 NoWriteState: TypeAlias = Literal[
@@ -52,20 +52,12 @@ CellEvidence: TypeAlias = (
     ObservedSearchSubject | SearchedNoObservationSubject | FinalGroupCellObservation
 )
 
-_NO_WRITE_STATES = frozenset(
-    {
-        "not_searched",
-        "searched_no_observation",
-        "unresolved",
-        "held_by_other_row",
-        "not_quantifiable",
-        "unavailable",
-    }
-)
 _GROUP_VALUE_STATES = frozenset({"direct_observation", "ms1_only_group_observation"})
-_GROUP_TERMINAL_COMPANION_STATES = frozenset(
-    {"not_searched", "searched_no_observation", "unavailable"}
-)
+_GROUP_VALUE_OR_COMPANION_STATES = _GROUP_VALUE_STATES | {
+    "not_searched",
+    "searched_no_observation",
+    "unavailable",
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,7 +87,7 @@ CellDecisionPayload: TypeAlias = NumericCellDecision | NoWriteCellDecision
 
 @dataclass(frozen=True, slots=True)
 class ProductionCellDecision:
-    """One owner-sealed decision bound to one exact subject and evidence closure."""
+    """One value or no-write reason with its subject and evidence."""
 
     subject: CellSubject
     evidence: CellEvidence
@@ -162,10 +154,9 @@ def decide_target_cell_population(
 ) -> tuple[ProductionCellDecision, ...]:
     """Decide the complete Target subject population in canonical identity order."""
 
-    decisions = tuple(
+    return tuple(
         _decide_target_subject(subject) for subject in projection.cell_subjects
     )
-    return tuple(sorted(decisions, key=_decision_sort_key))
 
 
 def decide_group_cell_population(
@@ -181,16 +172,10 @@ def decide_group_cell_population(
     payload and selected integration pass unchanged to output packaging.
     """
 
-    member_samples = {
-        group.group_hypothesis_id: {m.sample_key for m in group.member_subjects}
-        for group in finalized_alignment.final_population
-    }
     decisions = {}
     numeric = []
     for obs in finalized_alignment.cell_observations:
-        payload, integration = _decide_group(
-            obs, is_member=obs.sample_key in member_samples[obs.group_hypothesis_id]
-        )
+        payload, integration = _decide_group(obs)
         decisions[obs.key] = (payload, integration)
         if (
             isinstance(payload, NumericCellDecision)
@@ -217,17 +202,8 @@ def _decide_target(
     subject: TargetCellSubject,
 ) -> tuple[CellDecisionPayload, IntegrationResult | None]:
     terminal = subject.terminal_subject
-    sample_id = subject.canonical_sample.sample_name
-    if terminal.sample_key != sample_id:
-        raise CellDecisionContractError(
-            "Target terminal crossed the exact canonical sample"
-        )
-    if type(terminal) is SearchedNoObservationSubject:
+    if isinstance(terminal, SearchedNoObservationSubject):
         return NoWriteCellDecision("searched_no_observation"), None
-    if type(terminal) is not ObservedSearchSubject:
-        raise CellDecisionContractError(
-            "Target terminal uses an unsupported or partial variant"
-        )
     hypothesis = terminal.hypothesis
     integration = hypothesis.peak.integration
     if integration is None or _target_has_fragmented_low_signal(
@@ -265,52 +241,26 @@ def _target_has_fragmented_low_signal(
 
 def _decide_group(
     observation: FinalGroupCellObservation,
-    *,
-    is_member: bool,
 ) -> tuple[CellDecisionPayload, IntegrationResult | None]:
     state = observation.evidence_state
     states = observation.evidence_states
     value_state_count = sum(item in _GROUP_VALUE_STATES for item in states)
-    if is_member:
-        allowed_states = _GROUP_VALUE_STATES | _GROUP_TERMINAL_COMPANION_STATES
-        if value_state_count == 1 and all(item in allowed_states for item in states):
-            peaks = observation.value_peaks
-            if len(peaks) != 1:
-                raise CellDecisionContractError(
-                    "Group numeric decision requires exactly one integration"
-                )
-            integration = peaks[0].integration
-            if integration is None:
-                return NoWriteCellDecision("not_quantifiable"), None
-            return _payload_from_integration(integration), integration
-        if value_state_count > 1:
-            raise CellDecisionContractError(
-                "Group closure contains competing observation evidence"
-            )
+    if value_state_count > 1:
         raise CellDecisionContractError(
-            "Group member requires direct or repaired observation evidence"
+            "Group closure contains competing observation evidence"
         )
-    if value_state_count:
-        raise CellDecisionContractError(
-            "Group nonmember cannot use observation evidence"
-        )
-    if "ms1_only_backfill_observation" in states:
-        peaks = observation.value_peaks
-        if state != "ms1_only_backfill_observation" or len(peaks) != 1:
-            raise CellDecisionContractError(
-                "Group closure contains competing Backfill evidence"
-            )
-        integration = peaks[0].integration
+    if state == "ms1_only_backfill_observation" or (
+        value_state_count == 1
+        and all(item in _GROUP_VALUE_OR_COMPANION_STATES for item in states)
+    ):
+        (peak,) = observation.value_peaks
+        integration = peak.integration
         if integration is None:
             return NoWriteCellDecision("not_quantifiable"), None
         return _payload_from_integration(integration), integration
     if state == "mixed":
         raise CellDecisionContractError(
             "Group closure contains unsupported mixed terminal states"
-        )
-    if state not in _NO_WRITE_STATES - {"not_quantifiable"}:
-        raise CellDecisionContractError(
-            "Group closure uses an unsupported or partial evidence state"
         )
     return NoWriteCellDecision(cast(NoWriteState, state)), None
 
@@ -330,20 +280,3 @@ def _reject_non_finite_integration(integration: IntegrationResult) -> None:
             raise CellDecisionContractError(
                 f"IntegrationResult.{item.name} must be finite"
             )
-
-
-def _decision_sort_key(decision: ProductionCellDecision) -> tuple[str, ...]:
-    subject = decision.subject
-    if type(subject) is TargetCellSubject:
-        return (
-            "target",
-            subject.target.label,
-            subject.canonical_sample.sample_name,
-        )
-    if type(subject) is GroupCellSubject:
-        return (
-            "untarget",
-            subject.group_hypothesis_id,
-            subject.canonical_sample.sample_name,
-        )
-    raise CellDecisionContractError("decision contains an unsupported subject")

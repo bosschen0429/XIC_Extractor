@@ -41,11 +41,7 @@ from xic_extractor.peak_detection.integration_result import (
     IntegrationResult,
     validate_stored_integration_numbers,
 )
-from xic_extractor.peak_detection.observations import (
-    PeakObservation,
-    PeakObservationContractError,
-    canonical_peak_value,
-)
+from xic_extractor.peak_detection.observations import PeakObservation
 from xic_extractor.peak_detection.peak_hypothesis_identity import MeasuredPeakHypothesis
 from xic_extractor.peak_detection.signal_quality import (
     SignalQuality,
@@ -342,28 +338,33 @@ def _peak_payload(peak: PeakObservation) -> dict[str, Any]:
     }
 
 
+def _read_peak_value(value: object, *, field: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"{field} must be a finite number")
+    normalized = float(value)
+    if not math.isfinite(normalized):
+        raise ValueError(f"{field} must be a finite number")
+    return normalized or 0.0
+
+
 def _read_peak(value: dict[str, Any]) -> PeakObservation:
-    mz = canonical_peak_value(value["mz"], field="mz")
+    mz = _read_peak_value(value["mz"], field="mz")
     if mz <= 0.0:
-        raise PeakObservationContractError("mz must be positive")
-    rt = tuple(canonical_peak_value(item, field="rt") for item in value["rt"])
+        raise ValueError("mz must be positive")
+    rt = tuple(_read_peak_value(item, field="rt") for item in value["rt"])
     intensity = tuple(
-        canonical_peak_value(item, field="intensity") for item in value["intensity"]
+        _read_peak_value(item, field="intensity") for item in value["intensity"]
     )
     if not rt or len(rt) != len(intensity):
-        raise PeakObservationContractError(
-            "selected rt and intensity must be matching non-empty tuples"
-        )
+        raise ValueError("selected rt and intensity must be matching non-empty tuples")
     if any(right <= left for left, right in zip(rt, rt[1:], strict=False)):
-        raise PeakObservationContractError(
-            "selected rt values must be strictly increasing"
-        )
+        raise ValueError("selected rt values must be strictly increasing")
     stored = value["integration"]
     integration = _read_integration(stored) if stored is not None else None
     if integration is not None and integration.raw_scan_indices != tuple(
         range(len(rt))
     ):
-        raise PeakObservationContractError(
+        raise ValueError(
             "content integration indices must address the selected subtrace"
         )
     _validate_integration(integration, selected_rt=rt)
@@ -388,25 +389,19 @@ def _validate_integration(
     if not (
         integration.rt_left_min <= integration.rt_apex_min <= integration.rt_right_min
     ):
-        raise PeakObservationContractError(
-            "integration RT bounds must contain the selected apex"
-        )
+        raise ValueError("integration RT bounds must contain the selected apex")
     if not (
         selected_rt[0] <= integration.rt_apex_min <= selected_rt[-1]
         and selected_rt[0] <= integration.raw_apex_rt_min <= selected_rt[-1]
     ):
-        raise PeakObservationContractError(
-            "integration apex is outside the selected trace region"
-        )
+        raise ValueError("integration apex is outside the selected trace region")
     if not math.isclose(
         integration.rt_width_min,
         integration.rt_right_min - integration.rt_left_min,
         rel_tol=1e-12,
         abs_tol=1e-12,
     ):
-        raise PeakObservationContractError(
-            "integration rt_width_min mismatches its RT bounds"
-        )
+        raise ValueError("integration rt_width_min mismatches its RT bounds")
 
 
 def _read_identity_event(value: dict[str, Any]) -> IdentityEvent:

@@ -144,7 +144,6 @@ def resolve_istd_anchored_backfill(
         }
         cells = tuple(
             mint_cell_observation(
-                sample=sample,
                 group_context=group_context,
                 method_assessment=assessment,
                 peak_observation=(

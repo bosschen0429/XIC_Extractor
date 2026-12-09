@@ -15,7 +15,6 @@ from xic_extractor.alignment.cell_observation.method_evidence import (
 )
 from xic_extractor.alignment.cell_observation.records import (
     CellObservation,
-    CellObservationContractError,
     OutsideGroupCellRelation,
     mint_cell_observation,
 )
@@ -24,7 +23,6 @@ from xic_extractor.alignment.cross_sample.association import (
     CrossSampleCoveragePositionAssociation,
 )
 from xic_extractor.alignment.cross_sample.peak_groups import (
-    CrossSampleGroupMemberSubject,
     CrossSamplePeakGroupHypothesis,
 )
 from xic_extractor.peak_detection.cid_nl_method_assessment import (
@@ -185,26 +183,9 @@ def compose_final_group_cell_observation_population(
     materializing method evidence.
     """
 
-    return _compose_final_group_cell_observation_population(
-        handoff=handoff,
-        backfill_cells=tuple(backfill_cells),
-    )
-
-
-def _compose_final_group_cell_observation_population(
-    *,
-    handoff: CrossSampleAssociationLineageHandoff,
-    backfill_cells: tuple[CellObservation, ...] = (),
-) -> tuple[FinalGroupCellObservation, ...]:
-    backfilled_by_key: dict[tuple[str, str], CellObservation] = {}
-    for backfill_ref in backfill_cells:
-        key = (
-            backfill_ref.group_hypothesis_id,
-            backfill_ref.sample_key,
-        )
-        if key in backfilled_by_key:
-            raise CellObservationContractError("duplicate completed backfill cell")
-        backfilled_by_key[key] = backfill_ref
+    backfilled_by_key = {
+        (cell.group_hypothesis_id, cell.sample_key): cell for cell in backfill_cells
+    }
     associations_by_key: dict[
         tuple[int, int], list[CrossSampleCoveragePositionAssociation]
     ] = {}
@@ -228,34 +209,16 @@ def _compose_final_group_cell_observation_population(
                 )
             )
             states: tuple[FinalCellEvidenceState, ...]
-            recovered = backfilled_by_key.pop(
-                (group.group_hypothesis_id, sample.sample_name), None
+            recovered = backfilled_by_key.get(
+                (group.group_hypothesis_id, sample.sample_name)
             )
             if recovered is not None:
-                if len(associations) != 1 or recovered.group_context.group != group:
-                    raise CellObservationContractError(
-                        "backfill must extend one exact predecessor"
-                    )
-                predecessor = associations[0].position.group
-                if not set(predecessor.member_subjects).issubset(group.member_subjects):
-                    raise CellObservationContractError(
-                        "backfill changed original group membership"
-                    )
-                if _member_for_sample(predecessor, sample.sample_name) is not None:
-                    raise CellObservationContractError(
-                        "backfill cannot replace an existing sample member"
-                    )
                 states = (recovered.evidence_state(),)
             elif not associations:
                 states = ("not_searched",)
             else:
                 states = tuple(
-                    _derive_lane_evidence_state(
-                        association=association,
-                        source_cell=association.position.cell,
-                        final_group=group,
-                        canonical_sample=sample,
-                    )
+                    _derive_lane_evidence_state(association)
                     for association in associations
                 )
             observation = FinalGroupCellObservation(
@@ -275,96 +238,30 @@ def _compose_final_group_cell_observation_population(
                 )
             )
             cells.append(replace(observation, held_by=held_by))
-    if backfilled_by_key:
-        raise CellObservationContractError(
-            "backfill cells are outside the final population"
-        )
     return tuple(sorted(cells, key=_final_cell_sort_key))
 
 
 def _derive_lane_evidence_state(
-    *,
     association: CrossSampleCoveragePositionAssociation,
-    source_cell: CellObservation | None,
-    final_group: CrossSamplePeakGroupHypothesis,
-    canonical_sample: SampleMetadata,
 ) -> FinalCellEvidenceState:
+    source_cell = association.position.cell
     if source_cell is None:
         return "not_searched"
-    source_group = source_cell.group_context.group
-    source_member = _member_for_sample(
-        source_group,
-        association.position.sample.sample_name,
-    )
-    final_member = _member_for_sample(
-        final_group,
-        canonical_sample.sample_name,
-    )
-    if source_member is not None and source_member not in final_group.member_subjects:
-        raise CellObservationContractError(
-            "CrossSample successor dropped the exact source member evidence"
-        )
     hypothesis = source_cell.peak_hypothesis
     if (
         hypothesis is not None
         and hypothesis.method == HYPOTHESIS_METHOD_MS1_OBSERVATION
     ):
-        if final_member is None or final_member.subject_id != hypothesis.hypothesis_id:
-            raise CellObservationContractError(
-                "MS1-only group cell lost its exact member"
-            )
         return "ms1_only_group_observation"
     if source_cell.unassigned_support:
-        if final_member is not None:
-            raise CellObservationContractError(
-                "unassigned support cannot supply a final member"
-            )
         return "not_searched"
     if source_cell.outside_group is not None:
-        if (
-            source_member is not None
-            or source_cell.peak_observation is not None
-            or source_cell.peak_hypothesis is not None
-            or association.position.planning_reason != "local_owner_not_supersedable"
-        ):
-            raise CellObservationContractError(
-                "outside-group lane cannot supply local observation evidence"
-            )
         return "held_by_other_row"
-    no_request_decision = association.position.no_request_decision
     if association.position.planning_reason == "backfill_disabled":
         return "not_searched"
-    if no_request_decision is not None:
-        if final_member is not None:
-            raise CellObservationContractError(
-                "conservative no-request lane cannot carry physical evidence"
-            )
+    if association.position.no_request_decision is not None:
         return "searched_no_observation"
-    state = source_cell.evidence_state()
-    if state == "direct_observation":
-        if final_member is None:
-            raise CellObservationContractError(
-                "SUPPORT evidence has no exact final CrossSample member"
-            )
-    elif final_member is not None and state != "unavailable":
-        raise CellObservationContractError(
-            "final CrossSample member cannot carry a lane without SUPPORT"
-        )
-    return state
-
-
-def _member_for_sample(
-    group: CrossSamplePeakGroupHypothesis,
-    sample_key: str,
-) -> CrossSampleGroupMemberSubject | None:
-    matches = tuple(
-        member for member in group.member_subjects if member.sample_key == sample_key
-    )
-    if len(matches) > 1:
-        raise CellObservationContractError(
-            "CrossSample group has duplicate members for one canonical sample"
-        )
-    return matches[0] if matches else None
+    return source_cell.evidence_state()
 
 
 def _final_cell_sort_key(
@@ -377,7 +274,6 @@ __all__ = [
     "CidNlCellGroupContext",
     "CidNlCellGroupSupport",
     "CellObservation",
-    "CellObservationContractError",
     "FinalCellEvidenceAggregate",
     "FinalCellEvidenceState",
     "FinalGroupCellObservation",

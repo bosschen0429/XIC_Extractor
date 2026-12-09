@@ -25,7 +25,6 @@ from xic_extractor.peak_detection.cid_nl_evidence import (
 )
 from xic_extractor.peak_detection.cid_nl_method_assessment import (
     CidNlEvaluationReceipt,
-    CidNlMethodAssessmentContractError,
     CidNlTechnicalState,
     mint_cid_nl_method_assessment,
 )
@@ -369,37 +368,34 @@ def _mint_assessment(
         query_rt_max = acquisition_end if query_rt_max is None else query_rt_max
     elif not search_completed and (query_rt_min is None or query_rt_max is None):
         query_rt_min = query_rt_max = None
-    try:
-        return mint_cid_nl_method_assessment(
-            sample=sample,
-            acquisition_source=acquisition_source,
-            method_subject=method_subject,
-            detector_invocation_id="untargeted-cid-nl-real-data",
-            evaluation_receipt=CidNlEvaluationReceipt(
-                query_rt_min=(
-                    min(query_rt_min, *candidate_query_rt_mins)
-                    if query_rt_min is not None and candidate_query_rt_mins
-                    else query_rt_min
-                ),
-                query_rt_max=(
-                    max(query_rt_max, *candidate_query_rt_maxes)
-                    if query_rt_max is not None and candidate_query_rt_maxes
-                    else query_rt_max
-                ),
-                support_policy=support_policy,
-                acquisition_supported=technical_state != "unsupported",
-                search_completed=search_completed,
-                reason_code=technical_reason_code,
-                supplemental_scan_keys=supplemental_scan_keys,
+    return mint_cid_nl_method_assessment(
+        sample=sample,
+        acquisition_source=acquisition_source,
+        method_subject=method_subject,
+        detector_invocation_id="untargeted-cid-nl-real-data",
+        evaluation_receipt=CidNlEvaluationReceipt(
+            query_rt_min=(
+                min(query_rt_min, *candidate_query_rt_mins)
+                if query_rt_min is not None and candidate_query_rt_mins
+                else query_rt_min
             ),
-            candidate_peaks=candidate_peaks,
-            evidence_refs=evidence_refs,
-            individual_support_refs=individual_support_refs,
-            set_relation_refs=set_relation_refs,
-            technical_state=technical_state,
-        )
-    except CidNlMethodAssessmentContractError as exc:
-        raise CidNlAcquisitionError(str(exc)) from exc
+            query_rt_max=(
+                max(query_rt_max, *candidate_query_rt_maxes)
+                if query_rt_max is not None and candidate_query_rt_maxes
+                else query_rt_max
+            ),
+            support_policy=support_policy,
+            acquisition_supported=technical_state != "unsupported",
+            search_completed=search_completed,
+            reason_code=technical_reason_code,
+            supplemental_scan_keys=supplemental_scan_keys,
+        ),
+        candidate_peaks=candidate_peaks,
+        evidence_refs=evidence_refs,
+        individual_support_refs=individual_support_refs,
+        set_relation_refs=set_relation_refs,
+        technical_state=technical_state,
+    )
 
 
 def _bounded_subject_candidates(

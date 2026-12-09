@@ -295,9 +295,7 @@ def test_backfill_batch_retains_shape_contradictions_as_soft_risk(
     )
     assert set(references).issubset(successor.owners)
     assert successor_ids == {group.group_hypothesis_id: successor.group_hypothesis_id}
-    assert set(grouping.partition_transition.admitted_members) == {
-        owners[name].cross_sample_member_subject for name in accepted
-    }
+    assert grouping.final_population == (successor,)
     assert {
         (attempt.assessment, peak.hypothesis_id)
         for attempt in attempts.values()

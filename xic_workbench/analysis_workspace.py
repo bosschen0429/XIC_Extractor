@@ -19,6 +19,21 @@ from xic_workbench.json_transport import json_value
 if TYPE_CHECKING:
     from xic_extractor.matrix_curation.export import CurationEvaluation
 
+_TARGETED_SETTING_FIELDS: tuple[tuple[str, str, str, dict[str, Any]], ...] = (
+    ("data_dir", "RAW 資料夾", "folder", {}),
+    (
+        "injection_order_source",
+        "上機資訊",
+        "file",
+        {
+            "browse": "metadata",
+            "help": "Excel、CSV 或 TSV。補充樣本角色、組別與排除標記；"
+            "注射順序與樣本名稱以 RAW 為準。",
+        },
+    ),
+    ("dll_dir", "RawFileReader DLL 資料夾", "folder", {}),
+)
+
 
 def _file_revision(stat: os.stat_result) -> tuple[int, ...]:
     return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns
@@ -74,6 +89,33 @@ class CurationOperations(Protocol):
     def preview_curation(
         self, config_dir: Path, values: dict[str, Any]
     ) -> CurationEvaluation: ...
+
+
+def _targeted_setting_fields() -> list[dict[str, Any]]:
+    from xic_extractor.configuration.settings_schema import CANONICAL_SETTINGS_DEFAULTS
+
+    fields = []
+    for key, label, kind, options in _TARGETED_SETTING_FIELDS:
+        scope = (
+            "batch"
+            if key in {"data_dir", "injection_order_source"}
+            else "environment"
+            if key == "dll_dir"
+            else "runtime"
+            if key.startswith("parallel_")
+            else "output"
+        )
+        fields.append(
+            dict(
+                key=key,
+                label=label,
+                kind=kind,
+                scope=scope,
+                default=CANONICAL_SETTINGS_DEFAULTS[key],
+                **options,
+            )
+        )
+    return fields
 
 
 def targeted_specificity_choices() -> dict[str, Any]:
@@ -188,7 +230,6 @@ class AnalysisWorkspace:
             read_targets,
         )
         from xic_workbench.methods import list_methods
-        from xic_workbench.targeted_config import setting_fields
         from xic_workbench.untargeted_config import read_untargeted_config
 
         raw = read_settings(config_dir=self.config_dir)
@@ -238,7 +279,7 @@ class AnalysisWorkspace:
             "targets": read_targets(config_dir=self.config_dir),
             "delta_mass": read_delta_mass(config_dir=self.config_dir),
             "targeted_specificity": targeted_specificity_choices(),
-            "targeted_form": {"settings": setting_fields()},
+            "targeted_form": {"settings": _targeted_setting_fields()},
             "targeted_warnings": warnings,
             "targeted_output_dir": self.preferences().get("targeted_output_dir")
             or str(default_output_dir(self.config_dir)),

@@ -332,7 +332,7 @@ def prepare_cid_nl_grouping(
             )
             for key in dict.fromkeys(
                 (binding.sample_key, binding.method_subject_id)
-                for binding in child_bindings
+                for binding in child_scope.capture_bindings
             )
         }
         retained_hypotheses_by_assessment = {
@@ -340,7 +340,7 @@ def prepare_cid_nl_grouping(
             for key, hypotheses in hypotheses_by_sample_subject.items()
         }
         terminal_subjects = []
-        for binding in child_bindings:
+        for binding in child_scope.capture_bindings:
             observation = observation_by_candidate[binding.candidate_id]
             hypotheses = hypotheses_by_sample_subject[
                 (binding.sample_key, binding.method_subject_id)

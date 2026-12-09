@@ -338,8 +338,9 @@ def test_one_measured_lobe_keeps_one_direct_claim_or_one_backfill_winner(
         },
         physical_peak_views=comparison_views,
     )
-    assert len(result.partition_transition.admitted_members) == int(
-        support and not direct
+    assert sum(len(group.member_subjects) for group in result.final_population) == (
+        sum(len(group.member_subjects) for group in initial.initial_population)
+        + int(support and not direct)
     )
     if not direct:
         assert len(result.backfill_membership_risks) == 1

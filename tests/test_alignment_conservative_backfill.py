@@ -17,7 +17,6 @@ from tests.processing_identity_no_raw_fixture import (
 )
 from xic_extractor.alignment.backfill.conservative import (
     ConservativeBackfillCellDecision,
-    ConservativeBackfillContractError,
     assess_conservative_backfill_group,
     map_conservative_backfill_candidates,
     mint_conservative_backfill_candidate_universe,
@@ -382,7 +381,7 @@ def test_two_candidate_peaks_cannot_fill_one_group(tmp_path):
     assert decision.matched_candidate is None
 
 
-def test_mapping_retains_empty_receipt_and_rejects_duplicate_target_receipts(
+def test_mapping_distinguishes_empty_recovery_from_missing_evidence(
     tmp_path: Path,
 ) -> None:
     fixture = _study_fixture(tmp_path, ("s1", "s2", "missing"))
@@ -415,15 +414,6 @@ def test_mapping_retains_empty_receipt_and_rejects_duplicate_target_receipts(
     assert decision.reason_codes == ("backfill_candidate_universe_empty",)
     assert missing_receipt.candidate_universe is None
     assert missing_receipt.reason_codes == ("recovery_evidence_missing",)
-    with pytest.raises(
-        ConservativeBackfillContractError,
-        match="at most one backfill universe receipt",
-    ):
-        map_conservative_backfill_candidates(
-            (facts,),
-            sample=fixture.sample("missing"),
-            candidate_universes=(empty_universe, empty_universe),
-        )
 
 
 def test_rt_mismatch_remains_nonnumeric_without_drift_or_split_logic(

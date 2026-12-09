@@ -6,7 +6,6 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 
-from xic_extractor.alignment.completion import AlignmentWorkflowContractError
 from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.alignment.cross_sample.peak_groups import (
     CrossSamplePeakGroupHypothesis,
@@ -145,7 +144,7 @@ class CompletedUntargetBatchWorkflowResult:
     @property
     def publication_inputs(self) -> UntargetedPublicationInputs:
         if self._publication_inputs is None:
-            raise AlignmentWorkflowContractError(
+            raise RuntimeError(
                 "publication requires a completed Alignment input binding"
             )
         return self._publication_inputs

@@ -13,10 +13,6 @@ from xic_extractor.alignment.rt_frame import SampleRtFrame
 from xic_extractor.samples.metadata import SampleMetadata
 
 
-class CrossSampleGroupingContractError(ValueError):
-    """Raised when a grouping result crosses its run's samples."""
-
-
 @dataclass(frozen=True, slots=True)
 class CrossSampleGroupingResult:
     """One immutable membership result, including explicit recovery admissions.

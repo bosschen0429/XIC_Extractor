@@ -10,7 +10,6 @@ from xic_extractor.alignment.cross_sample.peak_groups import (
 )
 from xic_extractor.alignment.projection.untarget.identity import (
     GroupCellSubject,
-    UntargetProjectionContractError,
 )
 from xic_extractor.alignment.result.scientific_alignment import (
     FinalizedScientificAlignment,
@@ -39,13 +38,9 @@ def project_untarget_matrix(
 
     from xic_extractor.alignment.cell_decision.owner import ProductionCellDecision
 
-    observations = finalized_alignment.cell_observations
-    if set(decisions) != {item.key for item in observations}:
-        raise UntargetProjectionContractError(
-            "Group decision population is missing, extra, or crossed"
-        )
     by_position = {
-        (item.group_hypothesis_id, item.sample_key): item for item in observations
+        (item.group_hypothesis_id, item.sample_key): item
+        for item in finalized_alignment.cell_observations
     }
     groups = sorted(
         finalized_alignment.final_population,

@@ -10,10 +10,6 @@ from xic_extractor.alignment.cross_sample.peak_groups import (
 from xic_extractor.samples.metadata import SampleMetadata
 
 
-class UntargetProjectionContractError(ValueError):
-    """Raised when an Untargeted projection cannot close exactly."""
-
-
 @dataclass(frozen=True, slots=True)
 class GroupCellSubject:
     """One finalized group crossed with one canonical sample.

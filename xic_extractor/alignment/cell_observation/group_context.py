@@ -23,10 +23,6 @@ from xic_extractor.peak_detection.peak_hypothesis_identity import (
 from xic_extractor.samples.metadata import SampleMetadata
 
 
-class CellObservationContractError(ValueError):
-    """Raised when one assessment cannot enter an existing group cell exactly."""
-
-
 def cid_nl_group_search_subject(
     group: CrossSamplePeakGroupHypothesis,
 ) -> CidNlMethodSubject:

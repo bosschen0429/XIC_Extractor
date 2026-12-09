@@ -8,7 +8,6 @@ selection, or product authority.
 
 from __future__ import annotations
 
-import math
 from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 
@@ -21,10 +20,6 @@ from xic_extractor.peak_detection.physical_peak_models import (
 )
 from xic_extractor.peak_detection.traces import Trace
 from xic_extractor.samples.metadata import SampleMetadata
-
-
-class PeakObservationContractError(ValueError):
-    """Raised when physical content or generation provenance is inconsistent."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -188,13 +183,9 @@ def _project_peak_observation(
     signal_processing_profile: SignalProcessingProfile | None = None,
 ) -> PeakObservation:
     """Project signals and integration already validated by their input owner."""
-    selected_rt = tuple(
-        canonical_peak_value(float(trace.rt[index]), field="selected_rt")
-        for index in selected_indices
-    )
+    selected_rt = tuple(float(trace.rt[index]) or 0.0 for index in selected_indices)
     selected_intensity = tuple(
-        canonical_peak_value(float(trace.intensity[index]), field="selected_intensity")
-        for index in selected_indices
+        float(trace.intensity[index]) or 0.0 for index in selected_indices
     )
     normalized_integration = (
         replace(integration, raw_scan_indices=tuple(range(len(selected_indices))))
@@ -242,23 +233,11 @@ def physical_peak_observation_integration(
     """Bind the physical owner's raw descriptor to its exact selected samples."""
     segment = evaluation.answer.selected_segment
     integration = evaluation.integration
-    if evaluation.state != "available" or segment is None or integration is None:
-        raise PeakObservationContractError(
-            "physical observation requires an available selected segment"
-        )
+    assert segment is not None and integration is not None
     return replace(
         integration,
         raw_scan_indices=tuple(range(segment.start_index, segment.end_index)),
     )
-
-
-def canonical_peak_value(value: object, *, field: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise PeakObservationContractError(f"{field} must be a finite number")
-    normalized = float(value)
-    if not math.isfinite(normalized):
-        raise PeakObservationContractError(f"{field} must be a finite number")
-    return 0.0 if normalized == 0.0 else normalized
 
 
 def index_physical_peaks(
@@ -271,7 +250,6 @@ def index_physical_peaks(
 
 __all__ = [
     "PeakObservation",
-    "PeakObservationContractError",
     "PeakObservationGenerationProvenance",
     "index_physical_peaks",
 ]

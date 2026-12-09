@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
-from collections import Counter, defaultdict
+from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from statistics import median
+
+import numpy as np
 
 from xic_extractor.alignment.backfill.cid_nl_evidence import (
     AdjudicatedBackfill,
@@ -16,12 +18,9 @@ from xic_extractor.alignment.band_grouping import group_peak_bands
 from xic_extractor.alignment.cid_nl_grouping import cid_nl_pair_failures
 from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.alignment.cross_sample.grouping_result import (
-    CrossSampleGroupingContractError,
     CrossSampleGroupingResult,
 )
 from xic_extractor.alignment.cross_sample.peak_groups import (
-    CrossSampleContractError,
-    CrossSampleGroupMemberSubject,
     CrossSamplePartitionTransition,
     CrossSamplePeakGroupHypothesis,
     _hypothesis_from_owner_group,
@@ -47,7 +46,6 @@ from xic_extractor.alignment.result.scientific_alignment import (
     ObservedSearchSubject,
     TerminalSearchObservation,
 )
-from xic_extractor.alignment.row_contrast import reject_low_contrast_groups
 from xic_extractor.alignment.rt_frame import RtFrame, SampleRtFrame
 from xic_extractor.alignment.same_mass_elution_order import (
     out_of_place,
@@ -68,7 +66,6 @@ from xic_extractor.peak_detection.observations import (
 )
 from xic_extractor.peak_detection.peak_hypothesis_identity import (
     HYPOTHESIS_METHOD_DDA_CID_NL,
-    HYPOTHESIS_METHOD_MS1_OBSERVATION,
     MeasuredPeakHypothesis,
 )
 from xic_extractor.peak_detection.physical_peak_equivalence import (
@@ -81,6 +78,8 @@ from xic_extractor.peak_detection.physical_peak_evaluation import (
     located_valley_lobe,
 )
 from xic_extractor.samples.metadata import SampleMetadata
+
+MIN_ROW_CONTRAST = 5.0
 
 
 def build_targeted_cross_sample_groups(
@@ -98,40 +97,24 @@ def build_targeted_cross_sample_groups(
         sample.sample_name: assessment for sample, assessment in sample_assessments
     }
     owners: list[SampleLocalMS1Owner] = []
-    selected_by_id: dict[str, MeasuredPeakHypothesis] = {}
     for terminal in terminal_subjects:
         if not isinstance(terminal, ObservedSearchSubject):
             continue
         selected = terminal.hypothesis
-        observation = selected.peak
-        sample_id = observation.sample_key
-        sample = sample_by_id.get(sample_id)
-        if sample is None or sample_id in selected_by_id:
-            raise CrossSampleGroupingContractError(
-                "Targeted selection crossed or duplicated its canonical sample"
-            )
-        assessment = assessment_by_id.get(sample_id)
+        sample_id = selected.peak.sample_key
+        sample = sample_by_id[sample_id]
         if selected.method == HYPOTHESIS_METHOD_DDA_CID_NL:
-            if assessment is None:
-                raise CrossSampleGroupingContractError(
-                    "Targeted CID-NL selection lacks its method assessment"
-                )
             owner = owner_from_cid_nl_assessment_support(
                 sample=sample,
-                assessment=assessment,
+                assessment=assessment_by_id[sample_id],
                 hypothesis=selected,
             )
-        elif selected.method == HYPOTHESIS_METHOD_MS1_OBSERVATION:
+        else:
             owner = owner_from_ms1_observation_hypothesis(
                 sample=sample,
                 hypothesis=selected,
             )
-        else:
-            raise CrossSampleGroupingContractError(
-                "Targeted selection has an unsupported hypothesis method"
-            )
         owners.append(owner)
-        selected_by_id[sample_id] = selected
 
     groups = group_peak_bands(
         owners,
@@ -140,18 +123,9 @@ def build_targeted_cross_sample_groups(
         stage="targeted",
     )
     population = tuple(sorted(groups, key=lambda group: group.group_hypothesis_id))
-    if tuple(sorted(owner.owner_id for owner in owners)) != tuple(
-        sorted(owner_id for group in groups for owner_id in group.owner_ids)
-    ):
-        raise CrossSampleGroupingContractError(
-            "Targeted grouping lost or invented selected hypothesis identity"
-        )
     return CrossSampleGroupingResult(
         samples=samples,
-        partition_transition=_partition_transition(
-            predecessors=population,
-            successors=population,
-        ),
+        partition_transition=_unchanged_partition(population),
         rt_frame=rt_frame,
     )
 
@@ -181,9 +155,7 @@ def build_initial_cid_nl_cross_sample_groups(
     population = tuple(sorted(groups, key=lambda group: group.group_hypothesis_id))
     result = CrossSampleGroupingResult(
         samples=samples,
-        partition_transition=_partition_transition(
-            predecessors=population, successors=population
-        ),
+        partition_transition=_unchanged_partition(population),
         rt_frame=rt_frame,
     )
     return grouping_scope, result
@@ -208,9 +180,7 @@ def regroup_cid_nl_cross_sample_groups(
     scope = replace(grouping_scope, groups=groups)
     result = CrossSampleGroupingResult(
         samples=samples,
-        partition_transition=_partition_transition(
-            predecessors=population, successors=population
-        ),
+        partition_transition=_unchanged_partition(population),
         rt_frame=rt_frame,
     )
     return scope, result
@@ -305,6 +275,37 @@ _BackfillAdmission = tuple[
     dict[str, str],
     _BackfillAttempts,
 ]
+
+
+def row_contrast(group: CrossSamplePeakGroupHypothesis) -> float | None:
+    """Median member contrast, excluding unmeasured members."""
+    contrasts = [
+        contrast
+        for owner in group.owners
+        if (contrast := owner.peak.background_contrast) is not None
+    ]
+    return float(np.median(contrasts)) if contrasts else None
+
+
+def reject_low_contrast_groups(
+    groups: Sequence[CrossSamplePeakGroupHypothesis],
+) -> tuple[CrossSamplePeakGroupHypothesis, ...]:
+    """Reject established groups whose median contrast is below the Matrix floor.
+
+    Member contrast is peak height relative to the median nearby bump; quiet
+    surroundings count as infinite contrast.
+    """
+    result = []
+    for group in groups:
+        contrast = row_contrast(group) if group.disposition == "established" else None
+        if contrast is not None and contrast < MIN_ROW_CONTRAST:
+            group = replace(
+                group,
+                disposition="rejected",
+                evidence=f"{group.evidence};low_contrast:{contrast:.2f}",
+            )
+        result.append(group)
+    return tuple(result)
 
 
 def admit_cid_nl_group_backfills(
@@ -409,16 +410,8 @@ def _collect_backfill_proposals(
     by_id: Mapping[str, CrossSamplePeakGroupHypothesis],
 ) -> list[_BackfillProposal]:
     proposals: list[_BackfillProposal] = []
-    for key, (sample, assessment) in sorted(backfills.items()):
-        group_id, sample_id, subject_id = key
+    for (group_id, sample_id, _), (sample, assessment) in sorted(backfills.items()):
         group = by_id[group_id]
-        if (
-            sample_id != sample.sample_name
-            or subject_id != assessment.method_subject.method_subject_id
-        ):
-            raise CrossSampleGroupingContractError(
-                "backfill crossed its sample or subject"
-            )
         if (
             assessment.method_result != "SUPPORT"
             and not is_ms1_only_cid_nl_backfill_assessment(assessment)
@@ -716,7 +709,6 @@ def _apply_backfill_admission(
         additions[group_id].append(owner)
     completed = []
     successor_ids = {}
-    admitted: list[CrossSampleGroupMemberSubject] = []
     for group in groups:
         owners = additions.get(group.group_hypothesis_id, [])
         if not owners:
@@ -734,7 +726,6 @@ def _apply_backfill_admission(
                 member_risks=group.member_risks,
                 drift_reference=group.drift_reference,
             )
-            admitted.extend(owner.cross_sample_member_subject for owner in owners)
         completed.append(successor)
         successor_ids[group.group_hypothesis_id] = successor.group_hypothesis_id
     result = replace(
@@ -744,7 +735,7 @@ def _apply_backfill_admission(
             for i in sorted(risks)
         ),
     )
-    if not admitted:
+    if not additions:
         return (
             result,
             tuple(sorted(groups, key=lambda group: group.group_hypothesis_id)),
@@ -757,9 +748,7 @@ def _apply_backfill_admission(
         predecessors=result.initial_population,
         successors=successors,
         reason="membership_changed",
-        admitted_members=tuple(admitted),
     )
-    _validate_complete_partition(partition)
     return (
         replace(result, partition_transition=partition),
         successors,
@@ -897,35 +886,12 @@ def contested_backfill_peaks(
     return contested
 
 
-def _validate_complete_partition(model: CrossSamplePartitionTransition) -> None:
-    if model.status == "assessable":
-        expected = Counter(
-            member for group in model.predecessors for member in group.member_subjects
-        )
-        expected.update(model.admitted_members)
-        actual = Counter(
-            member for group in model.successors for member in group.member_subjects
-        )
-        if actual != expected:
-            raise CrossSampleContractError(
-                "partition transition is not a complete partition"
-            )
-
-
-def _partition_transition(
-    *,
-    predecessors: tuple[CrossSamplePeakGroupHypothesis, ...],
-    successors: tuple[CrossSamplePeakGroupHypothesis, ...],
+def _unchanged_partition(
+    population: tuple[CrossSamplePeakGroupHypothesis, ...],
 ) -> CrossSamplePartitionTransition:
-    transition = CrossSamplePartitionTransition(
+    return CrossSamplePartitionTransition(
         status="assessable",
-        predecessors=predecessors,
-        successors=successors,
-        reason=(
-            "unchanged_membership_no_lineage"
-            if predecessors == successors
-            else "membership_changed"
-        ),
+        predecessors=population,
+        successors=population,
+        reason="unchanged_membership_no_lineage",
     )
-    _validate_complete_partition(transition)
-    return transition

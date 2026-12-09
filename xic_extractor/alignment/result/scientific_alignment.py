@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal, TypeAlias
@@ -12,7 +11,6 @@ from xic_extractor.alignment.backfill.conservative import (
 )
 from xic_extractor.alignment.cell_observation.observations import (
     CellObservation,
-    CellObservationContractError,
     FinalGroupCellObservation,
     compose_final_group_cell_observation_population,
 )
@@ -29,10 +27,6 @@ from xic_extractor.alignment.cross_sample.peak_groups import (
 from xic_extractor.peak_detection.peak_hypothesis_identity import MeasuredPeakHypothesis
 from xic_extractor.peak_detection.search_scope import SearchScope
 from xic_extractor.samples.metadata import SampleMetadata
-
-
-class FinalizedScientificAlignmentContractError(ValueError):
-    """Raised when the shared scientific core cannot close exactly."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,7 +63,7 @@ TerminalSearchObservation: TypeAlias = (
 class FinalizedScientificAlignment:
     """One exact request's closed shared scientific result.
 
-    This value validates and retains owner-minted inputs.  It does not rerun
+    This value retains owner-minted inputs. It does not rerun
     capture, CrossSample, ModeTrack, ObservationRevisit, or value selection.
     """
 
@@ -101,7 +95,6 @@ def finalize_scientific_alignment(
     """Close one complete terminal population into its shared core."""
 
     terminals = tuple(sorted(terminal_subjects, key=_terminal_sort_key))
-    _require_terminal_population(scope, terminals)
     canonical_samples: tuple[SampleMetadata, ...]
     samples = scope.samples
     if type(samples) is tuple and all(
@@ -116,22 +109,15 @@ def finalize_scientific_alignment(
                 key=lambda sample: sample.sample_name,
             )
         )
-    canonical_cells: tuple[FinalGroupCellObservation, ...]
-    if cell_observation_handoff is None:
-        if backfill_cell_observations:
-            raise FinalizedScientificAlignmentContractError(
-                "repair-free finalization cannot carry repair lineage"
-            )
-        canonical_cells = ()
-    else:
-        try:
-            canonical_cells = compose_final_group_cell_observation_population(
-                handoff=cell_observation_handoff,
-                backfill_cells=backfill_cell_observations,
-            )
-        except CellObservationContractError as exc:
-            raise FinalizedScientificAlignmentContractError(str(exc)) from exc
-    result = FinalizedScientificAlignment(
+    canonical_cells = (
+        compose_final_group_cell_observation_population(
+            handoff=cell_observation_handoff,
+            backfill_cells=backfill_cell_observations,
+        )
+        if cell_observation_handoff is not None
+        else ()
+    )
+    return FinalizedScientificAlignment(
         scope=scope,
         canonical_samples=canonical_samples,
         terminal_subjects=terminals,
@@ -139,26 +125,6 @@ def finalize_scientific_alignment(
         grouping_result=grouping_result,
         targeted_backfill_decisions=targeted_backfill_decisions,
     )
-    return result
-
-
-def _require_terminal_population(
-    scope: SearchScope, terminal_subjects: tuple[TerminalSearchObservation, ...]
-) -> None:
-    """Require one attributed terminal for every capture in the owner scope."""
-    expected = Counter(
-        (
-            (binding.candidate_id, binding.sample_key)
-            for binding in scope.capture_bindings
-        )
-    )
-    actual = Counter(
-        ((subject.candidate_id, subject.sample_key) for subject in terminal_subjects)
-    )
-    if actual != expected:
-        raise FinalizedScientificAlignmentContractError(
-            "terminal capture population is missing, duplicate, extra, or crossed"
-        )
 
 
 def _terminal_sort_key(subject: TerminalSearchObservation) -> tuple[str, str, str]:
@@ -172,7 +138,6 @@ def _terminal_sort_key(subject: TerminalSearchObservation) -> tuple[str, str, st
 __all__ = (
     "FinalGroupCellObservation",
     "FinalizedScientificAlignment",
-    "FinalizedScientificAlignmentContractError",
     "ObservedSearchSubject",
     "SearchedNoObservationSubject",
     "TerminalSearchObservation",

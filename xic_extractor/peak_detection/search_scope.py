@@ -13,10 +13,6 @@ from xic_extractor.samples.metadata import SampleMetadata
 SEARCH_SCOPE_SCHEMA_VERSION = "search_scope"
 
 
-class SearchScopeContractError(ValueError):
-    """Raised when application-owned search content cannot close the boundary."""
-
-
 @dataclass(frozen=True, slots=True)
 class CaptureCandidateBinding:
     """Bind one searched candidate to its method subject and sample."""
@@ -65,8 +61,6 @@ SearchScope: TypeAlias = TargetSearchScope | UntargetedSearchScope
 def target_ms1_subject_id(target: Target) -> str:
     """Return the natural Target label key used by MS1-only capture."""
 
-    if target.neutral_loss_da is not None:
-        raise SearchScopeContractError("MS1 Target subject requires neutral loss off")
     return f"target-ms1:{target.label}"
 
 
@@ -75,7 +69,6 @@ __all__ = (
     "CaptureCandidateBinding",
     "EvidenceProviderBinding",
     "SearchScope",
-    "SearchScopeContractError",
     "TargetSearchScope",
     "UntargetedSearchScope",
     "target_ms1_subject_id",

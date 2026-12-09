@@ -23,6 +23,7 @@ from xic_extractor.extraction.targeted_peak_evidence import (
     targeted_trigger_events,
 )
 from xic_extractor.mass_accuracy import mz_tolerance_da
+from xic_extractor.peak_detection.candidate_scoring import score_selected_peak
 from xic_extractor.peak_detection.cid_nl_method_assessment import (
     CidNlCandidateInterval,
     CidNlEvaluationReceipt,
@@ -42,7 +43,6 @@ from xic_extractor.peak_detection.models import (
 from xic_extractor.peak_detection.observations import (
     physical_peak_observation_integration,
 )
-from xic_extractor.peak_detection.peak_selection import score_selected_peak
 from xic_extractor.peak_detection.physical_peak_candidate_adapter import (
     answer_selected_physical_candidate,
     physical_candidates_result,
