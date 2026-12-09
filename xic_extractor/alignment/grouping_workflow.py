@@ -546,7 +546,11 @@ def _rank_backfill_proposals(
             question = evaluation.question
             rt = owner.peak.rt_apex_min
             window = question.search_rt_window
-            if window is not None and not window[0] <= rt <= window[1]:
+            if (
+                window is not None
+                and not window[0] <= rt <= window[1]
+                and located_valley_lobe(evaluation) is None
+            ):
                 continue
             distance = abs(rt - question.query_rt_min)
             unlocated = (

@@ -232,8 +232,8 @@ def physical_backfill_observation(
 
     A window inside a peak this sample discovered at another apex is measured
     on that peak cut at the valley between them, where one exists and the cut
-    leaves a supported peak with its apex in the window. Overlap review travels with the
-    observation instead of withholding it.
+    leaves a supported peak. Overlap review travels with the observation
+    instead of withholding it.
     """
     prepared = prepare_physical_signal(trace.rt, trace.intensity, profile=profile)
     policy = _backfill_policy(location_reliable)
@@ -260,10 +260,7 @@ def physical_backfill_observation(
                 search_rt_window=search_rt_window,
             ),
         )
-        lobe = located.answer.selected_segment
-        if lobe is not None and (
-            search_rt_window[0] <= lobe.apex_rt_min <= search_rt_window[1]
-        ):
+        if located.answer.selected_segment is not None:
             evaluation = located
     if evaluation_sink is not None:
         evaluation_sink(evaluation)

@@ -214,6 +214,26 @@ def test_located_window_cuts_a_discovered_joined_pair_at_its_valley():
     assert LOCATED_VALLEY_EVIDENCE in selected.evidence_sources
 
 
+@pytest.mark.parametrize(
+    ("centres", "discovered", "window", "span"),
+    [
+        pytest.param(
+            ((9.0, 9e4), (9.2, 1e5)), 9.0, _WINDOW, (9.1, 9.2, 9.36), id="after"
+        ),
+        pytest.param(
+            ((9.0, 1e5), (9.2, 9e4)), 9.2, (8.94, 9.06), (8.84, 9.0, 9.1), id="before"
+        ),
+    ],
+)
+def test_located_peak_taller_than_the_discovered_peak_is_cut_at_its_valley(
+    centres, discovered, window, span
+):
+    lobe = _backfill(_trace(*centres), discovered=(discovered,), window=window)
+    assert _span(lobe) == pytest.approx(span)
+    selected = lobe.physical_evaluation.answer.selected_segment
+    assert LOCATED_VALLEY_EVIDENCE in selected.evidence_sources
+
+
 _FLICKER = 3000.0 * np.where(np.arange(_RT.size) % 2, 1.0, -1.0)
 
 
