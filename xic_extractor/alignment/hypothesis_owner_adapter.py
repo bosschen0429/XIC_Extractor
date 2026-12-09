@@ -55,27 +55,15 @@ def compose_cid_nl_peak_hypotheses_from_assessment(
         ).append(relation)
     hypotheses: list[MeasuredPeakHypothesis] = []
     for supported_peak in supported_cid_nl_peaks(assessment):
-        try:
-            support = compose_cid_nl_chromatographic_support(
-                sample=sample,
-                scan_support_refs=tuple(supports_by_peak[supported_peak]),
-                evidence_refs=tuple(
-                    ref
-                    for ref in assessment.evidence_observations
-                    if ref
-                    in {
-                        support.evidence for support in supports_by_peak[supported_peak]
-                    }
-                )
-                if assessment.method_subject.composition
-                else (),
-            )
-            hypothesis = compose_cid_nl_peak_hypothesis(
-                peak_observation=supported_peak,
-                chromatographic_support=support,
-            )
-        except ValueError as exc:
-            raise HypothesisOwnerAdapterError(str(exc)) from exc
+        support = compose_cid_nl_chromatographic_support(
+            sample=sample,
+            scan_support_refs=tuple(supports_by_peak[supported_peak]),
+            composite=assessment.method_subject.composition is not None,
+        )
+        hypothesis = compose_cid_nl_peak_hypothesis(
+            peak_observation=supported_peak,
+            chromatographic_support=support,
+        )
         hypotheses.append(hypothesis)
     return tuple(sorted(hypotheses, key=lambda item: item.hypothesis_id))
 

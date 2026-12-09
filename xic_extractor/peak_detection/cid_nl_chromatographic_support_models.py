@@ -11,10 +11,6 @@ from xic_extractor.peak_detection.cid_nl_peak_support import (
 from xic_extractor.peak_detection.observations import PeakObservation
 
 
-class CidNlChromatographicSupportContractError(ValueError):
-    """Raised when scan support cannot form one physical-peak event."""
-
-
 @dataclass(frozen=True, slots=True)
 class DdaCidNlScanSupportMember:
     """One exact DDA scan relation retained inside the aggregate event."""
@@ -45,6 +41,5 @@ def _member_sort_key(
 
 __all__ = [
     "CidNlChromatographicSupport",
-    "CidNlChromatographicSupportContractError",
     "DdaCidNlScanSupportMember",
 ]

@@ -21,7 +21,6 @@ from xic_extractor.peak_detection.cid_nl_evidence import (
 from xic_extractor.peak_detection.cid_nl_method_subject import (
     CID_NL_METHOD_ID,
     CidNlMethodSubject,
-    CidNlMethodSubjectContractError,
     cid_nl_method_subject_from_target,
 )
 from xic_extractor.peak_detection.cid_nl_peak_support import (
@@ -67,10 +66,6 @@ def nl_event_rt_attaches(
     return left - NL_PEAK_ATTACHMENT_TOLERANCE_MIN <= rt <= (
         right + NL_PEAK_ATTACHMENT_TOLERANCE_MIN
     ) and not any(other_left <= rt <= other_right for other_left, other_right in others)
-
-
-class CidNlMethodAssessmentContractError(ValueError):
-    """Raised when one complete CID-NL method attempt cannot be closed."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -332,14 +327,16 @@ def mint_cid_nl_method_assessment(
 ) -> CidNlMethodAssessment:
     """Close one complete CID-NL attempt without granting product authority."""
 
-    subject = _resolve_method_subject(
-        target=target,
-        method_subject=method_subject,
+    subject = (
+        cid_nl_method_subject_from_target(target)
+        if target is not None
+        else method_subject
     )
-    candidates = _canonical_candidates(candidate_peaks)
-    evidence = _canonical_evidence_refs(evidence_refs)
-    individual = _canonical_individual_refs(individual_support_refs)
-    set_relations = _canonical_set_refs(set_relation_refs)
+    assert subject is not None
+    candidates = tuple(sorted(candidate_peaks, key=_measured_order))
+    evidence = _canonical_refs(evidence_refs)
+    individual = _canonical_refs(individual_support_refs)
+    set_relations = _canonical_refs(set_relation_refs)
     method_result, reason_codes = _method_result(
         method_subject=subject,
         technical_state=technical_state,
@@ -364,24 +361,6 @@ def mint_cid_nl_method_assessment(
         individual_support_refs=individual,
         set_relation_refs=set_relations,
     )
-
-
-def _resolve_method_subject(
-    *,
-    target: Target | None,
-    method_subject: CidNlMethodSubject | None,
-) -> CidNlMethodSubject:
-    if (target is None) == (method_subject is None):
-        raise CidNlMethodAssessmentContractError(
-            "assessment requires exactly one Targeted adapter or method_subject"
-        )
-    if target is not None:
-        try:
-            return cid_nl_method_subject_from_target(target)
-        except CidNlMethodSubjectContractError as exc:
-            raise CidNlMethodAssessmentContractError(str(exc)) from exc
-    assert method_subject is not None
-    return method_subject
 
 
 def _method_result(
@@ -502,41 +481,11 @@ def _measured_order(
     return peak.measured_order_key
 
 
-def _canonical_candidates(
-    value: tuple[PeakObservation, ...],
-) -> tuple[PeakObservation, ...]:
-    refs = tuple(sorted(value, key=_measured_order))
-    _require_unique_refs(
-        tuple(item.physical_peak_key for item in refs),
-        field="candidate peak content",
-    )
-    return refs
-
-
-def _canonical_evidence_refs(
-    value: tuple[CidNlEvidenceObservation, ...],
-) -> tuple[CidNlEvidenceObservation, ...]:
-    return _canonical_refs(value, field="evidence_refs")
-
-
-def _canonical_individual_refs(
-    value: tuple[DdaCidNlPeakSupport, ...],
-) -> tuple[DdaCidNlPeakSupport, ...]:
-    return _canonical_refs(value, field="individual_support_refs")
-
-
-def _canonical_set_refs(
-    value: tuple[DdaCidNlCandidateSetRelation, ...],
-) -> tuple[DdaCidNlCandidateSetRelation, ...]:
-    return _canonical_refs(value, field="set_relation_refs")
-
-
-def _canonical_refs(value: tuple, *, field: str) -> tuple:
-
+def _canonical_refs[
+    T: CidNlEvidenceObservation | DdaCidNlPeakSupport | DdaCidNlCandidateSetRelation
+](value: tuple[T, ...]) -> tuple[T, ...]:
     def event_key(
-        item: CidNlEvidenceObservation
-        | DdaCidNlPeakSupport
-        | DdaCidNlCandidateSetRelation,
+        item: T,
     ) -> tuple:
         observation = (
             item if isinstance(item, CidNlEvidenceObservation) else item.evidence
@@ -550,18 +499,7 @@ def _canonical_refs(value: tuple, *, field: str) -> tuple:
             observation.scan.product_mz,
         )
 
-    refs = tuple(sorted(value, key=event_key))
-    keys = tuple(event_key(item) for item in refs)
-    if len(set(keys)) != len(keys):
-        raise CidNlMethodAssessmentContractError(
-            f"duplicate acquisition scan or ambiguous {field} measured events"
-        )
-    return refs
-
-
-def _require_unique_refs(values: tuple[str, ...], *, field: str) -> None:
-    if len(set(values)) != len(values):
-        raise CidNlMethodAssessmentContractError(f"duplicate {field} refs")
+    return tuple(sorted(value, key=event_key))
 
 
 __all__ = [
@@ -570,7 +508,6 @@ __all__ = [
     "CidNlEvaluationReceipt",
     "CidNlEventQuery",
     "CidNlMethodAssessment",
-    "CidNlMethodAssessmentContractError",
     "CidNlMethodResult",
     "CidNlMethodRelations",
     "CidNlTechnicalState",

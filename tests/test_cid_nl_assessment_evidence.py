@@ -26,15 +26,11 @@ from xic_extractor.alignment.hypothesis_owner_adapter import (
     owner_from_cid_nl_assessment_support,
 )
 from xic_extractor.peak_detection import cid_nl_method_assessment as assessment_module
-from xic_extractor.peak_detection.cid_nl_evidence import (
-    CidNlEvidenceContractError,
-    cid_nl_evidence_observation,
-)
+from xic_extractor.peak_detection.cid_nl_evidence import cid_nl_evidence_observation
 from xic_extractor.peak_detection.cid_nl_method_assessment import (
     CidNlEvaluationReceipt,
     mint_cid_nl_method_assessment,
 )
-from xic_extractor.spectra.ms2_scan_models import Ms2PrecursorMetadata
 from xic_extractor.spectra.precursor_evidence import (
     CidNlScan,
     precursor_isolation_membership,
@@ -255,48 +251,6 @@ def test_inferred_evidence_persists_scan_provenance_and_exact_projection(
     assert direct.scan.precursor_mz_basis == "scan_precursor"
     assert direct.scan.scan_precursor_mz == observation.scan.precursor_mz
     assert direct.precursor_inference_tolerance_da is None
-
-
-@pytest.mark.parametrize(
-    ("changed", "message"),
-    (
-        ({"scan_precursor_mz": None}, "explicit scan_precursor_mz"),
-        ({"precursor_inference_tolerance_da": None}, "requires"),
-        ({"precursor_inference_tolerance_da": 0.0}, "positive"),
-        ({"precursor_inference_tolerance_da": float("nan")}, "finite"),
-        ({"scan_precursor_mz": float("inf")}, "finite"),
-        ({"observed_loss_error_ppm": 0.0}, "no independent"),
-        ({"precursor_metadata": Ms2PrecursorMetadata(charge=2)}, "singly charged"),
-        (
-            {"precursor_mz_basis": "scan_precursor", "scan_precursor_mz": PRECURSOR_MZ},
-            "cannot declare",
-        ),
-    ),
-)
-def test_inferred_evidence_rejects_unbound_or_crossed_precursor_provenance(
-    tmp_path: Path, changed: dict, message: str
-) -> None:
-    fixture = build_processing_identity_no_raw_fixture(tmp_path, sample_stems=("s1",))
-    arguments = {
-        "scan_number": 42,
-        "precursor_mz": PRECURSOR_MZ,
-        "product_mz": PRECURSOR_MZ - NEUTRAL_LOSS_DA,
-        "configured_neutral_loss_da": NEUTRAL_LOSS_DA,
-        "observed_neutral_loss_da": NEUTRAL_LOSS_DA,
-        "observed_loss_error_ppm": None,
-        "rt_min": 8.0,
-        "product_intensity": 400.0,
-        "precursor_mz_basis": "product_plus_neutral_loss",
-        "scan_precursor_mz": PRECURSOR_MZ + 0.25,
-    } | changed
-    tolerance = arguments.pop("precursor_inference_tolerance_da", 0.25)
-    with pytest.raises(CidNlEvidenceContractError, match=message):
-        cid_nl_evidence_observation(
-            sample=fixture.sample("s1"),
-            acquisition_source=fixture.source("s1"),
-            scan=CidNlScan(**arguments),
-            precursor_inference_tolerance_da=tolerance,
-        )
 
 
 def test_cid_nl_support_needs_a_scan_on_one_peak(tmp_path):

@@ -33,7 +33,6 @@ from xic_extractor.peak_detection.cid_nl_method_assessment import (
     GROUP_BACKFILL_DETECTOR,
     CidNlEvaluationReceipt,
     CidNlMethodAssessment,
-    CidNlMethodAssessmentContractError,
     mint_cid_nl_method_assessment,
     resolve_cid_nl_method_relations,
 )
@@ -554,37 +553,34 @@ def _close_backfill_attempt(
     backfill_sets: tuple[DdaCidNlCandidateSetRelation, ...],
     acquisition: TraceAcquisitionBatch | None,
 ) -> UntargetedCidNlBackfillAttemptResult:
-    try:
-        assessment = mint_cid_nl_method_assessment(
-            sample=sample,
-            acquisition_source=source,
-            method_subject=method_subject,
-            detector_invocation_id=GROUP_BACKFILL_DETECTOR,
-            evaluation_receipt=CidNlEvaluationReceipt(
-                query_rt_min=min(
-                    (
-                        query_rt_min,
-                        *(p.generation_provenance.query_rt_min for p in observations),
-                    )
-                ),
-                query_rt_max=max(
-                    (
-                        query_rt_max,
-                        *(p.generation_provenance.query_rt_max for p in observations),
-                    )
-                ),
-                support_policy=support_policy,
-                acquisition_supported=True,
-                search_completed=True,
-                reason_code=None,
+    assessment = mint_cid_nl_method_assessment(
+        sample=sample,
+        acquisition_source=source,
+        method_subject=method_subject,
+        detector_invocation_id=GROUP_BACKFILL_DETECTOR,
+        evaluation_receipt=CidNlEvaluationReceipt(
+            query_rt_min=min(
+                (
+                    query_rt_min,
+                    *(p.generation_provenance.query_rt_min for p in observations),
+                )
             ),
-            candidate_peaks=observations,
-            evidence_refs=backfill_evidence,
-            individual_support_refs=backfill_support,
-            set_relation_refs=backfill_sets,
-        )
-    except CidNlMethodAssessmentContractError as exc:
-        raise CidNlAcquisitionError(str(exc)) from exc
+            query_rt_max=max(
+                (
+                    query_rt_max,
+                    *(p.generation_provenance.query_rt_max for p in observations),
+                )
+            ),
+            support_policy=support_policy,
+            acquisition_supported=True,
+            search_completed=True,
+            reason_code=None,
+        ),
+        candidate_peaks=observations,
+        evidence_refs=backfill_evidence,
+        individual_support_refs=backfill_support,
+        set_relation_refs=backfill_sets,
+    )
     backfill_input = (
         UntargetedCidNlBackfillInput(
             sample=sample,
