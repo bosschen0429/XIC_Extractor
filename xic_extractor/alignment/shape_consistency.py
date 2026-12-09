@@ -32,7 +32,7 @@ _GRID = np.linspace(-SHAPE_HALF_WINDOW_MIN, SHAPE_HALF_WINDOW_MIN, SHAPE_GRID_PO
 def _profile(owner: SampleLocalMS1Owner) -> np.ndarray | None:
     evaluation = owner.peak.physical_evaluation
     prepared = None if evaluation is None else evaluation.retained_prepared_signal
-    integral = owner.selected_integration
+    integral = owner.peak.integration
     if integral is None or prepared is None:
         return None
     rt = np.asarray(prepared.rt, dtype=float)

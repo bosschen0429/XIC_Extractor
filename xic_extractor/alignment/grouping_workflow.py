@@ -12,7 +12,6 @@ from xic_extractor.alignment.backfill.cid_nl_evidence import (
     BackfillPeakAssignment,
 )
 from xic_extractor.alignment.band_grouping import group_peak_bands
-from xic_extractor.alignment.band_identity import merge_one_band_groups
 from xic_extractor.alignment.cid_nl_grouping import cid_nl_pair_failures
 from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.alignment.cross_sample.grouping_result import (
@@ -225,26 +224,19 @@ def finalize_cid_nl_bands(
 ) -> tuple[CrossSamplePeakGroupHypothesis, ...]:
     """Share the complete final membership decision with the replay reader.
 
-    Bands joined across injections are then checked as one row. A joined row
-    that fails its shape or contrast check, while a band it was made of passes
-    on its own, was not one compound: every row that stands without any join and
-    lies inside the rejected one is given back as it stood, and what is left of
-    the rejected row stays rejected. A row no band of which passes stays
-    rejected whole. Rows of one ion are compared by sample and apex, since a
-    band consolidated into one envelope has new owners.
+    Check joined bands for shape and contrast. If a join fails, retain any
+    constituent band that passes on its own; the remaining owners stay rejected.
+    Both groupings partition the same measured owners.
     """
 
     def grouped(join_segments: bool) -> tuple[CrossSamplePeakGroupHypothesis, ...]:
-        return merge_one_band_groups(
-            group_peak_bands(
-                owners,
-                config=config,
-                rt_frame=rt_frame,
-                known_identity_bindings=known_identity_bindings,
-                link_candidates=link_candidates,
-                join_segments=join_segments,
-            ),
+        return group_peak_bands(
+            owners,
             config=config,
+            rt_frame=rt_frame,
+            known_identity_bindings=known_identity_bindings,
+            link_candidates=link_candidates,
+            join_segments=join_segments,
         )
 
     def checked(
@@ -252,33 +244,22 @@ def finalize_cid_nl_bands(
     ) -> tuple[CrossSamplePeakGroupHypothesis, ...]:
         return reject_low_contrast_groups(reject_inconsistent_groups(groups))
 
-    def peaks(group: CrossSamplePeakGroupHypothesis) -> frozenset[tuple[str, float]]:
-        return frozenset(
-            (owner.sample_stem, owner.peak.rt_apex_min) for owner in group.owners
-        )
+    def owner_ids(group: CrossSamplePeakGroupHypothesis) -> frozenset[str]:
+        return frozenset(owner.owner_id for owner in group.owners)
 
     joined = checked(grouped(True))
     if not any(group.disposition == "rejected" for group in joined):
         return joined
-    apart = [(peaks(part), part) for part in grouped(False)]
+    apart = [(owner_ids(part), part) for part in grouped(False)]
     result: list[CrossSamplePeakGroupHypothesis] = []
     for group in joined:
-        row = peaks(group)
+        row = owner_ids(group)
         inside = (
-            [
-                part
-                for held, part in apart
-                if held <= row
-                and within_ppm(
-                    part.group_center_mz,
-                    group.group_center_mz,
-                    config.precursor_mz_tolerance_ppm,
-                )
-            ]
+            [part for held, part in apart if held <= row]
             if group.disposition == "rejected"
             else []
         )
-        if len(inside) < 2 and (not inside or peaks(inside[0]) == row):
+        if len(inside) < 2 and (not inside or owner_ids(inside[0]) == row):
             result.append(group)
             continue
         standing = checked(inside)
@@ -286,12 +267,8 @@ def finalize_cid_nl_bands(
             result.append(group)
             continue
         result.extend(standing)
-        held = frozenset().union(*(peaks(part) for part in standing))
-        rest = tuple(
-            owner
-            for owner in group.owners
-            if (owner.sample_stem, owner.peak.rt_apex_min) not in held
-        )
+        held = frozenset().union(*(owner_ids(part) for part in standing))
+        rest = tuple(owner for owner in group.owners if owner.owner_id not in held)
         if rest:
             result.append(
                 _hypothesis_from_owner_group(

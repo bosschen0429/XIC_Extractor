@@ -79,13 +79,8 @@ class _Signal:
 
     @cached_property
     def rank(self) -> tuple:
-        """Preserve joined lobes, then prefer own method evidence for one lobe."""
-        joined = (self.integral.rt_left_min, self.integral.rt_right_min) != (
-            self.peak.rt_left_min,
-            self.peak.rt_right_min,
-        )
+        """Prefer direct evidence, then the most complete scan record."""
         return (
-            not joined,
             not self.cell.own_cid_nl_support,
             -len(self.positive),
             self.peak.measured_order_key,

@@ -7,7 +7,6 @@ import numpy as np
 import pytest
 
 from tests.alignment_pipeline_helpers import _owner
-from xic_extractor.alignment.band_identity import merge_one_band_groups
 from xic_extractor.alignment.cell_decision.owner import decide_group_cell_population
 from xic_extractor.alignment.cell_observation.observations import (
     FinalGroupCellObservation,
@@ -16,8 +15,9 @@ from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.alignment.cross_sample.peak_groups import (
     _hypothesis_from_owner_group,
 )
-from xic_extractor.alignment.grouping_workflow import contested_backfill_peaks
+from xic_extractor.alignment.grouping_workflow import finalize_cid_nl_bands
 from xic_extractor.alignment.projection.untarget.matrix import project_untarget_matrix
+from xic_extractor.alignment.rt_frame import SampleRtFrame
 from xic_extractor.configuration.signal_processing_profile import (
     DEFAULT_SIGNAL_PROCESSING_PROFILE,
 )
@@ -28,6 +28,7 @@ from xic_extractor.peak_detection.physical_peak_evaluation import (
     prepare_physical_signal,
 )
 from xic_extractor.peak_detection.traces import Trace
+from xic_extractor.samples.injection_timeline import InjectionSequence
 from xic_extractor.samples.metadata import SampleMetadata
 
 _RT = np.round(np.arange(8.0, 10.5, 0.02), 5)
@@ -107,60 +108,26 @@ def _matrix(groups, sample, backfills=None):
     }
 
 
-def test_a_band_merge_only_integrates_the_lobes_it_joined_in_that_injection():
-    early, late, adjacent = [], [], []
-    for sample, right in (("S1", 9.30), ("S2", 9.30), ("S3", 9.30), ("S4", 9.80)):
-        raw = _trace((9.0, 1.0e5), (right, 1.5e5))
-        early.append(_measured(sample, 500.0, raw, 9.0, "left"))
-        (late if sample in {"S1", "S2"} else adjacent).append(
-            _measured(sample, 500.0, raw, right, "right")
-        )
-    early[0] = replace(early[0], primary_identity_event=None, supporting_events=())
-    groups = merge_one_band_groups(
-        (_group(early), _group(late), _group(adjacent)), config=AlignmentConfig()
+def test_established_neighbouring_bands_keep_their_own_integrals():
+    order = {"S1": 1, "S2": 2, "S3": 3}
+    owners = []
+    for sample, scale in zip(order, (1.0, 1.2, 0.9), strict=True):
+        raw = _trace((9.0, scale * 1e5), (9.3, scale * 1.5e5))
+        owners.extend(_measured(sample, 500.0, raw, rt, str(rt)) for rt in (9.0, 9.3))
+    groups = finalize_cid_nl_bands(
+        owners,
+        config=AlignmentConfig(),
+        rt_frame=SampleRtFrame(injections=InjectionSequence(order)),
     )
-    (merged,) = [g for g in groups if len(g.owners) == 4]
-    assert next(o for o in merged.owners if o.sample_stem == "S1").peak == late[0].peak
-    (neighbour,) = [g for g in groups if g is not merged]
-    member = next(m for m in merged.member_subjects if m.sample_key == "S1")
-    assert set(member.physical_peaks) == {
-        early[0].peak.physical_identity,
-        late[0].peak.physical_identity,
-    }
-    claims = {"S1": early[0].peak, "S3": adjacent[0].peak}
-    assert contested_backfill_peaks(
-        groups=(merged,),
-        backfills={
-            ("rival", sample, "subject"): (
-                SampleMetadata(sample, sample),
-                SimpleNamespace(candidate_peaks=(peak,)),
-            )
-            for sample, peak in claims.items()
-        },
-        member_observations={
-            p.physical_identity: p
-            for owner in merged.owners
-            for p in owner.measured_peaks
-        },
-        direct_only=True,
-    ) == {("S1", early[0].peak.physical_identity)}
-    s1 = _matrix((merged,), "S1")[merged]
-    assert s1.value == pytest.approx(
-        early[0].peak.integration.area_ms1_morphology
-        + late[0].peak.integration.area_ms1_morphology
-    )
-    for idx in (2, 3):
-        cells = _matrix(groups, early[idx].sample_stem)
-        assert cells[merged].value == pytest.approx(
-            early[idx].peak.integration.area_ms1_morphology
-        )
-        assert cells[neighbour].value == pytest.approx(
-            adjacent[idx - 2].peak.integration.area_ms1_morphology
-        )
-        assert (
-            cells[merged].selected_integration.rt_right_min
-            == early[idx].peak.rt_right_min
-        )
+    assert len(groups) == 2 and all(g.disposition == "established" for g in groups)
+    early, late = sorted(groups, key=lambda g: g.group_center_rt)
+    for sample in order:
+        left, right = [o.peak for o in owners if o.sample_stem == sample]
+        assert left.rt_right_min == right.rt_left_min
+        cells = _matrix(groups, sample)
+        for group, peak in ((early, left), (late, right)):
+            assert cells[group].value == peak.integration.area_ms1_morphology
+            assert cells[group].selected_integration == peak.integration
 
 
 @pytest.mark.parametrize("direct", [(True, False), (True, True), (False, False)])
