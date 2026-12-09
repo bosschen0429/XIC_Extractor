@@ -24,7 +24,6 @@ from xic_inspector.errors import InspectorError
 from xic_workbench.browser_lifetime import BrowserLifetime
 from xic_workbench.errors import CurationPreviewStale, UnknownOperation, WorkspaceBusy
 from xic_workbench.json_transport import json_value
-from xic_workbench.native_picker import PickerBusy, choose_path
 
 if TYPE_CHECKING:
     from xic_workbench.analysis_workspace import AnalysisWorkspace
@@ -136,6 +135,72 @@ _INSPECTOR_ASSETS = {
     "/assets/scientific.js": ("scientific.js", "text/javascript; charset=utf-8"),
     "/assets/inspector.css": ("inspector.css", "text/css; charset=utf-8"),
 }
+
+
+_PICKER_KINDS: dict[str, tuple[str, str] | None] = {
+    "folder": None,
+    "report": ("分析結果", "*.sqlite *.db *.xlsx"),
+    "raw": ("Thermo RAW", "*.raw"),
+    "csv": ("CSV", "*.csv"),
+    "targets": ("目標清單", "*.csv *.tsv *.xlsx"),
+    "metadata": ("上機資訊", "*.xlsx *.csv *.tsv"),
+    "nucleosides": ("核苷清單", "*.tsv"),
+    "samples": ("樣本資料", "*.tsv *.csv"),
+    "preset": ("方法設定", "*.toml"),
+    "exclusion-recipe": ("排除清單配方", "*.toml"),
+    "file": ("設定檔", "*.csv *.tsv *.xlsx *.json *.toml *.txt"),
+}
+
+_picker_lock = threading.Lock()
+
+
+class PickerBusy(Exception):
+    """Another chooser is already open."""
+
+
+def choose_path(kind: str, current: str = "") -> str:
+    """Return the chosen absolute path, or "" when the user cancels."""
+    if kind not in _PICKER_KINDS:
+        raise ValueError("請選擇資料夾或檔案類型。")
+    if not _picker_lock.acquire(blocking=False):
+        raise PickerBusy("已有開啟中的選擇視窗。")
+    try:
+        import tkinter
+        from tkinter import filedialog
+
+        root = tkinter.Tk()
+        root.withdraw()
+        root.attributes("-topmost", True)
+        try:
+            start = _starting_folder(current)
+            filetype = _PICKER_KINDS[kind]
+            if filetype is None:
+                chosen = filedialog.askdirectory(
+                    parent=root, initialdir=start, title="選擇資料夾", mustexist=True
+                )
+            else:
+                chosen = filedialog.askopenfilename(
+                    parent=root,
+                    initialdir=start,
+                    title=f"選擇{filetype[0]}",
+                    filetypes=[filetype, ("所有檔案", "*.*")],
+                )
+        finally:
+            root.destroy()
+    finally:
+        _picker_lock.release()
+    return str(Path(chosen)) if chosen else ""
+
+
+def _starting_folder(current: str) -> str:
+    """Start at the field's current location, or its nearest existing parent."""
+    if not current.strip():
+        return ""
+    path = Path(current).expanduser()
+    for candidate in (path, *path.parents):
+        if candidate.is_dir():
+            return str(candidate)
+    return ""
 
 
 class _WorkbenchSession(Protocol):

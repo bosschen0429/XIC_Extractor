@@ -19,17 +19,6 @@ PHYSICAL_PEAK_NO_SELECTION_POLICY = "no_selected_physical_segment"
 PHYSICAL_PEAK_BACKFILL_POLICY = "sample_local_background_qualified_peak_in_context"
 PHYSICAL_PEAK_UNLOCATED_BACKFILL_POLICY = "backfill_localization_unreliable"
 DISCOVERY_PHYSICAL_PEAK_POINT_POLICY = "background_qualified_peak_contains_query"
-_PHYSICAL_PEAK_SELECTION_POLICIES = frozenset(
-    {
-        PHYSICAL_PEAK_POINT_POLICY,
-        PHYSICAL_PEAK_REFERENCE_POLICY,
-        PHYSICAL_PEAK_ENVELOPE_POLICY,
-        PHYSICAL_PEAK_NO_SELECTION_POLICY,
-        PHYSICAL_PEAK_BACKFILL_POLICY,
-        PHYSICAL_PEAK_UNLOCATED_BACKFILL_POLICY,
-        DISCOVERY_PHYSICAL_PEAK_POINT_POLICY,
-    }
-)
 
 
 @dataclass(frozen=True, slots=True)

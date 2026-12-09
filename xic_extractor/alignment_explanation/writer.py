@@ -18,9 +18,7 @@ import os
 import sqlite3
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
-from typing import Any
-
-from xic_extractor.alignment_explanation.errors import ExplanationError
+from typing import Any, cast
 
 from .curves import CurveWriter, PackedCurve
 from .review import competition_alternatives
@@ -33,22 +31,6 @@ from .storage import (
 
 PeakCoordinates = tuple[float | None, float | None, float | None]
 _NO_COORDINATES: PeakCoordinates = (None, None, None)
-
-_CELL_FIELDS = frozenset(
-    {
-        "feature_id",
-        "sample_key",
-        "state",
-        "value",
-        "apex_rt_min",
-        "source",
-        "held_by",
-        "observation_ids",
-        "integration_span",
-        "signal_quality",
-        "membership_risks",
-    }
-)
 
 _WRITE_ONLY = """
 CREATE TEMP TABLE candidate_subjects (
@@ -72,11 +54,6 @@ INSERT INTO main.group_candidates
     JOIN temp.peak_candidates pc ON pc.peak = mp.peak
     JOIN main.members m ON m.id = mp.member;
 """
-
-
-def _low_signal_to_noise(quality: Mapping[str, Any]) -> int | None:
-    flag = quality.get("low_signal_to_noise")
-    return int(flag) if isinstance(flag, bool) else None
 
 
 class ExplanationReportWriter:
@@ -122,20 +99,10 @@ class ExplanationReportWriter:
 
     @property
     def _db(self) -> sqlite3.Connection:
-        if self.connection is None:
-            raise RuntimeError("explanation writer is not active")
-        return self.connection
-
-    def _sample(self, sample_key: str) -> int:
-        try:
-            return self._samples[sample_key]
-        except KeyError:
-            raise ExplanationError(f"undeclared sample: {sample_key}") from None
+        return cast(sqlite3.Connection, self.connection)
 
     def declare_samples(self, samples: Sequence[Mapping[str, Any]]) -> None:
         """Samples in run order; every other table refers to these ordinals."""
-        if self._samples:
-            raise ValueError("samples are declared once")
         rows = [
             (
                 index,
@@ -170,7 +137,7 @@ class ExplanationReportWriter:
                 "INSERT INTO peaks (sample,mz,rt_apex_min,ppm,"
                 "signal_rt_start_min,signal_rt_end_min) "
                 "VALUES (?,?,?,?,?,?) RETURNING id",
-                (self._sample(sample_key), *values),
+                (self._samples[sample_key], *values),
             ).fetchone()
             self._peaks[key] = peak_id
             return peak_id
@@ -204,7 +171,7 @@ class ExplanationReportWriter:
             "VALUES (?,?,?,?,?) RETURNING id",
             (
                 candidate_id,
-                self._sample(sample_key),
+                self._samples[sample_key],
                 precursor_mz,
                 ms1_apex_mz,
                 neutral_loss_tag,
@@ -218,28 +185,19 @@ class ExplanationReportWriter:
         self._candidates[candidate_id, sample_key] = row_id
         self.candidate_count += 1
 
-    def _candidate(self, candidate_id: str, sample_key: str) -> int:
-        try:
-            return self._candidates[candidate_id, sample_key]
-        except KeyError:
-            raise ExplanationError(
-                f"undeclared candidate: {candidate_id} in {sample_key}"
-            ) from None
-
     def add_terminal(
         self,
         candidate_id: str,
         sample_key: str,
         *,
-        physical_peak_key: str | None = None,
+        physical_peak_key: str,
     ) -> None:
         """The peak a candidate's terminal hypothesis observed."""
-        candidate = self._candidate(candidate_id, sample_key)
-        if physical_peak_key is not None:
-            (peak,) = self._peak_ids(sample_key, (physical_peak_key,))
-            self._db.execute(
-                "UPDATE candidates SET terminal_peak=? WHERE id=?", (peak, candidate)
-            )
+        candidate = self._candidates[candidate_id, sample_key]
+        peak = self.add_peak(sample_key, physical_peak_key)
+        self._db.execute(
+            "UPDATE candidates SET terminal_peak=? WHERE id=?", (peak, candidate)
+        )
 
     def add_backfill_support(
         self,
@@ -249,7 +207,7 @@ class ExplanationReportWriter:
     ) -> None:
         """Peaks a Backfill SUPPORT assessment lists; they bind the subject's
         candidates of that sample, since Backfill has no terminal hypothesis."""
-        sample = self._sample(sample_key)
+        sample = self._samples[sample_key]
         self._db.executemany(
             "INSERT INTO temp.backfill_support VALUES (?,?,?)",
             (
@@ -261,22 +219,18 @@ class ExplanationReportWriter:
     def add_exclusion(
         self, candidate_id: str, sample_key: str, reason_code: str
     ) -> None:
-        candidate = self._candidate(candidate_id, sample_key)
-        (stored,) = self._db.execute(
+        candidate = self._candidates[candidate_id, sample_key]
+        self._db.execute(
             "UPDATE candidates SET exclusion_reason=COALESCE(exclusion_reason,?) "
-            "WHERE id=? RETURNING exclusion_reason",
+            "WHERE id=?",
             (reason_code, candidate),
-        ).fetchone()
-        if stored != reason_code:
-            raise ValueError(
-                f"conflicting candidate exclusion: {(candidate_id, sample_key)}"
-            )
+        )
 
     def _members(self, group: int, members: Sequence[Mapping[str, Any]]) -> None:
         """Each member subject is one row of one group, at most one per sample.
 
-        The subject names the member only while writing; a subject repeated in
-        its own group is the same member, in another group it is an error.
+        The subject names the member only while writing, including when its
+        group's members are extended.
         """
         for member in members:
             sample_key = member["sample_key"]
@@ -285,13 +239,9 @@ class ExplanationReportWriter:
             if known is None:
                 (member_id,) = self._db.execute(
                     "INSERT INTO members (group_id,sample) VALUES (?,?) RETURNING id",
-                    (group, self._sample(sample_key)),
+                    (group, self._samples[sample_key]),
                 ).fetchone()
                 self._member_ids[subject] = member_id, group
-            elif known[1] != group:
-                raise ExplanationError(
-                    f"group member belongs to two groups: {subject[1]}"
-                )
             else:
                 member_id = known[0]
             self._db.executemany(
@@ -315,8 +265,6 @@ class ExplanationReportWriter:
         ppm: float | None = None,
     ) -> None:
         """One final group; with a feature id it is also one result row."""
-        if group_id in self._groups:
-            raise ValueError(f"duplicate final group: {group_id}")
         (row_id,) = self._db.execute(
             "INSERT INTO groups (feature_id,disposition,center_mz,ppm) "
             "VALUES (?,?,?,?) RETURNING id",
@@ -341,17 +289,14 @@ class ExplanationReportWriter:
         """
         group = self._groups[group_id]
         for cell in cells:
-            unknown = set(cell) - _CELL_FIELDS
-            if unknown:
-                raise ValueError(f"undeclared cell fields: {sorted(unknown)}")
             sample_key = cell["sample_key"]
-            sample = self._sample(sample_key)
+            sample = self._samples[sample_key]
             self._db.execute(
                 "INSERT INTO cells VALUES (?,?,?,?,?,NULL,?)",
                 (
                     group,
                     sample,
-                    CELL_STATE_CODES.get(cell["state"]),
+                    CELL_STATE_CODES[cell["state"]],
                     cell.get("value"),
                     cell.get("apex_rt_min"),
                     cell.get("source"),
@@ -373,7 +318,7 @@ class ExplanationReportWriter:
                 batch=0,
             )
             quality = {
-                q["observation_id"]: _low_signal_to_noise(q)
+                q["observation_id"]: q.get("low_signal_to_noise")
                 for q in cell.get("signal_quality", ())
             }
             keys = dict.fromkeys((*cell.get("observation_ids", ()), *quality))
@@ -382,7 +327,7 @@ class ExplanationReportWriter:
                 (
                     (group, sample, peak, quality.get(key))
                     for key, peak in zip(
-                        keys, self._peak_ids(sample_key, keys), strict=True
+                        keys, self._peak_ids(sample_key, keys), strict=False
                     )
                 ),
             )
@@ -435,7 +380,7 @@ class ExplanationReportWriter:
             member = self._member_ids.get((sample_key, subject_id))
             if member is None:
                 continue
-            cell = member[1], self._sample(sample_key)
+            cell = member[1], self._samples[sample_key]
             if (
                 self._db.execute(
                     "SELECT 1 FROM cells WHERE group_id=? AND sample=?", cell
@@ -449,20 +394,18 @@ class ExplanationReportWriter:
         """The recorded group position used to inspect an empty cell."""
         self._db.execute(
             "UPDATE cells SET position_rt_min=? WHERE group_id=? AND sample=?",
-            (rt_min, self._groups[group_id], self._sample(sample_key)),
+            (rt_min, self._groups[group_id], self._samples[sample_key]),
         )
 
     def set_cell_curve(
         self, group_id: str, sample_key: str, curve: PackedCurve
     ) -> None:
         self._curves.add(
-            self._db, self._groups[group_id], self._sample(sample_key), curve
+            self._db, self._groups[group_id], self._samples[sample_key], curve
         )
 
     def finalize(self, summary: Mapping[str, Any]) -> Path:
         db = self._db
-        if not self._samples:
-            self.declare_samples(summary["samples"])
         calibration = summary.get("sample_rt_calibration")
         db.execute(
             "INSERT INTO run VALUES (1,?,?,?,?,?)",

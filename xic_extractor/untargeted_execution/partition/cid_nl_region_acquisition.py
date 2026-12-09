@@ -33,10 +33,6 @@ from xic_extractor.discovery.models import DiscoveryEvent
 from xic_extractor.discovery.same_ion_peaks import group_same_ion_peaks
 from xic_extractor.discovery.settings import DiscoverySettings
 from xic_extractor.mass_accuracy import mz_tolerance_da, mz_window, signed_ppm_error
-from xic_extractor.peak_detection.background_contrast import (
-    CONTRAST_HALF_WINDOW_MIN,
-    background_contrast,
-)
 from xic_extractor.peak_detection.cid_nl_candidate_set_relation import (
     DdaCidNlCandidateSetRelation,
 )
@@ -53,7 +49,9 @@ from xic_extractor.peak_detection.observations import (
     mint_physical_peak_observations,
 )
 from xic_extractor.peak_detection.physical_peak_evaluation import (
+    CONTRAST_HALF_WINDOW_MIN,
     answer_physical_peak_question,
+    background_contrast,
 )
 from xic_extractor.peak_detection.physical_peak_models import (
     PHYSICAL_PEAK_BACKFILL_POLICY,

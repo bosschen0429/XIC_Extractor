@@ -39,7 +39,7 @@ from xic_extractor.execution._serialization import (
 )
 from xic_extractor.peak_detection.integration_result import (
     IntegrationResult,
-    validate_stored_integration_numbers,
+    decode_stored_integration_numbers,
 )
 from xic_extractor.peak_detection.observations import PeakObservation
 from xic_extractor.peak_detection.peak_hypothesis_identity import MeasuredPeakHypothesis
@@ -445,8 +445,7 @@ def _read_owner(value: dict[str, Any]) -> SampleLocalMS1Owner:
 
 
 def _read_integration(value: dict[str, Any]) -> IntegrationResult:
-    validate_stored_integration_numbers(value)
-    decoded = value.copy()
+    decoded = decode_stored_integration_numbers(value)
     decoded.update(
         raw_scan_indices=tuple(value["raw_scan_indices"]),
         boundary_sources=tuple(value["boundary_sources"]),

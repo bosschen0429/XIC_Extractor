@@ -15,7 +15,7 @@ from xic_extractor.alignment.grouping_workflow import reject_low_contrast_groups
 from xic_extractor.configuration.signal_processing_profile import (
     DEFAULT_SIGNAL_PROCESSING_PROFILE,
 )
-from xic_extractor.peak_detection.background_contrast import background_contrast
+from xic_extractor.peak_detection.physical_peak_evaluation import background_contrast
 
 _RT = np.round(np.arange(0.0, 20.0, 0.02), 4)
 

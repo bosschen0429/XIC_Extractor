@@ -294,7 +294,7 @@ source_modules = [
     "xic_extractor.extraction.process_backend",
 ]
 forbidden_modules = [
-    "xic_extractor.extraction.pipeline",
+    "xic_extractor.extractor",
     "xic_extractor.output.excel_pipeline",
 ]
 allow_indirect_imports = false

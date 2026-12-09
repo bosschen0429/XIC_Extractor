@@ -26,7 +26,7 @@ _OPEN_RAW_SEAM = "xic_extractor.extraction.target_extraction.open_raw"
 @pytest.fixture(autouse=True)
 def _disable_reader_preflight(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        "xic_extractor.extraction.pipeline.preflight_raw_reader",
+        "xic_extractor.raw.reader.preflight_raw_reader",
         lambda _dll_dir: [],
     )
 

@@ -946,8 +946,9 @@ def test_formal_targeted_backfill_uses_confirmed_peers_and_paired_istd(
 ) -> None:
     from contextlib import nullcontext
 
+    from xic_extractor import extractor
     from xic_extractor.configuration.models import ExtractionConfig, Target
-    from xic_extractor.extraction import pipeline, target_extraction
+    from xic_extractor.extraction import target_extraction
     from xic_extractor.spectra.ms2_scan_models import Ms2Scan, Ms2ScanEvent
 
     data = tmp_path / "raw"
@@ -1026,7 +1027,9 @@ def test_formal_targeted_backfill_uses_confirmed_peers_and_paired_istd(
                         scan_number=index,
                     )
 
-    monkeypatch.setattr(pipeline, "preflight_raw_reader", lambda _path: [])
+    monkeypatch.setattr(
+        "xic_extractor.raw.reader.preflight_raw_reader", lambda _path: []
+    )
     monkeypatch.setattr(
         target_extraction,
         "open_raw",
@@ -1091,7 +1094,7 @@ def test_formal_targeted_backfill_uses_confirmed_peers_and_paired_istd(
         production_workflow, "_execute_target", execute_reverse_identity
     )
     workbook_path = tmp_path / "backfill.xlsx"
-    execution = TargetedApplicationService(pipeline.run_pipeline).execute_application(
+    execution = TargetedApplicationService(extractor.acquire).execute_application(
         build_targeted_application_request(
             config,
             [analyte, istd],
@@ -1152,9 +1155,10 @@ def test_paired_position_rejects_remote_nl_peak_in_workbook_and_inspector(
 ) -> None:
     from contextlib import nullcontext
 
+    from xic_extractor import extractor
     from xic_extractor.configuration.models import ExtractionConfig
     from xic_extractor.configuration.targets import parse_target_rows
-    from xic_extractor.extraction import pipeline, target_extraction
+    from xic_extractor.extraction import target_extraction
     from xic_extractor.spectra.ms2_scan_models import Ms2Scan, Ms2ScanEvent
     from xic_inspector.sources.targeted_workbook import TargetedWorkbookSource
 
@@ -1229,14 +1233,16 @@ def test_paired_position_rejects_remote_nl_peak_in_workbook_and_inspector(
                         scan_number=index,
                     )
 
-    monkeypatch.setattr(pipeline, "preflight_raw_reader", lambda _path: [])
+    monkeypatch.setattr(
+        "xic_extractor.raw.reader.preflight_raw_reader", lambda _path: []
+    )
     monkeypatch.setattr(
         target_extraction,
         "open_raw",
         lambda path, *_a, **_k: nullcontext(Raw(path.stem)),
     )
     path = tmp_path / "paired.xlsx"
-    execution = TargetedApplicationService(pipeline.run_pipeline).execute_application(
+    execution = TargetedApplicationService(extractor.acquire).execute_application(
         build_targeted_application_request(
             config,
             [analyte, istd],
@@ -1341,8 +1347,9 @@ def test_istd_backfill_keeps_a_drifting_target_as_one_group(
     """A fixed Target is one identity however far its RT drifts over the run."""
     from contextlib import nullcontext
 
+    from xic_extractor import extractor
     from xic_extractor.configuration.models import ExtractionConfig, Target
-    from xic_extractor.extraction import pipeline, target_extraction
+    from xic_extractor.extraction import target_extraction
     from xic_extractor.spectra.ms2_scan_models import Ms2Scan, Ms2ScanEvent
 
     mz, loss = 255.0, 116.0474
@@ -1421,7 +1428,9 @@ def test_istd_backfill_keeps_a_drifting_target_as_one_group(
                         2,
                     )
 
-    monkeypatch.setattr(pipeline, "preflight_raw_reader", lambda _path: [])
+    monkeypatch.setattr(
+        "xic_extractor.raw.reader.preflight_raw_reader", lambda _path: []
+    )
     monkeypatch.setattr(
         target_extraction,
         "open_raw",
@@ -1431,7 +1440,7 @@ def test_istd_backfill_keeps_a_drifting_target_as_one_group(
     acquired = {}
 
     def acquire(*args, **kwargs):
-        output = pipeline.run_pipeline(*args, **kwargs)
+        output = extractor.acquire(*args, **kwargs)
         acquired.update(
             {f.sample_name: f.results[istd.label] for f in output.file_results}
         )

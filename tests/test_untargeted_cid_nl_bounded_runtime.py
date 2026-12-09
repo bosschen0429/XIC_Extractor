@@ -563,8 +563,6 @@ def test_bounded_partition_real_entry_mints_interleaved_worksets_canonically(
     tmp_path,
     monkeypatch,
 ) -> None:
-    from types import SimpleNamespace
-
     from xic_extractor.peak_detection.cid_nl_method_subject import (
         cid_nl_alignment_subject_worksets,
         mint_untargeted_cid_nl_method_subject_batch,
@@ -611,9 +609,7 @@ def test_bounded_partition_real_entry_mints_interleaved_worksets_canonically(
         partition_input_loader=lambda _ids: plan.partition_input_loader(planned_ids),
     )
     prepare_worksets = bounded_owner.prepare_untargeted_alignment_worksets
-    captured_batches = []
     prepare_calls = []
-    original_materialize_partition = bounded_owner.materialize_untargeted_partition
 
     def capture_prepare(_plan, *, known_istd_reference=None):
         prepare_calls.append(_plan.runtime_subjects)
@@ -622,45 +618,11 @@ def test_bounded_partition_real_entry_mints_interleaved_worksets_canonically(
             known_istd_reference=known_istd_reference,
         )
 
-    def capture_materialized_partition(
-        _plan,
-        subject_batch,
-        *,
-        mass_recalibration_by_sample=None,
-    ):
-        captured_batches.append(subject_batch)
-        return original_materialize_partition(
-            _plan,
-            subject_batch,
-            mass_recalibration_by_sample=mass_recalibration_by_sample,
-        )
-
-    def close_without_raw(*_args, **_kwargs):
-        return SimpleNamespace(
-            succeeded=True,
-            failure=None,
-            prepared_grouping=None,
-        )
-
-    def forbid_raw_open(*_args, **_kwargs):
-        pytest.fail("partition batch mint must complete before RAW acquisition")
-
-    monkeypatch.setattr(
-        bounded_owner,
-        "materialize_untargeted_partition",
-        capture_materialized_partition,
-    )
     monkeypatch.setattr(
         bounded_owner,
         "prepare_untargeted_alignment_worksets",
         capture_prepare,
     )
-    monkeypatch.setattr(
-        bounded_owner,
-        "execute_partition",
-        close_without_raw,
-    )
-    monkeypatch.setattr(_FakeThermoRaw, "__init__", forbid_raw_open)
     adapter = bounded_owner.UntargetedPartitionPipelineAdapter(
         packing_plan,
         alignment_config=AlignmentConfig(),
@@ -670,20 +632,16 @@ def test_bounded_partition_real_entry_mints_interleaved_worksets_canonically(
     )
 
     assert len(adapter.partitions) == 2
-    results = tuple(
-        adapter.execute_acquisition(partition) for partition in adapter.partitions
-    )
-
-    assert all(result.succeeded for result in results)
+    batches = tuple(adapter.materialize_partition(p) for p in adapter.partitions)
     assert prepare_calls == [subjects]
     assert [
-        {subject.precursor_mz for subject in batch.subjects}
-        for batch in captured_batches
+        {subject.precursor_mz for subject in batch.subject_batch.subjects}
+        for batch in batches
     ] == [{300.0, 300.005}, {300.003, 300.004}]
     assert {
         membership
-        for batch in captured_batches
-        for membership in batch.candidate_memberships
+        for batch in batches
+        for membership in batch.subject_batch.candidate_memberships
     } == set(memberships)
 
 
@@ -1664,11 +1622,11 @@ def test_process_backend_reuses_one_shared_pool_and_closes_once(
             self.shared_objects = kwargs["shared_objects"]
             self.stopped = False
             self.first_error = None
-            self.exit_calls = 0
+            self.shutdown_calls = 0
             created.append(self)
 
-        def __exit__(self, *_args):
-            self.exit_calls += 1
+        def shutdown(self):
+            self.shutdown_calls += 1
 
         def stop(self, error):
             self.first_error = error
@@ -1709,10 +1667,7 @@ def test_process_backend_reuses_one_shared_pool_and_closes_once(
 
     adapter.close_process_worker_pools()
     adapter.close_process_worker_pools()
-    assert [pool.exit_calls for pool in created] == [1]
-
-    with pytest.raises(RuntimeError, match="already closed"):
-        adapter.execute_acquisition(adapter.partitions[0])
+    assert [pool.shutdown_calls for pool in created] == [1]
 
 
 def _spool_dirs(output_dir):

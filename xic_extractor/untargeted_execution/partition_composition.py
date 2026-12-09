@@ -186,24 +186,19 @@ def compose_untargeted_batch(
         ),
         capture_bindings=(),
     )
-    child_outputs = store.sequence("child_outputs")
-    row_centres: tuple[tuple[RowCentre, ...], ...] = ()
-    if child_positions:
-        ordered_outputs = tuple(sorted(child_positions))
-        row_centres = tuple(
-            composed_by_index[index].child_row_centres[offset]
-            for _key, index, offset in ordered_outputs
-        )
-        if len(ordered_outputs) != len(child_outputs):
-            raise ValueError("partition child order lost a projected child")
-        child_outputs = ImmutableSequence(
-            (1,) * len(ordered_outputs),
-            lambda index: store.read_selected(
-                ordered_outputs[index][1],
-                "child_outputs",
-                (ordered_outputs[index][2],),
-            ),
-        )
+    ordered_outputs = tuple(sorted(child_positions))
+    row_centres = tuple(
+        composed_by_index[index].child_row_centres[offset]
+        for _key, index, offset in ordered_outputs
+    )
+    child_outputs = ImmutableSequence(
+        (1,) * len(ordered_outputs),
+        lambda index: store.read_selected(
+            ordered_outputs[index][1],
+            "child_outputs",
+            (ordered_outputs[index][2],),
+        ),
+    )
     return FinalizedUntargetBatchApplicationResult(
         scope=scope,
         processing_attempt_id=context.processing_attempt_id,
@@ -273,10 +268,8 @@ def compose_and_persist_untargeted_partition(
     sample_results: tuple[UntargetedSampleResult, ...],
     *,
     write: Callable[[_PersistedPartitionComposition, Iterator[object]], TWritten],
-    alignment_config: AlignmentConfig,
     project_child: ChildOutputProjection,
     sample_rt_frame: SampleRtFrame | None = None,
-    known_istd_reference: KnownIstdReference | None = None,
 ) -> tuple[TWritten, ComposedUntargetedPartition]:
     """Compose one child at a time and hand the writer the whole partition.
 
@@ -286,12 +279,7 @@ def compose_and_persist_untargeted_partition(
     this owner controls scientific child order.
     """
 
-    inputs = _build_production_composition_inputs(
-        batch,
-        sample_results,
-        alignment_config=alignment_config,
-        known_istd_reference=known_istd_reference,
-    )
+    inputs = _build_production_composition_inputs(batch, sample_results)
     child_order_keys: list[str] = []
     child_row_centres: list[tuple[RowCentre, ...]] = []
     has_flagged_backfill_risk = False
@@ -357,17 +345,9 @@ class _ProductionCompositionInputs:
 def compose_untargeted_partition(
     batch: UntargetedPartitionInputs,
     sample_results: tuple[UntargetedSampleResult, ...],
-    *,
-    alignment_config: AlignmentConfig,
-    known_istd_reference: KnownIstdReference | None = None,
 ) -> UntargetedPartitionComposition:
     """Compose complete subject partitions before global runtime finalization."""
-    inputs = _build_production_composition_inputs(
-        batch,
-        sample_results,
-        alignment_config=alignment_config,
-        known_istd_reference=known_istd_reference,
-    )
+    inputs = _build_production_composition_inputs(batch, sample_results)
     return UntargetedPartitionComposition(
         children=tuple(
             completion.complete(receipts) for completion, receipts in inputs.completions
@@ -420,9 +400,6 @@ def group_acquired_partition(
 def _build_production_composition_inputs(
     batch: UntargetedPartitionInputs,
     sample_results: tuple[UntargetedSampleResult, ...],
-    *,
-    alignment_config: AlignmentConfig,
-    known_istd_reference: KnownIstdReference | None,
 ) -> _ProductionCompositionInputs:
     result_by_key = {
         (
@@ -431,29 +408,6 @@ def _build_production_composition_inputs(
         ): result
         for result in sample_results
     }
-    jobs_by_key = {
-        (job.sample.raw_stem, job.method_subject.method_subject_id): job
-        for job in batch.jobs
-    }
-    subject_ids = {
-        subject.method_subject_id for subject in batch.subject_batch.subjects
-    }
-    dense_keys = {
-        (sample.raw_stem, subject_id)
-        for sample in batch.context.samples
-        for subject_id in subject_ids
-    }
-    if (
-        len(result_by_key) != len(sample_results)
-        or len(jobs_by_key) != len(batch.jobs)
-        or set(jobs_by_key) != dense_keys
-        or set(jobs_by_key) != set(result_by_key)
-        or any(result_by_key[key].job is not job for key, job in jobs_by_key.items())
-    ):
-        raise RuntimeError(
-            "CID-NL production runtime lost exact sample/subject results"
-        )
-
     results_by_subject: dict[str, list[UntargetedSampleResult]] = {}
     for result in sample_results:
         results_by_subject.setdefault(
@@ -469,34 +423,24 @@ def _build_production_composition_inputs(
         or not is_unsearched_cid_nl_discovery_assessment(assessment)
     ]
 
-    prepared = batch.prepared_grouping or group_acquired_partition(
-        batch,
-        tuple(
-            UntargetedInitialSampleResult(item.job, item.adapter_result)
-            for item in sample_results
-        ),
-        alignment_config=alignment_config,
-        known_istd_reference=known_istd_reference,
-    )
-    if prepared.alignment_config != alignment_config or (
-        known_istd_reference is not None
-        and prepared.known_istd_reference != known_istd_reference
-    ):
-        raise RuntimeError("grouping context must be supplied before backfill")
+    prepared = cast(CidNlGrouping, batch.prepared_grouping)
     completions = []
     for workset in prepared.worksets:
-        subject_workset = workset.subjects
+        subject_ids = tuple(subject.method_subject_id for subject in workset.subjects)
+        workset_results = tuple(
+            result
+            for subject_id in subject_ids
+            for result in results_by_subject.get(subject_id, ())
+        )
         assessments = tuple(
             (result.job.sample, assessment)
-            for subject in subject_workset
-            for result in results_by_subject.get(subject.method_subject_id, ())
+            for result in workset_results
             for assessment in result.effective_assessments
             if assessment.candidate_peaks
             or not is_unsearched_cid_nl_discovery_assessment(assessment)
         )
         subject_order = {
-            subject.method_subject_id: index
-            for index, subject in enumerate(subject_workset)
+            subject_id: index for index, subject_id in enumerate(subject_ids)
         }
         assessments = tuple(
             sorted(
@@ -509,8 +453,7 @@ def _build_production_composition_inputs(
         )
         initial_assessments = tuple(
             (result.job.sample, assessment)
-            for subject in subject_workset
-            for result in results_by_subject.get(subject.method_subject_id, ())
+            for result in workset_results
             for assessment in (result.adapter_result.assessment_input.assessment,)
             if assessment.candidate_peaks
             or not is_unsearched_cid_nl_discovery_assessment(assessment)
@@ -521,8 +464,7 @@ def _build_production_composition_inputs(
                 sample_result.job.sample.sample_name,
                 sample_result.job.method_subject.method_subject_id,
             ): (sample_result.job.sample, backfill.assessment, backfill.localization)
-            for subject in subject_workset
-            for sample_result in results_by_subject.get(subject.method_subject_id, ())
+            for sample_result in workset_results
             if sample_result.backfill_attempts
             for group in workset.grouping_scope.groups
             if (backfill := sample_result.backfill_for_group(group.group_hypothesis_id))
@@ -530,8 +472,7 @@ def _build_production_composition_inputs(
         }
         physical_peak_views = comparison_views_from_acquisitions(
             (assessment.candidate_peaks, acquisition)
-            for subject in subject_workset
-            for result in results_by_subject.get(subject.method_subject_id, ())
+            for result in workset_results
             for assessment, acquisition in (
                 (result.adapter_result.assessment_input.assessment, None),
                 *(
@@ -549,7 +490,7 @@ def _build_production_composition_inputs(
                 physical_peak_views=physical_peak_views,
             ),
             samples=batch.context.samples,
-            alignment_config=alignment_config,
+            alignment_config=prepared.alignment_config,
         )
         receipts = tuple(
             project_completed_backfill(
@@ -586,10 +527,8 @@ def _link_candidates_by_subject(
 def _runtime_observations_by_candidate(
     sample_results: tuple[UntargetedInitialSampleResult, ...],
 ) -> dict[str, PeakObservation]:
-    observations: dict[str, PeakObservation] = {}
-    for result in sample_results:
-        for candidate_id, observation in result.adapter_result.candidate_observations:
-            if candidate_id in observations:
-                raise RuntimeError("runtime acquisition duplicated a peak")
-            observations[candidate_id] = observation
-    return observations
+    return {
+        candidate_id: observation
+        for result in sample_results
+        for candidate_id, observation in result.adapter_result.candidate_observations
+    }

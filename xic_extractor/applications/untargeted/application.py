@@ -4,10 +4,12 @@ import json
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import ExitStack, nullcontext
 from dataclasses import replace
+from datetime import datetime
 from functools import cache
 from pathlib import Path
 from typing import cast
 
+from xic_extractor.acquisition.raw_paths import existing_raw_paths
 from xic_extractor.alignment.batch_correspondence import (
     BatchCorrespondence,
     BatchFeature,
@@ -73,13 +75,11 @@ from xic_extractor.output.alignment.pipeline_outputs import (
 )
 from xic_extractor.output.alignment.rt_anchor_table import write_rt_anchor_table
 from xic_extractor.processing_identity import build_local_acquisition_source_identity
+from xic_extractor.raw.reader import read_raw_injection_header
 from xic_extractor.samples.analysis_set import AnalysisSet
+from xic_extractor.samples.metadata import SampleMetadata
 from xic_extractor.spectra.mass_recalibration import PreparedRawMassRecalibration
 from xic_extractor.untargeted_execution import alignment as alignment_execution
-from xic_extractor.untargeted_execution.batch_split import (
-    latest_acquisition_reader,
-    split_discovery_batch,
-)
 from xic_extractor.untargeted_execution.execution import execute_untargeted_plan
 from xic_extractor.untargeted_execution.execution_result import (
     CompletedUntargetBatchWorkflowResult,
@@ -450,6 +450,30 @@ def _write_grouping_snapshot(
         write_grouping_inputs(path, inputs, provenance=provenance)
 
 
+def split_discovery_batch(
+    batch: DiscoveryBatchInput,
+    sample_metadata: tuple[SampleMetadata, ...] | None,
+) -> tuple[tuple[str, DiscoveryBatchInput], ...]:
+    """Each declared batch ID with its own samples; one entry for one batch."""
+    batch_by_stem = {row.raw_stem: row.batch_id for row in sample_metadata or ()}
+    stems_by_batch: dict[str, list[str]] = {}
+    for stem in batch.sample_order:
+        stems_by_batch.setdefault(batch_by_stem.get(stem, ""), []).append(stem)
+    if len(stems_by_batch) <= 1:
+        return ((next(iter(stems_by_batch), ""), batch),)
+    return tuple(
+        (
+            batch_id,
+            replace(
+                batch,
+                sample_order=tuple(stems),
+                samples={stem: batch.samples[stem] for stem in stems},
+            ),
+        )
+        for batch_id, stems in sorted(stems_by_batch.items())
+    )
+
+
 def _split_batches(
     request: UntargetedRequest, batch: DiscoveryBatchInput
 ) -> tuple[tuple[str, DiscoveryBatchInput], ...]:
@@ -460,6 +484,26 @@ def _split_batches(
     if request.replay.pairing and any(not batch_id for batch_id, _ in batches):
         raise ValueError("Saving pairing inputs requires a batch_id in sample metadata")
     return batches
+
+
+def latest_acquisition_reader(
+    batches: Mapping[str, DiscoveryBatchInput], *, raw_dir: Path, dll_dir: Path
+) -> Callable[[str], datetime]:
+    """Read a batch's latest RAW acquisition time when its size ties another's."""
+
+    def latest(batch_id: str) -> datetime:
+        batch = batches[batch_id]
+        paths = existing_raw_paths(
+            sample_order=batch.sample_order,
+            raw_files=batch.raw_files,
+            raw_dir=raw_dir,
+        )
+        return max(
+            read_raw_injection_header(path, dll_dir).creation_date
+            for path in paths.values()
+        )
+
+    return latest
 
 
 def _pair_batches(

@@ -197,11 +197,11 @@ def test_nucleoside_windows_follow_published_method_unless_replaced(
         with ExplanationReportWriter(
             tmp_path / "alignment_explanation.sqlite"
         ) as writer:
+            writer.declare_samples([{"sample_key": "S", "sample_stem": "S"}])
             writer.finalize(
                 explanation_summary(
                     {
                         "neutral_loss_by_tag": method,
-                        "samples": [{"sample_key": "S"}],
                         "matrix_sha256": file_sha256(
                             tmp_path / "alignment_matrix.tsv", uppercase=False
                         )

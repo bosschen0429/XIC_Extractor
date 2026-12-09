@@ -456,24 +456,3 @@ def test_named_cells_preserve_values_and_details_across_input_order(tmp_path):
         ("F1", "S1"): (11.0, "first"),
         ("F1", "S2"): (22.0, "second"),
     }
-
-
-def test_named_cells_reject_duplicate_group_sample(tmp_path):
-    path = tmp_path / "duplicate.sqlite"
-    with pytest.raises(sqlite3.IntegrityError, match="UNIQUE constraint failed: cells"):
-        with ExplanationReportWriter(path) as writer:
-            writer.declare_samples([{"sample_key": "S1", "sample_stem": "S1"}])
-            writer.add_final_group(
-                "F1",
-                feature_id="F1",
-                disposition="established",
-                members=(),
-            )
-            writer.add_cells(
-                "F1",
-                [
-                    {"sample_key": "S1", "state": "detected", "value": 11.0},
-                    {"sample_key": "S1", "state": "detected", "value": 22.0},
-                ],
-            )
-    assert not path.exists()

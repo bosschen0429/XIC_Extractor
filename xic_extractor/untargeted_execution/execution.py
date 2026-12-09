@@ -6,7 +6,6 @@ import importlib
 import threading
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import nullcontext
-from copy import copy
 from dataclasses import dataclass, fields, replace
 from functools import partial
 from pathlib import Path
@@ -178,10 +177,8 @@ class _BackfillPartitionTask:
     initial_results: Path
     initial_records: tuple[tuple[int, int], ...]
     cancel_requested: Path
-    alignment_config: AlignmentConfig
     project_child: ChildOutputProjection
     sample_rt_frame: SampleRtFrame | None
-    known_istd_reference: KnownIstdReference | None
 
 
 def _run_backfill_partition(
@@ -225,10 +222,8 @@ def _run_backfill_partition(
             task.final.shared_owners,
             child_outputs=children,
         ),
-        alignment_config=task.alignment_config,
         project_child=task.project_child,
         sample_rt_frame=task.sample_rt_frame,
-        known_istd_reference=task.known_istd_reference,
     )
 
 
@@ -267,10 +262,10 @@ def materialize_untargeted_partition(
         tuple(cid for cid, _ in subject_batch.candidate_memberships)
     )
     context = replace(plan.context, peaks_by_sample=candidates)
-    templates: list[UntargetedPartitionJob] = []
+    jobs: list[UntargetedPartitionJob] = []
     for sample in context.samples:
         stem = sample.raw_stem
-        templates.extend(
+        jobs.extend(
             build_sample_jobs(
                 processing_attempt_id=context.processing_attempt_id,
                 method_subjects=context.method_subject,
@@ -280,7 +275,7 @@ def materialize_untargeted_partition(
                         subject,
                         f"untargeted-cid-nl:{stem}:{subject.method_subject_id}",
                     )
-                    for subject in subject_batch.subjects[:1]
+                    for subject in subject_batch.subjects
                 ),
                 candidates=candidates[stem],
                 settings=context.settings,
@@ -290,33 +285,15 @@ def materialize_untargeted_partition(
                 acquisition_source=context.acquisition_sources_by_sample[stem],
                 subject_partition=subject_batch,
                 support_candidates=support[stem],
+                prepared_mass_recalibration=(
+                    mass_recalibration_by_sample[stem]
+                    if mass_recalibration_by_sample
+                    else None
+                ),
                 ms1_scan_numbers=context.ms1_scans_by_sample.get(stem),
                 centroid_index_dir=plan.centroid_index_dir,
             )
         )
-    jobs = []
-    subjects_by_id = {
-        subject.method_subject_id: subject for subject in subject_batch.subjects
-    }
-    for source_template in templates:
-        template = copy(source_template)
-        if mass_recalibration_by_sample:
-            object.__setattr__(
-                template,
-                "prepared_mass_recalibration",
-                mass_recalibration_by_sample[template.sample.raw_stem],
-            )
-        for subject_id in subjects_by_id:
-            subject = subjects_by_id[subject_id]
-            job = copy(template)
-            subject_id = subject.method_subject_id
-            object.__setattr__(job, "method_subject", subject)
-            object.__setattr__(
-                job,
-                "work_unit_key",
-                f"untargeted-cid-nl:{template.sample.raw_stem}:{subject_id}",
-            )
-            jobs.append(job)
     return UntargetedPartitionInputs(
         subject_batch=subject_batch,
         context=context,
@@ -344,8 +321,6 @@ class UntargetedPartitionPipelineAdapter:
         | None = None,
         project_child: ChildOutputProjection | None = None,
     ) -> None:
-        if project_child is None and not grouping_only:
-            raise ValueError("composing children requires an output projection")
         self._grouping_only = grouping_only
         self._bootstrap_anchors: dict[int, tuple[RtAnchorObservation, ...]] = {}
         self._capture_grouping = capture_grouping
@@ -390,7 +365,7 @@ class UntargetedPartitionPipelineAdapter:
         self._batch_preparation = CidNlBatchGrouping(context.rt_frame)
         self._process_pool_lock = threading.Lock()
         self._process_pools_closed = False
-        self._process_pools: tuple[WorkerAdmissionPool, ...] = ()
+        self._process_pool: WorkerAdmissionPool | None = None
         if execution.backend == "process":
             shared_objects = _sample_worker_shared_objects(
                 context.samples,
@@ -399,15 +374,12 @@ class UntargetedPartitionPipelineAdapter:
                     *(partition.payload for partition in self._partitions),
                 ),
             )
-            dll_dir = plan.dll_dir
-            self._process_pools = (
-                WorkerAdmissionPool(
-                    max_workers=self._partition_raw_workers,
-                    backend="process",
-                    thread_name_prefix="cid-nl-sample",
-                    initializer=partial(_initialize_sample_process, dll_dir),
-                    shared_objects=shared_objects,
-                ),
+            self._process_pool = WorkerAdmissionPool(
+                max_workers=self._partition_raw_workers,
+                backend="process",
+                thread_name_prefix="cid-nl-sample",
+                initializer=partial(_initialize_sample_process, plan.dll_dir),
+                shared_objects=shared_objects,
             )
 
     @property
@@ -457,15 +429,8 @@ class UntargetedPartitionPipelineAdapter:
             if self._process_pools_closed:
                 return
             self._process_pools_closed = True
-        first_error: Exception | None = None
-        for pool in self._process_pools:
-            try:
-                pool.__exit__(None, None, None)
-            except Exception as exc:
-                if first_error is None:
-                    first_error = exc
-        if first_error is not None:
-            raise first_error
+        if self._process_pool is not None:
+            self._process_pool.shutdown()
 
     def get_shared_objects(self) -> tuple[object, ...]:
         return _shared_objects(self._plan)
@@ -498,16 +463,12 @@ class UntargetedPartitionPipelineAdapter:
         Backfill partition would otherwise compute before it could dispatch.
         """
         partitions = self._partitions
-        if len(self._initial_partitions) != len(partitions):
-            raise RuntimeError("initial acquisition phase is incomplete")
         check_cancellation()
         reference = CidNlBatchGrouping(self._plan.context.rt_frame)
         for partition in partitions:
             reference.add_anchor_observations(self._bootstrap_anchors[partition.index])
         self._batch_preparation.freeze_calibration(reference=reference)
-        frozen = self._batch_preparation.frozen_rt_frame
-        assert frozen is not None
-        rt_frame: SampleRtFrame = frozen
+        rt_frame = cast(SampleRtFrame, self._batch_preparation.frozen_rt_frame)
         plan_backfill = not self._grouping_only or self._capture_backfill is not None
         shared_owners = store.shared_owners_path()
 
@@ -550,10 +511,8 @@ class UntargetedPartitionPipelineAdapter:
                 )
 
         pool_context: nullcontext[WorkerAdmissionPool] | WorkerAdmissionPool
-        if self._execution.backend == "process":
-            if self._process_pools_closed:
-                raise RuntimeError("process worker pools are already closed")
-            pool_context = nullcontext(self._process_pools[0])
+        if self._process_pool is not None:
+            pool_context = nullcontext(self._process_pool)
         else:
             pool_context = WorkerAdmissionPool(
                 max_workers=self._partition_raw_workers,
@@ -574,9 +533,7 @@ class UntargetedPartitionPipelineAdapter:
                 if pool.first_error is not None:
                     raise pool.first_error
                 self._batch_preparation.vote_sample_shift(rows)
-                refined = self._batch_preparation.frozen_rt_frame
-                assert refined is not None
-                rt_frame = refined
+                rt_frame = cast(SampleRtFrame, self._batch_preparation.frozen_rt_frame)
             pool.run_windowed(
                 partitions,
                 _finalize_partition_grouping,
@@ -642,10 +599,7 @@ class UntargetedPartitionPipelineAdapter:
             initial_results=None,
         )
 
-        if self._execution.backend == "process":
-            if self._process_pools_closed:
-                raise RuntimeError("process worker pools are already closed")
-            pool = self._process_pools[0]
+        if (pool := self._process_pool) is not None:
             if pool.stopped:
                 cause = pool.first_error
                 raise RuntimeError(
@@ -667,10 +621,9 @@ class UntargetedPartitionPipelineAdapter:
                 progress_callback=progress_callback,
                 should_cancel=should_cancel,
             )
-        if leaf.failure is None and leaf.prepared_grouping is not None:
-            self._bootstrap_anchors[partition.index] = (
-                leaf.prepared_grouping.rt_anchor_observations
-            )
+        if leaf.failure is None:
+            prepared = cast(CidNlGrouping, leaf.prepared_grouping)
+            self._bootstrap_anchors[partition.index] = prepared.rt_anchor_observations
         return PartitionAcquisitionOutput(
             result=(replace(batch, prepared_grouping=leaf.prepared_grouping), leaf),
             failure=leaf.failure,
@@ -688,8 +641,7 @@ class UntargetedPartitionPipelineAdapter:
         store: StreamedResultStore,
     ) -> PartitionCompositionOutput[PersistedUntargetedPartition]:
         batch, leaf = acquisition_output.result
-        assert leaf.prepared_grouping is not None
-        prepared = leaf.prepared_grouping
+        prepared = cast(CidNlGrouping, leaf.prepared_grouping)
         sealed = store.append(
             partition.partition_key,
             _GroupingPartition(
@@ -768,10 +720,8 @@ class UntargetedPartitionPipelineAdapter:
                 initial_results=store.partition_path(initial),
                 initial_records=store.field_records(initial, "initial_results"),
                 cancel_requested=cancel_requested,
-                alignment_config=self._alignment_config,
                 project_child=cast(ChildOutputProjection, self._project_child),
                 sample_rt_frame=self._batch_preparation.frozen_rt_frame,
-                known_istd_reference=self._known_istd_reference,
             )
 
         def adopt(
@@ -799,10 +749,8 @@ class UntargetedPartitionPipelineAdapter:
             [_BackfillPartitionTask],
             tuple[WrittenPartition, ComposedUntargetedPartition],
         ]
-        if self._execution.backend == "process":
-            if self._process_pools_closed:
-                raise RuntimeError("process worker pools are already closed")
-            pool_context = nullcontext(self._process_pools[0])
+        if self._process_pool is not None:
+            pool_context = nullcontext(self._process_pool)
             worker = _run_backfill_partition
         else:
             pool_context = WorkerAdmissionPool(
@@ -822,8 +770,6 @@ class UntargetedPartitionPipelineAdapter:
             )
             if pool.first_error is not None:
                 raise pool.first_error
-        if len(self._backfill_partitions) != len(partitions):
-            raise RuntimeError("Backfill left a partition unadopted")
 
     def finalize_application(
         self,
@@ -867,8 +813,9 @@ class UntargetedPartitionPipelineAdapter:
             )
             if self._grouping_only:
                 return experiment
-            assert self._capture_grouping is not None
-            self._capture_grouping(experiment)
+            cast(Callable[[PreparedGroupingExperiment], None], self._capture_grouping)(
+                experiment
+            )
         return compose_untargeted_batch(
             self._plan,
             store=store,

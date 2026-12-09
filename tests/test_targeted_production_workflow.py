@@ -13,10 +13,10 @@ from tests.targeted_production_workflow_fixtures import (
     production_case,
     with_method_universe,
 )
+from xic_extractor import extractor
 from xic_extractor.applications.targeted.application import (
     build_targeted_application_request,
 )
-from xic_extractor.extraction import pipeline as extraction_pipeline
 from xic_extractor.extraction import (
     targeted_cid_nl_assessment,
     targeted_report,
@@ -86,7 +86,9 @@ def test_unavailable_istd_alternate_does_not_block_workbook_publication(
                     scan_number=1,
                 )
 
-    monkeypatch.setattr(extraction_pipeline, "preflight_raw_reader", lambda _path: [])
+    monkeypatch.setattr(
+        "xic_extractor.raw.reader.preflight_raw_reader", lambda _path: []
+    )
     monkeypatch.setattr(
         "xic_extractor.extraction.target_extraction.open_raw",
         lambda *_args, **_kwargs: nullcontext(Raw()),
@@ -107,7 +109,7 @@ def test_unavailable_istd_alternate_does_not_block_workbook_publication(
     )
 
     def acquire(*args, **kwargs):
-        output = extraction_pipeline.run_pipeline(*args, **kwargs)
+        output = extractor.acquire(*args, **kwargs)
         acquired.append(output.file_results[0].results[target.label])
         return output
 
