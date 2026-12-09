@@ -18,8 +18,8 @@ from xic_extractor.acquisition.contract import (
     AcquiredTrace,
     BatchXICAdapter,
     TraceAcquisitionBatch,
+    TraceAcquisitionCapability,
     acquire_trace_batch,
-    mint_trace_acquisition_capability,
 )
 from xic_extractor.configuration.signal_processing_profile import (
     SignalProcessingProfile,
@@ -75,14 +75,10 @@ class PhysicalPeakCapture:
         raw: BatchXICAdapter,
         *,
         acquisition_source: AcquisitionSourceIdentity,
-        adapter_namespace: str,
         profile: SignalProcessingProfile,
     ) -> None:
         self._raw = raw
-        self._capability = mint_trace_acquisition_capability(
-            acquisition_source,
-            adapter_namespace=adapter_namespace,
-        )
+        self._capability = TraceAcquisitionCapability(acquisition_source)
         self._profile = profile
         self._populations: dict[
             XICRequest,

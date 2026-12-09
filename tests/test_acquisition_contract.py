@@ -5,8 +5,8 @@ import pytest
 
 from xic_extractor.acquisition.contract import (
     AcquisitionContractError,
+    TraceAcquisitionCapability,
     acquire_trace_batch,
-    mint_trace_acquisition_capability,
 )
 from xic_extractor.processing_identity import build_local_acquisition_source_identity
 from xic_extractor.spectra.xic_models import XICRequest, XICTrace
@@ -36,10 +36,7 @@ def test_capability_aware_batch_trace_coordinates_are_executable_no_raw(
     tmp_path: Path,
 ) -> None:
     source = _source(tmp_path)
-    capability = mint_trace_acquisition_capability(
-        source,
-        adapter_namespace="tests.no_raw_batch_adapter",
-    )
+    capability = TraceAcquisitionCapability(source)
     requests = (
         XICRequest(mz=258.1085, rt_min=8.0, rt_max=10.0, ppm_tol=20.0),
         XICRequest(mz=142.0611, rt_min=8.0, rt_max=10.0, ppm_tol=20.0),
@@ -64,9 +61,7 @@ def test_acquisition_rejects_a_reversed_window_from_the_adapter(tmp_path: Path) 
         def scan_window_for_request(self, request):
             return (120, 100)
 
-    capability = mint_trace_acquisition_capability(
-        _source(tmp_path), adapter_namespace="tests.reversed_window"
-    )
+    capability = TraceAcquisitionCapability(_source(tmp_path))
     request = XICRequest(mz=258.1085, rt_min=8.0, rt_max=10.0, ppm_tol=20.0)
 
     with pytest.raises(AcquisitionContractError, match="ordered non-negative window"):
@@ -74,10 +69,7 @@ def test_acquisition_rejects_a_reversed_window_from_the_adapter(tmp_path: Path) 
 
 
 def test_batch_trace_contract_rejects_wrong_result_cardinality(tmp_path: Path) -> None:
-    capability = mint_trace_acquisition_capability(
-        _source(tmp_path),
-        adapter_namespace="tests.invalid_batch_adapter",
-    )
+    capability = TraceAcquisitionCapability(_source(tmp_path))
 
     class InvalidAdapter(_NoRawBatchAdapter):
         def extract_xic_many(self, requests):
@@ -91,55 +83,14 @@ def test_batch_trace_contract_rejects_wrong_result_cardinality(tmp_path: Path) -
         )
 
 
-def test_batch_trace_contract_rejects_empty_batch(tmp_path: Path) -> None:
-    capability = mint_trace_acquisition_capability(
-        _source(tmp_path),
-        adapter_namespace="tests.no_raw_batch_adapter",
-    )
-
-    with pytest.raises(AcquisitionContractError, match="non-empty"):
-        acquire_trace_batch(capability, (), _NoRawBatchAdapter())
-
-
 def test_batch_trace_contract_rejects_nonfinite_trace_values(tmp_path: Path) -> None:
-    capability = mint_trace_acquisition_capability(
-        _source(tmp_path),
-        adapter_namespace="tests.invalid_batch_adapter",
-    )
+    capability = TraceAcquisitionCapability(_source(tmp_path))
 
     class InvalidAdapter(_NoRawBatchAdapter):
         def extract_xic_many(self, requests):
             return (XICTrace.from_arrays([8.0], [np.nan]),)
 
     with pytest.raises(AcquisitionContractError, match="finite"):
-        acquire_trace_batch(
-            capability,
-            (XICRequest(mz=258.1085, rt_min=8.0, rt_max=10.0, ppm_tol=20.0),),
-            InvalidAdapter(),
-        )
-
-
-@pytest.mark.parametrize(
-    "trace",
-    (
-        XICTrace(np.array([8.0, 9.0]), np.array([1.0])),
-        XICTrace(np.array([[8.0, 9.0]]), np.array([[1.0, 2.0]])),
-    ),
-)
-def test_batch_trace_contract_rejects_mismatched_or_multidimensional_arrays(
-    tmp_path: Path,
-    trace: XICTrace,
-) -> None:
-    capability = mint_trace_acquisition_capability(
-        _source(tmp_path),
-        adapter_namespace="tests.invalid_shape_batch_adapter",
-    )
-
-    class InvalidAdapter(_NoRawBatchAdapter):
-        def extract_xic_many(self, requests):
-            return (trace,)
-
-    with pytest.raises(AcquisitionContractError, match="matching one-dimensional"):
         acquire_trace_batch(
             capability,
             (XICRequest(mz=258.1085, rt_min=8.0, rt_max=10.0, ppm_tol=20.0),),

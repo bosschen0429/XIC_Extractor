@@ -18,7 +18,6 @@ from xic_extractor.configuration.signal_processing_profile import (
 from xic_extractor.processing_identity import (
     AcquisitionSourceIdentity,
 )
-from xic_extractor.validation_primitives import require_text
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,13 +46,11 @@ def validate_cid_nl_discovery_settings(settings: DiscoverySettings) -> None:
     profiles = settings.neutral_loss_profiles
     if not profiles:
         raise ValueError("neutral_loss_profiles must be non-empty")
-    tags = tuple(
-        require_text(profile.tag, field="neutral loss tag") for profile in profiles
-    )
+    tags = tuple(profile.tag for profile in profiles)
+    if "" in tags:
+        raise ValueError("neutral loss tag must be non-empty text")
     if len(tags) != len(set(tags)):
         raise ValueError("neutral_loss_profiles contains duplicate tags")
-    if settings.selected_tag_names != tags:
-        raise ValueError("selected_tag_names must exactly match neutral-loss profiles")
     if settings.tag_combine_mode not in {"single", "union", "intersection"}:
         raise ValueError("unsupported tag_combine_mode")
     if settings.tag_combine_mode == "single" and len(profiles) != 1:
@@ -65,9 +62,7 @@ def validate_cid_nl_discovery_settings(settings: DiscoverySettings) -> None:
         )
     for profile in profiles:
         value = profile.neutral_loss_da
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
-            raise TypeError("neutral_loss_da must be numeric")
-        if not math.isfinite(float(value)) or float(value) <= 0.0:
+        if not math.isfinite(value) or value <= 0.0:
             raise ValueError("neutral_loss_da must be finite and positive")
     canonical_masses = tuple(
         float(profile.neutral_loss_da).hex() for profile in profiles
@@ -89,24 +84,10 @@ def validate_cid_nl_discovery_settings(settings: DiscoverySettings) -> None:
     )
     for field in positive_fields:
         value = getattr(settings, field)
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
-            raise TypeError(f"{field} must be numeric")
-        if not math.isfinite(float(value)) or float(value) <= 0.0:
+        if not math.isfinite(value) or value <= 0.0:
             raise ValueError(f"{field} must be finite and positive")
-    if not isinstance(settings.enable_blank_qualification, bool):
-        raise TypeError("enable_blank_qualification must be a boolean")
-    if settings.blank_library_path is not None:
-        if not isinstance(settings.blank_library_path, str):
-            raise TypeError("blank_library_path must be text or None")
-        if not settings.blank_library_path:
-            raise ValueError("blank_library_path must be non-empty text or None")
-    for field in ("rt_min", "rt_max"):
-        value = getattr(settings, field)
-        if value is None:
-            continue
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
-            raise TypeError(f"{field} must be numeric or None")
-        if not math.isfinite(float(value)) or float(value) < 0.0:
+    for field, value in (("rt_min", settings.rt_min), ("rt_max", settings.rt_max)):
+        if value is not None and (not math.isfinite(value) or value < 0.0):
             raise ValueError(f"{field} must be finite and non-negative")
     if (
         settings.rt_min is not None

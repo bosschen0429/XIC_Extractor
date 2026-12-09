@@ -1,8 +1,4 @@
-"""Canonical validation and parsing primitives.
-
-These primitives provide fast, reusable invariant guards across data models,
-contracts, and persistence envelopes, reducing copy-paste boilerplate.
-"""
+"""Shared numeric validation and parsing primitives."""
 
 from __future__ import annotations
 
@@ -55,36 +51,7 @@ def require_integer(
     return parsed
 
 
-def require_text(
-    value: object,
-    *,
-    field: str = "field",
-    allow_blank: bool = False,
-    error_factory: Callable[[str], Exception] = ValueError,
-) -> str:
-    """Validate that value is a string and non-empty unless allow_blank is True."""
-    if not isinstance(value, str):
-        raise TypeError(f"{field} must be text")
-    if not allow_blank and not value:
-        raise error_factory(f"{field} must be non-empty text")
-    return value
-
-
-def require_owner_normalized_text(
-    value: object,
-    *,
-    field: str = "field",
-    error_factory: Callable[[str], Exception] = ValueError,
-) -> str:
-    """Validate that value is non-empty owner-normalized (stripped) text."""
-    if not isinstance(value, str) or not value or value != value.strip():
-        raise error_factory(f"{field} must be non-empty owner-normalized text")
-    return value
-
-
 __all__ = [
     "require_finite_real",
     "require_integer",
-    "require_owner_normalized_text",
-    "require_text",
 ]

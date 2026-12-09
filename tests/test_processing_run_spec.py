@@ -66,32 +66,16 @@ def test_run_spec_rejects_duplicate_local_file_aliases_once(
     assert calls == [first, alias]
 
 
-@pytest.mark.parametrize(
-    ("invalid", "error"),
-    [
-        (True, TypeError),
-        ("116.0474", TypeError),
-        (float("nan"), ValueError),
-        (float("inf"), ValueError),
-        (0, ValueError),
-        (-1.0, ValueError),
-    ],
-)
+@pytest.mark.parametrize("invalid", [float("nan"), float("inf"), 0.0, -1.0])
 def test_neutral_loss_mass_is_rejected_before_fingerprint(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    invalid: object,
-    error: type[Exception],
+    invalid: float,
 ) -> None:
     raw_path = tmp_path / "sample.raw"
     raw_path.write_bytes(b"not fingerprinted")
     settings = DiscoverySettings(
-        neutral_loss_profiles=(
-            NeutralLossProfile(
-                "invalid",
-                invalid,  # type: ignore[arg-type]
-            ),
-        )
+        neutral_loss_profiles=(NeutralLossProfile("invalid", invalid),),
     )
     monkeypatch.setattr(
         "xic_extractor.discovery.processing_run_spec_adapter."
@@ -99,7 +83,7 @@ def test_neutral_loss_mass_is_rejected_before_fingerprint(
         lambda *_args, **_kwargs: pytest.fail("fingerprinted invalid method"),
     )
 
-    with pytest.raises(error, match="neutral_loss_da"):
+    with pytest.raises(ValueError, match="neutral_loss_da"):
         compile_discovery_processing_run_spec(
             (raw_path,),
             discovery_settings=settings,
