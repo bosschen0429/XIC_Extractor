@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -17,7 +16,6 @@ from xic_extractor.diagnostics.delta_mass_review_data import (
     decode_delta_mass_review,
 )
 from xic_extractor.discovery.store import DISCOVERY_ARTIFACT_NAME
-from xic_extractor.tabular_io import file_sha256
 from xic_inspector.selection.canonical import (
     CanonicalItem,
     Witness,
@@ -31,15 +29,10 @@ MAX_REVIEW_JSON_BYTES = 50 * 1024 * 1024
 @dataclass(frozen=True, slots=True)
 class DeltaMassReviewLocator:
     review_path: Path
-    source_sha256: str
 
     @property
     def is_discovery(self) -> bool:
         return self.review_path.name == DISCOVERY_ARTIFACT_NAME
-
-    def require_unchanged(self) -> None:
-        if file_sha256(self.review_path, uppercase=False) != self.source_sha256:
-            raise ExplanationError("結果已變更；請重新開啟。")
 
 
 class DeltaMassReviewSource:
@@ -78,7 +71,7 @@ class DeltaMassReviewSource:
         except (KeyError, TypeError, ValueError) as exc:
             raise ExplanationError(f"Invalid Delta Mass review: {exc}") from exc
         return cls(
-            DeltaMassReviewLocator(path, hashlib.sha256(data).hexdigest()),
+            DeltaMassReviewLocator(path),
             review,
             sorted({c.sample_stem for c in review.candidates}),
         )
@@ -89,13 +82,11 @@ class DeltaMassReviewSource:
             read_saved_delta_mass_review,
         )
 
-        locator = DeltaMassReviewLocator(path, file_sha256(path, uppercase=False))
         try:
             saved = read_saved_delta_mass_review(path)
         except (DatabaseError, KeyError, TypeError, ValueError) as exc:
             raise ExplanationError(f"Invalid Delta Mass Discovery: {exc}") from exc
-        locator.require_unchanged()
-        source = cls(locator, saved.review, list(saved.raw_files))
+        source = cls(DeltaMassReviewLocator(path), saved.review, list(saved.raw_files))
         if all(raw.is_absolute() for raw in saved.raw_files.values()):
             raw_dirs = {raw.parent for raw in saved.raw_files.values()}
             if len(raw_dirs) == 1:

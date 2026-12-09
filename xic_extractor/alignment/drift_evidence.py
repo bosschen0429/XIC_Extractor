@@ -16,7 +16,6 @@ class KnownIstdReference:
     """Declared ISTD definitions and measured reference coordinates, never areas."""
 
     workbook_path: str
-    workbook_sha256: str
     anchor: TargetedIstdIdentityAnchor
     coordinates: tuple[tuple[str, str, float, float], ...]
 
@@ -24,7 +23,6 @@ class KnownIstdReference:
     def provenance(self) -> dict[str, str]:
         return {
             "workbook_path": self.workbook_path,
-            "workbook_sha256": self.workbook_sha256,
             "target_snapshot": json.dumps(
                 _istd_target_snapshot_payload(self.anchor.targets),
                 sort_keys=True,
@@ -86,7 +84,6 @@ def mint_known_istd_reference_from_measurements(
     coordinates: Mapping[tuple[str, str], float],
     *,
     source_identifier: str = "<in-memory>",
-    source_sha256: str = "",
 ) -> KnownIstdReference:
     """Mint a KnownIstdReference from declared targets and measured apex RT.
 
@@ -120,7 +117,6 @@ def mint_known_istd_reference_from_measurements(
     )
     return KnownIstdReference(
         workbook_path=source_identifier,
-        workbook_sha256=source_sha256,
         anchor=build_targeted_istd_identity_anchor(
             istd_targets, observed_labels=labels
         ),

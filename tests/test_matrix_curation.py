@@ -765,45 +765,6 @@ def test_earlier_preview_cannot_replace_a_newer_one(
         ]
 
 
-@pytest.mark.parametrize(
-    "filename, before, after",
-    [
-        ("alignment_matrix.tsv", b"101.0000", b"100.0000"),
-        ("alignment_run_metadata.json", b"F000001", b"F100001"),
-    ],
-)
-def test_export_rejects_a_replaced_source_even_with_same_timestamp(
-    tmp_path, curation_request, filename, before, after
-):
-    import os
-
-    from tests.workbench_http import workbench_client
-    from xic_workbench.application import create_workspace
-
-    with workbench_client(create_workspace(config_dir=tmp_path / "config")) as request:
-
-        def export(preview):
-            return request(
-                "/api/analysis/start", {"kind": "curation", "values": preview}
-            )[:2]
-
-        assert export({})[0] == 409
-        _, preview, _ = request("/api/matrix-curation/preview", curation_request)
-        path = Path(curation_request["source_dir"]) / filename
-        stat = path.stat()
-        path.write_bytes(path.read_bytes().replace(before, after, 1))
-        os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns))
-        status, error = export({"preview_id": preview["preview_id"]})
-        assert status == 409 and error["code"] == "curation_preview_stale"
-        status, fresh, _ = request("/api/matrix-curation/preview", curation_request)
-        if filename == "alignment_matrix.tsv":
-            assert status == 400 and "SHA-256" in fresh["error"]
-        else:
-            assert (
-                status == 200 and export({"preview_id": fresh["preview_id"]})[0] == 202
-            )
-
-
 def test_published_curation_reads_the_export_and_says_why_each_row_left(tmp_path):
     from xic_extractor.matrix_curation.published import (
         Removal,

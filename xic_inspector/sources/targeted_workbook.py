@@ -83,9 +83,7 @@ def _role(target: dict[str, Any]) -> str:
 class TargetedWorkbookSource:
     """A self-contained saved-result source; labels are not RAW identities."""
 
-    def __init__(
-        self, path: Path, *, expected_source: TargetedWorkbookLocator | None = None
-    ) -> None:
+    def __init__(self, path: Path) -> None:
         from openpyxl import load_workbook
         from openpyxl.utils.exceptions import InvalidFileException
 
@@ -93,8 +91,6 @@ class TargetedWorkbookSource:
         content = path.read_bytes()
         digest = hashlib.sha256(content).hexdigest()
         self.locator = TargetedWorkbookLocator(path, digest)
-        if expected_source is not None and self.locator != expected_source:
-            raise ExplanationError("Targeted 結果已變更，請重新開啟。")
         try:
             book = load_workbook(BytesIO(content), read_only=True, data_only=True)
         except (

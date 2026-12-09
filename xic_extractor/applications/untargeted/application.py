@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import hashlib
 import json
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import ExitStack, nullcontext
@@ -316,9 +315,6 @@ def _resolve_known_istd_reference(
                 source,
                 neutral_loss_by_tag=request.discovery_settings.neutral_loss_by_tag,
                 source_identifier=str(request.targets_csv.resolve()),
-                source_sha256=hashlib.sha256(
-                    request.targets_csv.read_bytes()
-                ).hexdigest(),
             )
     if request.known_istd_reference_workbook is not None:
         return read_known_istd_reference(request.known_istd_reference_workbook)

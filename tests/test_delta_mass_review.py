@@ -309,13 +309,3 @@ def test_raw_only_review_needs_no_nl_feature_metadata(tmp_path):
     prepared = prepare_report(path, SelectionRequest())
     assert prepared.selected_count == 2
     assert prepared.payload["items"][0]["delta_mass"]["neutral_losses"] == ()
-
-
-def test_expected_source_rejects_changed_review_at_same_path(tmp_path):
-    path = write_review(tmp_path)
-    prepared = prepare_report(path, SelectionRequest())
-    body = json.loads(path.read_text())
-    body["candidates"][0]["status"] = "rejected"
-    path.write_text(json.dumps(body))
-    with pytest.raises(InspectorError, match="expected_source"):
-        prepare_report(path, SelectionRequest(), expected_source=prepared.source)

@@ -27,7 +27,6 @@ from xic_extractor.matrix_curation.published import (
     Removal,
     removals,
 )
-from xic_extractor.tabular_io import file_sha256
 from xic_inspector.api import (
     InspectorCancelled,
     PreparedReport,
@@ -228,13 +227,7 @@ class ReviewWorkspace:
                 self._previews[result.path] = removals(
                     evaluation.tables[DECISIONS_NAME].rows, evaluation.summary
                 )
-            published = (
-                self.analysis.register_artifact(
-                    twin, sha256=file_sha256(twin, uppercase=False)
-                )
-                if twin
-                else None
-            )
+            published = self.analysis.register_artifact(twin) if twin else None
         return {
             **evaluation.preview,
             "review_follows": follows,
@@ -259,15 +252,10 @@ class ReviewWorkspace:
                 curation = None
                 self._previews.pop(path, None)
             if isinstance(page.source, TargetedWorkbookLocator):
-                artifact = self.analysis.register_artifact(
-                    page.source.workbook_path, sha256=page.source.workbook_sha256
-                )
+                artifact = self.analysis.register_artifact(page.source.workbook_path)
             elif isinstance(page.source, EvidenceLocator):
                 artifact = self.analysis.register_artifact(
-                    curation.matrix_path if curation else page.source.matrix_path,
-                    sha256=file_sha256(curation.matrix_path, uppercase=False)
-                    if curation
-                    else page.payload["summary"]["matrix_sha256"],
+                    curation.matrix_path if curation else page.source.matrix_path
                 )
             else:
                 artifact = None
