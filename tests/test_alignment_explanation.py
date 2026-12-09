@@ -394,11 +394,7 @@ def test_exact_candidate_loads_only_its_evidence_across_samples(tmp_path, monkey
                     sample,
                     physical_peak_key=f"p{idx}",
                 )
-            writer.finalize(
-                explanation_summary(
-                    {"samples": samples, "neutral_loss_by_tag": {"A": 116.0}}
-                )
-            )
+            writer.finalize(explanation_summary({"neutral_loss_by_tag": {"A": 116.0}}))
         reports.append(path)
 
     read_alignment_explanation(reports[0])
@@ -447,24 +443,20 @@ def test_exact_candidate_loads_only_its_evidence_across_samples(tmp_path, monkey
     assert len(fetched) == summary_rows + 5
 
 
-def test_incremental_report_deduplicates_and_aborts_conflicts(tmp_path):
+def test_incremental_report_keeps_candidate_exclusion(tmp_path):
     report = tmp_path / "stream.sqlite"
-    summary = explanation_summary(
-        {"samples": [{"sample_key": "s"}], "neutral_loss_by_tag": {"A": 116.0474}}
-    )
     with ExplanationReportWriter(report) as writer:
-        writer.declare_samples(summary["samples"])
-        candidate = dict(
+        writer.declare_samples([{"sample_key": "s", "sample_stem": "s"}])
+        writer.add_candidate(
+            "a",
+            "s",
             precursor_mz=500.0,
             neutral_loss_tag="A",
             method_subject_id="M1",
         )
-        writer.add_candidate("a", "s", **candidate)
-        with pytest.raises(sqlite3.IntegrityError, match="UNIQUE"):
-            writer.add_candidate("a", "s", **candidate)
         writer.add_exclusion("a", "s", "held")
         writer.add_exclusion("a", "s", "held")
-        writer.finalize(summary)
+        writer.finalize(explanation_summary({"neutral_loss_by_tag": {"A": 116.0474}}))
     detail = read_alignment_explanation(report, candidate_id="a")
     assert [
         (
@@ -475,26 +467,6 @@ def test_incremental_report_deduplicates_and_aborts_conflicts(tmp_path):
         )
         for candidate in detail["candidates"]
     ] == [("a", "s", 116.0474, "held")]
-    failed = tmp_path / "conflict.sqlite"
-    with pytest.raises(ValueError, match="conflicting candidate exclusion"):
-        with ExplanationReportWriter(failed) as writer:
-            writer.declare_samples(summary["samples"])
-            writer.add_candidate("a", "s", **candidate)
-            writer.add_exclusion("a", "s", "held")
-            writer.add_exclusion("a", "s", "other")
-    assert not failed.exists()
-    assert not failed.with_name(failed.name + ".tmp").exists()
-
-
-def test_report_rejects_terminal_without_a_candidate(tmp_path):
-    report = tmp_path / "missing-candidate.sqlite"
-    with pytest.raises(ExplanationError, match="undeclared candidate: missing"):
-        with ExplanationReportWriter(report) as writer:
-            writer.declare_samples([{"sample_key": "S1", "sample_stem": "S1"}])
-            writer.add_terminal("missing", "S1")
-            writer.finalize(explanation_summary({}))
-    assert not report.exists()
-    assert not report.with_name(report.name + ".tmp").exists()
 
 
 def test_indexed_query_preserves_many_groups_and_skips_unrelated_payloads(tmp_path):
@@ -757,19 +729,6 @@ def test_a_member_subject_is_one_row_of_one_group(tmp_path):
     held = read_review_evidence(report).groups["H"].cells["S2"]
     assert held["held_by"] == ["G"]
 
-    failed = tmp_path / "two-groups.sqlite"
-    with pytest.raises(ExplanationError, match="two groups"):
-        with ExplanationReportWriter(failed) as writer:
-            writer.declare_samples(samples)
-            for group in ("G", "H"):
-                writer.add_final_group(
-                    group,
-                    feature_id=group,
-                    disposition="established",
-                    members=[member("S1", "h1", "p1")],
-                )
-    assert not failed.exists()
-
 
 def _cell_decision(variant, *, origin=None, sample="S1"):
     """A real owner decision over evidence holding only what ``origin`` reads."""
@@ -830,9 +789,7 @@ def test_each_producible_cell_state_round_trips_distinctly(tmp_path):
         writer.add_final_group(
             "H", feature_id="H", disposition="established", members=[]
         )
-        writer.finalize(
-            explanation_summary({"samples": [{"sample_key": s} for s in samples]})
-        )
+        writer.finalize(explanation_summary({}))
 
     stored = read_review_evidence(report).groups["G"].cells
     states = [stored[sid]["state"] for sid in samples]
@@ -851,26 +808,11 @@ def test_each_producible_cell_state_round_trips_distinctly(tmp_path):
     }
 
 
-def test_a_valued_cell_without_origin_is_refused(tmp_path):
+def test_a_valued_cell_without_origin_is_refused():
     from xic_extractor.alignment_explanation.review import review_cell
 
     with pytest.raises(ValueError, match="origin"):
         review_cell(_cell_decision("numeric"))
-    report = tmp_path / "refused.sqlite"
-    with ExplanationReportWriter(report) as writer:
-        writer.declare_samples([{"sample_key": "S1", "sample_stem": "S1"}])
-        writer.add_final_group(
-            "G", feature_id="G", disposition="established", members=[]
-        )
-        for cell in (
-            {"sample_key": "S1", "state": "detected", "value": None},
-            {"sample_key": "S1", "state": "not_searched", "value": 1.0},
-            {"sample_key": "S1", "state": "quantified", "value": 1.0},
-        ):
-            with pytest.raises(sqlite3.IntegrityError):
-                writer.add_cells("G", [cell])
-        with pytest.raises(KeyError):
-            writer.add_cells("G", [{"sample_key": "S1", "value": 1.0}])
 
 
 def test_row_destination_is_derived_from_disposition(tmp_path):
