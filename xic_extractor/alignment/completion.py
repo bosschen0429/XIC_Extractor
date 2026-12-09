@@ -53,10 +53,6 @@ from xic_extractor.peak_detection.search_scope import (
 from xic_extractor.samples.metadata import SampleMetadata
 
 
-class AlignmentWorkflowContractError(ValueError):
-    """Raised when the shared workflow cannot preserve exact owner truth."""
-
-
 class WorkflowStageFailure(Exception):
     """A completion stage failed; ``stage`` names it and ``error`` is the cause."""
 
@@ -113,8 +109,8 @@ class UntargetWorkflowAdapter(_WorkflowAdapterFields):
     sample_assessments: tuple[tuple[SampleMetadata, CidNlMethodAssessment], ...] = (
         field(kw_only=True)
     )
-    completed_grouping: CrossSampleGroupingResult | None = None
-    closed_cell_coverage: BackfillEvaluationCoverageBatch | None = None
+    completed_grouping: CrossSampleGroupingResult = field(kw_only=True)
+    closed_cell_coverage: BackfillEvaluationCoverageBatch = field(kw_only=True)
 
 
 WorkflowAdapter: TypeAlias = TargetWorkflowAdapter | UntargetWorkflowAdapter
@@ -125,18 +121,10 @@ def compose_untarget_subject(
     adapter: UntargetWorkflowAdapter,
 ) -> FinalizedUntargetApplicationResult:
     """Close one bounded subject workset without asserting runtime completion."""
-    subjects = set(_untarget_scope_memberships(request.scope).values())
-    provider_subjects = {
-        provider.method_subject_id for provider in request.scope.evidence_providers
-    }
-    if subjects != provider_subjects or request.excluded_candidates:
-        raise AlignmentWorkflowContractError(
-            "Subject composition requires one exact included subject workset"
-        )
     try:
         result = complete_analysis(request, adapter)
     except WorkflowStageFailure as failure:
-        raise AlignmentWorkflowContractError(
+        raise RuntimeError(
             f"Untarget subject composition failed at {failure.stage.value}: "
             f"{failure.error}"
         ) from failure.error
@@ -149,44 +137,31 @@ def _compose_application_result(
 ) -> TargetMeasurements | FinalizedUntargetApplicationResult:
     stage = WorkflowStage.CROSS_SAMPLE_GROUPING
     try:
-        if type(adapter) is TargetWorkflowAdapter:
-            context = build_targeted_cross_sample_groups(
+        if isinstance(adapter, TargetWorkflowAdapter):
+            grouping = build_targeted_cross_sample_groups(
                 samples=request.scope.samples,
                 terminal_subjects=adapter.terminal_subjects,
                 sample_assessments=adapter.sample_assessments,
                 alignment_config=adapter.alignment_config,
                 rt_frame=adapter.rt_frame,
             )
+            handoff = None
         else:
-            untarget_adapter = cast(UntargetWorkflowAdapter, adapter)
-            assert untarget_adapter.completed_grouping is not None
-            context = untarget_adapter.completed_grouping
-        closed_coverage = (
-            adapter.closed_cell_coverage
-            if type(adapter) is UntargetWorkflowAdapter
-            else None
-        )
-        if type(request) is not TargetWorkflowRequest and closed_coverage is None:
-            raise AlignmentWorkflowContractError(
-                "Untarget requires closed cell coverage"
-            )
-        final_receipt = context
-        handoff = None
-        if closed_coverage is not None:
+            grouping = adapter.completed_grouping
             stage = WorkflowStage.SCIENTIFIC_FINAL
             handoff = build_cross_sample_association_lineage_handoff(
-                coverage=closed_coverage,
-                final_receipt=final_receipt,
+                coverage=adapter.closed_cell_coverage,
+                final_receipt=grouping,
             )
         scientific = finalize_scientific_alignment(
             scope=request.scope,
             terminal_subjects=adapter.terminal_subjects,
-            grouping_result=final_receipt,
+            grouping_result=grouping,
             cell_observation_handoff=handoff,
             backfill_cell_observations=adapter.backfill_cell_observations,
             targeted_backfill_decisions=(
                 adapter.targeted_backfill_decisions
-                if type(adapter) is TargetWorkflowAdapter
+                if isinstance(adapter, TargetWorkflowAdapter)
                 else ()
             ),
         )
@@ -199,18 +174,6 @@ def _compose_application_result(
         raise
     except Exception as exc:
         raise WorkflowStageFailure(stage, exc) from exc
-
-
-def _untarget_scope_memberships(scope: UntargetedSearchScope) -> dict[str, str]:
-    memberships: dict[str, str] = {}
-    for binding in scope.capture_bindings:
-        candidate_id = binding.candidate_id
-        if candidate_id in memberships:
-            raise AlignmentWorkflowContractError(
-                "Untarget batch capture membership contains duplicate candidates"
-            )
-        memberships[candidate_id] = binding.method_subject_id
-    return memberships
 
 
 def _finish_variant(
@@ -263,7 +226,6 @@ def complete_analysis(
 
 
 __all__ = (
-    "AlignmentWorkflowContractError",
     "TargetWorkflowAdapter",
     "TargetWorkflowRequest",
     "UntargetWorkflowAdapter",

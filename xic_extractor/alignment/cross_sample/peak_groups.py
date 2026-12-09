@@ -98,7 +98,6 @@ class CrossSamplePartitionTransition:
     predecessors: tuple[CrossSamplePeakGroupHypothesis, ...]
     successors: tuple[CrossSamplePeakGroupHypothesis, ...]
     reason: str
-    admitted_members: tuple[CrossSampleGroupMemberSubject, ...] = ()
 
 
 def _hypothesis_from_owner_group(

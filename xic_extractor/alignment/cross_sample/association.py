@@ -18,15 +18,7 @@ from xic_extractor.alignment.cross_sample.peak_groups import (
 
 
 class CrossSampleAssociationContractError(CrossSampleContractError):
-    """Raised when exact owner facts cannot close one association handoff."""
-
-
-@dataclass(frozen=True, slots=True)
-class CrossSamplePredecessorAssociation:
-    """Exact `1..N` final successors for one coverage predecessor group."""
-
-    predecessor: CrossSamplePeakGroupHypothesis
-    successors: tuple[CrossSamplePeakGroupHypothesis, ...]
+    """Raised when retained members cannot disambiguate competing successors."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,42 +63,26 @@ def _compile_associations(
     final_receipt: CrossSampleGroupingResult,
 ) -> tuple[CrossSampleCoveragePositionAssociation, ...]:
     final_population = final_receipt.final_population
-    predecessor_associations = tuple(
-        _associate_predecessor(predecessor=group, final_population=final_population)
+    successors_by_group = {
+        group: _successors(predecessor=group, final_population=final_population)
         for group in coverage.groups
-    )
-    predecessor_associations_by_group = {
-        item.predecessor: item for item in predecessor_associations
     }
-    if len(predecessor_associations_by_group) != len(predecessor_associations):
-        raise CrossSampleAssociationContractError(
-            "compiled predecessor associations are incomplete or duplicate"
-        )
-    position_associations = tuple(
+    return tuple(
         _associate_position(
             position=position,
-            predecessor_association=predecessor_associations_by_group.get(
-                position.group
-            ),
+            successors=successors_by_group[position.group],
         )
         for position in coverage.positions
     )
-    if len({item.position.key for item in position_associations}) != len(
-        coverage.positions
-    ):
-        raise CrossSampleAssociationContractError(
-            "compiled position population is missing, duplicate, or extra"
-        )
-    return position_associations
 
 
-def _associate_predecessor(
+def _successors(
     *,
     predecessor: CrossSamplePeakGroupHypothesis,
     final_population: tuple[CrossSamplePeakGroupHypothesis, ...],
-) -> CrossSamplePredecessorAssociation:
+) -> tuple[CrossSamplePeakGroupHypothesis, ...]:
     predecessor_members = set(predecessor.member_subjects)
-    successors = tuple(
+    return tuple(
         sorted(
             (
                 group
@@ -117,39 +93,29 @@ def _associate_predecessor(
             key=lambda group: group.group_hypothesis_id,
         )
     )
-    if not successors:
-        raise CrossSampleAssociationContractError(
-            "predecessor group has no final successor"
-        )
-    return CrossSamplePredecessorAssociation(predecessor, successors)
 
 
 def _associate_position(
     *,
     position: BackfillPlanningPosition,
-    predecessor_association: CrossSamplePredecessorAssociation | None,
+    successors: tuple[CrossSamplePeakGroupHypothesis, ...],
 ) -> CrossSampleCoveragePositionAssociation:
-    if predecessor_association is None or (
-        predecessor_association.predecessor != position.group
-    ):
-        raise CrossSampleAssociationContractError(
-            "coverage position crosses or lacks its predecessor association"
-        )
-    successors = predecessor_association.successors
     if len(successors) == 1:
         return CrossSampleCoveragePositionAssociation(position, successors[0])
     sample_id = position.sample.sample_name
-    matching_members = tuple(
-        member
-        for member in position.group.member_subjects
-        if member.sample_key == sample_id
+    member = next(
+        (
+            member
+            for member in position.group.member_subjects
+            if member.sample_key == sample_id
+        ),
+        None,
     )
-    if len(matching_members) != 1:
+    if member is None:
         raise CrossSampleAssociationContractError(
             f"ambiguous split position {position.key}: "
-            "canonical sample has no exact unique predecessor member"
+            "canonical sample has no predecessor member"
         )
-    member = matching_members[0]
     matching_successors = tuple(
         successor for successor in successors if member in successor.member_subjects
     )
@@ -165,6 +131,5 @@ __all__ = [
     "CrossSampleAssociationContractError",
     "CrossSampleAssociationLineageHandoff",
     "CrossSampleCoveragePositionAssociation",
-    "CrossSamplePredecessorAssociation",
     "build_cross_sample_association_lineage_handoff",
 ]

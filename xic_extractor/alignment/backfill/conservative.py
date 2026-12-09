@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Literal, cast, final
+from typing import Literal, final
 
 from xic_extractor.alignment.backfill.cid_nl_evidence import (
     cid_nl_backfill_block_reason,
@@ -50,10 +50,6 @@ ConservativeBackfillDisposition = Literal[
 ]
 
 
-class ConservativeBackfillContractError(ValueError):
-    """Raised when a caller crosses the frozen no-write Backfill boundary."""
-
-
 @dataclass(frozen=True, slots=True)
 class ConservativeBackfillGroupFacts:
     """Backfill eligibility facts for one existing group snapshot."""
@@ -89,10 +85,6 @@ class ConservativeBackfillEvidence:
     candidate_universe: ConservativeBackfillCandidateUniverse
     peak_observation: PeakObservation
 
-    @property
-    def method_subject_id(self) -> str:
-        return self.candidate_universe.method_subject_id
-
 
 @final
 @dataclass(frozen=True, slots=True)
@@ -116,7 +108,16 @@ def mint_conservative_backfill_candidate_universe(
 ) -> ConservativeBackfillCandidateUniverse:
     """Mint the sole target↔peak pairing authority for one Backfill revisit."""
 
-    facts = _canonical_backfill_group_facts(group_facts)
+    facts = tuple(
+        sorted(
+            group_facts,
+            key=lambda item: (
+                item.group_context.group.group_hypothesis_id,
+                item.group_context.group.group_center_rt,
+                item.group_context.group.owner_ids,
+            ),
+        )
+    )
     return ConservativeBackfillCandidateUniverse(
         sample=sample,
         group_facts=facts,
@@ -170,22 +171,10 @@ def assess_conservative_backfill_group(
 ) -> ConservativeBackfillGroupFacts:
     """Derive no-write eligibility facts without creating a group or cell."""
 
-    if not source_cells:
-        raise ConservativeBackfillContractError(
-            "Backfill assessment requires an existing CellObservation group"
-        )
-    ordered_cells = tuple(sorted(source_cells, key=lambda cell: cell.sample_key))
-    ordered_samples = tuple(
-        sorted(
-            sample_population,
-            key=lambda sample: sample.sample_name,
-        )
-    )
-    group_context = ordered_cells[0].group_context
-    cells = _canonical_cells(ordered_cells)
-    samples = _canonical_samples(ordered_samples)
+    cells = tuple(sorted(source_cells, key=lambda cell: cell.sample_key))
+    group_context = cells[0].group_context
     cell_sample_ids = {cell.sample_key for cell in cells}
-    sample_ids = {sample.sample_name for sample in samples}
+    sample_ids = {sample.sample_name for sample in sample_population}
     frozen = cell_sample_ids.union(unsearched_sample_ids) == sample_ids
     return ConservativeBackfillGroupFacts(
         group_context=group_context,
@@ -207,22 +196,6 @@ def map_conservative_backfill_candidates(
 ) -> tuple[ConservativeBackfillCellDecision, ...]:
     """Map like-to-like candidates jointly by strict cardinality and RT order."""
 
-    if not group_facts:
-        raise ConservativeBackfillContractError(
-            "mapping requires one or more conservative group facts"
-        )
-    if len({id(item.group_context) for item in group_facts}) != len(group_facts):
-        raise ConservativeBackfillContractError(
-            "mapping contains the same exact group context more than once"
-        )
-    method_subject_ids = tuple(
-        universe.method_subject_id for universe in candidate_universes
-    )
-    if len(set(method_subject_ids)) != len(method_subject_ids):
-        raise ConservativeBackfillContractError(
-            "one sample×method-subject mapping allows at most one backfill universe "
-            "receipt"
-        )
     sample_id = sample.sample_name
     universes_by_subject = {
         universe.method_subject_id: universe for universe in candidate_universes
@@ -231,11 +204,13 @@ def map_conservative_backfill_candidates(
     target_cells = tuple(
         _target_cell(facts, sample_id=sample_id) for facts in group_facts
     )
-    decisions: list[ConservativeBackfillCellDecision | None] = [None] * len(group_facts)
+    decisions: dict[int, ConservativeBackfillCellDecision] = {}
     active_by_subject: dict[str, list[int]] = {}
-    for index, (facts, cell) in enumerate(zip(group_facts, target_cells, strict=True)):
-        candidate_universe = universes_by_subject.get(_group_method_subject_id(facts))
-        target_candidates = _backfill_evidence_from_universe(candidate_universe)
+    method_subject_ids = map(_group_method_subject_id, group_facts)
+    for index, (facts, cell, method_subject_id) in enumerate(
+        zip(group_facts, target_cells, method_subject_ids, strict=True)
+    ):
+        candidate_universe = universes_by_subject.get(method_subject_id)
         if reason := cid_nl_backfill_block_reason(cell.method_assessment):
             decisions[index] = _decision(
                 facts,
@@ -253,10 +228,7 @@ def map_conservative_backfill_candidates(
                 candidate_universe=candidate_universe,
             )
         else:
-            active_by_subject.setdefault(
-                _group_method_subject_id(facts),
-                [],
-            ).append(index)
+            active_by_subject.setdefault(method_subject_id, []).append(index)
 
     for method_subject_id, indexes in active_by_subject.items():
         candidate_universe = universes_by_subject.get(method_subject_id)
@@ -288,9 +260,10 @@ def map_conservative_backfill_candidates(
             continue
 
         group_rt_by_index = {
-            index: _finite_group_center_rt(group_facts[index]) for index in indexes
+            index: group_facts[index].group_context.group.group_center_rt
+            for index in indexes
         }
-        if any(value is None for value in group_rt_by_index.values()):
+        if any(not math.isfinite(rt) for rt in group_rt_by_index.values()):
             for index in indexes:
                 decisions[index] = _decision(
                     group_facts[index],
@@ -300,19 +273,14 @@ def map_conservative_backfill_candidates(
                     candidate_universe=candidate_universe,
                 )
             continue
-        ordered_indexes = sorted(
-            indexes,
-            key=lambda index: cast(float, group_rt_by_index[index]),
-        )
+        ordered_indexes = sorted(indexes, key=group_rt_by_index.__getitem__)
         ordered_candidates = tuple(
             sorted(
                 target_candidates,
                 key=lambda item: item.peak_observation.rt_apex_min,
             )
         )
-        group_rts = tuple(
-            _group_center_rt(group_facts[index]) for index in ordered_indexes
-        )
+        group_rts = tuple(group_rt_by_index[index] for index in ordered_indexes)
         candidate_rts = tuple(
             item.peak_observation.rt_apex_min for item in ordered_candidates
         )
@@ -364,11 +332,7 @@ def map_conservative_backfill_candidates(
                 matched_candidate=candidate,
             )
 
-    if any(item is None for item in decisions):
-        raise ConservativeBackfillContractError(
-            "conservative Backfill mapping did not close every group cell"
-        )
-    return tuple(item for item in decisions if item is not None)
+    return tuple(decisions[index] for index in range(len(group_facts)))
 
 
 def _localized_backfill_candidates(
@@ -417,45 +381,6 @@ def _localized_backfill_candidates(
     )
 
 
-def _canonical_cells(
-    cells: tuple[CellObservation, ...],
-) -> tuple[CellObservation, ...]:
-    if not cells:
-        raise ConservativeBackfillContractError(
-            "Backfill facts require immutable canonical CellObservation references"
-        )
-    sample_ids = tuple(cell.sample_key for cell in cells)
-    if sample_ids != tuple(sorted(set(sample_ids))):
-        raise ConservativeBackfillContractError(
-            "CellObservation references must be unique and canonical-sorted by sample"
-        )
-    return cells
-
-
-def _canonical_backfill_group_facts(
-    facts: tuple[ConservativeBackfillGroupFacts, ...],
-) -> tuple[ConservativeBackfillGroupFacts, ...]:
-    if not facts:
-        raise ConservativeBackfillContractError(
-            "backfill universe requires one or more conservative group facts"
-        )
-    ordered = tuple(
-        sorted(
-            facts,
-            key=lambda item: (
-                item.group_context.group.group_hypothesis_id,
-                _group_center_rt(item),
-                item.group_context.group.owner_ids,
-            ),
-        )
-    )
-    if len({id(item.group_context) for item in ordered}) != len(ordered):
-        raise ConservativeBackfillContractError(
-            "backfill universe group facts must be unique"
-        )
-    return ordered
-
-
 def _backfill_evidence_from_universe(
     universe: ConservativeBackfillCandidateUniverse | None,
 ) -> tuple[ConservativeBackfillEvidence, ...]:
@@ -470,21 +395,6 @@ def _backfill_evidence_from_universe(
     )
 
 
-def _canonical_samples(
-    samples: tuple[SampleMetadata, ...],
-) -> tuple[SampleMetadata, ...]:
-    if not samples:
-        raise ConservativeBackfillContractError(
-            "sample_population must contain owner-resolved run samples"
-        )
-    sample_ids = tuple(sample.sample_name for sample in samples)
-    if sample_ids != tuple(sorted(set(sample_ids))):
-        raise ConservativeBackfillContractError(
-            "sample_population must be unique and canonical-sorted"
-        )
-    return samples
-
-
 def is_backfill_eligible_sample(sample: SampleMetadata) -> bool:
     """Only non-excluded sample/QC injections can request a revisit."""
     return (
@@ -497,51 +407,25 @@ def _target_cell(
     *,
     sample_id: str,
 ) -> CellObservation:
-    cells = tuple(cell for cell in facts.source_cells if cell.sample_key == sample_id)
-    if len(cells) != 1:
-        raise ConservativeBackfillContractError(
-            "frozen group does not contain exactly one canonical target sample cell"
-        )
-    return cells[0]
+    return next(cell for cell in facts.source_cells if cell.sample_key == sample_id)
 
 
 def _group_method_subject_id(facts: ConservativeBackfillGroupFacts) -> str:
     return facts.group_context.method_subject_id
 
 
-def _group_center_rt(facts: ConservativeBackfillGroupFacts) -> float:
-    value = _finite_group_center_rt(facts)
-    if value is None:
-        raise ConservativeBackfillContractError(
-            "ordered Backfill mapping requires a finite group center RT"
-        )
-    return value
-
-
-def _finite_group_center_rt(
-    facts: ConservativeBackfillGroupFacts,
-) -> float | None:
-    value = facts.group_context.group.group_center_rt
-    if value is None or not math.isfinite(value):
-        return None
-    return float(value)
-
-
 def _candidate_group_mismatch_reason(
     facts: ConservativeBackfillGroupFacts,
     candidate: ConservativeBackfillEvidence,
 ) -> str | None:
-    if candidate.method_subject_id != _group_method_subject_id(facts):
-        return "like_to_like_rt_mz_mismatch"
     group = facts.group_context.group
-    group_rt = _group_center_rt(facts)
     group_mz = group.group_center_mz
     if group_mz is None or not math.isfinite(group_mz) or group_mz <= 0.0:
         return "like_to_like_rt_mz_mismatch"
     observation = candidate.peak_observation
     provenance = observation.generation_provenance
     location = candidate.candidate_universe.localization
-    query_rt = group_rt if location is None else location.location.query_rt
+    query_rt = group.group_center_rt if location is None else location.location.query_rt
     if not provenance.query_rt_min <= query_rt <= provenance.query_rt_max:
         return "like_to_like_rt_mz_mismatch"
     ppm_delta = absolute_ppm_error(observation.mz, group_mz)
@@ -572,7 +456,6 @@ def _decision(
 __all__ = [
     "ACTIVATION_ELIGIBLE_SAMPLE_ROLES",
     "ConservativeBackfillCellDecision",
-    "ConservativeBackfillContractError",
     "ConservativeBackfillGroupFacts",
     "ConservativeBackfillCandidateUniverse",
     "ConservativeBackfillEvidence",

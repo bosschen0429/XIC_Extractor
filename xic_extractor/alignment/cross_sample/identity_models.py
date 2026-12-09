@@ -20,7 +20,7 @@ CrossSampleNeighborhoodStatus: TypeAlias = Literal["assessable", "unassessable"]
 
 
 class CrossSampleContractError(ValueError):
-    """Raised when canonical CrossSample state cannot close exactly."""
+    """Raised when cross-sample evidence does not identify a unique assignment."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,22 +47,7 @@ def group_member_subject_from_peak_hypothesis(
 def canonical_group_members(
     member_subjects: Sequence[CrossSampleGroupMemberSubject],
 ) -> tuple[CrossSampleGroupMemberSubject, ...]:
-    if not member_subjects:
-        raise CrossSampleContractError("cross-sample group requires a member")
-    samples: set[str] = set()
-    physical: set[PeakObservation] = set()
-    members: list[CrossSampleGroupMemberSubject] = []
-    for member in member_subjects:
-        if member.sample_key in samples:
-            raise CrossSampleContractError(
-                "group has two identity-bearing members for one canonical sample"
-            )
-        if physical.intersection(member.physical_peaks):
-            raise CrossSampleContractError("group duplicates a physical observation")
-        samples.add(member.sample_key)
-        physical.update(member.physical_peaks)
-        members.append(member)
-    return tuple(sorted(members, key=lambda item: item.sample_key))
+    return tuple(sorted(member_subjects, key=lambda item: item.sample_key))
 
 
 __all__ = (
