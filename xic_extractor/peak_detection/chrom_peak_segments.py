@@ -752,7 +752,8 @@ def _locate_peak(
         interval=interval,
         apex_index=apex_index,
         evidence_sources=_evidence_sources(
-            _relation_labels(left_relation, right_relation),
+            left_relation,
+            right_relation,
             low_scan=interval.scan_count < policy.min_scan_count,
         ),
     )
@@ -843,32 +844,19 @@ def _trace_interval(rt: np.ndarray, left: int, right: int) -> TraceInterval:
     )
 
 
-def _relation_labels(
-    left_relation: _AdjacentPeakRelation | None,
-    right_relation: _AdjacentPeakRelation | None,
-) -> tuple[str, ...]:
-    labels: list[str] = []
-    for relation in (left_relation, right_relation):
-        if relation is None:
-            continue
-        labels.append(relation.relation_class)
-        if relation.acquired_valley:
-            labels.append(SEPARABLE_VALLEY_EVIDENCE)
-    return tuple(labels)
-
-
 def _evidence_sources(
-    relation_labels: tuple[str, ...], *, low_scan: bool
+    *relations: _AdjacentPeakRelation | None, low_scan: bool
 ) -> tuple[str, ...]:
+    present = [relation for relation in relations if relation is not None]
     sources = [
         "morphology_trace",
         "morphology_local_maximum",
         "baseline_return",
         "raw_area_asls",
     ]
-    if "clear_split" in relation_labels:
+    if any(relation.relation_class == "clear_split" for relation in present):
         sources.append("local_minimum_valley")
-    if SEPARABLE_VALLEY_EVIDENCE in relation_labels:
+    if any(relation.acquired_valley for relation in present):
         sources.append(SEPARABLE_VALLEY_EVIDENCE)
     if low_scan:
         sources.append("scan_support")

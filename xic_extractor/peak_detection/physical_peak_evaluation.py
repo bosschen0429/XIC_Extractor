@@ -984,8 +984,6 @@ def located_valley_universe(
         return None
     rt = np.asarray(prepared.rt, dtype=float)
     raw = np.asarray(prepared.raw, dtype=float)
-    span = slice(segment.start_index, segment.end_index)
-    sigma = short_scale_noise_sigma(rt[span], raw[span]) or 0.0
     scans = np.arange(segment.start_index, segment.end_index)
     scans = scans[raw[scans] > 0.0]
     maxima = [
@@ -1013,8 +1011,6 @@ def located_valley_universe(
         for index in maxima
         if (index < peak if nearest < rt[peak] else index > peak)
     ]
-    if not side:
-        return None
     other = max(side, key=lambda index: (raw[index], -index))
     first, last = sorted((other, peak))
     between = scans[(scans > first) & (scans < last)]
@@ -1022,6 +1018,8 @@ def located_valley_universe(
         return None
     cut = int(between[np.argmin(raw[between])])
     lobe = (cut, segment.end_index) if cut < peak else (segment.start_index, cut + 1)
+    span = slice(segment.start_index, segment.end_index)
+    sigma = short_scale_noise_sigma(rt[span], raw[span]) or 0.0
     if (
         not np.any((scans > min(cut, peak)) & (scans < max(cut, peak)))
         or raw[cut] > min(raw[first], raw[last]) - SEPARABLE_VALLEY_NOISE_SIGMA * sigma

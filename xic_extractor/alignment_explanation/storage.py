@@ -24,22 +24,17 @@ from .review import CELL_STATES, HOLDER_STATE, VALUE_STATES
 
 EXPLANATION_ARTIFACT_NAME = "alignment_explanation.sqlite"
 CELL_STATE_CODES = {state: code for code, state in enumerate(CELL_STATES)}
+_STATE_LABEL = " ".join(
+    f"WHEN {code} THEN '{state}'" for state, code in CELL_STATE_CODES.items()
+)
 _VALUED = ", ".join(f"'{state}'" for state in VALUE_STATES)
-
-
-def _state_label(states: tuple[str, ...]) -> str:
-    return " ".join(
-        f"WHEN {CELL_STATE_CODES[state]} THEN '{state}'" for state in states
-    )
-
-
 ROW_DESTINATION = (
     "CASE WHEN feature_id IS NULL THEN NULL "
     "WHEN disposition = 'established' THEN 'matrix' ELSE 'archive' END"
 )
 """A row's destination, read from its disposition; a non-row group has none."""
 
-_SCHEMA = """
+SCHEMA = f"""
 CREATE TABLE run (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     processing_attempt_id TEXT NOT NULL,
@@ -95,12 +90,12 @@ CREATE TABLE cells (
     group_id INTEGER NOT NULL REFERENCES groups,
     sample INTEGER NOT NULL REFERENCES samples,
     state_code INTEGER NOT NULL,
-    state TEXT AS (CASE state_code {state_label} END) VIRTUAL NOT NULL,
+    state TEXT AS (CASE state_code {_STATE_LABEL} END) VIRTUAL NOT NULL,
     value REAL,
     apex_rt_min REAL,
     position_rt_min REAL,
     source TEXT,
-    CHECK ((value IS NOT NULL) = (state IN ({valued}))),
+    CHECK ((value IS NOT NULL) = (state IN ({_VALUED}))),
     PRIMARY KEY (group_id, sample)
 ) STRICT, WITHOUT ROWID;
 CREATE TABLE cell_risk_flags (
@@ -184,7 +179,7 @@ CREATE VIEW review_items AS
         NULL AS sample_key,
         json_array(CASE WHEN feature_id IS NULL THEN 'group' ELSE 'row' END,
             COALESCE(feature_id, CAST(id AS TEXT))) AS sort_key,
-        {row_destination} AS destination,
+        {ROW_DESTINATION} AS destination,
         (SELECT COUNT(*) FROM cells c
          WHERE c.group_id = groups.id AND c.value IS NOT NULL) AS numeric_count,
         (SELECT COUNT(*) FROM cells c
@@ -222,15 +217,8 @@ CREATE VIEW review_witnesses AS
         JOIN samples s ON s.id = c.sample
         LEFT JOIN peaks p ON p.id = c.terminal_peak);
 """
-SCHEMA = _SCHEMA.format(
-    state_label=_state_label(CELL_STATES),
-    valued=_VALUED,
-    row_destination=ROW_DESTINATION,
-)
-_SCHEMA_WITHOUT_HOLDERS = _SCHEMA.format(
-    state_label=_state_label(tuple(s for s in CELL_STATES if s != HOLDER_STATE)),
-    valued=_VALUED,
-    row_destination=ROW_DESTINATION,
+_SCHEMA_WITHOUT_HOLDERS = SCHEMA.replace(
+    f" WHEN {CELL_STATE_CODES[HOLDER_STATE]} THEN '{HOLDER_STATE}'", ""
 )
 """A report written before cells named the rows holding their peak."""
 
