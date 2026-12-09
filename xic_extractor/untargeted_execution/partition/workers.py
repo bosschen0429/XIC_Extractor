@@ -34,7 +34,6 @@ from xic_extractor.untargeted_execution.partition import (
 from xic_extractor.untargeted_execution.partition.cid_nl_backfill_acquisition import (
     UntargetedCidNlBackfillAttemptResult,
     UntargetedCidNlBackfillTarget,
-    UntargetedCidNlBackfillTraceBatch,
     backfill_untargeted_cid_nl_sample_subject,
 )
 from xic_extractor.untargeted_execution.partition.cid_nl_region_acquisition import (
@@ -309,14 +308,12 @@ def _execute_backfill_batch(phase: _BatchSamplePhaseState) -> None:
         return
     first = pending[0].job
     raw = None
-    trace_batch: UntargetedCidNlBackfillTraceBatch | None = None
     try:
         raw = _open_job_raw(first)
         active_acquire = (
             cid_nl_backfill_acquisition.acquire_untargeted_cid_nl_backfill_trace_batch
         )
         trace_batch = active_acquire(
-            sample=first.sample,
             acquisition_source=first.acquisition_source,
             backfill_requests=tuple(
                 target for state in pending for target in state.backfill_targets

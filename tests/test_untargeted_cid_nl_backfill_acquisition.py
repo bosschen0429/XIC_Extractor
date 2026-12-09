@@ -76,14 +76,14 @@ def test_backfill_uses_sample_pattern_location_without_claiming_method_support(
     )
     batch = acquire_untargeted_cid_nl_backfill_trace_batch(
         half_window_min=BACKFILL_HALF_WINDOW_MIN,
-        sample=fixture.sample(sample),
         acquisition_source=fixture.source(fixture.sample(sample)),
         backfill_requests=(target,),
         raw=raw,
     )
     assert batch.targets[0].center_rt == 8.1
     assert batch.targets[0].sample_query_rt == query_rt
-    assert batch.requests[0].rt_min == pytest.approx(
+    search, _ = batch.acquired_traces(target.group_hypothesis_id)
+    assert search.coordinate.request.rt_min == pytest.approx(
         query_rt - BACKFILL_HALF_WINDOW_MIN
     )
     result = backfill_untargeted_cid_nl_sample_subject(
@@ -163,7 +163,6 @@ def test_backfill_keeps_the_peak_in_the_groups_place_through_requalification(
     )
     batch = acquire_untargeted_cid_nl_backfill_trace_batch(
         half_window_min=BACKFILL_HALF_WINDOW_MIN,
-        sample=fixture.sample("S1"),
         acquisition_source=fixture.source(fixture.sample("S1")),
         backfill_requests=(target,),
         raw=raw,
@@ -209,7 +208,6 @@ def test_recovery_batch_canonicalizes_shared_group_queries_without_merging_cente
 
     batch = acquire_untargeted_cid_nl_backfill_trace_batch(
         half_window_min=BACKFILL_HALF_WINDOW_MIN,
-        sample=fixture.sample("S1"),
         acquisition_source=fixture.source(fixture.sample("S1")),
         backfill_requests=(
             UntargetedCidNlBackfillTarget(
@@ -234,34 +232,17 @@ def test_recovery_batch_canonicalizes_shared_group_queries_without_merging_cente
         UntargetedCidNlBackfillTarget("group-c", fixture.method_subject, 500.0, 8.2),
         UntargetedCidNlBackfillTarget("group-d", fixture.method_subject, 500.012, 8.2),
     )
-    assert len(set(batch.requests)) == 3
-    assert len(set(batch.context_requests)) == 3
     assert batch.acquisition.logical_xic_request_count == 6
-    first = batch.acquired_trace(
-        group_hypothesis_id="group-a",
-        request=batch.requests[0],
-    )
-    second = batch.acquired_trace(
-        group_hypothesis_id="group-b",
-        request=batch.requests[1],
-    )
-    assert first.coordinate.request == batch.requests[0]
-    assert second.coordinate.request == batch.requests[1]
-    assert first.coordinate.request.rt_min < second.coordinate.request.rt_min
-    assert (
-        batch.acquired_trace(
-            group_hypothesis_id="group-a",
-            request=batch.requests[0],
-        )
-        is first
-    )
-    assert (
-        batch.acquired_trace(group_hypothesis_id="group-c", request=batch.requests[2])
-        is second
-    )
-    distinct_mass = batch.acquired_trace(
-        group_hypothesis_id="group-d", request=batch.requests[3]
-    )
+    first, first_context = batch.acquired_traces("group-a")
+    second, second_context = batch.acquired_traces("group-b")
+    shared, shared_context = batch.acquired_traces("group-c")
+    distinct_mass, _ = batch.acquired_traces("group-d")
+    assert first.coordinate.request.rt_min == pytest.approx(6.8)
+    assert second.coordinate.request.rt_min == pytest.approx(7.2)
+    assert first_context.coordinate.request.rt_min == pytest.approx(5.8)
+    assert second_context.coordinate.request.rt_min == pytest.approx(6.2)
+    assert shared is second
+    assert shared_context is second_context
     assert second.coordinate.request.mz == 500.0
     assert distinct_mass.coordinate.request.mz == 500.012
     assert distinct_mass.coordinate.request.rt_min == second.coordinate.request.rt_min
@@ -295,7 +276,6 @@ def test_backfill_selects_one_peak_by_position_not_by_id_or_order(
     )
     batch = acquire_untargeted_cid_nl_backfill_trace_batch(
         half_window_min=BACKFILL_HALF_WINDOW_MIN,
-        sample=sample,
         acquisition_source=fixture.source(sample),
         backfill_requests=targets,
         raw=raw,
@@ -510,14 +490,19 @@ def test_physical_backfill_context_is_not_search_permission(
     )
     batch = acquire_untargeted_cid_nl_backfill_trace_batch(
         half_window_min=0.5,
-        sample=fixture.sample("S1"),
         acquisition_source=fixture.source(fixture.sample("S1")),
         backfill_requests=(target, replace(target, group_hypothesis_id="same-query")),
         raw=raw,
     )
-    assert batch.requests[0].rt_min == 7.5 and batch.requests[0].rt_max == 8.5
-    assert batch.context_requests[0].rt_min == 7.0
-    assert batch.context_requests[0].rt_max == 9.0
+    search, context = batch.acquired_traces(target.group_hypothesis_id)
+    assert (search.coordinate.request.rt_min, search.coordinate.request.rt_max) == (
+        7.5,
+        8.5,
+    )
+    assert (context.coordinate.request.rt_min, context.coordinate.request.rt_max) == (
+        7.0,
+        9.0,
+    )
     kwargs = dict(
         half_window_min=0.5,
         sample=fixture.sample("S1"),

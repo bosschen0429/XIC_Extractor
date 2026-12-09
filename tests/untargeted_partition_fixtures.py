@@ -217,18 +217,11 @@ def execute_dense_partition(
     return result
 
 
-def complete_dense_partition(
-    batch, runtime_result, *, alignment_config, known_istd_reference=None
-):
+def complete_dense_partition(batch, runtime_result, *, alignment_config):
     if not runtime_result.succeeded:
         raise RuntimeError("cannot compose a partial dense partition")
     batch = replace(batch, prepared_grouping=runtime_result.prepared_grouping)
-    partition = compose_untargeted_partition(
-        batch,
-        runtime_result.sample_results,
-        alignment_config=alignment_config,
-        known_istd_reference=known_istd_reference,
-    )
+    partition = compose_untargeted_partition(batch, runtime_result.sample_results)
     context = batch.context
     scope = UntargetedSearchScope(
         schema_version=SEARCH_SCOPE_SCHEMA_VERSION,

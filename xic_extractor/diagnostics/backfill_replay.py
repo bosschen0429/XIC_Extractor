@@ -70,8 +70,6 @@ def _replay_partition(
     composition = compose_untargeted_partition(
         replace(frozen.batch, prepared_grouping=frozen.grouping),
         result.sample_results,
-        alignment_config=frozen.grouping.alignment_config,
-        known_istd_reference=frozen.grouping.known_istd_reference,
     )
     rows = tuple(
         (

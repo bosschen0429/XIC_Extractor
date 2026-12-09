@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
 
 from xic_extractor.acquisition.contract import (
     AcquiredTrace,
@@ -75,9 +73,6 @@ from xic_extractor.untargeted_execution.partition.cid_nl_raw_source import (
     read_direct_cid_nl_seeds,
 )
 
-if TYPE_CHECKING:
-    pass
-
 
 @dataclass(frozen=True, slots=True)
 class UntargetedCidNlBackfillAttemptResult:
@@ -104,15 +99,13 @@ class UntargetedCidNlBackfillTarget:
     ) -> UntargetedCidNlBackfillTarget:
         """Adapt the complete scientific question to the acquisition contract."""
         group = question.group
-        target = cls(
+        return cls(
             group_hypothesis_id=group.group_hypothesis_id,
             method_subject=question.method_subject,
             physical_mz=group.group_center_mz,
             center_rt=group.group_center_rt,
             localization=question.localization,
         )
-        _validate_backfill_target(target)
-        return target
 
     @property
     def sample_query_rt(self) -> float:
@@ -123,61 +116,27 @@ class UntargetedCidNlBackfillTarget:
         )
 
 
-def _validate_backfill_target(model: UntargetedCidNlBackfillTarget) -> None:
-    tolerance = (
-        None if model.localization is None else model.localization.apex_tolerance_sec
-    )
-    if (
-        not math.isfinite(model.physical_mz)
-        or model.physical_mz <= 0.0
-        or not math.isfinite(model.center_rt)
-        or model.center_rt < 0.0
-        or not math.isfinite(model.sample_query_rt)
-        or model.sample_query_rt < 0.0
-        or (
-            tolerance is not None and (not math.isfinite(tolerance) or tolerance <= 0.0)
-        )
-    ):
-        raise CidNlAcquisitionError(
-            "backfill target requires a group, physical mass, and RT"
-        )
-
-
 @dataclass(frozen=True, slots=True)
 class UntargetedCidNlBackfillTraceBatch:
     """One sample-local backfill phase with exact group-to-trace attribution."""
 
-    sample_key: str
-    acquisition_source_id: str
     targets: tuple[UntargetedCidNlBackfillTarget, ...]
-    requests: tuple[XICRequest, ...]
     trace_indices: tuple[int, ...]
+    context_trace_indices: tuple[int, ...]
     acquisition: TraceAcquisitionBatch
-    context_requests: tuple[XICRequest, ...] = ()
-    context_trace_indices: tuple[int, ...] = ()
 
-    @property
-    def group_hypothesis_ids(self) -> tuple[str, ...]:
-        return tuple(target.group_hypothesis_id for target in self.targets)
-
-    def acquired_trace(
-        self,
-        *,
-        group_hypothesis_id: str,
-        request: XICRequest,
-    ) -> AcquiredTrace:
-        try:
-            index = self.group_hypothesis_ids.index(group_hypothesis_id)
-        except ValueError as exc:
-            raise CidNlAcquisitionError(
-                "backfill trace batch has no matching group"
-            ) from exc
-        if self.requests[index] == request:
-            return self.acquisition.traces[self.trace_indices[index]]
-        if self.context_requests and self.context_requests[index] == request:
-            return self.acquisition.traces[self.context_trace_indices[index]]
-        raise CidNlAcquisitionError(
-            "backfill trace batch request crossed its owner decision"
+    def acquired_traces(
+        self, group_hypothesis_id: str
+    ) -> tuple[AcquiredTrace, AcquiredTrace]:
+        """Return the group's search trace and fallback context, in that order."""
+        index = next(
+            index
+            for index, target in enumerate(self.targets)
+            if target.group_hypothesis_id == group_hypothesis_id
+        )
+        return (
+            self.acquisition.traces[self.trace_indices[index]],
+            self.acquisition.traces[self.context_trace_indices[index]],
         )
 
 
@@ -275,7 +234,6 @@ def physical_backfill_observation(
 
 def acquire_untargeted_cid_nl_backfill_trace_batch(
     *,
-    sample: SampleMetadata,
     acquisition_source: AcquisitionSourceIdentity,
     backfill_requests: tuple[UntargetedCidNlBackfillTarget, ...],
     half_window_min: float,
@@ -293,7 +251,6 @@ def acquire_untargeted_cid_nl_backfill_trace_batch(
             ),
         )
     )
-    source = acquisition_source
     requests = tuple(
         _backfill_xic_request(
             mz=target.physical_mz,
@@ -321,19 +278,15 @@ def acquire_untargeted_cid_nl_backfill_trace_batch(
     context_trace_indices = tuple(
         unique.setdefault(request, len(unique)) for request in context_requests
     )
-    capability = TraceAcquisitionCapability(source)
+    capability = TraceAcquisitionCapability(acquisition_source)
     acquisition = _freeze_acquisition(
         acquire_trace_batch(capability, tuple(unique), RawSuperWindowSource(raw))
     )
     return UntargetedCidNlBackfillTraceBatch(
-        sample_key=sample.sample_name,
-        acquisition_source_id=source.acquisition_source_id,
         targets=targets,
-        requests=requests,
         trace_indices=trace_indices,
-        acquisition=acquisition,
-        context_requests=context_requests,
         context_trace_indices=context_trace_indices,
+        acquisition=acquisition,
     )
 
 
@@ -364,43 +317,19 @@ def backfill_untargeted_cid_nl_sample_subject(
     whether or not their NL scans were evaluated.
     """
 
-    if initial_assessment is not None and initial_assessment.technical_state != (
-        "evaluated"
-    ):
-        raise CidNlAcquisitionError("backfill reuses only an evaluated assessment")
-    if not math.isfinite(group_center_rt) or group_center_rt < 0.0:
-        raise CidNlAcquisitionError("group_center_rt must be finite and non-negative")
     query_rt = (
         group_center_rt if localization is None else localization.location.query_rt
     )
     query_rt_tolerance_sec = (
         None if localization is None else localization.apex_tolerance_sec
     )
-    if not math.isfinite(query_rt) or query_rt < 0.0:
-        raise CidNlAcquisitionError("query RT requires a finite non-negative value")
     physical_mz = group_center_mz
-    if not math.isfinite(physical_mz) or physical_mz <= 0.0:
-        raise CidNlAcquisitionError("group_center_mz must be finite and positive")
     source = acquisition_source
     query_rt_min, query_rt_max = _backfill_window(query_rt, half_window_min)
     selection_window = (
         _backfill_window(query_rt, half_window_min, query_rt_tolerance_sec)
         if query_rt_tolerance_sec is not None
         else None
-    )
-    request = _backfill_xic_request(
-        mz=physical_mz,
-        query_rt=float(query_rt),
-        half_window=half_window_min,
-        ppm_tol=method_subject.precursor_tolerance_ppm,
-        physical_context=False,
-    )
-    context_request = _backfill_xic_request(
-        mz=physical_mz,
-        query_rt=float(query_rt),
-        half_window=half_window_min,
-        ppm_tol=method_subject.precursor_tolerance_ppm,
-        physical_context=True,
     )
     if _preacquired_traces is None:
         if raw is None:
@@ -410,22 +339,27 @@ def backfill_untargeted_cid_nl_sample_subject(
         capability = TraceAcquisitionCapability(source)
         acquisition = _freeze_acquisition(
             acquire_trace_batch(
-                capability, (request, context_request), RawSuperWindowSource(raw)
+                capability,
+                tuple(
+                    _backfill_xic_request(
+                        mz=physical_mz,
+                        query_rt=query_rt,
+                        half_window=half_window_min,
+                        ppm_tol=method_subject.precursor_tolerance_ppm,
+                        physical_context=physical_context,
+                    )
+                    for physical_context in (False, True)
+                ),
+                RawSuperWindowSource(raw),
             )
         )
         acquired = acquisition.traces[0]
         context_acquired = acquisition.traces[1]
     else:
         acquisition = _preacquired_traces.acquisition
-        acquired = _preacquired_traces.acquired_trace(
-            group_hypothesis_id=group_hypothesis_id,
-            request=request,
+        acquired, context_acquired = _preacquired_traces.acquired_traces(
+            group_hypothesis_id
         )
-        context_acquired = _preacquired_traces.acquired_trace(
-            group_hypothesis_id=group_hypothesis_id,
-            request=context_request,
-        )
-    observations: tuple[PeakObservation, ...] = ()
     discovered = tuple(
         peak.rt_apex_min
         for peak in discovered_peaks
@@ -436,13 +370,13 @@ def backfill_untargeted_cid_nl_sample_subject(
         )
     )
     physical_evaluations: list[PhysicalPeakEvaluation] = []
-    for capture_request, capture_acquired in (
-        (request, acquired),
-        (context_request, context_acquired),
+    for physical_context, capture_acquired in (
+        (False, acquired),
+        (True, context_acquired),
     ):
         trace = trace_from_xic_request(
             sample_name=sample.sample_name,
-            request=capture_request,
+            request=capture_acquired.coordinate.request,
             xic_trace=capture_acquired.trace,
             acquisition_source_id=source.acquisition_source_id,
         )
@@ -454,11 +388,7 @@ def backfill_untargeted_cid_nl_sample_subject(
             location_reliable=localization is None or localization.reliable,
             discovered_apices_rt_min=discovered,
             search_rt_window=selection_window
-            or (
-                (query_rt_min, query_rt_max)
-                if capture_request is context_request
-                else None
-            ),
+            or ((query_rt_min, query_rt_max) if physical_context else None),
             profile=signal_processing_profile,
             evaluation_sink=physical_evaluations.append,
         )
@@ -636,7 +566,7 @@ def _composite_backfill_evidence(
     for seed in resolve_discovery_scan_events(
         subject_seeds,
         settings=settings,
-        preserve_configured_losses=method_subject.composition is not None,
+        preserve_configured_losses=True,
     ):
         evidence = discovery_scan_evidence(
             seed,
