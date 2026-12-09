@@ -1,9 +1,8 @@
-"""Same-process partition storage for already validated execution owner results."""
+"""Same-run partition storage for execution owner results."""
 
 from __future__ import annotations
 
 import os
-import re
 import shutil
 from collections.abc import Buffer, Iterable
 from dataclasses import dataclass, fields
@@ -50,18 +49,13 @@ class WrittenPartition:
 def load_shared_owners(path: Path) -> tuple[object, ...]:
     """The spool's shared owners, read once per process."""
     with path.open("rb") as stream:
-        shared = _OwnerUnpickler(stream, ()).load()
-    if type(shared) is not tuple:
-        raise TypeError("spool shared owners must be a tuple")
-    return shared
+        return _OwnerUnpickler(stream, ()).load()
 
 
 def read_spooled_header_field(path: Path, field_name: str, shared_owners: Path) -> Any:
     """Restore one header field of a sealed partition file in any process."""
     with path.open("rb") as stream:
         _, values = _OwnerUnpickler(stream, load_shared_owners(shared_owners)).load()
-    if field_name not in values:
-        raise ValueError("read_spooled_header_field requires a stored non-tuple field")
     return values[field_name]
 
 
@@ -73,8 +67,8 @@ def read_spooled_tuple(
     with path.open("rb") as stream:
         return tuple(
             item
-            for offset, length in records
-            for item in _read_spool_record(stream, offset, length, shared)
+            for offset, _ in records
+            for item in _read_spool_record(stream, offset, shared)
         )
 
 
@@ -104,13 +98,10 @@ def write_spooled_partition(
 
 
 def _read_spool_record(
-    stream: BinaryIO, offset: int, length: int, shared_objects: tuple[object, ...]
+    stream: BinaryIO, offset: int, shared_objects: tuple[object, ...]
 ) -> tuple:
     stream.seek(offset)
-    values = _OwnerUnpickler(stream, shared_objects).load()
-    if type(values) is not tuple or len(values) != length:
-        raise ValueError("stored result record changed its sealed cardinality")
-    return values
+    return _OwnerUnpickler(stream, shared_objects).load()
 
 
 def _write_partition_payload(
@@ -135,8 +126,6 @@ def _write_partition_payload(
         if not name.startswith("_") and type(getattr(payload, name)) is tuple
     }
     if child_outputs is not None:
-        if "child_outputs" not in field_names:
-            raise TypeError("streaming partition payload requires child outputs")
         tuple_fields.add("child_outputs")
     temporary = path.with_suffix(".tmp")
     if path.exists():
@@ -174,8 +163,6 @@ def _write_partition_payload(
                     entries.append((writer.size_bytes, len(chunk)))
                     _OwnerPickler(writer, shared_objects).dump(chunk)
                 records[name] = tuple(entries)
-        if path.exists():
-            raise FileExistsError(f"partition artifact already exists: {path}")
         os.replace(temporary, path)
     finally:
         temporary.unlink(missing_ok=True)
@@ -185,10 +172,8 @@ def _write_partition_payload(
 class StreamedResultStore:
     """Spool private payloads while retaining only explicit shared authorities.
 
-    This object decides every readable path and owns its metadata. A worker
-    may read a sealed path or write a file here for the store to adopt; the
-    store still assigns its slot. Reads reuse the owned paths and record
-    offsets without rescanning unchanged files.
+    The store assigns partition slots. Workers may read a sealed partition or
+    write one for the store to adopt. Readers seek directly to recorded offsets.
     """
 
     def __init__(
@@ -207,7 +192,6 @@ class StreamedResultStore:
             individually_addressable_fields
         )
         self._field_records: list[dict[str, tuple[tuple[int, int], ...]]] = []
-        self._keys: set[str] = set()
         self._sealed = False
 
     def _path(self, index: int) -> Path:
@@ -219,7 +203,7 @@ class StreamedResultStore:
 
     def partition_path(self, index: int) -> Path:
         """The sealed file another worker may read with the shared owners."""
-        if isinstance(index, bool) or not 0 <= index < len(self._field_records):
+        if not 0 <= index < len(self._field_records):
             raise IndexError("partition index out of range")
         return self._path(index)
 
@@ -237,10 +221,7 @@ class StreamedResultStore:
         return path
 
     def append(self, partition_key: str, payload: object) -> SealedPartition:
-        return self._append_payload(partition_key, payload)
-
-    def _append_payload(self, partition_key: str, payload: Any) -> SealedPartition:
-        self._require_writable_key(partition_key)
+        self._require_writable()
         index = len(self._field_records)
         records = _write_partition_payload(
             self._path(index),
@@ -250,7 +231,6 @@ class StreamedResultStore:
             individually_addressable_fields=self._individually_addressable_fields,
         )
         self._field_records.append(records)
-        self._keys.add(partition_key)
         return SealedPartition(index, partition_key)
 
     def adopt_written(
@@ -262,41 +242,21 @@ class StreamedResultStore:
         order partitions are adopted, so slots stay the positions reads use.
         """
 
-        self._require_writable_key(partition_key)
-        if written.path.parent != self._directory:
-            raise ValueError("written partition is outside this spool")
+        self._require_writable()
         index = len(self._field_records)
         path = self._path(index)
         if path.exists():
             raise FileExistsError(f"partition artifact already exists: {path}")
         os.replace(written.path, path)
-        size_bytes = path.stat().st_size
-        records = {
-            str(name): tuple((int(offset), int(length)) for offset, length in entries)
-            for name, entries in written.records.items()
-        }
-        if any(
-            offset < 0 or length < 0 or offset >= size_bytes
-            for entries in records.values()
-            for offset, length in entries
-        ):
-            raise ValueError("adopted partition record leaves its sealed bytes")
-        self._field_records.append(records)
-        self._keys.add(partition_key)
+        self._field_records.append(written.records)
         return SealedPartition(index, partition_key)
 
-    def _require_writable_key(self, partition_key: str) -> None:
+    def _require_writable(self) -> None:
         if self._sealed:
             raise ValueError("partition store is sealed")
-        if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", partition_key) is None:
-            raise ValueError("invalid partition key")
-        if partition_key in self._keys:
-            raise ValueError("duplicate partition key")
 
     def read(self, index: int) -> object:
-        if isinstance(index, bool) or not 0 <= index < len(self._field_records):
-            raise IndexError("partition index out of range")
-        with self._path(index).open("rb") as stream:
+        with self.partition_path(index).open("rb") as stream:
             payload_type, values = _OwnerUnpickler(stream, self._shared_objects).load()
             for name, records in self._field_records[index].items():
                 values[name] = self._read_tuple_records(stream, records)
@@ -311,12 +271,8 @@ class StreamedResultStore:
         Stage inputs and acquired records can share one atomic spool write
         without forcing their consumers to rehydrate both graphs.
         """
-        if isinstance(index, bool) or not 0 <= index < len(self._field_records):
-            raise IndexError("partition index out of range")
-        with self._path(index).open("rb") as stream:
+        with self.partition_path(index).open("rb") as stream:
             _, values = _OwnerUnpickler(stream, self._shared_objects).load()
-        if field_name not in values:
-            raise ValueError("read_header_field requires a stored non-tuple field")
         return values[field_name]
 
     def read_tuple(self, index: int, field_name: str) -> tuple[Any, ...]:
@@ -326,52 +282,39 @@ class StreamedResultStore:
         instead of copying them into each derived payload. Both bulk and
         individually addressable tuple fields use their sealed record offsets.
         """
-        if isinstance(index, bool) or not 0 <= index < len(self._field_records):
-            raise IndexError("partition index out of range")
-        if field_name not in self._field_records[index]:
-            raise ValueError("read_tuple requires a stored tuple field")
+        records = self.field_records(index, field_name)
         with self._path(index).open("rb") as stream:
-            return self._read_tuple_records(
-                stream, self._field_records[index][field_name]
-            )
+            return self._read_tuple_records(stream, records)
 
     def _read_tuple_records(
         self, stream: BinaryIO, records: tuple[tuple[int, int], ...]
     ) -> tuple[Any, ...]:
         return tuple(
-            item
-            for offset, length in records
-            for item in self._read_record(stream, offset, length)
+            item for offset, _ in records for item in self._read_record(stream, offset)
         )
 
-    def _read_record(self, stream: BinaryIO, offset: int, length: int) -> tuple:
-        return _read_spool_record(stream, offset, length, self._shared_objects)
+    def _read_record(self, stream: BinaryIO, offset: int) -> tuple:
+        return _read_spool_record(stream, offset, self._shared_objects)
 
     def field_records(self, index: int, field_name: str) -> tuple[tuple[int, int], ...]:
         """A tuple field's record offsets, for a worker reading the sealed file."""
-        if isinstance(index, bool) or not 0 <= index < len(self._field_records):
+        if not 0 <= index < len(self._field_records):
             raise IndexError("partition index out of range")
-        if field_name not in self._field_records[index]:
-            raise ValueError("field_records requires a stored tuple field")
         return self._field_records[index][field_name]
 
     def read_selected(
         self, index: int, field_name: str, positions: tuple[int, ...]
     ) -> tuple[Any, ...]:
         """Read selected elements of an independently addressable owner field."""
-        if isinstance(index, bool) or not 0 <= index < len(self._field_records):
-            raise IndexError("partition index out of range")
+        path = self.partition_path(index)
         if field_name not in self._individually_addressable_fields:
             raise ValueError("field does not have individually addressable results")
         records = self._field_records[index][field_name]
-        if any(
-            type(position) is not int or not 0 <= position < len(records)
-            for position in positions
-        ):
+        if any(not 0 <= position < len(records) for position in positions):
             raise IndexError("field position out of range")
-        with self._path(index).open("rb") as stream:
+        with path.open("rb") as stream:
             return tuple(
-                self._read_record(stream, *records[position])[0]
+                self._read_record(stream, records[position][0])[0]
                 for position in positions
             )
 
@@ -381,15 +324,6 @@ class StreamedResultStore:
     def sequence(self, field_name: str) -> ImmutableSequence[Any]:
         if not self._sealed:
             raise ValueError("seal partition store before creating a sequence")
-        if (
-            field_name.startswith("_")
-            or not field_name.isidentifier()
-            or any(field_name not in records for records in self._field_records)
-        ):
-            raise ValueError(
-                "sequence requires a public tuple field in every partition"
-            )
-
         chunks = tuple(
             (partition, offset, length)
             for partition, fields_by_name in enumerate(self._field_records)
@@ -397,9 +331,9 @@ class StreamedResultStore:
         )
 
         def load_chunk(index: int) -> tuple[Any, ...]:
-            partition, offset, length = chunks[index]
+            partition, offset, _ = chunks[index]
             with self._path(partition).open("rb") as stream:
-                return self._read_record(stream, offset, length)
+                return self._read_record(stream, offset)
 
         def load_chunks():
             chunk_index = 0
@@ -410,8 +344,8 @@ class StreamedResultStore:
                         chunk_index < len(chunks)
                         and chunks[chunk_index][0] == partition
                     ):
-                        _, offset, length = chunks[chunk_index]
-                        yield self._read_record(stream, offset, length)
+                        _, offset, _ = chunks[chunk_index]
+                        yield self._read_record(stream, offset)
                         chunk_index += 1
 
         return ImmutableSequence(
