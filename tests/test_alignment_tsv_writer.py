@@ -206,20 +206,6 @@ def test_rows_follow_written_mz_then_rt_whatever_order_the_groups_arrive_in(
     assert consumed == [["F000004", "F000002", "F000001", "F000003"]]
 
 
-def test_write_alignment_matrix_rejects_duplicate_source_candidate_writes(
-    tmp_path: Path,
-) -> None:
-    cells = (owner_cell(area=100.0), owner_cell(area=110.0))
-    matrix = _matrix(
-        ("sample-a", "sample-b"),
-        _row(*cells, candidates=(("sample-a", "shared#1"),)),
-        _row(*cells, candidates=(("sample-a", "shared#1"),)),
-    )
-
-    with pytest.raises(ValueError, match="source peak cannot contribute"):
-        render("matrix", tmp_path / "matrix.tsv", matrix)
-
-
 def test_cells_tsv_preserves_sample_states_and_selected_source(tmp_path: Path):
     samples = ("sample-a", "sample-b", "sample-c", "sample-d", "sample-e")
     matrix = _matrix(

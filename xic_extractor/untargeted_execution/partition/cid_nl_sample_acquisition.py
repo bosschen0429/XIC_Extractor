@@ -60,7 +60,6 @@ _WRITER_ROUNDING_ABS_TOL = 5e-6
 class CidNlAcquisitionResult:
     assessment_input: UntargetedCidNlAssessmentInput
     candidate_observations: tuple[tuple[str, PeakObservation], ...]
-    source_candidate_ids: tuple[str, ...]
     link_candidates: tuple[tuple[float, float], ...] = ()
     """The (m/z, apex RT) link candidates of its regions inside this subject's mass."""
 
@@ -159,7 +158,7 @@ def assess_sample_regions(
             ambiguities += new_sets
 
     by_subject = {}
-    for subject, candidates in scopes:
+    for subject, _ in scopes:
         key = subject.method_subject_id
         peaks = tuple(peaks_by_subject.get(key, ()))
         own = frozenset(peaks)
@@ -232,7 +231,6 @@ def assess_sample_regions(
         by_subject[key] = CidNlAcquisitionResult(
             assessment_input=UntargetedCidNlAssessmentInput(sample, assessment),
             candidate_observations=bound,
-            source_candidate_ids=tuple(p.peak_id for p in candidates),
             link_candidates=tuple(
                 candidate
                 for region in regions
