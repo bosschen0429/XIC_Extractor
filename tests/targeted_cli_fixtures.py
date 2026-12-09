@@ -60,7 +60,7 @@ def install_gaussian_reader(monkeypatch, height_for_raw):
         in_process_execution,
     )
     monkeypatch.setattr(
-        "xic_extractor.extraction.pipeline.preflight_raw_reader", lambda _dll: []
+        "xic_extractor.raw.reader.preflight_raw_reader", lambda _dll: []
     )
     monkeypatch.setattr(
         "xic_extractor.extraction.target_extraction.open_raw",

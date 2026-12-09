@@ -1548,7 +1548,6 @@ def test_matrix_joins_independently_captured_named_batches(tmp_path, monkeypatch
     from xic_extractor.applications.untargeted import application
     from xic_extractor.applications.untargeted.request import AlignmentReplayOptions
     from xic_extractor.configuration.models import Target
-    from xic_extractor.untargeted_execution.batch_split import split_discovery_batch
 
     options = _shared_peak_inputs(
         tmp_path, monkeypatch, 0.0, observed=("S1", "S2", "S3", "S4")
@@ -1589,7 +1588,9 @@ def test_matrix_joins_independently_captured_named_batches(tmp_path, monkeypatch
         return out
 
     captures = []
-    for batch_id, batch_index in split_discovery_batch(request.discovery, samples):
+    for batch_id, batch_index in application.split_discovery_batch(
+        request.discovery, samples
+    ):
         out = tmp_path / batch_id
         application.run_untargeted_application(
             replace(

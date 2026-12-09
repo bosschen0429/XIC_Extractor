@@ -185,7 +185,7 @@ def test_complete_cid_nl_aligns_the_resolved_acquisitions(tmp_path, monkeypatch)
 
     monkeypatch.setattr("xic_extractor.raw.sequence._analysis_header", read_header)
     monkeypatch.setattr(
-        "xic_extractor.untargeted_execution.batch_split.read_raw_injection_header",
+        "xic_extractor.applications.untargeted.application.read_raw_injection_header",
         lambda path, _dll: header(str(path), facts[path][0]),
     )
     execute_plan = application.execute_untargeted_plan

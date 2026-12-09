@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from xic_extractor.applications.untargeted.application import split_discovery_batch
 from xic_extractor.configuration.mass_recalibration import (
     VENDOR_MASS_RECALIBRATION_RESULT,
 )
@@ -17,7 +18,6 @@ from xic_extractor.output.alignment.tsv_writer import (
     write_batch_alignment_tsvs,
 )
 from xic_extractor.samples.metadata import SampleMetadata
-from xic_extractor.untargeted_execution.batch_split import split_discovery_batch
 
 SAMPLES = {"old": ("o1", "o2"), "new": ("n1", "n2", "n3")}
 ORDER = {"o1": 1, "o2": 2, "n1": 3, "n2": 4, "n3": 5}

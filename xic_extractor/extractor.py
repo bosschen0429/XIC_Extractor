@@ -23,13 +23,38 @@ def acquire(
     | None = None,
 ) -> RunOutput:
     """Acquire the given RAW files without rediscovering analysis membership."""
-    from xic_extractor.extraction.pipeline import run_pipeline
+    from xic_extractor.raw.errors import RawReaderError
+    from xic_extractor.raw.reader import preflight_raw_reader
 
-    return run_pipeline(
-        config,
-        targets,
-        progress_callback=progress_callback,
-        should_stop=should_stop,
-        raw_paths=raw_paths,
-        acquisition_sources_by_sample=acquisition_sources_by_sample,
+    reader_errors = preflight_raw_reader(config.dll_dir)
+    if reader_errors:
+        raise RawReaderError(" ".join(reader_errors))
+
+    if config.execution.backend == "process":
+        from xic_extractor.extraction.process_backend import run_process
+
+        output = run_process(
+            config,
+            targets,
+            raw_paths=list(raw_paths),
+            progress_callback=progress_callback,
+            should_stop=should_stop,
+            acquisition_sources_by_sample=acquisition_sources_by_sample,
+        )
+    else:
+        from xic_extractor.extraction.serial_backend import run_serial
+
+        output = run_serial(
+            config,
+            targets,
+            raw_paths=list(raw_paths),
+            progress_callback=progress_callback,
+            should_stop=should_stop,
+            acquisition_sources_by_sample=acquisition_sources_by_sample,
+        )
+
+    from xic_extractor.extraction.targeted_batch_selection import (
+        complete_targeted_candidate_batch,
     )
+
+    return complete_targeted_candidate_batch(output, config)

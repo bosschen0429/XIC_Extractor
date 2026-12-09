@@ -987,7 +987,7 @@ def test_http_rejects_cross_origin_or_unidentified_api_calls(
 def test_pick_returns_the_native_choice_and_starts_from_the_field(
     tmp_path, monkeypatch
 ):
-    from xic_workbench import native_picker, server
+    from xic_workbench import server
 
     calls = []
 
@@ -995,10 +995,13 @@ def test_pick_returns_the_native_choice_and_starts_from_the_field(
         calls.append((kind, current))
         return "" if kind == "folder" else str(tmp_path / "chosen.sqlite")
 
-    monkeypatch.setattr(server, "choose_path", choose)
-    with workbench_client(
-        review_workspace(), read_user_guide=read_user_guide
-    ) as request:
+    with (
+        monkeypatch.context() as picker_patch,
+        workbench_client(
+            review_workspace(), read_user_guide=read_user_guide
+        ) as request,
+    ):
+        picker_patch.setattr(server, "choose_path", choose)
         status, body, _ = request(
             "/api/pick", {"kind": "report", "path": str(tmp_path)}
         )
@@ -1006,18 +1009,18 @@ def test_pick_returns_the_native_choice_and_starts_from_the_field(
         assert request("/api/pick", {"kind": "folder"})[1] == {"path": ""}
 
         def busy(kind, current=""):
-            raise native_picker.PickerBusy("已有開啟中的選擇視窗。")
+            raise server.PickerBusy("已有開啟中的選擇視窗。")
 
-        monkeypatch.setattr(server, "choose_path", busy)
+        picker_patch.setattr(server, "choose_path", busy)
         assert request("/api/pick", {"kind": "folder"})[0] == 409
     assert calls == [("report", str(tmp_path)), ("folder", "")]
 
     with pytest.raises(ValueError):
-        native_picker.choose_path("unknown")
+        server.choose_path("unknown")
     nested = tmp_path / "batch"
     nested.mkdir()
-    assert native_picker._starting_folder(str(nested / "gone" / "x.raw")) == str(nested)
-    assert native_picker._starting_folder("  ") == ""
+    assert server._starting_folder(str(nested / "gone" / "x.raw")) == str(nested)
+    assert server._starting_folder("  ") == ""
 
 
 def test_opened_results_download_original_bytes_and_switch_with_source(tmp_path):

@@ -67,6 +67,8 @@ _BACKFILL_POLICIES = frozenset(
 )
 _LOCATED_BACKFILL_MIN_ISOLATED_SCANS = 1
 _SCAN_RT_TOLERANCE = 1e-9
+CONTRAST_HALF_WINDOW_MIN = 4.0
+_MIN_CONTRAST_BUMPS = 10
 LOCATED_VALLEY_EVIDENCE = "located_valley"
 """Marks the two sides of a segment cut at a located valley."""
 
@@ -146,6 +148,45 @@ def prepare_physical_signal(
         *trace_context,
         baseline_unclipped=tuple(float(value) for value in baseline_unclipped),
     )
+
+
+def background_contrast(
+    rt: np.ndarray,
+    intensity: np.ndarray,
+    *,
+    left_rt_min: float,
+    right_rt_min: float,
+    profile: SignalProcessingProfile,
+) -> float | None:
+    """Peak height over the median nearby bump on the canonical signal.
+
+    Only maxima outside the peak and within ``CONTRAST_HALF_WINDOW_MIN`` of
+    its bounds count as background. Return ``None`` without a peak signal,
+    or infinity when there are too few background bumps for a robust median.
+    """
+    keep = (rt >= left_rt_min - CONTRAST_HALF_WINDOW_MIN) & (
+        rt <= right_rt_min + CONTRAST_HALF_WINDOW_MIN
+    )
+    prepared = prepare_physical_signal(rt[keep], intensity[keep], profile=profile)
+    if prepared.prepared is None:
+        return None
+    times = np.asarray(prepared.prepared.rt, dtype=float)
+    signal = np.asarray(prepared.prepared.positive_signal, dtype=float)
+    inside = (times >= left_rt_min) & (times <= right_rt_min)
+    if not inside.any():
+        return None
+    height = float(signal[inside].max())
+    interior = np.flatnonzero(
+        (signal[1:-1] > signal[:-2]) & (signal[1:-1] >= signal[2:])
+    )
+    maxima = interior + 1
+    bumps = signal[maxima[~inside[maxima]]]
+    bumps = bumps[bumps > 0.0]
+    if height <= 0.0:
+        return None
+    if len(bumps) < _MIN_CONTRAST_BUMPS:
+        return math.inf
+    return height / float(np.median(bumps))
 
 
 def enumerate_physical_segment_universe(

@@ -983,7 +983,7 @@ def test_stop_after_grouping_writes_members_and_replay_inputs_not_a_matrix(
         )
 
     monkeypatch.setattr(
-        "xic_extractor.untargeted_execution.batch_split.read_raw_injection_header",
+        "xic_extractor.applications.untargeted.application.read_raw_injection_header",
         header,
     )
     output = tmp_path / "groups"

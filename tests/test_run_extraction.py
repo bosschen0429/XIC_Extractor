@@ -91,9 +91,7 @@ def test_cli_uses_chosen_batch_and_target_list_snapshot(tmp_path, monkeypatch):
         chosen.write_bytes(b"edited during extraction")
         return []
 
-    monkeypatch.setattr(
-        "xic_extractor.extraction.pipeline.preflight_raw_reader", edit_source
-    )
+    monkeypatch.setattr("xic_extractor.raw.reader.preflight_raw_reader", edit_source)
     args = [
         "--base-dir",
         str(tmp_path),
@@ -257,7 +255,7 @@ def test_cli_reports_startup_failure_without_publishing(
     if configured:
         synthetic_batch(tmp_path, monkeypatch, {"SampleA": 1000})
         monkeypatch.setattr(
-            "xic_extractor.extraction.pipeline.preflight_raw_reader",
+            "xic_extractor.raw.reader.preflight_raw_reader",
             lambda _dll: ["reader unavailable"],
         )
     assert run_extraction.main(["--base-dir", str(tmp_path)]) == 2

@@ -229,11 +229,11 @@ def test_delta_mass_reaches_finalized_workbook_and_readonly_inspector(
 
     from tests.raw_header_fakes import install_fake_raw_headers
     from tests.targeted_peak_selection_fixtures import _config
+    from xic_extractor import extractor
     from xic_extractor.applications.targeted.application import (
         TargetedApplicationService,
         build_targeted_application_request,
     )
-    from xic_extractor.extraction import pipeline
     from xic_inspector.sources.targeted_workbook import TargetedWorkbookSource
 
     install_fake_raw_headers(monkeypatch)
@@ -243,7 +243,9 @@ def test_delta_mass_reaches_finalized_workbook_and_readonly_inspector(
         (config.data_dir / f"{sample}.raw").write_bytes(
             b"placeholder " + sample.encode()
         )
-    monkeypatch.setattr(pipeline, "preflight_raw_reader", lambda _path: [])
+    monkeypatch.setattr(
+        "xic_extractor.raw.reader.preflight_raw_reader", lambda _path: []
+    )
     raws = {
         "one": PatternRaw(),
         "two": PatternRaw(scale=3),
@@ -255,7 +257,7 @@ def test_delta_mass_reaches_finalized_workbook_and_readonly_inspector(
     )
     target = create_target_list([target_row()], delta_mass=details()).targets[0]
     path = tmp_path / "results.xlsx"
-    execution = TargetedApplicationService(pipeline.run_pipeline).execute_application(
+    execution = TargetedApplicationService(extractor.acquire).execute_application(
         build_targeted_application_request(
             config,
             [target],
