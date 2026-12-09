@@ -20,6 +20,10 @@ from xic_extractor.alignment.membership_risk import measured_members
 from xic_extractor.mass_accuracy import mz_window
 from xic_extractor.peak_detection.integration_result import IntegrationResult
 from xic_extractor.peak_detection.observations import PeakObservation
+from xic_extractor.peak_detection.physical_peak_equivalence import (
+    compare_physical_peak_views,
+    physical_peak_view_from_observation,
+)
 from xic_extractor.peak_detection.physical_peak_evaluation import (
     located_valley_lobe,
     measure_physical_span,
@@ -79,6 +83,18 @@ class _Signal:
             and last <= segment.right_rt_min
         )
 
+    def cut_from(self, lobe: _Signal) -> bool:
+        """Whether ``lobe`` is a located-valley side of this signal's peak."""
+        return (
+            located_valley_lobe(lobe.peak.physical_evaluation) is not None
+            and self.holds_apex_of(lobe)
+            and compare_physical_peak_views(
+                physical_peak_view_from_observation(self.peak),
+                physical_peak_view_from_observation(lobe.peak),
+            )
+            == "same"
+        )
+
     def holds_apex_of(self, other: _Signal) -> bool:
         return (
             self.integral.rt_left_min
@@ -126,9 +142,10 @@ def competing_integral_decisions(
     An integral that covers another cell's lobe but not its own apex holds two
     peaks, one of them the other cell's: it cedes that lobe and is measured
     again without it, unless that cell loses its own competition. A side of a
-    located valley cut is such a lobe wherever an integral holds its apex,
-    whether or not the two traces share scans. Only integrals that hold the
-    same apex compete.
+    located valley cut is such a lobe of an integral that holds its apex and
+    measures the same physical peak, as Backfill admission judged it, whether
+    or not the two traces share scans. Only integrals that hold the same apex
+    compete.
     """
     samples: dict[str, list[_Signal]] = defaultdict(list)
     for cell, integral in candidates:
@@ -156,10 +173,7 @@ def competing_integral_decisions(
                 ):
                     continue
                 for outer, inner in ((left, right), (right, left)):
-                    if outer.covers_lobe(inner) or (
-                        located_valley_lobe(inner.peak.physical_evaluation)
-                        and outer.holds_apex_of(inner)
-                    ):
+                    if outer.covers_lobe(inner) or outer.cut_from(inner):
                         if inner.holds_apex_of(outer):
                             rivals[outer].add(inner)
                             rivals[inner].add(outer)

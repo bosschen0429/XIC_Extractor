@@ -944,10 +944,13 @@ def located_valley_universe(
     discovered apex is cut, and only where the window's side holds none; a
     segment discovery never reported stays whole. The located peak is the
     highest acquired local maximum in the window, inside the segment holding
-    the query, that lies nearer the query than the segment's apex. The lowest
-    acquired scan between it and the highest scan on the apex side is a valley
-    if it lies at least SEPARABLE_VALLEY_NOISE_SIGMA short-scale noise sigmas
-    below both and the query is on the located peak's side of it. The segment
+    the query, that lies nearer the query than the segment's apex. As in a
+    separable valley, zero scans are censored from its shape. The lowest acquired scan
+    between it and the highest scan on the apex side is a valley if it lies
+    SEPARABLE_VALLEY_NOISE_SIGMA short-scale noise sigmas below both, the
+    located peak rises from it over at least one acquired scan (the scan after
+    one dropped scan is not a peak), and the query is on the located peak's
+    side of it. The segment
     is then measured as its two sides, which share the valley scan as a
     separable cut does and carry LOCATED_VALLEY_EVIDENCE. None without such a
     segment, peak and valley.
@@ -975,31 +978,34 @@ def located_valley_universe(
         return None
     rt = np.asarray(prepared.rt, dtype=float)
     raw = np.asarray(prepared.raw, dtype=float)
-    inner = range(segment.start_index + 1, segment.end_index - 1)
+    scans = np.arange(segment.start_index, segment.end_index)
+    scans = scans[raw[scans] > 0.0]
     apex_distance = abs(segment.apex_rt_min - query)
     located = [
-        index
-        for index in inner
-        if start_rt <= rt[index] <= end_rt
-        and abs(rt[index] - query) < apex_distance
-        and raw[index] >= raw[index - 1]
-        and raw[index] >= raw[index + 1]
+        int(scans[k])
+        for k in range(1, len(scans) - 1)
+        if start_rt <= rt[scans[k]] <= end_rt
+        and abs(rt[scans[k]] - query) < apex_distance
+        and raw[scans[k]] >= raw[scans[k - 1]]
+        and raw[scans[k]] >= raw[scans[k + 1]]
     ]
     if not located:
         return None
     peak = max(located, key=lambda index: (raw[index], -index))
-    if segment.apex_rt_min < rt[peak]:
-        side = range(segment.start_index, peak)
-    else:
-        side = range(peak + 1, segment.end_index)
-    if not side:
+    side = (
+        scans[scans < peak] if segment.apex_rt_min < rt[peak] else scans[scans > peak]
+    )
+    if not len(side):
         return None
-    other = max(side, key=lambda index: (raw[index], -index))
+    other = int(max(side, key=lambda index: (raw[index], -index)))
     first, last = sorted((other, peak))
-    if last - first < 2:
+    between = scans[(scans > first) & (scans < last)]
+    if not len(between):
         return None
-    cut = first + 1 + int(np.argmin(raw[first + 1 : last]))
+    cut = int(between[np.argmin(raw[between])])
     if (rt[cut] - query) * (rt[cut] - rt[peak]) <= 0:
+        return None
+    if np.count_nonzero((scans > min(cut, peak)) & (scans < max(cut, peak))) < 1:
         return None
     span = slice(segment.start_index, segment.end_index)
     sigma = short_scale_noise_sigma(rt[span], raw[span]) or 0.0

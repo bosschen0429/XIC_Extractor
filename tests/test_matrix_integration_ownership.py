@@ -27,8 +27,10 @@ from xic_extractor.configuration.signal_processing_profile import (
 from xic_extractor.peak_detection.observations import mint_physical_peak_observations
 from xic_extractor.peak_detection.physical_peak_evaluation import (
     LOCATED_VALLEY_EVIDENCE,
+    PHYSICAL_PEAK_BACKFILL_POLICY,
     PHYSICAL_PEAK_POINT_POLICY,
     evaluate_physical_peak,
+    located_valley_universe,
     prepare_physical_signal,
 )
 from xic_extractor.peak_detection.traces import Trace
@@ -250,6 +252,20 @@ def test_joined_peak_stays_whole_without_a_located_valley(raw, discovered, windo
     assert LOCATED_VALLEY_EVIDENCE not in selected.evidence_sources
 
 
+@pytest.mark.parametrize("kept", [0.0, 0.1], ids=["dropped", "clipped"])
+def test_one_dropped_scan_is_not_a_located_valley(kept):
+    raw = _trace((9.0, 1e5))
+    raw[np.flatnonzero(_RT == 9.08)[0]] *= kept
+    window = (9.08, 9.2)
+    evaluation = evaluate_physical_peak(
+        prepare_physical_signal(_RT, raw, profile=DEFAULT_SIGNAL_PROCESSING_PROFILE),
+        query_rt_min=9.14,
+        selection_policy_version=PHYSICAL_PEAK_BACKFILL_POLICY,
+        search_rt_window=window,
+    )
+    assert located_valley_universe(evaluation, window, (9.0,)) is None
+
+
 def _rows(sample_raw):
     """An early row holding the joined peak in S; a late row of its own elsewhere."""
     early = _measured("S", 500.0, sample_raw, 9.0, "early")
@@ -279,6 +295,27 @@ def test_row_holding_a_joined_pair_cedes_the_located_lobe():
     assert kept.value + given.value == pytest.approx(
         whole.area_ms1_morphology, rel=0.01
     )
+
+
+def test_lobe_is_ceded_only_by_the_peak_it_was_cut_from():
+    """A neighbouring ion whose window touches the lobe's keeps its integral."""
+    raw = _trace(*_JOINED)
+    early, early_group, late_group = _rows(raw)
+    single = _trace((9.0, 1e5), (9.1, 5e4))
+    other = _measured("S", 500.008, single, 9.0, "other")
+    other_group = _group(
+        (other, *(_measured(s, 500.008, single, 9.0, "other") for s in ("A", "B")))
+    )
+    lobe = _backfill(raw, discovered=(early.peak.rt_apex_min,))
+
+    cells = _matrix(
+        (early_group, late_group, other_group),
+        "S",
+        {late_group: SimpleNamespace(peak=lobe)},
+    )
+
+    assert cells[other_group].selected_integration == other.peak.integration
+    assert cells[early_group].selected_integration.rt_right_min == pytest.approx(9.12)
 
 
 def _contest(lobe, members):
