@@ -686,10 +686,10 @@ def test_service_accepts_raw_order_that_differs_from_canonical_order(
 
     from unittest.mock import Mock
 
-    from xic_extractor.extraction import targeted_inputs
+    from xic_extractor.applications.targeted import production_workflow
 
-    resolutions = Mock(wraps=targeted_inputs.read_analysis_set)
-    monkeypatch.setattr(targeted_inputs, "read_analysis_set", resolutions)
+    resolutions = Mock(wraps=production_workflow.read_analysis_set)
+    monkeypatch.setattr(production_workflow, "read_analysis_set", resolutions)
 
     def acquire(*args, **kwargs):
         assert resolutions.call_count == 1

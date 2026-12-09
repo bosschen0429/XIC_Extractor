@@ -14,13 +14,11 @@ from tests.targeted_production_workflow_fixtures import (
     with_method_universe,
 )
 from xic_extractor import extractor
+from xic_extractor.applications.targeted import production_workflow
 from xic_extractor.applications.targeted.application import (
     build_targeted_application_request,
 )
-from xic_extractor.extraction import (
-    targeted_cid_nl_assessment,
-    targeted_report,
-)
+from xic_extractor.extraction import targeted_report
 from xic_extractor.peak_detection.physical_peak_evaluation import (
     evaluate_physical_peak,
     prepare_physical_signal,
@@ -95,7 +93,7 @@ def test_unavailable_istd_alternate_does_not_block_workbook_publication(
     )
     acquired = []
     assessments = []
-    mint_assessment = targeted_cid_nl_assessment.mint_cid_nl_method_assessment
+    mint_assessment = production_workflow.mint_cid_nl_method_assessment
 
     def record_assessment(**kwargs):
         assessment = mint_assessment(**kwargs)
@@ -103,7 +101,7 @@ def test_unavailable_istd_alternate_does_not_block_workbook_publication(
         return assessment
 
     monkeypatch.setattr(
-        targeted_cid_nl_assessment,
+        production_workflow,
         "mint_cid_nl_method_assessment",
         record_assessment,
     )

@@ -1,4 +1,4 @@
-from xic_extractor.output.schema import (
+from xic_extractor.output.workbook_builder import (
     DIAGNOSTIC_HEADERS,
     TARGETED_OUTPUT_SCHEMA_VERSION,
 )

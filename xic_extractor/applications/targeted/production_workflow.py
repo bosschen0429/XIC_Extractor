@@ -2,10 +2,18 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
+from functools import cached_property
+from pathlib import Path
 from typing import cast
 
+from xic_extractor.alignment.backfill.istd_anchored import (
+    IstdAnchoredBackfill,
+    SampleAssessments,
+    resolve_istd_anchored_backfill,
+)
+from xic_extractor.alignment.cell_observation.observations import CidNlCellGroupSupport
 from xic_extractor.alignment.completion import (
     TargetWorkflowAdapter,
     TargetWorkflowRequest,
@@ -14,36 +22,70 @@ from xic_extractor.alignment.completion import (
 )
 from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.alignment.result.application_result import TargetMeasurements
-from xic_extractor.alignment.rt_frame import SampleRtFrame
+from xic_extractor.alignment.rt_frame import RtFrame, SampleRtFrame
 from xic_extractor.applications.targeted.application import (
     TargetedApplicationRequest,
     TargetedBatchResult,
 )
-from xic_extractor.configuration.models import ConfigError, Target
+from xic_extractor.configuration.models import ConfigError, ExtractionConfig, Target
 from xic_extractor.extraction.result_models import (
+    ExtractionResult,
     FileResult,
     RunOutput,
 )
+from xic_extractor.extraction.target_extraction import (
+    credible_istd_anchor_rt,
+    current_target_reference_rt,
+)
 from xic_extractor.extraction.targeted_capture_population import (
     ResultsBySample,
+    TargetedCapturePopulation,
+    bound_acquisition_trace,
     build_targeted_capture_population,
-)
-from xic_extractor.extraction.targeted_cid_nl_assessment import (
-    assess_targeted_cid_nl_samples,
-)
-from xic_extractor.extraction.targeted_inputs import (
-    ResolvedTargetedInputs,
-    build_targeted_acquisition_sources,
-    resolve_targeted_inputs,
-)
-from xic_extractor.extraction.targeted_istd_backfill import (
-    resolve_targeted_istd_backfill,
+    mint_candidate_peak_observation,
+    targeted_signal_processing_profile,
 )
 from xic_extractor.extraction.targeted_report import project_targeted_report
+from xic_extractor.peak_detection.cid_nl_evidence import cid_nl_evidence_observation
+from xic_extractor.peak_detection.cid_nl_method_assessment import (
+    CidNlMethodAssessment,
+    mint_cid_nl_method_assessment,
+    resolve_cid_nl_method_relations,
+)
+from xic_extractor.peak_detection.observations import PeakObservation
+from xic_extractor.peak_detection.peak_hypothesis_identity import (
+    HYPOTHESIS_METHOD_DDA_CID_NL,
+)
+from xic_extractor.peak_detection.traces import Trace
 from xic_extractor.processing_identity import (
     AcquisitionSourceIdentity,
+    build_local_acquisition_source_identity,
 )
-from xic_extractor.samples.analysis_set import discover_raw_files
+from xic_extractor.raw.sequence import read_analysis_set
+from xic_extractor.samples.analysis_set import (
+    AnalysisSet,
+    AnalysisSetEntry,
+    discover_raw_files,
+)
+from xic_extractor.samples.injection_timeline import InjectionSequence
+from xic_extractor.samples.metadata import SampleMetadata
+
+
+@dataclass(frozen=True)
+class ResolvedTargetedInputs:
+    analysis_set: AnalysisSet
+    injections: InjectionSequence
+
+    @cached_property
+    def samples(self) -> tuple[AnalysisSetEntry, ...]:
+        """Analyzed entries in acquisition path order."""
+        return tuple(
+            sorted(self.analysis_set.analyzed, key=lambda entry: entry.raw_path)
+        )
+
+    @property
+    def raw_paths(self) -> tuple[Path, ...]:
+        return tuple(entry.raw_path for entry in self.samples)
 
 
 @dataclass(frozen=True, slots=True)
@@ -152,6 +194,65 @@ def snapshot_targeted_production_inputs(
     )
 
 
+def resolve_targeted_inputs(
+    config: ExtractionConfig,
+    *,
+    injection_order: dict[str, int] | None,
+    raw_paths: Sequence[Path],
+    progress: Callable[[int, int, str], None] | None = None,
+    should_cancel: Callable[[], bool] | None = None,
+) -> ResolvedTargetedInputs:
+    analysis_set = read_analysis_set(
+        config.data_dir,
+        config.dll_dir,
+        analysis="targeted",
+        sequence_source=config.injection_order_source,
+        raw_paths=raw_paths,
+        include_context=False,
+        progress=progress,
+        should_cancel=should_cancel,
+    )
+    return ResolvedTargetedInputs(
+        analysis_set=analysis_set,
+        injections=(
+            analysis_set.injections
+            if injection_order is None
+            else analysis_set.injections.with_orders(injection_order)
+        ),
+    )
+
+
+def build_targeted_acquisition_sources(
+    *,
+    raw_paths: Sequence[Path],
+    injections: InjectionSequence,
+    should_cancel: Callable[[], bool] | None = None,
+) -> dict[str, AcquisitionSourceIdentity]:
+    """Bind each Targeted RAW to its local file revision, keyed by RAW stem."""
+
+    sources_by_stem: dict[str, AcquisitionSourceIdentity] = {}
+    for raw_path in raw_paths:
+        stem = raw_path.stem
+        if stem in sources_by_stem:
+            raise ValueError(f"ambiguous acquisition source stem: {stem!r}")
+        sources_by_stem[stem] = build_local_acquisition_source_identity(
+            raw_path,
+            should_cancel=should_cancel,
+        )
+    expected_stems = set(sources_by_stem)
+    actual_stems = set(injections.stems)
+    if actual_stems != expected_stems:
+        missing = sorted(expected_stems - actual_stems)
+        unexpected = sorted(actual_stems - expected_stems)
+        raise ValueError(
+            "injection order must bind every acquisition source exactly once; "
+            f"missing={missing!r}, unexpected={unexpected!r}"
+        )
+    if not injections.has_unique_orders:
+        raise ValueError("injection_order values must be unique")
+    return sources_by_stem
+
+
 def _bind_sample_results(
     inputs: ResolvedTargetedInputs,
     file_results: list[FileResult],
@@ -229,6 +330,149 @@ def _execute_target(
             targeted_backfill_decisions=backfill.decisions,
         ),
     )
+
+
+def assess_targeted_cid_nl_samples(
+    population: TargetedCapturePopulation,
+) -> tuple[tuple[SampleMetadata, CidNlMethodAssessment], ...]:
+    """Assess every sample of a CID-NL Target; an MS1-only Target has none."""
+
+    target = population.scope.target
+    if target.neutral_loss_da is None:
+        return ()
+    return tuple(
+        (
+            entry.sample,
+            _assess_sample(
+                target=target,
+                sample=entry.sample,
+                acquisition_source=entry.source,
+                result=entry.result,
+                candidate_peaks=entry.observation_universe,
+            ),
+        )
+        for entry in population.entries
+    )
+
+
+def _assess_sample(
+    *,
+    target: Target,
+    sample: SampleMetadata,
+    acquisition_source: AcquisitionSourceIdentity,
+    result: ExtractionResult,
+    candidate_peaks: tuple[PeakObservation, ...],
+) -> CidNlMethodAssessment:
+    """Mint one sample's assessment after checking source and scan identity."""
+
+    if result.cid_nl_evaluation_receipt is None or result.cid_nl_relations is None:
+        raise RuntimeError("Targeted acquisition lost its complete CID-NL universe")
+    evidence_refs = tuple(
+        cid_nl_evidence_observation(
+            scan=product.scan,
+            sample=sample,
+            acquisition_source=acquisition_source,
+            precursor_inference_tolerance_da=product.precursor_inference_tolerance_da,
+        )
+        for product in result.cid_nl_products
+    )
+    support_refs, set_refs = resolve_cid_nl_method_relations(
+        sample=sample,
+        evidence_refs=evidence_refs,
+        candidate_peaks=candidate_peaks,
+        policy=result.cid_nl_evaluation_receipt.support_policy,
+        relations=(
+            result.cid_nl_relations
+            if len(candidate_peaks) == len(result.candidate_physical_evaluations)
+            else None
+        ),
+    )
+    return mint_cid_nl_method_assessment(
+        sample=sample,
+        acquisition_source=acquisition_source,
+        target=target,
+        detector_invocation_id="targeted-production-retained-trace",
+        evaluation_receipt=result.cid_nl_evaluation_receipt,
+        candidate_peaks=candidate_peaks,
+        evidence_refs=evidence_refs,
+        individual_support_refs=support_refs,
+        set_relation_refs=set_refs,
+    )
+
+
+def resolve_targeted_istd_backfill(
+    population: TargetedCapturePopulation,
+    assessments: SampleAssessments,
+    *,
+    config: ExtractionConfig,
+    alignment_config: AlignmentConfig,
+    rt_frame: RtFrame,
+    paired_target: Target | None = None,
+) -> IstdAnchoredBackfill:
+    """Backfill samples without their own SUPPORT from a Target's SUPPORT peers."""
+
+    target = population.scope.target
+    if not (target.is_istd or target.istd_pair) or not assessments:
+        return IstdAnchoredBackfill.none()
+    assessment_by_sample = {
+        sample.sample_name: assessment for sample, assessment in assessments
+    }
+    direct_supports = tuple(
+        CidNlCellGroupSupport(
+            sample=entry.sample,
+            assessment=assessment_by_sample[entry.sample.sample_name],
+            hypothesis=entry.owner_hypothesis,
+        )
+        for entry in population.entries
+        if entry.owner_hypothesis is not None
+        and entry.owner_hypothesis.method == HYPOTHESIS_METHOD_DDA_CID_NL
+    )
+    return resolve_istd_anchored_backfill(
+        sample_population=population.scope.samples,
+        target=target,
+        direct_supports=direct_supports,
+        sample_assessments=assessments,
+        paired_istd_observations=lambda: _paired_istd_observations(population, config),
+        rt_half_window_min=alignment_config.preferred_rt_sec / 60.0,
+        alignment_config=alignment_config,
+        rt_frame=rt_frame,
+        paired_offset_min=(
+            current_target_reference_rt(
+                target, reference_rt=0.0, paired_target=paired_target
+            )
+            if paired_target is not None and not target.is_istd
+            else None
+        ),
+    )
+
+
+def _paired_istd_observations(
+    population: TargetedCapturePopulation,
+    config: ExtractionConfig,
+) -> tuple[PeakObservation, ...]:
+    profile = targeted_signal_processing_profile(config)
+    observations = []
+    for entry in population.entries:
+        pair = entry.file_result.results.get(population.scope.target.istd_pair)
+        if pair is None or credible_istd_anchor_rt(pair) is None:
+            continue
+        evaluation = pair.physical_evaluation
+        if evaluation is None or evaluation.retained_prepared_signal is None:
+            continue
+        observations.append(
+            mint_candidate_peak_observation(
+                entry.sample,
+                bound_acquisition_trace(
+                    entry.source,
+                    entry.sample,
+                    cast(Trace, pair.acquisition_trace),
+                ),
+                evaluation,
+                profile=profile,
+                acquired_trace_provenance=pair.acquisition_observation_provenance,
+            )
+        )
+    return tuple(observations)
 
 
 def _complete_retained_target(

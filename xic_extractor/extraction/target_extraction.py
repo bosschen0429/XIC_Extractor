@@ -4,7 +4,7 @@ import math
 from dataclasses import replace
 from pathlib import Path
 from statistics import median
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
 
@@ -13,8 +13,17 @@ from xic_extractor.configuration.models import ExtractionConfig, Target
 from xic_extractor.configuration.signal_processing_profile import (
     resolve_signal_processing_profile,
 )
+from xic_extractor.configuration.targeted_identification import (
+    DELTA_MASS_LABEL,
+    CidNlCondition,
+)
 from xic_extractor.configuration.targeted_strategy import (
     TARGETED_LOCAL_RT_HALF_WINDOW_MIN,
+    targeted_loss_profile,
+)
+from xic_extractor.evidence.targeted_identification import (
+    IdentificationConditionEvidence,
+    MethodCandidateEvidence,
 )
 from xic_extractor.extraction.result_assembly import prepare_acquired_observation
 from xic_extractor.extraction.scoring_factory import (
@@ -34,6 +43,7 @@ from xic_extractor.output.messages import (
     DiagnosticRecord,
     build_diagnostic_records,
 )
+from xic_extractor.peak_detection.models import PeakCandidate
 from xic_extractor.peak_detection.physical_peak_evaluation import (
     enumerate_physical_segment_universe,
     prepare_physical_signal,
@@ -342,13 +352,9 @@ def extract_one_target(
         paired_istd_anchor_rt=istd_rt_in_this_sample,
     )
     if target.identification is not None:
-        from xic_extractor.extraction.targeted_method_conditions import (
-            assess_targeted_method_conditions,
-        )
-
         candidate_assessment = replace(
             candidate_assessment,
-            method_assessments=assess_targeted_method_conditions(
+            method_assessments=_assess_targeted_method_conditions(
                 raw,
                 candidate_assessment,
                 method_window,
@@ -413,6 +419,81 @@ def extract_one_target(
     if target.is_istd:
         diagnostics.extend(build_diagnostic_records(sample_name, target, result))
     return anchor_rt
+
+
+def _assess_targeted_method_conditions(raw, assessment, window, seeds_by_loss):
+    """Evaluate flat method clauses against the same physical peak population."""
+    from xic_extractor.extraction.targeted_delta_mass import assess_targeted_delta_mass
+
+    method = assessment.target.identification
+    assert method is not None
+    by_candidate: dict[PeakCandidate, list[IdentificationConditionEvidence]] = {
+        candidate: [] for candidate in assessment.candidate_evaluations
+    }
+    for index, condition in enumerate(method.conditions):
+        if isinstance(condition, CidNlCondition):
+            profile = targeted_loss_profile(condition.neutral_loss_da)
+            cid_target = replace(
+                assessment.target,
+                identification=None,
+                neutral_loss_da=condition.neutral_loss_da,
+                nl_ppm_warn=profile.nl_tolerance_ppm,
+                nl_ppm_max=profile.nl_tolerance_ppm,
+            )
+            cid_assessment = assess_targeted_candidate_population(
+                target=cid_target,
+                config=assessment.config,
+                trace_group=assessment.trace_group,
+                prepared_result=assessment.prepared_result,
+                universe=assessment.universe,
+                selection_window=assessment.selection_window,
+                preferred_rt=assessment.preferred_rt,
+                strict_preferred_rt=assessment.strict_preferred_rt,
+                method_window=window,
+                method_seeds=seeds_by_loss[condition.neutral_loss_da],
+            )
+            for candidate, answers in by_candidate.items():
+                evidence = cid_assessment.candidate_ms2_evidence[candidate]
+                status: Literal["matched", "not_matched", "not_acquired"] = (
+                    "matched"
+                    if evidence.nl_match
+                    else "not_matched"
+                    if evidence.ms2_present
+                    else "not_acquired"
+                )
+                answers.append(
+                    IdentificationConditionEvidence(
+                        index, condition.kind, condition.label, status
+                    )
+                )
+        else:
+            settings = condition.pattern_settings(f"{assessment.target.label}:{index}")
+            hypotheses = assess_targeted_delta_mass(
+                raw, assessment, settings, condition.quant_position
+            )
+            for candidate, answers in by_candidate.items():
+                matches = hypotheses[candidate]
+                status = (
+                    "matched"
+                    if any(match.status == "candidate" for match in matches)
+                    else "not_matched"
+                )
+                answers.append(
+                    IdentificationConditionEvidence(
+                        index, condition.kind, DELTA_MASS_LABEL, status, matches
+                    )
+                )
+    return {
+        candidate: MethodCandidateEvidence(
+            index,
+            candidate.selection_apex_rt,
+            candidate.peak.peak_start,
+            candidate.peak.peak_end,
+            method.accepts(answer.status for answer in answers),
+            tuple(answers),
+        )
+        for index, (candidate, answers) in enumerate(by_candidate.items())
+    }
 
 
 def targeted_extraction_trace_group(

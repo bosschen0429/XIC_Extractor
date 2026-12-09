@@ -17,12 +17,6 @@ from xic_extractor.configuration.models import ExtractionConfig, Target
 from xic_extractor.configuration.targeted_identification import target_specificity
 from xic_extractor.configuration.targeted_strategy import strategy_receipt
 from xic_extractor.output.result_labels import basis_needs_look
-from xic_extractor.output.schema import (
-    DIAGNOSTIC_HEADERS,
-    TARGETED_OUTPUT_SCHEMA_VERSION,
-    WORKBOOK_DETAIL_HEADERS,
-    WORKBOOK_RESULT_HEADERS,
-)
 from xic_extractor.output.sheet_identification import build_identification_sheets
 from xic_extractor.output.targeted_overview import (
     TargetedOverview,
@@ -59,6 +53,34 @@ from xic_extractor.samples.metadata import (
 
 if TYPE_CHECKING:
     from xic_extractor.output.messages import DiagnosticRecord
+
+TARGETED_OUTPUT_SCHEMA_VERSION = "targeted_output"
+
+WORKBOOK_RESULT_HEADERS: tuple[str, ...] = (
+    "SampleName",
+    "Target",
+    "RT",
+    "Area",
+    "IntSmoothed",
+    "Counted Detection",
+    "依據",
+    "疑點",
+    "PeakStart",
+    "PeakEnd",
+    "Group",
+    "Int",
+    "PeakWidth",
+)
+WORKBOOK_DETAIL_HEADERS = frozenset(
+    WORKBOOK_RESULT_HEADERS[WORKBOOK_RESULT_HEADERS.index("PeakStart") :]
+)
+
+DIAGNOSTIC_HEADERS: tuple[str, ...] = (
+    "SampleName",
+    "Target",
+    "Issue",
+    "Reason",
+)
 
 _METADATA_DESCRIPTIONS = {
     "app_version": "產生這份結果的 XIC Extractor 版本。",

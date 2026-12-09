@@ -6,11 +6,11 @@ import pytest
 
 from tests.execution_fixtures import in_process_execution
 from tests.raw_header_fakes import install_fake_raw_headers
-from xic_extractor.configuration.models import ExtractionConfig
-from xic_extractor.extraction.targeted_inputs import (
+from xic_extractor.applications.targeted.production_workflow import (
     build_targeted_acquisition_sources,
     resolve_targeted_inputs,
 )
+from xic_extractor.configuration.models import ExtractionConfig
 from xic_extractor.processing_identity import build_local_acquisition_source_identity
 from xic_extractor.samples.injection_timeline import InjectionHeader, InjectionSequence
 from xic_extractor.samples.metadata import (
