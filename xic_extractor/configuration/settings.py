@@ -3,8 +3,11 @@
 from dataclasses import replace
 from pathlib import Path
 
-from xic_extractor.configuration.execution_profile import load_execution_profile
-from xic_extractor.configuration.extraction_defaults import default_extraction_config
+from xic_extractor.configuration.cid_nl_profile import DEFAULT_CID_NL_MASS_POLICY
+from xic_extractor.configuration.execution_profile import (
+    ExecutionProfile,
+    load_execution_profile,
+)
 from xic_extractor.configuration.models import ConfigError, ExtractionConfig
 from xic_extractor.configuration.parsing import (
     _parse_existing_dir,
@@ -32,6 +35,21 @@ def resolve_settings(
         if not values[key].strip():
             raise ConfigError(f"{settings_path}: {key} is required")
     return values
+
+
+def default_extraction_config(
+    *, data_dir: Path, dll_dir: Path, output_dir: Path, execution: ExecutionProfile
+) -> ExtractionConfig:
+    """Build an extraction config with the shared scientific defaults."""
+    policy = DEFAULT_CID_NL_MASS_POLICY
+    return ExtractionConfig(
+        data_dir=data_dir,
+        dll_dir=dll_dir,
+        output_dir=output_dir,
+        ms2_precursor_tol_da=policy.ms2_precursor_tol_da,
+        nl_min_intensity_ratio=policy.nl_min_intensity_ratio,
+        execution=execution,
+    )
 
 
 def build_extraction_config(

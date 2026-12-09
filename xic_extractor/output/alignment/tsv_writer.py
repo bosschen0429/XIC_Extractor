@@ -21,13 +21,9 @@ from functools import partial
 from pathlib import Path
 from typing import IO, TYPE_CHECKING, TypeAlias, cast
 
-from xic_extractor.alignment.backfill.evidence_contract import (
-    ALIGNMENT_BACKFILL_CELL_EVIDENCE_COLUMNS,
-)
 from xic_extractor.alignment.cell_observation.observations import (
     FinalGroupCellObservation,
 )
-from xic_extractor.alignment.owner_group_delivery import feature_id_label
 from xic_extractor.alignment.primary_matrix_area import (
     primary_matrix_area_from_integration,
 )
@@ -75,6 +71,20 @@ ALIGNMENT_CELLS_COLUMNS = (
     "signal_to_noise",
     "low_signal_to_noise",
     "source_candidate_id",
+)
+ALIGNMENT_BACKFILL_CELL_EVIDENCE_COLUMNS = (
+    "feature_id",
+    "sample_stem",
+    "status",
+    "area",
+    "primary_matrix_area_source",
+    "apex_rt",
+    "height",
+    "peak_start_rt",
+    "peak_end_rt",
+    "source_candidate_id",
+    "backfill_query_rt_min",
+    "backfill_query_rt_max",
 )
 
 
@@ -181,6 +191,12 @@ def _written_order(
         mz,
         rt,
     )
+
+
+def _feature_id_label(ordinal: int) -> str:
+    """Report-scoped label of the ``ordinal``-th written group (1-based)."""
+
+    return f"F{ordinal:06d}"
 
 
 def _ordinals(
@@ -336,7 +352,7 @@ class _AlignmentRowWriter:
     ) -> str:
         """Stage the ``ordinal``-th row's lines and return its feature ID."""
         self.group_count += 1
-        feature_id = format_value(feature_id_label(ordinal))
+        feature_id = format_value(_feature_id_label(ordinal))
         if groups[0].destination == "matrix":
             for group in groups:
                 for candidate_id in group.source_candidate_ids:

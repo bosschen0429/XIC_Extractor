@@ -29,7 +29,6 @@ from xic_extractor.peak_detection.cid_nl_peak_support import (
     DdaCidNlPeakSupportPolicy,
     bind_dda_cid_nl_peak_support,
 )
-from xic_extractor.peak_detection.detector_invocations import GROUP_BACKFILL_DETECTOR
 from xic_extractor.peak_detection.observations import (
     PeakObservation,
 )
@@ -48,6 +47,8 @@ CidNlTechnicalState: TypeAlias = Literal[
 CidNlMethodResult: TypeAlias = Literal["SUPPORT", "HOLD", "REJECT"]
 
 NL_PEAK_ATTACHMENT_TOLERANCE_MIN = 0.1
+GROUP_BACKFILL_DETECTOR = "untargeted-cid-nl-backfill"
+"""Detector id of a group-bounded Backfill search; stored and read as written."""
 
 
 def nl_event_rt_attaches(

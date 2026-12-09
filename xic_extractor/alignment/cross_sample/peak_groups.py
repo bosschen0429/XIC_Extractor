@@ -20,9 +20,6 @@ from xic_extractor.alignment.cross_sample.identity_models import (
     canonical_group_members,
     group_member_subject_from_peak_hypothesis,
 )
-from xic_extractor.alignment.cross_sample.neighborhood_graph import (
-    CrossSamplePartitionTransition,
-)
 from xic_extractor.alignment.membership_risk import AcceptedMembershipRisk
 from xic_extractor.alignment.ownership_models import SampleLocalMS1Owner
 from xic_extractor.alignment.rt_drift import DriftCoefficients
@@ -93,6 +90,15 @@ class CrossSamplePeakGroupHypothesis:
         """Only an established group is delivered to the Matrix."""
 
         return "matrix" if self.disposition == "established" else "archive"
+
+
+@dataclass(frozen=True, slots=True)
+class CrossSamplePartitionTransition:
+    status: CrossSampleNeighborhoodStatus
+    predecessors: tuple[CrossSamplePeakGroupHypothesis, ...]
+    successors: tuple[CrossSamplePeakGroupHypothesis, ...]
+    reason: str
+    admitted_members: tuple[CrossSampleGroupMemberSubject, ...] = ()
 
 
 def _hypothesis_from_owner_group(

@@ -17,9 +17,6 @@ from xic_extractor.configuration.signal_processing_profile import (
     DEFAULT_SIGNAL_PROCESSING_PROFILE,
     SignalProcessingProfile,
 )
-from xic_extractor.peak_detection.background_shape import (
-    is_provisional_peak_shape,
-)
 from xic_extractor.peak_detection.models import PeakCandidatesResult
 from xic_extractor.peak_detection.physical_peak_candidate_adapter import (
     physical_candidates_result,
@@ -42,6 +39,7 @@ from xic_extractor.peak_detection.physical_peak_population import (
     measure_physical_peak_population,
 )
 from xic_extractor.peak_detection.scoring_metrics import noise_shape_severity
+from xic_extractor.peak_detection.signal_quality import is_provisional_peak_shape
 
 
 @pytest.mark.parametrize("dense_gap", [False, True], ids=["sparse", "dense"])

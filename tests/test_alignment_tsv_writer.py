@@ -17,6 +17,7 @@ from tests.alignment_pipeline_helpers import (
 )
 from xic_extractor.alignment.cell_decision.owner import ProductionCellDecision
 from xic_extractor.output.alignment.tsv_writer import (
+    ALIGNMENT_BACKFILL_CELL_EVIDENCE_COLUMNS,
     ALIGNMENT_CELLS_COLUMNS,
     write_alignment_tsvs,
 )
@@ -255,10 +256,6 @@ def test_cells_tsv_preserves_sample_states_and_selected_source(tmp_path: Path):
 def test_backfill_cell_evidence_tsv_is_compact_and_backfill_scoped(
     tmp_path: Path,
 ) -> None:
-    from xic_extractor.alignment.backfill.evidence_contract import (
-        ALIGNMENT_BACKFILL_CELL_EVIDENCE_COLUMNS,
-    )
-
     matrix = _matrix(
         ("sample-a", "sample-b", "sample-c"),
         _row(

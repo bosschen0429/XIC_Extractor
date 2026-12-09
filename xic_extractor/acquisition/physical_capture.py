@@ -25,7 +25,6 @@ from xic_extractor.configuration.signal_processing_profile import (
     SignalProcessingProfile,
 )
 from xic_extractor.mass_accuracy import within_ppm, within_ppm_span
-from xic_extractor.peak_detection.background_shape import is_provisional_peak_shape
 from xic_extractor.peak_detection.physical_peak_evaluation import (
     discovery_raw_peak_components,
 )
@@ -38,6 +37,7 @@ from xic_extractor.peak_detection.physical_peak_population import (
     PhysicalPeakPopulation,
     measure_physical_peak_population,
 )
+from xic_extractor.peak_detection.signal_quality import is_provisional_peak_shape
 from xic_extractor.processing_identity import AcquisitionSourceIdentity
 from xic_extractor.spectra.xic_models import XICRequest
 

@@ -59,7 +59,7 @@ from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.alignment.cross_sample.grouping_result import (
     CrossSampleGroupingResult,
 )
-from xic_extractor.alignment.cross_sample.neighborhood_graph import (
+from xic_extractor.alignment.cross_sample.peak_groups import (
     CrossSamplePartitionTransition,
 )
 from xic_extractor.alignment.grouping_workflow import (
@@ -74,6 +74,7 @@ from xic_extractor.configuration.execution_profile import ExecutionProfile
 from xic_extractor.diagnostics.stage_snapshot import load_snapshot
 from xic_extractor.execution.timing import TimingRecorder
 from xic_extractor.peak_detection.cid_nl_method_assessment import (
+    GROUP_BACKFILL_DETECTOR,
     CidNlEvaluationReceipt,
     mint_cid_nl_method_assessment,
 )
@@ -350,9 +351,6 @@ def test_backfill_peak_refused_without_a_rival_is_no_usable_peak(tmp_path):
     no other row holds it: the cell has no usable peak, not a claimed one."""
     from xic_extractor.alignment.cid_nl_predecessor_cells import (
         compose_cid_nl_predecessor_cells,
-    )
-    from xic_extractor.peak_detection.detector_invocations import (
-        GROUP_BACKFILL_DETECTOR,
     )
 
     names = ("reference1", "reference2", "near", "far")
