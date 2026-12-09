@@ -86,7 +86,7 @@ def _group(batch_id, key, rt, *, destination="matrix", detected=None):
     )
     return UntargetGroupRows(
         destination=destination,
-        physical_peaks=tuple((f"{key}:{stem}", "d") for stem in detected),
+        physical_peak_keys=tuple(f"{key}:{stem}" for stem in detected),
         source_candidate_ids=tuple(f"{key}:{stem}" for stem in detected),
         values=FinalMatrixValues(300.0, rt, tuple(areas.get(s) for s in stems)),
         rows=(("cells", cells),),
@@ -105,7 +105,7 @@ def _source(batch_id, groups):
     def feature_key(rows):
         if rows.destination != "matrix":
             return None
-        return rows.physical_peaks[0][0].split(":")[0]
+        return rows.physical_peak_keys[0].split(":")[0]
 
     return BatchRowSource(
         batch_id,

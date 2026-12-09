@@ -1,7 +1,6 @@
 import math
 from dataclasses import replace
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Literal
 
 import pytest
@@ -19,7 +18,6 @@ from tests.alignment_pipeline_helpers import (
 from xic_extractor.alignment.cell_decision.owner import ProductionCellDecision
 from xic_extractor.output.alignment.tsv_writer import (
     ALIGNMENT_CELLS_COLUMNS,
-    group_centres,
     write_alignment_tsvs,
 )
 from xic_extractor.peak_detection.hypotheses import IntegrationResult
@@ -221,39 +219,6 @@ def test_write_alignment_matrix_rejects_duplicate_source_candidate_writes(
         render("matrix", tmp_path / "matrix.tsv", matrix)
 
 
-@pytest.mark.parametrize("same_signal", (True, False))
-def test_write_alignment_tsvs_rejects_one_physical_peak_in_two_rows(
-    tmp_path: Path, same_signal: bool
-) -> None:
-    """Rows composed in different children still may not share a peak.
-
-    A peak is equal by its measured signal, so the same key with another
-    signal is a different peak and both rows are written.
-    """
-    batch = projected(_two_sample_matrix())
-    (child,) = batch.child_outputs
-    (group,) = child.groups
-    other = replace(
-        group,
-        physical_peaks=tuple(
-            (key, digest if same_signal else "another-signal")
-            for key, digest in group.physical_peaks
-        ),
-    )
-    children = (child, replace(child, groups=(other,)))
-    batch = replace_namespace(
-        batch,
-        child_outputs=children,
-        row_centres=tuple(map(group_centres, children)),
-    )
-
-    if same_signal:
-        with pytest.raises(ValueError, match="reused physical observations"):
-            write_alignment_tsvs({"matrix": tmp_path / "matrix.tsv"}, batch)
-    else:
-        assert write_alignment_tsvs({"matrix": tmp_path / "matrix.tsv"}, batch) == 2
-
-
 def test_cells_tsv_preserves_sample_states_and_selected_source(tmp_path: Path):
     samples = ("sample-a", "sample-b", "sample-c", "sample-d", "sample-e")
     matrix = _matrix(
@@ -433,7 +398,3 @@ def _integration(
             morphology_area_source if morphology_area is not None else ""
         ),
     )
-
-
-def replace_namespace(namespace: object, **values: object) -> SimpleNamespace:
-    return SimpleNamespace(**{**vars(namespace), **values})

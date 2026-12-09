@@ -21,9 +21,9 @@ from xic_extractor.samples.metadata import SampleMetadata
 def test_matrix_only_joins_batch_qualified_groups_and_keeps_missing_cells(tmp_path):
     def group(key, mz, sample, areas):
         return key, UntargetGroupRows(
-            "matrix",
-            ((f"{sample}-{key}", "digest"),),
-            (),
+            destination="matrix",
+            physical_peak_keys=(f"{sample}-{key}",),
+            source_candidate_ids=(),
             rows=(),
             values=FinalMatrixValues(mz, 2, areas),
         )

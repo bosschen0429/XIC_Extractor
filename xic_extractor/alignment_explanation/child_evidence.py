@@ -17,7 +17,6 @@ class LocatedPeak:
     key: str
     coordinates: tuple[float, float, float]
     signal_rt_span: tuple[float, float]
-    signal_digest: str
 
 
 @dataclass(frozen=True, slots=True)

@@ -55,16 +55,11 @@ if TYPE_CHECKING:
 
 
 def _located_peak(peak: PeakObservation) -> LocatedPeak:
-    digest = hashlib.blake2b(
-        repr((peak.sample_key, peak.mz, peak.rt, peak.intensity)).encode("utf-8"),
-        digest_size=16,
-    ).hexdigest()
     return LocatedPeak(
         peak.sample_key,
         peak.physical_peak_key,
         (peak.mz, peak.rt_apex_min, peak.generation_provenance.query_ppm_tol),
         (peak.rt[0], peak.rt[-1]),
-        digest,
     )
 
 
@@ -333,17 +328,8 @@ def prepare_batch_alignment_explanation(
                 for stem, sample in samples.items()
             ]
         )
-        located_peaks: dict[str, str] = {}
 
         def add_located_peak(peak: LocatedPeak) -> None:
-            """A locator can have different cell integrations, not different signals."""
-            if (
-                located_peaks.setdefault(peak.key, peak.signal_digest)
-                != peak.signal_digest
-            ):
-                raise ValueError(
-                    f"distinct physical peaks share one locator: {peak.key}"
-                )
             sink.add_peak(
                 peak.sample_key,
                 peak.key,

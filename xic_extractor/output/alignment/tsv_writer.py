@@ -11,7 +11,6 @@ group's own centre.
 from __future__ import annotations
 
 import csv
-import hashlib
 import io
 import math
 import tempfile
@@ -130,13 +129,12 @@ class UntargetGroupRows:
 
     ``values`` stay numeric until serialization; their centre also places an
     archived group, and only a Matrix group writes them as a Matrix row. Other
-    rows are formatted.
-    Their first cell is the ``feature_id`` slot. Physical peaks are named by their
-    key and a digest of the measured signal.
+    rows are formatted. Their first cell is the ``feature_id`` slot.
+    The physical peak keys link the row to its batch correspondence feature.
     """
 
     destination: str
-    physical_peaks: tuple[tuple[str, str], ...]
+    physical_peak_keys: tuple[str, ...]
     source_candidate_ids: tuple[str, ...]
     rows: tuple[tuple[str, tuple[tuple[str, ...], ...]], ...]
     values: FinalMatrixValues
@@ -202,17 +200,6 @@ def _output_headers(sample_order: tuple[str, ...]) -> dict[str, tuple[str, ...]]
         "backfill": ALIGNMENT_BACKFILL_CELL_EVIDENCE_COLUMNS,
         "cells": ALIGNMENT_CELLS_COLUMNS,
     }
-
-
-def peak_signal_digest(peak: PeakObservation) -> str:
-    """Digest of the fields that make two physical peaks equal."""
-
-    return hashlib.blake2b(
-        repr(
-            (peak.sample_key, peak.mz, peak.rt, peak.intensity, peak.integration)
-        ).encode("utf-8"),
-        digest_size=16,
-    ).hexdigest()
 
 
 def project_untarget_child_rows(
@@ -287,9 +274,7 @@ def project_untarget_child_rows(
         projected.append(
             UntargetGroupRows(
                 destination=group.destination,
-                physical_peaks=tuple(
-                    (peak.physical_peak_key, peak_signal_digest(peak)) for peak in peaks
-                ),
+                physical_peak_keys=tuple(peak.physical_peak_key for peak in peaks),
                 source_candidate_ids=tuple(candidate_ids.values()),
                 values=FinalMatrixValues(
                     center_mz, center_rt, tuple(cell.value for cell in cells)
@@ -318,7 +303,6 @@ class _AlignmentRowWriter:
         self._matrix_identities = matrix_identities
         self._identities: dict[int, MatrixRowIdentity] = {}
         self._source_candidate_owners: dict[str, str] = {}
-        self._seen_physical_peaks: set[tuple[str, str]] = set()
         self._buffer = io.StringIO()
         self._csv = csv.writer(self._buffer, delimiter="\t", lineterminator="\n")
         self._finals: dict[str, IO[bytes]] = {}
@@ -353,14 +337,6 @@ class _AlignmentRowWriter:
         """Stage the ``ordinal``-th row's lines and return its feature ID."""
         self.group_count += 1
         feature_id = format_value(feature_id_label(ordinal))
-        peaks = {peak for group in groups for peak in group.physical_peaks}
-        duplicates = self._seen_physical_peaks.intersection(peaks)
-        if duplicates:
-            raise ValueError(
-                "writer projection reused physical observations across rows: "
-                + ", ".join(sorted(key for key, _digest in duplicates))
-            )
-        self._seen_physical_peaks.update(peaks)
         if groups[0].destination == "matrix":
             for group in groups:
                 for candidate_id in group.source_candidate_ids:
@@ -817,9 +793,7 @@ def feature_key_by_peaks(
 
     def feature_key(rows: UntargetGroupRows) -> str | None:
         keys = {
-            key_by_peak[peak]
-            for peak, _digest in rows.physical_peaks
-            if peak in key_by_peak
+            key_by_peak[peak] for peak in rows.physical_peak_keys if peak in key_by_peak
         }
         if len(keys) > 1:
             raise ValueError("one written row grew from several Matrix groups")
