@@ -1192,3 +1192,25 @@ def test_reopening_targeted_review_keeps_recorded_groups_after_folder_edits(tmp_
         assert status == 200, view
         assert groups(view["samples"]) == expected
     assert path.read_bytes() == original
+
+
+def test_inspector_reads_sparse_rows_from_streamed_workbook(tmp_path):
+    from xic_inspector.sources.targeted_workbook import TargetedWorkbookSource
+
+    source = _written_workbook(
+        tmp_path, [("S1", "Tumor", "A", True), ("S2", "Tumor", "A", False)]
+    )
+    path = tmp_path / "streamed.xlsx"
+    original = load_workbook(source, read_only=True)
+    streamed = Workbook(write_only=True)
+    for name in ("Run Metadata", "Targets", "XIC Results"):
+        sheet = streamed.create_sheet(name)
+        for index, values in enumerate(original[name].values):
+            sheet.append((*values, "Note") if index == 0 else values)
+    original.close()
+    streamed.save(path)
+    records = TargetedWorkbookSource(path).records
+    assert [(r["SampleName"], r["Area"], r["Note"]) for r in records] == [
+        ("S1", 100, None),
+        ("S2", "ND", None),
+    ]

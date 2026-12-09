@@ -66,7 +66,12 @@ def _table(book, name: str, required: set[str]) -> list[dict[str, Any]]:
                 f"Targeted XLSX {name} 第 {row_index} 列含不支援的儲存格類型。"
             )
         if any(value is not None for value in row):
-            records.append(dict(zip(headers, row, strict=True)))
+            if len(row) > len(headers):
+                raise ExplanationError(
+                    f"Targeted XLSX {name} 第 {row_index} 列超出標題欄數。"
+                )
+            values = row + (None,) * (len(headers) - len(row))
+            records.append(dict(zip(headers, values, strict=True)))
     return records
 
 

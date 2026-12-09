@@ -336,3 +336,16 @@ def test_workbook_rejects_retired_target_fields(tmp_path, field):
     book.close()
     with pytest.raises(ConfigError, match=field):
         files.load_target_list(path)
+
+
+def test_streamed_workbook_allows_omitted_trailing_blank_cells(tmp_path):
+    from openpyxl import Workbook
+
+    path = tmp_path / "streamed.xlsx"
+    book = Workbook(write_only=True)
+    sheet = book.create_sheet("Targets")
+    sheet.append(["label", "mz", "expected_rt_min", "role", "istd_pair"])
+    sheet.append(["A", 250, 1.5, "analyte"])
+    book.save(path)
+    (target,) = files.load_target_list(path).targets
+    assert (target.label, target.istd_pair) == ("A", "")

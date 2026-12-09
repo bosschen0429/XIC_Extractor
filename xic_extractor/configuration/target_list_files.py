@@ -175,9 +175,14 @@ def _read_workbook(path: Path) -> dict[str, list[dict[str, str]]]:
                     f"{path}/{name}: 缺少欄位："
                     + "、".join(sorted(required - set(data[0])))
                 )
-            tables[name] = [
-                dict(zip(data[0], row, strict=True)) for row in data[1:] if any(row)
-            ]
+            headers = data[0]
+            tables[name] = []
+            for row in data[1:]:
+                if len(row) > len(headers):
+                    raise ConfigError(f"{path}/{name}: 資料列超出標題欄數。")
+                if any(row):
+                    row.extend([""] * (len(headers) - len(row)))
+                    tables[name].append(dict(zip(headers, row, strict=True)))
         return tables
     finally:
         book.close()
