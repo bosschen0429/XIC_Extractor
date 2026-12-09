@@ -212,16 +212,38 @@ def test_located_window_cuts_a_discovered_joined_pair_at_its_valley():
     assert LOCATED_VALLEY_EVIDENCE in selected.evidence_sources
 
 
+_FLICKER = 3000.0 * np.where(np.arange(_RT.size) % 2, 1.0, -1.0)
+
+
+def test_valley_deeper_than_noise_is_cut_under_the_same_noise():
+    lobe = _backfill(_trace(*_JOINED) + _FLICKER, discovered=(9.0,))
+    selected = lobe.physical_evaluation.answer.selected_segment
+    assert LOCATED_VALLEY_EVIDENCE in selected.evidence_sources
+
+
 @pytest.mark.parametrize(
-    ("centres", "discovered"),
+    ("raw", "discovered", "window"),
     [
-        pytest.param(_JOINED, (), id="never-discovered"),
-        pytest.param(((9.0, 1e5), (9.12, 9e4)), (9.0,), id="no-valley"),
-        pytest.param(_JOINED, (9.0, 9.2), id="window-side-discovered"),
+        pytest.param(_trace(*_JOINED), (), _WINDOW, id="never-discovered"),
+        pytest.param(
+            _trace((9.0, 1e5), (9.12, 9e4)),
+            (9.0,),
+            _WINDOW,
+            id="no-located-maximum",
+        ),
+        pytest.param(
+            _trace((9.0, 1e5), (9.15, 1e5)) + _FLICKER,
+            (9.0,),
+            (9.09, 9.21),
+            id="valley-within-noise",
+        ),
+        pytest.param(
+            _trace(*_JOINED), (9.0, 9.2), _WINDOW, id="window-side-discovered"
+        ),
     ],
 )
-def test_joined_peak_stays_whole_without_a_located_valley(centres, discovered):
-    whole = _backfill(_trace(*centres), discovered=discovered)
+def test_joined_peak_stays_whole_without_a_located_valley(raw, discovered, window):
+    whole = _backfill(raw, discovered=discovered, window=window)
     assert whole is not None
     assert whole.rt_left_min < 9.0 < whole.rt_right_min
     selected = whole.physical_evaluation.answer.selected_segment
