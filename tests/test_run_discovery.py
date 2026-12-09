@@ -9,7 +9,7 @@ from tests.discovery_pipeline_fixtures import _OwnerBoundFakeRawHandle, _scan_ev
 from tests.discovery_store_fixtures import stored_peaks
 from tests.execution_fixtures import in_process_execution
 from tests.raw_header_fakes import install_fake_raw_headers
-from xic_extractor.discovery import processing_run_spec_adapter as adapter
+from xic_extractor.discovery import pipeline
 from xic_extractor.discovery.store import read_discovery_batch
 from xic_extractor.raw.errors import RawReaderError
 
@@ -33,13 +33,13 @@ def test_cli_publishes_selected_neutral_losses_by_sample(
         (raw_dir / f"{name}.raw").write_bytes(name.encode())
     timing = tmp_path / "timing.json"
     fingerprinted = []
-    identify = adapter.build_local_acquisition_source_identity
+    identify = pipeline.build_local_acquisition_source_identity
 
     def count(path, **kwargs):
         fingerprinted.append(path)
         return identify(path, **kwargs)
 
-    monkeypatch.setattr(adapter, "build_local_acquisition_source_identity", count)
+    monkeypatch.setattr(pipeline, "build_local_acquisition_source_identity", count)
 
     def read(path, _dll, *, expected_acquisition_source, **kwargs):
         live = json.loads(timing.read_text(encoding="utf-8"))

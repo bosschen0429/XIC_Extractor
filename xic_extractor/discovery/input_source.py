@@ -58,7 +58,7 @@ class DiscoveryInputSource(Mapping[str, tuple[DiscoveryPeak, ...]]):
         self.precursor_mz_by_candidate: dict[str, float] = {}
         wanted = set(batch.sample_order)
         ids: dict[str, list[str]] = {stem: [] for stem in batch.sample_order}
-        by_row: dict[int, str] = {}
+        by_row: dict[int | None, str] = {}
         pools: dict[str, list[tuple[bool, tuple[object, ...], float]]] = {}
         with open_discovery(batch.path) as db:
             located_tags: dict[int, set[str]] = {}
@@ -92,12 +92,12 @@ class DiscoveryInputSource(Mapping[str, tuple[DiscoveryPeak, ...]]):
                 "WHERE neutral_loss_tag="
                 "(SELECT p.neutral_loss_tag FROM peaks p WHERE p.id=peak)",
             ):
-                cid = by_row.get(peak) if peak is not None else None
+                cid = by_row.get(peak)
                 if cid is not None:
                     pools.setdefault(cid, []).append(
                         (
                             not reason,
-                            _representative_order(event),
+                            representative_order_within_tag(event),
                             event.scan.precursor_mz,
                         )
                     )
@@ -154,12 +154,11 @@ class DiscoveryInputSource(Mapping[str, tuple[DiscoveryPeak, ...]]):
         with open_discovery(self.batch.path) as db:
             for chunk in _chunks(rows):
                 marks = ",".join("?" for _ in chunk)
-                events: dict[int, list[DiscoveryEvent]] = {}
+                events: dict[int | None, list[DiscoveryEvent]] = {}
                 if located_events:
                     for located, _reason, event in read_events(
                         db, f"WHERE peak IN ({marks})", chunk
                     ):
-                        assert located is not None
                         events.setdefault(located, []).append(event)
                 for row_id, peak in read_peaks(db, f"WHERE id IN ({marks})", chunk):
                     if located_events:
@@ -183,17 +182,6 @@ class DiscoveryInputSource(Mapping[str, tuple[DiscoveryPeak, ...]]):
 
     def feature_view(self) -> Mapping[str, tuple[DiscoveryPeak, ...]]:
         return _FeatureCandidateView(self)
-
-
-def _representative_order(event: DiscoveryEvent) -> tuple[object, ...]:
-    return representative_order_within_tag(
-        product_intensity=event.scan.product_intensity,
-        observed_loss_error_ppm=event.scan.observed_loss_error_ppm,
-        rt=event.scan.rt_min,
-        scan_number=event.scan.scan_number,
-        neutral_loss_tag=event.neutral_loss_tag,
-        product_mz=event.scan.product_mz,
-    )
 
 
 class _FeatureCandidateView(Mapping[str, tuple[DiscoveryPeak, ...]]):

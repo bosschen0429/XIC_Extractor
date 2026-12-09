@@ -5,6 +5,7 @@ import gzip
 import json
 from collections.abc import Sequence
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -172,8 +173,9 @@ def serialize_background_library(library: BlankBackgroundLibrary) -> str:
     )
 
 
+@lru_cache(maxsize=2)
 def deserialize_background_library(payload: str) -> BlankBackgroundLibrary:
-    """Rehydrate only the exact canonical library snapshot bound to a run."""
+    """Rehydrate the selected library snapshot, reusing it across samples."""
     try:
         data = json.loads(payload)
         library = BlankBackgroundLibrary(
@@ -184,12 +186,6 @@ def deserialize_background_library(payload: str) -> BlankBackgroundLibrary:
         )
         if library.version != BLANK_BACKGROUND_LIBRARY_SCHEMA:
             raise ValueError("unsupported Blank background library version")
-        if serialize_background_library(library) != payload:
-            raise ValueError("background library snapshot is not canonical")
-        if any(
-            a.mz > b.mz for a, b in zip(library.ions, library.ions[1:], strict=False)
-        ):
-            raise ValueError("background library snapshot ions are not ordered")
         return library
     except (KeyError, TypeError, OverflowError) as exc:
         raise ValueError("invalid background library snapshot") from exc

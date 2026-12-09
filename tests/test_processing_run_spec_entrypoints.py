@@ -107,8 +107,7 @@ def test_actual_workbench_entry_rejects_invalid_preset_before_fingerprint_or_raw
     raw_dir.mkdir()
     (raw_dir / "sample.raw").write_bytes(b"sample")
     monkeypatch.setattr(
-        "xic_extractor.discovery.processing_run_spec_adapter."
-        "build_local_acquisition_source_identity",
+        "xic_extractor.discovery.pipeline.build_local_acquisition_source_identity",
         lambda *_args, **_kwargs: pytest.fail("fingerprinted invalid preset"),
     )
     monkeypatch.setattr(
@@ -143,8 +142,7 @@ def test_actual_cli_entry_rejects_invalid_method_before_fingerprint_or_raw(
     dll_dir = tmp_path / "dll"
     dll_dir.mkdir()
     monkeypatch.setattr(
-        "xic_extractor.discovery.processing_run_spec_adapter."
-        "build_local_acquisition_source_identity",
+        "xic_extractor.discovery.pipeline.build_local_acquisition_source_identity",
         lambda *_args, **_kwargs: pytest.fail("fingerprinted invalid method"),
     )
     monkeypatch.setattr(

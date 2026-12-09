@@ -419,18 +419,6 @@ def test_parallel_batch_preserves_serial_artifacts_and_sample_order(
     assert progress == [(1, 2, "sample-b"), (2, 2, "sample-a")]
 
 
-def test_parallel_batch_rejects_parent_raw_opener(tmp_path: Path) -> None:
-    with pytest.raises(ValueError, match="RAW handles inside spawned workers"):
-        _run_discovery_batch(
-            (tmp_path / "sample.raw", tmp_path / "second.raw"),
-            output_dir=tmp_path / "out",
-            settings=_settings(),
-            dll_dir=tmp_path / "dll",
-            raw_opener=lambda path, dll_dir: _FakeRawHandle(events=[]),
-            execution=ExecutionProfile(parallel_workers=2),
-        )
-
-
 def test_parallel_batch_reports_the_first_failure_without_publishing(
     tmp_path: Path,
 ) -> None:

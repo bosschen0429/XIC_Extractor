@@ -206,9 +206,9 @@ def single_ion_discovery(tmp_path, monkeypatch, raw_paths, heights):
         _settings,
     )
     from tests.execution_fixtures import in_process_execution
-    from xic_extractor.discovery.pipeline import run_discovery_batch
-    from xic_extractor.discovery.processing_run_spec_adapter import (
+    from xic_extractor.discovery.pipeline import (
         compile_discovery_processing_run_spec,
+        run_discovery_batch,
     )
 
     settings = _settings()

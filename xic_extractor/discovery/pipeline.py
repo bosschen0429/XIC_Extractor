@@ -1,4 +1,4 @@
-"""Run CID-NL Discovery over a batch and publish its ``discovery.sqlite``."""
+"""Prepare and run a CID-NL Discovery batch, then publish ``discovery.sqlite``."""
 
 from __future__ import annotations
 
@@ -7,6 +7,14 @@ from pathlib import Path
 from typing import Any
 
 from xic_extractor.configuration.execution_profile import ExecutionProfile
+from xic_extractor.configuration.signal_processing_profile import (
+    DEFAULT_SIGNAL_PROCESSING_PROFILE,
+    SignalProcessingProfile,
+)
+from xic_extractor.discovery.blank_qualification import (
+    resolve_background_library,
+    serialize_background_library,
+)
 from xic_extractor.discovery.cid_nl_search import (
     DiscoverySampleJob,
     RawOpener,
@@ -17,8 +25,71 @@ from xic_extractor.discovery.output_publication import publish_discovery_batch
 from xic_extractor.discovery.sample_process_execution import (
     discover_samples_in_processes,
 )
+from xic_extractor.discovery.settings import DiscoverySettings
 from xic_extractor.execution.timing import TimingRecorder
-from xic_extractor.processing_run_spec import ProcessingRunSpec
+from xic_extractor.processing_identity import build_local_acquisition_source_identity
+from xic_extractor.processing_run_spec import (
+    ProcessingAcquisitionInput,
+    ProcessingRunSpec,
+    validate_cid_nl_discovery_settings,
+)
+
+
+def compile_discovery_processing_run_spec(
+    raw_paths: tuple[Path, ...],
+    *,
+    discovery_settings: DiscoverySettings,
+    signal_processing_profile: SignalProcessingProfile = (
+        DEFAULT_SIGNAL_PROCESSING_PROFILE
+    ),
+) -> ProcessingRunSpec:
+    """Validate settings, bind each RAW revision, then compile."""
+    validate_cid_nl_discovery_settings(discovery_settings)
+    sources = tuple(
+        (path, build_local_acquisition_source_identity(path)) for path in raw_paths
+    )
+    libraries: dict[str, str | None] = {}
+    inputs = tuple(
+        ProcessingAcquisitionInput(
+            raw_path=path,
+            acquisition_source=source,
+            blank_library_content=_blank_library_content(
+                path, discovery_settings, libraries
+            ),
+        )
+        for path, source in sources
+    )
+    for field, values in (
+        ("sample_stem", tuple(path.stem for path in raw_paths)),
+        (
+            "acquisition_source_id",
+            tuple(source.acquisition_source_id for _, source in sources),
+        ),
+    ):
+        if len(values) != len(set(values)):
+            raise ValueError(f"duplicate ProcessingRunSpec {field}")
+    return ProcessingRunSpec(
+        acquisition_inputs=inputs,
+        settings=discovery_settings,
+        signal_processing_profile=signal_processing_profile,
+    )
+
+
+def _blank_library_content(
+    raw_path: Path,
+    settings: DiscoverySettings,
+    cache: dict[str, str | None],
+) -> str | None:
+    if not settings.enable_blank_qualification:
+        return None
+    key = settings.blank_library_path or str(raw_path.parent)
+    if key not in cache:
+        library = resolve_background_library(
+            raw_dir=raw_path.parent,
+            library_path=settings.blank_library_path,
+        )
+        cache[key] = None if library is None else serialize_background_library(library)
+    return cache[key]
 
 
 def run_discovery_batch(
@@ -34,7 +105,7 @@ def run_discovery_batch(
     progress_callback: Callable[[int, int, str], None] | None = None,
     should_cancel: Callable[[], bool] | None = None,
 ) -> DiscoveryBatchOutputs:
-    """Discover every sample, in processes when the profile allows, then merge."""
+    """Discover every sample, then merge. An injected RAW opener runs in-process."""
     raise_if_discovery_cancelled(should_cancel)
     recorder = timing_recorder or TimingRecorder.disabled("discovery")
     jobs = tuple(
@@ -50,12 +121,7 @@ def run_discovery_batch(
         for sample_index, acquisition_input in enumerate(run_spec.acquisition_inputs)
     )
     max_workers = min(len(jobs), execution.parallel_workers)
-    if execution.backend == "process" and max_workers > 1:
-        if raw_opener is not None:
-            raise ValueError(
-                "parallel Discovery owns RAW handles inside spawned workers; "
-                "raw_opener injection requires in-process execution"
-            )
+    if raw_opener is None and execution.backend == "process" and max_workers > 1:
         published = discover_samples_in_processes(
             jobs,
             timing_recorder=recorder,

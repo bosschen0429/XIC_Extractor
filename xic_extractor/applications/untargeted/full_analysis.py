@@ -25,9 +25,9 @@ from xic_extractor.configuration.execution_profile import (
 )
 from xic_extractor.discovery.delta_mass_pipeline import run_delta_mass_discovery
 from xic_extractor.discovery.models import DiscoveryBatchOutputs
-from xic_extractor.discovery.pipeline import run_discovery_batch
-from xic_extractor.discovery.processing_run_spec_adapter import (
+from xic_extractor.discovery.pipeline import (
     compile_discovery_processing_run_spec,
+    run_discovery_batch,
 )
 from xic_extractor.discovery.store import read_peak_counts
 from xic_extractor.output.alignment.pipeline_outputs import AlignmentRunOutputs

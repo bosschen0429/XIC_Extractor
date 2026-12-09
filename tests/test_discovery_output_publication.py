@@ -12,7 +12,7 @@ from xic_extractor.discovery.output_publication import (
     publish_discovery_batch,
     publish_discovery_batch_sample,
 )
-from xic_extractor.discovery.processing_run_spec_adapter import (
+from xic_extractor.discovery.pipeline import (
     compile_discovery_processing_run_spec,
 )
 from xic_extractor.execution.timing import TimingRecorder

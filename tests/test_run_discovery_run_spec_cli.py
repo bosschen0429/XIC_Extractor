@@ -335,10 +335,10 @@ def test_run_discovery_cli_records_failed_compile_and_binds_each_input_once(
     dll_dir = tmp_path / "dll"
     dll_dir.mkdir()
     timing_path = tmp_path / "diagnostics" / "discovery_timing.json"
-    from xic_extractor.discovery import processing_run_spec_adapter as adapter
+    from xic_extractor.discovery import pipeline
 
     fingerprinted_paths: list[Path] = []
-    owner = adapter.build_local_acquisition_source_identity
+    owner = pipeline.build_local_acquisition_source_identity
 
     def counted_fingerprint(path: Path, **kwargs):
         fingerprinted_paths.append(path)
@@ -348,7 +348,7 @@ def test_run_discovery_cli_records_failed_compile_and_binds_each_input_once(
         pytest.fail("pipeline entered after run-spec compile failure")
 
     monkeypatch.setattr(
-        adapter,
+        pipeline,
         "build_local_acquisition_source_identity",
         counted_fingerprint,
     )

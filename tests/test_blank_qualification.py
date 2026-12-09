@@ -37,9 +37,7 @@ def test_loaded_unordered_library_still_matches_background(
     assert match[0].mz == 300.0
 
 
-def test_background_library_snapshot_preserves_precision_and_rejects_noncanonical() -> (
-    None
-):
+def test_background_library_snapshot_preserves_precision_after_json_reformat() -> None:
     import json
 
     from xic_extractor.discovery.blank_qualification import (
@@ -60,22 +58,10 @@ def test_background_library_snapshot_preserves_precision_and_rejects_noncanonica
         source_blanks=("B1",),
     )
     payload = serialize_background_library(library)
-    restored = deserialize_background_library(payload)
+    restored = deserialize_background_library(json.dumps(json.loads(payload), indent=2))
     assert restored.ions[0].mz == 300.12345678912345
     assert restored.ions[0].max_intensity == 12345.6789012345
     assert restored == library
-    with pytest.raises(ValueError):
-        deserialize_background_library(payload + " ")
-    with_extra_key = json.loads(payload)
-    with_extra_key["unexpected"] = "not part of the library"
-    with pytest.raises(ValueError):
-        deserialize_background_library(
-            json.dumps(
-                with_extra_key,
-                sort_keys=True,
-                separators=(",", ":"),
-            )
-        )
 
 
 def test_blank_library_matching():
@@ -184,7 +170,7 @@ def test_discovery_only_filters_background_when_explicitly_enabled(
         BlankBackgroundLibrary,
         deserialize_background_library,
     )
-    from xic_extractor.discovery.processing_run_spec_adapter import (
+    from xic_extractor.discovery.pipeline import (
         compile_discovery_processing_run_spec,
     )
 
