@@ -49,7 +49,10 @@ from xic_extractor.peak_detection.observations import (
     mint_physical_peak_observations,
 )
 from xic_extractor.peak_detection.physical_peak_evaluation import (
+    answer_physical_peak_question,
     evaluate_physical_peak,
+    located_valley_universe,
+    mint_physical_peak_question,
     prepare_physical_signal,
 )
 from xic_extractor.peak_detection.physical_peak_models import (
@@ -222,20 +225,46 @@ def physical_backfill_observation(
     profile: SignalProcessingProfile,
     search_rt_window: tuple[float, float] | None = None,
     location_reliable: bool = True,
+    discovered_apices_rt_min: tuple[float, ...] = (),
     evaluation_sink: Callable[[PhysicalPeakEvaluation], None] | None = None,
 ) -> PeakObservation | None:
     """Measure one backfill trace; an available selected peak is observed.
 
-    Overlap review travels with the observation instead of withholding it.
+    A window inside a peak this sample discovered at another apex is measured
+    on that peak cut at the valley between them, where one exists and the cut
+    leaves a supported peak with its apex in the window. Overlap review travels with the
+    observation instead of withholding it.
     """
+    prepared = prepare_physical_signal(trace.rt, trace.intensity, profile=profile)
+    policy = _backfill_policy(location_reliable)
     evaluation = evaluate_physical_peak(
-        prepare_physical_signal(trace.rt, trace.intensity, profile=profile),
+        prepared,
         query_rt_min=query_rt_min,
         request_context_rt_start_min=trace.rt_min,
         request_context_rt_end_min=trace.rt_max,
-        selection_policy_version=_backfill_policy(location_reliable),
+        selection_policy_version=policy,
         search_rt_window=search_rt_window,
     )
+    if search_rt_window is not None and (
+        cut := located_valley_universe(
+            evaluation, search_rt_window, discovered_apices_rt_min
+        )
+    ):
+        located = answer_physical_peak_question(
+            prepared,
+            cut,
+            mint_physical_peak_question(
+                cut,
+                query_rt_min=query_rt_min,
+                selection_policy_version=policy,
+                search_rt_window=search_rt_window,
+            ),
+        )
+        lobe = located.answer.selected_segment
+        if lobe is not None and (
+            search_rt_window[0] <= lobe.apex_rt_min <= search_rt_window[1]
+        ):
+            evaluation = located
     if evaluation_sink is not None:
         evaluation_sink(evaluation)
     if evaluation.state != "available":
@@ -404,6 +433,19 @@ def backfill_untargeted_cid_nl_sample_subject(
             request=context_request,
         )
     observations: tuple[PeakObservation, ...] = ()
+    discovered = (
+        ()
+        if initial_assessment is None
+        else tuple(
+            peak.rt_apex_min
+            for peak in initial_assessment.candidate_peaks
+            if _within_ppm(
+                peak.source_trace.mz,
+                physical_mz,
+                method_subject.precursor_tolerance_ppm,
+            )
+        )
+    )
     physical_evaluations: list[PhysicalPeakEvaluation] = []
     for capture_request, capture_acquired in (
         (request, acquired),
@@ -421,6 +463,7 @@ def backfill_untargeted_cid_nl_sample_subject(
             trace=trace,
             query_rt_min=float(query_rt),
             location_reliable=localization is None or localization.reliable,
+            discovered_apices_rt_min=discovered,
             search_rt_window=selection_window
             or (
                 (query_rt_min, query_rt_max)
@@ -447,6 +490,7 @@ def backfill_untargeted_cid_nl_sample_subject(
                 trace=trace,
                 query_rt_min=own.apex_rt_min,
                 search_rt_window=(own.left_rt_min, own.right_rt_min),
+                discovered_apices_rt_min=discovered,
                 profile=signal_processing_profile,
                 evaluation_sink=physical_evaluations.append,
             )

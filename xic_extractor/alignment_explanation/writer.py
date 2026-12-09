@@ -43,6 +43,7 @@ _CELL_FIELDS = frozenset(
         "apex_rt_min",
         "source",
         "observation_ids",
+        "integration_span",
         "signal_quality",
         "membership_risks",
     }
@@ -353,6 +354,12 @@ class ExplanationReportWriter:
                     cell.get("source"),
                 ),
             )
+            if (span := cell.get("integration_span")) is not None:
+                peak_key, start, end = span
+                self._db.execute(
+                    "INSERT INTO cell_integration_spans VALUES (?,?,?,?,?)",
+                    (group, sample, self.add_peak(sample_key, peak_key), start, end),
+                )
             self._risks(
                 (group, sample),
                 cell.get("membership_risks", ()),

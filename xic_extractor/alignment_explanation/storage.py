@@ -219,6 +219,28 @@ CREATE VIEW review_witnesses AS
 """
 
 
+INTEGRATION_SPAN_SCHEMA = """
+CREATE TABLE cell_integration_spans (
+    group_id INTEGER NOT NULL,
+    sample INTEGER NOT NULL,
+    peak INTEGER NOT NULL REFERENCES peaks,
+    start REAL NOT NULL,
+    end REAL NOT NULL CHECK (end >= start),
+    PRIMARY KEY (group_id,sample),
+    FOREIGN KEY (group_id,sample) REFERENCES cells
+) STRICT, WITHOUT ROWID
+"""
+
+
+def has_integration_spans(db: sqlite3.Connection) -> bool:
+    return (
+        db.execute(
+            "SELECT 1 FROM sqlite_schema WHERE name='cell_integration_spans'"
+        ).fetchone()
+        is not None
+    )
+
+
 MATRIX_PUBLICATION_SCHEMA = """
 CREATE TABLE matrix_publication (
     run_id INTEGER PRIMARY KEY CHECK (run_id = 1) REFERENCES run,
@@ -235,6 +257,7 @@ def encode_json(value: Any) -> str:
 
 def create_schema(db: sqlite3.Connection) -> None:
     db.executescript(SCHEMA)
+    db.execute(INTEGRATION_SPAN_SCHEMA)
 
 
 def _schema_of(db: sqlite3.Connection) -> list[tuple[Any, ...]]:
@@ -245,9 +268,13 @@ def _schema_of(db: sqlite3.Connection) -> list[tuple[Any, ...]]:
 
 
 @cache
-def _expected_schema(embedded: bool) -> tuple[tuple[Any, ...], ...]:
+def _expected_schema(
+    embedded: bool, integration_spans: bool
+) -> tuple[tuple[Any, ...], ...]:
     with closing(sqlite3.connect(":memory:")) as db:
-        create_schema(db)
+        db.executescript(SCHEMA)
+        if integration_spans:
+            db.execute(INTEGRATION_SPAN_SCHEMA)
         if embedded:
             db.execute(MATRIX_PUBLICATION_SCHEMA)
         return tuple(_schema_of(db))
@@ -256,9 +283,10 @@ def _expected_schema(embedded: bool) -> tuple[tuple[Any, ...], ...]:
 def _has_matrix_publication(connection: sqlite3.Connection) -> bool:
     """Admit the two published layouts before reading either one's facts."""
     schema = tuple(_schema_of(connection))
-    if schema == _expected_schema(False):
+    spans = has_integration_spans(connection)
+    if schema == _expected_schema(False, spans):
         return False
-    if schema == _expected_schema(True):
+    if schema == _expected_schema(True, spans):
         return True
     raise ExplanationError("不支援此解釋資料格式；請重新執行 Alignment 產生新輸出。")
 

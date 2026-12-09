@@ -12,7 +12,6 @@ from xic_extractor.alignment.backfill.cid_nl_evidence import (
     BackfillPeakAssignment,
 )
 from xic_extractor.alignment.band_grouping import group_peak_bands
-from xic_extractor.alignment.band_identity import merge_one_band_groups
 from xic_extractor.alignment.cid_nl_grouping import cid_nl_pair_failures
 from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.alignment.cross_sample.grouping_result import (
@@ -78,6 +77,7 @@ from xic_extractor.peak_detection.physical_peak_equivalence import (
 )
 from xic_extractor.peak_detection.physical_peak_evaluation import (
     PHYSICAL_PEAK_UNLOCATED_BACKFILL_POLICY,
+    located_valley_lobe,
 )
 from xic_extractor.samples.metadata import SampleMetadata
 
@@ -225,26 +225,19 @@ def finalize_cid_nl_bands(
 ) -> tuple[CrossSamplePeakGroupHypothesis, ...]:
     """Share the complete final membership decision with the replay reader.
 
-    Bands joined across injections are then checked as one row. A joined row
-    that fails its shape or contrast check, while a band it was made of passes
-    on its own, was not one compound: every row that stands without any join and
-    lies inside the rejected one is given back as it stood, and what is left of
-    the rejected row stays rejected. A row no band of which passes stays
-    rejected whole. Rows of one ion are compared by sample and apex, since a
-    band consolidated into one envelope has new owners.
+    Check joined bands for shape and contrast. If a join fails, retain any
+    constituent band that passes on its own; the remaining owners stay rejected.
+    Both groupings partition the same measured owners.
     """
 
     def grouped(join_segments: bool) -> tuple[CrossSamplePeakGroupHypothesis, ...]:
-        return merge_one_band_groups(
-            group_peak_bands(
-                owners,
-                config=config,
-                rt_frame=rt_frame,
-                known_identity_bindings=known_identity_bindings,
-                link_candidates=link_candidates,
-                join_segments=join_segments,
-            ),
+        return group_peak_bands(
+            owners,
             config=config,
+            rt_frame=rt_frame,
+            known_identity_bindings=known_identity_bindings,
+            link_candidates=link_candidates,
+            join_segments=join_segments,
         )
 
     def checked(
@@ -252,33 +245,22 @@ def finalize_cid_nl_bands(
     ) -> tuple[CrossSamplePeakGroupHypothesis, ...]:
         return reject_low_contrast_groups(reject_inconsistent_groups(groups))
 
-    def peaks(group: CrossSamplePeakGroupHypothesis) -> frozenset[tuple[str, float]]:
-        return frozenset(
-            (owner.sample_stem, owner.peak.rt_apex_min) for owner in group.owners
-        )
+    def owner_ids(group: CrossSamplePeakGroupHypothesis) -> frozenset[str]:
+        return frozenset(owner.owner_id for owner in group.owners)
 
     joined = checked(grouped(True))
     if not any(group.disposition == "rejected" for group in joined):
         return joined
-    apart = [(peaks(part), part) for part in grouped(False)]
+    apart = [(owner_ids(part), part) for part in grouped(False)]
     result: list[CrossSamplePeakGroupHypothesis] = []
     for group in joined:
-        row = peaks(group)
+        row = owner_ids(group)
         inside = (
-            [
-                part
-                for held, part in apart
-                if held <= row
-                and within_ppm(
-                    part.group_center_mz,
-                    group.group_center_mz,
-                    config.precursor_mz_tolerance_ppm,
-                )
-            ]
+            [part for held, part in apart if held <= row]
             if group.disposition == "rejected"
             else []
         )
-        if len(inside) < 2 and (not inside or peaks(inside[0]) == row):
+        if len(inside) < 2 and (not inside or owner_ids(inside[0]) == row):
             result.append(group)
             continue
         standing = checked(inside)
@@ -286,12 +268,8 @@ def finalize_cid_nl_bands(
             result.append(group)
             continue
         result.extend(standing)
-        held = frozenset().union(*(peaks(part) for part in standing))
-        rest = tuple(
-            owner
-            for owner in group.owners
-            if (owner.sample_stem, owner.peak.rt_apex_min) not in held
-        )
+        held = frozenset().union(*(owner_ids(part) for part in standing))
+        rest = tuple(owner for owner in group.owners if owner.owner_id not in held)
         if rest:
             result.append(
                 _hypothesis_from_owner_group(
@@ -746,7 +724,6 @@ def _apply_backfill_admission(
                 inference_basis=group.inference_basis,
                 member_risks=group.member_risks,
                 drift_reference=group.drift_reference,
-                joined_peaks=group.joined_peaks,
             )
             admitted.extend(owner.cross_sample_member_subject for owner in owners)
         completed.append(successor)
@@ -823,7 +800,11 @@ def contested_backfill_peaks(
 ) -> frozenset[tuple[str, PeakObservation]]:
     """Resolve physical claims once, before SUPPORT admission or cell creation.
 
-    Direct members of Matrix rows retain occupancy. ``direct_only`` excludes
+    Direct members of Matrix rows retain occupancy. A Backfill peak cut at a
+    located valley is a lobe of a joined pair: a member whose apex it does not
+    hold is the other lobe, not the same peak, and gives up the lobe when cells
+    are decided. A lobe is open only beside such a member; without one, the
+    joined peak is held where its split cannot be decided. ``direct_only`` excludes
     competition between Backfills: the bounded assignment owner resolves those
     claims instead of rejecting every claimant. An archive member writes no
     value and cannot occupy a peak. The caller supplies retained observations,
@@ -855,8 +836,12 @@ def contested_backfill_peaks(
     backfills_by_sample: dict[
         str, list[tuple[str, PeakObservation, PhysicalPeakView]]
     ] = defaultdict(list)
+    lobes: dict[PeakObservation, tuple[float, float] | None] = {}
     for (group_id, sample_id, _), (_, assessment) in backfills.items():
         for peak in assessment.candidate_peaks:
+            lobes[peak.physical_identity] = located_valley_lobe(
+                peak.physical_evaluation
+            )
             backfills_by_sample[sample_id].append(
                 (
                     group_id,
@@ -868,9 +853,25 @@ def contested_backfill_peaks(
     for sample_id, entries in backfills_by_sample.items():
         for index, (group_id, observation_id, view) in enumerate(entries):
             key = (sample_id, observation_id)
-            if key in occupied or any(
-                compare_physical_peak_views(view, member_view) == "same"
+            same = [
+                member_view
                 for _, member_view in members_by_sample[sample_id]
+                if compare_physical_peak_views(view, member_view) == "same"
+            ]
+            lobe = lobes[observation_id]
+            if (
+                key in occupied
+                or (lobe is None and same)
+                or (
+                    lobe is not None
+                    and (
+                        not same
+                        or any(
+                            lobe[0] <= member_view.apex_rt_min <= lobe[1]
+                            for member_view in same
+                        )
+                    )
+                )
             ):
                 contested.add(key)
             for other_group, other_id, other_view in (

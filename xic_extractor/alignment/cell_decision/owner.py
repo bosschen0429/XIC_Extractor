@@ -32,9 +32,6 @@ from xic_extractor.alignment.result import (
 )
 from xic_extractor.peak_detection.integration_result import IntegrationResult
 from xic_extractor.peak_detection.observations import PeakObservation
-from xic_extractor.peak_detection.physical_peak_evaluation import (
-    measure_joined_peak_segments,
-)
 
 
 class CellDecisionContractError(ValueError):
@@ -183,9 +180,7 @@ def decide_group_cell_population(
     """
 
     member_samples = {
-        group.group_hypothesis_id: {
-            member.sample_key for member in group.member_subjects
-        }
+        group.group_hypothesis_id: {m.sample_key for m in group.member_subjects}
         for group in finalized_alignment.final_population
     }
     decisions = {}
@@ -201,7 +196,10 @@ def decide_group_cell_population(
             and obs.group.destination == "matrix"
         ):
             numeric.append((obs, integration))
-    for key, reason in competing_integral_decisions(numeric).items():
+    rejected, ceded = competing_integral_decisions(numeric)
+    for key, integration in ceded.items():
+        decisions[key] = (_payload_from_integration(integration), integration)
+    for key, reason in rejected.items():
         decisions[key] = (NoWriteCellDecision(reason), None)
     return decisions
 
@@ -279,7 +277,7 @@ def _decide_group(
                 raise CellDecisionContractError(
                     "Group numeric decision requires exactly one integration"
                 )
-            integration = _selected_integration(observation.group, peaks[0])
+            integration = peaks[0].integration
             if integration is None:
                 return NoWriteCellDecision("not_quantifiable"), None
             return _payload_from_integration(integration), integration
@@ -300,7 +298,7 @@ def _decide_group(
             raise CellDecisionContractError(
                 "Group closure contains competing Backfill evidence"
             )
-        integration = _selected_integration(observation.group, peaks[0])
+        integration = peaks[0].integration
         if integration is None:
             return NoWriteCellDecision("not_quantifiable"), None
         return _payload_from_integration(integration), integration
@@ -313,18 +311,6 @@ def _decide_group(
             "Group closure uses an unsupported or partial evidence state"
         )
     return NoWriteCellDecision(cast(NoWriteState, state)), None
-
-
-def _selected_integration(
-    group: CrossSamplePeakGroupHypothesis, peak: PeakObservation
-) -> IntegrationResult | None:
-    others = group.joined_peaks.get(peak.sample_key)
-    if others and peak.physical_evaluation is not None:
-        return measure_joined_peak_segments(
-            peak.physical_evaluation,
-            tuple((other.rt_left_min, other.rt_right_min) for other in others),
-        )
-    return peak.integration
 
 
 def _payload_from_integration(integration: IntegrationResult) -> CellDecisionPayload:

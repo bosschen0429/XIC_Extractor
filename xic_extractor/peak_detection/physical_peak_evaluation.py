@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Iterable
 from dataclasses import replace
 
 import numpy as np
@@ -17,6 +18,7 @@ from xic_extractor.peak_detection.baseline import (
     asls_baseline_on_rt,
 )
 from xic_extractor.peak_detection.chrom_peak_segments import (
+    SEPARABLE_VALLEY_NOISE_SIGMA,
     ChromPeakSegment,
     ChromPeakSegmentEnumeration,
     ChromPeakSegmentPolicy,
@@ -63,6 +65,9 @@ _BACKFILL_POLICIES = frozenset(
     {PHYSICAL_PEAK_BACKFILL_POLICY, PHYSICAL_PEAK_UNLOCATED_BACKFILL_POLICY}
 )
 _LOCATED_BACKFILL_MIN_ISOLATED_SCANS = 1
+_SCAN_RT_TOLERANCE = 1e-9
+LOCATED_VALLEY_EVIDENCE = "located_valley"
+"""Marks the two sides of a segment cut at a located valley."""
 
 
 def prepare_physical_signal(
@@ -712,6 +717,12 @@ def _physical_segment_support_failure(
     *,
     selection_policy_version: str = PHYSICAL_PEAK_POINT_POLICY,
 ) -> str:
+    """Why the original XIC does not support ``selected``, or ``""``.
+
+    A side of a located valley cut was decided on acquired scans, which
+    smoothing lifts toward the joined apex: its ends are read on them, and the
+    valley rule already stands for its contrast.
+    """
     if physical_segment_has_incomplete_context(prepared.projection, selected):
         return "incomplete_peak_context"
     if "local_hit_density_enrichment" in selected.evidence_sources:
@@ -742,6 +753,12 @@ def _physical_segment_support_failure(
         and _apex_in_isolated_reported_run(prepared.raw, selected)
     ):
         return ""
+    if LOCATED_VALLEY_EVIDENCE in selected.evidence_sources:
+        ends = np.array(signal)
+        for end in (0, -1):
+            if end % len(ends) != apex_offset:
+                ends[end] = min(ends[end], original[end])
+        return _original_top_support_failure(original, ends, apex_offset)
     if failure := _original_top_support_failure(original, signal, apex_offset):
         return failure
     prominence = local_apex_prominence(signal, apex_offset)
@@ -913,76 +930,160 @@ def evaluate_physical_peak(
     return answer_physical_peak_question(prepared_result, universe, question)
 
 
-def peak_envelope(
-    universe: PhysicalSegmentUniverse, segment: PhysicalSegment
-) -> tuple[PhysicalSegment, ...]:
-    """The segments joined to ``segment`` by shared cut points, in RT order.
-
-    A separable-valley cut leaves its valley scan as the last scan of one
-    segment and the first of the next. Segments that meet that way are one
-    continuous signal above background: an envelope. Segments separated by a
-    return to background are not joined. The envelope is a measurement fact;
-    whether it holds one chemical component or several is decided elsewhere.
-    """
-    ordered = sorted(universe.segments, key=lambda item: item.start_index)
-    position = next(
-        (index for index, item in enumerate(ordered) if item == segment), None
-    )
-    if position is None:
-        return (segment,)
-    first = last = position
-    while first > 0 and ordered[first - 1].end_index - 1 == ordered[first].start_index:
-        first -= 1
-    while (
-        last < len(ordered) - 1
-        and ordered[last].end_index - 1 == ordered[last + 1].start_index
-    ):
-        last += 1
-    return tuple(ordered[first : last + 1])
-
-
-def measure_joined_peak_segments(
+def located_valley_universe(
     evaluation: PhysicalPeakEvaluation,
-    other_bounds: tuple[tuple[float, float], ...],
-) -> IntegrationResult | None:
-    """Measure contiguous lobes actually joined to this selection on its XIC."""
-    selected = evaluation.answer.selected_segment
+    search_rt_window: tuple[float, float],
+    discovered_apices_rt_min: Iterable[float],
+) -> PhysicalSegmentUniverse | None:
+    """Cut a discovered peak that holds a located window at its valley.
+
+    A single injection leaves two peaks joined when their valley is too short
+    or too shallow to separate on its own scans; discovery then reports the
+    pair as the peak at their taller apex. A located window carries what one
+    injection cannot: where another peak is expected. Only a segment holding a
+    discovered apex is cut, and only where the window's side holds none; a
+    segment discovery never reported stays whole. The located peak is the
+    highest acquired local maximum in the window, inside the segment holding
+    the query, that lies nearer the query than the segment's apex. As in a
+    separable valley, zero scans are censored from its shape. The lowest acquired scan
+    between it and the highest scan on the apex side is a valley if it lies
+    SEPARABLE_VALLEY_NOISE_SIGMA short-scale noise sigmas below both, the
+    located peak rises from it over at least one acquired scan (the scan after
+    one dropped scan is not a peak), and the query is on the located peak's
+    side of it. The segment
+    is then measured as its two sides, which share the valley scan as a
+    separable cut does and carry LOCATED_VALLEY_EVIDENCE. None without such a
+    segment, peak and valley.
+    """
     prepared = evaluation.retained_prepared_signal
-    if selected is None or prepared is None:
+    universe = evaluation.segment_universe
+    if prepared is None or universe.state != "available":
         return None
-    envelope = peak_envelope(evaluation.segment_universe, selected)
-    start = stop = envelope.index(selected)
-
-    def joined(segment: PhysicalSegment) -> bool:
-        return any(
-            segment.left_rt_min <= left < right <= segment.right_rt_min
-            for left, right in other_bounds
-        )
-
-    while start and joined(envelope[start - 1]):
-        start -= 1
-    while stop + 1 < len(envelope) and joined(envelope[stop + 1]):
-        stop += 1
-    segments = envelope[start : stop + 1]
-    if len(segments) == 1:
-        return evaluation.integration
-    first, last = segments[0], segments[-1]
-    top = max(segments, key=lambda item: (item.height, -item.start_index))
-    envelope = PhysicalSegment(
-        start_index=first.start_index,
-        end_index=last.end_index,
-        apex_index=top.apex_index,
-        left_rt_min=first.left_rt_min,
-        right_rt_min=last.right_rt_min,
-        apex_rt_min=top.apex_rt_min,
-        height=top.height,
-        scan_support_count=last.end_index - first.start_index,
-        area_counts_seconds=sum(item.area_counts_seconds for item in segments),
-        evidence_sources=tuple(
-            sorted({source for item in segments for source in item.evidence_sources})
+    start_rt, end_rt = search_rt_window
+    query = evaluation.question.query_rt_min
+    held = [
+        item
+        for item in universe.segments
+        if item.left_rt_min <= query <= item.right_rt_min
+    ]
+    if len(held) != 1:
+        return None
+    (segment,) = held
+    discovered = [
+        apex
+        for apex in discovered_apices_rt_min
+        if segment.left_rt_min <= apex <= segment.right_rt_min
+    ]
+    if not discovered:
+        return None
+    rt = np.asarray(prepared.rt, dtype=float)
+    raw = np.asarray(prepared.raw, dtype=float)
+    scans = np.arange(segment.start_index, segment.end_index)
+    scans = scans[raw[scans] > 0.0]
+    apex_distance = abs(segment.apex_rt_min - query)
+    located = [
+        int(scans[k])
+        for k in range(1, len(scans) - 1)
+        if start_rt <= rt[scans[k]] <= end_rt
+        and abs(rt[scans[k]] - query) < apex_distance
+        and raw[scans[k]] >= raw[scans[k - 1]]
+        and raw[scans[k]] >= raw[scans[k + 1]]
+    ]
+    if not located:
+        return None
+    peak = max(located, key=lambda index: (raw[index], -index))
+    side = (
+        scans[scans < peak] if segment.apex_rt_min < rt[peak] else scans[scans > peak]
+    )
+    if not len(side):
+        return None
+    other = int(max(side, key=lambda index: (raw[index], -index)))
+    first, last = sorted((other, peak))
+    between = scans[(scans > first) & (scans < last)]
+    if not len(between):
+        return None
+    cut = int(between[np.argmin(raw[between])])
+    if (rt[cut] - query) * (rt[cut] - rt[peak]) <= 0:
+        return None
+    if np.count_nonzero((scans > min(cut, peak)) & (scans < max(cut, peak))) < 1:
+        return None
+    span = slice(segment.start_index, segment.end_index)
+    sigma = short_scale_noise_sigma(rt[span], raw[span]) or 0.0
+    if raw[cut] > min(raw[first], raw[last]) - SEPARABLE_VALLEY_NOISE_SIGMA * sigma:
+        return None
+    if cut < peak:
+        lobe = (rt[cut], rt[segment.end_index - 1])
+    else:
+        lobe = (rt[segment.start_index], rt[cut])
+    if any(lobe[0] < apex < lobe[1] for apex in discovered):
+        return None
+    sides = measure_chrom_peak_components(
+        rt,
+        np.asarray(prepared.positive_signal, dtype=float),
+        np.zeros_like(rt),
+        components=((segment.start_index, cut + 1), (cut, segment.end_index)),
+        policy=_physical_segment_policy(prepared.profile),
+    )
+    return replace(
+        universe,
+        segments=tuple(
+            sorted(
+                (
+                    *(item for item in universe.segments if item != segment),
+                    *(
+                        replace(
+                            _physical_segment_from_chrom(item),
+                            evidence_sources=(
+                                *item.evidence_sources,
+                                LOCATED_VALLEY_EVIDENCE,
+                            ),
+                        )
+                        for item in sides
+                    ),
+                ),
+                key=lambda item: item.start_index,
+            )
         ),
     )
-    return _physical_raw_descriptor_projection(prepared, envelope)
+
+
+def located_valley_lobe(
+    evaluation: PhysicalPeakEvaluation | None,
+) -> tuple[float, float] | None:
+    """The RT span of a selected side of a located valley cut, else None."""
+    selected = None if evaluation is None else evaluation.answer.selected_segment
+    if selected is None or LOCATED_VALLEY_EVIDENCE not in selected.evidence_sources:
+        return None
+    return selected.left_rt_min, selected.right_rt_min
+
+
+def measure_physical_span(
+    evaluation: PhysicalPeakEvaluation,
+    rt_span: tuple[float, float],
+) -> IntegrationResult | None:
+    """Measure the scans of an evaluated trace inside ``rt_span`` as one peak.
+
+    The span's ends are acquired scans; a bound between scans moves inward.
+    None without a retained signal or with fewer than two scans in the span.
+    """
+    prepared = evaluation.retained_prepared_signal
+    if prepared is None:
+        return None
+    rt = np.asarray(prepared.rt, dtype=float)
+    start = int(np.searchsorted(rt, rt_span[0] - _SCAN_RT_TOLERANCE, side="left"))
+    end = int(np.searchsorted(rt, rt_span[1] + _SCAN_RT_TOLERANCE, side="right"))
+    if end - start < 2:
+        return None
+    (measured,) = measure_chrom_peak_components(
+        rt,
+        np.asarray(prepared.positive_signal, dtype=float),
+        np.zeros_like(rt),
+        components=((start, end),),
+        policy=_physical_segment_policy(prepared.profile),
+    )
+    return _physical_raw_descriptor_projection(
+        prepared, _physical_segment_from_chrom(measured)
+    )
 
 
 def _physical_raw_descriptor_projection(
