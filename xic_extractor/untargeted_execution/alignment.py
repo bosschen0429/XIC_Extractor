@@ -2,22 +2,17 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from pathlib import Path
 
 from xic_extractor.acquisition.raw_paths import existing_raw_paths
-from xic_extractor.configuration.execution_profile import ExecutionProfile
 from xic_extractor.configuration.signal_processing_profile import (
     SignalProcessingProfile,
 )
 from xic_extractor.discovery.input_source import DiscoveryInputSource
-from xic_extractor.discovery.processing_run_spec_adapter import (
-    fingerprint_acquisition_sources,
-)
 from xic_extractor.discovery.settings import DiscoverySettings
 from xic_extractor.discovery.store import DiscoveryBatchInput
 from xic_extractor.execution.timing import TimingRecorder
-from xic_extractor.processing_identity import AcquisitionSourceExpectation
+from xic_extractor.processing_identity import build_local_acquisition_source_identity
 from xic_extractor.samples.analysis_set import (
     AnalysisSet,
     injection_sequence_for_entries,
@@ -40,9 +35,6 @@ def prepare_untargeted_alignment_inputs(
     sample_metadata: AnalysisSet | tuple[SampleMetadata, ...] | None = None,
     timing_recorder: TimingRecorder | None = None,
     signal_processing_profile: SignalProcessingProfile,
-    execution: ExecutionProfile,
-    verified_acquisition_sources: Mapping[str, AcquisitionSourceExpectation]
-    | None = None,
 ) -> UntargetedInputPlan:
     """Prepare Discovery-backed inputs without scheduling Backfill or outputs."""
     raw_paths = existing_raw_paths(
@@ -99,24 +91,9 @@ def prepare_untargeted_alignment_inputs(
         retained_sample_metadata = tuple(entry.metadata for entry in entries)
     recorder = timing_recorder or TimingRecorder.disabled("alignment")
     output_dir.mkdir(parents=True, exist_ok=True)
-    with recorder.stage("alignment.verify_acquisition_sources"):
-        expectations = fingerprint_acquisition_sources(
-            ordered_raw_paths,
-            fingerprint_threads=execution.alignment_workers,
-            verified_acquisition_sources=verified_acquisition_sources,
-        )
-        changed = [
-            stem
-            for stem, expectation in zip(
-                discovery_batch.sample_order, expectations, strict=True
-            )
-            if expectation.source != discovery_batch.samples[stem].acquisition_source
-        ]
-        if changed:
-            raise ValueError(
-                "RAW changed after Discovery; regenerate Discovery for: "
-                + ", ".join(changed)
-            )
+    sources = tuple(
+        build_local_acquisition_source_identity(path) for path in ordered_raw_paths
+    )
     with recorder.stage("alignment.prepare_feature_inputs") as stage:
         stage.metrics["feature_candidate_count"] = len(
             peaks_by_sample.feature_candidate_ids()
@@ -129,7 +106,7 @@ def prepare_untargeted_alignment_inputs(
             settings=settings,
             dll_dir=dll_dir,
             profile=signal_processing_profile,
-            acquisition_source_expectations=expectations,
+            acquisition_sources=sources,
             ms1_scans_by_sample={
                 stem: scans
                 for stem in discovery_batch.sample_order

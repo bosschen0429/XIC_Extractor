@@ -12,14 +12,7 @@ from xic_extractor.applications.targeted.application import (
 )
 from xic_extractor.configuration.models import ExtractionConfig, Target
 from xic_extractor.extraction.result_models import RunOutput
-from xic_extractor.extraction.targeted_inputs import (
-    THERMO_RAW_ACQUISITION_FORMAT,
-    THERMO_RAW_OBSERVATION_NAMESPACE,
-)
-from xic_extractor.processing_identity import (
-    AcquisitionSourceExpectation,
-    build_acquisition_source_identity,
-)
+from xic_extractor.processing_identity import build_local_acquisition_source_identity
 
 
 @pytest.fixture(autouse=True)
@@ -182,22 +175,7 @@ def test_process_file_opens_raw_with_expected_acquisition_source(
     config = _config(tmp_path)
     raw_path = config.data_dir / "SampleA.raw"
     raw_path.write_bytes(b"identity-bound-raw")
-    source = build_acquisition_source_identity(
-        raw_path,
-        acquisition_format=THERMO_RAW_ACQUISITION_FORMAT,
-        observation_namespace=THERMO_RAW_OBSERVATION_NAMESPACE,
-    )
-    stat = raw_path.stat()
-    expectation = AcquisitionSourceExpectation(
-        source=source,
-        path_identity=(
-            stat.st_dev,
-            stat.st_ino,
-            stat.st_size,
-            stat.st_mtime_ns,
-            stat.st_ctime_ns,
-        ),
-    )
+    source = build_local_acquisition_source_identity(raw_path)
     captured = {}
 
     class _OpenedRaw:
@@ -212,13 +190,11 @@ def test_process_file_opens_raw_with_expected_acquisition_source(
         actual_dll_dir,
         *,
         expected_acquisition_source,
-        _expected_path_identity,
         mass_recalibration,
     ):
         captured["path"] = actual_path
         captured["dll_dir"] = actual_dll_dir
         captured["source"] = expected_acquisition_source
-        captured["path_identity"] = _expected_path_identity
         return _OpenedRaw()
 
     monkeypatch.setattr(_OPEN_RAW_SEAM, open_raw)
@@ -227,7 +203,7 @@ def test_process_file_opens_raw_with_expected_acquisition_source(
         config,
         [],
         raw_path,
-        expected_acquisition_source=expectation,
+        expected_acquisition_source=source,
     )
 
     assert file_result.sample_name == "SampleA"
@@ -236,7 +212,6 @@ def test_process_file_opens_raw_with_expected_acquisition_source(
         "path": raw_path,
         "dll_dir": config.dll_dir,
         "source": source,
-        "path_identity": expectation.path_identity,
     }
 
 

@@ -11,7 +11,7 @@ from typing import Any
 from xic_extractor.configuration.models import ExtractionConfig, Target
 from xic_extractor.execution.workers import execute_process_jobs
 from xic_extractor.extraction.result_models import RawFileExtractionResult
-from xic_extractor.processing_identity import AcquisitionSourceExpectation
+from xic_extractor.processing_identity import AcquisitionSourceIdentity
 
 
 @dataclass(frozen=True)
@@ -20,7 +20,7 @@ class RawFileJob:
     raw_path: Path
     config: ExtractionConfig
     targets: tuple[Target, ...]
-    expected_acquisition_source: AcquisitionSourceExpectation | None = None
+    expected_acquisition_source: AcquisitionSourceIdentity | None = None
 
 
 @dataclass(frozen=True)

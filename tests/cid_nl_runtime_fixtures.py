@@ -15,7 +15,6 @@ from tests.cid_nl_raw_fixture import (
 )
 from tests.discovery_store_fixtures import SampleRecords, write_discovery
 from tests.raw_header_fakes import install_fake_raw_headers
-from xic_extractor.configuration.execution_profile import ExecutionProfile
 from xic_extractor.configuration.signal_processing_profile import (
     SignalProcessingProfile,
 )
@@ -28,10 +27,6 @@ from xic_extractor.processing_identity import (
     build_local_acquisition_source_identity,
 )
 from xic_extractor.raw.reader import EXPECTED_THERMO_DLLS, open_raw
-from xic_extractor.raw.source_binding import (
-    THERMO_RAW_ACQUISITION_FORMAT,
-    THERMO_RAW_OBSERVATION_NAMESPACE,
-)
 from xic_extractor.samples.metadata import SampleMetadata
 from xic_extractor.untargeted_execution.alignment import (
     prepare_untargeted_alignment_inputs,
@@ -43,11 +38,7 @@ from xic_extractor.untargeted_execution.partition import workers as partition_wo
 
 def raw_acquisition_source(raw_path: Path) -> AcquisitionSourceIdentity:
     """The acquisition identity Alignment expects for a fixture RAW file."""
-    return build_local_acquisition_source_identity(
-        raw_path,
-        acquisition_format=THERMO_RAW_ACQUISITION_FORMAT,
-        observation_namespace=THERMO_RAW_OBSERVATION_NAMESPACE,
-    )
+    return build_local_acquisition_source_identity(raw_path)
 
 
 def persisted_sample(
@@ -117,7 +108,6 @@ def prepare_persisted_discovery_plan(
         settings=settings,
         sample_metadata=sample_metadata,
         signal_processing_profile=signal_processing_profile,
-        execution=ExecutionProfile(alignment_workers=1, backend="thread"),
     )
 
 
@@ -155,7 +145,6 @@ def install_runtime_raws(
         *,
         mass_recalibration="none",
         expected_acquisition_source,
-        _expected_path_identity=None,
         prepared_mass_recalibration=None,
         ms1_scan_numbers=None,
         centroid_index_dir=None,
@@ -169,7 +158,6 @@ def install_runtime_raws(
             dll_dir,
             mass_recalibration=mass_recalibration,
             expected_acquisition_source=expected_acquisition_source,
-            _expected_path_identity=_expected_path_identity,
             prepared_mass_recalibration=prepared_mass_recalibration,
             ms1_scan_numbers=ms1_scan_numbers,
             centroid_index_dir=centroid_index_dir,

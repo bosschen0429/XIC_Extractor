@@ -43,11 +43,7 @@ def acquisition_source(directory: Path, sample_stem: str) -> AcquisitionSourceId
     source = directory / f"{sample_stem}.acquisition"
     source.parent.mkdir(parents=True, exist_ok=True)
     source.write_bytes(f"acquisition:{sample_stem}".encode())
-    return build_local_acquisition_source_identity(
-        source,
-        acquisition_format="thermo_raw",
-        observation_namespace="thermo_raw_file_reader:Device.MS:1",
-    )
+    return build_local_acquisition_source_identity(source)
 
 
 def event(

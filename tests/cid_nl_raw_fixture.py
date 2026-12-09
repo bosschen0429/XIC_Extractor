@@ -27,10 +27,6 @@ from xic_extractor.processing_identity import (
     build_local_acquisition_source_identity,
 )
 from xic_extractor.raw.reader import EXPECTED_THERMO_DLLS, RawFileHandle, open_raw
-from xic_extractor.raw.source_binding import (
-    THERMO_RAW_ACQUISITION_FORMAT,
-    THERMO_RAW_OBSERVATION_NAMESPACE,
-)
 from xic_extractor.spectra.ms2_scan_models import Ms2Scan, Ms2ScanEvent
 from xic_extractor.spectra.xic_models import XICRequest, XICTrace
 
@@ -58,11 +54,7 @@ def _current_candidates(
     source = raw.acquisition_source
     if source is None:
         source = (
-            build_local_acquisition_source_identity(
-                raw_file,
-                acquisition_format=THERMO_RAW_ACQUISITION_FORMAT,
-                observation_namespace=THERMO_RAW_OBSERVATION_NAMESPACE,
-            )
+            build_local_acquisition_source_identity(raw_file)
             if raw_file.exists()
             else fake_acquisition_source()
         )
@@ -83,11 +75,7 @@ def fake_acquisition_source() -> AcquisitionSourceIdentity:
     with tempfile.TemporaryDirectory() as directory:
         raw_path = Path(directory) / "sample.raw"
         raw_path.write_bytes(b"owner-bound-discovery")
-        return build_local_acquisition_source_identity(
-            raw_path,
-            acquisition_format=THERMO_RAW_ACQUISITION_FORMAT,
-            observation_namespace=THERMO_RAW_OBSERVATION_NAMESPACE,
-        )
+        return build_local_acquisition_source_identity(raw_path)
 
 
 def _settings() -> DiscoverySettings:

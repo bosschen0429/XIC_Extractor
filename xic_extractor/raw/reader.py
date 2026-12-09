@@ -30,13 +30,6 @@ from xic_extractor.raw.centroid_index import (
     write_centroid_index,
 )
 from xic_extractor.raw.errors import RawReaderError, RawReaderOpenError
-from xic_extractor.raw.source_binding import (
-    THERMO_MS_CONTROLLER,
-    THERMO_MS_DEVICE,
-    _verify_expected_acquisition_source,
-    _verify_source_path_still_bound,
-    bind_expected_path_identity,
-)
 from xic_extractor.raw.superwindow_source import RawSuperWindowSource
 from xic_extractor.samples.injection_timeline import (
     InjectionHeader,
@@ -775,6 +768,10 @@ class _SourceBoundRawFileHandle(RawFileHandle):
         return self._bound_acquisition_source
 
 
+THERMO_MS_DEVICE = "MS"
+THERMO_MS_CONTROLLER = 1
+
+
 def open_raw(
     path: Path,
     dll_dir: Path,
@@ -786,7 +783,6 @@ def open_raw(
     timing_recorder: TimingRecorder | None = None,
     centroid_index_dir: Path | None = None,
     build_centroid_index: bool = False,
-    _expected_path_identity: tuple[int, int, int, int, int] | None = None,
     _import_module: Callable[[str], Any] = importlib.import_module,
     _thermo: _ThermoApi | None = None,
 ) -> RawFileHandle:
@@ -795,15 +791,10 @@ def open_raw(
         if prepared_mass_recalibration.result.policy is not mass_recalibration:
             raise RawReaderError("prepared mass recalibration uses a different policy")
         if expected_acquisition_source is not None and (
-            expected_acquisition_source
-            != prepared_mass_recalibration.acquisition.source
+            expected_acquisition_source != prepared_mass_recalibration.acquisition
         ):
             raise RawReaderError("prepared mass recalibration belongs to another RAW")
-        expected_acquisition_source = prepared_mass_recalibration.acquisition.source
-        if _expected_path_identity is None:
-            _expected_path_identity = (
-                prepared_mass_recalibration.acquisition.path_identity
-            )
+        expected_acquisition_source = prepared_mass_recalibration.acquisition
     errors = preflight_raw_reader(dll_dir, import_module_func=_import_module)
     if errors:
         raise RawReaderError(" ".join(errors))
@@ -816,15 +807,6 @@ def open_raw(
         raise RawReaderError(
             f"Failed to load Thermo DLL or open raw file: {exc}"
         ) from exc
-    source_binding = (
-        _verify_expected_acquisition_source(path, expected_acquisition_source)
-        if _expected_path_identity is None
-        else bind_expected_path_identity(
-            path,
-            expected_acquisition_source,
-            _expected_path_identity,
-        )
-    )
     raw_file = None
     try:
         raw_file = thermo.raw_file_reader_adapter.FileFactory(str(path))
@@ -838,21 +820,7 @@ def open_raw(
             message,
             cleanup_failed=cleanup_error is not None,
         ) from exc
-    try:
-        _verify_source_path_still_bound(
-            path,
-            source_binding,
-            verify_content=_expected_path_identity is None,
-        )
-    except RawReaderError as exc:
-        cleanup_error = _dispose_after_failed_open(raw_file)
-        if cleanup_error is not None:
-            raise RawReaderOpenError(
-                f"{exc}; vendor cleanup failed: {cleanup_error}",
-                cleanup_failed=True,
-            ) from exc
-        raise RawReaderOpenError(str(exc), cleanup_failed=False) from exc
-    if source_binding is None:
+    if expected_acquisition_source is None:
         unbound = RawFileHandle(raw_file, thermo, mass_recalibration)
         if ms1_scan_numbers is not None:
             unbound.use_ms1_scan_numbers(ms1_scan_numbers)
@@ -860,7 +828,7 @@ def open_raw(
     handle = _SourceBoundRawFileHandle(
         raw_file,
         thermo,
-        source_binding.source,
+        expected_acquisition_source,
         mass_recalibration,
     )
     try:

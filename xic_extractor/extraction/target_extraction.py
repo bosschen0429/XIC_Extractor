@@ -42,7 +42,7 @@ from xic_extractor.peak_detection.physical_peak_evaluation import (
     enumerate_physical_segment_universe,
     prepare_physical_signal,
 )
-from xic_extractor.processing_identity import AcquisitionSourceExpectation
+from xic_extractor.processing_identity import AcquisitionSourceIdentity
 from xic_extractor.raw.reader import open_raw
 from xic_extractor.spectra.ms2_scan_models import Ms2Window
 
@@ -61,7 +61,7 @@ def extract_raw_file_result(
     targets: list[Target],
     raw_path: Path,
     *,
-    expected_acquisition_source: AcquisitionSourceExpectation | None = None,
+    expected_acquisition_source: AcquisitionSourceIdentity | None = None,
 ) -> RawFileExtractionResult:
     from xic_extractor.extraction import result_models
 
@@ -78,7 +78,7 @@ def extract_raw_file_result(
                 label: prepare_acquired_observation(
                     result,
                     acquisition_source_id=(
-                        expected_acquisition_source.source.acquisition_source_id
+                        expected_acquisition_source.acquisition_source_id
                     ),
                 )
                 for label, result in file_result.results.items()
@@ -97,26 +97,17 @@ def process_file(
     targets: list[Target],
     raw_path: Path,
     *,
-    expected_acquisition_source: AcquisitionSourceExpectation | None = None,
+    expected_acquisition_source: AcquisitionSourceIdentity | None = None,
 ) -> tuple[FileResult, list[DiagnosticRecord]]:
     from xic_extractor.extraction import result_models
 
     sample_name = raw_path.stem
     try:
-        raw_context = (
-            open_raw(
-                raw_path,
-                config.dll_dir,
-                mass_recalibration=config.mass_recalibration,
-            )
-            if expected_acquisition_source is None
-            else open_raw(
-                raw_path,
-                config.dll_dir,
-                mass_recalibration=config.mass_recalibration,
-                expected_acquisition_source=expected_acquisition_source.source,
-                _expected_path_identity=expected_acquisition_source.path_identity,
-            )
+        raw_context = open_raw(
+            raw_path,
+            config.dll_dir,
+            mass_recalibration=config.mass_recalibration,
+            expected_acquisition_source=expected_acquisition_source,
         )
         with raw_context as raw:
             if not targets:

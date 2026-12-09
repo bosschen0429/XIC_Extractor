@@ -24,16 +24,10 @@ from xic_extractor.peak_detection.physical_peak_evaluation import (
 )
 from xic_extractor.peak_detection.physical_peak_models import PreparedSignal
 from xic_extractor.processing_identity import (
-    AcquisitionSourceExpectation,
     build_local_acquisition_source_identity,
 )
 from xic_extractor.raw.reader import open_raw
 from xic_extractor.raw.sequence import read_analysis_set
-from xic_extractor.raw.source_binding import (
-    THERMO_RAW_ACQUISITION_FORMAT,
-    THERMO_RAW_OBSERVATION_NAMESPACE,
-    stat_identity,
-)
 from xic_extractor.samples.analysis_set import discover_raw_files, raws_by_name
 from xic_extractor.spectra.mass_recalibration import PreparedRawMassRecalibration
 from xic_extractor.spectra.xic_models import XICTrace
@@ -132,41 +126,29 @@ def acquire_review_xics(
         check_cancel()
         path = selected_paths[sample]
         known = (verified_raws or {}).get(path)
-        state = stat_identity(path.stat())
+        identity = build_local_acquisition_source_identity(path)
         if (
             known is None
-            or known.acquisition.path_identity != state
+            or known.acquisition != identity
             or known.result.policy is not mass_policy
         ):
             known = None
-            identity = build_local_acquisition_source_identity(
-                path,
-                acquisition_format=THERMO_RAW_ACQUISITION_FORMAT,
-                observation_namespace=THERMO_RAW_OBSERVATION_NAMESPACE,
-            )
-            if identity.local_file_revision != state:
-                raise ExplanationError(f"{path.name} 在讀取時被修改，請稍後再試。")
-        else:
-            identity = known.acquisition.source
         with open_raw(
             path,
             dll_dir,
             expected_acquisition_source=identity,
-            _expected_path_identity=state,
             mass_recalibration=mass_policy,
             prepared_mass_recalibration=known,
         ) as raw:
             if verified_raws is not None:
                 verified_raws[path] = PreparedRawMassRecalibration(
-                    AcquisitionSourceExpectation(identity, state),
+                    identity,
                     raw.mass_recalibration_result,
                 )
             lower, upper = raw.acquisition_rt_bounds()
             for label, (mz, tolerance) in coordinates.items():
                 check_cancel()
                 rt, intensity = raw.extract_xic(mz, lower, upper, tolerance)
-                if stat_identity(path.stat()) != state:
-                    raise ExplanationError(f"{path.name} 在讀取時被修改，請稍後再試。")
                 prepared_result = prepare_physical_signal(
                     rt, intensity, profile=profile
                 )

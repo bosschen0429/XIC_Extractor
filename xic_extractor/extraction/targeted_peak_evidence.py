@@ -133,7 +133,6 @@ def build_targeted_peak_evidence(
                 alignment_source="region" if trigger_count else "none",
                 diagnostic_product_absence_reason=reason,
                 trace=trace,
-                best_product_evidence=best,
             )
         )
     return tuple(answers)

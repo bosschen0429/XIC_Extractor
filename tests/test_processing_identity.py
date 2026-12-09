@@ -1,11 +1,9 @@
 from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
-import xic_extractor.processing_identity as processing_identity_module
 from tests.execution_fixtures import in_process_execution
 from tests.raw_header_fakes import install_fake_raw_headers
 from xic_extractor.configuration.models import ExtractionConfig
@@ -14,12 +12,9 @@ from xic_extractor.extraction.targeted_inputs import (
     resolve_targeted_inputs,
 )
 from xic_extractor.processing_identity import (
-    FingerprintCancelledError,
     IdentityContractError,
-    build_acquisition_source_identity,
-    fingerprint_file_content,
+    build_local_acquisition_source_identity,
 )
-from xic_extractor.raw.source_binding import THERMO_RAW_OBSERVATION_NAMESPACE
 from xic_extractor.samples.injection_timeline import InjectionHeader, InjectionSequence
 from xic_extractor.samples.metadata import (
     SAMPLE_METADATA_COLUMNS,
@@ -31,231 +26,6 @@ from xic_extractor.samples.metadata import (
 @pytest.fixture(autouse=True)
 def _placeholder_raw_headers(monkeypatch: pytest.MonkeyPatch) -> None:
     install_fake_raw_headers(monkeypatch)
-
-
-def test_acquisition_source_identity_is_content_bound_not_path_bound(
-    tmp_path: Path,
-) -> None:
-    first = _raw(tmp_path / "first.raw", b"same-acquisition")
-    copied = _raw(tmp_path / "copied.raw", b"same-acquisition")
-
-    first_identity = _source_identity(first)
-    copied_identity = _source_identity(copied)
-
-    assert first_identity == copied_identity
-    assert first_identity.byte_size == len(b"same-acquisition")
-    assert len(first_identity.content_sha256) == 64
-    assert str(first) not in first_identity.acquisition_source_id
-
-
-def test_acquisition_source_identity_changes_on_substitution(
-    tmp_path: Path,
-) -> None:
-    path = _raw(tmp_path / "sample.raw", b"first-content")
-    first = _source_identity(path)
-
-    path.write_bytes(b"mutated-content")
-    mutated = _source_identity(path)
-
-    assert mutated.acquisition_source_id != first.acquisition_source_id
-    assert mutated.content_sha256 != first.content_sha256
-
-
-def test_fingerprint_observer_reports_measured_calls_bytes_and_time(
-    tmp_path: Path,
-) -> None:
-    path = _raw(tmp_path / "sample.raw", b"measured-content")
-    observations: list[dict[str, object]] = []
-
-    fingerprint = fingerprint_file_content(path, observation=observations.append)
-
-    assert fingerprint.byte_size == len(b"measured-content")
-    assert observations == [
-        {
-            "metric": "fingerprint",
-            "scope": str(path),
-            "calls": 1,
-            "bytes": len(b"measured-content"),
-            "elapsed_sec": observations[0]["elapsed_sec"],
-            "availability": "measured",
-            "reason": "",
-        }
-    ]
-    assert isinstance(observations[0]["elapsed_sec"], float)
-
-
-def test_fingerprint_cancellation_is_checked_between_chunks(tmp_path: Path) -> None:
-    path = _raw(tmp_path / "sample.raw", b"x" * (2 * 1024 * 1024))
-
-    with pytest.raises(FingerprintCancelledError, match="was cancelled"):
-        fingerprint_file_content(path, should_cancel=lambda: True)
-
-
-@pytest.mark.parametrize("path_kind", ["invalid", "missing", "directory"])
-def test_fingerprint_observer_reports_each_pre_read_failure_once(
-    tmp_path: Path,
-    path_kind: str,
-) -> None:
-    if path_kind == "invalid":
-        path = None
-    elif path_kind == "missing":
-        path = tmp_path / "missing.raw"
-    else:
-        path = tmp_path / "directory.raw"
-        path.mkdir()
-    observations: list[dict[str, object]] = []
-
-    with pytest.raises(IdentityContractError):
-        fingerprint_file_content(  # type: ignore[arg-type]
-            path,
-            observation=observations.append,
-        )
-
-    assert len(observations) == 1
-    assert observations[0]["availability"] == "failed"
-    assert observations[0]["calls"] == 1
-    assert observations[0]["bytes"] in {None, 0}
-
-
-def test_fingerprint_observer_failure_does_not_change_identity_semantics(
-    tmp_path: Path,
-) -> None:
-    path = _raw(tmp_path / "sample.raw", b"stable-content")
-
-    fingerprint = fingerprint_file_content(
-        path,
-        observation=lambda _event: (_ for _ in ()).throw(RuntimeError("diagnostic")),
-    )
-
-    assert fingerprint.byte_size == len(b"stable-content")
-
-
-def test_source_path_replacement_during_hash_fails_closed(
-    tmp_path: Path,
-    monkeypatch,
-) -> None:
-    path = _raw(tmp_path / "sample.raw", b"original-content")
-    original_stat = Path.stat
-
-    class DifferentFileIdentity:
-        def __init__(self, observed) -> None:
-            self.st_dev = observed.st_dev
-            self.st_ino = observed.st_ino + 1
-
-    def replaced_path_stat(self, *args, **kwargs):
-        observed = original_stat(self, *args, **kwargs)
-        if self == path:
-            return DifferentFileIdentity(observed)
-        return observed
-
-    monkeypatch.setattr(Path, "stat", replaced_path_stat)
-    observations: list[dict[str, object]] = []
-
-    with pytest.raises(IdentityContractError, match="replaced"):
-        fingerprint_file_content(path, observation=observations.append)
-
-    assert len(observations) == 1
-    assert observations[0]["availability"] == "failed"
-    assert observations[0]["bytes"] == len(b"original-content")
-    assert "replaced" in str(observations[0]["reason"])
-
-
-def test_source_handle_mutation_reports_failed_fingerprint_observation(
-    tmp_path: Path,
-    monkeypatch,
-) -> None:
-    path = _raw(tmp_path / "sample.raw", b"original-content")
-    original_fstat = processing_identity_module.os.fstat
-    calls = 0
-
-    def changed_fstat(fd):
-        nonlocal calls
-        observed = original_fstat(fd)
-        calls += 1
-        if calls == 1:
-            return observed
-        values = {
-            field: getattr(observed, field)
-            for field in (
-                "st_mode",
-                "st_dev",
-                "st_ino",
-                "st_size",
-                "st_mtime_ns",
-                "st_ctime_ns",
-            )
-        }
-        values["st_mtime_ns"] += 1
-        return SimpleNamespace(**values)
-
-    monkeypatch.setattr(processing_identity_module.os, "fstat", changed_fstat)
-    observations: list[dict[str, object]] = []
-
-    with pytest.raises(IdentityContractError, match="mutated"):
-        fingerprint_file_content(path, observation=observations.append)
-
-    assert len(observations) == 1
-    assert observations[0]["availability"] == "failed"
-    assert observations[0]["bytes"] == len(b"original-content")
-    assert "mutated" in str(observations[0]["reason"])
-
-
-def test_source_size_drift_reports_failed_fingerprint_observation(
-    tmp_path: Path,
-    monkeypatch,
-) -> None:
-    path = _raw(tmp_path / "sample.raw", b"original-content")
-    original_fstat = processing_identity_module.os.fstat
-
-    def wrong_size_fstat(fd):
-        observed = original_fstat(fd)
-        return SimpleNamespace(
-            st_mode=observed.st_mode,
-            st_dev=observed.st_dev,
-            st_ino=observed.st_ino,
-            st_size=observed.st_size + 1,
-            st_mtime_ns=observed.st_mtime_ns,
-            st_ctime_ns=observed.st_ctime_ns,
-        )
-
-    monkeypatch.setattr(processing_identity_module.os, "fstat", wrong_size_fstat)
-    observations: list[dict[str, object]] = []
-
-    with pytest.raises(IdentityContractError, match="byte size changed"):
-        fingerprint_file_content(path, observation=observations.append)
-
-    assert len(observations) == 1
-    assert observations[0]["availability"] == "failed"
-    assert observations[0]["bytes"] == len(b"original-content")
-    assert "byte size changed" in str(observations[0]["reason"])
-
-
-def test_source_identity_allows_path_stat_metadata_lag_for_same_file(
-    tmp_path: Path,
-    monkeypatch,
-) -> None:
-    path = _raw(tmp_path / "sample.raw", b"stable-content")
-    original_stat = Path.stat
-
-    class SameFileWithLaggingMetadata:
-        def __init__(self, observed) -> None:
-            self.st_dev = observed.st_dev
-            self.st_ino = observed.st_ino
-            self.st_size = observed.st_size
-            self.st_mtime_ns = observed.st_mtime_ns + 1
-            self.st_ctime_ns = observed.st_ctime_ns + 1
-
-    def lagging_stat(self, *args, **kwargs):
-        observed = original_stat(self, *args, **kwargs)
-        if self == path:
-            return SameFileWithLaggingMetadata(observed)
-        return observed
-
-    monkeypatch.setattr(Path, "stat", lagging_stat)
-
-    identity = _source_identity(path)
-
-    assert identity.byte_size == len(b"stable-content")
 
 
 def test_targeted_sources_use_local_revision_without_reading_raw_content(
@@ -274,7 +44,6 @@ def test_targeted_sources_use_local_revision_without_reading_raw_content(
     monkeypatch.setattr(Path, "open", reject_content_read)
     source = _sources([path], injection_order={"sample_a": 1})["sample_a"]
     state = path.stat()
-    assert source.content_sha256 is None
     assert source.local_file_revision == (
         state.st_dev,
         state.st_ino,
@@ -300,8 +69,13 @@ def test_missing_ambiguous_or_rebound_inputs_fail_closed(tmp_path: Path) -> None
             injection_order={"sample_a": 1, "sample_b": 1},
         )
 
-    with pytest.raises(IdentityContractError, match="unable to hash"):
-        _source_identity(tmp_path / "missing.raw")
+    with pytest.raises(IdentityContractError, match="unable to stat"):
+        build_local_acquisition_source_identity(tmp_path / "missing.raw")
+
+    directory = tmp_path / "folder.raw"
+    directory.mkdir()
+    with pytest.raises(IdentityContractError, match="regular file"):
+        build_local_acquisition_source_identity(directory)
 
 
 def test_sample_metadata_alias_projection_binds_targeted_sources(
@@ -409,14 +183,6 @@ def test_targeted_and_untargeted_read_one_sequence_owner(
 def _sources(paths: list[Path], *, injection_order: dict[str, int]):
     return build_targeted_acquisition_sources(
         raw_paths=paths, injections=InjectionSequence(injection_order)
-    )
-
-
-def _source_identity(path: Path):
-    return build_acquisition_source_identity(
-        path,
-        acquisition_format="thermo_raw",
-        observation_namespace=THERMO_RAW_OBSERVATION_NAMESPACE,
     )
 
 

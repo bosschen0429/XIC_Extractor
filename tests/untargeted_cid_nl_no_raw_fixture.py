@@ -13,10 +13,6 @@ from xic_extractor.processing_identity import (
     AcquisitionSourceIdentity,
     build_local_acquisition_source_identity,
 )
-from xic_extractor.raw.source_binding import (
-    THERMO_RAW_ACQUISITION_FORMAT,
-    THERMO_RAW_OBSERVATION_NAMESPACE,
-)
 from xic_extractor.samples.metadata import (
     SampleMetadata,
     SampleRole,
@@ -69,19 +65,7 @@ def build_untargeted_cid_nl_no_raw_fixture(
     ):
         source_path = tmp_path / f"{sample_stem}.synthetic"
         source_path.write_bytes(f"untargeted-cid-nl-no-raw:{sample_stem}".encode())
-        sources[sample_stem] = build_local_acquisition_source_identity(
-            source_path,
-            acquisition_format=(
-                THERMO_RAW_ACQUISITION_FORMAT
-                if thermo_raw_sources
-                else "synthetic_no_raw"
-            ),
-            observation_namespace=(
-                THERMO_RAW_OBSERVATION_NAMESPACE
-                if thermo_raw_sources
-                else f"untargeted-cid-nl:{sample_stem}"
-            ),
-        )
+        sources[sample_stem] = build_local_acquisition_source_identity(source_path)
         metadata.append(
             SampleMetadata(
                 sample_name=sample_stem,

@@ -133,13 +133,11 @@ class _BatchSamplePhaseState:
 
 
 def _open_job_raw(job: UntargetedPartitionJob) -> RawFileHandle:
-    expectation = job.acquisition_source_expectation
     return open_raw(
         job.raw_path,
         job.dll_dir,
         mass_recalibration=job.settings.mass_recalibration,
-        expected_acquisition_source=expectation.source,
-        _expected_path_identity=expectation.path_identity,
+        expected_acquisition_source=job.acquisition_source,
         prepared_mass_recalibration=job.prepared_mass_recalibration,
         ms1_scan_numbers=job.ms1_scan_numbers,
         centroid_index_dir=job.centroid_index_dir,
@@ -163,7 +161,7 @@ def _execute_initial_assessment_batch(
             regions = acquire_cid_nl_sample_regions(
                 raw,
                 sample=job.sample,
-                acquisition_source=job.acquisition_source_expectation.source,
+                acquisition_source=job.acquisition_source,
                 regions=phase.regions,
                 events=(
                     event
@@ -183,7 +181,7 @@ def _execute_initial_assessment_batch(
         results = assess_sample_regions(
             regions=regions,
             sample=job.sample,
-            acquisition_source=job.acquisition_source_expectation.source,
+            acquisition_source=job.acquisition_source,
             scopes=tuple(
                 (state.job.method_subject, _request_subject_candidates(state.job))
                 for state in states
@@ -319,7 +317,7 @@ def _execute_backfill_batch(phase: _BatchSamplePhaseState) -> None:
         )
         trace_batch = active_acquire(
             sample=first.sample,
-            acquisition_source=first.acquisition_source_expectation.source,
+            acquisition_source=first.acquisition_source,
             backfill_requests=tuple(
                 target for state in pending for target in state.backfill_targets
             ),
@@ -332,7 +330,7 @@ def _execute_backfill_batch(phase: _BatchSamplePhaseState) -> None:
             for target in state.backfill_targets:
                 backfill = backfill_untargeted_cid_nl_sample_subject(
                     sample=state.job.sample,
-                    acquisition_source=state.job.acquisition_source_expectation.source,
+                    acquisition_source=state.job.acquisition_source,
                     method_subject=state.job.method_subject,
                     group_center_rt=target.center_rt,
                     localization=target.localization,

@@ -42,7 +42,6 @@ class CandidateMS2Evidence:
     nearest_product_base_ratio: float | None = None
     nearest_product_mz: float | None = None
     trace: MS2TraceEvidence = field(default_factory=empty_ms2_trace_evidence)
-    best_product_evidence: MS2ProductEvidence | None = None
 
     def __deepcopy__(self, memo: dict[int, object]) -> CandidateMS2Evidence:
         return self

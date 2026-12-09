@@ -287,9 +287,7 @@ def materialize_untargeted_partition(
                 raw_path=context.raw_paths_by_sample[stem],
                 dll_dir=plan.dll_dir,
                 signal_processing_profile=context.signal_processing_profile,
-                acquisition_source_expectation=context.acquisition_sources_by_sample[
-                    stem
-                ],
+                acquisition_source=context.acquisition_sources_by_sample[stem],
                 subject_partition=subject_batch,
                 support_candidates=support[stem],
                 ms1_scan_numbers=context.ms1_scans_by_sample.get(stem),

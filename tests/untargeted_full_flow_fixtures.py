@@ -13,10 +13,6 @@ from xic_extractor.configuration.mass_recalibration import MassRecalibrationResu
 from xic_extractor.mass_accuracy import absolute_ppm_error
 from xic_extractor.presets.delta_mass import resolve_delta_mass_discovery
 from xic_extractor.processing_identity import build_local_acquisition_source_identity
-from xic_extractor.raw.source_binding import (
-    THERMO_RAW_ACQUISITION_FORMAT,
-    THERMO_RAW_OBSERVATION_NAMESPACE,
-)
 from xic_extractor.spectra.ms1_scan_index import build_ms1_scan_index
 from xic_extractor.spectra.xic_models import XICTrace
 
@@ -116,9 +112,7 @@ def install_full_flow_raws(
         **_kwargs,
     ):
         source = expected_acquisition_source or build_local_acquisition_source_identity(
-            path,
-            acquisition_format=THERMO_RAW_ACQUISITION_FORMAT,
-            observation_namespace=THERMO_RAW_OBSERVATION_NAMESPACE,
+            path
         )
         raw = DiagnosticRaw(path, source, mass_recalibration)
         opened[path.resolve()].append(raw)

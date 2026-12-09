@@ -40,10 +40,6 @@ from xic_extractor.execution.timing import TimingRecord, TimingRecorder
 from xic_extractor.processing_identity import (
     build_local_acquisition_source_identity,
 )
-from xic_extractor.raw.source_binding import (
-    THERMO_RAW_ACQUISITION_FORMAT,
-    THERMO_RAW_OBSERVATION_NAMESPACE,
-)
 from xic_extractor.spectra.xic_models import XICTrace
 
 
@@ -664,8 +660,6 @@ def test_batch_pipeline_binds_production_open_to_raw_content_and_recorder(
     assert dll_dir == tmp_path / "dll"
     assert source == build_local_acquisition_source_identity(
         raw_path,
-        acquisition_format=THERMO_RAW_ACQUISITION_FORMAT,
-        observation_namespace=THERMO_RAW_OBSERVATION_NAMESPACE,
     )
     assert raw.closed is True
 

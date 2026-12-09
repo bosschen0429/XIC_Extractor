@@ -8,7 +8,7 @@ from xic_extractor.acquisition.contract import (
     acquire_trace_batch,
     mint_trace_acquisition_capability,
 )
-from xic_extractor.processing_identity import build_acquisition_source_identity
+from xic_extractor.processing_identity import build_local_acquisition_source_identity
 from xic_extractor.spectra.xic_models import XICRequest, XICTrace
 
 
@@ -150,8 +150,4 @@ def test_batch_trace_contract_rejects_mismatched_or_multidimensional_arrays(
 def _source(tmp_path: Path):
     path = tmp_path / "source.fixture"
     path.write_bytes(b"no-raw-source")
-    return build_acquisition_source_identity(
-        path,
-        acquisition_format="fixture",
-        observation_namespace="package0:no-raw",
-    )
+    return build_local_acquisition_source_identity(path)

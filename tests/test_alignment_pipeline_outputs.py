@@ -127,13 +127,6 @@ def test_writer_instrumentation_preserves_output_bytes(
         **writer_kwargs,
     )
 
-    import xic_extractor.processing_identity as identity
-
-    def reject_diagnostic_hash(*_args, **_kwargs):
-        raise OSError("diagnostic hash unavailable")
-
-    monkeypatch.setattr(identity, "fingerprint_file_content", reject_diagnostic_hash)
-
     _write(
         candidate_outputs,
         *writer_args,

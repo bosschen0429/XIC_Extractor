@@ -33,7 +33,7 @@ from xic_extractor.peak_detection.cid_nl_method_subject import (
     CidNlMethodSubject,
     UntargetedCidNlMethodSubjectBatch,
 )
-from xic_extractor.processing_identity import AcquisitionSourceExpectation
+from xic_extractor.processing_identity import AcquisitionSourceIdentity
 from xic_extractor.samples.metadata import SampleMetadata
 from xic_extractor.untargeted_execution.partition.cid_nl_backfill_acquisition import (
     UntargetedCidNlBackfillAttemptResult,
@@ -81,7 +81,7 @@ class UntargetedPartitionJob:
     dll_dir: Path
     work_unit_key: str
     signal_processing_profile: SignalProcessingProfile
-    acquisition_source_expectation: AcquisitionSourceExpectation = field(compare=False)
+    acquisition_source: AcquisitionSourceIdentity = field(compare=False)
     centroid_index_dir: Path | None = field(default=None, compare=False, repr=False)
     subject_partition: UntargetedCidNlMethodSubjectBatch | None = None
     support_candidates: tuple[DiscoveryPeak, ...] = ()
@@ -135,7 +135,7 @@ def build_sample_jobs(
     raw_path: Path,
     dll_dir: Path,
     signal_processing_profile: SignalProcessingProfile,
-    acquisition_source_expectation: AcquisitionSourceExpectation,
+    acquisition_source: AcquisitionSourceIdentity,
     subject_partition: UntargetedCidNlMethodSubjectBatch | None = None,
     support_candidates: tuple[DiscoveryPeak, ...] = (),
     prepared_mass_recalibration: PreparedRawMassRecalibration | None = None,
@@ -160,7 +160,7 @@ def build_sample_jobs(
         subject_partition=subject_partition,
         support_candidates=support_candidates,
         signal_processing_profile=signal_processing_profile,
-        acquisition_source_expectation=acquisition_source_expectation,
+        acquisition_source=acquisition_source,
         prepared_mass_recalibration=prepared_mass_recalibration,
         ms1_scan_numbers=ms1_scan_numbers,
         centroid_index_dir=centroid_index_dir,

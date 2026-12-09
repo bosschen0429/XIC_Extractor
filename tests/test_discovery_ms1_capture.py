@@ -31,11 +31,7 @@ from xic_extractor.discovery.ms1_capture import (
 from xic_extractor.discovery.settings import DiscoverySettings
 from xic_extractor.processing_identity import (
     AcquisitionSourceIdentity,
-    build_acquisition_source_identity,
-)
-from xic_extractor.raw.source_binding import (
-    THERMO_RAW_ACQUISITION_FORMAT,
-    THERMO_RAW_OBSERVATION_NAMESPACE,
+    build_local_acquisition_source_identity,
 )
 from xic_extractor.raw.superwindow_source import RawSuperWindowSource
 from xic_extractor.spectra.xic_models import XICRequest, XICTrace
@@ -473,11 +469,7 @@ def test_owner_acquisition_shares_identical_contexts_and_preserves_separate_wind
 ) -> None:
     raw_path = tmp_path / "sample.raw"
     raw_path.write_bytes(b"owner-bound-discovery")
-    source = build_acquisition_source_identity(
-        raw_path,
-        acquisition_format=THERMO_RAW_ACQUISITION_FORMAT,
-        observation_namespace=THERMO_RAW_OBSERVATION_NAMESPACE,
-    )
+    source = build_local_acquisition_source_identity(raw_path)
     first = _channel((_seed(scan_number=10, rt=7.80),))
     duplicate = replace(
         first,
@@ -508,11 +500,7 @@ def test_owner_acquisition_batches_distinct_contexts_at_256(
 ) -> None:
     raw_path = tmp_path / "sample.raw"
     raw_path.write_bytes(b"owner-bound-discovery")
-    source = build_acquisition_source_identity(
-        raw_path,
-        acquisition_format=THERMO_RAW_ACQUISITION_FORMAT,
-        observation_namespace=THERMO_RAW_OBSERVATION_NAMESPACE,
-    )
+    source = build_local_acquisition_source_identity(raw_path)
     group = _channel((_seed(scan_number=10, rt=7.80),))
     groups = tuple(
         replace(
@@ -545,11 +533,7 @@ def test_owner_acquisition_reads_overlapping_windows_once_with_exact_traces(
 ) -> None:
     raw_path = tmp_path / "sample.raw"
     raw_path.write_bytes(b"owner-bound-discovery")
-    source = build_acquisition_source_identity(
-        raw_path,
-        acquisition_format=THERMO_RAW_ACQUISITION_FORMAT,
-        observation_namespace=THERMO_RAW_OBSERVATION_NAMESPACE,
-    )
+    source = build_local_acquisition_source_identity(raw_path)
     groups = (
         _channel((_seed(scan_number=10, rt=7.80),)),
         _channel(
@@ -590,11 +574,7 @@ def test_owner_acquisition_fails_closed_on_wrong_trace_cardinality(
 ) -> None:
     raw_path = tmp_path / "sample.raw"
     raw_path.write_bytes(b"owner-bound-discovery")
-    source = build_acquisition_source_identity(
-        raw_path,
-        acquisition_format=THERMO_RAW_ACQUISITION_FORMAT,
-        observation_namespace=THERMO_RAW_OBSERVATION_NAMESPACE,
-    )
+    source = build_local_acquisition_source_identity(raw_path)
     raw = _OwnerBoundBatchRaw(source, drop_results=True)
 
     with pytest.raises(

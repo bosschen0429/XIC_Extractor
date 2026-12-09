@@ -52,7 +52,7 @@ def test_partition_context_rejects_duplicate_injection_order() -> None:
             settings=None,
             paths_by_stem={},
             metadata_by_stem={row.raw_stem: row for row in rows},
-            source_expectations={},
+            acquisition_sources={},
             peak_map={},
             signal_processing_profile=None,
         )

@@ -17,10 +17,6 @@ from xic_extractor.extraction.result_models import (
     FileResult,
     RunOutput,
 )
-from xic_extractor.extraction.targeted_inputs import (
-    THERMO_RAW_ACQUISITION_FORMAT,
-    THERMO_RAW_OBSERVATION_NAMESPACE,
-)
 from xic_extractor.extraction.targeted_peak_evidence import build_targeted_peak_evidence
 from xic_extractor.extraction.targeted_product_projection import (
     build_targeted_product_projection,
@@ -65,11 +61,7 @@ def production_case(
     for sample_name in sample_names:
         raw_path = config.data_dir / f"{sample_name}.raw"
         raw_path.write_bytes(sample_name.encode())
-        source = build_local_acquisition_source_identity(
-            raw_path,
-            acquisition_format=THERMO_RAW_ACQUISITION_FORMAT,
-            observation_namespace=THERMO_RAW_OBSERVATION_NAMESPACE,
-        )
+        source = build_local_acquisition_source_identity(raw_path)
         scale = scales.get(sample_name, 1.0)
         rt = np.linspace(1.0, 2.0, 101)
         intensity = (10.0 + 1000.0 * np.exp(-((rt - 1.5) ** 2) / 0.002)) * scale
@@ -117,7 +109,9 @@ def production_case(
                             best_loss_ppm=0.0,
                             best_scan_rt=1.5,
                             alignment_source="region",
-                            best_product_evidence=MS2ProductEvidence(
+                        ),
+                        cid_nl_products=(
+                            MS2ProductEvidence(
                                 scan=CidNlScan(
                                     rt_min=1.5,
                                     precursor_mz=250.0,
@@ -181,15 +175,10 @@ def with_method_universe(
         precursor_tolerance_da=target.mz * target.ppm_tol / 1e6,
         neutral_loss_tolerance_ppm=target.nl_ppm_max or 20.0,
     )
-    candidate_evidence = result.candidate_ms2_evidence
-    product = (
-        None if candidate_evidence is None else candidate_evidence.best_product_evidence
-    )
-    products = (
-        (product,)
-        if product is not None
-        and abs(product.scan.precursor_mz - target.mz) <= policy.precursor_tolerance_da
-        else ()
+    products = tuple(
+        product
+        for product in result.cid_nl_products
+        if abs(product.scan.precursor_mz - target.mz) <= policy.precursor_tolerance_da
     )
     intervals = tuple(
         CidNlCandidateInterval(

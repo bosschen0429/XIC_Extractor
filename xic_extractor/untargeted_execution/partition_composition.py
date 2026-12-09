@@ -208,7 +208,7 @@ def compose_untargeted_batch(
         scope=scope,
         processing_attempt_id=context.processing_attempt_id,
         acquisition_sources=tuple(
-            context.acquisition_sources_by_sample[sample.raw_stem].source
+            context.acquisition_sources_by_sample[sample.raw_stem]
             for sample in context.samples
         ),
         child_outputs=child_outputs,
