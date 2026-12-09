@@ -23,9 +23,9 @@ from xic_extractor.configuration.execution_profile import (
     ExecutionProfile,
 )
 from xic_extractor.discovery.cid_nl_search import DiscoverySampleJob
-from xic_extractor.discovery.pipeline import run_discovery_batch
-from xic_extractor.discovery.processing_run_spec_adapter import (
+from xic_extractor.discovery.pipeline import (
     compile_discovery_processing_run_spec,
+    run_discovery_batch,
 )
 from xic_extractor.spectra.xic_models import XICTrace
 

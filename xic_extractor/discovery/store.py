@@ -15,7 +15,7 @@ import json
 import os
 import sqlite3
 import struct
-from collections.abc import Generator, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Generator, Iterator, Mapping, Sequence
 from contextlib import closing, contextmanager
 from dataclasses import asdict, dataclass, replace
 from functools import cache
@@ -583,19 +583,15 @@ def read_sample_peaks(
 ) -> tuple[DiscoveryPeak, ...]:
     """One sample's peaks with their located events on an open Discovery file."""
     peaks = read_peaks(db, "WHERE sample_stem=?", (sample_stem,))
-    located: dict[int, list[DiscoveryEvent]] = {}
+    located: dict[int | None, list[DiscoveryEvent]] = {}
     for peak, _reason, event in read_events(
         db, "WHERE sample_stem=? AND peak IS NOT NULL", (sample_stem,)
     ):
-        assert peak is not None
         located.setdefault(peak, []).append(event)
-    return tuple(_with_events(peak, located.get(row_id, ())) for row_id, peak in peaks)
-
-
-def _with_events(
-    peak: DiscoveryPeak, events: Iterable[DiscoveryEvent]
-) -> DiscoveryPeak:
-    return replace(peak, located_events=located_event_order(events))
+    return tuple(
+        replace(peak, located_events=located_event_order(located.get(row_id, ())))
+        for row_id, peak in peaks
+    )
 
 
 def read_peak_counts(path: Path) -> tuple[dict[str, int], int]:

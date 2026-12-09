@@ -204,7 +204,7 @@ def fake_runs(monkeypatch, tmp_path):
                 **control.result,
             }
 
-    monkeypatch.setattr("xic_workbench.targeted.TargetedRun", FakeRun)
+    monkeypatch.setattr("xic_workbench.jobs.TargetedRun", FakeRun)
     monkeypatch.setattr(
         "xic_extractor.applications.untargeted.full_analysis.UntargetedAnalysis",
         FakeRun,

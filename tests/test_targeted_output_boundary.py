@@ -1,12 +1,10 @@
 from __future__ import annotations
 
 import sys
-from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
-from multiprocessing import get_context
 from pathlib import Path
 from threading import Barrier
-from typing import Any
 
 import numpy as np
 import pytest
@@ -41,19 +39,6 @@ from xic_extractor.processing_identity import build_local_acquisition_source_ide
 @pytest.fixture(autouse=True)
 def _placeholder_raw_headers(monkeypatch: pytest.MonkeyPatch) -> None:
     install_fake_raw_headers(monkeypatch)
-
-
-def _commit_staged_output_in_process(
-    staged: str,
-    final: str,
-    start_barrier: Any,
-) -> tuple[str, str]:
-    start_barrier.wait(timeout=30)
-    try:
-        targeted_output_boundary._commit_workbook(Path(staged), Path(final))
-    except TargetedOutputBoundaryError as exc:
-        return ("error", str(exc))
-    return ("success", str(final))
 
 
 def test_finalized_method_hold_cannot_inherit_an_acquisition_detection_claim(tmp_path):
@@ -402,14 +387,19 @@ def test_collision_leaves_existing_output_and_publishes_nothing_else(
 
 
 @pytest.mark.parametrize(
-    "collision_policy",
-    [WorkbookCollisionPolicy.REFUSE, WorkbookCollisionPolicy.NUMBER],
-    ids=["explicit", "auto"],
+    ("collision_policy", "cancel_on_collision"),
+    [
+        (WorkbookCollisionPolicy.REFUSE, False),
+        (WorkbookCollisionPolicy.NUMBER, False),
+        (WorkbookCollisionPolicy.NUMBER, True),
+    ],
+    ids=["explicit", "auto", "cancel-before-retry"],
 )
-def test_noncooperating_collision_after_precheck_is_not_replaced(
+def test_destination_created_at_link_time_is_not_replaced(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     collision_policy: WorkbookCollisionPolicy,
+    cancel_on_collision: bool,
 ) -> None:
     config, target, output = production_case(tmp_path)
     request = build_targeted_application_request(
@@ -418,32 +408,45 @@ def test_noncooperating_collision_after_precheck_is_not_replaced(
     preferred = config.output_dir / "xic_results.xlsx"
     completed = complete_targeted_fixture(request, output)
     original_link = targeted_output_boundary.os.link
+    cancelled = False
+    occupied = {preferred: b"outside-writer"}
+    if collision_policy is WorkbookCollisionPolicy.NUMBER and not cancel_on_collision:
+        occupied[preferred.with_stem("xic_results_2")] = b"another workbook"
 
     def create_before_link(source, destination):
-        if destination == preferred:
-            destination.write_bytes(b"outside-writer")
+        nonlocal cancelled
+        if destination in occupied:
+            destination.write_bytes(occupied[destination])
+            cancelled = cancel_on_collision
         return original_link(source, destination)
 
     monkeypatch.setattr(targeted_output_boundary.os, "link", create_before_link)
 
     if collision_policy is WorkbookCollisionPolicy.NUMBER:
         publication = publish_targeted_outputs(
-            completed, excel_output_path=preferred, collision_policy=collision_policy
+            completed,
+            excel_output_path=preferred,
+            collision_policy=collision_policy,
+            should_cancel=lambda: cancelled,
         )
-        (workbook_path,) = publication
-        assert workbook_path == preferred.with_stem("xic_results_2")
-        workbook = load_workbook(workbook_path, read_only=True)
-        try:
-            assert "XIC Results" in workbook.sheetnames
-        finally:
-            workbook.close()
-        expected_paths = {preferred, workbook_path}
+        if cancel_on_collision:
+            assert publication == ()
+        else:
+            (workbook_path,) = publication
+            assert workbook_path == preferred.with_stem("xic_results_3")
+            workbook = load_workbook(workbook_path, read_only=True)
+            try:
+                assert "XIC Results" in workbook.sheetnames
+            finally:
+                workbook.close()
+        expected_paths = {*occupied, *publication}
     else:
-        with pytest.raises(TargetedOutputBoundaryError, match="was rolled back"):
+        with pytest.raises(TargetedOutputBoundaryError, match="already exists"):
             publish_targeted_outputs(completed, excel_output_path=preferred)
         expected_paths = {preferred}
 
-    assert preferred.read_bytes() == b"outside-writer"
+    for path, contents in occupied.items():
+        assert path.read_bytes() == contents
     assert set(config.output_dir.iterdir()) == expected_paths
 
 
@@ -458,18 +461,14 @@ def test_concurrent_non_replacing_publications_are_collision_atomic(
         excel_output_path=config.output_dir / "xic_results.xlsx",
         injection_order={"SampleA": 1},
     )
-    original_commit = targeted_output_boundary._commit_workbook
-    commit_starts = Barrier(2)
+    original_link = targeted_output_boundary.os.link
+    link_starts = Barrier(2)
 
-    def synchronize_commit(*args: object, **kwargs: object) -> tuple[Path, ...]:
-        commit_starts.wait(timeout=10)
-        return original_commit(*args, **kwargs)
+    def synchronize_link(source: Path, destination: Path) -> None:
+        link_starts.wait(timeout=10)
+        original_link(source, destination)
 
-    monkeypatch.setattr(
-        targeted_output_boundary,
-        "_commit_workbook",
-        synchronize_commit,
-    )
+    monkeypatch.setattr(targeted_output_boundary.os, "link", synchronize_link)
 
     def publish_with_marker(marker: str) -> tuple[str, object]:
         evidence = replace(
@@ -521,36 +520,6 @@ def test_concurrent_non_replacing_publications_are_collision_atomic(
     assert set(config.output_dir.iterdir()) == expected_paths
 
 
-def test_separate_process_commits_are_collision_atomic(tmp_path: Path) -> None:
-    shared_final = tmp_path / "shared" / "results.csv"
-    staged_paths = (tmp_path / "a.csv", tmp_path / "b.csv")
-    for staged, marker in zip(staged_paths, ("process-a", "process-b"), strict=True):
-        staged.write_text(marker, encoding="utf-8")
-
-    spawn_context = get_context("spawn")
-    with spawn_context.Manager() as manager:
-        start_barrier = manager.Barrier(2)
-        with ProcessPoolExecutor(
-            max_workers=2,
-            mp_context=spawn_context,
-        ) as executor:
-            futures = tuple(
-                executor.submit(
-                    _commit_staged_output_in_process,
-                    str(staged),
-                    str(shared_final),
-                    start_barrier,
-                )
-                for staged in staged_paths
-            )
-            outcomes = tuple(future.result(timeout=45) for future in futures)
-
-    assert [status for status, _ in outcomes].count("success") == 1
-    assert [status for status, _ in outcomes].count("error") == 1
-    assert shared_final.read_text(encoding="utf-8") in {"process-a", "process-b"}
-    assert set(shared_final.parent.iterdir()) == {shared_final}
-
-
 def _write_previous_workbook(path: Path) -> bytes:
     path.parent.mkdir(parents=True, exist_ok=True)
     workbook = Workbook()
@@ -567,8 +536,6 @@ def test_render_failure_publishes_no_final_output(
     monkeypatch: pytest.MonkeyPatch,
     existing_output: bool,
 ) -> None:
-    import xic_extractor.applications.targeted.output_boundary as boundary
-
     config, target, output = production_case(tmp_path)
     excel_path = config.output_dir / "xic_results.xlsx"
     request = build_targeted_application_request(
@@ -579,10 +546,13 @@ def test_render_failure_publishes_no_final_output(
     )
     finalized = complete_targeted_fixture(request, output)
     previous = _write_previous_workbook(excel_path) if existing_output else None
+
+    def fail_render(*_args, output_path: Path) -> None:
+        output_path.write_bytes(b"partial workbook")
+        raise OSError("render failed")
+
     monkeypatch.setattr(
-        boundary,
-        "write_excel_from_run_output",
-        lambda *_args, **_kwargs: (_ for _ in ()).throw(OSError("render failed")),
+        targeted_output_boundary, "write_excel_from_run_output", fail_render
     )
 
     with pytest.raises(TargetedOutputBoundaryError, match="render failed"):
@@ -596,9 +566,10 @@ def test_render_failure_publishes_no_final_output(
             ),
         )
 
-    if previous is None:
-        assert not any(config.output_dir.iterdir())
-    else:
+    assert set(config.output_dir.iterdir()) == (
+        {excel_path} if existing_output else set()
+    )
+    if previous is not None:
         assert excel_path.read_bytes() == previous
         workbook = load_workbook(excel_path, read_only=True)
         assert "XIC Results" in workbook.sheetnames
@@ -617,17 +588,9 @@ def test_commit_failure_publishes_no_workbook(
         injection_order={"SampleA": 1},
     )
     finalized = complete_targeted_fixture(request, output)
-    original_publish = targeted_output_boundary.os.link
-    commit_count = 0
-    failed = False
 
-    def fail_commit(source: Path, target_path: Path) -> None:
-        nonlocal commit_count, failed
-        commit_count += 1
-        if commit_count == 1 and not failed:
-            failed = True
-            raise OSError("commit failed")
-        original_publish(source, target_path)
+    def fail_commit(_source: Path, _destination: Path) -> None:
+        raise OSError("link failed")
 
     monkeypatch.setattr(
         targeted_output_boundary.os,
@@ -635,46 +598,9 @@ def test_commit_failure_publishes_no_workbook(
         fail_commit,
     )
 
-    with pytest.raises(TargetedOutputBoundaryError, match="rolled back"):
+    with pytest.raises(TargetedOutputBoundaryError, match="link failed"):
         publish_targeted_outputs(finalized, excel_output_path=request.excel_output_path)
 
-    assert not any(config.output_dir.iterdir())
-
-
-def test_commit_cancellation_retracts_new_workbook(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    config, target, output = production_case(tmp_path)
-    cancellation_requested = False
-    request = build_targeted_application_request(
-        config,
-        [target],
-        excel_output_path=config.output_dir / "xic_results.xlsx",
-        injection_order={"SampleA": 1},
-        should_stop=lambda: cancellation_requested,
-    )
-    finalized = complete_targeted_fixture(request, output)
-    original_publish = targeted_output_boundary.os.link
-
-    def cancel_after_first_commit(source: Path, target_path: Path) -> None:
-        nonlocal cancellation_requested
-        original_publish(source, target_path)
-        cancellation_requested = True
-
-    monkeypatch.setattr(
-        targeted_output_boundary.os,
-        "link",
-        cancel_after_first_commit,
-    )
-
-    publication = publish_targeted_outputs(
-        finalized,
-        excel_output_path=request.excel_output_path,
-        should_cancel=request.should_stop,
-    )
-
-    assert publication == ()
     assert not any(config.output_dir.iterdir())
 
 
@@ -704,7 +630,7 @@ def test_replay_replaces_its_workbook(tmp_path: Path) -> None:
     assert all(path.read_bytes() != b"stale replay output" for path in replay_paths)
 
 
-def test_replay_commit_failure_restores_previous_workbook(
+def test_failed_replacement_never_moves_previous_workbook(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -719,19 +645,16 @@ def test_replay_commit_failure_restores_previous_workbook(
     destination = request.excel_output_path
     original_bytes = _write_previous_workbook(destination)
     original_replace = Path.replace
-    commit_count = 0
 
     def fail_new_output(source: Path, target_path: Path) -> Path:
-        nonlocal commit_count
-        if source.parent.name.startswith(".xic-targeted-publish-"):
-            commit_count += 1
-            if commit_count == 1:
-                raise OSError("replacement failed")
+        if target_path == destination:
+            assert destination.read_bytes() == original_bytes
+            raise OSError("replacement failed")
         return original_replace(source, target_path)
 
     monkeypatch.setattr(Path, "replace", fail_new_output)
 
-    with pytest.raises(TargetedOutputBoundaryError, match="rolled back"):
+    with pytest.raises(TargetedOutputBoundaryError, match="replacement failed"):
         publish_targeted_outputs(
             finalized,
             excel_output_path=request.excel_output_path,
@@ -739,86 +662,7 @@ def test_replay_commit_failure_restores_previous_workbook(
         )
 
     assert destination.read_bytes() == original_bytes
-
-
-def test_failed_primary_restore_uses_fallback_to_restore_workbook(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    config, target, output = production_case(tmp_path)
-    request = build_targeted_application_request(
-        config,
-        [target],
-        excel_output_path=config.output_dir / "xic_results.xlsx",
-        injection_order={"SampleA": 1},
-    )
-    finalized = complete_targeted_fixture(request, output)
-    destination = request.excel_output_path
-    original_bytes = _write_previous_workbook(destination)
-    original_replace = Path.replace
-    commit_count = 0
-    restore_failed = False
-
-    def fail_commit_and_one_restore(source: Path, target_path: Path) -> Path:
-        nonlocal commit_count, restore_failed
-        if source.parent.name.startswith(".xic-targeted-publish-"):
-            commit_count += 1
-            if commit_count == 1:
-                raise OSError("replacement failed")
-        if source.name == ".previous.xlsx" and not restore_failed:
-            restore_failed = True
-            raise OSError("restore blocked")
-        return original_replace(source, target_path)
-
-    monkeypatch.setattr(Path, "replace", fail_commit_and_one_restore)
-
-    with pytest.raises(
-        TargetedOutputBoundaryError,
-        match="was rolled back",
-    ):
-        publish_targeted_outputs(
-            finalized,
-            excel_output_path=request.excel_output_path,
-            collision_policy=WorkbookCollisionPolicy.REPLACE,
-        )
-
-    assert destination.read_bytes() == original_bytes
-    assert not list(config.output_dir.glob(".xic-targeted-publish-*"))
-
-
-def test_cancelled_publication_removes_new_workbook_when_unlink_is_denied(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    config, target, output = production_case(tmp_path)
-    completed = complete_targeted_fixture(
-        build_targeted_application_request(
-            config, [target], injection_order={"SampleA": 1}
-        ),
-        output,
-    )
-    destination = config.output_dir / "xic_results.xlsx"
-    original_unlink = targeted_output_boundary.os.unlink
-    original_link = targeted_output_boundary.os.link
-    published = False
-
-    def publish_and_cancel(source, final):
-        nonlocal published
-        original_link(source, final)
-        published = True
-
-    def deny_final_unlink(path, *args, **kwargs):
-        if Path(path) == destination:
-            raise PermissionError("final cannot be unlinked")
-        original_unlink(path, *args, **kwargs)
-
-    monkeypatch.setattr(targeted_output_boundary.os, "link", publish_and_cancel)
-    monkeypatch.setattr(targeted_output_boundary.os, "unlink", deny_final_unlink)
-    publication = publish_targeted_outputs(
-        completed, excel_output_path=destination, should_cancel=lambda: published
-    )
-    assert publication == ()
-    assert not destination.exists()
-    assert not list(destination.parent.iterdir())
+    assert set(destination.parent.iterdir()) == {destination}
 
 
 def test_service_accepts_raw_order_that_differs_from_canonical_order(
@@ -842,10 +686,10 @@ def test_service_accepts_raw_order_that_differs_from_canonical_order(
 
     from unittest.mock import Mock
 
-    from xic_extractor.extraction import targeted_inputs
+    from xic_extractor.applications.targeted import production_workflow
 
-    resolutions = Mock(wraps=targeted_inputs.read_analysis_set)
-    monkeypatch.setattr(targeted_inputs, "read_analysis_set", resolutions)
+    resolutions = Mock(wraps=production_workflow.read_analysis_set)
+    monkeypatch.setattr(production_workflow, "read_analysis_set", resolutions)
 
     def acquire(*args, **kwargs):
         assert resolutions.call_count == 1
@@ -1505,116 +1349,45 @@ def test_publication_without_destination_or_after_cancellation_writes_nothing(
     assert not config.output_dir.exists()
 
 
-@pytest.mark.parametrize("callback_error", [False, True])
-def test_post_replacement_cancellation_or_callback_failure_restores_workbook(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, callback_error: bool
+@pytest.mark.parametrize("existing_output", [False, True])
+def test_cancellation_during_render_prevents_publication(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, existing_output: bool
 ) -> None:
     config, target, output = production_case(tmp_path)
     request = build_targeted_application_request(
         config, [target], injection_order={"SampleA": 1}
     )
     completed = complete_targeted_fixture(request, output)
-    destination = tmp_path / "different-destination" / "report.xlsx"
-    old = _write_previous_workbook(destination)
-    published = False
-    original_replace = Path.replace
-
-    def observe_replace(source, final):
-        nonlocal published
-        answer = original_replace(source, final)
-        if final == destination and source.name != ".previous.xlsx":
-            published = True
-        return answer
-
-    def cancellation():
-        if published and callback_error:
-            raise RuntimeError("callback failed after replacement")
-        return published
-
-    monkeypatch.setattr(Path, "replace", observe_replace)
-    if callback_error:
-        with pytest.raises(TargetedOutputBoundaryError, match="callback failed"):
-            publish_targeted_outputs(
-                completed,
-                excel_output_path=destination,
-                collision_policy=WorkbookCollisionPolicy.REPLACE,
-                should_cancel=cancellation,
-            )
-    else:
-        publication = publish_targeted_outputs(
-            completed,
-            excel_output_path=destination,
-            collision_policy=WorkbookCollisionPolicy.REPLACE,
-            should_cancel=cancellation,
-        )
-        assert publication == ()
-    assert destination.read_bytes() == old
-    workbook = load_workbook(destination, read_only=True)
-    assert "XIC Results" in workbook.sheetnames
-    workbook.close()
-
-
-@pytest.mark.parametrize("commit_succeeds", [False, True])
-def test_failed_publication_recovery_retains_the_only_previous_workbook(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, commit_succeeds: bool
-) -> None:
-    config, target, output = production_case(tmp_path)
-    new_completed = complete_targeted_fixture(
-        build_targeted_application_request(
-            config, [target], injection_order={"SampleA": 1}
-        ),
-        output,
-    )
     destination = config.output_dir / "xic_results.xlsx"
-    old = _write_previous_workbook(destination)
-    original_replace = Path.replace
-    published = False
-    saved = []
+    previous = _write_previous_workbook(destination) if existing_output else None
+    render = targeted_output_boundary.write_excel_from_run_output
+    cancelled = False
 
-    def fail_commit_and_restore(source, final):
-        nonlocal published
-        if final == destination:
-            if source.name == ".previous.xlsx":
-                saved.append(source)
-            elif commit_succeeds:
-                answer = original_replace(source, final)
-                published = True
-                return answer
-            raise PermissionError("destination is held open")
-        return original_replace(source, final)
+    def render_then_cancel(*args, **kwargs) -> None:
+        nonlocal cancelled
+        render(*args, **kwargs)
+        cancelled = True
 
-    def fail_copy(source, final):
-        final.write_bytes(b"incomplete copy")
-        raise OSError("copy interrupted")
+    monkeypatch.setattr(
+        targeted_output_boundary, "write_excel_from_run_output", render_then_cancel
+    )
+    publication = publish_targeted_outputs(
+        completed,
+        excel_output_path=destination,
+        collision_policy=(
+            WorkbookCollisionPolicy.REPLACE
+            if existing_output
+            else WorkbookCollisionPolicy.REFUSE
+        ),
+        should_cancel=lambda: cancelled,
+    )
 
-    monkeypatch.setattr(Path, "replace", fail_commit_and_restore)
-    monkeypatch.setattr(targeted_output_boundary.shutil, "copy2", fail_copy)
-    with pytest.raises(TargetedOutputBoundaryError, match="recoverable files retained"):
-        publish_targeted_outputs(
-            new_completed,
-            excel_output_path=destination,
-            collision_policy=WorkbookCollisionPolicy.REPLACE,
-            should_cancel=lambda: published,
-        )
-    assert len(saved) == 1
-    assert saved[0].read_bytes() == old
-    if commit_succeeds:
-        workbook = load_workbook(destination, read_only=True, data_only=True)
-        rows = list(workbook["XIC Results"].values)
-        workbook.close()
-        area_index = rows[0].index("Area")
-        assert rows[1][area_index] == round(
-            new_completed.report.file_results[0]
-            .results[target.label]
-            .reported_peak_area,
-            2,
-        )
-        assert destination.read_bytes() != old
-    else:
-        assert not destination.exists()
-    workbook = load_workbook(saved[0], read_only=True)
-    assert "XIC Results" in workbook.sheetnames
-    workbook.close()
+    assert publication == ()
+    assert set(config.output_dir.iterdir()) == (
+        {destination} if existing_output else set()
+    )
+    if previous is not None:
+        assert destination.read_bytes() == previous
 
 
 @pytest.mark.windows_only
@@ -1632,14 +1405,15 @@ def test_windows_open_workbook_rejects_replacement_without_losing_previous_bytes
     destination = config.output_dir / "xic_results.xlsx"
     old = _write_previous_workbook(destination)
     with destination.open("rb"):
-        with pytest.raises(TargetedOutputBoundaryError, match="commit failed"):
+        with pytest.raises(TargetedOutputBoundaryError) as error:
             publish_targeted_outputs(
                 completed,
                 excel_output_path=destination,
                 collision_policy=WorkbookCollisionPolicy.REPLACE,
             )
+    assert isinstance(error.value.__cause__, PermissionError)
     assert destination.read_bytes() == old
-    assert not list(config.output_dir.glob(".xic-targeted-publish-*"))
+    assert set(config.output_dir.iterdir()) == {destination}
 
 
 def test_explicit_workbook_path_is_independent_of_default_output_directory(tmp_path):

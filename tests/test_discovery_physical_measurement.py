@@ -42,9 +42,9 @@ from xic_extractor.discovery.ion_grouping import build_discovery_ions
 from xic_extractor.discovery.ms1_capture import (
     capture_ms1_peaks,
 )
-from xic_extractor.discovery.pipeline import run_discovery_batch
-from xic_extractor.discovery.processing_run_spec_adapter import (
+from xic_extractor.discovery.pipeline import (
     compile_discovery_processing_run_spec,
+    run_discovery_batch,
 )
 from xic_extractor.discovery.settings import DiscoverySettings
 from xic_extractor.peak_detection.physical_peak_evaluation import (

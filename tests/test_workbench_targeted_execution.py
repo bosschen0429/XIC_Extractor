@@ -15,12 +15,12 @@ from xic_extractor.configuration.loader import prepare_targeted_config
 from xic_extractor.configuration.target_list_files import create_target_list
 from xic_extractor.configuration.workspace_state import save_workspace
 from xic_extractor.samples.analysis_set import discover_raw_files
-from xic_workbench import targeted
+from xic_workbench.jobs import TargetedRun
 
 
 def _run(tmp_path, *, output_dir=None, should_cancel=lambda: False):
     prepared = prepare_targeted_config(tmp_path / "config", output_dir=output_dir)
-    return targeted.TargetedRun(
+    return TargetedRun(
         prepared,
         raw_paths=discover_raw_files(prepared.config.data_dir),
         progress=lambda *_: None,

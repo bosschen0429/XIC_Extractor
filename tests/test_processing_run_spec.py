@@ -13,7 +13,7 @@ from tests.processing_run_spec_fixtures import (
     _settings,
 )
 from xic_extractor.configuration.cid_nl_profile import NeutralLossProfile
-from xic_extractor.discovery.processing_run_spec_adapter import (
+from xic_extractor.discovery.pipeline import (
     compile_discovery_processing_run_spec,
 )
 from xic_extractor.discovery.settings import DiscoverySettings
@@ -47,15 +47,15 @@ def test_run_spec_rejects_duplicate_local_file_aliases_once(
     first.write_bytes(b"identical acquisition")
     alias.hardlink_to(first)
     calls: list[Path] = []
-    from xic_extractor.discovery import processing_run_spec_adapter as adapter
+    from xic_extractor.discovery import pipeline
 
-    owner = adapter.build_local_acquisition_source_identity
+    owner = pipeline.build_local_acquisition_source_identity
 
     def counted(path: Path, **kwargs):
         calls.append(path)
         return owner(path, **kwargs)
 
-    monkeypatch.setattr(adapter, "build_local_acquisition_source_identity", counted)
+    monkeypatch.setattr(pipeline, "build_local_acquisition_source_identity", counted)
 
     with pytest.raises(ValueError, match="duplicate.*acquisition_source_id"):
         compile_discovery_processing_run_spec(
@@ -78,8 +78,7 @@ def test_neutral_loss_mass_is_rejected_before_fingerprint(
         neutral_loss_profiles=(NeutralLossProfile("invalid", invalid),),
     )
     monkeypatch.setattr(
-        "xic_extractor.discovery.processing_run_spec_adapter."
-        "build_local_acquisition_source_identity",
+        "xic_extractor.discovery.pipeline.build_local_acquisition_source_identity",
         lambda *_args, **_kwargs: pytest.fail("fingerprinted invalid method"),
     )
 
@@ -104,8 +103,7 @@ def test_invalid_method_population_is_rejected_before_fingerprint(
     raw_path = tmp_path / "sample.raw"
     raw_path.write_bytes(b"not fingerprinted")
     monkeypatch.setattr(
-        "xic_extractor.discovery.processing_run_spec_adapter."
-        "build_local_acquisition_source_identity",
+        "xic_extractor.discovery.pipeline.build_local_acquisition_source_identity",
         lambda *_args, **_kwargs: pytest.fail("fingerprinted invalid method"),
     )
 

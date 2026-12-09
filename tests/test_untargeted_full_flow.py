@@ -29,8 +29,8 @@ from xic_extractor.presets import load_preset
 from xic_extractor.presets.delta_mass import resolve_delta_mass_discovery
 from xic_extractor.samples.metadata import SampleMetadata, load_sample_metadata
 from xic_workbench.application import create_workspace
+from xic_workbench.jobs import parse_untargeted_request
 from xic_workbench.methods import method_details
-from xic_workbench.untargeted import parse_request
 
 
 def test_complete_cid_nl_matches_workbench_intake_with_sample_values(
@@ -91,7 +91,7 @@ def test_complete_cid_nl_matches_workbench_intake_with_sample_values(
         2 * float(rows[0]["first"]), rel=1e-5
     )
     intake = replace(
-        parse_request(
+        parse_untargeted_request(
             {
                 "preset": "dna_dr",
                 "raw_dir": str(tmp_path),

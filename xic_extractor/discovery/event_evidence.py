@@ -42,37 +42,24 @@ def select_representative_event(
         events,
         key=lambda event: (
             tag_rank(event.neutral_loss_tag, settings=settings),
-            *representative_order_within_tag(
-                product_intensity=event.scan.product_intensity,
-                observed_loss_error_ppm=event.scan.observed_loss_error_ppm,
-                rt=event.scan.rt_min,
-                scan_number=event.scan.scan_number,
-                neutral_loss_tag=event.neutral_loss_tag,
-                product_mz=event.scan.product_mz,
-            ),
+            *representative_order_within_tag(event),
         ),
     )
 
 
 def representative_order_within_tag(
-    *,
-    product_intensity: float,
-    observed_loss_error_ppm: float | None,
-    rt: float,
-    scan_number: int,
-    neutral_loss_tag: str,
-    product_mz: float,
+    event: DiscoveryEvent,
 ) -> tuple[float, float, float, int, str, float]:
     """The representative event's order among events of one tag."""
+    scan = event.scan
+    error = scan.observed_loss_error_ppm
     return (
-        -product_intensity,
-        abs(observed_loss_error_ppm)
-        if observed_loss_error_ppm is not None
-        else float("inf"),
-        rt,
-        scan_number,
-        neutral_loss_tag,
-        product_mz,
+        -scan.product_intensity,
+        abs(error) if error is not None else float("inf"),
+        scan.rt_min,
+        scan.scan_number,
+        event.neutral_loss_tag,
+        scan.product_mz,
     )
 
 

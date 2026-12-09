@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import logging
 import threading
 import time
 import uuid
@@ -12,9 +13,17 @@ from contextlib import suppress
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
+from xic_extractor.configuration.execution_profile import load_execution_profile
 from xic_workbench.errors import WorkspaceBusy
+
+if TYPE_CHECKING:
+    from xic_extractor.applications.untargeted.full_analysis import FullAnalysisRequest
+    from xic_extractor.configuration.loader import PreparedTargetedConfig
+    from xic_extractor.configuration.models import Target
+    from xic_extractor.extraction.result_models import RunOutput
+    from xic_extractor.samples.analysis_set import AnalysisSet
 
 
 def new_run_folder(root: Path, kind: str, raw_dir: str) -> Path:
@@ -208,7 +217,6 @@ class AnalysisJobs:
             write_dll_dir,
             write_preferences,
         )
-        from xic_workbench.targeted import TargetedRun
 
         settings, target_list = admit_targeted_draft(
             values["settings"],
@@ -256,7 +264,6 @@ class AnalysisJobs:
             read_batch_samples,
             sample_annotations_path,
         )
-        from xic_workbench.untargeted import parse_request
         from xic_workbench.untargeted_config import (
             read_untargeted_config,
             write_untargeted_config,
@@ -286,7 +293,7 @@ class AnalysisJobs:
         root = Path(output_root) if output_root else default_output_dir(self.config_dir)
         run_dir = new_run_folder(root, "untargeted", str(values.get("raw_dir") or ""))
         try:
-            request = parse_request({**values, "output_dir": str(run_dir)})
+            request = parse_untargeted_request({**values, "output_dir": str(run_dir)})
             runner = UntargetedAnalysis(
                 request, progress=self._progress, should_cancel=self._cancel.is_set
             )
@@ -305,9 +312,7 @@ class AnalysisJobs:
         if kind in {"targeted", "untargeted"}:
             result = self._runner.execute()
             if kind == "untargeted":
-                from xic_workbench.untargeted import present_result
-
-                result = present_result(result)
+                result = present_untargeted_result(result)
             inputs = values["settings"] if kind == "targeted" else values
             result["review_paths"] = {
                 "raw_dir": str(
@@ -376,3 +381,195 @@ class AnalysisJobs:
     def close(self) -> None:
         self._cancel.set()
         self._executor.shutdown(wait=True, cancel_futures=True)
+
+
+class TargetedRun:
+    """Run one Targeted application request without a UI-framework dependency."""
+
+    def __init__(
+        self,
+        prepared: PreparedTargetedConfig,
+        *,
+        raw_paths: tuple[Path, ...],
+        progress: Callable[[int, int, str], None],
+        should_cancel: Callable[[], bool],
+    ) -> None:
+        self._prepared = prepared
+        self._raw_paths = raw_paths
+        self._progress = progress
+        self._should_cancel = should_cancel
+        self.stage = "讀取 Targeted 設定"
+        self.output_dir = prepared.config.output_dir
+        self.available_outputs: tuple[tuple[str, Path], ...] = ()
+        self.sample_summary: dict[str, Any] | None = None
+        self.cancellation_reason = "先前結果保留。"
+
+    def execute(self) -> dict[str, Any]:
+        try:
+            return self._execute()
+        except InterruptedError as exc:
+            if str(exc):
+                self.cancellation_reason = str(exc)
+            raise
+        finally:
+            self._prepared.cleanup()
+
+    def _execute(self) -> dict[str, Any]:
+        config = self._prepared.config
+        targets = list(self._prepared.targets)
+        from xic_extractor import extractor
+        from xic_extractor.applications.targeted.application import (
+            build_canonical_targeted_application_service,
+            build_targeted_application_request,
+        )
+        from xic_extractor.applications.targeted.output_boundary import (
+            targeted_workbook_path,
+        )
+
+        excel_path = targeted_workbook_path(config.output_dir)
+        self.stage = "讀取 Targeted 樣本與上機資訊"
+        if self._should_cancel():
+            raise InterruptedError("樣本資訊讀取已停止。")
+        application = build_canonical_targeted_application_service(extractor.acquire)
+        request = build_targeted_application_request(
+            config,
+            targets,
+            progress_callback=self._progress,
+            should_stop=self._should_cancel,
+            queued_raw_paths=self._raw_paths,
+            report_sample_progress=True,
+            on_samples_resolved=self._show_sample_summary,
+            excel_output_path=excel_path,
+        )
+        execution = application.execute_application(request)
+        published_paths = tuple(Path(path) for path in execution.published_paths)
+        self.available_outputs = tuple(
+            ("已發布 Targeted 結果", path) for path in published_paths if path.is_file()
+        )
+        self.stage = "Targeted 結果摘要"
+        summary = _build_targeted_summary(targets, execution.report, excel_path)
+        summary["published_paths"] = [str(path) for path in published_paths]
+        summary["sample_summary"] = self.sample_summary
+        return summary
+
+    def _show_sample_summary(self, analysis_set: AnalysisSet) -> None:
+        from xic_workbench.samples import analysis_set_summary
+
+        self.sample_summary = analysis_set_summary(analysis_set)
+        self.stage = "Targeted 分析與結果發布"
+
+
+def _build_targeted_summary(
+    targets: list[Target],
+    output: RunOutput,
+    excel_path: Path,
+) -> dict[str, Any]:
+    """Summarize the finished batch, including non-study RAW files."""
+    total_files = len(output.file_results)
+    istd_warnings = []
+    for target in targets:
+        if not target.is_istd:
+            continue
+        detected = 0
+        for file_result in output.file_results:
+            result = file_result.results.get(target.label)
+            if result is None:
+                continue
+            projection = result.targeted_product_projection
+            assert projection is not None
+            if projection.counted_detection:
+                detected += 1
+        if detected < total_files:
+            istd_warnings.append(
+                {"label": target.label, "detected": detected, "total": total_files}
+            )
+
+    return {
+        "total_files": total_files,
+        "target_count": len(targets),
+        "istd_warnings": istd_warnings,
+        "excel_path": str(excel_path),
+    }
+
+
+def parse_untargeted_request(values: dict[str, Any]) -> FullAnalysisRequest:
+    """Parse JSON workbench state; the application binds its scientific inputs.
+
+    ``preset_snapshot`` accepts
+    ``xic_workbench.methods.method_details(...)["draft"]``; when present,
+    execution binds those displayed method bytes instead of re-reading the
+    preset locator.
+    """
+
+    from xic_extractor.applications.untargeted.full_analysis import FullAnalysisRequest
+    from xic_workbench.methods import preset_from_payload
+    from xic_workbench.samples import from_payload as samples_from_payload
+
+    if not isinstance(values, dict):
+        raise TypeError("Untargeted request must be an object")
+    allowed = {
+        "preset",
+        "overrides",
+        "raw_dir",
+        "dll_dir",
+        "output_dir",
+        "targets_csv",
+        "sequence_source",
+        "samples",
+        "preset_snapshot",
+    }
+    unknown = sorted(set(values) - allowed)
+    if unknown:
+        raise ValueError(f"unsupported Untargeted request field: {unknown[0]}")
+    preset = _text(values.get("preset", "dna_dr"), "preset")
+    overrides = values.get("overrides", {})
+    if not isinstance(overrides, dict):
+        raise TypeError("overrides must be an object")
+    snapshot_value = values.get("preset_snapshot")
+    snapshot = (
+        preset_from_payload(snapshot_value) if snapshot_value is not None else None
+    )
+    return FullAnalysisRequest(
+        preset=preset,
+        tuning_overrides=dict(overrides),
+        raw_dir=_optional_path(values.get("raw_dir")),
+        dll_dir=Path(_text(values.get("dll_dir"), "DLL directory")),
+        output_dir=Path(_text(values.get("output_dir"), "output directory")),
+        targets_csv=_optional_path(values.get("targets_csv")),
+        sample_metadata=samples_from_payload(values.get("samples")),
+        preset_snapshot=snapshot,
+        execution_profile=load_execution_profile(),
+    )
+
+
+def present_untargeted_result(result: dict[str, Any]) -> dict[str, Any]:
+    """Add optional review counts without changing a completed publication."""
+    evidence = result.get("evidence")
+    if evidence is not None:
+        path = Path(evidence.report_path)
+        try:
+            from xic_inspector.api import read_evidence_summary
+            from xic_inspector.sources.cid_nl import review_overview
+
+            result["overview"] = review_overview(path, read_evidence_summary(path))
+        except Exception:
+            logging.getLogger(__name__).exception(
+                "Unable to read review overview: %s", path
+            )
+            result["overview_warning"] = "矩陣已發布；完成時未能載入檢閱摘要。"
+    return result
+
+
+def _optional_path(value: object) -> Path | None:
+    if value is None or value == "":
+        return None
+    if not isinstance(value, (str, Path)):
+        raise TypeError("path values must be text")
+    text = str(value).strip()
+    return Path(text) if text else None
+
+
+def _text(value: object, label: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"please provide {label}")
+    return value.strip()

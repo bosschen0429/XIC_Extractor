@@ -57,6 +57,7 @@ from xic_extractor.diagnostics.stage_snapshot import (
     write_grouping_inputs,
 )
 from xic_extractor.discovery.input_source import DiscoveryInputSource
+from xic_extractor.discovery.settings import DiscoverySettings
 from xic_extractor.discovery.store import (
     DiscoveryBatchInput,
     read_discovery_batch,
@@ -79,16 +80,22 @@ from xic_extractor.output.alignment.pipeline_outputs import (
 from xic_extractor.output.alignment.rt_anchor_table import write_rt_anchor_table
 from xic_extractor.processing_identity import build_local_acquisition_source_identity
 from xic_extractor.raw.reader import read_raw_injection_header
-from xic_extractor.samples.analysis_set import AnalysisSet
+from xic_extractor.samples.analysis_set import (
+    AnalysisSet,
+    injection_sequence_for_entries,
+)
 from xic_extractor.samples.metadata import SampleMetadata
 from xic_extractor.spectra.mass_recalibration import PreparedRawMassRecalibration
-from xic_extractor.untargeted_execution import alignment as alignment_execution
 from xic_extractor.untargeted_execution.execution import execute_untargeted_plan
 from xic_extractor.untargeted_execution.execution_result import (
     CompletedUntargetBatchWorkflowResult,
 )
 from xic_extractor.untargeted_execution.grouping_experiment import (
     PreparedGroupingExperiment,
+)
+from xic_extractor.untargeted_execution.input_planning import (
+    UntargetedInputPlan,
+    prepare_indexed_untargeted_plan,
 )
 from xic_extractor.untargeted_execution.partition_composition import (
     ChildOutputProjection,
@@ -276,8 +283,6 @@ def run_untargeted_application(
 def _prepare_mass_recalibration(
     request: UntargetedRequest, batch: DiscoveryBatchInput
 ) -> dict[str, PreparedRawMassRecalibration] | None:
-    from xic_extractor.acquisition.raw_paths import existing_raw_paths
-
     if request.discovery_settings.mass_recalibration is MassRecalibration.NONE:
         return None
     return {
@@ -545,6 +550,98 @@ def _pair_batches(
     )
 
 
+def prepare_untargeted_alignment_inputs(
+    *,
+    discovery_batch: DiscoveryBatchInput,
+    peaks_by_sample: DiscoveryInputSource,
+    raw_dir: Path,
+    dll_dir: Path,
+    output_dir: Path,
+    settings: DiscoverySettings,
+    sample_metadata: AnalysisSet | tuple[SampleMetadata, ...] | None = None,
+    timing_recorder: TimingRecorder | None = None,
+    signal_processing_profile: SignalProcessingProfile,
+) -> UntargetedInputPlan:
+    """Prepare Discovery-backed inputs without scheduling Backfill or outputs."""
+    raw_paths = existing_raw_paths(
+        sample_order=discovery_batch.sample_order,
+        raw_files=discovery_batch.raw_files,
+        raw_dir=raw_dir,
+    )
+    if set(raw_paths) != set(discovery_batch.sample_order):
+        missing = sorted(set(discovery_batch.sample_order) - set(raw_paths))
+        raise ValueError(
+            "CID-NL production requires RAW for every sample: " + ", ".join(missing)
+        )
+
+    ordered_raw_paths = tuple(
+        raw_paths[sample_stem] for sample_stem in discovery_batch.sample_order
+    )
+    injections = None
+    if sample_metadata is not None and not isinstance(sample_metadata, AnalysisSet):
+        by_stem = {row.raw_stem: row for row in sample_metadata}
+        missing_stems = [
+            stem for stem in discovery_batch.sample_order if stem not in by_stem
+        ]
+        if missing_stems:
+            raise ValueError(
+                "sample metadata has no row for: " + ", ".join(missing_stems)
+            )
+        retained_sample_metadata = tuple(
+            by_stem[stem] for stem in discovery_batch.sample_order
+        )
+    else:
+        if sample_metadata is None:
+            from xic_extractor.raw.sequence import read_analysis_set
+
+            sample_entries = read_analysis_set(
+                raw_dir, dll_dir, analysis="untargeted"
+            ).entries
+        else:
+            sample_entries = sample_metadata.analyzed
+        by_path = {
+            path.resolve(): entry
+            for entry in sample_entries
+            for path in entry.copy_paths
+        }
+        missing_paths = [
+            path for path in ordered_raw_paths if path.resolve() not in by_path
+        ]
+        if missing_paths:
+            raise ValueError(
+                "RAW analysis set has no injection for: "
+                + ", ".join(map(str, missing_paths))
+            )
+        entries = tuple(by_path[path.resolve()] for path in ordered_raw_paths)
+        injections = injection_sequence_for_entries(entries)
+        retained_sample_metadata = tuple(entry.metadata for entry in entries)
+    recorder = timing_recorder or TimingRecorder.disabled("alignment")
+    output_dir.mkdir(parents=True, exist_ok=True)
+    sources = tuple(
+        build_local_acquisition_source_identity(path) for path in ordered_raw_paths
+    )
+    with recorder.stage("alignment.prepare_feature_inputs") as stage:
+        stage.metrics["feature_candidate_count"] = len(
+            peaks_by_sample.feature_candidate_ids()
+        )
+        stage.metrics["discovery_record_count"] = len(peaks_by_sample.locations)
+        return prepare_indexed_untargeted_plan(
+            source=peaks_by_sample,
+            raw_paths=ordered_raw_paths,
+            sample_metadata=retained_sample_metadata,
+            settings=settings,
+            dll_dir=dll_dir,
+            profile=signal_processing_profile,
+            acquisition_sources=sources,
+            ms1_scans_by_sample={
+                stem: scans
+                for stem in discovery_batch.sample_order
+                if (scans := discovery_batch.samples[stem].ms1_scan_numbers) is not None
+            },
+            injections=injections,
+        )
+
+
 def _execute_batch(
     request: UntargetedRequest,
     source: DiscoveryInputSource,
@@ -572,7 +669,7 @@ def _execute_batch(
     progress = None if grouping_only else context.progress_callback
     if progress:
         progress({"stage": "alignment_inputs"})
-    plan = alignment_execution.prepare_untargeted_alignment_inputs(
+    plan = prepare_untargeted_alignment_inputs(
         discovery_batch=source.batch,
         peaks_by_sample=source,
         raw_dir=request.raw_dir,

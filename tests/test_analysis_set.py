@@ -148,11 +148,11 @@ def test_retained_alignment_keeps_full_root_injection_order(
         _settings,
     )
     from tests.cid_nl_runtime_fixtures import persist_discovery_batch
-    from xic_extractor.discovery.input_source import DiscoveryInputSource
-    from xic_extractor.raw.sequence import read_analysis_set
-    from xic_extractor.untargeted_execution.alignment import (
+    from xic_extractor.applications.untargeted.application import (
         prepare_untargeted_alignment_inputs,
     )
+    from xic_extractor.discovery.input_source import DiscoveryInputSource
+    from xic_extractor.raw.sequence import read_analysis_set
 
     paths = (
         tmp_path / ("context/A.raw" if same_stem_context else "Blank.raw"),
@@ -231,10 +231,10 @@ def test_supplied_metadata_with_an_excluded_sample_aligns_the_analyzed_samples(
         _settings,
     )
     from tests.cid_nl_runtime_fixtures import persist_discovery_batch
-    from xic_extractor.discovery.input_source import DiscoveryInputSource
-    from xic_extractor.untargeted_execution.alignment import (
+    from xic_extractor.applications.untargeted.application import (
         prepare_untargeted_alignment_inputs,
     )
+    from xic_extractor.discovery.input_source import DiscoveryInputSource
 
     paths = (tmp_path / "A.raw", tmp_path / "B.raw")
     for path in paths:

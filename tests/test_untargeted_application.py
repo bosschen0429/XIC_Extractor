@@ -64,7 +64,7 @@ from xic_extractor.configuration.mass_recalibration import (
     MassRecalibrationResult,
 )
 from xic_extractor.discovery import pipeline as discovery_pipeline
-from xic_extractor.discovery.processing_run_spec_adapter import (
+from xic_extractor.discovery.pipeline import (
     compile_discovery_processing_run_spec,
 )
 from xic_extractor.discovery.store import read_discovery_batch

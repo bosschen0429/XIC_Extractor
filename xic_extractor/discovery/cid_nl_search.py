@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
-from functools import lru_cache, partial
+from functools import partial
 from pathlib import Path
 from typing import Protocol, cast
 
@@ -13,10 +13,7 @@ from xic_extractor.configuration.mass_recalibration import MassRecalibrationResu
 from xic_extractor.configuration.signal_processing_profile import (
     SignalProcessingProfile,
 )
-from xic_extractor.discovery.blank_qualification import (
-    BlankBackgroundLibrary,
-    deserialize_background_library,
-)
+from xic_extractor.discovery.blank_qualification import deserialize_background_library
 from xic_extractor.discovery.event_evidence import ranked_neutral_losses
 from xic_extractor.discovery.ion_grouping import build_discovery_ions
 from xic_extractor.discovery.ms1_capture import (
@@ -236,19 +233,14 @@ def _observe_unrecorded_raw_open(
     )
 
 
-@lru_cache(maxsize=2)
-def _background_library(content: str) -> BlankBackgroundLibrary:
-    return deserialize_background_library(content)
-
-
 def _blank_background_test(
     settings: DiscoverySettings, acquisition_input: ProcessingAcquisitionInput
 ) -> BlankBackgroundTest | None:
     content = acquisition_input.blank_library_content
-    if not settings.enable_blank_qualification or content is None:
+    if content is None:
         return None
     return partial(
-        _background_library(content).is_background,
+        deserialize_background_library(content).is_background,
         ppm_tol=settings.blank_ppm_tol,
         fold_change_threshold=settings.blank_fold_change_threshold,
     )

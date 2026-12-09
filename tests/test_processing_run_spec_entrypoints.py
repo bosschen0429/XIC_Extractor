@@ -15,7 +15,7 @@ from xic_extractor.applications.untargeted.full_analysis import (
 from xic_extractor.configuration.execution_profile import ExecutionProfile
 from xic_extractor.presets import PresetError
 from xic_extractor.processing_run_spec import ProcessingRunSpec
-from xic_workbench.untargeted import parse_request
+from xic_workbench.jobs import parse_untargeted_request
 
 
 def test_actual_workbench_full_and_cli_main_reach_equal_final_run_spec(
@@ -107,8 +107,7 @@ def test_actual_workbench_entry_rejects_invalid_preset_before_fingerprint_or_raw
     raw_dir.mkdir()
     (raw_dir / "sample.raw").write_bytes(b"sample")
     monkeypatch.setattr(
-        "xic_extractor.discovery.processing_run_spec_adapter."
-        "build_local_acquisition_source_identity",
+        "xic_extractor.discovery.pipeline.build_local_acquisition_source_identity",
         lambda *_args, **_kwargs: pytest.fail("fingerprinted invalid preset"),
     )
     monkeypatch.setattr(
@@ -119,7 +118,7 @@ def test_actual_workbench_entry_rejects_invalid_preset_before_fingerprint_or_raw
 
     with pytest.raises(PresetError):
         UntargetedAnalysis(
-            parse_request(
+            parse_untargeted_request(
                 {
                     "preset": "no_such_preset",
                     "raw_dir": str(raw_dir),
@@ -143,8 +142,7 @@ def test_actual_cli_entry_rejects_invalid_method_before_fingerprint_or_raw(
     dll_dir = tmp_path / "dll"
     dll_dir.mkdir()
     monkeypatch.setattr(
-        "xic_extractor.discovery.processing_run_spec_adapter."
-        "build_local_acquisition_source_identity",
+        "xic_extractor.discovery.pipeline.build_local_acquisition_source_identity",
         lambda *_args, **_kwargs: pytest.fail("fingerprinted invalid method"),
     )
     monkeypatch.setattr(

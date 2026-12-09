@@ -751,7 +751,6 @@ def test_marker_intersection_without_owned_expression_keeps_caller_markers(
             {"packaging_build"},
         ),
         ("xic_inspector/api.py", {"packaging_build", "browser_e2e"}),
-        ("xic_workbench/targeted.py", {"packaging_build", "browser_e2e"}),
         ("xic_workbench/assets/analysis.js", {"packaging_build", "browser_e2e"}),
         ("xic_workbench/server.py", {"packaging_build", "browser_e2e"}),
         ("xic_workbench/workspace.py", {"packaging_build", "browser_e2e"}),

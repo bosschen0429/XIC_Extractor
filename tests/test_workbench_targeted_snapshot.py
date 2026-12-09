@@ -63,9 +63,10 @@ def test_targeted_cli_uses_the_batch_roster_confirmed_in_workbench(
             return {row["SampleName"]: row for row in records}
 
     workspace = create_workspace(config_dir=config_dir)
-    from xic_extractor.extraction import target_extraction, targeted_inputs
+    from xic_extractor.applications.targeted import production_workflow
+    from xic_extractor.extraction import target_extraction
 
-    resolve = targeted_inputs.read_analysis_set
+    resolve = production_workflow.read_analysis_set
     resolutions = []
 
     def track_resolution(*args, **kwargs):
@@ -73,7 +74,7 @@ def test_targeted_cli_uses_the_batch_roster_confirmed_in_workbench(
         resolutions.append(result)
         return result
 
-    monkeypatch.setattr(targeted_inputs, "read_analysis_set", track_resolution)
+    monkeypatch.setattr(production_workflow, "read_analysis_set", track_resolution)
     monkeypatch.setattr("xic_workbench.samples.read_analysis_set", track_resolution)
     acquire_raw = target_extraction.open_raw
     acquired = []

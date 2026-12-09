@@ -12,9 +12,9 @@ from xic_extractor.configuration.models import ConfigError
 from xic_extractor.discovery.blank_qualification import (
     extract_blank_background_library,
 )
-from xic_extractor.discovery.pipeline import run_discovery_batch
-from xic_extractor.discovery.processing_run_spec_adapter import (
+from xic_extractor.discovery.pipeline import (
     compile_discovery_processing_run_spec,
+    run_discovery_batch,
 )
 from xic_extractor.discovery.sample_process_execution import (
     DiscoveryProcessExecutionError,

@@ -17,12 +17,15 @@ from tests.physical_peak_evaluation_fixtures import (
 )
 from tests.untargeted_partition_fixtures import children_of, project_composed_child
 from xic_extractor.alignment.config import AlignmentConfig
+from xic_extractor.applications.untargeted.application import (
+    prepare_untargeted_alignment_inputs,
+)
 from xic_extractor.configuration.execution_profile import ExecutionProfile
 from xic_extractor.discovery.input_source import DiscoveryInputSource
 from xic_extractor.discovery.ion_grouping import build_discovery_ions
 from xic_extractor.discovery.ms1_capture import capture_ms1_peaks
 from xic_extractor.discovery.ms2_events import collect_strict_nl_events
-from xic_extractor.discovery.processing_run_spec_adapter import (
+from xic_extractor.discovery.pipeline import (
     compile_discovery_processing_run_spec,
 )
 from xic_extractor.discovery.store import (
@@ -32,9 +35,6 @@ from xic_extractor.discovery.store import (
 )
 from xic_extractor.peak_detection.traces import Trace
 from xic_extractor.samples.metadata import SampleMetadata
-from xic_extractor.untargeted_execution.alignment import (
-    prepare_untargeted_alignment_inputs,
-)
 from xic_extractor.untargeted_execution.execution import (
     execute_untargeted_plan,
     materialize_untargeted_partition,

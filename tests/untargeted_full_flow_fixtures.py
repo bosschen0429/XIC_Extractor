@@ -27,7 +27,7 @@ def install_full_flow_raws(
     for path in paths:
         path.write_bytes(path.stem.encode())
     monkeypatch.setattr(
-        "xic_workbench.untargeted.load_execution_profile",
+        "xic_workbench.jobs.load_execution_profile",
         lambda: FULL_FLOW_EXECUTION,
     )
     if not delta_mass:

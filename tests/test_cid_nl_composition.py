@@ -43,9 +43,9 @@ from xic_extractor.configuration.execution_profile import (
 )
 from xic_extractor.configuration.mass_recalibration import MassRecalibration
 from xic_extractor.discovery.input_source import DiscoveryInputSource
-from xic_extractor.discovery.pipeline import run_discovery_batch
-from xic_extractor.discovery.processing_run_spec_adapter import (
+from xic_extractor.discovery.pipeline import (
     compile_discovery_processing_run_spec,
+    run_discovery_batch,
 )
 from xic_extractor.discovery.store import read_discovery_batch
 from xic_extractor.presets.apply import apply_to_discovery
