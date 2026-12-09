@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from .errors import ExplanationError, ExplanationUnavailableError
-from .review import CELL_STATES, HOLDER_STATE, VALUE_STATES
+from .review import CELL_STATES, VALUE_STATES
 
 EXPLANATION_ARTIFACT_NAME = "alignment_explanation.sqlite"
 CELL_STATE_CODES = {state: code for code, state in enumerate(CELL_STATES)}
@@ -97,6 +97,13 @@ CREATE TABLE cells (
     source TEXT,
     CHECK ((value IS NOT NULL) = (state IN ({_VALUED}))),
     PRIMARY KEY (group_id, sample)
+) STRICT, WITHOUT ROWID;
+CREATE TABLE cell_holders (
+    group_id INTEGER NOT NULL,
+    sample INTEGER NOT NULL,
+    holder INTEGER NOT NULL REFERENCES groups,
+    PRIMARY KEY (group_id, sample, holder),
+    FOREIGN KEY (group_id, sample) REFERENCES cells
 ) STRICT, WITHOUT ROWID;
 CREATE TABLE cell_risk_flags (
     group_id INTEGER NOT NULL,
@@ -217,20 +224,6 @@ CREATE VIEW review_witnesses AS
         JOIN samples s ON s.id = c.sample
         LEFT JOIN peaks p ON p.id = c.terminal_peak);
 """
-_SCHEMA_WITHOUT_HOLDERS = SCHEMA.replace(
-    f" WHEN {CELL_STATE_CODES[HOLDER_STATE]} THEN '{HOLDER_STATE}'", ""
-)
-"""A report written before cells named the rows holding their peak."""
-
-CELL_HOLDER_SCHEMA = """
-CREATE TABLE cell_holders (
-    group_id INTEGER NOT NULL,
-    sample INTEGER NOT NULL,
-    holder INTEGER NOT NULL REFERENCES groups,
-    PRIMARY KEY (group_id, sample, holder),
-    FOREIGN KEY (group_id, sample) REFERENCES cells
-) STRICT, WITHOUT ROWID
-"""
 
 
 INTEGRATION_SPAN_SCHEMA = """
@@ -269,17 +262,9 @@ def encode_json(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 
 
-def has_cell_holders(db: sqlite3.Connection) -> bool:
-    return (
-        db.execute("SELECT 1 FROM sqlite_schema WHERE name='cell_holders'").fetchone()
-        is not None
-    )
-
-
 def create_schema(db: sqlite3.Connection) -> None:
     db.executescript(SCHEMA)
     db.execute(INTEGRATION_SPAN_SCHEMA)
-    db.execute(CELL_HOLDER_SCHEMA)
 
 
 def _schema_of(db: sqlite3.Connection) -> list[tuple[Any, ...]]:
@@ -291,14 +276,12 @@ def _schema_of(db: sqlite3.Connection) -> list[tuple[Any, ...]]:
 
 @cache
 def _expected_schema(
-    embedded: bool, integration_spans: bool, holders: bool
+    embedded: bool, integration_spans: bool
 ) -> tuple[tuple[Any, ...], ...]:
     with closing(sqlite3.connect(":memory:")) as db:
-        db.executescript(SCHEMA if holders else _SCHEMA_WITHOUT_HOLDERS)
+        db.executescript(SCHEMA)
         if integration_spans:
             db.execute(INTEGRATION_SPAN_SCHEMA)
-        if holders:
-            db.execute(CELL_HOLDER_SCHEMA)
         if embedded:
             db.execute(MATRIX_PUBLICATION_SCHEMA)
         return tuple(_schema_of(db))
@@ -308,10 +291,9 @@ def _has_matrix_publication(connection: sqlite3.Connection) -> bool:
     """Admit the two published layouts before reading either one's facts."""
     schema = tuple(_schema_of(connection))
     spans = has_integration_spans(connection)
-    holders = has_cell_holders(connection)
-    if schema == _expected_schema(False, spans, holders):
+    if schema == _expected_schema(False, spans):
         return False
-    if schema == _expected_schema(True, spans, holders):
+    if schema == _expected_schema(True, spans):
         return True
     raise ExplanationError("不支援此解釋資料格式；請重新執行 Alignment 產生新輸出。")
 
