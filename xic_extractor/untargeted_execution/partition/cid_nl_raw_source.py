@@ -21,8 +21,6 @@ from xic_extractor.mass_accuracy import within_ppm
 from xic_extractor.raw.superwindow_source import ScanResolvedXICSource
 from xic_extractor.spectra.precursor_evidence import MS1MassWindowSource
 
-_ADAPTER_NAMESPACE = "xic_extractor.untargeted_cid_nl_real_data_adapter"
-
 
 class CidNlAcquisitionError(ValueError):
     """Raised when real observations cannot close one Untargeted subject."""

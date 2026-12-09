@@ -9,8 +9,8 @@ from openpyxl import Workbook
 
 from xic_extractor.configuration.models import ExtractionConfig, Target
 from xic_extractor.output.metadata import build_metadata_rows
+from xic_extractor.output.schema import DIAGNOSTIC_HEADERS
 from xic_extractor.output.sheet_area_matrix import build_area_matrix_sheet
-from xic_extractor.output.sheet_diagnostic_events import build_diagnostic_events_sheet
 from xic_extractor.output.sheet_identification import build_identification_sheets
 from xic_extractor.output.sheet_metadata import _build_metadata_sheet
 from xic_extractor.output.sheet_overview import build_overview_sheet
@@ -21,7 +21,14 @@ from xic_extractor.output.targeted_overview import (
     recorded_result_groups,
     summarize_targeted_results,
 )
-from xic_extractor.output.workbook_styles import READING_SHEETS, _excel_text
+from xic_extractor.output.workbook_styles import (
+    READING_SHEETS,
+    _add_table,
+    _excel_text,
+    _prepare_sheet,
+    _style_body,
+    _write_header,
+)
 from xic_extractor.samples.metadata import (
     SAMPLE_METADATA_COLUMNS,
     SAMPLE_METADATA_SCHEMA_VERSION,
@@ -74,7 +81,7 @@ def write_workbook_from_rows(
     build_identification_sheets(wb, targets, identification_rows or [])
     _build_metadata_sheet(wb.create_sheet("Run Metadata"), metadata_rows)
     if diagnostics:
-        build_diagnostic_events_sheet(wb.create_sheet("診斷事件"), diagnostics)
+        _build_diagnostic_events_sheet(wb.create_sheet("診斷事件"), diagnostics)
 
     if sample_context:
         _build_sample_context_sheet(wb, sample_context)
@@ -88,6 +95,20 @@ def write_workbook_from_rows(
     wb.close()
 
     return output_path
+
+
+def _build_diagnostic_events_sheet(ws, diagnostics: Sequence[DiagnosticRecord]) -> None:
+    """Keep diagnostic events for tracing individual decisions after the run."""
+    _prepare_sheet(ws, repeat_rows="1:1")
+    _write_header(ws, 1, DIAGNOSTIC_HEADERS)
+    for row, event in enumerate(diagnostics, start=2):
+        values = (event.sample_name, event.target_label, event.issue, event.reason)
+        for column, value in enumerate(values, start=1):
+            _style_body(ws.cell(row, column, _excel_text(value)))
+    for letter, width in zip("ABCD", (32, 20, 28, 100), strict=True):
+        ws.column_dimensions[letter].width = width
+    _add_table(ws, "DiagnosticEvents", f"A1:D{len(diagnostics) + 1}")
+    ws.freeze_panes = "A2"
 
 
 def _build_sample_context_sheet(

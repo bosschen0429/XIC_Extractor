@@ -2,7 +2,7 @@
 
 Each finalized child is formatted into rows when it is composed; the batch
 then writes those rows ordered by their written Mz, then RT, adding only the
-batch-scoped values (the ordinal ``feature_id``) and the cross-row checks.
+batch-scoped values (the ordinal ``feature_id``).
 Row-level values that exist only in the written outputs (the reported RT, the
 cell's source candidate) are derived when formatting; the reported m/z is the
 group's own centre.
@@ -93,19 +93,7 @@ def untarget_sample_order(
 ) -> tuple[str, ...]:
     """Return the canonical output columns, including for an empty batch."""
 
-    canonical_samples = tuple(canonical_samples)
-    injection_orders = tuple(sample.injection_order for sample in canonical_samples)
-    if any(
-        isinstance(order, bool) or not isinstance(order, int) or order < 1
-        for order in injection_orders
-    ) or len(set(injection_orders)) != len(injection_orders):
-        raise ValueError(
-            "writer projection requires unique positive sample injection order"
-        )
-    sample_stems = InjectionSequence.from_samples(canonical_samples).stems
-    if not sample_stems or len(sample_stems) != len(canonical_samples):
-        raise ValueError("writer projection requires unique canonical sample stems")
-    return sample_stems
+    return InjectionSequence.from_samples(canonical_samples).stems
 
 
 @dataclass(frozen=True, slots=True)
@@ -145,7 +133,6 @@ class UntargetGroupRows:
 
     destination: str
     physical_peak_keys: tuple[str, ...]
-    source_candidate_ids: tuple[str, ...]
     rows: tuple[tuple[str, tuple[tuple[str, ...], ...]], ...]
     values: FinalMatrixValues
 
@@ -291,7 +278,6 @@ def project_untarget_child_rows(
             UntargetGroupRows(
                 destination=group.destination,
                 physical_peak_keys=tuple(peak.physical_peak_key for peak in peaks),
-                source_candidate_ids=tuple(candidate_ids.values()),
                 values=FinalMatrixValues(
                     center_mz, center_rt, tuple(cell.value for cell in cells)
                 ),
@@ -302,7 +288,7 @@ def project_untarget_child_rows(
 
 
 class _AlignmentRowWriter:
-    """Check each numbered row as it arrives; publish all rows in number order.
+    """Stage each numbered row as it arrives; publish all rows in number order.
 
     Rows are staged in temporary files and only their positions are kept, so
     rows arriving in child order cost no more memory than writing them directly.
@@ -318,7 +304,6 @@ class _AlignmentRowWriter:
         self.group_count = 0
         self._matrix_identities = matrix_identities
         self._identities: dict[int, MatrixRowIdentity] = {}
-        self._source_candidate_owners: dict[str, str] = {}
         self._buffer = io.StringIO()
         self._csv = csv.writer(self._buffer, delimiter="\t", lineterminator="\n")
         self._finals: dict[str, IO[bytes]] = {}
@@ -347,24 +332,12 @@ class _AlignmentRowWriter:
     def write(
         self,
         ordinal: int,
-        groups: Sequence[UntargetGroupRows],
+        mz: float,
         tables: Iterable[tuple[str, tuple[tuple[str, ...], ...]]],
     ) -> str:
         """Stage the ``ordinal``-th row's lines and return its feature ID."""
         self.group_count += 1
         feature_id = format_value(_feature_id_label(ordinal))
-        if groups[0].destination == "matrix":
-            for group in groups:
-                for candidate_id in group.source_candidate_ids:
-                    previous = self._source_candidate_owners.setdefault(
-                        candidate_id, feature_id
-                    )
-                    if previous != feature_id:
-                        raise ValueError(
-                            "source peak cannot contribute to multiple product "
-                            f"hypothesis rows: {candidate_id}"
-                        )
-
         for name, rows in tables:
             staged = self._staged.get(name)
             if staged is None or not rows:
@@ -372,7 +345,7 @@ class _AlignmentRowWriter:
             if name == "matrix":
                 data = self._encode(rows)
                 if self._matrix_identities is not None:
-                    self._identities[ordinal] = (feature_id, groups[0].values.mz)
+                    self._identities[ordinal] = (feature_id, mz)
             else:
                 data = self._encode((feature_id, *row[1:]) for row in rows)
             self._blocks[name][ordinal] = (staged.tell(), len(data))
@@ -428,8 +401,6 @@ def write_projected_alignment_tsvs(
     child's group order, including archived groups.
     """
 
-    if len(row_centres) != len(child_outputs):
-        raise ValueError("row centres do not match the batch's children")
     sample_order = untarget_sample_order(canonical_samples)
     ordinals = _ordinals(
         (_written_order(centre), (index, offset))
@@ -440,14 +411,12 @@ def write_projected_alignment_tsvs(
         writer = _AlignmentRowWriter(
             stack, paths, _output_headers(sample_order), matrix_identities
         )
-        for index, child in enumerate(child_outputs):
-            child = cast(UntargetChildOutputs, child)
-            if group_centres(child) != tuple(row_centres[index]):
-                raise ValueError("row centres do not match the batch's children")
+        for index, output in enumerate(child_outputs):
+            child = cast(UntargetChildOutputs, output)
             feature_ids = [
                 writer.write(
                     ordinals[index, offset],
-                    (group,),
+                    group.values.mz,
                     group.formatted_rows(sample_order).items(),
                 )
                 for offset, group in enumerate(child.groups)
@@ -463,8 +432,6 @@ def _cells_in_sample_order(
     sample_order: tuple[str, ...],
 ) -> tuple[ProductionCellDecision, ...]:
     by_stem = {cell.subject.canonical_sample.raw_stem: cell for cell in canonical_cells}
-    if len(by_stem) != len(canonical_cells) or set(by_stem) != set(sample_order):
-        raise ValueError("writer projection crossed canonical sample order")
     return tuple(by_stem[sample_stem] for sample_stem in sample_order)
 
 
@@ -483,17 +450,10 @@ def _member_direct_peaks(
         }
         for direct in observation.direct_observations:
             peak = direct.physical_identity
-            if peak not in member_peaks:
-                continue
-            if peak in peaks:
-                raise ValueError(
-                    "Matrix presentation facts contain duplicate physical identity"
-                )
-            peaks.add(peak)
+            if peak in member_peaks:
+                peaks.add(peak)
     if not peaks:
         group = observations[0].group
-        if group.destination == "matrix":
-            raise ValueError("Matrix row lacks owner-backed Mz/RT observations")
         peaks.update(
             peak for member in group.member_subjects for peak in member.physical_peaks
         )
@@ -519,18 +479,9 @@ def _selected_cell_source(
 
     if decision.value is None or not evidence.own_cid_nl_support:
         return None
-    direct = tuple(evidence.direct_observations)
-    if len(direct) != 1:
-        raise ValueError("numeric writer cell requires one physical source")
-    hypothesis_ids = tuple(
-        hypothesis.hypothesis_id for hypothesis in evidence.direct_hypotheses
-    )
-    if len(hypothesis_ids) != 1:
-        raise ValueError(
-            "direct writer cell requires one source MeasuredPeakHypothesis identity"
-        )
+    hypothesis = evidence.direct_hypotheses[0]
     return direct_candidate_ids.get(
-        (decision.subject.canonical_sample.sample_name, hypothesis_ids[0])
+        (decision.subject.canonical_sample.sample_name, hypothesis.hypothesis_id)
     )
 
 
@@ -538,17 +489,10 @@ def _direct_candidate_ids(
     scientific_core: FinalizedScientificAlignment,
 ) -> dict[tuple[str, str], str]:
     candidate_ids: dict[tuple[str, str], str] = {}
-    observed_subjects: dict[tuple[str, str], ObservedSearchSubject] = {}
     for subject in scientific_core.terminal_subjects:
         if type(subject) is not ObservedSearchSubject:
             continue
         key = (subject.sample_key, subject.hypothesis.hypothesis_id)
-        previous = observed_subjects.get(key)
-        if previous is not None and previous.hypothesis != subject.hypothesis:
-            raise ValueError(
-                "finalized scientific core conflicts on a direct physical identity"
-            )
-        observed_subjects[key] = subject
         candidate_ids[key] = min(
             candidate_ids.get(key, subject.candidate_id), subject.candidate_id
         )
@@ -638,9 +582,15 @@ def write_batch_alignment_tsvs(
     ``consume_row`` receives each written row's feature ID and the place
     (batch, child index, offset in the child) of each of its parts.
     """
-    global_order = untarget_sample_order(
-        sample for source in sources for sample in source.canonical_samples
-    )
+    samples = tuple(sample for source in sources for sample in source.canonical_samples)
+    injections = InjectionSequence.from_samples(samples)
+    if len(injections) != len(samples):
+        raise ValueError(
+            "combined batches require injection order and unique sample stems"
+        )
+    if not injections.has_unique_orders:
+        raise ValueError("combined batches require unique sample injection orders")
+    global_order = injections.stems
     headers = _output_headers(global_order)
     orders = {
         source.batch_id: untarget_sample_order(source.canonical_samples)
@@ -693,12 +643,8 @@ def write_batch_alignment_tsvs(
     with ExitStack() as stack:
         writer = _AlignmentRowWriter(stack, paths, headers, matrix_identities)
         for source in ordered_sources:
-            if len(source.row_centres) != len(source.child_outputs):
-                raise ValueError("row centres do not match the batch's children")
             for child_index, child in enumerate(source.child_outputs):
                 groups = cast(UntargetChildOutputs, child).groups
-                if group_centres(child) != tuple(source.row_centres[child_index]):
-                    raise ValueError("row centres do not match the batch's children")
                 for offset, group in enumerate(groups):
                     key = source.feature_key(group)
                     member = (source.batch_id, key or "")
@@ -724,7 +670,7 @@ def write_batch_alignment_tsvs(
                     )
                     feature_id = writer.write(
                         ordinals[places[0]],
-                        [part for _, part in parts],
+                        group.values.mz,
                         (
                             (
                                 name,
@@ -785,15 +731,11 @@ def _merge_batch_rows(
             by_sample.get(stem) or ("", stem, "not_searched", *empty)
             for stem in global_order
         )
-    if name == "matrix":
-        values: dict[str, str] = {}
-        for order, rows in present:
-            values.update(zip(order, rows[0][2:], strict=True))
-        mz, rt = present[0][1][0][:2]
-        return (
-            (mz, reference_rt(rt), *(values.get(stem, "") for stem in global_order)),
-        )
-    raise ValueError(f"unknown Untargeted output: {name}")
+    values: dict[str, str] = {}
+    for order, rows in present:
+        values.update(zip(order, rows[0][2:], strict=True))
+    mz, rt = present[0][1][0][:2]
+    return ((mz, reference_rt(rt), *(values.get(stem, "") for stem in global_order)),)
 
 
 def feature_key_by_peaks(

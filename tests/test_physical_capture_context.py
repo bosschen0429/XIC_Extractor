@@ -85,7 +85,6 @@ def test_overlapping_queries_share_peak_population_and_prepare_once(monkeypatch)
     capture = PhysicalPeakCapture(
         RawSuperWindowSource(raw),
         acquisition_source=raw.acquisition_source,
-        adapter_namespace="tests.shared_context",
         profile=TEST_PROFILE,
     )
     searches = (
@@ -133,7 +132,6 @@ def test_sparse_extension_reunites_contexts_without_repeating_extension():
     capture = PhysicalPeakCapture(
         RawSuperWindowSource(raw),
         acquisition_source=raw.acquisition_source,
-        adapter_namespace="tests.extended_context",
         profile=TEST_PROFILE,
     )
     left, right = capture.capture(
@@ -161,7 +159,6 @@ def test_mass_channel_uses_existing_ppm_rule_without_isotope_or_ppm_merging():
     capture = PhysicalPeakCapture(
         raw,
         acquisition_source=raw.acquisition_source,
-        adapter_namespace="tests.distinct_channels",
         profile=TEST_PROFILE,
     )
     first = PhysicalPeakSearch("a", 5.0, XICRequest(500.0, 4.4, 5.6, 20.0), True)
@@ -189,7 +186,6 @@ def test_mass_channel_uses_existing_ppm_rule_without_isotope_or_ppm_merging():
     isotope_capture = PhysicalPeakCapture(
         raw,
         acquisition_source=raw.acquisition_source,
-        adapter_namespace="tests.isotope_channels",
         profile=TEST_PROFILE,
     )
     separated = isotope_capture.capture((first, isotope))
@@ -274,7 +270,6 @@ def test_identical_narrow_probes_do_not_substitute_final_mass_windows():
     capture = PhysicalPeakCapture(
         raw,
         acquisition_source=raw.acquisition_source,
-        adapter_namespace="tests.final_mass_windows",
         profile=TEST_PROFILE,
     )
     searches = tuple(

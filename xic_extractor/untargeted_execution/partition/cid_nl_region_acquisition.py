@@ -14,7 +14,6 @@ from xic_extractor.acquisition.contract import (
     AcquiredTrace,
     TraceAcquisitionCapability,
     acquire_trace_batch,
-    mint_trace_acquisition_capability,
 )
 from xic_extractor.acquisition.peak_apex_ion import (
     APEX_ION_SPREAD_PPM,
@@ -291,9 +290,7 @@ def acquire_cid_nl_sample_regions(
     )
     requests = tuple(request for chunk in per_region for request in chunk)
     region_events = _region_event_selector(events, sample=sample, settings=settings)
-    capability = mint_trace_acquisition_capability(
-        acquisition_source, adapter_namespace=__name__
-    )
+    capability = TraceAcquisitionCapability(acquisition_source)
     paired = tuple(
         _acquire_regions(
             raw,

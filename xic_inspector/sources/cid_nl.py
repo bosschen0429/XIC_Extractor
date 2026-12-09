@@ -8,7 +8,7 @@ cid_nl_presentation assembles labels and sample answers.
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -49,6 +49,14 @@ def read_summary(path: str | Path) -> dict[str, Any]:
         "plot_evidence_capability": "metadata_only",
         "selection_evidence_capability": "recorded_decisions",
     }
+
+
+def review_overview(
+    path: Path, summary: Mapping[str, Any], curation_removed_ids: Sequence[str] = ()
+) -> dict[str, Any]:
+    """Count the saved routes and cell decisions without loading curve payloads."""
+    with open_review_query(path, summary) as query:
+        return query.overview(curation_removed_ids)
 
 
 @dataclass(frozen=True, slots=True)

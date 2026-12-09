@@ -6,7 +6,6 @@ import pytest
 from xic_extractor.spectra.ms1_scan_index import (
     MS1ScanReadError,
     build_ms1_scan_index,
-    validate_ms1_scan_index,
 )
 
 
@@ -47,7 +46,18 @@ def test_build_ms1_scan_index_prefers_segmented_scan_api() -> None:
     np.testing.assert_allclose(index[0].intensities, [5.0, 10.0])
 
 
-def test_build_ms1_scan_index_can_fail_on_malformed_scan_arrays() -> None:
+@pytest.mark.parametrize(
+    ("positions", "intensities", "rt_min", "message"),
+    [
+        ([100.0, 101.0], [10.0], 2.5, "masses/intensities must be matching 1D arrays"),
+        ([np.nan], [10.0], 2.5, "masses must be finite"),
+        ([100.0], [np.inf], 2.5, "intensities must be finite"),
+        ([100.0], [10.0], np.nan, "rt must be finite"),
+    ],
+)
+def test_build_ms1_scan_index_rejects_malformed_vendor_values(
+    positions: list[float], intensities: list[float], rt_min: float, message: str
+) -> None:
     class _Header:
         FirstSpectrum = 1
         LastSpectrum = 1
@@ -56,8 +66,8 @@ def test_build_ms1_scan_index_can_fail_on_malformed_scan_arrays() -> None:
         MSOrder = "Ms"
 
     class _Malformed:
-        Positions = [100.0, 101.0]
-        Intensities = [10.0]
+        Positions = positions
+        Intensities = intensities
 
     class _Raw:
         RunHeaderEx = _Header()
@@ -69,15 +79,34 @@ def test_build_ms1_scan_index_can_fail_on_malformed_scan_arrays() -> None:
             return _Malformed()
 
         def RetentionTimeFromScanNumber(self, _scan_number: int) -> float:
-            return 2.5
+            return rt_min
 
-    with pytest.raises(MS1ScanReadError, match="matching 1D arrays"):
+    with pytest.raises(MS1ScanReadError, match=f"failed to read MS1 scan 1: {message}"):
         build_ms1_scan_index(_Raw())
 
 
-def test_ms1_scan_index_validator_can_require_nonempty() -> None:
-    with pytest.raises(ValueError, match="at least one MS1 scan"):
-        validate_ms1_scan_index((), require_nonempty=True)
+def test_build_ms1_scan_index_reports_vendor_read_failure() -> None:
+    class _Header:
+        FirstSpectrum = 1
+        LastSpectrum = 1
+
+    class _Filter:
+        MSOrder = "Ms"
+
+    class _Raw:
+        RunHeaderEx = _Header()
+
+        def GetFilterForScanNumber(self, _scan_number: int) -> _Filter:
+            return _Filter()
+
+        def GetSegmentedScanFromScanNumber(self, _scan_number: int, _stats):
+            raise OSError("scan could not be read")
+
+    with pytest.raises(
+        MS1ScanReadError, match="failed to read MS1 scan 1: scan could not be read"
+    ) as error:
+        build_ms1_scan_index(_Raw())
+    assert isinstance(error.value.__cause__, OSError)
 
 
 def test_build_ms1_scan_index_rejects_raw_without_ms1_scans() -> None:

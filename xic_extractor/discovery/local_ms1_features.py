@@ -18,7 +18,7 @@ from xic_extractor.peak_detection.ms1_morphology import (
     DEFAULT_GAUSSIAN15_WINDOW_POINTS,
     gaussian15_morphology_trace,
 )
-from xic_extractor.spectra.ms1_scan_index import MS1Scan, validate_ms1_scan_index
+from xic_extractor.spectra.ms1_scan_index import MS1Scan
 
 
 @dataclass(frozen=True)
@@ -81,7 +81,6 @@ def build_local_ms1_feature_table(
     if not sample_stem:
         raise ValueError("sample_stem must contain non-whitespace text")
     resolved = settings or LocalMs1FeatureSettings()
-    validate_ms1_scan_index(index, require_nonempty=True)
     traces = _build_seeded_traces(index, resolved)
     features: list[DetectedFeature] = []
 
@@ -477,16 +476,9 @@ def _mass_detected_scan_peaks(
     scan: MS1Scan,
     settings: LocalMs1FeatureSettings,
 ) -> list[tuple[float, float]]:
-    masses = np.asarray(scan.masses, dtype=np.float64)
-    intensities = np.asarray(scan.intensities, dtype=np.float64)
-    if masses.ndim != 1 or intensities.ndim != 1 or masses.shape != intensities.shape:
-        return []
-    mask = (
-        np.isfinite(masses)
-        & np.isfinite(intensities)
-        & (intensities >= settings.mass_detection_noise_level)
-    )
-    indices = np.flatnonzero(mask)
+    masses = scan.masses
+    intensities = scan.intensities
+    indices = np.flatnonzero(intensities >= settings.mass_detection_noise_level)
     if not len(indices):
         return []
     order = np.argsort(masses[indices])

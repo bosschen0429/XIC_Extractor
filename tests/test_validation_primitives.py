@@ -5,8 +5,6 @@ import pytest
 from xic_extractor.validation_primitives import (
     require_finite_real,
     require_integer,
-    require_owner_normalized_text,
-    require_text,
 )
 
 
@@ -47,24 +45,3 @@ def test_require_integer() -> None:
     assert require_integer(1, name="cnt", positive=True) == 1
     with pytest.raises(ValueError, match="cnt must be a positive integer"):
         require_integer(0, name="cnt", positive=True)
-
-
-def test_require_text_and_optional() -> None:
-    assert require_text("hello", field="f") == "hello"
-    assert require_text("", field="f", allow_blank=True) == ""
-
-    with pytest.raises(TypeError, match="f must be text"):
-        require_text(123, field="f")
-    with pytest.raises(ValueError, match="f must be non-empty text"):
-        require_text("", field="f")
-
-
-def test_require_owner_normalized_text() -> None:
-    assert require_owner_normalized_text("valid_name", field="f") == "valid_name"
-
-    with pytest.raises(ValueError, match="f must be non-empty owner-normalized text"):
-        require_owner_normalized_text("", field="f")
-    with pytest.raises(ValueError, match="f must be non-empty owner-normalized text"):
-        require_owner_normalized_text("  padded  ", field="f")
-    with pytest.raises(ValueError, match="f must be non-empty owner-normalized text"):
-        require_owner_normalized_text(None, field="f")

@@ -10,7 +10,6 @@ import numpy as np
 
 from xic_extractor.processing_identity import AcquisitionSourceIdentity
 from xic_extractor.spectra.xic_models import XICRequest, XICTrace
-from xic_extractor.validation_primitives import require_owner_normalized_text
 
 
 class AcquisitionContractError(ValueError):
@@ -28,7 +27,6 @@ class BatchXICAdapter(Protocol):
 @dataclass(frozen=True, slots=True)
 class TraceAcquisitionCapability:
     acquisition_source: AcquisitionSourceIdentity
-    adapter_namespace: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,29 +67,11 @@ class TraceAcquisitionBatch:
         return sum(len(item.trace.rt) for item in self.traces)
 
 
-def mint_trace_acquisition_capability(
-    acquisition_source: AcquisitionSourceIdentity,
-    *,
-    adapter_namespace: str,
-) -> TraceAcquisitionCapability:
-    require_owner_normalized_text(
-        adapter_namespace,
-        field="adapter_namespace",
-        error_factory=AcquisitionContractError,
-    )
-    return TraceAcquisitionCapability(
-        acquisition_source=acquisition_source,
-        adapter_namespace=adapter_namespace,
-    )
-
-
 def acquire_trace_batch(
     capability: TraceAcquisitionCapability,
     requests: tuple[XICRequest, ...],
     adapter: BatchXICAdapter,
 ) -> TraceAcquisitionBatch:
-    if not requests:
-        raise AcquisitionContractError("requests must be non-empty")
     traces = tuple(adapter.extract_xic_many(requests))
     if len(traces) != len(requests):
         raise AcquisitionContractError(
@@ -99,32 +79,21 @@ def acquire_trace_batch(
         )
     acquired: list[AcquiredTrace] = []
     for request, trace in zip(requests, traces, strict=True):
-        if not isinstance(trace, XICTrace):
-            raise AcquisitionContractError("batch adapter returned an invalid trace")
         first_scan, last_scan = adapter.scan_window_for_request(request)
-        if (
-            isinstance(first_scan, bool)
-            or isinstance(last_scan, bool)
-            or first_scan < 0
-            or last_scan < first_scan
-        ):
+        if first_scan < 0 or last_scan < first_scan:
             raise AcquisitionContractError(
                 "scan coordinates require an ordered non-negative window"
             )
-        rt = np.asarray(trace.rt)
-        intensity = np.asarray(trace.intensity)
-        if rt.ndim != 1 or intensity.ndim != 1 or rt.shape != intensity.shape:
-            raise AcquisitionContractError(
-                "trace arrays must be matching one-dimensional arrays"
-            )
-        if not np.all(np.isfinite(rt)) or not np.all(np.isfinite(intensity)):
+        if not np.all(np.isfinite(trace.rt)) or not np.all(
+            np.isfinite(trace.intensity)
+        ):
             raise AcquisitionContractError("trace values must be finite")
         coordinate = TraceCoordinate(
             capability=capability,
             request=request,
             first_scan=first_scan,
             last_scan=last_scan,
-            trace_point_count=len(rt),
+            trace_point_count=len(trace.rt),
         )
         acquired.append(AcquiredTrace(coordinate=coordinate, trace=trace))
     return TraceAcquisitionBatch(capability=capability, traces=tuple(acquired))
@@ -138,5 +107,4 @@ __all__ = [
     "TraceAcquisitionCapability",
     "TraceCoordinate",
     "acquire_trace_batch",
-    "mint_trace_acquisition_capability",
 ]

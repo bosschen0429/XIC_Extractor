@@ -23,7 +23,6 @@ def test_matrix_only_joins_batch_qualified_groups_and_keeps_missing_cells(tmp_pa
         return key, UntargetGroupRows(
             destination="matrix",
             physical_peak_keys=(f"{sample}-{key}",),
-            source_candidate_ids=(),
             rows=(),
             values=FinalMatrixValues(mz, 2, areas),
         )

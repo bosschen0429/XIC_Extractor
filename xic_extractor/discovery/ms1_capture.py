@@ -54,7 +54,6 @@ from xic_extractor.processing_identity import AcquisitionSourceIdentity
 from xic_extractor.spectra.precursor_evidence import MS1MassWindowSource
 from xic_extractor.spectra.xic_models import XICRequest
 
-DISCOVERY_TRACE_ADAPTER_NAMESPACE = "xic_extractor.discovery.ms1_capture"
 SPARSE_REACQUISITION_PRODUCT_INTENSITY_MIN = 100_000.0
 _MULTIPLY_CHARGED_CHARGES = (2, 3)
 _MULTIPLY_CHARGED_ISOTOPE_MIN_RATIO = 0.10
@@ -116,7 +115,6 @@ def capture_ms1_peaks(
     physical_capture = PhysicalPeakCapture(
         raw.batch_xic_source(),
         acquisition_source=acquisition_source,
-        adapter_namespace=DISCOVERY_TRACE_ADAPTER_NAMESPACE,
         profile=signal_processing_profile,
     )
     captures = physical_capture.capture(tuple(search for _, search in searches))

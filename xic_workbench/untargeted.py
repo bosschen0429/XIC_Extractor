@@ -65,7 +65,7 @@ def present_result(result: dict[str, Any]) -> dict[str, Any]:
         path = Path(evidence.report_path)
         try:
             from xic_inspector.api import read_evidence_summary
-            from xic_inspector.sources.untargeted_overview import review_overview
+            from xic_inspector.sources.cid_nl import review_overview
 
             result["overview"] = review_overview(path, read_evidence_summary(path))
         except Exception:

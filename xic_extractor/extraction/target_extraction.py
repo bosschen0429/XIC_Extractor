@@ -3,6 +3,7 @@ from __future__ import annotations
 import math
 from dataclasses import replace
 from pathlib import Path
+from statistics import median
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -15,10 +16,6 @@ from xic_extractor.configuration.signal_processing_profile import (
 from xic_extractor.configuration.targeted_strategy import (
     TARGETED_LOCAL_RT_HALF_WINDOW_MIN,
 )
-from xic_extractor.extraction.diagnostics import (
-    istd_anchor_missing_diagnostic,
-)
-from xic_extractor.extraction.drift import estimate_sample_drift
 from xic_extractor.extraction.result_assembly import prepare_acquired_observation
 from xic_extractor.extraction.scoring_factory import (
     build_scoring_context,
@@ -171,7 +168,7 @@ def process_file(
                 anchor_rt = credible_istd_anchor_rt(results.get(target.label))
                 if anchor_rt is not None:
                     istd_anchor_rts[target.label] = anchor_rt
-            sample_drift = estimate_sample_drift(targets, istd_anchor_rts)
+            sample_drift = _estimate_sample_drift(targets, istd_anchor_rts)
             istd_targets = {
                 target.label: target for target in targets if target.is_istd
             }
@@ -184,7 +181,7 @@ def process_file(
                 else:
                     if target.istd_pair:
                         diagnostics.append(
-                            istd_anchor_missing_diagnostic(sample_name, target)
+                            _istd_anchor_missing_diagnostic(sample_name, target)
                         )
                     reference_rt = None
                 extract_one_target(
@@ -416,6 +413,37 @@ def extract_one_target(
     if target.is_istd:
         diagnostics.extend(build_diagnostic_records(sample_name, target, result))
     return anchor_rt
+
+
+def _estimate_sample_drift(
+    targets: list[Target], istd_anchor_rts: dict[str, float]
+) -> float:
+    """Estimate sample-level RT offset from successful ISTD anchors."""
+    deltas: list[float] = []
+    for target in targets:
+        if not target.is_istd:
+            continue
+        anchor_rt = istd_anchor_rts.get(target.label)
+        if anchor_rt is None:
+            continue
+        rt_center = (target.rt_min + target.rt_max) / 2.0
+        deltas.append(anchor_rt - rt_center)
+    return median(deltas) if deltas else 0.0
+
+
+def _istd_anchor_missing_diagnostic(
+    sample_name: str, target: Target
+) -> DiagnosticRecord:
+    return DiagnosticRecord(
+        sample_name=sample_name,
+        target_label=target.label,
+        issue="ISTD_ANCHOR_MISSING",
+        reason=(
+            f"ISTD '{target.istd_pair}' yielded no credible current-sample anchor; "
+            "use the target expected RT with available sample drift as identity "
+            "reference while retaining complete acquisition coverage"
+        ),
+    )
 
 
 def current_target_reference_rt(

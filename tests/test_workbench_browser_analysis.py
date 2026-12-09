@@ -505,7 +505,7 @@ def test_published_untargeted_matrix_can_be_downloaded_and_review_retried(
     workbench, tmp_path, monkeypatch
 ):
     from tests.untargeted_full_flow_fixtures import install_full_flow_raws
-    from xic_inspector.sources import untargeted_overview
+    from xic_inspector.sources import cid_nl
 
     raw_dir = tmp_path / "summary-raw"
     _, opened = install_full_flow_raws(monkeypatch, raw_dir)
@@ -529,9 +529,7 @@ def test_published_untargeted_matrix_can_be_downloaded_and_review_retried(
 
     page.on("request", track)
     with monkeypatch.context() as unavailable:
-        unavailable.setattr(
-            untargeted_overview, "review_overview", unavailable_overview
-        )
+        unavailable.setattr(cid_nl, "review_overview", unavailable_overview)
         _start(page, "untargeted")
         _wait_for_analysis_status(page, re.compile("已完成|執行失敗"))
         expect(page.locator("#analysis-job-title")).to_have_text(

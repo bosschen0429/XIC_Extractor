@@ -11,8 +11,8 @@ from typing import TYPE_CHECKING
 from xic_extractor.acquisition.contract import (
     AcquiredTrace,
     TraceAcquisitionBatch,
+    TraceAcquisitionCapability,
     acquire_trace_batch,
-    mint_trace_acquisition_capability,
 )
 from xic_extractor.alignment.backfill.cid_nl_planning import CidNlBackfillQuestion
 from xic_extractor.alignment.cid_nl_inputs import UntargetedCidNlBackfillInput
@@ -69,7 +69,6 @@ from xic_extractor.untargeted_execution.partition.cid_nl_discovery_evidence impo
     discovery_scan_evidence,
 )
 from xic_extractor.untargeted_execution.partition.cid_nl_raw_source import (
-    _ADAPTER_NAMESPACE,
     CidNlAcquisitionError,
     CidNlRawSource,
     _freeze_acquisition,
@@ -323,10 +322,7 @@ def acquire_untargeted_cid_nl_backfill_trace_batch(
     context_trace_indices = tuple(
         unique.setdefault(request, len(unique)) for request in context_requests
     )
-    capability = mint_trace_acquisition_capability(
-        source,
-        adapter_namespace=f"{_ADAPTER_NAMESPACE}.backfill_batch",
-    )
+    capability = TraceAcquisitionCapability(source)
     acquisition = _freeze_acquisition(
         acquire_trace_batch(capability, tuple(unique), RawSuperWindowSource(raw))
     )
@@ -412,10 +408,7 @@ def backfill_untargeted_cid_nl_sample_subject(
             raise CidNlAcquisitionError(
                 "backfill requires owner-opened RAW or preacquired traces"
             )
-        capability = mint_trace_acquisition_capability(
-            source,
-            adapter_namespace=f"{_ADAPTER_NAMESPACE}.backfill",
-        )
+        capability = TraceAcquisitionCapability(source)
         acquisition = _freeze_acquisition(
             acquire_trace_batch(
                 capability, (request, context_request), RawSuperWindowSource(raw)

@@ -273,8 +273,8 @@ def test_one_measured_lobe_keeps_one_direct_claim_or_one_backfill_winner(
     comparison_views = {}
     if fresh_context:
         from xic_extractor.acquisition.contract import (
+            TraceAcquisitionCapability,
             acquire_trace_batch,
-            mint_trace_acquisition_capability,
         )
         from xic_extractor.peak_detection.physical_peak_equivalence import (
             physical_peak_view_from_observation,
@@ -310,10 +310,7 @@ def test_one_measured_lobe_keeps_one_direct_claim_or_one_backfill_winner(
                 return tuple(result)
 
         acquisition = acquire_trace_batch(
-            mint_trace_acquisition_capability(
-                source,
-                adapter_namespace="test:comparison-context",
-            ),
+            TraceAcquisitionCapability(source),
             tuple(
                 XICRequest(peak.mz, float(shifted_rt[0]), float(shifted_rt[-1]), 20.0)
                 for peak in comparison_peaks

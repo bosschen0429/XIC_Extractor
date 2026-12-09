@@ -237,7 +237,7 @@ def test_review_overview_does_not_retain_decoded_cells_for_the_population(
     tmp_path, monkeypatch
 ):
     from xic_extractor.alignment_explanation import reader as alignment_explanation
-    from xic_inspector.sources.untargeted_overview import review_overview
+    from xic_inspector.sources.cid_nl import review_overview
 
     sample_count = 32
     report, _ = create_review_batch(tmp_path, sample_count=sample_count)

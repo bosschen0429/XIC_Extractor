@@ -27,8 +27,8 @@ from tests.untargeted_partition_fixtures import (
     partition_context,
 )
 from xic_extractor.acquisition.contract import (
+    TraceAcquisitionCapability,
     acquire_trace_batch,
-    mint_trace_acquisition_capability,
 )
 from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.peak_detection.cid_nl_method_subject import (
@@ -59,10 +59,7 @@ def test_untargeted_acquisition_batches_overlapping_scan_windows_exactly(
         sample_stems=("S1",),
     )
     source = _source_for(fixture, "S1")
-    capability = mint_trace_acquisition_capability(
-        source,
-        adapter_namespace="untargeted-window-batch-test",
-    )
+    capability = TraceAcquisitionCapability(source)
     requests = (
         XICRequest(mz=502.0, rt_min=8.351, rt_max=8.421, ppm_tol=10.0),
         XICRequest(mz=501.0, rt_min=7.851, rt_max=8.201, ppm_tol=10.0),

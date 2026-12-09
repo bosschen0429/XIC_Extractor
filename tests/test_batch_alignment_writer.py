@@ -87,7 +87,6 @@ def _group(batch_id, key, rt, *, destination="matrix", detected=None):
     return UntargetGroupRows(
         destination=destination,
         physical_peak_keys=tuple(f"{key}:{stem}" for stem in detected),
-        source_candidate_ids=tuple(f"{key}:{stem}" for stem in detected),
         values=FinalMatrixValues(300.0, rt, tuple(areas.get(s) for s in stems)),
         rows=(("cells", cells),),
     )

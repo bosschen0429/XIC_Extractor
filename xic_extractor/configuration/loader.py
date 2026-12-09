@@ -1,9 +1,11 @@
+import hashlib
+import json
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from xic_extractor.configuration.hashing import compute_target_config_hash
+from xic_extractor.configuration.csv_io import encode_target_rows
 from xic_extractor.configuration.models import ConfigError, ExtractionConfig, Target
 from xic_extractor.configuration.paths import sample_annotations_path
 from xic_extractor.configuration.settings import (
@@ -136,10 +138,21 @@ def prepare_targeted_inputs(
             config = replace(config, injection_order_source=frozen_source)
         config = replace(
             config,
-            target_config_hash=compute_target_config_hash(target_list),
+            target_config_hash=_compute_target_config_hash(target_list),
         )
         return PreparedTargetedConfig(config, target_list.targets, workspace)
     except BaseException:
         if workspace is not None:
             workspace.cleanup()
         raise
+
+
+def _compute_target_config_hash(target_list: TargetList) -> str:
+    """Identify the target rows and any resolved Delta Mass definitions."""
+    digest = hashlib.sha256(encode_target_rows(target_list.target_rows))
+    if target_list.delta_mass:
+        details = json.dumps(
+            target_list.delta_mass, sort_keys=True, separators=(",", ":")
+        )
+        digest.update(b"\0" + details.encode("utf-8"))
+    return digest.hexdigest()[:8]
