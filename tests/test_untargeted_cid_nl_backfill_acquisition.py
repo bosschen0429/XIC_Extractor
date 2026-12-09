@@ -392,6 +392,56 @@ def test_backfill_peak_is_supported_by_the_samples_own_nl_whatever_its_answer(
     assert result.assessment.method_result == ("SUPPORT" if with_initial_nl else "HOLD")
 
 
+def test_backfill_sees_peaks_discovered_where_no_nl_scan_was_searched(
+    tmp_path: Path,
+) -> None:
+    """A sample without search-eligible NL scans still reports the peaks
+    discovery found; a located valley cut separates the searched peak from
+    them."""
+    from types import SimpleNamespace
+
+    from tests.cid_nl_peak_support_no_raw_fixture import (
+        cid_nl_peak,
+        cid_nl_support_policy,
+    )
+    from xic_extractor.peak_detection.cid_nl_method_assessment import (
+        CidNlEvaluationReceipt,
+        mint_cid_nl_method_assessment,
+    )
+    from xic_extractor.untargeted_execution.partition.workers import (
+        _backfill_support_context,
+    )
+
+    fixture = build_sample_adapter_fixture(tmp_path)
+    sample = fixture.sample("S1")
+    candidates = (
+        cid_nl_peak(fixture, "S1", apex_rt=7.95, rt_left_min=7.85, rt_right_min=8.05),
+    )
+    initial = mint_cid_nl_method_assessment(
+        sample=sample,
+        acquisition_source=fixture.source(sample),
+        method_subject=fixture.method_subject,
+        detector_invocation_id="initial",
+        evaluation_receipt=CidNlEvaluationReceipt(
+            query_rt_min=7.5,
+            query_rt_max=8.6,
+            support_policy=cid_nl_support_policy(),
+            acquisition_supported=True,
+            search_completed=True,
+            reason_code="no_search_eligible_discovery_input",
+        ),
+        candidate_peaks=candidates,
+        technical_state="not_evaluated",
+    )
+
+    context = _backfill_support_context(
+        SimpleNamespace(assessment_input=SimpleNamespace(assessment=initial))
+    )
+
+    assert context.initial_assessment is None
+    assert context.discovered_peaks == candidates
+
+
 @pytest.mark.parametrize("physical_mz_offset", [0.005, 0.012])
 def test_recovery_revisits_one_hold_cell_without_minting_support(
     tmp_path: Path,

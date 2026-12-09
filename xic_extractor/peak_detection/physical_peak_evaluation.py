@@ -18,6 +18,7 @@ from xic_extractor.peak_detection.baseline import (
     asls_baseline_on_rt,
 )
 from xic_extractor.peak_detection.chrom_peak_segments import (
+    SEPARABLE_VALLEY_EVIDENCE,
     SEPARABLE_VALLEY_NOISE_SIGMA,
     ChromPeakSegment,
     ChromPeakSegmentEnumeration,
@@ -719,9 +720,10 @@ def _physical_segment_support_failure(
 ) -> str:
     """Why the original XIC does not support ``selected``, or ``""``.
 
-    A side of a located valley cut was decided on acquired scans, which
-    smoothing lifts toward the joined apex: its ends are read on them, and the
-    valley rule already stands for its contrast.
+    A side of a valley cut on acquired scans, separable or located, was
+    decided on those scans, which smoothing lifts toward the joined apex: its
+    ends are read on them, and the valley rule already stands for its
+    contrast.
     """
     if physical_segment_has_incomplete_context(prepared.projection, selected):
         return "incomplete_peak_context"
@@ -753,7 +755,9 @@ def _physical_segment_support_failure(
         and _apex_in_isolated_reported_run(prepared.raw, selected)
     ):
         return ""
-    if LOCATED_VALLEY_EVIDENCE in selected.evidence_sources:
+    if not {LOCATED_VALLEY_EVIDENCE, SEPARABLE_VALLEY_EVIDENCE}.isdisjoint(
+        selected.evidence_sources
+    ):
         ends = np.array(signal)
         for end in (0, -1):
             if end % len(ends) != apex_offset:

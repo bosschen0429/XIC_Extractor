@@ -355,6 +355,7 @@ def backfill_untargeted_cid_nl_sample_subject(
     half_window_min: float,
     raw: CidNlRawSource | None,
     initial_assessment: CidNlMethodAssessment | None = None,
+    discovered_peaks: tuple[PeakObservation, ...] = (),
     settings: DiscoverySettings | None = None,
     signal_processing_profile: SignalProcessingProfile,
     _preacquired_traces: UntargetedCidNlBackfillTraceBatch | None = None,
@@ -363,7 +364,9 @@ def backfill_untargeted_cid_nl_sample_subject(
 
     MS1-only backfill remains HOLD. The sample's evaluated initial assessment
     contributes its measured NL scans inside the query to new owner-resolved
-    relations, whatever that assessment answered.
+    relations, whatever that assessment answered. The sample's discovered
+    peaks are what a located valley cut separates the searched peak from,
+    whether or not their NL scans were evaluated.
     """
 
     if initial_assessment is not None and initial_assessment.technical_state != (
@@ -431,17 +434,13 @@ def backfill_untargeted_cid_nl_sample_subject(
             request=context_request,
         )
     observations: tuple[PeakObservation, ...] = ()
-    discovered = (
-        ()
-        if initial_assessment is None
-        else tuple(
-            peak.rt_apex_min
-            for peak in initial_assessment.candidate_peaks
-            if _within_ppm(
-                peak.source_trace.mz,
-                physical_mz,
-                method_subject.precursor_tolerance_ppm,
-            )
+    discovered = tuple(
+        peak.rt_apex_min
+        for peak in discovered_peaks
+        if _within_ppm(
+            peak.source_trace.mz,
+            physical_mz,
+            method_subject.precursor_tolerance_ppm,
         )
     )
     physical_evaluations: list[PhysicalPeakEvaluation] = []

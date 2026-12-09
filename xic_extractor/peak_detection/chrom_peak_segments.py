@@ -34,6 +34,7 @@ ChromPeakSegmentStatus = Literal[
 ]
 
 SEPARABLE_VALLEY_NOISE_SIGMA = 3.0
+SEPARABLE_VALLEY_EVIDENCE = "separable_valley"
 
 
 @dataclass(frozen=True)
@@ -92,6 +93,7 @@ class _ApexSeed:
 class _AdjacentPeakRelation:
     valley_index: int
     relation_class: Literal["clear_split", "shallow_valley"]
+    acquired_valley: bool = False
 
 
 _SeedGroup = tuple[
@@ -497,19 +499,22 @@ def _split_at_separable_valleys(
     end = right_relation.valley_index + 1 if right_relation else context.end_index
     gaps = _sampled_nondetection_cuts(rt, acquired, native_envelope, start, end, policy)
     edges = (start, *gaps, end)
-    cuts: list[int] = []
+    cuts: list[tuple[int, bool]] = []
     for left, right in zip(edges, edges[1:], strict=False):
         cuts.extend(
-            separable_valleys(rt, acquired, left, right, policy, cut_signal=residual)
+            (cut, True)
+            for cut in separable_valleys(
+                rt, acquired, left, right, policy, cut_signal=residual
+            )
         )
         if right != end:
-            cuts.append(right)
+            cuts.append((right, False))
     if not cuts:
         return [group]
-    bounds = (start, *cuts, end)
+    bounds = (start, *(cut for cut, _ in cuts), end)
     relations = (
         left_relation,
-        *(_AdjacentPeakRelation(cut, "clear_split") for cut in cuts),
+        *(_AdjacentPeakRelation(cut, "clear_split", valley) for cut, valley in cuts),
         right_relation,
     )
     parts = []
@@ -847,6 +852,8 @@ def _relation_labels(
         if relation is None:
             continue
         labels.append(relation.relation_class)
+        if relation.acquired_valley:
+            labels.append(SEPARABLE_VALLEY_EVIDENCE)
     return tuple(labels)
 
 
@@ -861,6 +868,8 @@ def _evidence_sources(
     ]
     if "clear_split" in relation_labels:
         sources.append("local_minimum_valley")
+    if SEPARABLE_VALLEY_EVIDENCE in relation_labels:
+        sources.append(SEPARABLE_VALLEY_EVIDENCE)
     if low_scan:
         sources.append("scan_support")
     return tuple(sources)

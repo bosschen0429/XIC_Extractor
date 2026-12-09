@@ -181,16 +181,16 @@ _JOINED = ((9.0, 1e5), (9.2, 7e4))
 _WINDOW = (9.14, 9.26)
 
 
-def _backfill(raw, *, discovered, window=_WINDOW, sample="S"):
+def _backfill(raw, *, discovered, window=_WINDOW, sample="S", rt=_RT):
     return physical_backfill_observation(
         sample=SampleMetadata(sample, sample),
         trace=Trace.from_arrays(
             sample_name=sample,
             mz=500.0,
-            rt=_RT,
+            rt=rt,
             intensity=raw,
-            rt_min=_RT[0],
-            rt_max=_RT[-1],
+            rt_min=rt[0],
+            rt_max=rt[-1],
             ppm_tol=10.0,
             acquisition_source_id=sample,
         ),
@@ -236,6 +236,29 @@ def test_located_peak_taller_than_the_discovered_peak_is_cut_at_its_valley(
     assert _span(lobe) == pytest.approx(span)
     selected = lobe.physical_evaluation.answer.selected_segment
     assert LOCATED_VALLEY_EVIDENCE in selected.evidence_sources
+
+
+_DOUBLET_RT = np.array(
+    [14.552, 14.593, 14.622, 14.656, 14.697, 14.735, 14.764, 14.802, 14.842]
+    + [14.883, 14.925, 14.966, 15.008, 15.049, 15.091, 15.132, 15.173, 15.214]
+    + [15.255, 15.297, 15.338, 15.38, 15.421, 15.463, 15.504, 15.546, 15.587]
+    + [15.629, 15.67, 15.712]
+)
+_DOUBLET = np.array(
+    [0, 0, 0, 0, 36980, 93676, 156228, 643554, 1661713, 5865622, 15518235]
+    + [31174690, 33800944, 26591640, 16883400, 15993792, 19043018, 25134600]
+    + [36708568, 27502324, 13147743, 3971445, 1905853, 1143483, 742383, 495822]
+    + [411747, 260235, 172828, 178386],
+    dtype=float,
+)
+
+
+def test_lobe_a_separable_valley_cuts_off_is_measured_up_to_that_valley():
+    """Smoothing lifts the valley toward the joined apex; the acquired valley
+    rule already stands for the lobe's contrast."""
+    lobe = _backfill(_DOUBLET, discovered=(), window=(14.737, 15.137), rt=_DOUBLET_RT)
+    assert lobe is not None
+    assert _span(lobe) == pytest.approx((14.802, 15.008, 15.132), abs=1e-3)
 
 
 _FLICKER = 3000.0 * np.where(np.arange(_RT.size) % 2, 1.0, -1.0)
