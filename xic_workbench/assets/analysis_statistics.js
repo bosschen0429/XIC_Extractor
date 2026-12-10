@@ -378,14 +378,6 @@ function renderResult(result) {
   const where = (id) => `m/z ${features.get(id).mz.toFixed(4)} · RT ${features.get(id).rt.toFixed(2)} min`;
   const comparisons = result.methods.volcano?.comparisons || [];
   if (comparisonShown >= comparisons.length) comparisonShown = 0;
-  const tone = () => {
-    const { group1, group2, points = [] } = comparisons[comparisonShown] || {};
-    return new Map(
-      points
-        .filter((point) => point.significant && point.log2fc !== null)
-        .map((point) => [point.feature_id, colors.get(point.log2fc > 0 ? group1 : group2)]),
-    );
-  };
   if (comparisons.length) {
     let title = "火山圖";
     if (comparisons.length > 1) {
@@ -400,7 +392,6 @@ function renderResult(result) {
       picker.addEventListener("change", () => {
         comparisonShown = Number(picker.value);
         charts.volcano();
-        charts.adductome?.();
       });
       title = el("span");
       title.append("火山圖 · ", picker);
@@ -411,7 +402,11 @@ function renderResult(result) {
         if (!comparison.points) return { root: el("p", unavailable(comparison), "subtle"), scale: null };
         const { group1, group2 } = comparison;
         const { fc_thresh: fc, p_thresh: p, use_fdr: fdr } = comparison.metrics;
-        const colored = tone();
+        const colored = new Map(
+          comparison.points
+            .filter((point) => point.significant && point.log2fc !== null)
+            .map((point) => [point.feature_id, colors.get(point.log2fc > 0 ? group1 : group2)]),
+        );
         const tested = comparison.points.filter((point) => point.log2fc !== null && point.p !== null);
         const untested = comparison.points.length - tested.length;
         const higher = (sign) => tested.filter((point) => point.significant && Math.sign(point.log2fc) === sign).length;
@@ -441,23 +436,21 @@ function renderResult(result) {
   }
   if (features.size) {
     panels.push(
-      chartPanel("adductome", "Adductome Map", (axes) => {
-        const colored = tone();
-        const marks = [...features.values()].sort((a, b) => colored.has(a.feature_id) - colored.has(b.feature_id));
-        return scatter({
+      chartPanel("adductome", "Adductome Map", (axes) =>
+        scatter({
           label: "Adductome Map",
           xTitle: "RT (min)",
           yTitle: "m/z",
-          points: marks.map((feature) => ({
+          points: [...features.values()].map((feature) => ({
             x: feature.rt,
             y: feature.mz,
-            color: colored.get(feature.feature_id) || "var(--group-other)",
+            color: "var(--ink)",
             title: where(feature.feature_id),
             open: () => openFeature(feature.feature_id),
           })),
           axes,
-        });
-      }),
+        }),
+      ),
     );
   }
   host.replaceChildren(el("div", undefined, "statistics-panels"));
