@@ -36,9 +36,11 @@ from xic_extractor.peak_detection.cid_nl_method_assessment import (
     is_unsearched_cid_nl_discovery_assessment,
 )
 from xic_extractor.peak_detection.cid_nl_method_subject import (
+    CidNlMethodSubject,
     UntargetedCidNlMethodSubjectBatch,
 )
 from xic_extractor.peak_detection.observations import PeakObservation
+from xic_extractor.peak_detection.peak_hypothesis_identity import MeasuredPeakHypothesis
 from xic_extractor.peak_detection.search_scope import (
     SEARCH_SCOPE_SCHEMA_VERSION,
     CaptureCandidateBinding,
@@ -180,7 +182,53 @@ def prepare_cid_nl_grouping(
     The returned exclusions and bindings are the answer consumed by completion;
     neither acquisition mode nor later Backfill reopens this initial decision.
     """
-    requested_reference = known_istd_reference
+    results_by_subject = _index_subject_assessments(sample_assessments)
+    parent_request = _build_grouping_request(
+        subject_batch,
+        request_subjects,
+        samples,
+        candidates,
+        observation_by_candidate,
+        results_by_subject,
+    )
+
+    bindings_by_subject: dict[str, list[CaptureCandidateBinding]] = {}
+    for binding in parent_request.scope.capture_bindings:
+        bindings_by_subject.setdefault(binding.method_subject_id, []).append(binding)
+    rt_frame = rt_frame.with_sources(known_istd_reference=known_istd_reference)
+    active_subjects = tuple(
+        subject
+        for subject in subject_batch.subjects
+        if bindings_by_subject.get(subject.method_subject_id)
+    )
+    prepared_worksets = []
+    for subject_workset in alignment_subject_worksets(
+        active_subjects, known_istd_reference=known_istd_reference
+    ):
+        prepared_worksets.append(
+            _prepare_workset_grouping(
+                subject_workset,
+                scope=parent_request.scope,
+                bindings_by_subject=bindings_by_subject,
+                results_by_subject=results_by_subject,
+                observation_by_candidate=observation_by_candidate,
+                alignment_config=alignment_config,
+                rt_frame=rt_frame,
+                link_candidates=link_candidates,
+            )
+        )
+    return CidNlGrouping(
+        request=parent_request,
+        worksets=tuple(prepared_worksets),
+        alignment_config=alignment_config,
+        known_istd_reference=known_istd_reference,
+        rt_frame=rt_frame,
+    )
+
+
+def _index_subject_assessments(
+    sample_assessments: tuple[tuple[SampleMetadata, CidNlMethodAssessment], ...],
+) -> dict[str, list[tuple[SampleMetadata, CidNlMethodAssessment]]]:
     results_by_subject: dict[
         str, list[tuple[SampleMetadata, CidNlMethodAssessment]]
     ] = {}
@@ -190,10 +238,17 @@ def prepare_cid_nl_grouping(
         ).append((sample, assessment))
     for results in results_by_subject.values():
         results.sort(key=lambda pair: pair[0].sample_name)
-    peak_by_id = {peak.peak_id: peak for peak in candidates}
-    sample_by_stem = {sample.raw_stem: sample for sample in samples}
-    unsupported_subjects = {}
-    for subject in subject_batch.subjects:
+    return results_by_subject
+
+
+def _unsupported_subject_assessments(
+    subjects: tuple[CidNlMethodSubject, ...],
+    results_by_subject: Mapping[
+        str, Sequence[tuple[SampleMetadata, CidNlMethodAssessment]]
+    ],
+) -> dict[str, tuple[CidNlMethodAssessment, ...]]:
+    unsupported_subjects: dict[str, tuple[CidNlMethodAssessment, ...]] = {}
+    for subject in subjects:
         subject_assessments = tuple(
             assessment
             for _sample, assessment in results_by_subject.get(
@@ -212,6 +267,24 @@ def prepare_cid_nl_grouping(
             )
         ):
             unsupported_subjects[subject.method_subject_id] = subject_assessments
+    return unsupported_subjects
+
+
+def _build_grouping_request(
+    subject_batch: UntargetedCidNlMethodSubjectBatch,
+    request_subjects: UntargetedCidNlMethodSubjectBatch,
+    samples: tuple[SampleMetadata, ...],
+    candidates: Sequence[DiscoveryPeak],
+    observation_by_candidate: Mapping[str, PeakObservation],
+    results_by_subject: Mapping[
+        str, Sequence[tuple[SampleMetadata, CidNlMethodAssessment]]
+    ],
+) -> UntargetWorkflowCompositionRequest:
+    peak_by_id = {peak.peak_id: peak for peak in candidates}
+    sample_by_stem = {sample.raw_stem: sample for sample in samples}
+    unsupported_subjects = _unsupported_subject_assessments(
+        subject_batch.subjects, results_by_subject
+    )
     bindings = tuple(
         CaptureCandidateBinding(
             candidate_id=candidate_id,
@@ -222,38 +295,23 @@ def prepare_cid_nl_grouping(
         if candidate_id in observation_by_candidate
         and method_subject_id not in unsupported_subjects
     )
-    exclusions = tuple(
-        UntargetedCandidateExclusion(
-            candidate_id=candidate_id,
-            method_subject_id=method_subject_id,
-            sample_key=sample_by_stem[peak_by_id[candidate_id].sample_stem].sample_name,
-            peak_status=peak_by_id[candidate_id].status,
-            reason_code=(
-                "composite_requirement_not_supported"
-                if method_subject_id in unsupported_subjects
-                and unsupported_subjects[method_subject_id][
-                    0
-                ].method_subject.composition
-                is not None
-                else "cid_nl_requirement_not_supported"
-                if method_subject_id in unsupported_subjects
-                else "discovery_candidate_not_search_eligible"
-            ),
-            composite_assessments=tuple(
-                ref
-                for ref in unsupported_subjects.get(method_subject_id, ())
-                if ref.method_subject.composition is not None
-            ),
-            method_assessments=tuple(
-                ref
-                for ref in unsupported_subjects.get(method_subject_id, ())
-                if ref.method_subject.composition is None
-            ),
+    exclusions = []
+    for candidate_id, method_subject_id in subject_batch.candidate_memberships:
+        if (
+            candidate_id in observation_by_candidate
+            and method_subject_id not in unsupported_subjects
+        ):
+            continue
+        peak = peak_by_id[candidate_id]
+        exclusions.append(
+            _candidate_exclusion(
+                candidate_id,
+                method_subject_id,
+                peak,
+                sample_by_stem[peak.sample_stem].sample_name,
+                unsupported_subjects.get(method_subject_id, ()),
+            )
         )
-        for candidate_id, method_subject_id in (subject_batch.candidate_memberships)
-        if candidate_id not in observation_by_candidate
-        or method_subject_id in unsupported_subjects
-    )
     scope = UntargetedSearchScope(
         schema_version=SEARCH_SCOPE_SCHEMA_VERSION,
         method_subjects=request_subjects,
@@ -264,138 +322,154 @@ def prepare_cid_nl_grouping(
         ),
         capture_bindings=bindings,
     )
-    parent_request = UntargetWorkflowCompositionRequest(
+    return UntargetWorkflowCompositionRequest(
         scope=scope,
-        excluded_candidates=exclusions,
+        excluded_candidates=tuple(exclusions),
     )
 
-    prepared_worksets = []
-    bindings_by_subject: dict[str, list[CaptureCandidateBinding]] = {}
-    for binding in bindings:
-        bindings_by_subject.setdefault(binding.method_subject_id, []).append(binding)
-    rt_frame = rt_frame.with_sources(known_istd_reference=known_istd_reference)
-    active_subjects = tuple(
-        subject
-        for subject in subject_batch.subjects
-        if bindings_by_subject.get(subject.method_subject_id)
+
+def _candidate_exclusion(
+    candidate_id: str,
+    method_subject_id: str,
+    peak: DiscoveryPeak,
+    sample_key: str,
+    unsupported_assessments: tuple[CidNlMethodAssessment, ...],
+) -> UntargetedCandidateExclusion:
+    if not unsupported_assessments:
+        reason = "discovery_candidate_not_search_eligible"
+    elif unsupported_assessments[0].method_subject.composition is not None:
+        reason = "composite_requirement_not_supported"
+    else:
+        reason = "cid_nl_requirement_not_supported"
+    return UntargetedCandidateExclusion(
+        candidate_id=candidate_id,
+        method_subject_id=method_subject_id,
+        sample_key=sample_key,
+        peak_status=peak.status,
+        reason_code=reason,
+        composite_assessments=tuple(
+            ref
+            for ref in unsupported_assessments
+            if ref.method_subject.composition is not None
+        ),
+        method_assessments=tuple(
+            ref
+            for ref in unsupported_assessments
+            if ref.method_subject.composition is None
+        ),
     )
-    for subject_workset in alignment_subject_worksets(
-        active_subjects,
-        known_istd_reference=known_istd_reference,
-    ):
-        child_bindings = tuple(
-            sorted(
-                (
-                    binding
-                    for subject in subject_workset
-                    for binding in bindings_by_subject[subject.method_subject_id]
-                ),
-                key=lambda binding: binding.candidate_id,
-            )
-        )
-        child_scope = UntargetedSearchScope(
-            schema_version=scope.schema_version,
-            method_subjects=scope.method_subjects,
-            samples=scope.samples,
-            evidence_providers=tuple(
-                EvidenceProviderBinding(method_subject_id=subject.method_subject_id)
+
+
+def _prepare_workset_grouping(
+    subject_workset: tuple[CidNlMethodSubject, ...],
+    *,
+    scope: UntargetedSearchScope,
+    bindings_by_subject: Mapping[str, Sequence[CaptureCandidateBinding]],
+    results_by_subject: Mapping[
+        str, Sequence[tuple[SampleMetadata, CidNlMethodAssessment]]
+    ],
+    observation_by_candidate: Mapping[str, PeakObservation],
+    alignment_config: AlignmentConfig,
+    rt_frame: SampleRtFrame,
+    link_candidates: Mapping[str, Sequence[tuple[str, float, float]]] | None,
+) -> CidNlWorksetGrouping:
+    child_bindings = tuple(
+        sorted(
+            (
+                binding
                 for subject in subject_workset
+                for binding in bindings_by_subject[subject.method_subject_id]
             ),
-            capture_bindings=child_bindings,
+            key=lambda binding: binding.candidate_id,
         )
-        assessments = tuple(
-            (
-                sample,
-                assessment,
-            )
-            for subject in subject_workset
-            for sample, assessment in results_by_subject.get(
-                subject.method_subject_id, ()
-            )
-        )
-        assessments = tuple(sorted(assessments, key=lambda pair: pair[0].sample_name))
-        assessment_by_sample_subject = {
-            (
-                sample.sample_name,
-                subject.method_subject_id,
-            ): assessment
-            for subject in subject_workset
-            for sample, assessment in results_by_subject.get(
-                subject.method_subject_id, ()
-            )
-        }
-        hypotheses_by_sample_subject = {
-            key: compose_peak_hypotheses_from_assessment_universe(
-                assessment=assessment_by_sample_subject[key],
-            )
-            for key in dict.fromkeys(
-                (binding.sample_key, binding.method_subject_id)
-                for binding in child_scope.capture_bindings
-            )
-        }
-        retained_hypotheses_by_assessment = {
-            assessment_by_sample_subject[key]: hypotheses
-            for key, hypotheses in hypotheses_by_sample_subject.items()
-        }
-        terminal_subjects = []
-        for binding in child_scope.capture_bindings:
-            observation = observation_by_candidate[binding.candidate_id]
-            hypotheses = hypotheses_by_sample_subject[
-                (binding.sample_key, binding.method_subject_id)
-            ]
-            matches = tuple(
-                hypothesis
-                for hypothesis in hypotheses
-                if hypothesis.peak == observation
-            )
-            if len(matches) != 1:
-                raise RuntimeError("CID-NL assessment lost its measured observation")
-            terminal_subjects.append(
-                ObservedSearchSubject(
-                    candidate_id=binding.candidate_id,
-                    sample_key=binding.sample_key,
-                    hypothesis=matches[0],
-                )
-            )
-        (
-            grouping_scope,
-            grouping_result,
-        ) = build_initial_cid_nl_cross_sample_groups(
-            samples=samples,
-            sample_assessments=assessments,
-            alignment_config=alignment_config,
-            rt_frame=rt_frame,
-            retained_hypotheses_by_assessment=(retained_hypotheses_by_assessment),
-        )
-        prepared_worksets.append(
-            CidNlWorksetGrouping(
-                subjects=subject_workset,
-                scope=child_scope,
-                terminal_subjects=tuple(terminal_subjects),
-                grouping_scope=replace(
-                    grouping_scope,
-                    link_candidates=tuple(
-                        sorted(
-                            {
-                                candidate
-                                for subject in subject_workset
-                                for candidate in (link_candidates or {}).get(
-                                    subject.method_subject_id, ()
-                                )
-                            }
-                        )
-                    ),
-                ),
-                grouping_result=grouping_result,
-            )
-        )
-    return CidNlGrouping(
-        request=parent_request,
-        worksets=tuple(prepared_worksets),
-        alignment_config=alignment_config,
-        known_istd_reference=requested_reference,
-        rt_frame=rt_frame,
     )
+    child_scope = replace(
+        scope,
+        evidence_providers=tuple(
+            EvidenceProviderBinding(method_subject_id=subject.method_subject_id)
+            for subject in subject_workset
+        ),
+        capture_bindings=child_bindings,
+    )
+    assessments = []
+    assessment_by_sample_subject = {}
+    for subject in subject_workset:
+        subject_id = subject.method_subject_id
+        for sample, assessment in results_by_subject.get(subject_id, ()):
+            assessments.append((sample, assessment))
+            assessment_by_sample_subject[(sample.sample_name, subject_id)] = assessment
+    assessments.sort(key=lambda pair: pair[0].sample_name)
+    hypotheses_by_sample_subject = {
+        key: compose_peak_hypotheses_from_assessment_universe(
+            assessment=assessment_by_sample_subject[key],
+        )
+        for key in dict.fromkeys(
+            (binding.sample_key, binding.method_subject_id)
+            for binding in child_scope.capture_bindings
+        )
+    }
+    retained_hypotheses_by_assessment = {
+        assessment_by_sample_subject[key]: hypotheses
+        for key, hypotheses in hypotheses_by_sample_subject.items()
+    }
+    terminal_subjects = _observed_search_subjects(
+        child_scope.capture_bindings,
+        observation_by_candidate,
+        hypotheses_by_sample_subject,
+    )
+    (
+        grouping_scope,
+        grouping_result,
+    ) = build_initial_cid_nl_cross_sample_groups(
+        samples=scope.samples,
+        sample_assessments=tuple(assessments),
+        alignment_config=alignment_config,
+        rt_frame=rt_frame,
+        retained_hypotheses_by_assessment=retained_hypotheses_by_assessment,
+    )
+    link_candidates_by_subject = link_candidates or {}
+    workset_link_candidates = {
+        candidate
+        for subject in subject_workset
+        for candidate in link_candidates_by_subject.get(subject.method_subject_id, ())
+    }
+    return CidNlWorksetGrouping(
+        subjects=subject_workset,
+        scope=child_scope,
+        terminal_subjects=terminal_subjects,
+        grouping_scope=replace(
+            grouping_scope, link_candidates=tuple(sorted(workset_link_candidates))
+        ),
+        grouping_result=grouping_result,
+    )
+
+
+def _observed_search_subjects(
+    bindings: tuple[CaptureCandidateBinding, ...],
+    observation_by_candidate: Mapping[str, PeakObservation],
+    hypotheses_by_sample_subject: Mapping[
+        tuple[str, str], tuple[MeasuredPeakHypothesis, ...]
+    ],
+) -> tuple[ObservedSearchSubject, ...]:
+    terminal_subjects = []
+    for binding in bindings:
+        observation = observation_by_candidate[binding.candidate_id]
+        hypotheses = hypotheses_by_sample_subject[
+            (binding.sample_key, binding.method_subject_id)
+        ]
+        matches = tuple(
+            hypothesis for hypothesis in hypotheses if hypothesis.peak == observation
+        )
+        if len(matches) != 1:
+            raise RuntimeError("CID-NL assessment lost its measured observation")
+        terminal_subjects.append(
+            ObservedSearchSubject(
+                candidate_id=binding.candidate_id,
+                sample_key=binding.sample_key,
+                hypothesis=matches[0],
+            )
+        )
+    return tuple(terminal_subjects)
 
 
 def direct_evidence_rows(
