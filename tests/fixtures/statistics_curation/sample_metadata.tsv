@@ -1,0 +1,11 @@
+matrix_column	schema_version	sample_name	raw_stem	injection_order	sample_role	batch_id	prep_batch_id	matrix_type	group	excluded	exclusion_reason
+QC1	sample_metadata	display-QC1	QC1	1	qc					FALSE	
+QC2	sample_metadata	display-QC2	QC2	2	qc					FALSE	
+A1	sample_metadata	display-A1	A1	3	sample				A	FALSE	
+A2	sample_metadata	display-A2	A2	4	sample				A	FALSE	
+B1	sample_metadata	display-B1	B1	5	sample				B	FALSE	
+B2	sample_metadata	display-B2	B2	6	sample				B	FALSE	
+BLK	sample_metadata	display-BLK	BLK	7	blank					FALSE	
+STD	sample_metadata	display-STD	STD	8	std					FALSE	
+OTHER	sample_metadata	display-OTHER	OTHER	9	other					FALSE	
+EX	sample_metadata	display-EX	EX	10	sample					TRUE	

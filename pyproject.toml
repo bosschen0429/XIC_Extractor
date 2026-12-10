@@ -12,8 +12,13 @@ dependencies = [
     "matplotlib>=3.10.9",
     "numpy>=1.26",
     "openpyxl>=3.1",
+    "pandas>=3.1,<4",
+    "pyopls>=20.3,<21",
     "pythonnet>=3.2.1",
+    "qnorm>=1.0,<2",
+    "scikit-learn>=1.10,<2",
     "scipy>=1.12",
+    "statsmodels>=0.15,<1",
 ]
 
 [project.optional-dependencies]
@@ -36,6 +41,7 @@ xic-discovery-cli = "scripts.run_discovery:main"
 xic-delta-mass-discovery-cli = "scripts.run_delta_mass_discovery:main"
 xic-align-cli = "scripts.run_alignment:main"
 xic-matrix-curation = "scripts.run_matrix_curation:main"
+xic-statistics = "scripts.run_statistics:main"
 xic-exclusion-list = "scripts.run_exclusion_list:main"
 xic-install-thermo-reader = "scripts.install_thermo_reader:main"
 xic-workbench = "xic_workbench.cli:main"
@@ -508,5 +514,32 @@ ignore_imports = [
     "xic_extractor.execution.** -> multiprocessing",
     "scripts.run_extraction -> multiprocessing",
     "tools.diagnostics.targeted_manual_validation -> multiprocessing",
+]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+id = "statistics-owns-statistical-libraries"
+name = "Only statistics imports pandas, scikit-learn and statsmodels"
+type = "forbidden"
+source_modules = [
+    "xic_extractor",
+    "scripts",
+    "tools",
+    "xic_inspector",
+    "xic_workbench",
+]
+forbidden_modules = [
+    "pandas",
+    "pyopls",
+    "qnorm",
+    "sklearn",
+    "statsmodels",
+]
+ignore_imports = [
+    "xic_extractor.statistics.** -> pandas",
+    "xic_extractor.statistics.** -> pyopls",
+    "xic_extractor.statistics.** -> qnorm",
+    "xic_extractor.statistics.** -> sklearn",
+    "xic_extractor.statistics.** -> statsmodels",
 ]
 allow_indirect_imports = true
