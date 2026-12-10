@@ -13,7 +13,7 @@ def test_canonical_profile_uses_cpu_budget_and_parallel_alignment(
     profile = execution_settings.load_execution_profile()
 
     assert profile.parallel_workers == 11
-    assert profile.alignment_workers == 4
+    assert profile.alignment_workers == 6
 
 
 @pytest.mark.parametrize(
@@ -40,7 +40,7 @@ def test_worker_counts_are_internal_unless_a_caller_overrides(monkeypatch):
     monkeypatch.setattr(execution_settings.os, "cpu_count", lambda: 9)
 
     assert execution_settings.load_execution_profile() == (
-        execution_settings.ExecutionProfile(8, 4)
+        execution_settings.ExecutionProfile(8, 6)
     )
     assert execution_settings.load_execution_profile(
         parallel_workers=3, alignment_workers=2

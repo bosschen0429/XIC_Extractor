@@ -16,7 +16,6 @@ from xic_extractor.peak_detection.cid_nl_method_assessment import (
 from xic_extractor.peak_detection.cid_nl_peak_support import (
     DdaCidNlPeakSupport,
 )
-from xic_extractor.peak_detection.ms1_shape_identity import prepare_local_peak_shape
 from xic_extractor.peak_detection.observations import (
     PeakObservation,
 )
@@ -117,11 +116,6 @@ def owner_from_cid_nl_assessment_support(
         raw_file=observation.generation_provenance.acquisition_source_id,
         primary_identity_event=event,
         assessment=assessment,
-        peak_shape=prepare_local_peak_shape(
-            observation.rt,
-            observation.intensity,
-            apex_rt_min=observation.rt_apex_min,
-        ),
     )
 
 
@@ -140,11 +134,6 @@ def owner_from_ms1_observation_hypothesis(
         raw_file=observation.generation_provenance.acquisition_source_id,
         primary_identity_event=None,
         assessment=assessment,
-        peak_shape=prepare_local_peak_shape(
-            observation.rt,
-            observation.intensity,
-            apex_rt_min=observation.rt_apex_min,
-        ),
     )
 
 

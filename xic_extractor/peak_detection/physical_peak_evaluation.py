@@ -8,7 +8,6 @@ from dataclasses import replace
 from typing import cast
 
 import numpy as np
-from scipy.stats import fisher_exact
 
 from xic_extractor.configuration.signal_processing_profile import (
     DEFAULT_SIGNAL_PROCESSING_PROFILE,
@@ -140,9 +139,9 @@ def prepare_physical_signal(
         profile=profile,
         rt=rt,
         raw=raw,
-        baseline=tuple(baseline.tolist()),
-        smoothed=tuple(smoothed.tolist()),
-        positive_signal=tuple(positive.tolist()),
+        baseline_f64=baseline.tobytes(),
+        smoothed_f64=smoothed.tobytes(),
+        positive_signal_f64=positive.tobytes(),
     )
     return PreparedSignalResult(
         projection,
@@ -425,6 +424,8 @@ def _hit_enrichment(raw: np.ndarray, left: int, right: int) -> bool:
         background_hits = int(np.count_nonzero(flank))
         if density < 4.0 * max(background_hits / len(flank), 1.0 / len(flank)):
             return False
+        from scipy.stats import fisher_exact
+
         probability = fisher_exact(
             [[hits, width - hits], [background_hits, len(flank) - background_hits]],
             alternative="greater",

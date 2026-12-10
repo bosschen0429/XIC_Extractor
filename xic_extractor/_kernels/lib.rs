@@ -405,3 +405,405 @@ pub unsafe extern "C" fn gather(
     }
     true
 }
+
+fn minimum_index(a: &[f64]) -> usize {
+    let mut k = 0;
+    for i in 1..a.len() {
+        if a[i] < a[k] {
+            k = i;
+        }
+    }
+    k
+}
+
+fn maximum(a: &[f64]) -> f64 {
+    a.iter().copied().fold(f64::NEG_INFINITY, f64::max)
+}
+
+fn detection_gaps(
+    rt: &[f64],
+    raw: &[f64],
+    envelope: &[f64],
+    resolution: f64,
+    fraction: f64,
+) -> Vec<usize> {
+    let mut gaps = Vec::new();
+    let mut previous = None;
+    let mut i = 0;
+    while i < raw.len() {
+        if raw[i] <= 0.0 {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        while i < raw.len() && raw[i] > 0.0 {
+            i += 1;
+        }
+        if let Some((left, gap)) = previous {
+            if gap - left >= 2
+                && start - gap >= 2
+                && i - start >= 2
+                && rt[start] - rt[gap - 1] >= resolution
+                && raw[gap - 1] < maximum(&raw[left..gap])
+                && raw[start] < maximum(&raw[start..i])
+            {
+                let cut = gap + minimum_index(&envelope[gap..start]);
+                if envelope[cut]
+                    <= fraction * maximum(&envelope[left..gap]).min(maximum(&envelope[start..i]))
+                {
+                    gaps.push(cut);
+                }
+            }
+        }
+        previous = Some((start, i));
+    }
+    gaps
+}
+
+fn deepest_valley(
+    times: &[f64],
+    values: &[f64],
+    fraction: f64,
+    duration: f64,
+    noise_scale: f64,
+    mad_factor: f64,
+) -> Result<Option<(usize, usize)>, ()> {
+    let n = values.len();
+    if n < 6 {
+        return Ok(None);
+    }
+    let mut sigma = 0.0;
+    if unsafe { short_mad(times.as_ptr(), values.as_ptr(), n, mad_factor, &mut sigma) } < 0 {
+        return Err(());
+    }
+    let mut right_max = values.to_vec();
+    for i in (0..n - 1).rev() {
+        right_max[i] = right_max[i].max(right_max[i + 1]);
+    }
+    let mut best = None;
+    let mut depth = f64::NEG_INFINITY;
+    let mut i = 1;
+    let mut left_peak = values[0];
+    while i < n - 1 {
+        left_peak = left_peak.max(values[i - 1]);
+        let minor = left_peak.min(right_max[i + 1]);
+        let threshold = (minor - noise_scale * sigma).min(fraction * minor);
+        if values[i] > threshold {
+            i += 1;
+            continue;
+        }
+        let mut first = i;
+        while first > 0 && values[first - 1] <= threshold {
+            first -= 1;
+        }
+        while i < n - 1 && values[i + 1] <= threshold {
+            i += 1;
+        }
+        let last = i;
+        i += 1;
+        if last == first || first == 0 || last == n - 1 || times[last] - times[first] < duration {
+            continue;
+        }
+        let mut l = first - 1;
+        while l > 0 && values[l - 1] > threshold {
+            l -= 1;
+        }
+        let mut r = last + 1;
+        while r < n - 1 && values[r + 1] > threshold {
+            r += 1;
+        }
+        let right_peak = right_max[last + 1];
+        if (first - l < 2 && left_peak <= right_peak)
+            || (r - last < 2 && right_peak <= left_peak)
+            || (l > 1 && values[l - 2] > threshold)
+            || (r < n - 2 && values[r + 2] > threshold)
+        {
+            continue;
+        }
+        let score = minor
+            - values[first..=last]
+                .iter()
+                .copied()
+                .fold(f64::INFINITY, f64::min);
+        if score > depth || (score == depth && best.is_some_and(|(prior, _)| first < prior)) {
+            depth = score;
+            best = Some((first, last));
+        }
+    }
+    Ok(best)
+}
+
+/// Interior cuts, negative for a non-detection gap and positive for an acquired valley.
+#[no_mangle]
+pub unsafe extern "C" fn valley_cuts(
+    rt: *const f64,
+    raw: *const f64,
+    env: *const f64,
+    res: *const f64,
+    n: usize,
+    resolution: f64,
+    fraction: f64,
+    duration: f64,
+    noise_scale: f64,
+    mad_factor: f64,
+    out: *mut isize,
+) -> isize {
+    let (rt, raw, env, res) = (
+        slice::from_raw_parts(rt, n),
+        slice::from_raw_parts(raw, n),
+        slice::from_raw_parts(env, n),
+        slice::from_raw_parts(res, n),
+    );
+    if !raw.iter().chain(env).chain(res).all(|v| v.is_finite())
+        || !resolution.is_finite()
+        || !(0.0..1.0).contains(&fraction)
+    {
+        return -1;
+    }
+    let mut cuts = Vec::new();
+    let mut start = 0;
+    for end in detection_gaps(rt, raw, env, resolution, fraction)
+        .into_iter()
+        .chain(std::iter::once(n))
+    {
+        let indices: Vec<_> = (start..end).filter(|&i| raw[i] > 0.0).collect();
+        if indices.len() >= 6 {
+            let times: Vec<_> = indices.iter().map(|&i| rt[i]).collect();
+            let vals: Vec<_> = indices.iter().map(|&i| raw[i]).collect();
+            let mut pending = vec![(0, indices.len())];
+            while let Some((a, b)) = pending.pop() {
+                match deepest_valley(
+                    &times[a..b],
+                    &vals[a..b],
+                    fraction,
+                    duration,
+                    noise_scale,
+                    mad_factor,
+                ) {
+                    Err(()) => return -1,
+                    Ok(None) => (),
+                    Ok(Some((l, r))) => {
+                        let (first, last) = (indices[a + l], indices[a + r]);
+                        let cut = first + minimum_index(&res[first..=last]);
+                        cuts.push(cut as isize);
+                        let inside = &indices[a + l..=a + r];
+                        pending.push((a, a + l + inside.partition_point(|&i| i < cut)));
+                        pending.push((a + l + inside.partition_point(|&i| i <= cut), b));
+                    }
+                }
+            }
+        }
+        if end < n {
+            cuts.push(-(end as isize));
+        }
+        start = end;
+    }
+    cuts.sort_unstable_by_key(|v| v.unsigned_abs());
+    std::ptr::copy_nonoverlapping(cuts.as_ptr(), out, cuts.len());
+    cuts.len() as isize
+}
+
+/// Locate and measure the primary island on an ordered, finite local shape trace.
+/// Unordered or missing samples are handled by the NumPy filtering/sorting path.
+#[no_mangle]
+pub unsafe extern "C" fn primary_island(
+    rt: *const f64,
+    raw: *const f64,
+    n: usize,
+    half: f64,
+    bounds: *mut usize,
+    edges: *mut f64,
+) -> bool {
+    let (rt, raw) = (slice::from_raw_parts(rt, n), slice::from_raw_parts(raw, n));
+    if !rt.iter().chain(raw).all(|x| x.is_finite()) || rt.windows(2).any(|w| w[0] >= w[1]) {
+        return false;
+    }
+    let start = rt.partition_point(|&v| v < -half);
+    let end = rt.partition_point(|&v| v <= half);
+    let mut left = start;
+    let mut right = end;
+    let mut count = 0;
+    if end - start >= 3 {
+        let mut apex = start;
+        for i in start + 1..end {
+            if rt[i].abs() < rt[apex].abs() {
+                apex = i;
+            }
+        }
+        if raw[apex] > 0.0 {
+            left = apex;
+            right = apex + 1;
+            while left > start && raw[left - 1] > 0.0 {
+                left -= 1;
+            }
+            while right < end && raw[right] > 0.0 {
+                right += 1;
+            }
+            let top = maximum(&raw[left..right]);
+            let threshold = 0.5 * top;
+            count = raw[left..right].iter().filter(|&&v| v >= threshold).count();
+            if threshold == 0.0 {
+                count += left - start + end - right;
+            }
+            *edges = if left == start { raw[start] / top } else { 0.0 };
+            *edges.add(1) = if right == end {
+                raw[end - 1] / top
+            } else {
+                0.0
+            };
+        }
+    }
+    slice::from_raw_parts_mut(bounds, 5).copy_from_slice(&[start, end, left, right, count]);
+    true
+}
+
+fn prominence_bases(signal: &[f64], i: usize) -> (usize, usize) {
+    let mut left = i;
+    let mut right = i;
+    let mut j = i;
+    while j > 0 && signal[j - 1] <= signal[i] {
+        j -= 1;
+        if signal[j] < signal[left] {
+            left = j;
+        }
+    }
+    j = i;
+    while j + 1 < signal.len() && signal[j + 1] <= signal[i] {
+        j += 1;
+        if signal[j] < signal[right] {
+            right = j;
+        }
+    }
+    (left, right)
+}
+
+/// Plateau midpoints, endpoint maxima and noise-supported seeds on one context.
+#[no_mangle]
+pub unsafe extern "C" fn apex_seeds(
+    rt: *const f64,
+    raw: *const f64,
+    signal: *const f64,
+    n: usize,
+    min_height: f64,
+    fraction: f64,
+    noise_scale: f64,
+    clear_fraction: f64,
+    mad_factor: f64,
+    out: *mut usize,
+) -> isize {
+    let (rt, raw, s) = (
+        slice::from_raw_parts(rt, n),
+        slice::from_raw_parts(raw, n),
+        slice::from_raw_parts(signal, n),
+    );
+    if n < 2 || !s.iter().all(|v| v.is_finite()) {
+        return -1;
+    }
+    let mut peaks = Vec::new();
+    if s[0] > s[1] {
+        peaks.push(0);
+    }
+    let mut i = 1;
+    while i < n - 1 {
+        if s[i] > s[i - 1] {
+            let first = i;
+            while i < n - 1 && s[i + 1] == s[first] {
+                i += 1;
+            }
+            if i < n - 1 && s[i] > s[i + 1] {
+                peaks.push(first + (i - first) / 2);
+            }
+        }
+        i += 1;
+    }
+    if s[n - 1] > s[n - 2] {
+        peaks.push(n - 1);
+    }
+    if peaks.is_empty() {
+        let mut top = 0;
+        for j in 1..n {
+            if s[j] > s[top] {
+                top = j;
+            }
+        }
+        peaks.push(top);
+    }
+    let noise = |left: usize, right: usize| {
+        let mut result = 0.0;
+        if short_mad(
+            rt.as_ptr().add(left),
+            raw.as_ptr().add(left),
+            right - left + 1,
+            mad_factor,
+            &mut result,
+        ) < 0
+        {
+            None
+        } else {
+            Some(result)
+        }
+    };
+    let mut candidates = Vec::new();
+    for p in peaks {
+        if s[p] < min_height {
+            continue;
+        }
+        let endpoint = p == 0 || p == n - 1;
+        let (left, right) = if !endpoint && (fraction > 0.0 || noise_scale > 0.0) {
+            prominence_bases(s, p)
+        } else {
+            (p, p)
+        };
+        let prominence = s[p] - s[left].max(s[right]);
+        if !endpoint && fraction > 0.0 && prominence < fraction * s[p] {
+            continue;
+        }
+        candidates.push((p, prominence, left, right));
+    }
+    let mut start = 0;
+    let mut count = 0;
+    let mut supported = Vec::new();
+    let mut prev_clear = true;
+    for (k, &(p, prominence, left, right)) in candidates.iter().enumerate() {
+        let next_clear = if k + 1 < candidates.len() {
+            let q = candidates[k + 1].0;
+            let height = s[p].min(s[q]);
+            let valley = s[p + minimum_index(&s[p..=q])];
+            (if height <= 0.0 { 0.0 } else { valley / height }) <= clear_fraction
+        } else {
+            true
+        };
+        let endpoint = p == 0 || p == n - 1;
+        let mut ok = false;
+        if noise_scale > 0.0 && !endpoint {
+            let Some(mut sigma) = noise(left, right) else {
+                return -1;
+            };
+            for (neighbor, clear) in [(k.checked_sub(1), prev_clear), (Some(k + 1), next_clear)] {
+                if let Some(&(q, ..)) = neighbor.and_then(|j| candidates.get(j)) {
+                    if !clear && s[q] > s[p] {
+                        let Some(extra) = noise(p.min(q), p.max(q)) else {
+                            return -1;
+                        };
+                        sigma = sigma.max(extra);
+                    }
+                }
+            }
+            ok = prominence >= noise_scale * sigma;
+        }
+        supported.push(ok);
+        if next_clear || k + 1 == candidates.len() {
+            let any = supported.iter().any(|&v| v);
+            for (&(idx, ..), &keep) in candidates[start..=k].iter().zip(&supported) {
+                if !any || keep || idx == 0 || idx == n - 1 {
+                    *out.add(count) = idx;
+                    count += 1;
+                }
+            }
+            start = k + 1;
+            supported.clear();
+        }
+        prev_clear = next_clear;
+    }
+    count as isize
+}

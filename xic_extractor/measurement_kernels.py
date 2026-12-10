@@ -72,6 +72,15 @@ def measurement_kernels() -> ct.CDLL | None:
                 + [ptr]
             )
             lib.screen_nl.restype = ct.c_bool
+        if hasattr(lib, "apex_seeds"):
+            lib.apex_seeds.argtypes = [ptr] * 3 + [size] + [double] * 5 + [ptr]
+            lib.apex_seeds.restype = ct.c_ssize_t
+        if hasattr(lib, "valley_cuts"):
+            lib.valley_cuts.argtypes = [ptr] * 4 + [size] + [double] * 5 + [ptr]
+            lib.valley_cuts.restype = ct.c_ssize_t
+        if hasattr(lib, "primary_island"):
+            lib.primary_island.argtypes = [ptr, ptr, size, double, ptr, ptr]
+            lib.primary_island.restype = ct.c_bool
         return lib
     return None
 
@@ -162,3 +171,125 @@ def native_asls_baseline(
     ):
         return out
     return None
+
+
+def native_valley_cuts(
+    rt: np.ndarray,
+    raw: np.ndarray,
+    envelope: np.ndarray,
+    residual: np.ndarray,
+    start: int,
+    end: int,
+    resolution: float,
+    fraction: float,
+    duration: float,
+    noise_scale: float,
+    mad_factor: float,
+) -> list[tuple[int, bool]] | None:
+    lib = measurement_kernels()
+    if lib is None or not hasattr(lib, "valley_cuts"):
+        return None
+    import numpy as np
+
+    ptrs = _context_pointers(start, end, rt, raw, envelope, residual)
+    if ptrs is None:
+        return None
+    out = np.empty(end - start, dtype=np.intp)
+    count = lib.valley_cuts(
+        *ptrs,
+        len(out),
+        resolution,
+        fraction,
+        duration,
+        noise_scale,
+        mad_factor,
+        out.ctypes.data,
+    )
+    return (
+        [(start + abs(i), i > 0) for i in out[:count].tolist()] if count >= 0 else None
+    )
+
+
+def native_primary_island(
+    rt: np.ndarray, raw: np.ndarray, half: float
+) -> tuple[np.ndarray, np.ndarray, int | None, tuple[float, float] | None] | None:
+    lib = measurement_kernels()
+    if (
+        lib is None
+        or not hasattr(lib, "primary_island")
+        or not (
+            rt.ndim == raw.ndim == 1
+            and rt.shape == raw.shape
+            and rt.dtype == raw.dtype == "=f8"
+            and rt.flags.c_contiguous
+            and raw.flags.c_contiguous
+            and rt.flags.aligned
+            and raw.flags.aligned
+        )
+    ):
+        return None
+    bounds = (ct.c_size_t * 5)()
+    edges = (ct.c_double * 2)()
+    if not lib.primary_island(
+        rt.ctypes.data, raw.ctypes.data, len(rt), half, bounds, edges
+    ):
+        return None
+    start, end, left, right, count = bounds
+    primary = raw[start:end].copy()
+    primary[: left - start] = 0
+    primary[right - start :] = 0
+    return (
+        rt[start:end],
+        primary,
+        count or None,
+        (edges[0], edges[1]) if count else None,
+    )
+
+
+def _context_pointers(
+    start: int, end: int, *arrays: np.ndarray
+) -> tuple[int, ...] | None:
+    if not 0 <= start < end or not all(
+        a.ndim == 1
+        and len(a) >= end
+        and a.dtype == "=f8"
+        and a.flags.c_contiguous
+        and a.flags.aligned
+        for a in arrays
+    ):
+        return None
+    return tuple(a.ctypes.data + start * a.itemsize for a in arrays)
+
+
+def native_apex_seeds(
+    rt: np.ndarray,
+    raw: np.ndarray,
+    signal: np.ndarray,
+    start: int,
+    end: int,
+    min_height: float,
+    fraction: float,
+    noise_scale: float,
+    clear_fraction: float,
+    mad_factor: float,
+) -> list[int] | None:
+    lib = measurement_kernels()
+    if lib is None or not hasattr(lib, "apex_seeds"):
+        return None
+    import numpy as np
+
+    ptrs = _context_pointers(start, end, rt, raw, signal)
+    if ptrs is None:
+        return None
+    indices = np.empty(end - start, dtype=np.uintp)
+    count = lib.apex_seeds(
+        *ptrs,
+        len(indices),
+        min_height,
+        fraction,
+        noise_scale,
+        clear_fraction,
+        mad_factor,
+        indices.ctypes.data,
+    )
+    return [start + i for i in indices[:count].tolist()] if count >= 0 else None

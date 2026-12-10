@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 import warnings
+from functools import lru_cache
 
 import numpy as np
-from scipy.signal import peak_widths
 
 from xic_extractor.configuration.signal_processing_profile import (
     SignalProcessingProfile,
@@ -19,6 +19,8 @@ def compute_shape_metrics(
     apex_index: int,
 ) -> tuple[float, float | None]:
     """Return the RT half-width ratio and half-prominence width in minutes."""
+    from scipy.signal import peak_widths
+
     rt_values = np.asarray(rt, dtype=float)
     values = np.asarray(intensity, dtype=float)
     if len(values) == 0 or apex_index < 0 or apex_index >= len(values):
@@ -59,7 +61,7 @@ def gaussian15_morphology_trace(
     window = morphology_trace_effective_points(len(values), window_points=window_points)
     if window <= 1:
         return values.copy()
-    kernel = _gaussian_kernel(window)
+    kernel = gaussian_kernel(window)
     return np.convolve(values, kernel, mode="same")
 
 
@@ -109,7 +111,8 @@ def morphology_trace_effective_points(trace_length: int, *, window_points: int) 
     return _odd_window_points(trace_length, window_points)
 
 
-def _gaussian_kernel(window_points: int) -> np.ndarray:
+@lru_cache(maxsize=16)
+def gaussian_kernel(window_points: int) -> np.ndarray:
     if window_points <= 1:
         return np.ones(1, dtype=float)
     half_width = (window_points - 1) / 2.0

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import cached_property
 
 from xic_extractor.alignment.cross_sample.identity_models import (
     CrossSampleGroupMemberSubject,
@@ -8,7 +9,10 @@ from xic_extractor.alignment.cross_sample.identity_models import (
 from xic_extractor.peak_detection.cid_nl_method_assessment import (
     CidNlMethodAssessment,
 )
-from xic_extractor.peak_detection.ms1_shape_identity import LocalPeakShape
+from xic_extractor.peak_detection.ms1_shape_identity import (
+    LocalPeakShape,
+    prepare_local_peak_shape,
+)
 from xic_extractor.peak_detection.observations import PeakObservation
 from xic_extractor.peak_detection.peak_hypothesis_identity import MeasuredPeakHypothesis
 from xic_extractor.peak_detection.same_mass_neighbours import (
@@ -38,7 +42,6 @@ class SampleLocalMS1Owner:
     quantification_eligible: bool = True
     quantification_exclusion_reason: str = ""
     assessment: CidNlMethodAssessment | None = None
-    peak_shape: LocalPeakShape | None = None
     same_mass_neighbours: Neighbours | None = None
     """The other peaks of this mass in the peak's own XIC; read from its
     physical evaluation when not given, None where it has none."""
@@ -63,6 +66,16 @@ class SampleLocalMS1Owner:
                     if peak.integration is None
                     else "owner_apex_on_integration_boundary",
                 )
+
+    @cached_property
+    def peak_shape(self) -> LocalPeakShape | None:
+        """Only Backfill comparisons need an apex-relative shape."""
+        peak = self.peak
+        if peak.integration is None:
+            return None
+        return prepare_local_peak_shape(
+            peak.rt, peak.intensity, apex_rt_min=peak.rt_apex_min
+        )
 
     @property
     def owner_id(self) -> str:

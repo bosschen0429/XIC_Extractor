@@ -121,3 +121,18 @@ def test_reused_shape_is_centered_on_each_pairs_observed_grid() -> None:
         compare_local_peak_shapes(first, last, preparations=preparations).reason
         == "similarity_unavailable"
     )
+
+
+def test_local_shape_matches_without_native_kernels(monkeypatch):
+    from xic_extractor import measurement_kernels
+
+    lib = measurement_kernels.measurement_kernels()
+    if lib is None or not hasattr(lib, "primary_island"):
+        pytest.skip("optional local shape kernel not installed")
+    rt = np.linspace(2.75, 3.4, 39)
+    signal = np.where(rt < 3.14, np.exp(-(((rt - 3) / 0.07) ** 2)), 0.0)
+    signal[rt > 3.22] = 1.7
+    times, values = rt.tolist(), signal.tolist()
+    actual = prepare_local_peak_shape(times, values, apex_rt_min=3)
+    monkeypatch.setattr(measurement_kernels, "measurement_kernels", lambda: None)
+    assert actual == prepare_local_peak_shape(times, values, apex_rt_min=3)
