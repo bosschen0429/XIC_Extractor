@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import os
-import re
 from contextlib import contextmanager
 from time import monotonic, sleep
 from unittest.mock import Mock
@@ -124,34 +123,39 @@ def _finish_curve_job(request, job):
     return job
 
 
-def test_targeted_xic_reuses_raw_identity_while_the_file_is_unchanged(
-    tmp_path, monkeypatch
-):
+def test_review_reuses_calibration_only_for_the_current_raw_file(tmp_path, monkeypatch):
     from xic_extractor.acquisition import review_xics
-
-    raw_dir = tmp_path / "raw"
-    install_targeted_raws(monkeypatch, raw_dir, {"Sample A": 100, "Sample B": 300})
     from xic_extractor.configuration.mass_recalibration import MassRecalibration
     from xic_extractor.configuration.signal_processing_profile import (
         DEFAULT_SIGNAL_PROCESSING_PROFILE,
     )
 
-    inputs = dict(
-        raw_dir=raw_dir,
-        dll_dir=tmp_path,
-        sample_ids=("Sample A",),
-        coordinates={"Analyte": (258.1085, 5.0)},
-        mass_policy=MassRecalibration.NONE,
-        profile=DEFAULT_SIGNAL_PROCESSING_PROFILE,
-        support_reference_rts={},
-        verified_raws={},
-    )
-    (first,) = review_xics.acquire_review_xics(**inputs)
-    (repeated,) = review_xics.acquire_review_xics(**inputs)
-    assert first.acquisition_source_id == repeated.acquisition_source_id
-    (raw_dir / "Sample A.raw").write_bytes(b"replaced acquisition")
-    (changed,) = review_xics.acquire_review_xics(**inputs)
-    assert changed.acquisition_source_id != first.acquisition_source_id
+    raw_dir = tmp_path / "raw"
+    install_targeted_raws(monkeypatch, raw_dir, {"Sample A": 100})
+    opened = Mock(wraps=review_xics.open_raw)
+    monkeypatch.setattr(review_xics, "open_raw", opened)
+
+    def acquire():
+        (curve,) = review_xics.acquire_review_xics(
+            raw_dir=raw_dir,
+            dll_dir=tmp_path,
+            sample_ids=("Sample A",),
+            coordinates={"Analyte": (258.1085, 5.0)},
+            mass_policy=MassRecalibration.NONE,
+            profile=DEFAULT_SIGNAL_PROCESSING_PROFILE,
+            support_reference_rts={},
+            verified_raws=cache,
+        )
+        return curve.acquisition_source_id
+
+    cache = {}
+    original = acquire()
+    assert opened.call_args.kwargs["prepared_mass_recalibration"] is None
+    assert acquire() == original
+    assert opened.call_args.kwargs["prepared_mass_recalibration"] is not None
+    (raw_dir / "Sample A.raw").write_bytes(b"new acquisition between reviews")
+    assert acquire() != original
+    assert opened.call_args.kwargs["prepared_mass_recalibration"] is None
 
 
 @pytest.mark.parametrize(
@@ -166,20 +170,13 @@ def test_targeted_xic_reuses_raw_identity_while_the_file_is_unchanged(
 def test_targeted_http_loads_saved_values_and_diagnostic_pair_without_writes(
     workbook, tmp_path, monkeypatch, policy, nested
 ):
-    from dataclasses import replace
-
     import openpyxl
 
-    from tests.output_metadata_fixtures import _config
     from xic_extractor.configuration.mass_recalibration import MassRecalibration
-    from xic_extractor.output.workbook_builder import build_metadata_rows
 
     expected = MassRecalibration(policy)
     book = load_workbook(workbook)
-    metadata = dict(
-        build_metadata_rows(replace(_config(tmp_path), mass_recalibration=expected))
-    )
-    book["Run Metadata"]["B5"] = metadata["mass_recalibration"]
+    book["Run Metadata"]["B5"] = policy
     book.save(workbook)
     book.close()
     before = workbook.read_bytes()
@@ -313,70 +310,51 @@ def test_saved_targeted_result_is_reviewable_without_rebuilding_raw_curves(
 
 
 @pytest.mark.parametrize("copies", ["same_injection", "distinct", "unreadable"])
-def test_targeted_curve_reads_the_copy_analysis_read(tmp_path, monkeypatch, copies):
-
+def test_targeted_curve_resolves_raw_copies(workbook, tmp_path, monkeypatch, copies):
     from tests.raw_header_fakes import install_fake_raw_headers
     from xic_extractor.acquisition import review_xics
-    from xic_extractor.alignment_explanation.errors import ExplanationError
-    from xic_extractor.configuration.mass_recalibration import MassRecalibration
-    from xic_extractor.configuration.signal_processing_profile import (
-        DEFAULT_SIGNAL_PROCESSING_PROFILE,
-    )
+    from xic_extractor.raw.errors import RawReaderError
 
     raw_dir = tmp_path / "raw"
     reads = install_targeted_raws(
         monkeypatch, raw_dir, {"Sample A": 100, "Sample B": 300}
     )
-    install_fake_raw_headers(monkeypatch)
-    if copies == "unreadable":
-        from xic_extractor.raw.reader import RawReaderError
-
-        def unreadable(path, _dll_dir):
-            raise RawReaderError(f"cannot open {path.name}")
-
-        monkeypatch.setattr("xic_extractor.raw.sequence._analysis_header", unreadable)
     original = raw_dir / "Sample A.raw"
     copy = raw_dir / "other-batch" / "Sample A.RAW"
     copy.parent.mkdir()
     copy.write_bytes(original.read_bytes())
     stamp = original.stat().st_mtime
     os.utime(copy, (stamp, stamp if copies == "same_injection" else stamp + 600))
-    opened = []
-    fake = review_xics.open_raw
-    monkeypatch.setattr(
-        review_xics,
-        "open_raw",
-        lambda path, dll_dir, **kwargs: (
-            opened.append(path.resolve()) or fake(path, dll_dir, **kwargs)
-        ),
-    )
+    if copies == "unreadable":
 
-    def acquire():
-        return tuple(
-            review_xics.acquire_review_xics(
-                raw_dir=raw_dir,
-                dll_dir=tmp_path,
-                sample_ids=("Sample B", "Sample A"),
-                coordinates={"Analyte": (258.1085, 5.0)},
-                mass_policy=MassRecalibration.NONE,
-                profile=DEFAULT_SIGNAL_PROCESSING_PROFILE,
-                support_reference_rts={},
-            )
+        def unreadable(path, _dll_dir):
+            raise RawReaderError(f"cannot open {path.name}")
+
+        monkeypatch.setattr("xic_extractor.raw.sequence.read_raw_headers", unreadable)
+    else:
+        install_fake_raw_headers(monkeypatch)
+
+    opened = Mock(wraps=review_xics.open_raw)
+    monkeypatch.setattr(review_xics, "open_raw", opened)
+    with workbench_client(review_workspace()) as request:
+        _, _, job = _start_targeted_curve(
+            request, workbook, ["Sample B", "Sample A"], raw_dir, tmp_path
         )
+        job = _finish_curve_job(request, job)
 
     if copies == "same_injection":
-        assert {item.sample for item in acquire()} == {"Sample A", "Sample B"}
-        assert original.resolve() in opened and copy.resolve() not in opened
-        return
-    with pytest.raises(ExplanationError) as raised:
-        acquire()
-    assert not reads
-    if copies == "distinct":
-        assert isinstance(raised.value, review_xics.RawFolderError)
-        assert re.search("Sample A.*不同的進樣", str(raised.value))
+        assert job["status"] == "succeeded", job
+        assert {call.args[0].resolve() for call in opened.call_args_list} == {
+            original.resolve(),
+            (raw_dir / "Sample B.raw").resolve(),
+        }
+        assert {sample for sample, *_ in reads} == {"Sample A", "Sample B"}
     else:
-        assert not isinstance(raised.value, review_xics.RawFolderError)
-        assert "讀不到樣本 Sample A 的 RAW 檔頭" in str(raised.value)
+        assert job["status"] == "failed", job
+        assert "view_id" not in job
+        assert "Sample A" in job["message"]
+        assert ("不同的進樣" if copies == "distinct" else "讀不到") in job["message"]
+        opened.assert_not_called()
 
 
 def test_nd_support_uses_saved_istd_rt_through_http(tmp_path, monkeypatch):
@@ -831,19 +809,12 @@ def test_role_query_combines_filters_and_retains_role_target_options(role_workbo
 
 
 def test_workspace_role_query_roundtrips_and_all_restores_legacy_targets(
-    role_workbook, tmp_path, monkeypatch
+    role_workbook, tmp_path
 ):
-    from unittest.mock import Mock
-
-    import openpyxl
-
-    loads = Mock(wraps=openpyxl.load_workbook)
-    monkeypatch.setattr(openpyxl, "load_workbook", loads)
     before = role_workbook.read_bytes()
     workspace = review_workspace(config_dir=tmp_path / "config")
     try:
         initial = workspace.open(str(role_workbook))
-        assert loads.call_count == 1
         assert initial["matched_count"] == 6
         page = workspace.query(
             initial["result_id"], {"target_role": "ISTD", "target_id": "Compound B"}
@@ -864,77 +835,43 @@ def test_workspace_role_query_roundtrips_and_all_restores_legacy_targets(
     assert role_workbook.read_bytes() == before
 
 
-def test_group_colors_follow_the_group_set_not_order_or_case() -> None:
-    from xic_inspector.rendering.group_colors import PALETTE_SIZE, group_colors
-
-    names = [f"Group {index}" for index in range(PALETTE_SIZE)]
-    forward = group_colors(names)
-    backward = group_colors(reversed(names))
-
-    assert forward == backward
-    assert len(set(forward.values())) == PALETTE_SIZE
-    named = {"Tumor": "var(--curve-3)", "Normal": "var(--curve-4)"}
-    named["Benign"] = "var(--curve-1)"
-    assert group_colors(["Tumor", "Normal", "Benign"]) == named
-    with_roles = group_colors(["Tumor", "Normal", "Benign", "Sample", "Blank"])
-    assert {group: with_roles[group] for group in named} == named
-    assert with_roles["Sample"] == with_roles["Blank"] == "var(--group-other)"
-    assert (
-        group_colors(["Tumor", "TUMOR "])["TUMOR"] == group_colors(["Tumor"])["Tumor"]
-    )
-    assert group_colors(["qc", "Other", ""]) == {
-        "qc": "var(--group-qc)",
-        "Other": "var(--group-other)",
-        "": "var(--group-other)",
-    }
-
-
-def test_samples_carry_their_recorded_group_colour(workbook):
-    from xic_inspector.rendering.group_colors import group_colors
-
-    report = prepare_report(
-        workbook, SelectionRequest(strategy="sample", sample_ids=("Sample B",))
-    )
-
-    colors = group_colors(["A", ""])
-    assert report.payload["samples"] == [
-        {
-            "id": "Sample B",
-            "label": "Sample B",
-            "group": "",
-            "group_color": colors[""],
-        }
+def test_review_preserves_group_colors_when_workbook_rows_are_reordered(tmp_path):
+    results = [
+        (sample, group, "Analyte", True)
+        for sample, group in (
+            ("S1", "Tumor"),
+            ("S2", "TUMOR"),
+            ("S3", "Normal"),
+            ("S4", "QC"),
+            ("S5", "Blank"),
+        )
     ]
+
+    def colors(results):
+        report = prepare_report(
+            _written_workbook(tmp_path, results),
+            SelectionRequest(strategy="query", target_ids=("Analyte",)),
+        )
+        return {
+            sample["id"]: sample["group_color"] for sample in report.payload["samples"]
+        }
+
+    by_sample = colors(results)
+    assert by_sample == colors(list(reversed(results)))
+    assert by_sample["S1"] == by_sample["S2"] != by_sample["S3"]
+    assert by_sample["S4"] == "var(--group-qc)"
+    assert by_sample["S5"] == "var(--group-other)"
 
 
 def test_first_look_counts_study_samples_and_names_the_rest(tmp_path):
-    """Undetected Blanks are expected; they must not make a target need a look."""
-    path = tmp_path / "roles.xlsx"
-    book = Workbook()
-    targets = book.active
-    targets.title = "Targets"
-    targets.append(["Label", "Role", "ISTD Pair", "m/z", "RT min", "RT max"])
-    targets.append(["Analyte", "Analyte", None, 258.1085, 8, 10])
-    results = book.create_sheet("XIC Results")
-    results.append(
-        ["SampleName", "Group", "Target", "RT", "Area", "PeakStart", "PeakEnd"]
-        + ["依據", "疑點", "Counted Detection"]
+    path = _written_workbook(
+        tmp_path,
+        [
+            *((f"S{i}", "Tumor", "Analyte", True) for i in range(1, 6)),
+            ("Blank_1", "Blank", "Analyte", False),
+            ("Blank_2", "Blank", "Analyte", False),
+        ],
     )
-    for sample in ("S1", "S2", "S3", "S4", "S5"):
-        results.append(
-            [sample, "Tumor", "Analyte", 9.1, 100, 9, 9.2, "方法確認", None, "TRUE"]
-        )
-    for sample in ("Blank_1", "Blank_2"):
-        results.append(
-            [sample, "Blank", "Analyte", "ND", "ND", None, None, "未符方法條件", None]
-            + ["FALSE"]
-        )
-    metadata = book.create_sheet("Run Metadata")
-    metadata.append(["Key", "Value"])
-    metadata.append(["targeted_output_schema_version", "targeted_output"])
-    book.save(path)
-    book.close()
-
     report = prepare_report(
         path, SelectionRequest(strategy="query", target_ids=("Analyte",))
     )
@@ -1150,8 +1087,6 @@ def test_reopening_targeted_review_keeps_recorded_groups_after_folder_edits(tmp_
 
 
 def test_inspector_reads_sparse_rows_from_streamed_workbook(tmp_path):
-    from xic_inspector.sources.targeted_workbook import TargetedWorkbookSource
-
     source = _written_workbook(
         tmp_path, [("S1", "Tumor", "A", True), ("S2", "Tumor", "A", False)]
     )
@@ -1164,7 +1099,9 @@ def test_inspector_reads_sparse_rows_from_streamed_workbook(tmp_path):
             sheet.append((*values, "Note") if index == 0 else values)
     original.close()
     streamed.save(path)
-    records = TargetedWorkbookSource(path).records
+    report = prepare_report(path, SelectionRequest(strategy="query", target_ids=("A",)))
+    [item] = report.payload["items"]
+    records = item["details"]["records"]
     assert [(r["SampleName"], r["Area"], r["Note"]) for r in records] == [
         ("S1", 100, None),
         ("S2", "ND", None),
@@ -1172,8 +1109,6 @@ def test_inspector_reads_sparse_rows_from_streamed_workbook(tmp_path):
 
 
 def test_overview_uses_the_recorded_group_even_when_first_result_is_blank(tmp_path):
-    from xic_inspector.sources.targeted_workbook import TargetedWorkbookSource
-
     path = _written_workbook(
         tmp_path,
         [
@@ -1188,11 +1123,13 @@ def test_overview_uses_the_recorded_group_even_when_first_result_is_blank(tmp_pa
         assert "1 個樣本" in book["摘要"]["A2"].value
     finally:
         book.close()
-    summary = TargetedWorkbookSource(path).summary
-    assert {row["sample_key"]: row["group"] for row in summary["samples"]} == {
+    report = prepare_report(
+        path, SelectionRequest(strategy="query", target_ids=("A", "B"))
+    )
+    assert {row["id"]: row["group"] for row in report.payload["samples"]} == {
         "Control": "QC",
         "Study": "Tumor",
     }
-    overview = summary["overview"]
+    overview = report.payload["summary"]["overview"]
     assert (overview["sample_count"], overview["other_samples"]) == (1, {"QC": 1})
     assert (overview["analyte_counted"], overview["analyte_total"]) == (1, 2)

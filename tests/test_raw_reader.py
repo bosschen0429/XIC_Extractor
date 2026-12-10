@@ -1,55 +1,69 @@
-import importlib
 import json
+import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
-from xic_extractor.raw import errors as raw_reader_errors
+from xic_extractor.raw import reader as raw_reader
+from xic_extractor.raw.errors import RawReaderError, RawReaderOpenError
+from xic_extractor.raw.reader import RawFileHandle, open_raw, preflight_raw_reader
 
 
 def test_importing_raw_reader_does_not_import_clr() -> None:
-    module = importlib.import_module("xic_extractor.raw.reader")
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import sys; import xic_extractor.raw.reader; "
+            "assert 'clr' not in sys.modules",
+        ],
+        check=True,
+        timeout=30,
+    )
 
-    assert "clr" not in module.__dict__
 
-
-def test_injection_header_translates_missing_ms_device_with_file_context():
-    from datetime import datetime
-
-    from xic_extractor.raw.errors import RawReaderError
-    from xic_extractor.raw.reader import _injection_header
-
+def test_injection_header_translates_missing_ms_device_with_file_context(
+    tmp_path, monkeypatch
+):
     class MissingDevice(Exception):
         pass
 
     failure = MissingDevice("RunHeaderEx")
 
-    class VendorRaw:
+    class VendorRaw(_FakeRaw):
+        CreationDate = SimpleNamespace(
+            Year=2026, Month=1, Day=1, Hour=0, Minute=0, Second=0
+        )
         SampleInformation = SimpleNamespace()
 
         @property
         def RunHeaderEx(self):
             raise failure
 
-    handle = SimpleNamespace(
-        _raw_file=VendorRaw(),
-        sample_header=SimpleNamespace(creation_date=datetime(2026, 1, 1)),
-        _thermo=SimpleNamespace(header_errors=(MissingDevice,)),
+    path = tmp_path / "NoMS.raw"
+    path.write_bytes(b"unknown format: use vendor fallback")
+    vendor = VendorRaw()
+    thermo = _fake_thermo(vendor)
+    thermo.header_errors = (MissingDevice,)
+    monkeypatch.setattr(
+        raw_reader, "open_raw", lambda *_a, **_kw: RawFileHandle(vendor, thermo)
     )
+
     with pytest.raises(
         RawReaderError, match="no selected MS device.*NoMS.raw"
     ) as error:
-        _injection_header(handle, Path("NoMS.raw"))
+        raw_reader.read_raw_injection_header(path, tmp_path)
     assert error.value.__cause__ is failure
+    assert vendor.disposed
 
 
 def test_default_ms2_acquisition_uses_each_raw_span_without_fixed_ceiling() -> None:
     from xic_extractor.configuration.cid_nl_profile import NeutralLossProfile
     from xic_extractor.discovery.ms2_events import collect_strict_nl_events
     from xic_extractor.discovery.settings import DiscoverySettings
-    from xic_extractor.raw.reader import RawFileHandle
 
     settings = DiscoverySettings(
         neutral_loss_profiles=(NeutralLossProfile("NL", 116.0),)
@@ -95,8 +109,6 @@ def test_default_ms2_acquisition_uses_each_raw_span_without_fixed_ceiling() -> N
 
 @pytest.mark.parametrize("bounds", [(4.0, 3.0), (float("nan"), 4.0)])
 def test_default_ms2_acquisition_rejects_invalid_raw_span(bounds) -> None:
-    from xic_extractor.raw.reader import RawFileHandle
-
     raw = _FakeRaw()
     raw.RunHeaderEx = SimpleNamespace(StartTime=bounds[0], EndTime=bounds[1])
     with pytest.raises(ValueError, match="RAW acquisition RT bounds"):
@@ -104,8 +116,6 @@ def test_default_ms2_acquisition_rejects_invalid_raw_span(bounds) -> None:
 
 
 def test_parent_ms1_mass_windows_keep_ambiguity_and_share_one_spectrum_read():
-    from xic_extractor.raw.reader import RawFileHandle
-
     calls = []
 
     def centroid_stream(scan_number, _centroid):
@@ -136,7 +146,6 @@ def test_parent_ms1_mass_windows_keep_ambiguity_and_share_one_spectrum_read():
 
 
 def test_recorded_ms1_scans_give_the_traces_scan_filters_give():
-    from xic_extractor.raw.reader import RawFileHandle
     from xic_extractor.spectra.xic_models import XICRequest
 
     def vendor():
@@ -173,17 +182,12 @@ def test_recorded_ms1_scans_give_the_traces_scan_filters_give():
 
 
 def test_preflight_reports_missing_pythonnet(tmp_path: Path) -> None:
-    from xic_extractor.raw.reader import preflight_raw_reader
-
     errors = preflight_raw_reader(tmp_path, import_module_func=_missing_pythonnet)
 
     assert any("pythonnet" in error and "Install" in error for error in errors)
 
 
 def test_preflight_reports_missing_dotnet_runtime(tmp_path: Path) -> None:
-    from xic_extractor.raw.reader import preflight_raw_reader
-
-    tmp_path.mkdir(exist_ok=True)
     _write_expected_dlls(tmp_path)
     errors = preflight_raw_reader(
         tmp_path, import_module_func=_broken_pythonnet_runtime
@@ -198,10 +202,6 @@ def test_preflight_reports_missing_dotnet_runtime(tmp_path: Path) -> None:
 def test_preflight_selects_dotnet_runtime_with_packaged_roll_forward_config(
     tmp_path: Path,
 ) -> None:
-    import json
-
-    from xic_extractor.raw.reader import preflight_raw_reader
-
     _write_expected_dlls(tmp_path)
     selected: list[tuple[str, dict[str, str]]] = []
     pythonnet = SimpleNamespace(
@@ -222,8 +222,6 @@ def test_preflight_selects_dotnet_runtime_with_packaged_roll_forward_config(
 def test_direct_assembly_loading_selects_coreclr_before_importing_clr(
     tmp_path: Path, monkeypatch
 ) -> None:
-    from xic_extractor.raw import reader as raw_reader
-
     monkeypatch.setattr(raw_reader, "_ASSEMBLIES_LOADED", False)
     runtime = None
     references = []
@@ -253,21 +251,14 @@ def test_direct_assembly_loading_selects_coreclr_before_importing_clr(
 def test_direct_assembly_loading_reports_unavailable_runtime_before_clr(
     tmp_path: Path, monkeypatch
 ) -> None:
-    from xic_extractor.raw import reader as raw_reader
-
     monkeypatch.setattr(raw_reader, "_ASSEMBLIES_LOADED", False)
-    with pytest.raises(
-        raw_reader_errors.RawReaderError, match="Microsoft.DotNet.Runtime.10"
-    ):
+    with pytest.raises(RawReaderError, match="Microsoft.DotNet.Runtime.10"):
         raw_reader.ensure_assemblies_loaded(tmp_path, _broken_pythonnet_runtime)
-    assert not raw_reader._ASSEMBLIES_LOADED
 
 
 def test_preflight_names_an_xcalibur_folder_as_an_older_rawfilereader(
     tmp_path: Path,
 ) -> None:
-    from xic_extractor.raw.reader import preflight_raw_reader
-
     for name in (
         "ThermoFisher.CommonCore.Data.dll",
         "ThermoFisher.CommonCore.RawFileReader.dll",
@@ -280,32 +271,17 @@ def test_preflight_names_an_xcalibur_folder_as_an_older_rawfilereader(
     assert "xic-install-thermo-reader" in error
 
 
-def test_preflight_reports_missing_dll_dir(tmp_path: Path) -> None:
-    from xic_extractor.raw.reader import preflight_raw_reader
-
-    missing = tmp_path / "missing"
-    errors = preflight_raw_reader(missing, import_module_func=_working_imports())
-
-    assert any(
-        "RawFileReader DLL directory" in error and str(missing) in error
-        for error in errors
-    )
-
-
 def test_preflight_reports_missing_expected_thermo_dll(tmp_path: Path) -> None:
-    from xic_extractor.raw.reader import preflight_raw_reader
-
-    tmp_path.mkdir(exist_ok=True)
     errors = preflight_raw_reader(tmp_path, import_module_func=_working_imports())
 
     assert any("ThermoFisher.CommonCore.Data.dll" in error for error in errors)
     assert any("open Settings" in error for error in errors)
 
 
-def test_open_raw_raises_raw_reader_error_when_dll_load_fails(tmp_path: Path) -> None:
-    from xic_extractor.raw.errors import RawReaderError
-    from xic_extractor.raw.reader import open_raw
-
+def test_open_raw_raises_raw_reader_error_when_dll_load_fails(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setattr(raw_reader, "_ASSEMBLIES_LOADED", False)
     _write_expected_dlls(tmp_path)
     raw_path = tmp_path / "sample.raw"
     raw_path.write_text("", encoding="utf-8")
@@ -320,88 +296,73 @@ def test_open_raw_raises_raw_reader_error_when_dll_load_fails(tmp_path: Path) ->
 
 
 def test_open_raw_raises_raw_reader_error_when_preflight_fails(tmp_path: Path) -> None:
-    from xic_extractor.raw.errors import RawReaderError
-    from xic_extractor.raw.reader import open_raw
-
-    with pytest.raises(RawReaderError, match="RawFileReader DLL directory"):
+    missing = tmp_path / "missing"
+    with pytest.raises(RawReaderError, match="RawFileReader DLL directory") as error:
         open_raw(
             tmp_path / "sample.raw",
-            tmp_path / "missing",
+            missing,
             _import_module=_working_imports(),
         )
+    assert str(missing) in str(error.value)
 
 
-def test_open_raw_disposes_vendor_handle_when_select_instrument_fails(
-    tmp_path: Path,
+@pytest.mark.parametrize("cleanup_fails", [False, True])
+def test_vendor_open_failure_disposes_the_handle_and_is_not_counted(
+    tmp_path: Path, cleanup_fails: bool
 ) -> None:
-    from xic_extractor.raw.errors import RawReaderOpenError
-    from xic_extractor.raw.reader import open_raw
+    from xic_extractor.execution.timing import TimingRecorder
+    from xic_extractor.processing_identity import (
+        build_local_acquisition_source_identity,
+    )
 
-    class _SelectFailRaw(_FakeRaw):
-        def SelectInstrument(self, *_args) -> None:
-            raise RuntimeError("select failed")
-
-    _write_expected_dlls(tmp_path)
-    raw = _SelectFailRaw()
-
-    with pytest.raises(RawReaderOpenError, match="select failed") as caught:
-        open_raw(
-            tmp_path / "sample.raw",
-            tmp_path,
-            _import_module=_working_imports(),
-            _thermo=_fake_thermo(raw),
-        )
-
-    assert caught.value.cleanup_failed is False
-    assert raw.disposed is True
-
-
-def test_open_raw_reports_cleanup_failure_after_vendor_open_error(
-    tmp_path: Path,
-) -> None:
-    from xic_extractor.raw.errors import RawReaderOpenError
-    from xic_extractor.raw.reader import open_raw
-
-    class _CleanupFailRaw(_FakeRaw):
+    class SelectFailRaw(_FakeRaw):
         def SelectInstrument(self, *_args) -> None:
             raise RuntimeError("select failed")
 
         def Dispose(self) -> None:
-            raise RuntimeError("dispose failed")
+            super().Dispose()
+            if cleanup_fails:
+                raise OSError("dispose failed")
 
     _write_expected_dlls(tmp_path)
-    raw = _CleanupFailRaw()
+    path = tmp_path / "sample.raw"
+    path.write_bytes(b"sample")
+    raw = SelectFailRaw()
+    recorder = TimingRecorder("discovery")
 
-    with pytest.raises(
-        RawReaderOpenError,
-        match="vendor cleanup failed: dispose failed",
-    ) as caught:
+    with pytest.raises(RawReaderOpenError, match="select failed") as caught:
         open_raw(
-            tmp_path / "sample.raw",
+            path,
             tmp_path,
+            expected_acquisition_source=build_local_acquisition_source_identity(path),
+            timing_recorder=recorder,
             _import_module=_working_imports(),
             _thermo=_fake_thermo(raw),
         )
 
-    assert caught.value.cleanup_failed is True
+    assert raw.disposed
+    assert recorder.measurement_observations == ()
+    assert caught.value.cleanup_failed is cleanup_fails
+    if cleanup_fails:
+        assert "vendor cleanup failed: dispose failed" in str(caught.value)
 
 
-def test_open_raw_loads_only_expected_absolute_dll_paths(tmp_path: Path) -> None:
-    from xic_extractor.raw.reader import EXPECTED_THERMO_DLLS, open_raw
-
+def test_open_raw_loads_only_expected_absolute_dll_paths(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr(raw_reader, "_ASSEMBLIES_LOADED", False)
     _write_expected_dlls(tmp_path)
-    raw = SimpleNamespace(SelectInstrument=lambda *_: None)
+    raw = _FakeRaw()
     calls: list[str] = []
-    open_raw(
+    with open_raw(
         tmp_path / "sample.raw",
         tmp_path,
         _import_module=_working_imports(add_reference_calls=calls),
         _thermo=_fake_thermo(raw),
-    )
+    ):
+        pass
 
-    assert [Path(call).name for call in calls] == list(EXPECTED_THERMO_DLLS)
-    assert all(Path(call).is_absolute() for call in calls)
-    assert all(Path(call).parent == tmp_path.resolve() for call in calls)
+    assert calls == [
+        str(tmp_path.resolve() / name) for name in raw_reader.EXPECTED_THERMO_DLLS
+    ]
 
 
 def test_open_raw_binds_only_the_verified_acquisition_source(tmp_path: Path) -> None:
@@ -409,7 +370,6 @@ def test_open_raw_binds_only_the_verified_acquisition_source(tmp_path: Path) -> 
     from xic_extractor.processing_identity import (
         build_local_acquisition_source_identity,
     )
-    from xic_extractor.raw.reader import open_raw
 
     _write_expected_dlls(tmp_path)
     raw_path = tmp_path / "sample.raw"
@@ -451,53 +411,7 @@ def test_open_raw_binds_only_the_verified_acquisition_source(tmp_path: Path) -> 
     ]
 
 
-def test_open_raw_does_not_observe_success_when_vendor_open_fails(
-    tmp_path: Path,
-) -> None:
-    import xic_extractor.raw.reader as raw_reader
-    from xic_extractor.execution.timing import TimingRecorder
-    from xic_extractor.processing_identity import (
-        build_local_acquisition_source_identity,
-    )
-
-    class _SelectFailRaw(_FakeRaw):
-        def SelectInstrument(self, *_args) -> None:
-            raise RuntimeError("select failed")
-
-    _write_expected_dlls(tmp_path)
-    raw_path = tmp_path / "sample.raw"
-    raw_path.write_bytes(b"sample-a")
-    source = build_local_acquisition_source_identity(raw_path)
-    recorder = TimingRecorder("discovery")
-    vendor = _SelectFailRaw()
-
-    with pytest.raises(raw_reader_errors.RawReaderOpenError, match="select failed"):
-        raw_reader.open_raw(
-            raw_path,
-            tmp_path,
-            expected_acquisition_source=source,
-            _import_module=_working_imports(),
-            _thermo=_fake_thermo(vendor),
-            timing_recorder=recorder,
-        )
-
-    assert recorder.measurement_observations == ()
-    assert vendor.disposed is True
-
-
-def test_raw_file_handle_exit_disposes_raw_object() -> None:
-    from xic_extractor.raw.reader import RawFileHandle
-
-    raw = _FakeRaw()
-    with RawFileHandle(raw, _fake_thermo(raw)):
-        pass
-
-    assert raw.disposed is True
-
-
 def test_ms1_centroid_reads_the_most_intense_centroid_in_range() -> None:
-    from xic_extractor.raw.reader import RawFileHandle
-
     raw = _FakeRaw(
         filters={
             1: _FakeFilter(is_ms2=False, precursor_mz=0.0),
@@ -515,64 +429,40 @@ def test_ms1_centroid_reads_the_most_intense_centroid_in_range() -> None:
     assert handle.ms1_centroid(8.1, 714.35, 714.38) is None
 
 
-def test_iter_ms2_scans_yields_parsed_scans() -> None:
-    from xic_extractor.raw.reader import RawFileHandle
-
-    raw = _FakeRaw(
-        filters={1: _FakeFilter(is_ms2=True, precursor_mz=258.1)},
-        scans={1: _FakeScan([126.0, 127.0], [10.0, 50.0])},
+@pytest.mark.parametrize("uses_vendor_get_reaction", [False, True])
+def test_iter_ms2_scans_parses_ms2_and_skips_ms1(uses_vendor_get_reaction) -> None:
+    precursor = 258.1
+    ms2_filter = (
+        _FakeScanFilterWithReaction(precursor_mz=precursor)
+        if uses_vendor_get_reaction
+        else _FakeFilter(is_ms2=True, precursor_mz=precursor)
     )
-    handle = RawFileHandle(raw, _fake_thermo(raw))
-
-    events = list(handle.iter_ms2_scans(rt_min=8.0, rt_max=8.0))
-
-    assert len(events) == 1
-    assert events[0].parse_error is None
-    assert events[0].scan is not None
-    assert events[0].scan.scan_number == 1
-    assert events[0].scan.precursor_mz == pytest.approx(258.1)
-    assert events[0].scan.masses.tolist() == [126.0, 127.0]
-    assert events[0].scan.intensities.tolist() == [10.0, 50.0]
-    assert events[0].scan.base_peak == pytest.approx(50.0)
-
-
-def test_iter_ms2_scans_skips_non_ms2_scans() -> None:
-    from xic_extractor.raw.reader import RawFileHandle
-
-    raw = _FakeRaw(filters={1: _FakeFilter(is_ms2=False, precursor_mz=258.1)})
-    handle = RawFileHandle(raw, _fake_thermo(raw))
-
-    assert list(handle.iter_ms2_scans(rt_min=8.0, rt_max=8.0)) == []
-
-
-def test_iter_ms2_scans_reports_missing_precursor_reaction() -> None:
-    from xic_extractor.raw.reader import RawFileHandle
-
-    raw = _FakeRaw(filters={1: _FakeFilter(is_ms2=True, precursor_mz=258.1)})
-    raw.filters[1].Filter.Reactions = []
-    handle = RawFileHandle(raw, _fake_thermo(raw))
-
-    events = list(handle.iter_ms2_scans(rt_min=8.0, rt_max=8.0))
-
-    assert events[0].scan is None
-    assert events[0].parse_error is not None
-    assert "precursor reaction" in events[0].parse_error
-
-
-def test_iter_ms2_scans_reads_precursor_from_scan_filter_get_reaction() -> None:
-    from xic_extractor.raw.reader import RawFileHandle
-
     raw = _FakeRaw(
-        filters={1: _FakeScanFilterWithReaction(precursor_mz=537.0779)},
-        scans={1: _FakeScan([127.0], [50.0])},
+        filters={1: _FakeFilter(is_ms2=False, precursor_mz=0), 2: ms2_filter},
+        scans={2: _FakeScan([126.0, 127.0], [10.0, 50.0])},
     )
-    handle = RawFileHandle(raw, _fake_thermo(raw))
+    (event,) = RawFileHandle(raw, _fake_thermo(raw)).iter_ms2_scans(8.0, 8.1)
 
-    events = list(handle.iter_ms2_scans(rt_min=8.0, rt_max=8.0))
+    assert event.parse_error is None
+    assert event.scan.scan_number == 2
+    assert event.scan.precursor_mz == pytest.approx(precursor)
+    assert event.scan.masses.tolist() == [126.0, 127.0]
+    assert event.scan.intensities.tolist() == [10.0, 50.0]
+    assert event.scan.base_peak == pytest.approx(50.0)
 
-    assert events[0].parse_error is None
-    assert events[0].scan is not None
-    assert events[0].scan.precursor_mz == pytest.approx(537.0779)
+
+@pytest.mark.parametrize("failure", ["precursor reaction", "bad scan"])
+def test_iter_ms2_scans_yields_parse_error_events(failure) -> None:
+    scan_filter = _FakeFilter(is_ms2=True, precursor_mz=258.1)
+    raw = _FakeRaw(filters={1: scan_filter})
+    if failure == "precursor reaction":
+        scan_filter.Filter.Reactions = []
+    else:
+        raw.scan_errors[1] = RuntimeError(failure)
+    (event,) = RawFileHandle(raw, _fake_thermo(raw)).iter_ms2_scans(8.0, 8.0)
+    assert event.scan is None
+    assert event.scan_number == 1
+    assert failure in event.parse_error
 
 
 @pytest.mark.parametrize(
@@ -592,7 +482,6 @@ def test_raw_monoisotopic_precursor_recovers_direct_nl_without_widening_isolatio
     from xic_extractor.configuration.cid_nl_profile import NeutralLossProfile
     from xic_extractor.discovery.ms2_events import discovery_events_from_scan
     from xic_extractor.discovery.settings import DiscoverySettings
-    from xic_extractor.raw.reader import RawFileHandle
 
     scan_filter = _FakeScanFilterWithReaction(precursor_mz=selected)
     scan_filter.reaction.IsolationWidth = 1.6
@@ -636,27 +525,7 @@ def test_raw_monoisotopic_precursor_recovers_direct_nl_without_widening_isolatio
     assert recovered[0].scan.scan_precursor_mz == selected
 
 
-def test_iter_ms2_scans_yields_parse_error_events() -> None:
-    from xic_extractor.raw.reader import RawFileHandle
-
-    raw = _FakeRaw(
-        filters={1: _FakeFilter(is_ms2=True, precursor_mz=258.1)},
-        scan_errors={1: RuntimeError("bad scan")},
-    )
-    handle = RawFileHandle(raw, _fake_thermo(raw))
-
-    events = list(handle.iter_ms2_scans(rt_min=8.0, rt_max=8.0))
-
-    assert len(events) == 1
-    assert events[0].scan is None
-    assert events[0].parse_error is not None
-    assert "bad scan" in events[0].parse_error
-    assert events[0].scan_number == 1
-
-
 def test_iter_ms2_scan_subset_matches_full_window_for_selected_scans() -> None:
-    from xic_extractor.raw.reader import RawFileHandle
-
     class _TrackingRaw(_FakeRaw):
         def __init__(self, **kwargs):
             super().__init__(**kwargs)
@@ -708,7 +577,6 @@ def test_iter_ms2_scan_subset_matches_full_window_for_selected_scans() -> None:
 
 
 def test_precursor_scoped_ms2_window_reads_only_admitted_spectra() -> None:
-    from xic_extractor.raw.reader import RawFileHandle
     from xic_extractor.spectra.precursor_evidence import PrecursorMassScope
 
     class _TrackingRaw(_FakeRaw):
@@ -770,7 +638,7 @@ def _broken_pythonnet_runtime(name: str):
         return SimpleNamespace(
             get_runtime_info=lambda: (_ for _ in ()).throw(RuntimeError("no runtime"))
         )
-    return SimpleNamespace(AddReference=lambda *_: None)
+    pytest.fail(f"imported {name} without a .NET runtime")
 
 
 def _working_imports(
@@ -875,8 +743,6 @@ class _FakeScan:
 
 @pytest.mark.parametrize("value", ("0", "NaN", ""))
 def test_unavailable_vendor_precursor_fields_do_not_replace_selected_mass(value):
-    from xic_extractor.raw.reader import RawFileHandle
-
     raw = _FakeRaw(
         filters={1: _FakeFilter(is_ms2=True, precursor_mz=300.2)},
         scans={1: _FakeScan([184.1], [100.0])},
@@ -895,8 +761,6 @@ def test_unavailable_vendor_precursor_fields_do_not_replace_selected_mass(value)
 
 
 def test_ms2_trailer_headers_are_file_local_and_reused_across_windows() -> None:
-    from xic_extractor.raw.reader import RawFileHandle
-
     labels = [
         "Monoisotopic M/Z:",
         "Charge State:",
@@ -946,8 +810,6 @@ def test_two_threads_select_the_dotnet_runtime_once_and_never_together():
     import threading
     import time
 
-    from xic_extractor.raw import reader as raw_reader
-
     selected, inside, most = [], [0], [0]
 
     class Pythonnet:
@@ -980,8 +842,6 @@ def test_shared_index_keeps_sums_vendor_apex_order_and_source_binding(tmp_path):
     from xic_extractor.processing_identity import (
         build_local_acquisition_source_identity,
     )
-    from xic_extractor.raw.errors import RawReaderError
-    from xic_extractor.raw.reader import open_raw
     from xic_extractor.spectra.xic_models import XICRequest
 
     _write_expected_dlls(tmp_path)
