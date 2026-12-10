@@ -218,7 +218,7 @@ function scatter({ label, xTitle, yTitle, points, guides = [], ellipses = [], ta
       : { x: Math.min(Math.max(x(tag.x), L + 24), L + IW - 24), y: Math.min(Math.max(y(tag.y) - 6, T + 12), T + IH - 4), anchor: "middle" };
     root.append(svg("text", { x: at.x, y: at.y, "text-anchor": at.anchor, fill: tag.color, class: "plot-tag" }, tag.text));
   }
-  return { root, scale: { x: [x0, x1, xTicks.step], y: [y0, y1, yTicks.step] } };
+  return { root, scale: { x: [x0, x1, xTicks.step], y: [y0, y1, yTicks.step] }, frame: { L, T, IW } };
 }
 
 const superscript = (text) => [...text].map((c) => "⁰¹²³⁴⁵⁶⁷⁸⁹⁻"["0123456789-".indexOf(c)]).join("");
@@ -226,18 +226,18 @@ function area(value) {
   const power = Math.floor(Math.log10(value));
   return `${(value / 10 ** power).toFixed(1)}×10${superscript(String(power))}`;
 }
-function areaLegend(edges) {
-  const legend = el("p", undefined, "statistics-legend");
-  legend.append(el("span", "中位面積"));
-  const ranges = [`< ${area(edges[0])}`, ...edges.slice(1).map((edge, i) => `${area(edges[i])}–${area(edge)}`), `≥ ${area(edges.at(-1))}`];
-  ranges.forEach((text, i) => {
-    const item = el("span");
-    const swatch = el("i");
-    swatch.style.background = `var(--area-${i + 1})`;
-    item.append(swatch, text);
-    legend.append(item);
-  });
-  return legend;
+function areaScale(edges, { L, T, IW }) {
+  const cell = 18, bar = 12, labels = 50, top = T + 26;
+  const x = L + IW - 8 - labels - bar;
+  const scale = svg("g");
+  scale.append(svg("rect", { x: x - 8, y: T + 4, width: bar + labels + 12, height: top - T + cell * 5 + 6, class: "plot-scale-back" }));
+  scale.append(svg("text", { x: x - 2, y: T + 17, class: "plot-label" }, "中位面積"));
+  for (let level = 1; level <= 5; level++)
+    scale.append(svg("rect", { x, y: top + (5 - level) * cell, width: bar, height: cell, fill: `var(--area-${level})`, class: "plot-scale-cell" }));
+  edges.forEach((edge, i) =>
+    scale.append(svg("text", { x: x + bar + 4, y: top + (5 - i) * cell + 4, class: "plot-label" }, area(edge))),
+  );
+  return scale;
 }
 
 const axisChoices = { pca: { x: {}, y: {} }, volcano: { x: {}, y: {} }, adductome: { x: {}, y: {} } };
@@ -456,7 +456,7 @@ function renderResult(result) {
   if (features.size) {
     panels.push(
       chartPanel("adductome", "Adductome Map", (axes) => {
-        const { root, scale } = scatter({
+        const { root, scale, frame } = scatter({
           label: "Adductome Map",
           xTitle: "RT (min)",
           yTitle: "m/z",
@@ -471,9 +471,8 @@ function renderResult(result) {
             })),
           axes,
         });
-        const figure = el("div");
-        figure.append(root, areaLegend(result.area_edges));
-        return { root: figure, scale };
+        root.append(areaScale(result.area_edges, frame));
+        return { root, scale };
       }),
     );
   }

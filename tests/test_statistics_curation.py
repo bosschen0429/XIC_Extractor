@@ -198,5 +198,6 @@ def test_workbench_runs_and_reopens_statistics_on_a_written_curation(tmp_path):
             "area_level": 5,
         },
     ]
+    assert result["area_edges"] == pytest.approx([3.0, 6.4, 9.8, 13.2, 16.6, 20.0])
     assert complete["p"] is None and complete["test_status"] == "unavailable"
     assert reopened[1]["result"] == result

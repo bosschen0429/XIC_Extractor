@@ -120,7 +120,7 @@ def read_statistics(folder: Path, matrix: CuratedMatrix) -> dict[str, Any]:
                 "area": None if np.isnan(area) else float(area),
                 "area_level": None
                 if np.isnan(area)
-                else int(np.searchsorted(edges, area, side="right")) + 1,
+                else int(np.searchsorted(edges[1:-1], area, side="right")) + 1,
             }
             for (feature_id, mz, rt), area in zip(
                 matrix.features[["feature_id", "Mz", "RT"]].itertuples(index=False),
@@ -137,10 +137,10 @@ def read_statistics(folder: Path, matrix: CuratedMatrix) -> dict[str, Any]:
     }
 
 
-AREA_QUANTILES = (0.2, 0.4, 0.6, 0.8)
-"""Cuts between the five area levels of the Adductome Map: each level holds a
-fifth of the features, ranked by median area over the study samples that
-measured them."""
+AREA_QUANTILES = (0, 0.2, 0.4, 0.6, 0.8, 1)
+"""Bounds of the five area levels of the Adductome Map, lowest to highest:
+each level holds a fifth of the features, ranked by median area over the
+study samples that measured them."""
 
 
 def _status(method: dict[str, Any]) -> dict[str, Any]:
