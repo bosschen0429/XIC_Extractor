@@ -46,7 +46,9 @@ export function showStatistics(curation) {
   shown = { curation_dir: folder };
   failure("");
   $("statistics-result").hidden = true;
-  $("statistics-form").hidden = true;
+  $("statistics-actions").hidden = true;
+  $("statistics-summary").hidden = true;
+  editSettings(false);
   act(async () => {
     try {
       const described = await api("/api/statistics/describe", { curation_dir: folder });
@@ -79,7 +81,26 @@ function renderForm(described) {
   $("statistics-source").textContent =
     `${described.curation_dir.split(/[\\/]/).pop()} · ${described.feature_count} 個特徵 · ${described.groups.length} 組` +
     (comparable ? "" : "；火山圖需要兩組");
-  $("statistics-form").hidden = false;
+  $("statistics-actions").hidden = false;
+  editSettings(false);
+  summarize();
+}
+
+function editSettings(open) {
+  $("statistics-form").hidden = !open;
+  $("statistics-summary").hidden = open || $("statistics-actions").hidden;
+  $("statistics-edit").setAttribute("aria-expanded", String(open));
+}
+function summarize() {
+  const chosen = (key) => $(`statistics-${key}`).selectedOptions[0]?.textContent || "";
+  const parts = ["imputation", "normalization", "transformation", "scaling"].map(chosen);
+  if (!$("statistics-group1").closest("label").hidden)
+    parts.push(
+      `${$("statistics-group1").value} 對 ${$("statistics-group2").value}`,
+      `倍數 ≥ ${$("statistics-fc").value}`,
+      `FDR < ${$("statistics-p").value}`,
+    );
+  $("statistics-summary").textContent = parts.join(" · ");
 }
 
 function settings() {
@@ -297,6 +318,7 @@ function showSettings(config) {
     if (volcano.fc_thresh !== undefined) $("statistics-fc").value = String(volcano.fc_thresh);
     if (volcano.p_thresh !== undefined) $("statistics-p").value = String(volcano.p_thresh);
   }
+  summarize();
 }
 
 function groupTags(pca, colors) {
@@ -384,13 +406,21 @@ function renderResult(result) {
 
 export function bindStatistics() {
   document.addEventListener("xic:review-loaded", (event) => showStatistics(event.detail.curation));
+  $("statistics-edit").addEventListener("click", () => editSettings($("statistics-form").hidden));
+  $("statistics-form").addEventListener("change", summarize);
+  $("statistics-form").addEventListener("invalid", () => editSettings(true), true);
   bindJobButton($("statistics-start"), async () => {
     failure("");
+    let chosen;
     try {
-      await analysis.start("statistics", {
-        curation_dir: shown.curation_dir,
-        settings: settings(),
-      });
+      chosen = settings();
+    } catch (error) {
+      editSettings(true);
+      failure(error.message);
+      return;
+    }
+    try {
+      await analysis.start("statistics", { curation_dir: shown.curation_dir, settings: chosen });
     } catch (error) {
       failure(error.message);
     }

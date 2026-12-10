@@ -586,6 +586,14 @@
 .statistics-head h2 {
   font-size: 0.9375rem;
 }
+.statistics-actions {
+  display: flex;
+  gap: 0.5rem;
+  margin-left: auto;
+}
+.statistics-actions[hidden] {
+  display: none;
+}
 .statistics-form {
   display: flex;
   flex-wrap: wrap;
