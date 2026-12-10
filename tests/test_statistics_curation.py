@@ -35,10 +35,7 @@ def test_statistics_publish_pqn_and_compare_only_study_samples(tmp_path):
             "normalization": {"method": "QCMedianPQN"},
             "analyses": {
                 "pca": {"n_components": 2},
-                "volcano": {
-                    "comparisons": [{"group1": "A", "group2": "B"}],
-                    "use_fdr": False,
-                },
+                "volcano": {"comparisons": [{"group1": "A", "group2": "B"}]},
             },
         },
     )
@@ -66,7 +63,7 @@ def test_statistics_publish_pqn_and_compare_only_study_samples(tmp_path):
     assert float(table["F000017"]["A/B log2FC"]) == pytest.approx(
         np.log2(a.mean() / b.mean())
     )
-    assert float(table["F000017"]["A/B p"]) == pytest.approx(ttest_ind(a, b).pvalue)
+    assert table["F000017"]["A/B FDR"] == first["pvalue_adj"]
 
 
 def test_statistics_report_a_curation_without_sample_metadata(tmp_path, capsys):
@@ -101,23 +98,6 @@ def test_reference_feature_normalization_divides_by_that_feature(tmp_path):
     }
     assert float(normed["A1"]["F000081"]) == pytest.approx(8 / 10 * 1000)
     assert float(normed["B2"]["F000081"]) == pytest.approx(21 / 24 * 1000)
-
-
-def test_paired_volcano_rejects_two_samples_of_one_subject(tmp_path, capsys):
-    code, _ = _run(
-        tmp_path,
-        {
-            "analyses": {
-                "volcano": {
-                    "comparisons": [{"group1": "A", "group2": "B", "paired": True}],
-                    "pair_ids": {"A1": "s1", "A2": "s1", "B1": "s1", "B2": "s2"},
-                }
-            }
-        },
-    )
-
-    assert code == 1
-    assert "more than one A sample" in capsys.readouterr().err
 
 
 def test_workbench_runs_and_reopens_statistics_on_a_written_curation(tmp_path):

@@ -7,7 +7,6 @@ const choices = {
   imputation: [["min", "最小值 ÷ 5"], ["median", "中位數"], ["none", "不補值"]],
   normalization: [
     ["QCMedianPQN", "PQN（QC 參考）"],
-    ["SamplePQN", "PQN（樣本參考）"],
     ["SumNorm", "總和"],
     ["MedianNorm", "中位數"],
     ["None", "不標準化"],
@@ -74,13 +73,15 @@ function renderForm(described) {
       options.filter(([value]) => value !== "QCMedianPQN" || described.qc_count),
     );
 
-  const comparable = described.groups.length >= 2;
+  const comparable = comparedGroups(described).length >= 2;
   for (const id of volcanoFields) $(id).closest("label").hidden = !comparable;
   note(comparable ? "" : "火山圖需要兩組");
   $("statistics-output").hidden = true;
   $("statistics-actions").hidden = false;
   editSettings(false);
 }
+
+const comparedGroups = (described) => described.groups.map((group) => group.name).filter(Boolean);
 
 function note(message) {
   $("statistics-note").textContent = message;
@@ -94,14 +95,12 @@ function editSettings(open) {
 function settings() {
   const value = (key) => $(`statistics-${key}`).value;
   const analyses = { pca: { n_components: 2 } };
-  const groups = shown.groups.map((group) => group.name);
+  const groups = comparedGroups(shown);
   if (groups.length >= 2) {
-    const fc = Number(value("fc")), p = Number(value("p"));
-    if (!(fc >= 1) || !(p > 0 && p <= 1)) throw new Error("倍數門檻需 ≥ 1，FDR 門檻需介於 0 與 1。");
     const comparisons = groups.flatMap((group1, index) =>
       groups.slice(index + 1).map((group2) => ({ group1, group2 })),
     );
-    analyses.volcano = { comparisons, fc_thresh: fc, p_thresh: p };
+    analyses.volcano = { comparisons, fc_thresh: Number(value("fc")), p_thresh: Number(value("p")) };
   }
   return {
     imputation: { method: value("imputation") },
@@ -126,14 +125,14 @@ function svg(tag, attributes = {}, text) {
 }
 function ticks(lo, hi, chosen) {
   const span = hi - lo || 1;
+  const magnitude = 10 ** Math.floor(Math.log10(span / 6));
   const step =
-    chosen > 0 && span / chosen <= 40
-      ? chosen
-      : [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000].find((s) => span / s <= 6) || 2000;
+    chosen > 0 && span / chosen <= 40 ? chosen : [1, 2, 5, 10].map((m) => m * magnitude).find((s) => span / s <= 6);
   const values = [];
-  for (let v = Math.ceil(lo / step - 1e-9) * step; v <= hi + 1e-9; v += step) values.push(Number(v.toFixed(6)));
+  for (let v = Math.ceil(lo / step - 1e-9) * step; v <= hi + step * 1e-9; v += step) values.push(Number(v.toPrecision(12)));
   return { step, values };
 }
+const tickLabel = (value) => (Math.abs(value) >= 1e5 ? scientific(value) : String(value));
 function ellipseOutline({ x, y, major, minor, angle }) {
   const turn = (angle * Math.PI) / 180;
   return Array.from({ length: 73 }, (_, step) => {
@@ -172,10 +171,10 @@ function scatter({ label, xTitle, yTitle, points, guides = [], ellipses = [], ta
   root.append(area);
   for (const v of yTicks.values) {
     root.append(svg("line", { x1: L, x2: L + IW, y1: y(v), y2: y(v), class: "plot-grid" }));
-    root.append(svg("text", { x: L - 6, y: y(v) + 4, "text-anchor": "end", class: "plot-label" }, String(v)));
+    root.append(svg("text", { x: L - 6, y: y(v) + 4, "text-anchor": "end", class: "plot-label" }, tickLabel(v)));
   }
   for (const v of xTicks.values)
-    root.append(svg("text", { x: x(v), y: T + IH + 18, "text-anchor": "middle", class: "plot-label" }, String(v)));
+    root.append(svg("text", { x: x(v), y: T + IH + 18, "text-anchor": "middle", class: "plot-label" }, tickLabel(v)));
   const inside = svg("g", { "clip-path": `url(#${clip})` });
   for (const guide of guides)
     inside.append(
@@ -222,8 +221,9 @@ function scatter({ label, xTitle, yTitle, points, guides = [], ellipses = [], ta
 }
 
 const superscript = (text) => [...text].map((c) => "⁰¹²³⁴⁵⁶⁷⁸⁹⁻"["0123456789-".indexOf(c)]).join("");
-function area(value) {
-  const power = Math.floor(Math.log10(value));
+function scientific(value) {
+  if (value === 0) return "0";
+  const power = Math.floor(Math.log10(Math.abs(value)));
   return `${(value / 10 ** power).toFixed(1)}×10${superscript(String(power))}`;
 }
 function areaScale(edges, { L, T, IW }) {
@@ -235,7 +235,7 @@ function areaScale(edges, { L, T, IW }) {
   for (let level = 1; level <= 5; level++)
     scale.append(svg("rect", { x, y: top + (5 - level) * cell, width: bar, height: cell, fill: `var(--area-${level})`, class: "plot-scale-cell" }));
   edges.forEach((edge, i) =>
-    scale.append(svg("text", { x: x + bar + 4, y: top + (5 - i) * cell + 4, class: "plot-label" }, area(edge))),
+    scale.append(svg("text", { x: x + bar + 4, y: top + (5 - i) * cell + 4, class: "plot-label" }, scientific(edge))),
   );
   return scale;
 }
@@ -420,7 +420,7 @@ function renderResult(result) {
         const comparison = comparisons[comparisonShown];
         if (!comparison.points) return { root: el("p", unavailable(comparison), "subtle"), scale: null };
         const { group1, group2 } = comparison;
-        const { fc_thresh: fc, p_thresh: p, use_fdr: fdr } = comparison.metrics;
+        const { fc_thresh: fc, p_thresh: p } = comparison.metrics;
         const colored = new Map(
           comparison.points
             .filter((point) => point.significant && point.log2fc !== null)
@@ -433,7 +433,7 @@ function renderResult(result) {
           ...scatter({
             label: `${group1} 對 ${group2} 火山圖`,
             xTitle: `log₂ FC (${group1} / ${group2})`,
-            yTitle: fdr ? "−log₁₀ FDR" : "−log₁₀ p",
+            yTitle: "−log₁₀ FDR",
             guides: [{ x: Math.log2(fc) }, { x: -Math.log2(fc) }, { y: -Math.log10(p) }],
             points: tested.map((point) => ({
               x: point.log2fc,
@@ -466,7 +466,7 @@ function renderResult(result) {
               x: feature.rt,
               y: feature.mz,
               color: feature.area_level ? `var(--area-${feature.area_level})` : "var(--group-other)",
-              title: `${where(feature.feature_id)} · 中位面積 ${feature.area === null ? "—" : area(feature.area)}`,
+              title: `${where(feature.feature_id)} · 中位面積 ${feature.area === null ? "—" : scientific(feature.area)}`,
               open: () => openFeature(feature.feature_id),
             })),
           axes,

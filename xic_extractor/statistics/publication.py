@@ -93,7 +93,6 @@ def _comparison_table(result: StatisticsResult) -> pd.DataFrame:
     features = result.matrix.features.set_index("feature_id")[["Mz", "RT"]]
     table = features.copy()
     volcano = result.config.analyses["volcano"]
-    label = "FDR" if volcano.get("use_fdr", True) else "p"
     for comparison, method in zip(
         volcano["comparisons"], result.comparisons, strict=True
     ):
@@ -103,10 +102,10 @@ def _comparison_table(result: StatisticsResult) -> pd.DataFrame:
             tests = method.result.result_df.set_index("Feature")
             tested = tests["test_status"].eq("ok")
             rows["fc"] = tests["log2FC"]
-            rows["p"] = tests["significance_pvalue"].where(tested)
+            rows["p"] = tests["pvalue_adj"].where(tested)
             rows["call"] = tests["significant"].where(tested)
         table[f"{name} log2FC"] = rows["fc"]
-        table[f"{name} {label}"] = rows["p"]
+        table[f"{name} FDR"] = rows["p"]
         table[f"{name} significant"] = rows["call"]
     return table
 

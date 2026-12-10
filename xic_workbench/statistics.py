@@ -158,9 +158,7 @@ def _comparison(folder: Path, method: dict[str, Any]) -> dict[str, Any]:
                 "feature_id": row["feature_id"],
                 "log2fc": _number(row["log2FC"]),
                 "fc_status": row["fc_status"],
-                "p": _number(row["significance_pvalue"])
-                if row["test_status"] == "ok"
-                else None,
+                "p": _number(row["pvalue_adj"]) if row["test_status"] == "ok" else None,
                 "significant": row["significant"] == "True",
                 "test_status": row["test_status"],
             }

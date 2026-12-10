@@ -20,18 +20,6 @@ class RowNormalizer:
         return df.div(row_medians, axis=0)
 
     @staticmethod
-    def pqn_sample(df: pd.DataFrame, ref_sample: pd.Series) -> pd.DataFrame:
-        ref_sample = ref_sample.replace(0, np.nan)
-        quotients = df.div(ref_sample, axis=1)
-        factors = quotients.median(axis=1).replace(0, np.nan)
-        return df.div(factors, axis=0)
-
-    @staticmethod
-    def pqn_group(df: pd.DataFrame, group_mask: np.ndarray) -> pd.DataFrame:
-        ref_profile = df[group_mask].mean(axis=0)
-        return RowNormalizer.pqn_sample(df, ref_profile)
-
-    @staticmethod
     def comp_norm(df: pd.DataFrame, ref_feature: str) -> pd.DataFrame:
         ref_values = df[ref_feature].replace(0, np.nan)
         result = df.div(ref_values, axis=0) * 1000
@@ -46,9 +34,7 @@ class RowNormalizer:
 def apply_row_norm(
     df: pd.DataFrame,
     method: str = "None",
-    ref_sample: pd.Series | None = None,
     ref_feature: str | None = None,
-    group_mask: np.ndarray | None = None,
     factors: pd.Series | None = None,
 ) -> pd.DataFrame:
     """Apply the selected row-wise normalization method."""
@@ -60,14 +46,6 @@ def apply_row_norm(
         return norm.sum_norm(df)
     if method == "MedianNorm":
         return norm.median_norm(df)
-    if method == "SamplePQN":
-        if ref_sample is None:
-            raise ValueError("SamplePQN requires ref_sample")
-        return norm.pqn_sample(df, ref_sample)
-    if method == "GroupPQN":
-        if group_mask is None:
-            raise ValueError("GroupPQN requires group_mask")
-        return norm.pqn_group(df, group_mask)
     if method == "CompNorm":
         if ref_feature is None:
             raise ValueError("CompNorm requires ref_feature")

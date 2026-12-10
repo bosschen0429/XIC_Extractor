@@ -19,7 +19,7 @@ def test_volcano_keeps_untestable_features_apart_from_nonsignificant():
             "valid": [1, 2, 3, 1.1, 2.1, 3.1],
         }
     )
-    rows = volcano_analysis(df, ["A"] * 3 + ["B"] * 3, "A", "B", use_fdr=False)
+    rows = volcano_analysis(df, ["A"] * 3 + ["B"] * 3, "A", "B")
     rows = rows.result_df.set_index("Feature")
     assert rows.loc["insufficient", "test_status"] == "unavailable"
     assert rows.loc["constant", "test_status"] == "unavailable"
@@ -37,7 +37,7 @@ def test_volcano_fold_change_is_the_group_mean_ratio():
             "negative": [-2, -2, -2, 5, 5, 5],
         }
     )
-    rows = volcano_analysis(df, ["A"] * 3 + ["B"] * 3, "A", "B", use_fdr=False)
+    rows = volcano_analysis(df, ["A"] * 3 + ["B"] * 3, "A", "B")
     rows = rows.result_df.set_index("Feature")
     assert rows.loc["positive", "log2FC"] == pytest.approx(1.0)
     assert rows.loc["zero_num", "log2FC"] == -np.inf

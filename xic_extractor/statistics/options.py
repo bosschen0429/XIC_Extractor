@@ -42,8 +42,3 @@ def check_options(
         raise ValueError(
             f"{name}.{key} must be " + " or ".join(labels[t] for t in types)
         )
-
-
-def check_switches(name: str, **values: bool) -> None:
-    """A string is never a true switch."""
-    check_options(name, values, **dict.fromkeys(values, bool))

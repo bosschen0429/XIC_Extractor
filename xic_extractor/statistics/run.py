@@ -21,7 +21,6 @@ from xic_extractor.statistics.analysis.contract import (
     StudyInputs,
 )
 from xic_extractor.statistics.inputs import QC_ROLE, STUDY_ROLE, CuratedMatrix
-from xic_extractor.statistics.pairing import align_sample_values
 from xic_extractor.statistics.pqn import run_pqn
 from xic_extractor.statistics.preprocessing.imputation import (
     IMPUTATION_OPTIONS,
@@ -78,6 +77,16 @@ def _same_features(before: pd.DataFrame, after: pd.DataFrame, method: str) -> No
         )
 
 
+def _sample_factors(values: Any, index: pd.Index) -> pd.Series:
+    """One factor per analyzed sample, keyed by Matrix column, never by position."""
+    if not isinstance(values, dict):
+        raise TypeError("SpecNorm factors must map Matrix columns to values")
+    missing = set(index) - set(values)
+    if missing:
+        raise ValueError(f"SpecNorm factors missing samples: {sorted(missing)}")
+    return pd.Series(values).reindex(index).astype(float)
+
+
 def _normalize(
     data: pd.DataFrame, roles: pd.Series, options: dict[str, Any]
 ) -> tuple[pd.DataFrame, dict[str, Any]]:
@@ -102,23 +111,7 @@ def _normalize(
         )
         normalized = pd.DataFrame(pqn.values.T, index=data.index, columns=data.columns)
         return normalized, record
-    if method == "SamplePQN":
-        sample_id = options.pop("reference_sample", None)
-        if sample_id not in data.index:
-            raise ValueError("SamplePQN requires an analyzed reference_sample")
-        arguments["ref_sample"] = data.loc[sample_id]
-        record["reference_sample"] = sample_id
-    elif method == "GroupPQN":
-        references = options.pop("reference_samples", None)
-        if (
-            not isinstance(references, list)
-            or not references
-            or set(references) - set(data.index)
-        ):
-            raise ValueError("GroupPQN requires analyzed reference_samples")
-        arguments["group_mask"] = data.index.isin(references)
-        record.update(reference_samples=references, reference_summary="arithmetic_mean")
-    elif method == "CompNorm":
+    if method == "CompNorm":
         feature_id = options.pop("reference_feature", None)
         if feature_id not in data.columns:
             raise ValueError(
@@ -131,9 +124,7 @@ def _normalize(
             )
         record["reference_feature"] = feature_id
     elif method == "SpecNorm":
-        factors = align_sample_values(
-            options.pop("factors", None), data.index, "factors"
-        ).astype(float)
+        factors = _sample_factors(options.pop("factors", None), data.index)
         if not np.isfinite(factors).all() or (factors <= 0).any():
             raise ValueError("SpecNorm factors must be positive and finite")
         arguments["factors"] = factors
