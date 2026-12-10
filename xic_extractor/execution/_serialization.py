@@ -7,6 +7,7 @@ import dataclasses
 import io
 import pickle
 import struct
+from collections.abc import Callable
 from functools import lru_cache
 from types import MappingProxyType, MemberDescriptorType
 from typing import Any, BinaryIO
@@ -60,6 +61,31 @@ def _restore_frozen_slots(instance: object, values: tuple) -> None:
         object.__setattr__(instance, name, value)
 
 
+def _make_reducer_override(
+    dispatch_table: dict[type, Any],
+    pickled_types: set[type] | None,
+) -> Callable[[object], Any]:
+    """Emit NEWOBJ + flat slot state without holding a reference to the pickler."""
+
+    def reduce_object(instance: object) -> Any:
+        cls = type(instance)
+        if pickled_types is not None:
+            pickled_types.add(cls)
+        if cls not in dispatch_table and (names := _frozen_slots(cls)):
+            values = tuple(getattr(instance, name) for name in names)
+            return (
+                _COPYREG_NEWOBJ,
+                (cls,),
+                values,
+                None,
+                None,
+                _restore_frozen_slots,
+            )
+        return NotImplemented
+
+    return reduce_object
+
+
 class _OwnerPickler(pickle.Pickler):
     def __init__(
         self,
@@ -68,10 +94,11 @@ class _OwnerPickler(pickle.Pickler):
         pickled_types: set[type] | None = None,
     ):
         super().__init__(stream, protocol=pickle.HIGHEST_PROTOCOL)
-        self._pickled_types = pickled_types
         self.dispatch_table = copyreg.dispatch_table.copy()
         self.dispatch_table[MappingProxyType] = _reduce_mapping_proxy
-        self.reducer_override = self._reduce_object
+        self.reducer_override = _make_reducer_override(
+            self.dispatch_table, pickled_types
+        )
         unique = {id(value): value for value in shared_objects}
         self.memo = {
             identity: (index, value)
@@ -92,23 +119,6 @@ class _OwnerPickler(pickle.Pickler):
                 + pickle.NONE
                 + pickle.STOP
             )
-
-    def _reduce_object(self, instance: object) -> Any:
-        """Emit NEWOBJ + flat slot state so memoization preserves shared identities."""
-        cls = type(instance)
-        if self._pickled_types is not None:
-            self._pickled_types.add(cls)
-        if cls not in self.dispatch_table and (names := _frozen_slots(cls)):
-            values = tuple(getattr(instance, name) for name in names)
-            return (
-                _COPYREG_NEWOBJ,
-                (cls,),
-                values,
-                None,
-                None,
-                _restore_frozen_slots,
-            )
-        return NotImplemented
 
 
 class _OwnerUnpickler(pickle.Unpickler):

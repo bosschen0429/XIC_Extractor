@@ -977,3 +977,37 @@ def test_shared_index_keeps_sums_vendor_apex_order_and_source_binding(tmp_path, 
     path.write_bytes(b"replaced")
     with pytest.raises(RawReaderError, match="another RAW"):
         handle(False)
+
+
+def test_narrow_rt_screened_ms2_skips_full_raw_single_pass(monkeypatch):
+    import xic_extractor.raw.targeted_bulk as targeted_bulk
+
+    raw = SimpleNamespace(
+        RunHeaderEx=SimpleNamespace(
+            FirstSpectrum=1, LastSpectrum=1000, StartTime=0.0, EndTime=30.0
+        ),
+        ScanNumberFromRetentionTime=lambda rt: max(1, min(1000, int(rt / 30.0 * 1000))),
+    )
+    thermo = _fake_thermo(raw)
+    handle = RawFileHandle(raw, thermo)
+
+    called = []
+    monkeypatch.setattr(
+        targeted_bulk,
+        "_read_single_pass",
+        lambda *args, **kwargs: called.append((args, kwargs)),
+    )
+    assert (
+        targeted_bulk.read_screened_ms2_single_pass(
+            handle,
+            10.0,
+            11.0,
+            losses=(116.0474,),
+            max_radius=0.8,
+            product_search_ppm=50.0,
+            loss_tolerance_ppm=10.0,
+            min_intensity_ratio=0.01,
+        )
+        is None
+    )
+    assert called == []

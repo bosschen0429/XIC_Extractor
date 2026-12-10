@@ -277,6 +277,14 @@ def read_screened_ms2_single_pass(
     if window is None:
         return iter(())
     start, stop, crop = window
+    if rt_min is not None or rt_max is not None:
+        header = getattr(getattr(handle, "_raw_file", None), "RunHeaderEx", None)
+        first = getattr(header, "FirstSpectrum", None)
+        last = getattr(header, "LastSpectrum", None)
+        if first is not None and last is not None:
+            total_scans = int(last) - int(first) + 1
+            if total_scans > 0 and (stop - start + 1) * 4 < total_scans:
+                return None
 
     result = _read_single_pass(handle, read_ms2=True)
     if result is None:

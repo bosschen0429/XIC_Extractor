@@ -344,3 +344,18 @@ def test_failed_append_does_not_publish_or_consume_partition_slot(tmp_path):
         store.read(0)
     assert store.append("retry", Payload((1,))).index == 0
     assert store.read(0).child_outputs == (1,)
+
+
+def test_append_releases_payload_immediately_without_cyclic_gc(tmp_path):
+    store = StreamedResultStore(tmp_path, ())
+    was_enabled = gc.isenabled()
+    gc.disable()
+    try:
+        payload = Payload((1, 2, 3))
+        reference = weakref.ref(payload)
+        store.append("one", payload)
+        del payload
+        assert reference() is None
+    finally:
+        if was_enabled:
+            gc.enable()
