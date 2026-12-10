@@ -58,7 +58,7 @@ class ROCResult:
             self,
             metrics=("multi_auc", "single_cv_folds_used", "multi_cv_folds_used"),
             details=("multi_fpr", "multi_tpr"),
-            tables={"summary_df": self.summary_df, "curves": self.curves()},
+            tables={"features": self.summary_df, "curves": self.curves()},
         )
 
     def curves(self) -> pd.DataFrame:

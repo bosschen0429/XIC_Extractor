@@ -12,6 +12,8 @@ XIC Extractor 是一套以證據為核心的 LC-MS 分析系統，**Untargeted �
 4. **Cell Decision**：為每格選出單一數值或 typed no-write 原因。
 5. **Workflow Projection & Writer**：決定列收錄、計數、原因標籤與最終交付（Untargeted Matrix 或 Targeted Workbook）。
 
+Matrix Curation 與 Statistics 在已發布 Matrix 下游，只讀上游輸出、各自寫新資料夾（見 [Quant Matrix](quant-matrix.md#matrix-curation矩陣整理)）。
+
 > `broad` 指方法檢視的證據關係範圍（如 dR、R、MeR），兩條工作流皆可使用，並非 Untargeted 專用。
 
 ---

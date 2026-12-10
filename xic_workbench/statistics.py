@@ -1,0 +1,126 @@
+"""Workbench view of statistics on a published Matrix curation."""
+
+from __future__ import annotations
+
+import json
+import math
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from xic_extractor.tabular_io import read_delimited_rows
+from xic_inspector.rendering.group_colors import group_colors
+
+if TYPE_CHECKING:
+    from xic_extractor.statistics.inputs import CuratedMatrix
+
+
+def describe_statistics(values: dict[str, Any]) -> dict[str, Any]:
+    """The curation's study groups and newest saved statistics, or why
+    this curation cannot be analyzed."""
+    from xic_extractor.statistics.inputs import read_curated_matrix
+    from xic_extractor.statistics.publication import FOLDER_PREFIX, SUMMARY_NAME
+
+    folder = Path(values["curation_dir"])
+    try:
+        matrix = read_curated_matrix(folder)
+    except ValueError as error:
+        return {"curation_dir": str(folder), "unavailable": str(error)}
+    samples = matrix.samples[~matrix.samples["excluded"]]
+    study = samples[samples["sample_role"] == "sample"]
+    saved = sorted(folder.glob(f"{FOLDER_PREFIX}*/{SUMMARY_NAME}"))
+    counts = study["group"].value_counts(sort=False)
+    colors = group_colors(counts.index)
+    return {
+        "curation_dir": str(folder),
+        "feature_count": len(matrix.features),
+        "qc_count": int((samples["sample_role"] == "qc").sum()),
+        "groups": [
+            {"name": name, "count": int(count), "color": colors[name]}
+            for name, count in counts.items()
+        ],
+        "result": read_statistics(saved[-1].parent, matrix) if saved else None,
+    }
+
+
+def run_statistics(values: dict[str, Any]) -> dict[str, Any]:
+    from xic_extractor.statistics.inputs import read_curated_matrix
+    from xic_extractor.statistics.publication import (
+        default_output_dir,
+        write_statistics,
+    )
+    from xic_extractor.statistics.run import StatisticsConfig, analyze_curated_matrix
+
+    folder = Path(values["curation_dir"])
+    matrix = read_curated_matrix(folder)
+    result = analyze_curated_matrix(
+        matrix, StatisticsConfig.from_dict(values["settings"])
+    )
+    summary = write_statistics(result, default_output_dir(folder))
+    return read_statistics(summary.parent, matrix)
+
+
+def read_statistics(folder: Path, matrix: CuratedMatrix) -> dict[str, Any]:
+    from xic_extractor.statistics.publication import SUMMARY_NAME
+
+    summary_path = folder / SUMMARY_NAME
+    summary = json.loads(summary_path.read_text(encoding="utf-8"))
+    methods = {
+        name: {key: method[key] for key in ("status", "reason", "warnings", "notes")}
+        for name, method in summary["methods"].items()
+    }
+    pca = summary["methods"].get("pca")
+    if pca and "scores" in pca["tables"]:
+        methods["pca"] |= {
+            "explained": pca["metrics"]["explained_variance_ratio"][:2],
+            "points": [
+                {
+                    "sample": row["sample"],
+                    "group": row["group"],
+                    "x": _number(row["PC1"]),
+                    "y": _number(row.get("PC2", "")),
+                }
+                for row in _rows(folder / "pca" / pca["tables"]["scores"], "sample")
+            ],
+        }
+    volcano = summary["methods"].get("volcano")
+    if volcano and "features" in volcano["tables"]:
+        features = matrix.features.set_index("feature_id")
+        methods["volcano"] |= {
+            "metrics": volcano["metrics"],
+            "points": [
+                {
+                    "feature_id": row["feature_id"],
+                    "mz": float(features.at[row["feature_id"], "Mz"]),
+                    "rt": float(features.at[row["feature_id"], "RT"]),
+                    "log2fc": _number(row["log2FC"]),
+                    "fc_status": row["fc_status"],
+                    "p": _number(row["significance_pvalue"])
+                    if row["test_status"] == "ok"
+                    else None,
+                    "significant": row["significant"] == "True",
+                    "test_status": row["test_status"],
+                }
+                for row in _rows(
+                    folder / "volcano" / volcano["tables"]["features"], "feature_id"
+                )
+            ],
+        }
+    return {
+        "output_dir": str(folder),
+        "curation_dir": summary["curation_dir"],
+        "config": summary["config"],
+        "methods": methods,
+        "published_paths": [str(summary_path)],
+    }
+
+
+def _rows(path: Path, key: str) -> list[dict[str, str]]:
+    return read_delimited_rows(path, required_columns=(key,))
+
+
+def _number(text: str) -> float | None:
+    """A finite value; infinite fold changes keep their reason in fc_status."""
+    if not text:
+        return None
+    value = float(text)
+    return value if math.isfinite(value) else None

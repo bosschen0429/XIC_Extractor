@@ -46,9 +46,9 @@ def test_statistics_publish_pqn_and_compare_only_study_samples(tmp_path):
     )
     assert summary["methods"]["pca"]["sample_ids"] == ["A1", "A2", "B1", "B2"]
     volcano = {
-        row["Feature"]: row
+        row["feature_id"]: row
         for row in read_delimited_rows(
-            output / "volcano" / "result_df.tsv", required_columns=("Feature",)
+            output / "volcano" / "features.tsv", required_columns=("feature_id",)
         )
     }
     a = np.array([10 / 0.7, 12 / 1.5])
@@ -71,6 +71,28 @@ def test_statistics_report_a_curation_without_sample_metadata(tmp_path, capsys):
     assert not output.exists()
 
 
+def test_reference_feature_normalization_divides_by_that_feature(tmp_path):
+    code, output = _run(
+        tmp_path,
+        {
+            "normalization": {"method": "CompNorm", "reference_feature": "F000017"},
+            "analyses": {"pca": {}},
+        },
+    )
+
+    assert code == 0
+    summary = json.loads((output / "statistics_summary.json").read_text("utf-8"))
+    assert summary["preprocessing"]["normalization"]["reference_feature"] == "F000017"
+    normed = {
+        row["sample"]: row
+        for row in read_delimited_rows(
+            output / "matrices" / "row_normed.tsv", required_columns=("sample",)
+        )
+    }
+    assert float(normed["A1"]["F000081"]) == pytest.approx(8 / 10 * 1000)
+    assert float(normed["B2"]["F000081"]) == pytest.approx(21 / 24 * 1000)
+
+
 def test_paired_volcano_rejects_two_samples_of_one_subject(tmp_path, capsys):
     code, _ = _run(
         tmp_path,
@@ -88,3 +110,71 @@ def test_paired_volcano_rejects_two_samples_of_one_subject(tmp_path, capsys):
 
     assert code == 1
     assert "more than one A sample" in capsys.readouterr().err
+
+
+def test_workbench_runs_and_reopens_statistics_on_a_written_curation(tmp_path):
+    import time
+
+    from tests.matrix_curation_fixtures import _run as curate
+    from tests.matrix_curation_fixtures import alignment_output, sample_rows
+    from tests.workbench_http import workbench_client
+    from xic_extractor.samples.metadata import SAMPLE_METADATA_COLUMNS
+    from xic_extractor.tabular_io import write_tsv
+    from xic_workbench.application import create_workspace
+
+    source = alignment_output(tmp_path / "alignment")
+    samples = tmp_path / "samples.tsv"
+    write_tsv(samples, sample_rows(), SAMPLE_METADATA_COLUMNS)
+    curation = tmp_path / "alignment" / "matrix_curation_test"
+    assert curate(source, samples, curation).returncode == 0
+
+    with workbench_client(create_workspace(config_dir=tmp_path / "config")) as request:
+        status, described, _ = request(
+            "/api/statistics/describe", {"curation_dir": str(curation)}
+        )
+        assert status == 200, described
+        assert (described["feature_count"], described["qc_count"]) == (2, 1)
+        assert [(g["name"], g["count"]) for g in described["groups"]] == [
+            ("Tumor", 2),
+            ("Normal", 1),
+        ]
+        assert described["result"] is None
+        status, state, _ = request(
+            "/api/analysis/start",
+            {
+                "kind": "statistics",
+                "values": {
+                    "curation_dir": str(curation),
+                    "settings": {
+                        "imputation": {"method": "min"},
+                        "analyses": {
+                            "pca": {"n_components": 2},
+                            "volcano": {"group1": "Tumor", "group2": "Normal"},
+                        },
+                    },
+                },
+            },
+        )
+        assert status == 202, state
+        deadline = time.monotonic() + 60
+        while state["job"]["status"] == "running":
+            assert time.monotonic() < deadline, state
+            time.sleep(0.05)
+            state = request("/api/analysis")[1]
+        job = state["job"]
+        assert job["status"] == "succeeded", job
+        reopened = request("/api/statistics/describe", {"curation_dir": str(curation)})
+
+    result = job["result"]
+    assert Path(result["output_dir"]).parent == curation
+    pca = result["methods"]["pca"]
+    assert [(p["sample"], p["group"]) for p in pca["points"]] == [
+        ("S1", "Tumor"),
+        ("S2", "Tumor"),
+        ("S3", "Normal"),
+    ]
+    volcano = {p["feature_id"]: p for p in result["methods"]["volcano"]["points"]}
+    complete = volcano["F000003"]
+    assert (complete["mz"], complete["log2fc"]) == (103.0, pytest.approx(-1.0))
+    assert complete["p"] is None and complete["test_status"] == "unavailable"
+    assert reopened[1]["result"] == result

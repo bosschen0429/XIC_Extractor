@@ -7,6 +7,10 @@ Files used by the [user guides](../README.md) and the developer maps.
 - `targeted-workspace.png` and `untargeted-workspace.png` are Workbench
   screenshots embedded in the Targeted and Untargeted pages. Retake them when
   the setup pages change, with local paths replaced by neutral example paths.
+- `untargeted-statistics.png` is the statistics card of one 85-RAW tissue
+  curation (groups Tumor, Normal and Benign fat), captured at 1080 px wide and
+  2x scale with the output path replaced by a neutral one. Retake it when the
+  statistics card changes.
 - `labels/<slug>.svg` are the synthetic figures beside each result label in the
   Targeted page. Each is a short hand-edited SVG with its own light background,
   so it reads in either guide theme; it carries no text, because the guide

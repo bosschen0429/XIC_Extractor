@@ -9,10 +9,15 @@ from typing import Any, Protocol
 import numpy as np
 import pandas as pd
 
+IDENTITY_COLUMNS = {"Feature": "feature_id", "Sample": "sample", "Group": "group"}
+
 
 @dataclass
 class PublicOutput:
-    """Metrics to summarize, tables to preview/export, and other durable values."""
+    """Metrics to summarize, tables to preview/export, and other durable values.
+
+    Published tables name features ``feature_id``, samples ``sample`` and
+    groups ``group``, as the curation does."""
 
     metrics: dict[str, Any] = field(default_factory=dict)
     tables: dict[str, pd.DataFrame] = field(default_factory=dict)
@@ -30,7 +35,10 @@ class PublicOutput:
         """Publish only the fields this method names; estimators stay in memory."""
         return cls(
             {key: getattr(result, key) for key in metrics},
-            tables or {},
+            {
+                key: frame.rename(columns=IDENTITY_COLUMNS)
+                for key, frame in (tables or {}).items()
+            },
             {key: getattr(result, key) for key in details},
         )
 

@@ -34,8 +34,8 @@ class CorrelationResult:
             self,
             metrics=("method",),
             tables={
-                "corr_matrix": self.corr_matrix,
-                "high_corr_pairs": self.high_corr_pairs,
+                "correlation": self.corr_matrix,
+                "correlated_pairs": self.high_corr_pairs,
             },
         )
 
@@ -80,14 +80,17 @@ def run_correlation(
             if abs(r) >= threshold:
                 pairs.append(
                     {
-                        "Feature_1": cols[i],
-                        "Feature_2": cols[j],
+                        "feature_id_1": cols[i],
+                        "feature_id_2": cols[j],
                         "Correlation": r,
                         "Abs_Correlation": abs(r),
                     }
                 )
 
-    high_corr_df = pd.DataFrame(pairs)
+    high_corr_df = pd.DataFrame(
+        pairs,
+        columns=["feature_id_1", "feature_id_2", "Correlation", "Abs_Correlation"],
+    )
     if len(high_corr_df) > 0:
         high_corr_df = high_corr_df.sort_values("Abs_Correlation", ascending=False)
         high_corr_df = high_corr_df.reset_index(drop=True)

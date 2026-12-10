@@ -46,7 +46,7 @@ class ANOVAResult:
             self,
             metrics=("p_thresh", "method_key", "posthoc_status"),
             details=("groups",),
-            tables={"result_df": self.result_df},
+            tables={"features": self.result_df},
         )
         if self.posthoc_df is None:
             output.details["posthoc_df"] = None

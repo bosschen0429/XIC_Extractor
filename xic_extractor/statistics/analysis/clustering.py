@@ -102,7 +102,7 @@ class ClusteringResult:
                 "sample_names",
                 "feature_names",
             ),
-            tables={"data": self.data},
+            tables={"values": self.data},
         )
 
 

@@ -208,6 +208,7 @@ class AnalysisWorkspace:
             "method": self._method,
             "istd": partial(self._istd, upload=False),
             "open-local": self._open_local,
+            "statistics/describe": self._statistics_describe,
         }
         self._idle_only: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
             "targeted/save": self._targeted_save,
@@ -421,6 +422,11 @@ class AnalysisWorkspace:
             if self.jobs.busy:
                 raise WorkspaceBusy("分析仍在執行；完成或停止後才能修改設定。")
         return operation(values)
+
+    def _statistics_describe(self, values: dict[str, Any]) -> dict[str, Any]:
+        from xic_workbench.statistics import describe_statistics
+
+        return describe_statistics(values)
 
     def _paths_validate(self, values: dict[str, Any]) -> dict[str, Any]:
         return _validate_path(str(values.get("path", "")), values.get("kind"))

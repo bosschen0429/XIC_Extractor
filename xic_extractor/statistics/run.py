@@ -83,7 +83,8 @@ def _same_features(before: pd.DataFrame, after: pd.DataFrame, method: str) -> No
 def _normalize(
     data: pd.DataFrame, roles: pd.Series, options: dict[str, Any]
 ) -> tuple[pd.DataFrame, dict[str, Any]]:
-    """Row-normalize; under CompNorm the standard stays as a constant column."""
+    """Row-normalize; under CompNorm the reference feature (such as dG, for DNA
+    amount) stays as a constant column."""
     options = dict(options)
     method = options.pop("method", "None")
     arguments: dict[str, Any] = {}
@@ -123,12 +124,12 @@ def _normalize(
         feature_id = options.pop("reference_feature", None)
         if feature_id not in data.columns:
             raise ValueError(
-                "CompNorm requires a reference_feature among the kept features"
+                "CompNorm 需指定整理矩陣保留列中的參考特徵 reference_feature。"
             )
         arguments["ref_feature"] = feature_id
         if not np.isfinite(data[feature_id]).all() or (data[feature_id] <= 0).any():
             raise ValueError(
-                "CompNorm requires a positive finite standard in every analyzed sample"
+                f"參考特徵 {feature_id} 在部分研究或 QC 樣本沒有正值，無法校正。"
             )
         record["reference_feature"] = feature_id
     elif method == "SpecNorm":
@@ -161,7 +162,7 @@ def analyze_curated_matrix(
     ]
     study = samples.index[included & samples["sample_role"].eq(STUDY_ROLE)]
     if len(study) < 2:
-        raise ValueError("statistics need at least two non-excluded study samples")
+        raise ValueError("統計至少需要兩個未排除的研究樣本。")
     raw = matrix.values
     data = raw.loc[active].copy()
     imputation = dict(config.imputation)

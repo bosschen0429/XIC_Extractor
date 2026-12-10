@@ -125,6 +125,7 @@ class AnalysisJobs:
             "curation",
             "exclusion",
             "timeline",
+            "statistics",
         }:
             raise ValueError("不支援此工作類型。")
         with self._lock:
@@ -321,6 +322,11 @@ class AnalysisJobs:
                 "dll_dir": str(inputs.get("dll_dir") or ""),
             }
             return result
+        if kind == "statistics":
+            from xic_workbench.statistics import run_statistics
+
+            self._progress(0, 0, "執行統計")
+            return run_statistics(values)
         if kind == "timeline":
             from xic_extractor.applications.injection_timeline import (
                 publish_injection_timeline,

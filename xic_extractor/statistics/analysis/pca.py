@@ -38,7 +38,9 @@ class PCAResult:
 
     def get_score_df(self) -> pd.DataFrame:
         cols = [f"PC{i + 1}" for i in range(self.n_components)]
-        df = pd.DataFrame(self.scores, index=self.sample_names, columns=cols)
+        df = pd.DataFrame(
+            self.scores, index=pd.Index(self.sample_names, name="sample"), columns=cols
+        )
         df["Group"] = (
             self.labels.values if hasattr(self.labels, "values") else self.labels
         )
@@ -46,7 +48,11 @@ class PCAResult:
 
     def get_loading_df(self) -> pd.DataFrame:
         cols = [f"PC{i + 1}" for i in range(self.n_components)]
-        return pd.DataFrame(self.loadings, index=self.feature_names, columns=cols)
+        return pd.DataFrame(
+            self.loadings,
+            index=pd.Index(self.feature_names, name="feature_id"),
+            columns=cols,
+        )
 
     def public_output(self) -> PublicOutput:
         return PublicOutput.from_fields(

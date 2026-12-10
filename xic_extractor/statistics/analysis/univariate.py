@@ -71,7 +71,7 @@ class VolcanoResult:
                 "test_key",
                 "test_label",
             ),
-            tables={"result_df": self.result_df},
+            tables={"features": self.result_df},
         )
         if self.paired_samples is not None:
             output.tables["paired_samples"] = self.paired_samples
@@ -285,7 +285,6 @@ def volcano_analysis(
             "log2FC": log2fc.values,
             "fc_status": fc_status.values,
             "pvalue": pvals_raw,
-            "pvalue_raw": pvals_raw,
             "pvalue_adj": pvals_adj,
             "significance_pvalue": significance_p,
             "neg_log10p": neg_log10p,

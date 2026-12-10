@@ -67,6 +67,20 @@
 
 </details>
 
+## 統計
+
+整理矩陣存檔後，同一頁下方會出現 **統計** 卡片，直接在檢閱中的這份整理結果上做 PCA 與火山圖：
+
+![Untargeted 統計卡片：76 個研究樣本的 PCA 依 Tumor、Normal、Benign fat 上色，旁邊是 Tumor 對 Normal 的火山圖](assets/untargeted-statistics.png)
+
+以這批 254 個特徵、76 個研究樣本（Tumor 28、Normal 28、Benign fat 20，另有 7 針 pooled QC）為例：
+
+1. **前處理**：預設依序補缺值（每個特徵的最小值 ÷ 5）、以 QC 中位數做 PQN 標準化、glog2 轉換、Pareto 縮放，四步都可改。QC 只參與前處理，不進入 PCA 與檢定。
+2. **PCA**：每點是一個研究樣本，依組別上色；這批 Tumor 集中在左側、Benign fat 在右側，Normal 散在兩者之間。
+3. **火山圖**：橫軸是比較組對對照組平均值的 log2 倍數，縱軸是 FDR 校正後的 −log10 p；虛線是門檻（倍數 2、FDR 0.05），過門檻的點用較高那組的顏色。**點任一點就開啟該特徵的檢閱**，先看曲線再下結論。某組有效值不到 2 針的特徵無法檢定，不畫出，數量寫在圖下。
+
+每次 **執行統計** 都在整理資料夾內另存 `statistics_<日期>_<時間>/`；重開這份結果時會讀回最新一次與當時的設定。
+
 ## 分析方法
 
 | 方法 | 找什麼 | 產出 |
@@ -109,9 +123,10 @@
 | `matrix_curation_<日期>_<時間>/` | 整理矩陣子資料夾（內含 `analysis_matrix.tsv`、`feature_decisions.tsv` 等） |
 
 <details>
-<summary>展開查看：整理矩陣子資料夾與 Delta Mass 候選檔案明細</summary>
+<summary>展開查看：整理矩陣、統計與 Delta Mass 候選檔案明細</summary>
 
 - **整理矩陣資料夾**（可從 **開啟既有結果** 重開特定版本）：`analysis_matrix.tsv`（統計用矩陣）、`feature_decisions.tsv`（每步去留原因）、`same_compound_relations.tsv`／`same_compound_review.tsv`（同化合物收斂關係）、`sample_metadata.tsv`、`matrix_curation_summary.json`。
+- **統計資料夾** `statistics_<日期>_<時間>/`（在整理矩陣資料夾內）：`matrices/` 是各前處理階段的矩陣，每個分析一個子資料夾（如 `pca/scores.tsv`、`volcano/features.tsv`），`statistics_summary.json` 記錄設定與各分析狀態。
 - **Delta Mass 方法**：結果不產生矩陣，按 **檢閱候選** 查看並可按 **讀取 XIC** 抽看單針曲線；輸出包含 `delta_mass_candidates.csv` 與 `discovery.sqlite`（複合方法另有 `cid_nl_dR/discovery.sqlite`）。
 
 </details>

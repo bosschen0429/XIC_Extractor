@@ -51,7 +51,7 @@ def _write_table(path: Path, frame: pd.DataFrame) -> str:
         path,
         sep="\t",
         index=indexed,
-        index_label=frame.index.name or "row",
+        index_label=frame.index.name,
         na_rep="",
         float_format="%.17g",
         lineterminator="\n",

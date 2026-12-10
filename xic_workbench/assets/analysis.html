@@ -295,6 +295,26 @@
       <section id="curation-result" class="card result-card" hidden></section>
     </aside>
   </div>
+  <section id="statistics" class="card statistics-card" aria-labelledby="statistics-title" hidden>
+    <div class="statistics-head">
+      <h2 id="statistics-title">統計</h2>
+      <p id="statistics-source" class="subtle"></p>
+    </div>
+    <form id="statistics-form" class="statistics-form" hidden>
+      <label class="field"><span>補缺值</span><select id="statistics-imputation" data-analysis-idle></select></label>
+      <label class="field"><span>標準化</span><select id="statistics-normalization" data-analysis-idle></select></label>
+      <label class="field"><span>轉換</span><select id="statistics-transformation" data-analysis-idle></select></label>
+      <label class="field"><span>縮放</span><select id="statistics-scaling" data-analysis-idle></select></label>
+      <label class="field"><span>比較組</span><select id="statistics-group1" data-analysis-idle></select></label>
+      <label class="field"><span>對照組</span><select id="statistics-group2" data-analysis-idle></select></label>
+      <button type="submit" id="statistics-start" class="primary" data-analysis-idle>
+        <svg class="icon"><use href="#i-play" /></svg>執行統計
+      </button>
+    </form>
+    <p id="statistics-error" class="inline-status error" role="alert" hidden></p>
+    <div class="job-slot" data-job-slot="statistics"></div>
+    <div id="statistics-result" hidden></div>
+  </section>
 </section>
 
 <template id="sample-step-template">

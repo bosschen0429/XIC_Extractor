@@ -8,6 +8,7 @@ import {
   renderSampleSummary,
   resumeSampleListing,
 } from "./analysis_samples.js";
+import { renderStatisticsResult } from "./analysis_statistics.js";
 import { openTools, toolJobs, toolShown } from "./analysis_tools.js";
 import { createAnalysisSession } from "./analysis_session.js";
 import {
@@ -52,8 +53,10 @@ const jobNames = {
   curation: "整理矩陣",
   exclusion: "DDA 排除清單",
   timeline: "儀器狀態",
+  statistics: "統計",
 };
-const jobPage = { targeted: "targeted", curation: "untargeted" };
+const jobPage = { targeted: "targeted", curation: "untargeted", statistics: "untargeted" };
+const resultPageJobs = new Set(["curation", "statistics"]);
 export const pageOf = (job) => job?.page || jobPage[job?.kind] || "untargeted";
 function prepareStart(kind, values) {
   if (isBusy()) throw new Error("請等待目前工作完成或先停止。");
@@ -114,19 +117,24 @@ export function renderJob() {
   const card = $("analysis-job");
   const onResult = showingResult();
   const tool = toolJobs.has(job?.kind);
-  const slotName = tool ? job.kind : onResult ? "curation" : state.view;
+  const slotName = tool
+    ? job.kind
+    : onResult
+      ? job?.kind === "statistics" ? "statistics" : "curation"
+      : state.view;
   const slot = document.querySelector(`[data-job-slot="${slotName}"]`);
   if (slot && card.parentElement !== slot) slot.append(card);
   const summarizedByResult =
     job?.status === "succeeded" &&
     (job.kind === "samples" ||
+      job.kind === "statistics" ||
       (job.kind in resultIds &&
         (!onResult || job.kind !== "curation" || curationResultShown())));
   card.hidden =
     !job ||
     summarizedByResult ||
     (!tool &&
-      (onResult ? job.kind !== "curation" : pageOf(job) !== state.view));
+      (onResult ? !resultPageJobs.has(job.kind) : pageOf(job) !== state.view));
   lock();
   renderActivity();
   if (!job) return;
@@ -186,7 +194,9 @@ async function completeJob(snapshot, job, resumed) {
     if ((await applied) && pageOf(job) === "untargeted") dirty("untargeted");
   }
   if (job.status === "succeeded") {
-    if (job.kind === "curation") {
+    if (job.kind === "statistics") {
+      renderStatisticsResult();
+    } else if (job.kind === "curation") {
       renderResults();
       curationPublished(snapshot.results.curation);
       if (!curationResultShown())

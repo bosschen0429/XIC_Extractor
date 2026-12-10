@@ -50,7 +50,7 @@ class RFResult:
                 "dropped_unnamed_features",
             ),
             details=("confusion_mat", "class_names"),
-            tables={"feature_importance": self.feature_importance},
+            tables={"importance": self.feature_importance},
         )
 
 

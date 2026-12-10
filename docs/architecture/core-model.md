@@ -12,6 +12,7 @@
 | **Group** | 跨樣本視為同一特徵的峰群：中心座標與是否送入 Matrix |
 | **Cell** | 單一 group/target 在單一樣本的結果：數值或 no-write 原因，以及來源為直接偵測或 Backfill |
 | **Matrix** | 依 group/target × sample 排出的儲存格數值表，寫出時衍生 |
+| **Statistics** | 已發布整理矩陣上的前處理階段矩陣與各分析結果，以 `feature_id`／`sample`／`group` 指稱，不回寫 Matrix |
 
 ## 核心紀律
 
