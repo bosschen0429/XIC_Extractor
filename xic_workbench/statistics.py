@@ -95,14 +95,11 @@ def read_statistics(folder: Path, matrix: CuratedMatrix) -> dict[str, Any]:
         }
     volcano = summary["methods"].get("volcano")
     if volcano and "features" in volcano["tables"]:
-        features = matrix.features.set_index("feature_id")
         methods["volcano"] |= {
             "metrics": volcano["metrics"],
             "points": [
                 {
                     "feature_id": row["feature_id"],
-                    "mz": float(features.at[row["feature_id"], "Mz"]),
-                    "rt": float(features.at[row["feature_id"], "RT"]),
                     "log2fc": _number(row["log2FC"]),
                     "fc_status": row["fc_status"],
                     "p": _number(row["significance_pvalue"])
@@ -116,7 +113,19 @@ def read_statistics(folder: Path, matrix: CuratedMatrix) -> dict[str, Any]:
                 )
             ],
         }
+    detected = matrix.detection_rates()
     return {
+        "features": [
+            {
+                "feature_id": feature_id,
+                "mz": float(mz),
+                "rt": float(rt),
+                "detected": float(detected[feature_id]),
+            }
+            for feature_id, mz, rt in matrix.features[
+                ["feature_id", "Mz", "RT"]
+            ].itertuples(index=False)
+        ],
         "output_dir": str(folder),
         "curation_dir": summary["curation_dir"],
         "config": summary["config"],

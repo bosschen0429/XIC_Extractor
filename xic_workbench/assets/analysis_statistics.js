@@ -220,7 +220,7 @@ function scatter({ label, xTitle, yTitle, points, guides = [], ellipses = [], ta
   return { root, scale: { x: [x0, x1, xTicks.step], y: [y0, y1, yTicks.step] } };
 }
 
-const axisChoices = { pca: { x: {}, y: {} }, volcano: { x: {}, y: {} } };
+const axisChoices = { pca: { x: {}, y: {} }, volcano: { x: {}, y: {} }, stars: { x: {}, y: {} } };
 const axisInputs = {};
 const charts = {};
 const round = (value) => String(Number(value.toPrecision(3)));
@@ -229,7 +229,7 @@ function buildAxisSettings() {
   grid.append(el("span"));
   for (const axis of ["X", "Y"])
     for (const name of ["最小", "最大", "間距"]) grid.append(el("span", `${axis} ${name}`));
-  for (const [key, label] of [["pca", "PCA"], ["volcano", "火山圖"]]) {
+  for (const [key, label] of [["pca", "PCA"], ["volcano", "火山圖"], ["stars", "星圖"]]) {
     const row = [el("span", label)];
     axisInputs[key] = { row };
     for (const axis of ["x", "y"])
@@ -348,9 +348,17 @@ function renderResult(result) {
       ),
     );
   } else if (pca) panels.push(panel("PCA", el("p", unavailable(pca), "subtle")));
+  const features = new Map(result.features.map((feature) => [feature.feature_id, feature]));
+  const where = (id) => `m/z ${features.get(id).mz.toFixed(4)} · RT ${features.get(id).rt.toFixed(2)} min`;
   const volcano = result.methods.volcano;
+  const { group1, group2 } = volcano?.metrics || {};
+  const tone = new Map(
+    (volcano?.points || [])
+      .filter((point) => point.significant && point.log2fc !== null)
+      .map((point) => [point.feature_id, colors.get(point.log2fc > 0 ? group1 : group2)]),
+  );
   if (volcano?.points) {
-    const { group1, group2, fc_thresh: fc, p_thresh: p, use_fdr: fdr } = volcano.metrics;
+    const { fc_thresh: fc, p_thresh: p, use_fdr: fdr } = volcano.metrics;
     const tested = volcano.points.filter((point) => point.log2fc !== null && point.p !== null);
     const untested = volcano.points.length - tested.length;
     const higher = (sign) => tested.filter((point) => point.significant && Math.sign(point.log2fc) === sign).length;
@@ -367,9 +375,8 @@ function renderResult(result) {
             points: tested.map((point) => ({
               x: point.log2fc,
               y: -Math.log10(Math.max(point.p, 1e-300)),
-              color: point.significant ? colors.get(point.log2fc > 0 ? group1 : group2) : "var(--group-other)",
-              className: point.significant ? "plot-point significant" : "plot-point",
-              title: `m/z ${point.mz.toFixed(4)} · RT ${point.rt.toFixed(2)} min · log2FC ${point.log2fc.toFixed(2)}`,
+              color: tone.get(point.feature_id) || "var(--group-other)",
+              title: `${where(point.feature_id)} · log₂ FC ${point.log2fc.toFixed(2)}`,
               open: () => openFeature(point.feature_id),
             })),
             tags: [
@@ -382,6 +389,29 @@ function renderResult(result) {
       ),
     );
   } else if (volcano) panels.push(panel("火山圖", el("p", unavailable(volcano), "subtle")));
+  if (features.size) {
+    const stars = [...features.values()].sort(
+      (a, b) => tone.has(a.feature_id) - tone.has(b.feature_id) || b.detected - a.detected,
+    );
+    panels.push(
+      chartPanel("stars", "星圖", (axes) =>
+        scatter({
+          label: "特徵星圖",
+          xTitle: "RT (min)",
+          yTitle: "m/z",
+          points: stars.map((feature) => ({
+            x: feature.rt,
+            y: feature.mz,
+            r: 1.5 + 3.5 * Math.sqrt(feature.detected),
+            color: tone.get(feature.feature_id) || "var(--group-other)",
+            title: `${where(feature.feature_id)} · 檢出 ${Math.round(feature.detected * 100)}%`,
+            open: () => openFeature(feature.feature_id),
+          })),
+          axes,
+        }),
+      ),
+    );
+  }
   host.replaceChildren(el("div", undefined, "statistics-panels"));
   host.firstElementChild.append(...panels);
   for (const [key, inputs] of Object.entries(axisInputs))

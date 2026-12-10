@@ -20,7 +20,7 @@ from xic_extractor.statistics.analysis.contract import (
     MethodResult,
     StudyInputs,
 )
-from xic_extractor.statistics.inputs import CuratedMatrix
+from xic_extractor.statistics.inputs import QC_ROLE, STUDY_ROLE, CuratedMatrix
 from xic_extractor.statistics.pairing import align_sample_values
 from xic_extractor.statistics.pqn import run_pqn
 from xic_extractor.statistics.preprocessing.imputation import (
@@ -30,9 +30,6 @@ from xic_extractor.statistics.preprocessing.imputation import (
 from xic_extractor.statistics.preprocessing.normalization import apply_row_norm
 from xic_extractor.statistics.preprocessing.scaling import apply_scaling
 from xic_extractor.statistics.preprocessing.transformation import apply_transform
-
-STUDY_ROLE = "sample"
-QC_ROLE = "qc"
 
 
 @dataclass(frozen=True)
@@ -160,7 +157,7 @@ def analyze_curated_matrix(
     active = samples.index[
         included & samples["sample_role"].isin((STUDY_ROLE, QC_ROLE))
     ]
-    study = samples.index[included & samples["sample_role"].eq(STUDY_ROLE)]
+    study = matrix.study_samples
     if len(study) < 2:
         raise ValueError("統計至少需要兩個未排除的研究樣本。")
     raw = matrix.values

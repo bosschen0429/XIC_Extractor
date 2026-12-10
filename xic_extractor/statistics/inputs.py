@@ -17,6 +17,9 @@ from xic_extractor.matrix_curation.source import read_sample_metadata_file
 from xic_extractor.samples.groups import canonicalize_sample_groups
 from xic_extractor.tabular_io import read_delimited_rows
 
+STUDY_ROLE = "sample"
+QC_ROLE = "qc"
+
 
 @dataclass(frozen=True)
 class CuratedMatrix:
@@ -29,6 +32,18 @@ class CuratedMatrix:
     """Indexed by RAW stem: ``sample_role``, ``group``, ``excluded``."""
     values: pd.DataFrame
     """Samples × feature IDs; a cell without a published value is NaN."""
+
+    @property
+    def study_samples(self) -> pd.Index:
+        """Non-excluded study samples, the ones the analyses compare."""
+        samples = self.samples
+        return samples.index[
+            ~samples["excluded"] & samples["sample_role"].eq(STUDY_ROLE)
+        ]
+
+    def detection_rates(self) -> pd.Series:
+        """Per feature, the fraction of study samples with a published value."""
+        return self.values.loc[self.study_samples].notna().mean()
 
 
 def read_curated_matrix(folder: Path) -> CuratedMatrix:
