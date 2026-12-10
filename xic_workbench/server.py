@@ -99,6 +99,10 @@ _ASSETS = {
         "analysis_tools.js",
         "text/javascript; charset=utf-8",
     ),
+    "/assets/analysis_statistics.js": (
+        "analysis_statistics.js",
+        "text/javascript; charset=utf-8",
+    ),
     "/assets/analysis_reader.js": (
         "analysis_reader.js",
         "text/javascript; charset=utf-8",

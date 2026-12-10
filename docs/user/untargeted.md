@@ -67,6 +67,21 @@
 
 </details>
 
+## 統計
+
+整理矩陣存檔後，同一頁下方會出現 **統計** 卡片，直接在檢閱中的這份整理結果上做 PCA、火山圖與 Adductome Map：
+
+![Untargeted 統計卡片：76 個研究樣本的 PCA 依 Tumor、Normal、Benign fat 上色，旁邊是 Tumor 對 Normal 的火山圖，下方是依 RT 與 m/z 排開、依中位面積分五級上色的 Adductome Map](assets/untargeted-statistics.png)
+
+以這批 254 個特徵、76 個研究樣本（Tumor 28、Normal 28、Benign fat 20，另有 7 針 pooled QC）為例：
+
+1. **設定**：按 **設定** 展開這次統計的參數與存放位置；有結果後改任何參數都會自動重算（這批約 2 秒），不必再按 **執行統計**。前處理預設依序補缺值（每個特徵的最小值 ÷ 5）、以 QC 中位數做 PQN 標準化、glog2 轉換、Pareto 縮放；QC 只參與前處理，不進入 PCA 與檢定。
+2. **PCA**：每點是一個研究樣本，依組別上色；橢圓是各組 95% 範圍（常態假設下預期涵蓋該組 95% 樣本，不到 3 個樣本的組不畫）。這批 Tumor 集中在左下、Benign fat 在右側，Normal 散得最開、與兩者都有重疊。
+3. **火山圖**：一次執行就比完所有組別兩兩配對（依組別順序，前者為分子），標題旁的選單切換要看哪一對，不必重跑；這批有 Tumor / Normal、Tumor / Benign fat、Normal / Benign fat 三對。每對用 Mann–Whitney 檢定（看排序，不受單一極端值左右）；橫軸是兩組樣本兩兩相除的比值中位數取 log2，所以點在左或右和檢定看到的方向一致；縱軸是 FDR 校正後的 −log10 p。虛線是設定裡的 **倍數 ≥**、**FDR <** 門檻，兩者都過才算顯著，用較高那組的顏色，兩上角是各組較高的特徵數；某組多數針沒測到時，倍數來自補上的最小值 ÷ 5，大小不可當真，要點進去看曲線。**點任一點就開啟該特徵的檢閱**，先看曲線再下結論。某組有效值不到 2 針的特徵無法檢定，不畫出，數量寫在圖下。這批 Tumor / Normal 是 Normal 較高 57、Tumor 較高 38；切到 Tumor / Benign fat，兩角變成 Benign fat 較高 68、Tumor 較高 68。
+4. **Adductome Map**：每點是一個特徵，橫軸 RT、縱軸 m/z；顏色是研究樣本的中位面積，依大小分成五級、每級約五分之一的特徵，由弱到強依序為藍、黃、紅、綠、黑；右上角色條標出五級的六個邊界值，與比較組無關。這批 RT 42 min 之後的 18 個特徵有 15 個落在最強的兩級。點一下同樣開啟檢閱。
+
+**設定** 裡的 **座標軸** 可指定每張圖 X、Y 的範圍與間距（例如 Adductome Map 的 RT 填 0–60，涵蓋完整分析時間），留白即自動，不必重跑；這些範圍隨這份整理結果保存，重開後沿用。每次執行或重算都在整理資料夾內另存 `statistics_<日期>_<時間>/`；重開這份結果時會讀回最新一次與當時的設定。
+
 ## 分析方法
 
 | 方法 | 找什麼 | 產出 |
@@ -109,9 +124,10 @@
 | `matrix_curation_<日期>_<時間>/` | 整理矩陣子資料夾（內含 `analysis_matrix.tsv`、`feature_decisions.tsv` 等） |
 
 <details>
-<summary>展開查看：整理矩陣子資料夾與 Delta Mass 候選檔案明細</summary>
+<summary>展開查看：整理矩陣、統計與 Delta Mass 候選檔案明細</summary>
 
 - **整理矩陣資料夾**（可從 **開啟既有結果** 重開特定版本）：`analysis_matrix.tsv`（統計用矩陣）、`feature_decisions.tsv`（每步去留原因）、`same_compound_relations.tsv`／`same_compound_review.tsv`（同化合物收斂關係）、`sample_metadata.tsv`、`matrix_curation_summary.json`。
+- **統計資料夾** `statistics_<日期>_<時間>/`（在整理矩陣資料夾內）：`matrices/` 是各前處理階段的矩陣，每個分析一個子資料夾（如 `pca/scores.tsv`；火山圖每對一個編號子資料夾，如 `volcano/1/features.tsv`），`comparisons.csv` 把每個特徵在各對的 log2FC、FDR 與是否顯著並排成一列（可直接用 Excel 開；無法檢定的格子留白），`statistics_summary.json` 記錄設定與各分析狀態。
 - **Delta Mass 方法**：結果不產生矩陣，按 **檢閱候選** 查看並可按 **讀取 XIC** 抽看單針曲線；輸出包含 `delta_mass_candidates.csv` 與 `discovery.sqlite`（複合方法另有 `cid_nl_dR/discovery.sqlite`）。
 
 </details>

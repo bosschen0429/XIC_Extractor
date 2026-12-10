@@ -592,6 +592,13 @@ export function browseUntargetedScope(scope) {
     await query(0, {review_scope: scope});
   });
 }
+export function openFeature(featureId) {
+  return action(async () => {
+    navigation.push(); $("query-form").reset();
+    await query(0, {review_scope: "matrix", group_ids: [featureId]});
+    window.scrollTo({ top: 0 });
+  });
+}
 function showUntargetedSummary() {
   renderUntargetedOverview(state.awaitingPreview);
   controls();
@@ -792,6 +799,7 @@ async function loadBatch(reviewPaths, keepCuration = false) {
   state.awaitingPreview = page.overview?.kind === "untargeted" && page.curatable &&
     !page.curation && !page.curation_preview;
   renderPage(page);
+  document.dispatchEvent(new CustomEvent("xic:review-loaded", {detail: page}));
   showSourceForm(false);
   state.landing = untargetedResult(page) && !keepCuration;
   if (!state.landing) {
@@ -860,11 +868,7 @@ $("xic-dialog").addEventListener("close", () => {
   if (statusOwner === "curves") status("");
 });
 bindDialog();
-$("item-kept").addEventListener("click", () => action(async () => {
-  navigation.push();
-  $("query-form").reset();
-  await query(0, {review_scope: "matrix", group_ids: [$("item-kept").dataset.featureId]});
-}));
+$("item-kept").addEventListener("click", () => openFeature($("item-kept").dataset.featureId));
 $("result-download").addEventListener("click", downloadResult);
 $("open-form").addEventListener("submit", (event) => {
   event.preventDefault();

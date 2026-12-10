@@ -12,6 +12,7 @@ dependencies = [
     "matplotlib>=3.10.9",
     "numpy>=1.26",
     "openpyxl>=3.1",
+    "pandas>=3.1,<4",
     "pythonnet>=3.2.1",
     "scipy>=1.12",
 ]
@@ -509,4 +510,19 @@ ignore_imports = [
     "scripts.run_extraction -> multiprocessing",
     "tools.diagnostics.targeted_manual_validation -> multiprocessing",
 ]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+id = "statistics-owns-statistical-libraries"
+name = "Only statistics imports pandas"
+type = "forbidden"
+source_modules = [
+    "xic_extractor",
+    "scripts",
+    "tools",
+    "xic_inspector",
+    "xic_workbench",
+]
+forbidden_modules = ["pandas"]
+ignore_imports = ["xic_extractor.statistics.** -> pandas"]
 allow_indirect_imports = true

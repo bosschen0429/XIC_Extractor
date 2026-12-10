@@ -571,3 +571,141 @@
 .result-warning + .result-warning {
   margin-top: 0.375rem;
 }
+.statistics-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.875rem;
+  margin-top: 1.25rem;
+  padding: 1.25rem;
+}
+.statistics-head {
+  display: flex;
+  align-items: baseline;
+  gap: 0.75rem;
+}
+.statistics-head h2 {
+  font-size: 0.9375rem;
+}
+.statistics-actions {
+  display: flex;
+  gap: 0.5rem;
+  margin-left: auto;
+}
+.statistics-actions[hidden] {
+  display: none;
+}
+.statistics-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem;
+}
+.statistics-form .field {
+  min-width: 8.5rem;
+}
+.statistics-panels {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr));
+  gap: 1.25rem;
+}
+.statistics-output {
+  flex-basis: 100%;
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+.statistics-form .statistics-threshold {
+  min-width: 0;
+  width: 5.5rem;
+}
+.statistics-plot h3 {
+  padding: 0 3.333% 0.25rem 10.833%;
+  font-size: 0.875rem;
+  text-align: center;
+}
+.statistics-plot h3 select {
+  min-height: 0;
+  padding: 0 0.25rem;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  line-height: inherit;
+  text-decoration: underline dotted;
+  cursor: pointer;
+}
+.statistics-axes-field {
+  flex-basis: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.statistics-axes-field legend {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.3125rem;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 550;
+}
+.statistics-axes {
+  display: grid;
+  grid-template-columns: auto repeat(6, 5rem);
+  justify-content: start;
+  align-items: center;
+  gap: 0.375rem 0.5rem;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+.statistics-plot svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.statistics-plot .plot-label {
+  fill: var(--muted);
+  font-size: 0.75rem;
+}
+.statistics-plot .plot-grid {
+  stroke: var(--line);
+}
+.statistics-plot .plot-axis {
+  fill: none;
+  stroke: var(--muted);
+}
+.statistics-plot .plot-guide {
+  stroke: var(--muted);
+  stroke-dasharray: 4 4;
+}
+.statistics-plot .plot-point {
+  fill-opacity: 0.85;
+}
+.statistics-plot .plot-ellipse {
+  fill-opacity: 0.08;
+  stroke-width: 1.5;
+  stroke-opacity: 0.7;
+}
+.statistics-plot [role="button"] {
+  cursor: pointer;
+}
+.statistics-plot [role="button"]:hover,
+.statistics-plot [role="button"]:focus-visible {
+  stroke: var(--ink);
+  stroke-width: 2;
+  outline: none;
+}
+.statistics-plot .plot-scale-back {
+  fill: var(--surface);
+  fill-opacity: 0.9;
+}
+.statistics-plot .plot-scale-cell {
+  stroke: var(--surface);
+}
+.statistics-plot .plot-tag {
+  font-size: 0.75rem;
+  font-weight: 600;
+  paint-order: stroke;
+  stroke: var(--surface);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}

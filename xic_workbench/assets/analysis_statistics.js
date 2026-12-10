@@ -1,0 +1,509 @@
+import { analysis, state } from "./analysis_state.js";
+import { $, act, api, bindJobButton, el } from "./analysis_ui.js";
+import { folderKey, openFeature } from "./workspace.js";
+
+const SVG = "http://www.w3.org/2000/svg";
+const choices = {
+  imputation: [["min", "最小值 ÷ 5"], ["median", "中位數"], ["none", "不補值"]],
+  normalization: [
+    ["QCMedianPQN", "PQN（QC 參考）"],
+    ["SumNorm", "總和"],
+    ["MedianNorm", "中位數"],
+    ["None", "不標準化"],
+  ],
+  transformation: [["LogNorm", "glog2"], ["Log10Norm", "glog10"], ["CrNorm", "立方根"], ["None", "不轉換"]],
+  scaling: [
+    ["ParetoNorm", "Pareto"],
+    ["AutoNorm", "Auto"],
+    ["MeanCenter", "平均中心化"],
+    ["RangeNorm", "Range"],
+    ["None", "不縮放"],
+  ],
+};
+let shown = null;
+
+function fillSelect(select, options, value = options[0]?.[0]) {
+  select.replaceChildren(
+    ...options.map(([key, label]) => {
+      const option = el("option", label);
+      option.value = key;
+      return option;
+    }),
+  );
+  select.value = value;
+}
+function failure(message) {
+  $("statistics-error").textContent = message;
+  $("statistics-error").hidden = !message;
+}
+
+export function showStatistics(curation) {
+  const card = $("statistics");
+  const folder = curation?.path || "";
+  card.hidden = !folder;
+  if (!folder || folderKey(folder) === folderKey(shown?.curation_dir || "")) return;
+  shown = { curation_dir: folder };
+  loadAxes();
+  failure("");
+  $("statistics-result").hidden = true;
+  $("statistics-actions").hidden = true;
+  note("");
+  editSettings(false);
+  act(async () => {
+    try {
+      const described = await api("/api/statistics/describe", { curation_dir: folder });
+      if (shown?.curation_dir !== folder) return;
+      shown = described;
+      if (described.unavailable) {
+        note(described.unavailable);
+        return;
+      }
+      renderForm(described);
+      if (described.result) renderResult(described.result);
+    } catch (error) {
+      failure(error.message);
+    }
+  });
+}
+
+function renderForm(described) {
+  for (const [key, options] of Object.entries(choices))
+    fillSelect(
+      $(`statistics-${key}`),
+      options.filter(([value]) => value !== "QCMedianPQN" || described.qc_count),
+    );
+
+  const comparable = comparedGroups(described).length >= 2;
+  for (const id of volcanoFields) $(id).closest("label").hidden = !comparable;
+  note(comparable ? "" : "火山圖需要兩組");
+  $("statistics-output").hidden = true;
+  $("statistics-actions").hidden = false;
+  editSettings(false);
+}
+
+const comparedGroups = (described) => described.groups.map((group) => group.name).filter(Boolean);
+
+function note(message) {
+  $("statistics-note").textContent = message;
+  $("statistics-note").hidden = !message;
+}
+function editSettings(open) {
+  $("statistics-form").hidden = !open;
+  $("statistics-edit").setAttribute("aria-expanded", String(open));
+}
+
+function settings() {
+  const value = (key) => $(`statistics-${key}`).value;
+  const analyses = { pca: { n_components: 2 } };
+  const groups = comparedGroups(shown);
+  if (groups.length >= 2) {
+    const comparisons = groups.flatMap((group1, index) =>
+      groups.slice(index + 1).map((group2) => ({ group1, group2 })),
+    );
+    analyses.volcano = { comparisons, fc_thresh: Number(value("fc")), p_thresh: Number(value("p")) };
+  }
+  return {
+    imputation: { method: value("imputation") },
+    normalization: { method: value("normalization") },
+    transformation: value("transformation"),
+    scaling: value("scaling"),
+    analyses,
+  };
+}
+
+export function renderStatisticsResult() {
+  const result = analysis.snapshot.results.statistics;
+  if (result && folderKey(result.curation_dir) === folderKey(shown?.curation_dir || ""))
+    renderResult(result);
+}
+
+function svg(tag, attributes = {}, text) {
+  const node = document.createElementNS(SVG, tag);
+  for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+function ticks(lo, hi, chosen) {
+  const span = hi - lo || 1;
+  const magnitude = 10 ** Math.floor(Math.log10(span / 6));
+  const step =
+    chosen > 0 && span / chosen <= 40 ? chosen : [1, 2, 5, 10].map((m) => m * magnitude).find((s) => span / s <= 6);
+  const values = [];
+  for (let v = Math.ceil(lo / step - 1e-9) * step; v <= hi + step * 1e-9; v += step) values.push(Number(v.toPrecision(12)));
+  return { step, values };
+}
+const tickLabel = (value) => (Math.abs(value) >= 1e5 ? scientific(value) : String(value));
+function ellipseOutline({ x, y, major, minor, angle }) {
+  const turn = (angle * Math.PI) / 180;
+  return Array.from({ length: 73 }, (_, step) => {
+    const t = (step / 72) * 2 * Math.PI;
+    return [
+      x + major * Math.cos(turn) * Math.cos(t) - minor * Math.sin(turn) * Math.sin(t),
+      y + major * Math.sin(turn) * Math.cos(t) + minor * Math.cos(turn) * Math.sin(t),
+    ];
+  });
+}
+function domain(values, chosen) {
+  const lo = Math.min(...values), hi = Math.max(...values);
+  const pad = (hi - lo) * 0.06 || 1;
+  const auto = [lo - pad, hi + pad];
+  const low = Number.isFinite(chosen.min) ? chosen.min : auto[0];
+  const high = Number.isFinite(chosen.max) ? chosen.max : auto[1];
+  return low < high ? [low, high] : auto;
+}
+let clipCount = 0;
+function scatter({ label, xTitle, yTitle, points, guides = [], ellipses = [], tags = [], axes }) {
+  const W = 480, H = 360, L = 52, T = 16, IW = W - L - 16, IH = H - T - 50;
+  const outlines = ellipses.map((ellipse) => ({ ...ellipse, outline: ellipseOutline(ellipse) }));
+  const xs = points.map((p) => p.x).concat(guides.filter((g) => g.x !== undefined).map((g) => g.x));
+  const ys = points.map((p) => p.y).concat(guides.filter((g) => g.y !== undefined).map((g) => g.y));
+  for (const { outline } of outlines)
+    for (const [px, py] of outline) { xs.push(px); ys.push(py); }
+  const [x0, x1] = domain(xs, axes.x);
+  const [y0, y1] = domain(ys, axes.y);
+  const x = (v) => L + ((v - x0) / (x1 - x0)) * IW;
+  const y = (v) => T + IH - ((v - y0) / (y1 - y0)) * IH;
+  const yTicks = ticks(y0, y1, axes.y.step), xTicks = ticks(x0, x1, axes.x.step);
+  const clip = `statistics-clip-${++clipCount}`;
+  const root = svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": label });
+  const area = svg("clipPath", { id: clip });
+  area.append(svg("rect", { x: L, y: T, width: IW, height: IH }));
+  root.append(area);
+  for (const v of yTicks.values) {
+    root.append(svg("line", { x1: L, x2: L + IW, y1: y(v), y2: y(v), class: "plot-grid" }));
+    root.append(svg("text", { x: L - 6, y: y(v) + 4, "text-anchor": "end", class: "plot-label" }, tickLabel(v)));
+  }
+  for (const v of xTicks.values)
+    root.append(svg("text", { x: x(v), y: T + IH + 18, "text-anchor": "middle", class: "plot-label" }, tickLabel(v)));
+  const inside = svg("g", { "clip-path": `url(#${clip})` });
+  for (const guide of guides)
+    inside.append(
+      guide.x !== undefined
+        ? svg("line", { x1: x(guide.x), x2: x(guide.x), y1: T, y2: T + IH, class: "plot-guide" })
+        : svg("line", { x1: L, x2: L + IW, y1: y(guide.y), y2: y(guide.y), class: "plot-guide" }),
+    );
+  for (const { outline, color } of outlines)
+    inside.append(
+      svg("path", {
+        d: `M${outline.map(([px, py]) => `${x(px).toFixed(1)},${y(py).toFixed(1)}`).join("L")}Z`,
+        fill: color,
+        stroke: color,
+        class: "plot-ellipse",
+      }),
+    );
+  for (const point of points) {
+    const mark = svg("circle", { cx: x(point.x), cy: y(point.y), r: 4, fill: point.color, class: "plot-point" });
+    mark.append(svg("title", {}, point.title));
+    if (point.open) {
+      mark.setAttribute("tabindex", "0");
+      mark.setAttribute("role", "button");
+      mark.setAttribute("aria-label", point.title);
+      mark.addEventListener("click", point.open);
+      mark.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" || event.key === " ") { event.preventDefault(); point.open(); }
+      });
+    }
+    inside.append(mark);
+  }
+  root.append(inside);
+  root.append(svg("path", { d: `M${L},${T}V${T + IH}H${L + IW}`, class: "plot-axis" }));
+  root.append(svg("text", { x: L + IW / 2, y: H - 8, "text-anchor": "middle", class: "plot-label" }, xTitle));
+  root.append(
+    svg("text", { x: 12, y: T + IH / 2, "text-anchor": "middle", class: "plot-label", transform: `rotate(-90 12 ${T + IH / 2})` }, yTitle),
+  );
+  for (const tag of tags) {
+    const at = tag.corner
+      ? { x: tag.corner === "left" ? L + 8 : L + IW - 8, y: T + 14, anchor: tag.corner === "left" ? "start" : "end" }
+      : { x: Math.min(Math.max(x(tag.x), L + 24), L + IW - 24), y: Math.min(Math.max(y(tag.y) - 6, T + 12), T + IH - 4), anchor: "middle" };
+    root.append(svg("text", { x: at.x, y: at.y, "text-anchor": at.anchor, fill: tag.color, class: "plot-tag" }, tag.text));
+  }
+  return { root, scale: { x: [x0, x1, xTicks.step], y: [y0, y1, yTicks.step] }, frame: { L, T, IW } };
+}
+
+const superscript = (text) => [...text].map((c) => "⁰¹²³⁴⁵⁶⁷⁸⁹⁻"["0123456789-".indexOf(c)]).join("");
+function scientific(value) {
+  if (value === 0) return "0";
+  const power = Math.floor(Math.log10(Math.abs(value)));
+  return `${(value / 10 ** power).toFixed(1)}×10${superscript(String(power))}`;
+}
+function areaScale(edges, { L, T, IW }) {
+  const cell = 18, bar = 12, labels = 50, top = T + 26;
+  const x = L + IW - 8 - labels - bar;
+  const scale = svg("g");
+  scale.append(svg("rect", { x: x - 8, y: T + 4, width: bar + labels + 12, height: top - T + cell * 5 + 6, class: "plot-scale-back" }));
+  scale.append(svg("text", { x: x - 2, y: T + 17, class: "plot-label" }, "中位面積"));
+  for (let level = 1; level <= 5; level++)
+    scale.append(svg("rect", { x, y: top + (5 - level) * cell, width: bar, height: cell, fill: `var(--area-${level})`, class: "plot-scale-cell" }));
+  edges.forEach((edge, i) =>
+    scale.append(svg("text", { x: x + bar + 4, y: top + (5 - i) * cell + 4, class: "plot-label" }, scientific(edge))),
+  );
+  return scale;
+}
+
+const axisChoices = { pca: { x: {}, y: {} }, volcano: { x: {}, y: {} }, adductome: { x: {}, y: {} } };
+const axisInputs = {};
+const charts = {};
+const round = (value) => String(Number(value.toPrecision(3)));
+function buildAxisSettings() {
+  const grid = $("statistics-axes");
+  grid.append(el("span"));
+  for (const axis of ["X", "Y"])
+    for (const name of ["最小", "最大", "間距"]) grid.append(el("span", `${axis} ${name}`));
+  for (const [key, label] of [["pca", "PCA"], ["volcano", "火山圖"], ["adductome", "Adductome Map"]]) {
+    const row = [el("span", label)];
+    axisInputs[key] = { row };
+    for (const axis of ["x", "y"])
+      for (const part of ["min", "max", "step"]) {
+        const input = el("input");
+        input.type = "number";
+        input.step = "any";
+        input.setAttribute("aria-label", `${label} ${axis.toUpperCase()} ${{ min: "最小", max: "最大", step: "間距" }[part]}`);
+        input.addEventListener("change", () => {
+          if (input.value === "") delete axisChoices[key][axis][part];
+          else axisChoices[key][axis][part] = Number(input.value);
+          saveAxes();
+          charts[key]?.();
+        });
+        axisInputs[key][`${axis}-${part}`] = input;
+        row.push(input);
+      }
+    grid.append(...row);
+  }
+  $("statistics-axes-reset").addEventListener("click", () => {
+    for (const key of Object.keys(axisChoices)) axisChoices[key] = { x: {}, y: {} };
+    showAxes();
+    saveAxes();
+    for (const key of Object.keys(axisChoices)) charts[key]?.();
+  });
+}
+function showAxes() {
+  for (const [key, choice] of Object.entries(axisChoices))
+    for (const axis of ["x", "y"])
+      for (const part of ["min", "max", "step"])
+        axisInputs[key][`${axis}-${part}`].value = choice[axis][part] ?? "";
+}
+function loadAxes() {
+  const saved = state.config.preferences.statistics_axes?.[folderKey(shown.curation_dir)] || {};
+  for (const key of Object.keys(axisChoices))
+    axisChoices[key] = { x: { ...saved[key]?.x }, y: { ...saved[key]?.y } };
+  showAxes();
+}
+function saveAxes() {
+  const all = { ...state.config.preferences.statistics_axes };
+  const chosen = Object.entries(axisChoices).filter(([, choice]) => Object.keys({ ...choice.x, ...choice.y }).length);
+  const folder = folderKey(shown.curation_dir);
+  if (chosen.length) all[folder] = Object.fromEntries(chosen);
+  else delete all[folder];
+  state.config.preferences.statistics_axes = all;
+  act(() => api("/api/preferences", { statistics_axes: all }));
+}
+function chartPanel(key, title, draw) {
+  const section = el("section", undefined, "statistics-plot");
+  const heading = el("h3");
+  heading.append(title);
+  const inputs = axisInputs[key];
+  let plot = el("div");
+  const notes = el("p", undefined, "subtle");
+  function render() {
+    const { root, scale, note: text = "" } = draw(axisChoices[key]);
+    for (const axis of scale ? ["x", "y"] : []) {
+      const [lo, hi, step] = scale[axis];
+      inputs[`${axis}-min`].placeholder = round(lo);
+      inputs[`${axis}-max`].placeholder = round(hi);
+      inputs[`${axis}-step`].placeholder = round(step);
+    }
+    plot.replaceWith(root);
+    plot = root;
+    notes.textContent = text;
+    notes.hidden = !text;
+  }
+  charts[key] = render;
+  section.append(heading, plot, notes);
+  render();
+  return section;
+}
+function panel(title, body) {
+  const section = el("section", undefined, "statistics-plot");
+  section.append(el("h3", title), body);
+  return section;
+}
+const unavailable = (method) => `未執行：${method.reason || method.notes?.[0] || "資料不足"}`;
+const volcanoFields = ["statistics-fc", "statistics-p"];
+let comparisonShown = 0;
+
+function showSettings(config) {
+  const value = (key, chosen) => {
+    const select = $(`statistics-${key}`);
+    if ([...select.options].some((option) => option.value === chosen)) select.value = chosen;
+  };
+  value("imputation", config.imputation.method);
+  value("normalization", config.normalization.method);
+  value("transformation", config.transformation);
+  value("scaling", config.scaling);
+  const volcano = config.analyses.volcano;
+  if (volcano?.fc_thresh !== undefined) $("statistics-fc").value = String(volcano.fc_thresh);
+  if (volcano?.p_thresh !== undefined) $("statistics-p").value = String(volcano.p_thresh);
+}
+
+function groupTags(pca, colors) {
+  return [...colors].flatMap(([name, color]) => {
+    const ellipse = pca.ellipses.find((item) => item.group === name);
+    if (ellipse) {
+      const top = ellipseOutline(ellipse).reduce((best, point) => (point[1] > best[1] ? point : best));
+      return [{ x: top[0], y: top[1], text: name, color }];
+    }
+    const members = pca.points.filter((point) => point.group === name);
+    if (!members.length) return [];
+    const top = members.reduce((best, point) => ((point.y ?? 0) > (best.y ?? 0) ? point : best));
+    return [{ x: members.reduce((sum, point) => sum + point.x, 0) / members.length, y: top.y ?? 0, text: name, color }];
+  });
+}
+
+function renderResult(result) {
+  showSettings(result.config);
+  $("statistics-output").textContent = result.output_dir;
+  $("statistics-output").hidden = false;
+  const host = $("statistics-result");
+  for (const key of Object.keys(charts)) delete charts[key];
+  const colors = new Map((shown?.groups || []).map((group) => [group.name, group.color]));
+  const panels = [];
+  const pca = result.methods.pca;
+  if (pca?.points) {
+    const [first, second = 0] = pca.explained;
+    const ellipses = pca.ellipses.map((ellipse) => ({ ...ellipse, color: colors.get(ellipse.group) || "var(--group-other)" }));
+    const tags = groupTags(pca, colors);
+    panels.push(
+      chartPanel("pca", `PCA · ${Math.round(pca.ellipse_level * 100)}% 橢圓`, (axes) =>
+        scatter({
+          label: "PCA scores",
+          xTitle: `PC1 (${(first * 100).toFixed(1)}%)`,
+          yTitle: `PC2 (${(second * 100).toFixed(1)}%)`,
+          points: pca.points.map((point) => ({
+            x: point.x,
+            y: point.y ?? 0,
+            color: colors.get(point.group) || "var(--group-other)",
+            title: `${point.sample} · ${point.group}`,
+          })),
+          ellipses,
+          tags,
+          axes,
+        }),
+      ),
+    );
+  } else if (pca) panels.push(panel("PCA", el("p", unavailable(pca), "subtle")));
+  const features = new Map(result.features.map((feature) => [feature.feature_id, feature]));
+  const where = (id) => `m/z ${features.get(id).mz.toFixed(4)} · RT ${features.get(id).rt.toFixed(2)} min`;
+  const comparisons = result.methods.volcano?.comparisons || [];
+  if (comparisonShown >= comparisons.length) comparisonShown = 0;
+  if (comparisons.length) {
+    let title = "火山圖";
+    if (comparisons.length > 1) {
+      const picker = el("select", undefined, "statistics-comparison");
+      picker.setAttribute("aria-label", "比較");
+      comparisons.forEach((comparison, index) => {
+        const option = el("option", `${comparison.group1} / ${comparison.group2}`);
+        option.value = String(index);
+        picker.append(option);
+      });
+      picker.value = String(comparisonShown);
+      picker.addEventListener("change", () => {
+        comparisonShown = Number(picker.value);
+        charts.volcano();
+      });
+      title = el("span");
+      title.append("火山圖 · ", picker);
+    }
+    panels.push(
+      chartPanel("volcano", title, (axes) => {
+        const comparison = comparisons[comparisonShown];
+        if (!comparison.points) return { root: el("p", unavailable(comparison), "subtle"), scale: null };
+        const { group1, group2 } = comparison;
+        const { fc_thresh: fc, p_thresh: p } = comparison.metrics;
+        const colored = new Map(
+          comparison.points
+            .filter((point) => point.significant && point.log2fc !== null)
+            .map((point) => [point.feature_id, colors.get(point.log2fc > 0 ? group1 : group2)]),
+        );
+        const tested = comparison.points.filter((point) => point.log2fc !== null && point.p !== null);
+        const untested = comparison.points.length - tested.length;
+        const higher = (sign) => tested.filter((point) => point.significant && Math.sign(point.log2fc) === sign).length;
+        return {
+          ...scatter({
+            label: `${group1} 對 ${group2} 火山圖`,
+            xTitle: `log₂ FC (${group1} / ${group2})`,
+            yTitle: "−log₁₀ FDR",
+            guides: [{ x: Math.log2(fc) }, { x: -Math.log2(fc) }, { y: -Math.log10(p) }],
+            points: tested.map((point) => ({
+              x: point.log2fc,
+              y: -Math.log10(Math.max(point.p, 1e-300)),
+              color: colored.get(point.feature_id) || "var(--group-other)",
+              title: `${where(point.feature_id)} · log₂ FC ${point.log2fc.toFixed(2)}`,
+              open: () => openFeature(point.feature_id),
+            })),
+            tags: [
+              { corner: "left", text: `${group2} 較高 ${higher(-1)}`, color: colors.get(group2) },
+              { corner: "right", text: `${group1} 較高 ${higher(1)}`, color: colors.get(group1) },
+            ],
+            axes,
+          }),
+          note: untested ? `${untested} 個特徵無法檢定，未畫出。` : "",
+        };
+      }),
+    );
+  }
+  if (features.size) {
+    panels.push(
+      chartPanel("adductome", "Adductome Map", (axes) => {
+        const { root, scale, frame } = scatter({
+          label: "Adductome Map",
+          xTitle: "RT (min)",
+          yTitle: "m/z",
+          points: [...features.values()]
+            .sort((a, b) => (a.area_level || 0) - (b.area_level || 0))
+            .map((feature) => ({
+              x: feature.rt,
+              y: feature.mz,
+              color: feature.area_level ? `var(--area-${feature.area_level})` : "var(--group-other)",
+              title: `${where(feature.feature_id)} · 中位面積 ${feature.area === null ? "—" : scientific(feature.area)}`,
+              open: () => openFeature(feature.feature_id),
+            })),
+          axes,
+        });
+        root.append(areaScale(result.area_edges, frame));
+        return { root, scale };
+      }),
+    );
+  }
+  host.replaceChildren(el("div", undefined, "statistics-panels"));
+  host.firstElementChild.append(...panels);
+  for (const [key, inputs] of Object.entries(axisInputs))
+    for (const cell of inputs.row) cell.hidden = !charts[key];
+  host.hidden = false;
+}
+
+export function bindStatistics() {
+  buildAxisSettings();
+  document.addEventListener("xic:review-loaded", (event) => showStatistics(event.detail.curation));
+  $("statistics-edit").addEventListener("click", () => editSettings($("statistics-form").hidden));
+  $("statistics-form").addEventListener("invalid", () => editSettings(true), true);
+  $("statistics-form").addEventListener("change", (event) => {
+    if (!$("statistics-result").hidden && !event.target.closest(".statistics-axes-field"))
+      $("statistics-start").click();
+  });
+  bindJobButton($("statistics-start"), async () => {
+    failure("");
+    let chosen;
+    try {
+      chosen = settings();
+    } catch (error) {
+      editSettings(true);
+      failure(error.message);
+      return;
+    }
+    try {
+      await analysis.start("statistics", { curation_dir: shown.curation_dir, settings: chosen });
+    } catch (error) {
+      failure(error.message);
+    }
+  });
+}

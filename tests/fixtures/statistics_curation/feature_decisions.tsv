@@ -1,0 +1,6 @@
+source_matrix_row_index	feature_id	Mz	RT	istd_label	finite_count	eligible_sample_count	finite_fraction	finite_fraction_decision	finite_fraction_reason	decision	decision_reason
+1	F000017	101.0000	2.5		4	4	1.0	keep	finite_fraction_at_or_above_minimum	keep	kept_by_all_steps
+2	F000002	102.0000	2.6		0	4	0.0	drop	finite_fraction_below_minimum	drop	dropped_by:finite_fraction
+3	F000081	101.0000	2.5		4	4	1.0	keep	finite_fraction_at_or_above_minimum	keep	kept_by_all_steps
+4	F000004	104.0000	3.1		4	4	1.0	keep	finite_fraction_at_or_above_minimum	keep	kept_by_all_steps
+5	F000125	105.0000	3.3		3	4	0.75	keep	finite_fraction_at_or_above_minimum	keep	kept_by_all_steps

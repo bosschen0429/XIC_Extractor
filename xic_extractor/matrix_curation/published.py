@@ -13,6 +13,7 @@ from xic_extractor.tabular_io import read_delimited_rows
 SUMMARY_NAME = "matrix_curation_summary.json"
 CURATED_MATRIX_NAME = "analysis_matrix.tsv"
 DECISIONS_NAME = "feature_decisions.tsv"
+SAMPLES_NAME = "sample_metadata.tsv"
 FOLDER_PREFIX = "matrix_curation_"
 
 ISOTOPE_NAMES = {

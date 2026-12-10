@@ -14,6 +14,8 @@ from pathlib import Path, PurePosixPath
 
 import pytest
 
+from xic_extractor.statistics.analysis import SUPPORTED_METHODS
+
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 SPEC_PATH = PROJECT_ROOT / "packaging" / "xic_extractor.spec"
 TARGET_TEMPLATE_RELATIVE = (
@@ -622,6 +624,7 @@ def test_final_pyinstaller_archive_runs_html_workbench_smoke(
     assert report["status"] == "passed"
     assert report["frozen"] and report["server_started"] and report["preset_roundtrip"]
     assert report["measurement_kernels"] == bool(kernels)
+    assert report["statistics_methods"] == sorted(SUPPORTED_METHODS)
     assert report["user_guide"]
     assert Path(report["executable"]).resolve() == executable.resolve()
     assert report["resources"]["target_rows"] > 0

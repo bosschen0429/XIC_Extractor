@@ -1,5 +1,6 @@
 "use strict";
 import { bindCuration, curation, prepareResult } from "./analysis_curation.js";
+import { bindStatistics, showStatistics } from "./analysis_statistics.js";
 import { bindTools } from "./analysis_tools.js";
 import { bindJobs, renderJob } from "./analysis_jobs.js";
 import { bindReader, renderReaderSetup } from "./analysis_reader.js";
@@ -202,6 +203,7 @@ try {
   const observeAnalysis = bindJobs(state.config.analysis);
   bindTools();
   bindCuration();
+  bindStatistics();
   bindShell();
   targetCount();
   renderRoleSummary("targeted");
@@ -218,6 +220,7 @@ try {
   const initialReview = await ready;
   if (initialReview?.page) {
     prepareResult(initialReview.page);
+    showStatistics(initialReview.page.curation);
     if (reloadedOnResult || initialReview.opened) showMode("result");
     if (reloadedOnResult) resumePosition();
   } else if (reloadedOnResult || (!initialReview && (await session).defaults.source)) {
