@@ -40,6 +40,19 @@ def test_volcano_fold_change_follows_most_pairs_not_an_outlier():
     )
 
 
+def test_volcano_significance_needs_both_fdr_and_fold_change():
+    df = pd.DataFrame(
+        {
+            "small": [15, 16, 17, 18, 19, 10, 11, 12, 13, 14],
+            "large": [40, 41, 42, 43, 44, 10, 11, 12, 13, 14],
+        }
+    )
+    rows = volcano_analysis(df, ["A"] * 5 + ["B"] * 5, "A", "B", fc_thresh=2.0)
+    rows = rows.result_df.set_index("Feature")
+    assert (rows["pvalue_adj"] < 0.05).all()
+    assert rows["significant"].to_dict() == {"small": False, "large": True}
+
+
 @pytest.mark.parametrize(
     ("values1", "values2", "expected"),
     [

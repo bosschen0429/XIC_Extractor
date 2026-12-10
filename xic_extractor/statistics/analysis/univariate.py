@@ -1,6 +1,7 @@
 """Two-group volcano analysis: Mann-Whitney U test with Benjamini-Hochberg FDR
 within each comparison, and the median of all cross-group ratios as the fold
-change, so a point's side agrees with the rank test."""
+change, so a point's side agrees with the rank test. A feature is significant
+when it passes both the FDR and the fold-change threshold."""
 
 from __future__ import annotations
 
@@ -22,17 +23,19 @@ class VolcanoResult:
         result_df: pd.DataFrame,
         group1: str,
         group2: str,
+        fc_thresh: float,
         p_thresh: float,
     ):
         self.result_df = result_df
         self.group1 = group1
         self.group2 = group2
+        self.fc_thresh = fc_thresh
         self.p_thresh = p_thresh
 
     def public_output(self) -> PublicOutput:
         return PublicOutput.from_fields(
             self,
-            metrics=("group1", "group2", "p_thresh"),
+            metrics=("group1", "group2", "fc_thresh", "p_thresh"),
             tables={"features": self.result_df},
         )
 
@@ -75,6 +78,7 @@ def volcano_analysis(
     labels,
     group1: str,
     group2: str,
+    fc_thresh: float = 2.0,
     p_thresh: float = 0.05,
     fc_df: pd.DataFrame | None = None,
 ) -> VolcanoResult:
@@ -115,7 +119,8 @@ def volcano_analysis(
     pvals_raw = np.array(pvals_raw, dtype=float)
     pvals_adj = benjamini_hochberg(pvals_raw)
     significant = (
-        (pvals_adj < p_thresh)
+        (np.abs(np.asarray(log2fc)) >= np.log2(fc_thresh))
+        & (pvals_adj < p_thresh)
         & (np.asarray(statuses) == "ok")
         & np.isin(fc_status, ["ok", "zero_numerator", "zero_denominator"])
     )
@@ -131,16 +136,18 @@ def volcano_analysis(
             "test_reason": reasons,
         }
     )
-    return VolcanoResult(result_df, group1, group2, p_thresh)
+    return VolcanoResult(result_df, group1, group2, fc_thresh, p_thresh)
 
 
 def analyze(inputs: StudyInputs, options: dict) -> tuple[MethodResult, ...]:
     """One volcano result per listed comparison, each its own FDR family."""
-    check_options("volcano", options, comparisons=list, p_thresh=float)
+    check_options("volcano", options, comparisons=list, fc_thresh=float, p_thresh=float)
     shared = dict(options)
     comparisons = shared.pop("comparisons", [])
     if not comparisons:
         raise ValueError("volcano requires at least one comparison")
+    if not shared.get("fc_thresh", 2.0) >= 1:
+        raise ValueError("volcano.fc_thresh must be at least 1")
     if not 0 < shared.get("p_thresh", 0.05) <= 1:
         raise ValueError("volcano.p_thresh must be above 0 and at most 1")
     seen = set()

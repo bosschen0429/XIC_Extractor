@@ -86,7 +86,7 @@ Statistics 在一份已發布的整理矩陣上做前處理與統計分析（入
 - **輸入只有整理資料夾**：`analysis_matrix.tsv`、`feature_decisions.tsv` 的保留列與 `sample_metadata.tsv`；缺樣本資訊即拒絕。Workbench 分析的是檢閱目前依據的那份整理結果，圖上的特徵可直接開回檢閱。
 - **樣本角色**：只有未排除的研究樣本（`sample`）進入分析；`qc` 只參與補值、正規化與轉換（QC-PQN 以 QC 中位數為參考；glog 常數取自研究與 QC 樣本），不進入縮放與分析；`blank`、`std`、`other` 不參與。
 - **前處理全為明確選擇**：Workbench 預設 最小值 ÷ 5、QC-PQN、glog2、Pareto，皆可改，所用設定存於結果摘要。補值、正規化或轉換若改動樣本或特徵順序、或把有限值變成未定義值即中止。
-- **方法**：PCA（含各組 95% 橢圓）與火山圖（Mann–Whitney 檢定，Benjamini–Hochberg FDR，顯著只看 FDR 門檻），只依賴 numpy 與 scipy。火山圖依設定的 `comparisons` 清單逐對計算，每對各自一個 FDR 校正範圍，結果與單獨跑該對相同；Workbench 列出有名稱組別的所有兩兩配對（依組別順序，前者為分子），未填組別的研究樣本只進 PCA。`comparisons.csv` 逐特徵並排各對結果。
+- **方法**：PCA（含各組 95% 橢圓）與火山圖（Mann–Whitney 檢定，Benjamini–Hochberg FDR，FDR 與倍數門檻都過才算顯著），只依賴 numpy 與 scipy。火山圖依設定的 `comparisons` 清單逐對計算，每對各自一個 FDR 校正範圍，結果與單獨跑該對相同；Workbench 列出有名稱組別的所有兩兩配對（依組別順序，前者為分子），未填組別的研究樣本只進 PCA。`comparisons.csv` 逐特徵並排各對結果。
 - **公開表格**：身分欄一律為 `feature_id`、`sample`、`group`；`statistics_summary.json` 最後寫出，代表該次結果完整。
 
 ### 核心規則與理由
