@@ -472,6 +472,10 @@ export function bindStatistics() {
   document.addEventListener("xic:review-loaded", (event) => showStatistics(event.detail.curation));
   $("statistics-edit").addEventListener("click", () => editSettings($("statistics-form").hidden));
   $("statistics-form").addEventListener("invalid", () => editSettings(true), true);
+  $("statistics-form").addEventListener("change", (event) => {
+    if (!$("statistics-result").hidden && !event.target.closest(".statistics-axes-field"))
+      $("statistics-start").click();
+  });
   bindJobButton($("statistics-start"), async () => {
     failure("");
     let chosen;

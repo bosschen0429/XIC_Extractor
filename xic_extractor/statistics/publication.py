@@ -21,7 +21,7 @@ COMPARISONS_NAME = "comparisons.csv"
 
 
 def default_output_dir(curation_dir: Path) -> Path:
-    return curation_dir / f"{FOLDER_PREFIX}{datetime.now():%Y%m%d_%H%M%S}"
+    return curation_dir / f"{FOLDER_PREFIX}{datetime.now():%Y%m%d_%H%M%S_%f}"
 
 
 def _json_value(value: Any) -> Any:
