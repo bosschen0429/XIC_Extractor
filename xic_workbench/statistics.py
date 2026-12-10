@@ -7,6 +7,8 @@ import math
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import numpy as np
+
 from xic_extractor.tabular_io import read_delimited_rows
 from xic_inspector.rendering.group_colors import group_colors
 
@@ -107,23 +109,38 @@ def read_statistics(folder: Path, matrix: CuratedMatrix) -> dict[str, Any]:
                 )
             ]
         }
+    areas = matrix.values.loc[matrix.study_samples].median().to_numpy()
+    edges = np.nanquantile(areas, AREA_QUANTILES)
     return {
         "features": [
             {
                 "feature_id": feature_id,
                 "mz": float(mz),
                 "rt": float(rt),
+                "area": None if np.isnan(area) else float(area),
+                "area_level": None
+                if np.isnan(area)
+                else int(np.searchsorted(edges, area, side="right")) + 1,
             }
-            for feature_id, mz, rt in matrix.features[
-                ["feature_id", "Mz", "RT"]
-            ].itertuples(index=False)
+            for (feature_id, mz, rt), area in zip(
+                matrix.features[["feature_id", "Mz", "RT"]].itertuples(index=False),
+                areas,
+                strict=True,
+            )
         ],
+        "area_edges": [float(edge) for edge in edges],
         "output_dir": str(folder),
         "curation_dir": summary["curation_dir"],
         "config": summary["config"],
         "methods": methods,
         "published_paths": [str(summary_path)],
     }
+
+
+AREA_QUANTILES = (0.2, 0.4, 0.6, 0.8)
+"""Cuts between the five area levels of the Adductome Map: each level holds a
+fifth of the features, ranked by median area over the study samples that
+measured them."""
 
 
 def _status(method: dict[str, Any]) -> dict[str, Any]:

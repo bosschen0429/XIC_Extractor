@@ -189,8 +189,14 @@ def test_workbench_runs_and_reopens_statistics_on_a_written_curation(tmp_path):
     complete = volcano["F000003"]
     assert complete["log2fc"] == pytest.approx(-1.0)
     assert result["features"] == [
-        {"feature_id": "F000002", "mz": 102.0, "rt": 2.5},
-        {"feature_id": "F000003", "mz": 103.0, "rt": 2.5},
+        {"feature_id": "F000002", "mz": 102.0, "rt": 2.5, "area": 3.0, "area_level": 1},
+        {
+            "feature_id": "F000003",
+            "mz": 103.0,
+            "rt": 2.5,
+            "area": 20.0,
+            "area_level": 5,
+        },
     ]
     assert complete["p"] is None and complete["test_status"] == "unavailable"
     assert reopened[1]["result"] == result

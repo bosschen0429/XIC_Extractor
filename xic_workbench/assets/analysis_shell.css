@@ -694,6 +694,25 @@
   stroke-width: 2;
   outline: none;
 }
+.statistics-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.875rem;
+  margin: 0.25rem 0 0;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+.statistics-legend span:first-child {
+  color: var(--ink);
+  font-weight: 600;
+}
+.statistics-legend i {
+  display: inline-block;
+  width: 0.625rem;
+  height: 0.625rem;
+  margin-right: 0.3rem;
+  border-radius: 50%;
+}
 .statistics-plot .plot-tag {
   font-size: 0.75rem;
   font-weight: 600;

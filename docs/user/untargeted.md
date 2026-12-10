@@ -71,14 +71,14 @@
 
 整理矩陣存檔後，同一頁下方會出現 **統計** 卡片，直接在檢閱中的這份整理結果上做 PCA、火山圖與 Adductome Map：
 
-![Untargeted 統計卡片：76 個研究樣本的 PCA 依 Tumor、Normal、Benign fat 上色，旁邊是 Tumor 對 Normal 的火山圖，下方是依 RT 與 m/z 排開的 Adductome Map（單色）](assets/untargeted-statistics.png)
+![Untargeted 統計卡片：76 個研究樣本的 PCA 依 Tumor、Normal、Benign fat 上色，旁邊是 Tumor 對 Normal 的火山圖，下方是依 RT 與 m/z 排開、依中位面積分五級上色的 Adductome Map](assets/untargeted-statistics.png)
 
 以這批 254 個特徵、76 個研究樣本（Tumor 28、Normal 28、Benign fat 20，另有 7 針 pooled QC）為例：
 
 1. **設定**：按 **設定** 展開這次統計的參數與存放位置；有結果後改任何參數都會自動重算（這批約 2 秒），不必再按 **執行統計**。前處理預設依序補缺值（每個特徵的最小值 ÷ 5）、以 QC 中位數做 PQN 標準化、glog2 轉換、Pareto 縮放；QC 只參與前處理，不進入 PCA 與檢定。
 2. **PCA**：每點是一個研究樣本，依組別上色；橢圓是各組 95% 範圍（常態假設下預期涵蓋該組 95% 樣本，不到 3 個樣本的組不畫）。這批 Tumor 集中在左下、Benign fat 在右側，Normal 散得最開、與兩者都有重疊。
 3. **火山圖**：一次執行就比完所有組別兩兩配對（依組別順序，前者為分子），標題旁的選單切換要看哪一對，不必重跑；這批有 Tumor / Normal、Tumor / Benign fat、Normal / Benign fat 三對。橫軸是兩組平均值的 log2 倍數，縱軸是 FDR 校正後的 −log10 p；虛線是設定裡的 **倍數 ≥**、**FDR <** 門檻，過門檻的點用較高那組的顏色，兩上角是各組較高的特徵數。**點任一點就開啟該特徵的檢閱**，先看曲線再下結論。某組有效值不到 2 針的特徵無法檢定，不畫出，數量寫在圖下。切到 Tumor / Benign fat，兩角變成 Benign fat 較高 65、Tumor 較高 66。
-4. **Adductome Map**：每點是一個特徵，橫軸 RT、縱軸 m/z，呈現整理後特徵的分布，與比較組無關；點一下同樣開啟檢閱。
+4. **Adductome Map**：每點是一個特徵，橫軸 RT、縱軸 m/z；顏色是研究樣本的中位面積，依大小分成五級、每級約五分之一的特徵，由橘、紅、紫到深藍漸強（各級範圍見圖下），與比較組無關。這批 RT 42 min 之後的 18 個特徵有 15 個落在最強的兩級。點一下同樣開啟檢閱。
 
 **設定** 裡的 **座標軸** 可指定每張圖 X、Y 的範圍與間距（例如 Adductome Map 的 RT 填 0–60，涵蓋完整分析時間），留白即自動，不必重跑；這些範圍隨這份整理結果保存，重開後沿用。每次執行或重算都在整理資料夾內另存 `statistics_<日期>_<時間>/`；重開這份結果時會讀回最新一次與當時的設定。
 

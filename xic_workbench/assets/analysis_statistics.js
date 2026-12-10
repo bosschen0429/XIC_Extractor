@@ -221,6 +221,25 @@ function scatter({ label, xTitle, yTitle, points, guides = [], ellipses = [], ta
   return { root, scale: { x: [x0, x1, xTicks.step], y: [y0, y1, yTicks.step] } };
 }
 
+const superscript = (text) => [...text].map((c) => "⁰¹²³⁴⁵⁶⁷⁸⁹⁻"["0123456789-".indexOf(c)]).join("");
+function area(value) {
+  const power = Math.floor(Math.log10(value));
+  return `${(value / 10 ** power).toFixed(1)}×10${superscript(String(power))}`;
+}
+function areaLegend(edges) {
+  const legend = el("p", undefined, "statistics-legend");
+  legend.append(el("span", "中位面積"));
+  const ranges = [`< ${area(edges[0])}`, ...edges.slice(1).map((edge, i) => `${area(edges[i])}–${area(edge)}`), `≥ ${area(edges.at(-1))}`];
+  ranges.forEach((text, i) => {
+    const item = el("span");
+    const swatch = el("i");
+    swatch.style.background = `var(--area-${i + 1})`;
+    item.append(swatch, text);
+    legend.append(item);
+  });
+  return legend;
+}
+
 const axisChoices = { pca: { x: {}, y: {} }, volcano: { x: {}, y: {} }, adductome: { x: {}, y: {} } };
 const axisInputs = {};
 const charts = {};
@@ -436,21 +455,26 @@ function renderResult(result) {
   }
   if (features.size) {
     panels.push(
-      chartPanel("adductome", "Adductome Map", (axes) =>
-        scatter({
+      chartPanel("adductome", "Adductome Map", (axes) => {
+        const { root, scale } = scatter({
           label: "Adductome Map",
           xTitle: "RT (min)",
           yTitle: "m/z",
-          points: [...features.values()].map((feature) => ({
-            x: feature.rt,
-            y: feature.mz,
-            color: "var(--ink)",
-            title: where(feature.feature_id),
-            open: () => openFeature(feature.feature_id),
-          })),
+          points: [...features.values()]
+            .sort((a, b) => (a.area_level || 0) - (b.area_level || 0))
+            .map((feature) => ({
+              x: feature.rt,
+              y: feature.mz,
+              color: feature.area_level ? `var(--area-${feature.area_level})` : "var(--group-other)",
+              title: `${where(feature.feature_id)} · 中位面積 ${feature.area === null ? "—" : area(feature.area)}`,
+              open: () => openFeature(feature.feature_id),
+            })),
           axes,
-        }),
-      ),
+        });
+        const figure = el("div");
+        figure.append(root, areaLegend(result.area_edges));
+        return { root: figure, scale };
+      }),
     );
   }
   host.replaceChildren(el("div", undefined, "statistics-panels"));

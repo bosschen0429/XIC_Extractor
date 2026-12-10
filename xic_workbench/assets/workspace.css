@@ -17,6 +17,11 @@
   --ring: 0 0 0 1px rgb(16 28 26 / 9%), 0 2px 2px rgb(16 28 26 / 4%);
   --ring-raised: 0 0 0 1px rgb(16 28 26 / 9%), 0 2px 2px rgb(16 28 26 / 4%),
     0 10px 20px -10px rgb(16 28 26 / 14%);
+  --area-1: #fda16b;
+  --area-2: #d16a75;
+  --area-3: #93427c;
+  --area-4: #4e2573;
+  --area-5: #0a0755;
   --radius: 12px;
   --radius-sm: 6px;
   --topbar-h: 3.5rem;
@@ -25,6 +30,11 @@
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
+  --area-1: #733699;
+  --area-2: #ba4885;
+  --area-3: #ec6e5c;
+  --area-4: #fda82e;
+  --area-5: #e8ea5e;
   --field: #181b20;
   --field-border: #454c59;
   --accent-line: #3d5373;
