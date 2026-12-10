@@ -1,11 +1,12 @@
-"""Two-group volcano analysis: group-mean fold change, Student's t-test and
-Benjamini-Hochberg FDR within each comparison."""
+"""Two-group volcano analysis: Mann-Whitney U test with Benjamini-Hochberg FDR
+within each comparison, and the median of all cross-group ratios as the fold
+change, so a point's side agrees with the rank test."""
 
 from __future__ import annotations
 
 import numpy as np
 import pandas as pd
-from scipy.stats import ttest_ind
+from scipy.stats import mannwhitneyu
 
 from xic_extractor.statistics.analysis.contract import (
     MethodResult,
@@ -21,44 +22,41 @@ class VolcanoResult:
         result_df: pd.DataFrame,
         group1: str,
         group2: str,
-        fc_thresh: float,
         p_thresh: float,
     ):
         self.result_df = result_df
         self.group1 = group1
         self.group2 = group2
-        self.fc_thresh = fc_thresh
         self.p_thresh = p_thresh
 
     def public_output(self) -> PublicOutput:
         return PublicOutput.from_fields(
             self,
-            metrics=("group1", "group2", "fc_thresh", "p_thresh"),
+            metrics=("group1", "group2", "p_thresh"),
             tables={"features": self.result_df},
         )
 
 
-def _log2fc_with_status(
-    mean1: pd.Series, mean2: pd.Series
-) -> tuple[pd.Series, pd.Series]:
-    """Exact group-mean ratio, with explicit status for undefined intensities."""
-    status = pd.Series("ok", index=mean1.index, dtype=object)
-    missing = mean1.isna() | mean2.isna()
-    negative = (mean1 < 0) | (mean2 < 0)
-    both_zero = (mean1 == 0) & (mean2 == 0)
-    zero_numerator = (mean1 == 0) & (mean2 > 0)
-    zero_denominator = (mean1 > 0) & (mean2 == 0)
-    status.loc[missing] = "missing_group_mean"
-    status.loc[negative & ~missing] = "nonpositive_intensity"
-    status.loc[both_zero] = "both_zero"
-    status.loc[zero_numerator] = "zero_numerator"
-    status.loc[zero_denominator] = "zero_denominator"
-    log2fc = pd.Series(np.nan, index=mean1.index, dtype=float)
-    positive = status.eq("ok")
-    log2fc.loc[positive] = np.log2(mean1.loc[positive] / mean2.loc[positive])
-    log2fc.loc[zero_numerator] = -np.inf
-    log2fc.loc[zero_denominator] = np.inf
-    return log2fc, status
+def median_ratio_log2fc(values1: np.ndarray, values2: np.ndarray) -> tuple[float, str]:
+    """log2 of the median of every group1 / group2 ratio, the scale estimate
+    that matches the Mann-Whitney test, with a status when it is undefined."""
+    values1 = values1[~np.isnan(values1)]
+    values2 = values2[~np.isnan(values2)]
+    if not len(values1) or not len(values2):
+        return np.nan, "no_values"
+    if (values1 < 0).any() or (values2 < 0).any():
+        return np.nan, "nonpositive_intensity"
+    with np.errstate(divide="ignore", invalid="ignore"):
+        ratios = np.divide.outer(values1, values2).ravel()
+    ratios = ratios[~np.isnan(ratios)]
+    if not len(ratios):
+        return np.nan, "both_zero"
+    median = float(np.median(ratios))
+    if median == 0:
+        return -np.inf, "zero_numerator"
+    if np.isinf(median):
+        return np.inf, "zero_denominator"
+    return float(np.log2(median)), "ok"
 
 
 def benjamini_hochberg(pvalues: np.ndarray) -> np.ndarray:
@@ -77,7 +75,6 @@ def volcano_analysis(
     labels,
     group1: str,
     group2: str,
-    fc_thresh: float = 2.0,
     p_thresh: float = 0.05,
     fc_df: pd.DataFrame | None = None,
 ) -> VolcanoResult:
@@ -85,12 +82,17 @@ def volcano_analysis(
     labels_arr = np.asarray(labels)
     in1, in2 = labels_arr == group1, labels_arr == group2
     source = df if fc_df is None else fc_df.reindex(index=df.index, columns=df.columns)
-    log2fc, fc_status = _log2fc_with_status(source[in1].mean(), source[in2].mean())
-
+    log2fc = []
+    fc_status = []
     pvals_raw = []
     statuses = []
     reasons = []
     for col in df.columns:
+        fold, fold_status = median_ratio_log2fc(
+            source.loc[in1, col].to_numpy(float), source.loc[in2, col].to_numpy(float)
+        )
+        log2fc.append(fold)
+        fc_status.append(fold_status)
         v1 = df.loc[in1, col].dropna().values
         v2 = df.loc[in2, col].dropna().values
         if len(v1) < 2 or len(v2) < 2:
@@ -99,7 +101,7 @@ def volcano_analysis(
             reasons.append("fewer_than_two_observations_in_group")
             continue
         try:
-            _, pvalue = ttest_ind(v1, v2)
+            _, pvalue = mannwhitneyu(v1, v2, alternative="two-sided")
             if not np.isfinite(pvalue):
                 raise ValueError("nonfinite_test_result")
             pvals_raw.append(float(pvalue))
@@ -113,35 +115,32 @@ def volcano_analysis(
     pvals_raw = np.array(pvals_raw, dtype=float)
     pvals_adj = benjamini_hochberg(pvals_raw)
     significant = (
-        (np.abs(log2fc) >= np.log2(fc_thresh))
-        & (pvals_adj < p_thresh)
+        (pvals_adj < p_thresh)
         & (np.asarray(statuses) == "ok")
-        & fc_status.isin(["ok", "zero_numerator", "zero_denominator"])
+        & np.isin(fc_status, ["ok", "zero_numerator", "zero_denominator"])
     )
     result_df = pd.DataFrame(
         {
             "Feature": df.columns,
-            "log2FC": log2fc.values,
-            "fc_status": fc_status.values,
+            "log2FC": log2fc,
+            "fc_status": fc_status,
             "pvalue": pvals_raw,
             "pvalue_adj": pvals_adj,
-            "significant": significant.values,
+            "significant": significant,
             "test_status": statuses,
             "test_reason": reasons,
         }
     )
-    return VolcanoResult(result_df, group1, group2, fc_thresh, p_thresh)
+    return VolcanoResult(result_df, group1, group2, p_thresh)
 
 
 def analyze(inputs: StudyInputs, options: dict) -> tuple[MethodResult, ...]:
     """One volcano result per listed comparison, each its own FDR family."""
-    check_options("volcano", options, comparisons=list, fc_thresh=float, p_thresh=float)
+    check_options("volcano", options, comparisons=list, p_thresh=float)
     shared = dict(options)
     comparisons = shared.pop("comparisons", [])
     if not comparisons:
         raise ValueError("volcano requires at least one comparison")
-    if not shared.get("fc_thresh", 2.0) >= 1:
-        raise ValueError("volcano.fc_thresh must be at least 1")
     if not 0 < shared.get("p_thresh", 0.05) <= 1:
         raise ValueError("volcano.p_thresh must be above 0 and at most 1")
     seen = set()

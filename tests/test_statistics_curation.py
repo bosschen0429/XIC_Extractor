@@ -7,7 +7,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from scipy.stats import ttest_ind
+from scipy.stats import mannwhitneyu
 
 from xic_extractor.statistics.inputs import read_curated_matrix
 from xic_extractor.statistics.publication import write_statistics
@@ -55,15 +55,16 @@ def test_statistics_publish_pqn_and_compare_only_study_samples(tmp_path):
     }
     a = np.array([10 / 0.7, 12 / 1.5])
     b = np.array([20 / 1.25, 24 / 2.4])
+    log2fc = np.log2(np.median(np.divide.outer(a, b)))
     first = volcano["F000017"]
-    assert float(first["log2FC"]) == pytest.approx(np.log2(a.mean() / b.mean()))
-    assert float(first["pvalue"]) == pytest.approx(ttest_ind(a, b).pvalue)
+    assert float(first["log2FC"]) == pytest.approx(log2fc)
+    assert float(first["pvalue"]) == pytest.approx(
+        mannwhitneyu(a, b, alternative="two-sided").pvalue
+    )
     assert volcano["F000004"]["fc_status"] == "both_zero"
     with (output / "comparisons.csv").open(encoding="utf-8-sig", newline="") as file:
         table = {row["feature_id"]: row for row in csv.DictReader(file)}
-    assert float(table["F000017"]["A/B log2FC"]) == pytest.approx(
-        np.log2(a.mean() / b.mean())
-    )
+    assert float(table["F000017"]["A/B log2FC"]) == pytest.approx(log2fc)
     assert table["F000017"]["A/B FDR"] == first["pvalue_adj"]
 
 

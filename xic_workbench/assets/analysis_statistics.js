@@ -100,7 +100,7 @@ function settings() {
     const comparisons = groups.flatMap((group1, index) =>
       groups.slice(index + 1).map((group2) => ({ group1, group2 })),
     );
-    analyses.volcano = { comparisons, fc_thresh: Number(value("fc")), p_thresh: Number(value("p")) };
+    analyses.volcano = { comparisons, p_thresh: Number(value("p")) };
   }
   return {
     imputation: { method: value("imputation") },
@@ -328,7 +328,7 @@ function panel(title, body) {
   return section;
 }
 const unavailable = (method) => `未執行：${method.reason || method.notes?.[0] || "資料不足"}`;
-const volcanoFields = ["statistics-fc", "statistics-p"];
+const volcanoFields = ["statistics-p"];
 let comparisonShown = 0;
 
 function showSettings(config) {
@@ -340,11 +340,8 @@ function showSettings(config) {
   value("normalization", config.normalization.method);
   value("transformation", config.transformation);
   value("scaling", config.scaling);
-  const volcano = config.analyses.volcano;
-  if (volcano) {
-    if (volcano.fc_thresh !== undefined) $("statistics-fc").value = String(volcano.fc_thresh);
-    if (volcano.p_thresh !== undefined) $("statistics-p").value = String(volcano.p_thresh);
-  }
+  const p = config.analyses.volcano?.p_thresh;
+  if (p !== undefined) $("statistics-p").value = String(p);
 }
 
 function groupTags(pca, colors) {
@@ -420,7 +417,7 @@ function renderResult(result) {
         const comparison = comparisons[comparisonShown];
         if (!comparison.points) return { root: el("p", unavailable(comparison), "subtle"), scale: null };
         const { group1, group2 } = comparison;
-        const { fc_thresh: fc, p_thresh: p } = comparison.metrics;
+        const { p_thresh: p } = comparison.metrics;
         const colored = new Map(
           comparison.points
             .filter((point) => point.significant && point.log2fc !== null)
@@ -434,7 +431,7 @@ function renderResult(result) {
             label: `${group1} 對 ${group2} 火山圖`,
             xTitle: `log₂ FC (${group1} / ${group2})`,
             yTitle: "−log₁₀ FDR",
-            guides: [{ x: Math.log2(fc) }, { x: -Math.log2(fc) }, { y: -Math.log10(p) }],
+            guides: [{ y: -Math.log10(p) }],
             points: tested.map((point) => ({
               x: point.log2fc,
               y: -Math.log10(Math.max(point.p, 1e-300)),

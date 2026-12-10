@@ -3,10 +3,12 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 import pytest
+from scipy.stats import mannwhitneyu
 
 from xic_extractor.statistics.analysis.pca import PCAResult, run_pca
 from xic_extractor.statistics.analysis.univariate import (
     benjamini_hochberg,
+    median_ratio_log2fc,
     volcano_analysis,
 )
 
@@ -27,25 +29,39 @@ def test_volcano_keeps_untestable_features_apart_from_nonsignificant():
     assert not rows.significant.any()
 
 
-def test_volcano_fold_change_is_the_group_mean_ratio():
-    df = pd.DataFrame(
-        {
-            "positive": [10, 10, 10, 5, 5, 5],
-            "zero_num": [0, 0, 0, 5, 5, 5],
-            "zero_den": [5, 5, 5, 0, 0, 0],
-            "both_zero": [0, 0, 0, 0, 0, 0],
-            "negative": [-2, -2, -2, 5, 5, 5],
-        }
+def test_volcano_fold_change_follows_most_pairs_not_an_outlier():
+    """One high A sample lifts A's mean above B's, but 20 of the 25 A/B ratios
+    are 0.5, so the fold change points down with the rank test."""
+    df = pd.DataFrame({"F": [1, 1, 1, 1, 40, 2, 2, 2, 2, 2]})
+    rows = volcano_analysis(df, ["A"] * 5 + ["B"] * 5, "A", "B").result_df
+    assert rows.loc[0, "log2FC"] == pytest.approx(-1.0)
+    assert rows.loc[0, "pvalue"] == pytest.approx(
+        mannwhitneyu([1, 1, 1, 1, 40], [2] * 5, alternative="two-sided").pvalue
     )
-    rows = volcano_analysis(df, ["A"] * 3 + ["B"] * 3, "A", "B")
-    rows = rows.result_df.set_index("Feature")
-    assert rows.loc["positive", "log2FC"] == pytest.approx(1.0)
-    assert rows.loc["zero_num", "log2FC"] == -np.inf
-    assert rows.loc["zero_den", "log2FC"] == np.inf
-    assert rows.loc["both_zero", "fc_status"] == "both_zero"
-    assert rows.loc["negative", "fc_status"] == "nonpositive_intensity"
-    assert rows.loc[["zero_num", "zero_den"], "significant"].all()
-    assert not rows.loc[["both_zero", "negative"], "significant"].any()
+
+
+@pytest.mark.parametrize(
+    ("values1", "values2", "expected"),
+    [
+        ([4, 4, 16], [2, 1], (2.0, "ok")),
+        ([0, 0], [5, 5], (-np.inf, "zero_numerator")),
+        ([5, 5], [0, 0], (np.inf, "zero_denominator")),
+        ([0, 0], [0, 0], (None, "both_zero")),
+        ([-2, 1], [5, 5], (None, "nonpositive_intensity")),
+        ([np.nan, np.nan], [5, 5], (None, "no_values")),
+    ],
+)
+def test_median_ratio_reports_why_a_fold_change_is_undefined(
+    values1, values2, expected
+):
+    log2fc, status = median_ratio_log2fc(
+        np.array(values1, float), np.array(values2, float)
+    )
+    assert status == expected[1]
+    if expected[0] is None:
+        assert np.isnan(log2fc)
+    else:
+        assert log2fc == expected[0]
 
 
 def test_pca_ellipse_holds_the_chi_square_quantile_of_each_group_covariance():
