@@ -133,7 +133,7 @@ def test_workbench_runs_and_reopens_statistics_on_a_written_curation(tmp_path):
             "/api/statistics/describe", {"curation_dir": str(curation)}
         )
         assert status == 200, described
-        assert (described["feature_count"], described["qc_count"]) == (2, 1)
+        assert described["qc_count"] == 1
         assert [(g["name"], g["count"]) for g in described["groups"]] == [
             ("Tumor", 2),
             ("Normal", 1),

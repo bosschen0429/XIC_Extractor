@@ -47,7 +47,7 @@ export function showStatistics(curation) {
   failure("");
   $("statistics-result").hidden = true;
   $("statistics-actions").hidden = true;
-  $("statistics-summary").hidden = true;
+  note("");
   editSettings(false);
   act(async () => {
     try {
@@ -55,7 +55,7 @@ export function showStatistics(curation) {
       if (shown?.curation_dir !== folder) return;
       shown = described;
       if (described.unavailable) {
-        $("statistics-source").textContent = described.unavailable;
+        note(described.unavailable);
         return;
       }
       renderForm(described);
@@ -78,29 +78,19 @@ function renderForm(described) {
   fillSelect($("statistics-group2"), groups, groups[1]?.[0]);
   const comparable = groups.length >= 2;
   for (const id of volcanoFields) $(id).closest("label").hidden = !comparable;
-  $("statistics-source").textContent =
-    `${described.curation_dir.split(/[\\/]/).pop()} · ${described.feature_count} 個特徵 · ${described.groups.length} 組` +
-    (comparable ? "" : "；火山圖需要兩組");
+  note(comparable ? "" : "火山圖需要兩組");
+  $("statistics-output").hidden = true;
   $("statistics-actions").hidden = false;
   editSettings(false);
-  summarize();
 }
 
+function note(message) {
+  $("statistics-note").textContent = message;
+  $("statistics-note").hidden = !message;
+}
 function editSettings(open) {
   $("statistics-form").hidden = !open;
-  $("statistics-summary").hidden = open || $("statistics-actions").hidden;
   $("statistics-edit").setAttribute("aria-expanded", String(open));
-}
-function summarize() {
-  const chosen = (key) => $(`statistics-${key}`).selectedOptions[0]?.textContent || "";
-  const parts = ["imputation", "normalization", "transformation", "scaling"].map(chosen);
-  if (!$("statistics-group1").closest("label").hidden)
-    parts.push(
-      `${$("statistics-group1").value} 對 ${$("statistics-group2").value}`,
-      `倍數 ≥ ${$("statistics-fc").value}`,
-      `FDR < ${$("statistics-p").value}`,
-    );
-  $("statistics-summary").textContent = parts.join(" · ");
 }
 
 function settings() {
@@ -318,7 +308,6 @@ function showSettings(config) {
     if (volcano.fc_thresh !== undefined) $("statistics-fc").value = String(volcano.fc_thresh);
     if (volcano.p_thresh !== undefined) $("statistics-p").value = String(volcano.p_thresh);
   }
-  summarize();
 }
 
 function groupTags(pca, colors) {
@@ -337,7 +326,8 @@ function groupTags(pca, colors) {
 
 function renderResult(result) {
   showSettings(result.config);
-  $("statistics-source").title = result.output_dir;
+  $("statistics-output").textContent = result.output_dir;
+  $("statistics-output").hidden = false;
   const host = $("statistics-result");
   const colors = new Map((shown?.groups || []).map((group) => [group.name, group.color]));
   const panels = [];
@@ -407,7 +397,6 @@ function renderResult(result) {
 export function bindStatistics() {
   document.addEventListener("xic:review-loaded", (event) => showStatistics(event.detail.curation));
   $("statistics-edit").addEventListener("click", () => editSettings($("statistics-form").hidden));
-  $("statistics-form").addEventListener("change", summarize);
   $("statistics-form").addEventListener("invalid", () => editSettings(true), true);
   bindJobButton($("statistics-start"), async () => {
     failure("");

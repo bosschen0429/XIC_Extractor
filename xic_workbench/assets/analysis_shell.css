@@ -608,6 +608,11 @@
   grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr));
   gap: 1.25rem;
 }
+.statistics-output {
+  flex-basis: 100%;
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
 .statistics-form .statistics-threshold {
   min-width: 0;
   width: 5.5rem;

@@ -32,7 +32,6 @@ def describe_statistics(values: dict[str, Any]) -> dict[str, Any]:
     colors = group_colors(counts.index)
     return {
         "curation_dir": str(folder),
-        "feature_count": len(matrix.features),
         "qc_count": int((samples["sample_role"] == "qc").sum()),
         "groups": [
             {"name": name, "count": int(count), "color": colors[name]}
