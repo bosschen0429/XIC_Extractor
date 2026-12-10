@@ -98,5 +98,5 @@ Statistics 在一份已發布的整理矩陣上做前處理與統計分析（入
 
 ### 已知限制
 
-- 前處理各階段與 PCA 以 IonStats（MetaboAnalyst 流程移植）為 `parity` 參照：20260810 oil dR 與 IonStats fixture 一致（最大絕對差 2×10⁻¹¹）；這是實作一致，不是獨立真值。火山圖的倍數改為比值中位數後，不再與 IonStats 的組平均比對照。
+- 前處理各階段與 PCA 以 IonStats（MetaboAnalyst 流程移植）為 `parity` 參照：20260810 oil dR 與 IonStats fixture 一致（最大絕對差 2×10⁻¹¹）；這是實作一致，不是獨立真值。火山圖沒有 IonStats 參照。
 - 不提供批次效應校正（ComBat）與 DNA 量校正。
