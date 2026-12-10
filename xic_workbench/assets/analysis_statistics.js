@@ -220,56 +220,47 @@ function scatter({ label, xTitle, yTitle, points, guides = [], ellipses = [], ta
   return { root, scale: { x: [x0, x1, xTicks.step], y: [y0, y1, yTicks.step] } };
 }
 
-const axisChoices = {};
+const axisChoices = { pca: { x: {}, y: {} }, volcano: { x: {}, y: {} } };
+const axisInputs = {};
+const charts = {};
 const round = (value) => String(Number(value.toPrecision(3)));
-function chartPanel(key, title, draw, notes = []) {
-  const chosen = (axisChoices[key] ||= { x: {}, y: {} });
-  const section = el("section", undefined, "statistics-plot");
-  const head = el("div", undefined, "statistics-plot-head");
-  const toggle = el("button", "座標軸", "ghost");
-  toggle.type = "button";
-  toggle.setAttribute("aria-expanded", "false");
-  head.append(el("h3", title), toggle);
-  const form = el("div", undefined, "statistics-axes");
-  form.hidden = true;
-  form.append(el("span"), el("span", "最小"), el("span", "最大"), el("span", "間距"));
-  const inputs = {};
-  for (const axis of ["x", "y"]) {
-    form.append(el("span", axis.toUpperCase()));
-    for (const [part, name] of [["min", "最小"], ["max", "最大"], ["step", "間距"]]) {
-      const input = el("input");
-      input.type = "number";
-      input.step = "any";
-      input.setAttribute("aria-label", `${axis.toUpperCase()} ${name}`);
-      if (Number.isFinite(chosen[axis][part])) input.value = String(chosen[axis][part]);
-      input.addEventListener("change", () => {
-        chosen[axis][part] = input.value === "" ? undefined : Number(input.value);
-        render();
-      });
-      inputs[`${axis}-${part}`] = input;
-      form.append(input);
-    }
+function buildAxisSettings() {
+  const grid = $("statistics-axes");
+  grid.append(el("span"));
+  for (const axis of ["X", "Y"])
+    for (const name of ["最小", "最大", "間距"]) grid.append(el("span", `${axis} ${name}`));
+  for (const [key, label] of [["pca", "PCA"], ["volcano", "火山圖"]]) {
+    const row = [el("span", label)];
+    axisInputs[key] = { row };
+    for (const axis of ["x", "y"])
+      for (const part of ["min", "max", "step"]) {
+        const input = el("input");
+        input.type = "number";
+        input.step = "any";
+        input.setAttribute("aria-label", `${label} ${axis.toUpperCase()} ${{ min: "最小", max: "最大", step: "間距" }[part]}`);
+        input.addEventListener("change", () => {
+          axisChoices[key][axis][part] = input.value === "" ? undefined : Number(input.value);
+          charts[key]?.();
+        });
+        axisInputs[key][`${axis}-${part}`] = input;
+        row.push(input);
+      }
+    grid.append(...row);
   }
-  const reset = el("button", "自動", "ghost");
-  reset.type = "button";
-  reset.addEventListener("click", () => {
-    chosen.x = {};
-    chosen.y = {};
-    for (const input of Object.values(inputs)) input.value = "";
-    render();
+  $("statistics-axes-reset").addEventListener("click", () => {
+    for (const key of Object.keys(axisChoices)) {
+      axisChoices[key] = { x: {}, y: {} };
+      for (const [name, input] of Object.entries(axisInputs[key])) if (name !== "row") input.value = "";
+      charts[key]?.();
+    }
   });
-  form.append(reset);
-  const open = (shown) => {
-    form.hidden = !shown;
-    toggle.setAttribute("aria-expanded", String(shown));
-  };
-  toggle.addEventListener("click", () => open(form.hidden));
-  form.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") { open(false); toggle.focus(); }
-  });
+}
+function chartPanel(key, title, draw, notes = []) {
+  const section = el("section", undefined, "statistics-plot");
+  const inputs = axisInputs[key];
   let plot = el("div");
   function render() {
-    const { root, scale } = draw(chosen);
+    const { root, scale } = draw(axisChoices[key]);
     for (const axis of ["x", "y"]) {
       const [lo, hi, step] = scale[axis];
       inputs[`${axis}-min`].placeholder = round(lo);
@@ -279,7 +270,8 @@ function chartPanel(key, title, draw, notes = []) {
     plot.replaceWith(root);
     plot = root;
   }
-  section.append(head, form, plot);
+  charts[key] = render;
+  section.append(el("h3", title), plot);
   render();
   for (const note of notes) section.append(el("p", note, "subtle"));
   return section;
@@ -329,6 +321,7 @@ function renderResult(result) {
   $("statistics-output").textContent = result.output_dir;
   $("statistics-output").hidden = false;
   const host = $("statistics-result");
+  for (const key of Object.keys(charts)) delete charts[key];
   const colors = new Map((shown?.groups || []).map((group) => [group.name, group.color]));
   const panels = [];
   const pca = result.methods.pca;
@@ -337,11 +330,11 @@ function renderResult(result) {
     const ellipses = pca.ellipses.map((ellipse) => ({ ...ellipse, color: colors.get(ellipse.group) || "var(--group-other)" }));
     const tags = groupTags(pca, colors);
     panels.push(
-      chartPanel("pca", `PCA · 橢圓 ${Math.round(pca.ellipse_level * 100)}%`, (axes) =>
+      chartPanel("pca", `PCA · ${Math.round(pca.ellipse_level * 100)}% 橢圓`, (axes) =>
         scatter({
           label: "PCA scores",
-          xTitle: `PC1（${(first * 100).toFixed(1)}%）`,
-          yTitle: `PC2（${(second * 100).toFixed(1)}%）`,
+          xTitle: `PC1 (${(first * 100).toFixed(1)}%)`,
+          yTitle: `PC2 (${(second * 100).toFixed(1)}%)`,
           points: pca.points.map((point) => ({
             x: point.x,
             y: point.y ?? 0,
@@ -364,12 +357,12 @@ function renderResult(result) {
     panels.push(
       chartPanel(
         "volcano",
-        `火山圖 · ${group1} 對 ${group2}`,
+        "火山圖",
         (axes) =>
           scatter({
             label: `${group1} 對 ${group2} 火山圖`,
-            xTitle: `log2 倍數變化（${group1} / ${group2}）`,
-            yTitle: fdr ? "−log10 FDR" : "−log10 p",
+            xTitle: `log₂ FC (${group1} / ${group2})`,
+            yTitle: fdr ? "−log₁₀ FDR" : "−log₁₀ p",
             guides: [{ x: Math.log2(fc) }, { x: -Math.log2(fc) }, { y: -Math.log10(p) }],
             points: tested.map((point) => ({
               x: point.log2fc,
@@ -391,10 +384,13 @@ function renderResult(result) {
   } else if (volcano) panels.push(panel("火山圖", el("p", unavailable(volcano), "subtle")));
   host.replaceChildren(el("div", undefined, "statistics-panels"));
   host.firstElementChild.append(...panels);
+  for (const [key, inputs] of Object.entries(axisInputs))
+    for (const cell of inputs.row) cell.hidden = !charts[key];
   host.hidden = false;
 }
 
 export function bindStatistics() {
+  buildAxisSettings();
   document.addEventListener("xic:review-loaded", (event) => showStatistics(event.detail.curation));
   $("statistics-edit").addEventListener("click", () => editSettings($("statistics-form").hidden));
   $("statistics-form").addEventListener("invalid", () => editSettings(true), true);
