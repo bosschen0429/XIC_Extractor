@@ -318,28 +318,53 @@ def volcano_analysis(
     )
 
 
-def analyze(inputs: StudyInputs, options: dict) -> MethodResult:
+def analyze(inputs: StudyInputs, options: dict) -> tuple[MethodResult, ...]:
+    """One volcano result per listed comparison, each its own FDR family."""
     check_options(
         "volcano",
         options,
-        group1=str,
-        group2=str,
+        comparisons=list,
         fc_thresh=float,
         log2_fc_thresh=(float, type(None)),
         p_thresh=float,
         equal_var=bool,
         nonpar=bool,
         use_fdr=bool,
-        paired=bool,
         pair_ids=dict,
     )
-    groups = inputs.grouped("volcano", (options.get("group1"), options.get("group2")))
-    selected = inputs.univariate(groups)
-    arguments = dict(options)
-    if arguments.get("paired") and "pair_ids" in arguments:
-        arguments["pair_ids"] = align_sample_values(
-            arguments["pair_ids"], groups.index, "pair_ids"
+    shared = dict(options)
+    comparisons = shared.pop("comparisons", [])
+    pair_ids = shared.pop("pair_ids", None)
+    if not comparisons:
+        raise ValueError("volcano requires at least one comparison")
+    seen = set()
+    for comparison in comparisons:
+        if not isinstance(comparison, dict):
+            raise ValueError("volcano.comparisons must list group1/group2 objects")
+        check_options(
+            "volcano comparison", comparison, group1=str, group2=str, paired=bool
         )
+        pair = (comparison.get("group1"), comparison.get("group2"))
+        if pair in seen:
+            raise ValueError(f"volcano lists {pair[0]} / {pair[1]} twice")
+        seen.add(pair)
+        if comparison.get("paired") and pair_ids is None:
+            raise ValueError("a paired volcano comparison requires pair_ids")
+    return tuple(
+        _compare(inputs, comparison, shared, pair_ids) for comparison in comparisons
+    )
+
+
+def _compare(
+    inputs: StudyInputs, comparison: dict, shared: dict, pair_ids: dict | None
+) -> MethodResult:
+    groups = inputs.grouped(
+        "volcano", (comparison.get("group1"), comparison.get("group2"))
+    )
+    selected = inputs.univariate(groups)
+    arguments = shared | comparison
+    if arguments.get("paired"):
+        arguments["pair_ids"] = align_sample_values(pair_ids, groups.index, "pair_ids")
     fc = inputs.fold_change_for(selected)
     outcome = selected.fit(volcano_analysis, groups, fc_df=fc, **arguments)
     result = outcome.result

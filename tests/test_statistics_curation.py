@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import csv
 import json
 import shutil
 from pathlib import Path
@@ -34,7 +35,10 @@ def test_statistics_publish_pqn_and_compare_only_study_samples(tmp_path):
             "normalization": {"method": "QCMedianPQN"},
             "analyses": {
                 "pca": {"n_components": 2},
-                "volcano": {"group1": "A", "group2": "B", "use_fdr": False},
+                "volcano": {
+                    "comparisons": [{"group1": "A", "group2": "B"}],
+                    "use_fdr": False,
+                },
             },
         },
     )
@@ -48,7 +52,7 @@ def test_statistics_publish_pqn_and_compare_only_study_samples(tmp_path):
     volcano = {
         row["feature_id"]: row
         for row in read_delimited_rows(
-            output / "volcano" / "features.tsv", required_columns=("feature_id",)
+            output / "volcano" / "1" / "features.tsv", required_columns=("feature_id",)
         )
     }
     a = np.array([10 / 0.7, 12 / 1.5])
@@ -57,6 +61,12 @@ def test_statistics_publish_pqn_and_compare_only_study_samples(tmp_path):
     assert float(first["log2FC"]) == pytest.approx(np.log2(a.mean() / b.mean()))
     assert float(first["pvalue"]) == pytest.approx(ttest_ind(a, b).pvalue)
     assert volcano["F000004"]["fc_status"] == "both_zero"
+    with (output / "comparisons.csv").open(encoding="utf-8-sig", newline="") as file:
+        table = {row["feature_id"]: row for row in csv.DictReader(file)}
+    assert float(table["F000017"]["A/B log2FC"]) == pytest.approx(
+        np.log2(a.mean() / b.mean())
+    )
+    assert float(table["F000017"]["A/B p"]) == pytest.approx(ttest_ind(a, b).pvalue)
 
 
 def test_statistics_report_a_curation_without_sample_metadata(tmp_path, capsys):
@@ -99,9 +109,7 @@ def test_paired_volcano_rejects_two_samples_of_one_subject(tmp_path, capsys):
         {
             "analyses": {
                 "volcano": {
-                    "group1": "A",
-                    "group2": "B",
-                    "paired": True,
+                    "comparisons": [{"group1": "A", "group2": "B", "paired": True}],
                     "pair_ids": {"A1": "s1", "A2": "s1", "B1": "s1", "B2": "s2"},
                 }
             }
@@ -149,7 +157,9 @@ def test_workbench_runs_and_reopens_statistics_on_a_written_curation(tmp_path):
                         "imputation": {"method": "min"},
                         "analyses": {
                             "pca": {"n_components": 2},
-                            "volcano": {"group1": "Tumor", "group2": "Normal"},
+                            "volcano": {
+                                "comparisons": [{"group1": "Tumor", "group2": "Normal"}]
+                            },
                         },
                     },
                 },
@@ -173,7 +183,9 @@ def test_workbench_runs_and_reopens_statistics_on_a_written_curation(tmp_path):
         ("S2", "Tumor"),
         ("S3", "Normal"),
     ]
-    volcano = {p["feature_id"]: p for p in result["methods"]["volcano"]["points"]}
+    (comparison,) = result["methods"]["volcano"]["comparisons"]
+    assert (comparison["group1"], comparison["group2"]) == ("Tumor", "Normal")
+    volcano = {p["feature_id"]: p for p in comparison["points"]}
     complete = volcano["F000003"]
     assert complete["log2fc"] == pytest.approx(-1.0)
     assert result["features"] == [

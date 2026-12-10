@@ -63,11 +63,10 @@ def read_statistics(folder: Path, matrix: CuratedMatrix) -> dict[str, Any]:
 
     summary_path = folder / SUMMARY_NAME
     summary = json.loads(summary_path.read_text(encoding="utf-8"))
-    methods = {
-        name: {key: method[key] for key in ("status", "reason", "warnings", "notes")}
-        for name, method in summary["methods"].items()
-    }
+    methods: dict[str, Any] = {}
     pca = summary["methods"].get("pca")
+    if pca:
+        methods["pca"] = _status(pca)
     if pca and "scores" in pca["tables"]:
         methods["pca"] |= {
             "explained": pca["metrics"]["explained_variance_ratio"][:2],
@@ -94,24 +93,19 @@ def read_statistics(folder: Path, matrix: CuratedMatrix) -> dict[str, Any]:
             ],
         }
     volcano = summary["methods"].get("volcano")
-    if volcano and "features" in volcano["tables"]:
-        methods["volcano"] |= {
-            "metrics": volcano["metrics"],
-            "points": [
+    if volcano:
+        chosen = summary["config"]["analyses"]["volcano"]["comparisons"]
+        methods["volcano"] = {
+            "comparisons": [
                 {
-                    "feature_id": row["feature_id"],
-                    "log2fc": _number(row["log2FC"]),
-                    "fc_status": row["fc_status"],
-                    "p": _number(row["significance_pvalue"])
-                    if row["test_status"] == "ok"
-                    else None,
-                    "significant": row["significant"] == "True",
-                    "test_status": row["test_status"],
+                    "group1": comparison["group1"],
+                    "group2": comparison["group2"],
+                    **_comparison(folder / "volcano" / str(number), method),
                 }
-                for row in _rows(
-                    folder / "volcano" / volcano["tables"]["features"], "feature_id"
+                for number, (comparison, method) in enumerate(
+                    zip(chosen, volcano["comparisons"], strict=True), start=1
                 )
-            ],
+            ]
         }
     return {
         "features": [
@@ -129,6 +123,32 @@ def read_statistics(folder: Path, matrix: CuratedMatrix) -> dict[str, Any]:
         "config": summary["config"],
         "methods": methods,
         "published_paths": [str(summary_path)],
+    }
+
+
+def _status(method: dict[str, Any]) -> dict[str, Any]:
+    return {key: method[key] for key in ("status", "reason", "warnings", "notes")}
+
+
+def _comparison(folder: Path, method: dict[str, Any]) -> dict[str, Any]:
+    shown = _status(method)
+    if "features" not in method["tables"]:
+        return shown
+    return shown | {
+        "metrics": method["metrics"],
+        "points": [
+            {
+                "feature_id": row["feature_id"],
+                "log2fc": _number(row["log2FC"]),
+                "fc_status": row["fc_status"],
+                "p": _number(row["significance_pvalue"])
+                if row["test_status"] == "ok"
+                else None,
+                "significant": row["significant"] == "True",
+                "test_status": row["test_status"],
+            }
+            for row in _rows(folder / method["tables"]["features"], "feature_id")
+        ],
     }
 
 

@@ -2,7 +2,8 @@
 
 The settings file names the preprocessing and the methods to run, for example
 {"normalization": {"method": "QCMedianPQN"}, "transformation": "LogNorm",
-"analyses": {"pca": {}, "volcano": {"group1": "A", "group2": "B"}}}.
+"analyses": {"pca": {}, "volcano": {"comparisons": [{"group1": "A", "group2": "B"}]}}}.
+Each comparison gets its own volcano folder and Benjamini-Hochberg family.
 Results go to a new statistics_<time> folder inside the curation.
 """
 

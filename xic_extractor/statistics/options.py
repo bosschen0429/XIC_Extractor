@@ -36,6 +36,7 @@ def check_options(
             float: "finite number",
             str: "string",
             dict: "object",
+            list: "list",
             type(None): "null",
         }
         raise ValueError(

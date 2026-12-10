@@ -24,7 +24,6 @@ from xic_extractor.samples.metadata import (
     SAMPLE_METADATA_COLUMNS,
     SAMPLE_METADATA_SCHEMA_VERSION,
 )
-from xic_extractor.statistics.analysis import SUPPORTED_METHODS
 from xic_workbench.application import create_workspace
 from xic_workbench.server import _ASSETS, create_server
 from xic_workbench.user_guide import read_user_guide
@@ -206,8 +205,6 @@ def run_smoke(report_path: Path) -> int:
         report["stage"] = "statistics"
         curation = report_path.parent / "smoke-curation"
         _write_curation(curation)
-        groups = {"group1": "A", "group2": "B"}
-        pairs = {"volcano": groups}
         request(
             "/api/analysis/start",
             {
@@ -217,8 +214,10 @@ def run_smoke(report_path: Path) -> int:
                     "settings": {
                         "imputation": {"method": "min"},
                         "analyses": {
-                            name: pairs.get(name, {})
-                            for name in sorted(SUPPORTED_METHODS)
+                            "pca": {},
+                            "volcano": {
+                                "comparisons": [{"group1": "A", "group2": "B"}]
+                            },
                         },
                     },
                 },
@@ -234,10 +233,12 @@ def run_smoke(report_path: Path) -> int:
             job = json.loads(request("/api/analysis"))["job"]
         if job["status"] != "succeeded":
             raise RuntimeError(f"Statistics job {job['status']}: {job.get('error')}")
+        methods = job["result"]["methods"]
         statuses = {
-            name: method["status"] for name, method in job["result"]["methods"].items()
+            "pca": methods["pca"]["status"],
+            "volcano": {c["status"] for c in methods["volcano"]["comparisons"]},
         }
-        if set(statuses.values()) != {"success"}:
+        if statuses != {"pca": "success", "volcano": {"success"}}:
             raise RuntimeError(f"Statistics methods did not all succeed: {statuses}")
         report["statistics_methods"] = sorted(statuses)
         if any(name == "PyQt6" or name.startswith("PyQt6.") for name in sys.modules):

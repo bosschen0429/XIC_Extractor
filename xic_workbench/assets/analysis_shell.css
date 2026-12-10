@@ -622,6 +622,16 @@
   font-size: 0.875rem;
   text-align: center;
 }
+.statistics-plot h3 select {
+  min-height: 0;
+  padding: 0 0.25rem;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  line-height: inherit;
+  text-decoration: underline dotted;
+  cursor: pointer;
+}
 .statistics-axes-field {
   flex-basis: 100%;
   min-width: 0;

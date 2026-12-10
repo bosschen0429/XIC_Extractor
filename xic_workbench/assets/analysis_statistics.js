@@ -68,16 +68,13 @@ export function showStatistics(curation) {
 }
 
 function renderForm(described) {
-  const groups = described.groups.map((group) => [group.name, `${group.name}（${group.count}）`]);
   for (const [key, options] of Object.entries(choices))
     fillSelect(
       $(`statistics-${key}`),
       options.filter(([value]) => value !== "QCMedianPQN" || described.qc_count),
     );
 
-  fillSelect($("statistics-group1"), groups);
-  fillSelect($("statistics-group2"), groups, groups[1]?.[0]);
-  const comparable = groups.length >= 2;
+  const comparable = described.groups.length >= 2;
   for (const id of volcanoFields) $(id).closest("label").hidden = !comparable;
   note(comparable ? "" : "火山圖需要兩組");
   $("statistics-output").hidden = true;
@@ -97,11 +94,14 @@ function editSettings(open) {
 function settings() {
   const value = (key) => $(`statistics-${key}`).value;
   const analyses = { pca: { n_components: 2 } };
-  if (!$("statistics-group1").closest("label").hidden) {
-    if (value("group1") === value("group2")) throw new Error("請選兩個不同的組別。");
+  const groups = shown.groups.map((group) => group.name);
+  if (groups.length >= 2) {
     const fc = Number(value("fc")), p = Number(value("p"));
     if (!(fc >= 1) || !(p > 0 && p <= 1)) throw new Error("倍數門檻需 ≥ 1，FDR 門檻需介於 0 與 1。");
-    analyses.volcano = { group1: value("group1"), group2: value("group2"), fc_thresh: fc, p_thresh: p };
+    const comparisons = groups.flatMap((group1, index) =>
+      groups.slice(index + 1).map((group2) => ({ group1, group2 })),
+    );
+    analyses.volcano = { comparisons, fc_thresh: fc, p_thresh: p };
   }
   return {
     imputation: { method: value("imputation") },
@@ -278,13 +278,16 @@ function saveAxes() {
   state.config.preferences.statistics_axes = all;
   act(() => api("/api/preferences", { statistics_axes: all }));
 }
-function chartPanel(key, title, draw, notes = []) {
+function chartPanel(key, title, draw) {
   const section = el("section", undefined, "statistics-plot");
+  const heading = el("h3");
+  heading.append(title);
   const inputs = axisInputs[key];
   let plot = el("div");
+  const notes = el("p", undefined, "subtle");
   function render() {
-    const { root, scale } = draw(axisChoices[key]);
-    for (const axis of ["x", "y"]) {
+    const { root, scale, note: text = "" } = draw(axisChoices[key]);
+    for (const axis of scale ? ["x", "y"] : []) {
       const [lo, hi, step] = scale[axis];
       inputs[`${axis}-min`].placeholder = round(lo);
       inputs[`${axis}-max`].placeholder = round(hi);
@@ -292,11 +295,12 @@ function chartPanel(key, title, draw, notes = []) {
     }
     plot.replaceWith(root);
     plot = root;
+    notes.textContent = text;
+    notes.hidden = !text;
   }
   charts[key] = render;
-  section.append(el("h3", title), plot);
+  section.append(heading, plot, notes);
   render();
-  for (const note of notes) section.append(el("p", note, "subtle"));
   return section;
 }
 function panel(title, body) {
@@ -305,7 +309,8 @@ function panel(title, body) {
   return section;
 }
 const unavailable = (method) => `未執行：${method.reason || method.notes?.[0] || "資料不足"}`;
-const volcanoFields = ["statistics-group1", "statistics-group2", "statistics-fc", "statistics-p"];
+const volcanoFields = ["statistics-fc", "statistics-p"];
+let comparisonShown = 0;
 
 function showSettings(config) {
   const value = (key, chosen) => {
@@ -318,8 +323,6 @@ function showSettings(config) {
   value("scaling", config.scaling);
   const volcano = config.analyses.volcano;
   if (volcano) {
-    value("group1", volcano.group1);
-    value("group2", volcano.group2);
     if (volcano.fc_thresh !== undefined) $("statistics-fc").value = String(volcano.fc_thresh);
     if (volcano.p_thresh !== undefined) $("statistics-p").value = String(volcano.p_thresh);
   }
@@ -373,24 +376,47 @@ function renderResult(result) {
   } else if (pca) panels.push(panel("PCA", el("p", unavailable(pca), "subtle")));
   const features = new Map(result.features.map((feature) => [feature.feature_id, feature]));
   const where = (id) => `m/z ${features.get(id).mz.toFixed(4)} · RT ${features.get(id).rt.toFixed(2)} min`;
-  const volcano = result.methods.volcano;
-  const { group1, group2 } = volcano?.metrics || {};
-  const tone = new Map(
-    (volcano?.points || [])
-      .filter((point) => point.significant && point.log2fc !== null)
-      .map((point) => [point.feature_id, colors.get(point.log2fc > 0 ? group1 : group2)]),
-  );
-  if (volcano?.points) {
-    const { fc_thresh: fc, p_thresh: p, use_fdr: fdr } = volcano.metrics;
-    const tested = volcano.points.filter((point) => point.log2fc !== null && point.p !== null);
-    const untested = volcano.points.length - tested.length;
-    const higher = (sign) => tested.filter((point) => point.significant && Math.sign(point.log2fc) === sign).length;
+  const comparisons = result.methods.volcano?.comparisons || [];
+  if (comparisonShown >= comparisons.length) comparisonShown = 0;
+  const tone = () => {
+    const { group1, group2, points = [] } = comparisons[comparisonShown] || {};
+    return new Map(
+      points
+        .filter((point) => point.significant && point.log2fc !== null)
+        .map((point) => [point.feature_id, colors.get(point.log2fc > 0 ? group1 : group2)]),
+    );
+  };
+  if (comparisons.length) {
+    let title = "火山圖";
+    if (comparisons.length > 1) {
+      const picker = el("select", undefined, "statistics-comparison");
+      picker.setAttribute("aria-label", "比較");
+      comparisons.forEach((comparison, index) => {
+        const option = el("option", `${comparison.group1} / ${comparison.group2}`);
+        option.value = String(index);
+        picker.append(option);
+      });
+      picker.value = String(comparisonShown);
+      picker.addEventListener("change", () => {
+        comparisonShown = Number(picker.value);
+        charts.volcano();
+        charts.adductome?.();
+      });
+      title = el("span");
+      title.append("火山圖 · ", picker);
+    }
     panels.push(
-      chartPanel(
-        "volcano",
-        "火山圖",
-        (axes) =>
-          scatter({
+      chartPanel("volcano", title, (axes) => {
+        const comparison = comparisons[comparisonShown];
+        if (!comparison.points) return { root: el("p", unavailable(comparison), "subtle"), scale: null };
+        const { group1, group2 } = comparison;
+        const { fc_thresh: fc, p_thresh: p, use_fdr: fdr } = comparison.metrics;
+        const colored = tone();
+        const tested = comparison.points.filter((point) => point.log2fc !== null && point.p !== null);
+        const untested = comparison.points.length - tested.length;
+        const higher = (sign) => tested.filter((point) => point.significant && Math.sign(point.log2fc) === sign).length;
+        return {
+          ...scatter({
             label: `${group1} 對 ${group2} 火山圖`,
             xTitle: `log₂ FC (${group1} / ${group2})`,
             yTitle: fdr ? "−log₁₀ FDR" : "−log₁₀ p",
@@ -398,7 +424,7 @@ function renderResult(result) {
             points: tested.map((point) => ({
               x: point.log2fc,
               y: -Math.log10(Math.max(point.p, 1e-300)),
-              color: tone.get(point.feature_id) || "var(--group-other)",
+              color: colored.get(point.feature_id) || "var(--group-other)",
               title: `${where(point.feature_id)} · log₂ FC ${point.log2fc.toFixed(2)}`,
               open: () => openFeature(point.feature_id),
             })),
@@ -408,28 +434,30 @@ function renderResult(result) {
             ],
             axes,
           }),
-        untested ? [`${untested} 個特徵無法檢定，未畫出。`] : [],
-      ),
+          note: untested ? `${untested} 個特徵無法檢定，未畫出。` : "",
+        };
+      }),
     );
-  } else if (volcano) panels.push(panel("火山圖", el("p", unavailable(volcano), "subtle")));
+  }
   if (features.size) {
-    const marks = [...features.values()].sort((a, b) => tone.has(a.feature_id) - tone.has(b.feature_id));
     panels.push(
-      chartPanel("adductome", "Adductome Map", (axes) =>
-        scatter({
+      chartPanel("adductome", "Adductome Map", (axes) => {
+        const colored = tone();
+        const marks = [...features.values()].sort((a, b) => colored.has(a.feature_id) - colored.has(b.feature_id));
+        return scatter({
           label: "Adductome Map",
           xTitle: "RT (min)",
           yTitle: "m/z",
           points: marks.map((feature) => ({
             x: feature.rt,
             y: feature.mz,
-            color: tone.get(feature.feature_id) || "var(--group-other)",
+            color: colored.get(feature.feature_id) || "var(--group-other)",
             title: where(feature.feature_id),
             open: () => openFeature(feature.feature_id),
           })),
           axes,
-        }),
-      ),
+        });
+      }),
     );
   }
   host.replaceChildren(el("div", undefined, "statistics-panels"));

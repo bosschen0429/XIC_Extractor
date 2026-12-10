@@ -103,3 +103,39 @@ def test_pca_components_carry_the_covariance_eigenvalues():
         eigenvalues[:2] / eigenvalues.sum()
     )
     assert result.scores.var(axis=0, ddof=1) == pytest.approx(eigenvalues[:2])
+
+
+def test_each_volcano_comparison_tests_only_its_groups_in_its_own_fdr_family():
+    from xic_extractor.statistics.analysis import univariate
+    from xic_extractor.statistics.analysis.contract import StudyInputs
+
+    rng = np.random.default_rng(7)
+    samples = [f"{group}{n}" for group in "ABC" for n in range(4)]
+    data = pd.DataFrame(
+        rng.lognormal(3, 0.4, (12, 6)),
+        index=samples,
+        columns=pd.Index([f"F{n}" for n in range(6)], name="feature_id"),
+    )
+    groups = pd.Series([name[0] for name in samples], index=samples)
+    inputs = StudyInputs({"transformed": data, "row_normed": data}, groups)
+
+    ab, ac = univariate.analyze(
+        inputs,
+        {
+            "comparisons": [
+                {"group1": "A", "group2": "B"},
+                {"group1": "A", "group2": "C"},
+            ]
+        },
+    )
+
+    assert ac.sample_ids == ["A0", "A1", "A2", "A3", "C0", "C1", "C2", "C3"]
+    rows = ac.result.result_df
+    assert rows["pvalue_adj"].to_numpy() == pytest.approx(
+        benjamini_hochberg(rows["pvalue"].to_numpy())
+    )
+    alone = volcano_analysis(data.loc[ac.sample_ids], groups[ac.sample_ids], "A", "C")
+    assert rows["pvalue_adj"].to_numpy() == pytest.approx(
+        alone.result_df["pvalue_adj"].to_numpy()
+    )
+    assert ab.sample_ids == samples[:8]

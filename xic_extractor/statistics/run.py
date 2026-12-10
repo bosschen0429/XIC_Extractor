@@ -13,7 +13,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from xic_extractor.statistics.analysis import SUPPORTED_METHODS, analyze_method
+from xic_extractor.statistics.analysis import SUPPORTED_METHODS, pca, univariate
 from xic_extractor.statistics.analysis.contract import (
     FOLD_CHANGE_STAGE,
     UNIVARIATE_TEST_STAGE,
@@ -62,6 +62,7 @@ class StatisticsResult:
     config: StatisticsConfig
     stages: dict[str, pd.DataFrame]
     methods: dict[str, MethodResult]
+    comparisons: tuple[MethodResult, ...]
     preprocessing: dict[str, Any]
 
 
@@ -186,15 +187,15 @@ def analyze_curated_matrix(
         "scaled": scaled,
     }
     inputs = StudyInputs(stages, samples.loc[study, "group"])
-    methods = {
-        name: analyze_method(name, inputs, options)
-        for name, options in config.analyses.items()
-    }
+    analyses = config.analyses
     return StatisticsResult(
         matrix,
         config,
         stages,
-        methods,
+        {"pca": pca.analyze(inputs, analyses["pca"])} if "pca" in analyses else {},
+        univariate.analyze(inputs, analyses["volcano"])
+        if "volcano" in analyses
+        else (),
         {
             "normalization": normalization,
             "imputation_fit_sample_ids": list(active),
