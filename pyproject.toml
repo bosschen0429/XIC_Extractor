@@ -13,12 +13,8 @@ dependencies = [
     "numpy>=1.26",
     "openpyxl>=3.1",
     "pandas>=3.1,<4",
-    "pyopls>=20.3,<21",
     "pythonnet>=3.2.1",
-    "qnorm>=1.0,<2",
-    "scikit-learn>=1.10,<2",
     "scipy>=1.12",
-    "statsmodels>=0.15,<1",
 ]
 
 [project.optional-dependencies]
@@ -519,7 +515,7 @@ allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
 id = "statistics-owns-statistical-libraries"
-name = "Only statistics imports pandas, scikit-learn and statsmodels"
+name = "Only statistics imports pandas"
 type = "forbidden"
 source_modules = [
     "xic_extractor",
@@ -528,18 +524,6 @@ source_modules = [
     "xic_inspector",
     "xic_workbench",
 ]
-forbidden_modules = [
-    "pandas",
-    "pyopls",
-    "qnorm",
-    "sklearn",
-    "statsmodels",
-]
-ignore_imports = [
-    "xic_extractor.statistics.** -> pandas",
-    "xic_extractor.statistics.** -> pyopls",
-    "xic_extractor.statistics.** -> qnorm",
-    "xic_extractor.statistics.** -> sklearn",
-    "xic_extractor.statistics.** -> statsmodels",
-]
+forbidden_modules = ["pandas"]
+ignore_imports = ["xic_extractor.statistics.** -> pandas"]
 allow_indirect_imports = true

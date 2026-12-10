@@ -4,7 +4,7 @@ import { folderKey, openFeature } from "./workspace.js";
 
 const SVG = "http://www.w3.org/2000/svg";
 const choices = {
-  imputation: [["min", "最小值 ÷ 5"], ["knn", "KNN"], ["median", "中位數"], ["none", "不補值"]],
+  imputation: [["min", "最小值 ÷ 5"], ["median", "中位數"], ["none", "不補值"]],
   normalization: [
     ["QCMedianPQN", "PQN（QC 參考）"],
     ["SamplePQN", "PQN（樣本參考）"],

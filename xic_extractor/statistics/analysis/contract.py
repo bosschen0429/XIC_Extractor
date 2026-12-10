@@ -59,12 +59,6 @@ class MethodResult[ResultT: PublishableResult]:
     notes: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
 
-    def used_features(self, ids: list[str]) -> None:
-        outside = self.availability["status"].eq("eligible") & ~self.availability[
-            self.feature_id_column
-        ].isin(ids)
-        self.availability.loc[outside, "status"] = "outside_method_top_features"
-
     def test_statuses(self, table: pd.DataFrame) -> None:
         self.availability["status"] = self.availability[self.feature_id_column].map(
             table.set_index("Feature")["test_status"]
@@ -73,11 +67,6 @@ class MethodResult[ResultT: PublishableResult]:
 
 UNIVARIATE_TEST_STAGE = "transformed"
 FOLD_CHANGE_STAGE = "row_normed"
-
-EXPLORATORY = (
-    "探索性內部驗證：驗證沿用整批資料的特徵選擇與前處理，"
-    "沒有在每個 fold 重新擬合；不代表外部預測表現。"
-)
 
 
 @dataclass
@@ -115,15 +104,11 @@ class StudyInputs:
             raise ValueError(f"{name} requires a group for every analyzed study sample")
         return groups
 
-    def multivariate(
-        self, groups: pd.Series | None = None, *, note: str = ""
-    ) -> MethodInput:
-        return self._select("analysis", "scaled", groups, complete=True, note=note)
+    def multivariate(self) -> MethodInput:
+        return self._select("analysis", "scaled", self.groups, complete=True)
 
     def univariate(self, groups: pd.Series) -> MethodInput:
-        return self._select(
-            "test", UNIVARIATE_TEST_STAGE, groups, complete=False, note=""
-        )
+        return self._select("test", UNIVARIATE_TEST_STAGE, groups, complete=False)
 
     def fold_change_for(self, selected: MethodInput) -> pd.DataFrame:
         selected.outcome.input_stages["fold_change"] = FOLD_CHANGE_STAGE
@@ -135,12 +120,10 @@ class StudyInputs:
         self,
         purpose: str,
         stage: str,
-        groups: pd.Series | None,
+        groups: pd.Series,
         *,
         complete: bool,
-        note: str,
     ) -> MethodInput:
-        groups = self.groups if groups is None else groups
         data = self.stages[stage].loc[groups.index]
         reasons = pd.Series("eligible", index=data.columns, name="status")
         if complete:
@@ -158,6 +141,5 @@ class StudyInputs:
             list(data.index),
             reasons.reset_index(),
             data.columns.name,
-            notes=[note] if note else [],
         )
         return MethodInput(data.loc[:, ids], groups, outcome)

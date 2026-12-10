@@ -5,7 +5,7 @@ Two-group univariate analysis for volcano plot:
 - Wilcoxon rank-sum test       (unpaired, non-parametric)
 - Wilcoxon signed-rank test    (paired, non-parametric)
 - Fold change
-- Optional FDR correction (Benjamini-Hochberg by default)
+- Optional Benjamini-Hochberg FDR correction
 """
 
 from __future__ import annotations
@@ -13,7 +13,6 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 from scipy.stats import mannwhitneyu, ttest_ind, ttest_rel, wilcoxon
-from statsmodels.stats.multitest import multipletests
 
 from xic_extractor.statistics.analysis.contract import (
     MethodResult,
@@ -34,7 +33,6 @@ class VolcanoResult:
         log2_fc_thresh: float,
         p_thresh: float,
         use_fdr: bool,
-        fdr_method: str,
         paired: bool = False,
         n_pairs: int | None = None,
         test_key: str = "student",
@@ -48,7 +46,6 @@ class VolcanoResult:
         self.log2_fc_thresh = log2_fc_thresh
         self.p_thresh = p_thresh
         self.use_fdr = use_fdr
-        self.fdr_method = fdr_method
         self.paired_samples = paired_samples
         self.paired = paired
         self.n_pairs = n_pairs
@@ -65,7 +62,6 @@ class VolcanoResult:
                 "log2_fc_thresh",
                 "p_thresh",
                 "use_fdr",
-                "fdr_method",
                 "paired",
                 "n_pairs",
                 "test_key",
@@ -101,6 +97,17 @@ def _log2fc_with_status(
     return log2fc, status
 
 
+def benjamini_hochberg(pvalues: np.ndarray) -> np.ndarray:
+    """Step-up adjusted p-values: from the largest rank down, the running
+    minimum of p * m / rank, capped at 1."""
+    order = np.argsort(pvalues)
+    ranked = pvalues[order] * len(pvalues) / np.arange(1, len(pvalues) + 1)
+    adjusted = np.minimum(np.minimum.accumulate(ranked[::-1])[::-1], 1.0)
+    result = np.empty_like(adjusted)
+    result[order] = adjusted
+    return result
+
+
 def _resolve_test_metadata(
     *,
     paired: bool,
@@ -130,7 +137,6 @@ def volcano_analysis(
     equal_var: bool = True,
     nonpar: bool = False,
     use_fdr: bool = True,
-    fdr_method: str = "fdr_bh",
     paired: bool = False,
     pair_ids: pd.Series | None = None,
     fc_df: pd.DataFrame | None = None,
@@ -266,7 +272,7 @@ def volcano_analysis(
     pvals_raw = np.where(np.isnan(pvals_raw), 1.0, pvals_raw)
 
     if use_fdr:
-        _, pvals_adj, _, _ = multipletests(pvals_raw, method=fdr_method)
+        pvals_adj = benjamini_hochberg(pvals_raw)
     else:
         pvals_adj = pvals_raw.copy()
 
@@ -304,7 +310,6 @@ def volcano_analysis(
         log2_fc_thresh=log2_fc_thresh,
         p_thresh=p_thresh,
         use_fdr=use_fdr,
-        fdr_method=fdr_method,
         paired=paired,
         n_pairs=n_pairs,
         paired_samples=paired_samples,
@@ -325,7 +330,6 @@ def analyze(inputs: StudyInputs, options: dict) -> MethodResult:
         equal_var=bool,
         nonpar=bool,
         use_fdr=bool,
-        fdr_method=str,
         paired=bool,
         pair_ids=dict,
     )

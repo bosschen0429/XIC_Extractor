@@ -7,16 +7,85 @@ import http.client
 import json
 import sys
 import threading
+import time
 import uuid
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from xic_extractor.discovery.blank_qualification import get_default_background_library
+from xic_extractor.matrix_curation.published import (
+    CURATED_MATRIX_NAME,
+    DECISIONS_NAME,
+    SAMPLES_NAME,
+)
 from xic_extractor.measurement_kernels import measurement_kernels
 from xic_extractor.presets import bind_cid_nl_recipe, load_preset
+from xic_extractor.samples.metadata import (
+    SAMPLE_METADATA_COLUMNS,
+    SAMPLE_METADATA_SCHEMA_VERSION,
+)
+from xic_extractor.statistics.analysis import SUPPORTED_METHODS
 from xic_workbench.application import create_workspace
 from xic_workbench.server import _ASSETS, create_server
 from xic_workbench.user_guide import read_user_guide
+
+
+def _write_curation(folder: Path) -> None:
+    """A two-group curation with QC injections, in the published file layout."""
+    folder.mkdir(parents=True, exist_ok=True)
+    samples = [(f"A{i}", "sample", "A") for i in range(6)]
+    samples += [(f"B{i}", "sample", "B") for i in range(6)]
+    samples += [(f"QC{i}", "qc", "") for i in range(3)]
+    features = [f"F{i:03d}" for i in range(12)]
+    seed = 7
+
+    def value(sample: str, feature: int) -> str:
+        nonlocal seed
+        seed = (seed * 1103515245 + 12345) % 2**31
+        shift = 3.0 if sample.startswith("A") and feature < 3 else 1.0
+        return f"{1000 * shift * (1 + seed / 2**31):.3f}"
+
+    def write(name: str, header: list[str], rows: list[list[str]]) -> None:
+        lines = ["\t".join(header), *("\t".join(row) for row in rows)]
+        (folder / name).write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    write(
+        SAMPLES_NAME,
+        ["matrix_column", *SAMPLE_METADATA_COLUMNS],
+        [
+            [
+                {
+                    "matrix_column": name,
+                    "schema_version": SAMPLE_METADATA_SCHEMA_VERSION,
+                    "sample_name": name,
+                    "raw_stem": name,
+                    "injection_order": str(order),
+                    "sample_role": role,
+                    "group": group,
+                    "excluded": "FALSE",
+                }.get(column, "")
+                for column in ["matrix_column", *SAMPLE_METADATA_COLUMNS]
+            ]
+            for order, (name, role, group) in enumerate(samples, 1)
+        ],
+    )
+    coordinates = [(f"{100 + i:.4f}", f"{1 + i / 10:.2f}") for i in range(12)]
+    write(
+        DECISIONS_NAME,
+        ["feature_id", "Mz", "RT", "istd_label", "decision"],
+        [
+            [f, mz, rt, "", "keep"]
+            for f, (mz, rt) in zip(features, coordinates, strict=True)
+        ],
+    )
+    write(
+        CURATED_MATRIX_NAME,
+        ["Mz", "RT", *(name for name, _, _ in samples)],
+        [
+            [mz, rt, *(value(name, index) for name, _, _ in samples)]
+            for index, (mz, rt) in enumerate(coordinates)
+        ],
+    )
 
 
 def run_smoke(report_path: Path) -> int:
@@ -57,7 +126,7 @@ def run_smoke(report_path: Path) -> int:
             "Content-Type": "application/json",
         }
 
-        def request(path, values=None):
+        def request(path, values=None, expected=200):
             connection.request(
                 "POST" if values is not None else "GET",
                 path,
@@ -66,7 +135,7 @@ def run_smoke(report_path: Path) -> int:
             )
             response = connection.getresponse()
             data = response.read()
-            if response.status != 200:
+            if response.status != expected:
                 raise RuntimeError(f"{path}: {response.status}: {data.decode('utf-8')}")
             return data
 
@@ -134,6 +203,43 @@ def run_smoke(report_path: Path) -> int:
         )
         if restored["targets"] != config["targets"]:
             raise RuntimeError("Exported target list changed its targets")
+        report["stage"] = "statistics"
+        curation = report_path.parent / "smoke-curation"
+        _write_curation(curation)
+        groups = {"group1": "A", "group2": "B"}
+        pairs = {"volcano": groups}
+        request(
+            "/api/analysis/start",
+            {
+                "kind": "statistics",
+                "values": {
+                    "curation_dir": str(curation),
+                    "settings": {
+                        "imputation": {"method": "min"},
+                        "analyses": {
+                            name: pairs.get(name, {})
+                            for name in sorted(SUPPORTED_METHODS)
+                        },
+                    },
+                },
+            },
+            expected=202,
+        )
+        deadline = time.monotonic() + 120
+        job = json.loads(request("/api/analysis"))["job"]
+        while job["status"] == "running":
+            if time.monotonic() > deadline:
+                raise RuntimeError("Statistics job did not finish")
+            time.sleep(0.2)
+            job = json.loads(request("/api/analysis"))["job"]
+        if job["status"] != "succeeded":
+            raise RuntimeError(f"Statistics job {job['status']}: {job.get('error')}")
+        statuses = {
+            name: method["status"] for name, method in job["result"]["methods"].items()
+        }
+        if set(statuses.values()) != {"success"}:
+            raise RuntimeError(f"Statistics methods did not all succeed: {statuses}")
+        report["statistics_methods"] = sorted(statuses)
         if any(name == "PyQt6" or name.startswith("PyQt6.") for name in sys.modules):
             raise RuntimeError("HTML application imported Qt")
         report.update(

@@ -6,14 +6,6 @@ import numpy as np
 import pandas as pd
 
 
-def _load_qnorm():
-    try:
-        import qnorm
-    except ImportError as exc:
-        raise ImportError("Please install qnorm: pip install qnorm") from exc
-    return qnorm
-
-
 class RowNormalizer:
     """MetaboAnalyst-style row normalization methods."""
 
@@ -44,11 +36,6 @@ class RowNormalizer:
         ref_values = df[ref_feature].replace(0, np.nan)
         result = df.div(ref_values, axis=0) * 1000
         return result.drop(columns=[ref_feature])
-
-    @staticmethod
-    def quantile_norm(df: pd.DataFrame) -> pd.DataFrame:
-        qnorm = _load_qnorm()
-        return qnorm.quantile_normalize(df, axis=0)
 
     @staticmethod
     def spec_norm(df: pd.DataFrame, factors: pd.Series) -> pd.DataFrame:
@@ -85,8 +72,6 @@ def apply_row_norm(
         if ref_feature is None:
             raise ValueError("CompNorm requires ref_feature")
         return norm.comp_norm(df, ref_feature)
-    if method == "QuantileNorm":
-        return norm.quantile_norm(df)
     if method == "SpecNorm":
         if factors is None:
             raise ValueError("SpecNorm requires factors")

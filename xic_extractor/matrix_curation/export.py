@@ -31,6 +31,7 @@ from xic_extractor.matrix_curation.published import (
     DECISIONS_NAME,
     FOLDER_PREFIX,
     REMOVAL_CAUSES,
+    SAMPLES_NAME,
     SUMMARY_NAME,
     removal_cause,
 )
@@ -602,7 +603,7 @@ def _build_export_tables(
         **decisions.tables,
     }
     if binding.samples is not None:
-        export_tables["sample_metadata.tsv"] = StepTable(
+        export_tables[SAMPLES_NAME] = StepTable(
             ("matrix_column", *SAMPLE_METADATA_COLUMNS),
             tuple(
                 {

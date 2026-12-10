@@ -1,13 +1,9 @@
-"""
-PCA 分析模組 — 複製 MetaboAnalyst 6.0 的 PCA.Anal()
-
-使用 sklearn PCA (SVD-based)，等同 R 的 prcomp()
-"""
+"""PCA of the scaled matrix: a singular value decomposition of the centred
+data, as R's ``prcomp()`` and MetaboAnalyst's ``PCA.Anal()``."""
 
 import numpy as np
 import pandas as pd
 from scipy.stats import chi2
-from sklearn.decomposition import PCA
 
 from xic_extractor.statistics.analysis.contract import (
     MethodResult,
@@ -121,15 +117,17 @@ def run_pca(data: pd.DataFrame, labels, n_components: int = 5) -> PCAResult:
     PCAResult
     """
     n_components = min(n_components, min(data.shape))
-
-    pca = PCA(n_components=n_components)
-    scores = pca.fit_transform(data.values)
-    loadings = pca.components_.T
+    centred = data.to_numpy(dtype=float) - data.to_numpy(dtype=float).mean(axis=0)
+    left, singular, right = np.linalg.svd(centred, full_matrices=False)
+    strongest = np.abs(right).argmax(axis=1)
+    signs = np.sign(right[np.arange(len(right)), strongest])
+    left, right = left * signs, right * signs[:, None]
+    variance = singular**2
 
     return PCAResult(
-        scores=scores,
-        loadings=loadings,
-        explained_variance_ratio=pca.explained_variance_ratio_,
+        scores=(left * singular)[:, :n_components],
+        loadings=right[:n_components].T,
+        explained_variance_ratio=variance[:n_components] / variance.sum(),
         feature_names=list(data.columns),
         sample_names=list(data.index),
         labels=labels,

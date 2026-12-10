@@ -8,12 +8,14 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from xic_extractor.matrix_curation.published import CURATED_MATRIX_NAME, DECISIONS_NAME
+from xic_extractor.matrix_curation.published import (
+    CURATED_MATRIX_NAME,
+    DECISIONS_NAME,
+    SAMPLES_NAME,
+)
 from xic_extractor.matrix_curation.source import read_sample_metadata_file
 from xic_extractor.samples.groups import canonicalize_sample_groups
 from xic_extractor.tabular_io import read_delimited_rows
-
-SAMPLES_NAME = "sample_metadata.tsv"
 
 
 @dataclass(frozen=True)
