@@ -307,6 +307,8 @@
       <label class="field"><span>縮放</span><select id="statistics-scaling" data-analysis-idle></select></label>
       <label class="field"><span>比較組</span><select id="statistics-group1" data-analysis-idle></select></label>
       <label class="field"><span>對照組</span><select id="statistics-group2" data-analysis-idle></select></label>
+      <label class="field statistics-threshold"><span>倍數 ≥</span><input id="statistics-fc" type="number" min="1" step="0.5" value="2" data-analysis-idle></label>
+      <label class="field statistics-threshold"><span>FDR &lt;</span><input id="statistics-p" type="number" min="0" max="1" step="0.01" value="0.05" data-analysis-idle></label>
       <button type="submit" id="statistics-start" class="primary" data-analysis-idle>
         <svg class="icon"><use href="#i-play" /></svg>執行統計
       </button>
