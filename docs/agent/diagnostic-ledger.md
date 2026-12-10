@@ -26,7 +26,7 @@
 - **Workbench 儀器狀態**：同一批 85RAW 的 120 針都有 3 條類比通道。Finnigan v66 連續 double 資料直接讀取後，整份 TSV 與 RawFileReader 逐位元組相同（14 針需留意），vendor 開檔從 120 次降為 0。此結論不外推到質譜或其他 RAW 格式。
 - **量測雜訊極大**：本機執行器相同 cache-only 測試單次壁鐘時間波動可達 **42%**；效能宣稱禁止用單次 wall time。
 - **8RAW 分區大小不可外推 85RAW**：8RAW 僅觸及 8 個 mass bin，測不到 85RAW（4.3 萬成員）的 candidate budget 切分行為。
-- **Worker 數與記憶體**：Process workers 在全組織 85RAW 比 threads 快約一倍且位元組一致；本機預設 4 workers（8 workers 僅快 ~4.5% 但記憶體近倍增，需要時以 `--raw-workers 8` 指定）。
+- **Worker 數與記憶體**：Process workers 在全組織 85RAW 比 threads 快約一倍且位元組一致；搭配 `CentroidIndex` lazy-RAW 與 Rust 核心後，本機預設為 **6 workers**（85RAW 實測：4w Alignment 169.1s / 3.71 GB RSS；**6w 117.2s / 4.82 GB RSS / 9.98 GB private**，吃下 8w 89% 加速幅度的同時維持 16 GB 機器餘裕；32 GB+ 機器可用 `--raw-workers 8` 進一步壓到 110.9s / 6.12 GB RSS）。
 - **分群時間集中在高密度視窗**：85RAW 少數最慢 workset（~3%）佔逾 70% 分群時間，複雜度約隨 $\text{owners}^{2.3}$ 成長；漂移擬合（Theil-Sen）下限已幾乎無重複群組可快取。
 - **推算母離子偏移隨 MS2 解析度放大**：ddMS2（15k）相對 MS1（60k）使推算母離子偏移在 m/z < 500 內約 ±10 ppm，500–700 放大至 −30/+60 ppm（故 Discovery 會在 MS1 峰頂重讀）。
 - **Manual 2RAW 標準品用途**：適合核對身份與漏峰（100/100 峰與所有 ISTD 命中），但不可作絕對面積真值。

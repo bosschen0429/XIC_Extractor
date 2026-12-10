@@ -390,7 +390,7 @@ def test_parse_untargeted_request_preserves_sample_metadata_and_rejects_bad_meth
 
     assert request.sample_metadata is not None
     assert request.sample_metadata[0].exclusion_reason == "operator exclusion"
-    assert request.execution_profile.alignment_workers == 4
+    assert request.execution_profile.alignment_workers == 6
 
     values["overrides"] = {"invented_knob": 1}
     with pytest.raises(ValueError, match="unknown CID-NL recipe override"):
@@ -515,7 +515,7 @@ def test_untargeted_dispatch_freezes_recipe_profile_and_targets(tmp_path, monkey
             runner.request.execution_profile.parallel_workers
             == default_parallel_workers()
         )
-        assert runner.request.execution_profile.alignment_workers == 4
+        assert runner.request.execution_profile.alignment_workers == 6
         assert runner.request.targets_csv.read_text() == "label,mz\nISTD,100\n"
         monkeypatch.setattr(
             runner,
