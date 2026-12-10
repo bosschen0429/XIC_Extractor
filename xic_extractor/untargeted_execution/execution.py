@@ -377,7 +377,11 @@ class UntargetedPartitionPipelineAdapter:
                 max_workers=self._partition_raw_workers,
                 backend="process",
                 thread_name_prefix="cid-nl-sample",
-                initializer=partial(_initialize_sample_process, plan.dll_dir),
+                initializer=(
+                    partial(_initialize_sample_process, plan.dll_dir)
+                    if plan.centroid_index_dir is None
+                    else None
+                ),
                 shared_objects=shared_objects,
             )
 

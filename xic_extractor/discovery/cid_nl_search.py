@@ -33,7 +33,6 @@ from xic_extractor.discovery.output_publication import (
 )
 from xic_extractor.discovery.settings import DiscoverySettings
 from xic_extractor.execution.timing import TimingRecorder
-from xic_extractor.measurement_kernels import indexed_peak_measurement
 from xic_extractor.processing_identity import AcquisitionSourceIdentity
 from xic_extractor.processing_run_spec import ProcessingAcquisitionInput
 
@@ -83,14 +82,7 @@ def discover_sample(
         _open_source_bound_raw, job=job, timing_recorder=timing_recorder
     )
     try:
-        with (
-            opener(raw_path, job.dll_dir) as raw,
-            indexed_peak_measurement(job.centroid_index_dir is not None),
-        ):
-            with timing_recorder.stage(
-                "discover.ms1_scan_list", sample_stem=raw_path.stem
-            ):
-                ms1_scan_numbers = raw.ms1_scan_numbers()
+        with opener(raw_path, job.dll_dir) as raw:
             try:
                 capture = search_cid_nl_sample(
                     raw,
@@ -104,6 +96,10 @@ def discover_sample(
             except Exception:
                 _observe_unfinished_xic_reads(timing_recorder, raw_path.stem)
                 raise
+            with timing_recorder.stage(
+                "discover.ms1_scan_list", sample_stem=raw_path.stem
+            ):
+                ms1_scan_numbers = raw.ms1_scan_numbers()
             mass_recalibration_result = raw.mass_recalibration_result
     finally:
         _observe_unrecorded_raw_open(timing_recorder, raw_path.stem)

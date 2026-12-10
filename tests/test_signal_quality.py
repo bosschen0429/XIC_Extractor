@@ -85,13 +85,12 @@ def test_missing_baseline_does_not_use_raw_height_as_signal():
     assert quality.low_signal_to_noise is None
 
 
-def test_indexed_noise_keeps_exact_acquired_residuals_and_unavailable_values():
-    from xic_extractor.measurement_kernels import (
-        indexed_peak_measurement,
-        measurement_kernels,
-    )
+def test_indexed_noise_keeps_exact_acquired_residuals_and_unavailable_values(
+    monkeypatch,
+):
+    import xic_extractor.measurement_kernels as kernels
 
-    if measurement_kernels() is None:
+    if kernels.measurement_kernels() is None:
         pytest.skip("optional compiled kernels not installed")
     rng = np.random.default_rng(725)
     for n in (2, 3, 8, 17, 128, 521):
@@ -104,9 +103,10 @@ def test_indexed_noise_keeps_exact_acquired_residuals_and_unavailable_values():
             (rt, y.astype(np.float32)),
             (rt, np.full(n, np.nan)),
         ):
-            expected = short_scale_noise_sigma(t, v)
-            with indexed_peak_measurement(True):
-                actual = short_scale_noise_sigma(t, v)
+            actual = short_scale_noise_sigma(t, v)
+            with monkeypatch.context() as mp:
+                mp.setattr(kernels, "measurement_kernels", lambda: None)
+                expected = short_scale_noise_sigma(t, v)
             if expected is None:
                 assert actual is None
             else:

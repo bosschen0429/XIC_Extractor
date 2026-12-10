@@ -4,6 +4,21 @@ import pytest
 from xic_extractor.peak_detection.baseline import asls_baseline_on_rt
 
 
+def test_native_asls_reproduces_pivoted_scipy_on_nonuniform_rt(monkeypatch):
+    from xic_extractor.measurement_kernels import native_asls_baseline
+    from xic_extractor.peak_detection import baseline
+
+    rng = np.random.default_rng(2026)
+    rt = np.cumsum(rng.uniform(0.002, 0.009, 128))
+    raw = rng.uniform(0, 10_000, len(rt))
+    actual = native_asls_baseline(rt, raw, 0.1, 0.01, 10)
+    if actual is None:
+        pytest.skip("optional compiled AsLS kernel not installed")
+    monkeypatch.setattr(baseline, "native_asls_baseline", lambda *_: None)
+    expected = asls_baseline_on_rt(rt, raw, lam=0.1)
+    np.testing.assert_allclose(actual, expected, rtol=1e-10, atol=1e-10)
+
+
 def test_asymmetric_baseline_on_three_unevenly_spaced_scans() -> None:
     rt = np.array([0.0, 1.0, 3.0])
     values = np.array([0.0, 5.0, 0.0])

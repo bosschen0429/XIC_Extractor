@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from dataclasses import replace
 from pathlib import Path
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 
 import numpy as np
 
@@ -33,6 +33,21 @@ class AcquisitionSpanMS2Source(Protocol):
         """Yield MS2 events; unspecified ends use this source's acquisition span."""
 
 
+@runtime_checkable
+class _ScreenedMS2Source(Protocol):
+    def iter_screened_ms2_scans(
+        self,
+        rt_min: float | None = None,
+        rt_max: float | None = None,
+        *,
+        losses: tuple[float, ...],
+        max_radius: float,
+        product_search_ppm: float,
+        loss_tolerance_ppm: float,
+        min_intensity_ratio: float,
+    ) -> Iterator[Ms2ScanEvent]: ...
+
+
 def collect_strict_nl_events(
     raw: AcquisitionSpanMS2Source,
     *,
@@ -40,7 +55,22 @@ def collect_strict_nl_events(
     settings: DiscoverySettings,
 ) -> tuple[DiscoveryEvent, ...]:
     events: list[DiscoveryEvent] = []
-    for read in raw.iter_ms2_scans(settings.rt_min, settings.rt_max):
+    scans = (
+        raw.iter_screened_ms2_scans(
+            settings.rt_min,
+            settings.rt_max,
+            losses=tuple(
+                profile.neutral_loss_da for profile in settings.neutral_loss_profiles
+            ),
+            max_radius=settings.ms2_precursor_tol_da,
+            product_search_ppm=settings.product_search_ppm,
+            loss_tolerance_ppm=settings.nl_tolerance_ppm,
+            min_intensity_ratio=settings.nl_min_intensity_ratio,
+        )
+        if isinstance(raw, _ScreenedMS2Source)
+        else raw.iter_ms2_scans(settings.rt_min, settings.rt_max)
+    )
+    for read in scans:
         if read.parse_error is not None or read.scan is None:
             continue
 

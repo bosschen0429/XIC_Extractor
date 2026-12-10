@@ -3,6 +3,8 @@ from __future__ import annotations
 import numpy as np
 from scipy.linalg import solve_banded
 
+from xic_extractor.measurement_kernels import native_asls_baseline
+
 
 def asls_baseline_on_rt(
     rt_values: np.ndarray,
@@ -24,6 +26,10 @@ def asls_baseline_on_rt(
     n = len(values)
     if n < 3:
         return values.copy()
+
+    native = native_asls_baseline(rt, values, lam, p, n_iter)
+    if native is not None:
+        return native
 
     spacing = np.diff(rt)
     cell_widths = np.empty(n, dtype=float)

@@ -79,8 +79,11 @@ def prepare_physical_signal(
     *,
     profile: SignalProcessingProfile = DEFAULT_SIGNAL_PROCESSING_PROFILE,
 ) -> PreparedSignalResult:
-    rt = _physical_vector(rt_values, field="rt_values")
-    raw = _physical_vector(intensity_values, field="intensity_values")
+    rt_array = _physical_vector(rt_values, field="rt_values")
+    raw_array = _physical_vector(intensity_values, field="intensity_values")
+    malformed_reason = _physical_trace_failure_reason(rt_array, raw_array)
+    rt = tuple(rt_array.tolist())
+    raw = tuple(raw_array.tolist())
 
     def projection_for(
         *, state: PhysicalPeakState, reason: str
@@ -94,7 +97,6 @@ def prepare_physical_signal(
         )
 
     trace_context = _derivable_physical_trace_context(rt) or (None, None)
-    malformed_reason = _physical_trace_failure_reason(rt, raw)
     if malformed_reason:
         projection = projection_for(state="failed", reason=malformed_reason)
         return PreparedSignalResult(projection, None, *trace_context)
@@ -103,22 +105,22 @@ def prepare_physical_signal(
         unavailable_reason = "no_signal_above_baseline"
     elif len(rt) < profile.window_points:
         unavailable_reason = "insufficient_points_for_profile"
-    elif max(raw) <= 0.0:
+    elif np.max(raw_array) <= 0.0:
         unavailable_reason = "no_signal_above_baseline"
     if unavailable_reason:
         projection = projection_for(state="unavailable", reason=unavailable_reason)
         return PreparedSignalResult(projection, None, *trace_context)
     try:
         baseline_unclipped = asls_baseline_on_rt(
-            np.asarray(rt, dtype=float),
-            np.asarray(raw, dtype=float),
+            rt_array,
+            raw_array,
             lam=profile.baseline_lam,
             p=profile.baseline_p,
             n_iter=profile.baseline_n_iter,
         )
         baseline = np.maximum(baseline_unclipped, 0.0)
         smoothed, positive = canonical_gaussian_signal_traces(
-            np.asarray(raw, dtype=float),
+            raw_array,
             baseline,
             profile=profile,
         )
@@ -138,15 +140,15 @@ def prepare_physical_signal(
         profile=profile,
         rt=rt,
         raw=raw,
-        baseline=tuple(float(value) for value in baseline),
-        smoothed=tuple(float(value) for value in smoothed),
-        positive_signal=tuple(float(value) for value in positive),
+        baseline=tuple(baseline.tolist()),
+        smoothed=tuple(smoothed.tolist()),
+        positive_signal=tuple(positive.tolist()),
     )
     return PreparedSignalResult(
         projection,
         prepared,
         *trace_context,
-        baseline_unclipped=tuple(float(value) for value in baseline_unclipped),
+        baseline_unclipped=tuple(baseline_unclipped.tolist()),
     )
 
 
@@ -1131,14 +1133,14 @@ def _physical_raw_descriptor_projection(
     )
 
 
-def _physical_vector(values: object, *, field: str) -> tuple[float, ...]:
+def _physical_vector(values: object, *, field: str) -> np.ndarray:
     try:
         array = np.asarray(values, dtype=float)
     except (TypeError, ValueError) as exc:
         raise TypeError(f"{field} must be a one-dimensional numeric sequence") from exc
     if array.ndim != 1:
         raise ValueError(f"{field} must be one-dimensional")
-    return tuple(float(value) for value in array)
+    return array
 
 
 def _finite_physical_float(value: object, *, field: str) -> float:
@@ -1165,14 +1167,12 @@ def _physical_segment_from_chrom(segment: ChromPeakSegment) -> PhysicalSegment:
     )
 
 
-def _physical_trace_failure_reason(
-    rt: tuple[float, ...], raw: tuple[float, ...]
-) -> str:
+def _physical_trace_failure_reason(rt: np.ndarray, raw: np.ndarray) -> str:
     if len(rt) != len(raw):
         return "length_mismatch"
-    if not all(math.isfinite(value) for value in (*rt, *raw)):
+    if not (np.isfinite(rt).all() and np.isfinite(raw).all()):
         return "nonfinite_trace"
-    if any(right <= left for left, right in zip(rt, rt[1:], strict=False)):
+    if not (rt[1:] > rt[:-1]).all():
         return "non_monotonic_rt"
     return ""
 

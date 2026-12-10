@@ -107,6 +107,12 @@ def test_preflight_8_and_85_share_science_without_output_or_execution(
         assert set(plan["commands"]) == {"discovery", "alignment"}
         discovery_args = run_discovery._parse_args(plan["commands"]["discovery"][3:])
         alignment_args = run_alignment._parse_args(plan["commands"]["alignment"][3:])
+        index_dir = Path(plan["execution"]["centroid_index_dir"])
+        assert (
+            discovery_args.centroid_index_dir
+            == alignment_args.centroid_index_dir
+            == index_dir
+        )
         assert alignment_args.require_all_raw and not alignment_args.preflight_only
         assert alignment_args.output_level == "validation-minimal"
         assert alignment_args.timing_output and alignment_args.timing_live_output
@@ -233,6 +239,8 @@ def test_execution_runs_alignment_once_only_after_successful_discovery(
     executed: list[tuple[tuple[str, ...], Path]] = []
 
     def run_stage(command: list[str], log_path: Path) -> int:
+        index_dir = Path(command[command.index("--centroid-index-dir") + 1])
+        assert index_dir.is_dir()
         executed.append((tuple(command), log_path))
         return discovery_code if len(executed) == 1 else 0
 
@@ -255,6 +263,7 @@ def test_execution_runs_alignment_once_only_after_successful_discovery(
         else ["scripts.run_discovery", "scripts.run_alignment"]
     )
     assert (output_dir / "validation_plan.json").is_file()
+    assert not (output_dir / ".ms1").exists()
     timings = json.loads(
         (output_dir / "stage_timings.json").read_text(encoding="utf-8")
     )

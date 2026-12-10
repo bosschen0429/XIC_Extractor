@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Iterator, Mapping
+from bisect import bisect_left, bisect_right
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -16,7 +17,7 @@ from xic_extractor.discovery.models import (
     DiscoveryPeak,
 )
 from xic_extractor.discovery.settings import DiscoverySettings
-from xic_extractor.mass_accuracy import mz_tolerance_da
+from xic_extractor.mass_accuracy import mz_tolerance_da, mz_window
 from xic_extractor.peak_detection.cid_nl_candidate_set_relation import (
     DdaCidNlCandidateSetRelation,
 )
@@ -106,29 +107,24 @@ def assess_sample_regions(
             if prior == key:
                 bindings.setdefault(key, []).append((candidate.peak_id, peak))
 
+    peaks = tuple(peak for region in regions for peak in region.peaks)
+    peak_masses = sorted((peak.mz, i) for i, peak in enumerate(peaks))
+    nearest: dict[int, tuple[float, float, str]] = {}
+    for subject, _ in scopes:
+        for index in _matching_mass_indices(peak_masses, subject):
+            mz = subject.precursor_mz
+            distance = abs(peaks[index].mz - mz), mz
+            if index not in nearest or distance < nearest[index][:2]:
+                nearest[index] = (*distance, subject.method_subject_id)
+
     peaks_by_subject: dict[str, list[PeakObservation]] = {}
-    for region in regions:
-        for peak in region.peaks:
-            compatible = tuple(
-                subject
-                for subject, _ in scopes
-                if _within_ppm(
-                    peak.mz, subject.precursor_mz, subject.precursor_tolerance_ppm
-                )
-            )
-            selected_key = lineage_subject_by_peak.get(peak)
-            if selected_key is None:
-                if not compatible:
-                    continue
-                subject = min(
-                    compatible,
-                    key=lambda item: (
-                        abs(peak.mz - item.precursor_mz),
-                        item.precursor_mz,
-                    ),
-                )
-                selected_key = subject.method_subject_id
-            peaks_by_subject.setdefault(selected_key, []).append(peak)
+    for index, peak in enumerate(peaks):
+        selected_key = lineage_subject_by_peak.get(peak)
+        if selected_key is None:
+            if index not in nearest:
+                continue
+            selected_key = nearest[index][2]
+        peaks_by_subject.setdefault(selected_key, []).append(peak)
 
     additional_refs: frozenset[CidNlEvidenceObservation] = frozenset()
     if (
@@ -156,6 +152,35 @@ def assess_sample_regions(
             supports += new_support
             ambiguities += new_sets
 
+    support_indices: dict[PeakObservation, list[int]] = {}
+    for index, support in enumerate(supports):
+        support_indices.setdefault(support.peak_observation, []).append(index)
+    ambiguous_indices: dict[PeakObservation, list[int]] = {}
+    for index, ambiguity in enumerate(ambiguities):
+        for peak in ambiguity.matched_candidates:
+            ambiguous_indices.setdefault(peak, []).append(index)
+
+    evidence_indices: dict[CidNlEvidenceObservation, list[int]] = {}
+    evidence_by_loss: dict[float, list[tuple[float, int]]] = {}
+    for index, item in enumerate(evidence):
+        evidence_indices.setdefault(item, []).append(index)
+        scan = item.scan
+        reference_mz = (
+            scan.assess_precursor_loss(settings.nl_tolerance_ppm).reference_mz
+            or scan.precursor_mz
+        )
+        evidence_by_loss.setdefault(scan.configured_neutral_loss_da, []).append(
+            (reference_mz, index)
+        )
+    for mass_index in evidence_by_loss.values():
+        mass_index.sort()
+
+    link_candidates = tuple(
+        candidate for region in regions for candidate in region.link_candidates
+    )
+    link_masses = sorted(
+        (candidate[0], i) for i, candidate in enumerate(link_candidates)
+    )
     by_subject = {}
     for subject, _ in scopes:
         key = subject.method_subject_id
@@ -172,37 +197,31 @@ def assess_sample_regions(
         )
 
         individual = tuple(
-            item
-            for item in supports
-            if item.peak_observation in own
-            and item.configured_neutral_loss_da in subject.configured_losses
+            supports[index]
+            for index in sorted(
+                index for peak in own for index in support_indices.get(peak, ())
+            )
+            if supports[index].configured_neutral_loss_da in subject.configured_losses
         )
         ambiguous = tuple(
-            item
-            for item in ambiguities
-            if item.evidence.scan.configured_neutral_loss_da
+            ambiguities[index]
+            for index in sorted(
+                {index for peak in own for index in ambiguous_indices.get(peak, ())}
+            )
+            if ambiguities[index].evidence.scan.configured_neutral_loss_da
             in subject.configured_losses
-            and any(p in own for p in item.matched_candidates)
         )
         linked = {item.evidence for item in individual} | {
             item.evidence for item in ambiguous
         }
-        refs = tuple(
-            item
-            for item in evidence
-            if item in linked
-            or (
-                item.scan.configured_neutral_loss_da in subject.configured_losses
-                and _within_ppm(
-                    item.scan.assess_precursor_loss(
-                        settings.nl_tolerance_ppm
-                    ).reference_mz
-                    or item.scan.precursor_mz,
-                    subject.precursor_mz,
-                    subject.precursor_tolerance_ppm,
-                )
+        ref_indices = {
+            index for item in linked for index in evidence_indices.get(item, ())
+        }
+        for loss in subject.configured_losses:
+            ref_indices.update(
+                _matching_mass_indices(evidence_by_loss.get(loss, ()), subject)
             )
-        )
+        refs = tuple(evidence[index] for index in sorted(ref_indices))
         assessment = _mint_assessment(
             sample=sample,
             acquisition_source=acquisition_source,
@@ -231,15 +250,24 @@ def assess_sample_regions(
             assessment_input=UntargetedCidNlAssessmentInput(sample, assessment),
             candidate_observations=bound,
             link_candidates=tuple(
-                candidate
-                for region in regions
-                for candidate in region.link_candidates
-                if _within_ppm(
-                    candidate[0], subject.precursor_mz, subject.precursor_tolerance_ppm
-                )
+                link_candidates[index]
+                for index in sorted(_matching_mass_indices(link_masses, subject))
             ),
         )
     return by_subject
+
+
+def _matching_mass_indices(
+    masses: Sequence[tuple[float, int]], subject: CidNlMethodSubject
+) -> Iterator[int]:
+    """Yield indices within exact ppm tolerance via a slightly wider bisect span."""
+    mz, ppm = subject.precursor_mz, subject.precursor_tolerance_ppm
+    low, high = mz_window(mz, ppm + 1e-6)
+    start = bisect_left(masses, (low, -1))
+    stop = bisect_right(masses, (high, math.inf))
+    for observed, index in masses[start:stop]:
+        if _within_ppm(observed, mz, ppm):
+            yield index
 
 
 def _unresolved_intersection_peaks(

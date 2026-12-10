@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import mmap
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import ExitStack
@@ -44,6 +45,10 @@ def write_centroid_index(
     spectra: Iterator[tuple[float, np.ndarray, np.ndarray, int]],
     source: AcquisitionSourceIdentity,
     calibration: MassRecalibrationResult,
+    *,
+    acquisition_rt_bounds: tuple[float, float],
+    first_scan: int,
+    scan_times: np.ndarray,
 ) -> None:
     """One producer per RAW; consumers start only after Discovery succeeds."""
     folder.mkdir()
@@ -78,6 +83,14 @@ def write_centroid_index(
         offsets=np.asarray(offsets, dtype=np.int64),
         source=source.acquisition_source_id,
         calibration=json.dumps(asdict(calibration), sort_keys=True),
+        acquisition_rt_bounds=np.asarray(acquisition_rt_bounds),
+        first_scan=first_scan,
+        scan_times=(
+            scan_times
+            if np.isfinite(scan_times).all()
+            and (scan_times[1:] > scan_times[:-1]).all()
+            else np.empty(0)
+        ),
     )
 
 
@@ -99,6 +112,19 @@ class CentroidIndex:
             self.times = meta["times"]
             self.flags = meta["flags"]
             self.offsets = np.ascontiguousarray(meta["offsets"], dtype=np.int64)
+            self.acquisition_rt_bounds: tuple[float, float] | None
+            if "scan_times" in meta:
+                raw_bounds = meta["acquisition_rt_bounds"]
+                self.acquisition_rt_bounds = (
+                    float(raw_bounds[0]),
+                    float(raw_bounds[1]),
+                )
+                self.first_scan = int(meta["first_scan"])
+                self.scan_times = meta["scan_times"]
+            else:
+                self.acquisition_rt_bounds = None
+                self.first_scan = 0
+                self.scan_times = np.empty(0)
         self.applied = calibration.outcome == "applied"
         self._kernels = measurement_kernels() if np.little_endian else None
         resources = ExitStack()
@@ -127,6 +153,22 @@ class CentroidIndex:
 
     def close(self) -> None:
         self._maps.close()
+
+    def scan_number_at_rt(self, rt: float) -> int | None:
+        """Nearest scan by distance; Thermo chooses the later scan on exact ties."""
+        times = self.scan_times
+        if not len(times) or not math.isfinite(rt):
+            return None
+        right = int(times.searchsorted(rt))
+        if 0 < right < len(times) and rt - times[right - 1] < times[right] - rt:
+            right -= 1
+        return self.first_scan + min(right, len(times) - 1)
+
+    def retention_time_for_scan(self, scan_number: int) -> float | None:
+        offset = scan_number - self.first_scan
+        if 0 <= offset < len(self.scan_times):
+            return float(self.scan_times[offset])
+        return None
 
     def apex(
         self, scan_number: int, low: float, high: float

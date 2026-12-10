@@ -12,6 +12,212 @@ fn median(v: &mut [f64]) -> f64 {
     }
 }
 
+/// Robust local linear fit; returns -1 to use the SVD-based fallback.
+#[no_mangle]
+pub unsafe extern "C" fn fit_rt_trajectory(
+    offsets: *const f64,
+    values: *const f64,
+    n: usize,
+    scale_floor: f64,
+    tolerance: f64,
+    half_window: f64,
+    out: *mut f64,
+) -> i32 {
+    if n == 0 {
+        return -1;
+    }
+    let offsets = slice::from_raw_parts(offsets, n);
+    let values = slice::from_raw_parts(values, n);
+    if offsets.iter().chain(values).any(|v| !v.is_finite()) {
+        return -1;
+    }
+    // The usual neighborhood is small, but keep the same fit for larger inputs.
+    let mut workspace = [0.0; 12 * 5];
+    let mut large;
+    let work = if n <= 12 {
+        &mut workspace[..n * 5]
+    } else {
+        large = vec![0.0; n * 5];
+        &mut large
+    };
+    let (x, work) = work.split_at_mut(n);
+    let (kernel, work) = work.split_at_mut(n);
+    let (weights, work) = work.split_at_mut(n);
+    let (residuals, scratch) = work.split_at_mut(n);
+    let mean = offsets.iter().sum::<f64>() / n as f64;
+    let spread = (offsets.iter().map(|t| (t - mean).powi(2)).sum::<f64>() / n as f64).sqrt();
+    if n < 3 || spread < 1e-10 {
+        scratch.copy_from_slice(values);
+        *out = median(scratch);
+        return 0;
+    }
+    let low = offsets.iter().copied().fold(f64::INFINITY, f64::min);
+    let high = offsets.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let reach = low.abs().max(high.abs()).max(1e-10);
+    for i in 0..n {
+        x[i] = offsets[i] / spread;
+        kernel[i] = (1.0 / (1.0 + offsets[i].abs() / reach)).powi(2);
+        weights[i] = kernel[i];
+    }
+    let (mut intercept, mut slope, mut scale, mut leverage) = (0.0, 0.0, 0.0, 0.0);
+    for _ in 0..80 {
+        let (mut s00, mut s01, mut s11, mut sy0, mut sy1) = (0.0, 0.0, 0.0, 0.0, 0.0);
+        for i in 0..n {
+            let wx = weights[i] * x[i];
+            s00 += weights[i];
+            s01 += wx;
+            s11 += wx * x[i];
+            sy0 += weights[i] * values[i];
+            sy1 += wx * values[i];
+        }
+        let det = s00 * s11 - s01 * s01;
+        if !det.is_finite() || det <= 1e-12 * (s00 + s11).powi(2) {
+            return -1;
+        }
+        let next_intercept = (s11 * sy0 - s01 * sy1) / det;
+        let next_slope = (s00 * sy1 - s01 * sy0) / det;
+        if !(next_intercept.is_finite() && next_slope.is_finite()) {
+            return -1;
+        }
+        for i in 0..n {
+            residuals[i] = values[i] - (next_intercept + next_slope * x[i]);
+        }
+        scratch.copy_from_slice(residuals);
+        let center = median(scratch);
+        for i in 0..n {
+            scratch[i] = (residuals[i] - center).abs();
+        }
+        scale = scale_floor.max(1.4826 * median(scratch));
+        let converged = (next_intercept - intercept)
+            .abs()
+            .max((next_slope - slope).abs())
+            < tolerance;
+        (intercept, slope, leverage) = (next_intercept, next_slope, s11 / det);
+        if converged {
+            break;
+        }
+        for i in 0..n {
+            weights[i] = kernel[i] * (1.345 * scale / residuals[i].abs().max(1e-12)).min(1.0);
+        }
+    }
+    if (low > 0.0 || high < 0.0) && scale * (1.0 + leverage).sqrt() > half_window {
+        *out = intercept + slope * low.max(0.0).min(high) / spread;
+        return 1;
+    }
+    *out = intercept;
+    0
+}
+
+// Real Givens rotation for two entries of a band with a finite squared norm.
+#[inline]
+fn rotate(a: f64, b: f64) -> (f64, f64, f64) {
+    if b == 0.0 {
+        return (a, 1.0, 0.0);
+    }
+    let norm = (a * a + b * b).sqrt();
+    (norm, a / norm, b / norm)
+}
+
+/// Solve the SPD pentadiagonal normal system W + D^T D in scan order.
+#[no_mangle]
+pub unsafe extern "C" fn asls_rt_baseline(
+    rt: *const f64,
+    values: *const f64,
+    n: usize,
+    lam: f64,
+    p: f64,
+    n_iter: usize,
+    out: *mut f64,
+) -> bool {
+    if n < 3 || n_iter == 0 {
+        return false;
+    }
+    let rt = slice::from_raw_parts(rt, n);
+    let values = slice::from_raw_parts(values, n);
+    let out = slice::from_raw_parts_mut(out, n);
+    let spacing: Vec<_> = rt.windows(2).map(|t| t[1] - t[0]).collect();
+    if spacing.iter().any(|d| !d.is_finite() || *d <= 0.0) {
+        return false;
+    }
+    let mut widths = Vec::with_capacity(n);
+    widths.push(spacing[0] / 2.0);
+    widths.extend(spacing.windows(2).map(|d| (d[0] + d[1]) / 2.0));
+    widths.push(spacing[n - 2] / 2.0);
+    if widths.iter().any(|d| !d.is_finite() || *d <= 0.0) {
+        return false;
+    }
+    let scale = median(&mut widths.clone());
+    let mut curvature = vec![[0.0; 3]; n];
+    for i in 0..n - 2 {
+        let (left, right) = (spacing[i], spacing[i + 1]);
+        let derivative_scale = 2.0 / (left + right);
+        let weight = (lam * widths[i + 1] / scale).sqrt();
+        curvature[i] = [
+            weight * (derivative_scale / left),
+            weight * (-derivative_scale * (1.0 / left + 1.0 / right)),
+            weight * (derivative_scale / right),
+        ];
+    }
+    let mut upper = vec![[0.0; 3]; n];
+    let mut weights = vec![1.0; n];
+    for _ in 0..n_iter {
+        // Square-root Cholesky: triangularize [sqrt(W); D] in scan order
+        // rather than subtracting large, nearly equal pivots in D^T D.
+        // R^T R = W + D^T D, and the same rotations produce the RHS for R.
+        let (mut l0, mut l1, mut next_l0) = (0.0, 0.0, 0.0);
+        let (mut rhs0, mut rhs1) = (0.0, 0.0);
+        for i in 0..n {
+            let data = (widths[i] * weights[i] / scale).sqrt();
+            let (pivot, c, s) = rotate(l0, data);
+            let target = data * values[i];
+            let (next, cn, sn) = rotate(next_l0, -s * l1);
+            rhs1 = cn * rhs1 + sn * (c * target - s * rhs0);
+            rhs0 = c * rhs0 + s * target;
+            l1 *= c;
+
+            let [d0, d1, d2] = curvature[i];
+            let (diag, c, s) = rotate(pivot, d0);
+            if !diag.is_finite() || diag <= 0.0 {
+                return false;
+            }
+            upper[i] = [diag, c * l1 + s * d1, s * d2];
+            out[i] = c * rhs0;
+            let (next, cn, sn) = rotate(next, c * d1 - s * l1);
+            let remaining = c * d2;
+            let next_rhs = -s * rhs0;
+            (l0, l1, next_l0) = (next, sn * remaining, (cn * remaining).abs());
+            let sign = if cn * remaining < 0.0 { -1.0 } else { 1.0 };
+            (rhs0, rhs1) = (
+                cn * rhs1 + sn * next_rhs,
+                sign * (cn * next_rhs - sn * rhs1),
+            );
+        }
+        let mut changed = false;
+        for i in (0..n).rev() {
+            let [diag, l1, l2] = upper[i];
+            let mut rhs = out[i];
+            if i + 2 < n {
+                rhs -= l2 * out[i + 2];
+            }
+            if i + 1 < n {
+                rhs -= l1 * out[i + 1];
+            }
+            let baseline = rhs / diag;
+            if !baseline.is_finite() {
+                return false;
+            }
+            out[i] = baseline;
+            let weight = if values[i] > baseline { p } else { 1.0 - p };
+            changed |= weights[i] != weight;
+            weights[i] = weight;
+        }
+        if !changed {
+            break;
+        }
+    }
+    true
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn short_mad(
     rt: *const f64,
@@ -53,6 +259,93 @@ pub unsafe extern "C" fn short_mad(
     }
     *out = z;
     1
+}
+
+/// Mark scans whose flattened products could contain a Discovery event.
+/// Keep both recorded references (even a coalesced mono) and a widened envelope
+/// of the direct windows and isolation-inferred window. Python owns admission.
+#[no_mangle]
+pub unsafe extern "C" fn screen_nl(
+    masses: *const f64,
+    intensities: *const f64,
+    offsets: *const i32,
+    n_products: usize,
+    precursors: *const f64,
+    monos: *const f64,
+    widths: *const f64,
+    isolation_offsets: *const f64,
+    base_peaks: *const f64,
+    n_scans: usize,
+    losses: *const f64,
+    n_losses: usize,
+    max_radius: f64,
+    search_ppm: f64,
+    loss_ppm: f64,
+    intensity_ratio: f64,
+    admitted: *mut u8,
+) -> bool {
+    if n_scans == 0 {
+        return true;
+    }
+    let admitted = slice::from_raw_parts_mut(admitted, n_scans);
+    if n_products == 0 || n_losses == 0 {
+        admitted.fill(0);
+        return true;
+    }
+    let masses = slice::from_raw_parts(masses, n_products);
+    let intensities = slice::from_raw_parts(intensities, n_products);
+    let offsets = slice::from_raw_parts(offsets, n_scans + 1);
+    let precursors = slice::from_raw_parts(precursors, n_scans);
+    let monos = slice::from_raw_parts(monos, n_scans);
+    let widths = slice::from_raw_parts(widths, n_scans);
+    let isolation_offsets = slice::from_raw_parts(isolation_offsets, n_scans);
+    let base_peaks = slice::from_raw_parts(base_peaks, n_scans);
+    let losses = slice::from_raw_parts(losses, n_losses);
+    for i in 0..n_scans {
+        if admitted[i] == 0 {
+            continue;
+        }
+        let start = offsets[i] as usize;
+        let end = offsets[i + 1] as usize;
+        if start > end || end > n_products {
+            return false;
+        }
+        let base = base_peaks[i];
+        let floor = base * intensity_ratio;
+        let precursor = precursors[i];
+        let offset = isolation_offsets[i];
+        let center = precursor + if offset.is_nan() { 0.0 } else { offset };
+        let radius = max_radius.min(widths[i] / 2.0);
+        admitted[i] = u8::from(
+            base > 0.0
+                && losses.iter().any(|&loss| {
+                    let mut low = (center - radius) - loss;
+                    let mut high = (center + radius) - loss;
+                    // Allow for cancellation at either end of the inferred interval.
+                    let mut slack = 8.0 * f64::EPSILON * (center.abs() + radius.abs() + loss);
+                    for reference in [precursor, monos[i]] {
+                        let product = reference - loss;
+                        if product > 0.0 {
+                            let ppm = search_ppm.max(2.0 * reference * loss_ppm / product);
+                            // At extreme ppm, leave the decision entirely to Python.
+                            if ppm >= 500_000.0 {
+                                return true;
+                            }
+                            let fraction = (ppm + 1e-5) * 1e-6;
+                            low = low.min(product - product * fraction);
+                            high = high.max(product / (1.0 - fraction));
+                            slack = slack.max(8.0 * f64::EPSILON * reference);
+                        }
+                    }
+                    (start..end).any(|j| {
+                        masses[j] >= low - slack
+                            && masses[j] <= high + slack
+                            && intensities[j] >= floor
+                    })
+                }),
+        );
+    }
+    true
 }
 
 #[no_mangle]

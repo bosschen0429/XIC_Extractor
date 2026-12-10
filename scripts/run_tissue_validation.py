@@ -11,6 +11,7 @@ from dataclasses import asdict, is_dataclass, replace
 from datetime import datetime
 from enum import Enum
 from pathlib import Path
+from shutil import rmtree
 from typing import Any
 
 from xic_extractor.applications.untargeted.istd_reference import (
@@ -56,9 +57,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     (output_dir / "logs").mkdir()
     (output_dir / "timing").mkdir()
+    index_dir = Path(plan["execution"]["centroid_index_dir"])
+    index_dir.mkdir()
+    try:
+        return _run_stages(plan["commands"], output_dir)
+    finally:
+        rmtree(index_dir)
 
+
+def _run_stages(commands: dict[str, list[str]], output_dir: Path) -> int:
     stage_timings: dict[str, dict[str, float | int]] = {}
-    for stage, command in plan["commands"].items():
+    for stage, command in commands.items():
         log_path = output_dir / "logs" / f"{stage}.log"
         started = time.perf_counter()
         returncode = _run_command(command, log_path)
@@ -170,6 +179,7 @@ def _build_plan(args: argparse.Namespace) -> dict[str, Any]:
     discovery_dir = output_dir / "discovery"
     alignment_dir = output_dir / "alignment"
     timing_dir = output_dir / "timing"
+    index_dir = output_dir / ".ms1"
     discovery_command = [
         sys.executable,
         "-m",
@@ -180,6 +190,8 @@ def _build_plan(args: argparse.Namespace) -> dict[str, Any]:
         str(dll_dir),
         "--output-dir",
         str(discovery_dir),
+        "--centroid-index-dir",
+        str(index_dir),
         "--preset",
         "dna_dr",
         "--max-workers",
@@ -201,6 +213,8 @@ def _build_plan(args: argparse.Namespace) -> dict[str, Any]:
         str(dll_dir),
         "--output-dir",
         str(alignment_dir),
+        "--centroid-index-dir",
+        str(index_dir),
         "--raw-workers",
         str(execution_profile.alignment_workers),
         "--require-all-raw",
@@ -255,6 +269,7 @@ def _build_plan(args: argparse.Namespace) -> dict[str, Any]:
             "alignment_workers": execution_profile.alignment_workers,
             "output_dir": str(output_dir),
             "timing_dir": str(timing_dir),
+            "centroid_index_dir": str(index_dir),
             "logs_dir": str(output_dir / "logs"),
         },
         "commands": {

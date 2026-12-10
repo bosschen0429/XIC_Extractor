@@ -204,7 +204,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                 matrix=args.save_matrix_inputs,
             ),
         )
-        context = UntargetedExecutionContext(timing_recorder=timing_recorder)
+        context = UntargetedExecutionContext(
+            timing_recorder=timing_recorder, centroid_index_dir=args.centroid_index_dir
+        )
         if args.stop_after == "grouping":
             grouping_output = run_untargeted_grouping(request, context)
         else:
@@ -479,6 +481,11 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
             "Output directory for selected Alignment artifacts. The default "
             "writes alignment_matrix.tsv and alignment_rt_anchors.tsv."
         ),
+    )
+    parser.add_argument(
+        "--centroid-index-dir",
+        type=Path,
+        help="Read the run-local MS1 centroid indexes built by Discovery.",
     )
     parser.add_argument(
         "--blank-library",

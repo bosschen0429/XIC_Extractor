@@ -107,7 +107,7 @@ class _RuntimeWork:
     _cancellation_observed: bool = field(default=False, init=False)
 
     def run(self) -> Exception | None:
-        if self.pool.initializer is None:
+        if self.pool.backend == "thread" and self.pool.initializer is None:
             jobs = self.jobs
             self.pool.set_initializer(
                 lambda: ensure_assemblies_loaded(

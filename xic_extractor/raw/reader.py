@@ -106,8 +106,8 @@ def _to_python_datetime(dt: Any) -> datetime | None:
 
 class RawFileHandle:
     __slots__ = (
-        "_raw_file",
-        "_thermo",
+        "_vendor",
+        "_vendor_opener",
         "_precursor_trailer_indices",
         "_acquisition_rt_bounds",
         "_mass_recalibration",
@@ -123,11 +123,11 @@ class RawFileHandle:
     def __init__(
         self,
         raw_file: Any,
-        thermo: _ThermoApi,
+        thermo: _ThermoApi | None,
         mass_recalibration: MassRecalibration = MassRecalibration.NONE,
     ) -> None:
-        self._raw_file = raw_file
-        self._thermo = thermo
+        self._vendor = (raw_file, thermo) if thermo is not None else None
+        self._vendor_opener: Callable[[], tuple[Any, _ThermoApi]] | None = None
         self._precursor_trailer_indices: dict[str, int] | None = None
         self._acquisition_rt_bounds: tuple[float, float] | None = None
         self._mass_recalibration = resolve_mass_recalibration(mass_recalibration)
@@ -147,7 +147,32 @@ class RawFileHandle:
             if self._centroid_index is not None:
                 self._centroid_index.close()
         finally:
-            self._raw_file.Dispose()
+            self._vendor_opener = None
+            if self._vendor is not None:
+                raw_file, _ = self._vendor
+                self._vendor = None
+                raw_file.Dispose()
+
+    def _get_vendor(self) -> tuple[Any, _ThermoApi]:
+        if self._vendor is None:
+            if self._vendor_opener is None:
+                raise RawReaderError("RAW handle is closed")
+            self._vendor = self._vendor_opener()
+            self._vendor_opener = None
+            if (
+                self._mass_recalibration_result is not None
+                and self._mass_recalibration_result.outcome == "applied"
+            ):
+                self._load_lm_trailer_index()
+        return self._vendor
+
+    @property
+    def _raw_file(self) -> Any:
+        return self._get_vendor()[0]
+
+    @property
+    def _thermo(self) -> _ThermoApi:
+        return self._get_vendor()[1]
 
     @property
     def mass_recalibration(self) -> MassRecalibration:
@@ -214,7 +239,7 @@ class RawFileHandle:
     def use_mass_recalibration_result(self, result: MassRecalibrationResult) -> None:
         """Initialize a fresh handle from its run's source-bound mass result."""
         self._mass_recalibration_result = result
-        if result.outcome == "applied":
+        if result.outcome == "applied" and self._vendor is not None:
             self._load_lm_trailer_index()
 
     def _load_lm_trailer_index(self) -> None:
@@ -286,17 +311,31 @@ class RawFileHandle:
             return ()
         for request in requests:
             validate_xic_window(request.rt_min, request.rt_max, request.ppm_tol)
-        if self._centroid_index is not None:
-            return self._centroid_index.traces(requests, self.scan_window_for_request)
+        if (index := self._get_centroid_index()) is not None:
+            return index.traces(requests, self.scan_window_for_request)
         return self._centroid_xics(requests)
+
+    def _get_centroid_index(self) -> CentroidIndex | None:
+        return self._centroid_index
 
     def scan_window_for_request(self, request: XICRequest) -> tuple[int, int]:
         return (
-            int(self._raw_file.ScanNumberFromRetentionTime(request.rt_min)),
-            int(self._raw_file.ScanNumberFromRetentionTime(request.rt_max)),
+            self._scan_number_at_rt(request.rt_min),
+            self._scan_number_at_rt(request.rt_max),
         )
 
+    def _scan_number_at_rt(self, rt: float) -> int:
+        index = self._centroid_index
+        if index is not None and (scan := index.scan_number_at_rt(rt)) is not None:
+            return scan
+        return int(self._raw_file.ScanNumberFromRetentionTime(rt))
+
     def retention_time_for_scan(self, scan_number: int) -> float:
+        index = self._centroid_index
+        if index is not None:
+            rt = index.retention_time_for_scan(scan_number)
+            if rt is not None:
+                return rt
         return float(self._raw_file.RetentionTimeFromScanNumber(scan_number))
 
     def read_ms1_scan_index(self, *, centroid: bool = False) -> tuple[MS1Scan, ...]:
@@ -319,6 +358,7 @@ class RawFileHandle:
 
     def batch_xic_source(self) -> RawSuperWindowSource:
         """Overlapping scan windows share one centroid-summing pass."""
+        self._get_centroid_index()
         return RawSuperWindowSource(self)
 
     def ms1_centroid(
@@ -328,12 +368,12 @@ class RawFileHandle:
 
         The centroid is read at the scan at ``rt``.
         """
-        raw = self._raw_file
-        scan_number = int(raw.ScanNumberFromRetentionTime(rt))
-        if self._centroid_index is not None:
-            usable, apex = self._centroid_index.apex(scan_number, mz_min, mz_max)
+        scan_number = self._scan_number_at_rt(rt)
+        if (index := self._get_centroid_index()) is not None:
+            usable, apex = index.apex(scan_number, mz_min, mz_max)
             if usable:
                 return apex
+        raw = self._raw_file
         if (
             getattr(raw.GetFilterForScanNumber(scan_number), "MSOrder", None)
             == self._thermo.ms2_order
@@ -444,6 +484,35 @@ class RawFileHandle:
     ) -> Iterator[Ms2ScanEvent]:
         yield from self._iter_ms2_scans(rt_min, rt_max, scan_numbers=None)
 
+    def iter_screened_ms2_scans(
+        self,
+        rt_min: float | None,
+        rt_max: float | None,
+        *,
+        losses: Sequence[float],
+        max_radius: float,
+        product_search_ppm: float,
+        loss_tolerance_ppm: float,
+        min_intensity_ratio: float,
+    ) -> Iterator[Ms2ScanEvent]:
+        """Yield possible NL scans, or all MS2 scans without bulk screening."""
+        from xic_extractor.raw.targeted_bulk import read_screened_ms2_single_pass
+
+        screened = read_screened_ms2_single_pass(
+            self,
+            rt_min,
+            rt_max,
+            losses=losses,
+            max_radius=max_radius,
+            product_search_ppm=product_search_ppm,
+            loss_tolerance_ppm=loss_tolerance_ppm,
+            min_intensity_ratio=min_intensity_ratio,
+        )
+        if screened is None:
+            yield from self.iter_ms2_scans(rt_min, rt_max)
+        else:
+            yield from screened
+
     def iter_ms2_scan_subset(
         self, rt_min: float | None, rt_max: float | None, scan_numbers: frozenset[int]
     ) -> Iterator[Ms2ScanEvent]:
@@ -477,15 +546,9 @@ class RawFileHandle:
             )
         )
 
-    def _iter_ms2_scans(
-        self,
-        rt_min: float | None,
-        rt_max: float | None,
-        *,
-        scan_numbers: frozenset[int] | None,
-        precursor_scope: Ms2PrecursorScope | None = None,
-    ) -> Iterator[Ms2ScanEvent]:
-        """Yield admitted MS2 events and acquisition errors."""
+    def _ms2_scan_window(
+        self, rt_min: float | None, rt_max: float | None
+    ) -> tuple[int, int, tuple[float, float] | None] | None:
         one_sided_crop = (rt_min is None) != (rt_max is None)
         for name, value in (("rt_min", rt_min), ("rt_max", rt_max)):
             if value is not None and (
@@ -504,9 +567,24 @@ class RawFileHandle:
             )
             rt_max = acquisition_end if rt_max is None else min(rt_max, acquisition_end)
         if rt_min > rt_max:
-            return
+            return None
         start_scan = self._raw_file.ScanNumberFromRetentionTime(rt_min)
         end_scan = self._raw_file.ScanNumberFromRetentionTime(rt_max)
+        return start_scan, end_scan, (rt_min, rt_max) if one_sided_crop else None
+
+    def _iter_ms2_scans(
+        self,
+        rt_min: float | None,
+        rt_max: float | None,
+        *,
+        scan_numbers: frozenset[int] | None,
+        precursor_scope: Ms2PrecursorScope | None = None,
+    ) -> Iterator[Ms2ScanEvent]:
+        """Yield admitted MS2 events and acquisition errors."""
+        window = self._ms2_scan_window(rt_min, rt_max)
+        if window is None:
+            return
+        start_scan, end_scan, crop = window
         selected = (
             range(start_scan, end_scan + 1)
             if scan_numbers is None
@@ -517,7 +595,7 @@ class RawFileHandle:
         for scan_number in selected:
             try:
                 scan_rt = float(self._raw_file.RetentionTimeFromScanNumber(scan_number))
-                if one_sided_crop and not rt_min <= scan_rt <= rt_max:
+                if crop is not None and not crop[0] <= scan_rt <= crop[1]:
                     continue
                 filter_obj = self._raw_file.GetFilterForScanNumber(scan_number)
                 if getattr(filter_obj, "MSOrder", None) != self._thermo.ms2_order:
@@ -647,13 +725,13 @@ class RawFileHandle:
         )
 
     def _index_spectra(
-        self, scans: Sequence[int]
+        self, scans: Sequence[int], first_scan: int, scan_times: np.ndarray
     ) -> Iterator[tuple[float, np.ndarray, np.ndarray, int]]:
         for scan in scans:
             masses, signals = self._vendor_centroids(scan)
             yield (
                 *restore_ms1_spectrum(
-                    self.retention_time_for_scan(scan),
+                    float(scan_times[scan - first_scan]),
                     masses,
                     signals,
                     self._mass_scale(scan),
@@ -734,34 +812,58 @@ class RawFileHandle:
 
 
 class _SourceBoundRawFileHandle(RawFileHandle):
-    """Native handle carrying the RAW source verified when it was opened."""
+    """Handle carrying the verified RAW source and its optional MS1 index."""
 
-    __slots__ = ("_bound_acquisition_source",)
+    __slots__ = ("_bound_acquisition_source", "_index_build_folder")
 
     def __init__(
         self,
         raw_file: Any,
-        thermo: _ThermoApi,
+        thermo: _ThermoApi | None,
         source: AcquisitionSourceIdentity,
         mass_recalibration: MassRecalibration,
     ) -> None:
         super().__init__(raw_file, thermo, mass_recalibration)
         self._bound_acquisition_source = source
+        self._index_build_folder: Path | None = None
 
     def attach_centroid_index(self, folder: Path, *, build: bool) -> None:
-        calibration = self.mass_recalibration_result
+        """Defer index build until the first XIC stage so MS2 supplies the scan list."""
         if build:
+            self._index_build_folder = folder
+        else:
+            self._centroid_index = CentroidIndex(
+                folder, self.acquisition_source, self.mass_recalibration_result
+            )
+            self._acquisition_rt_bounds = self._centroid_index.acquisition_rt_bounds
+
+    def _get_centroid_index(self) -> CentroidIndex | None:
+        if (folder := self._index_build_folder) is not None:
+            calibration = self.mass_recalibration_result
             scans = self.ms1_scan_numbers()
+            raw = self._raw_file
+            header = raw.RunHeaderEx
+            first, last = int(header.FirstSpectrum), int(header.LastSpectrum)
+            scan_times = np.fromiter(
+                map(raw.RetentionTimeFromScanNumber, range(first, last + 1)),
+                dtype=float,
+                count=last - first + 1,
+            )
             write_centroid_index(
                 folder,
                 scans,
-                self._index_spectra(scans),
+                self._index_spectra(scans, first, scan_times),
                 self.acquisition_source,
                 calibration,
+                acquisition_rt_bounds=self.acquisition_rt_bounds(),
+                first_scan=first,
+                scan_times=scan_times,
             )
-        self._centroid_index = CentroidIndex(
-            folder, self.acquisition_source, calibration
-        )
+            self._centroid_index = CentroidIndex(
+                folder, self.acquisition_source, calibration
+            )
+            self._index_build_folder = None
+        return self._centroid_index
 
     @property
     def acquisition_source(self) -> AcquisitionSourceIdentity:
@@ -795,14 +897,79 @@ def open_raw(
         ):
             raise RawReaderError("prepared mass recalibration belongs to another RAW")
         expected_acquisition_source = prepared_mass_recalibration.acquisition
-    errors = preflight_raw_reader(dll_dir, import_module_func=_import_module)
+
+    def open_vendor() -> tuple[Any, _ThermoApi]:
+        raw, thermo = _open_vendor_raw(path, dll_dir, _import_module, _thermo)
+        if expected_acquisition_source is not None and timing_recorder is not None:
+            try:
+                timing_recorder.observe(
+                    "raw_open_count",
+                    value=1,
+                    scope=path.stem,
+                    unit="opens",
+                    source="xic_extractor.raw.reader.open_raw",
+                )
+            except BaseException:
+                raw.Dispose()
+                raise
+        return raw, thermo
+
+    folder = (
+        centroid_index_dir / path.stem
+        if centroid_index_dir is not None and expected_acquisition_source is not None
+        else None
+    )
+    if (
+        folder is not None
+        and not build_centroid_index
+        and not (folder / "meta.npz").is_file()
+    ):
+        folder = None
+    lazy = (
+        folder is not None
+        and not build_centroid_index
+        and (
+            prepared_mass_recalibration is not None
+            or mass_recalibration is MassRecalibration.NONE
+        )
+    )
+    raw_file, thermo = (None, None) if lazy else open_vendor()
+    if expected_acquisition_source is None:
+        unbound = RawFileHandle(raw_file, thermo, mass_recalibration)
+        if ms1_scan_numbers is not None:
+            unbound.use_ms1_scan_numbers(ms1_scan_numbers)
+        return unbound
+
+    handle = _SourceBoundRawFileHandle(
+        raw_file, thermo, expected_acquisition_source, mass_recalibration
+    )
+    if lazy:
+        handle._vendor_opener = open_vendor
+    try:
+        if prepared_mass_recalibration is not None:
+            handle.use_mass_recalibration_result(prepared_mass_recalibration.result)
+        if ms1_scan_numbers is not None:
+            handle.use_ms1_scan_numbers(ms1_scan_numbers)
+        if folder is not None:
+            handle.attach_centroid_index(folder, build=build_centroid_index)
+    except BaseException:
+        handle.__exit__()
+        raise
+    return handle
+
+
+def _open_vendor_raw(
+    path: Path,
+    dll_dir: Path,
+    import_module: Callable[[str], Any],
+    thermo: _ThermoApi | None,
+) -> tuple[Any, _ThermoApi]:
+    errors = preflight_raw_reader(dll_dir, import_module_func=import_module)
     if errors:
         raise RawReaderError(" ".join(errors))
-
-    resolved_dll_dir = dll_dir.resolve()
     try:
-        ensure_assemblies_loaded(resolved_dll_dir, _import_module)
-        thermo = _thermo or _load_thermo_api(_import_module)
+        ensure_assemblies_loaded(dll_dir.resolve(), import_module)
+        thermo = thermo or _load_thermo_api(import_module)
     except Exception as exc:
         raise RawReaderError(
             f"Failed to load Thermo DLL or open raw file: {exc}"
@@ -820,37 +987,7 @@ def open_raw(
             message,
             cleanup_failed=cleanup_error is not None,
         ) from exc
-    if expected_acquisition_source is None:
-        unbound = RawFileHandle(raw_file, thermo, mass_recalibration)
-        if ms1_scan_numbers is not None:
-            unbound.use_ms1_scan_numbers(ms1_scan_numbers)
-        return unbound
-    handle = _SourceBoundRawFileHandle(
-        raw_file,
-        thermo,
-        expected_acquisition_source,
-        mass_recalibration,
-    )
-    try:
-        if timing_recorder is not None:
-            timing_recorder.observe(
-                "raw_open_count",
-                value=1,
-                scope=path.stem,
-                unit="opens",
-                source="xic_extractor.raw.reader.open_raw",
-            )
-        if prepared_mass_recalibration is not None:
-            handle.use_mass_recalibration_result(prepared_mass_recalibration.result)
-        if ms1_scan_numbers is not None:
-            handle.use_ms1_scan_numbers(ms1_scan_numbers)
-        if centroid_index_dir is not None:
-            folder = centroid_index_dir / path.stem
-            handle.attach_centroid_index(folder, build=build_centroid_index)
-    except BaseException:
-        handle.__exit__()
-        raise
-    return handle
+    return raw_file, thermo
 
 
 def read_raw_injection_header(path: Path, dll_dir: Path | None) -> InjectionHeader:
