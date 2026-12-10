@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
-from itertools import combinations
 from statistics import median
 
 import numpy as np
@@ -340,12 +339,24 @@ def shape_consistency(group: CrossSamplePeakGroupHypothesis) -> float | None:
         for owner in group.owners
         if (profile := _shape_profile(owner)) is not None
     ]
-    correlations = [
-        float(np.corrcoef(first, second)[0, 1])
-        for first, second in combinations(profiles, 2)
-        if np.std(first) > 0.0 and np.std(second) > 0.0
-    ]
-    return float(np.median(correlations)) if correlations else None
+    centered = [p - p.mean() for p in profiles if np.std(p) > 0.0]
+    n = len(centered)
+    if n < 2:
+        return None
+    pairs = np.empty((n - 1, 2, SHAPE_GRID_POINTS))
+    correlations = np.empty(n * (n - 1) // 2)
+    start = 0
+    for i in range(1, n):
+        batch = pairs[:i]
+        batch[-1, 0] = centered[i - 1]
+        batch[:, 1] = centered[i]
+        covariance = batch @ batch.swapaxes(1, 2)
+        covariance *= np.true_divide(1, SHAPE_GRID_POINTS - 1)
+        values = covariance[:, 0, 1] / np.sqrt(covariance[:, 0, 0])
+        values /= np.sqrt(covariance[:, 1, 1])
+        correlations[start : start + i] = np.clip(values, -1.0, 1.0)
+        start += i
+    return float(np.median(correlations, overwrite_input=True))
 
 
 def reject_inconsistent_groups(

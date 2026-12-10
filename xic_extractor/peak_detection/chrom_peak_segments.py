@@ -5,15 +5,18 @@ from typing import Literal
 
 import numpy as np
 from scipy.ndimage import gaussian_filter1d
-from scipy.signal import find_peaks, peak_prominences
 
+from xic_extractor.measurement_kernels import native_apex_seeds, native_valley_cuts
 from xic_extractor.peak_detection.baseline import bounded_trace_interval
 from xic_extractor.peak_detection.integration import integrate_area_counts_seconds
 from xic_extractor.peak_detection.ms1_morphology import (
     DEFAULT_GAUSSIAN15_WINDOW_POINTS,
     gaussian15_morphology_trace,
 )
-from xic_extractor.peak_detection.signal_quality import short_scale_noise_sigma
+from xic_extractor.peak_detection.signal_quality import (
+    MAD_TO_SIGMA,
+    short_scale_noise_sigma,
+)
 
 
 @dataclass(frozen=True)
@@ -229,22 +232,9 @@ def _locate_peaks(
     acquired = (
         intensity if acquired_intensity_values is None else acquired_intensity_values
     )
-    seeds = _apex_seeds(envelope, context_interval, policy)
-    if policy.min_prominence_noise_sigma > 0.0:
-        seeds = _supported_apex_seeds(
-            seeds,
-            envelope,
-            rt,
-            acquired,
-            context_interval,
-            policy,
-        )
+    seeds = _trace_seeds(envelope, rt, acquired, context_interval, policy)
     if not seeds:
-        seeds = _apex_seeds(residual, context_interval, policy)
-        if policy.min_prominence_noise_sigma > 0.0:
-            seeds = _supported_apex_seeds(
-                seeds, residual, rt, acquired, context_interval, policy
-            )
+        seeds = _trace_seeds(residual, rt, acquired, context_interval, policy)
     if not seeds:
         return "PEAK_NOT_FOUND", rt, residual, (), ()
 
@@ -352,14 +342,14 @@ def _rt_envelope_trace(
 ) -> np.ndarray:
     min_sigma_rt = max(float(policy.morphology_min_sigma_rt), 0.0)
     if min_sigma_rt == 0.0:
-        return residual.copy()
+        return residual
 
     median_spacing = float(np.median(np.diff(rt)))
     existing_sigma_rt = (
         median_spacing * float(policy.morphology_trace_window_points) / 6.0
     )
     if existing_sigma_rt >= min_sigma_rt:
-        return residual.copy()
+        return residual
 
     additional_sigma_rt = float(np.sqrt(min_sigma_rt**2 - existing_sigma_rt**2))
     uniform_rt = np.arange(
@@ -377,6 +367,37 @@ def _rt_envelope_trace(
     return np.interp(rt, uniform_rt, uniform_envelope)
 
 
+def _trace_seeds(
+    signal: np.ndarray,
+    rt: np.ndarray,
+    acquired: np.ndarray,
+    context: TraceInterval,
+    policy: ChromPeakSegmentPolicy,
+) -> tuple[_ApexSeed, ...]:
+    indices = native_apex_seeds(
+        rt,
+        acquired,
+        signal,
+        context.start_index,
+        context.end_index,
+        policy.min_apex_residual,
+        policy.min_prominence_fraction_of_apex,
+        policy.min_prominence_noise_sigma,
+        policy.clear_valley_max_fraction,
+        MAD_TO_SIGMA,
+    )
+    if indices is not None:
+        return tuple(
+            _ApexSeed(i, h, policy.baseline_return_threshold(h))
+            for i in indices
+            if (h := float(signal[i])) >= policy.min_apex_residual
+        )
+    seeds = _apex_seeds(signal, context, policy)
+    if policy.min_prominence_noise_sigma > 0.0:
+        return _supported_apex_seeds(seeds, signal, rt, acquired, context, policy)
+    return seeds
+
+
 def _apex_seeds(
     morphology_trace: np.ndarray,
     context_interval: TraceInterval,
@@ -389,6 +410,8 @@ def _apex_seeds(
         return ()
     peaks = _local_peak_indices(context)
     if policy.min_prominence_fraction_of_apex > 0:
+        from scipy.signal import peak_prominences
+
         interior = [index for index in peaks if 0 < index < len(context) - 1]
         prominences = peak_prominences(context, interior)[0]
         supported = {
@@ -414,6 +437,8 @@ def _apex_seeds(
 
 
 def _local_peak_indices(values: np.ndarray) -> tuple[int, ...]:
+    from scipy.signal import find_peaks
+
     peak_indices = [int(index) for index in find_peaks(values)[0]]
     if len(values) == 1:
         peak_indices.append(0)
@@ -424,7 +449,7 @@ def _local_peak_indices(values: np.ndarray) -> tuple[int, ...]:
             peak_indices.append(len(values) - 1)
     if not peak_indices and values.size:
         peak_indices.append(int(np.argmax(values)))
-    return tuple(sorted(set(peak_indices)))
+    return tuple(peak_indices)
 
 
 def _supported_apex_seeds(
@@ -435,6 +460,8 @@ def _supported_apex_seeds(
     context: TraceInterval,
     policy: ChromPeakSegmentPolicy,
 ) -> tuple[_ApexSeed, ...]:
+    from scipy.signal import peak_prominences
+
     start, end = context.start_index, context.end_index
     interior = tuple(seed for seed in seeds if start < seed.index < end - 1)
     prominences, left_bases, right_bases = peak_prominences(
@@ -497,18 +524,34 @@ def _split_at_separable_valleys(
     seeds, left_relation, right_relation = group
     start = left_relation.valley_index if left_relation else context.start_index
     end = right_relation.valley_index + 1 if right_relation else context.end_index
-    gaps = _sampled_nondetection_cuts(rt, acquired, native_envelope, start, end, policy)
-    edges = (start, *gaps, end)
-    cuts: list[tuple[int, bool]] = []
-    for left, right in zip(edges, edges[1:], strict=False):
-        cuts.extend(
-            (cut, True)
-            for cut in separable_valleys(
-                rt, acquired, left, right, policy, cut_signal=residual
-            )
+    cuts = native_valley_cuts(
+        rt,
+        acquired,
+        native_envelope,
+        residual,
+        start,
+        end,
+        max(policy.morphology_min_sigma_rt, policy.valley_min_duration_min or 0.0),
+        policy.clear_valley_max_fraction,
+        policy.valley_min_duration_min or 0.0,
+        SEPARABLE_VALLEY_NOISE_SIGMA,
+        MAD_TO_SIGMA,
+    )
+    if cuts is None:
+        gaps = _sampled_nondetection_cuts(
+            rt, acquired, native_envelope, start, end, policy
         )
-        if right != end:
-            cuts.append((right, False))
+        edges = (start, *gaps, end)
+        cuts = []
+        for left, right in zip(edges, edges[1:], strict=False):
+            cuts.extend(
+                (cut, True)
+                for cut in separable_valleys(
+                    rt, acquired, left, right, policy, cut_signal=residual
+                )
+            )
+            if right != end:
+                cuts.append((right, False))
     if not cuts:
         return [group]
     bounds = (start, *(cut for cut, _ in cuts), end)

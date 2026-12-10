@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
+from functools import cached_property
 from typing import Literal, TypeAlias
 
 from xic_extractor.alignment.cross_sample.identity_models import (
@@ -70,7 +71,7 @@ class CrossSamplePeakGroupHypothesis:
         default=None, compare=False
     )
 
-    @property
+    @cached_property
     def group_hypothesis_id(self) -> str:
         """In-process key: the sample-ordered member hypothesis keys."""
 

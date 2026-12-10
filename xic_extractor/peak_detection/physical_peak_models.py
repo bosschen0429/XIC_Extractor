@@ -40,9 +40,21 @@ class PreparedSignal:
     profile: SignalProcessingProfile
     rt: tuple[float, ...]
     raw: tuple[float, ...]
-    baseline: tuple[float, ...]
-    smoothed: tuple[float, ...]
-    positive_signal: tuple[float, ...]
+    baseline_f64: bytes
+    smoothed_f64: bytes
+    positive_signal_f64: bytes
+
+    @property
+    def baseline(self) -> memoryview[float]:
+        return memoryview(self.baseline_f64).cast("d")
+
+    @property
+    def smoothed(self) -> memoryview[float]:
+        return memoryview(self.smoothed_f64).cast("d")
+
+    @property
+    def positive_signal(self) -> memoryview[float]:
+        return memoryview(self.positive_signal_f64).cast("d")
 
 
 @dataclass(frozen=True, slots=True)

@@ -462,3 +462,27 @@ def test_each_side_of_a_cut_keeps_the_valley_as_its_return():
     rt = np.arange(len(raw), dtype=float) * 0.04
 
     assert separable_valleys(rt, raw, 0, len(raw), _physical_policy()) == (10, 22)
+
+
+@pytest.mark.parametrize(
+    ("rt", "raw"),
+    (
+        (_DOUBLET_553_RT, _DOUBLET_553),
+        (_DROPOUT_328_RT, _DROPOUT_328),
+        (_PLATEAU_359_RT, _PLATEAU_359),
+    ),
+    ids=("doublet", "zero_dropouts", "plateau_hump"),
+)
+def test_reviewed_peak_boundaries_match_without_native_kernels(rt, raw, monkeypatch):
+    from xic_extractor import measurement_kernels
+    from xic_extractor.peak_detection.chrom_peak_segments import locate_chrom_peaks
+
+    lib = measurement_kernels.measurement_kernels()
+    if lib is None or not all(
+        hasattr(lib, name) for name in ("apex_seeds", "valley_cuts")
+    ):
+        pytest.skip("optional peak kernels not installed")
+    times, signal, policy = np.asarray(rt), np.asarray(raw), _physical_policy()
+    actual = locate_chrom_peaks(times, signal, policy=policy)
+    monkeypatch.setattr(measurement_kernels, "measurement_kernels", lambda: None)
+    assert actual == locate_chrom_peaks(times, signal, policy=policy)

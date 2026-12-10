@@ -119,8 +119,7 @@ def _linked_components(
         within_sample=lambda item: (item[1][1], item[1][3], item[1][0]),
         by_position=True,
     )
-    stems = [point[0] for _, point in ordered]
-    ranks = [injections.position(stem) for stem in stems]
+    ranks = [injections.position(point[0]) for _, point in ordered]
     offsets = [
         comparable_offsets(point[4], SHARED_SHIFT_WINDOW_MIN) for _, point in ordered
     ]
@@ -136,11 +135,13 @@ def _linked_components(
 
     edges: list[tuple[bool, float, int, int, int]] = []
     for i, (_, (_, left_rt, _, _, _)) in enumerate(ordered):
-        if ranks[i] is None:
+        if (left_rank := ranks[i]) is None:
             break
         for j in range(i + 1, len(ordered)):
-            gap = injections.position_gap(stems[i], stems[j])
-            if gap is None or gap > MAX_INJECTION_GAP:
+            if (right_rank := ranks[j]) is None:
+                break
+            gap = right_rank - left_rank
+            if gap > MAX_INJECTION_GAP:
                 break
             if not gap:
                 continue
@@ -156,7 +157,8 @@ def _linked_components(
             if rank is not None
         )
         for first, (left_rt, i, left_rank) in enumerate(by_rt):
-            for right_rt, j, right_rank in by_rt[first + 1 :]:
+            for next_index in range(first + 1, len(by_rt)):
+                right_rt, j, right_rank = by_rt[next_index]
                 step = right_rt - left_rt
                 if not _within_link_step(step, far_step_min):
                     break

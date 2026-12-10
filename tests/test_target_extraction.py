@@ -155,9 +155,13 @@ def physical_candidate_input() -> tuple[PreparedSignalResult, PhysicalSegmentUni
         profile=profile,
         rt=(-1.0, 0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 5.0),
         raw=(10.0, 11.0, 45.0, 60.0, 45.0, 21.0, 60.0, 90.0, 60.0, 14.0, 10.0),
-        baseline=(10.0,) * 11,
-        smoothed=(10.0, 12.0, 35.0, 45.0, 35.0, 13.0, 55.0, 75.0, 55.0, 11.0, 10.0),
-        positive_signal=(0.0, 2.0, 25.0, 35.0, 25.0, 3.0, 45.0, 65.0, 45.0, 1.0, 0.0),
+        baseline_f64=np.full(11, 10.0).tobytes(),
+        smoothed_f64=np.array(
+            [10.0, 12.0, 35.0, 45.0, 35.0, 13.0, 55.0, 75.0, 55.0, 11.0, 10.0]
+        ).tobytes(),
+        positive_signal_f64=np.array(
+            [0.0, 2.0, 25.0, 35.0, 25.0, 3.0, 45.0, 65.0, 45.0, 1.0, 0.0]
+        ).tobytes(),
     )
     segments = (
         PhysicalSegment(
