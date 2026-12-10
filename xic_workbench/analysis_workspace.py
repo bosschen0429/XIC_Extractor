@@ -11,7 +11,7 @@ import uuid
 from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
-from functools import partial
+from functools import cached_property, partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Any, Protocol, cast
@@ -63,6 +63,8 @@ class _RegisteredArtifact:
 
 
 class AnalysisJobControl(Protocol):
+    """The job owner's operations needed by the Workbench."""
+
     @property
     def busy(self) -> bool: ...
 
@@ -186,19 +188,22 @@ class AnalysisWorkspace:
         defaults: dict[str, str],
         *,
         jobs: AnalysisJobControl,
-        curation: CurationOperations,
+        curation: CurationOperations | None = None,
     ) -> None:
+        from xic_workbench.config_io import write_preferences
+
         self.config_dir = config_dir
         self.defaults = defaults
         self.jobs = jobs
-        self.curation = curation
+        if curation is not None:
+            self.curation = curation
         self._artifact_temporary = TemporaryDirectory(prefix="xic-workbench-artifacts-")
         self._artifact_folder = Path(self._artifact_temporary.name)
         self._files: dict[str, _RegisteredArtifact] = {}
         self._result_versions: dict[str, str] = {}
         self._available: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
             "paths/validate": self._paths_validate,
-            "preferences": self._preferences,
+            "preferences": partial(write_preferences, config_dir=self.config_dir),
             "thermo-reader/status": self._check_thermo_reader,
             "method": self._method,
             "istd": partial(self._istd, upload=False),
@@ -221,6 +226,13 @@ class AnalysisWorkspace:
             "istd/copy": self._istd_copy,
         }
 
+    @cached_property
+    def curation(self) -> CurationOperations:
+        """Load the curation owner only for requests that need it."""
+        from xic_workbench import matrix_curation
+
+        return matrix_curation
+
     def bootstrap(self) -> dict[str, Any]:
         from xic_extractor.configuration.loader import default_output_dir
         from xic_extractor.configuration.models import ConfigError
@@ -233,6 +245,7 @@ class AnalysisWorkspace:
         )
         from xic_workbench.config_io import (
             read_delta_mass,
+            read_preferences,
             read_settings,
             read_targets,
         )
@@ -275,6 +288,7 @@ class AnalysisWorkspace:
         discovery["raw_dir"] = "" if batch == unset else batch
         from xic_extractor.samples.analysis_set import ANALYZED_ROLES
 
+        preferences = read_preferences(config_dir=self.config_dir)
         return {
             "config_dir": str(self.config_dir),
             "analyzed_roles": {
@@ -288,11 +302,11 @@ class AnalysisWorkspace:
             "targeted_specificity": targeted_specificity_choices(),
             "targeted_form": {"settings": _targeted_setting_fields()},
             "targeted_warnings": warnings,
-            "targeted_output_dir": self.preferences().get("targeted_output_dir")
+            "targeted_output_dir": preferences.get("targeted_output_dir")
             or str(default_output_dir(self.config_dir)),
             "untargeted": discovery,
             "methods": list_methods(),
-            "preferences": self.preferences(),
+            "preferences": preferences,
             "analysis": self.state(),
             "thermo_reader": reader,
         }
@@ -330,11 +344,6 @@ class AnalysisWorkspace:
             "license_url": THERMO_LICENSE_URL,
             "version": THERMO_READER_VERSION,
         }
-
-    def preferences(self) -> dict[str, str]:
-        from xic_workbench.config_io import read_preferences
-
-        return read_preferences(config_dir=self.config_dir)
 
     def state(self, snapshot: dict[str, Any] | None = None) -> dict[str, Any]:
         """Present the accepted command's snapshot, or the current one for polling."""
@@ -415,11 +424,6 @@ class AnalysisWorkspace:
 
     def _paths_validate(self, values: dict[str, Any]) -> dict[str, Any]:
         return _validate_path(str(values.get("path", "")), values.get("kind"))
-
-    def _preferences(self, values: dict[str, Any]) -> dict[str, Any]:
-        from xic_workbench.config_io import write_preferences
-
-        return write_preferences(values, config_dir=self.config_dir)
 
     def _targeted_save(self, values: dict[str, Any]) -> dict[str, Any]:
         from xic_workbench.config_io import (
