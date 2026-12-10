@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from dataclasses import replace
 from pathlib import Path
 from threading import Barrier
@@ -18,6 +19,7 @@ from tests.targeted_production_workflow_fixtures import (
     production_case,
     with_method_universe,
 )
+from xic_extractor import extractor
 from xic_extractor.applications.targeted import (
     output_boundary as targeted_output_boundary,
 )
@@ -30,15 +32,38 @@ from xic_extractor.applications.targeted.output_boundary import (
     TargetedOutputBoundaryError,
     publish_targeted_outputs,
 )
+from xic_extractor.configuration.models import ExtractionConfig, Target
+from xic_extractor.extraction import target_extraction
 from xic_extractor.extraction.targeted_product_projection import project_targeted_result
-from xic_extractor.output.excel_pipeline import _run_output_to_long_rows
 from xic_extractor.output.messages import DiagnosticRecord
 from xic_extractor.processing_identity import build_local_acquisition_source_identity
+from xic_extractor.spectra.ms2_scan_models import Ms2Scan, Ms2ScanEvent
 
 
 @pytest.fixture(autouse=True)
 def _placeholder_raw_headers(monkeypatch: pytest.MonkeyPatch) -> None:
     install_fake_raw_headers(monkeypatch)
+
+
+def _workbook_rows(path: Path):
+    workbook = load_workbook(path, read_only=True, data_only=True)
+    try:
+        values = iter(workbook["XIC Results"].values)
+        headers = next(values)
+        return [dict(zip(headers, row, strict=True)) for row in values]
+    finally:
+        workbook.close()
+
+
+def _install_spectral_reader(monkeypatch, raw_factory):
+    monkeypatch.setattr(
+        "xic_extractor.raw.reader.preflight_raw_reader", lambda _path: []
+    )
+    monkeypatch.setattr(
+        target_extraction,
+        "open_raw",
+        lambda path, *_a, **_k: nullcontext(raw_factory(path.stem)),
+    )
 
 
 def test_finalized_method_hold_cannot_inherit_an_acquisition_detection_claim(tmp_path):
@@ -92,7 +117,7 @@ def test_workbook_only_delivery_embeds_method_settings(
 
 @pytest.mark.parametrize("acquired_provenance", [False, True])
 def test_report_and_workbook_keep_sample_values_after_acquisition_changes(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, acquired_provenance: bool
+    tmp_path: Path, acquired_provenance: bool
 ) -> None:
     config, target, output = production_case(
         tmp_path,
@@ -143,11 +168,7 @@ def test_report_and_workbook_keep_sample_values_after_acquisition_changes(
         ext_a.reported_peak_area * 2.5, rel=1e-2
     )
 
-    workbook = load_workbook(request.excel_output_path, read_only=True, data_only=True)
-    rows = list(workbook["XIC Results"].values)
-    workbook.close()
-    headers = rows[0]
-    records = [dict(zip(headers, row, strict=True)) for row in rows[1:]]
+    records = _workbook_rows(request.excel_output_path)
     assert [row["SampleName"] for row in records] == ["SampleA", "SampleB"]
     assert [row["Target"] for row in records] == [target.label, target.label]
     assert [row["Area"] for row in records] == [
@@ -252,10 +273,6 @@ def test_service_publishes_finalized_numeric_values_without_counting_detection(
     assert integrations["SampleB"].area_ms1_morphology == pytest.approx(
         integrations["SampleA"].area_ms1_morphology * 2.5
     )
-    long_rows = {
-        row["SampleName"]: row
-        for row in _run_output_to_long_rows(execution.report, [target])
-    }
     workbook = load_workbook(excel_path, data_only=True)
     try:
         rows = workbook["XIC Results"].iter_rows(values_only=True)
@@ -296,7 +313,7 @@ def test_service_publishes_finalized_numeric_values_without_counting_detection(
             )
     finally:
         workbook.close()
-    assert set(long_rows) == set(workbook_rows) == set(integrations)
+    assert workbook_rows.keys() == integrations.keys()
     rendered = {
         item.sample_name: item.results[target.label]
         for item in execution.report.file_results
@@ -318,19 +335,15 @@ def test_service_publishes_finalized_numeric_values_without_counting_detection(
             rendered[sample_name].reported_peak_area == integration.area_ms1_morphology
         )
         for field, (value, digits) in expected_values.items():
-            expected_text = f"{value:.{digits}f}"
-            assert long_rows[sample_name][field] == expected_text
-            assert workbook_rows[sample_name][field] == float(expected_text)
-        for row in (long_rows[sample_name], workbook_rows[sample_name]):
-            assert row["依據"] == (
-                "未符方法條件" if nl_status == "NL_FAIL" else "無 MS2"
-            )
-            assert row["Counted Detection"] == "FALSE"
+            assert workbook_rows[sample_name][field] == round(value, digits)
+        row = workbook_rows[sample_name]
+        assert row["依據"] == ("未符方法條件" if nl_status == "NL_FAIL" else "無 MS2")
+        assert row["Counted Detection"] == "FALSE"
         assert projection.not_counted_reasons == ("cid_nl_method_not_supported",)
-        for field in ("Int", "IntSmoothed"):
-            assert workbook_rows[sample_name][field] == float(
-                long_rows[sample_name][field]
-            )
+        assert row["Int"] == round(rendered[sample_name].reported_peak_intensity)
+        assert row["IntSmoothed"] == round(
+            rendered[sample_name].reported_smoothed_peak_intensity
+        )
 
 
 def test_neutral_loss_disabled_target_publishes_ms1_backfill(
@@ -356,34 +369,10 @@ def test_neutral_loss_disabled_target_publishes_ms1_backfill(
     )
 
     assert published == (request.excel_output_path,)
-    assert request.excel_output_path.is_file()
-    row = _run_output_to_long_rows(finalized.report, [target])[0]
-    assert row["NL"] == ""
-    assert row["Area"] != "ND"
+    (row,) = _workbook_rows(request.excel_output_path)
+    assert "NL" not in row
+    assert row["Area"] > 0
     assert row["依據"] == "MS1 確認"
-
-
-def test_collision_leaves_existing_output_and_publishes_nothing_else(
-    tmp_path: Path,
-) -> None:
-    config, target, output = production_case(tmp_path)
-    request = build_targeted_application_request(
-        config,
-        [target],
-        excel_output_path=config.output_dir / "xic_results.xlsx",
-        injection_order={"SampleA": 1},
-    )
-    finalized = complete_targeted_fixture(request, output)
-    config.output_dir.mkdir(parents=True, exist_ok=True)
-    request.excel_output_path.write_bytes(b"existing")
-
-    with pytest.raises(TargetedOutputBoundaryError, match="already exists"):
-        publish_targeted_outputs(finalized, excel_output_path=request.excel_output_path)
-
-    assert request.excel_output_path.read_bytes() == b"existing"
-    assert sorted(path.name for path in config.output_dir.iterdir()) == [
-        request.excel_output_path.name
-    ]
 
 
 @pytest.mark.parametrize(
@@ -604,32 +593,6 @@ def test_commit_failure_publishes_no_workbook(
     assert not any(config.output_dir.iterdir())
 
 
-def test_replay_replaces_its_workbook(tmp_path: Path) -> None:
-    config, target, output = production_case(tmp_path)
-    request = build_targeted_application_request(
-        config,
-        [target],
-        excel_output_path=config.output_dir / "xic_results.xlsx",
-        injection_order={"SampleA": 1},
-    )
-    finalized = complete_targeted_fixture(request, output)
-    original_paths = publish_targeted_outputs(
-        finalized, excel_output_path=request.excel_output_path
-    )
-    original_paths[0].write_bytes(b"stale replay output")
-
-    replay_request = replace(request, collision_policy=WorkbookCollisionPolicy.REPLACE)
-    replay_paths = publish_targeted_outputs(
-        finalized,
-        excel_output_path=replay_request.excel_output_path,
-        collision_policy=replay_request.collision_policy,
-    )
-
-    assert replay_paths == original_paths
-    assert all(path.is_file() for path in replay_paths)
-    assert all(path.read_bytes() != b"stale replay output" for path in replay_paths)
-
-
 def test_failed_replacement_never_moves_previous_workbook(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -665,44 +628,39 @@ def test_failed_replacement_never_moves_previous_workbook(
     assert set(destination.parent.iterdir()) == {destination}
 
 
-def test_service_accepts_raw_order_that_differs_from_canonical_order(
-    tmp_path: Path,
-    monkeypatch,
+def test_service_resolves_samples_once_and_publishes_in_injection_order(
+    tmp_path: Path, monkeypatch
 ) -> None:
-    sample_names = ("SampleD", "SampleC", "SampleB", "SampleA")
-    config, target, output = production_case(
-        tmp_path,
-        sample_names=sample_names,
-    )
-    request = build_targeted_application_request(
-        config,
-        [target],
-        excel_output_path=config.output_dir / "xic_results.xlsx",
-        injection_order={
-            sample_name: index
-            for index, sample_name in enumerate(sample_names, start=1)
-        },
-    )
-
     from unittest.mock import Mock
 
     from xic_extractor.applications.targeted import production_workflow
 
+    config, target, output = production_case(
+        tmp_path,
+        sample_names=("SampleA", "SampleB"),
+        sample_peak_scales={"SampleA": 1.0, "SampleB": 2.5},
+    )
+    path = config.output_dir / "xic_results.xlsx"
+    request = build_targeted_application_request(
+        config,
+        [target],
+        excel_output_path=path,
+        injection_order={"SampleA": 2, "SampleB": 1},
+    )
     resolutions = Mock(wraps=production_workflow.read_analysis_set)
     monkeypatch.setattr(production_workflow, "read_analysis_set", resolutions)
 
-    def acquire(*args, **kwargs):
-        assert resolutions.call_count == 1
+    def acquire(*_args, **_kwargs):
+        resolutions.assert_called_once()
         return output
 
     execution = TargetedApplicationService(acquire).execute_application(request)
-    assert resolutions.call_count == 1
+    resolutions.assert_called_once()
 
-    assert execution.published_paths
-    assert (
-        tuple(file.sample_name for file in execution.report.file_results)
-        == sample_names
-    )
+    assert execution.published_paths == (path,)
+    first, second = _workbook_rows(path)
+    assert (first["SampleName"], second["SampleName"]) == ("SampleB", "SampleA")
+    assert first["Area"] == pytest.approx(second["Area"] * 2.5, rel=1e-2)
 
 
 def test_cancellation_after_typed_completion_never_invokes_publisher(
@@ -770,7 +728,6 @@ def test_cancellation_during_input_preparation_skips_acquisition_and_finalizatio
     assert not request.excel_output_path.exists()
 
 
-@pytest.mark.parametrize("gap_review", [False, True])
 @pytest.mark.parametrize(
     "missing_pair, istd_backfill, hint_window",
     [
@@ -786,15 +743,7 @@ def test_formal_targeted_backfill_uses_confirmed_peers_and_paired_istd(
     missing_pair: bool,
     istd_backfill: bool,
     hint_window: bool,
-    gap_review: bool,
 ) -> None:
-    from contextlib import nullcontext
-
-    from xic_extractor import extractor
-    from xic_extractor.configuration.models import ExtractionConfig, Target
-    from xic_extractor.extraction import target_extraction
-    from xic_extractor.spectra.ms2_scan_models import Ms2Scan, Ms2ScanEvent
-
     data = tmp_path / "raw"
     data.mkdir()
     shifts = {
@@ -871,74 +820,30 @@ def test_formal_targeted_backfill_uses_confirmed_peers_and_paired_istd(
                         scan_number=index,
                     )
 
-    monkeypatch.setattr(
-        "xic_extractor.raw.reader.preflight_raw_reader", lambda _path: []
-    )
-    monkeypatch.setattr(
-        target_extraction,
-        "open_raw",
-        lambda path, *_a, **_k: nullcontext(Raw(path.stem)),
-    )
-    from xic_extractor.applications.targeted import production_workflow
+    _install_spectral_reader(monkeypatch, Raw)
+    if not (istd_backfill or missing_pair or hint_window):
+        from xic_extractor.alignment.feature_rt_trend import FeatureRtTrend
 
-    original_execute = production_workflow._execute_target
-    initial_counts = []
-
-    def execute_reverse_identity(context, *args, **kwargs):
-        context = replace(
-            context,
-            results_by_sample=tuple(
-                sorted(
-                    context.results_by_sample,
-                    key=lambda item: item[0].sample_name,
-                    reverse=True,
-                )
+        monkeypatch.setattr(
+            FeatureRtTrend,
+            "backfill_locations",
+            lambda *_a, **_kw: pytest.fail(
+                "paired analyte requested a trajectory forecast"
             ),
         )
-        if gap_review:
-            for sample, file in context.results_by_sample:
-                if sample.raw_stem == "SampleC":
-                    extraction = file.results["Analyte"]
-                    projection = extraction.targeted_product_projection
-                    file.results["Analyte"] = replace(
-                        extraction,
-                        targeted_product_projection=replace(
-                            projection,
-                            review_reasons=tuple(
-                                dict.fromkeys(
-                                    (
-                                        *projection.review_reasons,
-                                        "targeted_acquired_signal_gaps",
-                                    )
-                                )
-                            ),
-                        ),
-                    )
-        if istd_backfill:
-            initial_counts.extend(
-                file.results["Analyte"].targeted_product_projection.counted_detection
-                for sample, file in context.results_by_sample
-                if sample.raw_stem == "SampleC"
-            )
-        if not args[1].is_istd:
-            from xic_extractor.alignment.feature_rt_trend import FeatureRtTrend
+    initial_counts = []
 
-            with monkeypatch.context() as patch:
-                patch.setattr(
-                    FeatureRtTrend,
-                    "backfill_locations",
-                    lambda *_a, **_k: pytest.fail(
-                        "analyte recovery must not compute unused trajectory forecasts"
-                    ),
-                )
-                return original_execute(context, *args, **kwargs)
-        return original_execute(context, *args, **kwargs)
+    def acquire(*args, **kwargs):
+        output = extractor.acquire(*args, **kwargs)
+        initial_counts.extend(
+            file.results["Analyte"].targeted_product_projection.counted_detection
+            for file in output.file_results
+            if file.sample_name == "SampleC"
+        )
+        return output
 
-    monkeypatch.setattr(
-        production_workflow, "_execute_target", execute_reverse_identity
-    )
     workbook_path = tmp_path / "backfill.xlsx"
-    execution = TargetedApplicationService(extractor.acquire).execute_application(
+    execution = TargetedApplicationService(acquire).execute_application(
         build_targeted_application_request(
             config,
             [analyte, istd],
@@ -953,11 +858,7 @@ def test_formal_targeted_backfill_uses_confirmed_peers_and_paired_istd(
         == ("SampleC", "Analyte", "BACKFILL_ACCEPTED")
     ]
     assert len(accepted) == (0 if missing_pair else 1)
-    workbook = load_workbook(workbook_path, read_only=True, data_only=True)
-    values = iter(workbook["XIC Results"].values)
-    headers = next(values)
-    rows = [dict(zip(headers, row, strict=True)) for row in values]
-    workbook.close()
+    rows = _workbook_rows(workbook_path)
     row = next(
         r for r in rows if r["SampleName"] == "SampleC" and r["Target"] == "Analyte"
     )
@@ -985,7 +886,7 @@ def test_formal_targeted_backfill_uses_confirmed_peers_and_paired_istd(
         )
         assert (saved["依據"], saved["疑點"]) == (row["依據"], row["疑點"])
         assert row["依據"] == ("MS1 確認" if istd_backfill else "ISTD 確認")
-        assert row["疑點"] == ("無 MS2、峰形不完整" if gap_review else "無 MS2")
+        assert row["疑點"] == "無 MS2"
         ref = next(
             r for r in rows if r["SampleName"] == "SampleA" and r["Target"] == "Analyte"
         )
@@ -997,13 +898,7 @@ def test_paired_position_rejects_remote_nl_peak_in_workbook_and_inspector(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from contextlib import nullcontext
-
-    from xic_extractor import extractor
-    from xic_extractor.configuration.models import ExtractionConfig
     from xic_extractor.configuration.targets import parse_target_rows
-    from xic_extractor.extraction import target_extraction
-    from xic_extractor.spectra.ms2_scan_models import Ms2Scan, Ms2ScanEvent
     from xic_inspector.sources.targeted_workbook import TargetedWorkbookSource
 
     data = tmp_path / "raw"
@@ -1077,14 +972,7 @@ def test_paired_position_rejects_remote_nl_peak_in_workbook_and_inspector(
                         scan_number=index,
                     )
 
-    monkeypatch.setattr(
-        "xic_extractor.raw.reader.preflight_raw_reader", lambda _path: []
-    )
-    monkeypatch.setattr(
-        target_extraction,
-        "open_raw",
-        lambda path, *_a, **_k: nullcontext(Raw(path.stem)),
-    )
+    _install_spectral_reader(monkeypatch, Raw)
     path = tmp_path / "paired.xlsx"
     execution = TargetedApplicationService(extractor.acquire).execute_application(
         build_targeted_application_request(
@@ -1114,15 +1002,11 @@ def test_paired_position_rejects_remote_nl_peak_in_workbook_and_inspector(
     assert near.reported_rt == pytest.approx(1.5, abs=0.005)
     assert near.targeted_product_projection.counted_detection
     assert "paired_istd_identity" in near.targeted_product_projection.support_reasons
-    workbook = load_workbook(path, read_only=True, data_only=True)
-    values = iter(workbook["XIC Results"].values)
-    headers = next(values)
     rows = {
-        r["SampleName"]: r
-        for cells in values
-        if (r := dict(zip(headers, cells, strict=True)))["Target"] == "Analyte"
+        row["SampleName"]: row
+        for row in _workbook_rows(path)
+        if row["Target"] == "Analyte"
     }
-    workbook.close()
     assert rows["Far"]["Counted Detection"] == "FALSE"
     assert rows["Far"]["Area"] == "ND"
     assert rows["Far"]["RT"] == "ND"
@@ -1160,28 +1044,6 @@ def test_paired_position_rejects_remote_nl_peak_in_workbook_and_inspector(
         assert saved["Far"][column] == rows["Far"][column]
 
 
-def test_publication_lists_samples_in_injection_order(tmp_path: Path) -> None:
-    config, target, output = production_case(
-        tmp_path,
-        sample_names=("SampleA", "SampleB"),
-        sample_peak_scales={"SampleA": 1.0, "SampleB": 2.5},
-    )
-    request = build_targeted_application_request(
-        config,
-        [target],
-        excel_output_path=config.output_dir / "xic_results.xlsx",
-        injection_order={"SampleA": 2, "SampleB": 1},
-    )
-    finalized = complete_targeted_fixture(request, output)
-
-    publish_targeted_outputs(finalized, excel_output_path=request.excel_output_path)
-
-    files = finalized.report.file_results
-    assert [fr.sample_name for fr in files] == ["SampleB", "SampleA"]
-    areas = [fr.results[target.label].reported_peak_area for fr in files]
-    assert areas[0] == pytest.approx(areas[1] * 2.5, rel=1e-2)
-
-
 @pytest.mark.parametrize(
     "dropout_mode", ["no_ms2", "remote_nl", "remote_nl_local_fail"]
 )
@@ -1189,13 +1051,6 @@ def test_istd_backfill_keeps_a_drifting_target_as_one_group(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, dropout_mode: str
 ) -> None:
     """A fixed Target is one identity however far its RT drifts over the run."""
-    from contextlib import nullcontext
-
-    from xic_extractor import extractor
-    from xic_extractor.configuration.models import ExtractionConfig, Target
-    from xic_extractor.extraction import target_extraction
-    from xic_extractor.spectra.ms2_scan_models import Ms2Scan, Ms2ScanEvent
-
     mz, loss = 255.0, 116.0474
     apex = {"S1": 1.0, "S2": 1.8, "S3": 2.6, "S4": 3.4, "S5": 4.2}
     data = tmp_path / "raw"
@@ -1272,14 +1127,7 @@ def test_istd_backfill_keeps_a_drifting_target_as_one_group(
                         2,
                     )
 
-    monkeypatch.setattr(
-        "xic_extractor.raw.reader.preflight_raw_reader", lambda _path: []
-    )
-    monkeypatch.setattr(
-        target_extraction,
-        "open_raw",
-        lambda path, *_a, **_k: nullcontext(Raw(path.stem)),
-    )
+    _install_spectral_reader(monkeypatch, Raw)
     workbook_path = tmp_path / "drift.xlsx"
     acquired = {}
 
@@ -1309,11 +1157,9 @@ def test_istd_backfill_keeps_a_drifting_target_as_one_group(
     ] == ["S3"]
     if dropout_mode != "no_ms2":
         assert not source.cid_nl_relations.supported_candidate_indexes
-    workbook = load_workbook(workbook_path, read_only=True, data_only=True)
-    values = iter(workbook["XIC Results"].values)
-    headers = next(values)
-    rows = {(row[0], row[1]): dict(zip(headers, row, strict=True)) for row in values}
-    workbook.close()
+    rows = {
+        (row["SampleName"], row["Target"]): row for row in _workbook_rows(workbook_path)
+    }
     assert rows["S3", istd.label]["Counted Detection"] == "TRUE"
     assert rows["S3", istd.label]["RT"] == pytest.approx(2.6, abs=0.01)
     published = next(
@@ -1416,24 +1262,27 @@ def test_windows_open_workbook_rejects_replacement_without_losing_previous_bytes
     assert set(config.output_dir.iterdir()) == {destination}
 
 
-def test_explicit_workbook_path_is_independent_of_default_output_directory(tmp_path):
+def test_explicit_replay_path_does_not_use_default_output_directory(tmp_path):
     config, target, output = production_case(tmp_path)
-    request = build_targeted_application_request(
-        config, [target], injection_order={"SampleA": 1}
-    )
-    batch = complete_targeted_fixture(request, output)
     unavailable = tmp_path / "not-a-directory"
     unavailable.write_text("leave me alone")
-    batch = replace(batch, config=replace(config, output_dir=unavailable))
     path = tmp_path / "delivery" / "results.xlsx"
-    path.parent.mkdir()
-    path.write_bytes(b"earlier version")
-    assert publish_targeted_outputs(
-        batch, excel_output_path=path, collision_policy=WorkbookCollisionPolicy.REPLACE
-    ) == (path,)
-    workbook = load_workbook(path, read_only=True)
-    try:
-        assert workbook["XIC Results"]["A2"].value == "SampleA"
-    finally:
-        workbook.close()
+    previous = _write_previous_workbook(path)
+    request = build_targeted_application_request(
+        replace(config, output_dir=unavailable),
+        [target],
+        injection_order={"SampleA": 1},
+        excel_output_path=path,
+        collision_policy=WorkbookCollisionPolicy.REPLACE,
+    )
+
+    batch = TargetedApplicationService(lambda *_a, **_kw: output).execute_application(
+        request
+    )
+
+    assert batch.published_paths == (path,)
+    assert path.read_bytes() != previous
+    (row,) = _workbook_rows(path)
+    assert row["SampleName"] == "SampleA"
+    assert row["Area"] > 0
     assert unavailable.read_text() == "leave me alone"

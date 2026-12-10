@@ -19,7 +19,7 @@ from xic_extractor.peak_detection.selection_decision import (
 )
 
 if TYPE_CHECKING:
-    from xic_extractor.evidence.neutral_loss import CandidateMS2Evidence
+    from xic_extractor.evidence.neutral_loss import CandidateMS2Evidence, NLStatus
     from xic_extractor.extraction.result_models import ExtractionResult
 
 
@@ -282,34 +282,18 @@ def build_targeted_product_projection(
     not_counted_reasons: tuple[str, ...] = (),
     exclusion_reasons: tuple[str, ...] = (),
 ) -> TargetedProductProjection:
-    support = _stable_reasons(support_reasons)
-    review = _stable_reasons(
-        tuple(r for r in review_reasons if r not in LOCATING_REVIEWS)
+    support = _merge_reasons(support_reasons)
+    review, conflicts = _normalize_projection_conflicts(
+        review_reasons, conflict_reasons
     )
-    review = _merge_reasons(
-        review,
-        tuple(
-            CONFLICTS_AS_REVIEW[reason]
-            for reason in conflict_reasons
-            if reason in CONFLICTS_AS_REVIEW
-        ),
-    )
-    conflicts = _stable_reasons(
-        tuple(
-            reason
-            for reason in conflict_reasons
-            if reason not in CONFLICTS_AS_REVIEW and reason not in LOCATING_CONFLICTS
-        )
-    )
-    not_counted = _stable_reasons(not_counted_reasons)
+    not_counted = _merge_reasons(not_counted_reasons)
     if (
         context.neutral_loss_required
         and not (cid_nl_supported or (context.is_istd and backfill_supported))
         and not not_counted
     ):
-        not_counted = _merge_reasons(not_counted, ("cid_nl_method_not_supported",))
-    exclusions = _stable_reasons(exclusion_reasons)
-
+        not_counted = ("cid_nl_method_not_supported",)
+    exclusions = _merge_reasons(exclusion_reasons)
     nl = (
         nl_evidence.nl_status if context.neutral_loss_required and nl_evidence else None
     )
@@ -334,81 +318,122 @@ def build_targeted_product_projection(
 
     if backfill_supported and not context.is_istd:
         support = _merge_reasons(support, (_BACKFILL_LOCALIZATION,))
-    identity = (
-        "cross_sample_backfill_identity"
-        if context.is_istd and backfill_supported
-        else "paired_istd_identity"
-        if not context.is_istd and paired_istd_identity
-        else None
-    )
+    identity = _transferred_identity(context, backfill_supported, paired_istd_identity)
     if identity is not None:
         support = _merge_reasons(support, (identity,))
-        resolved_identity_reviews = {
-            "targeted_retention_context_unavailable",
-            "targeted_reference_displacement",
-            "targeted_retention_transfer_uncertain",
-            "targeted_competing_regions",
-        }
-        review = _merge_reasons(
+        review, not_counted = _resolve_identity_reviews(review, not_counted)
+    if not_counted:
+        return decision(
+            "not_counted",
+            _not_counted_basis(context, nl, support, review, not_counted),
+        )
+    return decision(
+        "detected_flagged" if review else "detected_clean",
+        _detected_basis(support, nl),
+    )
+
+
+def _normalize_projection_conflicts(
+    review_reasons: tuple[str, ...], conflict_reasons: tuple[str, ...]
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    review = _merge_reasons(
+        tuple(reason for reason in review_reasons if reason not in LOCATING_REVIEWS),
+        tuple(
+            CONFLICTS_AS_REVIEW[reason]
+            for reason in conflict_reasons
+            if reason in CONFLICTS_AS_REVIEW
+        ),
+    )
+    conflicts = _merge_reasons(
+        tuple(
+            reason
+            for reason in conflict_reasons
+            if reason not in CONFLICTS_AS_REVIEW and reason not in LOCATING_CONFLICTS
+        )
+    )
+    return review, conflicts
+
+
+def _transferred_identity(
+    context: TargetedProductContext,
+    backfill_supported: bool,
+    paired_istd_identity: bool,
+) -> str | None:
+    if context.is_istd and backfill_supported:
+        return "cross_sample_backfill_identity"
+    if not context.is_istd and paired_istd_identity:
+        return "paired_istd_identity"
+    return None
+
+
+def _resolve_identity_reviews(
+    review: tuple[str, ...], not_counted: tuple[str, ...]
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    resolved_identity_reviews = {
+        "targeted_retention_context_unavailable",
+        "targeted_reference_displacement",
+        "targeted_retention_transfer_uncertain",
+        "targeted_competing_regions",
+    }
+    return (
+        _merge_reasons(
             tuple(r for r in review if r not in resolved_identity_reviews),
             tuple(
                 _MISSING_DIRECT_NL_REVIEW[r]
                 for r in not_counted
                 if r in _MISSING_DIRECT_NL_REVIEW
             ),
-        )
-        not_counted = tuple(
-            r for r in not_counted if r not in _MISSING_DIRECT_NL_NOT_COUNTED
-        )
+        ),
+        tuple(r for r in not_counted if r not in _MISSING_DIRECT_NL_NOT_COUNTED),
+    )
 
-    if not_counted:
-        qualified = (
-            _COHERENT_MS1_PEAK <= set(support) or _BACKFILL_LOCALIZATION in support
-        )
-        if "identification_method_not_supported" in not_counted:
-            basis = "identification_method_not_supported"
-        elif "missing_positive_ms1_peak" in not_counted:
-            basis = "missing_positive_ms1_peak"
-        elif (
-            not qualified
-            and "ms1_peak_present" in support
-            and "trace_morphology_review" in review
-        ):
-            basis = "trace_morphology_review"
-        elif set(not_counted) <= _MISSING_DIRECT_NL_NOT_COUNTED:
-            if context.has_paired_istd:
-                basis = (
-                    "paired_istd_identity_required"
-                    if qualified
-                    else "trace_morphology_review"
-                )
-            elif nl == "WARN":
-                basis = "neutral_loss_mass_warning"
-            elif nl == "NO_MS2" or (
-                nl != "NL_FAIL" and "missing_ms2_policy_not_counted" in not_counted
-            ):
-                basis = "missing_ms2_policy_not_counted"
-            else:
-                basis = "cid_nl_method_not_supported"
-        else:
-            basis = next(
-                r for r in not_counted if r not in _MISSING_DIRECT_NL_NOT_COUNTED
-            )
-        return decision("not_counted", basis)
 
-    if "identification_method_supported" in support:
-        basis = "identification_method_supported"
-    elif "cross_sample_backfill_identity" in support:
-        basis = "cross_sample_backfill_identity"
-    elif "paired_istd_identity" in support:
-        basis = "paired_istd_identity"
-    elif nl == "OK":
-        basis = "candidate_aligned_ms2_nl"
-    elif nl == "WARN":
-        basis = "neutral_loss_mass_warning"
-    else:
-        basis = "ms1_peak_present"
-    return decision("detected_flagged" if review else "detected_clean", basis)
+def _not_counted_basis(
+    context: TargetedProductContext,
+    nl: NLStatus | None,
+    support: tuple[str, ...],
+    review: tuple[str, ...],
+    not_counted: tuple[str, ...],
+) -> str:
+    qualified = _COHERENT_MS1_PEAK <= set(support) or _BACKFILL_LOCALIZATION in support
+    if "identification_method_not_supported" in not_counted:
+        return "identification_method_not_supported"
+    if "missing_positive_ms1_peak" in not_counted:
+        return "missing_positive_ms1_peak"
+    if (
+        not qualified
+        and "ms1_peak_present" in support
+        and "trace_morphology_review" in review
+    ):
+        return "trace_morphology_review"
+    if not set(not_counted) <= _MISSING_DIRECT_NL_NOT_COUNTED:
+        return next(r for r in not_counted if r not in _MISSING_DIRECT_NL_NOT_COUNTED)
+    if context.has_paired_istd:
+        return (
+            "paired_istd_identity_required" if qualified else "trace_morphology_review"
+        )
+    if nl == "WARN":
+        return "neutral_loss_mass_warning"
+    if nl == "NO_MS2" or (
+        nl != "NL_FAIL" and "missing_ms2_policy_not_counted" in not_counted
+    ):
+        return "missing_ms2_policy_not_counted"
+    return "cid_nl_method_not_supported"
+
+
+def _detected_basis(support: tuple[str, ...], nl: NLStatus | None) -> str:
+    for reason in (
+        "identification_method_supported",
+        "cross_sample_backfill_identity",
+        "paired_istd_identity",
+    ):
+        if reason in support:
+            return reason
+    if nl == "OK":
+        return "candidate_aligned_ms2_nl"
+    if nl == "WARN":
+        return "neutral_loss_mass_warning"
+    return "ms1_peak_present"
 
 
 def _missing_positive_ms1_peak(rt: float | None, area: float | None) -> bool:
@@ -419,7 +444,3 @@ def _missing_positive_ms1_peak(rt: float | None, area: float | None) -> bool:
         or not math.isfinite(area)
         or area <= 0
     )
-
-
-def _stable_reasons(reasons: tuple[str, ...]) -> tuple[str, ...]:
-    return tuple(dict.fromkeys(reason for reason in reasons if reason))

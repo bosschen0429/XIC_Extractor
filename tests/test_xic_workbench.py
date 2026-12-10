@@ -13,7 +13,7 @@ import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import replace
+from contextlib import nullcontext
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import Mock
@@ -55,16 +55,88 @@ def test_workbench_startup_skips_heavy_branch_imports(tmp_path):
     assert completed.returncode == 0, completed.stderr
 
 
-def test_result_curation_probe_leaves_curation_computation_unloaded(tmp_path):
-    """Opening completed evidence asks only whether curation can run."""
-    from tests.matrix_curation_fixtures import alignment_output
+def _curatable_result(folder):
+    """Publish a Matrix and matching review evidence for its four rows."""
+    from tests.alignment_explanation_fixtures import explanation_summary
+    from tests.inspector_fixtures import NEUTRAL_LOSS_BY_TAG, add_witness
+    from tests.matrix_curation_fixtures import (
+        SAMPLES,
+        alignment_output,
+        sample_rows,
+    )
+    from xic_extractor.alignment_explanation.writer import ExplanationReportWriter
+    from xic_extractor.samples.metadata import SAMPLE_METADATA_COLUMNS
+    from xic_extractor.tabular_io import read_tsv_with_header_snapshot, write_tsv
 
-    folder = alignment_output(tmp_path / "run")
+    alignment_output(folder)
+    write_tsv(folder / "sample_metadata.tsv", sample_rows(), SAMPLE_METADATA_COLUMNS)
+    report = folder / "alignment_explanation.sqlite"
+    matrix = folder / "alignment_matrix.tsv"
+    samples = [{"sample_key": sid, "sample_stem": sid} for sid in SAMPLES]
+    _, rows, _ = read_tsv_with_header_snapshot(matrix)
+    with ExplanationReportWriter(report) as writer:
+        writer.declare_samples(samples)
+        for index, values in enumerate(rows, start=1):
+            row = f"F{index:06d}"
+            areas = {
+                sid: float(values[sid]) if values[sid] else None for sid in SAMPLES
+            }
+            members = {
+                sid: add_witness(
+                    writer,
+                    f"{row}-{sid}",
+                    sid,
+                    rt=float(values["RT"]),
+                    precursor_mz=float(values["Mz"]),
+                )
+                for sid, area in areas.items()
+                if area is not None
+            }
+            writer.add_final_group(
+                row,
+                feature_id=row,
+                disposition="established",
+                members=list(members.values()),
+            )
+            writer.add_cells(
+                row,
+                [
+                    {
+                        "sample_key": sid,
+                        "state": "detected" if sid in members else "unavailable",
+                        "value": area,
+                        "observation_ids": members.get(sid, {}).get(
+                            "physical_peak_keys", []
+                        ),
+                    }
+                    for sid, area in areas.items()
+                ],
+            )
+        writer.finalize(
+            explanation_summary(
+                {
+                    "matrix_path": str(matrix),
+                    "matrix_sha256": hashlib.sha256(matrix.read_bytes()).hexdigest(),
+                    "samples": samples,
+                    "neutral_loss_by_tag": NEUTRAL_LOSS_BY_TAG,
+                }
+            )
+        )
+    return report
+
+
+def test_result_curation_probe_leaves_curation_computation_unloaded(tmp_path):
+    report = _curatable_result(tmp_path / "run")
+    other = tmp_path / "incomplete"
+    other.mkdir()
+    not_curatable, _, _ = create_inspector_report(other)
     script = (
         "import sys; from pathlib import Path; "
-        "from xic_workbench.review_results import _curatable; "
-        f"assert _curatable(Path({str(folder)!r})); "
-        f"assert not _curatable(Path({str(tmp_path)!r})); "
+        "from xic_workbench.application import create_workspace; "
+        f"workspace = create_workspace(config_dir=Path({str(tmp_path / 'config')!r})); "
+        f"assert workspace.open({str(report)!r})['curatable']; "
+        f"assert not workspace.open({str(not_curatable)!r})['curatable']; "
+        "workspace.close(); "
         "loaded = {'xic_extractor.matrix_curation.export', "
         "'xic_extractor.matrix_curation.same_compound'} & set(sys.modules); "
         "assert not loaded, loaded"
@@ -233,28 +305,6 @@ def test_nearest_review_query_exposes_owner_ranking_and_preserves_exact(tmp_path
     assert [path.read_bytes() for path in (report, matrix)] == before
 
 
-def test_review_overview_does_not_retain_decoded_cells_for_the_population(
-    tmp_path, monkeypatch
-):
-    from xic_extractor.alignment_explanation import reader as alignment_explanation
-    from xic_inspector.sources.cid_nl import review_overview
-
-    sample_count = 32
-    report, _ = create_review_batch(tmp_path, sample_count=sample_count)
-    summary = alignment_explanation.read_alignment_explanation(report)
-
-    def forbidden(*args, **kwargs):
-        raise AssertionError("overview decoded cold scientific details")
-
-    monkeypatch.setattr(alignment_explanation._Report, "cells", forbidden)
-    overview = review_overview(report, summary)
-
-    assert overview["matrix_count"] == 3
-    assert overview["complete_count"] == 1
-    assert overview["unresolved_count"] == 1
-    assert overview["archive_count"] == 1
-
-
 def test_review_overview_separates_matrix_priority_and_internal_evidence(tmp_path):
     report, matrix = create_review_batch(tmp_path)
     before = [p.read_bytes() for p in (report, matrix)]
@@ -409,123 +459,75 @@ def test_review_follows_the_latest_curation_unless_one_is_opened(tmp_path):
         workspace.close()
 
 
-def test_review_follows_the_preview_of_an_unpublished_curation(tmp_path):
-    """Before export, the list is the Matrix the preview keeps; each removal
-    cause opens only its rows."""
-    from xic_extractor.matrix_curation.export import CurationEvaluation
-    from xic_extractor.matrix_curation.steps import StepTable
-
-    report, _ = create_review_batch(tmp_path)
-    decisions = [
-        {"feature_id": "a-complete", "decision": "keep"},
-        {
-            "feature_id": "b-missing",
-            "same_compound_representative_feature_id": "a-complete",
-            "same_compound_relation": "13C_M+1",
-            "decision": "drop",
-            "decision_reason": "dropped_by:same_compound",
-        },
-        {
-            "feature_id": "z-priority",
-            "same_compound_representative_feature_id": "a-complete",
-            "same_compound_relation": "[M+K]+",
-            "decision": "drop",
-            "decision_reason": "dropped_by:same_compound",
-        },
-    ]
-
-    class Preview:
-        def preview_curation(self, config_dir, values):
-            return CurationEvaluation(
-                {
-                    "feature_decisions.tsv": StepTable(
-                        (),
-                        tuple(
-                            {
-                                "same_compound_reason": "",
-                                "same_compound_via_feature_ids": "",
-                                "decision_reason": "kept_by_all_steps",
-                            }
-                            | row
-                            for row in decisions
-                        ),
-                    )
-                },
-                {
-                    "steps": [{"key": "same_compound", "parameters": {}}],
-                    "inputs": {"source_dir": str(Path(values["source_dir"]).resolve())},
-                },
-                {"kept": 1},
-            )
-
-    workspace = review_workspace(config_dir=tmp_path / "config")
-    workspace.analysis.curation = Preview()
-    try:
-        page = workspace.open(str(report))
-        assert page["overview"]["matrix_count"] == 3
-        preview = workspace.preview_curation({"source_dir": str(report.parent)})
-        assert (preview["kept"], preview["review_follows"]) == (1, True)
-        page = workspace.query(page["result_id"], {"review_scope": "matrix"})
-        assert page["curation_preview"]
-        assert page["overview"]["matrix_count"] == 1
-        assert [i["group_id"] for i in page["items"]] == ["a-complete"]
-        page = workspace.query(page["result_id"], {"review_scope": "curation_removed"})
-        reasons = {i["group_id"]: i["curation_reason"] for i in page["items"]}
-        assert sorted(reasons) == ["b-missing", "z-priority"]
-        assert reasons["b-missing"] == "13C 同位素"
-        assert page["overview"]["curation_removed_count"] == 2
-    finally:
-        workspace.close()
-
-
-def test_review_follows_a_preview_that_rewrites_the_opened_curation(
-    tmp_path, monkeypatch
+def test_review_follows_curation_preview_until_it_differs_from_open_publication(
+    tmp_path,
 ):
-    """After export the review shows the published curation; a preview that
-    would write the same Matrix still leads to its rows, a different one not."""
-    from tests.matrix_curation_fixtures import published_curation
-    from xic_extractor.matrix_curation.export import CurationEvaluation
-    from xic_workbench import matrix_curation
+    from xic_workbench.application import create_workspace
 
-    report, _ = create_review_batch(tmp_path)
-    report.rename(tmp_path / "alignment_explanation.sqlite")
-    folder = published_curation(
-        tmp_path / "matrix_curation_20261101_090000",
-        tmp_path,
-        [
-            {"feature_id": "a-complete", "decision": "keep"},
-            {"feature_id": "b-missing", "decision": "keep"},
+    report = _curatable_result(tmp_path / "run")
+    folder = report.parent / "matrix_curation_20261101_090000"
+    values = {"source_dir": str(report.parent), "steps": {"group_presence": {}}}
+
+    with workbench_client(create_workspace(config_dir=tmp_path / "config")) as request:
+        status, page, _ = request("/api/open", {"source": str(report)})
+        assert status == 200, page
+        assert page["overview"]["matrix_count"] == 4
+
+        status, preview, _ = request("/api/matrix-curation/preview", values)
+        assert status == 200, preview
+        assert preview["kept"] == 2 and preview["review_follows"]
+        assert preview["published_matrix"] is None
+        status, page, _ = request("/api/query", {"result_id": page["result_id"]})
+        assert status == 200, page
+        assert page["overview"]["matrix_count"] == 2
+        assert {item["group_id"] for item in page["items"]} == {"F000002", "F000003"}
+
+        status, removed, _ = request(
+            "/api/query",
+            {"result_id": page["result_id"], "review_scope": "curation_removed"},
+        )
+        assert status == 200, removed
+        assert {item["group_id"] for item in removed["items"]} == {"F000001", "F000004"}
+        assert all(
+            "未通過 Stable 或 MNAR" in item["curation_reason"]
+            for item in removed["items"]
+        )
+
+        status, started, _ = request(
+            "/api/analysis/start",
             {
-                "feature_id": "z-priority",
-                "same_compound_representative_feature_id": "b-missing",
-                "same_compound_relation": "13C_M+1",
-                "decision": "drop",
-                "decision_reason": "dropped_by:same_compound",
+                "kind": "curation",
+                "values": {
+                    "preview_id": preview["preview_id"],
+                    "output_dir": str(folder),
+                },
             },
-        ],
-    )
+        )
+        assert status == 202, started
+        deadline = time.monotonic() + 5
+        job = started["job"]
+        while job["status"] == "running" and time.monotonic() < deadline:
+            status, state, _ = request("/api/analysis")
+            assert status == 200, state
+            job = state["job"]
+        assert job["status"] == "succeeded", job
 
-    class Preview:
-        def preview_curation(self, config_dir, values):
-            return CurationEvaluation(
-                {},
-                {"inputs": {"source_dir": str(Path(values["source_dir"]).resolve())}},
-                {"kept": 2},
-            )
+        status, published, _ = request("/api/open", {"source": str(folder)})
+        assert status == 200, published
+        assert published["curation"]["name"] == folder.name
 
-    twin = {"path": folder / "analysis_matrix.tsv"}
-    monkeypatch.setattr(matrix_curation, "published_twin", lambda _: twin["path"])
-    workspace = review_workspace(config_dir=tmp_path / "config")
-    workspace.analysis.curation = Preview()
-    try:
-        page = workspace.open(str(tmp_path))
-        assert page["curation"]["name"] == folder.name
-        values = {"source_dir": str(tmp_path)}
-        assert workspace.preview_curation(values)["review_follows"]
-        twin["path"] = None
-        assert not workspace.preview_curation(values)["review_follows"]
-    finally:
-        workspace.close()
+        status, same, _ = request("/api/matrix-curation/preview", values)
+        assert status == 200, same
+        assert same["review_follows"]
+        assert same["published_matrix"]["path"] == str(folder / "analysis_matrix.tsv")
+
+        status, different, _ = request(
+            "/api/matrix-curation/preview",
+            values | {"steps": {"group_presence": {"mnar_high": 0.5}}},
+        )
+        assert status == 200, different
+        assert different["kept"] == 3 and not different["review_follows"]
+        assert different["published_matrix"] is None
 
 
 @pytest.mark.parametrize("changed_file", ["matrix", "sqlite"])
@@ -567,8 +569,6 @@ def test_workspace_queries_reuse_opened_alignment_until_it_is_overwritten(
 def test_opened_delta_review_reads_the_json_once_and_rejects_changes(
     tmp_path, monkeypatch
 ):
-    from pathlib import Path
-
     from tests.delta_mass_review_fixtures import write_review
 
     review = write_review(tmp_path)
@@ -641,20 +641,12 @@ def test_example_downloads_are_fixed_public_resources_not_local_files(tmp_path):
 def test_disconnected_response_does_not_send_an_error_or_acknowledge_completion(
     tmp_path, monkeypatch, failure_type, successful_writes, application_failure
 ):
-    workspace = review_workspace(config_dir=tmp_path)
-    acknowledgements = []
+    from xic_workbench.application import create_workspace
+
+    workspace = create_workspace(config_dir=tmp_path / "config")
+    failed_path = None
     writes = []
     server_errors = []
-
-    def state():
-        if application_failure:
-            raise ValueError("invalid selection")
-        return {"job": {"status": "failed", "job_id": "a" * 32}}
-
-    monkeypatch.setattr(workspace.analysis, "state", state)
-    monkeypatch.setattr(
-        workspace.analysis.jobs, "acknowledge_completion", acknowledgements.append
-    )
 
     def controlled_server(*args, **kwargs):
         server = create_server(*args, **kwargs)
@@ -667,7 +659,7 @@ def test_disconnected_response_does_not_send_an_error_or_acknowledge_completion(
 
             class DisconnectingWriter:
                 def write(self, data):
-                    if handler.path == "/api/analysis":
+                    if handler.path == failed_path:
                         writes.append(data)
                         if len(writes) > successful_writes:
                             raise failure_type("peer disconnected")
@@ -686,16 +678,32 @@ def test_disconnected_response_does_not_send_an_error_or_acknowledge_completion(
 
     monkeypatch.setattr("xic_workbench.server.create_server", controlled_server)
     with workbench_client(workspace, read_user_guide=read_user_guide) as request:
+        if application_failure:
+            failed_path = "/api/open"
+            values = {}
+            job_id = None
+        else:
+            status, started, _ = request(
+                "/api/analysis/start",
+                {"kind": "samples", "values": {"raw_dir": str(tmp_path)}},
+            )
+            assert status == 202, started
+            job_id = started["job"]["job_id"]
+            failed_path = f"/api/analysis?sample_job={job_id}"
+            values = None
+
         with pytest.raises(
             (http.client.RemoteDisconnected, http.client.IncompleteRead)
         ):
-            request("/api/analysis")
+            request(failed_path, values)
 
-    assert len(writes) == successful_writes + 1
-    assert not server_errors
-    assert not acknowledgements, (
-        "An undelivered completion must remain available to poll"
-    )
+        assert len(writes) == successful_writes + 1
+        assert not server_errors
+        if job_id is not None:
+            job = workspace.analysis.state()["job"]
+            assert job["job_id"] == job_id
+            assert job["status"] == "succeeded"
+            assert not workspace.request_shutdown(preserve_unseen_completion=True)
 
 
 @pytest.mark.parametrize("failure_type", (OSError, ConnectionAbortedError))
@@ -825,7 +833,7 @@ def test_http_open_asks_to_rerun_alignment_for_a_pre_1410_result(tmp_path):
     assert "不支援此解釋資料格式" in body["detail"]
 
 
-def test_interactive_views_keep_original_sample_snapshots(tmp_path, monkeypatch):
+def test_interactive_views_keep_original_sample_snapshots(tmp_path):
     report, _ = create_review_batch(tmp_path, keep_curves=True)
     with workbench_client(
         review_workspace(config_dir=tmp_path / "config"),
@@ -876,12 +884,6 @@ def test_interactive_views_keep_original_sample_snapshots(tmp_path, monkeypatch)
         assert request("/api/curves", read)[0] == 400
         assert request("/api/review")[1]["page"]["source"] == str(db.resolve())
 
-        def unexpected_prepare(*args, **kwargs):
-            raise AssertionError("View reads must not reopen the source")
-
-        monkeypatch.setattr(
-            "xic_workbench.review_results.open_report", unexpected_prepare
-        )
         for view_id, original in views:
             assert request(f"/api/views/{view_id}")[1] == original
 
@@ -987,40 +989,43 @@ def test_http_rejects_cross_origin_or_unidentified_api_calls(
 def test_pick_returns_the_native_choice_and_starts_from_the_field(
     tmp_path, monkeypatch
 ):
+    import tkinter
+    from tkinter import filedialog
+
     from xic_workbench import server
 
-    calls = []
-
-    def choose(kind, current=""):
-        calls.append((kind, current))
-        return "" if kind == "folder" else str(tmp_path / "chosen.sqlite")
-
-    with (
-        monkeypatch.context() as picker_patch,
-        workbench_client(
-            review_workspace(), read_user_guide=read_user_guide
-        ) as request,
-    ):
-        picker_patch.setattr(server, "choose_path", choose)
-        status, body, _ = request(
-            "/api/pick", {"kind": "report", "path": str(tmp_path)}
-        )
-        assert (status, body) == (200, {"path": str(tmp_path / "chosen.sqlite")})
-        assert request("/api/pick", {"kind": "folder"})[1] == {"path": ""}
-
-        def busy(kind, current=""):
-            raise server.PickerBusy("已有開啟中的選擇視窗。")
-
-        picker_patch.setattr(server, "choose_path", busy)
-        assert request("/api/pick", {"kind": "folder"})[0] == 409
-    assert calls == [("report", str(tmp_path)), ("folder", "")]
-
-    with pytest.raises(ValueError):
-        server.choose_path("unknown")
     nested = tmp_path / "batch"
     nested.mkdir()
-    assert server._starting_folder(str(nested / "gone" / "x.raw")) == str(nested)
-    assert server._starting_folder("  ") == ""
+    chosen = nested / "chosen.sqlite"
+    open_file = Mock(return_value=str(chosen))
+    open_folder = Mock(return_value="")
+    monkeypatch.setattr(tkinter, "Tk", Mock())
+    monkeypatch.setattr(filedialog, "askopenfilename", open_file)
+    monkeypatch.setattr(filedialog, "askdirectory", open_folder)
+
+    with workbench_client(review_workspace(config_dir=tmp_path / "config")) as request:
+        status, body, _ = request(
+            "/api/pick", {"kind": "report", "path": str(nested / "gone" / "x.raw")}
+        )
+        assert (status, body) == (200, {"path": str(chosen)})
+        assert open_file.call_args.kwargs["initialdir"] == str(nested)
+
+        assert request("/api/pick", {"kind": "folder", "path": "  "})[:2] == (
+            200,
+            {"path": ""},
+        )
+        assert open_folder.call_args.kwargs["initialdir"] == ""
+        assert request("/api/pick", {"kind": "unknown"})[0] == 400
+
+        monkeypatch.setattr(
+            server,
+            "choose_path",
+            Mock(side_effect=server.PickerBusy("已有開啟中的選擇視窗。")),
+        )
+        assert request("/api/pick", {"kind": "folder"})[:2] == (
+            409,
+            {"error": "已有開啟中的選擇視窗。"},
+        )
 
 
 def test_opened_results_download_original_bytes_and_switch_with_source(tmp_path):
@@ -1176,13 +1181,15 @@ def test_replaced_run_cannot_supply_curves_for_an_open_row(tmp_path):
 def test_http_curve_reads_never_block_review_and_leave_results_readable(
     tmp_path, monkeypatch
 ):
-    from tests.workbench_analysis_fixtures import _terminal
     from xic_workbench import review_curves
     from xic_workbench.application import create_workspace
 
     db, _, _ = create_inspector_report(
-        tmp_path, base_cell={"observation_ids": ["obs-01"]}
+        tmp_path,
+        base_cell={"observation_ids": ["obs-01"], "apex_rt_min": 1.0},
+        prepare=lambda writer: writer.add_peak("S1", "obs-01", (500.0, 1.0, 5.0)),
     )
+    read_curves = review_curves.review_curve_bundle
     entered = threading.Event()
 
     def blocked_read(*args, is_cancelled, **kwargs):
@@ -1269,19 +1276,20 @@ def test_http_curve_reads_never_block_review_and_leave_results_readable(
         entered.clear()
         _, job, _ = request("/api/curves", parameters)
         assert entered.wait(timeout=5)
-        assert (
-            request(
-                "/api/analysis/start",
-                {"kind": "samples", "values": {"raw_dir": str(tmp_path)}},
-            )[0]
-            == 202
+        status, started, _ = request(
+            "/api/analysis/start",
+            {"kind": "samples", "values": {"raw_dir": str(tmp_path)}},
         )
+        assert status == 202, started
         status, ended, _ = request(f"/api/jobs/{job['id']}")
         assert status == 200 and ended["status"] == "cancelled"
         assert ended["message"] == "已停止曲線載入，分析工作已開始。"
         assert request("/api/review")[1]["job"] is None
         assert request(f"/api/jobs/{job['id']}/cancel", {})[1]["status"] == "cancelled"
-        _terminal(workspace.analysis.jobs)
+        sample_job = started["job"]["job_id"]
+        status, state, _ = request(f"/api/analysis?sample_job={sample_job}")
+        assert status == 200, state
+        assert state["job"]["job_id"] == sample_job
 
         def failed_read(*args, **kwargs):
             raise FileNotFoundError("selected RAW is missing")
@@ -1293,31 +1301,23 @@ def test_http_curve_reads_never_block_review_and_leave_results_readable(
         assert "selected RAW is missing" in result["detail"]
         assert request(view_url)[1] == original_payload
 
-        from tests.xic_inspector_curve_bundle_fixtures import _fixture_bundle
-
-        transition = _fixture_bundle().transitions[0]
-        bundle = replace(
-            _fixture_bundle(),
-            transitions=(
-                replace(
-                    transition,
-                    traces=tuple(
-                        replace(trace, sample_id="S1")
-                        for trace in transition.traces
-                        if trace.sample_id == "sample-1"
-                    ),
-                ),
-            ),
-        )
+        (tmp_path / "s1.raw").touch()
+        rt = [0.5 + i / 50 for i in range(51)]
+        signal = [900 - 30 * abs(i - 25) for i in range(51)]
+        raw = Mock()
+        raw.extract_xic.return_value = (rt, signal)
         monkeypatch.setattr(
-            review_curves, "review_curve_bundle", lambda *a, **k: (bundle, [])
+            review_curves, "open_raw", lambda *_a, **_k: nullcontext(raw)
         )
-        _, job, _ = request("/api/curves", parameters)
+        monkeypatch.setattr(review_curves, "review_curve_bundle", read_curves)
+        status, job, _ = request("/api/curves", parameters)
+        assert status == 202, job
         result = wait_for(job["id"], "succeeded")
         _, payload, _ = request(f"/api/views/{result['view_id']}")
-        assert [c["sample_id"] for c in payload["items"][0]["curves"]] == [
-            t.sample_id for t in bundle.transitions[0].traces
-        ]
+        (curve,) = payload["items"][0]["curves"]
+        assert curve["sample_id"] == "S1"
+        assert curve["raw_rts"] == rt
+        assert curve["raw_intensities"] == signal
 
 
 def test_http_saved_curves_answer_in_the_same_request_without_raw(

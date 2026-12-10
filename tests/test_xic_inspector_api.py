@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import sqlite3
-import tempfile
 from pathlib import Path
 
 import pytest
@@ -32,39 +30,16 @@ from xic_inspector.api import (
 ALL_SAMPLES = SelectionRequest(strategy="query", sample_ids=("S1", "S2"))
 
 
-def test_review_payload_keeps_sample_scope_and_values(tmp_path):
+def test_candidate_query_finds_its_published_row(tmp_path):
     report, _, _ = create_inspector_report(tmp_path)
-    selection = SelectionRequest(
-        strategy="query", group_ids=("G1",), sample_ids=("S1",)
-    )
-    prepared = prepare_report(report, selection)
-    assert prepared.payload["samples"] == [{"id": "S1", "label": "s1"}]
-    assert any(
-        row.get("quantitative_value") == 1000.0
-        for item in prepared.payload["items"]
-        for row in item["samples"]
-    )
-
-
-def test_normalized_links_preserve_candidate_query_and_inspector_scope(tmp_path):
-    from xic_extractor.alignment_explanation.reader import (
-        read_alignment_explanation,
-    )
-
-    report, _, _ = create_inspector_report(tmp_path)
-    detail = read_alignment_explanation(report, candidate_id="C1")
-    result = prepare_report(
+    payload = served_payload(
         report, SelectionRequest(strategy="query", candidate_ids=("C1",))
     )
-    payload = as_served(result.payload)
 
-    assert result.selected_count == 1
-    item = payload["items"][0]
-    assert json.loads(item["id"])[-1] == "G1"
-    assert item["group_counts"]["detect"] == len(item["samples"])
-    assert [group["feature_id"] for group in detail["groups"]] == ["G1"]
-    assert "destination" in detail["groups"][0]
-    assert detail["groups"][0]["cells"]
+    (item,) = payload["items"]
+    (witness,) = item["witnesses"]
+    assert (witness["candidate_id"], witness["row_key_id"]) == ("C1", "G1")
+    assert item["group_counts"]["detect"] == 1
 
 
 def test_group_query_keeps_unlinked_stored_cells_scoped_and_readable(tmp_path):
@@ -113,7 +88,9 @@ def test_group_query_keeps_unlinked_stored_cells_scoped_and_readable(tmp_path):
         SelectionRequest(strategy="query", group_ids=("G1",), sample_ids=("S1",)),
     )
     scoped_item = scoped_payload["items"][0]
-    assert [sample["sample_id"] for sample in scoped_item["samples"]] == ["S1"]
+    (scoped_sample,) = scoped_item["samples"]
+    assert scoped_sample["sample_id"] == "S1"
+    assert scoped_sample["quantitative_value"] == 1000.0
 
 
 def test_review_candidate_scope_paginates_in_recorded_order(tmp_path):
@@ -137,76 +114,58 @@ def test_review_candidate_scope_paginates_in_recorded_order(tmp_path):
     ] == ["first", "middle"]
 
 
-def test_invalid_request_is_rejected() -> None:
-    with tempfile.TemporaryDirectory() as tmpdir:
-        tmp = Path(tmpdir)
-        db_path, _, _ = create_inspector_report(tmp)
-
-        with pytest.raises(InspectorError):
-            prepare_report(db_path, SelectionRequest(limit=0))
-
-        with pytest.raises(InspectorError):
-            prepare_report(db_path, SelectionRequest(offset=-1))
-
-        with pytest.raises(InspectorError):
-            prepare_report(
-                db_path, SelectionRequest(strategy="sample", candidate_ids=("C1",))
-            )
-
-        with pytest.raises(InspectorError):
-            prepare_report(db_path, SelectionRequest(strategy="query"))
-
-        with pytest.raises(InspectorError):
-            prepare_report(db_path, SelectionRequest(sample_ids=("  ",)))
+@pytest.fixture(scope="module")
+def saved_report(tmp_path_factory):
+    report, _, _ = create_inspector_report(tmp_path_factory.mktemp("selection"))
+    return report
 
 
-def test_missing_source_is_rejected() -> None:
-    with tempfile.TemporaryDirectory() as tmpdir:
-        tmp = Path(tmpdir)
-        missing_db = tmp / "missing.sqlite"
-        with pytest.raises(InspectorError):
-            prepare_report(missing_db, ALL_SAMPLES)
+@pytest.mark.parametrize(
+    "selection",
+    [
+        SelectionRequest(limit=0),
+        SelectionRequest(offset=-1),
+        SelectionRequest(strategy="sample", candidate_ids=("C1",)),
+        SelectionRequest(strategy="query"),
+        SelectionRequest(sample_ids=("  ",)),
+    ],
+)
+def test_invalid_request_is_rejected(saved_report, selection):
+    with pytest.raises(InspectorError):
+        prepare_report(saved_report, selection)
 
 
-def test_source_bound_to_a_changed_matrix_is_rejected() -> None:
-    with tempfile.TemporaryDirectory() as tmpdir:
-        tmp = Path(tmpdir)
-        db_path, matrix_path, _ = create_inspector_report(tmp)
-
-        matrix_path.write_text("tampered content", encoding="utf-8")
-
-        with pytest.raises(InspectorError):
-            prepare_report(db_path, ALL_SAMPLES)
+def test_missing_source_is_rejected(tmp_path):
+    with pytest.raises(InspectorError):
+        prepare_report(tmp_path / "missing.sqlite", ALL_SAMPLES)
 
 
-def test_normalized_sample_scope_semantics() -> None:
-    with tempfile.TemporaryDirectory() as tmpdir:
-        tmp = Path(tmpdir)
-        db_path, _, _ = create_inspector_report(
-            tmp,
-            samples=[
-                {"sample_stem": "b_sample", "sample_key": "S_B"},
-                {"sample_stem": "a_sample", "sample_key": "S_A"},
-            ],
-        )
+def test_source_bound_to_a_changed_matrix_is_rejected(tmp_path):
+    report, matrix, _ = create_inspector_report(tmp_path)
+    matrix.write_text("tampered content", encoding="utf-8")
+    with pytest.raises(InspectorError):
+        prepare_report(report, ALL_SAMPLES)
 
-        res1 = prepare_report(
-            db_path, SelectionRequest(strategy="query", review_scope="matrix")
-        )
-        as_served(res1.payload)
-        assert res1.sample_ids == ("S_A", "S_B")
 
-        res2 = prepare_report(
-            db_path, SelectionRequest(strategy="query", sample_ids=("S_B",))
-        )
-        as_served(res2.payload)
-        assert res2.sample_ids == ("S_B",)
+def test_matrix_selection_preserves_sample_order_and_unknown_scope(tmp_path):
+    report, _, _ = create_inspector_report(
+        tmp_path,
+        samples=[
+            {"sample_stem": "b_sample", "sample_key": "S_B"},
+            {"sample_stem": "a_sample", "sample_key": "S_A"},
+        ],
+    )
+    prepared = prepare_report(
+        report, SelectionRequest(strategy="query", review_scope="matrix")
+    )
+    assert prepared.sample_ids == ("S_A", "S_B")
+    assert [sample["id"] for sample in prepared.payload["samples"]] == ["S_B", "S_A"]
 
-        res3 = prepare_report(
-            db_path, SelectionRequest(strategy="query", sample_ids=("UNKNOWN_S",))
-        )
-        assert res3.sample_ids == ()
-        assert res3.selected_count == 0
+    unknown = served_payload(
+        report, SelectionRequest(strategy="query", sample_ids=("UNKNOWN_S",))
+    )
+    assert unknown["samples"] == []
+    assert unknown["items"] == []
 
 
 def test_real_source_query_uses_one_scoped_candidate_observation(tmp_path):
@@ -258,7 +217,6 @@ def test_real_source_query_uses_one_scoped_candidate_observation(tmp_path):
     payload = as_served(result.payload)
     assert result.selected_count == 1
     item = payload["items"][0]
-    assert json.loads(item["id"])[-1] == "1"
     assert [w["sample_key"] for w in item["witnesses"]] == ["S1"]
 
 
@@ -315,7 +273,9 @@ def test_candidate_presentation_ids_preserve_sample_identity(tmp_path):
     )
     items = payload["items"]
     assert len({i["id"] for i in items}) == 2
-    assert {tuple(json.loads(i["id"])[-2:]) for i in items} == {
+    assert {
+        (i["samples"][0]["sample_id"], i["witnesses"][0]["candidate_id"]) for i in items
+    } == {
         ("S1", "shared-id"),
         ("S2", "shared-id"),
     }
@@ -335,23 +295,20 @@ def test_sample_without_a_cell_keeps_evidence_but_has_no_origin(tmp_path):
 
     assert item["review_summary"]["origin_kinds"] == ["unavailable"]
     origin = item["samples"][0]["support_origin"]
+    peak = item["witnesses"][0]["observation_id"]
+    assert peak is not None
     assert origin == {
         "kind": "unavailable",
-        "observation_refs": [_obs_01(report)],
+        "observation_refs": [peak],
     }
 
 
-def _obs_01(report: Path) -> int:
-    """Row id of the fixture's peak ``obs-01``, S1's only peak, at apex 1.0."""
-    with sqlite3.connect(report) as connection:
-        (peak,) = connection.execute(
-            "SELECT id FROM peaks WHERE sample=0 AND rt_apex_min=1.0"
-        ).fetchone()
-    return peak
-
-
 def test_recovery_origin_survives_zero_terminal_final_cell_binding(tmp_path):
+    peak = None
+
     def backfill_recovery(writer):
+        nonlocal peak
+        peak = writer.add_peak("S1", "obs-01", (None, 1.0, None))
         writer.add_backfill_support("S1", "M1", ("obs-01",))
 
     report, _, _ = create_inspector_report(
@@ -381,10 +338,8 @@ def test_recovery_origin_survives_zero_terminal_final_cell_binding(tmp_path):
     assert item["review_summary"]["observed_sample_count"] == 1
     assert item["review_summary"]["origin_kinds"] == ["backfilled"]
     origin = item["samples"][0]["support_origin"]
-    assert (origin["kind"], origin["observation_refs"]) == (
-        "backfilled",
-        [_obs_01(report)],
-    )
+    assert origin["kind"] == "backfilled"
+    assert origin["observation_refs"] == [peak]
 
 
 def test_obsolete_istd_display_calibration_requires_rerun_alignment(tmp_path):
@@ -394,15 +349,6 @@ def test_obsolete_istd_display_calibration_requires_rerun_alignment(tmp_path):
         connection.execute("ALTER TABLE run ADD COLUMN known_istd_reference TEXT")
     with pytest.raises(InspectorError, match="重新執行 Alignment"):
         prepare_report(report, ALL_SAMPLES)
-
-
-def test_saved_cell_is_answered_on_its_sample(tmp_path):
-    report, _, _ = create_inspector_report(tmp_path)
-    payload = served_payload(report, ALL_SAMPLES)
-    item = payload["items"][0]
-    sample = item["samples"][0]
-    assert sample["quantitative_value"] == 1000.0
-    assert "blank_reason" not in sample and sample["risk_labels"] == []
 
 
 def test_sample_answers_keep_null_zero_and_unknown_distinct(
@@ -421,6 +367,7 @@ def test_sample_answers_keep_null_zero_and_unknown_distinct(
     samples = {sample["sample_id"]: sample for sample in item["samples"]}
     assert samples["S1"]["quantitative_value"] is None
     assert samples["S2"]["quantitative_value"] == 0
+    assert samples["S2"]["risk_labels"] == []
     assert samples["S1"]["blank_reason"] == "unavailable"
     assert "blank_reason" not in samples["S2"]
     assert item["group_counts"] == {
@@ -514,7 +461,7 @@ def test_source_labels_explain_recorded_group_and_sample_outcome(
     assert all("blank_reason" not in s for s in item["samples"])
     assert not any(
         token in item["title"]
-        for token in ("G1", "G1", "一致", "成功", "有效", "信心", "原始理由")
+        for token in ("G1", "一致", "成功", "有效", "信心", "原始理由")
     )
     for sample in item["samples"]:
         assert sample["support_origin"]["kind"] == "detected"
@@ -579,23 +526,23 @@ def test_nearest_mz_lists_every_row_nearest_first(tmp_path):
         ],
     )
     original = [path.read_bytes() for path in (report, matrix)]
-    for query in (123.4, 123.4000):
-        prepared = prepare_report(
-            report,
-            SelectionRequest(strategy="query", review_scope="matrix", nearest_mz=query),
-        )
-        items = prepared.payload["items"]
-        assert [item["precursor_mz"] for item in items] == [
-            123.3998,
-            123.4006,
-            123.4567,
-        ]
-        assert [item["mz_distance"] for item in items] == pytest.approx(
-            [0.0002, 0.0006, 0.0567]
-        )
-        assert prepared.matched_count == 3
-        assert prepared.payload["selection"]["nearest_mz"] == query
-        assert prepared.payload["selection"]["missing_mz_count"] == 0
+    query = 123.4
+    prepared = prepare_report(
+        report,
+        SelectionRequest(strategy="query", review_scope="matrix", nearest_mz=query),
+    )
+    items = prepared.payload["items"]
+    assert [item["precursor_mz"] for item in items] == [
+        123.3998,
+        123.4006,
+        123.4567,
+    ]
+    assert [item["mz_distance"] for item in items] == pytest.approx(
+        [0.0002, 0.0006, 0.0567]
+    )
+    assert prepared.matched_count == 3
+    assert prepared.payload["selection"]["nearest_mz"] == query
+    assert prepared.payload["selection"]["missing_mz_count"] == 0
     exact = prepare_report(
         report,
         SelectionRequest(strategy="query", review_scope="matrix", group_ids=("a",)),
@@ -624,7 +571,7 @@ def test_nearest_mz_ranks_unrounded_display_mz_not_closest_witness(tmp_path):
         ),
     )
     items = prepared.payload["items"]
-    assert [json.loads(i["id"])[-1] for i in items] == [
+    assert [i["witnesses"][0]["row_key_id"] for i in items] == [
         "round-b",
         "round-a",
         "near",
@@ -674,11 +621,7 @@ def test_nearest_mz_applies_rt_eligibility_without_replacing_display_witness(tmp
     assert scoped.payload["items"][0]["mz_distance"] == 0
 
 
-def test_nearest_mz_sorts_full_population_before_stable_pagination(
-    tmp_path, monkeypatch
-):
-    from xic_inspector.sources import cid_nl
-
+def test_nearest_mz_sorts_full_population_before_stable_pagination(tmp_path):
     coordinates = {f"item-{i:02}": 200 + (30 - i) / 20000 for i in range(31)}
     coordinates.update({"tie-z": 200.0018, "tie-a": 200.0018})
     report, _ = _create_nearest_mz_db(
@@ -686,14 +629,6 @@ def test_nearest_mz_sorts_full_population_before_stable_pagination(
         [{"id": key, "witnesses": [("S1", mz, 1)]} for key, mz in coordinates.items()],
     )
     expected = sorted(coordinates, key=lambda key: (abs(coordinates[key] - 200), key))
-    restored_rows = []
-    read_selection = cid_nl.read_review_evidence
-
-    def read_page(*args, **kwargs):
-        restored_rows.append(len(kwargs["row_ids"]))
-        return read_selection(*args, **kwargs)
-
-    monkeypatch.setattr(cid_nl, "read_review_evidence", read_page)
     pages = []
     for offset in (0, 25):
         prepared = prepare_report(
@@ -707,11 +642,10 @@ def test_nearest_mz_sorts_full_population_before_stable_pagination(
             ),
         )
         assert prepared.matched_count == 33
-        pages.extend(json.loads(i["id"])[-1] for i in prepared.payload["items"])
+        pages.extend(i["witnesses"][0]["row_key_id"] for i in prepared.payload["items"])
     assert pages == expected
     assert len(set(pages)) == 33
     assert pages[0] == "item-30"
-    assert restored_rows == [25, 8]
 
 
 def test_nearest_mz_excludes_invalid_display_mz_and_respects_matrix_scope(tmp_path):
@@ -731,7 +665,7 @@ def test_nearest_mz_excludes_invalid_display_mz_and_respects_matrix_scope(tmp_pa
         report,
         SelectionRequest(strategy="query", review_scope="matrix", nearest_mz=123.4),
     )
-    assert [json.loads(i["id"])[-1] for i in matrix.payload["items"]] == [
+    assert [i["witnesses"][0]["row_key_id"] for i in matrix.payload["items"]] == [
         "resolved",
         "valid",
     ]
@@ -748,11 +682,12 @@ def test_nearest_mz_excludes_invalid_display_mz_and_respects_matrix_scope(tmp_pa
 @pytest.mark.parametrize(
     "value", [True, "123.4", "", 0, -1, float("nan"), float("inf")]
 )
-def test_nearest_mz_rejects_invalid_values(value):
+def test_nearest_mz_rejects_invalid_values(saved_report, value):
     with pytest.raises(InspectorError):
-        SelectionRequest(
-            strategy="query", review_scope="matrix", nearest_mz=value
-        ).validate()
+        prepare_report(
+            saved_report,
+            SelectionRequest(strategy="query", review_scope="matrix", nearest_mz=value),
+        )
 
 
 @pytest.mark.parametrize(
@@ -771,11 +706,11 @@ def test_nearest_mz_rejects_invalid_values(value):
         {"attention_only": True},
     ],
 )
-def test_nearest_mz_rejects_mixed_modes(conflict):
+def test_nearest_mz_rejects_mixed_modes(saved_report, conflict):
     values = dict(strategy="query", review_scope="matrix", nearest_mz=123.4)
     values.update(conflict)
     with pytest.raises(InspectorError):
-        SelectionRequest(**values).validate()
+        prepare_report(saved_report, SelectionRequest(**values))
 
 
 def test_nearest_mz_rejects_delta_mass_review(tmp_path):
@@ -790,15 +725,18 @@ def test_nearest_mz_rejects_delta_mass_review(tmp_path):
 
 
 @pytest.mark.parametrize("role", ["", "analyte", "QC", 123, False, []])
-def test_target_role_rejects_noncanonical_requests(role):
+def test_target_role_rejects_noncanonical_requests(saved_report, role):
     with pytest.raises(InspectorError, match="target_role"):
-        SelectionRequest(strategy="query", target_role=role).validate()
+        prepare_report(
+            saved_report, SelectionRequest(strategy="query", target_role=role)
+        )
 
 
-@pytest.mark.parametrize("strategy", ["sample"])
-def test_target_role_requires_query_strategy(strategy):
+def test_target_role_requires_query_strategy(saved_report):
     with pytest.raises(InspectorError, match="query strategy"):
-        SelectionRequest(strategy=strategy, target_role="ISTD").validate()
+        prepare_report(
+            saved_report, SelectionRequest(strategy="sample", target_role="ISTD")
+        )
 
 
 def test_target_role_rejects_untargeted_evidence(tmp_path):

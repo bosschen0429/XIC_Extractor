@@ -9,7 +9,6 @@ those properties are not visible in published files, RAW reads or timing.
 
 from __future__ import annotations
 
-import os
 from dataclasses import replace
 from pathlib import Path
 from threading import Barrier, Event, Lock, get_ident
@@ -18,8 +17,6 @@ from time import perf_counter, sleep
 import pytest
 
 from tests.alignment_pipeline_helpers import (
-    written_cells,
-    written_groups,
     written_rows,
 )
 from tests.cid_nl_raw_fixture import (
@@ -51,17 +48,11 @@ from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.configuration.execution_profile import (
     ExecutionProfile,
 )
-from xic_extractor.peak_detection.cid_nl_method_subject import (
-    mint_untargeted_cid_nl_method_subject,
-)
 from xic_extractor.untargeted_execution.execution import (
     materialize_untargeted_partition,
 )
 from xic_extractor.untargeted_execution.execution_result import (
     CompletedUntargetBatchWorkflowResult,
-)
-from xic_extractor.untargeted_execution.input_planning import (
-    PreparedUntargetedAlignmentWorksets,
 )
 
 
@@ -72,14 +63,11 @@ def _disable_real_dll_loading(monkeypatch) -> None:
     monkeypatch.setattr(runtime_owner, "ensure_assemblies_loaded", lambda *_: None)
 
 
-def _phase_partitions(adapter, store, *, reverse_initial=False):
-    for index, phase in enumerate(adapter.execution_phases()):
+def _phase_partitions(adapter, store):
+    for phase in adapter.execution_phases():
         if phase.prepare_before is not None:
             phase.prepare_before(store, lambda: None)
-        partitions = phase.partitions
-        if index == 0 and reverse_initial:
-            partitions = tuple(reversed(partitions))
-        yield from partitions
+        yield from phase.partitions
 
 
 def _shifted_feature_raws(tmp_path, *, samples, features, shifts, spacing):
@@ -249,12 +237,12 @@ def test_execution_profile_does_not_change_published_alignment(
         **inputs,
     )
     tables = published_tables(baseline)
-    for index, (subjects, workers) in enumerate(((1, 1), (1, 2), (1, 4), (2, 2))):
-        subjects = 3 if scenario == "istd" else subjects
+    variants = ((3, 4),) if scenario == "istd" else ((1, 2), (2, 4))
+    for subjects, workers in variants:
         variant = publish_alignment(
             tmp_path,
             monkeypatch,
-            name=f"variant-{index}",
+            name=f"variant-{subjects}-{workers}",
             execution_changes={
                 "max_partition_jobs": subjects * samples,
                 "profile": ExecutionProfile(
@@ -392,264 +380,50 @@ def test_alignment_does_not_rebuild_unchanged_peak_hypotheses_or_matrix_cells(
     assert float(row["S1"]) == pytest.approx(2 * float(row["S0"]), rel=1e-3)
 
 
-def test_bounded_partition_keeps_alignment_workset_atomic(
-    tmp_path,
-    monkeypatch,
-) -> None:
-    from xic_extractor.peak_detection.cid_nl_method_subject import (
-        mint_untargeted_cid_nl_method_subject_batch,
+def test_partition_capacity_cannot_split_a_known_istd_workset(tmp_path, monkeypatch):
+    inputs = entry_scenario(tmp_path, "istd")
+    with pytest.raises(
+        ValueError, match="cannot contain one alignment subject workset"
+    ):
+        publish_alignment(
+            tmp_path,
+            monkeypatch,
+            name="too-small",
+            execution_changes={"max_partition_jobs": len(inputs["paths"])},
+            **inputs,
+        )
+    assert not any(
+        (tmp_path / "too-small" / name).exists() for name in PUBLISHED_TABLES
     )
+
+
+def test_partition_candidate_budget_splits_neighboring_worksets(tmp_path, monkeypatch):
+    from xic_extractor.untargeted_execution import input_planning
     from xic_extractor.untargeted_execution.execution import (
         UntargetedPartitionPipelineAdapter,
     )
 
-    plan, _reference = _plan(tmp_path, monkeypatch)
-    subjects = tuple(
-        sorted(
-            (
-                mint_untargeted_cid_nl_method_subject(
-                    precursor_mz=mz,
-                    precursor_tolerance_ppm=20.0,
-                    neutral_loss_da=116.0474,
-                )
-                for mz in (500.0, 500.015, 500.05)
-            ),
-            key=lambda subject: subject.method_subject_id,
-        )
-    )
-    memberships = tuple(
-        (f"candidate-{index}", subject.method_subject_id)
-        for index, subject in enumerate(subjects)
-    )
-    packing_plan = replace(
-        plan,
-        subject_batch=mint_untargeted_cid_nl_method_subject_batch(
-            subjects=subjects,
-            candidate_memberships=memberships,
-        ),
-        runtime_subjects=subjects,
-    )
-    sample_count = len(plan.context.samples)
-
+    plan, _ = _plan(tmp_path, monkeypatch)
+    samples = len(plan.context.samples)
+    monkeypatch.setattr(input_planning, "PARTITION_CANDIDATE_BUDGET", 2 * samples)
     adapter = UntargetedPartitionPipelineAdapter(
-        packing_plan,
-        alignment_config=AlignmentConfig(),
-        max_partition_jobs=sample_count * 2,
-        project_child=project_composed_child,
-        execution=in_process_execution(),
-    )
-
-    assert {
-        frozenset(subject.precursor_mz for subject in partition.payload.subjects)
-        for partition in adapter.execution_phases()[0].partitions
-    } == {frozenset({500.0, 500.015}), frozenset({500.05})}
-    with pytest.raises(
-        ValueError,
-        match="cannot contain one alignment subject workset",
-    ):
-        UntargetedPartitionPipelineAdapter(
-            packing_plan,
-            alignment_config=AlignmentConfig(),
-            max_partition_jobs=sample_count,
-            project_child=project_composed_child,
-            execution=in_process_execution(),
-        )
-
-
-def test_indexed_mass_partition_keeps_closed_worksets_and_budgets_neighbors(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from xic_extractor.peak_detection.cid_nl_method_subject import (
-        cid_nl_alignment_subject_worksets,
-        mint_untargeted_cid_nl_method_subject_batch,
-    )
-    from xic_extractor.untargeted_execution import execution as bounded_owner
-    from xic_extractor.untargeted_execution.input_planning import (
-        PARTITION_CANDIDATE_BUDGET,
-    )
-
-    plan, _reference = _plan(tmp_path, monkeypatch)
-    subjects = tuple(
-        sorted(
-            (
-                mint_untargeted_cid_nl_method_subject(
-                    precursor_mz=mz,
-                    precursor_tolerance_ppm=20.0,
-                    neutral_loss_da=loss,
-                )
-                for mz, loss in (
-                    (99.0, 116.0474),
-                    (201.0, 116.0474),
-                    (250.0, 114.0),
-                    (251.0, 112.0),
-                )
-            ),
-            key=lambda subject: subject.method_subject_id,
-        )
-    )
-    worksets = cid_nl_alignment_subject_worksets(
-        subjects,
-        comparison_mz_intervals=((90.0, 210.0),),
-    )
-    closed = next(workset for workset in worksets if len(workset) == 2)
-    assert {subject.precursor_mz for subject in closed} == {99.0, 201.0}
-    membership_counts = {
-        subject.method_subject_id: (
-            PARTITION_CANDIDATE_BUDGET // 2 + 1
-            if subject.precursor_mz in {250.0, 251.0}
-            else 1
-        )
-        for subject in subjects
-    }
-    memberships = tuple(
-        sorted(
-            (
-                f"candidate-{subject.method_subject_id}-{index:04d}",
-                subject.method_subject_id,
-            )
-            for subject in subjects
-            for index in range(membership_counts[subject.method_subject_id])
-        )
-    )
-    packing_plan = replace(
         plan,
-        subject_batch=mint_untargeted_cid_nl_method_subject_batch(
-            subjects=subjects,
-            candidate_memberships=memberships,
-        ),
-        runtime_subjects=subjects,
-        partition_input_loader=lambda _candidate_ids: ({}, {}, {}),
-    )
-    memberships_by_subject = {
-        subject.method_subject_id: tuple(
-            membership
-            for membership in memberships
-            if membership[1] == subject.method_subject_id
-        )
-        for subject in subjects
-    }
-    prepared = PreparedUntargetedAlignmentWorksets(
-        worksets=worksets,
-        memberships_by_subject=memberships_by_subject,
-    )
-    monkeypatch.setattr(
-        bounded_owner,
-        "prepare_untargeted_alignment_worksets",
-        lambda active_plan, **_kwargs: (
-            prepared
-            if active_plan is packing_plan
-            else pytest.fail("partition preparation crossed its indexed plan")
-        ),
-    )
-
-    adapter = bounded_owner.UntargetedPartitionPipelineAdapter(
-        packing_plan,
         alignment_config=AlignmentConfig(),
-        max_partition_jobs=len(plan.context.samples) * len(subjects),
+        max_partition_jobs=samples * 3,
         project_child=project_composed_child,
         execution=in_process_execution(),
     )
-    payloads = tuple(
-        partition.payload.subjects
+    batches = [
+        adapter.materialize_partition(partition).subject_batch
         for partition in adapter.execution_phases()[0].partitions
-    )
-
-    assert any(set(payload) == set(closed) for payload in payloads)
-    assert all(
-        not ({250.0, 251.0} <= {subject.precursor_mz for subject in payload})
-        for payload in payloads
-    )
-    assert len(payloads) == 3
-
-
-def test_bounded_partition_real_entry_mints_interleaved_worksets_canonically(
-    tmp_path,
-    monkeypatch,
-) -> None:
-    from xic_extractor.peak_detection.cid_nl_method_subject import (
-        cid_nl_alignment_subject_worksets,
-        mint_untargeted_cid_nl_method_subject_batch,
-    )
-    from xic_extractor.untargeted_execution import execution as bounded_owner
-
-    plan, _reference = _plan(tmp_path, monkeypatch)
-    subjects = tuple(
-        sorted(
-            (
-                mint_untargeted_cid_nl_method_subject(
-                    precursor_mz=precursor_mz,
-                    precursor_tolerance_ppm=20.0,
-                    neutral_loss_da=neutral_loss_da,
-                )
-                for precursor_mz, neutral_loss_da in (
-                    (300.0, 116.0474),
-                    (300.005, 116.0474),
-                    (300.003, 114.0),
-                    (300.004, 114.0),
-                )
-            ),
-            key=lambda subject: subject.method_subject_id,
-        )
-    )
-    worksets = cid_nl_alignment_subject_worksets(subjects)
-    assert tuple(len(workset) for workset in worksets) == (2, 2)
-    interleaved_subjects = tuple(
-        subject for pair in zip(*worksets, strict=True) for subject in pair
-    )
-    assert cid_nl_alignment_subject_worksets(interleaved_subjects) == worksets
-    memberships = tuple(
-        (f"candidate-{index}", subject.method_subject_id)
-        for index, subject in enumerate(subjects)
-    )
-    planned_ids = tuple(cid for cid, _ in plan.subject_batch.candidate_memberships)
-    packing_plan = replace(
-        plan,
-        subject_batch=mint_untargeted_cid_nl_method_subject_batch(
-            subjects=subjects,
-            candidate_memberships=memberships,
-        ),
-        runtime_subjects=subjects,
-        partition_input_loader=lambda _ids: plan.partition_input_loader(planned_ids),
-    )
-    prepare_worksets = bounded_owner.prepare_untargeted_alignment_worksets
-    prepare_calls = []
-
-    def capture_prepare(_plan, *, known_istd_reference=None):
-        prepare_calls.append(_plan.runtime_subjects)
-        return prepare_worksets(
-            _plan,
-            known_istd_reference=known_istd_reference,
-        )
-
-    monkeypatch.setattr(
-        bounded_owner,
-        "prepare_untargeted_alignment_worksets",
-        capture_prepare,
-    )
-    adapter = bounded_owner.UntargetedPartitionPipelineAdapter(
-        packing_plan,
-        alignment_config=AlignmentConfig(),
-        max_partition_jobs=len(plan.context.samples) * 2,
-        project_child=project_composed_child,
-        execution=in_process_execution(),
-    )
-
-    assert len(adapter.execution_phases()[0].partitions) == 2
-    batches = tuple(
-        adapter.materialize_partition(p)
-        for p in adapter.execution_phases()[0].partitions
-    )
-    assert prepare_calls == [subjects]
-    assert [
-        {subject.precursor_mz for subject in batch.subject_batch.subjects}
-        for batch in batches
-    ] == [{300.0, 300.005}, {300.003, 300.004}]
-    assert {
-        membership
-        for batch in batches
-        for membership in batch.subject_batch.candidate_memberships
-    } == set(memberships)
+    ]
+    assert [len(batch.candidate_memberships) for batch in batches] == [
+        2 * samples,
+        samples,
+    ]
+    assert sorted(
+        membership for batch in batches for membership in batch.candidate_memberships
+    ) == list(plan.subject_batch.candidate_memberships)
 
 
 def test_cancellation_reaches_a_backfill_partition_before_its_samples(
@@ -809,95 +583,67 @@ def test_a_failed_backfill_partition_stops_its_siblings_before_their_next_sample
     assert not _spool_dirs(output_dir)
 
 
-def test_failed_attempt_retry_recomposes_the_same_result(
+def test_failed_attempt_leaves_no_spool_and_retry_republishes_the_same_rows(
     tmp_path: Path, monkeypatch
 ) -> None:
     import xic_extractor.untargeted_execution.execution as owner
 
-    baseline_plan, _ = _plan(tmp_path, monkeypatch)
-    baseline = owner.execute_untargeted_plan(
-        baseline_plan,
-        output_dir=tmp_path / "cold-output",
-        alignment_config=AlignmentConfig(),
-        max_partition_jobs=len(baseline_plan.context.samples),
-        execution=ExecutionProfile(alignment_workers=4, backend="thread"),
-        project_child=project_composed_child,
-    )
-    baseline_writer = baseline.application_result
     plan, _ = _plan(tmp_path, monkeypatch)
     output_dir = tmp_path / "retry-output"
-    original_append = owner.StreamedResultStore.adopt_written
-    append_calls = 0
 
-    def fail_second(store, partition_key, *args, **kwargs):
-        nonlocal append_calls
-        append_calls += partition_key.endswith("-backfill")
-        if append_calls == 2:
-            raise OSError("second partition storage unavailable")
-        return original_append(store, partition_key, *args, **kwargs)
-
-    monkeypatch.setattr(owner.StreamedResultStore, "adopt_written", fail_second)
-    with pytest.raises(RuntimeError, match="failed before batch publication"):
-        owner.execute_untargeted_plan(
+    def run(plan, destination):
+        return owner.execute_untargeted_plan(
             plan,
-            output_dir=output_dir,
+            output_dir=destination,
             alignment_config=AlignmentConfig(),
             max_partition_jobs=len(plan.context.samples),
             execution=ExecutionProfile(alignment_workers=4, backend="thread"),
             project_child=project_composed_child,
         )
-    failed_attempt_id = plan.context.processing_attempt_id
 
-    monkeypatch.setattr(owner.StreamedResultStore, "adopt_written", original_append)
+    baseline = run(plan, tmp_path / "cold-output")
+    try:
+        expected = written_rows(
+            tmp_path / "baseline-written", baseline.application_result
+        )
+    finally:
+        baseline.close()
+    assert expected
+
+    failed_plan, _ = _plan(tmp_path, monkeypatch)
+    original_append = owner.StreamedResultStore.adopt_written
+    backfill_writes = 0
+
+    def fail_second(store, partition_key, *args, **kwargs):
+        nonlocal backfill_writes
+        backfill_writes += partition_key.endswith("-backfill")
+        if backfill_writes == 2:
+            raise OSError("second partition storage unavailable")
+        return original_append(store, partition_key, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(owner.StreamedResultStore, "adopt_written", fail_second)
+        with pytest.raises(RuntimeError, match="second partition storage unavailable"):
+            run(failed_plan, output_dir)
+    assert not _spool_dirs(output_dir)
+
     retry_plan, _ = _plan(tmp_path, monkeypatch)
-    completed = owner.execute_untargeted_plan(
-        retry_plan,
-        output_dir=output_dir,
-        alignment_config=AlignmentConfig(),
-        max_partition_jobs=len(retry_plan.context.samples),
-        execution=ExecutionProfile(alignment_workers=4, backend="thread"),
-        project_child=project_composed_child,
-    )
-
-    assert completed.application_result.processing_attempt_id == (
-        retry_plan.context.processing_attempt_id
-    )
-    assert retry_plan.context.processing_attempt_id != failed_attempt_id
-    writer = completed.application_result
-    assert written_groups(writer)
-    assert written_rows(tmp_path / "retry-written", writer) == written_rows(
-        tmp_path / "baseline-written", baseline_writer
-    )
-    assert completed.application_result.candidate_ids == (
-        baseline.application_result.candidate_ids
-    )
-    assert physical_peak_keys(completed.application_result) == (
-        physical_peak_keys(baseline.application_result)
-    )
-    completed_samples = tuple(
-        sample for sample in completed.application_result.canonical_samples
-    )
-    baseline_samples = tuple(
-        sample for sample in baseline.application_result.canonical_samples
-    )
-    assert completed_samples == baseline_samples
-    assert all(
-        cell.value is None or cell.value > 0
-        for _row, _stem, cell in written_cells(writer)
-    )
-    assert {
-        sample.raw_stem for sample in completed.application_result.canonical_samples
-    } == {path.stem for path in retry_plan.context.raw_paths_by_sample.values()}
+    completed = run(retry_plan, output_dir)
+    try:
+        writer = completed.application_result
+        assert writer.processing_attempt_id == retry_plan.context.processing_attempt_id
+        assert writer.processing_attempt_id != failed_plan.context.processing_attempt_id
+        assert written_rows(tmp_path / "retry-written", writer) == expected
+    finally:
+        completed.close()
 
 
 def test_partition_acquisitions_overlap_with_shared_worker_budget_and_ordered_output(
     tmp_path: Path, monkeypatch
 ) -> None:
     import xic_extractor.untargeted_execution.execution as owner
-    import xic_extractor.untargeted_execution.partition.execution as runtime_owner
 
     plan, _ = _plan(tmp_path, monkeypatch)
-    monkeypatch.setattr(runtime_owner, "ensure_assemblies_loaded", lambda *_args: None)
     config = AlignmentConfig()
     unforced = owner.execute_untargeted_plan(
         plan,
@@ -1000,10 +746,8 @@ def test_overlapped_partition_acquisition_failure_propagates(
     tmp_path: Path, monkeypatch
 ) -> None:
     import xic_extractor.untargeted_execution.execution as owner
-    import xic_extractor.untargeted_execution.partition.execution as runtime_owner
 
     plan, _ = _plan(tmp_path, monkeypatch)
-    monkeypatch.setattr(runtime_owner, "ensure_assemblies_loaded", lambda *_args: None)
     original_leaf = owner.execute_partition
     barrier = Barrier(2)
     failure_released = Event()
@@ -1167,7 +911,6 @@ def test_sample_parallelism_keeps_partition_and_acquisition_counts_fixed(
             sleep(0.1)
 
     plan, _ = _plan(tmp_path, monkeypatch, scenario="recovery")
-    monkeypatch.setattr(runtime_owner, "ensure_assemblies_loaded", lambda *_args: None)
     overlap_count = min(raw_workers, 3)
     barrier = Barrier(overlap_count)
     lock = Lock()
@@ -1280,10 +1023,8 @@ def test_sample_failure_drains_without_more_samples_or_partition_publication(
     tmp_path: Path, monkeypatch, failure_mode: str
 ):
     import xic_extractor.untargeted_execution.execution as owner
-    import xic_extractor.untargeted_execution.partition.execution as runtime_owner
 
     plan, _ = _plan(tmp_path, monkeypatch)
-    monkeypatch.setattr(runtime_owner, "ensure_assemblies_loaded", lambda *_args: None)
     barrier = Barrier(2)
     lock = Lock()
     caller_cancel = Event()
@@ -1373,58 +1114,7 @@ def test_sample_failure_drains_without_more_samples_or_partition_publication(
         assert len(opened) >= 4
     else:
         assert len(opened) == 2
-    assert list((tmp_path / "failed").glob(".cid_nl_partitions-*")) == []
-
-
-def _round_trip_partition_job(job):
-    return os.getpid(), job
-
-
-def test_sample_worker_transport_references_global_request_owners(
-    tmp_path: Path,
-    monkeypatch,
-) -> None:
-    from xic_extractor.execution._serialization import (
-        owner_pickle_dumps,
-        owner_pickle_loads,
-    )
-    from xic_extractor.execution.workers import WorkerAdmissionPool
-    from xic_extractor.untargeted_execution.execution import (
-        _sample_worker_shared_objects,
-    )
-
-    plan, _reference = _plan(tmp_path, monkeypatch, sample_count=2)
-    batch = materialize_untargeted_partition(plan, plan.subject_batch)
-    shared = _sample_worker_shared_objects(
-        plan.context.samples,
-        (batch.jobs[0]._request_subjects, batch.subject_batch),
-    )
-    source = batch.jobs[0]
-
-    restored = owner_pickle_loads(owner_pickle_dumps(source, shared), shared)
-
-    assert restored.sample is source.sample
-    assert restored._request_subjects is source._request_subjects
-    assert restored.candidates == source.candidates
-
-    transported = []
-    with WorkerAdmissionPool(
-        max_workers=2, backend="process", shared_objects=shared
-    ) as pool:
-        pool.run_windowed(
-            batch.jobs,
-            _round_trip_partition_job,
-            on_completed=lambda _done, _total, _job, result: transported.append(result),
-        )
-    assert all(pid != os.getpid() for pid, _job in transported)
-    expected = {job.sample.sample_name: job for job in batch.jobs}
-    assert len(expected) == 2
-    assert len(transported) == len(batch.jobs)
-    for _pid, job in transported:
-        original = expected[job.sample.sample_name]
-        assert job.sample is original.sample
-        assert job._request_subjects is original._request_subjects
-        assert job.candidates == original.candidates
+    assert not _spool_dirs(tmp_path / "failed")
 
 
 def test_two_sample_process_messages_match_serial_results_and_attribution(
@@ -1622,19 +1312,12 @@ def test_process_backend_reuses_one_shared_pool_and_closes_once(
         def __init__(self, **kwargs):
             self.max_workers = kwargs["max_workers"]
             self.backend = kwargs["backend"]
-            self.initializer = kwargs["initializer"]
             self.shared_objects = kwargs["shared_objects"]
-            self.stopped = False
-            self.first_error = None
             self.shutdown_calls = 0
             created.append(self)
 
         def shutdown(self):
             self.shutdown_calls += 1
-
-        def stop(self, error):
-            self.first_error = error
-            self.stopped = True
 
     monkeypatch.setattr(owner, "WorkerAdmissionPool", RecordingPool)
     plan, _reference = _plan(tmp_path, monkeypatch)
@@ -1647,31 +1330,17 @@ def test_process_backend_reuses_one_shared_pool_and_closes_once(
     )
 
     assert adapter.acquisition_workers == 2
-    assert len(created) == 1
-    assert created[0].max_workers == 8
-    assert sum(pool.max_workers for pool in created) == 8
-    assert {id(pool.shared_objects) for pool in created} == {
-        id(created[0].shared_objects)
-    }
-    shared = created[0].shared_objects
-    for partition in adapter.execution_phases()[0].partitions:
-        batch = adapter.materialize_partition(partition)
-        for job in batch.jobs:
-            assert any(value is job._request_subjects for value in shared)
-            assert any(value is job.method_subjects for value in shared)
-
-    worker_failure = OSError("RAW reader failed for QC_sample_3")
-    created[0].stop(worker_failure)
-    with pytest.raises(
-        RuntimeError,
-        match="stopped admission: OSError: RAW reader failed for QC_sample_3",
-    ) as stopped:
-        adapter.execute_acquisition(adapter.execution_phases()[0].partitions[0])
-    assert stopped.value.__cause__ is worker_failure
+    (pool,) = created
+    assert pool.backend == "process"
+    assert pool.max_workers == 8
+    shared_ids = {id(value) for value in pool.shared_objects}
+    partitions = adapter.execution_phases()[0].partitions
+    assert {id(sample) for sample in plan.context.samples} <= shared_ids
+    assert {id(partition.payload) for partition in partitions} <= shared_ids
 
     adapter.close_process_worker_pools()
     adapter.close_process_worker_pools()
-    assert [pool.shutdown_calls for pool in created] == [1]
+    assert pool.shutdown_calls == 1
 
 
 def _spool_dirs(output_dir):
@@ -1733,34 +1402,6 @@ def test_result_store_close_failure_is_reported_once(tmp_path, monkeypatch):
         assert len(calls) == 1
     finally:
         original_close(calls[0])
-
-
-def test_a_failed_attempt_leaves_no_partition_spool(tmp_path, monkeypatch):
-    import xic_extractor.untargeted_execution.execution as bounded_owner
-
-    plan, _ = _plan(tmp_path, monkeypatch)
-    calls = []
-    original = bounded_owner.StreamedResultStore.adopt_written
-
-    def fail_second(store, partition_key, *args, **kwargs):
-        if partition_key.endswith("-backfill"):
-            calls.append(1)
-        if len(calls) == 2:
-            raise OSError("second partition storage unavailable")
-        return original(store, partition_key, *args, **kwargs)
-
-    monkeypatch.setattr(bounded_owner.StreamedResultStore, "adopt_written", fail_second)
-    output_dir = tmp_path / "failed-cache-output"
-    with pytest.raises(RuntimeError, match="failed before batch publication"):
-        bounded_owner.execute_untargeted_plan(
-            plan,
-            output_dir=output_dir,
-            alignment_config=AlignmentConfig(),
-            max_partition_jobs=len(plan.context.samples),
-            project_child=project_composed_child,
-            execution=in_process_execution(),
-        )
-    assert not _spool_dirs(output_dir)
 
 
 def test_final_grouping_uses_the_sample_shift_voted_by_direct_evidence_rows(

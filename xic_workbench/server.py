@@ -389,63 +389,74 @@ class _WorkbenchRequestHandler(BaseHTTPRequestHandler):
     def _get(self):
         workspace = self._workbench.workspace
         url = urlsplit(self.path)
-        self._guard(api=url.path.startswith("/api/") and url.path != "/api/session")
-        if url.path in _ASSETS:
-            asset, content_type = _ASSETS[url.path]
+        path = url.path
+        self._guard(api=path.startswith("/api/") and path != "/api/session")
+
+        match path:
+            case "/api/session":
+                return self._open_session()
+            case "/api/review":
+                return self._send(200, workspace.state())
+            case "/api/config":
+                return self._send(200, workspace.analysis.bootstrap())
+            case "/api/analysis":
+                return self._analysis_status(url.query)
+
+        if path in _ASSETS:
+            asset, content_type = _ASSETS[path]
             data = files("xic_workbench").joinpath("assets", asset).read_bytes()
-            self._send(200, data, content_type)
-        elif url.path.startswith("/help/"):
-            help_resource = self._workbench.read_user_guide(
-                url.path.removeprefix("/help/")
-            )
-            if help_resource is None:
-                self._send(404, {"error": "找不到這份使用說明。"})
-            else:
-                data, content_type = help_resource
-                self._send(200, data, content_type)
-        elif url.path in _INSPECTOR_ASSETS:
-            asset, content_type = _INSPECTOR_ASSETS[url.path]
+            return self._send(200, data, content_type)
+        if path.startswith("/help/"):
+            return self._serve_help(path.removeprefix("/help/"))
+        if path in _INSPECTOR_ASSETS:
+            asset, content_type = _INSPECTOR_ASSETS[path]
             data = (
                 files("xic_inspector.rendering").joinpath("assets", asset).read_bytes()
             )
-            self._send(200, data, content_type)
-        elif url.path in _EXAMPLES:
-            name = url.path.rsplit("/", 1)[-1]
-            package, relative_path, content_type = _EXAMPLES[url.path]
-            resource = files(package).joinpath(*relative_path.split("/"))
-            self._send(
-                200,
-                resource.read_bytes(),
-                content_type,
-                Content_Disposition=f'attachment; filename="{name}"',
-            )
-        elif url.path == "/api/session":
-            self._open_session()
-        elif match := re.fullmatch(r"/api/jobs/([a-f0-9]{32})", url.path):
-            self._send(200, workspace.job(match[1]))
-        elif match := re.fullmatch(r"/api/views/([a-f0-9]{32})", url.path):
-            self._send(200, workspace.view_bytes(match[1]))
-        elif url.path == "/api/review":
-            self._send(200, workspace.state())
-        elif url.path == "/api/config":
-            self._send(200, workspace.analysis.bootstrap())
-        elif url.path == "/api/analysis":
-            if sample_job := parse_qs(url.query).get("sample_job"):
-                workspace.analysis.jobs.wait_for_sample_read(sample_job[0])
-            state = workspace.analysis.state()
-            self._send(200, state)
-            job = state.get("job")
-            if job and job["status"] not in {"running", "cancelling"}:
-                workspace.analysis.jobs.acknowledge_completion(job["job_id"])
-        elif match := re.fullmatch(r"/files/([a-f0-9]{32})", url.path):
-            path, data = workspace.analysis.read_artifact(match[1])
-            content_type = (
-                mimetypes.guess_type(path.name)[0] or "application/octet-stream"
-            )
-            disposition = f"attachment; filename*=UTF-8''{quote(path.name)}"
-            self._send(200, data, content_type, Content_Disposition=disposition)
-        else:
-            self._send(404, {"error": "找不到此頁面。"})
+            return self._send(200, data, content_type)
+        if path in _EXAMPLES:
+            return self._download_example(path)
+        if match := re.fullmatch(r"/api/jobs/([a-f0-9]{32})", path):
+            return self._send(200, workspace.job(match[1]))
+        if match := re.fullmatch(r"/api/views/([a-f0-9]{32})", path):
+            return self._send(200, workspace.view_bytes(match[1]))
+        if match := re.fullmatch(r"/files/([a-f0-9]{32})", path):
+            return self._download_artifact(match[1])
+        self._send(404, {"error": "找不到此頁面。"})
+
+    def _serve_help(self, relative_url: str) -> None:
+        resource = self._workbench.read_user_guide(relative_url)
+        if resource is None:
+            return self._send(404, {"error": "找不到這份使用說明。"})
+        data, content_type = resource
+        self._send(200, data, content_type)
+
+    def _download_example(self, path: str) -> None:
+        name = path.rsplit("/", 1)[-1]
+        package, relative_path, content_type = _EXAMPLES[path]
+        resource = files(package).joinpath(*relative_path.split("/"))
+        self._send(
+            200,
+            resource.read_bytes(),
+            content_type,
+            Content_Disposition=f'attachment; filename="{name}"',
+        )
+
+    def _download_artifact(self, artifact_id: str) -> None:
+        path, data = self._workbench.workspace.analysis.read_artifact(artifact_id)
+        content_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+        disposition = f"attachment; filename*=UTF-8''{quote(path.name)}"
+        self._send(200, data, content_type, Content_Disposition=disposition)
+
+    def _analysis_status(self, query: str) -> None:
+        analysis = self._workbench.workspace.analysis
+        if sample_job := parse_qs(query).get("sample_job"):
+            analysis.jobs.wait_for_sample_read(sample_job[0])
+        state = analysis.state()
+        self._send(200, state)
+        job = state.get("job")
+        if job and job["status"] not in {"running", "cancelling"}:
+            analysis.jobs.acknowledge_completion(job["job_id"])
 
     def do_POST(self):
         self._handle(self._post)
@@ -461,65 +472,84 @@ class _WorkbenchRequestHandler(BaseHTTPRequestHandler):
         values = json.loads(body)
         path = urlsplit(self.path).path
         workspace = self._workbench.workspace
-        if path == "/api/window":
-            browser_lifetime = self._workbench.browser_lifetime
-            if browser_lifetime is not None:
-                browser_lifetime.update(
-                    values["window"], closed=values.get("closed", False)
-                )
-            self._send(200, {"ok": True})
-            return
-        elif path == "/api/open":
-            result = workspace.open(
-                values["source"],
-                raw_dir=values.get("raw_dir", ""),
-                previous_result_id=values.get("previous_result_id"),
-            )
-        elif path == "/api/query":
-            result = workspace.query(values.pop("result_id"), values)
-        elif path == "/api/detail":
-            result = workspace.detail(values["page_id"], values["item_id"])
-        elif path == "/api/curves":
-            self._send(202, workspace.start_curves(values))
-            return
-        elif path == "/api/pick":
-            result = {"path": choose_path(values["kind"], values.get("path", ""))}
-        elif path in {"/api/samples/preview", "/api/samples/read"}:
-            from xic_workbench.samples import read_batch_samples
 
-            headers = path == "/api/samples/read" and bool(values.get("dll_dir"))
-            result = read_batch_samples(
-                workspace.analysis.config_dir,
-                Path(values["raw_dir"]),
-                dll_dir=Path(values["dll_dir"]) if headers else None,
-                sequence_source=Path(values["sequence_source"])
-                if values.get("sequence_source")
-                else None,
-                read_headers=headers,
+        match path:
+            case "/api/window":
+                return self._update_window(values)
+            case "/api/open":
+                return self._send(
+                    200,
+                    workspace.open(
+                        values["source"],
+                        raw_dir=values.get("raw_dir", ""),
+                        previous_result_id=values.get("previous_result_id"),
+                    ),
+                )
+            case "/api/query":
+                return self._send(200, workspace.query(values.pop("result_id"), values))
+            case "/api/detail":
+                return self._send(
+                    200, workspace.detail(values["page_id"], values["item_id"])
+                )
+            case "/api/curves":
+                return self._send(202, workspace.start_curves(values))
+            case "/api/pick":
+                return self._send(
+                    200, {"path": choose_path(values["kind"], values.get("path", ""))}
+                )
+            case "/api/samples/preview" | "/api/samples/read":
+                return self._read_samples(
+                    values, read_headers=path == "/api/samples/read"
+                )
+            case "/api/matrix-curation/preview":
+                return self._send(200, workspace.preview_curation(values))
+            case "/api/analysis/start":
+                return self._send(
+                    202, workspace.start_analysis(values["kind"], values["values"])
+                )
+            case "/api/analysis/cancel":
+                cancelled = workspace.analysis.jobs.cancel(values["job_id"])
+                return self._send(200, workspace.analysis.state(cancelled))
+            case "/api/shutdown":
+                return self._shutdown()
+
+        if match := re.fullmatch(r"/api/jobs/([a-f0-9]{32})/cancel", path):
+            return self._send(200, workspace.cancel(match[1]))
+        if path.startswith("/api/"):
+            return self._send(
+                200, workspace.analysis_action(path.removeprefix("/api/"), values)
             )
-        elif path == "/api/matrix-curation/preview":
-            result = workspace.preview_curation(values)
-        elif path == "/api/analysis/start":
-            self._send(202, workspace.start_analysis(values["kind"], values["values"]))
-            return
-        elif path == "/api/analysis/cancel":
-            cancelled = workspace.analysis.jobs.cancel(values["job_id"])
-            result = workspace.analysis.state(cancelled)
-        elif path == "/api/shutdown":
-            if not workspace.request_shutdown():
-                raise WorkspaceBusy("請等待目前工作完成或先停止。")
-            self.close_connection = True
-            self._send(200, {"message": "工作區已結束。"})
-            threading.Thread(target=self.server.shutdown, daemon=True).start()
-            return
-        elif match := re.fullmatch(r"/api/jobs/([a-f0-9]{32})/cancel", path):
-            result = workspace.cancel(match[1])
-        elif path.startswith("/api/"):
-            result = workspace.analysis_action(path.removeprefix("/api/"), values)
-        else:
-            self._send(404, {"error": "找不到此操作。"})
-            return
+        self._send(404, {"error": "找不到此操作。"})
+
+    def _update_window(self, values: dict[str, Any]) -> None:
+        browser_lifetime = self._workbench.browser_lifetime
+        if browser_lifetime is not None:
+            browser_lifetime.update(
+                values["window"], closed=values.get("closed", False)
+            )
+        self._send(200, {"ok": True})
+
+    def _read_samples(self, values: dict[str, Any], *, read_headers: bool) -> None:
+        from xic_workbench.samples import read_batch_samples
+
+        headers = read_headers and bool(values.get("dll_dir"))
+        result = read_batch_samples(
+            self._workbench.workspace.analysis.config_dir,
+            Path(values["raw_dir"]),
+            dll_dir=Path(values["dll_dir"]) if headers else None,
+            sequence_source=Path(values["sequence_source"])
+            if values.get("sequence_source")
+            else None,
+            read_headers=headers,
+        )
         self._send(200, result)
+
+    def _shutdown(self) -> None:
+        if not self._workbench.workspace.request_shutdown():
+            raise WorkspaceBusy("請等待目前工作完成或先停止。")
+        self.close_connection = True
+        self._send(200, {"message": "工作區已結束。"})
+        threading.Thread(target=self.server.shutdown, daemon=True).start()
 
 
 def create_server(
