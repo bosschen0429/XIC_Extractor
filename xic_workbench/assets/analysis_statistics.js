@@ -1,4 +1,4 @@
-import { analysis } from "./analysis_state.js";
+import { analysis, state } from "./analysis_state.js";
 import { $, act, api, bindJobButton, el } from "./analysis_ui.js";
 import { folderKey, openFeature } from "./workspace.js";
 
@@ -44,6 +44,7 @@ export function showStatistics(curation) {
   card.hidden = !folder;
   if (!folder || folderKey(folder) === folderKey(shown?.curation_dir || "")) return;
   shown = { curation_dir: folder };
+  loadAxes();
   failure("");
   $("statistics-result").hidden = true;
   $("statistics-actions").hidden = true;
@@ -239,7 +240,9 @@ function buildAxisSettings() {
         input.step = "any";
         input.setAttribute("aria-label", `${label} ${axis.toUpperCase()} ${{ min: "最小", max: "最大", step: "間距" }[part]}`);
         input.addEventListener("change", () => {
-          axisChoices[key][axis][part] = input.value === "" ? undefined : Number(input.value);
+          if (input.value === "") delete axisChoices[key][axis][part];
+          else axisChoices[key][axis][part] = Number(input.value);
+          saveAxes();
           charts[key]?.();
         });
         axisInputs[key][`${axis}-${part}`] = input;
@@ -248,12 +251,32 @@ function buildAxisSettings() {
     grid.append(...row);
   }
   $("statistics-axes-reset").addEventListener("click", () => {
-    for (const key of Object.keys(axisChoices)) {
-      axisChoices[key] = { x: {}, y: {} };
-      for (const [name, input] of Object.entries(axisInputs[key])) if (name !== "row") input.value = "";
-      charts[key]?.();
-    }
+    for (const key of Object.keys(axisChoices)) axisChoices[key] = { x: {}, y: {} };
+    showAxes();
+    saveAxes();
+    for (const key of Object.keys(axisChoices)) charts[key]?.();
   });
+}
+function showAxes() {
+  for (const [key, choice] of Object.entries(axisChoices))
+    for (const axis of ["x", "y"])
+      for (const part of ["min", "max", "step"])
+        axisInputs[key][`${axis}-${part}`].value = choice[axis][part] ?? "";
+}
+function loadAxes() {
+  const saved = state.config.preferences.statistics_axes?.[folderKey(shown.curation_dir)] || {};
+  for (const key of Object.keys(axisChoices))
+    axisChoices[key] = { x: { ...saved[key]?.x }, y: { ...saved[key]?.y } };
+  showAxes();
+}
+function saveAxes() {
+  const all = { ...state.config.preferences.statistics_axes };
+  const chosen = Object.entries(axisChoices).filter(([, choice]) => Object.keys({ ...choice.x, ...choice.y }).length);
+  const folder = folderKey(shown.curation_dir);
+  if (chosen.length) all[folder] = Object.fromEntries(chosen);
+  else delete all[folder];
+  state.config.preferences.statistics_axes = all;
+  act(() => api("/api/preferences", { statistics_axes: all }));
 }
 function chartPanel(key, title, draw, notes = []) {
   const section = el("section", undefined, "statistics-plot");
