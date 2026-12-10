@@ -1,4 +1,4 @@
-"""Optional managed C# single-pass reader for Targeted RAW acquisition.
+"""Optional managed C# single-pass reader for RAW acquisition.
 
 Falls back transparently to the pure-Python ``RawFileHandle`` path whenever the
 compiled helper assembly is unavailable or EASY-IC lock-mass restoration applies.
@@ -8,8 +8,9 @@ from __future__ import annotations
 
 import importlib
 import math
-from collections.abc import Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
+from itertools import chain
 from pathlib import Path
 from threading import Lock
 from typing import TYPE_CHECKING, Any
@@ -21,6 +22,7 @@ from xic_extractor.configuration.mass_recalibration import (
     MassRecalibrationResult,
 )
 from xic_extractor.mass_accuracy import mz_tolerance_da
+from xic_extractor.measurement_kernels import measurement_kernels
 from xic_extractor.spectra.mass_recalibration import resolve_mass_restoration
 from xic_extractor.spectra.ms2_scan_models import (
     Ms2PrecursorMetadata,
@@ -77,27 +79,21 @@ def _load_bulk_api() -> tuple[Any, Any, Any, Any] | None:
         return _LOADED_API
 
 
-def read_targeted_single_pass(
+def _read_single_pass(
     handle: RawFileHandle,
     *,
-    sample_key: str,
-    target_windows: Sequence[tuple[float, float]],
-    precursor_scope: PrecursorMassScope | None,
-) -> TargetedBulkAcquisition | None:
-    """Read all target XICs and scoped MS2 events in one managed scan pass.
-
-    Returns ``None`` when the helper DLL is unavailable or EASY-IC applies so
-    the caller falls back to the standard Python reader.
-    """
+    target_windows: Sequence[tuple[float, float]] = (),
+    precursor_scope: PrecursorMassScope | None = None,
+    read_ms2: bool,
+) -> Any | None:
     api = _load_bulk_api()
-    if api is None:
+    if api is None or handle.mass_recalibration is MassRecalibration.EASY_IC_PROBE:
         return None
     Array, Double, _, TargetedBulkReader = api
     raw_file = getattr(handle, "_raw_file", None)
     if raw_file is None:
         return None
 
-    start, end = handle.acquisition_rt_bounds()
     xic_lows = Array[Double](
         [mz - mz_tolerance_da(mz, ppm_tol) for mz, ppm_tol in target_windows]
     )
@@ -116,7 +112,7 @@ def read_targeted_single_pass(
             raw_file,
             xic_lows,
             xic_highs,
-            precursor_scope is not None,
+            read_ms2,
             scope_lows,
             scope_highs,
             float(precursor_scope.maximum_inference_radius_da)
@@ -141,7 +137,26 @@ def read_targeted_single_pass(
             has_lock_mass_trailers=bool(res.HasLockMassTrailers),
         )
     handle.use_mass_recalibration_result(recal_result)
+    return res
 
+
+def read_targeted_single_pass(
+    handle: RawFileHandle,
+    *,
+    sample_key: str,
+    target_windows: Sequence[tuple[float, float]],
+    precursor_scope: PrecursorMassScope | None,
+) -> TargetedBulkAcquisition | None:
+    """Read all target XICs and scoped MS2 events in one managed scan pass."""
+    start, end = handle.acquisition_rt_bounds()
+    res = _read_single_pass(
+        handle,
+        target_windows=target_windows,
+        precursor_scope=precursor_scope,
+        read_ms2=precursor_scope is not None,
+    )
+    if res is None:
+        return None
     n_targets = len(target_windows)
     cs_rt = np.asarray(res.XicRt, dtype=np.float64)
     if n_targets and len(cs_rt):
@@ -155,48 +170,8 @@ def read_targeted_single_pass(
 
     events: list[Ms2ScanEvent] = []
     if precursor_scope is not None:
-        ms2_scans = np.asarray(res.Ms2ScanNumbers, dtype=np.int32)
-        ms2_rts = np.asarray(res.Ms2Rts, dtype=np.float64)
-        ms2_prec = np.asarray(res.Ms2PrecursorMzs, dtype=np.float64)
-        ms2_mono = np.asarray(res.Ms2MonoisotopicMzs, dtype=np.float64)
-        ms2_chg = np.asarray(res.Ms2Charges, dtype=np.int32)
-        ms2_w = np.asarray(res.Ms2IsolationWidths, dtype=np.float64)
-        ms2_off = np.asarray(res.Ms2IsolationOffsets, dtype=np.float64)
-        ms2_master = np.asarray(res.Ms2MasterScanNumbers, dtype=np.int32)
-        ms2_bp = np.asarray(res.Ms2BasePeaks, dtype=np.float64)
-        spec_off = np.asarray(res.Ms2SpectrumOffsets, dtype=np.int32)
-        spec_m = np.asarray(res.Ms2SpectrumMasses, dtype=np.float64)
-        spec_i = np.asarray(res.Ms2SpectrumIntensities, dtype=np.float64)
-
-        for j in range(len(ms2_scans)):
-            s0, s1 = int(spec_off[j]), int(spec_off[j + 1])
-            mono_v = float(ms2_mono[j])
-            w_v = float(ms2_w[j])
-            off_v = float(ms2_off[j])
-            chg_v = int(ms2_chg[j])
-            mas_v = int(ms2_master[j])
-            scan_num = int(ms2_scans[j])
-            events.append(
-                Ms2ScanEvent(
-                    scan=Ms2Scan(
-                        scan_number=scan_num,
-                        rt=float(ms2_rts[j]),
-                        precursor_mz=float(ms2_prec[j]),
-                        masses=spec_m[s0:s1],
-                        intensities=spec_i[s0:s1],
-                        base_peak=float(ms2_bp[j]),
-                        precursor_metadata=Ms2PrecursorMetadata(
-                            monoisotopic_mz=None if math.isnan(mono_v) else mono_v,
-                            charge=None if chg_v < 0 else chg_v,
-                            isolation_width_da=None if math.isnan(w_v) else w_v,
-                            isolation_offset_da=None if math.isnan(off_v) else off_v,
-                            master_scan_number=None if mas_v < 0 else mas_v,
-                        ),
-                    ),
-                    parse_error=None,
-                    scan_number=scan_num,
-                )
-            )
+        spectra = _BulkMs2(res)
+        events.extend(spectra.events(range(len(spectra.scans))))
 
         fallback_scans = [int(s) for s in res.FallbackMs2Scans]
         if fallback_scans:
@@ -221,6 +196,130 @@ def read_targeted_single_pass(
             events=tuple(events),
         ),
     )
+
+
+class _BulkMs2:
+    def __init__(self, result: Any):
+        self.result = result
+        self.scans = np.asarray(result.Ms2ScanNumbers, dtype=np.int32)
+        self.rts = np.asarray(result.Ms2Rts, dtype=np.float64)
+        self.precursors = np.asarray(result.Ms2PrecursorMzs, dtype=np.float64)
+        self.monos = np.asarray(result.Ms2MonoisotopicMzs, dtype=np.float64)
+        self.widths = np.asarray(result.Ms2IsolationWidths, dtype=np.float64)
+        self.isolation_offsets = np.asarray(
+            result.Ms2IsolationOffsets, dtype=np.float64
+        )
+        self.base_peaks = np.asarray(result.Ms2BasePeaks, dtype=np.float64)
+        self.offsets = np.asarray(result.Ms2SpectrumOffsets, dtype=np.int32)
+        self.masses = np.asarray(result.Ms2SpectrumMasses, dtype=np.float64)
+        self.intensities = np.asarray(result.Ms2SpectrumIntensities, dtype=np.float64)
+
+    def events(
+        self, indices: Iterable[int], *, discovery: bool = False
+    ) -> Iterator[Ms2ScanEvent]:
+        charges = np.asarray(self.result.Ms2Charges, dtype=np.int32)
+        masters = np.asarray(self.result.Ms2MasterScanNumbers, dtype=np.int32)
+        for j in indices:
+            start, stop = self.offsets[j : j + 2]
+            mono = float(self.monos[j])
+            width = float(self.widths[j])
+            offset = float(self.isolation_offsets[j])
+            charge = int(charges[j])
+            master = int(masters[j])
+            scan_number = int(self.scans[j])
+            intensities = self.intensities[start:stop]
+            base_peak = float(self.base_peaks[j])
+            if discovery and len(intensities):
+                base_peak = float(np.max(intensities))
+            yield Ms2ScanEvent(
+                scan=Ms2Scan(
+                    scan_number=scan_number,
+                    rt=float(self.rts[j]),
+                    precursor_mz=float(self.precursors[j]),
+                    masses=self.masses[start:stop],
+                    intensities=intensities,
+                    base_peak=base_peak,
+                    precursor_metadata=Ms2PrecursorMetadata(
+                        monoisotopic_mz=None if math.isnan(mono) else mono,
+                        charge=None if charge < 0 else charge,
+                        isolation_width_da=None if math.isnan(width) else width,
+                        isolation_offset_da=None if math.isnan(offset) else offset,
+                        master_scan_number=None if master < 0 else master,
+                    ),
+                ),
+                parse_error=None,
+                scan_number=scan_number,
+            )
+
+
+def read_screened_ms2_single_pass(
+    handle: RawFileHandle,
+    rt_min: float | None,
+    rt_max: float | None,
+    *,
+    losses: Sequence[float],
+    max_radius: float,
+    product_search_ppm: float,
+    loss_tolerance_ppm: float,
+    min_intensity_ratio: float,
+) -> Iterator[Ms2ScanEvent] | None:
+    kernels = measurement_kernels()
+    if (
+        kernels is None
+        or not hasattr(kernels, "screen_nl")
+        or (
+            handle._mass_recalibration_result is not None
+            and handle._mass_recalibration_result.outcome == "applied"
+        )
+    ):
+        return None
+    window = handle._ms2_scan_window(rt_min, rt_max)
+    if window is None:
+        return iter(())
+    start, stop, crop = window
+    if rt_min is not None or rt_max is not None:
+        header = getattr(getattr(handle, "_raw_file", None), "RunHeaderEx", None)
+        first = getattr(header, "FirstSpectrum", None)
+        last = getattr(header, "LastSpectrum", None)
+        if first is not None and last is not None:
+            total_scans = int(last) - int(first) + 1
+            if total_scans > 0 and (stop - start + 1) * 4 < total_scans:
+                return None
+
+    result = _read_single_pass(handle, read_ms2=True)
+    if result is None:
+        return None
+    spectra = _BulkMs2(result)
+    admitted = (spectra.scans >= start) & (spectra.scans <= stop)
+    if crop is not None:
+        admitted &= (spectra.rts >= crop[0]) & (spectra.rts <= crop[1])
+    losses_array = np.asarray(losses, dtype=np.float64)
+    if not kernels.screen_nl(
+        spectra.masses.ctypes.data,
+        spectra.intensities.ctypes.data,
+        spectra.offsets.ctypes.data,
+        len(spectra.masses),
+        spectra.precursors.ctypes.data,
+        spectra.monos.ctypes.data,
+        spectra.widths.ctypes.data,
+        spectra.isolation_offsets.ctypes.data,
+        spectra.base_peaks.ctypes.data,
+        len(spectra.scans),
+        losses_array.ctypes.data,
+        len(losses_array),
+        max_radius,
+        product_search_ppm,
+        loss_tolerance_ppm,
+        min_intensity_ratio,
+        admitted.ctypes.data,
+    ):
+        return None
+    events = spectra.events(np.flatnonzero(admitted), discovery=True)
+    fallback = frozenset(result.FallbackMs2Scans)
+    if fallback:
+        replayed = handle.iter_ms2_scan_subset(rt_min, rt_max, fallback)
+        return iter(sorted(chain(events, replayed), key=lambda item: item.scan_number))
+    return events
 
 
 def read_ms1_mass_windows_bulk(

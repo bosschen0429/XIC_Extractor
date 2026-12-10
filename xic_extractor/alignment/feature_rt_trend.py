@@ -9,6 +9,7 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 
 from xic_extractor.alignment.rt_frame import RtFrame
+from xic_extractor.measurement_kernels import native_fit_rt_trajectory
 from xic_extractor.samples.injection_timeline import extrapolation_distance
 
 _TRAJECTORY_NEIGHBORS = 12
@@ -457,6 +458,19 @@ def _fit_rt_trajectory(
     """
     offsets = np.asarray(orders, dtype=float) - query_order
     values = np.asarray(rts, dtype=float)
+    native = native_fit_rt_trajectory(
+        offsets,
+        values,
+        _TREND_SCALE_FLOOR_MIN,
+        _TREND_TOLERANCE_MIN,
+        backfill_half_window_min,
+    )
+    if native is not None:
+        query_rt, at_boundary = native
+        return PeakLocation(
+            query_rt,
+            "trajectory_fit_at_support_boundary" if at_boundary else "trajectory_fit",
+        )
     spread = float(np.std(offsets))
     if len(values) < 3 or spread < 1e-10:
         return PeakLocation(float(np.median(values)), "trajectory_fit")

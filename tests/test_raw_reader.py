@@ -115,6 +115,66 @@ def test_default_ms2_acquisition_rejects_invalid_raw_span(bounds) -> None:
         list(RawFileHandle(raw, _fake_thermo(raw)).iter_ms2_scans())
 
 
+@pytest.mark.parametrize(
+    ("rt_min", "rt_max", "expected"),
+    [(None, None, (1, 4)), (0.12, 0.4, (1, 4)), (0.12, None, (4,))],
+)
+def test_discovery_screen_preserves_admitted_events_and_replays_vendor_fallback(
+    monkeypatch, rt_min, rt_max, expected
+):
+    from xic_extractor.configuration.cid_nl_profile import NeutralLossProfile
+    from xic_extractor.discovery.ms2_events import collect_strict_nl_events
+    from xic_extractor.discovery.settings import DiscoverySettings
+    from xic_extractor.raw import targeted_bulk
+
+    kernels = targeted_bulk.measurement_kernels()
+    if kernels is None or not hasattr(kernels, "screen_nl"):
+        pytest.skip("optional compiled NL screener not installed")
+    vendor = _FakeRaw(
+        filters={4: _FakeFilter(is_ms2=True, precursor_mz=500.0)},
+        scans={4: _FakeScan([384.0], [100.0])},
+    )
+    vendor.RunHeaderEx = SimpleNamespace(StartTime=0.1, EndTime=0.4)
+    vendor.ScanNumberFromRetentionTime = lambda rt: round(rt * 10)
+    vendor.RetentionTimeFromScanNumber = lambda scan: scan / 10
+    data = SimpleNamespace(
+        FallbackToPython=False,
+        Ms1ScanNumbers=[5],
+        Ms2ScanNumbers=[1, 2, 3],
+        Ms2Rts=[0.1, 0.2, 0.3],
+        Ms2PrecursorMzs=[500.0] * 3,
+        Ms2MonoisotopicMzs=[float("nan")] * 3,
+        Ms2IsolationWidths=[1.0] * 3,
+        Ms2IsolationOffsets=[0.0] * 3,
+        Ms2BasePeaks=[100.0] * 3,
+        Ms2SpectrumOffsets=[0, 2, 4, 5],
+        Ms2SpectrumMasses=[384.0, 200.0, 384.0, 200.0, 386.0],
+        Ms2SpectrumIntensities=[10.0, 100.0, 9.0, 100.0, 100.0],
+        Ms2Charges=[1] * 3,
+        Ms2MasterScanNumbers=[-1] * 3,
+        FallbackMs2Scans=[4],
+    )
+    api = SimpleNamespace(ReadSinglePass=lambda *_: data)
+    monkeypatch.setattr(
+        targeted_bulk, "_load_bulk_api", lambda: ({float: list}, float, int, api)
+    )
+    handle = RawFileHandle(vendor, _fake_thermo(vendor))
+    settings = DiscoverySettings(
+        neutral_loss_profiles=(NeutralLossProfile("NL", 116.0),),
+        nl_min_intensity_ratio=0.1,
+        rt_min=rt_min,
+        rt_max=rt_max,
+    )
+
+    events = collect_strict_nl_events(
+        handle, raw_file=Path("sample.raw"), settings=settings
+    )
+
+    assert tuple(event.scan.scan_number for event in events) == expected
+    assert tuple(event.scan.product_mz for event in events) == (384.0,) * len(expected)
+    assert handle.ms1_scan_numbers() == (5,)
+
+
 def test_parent_ms1_mass_windows_keep_ambiguity_and_share_one_spectrum_read():
     calls = []
 
@@ -838,7 +898,8 @@ def test_two_threads_select_the_dotnet_runtime_once_and_never_together():
     assert (most[0], selected) == (1, ["coreclr"])
 
 
-def test_shared_index_keeps_sums_vendor_apex_order_and_source_binding(tmp_path):
+@pytest.mark.parametrize("start", [8.0, 13.5])
+def test_shared_index_keeps_sums_vendor_apex_order_and_source_binding(tmp_path, start):
     from xic_extractor.processing_identity import (
         build_local_acquisition_source_identity,
     )
@@ -854,10 +915,33 @@ def test_shared_index_keeps_sums_vendor_apex_order_and_source_binding(tmp_path):
     raw = _FakeRaw(
         filters={i: _FakeFilter(is_ms2=False, precursor_mz=0.0) for i in (1, 2)}
     )
-    raw.RunHeaderEx = SimpleNamespace(FirstSpectrum=1, LastSpectrum=2)
+    stop = start + 0.125
+    midpoint = start + 0.0625
+    raw.RunHeaderEx = SimpleNamespace(
+        FirstSpectrum=1, LastSpectrum=2, StartTime=start, EndTime=stop
+    )
+    raw.RetentionTimeFromScanNumber = lambda scan: start if scan == 1 else stop
+    raw.ScanNumberFromRetentionTime = lambda rt: 1 if rt < midpoint else 2
     raw.GetCentroidStream = lambda i, _: _FakeScan(
         [500.002, 500.0, 500.001, 700.0], [float(i), float(i), 0.5, -1.0]
     )
+
+    opens = []
+    imports = []
+    thermo = _fake_thermo(raw)
+    factory = thermo.raw_file_reader_adapter.FileFactory
+    working_import = _working_imports()
+
+    def import_module(name):
+        imports.append(name)
+        return working_import(name)
+
+    def open_vendor(vendor_path):
+        opens.append(vendor_path)
+        raw.disposed = False
+        return factory(vendor_path)
+
+    thermo.raw_file_reader_adapter.FileFactory = open_vendor
 
     def handle(build):
         return open_raw(
@@ -866,17 +950,64 @@ def test_shared_index_keeps_sums_vendor_apex_order_and_source_binding(tmp_path):
             expected_acquisition_source=identity(),
             centroid_index_dir=tmp_path,
             build_centroid_index=build,
-            _import_module=_working_imports(),
-            _thermo=_fake_thermo(raw),
+            _import_module=import_module,
+            _thermo=thermo,
         )
 
     for build in (True, False):
+        if not build:
+            imports.clear()
         with handle(build) as h:
-            (trace,) = h.extract_xic_many((XICRequest(500.0, 8.0, 8.1, 10.0),))
-            assert trace.rt.tolist() == [8.0, 8.1]
+            assert h.acquisition_rt_bounds() == (start, stop)
+            assert h.retention_time_for_scan(2) == stop
+            assert h.scan_window_for_request(
+                XICRequest(500.0, np.nextafter(midpoint, -np.inf), midpoint, 10.0)
+            ) == (1, 2)
+            (trace,) = h.extract_xic_many((XICRequest(500.0, start, stop, 10.0),))
+            assert trace.rt.tolist() == [start, stop]
             assert trace.intensity.tolist() == [2.5, 4.5]
-            assert h.ms1_centroid(8.1, 499.0, 501.0) == (500.002, 2.0)
-            assert h.ms1_centroid(8.0, 699.0, 701.0) == (700.0, -1.0)
+            assert h.ms1_centroid(stop, 500.0005, 500.0015) == (500.001, 0.5)
+            assert len(opens) == 1
+            if not build:
+                assert imports == []
+            assert h.ms1_centroid(stop, 499.0, 501.0) == (500.002, 2.0)
+            assert h.ms1_centroid(start, 699.0, 701.0) == (700.0, -1.0)
+            assert len(opens) == (1 if build else 2)
+        assert raw.disposed
     path.write_bytes(b"replaced")
     with pytest.raises(RawReaderError, match="another RAW"):
         handle(False)
+
+
+def test_narrow_rt_screened_ms2_skips_full_raw_single_pass(monkeypatch):
+    import xic_extractor.raw.targeted_bulk as targeted_bulk
+
+    raw = SimpleNamespace(
+        RunHeaderEx=SimpleNamespace(
+            FirstSpectrum=1, LastSpectrum=1000, StartTime=0.0, EndTime=30.0
+        ),
+        ScanNumberFromRetentionTime=lambda rt: max(1, min(1000, int(rt / 30.0 * 1000))),
+    )
+    thermo = _fake_thermo(raw)
+    handle = RawFileHandle(raw, thermo)
+
+    called = []
+    monkeypatch.setattr(
+        targeted_bulk,
+        "_read_single_pass",
+        lambda *args, **kwargs: called.append((args, kwargs)),
+    )
+    assert (
+        targeted_bulk.read_screened_ms2_single_pass(
+            handle,
+            10.0,
+            11.0,
+            losses=(116.0474,),
+            max_radius=0.8,
+            product_search_ppm=50.0,
+            loss_tolerance_ppm=10.0,
+            min_intensity_ratio=0.01,
+        )
+        is None
+    )
+    assert called == []

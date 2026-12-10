@@ -151,8 +151,11 @@ def install_runtime_raws(
         build_centroid_index=False,
         timing_recorder=None,
     ):
-        vendor_raw = _FakeThermoRaw(sources_by_path[path])
-        opened.setdefault(path, []).append(vendor_raw)
+        def file_factory(_path):
+            vendor_raw = _FakeThermoRaw(sources_by_path[path])
+            opened.setdefault(path, []).append(vendor_raw)
+            return vendor_raw
+
         return open_raw(
             path,
             dll_dir,
@@ -165,9 +168,7 @@ def install_runtime_raws(
             timing_recorder=timing_recorder,
             _import_module=_working_imports,
             _thermo=SimpleNamespace(
-                raw_file_reader_adapter=SimpleNamespace(
-                    FileFactory=lambda _path: vendor_raw
-                ),
+                raw_file_reader_adapter=SimpleNamespace(FileFactory=file_factory),
                 device_ms="MS",
                 ms2_order="Ms2",
                 ms1_order="Ms1",

@@ -1,10 +1,38 @@
 """Backfill coordinates and empirical tolerances from a band's member apices."""
 
+import numpy as np
 import pytest
 
+from xic_extractor.alignment import feature_rt_trend
 from xic_extractor.alignment.feature_rt_trend import FeatureRtTrend
 from xic_extractor.alignment.rt_frame import SampleRtFrame
+from xic_extractor.measurement_kernels import (
+    measurement_kernels,
+    native_fit_rt_trajectory,
+)
 from xic_extractor.samples.injection_timeline import InjectionSequence
+
+
+@pytest.mark.parametrize("query_order,half_window", [(6, 1.0), (100, 1.0), (100, 0.01)])
+def test_trajectory_solver_agrees_with_numpy(query_order, half_window, monkeypatch):
+    orders = (1, 2, 3, 4, 5, 8, 12)
+    rts = (10.1, 10.2, 10.3, 11.5, 10.52, 10.8, 11.2)
+    fit = feature_rt_trend._fit_rt_trajectory
+    lib = measurement_kernels()
+    if lib is None or not hasattr(lib, "fit_rt_trajectory"):
+        pytest.skip("optional compiled RT trajectory kernel not installed")
+    actual = native_fit_rt_trajectory(
+        np.array(orders, dtype=float) - query_order,
+        np.array(rts),
+        0.5 / 60.0,
+        1e-8 / 60.0,
+        half_window,
+    )
+    assert actual is not None
+    monkeypatch.setattr(feature_rt_trend, "native_fit_rt_trajectory", lambda *_: None)
+    expected = fit(orders, rts, query_order, backfill_half_window_min=half_window)
+    assert actual[1] == (expected.basis == "trajectory_fit_at_support_boundary")
+    assert actual[0] == pytest.approx(expected.query_rt, abs=1e-10, rel=0)
 
 
 @pytest.mark.parametrize("offset_scatter", [0.04, 2.0])

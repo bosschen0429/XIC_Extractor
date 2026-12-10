@@ -125,15 +125,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(_bounded_run_spec_error(exc), file=sys.stderr)
         return 2
     try:
+        if args.centroid_index_dir is not None:
+            args.centroid_index_dir.mkdir(parents=True, exist_ok=True)
         outputs = run_discovery_batch(
             run_spec,
             output_dir=output_dir,
             dll_dir=dll_dir,
             execution=execution_profile,
             timing_recorder=timing_recorder,
+            centroid_index_dir=args.centroid_index_dir,
         )
         print(f"Discovery: {outputs.store}")
-    except (RawReaderError, DiscoveryProcessExecutionError) as exc:
+    except (OSError, RawReaderError, DiscoveryProcessExecutionError) as exc:
         print(str(exc), file=sys.stderr)
         return 2
 
@@ -192,6 +195,11 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
             "Output directory; Discovery writes discovery.sqlite there for a "
             "single RAW or a RAW directory."
         ),
+    )
+    parser.add_argument(
+        "--centroid-index-dir",
+        type=Path,
+        help="Build run-local MS1 centroid indexes for Alignment in this directory.",
     )
     parser.add_argument(
         "--timing-output",

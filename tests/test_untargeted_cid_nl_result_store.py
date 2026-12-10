@@ -10,6 +10,10 @@ from types import MappingProxyType
 import numpy as np
 import pytest
 
+from xic_extractor.execution._serialization import (
+    owner_pickle_dumps,
+    owner_pickle_loads,
+)
 from xic_extractor.execution.result_store import (
     StreamedResultStore,
     write_spooled_partition,
@@ -43,6 +47,35 @@ class Payload:
     method_assessments: tuple = ()
     excluded_candidates: tuple = ()
     label: str = "partition"
+
+
+@dataclass(frozen=True, slots=True)
+class _FrozenPayload:
+    children: list
+    metadata: object
+
+
+@dataclass(frozen=True, slots=True)
+class _CustomState:
+    value: str
+
+    def __getstate__(self):
+        return (self.value.upper(),)
+
+
+def test_frozen_slot_owner_roundtrip_preserves_aliases_and_custom_state():
+    owner = object()
+    children = []
+    payload = _FrozenPayload(children, MappingProxyType({"owner": owner}))
+    children.extend((payload, owner, _CustomState("saved")))
+    written = set()
+    encoded = owner_pickle_dumps((payload, payload), (owner,), pickled_types=written)
+    a, b = owner_pickle_loads(encoded, (owner,))
+    assert a is b is a.children[0]
+    assert isinstance(a.metadata, MappingProxyType)
+    assert a.metadata["owner"] is a.children[1] is owner
+    assert a.children[2] == _CustomState("SAVED")
+    assert {_FrozenPayload, _CustomState, MappingProxyType} <= written
 
 
 def test_roundtrip_preserves_explicit_nested_owner_identity_and_proxy(tmp_path):
@@ -311,3 +344,18 @@ def test_failed_append_does_not_publish_or_consume_partition_slot(tmp_path):
         store.read(0)
     assert store.append("retry", Payload((1,))).index == 0
     assert store.read(0).child_outputs == (1,)
+
+
+def test_append_releases_payload_immediately_without_cyclic_gc(tmp_path):
+    store = StreamedResultStore(tmp_path, ())
+    was_enabled = gc.isenabled()
+    gc.disable()
+    try:
+        payload = Payload((1, 2, 3))
+        reference = weakref.ref(payload)
+        store.append("one", payload)
+        del payload
+        assert reference() is None
+    finally:
+        if was_enabled:
+            gc.enable()
