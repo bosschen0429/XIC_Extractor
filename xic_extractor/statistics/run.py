@@ -77,24 +77,12 @@ def _same_features(before: pd.DataFrame, after: pd.DataFrame, method: str) -> No
         )
 
 
-def _sample_factors(values: Any, index: pd.Index) -> pd.Series:
-    """One factor per analyzed sample, keyed by Matrix column, never by position."""
-    if not isinstance(values, dict):
-        raise TypeError("SpecNorm factors must map Matrix columns to values")
-    missing = set(index) - set(values)
-    if missing:
-        raise ValueError(f"SpecNorm factors missing samples: {sorted(missing)}")
-    return pd.Series(values).reindex(index).astype(float)
-
-
 def _normalize(
     data: pd.DataFrame, roles: pd.Series, options: dict[str, Any]
 ) -> tuple[pd.DataFrame, dict[str, Any]]:
-    """Row-normalize; under CompNorm the reference feature (such as dG, for DNA
-    amount) stays as a constant column."""
+    """Row-normalize, recording what QC-PQN fitted."""
     options = dict(options)
     method = options.pop("method", "None")
-    arguments: dict[str, Any] = {}
     record: dict[str, Any] = {"method": method}
     if method == "QCMedianPQN":
         if options:
@@ -111,30 +99,9 @@ def _normalize(
         )
         normalized = pd.DataFrame(pqn.values.T, index=data.index, columns=data.columns)
         return normalized, record
-    if method == "CompNorm":
-        feature_id = options.pop("reference_feature", None)
-        if feature_id not in data.columns:
-            raise ValueError(
-                "CompNorm 需指定整理矩陣保留列中的參考特徵 reference_feature。"
-            )
-        arguments["ref_feature"] = feature_id
-        if not np.isfinite(data[feature_id]).all() or (data[feature_id] <= 0).any():
-            raise ValueError(
-                f"參考特徵 {feature_id} 在部分研究或 QC 樣本沒有正值，無法校正。"
-            )
-        record["reference_feature"] = feature_id
-    elif method == "SpecNorm":
-        factors = _sample_factors(options.pop("factors", None), data.index)
-        if not np.isfinite(factors).all() or (factors <= 0).any():
-            raise ValueError("SpecNorm factors must be positive and finite")
-        arguments["factors"] = factors
-        record["factors"] = factors.to_dict()
     if options:
         raise ValueError(f"unknown {method} normalization options: {sorted(options)}")
-    normalized = apply_row_norm(data, method=method, **arguments)
-    if method == "CompNorm":
-        normalized[arguments["ref_feature"]] = 1000.0
-        normalized = normalized.reindex(columns=data.columns)
+    normalized = apply_row_norm(data, method=method)
     _same_features(data, normalized, str(method))
     return normalized, record
 

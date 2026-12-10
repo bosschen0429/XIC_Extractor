@@ -9,7 +9,9 @@ import numpy as np
 import pytest
 from scipy.stats import ttest_ind
 
-from scripts.run_statistics import main
+from xic_extractor.statistics.inputs import read_curated_matrix
+from xic_extractor.statistics.publication import write_statistics
+from xic_extractor.statistics.run import StatisticsConfig, analyze_curated_matrix
 from xic_extractor.tabular_io import read_delimited_rows
 
 CURATION = Path(__file__).parent / "fixtures" / "statistics_curation"
@@ -17,19 +19,19 @@ CURATION = Path(__file__).parent / "fixtures" / "statistics_curation"
 PQN_FACTORS = {"QC1": 1.0, "QC2": 1.0, "A1": 0.7, "A2": 1.5, "B1": 1.25, "B2": 2.4}
 
 
-def _run(tmp_path: Path, settings: dict, curation: Path = CURATION) -> tuple[int, Path]:
-    config = tmp_path / "settings.json"
-    config.write_text(json.dumps(settings), encoding="utf-8")
+def _run(tmp_path: Path, settings: dict, curation: Path = CURATION) -> Path:
     output = tmp_path / "statistics"
-    return main(
-        [str(curation), "--config", str(config), "--output-dir", str(output)]
-    ), output
+    result = analyze_curated_matrix(
+        read_curated_matrix(curation), StatisticsConfig.from_dict(settings)
+    )
+    write_statistics(result, output)
+    return output
 
 
 def test_statistics_publish_pqn_and_compare_only_study_samples(tmp_path):
     """QC medians are 10, 20 and 4 for F000017, F000081 and F000125; all-zero
     F000004 has no reference. A sample's factor is its median quotient."""
-    code, output = _run(
+    output = _run(
         tmp_path,
         {
             "normalization": {"method": "QCMedianPQN"},
@@ -40,7 +42,6 @@ def test_statistics_publish_pqn_and_compare_only_study_samples(tmp_path):
         },
     )
 
-    assert code == 0
     summary = json.loads((output / "statistics_summary.json").read_text("utf-8"))
     assert summary["preprocessing"]["normalization"]["factors"] == pytest.approx(
         PQN_FACTORS
@@ -66,38 +67,14 @@ def test_statistics_publish_pqn_and_compare_only_study_samples(tmp_path):
     assert table["F000017"]["A/B FDR"] == first["pvalue_adj"]
 
 
-def test_statistics_report_a_curation_without_sample_metadata(tmp_path, capsys):
+def test_statistics_report_a_curation_without_sample_metadata(tmp_path):
     curation = tmp_path / "curation"
     shutil.copytree(CURATION, curation)
     (curation / "sample_metadata.tsv").unlink()
 
-    code, output = _run(tmp_path, {"analyses": {"pca": {}}}, curation)
-
-    assert code == 1
-    assert "樣本資訊" in capsys.readouterr().err
-    assert not output.exists()
-
-
-def test_reference_feature_normalization_divides_by_that_feature(tmp_path):
-    code, output = _run(
-        tmp_path,
-        {
-            "normalization": {"method": "CompNorm", "reference_feature": "F000017"},
-            "analyses": {"pca": {}},
-        },
-    )
-
-    assert code == 0
-    summary = json.loads((output / "statistics_summary.json").read_text("utf-8"))
-    assert summary["preprocessing"]["normalization"]["reference_feature"] == "F000017"
-    normed = {
-        row["sample"]: row
-        for row in read_delimited_rows(
-            output / "matrices" / "row_normed.tsv", required_columns=("sample",)
-        )
-    }
-    assert float(normed["A1"]["F000081"]) == pytest.approx(8 / 10 * 1000)
-    assert float(normed["B2"]["F000081"]) == pytest.approx(21 / 24 * 1000)
+    with pytest.raises(ValueError, match="樣本資訊"):
+        _run(tmp_path, {"analyses": {"pca": {}}}, curation)
+    assert not (tmp_path / "statistics").exists()
 
 
 def test_workbench_runs_and_reopens_statistics_on_a_written_curation(tmp_path):

@@ -19,23 +19,10 @@ class RowNormalizer:
         row_medians = df.median(axis=1).replace(0, np.nan)
         return df.div(row_medians, axis=0)
 
-    @staticmethod
-    def comp_norm(df: pd.DataFrame, ref_feature: str) -> pd.DataFrame:
-        ref_values = df[ref_feature].replace(0, np.nan)
-        result = df.div(ref_values, axis=0) * 1000
-        return result.drop(columns=[ref_feature])
-
-    @staticmethod
-    def spec_norm(df: pd.DataFrame, factors: pd.Series) -> pd.DataFrame:
-        aligned = factors.reindex(df.index).replace(0, np.nan)
-        return df.div(aligned, axis=0)
-
 
 def apply_row_norm(
     df: pd.DataFrame,
     method: str = "None",
-    ref_feature: str | None = None,
-    factors: pd.Series | None = None,
 ) -> pd.DataFrame:
     """Apply the selected row-wise normalization method."""
     norm = RowNormalizer()
@@ -46,12 +33,4 @@ def apply_row_norm(
         return norm.sum_norm(df)
     if method == "MedianNorm":
         return norm.median_norm(df)
-    if method == "CompNorm":
-        if ref_feature is None:
-            raise ValueError("CompNorm requires ref_feature")
-        return norm.comp_norm(df, ref_feature)
-    if method == "SpecNorm":
-        if factors is None:
-            raise ValueError("SpecNorm requires factors")
-        return norm.spec_norm(df, factors)
     raise ValueError(f"Unsupported row normalization method: {method}")

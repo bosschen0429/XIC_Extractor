@@ -79,13 +79,13 @@ Matrix Curation 在已發布的 Alignment Matrix 上執行可獨立開關的篩�
 
 ## Statistics（統計）{#statistics}
 
-Statistics 在一份已發布的整理矩陣上做前處理與統計分析（`xic-statistics` 與 Workbench 整理矩陣頁共用同一後端），結果寫入該整理資料夾內的**新資料夾** `statistics_<時間>/`，不改動整理矩陣。
+Statistics 在一份已發布的整理矩陣上做前處理與統計分析（入口只有 Workbench 整理矩陣頁），結果寫入該整理資料夾內的**新資料夾** `statistics_<時間>/`，不改動整理矩陣。
 
 ### 邊界
 
 - **輸入只有整理資料夾**：`analysis_matrix.tsv`、`feature_decisions.tsv` 的保留列與 `sample_metadata.tsv`；缺樣本資訊即拒絕。Workbench 分析的是檢閱目前依據的那份整理結果，圖上的特徵可直接開回檢閱。
 - **樣本角色**：只有未排除的研究樣本（`sample`）進入分析；`qc` 只參與補值、正規化與轉換（QC-PQN 以 QC 中位數為參考；glog 常數取自研究與 QC 樣本），不進入縮放與分析；`blank`、`std`、`other` 不參與。
-- **前處理全為明確選擇**：CLI 設定未給就不補值、不正規化、不轉換、不縮放；Workbench 預設 最小值 ÷ 5、QC-PQN、glog2、Pareto，皆可改，所用設定存於結果摘要。補值、正規化或轉換若改動樣本或特徵順序、或把有限值變成未定義值即中止。
+- **前處理全為明確選擇**：Workbench 預設 最小值 ÷ 5、QC-PQN、glog2、Pareto，皆可改，所用設定存於結果摘要。補值、正規化或轉換若改動樣本或特徵順序、或把有限值變成未定義值即中止。
 - **方法**：PCA（含各組 95% 橢圓）與火山圖（Student t 檢定，Benjamini–Hochberg FDR），只依賴 numpy 與 scipy。火山圖依設定的 `comparisons` 清單逐對計算，每對各自一個 FDR 校正範圍，結果與單獨跑該對相同；Workbench 列出有名稱組別的所有兩兩配對（依組別順序，前者為分子），未填組別的研究樣本只進 PCA。`comparisons.csv` 逐特徵並排各對結果。
 - **公開表格**：身分欄一律為 `feature_id`、`sample`、`group`；`statistics_summary.json` 最後寫出，代表該次結果完整。
 
@@ -99,5 +99,4 @@ Statistics 在一份已發布的整理矩陣上做前處理與統計分析（`xi
 ### 已知限制
 
 - PCA 與火山圖數值以 IonStats（MetaboAnalyst 流程移植）為 `parity` 參照：20260810 oil dR 與 IonStats fixture 各前處理階段與兩者表格一致（最大絕對差 2×10⁻¹¹）；這是實作一致，不是獨立真值。
-- 不提供批次效應校正（ComBat）。
-- CompNorm 以指定的參考特徵（如 dG，代表 DNA 量）逐樣本校正，只在設定檔提供，Workbench 表單尚未列出。
+- 不提供批次效應校正（ComBat）與 DNA 量校正。
