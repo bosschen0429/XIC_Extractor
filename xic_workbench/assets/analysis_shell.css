@@ -627,6 +627,11 @@
 .statistics-plot .plot-point {
   fill-opacity: 0.85;
 }
+.statistics-plot .plot-ellipse {
+  fill-opacity: 0.08;
+  stroke-width: 1.5;
+  stroke-opacity: 0.7;
+}
 .statistics-plot [role="button"] {
   cursor: pointer;
 }

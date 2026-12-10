@@ -118,10 +118,23 @@ function ticks(lo, hi) {
   for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) values.push(Number(v.toFixed(6)));
   return values;
 }
-function scatter({ label, xTitle, yTitle, points, guides = [] }) {
+function ellipseOutline({ x, y, major, minor, angle }) {
+  const turn = (angle * Math.PI) / 180;
+  return Array.from({ length: 73 }, (_, step) => {
+    const t = (step / 72) * 2 * Math.PI;
+    return [
+      x + major * Math.cos(turn) * Math.cos(t) - minor * Math.sin(turn) * Math.sin(t),
+      y + major * Math.sin(turn) * Math.cos(t) + minor * Math.cos(turn) * Math.sin(t),
+    ];
+  });
+}
+function scatter({ label, xTitle, yTitle, points, guides = [], ellipses = [] }) {
   const W = 480, H = 360, L = 52, T = 16, IW = W - L - 16, IH = H - T - 50;
+  const outlines = ellipses.map((ellipse) => ({ ...ellipse, outline: ellipseOutline(ellipse) }));
   const xs = points.map((p) => p.x).concat(guides.filter((g) => g.x !== undefined).map((g) => g.x));
   const ys = points.map((p) => p.y).concat(guides.filter((g) => g.y !== undefined).map((g) => g.y));
+  for (const { outline } of outlines)
+    for (const [px, py] of outline) { xs.push(px); ys.push(py); }
   const pad = (lo, hi) => { const d = (hi - lo) * 0.06 || 1; return [lo - d, hi + d]; };
   const [x0, x1] = pad(Math.min(...xs), Math.max(...xs));
   const [y0, y1] = pad(Math.min(...ys), Math.max(...ys));
@@ -139,6 +152,15 @@ function scatter({ label, xTitle, yTitle, points, guides = [] }) {
       guide.x !== undefined
         ? svg("line", { x1: x(guide.x), x2: x(guide.x), y1: T, y2: T + IH, class: "plot-guide" })
         : svg("line", { x1: L, x2: L + IW, y1: y(guide.y), y2: y(guide.y), class: "plot-guide" }),
+    );
+  for (const { outline, color } of outlines)
+    root.append(
+      svg("path", {
+        d: `M${outline.map(([px, py]) => `${x(px).toFixed(1)},${y(py).toFixed(1)}`).join("L")}Z`,
+        fill: color,
+        stroke: color,
+        class: "plot-ellipse",
+      }),
     );
   root.append(svg("path", { d: `M${L},${T}V${T + IH}H${L + IW}`, class: "plot-axis" }));
   root.append(svg("text", { x: L + IW / 2, y: H - 8, "text-anchor": "middle", class: "plot-label" }, xTitle));
@@ -210,9 +232,24 @@ function renderResult(result) {
         color: colors.get(point.group) || "var(--group-other)",
         title: `${point.sample} · ${point.group}`,
       })),
+      ellipses: pca.ellipses.map((ellipse) => ({
+        ...ellipse,
+        color: colors.get(ellipse.group) || "var(--group-other)",
+      })),
     });
+    const drawn = new Set(pca.ellipses.map((ellipse) => ellipse.group));
+    const missing = [...colors.keys()].filter((name) => !drawn.has(name));
+    const level = Math.round(pca.ellipse_level * 100);
     const section = panel("PCA", plot);
-    section.append(legend);
+    section.append(
+      legend,
+      el(
+        "p",
+        `橢圓：各組 ${level}% 範圍，常態假設下預期涵蓋該組 ${level}% 的樣本` +
+          (missing.length ? `；${missing.join("、")} 不到 3 個樣本，不畫。` : "。"),
+        "subtle",
+      ),
+    );
     panels.push(section);
   } else if (pca) panels.push(panel("PCA", el("p", unavailable(pca), "subtle")));
   const volcano = result.methods.volcano;

@@ -81,6 +81,18 @@ def read_statistics(folder: Path, matrix: CuratedMatrix) -> dict[str, Any]:
                 }
                 for row in _rows(folder / "pca" / pca["tables"]["scores"], "sample")
             ],
+            "ellipse_level": pca["metrics"]["ellipse_level"],
+            "ellipses": [
+                {
+                    "group": row["group"],
+                    "x": float(row["center_PC1"]),
+                    "y": float(row["center_PC2"]),
+                    "major": float(row["semi_major"]),
+                    "minor": float(row["semi_minor"]),
+                    "angle": float(row["angle_deg"]),
+                }
+                for row in _rows(folder / "pca" / pca["tables"]["ellipses"], "group")
+            ],
         }
     volcano = summary["methods"].get("volcano")
     if volcano and "features" in volcano["tables"]:

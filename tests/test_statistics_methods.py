@@ -6,6 +6,7 @@ import pytest
 from scipy.stats import f_oneway, kruskal
 
 from xic_extractor.statistics.analysis.anova import run_anova
+from xic_extractor.statistics.analysis.pca import PCAResult
 from xic_extractor.statistics.analysis.univariate import volcano_analysis
 
 
@@ -73,3 +74,39 @@ def test_volcano_fold_change_is_the_group_mean_ratio():
     assert rows.loc["negative", "fc_status"] == "nonpositive_intensity"
     assert rows.loc[["zero_num", "zero_den"], "significant"].all()
     assert not rows.loc[["both_zero", "negative"], "significant"].any()
+
+
+def test_pca_ellipse_holds_the_chi_square_quantile_of_each_group_covariance():
+    a = [(-3.0, 0.0), (3.0, 0.0), (0.0, -1.0), (0.0, 1.0)]
+    b = [(10.0, 10.0), (12.0, 12.0), (14.0, 14.0), (10.0, 12.0)]
+    lone = [(50.0, 50.0), (51.0, 50.0)]
+    scores = np.array(a + b + lone)
+    result = PCAResult(
+        scores=scores,
+        loadings=np.zeros((1, 2)),
+        explained_variance_ratio=np.array([0.6, 0.3]),
+        feature_names=["F1"],
+        sample_names=[f"S{i}" for i in range(len(scores))],
+        labels=["A"] * 4 + ["B"] * 4 + ["C"] * 2,
+    )
+
+    ellipses = result.get_ellipse_df().set_index("group")
+
+    assert list(ellipses.index) == ["A", "B"]
+    quantile = 5.991464547107979
+    first = ellipses.loc["A"]
+    assert (first["center_PC1"], first["center_PC2"]) == (0.0, 0.0)
+    assert first["semi_major"] == pytest.approx(np.sqrt(6.0 * quantile))
+    assert first["semi_minor"] == pytest.approx(np.sqrt(2 / 3 * quantile))
+    assert abs(first["angle_deg"]) == pytest.approx(0.0, abs=1e-9)
+    second = ellipses.loc["B"]
+    cov = np.cov(np.array(b).T, ddof=1)
+    centre = np.array(b).mean(axis=0)
+    turn = np.radians(second["angle_deg"])
+    axes = np.array([[np.cos(turn), -np.sin(turn)], [np.sin(turn), np.cos(turn)]])
+    for t in np.linspace(0, 2 * np.pi, 7):
+        edge = centre + axes @ np.array(
+            [second["semi_major"] * np.cos(t), second["semi_minor"] * np.sin(t)]
+        )
+        offset = edge - centre
+        assert offset @ np.linalg.solve(cov, offset) == pytest.approx(quantile)

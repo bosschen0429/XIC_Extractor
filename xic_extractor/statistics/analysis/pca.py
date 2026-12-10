@@ -6,6 +6,7 @@ PCA 分析模組 — 複製 MetaboAnalyst 6.0 的 PCA.Anal()
 
 import numpy as np
 import pandas as pd
+from scipy.stats import chi2
 from sklearn.decomposition import PCA
 
 from xic_extractor.statistics.analysis.contract import (
@@ -14,6 +15,9 @@ from xic_extractor.statistics.analysis.contract import (
     StudyInputs,
 )
 from xic_extractor.statistics.options import check_options
+
+ELLIPSE_LEVEL = 0.95
+ELLIPSE_MIN_SAMPLES = 3
 
 
 class PCAResult:
@@ -35,6 +39,7 @@ class PCAResult:
         self.sample_names = sample_names
         self.labels = labels
         self.n_components = scores.shape[1]
+        self.ellipse_level = ELLIPSE_LEVEL
 
     def get_score_df(self) -> pd.DataFrame:
         cols = [f"PC{i + 1}" for i in range(self.n_components)]
@@ -54,12 +59,47 @@ class PCAResult:
             columns=cols,
         )
 
+    def get_ellipse_df(self) -> pd.DataFrame:
+        """Each group's normal-theory region on PC1/PC2 expected to hold
+        ``ellipse_level`` of its samples: centre, semi-axes and the major
+        axis angle from PC1 in degrees. Groups under three samples have none."""
+        columns = ["group", "n", "center_PC1", "center_PC2"]
+        columns += ["semi_major", "semi_minor", "angle_deg"]
+        if self.n_components < 2:
+            return pd.DataFrame(columns=columns)
+        scale = chi2.ppf(self.ellipse_level, 2)
+        scores = self.get_score_df()
+        rows = []
+        for group, members in scores.groupby("Group", sort=False):
+            points = members[["PC1", "PC2"]].to_numpy()
+            if len(points) < ELLIPSE_MIN_SAMPLES:
+                continue
+            variances, axes = np.linalg.eigh(np.cov(points.T, ddof=1))
+            major = axes[:, 1]
+            angle = np.degrees(np.arctan2(major[1], major[0]))
+            rows.append(
+                {
+                    "group": group,
+                    "n": len(points),
+                    "center_PC1": points[:, 0].mean(),
+                    "center_PC2": points[:, 1].mean(),
+                    "semi_major": np.sqrt(max(variances[1], 0.0) * scale),
+                    "semi_minor": np.sqrt(max(variances[0], 0.0) * scale),
+                    "angle_deg": (angle + 90.0) % 180.0 - 90.0,
+                }
+            )
+        return pd.DataFrame(rows, columns=columns)
+
     def public_output(self) -> PublicOutput:
         return PublicOutput.from_fields(
             self,
-            metrics=("n_components", "explained_variance_ratio"),
+            metrics=("n_components", "explained_variance_ratio", "ellipse_level"),
             details=("feature_names", "sample_names", "labels"),
-            tables={"scores": self.get_score_df(), "loadings": self.get_loading_df()},
+            tables={
+                "scores": self.get_score_df(),
+                "loadings": self.get_loading_df(),
+                "ellipses": self.get_ellipse_df(),
+            },
         )
 
 
