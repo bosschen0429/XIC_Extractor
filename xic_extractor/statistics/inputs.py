@@ -41,10 +41,6 @@ class CuratedMatrix:
             ~samples["excluded"] & samples["sample_role"].eq(STUDY_ROLE)
         ]
 
-    def detection_rates(self) -> pd.Series:
-        """Per feature, the fraction of study samples with a published value."""
-        return self.values.loc[self.study_samples].notna().mean()
-
 
 def read_curated_matrix(folder: Path) -> CuratedMatrix:
     if not (folder / SAMPLES_NAME).is_file():

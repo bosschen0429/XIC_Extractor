@@ -113,14 +113,12 @@ def read_statistics(folder: Path, matrix: CuratedMatrix) -> dict[str, Any]:
                 )
             ],
         }
-    detected = matrix.detection_rates()
     return {
         "features": [
             {
                 "feature_id": feature_id,
                 "mz": float(mz),
                 "rt": float(rt),
-                "detected": float(detected[feature_id]),
             }
             for feature_id, mz, rt in matrix.features[
                 ["feature_id", "Mz", "RT"]

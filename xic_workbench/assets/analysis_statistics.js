@@ -192,7 +192,7 @@ function scatter({ label, xTitle, yTitle, points, guides = [], ellipses = [], ta
       }),
     );
   for (const point of points) {
-    const mark = svg("circle", { cx: x(point.x), cy: y(point.y), r: point.r || 4, fill: point.color, class: point.className || "plot-point" });
+    const mark = svg("circle", { cx: x(point.x), cy: y(point.y), r: 4, fill: point.color, class: "plot-point" });
     mark.append(svg("title", {}, point.title));
     if (point.open) {
       mark.setAttribute("tabindex", "0");
@@ -220,7 +220,7 @@ function scatter({ label, xTitle, yTitle, points, guides = [], ellipses = [], ta
   return { root, scale: { x: [x0, x1, xTicks.step], y: [y0, y1, yTicks.step] } };
 }
 
-const axisChoices = { pca: { x: {}, y: {} }, volcano: { x: {}, y: {} }, stars: { x: {}, y: {} } };
+const axisChoices = { pca: { x: {}, y: {} }, volcano: { x: {}, y: {} }, adductome: { x: {}, y: {} } };
 const axisInputs = {};
 const charts = {};
 const round = (value) => String(Number(value.toPrecision(3)));
@@ -229,7 +229,7 @@ function buildAxisSettings() {
   grid.append(el("span"));
   for (const axis of ["X", "Y"])
     for (const name of ["最小", "最大", "間距"]) grid.append(el("span", `${axis} ${name}`));
-  for (const [key, label] of [["pca", "PCA"], ["volcano", "火山圖"], ["stars", "星圖"]]) {
+  for (const [key, label] of [["pca", "PCA"], ["volcano", "火山圖"], ["adductome", "Adductome Map"]]) {
     const row = [el("span", label)];
     axisInputs[key] = { row };
     for (const axis of ["x", "y"])
@@ -390,21 +390,18 @@ function renderResult(result) {
     );
   } else if (volcano) panels.push(panel("火山圖", el("p", unavailable(volcano), "subtle")));
   if (features.size) {
-    const stars = [...features.values()].sort(
-      (a, b) => tone.has(a.feature_id) - tone.has(b.feature_id) || b.detected - a.detected,
-    );
+    const marks = [...features.values()].sort((a, b) => tone.has(a.feature_id) - tone.has(b.feature_id));
     panels.push(
-      chartPanel("stars", "星圖", (axes) =>
+      chartPanel("adductome", "Adductome Map", (axes) =>
         scatter({
-          label: "特徵星圖",
+          label: "Adductome Map",
           xTitle: "RT (min)",
           yTitle: "m/z",
-          points: stars.map((feature) => ({
+          points: marks.map((feature) => ({
             x: feature.rt,
             y: feature.mz,
-            r: 1.5 + 3.5 * Math.sqrt(feature.detected),
             color: tone.get(feature.feature_id) || "var(--group-other)",
-            title: `${where(feature.feature_id)} · 檢出 ${Math.round(feature.detected * 100)}%`,
+            title: where(feature.feature_id),
             open: () => openFeature(feature.feature_id),
           })),
           axes,
