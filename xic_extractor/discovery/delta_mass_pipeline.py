@@ -1,4 +1,4 @@
-"""RAW-to-delta-mass orchestration and CID-NL(dR) composite admission."""
+"""RAW-to-delta-mass orchestration and the composite CID-NL join."""
 
 from __future__ import annotations
 
@@ -29,7 +29,6 @@ from xic_extractor.discovery.store import DiscoverySample, open_discovery, read_
 from xic_extractor.mass_accuracy import absolute_ppm_error
 from xic_extractor.raw.reader import open_raw
 
-_ALLOWED_CID_NL_TAG = "DNA_dR"
 _JOINABLE_STATUSES = frozenset({"admitted"})
 _CID_NL_MZ_TOLERANCE_PPM = 20.0
 _CID_NL_RT_TOLERANCE_SEC = 30.0
@@ -67,8 +66,9 @@ def run_delta_mass_discovery(
     every RAW in the folder is analyzed. A cancellation stops before the next
     RAW and before any output is written.
 
-    A composite method joins the dR peaks of ``cid_nl_store``, the CID-NL
-    Discovery of the same RAW.
+    A composite method joins the peaks of ``cid_nl_store``, the CID-NL Discovery
+    of the same RAW, that show the method's neutral loss. The loss is found there
+    by its mass; its name is a label.
     """
     raw_paths = sorted(
         raw_paths
@@ -79,13 +79,25 @@ def run_delta_mass_discovery(
     )
     if not raw_paths:
         raise ValueError(f"no RAW files in {raw_dir}")
-    if strategy.cid_nl_composite:
+    loss = strategy.neutral_loss
+    cid_rows: tuple[DiscoveryPeak, ...] = ()
+    if loss is not None:
         if cid_nl_store is None:
             raise ValueError("composite preset requires --cid-nl-discovery")
         with open_discovery(cid_nl_store) as db:
-            cid_rows = tuple(peak for _row_id, peak in read_peaks(db))
-    else:
-        cid_rows = ()
+            searched = db.execute(
+                "SELECT tag FROM tags WHERE neutral_loss_da=?", (loss.neutral_loss_da,)
+            ).fetchone()
+            if searched is None:
+                raise ValueError(
+                    f"{cid_nl_store}: this Discovery did not search the preset's "
+                    f"neutral loss {loss.tag} ({loss.neutral_loss_da} Da)"
+                )
+            cid_rows = tuple(
+                peak
+                for _row_id, peak in read_peaks(db)
+                if searched[0] in peak.matched_tag_names
+            )
     candidates: list[DeltaMassCandidate] = []
     samples: list[DiscoverySample] = []
     feature_bounds: dict[tuple[str, str], tuple[float, float | None, float | None]] = {}
@@ -125,7 +137,7 @@ def run_delta_mass_discovery(
             completed = complete_delta_mass_candidates(
                 prepared, traces, strategy.settings
             )
-        if strategy.cid_nl_composite:
+        if loss is not None:
             completed = _join_cid_nl(completed, cid_rows)
         candidates.extend(completed)
         samples.append(DiscoverySample(raw_path.stem, raw_path, None, mass_result))
@@ -139,6 +151,8 @@ def run_delta_mass_discovery(
             "spectrum_mode": "vendor_centroid",
         },
     }
+    if loss is not None:
+        method["neutral_loss"] = asdict(loss)
     raise_if_discovery_cancelled(should_cancel)
     return write_delta_mass_outputs(
         output_dir,
@@ -155,15 +169,14 @@ def _join_cid_nl(
 ) -> tuple[DeltaMassCandidate, ...]:
     """Join detector-local bases by the existing bounded m/z/RT predicate.
 
-    Only admitted dR peaks join.
+    Only admitted peaks join.
     """
-    dr_rows_by_sample: dict[str, list[DiscoveryPeak]] = {}
+    rows_by_sample: dict[str, list[DiscoveryPeak]] = {}
     for row in rows:
-        if _ALLOWED_CID_NL_TAG in row.matched_tag_names:
-            dr_rows_by_sample.setdefault(row.sample_stem, []).append(row)
+        rows_by_sample.setdefault(row.sample_stem, []).append(row)
     joined = []
     for candidate in candidates:
-        sample_rows = dr_rows_by_sample.get(candidate.sample_stem, ())
+        sample_rows = rows_by_sample.get(candidate.sample_stem, ())
         admitted = [row for row in sample_rows if row.status in _JOINABLE_STATUSES]
         matches = [row for row in admitted if _fallback_matches(candidate, row)]
         if matches:
@@ -191,7 +204,7 @@ def _fallback_matches(candidate: DeltaMassCandidate, row: DiscoveryPeak) -> bool
 def _best_fallback_match(
     candidate: DeltaMassCandidate, matches: list[DiscoveryPeak]
 ) -> DiscoveryPeak:
-    """The closest dR peak: smallest RT delta, then smallest m/z error."""
+    """The closest CID-NL peak: smallest RT delta, then smallest m/z error."""
 
     def _key(row: DiscoveryPeak) -> tuple[float, float, str]:
         rt_delta_sec = abs(row.ms1_apex_rt - candidate.base_rt_apex_min) * 60.0

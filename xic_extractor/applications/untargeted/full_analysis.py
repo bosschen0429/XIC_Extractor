@@ -18,6 +18,7 @@ from xic_extractor.applications.untargeted.request import (
     UntargetedExecutionContext,
     UntargetedRequest,
 )
+from xic_extractor.configuration.cid_nl_profile import NeutralLossProfile
 from xic_extractor.configuration.delta_mass import DeltaMassDiscoveryStrategy
 from xic_extractor.configuration.execution_profile import (
     ExecutionProfile,
@@ -29,12 +30,12 @@ from xic_extractor.discovery.pipeline import (
     compile_discovery_processing_run_spec,
     run_discovery_batch,
 )
+from xic_extractor.discovery.settings import DiscoverySettings
 from xic_extractor.discovery.store import read_peak_counts
 from xic_extractor.output.alignment.pipeline_outputs import AlignmentRunOutputs
 from xic_extractor.presets import (
     BoundCidNlRecipe,
     Preset,
-    bind_cid_nl_recipe,
     load_preset,
 )
 from xic_extractor.presets.untargeted import bind_untargeted_method
@@ -182,14 +183,16 @@ class UntargetedAnalysis:
     ) -> dict[str, Any]:
         """Delta Mass Discovery only: diagnostic candidates, no Alignment or matrix.
 
-        A composite with CID-NL dR first runs dR Discovery on the same RAW and
-        joins its peaks, as the command-line route does in two steps.
+        A composite first runs CID-NL Discovery of its neutral loss on the same
+        RAW and joins its peaks, as the command-line route does in two steps.
         """
         request = self.request
         cid_nl_store = None
-        if strategy.cid_nl_composite:
-            cid_nl_store = self._run_cid_nl_dr(raw_paths).store
-            self._raise_if_cancelled("Untargeted run cancelled after CID-NL dR")
+        if strategy.neutral_loss is not None:
+            cid_nl_store = self._run_composite_cid_nl(
+                strategy.neutral_loss, raw_paths
+            ).store
+            self._raise_if_cancelled("Untargeted run cancelled after CID-NL Discovery")
         self.stage = "Delta Mass Discovery"
         self.progress(0, 0, "Delta Mass Discovery…")
         outputs = run_delta_mass_discovery(
@@ -221,12 +224,14 @@ class UntargetedAnalysis:
             "matrix_tsv": None,
         }
 
-    def _run_cid_nl_dr(self, raw_paths: tuple[Path, ...]) -> DiscoveryBatchOutputs:
-        """Run dR Discovery; its Discovery file is the composite input."""
+    def _run_composite_cid_nl(
+        self, loss: NeutralLossProfile, raw_paths: tuple[Path, ...]
+    ) -> DiscoveryBatchOutputs:
+        """Discover ``loss``; its Discovery file is the composite input."""
         request = self.request
-        self.stage = "CID-NL dR Discovery"
-        settings = bind_cid_nl_recipe(load_preset("dna_dr")).discovery_settings
-        directory = request.output_dir / "cid_nl_dR"
+        self.stage = f"CID-NL {loss.tag} Discovery"
+        settings = DiscoverySettings(neutral_loss_profiles=(loss,))
+        directory = request.output_dir / "cid_nl"
         outputs = run_discovery_batch(
             compile_discovery_processing_run_spec(
                 raw_paths, discovery_settings=settings
@@ -236,7 +241,7 @@ class UntargetedAnalysis:
             execution=request.execution_profile,
             should_cancel=self.should_cancel,
             progress_callback=lambda done, total, sample: self.progress(
-                done, total, f"CID-NL dR Discovery: {sample}"
+                done, total, f"CID-NL {loss.tag} Discovery: {sample}"
             ),
         )
         self._retain_discovery_outputs(outputs)

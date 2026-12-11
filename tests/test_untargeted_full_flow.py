@@ -27,6 +27,7 @@ from xic_extractor.discovery.store import (
 )
 from xic_extractor.presets import load_preset
 from xic_extractor.presets.delta_mass import resolve_delta_mass_discovery
+from xic_extractor.presets.models import PresetTag
 from xic_extractor.samples.metadata import SampleMetadata, load_sample_metadata
 from xic_workbench.application import create_workspace
 from xic_workbench.jobs import parse_untargeted_request
@@ -304,7 +305,7 @@ def test_complete_diagnostic_routes_keep_candidates_sample_bound_without_matrix(
             dll_dir=tmp_path,
             output_dir=tmp_path / "replay",
             strategy=resolve_delta_mass_discovery(preset),
-            cid_nl_store=run.output_dir / "cid_nl_dR" / DISCOVERY_ARTIFACT_NAME,
+            cid_nl_store=run.output_dir / "cid_nl" / DISCOVERY_ARTIFACT_NAME,
         )
         assert (
             replay.candidates_csv.read_bytes()
@@ -315,6 +316,56 @@ def test_complete_diagnostic_routes_keep_candidates_sample_bound_without_matrix(
     assert result["modules"] == {"delta_mass": "completed"}
     assert result["matrix_tsv"] is None
     assert not list(run.output_dir.glob("alignment*"))
+
+
+@pytest.mark.parametrize(
+    "observed_loss_da, joined", [(132.0423, True), (116.0474, False)]
+)
+def test_composite_searches_the_neutral_loss_its_method_names(
+    tmp_path, monkeypatch, observed_loss_da, joined
+):
+    install_full_flow_raws(
+        monkeypatch,
+        tmp_path,
+        delta_mass=True,
+        delta_mass_neutral_loss_da=observed_loss_da,
+    )
+    builtin = load_preset("pt_pattern_cid_nl_dr")
+    method = replace(
+        builtin,
+        tags=(
+            *(tag for tag in builtin.tags if tag.strategy == "delta_mass"),
+            PresetTag(strategy="neutral_loss", name="ribose", value=132.0423),
+        ),
+    )
+    run = UntargetedAnalysis(
+        FullAnalysisRequest(
+            preset="edited",
+            preset_snapshot=method,
+            tuning_overrides={},
+            raw_dir=tmp_path,
+            dll_dir=tmp_path,
+            output_dir=tmp_path / "result",
+            execution_profile=FULL_FLOW_EXECUTION,
+        ),
+        progress=lambda *_: None,
+        should_cancel=lambda: False,
+    )
+    result = run.execute()
+    with Path(result["delta_mass"]["candidates_csv"]).open(
+        encoding="utf-8-sig", newline=""
+    ) as handle:
+        candidates = list(csv.DictReader(handle))
+    assert [(r["sample"], bool(r["cid_nl_peak_id"])) for r in candidates] == [
+        ("first", joined),
+        ("second", joined),
+    ]
+    with open_discovery(run.output_dir / DISCOVERY_ARTIFACT_NAME) as db:
+        (recorded,) = db.execute("SELECT method FROM delta_mass_run").fetchone()
+    assert json.loads(recorded)["neutral_loss"] == {
+        "tag": "ribose",
+        "neutral_loss_da": 132.0423,
+    }
 
 
 @pytest.mark.parametrize("preset", ["pt_pattern", "pt_pattern_cid_nl_dr"])
@@ -388,7 +439,7 @@ def test_untargeted_start_keeps_the_draft_method_in_run_evidence(
     assert job["result"]["delta_mass"]["candidate_count"] == 2
 
 
-def test_composite_rejects_a_dr_input_that_is_not_discovery_before_raw(tmp_path):
+def test_composite_rejects_a_cid_nl_input_that_is_not_discovery_before_raw(tmp_path):
     stale = tmp_path / "discovery_peaks.csv"
     stale.write_text("peak_id,sample_stem\n")
     (tmp_path / "sample.raw").touch()
@@ -479,6 +530,6 @@ def test_diagnostic_interruption_does_not_publish_completion(
     assert not (run.output_dir / "delta_mass_candidates.csv").exists()
     assert not list(run.output_dir.glob("alignment*"))
     assert any(
-        path == run.output_dir / "cid_nl_dR" / DISCOVERY_ARTIFACT_NAME
+        path == run.output_dir / "cid_nl" / DISCOVERY_ARTIFACT_NAME
         for _label, path in run.available_outputs
     )

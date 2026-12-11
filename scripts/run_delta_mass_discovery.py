@@ -26,7 +26,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--cid-nl-discovery",
         type=Path,
-        help="discovery.sqlite of the same RAW's CID-NL dR Discovery (composite).",
+        help="discovery.sqlite of the same RAW's CID-NL Discovery (composite).",
     )
     parser.add_argument("--output-dir", type=Path, required=True)
     args = parser.parse_args(argv)

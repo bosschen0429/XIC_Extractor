@@ -236,7 +236,7 @@ def test_compares_published_roster_and_cid_nl_discovery_of_a_composite_run(
     ]
     shutil.copyfile(before / roster.name, roster)
 
-    discovery = "cid_nl_dR/discovery.sqlite"
+    discovery = "cid_nl/discovery.sqlite"
     assert discovery in published
     with closing(sqlite3.connect(after / discovery)) as db:
         db.execute(

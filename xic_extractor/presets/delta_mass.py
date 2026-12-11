@@ -5,8 +5,10 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
+from xic_extractor.configuration.cid_nl_profile import NeutralLossProfile
 from xic_extractor.configuration.mass_recalibration import resolve_mass_recalibration
 from xic_extractor.presets.apply import (
+    _neutral_loss_value,
     _positive_float_setting,
     apply_to_delta_mass_discovery,
 )
@@ -54,7 +56,14 @@ def resolve_delta_mass_discovery(
     return DeltaMassDiscoveryStrategy(
         label=preset_name,
         settings=settings,
-        cid_nl_composite=any(tag.strategy == "neutral_loss" for tag in preset.tags),
+        neutral_loss=next(
+            (
+                NeutralLossProfile(tag.name, _neutral_loss_value(tag))
+                for tag in preset.tags
+                if tag.strategy == "neutral_loss"
+            ),
+            None,
+        ),
         smoothing_window_sec=smoothing,
         mass_recalibration=resolve_mass_recalibration(
             preset.discovery_overrides.get("mass_recalibration", "none")

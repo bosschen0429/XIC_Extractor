@@ -20,7 +20,12 @@ FULL_FLOW_EXECUTION = ExecutionProfile(parallel_workers=1, backend="thread")
 
 
 def install_full_flow_raws(
-    monkeypatch, directory, *, delta_mass=False, sample_stems=("first", "second")
+    monkeypatch,
+    directory,
+    *,
+    delta_mass=False,
+    delta_mass_neutral_loss_da=116.0474,
+    sample_stems=("first", "second"),
 ):
     directory.mkdir(exist_ok=True)
     paths = tuple(directory / f"{stem}.raw" for stem in sample_stems)
@@ -59,7 +64,7 @@ def install_full_flow_raws(
                         scan_number=61,
                         rt=1.0,
                         precursor_mz=self.base,
-                        masses=[self.base - 116.0474],
+                        masses=[self.base - delta_mass_neutral_loss_da],
                         intensities=[10_000.0],
                     )
                 ],

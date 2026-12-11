@@ -16,7 +16,7 @@ flowchart TD
     U --> I
 ```
 
-> Delta Mass 與 CID-NL dR composite 只交付診斷結果，不走 Matrix 分支。生命週期定義見 [Domain Glossary](../product/domain-glossary.md#product-shape) 與 [Alignment & Backfill](../product/alignment.md)。
+> Delta Mass 與 Delta Mass＋CID-NL 複合方法 只交付診斷結果，不走 Matrix 分支。生命週期定義見 [Domain Glossary](../product/domain-glossary.md#product-shape) 與 [Alignment & Backfill](../product/alignment.md)。
 
 ## 主題導覽
 

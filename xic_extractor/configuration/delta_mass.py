@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from xic_extractor.configuration.cid_nl_profile import NeutralLossProfile
 from xic_extractor.configuration.mass_recalibration import MassRecalibration
 from xic_extractor.validation_primitives import require_finite_real
 
@@ -54,7 +55,7 @@ class DeltaMassPatternSettings:
 class DeltaMassDiscoveryStrategy:
     label: str
     settings: DeltaMassPatternSettings
-    cid_nl_composite: bool
+    neutral_loss: NeutralLossProfile | None = None
     smoothing_window_sec: float = 6.6
     mass_recalibration: MassRecalibration = MassRecalibration.NONE
 
