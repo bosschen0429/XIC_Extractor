@@ -99,7 +99,7 @@
 
 - 按 **編輯方法** 修改後，按 **套用至批次設定**（只影響本批）；要留給其他批次請按 **另存方法檔…**（TOML 格式，不含 RAW 路徑）或 **保存批次設定**。
 - **多個 CID-NL 中性丟失**：可選 **全部符合**（少於兩個樣本同時見到者不進矩陣）或 **任一符合**。
-- **Delta Mass 基準差異**：Untargeted 以**最輕離子（Δ 0）**為基準，Δm/z 只能 ≥ 0（Targeted 則以該列 `mz` 為基準，正負皆可；填法見[伴隨離子](targeted.md#delta-mass伴隨離子怎麼填)）。同時勾選 CID-NL 與 Delta Mass 時，中性丟失固定為 DNA_dR 116.0474 Da。
+- **Delta Mass 基準差異**：Untargeted 以**最輕離子（Δ 0）**為基準，Δm/z 只能 ≥ 0（Targeted 則以該列 `mz` 為基準，正負皆可；填法見[伴隨離子](targeted.md#delta-mass伴隨離子怎麼填)）。同時勾選 CID-NL 與 Delta Mass 時，可填任一中性丟失，但只能填一個。
 - **容差與 RT 範圍**：預設分析每個 RAW 的完整採集範圍，平常不需調整；改過的值會寫入另存的方法檔。
 
 </details>
@@ -128,7 +128,7 @@
 
 - **整理矩陣資料夾**（可從 **開啟既有結果** 重開特定版本）：`analysis_matrix.tsv`（統計用矩陣）、`feature_decisions.tsv`（每步去留原因）、`same_compound_relations.tsv`／`same_compound_review.tsv`（同化合物收斂關係）、`sample_metadata.tsv`、`matrix_curation_summary.json`。
 - **統計資料夾** `statistics_<日期>_<時間>/`（在整理矩陣資料夾內）：`matrices/` 是各前處理階段的矩陣，每個分析一個子資料夾（如 `pca/scores.tsv`；火山圖每對一個編號子資料夾，如 `volcano/1/features.tsv`），`comparisons.csv` 把每個特徵在各對的 log2FC、FDR 與是否顯著並排成一列（可直接用 Excel 開；無法檢定的格子留白），`statistics_summary.json` 記錄設定與各分析狀態。
-- **Delta Mass 方法**：結果不產生矩陣，按 **檢閱候選** 查看並可按 **讀取 XIC** 抽看單針曲線；輸出包含 `delta_mass_candidates.csv` 與 `discovery.sqlite`（複合方法另有 `cid_nl_dR/discovery.sqlite`）。
+- **Delta Mass 方法**：結果不產生矩陣，按 **檢閱候選** 查看並可按 **讀取 XIC** 抽看單針曲線；輸出包含 `delta_mass_candidates.csv` 與 `discovery.sqlite`（複合方法另有 `cid_nl/discovery.sqlite`）。
 
 </details>
 

@@ -312,6 +312,37 @@ def test_selected_raw_matches_the_single_file_baseline(tmp_path, raw_cli_case):
     assert _dump(selected) == _dump(baseline)
 
 
+@pytest.mark.parametrize(
+    ("composite", "ratio_max", "signal_gate", "mass_policy"),
+    [(True, 0.6, False, "none")],
+)
+def test_composite_joins_only_peaks_of_the_neutral_loss_it_names(
+    tmp_path, raw_cli_case, capsys
+):
+    raw_dir, preset, evidence, _, opened = raw_cli_case
+    preset.write_text(
+        preset.read_text()
+        .replace('"DNA_dR"', '"ribose"')
+        .replace("116.0474", "132.0423"),
+        encoding="utf-8",
+    )
+    output = tmp_path / "result"
+    args = ["--raw-dir", str(raw_dir), "--dll-dir", str(tmp_path)]
+    args += ["--preset", str(preset), "--output-dir", str(output), *evidence]
+    assert main(args) == 2
+    assert "did not search the preset's neutral loss ribose" in capsys.readouterr().err
+    assert not opened
+
+    with closing(sqlite3.connect(evidence[1])) as db:
+        db.execute("INSERT INTO tags VALUES ('RNA_ribose', 132.0423, 1)")
+        db.commit()
+    assert main(args) == 0
+    with (output / "delta_mass_candidates.csv").open(
+        newline="", encoding="utf-8-sig"
+    ) as handle:
+        assert [r["cid_nl_peak_id"] for r in csv.DictReader(handle)] == [""]
+
+
 def _dump(directory):
     with closing(sqlite3.connect(directory / DISCOVERY_ARTIFACT_NAME)) as db:
         return list(db.iterdump())
@@ -334,9 +365,6 @@ def test_cid_nl_join_records_unmatched_reason_and_reproduces_from_published_tabl
             status=status,
             peak_mz=mz,
             ms1_apex_rt=rt,
-            matched_tag_names=(
-                ("Other",) if peak_id == "unrelated-tag" else ("DNA_dR",)
-            ),
         )
         for sample, peak_id, status, mz, rt in (
             ("edge", "matched", "admitted", edge_peak_mz, 2.0),
@@ -344,7 +372,6 @@ def test_cid_nl_join_records_unmatched_reason_and_reproduces_from_published_tabl
             ("crowded", "split", "multiply_charged", 500.0, 3.1),
             ("late", "late-peak", "admitted", 600.0, 5.0),
             ("alone", "other-ion", "admitted", 700.0, 2.0),
-            ("alone", "unrelated-tag", "admitted", 800.0, 2.0),
         )
     )
     settings = DeltaMassPatternSettings(

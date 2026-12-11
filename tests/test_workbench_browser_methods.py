@@ -377,12 +377,9 @@ def test_untargeted_delta_mass_method_edits_with_shared_terms(workbench, tmp_pat
     page.locator("#method-cid-on").check()
     expect(page.locator("#method-combine-field")).to_be_hidden()
     expect(page.locator("#method-combine-fixed")).to_have_text("組合：兩者都要符合")
-    expect(
-        dialog.get_by_role("spinbutton", name="中性丟失 Da（第 1 列）")
-    ).to_be_disabled()
-    expect(page.locator("#method-cid-body")).to_contain_text(
-        "固定為 DNA_dR 116.0474 Da"
-    )
+    expect(dialog.get_by_role("button", name="＋ 中性丟失")).to_have_count(0)
+    dialog.get_by_role("textbox", name="中性丟失名稱（第 1 列）").fill("RNA_ribose")
+    dialog.get_by_role("spinbutton", name="中性丟失 Da（第 1 列）").fill("132.0423")
     expect(advanced).to_have_attribute("open", "")
     dialog.get_by_role("button", name="＋ 伴隨離子").click()
     added = dialog.get_by_role("textbox", name="Δm/z（第 4 個伴隨離子）")
@@ -400,6 +397,9 @@ def test_untargeted_delta_mass_method_edits_with_shared_terms(workbench, tmp_pat
     builtin = apply_to_delta_mass_discovery(load_preset("pt_pattern"))
     edited = apply_to_delta_mass_discovery(preset)
     assert preset.combine_mode == "intersection"
+    assert [(t.name, t.value) for t in preset.tags if t.strategy == "neutral_loss"] == [
+        ("RNA_ribose", 132.0423)
+    ]
     assert edited.min_shape_r == 0.85
     assert edited.positions == builtin.positions
     assert edited.anchor_positions == builtin.anchor_positions
@@ -415,6 +415,12 @@ def test_untargeted_delta_mass_method_edits_with_shared_terms(workbench, tmp_pat
     dialog.get_by_role("button", name="＋ 中性丟失").click()
     expect(page.locator("#method-combine-field")).to_be_visible()
     page.locator("#method-combine").select_option("any")
+    page.locator("#method-dm-on").check()
+    page.locator("#method-apply").click()
+    expect(page.locator("#method-error")).to_contain_text("只能用一個中性丟失")
+    dialog.get_by_role("button", name="移除第 2 個中性丟失").click()
+    page.locator("#method-apply").click()
+    expect(dialog).not_to_be_visible()
 
 
 def test_unchanged_delta_mass_method_keeps_the_base_ion_roles(workbench, tmp_path):

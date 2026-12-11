@@ -29,7 +29,7 @@
 
 ## 關鍵協作與邊界
 
-- **Untargeted 階段路由**：[`UntargetedAnalysis`](../../xic_extractor/applications/untargeted/full_analysis.py) 路由 `FullAnalysisRequest`（Workbench 只轉接與呈現）。CID-NL 走 Discovery → Alignment/Backfill → Matrix；Delta Mass 產出診斷（dR 複合由 CID-NL Discovery 產 `discovery.sqlite` 交給 Delta Mass 讀取，下載用候選表非交接媒介）。
+- **Untargeted 階段路由**：[`UntargetedAnalysis`](../../xic_extractor/applications/untargeted/full_analysis.py) 路由 `FullAnalysisRequest`（Workbench 只轉接與呈現）。CID-NL 走 Discovery → Alignment/Backfill → Matrix；Delta Mass 產出診斷（複合方法先以其中性丟失跑 CID-NL Discovery，產 `discovery.sqlite` 交給 Delta Mass 讀取，下載用候選表非交接媒介）。
 - **可下載檔案清單**：由 [Alignment publisher](../../xic_extractor/applications/untargeted/publication.py) 回傳已提交路徑（含多批對照表）；Workbench 直接顯示而不靠檔名猜測，僅供 replay 的檔案不列下載。
 - **跨切模組與綁定核對**：
   - `samples/metadata.py` 負責 `SampleMetadata` 解析與角色推斷；`matrix_curation/` 負責發布後整理。

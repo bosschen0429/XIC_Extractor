@@ -115,7 +115,7 @@ def _product_files(root: Path) -> tuple[set[str], list[str]]:
 
     files = (
         present(root, _ALIGNMENT_FILES | _DISCOVERY_FILES | {"sample_metadata.tsv"})
-        | present(root / "cid_nl_dR", {DISCOVERY_ARTIFACT_NAME})
+        | present(root / "cid_nl", {DISCOVERY_ARTIFACT_NAME})
         | present(root / "alignment", _ALIGNMENT_FILES)
         | present(root / "discovery", _DISCOVERY_FILES)
     )

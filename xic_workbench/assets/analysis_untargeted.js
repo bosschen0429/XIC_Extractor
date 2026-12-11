@@ -27,6 +27,7 @@ import {
   shareRawDir,
 } from "./analysis_ui.js";
 
+const DEFAULT_LOSS = { name: "DNA_dR", neutral_loss_da: 116.0474 };
 let methodDraft = null;
 let editorBaseline = null;
 let editorSession = null;
@@ -228,7 +229,7 @@ function editorFromDraft(draft) {
     cidOn: losses.length > 0,
     losses: losses.length
       ? losses
-      : [{ name: "DNA_dR", neutral_loss_da: 116.0474 }],
+      : [{ ...DEFAULT_LOSS }],
     dmOn: Boolean(dmTag),
     dmTag: dmTag || { name: "Delta Mass", pattern_id: "delta_mass" },
     base: null,
@@ -370,6 +371,8 @@ function editorError(editor) {
     return "請至少啟用 CID-NL 或 Delta Mass。";
   if (editor.cidOn) {
     if (!editor.losses.length) return "CID-NL：請至少加入一個中性丟失。";
+    if (editor.dmOn && editor.losses.length > 1)
+      return "CID-NL：搭配 Delta Mass 時只能用一個中性丟失，請移除其他列。";
     for (const loss of editor.losses)
       if (!loss.name.trim() || !(loss.neutral_loss_da > 0))
         return "CID-NL：每個中性丟失須有名稱與大於 0 的 Da。";
@@ -383,21 +386,17 @@ function editorError(editor) {
   }
   return "";
 }
-const DELTA_MASS_LOSS = { name: "DNA_dR", neutral_loss_da: 116.0474 };
 const NEW_METHOD = {
   name: "新方法",
   description: "",
   combine_mode: "single",
-  tags: [{ enabled: true, strategy: "neutral_loss", ...DELTA_MASS_LOSS }],
+  tags: [{ enabled: true, strategy: "neutral_loss", ...DEFAULT_LOSS }],
   overrides: {},
 };
 const bothEvidence = () => methodDraft.dmOn && methodDraft.cidOn;
 function renderCombine() {
   const both = bothEvidence();
-  if (both) {
-    methodDraft.combine = "all";
-    methodDraft.losses = [{ ...DELTA_MASS_LOSS }];
-  }
+  if (both) methodDraft.combine = "all";
   $("method-combine-field").hidden =
     both || !(methodDraft.cidOn && methodDraft.losses.length > 1);
   $("method-combine-fixed").hidden = !both;
@@ -416,16 +415,13 @@ function renderCidCard() {
   ])
     head.append(el("th", text, cls));
   table.append(head);
-  const locked = bothEvidence();
   methodDraft.losses.forEach((loss, index) => {
     const row = el("tr");
     const name = el("input");
-    name.disabled = locked;
     name.value = loss.name;
     name.setAttribute("aria-label", `中性丟失名稱（第 ${index + 1} 列）`);
     name.oninput = () => (loss.name = name.value);
     const value = el("input");
-    value.disabled = locked;
     value.type = "number";
     value.step = "any";
     value.value = loss.neutral_loss_da ?? "";
@@ -442,7 +438,6 @@ function renderCidCard() {
       "x",
     );
     remove.setAttribute("aria-label", `移除第 ${index + 1} 個中性丟失`);
-    remove.hidden = locked;
     for (const [node, cls] of [
       [name, ""],
       [value, "num"],
@@ -460,12 +455,8 @@ function renderCidCard() {
   });
   body.replaceChildren(
     table,
-    locked
-      ? el(
-          "p",
-          "搭配 Delta Mass 時固定為 DNA_dR 116.0474 Da。",
-          "subtle",
-        )
+    bothEvidence() && methodDraft.losses.length
+      ? el("p", "搭配 Delta Mass 時只能用一個中性丟失。", "subtle")
       : add,
   );
 }

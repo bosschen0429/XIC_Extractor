@@ -77,9 +77,6 @@ DELTA_MASS_DISCOVERY_OVERRIDE_KEYS = frozenset(
     }
 )
 
-_DELTA_MASS_NEUTRAL_LOSS_TAG = "DNA_dR"
-_DELTA_MASS_NEUTRAL_LOSS_DA = 116.0474
-
 STANDARD_PEAK_NORMAL_ROUTE_RETIRED_MESSAGE = (
     "Standard Peak and backfill-expansion product routes are retired from normal "
     "presets; retained Standard Peak capabilities are diagnostic-only"
@@ -267,9 +264,7 @@ def validate_delta_mass_preset_tags(
     """Accept only the two Delta Mass configurations implemented end-to-end.
 
     The pipeline supports one configured delta-mass pattern, optionally
-    intersected with DNA_dR. Keeping this validator shared by loader/apply prevents a
-    syntactically valid preset from silently selecting the pipeline's hard-coded
-    DNA_dR join under a different neutral-loss name or mass.
+    intersected with one neutral loss: a candidate records a single CID-NL peak.
     """
     delta_mass_tags = [tag for tag in tags if tag.strategy == "delta_mass"]
     neutral_loss_tags = [tag for tag in tags if tag.strategy == "neutral_loss"]
@@ -317,21 +312,13 @@ def validate_delta_mass_preset_tags(
             "a composite delta_mass preset supports exactly two tags: one "
             "'delta_mass' tag and one 'neutral_loss' tag"
         )
-    neutral_loss_tag = neutral_loss_tags[0]
+    neutral_loss_da = neutral_loss_tags[0].value
     if (
-        neutral_loss_tag.name != _DELTA_MASS_NEUTRAL_LOSS_TAG
-        or neutral_loss_tag.value is None
-        or not math.isclose(
-            neutral_loss_tag.value,
-            _DELTA_MASS_NEUTRAL_LOSS_DA,
-            rel_tol=0.0,
-            abs_tol=1e-9,
-        )
+        neutral_loss_da is None
+        or not math.isfinite(neutral_loss_da)
+        or neutral_loss_da <= 0
     ):
-        raise PresetError(
-            "a composite delta_mass preset currently requires exactly "
-            "neutral_loss name='DNA_dR' and value=116.0474"
-        )
+        raise PresetError("neutral_loss value must be finite and positive")
 
 
 def _parse_discovery_overrides(

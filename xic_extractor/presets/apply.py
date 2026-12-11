@@ -232,13 +232,7 @@ def apply_to_alignment(preset: Preset) -> AlignmentConfig:
 
 
 def _neutral_loss_value(tag: PresetTag) -> float:
-    """Return a neutral-loss tag's numeric value.
-
-    Only reachable from ``apply_to_discovery()`` after it has already
-    rejected any ``delta_mass`` tag, so every remaining tag is
-    ``strategy == "neutral_loss"``, for which the loader (``_parse_neutral_loss_tag``)
-    guarantees ``value`` is a finite float, never ``None``.
-    """
+    """Return the numeric value of a ``strategy == "neutral_loss"`` tag."""
     if tag.value is None:
         raise PresetError(f"tag {tag.name!r} is missing a neutral-loss value")
     return tag.value
