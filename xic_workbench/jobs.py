@@ -337,7 +337,8 @@ class AnalysisJobs:
             if self._response is None:
                 self._response = ResponseSeries()
             return self._response.inspect(
-                *response_inputs(values),
+                Path(_text(values.get("raw_dir"), "監測資料夾")),
+                _optional_path(values.get("reference_file")),
                 Path(_text(values.get("dll_dir"), "RawFileReader DLL 資料夾")),
                 self._progress,
                 self._cancel.is_set,
@@ -590,14 +591,6 @@ def present_untargeted_result(result: dict[str, Any]) -> dict[str, Any]:
             )
             result["overview_warning"] = "矩陣已發布；完成時未能載入檢閱摘要。"
     return result
-
-
-def response_inputs(values: dict[str, Any]) -> tuple[Path, str, Path | None]:
-    return (
-        Path(_text(values.get("raw_dir"), "監測資料夾")),
-        str(values.get("prefix") or "").strip(),
-        _optional_path(values.get("reference_file")),
-    )
 
 
 def _optional_path(value: object) -> Path | None:

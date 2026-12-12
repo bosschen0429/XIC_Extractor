@@ -200,13 +200,9 @@
       <section id="tool-response" class="status-mode" aria-label="訊號穩定性" hidden>
         <div class="tool-head">
           <p class="subtle">僅供排查 · Lumos 60 分鐘正離子 Full MS</p>
-          <div class="button-row">
-            <button type="button" id="response-watch" form="response-form" title="只在此分頁開啟時運作，逐針讀取已完成的 RAW" data-analysis-idle>開始自動監測</button>
-            <button type="button" id="response-stop" hidden>停止自動監測</button>
-            <button type="button" id="response-start" form="response-form" class="primary" data-analysis-idle>
-              <svg class="icon"><use href="#i-play" /></svg>檢查訊號
-            </button>
-          </div>
+          <button type="button" id="response-start" form="response-form" class="primary" data-analysis-idle>
+            <svg class="icon"><use href="#i-play" /></svg>檢查訊號
+          </button>
         </div>
         <form id="response-form">
           <div class="path-line">
@@ -219,19 +215,14 @@
             比較範本內標
           </label>
           <details id="response-options">
-            <summary>歷史 QC 與同條件樣本</summary>
+            <summary>歷史 QC</summary>
             <div class="path-line">
               <label for="response-history">歷史 QC RAW</label>
               <input id="response-history" class="path" placeholder="選其他批次已知正常的 QC，留空用本批最早四針" data-analysis-idle />
               <button type="button" data-browse="response-history" data-kind="raw" aria-label="瀏覽歷史 QC" data-analysis-idle>瀏覽</button>
             </div>
-            <div class="path-line">
-              <label for="response-prefix">樣本檔名前綴</label>
-              <input id="response-prefix" placeholder="選填，僅比較相同前綴的樣本，與 QC 分開" data-analysis-idle />
-            </div>
           </details>
         </form>
-        <p class="subtle" id="response-state" role="status" hidden></p>
         <p id="response-error" class="inline-status error" role="alert" hidden></p>
         <div class="job-slot" data-job-slot="response"></div>
         <section id="response-result" class="tool-result" aria-label="跨針訊號比較" hidden></section>

@@ -70,10 +70,9 @@ function plot(svg, seek, data, flagged, index, gutter) {
   const thumbRadius = 8;
   seek.style.marginInlineStart = (x(windows[0].end) - thumbRadius) + "px";
   seek.style.marginInlineEnd = (width - x(windows.at(-1).end) - thumbRadius) + "px";
-  const series = windows.concat(data.peer?.windows ?? []);
-  const extent = Math.max(10, ...series.map((w) => Math.abs(w.ppm ?? 0)));
+  const extent = Math.max(10, ...windows.map((w) => Math.abs(w.ppm ?? 0)));
   const max = Math.ceil(extent / 10) * 10;
-  const min = series.some((w) => w.ppm < -10) ? -max : -10;
+  const min = windows.some((w) => w.ppm < -10) ? -max : -10;
   const y = (v) => top + (bottom - top) * (max - v) / (max - min);
   const marks = [];
   const line = (a, b, c, d, cls) =>
@@ -142,19 +141,6 @@ function plot(svg, seek, data, flagged, index, gutter) {
     flag.append(svgNode("title", {}, "個別離子警示"));
     return flag;
   });
-  if (data.peer) {
-    let peerPath = "";
-    data.peer.windows.forEach((w, i, values) => {
-      if (w.ppm == null) return;
-      const prev = values[i - 1];
-      peerPath += (prev?.ppm == null ? "M" : "L") + x(w.end) + " " + y(w.ppm);
-      if (isHigh(w.ppm) || (prev?.ppm == null && values[i + 1]?.ppm == null))
-        marks.push(svgNode("circle", {
-          cx:x(w.end), cy:y(w.ppm), r:3, class:isHigh(w.ppm) ? "mr-peer-dot mr-high" : "mr-peer-dot",
-        }));
-    });
-    marks.push(svgNode("path", {d:peerPath, class:"mr-peer-line"}));
-  }
   windows.forEach((w, i) => {
     if (w.ppm == null) return;
     if (isHigh(w.ppm)) {
@@ -205,13 +191,11 @@ function plot(svg, seek, data, flagged, index, gutter) {
 
 function referenceNames(data) {
   const details = element("details", undefined, "mr-references");
-  const note = data.isFixed
-    ? "使用跨批次固定的實測參考值。m/z 252 僅代表質量訊號，來源和化合物身分未確認。"
-    : "僅依 MS1 質量與空白背景列出可能例子，未確認化合物身分。偏移以參考組實測中位數為準。";
+  const note = "僅依 MS1 質量與空白背景列出可能例子，未確認化合物身分。偏移以參考組實測中位數為準。";
   details.append(element("summary", "參考離子"),
     element("p", note, "subtle"));
   const { wrap, body } = scrollTable(["候選", "搜尋 m/z",
-    data.isFixed ? "固定參考 m/z" : "參考中位數 m/z", "可能的背景物", "離子形式"], "mr-names");
+    "參考中位數 m/z", "可能的背景物", "離子形式"], "mr-names");
   for (const [i, ref] of data.references.entries()) {
     const row = body.insertRow();
     row.append(element("th", refLabel(data, i)),
@@ -228,8 +212,7 @@ function evidenceTable(data, choose) {
   const details = element("details");
   details.append(element("summary", "各區間數值"));
   const { wrap: scroll, head: header, body } = scrollTable(["結束 RT (min)", "共同偏移 (ppm)",
-    "提醒", "MS1 張數", "末張編號", "間隔 (s)", "泵壓 (psi)", "管柱溫度 (°C)",
-    ...(data.peer ? ["對照針 (ppm)"] : [])]);
+    "提醒", "MS1 張數", "末張編號", "間隔 (s)", "泵壓 (psi)", "管柱溫度 (°C)"]);
   data.references.forEach((ref, i) => {
     const th = element("th", refLabel(data, i, "補充"));
     th.append(element("br"), document.createTextNode(ref.center.toFixed(5)));
@@ -255,7 +238,6 @@ function evidenceTable(data, choose) {
     for (const value of [warningLabel(w), w.scan_count, w.last_scan ?? "—",
       ui.fmt(w.interval_s, 2), ui.fmt(w.pressure_psi, 0), ui.fmt(w.temperature_c, 2)])
       row.append(element("td", value, "num"));
-    if (data.peer) row.append(ppmCell(data.peer.windows[index]?.ppm));
     row.append(...w.ions.map(ppmCell));
     return time;
   });
@@ -289,87 +271,33 @@ function evidenceTable(data, choose) {
   return {details, select};
 }
 
-const active = new WeakMap();
+const cleanup = new WeakMap();
 
-function fixedView(raw, pinned) {
-  const peer = pinned && pinned.raw_file !== raw.raw_file ? pinned : null;
-  return {
-    ...raw, isFixed:true, peer, references:raw.fixed_references,
-    primary_count:raw.fixed_references.length,
-    windows:raw.windows.map((w) => ({ ...w, ...w.fixed, supplemented:false })),
-  };
-}
-
-function readingStatus(w, data) {
+function readingStatus(w) {
   if (!w.scan_count) return "此區間無 MS1 掃描";
   if (w.ppm != null) return signed(w.ppm) + " ppm";
   const available = w.ions.filter((value) => value != null).length;
   if (!available) return "無可用參考訊號";
   if (available === 1) return "僅 1 個參考訊號";
-  return data.isFixed ? "偏移不一致（相差 > " + data.agreement_ppm + " ppm）" : "偏移不一致";
+  return "偏移不一致";
 }
 
-export function renderReplay(host, raw) {
-  const previous = active.get(host);
-  const state = { pinned:previous?.pinned };
-  previous?.release();
-  active.set(host, state);
-  function show(fixed, index) {
-    state.release?.();
-    state.fixed = fixed;
-    const data = fixed ? fixedView(raw, state.pinned) : raw;
-    const actions = element("div", undefined, "mr-modes");
-    function control(label, handle, pressed, alternate, note) {
-      const b = button(label, () => {
-        handle();
-        host.querySelector('.mr-modes [aria-pressed="true"]')?.focus({preventScroll:true});
-      });
-      if (pressed != null) b.setAttribute("aria-pressed", String(pressed));
-      if (pressed === false) {
-        const count = events(alternate).length;
-        if (count) b.append(element("span", " · " + count + " 段持續偏移", "mr-other-alert"));
-        if (note) b.append(element("span", " · " + note, "subtle"));
-      }
-      actions.append(b);
-    }
-    control("方法參考", () => show(false, state.index), !fixed, raw.windows);
-    control("跨批次固定參考", () => show(true, state.index), fixed, raw.windows.map(w => w.fixed),
-      state.pinned ? "對照中" : "");
-    if (fixed) {
-      if (!state.pinned) {
-        control("設為對照針", () => {
-          state.pinned = {
-            name:raw.name, raw_file:raw.raw_file,
-            windows:data.windows.map(({end, ppm}) => ({end, ppm})),
-          };
-          show(true, state.index);
-        });
-      } else {
-        control("清除對照", () => {
-          state.pinned = null;
-          show(true, state.index);
-        });
-      }
-    }
-    state.release = renderView(host, data, actions, state, index);
-  }
-  show(!!state.pinned && previous.fixed, state.pinned ? previous.index : null);
+export function renderReplay(host, data) {
+  cleanup.get(host)?.();
+  cleanup.set(host, renderView(host, data));
 }
 
-function renderView(host, data, actions, state, index) {
+function renderView(host, data) {
   const {windows, panel, name} = data;
   const groups = events(windows);
   const ready = windows.filter((w) => w.ppm != null).length;
   const heading = element("div", undefined, "mr-heading");
   const currentFile = element("strong", name);
-  currentFile.title = data.raw_file + "\n" + (data.isFixed
-    ? "D5 ＋ m/z 252.1099 · 相差 ≤ " + data.agreement_ppm + " ppm 才取平均" : "參考組 " + panel);
-  const scope = element("span", undefined, "subtle");
+  currentFile.title = data.raw_file + "\n參考組 " + panel;
+  const scope = element("span", panel, "subtle");
   const file = element("div", undefined, "status-title");
   file.append(currentFile, scope);
-  heading.append(file, actions);
-  const comparison = element("div", undefined, "mr-comparison");
-  if (data.peer) comparison.title = data.peer.raw_file;
+  heading.append(file);
   const summary = element("div", undefined, "status-summary");
   const finding = !ready ? "無法判讀" : groups.length ? groups.length + " 段持續偏移" : "未見持續偏移";
   summary.dataset.attention = String(!!groups.length);
@@ -391,7 +319,7 @@ function renderView(host, data, actions, state, index) {
   reading.append(time, status, ionNote);
   function read(w) {
     time.textContent = minutes(w.end) + " min";
-    status.textContent = readingStatus(w, data);
+    status.textContent = readingStatus(w);
     status.classList.toggle("mr-high", isHigh(w.ppm));
     reading.dataset.attention = String(w.alert);
     const highIons = ionWarning(w)
@@ -403,7 +331,7 @@ function renderView(host, data, actions, state, index) {
     ionNote.textContent = highIons.length ? "▾ " + highIons.join("、") : "";
   }
   const layouts = new Map(windows.map((w, i) => [
-    w.ppm == null ? readingStatus(w, data) : ionWarning(w) ? "ion-" + w.ions.filter(isHigh).length : "", i,
+    w.ppm == null ? readingStatus(w) : ionWarning(w) ? "ion-" + w.ions.filter(isHigh).length : "", i,
   ]));
   const flagged = windows.flatMap((w,i) => ionWarning(w) ? [i] : []);
   const instrument = element("div", undefined, "mr-instrument");
@@ -422,16 +350,9 @@ function renderView(host, data, actions, state, index) {
     cell.append(label, value);
     return [{cell, value, extra, i}];
   });
-  const peer = [element("span"), element("strong"), element("span")];
-  if (data.peer) {
-    peer[0].textContent = "對照針 · " + data.peer.name;
-    comparison.append(...peer);
-  }
   const evidence = evidenceTable(data, choose);
   const longest = groups.reduce((a,b) => !a || b.end-b.start > a.end-a.start ? b : a, null);
-  let selected = index == null
-    ? longest?.start ?? Math.max(0,windows.findIndex((w)=>w.ppm!=null))
-    : Math.min(index, windows.length - 1);
+  let selected = longest?.start ?? Math.max(0, windows.findIndex((w) => w.ppm != null));
   let graph, shown;
   function display(index, preview = false) {
     if (preview && index === shown) return;
@@ -440,9 +361,8 @@ function renderView(host, data, actions, state, index) {
     seek.value = index;
     graph?.highlight(index);
     seek.setAttribute("aria-valuetext",
-      [minutes(w.end) + " 分鐘", readingStatus(w, data), warningLabel(w)].filter(Boolean).join("，"));
+      [minutes(w.end) + " 分鐘", readingStatus(w), warningLabel(w)].filter(Boolean).join("，"));
     if (!preview) {
-      state.index = index;
       evidence.select(index);
       groups.forEach(({start,end}, i) => {
         if (index >= start && index <= end) jumpButtons[i].setAttribute("aria-current", "time");
@@ -450,14 +370,6 @@ function renderView(host, data, actions, state, index) {
       });
     }
     read(w);
-    if (data.peer) {
-      const other = data.peer.windows[index]?.ppm;
-      const delta = other != null && w.ppm != null ? w.ppm - other : null;
-      peer[1].textContent = other == null ? "無法判讀" : signed(other) + " ppm";
-      peer[1].classList.toggle("mr-high", isHigh(other));
-      peer[2].textContent = delta == null ? "\u00a0" : "本針 − 對照　" + signed(delta) + " ppm";
-      peer[2].classList.toggle("mr-high", isHigh(delta));
-    }
     instruments(w);
     for (const {cell, value, extra, i} of cards) {
       const idle = extra && !w.supplemented;
@@ -480,17 +392,11 @@ function renderView(host, data, actions, state, index) {
   svg.onclick = (e) => { if (graph) choose(graph.nearest(e)); };
   host.classList.add("ms-replay");
   host.hidden = false;
-  if (data.isFixed && state.pinned && !data.peer)
-    scope.append(element("strong", "已設為對照針，請讀取另一針"));
-  else if (data.isFixed)
-    scope.textContent = "D5 ＋ m/z 252.1099";
-  else
-    scope.textContent = panel;
   const tracks = element("div", undefined, "mr-tracks");
   tracks.append(svg, seek, reading, instrument);
   const more = element("div", undefined, "status-more");
   more.append(referenceNames(data), evidence.details);
-  host.replaceChildren(heading, summary, tracks, ...(data.peer ? [comparison] : []), ions, more);
+  host.replaceChildren(heading, summary, tracks, ions, more);
   const resize = new ResizeObserver(() => {
     const wide = svg.clientWidth >= 640;
     host.classList.toggle("mr-wide", wide);

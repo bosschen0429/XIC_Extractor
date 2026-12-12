@@ -429,8 +429,7 @@
   gap: 1rem;
   min-width: 0;
 }
-[data-status-mode][aria-pressed="true"],
-.mr-modes [aria-pressed="true"] {
+[data-status-mode][aria-pressed="true"] {
   background: var(--accent-soft);
   color: var(--accent);
   border-color: var(--accent-line);
@@ -557,7 +556,6 @@
   stroke: var(--surface);
   stroke-width: 2;
 }
-.rs-trend .rs-role { fill: var(--subtle); }
 .rs-trend .rs-zero { fill: var(--border); }
 .rs-trend .rs-cell { fill: var(--line); }
 .rs-trend .rs-pending {
@@ -601,8 +599,6 @@
   font-variant-numeric: tabular-nums;
 }
 .ms-replay .mr-heading,
-.ms-replay .mr-comparison,
-.ms-replay .mr-modes,
 .ms-replay .mr-reading,
 .ms-replay .mr-jumps,
 .ms-replay .mr-instrument,
@@ -621,26 +617,6 @@
   overflow-wrap: anywhere;
 }
 .ms-replay .mr-heading .status-title { flex: 1 1 16rem; }
-.ms-replay .mr-modes { gap: 0.375rem; }
-.ms-replay .mr-other-alert {
-  color: var(--warn);
-  font-weight: 700;
-}
-.ms-replay .mr-modes button {
-  min-height: 2rem;
-  padding: 0.25rem 0.625rem;
-}
-.ms-replay .mr-comparison {
-  overflow-wrap: anywhere;
-  padding: 0.5rem 0.75rem;
-  background: var(--surface-2);
-  border-radius: var(--radius-sm);
-}
-.ms-replay .mr-comparison::before {
-  content: "";
-  width: 1rem;
-  border-top: 2px dashed var(--subtle);
-}
 .status-summary { color: var(--subtle); }
 .status-summary strong {
   color: var(--ink);
@@ -678,8 +654,6 @@
 .ms-replay .mr-reading[data-attention="true"] { color: var(--warn); }
 .ms-replay .mr-reading :empty,
 .ms-replay .mr-instrument > div:empty { display: none; }
-.ms-replay .mr-comparison strong { min-width: 5.5rem; }
-.ms-replay .mr-comparison strong + span { min-width: 12rem; }
 .ms-replay:not(.mr-wide) .mr-instrument {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
@@ -731,17 +705,6 @@
   stroke-width: 2;
   fill: none;
   stroke-linejoin: round;
-}
-.ms-replay .mr-peer-line {
-  fill: none;
-  stroke: var(--subtle);
-  stroke-width: 2;
-  stroke-dasharray: 7 4;
-}
-.ms-replay .mr-peer-dot {
-  fill: var(--subtle);
-  stroke: var(--surface);
-  stroke-width: 1;
 }
 .ms-replay .mr-dot, .ms-replay .mr-point {
   fill: var(--accent);
@@ -825,7 +788,6 @@
   white-space: normal;
 }
 .ms-replay .mr-names .num { text-align: right; }
-.ms-replay .mr-comparison .mr-high,
 .ms-replay .mr-reading .mr-high,
 .ms-replay .timeline-table td.mr-high,
 #response-result .rs-low {
@@ -888,7 +850,7 @@
   color: var(--accent);
 }
 @media (forced-colors: active) {
-  .ms-replay .mr-plot line, .ms-replay .mr-cursor, .ms-replay .mr-curve, .ms-replay .mr-peer-line { stroke: CanvasText; }
+  .ms-replay .mr-plot line, .ms-replay .mr-cursor, .ms-replay .mr-curve { stroke: CanvasText; }
   .ms-replay .mr-plot text { fill: CanvasText; }
   .ms-replay .mr-plot line.mr-high { stroke: Highlight; }
   .ms-replay .mr-plot circle.mr-high, .ms-replay .mr-ion-flag { fill: Highlight; }

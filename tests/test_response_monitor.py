@@ -15,11 +15,10 @@ from xic_extractor.diagnostics.response_monitor import (
 from xic_extractor.spectra.ms1_scan_index import MS1Scan
 
 
-def injection(i, areas, role="qc"):
+def injection(i, areas):
     return Injection(
         f"{i}.raw",
         f"2026-08-01T{i:02}:00",
-        role,
         "A",
         ((0.0, 5.0),),
         tuple(areas),
@@ -47,13 +46,12 @@ def test_baselines_never_include_the_current_or_future_injection():
     assert results[-1]["low_count"] == 2
 
 
-def test_qc_and_samples_and_gradients_do_not_share_rolling_history():
+def test_different_gradients_do_not_share_rolling_history():
     first = [injection(i, [100]) for i in range(4)]
     changed = replace(injection(5, [20]), gradient=((0.0, 90.0),))
-    results = compare_response([*first, injection(4, [10], "sample"), changed])
-    for row in results[-2:]:
-        assert row["signals"][0]["fixed"] is None
-        assert row["signals"][0]["recent"] is None
+    results = compare_response([*first, changed])
+    assert results[-1]["signals"][0]["fixed"] is None
+    assert results[-1]["signals"][0]["recent"] is None
     history = replace(injection(0, [200]), name="prior.raw", stamp="2025-01-01")
     rows = compare_response([*first, changed], history)
     assert rows[0]["signals"][0]["fixed"] == 50
@@ -123,7 +121,6 @@ def test_monitor_uses_shared_peak_and_never_substitutes_a_competing_peak(
     def inspect(enabled):
         return session.inspect(
             tmp_path,
-            "",
             None,
             tmp_path,
             lambda *a: None,
@@ -151,15 +148,11 @@ def test_monitor_uses_shared_peak_and_never_substitutes_a_competing_peak(
 
 def test_history_is_not_replaced_by_batch_when_incompatible_or_later():
     prior = [injection(i, [100]) for i in range(5)]
-    sample = [
-        replace(injection(i, [300], "sample"), name=f"S{i}.raw") for i in range(5)
-    ]
     future = injection(6, [500])
     for ref in (future, replace(future, stamp="2025", panel="B")):
-        results = compare_response([*prior, *sample][::-1], ref)
-        assert results[-2]["fixed_names"] == []
-        assert results[-2]["signals"][0]["recent"] == 100
-        assert results[-1]["signals"][0]["fixed"] == 100
+        results = compare_response(prior[::-1], ref)
+        assert results[-1]["fixed_names"] == []
+        assert results[-1]["signals"][0]["recent"] == 100
 
 
 def test_sparse_standards_and_background_do_not_create_false_loss():
@@ -184,9 +177,7 @@ def test_sparse_standards_and_background_do_not_create_false_loss():
     ]
 
 
-def test_monitor_uses_only_requested_cohort_and_waits_for_complete_files(
-    tmp_path, monkeypatch
-):
+def test_monitor_uses_only_qc_files_and_waits_for_complete_files(tmp_path, monkeypatch):
     from contextlib import nullcontext
     from types import SimpleNamespace
 
@@ -205,17 +196,16 @@ def test_monitor_uses_only_requested_cohort_and_waits_for_complete_files(
         "B_1",
     ]:
         (folder / f"{name}.raw").touch()
-    assert {p.stem for p in response_series.response_files(folder, "a_", None)} == {
+    assert {p.stem for p in response_series.response_files(folder, None)} == {
         "QC_sample_1",
         "pooled_QC2",
-        "A_1",
     }
     std = tmp_path / "SDO_LEK.raw"
     std.touch()
     with pytest.raises(ValueError, match="標準品"):
-        response_series.response_files(folder, "", std)
+        response_series.response_files(folder, std)
     with pytest.raises(ValueError, match="另一批"):
-        response_series.response_files(folder, "", folder / "pooled_QC2.raw")
+        response_series.response_files(folder, folder / "pooled_QC2.raw")
 
     def acquiring():
         raise AcquisitionInProgress()
@@ -228,19 +218,17 @@ def test_monitor_uses_only_requested_cohort_and_waits_for_complete_files(
     monitor = response_series.ResponseSeries()
 
     def inspect():
-        return monitor.inspect(
-            folder, "", None, tmp_path, lambda *a: None, lambda: False
-        )
+        return monitor.inspect(folder, None, tmp_path, lambda *a: None, lambda: False)
 
     first = inspect()
     assert first["rows"] == [] and len(first["waiting"]) == 2
     reads = []
 
-    def complete(path, role, dll, targets, config):
+    def complete(path, dll, targets, config):
         reads.append(path)
         if path.name == "pooled_QC2.raw" and not path.stat().st_size:
             path.write_bytes(b"more")
-        return replace(injection(1, [50] * len(targets), role), name=path.name)
+        return replace(injection(1, [50] * len(targets)), name=path.name)
 
     monkeypatch.setattr(response_series, "_measure_file", complete)
     changed = inspect()

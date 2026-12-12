@@ -43,28 +43,15 @@ def _revision(path: Path) -> str:
     return f"{info.st_size}-{info.st_mtime_ns}"
 
 
-def _role(path: Path, prefix: str) -> str | None:
-    role = infer_sample_role(None, path.stem)
-    if role == "qc":
-        return role
-    if (
-        role == "sample"
-        and prefix
-        and path.stem.casefold().startswith(prefix.casefold())
-    ):
-        return role
-    return None
-
-
-def response_files(
-    folder: Path, prefix: str, historical: Path | None
-) -> dict[Path, str]:
+def response_files(folder: Path, historical: Path | None) -> dict[Path, str]:
     if not folder.is_dir():
         raise ValueError("找不到要檢查的 RAW 資料夾。")
     files = {
         path: _revision(path)
         for path in folder.iterdir()
-        if path.suffix.lower() == ".raw" and path.is_file() and _role(path, prefix)
+        if path.suffix.lower() == ".raw"
+        and path.is_file()
+        and infer_sample_role(None, path.stem) == "qc"
     }
     if historical is not None:
         if historical.suffix.lower() != ".raw" or not historical.is_file():
@@ -119,7 +106,6 @@ def _standard_area(
 
 def _measure_file(
     path: Path,
-    role: str,
     dll: Path,
     targets: Sequence[Target],
     config: ExtractionConfig | None,
@@ -146,7 +132,6 @@ def _measure_file(
     return Injection(
         path.name,
         stamp.isoformat(),
-        role,
         panel.label,
         method.gradient,
         areas,
@@ -166,7 +151,6 @@ class ResponseSeries:
     def inspect(
         self,
         folder: Path,
-        prefix: str,
         historical: Path | None,
         dll: Path,
         progress: Callable[[int, int, str], None],
@@ -174,7 +158,7 @@ class ResponseSeries:
         *,
         include_istd: bool = False,
     ) -> dict[str, Any]:
-        files = response_files(folder, prefix, historical)
+        files = response_files(folder, historical)
         targets: list[Target] = []
         config = None
         if include_istd:
@@ -204,17 +188,14 @@ class ResponseSeries:
             progress(i, len(files), path.name)
             cached = self._cache.get(path)
             try:
-                role = "qc" if path == historical else _role(path, prefix)
-                assert role is not None
                 if (
                     cached
                     and cached[0] == revision
-                    and cached[1].role == role
                     and (not include_istd or cached[1].areas)
                 ):
                     row = cached[1] if include_istd else replace(cached[1], areas=())
                 else:
-                    row = _measure_file(path, role, dll, targets, config)
+                    row = _measure_file(path, dll, targets, config)
                     if _revision(path) != revision:
                         waiting.append(path.name)
                         continue
@@ -240,9 +221,7 @@ class ResponseSeries:
             row_data["raw_file"] = str(folder / row_data["name"])
         return dict(
             raw_dir=str(folder),
-            prefix=prefix,
             reference_file=str(historical) if historical else "",
-            revisions={str(p): v for p, v in files.items()},
             labels=[t.label for t in targets],
             background_labels=[
                 candidate.label if candidate else f"m/z {mz:.4f}"

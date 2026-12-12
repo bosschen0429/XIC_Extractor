@@ -1,80 +1,33 @@
 import { analysis, state } from "./analysis_state.js";
-import { $, api, bindJobButton, button, el, isBusy, scrollTable, svgNode } from "./analysis_ui.js";
+import { $, bindJobButton, button, el, isBusy, scrollTable, svgNode } from "./analysis_ui.js";
 import { isHigh, signed, warningPpm } from "./mass_replay.js";
 
 const fields = {
   raw_dir: "response-folder",
   reference_file: "response-history",
-  prefix: "response-prefix",
 };
 const inputs = () => ({
   ...Object.fromEntries(Object.entries(fields).map(([key, id]) => [key, $(id).value.trim()])),
   include_istd: $("response-istd").checked,
 });
-const pollSeconds = 30;
-let timer, checking = false, picked, resize, valuesOpen = false, seriesOpen = false;
-
-function watch(enabled) {
-  clearInterval(timer);
-  timer = enabled ? setInterval(poll, pollSeconds * 1000) : null;
-  $("response-watch").hidden = enabled;
-  $("response-stop").hidden = !enabled;
-  $("response-state").hidden = !enabled;
-  $("response-state").textContent = enabled
-    ? `監測中 · 每 ${pollSeconds} 秒檢查新檔，忙碌或檢閱結果時暫停`
-    : "";
-}
-
-function fail(error) {
-  watch(false);
-  $("response-error").textContent = error.message;
-  $("response-error").hidden = false;
-}
+let picked, resize, valuesOpen = false, seriesOpen = false;
 
 async function inspect() {
   $("response-error").hidden = true;
   try {
     await analysis.start("response", { ...inputs(), dll_dir: state.config.settings.dll_dir });
   } catch (error) {
-    fail(error);
-  }
-}
-
-const paused = () => isBusy() || document.body.dataset.mode === "result";
-
-async function poll() {
-  if (checking || paused() || !timer) return;
-  const session = timer;
-  checking = true;
-  try {
-    const { revisions } = await api("/api/response/status", inputs());
-    if (session !== timer || paused()) return;
-    const last = analysis.snapshot.results.response;
-    if (!last || last.waiting.length ||
-        Object.keys(revisions).length !== Object.keys(last.revisions).length ||
-        Object.entries(revisions).some(([path, rev]) => last.revisions[path] !== rev))
-      await inspect();
-  } catch (error) {
-    if (session === timer) fail(error);
-  } finally {
-    checking = false;
+    $("response-error").textContent = error.message;
+    $("response-error").hidden = false;
   }
 }
 
 export function bindResponse(readerReady) {
-  watch(false);
-  $("response-stop").onclick = () => watch(false);
   $("response-form").oninput = () => {
-    watch(false);
     $("response-error").hidden = $("response-result").hidden = true;
   };
   bindJobButton($("response-start"), () => {
     if (readerReady()) return inspect();
-  });
-  bindJobButton($("response-watch"), () => {
-    if (!readerReady()) return;
-    watch(true);
-    return inspect();
   });
 }
 
@@ -109,8 +62,6 @@ const warningKinds = [
 export function responseWarnings(row) {
   return warningKinds.flatMap(([kind, seen]) => seen(row) ? [kind] : []).join("、");
 }
-
-const roleName = row => row.role === "qc" ? "QC" : "樣本";
 
 const compared = row => row.signals.filter(s => s.fixed != null || s.recent != null).length;
 const uncompared = row => row.signals.some(s => s.measured) ? "基準不足" : "無可用峰";
@@ -187,7 +138,7 @@ function fillReadout(data, row, container) {
 }
 
 function fillValues(data, row, body, prefix) {
-  const useHistory = data.reference_file && row.role === "qc";
+  const useHistory = Boolean(data.reference_file);
   const short = names => names.map(name => displayName(name, prefix)).join("、");
   const baseline = row.fixed_names.length ? (useHistory ? row.fixed_names[0] : short(row.fixed_names)) :
     useHistory ? "歷史 QC 方法、梯度或時間不符，無法比較" : `尚未累積 ${data.reference_count} 針`;
@@ -212,7 +163,7 @@ function backgroundCell(data, row) {
     row.background_low.length ? "rs-low" : "rs-quiet");
 }
 
-function trendChart(data, rows, prefix, mixed, pick) {
+function trendChart(data, rows, prefix, pick) {
   const wrap = el("div", undefined, "rs-trend");
   const side = svgNode("svg", { "aria-hidden": "true" });
   const scroll = el("div");
@@ -222,12 +173,11 @@ function trendChart(data, rows, prefix, mixed, pick) {
   wrap.append(side, scroll, values);
   const names = rows.map(row => displayName(row.name, prefix));
   const bins = Math.max(...rows.map(row => row.background.length));
-  const roles = mixed ? 18 : 0;
-  const mid = 80 + roles, reach = 42, cell = 8, tall = 20;
+  const mid = 80, reach = 42, cell = 8, tall = 20;
   const counts = [["持續偏移", "shift_windows"], ["掃描缺口", "scan_gaps"]]
     .filter(([, key]) => rows.some(row => row[key]))
-    .map(([label, key], k) => [label, key, 146 + roles + k * 24]);
-  const strip = 146 + roles + counts.length * 24;
+    .map(([label, key], k) => [label, key, 146 + k * 24]);
+  const strip = 146 + counts.length * 24;
   const standards = strip + bins * cell + 34;
   const height = (data.labels.length ? standards + data.labels.length * tall : strip + bins * cell) + 6;
   const line = (x1, y1, x2, y2, cls) => svgNode("line", { x1, y1, x2, y2, class: cls });
@@ -236,7 +186,7 @@ function trendChart(data, rows, prefix, mixed, pick) {
   const rect = (x, y, width, height, cls) => svgNode("rect", { x, y, width, height, class: cls });
   const titles = [
     [mid + 5, "偏移 (ppm)"], ...counts.map(([label, , at]) => [at + 5, label]),
-    [strip + 13, "背景"], ...(mixed ? [[33, "樣本"]] : []),
+    [strip + 13, "背景"],
     ...(data.labels.length ? [[standards - 10, "內標"]] : []),
   ].map(([at, label]) => text(0, at, label, "rs-title"));
   const standardNames = data.labels.map((label, j) => {
@@ -340,10 +290,6 @@ function trendChart(data, rows, prefix, mixed, pick) {
       const edge = start + step * i, inner = Math.max(step - 2, 1);
       const highlight = rect(edge, 0, step, height, "rs-pick");
       back.push(highlight);
-      if (mixed && row.role !== "qc") {
-        const across = Math.min(inner, 16);
-        marks.push(rect(x(i) - across / 2, 27, across, 4, "rs-role"));
-      }
       if (row.max_ppm == null) marks.push(text(x(i), mid + 5, "×", "", "middle"));
       else {
         const high = isHigh(row.max_ppm);
@@ -369,8 +315,7 @@ function trendChart(data, rows, prefix, mixed, pick) {
       }
       const column = svgNode("g", {
         role: "option", tabindex: -1, class: "rs-column", "aria-selected": "false",
-        "aria-label": [names[i], mixed && roleName(row), responseWarnings(row) || "未見提醒"]
-          .filter(Boolean).join(" · "),
+        "aria-label": [names[i], responseWarnings(row) || "未見提醒"].join(" · "),
       });
       column.append(rect(edge, 0, step, height));
       column.onclick = () => pick(row);
@@ -414,7 +359,7 @@ function trendChart(data, rows, prefix, mixed, pick) {
   return { wrap, draw, mark };
 }
 
-function seriesTable(data, rows, prefix, mixed, pick) {
+function seriesTable(data, rows, prefix, pick) {
   const headers = ["進樣", "最大偏移 (ppm)", "持續偏移 (區間)", "掃描缺口 (區間)", "背景偏低 (時段)"];
   if (data.labels.length) headers.push("內標偏低 (支)");
   const { wrap, body } = scrollTable(headers);
@@ -425,8 +370,7 @@ function seriesTable(data, rows, prefix, mixed, pick) {
     lines.set(row, tr);
     const open = button(displayName(row.name, prefix), () => pick(row), "review-link");
     open.title = row.name;
-    tr.insertCell().append(open, el("small",
-      (mixed ? roleName(row) + " · " : "") + row.stamp.slice(5, 16).replace("T", " ")));
+    tr.insertCell().append(open, el("small", row.stamp.slice(5, 16).replace("T", " ")));
     tr.append(
       el("td", signed(row.max_ppm), isHigh(row.max_ppm) ? "rs-low" : ""),
       el("td", row.max_ppm == null ? "無共識" : row.shift_windows,
@@ -456,12 +400,11 @@ export function renderResponse(data) {
   resize?.disconnect();
   if (!data) {
     root.hidden = true;
-    if (analysis.snapshot.job?.kind === "response" && !analysis.snapshot.running) watch(false);
     return;
   }
   for (const [key, id] of Object.entries(fields)) $(id).value = data[key];
   $("response-istd").checked = data.labels.length > 0;
-  if (data.prefix || data.reference_file) $("response-options").open = true;
+  if (data.reference_file) $("response-options").open = true;
   root.hidden = false;
   const limits = [];
   if (data.waiting.length) limits.push(el("p", "等候 RAW 完成 · " + data.waiting.join("、"), "subtle"));
@@ -470,11 +413,11 @@ export function renderResponse(data) {
       .map(entry => `${entry.name}（${entry.error.replace(/。$/, "")}）`).join("、"), "rs-caution"));
   const rows = data.rows;
   if (!rows.length) {
-    root.replaceChildren(el("p", "找不到已完成且符合條件的 QC 或樣本。請確認檔名與方法。"), ...limits);
+    root.replaceChildren(el("p", "找不到已完成且符合條件的 QC。請確認檔名與方法。"), ...limits);
     return;
   }
   const prefix = seriesPrefix(rows);
-  if (data.reference_file && rows.some(row => row.role === "qc" && !row.fixed_names.length))
+  if (data.reference_file && rows.some(row => !row.fixed_names.length))
     limits.push(el("p", "部分 QC 與歷史 QC 的方法、梯度或時間不符。這些針僅顯示可用的近期比較。", "rs-caution"));
   const selected = el("div", undefined, "rs-readout");
   const valuesDetails = el("details");
@@ -506,9 +449,8 @@ export function renderResponse(data) {
     picked = row.name;
     select(row);
   };
-  const mixed = rows.some(row => row.role !== rows[0].role);
-  const chart = trendChart(data, rows, prefix, mixed, pick);
-  const table = seriesTable(data, rows.toReversed(), prefix, mixed, pick);
+  const chart = trendChart(data, rows, prefix, pick);
+  const table = seriesTable(data, rows.toReversed(), prefix, pick);
   const more = el("div", undefined, "status-more");
   more.append(valuesDetails, table.details);
   const flagged = rows.filter(responseWarnings);

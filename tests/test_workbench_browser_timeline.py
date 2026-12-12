@@ -23,103 +23,6 @@ pytestmark = pytest.mark.browser_e2e
 pytest_plugins = ("tests.browser_diagnostics",)
 
 
-def test_fixed_pair_compares_completed_injections_by_rt_without_filling_gaps(
-    workbench, tmp_path, monkeypatch
-):
-    from contextlib import nullcontext
-    from types import SimpleNamespace
-
-    from xic_extractor.applications import mass_replay
-    from xic_extractor.spectra.ms1_scan_index import MS1Scan
-
-    reads = []
-
-    def raw_file(path, dll_dir):
-        oil = path.stem == "oil"
-        bounds = "197.0777-800.0000" if oil else "240.0000-1000.0000"
-        shifts = [(12, 12), (12, 12), (16, 12), (None, 12)] if oil else [(0, 0)] * 4
-        scans = []
-        for i, pair in enumerate(shifts):
-            masses = np.array(
-                [
-                    mz * (1 + offset * 1e-6)
-                    for mz, offset in zip(
-                        (252.10987473, 371.10227966), pair, strict=True
-                    )
-                    if offset is not None
-                ]
-            )
-            for n in range(3):
-                scans.append(
-                    MS1Scan(3 * i + n, i / 4 + n / 12, masses, np.ones_like(masses))
-                )
-        reads.append(path.stem)
-        return nullcontext(
-            SimpleNamespace(
-                completed_ms1_method=lambda: ReplayMethod(
-                    "Orbitrap Fusion Lumos",
-                    {f"FTMS + p ESI Full ms [{bounds}]"},
-                    oil,
-                    (),
-                ),
-                acquisition_rt_bounds=lambda: (0, 60),
-                read_ms1_scan_index=lambda *, centroid: iter(scans),
-            )
-        )
-
-    monkeypatch.setattr(mass_replay, "open_raw", raw_file)
-    monkeypatch.setattr(mass_replay, "read_raw_instrument_traces", lambda *a, **k: ())
-    page = workbench
-    page.locator("#open-tools").click()
-    page.get_by_role("button", name="MS1 偏移回放", exact=True).click()
-    result = page.get_by_role("region", name="MS1 回放結果")
-
-    def read(name):
-        path = tmp_path / name
-        path.touch()
-        page.get_by_label("RAW 檔案", exact=True).fill(str(path))
-        page.get_by_role("button", name="讀取這一針").click()
-        expect(result.locator(".mr-heading").first).to_contain_text(name)
-
-    read("oil.raw")
-    expect(result.locator(".mr-heading")).to_contain_text("197–800 m/z · Easy-IC")
-    expect(result.get_by_role("button", name="跨批次固定參考")).to_contain_text(
-        "1 段持續偏移"
-    )
-    slider = result.get_by_role("slider")
-    slider.press("ArrowRight")
-    result.get_by_role("button", name="跨批次固定參考").click()
-    expect(slider).to_have_value("1")
-    expect(result.locator(".mr-reading")).to_contain_text("+12.00 ppm")
-    expect(result.locator(".mr-plot .mr-missing")).to_have_count(238)
-    expect(result.locator(".mr-plot .mr-scans")).to_have_count(1)
-    expect(result.locator(".mr-plot :is(.mr-trace, .mr-gradient)")).to_have_count(0)
-    expect(result.locator(".mr-ions tbody tr")).to_have_count(2)
-    slider.press("ArrowRight")
-    expect(result.locator(".mr-reading")).to_contain_text("偏移不一致")
-    slider.press("ArrowRight")
-    expect(result.locator(".mr-reading")).to_contain_text("僅 1 個")
-    result.get_by_role("button", name="設為對照針").click()
-    read("tissue.raw")
-    expect(slider).to_have_value("3")
-    expect(result.locator(".mr-comparison")).to_contain_text("oil.raw")
-    expect(result.locator(".mr-comparison")).to_contain_text("無法判讀")
-    slider.press("Home")
-    expect(result.locator(".mr-comparison strong.mr-high")).to_have_text("+12.00 ppm")
-    expect(result.locator(".mr-comparison span.mr-high")).to_contain_text("-12.00 ppm")
-    expect(result.locator(".mr-reading")).to_contain_text("0.00 ppm")
-    result.get_by_role("button", name="方法參考").click()
-    expect(result.locator(".mr-comparison")).to_have_count(0)
-    expect(result.locator(".mr-heading")).to_contain_text("240–1000 m/z")
-    expect(result.get_by_role("button", name="跨批次固定參考")).to_contain_text(
-        "對照中"
-    )
-    result.get_by_role("button", name="跨批次固定參考").click()
-    result.get_by_role("button", name="清除對照").click()
-    expect(result.locator(".mr-comparison")).to_have_count(0)
-    assert reads == ["oil", "tissue"]
-
-
 @pytest.mark.parametrize("reader_ready", [False])
 def test_instrument_status_flags_a_short_run_before_a_long_one(
     workbench, tmp_path, monkeypatch
@@ -234,6 +137,7 @@ def test_replay_links_a_shift_to_its_ions_and_clears_it_on_failed_read(
     start.click()
     result = page.get_by_role("region", name="MS1 回放結果")
     expect(result).to_contain_text("1 段持續偏移")
+    expect(result.locator(".mr-heading")).to_contain_text("197–800 m/z · Easy-IC")
     expect(result.locator(".mr-plot .mr-missing")).to_have_count(235)
     cards = result.locator(".mr-ions tbody tr")
     expect(cards.nth(0)).to_contain_text("D5")
@@ -316,7 +220,7 @@ def test_replay_links_a_shift_to_its_ions_and_clears_it_on_failed_read(
     expect(result).to_be_hidden()
 
 
-def test_response_watch_only_adds_completed_injections_and_stops_on_edit(
+def test_response_checks_completed_qc_injections_and_keeps_result_on_failure(
     workbench, tmp_path, monkeypatch
 ):
     from xic_extractor.applications import response_series
@@ -330,7 +234,7 @@ def test_response_watch_only_adds_completed_injections_and_stops_on_edit(
         (folder / f"QC{i}.raw").touch()
     reads = []
 
-    def read(path, role, dll, targets, config):
+    def read(path, dll, targets, config):
         reads.append(path.stem)
         if path.stem == "QC5" and not path.stat().st_size:
             raise AcquisitionInProgress()
@@ -339,7 +243,6 @@ def test_response_watch_only_adds_completed_injections_and_stops_on_edit(
         return Injection(
             path.name,
             f"2026-01-0{number + 1}T00:00",
-            role,
             "Test",
             ((0.0, 5.0),),
             tuple(area for t in targets),
@@ -353,31 +256,19 @@ def test_response_watch_only_adds_completed_injections_and_stops_on_edit(
     page.locator("#open-tools").click()
     page.get_by_role("button", name="訊號穩定性", exact=True).click()
     page.get_by_label("監測資料夾", exact=True).fill(str(folder))
-    page.evaluate("""() => {
-      const original = window.setInterval;
-      window.setInterval = (fn,ms,...args) => {
-        if (ms === 30000) window.tickMonitor = fn;
-        return original(fn,ms,...args);
-      };
-    }""")
-    page.get_by_role("button", name="開始自動監測").click()
+    check = page.get_by_role("button", name="檢查訊號")
+    check.click()
     result = page.get_by_role("region", name="跨針訊號比較")
     rows = result.get_by_role("option")
     expect(rows).to_have_count(4)
-
-    def tick():
-        page.evaluate("() => window.tickMonitor()")
-
-    with page.expect_response("**/api/response/status"):
-        tick()
     assert len(reads) == 4
     next_file = folder / "QC5.raw"
     next_file.touch()
-    tick()
+    check.click()
     expect(result).to_contain_text("等候 RAW 完成")
     expect(rows).to_have_count(4)
     next_file.write_bytes(b"complete")
-    tick()
+    check.click()
     expect(rows).to_have_count(5)
     selected = result.get_by_role("option", selected=True)
     expect(selected).to_have_accessible_name("QC5 · 質量偏移、背景偏低")
@@ -389,12 +280,8 @@ def test_response_watch_only_adds_completed_injections_and_stops_on_edit(
     expect(result).not_to_contain_text("內標")
     expect(result.locator(".status-summary")).to_contain_text("1 / 5 針有提醒")
     assert len(reads) == 6
-    page.get_by_role("button", name="停止自動監測").click()
     (folder / "QC6.raw").touch()
-    tick()
-    expect(rows).to_have_count(5)
-    assert len(reads) == 6
-    page.get_by_role("button", name="開始自動監測").click()
+    check.click()
     expect(rows).to_have_count(6)
     name = result.locator(".rs-trend .rs-name")
     expect(name).to_have_text("QC6")
@@ -403,7 +290,7 @@ def test_response_watch_only_adds_completed_injections_and_stops_on_edit(
     expect(result.get_by_role("option", selected=True)).to_have_accessible_name(
         re.compile("^QC6 ")
     )
-    page.get_by_role("button", name="停止自動監測").hover()
+    check.hover()
     expect(name).to_have_text("QC6")
     result.get_by_role("button", name="最早 QC5").click()
     expect(selected).to_have_accessible_name(re.compile("^QC5 "))
@@ -419,19 +306,17 @@ def test_response_watch_only_adds_completed_injections_and_stops_on_edit(
     expect(result.locator(".status-more details").first).to_be_visible()
     rows.nth(4).click()
     page.locator("#response-options summary").click()
-    page.get_by_label("樣本檔名前綴").fill("A_")
-    expect(result).to_be_hidden()
-    expect(page.get_by_role("button", name="開始自動監測")).to_be_visible()
     prior = tmp_path / "QC0.raw"
     prior.touch()
     page.get_by_label("歷史 QC RAW").fill(str(prior))
-    page.get_by_role("button", name="檢查訊號").click()
+    expect(result).to_be_hidden()
+    check.click()
     expect(result.locator(".status-more details").first).to_contain_text("QC0.raw")
     assert reads[-1] == "QC0" and len(reads) == 8
     include = page.get_by_role("checkbox", name="比較範本內標")
     include.check()
     expect(result).to_be_hidden()
-    page.get_by_role("button", name="檢查訊號").click()
+    check.click()
     expect(rows.nth(4)).to_have_accessible_name(re.compile("內標偏低"))
     rows.nth(4).click()
     expect(selected).to_have_accessible_name(re.compile("^QC5 "))
@@ -442,7 +327,7 @@ def test_response_watch_only_adds_completed_injections_and_stops_on_edit(
     selected.press("ArrowLeft")
     expect(result).not_to_contain_text("峰面積")
     include.uncheck()
-    page.get_by_role("button", name="檢查訊號").click()
+    check.click()
     expect(rows).to_have_count(6)
     expect(result).not_to_contain_text("內標")
     expect(selected).to_have_accessible_name(re.compile("^QC5 "))
@@ -454,7 +339,7 @@ def test_response_watch_only_adds_completed_injections_and_stops_on_edit(
         "response_files",
         lambda *a, **k: (_ for _ in ()).throw(ValueError("暫時無法存取資料夾")),
     )
-    page.get_by_role("button", name="檢查訊號").click()
+    check.click()
     expect(page.locator("#analysis-job-message")).to_contain_text("暫時無法存取資料夾")
     expect(result).to_be_visible()
     expect(rows).to_have_count(6)
@@ -477,7 +362,7 @@ def test_response_wide_readout_fits_many_low_background_spans_and_inherits_raw_d
     page.get_by_role("button", name="訊號穩定性", exact=True).click()
     expect(page.get_by_label("監測資料夾", exact=True)).to_have_value(str(folder))
 
-    def read(path, role, dll, targets, config):
+    def read(path, dll, targets, config):
         number = int(path.stem[-1])
         bg = tuple(
             (40, 40, 100) if number == 5 and b % 2 == 0 else (100, 100, 100)
@@ -486,7 +371,6 @@ def test_response_wide_readout_fits_many_low_background_spans_and_inherits_raw_d
         return Injection(
             path.name,
             f"2026-01-0{number + 1}T00:00",
-            role,
             "Test",
             ((0.0, 5.0),),
             (),

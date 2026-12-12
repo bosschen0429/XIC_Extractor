@@ -16,7 +16,6 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from xic_extractor.mass_accuracy import (
-    PPM_BOUNDARY_EPSILON,
     mz_window,
     signed_ppm_error,
 )
@@ -79,13 +78,10 @@ _SODIUM_FORMATE = BackgroundCandidate(
 )
 
 
-FIXED_PAIR = (
-    ReferenceIon(371.10227966308594, 371.10227966308594, _D5),
-    ReferenceIon(252.1098747253418, 252.1098747253418),
-)
 _PHTHALATE_MZ = 391.284286
 BACKGROUND_CHANNELS = (
-    *((ref.center, ref.candidate) for ref in FIXED_PAIR),
+    (371.10227966308594, _D5),
+    (252.1098747253418, None),
     (_PHTHALATE_MZ, _PHTHALATES),
 )
 
@@ -136,9 +132,6 @@ class MassWindow:
     scan_count: int
     last_scan: int | None
     interval_s: float | None
-    fixed_deviations: tuple[float | None, ...]
-    fixed_ppm: float | None
-    fixed_alert: bool
 
 
 def channel_medians(
@@ -189,16 +182,15 @@ def mass_windows(
     scans: Iterable[MS1Scan], panel: ReferencePanel, *, end_min: float
 ) -> Iterator[MassWindow]:
     """Emit complete half-open windows, retaining gaps and rejecting ambiguous peaks."""
-    targets = panel.references + panel.supplemental + FIXED_PAIR
+    targets = panel.references + panel.supplemental
     low, high = np.array([mz_window(ref.center, SEARCH_PPM) for ref in targets]).T
     samples: list[list[float]] = [[] for _ in targets]
     observed: list[MS1Scan] = []
     previous: float | None = None
-    previous_fixed: float | None = None
     window = 0
 
     def emit() -> MassWindow:
-        nonlocal previous, previous_fixed, window
+        nonlocal previous, window
         values = tuple(
             signed_ppm_error(median(peaks), ref.baseline)
             if len(peaks) >= MIN_SCANS
@@ -209,16 +201,6 @@ def mass_windows(
             peaks.clear()
         window += 1
         end_seconds = window * WINDOW_SECONDS
-        fixed = values[-len(FIXED_PAIR) :]
-        values = values[: -len(FIXED_PAIR)]
-        d5, other = fixed
-        fixed_ppm = (
-            (d5 + other) / 2
-            if d5 is not None
-            and other is not None
-            and abs(d5 - other) <= AGREEMENT_PPM + PPM_BOUNDARY_EPSILON
-            else None
-        )
         primary = values[: len(panel.references)]
         supplement = (
             bool(panel.supplemental)
@@ -239,13 +221,9 @@ def mass_windows(
             median((b.rt - a.rt) * 60 for a, b in pairwise(observed))
             if len(observed) > 1
             else None,
-            fixed,
-            fixed_ppm,
-            persistent(previous_fixed, fixed_ppm),
         )
         observed.clear()
         previous = current
-        previous_fixed = fixed_ppm
         return result
 
     if not isfinite(end_min) or end_min < 0:

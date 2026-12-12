@@ -36,7 +36,6 @@ BIN_MINUTES = 5
 class Injection:
     name: str
     stamp: str
-    role: str
     panel: str
     gradient: tuple[tuple[float, float], ...]
     areas: tuple[float | None, ...]
@@ -46,8 +45,8 @@ class Injection:
     max_ppm: float | None
 
     @property
-    def group(self) -> tuple[str, str, tuple[tuple[float, float], ...]]:
-        return self.role, self.panel, self.gradient
+    def group(self) -> tuple[str, tuple[tuple[float, float], ...]]:
+        return self.panel, self.gradient
 
 
 def response_traces(
@@ -113,8 +112,7 @@ def _compare(
     row: Injection, prior: list[Injection], reference: Injection | None
 ) -> dict[str, Any]:
     recent = prior[-RECENT_COUNT:]
-    use_external = reference is not None and row.role == "qc"
-    if use_external and reference is not None:
+    if reference is not None:
         fixed = (
             [reference]
             if reference.group == row.group and reference.stamp < row.stamp
@@ -122,7 +120,7 @@ def _compare(
         )
     else:
         fixed = prior[:REFERENCE_COUNT] if len(prior) >= REFERENCE_COUNT else []
-    minimum = 1 if use_external else RECENT_COUNT
+    minimum = 1 if reference is not None else RECENT_COUNT
     readings: list[dict[str, Any]] = []
     for j, value in enumerate(row.areas):
         early = [r.areas[j] for r in fixed]
@@ -163,7 +161,6 @@ def _compare(
     return dict(
         name=row.name,
         stamp=row.stamp,
-        role=row.role,
         panel=row.panel,
         signals=readings,
         low_count=sum(v["low"] for v in readings),
@@ -181,8 +178,8 @@ def _compare(
 def compare_response(
     injections: Sequence[Injection], reference: Injection | None = None
 ) -> list[dict[str, Any]]:
-    """Keep chronological histories separate by sample role and acquisition settings."""
-    history: dict[tuple[str, str, tuple[tuple[float, float], ...]], list[Injection]] = (
+    """Keep chronological histories separate by acquisition settings."""
+    history: dict[tuple[str, tuple[tuple[float, float], ...]], list[Injection]] = (
         defaultdict(list)
     )
     result = []
