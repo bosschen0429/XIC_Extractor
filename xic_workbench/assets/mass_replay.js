@@ -59,7 +59,7 @@ function plot(svg, seek, data, flagged, index, gutter) {
   const title = wide ? [0, 4] : [pad, -12];
   const pressures = windows.flatMap((w) => w.pressure_psi ?? []);
   const hasLc = pressures.length || data.gradient.length > 1;
-  const gap = 48;
+  const gap = 64;
   const scanTop = base - 34, lcBottom = scanTop - gap, lcTop = lcBottom - 60;
   const bottom = (hasLc ? lcTop : scanTop) - gap;
   const span = width - pad * 2;
@@ -172,7 +172,8 @@ function plot(svg, seek, data, flagged, index, gutter) {
     }
   });
   marks.push(svgNode("path", {d:path, class:"mr-curve"}));
-  const cursor = line(0, top, 0, base, "mr-cursor");
+  const spans = [[top, bottom], ...(hasLc ? [[lcTop, lcBottom]] : []), [scanTop, base]];
+  const cursor = svgNode("path", {class:"mr-cursor"});
   const dot = svgNode("circle", {r:5, class:"mr-point"});
   svg.replaceChildren(...marks, ...warnings, cursor, dot);
   const sample = title[0] + pressureKey[0].getComputedTextLength() + 6;
@@ -180,8 +181,7 @@ function plot(svg, seek, data, flagged, index, gutter) {
   pressureKey[1].setAttribute("x2", sample + 16);
   function highlight(i) {
     const w = windows[i];
-    cursor.setAttribute("x1", x(w.end));
-    cursor.setAttribute("x2", x(w.end));
+    cursor.setAttribute("d", spans.map(([from, to]) => "M" + x(w.end) + " " + from + "V" + to).join(""));
     dot.setAttribute("cx", x(w.end));
     dot.setAttribute("cy", y(w.ppm ?? 0));
     dot.setAttribute("visibility", w.ppm == null ? "hidden" : "visible");

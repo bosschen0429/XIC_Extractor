@@ -695,7 +695,7 @@
 .ms-replay .mr-plot {
   display: block;
   width: 100%;
-  height: clamp(24rem, 48vh, 28rem);
+  height: clamp(26rem, 52vh, 30rem);
   cursor: crosshair;
   touch-action: pan-y;
 }
@@ -887,7 +887,7 @@
   color: var(--accent);
 }
 @media (forced-colors: active) {
-  .ms-replay .mr-plot line, .ms-replay .mr-curve, .ms-replay .mr-peer-line { stroke: CanvasText; }
+  .ms-replay .mr-plot line, .ms-replay .mr-cursor, .ms-replay .mr-curve, .ms-replay .mr-peer-line { stroke: CanvasText; }
   .ms-replay .mr-plot text { fill: CanvasText; }
   .ms-replay .mr-plot line.mr-high { stroke: Highlight; }
   .ms-replay .mr-plot circle.mr-high, .ms-replay .mr-ion-flag { fill: Highlight; }
