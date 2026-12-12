@@ -1,6 +1,6 @@
 # Retention Time Calibration
 
-RT 校正把同批次所有注射對齊到共同 RT 座標系，供 [Alignment](alignment.md) 分群、Backfill 預測與檢閱使用。校正分為兩層：**一般注射校正（General Map）**處理全注射共移，**漂移模型（`B` / `M`）**處理各化合物各自的批次與樣本偏移。操作圖解見 [RT 漂移模型](../user/rt-drift.md)。
+RT 校正為同批各針建立共同的比較座標，供 [Alignment](alignment.md) 分群、Backfill 預測與檢閱使用。**一般注射校正（General Map）**處理同一 RT 附近各化合物的共同偏移；[漂移模型](rt-drift.md)再處理不同化合物對批次與樣本的不同反應。兩者都由平台自動估計。
 
 ```mermaid
 flowchart TD
@@ -34,7 +34,8 @@ flowchart TD
    - **局部摺疊合併**：兩相近點造成順序反轉時局部合併，維持單調性與唯一反函數。
    - **分級查詢（Graded queries）**：強支持區以外仍允許有界外推供 Backfill 預測，但外推結果標為弱預測，不等於強支持延伸。
 4. **早期未平衡注射修正**
-   - **規則**：短方法（如 15 min Blank 或 8 min SDO/LEK）後緊接長梯度時，早期化合物（約 < 9 min，尚未有錨點覆蓋）常提早沖提，以 $\text{shift} = A \times g(\text{RT})$ 修正並供連結與 Backfill 使用（Backfill 預測標記為估計值）。
+   - **情境**：短方法（如 15 min Blank 或 8 min SDO/LEK）後緊接長梯度時，早期化合物可能提早沖提。60 min `dna_dr` 梯度的案例中，9 min 附近提早約 30–40 秒，4–5.5 min 可提早 1–2 分鐘；8.5 min 前錨點很少，不能單靠一般校正。
+   - **判別與用途**：比較最早的 ISTD 和前後各 3 針的位置。該針偏早且下一支 ISTD 的偏移減小時，以 $\text{shift} = A \times g(\text{RT})$ 修正連結與 Backfill 的比較座標。Backfill 預測標記為估計值，實測 RT 和面積不變，修正過的峰不參與 M 的投票。
    - **限制**：$g(\text{RT})$ 係針對 60 min `dna_dr` 梯度量測，換梯度須重新量測；極大偏移會在最早段（約 2.5–2.9 min）產生反折，該區 Backfill 改回該針自身 map。
 5. **跨批次配對視窗**
    - 依 ISTD leave-one-out 誤差決定（倍數 2、下限 0.2 min），ISTD 覆蓋佳的區段維持窄視窗。
@@ -45,7 +46,7 @@ flowchart TD
 
 $$\text{RT}(c, s) = \text{center}(c) + a(c) \times B(s) + b(c) \times M(s) + \text{error}$$
 
-- **Batch state `B(s)`**：批次隨注射順序的緩慢色層變化；固定基質的 pooled QC 單獨承載此項。
+- **Batch state `B(s)`**：每個錨點扣掉逐針位移的影響後，沿進樣順序估出的慢變趨勢。固定基質的 pooled QC 可用來估計時間趨勢，不代表其 `M` 固定為零。見[錨點投票與趨勢估計](rt-drift.md#從漂移錨點算出-b-與-m)。
 - **Sample shift `M(s)`**：單一樣本特有的滯留偏移（可能來自基質效應，無法單靠組織類別解釋，故逐樣本估計）。未知 `M` 不是 0；`M` 的零點可任意平移（由 `center` 吸收）。
 - **群組係數 `a(c), b(c)`**：不隨批次也不隨樣本偏移的化合物兩者皆近 0。
 

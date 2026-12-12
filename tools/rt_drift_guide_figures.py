@@ -1,6 +1,6 @@
-"""Draw the RT drift guide figures from one grouping snapshot.
+"""Draw the RT drift model figures from one grouping snapshot.
 
-Documentation adapter for ``docs/user/rt-drift.md``. The input is the
+Documentation adapter for ``docs/product/rt-drift.md``. The input is the
 ``grouping-inputs.pickle.gz`` an Alignment run writes with
 ``--save-grouping-inputs``; it holds the frozen calibration, drift model and
 anchor observations, so nothing is refitted. Figures name no sample, only
@@ -33,7 +33,7 @@ from xic_extractor.alignment.sample_rt_calibration import (  # noqa: E402
 )
 from xic_extractor.diagnostics.stage_snapshot import read_grouping_inputs  # noqa: E402
 
-DEFAULT_OUTPUT = Path("docs/user/assets/rt-drift")
+DEFAULT_OUTPUT = Path("docs/product/assets/rt-drift")
 SAMPLE = "#2563a8"
 QC = "#c2410c"
 MUTED = "#9ca3af"

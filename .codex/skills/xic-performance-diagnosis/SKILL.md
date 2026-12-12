@@ -1,77 +1,50 @@
 ---
 name: xic-performance-diagnosis
-description: Diagnose XIC performance from timing and parity artifacts before optimization. Use for missing timing baselines, bottlenecks, performance comparisons, RAW/XIC locality, worker budgets, or performance regressions.
+description: Diagnose XIC bottlenecks, timing regressions, RAW/XIC locality or worker costs, and evaluate proposed speedups. Skip output-parity checks with no performance question.
 ---
 
 # XIC Performance Diagnosis
 
-Use timing and correctness evidence to answer the current performance question.
-Reuse a still-applicable diagnosis; no separate packet is required before edits.
-Output-parity-only refactors without a timing or call-cost question use their
-owning Issue and regression/parity checks, not this optimization workflow.
+Start with the decision: where time went, whether a change is worth trying,
+or whether a measured improvement should be accepted. Reuse evidence that
+still covers the same workload and code. No separate report is required
+before editing.
 
-## Choose The Evidence Needed
+## Use the smallest relevant measurement
 
-- No trustworthy timing: identify the smallest baseline that covers the question.
-- One completed run: rank its bottlenecks; it cannot prove an optimization win.
-- Baseline and candidate: establish comparability before calculating a speedup.
+- **No baseline:** identify what must be timed. Check the [diagnostic ledger](../../../docs/agent/diagnostic-ledger.md)
+  and [existing tools](../../../tools/diagnostics/INDEX.md) before adding a probe.
+- **One run:** locate the bottleneck using [the recorded timing fields](references/xic-performance-artifact-contract.md#read-the-measurement).
+  Report its scope and supporting time or call counts. A bottleneck is not a speedup.
+- **Candidate vs baseline:** choose a correctness check and decision metric,
+  then [verify comparability](references/xic-performance-artifact-contract.md#compare-like-with-like).
+  Explain what work changed, the measured difference and observed noise.
+  For successive optimizations, measure against the accepted cumulative
+  baseline, including an operator-selected validated prototype.
 
-Locate the relevant artifacts and producing code, config, inputs, and backend.
-Search `tools/diagnostics/INDEX.md` and `docs/agent/diagnostic-ledger.md` before adding
-measurement machinery. Use `docs/agent/local-execution.md#alignment-and-handoff`
-for RAW commands and preset limits; normal runner execution performs input checks.
+If evidence is missing, close only the gap that could change the decision.
+[Replay the affected stage](../../../docs/agent/local-execution.md#replay-only-the-stage-you-changed)
+when it covers the claim. Follow [validation scale](../../../docs/agent/local-execution.md#validation-scale)
+for RAW work. A replay cannot establish end-to-end time.
 
-Read `references/xic-performance-artifact-contract.md` for timing sources and,
-for paired evidence, its Comparability Proof. Two timing files alone do not
-prove equivalent workload or coverage. Name missing evidence when it prevents
-the decision, and obtain the smallest useful probe within the task's scope.
+## Report the decision
 
-Successive optimizations use the accepted cumulative baseline, including an
-operator-selected validated prototype. Comparing with an older formal version
-answers a separate integration question. Rollback covers only the current
-unaccepted delta.
+Give the verdict, artifact locations and decisive evidence. State any
+remaining uncertainty and the smallest observation that would resolve it.
 
-## Interpret Cost And Correctness
+| Verdict | What the evidence supports |
+| --- | --- |
+| `baseline_needed` | No trustworthy timing for the requested scope. |
+| `diagnosis_ready` | The bottleneck question is answered. |
+| `optimization_ready` | Evidence supports trying a specific change. |
+| `inconclusive` | Comparability, timing stability or correctness evidence is insufficient. |
+| `rejected` | Correctness failed, or a comparable change regressed or did not beat observed noise. |
+| `optimized` | Comparable evidence beats observed noise on the target metric and correctness passes. |
 
-Prefer recorded `summaries.stage_summary` and
-`summaries.measurement_summary`. Identify the timing source, covered stages,
-and aggregation basis. Never add nested spans as independent wall time. A stage
-maximum answers a worst-case question; it does not measure cumulative work.
+Accept only `optimized`. For a rejection, roll back only the unaccepted
+change and only when authorized; preserve unrelated work. A read-only
+diagnosis does not authorize edits.
 
-For a single run, report the top bottleneck and supporting call-cost evidence.
-For a comparable pair, report the decision metric, timing delta, observed noise,
-and cost removed, reduced, batched, cached, or parallelized. Select the relevant
-parity or approved expected-diff oracle before accepting the candidate.
-
-Keep correctness, performance, and product readiness separate. Identify changed
-public outputs, selected values, counts, identities, or schemas when applicable:
-
-- `exact_safe`: output-preserving cost or worker-budget changes.
-- `expected_diff`: intentional semantic changes with an expected-diff owner.
-- `diagnostic_only`: measurement without product behavior changes.
-
-Tests or speed alone do not grant writer, Matrix, workbook, or export
-authority. Consult [Writer Authority](../../../docs/product/quant-matrix.md#writer-authority)
-only when those decisions are actually in scope.
-
-## Report The Decision
-
-Give the conclusion, supporting artifact locators, correctness result when
-applicable, and material uncertainty or next action. Use the relevant verdict:
-
-- `baseline_needed`: trustworthy timing is missing.
-- `diagnosis_ready`: the bottleneck question is answered.
-- `optimization_ready`: evidence supports a bounded implementation.
-- `optimized`: comparable evidence beats observed noise and correctness passes.
-- `inconclusive`: comparability, timing stability, or parity is insufficient.
-- `rejected`: a comparable candidate is within noise, regresses, or fails correctness.
-
-Accept performance optimizations only with `optimized`. Otherwise retain them
-unaccepted while closing bounded missing proof; a rejected candidate calls for rollback.
-Disposition does not grant mutation authority: execute rollback only within
-authorization, preserving unrelated work and the accepted baseline. A read-only
-diagnosis reports the scoped action without changing files.
-
-Update the diagnostic ledger only when a durable conclusion changes or prevents
-a known repeat. Reuse an applicable conclusion; otherwise no entry is required.
-The ledger remains the durable performance-conclusion owner.
+Keep performance separate from [scientific evidence](../../../docs/agent/product-validation-contract.md#evidence-labels)
+and [writer authority](../../../docs/product/quant-matrix.md#writer-authority).
+Update the ledger only when a durable finding changes or prevents a repeat.

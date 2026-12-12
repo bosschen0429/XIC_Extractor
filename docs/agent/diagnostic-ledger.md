@@ -1,6 +1,6 @@
 # Diagnostic Ledger
 
-本頁只保留**能避免重跑昂貴實驗或踩重複陷阱的現行結論**（歷史優化過程與過時基準留在 Git）。觸及對應程式或輸入時才重跑並同步更新本頁；單次壁鐘時間雜訊高，效能比較一律用交錯重複執行或決定性計數器。
+本頁只保留**能避免重跑昂貴實驗或踩重複陷阱的現行結論**（歷史優化過程與過時基準留在 Git）。只在相關程式或輸入改變、足以影響結論時重測。決定性計數器可證明少做了多少工作；要宣稱耗時縮短，須另有[可比較的計時與雜訊證據](../../.codex/skills/xic-performance-diagnosis/references/xic-performance-artifact-contract.md#compare-like-with-like)。
 
 ## Stable Inputs {#stable-inputs}
 

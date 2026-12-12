@@ -60,12 +60,9 @@ def test_distribution_has_offline_guides_examples_and_no_developer_tree(
     }
     assert (app / "XIC_Extractor.exe").read_bytes() == b"application"
     assert (app / "_internal/runtime.dll").read_bytes() == b"dependency"
-    assert not (app / "docs/user/system-guide.html").exists()
     assert not (app / "docs/agent").exists()
     assert not (app / "docs/product").exists()
     assert not (app / "docs/development").exists()
-    assert not (app / "docs/user/index.html").exists()
-    assert not (app / "docs/user/readers-index.html").exists()
     assert not list(app.rglob("*.architecture.json"))
     assert not list(app.rglob("*.py"))
     assert (app / "licenses/Archify.txt").read_bytes() == (
@@ -81,6 +78,12 @@ def test_distribution_has_offline_guides_examples_and_no_developer_tree(
     pages = {
         p.resolve(): GuideLinks(p.read_text(encoding="utf-8"))
         for p in app.rglob("*.html")
+    }
+    assert {p.relative_to(app.resolve()).as_posix() for p in pages} == {
+        "開始使用.html",
+        "docs/user/targeted.html",
+        "docs/user/untargeted.html",
+        "docs/user/concepts.html",
     }
     for page in pages:
         text = page.read_text(encoding="utf-8")

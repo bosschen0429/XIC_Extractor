@@ -1,8 +1,7 @@
-
 prefix_rule(
     pattern = ["git", "reset", "--hard"],
     decision = "forbidden",
-    justification = "Do not discard user work. Inspect the diff and ask before any destructive rollback.",
+    justification = "A hard reset discards staged and unstaged edits. Inspect git status and git diff instead.",
     match = [
         "git reset --hard",
         "git reset --hard HEAD~1",
@@ -15,12 +14,28 @@ prefix_rule(
 prefix_rule(
     pattern = ["git", "checkout", "--"],
     decision = "forbidden",
-    justification = "Do not revert files through git checkout --. Use targeted review and explicit user approval.",
+    justification = "Checking out paths overwrites local edits. Inspect git diff -- <path> instead.",
     match = [
         "git checkout -- AGENTS.md",
     ],
     not_match = [
         "git checkout codex/example-branch",
+    ],
+)
+
+prefix_rule(
+    pattern = ["git", "restore", ["--", "--worktree", "-W", "."]],
+    decision = "forbidden",
+    justification = "Restoring the working tree discards unstaged edits. Inspect git diff -- <path>; use git restore --staged to unstage only.",
+    match = [
+        "git restore -- AGENTS.md",
+        "git restore --worktree docs/agent/testing.md",
+        "git restore -W -- AGENTS.md",
+        "git restore .",
+    ],
+    not_match = [
+        "git restore --staged -- AGENTS.md",
+        "git restore -S AGENTS.md",
     ],
 )
 

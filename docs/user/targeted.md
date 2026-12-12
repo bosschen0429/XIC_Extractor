@@ -1,6 +1,6 @@
 # Targeted 分析
 
-依目標清單量出每個樣本中各目標的面積，結果存成一份 Excel（首次使用請先備妥 [RawFileReader](README.md#第一次使用準備-rawfilereader)；判讀觀念見[判讀原理](concepts.md)）。
+依目標清單量出各樣本的峰面積，結果存成一份 Excel。第一次分析請先[準備 RawFileReader](README.md#第一次使用準備-rawfilereader)；已經有結果可直接看[結果判讀](concepts.md)。
 
 ## 執行一批
 
@@ -38,7 +38,7 @@
 
 ![Targeted Excel 四張工作表結構與面積格值對照](assets/targeted-excel-map.svg)
 
-- **日常最短路徑**：先開 `摘要` 確認整批 ISTD 是否全數計入、掃過需先看明細，接著直接從 `面積` 複製黑字數值做下游計算。共用 ISTD 的分析物會自動排在該 ISTD 左側，在 Excel 裡直接寫 `=B5/D5` 就能算面積比。
+先開 `摘要`，確認整批 ISTD 是否全數計入，再核對 **需先看** 的明細。到 `面積` 工作表取值時，先確認要用的分析物和配對 ISTD 都有可採用的面積。共用 ISTD 的分析物排在該 ISTD 左側；例如同一筆樣本的分析物在 B5、內標在 D5，且 D5 大於 0，面積比就是 `=B5/D5`。
 
 <details>
 <summary>展開查看：XIC Results 欄位明細與隱藏工作表</summary>
