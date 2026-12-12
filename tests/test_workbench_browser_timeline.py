@@ -258,7 +258,9 @@ def test_replay_links_a_shift_to_its_ions_and_clears_it_on_failed_read(
     expect(instrument).to_contain_text("987 psi")
     expect(instrument).to_contain_text("梯度 0.8 %B")
     slider = page.get_by_role("slider", name="回放時間")
+    card = cards.nth(0).element_handle()
     slider.press("Home")
+    assert card.evaluate("node => node.isConnected")
     expect(instrument).to_contain_text("876 psi")
     expect(instrument).to_contain_text("梯度 0.5 %B")
     expect(instrument).to_contain_text("3 張")
@@ -381,7 +383,7 @@ def test_response_watch_only_adds_completed_injections_and_stops_on_edit(
     expect(result.locator(".rs-values .rs-flag")).to_have_text(
         ["-10.00", "1 / 1 時段", "0–5 min"]
     )
-    expect(result.locator(".status-summary")).to_contain_text("質量偏移、背景偏低 QC5")
+    expect(result.locator(".status-summary")).to_contain_text("最早 QC5")
     result.get_by_text("這一針的比值 (%)", exact=True).click()
     expect(result.locator(".rs-background")).to_contain_text("50%")
     expect(result).not_to_contain_text("內標")
@@ -408,7 +410,7 @@ def test_response_watch_only_adds_completed_injections_and_stops_on_edit(
     include.check()
     expect(result).to_be_hidden()
     page.get_by_role("button", name="檢查訊號").click()
-    expect(result.locator(".status-summary")).to_contain_text("內標偏低")
+    expect(rows.nth(4)).to_have_accessible_name(re.compile("內標偏低"))
     rows.nth(4).click()
     expect(selected).to_have_accessible_name(re.compile("^QC5 "))
     expect(result.locator(".rs-standards")).to_contain_text("50%")

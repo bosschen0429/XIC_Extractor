@@ -500,23 +500,14 @@ export function renderResponse(data) {
   const flagged = rows.filter(responseWarnings);
   const summary = el("div", undefined, "status-summary");
   summary.dataset.attention = String(flagged.length > 0);
-  const finding = el("div", undefined, "rs-first");
-  finding.append(el("strong", flagged.length ? "最早提醒" : "未見提醒"));
-  const earliest = new Map();
-  for (const [kind, seen] of warningKinds) {
-    const row = rows.find(seen);
-    if (row) earliest.set(row, [...(earliest.get(row) ?? []), kind]);
+  const extent = el("span", flagged.length ? "最早 " : `${rows.length} 針`);
+  if (flagged.length) {
+    const first = button(displayName(flagged[0].name, prefix), () => pick(flagged[0]), "review-link");
+    first.title = flagged[0].name;
+    extent.append(first);
   }
-  for (const row of rows) {
-    if (!earliest.has(row)) continue;
-    const first = button(displayName(row.name, prefix), () => pick(row), "review-link");
-    first.title = row.name;
-    const item = el("span");
-    item.append(earliest.get(row).join("、") + " ", first);
-    finding.append(item);
-  }
-  summary.append(finding,
-    el("span", flagged.length ? `${flagged.length} / ${rows.length} 針有提醒` : `${rows.length} 針`));
+  summary.append(
+    el("strong", flagged.length ? `${flagged.length} / ${rows.length} 針有提醒` : "未見提醒"), extent);
   const legend = el("div", undefined, "status-legend");
   legend.append(el("span", `警示 ±${warningPpm} ppm`, "key-limit"));
   if (rows.some(row => !pending(data, row)))

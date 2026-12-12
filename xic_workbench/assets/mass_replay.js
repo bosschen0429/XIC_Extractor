@@ -16,19 +16,26 @@ function warningLabel(w) {
 const refLabel = (data, i, extra = "補充 · 未指認") =>
   i >= data.primary_count ? extra : data.references[i].candidate?.label ?? "未指認";
 
-function instrumentReadings(host, w, gradient) {
+function instrumentReadings(host, windows, gradient) {
   const lc = element("div"), scans = element("div");
-  if (w.pressure_psi != null) lc.append(element("strong", ui.fmt(w.pressure_psi, 0) + " psi"));
-  const i = gradient.findIndex(([rt]) => rt * 60 >= w.end);
-  if (i > 0) {
-    const [start, from] = gradient[i-1], [end, to] = gradient[i];
-    const share = end > start ? (w.end / 60 - start) / (end - start) : 1;
-    lc.append(element("span", "梯度 " + ui.fmt(from + (to - from) * share, 1) + " %B", "subtle"));
-  }
-  scans.append(element("strong", w.scan_count + " 張"));
-  if (w.interval_s != null)
-    scans.append(element("span", "間隔 " + ui.fmt(w.interval_s, 2) + " s", "subtle"));
+  const pressure = element("strong"), percent = element("span", undefined, "subtle");
+  const count = element("strong"), interval = element("span", undefined, "subtle");
+  if (windows.some((w) => w.pressure_psi != null)) lc.append(pressure);
+  if (gradient.length > 1) lc.append(percent);
+  scans.append(count, interval);
   host.replaceChildren(lc, scans);
+  const blank = "\u00a0";
+  return (w) => {
+    pressure.textContent = w.pressure_psi == null ? blank : ui.fmt(w.pressure_psi, 0) + " psi";
+    const i = gradient.findIndex(([rt]) => rt * 60 >= w.end);
+    if (i > 0) {
+      const [start, from] = gradient[i-1], [end, to] = gradient[i];
+      const share = end > start ? (w.end / 60 - start) / (end - start) : 1;
+      percent.textContent = "梯度 " + ui.fmt(from + (to - from) * share, 1) + " %B";
+    } else percent.textContent = blank;
+    count.textContent = w.scan_count + " 張";
+    interval.textContent = w.interval_s == null ? blank : "間隔 " + ui.fmt(w.interval_s, 2) + " s";
+  };
 }
 
 function events(windows) {
@@ -382,6 +389,21 @@ function renderView(host, data, actions, state, index) {
   seek.max = windows.length - 1;
   seek.setAttribute("aria-label", "回放時間");
   const reading = element("div", undefined, "mr-reading");
+  const time = element("strong"), status = element("span"), unread = element("span");
+  const notice = element("span"), added = element("span", undefined, "subtle");
+  reading.append(time, status, unread, notice, added);
+  function read(w) {
+    time.textContent = "RT " + minutes(w.end) + " min";
+    status.textContent = readingStatus(w, data);
+    status.classList.toggle("mr-high", isHigh(w.ppm));
+    unread.textContent = w.ppm == null ? "無法判讀" : "";
+    notice.textContent = warningLabel(w);
+    notice.classList.toggle("mr-ion-notice", ionWarning(w));
+    added.textContent = w.supplemented ? "已搜尋探索性補充候選" : "";
+    reading.dataset.attention = String(w.alert);
+  }
+  const layouts = new Map(windows.map((w, i) =>
+    [[w.ppm == null && readingStatus(w, data), warningLabel(w), w.supplemented].join(), i]));
   const flagged = windows.flatMap((w,i) => ionWarning(w) ? [i] : []);
   if (flagged.length) {
     const field = element("label", undefined, "mr-ion-jump");
@@ -399,7 +421,23 @@ function renderView(host, data, actions, state, index) {
   const instrument = element("div", undefined, "mr-instrument");
   instrument.setAttribute("role", "group");
   instrument.setAttribute("aria-label", "區間儀器讀值");
+  const instruments = instrumentReadings(instrument, windows, data.gradient);
   const ions = element("div", undefined, data.isFixed ? "mr-ions mr-pair" : "mr-ions");
+  const supplemented = windows.some((w) => w.supplemented);
+  const cards = data.references.flatMap((ref, i) => {
+    const extra = i >= data.primary_count;
+    if (extra && !supplemented) return [];
+    const cell = element("div", undefined, extra ? "mr-extra" : ""), value = element("strong");
+    cell.append(element("span", refLabel(data, i), "mr-ion-label"),
+      element("span", "m/z " + ref.center.toFixed(5), "subtle"), value);
+    ions.append(cell);
+    return [{cell, value, extra, i}];
+  });
+  const peer = [element("span"), element("strong"), element("span")];
+  if (data.peer) {
+    peer[0].textContent = "對照針 · " + data.peer.name;
+    comparison.append(...peer);
+  }
   const evidence = evidenceTable(data, choose);
   const longest = groups.reduce((a,b) => !a || b.end-b.start > a.end-a.start ? b : a, null);
   let selected = index == null
@@ -412,9 +450,8 @@ function renderView(host, data, actions, state, index) {
     const w = windows[index];
     seek.value = index;
     graph?.highlight(index);
-    const status = readingStatus(w, data);
-    const notice = warningLabel(w);
-    seek.setAttribute("aria-valuetext", [minutes(w.end) + " 分鐘", status, notice].filter(Boolean).join("，"));
+    seek.setAttribute("aria-valuetext",
+      [minutes(w.end) + " 分鐘", readingStatus(w, data), warningLabel(w)].filter(Boolean).join("，"));
     if (!preview) {
       state.index = index;
       evidence.select(index);
@@ -423,35 +460,22 @@ function renderView(host, data, actions, state, index) {
         else jumpButtons[i].removeAttribute("aria-current");
       });
     }
-    reading.replaceChildren(element("strong", "RT " + minutes(w.end) + " min"),
-      element("span", status, isHigh(w.ppm) ? "mr-high" : ""));
-    if (w.ppm == null) reading.append(element("span", "無法判讀"));
-    if (notice) reading.append(element("span", notice, ionWarning(w) ? "mr-ion-notice" : ""));
-    reading.dataset.attention = String(w.alert);
-    if (w.supplemented) reading.append(element("span", "已搜尋探索性補充候選", "subtle"));
+    read(w);
     if (data.peer) {
       const other = data.peer.windows[index]?.ppm;
-      const value = other == null ? "無法判讀" : signed(other) + " ppm";
-      comparison.replaceChildren(element("span", "對照針 · " + data.peer.name),
-        element("strong", value, isHigh(other) ? "mr-high" : ""));
-      if (other != null && w.ppm != null) {
-        const delta = w.ppm - other;
-        comparison.append(element("span", "本針 − 對照　" + signed(delta) + " ppm", isHigh(delta) ? "mr-high" : ""));
-      }
+      const delta = other != null && w.ppm != null ? w.ppm - other : null;
+      peer[1].textContent = other == null ? "無法判讀" : signed(other) + " ppm";
+      peer[1].classList.toggle("mr-high", isHigh(other));
+      peer[2].textContent = delta == null ? "" : "本針 − 對照　" + signed(delta) + " ppm";
+      peer[2].classList.toggle("mr-high", isHigh(delta));
     }
-    instrumentReadings(instrument, w, data.gradient);
-    ions.replaceChildren();
-    w.ions.forEach((value, i) => {
-      if (!w.supplemented && i >= data.primary_count) return;
-      const ref = data.references[i];
-      const extra = i >= data.primary_count;
-      const cell = element("div", undefined, extra ? "mr-extra" : "");
-      cell.classList.toggle("mr-high", isHigh(value));
-      cell.append(element("span", refLabel(data, i), "mr-ion-label"),
-        element("span", "m/z " + ref.center.toFixed(5), "subtle"),
-        element("strong", value == null ? "—" : signed(value) + " ppm"));
-      ions.append(cell);
-    });
+    instruments(w);
+    for (const {cell, value, extra, i} of cards) {
+      const idle = extra && !w.supplemented;
+      cell.classList.toggle("mr-idle", idle);
+      cell.classList.toggle("mr-high", !idle && isHigh(w.ions[i]));
+      value.textContent = idle ? "未使用" : w.ions[i] == null ? "—" : signed(w.ions[i]) + " ppm";
+    }
   }
   function choose(index) {
     display(selected = index);
@@ -479,7 +503,16 @@ function renderView(host, data, actions, state, index) {
     const wide = svg.clientWidth >= 640;
     host.classList.toggle("mr-wide", wide);
     graph = plot(svg, seek, data, flagged, selected, wide ? instrument.offsetWidth + 12 : 0);
-    shown = undefined;
+    reading.style.minHeight = "";
+    if (!wide) {
+      let tall = 0;
+      for (const i of layouts.values()) {
+        read(windows[i]);
+        tall = Math.max(tall, reading.offsetHeight);
+      }
+      reading.style.minHeight = tall + "px";
+    }
+    display(selected);
   });
   resize.observe(svg);
   display(selected);
