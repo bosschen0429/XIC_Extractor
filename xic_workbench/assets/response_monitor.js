@@ -262,7 +262,8 @@ function trendChart(data, rows, prefix, mixed, pick) {
     [0, "+" + warningPpm], [0, "−" + warningPpm],
     [strip + 11, 0], [strip + bins * cell, bins * data.bin_minutes + " min"],
   ].map(([at, value]) => text(0, at, value, "", "end"));
-  let current, columns = new Map(), gutter = 0, scale = 1;
+  let current, columns = new Map(), gutter = 0, scale = 1, labels = [], place = () => 0, reach2 = 0;
+  const chosen = text(0, 15, "", "rs-name rs-chosen", "middle");
   const size = (node, width) => {
     node.setAttribute("width", width * scale);
     node.setAttribute("height", height * scale);
@@ -330,6 +331,9 @@ function trendChart(data, rows, prefix, mixed, pick) {
         class: "rs-line",
       }));
     const span = Math.max(...names.map(name => name.length)) * 8.8 + 12;
+    place = i => Math.min(Math.max(x(i), span / 2), width - span / 2);
+    reach2 = span;
+    labels = [];
     const every = Math.ceil((span + Math.max(0, span - step) / 2) / step);
     for (const [from, to] of runs(row => pending(data, row))) {
       const edge = start + step * from + 1.5, across = step * (to - from) - 3;
@@ -345,7 +349,7 @@ function trendChart(data, rows, prefix, mixed, pick) {
       const highlight = rect(edge, 0, step, height, "rs-pick");
       back.push(highlight);
       if ((rows.length - 1 - i) % every === 0)
-        marks.push(text(Math.min(Math.max(x(i), span / 2), width - span / 2), 15, names[i], "rs-name", "middle"));
+        labels.push([text(place(i), 15, names[i], "rs-name", "middle"), i]);
       if (mixed && row.role !== "qc") {
         const across = Math.min(inner, 16);
         marks.push(rect(x(i) - across / 2, 27, across, 4, "rs-role"));
@@ -392,7 +396,7 @@ function trendChart(data, rows, prefix, mixed, pick) {
     });
     const focused = svg.contains(document.activeElement);
     size(svg, width);
-    svg.replaceChildren(...back, ...marks, ...front);
+    svg.replaceChildren(...back, ...marks, ...labels.map(([node]) => node), chosen, ...front);
     if (current) mark(current);
     if (focused) columns.get(current)?.column.focus();
   }
@@ -404,6 +408,11 @@ function trendChart(data, rows, prefix, mixed, pick) {
       highlight.toggleAttribute("data-current", other === row);
     }
     readout(row);
+    const at = rows.indexOf(row);
+    chosen.textContent = names[at];
+    chosen.setAttribute("x", place(at));
+    for (const [node, i] of labels)
+      node.setAttribute("visibility", Math.abs(place(i) - place(at)) < reach2 ? "hidden" : "visible");
     const box = columns.get(row)?.highlight.getBBox();
     const from = box?.x * scale, to = (box?.x + box?.width) * scale;
     if (box && (from < scroll.scrollLeft || to > scroll.scrollLeft + scroll.clientWidth))
@@ -491,7 +500,13 @@ export function renderResponse(data) {
   const flagged = rows.filter(responseWarnings);
   const summary = el("div", undefined, "status-summary");
   summary.dataset.attention = String(flagged.length > 0);
-  summary.append(el("strong", flagged.length ? `${flagged.length} / ${rows.length} 針有提醒` : "未見提醒"));
+  const count = el("strong", flagged.length ? undefined : "未見提醒");
+  if (flagged.length) {
+    const first = button(`${flagged.length} / ${rows.length} 針有提醒`, () => pick(flagged[0]), "rs-first");
+    first.title = "選到最早有提醒的一針";
+    count.append(first);
+  }
+  summary.append(count);
   root.replaceChildren(summary, ...limits, chart.wrap, selected, more);
   resize = new ResizeObserver(chart.draw);
   resize.observe(chart.wrap);

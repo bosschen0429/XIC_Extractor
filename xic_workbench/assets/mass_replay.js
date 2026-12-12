@@ -399,7 +399,7 @@ function renderView(host, data, actions, state, index) {
   instrument.setAttribute("aria-label", "區間儀器讀值");
   const instruments = instrumentReadings(instrument, windows, data.gradient);
   const ions = element("table", undefined, "mr-ions");
-  const units = ions.createTHead(), lines = ions.createTBody();
+  const lines = ions.createTBody();
   const supplemented = windows.some((w) => w.supplemented);
   const cards = data.references.flatMap((ref, i) => {
     const extra = i >= data.primary_count;
@@ -408,7 +408,6 @@ function renderView(host, data, actions, state, index) {
     const label = element("th", ref.candidate?.label ?? ref.center.toFixed(3));
     label.title = "m/z " + ref.center.toFixed(5);
     cell.append(label, value);
-    units.insertRow().append(element("th"), element("th", "ppm"));
     return [{cell, value, extra, i}];
   });
   const peer = [element("span"), element("strong"), element("span")];

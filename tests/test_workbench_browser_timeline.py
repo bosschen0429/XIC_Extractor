@@ -390,6 +390,10 @@ def test_response_watch_only_adds_completed_injections_and_stops_on_edit(
     assert len(reads) == 6
     page.get_by_role("button", name="開始自動監測").click()
     expect(rows).to_have_count(6)
+    expect(result.locator(".rs-trend .rs-chosen")).to_have_text("QC6")
+    result.get_by_role("button", name="1 / 6 針有提醒").click()
+    expect(selected).to_have_accessible_name(re.compile("^QC5 "))
+    expect(result.locator(".rs-trend .rs-chosen")).to_have_text("QC5")
     page.locator("#response-options summary").click()
     page.get_by_label("樣本檔名前綴").fill("A_")
     expect(result).to_be_hidden()

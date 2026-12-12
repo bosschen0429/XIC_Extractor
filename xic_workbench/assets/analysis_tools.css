@@ -522,11 +522,22 @@
 .rs-trend svg { display: block; flex: none; }
 .rs-trend text {
   font: inherit;
-  font-size: 14px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
   fill: var(--subtle);
 }
 .rs-trend .rs-name { fill: var(--ink); }
+.rs-trend .rs-chosen { font-weight: 700; }
+.status-summary .rs-first {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.status-summary .rs-first:hover { text-decoration: underline; }
 .rs-trend .rs-axis { stroke: var(--line); }
 .rs-trend .rs-threshold {
   stroke: var(--warn);
@@ -683,6 +694,7 @@
 }
 .ms-replay .mr-plot text {
   font: inherit;
+  font-size: 0.75rem;
   fill: var(--subtle);
 }
 .ms-replay .mr-line { stroke: var(--line); }
@@ -754,14 +766,10 @@
   border: 0;
 }
 .ms-replay .mr-ions { display: block; }
-.ms-replay .mr-ions :is(thead, tbody) {
+.ms-replay .mr-ions tbody {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 11rem), 1fr));
   column-gap: 1.75rem;
-}
-.ms-replay .mr-ions thead {
-  height: 1.75rem;
-  overflow: hidden;
 }
 .ms-replay .mr-ions tr {
   display: grid;
@@ -769,10 +777,6 @@
   align-items: center;
   min-height: 2rem;
   border-bottom: 1px solid var(--line);
-}
-.ms-replay .mr-ions thead tr {
-  min-height: 1.75rem;
-  border-bottom-color: var(--border);
 }
 .ms-replay .mr-ions :is(th, td) {
   position: static;
@@ -785,14 +789,10 @@
   text-align: left;
   overflow-wrap: anywhere;
 }
-.ms-replay .mr-ions :is(td, thead th) {
-  color: var(--subtle);
+.ms-replay .mr-ions td {
+  font-weight: 600;
   text-align: right;
   white-space: nowrap;
-}
-.ms-replay .mr-ions td {
-  color: var(--ink);
-  font-weight: 600;
 }
 .ms-replay .mr-ions .mr-idle th { color: var(--subtle); }
 .ms-replay .mr-ions .mr-high td { color: var(--danger); }
