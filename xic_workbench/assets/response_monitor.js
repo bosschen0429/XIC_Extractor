@@ -172,55 +172,49 @@ function spans(starts, step) {
   return out.map(([from, to]) => `${from}–${to}`).join("、");
 }
 
-function detail(data, row, container, prefix, mixed) {
-  const title = el("div", undefined, "tool-result-head");
-  const check = button("回放這一針", () => {
+function replayButton(row, prefix) {
+  const check = button("回放 " + displayName(row.name, prefix), () => {
     document.querySelector('[data-status-mode="replay"]').click();
     $("replay-file").value = row.raw_file;
     $("replay-start").click();
     $("tool-replay").scrollIntoView({ block: "start" });
   });
+  check.title = row.name;
   check.dataset.analysisIdle = "";
   check.disabled = isBusy();
-  const name = el("div", undefined, "status-title");
-  name.append(el("strong", row.name), el("span",
-    `${mixed ? roleName(row) + " · " : ""}參考組 ${row.panel} · ${row.stamp.slice(5, 16).replace("T", " ")}`, "subtle"));
-  title.append(name, check);
+  return check;
+}
+
+function detail(data, row, container, prefix) {
   const missing = row.signals.filter(s => s.missing).length;
-  const findings = [
-    row.max_ppm == null ? el("span", "偏移無共識")
-      : el("span", `最大偏移 ${signed(row.max_ppm)} ppm`, isHigh(row.max_ppm) ? "rs-low" : ""),
-    row.shift_windows && el("span", `持續偏移 ${row.shift_windows} 區間`, "rs-caution"),
-    row.scan_gaps && el("span", `掃描缺口 ${row.scan_gaps} 區間`, "rs-caution"),
+  container.replaceChildren(...[
+    row.max_ppm == null ? el("span", "無共識")
+      : el("span", signed(row.max_ppm) + " ppm", isHigh(row.max_ppm) ? "rs-low" : ""),
+    row.shift_windows && el("span", "持續偏移 " + row.shift_windows, "rs-caution"),
+    row.scan_gaps && el("span", "掃描缺口 " + row.scan_gaps, "rs-caution"),
     row.background_low.length &&
-      el("span", `背景 ${spans(row.background_low, data.bin_minutes)} min 偏低`, "rs-low"),
-    row.low_count && el("span", `${row.low_count} 支內標偏低`, "rs-low"),
-    missing && el("span", `${missing} 支內標待確認`, "rs-caution"),
-  ].filter(Boolean);
-  const readout = el("div", undefined, "rs-readout");
-  readout.append(...findings);
-  const info = el("div", undefined, "rs-info");
+      el("span", `背景 ${spans(row.background_low, data.bin_minutes)} min`, "rs-low"),
+    row.low_count && el("span", "內標偏低 " + row.low_count, "rs-low"),
+    missing && el("span", "內標待確認 " + missing, "rs-caution"),
+  ].filter(Boolean));
   const useHistory = data.reference_file && row.role === "qc";
   const short = names => names.map(name => displayName(name, prefix)).join("、");
   const baseline = row.fixed_names.length ? (useHistory ? row.fixed_names[0] : short(row.fixed_names)) :
     useHistory ? "歷史 QC 方法、梯度或時間不符，無法比較" : `尚未累積 ${data.reference_count} 針`;
   const recent = row.recent_names.length === data.recent_count ?
     short(row.recent_names) : `尚未累積 ${data.recent_count} 針`;
-  info.append(
-    el("span", `固定基準　${baseline}`, useHistory && !row.fixed_names.length ? "rs-caution" : ""),
-    el("span", `近期基準　${recent}`));
-  container.replaceChildren(title, readout, info);
   const values = el("details");
   values.open = valuesOpen;
   values.ontoggle = () => { valuesOpen = values.open; };
-  values.append(el("summary", "這一針的比值 (%)"));
+  values.append(el("summary", "比值 (%)"),
+    el("p", `固定基準 ${baseline} · 近期基準 ${recent}`, "subtle"));
   if (!pending(data, row))
     values.append(...section(
       `背景 · 對${row.fixed_names.length ? "固定" : "近期"}基準`,
       `同時段 2 個訊號 ≤ ${data.background_percent}% 算偏低`, backgroundTable(data, row)));
   if (data.labels.length)
     values.append(...section("內標", `≤ ${data.low_percent}% 算偏低`, standardTable(data, row)));
-  return values.childElementCount > 1 ? [values] : [];
+  return values.childElementCount > 2 ? [values] : [];
 }
 
 const pending = (data, row) => !row.fixed_names.length && row.recent_names.length < data.recent_count;
@@ -243,8 +237,11 @@ function trendChart(data, rows, prefix, mixed, pick) {
   const names = rows.map(row => displayName(row.name, prefix));
   const bins = Math.max(...rows.map(row => row.background.length));
   const roles = mixed ? 18 : 0;
-  const mid = 80 + roles, reach = 42, strip = 194 + roles, cell = 8, tall = 20;
-  const counts = [["持續偏移 (區間)", "shift_windows", 146 + roles], ["掃描缺口 (區間)", "scan_gaps", 170 + roles]];
+  const mid = 80 + roles, reach = 42, cell = 8, tall = 20;
+  const counts = [["持續偏移", "shift_windows"], ["掃描缺口", "scan_gaps"]]
+    .filter(([, key]) => rows.some(row => row[key]))
+    .map(([label, key], k) => [label, key, 146 + roles + k * 24]);
+  const strip = 146 + roles + counts.length * 24;
   const standards = strip + bins * cell + 34;
   const height = (data.labels.length ? standards + data.labels.length * tall : strip + bins * cell) + 6;
   const line = (x1, y1, x2, y2, cls) => svgNode("line", { x1, y1, x2, y2, class: cls });
@@ -252,9 +249,9 @@ function trendChart(data, rows, prefix, mixed, pick) {
     svgNode("text", { x, y, class: cls, "text-anchor": anchor }, value);
   const rect = (x, y, width, height, cls) => svgNode("rect", { x, y, width, height, class: cls });
   const titles = [
-    text(0, mid + 5, "最大偏移 (ppm)"), ...counts.map(([label, , at]) => text(0, at + 5, label)),
-    text(0, strip + 13, "背景 (對基準)"), text(0, strip + 31, "RT (min)"), ...(mixed ? [text(0, 33, "樣本")] : []),
-    ...(data.labels.length ? [text(0, standards - 10, "內標 (對基準 %)")] : []),
+    text(0, mid + 5, "偏移 (ppm)"), ...counts.map(([label, , at]) => text(0, at + 5, label)),
+    text(0, strip + 13, "背景"), ...(mixed ? [text(0, 33, "樣本")] : []),
+    ...(data.labels.length ? [text(0, standards - 10, "內標")] : []),
   ];
   const standardNames = data.labels.map((label, j) => {
     const name = text(0, standards + j * tall + 15, label);
@@ -263,7 +260,7 @@ function trendChart(data, rows, prefix, mixed, pick) {
   });
   const ticks = [
     [0, "+" + warningPpm], [0, "−" + warningPpm],
-    [strip + 11, 0], [strip + bins * cell, bins * data.bin_minutes],
+    [strip + 11, 0], [strip + bins * cell, bins * data.bin_minutes + " min"],
   ].map(([at, value]) => text(0, at, value, "", "end"));
   let current, columns = new Map(), gutter = 0, scale = 1;
   const size = (node, width) => {
@@ -273,15 +270,13 @@ function trendChart(data, rows, prefix, mixed, pick) {
   };
   function readout(row) {
     if (!gutter) return;
-    const out = [text(gutter, 15, names[rows.indexOf(row)], "rs-name", "end")];
+    const out = [];
     const add = (at, value, cls = "") => out.push(text(gutter, at, value, cls, "end"));
-    if (mixed) add(33, roleName(row));
     add(mid + 5, row.max_ppm == null ? "無共識" : signed(row.max_ppm), isHigh(row.max_ppm) ? "rs-flag" : "");
-    for (const [, key, at] of counts) add(at + 5, row[key], row[key] ? "rs-count" : "");
+    for (const [, key, at] of counts) add(at + 5, row[key] || "", "rs-count");
     const low = row.background_low;
-    add(strip + 13, row.background_count ? `${low.length} / ${row.background_count} 時段`
-      : pending(data, row) ? "基準不足" : "參考不足", low.length ? "rs-flag" : "");
-    if (low.length) add(strip + 31, spans(low, data.bin_minutes) + " min", "rs-flag");
+    add(strip + 13, low.length ? spans(low, data.bin_minutes) + " min"
+      : row.background_count ? "" : pending(data, row) ? "基準不足" : "參考不足", low.length ? "rs-flag" : "");
     row.signals.forEach((signal, j) => {
       const ratios = [signal.fixed, signal.recent].filter(v => v != null);
       add(standards + j * tall + 15,
@@ -360,8 +355,6 @@ function trendChart(data, rows, prefix, mixed, pick) {
         const high = isHigh(row.max_ppm);
         marks.push(svgNode("circle",
           { cx: x(i), cy: y(row.max_ppm), r: 4, class: high ? "rs-dot rs-flag" : "rs-dot" }));
-        if (high && step >= 44)
-          marks.push(text(x(i), y(row.max_ppm) + (row.max_ppm > 0 ? -9 : 19), signed(row.max_ppm), "rs-flag", "middle"));
       }
       for (const [, key, at] of counts)
         marks.push(row[key] ? text(x(i), at + 5, row[key], "rs-count", "middle")
@@ -377,8 +370,6 @@ function trendChart(data, rows, prefix, mixed, pick) {
           const ratios = [signal.fixed, signal.recent].filter(v => v != null);
           if (ratios.length)
             marks.push(rect(edge + 1, at, inner, tall - 1, signal.low ? "rs-cell rs-flag" : "rs-cell"));
-          if (signal.low && step >= 44)
-            marks.push(text(x(i), at + 15, percent(Math.min(...ratios), data.low_percent), "rs-on", "middle"));
           if (signal.missing) marks.push(text(x(i), at + 15, "?", "rs-count", "middle"));
         });
       }
@@ -448,7 +439,7 @@ function seriesTable(data, rows, prefix, mixed, pick) {
     seriesOpen = details.open;
     body.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest" });
   };
-  details.append(el("summary", "各針數值（最新在前）"), wrap);
+  details.append(el("summary", "各針數值"), wrap);
   return {
     details,
     mark(row) {
@@ -483,11 +474,11 @@ export function renderResponse(data) {
   const prefix = seriesPrefix(rows);
   if (data.reference_file && rows.some(row => row.role === "qc" && !row.fixed_names.length))
     limits.push(el("p", "部分 QC 與歷史 QC 的方法、梯度或時間不符。這些針僅顯示可用的近期比較。", "rs-caution"));
-  const selected = el("section", undefined, "rs-detail");
+  const selected = el("div", undefined, "rs-readout");
   const select = (row) => {
     chart.mark(row);
     table.mark(row);
-    more.replaceChildren(...detail(data, row, selected, prefix, mixed), table.details);
+    more.replaceChildren(...detail(data, row, selected, prefix), replayButton(row, prefix), table.details);
   };
   const more = el("div", undefined, "status-more");
   const pick = (row) => {
@@ -500,24 +491,8 @@ export function renderResponse(data) {
   const flagged = rows.filter(responseWarnings);
   const summary = el("div", undefined, "status-summary");
   summary.dataset.attention = String(flagged.length > 0);
-  const extent = el("span", flagged.length ? "最早 " : `${rows.length} 針`);
-  if (flagged.length) {
-    const first = button(displayName(flagged[0].name, prefix), () => pick(flagged[0]), "review-link");
-    first.title = flagged[0].name;
-    extent.append(first);
-  }
-  summary.append(
-    el("strong", flagged.length ? `${flagged.length} / ${rows.length} 針有提醒` : "未見提醒"), extent);
-  const legend = el("div", undefined, "status-legend");
-  legend.append(el("span", `警示 ±${warningPpm} ppm`, "key-limit"));
-  if (rows.some(row => !pending(data, row)))
-    legend.append(el("span", [`偏低 · 背景 2 個訊號 ≤ ${data.background_percent}%`,
-      data.labels.length && `內標 ≤ ${data.low_percent}%`].filter(Boolean).join("、"), "key-low"),
-    el("span", "未偏低", "key-level"));
-  if (rows.some(row => row.max_ppm == null)) legend.append(el("span", "× 無共識", "key-note"));
-  if (rows.some(row => row.signals.some(s => s.missing))) legend.append(el("span", "? 待確認", "key-note"));
-  legend.append(el("span", `區間 = ${data.window_seconds} 秒`, "key-note"));
-  root.replaceChildren(summary, ...limits, legend, chart.wrap, selected, more);
+  summary.append(el("strong", flagged.length ? `${flagged.length} / ${rows.length} 針有提醒` : "未見提醒"));
+  root.replaceChildren(summary, ...limits, chart.wrap, selected, more);
   resize = new ResizeObserver(chart.draw);
   resize.observe(chart.wrap);
   chart.draw();
