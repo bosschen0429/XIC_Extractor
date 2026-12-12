@@ -1,125 +1,63 @@
-# XIC Performance Artifact Contract
+# XIC performance evidence
 
-This is the XIC-specific artifact, comparability, and parity reference
-for `xic-performance-diagnosis`. It does not define product authority or a
-universal benchmark threshold.
+## Read the measurement
 
-## Timing Source Priority
+Start with the command and its output directory, not a recursive search for
+timing files. For the [tissue runner](../../../../scripts/run_tissue_validation.py),
+`validation_plan.json` describes intended commands and inputs, not success.
+Alignment can write a final timing file even on failure. Check exit status.
 
-Prefer timing sources in this order:
+| Question | Evidence | Limit |
+| --- | --- | --- |
+| How long did each command take? | `stage_timings.json` → `discovery` / `alignment`: `elapsed_seconds`, `returncode` | Written after each command, including failures. Check completion before comparing. A sum of commands is not a continuous whole-run clock. |
+| Where did a completed stage spend time? | `timing/discovery.json` and `timing/alignment.json` with `schema_version: timing` | Recorder scope excludes work outside that recorder. |
+| What is happening now? | Discovery uses its timing path while running; Alignment uses `timing/alignment.live.json`. Look for `schema_version: timing.live`, `heartbeat`, `recent_records` and dropped counts. | A live snapshot has bounded history. It can locate a stall or failure, not prove completion or rank a whole run. |
 
-1. Fresh stage timing from the exact command under discussion.
-2. `timing.live.json` / heartbeat timing for a long foreground RAW run.
-3. `timing.json` from the completed run.
-4. Stage replay timing with matching input-artifact identity.
-5. RAW locality or call-count summaries that explain elapsed time.
-6. A profiler for the code region it actually covers.
+For standalone commands use the actual `--timing-output` and, where
+supported, `--timing-live-output` paths. Check the payload, not just the
+filename. A profiler, replay or locality counter describes only its own scope.
 
-When sources disagree on the top bottleneck, classify the result as
-`inconclusive` and choose a narrower measurement.
+In a [completed recording](../../../../xic_extractor/execution/timing.py), choose the
+[summary](../../../../xic_extractor/execution/timing_summary.py) that answers the question:
 
-When reporting elapsed time, put the producing state, workload, and timed
-entry/exit scope beside the number. For Discovery/Alignment work, state whether
-Discovery was rerun or reused, whether RAW acquisition was included or results
-were replayed, and whether the number is one continuous wall time or a sum of
-separate runs. Name excluded stages; reserve "end-to-end" for the stated scope.
-Report a local speedup within its measured scope. A later stage optimization
-does not update an earlier whole-run time without a corresponding observation.
+- `summaries.wall_coverage`: compare `run_wall_sec` with
+  `unattributed_wall_sec`. A large gap is not time attributable to the
+  largest named stage.
+- `stage_summary`: totals describe cumulative work; maxima describe the
+  worst observation. For nested wall spans, use `non_overlapping_stage_summary`
+  for exclusive time and `nested_stage_summary` for child detail.
+  A four-second parent containing a one-second child costs four seconds,
+  not five. Caller-reported or concurrent worker durations are not
+  exclusive wall time.
+- `measurement_summary`: check scope, units, availability and reason. Look
+  up `aggregation` (`sum`, `max`, `last`) in the corresponding
+  `measurement_observations`, not the summary. Partial or unavailable
+  counts are not measured zeroes. Fewer calls do not prove a speedup.
 
-## Narrow Artifact Inventory
+## Compare like with like
 
-Inspect or name the absence of only the artifacts needed for the decision:
+Compare only the conditions relevant to the claim. Isolate the intended
+change and account for any other differences.
 
-- output root, exact command, completion evidence, and producing code state;
-- `timing.json`, `timing.live.json`, or stage replay timing;
-- run metadata, input hashes, config/preset, runtime/backend, worker budget,
-  output level, and cache state when retained;
-- RAW locality and extraction call-count summaries;
-- profiler sidecars and their covered region;
-- correctness evidence: public output parity, an approved expected diff, or a
-  focused test result.
-
-Use filename-driven discovery and targeted readers. A diagnostic sidecar is a
-measurement input unless an active product contract gives it delivery authority.
-
-## Comparability Proof
-
-Before computing a baseline/candidate delta, compare these axes:
-
-| Axis | Required decision |
+| Check | What needs to match |
 | --- | --- |
-| Workload | Same method/preset, sample universe, input scale, and user-visible timed scope. |
-| Inputs | Matching artifact/RAW identities and hashes, or a documented reason the difference is irrelevant. |
-| Producing state | Baseline and candidate code refs, dirty state, config, runtime, backend/DLL, and dependencies are known. |
-| Intended change | The relevant code/config difference is isolated; unrelated differences are accounted for. |
-| Execution | Same output level, enabled stages, worker budget, timeout, and completion condition unless that field is the measured change. |
-| Cache | Cold and warm states are identified and compared within the same state. |
-| Coverage | Timing sources cover the same stages with the same record semantics. |
-| Aggregation | Both sides use the same external wall clock, non-overlapping total, maximum, or paired observation rule. |
-| Decision metric | The selected metric and aggregation can answer the claimed end-to-end, cumulative-work, worst-case, tail, stage, or per-sample question. |
-| Correctness | The same parity oracle is evaluated, or both sides are covered by one approved expected-diff contract. |
+| Workload | Method, preset, sample set, inputs, output level, stages and completion criteria. Use the recorded plan or matching replay capture; comparing the same RAW inputs does not require hashing whole files. |
+| Producing state | Relevant code revisions and local edits, config, runtime, backend/DLL, dependencies, worker budget and cache state, except for the variable under test. |
+| Measurement | Same start and end points, coverage, units and aggregation. State whether Discovery was reused, RAW acquisition was included, or only a stage was replayed. |
+| Correctness | Compare the affected outputs, not just inputs: selected peaks, areas, identities, ordering, Matrix cells, review queue or public schema as applicable. For intended differences use the [Expected-Diff Contract](../../../../docs/agent/product-validation-contract.md#expected-diff-contract). |
 
-Return `comparable` only when every decision-relevant axis is supported or its
-difference is the isolated optimization. Otherwise return `inconclusive` with
-the smallest missing proof. A matching pipeline name or two complete timing
-files is not enough. Matching metrics that do not answer the decision are still
-`inconclusive`.
+Use byte parity for stable outputs or compare the protected values directly.
+Check worker determinism, cache invalidation or replay reuse when those are
+the change. A diagnostic sidecar or input hash is not product parity.
 
-Timing records may contain nested stages such as a stage plus its
-`.extract_xic` children. Record the aggregation rule and avoid presenting the
-sum of nested spans as wall clock.
+## Decide whether the difference is real
 
-## Repetition And Noise
+Use paired observations on the same samples or interleave repeated runs
+under comparable conditions. Prefer a representative stage over another
+full RAW run. A single wall time per side cannot characterize noise; do
+not impose a universal repetition count, CV cutoff or percentage threshold.
 
-For expensive 8RAW/85RAW work, choose a design that can still falsify the claim:
-
-- prefer paired per-sample or per-stage observations from the same sample set;
-- use whole-run wall clock as context, not the only proof when one run per side
-  cannot characterize noise;
-- document why the available repetition is representative and what variability
-  remains unknown;
-- reduce to a representative bounded stage before repeating a full RAW run.
-
-Do not adopt one fixed repetition count, CV cutoff, or minimum percentage as an
-XIC-wide product rule. Apply these workflow verdicts in order:
-
-- use `inconclusive` when comparability or the observed-noise basis is missing
-  or unstable enough to prevent a candidate decision;
-- use `rejected` when comparable paired evidence does not clear the observed
-  noise for the chosen design;
-- use `optimized` only when comparable evidence clears the observed noise and
-  the correctness gate passes.
-
-A measured delta may still be retained as diagnostic evidence. That retention
-description does not replace or weaken the workflow verdict.
-
-## Correctness Oracles
-
-Choose the oracle before an edit or an accepted paired-performance claim:
-
-- byte-identical public artifacts or stable normalized hashes;
-- published matrix, review queue, and matrix-identity parity;
-- manifest/input SHA parity;
-- workbook/report schema and public sheet parity;
-- focused tests for crop boundaries, fallbacks, worker ordering, replay reuse,
-  cache invalidation, and writers;
-- the [Expected-Diff Contract](../../../../docs/agent/product-validation-contract.md#expected-diff-contract)
-  for an intentional semantic change.
-
-A failed or missing correctness oracle blocks `optimized`, regardless of elapsed
-time or call-count improvement.
-
-## Stop Conditions
-
-Return `baseline_needed`, `inconclusive`, or `rejected` when the relevant
-condition occurs:
-
-- timing is stale, incomplete, or excludes the suspected stage;
-- comparability proof is missing or cache/run conditions differ ambiguously;
-- inputs, output roots, or artifact hashes drift unexpectedly;
-- public outputs, ordering, identity, or statuses differ without an expected
-  diff;
-- the target bottleneck is unchanged even if another stage becomes faster;
-- worker changes introduce nondeterminism;
-- an exact-path smaller gate fails before a larger RAW gate;
-- artifact discovery would require an unbounded output/RAW scan.
+If the sources disagree, check scope and aggregation before collecting more
+data. If a smaller check already falsifies the claim, stop. A local gain does
+not change an earlier end-to-end measurement or prove a different target
+improved. Apply the [skill verdicts](../SKILL.md#report-the-decision).

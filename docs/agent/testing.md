@@ -42,7 +42,7 @@
 ```
 
 - **平行 session 隔離**：同時跑多個 pytest 時不可共用固定 `--basetemp`。
-- **空選取不算通過**：`test_selection` 沒選到測試等同略過，須補跑對應 pytest 節點。
+- **空選取不算通過**：`test_selection` 沒選到測試代表略過。產品行為有變時，補跑能驗出該差異的 pytest 節點；只改文件或 agent 設定時，依[實際受影響的介面](delivery.md)驗證，不拿無關的 pytest 綠燈代替。
 
 ## Browser 與 RAW 驗證分工
 

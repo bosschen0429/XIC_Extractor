@@ -27,7 +27,7 @@ Use the rows that apply to the task, not the table as a checklist.
 | Choosing, adding or running tests; UI demonstration | [`testing.md`](docs/agent/testing.md) |
 | Code ownership, callers, dependencies and impact | [Module ownership](docs/architecture/module-ownership.md). Use Codebase Memory (CBM) for relationships once its index matches this checkout; verify exact text and absence against current source. |
 | Scheduling, workers, pools or timing | [`runtime-execution.md`](docs/architecture/runtime-execution.md) |
-| Timing, locality or performance comparisons | [`xic-performance-diagnosis`](.codex/skills/xic-performance-diagnosis/SKILL.md) |
+| Bottlenecks, timing, RAW/XIC locality, worker cost or speedups | [`xic-performance-diagnosis`](.codex/skills/xic-performance-diagnosis/SKILL.md). For output parity alone, use the [regression checks](docs/agent/testing.md) without a benchmark. |
 | Workbench/Inspector backend: job replies, review sources and downloads | [Workbench contract](docs/product/inputs-and-review.md#boundaries) and [loopback HTTP harness](tests/workbench_http.py) |
 | UI information hierarchy, interactions, wording, styling or theme roles | [`ui-design.md`](docs/ui-design.md) |
 | Writing user guides (`docs/user/`, `README.md`) | Follow [UI design](docs/ui-design.md) and [assets](docs/user/assets/README.md). Like [RT drift](docs/user/rt-drift.md), walk through one neutral case with real screenshots. Verify examples and images against current behavior; cut repetition before folding details. |
