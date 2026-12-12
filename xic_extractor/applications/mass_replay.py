@@ -6,7 +6,9 @@ from dataclasses import asdict
 from typing import TYPE_CHECKING, Any
 
 from xic_extractor.diagnostics.mass_monitor import (
+    AGREEMENT_PPM,
     ALERT_PPM,
+    FIXED_PAIR,
     OIL,
     TISSUE,
     WINDOW_SECONDS,
@@ -22,6 +24,16 @@ if TYPE_CHECKING:
 
     from xic_extractor.raw.binary_reader import InstrumentTrace
     from xic_extractor.spectra.ms1_scan_index import MS1Scan
+
+
+def _reading(
+    deviations: tuple[float | None, ...], ppm: float | None, alert: bool
+) -> dict[str, Any]:
+    return {
+        "ppm": None if ppm is None else round(ppm, 3),
+        "alert": alert,
+        "ions": [None if d is None else round(d, 3) for d in deviations],
+    }
 
 
 def replay_payload(
@@ -41,6 +53,8 @@ def replay_payload(
         "panel": panel.label,
         "window_seconds": WINDOW_SECONDS,
         "alert_ppm": ALERT_PPM,
+        "agreement_ppm": AGREEMENT_PPM,
+        "fixed_references": [asdict(ref) for ref in FIXED_PAIR],
         "references": [asdict(ref) for ref in panel.references + panel.supplemental],
         "primary_count": len(panel.references),
         "gradient": gradient,
@@ -52,10 +66,9 @@ def replay_payload(
                 "interval_s": None if w.interval_s is None else round(w.interval_s, 4),
                 "pressure_psi": pressures[i],
                 "temperature_c": temperatures[i],
-                "ppm": None if w.ppm is None else round(w.ppm, 3),
-                "alert": w.alert,
+                **_reading(w.deviations, w.ppm, w.alert),
                 "supplemented": w.supplemented,
-                "ions": [None if d is None else round(d, 3) for d in w.deviations],
+                "fixed": _reading(w.fixed_deviations, w.fixed_ppm, w.fixed_alert),
             }
             for i, w in enumerate(windows)
         ],

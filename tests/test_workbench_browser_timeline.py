@@ -22,6 +22,97 @@ pytestmark = pytest.mark.browser_e2e
 pytest_plugins = ("tests.browser_diagnostics",)
 
 
+def test_fixed_pair_compares_completed_injections_by_rt_without_filling_gaps(
+    workbench, tmp_path, monkeypatch
+):
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+
+    from xic_extractor.applications import mass_replay
+    from xic_extractor.spectra.ms1_scan_index import MS1Scan
+
+    reads = []
+
+    def raw_file(path, dll_dir):
+        oil = path.stem == "oil"
+        bounds = "197.0777-800.0000" if oil else "240.0000-1000.0000"
+        shifts = [(12, 12), (12, 12), (16, 12), (None, 12)] if oil else [(0, 0)] * 4
+        scans = []
+        for i, pair in enumerate(shifts):
+            masses = np.array(
+                [
+                    mz * (1 + offset * 1e-6)
+                    for mz, offset in zip(
+                        (252.10987473, 371.10227966), pair, strict=True
+                    )
+                    if offset is not None
+                ]
+            )
+            for n in range(3):
+                scans.append(
+                    MS1Scan(3 * i + n, i / 4 + n / 12, masses, np.ones_like(masses))
+                )
+        reads.append(path.stem)
+        return nullcontext(
+            SimpleNamespace(
+                completed_ms1_method=lambda: ReplayMethod(
+                    "Orbitrap Fusion Lumos",
+                    {f"FTMS + p ESI Full ms [{bounds}]"},
+                    oil,
+                    (),
+                ),
+                acquisition_rt_bounds=lambda: (0, 60),
+                read_ms1_scan_index=lambda *, centroid: iter(scans),
+            )
+        )
+
+    monkeypatch.setattr(mass_replay, "open_raw", raw_file)
+    monkeypatch.setattr(mass_replay, "read_raw_instrument_traces", lambda *a, **k: ())
+    page = workbench
+    page.locator("#open-tools").click()
+    page.get_by_role("button", name="MS1 偏移回放", exact=True).click()
+    result = page.get_by_role("region", name="MS1 回放結果")
+
+    def read(name):
+        path = tmp_path / name
+        path.touch()
+        page.get_by_label("RAW 檔案", exact=True).fill(str(path))
+        page.get_by_role("button", name="讀取這一針").click()
+        expect(result.locator(".mr-heading").first).to_contain_text(name)
+
+    read("oil.raw")
+    expect(result.get_by_role("button", name="跨批次固定參考")).to_contain_text(
+        "1 段持續偏移"
+    )
+    slider = result.get_by_role("slider")
+    slider.press("ArrowRight")
+    result.get_by_role("button", name="跨批次固定參考").click()
+    expect(slider).to_have_value("1")
+    expect(result.locator(".mr-reading")).to_contain_text("+12.00 ppm")
+    expect(result.locator(".mr-summary")).to_contain_text("2 / 240")
+    expect(result.locator(".mr-ions > div")).to_have_count(2)
+    slider.press("ArrowRight")
+    expect(result.locator(".mr-reading")).to_contain_text("偏移不一致")
+    slider.press("ArrowRight")
+    expect(result.locator(".mr-reading")).to_contain_text("僅 1 個")
+    result.get_by_role("button", name="設為對照針").click()
+    read("tissue.raw")
+    expect(slider).to_have_value("3")
+    expect(result.locator(".mr-comparison")).to_contain_text("oil.raw")
+    expect(result).to_contain_text("同 RT 可比較 2 / 240 個區間")
+    expect(result.locator(".mr-comparison")).to_contain_text("無法判讀")
+    slider.press("Home")
+    expect(result.locator(".mr-comparison strong.mr-high")).to_have_text("+12.00 ppm")
+    expect(result.locator(".mr-comparison span.mr-high")).to_contain_text("-12.00 ppm")
+    expect(result.locator(".mr-reading")).to_contain_text("0.00 ppm")
+    result.get_by_role("button", name="方法參考").click()
+    expect(result.locator(".mr-comparison")).to_have_count(0)
+    result.get_by_role("button", name="跨批次固定參考").click()
+    result.get_by_role("button", name="清除對照").click()
+    expect(result.locator(".mr-comparison")).to_have_count(0)
+    assert reads == ["oil", "tissue"]
+
+
 @pytest.mark.parametrize("reader_ready", [False])
 def test_instrument_status_flags_a_short_run_before_a_long_one(
     workbench, tmp_path, monkeypatch

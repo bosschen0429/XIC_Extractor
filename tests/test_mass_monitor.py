@@ -7,6 +7,7 @@ import pytest
 
 from xic_extractor.applications.mass_replay import replay_payload, replay_raw
 from xic_extractor.diagnostics.mass_monitor import (
+    OIL,
     TISSUE,
     ReferenceIon,
     ReferencePanel,
@@ -107,6 +108,28 @@ def test_sparse_tissue_windows_need_support_outside_the_741_isotope_series():
     assert a.ppm is None
     assert b.ppm == pytest.approx(12, abs=0.001)
     assert not b.alert and c.alert
+
+
+def test_same_recorded_peaks_keep_one_fixed_scale_across_methods():
+    mz252, d5 = 252.10987473, 371.10227966
+    scans = [
+        *block(0, mz252 * 1.000012, d5 * 1.000014),
+        *block(1, mz252 * 1.000012, d5 * 1.000014),
+        *block(2, mz252 * 1.000012, d5 * 1.000016),
+        *block(3, mz252 * 1.000012, d5 * 1.000014),
+        *block(4, d5 * 1.000014),
+        *block(5, mz252 * 1.000012, mz252 * 1.000013, d5),
+    ]
+    for panel in (OIL, TISSUE):
+        data = replay_payload("one.raw", panel, iter(scans), 1.5, (), ())
+        a, b, c, d, e, f = [w["fixed"] for w in data["windows"]]
+        assert a == {"ions": [14, 12], "ppm": 13, "alert": False}
+        assert b["alert"]
+        assert c == {"ions": [16, 12], "ppm": None, "alert": False}
+        assert d["ppm"] == 13 and not d["alert"]
+        assert e["ions"] == [14, None] and e["ppm"] is None
+        assert f["ions"] == [0, None] and f["ppm"] is None
+        assert all(w["ppm"] is None for w in data["windows"])
 
 
 @pytest.mark.parametrize(
