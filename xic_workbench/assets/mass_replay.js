@@ -47,12 +47,14 @@ function plot(svg, seek, data, flagged, index, gutter) {
   const width = svg.clientWidth;
   if (!width) return;
   const height = svg.clientHeight;
-  const pad = 38, top = 20, base = height - 33;
+  const wide = gutter > 0;
+  const pad = wide ? gutter : 38, top = wide ? 20 : 38, base = height - 33;
+  const title = wide ? [0, 4] : [pad, -12];
   const pressures = windows.flatMap((w) => w.pressure_psi ?? []);
   const hasLc = pressures.length || data.gradient.length > 1;
   const scanTop = base - 34, lcBottom = scanTop - 34, lcTop = lcBottom - 60;
   const bottom = (hasLc ? lcTop : scanTop) - 34;
-  const span = width - pad - gutter;
+  const span = width - pad * 2;
   svg.parentElement.style.setProperty("--mr-lc", lcTop + "px");
   svg.parentElement.style.setProperty("--mr-scans", scanTop + "px");
   const last = Math.ceil(windows.at(-1).end / 60) * 60;
@@ -102,12 +104,14 @@ function plot(svg, seek, data, flagged, index, gutter) {
       d:data.gradient.map(([rt, b], i) => (i ? "L" : "M") + x(rt * 60) + " " + level(b, 0, 100)).join(""),
       class:"mr-gradient",
     }));
+  marks.push(label(title[0], wide ? top + 4 : 14, "共同偏差 (ppm)"));
+  if (wide) marks.push(label(0, base + 21, "RT (min)"));
   if (pressures.length)
-    marks.push(label(pad, lcTop - 12, "泵壓 (psi)"), label(pad - 7, lcTop + 4, Math.round(high), "end"),
+    marks.push(label(title[0], lcTop + title[1], "泵壓 (psi)"), label(pad - 7, lcTop + 4, Math.round(high), "end"),
       label(pad - 7, lcBottom + 4, Math.round(low), "end"),
       svgNode("path", {d:trace((w) => w.pressure_psi, (v) => level(v, low, high)), class:"mr-trace"}));
   const most = Math.max(1, ...windows.map((w) => w.scan_count));
-  marks.push(label(pad, scanTop - 12, "MS1 (張 / " + data.window_seconds + " 秒)"),
+  marks.push(label(title[0], scanTop + title[1], "MS1 (張 / " + data.window_seconds + " 秒)"),
     label(pad - 7, scanTop + 4, most, "end"),
     svgNode("path", {
       d:windows.reduce((d, w) => d + "V" + (base - (base - scanTop) * w.scan_count / most) + "H" + x(w.end),
@@ -355,7 +359,6 @@ function renderView(host, data, actions, state, index) {
   const coolest = ui.fmt(Math.min(...temperatures), 2), warmest = ui.fmt(Math.max(...temperatures), 2);
   summary.append(jumps, element("span", "可判讀 " + ready + " / " + windows.length +
     (temperatures.length ? " · 管柱 " + (coolest === warmest ? "" : coolest + "–") + warmest + " °C" : "")));
-  const label = element("div", undefined, "mr-heading");
   const legend = element("div", undefined, "mr-legend");
   const peerHigh = data.peer?.windows.some((w) => isHigh(w.ppm));
   if (peerHigh || windows.some((w) => isHigh(w.ppm)))
@@ -363,7 +366,6 @@ function renderView(host, data, actions, state, index) {
   legend.append(element("span", "±" + limit + " ppm", "mr-key-limit"));
   if (groups.length) legend.append(element("span", "持續偏移 · 連續 2 段同向", "mr-key-alert"));
   if (ready < windows.length) legend.append(element("span", "無法判讀", "mr-key-missing"));
-  label.append(element("strong", "共同偏差 (ppm) · RT (min)"), legend);
   if (data.peer) legend.append(element("span", "對照針", "mr-key-peer"));
   const svg = svgNode("svg", {class:"mr-plot", role:"img", "aria-label":"共同偏差隨 RT 的變化"});
   const seek = element("input");
@@ -461,12 +463,13 @@ function renderView(host, data, actions, state, index) {
     scope.append(element("strong", " · 已設為對照針，請讀取另一針"));
   const tracks = element("div", undefined, "mr-tracks");
   tracks.append(svg, seek, reading, instrument);
-  host.replaceChildren(heading, summary, label, tracks,
-    ...(data.peer ? [comparison] : []), ions, referenceNames(data), evidence.details);
+  const more = element("div", undefined, "status-more");
+  more.append(referenceNames(data), evidence.details);
+  host.replaceChildren(heading, summary, legend, tracks, ...(data.peer ? [comparison] : []), ions, more);
   const resize = new ResizeObserver(() => {
     const wide = svg.clientWidth >= 640;
     host.classList.toggle("mr-wide", wide);
-    graph = plot(svg, seek, data, flagged, selected, wide ? instrument.offsetWidth + 12 : 16);
+    graph = plot(svg, seek, data, flagged, selected, wide ? instrument.offsetWidth + 12 : 0);
     shown = undefined;
   });
   resize.observe(svg);

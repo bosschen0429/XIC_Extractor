@@ -377,8 +377,8 @@ def test_response_watch_only_adds_completed_injections_and_stops_on_edit(
     expect(selected).to_have_accessible_name("QC5 · 質量偏移、背景偏低")
     expect(result.locator(".rs-trend circle.rs-flag")).to_have_count(1)
     expect(result.locator(".rs-trend rect.rs-flag")).to_have_count(1)
-    expect(result.locator(".rs-readout .rs-low")).to_have_text(
-        ["最大偏移 -10.00 ppm", "背景 0–5 min 偏低"]
+    expect(result.locator(".rs-values .rs-flag")).to_have_text(
+        ["-10.00", "1 / 1 段", "0–5"]
     )
     expect(result.locator(".status-summary")).to_contain_text("QC5 質量偏移、背景偏低")
     result.get_by_text("這一針的比值 (%)", exact=True).click()
