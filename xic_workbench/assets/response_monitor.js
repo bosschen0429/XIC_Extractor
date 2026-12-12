@@ -262,8 +262,8 @@ function trendChart(data, rows, prefix, mixed, pick) {
     [0, "+" + warningPpm], [0, "−" + warningPpm],
     [strip + 11, 0], [strip + bins * cell, bins * data.bin_minutes + " min"],
   ].map(([at, value]) => text(0, at, value, "", "end"));
-  let current, columns = new Map(), gutter = 0, scale = 1, labels = [], place = () => 0, reach2 = 0;
-  const chosen = text(0, 15, "", "rs-name rs-chosen", "middle");
+  let current, columns = new Map(), gutter = 0, scale = 1, centre = () => 0, across = 0;
+  const name = text(0, 15, "", "rs-name", "middle");
   const size = (node, width) => {
     node.setAttribute("width", width * scale);
     node.setAttribute("height", height * scale);
@@ -330,11 +330,8 @@ function trendChart(data, rows, prefix, mixed, pick) {
           d + (i && rows[i-1].max_ppm != null ? "L" : "M") + x(i) + " " + y(row.max_ppm), ""),
         class: "rs-line",
       }));
-    const span = Math.max(...names.map(name => name.length)) * 8.8 + 12;
-    place = i => Math.min(Math.max(x(i), span / 2), width - span / 2);
-    reach2 = span;
-    labels = [];
-    const every = Math.ceil((span + Math.max(0, span - step) / 2) / step);
+    centre = x;
+    across = width;
     for (const [from, to] of runs(row => pending(data, row))) {
       const edge = start + step * from + 1.5, across = step * (to - from) - 3;
       marks.push(rect(edge, strip + 0.5, across, bins * cell - 2, "rs-pending"));
@@ -348,8 +345,6 @@ function trendChart(data, rows, prefix, mixed, pick) {
       const edge = start + step * i, inner = Math.max(step - 2, 1);
       const highlight = rect(edge, 0, step, height, "rs-pick");
       back.push(highlight);
-      if ((rows.length - 1 - i) % every === 0)
-        labels.push([text(place(i), 15, names[i], "rs-name", "middle"), i]);
       if (mixed && row.role !== "qc") {
         const across = Math.min(inner, 16);
         marks.push(rect(x(i) - across / 2, 27, across, 4, "rs-role"));
@@ -384,6 +379,7 @@ function trendChart(data, rows, prefix, mixed, pick) {
       });
       column.append(rect(edge, 0, step, height));
       column.onclick = () => pick(row);
+      column.onpointerenter = () => show(row);
       column.onkeydown = (event) => {
         const next = rows[i + { ArrowLeft: -1, ArrowRight: 1 }[event.key]];
         if (!next) return;
@@ -396,10 +392,17 @@ function trendChart(data, rows, prefix, mixed, pick) {
     });
     const focused = svg.contains(document.activeElement);
     size(svg, width);
-    svg.replaceChildren(...back, ...marks, ...labels.map(([node]) => node), chosen, ...front);
+    svg.replaceChildren(...back, ...marks, name, ...front);
     if (current) mark(current);
     if (focused) columns.get(current)?.column.focus();
   }
+  function show(row) {
+    readout(row);
+    name.textContent = names[rows.indexOf(row)];
+    const half = name.getComputedTextLength() / 2 + 2;
+    name.setAttribute("x", Math.min(Math.max(centre(rows.indexOf(row)), half), across - half));
+  }
+  svg.onpointerleave = () => current && show(current);
   function mark(row) {
     current = row;
     for (const [other, { column, highlight }] of columns) {
@@ -407,12 +410,7 @@ function trendChart(data, rows, prefix, mixed, pick) {
       column.setAttribute("tabindex", other === row ? 0 : -1);
       highlight.toggleAttribute("data-current", other === row);
     }
-    readout(row);
-    const at = rows.indexOf(row);
-    chosen.textContent = names[at];
-    chosen.setAttribute("x", place(at));
-    for (const [node, i] of labels)
-      node.setAttribute("visibility", Math.abs(place(i) - place(at)) < reach2 ? "hidden" : "visible");
+    show(row);
     const box = columns.get(row)?.highlight.getBBox();
     const from = box?.x * scale, to = (box?.x + box?.width) * scale;
     if (box && (from < scroll.scrollLeft || to > scroll.scrollLeft + scroll.clientWidth))

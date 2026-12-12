@@ -526,8 +526,10 @@
   font-variant-numeric: tabular-nums;
   fill: var(--subtle);
 }
-.rs-trend .rs-name { fill: var(--ink); }
-.rs-trend .rs-chosen { font-weight: 700; }
+.rs-trend .rs-name {
+  fill: var(--ink);
+  font-weight: 700;
+}
 .status-summary .rs-first {
   min-height: 0;
   padding: 0;
