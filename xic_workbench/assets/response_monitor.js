@@ -98,16 +98,6 @@ function seriesPrefix(rows) {
   return prefix.substring(0, prefix.lastIndexOf("_") + 1);
 }
 
-export function responseWarnings(row) {
-  return [
-    row.shift_windows ? "持續偏移" : isHigh(row.max_ppm) && "偏移達警示值",
-    row.scan_gaps && "掃描缺口",
-    row.background_low.length && "背景同步偏低",
-    row.low_count && `${row.low_count} 支內標偏低`,
-    row.signals.some(s => s.missing) && "內標待確認",
-  ].filter(Boolean).join("、");
-}
-
 const warningKinds = [
   ["質量偏移", row => row.shift_windows || isHigh(row.max_ppm)],
   ["掃描缺口", row => row.scan_gaps],
@@ -115,6 +105,12 @@ const warningKinds = [
   ["內標偏低", row => row.low_count],
   ["內標待確認", row => row.signals.some(s => s.missing)],
 ];
+
+export function responseWarnings(row) {
+  return warningKinds.flatMap(([kind, seen]) => seen(row) ? [kind] : []).join("、");
+}
+
+const roleName = row => row.role === "qc" ? "QC" : "樣本";
 
 const compared = row => row.signals.filter(s => s.fixed != null || s.recent != null).length;
 const uncompared = row => row.signals.some(s => s.measured) ? "基準不足" : "無可用峰";
@@ -176,7 +172,7 @@ function spans(starts, step) {
   return out.map(([from, to]) => `${from}–${to}`).join("、");
 }
 
-function detail(data, row, container, prefix) {
+function detail(data, row, container, prefix, mixed) {
   const title = el("div", undefined, "tool-result-head");
   const check = button("回放這一針", () => {
     document.querySelector('[data-status-mode="replay"]').click();
@@ -187,8 +183,8 @@ function detail(data, row, container, prefix) {
   check.dataset.analysisIdle = "";
   check.disabled = isBusy();
   const name = el("div", undefined, "status-title");
-  name.append(el("strong", row.name),
-    el("span", `${row.panel} · ${row.stamp.slice(5, 16).replace("T", " ")}`, "subtle"));
+  name.append(el("strong", row.name), el("span",
+    `${mixed ? roleName(row) + " · " : ""}${row.panel} · ${row.stamp.slice(5, 16).replace("T", " ")}`, "subtle"));
   title.append(name, check);
   const missing = row.signals.filter(s => s.missing).length;
   const findings = [
@@ -236,7 +232,7 @@ function backgroundCell(data, row) {
     row.background_low.length ? "rs-low" : "rs-quiet");
 }
 
-function trendChart(data, rows, prefix, pick) {
+function trendChart(data, rows, prefix, mixed, pick) {
   const wrap = el("div", undefined, "rs-trend");
   const side = svgNode("svg", { "aria-hidden": "true" });
   const scroll = el("div");
@@ -245,8 +241,9 @@ function trendChart(data, rows, prefix, pick) {
   wrap.append(side, scroll);
   const names = rows.map(row => displayName(row.name, prefix));
   const bins = Math.max(...rows.map(row => row.background.length));
-  const mid = 76, reach = 42, strip = 182, cell = 8, tall = 16;
-  const counts = [["持續偏移 (窗)", "shift_windows", 140], ["掃描缺口 (窗)", "scan_gaps", 162]];
+  const roles = mixed ? 16 : 0;
+  const mid = 76 + roles, reach = 42, strip = 182 + roles, cell = 8, tall = 16;
+  const counts = [["持續偏移 (窗)", "shift_windows", 140 + roles], ["掃描缺口 (窗)", "scan_gaps", 162 + roles]];
   const standards = strip + bins * cell + 14;
   const height = (data.labels.length ? standards + data.labels.length * tall : strip + bins * cell) + 6;
   const line = (x1, y1, x2, y2, cls) => svgNode("line", { x1, y1, x2, y2, class: cls });
@@ -255,7 +252,7 @@ function trendChart(data, rows, prefix, pick) {
   const rect = (x, y, width, height, cls) => svgNode("rect", { x, y, width, height, class: cls });
   const titles = [
     text(0, mid + 4, "最大偏移 (ppm)"), ...counts.map(([label, , at]) => text(0, at + 4, label)),
-    text(0, strip + 11, "背景偏低"), text(0, strip + 27, "RT (min)"),
+    text(0, strip + 11, "背景偏低"), text(0, strip + 27, "RT (min)"), ...(mixed ? [text(0, 32, "樣本")] : []),
   ];
   const standardNames = data.labels.map((label, j) => {
     const name = text(0, standards + j * tall + 12, label);
@@ -289,7 +286,7 @@ function trendChart(data, rows, prefix, pick) {
     }
     side.setAttribute("width", gutter);
     side.setAttribute("height", height);
-    const width = Math.max(wrap.clientWidth - gutter, rows.length * 8);
+    const width = Math.max(wrap.clientWidth - gutter, rows.length * 18);
     const step = Math.min(160, width / rows.length);
     const start = (width - step * rows.length) / 2;
     const x = i => start + step * (i + 0.5);
@@ -298,7 +295,6 @@ function trendChart(data, rows, prefix, pick) {
     ticks[0].setAttribute("y", y(warningPpm) + 4);
     ticks[1].setAttribute("y", y(-warningPpm) + 4);
     for (const tick of ticks) tick.setAttribute("x", gutter - 7);
-    const radius = Math.min(4, Math.max(2, step / 2 - 1));
     const back = [], marks = [], front = [];
     marks.push(line(0, mid, width, mid, "rs-axis"), line(0, y(warningPpm), width, y(warningPpm), "rs-threshold"),
       line(0, y(-warningPpm), width, y(-warningPpm), "rs-threshold"),
@@ -324,11 +320,15 @@ function trendChart(data, rows, prefix, pick) {
       back.push(highlight);
       if ((rows.length - 1 - i) % every === 0)
         marks.push(text(Math.min(Math.max(x(i), span / 2), width - span / 2), 14, names[i], "rs-name", "middle"));
-      if (row.max_ppm == null) marks.push(svgNode("circle", { cx: x(i), cy: mid, r: radius, class: "rs-none" }));
+      if (mixed && row.role !== "qc") {
+        const across = Math.min(inner, 16);
+        marks.push(rect(x(i) - across / 2, 26, across, 4, "rs-role"));
+      }
+      if (row.max_ppm == null) marks.push(text(x(i), mid + 4, "?", "", "middle"));
       else {
         const high = isHigh(row.max_ppm);
         marks.push(svgNode("circle",
-          { cx: x(i), cy: y(row.max_ppm), r: radius, class: high ? "rs-dot rs-flag" : "rs-dot" }));
+          { cx: x(i), cy: y(row.max_ppm), r: 4, class: high ? "rs-dot rs-flag" : "rs-dot" }));
         if (high && step >= 44)
           marks.push(text(x(i), y(row.max_ppm) + (row.max_ppm > 0 ? -9 : 17), signed(row.max_ppm), "rs-flag", "middle"));
       }
@@ -353,7 +353,8 @@ function trendChart(data, rows, prefix, pick) {
       }
       const column = svgNode("g", {
         role: "option", tabindex: -1, class: "rs-column", "aria-selected": "false",
-        "aria-label": `${names[i]} · ${responseWarnings(row) || "未見提醒"}`,
+        "aria-label": [names[i], mixed && roleName(row), responseWarnings(row) || "未見提醒"]
+          .filter(Boolean).join(" · "),
       });
       column.append(rect(left, 0, step, height));
       column.onclick = () => pick(row);
@@ -388,20 +389,19 @@ function trendChart(data, rows, prefix, pick) {
   return { wrap, draw, mark };
 }
 
-function seriesTable(data, rows, prefix, pick) {
+function seriesTable(data, rows, prefix, mixed, pick) {
   const headers = ["進樣", "最大偏移 (ppm)", "持續偏移 (窗)", "掃描缺口 (窗)", "背景偏低 (段)"];
   if (data.labels.length) headers.push("內標偏低 (支)");
   const { wrap, body } = scrollTable(headers);
   wrap.classList.add("rs-series");
   const lines = new Map();
-  const mixed = rows.some(row => row.role !== rows[0].role);
   for (const row of rows) {
     const tr = body.insertRow();
     lines.set(row, tr);
     const open = button(displayName(row.name, prefix), () => pick(row), "review-link");
     open.title = row.name;
     tr.insertCell().append(open, el("small",
-      (mixed ? (row.role === "qc" ? "QC · " : "樣本 · ") : "") + row.stamp.slice(5, 16).replace("T", " ")));
+      (mixed ? roleName(row) + " · " : "") + row.stamp.slice(5, 16).replace("T", " ")));
     tr.append(
       el("td", signed(row.max_ppm), isHigh(row.max_ppm) ? "rs-low" : ""),
       el("td", row.max_ppm == null ? "無共識" : row.shift_windows,
@@ -455,14 +455,15 @@ export function renderResponse(data) {
   const select = (row) => {
     chart.mark(row);
     table.mark(row);
-    detail(data, row, selected, prefix);
+    detail(data, row, selected, prefix, mixed);
   };
   const pick = (row) => {
     picked = row.name;
     select(row);
   };
-  const chart = trendChart(data, rows, prefix, pick);
-  const table = seriesTable(data, rows.toReversed(), prefix, pick);
+  const mixed = rows.some(row => row.role !== rows[0].role);
+  const chart = trendChart(data, rows, prefix, mixed, pick);
+  const table = seriesTable(data, rows.toReversed(), prefix, mixed, pick);
   const flagged = rows.filter(responseWarnings);
   const summary = el("div", undefined, "status-summary");
   summary.dataset.attention = String(flagged.length > 0);

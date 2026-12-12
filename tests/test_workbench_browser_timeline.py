@@ -374,7 +374,7 @@ def test_response_watch_only_adds_completed_injections_and_stops_on_edit(
     tick()
     expect(rows).to_have_count(5)
     selected = result.get_by_role("option", selected=True)
-    expect(selected).to_have_accessible_name("QC5 · 偏移達警示值、背景同步偏低")
+    expect(selected).to_have_accessible_name("QC5 · 質量偏移、背景偏低")
     expect(result.locator(".rs-trend circle.rs-flag")).to_have_count(1)
     expect(result.locator(".rs-trend rect.rs-flag")).to_have_count(1)
     expect(result.locator(".rs-readout .rs-low")).to_have_text(

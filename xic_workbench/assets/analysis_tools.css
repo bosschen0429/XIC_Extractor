@@ -547,14 +547,11 @@
   stroke: var(--surface);
   stroke-width: 2;
 }
-.rs-trend .rs-none {
-  fill: none;
-  stroke: var(--subtle);
-}
+.rs-trend .rs-role { fill: var(--subtle); }
 .rs-trend .rs-zero { fill: var(--border); }
 .rs-trend .rs-cell { fill: var(--line); }
-.rs-trend :is(.rs-blank, .rs-pending) { fill: none; }
 .rs-trend .rs-pending {
+  fill: none;
   stroke: var(--border);
   stroke-dasharray: 3 3;
 }
