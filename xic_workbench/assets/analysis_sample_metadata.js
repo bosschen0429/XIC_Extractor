@@ -138,13 +138,16 @@ export function createSampleMetadata({ request, inputs, jobBusy = () => false })
       sets[page] = empty();
       publish([page], true);
     },
-    async preview(page, validate = () => true, confirmedOnly = false) {
-      const { raw_dir, sequence_source } = inputs(page);
+    async preview(page, validate = () => true, refreshHeaders = false) {
+      const paths = inputs(page);
+      const { raw_dir, sequence_source } = paths;
       const read = beginRead(page, { raw_dir, sequence_source });
       if (!(await validate()) || !current(read)) return false;
       const result = await request("/api/samples/preview", read.paths);
-      if (confirmedOnly && !result.summary?.confirmed) return false;
-      return adopt(read, result);
+      if (!refreshHeaders) return adopt(read, result);
+      if (!current(read) || !matching(page, paths)) return false;
+      if (result.summary?.confirmed) adopt(read, result);
+      return this.readHeaders(page).catch(() => false);
     },
     async refreshEditor(page) {
       const read = captureRead(page);
@@ -191,12 +194,11 @@ export function createSampleMetadata({ request, inputs, jobBusy = () => false })
           await (saves.get(read.paths.raw_dir) || Promise.resolve()).catch(() => {});
         }
         return false;
-      })();
-      const entry = { paths: { ...paths }, promise };
-      inFlightReads.set(page, entry);
-      promise.finally(() => {
+      })().finally(() => {
         if (inFlightReads.get(page) === entry) inFlightReads.delete(page);
       });
+      const entry = { paths: { ...paths }, promise };
+      inFlightReads.set(page, entry);
       return promise;
     },
     prepareJob({ page, raw_dir, dll_dir, sequence_source }) {

@@ -255,10 +255,7 @@ try {
     if (listedInputs.has(key)) continue;
     listedInputs.add(key);
     const hasReader = Boolean($(spec.dll).value);
-    act(async () => {
-      await sampleMetadata.preview(page, undefined, hasReader);
-      if (hasReader) await sampleMetadata.readHeaders(page).catch(() => false);
-    });
+    act(() => sampleMetadata.preview(page, undefined, hasReader));
   }
   unboot();
 } catch (error) {
