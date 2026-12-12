@@ -390,8 +390,8 @@ function renderView(host, data, actions, state, index) {
   seek.setAttribute("aria-label", "回放時間");
   const reading = element("div", undefined, "mr-reading");
   const time = element("strong"), status = element("span"), unread = element("span");
-  const notice = element("span"), added = element("span", undefined, "subtle");
-  reading.append(time, status, unread, notice, added);
+  const notice = element("span");
+  reading.append(time, status, unread, notice);
   function read(w) {
     time.textContent = "RT " + minutes(w.end) + " min";
     status.textContent = readingStatus(w, data);
@@ -399,11 +399,10 @@ function renderView(host, data, actions, state, index) {
     unread.textContent = w.ppm == null ? "無法判讀" : "";
     notice.textContent = warningLabel(w);
     notice.classList.toggle("mr-ion-notice", ionWarning(w));
-    added.textContent = w.supplemented ? "已搜尋探索性補充候選" : "";
     reading.dataset.attention = String(w.alert);
   }
   const layouts = new Map(windows.map((w, i) =>
-    [[w.ppm == null && readingStatus(w, data), warningLabel(w), w.supplemented].join(), i]));
+    [[w.ppm == null && readingStatus(w, data), warningLabel(w)].join(), i]));
   const flagged = windows.flatMap((w,i) => ionWarning(w) ? [i] : []);
   if (flagged.length) {
     const field = element("label", undefined, "mr-ion-jump");
@@ -466,7 +465,7 @@ function renderView(host, data, actions, state, index) {
       const delta = other != null && w.ppm != null ? w.ppm - other : null;
       peer[1].textContent = other == null ? "無法判讀" : signed(other) + " ppm";
       peer[1].classList.toggle("mr-high", isHigh(other));
-      peer[2].textContent = delta == null ? "" : "本針 − 對照　" + signed(delta) + " ppm";
+      peer[2].textContent = delta == null ? "\u00a0" : "本針 − 對照　" + signed(delta) + " ppm";
       peer[2].classList.toggle("mr-high", isHigh(delta));
     }
     instruments(w);

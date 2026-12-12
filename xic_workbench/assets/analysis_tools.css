@@ -722,7 +722,10 @@
 .ms-replay.mr-wide .mr-instrument > div + div { top: var(--mr-scans); }
 .ms-replay .mr-reading[data-attention="true"] { color: var(--warn); }
 .ms-replay .mr-ion-notice { color: var(--danger); }
-.ms-replay :is(.mr-reading, .mr-comparison) :empty { display: none; }
+.ms-replay .mr-reading :empty,
+.ms-replay .mr-instrument > div:empty { display: none; }
+.ms-replay .mr-comparison strong { min-width: 5.5rem; }
+.ms-replay .mr-comparison strong + span { min-width: 12rem; }
 .ms-replay:not(.mr-wide) .mr-instrument {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
