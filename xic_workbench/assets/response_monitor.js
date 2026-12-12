@@ -1,5 +1,5 @@
 import { analysis, state } from "./analysis_state.js";
-import { $, api, bindJobButton, button, el, isBusy } from "./analysis_ui.js";
+import { $, api, bindJobButton, button, el, isBusy, scrollTable } from "./analysis_ui.js";
 import { isHigh, signed, warningPpm } from "./mass_replay.js";
 
 const fields = {
@@ -97,15 +97,6 @@ function seriesPrefix(rows) {
   return prefix.substring(0, prefix.lastIndexOf("_") + 1);
 }
 
-function table(headers) {
-  const wrap = el("div", undefined, "table-scroll");
-  const node = el("table", undefined, "timeline-table");
-  const head = node.createTHead().insertRow();
-  for (const title of headers) head.append(el("th", title));
-  wrap.append(node);
-  return { wrap, body: node.createTBody() };
-}
-
 export function responseWarnings(row) {
   return [
     row.shift_windows ? "持續偏移" : isHigh(row.max_ppm) && "偏移達警示值",
@@ -134,7 +125,7 @@ function reading(value, limit) {
 
 function backgroundTable(data, row) {
   const times = row.background.map((_, i) => i * data.bin_minutes);
-  const { wrap, body } = table(["背景候選", ...times.map(t => `${t}–${t + data.bin_minutes}`)]);
+  const { wrap, body } = scrollTable(["背景候選", ...times.map(t => `${t}–${t + data.bin_minutes}`)]);
   wrap.classList.add("rs-background");
   data.background_labels.forEach((name, j) => {
     const tr = body.insertRow();
@@ -154,7 +145,7 @@ function standardDetails(data, row) {
     missing.length && missing.join("、") + " 待確認",
   ].filter(Boolean);
   details.append(el("summary", "內標趨勢 · " + (flags.join(" · ") || standardRating(row))));
-  const { wrap, body } = table(["內標候選", "對固定基準", "對近期基準", "訊號"]);
+  const { wrap, body } = scrollTable(["內標候選", "對固定基準", "對近期基準", "訊號"]);
   row.signals.forEach((s, i) => {
     const tr = body.insertRow();
     tr.append(el("th", data.labels[i]));
@@ -241,7 +232,7 @@ export function renderResponse(data) {
     el("span", `點檔名查看趨勢或回放。偏移絕對值達 ${warningPpm} ppm 標紅。`, "subtle"));
   const headers = ["進樣（最新在前）", "最大偏移 (ppm)", "持續偏移", "掃描缺口", "背景訊號"];
   if (standards) headers.push("內標訊號");
-  const { wrap, body } = table(headers);
+  const { wrap, body } = scrollTable(headers);
   wrap.classList.add("rs-series");
   const selected = el("section", undefined, "rs-detail");
   const select = (row, tr) => {

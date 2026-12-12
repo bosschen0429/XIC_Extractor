@@ -1,4 +1,4 @@
-import { el as element } from "./analysis_ui.js";
+import { button, el as element, scrollTable, svgNode, ui } from "./analysis_ui.js";
 
 const minutes = (seconds) => (seconds / 60).toFixed(2);
 export const warningPpm = 10;
@@ -13,7 +13,8 @@ function warningLabel(w) {
   const common = w.alert ? "持續偏移" : isHigh(w.ppm) ? "單點警示" : "";
   return [common, ionWarning(w) && "個別離子警示"].filter(Boolean).join("、");
 }
-const fixed = (n, digits) => n == null ? "—" : n.toFixed(digits);
+const refLabel = (data, i, extra = "補充 · 未指認") =>
+  i >= data.primary_count ? extra : data.references[i].candidate?.label ?? "未指認";
 
 function instrumentReadings(host, w, gradient) {
   const cells = [];
@@ -22,11 +23,11 @@ function instrumentReadings(host, w, gradient) {
     cell.append(element("span", label, "subtle"), element("strong", value));
     cells.push(cell);
   }
-  const interval = w.interval_s == null ? "" : " · 間隔 " + fixed(w.interval_s, 2) + " s";
+  const interval = w.interval_s == null ? "" : " · 間隔 " + ui.fmt(w.interval_s, 2) + " s";
   add("MS1 掃描 · " + w.scan_count + " 張",
     w.last_scan == null ? "—" : "末張 #" + w.last_scan + interval);
-  add("泵壓", w.pressure_psi == null ? "—" : fixed(w.pressure_psi, 0) + " psi");
-  add("管柱溫度", w.temperature_c == null ? "—" : fixed(w.temperature_c, 2) + " °C");
+  add("泵壓", w.pressure_psi == null ? "—" : ui.fmt(w.pressure_psi, 0) + " psi");
+  add("管柱溫度", w.temperature_c == null ? "—" : ui.fmt(w.temperature_c, 2) + " °C");
   const i = gradient.findIndex(([rt]) => rt * 60 >= w.end);
   if (i > 0) {
     const [start, from] = gradient[i-1], [end, to] = gradient[i];
@@ -34,13 +35,6 @@ function instrumentReadings(host, w, gradient) {
       (from === to ? from : from + " → " + to) + " %B");
   } else add("方法梯度", "—");
   host.replaceChildren(...cells);
-}
-
-function svgNode(tag, attributes, text) {
-  const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
-  for (const [k, v] of Object.entries(attributes)) node.setAttribute(k, v);
-  if (text !== undefined) node.textContent = text;
-  return node;
 }
 
 function events(windows) {
@@ -162,20 +156,15 @@ function referenceNames(data) {
     : "僅依 MS1 質量與空白背景列出可能例子，未確認化合物身分。偏差以參考組實測中位數為準。";
   details.append(element("summary", data.isFixed ? "固定參考值與候選身分" : "常見背景候選與離子形式"),
     element("p", note, "subtle"));
-  const scroll = element("div", undefined, "table-scroll");
-  const table = element("table", undefined, "mr-names");
-  const head = table.createTHead().insertRow();
-  for (const title of ["候選", "搜尋 m/z", data.isFixed ? "固定參考 m/z" : "參考中位數 m/z", "可能的背景物", "離子形式"])
-    head.append(element("th", title));
-  const body = table.createTBody();
+  const { wrap, body } = scrollTable(["候選", "搜尋 m/z",
+    data.isFixed ? "固定參考 m/z" : "參考中位數 m/z", "可能的背景物", "離子形式"], "mr-names");
   for (const [i, ref] of data.references.entries()) {
     const row = body.insertRow();
-    row.append(element("th", i >= data.primary_count ? "補充 · 未指認" : ref.candidate?.label ?? "未指認"),
+    row.append(element("th", refLabel(data, i)),
       element("td", ref.center.toFixed(5), "num"), element("td", ref.baseline.toFixed(8), "num"),
       element("td", ref.candidate?.name ?? "—"), element("td", ref.candidate?.ion ?? "—"));
   }
-  scroll.append(table);
-  details.append(scroll);
+  details.append(wrap);
   return details;
 }
 
@@ -184,26 +173,19 @@ function evidenceTable(data, choose) {
     element("td", signed(value), isHigh(value) ? "num mr-high" : "num");
   const details = element("details");
   details.append(element("summary", "各區間的掃描、LC 讀值與離子偏差 (ppm)"));
-  const scroll = element("div", undefined, "table-scroll");
-  const table = element("table", undefined, "timeline-table");
-  const header = table.createTHead().insertRow();
-  for (const label of ["結束 RT (min)", "共同偏差 (ppm)", "提醒", "MS1 張數", "末張編號",
-    "間隔 (s)", "泵壓 (psi)", "管柱溫度 (°C)"])
-    header.append(element("th", label));
-  if (data.peer) header.append(element("th", "對照針 (ppm)"));
-  data.references.forEach((ref,i) => {
-    const th = element("th", i >= data.primary_count ? "補充" : ref.candidate?.label ?? "未指認");
+  const { wrap: scroll, head: header, body } = scrollTable(["結束 RT (min)", "共同偏差 (ppm)",
+    "提醒", "MS1 張數", "末張編號", "間隔 (s)", "泵壓 (psi)", "管柱溫度 (°C)",
+    ...(data.peer ? ["對照針 (ppm)"] : [])]);
+  data.references.forEach((ref, i) => {
+    const th = element("th", refLabel(data, i, "補充"));
     th.append(element("br"), document.createTextNode(ref.center.toFixed(5)));
     header.append(th);
   });
-  const body = table.createTBody();
   const times = data.windows.map((w, index) => {
     const row = body.insertRow();
-    const time = element("button", minutes(w.end), "review-link");
-    time.type = "button";
+    const time = button(minutes(w.end), () => choose(index), "review-link");
     time.tabIndex = -1;
     time.setAttribute("aria-label", "跳至 " + minutes(w.end) + " min");
-    time.onclick = () => choose(index);
     time.onkeydown = (e) => {
       if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
       e.preventDefault();
@@ -217,13 +199,12 @@ function evidenceTable(data, choose) {
     cell.append(time);
     row.append(ppmCell(w.ppm));
     for (const value of [warningLabel(w), w.scan_count, w.last_scan ?? "—",
-      fixed(w.interval_s, 2), fixed(w.pressure_psi, 0), fixed(w.temperature_c, 2)])
+      ui.fmt(w.interval_s, 2), ui.fmt(w.pressure_psi, 0), ui.fmt(w.temperature_c, 2)])
       row.append(element("td", value, "num"));
     if (data.peer) row.append(ppmCell(data.peer.windows[index]?.ppm));
     row.append(...w.ions.map(ppmCell));
     return time;
   });
-  scroll.append(table);
   details.append(scroll);
   let current;
   function reveal() {
@@ -285,17 +266,15 @@ export function renderReplay(host, raw) {
     const data = fixed ? fixedView(raw, state.pinned) : raw;
     const actions = element("div", undefined, "mr-modes");
     function control(label, handle, pressed, alternate) {
-      const b = element("button", label);
-      b.type = "button";
+      const b = button(label, () => {
+        handle();
+        host.querySelector('.mr-modes [aria-pressed="true"]')?.focus({preventScroll:true});
+      });
       if (pressed != null) b.setAttribute("aria-pressed", String(pressed));
       if (pressed === false) {
         const count = events(alternate).length;
         if (count) b.append(element("span", " · " + count + " 段持續偏移", "mr-other-alert"));
       }
-      b.onclick = () => {
-        handle();
-        host.querySelector('.mr-modes [aria-pressed="true"]')?.focus({preventScroll:true});
-      };
       actions.append(b);
     }
     control("方法參考", () => show(false, state.index), !fixed, raw.windows);
@@ -361,8 +340,15 @@ function renderView(host, data, actions, state, index) {
   seek.min = 0;
   seek.max = windows.length - 1;
   seek.setAttribute("aria-label", "回放時間");
-  const play = element("button", "播放");
-  play.type = "button";
+  const play = button("播放", () => {
+    if (timer) return stop();
+    if (selected === windows.length - 1) display(selected = 0);
+    play.textContent = "暫停";
+    timer = setInterval(() => {
+      if (!host.getClientRects().length || selected === windows.length - 1) return stop();
+      display(++selected);
+    }, 500);
+  });
   const row = element("div", undefined, "mr-controls");
   const reading = element("div", undefined, "mr-reading");
   row.append(play, reading);
@@ -382,19 +368,21 @@ function renderView(host, data, actions, state, index) {
   const instrument = element("div", undefined, "mr-instrument");
   instrument.setAttribute("role", "group");
   instrument.setAttribute("aria-label", "區間儀器讀值");
-  const ions = element("div", undefined, "mr-ions");
+  const ions = element("div", undefined, data.isFixed ? "mr-ions mr-pair" : "mr-ions");
   const evidence = evidenceTable(data, choose);
   const longest = groups.reduce((a,b) => !a || b.end-b.start > a.end-a.start ? b : a, null);
   let selected = index == null
     ? longest?.start ?? Math.max(0,windows.findIndex((w)=>w.ppm!=null))
     : Math.min(index, windows.length - 1);
-  let timer, graph;
+  let timer, graph, shown;
   function stop() {
     clearInterval(timer);
     timer = undefined;
     play.textContent = "播放";
   }
   function display(index, preview = false) {
+    if (preview && index === shown) return;
+    shown = preview ? index : undefined;
     const w = windows[index];
     seek.value = index;
     graph?.highlight(index);
@@ -435,7 +423,7 @@ function renderView(host, data, actions, state, index) {
       const extra = i >= data.primary_count;
       const cell = element("div", undefined, extra ? "mr-extra" : "");
       cell.classList.toggle("mr-high", isHigh(value));
-      cell.append(element("span", extra ? "補充 · 未指認" : ref.candidate?.label ?? "未指認", "mr-ion-label"),
+      cell.append(element("span", refLabel(data, i), "mr-ion-label"),
         element("span", "m/z " + ref.center.toFixed(5), "subtle"),
         element("strong", value == null ? "—" : signed(value) + " ppm"));
       ions.append(cell);
@@ -445,22 +433,9 @@ function renderView(host, data, actions, state, index) {
     stop();
     display(selected = index);
   }
-  const jumpButtons = groups.map((group) => {
-    const b = element("button", minutes(windows[group.start].end));
-    b.type = "button";
-    b.onclick = () => choose(group.start);
-    return b;
-  });
+  const jumpButtons = groups.map((group) =>
+    button(minutes(windows[group.start].end), () => choose(group.start)));
   if (groups.length) jumps.append(element("span", "跳至 (min)"), ...jumpButtons);
-  play.onclick = () => {
-    if (timer) return stop();
-    if (selected === windows.length - 1) display(selected = 0);
-    play.textContent = "暫停";
-    timer = setInterval(() => {
-      if (!host.getClientRects().length || selected === windows.length - 1) return stop();
-      display(++selected);
-    }, 500);
-  };
   seek.oninput = () => choose(Number(seek.value));
   svg.onpointermove = (e) => {
     if (!timer && graph && e.pointerType !== "touch") display(graph.nearest(e), true);
@@ -476,8 +451,10 @@ function renderView(host, data, actions, state, index) {
     scope.append(element("strong", "　已設為對照針，請讀取另一針 RAW。"));
   host.replaceChildren(heading, scope, summary, label, svg, seek, row,
     ...(data.peer ? [comparison] : []), instrument, referenceNames(data), ions, note, evidence.details);
-  ions.classList.toggle("mr-pair", !!data.isFixed);
-  const resize = new ResizeObserver(() => { graph = plot(svg, seek, data, flagged, selected); });
+  const resize = new ResizeObserver(() => {
+    graph = plot(svg, seek, data, flagged, selected);
+    shown = undefined;
+  });
   resize.observe(svg);
   display(selected);
   return () => { resize.disconnect(); stop(); };

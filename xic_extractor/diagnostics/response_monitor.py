@@ -150,7 +150,7 @@ def _compare(
         ratios = [
             _ratio(
                 level,
-                [r.background[i][j] for r in reference_rows if i < len(r.background)],
+                [r.background[i][j] for r in reference_rows],
                 minimum if fixed else RECENT_COUNT,
             )
             for j, level in enumerate(levels)
