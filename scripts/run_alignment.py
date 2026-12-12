@@ -7,6 +7,7 @@ from collections.abc import Sequence
 from contextlib import nullcontext
 from dataclasses import replace
 from pathlib import Path
+from typing import get_args
 from zipfile import BadZipFile
 
 from xic_extractor.acquisition.raw_paths import existing_raw_paths
@@ -20,9 +21,6 @@ from xic_extractor.applications.untargeted.application import (
 )
 from xic_extractor.applications.untargeted.istd_reference import (
     read_known_istd_reference,
-)
-from xic_extractor.applications.untargeted.publication import (
-    UntargetedPublicationPolicy,
 )
 from xic_extractor.applications.untargeted.request import (
     AlignmentReplayOptions,
@@ -45,6 +43,7 @@ from xic_extractor.discovery.store import (
 )
 from xic_extractor.execution.process_memory import ProcessTreeMemorySampler
 from xic_extractor.execution.timing import TimingRecorder
+from xic_extractor.output.alignment.output_levels import CliAlignmentOutputLevel
 from xic_extractor.presets import (
     BoundCidNlRecipe,
     PresetError,
@@ -196,7 +195,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             targets_csv=args.targets_csv,
             known_istd_reference=known_istd_reference,
             execution=execution,
-            publication=UntargetedPublicationPolicy(output_level=args.output_level),
+            output_level=args.output_level,
             replay=AlignmentReplayOptions(
                 grouping=args.save_grouping_inputs,
                 backfill=args.save_backfill_inputs,
@@ -341,10 +340,9 @@ def _run_stage_replay(argv: Sequence[str]) -> int:
     regroup.add_argument(
         "--compare-to",
         type=Path,
-        help="Previous replay or capture output dir of the same snapshot (e.g. "
-        "another commit); a variant uses it as baseline instead of replaying the "
-        "frozen snapshot, so its changes include any grouping-code difference "
-        "from that run",
+        help="Compare with a previous replay or capture of the same snapshot. "
+        "Use its groups.tsv and members.tsv to report changes in membership "
+        "and grouping decisions, even with unchanged settings.",
     )
     backfill = stages.add_parser(
         "backfill", description="Rerun Backfill on a local grouping checkpoint."
@@ -477,10 +475,7 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         "--output-dir",
         type=Path,
         default=Path("output") / "alignment",
-        help=(
-            "Output directory for selected Alignment artifacts. The default "
-            "writes alignment_matrix.tsv and alignment_rt_anchors.tsv."
-        ),
+        help="Directory for --output-level files (default: output/alignment).",
     )
     parser.add_argument(
         "--centroid-index-dir",
@@ -581,17 +576,15 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--output-level",
-        choices=(
-            "production",
-            "machine",
-            "debug",
-            "validation-minimal",
-        ),
+        choices=get_args(CliAlignmentOutputLevel),
         default="production",
         help=(
-            "Alignment artifact level. Default production writes only "
-            "alignment_matrix.tsv; use machine/debug or explicit "
-            "emit flags for additional artifacts."
+            "All levels write alignment_matrix.tsv, alignment_rt_anchors.tsv and "
+            "alignment_run_metadata.json. The default (production) adds "
+            "alignment_explanation.sqlite for flagged membership or Backfill risks. "
+            "Both other levels always include the explanation, plus "
+            "alignment_cells.tsv (debug) or alignment_backfill_cell_evidence.tsv "
+            "(validation-minimal)."
         ),
     )
     parser.add_argument(

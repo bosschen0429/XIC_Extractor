@@ -19,11 +19,7 @@ def publish_owner_run(tmp_path, monkeypatch, level):
         tmp_path, monkeypatch, "positive"
     )
     output_dir = tmp_path / "published"
-    outputs = output_paths(
-        output_dir,
-        output_level=level,
-        emit_alignment_cells=False,
-    )
+    outputs = output_paths(output_dir, output_level=level)
     write_completed_untargeted_outputs_atomic(
         outputs,
         completed.application_result,

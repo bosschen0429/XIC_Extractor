@@ -10,10 +10,13 @@ If Not fs.FolderExists(logs) Then fs.CreateFolder logs
 logs = fs.BuildPath(logs, "launcher")
 If Not fs.FolderExists(logs) Then fs.CreateFolder logs
 logPath = fs.BuildPath(logs, fs.GetTempName & ".log")
-env("XIC_BACKGROUND_LAUNCH") = "1"
-env("XIC_GUI_BATCH") = fs.BuildPath(root, "launch_gui.bat")
 env("XIC_GUI_LOG") = logPath
-command = """%XIC_GUI_BATCH%"""
+If fs.FileExists(".venv\Scripts\python.exe") Then
+    command = ".venv\Scripts\python.exe"
+Else
+    command = "uv run python"
+End If
+command = command & " -m xic_workbench"
 For i = 0 To WScript.Arguments.Count - 1
     If InStr(WScript.Arguments(i), Chr(34)) > 0 Then
         MsgBox "Arguments cannot contain double quotes.", vbCritical, "XIC Workbench"

@@ -22,7 +22,7 @@ uv run xic-workbench
 ```
 
 `uv` 會自動找到或下載 Python 3.15；較舊的 `uv` 找不到這個版本時，先更新 `uv`。
-之後可雙擊 `launch_gui.vbs` 免主控台啟動，或用 `launch_gui.bat` 保留主控台。
+之後可雙擊根目錄的 `launch_gui.vbs` 免主控台啟動。若啟動失敗，請查看提示中指向的 `output/launcher/` 日誌。
 直接開啟已完成的結果：
 
 ```powershell

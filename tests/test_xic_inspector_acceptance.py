@@ -14,9 +14,6 @@ from tests.execution_fixtures import in_process_execution
 from xic_extractor.alignment_explanation.reader import (
     read_alignment_explanation,
 )
-from xic_extractor.applications.untargeted.publication import (
-    UntargetedPublicationPolicy,
-)
 from xic_extractor.applications.untargeted.request import (
     UntargetedRequest,
 )
@@ -131,7 +128,7 @@ def test_acceptance_a9_pipeline_shared_callable_handoff(tmp_path, monkeypatch) -
             discovery_settings=replace(
                 _settings(), mass_recalibration=MassRecalibration.NONE
             ),
-            publication=UntargetedPublicationPolicy(emit_alignment_explanation=True),
+            output_level="debug",
         )
     )
     locator = outputs.evidence

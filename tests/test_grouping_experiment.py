@@ -27,7 +27,6 @@ from xic_extractor.configuration.execution_profile import (
     ExecutionProfile,
     UntargetedExecutionPolicy,
 )
-from xic_extractor.diagnostics.grouping_experiment_io import group_signature
 from xic_extractor.diagnostics.stage_snapshot import (
     read_grouping_inputs,
     write_grouping_inputs,
@@ -282,14 +281,30 @@ def test_istd_experiment_and_saved_replay_use_formal_batch_coordinates(
     assert formal_frame.common_rt_min("S1", 8) == pytest.approx(6)
     expected = replay_grouping(prepared.inputs, rt_coordinates=formal_frame)
     assert len(expected) == 2
-    assert group_signature(prepared.groups) == group_signature(expected)
+
+    def decisions(groups):
+        return sorted(
+            (
+                tuple(sorted(group.owner_ids)),
+                group.disposition,
+                group.evidence,
+                group.inference_basis.known_identity_label or ""
+                if group.inference_basis
+                else "",
+            )
+            for group in groups
+        )
+
+    expected_decisions = decisions(expected)
+    assert decisions(prepared.groups) == expected_decisions
     snapshot = tmp_path / "istd.pickle.gz"
     write_grouping_inputs(snapshot, prepared.inputs, provenance={})
     restored, _ = read_grouping_inputs(snapshot)
-    assert group_signature(replay_grouping(restored)) == group_signature(expected)
-    assert group_signature(
-        replay_grouping(restored, rt_coordinates=SampleRtFrame())
-    ) != group_signature(expected)
+    assert decisions(replay_grouping(restored)) == expected_decisions
+    assert (
+        decisions(replay_grouping(restored, rt_coordinates=SampleRtFrame()))
+        != expected_decisions
+    )
     counted_replay = Mock(wraps=_replay_without_execution)
     monkeypatch.setattr(
         "xic_extractor.diagnostics.grouping_replay._replay_grouping", counted_replay
@@ -443,6 +458,11 @@ def test_replay_only_recomputes_when_grouping_inputs_change(tmp_path, monkeypatc
     baseline = run("baseline")
     assert counted_replay.call_count == 1
     assert membership(baseline) == {frozenset((a,)), frozenset((b,))}
+    groups = rows(baseline, "groups.tsv")
+    assert all("evidence" not in group for group in groups)
+    assert {group["group_id"]: group["reason"] for group in groups} == {
+        row["group_id"]: row["reason"] for row in rows(baseline, "members.tsv")
+    }
 
     backfill_only = run("no-backfill", "--set", "backfill_enabled=false")
     assert counted_replay.call_count == 1
@@ -480,6 +500,28 @@ def test_replay_only_recomputes_when_grouping_inputs_change(tmp_path, monkeypatc
     assert summary["changed_observation_count"] == 2
     assert summary["membership_diff"]["split_count"] == 0
     assert summary["membership_diff"]["merge_count"] == 1
+
+
+def test_compare_to_reports_distinct_saved_evidence_without_parameter_changes(tmp_path):
+    from xic_extractor.diagnostics.grouping_experiment_io import write_table
+
+    snapshot = _two_sample_snapshot(tmp_path / "inputs.gz")
+    previous, current = tmp_path / "previous", tmp_path / "current"
+    command = ["regroup", "--inputs", str(snapshot), "--output-dir"]
+    assert run_alignment([*command, str(previous)]) == 0
+    table = previous / "groups.tsv"
+    with table.open(encoding="utf-8", newline="") as stream:
+        first, second = csv.DictReader(stream, delimiter="\t")
+    first["evidence"] = "other_band"
+    second["evidence"] = second["reason"]
+    write_table(table, [first, second], tuple(first))
+
+    assert run_alignment([*command, str(current), "--compare-to", str(previous)]) == 0
+    with (current / "changes.tsv").open(encoding="utf-8", newline="") as stream:
+        (change,) = csv.DictReader(stream, delimiter="\t")
+    assert change["before_group"] == change["after_group"] == first["group_id"]
+    assert change["before_reason"] == f"reason={first['reason']}, evidence=other_band"
+    assert change["after_reason"] == first["reason"]
 
 
 def test_parallel_regroup_writes_the_sequential_tables(tmp_path, monkeypatch):

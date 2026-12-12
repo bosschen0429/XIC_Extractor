@@ -342,10 +342,10 @@ def test_production_publication_automatically_includes_recorded_risk(
     tmp_path, monkeypatch
 ):
     from xic_extractor.applications.untargeted.publication import (
-        UntargetedPublicationPolicy,
         publish_untargeted_outputs,
     )
     from xic_extractor.execution.timing import TimingRecorder
+    from xic_extractor.output.alignment.pipeline_outputs import output_paths
 
     completed, candidates, _, config = run_alignment_fixture(
         tmp_path, monkeypatch, "positive"
@@ -397,13 +397,12 @@ def test_production_publication_automatically_includes_recorded_risk(
         **explanation_discovery_facts(completed),
         alignment_config=config,
     )
-    policy = UntargetedPublicationPolicy()
     directory = tmp_path / "published"
     outputs = publish_untargeted_outputs(
         completed,
         output_dir=directory,
-        outputs=policy.output_paths(directory),
-        policy=policy,
+        outputs=output_paths(directory, output_level="production"),
+        output_level="production",
         metadata={},
         timing_recorder=TimingRecorder("alignment", enabled=False),
         should_cancel=None,

@@ -2,7 +2,7 @@ import pytest
 
 from tests.targeted_cli_fixtures import TARGET
 from xic_extractor.configuration.models import ConfigError
-from xic_workbench.config_io import read_settings, read_targets, write_work
+from xic_workbench.config_io import read_settings, read_workspace, write_work
 
 
 def test_interrupted_save_never_mixes_two_batches_or_target_lists(
@@ -28,11 +28,11 @@ def test_interrupted_save_never_mixes_two_batches_or_target_lists(
 
     assert path.read_bytes() == before
     assert list(tmp_path.iterdir()) == [path]
-    assert read_targets(config_dir=tmp_path) == [old]
+    assert read_workspace(tmp_path)["targets"] == [old]
     write_work({"data_dir": "new batch"}, [new], config_dir=tmp_path)
     settings = read_settings(config_dir=tmp_path)
     assert (settings["data_dir"], settings["dll_dir"]) == ("new batch", "reader")
-    assert read_targets(config_dir=tmp_path) == [new]
+    assert read_workspace(tmp_path)["targets"] == [new]
 
 
 def test_workspace_save_survives_a_transient_windows_lock(tmp_path, monkeypatch):

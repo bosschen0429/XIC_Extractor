@@ -382,7 +382,10 @@ def test_identity_landmark_corrects_locally_without_unbounded_influence(
     )
     before, after = ordinary.samples["a"], known.samples["a"]
     assert after.anchor_count == before.anchor_count
-    assert after.reliable_observed_range == before.reliable_observed_range
+    assert (after.knots[0][0], after.knots[-1][0]) == (
+        before.knots[0][0],
+        before.knots[-1][0],
+    )
     assert [(x, y) for x, y in after.knots if x != 15.3] == [
         (x, y) for x, y in before.knots if x != 15.3
     ]

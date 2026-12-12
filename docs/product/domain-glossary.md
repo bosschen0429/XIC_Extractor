@@ -71,7 +71,7 @@ Matrix Curation 與 Statistics 在已發布 Matrix 下游，只讀上游輸出�
 
 | 規定用詞 | 專指意義 | 禁止混用 |
 | --- | --- | --- |
-| `backfill` | 缺失儲存格的有界回查階段（見 [Alignment & Backfill](alignment.md#step-4-backfill回填)） | 不可在文中稱 `recovery`、`repair`、`rescue` |
+| `backfill` | 缺失儲存格的有界回查階段（見 [Alignment & Backfill](alignment.md#step-4backfill回填)） | 不可在文中稱 `recovery`、`repair`、`rescue` |
 | `Matrix` | 最終發布的 feature × sample 數值表 | 不可指稱樣本基質或未定案集合 |
 | `sample matrix` | 樣本的化學背景（溶劑標準品、組織萃取液等） | 不可簡稱為 `Matrix` |
 | `SDO/LEK` | 雙標準品儀器檢查組 | 正文不寫 `SDOLEK` |

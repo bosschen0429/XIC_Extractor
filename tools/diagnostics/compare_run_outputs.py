@@ -28,7 +28,6 @@ import sys
 from collections.abc import Iterator, Sequence
 from contextlib import closing
 from pathlib import Path
-from typing import get_args
 from zipfile import BadZipFile
 
 from openpyxl import load_workbook
@@ -54,16 +53,11 @@ from xic_extractor.output.alignment.batch_correspondence_table import (
 )
 from xic_extractor.output.alignment.matrix_output_contract import RUN_METADATA_NAME
 from xic_extractor.output.alignment.output_levels import (
-    AlignmentOutputLevel,
-    artifact_names_for_output_level,
+    ALIGNMENT_ARTIFACT_NAMES,
 )
 
 _PER_RUN_COLUMNS = frozenset({"processing_attempt_id"})
-_ALIGNMENT_FILES = {
-    name
-    for level in get_args(AlignmentOutputLevel)
-    for name in artifact_names_for_output_level(level)
-} | {BATCH_CORRESPONDENCE_ARTIFACT_NAME}
+_ALIGNMENT_FILES = {*ALIGNMENT_ARTIFACT_NAMES, BATCH_CORRESPONDENCE_ARTIFACT_NAME}
 _DISCOVERY_FILES = {DISCOVERY_ARTIFACT_NAME, DELTA_MASS_TABLE_NAME}
 _CURATION_FILES = {
     CURATED_MATRIX_NAME,

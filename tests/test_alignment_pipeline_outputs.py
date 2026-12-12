@@ -44,32 +44,10 @@ def test_alignment_metadata_records_inputs_and_settings() -> None:
     )
 
 
-def test_validation_minimal_outputs_keep_gate_artifacts_without_debug_surfaces(
-    tmp_path: Path,
-) -> None:
-    outputs = output_paths(
-        tmp_path,
-        output_level="validation-minimal",
-        emit_alignment_cells=False,
-    )
-
-    assert outputs.matrix_tsv == tmp_path / "alignment_matrix.tsv"
-    assert outputs.run_metadata_json == tmp_path / "alignment_run_metadata.json"
-    assert outputs.backfill_cell_evidence_tsv == (
-        tmp_path / "alignment_backfill_cell_evidence.tsv"
-    )
-    assert outputs.cells_tsv is None
-    assert outputs.run_metadata_json == tmp_path / "alignment_run_metadata.json"
-
-
 def test_writer_timing_observations_are_truthful_with_live_output(
     tmp_path: Path,
 ) -> None:
-    outputs = output_paths(
-        tmp_path / "out",
-        output_level="validation-minimal",
-        emit_alignment_cells=False,
-    )
+    outputs = output_paths(tmp_path / "out", output_level="validation-minimal")
     live_path = tmp_path / "timing.live.json"
     recorder = TimingRecorder(
         "alignment",
@@ -109,14 +87,10 @@ def test_writer_instrumentation_preserves_output_bytes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     baseline_outputs = output_paths(
-        tmp_path / "baseline",
-        output_level="validation-minimal",
-        emit_alignment_cells=False,
+        tmp_path / "baseline", output_level="validation-minimal"
     )
     candidate_outputs = output_paths(
-        tmp_path / "candidate",
-        output_level="validation-minimal",
-        emit_alignment_cells=False,
+        tmp_path / "candidate", output_level="validation-minimal"
     )
     matrix = _matrix(("Sample_A", "Sample_B"))
     writer_args = (matrix,)
@@ -151,41 +125,16 @@ def test_writer_instrumentation_preserves_output_bytes(
     )
 
 
-def test_production_and_machine_plans_write_identical_matrix_bytes(
-    tmp_path: Path,
-) -> None:
-    production_outputs = output_paths(
-        tmp_path / "production",
-        output_level="production",
-        emit_alignment_cells=False,
-    )
-    machine_outputs = output_paths(
-        tmp_path / "machine",
-        output_level="machine",
-        emit_alignment_cells=False,
-    )
+def test_matrix_retains_an_empty_final_sample(tmp_path: Path) -> None:
+    outputs = output_paths(tmp_path, output_level="production")
     matrix = writer_batch(
         ("Sample_A", "Sample_B", "Sample_C"),
         writer_group(owner_cell(), owner_cell(), owner_cell(None)),
     )
-    writer_kwargs = {"metadata": {}}
+    _write(outputs, matrix, metadata={})
 
-    _write(
-        production_outputs,
-        matrix,
-        **writer_kwargs,
-    )
-    _write(
-        machine_outputs,
-        matrix,
-        **writer_kwargs,
-    )
-
-    assert production_outputs.matrix_tsv is not None
-    assert machine_outputs.matrix_tsv is not None
-    production_bytes = production_outputs.matrix_tsv.read_bytes()
-    assert production_bytes.splitlines()[-1].endswith(b"\t")
-    assert production_bytes == machine_outputs.matrix_tsv.read_bytes()
+    assert outputs.matrix_tsv is not None
+    assert outputs.matrix_tsv.read_bytes().splitlines()[-1].endswith(b"\t")
 
 
 def test_outer_transaction_restores_prior_outputs_without_leaking_temp_files(
@@ -265,11 +214,7 @@ def test_failed_anchor_table_restores_the_published_matrix(
 def test_production_output_without_explanation_keeps_matrix_identity(
     tmp_path: Path,
 ) -> None:
-    outputs = output_paths(
-        tmp_path / "out",
-        output_level="production",
-        emit_alignment_cells=False,
-    )
+    outputs = output_paths(tmp_path / "out", output_level="production")
 
     _write(outputs, _matrix(("Sample_A", "Sample_B")), metadata={})
 
