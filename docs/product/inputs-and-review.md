@@ -41,6 +41,15 @@ Sample metadata 描述樣本身份、注射順序、角色、批次與排除名�
 
 **適用範圍（`diagnostic_only`）**。限 Orbitrap Fusion Lumos 約 60 分鐘的兩組資料。油樣參考組使用 197.0777–800 m/z、Easy-IC；組織參考組使用 240–1000 m/z、方法中未列 Easy-IC。程式以機型、時間、掃描篩選器及 Easy-IC 設定篩選。這些資訊不能證明梯度、基質及背景與參考批次相同。其他批次須另行確認參考組是否適用。此處的 ppm 相對於批次觀測中位數，不能作為絕對質量準確度、整機合格或即時採集保證。
 
+### 常見背景候選與離子形式
+
+回放的離子卡片保留搜尋 m/z，展開「常見背景候選與離子形式」可對照全名、可能的離子形式與同批實測中位數。名稱只供辨認常見背景，未以標準品或 MS2 確認。搜尋中心來自既有目標或空白訊號，與理論 m/z 可能有差距。計算偏差時只使用實測中位數，不使用候選物的理論質量。
+
+- [Fisher Chemical 背景離子表，表 10](https://www.fishersci.fi/content/dam/fssite/eu/brands/f/fisher-chemical/22639_aem_fisher_chemical/pdf/22639_Contamination_Ions_Poster.pdf.coredownload.pdf#page=1) 列出環矽氧烷系列。371.1012 與 355.0699 可分別對應 D5 的質子化離子和失去甲烷的碎片，297.0824 可對應 D4。前兩者可能同源，不能視為兩種已獨立確認的化合物。
+- [華盛頓大學 ESI 背景離子表](https://www.proteomicsresource.washington.edu/resources/cores/esi_background_ions_repeat_units/) 在 391.2843 同時列出 DIOP、DEHP 和 DnOP。MS1 無法區分這些鄰苯二甲酸酯異構物。
+- 油樣 256.2635 與 425.3625 可分別對照 [Palmitamide 的實驗質譜](https://pmc.ncbi.nlm.nih.gov/articles/PMC10603805/) 和 [MassBank 的 DINCH 譜圖](https://massbank.eu/MassBank/RecordDisplay?id=MSBNK-UFZ-WANA411505070APH)。
+- 組織組兩支短 Blank 都可見約 362.928、430.915、498.903 的系列，間隔約 67.987 Da，與[甲酸鈉簇](https://masspec.scripps.edu/learn/2018-short-course-slides.pdf#page=193)相符。油樣 470.41953、組織 509.85018 與四個探索性補充離子保留「未指認」。
+
 ### 參考值與限制
 
 - 20260810 油樣 44 針依採集時間排列，以第 2–29 針估計參考值，保留首針 QC 與末 15 針。20260106 組織 85RAW 以前 55 針估計，保留末 30 針。每批分別以同批兩支短 Blank 確認候選也出現在空白中，不以短方法對齊 RT。

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from typing import TYPE_CHECKING, Any
 
 from xic_extractor.diagnostics.mass_monitor import (
@@ -40,7 +41,7 @@ def replay_payload(
         "panel": panel.label,
         "window_seconds": WINDOW_SECONDS,
         "alert_ppm": ALERT_PPM,
-        "references": [mz for mz, _ in panel.references + panel.supplemental],
+        "references": [asdict(ref) for ref in panel.references + panel.supplemental],
         "primary_count": len(panel.references),
         "gradient": gradient,
         "windows": [

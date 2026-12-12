@@ -25,40 +25,82 @@ if TYPE_CHECKING:
 
 
 @dataclass(frozen=True)
-class ReferencePanel:
-    """Pairs of search m/z and observed training median, grouped by eligibility."""
+class BackgroundCandidate:
+    """Illustrative assignments only. MS1 does not establish identity."""
 
     label: str
-    references: tuple[tuple[float, float], ...]
-    supplemental: tuple[tuple[float, float], ...] = ()
+    name: str
+    ion: str
+
+
+@dataclass(frozen=True)
+class ReferenceIon:
+    center: float
+    baseline: float
+    candidate: BackgroundCandidate | None = None
+
+
+@dataclass(frozen=True)
+class ReferencePanel:
+    """Search centers and observed training medians, grouped by eligibility."""
+
+    label: str
+    references: tuple[ReferenceIon, ...]
+    supplemental: tuple[ReferenceIon, ...] = ()
+
+
+_D5 = BackgroundCandidate(
+    "D5", "十甲基環五矽氧烷 (Decamethylcyclopentasiloxane)", "[M+H]⁺"
+)
+_D5_FRAGMENT = BackgroundCandidate("D5 碎片", _D5.name, "[M+H−CH₄]⁺")
+_PHTHALATES = BackgroundCandidate(
+    "DIOP 等",
+    "鄰苯二甲酸酯異構物，例如鄰苯二甲酸二異辛酯 (Diisooctyl phthalate, DIOP)、"
+    "Di(2-ethylhexyl) phthalate (DEHP)、Di-n-octyl phthalate (DnOP)",
+    "[M+H]⁺",
+)
+_PALMITAMIDE = BackgroundCandidate(
+    "棕櫚醯胺", "十六烷醯胺 (Palmitamide, Hexadecanamide)", "[M+H]⁺"
+)
+_DINCH = BackgroundCandidate(
+    "DINCH",
+    "環己烷-1,2-二甲酸二異壬酯 (Diisononyl cyclohexane-1,2-dicarboxylate)",
+    "[M+H]⁺",
+)
+_D4 = BackgroundCandidate(
+    "D4", "八甲基環四矽氧烷 (Octamethylcyclotetrasiloxane)", "[M+H]⁺"
+)
+_SODIUM_FORMATE = BackgroundCandidate(
+    "甲酸鈉簇", "甲酸鈉簇離子 (Sodium formate cluster)", "[Na(HCOONa)₆]⁺"
+)
 
 
 OIL = ReferencePanel(
     "油樣 20260810 · Easy-IC",
     (
-        (371.101233, 371.102096558),
-        (391.284286, 391.285232544),
-        (256.263169766, 256.264205933),
-        (355.069279282, 355.070816040),
-        (425.362149837, 425.363464355),
-        (470.419534592, 470.421554565),
+        ReferenceIon(371.101233, 371.102096558, _D5),
+        ReferenceIon(391.284286, 391.285232544, _PHTHALATES),
+        ReferenceIon(256.263169766, 256.264205933, _PALMITAMIDE),
+        ReferenceIon(355.069279282, 355.070816040, _D5_FRAGMENT),
+        ReferenceIon(425.362149837, 425.363464355, _DINCH),
+        ReferenceIon(470.419534592, 470.421554565),
     ),
 )
 TISSUE = ReferencePanel(
     "組織 20260106 · 85RAW",
     (
-        (371.101233, 371.102539062),
-        (391.284286, 391.285537720),
-        (297.083404717, 297.083572388),
-        (355.070699562, 355.071212769),
-        (430.915891334, 430.915374756),
-        (509.850182797, 509.850494385),
+        ReferenceIon(371.101233, 371.102539062, _D5),
+        ReferenceIon(391.284286, 391.285537720, _PHTHALATES),
+        ReferenceIon(297.083404717, 297.083572388, _D4),
+        ReferenceIon(355.070699562, 355.071212769, _D5_FRAGMENT),
+        ReferenceIon(430.915891334, 430.915374756, _SODIUM_FORMATE),
+        ReferenceIon(509.850182797, 509.850494385),
     ),
     (
-        (252.109350348, 252.110000610),
-        (742.755503055, 742.754547119),
-        (815.713282180, 815.713348389),
-        (277.973260369, 277.972946166),
+        ReferenceIon(252.109350348, 252.110000610),
+        ReferenceIon(742.755503055, 742.754547119),
+        ReferenceIon(815.713282180, 815.713348389),
+        ReferenceIon(277.973260369, 277.972946166),
     ),
 )
 
@@ -130,7 +172,7 @@ def mass_windows(
 ) -> Iterator[MassWindow]:
     """Emit complete half-open windows, retaining gaps and rejecting ambiguous peaks."""
     targets = panel.references + panel.supplemental
-    low, high = np.array([mz_window(mass, SEARCH_PPM) for mass, _ in targets]).T
+    low, high = np.array([mz_window(ref.center, SEARCH_PPM) for ref in targets]).T
     samples: list[list[float]] = [[] for _ in targets]
     observed: list[MS1Scan] = []
     previous: float | None = None
@@ -139,8 +181,10 @@ def mass_windows(
     def emit() -> MassWindow:
         nonlocal previous, window
         values = tuple(
-            signed_ppm_error(median(peaks), base) if len(peaks) >= MIN_SCANS else None
-            for peaks, (_, base) in zip(samples, targets, strict=True)
+            signed_ppm_error(median(peaks), ref.baseline)
+            if len(peaks) >= MIN_SCANS
+            else None
+            for peaks, ref in zip(samples, targets, strict=True)
         )
         for peaks in samples:
             peaks.clear()

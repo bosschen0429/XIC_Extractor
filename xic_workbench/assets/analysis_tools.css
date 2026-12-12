@@ -616,6 +616,31 @@
   border-radius: var(--radius-sm);
 }
 .ms-replay .mr-ions > .mr-extra { grid-column: span 3; }
+.ms-replay .mr-ion-label {
+  color: var(--ink);
+  font-weight: 600;
+}
+.ms-replay .mr-references p { margin: 0.5rem 0; }
+.ms-replay .mr-names {
+  width: 100%;
+  font-size: 0.8125rem;
+}
+.ms-replay .mr-names :is(td, th) {
+  text-align: left;
+  padding: 0.375rem 0.625rem;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--line);
+}
+.ms-replay .mr-names tbody th {
+  position: static;
+  color: var(--ink);
+  background: transparent;
+}
+.ms-replay .mr-names td:nth-child(4) {
+  min-width: 15rem;
+  white-space: normal;
+}
+.ms-replay .mr-names .num { text-align: right; }
 @container (max-width: 52rem) {
   .ms-replay .mr-ions > div { grid-column: span 4; }
   .ms-replay .mr-ions > .mr-extra { grid-column: span 6; }

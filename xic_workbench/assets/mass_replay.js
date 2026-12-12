@@ -141,6 +141,27 @@ function plot(svg, seek, data, flagged, index) {
   }};
 }
 
+function referenceNames(data) {
+  const details = element("details", undefined, "mr-references");
+  details.append(element("summary", "常見背景候選與離子形式"),
+    element("p", "僅依 MS1 質量與空白背景列出可能例子，未確認化合物身分。偏差以同批實測中位數為準。", "subtle"));
+  const scroll = element("div", undefined, "table-scroll");
+  const table = element("table", undefined, "mr-names");
+  const head = table.createTHead().insertRow();
+  for (const title of ["候選", "搜尋 m/z", "參考中位數 m/z", "可能的背景物", "離子形式"])
+    head.append(element("th", title));
+  const body = table.createTBody();
+  for (const ref of data.references.slice(0, data.primary_count)) {
+    const row = body.insertRow();
+    row.append(element("th", ref.candidate?.label ?? "未指認"),
+      element("td", ref.center.toFixed(5), "num"), element("td", ref.baseline.toFixed(5), "num"),
+      element("td", ref.candidate?.name ?? "—"), element("td", ref.candidate?.ion ?? "—"));
+  }
+  scroll.append(table);
+  details.append(scroll);
+  return details;
+}
+
 function evidenceTable(data, choose) {
   const ppmCell = (value) =>
     element("td", signed(value), isHigh(value) ? "num mr-high" : "num");
@@ -150,9 +171,13 @@ function evidenceTable(data, choose) {
   const table = element("table", undefined, "timeline-table");
   const header = table.createTHead().insertRow();
   for (const label of ["結束 RT (min)", "共同偏差 (ppm)", "提醒", "MS1 張數", "末張編號",
-    "間隔 (s)", "泵壓 (psi)", "管柱溫度 (°C)", ...data.references.map((v,i) =>
-    (i >= data.primary_count ? "補 " : "") + v.toFixed(5))])
+    "間隔 (s)", "泵壓 (psi)", "管柱溫度 (°C)"])
     header.append(element("th", label));
+  data.references.forEach((ref,i) => {
+    const th = element("th", i >= data.primary_count ? "補充" : ref.candidate?.label ?? "未指認");
+    th.append(element("br"), document.createTextNode(ref.center.toFixed(5)));
+    header.append(th);
+  });
   const body = table.createTBody();
   const times = data.windows.map((w, index) => {
     const row = body.insertRow();
@@ -298,10 +323,13 @@ export function renderReplay(host, data) {
     ions.replaceChildren();
     w.ions.forEach((value, i) => {
       if (!w.supplemented && i >= data.primary_count) return;
-      const cell = element("div", undefined, i >= data.primary_count ? "mr-extra" : "");
+      const ref = data.references[i];
+      const extra = i >= data.primary_count;
+      const cell = element("div", undefined, extra ? "mr-extra" : "");
       cell.classList.toggle("mr-high", isHigh(value));
-      cell.append(element("span", (i >= data.primary_count ? "補 " : "") + "m/z " +
-        data.references[i].toFixed(5), "subtle"), element("strong", value == null ? "—" : signed(value) + " ppm"));
+      cell.append(element("span", extra ? "補充 · 未指認" : ref.candidate?.label ?? "未指認", "mr-ion-label"),
+        element("span", "m/z " + ref.center.toFixed(5), "subtle"),
+        element("strong", value == null ? "—" : signed(value) + " ppm"));
       ions.append(cell);
     });
   }
@@ -336,7 +364,8 @@ export function renderReplay(host, data) {
     "— 表示缺值。相對偏差無法判定整機合格。", "subtle");
   host.classList.add("ms-replay");
   host.hidden = false;
-  host.replaceChildren(heading, summary, label, svg, seek, row, instrument, ions, note, evidence.details);
+  host.replaceChildren(heading, summary, label, svg, seek, row, instrument,
+    referenceNames(data), ions, note, evidence.details);
   const resize = new ResizeObserver(() => { graph = plot(svg, seek, data, flagged, selected); });
   resize.observe(svg);
   active.set(host, () => { resize.disconnect(); stop(); });

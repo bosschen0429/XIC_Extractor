@@ -6,10 +6,18 @@ import numpy as np
 import pytest
 
 from xic_extractor.applications.mass_replay import replay_payload, replay_raw
-from xic_extractor.diagnostics.mass_monitor import ReferencePanel, mass_windows
+from xic_extractor.diagnostics.mass_monitor import (
+    ReferenceIon,
+    ReferencePanel,
+    mass_windows,
+)
 from xic_extractor.spectra.ms1_scan_index import MS1Scan
 
-PANEL = ReferencePanel("test", ((300, 300), (400, 400), (500, 500)), ((600, 600),))
+PANEL = ReferencePanel(
+    "test",
+    (ReferenceIon(300, 300), ReferenceIon(400, 400), ReferenceIon(500, 500)),
+    (ReferenceIon(600, 600),),
+)
 
 
 def block(index, *masses, count=3):
