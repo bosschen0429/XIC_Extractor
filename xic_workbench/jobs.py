@@ -57,7 +57,7 @@ class AnalysisJobs:
             max_workers=1, thread_name_prefix="xic-analysis"
         )
         self._current: dict[str, Any] | None = None
-        self._sample_read: Future[None] | None = None
+        self._pending: Future[None] | None = None
         self._cancel = threading.Event()
         self._runner: Any = None
         self._results: dict[str, dict[str, Any]] = {}
@@ -103,9 +103,9 @@ class AnalysisJobs:
                     ]
             return {"job": job, "results": copy.deepcopy(self._results)}
 
-    def wait_for_sample_read(self, job_id: str) -> None:
+    def wait_for_job(self, job_id: str) -> None:
         with self._lock:
-            pending = self._sample_read
+            pending = self._pending
             if not self._current or self._current["job_id"] != job_id:
                 return
         if pending is not None:
@@ -162,8 +162,7 @@ class AnalysisJobs:
             }
             if kind == "samples":
                 self._current["page"] = values.get("page") or "untargeted"
-            future = self._executor.submit(self._execute, kind, run)
-            self._sample_read = future if kind == "samples" else None
+            self._pending = self._executor.submit(self._execute, kind, run)
             return self.state()
 
     def cancel(self, job_id: str) -> dict[str, Any]:

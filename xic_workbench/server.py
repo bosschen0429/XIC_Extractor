@@ -455,8 +455,8 @@ class _WorkbenchRequestHandler(BaseHTTPRequestHandler):
 
     def _analysis_status(self, query: str) -> None:
         analysis = self._workbench.workspace.analysis
-        if sample_job := parse_qs(query).get("sample_job"):
-            analysis.jobs.wait_for_sample_read(sample_job[0])
+        if wait_job := parse_qs(query).get("wait_job"):
+            analysis.jobs.wait_for_job(wait_job[0])
         state = analysis.state()
         self._send(200, state)
         job = state.get("job")

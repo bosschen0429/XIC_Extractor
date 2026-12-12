@@ -68,21 +68,23 @@ assert.equal(session.snapshot.lastCompletionAt, 5250);
     )
 
 
-def test_sample_roster_arrives_without_waiting_for_the_analysis_clock():
+@pytest.mark.parametrize("kind", ["samples", "replay"])
+def test_read_result_arrives_without_waiting_for_the_analysis_clock(kind):
     _run_session_case(
-        """
+        f"const kind = {json.dumps(kind)};\n"
+        + """
 const clock = fakeClock(), finished = deferred();
-const listing = status => ({...idle(), job: {kind: 'samples', job_id: 'list', status}});
+const listing = status => ({...idle(), job: {kind, job_id: 'list', status}});
 let reads = 0;
 const session = createAnalysisSession(idle(), {request: async path => {
   if (path.endsWith('/start')) return listing('running');
-  assert.equal(path, '/api/analysis?sample_job=list');
+  assert.equal(path, '/api/analysis?wait_job=list');
   reads++;
   return finished.promise;
 }}, clock);
 const completions = [];
 session.subscribe((_, job) => { if (job) completions.push(job.job_id); });
-await session.start('samples', {});
+await session.start(kind, {});
 assert.equal(reads, 1);
 await clock.tick(2);
 assert.equal(reads, 1);

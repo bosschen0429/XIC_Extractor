@@ -689,7 +689,7 @@ def test_disconnected_response_does_not_send_an_error_or_acknowledge_completion(
             )
             assert status == 202, started
             job_id = started["job"]["job_id"]
-            failed_path = f"/api/analysis?sample_job={job_id}"
+            failed_path = f"/api/analysis?wait_job={job_id}"
             values = None
 
         with pytest.raises(
@@ -1287,7 +1287,7 @@ def test_http_curve_reads_never_block_review_and_leave_results_readable(
         assert request("/api/review")[1]["job"] is None
         assert request(f"/api/jobs/{job['id']}/cancel", {})[1]["status"] == "cancelled"
         sample_job = started["job"]["job_id"]
-        status, state, _ = request(f"/api/analysis?sample_job={sample_job}")
+        status, state, _ = request(f"/api/analysis?wait_job={sample_job}")
         assert status == 200, state
         assert state["job"]["job_id"] == sample_job
 
