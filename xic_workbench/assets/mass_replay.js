@@ -16,25 +16,18 @@ function warningLabel(w) {
 const refLabel = (data, i, extra = "補充 · 未指認") =>
   i >= data.primary_count ? extra : data.references[i].candidate?.label ?? "未指認";
 
-function instrumentReadings(host, w, gradient, seconds) {
-  const cells = [];
-  function add(label, value) {
-    const cell = element("div");
-    cell.append(element("span", label, "subtle"), element("strong", value));
-    cells.push(cell);
-  }
-  const interval = w.interval_s == null ? "" : " · 間隔 " + ui.fmt(w.interval_s, 2) + " s";
-  add("MS1 掃描 · " + seconds + " 秒 " + w.scan_count + " 張",
-    w.last_scan == null ? "—" : "末張 #" + w.last_scan + interval);
-  add("泵壓", w.pressure_psi == null ? "—" : ui.fmt(w.pressure_psi, 0) + " psi");
-  add("管柱溫度", w.temperature_c == null ? "—" : ui.fmt(w.temperature_c, 2) + " °C");
+function instrumentReadings(host, w, gradient) {
+  const lc = element("div"), scans = element("div");
+  if (w.pressure_psi != null) lc.append(element("strong", ui.fmt(w.pressure_psi, 0) + " psi"));
   const i = gradient.findIndex(([rt]) => rt * 60 >= w.end);
   if (i > 0) {
-    const [start, from] = gradient[i-1], [end, to] = gradient[i];
-    add("方法梯度 · " + start + "–" + end + " min",
-      (from === to ? from : from + " → " + to) + " %B");
-  } else add("方法梯度", "—");
-  host.replaceChildren(...cells);
+    const from = gradient[i-1][1], to = gradient[i][1];
+    lc.append(element("span", (from === to ? from : from + " → " + to) + " %B", "subtle"));
+  }
+  scans.append(element("strong", w.scan_count + " 張"));
+  if (w.interval_s != null)
+    scans.append(element("span", "間隔 " + ui.fmt(w.interval_s, 2) + " s", "subtle"));
+  host.replaceChildren(lc, scans);
 }
 
 function events(windows) {
@@ -49,13 +42,19 @@ function events(windows) {
   return groups;
 }
 
-function plot(svg, seek, data, flagged, index) {
+function plot(svg, seek, data, flagged, index, gutter) {
   const { windows, alert_ppm: limit } = data;
   const width = svg.clientWidth;
   if (!width) return;
   const height = svg.clientHeight;
-  const pad = 38, top = 20, bottom = height - 33;
-  const span = width - pad - 16;
+  const pad = 38, top = 20, base = height - 33;
+  const pressures = windows.flatMap((w) => w.pressure_psi ?? []);
+  const hasLc = pressures.length || data.gradient.length > 1;
+  const scanTop = base - 34, lcBottom = scanTop - 34, lcTop = lcBottom - 60;
+  const bottom = (hasLc ? lcTop : scanTop) - 34;
+  const span = width - pad - gutter;
+  svg.parentElement.style.setProperty("--mr-lc", lcTop + "px");
+  svg.parentElement.style.setProperty("--mr-scans", scanTop + "px");
   const last = Math.ceil(windows.at(-1).end / 60) * 60;
   const x = (sec) => pad + span * sec / last;
   const thumbRadius = 8;
@@ -86,7 +85,35 @@ function plot(svg, seek, data, flagged, index) {
   for (const threshold of [-limit, limit])
     marks.push(line(pad, y(threshold), x(last), y(threshold), "mr-threshold"));
   for (let sec = 0; sec <= last; sec += width < 540 ? 900 : 600)
-    marks.push(svgNode("text", {x:x(sec), y:bottom+21, "text-anchor":"middle"}, sec / 60));
+    marks.push(svgNode("text", {x:x(sec), y:base+21, "text-anchor":"middle"}, sec / 60));
+  const label = (px, py, value, anchor = "start") =>
+    svgNode("text", {x:px, y:py, "text-anchor":anchor}, value);
+  const trace = (read, py) => windows.reduce((d, w, i) => {
+    const value = read(w);
+    if (value == null) return d;
+    const joined = i && read(windows[i-1]) != null;
+    return d + (joined ? "L" : "M") + x(w.end) + " " + py(value) + (joined ? "" : "h0");
+  }, "");
+  const low = Math.min(...pressures), high = Math.max(...pressures);
+  const level = (v, min, max) => lcBottom - (lcBottom - lcTop) * (max > min ? (v - min) / (max - min) : 0.5);
+  if (hasLc) marks.push(line(pad, lcBottom, x(last), lcBottom, "mr-line"));
+  if (data.gradient.length > 1)
+    marks.push(label(x(last), lcTop - 12, "梯度 %B", "end"), svgNode("path", {
+      d:data.gradient.map(([rt, b], i) => (i ? "L" : "M") + x(rt * 60) + " " + level(b, 0, 100)).join(""),
+      class:"mr-gradient",
+    }));
+  if (pressures.length)
+    marks.push(label(pad, lcTop - 12, "泵壓 (psi)"), label(pad - 7, lcTop + 4, Math.round(high), "end"),
+      label(pad - 7, lcBottom + 4, Math.round(low), "end"),
+      svgNode("path", {d:trace((w) => w.pressure_psi, (v) => level(v, low, high)), class:"mr-trace"}));
+  const most = Math.max(1, ...windows.map((w) => w.scan_count));
+  marks.push(label(pad, scanTop - 12, "MS1 (張 / " + data.window_seconds + " 秒)"),
+    label(pad - 7, scanTop + 4, most, "end"),
+    svgNode("path", {
+      d:windows.reduce((d, w) => d + "V" + (base - (base - scanTop) * w.scan_count / most) + "H" + x(w.end),
+        "M" + x(windows[0].end - data.window_seconds) + " " + base) + "V" + base + "Z",
+      class:"mr-scans",
+    }), line(pad, base, x(last), base, "mr-line"));
   let path = "";
   const warnings = flagged.map((i) => svgNode("path", {
     d:"M" + x(windows[i].end) + " " + (top-2) + "l-5 -9h10Z", class:"mr-ion-flag",
@@ -121,7 +148,7 @@ function plot(svg, seek, data, flagged, index) {
     }
   });
   marks.push(svgNode("path", {d:path, class:"mr-curve"}));
-  const cursor = line(0, top, 0, bottom, "mr-cursor");
+  const cursor = line(0, top, 0, base, "mr-cursor");
   const dot = svgNode("circle", {r:5, class:"mr-point"});
   svg.replaceChildren(...marks, ...warnings, cursor, dot);
   function highlight(i) {
@@ -301,7 +328,7 @@ export function renderReplay(host, raw) {
 }
 
 function renderView(host, data, actions, state, index) {
-  const {windows, panel, name, alert_ppm: limit, window_seconds: seconds} = data;
+  const {windows, panel, name, alert_ppm: limit} = data;
   const groups = events(windows);
   const ready = windows.filter((w) => w.ppm != null).length;
   const heading = element("div", undefined, "mr-heading");
@@ -324,7 +351,10 @@ function renderView(host, data, actions, state, index) {
   summary.dataset.attention = String(!!groups.length);
   const jumps = element("div", undefined, "mr-jumps");
   jumps.append(element("strong", finding));
-  summary.append(jumps, element("span", "可判讀 " + ready + " / " + windows.length));
+  const temperatures = windows.flatMap((w) => w.temperature_c ?? []);
+  const coolest = ui.fmt(Math.min(...temperatures), 2), warmest = ui.fmt(Math.max(...temperatures), 2);
+  summary.append(jumps, element("span", "可判讀 " + ready + " / " + windows.length +
+    (temperatures.length ? " · 管柱 " + (coolest === warmest ? "" : coolest + "–") + warmest + " °C" : "")));
   const label = element("div", undefined, "mr-heading");
   const legend = element("div", undefined, "mr-legend");
   const peerHigh = data.peer?.windows.some((w) => isHigh(w.ppm));
@@ -341,18 +371,7 @@ function renderView(host, data, actions, state, index) {
   seek.min = 0;
   seek.max = windows.length - 1;
   seek.setAttribute("aria-label", "回放時間");
-  const play = button("播放", () => {
-    if (timer) return stop();
-    if (selected === windows.length - 1) display(selected = 0);
-    play.textContent = "暫停";
-    timer = setInterval(() => {
-      if (!host.getClientRects().length || selected === windows.length - 1) return stop();
-      display(++selected);
-    }, 500);
-  });
-  const row = element("div", undefined, "mr-controls");
   const reading = element("div", undefined, "mr-reading");
-  row.append(play, reading);
   const flagged = windows.flatMap((w,i) => ionWarning(w) ? [i] : []);
   if (flagged.length) {
     const field = element("label", undefined, "mr-ion-jump");
@@ -376,12 +395,7 @@ function renderView(host, data, actions, state, index) {
   let selected = index == null
     ? longest?.start ?? Math.max(0,windows.findIndex((w)=>w.ppm!=null))
     : Math.min(index, windows.length - 1);
-  let timer, graph, shown;
-  function stop() {
-    clearInterval(timer);
-    timer = undefined;
-    play.textContent = "播放";
-  }
+  let graph, shown;
   function display(index, preview = false) {
     if (preview && index === shown) return;
     shown = preview ? index : undefined;
@@ -399,9 +413,8 @@ function renderView(host, data, actions, state, index) {
         else jumpButtons[i].removeAttribute("aria-current");
       });
     }
-    const current = element("strong", "RT " + minutes(w.end) + " min　");
-    current.append(element("span", status, isHigh(w.ppm) ? "mr-high" : ""));
-    reading.replaceChildren(current);
+    reading.replaceChildren(element("strong", "RT " + minutes(w.end) + " min"),
+      element("span", status, isHigh(w.ppm) ? "mr-high" : ""));
     if (w.ppm == null) reading.append(element("span", "無法判讀"));
     if (notice) reading.append(element("span", notice, ionWarning(w) ? "mr-ion-notice" : ""));
     reading.dataset.attention = String(w.alert);
@@ -416,7 +429,7 @@ function renderView(host, data, actions, state, index) {
         comparison.append(element("span", "本針 − 對照　" + signed(delta) + " ppm", isHigh(delta) ? "mr-high" : ""));
       }
     }
-    instrumentReadings(instrument, w, data.gradient, seconds);
+    instrumentReadings(instrument, w, data.gradient);
     ions.replaceChildren();
     w.ions.forEach((value, i) => {
       if (!w.supplemented && i >= data.primary_count) return;
@@ -431,7 +444,6 @@ function renderView(host, data, actions, state, index) {
     });
   }
   function choose(index) {
-    stop();
     display(selected = index);
   }
   const jumpButtons = groups.map((group) =>
@@ -439,7 +451,7 @@ function renderView(host, data, actions, state, index) {
   if (groups.length) jumps.firstChild.after(element("span", "跳至 (min)"), ...jumpButtons);
   seek.oninput = () => choose(Number(seek.value));
   svg.onpointermove = (e) => {
-    if (!timer && graph && e.pointerType !== "touch") display(graph.nearest(e), true);
+    if (graph && e.pointerType !== "touch") display(graph.nearest(e), true);
   };
   svg.onpointerleave = () => display(selected);
   svg.onclick = (e) => { if (graph) choose(graph.nearest(e)); };
@@ -447,13 +459,17 @@ function renderView(host, data, actions, state, index) {
   host.hidden = false;
   if (data.isFixed && state.pinned && !data.peer)
     scope.append(element("strong", " · 已設為對照針，請讀取另一針"));
-  host.replaceChildren(heading, summary, label, svg, seek, row,
-    ...(data.peer ? [comparison] : []), instrument, ions, referenceNames(data), evidence.details);
+  const tracks = element("div", undefined, "mr-tracks");
+  tracks.append(svg, seek, reading, instrument);
+  host.replaceChildren(heading, summary, label, tracks,
+    ...(data.peer ? [comparison] : []), ions, referenceNames(data), evidence.details);
   const resize = new ResizeObserver(() => {
-    graph = plot(svg, seek, data, flagged, selected);
+    const wide = svg.clientWidth >= 640;
+    host.classList.toggle("mr-wide", wide);
+    graph = plot(svg, seek, data, flagged, selected, wide ? instrument.offsetWidth + 12 : 16);
     shown = undefined;
   });
   resize.observe(svg);
   display(selected);
-  return () => { resize.disconnect(); stop(); };
+  return () => resize.disconnect();
 }

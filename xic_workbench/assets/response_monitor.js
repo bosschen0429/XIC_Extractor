@@ -1,5 +1,5 @@
 import { analysis, state } from "./analysis_state.js";
-import { $, api, bindJobButton, button, el, isBusy, scrollTable } from "./analysis_ui.js";
+import { $, api, bindJobButton, button, el, isBusy, scrollTable, svgNode } from "./analysis_ui.js";
 import { isHigh, signed, warningPpm } from "./mass_replay.js";
 
 const fields = {
@@ -12,7 +12,7 @@ const inputs = () => ({
   include_istd: $("response-istd").checked,
 });
 const pollSeconds = 30;
-let timer, checking = false, picked;
+let timer, checking = false, picked, resize, valuesOpen = false, seriesOpen = false;
 
 function watch(enabled) {
   clearInterval(timer);
@@ -108,6 +108,14 @@ export function responseWarnings(row) {
   ].filter(Boolean).join("、");
 }
 
+const warningKinds = [
+  ["質量偏移", row => row.shift_windows || isHigh(row.max_ppm)],
+  ["掃描缺口", row => row.scan_gaps],
+  ["背景偏低", row => row.background_low.length],
+  ["內標偏低", row => row.low_count],
+  ["內標待確認", row => row.signals.some(s => s.missing)],
+];
+
 const compared = row => row.signals.filter(s => s.fixed != null || s.recent != null).length;
 const uncompared = row => row.signals.some(s => s.measured) ? "基準不足" : "無可用峰";
 
@@ -159,6 +167,15 @@ function standardTable(data, row) {
   return wrap;
 }
 
+function spans(starts, step) {
+  const out = [];
+  for (const start of starts) {
+    if (out.at(-1)?.[1] === start) out.at(-1)[1] = start + step;
+    else out.push([start, start + step]);
+  }
+  return out.map(([from, to]) => `${from}–${to}`).join("、");
+}
+
 function detail(data, row, container, prefix) {
   const title = el("div", undefined, "tool-result-head");
   const check = button("回放這一針", () => {
@@ -170,8 +187,22 @@ function detail(data, row, container, prefix) {
   check.dataset.analysisIdle = "";
   check.disabled = isBusy();
   const name = el("div", undefined, "status-title");
-  name.append(el("strong", row.name), el("span", row.panel, "subtle"));
+  name.append(el("strong", row.name),
+    el("span", `${row.panel} · ${row.stamp.slice(5, 16).replace("T", " ")}`, "subtle"));
   title.append(name, check);
+  const missing = row.signals.filter(s => s.missing).length;
+  const findings = [
+    row.max_ppm == null ? el("span", "偏移無共識")
+      : el("span", `最大偏移 ${signed(row.max_ppm)} ppm`, isHigh(row.max_ppm) ? "rs-low" : ""),
+    row.shift_windows && el("span", `持續偏移 ${row.shift_windows} 窗`, "rs-caution"),
+    row.scan_gaps && el("span", `掃描缺口 ${row.scan_gaps} 窗`, "rs-caution"),
+    row.background_low.length &&
+      el("span", `背景 ${spans(row.background_low, data.bin_minutes)} min 偏低`, "rs-low"),
+    row.low_count && el("span", `${row.low_count} 支內標偏低`, "rs-low"),
+    missing && el("span", `${missing} 支內標待確認`, "rs-caution"),
+  ].filter(Boolean);
+  const readout = el("div", undefined, "rs-readout");
+  readout.append(...findings);
   const info = el("div", undefined, "rs-info");
   const useHistory = data.reference_file && row.role === "qc";
   const short = names => names.map(name => displayName(name, prefix)).join("、");
@@ -182,63 +213,188 @@ function detail(data, row, container, prefix) {
   info.append(
     el("span", `固定基準　${baseline}`, useHistory && !row.fixed_names.length ? "rs-caution" : ""),
     el("span", `近期基準　${recent}`));
-  container.replaceChildren(title, info);
-  if (row.fixed_names.length || row.recent_names.length === data.recent_count)
-    container.append(...section(
-      `背景 · 對${row.fixed_names.length ? "固定" : "近期"}基準 (%)`,
+  container.replaceChildren(title, readout, info);
+  const values = el("details");
+  values.open = valuesOpen;
+  values.ontoggle = () => { valuesOpen = values.open; };
+  values.append(el("summary", "這一針的比值 (%)"));
+  if (!pending(data, row))
+    values.append(...section(
+      `背景 · 對${row.fixed_names.length ? "固定" : "近期"}基準`,
       `同段 2 個 ≤ ${data.background_percent}% 算偏低`, backgroundTable(data, row)));
   if (data.labels.length)
-    container.append(...section("內標 (%)", `≤ ${data.low_percent}% 算偏低`, standardTable(data, row)));
+    values.append(...section("內標", `≤ ${data.low_percent}% 算偏低`, standardTable(data, row)));
+  if (values.childElementCount > 1) container.append(values);
 }
+
+const pending = (data, row) => !row.fixed_names.length && row.recent_names.length < data.recent_count;
 
 function backgroundCell(data, row) {
   if (!row.background_count)
-    return el("td", !row.fixed_names.length && row.recent_names.length < data.recent_count ? "基準不足" : "參考不足", "rs-quiet");
+    return el("td", pending(data, row) ? "基準不足" : "參考不足", "rs-quiet");
   return el("td", `${row.background_low.length} / ${row.background_count}`,
     row.background_low.length ? "rs-low" : "rs-quiet");
 }
 
-export function renderResponse(data) {
-  const root = $("response-result");
-  if (!data) {
-    root.hidden = true;
-    if (analysis.snapshot.job?.kind === "response" && !analysis.snapshot.running) watch(false);
-    return;
+function trendChart(data, rows, prefix, pick) {
+  const wrap = el("div", undefined, "rs-trend");
+  const side = svgNode("svg", { "aria-hidden": "true" });
+  const scroll = el("div");
+  const svg = svgNode("svg", { role: "listbox", "aria-label": "跨針趨勢", "aria-orientation": "horizontal" });
+  scroll.append(svg);
+  wrap.append(side, scroll);
+  const names = rows.map(row => displayName(row.name, prefix));
+  const bins = Math.max(...rows.map(row => row.background.length));
+  const mid = 76, reach = 42, strip = 182, cell = 8, tall = 16;
+  const counts = [["持續偏移 (窗)", "shift_windows", 140], ["掃描缺口 (窗)", "scan_gaps", 162]];
+  const standards = strip + bins * cell + 14;
+  const height = (data.labels.length ? standards + data.labels.length * tall : strip + bins * cell) + 6;
+  const line = (x1, y1, x2, y2, cls) => svgNode("line", { x1, y1, x2, y2, class: cls });
+  const text = (x, y, value, cls = "", anchor = "start") =>
+    svgNode("text", { x, y, class: cls, "text-anchor": anchor }, value);
+  const rect = (x, y, width, height, cls) => svgNode("rect", { x, y, width, height, class: cls });
+  const titles = [
+    text(0, mid + 4, "最大偏移 (ppm)"), ...counts.map(([label, , at]) => text(0, at + 4, label)),
+    text(0, strip + 11, "背景偏低"), text(0, strip + 27, "RT (min)"),
+  ];
+  const standardNames = data.labels.map((label, j) => {
+    const name = text(0, standards + j * tall + 12, label);
+    name.append(svgNode("title", {}, label));
+    return name;
+  });
+  const ticks = [
+    [0, "+" + warningPpm], [0, "−" + warningPpm],
+    [strip + 9, 0], [strip + bins * cell, bins * data.bin_minutes],
+  ].map(([at, value]) => text(0, at, value, "", "end"));
+  let current, columns = new Map();
+  function runs(test) {
+    const out = [];
+    rows.forEach((row, i) => {
+      if (!test(row)) return;
+      if (out.at(-1)?.[1] === i) out.at(-1)[1] = i + 1;
+      else out.push([i, i + 1]);
+    });
+    return out;
   }
-  for (const [key, id] of Object.entries(fields)) $(id).value = data[key];
-  const standards = data.labels.length > 0;
-  $("response-istd").checked = standards;
-  if (data.prefix || data.reference_file) $("response-options").open = true;
-  root.hidden = false;
-  const limits = [];
-  if (data.waiting.length) limits.push(el("p", "等候 RAW 完成 · " + data.waiting.join("、"), "subtle"));
-  if (data.skipped.length)
-    limits.push(el("p", `略過 ${data.skipped.length} 個檔案 · ` + data.skipped
-      .map(entry => `${entry.name}（${entry.error.replace(/。$/, "")}）`).join("、"), "rs-caution"));
-  const rows = data.rows.toReversed();
-  if (!rows.length) {
-    root.replaceChildren(el("p", "找不到已完成且符合條件的 QC 或樣本。請確認檔名與方法。"), ...limits);
-    return;
+  function draw() {
+    if (!wrap.clientWidth) return;
+    side.replaceChildren(...titles, ...standardNames, ...ticks);
+    const longest = nodes => Math.max(0, ...nodes.map(node => node.getComputedTextLength()));
+    const room = Math.floor(wrap.clientWidth * 0.4);
+    const gutter = Math.ceil(Math.min(room, Math.max(longest(titles) + 36, longest(standardNames) + 10)));
+    for (const name of standardNames) {
+      const label = name.lastChild.textContent;
+      for (let keep = label.length - 1; name.getComputedTextLength() > gutter - 10 && keep > 1; keep--)
+        name.firstChild.textContent = label.slice(0, keep) + "…";
+    }
+    side.setAttribute("width", gutter);
+    side.setAttribute("height", height);
+    const width = Math.max(wrap.clientWidth - gutter, rows.length * 8);
+    const step = Math.min(160, width / rows.length);
+    const start = (width - step * rows.length) / 2;
+    const x = i => start + step * (i + 0.5);
+    const extent = Math.max(warningPpm + 2, ...rows.map(row => Math.abs(row.max_ppm ?? 0) + 2));
+    const y = ppm => mid - reach * ppm / extent;
+    ticks[0].setAttribute("y", y(warningPpm) + 4);
+    ticks[1].setAttribute("y", y(-warningPpm) + 4);
+    for (const tick of ticks) tick.setAttribute("x", gutter - 7);
+    const radius = Math.min(4, Math.max(2, step / 2 - 1));
+    const back = [], marks = [], front = [];
+    marks.push(line(0, mid, width, mid, "rs-axis"), line(0, y(warningPpm), width, y(warningPpm), "rs-threshold"),
+      line(0, y(-warningPpm), width, y(-warningPpm), "rs-threshold"),
+      svgNode("path", {
+        d: rows.reduce((d, row, i) => row.max_ppm == null ? d :
+          d + (i && rows[i-1].max_ppm != null ? "L" : "M") + x(i) + " " + y(row.max_ppm), ""),
+        class: "rs-line",
+      }));
+    const span = Math.max(...names.map(name => name.length)) * 7.5 + 12;
+    const every = Math.ceil((span + Math.max(0, span - step) / 2) / step);
+    for (const [from, to] of runs(row => pending(data, row))) {
+      const left = start + step * from + 1.5, across = step * (to - from) - 3;
+      marks.push(rect(left, strip + 0.5, across, bins * cell - 2, "rs-pending"));
+      if (data.labels.length)
+        marks.push(rect(left, standards + 0.5, across, data.labels.length * tall - 2, "rs-pending"));
+      if (across >= 72)
+        marks.push(text(left + across / 2, strip + bins * cell / 2 + 4, "基準累積中", "", "middle"));
+    }
+    columns = new Map();
+    rows.forEach((row, i) => {
+      const left = start + step * i, inner = Math.max(step - 2, 1);
+      const highlight = rect(left, 0, step, height, "rs-pick");
+      back.push(highlight);
+      if ((rows.length - 1 - i) % every === 0)
+        marks.push(text(Math.min(Math.max(x(i), span / 2), width - span / 2), 14, names[i], "rs-name", "middle"));
+      if (row.max_ppm == null) marks.push(svgNode("circle", { cx: x(i), cy: mid, r: radius, class: "rs-none" }));
+      else {
+        const high = isHigh(row.max_ppm);
+        marks.push(svgNode("circle",
+          { cx: x(i), cy: y(row.max_ppm), r: radius, class: high ? "rs-dot rs-flag" : "rs-dot" }));
+        if (high && step >= 44)
+          marks.push(text(x(i), y(row.max_ppm) + (row.max_ppm > 0 ? -9 : 17), signed(row.max_ppm), "rs-flag", "middle"));
+      }
+      for (const [, key, at] of counts)
+        marks.push(row[key] ? text(x(i), at + 4, row[key], "rs-count", "middle")
+          : svgNode("circle", { cx: x(i), cy: at, r: 1.5, class: "rs-zero" }));
+      if (!pending(data, row)) {
+        row.background.forEach((ratios, b) => {
+          const low = row.background_low.includes(b * data.bin_minutes);
+          if (low || ratios.filter(v => v != null).length > 1)
+            marks.push(rect(left + 1, strip + b * cell, inner, cell - 1, low ? "rs-cell rs-flag" : "rs-cell"));
+        });
+        row.signals.forEach((signal, j) => {
+          const at = standards + j * tall;
+          const ratios = [signal.fixed, signal.recent].filter(v => v != null);
+          if (ratios.length)
+            marks.push(rect(left + 1, at, inner, tall - 1, signal.low ? "rs-cell rs-flag" : "rs-cell"));
+          if (signal.low && step >= 44)
+            marks.push(text(x(i), at + 11, percent(Math.min(...ratios), data.low_percent), "rs-on", "middle"));
+          if (signal.missing) marks.push(text(x(i), at + 12, "?", "rs-count", "middle"));
+        });
+      }
+      const column = svgNode("g", {
+        role: "option", tabindex: -1, class: "rs-column", "aria-selected": "false",
+        "aria-label": `${names[i]} · ${responseWarnings(row) || "未見提醒"}`,
+      });
+      column.append(rect(left, 0, step, height));
+      column.onclick = () => pick(row);
+      column.onkeydown = (event) => {
+        const next = rows[i + { ArrowLeft: -1, ArrowRight: 1 }[event.key]];
+        if (!next) return;
+        event.preventDefault();
+        pick(next);
+        columns.get(next).column.focus();
+      };
+      front.push(column);
+      columns.set(row, { column, highlight });
+    });
+    const focused = svg.contains(document.activeElement);
+    svg.setAttribute("width", width);
+    svg.setAttribute("height", height);
+    svg.replaceChildren(...back, ...marks, ...front);
+    if (current) mark(current);
+    if (focused) columns.get(current)?.column.focus();
   }
-  const prefix = seriesPrefix(rows);
-  if (data.reference_file && rows.some(row => row.role === "qc" && !row.fixed_names.length))
-    limits.push(el("p", "部分 QC 與歷史 QC 的方法、梯度或時間不符。這些針僅顯示可用的近期比較。", "rs-caution"));
+  function mark(row) {
+    current = row;
+    for (const [other, { column, highlight }] of columns) {
+      column.setAttribute("aria-selected", String(other === row));
+      column.setAttribute("tabindex", other === row ? 0 : -1);
+      highlight.toggleAttribute("data-current", other === row);
+    }
+    const box = columns.get(row)?.highlight.getBBox();
+    if (box && (box.x < scroll.scrollLeft || box.x + box.width > scroll.scrollLeft + scroll.clientWidth))
+      scroll.scrollLeft = box.x + box.width / 2 - scroll.clientWidth / 2;
+  }
+  return { wrap, draw, mark };
+}
+
+function seriesTable(data, rows, prefix, pick) {
   const headers = ["進樣", "最大偏移 (ppm)", "持續偏移 (窗)", "掃描缺口 (窗)", "背景偏低 (段)"];
-  if (standards) headers.push("內標偏低 (支)");
+  if (data.labels.length) headers.push("內標偏低 (支)");
   const { wrap, body } = scrollTable(headers);
   wrap.classList.add("rs-series");
-  const selected = el("section", undefined, "rs-detail");
   const lines = new Map();
   const mixed = rows.some(row => row.role !== rows[0].role);
-  const select = (row) => {
-    body.querySelector("[aria-current]")?.removeAttribute("aria-current");
-    lines.get(row).setAttribute("aria-current", "true");
-    detail(data, row, selected, prefix);
-  };
-  const pick = (row) => {
-    picked = row.name;
-    select(row);
-  };
   for (const row of rows) {
     const tr = body.insertRow();
     lines.set(row, tr);
@@ -252,26 +408,87 @@ export function renderResponse(data) {
         row.shift_windows ? "rs-caution" : row.max_ppm == null ? "" : "rs-quiet"),
       el("td", row.scan_gaps, row.scan_gaps ? "rs-caution" : "rs-quiet"),
       backgroundCell(data, row));
-    if (standards) tr.append(standardCell(row));
+    if (data.labels.length) tr.append(standardCell(row));
   }
-  const chosen = rows.find(row => row.name === picked) ?? rows[0];
-  select(chosen);
-  const flagged = data.rows.filter(responseWarnings);
+  const details = el("details");
+  details.open = seriesOpen;
+  details.ontoggle = () => {
+    seriesOpen = details.open;
+    body.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest" });
+  };
+  details.append(el("summary", "各針數值（最新在前）"), wrap);
+  return {
+    details,
+    mark(row) {
+      body.querySelector("[aria-current]")?.removeAttribute("aria-current");
+      lines.get(row).setAttribute("aria-current", "true");
+    },
+  };
+}
+
+export function renderResponse(data) {
+  const root = $("response-result");
+  resize?.disconnect();
+  if (!data) {
+    root.hidden = true;
+    if (analysis.snapshot.job?.kind === "response" && !analysis.snapshot.running) watch(false);
+    return;
+  }
+  for (const [key, id] of Object.entries(fields)) $(id).value = data[key];
+  $("response-istd").checked = data.labels.length > 0;
+  if (data.prefix || data.reference_file) $("response-options").open = true;
+  root.hidden = false;
+  const limits = [];
+  if (data.waiting.length) limits.push(el("p", "等候 RAW 完成 · " + data.waiting.join("、"), "subtle"));
+  if (data.skipped.length)
+    limits.push(el("p", `略過 ${data.skipped.length} 個檔案 · ` + data.skipped
+      .map(entry => `${entry.name}（${entry.error.replace(/。$/, "")}）`).join("、"), "rs-caution"));
+  const rows = data.rows;
+  if (!rows.length) {
+    root.replaceChildren(el("p", "找不到已完成且符合條件的 QC 或樣本。請確認檔名與方法。"), ...limits);
+    return;
+  }
+  const prefix = seriesPrefix(rows);
+  if (data.reference_file && rows.some(row => row.role === "qc" && !row.fixed_names.length))
+    limits.push(el("p", "部分 QC 與歷史 QC 的方法、梯度或時間不符。這些針僅顯示可用的近期比較。", "rs-caution"));
+  const selected = el("section", undefined, "rs-detail");
+  const select = (row) => {
+    chart.mark(row);
+    table.mark(row);
+    detail(data, row, selected, prefix);
+  };
+  const pick = (row) => {
+    picked = row.name;
+    select(row);
+  };
+  const chart = trendChart(data, rows, prefix, pick);
+  const table = seriesTable(data, rows.toReversed(), prefix, pick);
+  const flagged = rows.filter(responseWarnings);
   const summary = el("div", undefined, "status-summary");
   summary.dataset.attention = String(flagged.length > 0);
-  const finding = el("strong", flagged.length ? "最早提醒 · " : "未見提醒");
-  if (flagged.length) {
-    const first = button(displayName(flagged[0].name, prefix), () => {
-      pick(flagged[0]);
-      lines.get(flagged[0]).scrollIntoView({ block: "center" });
-    }, "review-link");
-    first.title = flagged[0].name;
-    finding.append(first);
+  const finding = el("div", undefined, "rs-first");
+  finding.append(el("strong", flagged.length ? "最早提醒" : "未見提醒"));
+  const earliest = new Map();
+  for (const [kind, seen] of warningKinds) {
+    const row = rows.find(seen);
+    if (row) earliest.set(row, [...(earliest.get(row) ?? []), kind]);
+  }
+  for (const row of rows) {
+    if (!earliest.has(row)) continue;
+    const first = button(displayName(row.name, prefix), () => pick(row), "review-link");
+    first.title = row.name;
+    const item = el("span");
+    item.append(first, " " + earliest.get(row).join("、"));
+    finding.append(item);
   }
   summary.append(finding,
     el("span", flagged.length ? `${flagged.length} / ${rows.length} 針有提醒` : `${rows.length} 針`));
-  root.replaceChildren(summary, ...limits, wrap,
-    el("p", `|偏移| ≥ ${warningPpm} ppm 標紅 · 每窗 ${data.window_seconds} 秒`, "subtle rs-key"), selected);
-  const line = lines.get(chosen).getBoundingClientRect(), view = wrap.getBoundingClientRect();
-  wrap.scrollTop = line.top - view.top - (view.height - line.height) / 2;
+  const key = [`|偏移| ≥ ${warningPpm} ppm`, `背景同段 2 個 ≤ ${data.background_percent}%`,
+    data.labels.length && `內標 ≤ ${data.low_percent}%`].filter(Boolean).join("、");
+  root.replaceChildren(summary, ...limits, chart.wrap,
+    el("p", `標紅：${key} · 每窗 ${data.window_seconds} 秒`, "subtle rs-key"), selected, table.details);
+  resize = new ResizeObserver(chart.draw);
+  resize.observe(chart.wrap);
+  chart.draw();
+  select(rows.find(row => row.name === picked) ?? rows.at(-1));
 }

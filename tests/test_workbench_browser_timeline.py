@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import numpy as np
@@ -90,6 +91,8 @@ def test_fixed_pair_compares_completed_injections_by_rt_without_filling_gaps(
     expect(slider).to_have_value("1")
     expect(result.locator(".mr-reading")).to_contain_text("+12.00 ppm")
     expect(result.locator(".status-summary")).to_contain_text("2 / 240")
+    expect(result.locator(".mr-plot .mr-scans")).to_have_count(1)
+    expect(result.locator(".mr-plot :is(.mr-trace, .mr-gradient)")).to_have_count(0)
     expect(result.locator(".mr-ions > div")).to_have_count(2)
     slider.press("ArrowRight")
     expect(result.locator(".mr-reading")).to_contain_text("偏移不一致")
@@ -247,13 +250,16 @@ def test_replay_links_a_shift_to_its_ions_and_clears_it_on_failed_read(
     expect(result.get_by_role("button", name="0.50", exact=True)).to_have_attribute(
         "aria-current", "time"
     )
+    expect(
+        result.locator(".mr-plot :is(.mr-trace, .mr-gradient, .mr-scans)")
+    ).to_have_count(3)
+    expect(result.locator(".status-summary")).to_contain_text("管柱 32.00 °C")
     instrument = result.get_by_role("group", name="區間儀器讀值")
     expect(instrument).to_contain_text("987 psi")
     expect(instrument).to_contain_text("0.5 → 30 %B")
     slider = page.get_by_role("slider", name="回放時間")
     slider.press("Home")
     expect(instrument).to_contain_text("876 psi")
-    expect(instrument).to_contain_text("32.00 °C")
     expect(instrument).to_contain_text("3 張")
     expect(instrument).to_contain_text("間隔 5.00 s")
     slider.press("ArrowRight")
@@ -277,8 +283,7 @@ def test_replay_links_a_shift_to_its_ions_and_clears_it_on_failed_read(
     expect(result.locator("tbody td.mr-high")).to_have_count(13)
     slider.press("End")
     expect(result).to_contain_text("此段無 MS1 掃描")
-    expect(instrument).not_to_contain_text("876 psi")
-    expect(instrument).not_to_contain_text("32.00 °C")
+    expect(instrument).not_to_contain_text("psi")
     summary = result.get_by_text("各區間的掃描、LC 讀值與離子偏差 (ppm)", exact=True)
     summary.click()
     current = result.locator('tbody tr[aria-current="time"]')
@@ -351,7 +356,7 @@ def test_response_watch_only_adds_completed_injections_and_stops_on_edit(
     }""")
     page.get_by_role("button", name="開始自動監測").click()
     result = page.get_by_role("region", name="跨針訊號比較")
-    rows = result.locator(".rs-series tbody tr")
+    rows = result.get_by_role("option")
     expect(rows).to_have_count(4)
 
     def tick():
@@ -368,9 +373,15 @@ def test_response_watch_only_adds_completed_injections_and_stops_on_edit(
     next_file.write_bytes(b"complete")
     tick()
     expect(rows).to_have_count(5)
-    selected = result.locator(".rs-series tr[aria-current]")
-    expect(selected.locator(".rs-low")).to_have_text(["-10.00", "1 / 1"])
-    expect(result.locator(".status-summary")).to_contain_text("最早提醒 · QC5")
+    selected = result.get_by_role("option", selected=True)
+    expect(selected).to_have_accessible_name("QC5 · 偏移達警示值、背景同步偏低")
+    expect(result.locator(".rs-trend circle.rs-flag")).to_have_count(1)
+    expect(result.locator(".rs-trend rect.rs-flag")).to_have_count(1)
+    expect(result.locator(".rs-readout .rs-low")).to_have_text(
+        ["最大偏移 -10.00 ppm", "背景 0–5 min 偏低"]
+    )
+    expect(result.locator(".status-summary")).to_contain_text("QC5 質量偏移、背景偏低")
+    result.get_by_text("這一針的比值 (%)", exact=True).click()
     expect(result.locator(".rs-background")).to_contain_text("50%")
     expect(result).not_to_contain_text("內標")
     expect(result.locator(".status-summary")).to_contain_text("1 / 5 針有提醒")
@@ -396,13 +407,20 @@ def test_response_watch_only_adds_completed_injections_and_stops_on_edit(
     include.check()
     expect(result).to_be_hidden()
     page.get_by_role("button", name="檢查訊號").click()
-    expect(result.locator(".rs-series")).to_contain_text("內標偏低")
-    result.locator(".rs-series").get_by_role("button", name="QC5", exact=True).click()
+    expect(result.locator(".status-summary")).to_contain_text("內標偏低")
+    rows.nth(4).click()
+    expect(selected).to_have_accessible_name(re.compile("^QC5 "))
     expect(result.locator(".rs-standards")).to_contain_text("50%")
+    selected.press("ArrowRight")
+    expect(selected).to_have_accessible_name(re.compile("^QC6 "))
+    expect(selected).to_be_focused()
+    selected.press("ArrowLeft")
     expect(result).not_to_contain_text("峰面積")
     include.uncheck()
     page.get_by_role("button", name="檢查訊號").click()
     expect(rows).to_have_count(6)
     expect(result).not_to_contain_text("內標")
-    expect(selected).to_contain_text("QC5")
+    expect(selected).to_have_accessible_name(re.compile("^QC5 "))
+    result.get_by_text("各針數值（最新在前）", exact=True).click()
+    expect(result.locator(".rs-series tr[aria-current]")).to_contain_text("QC5")
     assert len(reads) == 15
