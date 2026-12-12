@@ -11,7 +11,7 @@ logs = fs.BuildPath(logs, "launcher")
 If Not fs.FolderExists(logs) Then fs.CreateFolder logs
 logPath = fs.BuildPath(logs, fs.GetTempName & ".log")
 env("XIC_BACKGROUND_LAUNCH") = "1"
-env("XIC_GUI_BATCH") = fs.BuildPath(root, "launch_gui.bat")
+env("XIC_GUI_BATCH") = fs.BuildPath(root, "scripts\launch_gui.bat")
 env("XIC_GUI_LOG") = logPath
 command = """%XIC_GUI_BATCH%"""
 For i = 0 To WScript.Arguments.Count - 1
