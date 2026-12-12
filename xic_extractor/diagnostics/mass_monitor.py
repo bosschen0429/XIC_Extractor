@@ -90,7 +90,7 @@ BACKGROUND_CHANNELS = (
 )
 
 OIL = ReferencePanel(
-    "油樣 20260810 · Easy-IC",
+    "197–800 m/z · Easy-IC",
     (
         ReferenceIon(371.101233, 371.102096558, _D5),
         ReferenceIon(_PHTHALATE_MZ, 391.285232544, _PHTHALATES),
@@ -101,7 +101,7 @@ OIL = ReferencePanel(
     ),
 )
 TISSUE = ReferencePanel(
-    "組織 20260106 · 85RAW",
+    "240–1000 m/z",
     (
         ReferenceIon(371.101233, 371.102539062, _D5),
         ReferenceIon(_PHTHALATE_MZ, 391.285537720, _PHTHALATES),

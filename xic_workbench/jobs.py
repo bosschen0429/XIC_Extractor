@@ -148,8 +148,6 @@ class AnalysisJobs:
             else:
                 run = partial(self._run, kind, values)
             self._cancel.clear()
-            if kind in {"replay", "response"}:
-                self._results.pop(kind, None)
             self._runner = runner
             self._current = {
                 "job_id": uuid.uuid4().hex,

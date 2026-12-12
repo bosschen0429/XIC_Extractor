@@ -172,20 +172,7 @@ function spans(starts, step) {
   return out.map(([from, to]) => `${from}–${to}`).join("、");
 }
 
-function replayButton(row, prefix) {
-  const check = button("回放 " + displayName(row.name, prefix), () => {
-    document.querySelector('[data-status-mode="replay"]').click();
-    $("replay-file").value = row.raw_file;
-    $("replay-start").click();
-    $("tool-replay").scrollIntoView({ block: "start" });
-  });
-  check.title = row.name;
-  check.dataset.analysisIdle = "";
-  check.disabled = isBusy();
-  return check;
-}
-
-function detail(data, row, container, prefix) {
+function fillReadout(data, row, container) {
   const missing = row.signals.filter(s => s.missing).length;
   container.replaceChildren(...[
     row.max_ppm == null ? el("span", "無共識")
@@ -197,24 +184,23 @@ function detail(data, row, container, prefix) {
     row.low_count && el("span", "內標偏低 " + row.low_count, "rs-low"),
     missing && el("span", "內標待確認 " + missing, "rs-caution"),
   ].filter(Boolean));
+}
+
+function fillValues(data, row, body, prefix) {
   const useHistory = data.reference_file && row.role === "qc";
   const short = names => names.map(name => displayName(name, prefix)).join("、");
   const baseline = row.fixed_names.length ? (useHistory ? row.fixed_names[0] : short(row.fixed_names)) :
     useHistory ? "歷史 QC 方法、梯度或時間不符，無法比較" : `尚未累積 ${data.reference_count} 針`;
   const recent = row.recent_names.length === data.recent_count ?
     short(row.recent_names) : `尚未累積 ${data.recent_count} 針`;
-  const values = el("details");
-  values.open = valuesOpen;
-  values.ontoggle = () => { valuesOpen = values.open; };
-  values.append(el("summary", "比值 (%)"),
-    el("p", `固定基準 ${baseline} · 近期基準 ${recent}`, "subtle"));
+  const parts = [el("p", `固定基準 ${baseline} · 近期基準 ${recent}`, "subtle")];
   if (!pending(data, row))
-    values.append(...section(
+    parts.push(...section(
       `背景 · 對${row.fixed_names.length ? "固定" : "近期"}基準`,
       `同時段 2 個訊號 ≤ ${data.background_percent}% 算偏低`, backgroundTable(data, row)));
   if (data.labels.length)
-    values.append(...section("內標", `≤ ${data.low_percent}% 算偏低`, standardTable(data, row)));
-  return values.childElementCount > 2 ? [values] : [];
+    parts.push(...section("內標", `≤ ${data.low_percent}% 算偏低`, standardTable(data, row)));
+  body.replaceChildren(...parts);
 }
 
 const pending = (data, row) => !row.fixed_names.length && row.recent_names.length < data.recent_count;
@@ -272,12 +258,17 @@ function trendChart(data, rows, prefix, mixed, pick) {
   function readout(row) {
     if (!gutter) return;
     const out = [];
-    const add = (at, value, cls = "") => out.push(text(gutter, at, value, cls, "end"));
+    const add = (at, value, cls = "") => {
+      const node = text(gutter, at, value, cls, "end");
+      out.push(node);
+      return node;
+    };
     add(mid + 5, row.max_ppm == null ? "無共識" : signed(row.max_ppm), isHigh(row.max_ppm) ? "rs-flag" : "");
     for (const [, key, at] of counts) add(at + 5, row[key] || "", "rs-count");
     const low = row.background_low;
-    add(strip + 13, low.length ? spans(low, data.bin_minutes) + " min"
-      : row.background_count ? "" : pending(data, row) ? "基準不足" : "參考不足", low.length ? "rs-flag" : "");
+    const lowText = low.length ? spans(low, data.bin_minutes) + " min" : "";
+    const bgNode = add(strip + 13, lowText
+      || (row.background_count ? "" : pending(data, row) ? "基準不足" : "參考不足"), low.length ? "rs-flag" : "");
     row.signals.forEach((signal, j) => {
       const ratios = [signal.fixed, signal.recent].filter(v => v != null);
       add(standards + j * tall + 15,
@@ -285,6 +276,10 @@ function trendChart(data, rows, prefix, mixed, pick) {
         signal.low ? "rs-flag" : signal.missing ? "rs-count" : "");
     });
     values.replaceChildren(...out);
+    if (low.length && bgNode.getComputedTextLength() > gutter - 6) {
+      bgNode.textContent = `${low.length} 時段`;
+      bgNode.append(svgNode("title", {}, lowText));
+    }
   }
   function runs(test) {
     const out = [];
@@ -482,12 +477,31 @@ export function renderResponse(data) {
   if (data.reference_file && rows.some(row => row.role === "qc" && !row.fixed_names.length))
     limits.push(el("p", "部分 QC 與歷史 QC 的方法、梯度或時間不符。這些針僅顯示可用的近期比較。", "rs-caution"));
   const selected = el("div", undefined, "rs-readout");
+  const valuesDetails = el("details");
+  const valuesBody = el("div");
+  valuesDetails.open = valuesOpen;
+  valuesDetails.ontoggle = () => { valuesOpen = valuesDetails.open; };
+  valuesDetails.append(el("summary", "比值 (%)"), valuesBody);
+  valuesDetails.hidden = !data.labels.length && rows.every(row => pending(data, row));
+  let activeRow;
+  const replay = button("", () => {
+    if (!activeRow) return;
+    document.querySelector('[data-status-mode="replay"]').click();
+    $("replay-file").value = activeRow.raw_file;
+    $("replay-start").click();
+    $("tool-replay").scrollIntoView({ block: "start" });
+  });
+  replay.dataset.analysisIdle = "";
+  replay.disabled = isBusy();
   const select = (row) => {
+    activeRow = row;
     chart.mark(row);
     table.mark(row);
-    more.replaceChildren(...detail(data, row, selected, prefix), replayButton(row, prefix), table.details);
+    fillReadout(data, row, selected);
+    fillValues(data, row, valuesBody, prefix);
+    replay.textContent = "回放 " + displayName(row.name, prefix);
+    replay.title = row.name;
   };
-  const more = el("div", undefined, "status-more");
   const pick = (row) => {
     picked = row.name;
     select(row);
@@ -495,19 +509,35 @@ export function renderResponse(data) {
   const mixed = rows.some(row => row.role !== rows[0].role);
   const chart = trendChart(data, rows, prefix, mixed, pick);
   const table = seriesTable(data, rows.toReversed(), prefix, mixed, pick);
+  const more = el("div", undefined, "status-more");
+  more.append(valuesDetails, table.details);
   const flagged = rows.filter(responseWarnings);
   const summary = el("div", undefined, "status-summary");
   summary.dataset.attention = String(flagged.length > 0);
-  const count = el("strong", flagged.length ? undefined : "未見提醒");
+  const jumps = el("div", undefined, "mr-jumps");
+  jumps.append(el("strong", flagged.length ? `${flagged.length} / ${rows.length} 針有提醒` : "未見提醒"));
   if (flagged.length) {
-    const first = button(`${flagged.length} / ${rows.length} 針有提醒`, () => pick(flagged[0]), "rs-first");
+    const first = button("最早 " + displayName(flagged[0].name, prefix), () => pick(flagged[0]));
     first.title = "選到最早有提醒的一針";
-    count.append(first);
+    jumps.append(first);
   }
-  summary.append(count);
+  summary.append(jumps, replay);
   root.replaceChildren(summary, ...limits, chart.wrap, selected, more);
-  resize = new ResizeObserver(chart.draw);
+  const updateLayout = () => {
+    chart.draw();
+    selected.style.minHeight = "";
+    if (!root.classList.contains("rs-wide") && activeRow) {
+      let tall = 0;
+      for (const row of rows) {
+        fillReadout(data, row, selected);
+        tall = Math.max(tall, selected.offsetHeight);
+      }
+      selected.style.minHeight = tall + "px";
+      fillReadout(data, activeRow, selected);
+    }
+  };
+  resize = new ResizeObserver(updateLayout);
   resize.observe(chart.wrap);
-  chart.draw();
   select(rows.find(row => row.name === picked) ?? rows.at(-1));
+  updateLayout();
 }

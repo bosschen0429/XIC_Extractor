@@ -535,16 +535,12 @@
   fill: var(--ink);
   font-weight: 700;
 }
-.status-summary .rs-first {
-  min-height: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
+.status-summary .mr-jumps {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
 }
-.status-summary .rs-first:hover { text-decoration: underline; }
 .rs-trend .rs-axis { stroke: var(--line); }
 .rs-trend .rs-threshold {
   stroke: var(--warn);
@@ -692,6 +688,11 @@
 .ms-replay:not(.mr-wide) .mr-instrument strong { min-width: 4.5rem; }
 
 .ms-replay .mr-reading strong { font-size: 1rem; }
+.ms-replay .mr-ion-note {
+  color: var(--danger);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
 .ms-replay .mr-plot {
   display: block;
   width: 100%;

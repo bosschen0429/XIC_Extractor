@@ -199,7 +199,7 @@
       </div>
       <section id="tool-response" class="status-mode" aria-label="訊號穩定性" hidden>
         <div class="tool-head">
-          <p class="subtle">僅供排查 · Lumos 60 分鐘油樣與組織方法</p>
+          <p class="subtle">僅供排查 · Lumos 60 分鐘正離子 Full MS</p>
           <div class="button-row">
             <button type="button" id="response-watch" form="response-form" title="只在此分頁開啟時運作，逐針讀取已完成的 RAW" data-analysis-idle>開始自動監測</button>
             <button type="button" id="response-stop" hidden>停止自動監測</button>
@@ -214,9 +214,9 @@
             <input id="response-folder" class="path" placeholder="依檔名找出 QC，例如 pooled_QC1、QC_sample_1" required data-analysis-idle />
             <button type="button" data-browse="response-folder" aria-label="瀏覽監測資料夾" data-analysis-idle>瀏覽</button>
           </div>
-          <label class="curation-inline" title="需同基質且等量加入">
+          <label class="curation-inline" title="需同基質且等量加入內建範本內標">
             <input type="checkbox" id="response-istd" data-analysis-idle />
-            比較內標
+            比較範本內標
           </label>
           <details id="response-options">
             <summary>歷史 QC 與同條件樣本</summary>
@@ -238,7 +238,7 @@
       </section>
       <section id="tool-replay" class="status-mode" aria-label="MS1 偏移回放" hidden>
         <div class="tool-head">
-          <p class="subtle">僅供診斷 · Lumos 60 分鐘油樣與組織方法 · 正離子</p>
+          <p class="subtle">僅供排查 · Lumos 60 分鐘正離子 Full MS</p>
           <button type="button" id="replay-start" form="replay-form" class="primary" data-analysis-idle>
             <svg class="icon"><use href="#i-play" /></svg>讀取這一針
           </button>

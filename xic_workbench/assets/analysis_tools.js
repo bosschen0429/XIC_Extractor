@@ -9,6 +9,10 @@ function statusMode(mode) {
   $("tool-replay").hidden = mode !== "replay";
   $("tool-response").hidden = mode !== "response";
   $("status-batch").hidden = mode !== "timeline";
+  if (mode === "response" && !$("response-folder").value && $("timeline-raw").value)
+    $("response-folder").value = $("timeline-raw").value;
+  if (mode === "timeline" && !$("timeline-raw").value && $("response-folder").value)
+    $("timeline-raw").value = $("response-folder").value;
   for (const button of document.querySelectorAll("[data-status-mode]"))
     button.setAttribute("aria-pressed", String(button.dataset.statusMode === mode));
 }
@@ -26,6 +30,14 @@ export function showTool(tool) {
 export function openTools(tool) {
   const output = $("timeline-output");
   if (!output.value) output.value = $("u-output_dir")?.value || "";
+  const rawDir =
+    (state.view === "targeted"
+      ? $("t-data_dir")?.value || $("u-raw_dir")?.value
+      : $("u-raw_dir")?.value || $("t-data_dir")?.value) || "";
+  for (const id of ["timeline-raw", "response-folder"]) {
+    const field = $(id);
+    if (field && !field.value && rawDir) field.value = rawDir;
+  }
   selectView("tools");
   if (tool === "timeline") statusMode(tool);
   if (tool) showTool(tool);

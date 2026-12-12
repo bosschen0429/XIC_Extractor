@@ -87,7 +87,7 @@ def reference_panel(method: ReplayMethod, end: float) -> ReferencePanel:
         "FTMS + p ESI Full ms [240.0000-1000.0000]"
     }:
         return TISSUE
-    raise ValueError("這支 RAW 的 MS1 掃描或校正設定不符合油樣或組織參考組。")
+    raise ValueError("這支 RAW 的 MS1 掃描或校正設定不在支援的參考組內。")
 
 
 def replay_raw(path: Path, dll_dir: Path) -> dict[str, Any]:

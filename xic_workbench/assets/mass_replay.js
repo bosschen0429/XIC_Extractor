@@ -206,7 +206,7 @@ function plot(svg, seek, data, flagged, index, gutter) {
 function referenceNames(data) {
   const details = element("details", undefined, "mr-references");
   const note = data.isFixed
-    ? "兩批共用固定的實測參考值。252 僅代表質量訊號，來源和化合物身分未確認。"
+    ? "使用跨批次固定的實測參考值。m/z 252 僅代表質量訊號，來源和化合物身分未確認。"
     : "僅依 MS1 質量與空白背景列出可能例子，未確認化合物身分。偏移以參考組實測中位數為準。";
   details.append(element("summary", "參考離子"),
     element("p", note, "subtle"));
@@ -319,7 +319,7 @@ export function renderReplay(host, raw) {
     state.fixed = fixed;
     const data = fixed ? fixedView(raw, state.pinned) : raw;
     const actions = element("div", undefined, "mr-modes");
-    function control(label, handle, pressed, alternate) {
+    function control(label, handle, pressed, alternate, note) {
       const b = button(label, () => {
         handle();
         host.querySelector('.mr-modes [aria-pressed="true"]')?.focus({preventScroll:true});
@@ -328,11 +328,13 @@ export function renderReplay(host, raw) {
       if (pressed === false) {
         const count = events(alternate).length;
         if (count) b.append(element("span", " · " + count + " 段持續偏移", "mr-other-alert"));
+        if (note) b.append(element("span", " · " + note, "subtle"));
       }
       actions.append(b);
     }
     control("方法參考", () => show(false, state.index), !fixed, raw.windows);
-    control("跨批次固定參考", () => show(true, state.index), fixed, raw.windows.map(w => w.fixed));
+    control("跨批次固定參考", () => show(true, state.index), fixed, raw.windows.map(w => w.fixed),
+      state.pinned ? "對照中" : "");
     if (fixed) {
       if (!state.pinned) {
         control("設為對照針", () => {
@@ -360,7 +362,6 @@ function renderView(host, data, actions, state, index) {
   const ready = windows.filter((w) => w.ppm != null).length;
   const heading = element("div", undefined, "mr-heading");
   const currentFile = element("strong", name);
-  currentFile.title = data.raw_file;
   currentFile.title = data.raw_file + "\n" + (data.isFixed
     ? "D5 ＋ m/z 252.1099 · 相差 ≤ " + data.agreement_ppm + " ppm 才取平均" : "參考組 " + panel);
   const scope = element("span", undefined, "subtle");
@@ -386,15 +387,24 @@ function renderView(host, data, actions, state, index) {
   seek.max = windows.length - 1;
   seek.setAttribute("aria-label", "回放時間");
   const reading = element("div", undefined, "mr-reading");
-  const time = element("strong"), status = element("span");
-  reading.append(time, status);
+  const time = element("strong"), status = element("span"), ionNote = element("span", undefined, "mr-ion-note");
+  reading.append(time, status, ionNote);
   function read(w) {
     time.textContent = minutes(w.end) + " min";
     status.textContent = readingStatus(w, data);
     status.classList.toggle("mr-high", isHigh(w.ppm));
     reading.dataset.attention = String(w.alert);
+    const highIons = ionWarning(w)
+      ? data.references.flatMap((ref, i) =>
+          isHigh(w.ions[i]) && !(i >= data.primary_count && !w.supplemented)
+            ? [`${ref.candidate?.label ?? ref.center.toFixed(3)} ${signed(w.ions[i])}`]
+            : [])
+      : [];
+    ionNote.textContent = highIons.length ? "▾ " + highIons.join("、") : "";
   }
-  const layouts = new Map(windows.map((w, i) => [w.ppm == null && readingStatus(w, data), i]));
+  const layouts = new Map(windows.map((w, i) => [
+    w.ppm == null ? readingStatus(w, data) : ionWarning(w) ? "ion-" + w.ions.filter(isHigh).length : "", i,
+  ]));
   const flagged = windows.flatMap((w,i) => ionWarning(w) ? [i] : []);
   const instrument = element("div", undefined, "mr-instrument");
   instrument.setAttribute("role", "group");
@@ -472,6 +482,10 @@ function renderView(host, data, actions, state, index) {
   host.hidden = false;
   if (data.isFixed && state.pinned && !data.peer)
     scope.append(element("strong", "已設為對照針，請讀取另一針"));
+  else if (data.isFixed)
+    scope.textContent = "D5 ＋ m/z 252.1099";
+  else
+    scope.textContent = panel;
   const tracks = element("div", undefined, "mr-tracks");
   tracks.append(svg, seek, reading, instrument);
   const more = element("div", undefined, "status-more");
