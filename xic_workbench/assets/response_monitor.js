@@ -19,9 +19,10 @@ function watch(enabled) {
   timer = enabled ? setInterval(poll, pollSeconds * 1000) : null;
   $("response-watch").hidden = enabled;
   $("response-stop").hidden = !enabled;
+  $("response-state").hidden = !enabled;
   $("response-state").textContent = enabled
     ? `監測中 · 每 ${pollSeconds} 秒檢查新檔。忙碌或檢閱結果時暫停，關閉或重整分頁即停止。`
-    : "自動監測只在此分頁開啟時運作，逐針讀取已完成的 RAW。";
+    : "";
 }
 
 function fail(error) {
@@ -107,14 +108,16 @@ export function responseWarnings(row) {
   ].filter(Boolean).join("、");
 }
 
-function standardRating(row) {
-  const count = row.signals.filter(s => s.fixed != null || s.recent != null).length;
+const compared = row => row.signals.filter(s => s.fixed != null || s.recent != null).length;
+const uncompared = row => row.signals.some(s => s.measured) ? "基準不足" : "無可用峰";
+
+function standardCell(row) {
+  const count = compared(row);
   const missing = row.signals.filter(s => s.missing).length;
-  if (row.low_count && missing) return `${row.low_count} 支偏低 · ${missing} 支待確認`;
-  if (row.low_count) return `${row.low_count} / ${count} 支偏低`;
-  if (missing) return `${missing} 支待確認`;
-  if (!count) return row.signals.some(s => s.measured) ? "基準不足" : "無可用峰";
-  return `${count} 支未偏低`;
+  if (!count && !missing) return el("td", uncompared(row));
+  return el("td",
+    [count && `${row.low_count} / ${count}`, missing && `${missing} 待確認`].filter(Boolean).join(" · "),
+    row.low_count ? "rs-low" : missing ? "rs-caution" : "rs-quiet");
 }
 
 const reading = (value, limit) =>
@@ -140,7 +143,10 @@ function standardDetails(data, row) {
     low.length && low.join("、") + " 偏低",
     missing.length && missing.join("、") + " 待確認",
   ].filter(Boolean);
-  details.append(el("summary", "內標趨勢 · " + (flags.join(" · ") || standardRating(row))));
+  const count = compared(row);
+  details.open = flags.length > 0;
+  details.append(el("summary", "內標趨勢 · " +
+    (flags.join(" · ") || (count ? `${count} 支未偏低` : uncompared(row)))));
   const { wrap, body } = scrollTable(["內標候選", "對固定基準", "對近期基準", "訊號"]);
   row.signals.forEach((s, i) => {
     const tr = body.insertRow();
@@ -152,7 +158,7 @@ function standardDetails(data, row) {
     if (s.low) cell.className = "rs-low";
     else if (s.missing) cell.className = "rs-caution";
   });
-  details.append(wrap, el("p", `任一比值 ≤ ${data.low_percent}% 就提示偏低。未確認的峰不當作零。峰身分與定量請到 Targeted 檢閱。`, "subtle"));
+  details.append(wrap, el("p", `≤ ${data.low_percent}% 標為偏低。待確認的峰不當作零，身分與定量見 Targeted。`, "subtle"));
   return details;
 }
 
@@ -166,7 +172,11 @@ function detail(data, row, container, prefix) {
   });
   check.dataset.analysisIdle = "";
   check.disabled = isBusy();
-  title.append(el("strong", row.name), check);
+  const warnings = responseWarnings(row);
+  const name = el("div", undefined, "rs-title");
+  name.append(el("strong", row.name),
+    el("span", warnings || "未見提醒", warnings ? "rs-caution" : "subtle"));
+  title.append(name, check);
   const info = el("div", undefined, "rs-info");
   const useHistory = data.reference_file && row.role === "qc";
   const short = names => names.map(name => displayName(name, prefix)).join("、");
@@ -180,23 +190,19 @@ function detail(data, row, container, prefix) {
     el("div", `近期基準　${recent}`),
   );
   container.replaceChildren(title, info);
+  if (row.fixed_names.length || row.recent_names.length === data.recent_count)
+    container.append(
+      el("strong", `背景訊號 · 對${row.fixed_names.length ? "固定" : "近期"}基準 (%) · RT (min)`),
+      backgroundTable(data, row),
+      el("p", `同段至少兩個訊號 ≤ ${data.background_percent}% 才算同步偏低。— 無法比較。DIOP 等為 m/z 391 的可能來源。`, "subtle"));
   if (data.labels.length) container.append(standardDetails(data, row));
-  if (!row.fixed_names.length && row.recent_names.length < data.recent_count) {
-    container.append(el("p", "尚無背景基準。可先檢查本針質量偏移與掃描缺口。", "subtle"));
-    return;
-  }
-  const basis = row.fixed_names.length ? "固定" : "近期";
-  container.append(el("strong", `背景訊號 · 對${basis}基準（時間單位為分鐘）`),
-    backgroundTable(data, row),
-    el("p", `每 ${data.bin_minutes} 分鐘至少兩個背景訊號都降至基準的 ${data.background_percent}% 以下才提示同步偏低。— 表示無法比較。DIOP 等為 m/z 391 的可能來源。`, "subtle"));
 }
 
-function backgroundStatus(data, row) {
+function backgroundCell(data, row) {
   if (!row.background_count)
-    return !row.fixed_names.length && row.recent_names.length < data.recent_count ? "基準不足" : "參考不足";
-  return row.background_low.length
-    ? `${row.background_low.length} / ${row.background_count} 段偏低`
-    : `${row.background_count} 段未同步偏低`;
+    return el("td", !row.fixed_names.length && row.recent_names.length < data.recent_count ? "基準不足" : "參考不足");
+  return el("td", `${row.background_low.length} / ${row.background_count}`,
+    row.background_low.length ? "rs-low" : "rs-quiet");
 }
 
 export function renderResponse(data) {
@@ -211,45 +217,60 @@ export function renderResponse(data) {
   $("response-istd").checked = standards;
   if (data.prefix || data.reference_file) $("response-options").open = true;
   root.hidden = false;
-  root.replaceChildren();
-  if (data.waiting.length) root.append(el("p", "等候 RAW 完成 · " + data.waiting.join("、"), "subtle"));
-  for (const entry of data.skipped)
-    root.append(el("p", `略過 ${entry.name} · ${entry.error}`, "rs-caution"));
+  const limits = [];
+  if (data.waiting.length) limits.push(el("p", "等候 RAW 完成 · " + data.waiting.join("、"), "subtle"));
+  if (data.skipped.length)
+    limits.push(el("p", `略過 ${data.skipped.length} 個檔案 · ` + data.skipped
+      .map(entry => `${entry.name}（${entry.error.replace(/。$/, "")}）`).join("、"), "rs-caution"));
   const rows = data.rows.toReversed();
   if (!rows.length) {
-    root.append(el("p", "找不到已完成且符合條件的 QC 或樣本。請確認檔名與方法。"));
+    root.replaceChildren(el("p", "找不到已完成且符合條件的 QC 或樣本。請確認檔名與方法。"), ...limits);
     return;
   }
   const prefix = seriesPrefix(rows);
   if (data.reference_file && rows.some(row => row.role === "qc" && !row.fixed_names.length))
-    root.append(el("p", "部分 QC 與歷史 QC 的方法、梯度或時間不符。這些針僅顯示可用的近期比較。", "rs-caution"));
-  const summary = el("div", undefined, "tool-result-head");
-  summary.append(el("strong", `共 ${rows.length} 針 · ${rows.filter(responseWarnings).length} 針有提醒`),
-    el("span", `點檔名查看趨勢或回放。偏移絕對值達 ${warningPpm} ppm 標紅。`, "subtle"));
-  const headers = ["進樣（最新在前）", "最大偏移 (ppm)", "持續偏移", "掃描缺口", "背景訊號"];
-  if (standards) headers.push("內標訊號");
+    limits.push(el("p", "部分 QC 與歷史 QC 的方法、梯度或時間不符。這些針僅顯示可用的近期比較。", "rs-caution"));
+  const headers = ["進樣（最新在前）", "最大偏移 (ppm)", "持續偏移 (窗)", "掃描缺口 (窗)", "背景偏低 (段)"];
+  if (standards) headers.push("內標偏低 (支)");
   const { wrap, body } = scrollTable(headers);
   wrap.classList.add("rs-series");
   const selected = el("section", undefined, "rs-detail");
-  const select = (row, tr) => {
+  const lines = new Map();
+  const select = (row) => {
     body.querySelector("[aria-current]")?.removeAttribute("aria-current");
-    tr.setAttribute("aria-current", "true");
+    lines.get(row).setAttribute("aria-current", "true");
     detail(data, row, selected, prefix);
   };
   for (const row of rows) {
     const tr = body.insertRow();
-    const open = button(displayName(row.name, prefix), () => select(row, tr), "review-link");
+    lines.set(row, tr);
+    const open = button(displayName(row.name, prefix), () => select(row), "review-link");
     open.title = row.name;
     tr.insertCell().append(open, el("small", (row.role === "qc" ? "QC" : "樣本") + " · " + row.stamp.slice(5, 16).replace("T", " ")));
-    const cell = (text, style) => tr.append(el("td", text, style));
-    cell(signed(row.max_ppm), isHigh(row.max_ppm) && "rs-low");
-    cell(row.max_ppm == null ? "無共識" : `${row.shift_windows} 窗`, row.shift_windows && "rs-caution");
-    cell(`${row.scan_gaps} 窗`, row.scan_gaps && "rs-caution");
-    cell(backgroundStatus(data, row), row.background_low.length && "rs-low");
-    if (standards) cell(standardRating(row), row.low_count ? "rs-low" : row.signals.some(s => s.missing) && "rs-caution");
-    if (row === rows[0]) select(row, tr);
+    tr.append(
+      el("td", signed(row.max_ppm), isHigh(row.max_ppm) ? "rs-low" : ""),
+      el("td", row.max_ppm == null ? "無共識" : row.shift_windows,
+        row.shift_windows ? "rs-caution" : row.max_ppm == null ? "" : "rs-quiet"),
+      el("td", row.scan_gaps, row.scan_gaps ? "rs-caution" : "rs-quiet"),
+      backgroundCell(data, row));
+    if (standards) tr.append(standardCell(row));
   }
-  root.append(summary, wrap,
-    el("p", `偏移採方法參考的共同讀值，每窗 ${data.window_seconds} 秒。訊號下降也可能受基質或進樣影響，僅供排查。`, "subtle"),
+  select(rows[0]);
+  const flagged = data.rows.filter(responseWarnings);
+  const summary = el("div", undefined, "status-summary");
+  summary.dataset.attention = String(flagged.length > 0);
+  const finding = el("strong", flagged.length ? undefined : "未見提醒");
+  if (flagged.length) {
+    const first = button(displayName(flagged[0].name, prefix), () => {
+      select(flagged[0]);
+      lines.get(flagged[0]).scrollIntoView({ block: "center" });
+    }, "review-link");
+    first.title = flagged[0].name;
+    finding.append(first, " 起有提醒");
+  }
+  summary.append(finding,
+    el("span", `共 ${rows.length} 針` + (flagged.length ? ` · ${flagged.length} 針有提醒` : "")));
+  root.replaceChildren(summary, ...limits, wrap,
+    el("p", `每窗 ${data.window_seconds} 秒，偏移採方法參考共同讀值，達 ${warningPpm} ppm 標紅。訊號下降可能來自基質或進樣，僅供排查。`, "subtle"),
     selected);
 }

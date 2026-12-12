@@ -318,7 +318,7 @@ function renderView(host, data, actions, state, index) {
     scope.append(element("strong", "　同 RT 可比較 " + overlap + " / " + windows.length + " 個區間"));
     comparison.title = data.peer.raw_file;
   }
-  const summary = element("div", undefined, "mr-summary");
+  const summary = element("div", undefined, "status-summary");
   const finding = !ready ? "無法判讀" : groups.length ? groups.length + " 段持續偏移" : "可判讀區間未見持續偏移";
   summary.dataset.attention = String(!!groups.length);
   const jumps = element("div", undefined, "mr-jumps");
@@ -363,7 +363,8 @@ function renderView(host, data, actions, state, index) {
     menu.onchange = () => choose(Number(menu.value));
     menu.onblur = () => { menu.value = ""; };
     field.append(menu);
-    legend.append(field);
+    jumps.append(field);
+    legend.append(element("span", "僅個別離子達警示", "mr-key-ion"));
   }
   const instrument = element("div", undefined, "mr-instrument");
   instrument.setAttribute("role", "group");
@@ -435,22 +436,21 @@ function renderView(host, data, actions, state, index) {
   }
   const jumpButtons = groups.map((group) =>
     button(minutes(windows[group.start].end), () => choose(group.start)));
-  if (groups.length) jumps.append(element("span", "跳至 (min)"), ...jumpButtons);
+  if (groups.length) jumps.firstChild.after(element("span", "跳至 (min)"), ...jumpButtons);
   seek.oninput = () => choose(Number(seek.value));
   svg.onpointermove = (e) => {
     if (!timer && graph && e.pointerType !== "touch") display(graph.nearest(e), true);
   };
   svg.onpointerleave = () => display(selected);
   svg.onclick = (e) => { if (graph) choose(graph.nearest(e)); };
-  const note = element("p", "連續兩段同向達 ±" + limit + " ppm 才算持續偏移。" +
-    (flagged.length ? "▼ 個別離子達 " + warningPpm + " ppm，共同偏差未達或無法判讀。" : "") +
-    "— 表示缺值。相對偏差無法判定整機合格。", "subtle");
+  const note = element("p",
+    "持續偏移需連續兩段同向超出虛線。— 表示缺值。相對偏差無法判定整機合格。", "subtle");
   host.classList.add("ms-replay");
   host.hidden = false;
   if (data.isFixed && state.pinned && !data.peer)
     scope.append(element("strong", "　已設為對照針，請讀取另一針 RAW。"));
   host.replaceChildren(heading, scope, summary, label, svg, seek, row,
-    ...(data.peer ? [comparison] : []), instrument, referenceNames(data), ions, note, evidence.details);
+    ...(data.peer ? [comparison] : []), instrument, ions, note, referenceNames(data), evidence.details);
   const resize = new ResizeObserver(() => {
     graph = plot(svg, seek, data, flagged, selected);
     shown = undefined;

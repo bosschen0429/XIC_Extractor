@@ -201,7 +201,7 @@
         <div class="tool-head">
           <p class="subtle">逐針檢查 MS1 偏移、掃描缺口與背景變化。支援 Lumos 60 分鐘油樣與組織方法。</p>
           <div class="button-row">
-            <button type="button" id="response-watch" form="response-form" data-analysis-idle>開始自動監測</button>
+            <button type="button" id="response-watch" form="response-form" title="只在此分頁開啟時運作，逐針讀取已完成的 RAW" data-analysis-idle>開始自動監測</button>
             <button type="button" id="response-stop" hidden>停止自動監測</button>
             <button type="button" id="response-start" form="response-form" class="primary" data-analysis-idle>
               <svg class="icon"><use href="#i-play" /></svg>檢查訊號
@@ -231,7 +231,7 @@
             </div>
           </details>
         </form>
-        <p class="subtle" id="response-state" role="status"></p>
+        <p class="subtle" id="response-state" role="status" hidden></p>
         <p id="response-error" class="inline-status error" role="alert" hidden></p>
         <div class="job-slot" data-job-slot="response"></div>
         <section id="response-result" class="tool-result" aria-label="跨針訊號比較" hidden></section>
