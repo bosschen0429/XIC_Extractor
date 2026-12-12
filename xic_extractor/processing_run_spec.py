@@ -22,7 +22,7 @@ from xic_extractor.processing_identity import (
 
 @dataclass(frozen=True, slots=True)
 class ProcessingAcquisitionInput:
-    """One RAW file, its fingerprinted content and its blank library snapshot."""
+    """One RAW file, its local file revision and its blank library snapshot."""
 
     raw_path: Path
     acquisition_source: AcquisitionSourceIdentity

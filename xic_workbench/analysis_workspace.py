@@ -244,16 +244,13 @@ class AnalysisWorkspace:
         from xic_extractor.configuration.settings_schema import (
             CANONICAL_SETTINGS_DEFAULTS,
         )
-        from xic_workbench.config_io import (
-            read_delta_mass,
-            read_preferences,
-            read_settings,
-            read_targets,
-        )
+        from xic_extractor.configuration.workspace_state import workspace_settings
+        from xic_workbench.config_io import read_preferences, read_workspace
         from xic_workbench.methods import list_methods
         from xic_workbench.untargeted_config import read_untargeted_config
 
-        raw = read_settings(config_dir=self.config_dir)
+        workspace = read_workspace(self.config_dir)
+        raw = workspace_settings(workspace)
         discovery = read_untargeted_config(config_dir=self.config_dir)
         overrides = {}
         if self.defaults.get("dll_dir"):
@@ -298,8 +295,8 @@ class AnalysisWorkspace:
             "targets_example": str(targets_template_path()),
             "review_source": self.defaults.get("source", ""),
             "settings": settings,
-            "targets": read_targets(config_dir=self.config_dir),
-            "delta_mass": read_delta_mass(config_dir=self.config_dir),
+            "targets": workspace["targets"],
+            "delta_mass": workspace.get("delta_mass"),
             "targeted_specificity": targeted_specificity_choices(),
             "targeted_form": {"settings": _targeted_setting_fields()},
             "targeted_warnings": warnings,

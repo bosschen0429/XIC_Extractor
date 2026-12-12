@@ -98,12 +98,6 @@ class SampleRtCalibration:
     standard_residuals: tuple[tuple[str, float, float, float], ...] = ()
     estimate_support: RtEstimateSupport | None = None
 
-    @property
-    def reliable_observed_range(self) -> tuple[float, float] | None:
-        if not self.knots:
-            return None
-        return self.knots[0][0], self.knots[-1][0]
-
     def calibrated_rt(self, observed_rt_min: float) -> float | None:
         """Common-coordinate RT; None outside this sample's anchor span."""
         return interpolate_calibrated_rt_min(observed_rt_min, self.knots)

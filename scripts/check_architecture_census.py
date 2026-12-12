@@ -12,7 +12,7 @@ import os
 import re
 import subprocess
 import sys
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -43,7 +43,6 @@ _GIT_LOCAL_ENVIRONMENT_VARIABLES = frozenset(
     }
 )
 
-HISTORICAL_IDENTIFIER_ALLOWLIST: Mapping[tuple[str, str], str] = {}
 VERSIONED_IDENTIFIER = re.compile(
     r"(?<![a-z0-9_])([a-z][a-z0-9_]*(?:[_.]v[0-9]+|_by_[0-9]+)"
     r"|(?:[a-z][a-z0-9_]*_)?(?:phase|issue|ticket)_?[0-9]+(?:_[a-z0-9_]*)?)"
@@ -749,7 +748,6 @@ def validate_semantic_identifiers(
 
     Name a module, command or schema for its capability instead.
     """
-    scan_repository = paths is None
     if paths is None:
         paths = tuple(
             path
@@ -761,12 +759,6 @@ def validate_semantic_identifiers(
             )
         )
     problems: list[str] = []
-    observed_exemptions: set[tuple[str, str]] = set()
-    for (path_key, value), reason in HISTORICAL_IDENTIFIER_ALLOWLIST.items():
-        if not reason.strip():
-            problems.append(
-                f"{path_key}: {value}: historical identifier exemption needs a reason"
-            )
     for relative_path in paths:
         path_key = relative_path.as_posix()
         for match in VERSIONED_IDENTIFIER.finditer(path_key):
@@ -782,44 +774,18 @@ def validate_semantic_identifiers(
             except SyntaxError as exc:
                 problems.append(f"{path_key}: identifier AST scan failed: {exc}")
                 continue
-            exemptions = {
-                child
-                for node in tree.body
-                if isinstance(node, (ast.Assign, ast.AnnAssign))
-                and any(
-                    isinstance(target, ast.Name)
-                    and target.id == "HISTORICAL_IDENTIFIER_ALLOWLIST"
-                    for target in (
-                        node.targets if isinstance(node, ast.Assign) else (node.target,)
-                    )
-                )
-                for child in ast.walk(node)
-            }
             candidates: Iterator[tuple[int, str]] = (
                 (node.lineno, node.value)
                 for node in ast.walk(tree)
-                if isinstance(node, ast.Constant)
-                and isinstance(node.value, str)
-                and node not in exemptions
+                if isinstance(node, ast.Constant) and isinstance(node.value, str)
             )
         else:
             candidates = enumerate(source.splitlines(), start=1)
         for line, value in candidates:
             for match in VERSIONED_IDENTIFIER.finditer(value):
-                identifier = match.group(1)
-                if (path_key, identifier) in HISTORICAL_IDENTIFIER_ALLOWLIST:
-                    observed_exemptions.add((path_key, identifier))
-                else:
-                    problems.append(
-                        f"{path_key}:{line}: versioned identifier {identifier}"
-                    )
-    if scan_repository:
-        for path_key, identifier in (
-            HISTORICAL_IDENTIFIER_ALLOWLIST.keys() - observed_exemptions
-        ):
-            problems.append(
-                f"{path_key}: unused historical identifier exemption {identifier}"
-            )
+                problems.append(
+                    f"{path_key}:{line}: versioned identifier {match.group(1)}"
+                )
     return sorted(set(problems))
 
 

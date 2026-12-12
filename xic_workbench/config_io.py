@@ -13,11 +13,13 @@ from xic_extractor.configuration.atomic_write import atomic_write_text
 from xic_extractor.configuration.paths import runtime_root
 from xic_extractor.configuration.settings import resolve_settings
 from xic_extractor.configuration.workspace_state import (
-    read_workspace,
-    workspace_settings,
+    read_workspace as _read_workspace,
 )
 from xic_extractor.configuration.workspace_state import (
     save_workspace as _save_workspace,
+)
+from xic_extractor.configuration.workspace_state import (
+    workspace_settings,
 )
 
 if TYPE_CHECKING:
@@ -42,10 +44,10 @@ def _runtime_dir(config_dir: Path | None) -> Path:
     return Path(config_dir) if config_dir is not None else CONFIG_DIR
 
 
+read_workspace = _serialized(_read_workspace)
 save_workspace = _serialized(_save_workspace)
 
 
-@_serialized
 def read_settings(*, config_dir: Path | None = None) -> dict[str, str]:
     return workspace_settings(read_workspace(_runtime_dir(config_dir)))
 
@@ -117,13 +119,3 @@ def write_preferences(values: dict, *, config_dir: Path | None = None) -> dict:
     payload = read_preferences(config_dir=config_dir) | values
     _write_json_object(_runtime_dir(config_dir) / "workbench.json", payload)
     return payload
-
-
-@_serialized
-def read_targets(*, config_dir: Path | None = None) -> list[dict[str, str]]:
-    return read_workspace(_runtime_dir(config_dir))["targets"]
-
-
-@_serialized
-def read_delta_mass(*, config_dir: Path | None = None) -> dict | None:
-    return read_workspace(_runtime_dir(config_dir)).get("delta_mass")

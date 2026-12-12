@@ -312,38 +312,6 @@ def test_documented_code_name_gate_rejects_names_no_source_defines(
     ]
 
 
-def test_historical_identifier_exemption_is_exact_and_requires_a_reason(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    source_path = Path("docs/product/example.md")
-    source = tmp_path / source_path
-    source.parent.mkdir(parents=True)
-    label = "sample_" + "v2"
-    source.write_text(f"`{label}`\n", encoding="utf-8")
-    monkeypatch.setattr(
-        census,
-        "HISTORICAL_IDENTIFIER_ALLOWLIST",
-        {(source_path.as_posix(), label): ""},
-    )
-
-    problems = census.validate_semantic_identifiers(tmp_path, (source_path,))
-    assert any("needs a reason" in problem for problem in problems)
-
-    monkeypatch.setattr(
-        census,
-        "HISTORICAL_IDENTIFIER_ALLOWLIST",
-        {(source_path.as_posix(), label): "Immutable fixture name."},
-    )
-    assert census.validate_semantic_identifiers(tmp_path, (source_path,)) == []
-
-    source.write_text("Current semantic name only.\n", encoding="utf-8")
-    monkeypatch.setattr(census, "repository_tracked_paths", lambda root: (source_path,))
-    assert any(
-        "unused historical identifier exemption" in problem
-        for problem in census.validate_semantic_identifiers(tmp_path)
-    )
-
-
 def test_repository_python_paths_uses_present_index_paths(
     tmp_path: Path,
 ) -> None:

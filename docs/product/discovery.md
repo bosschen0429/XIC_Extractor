@@ -22,7 +22,7 @@ flowchart LR
 | **Discovery event** | 單一嚴格 NL 事件（MS2 scan、tag、product）。僅定位並提供方法證據。 |
 
 - **只有通過資格的峰（admitted peak）能進入 Alignment**、決定查詢中心、產生 method subject 或授權 Backfill；被拒絕的峰不會被 Backfill 復活（Backfill 只能在其他樣本為已成立群組另找 MS1 觀測）。
-- 肩峰本身不構成獨立峰；平台與拖尾由跨針[形狀一致性](alignment.md#step-3-拆併與形狀篩選)整列排除。
+- 肩峰本身不構成獨立峰；平台與拖尾由跨針[形狀一致性](alignment.md#step-3跨針拆併與形狀篩選)整列排除。
 
 ### 2. 精確質量與母離子電荷
 
@@ -50,7 +50,7 @@ flowchart LR
 
 - 產生 blank library 不會自動啟用過濾；啟用前須經對應方法的驗證。過濾只影響資格，不改峰邊界、峰頂或面積。
 - Blank library 不存 RT 也不審形狀。短梯度溶劑空白（如 15 分鐘）僅供診斷參考，不得線性縮放 RT 套用到長梯度（如 60 分鐘）作為硬排除。
-- 儀器採集排除清單（見 [DDA 排除清單](inputs-and-review.md#dda-排除清單)）與軟體空白過濾是兩回事：關閉軟體過濾無法還原未採集的光譜。
+- 儀器採集排除清單（見 [DDA 排除清單](inputs-and-review.md#dda-exclusion-list)）與軟體空白過濾是兩回事：關閉軟體過濾無法還原未採集的光譜。
 
 ## Delta Mass 與 Pt Presets（`diagnostic_only`）
 

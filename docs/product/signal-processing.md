@@ -41,7 +41,7 @@ Gaussian 平滑不能無中生有，一般候選峰需同時滿足：
 
 ## 雜訊、SNR 與方法變更邊界
 
-- **短尺度雜訊估計**：假設原始掃描雜訊近似獨立常態；低 SNR 提示本身不清空、不歸零、也不授權 Matrix 數值（Targeted 需結合缺點與破碎度才判 `not_quantifiable`，見 [Targeted](targeted.md#不足以定量not_quantifiable)）。
+- **短尺度雜訊估計**：假設原始掃描雜訊近似獨立常態；低 SNR 提示本身不清空、不歸零、也不授權 Matrix 數值（Targeted 需結合缺點與破碎度才判 `not_quantifiable`，見 [Targeted](targeted.md#targeted-quantitative-support)）。
 - **物理層不跨界決策**：物理峰模組只回答單階段給定的峰問題，不選擇假說、不改寫分群、不以最近 apex/高度/面積強行解歧義。
 - **修改訊號處理時的比較原則**：
   - 9 點預設視窗對掃描速率敏感；不規則 RT 網格下，固定點數 Gaussian 不保證嚴格保留梯形面積。

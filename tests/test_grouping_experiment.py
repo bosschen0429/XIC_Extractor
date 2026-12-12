@@ -27,7 +27,6 @@ from xic_extractor.configuration.execution_profile import (
     ExecutionProfile,
     UntargetedExecutionPolicy,
 )
-from xic_extractor.diagnostics.grouping_experiment_io import group_signature
 from xic_extractor.diagnostics.stage_snapshot import (
     read_grouping_inputs,
     write_grouping_inputs,
@@ -282,14 +281,30 @@ def test_istd_experiment_and_saved_replay_use_formal_batch_coordinates(
     assert formal_frame.common_rt_min("S1", 8) == pytest.approx(6)
     expected = replay_grouping(prepared.inputs, rt_coordinates=formal_frame)
     assert len(expected) == 2
-    assert group_signature(prepared.groups) == group_signature(expected)
+
+    def decisions(groups):
+        return sorted(
+            (
+                tuple(sorted(group.owner_ids)),
+                group.disposition,
+                group.evidence,
+                group.inference_basis.known_identity_label or ""
+                if group.inference_basis
+                else "",
+            )
+            for group in groups
+        )
+
+    expected_decisions = decisions(expected)
+    assert decisions(prepared.groups) == expected_decisions
     snapshot = tmp_path / "istd.pickle.gz"
     write_grouping_inputs(snapshot, prepared.inputs, provenance={})
     restored, _ = read_grouping_inputs(snapshot)
-    assert group_signature(replay_grouping(restored)) == group_signature(expected)
-    assert group_signature(
-        replay_grouping(restored, rt_coordinates=SampleRtFrame())
-    ) != group_signature(expected)
+    assert decisions(replay_grouping(restored)) == expected_decisions
+    assert (
+        decisions(replay_grouping(restored, rt_coordinates=SampleRtFrame()))
+        != expected_decisions
+    )
     counted_replay = Mock(wraps=_replay_without_execution)
     monkeypatch.setattr(
         "xic_extractor.diagnostics.grouping_replay._replay_grouping", counted_replay

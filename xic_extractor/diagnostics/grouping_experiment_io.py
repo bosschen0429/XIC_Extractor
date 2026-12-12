@@ -82,11 +82,6 @@ def write_rt_calibration(path: Path, calibration: BatchRtCalibration) -> None:
 _GroupDecision = tuple[tuple[str, ...], str, str, str, str]
 
 
-def group_signature(groups: Sequence[CrossSamplePeakGroupHypothesis]) -> tuple:
-    """Compare scientific decisions, independent of display row numbering."""
-    return tuple(sorted(_group_decision(group) for group in groups))
-
-
 def _group_decision(group: CrossSamplePeakGroupHypothesis) -> _GroupDecision:
     basis = group.inference_basis
     return (
