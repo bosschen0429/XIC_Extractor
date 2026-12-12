@@ -65,10 +65,12 @@ prek install
 
 | 階段 | 擷取參數 → 產物 | 比較對象與限制 |
 | --- | --- | --- |
-| `regroup` | `--save-grouping-inputs` → `grouping-inputs.pickle.gz` | `members.tsv`、`changes.tsv`（免 RAW/DLL；用 `--set key=val` 調參、`--compare-to <dir>` 單次比對）。僅含連結與漂移重擬，不含形狀篩選。 |
+| `regroup` | `--save-grouping-inputs` → `grouping-inputs.pickle.gz` | 用 `--set key=val` 調參，`--compare-to <dir>` 比對同一快照的先前結果。免 RAW/DLL，僅含連結與漂移重擬，不含形狀篩選。 |
 | `backfill` | `--save-backfill-inputs` → `backfill-inputs/` | `backfill-cells.tsv`（需待完整跑完寫出樣本名冊；唯一會讀 RAW 的 replay；改動 query 規劃須重擷取）。 |
 | `pair-batches` | `--save-pairing-inputs` → 每批一個 `.pickle.gz` | `batch_correspondence.tsv`、`summary.json`（免 RAW，可跨次擷取混搭）。 |
 | `matrix` | `--save-matrix-inputs` → `matrix-cells.pickle.gz`（多批另含 `matrix-join.pickle.gz`） | 僅比較正式 writer 寫出的 `alignment_matrix.tsv`（免 RAW 與前置計算）。 |
+
+重播分群時，在 `groups.tsv` 看每群的 `reason`，例如 `peak_band` 表示依峰帶分群，`known_identity` 表示使用已知身分。`members.tsv` 列出各群成員。使用 `--compare-to` 時，即使參數沒變，也能在 `changes.tsv` 比對 `before_reason` 和 `after_reason`。舊表的 `evidence` 與 `reason` 若不同，`before_reason` 會標出兩個原值。
 
 ```powershell
 # 1. Regroup（免 RAW/DLL）

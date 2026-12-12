@@ -340,10 +340,9 @@ def _run_stage_replay(argv: Sequence[str]) -> int:
     regroup.add_argument(
         "--compare-to",
         type=Path,
-        help="Previous replay or capture output dir of the same snapshot (e.g. "
-        "another commit); a variant uses it as baseline instead of replaying the "
-        "frozen snapshot, so its changes include any grouping-code difference "
-        "from that run",
+        help="Compare with a previous replay or capture of the same snapshot. "
+        "Use its groups.tsv and members.tsv to report changes in membership "
+        "and grouping decisions, even with unchanged settings.",
     )
     backfill = stages.add_parser(
         "backfill", description="Rerun Backfill on a local grouping checkpoint."

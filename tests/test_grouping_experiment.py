@@ -458,6 +458,11 @@ def test_replay_only_recomputes_when_grouping_inputs_change(tmp_path, monkeypatc
     baseline = run("baseline")
     assert counted_replay.call_count == 1
     assert membership(baseline) == {frozenset((a,)), frozenset((b,))}
+    groups = rows(baseline, "groups.tsv")
+    assert all("evidence" not in group for group in groups)
+    assert {group["group_id"]: group["reason"] for group in groups} == {
+        row["group_id"]: row["reason"] for row in rows(baseline, "members.tsv")
+    }
 
     backfill_only = run("no-backfill", "--set", "backfill_enabled=false")
     assert counted_replay.call_count == 1
@@ -495,6 +500,28 @@ def test_replay_only_recomputes_when_grouping_inputs_change(tmp_path, monkeypatc
     assert summary["changed_observation_count"] == 2
     assert summary["membership_diff"]["split_count"] == 0
     assert summary["membership_diff"]["merge_count"] == 1
+
+
+def test_compare_to_reports_distinct_saved_evidence_without_parameter_changes(tmp_path):
+    from xic_extractor.diagnostics.grouping_experiment_io import write_table
+
+    snapshot = _two_sample_snapshot(tmp_path / "inputs.gz")
+    previous, current = tmp_path / "previous", tmp_path / "current"
+    command = ["regroup", "--inputs", str(snapshot), "--output-dir"]
+    assert run_alignment([*command, str(previous)]) == 0
+    table = previous / "groups.tsv"
+    with table.open(encoding="utf-8", newline="") as stream:
+        first, second = csv.DictReader(stream, delimiter="\t")
+    first["evidence"] = "other_band"
+    second["evidence"] = second["reason"]
+    write_table(table, [first, second], tuple(first))
+
+    assert run_alignment([*command, str(current), "--compare-to", str(previous)]) == 0
+    with (current / "changes.tsv").open(encoding="utf-8", newline="") as stream:
+        (change,) = csv.DictReader(stream, delimiter="\t")
+    assert change["before_group"] == change["after_group"] == first["group_id"]
+    assert change["before_reason"] == f"reason={first['reason']}, evidence=other_band"
+    assert change["after_reason"] == first["reason"]
 
 
 def test_parallel_regroup_writes_the_sequential_tables(tmp_path, monkeypatch):

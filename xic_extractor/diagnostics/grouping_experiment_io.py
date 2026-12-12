@@ -79,7 +79,7 @@ def write_rt_calibration(path: Path, calibration: BatchRtCalibration) -> None:
     write_json(path, _rt_calibration_payload(calibration))
 
 
-_GroupDecision = tuple[tuple[str, ...], str, str, str, str]
+_GroupDecision = tuple[tuple[str, ...], str, str, str]
 
 
 def _group_decision(group: CrossSamplePeakGroupHypothesis) -> _GroupDecision:
@@ -87,7 +87,6 @@ def _group_decision(group: CrossSamplePeakGroupHypothesis) -> _GroupDecision:
     return (
         tuple(sorted(group.owner_ids)),
         group.disposition,
-        group.evidence,
         basis.known_identity_label or "" if basis else "",
         group.evidence,
     )
@@ -99,7 +98,7 @@ def _baseline_from_tables(directory: Path) -> dict[str, tuple[str, _GroupDecisio
         row["group_id"]: row
         for row in read_delimited_rows(
             directory / "groups.tsv",
-            required_columns=("group_id", "disposition", "evidence", "basis", "reason"),
+            required_columns=("group_id", "disposition", "basis", "reason"),
         )
     }
     owners: dict[str, list[str]] = defaultdict(list)
@@ -110,13 +109,10 @@ def _baseline_from_tables(directory: Path) -> dict[str, tuple[str, _GroupDecisio
     baseline: dict[str, tuple[str, _GroupDecision]] = {}
     for group_id, members in owners.items():
         row = groups[group_id]
-        decision = (
-            tuple(sorted(members)),
-            row["disposition"],
-            row["evidence"],
-            row["basis"],
-            row["reason"],
-        )
+        reason = row["reason"]
+        if "evidence" in row and row["evidence"] != reason:
+            reason = f"reason={reason}, evidence={row['evidence']}"
+        decision = (tuple(sorted(members)), row["disposition"], row["basis"], reason)
         baseline.update(dict.fromkeys(members, (group_id, decision)))
     return baseline
 
@@ -242,7 +238,6 @@ def write_grouping_result(
     groups: Sequence[CrossSamplePeakGroupHypothesis],
     *,
     baseline: Sequence[CrossSamplePeakGroupHypothesis] | Path = (),
-    compare_to: Path | None = None,
     rt_coordinates: RtFrame | None = None,
 ) -> dict[str, Any]:
     """Write the replay tables; ``changes.tsv`` compares with ``baseline``, the
@@ -251,15 +246,13 @@ def write_grouping_result(
     ``group_id`` is the group's digest, so equal labels mean equal membership
     across outputs.
     """
-    before = (
-        _baseline_from_tables(baseline)
-        if isinstance(baseline, Path)
-        else {
-            owner.owner_id: (group.group_digest, _group_decision(group))
-            for group in baseline
-            for owner in group.owners
-        }
-    )
+    if isinstance(baseline, Path):
+        before = _baseline_from_tables(baseline)
+    else:
+        before = {}
+        for group in baseline:
+            entry = (group.group_digest, _group_decision(group))
+            before.update(dict.fromkeys(group.owner_ids, entry))
     members = []
     changes = []
     group_rows = []
@@ -270,8 +263,8 @@ def write_grouping_result(
     }
     for group in groups:
         group_id = group.group_digest
-        basis = group.inference_basis
         signature = _group_decision(group)
+        owner_ids, disposition, basis, reason = signature
         risks = dict(group.member_risks)
         group_rows.append(
             {
@@ -279,10 +272,9 @@ def write_grouping_result(
                 "mz": group.group_center_mz,
                 "rt": group.group_center_rt,
                 "sample_count": len({owner.sample_stem for owner in group.owners}),
-                "disposition": group.disposition,
-                "basis": basis.known_identity_label or "" if basis else "",
-                "reason": group.evidence,
-                "evidence": group.evidence,
+                "disposition": disposition,
+                "basis": basis,
+                "reason": reason,
             }
         )
         for owner in group.owners:
@@ -313,8 +305,8 @@ def write_grouping_result(
                     if risk is not None
                     else "not_recorded",
                     "area": owner.peak.area_raw_counts_seconds,
-                    "disposition": group.disposition,
-                    "reason": group.evidence,
+                    "disposition": disposition,
+                    "reason": reason,
                 }
             )
             old = before.get(owner.owner_id)
@@ -329,9 +321,9 @@ def write_grouping_result(
                         "before_group": old_group,
                         "after_group": group_id,
                         "before_members": len(old_owners),
-                        "after_members": len(group.owner_ids),
+                        "after_members": len(owner_ids),
                         "before_reason": old_reason,
-                        "after_reason": group.evidence,
+                        "after_reason": reason,
                     }
                 )
     write_table(
@@ -345,7 +337,6 @@ def write_grouping_result(
             "disposition",
             "basis",
             "reason",
-            "evidence",
         ),
     )
     write_table(
@@ -397,9 +388,9 @@ def write_grouping_result(
         "changed_observation_count": len(changes),
         "groups_by_disposition": dict(Counter(group.disposition for group in groups)),
     }
-    if compare_to is not None:
-        summary["compared_to"] = str(compare_to)
+    if isinstance(baseline, Path):
+        summary["compared_to"] = str(baseline)
         summary["membership_diff"] = write_membership_comparison(
-            compare_to / "members.tsv", members, output
+            baseline / "members.tsv", members, output
         )
     return summary

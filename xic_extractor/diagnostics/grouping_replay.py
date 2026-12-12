@@ -96,7 +96,7 @@ def regroup_snapshot(
     grouping_config_changed = config != replace(
         inputs.alignment_config, backfill_enabled=config.backfill_enabled
     )
-    baseline: Sequence[CrossSamplePeakGroupHypothesis] | Path = ()
+    baseline: Sequence[CrossSamplePeakGroupHypothesis] | Path = compare_to or ()
     if grouping_config_changed or rt_model_changed:
         groups = _replay_grouping(
             current,
@@ -104,11 +104,8 @@ def regroup_snapshot(
             config=config,
             rt_coordinates=rt_frame,
         )
-        baseline = (
-            compare_to
-            if compare_to is not None
-            else _replay_grouping(inputs, execution=execution)
-        )
+        if compare_to is None:
+            baseline = _replay_grouping(inputs, execution=execution)
     else:
         groups = _replay_grouping(inputs, execution=execution)
     summary: dict[str, object] = {
@@ -117,7 +114,6 @@ def regroup_snapshot(
             current,
             groups,
             baseline=baseline,
-            compare_to=compare_to,
             rt_coordinates=rt_frame,
         ),
         "source": provenance,
