@@ -435,13 +435,8 @@
   color: var(--accent);
   border-color: var(--accent-line);
 }
-#tool-response .tool-head,
-#tool-response .tool-result-head {
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
-}
-#tool-response :is(p, summary) { margin: 0; }
+#tool-response :is(.tool-head, .tool-result-head) { flex-wrap: wrap; }
+#tool-response .inline-status { margin: 0; }
 #tool-response summary { cursor: pointer; color: var(--accent); }
 #tool-response :is(form, details[open], .tool-result, .rs-detail) {
   display: grid;
@@ -463,21 +458,11 @@
   max-height: 22rem;
   overflow: auto;
 }
-#response-result .rs-series thead th {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  background: var(--field);
-  min-width: 5.6rem;
-}
+#response-result .rs-series thead th { min-width: 5.6rem; }
 #response-result .rs-series tr > :first-child {
-  position: sticky;
-  left: 0;
-  background: var(--field);
   max-width: 16rem;
   white-space: normal;
 }
-#response-result .rs-series thead th:first-child { z-index: 2; }
 #response-result .rs-series .review-link {
   height: auto;
   border: 0;
@@ -490,27 +475,19 @@
 #response-result .rs-series small {
   display: block;
   color: var(--muted);
+  font-size: 0.75rem;
   white-space: nowrap;
 }
 #response-result .rs-series tbody td:first-child { min-width: 7.4rem; }
-#response-result .rs-series th { white-space: nowrap; }
 #response-result .rs-background :is(td, th) {
   font-size: 0.75rem;
   white-space: nowrap;
 }
-#response-result .rs-background td span { display: block; padding: 0.125rem 0.2rem; }
 #response-result .rs-series tr[aria-current] > td:not(.rs-low, .rs-caution) {
   background: var(--accent-soft);
 }
 #response-result .rs-series tr[aria-current] > td:first-child {
   box-shadow: inset 3px 0 var(--accent);
-}
-#response-result .rs-low {
-  background: var(--danger-soft);
-  color: var(--danger);
-  font-weight: 700;
-  text-decoration: underline;
-  text-underline-offset: 2px;
 }
 #response-result .rs-caution { color: var(--warn); font-weight: 650; }
 #response-result .rs-detail { margin-top: 0.5rem; }
@@ -613,8 +590,8 @@
 }
 .ms-replay .mr-instrument {
   display: grid;
-  grid-template-columns: 1.5fr 0.8fr 0.9fr 1.25fr;
-  gap: 0.75rem;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 0.5rem;
   border-block: 1px solid var(--line);
   padding-block: 0.625rem;
 }
@@ -623,10 +600,12 @@
   align-content: start;
   gap: 0.25rem;
 }
+.ms-replay .mr-instrument > :is(:first-child, :last-child) { grid-column: span 2; }
 @media (max-width: 820px) {
   .ms-replay .mr-instrument {
     grid-template-columns: 1fr 1fr;
   }
+  .ms-replay .mr-instrument > :is(:first-child, :last-child) { grid-column: auto; }
   .ms-replay .mr-scope {
     margin-left: 0;
   }
@@ -687,11 +666,6 @@
 .ms-replay .mr-ion-flag {
   stroke: var(--surface);
   stroke-width: 1px;
-}
-.ms-replay .mr-controls > button,
-.ms-replay .mr-ion-jump select {
-  height: 2.25rem;
-  font: inherit;
 }
 .ms-replay .mr-ion-jump {
   position: relative;
@@ -774,7 +748,8 @@
 .ms-replay .mr-comparison .mr-high,
 .ms-replay .mr-reading .mr-high,
 .ms-replay .mr-ions > .mr-high,
-.ms-replay .timeline-table td.mr-high {
+.ms-replay .timeline-table td.mr-high,
+#response-result .rs-low {
   color: var(--danger);
   background: var(--danger-soft);
   font-weight: 700;
@@ -803,16 +778,16 @@
 .ms-replay details {
   min-width: 0;
 }
-.ms-replay .timeline-table th {
+:is(.ms-replay, .rs-series) .timeline-table th {
   position: sticky;
   top: 0;
   z-index: 2;
   white-space: nowrap;
   background: var(--surface-2);
-  text-align: right;
 }
-.ms-replay .timeline-table th:first-child { left: 0; z-index: 3; }
-.ms-replay .timeline-table td:first-child {
+.ms-replay .timeline-table th { text-align: right; }
+:is(.ms-replay, .rs-series) .timeline-table th:first-child { left: 0; z-index: 3; }
+:is(.ms-replay, .rs-series) .timeline-table td:first-child {
   position: sticky;
   left: 0;
   z-index: 1;
@@ -843,5 +818,5 @@
   .ms-replay .mr-plot line.mr-high { stroke: Highlight; }
   .ms-replay .mr-plot circle.mr-high, .ms-replay .mr-ion-flag { fill: Highlight; }
   .ms-replay tr[aria-current] { outline: 2px solid Highlight; }
-  .ms-replay .mr-high:not(svg *) { text-decoration: underline double; }
+  .ms-replay .mr-high:not(svg *), #response-result .rs-low { text-decoration: underline double; }
 }

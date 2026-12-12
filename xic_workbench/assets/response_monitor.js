@@ -117,11 +117,8 @@ function standardRating(row) {
   return `${count} 支未偏低`;
 }
 
-function reading(value, limit) {
-  const text = el("span", percent(value, limit));
-  if (value != null && value <= limit) text.className = "rs-low";
-  return text;
-}
+const reading = (value, limit) =>
+  el("td", percent(value, limit), value != null && value <= limit ? "rs-low" : "");
 
 function backgroundTable(data, row) {
   const times = row.background.map((_, i) => i * data.bin_minutes);
@@ -130,8 +127,7 @@ function backgroundTable(data, row) {
   data.background_labels.forEach((name, j) => {
     const tr = body.insertRow();
     tr.append(el("th", name));
-    for (const segment of row.background)
-      tr.insertCell().append(reading(segment[j], data.background_percent));
+    for (const segment of row.background) tr.append(reading(segment[j], data.background_percent));
   });
   return wrap;
 }
@@ -149,7 +145,7 @@ function standardDetails(data, row) {
   row.signals.forEach((s, i) => {
     const tr = body.insertRow();
     tr.append(el("th", data.labels[i]));
-    for (const val of [s.fixed, s.recent]) tr.insertCell().append(reading(val, data.low_percent));
+    for (const val of [s.fixed, s.recent]) tr.append(reading(val, data.low_percent));
     const cell = tr.insertCell();
     cell.textContent = s.missing ? "待確認" : !s.measured ? "未確認" : s.low ? "偏低" :
       s.fixed == null && s.recent == null ? "基準不足" : "未偏低";
