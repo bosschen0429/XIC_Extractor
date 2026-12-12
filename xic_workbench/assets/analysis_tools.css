@@ -536,6 +536,7 @@
 .rs-trend svg { display: block; flex: none; }
 .rs-trend text {
   font: inherit;
+  font-size: 14px;
   font-variant-numeric: tabular-nums;
   fill: var(--subtle);
 }

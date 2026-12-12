@@ -184,7 +184,7 @@ function detail(data, row, container, prefix, mixed) {
   check.disabled = isBusy();
   const name = el("div", undefined, "status-title");
   name.append(el("strong", row.name), el("span",
-    `${mixed ? roleName(row) + " · " : ""}${row.panel} · ${row.stamp.slice(5, 16).replace("T", " ")}`, "subtle"));
+    `${mixed ? roleName(row) + " · " : ""}參考組 ${row.panel} · ${row.stamp.slice(5, 16).replace("T", " ")}`, "subtle"));
   title.append(name, check);
   const missing = row.signals.filter(s => s.missing).length;
   const findings = [
@@ -265,7 +265,12 @@ function trendChart(data, rows, prefix, mixed, pick) {
     [0, "+" + warningPpm], [0, "−" + warningPpm],
     [strip + 11, 0], [strip + bins * cell, bins * data.bin_minutes],
   ].map(([at, value]) => text(0, at, value, "", "end"));
-  let current, columns = new Map(), gutter = 0;
+  let current, columns = new Map(), gutter = 0, scale = 1;
+  const size = (node, width) => {
+    node.setAttribute("width", width * scale);
+    node.setAttribute("height", height * scale);
+    node.setAttribute("viewBox", `0 0 ${width} ${height}`);
+  };
   function readout(row) {
     if (!gutter) return;
     const out = [text(gutter, 15, names[rows.indexOf(row)], "rs-name", "end")];
@@ -300,19 +305,19 @@ function trendChart(data, rows, prefix, mixed, pick) {
     const longest = nodes => Math.max(0, ...nodes.map(node => node.getComputedTextLength()));
     const wide = wrap.clientWidth >= 640;
     $("response-result").classList.toggle("rs-wide", wide);
-    const room = Math.floor(wrap.clientWidth * (wide ? 0.25 : 0.4));
-    const left = Math.ceil(Math.min(room, Math.max(longest(titles) + 36, longest(standardNames) + 10)));
+    scale = parseFloat(getComputedStyle(wrap).fontSize) / 14;
+    const room = wrap.clientWidth / scale;
+    const share = Math.floor(room * (wide ? 0.25 : 0.4));
+    const left = Math.ceil(Math.min(share, Math.max(longest(titles) + 36, longest(standardNames) + 10)));
     gutter = wide ? left : 0;
     for (const name of standardNames) {
       const label = name.lastChild.textContent;
       for (let keep = label.length - 1; name.getComputedTextLength() > left - 10 && keep > 1; keep--)
         name.firstChild.textContent = label.slice(0, keep) + "…";
     }
-    side.setAttribute("width", left);
-    side.setAttribute("height", height);
-    values.setAttribute("width", gutter);
-    values.setAttribute("height", height);
-    const width = Math.max(wrap.clientWidth - left - gutter, rows.length * 18);
+    size(side, left);
+    size(values, gutter);
+    const width = Math.max(room - left - gutter, rows.length * 18);
     const step = Math.min(160, width / rows.length);
     const start = (width - step * rows.length) / 2;
     const x = i => start + step * (i + 0.5);
@@ -395,8 +400,7 @@ function trendChart(data, rows, prefix, mixed, pick) {
       columns.set(row, { column, highlight });
     });
     const focused = svg.contains(document.activeElement);
-    svg.setAttribute("width", width);
-    svg.setAttribute("height", height);
+    size(svg, width);
     svg.replaceChildren(...back, ...marks, ...front);
     if (current) mark(current);
     if (focused) columns.get(current)?.column.focus();
@@ -410,8 +414,9 @@ function trendChart(data, rows, prefix, mixed, pick) {
     }
     readout(row);
     const box = columns.get(row)?.highlight.getBBox();
-    if (box && (box.x < scroll.scrollLeft || box.x + box.width > scroll.scrollLeft + scroll.clientWidth))
-      scroll.scrollLeft = box.x + box.width / 2 - scroll.clientWidth / 2;
+    const from = box?.x * scale, to = (box?.x + box?.width) * scale;
+    if (box && (from < scroll.scrollLeft || to > scroll.scrollLeft + scroll.clientWidth))
+      scroll.scrollLeft = (from + to) / 2 - scroll.clientWidth / 2;
   }
   return { wrap, draw, mark };
 }
@@ -513,7 +518,7 @@ export function renderResponse(data) {
   summary.append(finding,
     el("span", flagged.length ? `${flagged.length} / ${rows.length} 針有提醒` : `${rows.length} 針`));
   const legend = el("div", undefined, "status-legend");
-  legend.append(el("span", `±${warningPpm} ppm`, "key-limit"));
+  legend.append(el("span", `警示 ±${warningPpm} ppm`, "key-limit"));
   if (rows.some(row => !pending(data, row)))
     legend.append(el("span", [`偏低 · 背景 2 個訊號 ≤ ${data.background_percent}%`,
       data.labels.length && `內標 ≤ ${data.low_percent}%`].filter(Boolean).join("、"), "key-low"),

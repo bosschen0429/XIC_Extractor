@@ -348,7 +348,7 @@ function renderView(host, data, actions, state, index) {
   currentFile.title = data.raw_file;
   const scope = element("span", data.isFixed
     ? "D5 ＋ m/z 252.1099 · 相差 ≤ " + data.agreement_ppm + " ppm 才取平均"
-    : panel, "subtle");
+    : "參考組 " + panel, "subtle");
   const file = element("div", undefined, "status-title");
   file.append(currentFile, scope);
   heading.append(file, actions);
@@ -371,7 +371,7 @@ function renderView(host, data, actions, state, index) {
   const peerHigh = data.peer?.windows.some((w) => isHigh(w.ppm));
   if (peerHigh || windows.some((w) => isHigh(w.ppm)))
     legend.append(element("span", "|偏移| ≥ " + warningPpm + " ppm", "mr-key-high"));
-  legend.append(element("span", "±" + limit + " ppm", "key-limit"));
+  legend.append(element("span", "持續偏移門檻 ±" + limit + " ppm", "key-limit"));
   if (groups.length) legend.append(element("span", "持續偏移 · 連續 2 區間同向", "mr-key-alert"));
   if (ready < windows.length) legend.append(element("span", "無法判讀", "mr-key-missing"));
   if (data.peer) legend.append(element("span", "對照針", "mr-key-peer"));
@@ -471,6 +471,7 @@ function renderView(host, data, actions, state, index) {
     scope.append(element("strong", " · 已設為對照針，請讀取另一針"));
   const tracks = element("div", undefined, "mr-tracks");
   tracks.append(svg, seek, reading, instrument);
+  legend.append(element("span", "區間 = " + data.window_seconds + " 秒", "key-note"));
   const more = element("div", undefined, "status-more");
   more.append(referenceNames(data), evidence.details);
   host.replaceChildren(heading, summary, legend, tracks, ...(data.peer ? [comparison] : []), ions, more);
