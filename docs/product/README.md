@@ -4,6 +4,8 @@
 
 ## 整體管線與文件對應
 
+[從 RAW 到矩陣：CID-NL 的五個步驟](assets/raw-to-matrix.svg)概述一個候選訊號如何進入矩陣。下圖列出各步驟的規則與責任邊界。
+
 ```mermaid
 flowchart LR
     IN["輸入與設定<br/>inputs-and-review.md"] --> SIG["MS1 訊號與實體峰<br/>signal-processing.md"]
@@ -23,7 +25,8 @@ flowchart LR
 | 專有名詞、核心概念與禁用同義詞？ | [domain-glossary.md](domain-glossary.md) |
 | MS1 標準訊號怎麼算、峰怎麼過資格、邊界怎麼切？ | [signal-processing.md](signal-processing.md) |
 | CID-NL 候選與電荷怎麼篩、Easy-IC / Blank / Delta Mass 規則？ | [discovery.md](discovery.md) |
-| 批次 RT 校正、早期未平衡修正、漂移模型 `B`/`M` 怎麼運作？ | [rt-calibration.md](rt-calibration.md) |
+| 逐針 RT 校正與早期未平衡修正如何影響對齊？ | [RT 校正](rt-calibration.md) |
+| 一般校正後為何仍會漂移？如何區分批次慢變與逐針位移？ | [RT 漂移模型：85 針案例與演算法](rt-drift.md) |
 | 跨樣本怎麼連結成 band、跨缺口合併、拆併與 Backfill 回填？ | [alignment.md](alignment.md) |
 | Targeted 怎麼選峰、paired-ISTD 何時確認／判 ND、Workbook 規則？ | [targeted.md](targeted.md) |
 | 誰有權寫出數值（Writer Authority）、no-write 代碼、Matrix 與整理規則？ | [quant-matrix.md](quant-matrix.md) |

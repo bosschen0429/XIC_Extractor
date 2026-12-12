@@ -30,14 +30,14 @@ Use the rows that apply to the task, not the table as a checklist.
 | Bottlenecks, timing, RAW/XIC locality, worker cost or speedups | [`xic-performance-diagnosis`](.codex/skills/xic-performance-diagnosis/SKILL.md). For output parity alone, use the [regression checks](docs/agent/testing.md) without a benchmark. |
 | Workbench/Inspector backend: job replies, review sources and downloads | [Workbench contract](docs/product/inputs-and-review.md#boundaries) and [loopback HTTP harness](tests/workbench_http.py) |
 | UI information hierarchy, interactions, wording, styling or theme roles | [`ui-design.md`](docs/ui-design.md) |
-| Writing user guides (`docs/user/`, `README.md`) | Follow [UI design](docs/ui-design.md) and [assets](docs/user/assets/README.md). Like [RT drift](docs/user/rt-drift.md), walk through one neutral case with real screenshots. Verify examples and images against current behavior; cut repetition before folding details. |
+| Writing user guides (`docs/user/`, `README.md`) | Show what to choose, do or check in the results, like [Targeted review](docs/user/targeted.md#看結果). Use [real screenshots](docs/user/assets/README.md) verified against current behavior and follow [UI design](docs/ui-design.md). Keep model internals in [product docs](docs/product/README.md). |
 | Imports in startup-sensitive or lightweight readers | [`dependency-direction.md`](docs/architecture/dependency-direction.md) |
 | Issue scope, completion, push, PR, review or merge | [Delivery](docs/agent/delivery.md). Merge requires both [acceptance evidence](docs/agent/delivery.md#acceptance-review) and passing hosted checks on the final remote SHA. |
 | Untargeted output as test input | [Replay the changed stage](docs/agent/local-execution.md#replay-only-the-stage-you-changed) only from a capture matching current upstream code. Use the [8RAW runner](docs/agent/local-execution.md#validation-scale) for uncovered cases, not arbitrary runs under `output/`. |
 | Scripts and diagnostics | [Diagnostic boundaries](docs/agent/delivery.md#diagnostic-boundaries) to add or retire one; [`INDEX.md`](tools/diagnostics/INDEX.md) to pick one; [`diagnostic-ledger.md`](docs/agent/diagnostic-ledger.md) before repeating evidence |
 | Docs, skills, hooks, rules or agent config | [`delivery.md`](docs/agent/delivery.md) |
 | GitHub issues | [Operations](docs/agent/issue-tracker.md); [labels](docs/agent/triage-labels.md) for triage |
-| Explaining an algorithm mechanism to the user | Show the user guide's figures first, e.g. [`rt-drift.md`](docs/user/rt-drift.md); to redraw them for another run, use the generator in [`assets/README.md`](docs/user/assets/README.md) |
+| Explaining an algorithm mechanism to the user | Lead with a real case from the product docs, e.g. [RT drift](docs/product/rt-drift.md). Use the [figure generator](docs/product/rt-drift.md#重繪案例圖) for another run. |
 | File placement, tracking, where a document belongs | [`project-layout.md`](docs/project-layout.md) |
 
 ## When changing XIC

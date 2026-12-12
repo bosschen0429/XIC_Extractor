@@ -26,8 +26,7 @@ GUIDE_PAGES = (
     ("README.md", "開始使用"),
     ("targeted.md", "Targeted 分析"),
     ("untargeted.md", "Untargeted 分析"),
-    ("concepts.md", "判讀原理"),
-    ("rt-drift.md", "RT 漂移模型"),
+    ("concepts.md", "結果判讀"),
 )
 PREFERENCE_SCRIPT = (
     "try{var t=localStorage.getItem('xic-theme')"

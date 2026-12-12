@@ -17,6 +17,7 @@ XIC Extractor 將一批 Thermo `.raw` LC-MS 進樣檔轉換為可用於下游分
 | --- | --- | --- |
 | **Targeted**：這批樣本裡，已知目標各自量到多少？ | RAW 檔與目標清單（XLSX、CSV 或 TSV：名稱、m/z、預期 RT、CID-NL／Delta Mass 特異性、選用 ISTD 配對） | 一份 Excel 結果簿：`摘要` 看整批結論與需先看的項目，`面積` 帶去下游計算 |
 | **Untargeted**：這批樣本之間有哪些可比較的訊號（feature）？ | RAW 檔與 CID-NL 方法（dR、R、MeR 或自訂中性丟失）；確認樣本資訊與選用 ISTD 清單 | `alignment_matrix.tsv` 取得 feature × 樣本面積矩陣，並在工作區檢閱每個 feature 或空格的證據 |
+| **Untargeted**：單針裡有哪些符合質量差的離子群？ | RAW 檔與 Delta Mass 方法（含 Pt pattern，可搭配 CID-NL） | **檢閱候選** 或下載 `delta_mass_candidates.csv`，不產生跨樣本矩陣 |
 
 [Targeted 分析指南](docs/user/targeted.md)與[Untargeted 分析指南](docs/user/untargeted.md)各自從準備、執行到看結果一頁說完。
 
@@ -37,9 +38,9 @@ XIC Extractor 將一批 Thermo `.raw` LC-MS 進樣檔轉換為可用於下游分
 
 ## 判讀原則
 
-找候選、跨樣本對齊、量面積、計入偵測是各自獨立的判斷。有面積不代表已確認化合物身分；空白格不等於 0，也不代表樣本裡沒有訊號。[判讀原理](docs/user/concepts.md#從-raw-到矩陣)用一個例子帶你一步步看懂。
+Targeted 有面積不代表計入偵測；Untargeted 矩陣留空也不代表樣本裡沒有訊號。遇到 `ND`、空白或回填值，見[結果判讀](docs/user/concepts.md)。
 
-目前 Untargeted 矩陣由 CID-NL 方法產生；Delta Mass 與 Pt pattern 方法只產生診斷用候選表，不輸出矩陣。完整科學規則見[產品規則索引](docs/product/README.md)。
+完整科學規則見[產品規則索引](docs/product/README.md)。
 
 ## 遇到問題
 
