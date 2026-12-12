@@ -369,7 +369,7 @@ def test_response_watch_only_adds_completed_injections_and_stops_on_edit(
     expect(result).to_contain_text("共 5 針")
     selected = result.locator(".rs-series tr[aria-current]")
     expect(selected.locator(".rs-low")).to_have_text(["-10.00", "1 / 1"])
-    expect(result.locator(".status-summary")).to_contain_text("QC5 起有提醒")
+    expect(result.locator(".status-summary")).to_contain_text("最早提醒 · QC5")
     expect(result.locator(".rs-detail")).to_contain_text("背景同步偏低")
     expect(result.locator(".rs-background")).to_contain_text("50%")
     expect(result).not_to_contain_text("內標")
@@ -406,4 +406,5 @@ def test_response_watch_only_adds_completed_injections_and_stops_on_edit(
     page.get_by_role("button", name="檢查訊號").click()
     expect(result).to_contain_text("共 6 針")
     expect(result).not_to_contain_text("內標")
+    expect(selected).to_contain_text("QC5")
     assert len(reads) == 15

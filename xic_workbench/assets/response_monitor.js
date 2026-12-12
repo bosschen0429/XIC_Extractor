@@ -12,7 +12,7 @@ const inputs = () => ({
   include_istd: $("response-istd").checked,
 });
 const pollSeconds = 30;
-let timer, checking = false;
+let timer, checking = false, picked;
 
 function watch(enabled) {
   clearInterval(timer);
@@ -241,10 +241,14 @@ export function renderResponse(data) {
     lines.get(row).setAttribute("aria-current", "true");
     detail(data, row, selected, prefix);
   };
+  const pick = (row) => {
+    picked = row.name;
+    select(row);
+  };
   for (const row of rows) {
     const tr = body.insertRow();
     lines.set(row, tr);
-    const open = button(displayName(row.name, prefix), () => select(row), "review-link");
+    const open = button(displayName(row.name, prefix), () => pick(row), "review-link");
     open.title = row.name;
     tr.insertCell().append(open, el("small", (row.role === "qc" ? "QC" : "樣本") + " · " + row.stamp.slice(5, 16).replace("T", " ")));
     tr.append(
@@ -255,18 +259,18 @@ export function renderResponse(data) {
       backgroundCell(data, row));
     if (standards) tr.append(standardCell(row));
   }
-  select(rows[0]);
+  select(rows.find(row => row.name === picked) ?? rows[0]);
   const flagged = data.rows.filter(responseWarnings);
   const summary = el("div", undefined, "status-summary");
   summary.dataset.attention = String(flagged.length > 0);
-  const finding = el("strong", flagged.length ? undefined : "未見提醒");
+  const finding = el("strong", flagged.length ? "最早提醒 · " : "未見提醒");
   if (flagged.length) {
     const first = button(displayName(flagged[0].name, prefix), () => {
-      select(flagged[0]);
+      pick(flagged[0]);
       lines.get(flagged[0]).scrollIntoView({ block: "center" });
     }, "review-link");
     first.title = flagged[0].name;
-    finding.append(first, " 起有提醒");
+    finding.append(first);
   }
   summary.append(finding,
     el("span", `共 ${rows.length} 針` + (flagged.length ? ` · ${flagged.length} 針有提醒` : "")));
