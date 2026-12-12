@@ -199,7 +199,7 @@
       </div>
       <section id="tool-response" class="status-mode" aria-label="訊號穩定性" hidden>
         <div class="tool-head">
-          <p class="subtle">逐針檢查 MS1 偏移、掃描缺口與背景變化。支援 Lumos 60 分鐘油樣與組織方法。</p>
+          <p class="subtle">僅供排查，訊號下降也可能來自基質或進樣。支援 Lumos 60 分鐘油樣與組織方法。</p>
           <div class="button-row">
             <button type="button" id="response-watch" form="response-form" title="只在此分頁開啟時運作，逐針讀取已完成的 RAW" data-analysis-idle>開始自動監測</button>
             <button type="button" id="response-stop" hidden>停止自動監測</button>
@@ -216,10 +216,10 @@
           </div>
           <label class="curation-inline">
             <input type="checkbox" id="response-istd" data-analysis-idle />
-            同時比較內標訊號（僅限同基質且已等量加入範本內標）
+            同時比較內標訊號（需同基質且等量加入）
           </label>
           <details id="response-options">
-            <summary>指定歷史 QC 或加看同條件樣本</summary>
+            <summary>歷史 QC 與同條件樣本</summary>
             <div class="path-line">
               <label for="response-history">歷史 QC RAW</label>
               <input id="response-history" class="path" placeholder="選其他批次已知正常的 QC，留空用本批最早四針" data-analysis-idle />
@@ -238,7 +238,7 @@
       </section>
       <section id="tool-replay" class="status-mode" aria-label="MS1 偏移回放" hidden>
         <div class="tool-head">
-          <p class="subtle">僅供診斷。支援 Lumos 60 分鐘油樣與組織參考方法，讀取已完成的正離子 RAW。</p>
+          <p class="subtle">僅供診斷。支援 Lumos 60 分鐘油樣與組織方法的正離子 RAW。</p>
           <button type="button" id="replay-start" form="replay-form" class="primary" data-analysis-idle>
             <svg class="icon"><use href="#i-play" /></svg>讀取這一針
           </button>

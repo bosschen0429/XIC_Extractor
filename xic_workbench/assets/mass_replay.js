@@ -16,7 +16,7 @@ function warningLabel(w) {
 const refLabel = (data, i, extra = "補充 · 未指認") =>
   i >= data.primary_count ? extra : data.references[i].candidate?.label ?? "未指認";
 
-function instrumentReadings(host, w, gradient) {
+function instrumentReadings(host, w, gradient, seconds) {
   const cells = [];
   function add(label, value) {
     const cell = element("div");
@@ -24,7 +24,7 @@ function instrumentReadings(host, w, gradient) {
     cells.push(cell);
   }
   const interval = w.interval_s == null ? "" : " · 間隔 " + ui.fmt(w.interval_s, 2) + " s";
-  add("MS1 掃描 · " + w.scan_count + " 張",
+  add("MS1 掃描 · " + seconds + " 秒 " + w.scan_count + " 張",
     w.last_scan == null ? "—" : "末張 #" + w.last_scan + interval);
   add("泵壓", w.pressure_psi == null ? "—" : ui.fmt(w.pressure_psi, 0) + " psi");
   add("管柱溫度", w.temperature_c == null ? "—" : ui.fmt(w.temperature_c, 2) + " °C");
@@ -307,31 +307,32 @@ function renderView(host, data, actions, state, index) {
   const heading = element("div", undefined, "mr-heading");
   const currentFile = element("strong", name);
   currentFile.title = data.raw_file;
-  heading.append(currentFile, actions);
-  const description = data.isFixed
-    ? "D5 ＋ m/z 252.1099 · 共用固定值，兩者相差 ≤ " + data.agreement_ppm + " ppm 才取平均"
-    : "參考組 · " + panel;
-  const scope = element("div", description, "subtle");
+  const scope = element("span", data.isFixed
+    ? "D5 ＋ m/z 252.1099 · 相差 ≤ " + data.agreement_ppm + " ppm 才取平均"
+    : panel, "subtle");
+  const file = element("div", undefined, "status-title");
+  file.append(currentFile, scope);
+  heading.append(file, actions);
   const comparison = element("div", undefined, "mr-comparison");
   if (data.peer) {
     const overlap = windows.filter((w, i) => w.ppm != null && data.peer.windows[i]?.ppm != null).length;
-    scope.append(element("strong", "　同 RT 可比較 " + overlap + " / " + windows.length + " 個區間"));
+    scope.append(element("strong", " · 同 RT 可比較 " + overlap + " / " + windows.length + " 個區間"));
     comparison.title = data.peer.raw_file;
   }
   const summary = element("div", undefined, "status-summary");
-  const finding = !ready ? "無法判讀" : groups.length ? groups.length + " 段持續偏移" : "可判讀區間未見持續偏移";
+  const finding = !ready ? "無法判讀" : groups.length ? groups.length + " 段持續偏移" : "未見持續偏移";
   summary.dataset.attention = String(!!groups.length);
   const jumps = element("div", undefined, "mr-jumps");
   jumps.append(element("strong", finding));
-  summary.append(jumps, element("span",
-    "可判讀 " + ready + " / " + windows.length + " 個區間（" +
-    (100 * ready / windows.length).toFixed(1) + "%）"));
+  summary.append(jumps, element("span", "可判讀 " + ready + " / " + windows.length));
   const label = element("div", undefined, "mr-heading");
   const legend = element("div", undefined, "mr-legend");
-  legend.append(element("span", "|偏差| ≥ " + warningPpm + " ppm", "mr-key-high"),
-    element("span", "±" + limit + " ppm", "mr-key-limit"),
-    element("span", "持續偏移", "mr-key-alert"),
-    element("span", "無法判讀", "mr-key-missing"));
+  const peerHigh = data.peer?.windows.some((w) => isHigh(w.ppm));
+  if (peerHigh || windows.some((w) => isHigh(w.ppm)))
+    legend.append(element("span", "|偏差| ≥ " + warningPpm + " ppm", "mr-key-high"));
+  legend.append(element("span", "±" + limit + " ppm", "mr-key-limit"));
+  if (groups.length) legend.append(element("span", "持續偏移 · 連續 2 段同向", "mr-key-alert"));
+  if (ready < windows.length) legend.append(element("span", "無法判讀", "mr-key-missing"));
   label.append(element("strong", "共同偏差 (ppm) · RT (min)"), legend);
   if (data.peer) legend.append(element("span", "對照針", "mr-key-peer"));
   const svg = svgNode("svg", {class:"mr-plot", role:"img", "aria-label":"共同偏差隨 RT 的變化"});
@@ -364,7 +365,7 @@ function renderView(host, data, actions, state, index) {
     menu.onblur = () => { menu.value = ""; };
     field.append(menu);
     jumps.append(field);
-    legend.append(element("span", "僅個別離子達警示", "mr-key-ion"));
+    legend.append(element("span", "個別離子警示", "mr-key-ion"));
   }
   const instrument = element("div", undefined, "mr-instrument");
   instrument.setAttribute("role", "group");
@@ -405,7 +406,6 @@ function renderView(host, data, actions, state, index) {
     if (notice) reading.append(element("span", notice, ionWarning(w) ? "mr-ion-notice" : ""));
     reading.dataset.attention = String(w.alert);
     if (w.supplemented) reading.append(element("span", "已搜尋探索性補充候選", "subtle"));
-    reading.append(element("span", "前 " + seconds + " 秒 · 間隔與 LC 讀值取中位數", "subtle mr-scope"));
     if (data.peer) {
       const other = data.peer.windows[index]?.ppm;
       const value = other == null ? "無法判讀" : signed(other) + " ppm";
@@ -416,7 +416,7 @@ function renderView(host, data, actions, state, index) {
         comparison.append(element("span", "本針 − 對照　" + signed(delta) + " ppm", isHigh(delta) ? "mr-high" : ""));
       }
     }
-    instrumentReadings(instrument, w, data.gradient);
+    instrumentReadings(instrument, w, data.gradient, seconds);
     ions.replaceChildren();
     w.ions.forEach((value, i) => {
       if (!w.supplemented && i >= data.primary_count) return;
@@ -443,14 +443,12 @@ function renderView(host, data, actions, state, index) {
   };
   svg.onpointerleave = () => display(selected);
   svg.onclick = (e) => { if (graph) choose(graph.nearest(e)); };
-  const note = element("p",
-    "持續偏移需連續兩段同向超出虛線。— 表示缺值。相對偏差無法判定整機合格。", "subtle");
   host.classList.add("ms-replay");
   host.hidden = false;
   if (data.isFixed && state.pinned && !data.peer)
-    scope.append(element("strong", "　已設為對照針，請讀取另一針 RAW。"));
-  host.replaceChildren(heading, scope, summary, label, svg, seek, row,
-    ...(data.peer ? [comparison] : []), instrument, ions, note, referenceNames(data), evidence.details);
+    scope.append(element("strong", " · 已設為對照針，請讀取另一針"));
+  host.replaceChildren(heading, summary, label, svg, seek, row,
+    ...(data.peer ? [comparison] : []), instrument, ions, referenceNames(data), evidence.details);
   const resize = new ResizeObserver(() => {
     graph = plot(svg, seek, data, flagged, selected);
     shown = undefined;
