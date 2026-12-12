@@ -3,12 +3,16 @@ import { el as element } from "./analysis_ui.js";
 const minutes = (seconds) => (seconds / 60).toFixed(2);
 const warningPpm = 10;
 const isHigh = (ppm) => ppm != null && Math.abs(ppm) >= warningPpm;
+const ionWarning = (w) => !isHigh(w.ppm) && w.ions.some(isHigh);
 function signed(n) {
   if (n == null) return "—";
   const digits = !isHigh(n) && isHigh(Number(n.toFixed(2))) ? 3 : 2;
   return (n > 0 ? "+" : "") + n.toFixed(digits);
 }
-const warningLabel = (w) => w.alert ? "持續偏移" : isHigh(w.ppm) ? "單點警示" : "";
+function warningLabel(w) {
+  const common = w.alert ? "持續偏移" : isHigh(w.ppm) ? "單點警示" : "";
+  return [common, ionWarning(w) && "個別離子警示"].filter(Boolean).join("、");
+}
 const fixed = (n, digits) => n == null ? "—" : n.toFixed(digits);
 
 function instrumentReadings(host, w, gradient) {
@@ -51,7 +55,7 @@ function events(windows) {
   return groups;
 }
 
-function plot(svg, data, index) {
+function plot(svg, seek, data, flagged, index) {
   const { windows, alert_ppm: limit } = data;
   const width = svg.clientWidth;
   if (!width) return;
@@ -60,6 +64,9 @@ function plot(svg, data, index) {
   const span = width - pad - 16;
   const last = Math.ceil(windows.at(-1).end / 60) * 60;
   const x = (sec) => pad + span * sec / last;
+  const thumbRadius = 8;
+  seek.style.marginInlineStart = (x(windows[0].end) - thumbRadius) + "px";
+  seek.style.marginInlineEnd = (width - x(windows.at(-1).end) - thumbRadius) + "px";
   const extent = Math.max(10, ...windows.map((w) => Math.abs(w.ppm ?? 0)));
   const max = Math.ceil(extent / 10) * 10;
   const min = windows.some((w) => w.ppm < -10) ? -max : -10;
@@ -86,7 +93,9 @@ function plot(svg, data, index) {
   for (let sec = 0; sec <= last; sec += width < 540 ? 900 : 600)
     marks.push(svgNode("text", {x:x(sec), y:bottom+21, "text-anchor":"middle"}, sec / 60));
   let path = "";
-  const warnings = [];
+  const warnings = flagged.map((i) => svgNode("path", {
+    d:"M" + x(windows[i].end) + " " + (top-2) + "l-5 -9h10Z", class:"mr-ion-flag",
+  }));
   windows.forEach((w, i) => {
     if (w.ppm == null) return;
     if (isHigh(w.ppm)) {
@@ -117,36 +126,88 @@ function plot(svg, data, index) {
     dot.classList.toggle("mr-high", isHigh(w.ppm));
   }
   highlight(index);
-  return {highlight, nearest: (clientX) => {
-    const pos = (clientX - svg.getBoundingClientRect().left - pad) / span;
+  return {highlight, nearest: ({clientX,clientY}) => {
+    const rect = svg.getBoundingClientRect();
+    const pos = (clientX - rect.left - pad) / span;
+    if (clientY - rect.top <= top) {
+      let closest, distance = 12;
+      for (const i of flagged) {
+        const dx = Math.abs(x(windows[i].end) - (clientX - rect.left));
+        if (dx < distance) { closest = i; distance = dx; }
+      }
+      if (closest != null) return closest;
+    }
     return Math.max(0, Math.min(windows.length - 1, Math.round(pos * last / data.window_seconds) - 1));
   }};
 }
 
-function evidenceTable(data) {
+function evidenceTable(data, choose) {
   const ppmCell = (value) =>
     element("td", signed(value), isHigh(value) ? "num mr-high" : "num");
   const details = element("details");
-  details.append(element("summary", "各區間的掃描、LC 讀值與離子偏差"));
+  details.append(element("summary", "各區間的掃描、LC 讀值與離子偏差 (ppm)"));
   const scroll = element("div", undefined, "table-scroll");
   const table = element("table", undefined, "timeline-table");
   const header = table.createTHead().insertRow();
-  for (const label of ["結束 RT (min)", "偏差 (ppm)", "提醒", "MS1 張數", "末張編號",
+  for (const label of ["結束 RT (min)", "共同偏差 (ppm)", "提醒", "MS1 張數", "末張編號",
     "間隔 (s)", "泵壓 (psi)", "管柱溫度 (°C)", ...data.references.map((v,i) =>
     (i >= data.primary_count ? "補 " : "") + v.toFixed(5))])
     header.append(element("th", label));
   const body = table.createTBody();
-  for (const w of data.windows) {
+  const times = data.windows.map((w, index) => {
     const row = body.insertRow();
-    row.append(element("td", minutes(w.end), "num"), ppmCell(w.ppm));
+    const time = element("button", minutes(w.end), "review-link");
+    time.type = "button";
+    time.tabIndex = -1;
+    time.setAttribute("aria-label", "跳至 " + minutes(w.end) + " min");
+    time.onclick = () => choose(index);
+    time.onkeydown = (e) => {
+      if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+      e.preventDefault();
+      const next = index + (e.key === "ArrowUp" ? -1 : 1);
+      if (!times[next]) return;
+      choose(next);
+      times[next].focus({preventScroll:true});
+    };
+    const cell = row.insertCell();
+    cell.className = "num";
+    cell.append(time);
+    row.append(ppmCell(w.ppm));
     for (const value of [warningLabel(w), w.scan_count, w.last_scan ?? "—",
       fixed(w.interval_s, 2), fixed(w.pressure_psi, 0), fixed(w.temperature_c, 2)])
       row.append(element("td", value, "num"));
     row.append(...w.ions.map(ppmCell));
-  }
+    return time;
+  });
   scroll.append(table);
   details.append(scroll);
-  return details;
+  let current;
+  function reveal() {
+    if (!details.open) return;
+    const box = body.rows[current].getBoundingClientRect();
+    const top = header.cells[0].getBoundingClientRect().bottom;
+    const bottom = scroll.getBoundingClientRect().bottom;
+    if (box.top < top || box.bottom > bottom)
+      scroll.scrollTop += (box.top + box.bottom - top - bottom) / 2;
+  }
+  details.ontoggle = () => {
+    if (details.open) {
+      reveal();
+      scroll.scrollIntoView({block:"nearest"});
+    }
+  };
+  function select(index) {
+    if (current === index) return;
+    if (current != null) {
+      times[current].tabIndex = -1;
+      body.rows[current].removeAttribute("aria-current");
+    }
+    current = index;
+    times[index].tabIndex = 0;
+    body.rows[index].setAttribute("aria-current", "time");
+    reveal();
+  }
+  return {details, select};
 }
 
 const active = new WeakMap();
@@ -161,14 +222,19 @@ export function renderReplay(host, data) {
   const summary = element("div", undefined, "mr-summary");
   const finding = !ready ? "無法判讀" : groups.length ? groups.length + " 段持續偏移" : "可判讀區間未見持續偏移";
   summary.dataset.attention = String(!!groups.length);
-  summary.append(element("strong", finding), element("span",
+  const jumps = element("div", undefined, "mr-jumps");
+  jumps.append(element("strong", finding));
+  summary.append(jumps, element("span",
     "可判讀 " + ready + " / " + windows.length + " 個區間（" +
     (100 * ready / windows.length).toFixed(1) + "%）"));
   const label = element("div", undefined, "mr-heading");
-  label.append(element("strong", "相對參考組的質量偏差 (ppm)"),
-    element("span", "RT (min) · 紅色 |偏差| ≥ " + warningPpm +
-      " ppm · 橙底 持續偏移 · 灰底 無法判讀", "subtle"));
-  const svg = svgNode("svg", {class:"mr-plot", role:"img", "aria-label":"質量偏差隨 RT 的變化"});
+  const legend = element("div", undefined, "mr-legend");
+  legend.append(element("span", "|偏差| ≥ " + warningPpm + " ppm", "mr-key-high"),
+    element("span", "±" + limit + " ppm", "mr-key-limit"),
+    element("span", "持續偏移", "mr-key-alert"),
+    element("span", "無法判讀", "mr-key-missing"));
+  label.append(element("strong", "共同偏差 (ppm) · RT (min)"), legend);
+  const svg = svgNode("svg", {class:"mr-plot", role:"img", "aria-label":"共同偏差隨 RT 的變化"});
   const seek = element("input");
   seek.type = "range";
   seek.min = 0;
@@ -177,13 +243,26 @@ export function renderReplay(host, data) {
   const play = element("button", "播放");
   play.type = "button";
   const row = element("div", undefined, "mr-controls");
-  row.append(play, seek);
   const reading = element("div", undefined, "mr-reading");
+  row.append(play, reading);
+  const flagged = windows.flatMap((w,i) => ionWarning(w) ? [i] : []);
+  if (flagged.length) {
+    const field = element("label", undefined, "mr-ion-jump");
+    const menu = element("select");
+    menu.setAttribute("aria-label", "跳至個別離子警示");
+    menu.add(new Option("個別離子警示 · " + flagged.length + " 處", ""));
+    menu.options[0].disabled = true;
+    for (const i of flagged) menu.add(new Option(minutes(windows[i].end) + " min", i));
+    menu.onchange = () => choose(Number(menu.value));
+    menu.onblur = () => { menu.value = ""; };
+    field.append(menu);
+    legend.append(field);
+  }
   const instrument = element("div", undefined, "mr-instrument");
   instrument.setAttribute("role", "group");
   instrument.setAttribute("aria-label", "區間儀器讀值");
   const ions = element("div", undefined, "mr-ions");
-  const jumps = element("div", undefined, "mr-jumps");
+  const evidence = evidenceTable(data, choose);
   const longest = groups.reduce((a,b) => !a || b.end-b.start > a.end-a.start ? b : a, null);
   let selected = longest?.start ?? Math.max(0,windows.findIndex((w)=>w.ppm!=null));
   let timer, graph;
@@ -192,17 +271,26 @@ export function renderReplay(host, data) {
     timer = undefined;
     play.textContent = "播放";
   }
-  function display(index) {
+  function display(index, preview = false) {
     const w = windows[index];
     seek.value = index;
-    seek.setAttribute("aria-valuetext", minutes(w.end) + " 分鐘");
     graph?.highlight(index);
     const status = !w.scan_count ? "此段無 MS1 掃描" :
       w.ppm == null ? "參考不足或不一致" : signed(w.ppm) + " ppm";
+    const notice = warningLabel(w);
+    seek.setAttribute("aria-valuetext", [minutes(w.end) + " 分鐘", status, notice].filter(Boolean).join("，"));
+    if (!preview) {
+      evidence.select(index);
+      groups.forEach(({start,end}, i) => {
+        if (index >= start && index <= end) jumpButtons[i].setAttribute("aria-current", "time");
+        else jumpButtons[i].removeAttribute("aria-current");
+      });
+    }
     const current = element("strong", "RT " + minutes(w.end) + " min　");
     current.append(element("span", status, isHigh(w.ppm) ? "mr-high" : ""));
-    reading.replaceChildren(current, element("span",
-      warningLabel(w) || (w.ppm == null ? "無法判讀" : "未觸發持續偏移提醒")));
+    reading.replaceChildren(current);
+    if (w.ppm == null) reading.append(element("span", "無法判讀"));
+    if (notice) reading.append(element("span", notice, ionWarning(w) ? "mr-ion-notice" : ""));
     reading.dataset.attention = String(w.alert);
     if (w.supplemented) reading.append(element("span", "已搜尋探索性補充候選", "subtle"));
     reading.append(element("span", "前 " + seconds + " 秒 · 間隔與 LC 讀值取中位數", "subtle mr-scope"));
@@ -210,10 +298,10 @@ export function renderReplay(host, data) {
     ions.replaceChildren();
     w.ions.forEach((value, i) => {
       if (!w.supplemented && i >= data.primary_count) return;
-      const cell = element("div");
+      const cell = element("div", undefined, i >= data.primary_count ? "mr-extra" : "");
       cell.classList.toggle("mr-high", isHigh(value));
       cell.append(element("span", (i >= data.primary_count ? "補 " : "") + "m/z " +
-        data.references[i].toFixed(5), "subtle"), element("strong", signed(value)));
+        data.references[i].toFixed(5), "subtle"), element("strong", value == null ? "—" : signed(value) + " ppm"));
       ions.append(cell);
     });
   }
@@ -221,13 +309,13 @@ export function renderReplay(host, data) {
     stop();
     display(selected = index);
   }
-  if (groups.length) jumps.append(element("span", "跳至持續偏移 (min)", "subtle"));
-  for (const group of groups) {
+  const jumpButtons = groups.map((group) => {
     const b = element("button", minutes(windows[group.start].end));
     b.type = "button";
     b.onclick = () => choose(group.start);
-    jumps.append(b);
-  }
+    return b;
+  });
+  if (groups.length) jumps.append(element("span", "跳至 (min)"), ...jumpButtons);
   play.onclick = () => {
     if (timer) return stop();
     if (selected === windows.length - 1) display(selected = 0);
@@ -239,18 +327,17 @@ export function renderReplay(host, data) {
   };
   seek.oninput = () => choose(Number(seek.value));
   svg.onpointermove = (e) => {
-    if (!timer && graph && e.pointerType !== "touch") display(graph.nearest(e.clientX));
+    if (!timer && graph && e.pointerType !== "touch") display(graph.nearest(e), true);
   };
   svg.onpointerleave = () => display(selected);
-  svg.onclick = (e) => { if (graph) choose(graph.nearest(e.clientX)); };
-  const note = element("p", "每 " + seconds + " 秒彙整一次。連續兩段同向達 ±" + limit +
-    " ppm（虛線）列為持續偏移。— 表示缺值。只反映相對偏移，無法判定整機合格。", "subtle");
+  svg.onclick = (e) => { if (graph) choose(graph.nearest(e)); };
+  const note = element("p", "連續兩段同向達 ±" + limit + " ppm 才算持續偏移。" +
+    (flagged.length ? "▼ 個別離子達 " + warningPpm + " ppm，共同偏差未達或無法判讀。" : "") +
+    "— 表示缺值。相對偏差無法判定整機合格。", "subtle");
   host.classList.add("ms-replay");
   host.hidden = false;
-  host.replaceChildren(heading, summary, reading, instrument, label, svg, row, ions);
-  if (groups.length) host.append(jumps);
-  host.append(note, evidenceTable(data));
-  const resize = new ResizeObserver(() => { graph = plot(svg, data, selected); });
+  host.replaceChildren(heading, summary, label, svg, seek, row, instrument, ions, note, evidence.details);
+  const resize = new ResizeObserver(() => { graph = plot(svg, seek, data, flagged, selected); });
   resize.observe(svg);
   active.set(host, () => { resize.disconnect(); stop(); });
   display(selected);
