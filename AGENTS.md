@@ -1,76 +1,55 @@
 # XIC Extractor Agent Contract
 
-XIC-specific task routing and invariants; global rules own general defaults.
+## Evidence for the decision
 
-## Where To Look
+- **One sample or XIC:** start with its settings and original data. ND or
+  rejection is a program decision, not proof of absent signal. Stop when the
+  data answer the question. Trace code or widen validation only for a concrete
+  contradiction or a requested fix.
+- **Competing methods:** test what would distinguish them on the same inputs.
+  Compare with current behavior, but use an [independent oracle](docs/agent/testing.md)
+  for correctness. If the data cannot decide, say which claim remains open.
+- **Validation scope:** reuse valid inputs and results. Require a stage, input
+  or environment only when it affects the answer or its validity. Run 85RAW
+  only on explicit request.
+
+## Task references
+
+Use the rows that apply to the task, not the table as a checklist.
 
 | Task | Read |
 | --- | --- |
-| Python runner, worktree setup, RAW/DLL, validation scale, environment failure | [`local-execution.md`](docs/agent/local-execution.md) |
+| Python, worktree setup, RAW/DLL, validation scale, environment failure | [Local execution](docs/agent/local-execution.md): use this checkout's runner. Run artifacts go in ignored `output/`; track only artifacts with a current consumer. |
 | Product terminology | [`domain-glossary.md`](docs/product/domain-glossary.md) |
 | Product behavior or method evidence | [`docs/product/README.md`](docs/product/README.md) |
-| Readiness claim, scientific decision, public contract or change to published values | [`product-validation-contract.md`](docs/agent/product-validation-contract.md) and [Writer Authority](docs/product/quant-matrix.md#writer-authority) |
+| Scientific decision, readiness claim, public contract or published values | [Validation contract](docs/agent/product-validation-contract.md) and [Writer Authority](docs/product/quant-matrix.md#writer-authority). Use [evidence labels](docs/agent/product-validation-contract.md#evidence-labels) for scientific and readiness claims. |
+| Persisted display labels (e.g. `result_labels.py`) | Public output contract: check saved-file compatibility and run [`tools.testing.test_selection`](docs/agent/testing.md#affected-test-selection). |
 | Choosing, adding or running tests; UI demonstration | [`testing.md`](docs/agent/testing.md) |
-| Which module owns a behavior | [`module-ownership.md`](docs/architecture/module-ownership.md) |
+| Code ownership, callers, dependencies and impact | [Module ownership](docs/architecture/module-ownership.md). Use Codebase Memory (CBM) for relationships once its index matches this checkout; verify exact text and absence against current source. |
 | Scheduling, workers, pools or timing | [`runtime-execution.md`](docs/architecture/runtime-execution.md) |
+| Timing, locality or performance comparisons | [`xic-performance-diagnosis`](.codex/skills/xic-performance-diagnosis/SKILL.md) |
 | Workbench/Inspector backend: job replies, review sources and downloads | [Workbench contract](docs/product/inputs-and-review.md#boundaries) and [loopback HTTP harness](tests/workbench_http.py) |
 | UI information hierarchy, interactions, wording, styling or theme roles | [`ui-design.md`](docs/ui-design.md) |
-| Writing or revising user guides (`docs/user/`, `README.md`) | [`ui-design.md`](docs/ui-design.md) (`Remove before hiding`, `One style per role`) and [`assets/README.md`](docs/user/assets/README.md) |
+| Writing user guides (`docs/user/`, `README.md`) | Follow [UI design](docs/ui-design.md) and [assets](docs/user/assets/README.md). Like [RT drift](docs/user/rt-drift.md), walk through one neutral case with real screenshots. Verify examples and images against current behavior; cut repetition before folding details. |
 | Imports in startup-sensitive or lightweight readers | [`dependency-direction.md`](docs/architecture/dependency-direction.md) |
-| Issue scope, implementation completion, push, PR or review | [`delivery.md`](docs/agent/delivery.md) |
-| Untargeted output as test input | [Replay only the stage you changed](docs/agent/local-execution.md#replay-only-the-stage-you-changed) from a capture whose upstream stages match current code; regenerate with the [8RAW runner](docs/agent/local-execution.md#validation-scale) only for what no replay covers. Other runs under `output/` are not current-format input |
+| Issue scope, completion, push, PR, review or merge | [Delivery](docs/agent/delivery.md). Merge requires both [acceptance evidence](docs/agent/delivery.md#acceptance-review) and passing hosted checks on the final remote SHA. |
+| Untargeted output as test input | [Replay the changed stage](docs/agent/local-execution.md#replay-only-the-stage-you-changed) only from a capture matching current upstream code. Use the [8RAW runner](docs/agent/local-execution.md#validation-scale) for uncovered cases, not arbitrary runs under `output/`. |
 | Scripts and diagnostics | [Diagnostic boundaries](docs/agent/delivery.md#diagnostic-boundaries) to add or retire one; [`INDEX.md`](tools/diagnostics/INDEX.md) to pick one; [`diagnostic-ledger.md`](docs/agent/diagnostic-ledger.md) before repeating evidence |
 | Docs, skills, hooks, rules or agent config | [`delivery.md`](docs/agent/delivery.md) |
 | GitHub issues | [Operations](docs/agent/issue-tracker.md); [labels](docs/agent/triage-labels.md) for triage |
 | Explaining an algorithm mechanism to the user | Show the user guide's figures first, e.g. [`rt-drift.md`](docs/user/rt-drift.md); to redraw them for another run, use the generator in [`assets/README.md`](docs/user/assets/README.md) |
 | File placement, tracking, where a document belongs | [`project-layout.md`](docs/project-layout.md) |
 
-## Always On
+## When changing XIC
 
-- **Single-case data checks:** read the sample/XIC settings and original data
-  first. Answer and stop once the evidence resolves the question; trace code or
-  widen validation only for a concrete contradiction or requested fix.
-  ND/rejection is a program decision, not proof of absent signal.
-- **Code navigation:** for code-level questions or changes, use Codebase Memory
-  (CBM) for callers, dependencies and impact once its index matches this checkout;
-  read current source for exact text and negative claims.
-- **Core model:** one concept, one representation, one source — including UI
-  wording, saved output labels and user guides. Name the concept a new class,
-  column, label or value belongs to before adding it; converge overlapping
-  concepts at the source rather than explaining their difference in prose. See
-  [Core Model](docs/architecture/core-model.md) and
-  [Change Locality](docs/architecture/core-model.md#change-locality).
-- **User guides & examples:** model user guides on [`rt-drift.md`](docs/user/rt-drift.md):
-  walk through one neutral concrete case with real application screenshots
-  instead of walls of text or hand-drawn UI wireframes; cut redundant prose
-  before folding reference details. Verify every example dataset and screenshot
-  against current program logic (never invent a demo outcome that contradicts
-  the code). Treat persisted display labels (e.g. `result_labels.py`) as part of
-  the public output contract: check backward compatibility for saved files and
-  run `tools.testing.test_selection`.
-- **Change scope:** Merge duplication and remove what a change replaces in the
-  same delivery; add no feature, abstraction, defensive branch or document the
-  task does not need.
-- **Domain purity:** core algorithms work on in-memory domain models. Never mix
-  RAW/DLL I/O, multiprocessing, byte hashing or output formatting into
-  mathematical or alignment algorithms.
-- **Shortest path to evidence:** default to the valid inputs in hand. Require
-  an input, stage or environment only if removing it changes the answer or
-  invalidates its evidence. Coupling an independent check to an unrelated
-  requirement forces callers to bypass its protection to avoid that requirement.
-- **Batch cost:** prepare shared inputs outside loops; measure call counts before
-  scaling. Within one operation, reuse unchanged inputs and results; recheck at
-  a later boundary when a change there could invalidate the result.
-- **Current state only:** code, comments, tests and docs describe current
-  behavior and non-obvious constraints. History stays in Git and PRs.
-- **Module naming:** name modules for their capability; the census rejects
-  version, ticket and phase labels.
-- **Runtime:** use this worktree's documented Python runner. Run output stays in
-  ignored `output/`; a tracked artifact needs a current consumer.
-- **Performance:** follow
-  [`xic-performance-diagnosis`](.codex/skills/xic-performance-diagnosis/SKILL.md)
-  for timing, locality or performance comparisons.
-- **Evidence:** say what the check actually established. For scientific or
-  readiness claims, use the [evidence labels](docs/agent/product-validation-contract.md#evidence-labels).
-- **Merge:** acceptance evidence and hosted checks on the final remote SHA
-  must both be satisfied; see [Acceptance Review](docs/agent/delivery.md#acceptance-review).
+- [One concept, one representation, one source](docs/architecture/core-model.md),
+  including UI, saved labels and guides. Identify the concept before adding a
+  class, column, label or value. [Switch consumers and remove what is replaced](docs/architecture/core-model.md#change-locality)
+  in the same change; avoid unrelated features, abstractions and defenses.
+- Keep math and alignment on in-memory domain models. RAW/DLL I/O,
+  multiprocessing, byte hashing and output formatting belong outside them.
+- For batches, prepare shared inputs once and measure call counts before
+  scaling. Recheck at boundaries where inputs or results can change.
+- Describe current behavior and non-obvious constraints in code, tests and
+  docs. Keep history in Git and PRs. Name modules for capabilities, not
+  versions, tickets or phases.
