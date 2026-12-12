@@ -303,3 +303,88 @@ def test_replay_links_a_shift_to_its_ions_and_clears_it_on_failed_read(
     start.click()
     expect(page.locator("#analysis-job-message")).to_contain_text("已完成的 Thermo RAW")
     expect(result).to_be_hidden()
+
+
+def test_response_watch_only_adds_completed_injections_and_stops_on_edit(
+    workbench, tmp_path, monkeypatch
+):
+    from xic_extractor.applications import response_series
+    from xic_extractor.diagnostics.response_monitor import Injection, Signal
+    from xic_extractor.raw.errors import AcquisitionInProgress
+
+    page = workbench
+    folder = tmp_path / "batch"
+    folder.mkdir()
+    for i in range(1, 5):
+        (folder / f"QC{i}.raw").touch()
+    reads = []
+
+    def read(path, role, dll, targets):
+        reads.append(path.stem)
+        if path.stem == "QC5" and not path.stat().st_size:
+            raise AcquisitionInProgress()
+        number = int(path.stem[-1])
+        area = 50 if number == 5 else 100
+        return Injection(
+            path.name,
+            f"2026-01-0{number + 1}T00:00",
+            role,
+            "Test",
+            ((0.0, 5.0),),
+            tuple(Signal(area, 12) for t in targets),
+            (),
+            0,
+            0,
+        )
+
+    monkeypatch.setattr(response_series, "_measure_file", read)
+    page.locator("#open-tools").click()
+    page.get_by_role("button", name="相對靈敏度", exact=True).click()
+    page.get_by_label("監測資料夾", exact=True).fill(str(folder))
+    page.evaluate("""() => {
+      const original = window.setInterval;
+      window.setInterval = (fn,ms,...args) => {
+        if (ms === 30000) window.tickMonitor = fn;
+        return original(fn,ms,...args);
+      };
+    }""")
+    page.get_by_role("button", name="開始自動監測").click()
+    result = page.get_by_role("region", name="內標訊號比較")
+    expect(result).to_contain_text("共 4 針")
+
+    def tick():
+        page.evaluate("() => window.tickMonitor()")
+
+    with page.expect_response("**/api/response/status"):
+        tick()
+    assert len(reads) == 4
+    next_file = folder / "QC5.raw"
+    next_file.touch()
+    tick()
+    expect(result).to_contain_text("等候 RAW 完成")
+    expect(result).to_contain_text("共 4 針")
+    next_file.write_bytes(b"complete")
+    tick()
+    expect(result).to_contain_text("共 5 針")
+    expect(result.locator(".rs-series tr[aria-current]")).to_contain_text("50%")
+    expect(result.locator(".rs-series tr[aria-current] td.rs-low")).to_contain_text(
+        "支偏低"
+    )
+    assert len(reads) == 6
+    page.get_by_role("button", name="停止自動監測").click()
+    (folder / "QC6.raw").touch()
+    tick()
+    expect(result).to_contain_text("共 5 針")
+    assert len(reads) == 6
+    page.get_by_role("button", name="開始自動監測").click()
+    expect(result).to_contain_text("共 6 針")
+    page.locator("#response-options summary").click()
+    page.get_by_label("樣本檔名前綴").fill("A_")
+    expect(result).to_be_hidden()
+    expect(page.get_by_role("button", name="開始自動監測")).to_be_visible()
+    prior = tmp_path / "QC0.raw"
+    prior.touch()
+    page.get_by_label("歷史 QC RAW").fill(str(prior))
+    page.get_by_role("button", name="檢查訊號").click()
+    expect(result.locator(".rs-detail")).to_contain_text("QC0.raw")
+    assert reads[-1] == "QC0" and len(reads) == 8

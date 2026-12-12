@@ -1,18 +1,20 @@
 import { selectView } from "./analysis_setup.js";
 import { analysis, state } from "./analysis_state.js";
 import { $, bindJobButton, el, focusField, status } from "./analysis_ui.js";
+import { bindResponse } from "./response_monitor.js";
 
-export const toolJobs = new Set(["timeline", "replay", "exclusion"]);
+export const toolJobs = new Set(["timeline", "replay", "response", "exclusion"]);
 
 function statusMode(mode) {
   $("tool-replay").hidden = mode !== "replay";
+  $("tool-response").hidden = mode !== "response";
   $("status-batch").hidden = mode !== "timeline";
   for (const button of document.querySelectorAll("[data-status-mode]"))
     button.setAttribute("aria-pressed", String(button.dataset.statusMode === mode));
 }
 
 export function showTool(tool) {
-  if (tool === "replay") {
+  if (tool === "replay" || tool === "response") {
     statusMode(tool);
     tool = "timeline";
   }
@@ -33,7 +35,7 @@ export const toolShown = (tool) =>
   document.body.dataset.mode === "setup" &&
   !$(`tool-${tool}`).hidden &&
   (tool !== "timeline" || !$("status-batch").hidden) &&
-  (tool !== "replay" || !$("tool-timeline").hidden);
+  (!["replay", "response"].includes(tool) || !$("tool-timeline").hidden);
 
 function readerReady() {
   const reader = state.config.thermo_reader;
@@ -49,6 +51,7 @@ function failure(id, message) {
 }
 
 export function bindTools() {
+  bindResponse(readerReady);
   $("open-tools").onclick = () => openTools();
   for (const button of document.querySelectorAll("[data-status-mode]"))
     button.onclick = () => statusMode(button.dataset.statusMode);

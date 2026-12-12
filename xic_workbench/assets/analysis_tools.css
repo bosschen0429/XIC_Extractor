@@ -435,6 +435,87 @@
   color: var(--accent);
   border-color: var(--accent-line);
 }
+#tool-response .tool-head,
+#tool-response .tool-result-head {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+#tool-response :is(p, summary) { margin: 0; }
+#tool-response summary { cursor: pointer; color: var(--accent); }
+#tool-response :is(form, details[open], .tool-result, .rs-detail) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.625rem;
+  min-width: 0;
+}
+#response-result {
+  border-top: 1px solid var(--line);
+  padding-top: 1rem;
+}
+#response-result :is(th, td):not(:first-child) {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  padding: 0.25rem 0.4rem;
+}
+#response-result :is(p, strong, .rs-info, th) { overflow-wrap: anywhere; }
+#response-result .rs-series {
+  max-height: 22rem;
+  overflow: auto;
+}
+#response-result .rs-series thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--field);
+  min-width: 5.6rem;
+}
+#response-result .rs-series tr > :first-child {
+  position: sticky;
+  left: 0;
+  background: var(--field);
+  max-width: 16rem;
+  white-space: normal;
+}
+#response-result .rs-series thead th:first-child { z-index: 2; }
+#response-result .rs-series .review-link {
+  height: auto;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  overflow-wrap: anywhere;
+  white-space: normal;
+  text-align: left;
+}
+#response-result .rs-series small {
+  display: block;
+  color: var(--muted);
+  white-space: nowrap;
+}
+#response-state:empty { display: none; }
+#response-result .rs-series tbody td:first-child { min-width: 7.4rem; }
+#response-result .rs-series tr > :nth-child(2) { white-space: normal; min-width: 6.6rem; }
+#response-result .rs-series td span { display: block; padding: 0.05rem 0.25rem; }
+#response-result .rs-series tr[aria-current] > td:not(.rs-low, .rs-caution) {
+  background: var(--accent-soft);
+}
+#response-result .rs-series tr[aria-current] > td:first-child {
+  box-shadow: inset 3px 0 var(--accent);
+}
+#response-result .rs-low {
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+#response-result .rs-caution { color: var(--warn); font-weight: 650; }
+#response-result .rs-detail { margin-top: 0.5rem; }
+#response-result .rs-info {
+  color: var(--muted);
+  font-size: 0.8125rem;
+  line-height: 1.65;
+}
 .ms-replay {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

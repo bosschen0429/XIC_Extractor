@@ -23,6 +23,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from xic_extractor.raw.binary_reader import InstrumentTrace
+    from xic_extractor.raw.reader import ReplayMethod
     from xic_extractor.spectra.ms1_scan_index import MS1Scan
 
 
@@ -75,24 +76,27 @@ def replay_payload(
     }
 
 
+def reference_panel(method: ReplayMethod, end: float) -> ReferencePanel:
+    if method.model != "Orbitrap Fusion Lumos" or abs(end - 60.0) > 0.1:
+        raise ValueError("目前只支援約 60 分鐘的 Orbitrap Fusion Lumos 方法。")
+    if method.easy_ic and method.filters == {
+        "FTMS + p ESI Full ms [197.0777-800.0000]"
+    }:
+        return OIL
+    if not method.easy_ic and method.filters == {
+        "FTMS + p ESI Full ms [240.0000-1000.0000]"
+    }:
+        return TISSUE
+    raise ValueError("這支 RAW 的 MS1 掃描或校正設定不符合油樣或組織參考組。")
+
+
 def replay_raw(path: Path, dll_dir: Path) -> dict[str, Any]:
     if path.suffix.lower() != ".raw" or not path.is_file():
         raise ValueError("請選擇已完成的 Thermo RAW 檔案。")
     with open_raw(path, dll_dir) as handle:
         method = handle.completed_ms1_method()
         _, end = handle.acquisition_rt_bounds()
-        if method.model != "Orbitrap Fusion Lumos" or abs(end - 60.0) > 0.1:
-            raise ValueError("目前只支援約 60 分鐘的 Orbitrap Fusion Lumos 方法。")
-        if method.easy_ic and method.filters == {
-            "FTMS + p ESI Full ms [197.0777-800.0000]"
-        }:
-            panel = OIL
-        elif not method.easy_ic and method.filters == {
-            "FTMS + p ESI Full ms [240.0000-1000.0000]"
-        }:
-            panel = TISSUE
-        else:
-            raise ValueError("這支 RAW 的 MS1 掃描或校正設定不符合油樣或組織參考組。")
+        panel = reference_panel(method, end)
         scans = handle.read_ms1_scan_index(centroid=True)
     traces = read_raw_instrument_traces(path, dll_dir, with_times=True)
     return replay_payload(path.name, panel, scans, end, traces, method.gradient)

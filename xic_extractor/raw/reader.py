@@ -30,7 +30,11 @@ from xic_extractor.raw.centroid_index import (
     vendor_apex_flags,
     write_centroid_index,
 )
-from xic_extractor.raw.errors import RawReaderError, RawReaderOpenError
+from xic_extractor.raw.errors import (
+    AcquisitionInProgress,
+    RawReaderError,
+    RawReaderOpenError,
+)
 from xic_extractor.raw.superwindow_source import RawSuperWindowSource
 from xic_extractor.samples.injection_timeline import (
     InjectionHeader,
@@ -492,7 +496,7 @@ class RawFileHandle:
         """Read acquisition settings for replay of a closed RAW."""
         raw = self._raw_file
         if raw.InAcquisition:
-            raise ValueError("RAW 仍在採集，請選擇已完成的檔案。")
+            raise AcquisitionInProgress("RAW 仍在採集，請選擇已完成的檔案。")
         filters = {
             str(item.ToString())
             for item in raw.GetFilters()

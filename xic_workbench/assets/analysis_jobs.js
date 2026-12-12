@@ -54,6 +54,7 @@ const jobNames = {
   exclusion: "DDA 排除清單",
   timeline: "儀器狀態",
   replay: "MS1 偏移回放",
+  response: "相對靈敏度",
   statistics: "統計",
 };
 const jobPage = { targeted: "targeted", curation: "untargeted", statistics: "untargeted" };
@@ -172,7 +173,7 @@ export function renderJob() {
     $("analysis-progress").max = job.total;
     $("analysis-progress").value = job.completed;
   } else $("analysis-progress").removeAttribute("value");
-  $("analysis-stop").hidden = !snapshot.running || toolJobs.has(job.kind);
+  $("analysis-stop").hidden = !snapshot.running || (toolJobs.has(job.kind) && !job.cancellable);
   $("analysis-stop").disabled = !snapshot.canCancel;
   const filesOpen = $("analysis-job-outputs").querySelector("details")?.open;
   $("analysis-job-outputs").replaceChildren();
@@ -202,6 +203,11 @@ async function completeJob(snapshot, job, resumed) {
       curationPublished(snapshot.results.curation);
       if (!curationResultShown())
         done(`整理矩陣完成：${snapshot.results.curation.output_dir}`);
+    } else if (job.kind === "response" && !showingTool) {
+      const result = snapshot.results.response;
+      const latest = result.rows.at(-1);
+      if (latest?.low_count && !result.waiting.length)
+        status(`${latest.name} 有 ${latest.low_count} 支內標偏低，請查看「相對靈敏度」。`);
     } else if (job.kind !== "samples" && !showingTool) {
       done(`${jobNames[job.kind]}完成。`);
     }

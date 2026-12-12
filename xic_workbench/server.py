@@ -100,6 +100,10 @@ _ASSETS = {
         "text/javascript; charset=utf-8",
     ),
     "/assets/mass_replay.js": ("mass_replay.js", "text/javascript; charset=utf-8"),
+    "/assets/response_monitor.js": (
+        "response_monitor.js",
+        "text/javascript; charset=utf-8",
+    ),
     "/assets/analysis_statistics.js": (
         "analysis_statistics.js",
         "text/javascript; charset=utf-8",

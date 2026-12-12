@@ -338,7 +338,9 @@ function bindShell() {
     } else if (event.key === "Enter") {
       event.preventDefault();
       if (!isBusy() && !showingResult())
-        (state.view === "tools" ? document.querySelector(".tool-panel:not([hidden]) .tool-head .primary") : $(`${state.view}-start`))?.click();
+        (state.view === "tools"
+          ? [...document.querySelectorAll(".tool-panel .tool-head .primary")].find(node => node.checkVisibility())
+          : $(`${state.view}-start`))?.click();
     } else if (
       event.key.toLowerCase() === "s" &&
       ["targeted", "untargeted"].includes(state.view)

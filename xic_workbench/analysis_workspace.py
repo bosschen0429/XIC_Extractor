@@ -203,6 +203,7 @@ class AnalysisWorkspace:
         self._result_versions: dict[str, str] = {}
         self._available: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
             "paths/validate": self._paths_validate,
+            "response/status": self._response_status,
             "preferences": partial(write_preferences, config_dir=self.config_dir),
             "thermo-reader/status": self._check_thermo_reader,
             "method": self._method,
@@ -424,6 +425,13 @@ class AnalysisWorkspace:
         from xic_workbench.statistics import describe_statistics
 
         return describe_statistics(values)
+
+    def _response_status(self, values: dict[str, Any]) -> dict[str, Any]:
+        from xic_extractor.applications.response_series import response_files
+        from xic_workbench.jobs import response_inputs
+
+        files = response_files(*response_inputs(values))
+        return {"revisions": {str(path): rev for path, rev in files.items()}}
 
     def _paths_validate(self, values: dict[str, Any]) -> dict[str, Any]:
         return _validate_path(str(values.get("path", "")), values.get("kind"))

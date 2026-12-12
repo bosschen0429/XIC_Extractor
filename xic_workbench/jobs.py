@@ -19,6 +19,7 @@ from xic_extractor.configuration.execution_profile import load_execution_profile
 from xic_workbench.errors import WorkspaceBusy
 
 if TYPE_CHECKING:
+    from xic_extractor.applications.response_series import ResponseSeries
     from xic_extractor.applications.untargeted.full_analysis import FullAnalysisRequest
     from xic_extractor.configuration.loader import PreparedTargetedConfig
     from xic_extractor.configuration.models import Target
@@ -60,6 +61,7 @@ class AnalysisJobs:
         self._pending: Future[None] | None = None
         self._cancel = threading.Event()
         self._runner: Any = None
+        self._response: ResponseSeries | None = None
         self._results: dict[str, dict[str, Any]] = {}
         self._observed_completion: str | None = None
 
@@ -126,6 +128,7 @@ class AnalysisJobs:
             "exclusion",
             "timeline",
             "replay",
+            "response",
             "statistics",
         }:
             raise ValueError("不支援此工作類型。")
@@ -145,7 +148,7 @@ class AnalysisJobs:
             else:
                 run = partial(self._run, kind, values)
             self._cancel.clear()
-            if kind == "replay":
+            if kind in {"replay", "response"}:
                 self._results.pop(kind, None)
             self._runner = runner
             self._current = {
@@ -158,7 +161,8 @@ class AnalysisJobs:
                 "message": "",
                 "started_at": time.time(),
                 "available_outputs": [],
-                "cancellable": kind in {"targeted", "untargeted", "samples"},
+                "cancellable": kind
+                in {"targeted", "untargeted", "samples", "response"},
             }
             if kind == "samples":
                 self._current["page"] = values.get("page") or "untargeted"
@@ -329,6 +333,17 @@ class AnalysisJobs:
 
             self._progress(0, 0, "執行統計")
             return run_statistics(values)
+        if kind == "response":
+            from xic_extractor.applications.response_series import ResponseSeries
+
+            if self._response is None:
+                self._response = ResponseSeries()
+            return self._response.inspect(
+                *response_inputs(values),
+                Path(_text(values.get("dll_dir"), "RawFileReader DLL 資料夾")),
+                self._progress,
+                self._cancel.is_set,
+            )
         if kind == "replay":
             from xic_extractor.applications.mass_replay import replay_raw
 
@@ -576,6 +591,14 @@ def present_untargeted_result(result: dict[str, Any]) -> dict[str, Any]:
             )
             result["overview_warning"] = "矩陣已發布；完成時未能載入檢閱摘要。"
     return result
+
+
+def response_inputs(values: dict[str, Any]) -> tuple[Path, str, Path | None]:
+    return (
+        Path(_text(values.get("raw_dir"), "監測資料夾")),
+        str(values.get("prefix") or "").strip(),
+        _optional_path(values.get("reference_file")),
+    )
 
 
 def _optional_path(value: object) -> Path | None:
