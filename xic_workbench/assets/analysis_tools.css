@@ -528,6 +528,14 @@
   stroke: var(--surface);
   stroke-width: 2;
 }
+.ms-replay .mr-plot line.mr-high {
+  stroke: var(--danger);
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+.ms-replay .mr-plot circle.mr-high {
+  fill: var(--danger);
+}
 .ms-replay .mr-controls input[type="range"] {
   flex: 1;
   width: auto;
@@ -547,6 +555,20 @@
   gap: 0.25rem;
   padding: 0.5rem 0.625rem;
   border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+.ms-replay .mr-reading .mr-high,
+.ms-replay .mr-ions > .mr-high,
+.ms-replay .timeline-table td.mr-high {
+  color: var(--danger);
+  background: var(--danger-soft);
+  font-weight: 700;
+}
+.ms-replay .mr-ions > .mr-high {
+  border-color: var(--danger);
+}
+.ms-replay .mr-reading .mr-high {
+  padding: 0.125rem 0.375rem;
   border-radius: var(--radius-sm);
 }
 .ms-replay .mr-jumps {
@@ -573,4 +595,7 @@
 @media (forced-colors: active) {
   .ms-replay .mr-plot line, .ms-replay .mr-curve { stroke: CanvasText; }
   .ms-replay .mr-plot text { fill: CanvasText; }
+  .ms-replay .mr-plot line.mr-high { stroke: Highlight; }
+  .ms-replay .mr-plot circle.mr-high { fill: Highlight; }
+  .ms-replay .mr-high:not(svg *) { text-decoration: underline double; }
 }

@@ -88,9 +88,24 @@ def test_replay_links_a_shift_to_its_ions_and_clears_it_on_failed_read(
 
     path = tmp_path / "qc.raw"
     path.touch()
+    references = np.array([371.102096558, 391.285232544])
+    offsets = [
+        (12, 12),
+        (12, 12),
+        (-10, -10),
+        (10, 10),
+        (-9.99, -9.99),
+        (10, -9.999),
+    ]
     scans = [
-        MS1Scan(n, n / 12, np.array([371.10655, 391.28993]), np.ones(2))
-        for n in range(6)
+        MS1Scan(
+            3 * i + n,
+            i / 4 + n / 12,
+            references * (1 + np.array(ppm) * 1e-6),
+            np.ones(2),
+        )
+        for i, ppm in enumerate(offsets)
+        for n in range(3)
     ]
     raw = SimpleNamespace(
         completed_ms1_method=lambda: ReplayMethod(
@@ -121,7 +136,9 @@ def test_replay_links_a_shift_to_its_ions_and_clears_it_on_failed_read(
     start.click()
     result = page.get_by_role("region", name="MS1 回放結果")
     expect(result).to_contain_text("1 段持續偏移")
-    expect(result).to_contain_text("2 / 240")
+    expect(result).to_contain_text("5 / 240")
+    expect(result.locator(".mr-plot line.mr-high")).to_have_count(1)
+    expect(result.locator(".mr-plot circle.mr-high:not(.mr-point)")).to_have_count(2)
     instrument = result.get_by_role("group", name="區間儀器讀值")
     expect(instrument).to_contain_text("987 psi")
     expect(instrument).to_contain_text("0.5 → 30 %B")
@@ -131,6 +148,22 @@ def test_replay_links_a_shift_to_its_ions_and_clears_it_on_failed_read(
     expect(instrument).to_contain_text("32.00 °C")
     expect(instrument).to_contain_text("3 張")
     expect(instrument).to_contain_text("間隔 5.00 s")
+    slider.press("ArrowRight")
+    for expected in ("-10.00", "+10.00"):
+        slider.press("ArrowRight")
+        expect(result.locator(".mr-reading .mr-high")).to_contain_text(expected)
+        expect(result.locator(".mr-reading")).to_contain_text("單點警示")
+        expect(result.locator(".mr-point.mr-high")).to_have_count(1)
+        expect(result.locator(".mr-ions .mr-high")).to_have_count(2)
+    slider.press("ArrowRight")
+    expect(result.locator(".mr-reading")).to_contain_text("-9.99 ppm")
+    expect(result.locator(".mr-high", has_text="-9.99")).to_have_count(0)
+    expect(result.locator(".mr-point.mr-high")).to_have_count(0)
+    slider.press("ArrowRight")
+    expect(result.locator(".mr-reading")).to_contain_text("無法判讀")
+    expect(result.locator(".mr-ions")).to_contain_text("-9.999")
+    expect(result.locator(".mr-ions .mr-high")).to_have_count(1)
+    expect(result.locator("tbody td.mr-high")).to_have_count(13)
     slider.press("End")
     expect(result).to_contain_text("此段無 MS1 掃描")
     expect(instrument).not_to_contain_text("876 psi")

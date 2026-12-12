@@ -1,7 +1,14 @@
 import { el as element } from "./analysis_ui.js";
 
 const minutes = (seconds) => (seconds / 60).toFixed(2);
-const signed = (n) => (n == null ? "—" : (n > 0 ? "+" : "") + n.toFixed(2));
+const warningPpm = 10;
+const isHigh = (ppm) => ppm != null && Math.abs(ppm) >= warningPpm;
+function signed(n) {
+  if (n == null) return "—";
+  const digits = !isHigh(n) && isHigh(Number(n.toFixed(2))) ? 3 : 2;
+  return (n > 0 ? "+" : "") + n.toFixed(digits);
+}
+const warningLabel = (w) => w.alert ? "持續偏移" : isHigh(w.ppm) ? "單點警示" : "";
 const fixed = (n, digits) => n == null ? "—" : n.toFixed(digits);
 
 function instrumentReadings(host, w, gradient) {
@@ -79,8 +86,17 @@ function plot(svg, data, index) {
   for (let sec = 0; sec <= last; sec += width < 540 ? 900 : 600)
     marks.push(svgNode("text", {x:x(sec), y:bottom+21, "text-anchor":"middle"}, sec / 60));
   let path = "";
+  const warnings = [];
   windows.forEach((w, i) => {
     if (w.ppm == null) return;
+    if (isHigh(w.ppm)) {
+      const sameSide = (other) => isHigh(other?.ppm) && other.ppm * w.ppm > 0;
+      const prev = windows[i-1];
+      if (sameSide(prev))
+        warnings.push(line(x(prev.end), y(prev.ppm), x(w.end), y(w.ppm), "mr-high"));
+      else if (!sameSide(windows[i+1]))
+        warnings.push(svgNode("circle", {cx:x(w.end), cy:y(w.ppm), r:3.5, class:"mr-high"}));
+    }
     if (windows[i-1]?.ppm == null && windows[i+1]?.ppm == null) {
       marks.push(svgNode("circle", {cx:x(w.end), cy:y(w.ppm), r:2, class:"mr-dot"}));
     } else {
@@ -90,7 +106,7 @@ function plot(svg, data, index) {
   marks.push(svgNode("path", {d:path, class:"mr-curve"}));
   const cursor = line(0, top, 0, bottom, "mr-cursor");
   const dot = svgNode("circle", {r:5, class:"mr-point"});
-  svg.replaceChildren(...marks, cursor, dot);
+  svg.replaceChildren(...marks, ...warnings, cursor, dot);
   function highlight(i) {
     const w = windows[i];
     cursor.setAttribute("x1", x(w.end));
@@ -98,6 +114,7 @@ function plot(svg, data, index) {
     dot.setAttribute("cx", x(w.end));
     dot.setAttribute("cy", y(w.ppm ?? 0));
     dot.setAttribute("visibility", w.ppm == null ? "hidden" : "visible");
+    dot.classList.toggle("mr-high", isHigh(w.ppm));
   }
   highlight(index);
   return {highlight, nearest: (clientX) => {
@@ -107,6 +124,8 @@ function plot(svg, data, index) {
 }
 
 function evidenceTable(data) {
+  const ppmCell = (value) =>
+    element("td", signed(value), isHigh(value) ? "num mr-high" : "num");
   const details = element("details");
   details.append(element("summary", "各區間的掃描、LC 讀值與離子偏差"));
   const scroll = element("div", undefined, "table-scroll");
@@ -119,10 +138,11 @@ function evidenceTable(data) {
   const body = table.createTBody();
   for (const w of data.windows) {
     const row = body.insertRow();
-    for (const value of [minutes(w.end), signed(w.ppm), w.alert ? "偏移" : "",
-      w.scan_count, w.last_scan ?? "—", fixed(w.interval_s, 2), fixed(w.pressure_psi, 0),
-      fixed(w.temperature_c, 2), ...w.ions.map(signed)])
+    row.append(element("td", minutes(w.end), "num"), ppmCell(w.ppm));
+    for (const value of [warningLabel(w), w.scan_count, w.last_scan ?? "—",
+      fixed(w.interval_s, 2), fixed(w.pressure_psi, 0), fixed(w.temperature_c, 2)])
       row.append(element("td", value, "num"));
+    row.append(...w.ions.map(ppmCell));
   }
   scroll.append(table);
   details.append(scroll);
@@ -146,7 +166,8 @@ export function renderReplay(host, data) {
     (100 * ready / windows.length).toFixed(1) + "%）"));
   const label = element("div", undefined, "mr-heading");
   label.append(element("strong", "相對參考組的質量偏差 (ppm)"),
-    element("span", "RT (min) · 橙底為提醒，灰底為無法判讀", "subtle"));
+    element("span", "RT (min) · 紅色 |偏差| ≥ " + warningPpm +
+      " ppm · 橙底 持續偏移 · 灰底 無法判讀", "subtle"));
   const svg = svgNode("svg", {class:"mr-plot", role:"img", "aria-label":"質量偏差隨 RT 的變化"});
   const seek = element("input");
   seek.type = "range";
@@ -178,8 +199,10 @@ export function renderReplay(host, data) {
     graph?.highlight(index);
     const status = !w.scan_count ? "此段無 MS1 掃描" :
       w.ppm == null ? "參考不足或不一致" : signed(w.ppm) + " ppm";
-    reading.replaceChildren(element("strong", "RT " + minutes(w.end) + " min　" + status),
-      element("span", w.alert ? "持續偏移" : w.ppm == null ? "無法判讀" : "未觸發持續偏移提醒"));
+    const current = element("strong", "RT " + minutes(w.end) + " min　");
+    current.append(element("span", status, isHigh(w.ppm) ? "mr-high" : ""));
+    reading.replaceChildren(current, element("span",
+      warningLabel(w) || (w.ppm == null ? "無法判讀" : "未觸發持續偏移提醒")));
     reading.dataset.attention = String(w.alert);
     if (w.supplemented) reading.append(element("span", "已搜尋探索性補充候選", "subtle"));
     reading.append(element("span", "前 " + seconds + " 秒 · 間隔與 LC 讀值取中位數", "subtle mr-scope"));
@@ -188,6 +211,7 @@ export function renderReplay(host, data) {
     w.ions.forEach((value, i) => {
       if (!w.supplemented && i >= data.primary_count) return;
       const cell = element("div");
+      cell.classList.toggle("mr-high", isHigh(value));
       cell.append(element("span", (i >= data.primary_count ? "補 " : "") + "m/z " +
         data.references[i].toFixed(5), "subtle"), element("strong", signed(value)));
       ions.append(cell);
@@ -197,7 +221,7 @@ export function renderReplay(host, data) {
     stop();
     display(selected = index);
   }
-  if (groups.length) jumps.append(element("span", "跳至提醒 (min)", "subtle"));
+  if (groups.length) jumps.append(element("span", "跳至持續偏移 (min)", "subtle"));
   for (const group of groups) {
     const b = element("button", minutes(windows[group.start].end));
     b.type = "button";
@@ -219,8 +243,8 @@ export function renderReplay(host, data) {
   };
   svg.onpointerleave = () => display(selected);
   svg.onclick = (e) => { if (graph) choose(graph.nearest(e.clientX)); };
-  const note = element("p", "每 " + seconds + " 秒彙整一次，連續兩段同向達 ±" + limit +
-    " ppm 才提醒。虛線為提醒門檻，— 表示缺值。只反映相對偏移，無法判定整機合格。", "subtle");
+  const note = element("p", "每 " + seconds + " 秒彙整一次。連續兩段同向達 ±" + limit +
+    " ppm（虛線）列為持續偏移。— 表示缺值。只反映相對偏移，無法判定整機合格。", "subtle");
   host.classList.add("ms-replay");
   host.hidden = false;
   host.replaceChildren(heading, summary, reading, instrument, label, svg, row, ions);
