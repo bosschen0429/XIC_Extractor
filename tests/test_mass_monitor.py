@@ -7,6 +7,7 @@ import pytest
 
 from xic_extractor.applications.mass_replay import replay_payload, replay_raw
 from xic_extractor.diagnostics.mass_monitor import (
+    TISSUE,
     ReferenceIon,
     ReferencePanel,
     mass_windows,
@@ -91,6 +92,21 @@ def test_supplement_only_fills_the_30_to_40_minute_gap_and_preserves_disagreemen
     assert [w.ppm for w in windows[119:122]] == [None, 0, None]
     assert [w.supplemented for w in windows[119:122]] == [False, True, False]
     assert [w.ppm for w in windows[159:161]] == [0, None]
+
+
+def test_sparse_tissue_windows_need_support_outside_the_741_isotope_series():
+    def shifted(*masses):
+        return [mz * (1 + 12e-6) for mz in masses]
+
+    scans = [
+        *block(147, *shifted(741.75201416, 742.08605957, 742.75454712)),
+        *block(148, *shifted(321.13191223, 741.75201416)),
+        *block(149, *shifted(321.13191223, 741.75201416)),
+    ]
+    a, b, c = list(mass_windows(scans, TISSUE, end_min=37.5))[-3:]
+    assert a.ppm is None
+    assert b.ppm == pytest.approx(12, abs=0.001)
+    assert not b.alert and c.alert
 
 
 @pytest.mark.parametrize(

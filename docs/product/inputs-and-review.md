@@ -27,6 +27,12 @@ Sample metadata 描述樣本身份、注射順序、角色、批次與排除名�
 
 工作台「工具 → 儀器狀態 → MS1 偏移回放」只讀已完成的 RAW。以儀器記錄的正離子 Full MS centroid 比較[參考組](../../xic_extractor/diagnostics/mass_monitor.py)，不套用定量的 Easy-IC 還原。讀取、判斷和顯示分別由 RAW reader、`mass_windows` 與工作台負責。批次檢查仍只讀檔頭與類比通道。
 
+### 方法參考
+
+每張 MS1 在搜尋中心 ±40 ppm 內須恰有一個峰且強度為正。每個完整 15 秒區間至少有三張符合，才以其中位數計算該離子相對於參考值的偏差。六個主要訊號中，至少兩個且超過半數落在可用偏差中位數 ±3 ppm 內，才顯示這些一致訊號的中位數。連續兩個完整區間同向且各達 8 ppm 才提醒持續偏移，缺值中斷計數。
+
+組織在 RT 30–40 分鐘常缺少主要訊號。只在該段主要訊號不足兩個時加入補充候選，已有分歧時不靠補充票數覆蓋。741.7520、742.0861、742.4206 和 742.7546 間隔約 0.334 m/z 且常同時出現，僅取 741.7520 代表這一串。321.1319 可在後段與它互證。時段按原始 RT 判斷，不保證其他梯度也適用。
+
 ### 同一區間的儀器讀值
 
 移動游標可預覽該區間的掃描、LC 讀值與質量偏移。點選曲線、拖曳滑桿或跳至提醒可選定時間。RT 標示該 15 秒區間的終點。即使沒有可用的參考離子，仍顯示有記錄的掃描與 LC 數值。
@@ -48,7 +54,7 @@ Sample metadata 描述樣本身份、注射順序、角色、批次與排除名�
 - [Fisher Chemical 背景離子表，表 10](https://www.fishersci.fi/content/dam/fssite/eu/brands/f/fisher-chemical/22639_aem_fisher_chemical/pdf/22639_Contamination_Ions_Poster.pdf.coredownload.pdf#page=1) 列出環矽氧烷系列。371.1012 與 355.0699 可分別對應 D5 的質子化離子和失去甲烷的碎片，297.0824 可對應 D4。前兩者可能同源，不能視為兩種已獨立確認的化合物。
 - [華盛頓大學 ESI 背景離子表](https://www.proteomicsresource.washington.edu/resources/cores/esi_background_ions_repeat_units/) 在 391.2843 同時列出 DIOP、DEHP 和 DnOP。MS1 無法區分這些鄰苯二甲酸酯異構物。
 - 油樣 256.2635 與 425.3625 可分別對照 [Palmitamide 的實驗質譜](https://pmc.ncbi.nlm.nih.gov/articles/PMC10603805/) 和 [MassBank 的 DINCH 譜圖](https://massbank.eu/MassBank/RecordDisplay?id=MSBNK-UFZ-WANA411505070APH)。
-- 組織組兩支短 Blank 都可見約 362.928、430.915、498.903 的系列，間隔約 67.987 Da，與[甲酸鈉簇](https://masspec.scripps.edu/learn/2018-short-course-slides.pdf#page=193)相符。油樣 470.41953、組織 509.85018 與四個探索性補充離子保留「未指認」。
+- 組織組兩支短 Blank 都可見約 362.928、430.915、498.903 的系列，間隔約 67.987 Da，與[甲酸鈉簇](https://masspec.scripps.edu/learn/2018-short-course-slides.pdf#page=193)相符。油樣 470.41953、組織 509.85018 與探索性補充離子保留「未指認」。
 
 ### 參考值與限制
 

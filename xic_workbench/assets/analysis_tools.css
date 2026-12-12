@@ -604,18 +604,18 @@
 .ms-replay .mr-ions {
   container-type: inline-size;
   display: grid;
-  grid-template-columns: repeat(12, minmax(0, 1fr));
+  grid-template-columns: repeat(30, minmax(0, 1fr));
   gap: 0.5rem;
 }
 .ms-replay .mr-ions > div {
   display: grid;
-  grid-column: span 2;
+  grid-column: span 5;
   gap: 0.25rem;
   padding: 0.5rem 0.625rem;
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
 }
-.ms-replay .mr-ions > .mr-extra { grid-column: span 3; }
+.ms-replay .mr-ions > .mr-extra { grid-column: span 6; }
 .ms-replay .mr-ion-label {
   color: var(--ink);
   font-weight: 600;
@@ -642,11 +642,10 @@
 }
 .ms-replay .mr-names .num { text-align: right; }
 @container (max-width: 52rem) {
-  .ms-replay .mr-ions > div { grid-column: span 4; }
-  .ms-replay .mr-ions > .mr-extra { grid-column: span 6; }
+  .ms-replay .mr-ions > div { grid-column: span 10; }
 }
 @container (max-width: 28rem) {
-  .ms-replay .mr-ions > div { grid-column: span 6; }
+  .ms-replay .mr-ions > div { grid-column: span 15; }
 }
 @container (max-width: 18rem) {
   .ms-replay .mr-ions > div { grid-column: 1 / -1; }

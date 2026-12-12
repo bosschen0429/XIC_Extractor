@@ -98,7 +98,8 @@ TISSUE = ReferencePanel(
     ),
     (
         ReferenceIon(252.109350348, 252.110000610),
-        ReferenceIon(742.755503055, 742.754547119),
+        ReferenceIon(741.752014160, 741.752014160),
+        ReferenceIon(321.131912231, 321.131912231),
         ReferenceIon(815.713282180, 815.713348389),
         ReferenceIon(277.973260369, 277.972946166),
     ),
