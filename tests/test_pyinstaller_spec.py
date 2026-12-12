@@ -73,12 +73,12 @@ installed_distribution = next(
 )
 primary_entrypoint = next(
     entrypoint for entrypoint in installed_distribution.entry_points
-    if entrypoint.group == "console_scripts" and entrypoint.name == "xic-extractor"
+    if entrypoint.group == "console_scripts" and entrypoint.name == "xic-workbench"
 )
 if primary_entrypoint.value != "xic_workbench.cli:main":
-    raise RuntimeError(f"unexpected xic-extractor entry: {primary_entrypoint.value}")
+    raise RuntimeError(f"unexpected xic-workbench entry: {primary_entrypoint.value}")
 if primary_entrypoint.load() is not workbench_main:
-    raise RuntimeError("xic-extractor did not load the workbench entry")
+    raise RuntimeError("xic-workbench did not load the workbench entry")
 with contextlib.redirect_stdout(io.StringIO()):
     try:
         workbench_main(["--help"])
@@ -92,7 +92,7 @@ metadata_output.write_text(
         {
             "module_file": str(Path(workbench_cli.__file__).resolve()),
             "config_dir": str(config_io.CONFIG_DIR),
-            "xic_extractor_entry": primary_entrypoint.value,
+            "workbench_entry": primary_entrypoint.value,
         }
     ),
     encoding="utf-8",
@@ -472,7 +472,7 @@ def test_built_wheel_contains_workbench_and_matching_target_template(
     )
 
     metadata = json.loads(probe_metadata.read_text(encoding="utf-8"))
-    assert metadata["xic_extractor_entry"] == "xic_workbench.cli:main"
+    assert metadata["workbench_entry"] == "xic_workbench.cli:main"
     assert (
         Path(metadata["module_file"]).resolve().is_relative_to(install_target.resolve())
     )
