@@ -16,7 +16,7 @@ from tests.workbench_browser_fixtures import reader_ready as reader_ready
 from tests.workbench_browser_fixtures import workbench as workbench
 from tests.workbench_browser_fixtures import workbench_defaults as workbench_defaults
 from xic_extractor.applications import injection_timeline as publisher
-from xic_extractor.raw.reader import InstrumentTrace
+from xic_extractor.raw.reader import InstrumentTrace, ReplayMethod
 
 pytestmark = pytest.mark.browser_e2e
 pytest_plugins = ("tests.browser_diagnostics",)
@@ -93,15 +93,25 @@ def test_replay_links_a_shift_to_its_ions_and_clears_it_on_failed_read(
         for n in range(6)
     ]
     raw = SimpleNamespace(
-        completed_ms1_method=lambda: (
+        completed_ms1_method=lambda: ReplayMethod(
             "Orbitrap Fusion Lumos",
             {"FTMS + p ESI Full ms [197.0777-800.0000]"},
             True,
+            ((0.0, 0.5), (0.25, 0.5), (29.0, 30.0)),
         ),
         acquisition_rt_bounds=lambda: (0, 60),
         read_ms1_scan_index=lambda *, centroid: scans,
     )
     monkeypatch.setattr(mass_replay, "open_raw", lambda *_: nullcontext(raw))
+    traces = (
+        InstrumentTrace("CC_Temp °C", np.array([32.0]), np.array([0.1])),
+        InstrumentTrace(
+            "Pump_Pressure psi", np.array([876.0, 987.0]), np.array([0, 0.25])
+        ),
+    )
+    monkeypatch.setattr(
+        mass_replay, "read_raw_instrument_traces", lambda *a, **kw: traces
+    )
     page = workbench
     page.locator("#open-tools").click()
     page.get_by_role("button", name="MS1 偏移回放", exact=True).click()
@@ -112,8 +122,19 @@ def test_replay_links_a_shift_to_its_ions_and_clears_it_on_failed_read(
     result = page.get_by_role("region", name="MS1 回放結果")
     expect(result).to_contain_text("1 段持續偏移")
     expect(result).to_contain_text("2 / 240")
-    page.get_by_role("slider", name="回放時間").press("End")
-    expect(result).to_contain_text("參考不足或不一致")
+    instrument = result.get_by_role("group", name="區間儀器讀值")
+    expect(instrument).to_contain_text("987 psi")
+    expect(instrument).to_contain_text("0.5 → 30 %B")
+    slider = page.get_by_role("slider", name="回放時間")
+    slider.press("Home")
+    expect(instrument).to_contain_text("876 psi")
+    expect(instrument).to_contain_text("32.00 °C")
+    expect(instrument).to_contain_text("3 張")
+    expect(instrument).to_contain_text("間隔 5.00 s")
+    slider.press("End")
+    expect(result).to_contain_text("此段無 MS1 掃描")
+    expect(instrument).not_to_contain_text("876 psi")
+    expect(instrument).not_to_contain_text("32.00 °C")
     result.get_by_role("button", name="0.50").click()
     expect(result).to_contain_text("RT 0.50 min")
     expect(result).to_contain_text("+12.00 ppm")

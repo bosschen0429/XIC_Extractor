@@ -2,6 +2,28 @@ import { el as element } from "./analysis_ui.js";
 
 const minutes = (seconds) => (seconds / 60).toFixed(2);
 const signed = (n) => (n == null ? "—" : (n > 0 ? "+" : "") + n.toFixed(2));
+const fixed = (n, digits) => n == null ? "—" : n.toFixed(digits);
+
+function instrumentReadings(host, w, gradient) {
+  const cells = [];
+  function add(label, value) {
+    const cell = element("div");
+    cell.append(element("span", label, "subtle"), element("strong", value));
+    cells.push(cell);
+  }
+  const interval = w.interval_s == null ? "" : " · 間隔 " + fixed(w.interval_s, 2) + " s";
+  add("MS1 掃描 · " + w.scan_count + " 張",
+    w.last_scan == null ? "—" : "末張 #" + w.last_scan + interval);
+  add("泵壓", w.pressure_psi == null ? "—" : fixed(w.pressure_psi, 0) + " psi");
+  add("管柱溫度", w.temperature_c == null ? "—" : fixed(w.temperature_c, 2) + " °C");
+  const i = gradient.findIndex(([rt]) => rt * 60 >= w.end);
+  if (i > 0) {
+    const [start, from] = gradient[i-1], [end, to] = gradient[i];
+    add("方法梯度 · " + start + "–" + end + " min",
+      (from === to ? from : from + " → " + to) + " %B");
+  } else add("方法梯度", "—");
+  host.replaceChildren(...cells);
+}
 
 function svgNode(tag, attributes, text) {
   const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
@@ -86,17 +108,20 @@ function plot(svg, data, index) {
 
 function evidenceTable(data) {
   const details = element("details");
-  details.append(element("summary", "各區間與參考離子的偏差 (ppm)"));
+  details.append(element("summary", "各區間的掃描、LC 讀值與離子偏差"));
   const scroll = element("div", undefined, "table-scroll");
   const table = element("table", undefined, "timeline-table");
   const header = table.createTHead().insertRow();
-  for (const label of ["結束 RT (min)", "共同偏差", "提醒", ...data.references.map((v,i) =>
+  for (const label of ["結束 RT (min)", "偏差 (ppm)", "提醒", "MS1 張數", "末張編號",
+    "間隔 (s)", "泵壓 (psi)", "管柱溫度 (°C)", ...data.references.map((v,i) =>
     (i >= data.primary_count ? "補 " : "") + v.toFixed(5))])
     header.append(element("th", label));
   const body = table.createTBody();
   for (const w of data.windows) {
     const row = body.insertRow();
-    for (const value of [minutes(w.end), signed(w.ppm), w.alert ? "偏移" : "", ...w.ions.map(signed)])
+    for (const value of [minutes(w.end), signed(w.ppm), w.alert ? "偏移" : "",
+      w.scan_count, w.last_scan ?? "—", fixed(w.interval_s, 2), fixed(w.pressure_psi, 0),
+      fixed(w.temperature_c, 2), ...w.ions.map(signed)])
       row.append(element("td", value, "num"));
   }
   scroll.append(table);
@@ -133,6 +158,9 @@ export function renderReplay(host, data) {
   const row = element("div", undefined, "mr-controls");
   row.append(play, seek);
   const reading = element("div", undefined, "mr-reading");
+  const instrument = element("div", undefined, "mr-instrument");
+  instrument.setAttribute("role", "group");
+  instrument.setAttribute("aria-label", "區間儀器讀值");
   const ions = element("div", undefined, "mr-ions");
   const jumps = element("div", undefined, "mr-jumps");
   const longest = groups.reduce((a,b) => !a || b.end-b.start > a.end-a.start ? b : a, null);
@@ -148,11 +176,14 @@ export function renderReplay(host, data) {
     seek.value = index;
     seek.setAttribute("aria-valuetext", minutes(w.end) + " 分鐘");
     graph?.highlight(index);
-    const status = w.ppm == null ? "參考不足或不一致" : signed(w.ppm) + " ppm";
+    const status = !w.scan_count ? "此段無 MS1 掃描" :
+      w.ppm == null ? "參考不足或不一致" : signed(w.ppm) + " ppm";
     reading.replaceChildren(element("strong", "RT " + minutes(w.end) + " min　" + status),
       element("span", w.alert ? "持續偏移" : w.ppm == null ? "無法判讀" : "未觸發持續偏移提醒"));
     reading.dataset.attention = String(w.alert);
     if (w.supplemented) reading.append(element("span", "已搜尋探索性補充候選", "subtle"));
+    reading.append(element("span", "前 " + seconds + " 秒 · 間隔與 LC 讀值取中位數", "subtle mr-scope"));
+    instrumentReadings(instrument, w, data.gradient);
     ions.replaceChildren();
     w.ions.forEach((value, i) => {
       if (!w.supplemented && i >= data.primary_count) return;
@@ -192,7 +223,7 @@ export function renderReplay(host, data) {
     " ppm 才提醒。虛線為提醒門檻，— 表示缺值。只反映相對偏移，無法判定整機合格。", "subtle");
   host.classList.add("ms-replay");
   host.hidden = false;
-  host.replaceChildren(heading, summary, label, svg, row, reading, ions);
+  host.replaceChildren(heading, summary, reading, instrument, label, svg, row, ions);
   if (groups.length) host.append(jumps);
   host.append(note, evidenceTable(data));
   const resize = new ResizeObserver(() => { graph = plot(svg, data, selected); });

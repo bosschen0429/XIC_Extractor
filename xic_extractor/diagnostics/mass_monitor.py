@@ -8,6 +8,7 @@ A window uses only its own spectra and the preceding completed window.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from itertools import pairwise
 from math import floor, isfinite
 from statistics import median
 from typing import TYPE_CHECKING
@@ -19,6 +20,7 @@ from xic_extractor.mass_accuracy import mz_window, signed_ppm_error
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator
 
+    from xic_extractor.raw.binary_reader import InstrumentTrace
     from xic_extractor.spectra.ms1_scan_index import MS1Scan
 
 
@@ -74,6 +76,33 @@ class MassWindow:
     ppm: float | None
     alert: bool
     supplemented: bool
+    scan_count: int
+    last_scan: int | None
+    interval_s: float | None
+
+
+def channel_medians(
+    traces: tuple[InstrumentTrace, ...], label: str, count: int
+) -> list[float | None]:
+    """Use only observations in each complete window, without filling gaps."""
+    matches = [trace for trace in traces if trace.label == label]
+    if len(matches) != 1:
+        return [None] * count
+    trace = matches[0]
+    times = trace.times_min
+    if (
+        times is None
+        or len(times) != len(trace.values)
+        or not np.isfinite(times).all()
+        or np.any(times[1:] < times[:-1])
+    ):
+        return [None] * count
+    bounds = times.searchsorted(np.arange(count + 1) * WINDOW_SECONDS / 60)
+    result: list[float | None] = []
+    for left, right in pairwise(bounds):
+        value = float(np.median(trace.values[left:right])) if right > left else None
+        result.append(value if value is not None and isfinite(value) else None)
+    return result
 
 
 def consensus(values: tuple[float | None, ...]) -> float | None:
@@ -103,6 +132,7 @@ def mass_windows(
     targets = panel.references + panel.supplemental
     low, high = np.array([mz_window(mass, SEARCH_PPM) for mass, _ in targets]).T
     samples: list[list[float]] = [[] for _ in targets]
+    observed: list[MS1Scan] = []
     previous: float | None = None
     window = 0
 
@@ -126,8 +156,18 @@ def mass_windows(
             values = primary + (None,) * len(panel.supplemental)
         current = consensus(values)
         result = MassWindow(
-            end_seconds, values, current, persistent(previous, current), supplement
+            end_seconds,
+            values,
+            current,
+            persistent(previous, current),
+            supplement,
+            len(observed),
+            observed[-1].scan_number if observed else None,
+            median((b.rt - a.rt) * 60 for a, b in pairwise(observed))
+            if len(observed) > 1
+            else None,
         )
+        observed.clear()
         previous = current
         return result
 
@@ -144,6 +184,7 @@ def mass_windows(
             break
         while window < index:
             yield emit()
+        observed.append(scan)
         left = scan.masses.searchsorted(low)
         right = scan.masses.searchsorted(high, side="right")
         for i, pos in enumerate(left):

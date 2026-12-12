@@ -472,6 +472,29 @@
 .ms-replay .mr-reading[data-attention="true"] {
   color: var(--warn);
 }
+.ms-replay .mr-scope {
+  margin-left: auto;
+}
+.ms-replay .mr-instrument {
+  display: grid;
+  grid-template-columns: 1.5fr 0.8fr 0.9fr 1.25fr;
+  gap: 0.75rem;
+  border-block: 1px solid var(--line);
+  padding-block: 0.625rem;
+}
+.ms-replay .mr-instrument > div {
+  display: grid;
+  align-content: start;
+  gap: 0.25rem;
+}
+@media (max-width: 820px) {
+  .ms-replay .mr-instrument {
+    grid-template-columns: 1fr 1fr;
+  }
+  .ms-replay .mr-scope {
+    margin-left: 0;
+  }
+}
 .ms-replay .mr-plot {
   display: block;
   width: 100%;

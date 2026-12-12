@@ -142,7 +142,13 @@ def _build_finnigan_v66_raw(
         struct.pack_into("<II", buf, addr + 8, 1, len(values))
         buf.extend(bytes(4 * 8))
         buf.extend(pascal(label))
-        struct.pack_into("<QQ", buf, addr + 7416, data, len(buf))
+        struct.pack_into("<QQQ", buf, addr + 7408, len(buf), data, len(buf))
+        for j, value in enumerate(values):
+            buf.extend(
+                struct.pack(
+                    "<6I5dQ", 0, j + 1, 13, 1, 1, 1, 0, j**2 / 10, 0, 0, value, j * 8
+                )
+            )
     run_header_offset = len(buf)
     struct.pack_into(
         "<IIQ",
@@ -237,6 +243,26 @@ def test_v66_reads_complete_ordered_instrument_channels_without_a_reader(
     path = _build_finnigan_v66_raw(tmp_path / "channels.raw", analog_channels=channels)
     traces = read_raw_instrument_traces(path, None)
     assert [(item.label, tuple(item.values)) for item in traces] == list(channels)
+
+
+def test_timed_trace_uses_nonuniform_analog_clock_and_rejects_unmatched_index(tmp_path):
+    import struct
+
+    from xic_extractor.raw.reader import read_raw_instrument_traces
+
+    path = _build_finnigan_v66_raw(
+        tmp_path / "timed.raw", analog_channels=(("CC_Temp °C", (30.0, 29.5, 28.7)),)
+    )
+    (trace,) = read_raw_instrument_traces(path, None, with_times=True)
+    assert trace.times_min is not None
+    assert tuple(trace.times_min) == (0.0, 0.1, 0.4)
+    buf = bytearray(path.read_bytes())
+    index = buf.index(struct.pack("<6I5dQ", 0, 2, 13, 1, 1, 1, 0, 0.1, 0, 0, 29.5, 8))
+    struct.pack_into("<Q", buf, index + 64, 0)
+    path.write_bytes(buf)
+    with pytest.raises(raw_reader_errors.RawReaderError, match="RawFileReader"):
+        read_raw_instrument_traces(path, None, with_times=True)
+    assert tuple(read_raw_instrument_traces(path, None)[0].values) == (30.0, 29.5, 28.7)
 
 
 @pytest.mark.parametrize(

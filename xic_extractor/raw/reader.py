@@ -2,6 +2,7 @@
 
 import importlib
 import math
+import re
 from collections import defaultdict
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
@@ -76,6 +77,37 @@ _ASSEMBLIES_LOADED = False
 _ASSEMBLY_LOAD_LOCK = Lock()
 _RUNTIME_SELECTION_LOCK = Lock()
 """Selecting the .NET runtime from two threads at once deadlocks in hostfxr."""
+
+
+@dataclass(frozen=True)
+class ReplayMethod:
+    model: str
+    filters: set[str]
+    easy_ic: bool
+    gradient: tuple[tuple[float, float], ...]
+
+
+def _pump_gradient(lines: list[str]) -> tuple[tuple[float, float], ...]:
+    """Nominal %B at method time points, never measured solvent composition."""
+    points: list[tuple[float, float]] = []
+    minute = None
+    for line in lines:
+        if match := re.fullmatch(r"(\d+(?:\.\d+)?) \[min\](?: .*)?", line):
+            minute = float(match[1])
+        elif line.startswith("PumpModule.Pump.%B.Value:"):
+            value = re.fullmatch(
+                r"PumpModule\.Pump\.%B\.Value:\s*(\d+(?:\.\d+)?) \[%\]", line
+            )
+            if (
+                minute is None
+                or not value
+                or (points and minute <= points[-1][0])
+                or float(value[1]) > 100
+            ):
+                return ()
+            points.append((minute, float(value[1])))
+            minute = None
+    return tuple(points)
 
 
 @dataclass(frozen=True)
@@ -456,8 +488,8 @@ class RawFileHandle:
         self._acquisition_rt_bounds = (start, end)
         return self._acquisition_rt_bounds
 
-    def completed_ms1_method(self) -> tuple[str, set[str], bool]:
-        """Instrument, MS1 filters and Easy-IC setting for a closed RAW."""
+    def completed_ms1_method(self) -> ReplayMethod:
+        """Read acquisition settings for replay of a closed RAW."""
         raw = self._raw_file
         if raw.InAcquisition:
             raise ValueError("RAW 仍在採集，請選擇已完成的檔案。")
@@ -467,14 +499,19 @@ class RawFileHandle:
             if item.MSOrder == self._thermo.ms1_order
         }
         model = str(raw.GetInstrumentData().Model)
-        lines = {
+        lines = [
             line.strip()
             for index in range(raw.InstrumentMethodsCount)
             for line in raw.GetInstrumentMethod(index).splitlines()
-        }
+        ]
         if f"{model} Method Summary" not in lines:
             raise ValueError("找不到 MS 方法摘要，無法確認校正設定。")
-        return model, filters, "Internal Mass Calibration= Easy-IC" in lines
+        return ReplayMethod(
+            model,
+            filters,
+            "Internal Mass Calibration= Easy-IC" in lines,
+            _pump_gradient(lines),
+        )
 
     def ms1_scan_mass_ranges(self) -> tuple[tuple[float, float], ...]:
         """Return the union of acquired MS1 m/z intervals, preserving gaps."""
@@ -1028,10 +1065,10 @@ def _vendor_directory(path: Path, dll_dir: Path | None) -> Path:
 
 
 def read_raw_instrument_traces(
-    path: Path, dll_dir: Path | None
+    path: Path, dll_dir: Path | None, *, with_times: bool = False
 ) -> tuple[InstrumentTrace, ...]:
     """Read every analog channel's whole trace; no spectra are read."""
-    traces_direct = binary_reader.read_instrument_traces(path)
+    traces_direct = binary_reader.read_instrument_traces(path, with_times=with_times)
     if traces_direct is not None:
         return traces_direct
     with open_raw(path, dll_dir=_vendor_directory(path, dll_dir)) as handle:
@@ -1051,6 +1088,9 @@ def read_raw_instrument_traces(
                 InstrumentTrace(
                     label=str(info.AxisLabelY or "").strip(),
                     values=np.asarray(data.IntensitiesArray[0], dtype=float),
+                    times_min=np.asarray(data.PositionsArray[0], dtype=float)
+                    if with_times
+                    else None,
                 )
             )
         return tuple(traces)
