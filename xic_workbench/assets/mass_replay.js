@@ -59,8 +59,9 @@ function plot(svg, seek, data, flagged, index, gutter) {
   const title = wide ? [0, 4] : [pad, -12];
   const pressures = windows.flatMap((w) => w.pressure_psi ?? []);
   const hasLc = pressures.length || data.gradient.length > 1;
-  const scanTop = base - 34, lcBottom = scanTop - 34, lcTop = lcBottom - 60;
-  const bottom = (hasLc ? lcTop : scanTop) - 34;
+  const gap = 48;
+  const scanTop = base - 34, lcBottom = scanTop - gap, lcTop = lcBottom - 60;
+  const bottom = (hasLc ? lcTop : scanTop) - gap;
   const span = width - pad * 2;
   svg.parentElement.style.setProperty("--mr-lc", lcTop + "px");
   svg.parentElement.style.setProperty("--mr-scans", scanTop + "px");
@@ -100,8 +101,9 @@ function plot(svg, seek, data, flagged, index, gutter) {
   }
   for (let sec = 0; sec <= last; sec += width < 540 ? 900 : 600)
     marks.push(svgNode("text", {x:x(sec), y:base+21, "text-anchor":"middle"}, sec / 60));
-  const label = (px, py, value, anchor = "start") =>
-    svgNode("text", {x:px, y:py, "text-anchor":anchor}, value);
+  const label = (px, py, value, anchor = "start", cls = "") =>
+    svgNode("text", {x:px, y:py, "text-anchor":anchor, class:cls}, value);
+  const heading = (py, value) => label(title[0], py, value, "start", "mr-title");
   const trace = (read, py) => windows.reduce((d, w, i) => {
     const value = read(w);
     if (value == null) return d;
@@ -109,7 +111,7 @@ function plot(svg, seek, data, flagged, index, gutter) {
     return d + (joined ? "L" : "M") + x(w.end) + " " + py(value) + (joined ? "" : "h0");
   }, "");
   const low = Math.min(...pressures), high = Math.max(...pressures);
-  const pressureKey = [label(title[0], lcTop + title[1], "psi"),
+  const pressureKey = [heading(lcTop + title[1], "psi"),
     line(0, lcTop + title[1] - 4, 0, lcTop + title[1] - 4, "mr-trace")];
   const level = (v, min, max) => lcBottom - (lcBottom - lcTop) * (max > min ? (v - min) / (max - min) : 0.5);
   if (hasLc) marks.push(line(pad, lcBottom, x(last), lcBottom, "mr-line"));
@@ -120,14 +122,14 @@ function plot(svg, seek, data, flagged, index, gutter) {
       d:data.gradient.map(([rt, b], i) => (i ? "L" : "M") + x(rt * 60) + " " + level(b, 0, 100)).join(""),
       class:"mr-gradient",
     }));
-  marks.push(label(title[0], wide ? top + 4 : 14, "偏移 (ppm)"));
+  marks.push(heading(wide ? top + 4 : 14, "偏移 (ppm)"));
   if (wide) marks.push(label(0, base + 21, "min"));
   if (pressures.length)
     marks.push(...pressureKey, label(pad - 7, lcTop + 4, Math.round(high), "end"),
       label(pad - 7, lcBottom + 4, Math.round(low), "end"),
       svgNode("path", {d:trace((w) => w.pressure_psi, (v) => level(v, low, high)), class:"mr-trace"}));
   const most = Math.max(1, ...windows.map((w) => w.scan_count));
-  marks.push(label(title[0], scanTop + title[1], "MS1 張數"),
+  marks.push(heading(scanTop + title[1], "MS1 張數"),
     label(pad - 7, scanTop + 4, most, "end"),
     svgNode("path", {
       d:windows.reduce((d, w) => d + "V" + (base - (base - scanTop) * w.scan_count / most) + "H" + x(w.end),

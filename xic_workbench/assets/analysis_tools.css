@@ -526,6 +526,11 @@
   font-variant-numeric: tabular-nums;
   fill: var(--subtle);
 }
+.rs-trend .rs-title,
+.ms-replay .mr-plot .mr-title {
+  fill: var(--ink);
+  font-weight: 600;
+}
 .rs-trend .rs-name {
   fill: var(--ink);
   font-weight: 700;
@@ -690,7 +695,7 @@
 .ms-replay .mr-plot {
   display: block;
   width: 100%;
-  height: clamp(22rem, 46vh, 26rem);
+  height: clamp(24rem, 48vh, 28rem);
   cursor: crosshair;
   touch-action: pan-y;
 }

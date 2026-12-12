@@ -249,10 +249,10 @@ function trendChart(data, rows, prefix, mixed, pick) {
     svgNode("text", { x, y, class: cls, "text-anchor": anchor }, value);
   const rect = (x, y, width, height, cls) => svgNode("rect", { x, y, width, height, class: cls });
   const titles = [
-    text(0, mid + 5, "偏移 (ppm)"), ...counts.map(([label, , at]) => text(0, at + 5, label)),
-    text(0, strip + 13, "背景"), ...(mixed ? [text(0, 33, "樣本")] : []),
-    ...(data.labels.length ? [text(0, standards - 10, "內標")] : []),
-  ];
+    [mid + 5, "偏移 (ppm)"], ...counts.map(([label, , at]) => [at + 5, label]),
+    [strip + 13, "背景"], ...(mixed ? [[33, "樣本"]] : []),
+    ...(data.labels.length ? [[standards - 10, "內標"]] : []),
+  ].map(([at, label]) => text(0, at, label, "rs-title"));
   const standardNames = data.labels.map((label, j) => {
     const name = text(0, standards + j * tall + 15, label);
     name.append(svgNode("title", {}, label));
