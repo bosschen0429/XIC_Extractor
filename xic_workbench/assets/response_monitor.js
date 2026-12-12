@@ -254,7 +254,8 @@ export function renderResponse(data) {
       backgroundCell(data, row));
     if (standards) tr.append(standardCell(row));
   }
-  select(rows.find(row => row.name === picked) ?? rows[0]);
+  const chosen = rows.find(row => row.name === picked) ?? rows[0];
+  select(chosen);
   const flagged = data.rows.filter(responseWarnings);
   const summary = el("div", undefined, "status-summary");
   summary.dataset.attention = String(flagged.length > 0);
@@ -271,4 +272,6 @@ export function renderResponse(data) {
     el("span", flagged.length ? `${flagged.length} / ${rows.length} 針有提醒` : `${rows.length} 針`));
   root.replaceChildren(summary, ...limits, wrap,
     el("p", `|偏移| ≥ ${warningPpm} ppm 標紅 · 每窗 ${data.window_seconds} 秒`, "subtle rs-key"), selected);
+  const line = lines.get(chosen).getBoundingClientRect(), view = wrap.getBoundingClientRect();
+  wrap.scrollTop = line.top - view.top - (view.height - line.height) / 2;
 }
