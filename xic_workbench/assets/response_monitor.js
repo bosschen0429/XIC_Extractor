@@ -190,8 +190,8 @@ function detail(data, row, container, prefix, mixed) {
   const findings = [
     row.max_ppm == null ? el("span", "偏移無共識")
       : el("span", `最大偏移 ${signed(row.max_ppm)} ppm`, isHigh(row.max_ppm) ? "rs-low" : ""),
-    row.shift_windows && el("span", `持續偏移 ${row.shift_windows} 窗`, "rs-caution"),
-    row.scan_gaps && el("span", `掃描缺口 ${row.scan_gaps} 窗`, "rs-caution"),
+    row.shift_windows && el("span", `持續偏移 ${row.shift_windows} 區間`, "rs-caution"),
+    row.scan_gaps && el("span", `掃描缺口 ${row.scan_gaps} 區間`, "rs-caution"),
     row.background_low.length &&
       el("span", `背景 ${spans(row.background_low, data.bin_minutes)} min 偏低`, "rs-low"),
     row.low_count && el("span", `${row.low_count} 支內標偏低`, "rs-low"),
@@ -217,7 +217,7 @@ function detail(data, row, container, prefix, mixed) {
   if (!pending(data, row))
     values.append(...section(
       `背景 · 對${row.fixed_names.length ? "固定" : "近期"}基準`,
-      `同段 2 個 ≤ ${data.background_percent}% 算偏低`, backgroundTable(data, row)));
+      `同時段 2 個訊號 ≤ ${data.background_percent}% 算偏低`, backgroundTable(data, row)));
   if (data.labels.length)
     values.append(...section("內標", `≤ ${data.low_percent}% 算偏低`, standardTable(data, row)));
   return values.childElementCount > 1 ? [values] : [];
@@ -242,43 +242,44 @@ function trendChart(data, rows, prefix, mixed, pick) {
   wrap.append(side, scroll, values);
   const names = rows.map(row => displayName(row.name, prefix));
   const bins = Math.max(...rows.map(row => row.background.length));
-  const roles = mixed ? 16 : 0;
-  const mid = 76 + roles, reach = 42, strip = 182 + roles, cell = 8, tall = 16;
-  const counts = [["持續偏移 (窗)", "shift_windows", 140 + roles], ["掃描缺口 (窗)", "scan_gaps", 162 + roles]];
-  const standards = strip + bins * cell + 14;
+  const roles = mixed ? 18 : 0;
+  const mid = 80 + roles, reach = 42, strip = 194 + roles, cell = 8, tall = 20;
+  const counts = [["持續偏移 (區間)", "shift_windows", 146 + roles], ["掃描缺口 (區間)", "scan_gaps", 170 + roles]];
+  const standards = strip + bins * cell + 34;
   const height = (data.labels.length ? standards + data.labels.length * tall : strip + bins * cell) + 6;
   const line = (x1, y1, x2, y2, cls) => svgNode("line", { x1, y1, x2, y2, class: cls });
   const text = (x, y, value, cls = "", anchor = "start") =>
     svgNode("text", { x, y, class: cls, "text-anchor": anchor }, value);
   const rect = (x, y, width, height, cls) => svgNode("rect", { x, y, width, height, class: cls });
   const titles = [
-    text(0, mid + 4, "最大偏移 (ppm)"), ...counts.map(([label, , at]) => text(0, at + 4, label)),
-    text(0, strip + 11, "背景偏低"), text(0, strip + 27, "RT (min)"), ...(mixed ? [text(0, 32, "樣本")] : []),
+    text(0, mid + 5, "最大偏移 (ppm)"), ...counts.map(([label, , at]) => text(0, at + 5, label)),
+    text(0, strip + 13, "背景 (對基準)"), text(0, strip + 31, "RT (min)"), ...(mixed ? [text(0, 33, "樣本")] : []),
+    ...(data.labels.length ? [text(0, standards - 10, "內標 (對基準 %)")] : []),
   ];
   const standardNames = data.labels.map((label, j) => {
-    const name = text(0, standards + j * tall + 12, label);
+    const name = text(0, standards + j * tall + 15, label);
     name.append(svgNode("title", {}, label));
     return name;
   });
   const ticks = [
     [0, "+" + warningPpm], [0, "−" + warningPpm],
-    [strip + 9, 0], [strip + bins * cell, bins * data.bin_minutes],
+    [strip + 11, 0], [strip + bins * cell, bins * data.bin_minutes],
   ].map(([at, value]) => text(0, at, value, "", "end"));
   let current, columns = new Map(), gutter = 0;
   function readout(row) {
     if (!gutter) return;
-    const out = [text(gutter, 14, names[rows.indexOf(row)], "rs-name", "end")];
+    const out = [text(gutter, 15, names[rows.indexOf(row)], "rs-name", "end")];
     const add = (at, value, cls = "") => out.push(text(gutter, at, value, cls, "end"));
-    if (mixed) add(32, roleName(row));
-    add(mid + 4, row.max_ppm == null ? "無共識" : signed(row.max_ppm), isHigh(row.max_ppm) ? "rs-flag" : "");
-    for (const [, key, at] of counts) add(at + 4, row[key], row[key] ? "rs-count" : "");
+    if (mixed) add(33, roleName(row));
+    add(mid + 5, row.max_ppm == null ? "無共識" : signed(row.max_ppm), isHigh(row.max_ppm) ? "rs-flag" : "");
+    for (const [, key, at] of counts) add(at + 5, row[key], row[key] ? "rs-count" : "");
     const low = row.background_low;
-    add(strip + 11, row.background_count ? `${low.length} / ${row.background_count} 段`
+    add(strip + 13, row.background_count ? `${low.length} / ${row.background_count} 時段`
       : pending(data, row) ? "基準不足" : "參考不足", low.length ? "rs-flag" : "");
-    if (low.length) add(strip + 27, spans(low, data.bin_minutes), "rs-flag");
+    if (low.length) add(strip + 31, spans(low, data.bin_minutes) + " min", "rs-flag");
     row.signals.forEach((signal, j) => {
       const ratios = [signal.fixed, signal.recent].filter(v => v != null);
-      add(standards + j * tall + 12,
+      add(standards + j * tall + 15,
         ratios.length ? percent(Math.min(...ratios), data.low_percent) : signal.missing ? "待確認" : "—",
         signal.low ? "rs-flag" : signal.missing ? "rs-count" : "");
     });
@@ -317,8 +318,8 @@ function trendChart(data, rows, prefix, mixed, pick) {
     const x = i => start + step * (i + 0.5);
     const extent = Math.max(warningPpm + 2, ...rows.map(row => Math.abs(row.max_ppm ?? 0) + 2));
     const y = ppm => mid - reach * ppm / extent;
-    ticks[0].setAttribute("y", y(warningPpm) + 4);
-    ticks[1].setAttribute("y", y(-warningPpm) + 4);
+    ticks[0].setAttribute("y", y(warningPpm) + 5);
+    ticks[1].setAttribute("y", y(-warningPpm) + 5);
     for (const tick of ticks) tick.setAttribute("x", left - 7);
     const back = [], marks = [], front = [];
     marks.push(line(0, mid, width, mid, "rs-axis"), line(0, y(warningPpm), width, y(warningPpm), "rs-threshold"),
@@ -328,15 +329,15 @@ function trendChart(data, rows, prefix, mixed, pick) {
           d + (i && rows[i-1].max_ppm != null ? "L" : "M") + x(i) + " " + y(row.max_ppm), ""),
         class: "rs-line",
       }));
-    const span = Math.max(...names.map(name => name.length)) * 7.5 + 12;
+    const span = Math.max(...names.map(name => name.length)) * 8.8 + 12;
     const every = Math.ceil((span + Math.max(0, span - step) / 2) / step);
     for (const [from, to] of runs(row => pending(data, row))) {
       const edge = start + step * from + 1.5, across = step * (to - from) - 3;
       marks.push(rect(edge, strip + 0.5, across, bins * cell - 2, "rs-pending"));
       if (data.labels.length)
         marks.push(rect(edge, standards + 0.5, across, data.labels.length * tall - 2, "rs-pending"));
-      if (across >= 72)
-        marks.push(text(edge + across / 2, strip + bins * cell / 2 + 4, "基準累積中", "", "middle"));
+      if (across >= 84)
+        marks.push(text(edge + across / 2, strip + bins * cell / 2 + 5, "基準累積中", "", "middle"));
     }
     columns = new Map();
     rows.forEach((row, i) => {
@@ -344,21 +345,21 @@ function trendChart(data, rows, prefix, mixed, pick) {
       const highlight = rect(edge, 0, step, height, "rs-pick");
       back.push(highlight);
       if ((rows.length - 1 - i) % every === 0)
-        marks.push(text(Math.min(Math.max(x(i), span / 2), width - span / 2), 14, names[i], "rs-name", "middle"));
+        marks.push(text(Math.min(Math.max(x(i), span / 2), width - span / 2), 15, names[i], "rs-name", "middle"));
       if (mixed && row.role !== "qc") {
         const across = Math.min(inner, 16);
-        marks.push(rect(x(i) - across / 2, 26, across, 4, "rs-role"));
+        marks.push(rect(x(i) - across / 2, 27, across, 4, "rs-role"));
       }
-      if (row.max_ppm == null) marks.push(text(x(i), mid + 4, "?", "", "middle"));
+      if (row.max_ppm == null) marks.push(text(x(i), mid + 5, "×", "", "middle"));
       else {
         const high = isHigh(row.max_ppm);
         marks.push(svgNode("circle",
           { cx: x(i), cy: y(row.max_ppm), r: 4, class: high ? "rs-dot rs-flag" : "rs-dot" }));
         if (high && step >= 44)
-          marks.push(text(x(i), y(row.max_ppm) + (row.max_ppm > 0 ? -9 : 17), signed(row.max_ppm), "rs-flag", "middle"));
+          marks.push(text(x(i), y(row.max_ppm) + (row.max_ppm > 0 ? -9 : 19), signed(row.max_ppm), "rs-flag", "middle"));
       }
       for (const [, key, at] of counts)
-        marks.push(row[key] ? text(x(i), at + 4, row[key], "rs-count", "middle")
+        marks.push(row[key] ? text(x(i), at + 5, row[key], "rs-count", "middle")
           : svgNode("circle", { cx: x(i), cy: at, r: 1.5, class: "rs-zero" }));
       if (!pending(data, row)) {
         row.background.forEach((ratios, b) => {
@@ -372,8 +373,8 @@ function trendChart(data, rows, prefix, mixed, pick) {
           if (ratios.length)
             marks.push(rect(edge + 1, at, inner, tall - 1, signal.low ? "rs-cell rs-flag" : "rs-cell"));
           if (signal.low && step >= 44)
-            marks.push(text(x(i), at + 11, percent(Math.min(...ratios), data.low_percent), "rs-on", "middle"));
-          if (signal.missing) marks.push(text(x(i), at + 12, "?", "rs-count", "middle"));
+            marks.push(text(x(i), at + 15, percent(Math.min(...ratios), data.low_percent), "rs-on", "middle"));
+          if (signal.missing) marks.push(text(x(i), at + 15, "?", "rs-count", "middle"));
         });
       }
       const column = svgNode("g", {
@@ -416,7 +417,7 @@ function trendChart(data, rows, prefix, mixed, pick) {
 }
 
 function seriesTable(data, rows, prefix, mixed, pick) {
-  const headers = ["進樣", "最大偏移 (ppm)", "持續偏移 (窗)", "掃描缺口 (窗)", "背景偏低 (段)"];
+  const headers = ["進樣", "最大偏移 (ppm)", "持續偏移 (區間)", "掃描缺口 (區間)", "背景偏低 (時段)"];
   if (data.labels.length) headers.push("內標偏低 (支)");
   const { wrap, body } = scrollTable(headers);
   wrap.classList.add("rs-series");
@@ -506,15 +507,21 @@ export function renderResponse(data) {
     const first = button(displayName(row.name, prefix), () => pick(row), "review-link");
     first.title = row.name;
     const item = el("span");
-    item.append(first, " " + earliest.get(row).join("、"));
+    item.append(earliest.get(row).join("、") + " ", first);
     finding.append(item);
   }
   summary.append(finding,
     el("span", flagged.length ? `${flagged.length} / ${rows.length} 針有提醒` : `${rows.length} 針`));
-  const key = [`|偏移| ≥ ${warningPpm} ppm`, `背景同段 2 個 ≤ ${data.background_percent}%`,
-    data.labels.length && `內標 ≤ ${data.low_percent}%`].filter(Boolean).join("、");
-  root.replaceChildren(summary, ...limits,
-    el("p", `標紅：${key} · 每窗 ${data.window_seconds} 秒`, "subtle rs-key"), chart.wrap, selected, more);
+  const legend = el("div", undefined, "status-legend");
+  legend.append(el("span", `±${warningPpm} ppm`, "key-limit"));
+  if (rows.some(row => !pending(data, row)))
+    legend.append(el("span", [`偏低 · 背景 2 個訊號 ≤ ${data.background_percent}%`,
+      data.labels.length && `內標 ≤ ${data.low_percent}%`].filter(Boolean).join("、"), "key-low"),
+    el("span", "未偏低", "key-level"));
+  if (rows.some(row => row.max_ppm == null)) legend.append(el("span", "× 無共識", "key-note"));
+  if (rows.some(row => row.signals.some(s => s.missing))) legend.append(el("span", "? 待確認", "key-note"));
+  legend.append(el("span", `區間 = ${data.window_seconds} 秒`, "key-note"));
+  root.replaceChildren(summary, ...limits, legend, chart.wrap, selected, more);
   resize = new ResizeObserver(chart.draw);
   resize.observe(chart.wrap);
   chart.draw();

@@ -518,7 +518,6 @@
 }
 #response-result .rs-detail .tool-result-head:not(:first-child) { margin-top: 0.375rem; }
 #response-result .rs-standards :is(th, td):not(:first-child) { width: 33.3%; }
-#response-result .rs-key { text-align: center; }
 #response-result.rs-wide .rs-readout { display: none; }
 #response-result :is(.rs-trend, .rs-first) {
   display: flex;
@@ -537,7 +536,6 @@
 .rs-trend svg { display: block; flex: none; }
 .rs-trend text {
   font: inherit;
-  font-size: 0.75rem;
   font-variant-numeric: tabular-nums;
   fill: var(--subtle);
 }
@@ -609,7 +607,7 @@
 .ms-replay .mr-heading,
 .ms-replay .mr-comparison,
 .ms-replay .mr-modes,
-.ms-replay .mr-legend,
+.status-legend,
 .ms-replay .mr-reading,
 .ms-replay .mr-jumps,
 .ms-replay .mr-instrument,
@@ -649,31 +647,37 @@
   width: 1rem;
   border-top: 2px dashed var(--subtle);
 }
-.ms-replay .mr-legend {
+.status-legend {
   justify-content: center;
   color: var(--subtle);
 }
-.ms-replay .mr-legend span {
+.status-legend span {
   display: inline-flex;
   align-items: center;
   gap: 0.375rem;
 }
-.ms-replay .mr-legend span::before {
+.status-legend span::before {
   content: "";
   width: 1rem;
 }
 .ms-replay .mr-key-high::before { border-top: 3px solid var(--danger); }
-.ms-replay .mr-legend .mr-key-ion::before {
+.status-legend .mr-key-ion::before {
   width: 0;
   border-inline: 5px solid transparent;
   border-top: 9px solid var(--danger);
 }
-.ms-replay .mr-key-limit::before { border-top: 2px dashed var(--warn); }
+.status-legend .key-limit::before { border-top: 2px dashed var(--warn); }
+.status-legend .key-note::before { content: none; }
+.status-legend :is(.key-low, .key-level)::before,
 .ms-replay .mr-key-alert::before,
 .ms-replay .mr-key-missing::before {
   height: 0.75rem;
   background: var(--line);
   border: 1px solid var(--border);
+}
+.status-legend .key-low::before {
+  background: var(--danger);
+  border-color: var(--danger);
 }
 .ms-replay .mr-key-alert::before {
   background: var(--warn-soft);

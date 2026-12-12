@@ -251,15 +251,16 @@ def test_replay_links_a_shift_to_its_ions_and_clears_it_on_failed_read(
         "aria-current", "time"
     )
     expect(
-        result.locator(".mr-plot :is(.mr-trace, .mr-gradient, .mr-scans)")
+        result.locator(".mr-plot path:is(.mr-trace, .mr-gradient, .mr-scans)")
     ).to_have_count(3)
     expect(result.locator(".status-summary")).to_contain_text("管柱 32.00 °C")
     instrument = result.get_by_role("group", name="區間儀器讀值")
     expect(instrument).to_contain_text("987 psi")
-    expect(instrument).to_contain_text("0.5 → 30 %B")
+    expect(instrument).to_contain_text("梯度 0.8 %B")
     slider = page.get_by_role("slider", name="回放時間")
     slider.press("Home")
     expect(instrument).to_contain_text("876 psi")
+    expect(instrument).to_contain_text("梯度 0.5 %B")
     expect(instrument).to_contain_text("3 張")
     expect(instrument).to_contain_text("間隔 5.00 s")
     slider.press("ArrowRight")
@@ -282,9 +283,9 @@ def test_replay_links_a_shift_to_its_ions_and_clears_it_on_failed_read(
     expect(result.locator(".mr-ions .mr-high")).to_have_count(1)
     expect(result.locator("tbody td.mr-high")).to_have_count(13)
     slider.press("End")
-    expect(result).to_contain_text("此段無 MS1 掃描")
+    expect(result).to_contain_text("此區間無 MS1 掃描")
     expect(instrument).not_to_contain_text("psi")
-    summary = result.get_by_text("各區間的掃描、LC 讀值與離子偏差 (ppm)", exact=True)
+    summary = result.get_by_text("各區間的掃描、LC 讀值與離子偏移 (ppm)", exact=True)
     summary.click()
     current = result.locator('tbody tr[aria-current="time"]')
     expect(current).to_contain_text("60.00")
@@ -378,9 +379,9 @@ def test_response_watch_only_adds_completed_injections_and_stops_on_edit(
     expect(result.locator(".rs-trend circle.rs-flag")).to_have_count(1)
     expect(result.locator(".rs-trend rect.rs-flag")).to_have_count(1)
     expect(result.locator(".rs-values .rs-flag")).to_have_text(
-        ["-10.00", "1 / 1 段", "0–5"]
+        ["-10.00", "1 / 1 時段", "0–5 min"]
     )
-    expect(result.locator(".status-summary")).to_contain_text("QC5 質量偏移、背景偏低")
+    expect(result.locator(".status-summary")).to_contain_text("質量偏移、背景偏低 QC5")
     result.get_by_text("這一針的比值 (%)", exact=True).click()
     expect(result.locator(".rs-background")).to_contain_text("50%")
     expect(result).not_to_contain_text("內標")

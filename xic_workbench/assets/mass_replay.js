@@ -21,8 +21,9 @@ function instrumentReadings(host, w, gradient) {
   if (w.pressure_psi != null) lc.append(element("strong", ui.fmt(w.pressure_psi, 0) + " psi"));
   const i = gradient.findIndex(([rt]) => rt * 60 >= w.end);
   if (i > 0) {
-    const from = gradient[i-1][1], to = gradient[i][1];
-    lc.append(element("span", (from === to ? from : from + " → " + to) + " %B", "subtle"));
+    const [start, from] = gradient[i-1], [end, to] = gradient[i];
+    const share = end > start ? (w.end / 60 - start) / (end - start) : 1;
+    lc.append(element("span", "梯度 " + ui.fmt(from + (to - from) * share, 1) + " %B", "subtle"));
   }
   scans.append(element("strong", w.scan_count + " 張"));
   if (w.interval_s != null)
@@ -97,17 +98,21 @@ function plot(svg, seek, data, flagged, index, gutter) {
     return d + (joined ? "L" : "M") + x(w.end) + " " + py(value) + (joined ? "" : "h0");
   }, "");
   const low = Math.min(...pressures), high = Math.max(...pressures);
+  const pressureKey = [label(title[0], lcTop + title[1], "泵壓 (psi)"),
+    line(0, lcTop + title[1] - 4, 0, lcTop + title[1] - 4, "mr-trace")];
   const level = (v, min, max) => lcBottom - (lcBottom - lcTop) * (max > min ? (v - min) / (max - min) : 0.5);
   if (hasLc) marks.push(line(pad, lcBottom, x(last), lcBottom, "mr-line"));
   if (data.gradient.length > 1)
-    marks.push(label(x(last), lcTop - 12, "梯度 %B", "end"), svgNode("path", {
+    marks.push(line(x(last) - 16, lcTop - 16, x(last), lcTop - 16, "mr-gradient"),
+      label(x(last) - 22, lcTop - 12, "梯度 (%B)", "end"),
+      label(x(last) + 7, lcTop + 4, 100), label(x(last) + 7, lcBottom + 4, 0), svgNode("path", {
       d:data.gradient.map(([rt, b], i) => (i ? "L" : "M") + x(rt * 60) + " " + level(b, 0, 100)).join(""),
       class:"mr-gradient",
     }));
-  marks.push(label(title[0], wide ? top + 4 : 14, "共同偏差 (ppm)"));
+  marks.push(label(title[0], wide ? top + 4 : 14, "共同偏移 (ppm)"));
   if (wide) marks.push(label(0, base + 21, "RT (min)"));
   if (pressures.length)
-    marks.push(label(title[0], lcTop + title[1], "泵壓 (psi)"), label(pad - 7, lcTop + 4, Math.round(high), "end"),
+    marks.push(...pressureKey, label(pad - 7, lcTop + 4, Math.round(high), "end"),
       label(pad - 7, lcBottom + 4, Math.round(low), "end"),
       svgNode("path", {d:trace((w) => w.pressure_psi, (v) => level(v, low, high)), class:"mr-trace"}));
   const most = Math.max(1, ...windows.map((w) => w.scan_count));
@@ -155,6 +160,9 @@ function plot(svg, seek, data, flagged, index, gutter) {
   const cursor = line(0, top, 0, base, "mr-cursor");
   const dot = svgNode("circle", {r:5, class:"mr-point"});
   svg.replaceChildren(...marks, ...warnings, cursor, dot);
+  const sample = title[0] + pressureKey[0].getComputedTextLength() + 6;
+  pressureKey[1].setAttribute("x1", sample);
+  pressureKey[1].setAttribute("x2", sample + 16);
   function highlight(i) {
     const w = windows[i];
     cursor.setAttribute("x1", x(w.end));
@@ -184,7 +192,7 @@ function referenceNames(data) {
   const details = element("details", undefined, "mr-references");
   const note = data.isFixed
     ? "兩批共用固定的實測參考值。252 僅代表質量訊號，來源和化合物身分未確認。"
-    : "僅依 MS1 質量與空白背景列出可能例子，未確認化合物身分。偏差以參考組實測中位數為準。";
+    : "僅依 MS1 質量與空白背景列出可能例子，未確認化合物身分。偏移以參考組實測中位數為準。";
   details.append(element("summary", data.isFixed ? "固定參考值與候選身分" : "常見背景候選與離子形式"),
     element("p", note, "subtle"));
   const { wrap, body } = scrollTable(["候選", "搜尋 m/z",
@@ -203,8 +211,8 @@ function evidenceTable(data, choose) {
   const ppmCell = (value) =>
     element("td", signed(value), isHigh(value) ? "num mr-high" : "num");
   const details = element("details");
-  details.append(element("summary", "各區間的掃描、LC 讀值與離子偏差 (ppm)"));
-  const { wrap: scroll, head: header, body } = scrollTable(["結束 RT (min)", "共同偏差 (ppm)",
+  details.append(element("summary", "各區間的掃描、LC 讀值與離子偏移 (ppm)"));
+  const { wrap: scroll, head: header, body } = scrollTable(["結束 RT (min)", "共同偏移 (ppm)",
     "提醒", "MS1 張數", "末張編號", "間隔 (s)", "泵壓 (psi)", "管柱溫度 (°C)",
     ...(data.peer ? ["對照針 (ppm)"] : [])]);
   data.references.forEach((ref, i) => {
@@ -278,7 +286,7 @@ function fixedView(raw, pinned) {
 }
 
 function readingStatus(w, data) {
-  if (!w.scan_count) return "此段無 MS1 掃描";
+  if (!w.scan_count) return "此區間無 MS1 掃描";
   if (w.ppm != null) return signed(w.ppm) + " ppm";
   const available = w.ions.filter((value) => value != null).length;
   if (!available) return "無可用參考訊號";
@@ -357,17 +365,17 @@ function renderView(host, data, actions, state, index) {
   jumps.append(element("strong", finding));
   const temperatures = windows.flatMap((w) => w.temperature_c ?? []);
   const coolest = ui.fmt(Math.min(...temperatures), 2), warmest = ui.fmt(Math.max(...temperatures), 2);
-  summary.append(jumps, element("span", "可判讀 " + ready + " / " + windows.length +
+  summary.append(jumps, element("span", "可判讀 " + ready + " / " + windows.length + " 區間" +
     (temperatures.length ? " · 管柱 " + (coolest === warmest ? "" : coolest + "–") + warmest + " °C" : "")));
-  const legend = element("div", undefined, "mr-legend");
+  const legend = element("div", undefined, "status-legend");
   const peerHigh = data.peer?.windows.some((w) => isHigh(w.ppm));
   if (peerHigh || windows.some((w) => isHigh(w.ppm)))
-    legend.append(element("span", "|偏差| ≥ " + warningPpm + " ppm", "mr-key-high"));
-  legend.append(element("span", "±" + limit + " ppm", "mr-key-limit"));
-  if (groups.length) legend.append(element("span", "持續偏移 · 連續 2 段同向", "mr-key-alert"));
+    legend.append(element("span", "|偏移| ≥ " + warningPpm + " ppm", "mr-key-high"));
+  legend.append(element("span", "±" + limit + " ppm", "key-limit"));
+  if (groups.length) legend.append(element("span", "持續偏移 · 連續 2 區間同向", "mr-key-alert"));
   if (ready < windows.length) legend.append(element("span", "無法判讀", "mr-key-missing"));
   if (data.peer) legend.append(element("span", "對照針", "mr-key-peer"));
-  const svg = svgNode("svg", {class:"mr-plot", role:"img", "aria-label":"共同偏差隨 RT 的變化"});
+  const svg = svgNode("svg", {class:"mr-plot", role:"img", "aria-label":"共同偏移隨 RT 的變化"});
   const seek = element("input");
   seek.type = "range";
   seek.min = 0;
