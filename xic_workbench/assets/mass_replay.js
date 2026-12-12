@@ -1,10 +1,10 @@
 import { el as element } from "./analysis_ui.js";
 
 const minutes = (seconds) => (seconds / 60).toFixed(2);
-const warningPpm = 10;
-const isHigh = (ppm) => ppm != null && Math.abs(ppm) >= warningPpm;
+export const warningPpm = 10;
+export const isHigh = (ppm) => ppm != null && Math.abs(ppm) >= warningPpm;
 const ionWarning = (w) => !isHigh(w.ppm) && w.ions.some(isHigh);
-function signed(n) {
+export function signed(n) {
   if (n == null) return "—";
   const digits = !isHigh(n) && isHigh(Number(n.toFixed(2))) ? 3 : 2;
   return (n > 0 ? "+" : "") + n.toFixed(digits);

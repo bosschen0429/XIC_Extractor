@@ -10,9 +10,7 @@ from xic_extractor.configuration.targets import read_istd_targets
 from xic_extractor.diagnostics.mass_monitor import OIL
 from xic_extractor.diagnostics.response_monitor import (
     Injection,
-    Signal,
     compare_response,
-    measure_response,
 )
 from xic_extractor.spectra.ms1_scan_index import MS1Scan
 
@@ -24,10 +22,11 @@ def injection(i, areas, role="qc"):
         role,
         "A",
         ((0.0, 5.0),),
-        tuple(Signal(v, 9.0) if v else None for v in areas),
+        tuple(areas),
         (),
         0,
         0,
+        None,
     )
 
 
@@ -61,26 +60,93 @@ def test_qc_and_samples_and_gradients_do_not_share_rolling_history():
     assert rows[-1]["signals"][0]["fixed"] is None
 
 
-def test_mass_shift_is_not_a_loss_of_standard_response():
+def test_monitor_uses_shared_peak_and_never_substitutes_a_competing_peak(
+    tmp_path, monkeypatch
+):
+    from contextlib import nullcontext
+    from datetime import datetime
+    from types import SimpleNamespace
+
+    from xic_extractor.applications import response_series
+    from xic_extractor.raw.reader import ReplayMethod
+
     target = read_istd_targets(targets_template_path()).targets[0]
+    monkeypatch.setattr(
+        response_series,
+        "read_istd_targets",
+        lambda path: SimpleNamespace(targets=[target]),
+    )
+    names = ["QC1", "QC2", "QC3", "QC4", "QC5", "QC6"]
+    for name in names:
+        (tmp_path / f"{name}.raw").touch()
+    calls = []
 
-    def profile(shift, second=False):
-        assert target.expected_rt_min is not None
-        scans = []
-        for n in range(300):
-            t = target.expected_rt_min + (n - 150) / 60
-            pairs = [(r.baseline, 20) for r in OIL.references[:2]]
-            if 146 <= n <= 154 or (second and 200 <= n <= 208):
-                pairs.append((target.mz, 100))
-            mz, intensity = zip(*sorted(pairs), strict=True)
-            scans.append(
-                MS1Scan(n, t, np.array(mz) * (1 + shift * 1e-6), np.array(intensity))
+    def raw(path, dll):
+        number = int(path.stem[-1])
+        method = ReplayMethod(
+            "Orbitrap Fusion Lumos",
+            {"FTMS + p ESI Full ms [197.0777-800.0000]"},
+            True,
+            ((0.0, 5.0),),
+        )
+
+        def scans(*, centroid):
+            calls.append(path)
+            assert centroid
+            assert target.expected_rt_min is not None
+            shift = 24 if number == 5 else 0
+            for n in range(-180, 180):
+                t = target.expected_rt_min + n / 60
+                pairs = [(r.baseline, 20) for r in OIL.references[:2]]
+                main = 100 if number != 6 else 0.1
+                if abs(n) <= 12:
+                    pairs.append((target.mz, main * np.exp(-0.5 * (n / 3) ** 2)))
+                if number == 6 and abs(n + 55) <= 12:
+                    pairs.append((target.mz, 100 * np.exp(-0.5 * ((n + 55) / 3) ** 2)))
+                mz, intensity = zip(*sorted(pairs), strict=True)
+                yield MS1Scan(
+                    n + 181, t, np.array(mz) * (1 + shift * 1e-6), np.array(intensity)
+                )
+
+        return nullcontext(
+            SimpleNamespace(
+                completed_ms1_method=lambda: method,
+                acquisition_rt_bounds=lambda: (0, 60),
+                sample_header=SimpleNamespace(creation_date=datetime(2026, 1, number)),
+                read_ms1_scan_index=lambda **kw: tuple(scans(**kw)),
             )
-        return measure_response(scans, OIL, 12, (target,))[0][0]
+        )
 
-    assert profile(0).area == pytest.approx(900)
-    assert profile(24).area == pytest.approx(profile(0).area)
-    assert profile(0, True) is None
+    monkeypatch.setattr(response_series, "open_raw", raw)
+    session = response_series.ResponseSeries()
+
+    def inspect(enabled):
+        return session.inspect(
+            tmp_path,
+            "",
+            None,
+            tmp_path,
+            lambda *a: None,
+            lambda: False,
+            include_istd=enabled,
+        )
+
+    basic = inspect(False)
+    assert not basic["labels"] and not basic["skipped"]
+    assert basic["rows"][4]["max_ppm"] == pytest.approx(24)
+    assert basic["rows"][4]["shift_windows"] > 0
+    assert basic["rows"][4]["background_count"] > 0
+    assert basic["rows"][4]["scan_gaps"] > 0
+    rows = inspect(True)["rows"]
+    shifted, competing = rows[-2:]
+    assert shifted["signals"][0]["fixed"] == pytest.approx(100)
+    assert not shifted["low_count"]
+    assert competing["signals"][0]["missing"]
+    assert not competing["low_count"]
+    assert "area" not in shifted["signals"][0]
+    assert inspect(False)["rows"] == basic["rows"]
+    assert inspect(True)["rows"] == rows
+    assert len(calls) == 2 * len(names)
 
 
 def test_history_is_not_replaced_by_batch_when_incompatible_or_later():
@@ -113,9 +179,9 @@ def test_sparse_standards_and_background_do_not_create_false_loss():
     assert [s["fixed"] for s in row["signals"]] == [70, 71, None]
     assert row["background_count"] == 2
     assert row["background_low"] == [0]
-    assert not compare_response(
-        [replace(now, signals=injection(4, [100] * 3).signals), *prior]
-    )[-1]["low_count"]
+    assert not compare_response([replace(now, areas=(100, 100, 100)), *prior])[-1][
+        "low_count"
+    ]
 
 
 def test_monitor_uses_only_requested_cohort_and_waits_for_complete_files(
@@ -170,7 +236,7 @@ def test_monitor_uses_only_requested_cohort_and_waits_for_complete_files(
     assert first["rows"] == [] and len(first["waiting"]) == 2
     reads = []
 
-    def complete(path, role, dll, targets):
+    def complete(path, role, dll, targets, config):
         reads.append(path)
         if path.name == "pooled_QC2.raw" and not path.stat().st_size:
             path.write_bytes(b"more")

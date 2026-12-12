@@ -309,7 +309,7 @@ def test_response_watch_only_adds_completed_injections_and_stops_on_edit(
     workbench, tmp_path, monkeypatch
 ):
     from xic_extractor.applications import response_series
-    from xic_extractor.diagnostics.response_monitor import Injection, Signal
+    from xic_extractor.diagnostics.response_monitor import Injection
     from xic_extractor.raw.errors import AcquisitionInProgress
 
     page = workbench
@@ -319,7 +319,7 @@ def test_response_watch_only_adds_completed_injections_and_stops_on_edit(
         (folder / f"QC{i}.raw").touch()
     reads = []
 
-    def read(path, role, dll, targets):
+    def read(path, role, dll, targets, config):
         reads.append(path.stem)
         if path.stem == "QC5" and not path.stat().st_size:
             raise AcquisitionInProgress()
@@ -331,15 +331,16 @@ def test_response_watch_only_adds_completed_injections_and_stops_on_edit(
             role,
             "Test",
             ((0.0, 5.0),),
-            tuple(Signal(area, 12) for t in targets),
-            (),
+            tuple(area for t in targets),
+            ((area, area, 100),),
             0,
             0,
+            -10 if number == 5 else 0,
         )
 
     monkeypatch.setattr(response_series, "_measure_file", read)
     page.locator("#open-tools").click()
-    page.get_by_role("button", name="相對靈敏度", exact=True).click()
+    page.get_by_role("button", name="訊號穩定性", exact=True).click()
     page.get_by_label("監測資料夾", exact=True).fill(str(folder))
     page.evaluate("""() => {
       const original = window.setInterval;
@@ -349,7 +350,7 @@ def test_response_watch_only_adds_completed_injections_and_stops_on_edit(
       };
     }""")
     page.get_by_role("button", name="開始自動監測").click()
-    result = page.get_by_role("region", name="內標訊號比較")
+    result = page.get_by_role("region", name="跨針訊號比較")
     expect(result).to_contain_text("共 4 針")
 
     def tick():
@@ -366,10 +367,11 @@ def test_response_watch_only_adds_completed_injections_and_stops_on_edit(
     next_file.write_bytes(b"complete")
     tick()
     expect(result).to_contain_text("共 5 針")
-    expect(result.locator(".rs-series tr[aria-current]")).to_contain_text("50%")
-    expect(result.locator(".rs-series tr[aria-current] td.rs-low")).to_contain_text(
-        "支偏低"
-    )
+    selected = result.locator(".rs-series tr[aria-current]")
+    expect(selected.locator(".rs-low")).to_have_text(["-10.00", "1 / 1 段偏低"])
+    expect(result.locator(".rs-background")).to_contain_text("50%")
+    expect(result).not_to_contain_text("內標")
+    expect(result).to_contain_text("1 針有提醒")
     assert len(reads) == 6
     page.get_by_role("button", name="停止自動監測").click()
     (folder / "QC6.raw").touch()
@@ -388,3 +390,20 @@ def test_response_watch_only_adds_completed_injections_and_stops_on_edit(
     page.get_by_role("button", name="檢查訊號").click()
     expect(result.locator(".rs-detail")).to_contain_text("QC0.raw")
     assert reads[-1] == "QC0" and len(reads) == 8
+    include = page.get_by_role("checkbox", name="同時比較內標訊號")
+    include.check()
+    expect(result).to_be_hidden()
+    page.get_by_role("button", name="檢查訊號").click()
+    expect(result.locator(".rs-series")).to_contain_text("內標訊號")
+    result.get_by_role("button", name="QC5", exact=True).click()
+    expect(selected).to_contain_text("支偏低")
+    details = result.locator(".rs-detail details")
+    expect(details.locator("table")).to_be_hidden()
+    details.locator("summary").click()
+    expect(details.locator("table")).to_contain_text("50%")
+    expect(result).not_to_contain_text("峰面積")
+    include.uncheck()
+    page.get_by_role("button", name="檢查訊號").click()
+    expect(result).to_contain_text("共 6 針")
+    expect(result).not_to_contain_text("內標")
+    assert len(reads) == 15

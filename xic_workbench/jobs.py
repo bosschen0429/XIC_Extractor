@@ -343,6 +343,7 @@ class AnalysisJobs:
                 Path(_text(values.get("dll_dir"), "RawFileReader DLL 資料夾")),
                 self._progress,
                 self._cancel.is_set,
+                include_istd=values.get("include_istd") is True,
             )
         if kind == "replay":
             from xic_extractor.applications.mass_replay import replay_raw

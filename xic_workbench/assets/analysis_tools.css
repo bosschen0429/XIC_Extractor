@@ -492,10 +492,13 @@
   color: var(--muted);
   white-space: nowrap;
 }
-#response-state:empty { display: none; }
 #response-result .rs-series tbody td:first-child { min-width: 7.4rem; }
-#response-result .rs-series tr > :nth-child(2) { white-space: normal; min-width: 6.6rem; }
-#response-result .rs-series td span { display: block; padding: 0.05rem 0.25rem; }
+#response-result .rs-series th { white-space: nowrap; }
+#response-result .rs-background :is(td, th) {
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+#response-result .rs-background td span { display: block; padding: 0.125rem 0.2rem; }
 #response-result .rs-series tr[aria-current] > td:not(.rs-low, .rs-caution) {
   background: var(--accent-soft);
 }

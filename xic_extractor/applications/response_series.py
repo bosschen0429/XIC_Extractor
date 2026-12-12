@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from xic_extractor.applications.mass_replay import reference_panel
+from xic_extractor.configuration.execution_profile import load_execution_profile
 from xic_extractor.configuration.paths import targets_template_path
+from xic_extractor.configuration.settings import default_extraction_config
 from xic_extractor.configuration.targets import read_istd_targets
+from xic_extractor.diagnostics.mass_monitor import BACKGROUND_CHANNELS, WINDOW_SECONDS
 from xic_extractor.diagnostics.response_monitor import (
     BACKGROUND_PERCENT,
     BIN_MINUTES,
@@ -15,8 +19,9 @@ from xic_extractor.diagnostics.response_monitor import (
     RECENT_COUNT,
     REFERENCE_COUNT,
     Injection,
+    background_levels,
     compare_response,
-    measure_response,
+    response_traces,
 )
 from xic_extractor.raw.errors import AcquisitionInProgress, RawReaderError
 from xic_extractor.raw.reader import open_raw
@@ -26,7 +31,11 @@ from xic_extractor.spectra.ms1_scan_index import MS1ScanReadError
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
-    from xic_extractor.configuration.models import Target
+    import numpy as np
+
+    from xic_extractor.configuration.models import ExtractionConfig, Target
+    from xic_extractor.extraction.result_models import ExtractionResult
+    from xic_extractor.raw.reader import RawFileHandle
 
 
 def _revision(path: Path) -> str:
@@ -68,11 +77,52 @@ def response_files(
     return files
 
 
+def _standard_area(
+    handle: RawFileHandle,
+    config: ExtractionConfig,
+    sample: str,
+    target: Target,
+    times: np.ndarray,
+    trace: np.ndarray,
+) -> float | None:
+    """Use Targeted's MS1-only reference path without offering a reportable result."""
+    from xic_extractor.extraction.target_extraction import (
+        credible_istd_anchor_rt,
+        extract_one_target,
+    )
+
+    results: dict[str, ExtractionResult] = {}
+    extract_one_target(
+        handle,
+        config,
+        sample,
+        target,
+        reference_rt=None,
+        results=results,
+        diagnostics=[],
+        precomputed_xic=(times, trace),
+    )
+    result = results[target.label]
+    assessment = result.targeted_candidate_assessment
+    selected = result.peak_result.selected_candidate
+    if (
+        assessment is None
+        or selected is None
+        or credible_istd_anchor_rt(result) is None
+    ):
+        return None
+    reference = assessment.population_context().calibration_region
+    if reference is None or selected.physical_segment != reference.segment:
+        return None
+    return result.reported_peak_area
+
+
 def _measure_file(
     path: Path,
     role: str,
     dll: Path,
     targets: Sequence[Target],
+    config: ExtractionConfig | None,
 ) -> Injection:
     with open_raw(path, dll) as handle:
         method = handle.completed_ms1_method()
@@ -84,13 +134,26 @@ def _measure_file(
         if not method.gradient:
             raise ValueError("無法核對方法梯度。")
         scans = handle.read_ms1_scan_index(centroid=True)
+        times, traces, windows = response_traces(scans, panel, end, targets)
+        areas = (
+            tuple(
+                _standard_area(handle, config, path.stem, target, times, traces[:, i])
+                for i, target in enumerate(targets)
+            )
+            if config is not None
+            else ()
+        )
     return Injection(
         path.name,
         stamp.isoformat(),
         role,
         panel.label,
         method.gradient,
-        *measure_response(scans, panel, end, targets),
+        areas,
+        background_levels(times, traces[:, len(targets) :], end),
+        sum(w.scan_count == 0 for w in windows),
+        sum(w.alert for w in windows),
+        max((w.ppm for w in windows if w.ppm is not None), key=abs, default=None),
     )
 
 
@@ -108,14 +171,28 @@ class ResponseSeries:
         dll: Path,
         progress: Callable[[int, int, str], None],
         cancelled: Callable[[], bool],
+        *,
+        include_istd: bool = False,
     ) -> dict[str, Any]:
         files = response_files(folder, prefix, historical)
-        targets = sorted(
-            read_istd_targets(targets_template_path()).targets,
-            key=lambda t: (
-                t.expected_rt_min if t.expected_rt_min is not None else t.rt_min
-            ),
-        )
+        targets: list[Target] = []
+        config = None
+        if include_istd:
+            targets = sorted(
+                (
+                    replace(t, neutral_loss_da=None, identification=None)
+                    for t in read_istd_targets(targets_template_path()).targets
+                ),
+                key=lambda t: (
+                    t.expected_rt_min if t.expected_rt_min is not None else t.rt_min
+                ),
+            )
+            config = default_extraction_config(
+                data_dir=folder,
+                dll_dir=dll,
+                output_dir=folder,
+                execution=load_execution_profile(),
+            )
         records = []
         skipped = []
         waiting = []
@@ -129,10 +206,15 @@ class ResponseSeries:
             try:
                 role = "qc" if path == historical else _role(path, prefix)
                 assert role is not None
-                if cached and cached[0] == revision and cached[1].role == role:
-                    row = cached[1]
+                if (
+                    cached
+                    and cached[0] == revision
+                    and cached[1].role == role
+                    and (not include_istd or cached[1].areas)
+                ):
+                    row = cached[1] if include_istd else replace(cached[1], areas=())
                 else:
-                    row = _measure_file(path, role, dll, targets)
+                    row = _measure_file(path, role, dll, targets, config)
                     if _revision(path) != revision:
                         waiting.append(path.name)
                         continue
@@ -162,6 +244,11 @@ class ResponseSeries:
             reference_file=str(historical) if historical else "",
             revisions={str(p): v for p, v in files.items()},
             labels=[t.label for t in targets],
+            background_labels=[
+                candidate.label if candidate else f"m/z {mz:.4f}"
+                for mz, candidate in BACKGROUND_CHANNELS
+            ],
+            window_seconds=WINDOW_SECONDS,
             rows=rows,
             skipped=skipped,
             waiting=waiting,

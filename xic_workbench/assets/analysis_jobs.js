@@ -10,6 +10,7 @@ import {
 } from "./analysis_samples.js";
 import { renderStatisticsResult } from "./analysis_statistics.js";
 import { openTools, toolJobs, toolShown } from "./analysis_tools.js";
+import { responseWarnings } from "./response_monitor.js";
 import { createAnalysisSession } from "./analysis_session.js";
 import {
   dirty,
@@ -54,7 +55,7 @@ const jobNames = {
   exclusion: "DDA 排除清單",
   timeline: "儀器狀態",
   replay: "MS1 偏移回放",
-  response: "相對靈敏度",
+  response: "訊號穩定性",
   statistics: "統計",
 };
 const jobPage = { targeted: "targeted", curation: "untargeted", statistics: "untargeted" };
@@ -206,8 +207,9 @@ async function completeJob(snapshot, job, resumed) {
     } else if (job.kind === "response" && !showingTool) {
       const result = snapshot.results.response;
       const latest = result.rows.at(-1);
-      if (latest?.low_count && !result.waiting.length)
-        status(`${latest.name} 有 ${latest.low_count} 支內標偏低，請查看「相對靈敏度」。`);
+      const warnings = latest && responseWarnings(latest);
+      if (warnings && !result.waiting.length)
+        status(`${latest.name} · ${warnings}，請查看「訊號穩定性」。`);
     } else if (job.kind !== "samples" && !showingTool) {
       done(`${jobNames[job.kind]}完成。`);
     }

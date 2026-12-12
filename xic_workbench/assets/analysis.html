@@ -185,7 +185,7 @@
   <div class="tools-layout">
     <nav class="tools-nav" aria-label="工具">
       <button type="button" data-tool="timeline" aria-current="page">
-        <strong>儀器狀態</strong><small>批次檢查、MS1 回放與內標監測</small>
+        <strong>儀器狀態</strong><small>批次檢查、MS1 回放與訊號穩定性</small>
       </button>
       <button type="button" data-tool="exclusion">
         <strong>DDA 排除清單</strong><small>空白 RAW → Method Editor CSV</small>
@@ -195,11 +195,11 @@
       <div class="button-row" role="group" aria-label="儀器狀態檢查方式">
         <button type="button" data-status-mode="timeline" aria-pressed="true">批次檢查</button>
         <button type="button" data-status-mode="replay" aria-pressed="false">MS1 偏移回放</button>
-        <button type="button" data-status-mode="response" aria-pressed="false">相對靈敏度</button>
+        <button type="button" data-status-mode="response" aria-pressed="false">訊號穩定性</button>
       </div>
-      <section id="tool-response" class="status-mode" aria-label="相對靈敏度" hidden>
+      <section id="tool-response" class="status-mode" aria-label="訊號穩定性" hidden>
         <div class="tool-head">
-          <p class="subtle">比較同方法、同基質、等量加標的 QC。支援 Lumos 60 分鐘油樣與組織方法。</p>
+          <p class="subtle">逐針檢查 MS1 偏移、掃描缺口與背景變化。支援 Lumos 60 分鐘油樣與組織方法。</p>
           <div class="button-row">
             <button type="button" id="response-watch" form="response-form" data-analysis-idle>開始自動監測</button>
             <button type="button" id="response-stop" hidden>停止自動監測</button>
@@ -212,6 +212,10 @@
             <input id="response-folder" class="path" placeholder="依檔名找出 QC，例如 pooled_QC1、QC_sample_1" required data-analysis-idle />
             <button type="button" data-browse="response-folder" aria-label="瀏覽監測資料夾" data-analysis-idle>瀏覽</button>
           </div>
+          <label class="curation-inline">
+            <input type="checkbox" id="response-istd" data-analysis-idle />
+            同時比較內標訊號（僅限同基質且已等量加入範本內標）
+          </label>
           <details id="response-options">
             <summary>指定歷史 QC 或加看同條件樣本</summary>
             <div class="path-line">
@@ -228,7 +232,7 @@
         <p class="subtle" id="response-state" role="status"></p>
         <p id="response-error" class="inline-status error" role="alert" hidden></p>
         <div class="job-slot" data-job-slot="response"></div>
-        <section id="response-result" class="tool-result" aria-label="內標訊號比較" hidden></section>
+        <section id="response-result" class="tool-result" aria-label="跨針訊號比較" hidden></section>
       </section>
       <section id="tool-replay" class="status-mode" aria-label="MS1 偏移回放" hidden>
         <div class="tool-head">

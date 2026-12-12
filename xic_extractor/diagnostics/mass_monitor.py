@@ -83,12 +83,17 @@ FIXED_PAIR = (
     ReferenceIon(371.10227966308594, 371.10227966308594, _D5),
     ReferenceIon(252.1098747253418, 252.1098747253418),
 )
+_PHTHALATE_MZ = 391.284286
+BACKGROUND_CHANNELS = (
+    *((ref.center, ref.candidate) for ref in FIXED_PAIR),
+    (_PHTHALATE_MZ, _PHTHALATES),
+)
 
 OIL = ReferencePanel(
     "油樣 20260810 · Easy-IC",
     (
         ReferenceIon(371.101233, 371.102096558, _D5),
-        ReferenceIon(391.284286, 391.285232544, _PHTHALATES),
+        ReferenceIon(_PHTHALATE_MZ, 391.285232544, _PHTHALATES),
         ReferenceIon(256.263169766, 256.264205933, _PALMITAMIDE),
         ReferenceIon(355.069279282, 355.070816040, _D5_FRAGMENT),
         ReferenceIon(425.362149837, 425.363464355, _DINCH),
@@ -99,7 +104,7 @@ TISSUE = ReferencePanel(
     "組織 20260106 · 85RAW",
     (
         ReferenceIon(371.101233, 371.102539062, _D5),
-        ReferenceIon(391.284286, 391.285537720, _PHTHALATES),
+        ReferenceIon(_PHTHALATE_MZ, 391.285537720, _PHTHALATES),
         ReferenceIon(297.083404717, 297.083572388, _D4),
         ReferenceIon(355.070699562, 355.071212769, _D5_FRAGMENT),
         ReferenceIon(430.915891334, 430.915374756, _SODIUM_FORMATE),
