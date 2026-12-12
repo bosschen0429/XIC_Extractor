@@ -1,0 +1,98 @@
+"""Known centroid offsets, timing boundaries and the no-decision contract."""
+
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from xic_extractor.applications.mass_replay import replay_raw
+from xic_extractor.diagnostics.mass_monitor import ReferencePanel, mass_windows
+from xic_extractor.spectra.ms1_scan_index import MS1Scan
+
+PANEL = ReferencePanel("test", ((300, 300), (400, 400), (500, 500)), ((600, 600),))
+
+
+def block(index, *masses, count=3):
+    for n in range(count):
+        yield MS1Scan(
+            3 * index + n, index / 4 + n / 60, np.array(masses), np.ones(len(masses))
+        )
+
+
+def test_replay_confirms_at_second_complete_window_and_resets_on_gap():
+    scans = [
+        *block(0, 300.0036, 400.0048, 500),
+        *block(1, 300.0036, 400.0048),
+        *block(3, 300.0036, 400.0048),
+        *block(4, 299.9964, 399.9952),
+        *block(5, 299.9964, 399.9952),
+    ]
+    result = list(mass_windows(scans, PANEL, end_min=1.49))
+    assert [w.end_seconds for w in result] == [15, 30, 45, 60, 75]
+    assert [w.alert for w in result] == [False, True, False, False, False]
+    assert result[0].ppm == pytest.approx(12)
+    assert result[2].ppm is None
+    assert result[-1].ppm == pytest.approx(-12)
+    assert list(mass_windows(scans[:6], PANEL, end_min=0.5)) == result[:2]
+
+
+def test_unresolved_or_sparse_ions_are_not_used_as_stable_references():
+    scans = [
+        *block(0, 300, 300.003, 400),
+        *block(1, 300, 400, count=2),
+        *block(2, 300, 400.0048),
+        *block(3, 300, 400),
+    ]
+    windows = list(mass_windows(scans, PANEL, end_min=1))
+    assert [w.ppm for w in windows] == [None, None, None, 0]
+    assert windows[0].deviations == (None, 0, None, None)
+
+
+def test_supplement_only_fills_the_30_to_40_minute_gap_and_preserves_disagreement():
+    scans = [
+        *block(119, 300, 600),
+        *block(120, 300, 600),
+        *block(121, 300, 400.0048, 600),
+        *block(159, 300, 600),
+        *block(160, 300, 600),
+    ]
+    windows = list(mass_windows(scans, PANEL, end_min=41))
+    assert [w.ppm for w in windows[119:122]] == [None, 0, None]
+    assert [w.supplemented for w in windows[119:122]] == [False, True, False]
+    assert [w.ppm for w in windows[159:161]] == [0, None]
+
+
+@pytest.mark.parametrize(
+    ("in_progress", "mode", "method_count", "reason"),
+    [
+        (True, "Positive", 0, "仍在採集"),
+        (False, "Negative", 1, "掃描或校正設定"),
+        (False, "FTMS + p ESI Full ms [240.0000-1000.0000]", 0, "MS 方法"),
+    ],
+)
+def test_incompatible_raw_is_closed_before_reading_spectra(
+    tmp_path: Path, monkeypatch, in_progress, mode, method_count, reason
+):
+    from types import SimpleNamespace
+
+    from xic_extractor.raw import reader
+
+    path = tmp_path / "sample.raw"
+    path.touch()
+    closed = []
+    item = SimpleNamespace(MSOrder=1, ToString=lambda: mode)
+    raw = SimpleNamespace(
+        InAcquisition=in_progress,
+        GetFilters=lambda: [item],
+        GetInstrumentData=lambda: SimpleNamespace(Model="Orbitrap Fusion Lumos"),
+        InstrumentMethodsCount=method_count,
+        GetInstrumentMethod=lambda _: "Orbitrap Fusion Lumos Method Summary",
+        RunHeaderEx=SimpleNamespace(StartTime=0, EndTime=60),
+        Dispose=lambda: closed.append(True),
+    )
+    monkeypatch.setattr(
+        reader, "_open_vendor_raw", lambda *args: (raw, SimpleNamespace(ms1_order=1))
+    )
+    with pytest.raises(ValueError, match=reason):
+        replay_raw(path, tmp_path)
+    assert closed == [True]

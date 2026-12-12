@@ -185,13 +185,37 @@
   <div class="tools-layout">
     <nav class="tools-nav" aria-label="工具">
       <button type="button" data-tool="timeline" aria-current="page">
-        <strong>儀器狀態</strong><small>每針的管柱溫度、泵壓與異常提醒</small>
+        <strong>儀器狀態</strong><small>批次溫度與泵壓、單針 MS1 偏移回放</small>
       </button>
       <button type="button" data-tool="exclusion">
         <strong>DDA 排除清單</strong><small>空白 RAW → Method Editor CSV</small>
       </button>
     </nav>
     <section id="tool-timeline" class="card tool-panel" aria-label="儀器狀態">
+      <div class="button-row" role="group" aria-label="儀器狀態檢查方式">
+        <button type="button" data-status-mode="timeline" aria-pressed="true">批次檢查</button>
+        <button type="button" data-status-mode="replay" aria-pressed="false">MS1 偏移回放</button>
+      </div>
+      <section id="tool-replay" class="status-mode" aria-label="MS1 偏移回放" hidden>
+        <div class="tool-head">
+          <p class="subtle">僅供診斷。支援 Lumos 60 分鐘油樣與組織參考方法，讀取已完成的正離子 RAW。</p>
+          <button type="button" id="replay-start" form="replay-form" class="primary" data-analysis-idle>
+            <svg class="icon"><use href="#i-play" /></svg>讀取這一針
+          </button>
+        </div>
+        <form id="replay-form">
+          <div class="path-line">
+            <label for="replay-file">RAW 檔案</label>
+            <input id="replay-file" class="path" required data-analysis-idle />
+            <button type="button" data-browse="replay-file" data-kind="raw"
+              aria-label="瀏覽已完成的 RAW" data-analysis-idle>瀏覽</button>
+          </div>
+        </form>
+        <p id="replay-error" class="inline-status error" role="alert" hidden></p>
+        <div class="job-slot" data-job-slot="replay"></div>
+        <section id="replay-result" class="tool-result" aria-label="MS1 回放結果" hidden></section>
+      </section>
+      <div id="status-batch" class="status-mode">
       <div class="tool-head">
         <p class="subtle">只讀 RAW，不改數值。</p>
         <button type="button" id="timeline-start" form="timeline-form" class="primary" data-analysis-idle>
@@ -213,6 +237,7 @@
       <p id="timeline-error" class="inline-status error" role="alert" hidden></p>
       <div class="job-slot" data-job-slot="timeline"></div>
       <section id="timeline-result" class="tool-result" aria-label="儀器狀態結果" hidden></section>
+      </div>
     </section>
     <section id="tool-exclusion" class="card tool-panel" aria-label="DDA 排除清單" hidden>
       <div class="tool-head">

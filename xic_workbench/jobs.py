@@ -125,6 +125,7 @@ class AnalysisJobs:
             "curation",
             "exclusion",
             "timeline",
+            "replay",
             "statistics",
         }:
             raise ValueError("不支援此工作類型。")
@@ -144,6 +145,8 @@ class AnalysisJobs:
             else:
                 run = partial(self._run, kind, values)
             self._cancel.clear()
+            if kind == "replay":
+                self._results.pop(kind, None)
             self._runner = runner
             self._current = {
                 "job_id": uuid.uuid4().hex,
@@ -327,6 +330,16 @@ class AnalysisJobs:
 
             self._progress(0, 0, "執行統計")
             return run_statistics(values)
+        if kind == "replay":
+            from xic_extractor.applications.mass_replay import replay_raw
+
+            self._progress(0, 0, "讀取未還原的 MS1 質量與參考離子")
+            raw_file = _text(values.get("raw_file"), "RAW 檔案")
+            result = replay_raw(
+                Path(raw_file),
+                Path(_text(values.get("dll_dir"), "RawFileReader DLL 資料夾")),
+            )
+            return {**result, "raw_file": raw_file}
         if kind == "timeline":
             from xic_extractor.applications.injection_timeline import (
                 publish_injection_timeline,

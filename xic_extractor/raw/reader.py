@@ -456,6 +456,26 @@ class RawFileHandle:
         self._acquisition_rt_bounds = (start, end)
         return self._acquisition_rt_bounds
 
+    def completed_ms1_method(self) -> tuple[str, set[str], bool]:
+        """Instrument, MS1 filters and Easy-IC setting for a closed RAW."""
+        raw = self._raw_file
+        if raw.InAcquisition:
+            raise ValueError("RAW 仍在採集，請選擇已完成的檔案。")
+        filters = {
+            str(item.ToString())
+            for item in raw.GetFilters()
+            if item.MSOrder == self._thermo.ms1_order
+        }
+        model = str(raw.GetInstrumentData().Model)
+        lines = {
+            line.strip()
+            for index in range(raw.InstrumentMethodsCount)
+            for line in raw.GetInstrumentMethod(index).splitlines()
+        }
+        if f"{model} Method Summary" not in lines:
+            raise ValueError("找不到 MS 方法摘要，無法確認校正設定。")
+        return model, filters, "Internal Mass Calibration= Easy-IC" in lines
+
     def ms1_scan_mass_ranges(self) -> tuple[tuple[float, float], ...]:
         """Return the union of acquired MS1 m/z intervals, preserving gaps."""
         if self._thermo.ms1_order is None:

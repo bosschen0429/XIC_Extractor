@@ -2,9 +2,20 @@ import { selectView } from "./analysis_setup.js";
 import { analysis, state } from "./analysis_state.js";
 import { $, bindJobButton, el, focusField, status } from "./analysis_ui.js";
 
-export const toolJobs = new Set(["timeline", "exclusion"]);
+export const toolJobs = new Set(["timeline", "replay", "exclusion"]);
+
+function statusMode(mode) {
+  $("tool-replay").hidden = mode !== "replay";
+  $("status-batch").hidden = mode !== "timeline";
+  for (const button of document.querySelectorAll("[data-status-mode]"))
+    button.setAttribute("aria-pressed", String(button.dataset.statusMode === mode));
+}
 
 export function showTool(tool) {
+  if (tool === "replay") {
+    statusMode(tool);
+    tool = "timeline";
+  }
   for (const button of document.querySelectorAll(".tools-nav [data-tool]"))
     button.setAttribute("aria-current", button.dataset.tool === tool ? "page" : "false");
   for (const panel of document.querySelectorAll(".tool-panel"))
@@ -14,12 +25,15 @@ export function openTools(tool) {
   const output = $("timeline-output");
   if (!output.value) output.value = $("u-output_dir")?.value || "";
   selectView("tools");
+  if (tool === "timeline") statusMode(tool);
   if (tool) showTool(tool);
 }
 export const toolShown = (tool) =>
   state.view === "tools" &&
   document.body.dataset.mode === "setup" &&
-  !$(`tool-${tool}`).hidden;
+  !$(`tool-${tool}`).hidden &&
+  (tool !== "timeline" || !$("status-batch").hidden) &&
+  (tool !== "replay" || !$("tool-timeline").hidden);
 
 function readerReady() {
   const reader = state.config.thermo_reader;
@@ -36,6 +50,23 @@ function failure(id, message) {
 
 export function bindTools() {
   $("open-tools").onclick = () => openTools();
+  for (const button of document.querySelectorAll("[data-status-mode]"))
+    button.onclick = () => statusMode(button.dataset.statusMode);
+  const replay = $("replay-file");
+  replay.addEventListener("input", () => { $("replay-result").hidden = true; });
+  bindJobButton($("replay-start"), async () => {
+    $("replay-result").hidden = true;
+    $("replay-error").hidden = true;
+    if (!readerReady()) return;
+    try {
+      await analysis.start("replay", {
+        raw_file: replay.value.trim(),
+        dll_dir: state.config.settings.dll_dir,
+      });
+    } catch (error) {
+      failure("replay-error", error.message);
+    }
+  });
   for (const button of document.querySelectorAll(".tools-nav [data-tool]"))
     button.addEventListener("click", () => showTool(button.dataset.tool));
 

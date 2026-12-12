@@ -423,3 +423,131 @@
   text-decoration: underline;
   text-underline-offset: 2px;
 }
+
+.status-mode {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+[data-status-mode][aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: var(--accent-line);
+}
+.ms-replay {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+.ms-replay .mr-heading,
+.ms-replay .mr-reading,
+.ms-replay .mr-jumps,
+.ms-replay .mr-summary,
+.ms-replay .mr-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+}
+.ms-replay .mr-heading,
+.ms-replay .mr-summary {
+  justify-content: space-between;
+}
+.ms-replay .mr-heading strong {
+  overflow-wrap: anywhere;
+}
+.ms-replay .mr-summary {
+  padding: 0.875rem 1rem;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+.ms-replay .mr-summary strong {
+  font-size: 1.125rem;
+}
+.ms-replay .mr-summary[data-attention="true"] {
+  color: var(--warn);
+  background: var(--warn-soft);
+}
+.ms-replay .mr-reading[data-attention="true"] {
+  color: var(--warn);
+}
+.ms-replay .mr-plot {
+  display: block;
+  width: 100%;
+  height: clamp(12rem, 28vh, 19rem);
+  cursor: crosshair;
+  touch-action: pan-y;
+}
+.ms-replay .mr-plot text {
+  font: inherit;
+  fill: var(--subtle);
+}
+.ms-replay .mr-line { stroke: var(--line); }
+.ms-replay .mr-zero { stroke: var(--subtle); }
+.ms-replay .mr-cursor { stroke: var(--ink); }
+.ms-replay .mr-alert { fill: var(--warn-soft); }
+.ms-replay .mr-missing { fill: var(--line); }
+.ms-replay .mr-threshold {
+  stroke: var(--warn);
+  stroke-dasharray: 5 4;
+}
+.ms-replay .mr-curve {
+  stroke: var(--accent);
+  stroke-width: 2;
+  fill: none;
+  stroke-linejoin: round;
+}
+.ms-replay .mr-dot, .ms-replay .mr-point {
+  fill: var(--accent);
+}
+.ms-replay .mr-point {
+  stroke: var(--surface);
+  stroke-width: 2;
+}
+.ms-replay .mr-controls input[type="range"] {
+  flex: 1;
+  width: auto;
+  min-width: 6rem;
+  padding: 0;
+  accent-color: var(--accent);
+  background: transparent;
+  border: 0;
+}
+.ms-replay .mr-ions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8.25rem, 1fr));
+  gap: 0.5rem;
+}
+.ms-replay .mr-ions > div {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.5rem 0.625rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+.ms-replay .mr-jumps {
+  gap: 0.375rem;
+}
+.ms-replay .table-scroll {
+  max-height: 20rem;
+  overflow: auto;
+}
+.ms-replay details {
+  min-width: 0;
+}
+.ms-replay .timeline-table th {
+  position: sticky;
+  top: 0;
+  white-space: nowrap;
+  background: var(--surface-2);
+  text-align: right;
+}
+.ms-replay summary {
+  cursor: pointer;
+  color: var(--accent);
+}
+@media (forced-colors: active) {
+  .ms-replay .mr-plot line, .ms-replay .mr-curve { stroke: CanvasText; }
+  .ms-replay .mr-plot text { fill: CanvasText; }
+}

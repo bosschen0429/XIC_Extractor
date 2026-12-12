@@ -53,6 +53,7 @@ const jobNames = {
   curation: "整理矩陣",
   exclusion: "DDA 排除清單",
   timeline: "儀器狀態",
+  replay: "MS1 偏移回放",
   statistics: "統計",
 };
 const jobPage = { targeted: "targeted", curation: "untargeted", statistics: "untargeted" };
@@ -197,7 +198,7 @@ async function completeJob(snapshot, job, resumed) {
     if (job.kind === "statistics") {
       renderStatisticsResult();
     } else if (job.kind === "curation") {
-      renderResults();
+      renderResults(job.kind);
       curationPublished(snapshot.results.curation);
       if (!curationResultShown())
         done(`整理矩陣完成：${snapshot.results.curation.output_dir}`);
@@ -209,7 +210,7 @@ async function completeJob(snapshot, job, resumed) {
       `${jobNames[job.kind]}${jobLabels[job.status]}：${job.error || "先前結果仍可檢閱。"}`,
       job.status === "failed",
     );
-  renderResults();
+  renderResults(job.kind);
   renderJob();
 }
 function confirmCancel(job) {

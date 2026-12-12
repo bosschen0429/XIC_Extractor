@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import numpy as np
 import pytest
 from playwright.sync_api import expect
 
@@ -43,7 +44,7 @@ def test_instrument_status_flags_a_short_run_before_a_long_one(
         "raw_trace_reader",
         lambda dll: (
             lambda raw_path: (
-                (InstrumentTrace("CC_Temp °C", (32.0, 29.0, 26.0)),)
+                (InstrumentTrace("CC_Temp °C", np.array([32.0, 29.0, 26.0])),)
                 if Path(raw_path).stem == "sample"
                 else ()
             )
@@ -74,3 +75,49 @@ def test_instrument_status_flags_a_short_run_before_a_long_one(
     assert (
         tsv.value.path().read_bytes() == (folder / "instrument_status.tsv").read_bytes()
     )
+
+
+def test_replay_links_a_shift_to_its_ions_and_clears_it_on_failed_read(
+    workbench, tmp_path, monkeypatch
+):
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+
+    from xic_extractor.applications import mass_replay
+    from xic_extractor.spectra.ms1_scan_index import MS1Scan
+
+    path = tmp_path / "qc.raw"
+    path.touch()
+    scans = [
+        MS1Scan(n, n / 12, np.array([371.10655, 391.28993]), np.ones(2))
+        for n in range(6)
+    ]
+    raw = SimpleNamespace(
+        completed_ms1_method=lambda: (
+            "Orbitrap Fusion Lumos",
+            {"FTMS + p ESI Full ms [197.0777-800.0000]"},
+            True,
+        ),
+        acquisition_rt_bounds=lambda: (0, 60),
+        read_ms1_scan_index=lambda *, centroid: scans,
+    )
+    monkeypatch.setattr(mass_replay, "open_raw", lambda *_: nullcontext(raw))
+    page = workbench
+    page.locator("#open-tools").click()
+    page.get_by_role("button", name="MS1 偏移回放", exact=True).click()
+    file = page.get_by_label("RAW 檔案", exact=True)
+    file.fill(str(path))
+    start = page.get_by_role("button", name="讀取這一針")
+    start.click()
+    result = page.get_by_role("region", name="MS1 回放結果")
+    expect(result).to_contain_text("1 段持續偏移")
+    expect(result).to_contain_text("2 / 240")
+    page.get_by_role("slider", name="回放時間").press("End")
+    expect(result).to_contain_text("參考不足或不一致")
+    result.get_by_role("button", name="0.50").click()
+    expect(result).to_contain_text("RT 0.50 min")
+    expect(result).to_contain_text("+12.00 ppm")
+    file.fill(str(tmp_path / "absent.raw"))
+    start.click()
+    expect(page.locator("#analysis-job-message")).to_contain_text("已完成的 Thermo RAW")
+    expect(result).to_be_hidden()

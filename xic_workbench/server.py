@@ -99,6 +99,7 @@ _ASSETS = {
         "analysis_tools.js",
         "text/javascript; charset=utf-8",
     ),
+    "/assets/mass_replay.js": ("mass_replay.js", "text/javascript; charset=utf-8"),
     "/assets/analysis_statistics.js": (
         "analysis_statistics.js",
         "text/javascript; charset=utf-8",
