@@ -32,11 +32,13 @@ class InstrumentTrace:
     """One analog channel of a RAW file as the instrument recorded it.
 
     ``label`` is the channel's own axis label, which carries its unit, such as
-    a column compartment temperature or a pump pressure.
+    a column compartment temperature or a pump pressure. Only time-resolved
+    consumers request the individual retention times in minutes.
     """
 
     label: str
     values: np.ndarray
+    times_min: np.ndarray | None = None
 
 
 _FINNIGAN_MAGIC = b"\x01\xa1" + "Finnigan".encode("utf-16-le")
@@ -211,7 +213,35 @@ def read_headers(path: Path) -> tuple[InjectionHeader, RawSampleHeader] | None:
     )
 
 
-def read_instrument_traces(path: Path) -> tuple[InstrumentTrace, ...] | None:
+def _analog_times(index: bytes, values: np.ndarray) -> np.ndarray | None:
+    """Match v66 index entries to samples before trusting their time coordinates."""
+    import numpy as np
+
+    records = np.frombuffer(
+        index,
+        dtype=[
+            ("header", "V32"),
+            ("rt", "<f8"),
+            ("reserved", "V16"),
+            ("value", "<f8"),
+            ("offset", "<u8"),
+        ],
+    )
+    times = records["rt"].copy()
+    if (
+        not np.array_equal(records["offset"], np.arange(0, values.nbytes, 8))
+        or not np.array_equal(records["value"], values)
+        or not np.isfinite(times).all()
+        or times[0] < 0
+        or np.any(times[1:] < times[:-1])
+    ):
+        return None
+    return times
+
+
+def read_instrument_traces(
+    path: Path, *, with_times: bool = False
+) -> tuple[InstrumentTrace, ...] | None:
     """Read v66 contiguous double traces. An unknown layout defers the whole file."""
     import numpy as np
 
@@ -235,8 +265,8 @@ def read_instrument_traces(path: Path) -> tuple[InstrumentTrace, ...] | None:
                 if len(header) < _ANALOG_STRINGS_OFFSET:
                     return None
                 first, last = struct.unpack_from("<II", header, 8)
-                data, next_section = struct.unpack_from(
-                    "<QQ", header, _RUN_HEADER_SECTION_ADDRS_OFFSET + 8
+                index, data, next_section = struct.unpack_from(
+                    "<QQQ", header, _RUN_HEADER_SECTION_ADDRS_OFFSET
                 )
                 if (
                     first != 1
@@ -263,9 +293,20 @@ def read_instrument_traces(path: Path) -> tuple[InstrumentTrace, ...] | None:
                 payload = handle.read(last * 8)
                 if len(payload) != last * 8:
                     return None
-                traces.append(
-                    InstrumentTrace(label.strip(), np.frombuffer(payload, dtype="<f8"))
-                )
+                values = np.frombuffer(payload, dtype="<f8")
+                times = None
+                if with_times:
+                    size = last * 72
+                    if index < next_section or index + size > file_size:
+                        return None
+                    handle.seek(index)
+                    records = handle.read(size)
+                    if len(records) != size:
+                        return None
+                    times = _analog_times(records, values)
+                    if times is None:
+                        return None
+                traces.append(InstrumentTrace(label.strip(), values, times))
             return tuple(traces)
     except OSError:
         return None

@@ -30,6 +30,20 @@ export function el(tag, text, cls) {
   if (cls) node.className = cls;
   return node;
 }
+export function svgNode(tag, attributes = {}, text) {
+  const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+export function scrollTable(headers, cls = "timeline-table") {
+  const wrap = el("div", undefined, "table-scroll");
+  const table = el("table", undefined, cls);
+  const head = table.createTHead().insertRow();
+  for (const title of headers) head.append(el("th", title));
+  wrap.append(table);
+  return { wrap, head, body: table.createTBody() };
+}
 export function bindJobButton(trigger, start) {
   trigger.form.onsubmit = (event) => event.preventDefault();
   trigger.onclick = () => {

@@ -1270,6 +1270,38 @@ def test_folder_picker_automatically_lists_samples(workbench, tmp_path, monkeypa
     )
 
 
+def test_startup_preview_does_not_read_a_folder_still_being_typed(
+    workbench, tmp_path, monkeypatch
+):
+    page = workbench
+    install_fake_raw_headers(monkeypatch)
+    _placeholder_batch(tmp_path / "raw", ("Saved",))
+    draft = tmp_path / "draft"
+    _placeholder_batch(draft, ("Draft",))
+    held, reads = [], []
+    page.route("**/api/samples/preview", lambda route: held.append(route))
+    page.on(
+        "request",
+        lambda req: (
+            reads.append(req.post_data_json["raw_dir"])
+            if req.url.endswith("/api/samples/read")
+            else None
+        ),
+    )
+    with page.expect_request("**/api/samples/preview"):
+        page.reload()
+    page.locator("#t-data_dir").fill(str(draft))
+    with page.expect_response("**/api/samples/preview") as preview:
+        held[0].continue_()
+    preview.value.finished()
+    with page.expect_response("**/api/analysis"):
+        pass
+    assert str(draft) not in reads
+    page.locator("#t-data_dir").press("Tab")
+    expect(page.locator("#t-role-summary")).to_have_text("Sample 1")
+    assert reads.count(str(draft)) == 1
+
+
 def test_a_saved_raw_folder_lists_its_samples_on_open_without_a_job(
     workbench, tmp_path, monkeypatch
 ):

@@ -1,6 +1,4 @@
-import { button, el } from "./analysis_ui.js";
-
-const SVG = "http://www.w3.org/2000/svg";
+import { button, el, svgNode } from "./analysis_ui.js";
 
 export function ionName(offset) {
   return `${offset < 0 ? "-" : "+"}${Math.abs(offset).toFixed(4)}`;
@@ -187,12 +185,6 @@ export function deltaMassEditor(options) {
   return root;
 }
 
-function svgNode(tag, attrs, text) {
-  const node = document.createElementNS(SVG, tag);
-  for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
-  if (text !== undefined) node.textContent = text;
-  return node;
-}
 export function previewPlot(ions, { baseMz = null } = {}) {
   const shown = ions.filter((ion) => Number.isFinite(ion.offset_mz));
   const points = [

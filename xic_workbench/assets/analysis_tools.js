@@ -1,10 +1,27 @@
 import { selectView } from "./analysis_setup.js";
 import { analysis, state } from "./analysis_state.js";
 import { $, bindJobButton, el, focusField, status } from "./analysis_ui.js";
+import { bindResponse } from "./response_monitor.js";
 
-export const toolJobs = new Set(["timeline", "exclusion"]);
+export const toolJobs = new Set(["timeline", "replay", "response", "exclusion"]);
+
+function statusMode(mode) {
+  $("tool-replay").hidden = mode !== "replay";
+  $("tool-response").hidden = mode !== "response";
+  $("status-batch").hidden = mode !== "timeline";
+  if (mode === "response" && !$("response-folder").value && $("timeline-raw").value)
+    $("response-folder").value = $("timeline-raw").value;
+  if (mode === "timeline" && !$("timeline-raw").value && $("response-folder").value)
+    $("timeline-raw").value = $("response-folder").value;
+  for (const button of document.querySelectorAll("[data-status-mode]"))
+    button.setAttribute("aria-pressed", String(button.dataset.statusMode === mode));
+}
 
 export function showTool(tool) {
+  if (tool === "replay" || tool === "response") {
+    statusMode(tool);
+    tool = "timeline";
+  }
   for (const button of document.querySelectorAll(".tools-nav [data-tool]"))
     button.setAttribute("aria-current", button.dataset.tool === tool ? "page" : "false");
   for (const panel of document.querySelectorAll(".tool-panel"))
@@ -13,13 +30,24 @@ export function showTool(tool) {
 export function openTools(tool) {
   const output = $("timeline-output");
   if (!output.value) output.value = $("u-output_dir")?.value || "";
+  const rawDir =
+    (state.view === "targeted"
+      ? $("t-data_dir")?.value || $("u-raw_dir")?.value
+      : $("u-raw_dir")?.value || $("t-data_dir")?.value) || "";
+  for (const id of ["timeline-raw", "response-folder"]) {
+    const field = $(id);
+    if (field && !field.value && rawDir) field.value = rawDir;
+  }
   selectView("tools");
+  if (tool === "timeline") statusMode(tool);
   if (tool) showTool(tool);
 }
 export const toolShown = (tool) =>
   state.view === "tools" &&
   document.body.dataset.mode === "setup" &&
-  !$(`tool-${tool}`).hidden;
+  !$(`tool-${tool}`).hidden &&
+  (tool !== "timeline" || !$("status-batch").hidden) &&
+  (!["replay", "response"].includes(tool) || !$("tool-timeline").hidden);
 
 function readerReady() {
   const reader = state.config.thermo_reader;
@@ -35,7 +63,25 @@ function failure(id, message) {
 }
 
 export function bindTools() {
+  bindResponse(readerReady);
   $("open-tools").onclick = () => openTools();
+  for (const button of document.querySelectorAll("[data-status-mode]"))
+    button.onclick = () => statusMode(button.dataset.statusMode);
+  const replay = $("replay-file");
+  replay.addEventListener("input", () => { $("replay-result").hidden = true; });
+  bindJobButton($("replay-start"), async () => {
+    $("replay-result").hidden = true;
+    $("replay-error").hidden = true;
+    if (!readerReady()) return;
+    try {
+      await analysis.start("replay", {
+        raw_file: replay.value.trim(),
+        dll_dir: state.config.settings.dll_dir,
+      });
+    } catch (error) {
+      failure("replay-error", error.message);
+    }
+  });
   for (const button of document.querySelectorAll(".tools-nav [data-tool]"))
     button.addEventListener("click", () => showTool(button.dataset.tool));
 

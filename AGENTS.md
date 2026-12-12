@@ -29,7 +29,7 @@ Use the rows that apply to the task, not the table as a checklist.
 | Scheduling, workers, pools or timing | [`runtime-execution.md`](docs/architecture/runtime-execution.md) |
 | Bottlenecks, timing, RAW/XIC locality, worker cost or speedups | [`xic-performance-diagnosis`](.codex/skills/xic-performance-diagnosis/SKILL.md). For output parity alone, use the [regression checks](docs/agent/testing.md) without a benchmark. |
 | Workbench/Inspector backend: job replies, review sources and downloads | [Workbench contract](docs/product/inputs-and-review.md#boundaries) and [loopback HTTP harness](tests/workbench_http.py) |
-| UI information hierarchy, interactions, wording, styling or theme roles | [`ui-design.md`](docs/ui-design.md) |
+| UI layout, information hierarchy, interactions, wording, styling or theme roles | [`ui-design.md`](docs/ui-design.md): charts and tables lead, text supports. Start from the [result review](docs/user/targeted.md#看結果) and look at the screenshot as the user would before measuring. |
 | Writing user guides (`docs/user/`, `README.md`) | Show what to choose, do or check in the results, like [Targeted review](docs/user/targeted.md#看結果). Use [real screenshots](docs/user/assets/README.md) verified against current behavior and follow [UI design](docs/ui-design.md). Keep model internals in [product docs](docs/product/README.md). |
 | Imports in startup-sensitive or lightweight readers | [`dependency-direction.md`](docs/architecture/dependency-direction.md) |
 | Issue scope, completion, push, PR, review or merge | [Delivery](docs/agent/delivery.md). Merge requires both [acceptance evidence](docs/agent/delivery.md#acceptance-review) and passing hosted checks on the final remote SHA. |

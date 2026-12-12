@@ -5,6 +5,10 @@ class RawReaderError(Exception):
     """Raised when Thermo raw reader setup or file opening fails."""
 
 
+class AcquisitionInProgress(ValueError):
+    """The instrument has not finished writing this RAW."""
+
+
 class RawReaderOpenError(RawReaderError):
     """Raised after a vendor open attempt with explicit cleanup truth."""
 

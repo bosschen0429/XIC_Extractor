@@ -10,6 +10,7 @@ import {
 } from "./analysis_samples.js";
 import { renderStatisticsResult } from "./analysis_statistics.js";
 import { openTools, toolJobs, toolShown } from "./analysis_tools.js";
+import { responseWarnings } from "./response_monitor.js";
 import { createAnalysisSession } from "./analysis_session.js";
 import {
   dirty,
@@ -53,6 +54,8 @@ const jobNames = {
   curation: "整理矩陣",
   exclusion: "DDA 排除清單",
   timeline: "儀器狀態",
+  replay: "MS1 偏移回放",
+  response: "訊號穩定性",
   statistics: "統計",
 };
 const jobPage = { targeted: "targeted", curation: "untargeted", statistics: "untargeted" };
@@ -171,7 +174,7 @@ export function renderJob() {
     $("analysis-progress").max = job.total;
     $("analysis-progress").value = job.completed;
   } else $("analysis-progress").removeAttribute("value");
-  $("analysis-stop").hidden = !snapshot.running || toolJobs.has(job.kind);
+  $("analysis-stop").hidden = !snapshot.running || (toolJobs.has(job.kind) && !job.cancellable);
   $("analysis-stop").disabled = !snapshot.canCancel;
   const filesOpen = $("analysis-job-outputs").querySelector("details")?.open;
   $("analysis-job-outputs").replaceChildren();
@@ -197,10 +200,16 @@ async function completeJob(snapshot, job, resumed) {
     if (job.kind === "statistics") {
       renderStatisticsResult();
     } else if (job.kind === "curation") {
-      renderResults();
+      renderResults(job.kind);
       curationPublished(snapshot.results.curation);
       if (!curationResultShown())
         done(`整理矩陣完成：${snapshot.results.curation.output_dir}`);
+    } else if (job.kind === "response" && !showingTool) {
+      const result = snapshot.results.response;
+      const latest = result.rows.at(-1);
+      const warnings = latest && responseWarnings(latest);
+      if (warnings && !result.waiting.length)
+        status(`${latest.name} · ${warnings}，請查看「訊號穩定性」。`);
     } else if (job.kind !== "samples" && !showingTool) {
       done(`${jobNames[job.kind]}完成。`);
     }
@@ -209,7 +218,7 @@ async function completeJob(snapshot, job, resumed) {
       `${jobNames[job.kind]}${jobLabels[job.status]}：${job.error || "先前結果仍可檢閱。"}`,
       job.status === "failed",
     );
-  renderResults();
+  renderResults(job.kind);
   renderJob();
 }
 function confirmCancel(job) {

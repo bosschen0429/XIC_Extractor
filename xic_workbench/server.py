@@ -99,6 +99,11 @@ _ASSETS = {
         "analysis_tools.js",
         "text/javascript; charset=utf-8",
     ),
+    "/assets/mass_replay.js": ("mass_replay.js", "text/javascript; charset=utf-8"),
+    "/assets/response_monitor.js": (
+        "response_monitor.js",
+        "text/javascript; charset=utf-8",
+    ),
     "/assets/analysis_statistics.js": (
         "analysis_statistics.js",
         "text/javascript; charset=utf-8",
@@ -454,8 +459,8 @@ class _WorkbenchRequestHandler(BaseHTTPRequestHandler):
 
     def _analysis_status(self, query: str) -> None:
         analysis = self._workbench.workspace.analysis
-        if sample_job := parse_qs(query).get("sample_job"):
-            analysis.jobs.wait_for_sample_read(sample_job[0])
+        if wait_job := parse_qs(query).get("wait_job"):
+            analysis.jobs.wait_for_job(wait_job[0])
         state = analysis.state()
         self._send(200, state)
         job = state.get("job")

@@ -185,13 +185,68 @@
   <div class="tools-layout">
     <nav class="tools-nav" aria-label="工具">
       <button type="button" data-tool="timeline" aria-current="page">
-        <strong>儀器狀態</strong><small>每針的管柱溫度、泵壓與異常提醒</small>
+        <strong>儀器狀態</strong><small>批次檢查、MS1 回放與訊號穩定性</small>
       </button>
       <button type="button" data-tool="exclusion">
         <strong>DDA 排除清單</strong><small>空白 RAW → Method Editor CSV</small>
       </button>
     </nav>
     <section id="tool-timeline" class="card tool-panel" aria-label="儀器狀態">
+      <div class="button-row" role="group" aria-label="儀器狀態檢查方式">
+        <button type="button" data-status-mode="timeline" aria-pressed="true">批次檢查</button>
+        <button type="button" data-status-mode="replay" aria-pressed="false">MS1 偏移回放</button>
+        <button type="button" data-status-mode="response" aria-pressed="false">訊號穩定性</button>
+      </div>
+      <section id="tool-response" class="status-mode" aria-label="訊號穩定性" hidden>
+        <div class="tool-head">
+          <p class="subtle">僅供排查 · Lumos 60 分鐘正離子 Full MS</p>
+          <button type="button" id="response-start" form="response-form" class="primary" data-analysis-idle>
+            <svg class="icon"><use href="#i-play" /></svg>檢查訊號
+          </button>
+        </div>
+        <form id="response-form">
+          <div class="path-line">
+            <label for="response-folder">監測資料夾</label>
+            <input id="response-folder" class="path" placeholder="依檔名找出 QC，例如 pooled_QC1、QC_sample_1" required data-analysis-idle />
+            <button type="button" data-browse="response-folder" aria-label="瀏覽監測資料夾" data-analysis-idle>瀏覽</button>
+          </div>
+          <label class="curation-inline" title="需同基質且等量加入內建範本內標">
+            <input type="checkbox" id="response-istd" data-analysis-idle />
+            比較範本內標
+          </label>
+          <details id="response-options">
+            <summary>歷史 QC</summary>
+            <div class="path-line">
+              <label for="response-history">歷史 QC RAW</label>
+              <input id="response-history" class="path" placeholder="選其他批次已知正常的 QC，留空用本批最早四針" data-analysis-idle />
+              <button type="button" data-browse="response-history" data-kind="raw" aria-label="瀏覽歷史 QC" data-analysis-idle>瀏覽</button>
+            </div>
+          </details>
+        </form>
+        <p id="response-error" class="inline-status error" role="alert" hidden></p>
+        <div class="job-slot" data-job-slot="response"></div>
+        <section id="response-result" class="tool-result" aria-label="跨針訊號比較" hidden></section>
+      </section>
+      <section id="tool-replay" class="status-mode" aria-label="MS1 偏移回放" hidden>
+        <div class="tool-head">
+          <p class="subtle">僅供排查 · Lumos 60 分鐘正離子 Full MS</p>
+          <button type="button" id="replay-start" form="replay-form" class="primary" data-analysis-idle>
+            <svg class="icon"><use href="#i-play" /></svg>讀取這一針
+          </button>
+        </div>
+        <form id="replay-form">
+          <div class="path-line">
+            <label for="replay-file">RAW 檔案</label>
+            <input id="replay-file" class="path" required data-analysis-idle />
+            <button type="button" data-browse="replay-file" data-kind="raw"
+              aria-label="瀏覽已完成的 RAW" data-analysis-idle>瀏覽</button>
+          </div>
+        </form>
+        <p id="replay-error" class="inline-status error" role="alert" hidden></p>
+        <div class="job-slot" data-job-slot="replay"></div>
+        <section id="replay-result" class="tool-result" aria-label="MS1 回放結果" hidden></section>
+      </section>
+      <div id="status-batch" class="status-mode">
       <div class="tool-head">
         <p class="subtle">只讀 RAW，不改數值。</p>
         <button type="button" id="timeline-start" form="timeline-form" class="primary" data-analysis-idle>
@@ -213,6 +268,7 @@
       <p id="timeline-error" class="inline-status error" role="alert" hidden></p>
       <div class="job-slot" data-job-slot="timeline"></div>
       <section id="timeline-result" class="tool-result" aria-label="儀器狀態結果" hidden></section>
+      </div>
     </section>
     <section id="tool-exclusion" class="card tool-panel" aria-label="DDA 排除清單" hidden>
       <div class="tool-head">

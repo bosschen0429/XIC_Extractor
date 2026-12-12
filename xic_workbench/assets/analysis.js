@@ -255,10 +255,7 @@ try {
     if (listedInputs.has(key)) continue;
     listedInputs.add(key);
     const hasReader = Boolean($(spec.dll).value);
-    act(async () => {
-      await sampleMetadata.preview(page, undefined, hasReader);
-      if (hasReader) await sampleMetadata.readHeaders(page).catch(() => false);
-    });
+    act(() => sampleMetadata.preview(page, undefined, hasReader));
   }
   unboot();
 } catch (error) {
@@ -341,7 +338,9 @@ function bindShell() {
     } else if (event.key === "Enter") {
       event.preventDefault();
       if (!isBusy() && !showingResult())
-        (state.view === "tools" ? document.querySelector(".tool-panel:not([hidden]) .tool-head .primary") : $(`${state.view}-start`))?.click();
+        (state.view === "tools"
+          ? [...document.querySelectorAll(".tool-panel .tool-head .primary")].find(node => node.checkVisibility())
+          : $(`${state.view}-start`))?.click();
     } else if (
       event.key.toLowerCase() === "s" &&
       ["targeted", "untargeted"].includes(state.view)

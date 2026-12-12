@@ -1,8 +1,7 @@
 import { analysis, state } from "./analysis_state.js";
-import { $, act, api, bindJobButton, el } from "./analysis_ui.js";
+import { $, act, api, bindJobButton, el, svgNode as svg } from "./analysis_ui.js";
 import { folderKey, openFeature } from "./workspace.js";
 
-const SVG = "http://www.w3.org/2000/svg";
 const choices = {
   imputation: [["min", "最小值 ÷ 5"], ["median", "中位數"], ["none", "不補值"]],
   normalization: [
@@ -117,12 +116,6 @@ export function renderStatisticsResult() {
     renderResult(result);
 }
 
-function svg(tag, attributes = {}, text) {
-  const node = document.createElementNS(SVG, tag);
-  for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
-  if (text !== undefined) node.textContent = text;
-  return node;
-}
 function ticks(lo, hi, chosen) {
   const span = hi - lo || 1;
   const magnitude = 10 ** Math.floor(Math.log10(span / 6));

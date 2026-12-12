@@ -19,6 +19,7 @@ from xic_extractor.configuration.execution_profile import load_execution_profile
 from xic_workbench.errors import WorkspaceBusy
 
 if TYPE_CHECKING:
+    from xic_extractor.applications.response_series import ResponseSeries
     from xic_extractor.applications.untargeted.full_analysis import FullAnalysisRequest
     from xic_extractor.configuration.loader import PreparedTargetedConfig
     from xic_extractor.configuration.models import Target
@@ -57,9 +58,10 @@ class AnalysisJobs:
             max_workers=1, thread_name_prefix="xic-analysis"
         )
         self._current: dict[str, Any] | None = None
-        self._sample_read: Future[None] | None = None
+        self._pending: Future[None] | None = None
         self._cancel = threading.Event()
         self._runner: Any = None
+        self._response: ResponseSeries | None = None
         self._results: dict[str, dict[str, Any]] = {}
         self._observed_completion: str | None = None
 
@@ -103,9 +105,9 @@ class AnalysisJobs:
                     ]
             return {"job": job, "results": copy.deepcopy(self._results)}
 
-    def wait_for_sample_read(self, job_id: str) -> None:
+    def wait_for_job(self, job_id: str) -> None:
         with self._lock:
-            pending = self._sample_read
+            pending = self._pending
             if not self._current or self._current["job_id"] != job_id:
                 return
         if pending is not None:
@@ -125,6 +127,8 @@ class AnalysisJobs:
             "curation",
             "exclusion",
             "timeline",
+            "replay",
+            "response",
             "statistics",
         }:
             raise ValueError("不支援此工作類型。")
@@ -155,12 +159,12 @@ class AnalysisJobs:
                 "message": "",
                 "started_at": time.time(),
                 "available_outputs": [],
-                "cancellable": kind in {"targeted", "untargeted", "samples"},
+                "cancellable": kind
+                in {"targeted", "untargeted", "samples", "response"},
             }
             if kind == "samples":
                 self._current["page"] = values.get("page") or "untargeted"
-            future = self._executor.submit(self._execute, kind, run)
-            self._sample_read = future if kind == "samples" else None
+            self._pending = self._executor.submit(self._execute, kind, run)
             return self.state()
 
     def cancel(self, job_id: str) -> dict[str, Any]:
@@ -327,6 +331,29 @@ class AnalysisJobs:
 
             self._progress(0, 0, "執行統計")
             return run_statistics(values)
+        if kind == "response":
+            from xic_extractor.applications.response_series import ResponseSeries
+
+            if self._response is None:
+                self._response = ResponseSeries()
+            return self._response.inspect(
+                Path(_text(values.get("raw_dir"), "監測資料夾")),
+                _optional_path(values.get("reference_file")),
+                Path(_text(values.get("dll_dir"), "RawFileReader DLL 資料夾")),
+                self._progress,
+                self._cancel.is_set,
+                include_istd=values.get("include_istd") is True,
+            )
+        if kind == "replay":
+            from xic_extractor.applications.mass_replay import replay_raw
+
+            self._progress(0, 0, "讀取未還原的 MS1 質量與參考離子")
+            raw_file = _text(values.get("raw_file"), "RAW 檔案")
+            result = replay_raw(
+                Path(raw_file),
+                Path(_text(values.get("dll_dir"), "RawFileReader DLL 資料夾")),
+            )
+            return {**result, "raw_file": raw_file}
         if kind == "timeline":
             from xic_extractor.applications.injection_timeline import (
                 publish_injection_timeline,

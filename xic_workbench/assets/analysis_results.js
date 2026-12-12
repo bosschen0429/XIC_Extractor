@@ -5,6 +5,8 @@ import {
 } from "./analysis_curation.js";
 import { analysis } from "./analysis_state.js";
 import { renderTimeline } from "./analysis_tools.js";
+import { renderReplay } from "./mass_replay.js";
+import { renderResponse } from "./response_monitor.js";
 import { $, api, button, el, pathTail, ui } from "./analysis_ui.js";
 import { openReview } from "./workspace.js";
 
@@ -14,6 +16,8 @@ export const resultIds = {
   curation: "curation-result",
   exclusion: "exclusion-result",
   timeline: "timeline-result",
+  replay: "replay-result",
+  response: "response-result",
 };
 
 export function artifactLink(artifact, label = artifact.name) {
@@ -107,7 +111,15 @@ function resultBase(kind, result) {
   );
   return { container, downloads, details };
 }
-export function renderResults() {
+export function renderResults(completedKind) {
+  if (!completedKind || completedKind === "response")
+    renderResponse(analysis.snapshot.results.response);
+  const replay = analysis.snapshot.results.replay;
+  if (replay && (!completedKind || completedKind === "replay")) {
+    const file = $("replay-file");
+    if (!file.value) file.value = replay.raw_file;
+    if (file.value.trim() === replay.raw_file) renderReplay($("replay-result"), replay);
+  }
   const timeline = analysis.snapshot.results.timeline;
   if (timeline) {
     const downloads = el("div", undefined, "artifact-list");

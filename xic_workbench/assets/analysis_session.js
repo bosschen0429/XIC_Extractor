@@ -14,6 +14,7 @@ function freezeSnapshot(value) {
 
 const running = (job) => ["running", "cancelling"].includes(job?.status);
 const terminal = (job) => job && !running(job);
+const readingJob = (job) => running(job) && ["samples", "replay"].includes(job.kind);
 
 export function createAnalysisSession(
   initial,
@@ -76,12 +77,11 @@ export function createAnalysisSession(
     if (poll || commandPending || (failures >= 3 && tick % 6)) return;
     const reading = { revision };
     poll = reading;
-    const sample = running(data.job) && data.job.kind === "samples"
-      ? data.job.job_id : null;
+    const waitId = readingJob(data.job) ? data.job.job_id : null;
     let response;
     try {
-      response = await request(sample
-        ? `/api/analysis?sample_job=${encodeURIComponent(sample)}`
+      response = await request(waitId
+        ? `/api/analysis?wait_job=${encodeURIComponent(waitId)}`
         : "/api/analysis");
     } catch {
       if (poll === reading && revision === reading.revision) {
@@ -96,7 +96,7 @@ export function createAnalysisSession(
     data = freezeSnapshot(response);
     failures = 0;
     publishAccepted();
-    if (listeners.size && sample && data.job?.job_id === sample && running(data.job))
+    if (listeners.size && waitId && data.job?.job_id === waitId && running(data.job))
       void readProgress();
   }
 
@@ -140,7 +140,7 @@ export function createAnalysisSession(
         commandPending = false;
         if (accepted) {
           publishAccepted();
-          if (kind === "samples" && listeners.size && running(data.job))
+          if (listeners.size && readingJob(data.job))
             void readProgress();
         } else publish();
       }
