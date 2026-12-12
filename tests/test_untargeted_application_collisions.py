@@ -7,9 +7,6 @@ from tests.alignment_pipeline_helpers import write_batch as _write_batch
 from tests.cid_nl_raw_fixture import _settings
 from tests.execution_fixtures import in_process_execution
 from xic_extractor.alignment import AlignmentConfig
-from xic_extractor.applications.untargeted.publication import (
-    UntargetedPublicationPolicy,
-)
 from xic_extractor.applications.untargeted.request import (
     UntargetedRequest,
 )
@@ -124,7 +121,7 @@ def test_run_alignment_rejects_stale_owner_edge_outputs_before_raw(
                 output_dir=output_dir,
                 alignment_config=AlignmentConfig(),
                 discovery_settings=_settings(),
-                publication=UntargetedPublicationPolicy(output_level="debug"),
+                output_level="debug",
             )
         )
 
@@ -175,7 +172,7 @@ def test_run_alignment_rejects_stale_product_artifacts_before_raw(
                 output_dir=output_dir,
                 alignment_config=AlignmentConfig(),
                 discovery_settings=_settings(),
-                publication=UntargetedPublicationPolicy(output_level="production"),
+                output_level="production",
             )
         )
 

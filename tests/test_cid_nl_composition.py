@@ -33,9 +33,6 @@ from tests.untargeted_partition_fixtures import (
 )
 from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.applications.untargeted.application import run_untargeted_application
-from xic_extractor.applications.untargeted.publication import (
-    UntargetedPublicationPolicy,
-)
 from xic_extractor.applications.untargeted.request import UntargetedRequest
 from xic_extractor.configuration.execution_profile import (
     ExecutionProfile,
@@ -326,7 +323,7 @@ def test_intersection_rechecks_an_observed_peak_outside_the_discovery_window(
             dll_dir=tmp_path,
             execution=UntargetedExecutionPolicy(profile=profile),
             alignment_config=AlignmentConfig(),
-            publication=UntargetedPublicationPolicy(emit_alignment_cells=True),
+            output_level="debug",
         )
     )
 

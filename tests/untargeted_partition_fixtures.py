@@ -23,7 +23,6 @@ from xic_extractor.alignment.result.application_result import (
 )
 from xic_extractor.alignment.rt_frame import SampleRtFrame
 from xic_extractor.applications.untargeted.publication import (
-    UntargetedPublicationPolicy,
     untargeted_child_projection,
 )
 from xic_extractor.configuration.signal_processing_profile import (
@@ -110,8 +109,6 @@ class ComposedChildOutputs(UntargetChildOutputs):
 def project_composed_child(
     child: FinalizedUntargetApplicationResult,
     context: ChildProjectionContext,
-    *,
-    policy: UntargetedPublicationPolicy | None = None,
 ) -> ComposedChildOutputs:
     """The production projection of ``child`` into every TSV and the report."""
 

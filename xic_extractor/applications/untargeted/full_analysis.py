@@ -11,9 +11,6 @@ from tempfile import TemporaryDirectory
 from typing import Any
 
 from xic_extractor.applications.untargeted.application import run_untargeted_application
-from xic_extractor.applications.untargeted.publication import (
-    UntargetedPublicationPolicy,
-)
 from xic_extractor.applications.untargeted.request import (
     UntargetedExecutionContext,
     UntargetedRequest,
@@ -271,9 +268,7 @@ class UntargetedAnalysis:
                 sample_metadata=analysis_set,
                 targets_csv=request.targets_csv,
                 execution=UntargetedExecutionPolicy(profile=request.execution_profile),
-                publication=UntargetedPublicationPolicy(
-                    output_level="workbench",
-                ),
+                output_level="workbench",
             ),
             UntargetedExecutionContext(
                 centroid_index_dir=centroid_index_dir,

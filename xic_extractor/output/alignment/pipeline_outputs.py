@@ -51,11 +51,8 @@ def output_paths(
     output_dir: Path,
     *,
     output_level: AlignmentOutputLevel,
-    emit_alignment_cells: bool,
 ) -> AlignmentRunOutputs:
-    artifacts = set(artifact_names_for_output_level(output_level))
-    if emit_alignment_cells:
-        artifacts.add("alignment_cells.tsv")
+    artifacts = artifact_names_for_output_level(output_level)
     return AlignmentRunOutputs(
         matrix_tsv=(
             output_dir / "alignment_matrix.tsv"

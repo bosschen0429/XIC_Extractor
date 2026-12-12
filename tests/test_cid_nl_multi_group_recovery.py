@@ -1038,7 +1038,6 @@ def test_batch_ms1_only_publishes_only_one_selected_peak_in_the_established_row(
         peaks=peaks,
         settings=settings,
         alignment_config=ALIGNMENT,
-        output_level="validation-minimal",
     )
 
     (matrix_row,) = read_tsv(output / "alignment_matrix.tsv")
@@ -1228,9 +1227,6 @@ def test_full_alignment_captures_competing_rows_and_single_batch_matrix(
 
     from scripts.run_alignment import main
     from xic_extractor.applications.untargeted import application
-    from xic_extractor.applications.untargeted.publication import (
-        UntargetedPublicationPolicy,
-    )
     from xic_extractor.applications.untargeted.request import (
         AlignmentReplayOptions,
         UntargetedExecutionContext,
@@ -1253,7 +1249,7 @@ def test_full_alignment_captures_competing_rows_and_single_batch_matrix(
         replace(
             request,
             output_dir=control_dir,
-            publication=UntargetedPublicationPolicy(emit_alignment_cells=True),
+            output_level="debug",
         )
     )
     run(

@@ -36,7 +36,6 @@ from xic_extractor.output.alignment.output_levels import (
 )
 from xic_extractor.output.alignment.pipeline_outputs import (
     AlignmentRunOutputs,
-    output_paths,
     row_output_paths,
     write_completed_untargeted_outputs_atomic,
 )
@@ -62,22 +61,6 @@ if TYPE_CHECKING:
         ChildOutputProjection,
         ChildProjectionContext,
     )
-
-
-@dataclass(frozen=True, slots=True)
-class UntargetedPublicationPolicy:
-    """Public Matrix artifacts and optional explanation projections."""
-
-    output_level: AlignmentOutputLevel = "production"
-    emit_alignment_cells: bool = False
-    emit_alignment_explanation: bool = False
-
-    def output_paths(self, output_dir: Path) -> AlignmentRunOutputs:
-        return output_paths(
-            output_dir,
-            output_level=self.output_level,
-            emit_alignment_cells=self.emit_alignment_cells,
-        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -122,7 +105,7 @@ def publish_untargeted_outputs(
     *,
     output_dir: Path,
     outputs: AlignmentRunOutputs,
-    policy: UntargetedPublicationPolicy,
+    output_level: AlignmentOutputLevel,
     metadata: dict[str, str],
     timing_recorder: TimingRecorder,
     should_cancel: Callable[[], bool] | None,
@@ -138,7 +121,7 @@ def publish_untargeted_outputs(
         }
         inputs = completed.publication_inputs
         matrix_path = outputs.matrix_tsv
-        write_explanation = _explanation_required((completed,), policy)
+        write_explanation = _explanation_required((completed,), output_level)
         if write_explanation and matrix_path is None:
             raise RuntimeError("Alignment explanation requires the published Matrix")
         output_dir.mkdir(parents=True, exist_ok=True)
@@ -215,18 +198,15 @@ def _published_outputs(
 
 def _explanation_required(
     completed: Iterable[CompletedUntargetBatchWorkflowResult],
-    policy: UntargetedPublicationPolicy,
+    output_level: AlignmentOutputLevel,
 ) -> bool:
     """A flagged membership or Backfill risk, or the requested outputs."""
-    return (
-        any(
-            item.application_result.has_flagged_membership_risk
-            or item.application_result.has_flagged_backfill_risk
-            for item in completed
-        )
-        or policy.emit_alignment_explanation
-        or EXPLANATION_ARTIFACT_NAME
-        in (artifact_names_for_output_level(policy.output_level))
+    return EXPLANATION_ARTIFACT_NAME in artifact_names_for_output_level(
+        output_level
+    ) or any(
+        item.application_result.has_flagged_membership_risk
+        or item.application_result.has_flagged_backfill_risk
+        for item in completed
     )
 
 
@@ -300,7 +280,7 @@ def publish_batch_untargeted_outputs(
     *,
     output_dir: Path,
     outputs: AlignmentRunOutputs,
-    policy: UntargetedPublicationPolicy,
+    output_level: AlignmentOutputLevel,
     metadata: dict[str, str],
     timing_recorder: TimingRecorder,
     should_cancel: Callable[[], bool] | None,
@@ -338,7 +318,9 @@ def publish_batch_untargeted_outputs(
             ),
         }
         matrix_path = outputs.matrix_tsv
-        write_explanation = _explanation_required(completed_by_batch.values(), policy)
+        write_explanation = _explanation_required(
+            completed_by_batch.values(), output_level
+        )
         if write_explanation and matrix_path is None:
             raise RuntimeError("Alignment explanation requires the published Matrix")
         output_dir.mkdir(parents=True, exist_ok=True)

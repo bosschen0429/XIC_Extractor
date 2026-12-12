@@ -1259,11 +1259,11 @@ def test_same_compound_is_unavailable_without_the_run_explanation(tmp_path):
     assert not output.exists()
 
 
-def test_machine_output_without_backfill_ledger_is_curated(tmp_path, monkeypatch):
+def test_production_output_without_backfill_ledger_is_curated(tmp_path, monkeypatch):
     from tests.duplicate_quantification_fixtures import publish_owner_run
     from tests.matrix_curation_fixtures import _run
 
-    source = publish_owner_run(tmp_path, monkeypatch, "machine")
+    source = publish_owner_run(tmp_path, monkeypatch, "production")
     assert not (source / "alignment_backfill_cell_evidence.tsv").exists()
     assert not (source / "alignment_cells.tsv").exists()
     output = tmp_path / "curated"

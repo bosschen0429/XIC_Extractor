@@ -95,12 +95,10 @@ def test_cli_routes_output_level_and_worker_profile(
     )
     assert code == 0
     (request,) = requests
-    assert request.publication.output_level == level
+    assert request.output_level == level
     assert request.execution.profile == ExecutionProfile(
         alignment_workers=workers, backend=backend
     )
-    if level == "validation-minimal":
-        assert not request.publication.emit_alignment_cells
 
 
 def test_run_alignment_cli_binds_pure_preset_peak_settings(

@@ -49,9 +49,6 @@ from xic_extractor.applications.untargeted.application import (
 from xic_extractor.applications.untargeted.istd_reference import (
     read_known_istd_reference,
 )
-from xic_extractor.applications.untargeted.publication import (
-    UntargetedPublicationPolicy,
-)
 from xic_extractor.applications.untargeted.request import (
     UntargetedRequest,
 )
@@ -280,13 +277,13 @@ def test_pure_cid_nl_projection_failure_publishes_no_owned_outputs(
     assert closed == [True]
 
 
-@pytest.mark.parametrize("emit_explanation", (True, False))
+@pytest.mark.parametrize("output_level", ("debug", "production"))
 @pytest.mark.parametrize("failure", (None, "projection", "matrix"))
 def test_pipeline_publishes_projected_children_and_cleans_up(
     tmp_path,
     monkeypatch,
     failure,
-    emit_explanation,
+    output_level,
 ):
     import gc
     import sqlite3
@@ -453,9 +450,7 @@ def test_pipeline_publishes_projected_children_and_cleans_up(
                 output_dir=output_dir,
                 alignment_config=config,
                 discovery_settings=_settings(),
-                publication=UntargetedPublicationPolicy(
-                    emit_alignment_explanation=emit_explanation
-                ),
+                output_level=output_level,
             )
         )
 
@@ -463,7 +458,7 @@ def test_pipeline_publishes_projected_children_and_cleans_up(
         if failure is None:
             result = run()
             assert matrix_path.read_bytes() == matrix_bytes
-            if not emit_explanation and not has_membership_risk:
+            if output_level == "production" and not has_membership_risk:
                 assert not report_path.exists()
                 assert result.evidence is None
             else:
@@ -733,9 +728,7 @@ def test_reduced_discovery_persistence_keeps_inferred_peak_and_qualifies_alignme
             execution=UntargetedExecutionPolicy(
                 profile=ExecutionProfile(alignment_workers=1, backend="thread")
             ),
-            publication=UntargetedPublicationPolicy(
-                output_level="machine", emit_alignment_cells=True
-            ),
+            output_level="debug",
         )
     )
 
@@ -909,8 +902,7 @@ def test_mixed_target_list_only_supplies_istds_to_untargeted_alignment(
 def test_child_projection_reaches_a_worker_process_intact(tmp_path: Path) -> None:
     import pickle
 
-    policy = publication_module.UntargetedPublicationPolicy()
     projection = publication_module.untargeted_child_projection(
-        policy.output_paths(tmp_path)
+        output_owner.output_paths(tmp_path, output_level="production")
     )
     assert pickle.loads(pickle.dumps(projection)) == projection

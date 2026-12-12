@@ -98,7 +98,7 @@ def test_cli_flows_share_tsv_groups_and_excluded_population(tmp_path, monkeypatc
                 "--timing-live-output",
                 str(live),
                 "--output-level",
-                "machine",
+                "production",
                 "--raw-workers",
                 "1",
                 "--raw-worker-backend",
@@ -123,7 +123,7 @@ def test_cli_flows_share_tsv_groups_and_excluded_population(tmp_path, monkeypatc
     assert {path.stem for path in opened} == {"Case_A", "Control"}
     assert not (destination / "alignment_cells.tsv").exists()
     saved = json.loads((destination / "alignment_run_metadata.json").read_bytes())
-    assert saved["output_level"] == "machine"
+    assert saved["output_level"] == "production"
     assert json.loads(live.read_bytes())["recent_records"]
     final = json.loads(timing.read_bytes())
     assert final["pipeline"] == "alignment" and final["records"]

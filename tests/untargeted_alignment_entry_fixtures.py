@@ -28,9 +28,6 @@ from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.applications.untargeted.application import (
     run_untargeted_application,
 )
-from xic_extractor.applications.untargeted.publication import (
-    UntargetedPublicationPolicy,
-)
 from xic_extractor.applications.untargeted.request import (
     UntargetedExecutionContext,
     UntargetedRequest,
@@ -88,7 +85,7 @@ def publish_alignment(
     settings=SETTINGS,
     alignment_config: AlignmentConfig | None = None,
     sample_metadata: tuple[SampleMetadata, ...] | None = None,
-    output_level: str = "machine",
+    output_level: str = "debug",
     known_istd_reference_workbook: Path | None = None,
     name: str = "alignment",
     opened_samples: set[str] | None = None,
@@ -138,11 +135,7 @@ def publish_alignment(
                     ),
                     **(execution_changes or {}),
                 ),
-                publication=UntargetedPublicationPolicy(
-                    output_level=output_level,
-                    emit_alignment_cells=True,
-                    emit_alignment_explanation=True,
-                ),
+                output_level=output_level,
             ),
             UntargetedExecutionContext(
                 timing_recorder=recorder, should_cancel=should_cancel

@@ -69,13 +69,13 @@ from xic_extractor.output.alignment.batch_correspondence_table import (
     write_batch_correspondence_table,
 )
 from xic_extractor.output.alignment.output_levels import (
-    AlignmentOutputLevel,
-    artifact_names_for_output_level,
+    ALIGNMENT_ARTIFACT_NAMES,
 )
 from xic_extractor.output.alignment.pipeline_outputs import (
     AlignmentRunOutputs,
     alignment_artifact_collisions,
     alignment_metadata,
+    output_paths,
 )
 from xic_extractor.output.alignment.rt_anchor_table import write_rt_anchor_table
 from xic_extractor.processing_identity import build_local_acquisition_source_identity
@@ -141,13 +141,13 @@ def run_untargeted_application(
         metrics={
             "raw_workers": request.execution.profile.alignment_workers,
             "raw_worker_backend": request.execution.profile.backend,
-            "output_level": request.publication.output_level,
+            "output_level": request.output_level,
         },
     )
     batch = _admitted_batch(request.discovery, recorder)
     source = _read_candidate_source(batch, recorder)
-    outputs = request.publication.output_paths(request.output_dir)
-    _reject_alignment_output_collisions(output_dir=request.output_dir, outputs=outputs)
+    _reject_alignment_output_collisions(request.output_dir)
+    outputs = output_paths(request.output_dir, output_level=request.output_level)
     batches = _split_batches(request, batch)
     if request.replay.backfill and not request.alignment_config.backfill_enabled:
         raise ValueError("Saving Backfill inputs requires Backfill to be enabled")
@@ -164,7 +164,7 @@ def run_untargeted_application(
         discovery=batch.path,
         raw_dir=request.raw_dir,
         dll_dir=request.dll_dir,
-        output_level=request.publication.output_level,
+        output_level=request.output_level,
         signal_processing_profile=signal_processing_profile,
     )
     metadata["mass_recalibration_by_sample"] = json.dumps(
@@ -260,7 +260,7 @@ def run_untargeted_application(
             completed,
             output_dir=request.output_dir,
             outputs=outputs,
-            policy=request.publication,
+            output_level=request.output_level,
             metadata=metadata,
             timing_recorder=recorder,
             should_cancel=context.should_cancel,
@@ -272,7 +272,7 @@ def run_untargeted_application(
         features,
         output_dir=request.output_dir,
         outputs=outputs,
-        policy=request.publication,
+        output_level=request.output_level,
         metadata=metadata,
         timing_recorder=recorder,
         should_cancel=context.should_cancel,
@@ -733,11 +733,9 @@ _RETIRED_ALIGNMENT_ARTIFACT_NAMES = (
 )
 
 _CONDITIONAL_ALIGNMENT_ARTIFACT_NAMES = (
-    "alignment_explanation.sqlite",
     "alignment_cell_integration_audit.tsv",
     "alignment_owner_backfill_candidate_audit.tsv",
     "skipped_evidence_ledger.tsv",
-    "alignment_run_metadata.json",
     BATCH_CORRESPONDENCE_ARTIFACT_NAME,
     GROUPING_SNAPSHOT_NAME,
     "backfill-inputs",
@@ -747,28 +745,9 @@ _CONDITIONAL_ALIGNMENT_ARTIFACT_NAMES = (
 )
 
 
-def _reject_alignment_output_collisions(
-    *, output_dir: Path, outputs: AlignmentRunOutputs
-) -> None:
-    output_levels: tuple[AlignmentOutputLevel, ...] = (
-        "production",
-        "machine",
-        "debug",
-        "validation-minimal",
-    )
-    owned_names = {
-        name
-        for level in output_levels
-        for name in artifact_names_for_output_level(level)
-    }
-    owned_names.update(_CONDITIONAL_ALIGNMENT_ARTIFACT_NAMES)
-    owned_names.update(_RETIRED_ALIGNMENT_ARTIFACT_NAMES)
-    owned_names.update(
-        (
-            path.name
-            for path in vars(outputs).values()
-            if isinstance(path, Path) and path.parent == output_dir
-        )
+def _reject_alignment_output_collisions(output_dir: Path) -> None:
+    owned_names = ALIGNMENT_ARTIFACT_NAMES.union(
+        _CONDITIONAL_ALIGNMENT_ARTIFACT_NAMES, _RETIRED_ALIGNMENT_ARTIFACT_NAMES
     )
     collisions = alignment_artifact_collisions(
         (output_dir / name for name in sorted(owned_names))

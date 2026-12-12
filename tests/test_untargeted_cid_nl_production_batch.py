@@ -642,7 +642,7 @@ def test_backfill_recovers_sample_without_discovery_peak(
     )
 
 
-@pytest.mark.parametrize("output_level", ("machine", "validation-minimal", "debug"))
+@pytest.mark.parametrize("output_level", ("production", "validation-minimal", "debug"))
 def test_atomic_publication_preserves_ms1_peak_and_no_peak(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -681,22 +681,41 @@ def test_atomic_publication_preserves_ms1_peak_and_no_peak(
     )
 
     (matrix_row,) = read_tsv(output / "alignment_matrix.tsv")
-    cells = {stem: cell for (_f, stem), cell in published_cells(output).items()}
-    assert set(cells) == set(stems)
     areas = [float(matrix_row[stem]) for stem in stems[:4]]
     assert areas == pytest.approx([areas[0] * k for k in (1, 2, 3, 4)], rel=1e-3)
-    for stem in stems[:4]:
-        assert float(cells[stem]["area"]) == pytest.approx(
-            float(matrix_row[stem]), rel=5e-6
+    assert areas[0] > 0
+    assert matrix_row["NoPeak"] == ""
+    expected = {
+        "alignment_matrix.tsv",
+        "alignment_rt_anchors.tsv",
+        "alignment_run_metadata.json",
+    }
+    if output_level == "debug":
+        expected.update({"alignment_cells.tsv", "alignment_explanation.sqlite"})
+    elif output_level == "validation-minimal":
+        expected.update(
+            {"alignment_backfill_cell_evidence.tsv", "alignment_explanation.sqlite"}
         )
-    assert matrix_row["NoPeak"] == cells["NoPeak"]["area"] == ""
-    for stem in stems[:3]:
-        assert cells[stem]["status"] == "detected"
-        assert cells[stem]["source_candidate_id"] == peaks[stem][0].peak_id
-    assert cells["MS1Only"]["status"] == "backfilled"
-    assert cells["MS1Only"]["source_candidate_id"] == ""
-    assert cells["NoPeak"]["status"] == "searched_no_observation"
-    assert cells["NoPeak"]["source_candidate_id"] == ""
+    assert {path.name for path in output.iterdir() if path.is_file()} == expected
+
+    if output_level == "debug":
+        cells = {stem: cell for (_f, stem), cell in published_cells(output).items()}
+        assert set(cells) == set(stems)
+        for stem in stems[:4]:
+            assert float(cells[stem]["area"]) == pytest.approx(
+                float(matrix_row[stem]), rel=5e-6
+            )
+        assert cells["NoPeak"]["area"] == ""
+        for stem in stems[:3]:
+            assert cells[stem]["status"] == "detected"
+            assert cells[stem]["source_candidate_id"] == peaks[stem][0].peak_id
+        assert cells["MS1Only"]["status"] == "backfilled"
+        assert cells["MS1Only"]["source_candidate_id"] == ""
+        assert cells["NoPeak"]["status"] == "searched_no_observation"
+        assert cells["NoPeak"]["source_candidate_id"] == ""
+
+    if output_level == "production":
+        return
 
     published = read_published_cells(output)
     assert {(cell.sample, cell.origin, cell.apex_rt_min) for cell in published} == {
