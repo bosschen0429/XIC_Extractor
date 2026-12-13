@@ -106,6 +106,32 @@ body.offline .brand-name small::before {
 #open-result {
   color: var(--ink);
 }
+.font-scale-panel {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.375rem 0.375rem 0.375rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--ring-raised);
+  font-size: 0.875rem;
+}
+.font-scale-panel:popover-open {
+  display: flex;
+}
+.font-scale-panel > span {
+  margin-right: 0.5rem;
+  color: var(--muted);
+}
+.font-scale-panel output {
+  min-width: 3.25rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
 .activity-pill {
   min-height: 1.875rem;
   margin-right: 0.375rem;

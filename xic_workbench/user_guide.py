@@ -31,7 +31,9 @@ GUIDE_PAGES = (
 PREFERENCE_SCRIPT = (
     "try{var t=localStorage.getItem('xic-theme')"
     "||(location.protocol==='file:'?'':'light');"
-    "if(t)document.documentElement.dataset.theme=t}catch(e){}"
+    "if(t)document.documentElement.dataset.theme=t;"
+    "var f=localStorage.getItem('xic-font-scale');"
+    "if(f)document.documentElement.style.fontSize=f+'%'}catch(e){}"
 )
 
 
