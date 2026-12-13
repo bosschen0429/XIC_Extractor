@@ -19,7 +19,6 @@ from tests.workbench_browser_fixtures import (
     _view,
     _wait_for_curve_report,
 )
-from tests.workbench_browser_fixtures import browser as browser
 from tests.workbench_browser_fixtures import browser_errors as browser_errors
 from tests.workbench_browser_fixtures import config_dir as config_dir
 from tests.workbench_browser_fixtures import reader_ready as reader_ready

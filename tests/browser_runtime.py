@@ -6,7 +6,7 @@ import pytest
 from playwright.sync_api import expect, sync_playwright
 
 
-@pytest.fixture(scope="module")
+@pytest.fixture(scope="session")
 def browser():
     expect.set_options(timeout=5_000 * DEADLINE_SCALE)
     channel = os.environ.get("XIC_PLAYWRIGHT_CHANNEL") or None

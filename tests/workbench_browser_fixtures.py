@@ -13,7 +13,6 @@ from playwright.sync_api import expect
 
 from tests.browser_runtime import ACTION_TIMEOUT_MS as ACTION_TIMEOUT_MS
 from tests.browser_runtime import DEADLINE_SCALE as DEADLINE_SCALE
-from tests.browser_runtime import browser as browser
 from xic_workbench.application import create_workspace
 from xic_workbench.config_io import write_work
 from xic_workbench.server import create_server
@@ -99,7 +98,9 @@ def workbench(
         cleanup.callback(workspace.close)
         server = create_server(workspace, port=0, read_user_guide=read_user_guide)
         cleanup.callback(server.server_close)
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread = threading.Thread(
+            target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True
+        )
         thread.start()
         cleanup.callback(thread.join, timeout=5)
         cleanup.callback(server.shutdown)

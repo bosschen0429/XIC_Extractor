@@ -15,6 +15,8 @@ from urllib.parse import urlsplit, urlunsplit
 
 import pytest
 
+from tests.browser_runtime import browser as browser
+
 
 def _resource_url(value: str) -> str:
     """Identify the resource without userinfo, query values, or fragments."""

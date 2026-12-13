@@ -19,12 +19,12 @@ def test_teardown_errors_keep_browser_evidence_after_tmp_path_cleanup(tmp_path):
 import pytest
 from playwright.sync_api import expect
 from tests.workbench_browser_fixtures import (
-    browser, browser_errors, config_dir, reader_ready, workbench,
+    browser_errors, config_dir, reader_ready, workbench,
     workbench_defaults,
 )
 pytest_plugins = ("tests.browser_diagnostics",)
 
-@pytest.fixture(scope="module", autouse=True)
+@pytest.fixture(scope="session", autouse=True)
 def browser_runtime_settings():
     configured = []
     set_options = expect.set_options
