@@ -68,8 +68,9 @@ const {
   bindDialog, bindSources, clearReview, curveMessage, curveSequence, pollJob,
   setCurveJob, showCurveView, showRecorded, startCurves,
 } = createCurveReview(state, {action, controls, status, curveStatus, onFocusChange: (attention) => {
-  state.filters = { ...state.filters, attention_only: attention };
-  syncPath();
+  clearQueryTimer();
+  const current = state.item?.id;
+  action(() => query(0, { ...queryFields(), attention_only: attention }, current), "正在更新結果…");
 }});
 function requestQuery(filters) {
   setCurveJob(null);
@@ -393,7 +394,8 @@ function syncPath() {
   if (untargeted ? curating : scoped) title.removeAttribute("aria-current");
   else title.setAttribute("aria-current", "page");
   document.querySelector(".result-path-scope").hidden = !scoped;
-  $("adjust-curation").hidden = !untargeted || !page.overview || !page.curatable || curating;
+  $("adjust-curation").hidden = !untargeted || !page.overview || !page.curatable || curating ||
+    state.awaitingPreview;
   $("result-scope").textContent = !scoped ? ""
     : curating ? "整理矩陣"
       : page.source_kind !== "targeted_workbook" ? scopeLabel(page)
@@ -842,7 +844,8 @@ async function query(offset, filters = state.filters, select = null) {
   state.filters = filters;
   renderPage(page);
   if (page.items.length)
-    await selectItem(page.items[select === "last" ? page.items.length - 1 : 0]);
+    await selectItem(select === "last" ? page.items.at(-1)
+      : page.items.find((item) => item.id === select) ?? page.items[0]);
   return current();
 }
 function itemIndex() {

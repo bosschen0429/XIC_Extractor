@@ -1252,6 +1252,26 @@ def test_targeted_read_first_toggle_is_the_one_attention_control(workbench, tmp_
     expect(page.locator("#result-scope")).to_have_text("Analyte")
     assert "attention=1" not in page.evaluate("window.location.hash")
 
+    items = page.locator(".item[data-item-id]")
+    page.locator("#target-id").select_option("")
+    expect(items).to_have_count(2)
+    items.filter(has_text="Analyte").click()
+    page.get_by_role("group", name="篩選樣本").get_by_role(
+        "button", name=re.compile("^需先看")
+    ).click()
+    expect(items).to_have_count(1)
+    expect(page.locator("#result-scope")).to_have_text("需先看")
+    expect(
+        page.get_by_role("group", name="篩選樣本").get_by_role(
+            "button", name=re.compile("^需先看")
+        )
+    ).to_have_attribute("aria-pressed", "true")
+    page.get_by_role("group", name="篩選樣本").get_by_role(
+        "button", name=re.compile("^全部")
+    ).click()
+    expect(items).to_have_count(2)
+    assert "attention=1" not in page.evaluate("window.location.hash")
+
 
 def test_url_routing_handles_empty_result_reload_back_after_reload_and_batch_scope(
     workbench, tmp_path

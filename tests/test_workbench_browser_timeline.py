@@ -134,7 +134,7 @@ def test_replay_links_a_shift_to_its_ions_and_clears_it_on_failed_read(
     file.fill(str(path))
     start = page.get_by_role("button", name="讀取這一針")
     start.click()
-    result = page.get_by_role("region", name="MS1 回放結果")
+    result = page.get_by_role("region", name="單針 MS1 偏移結果")
     expect(result).to_contain_text("1 段持續偏移")
     expect(result.locator(".status-summary")).to_contain_text("197–800 m/z · Easy-IC")
     expect(result.locator(".mr-plot .mr-missing")).to_have_count(235)
@@ -257,7 +257,7 @@ def test_response_checks_completed_qc_injections_and_keeps_result_on_failure(
     page.get_by_label("監測資料夾", exact=True).fill(str(folder))
     check = page.get_by_role("button", name="檢查訊號")
     check.click()
-    result = page.get_by_role("region", name="跨針訊號比較")
+    result = page.get_by_role("region", name="QC 訊號穩定性結果")
     rows = result.get_by_role("option")
     expect(rows).to_have_count(4)
     assert len(reads) == 4
@@ -379,7 +379,7 @@ def test_response_wide_readout_fits_many_low_background_spans_and_inherits_raw_d
 
     monkeypatch.setattr(response_series, "_measure_file", read)
     page.get_by_role("button", name="檢查訊號").click()
-    result = page.get_by_role("region", name="跨針訊號比較")
+    result = page.get_by_role("region", name="QC 訊號穩定性結果")
     flag = result.locator(".rs-values text.rs-flag")
     expect(flag).to_have_count(1)
     expect(flag).to_contain_text("6 時段")
