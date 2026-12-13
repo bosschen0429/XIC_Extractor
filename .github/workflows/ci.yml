@@ -163,8 +163,8 @@ jobs:
           -n 4 --dist worksteal -q --tb=short --durations=10
 
   browser:
-    name: Browser (Windows Chromium, shard ${{ matrix.shard }})
-    runs-on: windows-latest
+    name: Browser (Linux Chromium, shard ${{ matrix.shard }})
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
@@ -173,54 +173,38 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          path: repo-3.15-browser
-          submodules: false
           persist-credentials: false
       - uses: astral-sh/setup-uv@v8.2.0
         with:
           version: "0.13.7"
           python-version: "3.15"
-          working-directory: repo-3.15-browser
-      - name: Install
-        shell: pwsh
-        working-directory: repo-3.15-browser
+      - name: Install locked dependencies
         run: uv sync --locked --extra dev --group dev --python 3.15 --no-install-project
+      - name: Install Chromium
+        run: uv run --no-sync python -m playwright install --with-deps --only-shell chromium
       - name: Browser test
-        shell: pwsh
-        working-directory: repo-3.15-browser
         env:
           XIC_PLAYWRIGHT_CHANNEL: ""
           OPENBLAS_NUM_THREADS: "1"
           XIC_BROWSER_DEADLINE_SCALE: "3"
-        run: |
-          $venvScripts = (Resolve-Path .\.venv\Scripts).Path
-          $env:PATH = "$venvScripts;$env:PATH"
-          $started = Get-Date
-          & .\.venv\Scripts\python.exe -m playwright install --only-shell chromium
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $installElapsed = [math]::Round(((Get-Date) - $started).TotalSeconds, 1)
-          "- browser_install_seconds=$installElapsed" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
-          $started = Get-Date
-          & .\.venv\Scripts\python.exe -m pytest -p tools.testing.test_sharding --test-shard "${{ matrix.shard }}/${{ strategy.job-total }}" -m "browser_e2e and not serial_ci" -n 0 -v --tb=short --durations=10
-          $browserExitCode = $LASTEXITCODE
-          $elapsed = [math]::Round(((Get-Date) - $started).TotalSeconds, 1)
-          "- browser_test_seconds=$elapsed" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
-          exit $browserExitCode
+        run: >-
+          uv run --no-sync python -m pytest -p tools.testing.test_sharding
+          --test-shard "${{ matrix.shard }}/${{ strategy.job-total }}"
+          -m "browser_e2e and not serial_ci" -n 0 -v --tb=short --durations=10
       - name: Runner load on failure
         if: failure()
-        shell: pwsh
         run: |
-          Get-Process | Sort-Object CPU -Descending | Select-Object -First 15 Name, Id, CPU, WorkingSet64 | Format-Table -AutoSize
-          Get-NetTCPConnection | Group-Object State | Select-Object Name, Count | Format-Table -AutoSize
+          ps -eo pid,comm,%cpu,rss --sort=-%cpu | head -16
+          ss -s
       - name: Browser failure traces
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: workbench-browser-traces-${{ matrix.shard }}
           path: |
-            repo-3.15-browser/tmp_runtime/**/browser-trace.zip
-            repo-3.15-browser/output/browser-failures/**/browser-trace.zip
-            repo-3.15-browser/output/browser-failures/**/browser-events.json
+            tmp_runtime/**/browser-trace.zip
+            output/browser-failures/**/browser-trace.zip
+            output/browser-failures/**/browser-events.json
           if-no-files-found: ignore
           retention-days: 7
 
