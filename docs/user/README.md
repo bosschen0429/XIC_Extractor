@@ -103,7 +103,7 @@ Targeted 和 Untargeted 共用同一個 RAW 資料夾的樣本資訊。選好資
 
 ## 參考
 
-**快捷鍵**：<kbd>Ctrl</kbd> <kbd>1</kbd> Targeted、<kbd>Ctrl</kbd> <kbd>2</kbd> Untargeted、<kbd>Ctrl</kbd> <kbd>Enter</kbd> 開始目前頁面的分析、<kbd>Ctrl</kbd> <kbd>S</kbd> 儲存目前頁面的設定。右上角 **？ → 範例檔** 可下載目標清單 XLSX，以及整理矩陣用的核苷清單 TSV（DNA dR）。
+**快捷鍵**：<kbd>Ctrl</kbd> <kbd>1</kbd> Targeted、<kbd>Ctrl</kbd> <kbd>2</kbd> Untargeted、<kbd>Ctrl</kbd> <kbd>Enter</kbd> 開始目前頁面的分析、<kbd>Ctrl</kbd> <kbd>S</kbd> 儲存目前頁面的設定。右上角 **？ → 範例檔** 可下載整理矩陣用的核苷清單 TSV（DNA dR）；目標清單範例請在 Targeted 按 **從範例開始**。
 
 <details>
 <summary>展開查看：程式資料夾結構說明</summary>
