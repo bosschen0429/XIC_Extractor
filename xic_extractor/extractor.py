@@ -6,7 +6,7 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from xic_extractor.configuration.models import ConfigError, ExtractionConfig, Target
+from xic_extractor.configuration.models import ExtractionConfig, Target
 from xic_extractor.extraction.result_models import RunOutput
 from xic_extractor.processing_identity import AcquisitionSourceIdentity
 
@@ -76,6 +76,7 @@ def _run_serial(
     import gc
 
     from xic_extractor.extraction import result_models
+    from xic_extractor.extraction.jobs import expected_source_for_raw
     from xic_extractor.extraction.target_extraction import extract_raw_file_result
 
     file_results: list[FileResult] = []
@@ -91,7 +92,7 @@ def _run_serial(
             config,
             targets,
             raw_path,
-            expected_acquisition_source=_expected_source(
+            expected_acquisition_source=expected_source_for_raw(
                 raw_path, acquisition_sources_by_sample
             ),
         )
@@ -104,17 +105,3 @@ def _run_serial(
             gc.collect()
 
     return result_models.RunOutput(file_results=file_results, diagnostics=diagnostics)
-
-
-def _expected_source(
-    raw_path: Path,
-    sources_by_sample: Mapping[str, AcquisitionSourceIdentity] | None,
-) -> AcquisitionSourceIdentity | None:
-    if sources_by_sample is None:
-        return None
-    try:
-        return sources_by_sample[raw_path.stem]
-    except KeyError as exc:
-        raise ConfigError(
-            f"RAW input {raw_path.name!r} has no expected acquisition source."
-        ) from exc

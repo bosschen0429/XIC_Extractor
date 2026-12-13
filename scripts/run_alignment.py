@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import get_args
 from zipfile import BadZipFile
 
+from scripts.cli_arguments import positive_int
 from xic_extractor.acquisition.raw_paths import existing_raw_paths
 from xic_extractor.alignment.drift_evidence import (
     KnownIstdReference,
@@ -523,7 +524,7 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--raw-workers",
-        type=_positive_int,
+        type=positive_int,
         help=(
             "Worker budget for source fingerprinting, persisted-input indexing, "
             "and RAW sample phases within each bounded CID-NL partition "
@@ -555,7 +556,7 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--expected-sample-count",
-        type=_positive_int,
+        type=positive_int,
         help=(
             "Expected Discovery sample count. This only checks the "
             "size of the input batch; it does not select a validation tier."
@@ -735,16 +736,6 @@ def _print_preflight_summary(
         "Timing live JSON: "
         f"{args.timing_live_output.resolve() if args.timing_live_output else '<none>'}"
     )
-
-
-def _positive_int(value: str) -> int:
-    try:
-        parsed = int(value)
-    except ValueError as exc:
-        raise argparse.ArgumentTypeError("value must be an integer >= 1") from exc
-    if parsed < 1:
-        raise argparse.ArgumentTypeError("value must be an integer >= 1")
-    return parsed
 
 
 if __name__ == "__main__":

@@ -1,12 +1,11 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from xic_extractor.configuration.models import ExtractionConfig, Target
-from xic_extractor.execution.workers import execute_process_jobs
+from xic_extractor.configuration.models import ConfigError, ExtractionConfig, Target
 from xic_extractor.extraction.result_models import RawFileExtractionResult
 from xic_extractor.processing_identity import AcquisitionSourceIdentity
 
@@ -18,6 +17,20 @@ class RawFileJob:
     config: ExtractionConfig
     targets: tuple[Target, ...]
     expected_acquisition_source: AcquisitionSourceIdentity | None = None
+
+
+def expected_source_for_raw(
+    raw_path: Path,
+    sources_by_sample: Mapping[str, AcquisitionSourceIdentity] | None,
+) -> AcquisitionSourceIdentity | None:
+    if sources_by_sample is None:
+        return None
+    try:
+        return sources_by_sample[raw_path.stem]
+    except KeyError as exc:
+        raise ConfigError(
+            f"RAW input {raw_path.name!r} has no expected acquisition source."
+        ) from exc
 
 
 @dataclass(frozen=True)
@@ -72,6 +85,8 @@ def run_raw_file_jobs(
     executor_factory: Callable[..., Any] | None = None,
 ) -> list[WorkerResult]:
     """Run every job; a failed RAW becomes a WorkerError beside the others."""
+    from xic_extractor.execution.workers import execute_process_jobs
+
     pending_jobs = list(jobs)
     raw_names = {job.raw_index: job.raw_path.name for job in pending_jobs}
     reported = 0

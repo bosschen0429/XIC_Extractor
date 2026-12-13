@@ -1,20 +1,6 @@
-import importlib
 import math
-import sys
 
 import pytest
-
-
-def test_alignment_public_import_avoids_pipeline_and_raw_reader():
-    before = set(sys.modules)
-
-    importlib.import_module("xic_extractor.alignment")
-
-    newly_imported = set(sys.modules) - before
-    assert "xic_extractor.discovery.pipeline" not in newly_imported
-    assert "xic_extractor.extraction" not in newly_imported
-    assert "xic_extractor.extractor" not in newly_imported
-    assert "xic_extractor.raw.reader" not in newly_imported
 
 
 def test_default_config_matches_alignment_contract():

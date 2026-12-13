@@ -1,17 +1,18 @@
+from contextlib import nullcontext
 from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
 import pytest
 
-from tests.execution_fixtures import in_process_execution
 from tests.raw_header_fakes import install_fake_raw_headers
+from tests.target_extraction_fixtures import extraction_config as _config
+from tests.target_extraction_fixtures import extraction_target as _target
 from xic_extractor.applications.targeted.application import (
     build_canonical_targeted_application_service,
     build_targeted_application_request,
 )
-from xic_extractor.configuration.models import ExtractionConfig, Target
-from xic_extractor.extraction.result_models import RunOutput
+from xic_extractor.configuration.models import ConfigError
 from xic_extractor.processing_identity import build_local_acquisition_source_identity
 
 
@@ -49,7 +50,7 @@ def test_run_no_nl_reference_selects_each_samples_component(
     from xic_extractor import extractor
 
     config = _config(tmp_path)
-    target = replace(_target("Analyte"), rt_min=7.5, rt_max=10.5)
+    target = replace(_target("Analyte", neutral_loss_da=None), rt_min=7.5, rt_max=10.5)
     expected = {"SampleA": (9.0, 1000.0), "SampleB": (9.1, 2500.0)}
     targets = [target]
     if pair_state == "reference_impulse":
@@ -166,80 +167,47 @@ def test_run_no_nl_reference_selects_each_samples_component(
     assert areas["SampleB"] == pytest.approx(areas["SampleA"] * 2.5, rel=0.01)
 
 
-def test_process_file_opens_raw_with_expected_acquisition_source(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from xic_extractor.extraction.target_extraction import process_file
-
-    config = _config(tmp_path)
-    raw_path = config.data_dir / "SampleA.raw"
-    raw_path.write_bytes(b"identity-bound-raw")
-    source = build_local_acquisition_source_identity(raw_path)
-    captured = {}
-
-    class _OpenedRaw:
-        def __enter__(self):
-            return object()
-
-        def __exit__(self, *_args: object) -> None:
-            return None
-
-    def open_raw(
-        actual_path,
-        actual_dll_dir,
-        *,
-        expected_acquisition_source,
-        mass_recalibration,
-    ):
-        captured["path"] = actual_path
-        captured["dll_dir"] = actual_dll_dir
-        captured["source"] = expected_acquisition_source
-        return _OpenedRaw()
-
-    monkeypatch.setattr(_OPEN_RAW_SEAM, open_raw)
-
-    file_result, diagnostics = process_file(
-        config,
-        [],
-        raw_path,
-        expected_acquisition_source=source,
-    )
-
-    assert file_result.sample_name == "SampleA"
-    assert diagnostics == []
-    assert captured == {
-        "path": raw_path,
-        "dll_dir": config.dll_dir,
-        "source": source,
-    }
-
-
-def test_acquire_uses_explicit_raw_paths(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_acquire_opens_only_selected_raw_with_expected_source(tmp_path, monkeypatch):
     from xic_extractor import extractor
 
     config = _config(tmp_path)
     selected = config.data_dir / "Selected.raw"
     selected.touch()
     (config.data_dir / "Other.raw").touch()
+    source = build_local_acquisition_source_identity(selected)
+    opened = []
 
-    def _fake_run_serial(
-        config_arg,
-        targets_arg,
-        *,
-        raw_paths,
-        progress_callback=None,
-        should_stop=None,
-        acquisition_sources_by_sample=None,
-    ) -> RunOutput:
-        assert raw_paths == [selected]
-        return RunOutput(file_results=[], diagnostics=[])
+    def open_raw(path, dll_dir, *, expected_acquisition_source, mass_recalibration):
+        opened.append((path, dll_dir, expected_acquisition_source))
+        return nullcontext(object())
 
-    monkeypatch.setattr(extractor, "_run_serial", _fake_run_serial)
+    monkeypatch.setattr(_OPEN_RAW_SEAM, open_raw)
+    output = extractor.acquire(
+        config,
+        [],
+        raw_paths=(selected,),
+        acquisition_sources_by_sample={"Selected": source},
+    )
 
-    extractor.acquire(config, [_target("Analyte")], raw_paths=(selected,))
+    assert opened == [(selected, config.dll_dir, source)]
+    assert [file.sample_name for file in output.file_results] == ["Selected"]
+    assert output.diagnostics == []
+
+
+@pytest.mark.parametrize("backend", ["thread", "process"])
+def test_acquire_rejects_missing_source_before_dispatch(tmp_path, backend):
+    from xic_extractor import extractor
+
+    config = _config(tmp_path)
+    config = replace(config, execution=replace(config.execution, backend=backend))
+    selected = config.data_dir / "Selected.raw"
+    selected.touch()
+    with pytest.raises(
+        ConfigError, match="Selected[.]raw.*no expected acquisition source"
+    ):
+        extractor.acquire(
+            config, [], raw_paths=(selected,), acquisition_sources_by_sample={}
+        )
 
 
 def test_per_file_result_primitive_captures_file_errors(
@@ -251,12 +219,12 @@ def test_per_file_result_primitive_captures_file_errors(
     config = _config(tmp_path)
     raw_path = config.data_dir / "Bad.raw"
     raw_path.write_text("", encoding="utf-8")
-    targets = [_target("Analyte")]
-    monkeypatch.setattr(
-        _OPEN_RAW_SEAM,
-        _open_raw_factory(errors={"Bad.raw": RuntimeError("file locked")}),
-    )
+    targets = [_target("Analyte", neutral_loss_da=None)]
 
+    def locked(*args, **kwargs):
+        raise RuntimeError("file locked")
+
+    monkeypatch.setattr(_OPEN_RAW_SEAM, locked)
     result = extract_raw_file_result(
         2,
         config,
@@ -269,66 +237,3 @@ def test_per_file_result_primitive_captures_file_errors(
     assert result.file_result.error is not None
     assert "file locked" in result.file_result.error
     assert result.diagnostics[0].issue == "FILE_ERROR"
-
-
-def _config(tmp_path: Path) -> ExtractionConfig:
-    data_dir = tmp_path / "raw"
-    output_dir = tmp_path / "output"
-    dll_dir = tmp_path / "dll"
-    data_dir.mkdir()
-    output_dir.mkdir()
-    dll_dir.mkdir()
-    return ExtractionConfig(
-        data_dir=data_dir,
-        dll_dir=dll_dir,
-        output_dir=output_dir,
-        ms2_precursor_tol_da=0.5,
-        nl_min_intensity_ratio=0.01,
-        execution=in_process_execution(),
-    )
-
-
-def _target(label: str) -> Target:
-    return Target(
-        label=label,
-        mz=258.1085,
-        rt_min=8.0,
-        rt_max=10.0,
-        ppm_tol=20.0,
-        neutral_loss_da=None,
-        nl_ppm_warn=None,
-        nl_ppm_max=None,
-        is_istd=False,
-        istd_pair="",
-    )
-
-
-def _open_raw_factory(*, errors: dict[str, Exception] | None = None):
-    error_by_name = errors or {}
-
-    def _fake_open_raw(path: Path, dll_dir: Path, **_options):
-        if path.name in error_by_name:
-            raise error_by_name[path.name]
-        return _FakeRaw()
-
-    return _fake_open_raw
-
-
-class _FakeRaw:
-    def acquisition_rt_bounds(self):
-        return 0.0, 20.0
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *_args: object) -> None:
-        return None
-
-    def extract_xic(
-        self, mz: float, rt_min: float, rt_max: float, ppm_tol: float
-    ) -> tuple[np.ndarray, np.ndarray]:
-        rt = np.linspace(rt_min, rt_max, 1001)
-        return rt, 1.0 + 1000.0 * np.exp(-0.5 * ((rt - 8.5) / 0.08) ** 2)
-
-    def iter_ms2_scans(self, rt_min: float, rt_max: float):
-        return iter([])

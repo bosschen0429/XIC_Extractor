@@ -31,6 +31,8 @@ from typing import Literal, Sequence, cast
 
 import grimp
 
+from tools.repository_files import tracked_paths
+
 FIRST_PARTY_PACKAGES = (
     "xic_extractor",
     "xic_inspector",
@@ -66,11 +68,6 @@ RELEVANCE_RULES: dict[str, re.Pattern[str]] = {
         r"|tests/test_pyinstaller_spec\.py$"
         r"|docs/user/"
         r"|(xic_extractor|xic_inspector|xic_workbench|scripts|tools|packaging|config)/)"
-    ),
-    "ci_workflow": re.compile(
-        r"^(\.github/workflows/ci\.yml"
-        r"|tools/testing/(test_selection|test_sharding|pytest_temp)\.py"
-        r"|tests/test_test_selection\.py)$"
     ),
 }
 CI_BASE_MARKER_EXPRESSION = "not serial_ci"
@@ -120,7 +117,10 @@ def plan_for_change(
     if not changed:
         files = ()
     elif not any(FULL_RUN_INPUTS.match(path) for path in changed):
-        repository = _Repository(root, packages, test_package)
+        try:
+            repository = _Repository(root, packages, test_package)
+        except subprocess.CalledProcessError:
+            return SelectionPlan(None, base_expression)
         selected: set[str] = set()
         for path in changed:
             tests = repository.dependent_tests(path)
@@ -172,7 +172,7 @@ class _Repository:
         }
         self.data_sources = {
             path: _read(root / path)
-            for path in _tracked_files(root)
+            for path in tracked_paths(root)
             if Path(path).suffix in DATA_SUFFIXES and (root / path).is_file()
         }
         scanning = {
@@ -243,13 +243,6 @@ class _Repository:
         for directory in parents:
             references.extend((directory + "/", f'"{directory}"', f"'{directory}'"))
         return tuple(references)
-
-
-def _tracked_files(root: Path) -> list[str]:
-    result = subprocess.run(
-        ["git", "-C", str(root), "ls-files"], capture_output=True, text=True
-    )
-    return result.stdout.splitlines() if result.returncode == 0 else []
 
 
 def _read(path: Path) -> str:
@@ -345,17 +338,17 @@ def changed_paths(base: str, head: str | None = None) -> list[str] | None:
     Returns None when git cannot answer, so callers fall back to running every
     test instead of silently skipping them.
     """
-    diff = ["git", "diff", "--no-renames", "--name-only", base]
+    diff = ["git", "diff", "-z", "--no-renames", "--name-only", base]
     diff += [head] if head else []
     commands = [diff]
     if head is None:
-        commands.append(["git", "ls-files", "--others", "--exclude-standard"])
+        commands.append(["git", "ls-files", "-z", "--others", "--exclude-standard"])
     paths: list[str] = []
     for command in commands:
-        result = subprocess.run(command, capture_output=True, text=True)
+        result = subprocess.run(command, capture_output=True)
         if result.returncode != 0:
             return None
-        paths.extend(line for line in result.stdout.splitlines() if line)
+        paths.extend(result.stdout.decode("utf-8").split("\0")[:-1])
     return paths
 
 

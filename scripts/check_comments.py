@@ -18,6 +18,8 @@ from pygments.lexers import get_lexer_by_name
 from pygments.token import Comment
 from yaml.nodes import MappingNode, Node, ScalarNode, SequenceNode
 
+from tools.repository_files import tracked_paths
+
 LANGUAGES = {
     ".py": "python",
     ".spec": "python",
@@ -152,7 +154,7 @@ def main() -> int:
     mode.add_argument("--inventory", action="store_true", help="emit JSON lines")
     args = parser.parse_args()
     if args.inventory:
-        for path in git("ls-files", "-z").split("\0")[:-1]:
+        for path in tracked_paths(Path.cwd()):
             if language(path) and not Path(path).is_symlink() and Path(path).is_file():
                 for line, value in comments(path, Path(path).read_text("utf-8-sig")):
                     print(json.dumps({"path": path, "line": line, "comment": value}))

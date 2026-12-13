@@ -26,6 +26,7 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.worksheet import Worksheet
 
+from scripts.cli_arguments import positive_int
 from xic_extractor import extractor
 from xic_extractor.configuration.execution_profile import (
     DEFAULT_WORKER_BACKEND,
@@ -189,18 +190,11 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--parallel-workers",
-        type=_positive_int,
+        type=positive_int,
         default=None,
         help="Optional process worker override for the validation run.",
     )
     return parser.parse_args(argv)
-
-
-def _positive_int(value: str) -> int:
-    parsed = int(value)
-    if parsed < 1:
-        raise argparse.ArgumentTypeError("parallel-workers must be >= 1")
-    return parsed
 
 
 def _build_cases(args: argparse.Namespace) -> list[ManualValidationCase]:

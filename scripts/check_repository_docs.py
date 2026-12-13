@@ -12,9 +12,10 @@ from __future__ import annotations
 
 import posixpath
 import re
-import subprocess
 import sys
 from pathlib import Path
+
+from tools.repository_files import tracked_paths
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -24,16 +25,6 @@ _LINK_RE = re.compile(r"\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
 _HREF_RE = re.compile(r'\bhref="([^"]+)"')
 _SCHEME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
 _NAMED_MARKDOWN_RE = re.compile(r"(?<![\w./-])(?:[\w.-]+/)*([\w.-]+\.md)(?![\w-])")
-
-
-def tracked_paths(root: Path) -> tuple[str, ...]:
-    output = subprocess.run(
-        ["git", "ls-files", "-z"],
-        cwd=root,
-        check=True,
-        capture_output=True,
-    ).stdout
-    return tuple(path for path in output.decode("utf-8").split("\0") if path)
 
 
 def html_link_targets(text: str) -> tuple[str, ...]:

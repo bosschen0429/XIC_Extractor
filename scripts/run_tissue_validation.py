@@ -14,6 +14,7 @@ from pathlib import Path
 from shutil import rmtree
 from typing import Any
 
+from scripts.cli_arguments import positive_int
 from xic_extractor.applications.untargeted.istd_reference import (
     read_known_istd_reference,
 )
@@ -92,8 +93,8 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     parser.add_argument("--dataset", choices=("8", "85"), required=True)
     parser.add_argument("--preflight-only", action="store_true")
     parser.add_argument("--output-dir", type=Path)
-    parser.add_argument("--workers", type=_positive_int)
-    parser.add_argument("--alignment-workers", type=_positive_int)
+    parser.add_argument("--workers", type=positive_int)
+    parser.add_argument("--alignment-workers", type=positive_int)
     parser.add_argument("--raw-dir", type=Path)
     parser.add_argument("--dll-dir", type=Path)
     parser.add_argument(
@@ -361,13 +362,6 @@ def _run_command(command: list[str], log_path: Path) -> int:
             check=False,
         )
     return completed.returncode
-
-
-def _positive_int(value: str) -> int:
-    parsed = int(value)
-    if parsed < 1:
-        raise argparse.ArgumentTypeError("workers must be >= 1")
-    return parsed
 
 
 if __name__ == "__main__":
