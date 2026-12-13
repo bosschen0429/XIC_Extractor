@@ -1,6 +1,6 @@
 import { $, api, count, fmt, navigation } from "./workspace_ui.js";
 
-export function createCurveReview(state, {action, controls, status, curveStatus}) {
+export function createCurveReview(state, {action, controls, status, curveStatus, onFocusChange}) {
   const reviewSlots = new Map();
   function clearReview(id) {
     const slot = reviewSlots.get(id);
@@ -46,6 +46,7 @@ export function createCurveReview(state, {action, controls, status, curveStatus}
           if (reviewSlots.get(id) === slot && state.detail === slot.detail)
             requestCurves(request);
         },
+        onFocusChange,
       });
       $(id).dataset.viewId = view;
       return true;

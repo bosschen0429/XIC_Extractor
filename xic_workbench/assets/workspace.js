@@ -67,7 +67,11 @@ function curveStatus(message, kind = "", detail = "") {
 const {
   bindDialog, bindSources, clearReview, curveMessage, curveSequence, pollJob,
   setCurveJob, showCurveView, showRecorded, startCurves,
-} = createCurveReview(state, {action, controls, status, curveStatus});
+} = createCurveReview(state, {action, controls, status, curveStatus, onFocusChange: (attention) => {
+  clearQueryTimer();
+  const current = state.item?.id;
+  action(() => query(0, { ...queryFields(), attention_only: attention }, current), "正在更新結果…");
+}});
 function requestQuery(filters) {
   setCurveJob(null);
   return api("/api/query", { ...filters, result_id: state.page.result_id });
@@ -271,7 +275,6 @@ const scopeLabel = (page) => scopeName(page) || "所有紀錄";
 function renderScopes(page) {
   const counts = untargetedResult(page) ? page.overview : null;
   $("review-scopes").hidden = !counts;
-  $("adjust-curation").hidden = !counts || !page.curatable;
   if (!counts) return;
   const labels = reviewScopes(page);
   const scopes = [
@@ -318,11 +321,6 @@ function renderActiveFilters(page) {
     });
     chips.push(button);
   };
-  if (page.source_kind === "targeted_workbook" && filters.attention_only) {
-    add("attention", "需先看", () => {
-      state.filters = { ...state.filters, attention_only: false };
-    });
-  }
   if (filters.nearest_mz != null) {
     add("nearest_mz", `m/z ≈ ${page.nearest_mz ?? filters.nearest_mz}`, () => {
       $("nearest-mz").value = "";
@@ -396,6 +394,8 @@ function syncPath() {
   if (untargeted ? curating : scoped) title.removeAttribute("aria-current");
   else title.setAttribute("aria-current", "page");
   document.querySelector(".result-path-scope").hidden = !scoped;
+  $("adjust-curation").hidden = !untargeted || !page.overview || !page.curatable || curating ||
+    state.awaitingPreview;
   $("result-scope").textContent = !scoped ? ""
     : curating ? "整理矩陣"
       : page.source_kind !== "targeted_workbook" ? scopeLabel(page)
@@ -844,7 +844,8 @@ async function query(offset, filters = state.filters, select = null) {
   state.filters = filters;
   renderPage(page);
   if (page.items.length)
-    await selectItem(page.items[select === "last" ? page.items.length - 1 : 0]);
+    await selectItem(select === "last" ? page.items.at(-1)
+      : page.items.find((item) => item.id === select) ?? page.items[0]);
   return current();
 }
 function itemIndex() {

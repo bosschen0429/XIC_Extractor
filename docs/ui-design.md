@@ -31,8 +31,12 @@ Implementation and review use these principles:
 - **Remove before hiding.** Delete redundant labels, counts and explanations
   before moving useful secondary information into details. Information that
   changes no decision is deleted, not collapsed. State a fact once
-  and give an action one entry. Collapsing clutter alone does not simplify the
-  workflow. Keep what the user would otherwise have to remember or guess:
+  and give an action one entry. Remove an entry only when another path gives
+  the user the same result, and check that it truly does: browser zoom scales
+  the whole layout, so it does not replace text-only font scaling. A sole
+  entry to a capability stays even when it is rarely used; whether it is used
+  is for its users to say, not for the implementer to guess. Collapsing
+  clutter alone does not simplify the workflow. Keep what the user would otherwise have to remember or guess:
   field names, units, the current filter and selection scope, and settings
   that affect the result.
 - **Place it where it is used.** Put a control or value beside what it acts on

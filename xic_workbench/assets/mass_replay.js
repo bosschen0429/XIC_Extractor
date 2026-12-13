@@ -288,16 +288,9 @@ export function renderReplay(host, data) {
 }
 
 function renderView(host, data) {
-  const {windows, panel, name} = data;
+  const {windows, panel} = data;
   const groups = events(windows);
   const ready = windows.filter((w) => w.ppm != null).length;
-  const heading = element("div", undefined, "mr-heading");
-  const currentFile = element("strong", name);
-  currentFile.title = data.raw_file + "\n參考組 " + panel;
-  const scope = element("span", panel, "subtle");
-  const file = element("div", undefined, "status-title");
-  file.append(currentFile, scope);
-  heading.append(file);
   const summary = element("div", undefined, "status-summary");
   const finding = !ready ? "無法判讀" : groups.length ? groups.length + " 段持續偏移" : "未見持續偏移";
   summary.dataset.attention = String(!!groups.length);
@@ -305,9 +298,10 @@ function renderView(host, data) {
   jumps.append(element("strong", finding));
   const temperatures = windows.flatMap((w) => w.temperature_c ?? []);
   const coolest = ui.fmt(Math.min(...temperatures), 2), warmest = ui.fmt(Math.max(...temperatures), 2);
-  summary.append(jumps);
-  if (temperatures.length)
-    summary.append(element("span", "管柱 " + (coolest === warmest ? "" : coolest + "–") + warmest + " °C"));
+  const context = element("span", [panel, ...(temperatures.length
+    ? ["管柱 " + (coolest === warmest ? "" : coolest + "–") + warmest + " °C"] : [])].join(" · "));
+  context.title = data.raw_file;
+  summary.append(jumps, context);
   const svg = svgNode("svg", {class:"mr-plot", role:"img", "aria-label":"共同偏移隨 RT 的變化"});
   const seek = element("input");
   seek.type = "range";
@@ -396,7 +390,7 @@ function renderView(host, data) {
   tracks.append(svg, seek, reading, instrument);
   const more = element("div", undefined, "status-more");
   more.append(referenceNames(data), evidence.details);
-  host.replaceChildren(heading, summary, tracks, ions, more);
+  host.replaceChildren(summary, tracks, ions, more);
   const resize = new ResizeObserver(() => {
     const wide = svg.clientWidth >= 640;
     host.classList.toggle("mr-wide", wide);

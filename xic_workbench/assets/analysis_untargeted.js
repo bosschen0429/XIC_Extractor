@@ -721,21 +721,6 @@ async function importIstdFiles(files) {
     lock();
   }
 }
-async function copyIstd() {
-  const destination = await requestPath(
-    "另存可編輯 ISTD 副本",
-    `${state.config.config_dir}/my-targets.${$("u-targets_csv").value.split(".").pop() || "xlsx"}`,
-  );
-  if (!destination) return;
-  const result = await api("/api/istd/copy", {
-    path: $("u-targets_csv").value,
-    destination,
-  });
-  $("u-targets_csv").value = result.path;
-  dirty("untargeted");
-  await reloadIstd();
-}
-
 export function bindUntargeted() {
   $("untargeted-form").addEventListener("input", () => dirty("untargeted"));
 
@@ -789,15 +774,7 @@ export function bindUntargeted() {
       }
     });
 
-  $("istd-reload").onclick = () => act(reloadIstd);
   $("u-targets_csv").addEventListener("change", () => act(reloadIstd));
-  $("istd-copy").onclick = () => act(copyIstd);
-  $("istd-open").onclick = () =>
-    act(async () => {
-      if ($("u-targets_csv").value === state.config.targets_example)
-        await copyIstd();
-      await api("/api/open-local", { path: $("u-targets_csv").value });
-    });
   let sampleRawDir = $("u-raw_dir").value;
   $("untargeted-new").onclick = () => {
     $("u-raw_dir").value = "";

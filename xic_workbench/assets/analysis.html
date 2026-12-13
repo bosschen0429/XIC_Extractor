@@ -23,6 +23,8 @@
     <div class="button-row">
       <button id="target-new" type="button" class="ghost" data-analysis-idle>
         <svg class="icon"><use href="#i-plus" /></svg>開始新批次</button
+      ><button id="target-save" type="button" class="ghost" data-analysis-idle>
+        <svg class="icon"><use href="#i-save" /></svg>保存批次設定</button
       >
     </div>
   </header>
@@ -75,9 +77,6 @@
           <div>
             <h2>執行</h2>
           </div>
-          <button type="button" id="target-save" class="step-action" data-analysis-idle>
-            <svg class="icon"><use href="#i-save" /></svg>保存批次設定
-          </button>
         </div>
         <div class="step-body">
           <ul id="target-checklist" class="checklist"></ul>
@@ -104,6 +103,8 @@
     <div class="button-row">
       <button id="untargeted-new" type="button" class="ghost" data-analysis-idle>
         <svg class="icon"><use href="#i-plus" /></svg>開始新批次</button
+      ><button id="untargeted-save" type="button" class="ghost" data-analysis-idle>
+        <svg class="icon"><use href="#i-save" /></svg>保存批次設定</button
       >
     </div>
   </header>
@@ -144,18 +145,9 @@
           <p id="istd-import-status" role="status" aria-live="polite"></p>
           <p id="istd-summary" class="subtle"></p>
           <details id="istd-list-tools" class="setup-tools">
-            <summary>ISTD 明細與檔案工具</summary>
+            <summary>ISTD 明細</summary>
             <p class="subtle">只用 role=istd 且 CID-NL tag 符合本方法的列；其他 tag 不計為 ND。</p>
             <div id="istd-preview" class="target-preview"></div>
-            <div class="button-row">
-              <button type="button" id="istd-reload" data-analysis-idle>
-                <svg class="icon"><use href="#i-refresh" /></svg>重新載入</button
-              ><button type="button" id="istd-copy" data-analysis-idle>
-                另存可編輯副本</button
-              ><button type="button" id="istd-open" data-analysis-idle>
-                <svg class="icon"><use href="#i-external" /></svg>開啟清單
-              </button>
-            </div>
           </details>
         </div>
       </section>
@@ -165,9 +157,6 @@
           <div>
             <h2>執行</h2>
           </div>
-          <button type="button" id="untargeted-save" class="step-action" data-analysis-idle>
-            <svg class="icon"><use href="#i-save" /></svg>保存批次設定
-          </button>
         </div>
         <div class="step-body">
           <ul id="untargeted-checklist" class="checklist"></ul>
@@ -183,28 +172,58 @@
 
 <main id="workspace-tools" class="page tools-page" aria-label="工具" hidden>
   <div class="tools-layout">
+    <section class="card tools-card">
     <nav class="tools-nav" aria-label="工具">
-      <button type="button" data-tool="timeline" aria-current="page">
-        <strong>儀器狀態</strong><small>批次檢查、MS1 回放與訊號穩定性</small>
-      </button>
-      <button type="button" data-tool="exclusion">
-        <strong>DDA 排除清單</strong><small>空白 RAW → Method Editor CSV</small>
-      </button>
+      <button type="button" data-tool="timeline" aria-current="page">LC 狀態</button>
+      <button type="button" data-tool="response">QC 訊號穩定性</button>
+      <button type="button" data-tool="replay">單針 MS1 偏移</button>
+      <button type="button" data-tool="exclusion">DDA 排除清單</button>
     </nav>
-    <section id="tool-timeline" class="card tool-panel" aria-label="儀器狀態">
-      <div class="button-row" role="group" aria-label="儀器狀態檢查方式">
-        <button type="button" data-status-mode="timeline" aria-pressed="true">批次檢查</button>
-        <button type="button" data-status-mode="replay" aria-pressed="false">MS1 偏移回放</button>
-        <button type="button" data-status-mode="response" aria-pressed="false">訊號穩定性</button>
-      </div>
-      <section id="tool-response" class="status-mode" aria-label="訊號穩定性" hidden>
-        <div class="tool-head">
-          <p class="subtle">僅供排查 · Lumos 60 分鐘正離子 Full MS</p>
-          <button type="button" id="response-start" form="response-form" class="primary" data-analysis-idle>
-            <svg class="icon"><use href="#i-play" /></svg>檢查訊號
-          </button>
+    <section id="tool-timeline" class="tool-panel" aria-label="LC 狀態">
+      <p class="subtle">只讀 RAW，不改數值。</p>
+      <form id="timeline-form">
+        <div class="path-line">
+          <label for="timeline-raw">RAW 資料夾</label>
+          <input id="timeline-raw" class="path" required data-analysis-idle />
+          <button type="button" data-browse="timeline-raw" aria-label="瀏覽 RAW 資料夾" data-analysis-idle>瀏覽</button>
         </div>
-        <form id="response-form">
+        <div class="path-line">
+          <label for="timeline-output">結果存放位置</label>
+          <input id="timeline-output" class="path" required data-analysis-idle />
+          <button type="button" data-browse="timeline-output" aria-label="瀏覽結果存放位置" data-analysis-idle>瀏覽</button>
+        </div>
+      </form>
+      <div class="tool-run">
+        <button type="button" id="timeline-start" form="timeline-form" class="primary" data-analysis-idle>
+          <svg class="icon"><use href="#i-play" /></svg>檢查
+        </button>
+      </div>
+      <p id="timeline-error" class="inline-status error" role="alert" hidden></p>
+      <div class="job-slot" data-job-slot="timeline"></div>
+      <section id="timeline-result" class="tool-result" aria-label="LC 狀態結果" hidden></section>
+    </section>
+    <section id="tool-replay" class="tool-panel" aria-label="單針 MS1 偏移" hidden>
+      <p class="subtle">僅供排查 · Lumos 60 分鐘正離子 Full MS</p>
+      <form id="replay-form">
+          <div class="path-line">
+            <label for="replay-file">RAW 檔案</label>
+            <input id="replay-file" class="path" required data-analysis-idle />
+            <button type="button" data-browse="replay-file" data-kind="raw"
+              aria-label="瀏覽已完成的 RAW" data-analysis-idle>瀏覽</button>
+          </div>
+        </form>
+      <div class="tool-run">
+        <button type="button" id="replay-start" form="replay-form" class="primary" data-analysis-idle>
+          <svg class="icon"><use href="#i-play" /></svg>讀取這一針
+        </button>
+      </div>
+      <p id="replay-error" class="inline-status error" role="alert" hidden></p>
+      <div class="job-slot" data-job-slot="replay"></div>
+      <section id="replay-result" class="tool-result" aria-label="單針 MS1 偏移結果" hidden></section>
+    </section>
+    <section id="tool-response" class="tool-panel" aria-label="QC 訊號穩定性" hidden>
+      <p class="subtle">僅供排查 · Lumos 60 分鐘正離子 Full MS</p>
+      <form id="response-form">
           <div class="path-line">
             <label for="response-folder">監測資料夾</label>
             <input id="response-folder" class="path" placeholder="依檔名找出 QC，例如 pooled_QC1、QC_sample_1" required data-analysis-idle />
@@ -223,60 +242,17 @@
             </div>
           </details>
         </form>
-        <p id="response-error" class="inline-status error" role="alert" hidden></p>
-        <div class="job-slot" data-job-slot="response"></div>
-        <section id="response-result" class="tool-result" aria-label="跨針訊號比較" hidden></section>
-      </section>
-      <section id="tool-replay" class="status-mode" aria-label="MS1 偏移回放" hidden>
-        <div class="tool-head">
-          <p class="subtle">僅供排查 · Lumos 60 分鐘正離子 Full MS</p>
-          <button type="button" id="replay-start" form="replay-form" class="primary" data-analysis-idle>
-            <svg class="icon"><use href="#i-play" /></svg>讀取這一針
-          </button>
-        </div>
-        <form id="replay-form">
-          <div class="path-line">
-            <label for="replay-file">RAW 檔案</label>
-            <input id="replay-file" class="path" required data-analysis-idle />
-            <button type="button" data-browse="replay-file" data-kind="raw"
-              aria-label="瀏覽已完成的 RAW" data-analysis-idle>瀏覽</button>
-          </div>
-        </form>
-        <p id="replay-error" class="inline-status error" role="alert" hidden></p>
-        <div class="job-slot" data-job-slot="replay"></div>
-        <section id="replay-result" class="tool-result" aria-label="MS1 回放結果" hidden></section>
-      </section>
-      <div id="status-batch" class="status-mode">
-      <div class="tool-head">
-        <p class="subtle">只讀 RAW，不改數值。</p>
-        <button type="button" id="timeline-start" form="timeline-form" class="primary" data-analysis-idle>
-          <svg class="icon"><use href="#i-play" /></svg>檢查
+      <div class="tool-run">
+        <button type="button" id="response-start" form="response-form" class="primary" data-analysis-idle>
+          <svg class="icon"><use href="#i-play" /></svg>檢查訊號
         </button>
       </div>
-      <form id="timeline-form">
-        <div class="path-line">
-          <label for="timeline-raw">RAW 資料夾</label>
-          <input id="timeline-raw" class="path" required data-analysis-idle />
-          <button type="button" data-browse="timeline-raw" aria-label="瀏覽 RAW 資料夾" data-analysis-idle>瀏覽</button>
-        </div>
-        <div class="path-line">
-          <label for="timeline-output">結果存放位置</label>
-          <input id="timeline-output" class="path" required data-analysis-idle />
-          <button type="button" data-browse="timeline-output" aria-label="瀏覽結果存放位置" data-analysis-idle>瀏覽</button>
-        </div>
-      </form>
-      <p id="timeline-error" class="inline-status error" role="alert" hidden></p>
-      <div class="job-slot" data-job-slot="timeline"></div>
-      <section id="timeline-result" class="tool-result" aria-label="儀器狀態結果" hidden></section>
-      </div>
+      <p id="response-error" class="inline-status error" role="alert" hidden></p>
+      <div class="job-slot" data-job-slot="response"></div>
+      <section id="response-result" class="tool-result" aria-label="QC 訊號穩定性結果" hidden></section>
     </section>
-    <section id="tool-exclusion" class="card tool-panel" aria-label="DDA 排除清單" hidden>
-      <div class="tool-head">
-        <p class="subtle">每次在配方旁建立新結果資料夾，不覆寫舊結果。</p>
-        <button type="button" id="exclusion-start" form="exclusion-form" class="primary" data-analysis-idle>
-          <svg class="icon"><use href="#i-play" /></svg>產生排除清單
-        </button>
-      </div>
+    <section id="tool-exclusion" class="tool-panel" aria-label="DDA 排除清單" hidden>
+      <p class="subtle">每次在配方旁建立新結果資料夾，不覆寫舊結果。</p>
       <form id="exclusion-form">
         <div class="path-line">
           <label for="exclusion-recipe">排除清單配方（TOML）</label>
@@ -298,9 +274,15 @@
         用純文字編輯器填入方法與所有 inclusion lists。
         <a href="/help/#dda-排除清單" target="_blank" rel="noopener">設定說明</a>
       </p>
+      <div class="tool-run">
+        <button type="button" id="exclusion-start" form="exclusion-form" class="primary" data-analysis-idle>
+          <svg class="icon"><use href="#i-play" /></svg>產生排除清單
+        </button>
+      </div>
       <p id="exclusion-error" class="inline-status error" role="alert" hidden></p>
       <div class="job-slot" data-job-slot="exclusion"></div>
       <section id="exclusion-result" class="card result-card" aria-label="排除清單結果" hidden></section>
+    </section>
     </section>
   </div>
 </main>

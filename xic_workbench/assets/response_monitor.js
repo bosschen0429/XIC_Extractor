@@ -429,7 +429,7 @@ export function renderResponse(data) {
   let activeRow;
   const replay = button("", () => {
     if (!activeRow) return;
-    document.querySelector('[data-status-mode="replay"]').click();
+    document.querySelector('.tools-nav [data-tool="replay"]').click();
     $("replay-file").value = activeRow.raw_file;
     $("replay-start").click();
     $("tool-replay").scrollIntoView({ block: "start" });
@@ -452,7 +452,7 @@ export function renderResponse(data) {
   const chart = trendChart(data, rows, prefix, pick);
   const table = seriesTable(data, rows.toReversed(), prefix, pick);
   const more = el("div", undefined, "status-more");
-  more.append(valuesDetails, table.details);
+  more.append(valuesDetails, table.details, replay);
   const flagged = rows.filter(responseWarnings);
   const summary = el("div", undefined, "status-summary");
   summary.dataset.attention = String(flagged.length > 0);
@@ -463,7 +463,7 @@ export function renderResponse(data) {
     first.title = "選到最早有提醒的一針";
     jumps.append(first);
   }
-  summary.append(jumps, replay);
+  summary.append(jumps);
   root.replaceChildren(summary, ...limits, chart.wrap, selected, more);
   const updateLayout = () => {
     chart.draw();

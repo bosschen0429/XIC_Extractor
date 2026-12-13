@@ -12,7 +12,7 @@
 
 ## 第一次使用：準備 RawFileReader
 
-讀取質譜需要 .NET 8 以上與 Thermo RawFileReader。缺少時，工作區上方會出現「讀取質譜前還需要準備 RawFileReader」。工具中的「儀器狀態」可直接讀取支援的 RAW，不必先安裝 Reader。
+讀取質譜需要 .NET 8 以上與 Thermo RawFileReader。缺少時，工作區上方會出現「讀取質譜前還需要準備 RawFileReader」。工具中的「LC 狀態」可直接讀取支援的 RAW，不必先安裝 Reader。
 
 1. 缺 .NET：按 **複製指令**，在 PowerShell 執行後重新啟動 XIC Extractor。
 2. 缺 RawFileReader：勾選 **我已閱讀並同意**，按 **下載並設定 RawFileReader**。
@@ -79,7 +79,7 @@ Targeted 和 Untargeted 共用同一個 RAW 資料夾的樣本資訊。選好資
 <details>
 <summary>展開查看：DDA 排除清單設定與產生步驟</summary>
 
-1. 按右上角 **工具** → **DDA 排除清單**，選用既有配方。第一次使用請按 **下載配方範本**，用記事本等純文字編輯器開啟；另存時選「所有檔案」，保留 `.toml` 副檔名。
+1. 按上方 **工具** → **DDA 排除清單**，選用既有配方。第一次使用請按 **下載配方範本**，用記事本等純文字編輯器開啟；另存時選「所有檔案」，保留 `.toml` 副檔名。
 2. 把所有方法使用的 inclusion list CSV 填進 `targets`（每份至少要有 `m/z` 欄），將 CSV 放在配方旁並填入相對檔名；確定都沒有 inclusion list 時才填 `targets = []`。沒有已知排除物時，整段 `named_exclusions` 可刪除。
 3. 依儀器方法填寫 `[method]` 與各組 `[[lists]]`，刪掉不用的範例組。只有與空白使用同一 LC 梯度的方法才設 `rt = true`。把空白檔名填進 `blank`，或每次在工作區選 **替換空白 RAW**（不會改寫配方）。
 4. 選擇配方後按 **產生排除清單**。每次都會在配方旁建立新資料夾，可按 **開啟結果資料夾**，或直接下載各方法的 CSV 與 **排除報告**（列出為保護目標離子而裁切或移除的項目）。
@@ -88,9 +88,9 @@ Targeted 和 Untargeted 共用同一個 RAW 資料夾的樣本資訊。選好資
 
 </details>
 
-### 儀器狀態
+### LC 狀態
 
-懷疑某幾針的 RT 整體偏移時，按右上角 **工具** → **儀器狀態**，選 RAW 資料夾後按 **檢查**，即可找出上機當時管柱溫度、泵壓等數值異常的針。
+懷疑某幾針的 RT 整體偏移時，按上方 **工具** → **LC 狀態**，選 RAW 資料夾後按 **檢查**，即可找出上機當時管柱溫度、泵壓等數值異常的針。
 
 <details>
 <summary>展開查看：檢查報告怎麼看</summary>
@@ -103,7 +103,7 @@ Targeted 和 Untargeted 共用同一個 RAW 資料夾的樣本資訊。選好資
 
 ## 參考
 
-**快捷鍵**：<kbd>Ctrl</kbd> <kbd>1</kbd> Targeted、<kbd>Ctrl</kbd> <kbd>2</kbd> Untargeted、<kbd>Ctrl</kbd> <kbd>Enter</kbd> 開始目前頁面的分析、<kbd>Ctrl</kbd> <kbd>S</kbd> 儲存目前頁面的設定。右上角 **？ → 範例檔** 可下載目標清單 XLSX，以及整理矩陣用的核苷清單 TSV（DNA dR）。
+**快捷鍵**：<kbd>Ctrl</kbd> <kbd>1</kbd> Targeted、<kbd>Ctrl</kbd> <kbd>2</kbd> Untargeted、<kbd>Ctrl</kbd> <kbd>Enter</kbd> 開始目前頁面的分析、<kbd>Ctrl</kbd> <kbd>S</kbd> 儲存目前頁面的設定。右上角 **？ → 範例檔** 可下載整理矩陣用的核苷清單 TSV（DNA dR）；目標清單範例請在 Targeted 按 **從範例開始**。
 
 <details>
 <summary>展開查看：程式資料夾結構說明</summary>

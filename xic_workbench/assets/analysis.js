@@ -339,7 +339,7 @@ function bindShell() {
       event.preventDefault();
       if (!isBusy() && !showingResult())
         (state.view === "tools"
-          ? [...document.querySelectorAll(".tool-panel .tool-head .primary")].find(node => node.checkVisibility())
+          ? [...document.querySelectorAll(".tool-panel .tool-run .primary")].find(node => node.checkVisibility())
           : $(`${state.view}-start`))?.click();
     } else if (
       event.key.toLowerCase() === "s" &&

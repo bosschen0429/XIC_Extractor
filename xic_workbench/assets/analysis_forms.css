@@ -83,13 +83,13 @@ main.analysis-page .analysis-layout {
     clip-path: inset(0 100% 0 0);
   }
 }
-body.intro :is(.steps > .step, .tools-nav, .tool-panel) {
+body.intro :is(.steps > .step, .tools-card) {
   animation: card-rise 360ms ease-out both;
 }
 body.intro .steps > .step:nth-child(2) {
   animation-delay: 60ms;
 }
-body.intro :is(.steps > .step:nth-child(3), .tool-panel) {
+body.intro .steps > .step:nth-child(3) {
   animation-delay: 120ms;
 }
 body.intro .steps > .step:nth-child(4) {

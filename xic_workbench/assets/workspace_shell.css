@@ -132,12 +132,6 @@ body.offline .brand-name small::before {
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
-#open-tools {
-  margin-left: 0.25rem;
-  border-left: 1px solid var(--line);
-  border-radius: 0;
-  font-weight: 500;
-}
 .activity-pill {
   min-height: 1.875rem;
   margin-right: 0.375rem;

@@ -633,8 +633,7 @@ kbd {
     justify-self: center;
     gap: 2px;
   }
-  #open-result,
-  #open-tools {
+  #open-result {
     padding-inline: 0.5rem;
   }
 }
@@ -803,7 +802,4 @@ kbd {
 .scope-count {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
-}
-#adjust-curation {
-  justify-self: start;
 }

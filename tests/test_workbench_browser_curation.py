@@ -201,6 +201,7 @@ def test_a_curatable_result_lands_on_its_list_once_the_preview_settles(
             page.locator("#open-form button[type=submit]").click()
         expect(page.locator("#targeted-overview")).to_have_text("正在計算整理預覽…")
         expect(page.locator("#review")).to_be_hidden()
+        expect(page.locator("#adjust-curation")).to_be_hidden()
         with page.expect_response(url):
             pending.pop().continue_()
     finally:
@@ -209,6 +210,7 @@ def test_a_curatable_result_lands_on_its_list_once_the_preview_settles(
         page.unroute(url)
     expect(page.locator("#review")).to_be_visible()
     expect(page.locator("#scope-buttons button").first).to_have_text("保留2")
+    expect(page.locator("#adjust-curation")).to_be_visible()
     items = page.locator("#item-list .item")
     expect(items).to_have_count(2)
     expect(items.first).to_have_attribute("aria-current", "true")
