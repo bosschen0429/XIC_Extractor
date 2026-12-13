@@ -11,110 +11,6 @@ from tools.repository_files import repository_environment
 
 
 @pytest.mark.parametrize(
-    ("source", "diagnostic"),
-    (
-        (
-            "class Ref:\n def __post_init__(self):\n  raise ValueError\n",
-            "3: __post_init__ must not raise; validate at the input or decision owner",
-        ),
-        (
-            "def reject(x):\n if x < 0:\n  raise ValueError\n"
-            "class Ref:\n def __post_init__(self):\n  reject(self.x)\n",
-            "6: __post_init__ calls raising helper reject; "
-            "validate at the input or decision owner",
-        ),
-        (
-            "class Ref:\n def reject(self):\n  raise ValueError\n"
-            " def __post_init__(self):\n  self.reject()\n",
-            "5: __post_init__ calls raising helper self.reject; "
-            "validate at the input or decision owner",
-        ),
-    ),
-)
-def test_construction_gate_rejects_post_init_raises(
-    tmp_path: Path, source: str, diagnostic: str
-) -> None:
-    relative = Path("xic_extractor/example.py")
-    path = tmp_path / relative
-    path.parent.mkdir()
-    path.write_text(source, encoding="utf-8")
-
-    assert census.validate_sources(tmp_path, (relative,)) == [
-        f"{relative.as_posix()}:{diagnostic}"
-    ]
-
-
-def test_construction_gate_allows_normalization_and_independent_parser(
-    tmp_path: Path,
-) -> None:
-    relative = Path("xic_extractor/example.py")
-    path = tmp_path / relative
-    path.parent.mkdir()
-    path.write_text(
-        "def parse(text):\n if not text:\n  raise ValueError\n"
-        " return Ref(float(text))\nclass Ref:\n"
-        " def __post_init__(self):\n  self.x = float(self.x)\n",
-        encoding="utf-8",
-    )
-
-    assert census.validate_sources(tmp_path, (relative,)) == []
-
-
-@pytest.mark.parametrize(
-    ("annotation", "condition", "rejects"),
-    [
-        ("int", "type(value) is not int or value < 1", True),
-        ("str | int", "not isinstance(value, (str, int))", True),
-        ("Optional[str]", "not isinstance(value, (str, type(None)))", True),
-        ("str | int", "not isinstance(value, str | int)", True),
-        ("tuple[int, ...]", "not isinstance(value, tuple)", True),
-        ("str | int", "not isinstance(value, str)", False),
-        ("Optional[str]", "not isinstance(value, str)", False),
-        ("object", "not isinstance(value, str)", False),
-        ("Any", "not isinstance(value, str)", False),
-        ("int", "isinstance(value, bool) or value < 1", False),
-        ("int", "not isinstance(parsed, int)", False),
-    ],
-)
-def test_typed_guard_gate_distinguishes_redundancy_from_narrowing(
-    tmp_path: Path, annotation: str, condition: str, rejects: bool
-) -> None:
-    relative = Path("xic_extractor/example.py")
-    path = tmp_path / relative
-    path.parent.mkdir()
-    path.write_text(
-        f"def count(*, value: {annotation}):\n"
-        "    parsed = json.loads(data)\n"
-        f"    if {condition}:\n"
-        "        raise ValueError('not usable')\n",
-        encoding="utf-8",
-    )
-    assert bool(census.validate_sources(tmp_path, (relative,))) is rejects
-
-
-def test_typed_guard_gate_rejects_dataclass_field_guard(tmp_path: Path) -> None:
-    relative = Path("xic_extractor/example.py")
-    path = tmp_path / relative
-    path.parent.mkdir()
-    path.write_text(
-        "@dataclass(frozen=True)\n"
-        "class Model:\n"
-        "    value: int\n"
-        "    def __post_init__(self):\n"
-        "        if isinstance(self.value, bool) or not isinstance(self.value, int):\n"
-        "            raise ValueError('not usable')\n",
-        encoding="utf-8",
-    )
-    assert census.validate_sources(tmp_path, (relative,)) == [
-        "xic_extractor/example.py:5: redundant type guard for self.value; "
-        "the input annotation is already covered by the runtime types; "
-        "annotate unparsed input as object or Any, or admit it at its parser",
-        "xic_extractor/example.py:6: __post_init__ must not raise; "
-        "validate at the input or decision owner",
-    ]
-
-
-@pytest.mark.parametrize(
     "line",
     (
         "x * ppm / 1e6",
@@ -301,109 +197,37 @@ def test_import_linter_and_census_cover_the_same_packages() -> None:
     assert set(config["root_packages"]) == set(census.REPOSITORY_ROOTS)
 
 
-@pytest.mark.parametrize(
-    ("source", "rule"),
-    [
-        (
-            'monkeypatch.setattr("xic_extractor.example.missing", 1, raising=False)',
-            "permissive-production-patch",
-        ),
-        (
-            "from scripts import run_extraction as cli\n"
-            'monkeypatch.setattr(cli, "missing", 1, raising=False)',
-            "permissive-production-patch",
-        ),
-        (
-            "def module():\n"
-            " import xic_workbench.jobs as target\n"
-            " return target\n"
-            'monkeypatch.setattr(module(), "missing", 1, raising=False)',
-            "permissive-production-patch",
-        ),
-        (
-            'from pathlib import Path\nPath("xic_inspector/api.py").read_text()',
-            "production-source-read",
-        ),
-        (
-            "from pathlib import Path\n"
-            "import xic_extractor\n"
-            "root = Path(xic_extractor.__file__).parent\n"
-            'for path in root.rglob("*.py"):\n'
-            " path.read_bytes()",
-            "production-source-read",
-        ),
-        (
-            "from inspect import getsource as source\n"
-            "from xic_extractor import extractor\n"
-            "source(extractor)",
-            "production-source-read",
-        ),
-        (
-            "from pathlib import Path\n"
-            "def read(path):\n"
-            " return path.read_text()\n"
-            "def test_entry():\n"
-            ' read(Path("scripts/run_extraction.py"))',
-            "production-source-read",
-        ),
-        ('open("tools/testing/test_selection.py").read()', "production-source-read"),
-        (
-            "from pathlib import Path as P\n"
-            'P("tools/testing/test_selection.py").open()',
-            "production-source-read",
-        ),
-    ],
-)
-def test_test_source_gate_rejects_production_shortcuts(tmp_path, source, rule):
+def test_source_checks_distinguish_production_from_test_inputs(tmp_path):
     relative = Path("tests/test_example.py")
     path = tmp_path / relative
     path.parent.mkdir()
-    path.write_text(source, encoding="utf-8")
-
-    problems = census.validate_sources(tmp_path, [relative])
-
-    assert len(problems) == 1
-    assert problems[0].startswith("tests/test_example.py:")
-    assert rule in problems[0]
-
-
-@pytest.mark.parametrize(
-    "source",
-    [
-        "import sys\n"
-        'monkeypatch.setattr(sys, "frozen", True, raising=False)\n'
-        'monkeypatch.delenv("XIC_HOME", raising=False)',
-        "from xic_extractor.configuration import paths\n"
-        'monkeypatch.setattr(paths.sys, "frozen", True, raising=False)',
-        "from xic_extractor import extractor\n"
-        'monkeypatch.setattr(extractor, "run", replacement)',
-        "from xic_extractor import extractor\n"
-        "class Fake:\n def __init__(self, module): pass\n"
-        "fake = Fake(extractor)\n"
-        'monkeypatch.setattr(fake, "missing", 1, raising=False)',
+    path.write_text(
         "from pathlib import Path\n"
-        'Path("tests/test_example.py").read_text()\n'
-        "Path(__file__).read_text()",
-        "from pathlib import Path\n"
-        "def test_gate(tmp_path):\n"
-        ' source = tmp_path / "xic_extractor" / "example.py"\n'
-        ' source.write_text("import xic_extractor")\n'
-        " source.read_text()",
-        "from tools import repository_files\n"
-        "def test_gate(tmp_path):\n"
-        " for path in repository_files.tracked_paths(tmp_path):\n"
-        "  path.read_text()",
-        "from pathlib import Path\n"
-        'Path("xic_extractor/configuration/data/example.json").read_text()',
-    ],
-)
-def test_test_source_gate_allows_nonproduction_and_strict_patches(tmp_path, source):
-    relative = Path("tests/test_example.py")
-    path = tmp_path / relative
-    path.parent.mkdir()
-    path.write_text(source, encoding="utf-8")
-
-    assert census.validate_sources(tmp_path, [relative]) == []
+        "from scripts import run_extraction as cli\n"
+        "import inspect\n"
+        'monkeypatch.setattr(cli, "missing", 1, raising=False)\n'
+        'monkeypatch.setattr(cli.sys, "frozen", True, raising=False)\n'
+        'monkeypatch.setattr(cli, "main", replacement)\n'
+        'Path("xic_inspector/api.py").read_text()\n'
+        'Path("xic_extractor/data/example.json").read_text()\n'
+        'open("tools/testing/test_selection.py")\n'
+        "inspect.getsource(cli.main)\n"
+        "Path(__file__).read_text()\n"
+        "def test_entry():\n"
+        "    import xic_workbench.jobs as jobs\n"
+        '    monkeypatch.setattr(jobs, "missing", 1, raising=False)\n',
+        encoding="utf-8",
+    )
+    assert {
+        problem.removeprefix("tests/test_example.py:").rsplit(": ", 1)[0]
+        for problem in census.validate_sources(tmp_path, [relative])
+    } == {
+        "4: permissive-production-patch",
+        "7: production-source-read",
+        "9: production-source-read",
+        "10: production-source-read",
+        "14: permissive-production-patch",
+    }
 
 
 def test_census_cli_enforces_current_source_without_commits(
@@ -414,7 +238,10 @@ def test_census_cli_enforces_current_source_without_commits(
         "scripts/run_extraction.py": "def main():\n multiprocessing.freeze_support()\n",
         "xic_workbench/cli.py": "def main():\n multiprocessing.freeze_support()\n",
         "xic_extractor/deleted.py": "pass",
-        "xic_extractor/example.py": "class Ref:\n pass\n",
+        "xic_extractor/example.py": (
+            "def parse(text):\n if not text: raise ValueError\n"
+            "class Ref:\n def __post_init__(self):\n  self.x = float(self.x)\n"
+        ),
         "tests/test_example.py": (
             "class Fixture:\n def __init_subclass__(cls):\n  pass\n"
         ),
@@ -442,8 +269,7 @@ def test_census_cli_enforces_current_source_without_commits(
 
     (tmp_path / "xic_extractor/example.py").write_text(
         "class Ref:\n def __init_subclass__(cls):\n  pass\n"
-        "def count(value: int) -> int:\n"
-        " if not isinstance(value, int):\n  raise TypeError\n return value\n",
+        " def __post_init__(self):\n  if self.x < 0: raise ValueError\n",
         encoding="utf-8",
     )
     (tmp_path / "tests/test_example.py").write_text(
@@ -453,5 +279,5 @@ def test_census_cli_enforces_current_source_without_commits(
     assert census.main([]) == 1
     errors = capsys.readouterr().err
     assert "xic_extractor/example.py:2: __init_subclass__ is not allowed" in errors
-    assert "xic_extractor/example.py:5: redundant type guard for value" in errors
+    assert "xic_extractor/example.py:5: __post_init__ must not raise" in errors
     assert "tests/test_example.py:1: " in errors

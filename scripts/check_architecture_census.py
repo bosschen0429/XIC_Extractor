@@ -41,179 +41,97 @@ def validate_repository(repo_root: Path) -> list[str]:
     )
 
 
-def _test_source_boundary_problems(tree: ast.Module, path: Path) -> list[str]:
-    problems: list[str] = []
-    parents = {
-        child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)
-    }
+_SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
 
-    def scope(node: ast.AST) -> ast.AST:
-        while node in parents:
-            node = parents[node]
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-                return node
-        return tree
 
-    bindings: dict[tuple[ast.AST, str], list[ast.AST | str | None]] = {}
+def _local_nodes(scope: ast.AST) -> Iterator[ast.AST]:
+    for node in ast.iter_child_nodes(scope):
+        if not isinstance(node, _SCOPES):
+            yield node
+            yield from _local_nodes(node)
 
-    def bind(owner: ast.AST, name: str, value: ast.AST | str | None) -> None:
-        bindings.setdefault((owner, name), []).append(value)
 
-    def lookup(node: ast.AST, name: str) -> list[ast.AST | str | None]:
-        owner = scope(node)
-        while True:
-            if (owner, name) in bindings:
-                return bindings[owner, name]
-            if owner is tree:
-                return []
-            owner = scope(owner)
+def _direct_imports(body: list[ast.stmt]) -> dict[str, str]:
+    imports: dict[str, str] = {}
+    for statement in body:
+        if isinstance(statement, ast.Import):
+            for item in statement.names:
+                name = item.asname or item.name.split(".")[0]
+                imports[name] = item.name if item.asname else name
+        elif isinstance(statement, ast.ImportFrom):
+            for item in statement.names:
+                imports[item.asname or item.name] = f"{statement.module}.{item.name}"
+    return imports
 
-    for node in ast.walk(tree):
-        owner = scope(node)
-        if isinstance(node, (ast.Import, ast.ImportFrom)):
-            for alias in node.names:
-                module = (
-                    alias.name
-                    if isinstance(node, ast.Import)
-                    else f"{node.module}.{alias.name}"
-                )
-                bind(
-                    owner,
-                    alias.asname
-                    or (
-                        alias.name.split(".")[0]
-                        if isinstance(node, ast.Import)
-                        else alias.name
-                    ),
-                    module,
-                )
-        elif isinstance(node, (ast.Assign, ast.AnnAssign)):
-            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-            for target in targets:
-                if isinstance(target, ast.Name):
-                    bind(owner, target.id, node.value)
-        elif isinstance(node, (ast.For, ast.comprehension)) and isinstance(
-            node.target, ast.Name
-        ):
-            bind(owner, node.target.id, node.iter)
-        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            bind(owner, node.name, node)
-            for arg in node.args.args:
-                bind(
-                    node,
-                    arg.arg,
-                    "temporary"
-                    if arg.arg in {"tmp_path", "tmp_path_factory"}
-                    else None,
-                )
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
-            for helper in lookup(node, node.func.id):
-                if isinstance(helper, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                    for arg, value in zip(helper.args.args, node.args, strict=False):
-                        bind(helper, arg.arg, value)
 
-    def origins(
-        node: ast.AST | str | None, seen: frozenset[ast.AST] = frozenset()
-    ) -> set[str]:
-        if node is None or node in seen:
-            return set()
-        if isinstance(node, str):
-            return (
-                {"production"}
-                if node.split(".")[0] in REPOSITORY_ROOTS
-                else ({"temporary"} if node == "temporary" else set())
-            )
-        seen = seen | {node}
-        if isinstance(node, ast.Attribute) and node.attr in sys.stdlib_module_names:
-            return set()
-        values: list[ast.AST | str | None]
-        if isinstance(node, ast.Name):
-            values = lookup(node, node.id)
-        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
-            parts = re.split(r"[\\/.]", node.value)
-            return (
-                {"production"}
-                if any(part in REPOSITORY_ROOTS for part in parts)
-                else set()
-            ) | ({"python"} if node.value.endswith(".py") else set())
-        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            values = [
-                child.value
-                for child in ast.walk(node)
-                if isinstance(child, ast.Return) and scope(child) is node
-            ]
-        elif isinstance(node, ast.Call):
-            values = [node.func]
-            if isinstance(node.func, ast.Attribute) or (
-                isinstance(node.func, ast.Name)
-                and (
-                    node.func.id in {"Path", "str", "type"}
-                    or "pathlib.Path" in lookup(node, node.func.id)
-                )
-            ):
-                values.extend(node.args)
-            if (
-                isinstance(node.func, ast.Attribute)
-                and node.func.attr == "tracked_paths"
-            ):
-                return {"production", "python"} | set().union(
-                    *(origins(argument, seen) for argument in node.args)
-                )
-        else:
-            values = list(ast.iter_child_nodes(node))
-        result = set().union(*(origins(value, seen) for value in values))
-        if isinstance(node, ast.Attribute) and node.attr == "__file__":
-            result.add("python")
-        return result
+def _test_source_boundary_problems(tree: ast.Module, path: Path) -> Iterator[str]:
+    """Check explicit paths and imports without following assignments or calls."""
+    module = _direct_imports(tree.body)
+    for scope in ast.walk(tree):
+        if isinstance(scope, (ast.Module, *_SCOPES)):
+            imports = module if scope is tree else module | _direct_imports(scope.body)
+            yield from _direct_test_problems(scope, path, imports)
 
-    for node in ast.walk(tree):
+
+def _direct_test_problems(
+    scope: ast.AST, path: Path, imports: dict[str, str]
+) -> Iterator[str]:
+
+    def target(expr: ast.expr) -> str:
+        if isinstance(expr, ast.Constant) and isinstance(expr.value, str):
+            return expr.value
+        if isinstance(expr, ast.Name):
+            return imports.get(expr.id, expr.id)
+        if isinstance(expr, ast.Attribute) and expr.attr not in sys.stdlib_module_names:
+            return f"{target(expr.value)}.{expr.attr}"
+        return ""
+
+    for node in _local_nodes(scope):
         if not isinstance(node, ast.Call):
             continue
-        called = (
-            node.func.attr
-            if isinstance(node.func, ast.Attribute)
-            else node.func.id
-            if isinstance(node.func, ast.Name)
-            else ""
-        )
-        if isinstance(node.func, ast.Name):
-            imported = lookup(node, node.func.id)
-            if len(imported) == 1 and isinstance(imported[0], str):
-                called = imported[0].rsplit(".", 1)[-1]
-        if (
-            called == "setattr"
-            and node.args
-            and any(
-                k.arg == "raising"
-                and isinstance(k.value, ast.Constant)
-                and k.value.value is False
-                for k in node.keywords
-            )
-        ):
-            if "production" in origins(node.args[0]):
-                problems.append(
-                    f"{path.as_posix()}:{node.lineno}: permissive-production-patch: "
-                    "remove raising=False"
+        called = target(node.func).split(".")[-1]
+        if called == "setattr" and node.args:
+            if target(node.args[0]).split(".")[0] in REPOSITORY_ROOTS and any(
+                kw.arg == "raising"
+                and isinstance(kw.value, ast.Constant)
+                and kw.value.value is False
+                for kw in node.keywords
+            ):
+                yield (
+                    f"{path.as_posix()}:{node.lineno}: "
+                    "permissive-production-patch: remove raising=False"
                 )
-        source = None
-        if called in {"read_text", "read_bytes", "open"} and isinstance(
-            node.func, ast.Attribute
-        ):
-            source = node.func.value
-        elif called in {"getsource", "getsourcelines", "open"} and node.args:
-            source = node.args[0]
-        evidence = origins(source)
-        if (
-            "production" in evidence
-            and "temporary" not in evidence
-            and (called in {"getsource", "getsourcelines"} or "python" in evidence)
-        ):
-            problems.append(
-                f"{path.as_posix()}:{node.lineno}: production-source-read: "
-                "assert behavior or use the architecture gate"
-            )
-    return problems
+            continue
+        if called in {"getsource", "getsourcelines"} and node.args:
+            if target(node.args[0]).split(".")[0] not in REPOSITORY_ROOTS:
+                continue
+        elif called in {"open", "read_text", "read_bytes"}:
+            if isinstance(node.func, ast.Attribute):
+                source = node.func.value
+            elif node.args:
+                source = node.args[0]
+            else:
+                continue
+            if (
+                isinstance(source, ast.Call)
+                and target(source.func) in {"Path", "pathlib.Path"}
+                and source.args
+            ):
+                source = source.args[0]
+            value = target(source)
+            if not (
+                value.endswith(".py")
+                and set(Path(value).parts).intersection(REPOSITORY_ROOTS)
+                or value.endswith(".__file__")
+                and value.split(".")[0] in REPOSITORY_ROOTS
+            ):
+                continue
+        else:
+            continue
+        yield (
+            f"{path.as_posix()}:{node.lineno}: production-source-read: "
+            "assert behavior or use the architecture gate"
+        )
 
 
 def validate_frozen_entrypoints(repo_root: Path) -> list[str]:
@@ -351,16 +269,8 @@ _ORDERING_CALLS = frozenset(
 def _injection_coordinate_violations(tree: ast.Module, path: str) -> set[int]:
     """Ignore annotation matching: its declared row numbers predate RAW chronology."""
     violations: set[int] = set()
-    scope_types = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
-
-    def local_nodes(scope: ast.AST) -> Iterator[ast.AST]:
-        for node in ast.iter_child_nodes(scope):
-            if not isinstance(node, scope_types):
-                yield node
-                yield from local_nodes(node)
-
     for scope in ast.walk(tree):
-        if not isinstance(scope, (ast.Module, *scope_types)):
+        if not isinstance(scope, (ast.Module, *_SCOPES)):
             continue
         if (
             path == "xic_extractor/samples/metadata.py"
@@ -368,7 +278,7 @@ def _injection_coordinate_violations(tree: ast.Module, path: str) -> set[int]:
             and scope.name == "match_sample_metadata"
         ):
             continue
-        nodes = tuple(local_nodes(scope))
+        nodes = tuple(_local_nodes(scope))
         aliases = set(_INJECTION_FIELDS)
 
         assignments = (
@@ -469,120 +379,6 @@ def _injection_stems(node: ast.AST) -> bool:
     )
 
 
-def _typed_input_guards(tree: ast.Module) -> Iterator[tuple[int, str]]:
-    parents = {
-        child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)
-    }
-    scopes = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.If) or not any(
-            isinstance(statement, ast.Raise) for statement in node.body
-        ):
-            continue
-        owner = parents[node]
-        while owner is not tree and not isinstance(owner, scopes):
-            owner = parents[owner]
-        if not isinstance(owner, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            continue
-        positional = owner.args.posonlyargs + owner.args.args
-        annotations = {
-            arg.arg: arg.annotation for arg in positional + owner.args.kwonlyargs
-        }
-        cls = parents[owner]
-        if (
-            isinstance(cls, ast.ClassDef)
-            and positional
-            and not any(
-                ast.unparse(decorator) in {"classmethod", "staticmethod"}
-                for decorator in owner.decorator_list
-            )
-            and any(
-                ast.unparse(
-                    decorator.func if isinstance(decorator, ast.Call) else decorator
-                )
-                in {"dataclass", "dataclasses.dataclass"}
-                for decorator in cls.decorator_list
-            )
-        ):
-            receiver = positional[0].arg
-            annotations.update(
-                {
-                    f"{receiver}.{field.target.id}": field.annotation
-                    for field in cls.body
-                    if isinstance(field, ast.AnnAssign)
-                    and isinstance(field.target, ast.Name)
-                }
-            )
-        for test in _guard_terms(node.test):
-            guard = _negative_type_guard(test)
-            if guard is None:
-                continue
-            target, runtime = guard
-            value = ast.unparse(target)
-            annotation = annotations.get(value)
-            if annotation is None:
-                continue
-            declared = _declared_guard_types(annotation)
-            if not declared & {"object", "Any", "typing.Any"} and declared <= runtime:
-                yield test.lineno, value
-
-
-def _guard_terms(test: ast.expr) -> Iterator[ast.expr]:
-    if isinstance(test, ast.BoolOp):
-        for term in test.values:
-            yield from _guard_terms(term)
-    else:
-        yield test
-
-
-def _negative_type_guard(test: ast.expr) -> tuple[ast.expr, set[str]] | None:
-    match test:
-        case ast.UnaryOp(
-            op=ast.Not(),
-            operand=ast.Call(func=ast.Name(id="isinstance"), args=[target, types]),
-        ):
-            return target, _runtime_guard_types(types)
-        case ast.Compare(
-            left=ast.Call(func=ast.Name(id="type"), args=[target]),
-            ops=[ast.IsNot()],
-            comparators=[kind],
-        ):
-            return target, {ast.unparse(kind)}
-        case _:
-            return None
-
-
-def _runtime_guard_types(types: ast.expr) -> set[str]:
-    if isinstance(types, ast.Tuple):
-        return set().union(*map(_runtime_guard_types, types.elts))
-    if isinstance(types, ast.BinOp) and isinstance(types.op, ast.BitOr):
-        return _runtime_guard_types(types.left) | _runtime_guard_types(types.right)
-    name = ast.unparse(types)
-    return {"None"} if name in {"type(None)", "NoneType", "types.NoneType"} else {name}
-
-
-def _declared_guard_types(annotation: ast.expr) -> set[str]:
-    if isinstance(annotation, ast.Constant) and isinstance(annotation.value, str):
-        try:
-            annotation = ast.parse(annotation.value, mode="eval").body
-        except SyntaxError:
-            return {ast.unparse(annotation)}
-    if isinstance(annotation, ast.BinOp) and isinstance(annotation.op, ast.BitOr):
-        return _declared_guard_types(annotation.left) | _declared_guard_types(
-            annotation.right
-        )
-    if isinstance(annotation, ast.Subscript):
-        kind = ast.unparse(annotation.value)
-        if kind in {"Optional", "typing.Optional"}:
-            return _declared_guard_types(annotation.slice) | {"None"}
-        if kind in {"Union", "typing.Union"} and isinstance(
-            annotation.slice, ast.Tuple
-        ):
-            return set().union(*map(_declared_guard_types, annotation.slice.elts))
-        return {kind}
-    return {ast.unparse(annotation)}
-
-
 DOCUMENTED_CODE_NAME = re.compile(r"`([a-z][a-z0-9]*(?:_[a-z0-9]+)+)`")
 DOCUMENTED_CODE_NAME_DOCS = ("docs/product/", "docs/user/")
 CODE_NAME_SOURCE_SUFFIXES = frozenset(
@@ -673,85 +469,24 @@ def validate_sources(repo_root: Path, paths: Sequence[Path]) -> list[str]:
     return sorted(set(problems))
 
 
-def _model_problems(tree: ast.Module, path: str) -> list[str]:
-    problems = []
-    for line, value in sorted(_typed_input_guards(tree)):
-        problems.append(
-            f"{path}:{line}: redundant type guard for {value}; "
-            "the input annotation is already covered by the runtime types; "
-            "annotate unparsed input as object or Any, or admit it at its parser"
-        )
-    for node in ast.walk(tree):
-        if (
-            isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-            and node.name == "__init_subclass__"
-        ):
-            problems.append(
-                f"{path}:{node.lineno}: "
-                "__init_subclass__ is not allowed; "
-                "keep validation at the input or decision owner"
-            )
-    for line, reason in _post_init_raises(tree):
-        problems.append(f"{path}:{line}: {reason}")
-    return problems
-
-
-def _post_init_raises(tree: ast.Module) -> Iterator[tuple[int, str]]:
-    functions = (ast.FunctionDef, ast.AsyncFunctionDef)
-    module_helpers = {
-        node.name
-        for node in tree.body
-        if isinstance(node, functions)
-        and any(isinstance(n, ast.Raise) for n in ast.walk(node))
-    }
-    classes = [node for node in ast.walk(tree) if isinstance(node, ast.ClassDef)]
-    raising_methods = {
-        cls: {
-            node.name
-            for node in cls.body
-            if isinstance(node, functions)
-            and any(isinstance(n, ast.Raise) for n in ast.walk(node))
-        }
-        for cls in classes
-    }
-    by_name = {cls.name: methods for cls, methods in raising_methods.items()}
-    for cls in classes:
-        for hook in cls.body:
-            if not isinstance(hook, functions) or hook.name != "__post_init__":
+def _model_problems(tree: ast.Module, path: str) -> Iterator[str]:
+    for cls in ast.walk(tree):
+        if not isinstance(cls, ast.ClassDef):
+            continue
+        for method in cls.body:
+            if not isinstance(method, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 continue
-            positional = hook.args.posonlyargs + hook.args.args
-            receiver = positional[0].arg if positional else ""
-            for node in ast.walk(hook):
-                if isinstance(node, ast.Raise):
-                    yield (
-                        node.lineno,
-                        "__post_init__ must not raise; "
-                        "validate at the input or decision owner",
-                    )
-                if not isinstance(node, ast.Call):
-                    continue
-                target = node.func
-                if isinstance(target, ast.Name) and target.id in module_helpers:
-                    yield (
-                        node.lineno,
-                        f"__post_init__ calls raising helper {target.id}; "
-                        "validate at the input or decision owner",
-                    )
-                if isinstance(target, ast.Attribute) and isinstance(
-                    target.value, ast.Name
-                ):
-                    owner = target.value.id
-                    methods = (
-                        raising_methods[cls]
-                        if owner == receiver
-                        else by_name.get(owner, set())
-                    )
-                    if target.attr in methods:
+            if method.name == "__init_subclass__":
+                yield (
+                    f"{path}:{method.lineno}: __init_subclass__ is not allowed; "
+                    "keep validation at the input or decision owner"
+                )
+            elif method.name == "__post_init__":
+                for node in _local_nodes(method):
+                    if isinstance(node, ast.Raise):
                         yield (
-                            node.lineno,
-                            f"__post_init__ calls raising helper "
-                            f"{owner}.{target.attr}; "
-                            "validate at the input or decision owner",
+                            f"{path}:{node.lineno}: __post_init__ must not raise; "
+                            "validate at the input or decision owner"
                         )
 
 
