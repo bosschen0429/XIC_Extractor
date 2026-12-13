@@ -70,7 +70,7 @@ def test_lc_samples_keep_their_own_clock_when_ms1_or_reference_ions_are_missing(
         ),
     )
     scans = [*block(0, 300), *block(2, 300, 400, count=1)]
-    a, b, c = replay_payload("sample", PANEL, scans, 0.75, traces, ())["windows"]
+    a, b, c = replay_payload(PANEL, scans, 0.75, traces, ())["windows"]
     assert a["ppm"] is None
     assert (a["scan_count"], a["last_scan"], a["interval_s"]) == (3, 2, 1)
     assert (a["pressure_psi"], a["temperature_c"]) == (2000, 29)

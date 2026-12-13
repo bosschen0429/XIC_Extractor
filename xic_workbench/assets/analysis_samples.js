@@ -132,7 +132,7 @@ function groupChip(tag, { group, count, color }) {
   chip.append(swatch, `${group} `, el("span", String(count), "group-count"));
   return chip;
 }
-export function roleSummary(page, rows) {
+function roleSummary(page, rows) {
   const counts = new Map();
   for (const sample of rows.filter((row) => !row.excluded))
     counts.set(sample.sample_role, (counts.get(sample.sample_role) || 0) + 1);

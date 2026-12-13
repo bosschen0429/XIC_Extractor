@@ -135,7 +135,7 @@
     cleanups.push(() => observer.disconnect());
   }
 
-  function renderTargetedWorkbook(payload, {root, onRequestCurves, badges}) {
+  function renderTargetedWorkbook(payload, {root, onRequestCurves, badges, onFocusChange}) {
     const groupOf = new Map((payload.samples || []).map(sample => [sample.id, sample]));
     const element = (tag, text, className) => {
       const node = document.createElement(tag);
@@ -253,7 +253,7 @@
         if (filter.key !== 'all' && !filter.count) continue;
         const button = element('button', `${filter.label}（${filter.count}）`);
         button.type = 'button';button.dataset.filter = filter.key;
-        button.addEventListener('click', () => applyFilter(filter));
+        button.addEventListener('click', () => { applyFilter(filter); onFocusChange?.(filter.key === 'focus'); });
         bar.append(button);
       }
       if (bar.children.length > 1) section.append(bar);

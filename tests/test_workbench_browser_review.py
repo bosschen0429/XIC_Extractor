@@ -5,6 +5,7 @@ No RAW/DLL analysis is run.
 
 from __future__ import annotations
 
+import re
 import threading
 from pathlib import Path
 
@@ -1220,30 +1221,34 @@ def test_untargeted_search_runs_live_and_clears_via_filter_chips(workbench, tmp_
     expect(page.locator("#active-filters")).to_be_hidden()
 
 
-def test_targeted_attention_chip_clears_read_first_and_persists_in_url(
-    workbench, tmp_path
-):
+def test_targeted_read_first_toggle_is_the_one_attention_control(workbench, tmp_path):
     from tests.xic_inspector_targeted_workbook_fixtures import (
         write_rare_detection_workbook,
     )
 
     page = workbench
-    workbook = write_rare_detection_workbook(tmp_path / "rare-chip.xlsx")
+    workbook = write_rare_detection_workbook(tmp_path / "rare-toggle.xlsx")
     _open_results(page)
     page.locator("#source").fill(str(workbook))
     page.locator("#open-form button[type=submit]").click()
     page.locator("#targeted-overview tbody tr").filter(has_text="Analyte").locator(
         ".focus-link"
     ).click()
-    chip = page.locator('#active-filters [data-filter-chip="attention"]')
-    expect(chip).to_contain_text("需先看")
+    toggle = page.get_by_role("group", name="篩選樣本")
+    read_first = toggle.get_by_role("button", name=re.compile("^需先看"))
+    expect(read_first).to_have_attribute("aria-pressed", "true")
+    expect(page.locator("#active-filters")).to_be_hidden()
+    expect(page.locator("#result-scope")).to_have_text("需先看")
     assert "attention=1" in page.evaluate("window.location.hash")
     page.reload()
     expect(
-        page.locator('#active-filters [data-filter-chip="attention"]')
-    ).to_contain_text("需先看")
-    page.locator('#active-filters [data-filter-chip="attention"]').click()
-    expect(page.locator("#active-filters")).to_be_hidden()
+        page.get_by_role("group", name="篩選樣本").get_by_role(
+            "button", name=re.compile("^需先看")
+        )
+    ).to_have_attribute("aria-pressed", "true")
+    page.get_by_role("group", name="篩選樣本").get_by_role(
+        "button", name=re.compile("^全部")
+    ).click()
     expect(page.locator("#result-scope")).to_have_text("Analyte")
     assert "attention=1" not in page.evaluate("window.location.hash")
 

@@ -36,7 +36,6 @@ def _reading(
 
 
 def replay_payload(
-    name: str,
     panel: ReferencePanel,
     scans: Iterable[MS1Scan],
     end_min: float,
@@ -48,7 +47,6 @@ def replay_payload(
     pressures = channel_medians(traces, "Pump_Pressure psi", len(windows))
     temperatures = channel_medians(traces, "CC_Temp °C", len(windows))
     return {
-        "name": name,
         "panel": panel.label,
         "window_seconds": WINDOW_SECONDS,
         "alert_ppm": ALERT_PPM,
@@ -94,4 +92,4 @@ def replay_raw(path: Path, dll_dir: Path) -> dict[str, Any]:
         panel = reference_panel(method, end)
         scans = handle.read_ms1_scan_index(centroid=True)
     traces = read_raw_instrument_traces(path, dll_dir, with_times=True)
-    return replay_payload(path.name, panel, scans, end, traces, method.gradient)
+    return replay_payload(panel, scans, end, traces, method.gradient)

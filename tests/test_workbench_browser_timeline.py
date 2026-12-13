@@ -58,7 +58,7 @@ def test_instrument_status_flags_a_short_run_before_a_long_one(
     tool.get_by_label("結果存放位置", exact=True).fill(str(tmp_path / "out"))
     tool.get_by_role("button", name="檢查", exact=True).click()
 
-    result = page.get_by_role("region", name="儀器狀態結果")
+    result = page.get_by_role("region", name="LC 狀態結果")
     expect(result.locator(".tool-result-summary")).to_have_text("2 針 · 1 針需留意")
     flagged = result.locator("tr.flagged")
     expect(flagged).to_have_count(1)
@@ -129,14 +129,14 @@ def test_replay_links_a_shift_to_its_ions_and_clears_it_on_failed_read(
     )
     page = workbench
     page.locator("#open-tools").click()
-    page.get_by_role("button", name="MS1 偏移回放", exact=True).click()
+    page.get_by_role("button", name="單針 MS1 偏移", exact=True).click()
     file = page.get_by_label("RAW 檔案", exact=True)
     file.fill(str(path))
     start = page.get_by_role("button", name="讀取這一針")
     start.click()
     result = page.get_by_role("region", name="MS1 回放結果")
     expect(result).to_contain_text("1 段持續偏移")
-    expect(result.locator(".mr-heading")).to_contain_text("197–800 m/z · Easy-IC")
+    expect(result.locator(".status-summary")).to_contain_text("197–800 m/z · Easy-IC")
     expect(result.locator(".mr-plot .mr-missing")).to_have_count(235)
     cards = result.locator(".mr-ions tbody tr")
     expect(cards.nth(0)).to_contain_text("D5")
@@ -253,7 +253,7 @@ def test_response_checks_completed_qc_injections_and_keeps_result_on_failure(
 
     monkeypatch.setattr(response_series, "_measure_file", read)
     page.locator("#open-tools").click()
-    page.get_by_role("button", name="訊號穩定性", exact=True).click()
+    page.get_by_role("button", name="QC 訊號穩定性", exact=True).click()
     page.get_by_label("監測資料夾", exact=True).fill(str(folder))
     check = page.get_by_role("button", name="檢查訊號")
     check.click()
@@ -294,14 +294,12 @@ def test_response_checks_completed_qc_injections_and_keeps_result_on_failure(
     result.get_by_role("button", name="最早 QC5").click()
     expect(selected).to_have_accessible_name(re.compile("^QC5 "))
     expect(name).to_have_text("QC5")
-    replay_btn = result.locator(".status-summary").get_by_role(
-        "button", name="回放 QC5"
-    )
+    replay_btn = result.locator(".status-more").get_by_role("button", name="回放 QC5")
     expect(replay_btn).to_be_visible()
     replay_handle = replay_btn.element_handle()
     rows.nth(0).click()
     assert replay_handle.evaluate("node => node.isConnected")
-    expect(result.locator(".status-summary")).to_contain_text("回放 QC1")
+    expect(result.locator(".status-more")).to_contain_text("回放 QC1")
     expect(result.locator(".status-more details").first).to_be_visible()
     rows.nth(4).click()
     page.locator("#response-options summary").click()
@@ -358,7 +356,7 @@ def test_response_wide_readout_fits_many_low_background_spans_and_inherits_raw_d
         (folder / f"QC{i}.raw").touch()
     page.locator("#t-data_dir").fill(str(folder))
     page.locator("#open-tools").click()
-    page.get_by_role("button", name="訊號穩定性", exact=True).click()
+    page.get_by_role("button", name="QC 訊號穩定性", exact=True).click()
     expect(page.get_by_label("監測資料夾", exact=True)).to_have_value(str(folder))
 
     def read(path, dll, targets, config):

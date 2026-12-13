@@ -1,4 +1,4 @@
-import { roleSummary, sampleId, sampleMetadata } from "./analysis_samples.js";
+import { sampleId, sampleMetadata } from "./analysis_samples.js";
 import { setDirty, setView, state } from "./analysis_state.js";
 import {
   $,
@@ -30,17 +30,13 @@ export function showMode(mode) {
   $("analysis-result").hidden = mode !== "result";
   document.dispatchEvent(new CustomEvent("xic:page-layout"));
   document
-    .querySelectorAll(".view-tabs [data-view]")
+    .querySelectorAll(".view-tabs button")
     .forEach((node) =>
       node.setAttribute(
         "aria-current",
-        mode === "setup" && node.dataset.view === state.view ? "page" : "false",
+        mode === "setup" && (node.dataset.view ?? "tools") === state.view ? "page" : "false",
       ),
     );
-  $("open-tools").setAttribute(
-    "aria-current",
-    mode === "setup" && state.view === "tools" ? "page" : "false",
-  );
   if (mode === "result") syncReviewUrl();
   else if (state.view) navigation.setHash(new URLSearchParams({ page: state.view }));
 }
@@ -90,16 +86,6 @@ function readerItem() {
   if (!reader.dll_errors.length && !reader.dotnet_errors.length) return null;
   return checkItem("todo", "RAW 讀取環境", "需要修復讀取環境", "reader-setup");
 }
-function sampleCountItem(page) {
-  const rows = sampleMetadata.forPage(page).rows;
-  if (!rows.length) return null;
-  return checkItem(
-    "ok",
-    "樣本角色",
-    roleSummary(page, rows),
-    sampleId(page, "samples-edit"),
-  );
-}
 function excludedItem(page) {
   const excluded = sampleMetadata.forPage(page).overview?.excluded;
   if (!excluded?.length) return null;
@@ -136,7 +122,6 @@ export function checklist(kind) {
               "清單是空的，請匯入或新增目標",
               "target-import",
             ),
-          sampleCountItem(kind),
         ]
       : [
           ...paths,
@@ -158,7 +143,7 @@ export function checklist(kind) {
       const target = el("button", undefined, "check-item");
       target.type = "button";
       target.append(
-        ui.icon({ todo: "dot", ok: "check-circle" }[item.tone] || "info"),
+        ui.icon(item.tone === "todo" ? "dot" : "info"),
         el("strong", item.label),
         el("small", item.detail),
       );

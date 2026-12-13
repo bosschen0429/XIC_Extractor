@@ -53,9 +53,9 @@ const jobNames = {
   samples: "讀取樣本資訊",
   curation: "整理矩陣",
   exclusion: "DDA 排除清單",
-  timeline: "儀器狀態",
-  replay: "MS1 偏移回放",
-  response: "訊號穩定性",
+  timeline: "LC 狀態",
+  replay: "單針 MS1 偏移",
+  response: "QC 訊號穩定性",
   statistics: "統計",
 };
 const jobPage = { targeted: "targeted", curation: "untargeted", statistics: "untargeted" };
@@ -209,7 +209,7 @@ async function completeJob(snapshot, job, resumed) {
       const latest = result.rows.at(-1);
       const warnings = latest && responseWarnings(latest);
       if (warnings && !result.waiting.length)
-        status(`${latest.name} · ${warnings}，請查看「訊號穩定性」。`);
+        status(`${latest.name} · ${warnings}，請查看「QC 訊號穩定性」。`);
     } else if (job.kind !== "samples" && !showingTool) {
       done(`${jobNames[job.kind]}完成。`);
     }
