@@ -41,9 +41,7 @@ Linux 負責一般 CI 測試，包含 .NET/CoreCLR 整合；Windows 保留作業
 
 ## 測試
 
-本機修改預設執行 `.venv\Scripts\python.exe -m tools.testing.test_selection`。
-已知的測試檔或失敗節點可直接執行；不指定目標的 `pytest` 會收集整個測試集。
-見 [test selection](../agent/testing.md#affected-test-selection)。
+本機依改動直接執行相關 pytest 檔案或節點。一般回歸、Browser 與打包測試的指令見[測試指南](../agent/testing.md#local-pytest)。
 
 ## 責任與實作圖
 

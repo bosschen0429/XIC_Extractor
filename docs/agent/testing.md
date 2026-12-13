@@ -27,11 +27,17 @@
 | GUI / Report | 設定往返、預設與啟停狀態、驗證錯誤、使用者可見區塊與跳脫 |
 | Parallel Work | 單／多工等價性、取消、進度與可讀錯誤 |
 
-## 常用執行指令 {#affected-test-selection}
+## 常用執行指令 {#local-pytest}
+
+本機直接指定能驗出這次行為變更的測試檔或節點。CI 在每次 PR 與主分支推送時跑完整測試，依執行環境分工，見 [CI 分工](../adr/0004-isolate-ci-lanes.md)。
 
 ```powershell
-# 依變更自動選取受影響測試（取代整包 pytest；細節見 --help）
-.venv\Scripts\python.exe -m tools.testing.test_selection
+# 以公開結果標籤為例
+.venv\Scripts\python.exe -m pytest -q tests/test_result_labels.py
+
+# 一般回歸與 Windows 序列測試可分開執行
+.venv\Scripts\python.exe -m pytest -q -m "not browser_e2e and not serial_ci" -n 4 --dist worksteal
+.venv\Scripts\python.exe -m pytest -q -m serial_ci -n 0
 
 # 安裝鎖定 Chromium（首次）並跑 Browser E2E
 .venv\Scripts\python.exe -m playwright install chromium
@@ -42,7 +48,7 @@
 ```
 
 - **平行 session 隔離**：同時跑多個 pytest 時不可共用固定 `--basetemp`。
-- **空選取不算通過**：`test_selection` 沒選到測試代表略過。產品行為有變時，補跑能驗出該差異的 pytest 節點；只改文件或 agent 設定時，依[實際受影響的介面](delivery.md)驗證，不拿無關的 pytest 綠燈代替。
+- **空選取不算通過**：產品行為有變時，補跑能驗出該差異的 pytest 節點；只改文件或 agent 設定時，依[實際受影響的介面](delivery.md)驗證，不拿無關的 pytest 綠燈代替。
 
 ## Browser 與 RAW 驗證分工
 

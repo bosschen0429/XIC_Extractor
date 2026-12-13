@@ -8,18 +8,17 @@ A fresh pytest process is not a fresh Windows machine: Chromium still shares
 the VM’s socket and process resources with scientific and packaging tests.
 Use disposable GitHub-hosted workers for PR code, including installation.
 Run Chromium on separate VMs, one disjoint shard per VM, with the locked
-Playwright headless shell. The browser lane runs in full when relevant; an
-empty browser selection is not success. Keep DOM snapshots as failure evidence
+Playwright headless shell. Keep DOM snapshots as failure evidence
 without the extra rendering work of screencast frames. Scale browser watchdog
-deadlines for a slow CI machine; they are not latency requirements.
+deadlines for a slow CI machine.
 
-Let xdist set ordinary test parallelism rather than multiplying its workers by
-native BLAS thread pools. Run bounded serial subprocess/build tests outside
-that pool and the architecture census once in lint. Only the coverage plan
-blocks test allocation; lint runs independently. A failed plan cannot authorize
-a skip, and a new branch with no comparison range requires full coverage.
+Run all lanes concurrently on pull requests and main branch pushes. Imports
+alone cannot identify every reader of a workbook, a preset or a module loaded
+in a subprocess. Partition the full suite by runtime and shard so that a
+missed dependency cannot exclude a test.
 
-Distinguish “all files” from “no selected files”: passing no paths to pytest
-runs everything. For an explicit subset, a marker may select no tests on an
-ordinary platform lane (pytest exit 5); that case is not a passing test.
-The [testing guide](../agent/testing.md) owns execution instructions.
+Limit BLAS threads while xdist workers run ordinary tests on Linux. Run
+Windows-only tests and serial builds in separate Windows pytest sessions.
+The test gate requires every lane to succeed. Empty shards fail.
+
+See the [testing guide](../agent/testing.md) for local commands.

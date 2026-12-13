@@ -210,7 +210,7 @@ def test_source_checks_distinguish_production_from_test_inputs(tmp_path):
         'monkeypatch.setattr(cli, "main", replacement)\n'
         'Path("xic_inspector/api.py").read_text()\n'
         'Path("xic_extractor/data/example.json").read_text()\n'
-        'open("tools/testing/test_selection.py")\n'
+        'open("tools/testing/test_sharding.py")\n'
         "inspect.getsource(cli.main)\n"
         "Path(__file__).read_text()\n"
         "def test_entry():\n"
