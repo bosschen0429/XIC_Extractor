@@ -51,38 +51,12 @@ VERSIONED_IDENTIFIER = re.compile(
 
 
 def validate_repository(repo_root: Path) -> list[str]:
-    """Run every repository-wide gate against the current checkout."""
-    problems: list[str] = []
-    problems.extend(validate_semantic_identifiers(repo_root))
-    problems.extend(validate_documented_code_names(repo_root))
-    problems.extend(validate_ppm_arithmetic(repo_root))
-    problems.extend(validate_injection_coordinates(repo_root))
-    problems.extend(validate_typed_input_guards(repo_root))
-    problems.extend(validate_construction_hooks(repo_root))
-    problems.extend(validate_test_source_boundaries(repo_root))
-    problems.extend(validate_frozen_entrypoints(repo_root))
-    return problems
-
-
-def validate_test_source_boundaries(
-    repo_root: Path,
-    paths: Sequence[Path] | None = None,
-) -> list[str]:
-    """Reject permissive production patches and tests reading production Python.
-
-    Follow local imports, assignments, loop paths and helper arguments/returns.
-    This is a static syntax gate, not execution or a general Python resolver.
-    Temporary fixture paths and tests' own files are not production source.
-    """
-    if paths is None:
-        paths = repository_python_paths(repo_root)
-    problems = []
-    for path in paths:
-        if path.parts[0] != "tests":
-            continue
-        tree = ast.parse((repo_root / path).read_text(encoding="utf-8-sig"))
-        problems.extend(_test_source_boundary_problems(tree, path))
-    return problems
+    tracked = repository_tracked_paths(repo_root)
+    return (
+        validate_sources(repo_root, tracked)
+        + validate_documented_code_names(repo_root, tracked)
+        + validate_frozen_entrypoints(repo_root)
+    )
 
 
 def _test_source_boundary_problems(tree: ast.Module, path: Path) -> list[str]:
@@ -199,7 +173,7 @@ def _test_source_boundary_problems(tree: ast.Module, path: Path) -> list[str]:
                 values.extend(node.args)
             if (
                 isinstance(node.func, ast.Attribute)
-                and node.func.attr == "repository_python_paths"
+                and node.func.attr == "repository_tracked_paths"
             ):
                 return {"production", "python"} | set().union(
                     *(origins(argument, seen) for argument in node.args)
@@ -333,53 +307,34 @@ PPM_ARITHMETIC_OWNER = "xic_extractor/mass_accuracy.py"
 _PPM_SCALES = (1e6, 1e-6)
 
 
-def validate_ppm_arithmetic(
-    repo_root: Path,
-    paths: Sequence[Path] | None = None,
-) -> list[str]:
-    """Reject ppm conversions written outside the mass-accuracy owner.
-
-    Multiplying or dividing by 1e6 or 1e-6 is a ppm conversion, except as the
-    direct argument of ``round()``, which quantizes m/z into an integer key.
-    """
-    if paths is None:
-        paths = tuple(
-            path
-            for path in repository_python_paths(repo_root)
-            if path.parts[0] in REPOSITORY_ROOTS
-        )
-    problems: list[str] = []
-    for relative_path in paths:
-        path_key = relative_path.as_posix()
-        if path_key == PPM_ARITHMETIC_OWNER:
+def _ppm_problems(tree: ast.Module, path_key: str) -> list[str]:
+    """Exclude round() arguments used to quantize m/z into integer keys."""
+    problems = []
+    rounded = {
+        id(argument)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "round"
+        for argument in node.args[:1]
+    }
+    for node in ast.walk(tree):
+        operands: tuple[ast.expr, ...]
+        if isinstance(node, ast.BinOp):
+            operands = (node.left, node.right)
+        elif isinstance(node, ast.AugAssign):
+            operands = (node.value,)
+        else:
             continue
-        source = (repo_root / relative_path).read_text(encoding="utf-8")
-        tree = ast.parse(source, path_key)
-        rounded = {
-            id(argument)
-            for node in ast.walk(tree)
-            if isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Name)
-            and node.func.id == "round"
-            for argument in node.args[:1]
-        }
-        for node in ast.walk(tree):
-            operands: tuple[ast.expr, ...]
-            if isinstance(node, ast.BinOp):
-                operands = (node.left, node.right)
-            elif isinstance(node, ast.AugAssign):
-                operands = (node.value,)
-            else:
-                continue
-            if (
-                isinstance(node.op, (ast.Mult, ast.Div))
-                and id(node) not in rounded
-                and any(_is_ppm_scale(operand) for operand in operands)
-            ):
-                problems.append(
-                    f"{path_key}:{node.lineno}: ppm arithmetic outside "
-                    f"{PPM_ARITHMETIC_OWNER}; call its functions"
-                )
+        if (
+            isinstance(node.op, (ast.Mult, ast.Div))
+            and id(node) not in rounded
+            and any(_is_ppm_scale(operand) for operand in operands)
+        ):
+            problems.append(
+                f"{path_key}:{node.lineno}: ppm arithmetic outside "
+                f"{PPM_ARITHMETIC_OWNER}; call its functions"
+            )
     return problems
 
 
@@ -409,30 +364,6 @@ _ORDERING_CALLS = frozenset(
         "enumerate",
     }
 )
-
-
-def validate_injection_coordinates(
-    repo_root: Path, paths: Sequence[Path] | None = None
-) -> list[str]:
-    """Keep ordering, indexing and differences on the Raw injection sequence."""
-    if paths is None:
-        paths = tuple(
-            path
-            for path in repository_python_paths(repo_root)
-            if path.parts[0] in REPOSITORY_ROOTS
-        )
-    problems = []
-    for relative in paths:
-        path = relative.as_posix()
-        if path == INJECTION_COORDINATE_OWNER:
-            continue
-        tree = ast.parse((repo_root / relative).read_text(encoding="utf-8"), path)
-        for line in sorted(_injection_coordinate_violations(tree, path)):
-            problems.append(
-                f"{path}:{line}: derive injection coordinates in "
-                f"{INJECTION_COORDINATE_OWNER}; query InjectionSequence"
-            )
-    return problems
 
 
 def _injection_coordinate_violations(tree: ast.Module, path: str) -> set[int]:
@@ -554,27 +485,6 @@ def _injection_stems(node: ast.AST) -> bool:
         and node.attr == "stems"
         and _injection_receiver(node.value)
     )
-
-
-def validate_typed_input_guards(
-    repo_root: Path,
-    paths: Sequence[Path] | None = None,
-) -> list[str]:
-    """Reject directly raising negative type guards covered by input annotations."""
-    if paths is None:
-        paths = repository_python_paths(repo_root)
-    problems = []
-    for path in paths:
-        if path.parts[0] != "xic_extractor":
-            continue
-        tree = ast.parse((repo_root / path).read_text(encoding="utf-8-sig"))
-        for line, value in sorted(_typed_input_guards(tree)):
-            problems.append(
-                f"{path.as_posix()}:{line}: redundant type guard for {value}; "
-                "the input annotation is already covered by the runtime types; "
-                "annotate unparsed input as object or Any, or admit it at its parser"
-            )
-    return problems
 
 
 def _typed_input_guards(tree: ast.Module) -> Iterator[tuple[int, str]]:
@@ -699,36 +609,23 @@ CODE_NAME_SOURCE_SUFFIXES = frozenset(
 
 
 def validate_documented_code_names(
-    repo_root: Path,
-    doc_paths: Sequence[Path] | None = None,
-    source_paths: Sequence[Path] | None = None,
+    repo_root: Path, tracked: Sequence[Path]
 ) -> list[str]:
-    """Reject backticked snake_case names in product docs that no source defines."""
-    tracked = (
-        repository_tracked_paths(repo_root)
-        if doc_paths is None or source_paths is None
-        else ()
-    )
-    if doc_paths is None:
-        doc_paths = tuple(
-            path
-            for path in tracked
-            if path.suffix == ".md"
-            and path.as_posix().startswith(DOCUMENTED_CODE_NAME_DOCS)
-        )
-    if source_paths is None:
-        source_paths = tuple(
-            path for path in tracked if path.suffix in CODE_NAME_SOURCE_SUFFIXES
-        )
     known: set[str] = set()
-    for path in source_paths:
+    for path in tracked:
+        if path.suffix not in CODE_NAME_SOURCE_SUFFIXES:
+            continue
         try:
             text = (repo_root / path).read_text(encoding="utf-8", errors="ignore")
         except OSError:
             continue
         known.update(re.findall(r"[A-Za-z_][A-Za-z0-9_]*", text))
     problems: list[str] = []
-    for path in doc_paths:
+    for path in tracked:
+        if path.suffix != ".md" or not path.as_posix().startswith(
+            DOCUMENTED_CODE_NAME_DOCS
+        ):
+            continue
         source = (repo_root / path).read_text(encoding="utf-8")
         for line_number, line in enumerate(source.splitlines(), start=1):
             for name in DOCUMENTED_CODE_NAME.findall(line):
@@ -740,26 +637,16 @@ def validate_documented_code_names(
     return problems
 
 
-def validate_semantic_identifiers(
-    repo_root: Path,
-    paths: Sequence[Path] | None = None,
-) -> list[str]:
-    """Reject version, ticket and phase labels used as current identifiers.
-
-    Name a module, command or schema for its capability instead.
-    """
-    if paths is None:
-        paths = tuple(
-            path
-            for path in repository_tracked_paths(repo_root)
-            if path.suffix == ".py"
-            or (
-                path.suffix == ".md"
-                and (path.parts[0] == "docs" or len(path.parts) == 1)
-            )
-        )
+def validate_sources(repo_root: Path, paths: Sequence[Path]) -> list[str]:
+    """Apply the rules for each package to a single parse of each Python file."""
     problems: list[str] = []
     for relative_path in paths:
+        package = relative_path.parts[0]
+        if relative_path.suffix != ".py" and not (
+            relative_path.suffix == ".md"
+            and (package == "docs" or len(relative_path.parts) == 1)
+        ):
+            continue
         path_key = relative_path.as_posix()
         for match in VERSIONED_IDENTIFIER.finditer(path_key):
             problems.append(f"{path_key}: versioned path {match.group(1)}")
@@ -774,6 +661,21 @@ def validate_semantic_identifiers(
             except SyntaxError as exc:
                 problems.append(f"{path_key}: identifier AST scan failed: {exc}")
                 continue
+            if package == "tests":
+                problems.extend(_test_source_boundary_problems(tree, relative_path))
+            if package in REPOSITORY_ROOTS:
+                if path_key != PPM_ARITHMETIC_OWNER:
+                    problems.extend(_ppm_problems(tree, path_key))
+                if path_key != INJECTION_COORDINATE_OWNER:
+                    for line in sorted(
+                        _injection_coordinate_violations(tree, path_key)
+                    ):
+                        problems.append(
+                            f"{path_key}:{line}: derive injection coordinates in "
+                            f"{INJECTION_COORDINATE_OWNER}; query InjectionSequence"
+                        )
+            if package == "xic_extractor":
+                problems.extend(_model_problems(tree, path_key))
             candidates: Iterator[tuple[int, str]] = (
                 (node.lineno, node.value)
                 for node in ast.walk(tree)
@@ -811,12 +713,6 @@ def repository_tracked_paths(repo_root: Path = ROOT) -> tuple[Path, ...]:
     return tuple(path for path in candidates if (repo_root / path).is_file())
 
 
-def repository_python_paths(repo_root: Path = ROOT) -> tuple[Path, ...]:
-    return tuple(
-        path for path in repository_tracked_paths(repo_root) if path.suffix == ".py"
-    )
-
-
 def _git_subprocess_environment() -> dict[str, str]:
     """Drop caller-repository bindings before running Git against an exact root."""
 
@@ -831,29 +727,26 @@ def _git_subprocess_environment() -> dict[str, str]:
     return environment
 
 
-def validate_construction_hooks(
-    repo_root: Path, paths: Sequence[Path] | None = None
-) -> list[str]:
-    """Reject subclass hooks and raises in post-init or its local callees."""
-    if paths is None:
-        paths = repository_python_paths(repo_root)
+def _model_problems(tree: ast.Module, path: str) -> list[str]:
     problems = []
-    for path in paths:
-        if path.parts[0] != "xic_extractor":
-            continue
-        tree = ast.parse((repo_root / path).read_text(encoding="utf-8-sig"))
-        for node in ast.walk(tree):
-            if (
-                isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-                and node.name == "__init_subclass__"
-            ):
-                problems.append(
-                    f"{path.as_posix()}:{node.lineno}: "
-                    "__init_subclass__ is not allowed; "
-                    "keep validation at the input or decision owner"
-                )
-        for line, reason in _post_init_raises(tree):
-            problems.append(f"{path.as_posix()}:{line}: {reason}")
+    for line, value in sorted(_typed_input_guards(tree)):
+        problems.append(
+            f"{path}:{line}: redundant type guard for {value}; "
+            "the input annotation is already covered by the runtime types; "
+            "annotate unparsed input as object or Any, or admit it at its parser"
+        )
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and node.name == "__init_subclass__"
+        ):
+            problems.append(
+                f"{path}:{node.lineno}: "
+                "__init_subclass__ is not allowed; "
+                "keep validation at the input or decision owner"
+            )
+    for line, reason in _post_init_raises(tree):
+        problems.append(f"{path}:{line}: {reason}")
     return problems
 
 

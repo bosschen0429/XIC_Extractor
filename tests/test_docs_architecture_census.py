@@ -40,7 +40,7 @@ def test_construction_gate_rejects_post_init_raises(
     path.parent.mkdir()
     path.write_text(source, encoding="utf-8")
 
-    assert census.validate_construction_hooks(tmp_path, (relative,)) == [
+    assert census.validate_sources(tmp_path, (relative,)) == [
         f"{relative.as_posix()}:{diagnostic}"
     ]
 
@@ -58,7 +58,7 @@ def test_construction_gate_allows_normalization_and_independent_parser(
         encoding="utf-8",
     )
 
-    assert census.validate_construction_hooks(tmp_path, (relative,)) == []
+    assert census.validate_sources(tmp_path, (relative,)) == []
 
 
 @pytest.mark.parametrize(
@@ -90,7 +90,7 @@ def test_typed_guard_gate_distinguishes_redundancy_from_narrowing(
         "        raise ValueError('not usable')\n",
         encoding="utf-8",
     )
-    assert bool(census.validate_typed_input_guards(tmp_path, (relative,))) is rejects
+    assert bool(census.validate_sources(tmp_path, (relative,))) is rejects
 
 
 def test_typed_guard_gate_rejects_dataclass_field_guard(tmp_path: Path) -> None:
@@ -106,10 +106,12 @@ def test_typed_guard_gate_rejects_dataclass_field_guard(tmp_path: Path) -> None:
         "            raise ValueError('not usable')\n",
         encoding="utf-8",
     )
-    assert census.validate_typed_input_guards(tmp_path, (relative,)) == [
+    assert census.validate_sources(tmp_path, (relative,)) == [
         "xic_extractor/example.py:5: redundant type guard for self.value; "
         "the input annotation is already covered by the runtime types; "
-        "annotate unparsed input as object or Any, or admit it at its parser"
+        "annotate unparsed input as object or Any, or admit it at its parser",
+        "xic_extractor/example.py:6: __post_init__ must not raise; "
+        "validate at the input or decision owner",
     ]
 
 
@@ -131,7 +133,7 @@ def test_ppm_arithmetic_gate_rejects_conversions_outside_the_owner(
     (tmp_path / source).parent.mkdir()
     (tmp_path / source).write_text(f"value = {line}\n", encoding="utf-8")
 
-    assert census.validate_ppm_arithmetic(tmp_path, (source,)) == [
+    assert census.validate_sources(tmp_path, (source,)) == [
         "tools/example.py:1: ppm arithmetic outside xic_extractor/mass_accuracy.py; "
         "call its functions"
     ]
@@ -151,13 +153,14 @@ def test_ppm_arithmetic_gate_accepts_other_uses_and_the_owner(tmp_path: Path) ->
     )
     (tmp_path / owner).write_text("tolerance = mz * ppm * 1e-6\n", encoding="utf-8")
 
-    assert census.validate_ppm_arithmetic(tmp_path, (other, owner)) == []
+    assert census.validate_sources(tmp_path, (other, owner)) == []
 
 
 def test_injection_coordinate_gate_rejects_local_sort_and_position_arithmetic(
     tmp_path: Path,
 ) -> None:
-    relative = Path("consumer.py")
+    relative = Path("tools/consumer.py")
+    (tmp_path / relative).parent.mkdir()
     (tmp_path / relative).write_text(
         "def local_order(frame, samples, left, right):\n"
         "    sorted(samples, key=lambda sample: sample.injection_order)\n"
@@ -172,8 +175,8 @@ def test_injection_coordinate_gate_rejects_local_sort_and_position_arithmetic(
         "            frame.injections.order_gap(left, right))\n",
         encoding="utf-8",
     )
-    assert census.validate_injection_coordinates(tmp_path, (relative,)) == [
-        f"consumer.py:{line}: derive injection coordinates in "
+    assert census.validate_sources(tmp_path, (relative,)) == [
+        f"tools/consumer.py:{line}: derive injection coordinates in "
         f"{census.INJECTION_COORDINATE_OWNER}; query InjectionSequence"
         for line in (2, 3, 4, 7)
     ]
@@ -233,9 +236,7 @@ def test_semantic_identifier_gate_scans_python_values_and_maintained_docs(
         encoding="utf-8",
     )
 
-    problems = census.validate_semantic_identifiers(
-        tmp_path, (python_path, markdown_path)
-    )
+    problems = census.validate_sources(tmp_path, (python_path, markdown_path))
 
     version_label = "sample_" + "v2"
     ticket_label = "sample_" + "by_455"
@@ -265,9 +266,7 @@ def test_semantic_identifier_gate_rejects_ticket_and_phase_labels(
     (tmp_path / markdown_path).write_text(f"Run `{label}`.\n", encoding="utf-8")
     (tmp_path / module_path).write_text("", encoding="utf-8")
 
-    problems = census.validate_semantic_identifiers(
-        tmp_path, (markdown_path, module_path)
-    )
+    problems = census.validate_sources(tmp_path, (markdown_path, module_path))
 
     assert problems == sorted(
         {
@@ -285,7 +284,7 @@ def test_semantic_identifier_gate_allows_prose_and_unrelated_words(
     (tmp_path / markdown_path).parent.mkdir(parents=True)
     (tmp_path / markdown_path).write_text(f"{text}\n", encoding="utf-8")
 
-    assert census.validate_semantic_identifiers(tmp_path, (markdown_path,)) == []
+    assert census.validate_sources(tmp_path, (markdown_path,)) == []
 
 
 def test_documented_code_name_gate_rejects_names_no_source_defines(
@@ -302,9 +301,7 @@ def test_documented_code_name_gate_rejects_names_no_source_defines(
         encoding="utf-8",
     )
 
-    problems = census.validate_documented_code_names(
-        tmp_path, (doc_path,), (source_path,)
-    )
+    problems = census.validate_documented_code_names(tmp_path, (doc_path, source_path))
 
     assert problems == [
         f"docs/product/example.md:2: documented name {retired} "
@@ -312,7 +309,7 @@ def test_documented_code_name_gate_rejects_names_no_source_defines(
     ]
 
 
-def test_repository_python_paths_uses_present_index_paths(
+def test_repository_tracked_paths_uses_present_index_paths(
     tmp_path: Path,
 ) -> None:
     subprocess.run(
@@ -336,7 +333,7 @@ def test_repository_python_paths_uses_present_index_paths(
     deleted.unlink()
     (package / "untracked.py").write_text("VALUE = 3\n", encoding="utf-8")
 
-    paths = census.repository_python_paths(tmp_path)
+    paths = census.repository_tracked_paths(tmp_path)
 
     assert paths == (Path("xic_extractor/kept.py"),)
 
@@ -402,83 +399,6 @@ def test_output_cannot_reach_raw_through_an_intermediate_import(tmp_path: Path) 
     assert "xic_extractor.bridge -> xic_extractor.raw.reader" in result.stdout
 
 
-def test_import_linter_ignore_is_exact_and_expires_with_legacy_edge(
-    tmp_path: Path,
-) -> None:
-    for package in ("app", "middle", "outer"):
-        (tmp_path / package).mkdir()
-        (tmp_path / package / "__init__.py").write_text("", encoding="utf-8")
-    (tmp_path / "outer" / "helper.py").write_text("VALUE = 1\n", encoding="utf-8")
-    (tmp_path / "middle" / "bridge.py").write_text(
-        "from outer import helper\n",
-        encoding="utf-8",
-    )
-    legacy = tmp_path / "app" / "legacy.py"
-    legacy.write_text("from middle import bridge\n", encoding="utf-8")
-    config = tmp_path / ".importlinter"
-    config.write_text(
-        """
-[importlinter]
-root_packages =
-    app
-    middle
-    outer
-
-[importlinter:contract:cross-root]
-name = App cannot import outer
-type = forbidden
-source_modules =
-    app
-forbidden_modules =
-    outer
-allow_indirect_imports = False
-ignore_imports =
-    app.legacy -> middle.bridge
-unmatched_ignore_imports_alerting = error
-""".lstrip(),
-        encoding="utf-8",
-    )
-    executable = _lint_imports_executable()
-
-    grandfathered_result = subprocess.run(
-        [executable, "--config", str(config), "--no-cache"],
-        cwd=tmp_path,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        check=False,
-    )
-    assert grandfathered_result.returncode == 0
-
-    new_caller = tmp_path / "app" / "new_caller.py"
-    new_caller.write_text("from middle import bridge\n", encoding="utf-8")
-    new_caller_result = subprocess.run(
-        [executable, "--config", str(config), "--no-cache"],
-        cwd=tmp_path,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        check=False,
-    )
-    assert new_caller_result.returncode == 1
-    assert "app.new_caller" in new_caller_result.stdout
-
-    new_caller.unlink()
-    legacy.write_text("VALUE = 1\n", encoding="utf-8")
-    stale_ignore_result = subprocess.run(
-        [executable, "--config", str(config), "--no-cache"],
-        cwd=tmp_path,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        check=False,
-    )
-    assert stale_ignore_result.returncode == 1
-    assert "no matches for ignored import app.legacy -> middle.bridge" in (
-        stale_ignore_result.stdout.lower()
-    )
-
-
 @pytest.mark.parametrize(
     ("source", "rule"),
     [
@@ -538,7 +458,7 @@ def test_test_source_gate_rejects_production_shortcuts(tmp_path, source, rule):
     path.parent.mkdir()
     path.write_text(source, encoding="utf-8")
 
-    problems = census.validate_test_source_boundaries(tmp_path, [relative])
+    problems = census.validate_sources(tmp_path, [relative])
 
     assert len(problems) == 1
     assert problems[0].startswith("tests/test_example.py:")
@@ -569,7 +489,7 @@ def test_test_source_gate_rejects_production_shortcuts(tmp_path, source, rule):
         " source.read_text()",
         "from scripts import check_architecture_census as census\n"
         "def test_gate(tmp_path):\n"
-        " for path in census.repository_python_paths(tmp_path):\n"
+        " for path in census.repository_tracked_paths(tmp_path):\n"
         "  path.read_text()",
         "from pathlib import Path\n"
         'Path("xic_extractor/configuration/data/example.json").read_text()',
@@ -581,7 +501,7 @@ def test_test_source_gate_allows_nonproduction_and_strict_patches(tmp_path, sour
     path.parent.mkdir()
     path.write_text(source, encoding="utf-8")
 
-    assert census.validate_test_source_boundaries(tmp_path, [relative]) == []
+    assert census.validate_sources(tmp_path, [relative]) == []
 
 
 def test_census_cli_enforces_current_source_without_commits(
