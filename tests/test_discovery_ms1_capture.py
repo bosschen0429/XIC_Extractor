@@ -1,7 +1,6 @@
 from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
-from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -34,18 +33,6 @@ from xic_extractor.processing_identity import (
 )
 from xic_extractor.raw.superwindow_source import RawSuperWindowSource
 from xic_extractor.spectra.xic_models import XICRequest, XICTrace
-
-
-def _acquisition_totals(batches):
-    """Sum the per-batch acquisition counts that timing reports."""
-    names = (
-        "logical_xic_request_count",
-        "trace_point_count",
-    )
-    return SimpleNamespace(
-        xic_batch_count=len(batches),
-        **{name: sum(getattr(batch, name) for batch in batches) for name in names},
-    )
 
 
 @pytest.mark.parametrize(
@@ -486,10 +473,10 @@ def test_owner_acquisition_shares_identical_contexts_and_preserves_separate_wind
         ms1_centroid=lambda *_: None,
     )
 
-    runtime_metrics = _acquisition_totals(result.acquisition_batches)
-    assert runtime_metrics.logical_xic_request_count == 2
-    assert runtime_metrics.xic_batch_count == 1
-    assert runtime_metrics.trace_point_count == 42
+    batches = result.acquisition_batches
+    assert sum(batch.logical_xic_request_count for batch in batches) == 2
+    assert len(batches) == 1
+    assert sum(batch.trace_point_count for batch in batches) == 42
     assert [len(batch) for batch in raw.request_batches] == [2]
     assert raw.request_batches[0][0] != raw.request_batches[0][1]
 
@@ -520,11 +507,11 @@ def test_owner_acquisition_batches_distinct_contexts_at_256(
         ms1_centroid=lambda *_: None,
     )
 
-    metrics = _acquisition_totals(result.acquisition_batches)
+    batches = result.acquisition_batches
     assert [len(batch) for batch in raw.request_batches] == [256, 1]
-    assert metrics.logical_xic_request_count == 257
-    assert metrics.xic_batch_count == 2
-    assert metrics.trace_point_count == 5397
+    assert sum(batch.logical_xic_request_count for batch in batches) == 257
+    assert len(batches) == 2
+    assert sum(batch.trace_point_count for batch in batches) == 5397
 
 
 def test_owner_acquisition_reads_overlapping_windows_once_with_exact_traces(
@@ -558,10 +545,9 @@ def test_owner_acquisition_reads_overlapping_windows_once_with_exact_traces(
     )
 
     batches = result.acquisition_batches
-    runtime_metrics = _acquisition_totals(batches)
     acquired = [trace for batch in batches for trace in batch.traces]
     assert [len(batch.traces) for batch in batches] == [2, 2]
-    assert runtime_metrics.logical_xic_request_count == 4
+    assert sum(batch.logical_xic_request_count for batch in batches) == 4
     for item in acquired:
         exact = raw.exact_trace(item.coordinate.request)
         assert item.trace.rt.tolist() == exact.rt.tolist()

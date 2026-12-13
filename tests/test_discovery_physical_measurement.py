@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 from dataclasses import replace
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import Mock
 
 import numpy as np
@@ -54,18 +53,6 @@ from xic_extractor.peak_detection.physical_peak_evaluation import (
 )
 from xic_extractor.processing_identity import build_local_acquisition_source_identity
 from xic_extractor.spectra.xic_models import XICTrace
-
-
-def _acquisition_totals(batches):
-    """Sum the per-batch acquisition counts that timing reports."""
-    names = (
-        "logical_xic_request_count",
-        "trace_point_count",
-    )
-    return SimpleNamespace(
-        xic_batch_count=len(batches),
-        **{name: sum(getattr(batch, name) for batch in batches) for name in names},
-    )
 
 
 @pytest.mark.parametrize("parent_support", [True, False])
@@ -835,11 +822,11 @@ def test_spec_bound_physical_owner_reuses_preparation_without_extra_acquisition(
         ms1_centroid=lambda *_: None,
     )
 
-    metrics = _acquisition_totals(result.acquisition_batches)
+    batches = result.acquisition_batches
     assert preparation_count == 1
     assert len(result.peaks) == 1
-    assert metrics.logical_xic_request_count == 1
-    assert metrics.xic_batch_count == 1
+    assert sum(batch.logical_xic_request_count for batch in batches) == 1
+    assert len(batches) == 1
     assert [len(batch) for batch in raw.request_batches] == [1]
 
 
