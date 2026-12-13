@@ -5,7 +5,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from xic_extractor.configuration.models import ConfigError, ExtractionConfig, Target
+from xic_extractor.configuration.models import ExtractionConfig, Target
 from xic_extractor.output.messages import DiagnosticRecord
 from xic_extractor.processing_identity import AcquisitionSourceIdentity
 
@@ -59,6 +59,7 @@ def collect_raw_file_results_process(
     from xic_extractor.extraction.jobs import (
         RawFileJob,
         collect_ordered_results,
+        expected_source_for_raw,
         run_raw_file_jobs,
     )
 
@@ -70,7 +71,7 @@ def collect_raw_file_results_process(
             raw_path=raw_path,
             config=config,
             targets=targets,
-            expected_acquisition_source=_expected_source(
+            expected_acquisition_source=expected_source_for_raw(
                 raw_path,
                 acquisition_sources_by_sample,
             ),
@@ -131,17 +132,3 @@ def _start_raw_prereader(
     thread = threading.Thread(target=_run, name="targeted-raw-preread", daemon=True)
     thread.start()
     return thread
-
-
-def _expected_source(
-    raw_path: Path,
-    sources_by_sample: Mapping[str, AcquisitionSourceIdentity] | None,
-) -> AcquisitionSourceIdentity | None:
-    if sources_by_sample is None:
-        return None
-    try:
-        return sources_by_sample[raw_path.stem]
-    except KeyError as exc:
-        raise ConfigError(
-            f"RAW input {raw_path.name!r} has no expected acquisition source."
-        ) from exc

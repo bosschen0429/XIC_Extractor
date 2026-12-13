@@ -1,6 +1,9 @@
 """Helpers shared by test_target_extraction and other test modules."""
 
-from xic_extractor.configuration.models import ExtractionConfig
+from pathlib import Path
+
+from tests.execution_fixtures import in_process_execution
+from xic_extractor.configuration.models import ExtractionConfig, Target
 from xic_extractor.extraction.result_models import (
     ExtractionResult,
     FileResult,
@@ -70,4 +73,44 @@ def complete_targeted_sample(
 ) -> RunOutput:
     return complete_targeted_candidate_batch(
         RunOutput([FileResult(sample, results)], []), config
+    )
+
+
+def extraction_config(tmp_path: Path) -> ExtractionConfig:
+    data_dir = tmp_path / "raw"
+    output_dir = tmp_path / "output"
+    dll_dir = tmp_path / "dll"
+    data_dir.mkdir()
+    output_dir.mkdir()
+    dll_dir.mkdir()
+    return ExtractionConfig(
+        data_dir=data_dir,
+        dll_dir=dll_dir,
+        output_dir=output_dir,
+        ms2_precursor_tol_da=0.5,
+        nl_min_intensity_ratio=0.01,
+        execution=in_process_execution(),
+    )
+
+
+def extraction_target(
+    label: str,
+    *,
+    neutral_loss_da: float | None = 116.0474,
+    is_istd: bool = False,
+    istd_pair: str = "",
+    rt_min: float = 8.0,
+    rt_max: float = 10.0,
+) -> Target:
+    return Target(
+        label=label,
+        mz=261.1085 if is_istd else 258.1085,
+        rt_min=rt_min,
+        rt_max=rt_max,
+        ppm_tol=20.0,
+        neutral_loss_da=neutral_loss_da,
+        nl_ppm_warn=20.0 if neutral_loss_da is not None else None,
+        nl_ppm_max=50.0 if neutral_loss_da is not None else None,
+        is_istd=is_istd,
+        istd_pair=istd_pair,
     )

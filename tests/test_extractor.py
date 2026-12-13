@@ -5,8 +5,9 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from tests.execution_fixtures import in_process_execution
 from tests.raw_header_fakes import install_fake_raw_headers
+from tests.target_extraction_fixtures import extraction_config as _config
+from tests.target_extraction_fixtures import extraction_target as _target
 from tests.targeted_fixtures import ScopedMs2WindowReader
 from xic_extractor.configuration.models import ExtractionConfig, Target
 from xic_extractor.output.excel_pipeline import (
@@ -1701,46 +1702,6 @@ def _result_row(output, targets, label, sample_index=0):
     sample = output.file_results[sample_index].sample_name
     return next(
         row for row in rows if row["SampleName"] == sample and row["Target"] == label
-    )
-
-
-def _config(tmp_path: Path) -> ExtractionConfig:
-    data_dir = tmp_path / "raw"
-    output_dir = tmp_path / "output"
-    dll_dir = tmp_path / "dll"
-    data_dir.mkdir()
-    output_dir.mkdir()
-    dll_dir.mkdir()
-    return ExtractionConfig(
-        data_dir=data_dir,
-        dll_dir=dll_dir,
-        output_dir=output_dir,
-        ms2_precursor_tol_da=0.5,
-        nl_min_intensity_ratio=0.01,
-        execution=in_process_execution(),
-    )
-
-
-def _target(
-    label: str,
-    *,
-    neutral_loss_da: float | None = 116.0474,
-    is_istd: bool = False,
-    istd_pair: str = "",
-    rt_min: float = 8.0,
-    rt_max: float = 10.0,
-) -> Target:
-    return Target(
-        label=label,
-        mz=261.1085 if is_istd else 258.1085,
-        rt_min=rt_min,
-        rt_max=rt_max,
-        ppm_tol=20.0,
-        neutral_loss_da=neutral_loss_da,
-        nl_ppm_warn=20.0 if neutral_loss_da is not None else None,
-        nl_ppm_max=50.0 if neutral_loss_da is not None else None,
-        is_istd=is_istd,
-        istd_pair=istd_pair,
     )
 
 
