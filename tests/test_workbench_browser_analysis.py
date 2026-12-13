@@ -24,7 +24,6 @@ from tests.workbench_browser_fixtures import (
     _wait_for_analysis_status,
     _wait_for_curve_report,
 )
-from tests.workbench_browser_fixtures import browser as browser
 from tests.workbench_browser_fixtures import browser_errors as browser_errors
 from tests.workbench_browser_fixtures import config_dir as config_dir
 from tests.workbench_browser_fixtures import fake_runs as fake_runs

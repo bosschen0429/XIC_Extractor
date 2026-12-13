@@ -19,7 +19,6 @@ from tests.workbench_browser_fixtures import (
     _view,
     _wait_for_curve_report,
 )
-from tests.workbench_browser_fixtures import browser as browser
 from tests.workbench_browser_fixtures import browser_errors as browser_errors
 from tests.workbench_browser_fixtures import config_dir as config_dir
 from tests.workbench_browser_fixtures import reader_ready as reader_ready
@@ -681,32 +680,29 @@ def test_delayed_review_payload_cannot_replace_newer_sample_selection(
     workbook = write_rare_detection_workbook(tmp_path / "delayed-view.xlsx")
     delayed = []
 
-    def delay_first_view(route):
-        if not delayed:
-            delayed.append(route)
-        else:
-            route.continue_()
-
-    page.route("**/api/views/*", delay_first_view)
+    view_url = "**/api/views/*"
+    page.route(view_url, lambda route: delayed.append(route), times=1)
     _open_results(page)
     page.locator("#source").fill(str(workbook))
     page.locator("#open-form button[type=submit]").click()
-    page.locator("#targeted-overview td button", has_text="Analyte").click()
+    with page.expect_request(view_url) as first:
+        page.locator("#targeted-overview td button", has_text="Analyte").click()
     expect(page.locator("#target-sample")).to_be_enabled()
     page.wait_for_function(
         "() => !document.querySelector('#recorded-review').children.length"
     )
-    assert delayed
     page.locator("#target-sample").select_option("S1")
     saved = page.locator("#recorded-review")
     rows = saved.locator(".tgt-table tbody tr:not([hidden])")
     expect(rows).to_have_count(1)
     expect(rows.first).to_contain_text("S1")
     current_view = saved.get_attribute("data-view-id")
-    old_view = delayed[0].request.url.rsplit("/", 1)[-1]
+    (held,) = delayed
+    assert held.request.url == first.value.url
+    old_view = held.request.url.rsplit("/", 1)[-1]
     assert current_view and old_view != current_view
     with page.expect_response(lambda response: response.url.endswith(old_view)):
-        delayed[0].fulfill(response=delayed[0].fetch())
+        held.fulfill(response=held.fetch())
     page.evaluate("""() => new Promise(resolve =>
         requestAnimationFrame(() => requestAnimationFrame(resolve)))""")
     expect(saved).to_have_attribute("data-view-id", current_view)

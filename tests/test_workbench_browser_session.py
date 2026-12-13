@@ -12,7 +12,6 @@ import pytest
 from playwright.sync_api import expect
 
 from tests.workbench_browser_fixtures import _expand_section, _set_reader_path, _view
-from tests.workbench_browser_fixtures import browser as browser
 from tests.workbench_browser_fixtures import browser_errors as browser_errors
 from tests.workbench_browser_fixtures import config_dir as config_dir
 from tests.workbench_browser_fixtures import reader_ready as reader_ready

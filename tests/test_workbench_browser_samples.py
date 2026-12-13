@@ -26,7 +26,6 @@ from tests.workbench_browser_fixtures import (
     _view,
     _wait_for_analysis_status,
 )
-from tests.workbench_browser_fixtures import browser as browser
 from tests.workbench_browser_fixtures import browser_errors as browser_errors
 from tests.workbench_browser_fixtures import config_dir as config_dir
 from tests.workbench_browser_fixtures import fake_runs as fake_runs
@@ -671,13 +670,14 @@ def test_sample_editor_lists_raw_names_in_file_explorer_order(
 
 
 def test_sample_click_right_after_a_drag_selects_that_row(
-    workbench, config_dir, tmp_path, monkeypatch
+    workbench, tmp_path, monkeypatch
 ):
     page = workbench
     install_fake_raw_headers(monkeypatch)
-    batch = tmp_path / "raw"
+    batch = tmp_path / "drag-samples"
     stems = ("S1", "S2", "S3", "S4", "S5")
     _placeholder_batch(batch, stems)
+    page.locator("#t-data_dir").fill(str(batch))
     _relist_samples(page)
     expect(page.locator("#t-role-summary")).to_have_text(
         "Sample 5", timeout=BACKGROUND_JOB_TIMEOUT_MS

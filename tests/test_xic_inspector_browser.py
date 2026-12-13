@@ -9,7 +9,6 @@ from importlib.resources import files
 import pytest
 from playwright.sync_api import expect
 
-from tests.browser_runtime import browser as browser
 from tests.xic_inspector_curve_bundle_fixtures import _fixture_bundle
 from tests.xic_inspector_html_fixtures import (
     INSPECTOR_JS,

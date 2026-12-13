@@ -7,7 +7,6 @@ from importlib.resources import files
 import pytest
 from playwright.sync_api import expect
 
-from tests.browser_runtime import browser as browser
 from tests.delta_mass_review_fixtures import (
     review_fixture,
     review_payload,

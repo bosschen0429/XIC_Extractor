@@ -23,7 +23,7 @@ Use the rows that apply to the task, not the table as a checklist.
 | Product terminology | [`domain-glossary.md`](docs/product/domain-glossary.md) |
 | Product behavior or method evidence | [`docs/product/README.md`](docs/product/README.md) |
 | Scientific decision, readiness claim, public contract or published values | [Validation contract](docs/agent/product-validation-contract.md) and [Writer Authority](docs/product/quant-matrix.md#writer-authority). Use [evidence labels](docs/agent/product-validation-contract.md#evidence-labels) for scientific and readiness claims. |
-| Persisted display labels (e.g. `result_labels.py`) | Public output contract: check saved-file compatibility and run [`tools.testing.test_selection`](docs/agent/testing.md#affected-test-selection). |
+| Persisted display labels (e.g. `result_labels.py`) | Public output contract: check saved-file compatibility and run [label contract tests](docs/agent/testing.md#local-pytest) and affected readers. |
 | Choosing, adding or running tests; UI demonstration | [`testing.md`](docs/agent/testing.md) |
 | Code ownership, callers, dependencies and impact | [Module ownership](docs/architecture/module-ownership.md). Use Codebase Memory (CBM) for relationships once its index matches this checkout; verify exact text and absence against current source. |
 | Scheduling, workers, pools or timing | [`runtime-execution.md`](docs/architecture/runtime-execution.md) |
