@@ -224,7 +224,6 @@ class AnalysisWorkspace:
             "samples/export": self._samples_export,
             "matrix-curation/source": self._matrix_curation_source,
             "istd/upload": partial(self._istd, upload=True),
-            "istd/copy": self._istd_copy,
         }
 
     @cached_property
@@ -600,18 +599,6 @@ class AnalysisWorkspace:
         if profiles is not None:
             selection = selection.for_method(profiles)
         return {"selection": json_value(selection)}
-
-    def _istd_copy(self, values: dict[str, Any]) -> dict[str, Any]:
-        from xic_extractor.configuration.paths import targets_template_path
-
-        source, destination = Path(values["path"]), Path(values["destination"])
-        if destination.resolve() == targets_template_path().resolve():
-            raise ValueError("請另存副本，保留隨附 ISTD 範本。")
-        if source.resolve() == destination.resolve():
-            raise ValueError("請選擇新的副本位置。")
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(source, destination)
-        return {"path": str(destination)}
 
     def _open_local(self, values: dict[str, Any]) -> dict[str, Any]:
         path = Path(values["path"]).resolve()
