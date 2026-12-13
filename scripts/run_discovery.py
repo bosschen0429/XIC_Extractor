@@ -6,6 +6,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+from scripts.cli_arguments import positive_int
 from xic_extractor.configuration.cid_nl_profile import NeutralLossProfile
 from xic_extractor.configuration.execution_profile import load_execution_profile
 from xic_extractor.configuration.models import ConfigError
@@ -208,7 +209,7 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--max-workers",
-        type=_positive_int,
+        type=positive_int,
         help=(
             "Worker limit for --raw-dir. Defaults to the smaller of the RAW count "
             "and the standard parallel worker budget (CPU count minus one, minimum "
@@ -421,16 +422,6 @@ def _raw_paths_from_dir(
         sequence_source=sample_metadata.resolve() if sample_metadata else None,
     )
     return tuple(sorted(analysis_set.raw_paths, key=lambda path: path.name.lower()))
-
-
-def _positive_int(value: str) -> int:
-    try:
-        parsed = int(value)
-    except ValueError as exc:
-        raise argparse.ArgumentTypeError("value must be an integer") from exc
-    if parsed <= 0:
-        raise argparse.ArgumentTypeError("value must be > 0")
-    return parsed
 
 
 def _positive_float(value: str) -> float:

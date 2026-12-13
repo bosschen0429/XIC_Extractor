@@ -17,6 +17,7 @@ from pathlib import Path
 if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+from scripts.cli_arguments import positive_int
 from tools.diagnostics.targeted_validation_suites import (
     DEFAULT_FULL_TISSUE_DIR,
     DEFAULT_TISSUE_VALIDATION_DIR,
@@ -144,17 +145,10 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         choices=("serial", "process"),
         default="process",
     )
-    parser.add_argument("--parallel-workers", type=_positive_int, default=4)
+    parser.add_argument("--parallel-workers", type=positive_int, default=4)
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--confirm-full-run", action="store_true")
     return parser.parse_args(argv)
-
-
-def _positive_int(value: str) -> int:
-    parsed = int(value)
-    if parsed < 1:
-        raise argparse.ArgumentTypeError("parallel-workers must be >= 1")
-    return parsed
 
 
 def _setting_override(value: str) -> tuple[str, str]:
