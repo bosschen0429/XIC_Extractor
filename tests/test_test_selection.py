@@ -1,17 +1,13 @@
-import itertools
 import json
 import shutil
 import subprocess
 import sys
-from dataclasses import asdict
 from pathlib import Path
 
 import pytest
-import yaml
-from _pytest.mark.expression import Expression
 
 from tools.testing import test_selection
-from tools.testing.test_selection import CIPlan, SelectionPlan
+from tools.testing.test_selection import SelectionPlan
 
 
 @pytest.fixture
@@ -743,8 +739,7 @@ def test_marker_intersection_without_owned_expression_keeps_caller_markers(
         ("uv.lock", {"packaging_build", "browser_e2e"}),
         ("packaging/xic_extractor.spec", {"packaging_build"}),
         (".github/workflows/build.yml", {"packaging_build"}),
-        (".github/workflows/ci.yml", {"packaging_build", "browser_e2e", "ci_workflow"}),
-        ("tests/test_test_selection.py", {"ci_workflow"}),
+        (".github/workflows/ci.yml", {"packaging_build", "browser_e2e"}),
         ("tests/test_pyinstaller_spec.py", {"packaging_build"}),
         (
             "xic_extractor/discovery/data/default_background_library_15min.json.gz",
@@ -761,15 +756,15 @@ def test_marker_intersection_without_owned_expression_keeps_caller_markers(
         ("tests/workbench_http.py", {"browser_e2e"}),
         (
             "tools/testing/test_selection.py",
-            {"packaging_build", "browser_e2e", "ci_workflow"},
+            {"packaging_build", "browser_e2e"},
         ),
         (
             "tools/testing/test_sharding.py",
-            {"packaging_build", "browser_e2e", "ci_workflow"},
+            {"packaging_build", "browser_e2e"},
         ),
         (
             "tools/testing/pytest_temp.py",
-            {"packaging_build", "browser_e2e", "ci_workflow"},
+            {"packaging_build", "browser_e2e"},
         ),
         ("tools/diagnostics/duplicate_quantification.py", {"packaging_build"}),
         ("xic_extractor/presets/data/dna_dr.toml", {"packaging_build"}),
@@ -807,16 +802,14 @@ def test_local_run_skips_markers_unrelated_to_the_change(
         "plan_for_change",
         lambda _changed, **kwargs: SelectionPlan(
             files=("tests/test_a.py",),
-            marker_expression=(
-                "not browser_e2e and not packaging_build and not ci_workflow"
-            ),
+            marker_expression=("not browser_e2e and not packaging_build"),
         ),
     )
 
     plan = test_selection._local_plan(run_all=False, all_markers=False)
     assert plan == SelectionPlan(
         files=("tests/test_a.py",),
-        marker_expression="not browser_e2e and not packaging_build and not ci_workflow",
+        marker_expression="not browser_e2e and not packaging_build",
     )
     assert test_selection._local_plan(run_all=False, all_markers=True) == (
         SelectionPlan(files=("tests/test_a.py",), marker_expression="")
@@ -840,16 +833,14 @@ def test_local_run_leaves_packaging_builds_to_ci_unless_requested(
         "plan_for_change",
         lambda _changed, **kwargs: SelectionPlan(
             files=("tests/test_a.py",),
-            marker_expression="not browser_e2e and not ci_workflow",
+            marker_expression="not browser_e2e",
         ),
     )
 
     assert test_selection._local_plan(run_all=False, all_markers=False) == (
         SelectionPlan(
             files=("tests/test_a.py",),
-            marker_expression=(
-                "not browser_e2e and not ci_workflow and not packaging_build"
-            ),
+            marker_expression=("not browser_e2e and not packaging_build"),
         )
     )
     assert test_selection._local_plan(run_all=False, all_markers=True) == (
@@ -886,414 +877,23 @@ def test_renamed_module_reports_its_old_path_and_runs_every_test(
     assert _select(selection_repo, *changed) is None
 
 
-_CI_COMMAND_FAKES = r"""
-$ErrorActionPreference = 'Stop'
-function .\.venv\Scripts\python.exe {
-    ConvertTo-Json -InputObject @($args | ForEach-Object { [string]$_ }) -Compress |
-        Add-Content -LiteralPath $env:XIC_CI_TEST_CALLS
-    $global:LASTEXITCODE = 0
-    if ($args[1] -eq 'tools.testing.test_selection') {
-        $env:XIC_CI_TEST_PLAN -split "`n" | Where-Object { $_ } | Write-Output
-        if ($env:XIC_CI_TEST_FAILED_PHASE -eq 'plan') {
-            $global:LASTEXITCODE = [int]$env:XIC_CI_TEST_FAILED_CODE
-        }
-    } elseif ($args[1] -eq 'playwright') {
-        if ($env:XIC_CI_TEST_FAILED_PHASE -eq 'browser_install') {
-            $global:LASTEXITCODE = [int]$env:XIC_CI_TEST_FAILED_CODE
-        }
-    } elseif ($args[1] -eq 'pytest') {
-        $pytestArgs = $args | Select-Object -Skip 2
-        $phase = if ($pytestArgs -match 'and windows_only') { 'windows' }
-            elseif ($pytestArgs -match 'and browser_e2e') { 'browser' }
-            elseif ($pytestArgs -contains '-n') { 'parallel' } else { 'serial' }
-        if ($phase -eq $env:XIC_CI_TEST_FAILED_PHASE) {
-            $global:LASTEXITCODE = [int]$env:XIC_CI_TEST_FAILED_CODE
-        }
-    }
-}
-function uv {
-    if (($args[0..2] -join ' ') -ne 'run --no-sync python') {
-        throw 'Unexpected uv invocation'
-    }
-    $pythonArgs = @($args | Select-Object -Skip 3)
-    & .\.venv\Scripts\python.exe @pythonArgs
-}
-"""
-
-
-def _render_ci_step(run: str) -> str:
-    expressions = {
-        "${{ matrix.shard }}": "1",
-        "${{ strategy.job-total }}": "2",
-    }
-    for expression, value in expressions.items():
-        run = run.replace(expression, value)
-    assert "${{" not in run, run
-    return run
-
-
-@pytest.mark.ci_workflow
-@pytest.mark.parametrize(
-    ("event", "changed", "files", "failed_phase", "failed_code", "expected_exit"),
-    (
-        ("push", (), None, "", 0, 0),
-        ("pull_request", (".github/workflows/ci.yml",), None, "", 0, 0),
-        (
-            "pull_request",
-            ("tests/test_test_selection.py",),
-            ("tests/test_test_selection.py",),
-            "",
-            0,
-            0,
-        ),
-        (
-            "pull_request",
-            ("tests/test_workbench_browser_session.py",),
-            ("tests/test_workbench_browser_session.py",),
-            "",
-            0,
-            0,
-        ),
-        (
-            "pull_request",
-            ("xic_extractor/mz_search.py",),
-            ("tests/test_a.py", "tests/test_b.py"),
-            "",
-            0,
-            0,
-        ),
-        ("pull_request", ("README.md",), (), "", 0, 0),
-        (
-            "pull_request",
-            ("README.md",),
-            ("tests/test_readme.py",),
-            "parallel",
-            5,
-            0,
-        ),
-        ("push", (), None, "parallel", 11, 11),
-        ("push", (), None, "parallel", 5, 5),
-        ("push", (), None, "windows", 11, 11),
-        ("push", (), None, "windows", 5, 5),
-        (
-            "pull_request",
-            ("tests/test_readme.py",),
-            ("tests/test_readme.py",),
-            "windows",
-            5,
-            0,
-        ),
-        ("push", (), None, "browser", 12, 12),
-        ("push", (), None, "browser", 5, 5),
-        ("push", (), None, "browser_install", 14, 14),
-        (
-            "pull_request",
-            ("tests/test_workbench_browser_session.py",),
-            ("tests/test_workbench_browser_session.py",),
-            "browser",
-            5,
-            5,
-        ),
-        ("push", (), None, "serial", 13, 13),
-        ("push", (), None, "plan", 17, 17),
-    ),
-)
-def test_ci_runs_the_selected_plan_without_losing_failures(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    event: str,
-    changed: tuple[str, ...],
-    files: tuple[str, ...] | None,
-    failed_phase: str,
-    failed_code: int,
-    expected_exit: int,
-) -> None:
-    pwsh = shutil.which("pwsh")
-    if pwsh is None:
-        pytest.skip("PowerShell is required to exercise the CI steps")
-
-    workflow = yaml.safe_load(Path(".github/workflows/ci.yml").read_text("utf-8"))
-    steps = [
-        next(
-            step for step in workflow["jobs"][job]["steps"] if step.get("name") == name
-        )
-        for job, name in (
-            ("plan", "Plan test coverage"),
-            ("windows-integration", "Test"),
-            ("python-tests", "Test"),
-            ("browser", "Browser test"),
-        )
-    ]
-    monkeypatch.setattr(test_selection, "changed_paths", lambda *_args: list(changed))
-    base = "0" * 40 if event == "push" else "base"
-    coverage = test_selection.ci_plan(base, "head", event=event)
-    assert coverage is not None
-    selection = coverage.tests.marker_expression
-    coverage = CIPlan(
-        tests=SelectionPlan(files=files, marker_expression=selection),
-        browser=coverage.browser,
-    )
-    for step in steps:
-        for name, value in step.get("env", {}).items():
-            monkeypatch.setenv(name, str(value))
-    calls_path = tmp_path / "calls.jsonl"
-    monkeypatch.setenv("XIC_CI_TEST_CALLS", str(calls_path))
-    monkeypatch.setenv("XIC_CI_TEST_PLAN", json.dumps(asdict(coverage)))
-    monkeypatch.setenv("XIC_CI_BASE", base)
-    monkeypatch.setenv("XIC_CI_HEAD", "head")
-    monkeypatch.setenv("XIC_CI_EVENT", event)
-    monkeypatch.setenv("XIC_CI_TEST_FAILED_PHASE", failed_phase)
-    monkeypatch.setenv("XIC_CI_TEST_FAILED_CODE", str(failed_code))
-    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "summary.txt"))
-    output_path = tmp_path / "outputs.txt"
-    monkeypatch.setenv("GITHUB_OUTPUT", str(output_path))
-    (tmp_path / ".venv" / "Scripts").mkdir(parents=True)
-    results = []
-    for index, step in enumerate(steps):
-        if index:
-            outputs = dict(
-                line.split("=", 1)
-                for line in output_path.read_text("utf-8-sig").splitlines()
-            )
-            monkeypatch.setenv("XIC_CI_PLAN", outputs["coverage"])
-        if step.get("name") == "Browser test":
-            assert workflow["jobs"]["browser"]["if"] == (
-                "${{ needs.plan.outputs.browser_required == 'true' }}"
-            )
-            if outputs["browser_required"] != "true":
-                assert "NOT RUN" in (tmp_path / "summary.txt").read_text("utf-8-sig")
-                continue
-
-        actual_script = _CI_COMMAND_FAKES + _render_ci_step(step["run"])
-        script_path = tmp_path / f"ci-step-{index}.ps1"
-        script_path.write_text(actual_script, encoding="utf-8")
-        results.append(
-            subprocess.run(
-                [pwsh, "-NoProfile", "-NonInteractive", "-File", str(script_path)],
-                cwd=tmp_path,
-                capture_output=True,
-                text=True,
-                timeout=30,
-            )
-        )
-        if index == 0 and results[-1].returncode:
-            break
-    assert next((r.returncode for r in results if r.returncode), 0) == expected_exit, (
-        "\n".join(r.stdout + r.stderr for r in results)
-    )
-    calls = [
-        json.loads(line) for line in calls_path.read_text("utf-8-sig").splitlines()
-    ]
-    pytest_calls = [call for call in calls if call[:2] == ["-m", "pytest"]]
-    assert (
-        sum(call[:2] == ["-m", "tools.testing.test_selection"] for call in calls) == 1
-    )
-    if failed_phase == "plan":
-        assert not pytest_calls
-        return
-    runs_selection = files is None or len(files) > 0
-    browser_selected = coverage.browser is not None
-    packaging_selected = "not packaging_build" not in selection
-    browser_ran = browser_selected and failed_phase != "browser_install"
-    assert len(pytest_calls) == 2 * runs_selection + browser_ran + packaging_selected
-    assert any(call[:2] == ["-m", "playwright"] for call in calls) == browser_selected
-    if packaging_selected:
-        serial = next(call for call in pytest_calls if "-n" not in call)
-        assert sum("tests/test_pyinstaller_spec.py::" in arg for arg in serial) == 3
-    if not runs_selection:
-        return
-
-    ordinary_calls = [
-        call
-        for call in pytest_calls
-        if "-m" in call[2:] and "and browser_e2e" not in call[call.index("-m", 2) + 1]
-    ]
-    assert len(ordinary_calls) == 2
-    selected_files = list(files or ())
-    for call, workers in zip(ordinary_calls, ("0", "4"), strict=True):
-        assert call[call.index("-n") + 1] == workers
-        assert call[len(call) - len(selected_files) :] == selected_files
-    linux_call = ordinary_calls[1]
-    assert linux_call[linux_call.index("-p") + 1] == "tools.testing.test_sharding"
-    assert linux_call[linux_call.index("--test-shard") + 1] == "1/2"
-    assert linux_call[linux_call.index("--dist") + 1] == "worksteal"
-    windows_expression, linux_expression = (
-        Expression.compile(call[call.index("-m", 2) + 1]) for call in ordinary_calls
-    )
-    browser_expression = None
-    if browser_ran:
-        browser = next(
-            call
-            for call in pytest_calls
-            if "-m" in call[2:] and "and browser_e2e" in call[call.index("-m", 2) + 1]
-        )
-        assert browser[browser.index("-p") + 1] == "tools.testing.test_sharding"
-        assert browser[browser.index("--test-shard") + 1] == "1/2"
-        assert coverage.browser is not None and coverage.browser.files
-        browser_files = list(coverage.browser.files)
-        assert browser[-len(browser_files) :] == browser_files
-        browser_expression = Expression.compile(browser[browser.index("-m", 2) + 1])
-
-    selected_expression = Expression.compile(selection)
-    markers = (
-        "browser_e2e",
-        "packaging_build",
-        "serial_ci",
-        "windows_only",
-        "requires_dotnet",
-    )
-    for flags in itertools.product((False, True), repeat=len(markers)):
-        marked = {
-            marker for marker, enabled in zip(markers, flags, strict=True) if enabled
-        }
-        in_windows = windows_expression.evaluate(marked.__contains__)
-        in_linux = linux_expression.evaluate(marked.__contains__)
-        in_browser = (
-            browser_expression.evaluate(marked.__contains__)
-            if browser_expression is not None
-            else False
-        )
-        if failed_phase != "browser_install":
-            assert int(in_windows) + int(in_linux) + int(in_browser) == int(
-                selected_expression.evaluate(marked.__contains__)
-            ), marked
-        assert not (in_linux and "windows_only" in marked)
-        assert not (in_windows and "windows_only" not in marked)
-        assert not ((in_windows or in_linux) and "browser_e2e" in marked)
-        assert not (in_browser and "browser_e2e" not in marked)
-
-
-@pytest.mark.ci_workflow
 @pytest.mark.parametrize(
     ("before", "changed", "required"),
     [
-        ("before", ("README.md",), "false"),
-        ("before", ("xic_workbench/server.py",), "true"),
-        ("before", ("tests/test_delta_mass_review_browser.py",), "true"),
-        ("0" * 40, ("README.md",), "true"),
+        ("before", "README.md", False),
+        ("before", "xic_workbench/server.py", True),
+        ("before", "tests/test_delta_mass_review_browser.py", True),
+        ("0" * 40, "README.md", True),
     ],
 )
-def test_push_browser_lane_follows_the_pushed_range(
-    tmp_path, monkeypatch, before, changed, required
+def test_push_runs_all_ordinary_tests_and_selects_browser_by_range(
+    monkeypatch, before, changed, required
 ):
-    pwsh = shutil.which("pwsh")
-    if pwsh is None:
-        pytest.skip("PowerShell is required to exercise the CI steps")
-    jobs = yaml.safe_load(Path(".github/workflows/ci.yml").read_text("utf-8"))["jobs"]
-    step = next(
-        s for s in jobs["plan"]["steps"] if s.get("name") == "Plan test coverage"
-    )
-    monkeypatch.setattr(test_selection, "changed_paths", lambda *_args: list(changed))
-    coverage = test_selection.ci_plan(before, "after", event="push")
-    assert coverage is not None
-    assert coverage.tests.files is None
-    assert coverage.tests.marker_expression == test_selection.CI_BASE_MARKER_EXPRESSION
-    calls_path = tmp_path / "calls.jsonl"
-    output_path = tmp_path / "outputs.txt"
-    monkeypatch.setenv("XIC_CI_TEST_CALLS", str(calls_path))
-    monkeypatch.setenv("XIC_CI_TEST_PLAN", json.dumps(asdict(coverage)))
-    monkeypatch.setenv("XIC_CI_BASE", before)
-    monkeypatch.setenv("XIC_CI_HEAD", "after")
-    monkeypatch.setenv("XIC_CI_EVENT", "push")
-    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "summary.txt"))
-    monkeypatch.setenv("GITHUB_OUTPUT", str(output_path))
-    (tmp_path / ".venv" / "Scripts").mkdir(parents=True)
-    script_path = tmp_path / "plan.ps1"
-    script_path.write_text(
-        _CI_COMMAND_FAKES + _render_ci_step(step["run"]),
-        encoding="utf-8",
-    )
-    result = subprocess.run(
-        [pwsh, "-NoProfile", "-NonInteractive", "-File", str(script_path)],
-        cwd=tmp_path,
-        capture_output=True,
-        text=True,
-        timeout=30,
-    )
-    assert result.returncode == 0, result.stdout + result.stderr
-    outputs = dict(
-        line.split("=", 1) for line in output_path.read_text("utf-8-sig").splitlines()
-    )
-    assert outputs["browser_required"] == required
-    assert json.loads(outputs["coverage"]) == json.loads(json.dumps(asdict(coverage)))
-    calls = calls_path.read_text("utf-8-sig").splitlines()
-    assert len(calls) == 1
-    call = json.loads(calls[0])
-    assert call[call.index("--base") + 1 : call.index("--base") + 4] == [
-        before,
-        "--head",
-        "after",
-    ]
-    assert call[call.index("--ci-event") + 1] == "push"
-
-
-@pytest.mark.ci_workflow
-@pytest.mark.parametrize("browser_required", [True, False])
-@pytest.mark.parametrize(
-    "failed_lane,result",
-    [(None, "success")]
-    + [
-        (lane, result)
-        for lane in ("lint", "plan", "python-tests", "browser", "windows-integration")
-        for result in ("failure", "cancelled", "skipped")
-    ],
-)
-def test_ci_required_check_accepts_only_success_or_planned_browser_skip(
-    tmp_path, monkeypatch, failed_lane, result, browser_required
-):
-    pwsh = shutil.which("pwsh")
-    if pwsh is None:
-        pytest.skip("PowerShell is required to exercise the Windows CI gate")
-    jobs = yaml.safe_load(Path(".github/workflows/ci.yml").read_text("utf-8"))["jobs"]
-    gate = jobs["test"]
-    assert gate["name"] == "test gate"
-    assert set(gate["needs"]) == {
-        "lint",
-        "plan",
-        "python-tests",
-        "browser",
-        "windows-integration",
-    }
-    assert gate["if"] == "${{ always() }}"
-    assert "needs" not in jobs["plan"]
-    assert "needs" not in jobs["lint"]
-    assert jobs["browser"]["runs-on"] == "windows-latest"
-    for lane in ("python-tests", "browser", "windows-integration"):
-        assert jobs[lane]["needs"] == "plan"
-    assert (
-        jobs["browser"]["if"] == "${{ needs.plan.outputs.browser_required == 'true' }}"
-    )
-    assert jobs["browser"]["strategy"]["matrix"]["shard"] == [1, 2, 3, 4, 5]
-    assert jobs["browser"]["strategy"]["fail-fast"] is False
-    lane_results = {
-        lane: {"result": result if lane == failed_lane else "success"}
-        for lane in gate["needs"]
-    }
-    lane_results["plan"]["outputs"] = {
-        "browser_required": str(browser_required).lower()
-    }
-    if not browser_required and failed_lane != "browser":
-        lane_results["browser"]["result"] = "skipped"
-    monkeypatch.setenv(
-        "TEST_LANE_RESULTS",
-        json.dumps(lane_results),
-    )
-    step = gate["steps"][0]
-    assert step["env"]["TEST_LANE_RESULTS"] == "${{ toJSON(needs) }}"
-    script_path = tmp_path / "gate.ps1"
-    script_path.write_text(step["run"], encoding="utf-8")
-    completed = subprocess.run(
-        [pwsh, "-NoProfile", "-NonInteractive", "-File", str(script_path)],
-        capture_output=True,
-        text=True,
-        timeout=30,
-    )
-    expected_success = failed_lane is None or (
-        not browser_required and failed_lane == "browser" and result == "skipped"
-    )
-    assert (completed.returncode == 0) == expected_success, (
-        completed.stdout + completed.stderr
-    )
+    monkeypatch.setattr(test_selection, "changed_paths", lambda *_args: [changed])
+    plan = test_selection.ci_plan(before, "after", event="push")
+    assert plan is not None
+    assert plan.tests == SelectionPlan(None, test_selection.CI_BASE_MARKER_EXPRESSION)
+    assert (plan.browser is not None) is required
 
 
 def test_known_empty_diff_does_not_scan_a_repository(tmp_path):

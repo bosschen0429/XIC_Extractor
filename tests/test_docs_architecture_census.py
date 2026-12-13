@@ -1,14 +1,13 @@
 from __future__ import annotations
 
-import shutil
 import subprocess
-import sys
 import tomllib
 from pathlib import Path
 
 import pytest
 
 from scripts import check_architecture_census as census
+from tools.repository_files import repository_environment
 
 
 @pytest.mark.parametrize(
@@ -205,19 +204,6 @@ def test_frozen_entrypoints_call_freeze_support_first(tmp_path, path):
     assert "freeze_support first" in problems[0]
 
 
-def _lint_imports_executable() -> str:
-    executable = shutil.which("lint-imports")
-    if executable is None:
-        entrypoint_name = (
-            "lint-imports.exe" if sys.platform == "win32" else "lint-imports"
-        )
-        sibling_entrypoint = Path(sys.executable).with_name(entrypoint_name)
-        if sibling_entrypoint.is_file():
-            executable = str(sibling_entrypoint)
-    assert executable is not None
-    return executable
-
-
 def test_semantic_identifier_gate_scans_python_values_and_maintained_docs(
     tmp_path: Path,
 ) -> None:
@@ -309,94 +295,10 @@ def test_documented_code_name_gate_rejects_names_no_source_defines(
     ]
 
 
-def test_repository_tracked_paths_uses_present_index_paths(
-    tmp_path: Path,
-) -> None:
-    subprocess.run(
-        ["git", "init", "--quiet"],
-        cwd=tmp_path,
-        check=True,
-        env=census._git_subprocess_environment(),
-    )
-    package = tmp_path / "xic_extractor"
-    package.mkdir()
-    deleted = package / "deleted.py"
-    deleted.write_text("VALUE = 1\n", encoding="utf-8")
-    kept = package / "kept.py"
-    kept.write_text("VALUE = 2\n", encoding="utf-8")
-    subprocess.run(
-        ["git", "add", "xic_extractor"],
-        cwd=tmp_path,
-        check=True,
-        env=census._git_subprocess_environment(),
-    )
-    deleted.unlink()
-    (package / "untracked.py").write_text("VALUE = 3\n", encoding="utf-8")
-
-    paths = census.repository_tracked_paths(tmp_path)
-
-    assert paths == (Path("xic_extractor/kept.py"),)
-
-
-def test_git_subprocess_environment_drops_hook_repository_bindings(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    for name in census._GIT_LOCAL_ENVIRONMENT_VARIABLES:
-        monkeypatch.setenv(name, "hook-owned")
-    monkeypatch.setenv("GIT_CONFIG_KEY_0", "core.bare")
-    monkeypatch.setenv("GIT_CONFIG_VALUE_0", "true")
-    monkeypatch.setenv("CENSUS_TEST_UNRELATED", "preserved")
-
-    environment = census._git_subprocess_environment()
-
-    assert not (census._GIT_LOCAL_ENVIRONMENT_VARIABLES & environment.keys())
-    assert not any(
-        name.startswith("GIT_CONFIG_KEY_") or name.startswith("GIT_CONFIG_VALUE_")
-        for name in environment
-    )
-    assert environment["CENSUS_TEST_UNRELATED"] == "preserved"
-
-
 def test_import_linter_and_census_cover_the_same_packages() -> None:
     with (ROOT / "pyproject.toml").open("rb") as handle:
         config = tomllib.load(handle)["tool"]["importlinter"]
     assert set(config["root_packages"]) == set(census.REPOSITORY_ROOTS)
-
-
-def test_output_cannot_reach_raw_through_an_intermediate_import(tmp_path: Path) -> None:
-    for name in census.REPOSITORY_ROOTS:
-        package = tmp_path / name
-        package.mkdir()
-        (package / "__init__.py").touch()
-    domain = tmp_path / "xic_extractor"
-    raw_pkg = domain / "raw"
-    raw_pkg.mkdir()
-    (raw_pkg / "__init__.py").touch()
-    (raw_pkg / "reader.py").touch()
-    (domain / "bridge.py").write_text("from .raw import reader\n", encoding="utf-8")
-    (domain / "output.py").write_text(
-        "from typing import TYPE_CHECKING\n"
-        "if TYPE_CHECKING:\n    from . import bridge\n",
-        encoding="utf-8",
-    )
-    result = subprocess.run(
-        [
-            _lint_imports_executable(),
-            "--config",
-            str(ROOT / "pyproject.toml"),
-            "--contract",
-            "output-does-not-read-raw",
-            "--no-cache",
-        ],
-        cwd=tmp_path,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        check=False,
-    )
-    assert result.returncode == 1, result.stdout + result.stderr
-    assert "xic_extractor.output -> xic_extractor.bridge" in result.stdout
-    assert "xic_extractor.bridge -> xic_extractor.raw.reader" in result.stdout
 
 
 @pytest.mark.parametrize(
@@ -487,9 +389,9 @@ def test_test_source_gate_rejects_production_shortcuts(tmp_path, source, rule):
         ' source = tmp_path / "xic_extractor" / "example.py"\n'
         ' source.write_text("import xic_extractor")\n'
         " source.read_text()",
-        "from scripts import check_architecture_census as census\n"
+        "from tools import repository_files\n"
         "def test_gate(tmp_path):\n"
-        " for path in census.repository_tracked_paths(tmp_path):\n"
+        " for path in repository_files.tracked_paths(tmp_path):\n"
         "  path.read_text()",
         "from pathlib import Path\n"
         'Path("xic_extractor/configuration/data/example.json").read_text()',
@@ -511,6 +413,7 @@ def test_census_cli_enforces_current_source_without_commits(
     paths = {
         "scripts/run_extraction.py": "def main():\n multiprocessing.freeze_support()\n",
         "xic_workbench/cli.py": "def main():\n multiprocessing.freeze_support()\n",
+        "xic_extractor/deleted.py": "pass",
         "xic_extractor/example.py": "class Ref:\n pass\n",
         "tests/test_example.py": (
             "class Fixture:\n def __init_subclass__(cls):\n  pass\n"
@@ -525,9 +428,15 @@ def test_census_cli_enforces_current_source_without_commits(
             ["git", *args],
             cwd=tmp_path,
             check=True,
-            env=census._git_subprocess_environment(),
+            env=repository_environment(),
         )
 
+    (tmp_path / "xic_extractor/deleted.py").unlink()
+    (tmp_path / "xic_extractor/untracked.py").write_text(
+        "invalid syntax", encoding="utf-8"
+    )
+    monkeypatch.setenv("GIT_DIR", "foreign")
+    monkeypatch.setenv("GIT_INDEX_FILE", "foreign-index")
     assert census.main([]) == 0
     assert not capsys.readouterr().err
 

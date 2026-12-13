@@ -8,12 +8,12 @@ from __future__ import annotations
 
 import argparse
 import ast
-import os
 import re
-import subprocess
 import sys
 from collections.abc import Iterator, Sequence
 from pathlib import Path
+
+from tools.repository_files import tracked_paths
 
 ROOT = Path(__file__).resolve().parents[1]
 REPOSITORY_ROOTS = (
@@ -23,26 +23,6 @@ REPOSITORY_ROOTS = (
     "xic_inspector",
     "xic_workbench",
 )
-_GIT_LOCAL_ENVIRONMENT_VARIABLES = frozenset(
-    {
-        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-        "GIT_COMMON_DIR",
-        "GIT_CONFIG",
-        "GIT_CONFIG_COUNT",
-        "GIT_CONFIG_PARAMETERS",
-        "GIT_DIR",
-        "GIT_GRAFT_FILE",
-        "GIT_IMPLICIT_WORK_TREE",
-        "GIT_INDEX_FILE",
-        "GIT_NO_REPLACE_OBJECTS",
-        "GIT_OBJECT_DIRECTORY",
-        "GIT_PREFIX",
-        "GIT_REPLACE_REF_BASE",
-        "GIT_SHALLOW_FILE",
-        "GIT_WORK_TREE",
-    }
-)
-
 VERSIONED_IDENTIFIER = re.compile(
     r"(?<![a-z0-9_])([a-z][a-z0-9_]*(?:[_.]v[0-9]+|_by_[0-9]+)"
     r"|(?:[a-z][a-z0-9_]*_)?(?:phase|issue|ticket)_?[0-9]+(?:_[a-z0-9_]*)?)"
@@ -51,7 +31,9 @@ VERSIONED_IDENTIFIER = re.compile(
 
 
 def validate_repository(repo_root: Path) -> list[str]:
-    tracked = repository_tracked_paths(repo_root)
+    tracked = tuple(
+        Path(name) for name in tracked_paths(repo_root) if (repo_root / name).is_file()
+    )
     return (
         validate_sources(repo_root, tracked)
         + validate_documented_code_names(repo_root, tracked)
@@ -173,7 +155,7 @@ def _test_source_boundary_problems(tree: ast.Module, path: Path) -> list[str]:
                 values.extend(node.args)
             if (
                 isinstance(node.func, ast.Attribute)
-                and node.func.attr == "repository_tracked_paths"
+                and node.func.attr == "tracked_paths"
             ):
                 return {"production", "python"} | set().union(
                     *(origins(argument, seen) for argument in node.args)
@@ -689,42 +671,6 @@ def validate_sources(repo_root: Path, paths: Sequence[Path]) -> list[str]:
                     f"{path_key}:{line}: versioned identifier {match.group(1)}"
                 )
     return sorted(set(problems))
-
-
-def repository_tracked_paths(repo_root: Path = ROOT) -> tuple[Path, ...]:
-    completed = subprocess.run(
-        [
-            "git",
-            "-C",
-            str(repo_root),
-            "ls-files",
-            "--cached",
-            "--",
-        ],
-        check=True,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        env=_git_subprocess_environment(),
-    )
-    candidates = sorted(
-        Path(line) for line in completed.stdout.splitlines() if line.strip()
-    )
-    return tuple(path for path in candidates if (repo_root / path).is_file())
-
-
-def _git_subprocess_environment() -> dict[str, str]:
-    """Drop caller-repository bindings before running Git against an exact root."""
-
-    environment = dict(os.environ)
-    for name in tuple(environment):
-        if (
-            name in _GIT_LOCAL_ENVIRONMENT_VARIABLES
-            or name.startswith("GIT_CONFIG_KEY_")
-            or name.startswith("GIT_CONFIG_VALUE_")
-        ):
-            environment.pop(name)
-    return environment
 
 
 def _model_problems(tree: ast.Module, path: str) -> list[str]:

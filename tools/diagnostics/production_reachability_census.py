@@ -48,6 +48,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from tools.repository_files import tracked_paths
 from xic_extractor.tabular_io import write_tsv
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -164,13 +165,17 @@ def git_sources(repo_root: Path, revision: str | None) -> tuple[dict[str, str], 
 
     roots = (*PRODUCTION_ROOTS, TOOL_ROOT)
     if revision is None:
-        listed = git("ls-files", "-z", "--", *roots)
+        listed = tracked_paths(repo_root, *roots, staged=True)
         prefix = ":"
     else:
         commit = git("rev-parse", "--verify", revision + "^{commit}").decode().strip()
-        listed = git("ls-tree", "-r", "-z", "--name-only", commit, "--", *roots)
+        listed = (
+            git("ls-tree", "-r", "-z", "--name-only", commit, "--", *roots)
+            .decode()
+            .split("\0")
+        )
         prefix = commit + ":"
-    paths = [path for path in listed.decode().split("\0") if path.endswith(".py")]
+    paths = [path for path in listed if path.endswith(".py")]
     objects = [prefix + path for path in (*paths, "pyproject.toml")]
     batch = git("cat-file", "--batch", stdin="\n".join(objects).encode() + b"\n")
     texts: list[str] = []

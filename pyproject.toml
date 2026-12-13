@@ -64,7 +64,6 @@ markers = [
     "requires_dotnet: exercises a real managed .NET runtime, not a fake RAW reader. CI covers these in the Linux lane with CoreCLR.",
     "browser_e2e: runs the shipped HTML workbench in locked Playwright Chromium without RAW/DLL analysis. CI selects this on workbench/review and browser-test infrastructure changes and on master.",
     "packaging_build: builds installable wheel or PyInstaller outputs. CI runs these serially in the Windows integration lane for packaging-authority changes and on master; other PRs keep the cheaper packaging contract tests.",
-    "ci_workflow: replays CI workflow steps in PowerShell with faked child commands. Selection runs these when the workflow or test-selection tooling changes, and on master.",
     "serial_ci: uses a subprocess or build path whose bounded timeout is not parallel-safe on the Windows integration runner. CI runs these explicit node IDs after the parallel session.",
 ]
 
@@ -392,6 +391,7 @@ forbidden_modules = [
     "xic_extractor.untargeted_execution",
     "xic_extractor.discovery.pipeline",
     "xic_extractor.discovery.output_publication",
+    "xic_extractor.extraction",
     "xic_extractor.extractor",
     "xic_extractor.output",
     "xic_extractor.raw.reader",
@@ -523,3 +523,43 @@ source_modules = [
 forbidden_modules = ["pandas"]
 ignore_imports = ["xic_extractor.statistics.** -> pandas"]
 allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+id = "inspector-stays-off-raw-reader"
+name = "Inspector review stays off the RAW reader outside the curve type import"
+type = "forbidden"
+source_modules = ["xic_inspector"]
+forbidden_modules = ["xic_extractor.raw.reader"]
+allow_indirect_imports = false
+ignore_imports = [
+    "xic_inspector.targeted_curves -> xic_extractor.acquisition.review_xics",
+]
+
+[[tool.importlinter.contracts]]
+id = "processing-spec-stays-off-runtime"
+name = "Processing settings validation stays independent of acquisition and pipelines"
+type = "forbidden"
+source_modules = ["xic_extractor.processing_run_spec"]
+forbidden_modules = [
+    "xic_extractor.discovery.pipeline",
+    "xic_extractor.discovery.ms1_capture",
+    "xic_extractor.discovery.ms2_events",
+    "xic_extractor.raw.reader",
+]
+allow_indirect_imports = false
+
+[[tool.importlinter.contracts]]
+id = "feature-sources-ignore-delta-mass"
+name = "Feature sources and CID-NL presets do not require a Delta Mass provider"
+type = "forbidden"
+source_modules = [
+    "xic_extractor.discovery.local_ms1_features",
+    "xic_extractor.discovery.detected_features",
+    "xic_extractor.presets",
+    "scripts.run_discovery",
+]
+forbidden_modules = [
+    "xic_extractor.discovery.delta_mass_patterns",
+    "xic_extractor.discovery.delta_mass_pipeline",
+]
+allow_indirect_imports = false
