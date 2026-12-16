@@ -7,6 +7,7 @@ import pytest
 
 from xic_extractor.applications.mass_replay import replay_payload, replay_raw
 from xic_extractor.diagnostics.mass_monitor import (
+    NANO_LC,
     OIL,
     TISSUE,
     ReferenceIon,
@@ -100,15 +101,36 @@ def test_sparse_tissue_windows_need_support_outside_the_741_isotope_series():
     def shifted(*masses):
         return [mz * (1 + 12e-6) for mz in masses]
 
+    isotope, support = (ref.baseline for ref in TISSUE.supplemental[1:3])
     scans = [
-        *block(147, *shifted(741.75201416, 742.08605957, 742.75454712)),
-        *block(148, *shifted(321.13191223, 741.75201416)),
-        *block(149, *shifted(321.13191223, 741.75201416)),
+        *block(147, *shifted(isotope, 742.08605957, 742.75454712)),
+        *block(148, *shifted(support, isotope)),
+        *block(149, *shifted(support, isotope)),
     ]
     a, b, c = list(mass_windows(scans, TISSUE, end_min=37.5))[-3:]
     assert a.ppm is None
     assert b.ppm == pytest.approx(12, abs=0.001)
     assert not b.alert and c.alert
+
+
+THEORETICAL_MZ = {
+    "D5": 371.10123,
+    "D5 碎片": 355.06993,
+    "D4": 297.08244,
+    "DIOP 等": 391.28429,
+    "DINCH": 425.36254,
+    "棕櫚醯胺": 256.26349,
+    "甲酸鈉簇": 430.91377,
+}
+
+
+@pytest.mark.parametrize("panel", [OIL, TISSUE, NANO_LC], ids=lambda p: p.label)
+def test_an_accurate_instrument_reads_zero_in_every_reference_group(panel):
+    identified = [ref for ref in panel.references if ref.candidate]
+    assert len(identified) >= 5
+    for ref in identified:
+        theoretical = THEORETICAL_MZ[ref.candidate.label]
+        assert (ref.baseline / theoretical - 1) * 1e6 == pytest.approx(0, abs=0.5)
 
 
 NANO_METHOD = """Orbitrap Fusion Lumos Method Summary

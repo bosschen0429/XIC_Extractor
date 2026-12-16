@@ -199,11 +199,11 @@ function plot(svg, seek, data, flagged, index, gutter) {
 
 function referenceNames(data) {
   const details = element("details", undefined, "mr-references");
-  const note = "僅依 MS1 質量與空白背景列出可能例子，未確認化合物身分。偏移以參考組實測中位數為準。";
+  const note = "僅依 MS1 質量與空白背景列出可能例子，未確認化合物身分。0 ppm 對應理論 m/z。";
   details.append(element("summary", "參考離子"),
     element("p", note, "subtle"));
   const { wrap, body } = scrollTable(["候選", "搜尋 m/z",
-    "參考中位數 m/z", "可能的背景物", "離子形式"], "mr-names");
+    "參考 m/z", "可能的背景物", "離子形式"], "mr-names");
   for (const [i, ref] of data.references.entries()) {
     const row = body.insertRow();
     row.append(element("th", refLabel(data, i)),

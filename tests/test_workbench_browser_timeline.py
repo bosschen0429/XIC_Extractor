@@ -84,11 +84,12 @@ def test_replay_links_a_shift_to_its_ions_and_clears_it_on_failed_read(
     from types import SimpleNamespace
 
     from xic_extractor.applications import mass_replay
+    from xic_extractor.diagnostics.mass_monitor import OIL
     from xic_extractor.spectra.ms1_scan_index import MS1Scan
 
     path = tmp_path / "qc.raw"
     path.touch()
-    references = np.array([371.102096558, 391.285232544])
+    references = np.array([ref.baseline for ref in OIL.references[:2]])
     offsets = [
         (12, 12),
         (12, 12),
