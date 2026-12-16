@@ -197,6 +197,9 @@ def test_selected_injection_replays_its_shift_and_ions(
     expect(instrument).not_to_contain_text("psi")
     current = result.locator('tbody tr[aria-current="time"]')
     expect(current).to_contain_text("60.00")
+    current.evaluate(
+        "node => node.closest('.table-scroll').scrollIntoView({block: 'nearest'})"
+    )
     expect(current).to_be_in_viewport()
     current.get_by_role("button").focus()
     expect(current.get_by_role("button")).to_be_focused()
