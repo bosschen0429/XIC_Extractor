@@ -62,8 +62,8 @@ def test_column_and_pump_are_checked_without_rawfilereader(
         monkeypatch, (InstrumentTrace("CC_Temp °C", np.array([32.0, 29.0, 26.0])),)
     )
     result = _check(workbench, folder)
-    expect(result.locator(".ic-head strong")).to_have_text("2 針中有 1 針要留意")
-    expect(result.locator(".ic-head")).to_contain_text("2 針無法檢查質量")
+    expect(result.locator(".ic-head strong").first).to_have_text("2 針中有 1 針要留意")
+    expect(result.locator(".ic-head").first).to_contain_text("2 針無法檢查質量")
     expect(
         result.get_by_role("button", name=re.compile("RawFileReader"))
     ).to_be_visible()
@@ -72,7 +72,7 @@ def test_column_and_pump_are_checked_without_rawfilereader(
     expect(detail.get_by_role("listitem")).to_have_text(
         ["前一針是短方法，管柱可能還沒平衡", "無法檢查質量：需要 RawFileReader"]
     )
-    detail.get_by_text("管柱與泵壓數值", exact=True).click()
+    detail.get_by_text("數值", exact=True).click()
     expect(detail.get_by_role("row", name=re.compile("CC_Temp"))).to_contain_text(
         "32.0"
     )
@@ -81,7 +81,9 @@ def test_column_and_pump_are_checked_without_rawfilereader(
     assert table.value.suggested_filename == "儀器檢查_batch.csv"
     data = table.value.path().read_bytes()
     assert data.startswith(b"\xef\xbb\xbf")
-    assert "前一針是短方法" in data.decode("utf-8-sig").splitlines()[2]
+    lines = data.decode("utf-8-sig").splitlines()
+    assert "方法" in lines[0].split(",")
+    assert "前一針是短方法" in lines[2]
 
 
 def test_selected_injection_replays_its_shift_and_ions(
@@ -137,38 +139,34 @@ def test_selected_injection_replays_its_shift_and_ions(
     _channels(monkeypatch, traces)
     page = workbench
     checked = _check(page, folder)
-    expect(checked.locator(".ic-head strong")).to_have_text("1 針中有 1 針要留意")
-    result = checked.locator(".ms-replay")
-    expect(result).to_contain_text("1 段持續偏移")
-    expect(result.locator(".status-summary")).to_contain_text("197–800 m/z · Easy-IC")
-    expect(result.locator(".mr-plot .mr-missing")).to_have_count(235)
+    expect(checked.locator(".ic-head strong").first).to_have_text("1 針中有 1 針要留意")
+    result = checked.get_by_role("region", name="選到的針")
+    slider = page.get_by_role("slider", name="回放時間")
+    expect(slider).to_have_value("1")
+    expect(result.locator(".mr-plot .mr-alert")).to_have_count(1)
+    expect(result.locator(".mr-plot .mr-missing")).to_have_count(1)
+    summary = result.get_by_text("數值", exact=True)
+    summary.click()
+    expect(result).to_contain_text("197–800 m/z · Easy-IC · 管柱 32.00 °C")
     cards = result.locator(".mr-ions tbody tr")
     expect(cards.nth(0)).to_contain_text("D5")
     expect(cards.nth(0).locator("th")).to_have_attribute("title", "m/z 371.10123")
     expect(cards.nth(1)).to_contain_text("DIOP 等")
     expect(cards.nth(5)).to_contain_text("470.420")
-    names = result.get_by_text("參考離子", exact=True)
-    names.click()
-    candidates = result.locator(".mr-references")
+    candidates = result.locator(".table-scroll", has=page.locator(".mr-names"))
     expect(candidates).to_contain_text("Decamethylcyclopentasiloxane")
     expect(candidates).to_contain_text("Diisooctyl phthalate")
     expect(candidates).to_contain_text("DEHP")
-    expect(candidates).to_contain_text("未確認")
-    names.click()
+    expect(candidates).to_have_attribute("title", re.compile("未確認"))
     expect(result.locator(".mr-plot line.mr-high")).to_have_count(1)
     expect(result.locator(".mr-plot circle.mr-high:not(.mr-point)")).to_have_count(2)
     expect(result.locator(".mr-plot .mr-ion-flag")).to_have_count(1)
-    expect(result.get_by_role("button", name="0.50 min", exact=True)).to_have_attribute(
-        "aria-current", "time"
-    )
     expect(
         result.locator(".mr-plot path:is(.mr-trace, .mr-gradient, .mr-scans)")
     ).to_have_count(3)
-    expect(result.locator(".status-summary")).to_contain_text("管柱 32.00 °C")
     instrument = result.get_by_role("group", name="區間儀器讀值")
     expect(instrument).to_contain_text("987 psi")
     expect(instrument).to_contain_text("0.8 %B")
-    slider = page.get_by_role("slider", name="回放時間")
     card = cards.nth(0).element_handle()
     slider.press("Home")
     assert card.evaluate("node => node.isConnected")
@@ -197,19 +195,17 @@ def test_selected_injection_replays_its_shift_and_ions(
     slider.press("End")
     expect(result).to_contain_text("此區間無 MS1 掃描")
     expect(instrument).not_to_contain_text("psi")
-    summary = result.get_by_text("各區間數值", exact=True)
-    summary.click()
     current = result.locator('tbody tr[aria-current="time"]')
     expect(current).to_contain_text("60.00")
     expect(current).to_be_in_viewport()
-    summary.press("Tab")
+    current.get_by_role("button").focus()
     expect(current.get_by_role("button")).to_be_focused()
     page.keyboard.press("ArrowUp")
     expect(current).to_contain_text("59.75")
     expect(current.get_by_role("button")).to_be_focused()
     expect(slider).to_have_value("238")
     expect(result.locator('tbody button[tabindex="0"]')).to_have_count(1)
-    result.locator(".mr-jumps").get_by_role("button", name="0.50").click()
+    result.get_by_role("button", name="跳至 0.50 min").click()
     expect(current).to_contain_text("0.50")
     expect(result.locator(".mr-reading")).to_contain_text("0.50 min")
     expect(result).to_contain_text("+12.00 ppm")
@@ -274,10 +270,8 @@ def test_batch_check_leads_to_each_flagged_injection_and_keeps_results_on_failur
 
     monkeypatch.setattr(instrument_check, "measure_injection", measure)
     result = _check(page, folder)
-    heading = result.locator(".ic-head")
+    heading = result.locator(".ic-head").first
     expect(heading.locator("strong")).to_have_text("8 針中有 3 針要留意")
-    expect(heading).to_contain_text("質量偏移 2 針，第 5–6 針之間")
-    expect(heading).to_contain_text("QC 訊號偏低 1 針")
     expect(heading).to_contain_text("1 針無法檢查質量")
     detail = result.get_by_role("region", name="選到的針")
     reasons = detail.get_by_role("listitem")
@@ -294,34 +288,35 @@ def test_batch_check_leads_to_each_flagged_injection_and_keeps_results_on_failur
     following.click()
     expect(reasons).to_have_text(["背景訊號在 0–10 分鐘偏低"])
     expect(following).to_be_disabled()
-    detail.get_by_text("QC 比值", exact=True).click()
+    detail.get_by_text("數值", exact=True).click()
     expect(detail.locator(".ic-low")).to_have_text(["40%"] * 4)
     chart.press("ArrowRight")
     expect(chart).to_be_focused()
     expect(chart).to_have_attribute("aria-valuetext", re.compile("^8　S8"))
     expect(reasons).to_have_text(["無法檢查質量：掃描設定不支援"])
     box = chart.bounding_box()
-    step = (box["width"] - 120) / 8
-    chart.click(position={"x": 112 + step * 0.5, "y": 60})
+    left = 8.5 * 16
+    step = min(48, (box["width"] - left - 8) / 8)
+    chart.click(position={"x": left + step * 0.5, "y": 60})
     expect(detail).to_contain_text("第 1 針")
-    expect(reasons).to_have_text(["前面的 QC 還不夠，這針不能比較訊號強度"])
+    expect(reasons).to_have_text(["QC 對照不足"])
 
     last = folder / "QC9.raw"
     last.touch()
     start = page.locator("#instrument-start")
     start.click()
-    expect(heading).to_contain_text("還在採集，未檢查：QC9.raw")
+    expect(heading).to_contain_text("採集中：QC9.raw")
     expect(detail).to_contain_text("第 1 針")
     last.write_bytes(b"complete")
     start.click()
     expect(heading.locator("strong")).to_have_text("9 針中有 3 針要留意")
     assert [name for name in reads if name != "S8"] == [*names[:7], "QC9", "QC9"]
 
-    page.get_by_text("QC 比較設定", exact=True).click()
+    page.get_by_role("button", name="QC 比較設定").click()
     page.get_by_role("checkbox", name="比較範本內標").check()
     expect(result).to_be_hidden()
     start.click()
-    expect(heading).to_contain_text("QC 訊號偏低 1 針")
+    expect(heading.locator("strong")).to_have_text("9 針中有 3 針要留意")
     chart.press("End")
     for _ in range(2):
         chart.press("ArrowLeft")

@@ -12,7 +12,7 @@ import csv
 import json
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
@@ -396,6 +396,7 @@ def _row(
         "name": row.raw_stem,
         "start": row.acquisition_start.isoformat(),
         "length_min": row.run_length_min,
+        "method": PureWindowsPath(row.header.instrument_method).stem,
         "idle_min": row.idle_min,
         "qc": qc,
         "mass_error": error,
@@ -504,8 +505,8 @@ def write_table(result: dict[str, Any], path: Path) -> None:
     """One row per injection, in the form Excel opens with its columns and Chinese."""
     labels = sorted({c["label"] for row in result["rows"] for c in row["channels"]})
     header = [
-        *("第幾針", "RAW", "開始", "長度 (min)", "距前一針 (min)", "要留意"),
-        *("質量偏移 (min)", "最大偏移 (ppm)", "掃描缺口 (min)", "無法檢查質量"),
+        *("第幾針", "RAW", "開始", "方法", "長度 (min)", "距前一針 (min)", "要留意"),
+        *("質量偏移 (min)", "單一區間最大偏移 (ppm)", "掃描缺口 (min)", "無法檢查質量"),
         "背景偏低 (min)",
         *(f"{n} {b} (%)" for n in result["labels"] for b in ("固定", "近期")),
         *(f"{label} {name}" for label in labels for name in CHANNEL_STATISTICS),
@@ -522,6 +523,7 @@ def write_table(result: dict[str, Any], path: Path) -> None:
                     row["order"],
                     row["name"],
                     row["start"],
+                    row["method"],
                     row["length_min"],
                     row["idle_min"],
                     "；".join(f["text"] for f in row["findings"]),

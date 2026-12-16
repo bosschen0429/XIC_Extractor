@@ -178,31 +178,27 @@
       <button type="button" data-tool="exclusion">DDA 排除清單</button>
     </nav>
     <section id="tool-instrument" class="tool-panel" aria-label="儀器檢查">
-      <p class="subtle">找出這批裡哪幾針上機時怪怪的。只讀 RAW，不改數值。</p>
       <form id="instrument-form">
-        <div class="path-line">
-          <label for="instrument-raw">RAW 資料夾</label>
-          <input id="instrument-raw" class="path" required data-analysis-idle />
-          <button type="button" data-browse="instrument-raw" aria-label="瀏覽 RAW 資料夾" data-analysis-idle>瀏覽</button>
-        </div>
-        <details id="instrument-options">
-          <summary>QC 比較設定</summary>
+        <label class="sr-only" for="instrument-raw">RAW 資料夾</label>
+        <input id="instrument-raw" class="path" placeholder="RAW 資料夾" required data-analysis-idle />
+        <button type="button" data-browse="instrument-raw" aria-label="瀏覽 RAW 資料夾" data-analysis-idle>瀏覽</button>
+        <button type="button" id="instrument-settings" class="icon-button" title="QC 比較設定"
+          aria-label="QC 比較設定" aria-expanded="false" aria-controls="instrument-options">
+          <svg class="icon"><use href="#i-sliders" /></svg>
+        </button>
+        <button type="button" id="instrument-start" class="primary" data-analysis-idle>
+          <svg class="icon"><use href="#i-play" /></svg>檢查
+        </button>
+        <div id="instrument-options" hidden>
           <label class="curation-inline" title="需同基質且等量加入內建範本內標，並在範本 RT 範圍內出峰">
             <input type="checkbox" id="instrument-istd" data-analysis-idle />
             比較範本內標
           </label>
-          <div class="path-line">
-            <label for="instrument-history">歷史 QC RAW</label>
-            <input id="instrument-history" class="path" placeholder="選其他批次已知正常的 QC，留空用本批最早四針" data-analysis-idle />
-            <button type="button" data-browse="instrument-history" data-kind="raw" aria-label="瀏覽歷史 QC" data-analysis-idle>瀏覽</button>
-          </div>
-        </details>
+          <label class="sr-only" for="instrument-history">歷史 QC RAW</label>
+          <input id="instrument-history" class="path" placeholder="歷史 QC RAW，留空用本批最早四針" data-analysis-idle />
+          <button type="button" data-browse="instrument-history" data-kind="raw" aria-label="瀏覽歷史 QC" data-analysis-idle>瀏覽</button>
+        </div>
       </form>
-      <div class="tool-run">
-        <button type="button" id="instrument-start" form="instrument-form" class="primary" data-analysis-idle>
-          <svg class="icon"><use href="#i-play" /></svg>檢查
-        </button>
-      </div>
       <p id="instrument-error" class="inline-status error" role="alert" hidden></p>
       <div class="job-slot" data-job-slot="instrument"></div>
       <section id="instrument-result" class="tool-result" aria-label="儀器檢查結果" hidden></section>
