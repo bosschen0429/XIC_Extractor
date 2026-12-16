@@ -249,6 +249,7 @@ def test_response_checks_completed_qc_injections_and_keeps_result_on_failure(
             0,
             0,
             -10 if number == 5 else 0,
+            ("D5", "DIOP 等", "DINCH"),
         )
 
     monkeypatch.setattr(response_series, "_measure_file", read)
@@ -276,6 +277,7 @@ def test_response_checks_completed_qc_injections_and_keeps_result_on_failure(
     expect(result.locator(".rs-values .rs-flag")).to_have_text(["-10.00", "0–5 min"])
     result.get_by_text("比值 (%)", exact=True).click()
     expect(result.locator(".rs-background")).to_contain_text("50%")
+    expect(result.locator(".rs-background")).to_contain_text("DINCH")
     expect(result).not_to_contain_text("內標")
     expect(result.locator(".status-summary")).to_contain_text("1 / 5 針有提醒")
     assert len(reads) == 6
@@ -375,6 +377,7 @@ def test_response_wide_readout_fits_many_low_background_spans_and_inherits_raw_d
             0,
             0,
             0,
+            ("D5", "DIOP 等", "DINCH"),
         )
 
     monkeypatch.setattr(response_series, "_measure_file", read)

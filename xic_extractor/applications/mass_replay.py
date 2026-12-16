@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict
+import re
+from dataclasses import asdict, replace
 from typing import TYPE_CHECKING, Any
 
 from xic_extractor.diagnostics.mass_monitor import (
     ALERT_PPM,
+    NANO_LC,
     OIL,
     TISSUE,
     WINDOW_SECONDS,
@@ -23,6 +25,11 @@ if TYPE_CHECKING:
     from xic_extractor.raw.binary_reader import InstrumentTrace
     from xic_extractor.raw.reader import ReplayMethod
     from xic_extractor.spectra.ms1_scan_index import MS1Scan
+
+PRESSURE_LABELS = ("Pump_Pressure psi", "NC_Pump_Pressure psi")
+COLUMN_LABELS = ("CC_Temp °C", "ColumnOven_Temp °C")
+_NANO_FILTER = re.compile(r"FTMS \+ p NSI Full ms \[([\d.]+)-([\d.]+)\]")
+MIN_NANO_REFERENCES = 4
 
 
 def _reading(
@@ -44,8 +51,8 @@ def replay_payload(
 ) -> dict[str, Any]:
     """Only completed windows are shown, including those without a consensus."""
     windows = list(mass_windows(scans, panel, end_min=end_min))
-    pressures = channel_medians(traces, "Pump_Pressure psi", len(windows))
-    temperatures = channel_medians(traces, "CC_Temp °C", len(windows))
+    pressures = channel_medians(traces, PRESSURE_LABELS, len(windows))
+    temperatures = channel_medians(traces, COLUMN_LABELS, len(windows))
     return {
         "panel": panel.label,
         "window_seconds": WINDOW_SECONDS,
@@ -69,6 +76,25 @@ def replay_payload(
     }
 
 
+def _nano_panel(method: ReplayMethod) -> ReferencePanel | None:
+    """Keep each scan range and calibration mode a separate comparison group."""
+    if len(method.filters) != 1:
+        return None
+    match = _NANO_FILTER.fullmatch(next(iter(method.filters)))
+    if match is None:
+        return None
+    low, high = float(match[1]), float(match[2])
+    references = tuple(r for r in NANO_LC.references if low < r.center < high)
+    if len(references) < MIN_NANO_REFERENCES:
+        return None
+    calibration = " · Easy-IC" if method.easy_ic else ""
+    return replace(
+        NANO_LC,
+        label=f"{NANO_LC.label} {low:g}–{high:g} m/z{calibration}",
+        references=references,
+    )
+
+
 def reference_panel(method: ReplayMethod, end: float) -> ReferencePanel:
     if method.model != "Orbitrap Fusion Lumos":
         raise ValueError("目前只支援 Orbitrap Fusion Lumos。")
@@ -82,6 +108,8 @@ def reference_panel(method: ReplayMethod, end: float) -> ReferencePanel:
         "FTMS + p ESI Full ms [240.0000-1000.0000]"
     }:
         return TISSUE
+    if (panel := _nano_panel(method)) is not None:
+        return panel
     raise ValueError("這支 RAW 的 MS1 掃描或校正設定不在支援的參考組內。")
 
 

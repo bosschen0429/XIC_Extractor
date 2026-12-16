@@ -11,7 +11,7 @@ from xic_extractor.configuration.execution_profile import load_execution_profile
 from xic_extractor.configuration.paths import targets_template_path
 from xic_extractor.configuration.settings import default_extraction_config
 from xic_extractor.configuration.targets import read_istd_targets
-from xic_extractor.diagnostics.mass_monitor import BACKGROUND_CHANNELS, WINDOW_SECONDS
+from xic_extractor.diagnostics.mass_monitor import WINDOW_SECONDS
 from xic_extractor.diagnostics.response_monitor import (
     BACKGROUND_PERCENT,
     BIN_MINUTES,
@@ -139,6 +139,10 @@ def _measure_file(
         sum(w.scan_count == 0 for w in windows),
         sum(w.alert for w in windows),
         max((w.ppm for w in windows if w.ppm is not None), key=abs, default=None),
+        tuple(
+            candidate.label if candidate else f"m/z {mz:.4f}"
+            for mz, candidate in panel.background
+        ),
     )
 
 
@@ -223,10 +227,6 @@ class ResponseSeries:
             raw_dir=str(folder),
             reference_file=str(historical) if historical else "",
             labels=[t.label for t in targets],
-            background_labels=[
-                candidate.label if candidate else f"m/z {mz:.4f}"
-                for mz, candidate in BACKGROUND_CHANNELS
-            ],
             window_seconds=WINDOW_SECONDS,
             rows=rows,
             skipped=skipped,

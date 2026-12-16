@@ -26,6 +26,7 @@ def injection(i, areas):
         0,
         0,
         None,
+        (),
     )
 
 

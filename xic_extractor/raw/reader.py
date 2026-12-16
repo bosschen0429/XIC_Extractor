@@ -91,6 +91,9 @@ class ReplayMethod:
     gradient: tuple[tuple[float, float], ...]
 
 
+_ANALYTICAL_PUMPS = ("PumpModule.Pump.%B.Value:", "PumpModule.NC_Pump.%B.Value:")
+
+
 def _pump_gradient(lines: list[str]) -> tuple[tuple[float, float], ...]:
     """Nominal %B at method time points, never measured solvent composition."""
     points: list[tuple[float, float]] = []
@@ -98,10 +101,8 @@ def _pump_gradient(lines: list[str]) -> tuple[tuple[float, float], ...]:
     for line in lines:
         if match := re.fullmatch(r"(\d+(?:\.\d+)?) \[min\](?: .*)?", line):
             minute = float(match[1])
-        elif line.startswith("PumpModule.Pump.%B.Value:"):
-            value = re.fullmatch(
-                r"PumpModule\.Pump\.%B\.Value:\s*(\d+(?:\.\d+)?) \[%\]", line
-            )
+        elif line.startswith(_ANALYTICAL_PUMPS):
+            value = re.fullmatch(r"[^:]+:\s*(\d+(?:\.\d+)?) \[%\]", line)
             if (
                 minute is None
                 or not value

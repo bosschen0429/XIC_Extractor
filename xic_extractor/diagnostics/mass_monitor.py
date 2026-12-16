@@ -49,6 +49,7 @@ class ReferencePanel:
 
     label: str
     references: tuple[ReferenceIon, ...]
+    background: tuple[tuple[float, BackgroundCandidate | None], ...]
     supplemental: tuple[ReferenceIon, ...] = ()
 
 
@@ -79,7 +80,8 @@ _SODIUM_FORMATE = BackgroundCandidate(
 
 
 _PHTHALATE_MZ = 391.284286
-BACKGROUND_CHANNELS = (
+_DINCH_MZ = 425.362537
+_LC_BACKGROUND = (
     (371.10227966308594, _D5),
     (252.1098747253418, None),
     (_PHTHALATE_MZ, _PHTHALATES),
@@ -95,6 +97,7 @@ OIL = ReferencePanel(
         ReferenceIon(425.362149837, 425.363464355, _DINCH),
         ReferenceIon(470.419534592, 470.421554565),
     ),
+    _LC_BACKGROUND,
 )
 TISSUE = ReferencePanel(
     "240–1000 m/z",
@@ -106,12 +109,29 @@ TISSUE = ReferencePanel(
         ReferenceIon(430.915891334, 430.915374756, _SODIUM_FORMATE),
         ReferenceIon(509.850182797, 509.850494385),
     ),
+    _LC_BACKGROUND,
     (
         ReferenceIon(252.109350348, 252.110000610),
         ReferenceIon(741.752014160, 741.752014160),
         ReferenceIon(321.131912231, 321.131912231),
         ReferenceIon(815.713282180, 815.713348389),
         ReferenceIon(277.973260369, 277.972946166),
+    ),
+)
+
+NANO_LC = ReferencePanel(
+    "nanoLC",
+    (
+        ReferenceIon(371.101233, 371.101242065, _D5),
+        ReferenceIon(_PHTHALATE_MZ, 391.284271240, _PHTHALATES),
+        ReferenceIon(297.082443, 297.082550049, _D4),
+        ReferenceIon(355.069933, 355.069976807, _D5_FRAGMENT),
+        ReferenceIon(_DINCH_MZ, 425.362625122, _DINCH),
+    ),
+    (
+        (371.101233, _D5),
+        (_PHTHALATE_MZ, _PHTHALATES),
+        (_DINCH_MZ, _DINCH),
     ),
 )
 
@@ -135,10 +155,10 @@ class MassWindow:
 
 
 def channel_medians(
-    traces: tuple[InstrumentTrace, ...], label: str, count: int
+    traces: tuple[InstrumentTrace, ...], labels: tuple[str, ...], count: int
 ) -> list[float | None]:
     """Use only observations in each complete window, without filling gaps."""
-    matches = [trace for trace in traces if trace.label == label]
+    matches = [trace for trace in traces if trace.label in labels]
     if len(matches) != 1:
         return [None] * count
     trace = matches[0]

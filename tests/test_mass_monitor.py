@@ -18,6 +18,7 @@ from xic_extractor.spectra.ms1_scan_index import MS1Scan
 PANEL = ReferencePanel(
     "test",
     (ReferenceIon(300, 300), ReferenceIon(400, 400), ReferenceIon(500, 500)),
+    (),
     (ReferenceIon(600, 600),),
 )
 
@@ -108,6 +109,77 @@ def test_sparse_tissue_windows_need_support_outside_the_741_isotope_series():
     assert a.ppm is None
     assert b.ppm == pytest.approx(12, abs=0.001)
     assert not b.alert and c.alert
+
+
+NANO_METHOD = """Orbitrap Fusion Lumos Method Summary
+0.000 [min] Run
+PumpModule.LoadingPump.%B.Value: 50.0 [%]
+PumpModule.NC_Pump.%B.Value: 1.0 [%]
+39.200 [min]
+PumpModule.NC_Pump.%B.Value: 30.0 [%]
+70.100 [min]
+PumpModule.NC_Pump.%B.Value: 1.0 [%]
+"""
+
+
+@pytest.mark.parametrize(
+    ("filters", "ions", "label"),
+    [
+        (["125.0000-600.0000"], 5, "nanoLC 125–600 m/z"),
+        (["300.0000-1000.0000"], 4, "nanoLC 300–1000 m/z"),
+        (["400.0000-1000.0000"], None, None),
+        (["197.0777-700.0000", "140.0000-600.0000"], None, None),
+    ],
+)
+def test_nano_lc_uses_its_own_references_and_analytical_pump(
+    tmp_path: Path, monkeypatch, filters, ions, label
+):
+    from types import SimpleNamespace
+
+    from xic_extractor.applications.mass_replay import reference_panel
+    from xic_extractor.raw import reader
+
+    path = tmp_path / "nano.raw"
+    path.touch()
+    items = [
+        SimpleNamespace(
+            MSOrder=1, ToString=lambda span=span: f"FTMS + p NSI Full ms [{span}]"
+        )
+        for span in filters
+    ]
+    raw = SimpleNamespace(
+        InAcquisition=False,
+        GetFilters=lambda: items,
+        GetInstrumentData=lambda: SimpleNamespace(Model="Orbitrap Fusion Lumos"),
+        InstrumentMethodsCount=1,
+        GetInstrumentMethod=lambda _: NANO_METHOD,
+        Dispose=lambda: None,
+    )
+    monkeypatch.setattr(
+        reader, "_open_vendor_raw", lambda *args: (raw, SimpleNamespace(ms1_order=1))
+    )
+    with reader.open_raw(path, tmp_path) as handle:
+        method = handle.completed_ms1_method()
+    assert method.gradient == ((0.0, 1.0), (39.2, 30.0), (70.1, 1.0))
+    if ions is None:
+        with pytest.raises(ValueError, match="參考組"):
+            reference_panel(method, 70.1)
+        return
+    panel = reference_panel(method, 70.1)
+    assert (len(panel.references), panel.label) == (ions, label)
+
+
+def test_nano_lc_readings_come_from_the_analytical_pump_and_oven():
+    from xic_extractor.raw.reader import InstrumentTrace
+
+    at = np.array([0.1])
+    traces = (
+        InstrumentTrace("LoadingPump_Pressure psi", np.array([5.0]), at),
+        InstrumentTrace("NC_Pump_Pressure psi", np.array([3800.0]), at),
+        InstrumentTrace("ColumnOven_Temp °C", np.array([35.0]), at),
+    )
+    (window,) = replay_payload(PANEL, [], 0.25, traces, ())["windows"]
+    assert (window["pressure_psi"], window["temperature_c"]) == (3800, 35)
 
 
 @pytest.mark.parametrize("minutes", [0.5, 25, 120])

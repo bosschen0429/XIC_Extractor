@@ -88,7 +88,7 @@ function backgroundTable(data, row) {
   const times = row.background.map((_, i) => i * data.bin_minutes);
   const { wrap, body } = scrollTable(["RT (min)", ...times.map(t => `${t}–${t + data.bin_minutes}`)]);
   wrap.classList.add("rs-background");
-  data.background_labels.forEach((name, j) => {
+  row.background_labels.forEach((name, j) => {
     const tr = body.insertRow();
     tr.append(el("th", name));
     for (const segment of row.background) tr.append(reading(segment[j], data.background_percent));

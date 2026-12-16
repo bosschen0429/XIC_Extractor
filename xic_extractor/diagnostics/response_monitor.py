@@ -10,7 +10,6 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from xic_extractor.diagnostics.mass_monitor import (
-    BACKGROUND_CHANNELS,
     MIN_SCANS,
     SEARCH_PPM,
     WINDOW_SECONDS,
@@ -43,6 +42,7 @@ class Injection:
     scan_gaps: int
     shift_windows: int
     max_ppm: float | None
+    background_labels: tuple[str, ...]
 
     @property
     def group(self) -> tuple[str, tuple[tuple[float, float], ...]]:
@@ -58,10 +58,10 @@ def response_traces(
     """Use measured drift to locate standards, never to modify the input spectra."""
     windows = list(mass_windows(scans, panel, end_min=end))
     times = np.array([s.rt for s in scans])
-    centers = np.array([t.mz for t in targets] + [mz for mz, _ in BACKGROUND_CHANNELS])
+    centers = np.array([t.mz for t in targets] + [mz for mz, _ in panel.background])
     tol = np.array(
         [mz_tolerance_da(t.mz, t.ppm_tol) for t in targets]
-        + [mz_tolerance_da(mz, SEARCH_PPM) for mz, _ in BACKGROUND_CHANNELS]
+        + [mz_tolerance_da(mz, SEARCH_PPM) for mz, _ in panel.background]
     )
     shifted = np.tile(centers, (len(windows), 1))
     for index, window in enumerate(windows):
@@ -87,7 +87,7 @@ def background_levels(
     for start in range(0, int(end), BIN_MINUTES):
         a, b = times.searchsorted([start, start + BIN_MINUTES])
         if b - a < MIN_SCANS:
-            background.append((None,) * len(BACKGROUND_CHANNELS))
+            background.append((None,) * background_traces.shape[1])
             continue
         level = []
         for trace in background_traces[a:b].T:
@@ -168,6 +168,7 @@ def _compare(
         recent_names=[r.name for r in recent],
         background_low=dim,
         background=profile,
+        background_labels=row.background_labels,
         background_count=usable,
         scan_gaps=row.scan_gaps,
         shift_windows=row.shift_windows,
