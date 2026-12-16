@@ -120,8 +120,8 @@ function plot(svg, seek, data, flagged, index, gutter) {
   const level = (v, min, max) => lcBottom - (lcBottom - lcTop) * (max > min ? (v - min) / (max - min) : 0.5);
   if (hasLc) marks.push(line(pad, lcBottom, x(last), lcBottom, "mr-line"));
   const schedule = data.gradient.filter(([rt]) => rt * 60 <= last);
-  const atEnd = scheduledPercent(data.gradient, last / 60);
-  if (atEnd != null) schedule.push([last / 60, atEnd]);
+  if (schedule.length < data.gradient.length)
+    schedule.push([last / 60, scheduledPercent(data.gradient, last / 60)]);
   if (data.gradient.length > 1)
     marks.push(line(x(last) - 16, lcTop - 16, x(last), lcTop - 16, "mr-gradient"),
       label(x(last) - 22, lcTop - 12, "%B", "end"),
