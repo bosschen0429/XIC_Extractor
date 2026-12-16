@@ -10,7 +10,7 @@ import {
 } from "./analysis_samples.js";
 import { renderStatisticsResult } from "./analysis_statistics.js";
 import { openTools, toolJobs, toolShown } from "./analysis_tools.js";
-import { responseWarnings } from "./response_monitor.js";
+import { instrumentHeadline } from "./instrument_check.js";
 import { createAnalysisSession } from "./analysis_session.js";
 import {
   dirty,
@@ -53,9 +53,7 @@ const jobNames = {
   samples: "讀取樣本資訊",
   curation: "整理矩陣",
   exclusion: "DDA 排除清單",
-  timeline: "LC 狀態",
-  replay: "單針 MS1 偏移",
-  response: "QC 訊號穩定性",
+  instrument: "儀器檢查",
   statistics: "統計",
 };
 const jobPage = { targeted: "targeted", curation: "untargeted", statistics: "untargeted" };
@@ -204,12 +202,8 @@ async function completeJob(snapshot, job, resumed) {
       curationPublished(snapshot.results.curation);
       if (!curationResultShown())
         done(`整理矩陣完成：${snapshot.results.curation.output_dir}`);
-    } else if (job.kind === "response" && !showingTool) {
-      const result = snapshot.results.response;
-      const latest = result.rows.at(-1);
-      const warnings = latest && responseWarnings(latest);
-      if (warnings && !result.waiting.length)
-        status(`${latest.name} · ${warnings}，請查看「QC 訊號穩定性」。`);
+    } else if (job.kind === "instrument" && !showingTool) {
+      done(`儀器檢查完成：${instrumentHeadline(snapshot.results.instrument)}。`);
     } else if (job.kind !== "samples" && !showingTool) {
       done(`${jobNames[job.kind]}完成。`);
     }

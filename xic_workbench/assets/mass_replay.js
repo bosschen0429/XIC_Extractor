@@ -1,10 +1,10 @@
 import { button, el as element, scrollTable, svgNode, ui } from "./analysis_ui.js";
 
 const minutes = (seconds) => (seconds / 60).toFixed(2);
-export const warningPpm = 10;
-export const isHigh = (ppm) => ppm != null && Math.abs(ppm) >= warningPpm;
+const warningPpm = 10;
+const isHigh = (ppm) => ppm != null && Math.abs(ppm) >= warningPpm;
 const ionWarning = (w) => !isHigh(w.ppm) && w.ions.some(isHigh);
-export function signed(n) {
+function signed(n) {
   if (n == null) return "—";
   const digits = !isHigh(n) && isHigh(Number(n.toFixed(2))) ? 3 : 2;
   return (n > 0 ? "+" : "") + n.toFixed(digits);

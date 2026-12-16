@@ -1,7 +1,7 @@
 """Produce read-only RAW injection chronology for diagnostics and offline readers.
 
-The Workbench Tools page runs the same publisher; see
-``xic_extractor.applications.injection_timeline`` for what it reads and writes.
+The Workbench instrument check shares the same channel review; see
+``xic_extractor.diagnostics.injection_timeline`` for what it reads and writes.
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ import json
 from dataclasses import asdict
 from pathlib import Path
 
-from xic_extractor.applications.injection_timeline import (
+from xic_extractor.diagnostics.injection_timeline import (
     check_inputs,
     publish_injection_timeline,
 )

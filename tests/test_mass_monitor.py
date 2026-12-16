@@ -1,11 +1,13 @@
 """Known centroid offsets, timing boundaries and the no-decision contract."""
 
+import json
 from pathlib import Path
 
 import numpy as np
 import pytest
 
-from xic_extractor.applications.mass_replay import replay_payload, replay_raw
+from xic_extractor.applications.instrument_check import measure_injection
+from xic_extractor.applications.mass_replay import replay_payload
 from xic_extractor.diagnostics.mass_monitor import (
     NANO_LC,
     OIL,
@@ -73,7 +75,8 @@ def test_lc_samples_keep_their_own_clock_when_ms1_or_reference_ions_are_missing(
         ),
     )
     scans = [*block(0, 300), *block(2, 300, 400, count=1)]
-    a, b, c = replay_payload(PANEL, scans, 0.75, traces, ())["windows"]
+    read = list(mass_windows(scans, PANEL, end_min=0.75))
+    a, b, c = replay_payload(PANEL, read, traces, ())["windows"]
     assert a["ppm"] is None
     assert (a["scan_count"], a["last_scan"], a["interval_s"]) == (3, 2, 1)
     assert (a["pressure_psi"], a["temperature_c"]) == (2000, 29)
@@ -200,7 +203,8 @@ def test_nano_lc_readings_come_from_the_analytical_pump_and_oven():
         InstrumentTrace("NC_Pump_Pressure psi", np.array([3800.0]), at),
         InstrumentTrace("ColumnOven_Temp °C", np.array([35.0]), at),
     )
-    (window,) = replay_payload(PANEL, [], 0.25, traces, ())["windows"]
+    empty = list(mass_windows([], PANEL, end_min=0.25))
+    (window,) = replay_payload(PANEL, empty, traces, ())["windows"]
     assert (window["pressure_psi"], window["temperature_c"]) == (3800, 35)
 
 
@@ -211,7 +215,7 @@ def test_replay_covers_the_whole_run_at_any_acquisition_length(
     path = tmp_path / "sample.raw"
     path.touch()
     _replay_source(monkeypatch, minutes)
-    data = replay_raw(path, tmp_path)
+    data = json.loads(measure_injection(path, tmp_path).replay)
     assert data["panel"] == OIL.label
     assert data["windows"][-1]["end"] == minutes * 60
     assert data["windows"][-1]["ppm"] == pytest.approx(12)
@@ -222,14 +226,14 @@ def test_run_without_a_complete_window_is_reported(tmp_path: Path, monkeypatch):
     path.touch()
     _replay_source(monkeypatch, 0.2)
     with pytest.raises(ValueError, match="不足 15 秒"):
-        replay_raw(path, tmp_path)
+        measure_injection(path, tmp_path)
 
 
 def _replay_source(monkeypatch, minutes):
     from contextlib import nullcontext
     from types import SimpleNamespace
 
-    from xic_extractor.applications import mass_replay
+    from xic_extractor.applications import instrument_check
     from xic_extractor.raw.reader import ReplayMethod
 
     method = ReplayMethod(
@@ -246,8 +250,10 @@ def _replay_source(monkeypatch, minutes):
             block(int(minutes * 4) - 1, *masses)
         ),
     )
-    monkeypatch.setattr(mass_replay, "open_raw", lambda *_: nullcontext(raw))
-    monkeypatch.setattr(mass_replay, "read_raw_instrument_traces", lambda *a, **kw: ())
+    monkeypatch.setattr(instrument_check, "open_raw", lambda *_: nullcontext(raw))
+    monkeypatch.setattr(
+        instrument_check, "read_raw_instrument_traces", lambda *a, **kw: ()
+    )
 
 
 @pytest.mark.parametrize(
@@ -282,5 +288,5 @@ def test_incompatible_raw_is_closed_before_reading_spectra(
         reader, "_open_vendor_raw", lambda *args: (raw, SimpleNamespace(ms1_order=1))
     )
     with pytest.raises(ValueError, match=reason):
-        replay_raw(path, tmp_path)
+        measure_injection(path, tmp_path)
     assert closed == [True]

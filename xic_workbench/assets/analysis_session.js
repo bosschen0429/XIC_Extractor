@@ -14,7 +14,7 @@ function freezeSnapshot(value) {
 
 const running = (job) => ["running", "cancelling"].includes(job?.status);
 const terminal = (job) => job && !running(job);
-const readingJob = (job) => running(job) && ["samples", "replay"].includes(job.kind);
+const readingJob = (job) => running(job) && job.kind === "samples";
 
 export function createAnalysisSession(
   initial,

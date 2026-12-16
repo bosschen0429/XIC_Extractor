@@ -13,7 +13,6 @@ from xic_extractor.diagnostics.mass_monitor import (
     MIN_SCANS,
     SEARCH_PPM,
     WINDOW_SECONDS,
-    mass_windows,
 )
 from xic_extractor.mass_accuracy import mz_tolerance_da, ppm_scale_factor
 
@@ -39,9 +38,6 @@ class Injection:
     gradient: tuple[tuple[float, float], ...]
     areas: tuple[float | None, ...]
     background: tuple[tuple[float | None, ...], ...]
-    scan_gaps: int
-    shift_windows: int
-    max_ppm: float | None
     background_labels: tuple[str, ...]
 
     @property
@@ -52,11 +48,10 @@ class Injection:
 def response_traces(
     scans: Sequence[MS1Scan],
     panel: ReferencePanel,
-    end: float,
+    windows: Sequence[MassWindow],
     targets: Sequence[Target],
-) -> tuple[np.ndarray, np.ndarray, list[MassWindow]]:
+) -> tuple[np.ndarray, np.ndarray]:
     """Use measured drift to locate standards, never to modify the input spectra."""
-    windows = list(mass_windows(scans, panel, end_min=end))
     times = np.array([s.rt for s in scans])
     centers = np.array([t.mz for t in targets] + [mz for mz, _ in panel.background])
     tol = np.array(
@@ -77,7 +72,7 @@ def response_traces(
         single = np.flatnonzero(right == left + 1)
         vals = scan.intensities[left[single]]
         traces[i, single] = np.where(np.isfinite(vals) & (vals > 0), vals, 0)
-    return times, traces, windows
+    return times, traces
 
 
 def background_levels(
@@ -170,9 +165,6 @@ def _compare(
         background=profile,
         background_labels=row.background_labels,
         background_count=usable,
-        scan_gaps=row.scan_gaps,
-        shift_windows=row.shift_windows,
-        max_ppm=row.max_ppm,
     )
 
 

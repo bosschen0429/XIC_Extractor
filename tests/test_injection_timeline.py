@@ -7,7 +7,7 @@ import pytest
 
 from tests.injection_timeline_fixtures import BASE, header
 from tools.diagnostics import build_injection_timeline as cli
-from xic_extractor.applications import injection_timeline as publisher
+from xic_extractor.diagnostics import injection_timeline as publisher
 from xic_extractor.diagnostics.injection_timeline_review import (
     PerturbationPolicy,
     compare_sequence,
@@ -287,7 +287,7 @@ def test_a_trace_start_is_compared_with_neighbours_that_ran_the_same_method() ->
 def test_a_channel_start_far_outside_the_batch_spread_asks_for_attention() -> None:
     """Twelve injections of one method start within a tenth of a degree; one
     starts six degrees warm, as after a hot method, and only it is unusual."""
-    from xic_extractor.applications.injection_timeline import attention
+    from xic_extractor.diagnostics.injection_timeline import attention
 
     rows = build_injection_timeline(
         [header(f"s{i:02d}", 70 * i, 60) for i in range(12)]
