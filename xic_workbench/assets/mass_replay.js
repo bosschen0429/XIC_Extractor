@@ -16,6 +16,13 @@ function warningLabel(w) {
 const refLabel = (data, i, extra = "補充 · 未指認") =>
   i >= data.primary_count ? extra : data.references[i].candidate?.label ?? "未指認";
 
+function scheduledPercent(gradient, rt) {
+  const i = gradient.findIndex(([time]) => time >= rt);
+  if (i <= 0) return null;
+  const [start, from] = gradient[i-1], [end, to] = gradient[i];
+  return from + (to - from) * (end > start ? (rt - start) / (end - start) : 1);
+}
+
 function instrumentReadings(host, windows, gradient) {
   const lc = element("div"), scans = element("div");
   const pressure = element("strong"), percent = element("span", undefined, "subtle");
@@ -27,12 +34,8 @@ function instrumentReadings(host, windows, gradient) {
   const blank = "\u00a0";
   return (w) => {
     pressure.textContent = w.pressure_psi == null ? blank : ui.fmt(w.pressure_psi, 0) + " psi";
-    const i = gradient.findIndex(([rt]) => rt * 60 >= w.end);
-    if (i > 0) {
-      const [start, from] = gradient[i-1], [end, to] = gradient[i];
-      const share = end > start ? (w.end / 60 - start) / (end - start) : 1;
-      percent.textContent = ui.fmt(from + (to - from) * share, 1) + " %B";
-    } else percent.textContent = blank;
+    const scheduled = scheduledPercent(gradient, w.end / 60);
+    percent.textContent = scheduled == null ? blank : ui.fmt(scheduled, 1) + " %B";
     count.textContent = w.scan_count + " 張";
   };
 }
@@ -98,7 +101,9 @@ function plot(svg, seek, data, flagged, index, gutter) {
     marks.push(line(pad, y(threshold), x(last), y(threshold), "mr-threshold"));
     tick(threshold);
   }
-  for (let sec = 0; sec <= last; sec += width < 540 ? 900 : 600)
+  const interval = [60, 120, 300, 600, 900, 1200, 1800]
+    .find((sec) => last / sec <= (width < 540 ? 4 : 6)) ?? 3600;
+  for (let sec = 0; sec <= last; sec += interval)
     marks.push(svgNode("text", {x:x(sec), y:base+21, "text-anchor":"middle"}, sec / 60));
   const label = (px, py, value, anchor = "start", cls = "") =>
     svgNode("text", {x:px, y:py, "text-anchor":anchor, class:cls}, value);
@@ -114,11 +119,14 @@ function plot(svg, seek, data, flagged, index, gutter) {
     line(0, lcTop + title[1] - 4, 0, lcTop + title[1] - 4, "mr-trace")];
   const level = (v, min, max) => lcBottom - (lcBottom - lcTop) * (max > min ? (v - min) / (max - min) : 0.5);
   if (hasLc) marks.push(line(pad, lcBottom, x(last), lcBottom, "mr-line"));
+  const schedule = data.gradient.filter(([rt]) => rt * 60 <= last);
+  const atEnd = scheduledPercent(data.gradient, last / 60);
+  if (atEnd != null) schedule.push([last / 60, atEnd]);
   if (data.gradient.length > 1)
     marks.push(line(x(last) - 16, lcTop - 16, x(last), lcTop - 16, "mr-gradient"),
       label(x(last) - 22, lcTop - 12, "%B", "end"),
       label(x(last) + 7, lcTop + 4, 100), label(x(last) + 7, lcBottom + 4, 0), svgNode("path", {
-      d:data.gradient.map(([rt, b], i) => (i ? "L" : "M") + x(rt * 60) + " " + level(b, 0, 100)).join(""),
+      d:schedule.map(([rt, b], i) => (i ? "L" : "M") + x(rt * 60) + " " + level(b, 0, 100)).join(""),
       class:"mr-gradient",
     }));
   marks.push(heading(wide ? top + 4 : 14, "偏移 (ppm)"));

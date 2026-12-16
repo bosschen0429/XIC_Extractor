@@ -177,6 +177,20 @@ def test_sparse_standards_and_background_do_not_create_false_loss():
     ]
 
 
+def test_shorter_acquisitions_compare_only_the_background_they_recorded():
+    full = ((100, 100, 100),) * 3
+    series = [
+        replace(injection(i, []), background=full[:1] if i == 0 else full)
+        for i in range(4)
+    ]
+    series.append(replace(injection(4, []), background=((40, 40, 100),) * 3))
+    rows = compare_response(series)
+    assert rows[-1]["background_low"] == [0, 5, 10]
+    against_short = compare_response(series[1:], series[0])[-1]
+    assert against_short["background_low"] == [0]
+    assert against_short["background_count"] == 1
+
+
 def test_monitor_uses_only_qc_files_and_waits_for_complete_files(tmp_path, monkeypatch):
     from contextlib import nullcontext
     from types import SimpleNamespace

@@ -70,8 +70,10 @@ def replay_payload(
 
 
 def reference_panel(method: ReplayMethod, end: float) -> ReferencePanel:
-    if method.model != "Orbitrap Fusion Lumos" or abs(end - 60.0) > 0.1:
-        raise ValueError("目前只支援約 60 分鐘的 Orbitrap Fusion Lumos 方法。")
+    if method.model != "Orbitrap Fusion Lumos":
+        raise ValueError("目前只支援 Orbitrap Fusion Lumos。")
+    if end * 60 < WINDOW_SECONDS:
+        raise ValueError(f"採集時間不足 {WINDOW_SECONDS} 秒，沒有完整區間可判讀。")
     if method.easy_ic and method.filters == {
         "FTMS + p ESI Full ms [197.0777-800.0000]"
     }:

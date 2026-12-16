@@ -7,6 +7,7 @@ import pytest
 
 from xic_extractor.applications.mass_replay import replay_payload, replay_raw
 from xic_extractor.diagnostics.mass_monitor import (
+    OIL,
     TISSUE,
     ReferenceIon,
     ReferencePanel,
@@ -107,6 +108,52 @@ def test_sparse_tissue_windows_need_support_outside_the_741_isotope_series():
     assert a.ppm is None
     assert b.ppm == pytest.approx(12, abs=0.001)
     assert not b.alert and c.alert
+
+
+@pytest.mark.parametrize("minutes", [0.5, 25, 120])
+def test_replay_covers_the_whole_run_at_any_acquisition_length(
+    tmp_path: Path, monkeypatch, minutes
+):
+    path = tmp_path / "sample.raw"
+    path.touch()
+    _replay_source(monkeypatch, minutes)
+    data = replay_raw(path, tmp_path)
+    assert data["panel"] == OIL.label
+    assert data["windows"][-1]["end"] == minutes * 60
+    assert data["windows"][-1]["ppm"] == pytest.approx(12)
+
+
+def test_run_without_a_complete_window_is_reported(tmp_path: Path, monkeypatch):
+    path = tmp_path / "sample.raw"
+    path.touch()
+    _replay_source(monkeypatch, 0.2)
+    with pytest.raises(ValueError, match="不足 15 秒"):
+        replay_raw(path, tmp_path)
+
+
+def _replay_source(monkeypatch, minutes):
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+
+    from xic_extractor.applications import mass_replay
+    from xic_extractor.raw.reader import ReplayMethod
+
+    method = ReplayMethod(
+        "Orbitrap Fusion Lumos",
+        {"FTMS + p ESI Full ms [197.0777-800.0000]"},
+        True,
+        ((0.0, 5.0), (minutes, 95.0)),
+    )
+    masses = [ref.baseline * (1 + 12e-6) for ref in OIL.references[:2]]
+    raw = SimpleNamespace(
+        completed_ms1_method=lambda: method,
+        acquisition_rt_bounds=lambda: (0, minutes),
+        read_ms1_scan_index=lambda *, centroid: list(
+            block(int(minutes * 4) - 1, *masses)
+        ),
+    )
+    monkeypatch.setattr(mass_replay, "open_raw", lambda *_: nullcontext(raw))
+    monkeypatch.setattr(mass_replay, "read_raw_instrument_traces", lambda *a, **kw: ())
 
 
 @pytest.mark.parametrize(

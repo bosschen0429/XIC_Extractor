@@ -203,7 +203,7 @@
       <section id="timeline-result" class="tool-result" aria-label="LC 狀態結果" hidden></section>
     </section>
     <section id="tool-replay" class="tool-panel" aria-label="單針 MS1 偏移" hidden>
-      <p class="subtle">僅供排查 · Lumos 60 分鐘正離子 Full MS</p>
+      <p class="subtle">僅供排查 · Lumos 正離子 Full MS</p>
       <form id="replay-form">
           <div class="path-line">
             <label for="replay-file">RAW 檔案</label>
@@ -222,14 +222,14 @@
       <section id="replay-result" class="tool-result" aria-label="單針 MS1 偏移結果" hidden></section>
     </section>
     <section id="tool-response" class="tool-panel" aria-label="QC 訊號穩定性" hidden>
-      <p class="subtle">僅供排查 · Lumos 60 分鐘正離子 Full MS</p>
+      <p class="subtle">僅供排查 · Lumos 正離子 Full MS</p>
       <form id="response-form">
           <div class="path-line">
             <label for="response-folder">監測資料夾</label>
             <input id="response-folder" class="path" placeholder="依檔名找出 QC，例如 pooled_QC1、QC_sample_1" required data-analysis-idle />
             <button type="button" data-browse="response-folder" aria-label="瀏覽監測資料夾" data-analysis-idle>瀏覽</button>
           </div>
-          <label class="curation-inline" title="需同基質且等量加入內建範本內標">
+          <label class="curation-inline" title="需同基質且等量加入內建範本內標，並在範本 RT 範圍內出峰">
             <input type="checkbox" id="response-istd" data-analysis-idle />
             比較範本內標
           </label>
