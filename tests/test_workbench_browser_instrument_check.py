@@ -62,8 +62,7 @@ def test_column_and_pump_are_checked_without_rawfilereader(
         monkeypatch, (InstrumentTrace("CC_Temp °C", np.array([32.0, 29.0, 26.0])),)
     )
     result = _check(workbench, folder)
-    expect(result.locator(".ic-head strong").first).to_have_text("2 針中有 1 針要留意")
-    expect(result.locator(".ic-head").first).to_contain_text("2 針無法檢查質量")
+    expect(result.locator(".ic-head").first).not_to_contain_text("針")
     expect(
         result.get_by_role("button", name=re.compile("RawFileReader"))
     ).to_be_visible()
@@ -144,7 +143,6 @@ def test_selected_injection_replays_its_shift_and_ions(
     _channels(monkeypatch, traces)
     page = workbench
     checked = _check(page, folder)
-    expect(checked.locator(".ic-head strong").first).to_have_text("1 針中有 1 針要留意")
     result = checked.get_by_role("region", name="選到的針")
     slider = page.get_by_role("slider", name="回放時間")
     expect(slider).to_have_value("1")
@@ -286,15 +284,13 @@ def test_batch_check_leads_to_each_flagged_injection_and_keeps_results_on_failur
     monkeypatch.setattr(instrument_check, "measure_injection", measure)
     result = _check(page, folder)
     heading = result.locator(".ic-head").first
-    expect(heading.locator("strong")).to_have_text("8 針中有 3 針要留意")
-    expect(heading).to_contain_text("1 針無法檢查質量")
+    expect(heading).to_have_text("無管柱與泵壓紀錄下載表格")
     detail = result.get_by_role("region", name="選到的針")
     reasons = detail.get_by_role("listitem")
     expect(detail).to_contain_text("第 5 針")
     expect(reasons).to_have_text(["質量偏移 2 分鐘，最多 +12.5 ppm"])
     chart = result.get_by_role("slider", name="選擇要看的針")
     expect(chart.locator(".ic-unread")).to_have_count(1)
-    expect(heading).to_contain_text("掃描設定不支援")
     expect(chart).to_contain_text("質量偏移2 針")
     expect(chart).to_contain_text("訊號強度 1 針")
     expect(chart).not_to_contain_text("泵壓")
@@ -326,14 +322,14 @@ def test_batch_check_leads_to_each_flagged_injection_and_keeps_results_on_failur
     expect(detail).to_contain_text("第 1 針")
     last.write_bytes(b"complete")
     start.click()
-    expect(heading.locator("strong")).to_have_text("9 針中有 3 針要留意")
+    expect(chart).to_have_attribute("aria-valuemax", "9")
     assert [name for name in reads if name != "S8"] == [*names[:7], "QC9", "QC9"]
 
     page.get_by_role("button", name="QC 比較設定").click()
     page.get_by_role("checkbox", name="比較範本內標").check()
     expect(result).to_be_hidden()
     start.click()
-    expect(heading.locator("strong")).to_have_text("9 針中有 3 針要留意")
+    expect(chart).to_have_attribute("aria-valuemax", "9")
     chart.press("End")
     for _ in range(2):
         chart.press("ArrowLeft")
@@ -349,7 +345,7 @@ def test_batch_check_leads_to_each_flagged_injection_and_keeps_results_on_failur
     )
     start.click()
     expect(page.locator("#analysis-job-message")).to_contain_text("暫時無法存取資料夾")
-    expect(heading.locator("strong")).to_have_text("9 針中有 3 針要留意")
+    expect(chart).to_have_attribute("aria-valuemax", "9")
 
 
 def test_raw_folder_follows_the_analysis_page(workbench, tmp_path):

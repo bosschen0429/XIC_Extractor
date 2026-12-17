@@ -10,7 +10,6 @@ import {
 } from "./analysis_samples.js";
 import { renderStatisticsResult } from "./analysis_statistics.js";
 import { openTools, toolJobs, toolShown } from "./analysis_tools.js";
-import { instrumentHeadline } from "./instrument_check.js";
 import { createAnalysisSession } from "./analysis_session.js";
 import {
   dirty,
@@ -202,8 +201,6 @@ async function completeJob(snapshot, job, resumed) {
       curationPublished(snapshot.results.curation);
       if (!curationResultShown())
         done(`整理矩陣完成：${snapshot.results.curation.output_dir}`);
-    } else if (job.kind === "instrument" && !showingTool) {
-      done(`儀器檢查完成：${instrumentHeadline(snapshot.results.instrument)}。`);
     } else if (job.kind !== "samples" && !showingTool) {
       done(`${jobNames[job.kind]}完成。`);
     }

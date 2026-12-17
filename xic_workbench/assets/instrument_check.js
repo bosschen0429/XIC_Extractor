@@ -42,33 +42,22 @@ export function bindInstrumentCheck() {
 const flaggedRows = (data) => data.rows.filter((row) => row.findings.length);
 const spent = (min) => (min < 1 ? "不到 1 分鐘" : `${Math.round(min)} 分鐘`);
 
-export function instrumentHeadline(data) {
-  const flagged = flaggedRows(data).length;
-  if (!data.rows.length) return "沒有可檢查的 RAW";
-  if (flagged) return `${data.rows.length} 針中有 ${flagged} 針要留意`;
-  if (data.rows.some((row) => !row.mass_error)) return "沒發現異常";
-  return data.rows.some((row) => row.channels.length) ? "管柱與泵壓沒發現異常" : "無法檢查";
+function emptyChartAnswer(rows) {
+  if (!rows.length) return "沒有可檢查的 RAW";
+  if (rows.some((row) => row.findings.length)) return "";
+  if (rows.some((row) => !row.mass_error)) return "沒發現異常";
+  return rows.some((row) => row.channels.length) ? "管柱與泵壓沒發現異常" : "無法檢查";
 }
 
 const ratios = (signal) => [signal.fixed, signal.recent].filter((v) => v != null);
 const comparable = (c) =>
   c.background_count > 0 || c.signals.some((s) => s.missing || ratios(s).length);
 
-function unreadText(rows) {
-  const counts = new Map();
-  for (const { mass_error: why } of rows) if (why) counts.set(why, (counts.get(why) ?? 0) + 1);
-  const total = [...counts.values()].reduce((a, n) => a + n, 0);
-  const why = counts.size === 1 ? [...counts.keys()][0]
-    : counts.size <= 3 && [...counts].sort((a, b) => b[1] - a[1]).map(([text, n]) => `${text} ${n} 針`).join("、");
-  return total && `${total} 針無法檢查質量${why ? `（${why}）` : ""}`;
-}
-
 function unchecked(data) {
   const { rows } = data;
   const unread = rows.filter((row) => row.mass_error).length;
   const compared = rows.some((row) => row.comparison && comparable(row.comparison));
   return [
-    unreadText(rows),
     unread < rows.length && !compared && "QC 無法比較",
     rows.length && !rows.some((row) => row.channels.length) && "無管柱與泵壓紀錄",
     data.waiting.length && `採集中：${data.waiting.join("、")}`,
@@ -216,7 +205,7 @@ function reasons(data, row) {
     item.append(mark, el("span", finding.text));
     return item;
   });
-  if (row.mass_error) out.push(el("li", `無法檢查質量：${row.mass_error}`));
+  if (row.mass_error) out.push(el("li", `無法檢查質量：${row.mass_error}`, "ic-unread"));
   if (row.comparison_gap) out.push(el("li", `QC 無法比較：${row.comparison_gap}`));
   else if (row.comparison && !comparable(row.comparison)) out.push(el("li", "QC 對照不足"));
   return out.length ? out : [el("li", "沒發現異常")];
@@ -296,9 +285,8 @@ export function renderInstrumentCheck(data, table) {
   const { rows } = data;
   const flagged = flaggedRows(data);
   const head = el("div", undefined, "ic-head"), title = el("div");
-  const gaps = el("span", unchecked(data), "subtle");
-  gaps.classList.toggle("ic-key", rows.some((row) => row.mass_error));
-  title.append(el("strong", instrumentHeadline(data)), gaps);
+  for (const node of [el("strong", emptyChartAnswer(rows)), el("span", unchecked(data), "subtle")])
+    if (node.textContent) title.append(node);
   head.append(title);
   if (!rows.length) {
     root.replaceChildren(head);
