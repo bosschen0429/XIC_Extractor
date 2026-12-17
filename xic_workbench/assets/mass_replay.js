@@ -81,7 +81,7 @@ function plot(svg, data, flagged, index) {
   const { isHigh } = judge(data);
   const width = svg.clientWidth;
   if (!width) return;
-  const pad = plotGutter(), right = 8, top = 20, row = 44;
+  const pad = plotGutter(), right = 8, top = 20, row = 44, apart = 52;
   const bottom = top + 200;
   const pressures = pressuresOf(windows);
   const rows = { ppm: top };
@@ -90,11 +90,11 @@ function plot(svg, data, flagged, index) {
     ["pressure", pressures.length], ["gradient", hasGradient(data)], ["scans", hasGaps(data)],
   ]) {
     if (!shown) continue;
-    rows[track] = base + 26;
+    rows[track] = base + apart;
     base = rows[track] + row;
   }
-  rows.time = base + 17;
-  const height = base + 46;
+  rows.time = base + 24;
+  const height = base + 53;
   const span = width - pad - right;
   svg.setAttribute("height", height);
   for (const [track, at] of Object.entries(rows))
@@ -112,7 +112,9 @@ function plot(svg, data, flagged, index) {
   const interval = [60, 120, 300, 600, 900, 1200, 1800]
     .find((sec) => last / sec <= (width < 540 ? 4 : 6)) ?? 3600;
   for (let sec = 0; sec <= last; sec += interval)
-    marks.push(line(x(sec), top, x(sec), base, "mr-line"));
+    for (const [track, at] of Object.entries(rows))
+      if (track !== "time")
+        marks.push(line(x(sec), at, x(sec), track === "ppm" ? bottom : at + row, "mr-line"));
   const bands = { "mr-alert": "持續偏移", "mr-waste": "廢液", "mr-missing": "無法判讀" };
   const bandClass = (w) => w?.alert ? "mr-alert" : w?.waste ? "mr-waste" : w?.ppm === null ? "mr-missing" : "";
   const widest = {};
@@ -158,7 +160,7 @@ function plot(svg, data, flagged, index) {
     tick(y(v), (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v));
   }
   for (let sec = 0; sec <= last; sec += interval)
-    marks.push(label(x(sec), base + 21, sec / 60, "middle"));
+    marks.push(label(x(sec), base + 28, sec / 60, "middle"));
   const trace = (read, py) => windows.reduce((d, w, i) => {
     const value = read(w);
     if (value == null) return d;
@@ -170,7 +172,8 @@ function plot(svg, data, flagged, index) {
     rows[track] + row * (max > min ? (max - v) / (max - min) : 0.5);
   const scale = (track, min, max) => {
     for (const v of max > min ? [max, min] : [min]) tick(level(track, v, min, max), ui.fmt(v, 0));
-    marks.push(line(pad, rows[track] + row, x(last), rows[track] + row, "mr-line"));
+    for (const at of [rows[track], rows[track] + row])
+      marks.push(line(pad, at, x(last), at, "mr-line"));
   };
   const schedule = data.gradient.filter(([rt]) => rt * 60 <= last);
   if (schedule.length < data.gradient.length)

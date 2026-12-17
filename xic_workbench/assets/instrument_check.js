@@ -94,7 +94,7 @@ function chart(data, choose) {
   const lanes = data.lanes.filter(({ name }) => rows.some((row) => inLane(row, name).length));
   const longest = Math.max(...rows.map((row) => row.shift_min));
   const top = 20, base = top + (longest ? 110 : 24), right = 8, pitch = 26;
-  const height = base + lanes.length * pitch + 24;
+  const first = base + 24, height = first + lanes.length * pitch + 24;
   let left = 0, step = 1, point = () => {}, current = rows[0];
   const x = (i) => left + i * step;
   const text = (at, y, value, cls, anchor = "start") =>
@@ -147,7 +147,7 @@ function chart(data, choose) {
       }
     });
     lanes.forEach(({ name: lane, kind }, k) => {
-      const at = base + 8 + k * pitch;
+      const at = first + k * pitch;
       title(at + 13, lane, kind, rows.filter((row) => inLane(row, lane).length).length);
       marks.push(line(at + 18));
       rows.forEach((row, i) => {
