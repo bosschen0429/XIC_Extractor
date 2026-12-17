@@ -1,7 +1,9 @@
 """Diagnostic replay of positive Full MS data against empirical batch references.
 
-These are *relative* deviations in recorded vendor coordinates. Acquisition
-settings identify a compatible reference, not instrument or method suitability.
+Deviations are in recorded vendor coordinates. Each reference group keeps the
+spacing observed between its ions and is placed as a whole on the theoretical m/z
+of its identified ions. Acquisition settings identify a compatible reference, not
+instrument or method suitability.
 A window uses only its own spectra and the preceding completed window.
 """
 
@@ -45,10 +47,11 @@ class ReferenceIon:
 
 @dataclass(frozen=True)
 class ReferencePanel:
-    """Search centers and observed training medians, grouped by eligibility."""
+    """Search centers and zero points, grouped by eligibility."""
 
     label: str
     references: tuple[ReferenceIon, ...]
+    background: tuple[tuple[float, BackgroundCandidate | None], ...]
     supplemental: tuple[ReferenceIon, ...] = ()
 
 
@@ -79,7 +82,8 @@ _SODIUM_FORMATE = BackgroundCandidate(
 
 
 _PHTHALATE_MZ = 391.284286
-BACKGROUND_CHANNELS = (
+_DINCH_MZ = 425.362537
+_LC_BACKGROUND = (
     (371.10227966308594, _D5),
     (252.1098747253418, None),
     (_PHTHALATE_MZ, _PHTHALATES),
@@ -88,30 +92,48 @@ BACKGROUND_CHANNELS = (
 OIL = ReferencePanel(
     "197–800 m/z · Easy-IC",
     (
-        ReferenceIon(371.101233, 371.102096558, _D5),
-        ReferenceIon(_PHTHALATE_MZ, 391.285232544, _PHTHALATES),
-        ReferenceIon(256.263169766, 256.264205933, _PALMITAMIDE),
-        ReferenceIon(355.069279282, 355.070816040, _D5_FRAGMENT),
-        ReferenceIon(425.362149837, 425.363464355, _DINCH),
-        ReferenceIon(470.419534592, 470.421554565),
+        ReferenceIon(371.101233, 371.101198493, _D5),
+        ReferenceIon(_PHTHALATE_MZ, 391.284285636, _PHTHALATES),
+        ReferenceIon(256.263169766, 256.263585775, _PALMITAMIDE),
+        ReferenceIon(355.069279282, 355.069956771, _D5_FRAGMENT),
+        ReferenceIon(425.362149837, 425.362434978, _DINCH),
+        ReferenceIon(470.419534592, 470.420416148),
     ),
+    _LC_BACKGROUND,
 )
 TISSUE = ReferencePanel(
     "240–1000 m/z",
     (
-        ReferenceIon(371.101233, 371.102539062, _D5),
-        ReferenceIon(_PHTHALATE_MZ, 391.285537720, _PHTHALATES),
-        ReferenceIon(297.083404717, 297.083572388, _D4),
-        ReferenceIon(355.070699562, 355.071212769, _D5_FRAGMENT),
-        ReferenceIon(430.915891334, 430.915374756, _SODIUM_FORMATE),
-        ReferenceIon(509.850182797, 509.850494385),
+        ReferenceIon(371.101233, 371.101203098, _D5),
+        ReferenceIon(_PHTHALATE_MZ, 391.284129097, _PHTHALATES),
+        ReferenceIon(297.083404717, 297.082502891, _D4),
+        ReferenceIon(355.070699562, 355.069934517, _D5_FRAGMENT),
+        ReferenceIon(430.915891334, 430.913823466, _SODIUM_FORMATE),
+        ReferenceIon(509.850182797, 509.848658930),
+    ),
+    _LC_BACKGROUND,
+    (
+        ReferenceIon(252.109350348, 252.109093017),
+        ReferenceIon(741.752014160, 741.749343862),
+        ReferenceIon(321.131912231, 321.130756160),
+        ReferenceIon(815.713282180, 815.710411832),
+        ReferenceIon(277.973260369, 277.971945467),
+    ),
+)
+
+NANO_LC = ReferencePanel(
+    "nanoLC",
+    (
+        ReferenceIon(371.101233, 371.101242065, _D5),
+        ReferenceIon(_PHTHALATE_MZ, 391.284271240, _PHTHALATES),
+        ReferenceIon(297.082443, 297.082550049, _D4),
+        ReferenceIon(355.069933, 355.069976807, _D5_FRAGMENT),
+        ReferenceIon(_DINCH_MZ, 425.362625122, _DINCH),
     ),
     (
-        ReferenceIon(252.109350348, 252.110000610),
-        ReferenceIon(741.752014160, 741.752014160),
-        ReferenceIon(321.131912231, 321.131912231),
-        ReferenceIon(815.713282180, 815.713348389),
-        ReferenceIon(277.973260369, 277.972946166),
+        (371.101233, _D5),
+        (_PHTHALATE_MZ, _PHTHALATES),
+        (_DINCH_MZ, _DINCH),
     ),
 )
 
@@ -119,7 +141,7 @@ WINDOW_SECONDS = 15
 SEARCH_PPM = 40
 MIN_SCANS = 3
 AGREEMENT_PPM = 3
-ALERT_PPM = 8
+ALERT_PPM = 10
 
 
 @dataclass(frozen=True)
@@ -135,10 +157,10 @@ class MassWindow:
 
 
 def channel_medians(
-    traces: tuple[InstrumentTrace, ...], label: str, count: int
+    traces: tuple[InstrumentTrace, ...], labels: tuple[str, ...], count: int
 ) -> list[float | None]:
     """Use only observations in each complete window, without filling gaps."""
-    matches = [trace for trace in traces if trace.label == label]
+    matches = [trace for trace in traces if trace.label in labels]
     if len(matches) != 1:
         return [None] * count
     trace = matches[0]

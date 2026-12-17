@@ -16,12 +16,12 @@ from __future__ import annotations
 import csv
 import json
 from collections.abc import Callable, Sequence
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
 from statistics import median
 from time import perf_counter
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from xic_extractor.configuration.execution_profile import RAW_HEADER_READ_THREADS
 from xic_extractor.diagnostics.injection_timeline_review import (
@@ -39,6 +39,10 @@ from xic_extractor.raw.sequence import read_sld_injections
 from xic_extractor.samples.analysis_set import discover_raw_files
 from xic_extractor.samples.injection_timeline import build_injection_timeline
 
+if TYPE_CHECKING:
+    from xic_extractor.raw.reader import InstrumentTrace
+    from xic_extractor.samples.injection_timeline import Injection, InjectionHeader
+
 TRACE_STATISTICS = ("start", "mean", "min", "max", "end", "start vs neighbours")
 _COLUMNS = (
     "injection_order",
@@ -55,6 +59,29 @@ _COLUMNS = (
     "possibly_perturbed",
     "timing_warning",
 )
+
+
+@dataclass(frozen=True)
+class InjectionReview:
+    row: Injection
+    perturbed: bool
+    traces: tuple[TraceSummary, ...]
+
+
+def review_injections(
+    headers: Sequence[InjectionHeader],
+    traces_of: Callable[[str], Sequence[InstrumentTrace]],
+    policy: PerturbationPolicy,
+) -> list[InjectionReview]:
+    """Order the injections and compare each one's channels with its neighbours."""
+    timeline = build_injection_timeline(headers)
+    traces = summarize_instrument_traces(timeline, traces_of)
+    return [
+        InjectionReview(
+            row, possibly_perturbed(row, policy), traces.get(row.injection_order, ())
+        )
+        for row in timeline
+    ]
 
 
 def check_inputs(raw_root: Path, sld_paths: Sequence[Path] = ()) -> tuple[Path, ...]:
@@ -101,12 +128,11 @@ def publish_injection_timeline(
             max_workers=RAW_HEADER_READ_THREADS,
         )
     )
-    timeline = build_injection_timeline(headers)
-    flags = [possibly_perturbed(row, policy) for row in timeline]
     if progress is not None:
         progress(1, 2, "讀取儀器通道")
-    traces = summarize_instrument_traces(timeline, raw_trace_reader(dll_dir))
-    labels = sorted({item.label for items in traces.values() for item in items})
+    reviews = review_injections(headers, raw_trace_reader(dll_dir), policy)
+    timeline = [review.row for review in reviews]
+    labels = sorted({item.label for review in reviews for item in review.traces})
     comparisons = compare_sequence(scheduled, timeline)
     payload = {
         "schema": "injection_timeline",
@@ -119,13 +145,11 @@ def publish_injection_timeline(
         "duplicate_copy_count": len(paths) - len(timeline),
         "injections": [
             {
-                **asdict(row),
-                "possibly_perturbed": flag,
-                "instrument_traces": [
-                    asdict(item) for item in traces.get(row.injection_order, ())
-                ],
+                **asdict(review.row),
+                "possibly_perturbed": review.perturbed,
+                "instrument_traces": [asdict(item) for item in review.traces],
             }
-            for row, flag in zip(timeline, flags, strict=True)
+            for review in reviews
         ],
         "instrument_trace_ranges": {
             label: {
@@ -138,8 +162,8 @@ def publish_injection_timeline(
             if (
                 means := [
                     item.mean
-                    for items in traces.values()
-                    for item in items
+                    for review in reviews
+                    for item in review.traces
                     if item.label == label
                 ]
             )
@@ -162,18 +186,19 @@ def publish_injection_timeline(
         )
     tsv = output_tsv
     rows = []
-    for row, flag in zip(timeline, flags, strict=True):
-        record = {**asdict(row), "possibly_perturbed": flag}
+    for review in reviews:
+        row = review.row
+        record = {**asdict(row), "possibly_perturbed": review.perturbed}
         rows.append(
             {
                 **{key: record[key] for key in _COLUMNS},
-                "attention": attention(flag, traces.get(row.injection_order, ())),
+                "attention": attention(review.perturbed, review.traces),
                 "instrument_method": row.header.instrument_method,
                 "acquisition_source": row.header.acquisition_source,
                 "copy_count": len(row.copy_paths),
                 **{
                     f"{item.label} {statistic}": value
-                    for item in traces.get(row.injection_order, ())
+                    for item in review.traces
                     for statistic, value in zip(
                         TRACE_STATISTICS,
                         (
@@ -209,23 +234,9 @@ def publish_injection_timeline(
         writer.writeheader()
         writer.writerows(rows)
     return {
-        "output_dir": str(tsv.parent),
-        "tsv_path": str(tsv),
-        "published_paths": [
-            str(tsv),
-            *([str(output_json)] if output_json is not None else []),
-        ],
         "injection_count": len(timeline),
         "duplicate_copy_count": len(paths) - len(timeline),
         "attention_count": sum(bool(row["attention"]) for row in rows),
-        "trace_labels": labels,
-        "rows": [
-            {
-                key: _datetime_json(value) if isinstance(value, datetime) else value
-                for key, value in row.items()
-            }
-            for row in rows
-        ],
         "elapsed_seconds": payload["elapsed_seconds"],
     }
 

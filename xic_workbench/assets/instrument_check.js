@@ -1,0 +1,358 @@
+import { analysis, state } from "./analysis_state.js";
+import { $, api, bindJobButton, button, el, focusField, scrollTable, svgNode, ui } from "./analysis_ui.js";
+import { plotGutter, renderReplay } from "./mass_replay.js";
+
+const fields = { raw_dir: "instrument-raw", reference_file: "instrument-history" };
+let picked, resize;
+
+function showSettings(open) {
+  $("instrument-options").hidden = !open;
+  $("instrument-settings").setAttribute("aria-expanded", String(open));
+}
+
+export const readerMissing = () => {
+  const reader = state.config.thermo_reader;
+  return reader.dll_errors.length > 0 || reader.dotnet_errors.length > 0;
+};
+
+function fail(message) {
+  $("instrument-error").textContent = message;
+  $("instrument-error").hidden = false;
+}
+
+export function bindInstrumentCheck() {
+  $("instrument-form").oninput = () => {
+    $("instrument-error").hidden = $("instrument-result").hidden = true;
+  };
+  $("instrument-settings").onclick = () => showSettings($("instrument-options").hidden);
+  bindJobButton($("instrument-start"), async () => {
+    $("instrument-error").hidden = true;
+    try {
+      await analysis.start("instrument", {
+        ...Object.fromEntries(Object.entries(fields).map(([key, id]) => [key, $(id).value.trim()])),
+        include_istd: $("instrument-istd").checked,
+        dll_dir: readerMissing() ? "" : state.config.settings.dll_dir,
+      });
+    } catch (error) {
+      fail(error.message);
+    }
+  });
+}
+
+const flaggedRows = (data) => data.rows.filter((row) => row.findings.length);
+const spent = (min) => (min < 1 ? "不到 1 分鐘" : `${Math.round(min)} 分鐘`);
+
+function emptyChartAnswer(rows) {
+  if (!rows.length) return "沒有可檢查的 RAW";
+  if (rows.some((row) => row.findings.length)) return "";
+  if (rows.some((row) => !row.mass_error)) return "沒發現異常";
+  return rows.some((row) => row.channels.length) ? "管柱與泵壓沒發現異常" : "無法檢查";
+}
+
+const ratios = (signal) => [signal.fixed, signal.recent].filter((v) => v != null);
+const comparable = (c) =>
+  c.background_count > 0 || c.signals.some((s) => s.missing || ratios(s).length);
+
+function unchecked(data) {
+  const { rows } = data;
+  const unread = rows.filter((row) => row.mass_error).length;
+  const compared = rows.some((row) => row.comparison && comparable(row.comparison));
+  return [
+    unread < rows.length && !compared && "QC 無法比較",
+    rows.length && !rows.some((row) => row.channels.length) && "無管柱與泵壓紀錄",
+    data.waiting.length && `採集中：${data.waiting.join("、")}`,
+    data.skipped.length &&
+      `無法讀取：${data.skipped.map((s) => `${s.name}（${s.error.replace(/。$/, "")}）`).join("、")}`,
+    data.reference_file && rows.some((row) => row.comparison && !row.comparison.fixed_names.length) &&
+      "部分 QC 與歷史 QC 條件不同",
+  ].filter(Boolean).join(" · ");
+}
+
+const icons = { ms: "peak", temperature: "thermometer", pressure: "gauge", column: "column", channel: "sliders" };
+const kindOf = (data, lane) => data.lanes.find(({ name }) => name === lane)?.kind ?? "ms";
+
+function chart(data, choose) {
+  const { rows } = data;
+  const wrap = el("div", undefined, "ic-chart");
+  const svg = svgNode("svg", {
+    role: "slider", tabindex: 0, "aria-label": "選擇要看的針",
+    "aria-valuemin": 1, "aria-valuemax": rows.length,
+  });
+  wrap.append(svg);
+  const inLane = (row, lane) => row.findings.filter((f) => f.lane === lane);
+  const lanes = data.lanes.filter(({ name }) => rows.some((row) => inLane(row, name).length));
+  const longest = Math.max(...rows.map((row) => row.shift_min));
+  const top = 20, base = top + (longest ? 110 : 24), right = 8, pitch = 26;
+  const first = base + 24, height = first + lanes.length * pitch + 24;
+  let left = 0, step = 1, point = () => {}, current = rows[0];
+  const x = (i) => left + i * step;
+  const text = (at, y, value, cls, anchor = "start") =>
+    svgNode("text", { x: at, y, class: cls, "text-anchor": anchor }, value);
+
+  function draw() {
+    const width = wrap.clientWidth;
+    if (!width) return;
+    left = plotGutter();
+    step = Math.min(48, (width - left - right) / rows.length);
+    svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+    svg.setAttribute("height", height);
+    const gap = step > 4 ? 2 : 0;
+    const bar = (i, y, size, cls) =>
+      svgNode("rect", { x: x(i) + gap / 2, y, width: step - gap, height: size, class: cls });
+    const line = (y) => svgNode("line", { x1: left, x2: x(rows.length), y1: y, y2: y, class: "ic-line" });
+    const tick = [5, 10, 20, 50, 100].find((n) => longest / n <= 4) ?? 200;
+    const most = Math.max(2, Math.ceil(longest / tick)) * tick;
+    const marks = [], title = (y, name, kind, count, below) => {
+      const node = text(kind ? 20 : 0, y, name, "ic-title");
+      if (count) node.append(svgNode("tspan", below ? { x: 20, dy: 16 } : {}, `${below ? "" : " "}${count} 針`));
+      if (kind) marks.push(svgNode("use", {
+        href: `#i-${icons[kind]}`, y: y - 12, width: 15, height: 15, class: `icon ic-${kind}`,
+      }));
+      marks.push(node);
+    };
+    rows.forEach((row, i) => {
+      if (!row.mass_error || rows[i - 1]?.mass_error) return;
+      let end = i;
+      while (rows[end]?.mass_error) end += 1;
+      marks.push(svgNode("rect", {
+        x: x(i) + gap / 2, y: top, width: (end - i) * step - gap, height: base - top, class: "ic-unread",
+      }));
+    });
+    const shifted = rows.filter((row) => row.shift_min).length;
+    if (longest) {
+      title(top + 5, "質量偏移", "ms", shifted, true);
+      for (let v = 0; v <= most; v += tick) {
+        const y = base - (base - top) * v / most;
+        marks.push(line(y), text(left - 7, y + 4, v === most ? `${v} 分` : v, "", "end"));
+      }
+    } else {
+      title(base - 1, "質量偏移", "ms");
+      marks.push(line(base));
+    }
+    rows.forEach((row, i) => {
+      if (row.shift_min) {
+        const size = Math.max(3, (base - top) * row.shift_min / most);
+        marks.push(bar(i, base - size, size, "ic-ms"));
+      }
+    });
+    lanes.forEach(({ name: lane, kind }, k) => {
+      const at = first + k * pitch;
+      title(at + 13, lane, kind, rows.filter((row) => inLane(row, lane).length).length);
+      marks.push(line(at + 18));
+      rows.forEach((row, i) => {
+        const found = inLane(row, lane);
+        if (found.length)
+          marks.push(found.every((f) => f.pending)
+            ? text(x(i) + step / 2, at + 15, "?", "ic-pending", "middle")
+            : svgNode("circle", {
+              cx: x(i) + step / 2, cy: at + 9, r: Math.max(3, Math.min(5, step / 2 - 0.5)), class: `ic-${kind}`,
+            }));
+      });
+    });
+    const foot = height - 4;
+    title(foot, "針序");
+    const every = [1, 5, 10, 20, 50, 100].find((n) => n * step >= 48) ?? 200;
+    rows.forEach((row, i) => {
+      if (i === 0 || ((i + 1) % every === 0 && i * step >= 24))
+        marks.push(text(x(i) + step / 2, foot, row.order, "", "middle"));
+    });
+    const cursor = svgNode("rect", { y: top - 4, width: step, height: foot - top - 12, rx: 2, class: "ic-cursor" });
+    const tag = text(0, 11, "", "ic-name");
+    svg.replaceChildren(...marks, cursor, tag);
+    point = (row) => {
+      const i = rows.indexOf(row), middle = x(i) + step / 2;
+      cursor.setAttribute("x", x(i));
+      tag.textContent = row === current ? "" : label(row);
+      const size = tag.getComputedTextLength();
+      tag.setAttribute("x", Math.max(left, Math.min(width - right - size, middle - size / 2)));
+    };
+    point(current);
+  }
+  const label = (row) => [row.order, row.name,
+    row.mass_error || row.shift_min && spent(row.shift_min)].filter(Boolean).join("　");
+  const at = (event) => {
+    const box = svg.getBoundingClientRect();
+    const i = Math.floor((event.clientX - box.left - left) / step);
+    return rows[Math.max(0, Math.min(rows.length - 1, i))];
+  };
+  svg.onpointermove = (event) => point(at(event));
+  svg.onpointerleave = () => point(current);
+  svg.onclick = (event) => choose(at(event));
+  svg.onkeydown = (event) => {
+    const i = rows.indexOf(current);
+    const next = { ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: rows.length - 1 }[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    if (rows[next]) choose(rows[next]);
+  };
+  return {
+    wrap,
+    draw,
+    mark(row) {
+      current = row;
+      svg.setAttribute("aria-valuenow", rows.indexOf(row) + 1);
+      svg.setAttribute("aria-valuetext", label(row));
+      point(row);
+    },
+  };
+}
+
+function reasons(data, row) {
+  const out = row.findings.map((finding) => {
+    const kind = kindOf(data, finding.lane), item = el("li");
+    const mark = ui.icon(icons[kind]);
+    mark.classList.add(`ic-${kind}`);
+    item.append(mark, el("span", finding.text));
+    return item;
+  });
+  if (row.mass_error) out.push(el("li", `無法檢查質量：${row.mass_error}`, "ic-unread"));
+  if (row.comparison_gap) out.push(el("li", `QC 無法比較：${row.comparison_gap}`));
+  else if (row.comparison && !comparable(row.comparison)) out.push(el("li", "QC 對照不足"));
+  return out.length ? out : [el("li", "沒發現異常")];
+}
+
+function percent(value, limit) {
+  if (value == null) return "—";
+  if (value > limit && Number(value.toFixed(1)) === limit) return `>${limit}%`;
+  return `${Number(value.toFixed(1))}%`;
+}
+const ratio = (value, limit) =>
+  el("td", percent(value, limit), value != null && value <= limit ? "num ic-low" : "num");
+
+function comparisonTables(data, row) {
+  const c = row.comparison;
+  const names = (list, need) => list.length ? list.join("、") : `尚未累積 ${need} 針`;
+  const fixed = data.reference_file && !c.fixed_names.length
+    ? "歷史 QC 的方法、梯度或時間不符" : names(c.fixed_names, data.reference_count);
+  const recent = c.recent_names.length === data.recent_count ? c.recent_names : [];
+  const out = [el("p", `固定基準 ${fixed} · 近期基準 ${names(recent, data.recent_count)}`, "subtle")];
+  if (c.background_count) {
+    const times = c.background.map((_, i) => i * data.bin_minutes);
+    const { wrap, body } = scrollTable([
+      `背景離子，對${c.fixed_names.length ? "固定" : "近期"}基準`,
+      ...times.map((t) => `${t}–${t + data.bin_minutes} 分`),
+    ]);
+    c.background_labels.forEach((name, j) => {
+      const tr = body.insertRow();
+      tr.append(el("th", name));
+      for (const segment of c.background) tr.append(ratio(segment[j], data.background_percent));
+    });
+    out.push(wrap);
+  }
+  if (data.labels.length) {
+    const { wrap, body } = scrollTable(["內標", "對固定基準", "對近期基準"]);
+    c.signals.forEach((signal, i) => {
+      const tr = body.insertRow();
+      tr.append(el("th", data.labels[i]));
+      if (ratios(signal).length) {
+        for (const value of [signal.fixed, signal.recent]) tr.append(ratio(value, data.low_percent));
+        return;
+      }
+      const cell = el("td", signal.missing ? "待確認" : signal.measured ? "基準不足" : "未確認", "num");
+      cell.colSpan = 2;
+      tr.append(cell);
+    });
+    out.push(wrap);
+  }
+  return out;
+}
+
+function channelTable(row) {
+  const { wrap, body } = scrollTable(["通道", "起點", "平均", "最低", "最高", "終點", "起點與前後針差距"]);
+  for (const channel of row.channels) {
+    const tr = body.insertRow();
+    tr.append(el("th", channel.label));
+    const digits = channel.label.endsWith("psi") ? 0 : 1;
+    channel.values.forEach((value, i) => {
+      const shown = value?.toFixed(digits).replace(/^-(0(?:\.0+)?)$/, "$1") ?? "—";
+      tr.append(el("td", i === 5 && Number(shown) > 0 ? `+${shown}` : shown, "num"));
+    });
+  }
+  return wrap;
+}
+
+export function renderInstrumentCheck(data, table) {
+  const root = $("instrument-result");
+  resize?.disconnect();
+  if (!data) {
+    root.hidden = true;
+    return;
+  }
+  for (const [key, id] of Object.entries(fields)) $(id).value = data[key];
+  $("instrument-istd").checked = data.labels.length > 0;
+  if (data.reference_file || data.labels.length) showSettings(true);
+  root.hidden = false;
+  const { rows } = data;
+  const flagged = flaggedRows(data);
+  const head = el("div", undefined, "ic-head"), title = el("div");
+  for (const node of [el("strong", emptyChartAnswer(rows)), el("span", unchecked(data), "subtle")])
+    if (node.textContent) title.append(node);
+  head.append(title);
+  if (!rows.length) {
+    root.replaceChildren(head);
+    return;
+  }
+  if (rows.every((row) => row.mass_error) && readerMissing())
+    title.append(button("準備 RawFileReader", () => focusField("reader-setup")));
+  head.append(table);
+
+  const name = el("strong"), when = el("span", undefined, "subtle"), why = el("ul");
+  const replay = el("div"), failed = el("p", undefined, "ic-caution");
+  const numbers = el("details", undefined, "ic-numbers");
+  const curve = el("div"), batch = el("div");
+  numbers.append(el("summary", "數值"), batch, curve);
+  let selected;
+  const near = (d) => d < 0
+    ? flagged.findLast((row) => row.order < selected.order)
+    : flagged.find((row) => row.order > selected.order);
+  const jump = (d, sign, label) => {
+    const node = button(sign, () => { if (near(d)) choose(near(d)); }, "icon-button");
+    node.title = label;
+    node.setAttribute("aria-label", label);
+    return node;
+  };
+  const previous = jump(-1, "‹", "上一個要留意"), next = jump(1, "›", "下一個要留意");
+  const bar = el("div", undefined, "ic-head"), heading = el("div"), nav = el("div", undefined, "ic-nav");
+  heading.append(name, when, why);
+  nav.append(previous, next);
+  nav.hidden = !flagged.length;
+  bar.append(heading, nav);
+  const detail = el("section", undefined, "ic-detail");
+  detail.setAttribute("aria-label", "選到的針");
+  detail.append(bar, failed, replay, numbers);
+  const view = chart(data, choose);
+
+  async function choose(row) {
+    selected = row;
+    picked = row.name;
+    view.mark(row);
+    name.textContent = row.name;
+    when.textContent = `第 ${row.order} 針 · ${row.start.slice(5, 16).replace("T", " ")}`;
+    why.replaceChildren(...reasons(data, row));
+    previous.disabled = !near(-1);
+    next.disabled = !near(1);
+    batch.replaceChildren(
+      ...(row.comparison && comparable(row.comparison) ? comparisonTables(data, row) : []),
+      ...(row.channels.length ? [channelTable(row)] : []),
+    );
+    numbers.hidden = !row.replay_id && !batch.childElementCount;
+    replay.hidden = curve.hidden = !row.replay_id;
+    failed.hidden = true;
+    if (!row.replay_id) return;
+    try {
+      const run = await api(`/api/instrument/${row.replay_id}`);
+      if (selected === row) renderReplay(replay, curve, run);
+    } catch (error) {
+      if (selected !== row) return;
+      replay.hidden = curve.hidden = true;
+      failed.textContent = error.message;
+      failed.hidden = false;
+    }
+  }
+  root.replaceChildren(head, view.wrap, detail);
+  resize = new ResizeObserver(view.draw);
+  resize.observe(view.wrap);
+  const longest = rows.reduce((a, row) => (row.shift_windows > (a?.shift_windows ?? 0) ? row : a), null);
+  view.draw();
+  choose(rows.find((row) => row.name === picked) ?? longest ?? flagged[0] ?? rows[0]);
+}

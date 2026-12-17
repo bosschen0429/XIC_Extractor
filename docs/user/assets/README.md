@@ -11,6 +11,9 @@ Files used by the [user guides](../README.md) and the developer maps.
   curation (groups Tumor, Normal and Benign fat), captured at 1080 px wide and
   2x scale with the output path replaced by a neutral one. Retake it when the
   statistics card changes.
+- `instrument-check.png` is the instrument check card of one real 93-injection
+  batch, captured at 1080 px wide and 2x scale with the folder and sample name
+  replaced by neutral ones. Retake it when that card changes.
 - `labels/<slug>.svg` are the synthetic figures beside each result label in the
   Targeted page. Each is a short hand-edited SVG with its own light background,
   so it reads in either guide theme; it carries no text, because the guide

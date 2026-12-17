@@ -13,13 +13,14 @@ from contextlib import suppress
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Any
 
 from xic_extractor.configuration.execution_profile import load_execution_profile
 from xic_workbench.errors import WorkspaceBusy
 
 if TYPE_CHECKING:
-    from xic_extractor.applications.response_series import ResponseSeries
+    from xic_extractor.applications.instrument_check import InstrumentCheck
     from xic_extractor.applications.untargeted.full_analysis import FullAnalysisRequest
     from xic_extractor.configuration.loader import PreparedTargetedConfig
     from xic_extractor.configuration.models import Target
@@ -61,7 +62,8 @@ class AnalysisJobs:
         self._pending: Future[None] | None = None
         self._cancel = threading.Event()
         self._runner: Any = None
-        self._response: ResponseSeries | None = None
+        self._instrument: InstrumentCheck | None = None
+        self._tables: TemporaryDirectory[str] | None = None
         self._results: dict[str, dict[str, Any]] = {}
         self._observed_completion: str | None = None
 
@@ -126,9 +128,7 @@ class AnalysisJobs:
             "samples",
             "curation",
             "exclusion",
-            "timeline",
-            "replay",
-            "response",
+            "instrument",
             "statistics",
         }:
             raise ValueError("不支援此工作類型。")
@@ -153,14 +153,14 @@ class AnalysisJobs:
                 "job_id": uuid.uuid4().hex,
                 "kind": kind,
                 "status": "running",
-                "stage": "準備執行",
+                "stage": "檢查" if kind == "instrument" else "準備執行",
                 "completed": 0,
                 "total": 0,
                 "message": "",
                 "started_at": time.time(),
                 "available_outputs": [],
                 "cancellable": kind
-                in {"targeted", "untargeted", "samples", "response"},
+                in {"targeted", "untargeted", "samples", "instrument"},
             }
             if kind == "samples":
                 self._current["page"] = values.get("page") or "untargeted"
@@ -331,44 +331,8 @@ class AnalysisJobs:
 
             self._progress(0, 0, "執行統計")
             return run_statistics(values)
-        if kind == "response":
-            from xic_extractor.applications.response_series import ResponseSeries
-
-            if self._response is None:
-                self._response = ResponseSeries()
-            return self._response.inspect(
-                Path(_text(values.get("raw_dir"), "監測資料夾")),
-                _optional_path(values.get("reference_file")),
-                Path(_text(values.get("dll_dir"), "RawFileReader DLL 資料夾")),
-                self._progress,
-                self._cancel.is_set,
-                include_istd=values.get("include_istd") is True,
-            )
-        if kind == "replay":
-            from xic_extractor.applications.mass_replay import replay_raw
-
-            self._progress(0, 0, "讀取未還原的 MS1 質量與參考離子")
-            raw_file = _text(values.get("raw_file"), "RAW 檔案")
-            result = replay_raw(
-                Path(raw_file),
-                Path(_text(values.get("dll_dir"), "RawFileReader DLL 資料夾")),
-            )
-            return {**result, "raw_file": raw_file}
-        if kind == "timeline":
-            from xic_extractor.applications.injection_timeline import (
-                publish_injection_timeline,
-            )
-
-            raw_dir = Path(values["raw_dir"]).expanduser().resolve()
-            output_root = Path(values["output_dir"]).expanduser().resolve()
-            stamp = time.strftime("%Y%m%d_%H%M%S")
-            folder = output_root / f"{stamp}_instrument_status_{raw_dir.name}"
-            return publish_injection_timeline(
-                raw_dir,
-                Path(values["dll_dir"]) if values.get("dll_dir") else None,
-                folder / "instrument_status.tsv",
-                progress=self._progress,
-            )
+        if kind == "instrument":
+            return self._check_instrument(values)
         if kind == "exclusion":
             from xic_extractor.applications.exclusion_list import (
                 generate_exclusion_lists,
@@ -411,9 +375,39 @@ class AnalysisJobs:
         result["page"] = values.get("page") or "untargeted"
         return result
 
+    def _check_instrument(self, values: dict[str, Any]) -> dict[str, Any]:
+        from xic_extractor.applications.instrument_check import (
+            InstrumentCheck,
+            write_table,
+        )
+
+        if self._instrument is None:
+            self._instrument = InstrumentCheck()
+        folder = Path(_text(values.get("raw_dir"), "RAW 資料夾"))
+        result = self._instrument.inspect(
+            folder,
+            _optional_path(values.get("reference_file")),
+            _optional_path(values.get("dll_dir")),
+            self._progress,
+            self._cancel.is_set,
+            include_istd=values.get("include_istd") is True,
+        )
+        if self._tables is None:
+            self._tables = TemporaryDirectory(prefix="xic-instrument-check-")
+        table = Path(self._tables.name) / f"儀器檢查_{folder.name}.csv"
+        write_table(result, table)
+        return {**result, "published_paths": [str(table)]}
+
+    def injection_replay(self, replay_id: str) -> bytes:
+        if self._instrument is None:
+            raise ValueError("請先執行儀器檢查。")
+        return self._instrument.replay(replay_id).encode("utf-8")
+
     def close(self) -> None:
         self._cancel.set()
         self._executor.shutdown(wait=True, cancel_futures=True)
+        if self._tables is not None:
+            self._tables.cleanup()
 
 
 class TargetedRun:

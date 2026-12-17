@@ -100,8 +100,8 @@ _ASSETS = {
         "text/javascript; charset=utf-8",
     ),
     "/assets/mass_replay.js": ("mass_replay.js", "text/javascript; charset=utf-8"),
-    "/assets/response_monitor.js": (
-        "response_monitor.js",
+    "/assets/instrument_check.js": (
+        "instrument_check.js",
         "text/javascript; charset=utf-8",
     ),
     "/assets/analysis_statistics.js": (
@@ -429,6 +429,8 @@ class _WorkbenchRequestHandler(BaseHTTPRequestHandler):
             return self._send(200, workspace.job(match[1]))
         if match := re.fullmatch(r"/api/views/([a-f0-9]{32})", path):
             return self._send(200, workspace.view_bytes(match[1]))
+        if match := re.fullmatch(r"/api/instrument/([a-f0-9]{32})", path):
+            return self._send(200, workspace.analysis.jobs.injection_replay(match[1]))
         if match := re.fullmatch(r"/files/([a-f0-9]{32})", path):
             return self._download_artifact(match[1])
         self._send(404, {"error": "找不到此頁面。"})
