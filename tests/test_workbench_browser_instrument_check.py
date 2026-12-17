@@ -161,6 +161,10 @@ def test_selected_injection_replays_its_shift_and_ions(
     expect(result.locator(".mr-plot line.mr-high")).to_have_count(1)
     expect(result.locator(".mr-plot circle.mr-high:not(.mr-point)")).to_have_count(2)
     expect(result.locator(".mr-plot .mr-ion-flag")).to_have_count(1)
+    plot = result.locator(".mr-plot")
+    for name in ("D5 +10", "無法判讀", "+10", "987", "876"):
+        label = plot.locator("text").filter(has_text=re.compile(f"^{re.escape(name)}$"))
+        expect(label).to_have_count(1)
     expect(
         result.locator(".mr-plot path:is(.mr-trace, .mr-gradient, .mr-scans)")
     ).to_have_count(3)
@@ -268,7 +272,9 @@ def test_batch_check_leads_to_each_flagged_injection_and_keeps_results_on_failur
             path,
             shift={"S5": 8, "S6": 2}.get(path.stem, 0),
             level=40 if low else 100,
-            areas=(50.0 if low else 100.0,) * len(targets),
+            areas=tuple(
+                (50.0 if i else None) if low else 100.0 for i in range(len(targets))
+            ),
         )
 
     monkeypatch.setattr(instrument_check, "measure_injection", measure)
@@ -324,6 +330,9 @@ def test_batch_check_leads_to_each_flagged_injection_and_keeps_results_on_failur
     for _ in range(2):
         chart.press("ArrowLeft")
     expect(reasons.filter(has_text="剩基準的 50%")).not_to_have_count(0)
+    expect(reasons.filter(has_text="待確認")).to_have_count(1)
+    expect(chart.get_by_text("?", exact=True)).to_have_count(1)
+    expect(chart.locator(".ic-unread")).to_have_count(1)
 
     monkeypatch.setattr(
         instrument_check,

@@ -101,7 +101,7 @@ function chart(data, choose) {
     const line = (y) => svgNode("line", { x1: left, x2: x(rows.length), y1: y, y2: y, class: "ic-line" });
     const most = Math.max(10, Math.ceil(longest / 10) * 10);
     const marks = [text(0, longest ? top + 5 : base - 1, "質量偏移"), line(base)];
-    if (longest) marks.push(text(left - 7, top + 5, `${most} 分`, "", "end"), text(left - 7, base + 4, 0, "", "end"));
+    if (longest) marks.push(text(left - 7, top + 5, `${most} 分鐘`, "", "end"), text(left - 7, base + 4, 0, "", "end"));
     rows.forEach((row, i) => {
       if (row.mass_error) marks.push(bar(i, base - 8, 8, "ic-unread"));
       else if (row.shift_min) {
@@ -115,7 +115,9 @@ function chart(data, choose) {
       rows.forEach((row, i) => {
         const found = inLane(row, lane);
         if (found.length)
-          marks.push(bar(i, at + 4, 14, found.every((f) => f.pending) ? "ic-unread" : "ic-flag"));
+          marks.push(found.every((f) => f.pending)
+            ? text(x(i) + step / 2, at + 15, "?", "ic-pending", "middle")
+            : bar(i, at + 4, 14, "ic-flag"));
       });
     });
     const foot = height - 4;

@@ -3,18 +3,30 @@ import { button, el as element, scrollTable, svgNode, ui } from "./analysis_ui.j
 export const plotGutter = () =>
   8.5 * parseFloat(getComputedStyle(document.documentElement).fontSize);
 const minutes = (seconds) => (seconds / 60).toFixed(2);
-const warningPpm = 10;
-const isHigh = (ppm) => ppm != null && Math.abs(ppm) >= warningPpm;
-const ionWarning = (w) => !isHigh(w.ppm) && w.ions.some(isHigh);
-function signed(n) {
-  if (n == null) return "—";
-  const digits = !isHigh(n) && isHigh(Number(n.toFixed(2))) ? 3 : 2;
-  return (n > 0 ? "+" : "") + n.toFixed(digits);
+const fontSize = () => 0.75 * parseFloat(getComputedStyle(document.documentElement).fontSize);
+function judge({ alert_ppm: limit }) {
+  const isHigh = (ppm) => ppm != null && Math.abs(ppm) >= limit;
+  const ionWarning = (w) => !isHigh(w.ppm) && w.ions.some(isHigh);
+  const signed = (n) => {
+    if (n == null) return "—";
+    const digits = !isHigh(n) && isHigh(Number(n.toFixed(2))) ? 3 : 2;
+    return (n > 0 ? "+" : "") + n.toFixed(digits);
+  };
+  const warningLabel = (w) => {
+    const common = w.alert ? "持續偏移" : isHigh(w.ppm) ? "單點警示" : "";
+    return [common, ionWarning(w) && "個別離子警示"].filter(Boolean).join("、");
+  };
+  const readingStatus = (w) => {
+    if (!w.scan_count) return "此區間無 MS1 掃描";
+    if (w.ppm != null) return signed(w.ppm) + " ppm";
+    const available = w.ions.filter((value) => value != null).length;
+    if (!available) return "無可用參考訊號";
+    if (available === 1) return "僅 1 個參考訊號";
+    return "偏移不一致";
+  };
+  return { isHigh, ionWarning, signed, warningLabel, readingStatus };
 }
-function warningLabel(w) {
-  const common = w.alert ? "持續偏移" : isHigh(w.ppm) ? "單點警示" : "";
-  return [common, ionWarning(w) && "個別離子警示"].filter(Boolean).join("、");
-}
+const ionName = (ref) => ref.candidate?.label ?? ref.center.toFixed(3);
 const refLabel = (data, i, extra = "補充 · 未指認") =>
   i >= data.primary_count ? extra : data.references[i].candidate?.label ?? "未指認";
 
@@ -62,9 +74,10 @@ const hasGaps = (data) => data.windows.some((w) => !w.scan_count);
 
 function plot(svg, data, flagged, index) {
   const { windows, alert_ppm: limit } = data;
+  const { isHigh } = judge(data);
   const width = svg.clientWidth;
   if (!width) return;
-  const pad = plotGutter(), right = 8, gap = 24, top = 14;
+  const pad = plotGutter(), right = 8, gap = 24, top = 20;
   const bottom = top + 200;
   const lcTop = bottom + gap, lcBottom = hasLc(data) ? lcTop + 56 : bottom;
   const scanTop = lcBottom + gap, base = hasGaps(data) ? scanTop + 30 : lcBottom;
@@ -85,6 +98,7 @@ function plot(svg, data, flagged, index) {
     svgNode("line", {x1:a, y1:b, x2:c, y2:d, class:cls});
   svg.setAttribute("viewBox", "0 0 " + width + " " + height);
   const bandClass = (w) => w?.alert ? "mr-alert" : w?.ppm === null ? "mr-missing" : "";
+  const widest = {};
   let from = 0;
   windows.forEach((w, i) => {
     const kind = bandClass(w);
@@ -97,14 +111,34 @@ function plot(svg, data, flagged, index) {
     });
     band.append(svgNode("title", {}, w.alert ? "持續偏移" : "無法判讀"));
     marks.push(band);
+    const size = x(w.end) - left;
+    if (size > (widest[kind]?.size ?? 0))
+      widest[kind] = { size, middle: left + size / 2, below: w.alert && w.ppm < 0 };
   });
   const label = (px, py, value, anchor = "start") =>
     svgNode("text", {x:px, y:py, "text-anchor":anchor}, value);
+  const em = fontSize();
+  const rules = [max, limit, 0, -limit, min].filter((v, i, all) => v >= min && v !== all[i - 1]);
+  const [upper, lower] = rules.slice(1)
+    .map((v, i) => [rules[i], v])
+    .reduce((a, b) => (b[0] - b[1] > a[0] - a[1] ? b : a));
+  for (const [kind, name] of [["mr-alert", "持續偏移"], ["mr-missing", "無法判讀"]]) {
+    const band = widest[kind];
+    if (!band) continue;
+    const [over, under] = kind === "mr-missing" ? [upper, lower] : band.below ? [0, -limit] : [limit, 0];
+    const length = name.length * em, across = band.size >= length + 4;
+    if (!across && (band.size < em + 4 || y(under) - y(over) < length + 4)) continue;
+    marks.push(svgNode("text", {
+      x: band.middle, y: (y(over) + y(under)) / 2,
+      class: `${kind}-name${across ? "" : " mr-down"}`,
+      "text-anchor": "middle", "dominant-baseline": "central",
+    }, name));
+  }
   const tick = (v) => marks.push(label(pad - 7, y(v) + 4,
     (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v), "end"));
   marks.push(line(pad, y(0), x(last), y(0), "mr-zero"));
   tick(0);
-  for (const threshold of [-limit, limit].filter((v) => v > min)) {
+  for (const threshold of [-limit, limit].filter((v) => v >= min)) {
     marks.push(line(pad, y(threshold), x(last), y(threshold), "mr-threshold"));
     tick(threshold);
   }
@@ -131,8 +165,11 @@ function plot(svg, data, flagged, index) {
       d:schedule.map(([rt, b], i) => (i ? "L" : "M") + x(rt * 60) + " " + level(b, 0, 100)).join(""),
       class:"mr-gradient",
     }));
-  if (pressures.length)
+  if (pressures.length) {
     marks.push(svgNode("path", {d:trace((w) => w.pressure_psi, (v) => level(v, low, high)), class:"mr-trace"}));
+    for (const psi of high > low ? [high, low] : [low])
+      marks.push(label(pad - 7, level(psi, low, high) + 4, ui.fmt(psi, 0), "end"));
+  }
   const most = Math.max(1, ...windows.map((w) => w.scan_count));
   if (hasGaps(data))
     marks.push(svgNode("path", {
@@ -142,11 +179,24 @@ function plot(svg, data, flagged, index) {
     }));
   marks.push(line(pad, base, x(last), base, "mr-line"));
   let path = "";
-  const warnings = flagged.map((i) => {
-    const flag = svgNode("path", {d:"M" + x(windows[i].end) + " " + (top-2) + "l-5 -9h10Z", class:"mr-ion-flag"});
-    flag.append(svgNode("title", {}, "個別離子警示"));
-    return flag;
+  const flags = [];
+  for (const i of flagged) {
+    const at = x(windows[i].end), last = flags.at(-1);
+    const [ppm, ref] = windows[i].ions
+      .map((value, k) => [value ?? 0, data.references[k]])
+      .reduce((a, b) => (Math.abs(b[0]) > Math.abs(a[0]) ? b : a));
+    if (last && at - last.at < 12) {
+      if (Math.abs(ppm) > Math.abs(last.ppm)) Object.assign(last, { i, ppm, ref });
+    } else flags.push({ i, at, ppm, ref });
+  }
+  const warnings = flags.map((flag) => {
+    const mark = svgNode("path", {d:"M" + flag.at + " " + (top-3) + "l-5 -9h10Z", class:"mr-ion-flag"});
+    mark.append(svgNode("title", {}, "個別離子警示"));
+    return mark;
   });
+  const names = flags.map(({ at, ppm, ref }) => svgNode("text", {
+    x: at + 8, y: top - 4, class: "mr-ion-name",
+  }, `${ionName(ref)} ${ppm > 0 ? "+" : "−"}${Math.abs(ppm).toFixed(0)}`));
   windows.forEach((w, i) => {
     if (w.ppm == null) return;
     if (isHigh(w.ppm)) {
@@ -165,8 +215,21 @@ function plot(svg, data, flagged, index) {
   });
   marks.push(svgNode("path", {d:path, class:"mr-curve"}));
   const cursor = svgNode("path", {class:"mr-cursor"});
-  const dot = svgNode("circle", {r:5, class:"mr-point"});
-  svg.replaceChildren(...marks, ...warnings, cursor, dot);
+  const dot = svgNode("circle", {r:4, class:"mr-point"});
+  svg.replaceChildren(...marks, ...warnings, ...names, cursor, dot);
+  let taken = pad - 8;
+  names.forEach((node, k) => {
+    const size = node.getComputedTextLength(), { at } = flags[k];
+    const next = k + 1 < flags.length ? flags[k + 1].at - 8 : width;
+    if (at + 8 + size <= next) taken = at + 8 + size;
+    else if (at - 8 - size >= taken + 8) {
+      node.setAttribute("x", at - 8 - size);
+      taken = at + 5;
+    } else {
+      node.remove();
+      taken = at + 5;
+    }
+  });
   function highlight(i) {
     const w = windows[i];
     cursor.setAttribute("d", "M" + x(w.end) + " " + top + "V" + base);
@@ -181,8 +244,8 @@ function plot(svg, data, flagged, index) {
     const pos = (clientX - rect.left - pad) / span;
     if (clientY - rect.top <= top) {
       let closest, distance = 12;
-      for (const i of flagged) {
-        const dx = Math.abs(x(windows[i].end) - (clientX - rect.left));
+      for (const { i, at } of flags) {
+        const dx = Math.abs(at - (clientX - rect.left));
         if (dx < distance) { closest = i; distance = dx; }
       }
       if (closest != null) return closest;
@@ -205,6 +268,7 @@ function referenceNames(data) {
 }
 
 function evidenceTable(data, choose) {
+  const { isHigh, signed, warningLabel } = judge(data);
   const ppmCell = (value) =>
     element("td", signed(value), isHigh(value) ? "num mr-high" : "num");
   const { wrap: scroll, head: header, body } = scrollTable(["結束 RT (min)", "共同偏移 (ppm)",
@@ -262,15 +326,6 @@ function evidenceTable(data, choose) {
 
 const cleanup = new WeakMap();
 
-function readingStatus(w) {
-  if (!w.scan_count) return "此區間無 MS1 掃描";
-  if (w.ppm != null) return signed(w.ppm) + " ppm";
-  const available = w.ions.filter((value) => value != null).length;
-  if (!available) return "無可用參考訊號";
-  if (available === 1) return "僅 1 個參考訊號";
-  return "偏移不一致";
-}
-
 export function renderReplay(host, numbers, data) {
   cleanup.get(host)?.();
   cleanup.set(host, renderView(host, numbers, data));
@@ -278,6 +333,7 @@ export function renderReplay(host, numbers, data) {
 
 function renderView(host, numbers, data) {
   const {windows, panel} = data;
+  const { isHigh, ionWarning, signed, warningLabel, readingStatus } = judge(data);
   const groups = events(windows);
   const temperatures = windows.flatMap((w) => w.temperature_c ?? []);
   const coolest = ui.fmt(Math.min(...temperatures), 2), warmest = ui.fmt(Math.max(...temperatures), 2);
@@ -300,7 +356,7 @@ function renderView(host, numbers, data) {
     const highIons = ionWarning(w)
       ? data.references.flatMap((ref, i) =>
           isHigh(w.ions[i]) && !(i >= data.primary_count && !w.supplemented)
-            ? [`${ref.candidate?.label ?? ref.center.toFixed(3)} ${signed(w.ions[i])}`]
+            ? [`${ionName(ref)} ${signed(w.ions[i])}`]
             : [])
       : [];
     ionNote.textContent = highIons.length ? "▾ " + highIons.join("、") : "";
@@ -317,7 +373,7 @@ function renderView(host, numbers, data) {
     const extra = i >= data.primary_count;
     if (extra && !supplemented) return [];
     const cell = lines.insertRow(), value = element("td");
-    const label = element("th", ref.candidate?.label ?? ref.center.toFixed(3));
+    const label = element("th", ionName(ref));
     label.title = "m/z " + ref.center.toFixed(5);
     cell.append(label, value);
     return [{cell, value, extra, i}];
