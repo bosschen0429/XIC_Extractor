@@ -675,8 +675,8 @@
 }
 .ic-chart .ic-line { stroke: var(--line); }
 .ic-ms { color: var(--warn); }
-.ic-temperature, .ic-pressure, .ic-column { color: var(--lc); }
-.ic-chart :is(rect, circle):is(.ic-ms, .ic-temperature, .ic-pressure, .ic-column) { fill: currentColor; }
+.ic-temperature, .ic-pressure, .ic-column, .ic-channel { color: var(--lc); }
+.ic-chart :is(rect, circle):is(.ic-ms, .ic-temperature, .ic-pressure, .ic-column, .ic-channel) { fill: currentColor; }
 .ic-chart .ic-unread { fill: var(--border); opacity: 0.6; }
 .ic-chart .ic-cursor { fill: none; stroke: var(--accent); stroke-width: 1.5; }
 .ic-detail {
@@ -737,7 +737,7 @@
 @media (forced-colors: active) {
   .ms-replay .mr-plot line, .ms-replay .mr-cursor, .ms-replay .mr-curve { stroke: CanvasText; }
   .ms-replay .mr-plot text, .ic-chart text { fill: CanvasText; }
-  .ic-chart :is(rect, circle):is(.ic-ms, .ic-temperature, .ic-pressure, .ic-column) { fill: Highlight; }
+  .ic-chart :is(rect, circle):is(.ic-ms, .ic-temperature, .ic-pressure, .ic-column, .ic-channel) { fill: Highlight; }
   .ic-chart .ic-unread { fill: GrayText; }
   .ic-chart .ic-cursor { stroke: CanvasText; }
   .ms-replay .mr-plot line.mr-high { stroke: Highlight; }

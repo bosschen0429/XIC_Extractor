@@ -68,7 +68,7 @@ function unchecked(data) {
   ].filter(Boolean).join(" · ");
 }
 
-const icons = { ms: "peak", temperature: "thermometer", pressure: "gauge", column: "column" };
+const icons = { ms: "peak", temperature: "thermometer", pressure: "gauge", column: "column", channel: "sliders" };
 const kindOf = (data, lane) => data.lanes.find(({ name }) => name === lane)?.kind ?? "ms";
 
 function chart(data, choose) {

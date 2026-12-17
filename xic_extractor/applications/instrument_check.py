@@ -77,6 +77,7 @@ CHANNEL_NAMES = {
 }
 SHIFT, SCAN_GAPS, SIGNAL = "質量偏移", "掃描缺口", "訊號強度"
 TEMPERATURE, PRESSURE, EQUILIBRATION = "管柱溫度", "泵壓", "管柱平衡"
+OTHER_CHANNELS = "其他通道"
 
 
 @dataclass(frozen=True)
@@ -120,7 +121,7 @@ def measure_injection(
                 signal = Injection(
                     path.stem,
                     stamp.isoformat(),
-                    panel.label,
+                    " · ".join([panel.label, *sorted(method.filters)]),
                     method.gradient,
                     tuple(
                         _standard_area(
@@ -135,7 +136,10 @@ def measure_injection(
                         for mz, candidate in panel.background
                     ),
                 )
-    channels = read_raw_instrument_traces(path, dll, with_times=True)
+    try:
+        channels = read_raw_instrument_traces(path, dll, with_times=True)
+    except READ_ERRORS:
+        channels = ()
     replay = replay_payload(panel, windows, channels, method.gradient, method.waste)
     shifted = [w.ppm for w in windows if w.alert and w.ppm is not None]
     read = [w.ppm for w in windows if w.ppm is not None]
@@ -354,6 +358,7 @@ class InstrumentCheck:
                 {"name": TEMPERATURE, "kind": "temperature"},
                 {"name": PRESSURE, "kind": "pressure"},
                 {"name": EQUILIBRATION, "kind": "column"},
+                {"name": OTHER_CHANNELS, "kind": "channel"},
             ],
             "rows": rows,
             "skipped": skipped,
@@ -470,12 +475,17 @@ def _lc_findings(review: InjectionReview) -> list[dict[str, Any]]:
         shift = item.start_vs_neighbours
         if not item.unusual or shift is None:
             continue
-        unit = item.label.rpartition(" ")[2]
+        channel, _, unit = item.label.rpartition(" ")
+        name = CHANNEL_NAMES.get(item.label)
+        if unit == "psi":
+            lane = PRESSURE
+        else:
+            lane = TEMPERATURE if name else OTHER_CHANNELS
         size = f"{abs(shift):.0f}" if unit == "psi" else f"{abs(shift):.1f}"
         out.append(
             _finding(
-                PRESSURE if unit == "psi" else TEMPERATURE,
-                f"{CHANNEL_NAMES.get(item.label, item.label)}起點比前後同方法的針"
+                lane,
+                f"{name or channel + ' '}起點比前後同方法的針"
                 f"{'高' if shift > 0 else '低'} {size} {unit}",
             )
         )

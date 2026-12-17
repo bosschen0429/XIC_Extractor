@@ -223,6 +223,57 @@ def test_column_readings_name_the_channel_and_direction(tmp_path, monkeypatch):
     assert {r["mass_error"] for r in result["rows"]} == {"需要 RawFileReader"}
 
 
+def test_flow_is_never_reported_as_column_temperature(tmp_path, monkeypatch):
+    runs = {f"S{i}": (i * 62, 60) for i in range(9)}
+    for name in runs:
+        (tmp_path / f"{name}.raw").touch()
+
+    def channels(path):
+        number = int(path.stem[1])
+        start = 100.0 if number == 4 else 300 + number % 3 / 100
+        return (InstrumentTrace("NC_Pump_Flow nl/min", np.array([start, 300.0])),)
+
+    readable_headers(monkeypatch, runs, channels)
+    result = check(tmp_path, None)
+    (finding,) = result["rows"][4]["findings"]
+    assert finding["lane"] == "其他通道"
+    assert finding["text"] == "NC_Pump_Flow 起點比前後同方法的針低 200.0 nl/min"
+    assert finding["lane"] in {lane["name"] for lane in result["lanes"]}
+
+
+def test_unreadable_channels_keep_the_mass_check(tmp_path, monkeypatch):
+    (tmp_path / "A.raw").touch()
+
+    def broken(path):
+        raise RawReaderError("通道損壞")
+
+    monkeypatch.setattr(
+        instrument_check, "open_raw", lambda path, dll: nullcontext(replayable(5, 20))
+    )
+    readable_headers(monkeypatch, {"A": (0, 60)}, broken)
+    (row,) = check(tmp_path, tmp_path)["rows"]
+    assert not row["mass_error"] and not row["channels"]
+    assert row["shift_min"] == 4.75
+
+
+def test_qc_is_only_compared_within_the_same_scan_range(tmp_path, monkeypatch):
+    runs = {f"QC{i}": (i * 62, 60) for i in range(1, 6)}
+    for name in runs:
+        (tmp_path / f"{name}.raw").touch()
+
+    def opened(path, dll):
+        low = "197.4000" if path.stem == "QC5" else "197.0777"
+        method = replace(LUMOS, filters={f"FTMS + p ESI Full ms [{low}-800.0000]"})
+        return nullcontext(replayable(5, 0, method=method))
+
+    monkeypatch.setattr(instrument_check, "open_raw", opened)
+    readable_headers(monkeypatch, runs)
+    rows = check(tmp_path, tmp_path)["rows"]
+    names = [row["comparison"]["recent_names"] for row in rows]
+    assert names[3] == ["QC1", "QC2", "QC3"]
+    assert names[4] == []
+
+
 def test_unchanged_runs_are_not_read_again(tmp_path, monkeypatch):
     folder = tmp_path / "batch"
     folder.mkdir()
