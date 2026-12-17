@@ -99,9 +99,23 @@ function chart(data, choose) {
     const bar = (i, y, size, cls) =>
       svgNode("rect", { x: x(i) + gap / 2, y, width: step - gap, height: size, class: cls });
     const line = (y) => svgNode("line", { x1: left, x2: x(rows.length), y1: y, y2: y, class: "ic-line" });
-    const most = Math.max(10, Math.ceil(longest / 10) * 10);
-    const marks = [text(0, longest ? top + 5 : base - 1, "質量偏移"), line(base)];
-    if (longest) marks.push(text(left - 7, top + 5, `${most} 分鐘`, "", "end"), text(left - 7, base + 4, 0, "", "end"));
+    const tick = [5, 10, 20, 50, 100].find((n) => longest / n <= 4) ?? 200;
+    const most = Math.max(2, Math.ceil(longest / tick)) * tick;
+    const marks = [], title = (y, name, unit) => {
+      const node = text(0, y, name, "ic-title");
+      if (unit) node.append(svgNode("tspan", {}, ` (${unit})`));
+      marks.push(node);
+    };
+    if (longest) {
+      title(top + 5, "偏移時間", "分鐘");
+      for (let v = 0; v <= most; v += tick) {
+        const y = base - (base - top) * v / most;
+        marks.push(line(y), text(left - 7, y + 4, v, "", "end"));
+      }
+    } else {
+      title(base - 1, "質量偏移");
+      marks.push(line(base));
+    }
     rows.forEach((row, i) => {
       if (row.mass_error) marks.push(bar(i, base - 8, 8, "ic-unread"));
       else if (row.shift_min) {
@@ -111,7 +125,8 @@ function chart(data, choose) {
     });
     lanes.forEach((lane, k) => {
       const at = base + 8 + k * pitch;
-      marks.push(text(0, at + 13, lane), line(at + 18));
+      title(at + 13, lane);
+      marks.push(line(at + 18));
       rows.forEach((row, i) => {
         const found = inLane(row, lane);
         if (found.length)
@@ -121,10 +136,10 @@ function chart(data, choose) {
       });
     });
     const foot = height - 4;
+    title(foot, "針序");
     const every = [1, 5, 10, 20, 50, 100].find((n) => n * step >= 48) ?? 200;
     rows.forEach((row, i) => {
-      if (i === 0) marks.push(text(left, foot, "第 1 針"));
-      else if ((i + 1) % every === 0 && i * step >= 60)
+      if (i === 0 || ((i + 1) % every === 0 && i * step >= 24))
         marks.push(text(x(i) + step / 2, foot, row.order, "", "middle"));
     });
     const cursor = svgNode("rect", { y: top - 4, width: step, height: foot - top - 12, class: "ic-cursor" });

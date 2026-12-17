@@ -18,7 +18,7 @@ function judge({ alert_ppm: limit }) {
   };
   const readingStatus = (w) => {
     if (!w.scan_count) return "此區間無 MS1 掃描";
-    if (w.ppm != null) return signed(w.ppm) + " ppm";
+    if (w.ppm != null) return signed(w.ppm);
     const available = w.ions.filter((value) => value != null).length;
     if (!available) return "無可用參考訊號";
     if (available === 1) return "僅 1 個參考訊號";
@@ -37,22 +37,25 @@ function scheduledPercent(gradient, rt) {
   return from + (to - from) * (end > start ? (rt - start) / (end - start) : 1);
 }
 
+function readout(track, name, unit, ...values) {
+  const box = element("div", undefined, "mr-readout"), title = element("span", name, "mr-title");
+  if (unit) title.append(element("span", ` (${unit})`));
+  box.style.top = `var(--mr-${track})`;
+  box.append(title, ...values);
+  return box;
+}
+
 function instrumentReadings(host, data) {
-  const { windows, gradient } = data;
-  const lc = element("div"), scans = element("div");
-  const pressure = element("span", undefined, "mr-key-pressure");
-  const percent = element("span", undefined, "mr-key-gradient");
-  const count = element("span");
-  if (windows.some((w) => w.pressure_psi != null)) lc.append(pressure);
-  if (gradient.length > 1) lc.append(percent);
-  if (hasGaps(data)) scans.append(count);
-  host.replaceChildren(lc, scans);
-  const blank = "\u00a0";
+  const pressure = element("span"), percent = element("span"), count = element("span");
+  host.replaceChildren(
+    ...(pressuresOf(data.windows).length ? [readout("pressure", "泵壓", "psi", pressure)] : []),
+    ...(hasGradient(data) ? [readout("gradient", "梯度", "%B", percent)] : []),
+    ...(hasGaps(data) ? [readout("scans", "MS1", "張", count)] : []),
+  );
   return (w) => {
-    pressure.textContent = w.pressure_psi == null ? blank : ui.fmt(w.pressure_psi, 0) + " psi";
-    const scheduled = scheduledPercent(gradient, w.end / 60);
-    percent.textContent = scheduled == null ? blank : ui.fmt(scheduled, 1) + " %B";
-    count.textContent = `MS1 ${w.scan_count} 張`;
+    pressure.textContent = ui.fmt(w.pressure_psi, 0);
+    percent.textContent = ui.fmt(scheduledPercent(data.gradient, w.end / 60), 1);
+    count.textContent = w.scan_count;
   };
 }
 
@@ -69,7 +72,7 @@ function events(windows) {
 }
 
 const pressuresOf = (windows) => windows.flatMap((w) => w.pressure_psi ?? []);
-const hasLc = (data) => data.gradient.length > 1 || pressuresOf(data.windows).length > 0;
+const hasGradient = (data) => data.gradient.length > 1;
 const hasGaps = (data) => data.windows.some((w) => !w.scan_count);
 
 function plot(svg, data, flagged, index) {
@@ -77,16 +80,24 @@ function plot(svg, data, flagged, index) {
   const { isHigh } = judge(data);
   const width = svg.clientWidth;
   if (!width) return;
-  const pad = plotGutter(), right = 8, gap = 24, top = 20;
+  const pad = plotGutter(), right = 8, top = 20, row = 44;
   const bottom = top + 200;
-  const lcTop = bottom + gap, lcBottom = hasLc(data) ? lcTop + 56 : bottom;
-  const scanTop = lcBottom + gap, base = hasGaps(data) ? scanTop + 30 : lcBottom;
-  const height = base + 26;
   const pressures = pressuresOf(windows);
+  const rows = { ppm: top };
+  let base = bottom;
+  for (const [track, shown] of [
+    ["pressure", pressures.length], ["gradient", hasGradient(data)], ["scans", hasGaps(data)],
+  ]) {
+    if (!shown) continue;
+    rows[track] = base + 26;
+    base = rows[track] + row;
+  }
+  rows.time = base + 17;
+  const height = base + 46;
   const span = width - pad - right;
   svg.setAttribute("height", height);
-  svg.parentElement.style.setProperty("--mr-lc", lcTop + "px");
-  svg.parentElement.style.setProperty("--mr-scans", scanTop + "px");
+  for (const [track, at] of Object.entries(rows))
+    svg.parentElement.style.setProperty(`--mr-${track}`, at + "px");
   const last = Math.ceil(windows.at(-1).end / 60) * 60;
   const x = (sec) => pad + span * sec / last;
   const max = Math.ceil(Math.max(10, ...windows.map((w) => w.ppm ?? 0)) / 10) * 10;
@@ -97,6 +108,10 @@ function plot(svg, data, flagged, index) {
   const line = (a, b, c, d, cls) =>
     svgNode("line", {x1:a, y1:b, x2:c, y2:d, class:cls});
   svg.setAttribute("viewBox", "0 0 " + width + " " + height);
+  const interval = [60, 120, 300, 600, 900, 1200, 1800]
+    .find((sec) => last / sec <= (width < 540 ? 4 : 6)) ?? 3600;
+  for (let sec = 0; sec <= last; sec += interval)
+    marks.push(line(x(sec), top, x(sec), base, "mr-line"));
   const bandClass = (w) => w?.alert ? "mr-alert" : w?.ppm === null ? "mr-missing" : "";
   const widest = {};
   let from = 0;
@@ -134,21 +149,14 @@ function plot(svg, data, flagged, index) {
       "text-anchor": "middle", "dominant-baseline": "central",
     }, name));
   }
-  const tick = (v) => marks.push(label(pad - 7, y(v) + 4,
-    (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v), "end"));
-  marks.push(line(pad, y(0), x(last), y(0), "mr-zero"));
-  tick(0);
-  for (const threshold of [-limit, limit].filter((v) => v >= min)) {
-    marks.push(line(pad, y(threshold), x(last), y(threshold), "mr-threshold"));
-    tick(threshold);
+  const tick = (at, value) => marks.push(label(pad - 7, at + 4, value, "end"));
+  for (let v = max; v >= min; v -= 10) {
+    marks.push(line(pad, y(v), x(last), y(v),
+      v === 0 ? "mr-zero" : Math.abs(v) === limit ? "mr-threshold" : "mr-line"));
+    tick(y(v), (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v));
   }
-  for (const edge of [max, min])
-    if (Math.abs(edge) >= 10 && Math.abs(y(edge) - y(Math.sign(edge) * limit)) >= 20) tick(edge);
-  const interval = [60, 120, 300, 600, 900, 1200, 1800]
-    .find((sec) => last / sec <= (width < 540 ? 4 : 6)) ?? 3600;
   for (let sec = 0; sec <= last; sec += interval)
-    marks.push(sec + interval > last ? label(x(last), base + 21, `${last / 60} min`, "end")
-      : label(x(sec), base + 21, sec / 60, "middle"));
+    marks.push(label(x(sec), base + 21, sec / 60, "middle"));
   const trace = (read, py) => windows.reduce((d, w, i) => {
     const value = read(w);
     if (value == null) return d;
@@ -156,28 +164,37 @@ function plot(svg, data, flagged, index) {
     return d + (joined ? "L" : "M") + x(w.end) + " " + py(value) + (joined ? "" : "h0");
   }, "");
   const low = Math.min(...pressures), high = Math.max(...pressures);
-  const level = (v, min, max) => lcBottom - (lcBottom - lcTop) * (max > min ? (v - min) / (max - min) : 0.5);
+  const level = (track, v, min, max) =>
+    rows[track] + row * (max > min ? (max - v) / (max - min) : 0.5);
+  const scale = (track, min, max) => {
+    for (const v of max > min ? [max, min] : [min]) tick(level(track, v, min, max), ui.fmt(v, 0));
+    marks.push(line(pad, rows[track] + row, x(last), rows[track] + row, "mr-line"));
+  };
   const schedule = data.gradient.filter(([rt]) => rt * 60 <= last);
   if (schedule.length < data.gradient.length)
     schedule.push([last / 60, scheduledPercent(data.gradient, last / 60)]);
-  if (data.gradient.length > 1)
+  if (rows.gradient) {
+    scale("gradient", 0, 100);
     marks.push(svgNode("path", {
-      d:schedule.map(([rt, b], i) => (i ? "L" : "M") + x(rt * 60) + " " + level(b, 0, 100)).join(""),
+      d:schedule.map(([rt, b], i) => (i ? "L" : "M") + x(rt * 60) + " " + level("gradient", b, 0, 100)).join(""),
       class:"mr-gradient",
     }));
-  if (pressures.length) {
-    marks.push(svgNode("path", {d:trace((w) => w.pressure_psi, (v) => level(v, low, high)), class:"mr-trace"}));
-    for (const psi of high > low ? [high, low] : [low])
-      marks.push(label(pad - 7, level(psi, low, high) + 4, ui.fmt(psi, 0), "end"));
   }
-  const most = Math.max(1, ...windows.map((w) => w.scan_count));
-  if (hasGaps(data))
+  if (rows.pressure) {
+    scale("pressure", low, high);
     marks.push(svgNode("path", {
-      d:windows.reduce((d, w) => d + "V" + (base - (base - scanTop) * w.scan_count / most) + "H" + x(w.end),
+      d:trace((w) => w.pressure_psi, (v) => level("pressure", v, low, high)), class:"mr-trace",
+    }));
+  }
+  if (rows.scans) {
+    const most = Math.max(1, ...windows.map((w) => w.scan_count));
+    scale("scans", 0, most);
+    marks.push(svgNode("path", {
+      d:windows.reduce((d, w) => d + "V" + level("scans", w.scan_count, 0, most) + "H" + x(w.end),
         "M" + x(windows[0].end - data.window_seconds) + " " + base) + "V" + base + "Z",
       class:"mr-scans",
     }));
-  marks.push(line(pad, base, x(last), base, "mr-line"));
+  }
   let path = "";
   const flags = [];
   for (const i of flagged) {
@@ -345,11 +362,11 @@ function renderView(host, numbers, data) {
   seek.min = 0;
   seek.max = windows.length - 1;
   seek.setAttribute("aria-label", "回放時間");
-  const reading = element("div", undefined, "mr-reading");
-  const status = element("strong"), time = element("span", undefined, "subtle"), ionNote = element("span", undefined, "mr-ion-note");
-  reading.append(status, time, ionNote);
+  const status = element("strong"), time = element("span"), ionNote = element("span", undefined, "mr-ion-note");
+  const reading = readout("ppm", "質量偏移", "ppm", status, ionNote);
+  reading.classList.add("mr-reading");
   function read(w) {
-    time.textContent = minutes(w.end) + " min";
+    time.textContent = minutes(w.end);
     status.textContent = readingStatus(w);
     status.classList.toggle("mr-high", isHigh(w.ppm));
     reading.dataset.attention = String(w.alert);
@@ -389,7 +406,7 @@ function renderView(host, numbers, data) {
     seek.value = index;
     graph?.highlight(index);
     seek.setAttribute("aria-valuetext",
-      [minutes(w.end) + " 分鐘", readingStatus(w), warningLabel(w)].filter(Boolean).join("，"));
+      [minutes(w.end) + " 分鐘", readingStatus(w) + (w.ppm == null ? "" : " ppm"), warningLabel(w)].filter(Boolean).join("，"));
     if (!preview) {
       evidence.select(index);
     }
@@ -414,7 +431,7 @@ function renderView(host, numbers, data) {
   for (const part of [host, numbers]) part.classList.add("ms-replay");
   host.hidden = false;
   const tracks = element("div", undefined, "mr-tracks");
-  tracks.append(svg, seek, reading, instrument);
+  tracks.append(svg, seek, reading, instrument, readout("time", "RT", "min", time));
   host.replaceChildren(tracks);
   numbers.replaceChildren(context, ions, evidence.table, referenceNames(data));
   const resize = new ResizeObserver(() => {
