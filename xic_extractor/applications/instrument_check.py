@@ -87,6 +87,7 @@ class Measurement:
     scan_gaps: int
     signal: Injection | None
     signal_gap: str
+    all_waste: bool = False
 
 
 def measure_injection(
@@ -131,7 +132,7 @@ def measure_injection(
                     ),
                 )
     channels = read_raw_instrument_traces(path, dll, with_times=True)
-    replay = replay_payload(panel, windows, channels, method.gradient)
+    replay = replay_payload(panel, windows, channels, method.gradient, method.waste)
     shifted = [w.ppm for w in windows if w.alert and w.ppm is not None]
     read = [w.ppm for w in windows if w.ppm is not None]
     return Measurement(
@@ -144,6 +145,7 @@ def measure_injection(
         sum(w.scan_count == 0 for w in windows),
         signal,
         gap,
+        all(w["waste"] for w in replay["windows"]),
     )
 
 
@@ -390,7 +392,7 @@ def _row(
 ) -> dict[str, Any]:
     row = review.row
     if found is not None and not found.readable:
-        error = "沒有讀到背景離子"
+        error = "整針轉至廢液" if found.all_waste else "沒有讀到背景離子"
     return {
         "order": row.injection_order,
         "name": row.raw_stem,

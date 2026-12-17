@@ -89,6 +89,7 @@ class ReplayMethod:
     filters: set[str]
     easy_ic: bool
     gradient: tuple[tuple[float, float], ...]
+    waste: tuple[tuple[float, float], ...] = ()
 
 
 _ANALYTICAL_PUMPS = ("PumpModule.Pump.%B.Value:", "PumpModule.NC_Pump.%B.Value:")
@@ -113,6 +114,27 @@ def _pump_gradient(lines: list[str]) -> tuple[tuple[float, float], ...]:
             points.append((minute, float(value[1])))
             minute = None
     return tuple(points)
+
+
+_WASTE_POSITION = "1-2"
+
+
+def _waste_spans(lines: list[str]) -> tuple[tuple[float, float], ...]:
+    """Minutes the MS divert valve sends the flow past the ion source."""
+    if "Divert Valve A" not in lines:
+        return ()
+    switches: list[tuple[float, str]] = []
+    for line in lines[lines.index("Divert Valve A") + 2 :]:
+        match = re.fullmatch(r"(\d+(?:\.\d+)?)\|\s*(\d-\d)\|", line)
+        if match is None:
+            break
+        switches.append((float(match[1]), match[2]))
+    ends = [minute for minute, _ in switches[1:]] + [math.inf]
+    return tuple(
+        (start, end)
+        for (start, position), end in zip(switches, ends, strict=False)
+        if position == _WASTE_POSITION
+    )
 
 
 @dataclass(frozen=True)
@@ -516,6 +538,7 @@ class RawFileHandle:
             filters,
             "Internal Mass Calibration= Easy-IC" in lines,
             _pump_gradient(lines),
+            _waste_spans(lines),
         )
 
     def ms1_scan_mass_ranges(self) -> tuple[tuple[float, float], ...]:

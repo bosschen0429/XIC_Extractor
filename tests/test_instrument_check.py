@@ -148,7 +148,13 @@ def replayable(minutes, ppm, *, method=LUMOS, gap=()):
 
 
 def test_each_check_survives_the_others_failing(tmp_path, monkeypatch):
-    runs = {"A": (0, 60), "B": (62, 60), "QC_C": (124, 60), "D": (186, 60)}
+    runs = {
+        "A": (0, 60),
+        "B": (62, 60),
+        "QC_C": (124, 60),
+        "D": (186, 60),
+        "E": (248, 60),
+    }
     raws = {
         "A": replayable(5, 20, gap=(12, 13)),
         "B": replayable(5, 0, method=ReplayMethod("Orbitrap Astral", set(), True, ())),
@@ -156,6 +162,9 @@ def test_each_check_survives_the_others_failing(tmp_path, monkeypatch):
             5, 0, method=ReplayMethod(LUMOS.model, LUMOS.filters, True, ())
         ),
         "D": replayable(5, 0),
+        "E": replayable(
+            5, 0, method=replace(LUMOS, waste=((0.0, float("inf")),)), gap=range(20)
+        ),
     }
     for name in [*runs, "acquiring", "broken"]:
         (tmp_path / f"{name}.raw").touch()
@@ -176,7 +185,8 @@ def test_each_check_survives_the_others_failing(tmp_path, monkeypatch):
     result = check(tmp_path, tmp_path)
     assert result["waiting"] == ["acquiring.raw"]
     assert [s["name"] for s in result["skipped"]] == ["broken.raw"]
-    shifted, unsupported, no_gradient, fine = result["rows"]
+    shifted, unsupported, no_gradient, fine, wasted = result["rows"]
+    assert wasted["mass_error"] == "整針轉至廢液"
     assert [f["lane"] for f in shifted["findings"]] == ["質量偏移", "掃描缺口"]
     assert shifted["shift_min"] == 4
     assert shifted["findings"][1]["text"] == "不到 1 分鐘沒有 MS1 掃描"

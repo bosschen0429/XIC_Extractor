@@ -39,11 +39,19 @@ def _reading(
     }
 
 
+def _to_waste(window: MassWindow, waste: tuple[tuple[float, float], ...]) -> bool:
+    end = window.end_seconds
+    return any(
+        start * 60 <= end - WINDOW_SECONDS and end <= stop * 60 for start, stop in waste
+    )
+
+
 def replay_payload(
     panel: ReferencePanel,
     windows: Sequence[MassWindow],
     traces: tuple[InstrumentTrace, ...],
     gradient: tuple[tuple[float, float], ...],
+    waste: tuple[tuple[float, float], ...] = (),
 ) -> dict[str, Any]:
     """Only completed windows are shown, including those without a consensus."""
     pressures = channel_medians(traces, PRESSURE_LABELS, len(windows))
@@ -65,6 +73,7 @@ def replay_payload(
                 "temperature_c": temperatures[i],
                 **_reading(w.deviations, w.ppm, w.alert),
                 "supplemented": w.supplemented,
+                "waste": _to_waste(w, waste),
             }
             for i, w in enumerate(windows)
         ],

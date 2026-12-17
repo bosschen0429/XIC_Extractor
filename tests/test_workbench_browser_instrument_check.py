@@ -124,6 +124,7 @@ def test_selected_injection_replays_its_shift_and_ions(
             {"FTMS + p ESI Full ms [197.0777-800.0000]"},
             True,
             ((0.0, 0.5), (0.25, 0.5), (29.0, 30.0)),
+            ((0.0, 0.5), (10.0, 20.0)),
         ),
         acquisition_rt_bounds=lambda: (0, 60),
         sample_header=SimpleNamespace(creation_date=datetime(2026, 1, 1)),
@@ -144,7 +145,8 @@ def test_selected_injection_replays_its_shift_and_ions(
     slider = page.get_by_role("slider", name="回放時間")
     expect(slider).to_have_value("1")
     expect(result.locator(".mr-plot .mr-alert")).to_have_count(1)
-    expect(result.locator(".mr-plot .mr-missing")).to_have_count(1)
+    expect(result.locator(".mr-plot .mr-missing")).to_have_count(2)
+    expect(result.locator(".mr-plot .mr-waste")).to_have_count(2)
     summary = result.get_by_text("數值", exact=True)
     summary.click()
     expect(result).to_contain_text("197–800 m/z · Easy-IC · 管柱 32.00 °C")
@@ -162,7 +164,7 @@ def test_selected_injection_replays_its_shift_and_ions(
     expect(result.locator(".mr-plot circle.mr-high:not(.mr-point)")).to_have_count(2)
     expect(result.locator(".mr-plot .mr-ion-flag")).to_have_count(1)
     plot = result.locator(".mr-plot")
-    for name in ("D5 +10", "無法判讀", "+10", "987", "876"):
+    for name in ("D5 +10", "無法判讀", "廢液", "+10", "987", "876"):
         label = plot.locator("text").filter(has_text=re.compile(f"^{re.escape(name)}$"))
         expect(label).to_have_count(1)
     expect(

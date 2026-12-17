@@ -19,6 +19,7 @@ function judge({ alert_ppm: limit }) {
   const readingStatus = (w) => {
     if (!w.scan_count) return "此區間無 MS1 掃描";
     if (w.ppm != null) return signed(w.ppm);
+    if (w.waste) return "轉至廢液";
     const available = w.ions.filter((value) => value != null).length;
     if (!available) return "無可用參考訊號";
     if (available === 1) return "僅 1 個參考訊號";
@@ -112,7 +113,8 @@ function plot(svg, data, flagged, index) {
     .find((sec) => last / sec <= (width < 540 ? 4 : 6)) ?? 3600;
   for (let sec = 0; sec <= last; sec += interval)
     marks.push(line(x(sec), top, x(sec), base, "mr-line"));
-  const bandClass = (w) => w?.alert ? "mr-alert" : w?.ppm === null ? "mr-missing" : "";
+  const bands = { "mr-alert": "持續偏移", "mr-waste": "廢液", "mr-missing": "無法判讀" };
+  const bandClass = (w) => w?.alert ? "mr-alert" : w?.waste ? "mr-waste" : w?.ppm === null ? "mr-missing" : "";
   const widest = {};
   let from = 0;
   windows.forEach((w, i) => {
@@ -124,7 +126,7 @@ function plot(svg, data, flagged, index) {
     const band = svgNode("rect", {
       x: left, y: top, width: x(w.end) - left, height: bottom - top, class: kind,
     });
-    band.append(svgNode("title", {}, w.alert ? "持續偏移" : "無法判讀"));
+    band.append(svgNode("title", {}, bands[kind]));
     marks.push(band);
     const size = x(w.end) - left;
     if (size > (widest[kind]?.size ?? 0))
@@ -137,12 +139,12 @@ function plot(svg, data, flagged, index) {
   const [upper, lower] = rules.slice(1)
     .map((v, i) => [rules[i], v])
     .reduce((a, b) => (b[0] - b[1] > a[0] - a[1] ? b : a));
-  for (const [kind, name] of [["mr-alert", "持續偏移"], ["mr-missing", "無法判讀"]]) {
+  for (const [kind, name] of Object.entries(bands)) {
     const band = widest[kind];
     if (!band) continue;
-    const [over, under] = kind === "mr-missing" ? [upper, lower] : band.below ? [0, -limit] : [limit, 0];
+    const [over, under] = kind !== "mr-alert" ? [upper, lower] : band.below ? [0, -limit] : [limit, 0];
     const length = name.length * em, across = band.size >= length + 4;
-    if (!across && (band.size < em + 4 || y(under) - y(over) < length + 4)) continue;
+    if (!across && (band.size < em + 8 || y(under) - y(over) < length + 4)) continue;
     marks.push(svgNode("text", {
       x: band.middle, y: (y(over) + y(under)) / 2,
       class: `${kind}-name${across ? "" : " mr-down"}`,
@@ -397,7 +399,7 @@ function renderView(host, numbers, data) {
   });
   const evidence = evidenceTable(data, choose);
   const longest = groups.reduce((a,b) => !a || b.end-b.start > a.end-a.start ? b : a, null);
-  let selected = longest?.start ?? Math.max(0, windows.findIndex((w) => w.ppm != null));
+  let selected = longest?.start ?? Math.max(0, windows.findIndex((w) => w.ppm != null && !w.waste));
   let graph, shown;
   function display(index, preview = false) {
     if (preview && index === shown) return;

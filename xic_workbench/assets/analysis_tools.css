@@ -465,6 +465,7 @@
 .ms-replay .mr-cursor { stroke: var(--ink); }
 .ms-replay .mr-alert { fill: var(--warn-line); opacity: 0.4; }
 .ms-replay .mr-missing { fill: var(--line); }
+.ms-replay .mr-waste { fill: var(--line); opacity: 0.5; }
 .ms-replay .mr-threshold {
   stroke: var(--warn);
   stroke-dasharray: 5 4;

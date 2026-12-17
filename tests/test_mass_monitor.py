@@ -144,6 +144,12 @@ PumpModule.NC_Pump.%B.Value: 1.0 [%]
 PumpModule.NC_Pump.%B.Value: 30.0 [%]
 70.100 [min]
 PumpModule.NC_Pump.%B.Value: 1.0 [%]
+Divert Valve A
+Time (min)|       Position|
+0|            1-2|
+2.5|            1-6|
+65|            1-2|
+Application Mode = Small Molecule
 """
 
 
@@ -186,6 +192,7 @@ def test_nano_lc_uses_its_own_references_and_analytical_pump(
     with reader.open_raw(path, tmp_path) as handle:
         method = handle.completed_ms1_method()
     assert method.gradient == ((0.0, 1.0), (39.2, 30.0), (70.1, 1.0))
+    assert method.waste == ((0.0, 2.5), (65.0, float("inf")))
     if ions is None:
         with pytest.raises(ValueError, match="參考組"):
             reference_panel(method, 70.1)
