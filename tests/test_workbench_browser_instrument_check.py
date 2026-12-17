@@ -67,6 +67,10 @@ def test_column_and_pump_are_checked_without_rawfilereader(
     expect(
         result.get_by_role("button", name=re.compile("RawFileReader"))
     ).to_be_visible()
+    chart = result.get_by_role("slider", name="選擇要看的針")
+    expect(chart).to_contain_text("管柱平衡 1 針")
+    expect(chart.locator("circle.ic-column")).to_have_count(1)
+    expect(chart.locator(".ic-unread")).to_have_count(1)
     detail = result.get_by_role("region", name="選到的針")
     expect(detail).to_contain_text("第 2 針")
     expect(detail.get_by_role("listitem")).to_have_text(
@@ -229,7 +233,7 @@ def _measurement(path, *, shift=0, level=100, areas=()):
     return Measurement(
         f"{number:032x}",
         "",
-        240,
+        "",
         shift,
         12.5 if shift else None,
         12.5 if shift else 1.0,
@@ -290,9 +294,10 @@ def test_batch_check_leads_to_each_flagged_injection_and_keeps_results_on_failur
     expect(reasons).to_have_text(["質量偏移 2 分鐘，最多 +12.5 ppm"])
     chart = result.get_by_role("slider", name="選擇要看的針")
     expect(chart.locator(".ic-unread")).to_have_count(1)
-    expect(chart).to_contain_text("偏移時間 (分鐘)")
-    expect(chart).to_contain_text("訊號強度")
-    expect(chart).not_to_contain_text("管柱與泵壓")
+    expect(heading).to_contain_text("掃描設定不支援")
+    expect(chart).to_contain_text("質量偏移2 針")
+    expect(chart).to_contain_text("訊號強度 1 針")
+    expect(chart).not_to_contain_text("泵壓")
     expect(detail.get_by_role("button", name="上一個要留意")).to_be_disabled()
     following = detail.get_by_role("button", name="下一個要留意")
     following.click()

@@ -16,7 +16,11 @@ from pathlib import Path, PureWindowsPath
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
-from xic_extractor.applications.mass_replay import reference_panel, replay_payload
+from xic_extractor.applications.mass_replay import (
+    reference_panel,
+    replay_payload,
+    unread_reason,
+)
 from xic_extractor.configuration.execution_profile import (
     RAW_HEADER_READ_THREADS,
     load_execution_profile,
@@ -71,7 +75,8 @@ CHANNEL_NAMES = {
     "Pump_Pressure psi": "泵壓",
     "NC_Pump_Pressure psi": "泵壓",
 }
-SCAN_GAPS, SIGNAL, COLUMN_AND_PUMP = "掃描缺口", "訊號強度", "管柱與泵壓"
+SHIFT, SCAN_GAPS, SIGNAL = "質量偏移", "掃描缺口", "訊號強度"
+TEMPERATURE, PRESSURE, EQUILIBRATION = "管柱溫度", "泵壓", "管柱平衡"
 
 
 @dataclass(frozen=True)
@@ -80,14 +85,13 @@ class Measurement:
 
     replay_id: str
     replay: str
-    readable: int
+    unread: str
     shift_windows: int
     shift_ppm: float | None
     max_ppm: float | None
     scan_gaps: int
     signal: Injection | None
     signal_gap: str
-    all_waste: bool = False
 
 
 def measure_injection(
@@ -138,14 +142,13 @@ def measure_injection(
     return Measurement(
         uuid4().hex,
         json.dumps({**replay, "raw_file": str(path)}, ensure_ascii=False),
-        len(read),
+        unread_reason(windows, method.waste),
         len(shifted),
         max(shifted, key=abs, default=None),
         max(read, key=abs, default=None),
         sum(w.scan_count == 0 for w in windows),
         signal,
         gap,
-        all(w["waste"] for w in replay["windows"]),
     )
 
 
@@ -345,7 +348,13 @@ class InstrumentCheck:
             "raw_dir": str(folder),
             "reference_file": str(historical) if historical else "",
             "labels": labels,
-            "lanes": [SCAN_GAPS, SIGNAL, *labels, COLUMN_AND_PUMP],
+            "lanes": [
+                *({"name": name, "kind": "ms"} for name in (SCAN_GAPS, SIGNAL)),
+                *({"name": label, "kind": "ms"} for label in labels),
+                {"name": TEMPERATURE, "kind": "temperature"},
+                {"name": PRESSURE, "kind": "pressure"},
+                {"name": EQUILIBRATION, "kind": "column"},
+            ],
             "rows": rows,
             "skipped": skipped,
             "waiting": waiting,
@@ -391,8 +400,8 @@ def _row(
     review: InjectionReview, found: Measurement | None, error: str, *, qc: bool
 ) -> dict[str, Any]:
     row = review.row
-    if found is not None and not found.readable:
-        error = "整針轉至廢液" if found.all_waste else "沒有讀到背景離子"
+    if found is not None:
+        error = found.unread
     return {
         "order": row.injection_order,
         "name": row.raw_stem,
@@ -445,7 +454,7 @@ def _mass_findings(found: Measurement | None) -> list[dict[str, Any]]:
     if found and found.shift_windows:
         out.append(
             _finding(
-                "質量偏移",
+                SHIFT,
                 f"質量偏移 {_spent(found.shift_windows)}，"
                 f"最多 {found.shift_ppm:+.1f} ppm",
             )
@@ -465,13 +474,13 @@ def _lc_findings(review: InjectionReview) -> list[dict[str, Any]]:
         size = f"{abs(shift):.0f}" if unit == "psi" else f"{abs(shift):.1f}"
         out.append(
             _finding(
-                COLUMN_AND_PUMP,
+                PRESSURE if unit == "psi" else TEMPERATURE,
                 f"{CHANNEL_NAMES.get(item.label, item.label)}起點比前後同方法的針"
                 f"{'高' if shift > 0 else '低'} {size} {unit}",
             )
         )
     if review.perturbed:
-        out.append(_finding(COLUMN_AND_PUMP, "前一針是短方法，管柱可能還沒平衡"))
+        out.append(_finding(EQUILIBRATION, "前一針是短方法，管柱可能還沒平衡"))
     return out
 
 
@@ -517,7 +526,7 @@ def write_table(result: dict[str, Any], path: Path) -> None:
         writer = csv.writer(stream)
         writer.writerow(header)
         for row in result["rows"]:
-            unread = bool(row["mass_error"])
+            unread = bool(row["mass_error"]) and not row["shift_windows"]
             compared = row["comparison"]
             channels = {c["label"]: c["values"] for c in row["channels"]}
             writer.writerow(

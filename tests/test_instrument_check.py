@@ -219,6 +219,7 @@ def test_column_readings_name_the_channel_and_direction(tmp_path, monkeypatch):
     assert [f["text"] for f in flagged["S4"]] == [
         "管柱溫度起點比前後同方法的針低 7.0 °C"
     ]
+    assert flagged["S4"][0]["lane"] == "管柱溫度"
     assert {r["mass_error"] for r in result["rows"]} == {"需要 RawFileReader"}
 
 

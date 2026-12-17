@@ -194,11 +194,76 @@ def test_nano_lc_uses_its_own_references_and_analytical_pump(
     assert method.gradient == ((0.0, 1.0), (39.2, 30.0), (70.1, 1.0))
     assert method.waste == ((0.0, 2.5), (65.0, float("inf")))
     if ions is None:
-        with pytest.raises(ValueError, match="參考組"):
+        with pytest.raises(ValueError, match="尚不支援"):
             reference_panel(method, 70.1)
         return
     panel = reference_panel(method, 70.1)
     assert (len(panel.references), panel.label) == (ions, label)
+
+
+@pytest.mark.parametrize(
+    ("filters", "easy_ic", "label"),
+    [
+        (["197.0777-1000.0000"], True, "197–1000 m/z · Easy-IC"),
+        (
+            ["197.0777-700.0000", "140.0000-600.0000"],
+            True,
+            "140–600 m/z + 197–700 m/z · Easy-IC",
+        ),
+        (["300.0000-1000.0000"], True, None),
+        (["197.0777-700.0000", "300.0000-1000.0000"], True, None),
+        (["197.0777-1000.0000"], False, None),
+    ],
+)
+def test_easy_ic_scans_are_read_when_they_reach_every_reference(
+    filters, easy_ic, label
+):
+    from xic_extractor.applications.mass_replay import reference_panel
+    from xic_extractor.raw.reader import ReplayMethod
+
+    method = ReplayMethod(
+        "Orbitrap Fusion Lumos",
+        {f"FTMS + p ESI Full ms [{span}]" for span in filters},
+        easy_ic,
+        (),
+    )
+    if label is None:
+        with pytest.raises(ValueError, match="尚不支援"):
+            reference_panel(method, 60)
+        return
+    panel = reference_panel(method, 60)
+    assert (panel.references, panel.label) == (OIL.references, label)
+
+
+@pytest.mark.parametrize(
+    ("read", "scan_count", "waste", "reason"),
+    [
+        (5, 10, (), ""),
+        (4, 10, (), "背景離子太少"),
+        (4, 10, ((0.0, 0.5),), ""),
+        (0, 10, (), "沒有讀到背景離子"),
+        (0, 2, (), "MS1 掃描太少"),
+        (2, 10, ((0.0, 2.5),), "整針轉至廢液"),
+    ],
+)
+def test_run_read_for_less_than_half_its_time_says_why(read, scan_count, waste, reason):
+    from xic_extractor.applications.mass_replay import unread_reason
+    from xic_extractor.diagnostics.mass_monitor import MassWindow
+
+    windows = [
+        MassWindow(
+            (i + 1) * 15,
+            (),
+            0.0 if i >= 10 - read else None,
+            False,
+            False,
+            scan_count,
+            None,
+            None,
+        )
+        for i in range(10)
+    ]
+    assert unread_reason(windows, waste) == reason
 
 
 def test_nano_lc_readings_come_from_the_analytical_pump_and_oven():
@@ -267,7 +332,7 @@ def _replay_source(monkeypatch, minutes):
     ("in_progress", "mode", "method_count", "reason"),
     [
         (True, "Positive", 0, "仍在採集"),
-        (False, "Negative", 1, "掃描或校正設定"),
+        (False, "Negative", 1, "尚不支援"),
         (False, "FTMS + p ESI Full ms [240.0000-1000.0000]", 0, "MS 方法"),
     ],
 )

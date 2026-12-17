@@ -54,12 +54,21 @@ const ratios = (signal) => [signal.fixed, signal.recent].filter((v) => v != null
 const comparable = (c) =>
   c.background_count > 0 || c.signals.some((s) => s.missing || ratios(s).length);
 
+function unreadText(rows) {
+  const counts = new Map();
+  for (const { mass_error: why } of rows) if (why) counts.set(why, (counts.get(why) ?? 0) + 1);
+  const total = [...counts.values()].reduce((a, n) => a + n, 0);
+  const why = counts.size === 1 ? [...counts.keys()][0]
+    : counts.size <= 3 && [...counts].sort((a, b) => b[1] - a[1]).map(([text, n]) => `${text} ${n} 針`).join("、");
+  return total && `${total} 針無法檢查質量${why ? `（${why}）` : ""}`;
+}
+
 function unchecked(data) {
   const { rows } = data;
   const unread = rows.filter((row) => row.mass_error).length;
   const compared = rows.some((row) => row.comparison && comparable(row.comparison));
   return [
-    unread && `${unread} 針無法檢查質量`,
+    unreadText(rows),
     unread < rows.length && !compared && "QC 無法比較",
     rows.length && !rows.some((row) => row.channels.length) && "無管柱與泵壓紀錄",
     data.waiting.length && `採集中：${data.waiting.join("、")}`,
@@ -70,6 +79,9 @@ function unchecked(data) {
   ].filter(Boolean).join(" · ");
 }
 
+const icons = { ms: "peak", temperature: "thermometer", pressure: "gauge", column: "column" };
+const kindOf = (data, lane) => data.lanes.find(({ name }) => name === lane)?.kind ?? "ms";
+
 function chart(data, choose) {
   const { rows } = data;
   const wrap = el("div", undefined, "ic-chart");
@@ -79,7 +91,7 @@ function chart(data, choose) {
   });
   wrap.append(svg);
   const inLane = (row, lane) => row.findings.filter((f) => f.lane === lane);
-  const lanes = data.lanes.filter((lane) => rows.some((row) => inLane(row, lane).length));
+  const lanes = data.lanes.filter(({ name }) => rows.some((row) => inLane(row, name).length));
   const longest = Math.max(...rows.map((row) => row.shift_min));
   const top = 20, base = top + (longest ? 110 : 24), right = 8, pitch = 26;
   const height = base + lanes.length * pitch + 24;
@@ -101,38 +113,51 @@ function chart(data, choose) {
     const line = (y) => svgNode("line", { x1: left, x2: x(rows.length), y1: y, y2: y, class: "ic-line" });
     const tick = [5, 10, 20, 50, 100].find((n) => longest / n <= 4) ?? 200;
     const most = Math.max(2, Math.ceil(longest / tick)) * tick;
-    const marks = [], title = (y, name, unit) => {
-      const node = text(0, y, name, "ic-title");
-      if (unit) node.append(svgNode("tspan", {}, ` (${unit})`));
+    const marks = [], title = (y, name, kind, count, below) => {
+      const node = text(kind ? 20 : 0, y, name, "ic-title");
+      if (count) node.append(svgNode("tspan", below ? { x: 20, dy: 16 } : {}, `${below ? "" : " "}${count} 針`));
+      if (kind) marks.push(svgNode("use", {
+        href: `#i-${icons[kind]}`, y: y - 12, width: 15, height: 15, class: `icon ic-${kind}`,
+      }));
       marks.push(node);
     };
+    rows.forEach((row, i) => {
+      if (!row.mass_error || rows[i - 1]?.mass_error) return;
+      let end = i;
+      while (rows[end]?.mass_error) end += 1;
+      marks.push(svgNode("rect", {
+        x: x(i) + gap / 2, y: top, width: (end - i) * step - gap, height: base - top, class: "ic-unread",
+      }));
+    });
+    const shifted = rows.filter((row) => row.shift_min).length;
     if (longest) {
-      title(top + 5, "偏移時間", "分鐘");
+      title(top + 5, "質量偏移", "ms", shifted, true);
       for (let v = 0; v <= most; v += tick) {
         const y = base - (base - top) * v / most;
-        marks.push(line(y), text(left - 7, y + 4, v, "", "end"));
+        marks.push(line(y), text(left - 7, y + 4, v === most ? `${v} 分` : v, "", "end"));
       }
     } else {
-      title(base - 1, "質量偏移");
+      title(base - 1, "質量偏移", "ms");
       marks.push(line(base));
     }
     rows.forEach((row, i) => {
-      if (row.mass_error) marks.push(bar(i, base - 8, 8, "ic-unread"));
-      else if (row.shift_min) {
+      if (row.shift_min) {
         const size = Math.max(3, (base - top) * row.shift_min / most);
-        marks.push(bar(i, base - size, size, "ic-flag"));
+        marks.push(bar(i, base - size, size, "ic-ms"));
       }
     });
-    lanes.forEach((lane, k) => {
+    lanes.forEach(({ name: lane, kind }, k) => {
       const at = base + 8 + k * pitch;
-      title(at + 13, lane);
+      title(at + 13, lane, kind, rows.filter((row) => inLane(row, lane).length).length);
       marks.push(line(at + 18));
       rows.forEach((row, i) => {
         const found = inLane(row, lane);
         if (found.length)
           marks.push(found.every((f) => f.pending)
             ? text(x(i) + step / 2, at + 15, "?", "ic-pending", "middle")
-            : bar(i, at + 4, 14, "ic-flag"));
+            : svgNode("circle", {
+              cx: x(i) + step / 2, cy: at + 9, r: Math.max(3, Math.min(5, step / 2 - 0.5)), class: `ic-${kind}`,
+            }));
       });
     });
     const foot = height - 4;
@@ -142,9 +167,9 @@ function chart(data, choose) {
       if (i === 0 || ((i + 1) % every === 0 && i * step >= 24))
         marks.push(text(x(i) + step / 2, foot, row.order, "", "middle"));
     });
-    const cursor = svgNode("rect", { y: top - 4, width: step, height: foot - top - 12, class: "ic-cursor" });
+    const cursor = svgNode("rect", { y: top - 4, width: step, height: foot - top - 12, rx: 2, class: "ic-cursor" });
     const tag = text(0, 11, "", "ic-name");
-    svg.replaceChildren(cursor, ...marks, tag);
+    svg.replaceChildren(...marks, cursor, tag);
     point = (row) => {
       const i = rows.indexOf(row), middle = x(i) + step / 2;
       cursor.setAttribute("x", x(i));
@@ -155,7 +180,7 @@ function chart(data, choose) {
     point(current);
   }
   const label = (row) => [row.order, row.name,
-    row.mass_error ? "無法檢查質量" : row.shift_min && spent(row.shift_min)].filter(Boolean).join("　");
+    row.mass_error || row.shift_min && spent(row.shift_min)].filter(Boolean).join("　");
   const at = (event) => {
     const box = svg.getBoundingClientRect();
     const i = Math.floor((event.clientX - box.left - left) / step);
@@ -183,8 +208,14 @@ function chart(data, choose) {
   };
 }
 
-function reasons(row) {
-  const out = row.findings.map((finding) => el("li", finding.text, finding.pending ? "" : "ic-caution"));
+function reasons(data, row) {
+  const out = row.findings.map((finding) => {
+    const kind = kindOf(data, finding.lane), item = el("li");
+    const mark = ui.icon(icons[kind]);
+    mark.classList.add(`ic-${kind}`);
+    item.append(mark, el("span", finding.text));
+    return item;
+  });
   if (row.mass_error) out.push(el("li", `無法檢查質量：${row.mass_error}`));
   if (row.comparison_gap) out.push(el("li", `QC 無法比較：${row.comparison_gap}`));
   else if (row.comparison && !comparable(row.comparison)) out.push(el("li", "QC 對照不足"));
@@ -309,7 +340,7 @@ export function renderInstrumentCheck(data, table) {
     view.mark(row);
     name.textContent = row.name;
     when.textContent = `第 ${row.order} 針 · ${row.start.slice(5, 16).replace("T", " ")}`;
-    why.replaceChildren(...reasons(row));
+    why.replaceChildren(...reasons(data, row));
     previous.disabled = !near(-1);
     next.disabled = !near(1);
     batch.replaceChildren(

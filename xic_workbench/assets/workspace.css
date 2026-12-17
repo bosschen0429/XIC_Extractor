@@ -9,6 +9,7 @@
   --decor: rgb(21 94 117 / 28%);
   --decor-glow: 0%;
   --on-accent: #ffffff;
+  --lc: #5b48b0;
   --shadow-sm: 0 1px 2px rgb(16 28 26 / 5%);
   --shadow-md: 0 6px 20px rgb(16 28 26 / 8%);
   --shadow-lg: 0 24px 64px rgb(16 28 26 / 22%);
@@ -41,6 +42,7 @@
   --decor: rgb(163 194 239 / 16%);
   --decor-glow: 60%;
   --on-accent: #0f1c2e;
+  --lc: #a78bfa;
   --shadow-sm: 0 1px 2px rgb(0 0 0 / 30%);
   --shadow-md: 0 8px 24px rgb(0 0 0 / 35%);
   --shadow-lg: 0 24px 70px rgb(0 0 0 / 55%);
