@@ -142,7 +142,7 @@ def measure_injection(
     return Measurement(
         uuid4().hex,
         json.dumps({**replay, "raw_file": str(path)}, ensure_ascii=False),
-        unread_reason(windows, method.waste),
+        unread_reason(windows, method),
         len(shifted),
         max(shifted, key=abs, default=None),
         max(read, key=abs, default=None),

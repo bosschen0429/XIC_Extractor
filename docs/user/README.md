@@ -101,7 +101,7 @@ Targeted 和 Untargeted 共用同一個 RAW 資料夾的樣本資訊。選好資
 <details>
 <summary>展開查看：檢查內容與設定</summary>
 
-- **質量偏移**：每一針都查。目前支援 Orbitrap Fusion Lumos 正離子 Full MS。PRM 的 MS1 太少，無法檢查。
+- **質量偏移**：每一針都查。目前支援 Orbitrap Fusion Lumos 正離子 Full MS。PRM 只看指定的母離子與子離子，無法檢查。
 - **QC 訊號強度**：檔名看得出是 QC 的針才比較，例如 `pooled_QC1`、`QC_sample_1`。需要前面幾針 QC 當對照，所以最早幾針不能比較。
 - **管柱溫度、泵壓**：起點和前後同方法的針差很多時提醒。
 - **管柱平衡**：短方法後緊接長方法時提醒。

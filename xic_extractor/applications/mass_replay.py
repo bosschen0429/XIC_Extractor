@@ -121,18 +121,16 @@ def _easy_ic_panel(method: ReplayMethod) -> ReferencePanel | None:
     return replace(OIL, label=f"{' + '.join(ranges)} · Easy-IC")
 
 
-def unread_reason(
-    windows: Sequence[MassWindow], waste: tuple[tuple[float, float], ...]
-) -> str:
+def unread_reason(windows: Sequence[MassWindow], method: ReplayMethod) -> str:
     """A run read for less than half of its time must not be called fine."""
-    reached = [w for w in windows if not _to_waste(w, waste)]
+    reached = [w for w in windows if not _to_waste(w, method.waste)]
     if not reached:
         return "整針轉至廢液"
     read = sum(w.ppm is not None for w in reached)
     if read * 2 >= len(reached):
         return ""
     if median(w.scan_count for w in reached) < MIN_SCANS:
-        return "MS1 掃描太少"
+        return "PRM" if method.prm else "MS1 掃描太少"
     return "背景離子太少" if read else "沒有讀到背景離子"
 
 

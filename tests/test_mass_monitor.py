@@ -150,6 +150,7 @@ Time (min)|       Position|
 2.5|            1-6|
 65|            1-2|
 Application Mode = Small Molecule
+		Scan tMSn
 """
 
 
@@ -193,6 +194,7 @@ def test_nano_lc_uses_its_own_references_and_analytical_pump(
         method = handle.completed_ms1_method()
     assert method.gradient == ((0.0, 1.0), (39.2, 30.0), (70.1, 1.0))
     assert method.waste == ((0.0, 2.5), (65.0, float("inf")))
+    assert method.prm
     if ions is None:
         with pytest.raises(ValueError, match="尚不支援"):
             reference_panel(method, 70.1)
@@ -236,19 +238,23 @@ def test_easy_ic_scans_are_read_when_they_reach_every_reference(
 
 
 @pytest.mark.parametrize(
-    ("read", "scan_count", "waste", "reason"),
+    ("read", "scan_count", "waste", "prm", "reason"),
     [
-        (5, 10, (), ""),
-        (4, 10, (), "背景離子太少"),
-        (4, 10, ((0.0, 0.5),), ""),
-        (0, 10, (), "沒有讀到背景離子"),
-        (0, 2, (), "MS1 掃描太少"),
-        (2, 10, ((0.0, 2.5),), "整針轉至廢液"),
+        (5, 10, (), True, ""),
+        (4, 10, (), True, "背景離子太少"),
+        (4, 10, ((0.0, 0.5),), False, ""),
+        (0, 10, (), False, "沒有讀到背景離子"),
+        (0, 2, (), False, "MS1 掃描太少"),
+        (0, 2, (), True, "PRM"),
+        (2, 10, ((0.0, 2.5),), False, "整針轉至廢液"),
     ],
 )
-def test_run_read_for_less_than_half_its_time_says_why(read, scan_count, waste, reason):
+def test_run_read_for_less_than_half_its_time_says_why(
+    read, scan_count, waste, prm, reason
+):
     from xic_extractor.applications.mass_replay import unread_reason
     from xic_extractor.diagnostics.mass_monitor import MassWindow
+    from xic_extractor.raw.reader import ReplayMethod
 
     windows = [
         MassWindow(
@@ -263,7 +269,8 @@ def test_run_read_for_less_than_half_its_time_says_why(read, scan_count, waste, 
         )
         for i in range(10)
     ]
-    assert unread_reason(windows, waste) == reason
+    method = ReplayMethod("", set(), True, (), waste, prm)
+    assert unread_reason(windows, method) == reason
 
 
 def test_nano_lc_readings_come_from_the_analytical_pump_and_oven():

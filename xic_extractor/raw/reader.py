@@ -90,6 +90,7 @@ class ReplayMethod:
     easy_ic: bool
     gradient: tuple[tuple[float, float], ...]
     waste: tuple[tuple[float, float], ...] = ()
+    prm: bool = False
 
 
 _ANALYTICAL_PUMPS = ("PumpModule.Pump.%B.Value:", "PumpModule.NC_Pump.%B.Value:")
@@ -539,6 +540,7 @@ class RawFileHandle:
             "Internal Mass Calibration= Easy-IC" in lines,
             _pump_gradient(lines),
             _waste_spans(lines),
+            "Scan tMSn" in lines,
         )
 
     def ms1_scan_mass_ranges(self) -> tuple[tuple[float, float], ...]:
