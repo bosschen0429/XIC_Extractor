@@ -236,10 +236,11 @@ def test_isotope_export_compares_only_shared_scans_even_in_three_samples(
     assert decisions["heavy"]["decision"] == ("keep" if spike else "drop")
 
 
-def _isotope_trace(cells, scale):
+def _isotope_trace(cells, scale=None):
     for s, cell in cells.items():
         times = tuple(cell.apex_rt_min + i / 30 for i in range(-5, 6))
-        signal = tuple(scale * (6 - abs(i)) for i in range(-5, 6))
+        height = cell.value if scale is None else scale
+        signal = tuple(height * (6 - abs(i)) for i in range(-5, 6))
         cells[s] = replace(cell, peak=(times, signal))
 
 
@@ -908,7 +909,7 @@ def test_representative_much_weaker_than_removed_member_is_reviewed():
 
 
 @pytest.mark.parametrize("scale", [0.5, 2.0])
-def test_unknown_recurring_difference_only_reports_the_pair(scale):
+def test_unknown_recurring_difference_without_peak_data_only_reports_the_pair(scale):
     rows = [
         member
         for index, base_rt in enumerate((10.0, 20.0, 30.0))
@@ -923,6 +924,97 @@ def test_unknown_recurring_difference_only_reports_the_pair(scale):
         (r["feature_id"], r["related_feature_ids"], r["relation"])
         for r in result.review_rows
     } == {(f"L{i}", f"H{i}", "delta_mz=10.0000") for i in range(3)}
+
+
+def _measured_group(rows):
+    features, cells = zip(*rows, strict=True)
+    for group in cells:
+        _isotope_trace(group)
+    result = collapse_same_compound(features, cells, batches=(ResponseBatch(SAMPLES),))
+    roots = {
+        feature.feature_id: (
+            features[d.representative].feature_id
+            if d.representative is not None
+            else None
+        )
+        for feature, d in zip(features, result.decisions, strict=True)
+    }
+    return roots, result
+
+
+def _repeats():
+    return [
+        row(f"{prefix}{i}", mz + i * 50, base_rt=10 + 10 * i, scale=scale)
+        for i in range(3)
+        for prefix, mz, scale in [("L", 300, 1), ("H", 310, 2)]
+    ]
+
+
+def test_recurrent_group_prefers_central_support_without_chaining():
+    rows = _repeats() + [row("C", 320, scale=4)]
+    for order in [rows, rows[::-1]]:
+        roots, result = _measured_group(order)
+        assert roots["L0"] == roots["C"] == "H0"
+        assert roots["H0"] is None
+        assert sum(d.member_count for d in result.decisions) == 4
+        assert sum(r["used_for_collapse"] == "TRUE" for r in result.relation_rows) == 4
+        assert all(d.undetermined for d in result.decisions if not d.keep)
+
+
+def test_evidence_cannot_be_carried_across_an_unmeasured_chain():
+    rows = _repeats() + [row("C", 320, scale=4), row("D", 330, scale=0.5)]
+    roots, _ = _measured_group(rows)
+    assert sum(roots[k] is None for k in ("L0", "H0", "C", "D")) == 2
+    assert roots["L0"] != "C" and roots["D"] != "H0"
+
+
+@pytest.mark.parametrize("gap", [116.047344, 132.042259])
+def test_supported_sugar_loss_precedes_an_intense_recurrent_neighbor(gap):
+    rows = _repeats() + [row("parent", 300 + gap, scale=0.5)]
+    roots, result = _measured_group(rows)
+    assert roots["L0"] == "parent"
+    assert roots["parent"] is roots["H0"] is None
+    assert any(
+        r["relation_kind"] == "sugar_loss" and r["used_for_collapse"] == "TRUE"
+        for r in result.relation_rows
+    )
+
+
+def test_recurrent_representative_cannot_discard_a_direct_study_measurement():
+    rows = _repeats()
+    del rows[1][1][SAMPLES[-1]]
+    roots, _ = _measured_group(rows)
+    assert roots["H0"] == "L0"
+    assert roots["L0"] is None
+
+
+def test_recurrent_group_reassigns_the_existing_isotope_and_its_witness():
+    rows = _repeats() + [row("isotope", 301.003355, scale=0.10)]
+    rows[0][1].pop(SAMPLES[-1])
+    roots, result = _measured_group(rows)
+    assert roots["isotope"] == roots["L0"] == "H0"
+    assert result.decisions[-1].via == (0,)
+    assert result.decisions[1].member_count == 2
+
+
+def test_repeated_mass_does_not_override_diverging_ratios():
+    rows = _repeats()
+    rows[0] = row("L0", 300, ratios=(1, 1, 1, 3, 3, 3))
+    roots, _ = _measured_group(rows)
+    assert roots["H0"] is roots["L0"] is None
+    assert roots["L1"] == "H1"
+
+
+def test_common_anchor_does_not_bridge_separate_member_apices():
+    rows = _repeats() + [row("other", 320, scale=0.5)]
+    features, cells = zip(*rows, strict=True)
+    for group in cells:
+        _isotope_trace(group, 1)
+    for member, shift in [(0, -4), (-1, 4)]:
+        for s, c in cells[member].items():
+            cells[member][s] = replace(c, apex_rt_min=c.apex_rt_min + shift / 60)
+    result = collapse_same_compound(features, cells, batches=(ResponseBatch(SAMPLES),))
+    assert sum(result.decisions[i].keep for i in (0, 1, -1)) == 2
 
 
 def test_partial_source_evidence_does_not_remove_an_independent_signal():
@@ -1724,6 +1816,8 @@ def test_frequency_table_needs_most_shared_direct_samples_to_coelute():
     [
         (("13C_M+1",), "isotope"),
         (("H2_loss",), "insource_loss"),
+        (("+116.047_dR",), "insource_loss"),
+        (("+132.042_R",), "insource_loss"),
         (("H2O_loss", "[M+NH4]+"), "several"),
         (("[M+Na]+",), "cation_adduct"),
         (("ion_family:[M+K]+",), "cation_adduct"),

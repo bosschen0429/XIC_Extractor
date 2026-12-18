@@ -48,7 +48,7 @@ def removal_cause(relations: Iterable[str]) -> str:
         key = relation.removeprefix("ion_family:")
         if key in ISOTOPE_NAMES:
             causes.add("isotope")
-        elif key.endswith("_loss"):
+        elif key.endswith("_loss") or key in {"+116.047_dR", "+132.042_R"}:
             causes.add("insource_loss")
         elif key.startswith("delta_mz="):
             causes.add("recurring")

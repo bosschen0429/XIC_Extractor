@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections import defaultdict
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -20,6 +21,8 @@ MAX_CORRELATION = 0.60
 MIN_DELAY_SEC = 2.0
 MIN_INNER_DELAY_SEC = 1.5
 MIN_DIRECTION_FRACTION = 0.80
+MAX_SHAPE_DISTANCE = 0.13
+MAX_LOG_DEVIATION = 0.15
 
 
 @dataclass(frozen=True)
@@ -93,6 +96,63 @@ def isotope_ratio(light: CellEvidence, heavy: CellEvidence) -> float:
         return light.value / heavy.value
     _, x, y = shared
     return float(x.sum() / y.sum())
+
+
+def profile_support(
+    member: Mapping[str, CellEvidence],
+    source: Mapping[str, CellEvidence],
+    batches: tuple[ResponseBatch, ...],
+    minimum: int,
+    fraction: float,
+    *,
+    max_log_mad: float | None = None,
+) -> int:
+    """Test common scans, including observations outside the direct subset.
+
+    Recurrence already supplies independent pairs, so test the typical shape
+    and ratio dispersion. A sugar loss needs reproducible individual scans
+    across injections because its mass alone supplies no recurrence evidence.
+    """
+    support = 0
+    for batch in batches:
+        observed = []
+        for sample in batch.study:
+            if sample not in member or sample not in source:
+                continue
+            scans = _shared_scans(member[sample], source[sample])
+            if scans is None:
+                continue
+            _, x, y = scans
+            sx, sy = float(x.sum()), float(y.sum())
+            distance = float(np.abs(x / sx - y / sy).sum()) / 2
+            observed.append(
+                (distance, math.log10(sx / sy), member[sample].origin == "detected")
+            )
+        direct = [ratio for _, ratio, detected in observed if detected]
+        if len(direct) < minimum:
+            continue
+        if max_log_mad is not None:
+            center = median(r for _, r, _ in observed)
+            if (
+                median(d for d, _, _ in observed) > MAX_SHAPE_DISTANCE
+                or median(abs(r - center) for _, r, _ in observed) > max_log_mad
+            ):
+                return 0
+            support += len(direct)
+            continue
+        center = median(direct)
+        matches = [
+            detected
+            for distance, ratio, detected in observed
+            if distance <= MAX_SHAPE_DISTANCE
+            and abs(ratio - center) <= MAX_LOG_DEVIATION
+        ]
+        if sum(matches) < fraction * len(direct) or len(matches) < fraction * len(
+            observed
+        ):
+            return 0
+        support += sum(matches)
+    return support
 
 
 def _observe(member: CellEvidence, source: CellEvidence) -> _Observation | None:

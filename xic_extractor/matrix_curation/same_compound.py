@@ -232,7 +232,8 @@ RELATIONS = (
     _shift("H2_loss", "insource_loss", -2.015650, test_response=True),
     _shift("H2O_loss", "insource_loss", -18.010565, test_response=True),
     _shift("H2O2_loss", "insource_loss", -34.005479, test_response=True),
-    _shift("+116.047_dR", "annotation", 116.04734),
+    _shift("+116.047_dR", "sugar_loss", -116.047344),
+    _shift("+132.042_R", "sugar_loss", -132.042259),
 )
 
 
@@ -343,7 +344,7 @@ def relation_outcome(
     metal_carrier: bool = False,
 ) -> str:
     """Check the evidence independently of the preferred representative."""
-    if relation.kind == "annotation":
+    if relation.kind == "sugar_loss":
         return "annotation_only"
     if not pair.coelutes:
         return "coelution_insufficient"
@@ -411,14 +412,12 @@ class SameCompoundResult:
 def peak_features(
     rows: Sequence[tuple[str, float]], *, study_response: bool
 ) -> set[str]:
-    """Isotope ratios need peak windows even without a six-sample study batch."""
+    """Recurring pairs have no predefined mass window to prune study rows."""
+    if study_response:
+        return {key for key, _ in rows}
     matches = _mass_matches(
         [mz for _, mz in rows],
-        [
-            r
-            for r in RELATIONS
-            if r.kind == "isotope" or (study_response and r.test_response)
-        ],
+        [r for r in RELATIONS if r.kind == "isotope"],
     )
     return {rows[i][0] for pair in matches for i in pair}
 
@@ -464,18 +463,29 @@ def collapse_same_compound(
     decisions, reviews, used = _project_sources(
         inference, features, by_key, families, pair
     )
-    removed = {i for i, d in enumerate(decisions) if not d.keep}
-    for cluster in _recurring_clusters(features, cells, matches, removed):
-        label = f"delta_mz={_median_delta(cluster):.4f}"
-        for _, a, b in cluster:
-            reviews.append(
-                review_row(
-                    "recurring_mass_difference",
-                    features[a].feature_id,
-                    [features[b].feature_id],
-                    relation=label,
-                    decision="review",
-                )
+    _select_groups(
+        features,
+        cells,
+        decisions,
+        reviews,
+        pair,
+        matches,
+        outcomes,
+        by_key,
+        used,
+        batches,
+    )
+    counts = Counter(
+        d.representative for d in decisions if d.representative is not None
+    )
+    for i, d in enumerate(decisions):
+        if d.keep:
+            decisions[i] = replace(
+                d,
+                member_count=counts[i],
+                reason="representative"
+                if counts[i] and not d.undetermined
+                else d.reason,
             )
     reviews.extend(_review_rows(features, matches, outcomes, evidence, decisions))
     reviews.sort(
@@ -914,9 +924,6 @@ def _project_sources(
         decisions[i] = RowDecision(
             False, reason, root, labels, tuple(sorted(via)), uncertain
         )
-    counts = Counter(
-        d.representative for d in decisions if d.representative is not None
-    )
     for i, d in enumerate(decisions):
         conflict = "[M+H]+" in forms.get(i, ()) and len(forms[i]) > 1
         if conflict:
@@ -934,17 +941,9 @@ def _project_sources(
                 decision="keep_candidate_mh" if d.keep else "drop",
             )
         if d.keep:
-            reason = (
-                "ion_family_form_undetermined"
-                if conflict
-                else "representative"
-                if counts[i] and not d.undetermined
-                else d.reason
-            )
             decisions[i] = replace(
                 d,
-                reason=reason,
-                member_count=counts[i],
+                reason="ion_family_form_undetermined" if conflict else d.reason,
                 undetermined=d.undetermined or conflict,
                 ion_form=CONFIRMED_MH
                 if i in confirmed and not conflict
@@ -1102,6 +1101,9 @@ def _relation_rows(
                     "used_for_collapse": (
                         "TRUE"
                         if (*relation.ordered(light, heavy), key) in used
+                        or (
+                            relation.kind == "recurring" and (heavy, light, key) in used
+                        )
                         else "FALSE"
                     ),
                 }
@@ -1186,6 +1188,175 @@ def _review_rows(
                 median_light_heavy_ratio=_number(ratio),
             )
     return rows
+
+
+def _select_groups(
+    features: Sequence[FeatureIdentity],
+    cells: Sequence[Mapping[str, CellEvidence]],
+    decisions: list[RowDecision],
+    reviews: list[dict[str, object]],
+    pair: Callable[[int, int], PairEvidence],
+    matches: dict[tuple[int, int], dict[str, float]],
+    outcomes: dict[tuple[int, int], dict[str, str]],
+    by_key: dict[str, Relation],
+    used: set[tuple[int, int, str]],
+    batches: tuple[peak_response.ResponseBatch, ...],
+) -> None:
+    """Choose disjoint stars. A recurring difference never implies a neutral mass."""
+    fid = [f.feature_id for f in features]
+    removed = {i for i, d in enumerate(decisions) if not d.keep}
+    children: dict[int, list[int]] = defaultdict(list)
+    for i in removed:
+        root = decisions[i].representative
+        if root is not None:
+            children[root].append(i)
+    candidates = {
+        (a, b): key
+        for (a, b), keys in matches.items()
+        if a not in removed and b not in removed
+        for key in keys
+        if by_key[key].kind == "sugar_loss"
+    }
+    for cluster in _recurring_clusters(features, cells, matches, removed):
+        delta = _median_delta(cluster)
+        key = f"delta_mz={delta:.4f}"
+        by_key[key] = _shift(key, "recurring", delta)
+        for _, a, b in cluster:
+            matches[a, b] = {
+                key: signed_ppm_error(
+                    features[b].matrix_mz, features[a].matrix_mz + delta
+                )
+            }
+            outcomes[a, b] = {key: "review"}
+            candidates[a, b] = key
+
+    direct = [{s for s, c in row.items() if c.origin == "detected"} for row in cells]
+    study = {s for batch in batches for s in batch.study}
+    required = [samples & study for samples in direct]
+    for parent, members in children.items():
+        for child in members:
+            required[parent].update(direct[child] & study & cells[parent].keys())
+    groups: dict[int, dict[int, tuple[str, int]]] = defaultdict(dict)
+    for (a, b), key in candidates.items():
+        evidence = pair(a, b)
+        if not evidence.coelutes_directly:
+            continue
+        sugar = by_key[key].kind == "sugar_loss"
+        for member, root in [(a, b)] if sugar else [(a, b), (b, a)]:
+            decision = decisions[member]
+            if decision.undetermined or decision.ion_form == CONFIRMED_MH:
+                continue
+            if decisions[root].undetermined:
+                continue
+            if not required[member].issubset(cells[root]):
+                continue
+            if len(
+                direct[member] & evidence.aligned_samples
+            ) < MIN_SOURCE_COVERAGE * len(direct[member]):
+                continue
+            if any(
+                not pair(child, root).direct_consistent
+                for child in children.get(member, ())
+            ):
+                continue
+            minimum = peak_response.MIN_PAIRS if sugar else MIN_SUPPORT_SAMPLES
+            support = peak_response.profile_support(
+                cells[member],
+                cells[root],
+                batches,
+                minimum,
+                MIN_SUPPORT_FRACTION,
+                max_log_mad=None if sugar else ISOTOPE_MAX_LOG_MAD,
+            )
+            if not support:
+                continue
+            if peak_response.independent_response(
+                cells[member], {root: cells[root]}, batches
+            ):
+                continue
+            groups[root][member] = key, support
+            outcomes[a, b][key] = "supported"
+
+    for neighbors in groups.values():
+        chosen: list[int] = []
+        for member in sorted(
+            neighbors,
+            key=lambda i: (
+                by_key[neighbors[i][0]].kind != "sugar_loss",
+                -neighbors[i][1],
+                fid[i],
+            ),
+        ):
+            if any(
+                direct[member] & direct[j] and not pair(member, j).direct_consistent
+                for j in chosen
+            ):
+                del neighbors[member]
+            else:
+                chosen.append(member)
+
+    def rank(root: int):
+        neighbors = groups[root]
+        return (
+            -sum(by_key[key].kind == "sugar_loss" for key, _ in neighbors.values()),
+            -len(neighbors),
+            -sum(n for _, n in neighbors.values()),
+            -len(cells[root]),
+            -len(children.get(root, ())),
+            -len(direct[root]),
+            -statistics.median(c.value for c in cells[root].values()),
+            fid[root],
+        )
+
+    while groups:
+        root = min(groups, key=rank)
+        group = groups[root]
+        for member, (key, _) in group.items():
+            sugar = by_key[key].kind == "sugar_loss"
+            decisions[member] = RowDecision(
+                False,
+                "derived_from_representative" if sugar else "recurring_mass_difference",
+                root,
+                (key,),
+                undetermined=True,
+            )
+            for child in children.get(member, ()):
+                previous = decisions[child]
+                decisions[child] = replace(
+                    previous,
+                    representative=root,
+                    undetermined=True,
+                    via=tuple(sorted({*previous.via, member})),
+                    reason="derived_through_group",
+                )
+            used.add((root, member, key))
+            edge = (
+                (root, member)
+                if features[root].matrix_mz < features[member].matrix_mz
+                else (member, root)
+            )
+            outcomes[edge][key] = "collapse"
+        taken = {root, *group}
+        for i in list(groups):
+            if i in taken:
+                del groups[i]
+                continue
+            for j in taken:
+                groups[i].pop(j, None)
+            if not groups[i]:
+                del groups[i]
+
+    for (a, b), key in candidates.items():
+        if by_key[key].kind == "recurring" and outcomes[a, b][key] != "collapse":
+            reviews.append(
+                review_row(
+                    "recurring_mass_difference",
+                    fid[a],
+                    [fid[b]],
+                    relation=key,
+                    decision="review",
+                )
+            )
 
 
 def _recurring_clusters(
@@ -1354,7 +1525,7 @@ class SameCompoundStep:
     description = (
         "依質量與共沖提判斷同位素、加合物、聚集離子與源內碎片，優先保留 [M+H]⁺。"
         f"候選來源須能解釋該列至少 {MIN_SOURCE_COVERAGE:.0%} 的直接偵測才移除。"
-        "未能解釋的重複質量差只列入檢閱。"
+        "重複質量差及失糖候選依實測峰形與跨針比例選擇共同代表。"
     )
     parameters: tuple[StepParameter, ...] = ()
     presets: tuple[StepPreset, ...] = ()
@@ -1412,6 +1583,10 @@ class SameCompoundStep:
                     "min_support_samples": MIN_SUPPORT_SAMPLES,
                     "min_support_fraction": MIN_SUPPORT_FRACTION,
                     "min_source_coverage": MIN_SOURCE_COVERAGE,
+                    "recurring_min_pairs": RECURRING_MIN_PAIRS,
+                    "recurring_delta_width": RECURRING_DELTA_WIDTH,
+                    "profile_max_distance": peak_response.MAX_SHAPE_DISTANCE,
+                    "profile_max_log_deviation": peak_response.MAX_LOG_DEVIATION,
                     "response_min_pairs": peak_response.MIN_PAIRS,
                     "response_min_fold": peak_response.MIN_FOLD,
                     "response_core_sec": peak_response.CORE_SEC,
