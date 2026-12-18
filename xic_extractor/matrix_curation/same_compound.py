@@ -282,7 +282,10 @@ class PairEvidence:
 
 
 def pair_evidence(
-    light: Mapping[str, CellEvidence], heavy: Mapping[str, CellEvidence]
+    light: Mapping[str, CellEvidence],
+    heavy: Mapping[str, CellEvidence],
+    *,
+    isotope: bool = False,
 ) -> PairEvidence:
     """Same-sample co-elution of two rows from each cell's recorded apex.
 
@@ -293,7 +296,7 @@ def pair_evidence(
     """
     both_direct = 0
     backfill_unavailable = 0
-    coeluting: list[tuple[str, float, float | None, bool]] = []
+    coeluting: list[tuple[str, float, bool]] = []
     for sample in sorted(light.keys() & heavy.keys()):
         a, b = light[sample], heavy[sample]
         direct = a.origin == b.origin == "detected"
@@ -303,14 +306,18 @@ def pair_evidence(
             continue
         apart = abs(a.apex_rt_min - b.apex_rt_min) * 60.0
         if apart <= MAX_APEX_SEC:
-            ratio = (
-                a.value / b.value if _positive(a.value) and _positive(b.value) else None
-            )
-            coeluting.append((sample, apart, ratio, direct))
-    direct_support = tuple(sample for sample, *_, direct in coeluting if direct)
-    aligned_samples = frozenset(sample for sample, *_ in coeluting)
+            coeluting.append((sample, apart, direct))
+    direct_support = tuple(sample for sample, _, direct in coeluting if direct)
+    aligned_samples = frozenset(sample for sample, _, _ in coeluting)
     if _direct_coelution(len(direct_support), both_direct):
-        coeluting = [item for item in coeluting if item[3]]
+        coeluting = [item for item in coeluting if item[2]]
+    ratios = []
+    for sample, _, _ in coeluting:
+        a, b = light[sample], heavy[sample]
+        if _positive(a.value) and _positive(b.value):
+            ratios.append(
+                peak_response.isotope_ratio(a, b) if isotope else a.value / b.value
+            )
     return PairEvidence(
         both_direct=both_direct,
         aligned_samples=aligned_samples,
@@ -318,7 +325,7 @@ def pair_evidence(
         direct_support=direct_support,
         max_apex_diff_sec=max((apart for _, apart, *_ in coeluting), default=None),
         backfill_apex_unavailable=backfill_unavailable,
-        ratios=tuple(ratio for _, _, ratio, _ in coeluting if ratio is not None),
+        ratios=tuple(ratios),
     )
 
 
@@ -401,10 +408,17 @@ class SameCompoundResult:
     review_rows: tuple[dict[str, object], ...]
 
 
-def response_features(rows: Sequence[tuple[str, float]]) -> set[str]:
-    """Only load peak windows for mass pairs with a testable response."""
+def peak_features(
+    rows: Sequence[tuple[str, float]], *, study_response: bool
+) -> set[str]:
+    """Isotope ratios need peak windows even without a six-sample study batch."""
     matches = _mass_matches(
-        [mz for _, mz in rows], [r for r in RELATIONS if r.test_response]
+        [mz for _, mz in rows],
+        [
+            r
+            for r in RELATIONS
+            if r.kind == "isotope" or (study_response and r.test_response)
+        ],
     )
     return {rows[i][0] for pair in matches for i in pair}
 
@@ -427,7 +441,11 @@ def collapse_same_compound(
     def pair(i: int, j: int) -> PairEvidence:
         key = (i, j) if mz[i] <= mz[j] else (j, i)
         if key not in evidence:
-            evidence[key] = pair_evidence(cells[key[0]], cells[key[1]])
+            evidence[key] = pair_evidence(
+                cells[key[0]],
+                cells[key[1]],
+                isotope=any(by_key[k].kind == "isotope" for k in matches.get(key, ())),
+            )
         return evidence[key]
 
     for i, j in matches:
@@ -541,7 +559,7 @@ def _joint_isotopes(
             continue
         if len(pooled) < MIN_SOURCE_COVERAGE * len(direct):
             continue
-        combined = pair_evidence(pooled, cells[member])
+        combined = pair_evidence(pooled, cells[member], isotope=True)
         if relation_outcome(by_key[key], low, combined) != "collapse":
             continue
         if any(
@@ -551,6 +569,7 @@ def _joint_isotopes(
                 pair_evidence(
                     {s: cells[i][s] for s in evidence[i, member].direct_support},
                     cells[member],
+                    isotope=True,
                 ),
             )
             != "collapse"

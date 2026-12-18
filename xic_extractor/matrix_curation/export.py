@@ -41,7 +41,7 @@ from xic_extractor.matrix_curation.same_compound import (
     SAME_COMPOUND_STEP,
     SameCompoundStepResult,
     group_outcome_review,
-    response_features,
+    peak_features,
 )
 from xic_extractor.matrix_curation.same_compound import (
     REVIEW_NAME as SAME_COMPOUND_REVIEW_NAME,
@@ -126,9 +126,9 @@ def _curation_inputs(
             matrix_digest or file_sha256(source.matrix_path),
             cell_rows,
             expected_attempt_id=source.processing_attempt_id,
-            peak_features=response_features(cell_rows)
-            if cell_rows and peak_response.study_batches(binding)
-            else (),
+            peak_features=peak_features(
+                cell_rows, study_response=bool(peak_response.study_batches(binding))
+            ),
             peak_radius_min=PEAK_RADIUS_MIN,
         )
     except ExplanationError as exc:

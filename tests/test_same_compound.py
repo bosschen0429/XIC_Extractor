@@ -193,6 +193,84 @@ def test_dr95_15n_mass_with_too_strong_heavy_row_is_not_an_isotope(
     assert outcome(result, "15N_M+1") == {"isotope_abundance_exceeded"}
 
 
+@pytest.mark.parametrize(
+    "spike,expected", [(False, "collapse"), (True, "isotope_abundance_exceeded")]
+)
+def test_isotope_export_compares_only_shared_scans_even_in_three_samples(
+    tmp_path, spike, expected
+):
+    samples = SAMPLES[:3]
+    light = row("light", 364.1869, samples=samples)
+    heavy = row("heavy", 365.190255, samples=samples, scale=0.42)
+    source = tmp_path / "alignment"
+    source.mkdir()
+    matrix = source / "alignment_matrix.tsv"
+    write_tsv(
+        matrix,
+        [
+            {
+                "Mz": public_matrix_mz_text(str(f.matrix_mz)),
+                "RT": "10",
+                **{s: str(c.value) for s, c in cells.items()},
+            }
+            for f, cells in (light, heavy)
+        ],
+        ("Mz", "RT", *samples),
+    )
+    write_matrix_identity_metadata(
+        matrix, [(f.feature_id, f.matrix_mz) for f, _ in (light, heavy)]
+    )
+    _samples(tmp_path / "samples.tsv", samples)
+    curves = {"light": {}, "heavy": {}}
+    for s, cell in light[1].items():
+        times = [cell.apex_rt_min + i / 60 for i in range(-15, 16)]
+        signal = [max(0, 5 - abs(i)) for i in range(-15, 16)]
+        factor = 0.5 if spike and s == samples[0] else 0.2
+        curves["light"][s] = (times, signal)
+        curves["heavy"][s] = (times, [factor * y for y in signal[:-1]] + [1000])
+    write_cell_evidence(source, {"light": light[1], "heavy": heavy[1]}, curves=curves)
+    folder, decisions, _ = _export(tmp_path, "curated", {"same_compound": {}})
+    _, links, _ = read_tsv_with_header_snapshot(folder / "same_compound_relations.tsv")
+    assert links[0]["outcome"] == expected
+    assert float(links[0]["median_light_heavy_ratio"]) == pytest.approx(5)
+    assert decisions["heavy"]["decision"] == ("keep" if spike else "drop")
+
+
+def _isotope_trace(cells, scale):
+    for s, cell in cells.items():
+        times = tuple(cell.apex_rt_min + i / 30 for i in range(-5, 6))
+        signal = tuple(scale * (6 - abs(i)) for i in range(-5, 6))
+        cells[s] = replace(cell, peak=(times, signal))
+
+
+def test_unmeasurable_shared_window_preserves_the_individual_area_veto():
+    light = row("light", 300)
+    heavy = row("heavy", 301.003355, scale=0.9)
+    _isotope_trace(light[1], 1)
+    _isotope_trace(heavy[1], 0.15)
+    last = heavy[1][SAMPLES[-1]]
+    heavy[1][SAMPLES[-1]] = replace(last, peak=tuple(x[:3] for x in last.peak))
+    decisions, result = decide(light, heavy)
+    assert decisions["heavy"][0]
+    assert outcome(result, "13C_M+1") == {"isotope_abundance_exceeded"}
+    assert result.relation_rows[0]["ratio_samples"] == 6
+    assert float(result.relation_rows[0]["median_light_heavy_ratio"]) == pytest.approx(
+        1 / 0.15, rel=1e-5
+    )
+
+
+def test_joint_carriers_use_the_same_scan_ratio_as_individual_isotopes():
+    first = only_in(row("first", 326.13496), SAMPLES[:3])
+    second = row("second", 326.13492, shifts=(20, 20, 20, 0, 0, 0))
+    heavy = row("heavy", 327.13835, scale=0.6)
+    _isotope_trace(first[1], 1)
+    _isotope_trace(second[1], 1)
+    _isotope_trace(heavy[1], 0.15)
+    decisions, result = decide(first, second, heavy)
+    assert not decisions["heavy"][0]
+    assert outcome(result, "13C_M+1") == {"joint_isotope_support"}
+
+
 def test_each_sample_must_fit_the_isotope_abundance_ceiling():
     samples = SAMPLES[:3]
     decisions, result = decide(
@@ -1286,7 +1364,11 @@ def test_export_tests_independent_signal_before_assigning_isotopes(tmp_path, con
             if contrast == "sparse" and i == 5:
                 continue
             apex = 10 + i * 0.5
-            scale = cell.value if contrast != "area_only" else SAMPLE_SCALE[i]
+            scale = cell.value
+            if contrast == "area_only":
+                scale = SAMPLE_SCALE[i] * (
+                    0.1 if feature.feature_id == "isotope" else 1
+                )
             shift = 2 if shift_sec and feature.feature_id != "parent" else 0
             curves[feature.feature_id][sample] = (
                 [apex + j / 24 for j in range(-7, 8)],

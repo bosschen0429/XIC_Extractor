@@ -56,7 +56,9 @@ class _Observation:
         return self.area, self.height, self.total
 
 
-def _observe(member: CellEvidence, source: CellEvidence) -> _Observation | None:
+def _shared_scans(
+    member: CellEvidence, source: CellEvidence
+) -> tuple[np.ndarray, np.ndarray, np.ndarray] | None:
     """Compare shared scans from this injection without shifting either trace."""
     if (
         member.origin not in {"detected", "backfilled"}
@@ -81,6 +83,23 @@ def _observe(member: CellEvidence, source: CellEvidence) -> _Observation | None:
     y = np.asarray(source.peak[1])[j[core]]
     if min(np.count_nonzero(x > 0), np.count_nonzero(y > 0)) < 3:
         return None
+    return t, x, y
+
+
+def isotope_ratio(light: CellEvidence, heavy: CellEvidence) -> float:
+    """Use the same MS1 scans for both ions, retaining the area test if unavailable."""
+    shared = _shared_scans(light, heavy)
+    if shared is None:
+        return light.value / heavy.value
+    _, x, y = shared
+    return float(x.sum() / y.sum())
+
+
+def _observe(member: CellEvidence, source: CellEvidence) -> _Observation | None:
+    shared = _shared_scans(member, source)
+    if shared is None:
+        return None
+    t, x, y = shared
     inner = abs(t) <= INNER_SEC
     if min(x[inner].sum(), y[inner].sum()) <= 0:
         return None
