@@ -15,6 +15,7 @@ from typing import Any
 import numpy as np
 
 from xic_extractor.alignment_explanation.storage import EXPLANATION_ARTIFACT_NAME
+from xic_extractor.matrix_curation import peak_response
 from xic_extractor.matrix_curation.group_presence import (
     GROUP_PRESENCE_STEP,
     group_sizes,
@@ -36,12 +37,14 @@ from xic_extractor.matrix_curation.published import (
     removal_cause,
 )
 from xic_extractor.matrix_curation.same_compound import (
-    REVIEW_NAME as SAME_COMPOUND_REVIEW_NAME,
-)
-from xic_extractor.matrix_curation.same_compound import (
+    PEAK_RADIUS_MIN,
     SAME_COMPOUND_STEP,
     SameCompoundStepResult,
     group_outcome_review,
+    response_features,
+)
+from xic_extractor.matrix_curation.same_compound import (
+    REVIEW_NAME as SAME_COMPOUND_REVIEW_NAME,
 )
 from xic_extractor.matrix_curation.source import (
     CurationSource,
@@ -117,12 +120,20 @@ def _curation_inputs(
     from xic_extractor.alignment_explanation.errors import ExplanationError
     from xic_extractor.alignment_explanation.published_cells import read_matrix_evidence
 
+    eligible = peak_response.study_batches(binding)
+    enough_samples = any(
+        n >= peak_response.MIN_PAIRS for n in Counter(eligible.values()).values()
+    )
     try:
         metadata, published_cells = read_matrix_evidence(
             source.explanation_path,
             matrix_digest or file_sha256(source.matrix_path),
             cell_rows,
             expected_attempt_id=source.processing_attempt_id,
+            peak_features=response_features(cell_rows)
+            if cell_rows and enough_samples
+            else (),
+            peak_radius_min=PEAK_RADIUS_MIN,
         )
     except ExplanationError as exc:
         return CurationInputs(
@@ -134,7 +145,10 @@ def _curation_inputs(
     for cell in published_cells:
         if cell.value is not None:
             cells[cell.row - 1][cell.sample] = CellEvidence(
-                origin=cell.origin, value=cell.value, apex_rt_min=cell.apex_rt_min
+                origin=cell.origin,
+                value=cell.value,
+                apex_rt_min=cell.apex_rt_min,
+                peak=cell.peak,
             )
     return CurationInputs(binding, nucleoside_list=reference), cells
 

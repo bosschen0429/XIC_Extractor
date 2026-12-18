@@ -59,11 +59,12 @@ class FeatureIdentity:
 
 @dataclass(frozen=True)
 class CellEvidence:
-    """One published cell: its recorded origin, value and apex."""
+    """One published cell and, when available, its measured peak window."""
 
     origin: str
     value: float
     apex_rt_min: float | None
+    peak: tuple[tuple[float, ...], tuple[float, ...]] | None = None
 
 
 @dataclass(frozen=True)

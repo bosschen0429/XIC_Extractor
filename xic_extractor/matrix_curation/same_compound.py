@@ -15,6 +15,7 @@ from dataclasses import dataclass, replace
 from graphlib import CycleError, TopologicalSorter
 
 from xic_extractor.mass_accuracy import mz_window, signed_ppm_error
+from xic_extractor.matrix_curation import peak_response
 from xic_extractor.matrix_curation.steps import (
     CellEvidence,
     CurationInputs,
@@ -57,6 +58,7 @@ FAMILY_MIN_MONOMER_FORMS = 3
 
 FAMILY_METAL_MULTIMER_COUNTS = (2, 3)
 MIN_SOURCE_COVERAGE = 0.8
+PEAK_RADIUS_MIN = 2 * peak_response.CORE_SEC / 60
 
 CONFIRMED_MH = "confirmed_[M+H]+"
 UNCONFIRMED = "unconfirmed"
@@ -123,6 +125,7 @@ class Relation:
     reference: IonForm = MH
     abundance: tuple[float, float, int] | None = None
     confirms_mh: bool = False
+    test_response: bool = False
 
     @property
     def reference_is_light(self) -> bool:
@@ -181,6 +184,7 @@ def _shift(
     mass: float,
     *,
     charge: int = 1,
+    test_response: bool = False,
     abundance: tuple[float, float, int] | None = None,
 ) -> Relation:
     reference = IonForm(charge * PROTON, charge=charge)
@@ -189,7 +193,14 @@ def _shift(
         if kind == "isotope"
         else replace(reference, offset=reference.offset + mass)
     )
-    return Relation(key, kind, member, reference, abundance)
+    return Relation(
+        key,
+        kind,
+        member,
+        reference,
+        abundance,
+        test_response=test_response,
+    )
 
 
 RELATIONS = (
@@ -215,12 +226,12 @@ RELATIONS = (
     Relation("[M+K]+/[M+Na]+", "adduct", K, NA),
     _shift("Ca/Mg", "adduct", CA_DIMER.offset - MG_DIMER.offset),
     Relation("[M+Mg+CH3COO]+/[M+Na]+", "adduct", MG_ACETATE, NA),
-    _shift("+CH2", "adduct", 14.015650),
-    _shift("+CH2O", "adduct", 30.010565),
-    _shift("+CH3OH", "adduct", 32.026215),
-    _shift("H2_loss", "insource_loss", -2.015650),
-    _shift("H2O_loss", "insource_loss", -18.010565),
-    _shift("H2O2_loss", "insource_loss", -34.005479),
+    _shift("+CH2", "adduct", 14.015650, test_response=True),
+    _shift("+CH2O", "adduct", 30.010565, test_response=True),
+    _shift("+CH3OH", "adduct", 32.026215, test_response=True),
+    _shift("H2_loss", "insource_loss", -2.015650, test_response=True),
+    _shift("H2O_loss", "insource_loss", -18.010565, test_response=True),
+    _shift("H2O2_loss", "insource_loss", -34.005479, test_response=True),
     _shift("+116.047_dR", "annotation", 116.04734),
 )
 
@@ -390,10 +401,20 @@ class SameCompoundResult:
     review_rows: tuple[dict[str, object], ...]
 
 
+def response_features(rows: Sequence[tuple[str, float]]) -> set[str]:
+    """Only load peak windows for mass pairs with a testable response."""
+    matches = _mass_matches(
+        [mz for _, mz in rows], [r for r in RELATIONS if r.test_response]
+    )
+    return {rows[i][0] for pair in matches for i in pair}
+
+
 def collapse_same_compound(
     features: Sequence[FeatureIdentity],
     cells: Sequence[Mapping[str, CellEvidence]],
     relations: Sequence[Relation] = RELATIONS,
+    *,
+    batches: Mapping[str, str] | None = None,
 ) -> SameCompoundResult:
     """Infer sources before projecting any of them onto statistical rows."""
     if len(features) != len(cells):
@@ -419,7 +440,9 @@ def collapse_same_compound(
         if metals
         else ()
     )
-    inference = _infer_sources(features, cells, by_key, outcomes, families, pair)
+    inference = _infer_sources(
+        features, cells, by_key, outcomes, families, pair, batches
+    )
     decisions, reviews, used = _project_sources(
         inference, features, by_key, families, pair
     )
@@ -547,7 +570,11 @@ class _IonFamily:
 
 @dataclass(frozen=True)
 class _Source:
-    """One possible origin of one measured row, with its same-sample witnesses."""
+    """One possible origin and its same-sample witnesses.
+
+    The statistical anchor may change without resetting the ion form inherited
+    by descendants. Retaining a row does not establish a new protonated ion.
+    """
 
     neutral: float
     form: IonForm
@@ -589,6 +616,46 @@ def _joint_support(
     return support
 
 
+def _response_reviews(
+    member: int,
+    options: Sequence[_Source],
+    by_key: Mapping[str, Relation],
+    cells: Sequence[Mapping[str, CellEvidence]],
+    batches: Mapping[str, str] | None,
+    fid: Sequence[str],
+) -> list[dict[str, object]]:
+    if not batches:
+        return []
+    labels: dict[int, set[str]] = defaultdict(set)
+    for option in options:
+        relation = by_key.get(option.relation)
+        if relation is None or not relation.test_response:
+            return []
+        for w in option.witnesses:
+            labels[w].add(option.relation)
+    contrasts = peak_response.independent_response(
+        cells[member], {w: cells[w] for w in labels}, batches
+    )
+    return [
+        review_row(
+            "independent_signal",
+            fid[member],
+            [fid[w]],
+            relation="|".join(sorted(labels[w])),
+            direct_pairs=c.n,
+            core_r=f"{c.correlation:.3f}",
+            delay_sec=f"{c.delay:.3f}",
+            inner_delay_sec=f"{c.inner_delay:.3f}",
+            direction_fraction=f"{c.direction:.3f}",
+            min_fold=f"{c.fold:.3f}",
+            shape=c.separated,
+            response=c.variable,
+            decision="keep",
+        )
+        for w, c in contrasts.items()
+    ]
+
+
 def _infer_sources(
     features: Sequence[FeatureIdentity],
     cells: Sequence[Mapping[str, CellEvidence]],
@@ -596,6 +663,7 @@ def _infer_sources(
     outcomes: Mapping[tuple[int, int], Mapping[str, str]],
     families: Sequence[_IonFamily],
     pair: Callable[[int, int], PairEvidence],
+    batches: Mapping[str, str] | None,
 ) -> _Inference:
     mz = [feature.matrix_mz for feature in features]
     fid = [feature.feature_id for feature in features]
@@ -742,6 +810,12 @@ def _infer_sources(
                     decision="keep",
                 )
                 continue
+            contrast = _response_reviews(i, sources[i], by_key, cells, batches, fid)
+            if contrast:
+                reviews.extend(contrast)
+                unresolved[i] = "independent_signal"
+                assigned[i] = {replace(x, anchor=i, uncertain=True) for x in sources[i]}
+                continue
             ambiguous = (
                 len({x.anchor for x in sources[i]}) > 1
                 or len({x.relation for x in sources[i]}) > 1
@@ -754,7 +828,12 @@ def _infer_sources(
         unresolved[i] = "source_cycle_unresolved"
         report("source_cycle_unresolved", i, dependencies[i], decision="keep")
 
-    return _Inference(assigned, forms, unresolved, reviews)
+    return _Inference(
+        {i: v for i, v in assigned.items() if i not in unresolved},
+        forms,
+        unresolved,
+        reviews,
+    )
 
 
 def _project_sources(
@@ -1267,7 +1346,11 @@ class SameCompoundStep:
     ) -> SameCompoundStepResult:
         if matrix.cells is None:
             raise ValueError("同化合物收斂需要每格直接偵測證據。")
-        result = collapse_same_compound(matrix.features, matrix.cells)
+        result = collapse_same_compound(
+            matrix.features,
+            matrix.cells,
+            batches=peak_response.study_batches(matrix.sample_binding),
+        )
         fid = [feature.feature_id for feature in matrix.features]
         rows = tuple(
             {
@@ -1307,6 +1390,14 @@ class SameCompoundStep:
                     "min_support_samples": MIN_SUPPORT_SAMPLES,
                     "min_support_fraction": MIN_SUPPORT_FRACTION,
                     "min_source_coverage": MIN_SOURCE_COVERAGE,
+                    "response_min_pairs": peak_response.MIN_PAIRS,
+                    "response_min_fold": peak_response.MIN_FOLD,
+                    "response_core_sec": peak_response.CORE_SEC,
+                    "response_inner_sec": peak_response.INNER_SEC,
+                    "response_max_correlation": peak_response.MAX_CORRELATION,
+                    "response_min_delay_sec": peak_response.MIN_DELAY_SEC,
+                    "response_min_inner_delay_sec": peak_response.MIN_INNER_DELAY_SEC,
+                    "min_direction_fraction": peak_response.MIN_DIRECTION_FRACTION,
                     "isotope_max_log_ratio_mad": ISOTOPE_MAX_LOG_MAD,
                     "k41_median_light_heavy_range": list(K41_MEDIAN_RANGE),
                     "k41_sample_factor": ISOTOPE_RATIO_SAMPLE_FACTOR,

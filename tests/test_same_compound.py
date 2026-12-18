@@ -1077,7 +1077,7 @@ def _curation_folder(folder: Path, *, with_cells: bool = True) -> Path:
     return folder
 
 
-def _samples(path: Path) -> Path:
+def _samples(path: Path, samples=STUDY) -> Path:
     write_tsv(
         path,
         [
@@ -1090,7 +1090,7 @@ def _samples(path: Path) -> Path:
                 "excluded": "FALSE",
                 "exclusion_reason": "",
             }
-            for sample in STUDY
+            for sample in samples
         ],
         SAMPLE_METADATA_COLUMNS,
     )
@@ -1221,6 +1221,125 @@ def test_nucleoside_removal_is_attributed_only_to_rows_entering_the_step(tmp_pat
         tmp_path, "alone", {"known_nucleosides": {}}, nucleoside_list=listing
     )
     assert alone["F000002"]["decision"] == "keep"
+
+
+@pytest.mark.parametrize(
+    "contrast",
+    ["delay", "response", "area_only", "sparse", "shared", "qc", "batch", "outlier"],
+)
+def test_export_tests_independent_signal_before_assigning_isotopes(tmp_path, contrast):
+    source = tmp_path / "alignment"
+    source.mkdir()
+    ratios = (
+        (1, 1, 1, 10, 10, 10)
+        if contrast in {"response", "area_only", "qc", "batch"}
+        else (1,) * 6
+    )
+    if contrast == "outlier":
+        ratios = (1, 1, 1, 1, 1, 100)
+    shift_sec = 5 if contrast in {"delay", "sparse"} else 0
+    features = (
+        row("parent", 356.12042),
+        row("loss", 338.109855, ratios=ratios, shift_sec=shift_sec),
+        row(
+            "isotope",
+            339.11321,
+            ratios=tuple(v * 0.1 for v in ratios),
+            shift_sec=shift_sec,
+        ),
+        row(
+            "second_loss",
+            336.094205,
+            ratios=ratios,
+            shift_sec=shift_sec,
+        ),
+    )
+    matrix = source / "alignment_matrix.tsv"
+    write_tsv(
+        matrix,
+        [
+            {
+                "Mz": public_matrix_mz_text(repr(f.matrix_mz)),
+                "RT": "10",
+                **{s: str(c.value) for s, c in cells.items()},
+            }
+            for f, cells in features
+        ],
+        ("Mz", "RT", *SAMPLES),
+    )
+    write_matrix_identity_metadata(
+        matrix, [(f.feature_id, f.matrix_mz) for f, _ in features]
+    )
+    metadata = _samples(tmp_path / "samples.tsv", SAMPLES)
+    if contrast in {"qc", "batch"}:
+        header, records, _ = read_tsv_with_header_snapshot(metadata)
+        for r in records[3:]:
+            r["sample_role" if contrast == "qc" else "batch_id"] = (
+                "qc" if contrast == "qc" else "second"
+            )
+        write_tsv(metadata, records, header)
+    curves = {}
+    for feature, cells in features:
+        curves[feature.feature_id] = {}
+        for i, (sample, cell) in enumerate(cells.items()):
+            if contrast == "sparse" and i == 5:
+                continue
+            apex = 10 + i * 0.5
+            scale = cell.value if contrast != "area_only" else SAMPLE_SCALE[i]
+            shift = 2 if shift_sec and feature.feature_id != "parent" else 0
+            curves[feature.feature_id][sample] = (
+                [apex + j / 24 for j in range(-7, 8)],
+                [scale * max(0, 3 - abs(j - shift)) for j in range(-7, 8)],
+            )
+    write_cell_evidence(source, {f.feature_id: c for f, c in features}, curves=curves)
+    folder, decisions, _ = _export(tmp_path, "curated", {"same_compound": {}})
+    retain = contrast in {"delay", "response"}
+    assert decisions["loss"]["decision"] == ("keep" if retain else "drop")
+    assert decisions["isotope"]["decision"] == "drop"
+    assert decisions["isotope"]["same_compound_representative_feature_id"] == (
+        "loss" if retain else "parent"
+    )
+    _, kept, _ = read_tsv_with_header_snapshot(folder / "analysis_matrix.tsv")
+    assert decisions["second_loss"]["decision"] == "keep"
+    assert len(kept) == 2 + int(retain)
+    if retain:
+        assert kept[1]["s6"] == str(features[1][1]["s6"].value)
+        _, reviews, _ = read_tsv_with_header_snapshot(
+            folder / "same_compound_review.tsv"
+        )
+        assert any(
+            r["review_kind"] == "independent_signal" and r["feature_id"] == "loss"
+            for r in reviews
+        )
+
+
+@pytest.mark.parametrize(
+    ("other_mz", "other_ratios", "keep"),
+    [
+        (302.01565, (1,) * 6, True),
+        (302.01565, (1, 1, 1, 20, 20, 20), False),
+        (302.01565, (1, 1, 1, 400, 400, 400), False),
+        (278.018056, (1,) * 6, False),
+    ],
+)
+def test_contrast_must_survive_all_sources_in_the_same_injections(
+    other_mz, other_ratios, keep
+):
+    features, cells = zip(
+        row("member", 300, ratios=(1, 1, 1, 20, 20, 20)),
+        row("source", 318.010565),
+        row("other", other_mz, ratios=other_ratios),
+        strict=True,
+    )
+    for group in cells:
+        for key, c in group.items():
+            times = tuple(c.apex_rt_min + i / 24 for i in range(-4, 5))
+            y = tuple(c.value * (5 - abs(i)) for i in range(-4, 5))
+            group[key] = replace(c, peak=(times, y))
+    result = collapse_same_compound(
+        features, cells, batches=dict.fromkeys(SAMPLES, "batch")
+    )
+    assert result.decisions[0].keep is keep
 
 
 def test_export_excludes_unassigned_derivative_without_inventing_a_parent(tmp_path):
