@@ -28,6 +28,7 @@ ISOTOPE_NAMES = {
 
 REMOVAL_CAUSES = (
     ("isotope", "同位素峰"),
+    ("insource_loss", "源內中性丟失"),
     ("cation_adduct", "鈉、鉀或銨加成"),
     ("metal_complex", "鎂、鈣或鐵錯合物"),
     ("salt_cluster", "鈉鹽簇"),
@@ -47,6 +48,8 @@ def removal_cause(relations: Iterable[str]) -> str:
         key = relation.removeprefix("ion_family:")
         if key in ISOTOPE_NAMES:
             causes.add("isotope")
+        elif key.endswith("_loss"):
+            causes.add("insource_loss")
         elif key.startswith("delta_mz="):
             causes.add("recurring")
         elif key.startswith(("[2M", "[3M")):

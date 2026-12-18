@@ -637,15 +637,15 @@ def only_in(scenario, samples):
     return feature, {sample: cells[sample] for sample in samples}
 
 
-def test_a_sparse_root_without_contradiction_still_represents_the_chain():
+def test_sparse_root_cannot_explain_the_whole_adduct_row():
     decisions, _ = decide(
         only_in(row("L", 300.0), SAMPLES[:3]),
         row("N", 321.981944, scale=0.5),
         only_in(row("H", 322.985299, scale=0.08), SAMPLES[:1] + SAMPLES[3:]),
     )
 
-    assert decisions["N"][:3] == (False, "derived_from_representative", "L")
-    assert decisions["H"][:3] == (False, "derived_through_group", "L")
+    assert decisions["N"][:3] == (True, "source_coverage_insufficient", None)
+    assert decisions["H"][:3] == (False, "derived_from_representative", "N")
 
 
 def without_apex(scenario, samples):
@@ -828,46 +828,106 @@ def test_representative_much_weaker_than_removed_member_is_reviewed():
     assert review_kinds(result) == [("representative_weaker_than_member", "L")]
 
 
-def test_recurring_unexplained_difference_folds_the_weaker_row():
+@pytest.mark.parametrize("scale", [0.5, 2.0])
+def test_unknown_recurring_difference_only_reports_the_pair(scale):
     rows = [
         member
         for index, base_rt in enumerate((10.0, 20.0, 30.0))
         for member in (
             row(f"L{index}", 300.0 + 50 * index, base_rt=base_rt),
-            row(f"H{index}", 310.0 + 50 * index, base_rt=base_rt, scale=0.5),
+            row(f"H{index}", 310.0 + 50 * index, base_rt=base_rt, scale=scale),
         )
     ]
     decisions, result = decide(*rows)
-
-    for index in range(3):
-        assert decisions[f"H{index}"][:4] == (
-            False,
-            "recurring_mass_difference",
-            f"L{index}",
-            ("delta_mz=10.0000",),
-        )
-        assert decisions[f"L{index}"][0] is True
-    assert result.review_rows == ()
+    assert all(d[0] and d[2] is None for d in decisions.values())
+    assert {
+        (r["feature_id"], r["related_feature_ids"], r["relation"])
+        for r in result.review_rows
+    } == {(f"L{i}", f"H{i}", "delta_mz=10.0000") for i in range(3)}
 
 
-def test_recurring_difference_keeps_the_stronger_row_even_when_it_is_heavier():
-    rows = [
-        member
-        for index, base_rt in enumerate((10.0, 20.0, 30.0))
-        for member in (
-            row(f"L{index}", 300.0 + 50 * index, base_rt=base_rt, scale=0.5),
-            row(f"H{index}", 310.0 + 50 * index, base_rt=base_rt),
-        )
-    ]
-    decisions, _ = decide(*rows)
+def test_partial_source_evidence_does_not_remove_an_independent_signal():
+    decisions, result = decide(
+        row("A", 471.173598, samples=SAMPLES[:3]),
+        only_in(row("B", 490.215840), SAMPLES[1:4]),
+        row("X", 488.200279),
+        row("C", 505.226865, scale=0.75),
+        row("isotope", 489.203634, scale=0.15),
+    )
+    assert decisions["X"][:3] == (True, "source_coverage_insufficient", None)
+    assert decisions["C"][2] == decisions["isotope"][2] == "X"
+    review = next(r for r in result.review_rows if r["feature_id"] == "X")
+    assert review["related_feature_ids"] == "A;B"
+    assert "covered=4" in review["detail"] and "direct=6" in review["detail"]
+    assert all(
+        r["used_for_collapse"] == "FALSE"
+        for r in result.relation_rows
+        if r["heavy_feature_id"] == "X" or r["relation"] == "H2_loss"
+    )
 
-    for index in range(3):
-        assert decisions[f"L{index}"][:3] == (
-            False,
-            "recurring_mass_difference",
-            f"H{index}",
-        )
-        assert decisions[f"H{index}"][0] is True
+
+def test_disjoint_candidates_cover_the_member_without_a_unique_representative():
+    decisions, _ = decide(
+        row("A", 471.173598, samples=SAMPLES[:3]),
+        only_in(row("B", 490.215840), SAMPLES[3:]),
+        row("X", 488.200279),
+    )
+    assert decisions["X"][:3] == (False, "derived_representative_undetermined", None)
+
+
+def test_backfill_covers_only_the_same_sample_and_matching_apex():
+    parent = row(
+        "A",
+        300.0,
+        direct=(True, True, True, False, False, False),
+        shifts=(0, 0, 0, 0, 0, 12),
+    )
+    member = row("B", 321.981944)
+    assert decide(parent, member)[0]["B"][2] == "A"
+    assert decide(without_apex(parent, SAMPLES[4:]), member)[0]["B"][0]
+
+
+@pytest.mark.parametrize("dimer_direct", [True, TWO_DIRECT])
+def test_joint_monomer_and_dimer_identify_a_competing_source(dimer_direct):
+    decisions, result = decide(
+        row("MH", 252.10888),
+        row("possible_parent", 254.12453),
+        row("MgAc", 334.09940),
+        row("MgDimer", 525.17988, direct=dimer_direct),
+    )
+    if dimer_direct is True:
+        assert decisions["MH"][0] and decisions["MH"][4] == CONFIRMED_MH
+        assert decisions["MgAc"][2] == decisions["MgDimer"][2] == "MH"
+        assert ("competing_neutral_source", "MH") in review_kinds(result)
+        assert relation_row(result, "H2_loss")["used_for_collapse"] == "FALSE"
+    else:
+        assert not decisions["MH"][0]
+
+
+@pytest.mark.parametrize(
+    "second_ratio,removed", [(0.15, True), (0.03, False), (0.6, False)]
+)
+def test_isotope_support_can_span_alternate_carriers_without_assigning_either(
+    second_ratio, removed
+):
+    decisions, result = decide(
+        only_in(row("first", 326.13496), SAMPLES[:3]),
+        row("second", 326.13492, shifts=(20, 20, 20, 0, 0, 0)),
+        row("isotope", 327.13835, ratios=(0.15,) * 3 + (second_ratio,) * 3),
+    )
+    assert decisions["first"][0] and decisions["second"][0]
+    assert decisions["isotope"][0] is not removed
+    assert decisions["isotope"][2] is None
+    assert all(
+        r["used_for_collapse"] == ("TRUE" if removed else "FALSE")
+        for r in result.relation_rows
+    )
+
+
+def test_two_protonated_adduct_assignments_do_not_compose():
+    decisions, _ = decide(row("A", 300), row("Na", 321.981944), row("B", 339.008493))
+    assert decisions["Na"][2] == "A"
+    assert decisions["B"][:3] == (True, "source_form_conflict", None)
 
 
 def _scenario():
@@ -1333,11 +1393,8 @@ def test_recurring_difference_counts_a_pair_once_whichever_row_elutes_first():
             row(f"H{index}", 310.0 + 50 * index, base_rt=base_rt, shifts=flip),
         )
     ]
-    decisions, _ = decide(*rows)
-
-    assert [decisions[f"H{index}"][1] for index in range(3)] == [
-        "recurring_mass_difference"
-    ] * 3
+    _, result = decide(*rows)
+    assert len(result.review_rows) == 3
 
 
 def test_removed_ions_neither_repeat_differences_nor_review_pairs():
@@ -1390,6 +1447,8 @@ def test_frequency_table_needs_most_shared_direct_samples_to_coelute():
     ("relations", "cause"),
     [
         (("13C_M+1",), "isotope"),
+        (("H2_loss",), "insource_loss"),
+        (("H2O_loss", "[M+NH4]+"), "several"),
         (("[M+Na]+",), "cation_adduct"),
         (("ion_family:[M+K]+",), "cation_adduct"),
         (("13C_M+1", "[M+Na]+"), "several"),
