@@ -4,6 +4,12 @@ Isotope, adduct and dimer rows are excluded when supported derivation paths
 reach them from a root. Neither an exact element identity
 nor a unique root is required to exclude a derivative. Mass relations compare
 row-center m/z; they are not per-sample mass evidence.
+
+A relation says which member of its pair is the protonated molecule, and the
+other one folds into it. For an isotope, adduct or dimer that is the lighter
+row. For an in-source neutral loss it is the heavier row: the lighter one is
+a fragment produced in the source, never an [M+H]+ of its own. Abundance does
+not decide this -- an in-source fragment can be larger than its precursor.
 """
 
 from __future__ import annotations
@@ -141,11 +147,11 @@ RELATIONS: tuple[Relation, ...] = (
     Relation("Ca/Mg", "adduct", 15.977549, confirms_mh=False),
     Relation("[M+Mg+CH3COO]+/[M+Na]+", "adduct", 60.008577, confirms_mh=False),
     Relation("+CH2", "adduct", 14.015650, confirms_mh=False),
-    Relation("+H2", "adduct", 2.015650, confirms_mh=False),
     Relation("+CH2O", "adduct", 30.010565, confirms_mh=False),
     Relation("+CH3OH", "adduct", 32.026215, confirms_mh=False),
-    Relation("+H2O2", "adduct", 34.005479, confirms_mh=False),
-    Relation("H2O_loss", "review", 18.010565),
+    Relation("H2_loss", "insource_loss", 2.015650, confirms_mh=False),
+    Relation("H2O_loss", "insource_loss", 18.010565, confirms_mh=False),
+    Relation("H2O2_loss", "insource_loss", 34.005479, confirms_mh=False),
     Relation("+116.047_dR", "annotation", 116.04734),
 )
 
@@ -251,9 +257,7 @@ def relation_outcome(
         return "annotation_only"
     if not pair.coelutes:
         return "coelution_insufficient"
-    if relation.kind == "review":
-        return "review_only"
-    if relation.kind == "adduct":
+    if relation.kind in ("adduct", "insource_loss"):
         return "collapse"
     if len(pair.ratios) < MIN_SUPPORT_SAMPLES:
         return "ratio_unavailable"
@@ -336,7 +340,7 @@ def collapse_same_compound(
     evidence = {pair: pair_evidence(cells[pair[0]], cells[pair[1]]) for pair in matches}
 
     outcomes, metal_isotope_pairs = _evaluate_relations(mz, matches, by_key, evidence)
-    edges = _folding_edges(outcomes)
+    edges = _folding_edges(outcomes, by_key)
 
     def direct_consistent(root: int, heavy: int) -> bool:
         if (root, heavy) not in evidence:
@@ -404,16 +408,35 @@ def _evaluate_relations(
     return outcomes, metal_isotope_pairs
 
 
+def fold_direction(relation: Relation, light: int, heavy: int) -> tuple[int, int]:
+    """(row kept, row folded into it) for this relation's mass-ordered pair.
+
+    An in-source neutral loss makes the heavier row the protonated molecule; every
+    other folding relation makes the lighter row one.
+    """
+    if relation.kind == "insource_loss":
+        return heavy, light
+    return light, heavy
+
+
 def _folding_edges(
     outcomes: Mapping[tuple[int, int], Mapping[str, str]],
+    by_key: Mapping[str, Relation],
 ) -> dict[tuple[int, int], tuple[str, ...]]:
+    """Folding edges as (root, folded row).
+
+    A pair whose collapsing relations disagree on which row is the protonated
+    molecule folds neither way: the contradiction is not evidence.
+    """
     edges: dict[tuple[int, int], tuple[str, ...]] = {}
-    for pair, pair_outcomes in outcomes.items():
-        folding = tuple(
-            sorted(key for key, value in pair_outcomes.items() if value == "collapse")
-        )
-        if folding:
-            edges[pair] = folding
+    for (light, heavy), pair_outcomes in outcomes.items():
+        by_direction: dict[tuple[int, int], list[str]] = defaultdict(list)
+        for key, value in pair_outcomes.items():
+            if value == "collapse":
+                by_direction[fold_direction(by_key[key], light, heavy)].append(key)
+        if len(by_direction) == 1:
+            ((direction, keys),) = by_direction.items()
+            edges[direction] = tuple(sorted(keys))
     return edges
 
 
@@ -425,9 +448,9 @@ def _folding_paths(
 ) -> tuple[dict[int, set[int]], dict[int, int], dict[int, set[int]], set[int]]:
     parents: dict[int, set[int]] = defaultdict(set)
     children: dict[int, set[int]] = defaultdict(set)
-    for light, heavy in edges:
-        parents[heavy].add(light)
-        children[light].add(heavy)
+    for root, folded in edges:
+        parents[folded].add(root)
+        children[root].add(folded)
     roots = {index for index in range(feature_count) if not parents.get(index)}
     reached_from: dict[int, set[int]] = defaultdict(set)
     for root in roots:
@@ -451,8 +474,11 @@ def _folding_paths(
         else:
             ambiguous_roots[heavy] = coeluting_roots or reached_from[heavy]
 
-    uncertain_paths: set[int] = set()
-    for index in sorted(parents, key=lambda index: mz[index]):
+    order, in_cycle = _derivation_order(feature_count, mz, children)
+    uncertain_paths: set[int] = set(in_cycle)
+    for index in order:
+        if index not in parents:
+            continue
         if index in ambiguous_roots or any(
             parent in uncertain_paths
             or len(edges[(parent, index)]) > 1
@@ -461,6 +487,34 @@ def _folding_paths(
         ):
             uncertain_paths.add(index)
     return parents, representative, ambiguous_roots, uncertain_paths
+
+
+def _derivation_order(
+    feature_count: int, mz: Sequence[float], children: Mapping[int, set[int]]
+) -> tuple[list[int], set[int]]:
+    """Rows in derivation order, so a row follows every row it folds into.
+
+    Folding relations point both ways along the mass axis, so m/z order no longer
+    puts a root before what it absorbs. Rows a cycle leaves unordered come last and
+    are reported, because no root among them can be trusted.
+    """
+    indegree: Counter[int] = Counter()
+    for folded_rows in children.values():
+        for folded in folded_rows:
+            indegree[folded] += 1
+    by_mz = sorted(range(feature_count), key=lambda index: (mz[index], index))
+    ready = [index for index in by_mz if not indegree[index]]
+    order: list[int] = []
+    while ready:
+        index = ready.pop(0)
+        order.append(index)
+        for folded in sorted(children.get(index, ()), key=lambda i: (mz[i], i)):
+            indegree[folded] -= 1
+            if not indegree[folded]:
+                ready.append(folded)
+    ordered = set(order)
+    in_cycle = [index for index in by_mz if index not in ordered]
+    return order + in_cycle, set(in_cycle)
 
 
 def _derivative_decisions(
@@ -811,7 +865,8 @@ def _relation_rows(
                     "outcome": outcome,
                     "used_for_collapse": (
                         "TRUE"
-                        if outcome == "collapse" and heavy in removed
+                        if outcome == "collapse"
+                        and fold_direction(relation, light, heavy)[1] in removed
                         else "FALSE"
                     ),
                 }
@@ -877,8 +932,6 @@ def _review_rows(
                 add("unexplained_1998_not_41K", heavy, [light], **detail)
             elif outcome in {"ratio_unstable", "ratio_unavailable"}:
                 add("unstable_ratio", heavy, [light], **detail)
-            elif outcome == "review_only":
-                add("review_only_relation", heavy, [light], **detail)
     for heavy, root in representative.items():
         root_pair = evidence.get((root, heavy))
         ratio = None if root_pair is None else root_pair.median_ratio
@@ -1130,8 +1183,9 @@ class SameCompoundStep:
     label = "同化合物收斂"
     description = (
         "移除同一化合物的同位素、Na⁺／K⁺／NH₄⁺ 與 Mg／Ca adduct、鹽簇與聚集離子，"
-        "保留有證據的 [M+H]⁺。判定依據是同一樣本出峰時間相差 ≤5.5 秒，"
-        "且質量差與強度比例符合預期。"
+        "以及離子源內丟失 H₂／H₂O／H₂O₂ 的碎片，保留有證據的 [M+H]⁺。"
+        "判定依據是同一樣本出峰時間相差 ≤5.5 秒，且質量差與強度比例符合預期。"
+        "源內碎片可能比 [M+H]⁺ 更高，所以方向由質量差決定，不看強度。"
     )
     parameters: tuple[StepParameter, ...] = ()
     presets: tuple[StepPreset, ...] = ()
