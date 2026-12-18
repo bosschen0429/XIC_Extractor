@@ -16,6 +16,11 @@ from graphlib import CycleError, TopologicalSorter
 
 from xic_extractor.mass_accuracy import mz_window, signed_ppm_error
 from xic_extractor.matrix_curation import peak_response
+from xic_extractor.matrix_curation.fragment_groups import (
+    FragmentLink,
+    FragmentWitness,
+    fragment_links,
+)
 from xic_extractor.matrix_curation.steps import (
     CellEvidence,
     CurationInputs,
@@ -407,6 +412,7 @@ class SameCompoundResult:
     decisions: tuple[RowDecision, ...]
     relation_rows: tuple[dict[str, object], ...]
     review_rows: tuple[dict[str, object], ...]
+    fragments: tuple[FragmentLink, ...] = ()
 
 
 def peak_features(
@@ -427,6 +433,7 @@ def collapse_same_compound(
     cells: Sequence[Mapping[str, CellEvidence]],
     relations: Sequence[Relation] = RELATIONS,
     *,
+    fragments: Sequence[FragmentWitness] = (),
     batches: tuple[peak_response.ResponseBatch, ...] = (),
 ) -> SameCompoundResult:
     """Infer sources before projecting any of them onto statistical rows."""
@@ -463,6 +470,13 @@ def collapse_same_compound(
     decisions, reviews, used = _project_sources(
         inference, features, by_key, families, pair
     )
+    links = fragment_links(
+        fragments,
+        {s for batch in batches for s in batch.study},
+        cells,
+        MIN_SUPPORT_SAMPLES,
+        MIN_SUPPORT_FRACTION,
+    )
     _select_groups(
         features,
         cells,
@@ -474,6 +488,7 @@ def collapse_same_compound(
         by_key,
         used,
         batches,
+        links,
     )
     counts = Counter(
         d.representative for d in decisions if d.representative is not None
@@ -500,6 +515,7 @@ def collapse_same_compound(
         tuple(decisions),
         _relation_rows(features, matches, outcomes, evidence, used, by_key),
         tuple(reviews),
+        tuple(links),
     )
 
 
@@ -1190,6 +1206,24 @@ def _review_rows(
     return rows
 
 
+@dataclass(frozen=True)
+class _GroupEvidence:
+    key: str
+    support: int
+    sugar: bool
+    fragment: FragmentLink | None
+
+    @property
+    def directed(self) -> bool:
+        return (
+            self.fragment is not None
+            and self.fragment.precursor == self.fragment.second
+        )
+
+    def order(self):
+        return (not self.directed, self.fragment is None, not self.sugar, -self.support)
+
+
 def _select_groups(
     features: Sequence[FeatureIdentity],
     cells: Sequence[Mapping[str, CellEvidence]],
@@ -1201,6 +1235,7 @@ def _select_groups(
     by_key: dict[str, Relation],
     used: set[tuple[int, int, str]],
     batches: tuple[peak_response.ResponseBatch, ...],
+    links: Sequence[FragmentLink],
 ) -> None:
     """Choose disjoint stars. A recurring difference never implies a neutral mass."""
     fid = [f.feature_id for f in features]
@@ -1236,13 +1271,37 @@ def _select_groups(
     for parent, members in children.items():
         for child in members:
             required[parent].update(direct[child] & study & cells[parent].keys())
-    groups: dict[int, dict[int, tuple[str, int]]] = defaultdict(dict)
-    for (a, b), key in candidates.items():
+    groups: dict[int, dict[int, _GroupEvidence]] = defaultdict(dict)
+    offers = [(a, b, key, None) for (a, b), key in candidates.items()]
+    for x in sorted(
+        links,
+        key=lambda link: (
+            link.precursor == link.second,
+            link.hits,
+            link.hits / link.tested,
+        ),
+    ):
+        if x.first in removed or x.second in removed:
+            continue
+        if x.precursor is not None and x.precursor != x.second:
+            anchor = decisions[x.precursor].representative
+            if anchor not in (x.first, x.second):
+                continue
+        offers.append((x.first, x.second, x.key, x))
+
+    for a, b, key, link in offers:
         evidence = pair(a, b)
         if not evidence.coelutes_directly:
             continue
-        sugar = by_key[key].kind == "sugar_loss"
-        for member, root in [(a, b)] if sugar else [(a, b), (b, a)]:
+        sugar = link is None and by_key[key].kind == "sugar_loss"
+        directions = [(a, b), (b, a)]
+        if sugar or (link and link.precursor == b):
+            directions = [(a, b)]
+        elif link and link.precursor is not None:
+            directions = (
+                [(a, b)] if decisions[link.precursor].representative == b else [(b, a)]
+            )
+        for member, root in directions:
             decision = decisions[member]
             if decision.undetermined or decision.ion_form == CONFIRMED_MH:
                 continue
@@ -1259,6 +1318,10 @@ def _select_groups(
                 for child in children.get(member, ())
             ):
                 continue
+            if link:
+                confirmed = {s for s, _ in link.scans} & set(evidence.direct_support)
+                if len(confirmed) < MIN_SUPPORT_SAMPLES:
+                    continue
             minimum = peak_response.MIN_PAIRS if sugar else MIN_SUPPORT_SAMPLES
             support = peak_response.profile_support(
                 cells[member],
@@ -1274,19 +1337,26 @@ def _select_groups(
                 cells[member], {root: cells[root]}, batches
             ):
                 continue
-            groups[root][member] = key, support
-            outcomes[a, b][key] = "supported"
+            groups[root][member] = _GroupEvidence(
+                key, link.hits if link else support, sugar, link
+            )
+            if not link:
+                outcomes[a, b][key] = "supported"
 
     for neighbors in groups.values():
         chosen: list[int] = []
-        for member in sorted(
-            neighbors,
-            key=lambda i: (
-                by_key[neighbors[i][0]].kind != "sugar_loss",
-                -neighbors[i][1],
-                fid[i],
-            ),
-        ):
+        common: set[tuple[str, int]] | None = None
+        for member in sorted(neighbors, key=lambda i: (neighbors[i].order(), fid[i])):
+            fragment = neighbors[member].fragment
+            if fragment:
+                together = (
+                    set(fragment.scans)
+                    if common is None
+                    else common.intersection(fragment.scans)
+                )
+                if len({s for s, _ in together}) < MIN_SUPPORT_SAMPLES:
+                    del neighbors[member]
+                    continue
             if any(
                 direct[member] & direct[j] and not pair(member, j).direct_consistent
                 for j in chosen
@@ -1294,13 +1364,17 @@ def _select_groups(
                 del neighbors[member]
             else:
                 chosen.append(member)
+                if fragment:
+                    common = together
 
     def rank(root: int):
         neighbors = groups[root]
         return (
-            -sum(by_key[key].kind == "sugar_loss" for key, _ in neighbors.values()),
+            -sum(item.directed for item in neighbors.values()),
+            -sum(item.fragment is not None for item in neighbors.values()),
+            -sum(item.sugar for item in neighbors.values()),
             -len(neighbors),
-            -sum(n for _, n in neighbors.values()),
+            -sum(item.support for item in neighbors.values()),
             -len(cells[root]),
             -len(children.get(root, ())),
             -len(direct[root]),
@@ -1311,11 +1385,18 @@ def _select_groups(
     while groups:
         root = min(groups, key=rank)
         group = groups[root]
-        for member, (key, _) in group.items():
-            sugar = by_key[key].kind == "sugar_loss"
+        for member, item in group.items():
+            key = item.key
+            reason = (
+                "common_precursor"
+                if item.fragment
+                else "derived_from_representative"
+                if item.sugar
+                else "recurring_mass_difference"
+            )
             decisions[member] = RowDecision(
                 False,
-                "derived_from_representative" if sugar else "recurring_mass_difference",
+                reason,
                 root,
                 (key,),
                 undetermined=True,
@@ -1329,6 +1410,8 @@ def _select_groups(
                     via=tuple(sorted({*previous.via, member})),
                     reason="derived_through_group",
                 )
+            if item.fragment:
+                continue
             used.add((root, member, key))
             edge = (
                 (root, member)
@@ -1528,7 +1611,15 @@ class SameCompoundStep:
         "重複質量差及失糖候選依實測峰形與跨針比例選擇共同代表。"
     )
     parameters: tuple[StepParameter, ...] = ()
-    presets: tuple[StepPreset, ...] = ()
+    presets: tuple[StepPreset, ...] = (
+        StepPreset("default", "矩陣與峰形", "從已存的對齊結果判斷。", {}),
+        StepPreset(
+            "raw",
+            "RAW 共同前驅",
+            "另讀研究樣本 RAW 的 MS1、MS2，搜尋矩陣內外共同前驅。",
+            {},
+        ),
+    )
     needs_cell_evidence = True
 
     def unavailable_reason(self, inputs: CurationInputs) -> str:
@@ -1543,6 +1634,7 @@ class SameCompoundStep:
             matrix.features,
             matrix.cells,
             batches=peak_response.study_batches(matrix.sample_binding),
+            fragments=matrix.fragments,
         )
         fid = [feature.feature_id for feature in matrix.features]
         rows = tuple(
@@ -1637,10 +1729,55 @@ class SameCompoundStep:
                 "removed_by_relation": dict(sorted(used.items())),
             },
             tables={
+                **(
+                    {"same_compound_fragments.tsv": _fragment_table(fid, result)}
+                    if matrix.fragments
+                    else {}
+                ),
                 RELATIONS_NAME: StepTable(RELATION_COLUMNS, result.relation_rows),
                 REVIEW_NAME: StepTable(REVIEW_COLUMNS, result.review_rows),
             },
         )
+
+
+def _fragment_table(fid: list[str], result: SameCompoundResult) -> StepTable:
+    rows = []
+    for link in result.fragments:
+        i, j = link.first, link.second
+        selected = any(
+            result.decisions[m].representative == r
+            and link.key in result.decisions[m].relations
+            for m, r in ((i, j), (j, i))
+        )
+        rows.append(
+            dict(
+                first_feature_id=fid[i],
+                second_feature_id=fid[j],
+                precursor_feature_id=fid[link.precursor]
+                if link.precursor is not None
+                else "",
+                precursor_mz=repr(link.mass),
+                relation=link.key,
+                support_samples=link.hits,
+                tested_samples=link.tested,
+                scans=";".join(f"{s}#{n}" for s, n in link.scans),
+                used_for_collapse="TRUE" if selected else "FALSE",
+            )
+        )
+    return StepTable(
+        (
+            "first_feature_id",
+            "second_feature_id",
+            "precursor_feature_id",
+            "precursor_mz",
+            "relation",
+            "support_samples",
+            "tested_samples",
+            "scans",
+            "used_for_collapse",
+        ),
+        tuple(rows),
+    )
 
 
 SAME_COMPOUND_STEP = SameCompoundStep()

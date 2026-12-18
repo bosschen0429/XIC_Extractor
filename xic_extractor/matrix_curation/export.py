@@ -48,6 +48,7 @@ from xic_extractor.matrix_curation.same_compound import (
 )
 from xic_extractor.matrix_curation.source import (
     CurationSource,
+    read_fragment_witnesses,
 )
 from xic_extractor.matrix_curation.steps import (
     DEFAULT_PRESET,
@@ -305,6 +306,7 @@ def prepare_matrix_curation(
     istd_windows: Sequence[MzRtWindow] | None = None,
     istd_source: str = "",
     nucleoside_list: Path | None = None,
+    dll_dir: Path | None = None,
 ) -> CurationEvaluation:
     """Evaluate once without writing; preview and export consume these decisions.
 
@@ -318,6 +320,10 @@ def prepare_matrix_curation(
 
     snapshot = _read_curation_matrix(source, sample_metadata, enabled, nucleoside_list)
     matrix = snapshot.matrix
+    if steps.get(SAME_COMPOUND_STEP.key, {}).get("preset") == "raw":
+        matrix = replace(
+            matrix, fragments=read_fragment_witnesses(source, matrix, dll_dir)
+        )
     windows = tuple(istd_windows or ())
     istd_labels = [
         match_labels(feature.matrix_mz, feature.matrix_rt, windows)

@@ -4,12 +4,14 @@ import json
 from dataclasses import replace
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from tests.matrix_curation_fixtures import (
     write_cell_evidence,
     write_matrix_identity_metadata,
 )
+from xic_extractor.matrix_curation.fragment_groups import match_sample
 from xic_extractor.matrix_curation.istd import windows_from_target_snapshot
 from xic_extractor.matrix_curation.mass_rt_windows import MzRtWindow, mz_rt_window
 from xic_extractor.matrix_curation.peak_response import ResponseBatch
@@ -28,6 +30,13 @@ from xic_extractor.output.alignment.matrix_output_contract import (
     public_matrix_mz_text,
 )
 from xic_extractor.samples.metadata import SAMPLE_METADATA_COLUMNS, load_sample_metadata
+from xic_extractor.spectra.fragment_events import fragment_events
+from xic_extractor.spectra.ms1_scan_index import MS1Scan
+from xic_extractor.spectra.ms2_scan_models import (
+    Ms2PrecursorMetadata,
+    Ms2Scan,
+    Ms2ScanEvent,
+)
 from xic_extractor.tabular_io import read_tsv_with_header_snapshot, write_tsv
 
 SAMPLES = tuple(f"s{index}" for index in range(1, 7))
@@ -926,11 +935,13 @@ def test_unknown_recurring_difference_without_peak_data_only_reports_the_pair(sc
     } == {(f"L{i}", f"H{i}", "delta_mz=10.0000") for i in range(3)}
 
 
-def _measured_group(rows):
+def _measured_group(rows, fragments=()):
     features, cells = zip(*rows, strict=True)
     for group in cells:
         _isotope_trace(group)
-    result = collapse_same_compound(features, cells, batches=(ResponseBatch(SAMPLES),))
+    result = collapse_same_compound(
+        features, cells, batches=(ResponseBatch(SAMPLES),), fragments=fragments
+    )
     roots = {
         feature.feature_id: (
             features[d.representative].feature_id
@@ -940,6 +951,74 @@ def _measured_group(rows):
         for feature, d in zip(features, result.decisions, strict=True)
     }
     return roots, result
+
+
+def _fragment_run(rows, spectra, *, purity=0.95, samples=SAMPLES, parent=487.19377):
+    features, cells = zip(*rows, strict=True)
+    witnesses = []
+    for index, s in enumerate(samples):
+        rt = 10 + index * 0.5
+        survey = MS1Scan(
+            1, rt, np.array([parent, parent + 0.3]), np.array([purity, 1 - purity])
+        )
+        events = []
+        for number, products in enumerate(spectra, 2):
+            scan = Ms2Scan(
+                number,
+                rt,
+                parent,
+                np.array(products),
+                np.ones(len(products)),
+                1,
+                Ms2PrecursorMetadata(isolation_width_da=1.6, master_scan_number=1),
+            )
+            events.append(Ms2ScanEvent(scan, None, number))
+        raw = list(fragment_events([survey], events))
+        witnesses.extend(match_sample(features, cells, s, raw))
+    return _measured_group(rows, witnesses)
+
+
+def test_raw_precursor_without_matrix_row_selects_a_real_quantified_product():
+    rows = [row("low", 371.1564, scale=3), row("high", 469.1935)]
+    for order in [rows, rows[::-1]]:
+        roots, result = _fragment_run(order, [[371.1564, 469.1935]])
+        assert roots == {"low": None, "high": "low"}
+        (link,) = result.fragments
+        assert link.precursor is None and link.hits == 6
+        assert link.scans[0] == ("s1", 2)
+
+
+def test_fragment_group_requires_purity_independent_injections_and_same_scan():
+    rows = [row("low", 371.1564), row("high", 469.1935)]
+    both = [371.1564, 469.1935]
+    for spectra, options in [
+        ([both], {"purity": 0.79}),
+        ([both] * 4, {"samples": SAMPLES[:2]}),
+        ([[371.1564], [469.1935]], {}),
+    ]:
+        roots, _ = _fragment_run(rows, spectra, **options)
+        assert all(x is None for x in roots.values())
+
+
+def test_different_scans_cannot_bridge_two_product_groups():
+    rows = [row("A", 311.123), row("B", 371.1564, scale=3), row("C", 469.1935)]
+    roots, _ = _fragment_run(rows, [[311.123, 371.1564], [371.1564, 469.1935]])
+    assert sum(x is not None for x in roots.values()) == 1
+    roots, _ = _fragment_run(rows, [[311.123, 371.1564, 469.1935]])
+    assert roots == {"A": "B", "B": None, "C": "B"}
+
+
+def test_measured_parent_precedes_stronger_products_without_filling_missing_cells():
+    rows = [
+        row("A", 371.1564, scale=4),
+        row("B", 469.1935, scale=3),
+        row("parent", 487.19377),
+    ]
+    roots, _ = _fragment_run(rows, [[371.1564, 469.1935]])
+    assert roots == {"A": "parent", "B": "parent", "parent": None}
+    del rows[2][1][SAMPLES[-1]]
+    roots, _ = _fragment_run(rows, [[371.1564, 469.1935]])
+    assert all(x is None for x in roots.values())
 
 
 def _repeats():

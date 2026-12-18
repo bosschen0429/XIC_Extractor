@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from xic_extractor.alignment_explanation.storage import EXPLANATION_ARTIFACT_NAME
 from xic_extractor.output.alignment.matrix_output_contract import MATRIX_NAME
@@ -110,3 +110,50 @@ def read_run_samples(
         ).sample_metadata
     except OSError, RawReaderError, ValueError:
         return None
+
+
+def read_fragment_witnesses(
+    source: CurationSource, matrix: CurationMatrix, dll_dir: Path | None
+) -> tuple[FragmentWitness, ...]:
+    """Read one injection at a time on the run's mass scale."""
+    from xic_extractor.configuration.mass_recalibration import (
+        deserialize_mass_recalibration_result,
+    )
+    from xic_extractor.raw.errors import RawReaderError
+    from xic_extractor.raw.reader import open_raw
+    from xic_extractor.raw.thermo_install import default_thermo_reader_dir
+    from xic_extractor.spectra.fragment_events import fragment_events
+
+    from .fragment_groups import match_sample
+    from .peak_response import study_batches
+
+    raw_dir = source.raw_dir
+    if raw_dir is None or not raw_dir.is_dir() or matrix.cells is None:
+        raise ValueError("RAW 共同前驅需要原始 RAW 資料夾及對齊證據。")
+    batches = study_batches(matrix.sample_binding)
+    if not batches:
+        raise ValueError("RAW 共同前驅需要樣本資料及至少 6 針研究樣本。")
+    folder = dll_dir or default_thermo_reader_dir()
+    recorded = _run_metadata(source.identity_path).get("mass_recalibration_by_sample")
+    calibration = json.loads(recorded) if recorded else {}
+    names = sorted({s for batch in batches for s in batch.study})
+    paths = {p.stem: p for p in raw_dir.glob("*.raw")}
+    witnesses = []
+    for name in names:
+        if name not in paths or name not in calibration:
+            raise ValueError(f"缺少 {name} 的原始 RAW 或質量校正記錄。")
+        result = deserialize_mass_recalibration_result(json.dumps(calibration[name]))
+        try:
+            with open_raw(paths[name], folder, mass_recalibration=result.policy) as raw:
+                raw.use_mass_recalibration_result(result)
+                surveys = raw.read_ms1_scan_index(centroid=True)
+                events = list(fragment_events(surveys, raw.iter_ms2_scans()))
+        except RawReaderError as exc:
+            raise ValueError(f"無法讀取 {name} 的碎裂證據：{exc}") from exc
+        witnesses.extend(match_sample(matrix.features, matrix.cells, name, events))
+    return tuple(witnesses)
+
+
+if TYPE_CHECKING:
+    from .fragment_groups import FragmentWitness
+    from .steps import CurationMatrix
