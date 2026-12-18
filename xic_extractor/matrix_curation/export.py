@@ -120,10 +120,6 @@ def _curation_inputs(
     from xic_extractor.alignment_explanation.errors import ExplanationError
     from xic_extractor.alignment_explanation.published_cells import read_matrix_evidence
 
-    eligible = peak_response.study_batches(binding)
-    enough_samples = any(
-        n >= peak_response.MIN_PAIRS for n in Counter(eligible.values()).values()
-    )
     try:
         metadata, published_cells = read_matrix_evidence(
             source.explanation_path,
@@ -131,7 +127,7 @@ def _curation_inputs(
             cell_rows,
             expected_attempt_id=source.processing_attempt_id,
             peak_features=response_features(cell_rows)
-            if cell_rows and enough_samples
+            if cell_rows and peak_response.study_batches(binding)
             else (),
             peak_radius_min=PEAK_RADIUS_MIN,
         )

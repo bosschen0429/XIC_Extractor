@@ -22,12 +22,24 @@ MIN_INNER_DELAY_SEC = 1.5
 MIN_DIRECTION_FRACTION = 0.80
 
 
-def study_batches(binding: SampleBinding) -> dict[str, str]:
-    return {
-        s.raw_stem: s.batch_id
-        for s in binding.samples or ()
-        if s.sample_role == "sample" and not s.excluded
-    }
+@dataclass(frozen=True)
+class ResponseBatch:
+    study: tuple[str, ...]
+    qc: tuple[str, ...] = ()
+
+
+def study_batches(binding: SampleBinding) -> tuple[ResponseBatch, ...]:
+    study: dict[str, list[str]] = defaultdict(list)
+    qc: dict[str, list[str]] = defaultdict(list)
+    for s in binding.samples or ():
+        if not s.excluded and s.sample_role in {"sample", "qc"}:
+            group = study if s.sample_role == "sample" else qc
+            group[s.batch_id].append(s.raw_stem)
+    return tuple(
+        ResponseBatch(tuple(sorted(study[b])), tuple(sorted(qc[b])))
+        for b in sorted(study)
+        if len(study[b]) >= MIN_PAIRS
+    )
 
 
 @dataclass(frozen=True)
@@ -39,12 +51,16 @@ class _Observation:
     delay: float
     inner_delay: float
 
+    @property
+    def ratios(self) -> tuple[float, float, float]:
+        return self.area, self.height, self.total
+
 
 def _observe(member: CellEvidence, source: CellEvidence) -> _Observation | None:
     """Compare shared scans from this injection without shifting either trace."""
     if (
-        member.origin != "detected"
-        or source.origin != "detected"
+        member.origin not in {"detected", "backfilled"}
+        or source.origin not in {"detected", "backfilled"}
         or member.apex_rt_min is None
         or source.apex_rt_min is None
         or member.peak is None
@@ -88,11 +104,14 @@ def _observe(member: CellEvidence, source: CellEvidence) -> _Observation | None:
 
 @dataclass(frozen=True)
 class ResponseContrast:
-    n: int
+    direct_pairs: int
+    shape_pairs: int
+    qc_pairs: int
     correlation: float
     delay: float
     inner_delay: float
     direction: float
+    raw_fold: float
     fold: float
 
     @property
@@ -110,54 +129,99 @@ class ResponseContrast:
         return self.fold >= MIN_FOLD
 
 
-def _contrast(obs: list[_Observation]) -> ResponseContrast:
-    """Compare corresponding ranks in the low and high tails without reuse."""
+def _folds(direct: list[_Observation], qc: list[_Observation]) -> tuple[float, float]:
+    """Discount the typical QC difference separately for each measured ratio."""
     n = MIN_PAIRS // 2
-    fold = min(
-        min(hi.area / lo.area, hi.height / lo.height, hi.total / lo.total)
-        for lo, hi in zip(obs[:n], obs[-n:], strict=True)
+    raw = np.array([o.ratios for o in direct[-n:]]) / np.array(
+        [o.ratios for o in direct[:n]]
     )
-    delay = median(x.delay for x in obs)
+    minimum = float(raw.min())
+    if len(qc) < 2:
+        return minimum, minimum
+    logs = np.log([o.ratios for o in qc])
+    i, j = np.triu_indices(len(qc), k=1)
+    noise = np.exp(np.median(np.abs(logs[i] - logs[j]), axis=0))
+    return minimum, float((raw / noise).min())
+
+
+def _contrast(
+    shapes: list[_Observation],
+    direct: list[_Observation],
+    qc_count: int,
+    folds: tuple[float, float],
+) -> ResponseContrast:
+    delay = median(x.delay for x in shapes)
+    direction = min(
+        sum(x.delay * delay > 0 for x in group) / len(group)
+        for group in (direct, shapes)
+    )
     return ResponseContrast(
-        len(obs),
-        median(x.correlation for x in obs),
+        len(direct),
+        len(shapes),
+        qc_count,
+        median(x.correlation for x in shapes),
         delay,
-        median(x.inner_delay for x in obs),
-        sum(x.delay * delay > 0 for x in obs) / len(obs),
-        fold,
+        median(x.inner_delay for x in shapes),
+        direction,
+        *folds,
     )
 
 
 def independent_response(
     member: Mapping[str, CellEvidence],
     sources: Mapping[int, Mapping[str, CellEvidence]],
-    batches: Mapping[str, str],
+    batches: tuple[ResponseBatch, ...],
 ) -> dict[int, ResponseContrast]:
     """Require the same contradiction against every source within one batch.
 
     Rank once by member area divided by summed source area. Changing the
     contributions of two sources can shift either ratio in isolation.
+    Direct separation stands on its own. Backfills can corroborate a delay
+    in the same direction but can also follow a neighbouring peak.
     """
-    by_batch: dict[str, list[dict[int, _Observation]]] = defaultdict(list)
-    shared = set(member).intersection(batches, *sources.values())
-    for sample in sorted(shared):
-        row = {}
-        for j, source in sources.items():
-            obs = _observe(member[sample], source[sample])
-            if obs is None:
-                break
-            row[j] = obs
-        else:
-            by_batch[batches[sample]].append(row)
-    for batch in sorted(by_batch):
-        pairs = by_batch[batch]
-        if len(pairs) < MIN_PAIRS:
+    shared = set(member).intersection(*sources.values())
+    for batch in batches:
+        direct = []
+        shapes = []
+        for sample in batch.study:
+            if sample not in shared:
+                continue
+            row = {}
+            for j, source in sources.items():
+                obs = _observe(member[sample], source[sample])
+                if obs is None:
+                    break
+                row[j] = obs
+            else:
+                shapes.append(row)
+                if member[sample].origin == "detected" and all(
+                    source[sample].origin == "detected" for source in sources.values()
+                ):
+                    direct.append(row)
+        if len(direct) < MIN_PAIRS:
             continue
-        pairs.sort(key=lambda row: 1 / fsum(1 / o.area for o in row.values()))
-        contrasts = {j: _contrast([row[j] for row in pairs]) for j in sources}
-        if (
-            all(c.separated for c in contrasts.values())
-            and len({c.delay > 0 for c in contrasts.values()}) == 1
-        ) or all(c.variable for c in contrasts.values()):
-            return contrasts
+        direct.sort(key=lambda row: 1 / fsum(1 / o.area for o in row.values()))
+        measured = {}
+        for j, source in sources.items():
+            qc = [
+                obs
+                for s in batch.qc
+                if s in member
+                and s in source
+                and member[s].origin == source[s].origin == "detected"
+                and (obs := _observe(member[s], source[s])) is not None
+            ]
+            observed = [r[j] for r in direct]
+            measured[j] = observed, len(qc), _folds(observed, qc)
+        for group in (direct, shapes):
+            contrasts = {
+                j: _contrast([r[j] for r in group], *measured[j]) for j in sources
+            }
+            if (
+                all(c.separated for c in contrasts.values())
+                and len({c.delay > 0 for c in contrasts.values()}) == 1
+            ) or all(c.variable for c in contrasts.values()):
+                return contrasts
+            if len(shapes) == len(direct):
+                break
     return {}

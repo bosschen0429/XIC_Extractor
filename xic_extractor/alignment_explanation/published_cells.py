@@ -20,7 +20,7 @@ if TYPE_CHECKING:
 type PeakWindow = tuple[tuple[float, ...], tuple[float, ...]]
 
 
-def _direct_peaks(
+def _measured_peaks(
     db: sqlite3.Connection, features: Collection[str], radius: float
 ) -> dict[tuple[str, str], PeakWindow]:
     """Read the selected cells in bulk, keeping only the measured apex windows."""
@@ -32,7 +32,7 @@ def _direct_peaks(
         "JOIN samples s ON s.id=c.sample "
         "JOIN cell_curves cc ON cc.group_id=g.id AND cc.sample=c.sample "
         "JOIN saved_curves w ON w.sample=c.sample AND w.id=cc.wave "
-        "WHERE c.state='detected' AND c.apex_rt_min IS NOT NULL "
+        "WHERE c.state IN ('detected','backfilled') AND c.apex_rt_min IS NOT NULL "
         "AND g.feature_id IN (SELECT value FROM json_each(?))",
         (json.dumps(list(features)),),
     ):
@@ -73,7 +73,7 @@ def read_matrix_evidence(
         rows = {key: (index, mz) for index, (key, mz) in enumerate(identities, 1)}
         samples = {s["sample_key"]: s["sample_stem"] for s in summary["samples"]}
         peaks = (
-            _direct_peaks(connection, peak_features, peak_radius_min)
+            _measured_peaks(connection, peak_features, peak_radius_min)
             if peak_features
             else {}
         )

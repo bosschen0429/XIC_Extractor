@@ -414,7 +414,7 @@ def collapse_same_compound(
     cells: Sequence[Mapping[str, CellEvidence]],
     relations: Sequence[Relation] = RELATIONS,
     *,
-    batches: Mapping[str, str] | None = None,
+    batches: tuple[peak_response.ResponseBatch, ...] = (),
 ) -> SameCompoundResult:
     """Infer sources before projecting any of them onto statistical rows."""
     if len(features) != len(cells):
@@ -621,7 +621,7 @@ def _response_reviews(
     options: Sequence[_Source],
     by_key: Mapping[str, Relation],
     cells: Sequence[Mapping[str, CellEvidence]],
-    batches: Mapping[str, str] | None,
+    batches: tuple[peak_response.ResponseBatch, ...],
     fid: Sequence[str],
 ) -> list[dict[str, object]]:
     if not batches:
@@ -642,11 +642,14 @@ def _response_reviews(
             fid[member],
             [fid[w]],
             relation="|".join(sorted(labels[w])),
-            direct_pairs=c.n,
+            direct_pairs=c.direct_pairs,
+            shape_pairs=c.shape_pairs,
+            qc_pairs=c.qc_pairs,
             core_r=f"{c.correlation:.3f}",
             delay_sec=f"{c.delay:.3f}",
             inner_delay_sec=f"{c.inner_delay:.3f}",
             direction_fraction=f"{c.direction:.3f}",
+            raw_min_fold=f"{c.raw_fold:.3f}",
             min_fold=f"{c.fold:.3f}",
             shape=c.separated,
             response=c.variable,
@@ -663,7 +666,7 @@ def _infer_sources(
     outcomes: Mapping[tuple[int, int], Mapping[str, str]],
     families: Sequence[_IonFamily],
     pair: Callable[[int, int], PairEvidence],
-    batches: Mapping[str, str] | None,
+    batches: tuple[peak_response.ResponseBatch, ...],
 ) -> _Inference:
     mz = [feature.matrix_mz for feature in features]
     fid = [feature.feature_id for feature in features]

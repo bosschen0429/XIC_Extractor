@@ -12,6 +12,7 @@ from tests.matrix_curation_fixtures import (
 )
 from xic_extractor.matrix_curation.istd import windows_from_target_snapshot
 from xic_extractor.matrix_curation.mass_rt_windows import MzRtWindow, mz_rt_window
+from xic_extractor.matrix_curation.peak_response import ResponseBatch
 from xic_extractor.matrix_curation.published import read_published_curation
 from xic_extractor.matrix_curation.same_compound import (
     CONFIRMED_MH,
@@ -1336,10 +1337,84 @@ def test_contrast_must_survive_all_sources_in_the_same_injections(
             times = tuple(c.apex_rt_min + i / 24 for i in range(-4, 5))
             y = tuple(c.value * (5 - abs(i)) for i in range(-4, 5))
             group[key] = replace(c, peak=(times, y))
-    result = collapse_same_compound(
-        features, cells, batches=dict.fromkeys(SAMPLES, "batch")
-    )
+    result = collapse_same_compound(features, cells, batches=(ResponseBatch(SAMPLES),))
     assert result.decisions[0].keep is keep
+
+
+@pytest.mark.parametrize(
+    ("direct_shift", "backfill_shift", "high_ratio", "qc_ratio", "expected_pairs"),
+    [
+        pytest.param(1, 2, 1, 1, 14, id="expanded-shapes-confirm-offset"),
+        pytest.param(2, -2, 1, 1, 6, id="direct-offset-survives-opposite-backfills"),
+        pytest.param(0, 2, 1, 1, 0, id="only-backfills-delayed"),
+        pytest.param(0, 0, 1, 1, 0, id="only-backfill-areas-vary"),
+        pytest.param(0, 0, 6, 2, 0, id="threefold-beyond-qc"),
+        pytest.param(0, 0, 8, 2, 6, id="exactly-fourfold-beyond-qc"),
+    ],
+)
+def test_export_separates_measured_shapes_from_direct_response(
+    tmp_path, direct_shift, backfill_shift, high_ratio, qc_ratio, expected_pairs
+):
+    source = tmp_path / "alignment"
+    source.mkdir()
+    extra_count = 24 if direct_shift == 0 and backfill_shift else 8
+    samples = (
+        *SAMPLES,
+        *(f"extra{i}" for i in range(extra_count)),
+        "q1",
+        "q2",
+        "other",
+    )
+    metadata = _samples(tmp_path / "samples.tsv", samples)
+    header, records, _ = read_tsv_with_header_snapshot(metadata)
+    for r in records[-3:]:
+        r["sample_role"] = "qc"
+    records[-1]["batch_id"] = "another batch"
+    write_tsv(metadata, records, header)
+
+    rows, evidence, curves = [], {}, {}
+    identities = [("member", 300.0), ("source", 318.010565)]
+    for feature, mz in identities:
+        cells, traces = {}, {}
+        for i, s in enumerate(samples):
+            extra = s.startswith("extra")
+            shift, value = 0, 1
+            if feature == "member":
+                shift = backfill_shift if extra else direct_shift
+                value = {"q1": 1, "q2": qc_ratio, "other": 100}.get(
+                    s, 100 if extra else (high_ratio if i >= 3 else 1)
+                )
+            cells[s] = CellEvidence(
+                "backfilled" if extra else "detected", value, 10 + shift / 24
+            )
+            traces[s] = (
+                [10 + j / 24 for j in range(-7, 8)],
+                [value * max(0, 3 - abs(j - shift)) for j in range(-7, 8)],
+            )
+        rows.append(
+            {
+                "Mz": public_matrix_mz_text(repr(mz)),
+                "RT": "10",
+                **{s: str(c.value) for s, c in cells.items()},
+            }
+        )
+        evidence[feature], curves[feature] = cells, traces
+    matrix = source / "alignment_matrix.tsv"
+    write_tsv(matrix, rows, ("Mz", "RT", *samples))
+    write_matrix_identity_metadata(matrix, identities)
+    write_cell_evidence(source, evidence, curves=curves)
+    folder, decisions, _ = _export(tmp_path, "curated", {"same_compound": {}})
+    assert decisions["member"]["decision"] == ("keep" if expected_pairs else "drop")
+    if expected_pairs:
+        _, reviews, _ = read_tsv_with_header_snapshot(
+            folder / "same_compound_review.tsv"
+        )
+        detail = next(
+            r["detail"] for r in reviews if r["review_kind"] == "independent_signal"
+        )
+        assert f"direct_pairs=6;shape_pairs={expected_pairs};qc_pairs=2;" in detail
+        if high_ratio == 8:
+            assert "raw_min_fold=8.000;min_fold=4.000" in detail
 
 
 def test_export_excludes_unassigned_derivative_without_inventing_a_parent(tmp_path):
