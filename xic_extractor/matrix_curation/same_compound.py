@@ -89,19 +89,48 @@ UNCONFIRMED = "unconfirmed"
 
 
 @dataclass(frozen=True)
+class IonForm:
+    """An ion of a neutral mass M has m/z = (count * M + offset) / charge."""
+
+    offset: float
+    count: int = 1
+    charge: int = 1
+
+    def mz(self, neutral: float) -> float:
+        return (self.count * neutral + self.offset) / self.charge
+
+    def neutral(self, mz: float) -> float:
+        return (mz * self.charge - self.offset) / self.count
+
+
+MH = IonForm(PROTON)
+
+
+@dataclass(frozen=True)
 class Relation:
-    """The heavier row derived from the lighter one."""
+    """One source expressed as two ion forms, independent of m/z ordering."""
 
     key: str
     kind: str
-    delta: float
-    charge: int = 1
+    member: IonForm
+    reference: IonForm = MH
     abundance: tuple[float, float, int] | None = None
-    mz_factor: int = 1
-    confirms_mh: bool = True
+    confirms_mh: bool = False
+
+    @property
+    def reference_is_light(self) -> bool:
+        return (
+            self.member.count > self.reference.count
+            or self.member.offset > self.reference.offset
+        )
+
+    def ordered(self, light: int, heavy: int) -> tuple[int, int]:
+        return (light, heavy) if self.reference_is_light else (heavy, light)
 
     def predict(self, light_mz: float) -> float:
-        return self.mz_factor * light_mz + self.delta
+        if self.reference_is_light:
+            return self.member.mz(self.reference.neutral(light_mz))
+        return self.reference.mz(self.member.neutral(light_mz))
 
     def abundance_ceiling(
         self, light_mz: float, metal_carrier: bool = False
@@ -115,7 +144,7 @@ class Relation:
         if self.abundance is None:
             return None
         element_mass, per_atom, count = self.abundance
-        neutral = self.charge * (light_mz - PROTON)
+        neutral = self.reference.neutral(light_mz)
         atoms = max(0, math.floor(neutral / element_mass))
         ceiling = math.comb(atoms, count) * per_atom**count
         if metal_carrier and count == 1:
@@ -123,36 +152,62 @@ class Relation:
         return ceiling
 
 
-RELATIONS: tuple[Relation, ...] = (
-    Relation("13C_M+1", "isotope", 1.003355, abundance=(12.0, C13_PER_C12, 1)),
-    Relation("15N_M+1", "isotope", 0.997035, abundance=(14.0, N15_PER_N14, 1)),
-    Relation("13C2_M+2", "isotope", 2.006710, abundance=(12.0, C13_PER_C12, 2)),
-    Relation("13C_z2", "isotope", 0.501678, charge=2, abundance=(12.0, C13_PER_C12, 1)),
-    Relation("41K", "isotope", 1.998119),
-    Relation("M+2_unassigned", "isotope", 1.997551),
-    Relation("[M+Na]+", "adduct", 21.981944),
-    Relation("[M+K]+", "adduct", 37.955882),
-    Relation("[M+NH4]+", "adduct", 17.026549),
-    Relation("[2M+H]+", "adduct", -PROTON, mz_factor=2),
-    Relation("[2M-H+Mg]+", "adduct", 20.962115180219, mz_factor=2),
-    Relation("[2M-H+Ca]+", "adduct", 36.939664346219, mz_factor=2),
-    Relation("+NaHCOO", "adduct", 67.987423553370, confirms_mh=False),
-    Relation("+NaCH3COO", "adduct", 82.003073617830, confirms_mh=False),
-    Relation("[M+Mg+HCOO]+", "adduct", 67.974871),
-    Relation("[M+Mg+CH3COO]+", "adduct", 81.990521),
-    Relation("[M+Ca+HCOO]+", "adduct", 83.952420),
-    Relation("[M+Ca+CH3COO]+", "adduct", 97.968070),
-    Relation("[M+Fe+CH3COO]+", "adduct", 113.940417),
-    Relation("[M+K]+/[M+Na]+", "adduct", 15.973938, confirms_mh=False),
-    Relation("Ca/Mg", "adduct", 15.977549, confirms_mh=False),
-    Relation("[M+Mg+CH3COO]+/[M+Na]+", "adduct", 60.008577, confirms_mh=False),
-    Relation("+CH2", "adduct", 14.015650, confirms_mh=False),
-    Relation("+CH2O", "adduct", 30.010565, confirms_mh=False),
-    Relation("+CH3OH", "adduct", 32.026215, confirms_mh=False),
-    Relation("H2_loss", "insource_loss", 2.015650, confirms_mh=False),
-    Relation("H2O_loss", "insource_loss", 18.010565, confirms_mh=False),
-    Relation("H2O2_loss", "insource_loss", 34.005479, confirms_mh=False),
-    Relation("+116.047_dR", "annotation", 116.04734),
+def _shift(
+    key: str,
+    kind: str,
+    mass: float,
+    *,
+    charge: int = 1,
+    abundance: tuple[float, float, int] | None = None,
+) -> Relation:
+    reference = IonForm(charge * PROTON, charge=charge)
+    return Relation(
+        key, kind, IonForm(reference.offset + mass, charge=charge), reference, abundance
+    )
+
+
+RELATIONS = (
+    _shift("13C_M+1", "isotope", 1.003355, abundance=(12.0, C13_PER_C12, 1)),
+    _shift("15N_M+1", "isotope", 0.997035, abundance=(14.0, N15_PER_N14, 1)),
+    _shift("13C2_M+2", "isotope", 2.006710, abundance=(12.0, C13_PER_C12, 2)),
+    _shift("13C_z2", "isotope", 1.003356, charge=2, abundance=(12.0, C13_PER_C12, 1)),
+    _shift("41K", "isotope", 1.998119),
+    _shift("M+2_unassigned", "isotope", 1.997551),
+    Relation("[M+Na]+", "adduct", IonForm(PROTON + 21.981944), confirms_mh=True),
+    Relation("[M+K]+", "adduct", IonForm(PROTON + 37.955882), confirms_mh=True),
+    Relation("[M+NH4]+", "adduct", IonForm(PROTON + 17.026549), confirms_mh=True),
+    Relation("[2M+H]+", "adduct", IonForm(PROTON, 2), confirms_mh=True),
+    Relation(
+        "[2M-H+Mg]+",
+        "adduct",
+        IonForm(2 * PROTON + 20.962115180219, 2),
+        confirms_mh=True,
+    ),
+    Relation(
+        "[2M-H+Ca]+",
+        "adduct",
+        IonForm(2 * PROTON + 36.939664346219, 2),
+        confirms_mh=True,
+    ),
+    _shift("+NaHCOO", "adduct", 67.987423553370),
+    _shift("+NaCH3COO", "adduct", 82.003073617830),
+    Relation("[M+Mg+HCOO]+", "adduct", IonForm(PROTON + 67.974871), confirms_mh=True),
+    Relation("[M+Mg+CH3COO]+", "adduct", IonForm(PROTON + 81.990521), confirms_mh=True),
+    Relation("[M+Ca+HCOO]+", "adduct", IonForm(PROTON + 83.952420), confirms_mh=True),
+    Relation("[M+Ca+CH3COO]+", "adduct", IonForm(PROTON + 97.968070), confirms_mh=True),
+    Relation(
+        "[M+Fe+CH3COO]+", "adduct", IonForm(PROTON + 113.940417), confirms_mh=True
+    ),
+    _shift("[M+K]+/[M+Na]+", "adduct", 15.973938),
+    _shift("Ca/Mg", "adduct", 15.977549),
+    _shift("[M+Mg+CH3COO]+/[M+Na]+", "adduct", 60.008577),
+    _shift("+CH2", "adduct", 14.015650),
+    _shift("+CH2O", "adduct", 30.010565),
+    _shift("+CH3OH", "adduct", 32.026215),
+    _shift("H2_loss", "insource_loss", -2.015650),
+    _shift("H2O_loss", "insource_loss", -18.010565),
+    _shift("H2O2_loss", "insource_loss", -34.005479),
+    _shift("+116.047_dR", "annotation", 116.04734),
 )
 
 
@@ -252,7 +307,7 @@ def relation_outcome(
     pair: PairEvidence,
     metal_carrier: bool = False,
 ) -> str:
-    """Whether this relation folds the heavier row into the lighter one."""
+    """Check the evidence independently of the preferred representative."""
     if relation.kind == "annotation":
         return "annotation_only"
     if not pair.coelutes:
@@ -408,17 +463,6 @@ def _evaluate_relations(
     return outcomes, metal_isotope_pairs
 
 
-def fold_direction(relation: Relation, light: int, heavy: int) -> tuple[int, int]:
-    """(row kept, row folded into it) for this relation's mass-ordered pair.
-
-    An in-source neutral loss makes the heavier row the protonated molecule; every
-    other folding relation makes the lighter row one.
-    """
-    if relation.kind == "insource_loss":
-        return heavy, light
-    return light, heavy
-
-
 def _folding_edges(
     outcomes: Mapping[tuple[int, int], Mapping[str, str]],
     by_key: Mapping[str, Relation],
@@ -433,7 +477,7 @@ def _folding_edges(
         by_direction: dict[tuple[int, int], list[str]] = defaultdict(list)
         for key, value in pair_outcomes.items():
             if value == "collapse":
-                by_direction[fold_direction(by_key[key], light, heavy)].append(key)
+                by_direction[by_key[key].ordered(light, heavy)].append(key)
         if len(by_direction) == 1:
             ((direction, keys),) = by_direction.items()
             edges[direction] = tuple(sorted(keys))
@@ -866,7 +910,7 @@ def _relation_rows(
                     "used_for_collapse": (
                         "TRUE"
                         if outcome == "collapse"
-                        and fold_direction(relation, light, heavy)[1] in removed
+                        and relation.ordered(light, heavy)[1] in removed
                         else "FALSE"
                     ),
                 }
