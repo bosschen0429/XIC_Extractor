@@ -24,6 +24,7 @@ class FragmentWitness:
     mass: float
     precursor: int | None
     products: tuple[int, ...]
+    spectrum: tuple[float, ...] = ()
 
 
 def _match(masses: np.ndarray, apex: np.ndarray, ions: np.ndarray, times: np.ndarray):
@@ -72,6 +73,7 @@ def match_sample(
             events[i].parent,
             parent.get(i),
             tuple(sorted(products[i])),
+            events[i].products if i in parent else (),
         )
         for i in sorted(products.keys() | parent.keys())
     ]

@@ -98,6 +98,18 @@ def isotope_ratio(light: CellEvidence, heavy: CellEvidence) -> float:
     return float(x.sum() / y.sum())
 
 
+def profile_measurement(
+    member: CellEvidence, source: CellEvidence
+) -> tuple[float, float] | None:
+    """Total variation and log10 member/source ratio on identical scans."""
+    scans = _shared_scans(member, source)
+    if scans is None:
+        return None
+    _, x, y = scans
+    sx, sy = float(x.sum()), float(y.sum())
+    return float(np.abs(x / sx - y / sy).sum()) / 2, math.log10(sx / sy)
+
+
 def profile_support(
     member: Mapping[str, CellEvidence],
     source: Mapping[str, CellEvidence],
@@ -119,15 +131,10 @@ def profile_support(
         for sample in batch.study:
             if sample not in member or sample not in source:
                 continue
-            scans = _shared_scans(member[sample], source[sample])
-            if scans is None:
+            measurement = profile_measurement(member[sample], source[sample])
+            if measurement is None:
                 continue
-            _, x, y = scans
-            sx, sy = float(x.sum()), float(y.sum())
-            distance = float(np.abs(x / sx - y / sy).sum()) / 2
-            observed.append(
-                (distance, math.log10(sx / sy), member[sample].origin == "detected")
-            )
+            observed.append((*measurement, member[sample].origin == "detected"))
         direct = [ratio for _, ratio, detected in observed if detected]
         if len(direct) < minimum:
             continue

@@ -95,6 +95,7 @@ class CurationMatrix:
     cells: tuple[Mapping[str, CellEvidence], ...] | None = None
     nucleoside_windows: tuple[MzRtWindow, ...] = ()
     fragments: tuple[FragmentWitness, ...] = ()
+    chemical_families: bool = False
     members: tuple[tuple[FeatureIdentity, ...], ...] = ()
     """Per remaining row, the rows an earlier step folded into it."""
 

@@ -129,10 +129,10 @@ def read_fragment_witnesses(
 
     raw_dir = source.raw_dir
     if raw_dir is None or not raw_dir.is_dir() or matrix.cells is None:
-        raise ValueError("RAW 共同前驅需要原始 RAW 資料夾及對齊證據。")
+        raise ValueError("RAW 收斂需要原始 RAW 資料夾及對齊證據。")
     batches = study_batches(matrix.sample_binding)
     if not batches:
-        raise ValueError("RAW 共同前驅需要樣本資料及至少 6 針研究樣本。")
+        raise ValueError("RAW 收斂需要樣本資料及至少 6 針研究樣本。")
     folder = dll_dir or default_thermo_reader_dir()
     recorded = _run_metadata(source.identity_path).get("mass_recalibration_by_sample")
     calibration = json.loads(recorded) if recorded else {}

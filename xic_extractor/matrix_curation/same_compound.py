@@ -15,7 +15,7 @@ from dataclasses import dataclass, replace
 from graphlib import CycleError, TopologicalSorter
 
 from xic_extractor.mass_accuracy import mz_window, signed_ppm_error
-from xic_extractor.matrix_curation import peak_response
+from xic_extractor.matrix_curation import mass_balance, peak_response
 from xic_extractor.matrix_curation.fragment_groups import (
     FragmentLink,
     FragmentWitness,
@@ -32,7 +32,26 @@ from xic_extractor.matrix_curation.steps import (
     StepTable,
 )
 
-PROTON = 1.007276452321
+from .ion_forms import (
+    CA_DIMER,
+    DEOXYRIBOSE,
+    DIMER,
+    FAMILY_METAL_DIMERS,
+    FAMILY_METAL_MULTIMER_COUNTS,
+    FAMILY_MONOMERS,
+    FORMS,
+    MG_ACETATE,
+    MG_DIMER,
+    MH,
+    NA,
+    PROTON,
+    RIBOSE,
+    SODIUM_ACETATE,
+    SODIUM_FORMATE,
+    IonForm,
+    K,
+)
+
 C13_PER_C12 = 0.0107 / 0.9893
 N15_PER_N14 = 0.00364 / 0.99636
 K39_PER_K41 = 13.857
@@ -61,63 +80,11 @@ RECURRING_DELTA_WIDTH = 0.005
 RECURRING_MIN_PAIRS = 3
 FAMILY_MIN_MONOMER_FORMS = 3
 
-FAMILY_METAL_MULTIMER_COUNTS = (2, 3)
 MIN_SOURCE_COVERAGE = 0.8
 PEAK_RADIUS_MIN = 2 * peak_response.CORE_SEC / 60
 
 CONFIRMED_MH = "confirmed_[M+H]+"
 UNCONFIRMED = "unconfirmed"
-
-
-@dataclass(frozen=True)
-class IonForm:
-    """An ion of a neutral mass M has m/z = (count * M + offset) / charge."""
-
-    offset: float
-    count: int = 1
-    charge: int = 1
-    isotope: float = 0.0
-
-    def mz(self, neutral: float) -> float:
-        return (self.count * neutral + self.offset + self.isotope) / self.charge
-
-    def neutral(self, mz: float) -> float:
-        return (mz * self.charge - self.offset - self.isotope) / self.count
-
-
-MH = IonForm(PROTON)
-NA = IonForm(22.989220702091)
-K = IonForm(38.963157906491)
-MG_ACETATE = IonForm(82.997797452921)
-DIMER = IonForm(PROTON, 2)
-MG_DIMER = IonForm(22.976668084861, 2)
-CA_DIMER = IonForm(38.954217250861, 2)
-FAMILY_MONOMERS = {
-    "[M+H]+": MH,
-    "[M+Na]+": NA,
-    "[M+K]+": K,
-    "[M+NH4]+": IonForm(18.033825553441),
-    "[M+Mg+HCOO]+": IonForm(68.982147388461),
-    "[M+Mg+CH3COO]+": MG_ACETATE,
-    "[M+Ca+HCOO]+": IonForm(84.959696554461),
-    "[M+Ca+CH3COO]+": IonForm(98.975346618921),
-}
-FAMILY_METAL_DIMERS = {
-    "[2M-H+Mg]+": MG_DIMER,
-    "[2M-H+Ca]+": CA_DIMER,
-    "[2M-2H+Na+Mg]+": IonForm(44.958612334631, 2),
-    "[2M-2H+2Mg+HCOO]+": IonForm(90.951539021001, 2),
-    "[2M-2H+2Mg+CH3COO]+": IonForm(104.967189085461, 2),
-}
-FORMS = {
-    **FAMILY_MONOMERS,
-    **FAMILY_METAL_DIMERS,
-    "[2M+H]+": DIMER,
-    "[M+Fe+CH3COO]+": IonForm(PROTON + 113.940417),
-}
-for count in FAMILY_METAL_MULTIMER_COUNTS:
-    FORMS[f"[{count}M-H+Mg]+"] = replace(MG_DIMER, count=count)
-    FORMS[f"[{count}M-H+Ca]+"] = replace(CA_DIMER, count=count)
 
 
 @dataclass(frozen=True)
@@ -226,8 +193,8 @@ RELATIONS = (
         )
         if key != "[M+H]+"
     ),
-    _shift("+NaHCOO", "adduct", 67.987423553370),
-    _shift("+NaCH3COO", "adduct", 82.003073617830),
+    _shift("+NaHCOO", "adduct", SODIUM_FORMATE),
+    _shift("+NaCH3COO", "adduct", SODIUM_ACETATE),
     Relation("[M+K]+/[M+Na]+", "adduct", K, NA),
     _shift("Ca/Mg", "adduct", CA_DIMER.offset - MG_DIMER.offset),
     Relation("[M+Mg+CH3COO]+/[M+Na]+", "adduct", MG_ACETATE, NA),
@@ -237,8 +204,8 @@ RELATIONS = (
     _shift("H2_loss", "insource_loss", -2.015650, test_response=True),
     _shift("H2O_loss", "insource_loss", -18.010565, test_response=True),
     _shift("H2O2_loss", "insource_loss", -34.005479, test_response=True),
-    _shift("+116.047_dR", "sugar_loss", -116.047344),
-    _shift("+132.042_R", "sugar_loss", -132.042259),
+    _shift("+116.047_dR", "sugar_loss", -DEOXYRIBOSE),
+    _shift("+132.042_R", "sugar_loss", -RIBOSE),
 )
 
 
@@ -413,6 +380,7 @@ class SameCompoundResult:
     relation_rows: tuple[dict[str, object], ...]
     review_rows: tuple[dict[str, object], ...]
     fragments: tuple[FragmentLink, ...] = ()
+    assignments: Mapping[int, mass_balance.Assignment] | None = None
 
 
 def peak_features(
@@ -435,6 +403,7 @@ def collapse_same_compound(
     *,
     fragments: Sequence[FragmentWitness] = (),
     batches: tuple[peak_response.ResponseBatch, ...] = (),
+    chemical_families: bool = False,
 ) -> SameCompoundResult:
     """Infer sources before projecting any of them onto statistical rows."""
     if len(features) != len(cells):
@@ -456,7 +425,26 @@ def collapse_same_compound(
 
     for i, j in matches:
         pair(i, j)
-    outcomes, metal_pairs = _evaluate_relations(mz, matches, by_key, evidence)
+    assignments = (
+        mass_balance.assignments(
+            mz, cells, fragments, batches, MIN_SUPPORT_SAMPLES, MIN_SUPPORT_FRACTION
+        )
+        if chemical_families
+        else None
+    )
+    if assignments:
+        mass_balance.corroborate_forms(
+            assignments,
+            mz,
+            {s for batch in batches for s in batch.study},
+            lambda i, j: (
+                pair(i, j).direct_support if pair(i, j).coelutes_directly else ()
+            ),
+            MIN_SUPPORT_SAMPLES,
+        )
+    outcomes, metal_pairs = _evaluate_relations(
+        mz, matches, by_key, evidence, assignments
+    )
     _joint_isotopes(mz, cells, by_key, outcomes, evidence)
     metals = {a for a, b in metal_pairs if pair(a, b).coelutes_directly}
     families = (
@@ -489,7 +477,31 @@ def collapse_same_compound(
         used,
         batches,
         links,
+        assignments,
     )
+    if assignments:
+        for i, d in enumerate(decisions):
+            if d.reason != "derived_representative_undetermined" or len(d.via) < 2:
+                continue
+            anchors = {
+                j if decisions[j].keep else decisions[j].representative for j in d.via
+            }
+            if len(anchors) != 1:
+                continue
+            target = next(iter(anchors))
+            if target is None or target not in assignments:
+                continue
+            decisions[i] = replace(
+                d, representative=target, reason="derived_through_group"
+            )
+            reviews[:] = [
+                r
+                for r in reviews
+                if not (
+                    r["review_kind"] == d.reason
+                    and r["feature_id"] == features[i].feature_id
+                )
+            ]
     counts = Counter(
         d.representative for d in decisions if d.representative is not None
     )
@@ -516,6 +528,7 @@ def collapse_same_compound(
         _relation_rows(features, matches, outcomes, evidence, used, by_key),
         tuple(reviews),
         tuple(links),
+        assignments,
     )
 
 
@@ -524,6 +537,7 @@ def _evaluate_relations(
     matches: Mapping[tuple[int, int], Mapping[str, float]],
     by_key: Mapping[str, Relation],
     evidence: Mapping[tuple[int, int], PairEvidence],
+    assignments: Mapping[int, mass_balance.Assignment] | None,
 ) -> tuple[dict[tuple[int, int], dict[str, str]], set[tuple[int, int]]]:
     outcomes: dict[tuple[int, int], dict[str, str]] = {}
     for pair, matched in matches.items():
@@ -531,6 +545,39 @@ def _evaluate_relations(
             key: relation_outcome(by_key[key], mz[pair[0]], evidence[pair])
             for key in matched
         }
+    if assignments:
+        carbon = set()
+        for (i, j), choices in outcomes.items():
+            if j in assignments and assignments[j].scans:
+                for key in choices:
+                    if by_key[key].kind == "isotope":
+                        choices[key] = "competing_carrier_spectrum"
+                continue
+            if i not in assignments:
+                continue
+            carrier = assignments[i]
+            obs = evidence[i, j]
+            if carrier.isotope == j and obs.coelutes and "M+2_unassigned" in choices:
+                choices["M+2_unassigned"] = "collapse"
+            if (
+                choices.get("13C_M+1") == "collapse"
+                and carrier.scans
+                and obs.coelutes_directly
+                and abs(
+                    math.log10(
+                        statistics.median(obs.ratios) * carrier.carbons * C13_PER_C12
+                    )
+                )
+                <= ISOTOPE_MAX_LOG_MAD
+            ):
+                carbon.add(j)
+        for (i, j), choices in outcomes.items():
+            if (
+                j in carbon
+                and choices.get("M+2_unassigned") == "collapse"
+                and (i not in assignments or assignments[i].isotope != j)
+            ):
+                choices["M+2_unassigned"] = "competing_carbon_envelope"
     metal_isotope_pairs = {
         pair
         for pair, pair_outcomes in outcomes.items()
@@ -1212,6 +1259,7 @@ class _GroupEvidence:
     support: int
     sugar: bool
     fragment: FragmentLink | None
+    balanced: bool = False
 
     @property
     def directed(self) -> bool:
@@ -1221,7 +1269,13 @@ class _GroupEvidence:
         )
 
     def order(self):
-        return (not self.directed, self.fragment is None, not self.sugar, -self.support)
+        return (
+            not self.balanced,
+            not self.directed,
+            self.fragment is None,
+            not self.sugar,
+            -self.support,
+        )
 
 
 def _select_groups(
@@ -1236,6 +1290,7 @@ def _select_groups(
     used: set[tuple[int, int, str]],
     batches: tuple[peak_response.ResponseBatch, ...],
     links: Sequence[FragmentLink],
+    assignments: Mapping[int, mass_balance.Assignment] | None,
 ) -> None:
     """Choose disjoint stars. A recurring difference never implies a neutral mass."""
     fid = [f.feature_id for f in features]
@@ -1307,11 +1362,17 @@ def _select_groups(
                 continue
             if decisions[root].undetermined:
                 continue
-            if not required[member].issubset(cells[root]):
+            spectral_family = link is not None and assignments is not None
+            if not spectral_family and not required[member].issubset(cells[root]):
                 continue
+            comparable = (
+                direct[member] & cells[root].keys()
+                if spectral_family
+                else direct[member]
+            )
             if len(
                 direct[member] & evidence.aligned_samples
-            ) < MIN_SOURCE_COVERAGE * len(direct[member]):
+            ) < MIN_SOURCE_COVERAGE * len(comparable):
                 continue
             if any(
                 not pair(child, root).direct_consistent
@@ -1331,6 +1392,10 @@ def _select_groups(
                 MIN_SUPPORT_FRACTION,
                 max_log_mad=None if sugar else ISOTOPE_MAX_LOG_MAD,
             )
+            if link and assignments is not None and not support:
+                support = mass_balance.common_profile(
+                    cells[member], cells[root], batches, MIN_SUPPORT_FRACTION
+                )
             if not support:
                 continue
             if peak_response.independent_response(
@@ -1343,10 +1408,55 @@ def _select_groups(
             if not link:
                 outcomes[a, b][key] = "supported"
 
-    for neighbors in groups.values():
+    if assignments:
+        for member, carrier in assignments.items():
+            if member in removed or decisions[member].ion_form == CONFIRMED_MH:
+                continue
+            for root, anchor in assignments.items():
+                if (
+                    root in removed
+                    or anchor.anchors
+                    or carrier.label == anchor.label
+                    or (carrier.anchors and root not in carrier.anchors)
+                    or not carrier.compatible(anchor)
+                ):
+                    continue
+                evidence = pair(member, root)
+                support = len(set(evidence.direct_support) & study)
+                if support < MIN_SUPPORT_SAMPLES or not evidence.coelutes_directly:
+                    continue
+                if peak_response.independent_response(
+                    cells[member], {root: cells[root]}, batches
+                ):
+                    continue
+                if any(
+                    pair(child, root).both_direct
+                    and not pair(child, root).direct_consistent
+                    for child in children.get(member, ())
+                ):
+                    continue
+                groups[root][member] = _GroupEvidence(
+                    "ion_family:" + carrier.label, support, False, None, True
+                )
+
+    for root, neighbors in groups.items():
         chosen: list[int] = []
         common: set[tuple[str, int]] | None = None
+        shared = study
         for member in sorted(neighbors, key=lambda i: (neighbors[i].order(), fid[i])):
+            if neighbors[member].balanced:
+                together_ions = shared.intersection(pair(member, root).direct_support)
+                for j in chosen:
+                    if (
+                        assignments is not None
+                        and assignments[member].label == assignments[j].label
+                    ):
+                        together_ions.clear()
+                        break
+                    together_ions.intersection_update(pair(member, j).direct_support)
+                if len(together_ions) < MIN_SUPPORT_SAMPLES:
+                    del neighbors[member]
+                    continue
             fragment = neighbors[member].fragment
             if fragment:
                 together = (
@@ -1364,12 +1474,19 @@ def _select_groups(
                 del neighbors[member]
             else:
                 chosen.append(member)
+                if neighbors[member].balanced:
+                    shared = together_ions
                 if fragment:
                     common = together
 
     def rank(root: int):
         neighbors = groups[root]
+        balanced = sum(item.balanced for item in neighbors.values())
         return (
+            not balanced,
+            -len(study.intersection(cells[root])) if balanced else 0,
+            -balanced,
+            -len(direct[root] & study) if balanced else 0,
             -sum(item.directed for item in neighbors.values()),
             -sum(item.fragment is not None for item in neighbors.values()),
             -sum(item.sugar for item in neighbors.values()),
@@ -1388,7 +1505,9 @@ def _select_groups(
         for member, item in group.items():
             key = item.key
             reason = (
-                "common_precursor"
+                "mass_balance"
+                if item.balanced
+                else "common_precursor"
                 if item.fragment
                 else "derived_from_representative"
                 if item.sugar
@@ -1410,7 +1529,7 @@ def _select_groups(
                     via=tuple(sorted({*previous.via, member})),
                     reason="derived_through_group",
                 )
-            if item.fragment:
+            if item.fragment or item.balanced:
                 continue
             used.add((root, member, key))
             edge = (
@@ -1619,6 +1738,12 @@ class SameCompoundStep:
             "另讀研究樣本 RAW 的 MS1、MS2，搜尋矩陣內外共同前驅。",
             {},
         ),
+        StepPreset(
+            "family",
+            "RAW 化學家族",
+            "依金屬、鹽類、核苷、聚集體和碎裂譜選代表，另存所有離子的面積及來源。",
+            {},
+        ),
     )
     needs_cell_evidence = True
 
@@ -1635,6 +1760,7 @@ class SameCompoundStep:
             matrix.cells,
             batches=peak_response.study_batches(matrix.sample_binding),
             fragments=matrix.fragments,
+            chemical_families=matrix.chemical_families,
         )
         fid = [feature.feature_id for feature in matrix.features]
         rows = tuple(
@@ -1727,8 +1853,18 @@ class SameCompoundStep:
                     for decision in result.decisions
                 ),
                 "removed_by_relation": dict(sorted(used.items())),
+                **(
+                    {"mass_balance": mass_balance.summary(result.assignments)}
+                    if result.assignments is not None
+                    else {}
+                ),
             },
             tables={
+                **(
+                    {"mass_balance.tsv": mass_balance.table(fid, result.assignments)}
+                    if result.assignments is not None
+                    else {}
+                ),
                 **(
                     {"same_compound_fragments.tsv": _fragment_table(fid, result)}
                     if matrix.fragments

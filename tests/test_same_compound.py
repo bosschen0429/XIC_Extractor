@@ -935,12 +935,16 @@ def test_unknown_recurring_difference_without_peak_data_only_reports_the_pair(sc
     } == {(f"L{i}", f"H{i}", "delta_mz=10.0000") for i in range(3)}
 
 
-def _measured_group(rows, fragments=()):
+def _measured_group(rows, fragments=(), *, chemical_families=False):
     features, cells = zip(*rows, strict=True)
     for group in cells:
         _isotope_trace(group)
     result = collapse_same_compound(
-        features, cells, batches=(ResponseBatch(SAMPLES),), fragments=fragments
+        features,
+        cells,
+        batches=(ResponseBatch(SAMPLES),),
+        fragments=fragments,
+        chemical_families=chemical_families,
     )
     roots = {
         feature.feature_id: (
@@ -951,6 +955,93 @@ def _measured_group(rows, fragments=()):
         for feature, d in zip(features, result.decisions, strict=True)
     }
     return roots, result
+
+
+def test_family_uses_metal_isotope_spacing_and_abundance_together():
+    rows = [row("light", 265.022026), row("heavy", 267.017455, scale=0.38)]
+    assert _measured_group(rows)[0]["heavy"] is None
+    assert _measured_group(rows, chemical_families=True)[0]["heavy"] == "light"
+    wrong = [rows[0], row("other", 267.02001, scale=0.38)]
+    assert _measured_group(wrong, chemical_families=True)[0]["other"] is None
+
+
+def test_sodium_salt_loss_and_sugar_loss_must_share_a_spectrum():
+    from xic_extractor.matrix_curation.fragment_groups import FragmentWitness
+
+    rows = [row("dimer", 551.1357)]
+
+    def identify(*spectra):
+        hits = [
+            FragmentWitness(s, n, 551.1357, 0, (), peaks)
+            for s in SAMPLES
+            for n, peaks in enumerate(spectra)
+        ]
+        return _measured_group(rows, hits, chemical_families=True)[1].assignments
+
+    assert not identify((287.0626,), (435.0871,))
+    assert not identify((435.0871, 171.0153))
+    salt = identify((287.0626, 435.0871))
+    assert salt and salt[0].label == "[2M-2H+3Na]+"
+    assert salt[0].core == "dT"
+
+
+def test_balanced_oligomers_need_fragment_series_and_common_elution():
+    from xic_extractor.matrix_curation.fragment_groups import FragmentWitness
+
+    rows = [row("dimer", 541.1083), row("trimer", 827.1654, scale=0.2)]
+
+    def spectra(products):
+        return [
+            FragmentWitness(s, number, rows[i][0].matrix_mz, i, (), peaks)
+            for s in SAMPLES
+            for i, number, peaks in (
+                (0, 1, (425.0604, 309.0129)),
+                (1, 2, products),
+            )
+        ]
+
+    hits = spectra((711.1143, 585.0714, 469.0241, 352.9767))
+    assert _measured_group(rows, hits, chemical_families=True)[0]["trimer"] == "dimer"
+    weak = spectra((711.1143,))
+    assert _measured_group(rows, weak, chemical_families=True)[0]["trimer"] is None
+    rows[1] = row("trimer", 827.1654, scale=0.2, shift_sec=8)
+    assert _measured_group(rows, hits, chemical_families=True)[0]["trimer"] is None
+
+
+def test_carbon_envelope_needs_a_measured_parent_and_plausible_carbon_count():
+    from xic_extractor.matrix_curation.fragment_groups import FragmentWitness
+
+    spectra = [
+        FragmentWitness(s, 1, 827.1654, 1, (), (711.1143, 585.0714, 469.0241, 352.9767))
+        for s in SAMPLES
+    ]
+
+    def outcomes(abundance, scans):
+        rows = [
+            row("competing", 826.1667, scale=3.5 * abundance),
+            row("trimer", 827.1654),
+            row("isotope", 828.1667, scale=abundance),
+        ]
+        return _measured_group(rows, scans, chemical_families=True)[0]["isotope"]
+
+    assert outcomes(0.35, spectra) == "trimer"
+    assert outcomes(0.35, ()) == "competing"
+    assert outcomes(0.1, spectra) is None
+
+
+def test_metal_exchange_prediction_cannot_displace_the_measured_carriers():
+    rows = [
+        row("Mg", 231.0717),
+        row("Ni", 265.0220, scale=0.2),
+        row("Ni60", 267.01745, scale=0.077),
+        row("Zn", 271.0158, scale=0.4),
+        row("Zn66", 273.0127, scale=0.226),
+    ]
+    roots, result = _measured_group(rows, chemical_families=True)
+    assert result.assignments and result.assignments[0].anchors == (1, 3)
+    assert roots["Mg"] == roots["Ni"] == "Zn"
+    assert roots["Zn"] is None
+    assert _measured_group(rows[:3], chemical_families=True)[0]["Mg"] is None
 
 
 def _fragment_run(rows, spectra, *, purity=0.95, samples=SAMPLES, parent=487.19377):
@@ -1368,6 +1459,35 @@ def _export(tmp_path, name, steps, istd=None, *, nucleoside_list=None):
         {row["feature_id"]: row for row in decisions},
         json.loads(summary.read_text(encoding="utf-8")),
     )
+
+
+def test_family_publishes_original_areas_and_flags_missing_representative(
+    tmp_path, monkeypatch
+):
+    _curation_folder(tmp_path / "alignment")
+    _samples(tmp_path / "samples.tsv")
+    monkeypatch.setattr(
+        "xic_extractor.matrix_curation.export.read_fragment_witnesses", lambda *args: ()
+    )
+    path, decisions, _ = _export(
+        tmp_path, "family", {"same_compound": {"preset": "family"}}
+    )
+    assert decisions["F000002"]["decision"] == "drop"
+    saved = read_published_curation(path)
+    _, main, _ = read_tsv_with_header_snapshot(saved.matrix_path)
+    assert [main[0][s] for s in STUDY] == ["", "", "5"]
+    _, members, _ = read_tsv_with_header_snapshot(path / "ion_members.tsv")
+    assert len(members) == 4
+    assert members[1]["family_id"] == "F000001"
+    assert members[1]["family_published"] == "TRUE"
+    assert [members[1]["area:" + s] for s in STUDY] == ["2", "4", "6"]
+    _, gaps, _ = read_tsv_with_header_snapshot(path / "family_gaps.tsv")
+    assert [(g["sample"], g["area"], g["origin"]) for g in gaps] == [
+        ("S1", "2", "detected"),
+        ("S2", "4", "detected"),
+    ]
+    legacy, _, _ = _export(tmp_path, "raw", {"same_compound": {"preset": "raw"}})
+    assert not (legacy / "ion_members.tsv").exists()
 
 
 @pytest.mark.parametrize("protect_member", [False, True])
