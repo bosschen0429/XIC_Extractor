@@ -50,7 +50,7 @@ $$\text{canonical} = \max\bigl(0,\ \text{Gaussian}(\text{raw}) - \max(0,\ \text{
 | 切法 | 怎麼切 | 使用者 |
 | --- | --- | --- |
 | `raw_basin` | 先在原始掃描上分區，再於各區量測 | Discovery、CID-NL 區域量測 |
-| `baseline_return` | 以 canonical signal 找峰，走到回落 | 有參考 RT 的 ISTD、Backfill、同峰比對 |
+| `baseline_return` | 以 canonical signal 找峰，走到回落 | 有參考 RT 的 ISTD、Backfill、同峰比對、Targeted 近 ISTD 檢閱診斷 |
 | `localized_valley` | 較淺的局部谷也切，保留每個峰葉；不合併截斷叢集 | 其他 Targeted 目標、Targeted Delta Mass 配對通道 |
 
 ### 資格審查 {#qualification}
@@ -72,7 +72,7 @@ $$\text{canonical} = \max\bigl(0,\ \text{Gaussian}(\text{raw}) - \max(0,\ \text{
 
 | 先驗 | 來源 | 現行用法 |
 | --- | --- | --- |
-| **目標 RT** | Target list | 決定讀取範圍與候選比較的參考位置，見 [Targeted](targeted.md#選峰與量測規則) |
+| **目標 RT** | Target list | 決定初次讀取範圍（參考位置前後各 3 分鐘）與候選比較的參考位置，見 [Targeted](targeted.md#選峰與量測規則) |
 | **同針 ISTD** | 同一針已選定的配對內標 | 以實測偏移修正分析物的參考位置；報告時確認或排除 |
 | **跨針 RT** | 同組其他針的成員 | 預測 [Backfill 的查詢位置與容差](alignment.md#預測位置與搜尋規則) |
 | **洗脫順序** | 同質量鄰峰在各針的前後位次 | 阻擋錯併；Backfill 找到伴侶峰時改量正確側 |
@@ -88,7 +88,7 @@ $$\text{canonical} = \max\bigl(0,\ \text{Gaussian}(\text{raw}) - \max(0,\ \text{
 - **共用谷點歸較早的峰**：Discovery 把落在谷點的事件歸給較早的峰段，答案不受查詢順序影響。
 - **觸及擷取邊界即無法定量**：選中段碰到 trace 邊界時缺少完整邊界，不輸出面積。Discovery 可透過有界重新擷取補救，各 adapter 與 writer 不得自行補齊側翼或展寬邊界。
 - **Area** 是選中段在 canonical signal 上對 RT 的梯形積分（counts·s）。截斷叢集例外，直接積分觀測到的原始訊號並標示來源。沒有這個面積就不輸出數值，另存的 raw area 只供稽核，不作 fallback。
-- **Height** 是選中段內未扣基線的最高原始強度。
+- **Height** 是選中段內未扣基線的最高原始強度。Targeted Delta Mass 的高度比則取峰頂掃描的原始強度。
 - **低 SNR 只是提示**：本身不清空、不歸零，也不授權寫入 Matrix。Targeted 需結合缺點與破碎度才判 `not_quantifiable`。
 - **單針形狀不能鑑定化合物**：沒有可分離谷底的肩峰不另行定量，Targeted 面積可能包含未分離鄰峰。谷底兩側能各自量測時，Untargeted 依[跨針成列證據](alignment.md#step-3跨針拆併與形狀篩選)決定是否各自出列。
 
