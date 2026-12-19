@@ -57,8 +57,6 @@ Regression checks do not establish method-wide scientific readiness.
 
 ## Untargeted CLI Workflows
 
-[CLI workflow map](../user/assets/untargeted-modes.svg)
-
 | Mode | Use when | Input |
 | --- | --- | --- |
 | `full` | You want discovery plus cross-sample alignment | RAW directory |

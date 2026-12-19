@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="先用互動流程圖看懂 XIC Extractor 的共用處理與判斷，再展開兩種工作模式、輸出與結果檢視的說明。">
+  <meta name="description" content="先看懂 XIC Extractor 的共用處理與判斷，再展開兩種工作模式、輸出與結果檢視的說明。">
   <title>XIC Extractor｜一頁處理地圖</title>
   <style>
     :root {
@@ -82,11 +82,6 @@
     .section-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 18px; }
     h2 { margin: 0; font-size: clamp(1.5rem, 2.5vw, 2.25rem); line-height: 1.28; letter-spacing: -.02em; }
     .section-intro { max-width: 780px; margin: 9px 0 24px; color: var(--muted); }
-    .map-toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 14px; }
-    .map-toolbar p { margin: 0; color: var(--muted); font-size: .92rem; }
-    .map-toolbar a { font-weight: 700; }
-    .map-frame { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 18px; background: var(--surface); }
-    .map-caption { margin: 13px 0 0; color: var(--muted); font-size: .9rem; }
     .map-takeaways { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin: 20px 0 0; padding: 0; list-style: none; }
     .map-takeaways li { padding: 17px 19px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
     .map-takeaways strong { display: block; margin-bottom: 5px; color: var(--teal); }
@@ -213,7 +208,6 @@
       .expand { font-size: .72rem; }
       .reading { grid-template-columns: 1fr; }
     }
-    @media print { .map-toolbar { display: block; } }
     @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
   </style>
 </head>
@@ -227,14 +221,14 @@
           <p class="lead">這是一頁地圖：選入口、看共同判斷、找到結果。想知道某一步為什麼這樣做，再讀 A／B／C 的處理故事；不必把所有導覽依序讀完。</p>
         </div>
         <aside class="hero-aside" aria-label="閱讀重點">
-          <strong>讀圖的順序</strong>
-          <p>先沿中央的綠色處理往下讀，再看兩側的搜尋與交付。想知道原因時讀處理故事；需要改實作時才看系統導覽。</p>
+          <strong>閱讀順序</strong>
+          <p>先看兩種入口，再讀共同核心。想知道原因時讀處理故事；需要改實作時才看系統導覽。</p>
         </aside>
       </div>
     </header>
 
     <nav class="jump" aria-label="頁面導覽">
-      <a href="#overview">先看流程圖</a>
+      <a href="#overview">先看全貌</a>
       <a href="#modes">兩種入口</a>
       <a href="#core">共同核心</a>
       <a href="#support">支援與檢視</a>
@@ -245,14 +239,9 @@
       <section id="overview" aria-labelledby="overview-heading">
         <p class="eyebrow">01 · 先看全貌</p>
         <h2 id="overview-heading">共用核心做判斷，兩種模式各自交付</h2>
-        <p class="section-intro">中央展開「看見什麼峰、哪些觀察屬於同一群、缺格能否補證、最後能寫什麼值」。左側是搜尋政策，右側是交付上下文；方塊依問題與責任分組，不照 module 一個個切。</p>
-        <div class="map-toolbar">
-          <p>先看共用判斷與交付的關係，再沿下方說明閱讀。</p>
-          <a href="../user/assets/core-processing-map.svg" target="_blank" rel="noopener">另開 SVG 大圖 ↗</a>
-        </div>
-        <img class="map-frame" src="../user/assets/core-processing-map.svg" alt="XIC 共用核心：從峰證據、群組與補證到每格答案的流程圖" loading="lazy">
-        <p class="map-caption">這是科學責任與資料交接圖，不是每個函式的執行時序。若小螢幕不易閱讀，可另開完整圖；也能沿下方<a href="#core">問題摘要</a>讀完同一條流程。</p>
-        <ul class="map-takeaways" aria-label="讀圖時記住三件事">
+        <p class="section-intro">共用核心依序回答「看見什麼峰、哪些觀察屬於同一群、缺格能否補證、最後能寫什麼值」。兩種模式只在搜尋範圍與交付內容上不同。</p>
+        <p class="section-intro">整體流程圖在<a href="../architecture/README.md">架構文件</a>；沿下方<a href="#core">共同核心</a>可逐步讀完同一條流程。</p>
+        <ul class="map-takeaways" aria-label="記住三件事">
           <li><strong>共用，不等於方法盲目一致</strong><span>共享觀察、群組與格值的責任；搜尋與解讀仍可採用明確的方法策略。</span></li>
           <li><strong>回填不是猜值</strong><span>回到缺格樣本尋找本地訊號，不拿其他樣本的面積推算缺值；找到後仍要判斷能否使用。</span></li>
           <li><strong>數值與偵測分開</strong><span>有面積不一定計入偵測；需要檢閱也不等於數值被否決。結果要連同狀態與理由閱讀。</span></li>

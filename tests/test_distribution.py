@@ -63,11 +63,7 @@ def test_distribution_has_offline_guides_examples_and_no_developer_tree(
     assert not (app / "docs/agent").exists()
     assert not (app / "docs/product").exists()
     assert not (app / "docs/development").exists()
-    assert not list(app.rglob("*.architecture.json"))
     assert not list(app.rglob("*.py"))
-    assert (app / "licenses/Archify.txt").read_bytes() == (
-        PROJECT_ROOT / "docs/user/assets/archify-LICENSE.txt"
-    ).read_bytes()
     assert "PyInstaller" in (app / "licenses/Third-party.txt").read_text("utf-8")
     assert any((app / "licenses/numpy").rglob("LICENSE*"))
     for name in ("targets.xlsx",):
