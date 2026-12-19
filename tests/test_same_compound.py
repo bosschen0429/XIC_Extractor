@@ -378,7 +378,7 @@ def sodium_family(*, protonated=False):
         ),
         row("Na_13C", neutral + 22.989220702091 + 1.003355, scale=0.1),
         row("WeakComplex", neutral + 232.975742006891, scale=0.2),
-        row("BiologicalH2", neutral + 22.989220702091 + 2.015650, scale=0.6),
+        row("BiologicalCH2", neutral + 22.989220702091 + 14.015650, scale=0.6),
     ]
     if protonated:
         rows.append(row("MH", neutral + 1.007276452321))
@@ -398,7 +398,7 @@ def test_supported_ion_family_excludes_non_mh_without_requiring_a_protonated_row
         assert decisions[name][0] is False
         assert decisions[name][2] == ("MH" if protonated else None)
     assert decisions["WeakComplex"][0] is True
-    assert decisions["BiologicalH2"][0] is False
+    assert decisions["BiologicalCH2"][0] is False
     if protonated:
         assert decisions["MH"][0] is True
     assert any(
@@ -807,6 +807,35 @@ def test_recurring_unexplained_difference_folds_the_weaker_row():
         )
         assert decisions[f"L{index}"][0] is True
     assert result.review_rows == ()
+
+
+def test_rows_two_hydrogens_apart_are_not_a_named_relation():
+    """A 2.0157 difference alone says nothing about a shared source.
+
+    In MS2 the heavier row never yields the lighter one, so the pair folds only
+    under the recurring-difference rule, like any other unexplained difference.
+    """
+    decisions, result = decide(
+        row("Light", 242.1137), row("Heavy", 242.1137 + 2.015650, scale=0.03)
+    )
+
+    assert decisions["Light"][0] is True
+    assert decisions["Heavy"][0] is True
+    assert result.relation_rows == ()
+
+
+def test_recurring_difference_between_rows_a_scan_apart_keeps_both():
+    rows = [
+        member
+        for index, base_rt in enumerate((10.0, 20.0, 30.0))
+        for member in (
+            row(f"L{index}", 300.0 + 50 * index, base_rt=base_rt),
+            row(f"H{index}", 310.0 + 50 * index, base_rt=base_rt, shift_sec=2.5),
+        )
+    ]
+    decisions, _ = decide(*rows)
+
+    assert all(keep for keep, *_ in decisions.values())
 
 
 def test_recurring_difference_keeps_the_stronger_row_even_when_it_is_heavier():
@@ -1283,7 +1312,7 @@ def test_production_output_without_backfill_ledger_is_curated(tmp_path, monkeypa
 
 
 def test_recurring_difference_counts_a_pair_once_whichever_row_elutes_first():
-    flip = (1.0, 1.0, 1.0, -1.0, -1.0, -1.0)
+    flip = (0.0, 0.0, 0.0, 0.0, 1.0, -1.0)
     rows = [
         member
         for index, base_rt in enumerate((10.0, 20.0, 30.0))

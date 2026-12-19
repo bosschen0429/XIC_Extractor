@@ -54,6 +54,7 @@ UNASSIGNED_ISOTOPE_MEDIAN_FACTORS = (0.8, 1.3)
 WEAK_REPRESENTATIVE_RATIO = 0.1
 RECURRING_DELTA_WIDTH = 0.005
 RECURRING_MIN_PAIRS = 3
+RECURRING_SAME_SCAN_SHARE = 0.3
 FAMILY_MIN_MONOMER_FORMS = 3
 
 FAMILY_MONOMERS = (
@@ -141,7 +142,6 @@ RELATIONS: tuple[Relation, ...] = (
     Relation("Ca/Mg", "adduct", 15.977549, confirms_mh=False),
     Relation("[M+Mg+CH3COO]+/[M+Na]+", "adduct", 60.008577, confirms_mh=False),
     Relation("+CH2", "adduct", 14.015650, confirms_mh=False),
-    Relation("+H2", "adduct", 2.015650, confirms_mh=False),
     Relation("+CH2O", "adduct", 30.010565, confirms_mh=False),
     Relation("+CH3OH", "adduct", 32.026215, confirms_mh=False),
     Relation("+H2O2", "adduct", 34.005479, confirms_mh=False),
@@ -971,7 +971,11 @@ def _recurring_clusters(
     matches: Mapping[tuple[int, int], Mapping[str, float]],
     removed: Container[int],
 ) -> list[list[tuple[float, int, int]]]:
-    """Mass differences between co-eluting kept rows that no relation explains.
+    """Mass differences between kept rows peaking in the same scans, unexplained.
+
+    Ions of one compound enter the source together, so their apexes share an
+    MS1 scan; rows that only elute side by side stay a scan apart and their
+    differences recur no more often than those of rows that never co-elute.
 
     Removed rows are left out: their differences to other rows follow from
     their representative's and would repeat it once per removed ion.
@@ -989,6 +993,7 @@ def _recurring_clusters(
             if cell.apex_rt_min is not None:
                 by_sample[sample].append((cell.apex_rt_min, index))
     together: Counter[tuple[int, int]] = Counter()
+    same_scan: Counter[tuple[int, int]] = Counter()
     for detections in by_sample.values():
         detections.sort()
         for position, (apex, index) in enumerate(detections):
@@ -996,7 +1001,9 @@ def _recurring_clusters(
                 other_apex, other = detections[later]
                 if (other_apex - apex) * 60.0 > MAX_APEX_SEC:
                     break
-                together[(min(index, other), max(index, other))] += 1
+                pair = (min(index, other), max(index, other))
+                together[pair] += 1
+                same_scan[pair] += other_apex == apex
     mz = [feature.matrix_mz for feature in features]
     deltas: list[tuple[float, int, int]] = []
     for (first, second), support in together.items():
@@ -1009,6 +1016,8 @@ def _recurring_clusters(
             continue
         both_direct = (direct_mask[light] & direct_mask[heavy]).bit_count()
         if support < MIN_SUPPORT_FRACTION * both_direct:
+            continue
+        if same_scan[first, second] < RECURRING_SAME_SCAN_SHARE * both_direct:
             continue
         deltas.append((mz[heavy] - mz[light], light, heavy))
     deltas.sort(
