@@ -96,7 +96,11 @@ read it as they would: the answer is the first thing seen, the chart or table
 has the most area, and each label sits on what it names. Then operate every
 control and watch the page while the values change. Measure computed sizes,
 heights and positions at the supported widths to confirm what the look found; a
-passing measurement confirms one property, not that the page reads well.
+passing measurement confirms one property, not that the page reads well. When
+surface or text styling changes, measure text contrast against the actual
+surface directly behind it (not the page background) and verify computed colors
+so unrelated tokens do not shift silently; hold copy, layout and weight fixed
+and compare before/after at the same size.
 
 A comment on one element is evidence of a principle. Name the principle,
 inspect the rest of the view for the same problem and fix it in the same
@@ -109,5 +113,9 @@ screenshot and build after the user picks.
 Workbench and Inspector choose style tokens by semantic role, not by current
 color: warnings, selection, disabled controls and actions keep their own
 meanings. If a role is missing, extend the owning style definitions and their
-fallbacks instead of borrowing an unrelated token. Verify the component in the
-themes and fallbacks the UI actually supports.
+fallbacks instead of borrowing an unrelated token. Build hierarchy by stepping
+surface lightness and dimming secondary text before adding borders, size or
+font weight, while keeping secondary values readable for repeat lookup. Split
+accent and status roles into stroke/mark tokens versus text-bearing fill tokens
+so a vivid line color is not reused directly behind small text. Verify the
+component in the themes and fallbacks the UI actually supports.
