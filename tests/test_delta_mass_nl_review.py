@@ -284,3 +284,46 @@ def test_batch_cli_answers_each_candidate_without_manual_scan_selection(
         for p in discovery.rglob("*")
         if p.is_file()
     }
+
+
+def test_a_doubly_charged_candidate_reads_the_loss_at_half_its_mass():
+    settings = acquisition._settings_for_charge(
+        DiscoverySettings(neutral_loss_profiles=(NeutralLossProfile("test", 20.0),)),
+        2,
+    )
+    c = replace(review_fixture().candidates[0], charge=2)
+    position = replace(c.positions[0], feature_id="peak", peak_rt_window=(1.8, 2.2))
+    feature = CidNlCandidateInterval(100, 1.8, 2.2)
+    scans = (
+        Ms2Scan(11, 2.0, 100, np.array([90.0, 55.0]), np.array([20.0, 100.0]), 100.0),
+        Ms2Scan(12, 2.1, 100, np.array([80.0]), np.array([100.0]), 100.0),
+    )
+    candidate = replace(
+        c,
+        positions=(position,),
+        spectra=tuple(
+            ReviewSpectrum(
+                s.scan_number,
+                s.rt,
+                s.precursor_mz,
+                None,
+                tuple(s.masses),
+                tuple(s.intensities),
+            )
+            for s in scans
+        ),
+    )
+    seeds = tuple(
+        seed
+        for scan in scans
+        for seed in discovery_events_from_scan(
+            scan, raw_file=Path("sample-a.raw"), settings=settings
+        )
+    )
+    result = assess_review_neutral_losses(
+        candidate, features={"peak": feature}, seeds=seeds, settings=settings
+    )[0]
+    assert (result.status, result.neutral_loss_da) == ("supported", 20.0)
+    assert [
+        (m.scan_number, m.product_mz, m.observed_loss_da) for m in result.matches
+    ] == [(11, 90.0, 10.0)]

@@ -206,6 +206,7 @@ const DELTA_MASS_ONLY_KEYS = new Set([
   "discriminating_positions",
   "lowest_position",
   "base_support_positions",
+  "charges",
   "detector",
   ...DM_THRESHOLDS.map(([key]) => key),
 ]);
@@ -299,7 +300,7 @@ function editorDraft(editor) {
   if (editor.dmOn) {
     const ions = [...editor.ions].sort((a, b) => a.offset_mz - b.offset_mz);
     const kept = Object.fromEntries(
-      ["mass_recalibration", "method_label"]
+      ["mass_recalibration", "method_label", "charges"]
         .filter((key) => source.overrides?.[key] !== undefined)
         .map((key) => [key, source.overrides[key]]),
     );

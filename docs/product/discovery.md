@@ -55,9 +55,11 @@ flowchart LR
 ## Delta Mass 與 Pt Presets（`diagnostic_only`）
 
 - **定位**：在樣本內尋找符合預設質量差、共沖提與（在鑑別位點上的）形狀相關的 MS1 峰組合。無內建化學知識，輸出皆標示 **`diagnostic_only`**，不進入 Alignment、Backfill、計數或 Matrix。
+- **電荷**：位置的 `delta_da` 是中性質量差；方法的 `charges` 列出要搜尋的離子電荷（未設定時只搜尋 1+），電荷 z 的位置落在 base 上方 `delta_da / z` 的 m/z。每個候選記錄自己的電荷，同一組離子可能在不同電荷下各成立一個候選。Pt presets 搜尋 1+ 與 2+。
+- **與 CID-NL 的關係**：CID-NL 峰只含單電荷母離子，複合方法因此只把 1+ 候選接到 CID-NL 峰（`cid_nl_peak_id`）；候選檢閱重讀 MS2 時，電荷 z 的候選以「中性丟失 / z」的 m/z 位移判讀，回報的仍是中性丟失質量。
 - **證據邊界**：同位素／豐度比例只作證據，不預測缺失訊號，也不回頭補全孤立種子；偵測高度為平滑篩選高度而非面積；背景門檻為篩選條件而非校準後偵測極限。
 - **Pt Presets**：屬試用版應用，先執行 Easy-IC 質量還原再建構特徵；豐度參考 NIST Pt 同位素組成，但比例門檻屬暫定規則，不等於 Pt 確認機率。
-- **唯讀候選檢閱**：檢閱不改寫 Discovery 結論；檢閱時按檔名重讀 RAW 屬新診斷視圖（Inspector 本身不讀 RAW）；Pt 包絡擬合分數（Pt+C / Cl / S / 2S）越接近 1 僅代表擬合較近，不觸發門檻或狀態切換。
+- **唯讀候選檢閱**：檢閱不改寫 Discovery 結論；檢閱時按檔名重讀 RAW 屬新診斷視圖（Inspector 本身不讀 RAW）；Pt 包絡以 base m/z 乘上候選電荷換算質量，擬合分數（Pt+C / Cl / S / 2S）越接近 1 僅代表擬合較近，不觸發門檻或狀態切換。
 
 ## Presets 與 Easy-IC 質量還原
 

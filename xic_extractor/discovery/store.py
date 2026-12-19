@@ -206,6 +206,16 @@ class DiscoveryBatchInput:
         return {stem: self.samples[stem].raw_file for stem in self.sample_order}
 
 
+DELTA_MASS_CHARGE_SQL = (
+    "(SELECT CAST(ROUND(p.delta_da / (p.expected_mz - b.expected_mz)) AS INTEGER) "
+    "FROM delta_mass_positions p JOIN delta_mass_positions b "
+    "ON b.candidate = p.candidate AND b.ordinal = 0 "
+    "WHERE p.candidate = c.id AND p.ordinal = 1)"
+)
+"""Charge of Delta Mass candidate ``c``: a position's neutral mass difference
+over its stored m/z distance from the base."""
+
+
 def create_schema(db: sqlite3.Connection) -> None:
     db.executescript(SCHEMA)
 

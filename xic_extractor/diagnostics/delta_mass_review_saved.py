@@ -18,7 +18,7 @@ from xic_extractor.diagnostics.delta_mass_review_data import (
     ReviewCandidate,
     ReviewPosition,
 )
-from xic_extractor.discovery.store import open_discovery
+from xic_extractor.discovery.store import DELTA_MASS_CHARGE_SQL, open_discovery
 from xic_extractor.peak_detection.cid_nl_method_assessment import CidNlCandidateInterval
 
 
@@ -59,10 +59,11 @@ def read_saved_delta_mass_review(
             )
         }
         rows = {
-            cid: (row_id, stem, pattern, mz, rt, recalibration)
-            for row_id, cid, stem, pattern, mz, rt, recalibration in db.execute(
+            cid: (row_id, stem, pattern, mz, rt, recalibration, charge)
+            for row_id, cid, stem, pattern, mz, rt, recalibration, charge in db.execute(
                 "SELECT c.id,c.candidate_id,s.sample_stem,c.pattern_id,c.base_mz,"
-                "c.base_rt_apex_min,s.mass_recalibration_result "
+                "c.base_rt_apex_min,s.mass_recalibration_result,"
+                f"{DELTA_MASS_CHARGE_SQL} "
                 "FROM delta_mass_candidates c JOIN samples s ON s.id=c.sample "
                 f"{candidate_filter} ORDER BY c.id",
                 ids,
@@ -131,7 +132,9 @@ def read_saved_delta_mass_review(
             raise ValueError(
                 f"Candidate ID must identify exactly one saved row: {candidate_id}"
             )
-        row_id, stem, pattern, base_mz, base_rt, recalibration = rows[candidate_id]
+        row_id, stem, pattern, base_mz, base_rt, recalibration, charge = rows[
+            candidate_id
+        ]
         saved = positions.get(row_id, [])
         parsed = tuple(position for position, _apex in saved)
         if not parsed:
@@ -156,6 +159,7 @@ def read_saved_delta_mass_review(
                 reject_reason="",
                 base_mz=base_mz,
                 base_rt_apex_min=base_rt,
+                charge=charge,
                 positions=parsed,
                 raw_file="",
                 xic_ppm=ppm,

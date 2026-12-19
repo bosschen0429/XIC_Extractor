@@ -227,3 +227,13 @@ def test_real_review_entry_adds_envelope_without_changing_saved_candidates(
     )
     assert {p.name: p.read_bytes() for p in discovery.iterdir()} == before
     assert sorted(calls) == [("organic-like", 4), ("pt-like", 4)]
+
+
+def test_the_model_mass_is_the_base_mz_times_the_ion_charge():
+    ratios = (1, 0.3378 / 0.3286, 0.2521 / 0.3286, 0.07356 / 0.3286)
+    singly = compare_pt_envelope(traces_for(ratios), base_mz=150, rt_apex_min=2)
+    doubly = compare_pt_envelope(
+        traces_for(ratios), base_mz=150, rt_apex_min=2, charge=2
+    )
+    assert (singly.status, singly.reason) == ("unavailable", "mass_below_model")
+    assert (doubly.status, doubly.model) == ("available", "Pt+C")

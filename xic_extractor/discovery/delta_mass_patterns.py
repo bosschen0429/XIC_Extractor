@@ -5,6 +5,7 @@ from __future__ import annotations
 from bisect import bisect_left, bisect_right
 from collections.abc import Sequence
 from dataclasses import dataclass
+from itertools import product
 from math import sqrt
 
 import numpy as np
@@ -56,6 +57,7 @@ class DeltaMassCandidate:
     status: str = "candidate"
     reject_reason: str = ""
     cid_nl_base_peak_id: str = ""
+    charge: int = 1
     base_support_score: float | None = None
     base_support_status: str = "not_required"
 
@@ -74,28 +76,32 @@ def prepare_delta_mass_candidates(
     *,
     scan_interval_sec: float,
 ) -> DeltaMassPreparation:
-    """Find ±delta partners; record height ratios without using them for admission."""
+    """Find ±delta partners; record height ratios without using them for admission.
+
+    Each charge is searched in turn, lowest first: a position sits
+    ``delta_da / charge`` above the base, and the candidate keeps that charge.
+    """
     threshold = max(
         settings.apex_floor_sec, settings.scan_interval_multiplier * scan_interval_sec
     )
     ordered = sorted(features, key=lambda f: f.mz)
     masses = [f.mz for f in ordered]
     candidates: list[DeltaMassCandidate] = []
-    seen: set[tuple[str, tuple[str | None, ...]]] = set()
-    for anchor in features:
+    seen: set[tuple[str, int, tuple[str | None, ...]]] = set()
+    for charge, anchor in product(settings.charges, features):
         if anchor.trace_quality != "OK":
             continue
         for role in settings.positions:
             if role.label not in settings.anchor_positions:
                 continue
-            base_mz = anchor.mz - role.delta_da
+            base_mz = anchor.mz - role.delta_da / charge
             if base_mz <= 0:
                 continue
             matches: list[DetectedFeature | None] = []
             used_features = {anchor.feature_id}
             reference_rt = anchor.rt_apex_min
             for position in settings.positions:
-                expected = base_mz + position.delta_da
+                expected = base_mz + position.delta_da / charge
                 lower_mz, upper_mz = mz_window(expected, settings.mz_tolerance_ppm)
                 options = [
                     f
@@ -129,6 +135,7 @@ def prepare_delta_mass_candidates(
                 continue
             key = (
                 anchor.sample_stem,
+                charge,
                 tuple(f.feature_id if f else None for f in matches),
             )
             if key in seen:
@@ -152,7 +159,7 @@ def prepare_delta_mass_candidates(
                 row = DeltaMassPositionResult(
                     position.label,
                     position.delta_da,
-                    base_mz + position.delta_da,
+                    base_mz + position.delta_da / charge,
                     position.ratio_min,
                     position.ratio_max,
                     threshold,
@@ -177,6 +184,7 @@ def prepare_delta_mass_candidates(
                 base_rt_apex_min=rt,
                 base_height=height,
                 positions=tuple(results),
+                charge=charge,
             )
             candidates.append(candidate)
     requests = []

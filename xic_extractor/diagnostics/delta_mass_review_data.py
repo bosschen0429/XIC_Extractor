@@ -104,6 +104,7 @@ class ReviewCandidate:
     ms2_read_errors: tuple[ReviewReadError, ...] = ()
     neutral_losses: tuple[ReviewNlPosition, ...] = ()
     envelope: PtEnvelopeComparison | None = None
+    charge: int = 1
 
 
 @dataclass(frozen=True)

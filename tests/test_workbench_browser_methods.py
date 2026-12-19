@@ -403,6 +403,7 @@ def test_untargeted_delta_mass_method_edits_with_shared_terms(workbench, tmp_pat
     assert edited.positions == builtin.positions
     assert edited.anchor_positions == builtin.anchor_positions
     assert edited.lowest_position == builtin.lowest_position
+    assert edited.charges == builtin.charges == (1, 2)
     assert preset.discovery_overrides["mass_recalibration"] == "easy_ic_restore"
     dialog.get_by_role("button", name="關閉").click()
     with page.expect_response("**/api/method"):

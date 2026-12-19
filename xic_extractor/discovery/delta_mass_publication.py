@@ -14,6 +14,7 @@ from typing import Any
 
 from xic_extractor.discovery.delta_mass_patterns import DeltaMassCandidate
 from xic_extractor.discovery.store import (
+    DELTA_MASS_CHARGE_SQL,
     DELTA_MASS_TABLE_NAME,
     DISCOVERY_ARTIFACT_NAME,
     DiscoverySample,
@@ -28,6 +29,7 @@ DELTA_MASS_TABLE_COLUMNS = (
     "sample",
     "candidate_id",
     "pattern_id",
+    "charge",
     "mz",
     "rt_min",
     "height",
@@ -159,12 +161,16 @@ def publish_delta_mass_store(
 
 def read_delta_mass_table(path: Path) -> list[dict[str, Any]]:
     """One readable row per established candidate, in sample and m/z order."""
-    columns = ",".join(DELTA_MASS_TABLE_COLUMNS)
+    columns = ",".join(
+        f"{DELTA_MASS_CHARGE_SQL} AS charge" if column == "charge" else f"t.{column}"
+        for column in DELTA_MASS_TABLE_COLUMNS
+    )
     with open_discovery(path) as db:
         return [
             dict(zip(DELTA_MASS_TABLE_COLUMNS, row, strict=True))
             for row in db.execute(
-                f"SELECT {columns} FROM delta_mass_candidate_table "
-                "ORDER BY sample_order,mz,candidate_id"
+                f"SELECT {columns} FROM delta_mass_candidate_table t "
+                "JOIN delta_mass_candidates c ON c.candidate_id = t.candidate_id "
+                "ORDER BY t.sample_order,t.mz,t.candidate_id"
             )
         ]

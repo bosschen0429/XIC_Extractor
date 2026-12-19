@@ -250,6 +250,7 @@ def test_raw_cli_preserves_sample_attribution_and_batches_trace_acquisition(
     assert [(r["positions_found"], r["positions"]) for r in rows] == [
         ("2", "base;heavy")
     ] * 2
+    assert [r["charge"] for r in rows] == ["1", "1"]
     with closing(sqlite3.connect(output / DISCOVERY_ARTIFACT_NAME)) as db:
         heavy = db.execute(
             "SELECT position_status,height_ratio_to_base FROM delta_mass_positions "
@@ -437,3 +438,24 @@ def test_cid_nl_join_records_unmatched_reason_and_reproduces_from_published_tabl
     assert [c.cid_nl_base_peak_id for c in rejoined] == [
         c.cid_nl_base_peak_id for c in joined
     ]
+
+
+def test_only_singly_charged_candidates_join_cid_nl_peaks():
+    rows = (peak("s", peak_id="dr", status="admitted", peak_mz=500.0, ms1_apex_rt=2.0),)
+    candidates = tuple(
+        DeltaMassCandidate(
+            sample_stem="s",
+            method_label="synthetic",
+            pattern_id="synthetic",
+            candidate_id=f"s|{charge}",
+            anchor_feature_id="s",
+            base_mz=500.0,
+            base_rt_apex_min=2.0,
+            base_height=1.0,
+            positions=(),
+            charge=charge,
+        )
+        for charge in (1, 2)
+    )
+    joined = delta_mass_pipeline._join_cid_nl(candidates, rows)
+    assert [c.cid_nl_base_peak_id for c in joined] == ["dr", ""]

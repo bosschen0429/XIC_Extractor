@@ -169,7 +169,9 @@ def _join_cid_nl(
 ) -> tuple[DeltaMassCandidate, ...]:
     """Join detector-local bases by the existing bounded m/z/RT predicate.
 
-    Only admitted peaks join.
+    Only admitted peaks join, and only singly charged candidates: CID-NL
+    peaks are singly charged ions that lost the whole neutral mass, while a
+    candidate of charge z loses it as loss / z in m/z.
     """
     rows_by_sample: dict[str, list[DiscoveryPeak]] = {}
     for row in rows:
@@ -178,7 +180,11 @@ def _join_cid_nl(
     for candidate in candidates:
         sample_rows = rows_by_sample.get(candidate.sample_stem, ())
         admitted = [row for row in sample_rows if row.status in _JOINABLE_STATUSES]
-        matches = [row for row in admitted if _fallback_matches(candidate, row)]
+        matches = [
+            row
+            for row in admitted
+            if candidate.charge == 1 and _fallback_matches(candidate, row)
+        ]
         if matches:
             match = _best_fallback_match(candidate, matches)
             candidate.cid_nl_base_peak_id = match.peak_id

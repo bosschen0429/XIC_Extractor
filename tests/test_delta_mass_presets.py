@@ -17,6 +17,7 @@ def test_pt_discovery_restores_mass_coordinates_without_relaxing_gates(name):
     assert strategy.settings.min_shape_r == 0.9
     assert strategy.settings.apex_floor_sec == 1
     assert strategy.settings.scan_interval_multiplier == 1.25
+    assert strategy.settings.charges == (1, 2)
 
 
 @pytest.mark.parametrize(
@@ -48,3 +49,35 @@ def test_preset_rejects_non_numeric_positions_and_non_text_labels(bad_position):
     )
     with pytest.raises(ValueError):
         apply_to_delta_mass_discovery(preset)
+
+
+@pytest.mark.parametrize(
+    ("charges", "expected"), [(None, (1,)), ([1, 2], (1, 2)), ("2", None), ([0], None)]
+)
+def test_preset_charges_default_to_singly_charged(charges, expected):
+    overrides = {
+        "positions": [
+            {"label": "base", "delta_da": 0, "ratio_min": 1, "ratio_max": 1},
+            {"label": "heavy", "delta_da": 7, "ratio_min": 0.4, "ratio_max": 0.6},
+        ],
+        "anchor_positions": ["base"],
+        "discriminating_positions": [],
+    }
+    if charges is not None:
+        overrides["charges"] = charges
+    preset = Preset(
+        name="synthetic",
+        description="synthetic",
+        tags=(
+            PresetTag(strategy="delta_mass", name="synthetic", pattern_id="synthetic"),
+        ),
+        combine_mode="single",
+        discovery_overrides=overrides,
+        alignment_overrides={},
+        source="synthetic",
+    )
+    if expected is None:
+        with pytest.raises(ValueError):
+            apply_to_delta_mass_discovery(preset)
+    else:
+        assert apply_to_delta_mass_discovery(preset).charges == expected

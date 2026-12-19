@@ -32,7 +32,7 @@
   const findings = saved => (saved.neutral_losses || []).filter(n => ['supported','ambiguous','unresolved','incomplete','no_peak_bounds','no_spectrum'].includes(n.status));
   const envelopeReason = (reason, saved) => {
     const [code, positions] = (reason || '').split(':');
-    const text = {missing_position:'缺少位置',no_trace:'沒有 XIC',rt_grid_mismatch:'四位置 scan 時間不一致',invalid_observations:'觀測資料無效',insufficient_background:'背景區間資料不足',no_base_signal:'base 沒有淨訊號',nonpositive_core:'核心淨訊號不大於零',mass_below_model:'超出單電荷模型範圍'}[code] || code;
+    const text = {missing_position:'缺少位置',no_trace:'沒有 XIC',rt_grid_mismatch:'四位置 scan 時間不一致',invalid_observations:'觀測資料無效',insufficient_background:'背景區間資料不足',no_base_signal:'base 沒有淨訊號',nonpositive_core:'核心淨訊號不大於零',mass_below_model:'超出模型範圍'}[code] || code;
     return positions ? `${text}：${positions.split(',').map(p => positionName(saved,p)).join(', ')}` : text;
   };
   const envelopeSummary = saved => {
@@ -59,7 +59,7 @@
     const nlResults = saved.neutral_losses || [];
     container.replaceChildren(root);
     root.addEventListener('change', event => event.stopPropagation());
-    root.append(node('h2', `m/z ${mass(saved.base_mz)} · ${number(saved.base_rt_apex_min)} min`));
+    root.append(node('h2', `m/z ${mass(saved.base_mz)} · ${saved.charge}+ · ${number(saved.base_rt_apex_min)} min`));
     if (saved.envelope) {
       const e = saved.envelope, section = node('section', undefined, 'dm-envelope');
       section.setAttribute('aria-label', 'Pt 包絡比較');
@@ -69,7 +69,7 @@
         section.append(table(['位置', '實測（BASE = 100）', '模型預期（BASE = 100）'], e.position_labels.map((label, i) => [labelFor(label), relative(e.observed_relative[i]), relative(e.expected_relative[i])])));
         section.append(node('p', `偏差 ${number(e.spread)}（1 最一致）· C ${e.carbon_count} · 同步 ${e.core_scan_count} scans`, 'dm-note'));
       }
-      section.append(node('p', '單電荷模型；不確認 Pt 身分、不改原候選判定。', 'dm-note'));
+      section.append(node('p', `依 ${saved.charge}+ 換算質量的模型；不確認 Pt 身分、不改原候選判定。`, 'dm-note'));
       root.append(section);
     }
     const massReference = saved.positions.reduce((a,b) => a.delta_da <= b.delta_da ? a : b);
@@ -77,7 +77,7 @@
       if (position === massReference) continue;
       const measured = position.feature_mz != null && massReference.feature_mz != null;
       const gapLabel = saved.positions.length === 2 ? 'Δm/z' : `Δm/z ${labelFor(position.label)} − ${labelFor(massReference.label)}`;
-      const gap = node('p', `${gapLabel}：${measured ? `實測 ${mass(position.feature_mz-massReference.feature_mz)} · ` : ''}設定 ${mass(position.delta_da-massReference.delta_da)}`, 'dm-mass-gap');
+      const gap = node('p', `${gapLabel}：${measured ? `實測 ${mass(position.feature_mz-massReference.feature_mz)} · ` : ''}設定 ${mass((position.delta_da-massReference.delta_da)/saved.charge)}`, 'dm-mass-gap');
       gap.setAttribute('aria-label', gapLabel);
       root.append(gap);
     }

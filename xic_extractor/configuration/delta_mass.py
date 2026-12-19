@@ -49,6 +49,9 @@ class DeltaMassPatternSettings:
     min_base_support: float = 0.25
     shape_reference_position: str = ""
     ratio_reference_position: str = ""
+    charges: tuple[int, ...] = (1,)
+    """Ion charges searched; ``delta_da`` is a neutral mass difference, so a
+    position sits ``delta_da / charge`` above the base in m/z."""
 
 
 @dataclass(frozen=True)
@@ -80,6 +83,13 @@ def validate_delta_mass_pattern(model: DeltaMassPatternSettings) -> None:
         or not set(model.discriminating_positions) <= set(labels)
     ):
         raise ValueError("anchor and discriminating roles must name pattern positions")
+    if (
+        not model.charges
+        or any(isinstance(z, bool) or not isinstance(z, int) for z in model.charges)
+        or any(z < 1 for z in model.charges)
+        or list(model.charges) != sorted(set(model.charges))
+    ):
+        raise ValueError("charges must be unique positive integers in ascending order")
     if model.lowest_position and model.lowest_position not in labels:
         raise ValueError("lowest_position must name a pattern position or be empty")
     if len(set(model.base_support_positions)) != len(

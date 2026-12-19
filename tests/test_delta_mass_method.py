@@ -617,3 +617,55 @@ def test_base_support_uses_pooled_raw_net_heights_without_a_heavy_ratio_gate(
         assert candidate.base_support_status == ("fail" if expected_reason else "pass")
     else:
         assert candidate.base_support_status == "not_required"
+
+
+def test_each_charge_places_positions_at_the_mass_difference_over_the_charge():
+    settings = DeltaMassPatternSettings(
+        pattern_id="synthetic",
+        method_label="synthetic",
+        positions=(
+            DeltaMassPosition("base", 0, 1, 1),
+            DeltaMassPosition("heavy", 7, 0.4, 0.6),
+        ),
+        anchor_positions=("base",),
+        discriminating_positions=(),
+        charges=(1, 2),
+    )
+    result = prepare_delta_mass_candidates(
+        (
+            feature("doubly", 300),
+            feature("doubly-heavy", 303.5, 50),
+            feature("singly", 500),
+            feature("singly-heavy", 507, 50),
+        ),
+        settings,
+        scan_interval_sec=1,
+    )
+    assert [
+        (c.candidate_id, c.charge, c.base_mz, c.positions[1].expected_mz)
+        for c in result.candidates
+    ] == [
+        ("sample|delta|1", 1, 500, 507),
+        ("sample|delta|2", 2, 300, 303.5),
+    ]
+    assert [p.delta_da for p in result.candidates[1].positions] == [0, 7]
+
+
+@pytest.mark.parametrize("charges", [(), (0,), (2, 1), (1, 1), (True,), (1.0,)])
+def test_charges_are_unique_ascending_positive_integers(charges):
+    from xic_extractor.configuration.delta_mass import validate_delta_mass_pattern
+
+    with pytest.raises(ValueError):
+        validate_delta_mass_pattern(
+            DeltaMassPatternSettings(
+                pattern_id="synthetic",
+                method_label="synthetic",
+                positions=(
+                    DeltaMassPosition("base", 0, 1, 1),
+                    DeltaMassPosition("heavy", 7, 0.4, 0.6),
+                ),
+                anchor_positions=("base",),
+                discriminating_positions=(),
+                charges=charges,
+            )
+        )

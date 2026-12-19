@@ -65,13 +65,18 @@ def _expected(carbon: int, chlorine: int, sulfur: int) -> tuple[float, ...]:
 
 
 def compare_pt_envelope(
-    traces: tuple[EnvelopeTrace, ...], *, base_mz: float, rt_apex_min: float
+    traces: tuple[EnvelopeTrace, ...],
+    *,
+    base_mz: float,
+    rt_apex_min: float,
+    charge: int = 1,
 ) -> PtEnvelopeComparison:
     """Compare four nominal positions using one base-defined half-height core.
 
     The local apex search is +/-10 seconds and background is the lower median
     of the available +/-20..30 second flanks (at least three scans per flank).
-    Carbon count uses the diagnostic's coarse (M - Pt - Cl - S)/14 bound.
+    Carbon count uses the diagnostic's coarse (M - Pt - Cl - S)/14 bound, with
+    M the base m/z times the ion charge.
     These are fixed review measurement conventions, not detection thresholds.
     """
     by_label = {trace.label: trace for trace in traces}
@@ -139,7 +144,7 @@ def compare_pt_envelope(
     best: tuple[float, str, int, tuple[float, ...]] | None = None
     for name, chlorine, sulfur in _MODELS:
         remaining_mass = (
-            base_mz - 195 - chlorine * 34.968852682 - sulfur * 31.9720711744
+            base_mz * charge - 195 - chlorine * 34.968852682 - sulfur * 31.9720711744
         )
         if remaining_mass < 0:
             continue

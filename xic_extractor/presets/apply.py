@@ -189,6 +189,9 @@ def apply_to_delta_mass_discovery(preset: Preset) -> DeltaMassPatternSettings:
         if not isinstance(value, list) or any(not isinstance(v, str) for v in value):
             raise PresetError(f"{key} must be an array of labels")
         roles[key] = tuple(value)
+    charges = overrides.get("charges", [1])
+    if not isinstance(charges, list):
+        raise PresetError("charges must be an array of ion charges")
     tag = next(t for t in preset.tags if t.strategy == "delta_mass")
     assert tag.pattern_id is not None
     pattern = DeltaMassPatternSettings(
@@ -221,6 +224,7 @@ def apply_to_delta_mass_discovery(preset: Preset) -> DeltaMassPatternSettings:
         min_background_sigma=_positive_float_setting(
             overrides, "min_background_sigma", 5
         ),
+        charges=tuple(charges),
     )
     validate_delta_mass_pattern(pattern)
     return pattern

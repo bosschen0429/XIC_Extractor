@@ -37,6 +37,10 @@ def assess_review_neutral_losses(
 ) -> tuple[ReviewNlPosition, ...]:
     """Use saved peak bounds and the existing mass/precursor/relation owners.
 
+    ``settings`` and ``seeds`` are those of the candidate's charge: their
+    losses are m/z shifts, the neutral loss over the charge. The answer names
+    the neutral loss.
+
     ``features`` are the candidate sample's detected features with RT bounds.
     """
     results = []
@@ -69,7 +73,7 @@ def assess_review_neutral_losses(
                     ReviewNlPosition(
                         position.label,
                         profile.tag,
-                        profile.neutral_loss_da,
+                        profile.neutral_loss_da * candidate.charge,
                         "no_peak_bounds",
                         (),
                         (),
@@ -163,7 +167,7 @@ def assess_review_neutral_losses(
                 ReviewNlPosition(
                     position.label,
                     profile.tag,
-                    profile.neutral_loss_da,
+                    profile.neutral_loss_da * candidate.charge,
                     status,
                     related,
                     tuple(matches),
