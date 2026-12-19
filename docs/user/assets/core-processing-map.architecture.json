@@ -43,7 +43,7 @@
         {
           "path": "xic_extractor/extraction/target_extraction.py",
           "line": 232,
-          "end_line": 286
+          "end_line": 283
         },
         {
           "path": "xic_extractor/applications/targeted/application.py",

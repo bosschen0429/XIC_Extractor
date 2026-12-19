@@ -72,7 +72,7 @@ $$\text{canonical} = \max\bigl(0,\ \text{Gaussian}(\text{raw}) - \max(0,\ \text{
 
 | 先驗 | 來源 | 現行用法 |
 | --- | --- | --- |
-| **目標 RT** | Target list | 決定初次讀取範圍（參考位置前後各 3 分鐘）與候選比較的參考位置，見 [Targeted](targeted.md#選峰與量測規則) |
+| **目標 RT** | Target list | 決定找峰範圍（參考位置前後各 3 分鐘）與候選比較的參考位置，見 [Targeted](targeted.md#選峰與量測規則) |
 | **同針 ISTD** | 同一針已選定的配對內標 | 以實測偏移修正分析物的參考位置；報告時確認或排除 |
 | **跨針 RT** | 同組其他針的成員 | 預測 [Backfill 的查詢位置與容差](alignment.md#預測位置與搜尋規則) |
 | **洗脫順序** | 同質量鄰峰在各針的前後位次 | 阻擋錯併；Backfill 找到伴侶峰時改量正確側 |
