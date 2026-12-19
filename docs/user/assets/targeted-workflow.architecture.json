@@ -7,8 +7,8 @@
     "quality_profile": "showcase",
     "output": "output/core-map-review/targeted-workflow.html",
     "repository": {
-      "url": "https://github.com/Chao-hu-Lab/XIC_Extractor.git",
-      "revision": "6d8cd57b920abc465f1b1e6a80d983d2c0b355ae",
+      "url": "https://github.com/bosschen0429/XIC_Extractor.git",
+      "revision": "cd576c162c9d4dbf1272ea0da2eeb9c5c0a030d7",
       "link_mode": "web"
     }
   },
@@ -29,8 +29,8 @@
       "sources": [
         {
           "path": "docs/user/targeted.md",
-          "line": 15,
-          "end_line": 27
+          "line": 5,
+          "end_line": 14
         }
       ]
     },
@@ -50,8 +50,13 @@
       "sources": [
         {
           "path": "docs/user/targeted.md",
-          "line": 15,
-          "end_line": 27
+          "line": 11,
+          "end_line": 13
+        },
+        {
+          "path": "docs/user/targeted.md",
+          "line": 128,
+          "end_line": 161
         }
       ]
     },
@@ -71,13 +76,13 @@
       "sources": [
         {
           "path": "docs/user/targeted.md",
-          "line": 15,
-          "end_line": 27
+          "line": 14,
+          "end_line": 14
         },
         {
           "path": "xic_extractor/applications/targeted/application.py",
-          "line": 86,
-          "end_line": 139
+          "line": 84,
+          "end_line": 129
         }
       ]
     },
@@ -96,14 +101,14 @@
       ],
       "sources": [
         {
-          "path": "docs/product/shared-processing-kernel.md",
-          "line": 37,
-          "end_line": 51
+          "path": "docs/product/domain-glossary.md",
+          "line": 7,
+          "end_line": 13
         },
         {
           "path": "xic_extractor/alignment/completion.py",
-          "line": 805,
-          "end_line": 840
+          "line": 186,
+          "end_line": 202
         }
       ]
     },
@@ -123,8 +128,8 @@
       "sources": [
         {
           "path": "docs/user/targeted.md",
-          "line": 41,
-          "end_line": 55
+          "line": 35,
+          "end_line": 66
         }
       ]
     },
@@ -144,13 +149,13 @@
       "sources": [
         {
           "path": "docs/user/targeted.md",
-          "line": 29,
-          "end_line": 39
+          "line": 16,
+          "end_line": 33
         },
         {
-          "path": "docs/product/xic-inspector.md",
-          "line": 1,
-          "end_line": 25
+          "path": "docs/product/inputs-and-review.md",
+          "line": 111,
+          "end_line": 132
         }
       ]
     },
@@ -170,8 +175,13 @@
       "sources": [
         {
           "path": "docs/user/targeted.md",
-          "line": 15,
-          "end_line": 27
+          "line": 165,
+          "end_line": 176
+        },
+        {
+          "path": "xic_extractor/applications/targeted/application.py",
+          "line": 106,
+          "end_line": 128
         }
       ]
     }

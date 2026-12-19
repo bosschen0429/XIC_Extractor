@@ -7,8 +7,8 @@
     "quality_profile": "showcase",
     "output": "output/core-map-review/raw-matrix-journey.html",
     "repository": {
-      "url": "https://github.com/Chao-hu-Lab/XIC_Extractor.git",
-      "revision": "6d8cd57b920abc465f1b1e6a80d983d2c0b355ae",
+      "url": "https://github.com/bosschen0429/XIC_Extractor.git",
+      "revision": "cd576c162c9d4dbf1272ea0da2eeb9c5c0a030d7",
       "link_mode": "web"
     }
   },
@@ -30,12 +30,7 @@
         {
           "path": "README.md",
           "line": 1,
-          "end_line": 7
-        },
-        {
-          "path": "docs/user/concepts.md",
-          "line": 29,
-          "end_line": 39
+          "end_line": 8
         }
       ]
     },
@@ -55,13 +50,8 @@
       "sources": [
         {
           "path": "docs/product/discovery.md",
-          "line": 710,
-          "end_line": 719
-        },
-        {
-          "path": "docs/product/shared-processing-kernel.md",
-          "line": 123,
-          "end_line": 138
+          "line": 3,
+          "end_line": 24
         }
       ]
     },
@@ -80,14 +70,19 @@
       ],
       "sources": [
         {
-          "path": "docs/architecture/README.md",
-          "line": 49,
-          "end_line": 73
+          "path": "docs/product/discovery.md",
+          "line": 41,
+          "end_line": 47
+        },
+        {
+          "path": "xic_extractor/acquisition/physical_capture.py",
+          "line": 48,
+          "end_line": 183
         },
         {
           "path": "xic_extractor/peak_detection/observations.py",
-          "line": 143,
-          "end_line": 267
+          "line": 25,
+          "end_line": 59
         }
       ]
     },
@@ -106,14 +101,14 @@
       ],
       "sources": [
         {
-          "path": "xic_extractor/peak_detection/physical_peak_models.py",
-          "line": 94,
-          "end_line": 214
+          "path": "xic_extractor/peak_detection/physical_peak_segments.py",
+          "line": 55,
+          "end_line": 195
         },
         {
-          "path": "docs/product/shared-processing-kernel.md",
-          "line": 89,
-          "end_line": 104
+          "path": "xic_extractor/peak_detection/physical_peak_answer.py",
+          "line": 178,
+          "end_line": 335
         }
       ]
     },
@@ -132,9 +127,14 @@
       ],
       "sources": [
         {
-          "path": "docs/product/shared-processing-kernel.md",
-          "line": 132,
-          "end_line": 173
+          "path": "docs/product/alignment.md",
+          "line": 14,
+          "end_line": 20
+        },
+        {
+          "path": "docs/product/alignment.md",
+          "line": 71,
+          "end_line": 87
         }
       ]
     },
@@ -153,14 +153,14 @@
       ],
       "sources": [
         {
-          "path": "docs/product/shared-processing-kernel.md",
-          "line": 175,
-          "end_line": 193
+          "path": "docs/product/quant-matrix.md",
+          "line": 24,
+          "end_line": 38
         },
         {
           "path": "xic_extractor/alignment/completion.py",
-          "line": 841,
-          "end_line": 865
+          "line": 203,
+          "end_line": 215
         }
       ]
     },
@@ -180,13 +180,13 @@
       "sources": [
         {
           "path": "docs/user/untargeted.md",
-          "line": 71,
-          "end_line": 88
+          "line": 123,
+          "end_line": 133
         },
         {
           "path": "docs/product/quant-matrix.md",
-          "line": 26,
-          "end_line": 35
+          "line": 40,
+          "end_line": 45
         }
       ]
     },
@@ -206,13 +206,8 @@
       "sources": [
         {
           "path": "docs/product/discovery.md",
-          "line": 410,
-          "end_line": 424
-        },
-        {
-          "path": "docs/product/discovery.md",
-          "line": 674,
-          "end_line": 684
+          "line": 55,
+          "end_line": 66
         }
       ]
     },
@@ -231,14 +226,14 @@
       ],
       "sources": [
         {
-          "path": "docs/product/discovery.md",
-          "line": 418,
-          "end_line": 421
+          "path": "docs/architecture/README.md",
+          "line": 19,
+          "end_line": 19
         },
         {
           "path": "docs/user/untargeted.md",
-          "line": 18,
-          "end_line": 30
+          "line": 17,
+          "end_line": 20
         }
       ]
     }

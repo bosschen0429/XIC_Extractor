@@ -7,8 +7,8 @@
     "quality_profile": "showcase",
     "output": "output/core-map-review/evidence-decisions.html",
     "repository": {
-      "url": "https://github.com/Chao-hu-Lab/XIC_Extractor.git",
-      "revision": "6d8cd57b920abc465f1b1e6a80d983d2c0b355ae",
+      "url": "https://github.com/bosschen0429/XIC_Extractor.git",
+      "revision": "cd576c162c9d4dbf1272ea0da2eeb9c5c0a030d7",
       "link_mode": "web"
     }
   },
@@ -28,14 +28,14 @@
       ],
       "sources": [
         {
-          "path": "docs/product/shared-processing-kernel.md",
-          "line": 89,
-          "end_line": 104
+          "path": "xic_extractor/peak_detection/physical_peak_segments.py",
+          "line": 55,
+          "end_line": 195
         },
         {
-          "path": "xic_extractor/peak_detection/physical_peak_models.py",
-          "line": 94,
-          "end_line": 214
+          "path": "xic_extractor/peak_detection/physical_peak_answer.py",
+          "line": 178,
+          "end_line": 335
         }
       ]
     },
@@ -54,9 +54,9 @@
       ],
       "sources": [
         {
-          "path": "docs/product/shared-processing-kernel.md",
-          "line": 132,
-          "end_line": 144
+          "path": "docs/product/alignment.md",
+          "line": 14,
+          "end_line": 20
         }
       ]
     },
@@ -75,9 +75,9 @@
       ],
       "sources": [
         {
-          "path": "docs/product/shared-processing-kernel.md",
-          "line": 154,
-          "end_line": 173
+          "path": "docs/product/alignment.md",
+          "line": 71,
+          "end_line": 87
         }
       ]
     },
@@ -96,14 +96,14 @@
       ],
       "sources": [
         {
-          "path": "docs/product/shared-processing-kernel.md",
-          "line": 105,
-          "end_line": 119
+          "path": "xic_extractor/alignment/result/scientific_alignment.py",
+          "line": 62,
+          "end_line": 127
         },
         {
           "path": "xic_extractor/alignment/completion.py",
-          "line": 432,
-          "end_line": 460
+          "line": 156,
+          "end_line": 171
         }
       ]
     },
@@ -122,14 +122,14 @@
       ],
       "sources": [
         {
-          "path": "docs/product/shared-processing-kernel.md",
-          "line": 175,
-          "end_line": 193
+          "path": "docs/product/quant-matrix.md",
+          "line": 24,
+          "end_line": 38
         },
         {
           "path": "xic_extractor/alignment/cell_decision/owner.py",
-          "line": 294,
-          "end_line": 375
+          "line": 146,
+          "end_line": 258
         }
       ]
     },
@@ -149,8 +149,8 @@
       "sources": [
         {
           "path": "docs/product/quant-matrix.md",
-          "line": 11,
-          "end_line": 35
+          "line": 13,
+          "end_line": 45
         }
       ]
     },
@@ -169,9 +169,14 @@
       ],
       "sources": [
         {
-          "path": "docs/product/shared-processing-kernel.md",
-          "line": 109,
-          "end_line": 119
+          "path": "docs/product/quant-matrix.md",
+          "line": 24,
+          "end_line": 38
+        },
+        {
+          "path": "xic_extractor/alignment/cell_decision/owner.py",
+          "line": 35,
+          "end_line": 42
         }
       ]
     },
@@ -190,9 +195,14 @@
       ],
       "sources": [
         {
-          "path": "docs/product/shared-processing-kernel.md",
-          "line": 175,
-          "end_line": 204
+          "path": "docs/product/domain-glossary.md",
+          "line": 12,
+          "end_line": 13
+        },
+        {
+          "path": "docs/product/quant-matrix.md",
+          "line": 13,
+          "end_line": 22
         }
       ]
     }
