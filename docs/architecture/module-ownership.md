@@ -51,6 +51,15 @@
 ## 證據與決策入口
 
 - `peak_detection.evidence_semantics` 角色中立，Targeted 與 Alignment 共用。
+- **改單針辨峰**：依要改的問題選模組，規則見 [Signal Processing](../product/signal-processing.md)。四者只往下依賴：訊號 ← 峰段 ← 切谷與回答。
+
+  | 要改什麼 | 模組（`peak_detection/`） |
+  | --- | --- |
+  | 輸入檢查、canonical signal、背景對比 | [`physical_peak_signal`](../../xic_extractor/peak_detection/physical_peak_signal.py) |
+  | 一條 XIC 有哪些峰段、哪些合格；底層找峰與切谷在 `chrom_peak_segments` | [`physical_peak_segments`](../../xic_extractor/peak_detection/physical_peak_segments.py) |
+  | 已知位置時如何切開相連的峰；位置由 `alignment/` 預測 | [`physical_peak_located_valley`](../../xic_extractor/peak_detection/physical_peak_located_valley.py) |
+  | 查詢回答哪一段、面積與高度 | [`physical_peak_answer`](../../xic_extractor/peak_detection/physical_peak_answer.py) |
+
 - **改儲存格能否定量**：從共用 [cell decision](../../xic_extractor/alignment/cell_decision/owner.py) 著手。
 - **改 Targeted 是否報告或計數**：從 [`targeted_product_projection`](../../xic_extractor/extraction/targeted_product_projection.py)（角色與 paired-ISTD）與 [`targeted_report`](../../xic_extractor/extraction/targeted_report.py)（全批套用）著手；writer 只消費報告（見 [Writer Authority](../product/quant-matrix.md#writer-authority)）。
 - **Targeted 選峰與評分**：`TargetedBatchContext.select` 選實體峰段，`TargetedCandidateAssessment.score_selected_segment` 對可量測候選評分但保留該選定段；`physical_peak_candidate_adapter.answer_selected_physical_candidate` 綁定候選與峰段，`candidate_scoring` 負責評分摘要。

@@ -15,14 +15,14 @@ from tests.discovery_physical_measurement_fixtures import measured_peak_evaluati
 from xic_extractor.discovery.ion_grouping import build_discovery_ions
 from xic_extractor.discovery.ms1_capture import capture_ms1_peaks
 from xic_extractor.peak_detection.chrom_peak_segments import local_apex_prominence
-from xic_extractor.peak_detection.physical_peak_evaluation import (
+from xic_extractor.peak_detection.physical_peak_answer import (
     evaluate_physical_peak,
-    prepare_physical_signal,
     unique_physical_segment_at_rt,
 )
 from xic_extractor.peak_detection.physical_peak_models import (
     DISCOVERY_PHYSICAL_PEAK_POINT_POLICY,
 )
+from xic_extractor.peak_detection.physical_peak_signal import prepare_physical_signal
 
 
 def test_discovery_tail_event_selects_its_raw_peak_beyond_quantitative_return():

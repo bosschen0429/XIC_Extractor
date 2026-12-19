@@ -23,8 +23,10 @@ def test_completed_result_preserves_selected_candidate_through_workbook(
     from xic_extractor.configuration.signal_processing_profile import (
         resolve_signal_processing_profile,
     )
-    from xic_extractor.peak_detection.physical_peak_evaluation import (
+    from xic_extractor.peak_detection.physical_peak_segments import (
         enumerate_physical_segment_universe,
+    )
+    from xic_extractor.peak_detection.physical_peak_signal import (
         prepare_physical_signal,
     )
     from xic_extractor.spectra.ms2_scan_models import Ms2Window
@@ -159,8 +161,10 @@ def test_no_selected_candidate_preserves_window_and_unavailability(has_signal) -
     from xic_extractor.peak_detection.physical_peak_candidate_adapter import (
         answer_selected_physical_candidate,
     )
-    from xic_extractor.peak_detection.physical_peak_evaluation import (
+    from xic_extractor.peak_detection.physical_peak_segments import (
         enumerate_physical_segment_universe,
+    )
+    from xic_extractor.peak_detection.physical_peak_signal import (
         prepare_physical_signal,
     )
 

@@ -17,12 +17,12 @@ from xic_extractor.configuration.mass_recalibration import (
 from xic_extractor.configuration.signal_processing_profile import (
     SignalProcessingProfile,
 )
-from xic_extractor.peak_detection.physical_peak_evaluation import (
+from xic_extractor.peak_detection.physical_peak_models import PreparedSignal
+from xic_extractor.peak_detection.physical_peak_segments import (
     enumerate_physical_segment_universe,
     physical_peak_support_failures_at_reference,
-    prepare_physical_signal,
 )
-from xic_extractor.peak_detection.physical_peak_models import PreparedSignal
+from xic_extractor.peak_detection.physical_peak_signal import prepare_physical_signal
 from xic_extractor.processing_identity import (
     build_local_acquisition_source_identity,
 )

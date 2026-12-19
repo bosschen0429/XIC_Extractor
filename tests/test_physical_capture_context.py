@@ -38,15 +38,16 @@ def test_overlapping_queries_share_peak_population_and_prepare_once(monkeypatch)
         "measure": 0,
         "descriptor": 0,
     }
-    from xic_extractor.peak_detection import physical_peak_evaluation as owner
+    from xic_extractor.peak_detection import physical_peak_answer as answer
     from xic_extractor.peak_detection import physical_peak_population as population
+    from xic_extractor.peak_detection import physical_peak_segments as segments
 
     prepare = population.prepare_physical_signal
 
-    enumerate_segments = owner.enumerate_physical_segment_universe
+    enumerate_segments = segments.enumerate_physical_segment_universe
     raw_split = physical_capture.discovery_raw_peak_components
-    measure = owner.measure_chrom_peak_components
-    descriptor = owner._physical_raw_descriptor_projection
+    measure = segments.measure_chrom_peak_components
+    descriptor = answer._physical_raw_descriptor_projection
 
     def counted_raw_split(*args, **kwargs):
         counts["raw_split"] += 1
@@ -64,9 +65,10 @@ def test_overlapping_queries_share_peak_population_and_prepare_once(monkeypatch)
         physical_capture, "discovery_raw_peak_components", counted_raw_split
     )
     monkeypatch.setattr(population, "discovery_raw_peak_components", counted_raw_split)
-    monkeypatch.setattr(owner, "measure_chrom_peak_components", counted_measure)
+    for module in (segments, answer):
+        monkeypatch.setattr(module, "measure_chrom_peak_components", counted_measure)
     monkeypatch.setattr(
-        owner, "_physical_raw_descriptor_projection", counted_descriptor
+        answer, "_physical_raw_descriptor_projection", counted_descriptor
     )
 
     def counted_prepare(*args, **kwargs):
@@ -78,7 +80,9 @@ def test_overlapping_queries_share_peak_population_and_prepare_once(monkeypatch)
         return enumerate_segments(*args, **kwargs)
 
     monkeypatch.setattr(population, "prepare_physical_signal", counted_prepare)
-    monkeypatch.setattr(owner, "enumerate_physical_segment_universe", counted_enumerate)
+    monkeypatch.setattr(
+        answer, "enumerate_physical_segment_universe", counted_enumerate
+    )
     monkeypatch.setattr(
         population, "enumerate_physical_segment_universe", counted_enumerate
     )

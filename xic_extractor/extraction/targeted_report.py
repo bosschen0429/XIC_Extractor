@@ -179,7 +179,7 @@ def _apply_paired_istd_positions(
     neutral-loss support, with its measurement kept as a diagnostic event.
     """
     from xic_extractor.extraction.target_extraction import current_target_reference_rt
-    from xic_extractor.peak_detection.physical_peak_evaluation import (
+    from xic_extractor.peak_detection.physical_peak_segments import (
         physical_peak_support_failures_at_reference,
     )
 

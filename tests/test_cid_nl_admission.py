@@ -12,7 +12,7 @@ from tests.cid_nl_raw_fixture import (
 )
 from tests.cid_nl_runtime_fixtures import install_runtime_raws, persisted_sample
 from tests.discovery_store_fixtures import SampleRecords, write_discovery
-from tests.physical_peak_evaluation_fixtures import (
+from tests.physical_peak_fixtures import (
     _overlapping_triplet_trace,
 )
 from tests.untargeted_partition_fixtures import children_of, project_composed_child

@@ -72,9 +72,11 @@ from xic_extractor.peak_detection.physical_peak_equivalence import (
     compare_physical_peak_views,
     physical_peak_view_from_observation,
 )
-from xic_extractor.peak_detection.physical_peak_evaluation import (
-    PHYSICAL_PEAK_UNLOCATED_BACKFILL_POLICY,
+from xic_extractor.peak_detection.physical_peak_located_valley import (
     located_valley_lobe,
+)
+from xic_extractor.peak_detection.physical_peak_models import (
+    PHYSICAL_PEAK_UNLOCATED_BACKFILL_POLICY,
 )
 from xic_extractor.samples.metadata import SampleMetadata
 

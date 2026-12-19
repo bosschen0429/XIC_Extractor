@@ -15,11 +15,9 @@ from xic_extractor.alignment.grouping_workflow import (
     reject_inconsistent_groups,
     shape_consistency,
 )
-from xic_extractor.peak_detection.physical_peak_evaluation import (
-    PHYSICAL_PEAK_POINT_POLICY,
-    evaluate_physical_peak,
-    prepare_physical_signal,
-)
+from xic_extractor.peak_detection.physical_peak_answer import evaluate_physical_peak
+from xic_extractor.peak_detection.physical_peak_models import PHYSICAL_PEAK_POINT_POLICY
+from xic_extractor.peak_detection.physical_peak_signal import prepare_physical_signal
 
 _RT = np.round(np.arange(5.0, 9.0, 0.02), 4)
 

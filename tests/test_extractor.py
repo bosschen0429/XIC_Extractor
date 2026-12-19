@@ -1112,7 +1112,7 @@ def test_formal_target_drops_selection_when_final_physical_owner_is_unavailable(
     from xic_extractor.peak_detection import (
         physical_peak_candidate_adapter as physical_owner,
     )
-    from xic_extractor.peak_detection.physical_peak_evaluation import (
+    from xic_extractor.peak_detection.physical_peak_answer import (
         answer_physical_peak_question,
         mint_physical_peak_question,
     )

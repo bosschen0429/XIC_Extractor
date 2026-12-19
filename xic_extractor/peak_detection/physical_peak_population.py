@@ -14,13 +14,10 @@ import numpy as np
 from xic_extractor.configuration.signal_processing_profile import (
     SignalProcessingProfile,
 )
-from xic_extractor.peak_detection.physical_peak_evaluation import (
+from xic_extractor.peak_detection.physical_peak_answer import (
     answer_physical_peak_question,
-    discovery_raw_peak_components,
     earliest_physical_segment_at_rt,
-    enumerate_physical_segment_universe,
     mint_physical_peak_question,
-    prepare_physical_signal,
 )
 from xic_extractor.peak_detection.physical_peak_models import (
     DISCOVERY_PHYSICAL_PEAK_POINT_POLICY,
@@ -32,6 +29,11 @@ from xic_extractor.peak_detection.physical_peak_models import (
     PreparedSignalResult,
     RawPeakComponent,
 )
+from xic_extractor.peak_detection.physical_peak_segments import (
+    discovery_raw_peak_components,
+    enumerate_physical_segment_universe,
+)
+from xic_extractor.peak_detection.physical_peak_signal import prepare_physical_signal
 
 
 @dataclass(frozen=True, slots=True)

@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from tests.physical_peak_evaluation_fixtures import (
+from tests.physical_peak_fixtures import (
     _context_sensitive_trace,
     _overlapping_triplet_trace,
     _short_peak_with_separate_noise_hits,
@@ -18,13 +18,9 @@ from xic_extractor.configuration.signal_processing_profile import (
     SignalProcessingProfile,
 )
 from xic_extractor.peak_detection.models import PeakCandidatesResult
+from xic_extractor.peak_detection.physical_peak_answer import evaluate_physical_peak
 from xic_extractor.peak_detection.physical_peak_candidate_adapter import (
     physical_candidates_result,
-)
-from xic_extractor.peak_detection.physical_peak_evaluation import (
-    enumerate_physical_segment_universe,
-    evaluate_physical_peak,
-    prepare_physical_signal,
 )
 from xic_extractor.peak_detection.physical_peak_models import (
     DISCOVERY_PHYSICAL_PEAK_POINT_POLICY,
@@ -38,6 +34,10 @@ from xic_extractor.peak_detection.physical_peak_models import (
 from xic_extractor.peak_detection.physical_peak_population import (
     measure_physical_peak_population,
 )
+from xic_extractor.peak_detection.physical_peak_segments import (
+    enumerate_physical_segment_universe,
+)
+from xic_extractor.peak_detection.physical_peak_signal import prepare_physical_signal
 from xic_extractor.peak_detection.scoring_metrics import noise_shape_severity
 from xic_extractor.peak_detection.signal_quality import is_provisional_peak_shape
 
@@ -337,7 +337,7 @@ def test_unreliable_location_evaluates_unique_acquired_peak() -> None:
 
 
 def test_unavailable_prepared_signal_keeps_live_asls_intermediate(monkeypatch) -> None:
-    import xic_extractor.peak_detection.physical_peak_evaluation as owner
+    import xic_extractor.peak_detection.physical_peak_signal as owner
 
     rt = np.linspace(0.0, 2.0, 31)
     raw = np.ones(len(rt))
@@ -499,7 +499,7 @@ def test_isolated_one_or_two_scan_pulses_do_not_supply_complete_peak_evidence(
     rt = np.linspace(0.0, 3.0, 31)
     raw = np.zeros_like(rt)
     raw[15 : 15 + positive_points] = 1000.0
-    from xic_extractor.peak_detection.physical_peak_evaluation import (
+    from xic_extractor.peak_detection.physical_peak_segments import (
         enumerate_physical_segment_universe,
         physical_peak_support_failures_at_reference,
     )

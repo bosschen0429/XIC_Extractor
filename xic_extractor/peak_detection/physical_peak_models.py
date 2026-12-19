@@ -18,7 +18,12 @@ PHYSICAL_PEAK_ENVELOPE_POLICY = "localized_total_envelope"
 PHYSICAL_PEAK_NO_SELECTION_POLICY = "no_selected_physical_segment"
 PHYSICAL_PEAK_BACKFILL_POLICY = "sample_local_background_qualified_peak_in_context"
 PHYSICAL_PEAK_UNLOCATED_BACKFILL_POLICY = "backfill_localization_unreliable"
+PHYSICAL_PEAK_BACKFILL_POLICIES = frozenset(
+    {PHYSICAL_PEAK_BACKFILL_POLICY, PHYSICAL_PEAK_UNLOCATED_BACKFILL_POLICY}
+)
 DISCOVERY_PHYSICAL_PEAK_POINT_POLICY = "background_qualified_peak_contains_query"
+LOCATED_VALLEY_EVIDENCE = "located_valley"
+"""Marks the two sides of a segment cut at a located valley."""
 
 
 @dataclass(frozen=True, slots=True)

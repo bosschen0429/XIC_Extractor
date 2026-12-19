@@ -9,10 +9,10 @@ from xic_extractor.peak_detection.candidate_scoring import score_candidate
 from xic_extractor.peak_detection.physical_peak_candidate_adapter import (
     physical_candidates_result,
 )
-from xic_extractor.peak_detection.physical_peak_evaluation import (
+from xic_extractor.peak_detection.physical_peak_segments import (
     enumerate_physical_segment_universe,
-    prepare_physical_signal,
 )
+from xic_extractor.peak_detection.physical_peak_signal import prepare_physical_signal
 
 
 @pytest.mark.parametrize(

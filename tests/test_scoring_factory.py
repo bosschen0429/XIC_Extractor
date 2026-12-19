@@ -25,9 +25,7 @@ from xic_extractor.peak_detection.models import (
 from xic_extractor.peak_detection.ms1_morphology import (
     compute_shape_metrics,
 )
-from xic_extractor.peak_detection.physical_peak_evaluation import (
-    prepare_physical_signal,
-)
+from xic_extractor.peak_detection.physical_peak_signal import prepare_physical_signal
 from xic_extractor.peak_detection.signal_quality import (
     candidate_signal_quality,
     short_scale_noise_sigma,
@@ -204,7 +202,7 @@ def test_missing_prepared_shape_keeps_quality_unknown(
 def test_scoring_contexts_share_physical_baseline_and_raw_noise(
     monkeypatch, window_points
 ):
-    import xic_extractor.peak_detection.physical_peak_evaluation as physical_owner
+    import xic_extractor.peak_detection.physical_peak_signal as physical_owner
 
     rt = np.linspace(0.0, 2.0, 301)
     raw = _gaussian(rt) + np.random.default_rng(42).normal(0.0, 1.0, len(rt))
@@ -249,7 +247,7 @@ def test_scoring_contexts_share_physical_baseline_and_raw_noise(
     ["asls_failure", "physical_smoothing_failure", "nonpositive_raw", "restored"],
 )
 def test_missing_baseline_never_triggers_another_solve(monkeypatch, absence):
-    import xic_extractor.peak_detection.physical_peak_evaluation as physical_owner
+    import xic_extractor.peak_detection.physical_peak_signal as physical_owner
 
     rt = np.linspace(0.0, 2.0, 31)
     raw = _gaussian(rt)

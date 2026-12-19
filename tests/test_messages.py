@@ -17,10 +17,8 @@ from xic_extractor.output.messages import (
     build_diagnostic_records,
 )
 from xic_extractor.peak_detection.models import PeakDetectionResult, PeakResult
-from xic_extractor.peak_detection.physical_peak_evaluation import (
-    evaluate_physical_peak,
-    prepare_physical_signal,
-)
+from xic_extractor.peak_detection.physical_peak_answer import evaluate_physical_peak
+from xic_extractor.peak_detection.physical_peak_signal import prepare_physical_signal
 
 
 def test_selected_candidate_warn_token_keeps_measured_loss_error() -> None:

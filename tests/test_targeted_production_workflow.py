@@ -19,10 +19,8 @@ from xic_extractor.applications.targeted.application import (
     build_targeted_application_request,
 )
 from xic_extractor.extraction import targeted_report
-from xic_extractor.peak_detection.physical_peak_evaluation import (
-    evaluate_physical_peak,
-    prepare_physical_signal,
-)
+from xic_extractor.peak_detection.physical_peak_answer import evaluate_physical_peak
+from xic_extractor.peak_detection.physical_peak_signal import prepare_physical_signal
 from xic_extractor.spectra.ms2_scan_models import Ms2Scan, Ms2ScanEvent
 
 

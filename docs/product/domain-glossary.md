@@ -25,6 +25,11 @@ Matrix Curation 與 Statistics 在已發布 Matrix 下游，只讀上游輸出�
 | 詞彙 | 定義 |
 | --- | --- |
 | `Trace` | 單一 m/z 視窗在 retention time 上的強度序列（即 XIC）。 |
+| 洗脫事件（elution event） | 一個離子離開層析管柱一次所留下的訊號：強度上升再回落一次。單針辨峰要回答的是一條 XIC 裡有幾個，現行程式以合格峰段近似（見 [Signal Processing](signal-processing.md)）。不同於 CID-NL 的 `event`（單次 NL 掃描）。 |
+| 峰段（segment） | 程式在一條 XIC 上切出的一段，有峰頂、兩端與面積（`PhysicalSegment`）。切法由呼叫端指定，尚未代表選中或合格。 |
+| 單針證據 | 只來自這條 XIC 的訊號、背景與雜訊，用來判斷有幾個峰段、哪些合格。 |
+| 具名先驗 | 來自這條 XIC 以外、可指明來源的位置資訊：目標 RT、同針 ISTD、跨針 RT、洗脫順序。指出該找哪一個峰，不是訊號存在的證據。 |
+| 定位切谷（located valley） | 已知另一個峰該在的位置時，把單針切不開的相連兩峰在實測谷底切開；與只靠單針訊號的可分離谷底（separable valley）不同。 |
 | `Discovery ion` / `peak` / `event` | 單樣本中依實測 MS1 離子（`xic_mz`）歸組的 NL 事件群 / 該 XIC 上的單一實體 MS1 峰（`peak_id`、`peak_mz`、`status`）/ 單一嚴格 NL 掃描事件。 |
 | `owner` | 通過資格的樣本內 MS1 實體峰（`SampleLocalMS1Owner`），為 Alignment 對齊的基本單位。也用於指稱模組責任與決策權擁有者。 |
 | `band` | 在同一母離子 m/z 範圍內、沿注射順序連結而成的峰序列（每針至多一峰），為最終分群前的中間結構。 |
@@ -87,7 +92,7 @@ Matrix Curation 與 Statistics 在已發布 Matrix 下游，只讀上游輸出�
 
 `physical` 指 MS1 實測離子或色層峰本體（相對於 MS2/CID-NL 證據），絕不暗示化學鑑定：
 - **physical peak**（`PeakObservation`）：MS1 峰物件本身。
-- **`peak_detection/physical_peak_*`**：在 XIC 上偵測與審查該峰的步驟。
+- **`peak_detection/physical_peak_*`**：從一條 XIC 準備訊號、找出合格峰段、依已知位置切谷，到回答並量測該峰的步驟（分工見 [Module Ownership](../architecture/module-ownership.md#證據與決策入口)）。
 - **`physical_mz`**：量測該峰所用的 MS1 實測質量（不同於重播 MS2 證據的母離子鍵）。
 
 ### 保留既有拼法（因已持久化或屬公開介面）

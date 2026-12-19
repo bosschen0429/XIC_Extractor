@@ -44,10 +44,10 @@ from xic_extractor.output.messages import (
     build_diagnostic_records,
 )
 from xic_extractor.peak_detection.models import PeakCandidate
-from xic_extractor.peak_detection.physical_peak_evaluation import (
+from xic_extractor.peak_detection.physical_peak_segments import (
     enumerate_physical_segment_universe,
-    prepare_physical_signal,
 )
+from xic_extractor.peak_detection.physical_peak_signal import prepare_physical_signal
 from xic_extractor.peak_detection.traces import Trace, TraceGroup, targeted_trace_group
 from xic_extractor.processing_identity import AcquisitionSourceIdentity
 from xic_extractor.raw.reader import open_raw

@@ -47,9 +47,6 @@ from xic_extractor.peak_detection.physical_peak_candidate_adapter import (
     answer_selected_physical_candidate,
     physical_candidates_result,
 )
-from xic_extractor.peak_detection.physical_peak_evaluation import (
-    qualified_physical_segments,
-)
 from xic_extractor.peak_detection.physical_peak_models import (
     PHYSICAL_PEAK_ENVELOPE_POLICY,
     PHYSICAL_PEAK_REFERENCE_POLICY,
@@ -58,6 +55,9 @@ from xic_extractor.peak_detection.physical_peak_models import (
     PhysicalSegmentation,
     PhysicalSegmentUniverse,
     PreparedSignalResult,
+)
+from xic_extractor.peak_detection.physical_peak_segments import (
+    qualified_physical_segments,
 )
 from xic_extractor.peak_detection.targeted_context import (
     TargetedPopulationContext,
