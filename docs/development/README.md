@@ -47,6 +47,7 @@ Linux 負責一般 CI 測試，包含 .NET/CoreCLR 整合；Windows 保留作業
 
 這些圖用來閱讀程式分工，不是應用程式的操作步驟。
 
-- [Targeted 工作分工](../user/assets/targeted-workflow.svg)
-- [證據、決策與寫入責任](../user/assets/evidence-decisions.svg)
-- [RAW 到 Matrix 與診斷支線](../user/assets/raw-matrix-journey.svg)
+- [整體流程與診斷支線](../architecture/README.md)
+- [Targeted 選峰到計數](../product/targeted.md)
+- [跨樣本分群與 Backfill](../product/alignment.md)
+- [格值決策與寫入責任](../product/quant-matrix.md)

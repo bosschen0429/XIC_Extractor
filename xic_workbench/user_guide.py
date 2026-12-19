@@ -213,9 +213,6 @@ def render_user_guides(source_root: Path) -> dict[Path, bytes]:
         Path("xic_extractor/configuration/data") / name for name in EXAMPLES
     }:
         rendered[destinations[source]] = (source_root / source).read_bytes()
-    rendered[Path("licenses/Archify.txt")] = (
-        source_root / "docs/user/assets/archify-LICENSE.txt"
-    ).read_bytes()
     _check_links(rendered)
     return rendered
 
