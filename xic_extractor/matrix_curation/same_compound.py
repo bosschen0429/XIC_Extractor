@@ -142,7 +142,6 @@ RELATIONS: tuple[Relation, ...] = (
     Relation("Ca/Mg", "adduct", 15.977549, confirms_mh=False),
     Relation("[M+Mg+CH3COO]+/[M+Na]+", "adduct", 60.008577, confirms_mh=False),
     Relation("+CH2", "adduct", 14.015650, confirms_mh=False),
-    Relation("+H2", "adduct", 2.015650, confirms_mh=False),
     Relation("+CH2O", "adduct", 30.010565, confirms_mh=False),
     Relation("+CH3OH", "adduct", 32.026215, confirms_mh=False),
     Relation("+H2O2", "adduct", 34.005479, confirms_mh=False),
