@@ -186,9 +186,11 @@ def test_rt_envelope_preserves_canonical_clear_valley_between_supported_peaks(
     from xic_extractor.configuration.signal_processing_profile import (
         SignalProcessingProfile,
     )
-    from xic_extractor.peak_detection.physical_peak_evaluation import (
+    from xic_extractor.peak_detection.physical_peak_answer import evaluate_physical_peak
+    from xic_extractor.peak_detection.physical_peak_segments import (
         enumerate_physical_segment_universe,
-        evaluate_physical_peak,
+    )
+    from xic_extractor.peak_detection.physical_peak_signal import (
         prepare_physical_signal,
     )
 
@@ -239,8 +241,8 @@ def test_rt_envelope_preserves_canonical_clear_valley_between_supported_peaks(
 
 
 def test_clear_valley_classification_uses_one_signal_scale() -> None:
-    from xic_extractor.peak_detection.physical_peak_evaluation import (
-        evaluate_physical_peak,
+    from xic_extractor.peak_detection.physical_peak_answer import evaluate_physical_peak
+    from xic_extractor.peak_detection.physical_peak_signal import (
         prepare_physical_signal,
     )
 
@@ -258,8 +260,8 @@ def test_clear_valley_classification_uses_one_signal_scale() -> None:
 
 @pytest.mark.parametrize("reverse", (False, True))
 def test_clear_split_survives_asymmetric_envelope_apex_shift(reverse: bool) -> None:
-    from xic_extractor.peak_detection.physical_peak_evaluation import (
-        evaluate_physical_peak,
+    from xic_extractor.peak_detection.physical_peak_answer import evaluate_physical_peak
+    from xic_extractor.peak_detection.physical_peak_signal import (
         prepare_physical_signal,
     )
 
@@ -397,11 +399,11 @@ def _physical_policy() -> ChromPeakSegmentPolicy:
     from xic_extractor.configuration.signal_processing_profile import (
         SignalProcessingProfile,
     )
-    from xic_extractor.peak_detection.physical_peak_evaluation import (
-        _physical_segment_policy,
+    from xic_extractor.peak_detection.physical_peak_segments import (
+        physical_segment_policy,
     )
 
-    return _physical_segment_policy(SignalProcessingProfile())
+    return physical_segment_policy(SignalProcessingProfile())
 
 
 @pytest.mark.parametrize(
@@ -441,7 +443,7 @@ def test_discovery_components_split_the_reviewed_doublet():
     from xic_extractor.configuration.signal_processing_profile import (
         SignalProcessingProfile,
     )
-    from xic_extractor.peak_detection.physical_peak_evaluation import (
+    from xic_extractor.peak_detection.physical_peak_segments import (
         discovery_raw_peak_components,
     )
 

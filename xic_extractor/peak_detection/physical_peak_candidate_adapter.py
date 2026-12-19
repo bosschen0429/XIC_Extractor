@@ -10,10 +10,9 @@ from xic_extractor.peak_detection.models import (
     PeakResult,
     PeakStatus,
 )
-from xic_extractor.peak_detection.physical_peak_evaluation import (
+from xic_extractor.peak_detection.physical_peak_answer import (
     answer_physical_peak_question,
     mint_physical_peak_question,
-    qualified_physical_segments,
 )
 from xic_extractor.peak_detection.physical_peak_models import (
     PHYSICAL_PEAK_ENVELOPE_POLICY,
@@ -24,6 +23,9 @@ from xic_extractor.peak_detection.physical_peak_models import (
     PhysicalSegment,
     PhysicalSegmentUniverse,
     PreparedSignalResult,
+)
+from xic_extractor.peak_detection.physical_peak_segments import (
+    qualified_physical_segments,
 )
 
 

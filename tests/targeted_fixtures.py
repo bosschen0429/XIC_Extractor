@@ -12,13 +12,13 @@ from xic_extractor.peak_detection.models import PeakDetectionResult
 from xic_extractor.peak_detection.physical_peak_candidate_adapter import (
     physical_candidates_result,
 )
-from xic_extractor.peak_detection.physical_peak_evaluation import (
-    enumerate_physical_segment_universe,
-    prepare_physical_signal,
-)
 from xic_extractor.peak_detection.physical_peak_models import (
     PHYSICAL_PEAK_ENVELOPE_POLICY,
 )
+from xic_extractor.peak_detection.physical_peak_segments import (
+    enumerate_physical_segment_universe,
+)
+from xic_extractor.peak_detection.physical_peak_signal import prepare_physical_signal
 
 
 def candidate_ms2_evidence(

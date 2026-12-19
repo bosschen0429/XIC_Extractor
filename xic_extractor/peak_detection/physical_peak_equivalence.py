@@ -17,12 +17,14 @@ from xic_extractor.configuration.signal_processing_profile import (
     SignalProcessingProfile,
 )
 from xic_extractor.mass_accuracy import mz_window
-from xic_extractor.peak_detection.physical_peak_evaluation import (
-    enumerate_physical_segment_universe,
-    prepare_physical_signal,
-    qualified_physical_segments,
+from xic_extractor.peak_detection.physical_peak_answer import (
     unique_physical_segment_at_rt,
 )
+from xic_extractor.peak_detection.physical_peak_segments import (
+    enumerate_physical_segment_universe,
+    qualified_physical_segments,
+)
+from xic_extractor.peak_detection.physical_peak_signal import prepare_physical_signal
 
 if TYPE_CHECKING:
     from xic_extractor.peak_detection.observations import PeakObservation

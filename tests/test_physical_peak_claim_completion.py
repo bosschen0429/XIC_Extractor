@@ -42,14 +42,12 @@ from xic_extractor.peak_detection.cid_nl_method_assessment import (
 from xic_extractor.peak_detection.observations import (
     physical_peak_observation_integration,
 )
+from xic_extractor.peak_detection.physical_peak_answer import evaluate_physical_peak
 from xic_extractor.peak_detection.physical_peak_equivalence import (
     PhysicalPeakView,
     compare_physical_peak_views,
 )
-from xic_extractor.peak_detection.physical_peak_evaluation import (
-    evaluate_physical_peak,
-    prepare_physical_signal,
-)
+from xic_extractor.peak_detection.physical_peak_signal import prepare_physical_signal
 from xic_extractor.peak_detection.traces import Trace
 from xic_extractor.samples.injection_timeline import InjectionSequence
 
@@ -84,7 +82,7 @@ def _view(
         raw[np.argmin(abs(rt - center - 0.3))] += 100.0
     prepared = prepare_physical_signal(rt, raw)
     query_rt = center + ((0.6 if crop else -0.5) if narrow_context else 0.0)
-    from xic_extractor.peak_detection.physical_peak_evaluation import (
+    from xic_extractor.peak_detection.physical_peak_models import (
         PHYSICAL_PEAK_POINT_POLICY,
         PHYSICAL_PEAK_UNLOCATED_BACKFILL_POLICY,
     )

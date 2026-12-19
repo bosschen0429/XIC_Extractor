@@ -34,10 +34,8 @@ from xic_extractor.peak_detection.cid_nl_peak_support import DdaCidNlPeakSupport
 from xic_extractor.peak_detection.observations import (
     physical_peak_observation_integration,
 )
-from xic_extractor.peak_detection.physical_peak_evaluation import (
-    evaluate_physical_peak,
-    prepare_physical_signal,
-)
+from xic_extractor.peak_detection.physical_peak_answer import evaluate_physical_peak
+from xic_extractor.peak_detection.physical_peak_signal import prepare_physical_signal
 from xic_extractor.peak_detection.traces import Trace
 from xic_extractor.processing_identity import (
     build_local_acquisition_source_identity,

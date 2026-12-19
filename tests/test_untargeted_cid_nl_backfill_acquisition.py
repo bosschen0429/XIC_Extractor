@@ -568,12 +568,14 @@ def test_physical_backfill_context_is_not_search_permission(
             assert first.answer.selected_segment.right_rt_min > 8.5
             assert peak.source_trace.rt_min == 7.0
         else:
-            from xic_extractor.peak_detection.physical_peak_evaluation import (
+            from xic_extractor.peak_detection.physical_peak_answer import (
                 evaluate_physical_peak,
-                prepare_physical_signal,
             )
             from xic_extractor.peak_detection.physical_peak_models import (
                 PHYSICAL_PEAK_BACKFILL_POLICY,
+            )
+            from xic_extractor.peak_detection.physical_peak_signal import (
+                prepare_physical_signal,
             )
 
             trace = peak.source_trace

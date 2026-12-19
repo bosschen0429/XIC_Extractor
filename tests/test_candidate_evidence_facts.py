@@ -18,13 +18,15 @@ from xic_extractor.peak_detection.models import PeakCandidate, PeakResult
 from xic_extractor.peak_detection.ms1_morphology import (
     gaussian15_morphology_trace,
 )
-from xic_extractor.peak_detection.physical_peak_evaluation import (
+from xic_extractor.peak_detection.physical_peak_answer import (
     answer_physical_peak_question,
-    enumerate_physical_segment_universe,
     evaluate_physical_peak,
     mint_physical_peak_question,
-    prepare_physical_signal,
 )
+from xic_extractor.peak_detection.physical_peak_segments import (
+    enumerate_physical_segment_universe,
+)
+from xic_extractor.peak_detection.physical_peak_signal import prepare_physical_signal
 from xic_extractor.peak_detection.scoring_models import ScoringContext
 from xic_extractor.peak_detection.signal_quality import SignalQuality
 

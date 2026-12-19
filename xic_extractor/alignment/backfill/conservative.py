@@ -31,7 +31,7 @@ from xic_extractor.peak_detection.cid_nl_method_assessment import (
     CidNlMethodAssessment,
 )
 from xic_extractor.peak_detection.observations import PeakObservation
-from xic_extractor.peak_detection.physical_peak_evaluation import (
+from xic_extractor.peak_detection.physical_peak_answer import (
     answer_physical_peak_question,
     mint_physical_peak_question,
 )

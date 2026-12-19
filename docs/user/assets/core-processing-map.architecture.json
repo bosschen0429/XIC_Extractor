@@ -88,9 +88,9 @@
       "type": "backend",
       "sources": [
         {
-          "path": "xic_extractor/peak_detection/physical_peak_evaluation.py",
-          "line": 882,
-          "end_line": 1050
+          "path": "xic_extractor/peak_detection/physical_peak_models.py",
+          "line": 94,
+          "end_line": 214
         },
         {
           "path": "xic_extractor/peak_detection/observations.py",

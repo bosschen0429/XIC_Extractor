@@ -25,14 +25,16 @@ from xic_extractor.configuration.signal_processing_profile import (
     DEFAULT_SIGNAL_PROCESSING_PROFILE,
 )
 from xic_extractor.peak_detection.observations import mint_physical_peak_observations
-from xic_extractor.peak_detection.physical_peak_evaluation import (
+from xic_extractor.peak_detection.physical_peak_answer import evaluate_physical_peak
+from xic_extractor.peak_detection.physical_peak_located_valley import (
+    located_valley_universe,
+)
+from xic_extractor.peak_detection.physical_peak_models import (
     LOCATED_VALLEY_EVIDENCE,
     PHYSICAL_PEAK_BACKFILL_POLICY,
     PHYSICAL_PEAK_POINT_POLICY,
-    evaluate_physical_peak,
-    located_valley_universe,
-    prepare_physical_signal,
 )
+from xic_extractor.peak_detection.physical_peak_signal import prepare_physical_signal
 from xic_extractor.peak_detection.traces import Trace
 from xic_extractor.samples.injection_timeline import InjectionSequence
 from xic_extractor.samples.metadata import SampleMetadata

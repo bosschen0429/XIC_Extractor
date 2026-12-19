@@ -46,11 +46,11 @@ from xic_extractor.discovery.pipeline import (
     run_discovery_batch,
 )
 from xic_extractor.discovery.settings import DiscoverySettings
-from xic_extractor.peak_detection.physical_peak_evaluation import (
+from xic_extractor.peak_detection.physical_peak_answer import (
     answer_physical_peak_question,
     evaluate_physical_peak,
-    prepare_physical_signal,
 )
+from xic_extractor.peak_detection.physical_peak_signal import prepare_physical_signal
 from xic_extractor.processing_identity import build_local_acquisition_source_identity
 from xic_extractor.spectra.xic_models import XICTrace
 
@@ -486,7 +486,7 @@ def test_spec_bound_single_run_uses_compiled_acquisition_and_measures_once(
         rt=trace_rt,
         intensity=100.0 + 500.0 * np.exp(-0.5 * ((trace_rt - 7.80) / 0.08) ** 2),
     )
-    from xic_extractor.peak_detection.physical_peak_evaluation import (
+    from xic_extractor.peak_detection.physical_peak_signal import (
         prepare_physical_signal,
     )
 
@@ -913,7 +913,7 @@ def test_discovery_publishes_physical_qualification(
     tmp_path: Path,
     trace_case: str,
 ) -> None:
-    from tests.physical_peak_evaluation_fixtures import (
+    from tests.physical_peak_fixtures import (
         _context_sensitive_trace,
         _overlapping_triplet_trace,
         _short_peak_with_separate_noise_hits,

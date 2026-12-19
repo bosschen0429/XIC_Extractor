@@ -45,18 +45,20 @@ from xic_extractor.peak_detection.observations import (
     PeakObservation,
     mint_physical_peak_observations,
 )
-from xic_extractor.peak_detection.physical_peak_evaluation import (
+from xic_extractor.peak_detection.physical_peak_answer import (
     answer_physical_peak_question,
     evaluate_physical_peak,
-    located_valley_universe,
     mint_physical_peak_question,
-    prepare_physical_signal,
+)
+from xic_extractor.peak_detection.physical_peak_located_valley import (
+    located_valley_universe,
 )
 from xic_extractor.peak_detection.physical_peak_models import (
     PHYSICAL_PEAK_BACKFILL_POLICY,
     PHYSICAL_PEAK_UNLOCATED_BACKFILL_POLICY,
     PhysicalPeakEvaluation,
 )
+from xic_extractor.peak_detection.physical_peak_signal import prepare_physical_signal
 from xic_extractor.peak_detection.traces import Trace, trace_from_xic_request
 from xic_extractor.processing_identity import AcquisitionSourceIdentity
 from xic_extractor.raw.superwindow_source import RawSuperWindowSource

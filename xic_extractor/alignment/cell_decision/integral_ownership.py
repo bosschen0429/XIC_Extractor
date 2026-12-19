@@ -20,14 +20,16 @@ from xic_extractor.alignment.membership_risk import measured_members
 from xic_extractor.mass_accuracy import mz_window
 from xic_extractor.peak_detection.integration_result import IntegrationResult
 from xic_extractor.peak_detection.observations import PeakObservation
+from xic_extractor.peak_detection.physical_peak_answer import (
+    measure_physical_span,
+    unique_physical_segment_at_rt,
+)
 from xic_extractor.peak_detection.physical_peak_equivalence import (
     compare_physical_peak_views,
     physical_peak_view_from_observation,
 )
-from xic_extractor.peak_detection.physical_peak_evaluation import (
+from xic_extractor.peak_detection.physical_peak_located_valley import (
     located_valley_lobe,
-    measure_physical_span,
-    unique_physical_segment_at_rt,
 )
 
 

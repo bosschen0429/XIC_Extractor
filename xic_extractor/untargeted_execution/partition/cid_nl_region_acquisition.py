@@ -48,10 +48,8 @@ from xic_extractor.peak_detection.observations import (
     PeakObservation,
     mint_physical_peak_observations,
 )
-from xic_extractor.peak_detection.physical_peak_evaluation import (
-    CONTRAST_HALF_WINDOW_MIN,
+from xic_extractor.peak_detection.physical_peak_answer import (
     answer_physical_peak_question,
-    background_contrast,
 )
 from xic_extractor.peak_detection.physical_peak_models import (
     PHYSICAL_PEAK_BACKFILL_POLICY,
@@ -61,6 +59,10 @@ from xic_extractor.peak_detection.physical_peak_models import (
 from xic_extractor.peak_detection.physical_peak_population import (
     PhysicalPeakPopulation,
     measure_physical_peak_population,
+)
+from xic_extractor.peak_detection.physical_peak_signal import (
+    CONTRAST_HALF_WINDOW_MIN,
+    background_contrast,
 )
 from xic_extractor.peak_detection.traces import Trace, trace_from_xic_request
 from xic_extractor.processing_identity import AcquisitionSourceIdentity
