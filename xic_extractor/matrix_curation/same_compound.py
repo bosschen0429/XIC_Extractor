@@ -4,12 +4,6 @@ Isotope, adduct and dimer rows are excluded when supported derivation paths
 reach them from a root. Neither an exact element identity
 nor a unique root is required to exclude a derivative. Mass relations compare
 row-center m/z; they are not per-sample mass evidence.
-
-A relation says which member of its pair is the protonated molecule, and the
-other one folds into it. For an isotope, adduct or dimer that is the lighter
-row. For an in-source neutral loss it is the heavier row: the lighter one is
-a fragment produced in the source, never an [M+H]+ of its own. Abundance does
-not decide this -- an in-source fragment can be larger than its precursor.
 """
 
 from __future__ import annotations
@@ -90,48 +84,19 @@ UNCONFIRMED = "unconfirmed"
 
 
 @dataclass(frozen=True)
-class IonForm:
-    """An ion of a neutral mass M has m/z = (count * M + offset) / charge."""
-
-    offset: float
-    count: int = 1
-    charge: int = 1
-
-    def mz(self, neutral: float) -> float:
-        return (self.count * neutral + self.offset) / self.charge
-
-    def neutral(self, mz: float) -> float:
-        return (mz * self.charge - self.offset) / self.count
-
-
-MH = IonForm(PROTON)
-
-
-@dataclass(frozen=True)
 class Relation:
-    """One source expressed as two ion forms, independent of m/z ordering."""
+    """The heavier row derived from the lighter one."""
 
     key: str
     kind: str
-    member: IonForm
-    reference: IonForm = MH
+    delta: float
+    charge: int = 1
     abundance: tuple[float, float, int] | None = None
-    confirms_mh: bool = False
-
-    @property
-    def reference_is_light(self) -> bool:
-        return (
-            self.member.count > self.reference.count
-            or self.member.offset > self.reference.offset
-        )
-
-    def ordered(self, light: int, heavy: int) -> tuple[int, int]:
-        return (light, heavy) if self.reference_is_light else (heavy, light)
+    mz_factor: int = 1
+    confirms_mh: bool = True
 
     def predict(self, light_mz: float) -> float:
-        if self.reference_is_light:
-            return self.member.mz(self.reference.neutral(light_mz))
-        return self.reference.mz(self.member.neutral(light_mz))
+        return self.mz_factor * light_mz + self.delta
 
     def abundance_ceiling(
         self, light_mz: float, metal_carrier: bool = False
@@ -145,7 +110,7 @@ class Relation:
         if self.abundance is None:
             return None
         element_mass, per_atom, count = self.abundance
-        neutral = self.reference.neutral(light_mz)
+        neutral = self.charge * (light_mz - PROTON)
         atoms = max(0, math.floor(neutral / element_mass))
         ceiling = math.comb(atoms, count) * per_atom**count
         if metal_carrier and count == 1:
@@ -153,62 +118,36 @@ class Relation:
         return ceiling
 
 
-def _shift(
-    key: str,
-    kind: str,
-    mass: float,
-    *,
-    charge: int = 1,
-    abundance: tuple[float, float, int] | None = None,
-) -> Relation:
-    reference = IonForm(charge * PROTON, charge=charge)
-    return Relation(
-        key, kind, IonForm(reference.offset + mass, charge=charge), reference, abundance
-    )
-
-
-RELATIONS = (
-    _shift("13C_M+1", "isotope", 1.003355, abundance=(12.0, C13_PER_C12, 1)),
-    _shift("15N_M+1", "isotope", 0.997035, abundance=(14.0, N15_PER_N14, 1)),
-    _shift("13C2_M+2", "isotope", 2.006710, abundance=(12.0, C13_PER_C12, 2)),
-    _shift("13C_z2", "isotope", 1.003356, charge=2, abundance=(12.0, C13_PER_C12, 1)),
-    _shift("41K", "isotope", 1.998119),
-    _shift("M+2_unassigned", "isotope", 1.997551),
-    Relation("[M+Na]+", "adduct", IonForm(PROTON + 21.981944), confirms_mh=True),
-    Relation("[M+K]+", "adduct", IonForm(PROTON + 37.955882), confirms_mh=True),
-    Relation("[M+NH4]+", "adduct", IonForm(PROTON + 17.026549), confirms_mh=True),
-    Relation("[2M+H]+", "adduct", IonForm(PROTON, 2), confirms_mh=True),
-    Relation(
-        "[2M-H+Mg]+",
-        "adduct",
-        IonForm(2 * PROTON + 20.962115180219, 2),
-        confirms_mh=True,
-    ),
-    Relation(
-        "[2M-H+Ca]+",
-        "adduct",
-        IonForm(2 * PROTON + 36.939664346219, 2),
-        confirms_mh=True,
-    ),
-    _shift("+NaHCOO", "adduct", 67.987423553370),
-    _shift("+NaCH3COO", "adduct", 82.003073617830),
-    Relation("[M+Mg+HCOO]+", "adduct", IonForm(PROTON + 67.974871), confirms_mh=True),
-    Relation("[M+Mg+CH3COO]+", "adduct", IonForm(PROTON + 81.990521), confirms_mh=True),
-    Relation("[M+Ca+HCOO]+", "adduct", IonForm(PROTON + 83.952420), confirms_mh=True),
-    Relation("[M+Ca+CH3COO]+", "adduct", IonForm(PROTON + 97.968070), confirms_mh=True),
-    Relation(
-        "[M+Fe+CH3COO]+", "adduct", IonForm(PROTON + 113.940417), confirms_mh=True
-    ),
-    _shift("[M+K]+/[M+Na]+", "adduct", 15.973938),
-    _shift("Ca/Mg", "adduct", 15.977549),
-    _shift("[M+Mg+CH3COO]+/[M+Na]+", "adduct", 60.008577),
-    _shift("+CH2", "adduct", 14.015650),
-    _shift("+CH2O", "adduct", 30.010565),
-    _shift("+CH3OH", "adduct", 32.026215),
-    _shift("H2_loss", "insource_loss", -2.015650),
-    _shift("H2O_loss", "insource_loss", -18.010565),
-    _shift("H2O2_loss", "insource_loss", -34.005479),
-    _shift("+116.047_dR", "annotation", 116.04734),
+RELATIONS: tuple[Relation, ...] = (
+    Relation("13C_M+1", "isotope", 1.003355, abundance=(12.0, C13_PER_C12, 1)),
+    Relation("15N_M+1", "isotope", 0.997035, abundance=(14.0, N15_PER_N14, 1)),
+    Relation("13C2_M+2", "isotope", 2.006710, abundance=(12.0, C13_PER_C12, 2)),
+    Relation("13C_z2", "isotope", 0.501678, charge=2, abundance=(12.0, C13_PER_C12, 1)),
+    Relation("41K", "isotope", 1.998119),
+    Relation("M+2_unassigned", "isotope", 1.997551),
+    Relation("[M+Na]+", "adduct", 21.981944),
+    Relation("[M+K]+", "adduct", 37.955882),
+    Relation("[M+NH4]+", "adduct", 17.026549),
+    Relation("[2M+H]+", "adduct", -PROTON, mz_factor=2),
+    Relation("[2M-H+Mg]+", "adduct", 20.962115180219, mz_factor=2),
+    Relation("[2M-H+Ca]+", "adduct", 36.939664346219, mz_factor=2),
+    Relation("+NaHCOO", "adduct", 67.987423553370, confirms_mh=False),
+    Relation("+NaCH3COO", "adduct", 82.003073617830, confirms_mh=False),
+    Relation("[M+Mg+HCOO]+", "adduct", 67.974871),
+    Relation("[M+Mg+CH3COO]+", "adduct", 81.990521),
+    Relation("[M+Ca+HCOO]+", "adduct", 83.952420),
+    Relation("[M+Ca+CH3COO]+", "adduct", 97.968070),
+    Relation("[M+Fe+CH3COO]+", "adduct", 113.940417),
+    Relation("[M+K]+/[M+Na]+", "adduct", 15.973938, confirms_mh=False),
+    Relation("Ca/Mg", "adduct", 15.977549, confirms_mh=False),
+    Relation("[M+Mg+CH3COO]+/[M+Na]+", "adduct", 60.008577, confirms_mh=False),
+    Relation("+CH2", "adduct", 14.015650, confirms_mh=False),
+    Relation("+H2", "adduct", 2.015650, confirms_mh=False),
+    Relation("+CH2O", "adduct", 30.010565, confirms_mh=False),
+    Relation("+CH3OH", "adduct", 32.026215, confirms_mh=False),
+    Relation("+H2O2", "adduct", 34.005479, confirms_mh=False),
+    Relation("H2O_loss", "review", 18.010565),
+    Relation("+116.047_dR", "annotation", 116.04734),
 )
 
 
@@ -308,12 +247,14 @@ def relation_outcome(
     pair: PairEvidence,
     metal_carrier: bool = False,
 ) -> str:
-    """Check the evidence independently of the preferred representative."""
+    """Whether this relation folds the heavier row into the lighter one."""
     if relation.kind == "annotation":
         return "annotation_only"
     if not pair.coelutes:
         return "coelution_insufficient"
-    if relation.kind in ("adduct", "insource_loss"):
+    if relation.kind == "review":
+        return "review_only"
+    if relation.kind == "adduct":
         return "collapse"
     if len(pair.ratios) < MIN_SUPPORT_SAMPLES:
         return "ratio_unavailable"
@@ -396,7 +337,7 @@ def collapse_same_compound(
     evidence = {pair: pair_evidence(cells[pair[0]], cells[pair[1]]) for pair in matches}
 
     outcomes, metal_isotope_pairs = _evaluate_relations(mz, matches, by_key, evidence)
-    edges = _folding_edges(outcomes, by_key)
+    edges = _folding_edges(outcomes)
 
     def direct_consistent(root: int, heavy: int) -> bool:
         if (root, heavy) not in evidence:
@@ -466,22 +407,14 @@ def _evaluate_relations(
 
 def _folding_edges(
     outcomes: Mapping[tuple[int, int], Mapping[str, str]],
-    by_key: Mapping[str, Relation],
 ) -> dict[tuple[int, int], tuple[str, ...]]:
-    """Folding edges as (root, folded row).
-
-    A pair whose collapsing relations disagree on which row is the protonated
-    molecule folds neither way: the contradiction is not evidence.
-    """
     edges: dict[tuple[int, int], tuple[str, ...]] = {}
-    for (light, heavy), pair_outcomes in outcomes.items():
-        by_direction: dict[tuple[int, int], list[str]] = defaultdict(list)
-        for key, value in pair_outcomes.items():
-            if value == "collapse":
-                by_direction[by_key[key].ordered(light, heavy)].append(key)
-        if len(by_direction) == 1:
-            ((direction, keys),) = by_direction.items()
-            edges[direction] = tuple(sorted(keys))
+    for pair, pair_outcomes in outcomes.items():
+        folding = tuple(
+            sorted(key for key, value in pair_outcomes.items() if value == "collapse")
+        )
+        if folding:
+            edges[pair] = folding
     return edges
 
 
@@ -493,9 +426,9 @@ def _folding_paths(
 ) -> tuple[dict[int, set[int]], dict[int, int], dict[int, set[int]], set[int]]:
     parents: dict[int, set[int]] = defaultdict(set)
     children: dict[int, set[int]] = defaultdict(set)
-    for root, folded in edges:
-        parents[folded].add(root)
-        children[root].add(folded)
+    for light, heavy in edges:
+        parents[heavy].add(light)
+        children[light].add(heavy)
     roots = {index for index in range(feature_count) if not parents.get(index)}
     reached_from: dict[int, set[int]] = defaultdict(set)
     for root in roots:
@@ -519,11 +452,8 @@ def _folding_paths(
         else:
             ambiguous_roots[heavy] = coeluting_roots or reached_from[heavy]
 
-    order, in_cycle = _derivation_order(feature_count, mz, children)
-    uncertain_paths: set[int] = set(in_cycle)
-    for index in order:
-        if index not in parents:
-            continue
+    uncertain_paths: set[int] = set()
+    for index in sorted(parents, key=lambda index: mz[index]):
         if index in ambiguous_roots or any(
             parent in uncertain_paths
             or len(edges[(parent, index)]) > 1
@@ -532,34 +462,6 @@ def _folding_paths(
         ):
             uncertain_paths.add(index)
     return parents, representative, ambiguous_roots, uncertain_paths
-
-
-def _derivation_order(
-    feature_count: int, mz: Sequence[float], children: Mapping[int, set[int]]
-) -> tuple[list[int], set[int]]:
-    """Rows in derivation order, so a row follows every row it folds into.
-
-    Folding relations point both ways along the mass axis, so m/z order no longer
-    puts a root before what it absorbs. Rows a cycle leaves unordered come last and
-    are reported, because no root among them can be trusted.
-    """
-    indegree: Counter[int] = Counter()
-    for folded_rows in children.values():
-        for folded in folded_rows:
-            indegree[folded] += 1
-    by_mz = sorted(range(feature_count), key=lambda index: (mz[index], index))
-    ready = [index for index in by_mz if not indegree[index]]
-    order: list[int] = []
-    while ready:
-        index = ready.pop(0)
-        order.append(index)
-        for folded in sorted(children.get(index, ()), key=lambda i: (mz[i], i)):
-            indegree[folded] -= 1
-            if not indegree[folded]:
-                ready.append(folded)
-    ordered = set(order)
-    in_cycle = [index for index in by_mz if index not in ordered]
-    return order + in_cycle, set(in_cycle)
 
 
 def _derivative_decisions(
@@ -910,8 +812,7 @@ def _relation_rows(
                     "outcome": outcome,
                     "used_for_collapse": (
                         "TRUE"
-                        if outcome == "collapse"
-                        and relation.ordered(light, heavy)[1] in removed
+                        if outcome == "collapse" and heavy in removed
                         else "FALSE"
                     ),
                 }
@@ -977,6 +878,8 @@ def _review_rows(
                 add("unexplained_1998_not_41K", heavy, [light], **detail)
             elif outcome in {"ratio_unstable", "ratio_unavailable"}:
                 add("unstable_ratio", heavy, [light], **detail)
+            elif outcome == "review_only":
+                add("review_only_relation", heavy, [light], **detail)
     for heavy, root in representative.items():
         root_pair = evidence.get((root, heavy))
         ratio = None if root_pair is None else root_pair.median_ratio
@@ -1237,9 +1140,8 @@ class SameCompoundStep:
     label = "同化合物收斂"
     description = (
         "移除同一化合物的同位素、Na⁺／K⁺／NH₄⁺ 與 Mg／Ca adduct、鹽簇與聚集離子，"
-        "以及離子源內丟失 H₂／H₂O／H₂O₂ 的碎片，保留有證據的 [M+H]⁺。"
-        "判定依據是同一樣本出峰時間相差 ≤5.5 秒，且質量差與強度比例符合預期。"
-        "源內碎片可能比 [M+H]⁺ 更高，所以方向由質量差決定，不看強度。"
+        "保留有證據的 [M+H]⁺。判定依據是同一樣本出峰時間相差 ≤5.5 秒，"
+        "且質量差與強度比例符合預期。"
     )
     parameters: tuple[StepParameter, ...] = ()
     presets: tuple[StepPreset, ...] = ()

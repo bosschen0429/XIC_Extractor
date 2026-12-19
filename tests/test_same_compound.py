@@ -137,47 +137,6 @@ def test_each_folding_relation_removes_the_heavier_row(
 
 
 @pytest.mark.parametrize(
-    ("relation", "light_mz", "heavy_mz"),
-    [
-        ("H2_loss", 342.1299, 344.145450),
-        ("H2O_loss", 527.2002, 545.210765),
-        ("H2O2_loss", 330.1199, 364.125379),
-    ],
-)
-@pytest.mark.parametrize("light_scale", [0.1, 3.0])
-def test_in_source_loss_removes_the_lighter_row_whatever_its_size(
-    relation, light_mz, heavy_mz, light_scale
-):
-    """The heavier row is the protonated molecule; the fragment folds into it.
-
-    ``light_scale`` runs the pair both ways round, because an in-source fragment
-    can be larger than the molecule it came from.
-    """
-    decisions, _ = decide(
-        row("fragment", light_mz, scale=light_scale, shift_sec=1.0), row("MH", heavy_mz)
-    )
-
-    assert decisions["fragment"] == (
-        False,
-        "derived_from_representative",
-        "MH",
-        (relation,),
-        "",
-    )
-    assert decisions["MH"][0] is True
-    assert decisions["MH"][1] == "representative"
-
-
-def test_in_source_loss_keeps_both_rows_when_they_do_not_coelute():
-    decisions, _ = decide(
-        row("fragment", 527.2002, base_rt=10.0), row("MH", 545.210765, base_rt=18.0)
-    )
-
-    assert decisions["fragment"][0] is True
-    assert decisions["MH"][0] is True
-
-
-@pytest.mark.parametrize(
     ("light_mz", "heavy_mz", "light_to_heavy"),
     [(388.056, 389.054, 4.66), (500.143, 501.140, 2.06)],
 )
@@ -419,7 +378,7 @@ def sodium_family(*, protonated=False):
         ),
         row("Na_13C", neutral + 22.989220702091 + 1.003355, scale=0.1),
         row("WeakComplex", neutral + 232.975742006891, scale=0.2),
-        row("BiologicalCH2", neutral + 22.989220702091 + 14.015650, scale=0.6),
+        row("BiologicalH2", neutral + 22.989220702091 + 2.015650, scale=0.6),
     ]
     if protonated:
         rows.append(row("MH", neutral + 1.007276452321))
@@ -439,7 +398,7 @@ def test_supported_ion_family_excludes_non_mh_without_requiring_a_protonated_row
         assert decisions[name][0] is False
         assert decisions[name][2] == ("MH" if protonated else None)
     assert decisions["WeakComplex"][0] is True
-    assert decisions["BiologicalCH2"][0] is False
+    assert decisions["BiologicalH2"][0] is False
     if protonated:
         assert decisions["MH"][0] is True
     assert any(
