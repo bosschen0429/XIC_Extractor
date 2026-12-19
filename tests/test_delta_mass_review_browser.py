@@ -14,10 +14,11 @@ from tests.delta_mass_review_fixtures import (
     write_review,
 )
 from tests.xic_inspector_html_fixtures import INSPECTOR_JS
+from xic_extractor.configuration.cid_nl_profile import NeutralLossProfile
 from xic_extractor.diagnostics.delta_mass_review_data import (
     DeltaMassReview,
-    ReviewNlPosition,
-    ReviewReadError,
+    NlPositionResult,
+    NlReadError,
     write_delta_mass_review,
 )
 
@@ -53,7 +54,7 @@ def test_empty_nl_results_are_omitted_not_moved_into_details(
     candidate = replace(
         candidate,
         neutral_losses=tuple(
-            ReviewNlPosition(p.label, "test-NL", 40.0, status, (), ())
+            NlPositionResult(p.label, "test-NL", 40.0, status, (), ())
             for p in candidate.positions
         ),
     )
@@ -81,11 +82,11 @@ def test_evidence_limitations_remain_visible_when_empty_results_are_silent(
     candidate = replace(
         candidate,
         spectra=(),
-        ms2_read_errors=(ReviewReadError(11, (1.0, 3.0), "read failed"),)
+        ms2_read_errors=(NlReadError(11, (1.0, 3.0), "read failed"),)
         if status == "incomplete"
         else (),
         neutral_losses=tuple(
-            ReviewNlPosition(p.label, "test-NL", 40.0, status, (), ())
+            NlPositionResult(p.label, "test-NL", 40.0, status, (), ())
             for p in candidate.positions
         ),
     )
@@ -311,7 +312,7 @@ def test_narrow_layout_keeps_positions_together(review_page, tmp_path, with_nl):
     source = write_nl_review(tmp_path) if with_nl else write_review(tmp_path)
     root = _mount(page, source)
     expect(
-        root.get_by_role("heading", name="m/z 100 · 2 min", exact=True)
+        root.get_by_role("heading", name="m/z 100 · 1+ · 2 min", exact=True)
     ).to_be_visible()
     expect(root.get_by_label("顯示 RT 起點")).not_to_be_visible()
     expect(root.get_by_label("MS2 scan", exact=True)).not_to_be_visible()
@@ -335,7 +336,7 @@ def test_missing_xic_and_failed_ms2_remain_unavailable_not_negative(
         status="rejected",
         reject_reason="saved rejection",
         spectra=(),
-        ms2_read_errors=(ReviewReadError(11, (1.0, 3.0), "read failed"),),
+        ms2_read_errors=(NlReadError(11, (1.0, 3.0), "read failed"),),
     )
     source = tmp_path / "partial.json"
     write_delta_mass_review(DeltaMassReview("saved-discovery", (candidate,)), source)
@@ -348,3 +349,53 @@ def test_missing_xic_and_failed_ms2_remain_unavailable_not_negative(
     expect(root.locator(".dm-errors summary")).to_be_visible()
     root.locator(".dm-errors summary").click()
     expect(root.locator(".dm-errors")).to_contain_text("read failed")
+
+
+def test_a_doubly_charged_candidate_shows_its_charge_and_m_z_spacing(
+    review_page, tmp_path
+):
+    candidate = review_fixture().candidates[0]
+    candidate = replace(
+        candidate,
+        charge=2,
+        positions=tuple(
+            replace(
+                p,
+                expected_mz=candidate.base_mz + p.delta_da / 2,
+                observed_mz=candidate.base_mz + p.delta_da / 2,
+                feature_mz=candidate.base_mz + p.delta_da / 2,
+            )
+            for p in candidate.positions
+        ),
+    )
+    source = tmp_path / "summary.json"
+    write_delta_mass_review(DeltaMassReview("saved", (candidate,)), source)
+    root = _mount(review_page, source)
+    expect(
+        root.get_by_role("heading", name="m/z 100 · 2+ · 2 min", exact=True)
+    ).to_be_visible()
+    expect(root.get_by_label("Δm/z partner − M", exact=True)).to_have_text(
+        "Δm/z partner − M：實測 1.5 · 設定 1.5"
+    )
+
+
+def test_a_stored_neutral_loss_answer_is_shown_until_spectra_are_read(
+    review_page, tmp_path
+):
+    candidate = replace(
+        review_fixture().candidates[0],
+        charge=2,
+        nl_status="no_ms2",
+        nl_loss=NeutralLossProfile("RNA_ribose", 132.0423),
+    )
+    source = tmp_path / "summary.json"
+    write_delta_mass_review(DeltaMassReview("saved", (candidate,)), source)
+    root = _mount(review_page, source)
+    expect(root.get_by_label("中性丟失判讀")).to_have_text(
+        "中性丟失 RNA_ribose · 132.0423 Da（依 2+ 計算）：沒有相關 MS2"
+    )
+    write_delta_mass_review(
+        DeltaMassReview("saved", (replace(candidate, nl_status=""),)), source
+    )
+    root = _mount(review_page, source)
+    expect(root.get_by_label("中性丟失判讀")).to_have_count(0)

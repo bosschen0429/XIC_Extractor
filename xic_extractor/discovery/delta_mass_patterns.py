@@ -5,6 +5,7 @@ from __future__ import annotations
 from bisect import bisect_left, bisect_right
 from collections.abc import Sequence
 from dataclasses import dataclass
+from itertools import product
 from math import sqrt
 
 import numpy as np
@@ -55,7 +56,9 @@ class DeltaMassCandidate:
     positions: tuple[DeltaMassPositionResult, ...]
     status: str = "candidate"
     reject_reason: str = ""
-    cid_nl_base_peak_id: str = ""
+    nl_status: str = ""
+    """Answer to the method's neutral loss; empty when it names none."""
+    charge: int = 1
     base_support_score: float | None = None
     base_support_status: str = "not_required"
 
@@ -74,28 +77,32 @@ def prepare_delta_mass_candidates(
     *,
     scan_interval_sec: float,
 ) -> DeltaMassPreparation:
-    """Find ±delta partners; record height ratios without using them for admission."""
+    """Find ±delta partners; record height ratios without using them for admission.
+
+    Each charge is searched in turn, lowest first: a position sits
+    ``delta_da / charge`` above the base, and the candidate keeps that charge.
+    """
     threshold = max(
         settings.apex_floor_sec, settings.scan_interval_multiplier * scan_interval_sec
     )
     ordered = sorted(features, key=lambda f: f.mz)
     masses = [f.mz for f in ordered]
     candidates: list[DeltaMassCandidate] = []
-    seen: set[tuple[str, tuple[str | None, ...]]] = set()
-    for anchor in features:
+    seen: set[tuple[str, int, tuple[str | None, ...]]] = set()
+    for charge, anchor in product(settings.charges, features):
         if anchor.trace_quality != "OK":
             continue
         for role in settings.positions:
             if role.label not in settings.anchor_positions:
                 continue
-            base_mz = anchor.mz - role.delta_da
+            base_mz = anchor.mz - role.delta_da / charge
             if base_mz <= 0:
                 continue
             matches: list[DetectedFeature | None] = []
             used_features = {anchor.feature_id}
             reference_rt = anchor.rt_apex_min
             for position in settings.positions:
-                expected = base_mz + position.delta_da
+                expected = base_mz + position.delta_da / charge
                 lower_mz, upper_mz = mz_window(expected, settings.mz_tolerance_ppm)
                 options = [
                     f
@@ -129,6 +136,7 @@ def prepare_delta_mass_candidates(
                 continue
             key = (
                 anchor.sample_stem,
+                charge,
                 tuple(f.feature_id if f else None for f in matches),
             )
             if key in seen:
@@ -152,7 +160,7 @@ def prepare_delta_mass_candidates(
                 row = DeltaMassPositionResult(
                     position.label,
                     position.delta_da,
-                    base_mz + position.delta_da,
+                    base_mz + position.delta_da / charge,
                     position.ratio_min,
                     position.ratio_max,
                     threshold,
@@ -164,7 +172,7 @@ def prepare_delta_mass_candidates(
                     row.apex_rt_min = match.rt_apex_min
                     row.apex_delta_sec = (match.rt_apex_min - rt) * 60
                     row.height = match.height
-                    _record_ratio(row, ratio_height)
+                    _record_ratio(row, row.height, ratio_height)
                     row.position_status = "pass"
                 results.append(row)
             candidate = DeltaMassCandidate(
@@ -177,17 +185,34 @@ def prepare_delta_mass_candidates(
                 base_rt_apex_min=rt,
                 base_height=height,
                 positions=tuple(results),
+                charge=charge,
             )
             candidates.append(candidate)
     requests = []
     request_positions = []
     for index, candidate in enumerate(candidates):
-        needed = {
+        missing = {
             i
             for i, p in enumerate(candidate.positions)
             if p.partner_source == "missing"
-            or p.position_label in settings.discriminating_positions
         }
+        needed = missing | {
+            i
+            for i, p in enumerate(candidate.positions)
+            if p.position_label in settings.discriminating_positions
+        }
+        if missing:
+            ratio_index = next(
+                (
+                    i
+                    for i, p in enumerate(candidate.positions)
+                    if p.position_label == settings.ratio_reference_position
+                ),
+                0,
+            )
+            needed.add(ratio_index)
+            if ratio_index in missing:
+                needed.update(range(len(candidate.positions)))
         if needed:
             needed.add(0)
             needed.add(
@@ -334,8 +359,18 @@ def complete_delta_mass_candidates(
                     if abs(position.apex_delta_sec) > position.apex_threshold_sec:
                         position.position_status = "fail"
                         _reject(candidate, "apex_out_of_range")
-        for position in candidate.positions:
-            _record_ratio(position, candidate.positions[ratio_index].height)
+        ratio_reference = candidate.positions[ratio_index]
+        for position_index, position in enumerate(candidate.positions):
+            position.height_ratio = None
+            position.ratio_status = "unavailable"
+            if "raw" in (position.partner_source, ratio_reference.partner_source):
+                _record_ratio(
+                    position,
+                    _raw_apex(trace_map.get((index, position_index))),
+                    _raw_apex(trace_map.get((index, ratio_index))),
+                )
+            else:
+                _record_ratio(position, position.height, ratio_reference.height)
         if candidate.status == "rejected":
             continue
         for position_index, position in enumerate(candidate.positions):
@@ -472,13 +507,37 @@ def _apply_base_support_gate(
         _reject(candidate, "base_support_below_threshold")
 
 
-def _record_ratio(
-    position: DeltaMassPositionResult, reference_height: float | None
+def reject_out_of_range_ratios(
+    candidates: Sequence[DeltaMassCandidate],
 ) -> None:
-    """Annotate measured abundance evidence independently of position admission."""
-    if position.height is None or reference_height is None or reference_height <= 0:
+    """Reject candidates with a measured height ratio outside its range.
+
+    A ratio that could not be measured rejects nothing.
+    """
+    for candidate in candidates:
+        for position in candidate.positions:
+            if position.ratio_status in {"below_range", "above_range"}:
+                position.position_status = "fail"
+                _reject(candidate, "height_ratio_out_of_range")
+
+
+def _raw_apex(trace: XICTrace | None) -> float | None:
+    return float(np.max(trace.intensity)) if trace and trace.intensity.size else None
+
+
+def _record_ratio(
+    position: DeltaMassPositionResult,
+    height: float | None,
+    reference_height: float | None,
+) -> None:
+    """Annotate the measured abundance; admission by it is the caller's policy.
+
+    Both heights are one measurement: detector heights of two detected
+    features, or unsmoothed RAW apexes once either was confirmed in RAW.
+    """
+    if height is None or reference_height is None or reference_height <= 0:
         return
-    ratio = position.height / reference_height
+    ratio = height / reference_height
     position.height_ratio = ratio
     position.ratio_status = (
         "below_range"

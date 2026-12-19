@@ -129,8 +129,13 @@ def discovery_events_from_scan(
     *,
     raw_file: Path,
     settings: DiscoverySettings,
+    precursor_charge: int = 1,
 ) -> tuple[DiscoveryEvent, ...]:
-    """Apply the canonical Discovery event owner to one already-read MS2 scan."""
+    """Apply the canonical Discovery event owner to one already-read MS2 scan.
+
+    ``precursor_charge`` is the ion charge the losses are read for; CID-NL
+    Discovery reads singly charged precursors.
+    """
     events: list[DiscoveryEvent] = []
     for profile in settings.neutral_loss_profiles:
         events.extend(
@@ -139,6 +144,7 @@ def discovery_events_from_scan(
                 raw_file=raw_file,
                 settings=settings,
                 profile=profile,
+                precursor_charge=precursor_charge,
             )
         )
     return tuple(events)
@@ -150,9 +156,12 @@ def _events_from_scan_profile(
     raw_file: Path,
     settings: DiscoverySettings,
     profile: NeutralLossProfile,
+    precursor_charge: int,
 ) -> tuple[DiscoveryEvent, ...]:
     neutral_loss_da = profile.neutral_loss_da
-    references = recorded_precursor_references(scan, settings.nl_tolerance_ppm)
+    references = recorded_precursor_references(
+        scan, settings.nl_tolerance_ppm, charge=precursor_charge
+    )
     if not references or scan.base_peak <= 0.0 or neutral_loss_da <= 0.0:
         return ()
 

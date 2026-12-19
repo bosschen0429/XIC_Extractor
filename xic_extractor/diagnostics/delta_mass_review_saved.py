@@ -7,6 +7,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from xic_extractor.configuration.cid_nl_profile import NeutralLossProfile
 from xic_extractor.configuration.mass_recalibration import (
     MassRecalibration,
     MassRecalibrationResult,
@@ -18,7 +19,7 @@ from xic_extractor.diagnostics.delta_mass_review_data import (
     ReviewCandidate,
     ReviewPosition,
 )
-from xic_extractor.discovery.store import open_discovery
+from xic_extractor.discovery.store import DELTA_MASS_CHARGE_SQL, open_discovery
 from xic_extractor.peak_detection.cid_nl_method_assessment import CidNlCandidateInterval
 
 
@@ -52,6 +53,11 @@ def read_saved_delta_mass_review(
         if run is None:
             raise ValueError("No Delta Mass result in this Discovery output")
         method_label, method = run[0], json.loads(run[1])
+        nl_loss = (
+            NeutralLossProfile(**method["neutral_loss"])
+            if method.get("neutral_loss")
+            else None
+        )
         raw_files = {
             stem: Path(filename)
             for stem, filename in db.execute(
@@ -59,10 +65,21 @@ def read_saved_delta_mass_review(
             )
         }
         rows = {
-            cid: (row_id, stem, pattern, mz, rt, recalibration)
-            for row_id, cid, stem, pattern, mz, rt, recalibration in db.execute(
+            cid: (row_id, stem, pattern, mz, rt, recalibration, charge, nl_status)
+            for (
+                row_id,
+                cid,
+                stem,
+                pattern,
+                mz,
+                rt,
+                recalibration,
+                charge,
+                nl_status,
+            ) in db.execute(
                 "SELECT c.id,c.candidate_id,s.sample_stem,c.pattern_id,c.base_mz,"
-                "c.base_rt_apex_min,s.mass_recalibration_result "
+                "c.base_rt_apex_min,s.mass_recalibration_result,"
+                f"{DELTA_MASS_CHARGE_SQL},COALESCE(c.nl_status,'') "
                 "FROM delta_mass_candidates c JOIN samples s ON s.id=c.sample "
                 f"{candidate_filter} ORDER BY c.id",
                 ids,
@@ -131,7 +148,9 @@ def read_saved_delta_mass_review(
             raise ValueError(
                 f"Candidate ID must identify exactly one saved row: {candidate_id}"
             )
-        row_id, stem, pattern, base_mz, base_rt, recalibration = rows[candidate_id]
+        row_id, stem, pattern, base_mz, base_rt, recalibration, charge, nl_status = (
+            rows[candidate_id]
+        )
         saved = positions.get(row_id, [])
         parsed = tuple(position for position, _apex in saved)
         if not parsed:
@@ -156,6 +175,9 @@ def read_saved_delta_mass_review(
                 reject_reason="",
                 base_mz=base_mz,
                 base_rt_apex_min=base_rt,
+                charge=charge,
+                nl_status=nl_status,
+                nl_loss=nl_loss,
                 positions=parsed,
                 raw_file="",
                 xic_ppm=ppm,

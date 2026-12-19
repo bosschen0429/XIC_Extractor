@@ -182,11 +182,14 @@ def assess_precursor_loss(
 
 
 def recorded_precursor_references(
-    scan: Ms2Scan, tolerance_ppm: float
+    scan: Ms2Scan, tolerance_ppm: float, *, charge: int = 1
 ) -> tuple[tuple[float, RecordedPrecursorMzBasis], ...]:
-    """Keep distinguishable recorded ions; do not collapse isotope families."""
+    """Keep distinguishable recorded ions; do not collapse isotope families.
+
+    A scan whose recorded charge is known and differs from ``charge`` has none.
+    """
     metadata = scan.precursor_metadata
-    if metadata is not None and metadata.charge not in (None, 1):
+    if metadata is not None and metadata.charge not in (None, charge):
         return ()
     selected: tuple[float, RecordedPrecursorMzBasis] = (
         scan.precursor_mz,

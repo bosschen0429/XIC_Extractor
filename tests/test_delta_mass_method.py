@@ -113,7 +113,7 @@ def test_raw_confirmation_and_discriminating_shape_complete_the_hypothesis():
     assert completed[0].positions[2].ratio_status == "above_range"
 
 
-def test_missing_base_measures_ratios_without_using_them_for_admission():
+def test_a_raw_confirmed_base_compares_every_position_on_raw_apexes():
     import numpy as np
 
     from xic_extractor.discovery.delta_mass_patterns import (
@@ -137,20 +137,19 @@ def test_missing_base_measures_ratios_without_using_them_for_admission():
         settings,
         scan_interval_sec=1,
     )
-    assert {r.mz for r in prepared.requests} == {300, 307}
+    assert {r.mz for r in prepared.requests} == {300, 307, 313}
     times = np.array([0.96, 0.98, 1, 1.02, 1.04])
+    raw_scale = {300: 1, 307: 0.8, 313: 0.3}
     traces = tuple(
-        XICTrace(
-            times, np.array([0, 50, 100, 50, 0]) * (1 if request.mz == 300 else 0.8)
-        )
+        XICTrace(times, np.array([0, 50, 100, 50, 0]) * raw_scale[request.mz])
         for request in prepared.requests
     )
     completed = complete_delta_mass_candidates(prepared, traces, settings)
     assert completed[0].status == "candidate"
     assert completed[0].base_height == 100
-    assert completed[0].positions[1].height_ratio == 0.8
-    assert completed[0].positions[2].height_ratio == 4
-    assert completed[0].positions[2].ratio_status == "above_range"
+    assert completed[0].positions[2].height == 400
+    assert [p.height_ratio for p in completed[0].positions] == [1, 0.8, 0.3]
+    assert completed[0].positions[2].ratio_status == "within_range"
 
 
 def test_scan_aware_gate_and_anchor_role_are_method_parameters():
@@ -423,6 +422,7 @@ def test_raw_base_apex_owns_reported_deltas_and_table_partner_gate():
     traces = (
         XICTrace(times, np.array([0, 30, 70, 100, 30])),
         XICTrace(times, np.array([0, 40, 80, 40, 0])),
+        XICTrace(times, np.array([40, 20, 10, 0, 0])),
     )
     candidate = complete_delta_mass_candidates(prepared, traces, settings)[0]
     assert candidate.base_rt_apex_min == 1.01
@@ -617,3 +617,138 @@ def test_base_support_uses_pooled_raw_net_heights_without_a_heavy_ratio_gate(
         assert candidate.base_support_status == ("fail" if expected_reason else "pass")
     else:
         assert candidate.base_support_status == "not_required"
+
+
+def test_each_charge_places_positions_at_the_mass_difference_over_the_charge():
+    settings = DeltaMassPatternSettings(
+        pattern_id="synthetic",
+        method_label="synthetic",
+        positions=(
+            DeltaMassPosition("base", 0, 1, 1),
+            DeltaMassPosition("heavy", 7, 0.4, 0.6),
+        ),
+        anchor_positions=("base",),
+        discriminating_positions=(),
+        charges=(1, 2),
+    )
+    result = prepare_delta_mass_candidates(
+        (
+            feature("doubly", 300),
+            feature("doubly-heavy", 303.5, 50),
+            feature("singly", 500),
+            feature("singly-heavy", 507, 50),
+        ),
+        settings,
+        scan_interval_sec=1,
+    )
+    assert [
+        (c.candidate_id, c.charge, c.base_mz, c.positions[1].expected_mz)
+        for c in result.candidates
+    ] == [
+        ("sample|delta|1", 1, 500, 507),
+        ("sample|delta|2", 2, 300, 303.5),
+    ]
+    assert [p.delta_da for p in result.candidates[1].positions] == [0, 7]
+
+
+@pytest.mark.parametrize("charges", [(), (0,), (2, 1), (1, 1), (True,), (1.0,)])
+def test_charges_are_unique_ascending_positive_integers(charges):
+    from xic_extractor.configuration.delta_mass import validate_delta_mass_pattern
+
+    with pytest.raises(ValueError):
+        validate_delta_mass_pattern(
+            DeltaMassPatternSettings(
+                pattern_id="synthetic",
+                method_label="synthetic",
+                positions=(
+                    DeltaMassPosition("base", 0, 1, 1),
+                    DeltaMassPosition("heavy", 7, 0.4, 0.6),
+                ),
+                anchor_positions=("base",),
+                discriminating_positions=(),
+                charges=charges,
+            )
+        )
+
+
+@pytest.mark.parametrize("partner_height", [99_999, 100_001])
+def test_ratio_admission_does_not_depend_on_whether_a_partner_was_detected(
+    partner_height,
+):
+    """A smoothed base against an unsmoothed partner would read 0.6, not 0.38."""
+    import numpy as np
+
+    from xic_extractor.discovery.delta_mass_patterns import (
+        complete_delta_mass_candidates,
+        reject_out_of_range_ratios,
+    )
+    from xic_extractor.spectra.xic_models import XICTrace
+
+    settings = DeltaMassPatternSettings(
+        pattern_id="three",
+        method_label="three",
+        positions=(
+            DeltaMassPosition("base", 0, 1, 1),
+            DeltaMassPosition("middle", 7, 0.9, 1.1),
+            DeltaMassPosition("end", 13, 0.3, 0.45),
+        ),
+        anchor_positions=("base",),
+        discriminating_positions=(),
+    )
+    smoothing_loss = 0.63
+    raw_base = partner_height / 0.38
+    detected = partner_height > 100_000
+    features = [
+        feature("base", 300, raw_base * smoothing_loss),
+        feature("middle", 307, raw_base * smoothing_loss),
+    ]
+    if detected:
+        features.append(feature("end", 313, partner_height * smoothing_loss))
+    prepared = prepare_delta_mass_candidates(features, settings, scan_interval_sec=1)
+    times = np.array([0.96, 0.98, 1, 1.02, 1.04])
+    shape = np.array([0, 0.5, 1, 0.5, 0])
+    raw_apex = {300: raw_base, 313: partner_height}
+    traces = tuple(XICTrace(times, shape * raw_apex[r.mz]) for r in prepared.requests)
+    completed = complete_delta_mass_candidates(prepared, traces, settings)
+    reject_out_of_range_ratios(completed)
+    (candidate,) = completed
+    assert candidate.positions[2].partner_source == ("table" if detected else "raw")
+    assert candidate.positions[2].height_ratio == pytest.approx(0.38)
+    assert candidate.status == "candidate"
+
+
+def test_out_of_range_ratios_reject_and_unmeasured_ratios_do_not():
+    from xic_extractor.discovery.delta_mass_patterns import reject_out_of_range_ratios
+
+    settings = DeltaMassPatternSettings(
+        pattern_id="synthetic",
+        method_label="synthetic",
+        positions=(
+            DeltaMassPosition("base", 0, 1, 1),
+            DeltaMassPosition("heavy", 7, 0.4, 0.6),
+        ),
+        anchor_positions=("base",),
+        discriminating_positions=(),
+    )
+    candidates = prepare_delta_mass_candidates(
+        (
+            feature("in", 300),
+            feature("in-heavy", 307, 50),
+            feature("low", 400),
+            feature("low-heavy", 407, 30),
+            feature("high", 500),
+            feature("high-heavy", 507, 80),
+        ),
+        settings,
+        scan_interval_sec=1,
+    ).candidates
+    unmeasured = candidates[0].positions[1]
+    reject_out_of_range_ratios(candidates)
+    assert [(c.base_mz, c.status, c.reject_reason) for c in candidates] == [
+        (300, "candidate", ""),
+        (400, "rejected", "height_ratio_out_of_range"),
+        (500, "rejected", "height_ratio_out_of_range"),
+    ]
+    unmeasured.ratio_status = "unavailable"
+    reject_out_of_range_ratios(candidates[:1])
+    assert candidates[0].status == "candidate"

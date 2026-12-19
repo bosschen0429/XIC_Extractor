@@ -12,11 +12,11 @@ from xic_extractor.configuration.mass_recalibration import (
 )
 from xic_extractor.diagnostics.delta_mass_review_data import (
     DeltaMassReview,
+    NlMatch,
+    NlPositionResult,
+    NlSpectrum,
     ReviewCandidate,
-    ReviewNlMatch,
-    ReviewNlPosition,
     ReviewPosition,
-    ReviewSpectrum,
     write_delta_mass_review,
 )
 from xic_extractor.discovery.delta_mass_patterns import (
@@ -164,7 +164,7 @@ def review_fixture() -> DeltaMassReview:
                 xic_ppm=7.0,
                 rt_window=(1.0, 3.0),
                 spectra=(
-                    ReviewSpectrum(
+                    NlSpectrum(
                         scan_number=11,
                         rt_min=1.9,
                         precursor_mz=999.0,
@@ -174,7 +174,7 @@ def review_fixture() -> DeltaMassReview:
                         mz=(50.0, 80.0, 140.0),
                         intensity=(20.0, 100.0, 10.0),
                     ),
-                    ReviewSpectrum(
+                    NlSpectrum(
                         scan_number=22,
                         rt_min=2.1,
                         precursor_mz=base,
@@ -213,27 +213,27 @@ def write_nl_review(directory: Path) -> Path:
             a.spectra[1],
         ),
         neutral_losses=(
-            ReviewNlPosition(
+            NlPositionResult(
                 "M",
                 "test-NL",
                 40.0,
                 "supported",
                 (11, 22),
                 (
-                    ReviewNlMatch(
+                    NlMatch(
                         11, 100.0, 60.0, 0.2, 40.0, 0.0, "scan_precursor", "supported"
                     ),
-                    ReviewNlMatch(
+                    NlMatch(
                         22, 100.0, 60.0, 0.375, 40.0, 0.0, "scan_precursor", "supported"
                     ),
                 ),
             ),
-            ReviewNlPosition("partner", "test-NL", 40.0, "no_ms2", (), ()),
-            ReviewNlPosition("third", "test-NL", 40.0, "no_match", (11,), ()),
+            NlPositionResult("partner", "test-NL", 40.0, "no_ms2", (), ()),
+            NlPositionResult("third", "test-NL", 40.0, "no_match", (11,), ()),
         ),
     )
     b = replace(
-        b, neutral_losses=(ReviewNlPosition("M", "test-NL", 40.0, "no_ms2", (), ()),)
+        b, neutral_losses=(NlPositionResult("M", "test-NL", 40.0, "no_ms2", (), ()),)
     )
     path = directory / "nl-review.json"
     write_delta_mass_review(replace(review, candidates=(a, b)), path)

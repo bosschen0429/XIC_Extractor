@@ -73,6 +73,7 @@ DELTA_MASS_DISCOVERY_OVERRIDE_KEYS = frozenset(
         "background_outer_sec",
         "min_height_above_background",
         "min_background_sigma",
+        "charges",
         "detector",
     }
 )

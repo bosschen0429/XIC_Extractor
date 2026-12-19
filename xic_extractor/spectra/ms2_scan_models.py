@@ -52,6 +52,8 @@ class Ms2ScanEvent:
     scan: Ms2Scan | None
     parse_error: str | None
     scan_number: int
+    error_rt: float | None = None
+    """RT of an unreadable scan, when it was read before the failure."""
 
 
 Ms2PrecursorScope = Callable[[float, Ms2PrecursorMetadata | None], bool]

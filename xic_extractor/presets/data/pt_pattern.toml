@@ -24,6 +24,7 @@ background_inner_sec = 20.0
 background_outer_sec = 30.0
 min_height_above_background = 25000.0
 min_background_sigma = 5.0
+charges = [1, 2]
 
 [discovery.detector]
 smoothing_window_sec = 6.6

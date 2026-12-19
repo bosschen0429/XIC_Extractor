@@ -486,7 +486,7 @@ def test_untargeted_browser_executes_application_owners_and_downloads(
     ).to_have_count(0)
     expect(
         result.get_by_role("link", name="discovery.sqlite", exact=True)
-    ).to_have_count(2 if preset == "pt_pattern_cid_nl_dr" else 1)
+    ).to_have_count(1)
     assert not istd_reads
     Path(moved).write_text(
         "label,mz,expected_rt_min,role,istd_pair,cid_nl_loss_da\n"
