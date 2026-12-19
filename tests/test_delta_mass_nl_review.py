@@ -7,18 +7,22 @@ from pathlib import Path
 
 import numpy as np
 
-from tests.delta_mass_review_fixtures import review_fixture, write_discovery
+from tests.delta_mass_review_fixtures import write_discovery
 from tools.diagnostics.delta_mass_review import main
 from xic_extractor.configuration.cid_nl_profile import NeutralLossProfile
 from xic_extractor.diagnostics import delta_mass_review_acquisition as acquisition
-from xic_extractor.diagnostics.delta_mass_nl_review import assess_review_neutral_losses
 from xic_extractor.diagnostics.delta_mass_review_data import (
-    ReviewReadError,
-    ReviewSpectrum,
     decode_delta_mass_review,
     write_delta_mass_nl_summary,
 )
-from xic_extractor.discovery.ms2_events import discovery_events_from_scan
+from xic_extractor.discovery.delta_mass_neutral_loss import (
+    NlCandidate,
+    NlPosition,
+    NlPositionResult,
+    assess_neutral_losses,
+    candidate_nl_status,
+    read_neutral_loss_evidence,
+)
 from xic_extractor.discovery.settings import DiscoverySettings
 from xic_extractor.peak_detection.cid_nl_method_assessment import (
     CidNlCandidateInterval,
@@ -32,109 +36,104 @@ from xic_extractor.spectra.precursor_evidence import Ms1PrecursorObservation
 from xic_extractor.spectra.xic_models import XICTrace
 
 
-def test_peak_nl_support_uses_shared_matching_and_retains_competing_peak_ambiguity():
-    settings = DiscoverySettings(
-        neutral_loss_profiles=(NeutralLossProfile("test", 20.0),)
+class _Ms2:
+    """MS2 scans of one sample; no parent MS1 is readable."""
+
+    def __init__(self, *scans, unreadable=()):
+        self.events = [Ms2ScanEvent(scan, None, scan.scan_number) for scan in scans]
+        self.events += [Ms2ScanEvent(None, "read failure", n) for n in unreadable]
+
+    def iter_ms2_scans(self, lo, hi):
+        yield from self.events
+
+    def read_ms1_mass_windows(self, requests):
+        return (None,) * len(requests)
+
+
+def _answers(reader, *, mz=100.0, charge=1, peak=True, features=None):
+    candidate = NlCandidate(
+        "sample-a",
+        charge,
+        (NlPosition("M", mz, "peak" if peak else "", (1.8, 2.2) if peak else None),),
     )
-    c = review_fixture().candidates[0]
-    position = replace(c.positions[0], feature_id="peak", peak_rt_window=(1.8, 2.2))
-    feature = CidNlCandidateInterval(100, 1.8, 2.2)
-    scans = (
+    evidence = read_neutral_loss_evidence(
+        reader,
+        Path("sample-a.raw"),
+        [candidate],
+        windows=[(1.0, 3.0)],
+        settings=DiscoverySettings(
+            neutral_loss_profiles=(NeutralLossProfile("test", 20.0),)
+        ),
+    )
+    if features is None:
+        features = {"peak": CidNlCandidateInterval(mz, 1.8, 2.2)} if peak else {}
+    return assess_neutral_losses(candidate, evidence=evidence, features=features)
+
+
+def test_peak_nl_support_uses_shared_matching_and_retains_competing_peak_ambiguity():
+    reader = _Ms2(
         Ms2Scan(11, 2.0, 100, np.array([80.0, 55.0]), np.array([20.0, 100.0]), 100.0),
         Ms2Scan(22, 2.5, 100, np.array([80.0]), np.array([100.0]), 100.0),
         Ms2Scan(33, 2.0, 999, np.array([979.0]), np.array([100.0]), 100.0),
     )
-    spectra = tuple(
-        ReviewSpectrum(
-            s.scan_number,
-            s.rt,
-            s.precursor_mz,
-            None,
-            tuple(s.masses),
-            tuple(s.intensities),
-        )
-        for s in scans
-    )
-    candidate = replace(c, positions=(position,), spectra=spectra)
-    seeds = tuple(
-        seed
-        for scan in scans
-        for seed in discovery_events_from_scan(
-            scan, raw_file=Path("sample-a.raw"), settings=settings
-        )
-    )
-    result = assess_review_neutral_losses(
-        candidate, features={"peak": feature}, seeds=seeds, settings=settings
-    )[0]
+    (result,) = _answers(reader)
     assert result.status == "supported"
     assert result.related_scan_numbers == (11,)
     assert [
         (m.scan_number, m.product_mz, m.observed_loss_da, m.product_base_ratio)
         for m in result.matches
     ] == [(11, 80.0, 20.0, 0.2)]
-    overlap = CidNlCandidateInterval(100, 1.9, 2.3)
-    ambiguous = assess_review_neutral_losses(
-        candidate,
-        features={"peak": feature, "other": overlap},
-        seeds=seeds,
-        settings=settings,
-    )[0]
+    (ambiguous,) = _answers(
+        reader,
+        features={
+            "peak": CidNlCandidateInterval(100, 1.8, 2.2),
+            "other": CidNlCandidateInterval(100, 1.9, 2.3),
+        },
+    )
     assert ambiguous.status == "ambiguous"
     assert ambiguous.matches[0].status == "ambiguous"
 
 
 def test_inferred_loss_without_parent_ms1_is_not_self_confirming_support():
-    settings = DiscoverySettings(
-        neutral_loss_profiles=(NeutralLossProfile("test", 20.0),)
-    )
-    c = review_fixture().candidates[0]
-    position = replace(c.positions[0], feature_id="peak", peak_rt_window=(1.8, 2.2))
-    feature = CidNlCandidateInterval(100, 1.8, 2.2)
     meta = Ms2PrecursorMetadata(
         isolation_width_da=1.6, isolation_offset_da=0, master_scan_number=9
     )
     scan = Ms2Scan(11, 2, 100.3, np.array([80.0]), np.array([100.0]), 100.0, meta)
-    candidate = replace(
-        c,
-        positions=(position,),
-        spectra=(ReviewSpectrum(11, 2, 100.3, meta, (80.0,), (100.0,)),),
-    )
-    seeds = discovery_events_from_scan(
-        scan, raw_file=Path("sample-a.raw"), settings=settings
-    )
-    result = assess_review_neutral_losses(
-        candidate, features={"peak": feature}, seeds=seeds, settings=settings
-    )[0]
+    (result,) = _answers(_Ms2(scan))
     assert result.status == "unresolved"
     assert result.matches[0].status == "parent_ms1_unavailable"
     assert result.matches[0].observed_loss_da is None
 
 
 def test_missing_peak_and_no_ms2_are_not_negative_nl_findings():
-    settings = DiscoverySettings(
-        neutral_loss_profiles=(NeutralLossProfile("test", 20.0),)
+    assert [r.status for r in _answers(_Ms2(), peak=False)] == ["no_peak_bounds"]
+    assert [r.status for r in _answers(_Ms2())] == ["no_ms2"]
+    assert [r.status for r in _answers(_Ms2(unreadable=(99,)))] == ["incomplete"]
+
+
+def test_a_doubly_charged_candidate_reads_the_loss_at_half_its_mass():
+    reader = _Ms2(
+        Ms2Scan(11, 2.0, 100, np.array([90.0, 55.0]), np.array([20.0, 100.0]), 100.0),
+        Ms2Scan(12, 2.1, 100, np.array([80.0]), np.array([100.0]), 100.0),
     )
-    c = review_fixture().candidates[1]
-    result = assess_review_neutral_losses(c, features={}, seeds=(), settings=settings)
-    assert {p.status for p in result} == {"no_peak_bounds"}
-    feature = CidNlCandidateInterval(200, 1.8, 2.2)
-    c = replace(
-        c,
-        positions=(
-            replace(c.positions[0], feature_id="peak", peak_rt_window=(1.8, 2.2)),
-        ),
+    (result,) = _answers(reader, charge=2)
+    assert (result.status, result.neutral_loss_da) == ("supported", 20.0)
+    assert [
+        (m.scan_number, m.product_mz, m.observed_loss_da) for m in result.matches
+    ] == [(11, 90.0, 20.0)]
+    assert candidate_nl_status([result]) == "supported"
+
+
+def test_a_candidate_takes_its_most_informative_position_answer():
+    def answer(status):
+        return NlPositionResult("M", "test", 20.0, status, (), ())
+
+    assert candidate_nl_status(map(answer, ["no_ms2", "no_peak_bounds"])) == "no_ms2"
+    assert candidate_nl_status(map(answer, ["no_ms2", "no_match"])) == "no_match"
+    assert (
+        candidate_nl_status(map(answer, ["no_match", "supported", "ambiguous"]))
+        == "supported"
     )
-    result = assess_review_neutral_losses(
-        c, features={"peak": feature}, seeds=(), settings=settings
-    )
-    assert result[0].status == "no_ms2"
-    partial = replace(
-        c, ms2_read_errors=(ReviewReadError(99, (1.8, 2.2), "read failure"),)
-    )
-    result = assess_review_neutral_losses(
-        partial, features={"peak": feature}, seeds=(), settings=settings
-    )
-    assert result[0].status == "incomplete"
 
 
 def test_batch_cli_answers_each_candidate_without_manual_scan_selection(
@@ -271,8 +270,8 @@ def test_batch_cli_answers_each_candidate_without_manual_scan_selection(
         for r in rows
     ] == [
         (ids[0], "supported", "M;partner"),
-        (ids[1], "not_established", ""),
-        (ids[2], "not_established", ""),
+        (ids[1], "no_ms2", ""),
+        (ids[2], "no_match", ""),
     ]
     rejected = replace(review, candidates=(replace(a, status="rejected"),))
     write_delta_mass_nl_summary(rejected, output.with_suffix(".nl.csv"))
@@ -284,46 +283,3 @@ def test_batch_cli_answers_each_candidate_without_manual_scan_selection(
         for p in discovery.rglob("*")
         if p.is_file()
     }
-
-
-def test_a_doubly_charged_candidate_reads_the_loss_at_half_its_mass():
-    settings = acquisition._settings_for_charge(
-        DiscoverySettings(neutral_loss_profiles=(NeutralLossProfile("test", 20.0),)),
-        2,
-    )
-    c = replace(review_fixture().candidates[0], charge=2)
-    position = replace(c.positions[0], feature_id="peak", peak_rt_window=(1.8, 2.2))
-    feature = CidNlCandidateInterval(100, 1.8, 2.2)
-    scans = (
-        Ms2Scan(11, 2.0, 100, np.array([90.0, 55.0]), np.array([20.0, 100.0]), 100.0),
-        Ms2Scan(12, 2.1, 100, np.array([80.0]), np.array([100.0]), 100.0),
-    )
-    candidate = replace(
-        c,
-        positions=(position,),
-        spectra=tuple(
-            ReviewSpectrum(
-                s.scan_number,
-                s.rt,
-                s.precursor_mz,
-                None,
-                tuple(s.masses),
-                tuple(s.intensities),
-            )
-            for s in scans
-        ),
-    )
-    seeds = tuple(
-        seed
-        for scan in scans
-        for seed in discovery_events_from_scan(
-            scan, raw_file=Path("sample-a.raw"), settings=settings
-        )
-    )
-    result = assess_review_neutral_losses(
-        candidate, features={"peak": feature}, seeds=seeds, settings=settings
-    )[0]
-    assert (result.status, result.neutral_loss_da) == ("supported", 20.0)
-    assert [
-        (m.scan_number, m.product_mz, m.observed_loss_da) for m in result.matches
-    ] == [(11, 90.0, 20.0)]

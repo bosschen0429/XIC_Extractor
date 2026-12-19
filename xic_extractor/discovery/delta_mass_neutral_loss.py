@@ -1,0 +1,369 @@
+"""Neutral-loss evidence for Delta Mass candidates, read at their charge.
+
+A candidate of charge z loses a neutral mass as loss / z in m/z. Each position
+is answered from MS2 inside its detected peak; the complete nearby detector
+population retains overlap ambiguity, so judging fewer candidates never
+manufactures unique attribution. This is evidence, not Matrix admission.
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, replace
+from pathlib import Path
+from typing import Protocol
+
+from xic_extractor.discovery.models import DiscoveryEvent
+from xic_extractor.discovery.ms2_events import (
+    discovery_events_from_scan,
+    read_parent_ms1_observations,
+)
+from xic_extractor.discovery.settings import DiscoverySettings
+from xic_extractor.mass_accuracy import mz_tolerance_da
+from xic_extractor.peak_detection.cid_nl_method_assessment import (
+    CidNlCandidateInterval,
+    CidNlEventQuery,
+    evaluate_cid_nl_method_relations,
+)
+from xic_extractor.peak_detection.cid_nl_peak_support import (
+    DdaCidNlPeakSupportPolicy,
+)
+from xic_extractor.spectra.ms2_scan_models import Ms2PrecursorMetadata, Ms2ScanEvent
+from xic_extractor.spectra.precursor_evidence import (
+    MS1MassWindowSource,
+    PrecursorMassScope,
+)
+
+NL_STATUS_PRECEDENCE = (
+    "supported",
+    "ambiguous",
+    "unresolved",
+    "no_match",
+    "incomplete",
+    "no_spectrum",
+    "no_ms2",
+    "no_peak_bounds",
+)
+"""Position answers, most informative first; a candidate takes the first one
+any of its positions has."""
+
+
+@dataclass(frozen=True)
+class NlPosition:
+    label: str
+    query_mz: float
+    feature_id: str
+    peak_rt_window: tuple[float, float] | None
+
+
+@dataclass(frozen=True)
+class NlCandidate:
+    sample_stem: str
+    charge: int
+    positions: tuple[NlPosition, ...]
+
+
+@dataclass(frozen=True)
+class NlSpectrum:
+    scan_number: int
+    rt_min: float
+    precursor_mz: float
+    precursor_metadata: Ms2PrecursorMetadata | None
+    mz: tuple[float, ...]
+    intensity: tuple[float, ...]
+
+
+@dataclass(frozen=True)
+class NlReadError:
+    scan_number: int
+    requested_rt_window: tuple[float, float]
+    message: str
+
+
+@dataclass(frozen=True)
+class NlMatch:
+    scan_number: int
+    precursor_mz: float
+    product_mz: float
+    product_base_ratio: float
+    observed_loss_da: float | None
+    loss_error_ppm: float | None
+    reference_source: str
+    status: str
+
+
+@dataclass(frozen=True)
+class NlPositionResult:
+    position_label: str
+    tag: str
+    neutral_loss_da: float
+    status: str
+    related_scan_numbers: tuple[int, ...]
+    matches: tuple[NlMatch, ...]
+
+
+@dataclass(frozen=True)
+class NlEvidence:
+    """One sample's MS2 inside ``windows``, with loss events per ion charge."""
+
+    windows: tuple[tuple[float, float], ...]
+    spectra: Mapping[int, NlSpectrum]
+    read_errors: tuple[NlReadError, ...]
+    settings: Mapping[int, DiscoverySettings]
+    seeds: Mapping[int, tuple[DiscoveryEvent, ...]]
+
+
+class Ms2Source(MS1MassWindowSource, Protocol):
+    def iter_ms2_scans(
+        self, rt_min: float, rt_max: float
+    ) -> Iterable[Ms2ScanEvent]: ...
+
+
+def read_neutral_loss_evidence(
+    reader: Ms2Source,
+    raw_path: Path,
+    candidates: Sequence[NlCandidate],
+    *,
+    windows: Sequence[tuple[float, float]],
+    settings: DiscoverySettings,
+) -> NlEvidence:
+    """Read MS2 once over the merged ``windows`` for all ``candidates``."""
+    merged: list[tuple[float, float]] = []
+    for lo, hi in sorted(windows):
+        if merged and lo <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(hi, merged[-1][1]))
+        else:
+            merged.append((lo, hi))
+    by_charge = {}
+    for charge in sorted({c.charge for c in candidates}):
+        targets = tuple(
+            (
+                p.query_mz,
+                mz_tolerance_da(p.query_mz, settings.precursor_mz_tolerance_ppm),
+            )
+            for c in candidates
+            if c.charge == charge
+            for p in c.positions
+        )
+        by_charge[charge] = (
+            replace(
+                settings,
+                neutral_loss_profiles=tuple(
+                    replace(profile, neutral_loss_da=profile.neutral_loss_da / charge)
+                    for profile in settings.neutral_loss_profiles
+                ),
+            ),
+            targets,
+            PrecursorMassScope.around(
+                targets, maximum_inference_radius_da=settings.ms2_precursor_tol_da
+            ),
+        )
+    spectra: dict[int, NlSpectrum] = {}
+    errors: list[NlReadError] = []
+    seeds: dict[int, list[DiscoveryEvent]] = defaultdict(list)
+    for lo, hi in merged:
+        for event in reader.iter_ms2_scans(lo, hi):
+            if event.scan is None:
+                errors.append(
+                    NlReadError(
+                        event.scan_number,
+                        (lo, hi),
+                        event.parse_error or "MS2 unreadable",
+                    )
+                )
+                continue
+            scan = event.scan
+            if not lo <= scan.rt <= hi:
+                continue
+            spectra[scan.scan_number] = NlSpectrum(
+                scan.scan_number,
+                scan.rt,
+                scan.precursor_mz,
+                scan.precursor_metadata,
+                tuple(float(v) for v in scan.masses),
+                tuple(float(v) for v in scan.intensities),
+            )
+            for charge, (charge_settings, targets, scope) in by_charge.items():
+                if not scope(scan.precursor_mz, scan.precursor_metadata):
+                    continue
+                seeds[charge].extend(
+                    seed
+                    for seed in discovery_events_from_scan(
+                        scan, raw_file=raw_path, settings=charge_settings
+                    )
+                    if any(
+                        abs(seed.scan.precursor_mz - mz) <= tolerance
+                        for mz, tolerance in targets
+                    )
+                )
+    return NlEvidence(
+        tuple(merged),
+        dict(sorted(spectra.items())),
+        tuple(errors),
+        {
+            charge: charge_settings
+            for charge, (charge_settings, _, _) in by_charge.items()
+        },
+        {
+            charge: read_parent_ms1_observations(
+                reader,
+                tuple(seeds[charge]),
+                tolerance_ppm=charge_settings.precursor_mz_tolerance_ppm,
+            )
+            for charge, (charge_settings, _, _) in by_charge.items()
+        },
+    )
+
+
+def candidate_nl_status(results: Iterable[NlPositionResult]) -> str:
+    """One answer for a candidate from its positions' answers to one loss."""
+    statuses = {result.status for result in results}
+    return next(s for s in NL_STATUS_PRECEDENCE if s in statuses)
+
+
+def assess_neutral_losses(
+    candidate: NlCandidate,
+    *,
+    evidence: NlEvidence,
+    features: Mapping[str, CidNlCandidateInterval],
+) -> tuple[NlPositionResult, ...]:
+    """Answer each position from MS2 inside its detected peak.
+
+    The candidate's charge selects the evidence: its losses are m/z shifts,
+    the neutral loss over the charge. Answers and matches report neutral loss
+    masses. ``features`` are the sample's detected features with RT bounds.
+    """
+    results = []
+    spectra = evidence.spectra
+    seeds = evidence.seeds[candidate.charge]
+    settings = evidence.settings[candidate.charge]
+    for position in candidate.positions:
+        tolerance = mz_tolerance_da(
+            position.query_mz, settings.precursor_mz_tolerance_ppm
+        )
+        scope = PrecursorMassScope.around(
+            ((position.query_mz, tolerance),),
+            maximum_inference_radius_da=settings.ms2_precursor_tol_da,
+        )
+        population = tuple(
+            (feature_id, interval)
+            for feature_id, interval in features.items()
+            if abs(interval.mz - position.query_mz) <= 2 * tolerance
+        )
+        target = next(
+            (
+                i
+                for i, (feature_id, _) in enumerate(population)
+                if feature_id == position.feature_id
+            ),
+            None,
+        )
+        bounds = position.peak_rt_window
+        for profile in settings.neutral_loss_profiles:
+            if bounds is None or target is None:
+                results.append(
+                    NlPositionResult(
+                        position.label,
+                        profile.tag,
+                        profile.neutral_loss_da * candidate.charge,
+                        "no_peak_bounds",
+                        (),
+                        (),
+                    )
+                )
+                continue
+            lo, hi = bounds
+            related = tuple(
+                s.scan_number
+                for s in spectra.values()
+                if lo <= s.rt_min <= hi and scope(s.precursor_mz, s.precursor_metadata)
+            )
+            relevant = tuple(
+                seed
+                for seed in seeds
+                if seed.sample_stem == candidate.sample_stem
+                and seed.neutral_loss_tag == profile.tag
+                and abs(seed.scan.precursor_mz - position.query_mz) <= tolerance
+                and lo <= seed.scan.rt_min <= hi
+            )
+            queries = tuple(
+                CidNlEventQuery(
+                    seed.scan.assess_precursor_loss(settings.nl_tolerance_ppm),
+                    seed.scan.rt_min,
+                    seed.scan.ms1_precursor_observation.rt_min
+                    if seed.scan.ms1_precursor_observation
+                    else seed.scan.rt_min,
+                )
+                for seed in relevant
+            )
+            relations = evaluate_cid_nl_method_relations(
+                candidate_intervals=tuple(interval for _, interval in population),
+                event_queries=queries,
+                policy=DdaCidNlPeakSupportPolicy(tolerance, settings.nl_tolerance_ppm),
+            )
+            supported = {
+                event
+                for event, peak in relations.individual_relations
+                if peak == target
+            }
+            matches = []
+            for index, (seed, query) in enumerate(zip(relevant, queries, strict=True)):
+                assessment = query.precursor
+                status = (
+                    "supported"
+                    if index in supported
+                    else "ambiguous"
+                    if index in relations.set_relation_event_indexes
+                    else assessment.status
+                    if not assessment.supports_nl
+                    else "unassigned_peak"
+                )
+                scan = spectra[seed.scan.scan_number]
+                base = max(scan.intensity, default=0.0)
+                matches.append(
+                    NlMatch(
+                        seed.scan.scan_number,
+                        assessment.reference_mz or seed.scan.precursor_mz,
+                        seed.scan.product_mz,
+                        seed.scan.product_intensity / base if base > 0 else 0.0,
+                        None
+                        if assessment.observed_loss_da is None
+                        else assessment.observed_loss_da * candidate.charge,
+                        assessment.observed_loss_error_ppm,
+                        assessment.reference_source or seed.scan.precursor_mz_basis,
+                        status,
+                    )
+                )
+            incomplete = not any(
+                start <= lo and hi <= end for start, end in evidence.windows
+            ) or any(
+                e.requested_rt_window[0] <= hi and e.requested_rt_window[1] >= lo
+                for e in evidence.read_errors
+            )
+            status = (
+                "supported"
+                if supported
+                else "ambiguous"
+                if any(m.status == "ambiguous" for m in matches)
+                else "unresolved"
+                if matches
+                else "incomplete"
+                if incomplete
+                else "no_ms2"
+                if not related
+                else "no_spectrum"
+                if not any(spectra[n].mz for n in related)
+                else "no_match"
+            )
+            results.append(
+                NlPositionResult(
+                    position.label,
+                    profile.tag,
+                    profile.neutral_loss_da * candidate.charge,
+                    status,
+                    related,
+                    tuple(matches),
+                )
+            )
+    return tuple(results)

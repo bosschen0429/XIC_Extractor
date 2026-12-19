@@ -1,9 +1,8 @@
 """Compare the product outputs of two runs of the same inputs, file by file.
 
 Pass two publication directories from the same workflow. Files pair by
-relative path. Tissue stage directories, Targeted validation workbook
-directories and the CID-NL subdirectory of composite Delta Mass runs are
-included. Use compare_workbooks for two individual Targeted XLSX files.
+relative path. Tissue stage directories and Targeted validation workbook
+directories are included. Use compare_workbooks for two individual Targeted XLSX files.
 
 The comparison covers the sample roster, Discovery, Alignment, Matrix
 Curation, Targeted workbooks, Delta Mass candidate CSV, and DDA exclusion
@@ -109,7 +108,6 @@ def _product_files(root: Path) -> tuple[set[str], list[str]]:
 
     files = (
         present(root, _ALIGNMENT_FILES | _DISCOVERY_FILES | {"sample_metadata.tsv"})
-        | present(root / "cid_nl", {DISCOVERY_ARTIFACT_NAME})
         | present(root / "alignment", _ALIGNMENT_FILES)
         | present(root / "discovery", _DISCOVERY_FILES)
     )

@@ -210,7 +210,7 @@ def _full_run(raw: Path, output: Path, *, preset: str) -> set[str]:
     }
 
 
-def test_compares_published_roster_and_cid_nl_discovery_of_a_composite_run(
+def test_compares_published_roster_and_discovery_of_a_composite_run(
     tmp_path, monkeypatch, capsys
 ):
     raw = tmp_path / "raw"
@@ -236,7 +236,7 @@ def test_compares_published_roster_and_cid_nl_discovery_of_a_composite_run(
     ]
     shutil.copyfile(before / roster.name, roster)
 
-    discovery = "cid_nl/discovery.sqlite"
+    discovery = "discovery.sqlite"
     assert discovery in published
     with closing(sqlite3.connect(after / discovery)) as db:
         db.execute(

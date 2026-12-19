@@ -59,11 +59,21 @@ def read_saved_delta_mass_review(
             )
         }
         rows = {
-            cid: (row_id, stem, pattern, mz, rt, recalibration, charge)
-            for row_id, cid, stem, pattern, mz, rt, recalibration, charge in db.execute(
+            cid: (row_id, stem, pattern, mz, rt, recalibration, charge, nl_status)
+            for (
+                row_id,
+                cid,
+                stem,
+                pattern,
+                mz,
+                rt,
+                recalibration,
+                charge,
+                nl_status,
+            ) in db.execute(
                 "SELECT c.id,c.candidate_id,s.sample_stem,c.pattern_id,c.base_mz,"
                 "c.base_rt_apex_min,s.mass_recalibration_result,"
-                f"{DELTA_MASS_CHARGE_SQL} "
+                f"{DELTA_MASS_CHARGE_SQL},COALESCE(c.nl_status,'') "
                 "FROM delta_mass_candidates c JOIN samples s ON s.id=c.sample "
                 f"{candidate_filter} ORDER BY c.id",
                 ids,
@@ -132,9 +142,9 @@ def read_saved_delta_mass_review(
             raise ValueError(
                 f"Candidate ID must identify exactly one saved row: {candidate_id}"
             )
-        row_id, stem, pattern, base_mz, base_rt, recalibration, charge = rows[
-            candidate_id
-        ]
+        row_id, stem, pattern, base_mz, base_rt, recalibration, charge, nl_status = (
+            rows[candidate_id]
+        )
         saved = positions.get(row_id, [])
         parsed = tuple(position for position, _apex in saved)
         if not parsed:
@@ -160,6 +170,7 @@ def read_saved_delta_mass_review(
                 base_mz=base_mz,
                 base_rt_apex_min=base_rt,
                 charge=charge,
+                nl_status=nl_status,
                 positions=parsed,
                 raw_file="",
                 xic_ppm=ppm,

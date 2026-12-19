@@ -56,7 +56,8 @@ class DeltaMassCandidate:
     positions: tuple[DeltaMassPositionResult, ...]
     status: str = "candidate"
     reject_reason: str = ""
-    cid_nl_base_peak_id: str = ""
+    nl_status: str = ""
+    """Answer to the method's neutral loss; empty when it names none."""
     charge: int = 1
     base_support_score: float | None = None
     base_support_status: str = "not_required"

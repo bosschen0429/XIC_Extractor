@@ -10,29 +10,15 @@ import numpy as np
 import pytest
 
 from scripts.run_delta_mass_discovery import main
-from tests.discovery_store_fixtures import (
-    SampleRecords,
-    attached,
-    event,
-    peak,
-    write_discovery,
-)
-from xic_extractor.configuration.delta_mass import (
-    DeltaMassPatternSettings,
-    DeltaMassPosition,
-)
 from xic_extractor.configuration.mass_recalibration import (
-    VENDOR_MASS_RECALIBRATION_RESULT,
     MassRecalibration,
     MassRecalibrationResult,
     deserialize_mass_recalibration_result,
 )
 from xic_extractor.discovery import delta_mass_pipeline
-from xic_extractor.discovery.delta_mass_patterns import DeltaMassCandidate
-from xic_extractor.discovery.delta_mass_publication import write_delta_mass_outputs
-from xic_extractor.discovery.models import EventAttachment
-from xic_extractor.discovery.store import DISCOVERY_ARTIFACT_NAME, DiscoverySample
+from xic_extractor.discovery.store import DISCOVERY_ARTIFACT_NAME
 from xic_extractor.spectra.ms1_scan_index import build_ms1_scan_index
+from xic_extractor.spectra.ms2_scan_models import Ms2Scan, Ms2ScanEvent
 from xic_extractor.spectra.xic_models import XICTrace
 
 
@@ -87,38 +73,6 @@ smoothing_window_sec = 1
             "value = 116.0474\n[discovery]",
         )
         preset.write_text(text)
-        first = peak("first", peak_id="cid-first", peak_mz=300, ms1_apex_rt=1 + 4 / 60)
-        second = peak(
-            "second",
-            peak_id="cid-second",
-            peak_mz=600,
-            ms1_apex_rt=1 + 4 / 60,
-            status="no_nl_event",
-        )
-        cid = write_discovery(
-            tmp_path / "cid",
-            [
-                SampleRecords(
-                    "first",
-                    raw_dir / "first.raw",
-                    peaks=[first],
-                    attachments=attached(first, event("first", precursor_mz=300)),
-                ),
-                SampleRecords(
-                    "second",
-                    raw_dir / "second.raw",
-                    peaks=[second],
-                    attachments=[
-                        EventAttachment(
-                            event("second", precursor_mz=600),
-                            peak_id=second.peak_id,
-                            unattached_reason="rt_outside_peak",
-                        )
-                    ],
-                ),
-            ],
-        )
-        extra_args = ["--cid-nl-discovery", str(cid)]
     batches = []
 
     class Raw:
@@ -170,6 +124,18 @@ smoothing_window_sec = 1
                 * self.height
                 * np.array([0.25, 1, 0.25, 0.125, 0.5, 0.125]),
             )
+
+        def iter_ms2_scans(self, lo, hi):
+            if self.base_mz == 300:
+                scan = Ms2Scan(
+                    20,
+                    self.times[4],
+                    300.0,
+                    np.array([300 - 116.0474, 150.0]),
+                    np.array([50.0, 100.0]),
+                    100.0,
+                )
+                yield Ms2ScanEvent(scan, None, 20)
 
         def read_ms1_scan_index(self, *, centroid):
             return build_ms1_scan_index(self, centroid=centroid)
@@ -246,8 +212,8 @@ def test_raw_cli_preserves_sample_attribution_and_batches_trace_acquisition(
             ("first", 300, 1e6),
             ("second", 600, 2e6),
         ]
-        assert [r["cid_nl_peak_id"] for r in rows] == (
-            ["cid-first", ""] if composite else ["", ""]
+        assert [r["nl_status"] for r in rows] == (
+            ["supported", "no_ms2"] if composite else ["", ""]
         )
         assert [(r["positions_found"], r["positions"]) for r in rows] == [
             ("2", "base;heavy")
@@ -307,9 +273,7 @@ def test_selected_raw_matches_the_single_file_baseline(tmp_path, raw_cli_case):
     (raw_dir / "second.raw").touch()
     opened.clear()
     args = ["--raw", str(first), "--output-dir", str(selected), *settings]
-    assert main(args) == 2
-    assert not opened
-    assert main([*args, *evidence]) == 0
+    assert main(args) == 0
     assert opened == [first]
     assert (selected / "delta_mass_candidates.csv").read_bytes() == (
         baseline / "delta_mass_candidates.csv"
@@ -317,149 +281,6 @@ def test_selected_raw_matches_the_single_file_baseline(tmp_path, raw_cli_case):
     assert _dump(selected) == _dump(baseline)
 
 
-@pytest.mark.parametrize(
-    ("composite", "ratio_max", "signal_gate", "mass_policy"),
-    [(True, 0.6, False, "none")],
-)
-def test_composite_joins_only_peaks_of_the_neutral_loss_it_names(
-    tmp_path, raw_cli_case, capsys
-):
-    raw_dir, preset, evidence, _, opened = raw_cli_case
-    preset.write_text(
-        preset.read_text()
-        .replace('"DNA_dR"', '"ribose"')
-        .replace("116.0474", "132.0423"),
-        encoding="utf-8",
-    )
-    output = tmp_path / "result"
-    args = ["--raw-dir", str(raw_dir), "--dll-dir", str(tmp_path)]
-    args += ["--preset", str(preset), "--output-dir", str(output), *evidence]
-    assert main(args) == 2
-    assert "did not search the preset's neutral loss ribose" in capsys.readouterr().err
-    assert not opened
-
-    with closing(sqlite3.connect(evidence[1])) as db:
-        db.execute("INSERT INTO tags VALUES ('RNA_ribose', 132.0423, 1)")
-        db.commit()
-    assert main(args) == 0
-    with (output / "delta_mass_candidates.csv").open(
-        newline="", encoding="utf-8-sig"
-    ) as handle:
-        assert [r["cid_nl_peak_id"] for r in csv.DictReader(handle)] == [""]
-
-
 def _dump(directory):
     with closing(sqlite3.connect(directory / DISCOVERY_ARTIFACT_NAME)) as db:
         return list(db.iterdump())
-
-
-def test_cid_nl_join_records_unmatched_reason_and_reproduces_from_published_table(
-    tmp_path,
-):
-    """Each unmatched base says why; the written table re-joins identically.
-
-    The base m/z sits 19.99999 ppm from its peak, so a ``.6g`` display value
-    (379.123) would fall outside 20 ppm and flip the match on recomputation.
-    """
-    base_mz = 379.1234
-    edge_peak_mz = base_mz * (1 + 19.99999e-6)
-    cid_rows = tuple(
-        peak(
-            sample,
-            peak_id=peak_id,
-            status=status,
-            peak_mz=mz,
-            ms1_apex_rt=rt,
-        )
-        for sample, peak_id, status, mz, rt in (
-            ("edge", "matched", "admitted", edge_peak_mz, 2.0),
-            ("crowded", "overlapping", "no_nl_event", 500.0, 3.0),
-            ("crowded", "split", "multiply_charged", 500.0, 3.1),
-            ("late", "late-peak", "admitted", 600.0, 5.0),
-            ("alone", "other-ion", "admitted", 700.0, 2.0),
-        )
-    )
-    settings = DeltaMassPatternSettings(
-        pattern_id="synthetic",
-        method_label="synthetic",
-        positions=(
-            DeltaMassPosition("base", 0, 1, 1),
-            DeltaMassPosition("heavy", 7, 0.4, 0.6),
-        ),
-        anchor_positions=("base",),
-        discriminating_positions=(),
-    )
-
-    def candidate(sample, mz, rt):
-        return DeltaMassCandidate(
-            sample_stem=sample,
-            method_label="synthetic",
-            pattern_id="synthetic",
-            candidate_id=sample,
-            anchor_feature_id=sample,
-            base_mz=mz,
-            base_rt_apex_min=rt,
-            base_height=1.0,
-            positions=(),
-        )
-
-    joined = delta_mass_pipeline._join_cid_nl(
-        (
-            candidate("edge", base_mz, 2.0 + 29.999 / 60),
-            candidate("crowded", 500.0, 3.0),
-            candidate("late", 600.0, 3.0),
-            candidate("alone", 800.0, 2.0),
-        ),
-        cid_rows,
-    )
-    assert [c.cid_nl_base_peak_id for c in joined] == ["matched", "", "", ""]
-    outputs = write_delta_mass_outputs(
-        tmp_path / "dm",
-        method_label=settings.method_label,
-        method={},
-        samples=[
-            DiscoverySample(
-                c.sample_stem,
-                tmp_path / f"{c.sample_stem}.raw",
-                None,
-                VENDOR_MASS_RECALIBRATION_RESULT,
-            )
-            for c in joined
-        ],
-        candidates=joined,
-        features={},
-    )
-    with outputs.candidates_csv.open(newline="", encoding="utf-8-sig") as handle:
-        published = list(csv.DictReader(handle))
-    assert [r["cid_nl_peak_id"] for r in published] == ["matched", "", "", ""]
-    rejoined = delta_mass_pipeline._join_cid_nl(
-        tuple(
-            candidate(r["sample"], float(r["mz"]), float(r["rt_min"]))
-            for r in published
-        ),
-        cid_rows,
-    )
-    assert [c.cid_nl_base_peak_id for c in rejoined] == [
-        c.cid_nl_base_peak_id for c in joined
-    ]
-
-
-def test_only_singly_charged_candidates_join_cid_nl_peaks():
-    rows = (peak("s", peak_id="dr", status="admitted", peak_mz=500.0, ms1_apex_rt=2.0),)
-    candidates = tuple(
-        DeltaMassCandidate(
-            sample_stem="s",
-            method_label="synthetic",
-            pattern_id="synthetic",
-            candidate_id=f"s|{charge}",
-            anchor_feature_id="s",
-            base_mz=500.0,
-            base_rt_apex_min=2.0,
-            base_height=1.0,
-            positions=(),
-            charge=charge,
-        )
-        for charge in (1, 2)
-    )
-    joined = delta_mass_pipeline._join_cid_nl(candidates, rows)
-    assert [c.cid_nl_base_peak_id for c in joined] == ["dr", ""]

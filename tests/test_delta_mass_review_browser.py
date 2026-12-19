@@ -16,8 +16,8 @@ from tests.delta_mass_review_fixtures import (
 from tests.xic_inspector_html_fixtures import INSPECTOR_JS
 from xic_extractor.diagnostics.delta_mass_review_data import (
     DeltaMassReview,
-    ReviewNlPosition,
-    ReviewReadError,
+    NlPositionResult,
+    NlReadError,
     write_delta_mass_review,
 )
 
@@ -53,7 +53,7 @@ def test_empty_nl_results_are_omitted_not_moved_into_details(
     candidate = replace(
         candidate,
         neutral_losses=tuple(
-            ReviewNlPosition(p.label, "test-NL", 40.0, status, (), ())
+            NlPositionResult(p.label, "test-NL", 40.0, status, (), ())
             for p in candidate.positions
         ),
     )
@@ -81,11 +81,11 @@ def test_evidence_limitations_remain_visible_when_empty_results_are_silent(
     candidate = replace(
         candidate,
         spectra=(),
-        ms2_read_errors=(ReviewReadError(11, (1.0, 3.0), "read failed"),)
+        ms2_read_errors=(NlReadError(11, (1.0, 3.0), "read failed"),)
         if status == "incomplete"
         else (),
         neutral_losses=tuple(
-            ReviewNlPosition(p.label, "test-NL", 40.0, status, (), ())
+            NlPositionResult(p.label, "test-NL", 40.0, status, (), ())
             for p in candidate.positions
         ),
     )
@@ -335,7 +335,7 @@ def test_missing_xic_and_failed_ms2_remain_unavailable_not_negative(
         status="rejected",
         reject_reason="saved rejection",
         spectra=(),
-        ms2_read_errors=(ReviewReadError(11, (1.0, 3.0), "read failed"),),
+        ms2_read_errors=(NlReadError(11, (1.0, 3.0), "read failed"),),
     )
     source = tmp_path / "partial.json"
     write_delta_mass_review(DeltaMassReview("saved-discovery", (candidate,)), source)
@@ -376,3 +376,20 @@ def test_a_doubly_charged_candidate_shows_its_charge_and_m_z_spacing(
     expect(root.get_by_label("Δm/z partner − M", exact=True)).to_have_text(
         "Δm/z partner − M：實測 1.5 · 設定 1.5"
     )
+
+
+def test_a_stored_neutral_loss_answer_is_shown_until_spectra_are_read(
+    review_page, tmp_path
+):
+    candidate = replace(review_fixture().candidates[0], charge=2, nl_status="no_ms2")
+    source = tmp_path / "summary.json"
+    write_delta_mass_review(DeltaMassReview("saved", (candidate,)), source)
+    root = _mount(review_page, source)
+    expect(root.get_by_label("中性丟失判讀")).to_have_text(
+        "中性丟失（依 2+ 計算）：沒有相關 MS2"
+    )
+    write_delta_mass_review(
+        DeltaMassReview("saved", (replace(candidate, nl_status=""),)), source
+    )
+    root = _mount(review_page, source)
+    expect(root.get_by_label("中性丟失判讀")).to_have_count(0)

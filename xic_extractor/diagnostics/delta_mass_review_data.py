@@ -12,6 +12,13 @@ from pathlib import Path
 from typing import Any, TypeVar, cast
 
 from xic_extractor.configuration.cid_nl_profile import CidNlMassPolicy
+from xic_extractor.discovery.delta_mass_neutral_loss import (
+    NlMatch,
+    NlPositionResult,
+    NlReadError,
+    NlSpectrum,
+    candidate_nl_status,
+)
 from xic_extractor.evidence.pt_envelope import PtEnvelopeComparison
 from xic_extractor.spectra.ms2_scan_models import (
     Ms2PrecursorMetadata,
@@ -42,45 +49,6 @@ class ReviewPosition:
 
 
 @dataclass(frozen=True)
-class ReviewSpectrum:
-    scan_number: int
-    rt_min: float
-    precursor_mz: float
-    precursor_metadata: Ms2PrecursorMetadata | None
-    mz: tuple[float, ...]
-    intensity: tuple[float, ...]
-
-
-@dataclass(frozen=True)
-class ReviewReadError:
-    scan_number: int
-    requested_rt_window: tuple[float, float]
-    message: str
-
-
-@dataclass(frozen=True)
-class ReviewNlMatch:
-    scan_number: int
-    precursor_mz: float
-    product_mz: float
-    product_base_ratio: float
-    observed_loss_da: float | None
-    loss_error_ppm: float | None
-    reference_source: str
-    status: str
-
-
-@dataclass(frozen=True)
-class ReviewNlPosition:
-    position_label: str
-    tag: str
-    neutral_loss_da: float
-    status: str
-    related_scan_numbers: tuple[int, ...]
-    matches: tuple[ReviewNlMatch, ...]
-
-
-@dataclass(frozen=True)
 class ReviewNlMethod:
     preset: str
     mass_policy: CidNlMassPolicy
@@ -100,11 +68,13 @@ class ReviewCandidate:
     raw_file: str
     xic_ppm: float
     rt_window: tuple[float, float]
-    spectra: tuple[ReviewSpectrum, ...] = ()
-    ms2_read_errors: tuple[ReviewReadError, ...] = ()
-    neutral_losses: tuple[ReviewNlPosition, ...] = ()
+    spectra: tuple[NlSpectrum, ...] = ()
+    ms2_read_errors: tuple[NlReadError, ...] = ()
+    neutral_losses: tuple[NlPositionResult, ...] = ()
     envelope: PtEnvelopeComparison | None = None
     charge: int = 1
+    nl_status: str = ""
+    """The run's stored answer to its neutral loss; empty when it named none."""
 
 
 @dataclass(frozen=True)
@@ -152,9 +122,7 @@ def write_delta_mass_nl_summary(review: DeltaMassReview, path: Path) -> None:
                     "neutral_loss_da": evidence[0].neutral_loss_da,
                     "intersection_status": "delta_mass_rejected"
                     if candidate.status != "candidate"
-                    else "supported"
-                    if supported
-                    else "not_established",
+                    else candidate_nl_status(evidence),
                     "supported_positions": ";".join(supported),
                     "position_results": ";".join(
                         f"{n.position_label}:{n.status}" for n in evidence
@@ -222,7 +190,7 @@ def decode_delta_mass_review(payload: object) -> DeltaMassReview:
                 validate_precursor_metadata(precursor_metadata)
             spectra.append(
                 _record(
-                    ReviewSpectrum,
+                    NlSpectrum,
                     spectrum,
                     mz=mz,
                     intensity=intensity,
@@ -231,17 +199,15 @@ def decode_delta_mass_review(payload: object) -> DeltaMassReview:
             )
         losses = tuple(
             _record(
-                ReviewNlPosition,
+                NlPositionResult,
                 n,
                 related_scan_numbers=tuple(n["related_scan_numbers"]),
-                matches=tuple(ReviewNlMatch(**m) for m in n["matches"]),
+                matches=tuple(NlMatch(**m) for m in n["matches"]),
             )
             for n in row.get("neutral_losses", ())
         )
         errors = tuple(
-            _record(
-                ReviewReadError, e, requested_rt_window=tuple(e["requested_rt_window"])
-            )
+            _record(NlReadError, e, requested_rt_window=tuple(e["requested_rt_window"]))
             for e in row["ms2_read_errors"]
         )
         candidates.append(

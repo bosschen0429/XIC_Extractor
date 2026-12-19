@@ -297,32 +297,29 @@ def test_complete_diagnostic_routes_keep_candidates_sample_bound_without_matrix(
         2 * float(candidates[0]["height"]), rel=1e-5
     )
     if preset.endswith("cid_nl_dr"):
-        assert all(
-            r["cid_nl_peak_id"].startswith(r["sample"] + "@") for r in candidates
-        )
+        assert {r["nl_status"] for r in candidates} == {"supported"}
         replay = run_delta_mass_discovery(
             raw_dir=tmp_path,
             dll_dir=tmp_path,
             output_dir=tmp_path / "replay",
             strategy=resolve_delta_mass_discovery(preset),
-            cid_nl_store=run.output_dir / "cid_nl" / DISCOVERY_ARTIFACT_NAME,
         )
         assert (
             replay.candidates_csv.read_bytes()
             == Path(result["delta_mass"]["candidates_csv"]).read_bytes()
         )
     else:
-        assert {r["cid_nl_peak_id"] for r in candidates} == {""}
+        assert {r["nl_status"] for r in candidates} == {""}
     assert result["modules"] == {"delta_mass": "completed"}
     assert result["matrix_tsv"] is None
     assert not list(run.output_dir.glob("alignment*"))
 
 
 @pytest.mark.parametrize(
-    "observed_loss_da, joined", [(132.0423, True), (116.0474, False)]
+    "observed_loss_da, answer", [(132.0423, "supported"), (116.0474, "no_match")]
 )
 def test_composite_searches_the_neutral_loss_its_method_names(
-    tmp_path, monkeypatch, observed_loss_da, joined
+    tmp_path, monkeypatch, observed_loss_da, answer
 ):
     install_full_flow_raws(
         monkeypatch,
@@ -356,9 +353,9 @@ def test_composite_searches_the_neutral_loss_its_method_names(
         encoding="utf-8-sig", newline=""
     ) as handle:
         candidates = list(csv.DictReader(handle))
-    assert [(r["sample"], bool(r["cid_nl_peak_id"])) for r in candidates] == [
-        ("first", joined),
-        ("second", joined),
+    assert [(r["sample"], r["nl_status"]) for r in candidates] == [
+        ("first", answer),
+        ("second", answer),
     ]
     with open_discovery(run.output_dir / DISCOVERY_ARTIFACT_NAME) as db:
         (recorded,) = db.execute("SELECT method FROM delta_mass_run").fetchone()
@@ -439,21 +436,6 @@ def test_untargeted_start_keeps_the_draft_method_in_run_evidence(
     assert job["result"]["delta_mass"]["candidate_count"] == 2
 
 
-def test_composite_rejects_a_cid_nl_input_that_is_not_discovery_before_raw(tmp_path):
-    stale = tmp_path / "discovery_peaks.csv"
-    stale.write_text("peak_id,sample_stem\n")
-    (tmp_path / "sample.raw").touch()
-    with pytest.raises(ValueError, match="not a current Discovery output"):
-        run_delta_mass_discovery(
-            raw_dir=tmp_path,
-            dll_dir=tmp_path,
-            output_dir=tmp_path / "result",
-            strategy=resolve_delta_mass_discovery("pt_pattern_cid_nl_dr"),
-            cid_nl_store=stale,
-        )
-    assert not (tmp_path / "result").exists()
-
-
 @pytest.mark.parametrize("stage", ["before_start", "after_discovery"])
 def test_cancel_preserves_previous_matrix(tmp_path, monkeypatch, stage):
     install_full_flow_raws(monkeypatch, tmp_path)
@@ -529,7 +511,6 @@ def test_diagnostic_interruption_does_not_publish_completion(
         run.execute()
     assert not (run.output_dir / "delta_mass_candidates.csv").exists()
     assert not list(run.output_dir.glob("alignment*"))
-    assert any(
-        path == run.output_dir / "cid_nl" / DISCOVERY_ARTIFACT_NAME
-        for _label, path in run.available_outputs
+    assert not any(
+        path.name == DISCOVERY_ARTIFACT_NAME for _label, path in run.available_outputs
     )

@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from collections import defaultdict
 from collections.abc import Sequence
-from dataclasses import dataclass, fields, replace
+from dataclasses import fields, replace
 from pathlib import Path
 
 from xic_extractor.alignment_explanation.errors import RawFolderError
@@ -14,55 +14,27 @@ from xic_extractor.configuration.mass_recalibration import (
     VENDOR_MASS_RECALIBRATION_RESULT,
     MassRecalibration,
 )
-from xic_extractor.diagnostics.delta_mass_nl_review import assess_review_neutral_losses
 from xic_extractor.diagnostics.delta_mass_review_data import (
     DeltaMassReview,
     ReviewCandidate,
     ReviewNlMethod,
-    ReviewReadError,
-    ReviewSpectrum,
 )
 from xic_extractor.diagnostics.delta_mass_review_saved import (
     read_saved_delta_mass_review,
 )
-from xic_extractor.discovery.models import DiscoveryEvent
-from xic_extractor.discovery.ms2_events import (
-    discovery_events_from_scan,
-    read_parent_ms1_observations,
+from xic_extractor.discovery.delta_mass_neutral_loss import (
+    NlCandidate,
+    NlPosition,
+    assess_neutral_losses,
+    read_neutral_loss_evidence,
 )
-from xic_extractor.discovery.settings import DiscoverySettings
 from xic_extractor.discovery.store import DISCOVERY_ARTIFACT_NAME
 from xic_extractor.evidence.pt_envelope import EnvelopeTrace, compare_pt_envelope
-from xic_extractor.mass_accuracy import mz_tolerance_da
 from xic_extractor.presets.apply import apply_to_discovery
 from xic_extractor.presets.loader import load_preset
 from xic_extractor.raw.reader import open_raw
 from xic_extractor.samples.analysis_set import discover_raw_files
-from xic_extractor.spectra.precursor_evidence import PrecursorMassScope
 from xic_extractor.spectra.xic_models import XICRequest
-
-
-@dataclass(frozen=True)
-class _NlRead:
-    """The CID-NL reading of one candidate charge in one sample.
-
-    A neutral loss moves an ion of charge z by loss / z in m/z, so each charge
-    reads its own events.
-    """
-
-    settings: DiscoverySettings
-    targets: tuple[tuple[float, float], ...]
-    scope: PrecursorMassScope
-
-
-def _settings_for_charge(settings: DiscoverySettings, charge: int) -> DiscoverySettings:
-    return replace(
-        settings,
-        neutral_loss_profiles=tuple(
-            replace(profile, neutral_loss_da=profile.neutral_loss_da / charge)
-            for profile in settings.neutral_loss_profiles
-        ),
-    )
 
 
 def acquire_delta_mass_review(
@@ -112,31 +84,6 @@ def acquire_delta_mass_review(
     acquired: dict[str, ReviewCandidate] = {}
     for sample, candidates in by_sample.items():
         raw_path = raw_paths[sample]
-        nl_by_charge = (
-            {
-                charge: _NlRead(
-                    _settings_for_charge(nl_settings, charge),
-                    targets := tuple(
-                        (
-                            p.query_mz,
-                            mz_tolerance_da(
-                                p.query_mz, nl_settings.precursor_mz_tolerance_ppm
-                            ),
-                        )
-                        for c in candidates
-                        if c.charge == charge
-                        for p in c.positions
-                    ),
-                    PrecursorMassScope.around(
-                        targets,
-                        maximum_inference_radius_da=nl_settings.ms2_precursor_tol_da,
-                    ),
-                )
-                for charge in sorted({c.charge for c in candidates})
-            }
-            if nl_settings
-            else {}
-        )
         mass_result = saved.mass_results.get(sample, VENDOR_MASS_RECALIBRATION_RESULT)
         with open_raw(
             raw_path, dll_dir=dll_directory, mass_recalibration=mass_result.policy
@@ -162,56 +109,17 @@ def acquire_delta_mass_review(
                 )
             )
             traces = dict(zip(requests, reader.extract_xic_many(requests), strict=True))
-            spectra: dict[int, ReviewSpectrum] = {}
-            errors: list[ReviewReadError] = []
-            seeds: dict[int, list[DiscoveryEvent]] = defaultdict(list)
-            for lo, hi in (
-                _merged_windows([c.rt_window for c in candidates])
-                if nl_settings
-                else ()
-            ):
-                for event in reader.iter_ms2_scans(lo, hi):
-                    if event.scan is None:
-                        errors.append(
-                            ReviewReadError(
-                                event.scan_number,
-                                (lo, hi),
-                                event.parse_error or "MS2 unreadable",
-                            )
-                        )
-                        continue
-                    scan = event.scan
-                    if not lo <= scan.rt <= hi:
-                        continue
-                    spectra[scan.scan_number] = ReviewSpectrum(
-                        scan.scan_number,
-                        scan.rt,
-                        scan.precursor_mz,
-                        scan.precursor_metadata,
-                        tuple(float(v) for v in scan.masses),
-                        tuple(float(v) for v in scan.intensities),
-                    )
-                    for charge, read in nl_by_charge.items():
-                        if not read.scope(scan.precursor_mz, scan.precursor_metadata):
-                            continue
-                        seeds[charge].extend(
-                            seed
-                            for seed in discovery_events_from_scan(
-                                scan, raw_file=raw_path, settings=read.settings
-                            )
-                            if any(
-                                abs(seed.scan.precursor_mz - mz) <= tolerance
-                                for mz, tolerance in read.targets
-                            )
-                        )
-            qualified_seeds = {
-                charge: read_parent_ms1_observations(
+            evidence = (
+                read_neutral_loss_evidence(
                     reader,
-                    tuple(seeds[charge]),
-                    tolerance_ppm=read.settings.precursor_mz_tolerance_ppm,
+                    raw_path,
+                    [_nl_candidate(c) for c in candidates],
+                    windows=[c.rt_window for c in candidates],
+                    settings=nl_settings,
                 )
-                for charge, read in nl_by_charge.items()
-            }
+                if nl_settings
+                else None
+            )
             for candidate in candidates:
                 positions = []
                 for position in candidate.positions:
@@ -236,12 +144,12 @@ def acquire_delta_mass_review(
                     positions=tuple(positions),
                     spectra=tuple(
                         spectrum
-                        for _, spectrum in sorted(spectra.items())
+                        for spectrum in (evidence.spectra.values() if evidence else ())
                         if lo <= spectrum.rt_min <= hi
                     ),
                     ms2_read_errors=tuple(
                         error
-                        for error in errors
+                        for error in (evidence.read_errors if evidence else ())
                         if error.requested_rt_window[0] <= hi
                         and error.requested_rt_window[1] >= lo
                     ),
@@ -259,14 +167,13 @@ def acquire_delta_mass_review(
                             charge=result.charge,
                         ),
                     )
-                if nl_settings is not None:
+                if evidence is not None:
                     result = replace(
                         result,
-                        neutral_losses=assess_review_neutral_losses(
-                            result,
+                        neutral_losses=assess_neutral_losses(
+                            _nl_candidate(result),
+                            evidence=evidence,
                             features=saved.features.get(sample, {}),
-                            seeds=qualified_seeds[result.charge],
-                            settings=nl_by_charge[result.charge].settings,
                         ),
                     )
                     related_scans = {
@@ -301,13 +208,12 @@ def acquire_delta_mass_review(
     )
 
 
-def _merged_windows(
-    windows: Sequence[tuple[float, float]],
-) -> list[tuple[float, float]]:
-    merged: list[tuple[float, float]] = []
-    for lo, hi in sorted(windows):
-        if merged and lo <= merged[-1][1]:
-            merged[-1] = (merged[-1][0], max(hi, merged[-1][1]))
-        else:
-            merged.append((lo, hi))
-    return merged
+def _nl_candidate(candidate: ReviewCandidate) -> NlCandidate:
+    return NlCandidate(
+        candidate.sample_stem,
+        candidate.charge,
+        tuple(
+            NlPosition(p.label, p.query_mz, p.feature_id, p.peak_rt_window)
+            for p in candidate.positions
+        ),
+    )

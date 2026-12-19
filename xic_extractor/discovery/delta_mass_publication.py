@@ -35,7 +35,7 @@ DELTA_MASS_TABLE_COLUMNS = (
     "height",
     "positions_found",
     "positions",
-    "cid_nl_peak_id",
+    "nl_status",
 )
 
 FeatureBounds = Mapping[tuple[str, str], tuple[float, float | None, float | None]]
@@ -116,7 +116,7 @@ def publish_delta_mass_store(
             (row_id,) = db.execute(
                 "INSERT INTO delta_mass_candidates "
                 "(candidate_id,sample,pattern_id,base_mz,base_rt_apex_min,"
-                "base_height,cid_nl_peak_id) VALUES (?,?,?,?,?,?,?) RETURNING id",
+                "base_height,nl_status) VALUES (?,?,?,?,?,?,?) RETURNING id",
                 (
                     candidate.candidate_id,
                     sample_ids[candidate.sample_stem],
@@ -124,7 +124,7 @@ def publish_delta_mass_store(
                     candidate.base_mz,
                     candidate.base_rt_apex_min,
                     candidate.base_height,
-                    candidate.cid_nl_base_peak_id or None,
+                    candidate.nl_status or None,
                 ),
             ).fetchone()
             for ordinal, position in enumerate(candidate.positions):

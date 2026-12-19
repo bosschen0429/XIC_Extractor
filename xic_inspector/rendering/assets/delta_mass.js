@@ -81,6 +81,11 @@
       gap.setAttribute('aria-label', gapLabel);
       root.append(gap);
     }
+    if (saved.nl_status && !nlResults.length) {
+      const answer = node('p', `中性丟失（依 ${saved.charge}+ 計算）：${nlStatus(saved.nl_status)}`, 'dm-note');
+      answer.setAttribute('aria-label', '中性丟失判讀');
+      root.append(answer);
+    }
     const advanced = node('details', undefined, 'dm-advanced');
     advanced.append(node('summary', '詳細資料'));
     if (saved.status !== 'candidate') {

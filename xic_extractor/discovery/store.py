@@ -110,7 +110,7 @@ CREATE TABLE delta_mass_candidates (
     base_mz REAL NOT NULL,
     base_rt_apex_min REAL NOT NULL,
     base_height REAL,
-    cid_nl_peak_id TEXT
+    nl_status TEXT
 ) STRICT;
 CREATE TABLE delta_mass_positions (
     candidate INTEGER NOT NULL REFERENCES delta_mass_candidates,
@@ -173,7 +173,7 @@ CREATE VIEW delta_mass_candidate_table AS
             SELECT position_label FROM delta_mass_positions p
             WHERE p.candidate = c.id AND p.position_status = 'pass'
             ORDER BY p.ordinal)) AS positions,
-        COALESCE(c.cid_nl_peak_id, '') AS cid_nl_peak_id,
+        COALESCE(c.nl_status, '') AS nl_status,
         s.id AS sample_order
     FROM delta_mass_candidates c JOIN samples s ON s.id = c.sample;
 """
