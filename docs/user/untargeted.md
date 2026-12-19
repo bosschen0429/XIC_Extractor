@@ -136,7 +136,7 @@
 
 - **整理矩陣資料夾**（可從 **開啟既有結果** 重開特定版本）：`analysis_matrix.tsv`（統計用矩陣）、`feature_decisions.tsv`（每步去留原因）、`same_compound_relations.tsv`／`same_compound_review.tsv`（同化合物收斂關係）、`sample_metadata.tsv`、`matrix_curation_summary.json`。
 - **統計資料夾** `statistics_<日期>_<時間>/`（在整理矩陣資料夾內）：`matrices/` 是各前處理階段的矩陣，每個分析一個子資料夾（如 `pca/scores.tsv`；火山圖每對一個編號子資料夾，如 `volcano/1/features.tsv`），`comparisons.csv` 把每個特徵在各對的 log2FC、FDR 與是否顯著並排成一列（可直接用 Excel 開；無法檢定的格子留白），`statistics_summary.json` 記錄設定與各分析狀態。
-- **Delta Mass 方法**：`delta_mass_candidates.csv` 與 `discovery.sqlite`（複合方法另有 `cid_nl/discovery.sqlite`），不產生矩陣。候選表的 `charge` 是這組離子成立時的電荷：Pt 方法同時找 1+ 與 2+，2+ 候選的同位素間距是 1+ 的一半；`cid_nl_peak_id` 只會出現在 1+ 候選，2+ 候選的中性丟失請在 **檢閱候選** 讀取 XIC 後查看。
+- **Delta Mass 方法**：`delta_mass_candidates.csv` 與 `discovery.sqlite`（複合方法另有 `cid_nl/discovery.sqlite`），不產生矩陣。候選表的 `charge` 是這組離子成立時的電荷：Pt 方法同時找 1+ 與 2+，2+ 候選的同位素間距是 1+ 的一半；`cid_nl_peak_id` 只接 1+ 候選；2+ 候選該欄空白代表沒有比對，不代表沒有中性丟失。
 
 </details>
 

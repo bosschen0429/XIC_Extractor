@@ -38,8 +38,8 @@ def assess_review_neutral_losses(
     """Use saved peak bounds and the existing mass/precursor/relation owners.
 
     ``settings`` and ``seeds`` are those of the candidate's charge: their
-    losses are m/z shifts, the neutral loss over the charge. The answer names
-    the neutral loss.
+    losses are m/z shifts, the neutral loss over the charge. Answers and
+    matches report neutral loss masses.
 
     ``features`` are the candidate sample's detected features with RT bounds.
     """
@@ -134,7 +134,9 @@ def assess_review_neutral_losses(
                         assessment.reference_mz or seed.scan.precursor_mz,
                         seed.scan.product_mz,
                         seed.scan.product_intensity / base if base > 0 else 0.0,
-                        assessment.observed_loss_da,
+                        None
+                        if assessment.observed_loss_da is None
+                        else assessment.observed_loss_da * candidate.charge,
                         assessment.observed_loss_error_ppm,
                         assessment.reference_source or seed.scan.precursor_mz_basis,
                         status,

@@ -326,4 +326,4 @@ def test_a_doubly_charged_candidate_reads_the_loss_at_half_its_mass():
     assert (result.status, result.neutral_loss_da) == ("supported", 20.0)
     assert [
         (m.scan_number, m.product_mz, m.observed_loss_da) for m in result.matches
-    ] == [(11, 90.0, 10.0)]
+    ] == [(11, 90.0, 20.0)]
