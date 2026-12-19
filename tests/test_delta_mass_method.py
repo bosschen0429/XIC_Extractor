@@ -669,3 +669,40 @@ def test_charges_are_unique_ascending_positive_integers(charges):
                 charges=charges,
             )
         )
+
+
+def test_out_of_range_ratios_reject_and_unmeasured_ratios_do_not():
+    from xic_extractor.discovery.delta_mass_patterns import reject_out_of_range_ratios
+
+    settings = DeltaMassPatternSettings(
+        pattern_id="synthetic",
+        method_label="synthetic",
+        positions=(
+            DeltaMassPosition("base", 0, 1, 1),
+            DeltaMassPosition("heavy", 7, 0.4, 0.6),
+        ),
+        anchor_positions=("base",),
+        discriminating_positions=(),
+    )
+    candidates = prepare_delta_mass_candidates(
+        (
+            feature("in", 300),
+            feature("in-heavy", 307, 50),
+            feature("low", 400),
+            feature("low-heavy", 407, 30),
+            feature("high", 500),
+            feature("high-heavy", 507, 80),
+        ),
+        settings,
+        scan_interval_sec=1,
+    ).candidates
+    unmeasured = candidates[0].positions[1]
+    reject_out_of_range_ratios(candidates)
+    assert [(c.base_mz, c.status, c.reject_reason) for c in candidates] == [
+        (300, "candidate", ""),
+        (400, "rejected", "height_ratio_out_of_range"),
+        (500, "rejected", "height_ratio_out_of_range"),
+    ]
+    unmeasured.ratio_status = "unavailable"
+    reject_out_of_range_ratios(candidates[:1])
+    assert candidates[0].status == "candidate"

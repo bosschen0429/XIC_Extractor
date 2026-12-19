@@ -471,6 +471,7 @@ function renderDeltaCard() {
     baseMz: null,
     allowNegative: false,
     showShape: false,
+    ratioRequired: true,
     onChange: () => renderRoles(),
   });
   const advanced = el("details", undefined, "method-advanced");

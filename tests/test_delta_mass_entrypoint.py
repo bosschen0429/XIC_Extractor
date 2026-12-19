@@ -239,18 +239,22 @@ def test_raw_cli_preserves_sample_attribution_and_batches_trace_acquisition(
         newline="", encoding="utf-8-sig"
     ) as handle:
         rows = list(csv.DictReader(handle))
-    assert [(r["sample"], float(r["mz"]), float(r["height"])) for r in rows] == [
-        ("first", 300, 1e6),
-        ("second", 600, 2e6),
-    ]
+    admitted = expected_ratio_status == "within_range"
     assert batches == [(300, 4 if signal_gate else 2), (600, 4 if signal_gate else 2)]
-    assert [r["cid_nl_peak_id"] for r in rows] == (
-        ["cid-first", ""] if composite else ["", ""]
-    )
-    assert [(r["positions_found"], r["positions"]) for r in rows] == [
-        ("2", "base;heavy")
-    ] * 2
-    assert [r["charge"] for r in rows] == ["1", "1"]
+    if admitted:
+        assert [(r["sample"], float(r["mz"]), float(r["height"])) for r in rows] == [
+            ("first", 300, 1e6),
+            ("second", 600, 2e6),
+        ]
+        assert [r["cid_nl_peak_id"] for r in rows] == (
+            ["cid-first", ""] if composite else ["", ""]
+        )
+        assert [(r["positions_found"], r["positions"]) for r in rows] == [
+            ("2", "base;heavy")
+        ] * 2
+        assert [r["charge"] for r in rows] == ["1", "1"]
+    else:
+        assert rows == []
     with closing(sqlite3.connect(output / DISCOVERY_ARTIFACT_NAME)) as db:
         heavy = db.execute(
             "SELECT position_status,height_ratio_to_base FROM delta_mass_positions "
@@ -260,13 +264,13 @@ def test_raw_cli_preserves_sample_attribution_and_batches_trace_acquisition(
         saved = db.execute(
             "SELECT mass_recalibration_result FROM samples ORDER BY id"
         ).fetchall()
-    assert heavy == [("pass", 0.5)] * 2
+    assert heavy == ([("pass", 0.5)] * 2 if admitted else [])
     method = json.loads(method)
     assert method["mass_recalibration"] == mass_policy
     assert [deserialize_mass_recalibration_result(r).baseline_lm for (r,) in saved] == (
         [1.0, 2.0] if mass_policy != "none" else [None, None]
     )
-    assert method["height_ratio_policy"] == "evidence_only"
+    assert method["height_ratio_policy"] == "required"
     assert method["base_support_positions"] == (["heavy"] if signal_gate else [])
     assert method["min_base_support"] == 0.25
     assert method["detector"]["spectrum_mode"] == "vendor_centroid"

@@ -480,10 +480,24 @@ def _apply_base_support_gate(
         _reject(candidate, "base_support_below_threshold")
 
 
+def reject_out_of_range_ratios(
+    candidates: Sequence[DeltaMassCandidate],
+) -> None:
+    """Reject candidates with a measured height ratio outside its range.
+
+    A ratio that could not be measured rejects nothing.
+    """
+    for candidate in candidates:
+        for position in candidate.positions:
+            if position.ratio_status in {"below_range", "above_range"}:
+                position.position_status = "fail"
+                _reject(candidate, "height_ratio_out_of_range")
+
+
 def _record_ratio(
     position: DeltaMassPositionResult, reference_height: float | None
 ) -> None:
-    """Annotate measured abundance evidence independently of position admission."""
+    """Annotate the measured abundance; admission by it is the caller's policy."""
     if position.height is None or reference_height is None or reference_height <= 0:
         return
     ratio = position.height / reference_height

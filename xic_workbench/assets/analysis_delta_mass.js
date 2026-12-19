@@ -77,7 +77,10 @@ export function deltaMassEditor(options) {
     const head = el("tr");
     for (const [text, cls] of [
       ["Δm/z（伴隨 − 基準）", "num"],
-      ["強度比（伴隨 ÷ 基準，只記錄）", "num"],
+      [
+        `強度比（伴隨 ÷ 基準，${options.ratioRequired ? "超出即排除" : "只記錄"}）`,
+        "num",
+      ],
       ...(options.showShape ? [["比對峰形", "center"]] : []),
       ["", ""],
     ])

@@ -14,6 +14,7 @@ from xic_extractor.discovery.delta_mass_patterns import (
     DeltaMassCandidate,
     complete_delta_mass_candidates,
     prepare_delta_mass_candidates,
+    reject_out_of_range_ratios,
 )
 from xic_extractor.discovery.delta_mass_publication import (
     DeltaMassDiscoveryOutputs,
@@ -37,7 +38,11 @@ _CID_NL_RT_TOLERANCE_SEC = 30.0
 def detector_settings_for_interval(
     strategy: DeltaMassDiscoveryStrategy, interval_sec: float
 ) -> LocalMs1FeatureSettings:
-    """Convert preset seconds to the nearest positive odd smoothing window."""
+    """Convert preset seconds to the nearest positive odd smoothing window.
+
+    Peaks have no duration ceiling: coelution and shape across the positions
+    already separate a peak from sustained background.
+    """
     if not math.isfinite(interval_sec) or interval_sec <= 0:
         raise ValueError("at least two distinct MS1 scan times are required")
     points = max(
@@ -46,6 +51,7 @@ def detector_settings_for_interval(
     return LocalMs1FeatureSettings(
         gaussian_window_points=points,
         feature_link_ppm=strategy.settings.mz_tolerance_ppm,
+        max_duration_min=math.inf,
     )
 
 
@@ -137,6 +143,7 @@ def run_delta_mass_discovery(
             completed = complete_delta_mass_candidates(
                 prepared, traces, strategy.settings
             )
+            reject_out_of_range_ratios(completed)
         if loss is not None:
             completed = _join_cid_nl(completed, cid_rows)
         candidates.extend(completed)
@@ -144,7 +151,7 @@ def run_delta_mass_discovery(
     method = {
         **asdict(strategy.settings),
         "mass_recalibration": strategy.mass_recalibration.value,
-        "height_ratio_policy": "evidence_only",
+        "height_ratio_policy": "required",
         "detector": {
             "smoothing_window_sec": strategy.smoothing_window_sec,
             "feature_link_ppm": strategy.settings.mz_tolerance_ppm,
