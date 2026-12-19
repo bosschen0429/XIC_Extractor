@@ -113,7 +113,7 @@ def test_raw_confirmation_and_discriminating_shape_complete_the_hypothesis():
     assert completed[0].positions[2].ratio_status == "above_range"
 
 
-def test_missing_base_measures_ratios_without_using_them_for_admission():
+def test_a_raw_confirmed_base_compares_every_position_on_raw_apexes():
     import numpy as np
 
     from xic_extractor.discovery.delta_mass_patterns import (
@@ -137,20 +137,19 @@ def test_missing_base_measures_ratios_without_using_them_for_admission():
         settings,
         scan_interval_sec=1,
     )
-    assert {r.mz for r in prepared.requests} == {300, 307}
+    assert {r.mz for r in prepared.requests} == {300, 307, 313}
     times = np.array([0.96, 0.98, 1, 1.02, 1.04])
+    raw_scale = {300: 1, 307: 0.8, 313: 0.3}
     traces = tuple(
-        XICTrace(
-            times, np.array([0, 50, 100, 50, 0]) * (1 if request.mz == 300 else 0.8)
-        )
+        XICTrace(times, np.array([0, 50, 100, 50, 0]) * raw_scale[request.mz])
         for request in prepared.requests
     )
     completed = complete_delta_mass_candidates(prepared, traces, settings)
     assert completed[0].status == "candidate"
     assert completed[0].base_height == 100
-    assert completed[0].positions[1].height_ratio == 0.8
-    assert completed[0].positions[2].height_ratio == 4
-    assert completed[0].positions[2].ratio_status == "above_range"
+    assert completed[0].positions[2].height == 400
+    assert [p.height_ratio for p in completed[0].positions] == [1, 0.8, 0.3]
+    assert completed[0].positions[2].ratio_status == "within_range"
 
 
 def test_scan_aware_gate_and_anchor_role_are_method_parameters():
@@ -423,6 +422,7 @@ def test_raw_base_apex_owns_reported_deltas_and_table_partner_gate():
     traces = (
         XICTrace(times, np.array([0, 30, 70, 100, 30])),
         XICTrace(times, np.array([0, 40, 80, 40, 0])),
+        XICTrace(times, np.array([40, 20, 10, 0, 0])),
     )
     candidate = complete_delta_mass_candidates(prepared, traces, settings)[0]
     assert candidate.base_rt_apex_min == 1.01
@@ -669,6 +669,52 @@ def test_charges_are_unique_ascending_positive_integers(charges):
                 charges=charges,
             )
         )
+
+
+@pytest.mark.parametrize("partner_height", [99_999, 100_001])
+def test_ratio_admission_does_not_depend_on_whether_a_partner_was_detected(
+    partner_height,
+):
+    """A smoothed base against an unsmoothed partner would read 0.6, not 0.38."""
+    import numpy as np
+
+    from xic_extractor.discovery.delta_mass_patterns import (
+        complete_delta_mass_candidates,
+        reject_out_of_range_ratios,
+    )
+    from xic_extractor.spectra.xic_models import XICTrace
+
+    settings = DeltaMassPatternSettings(
+        pattern_id="three",
+        method_label="three",
+        positions=(
+            DeltaMassPosition("base", 0, 1, 1),
+            DeltaMassPosition("middle", 7, 0.9, 1.1),
+            DeltaMassPosition("end", 13, 0.3, 0.45),
+        ),
+        anchor_positions=("base",),
+        discriminating_positions=(),
+    )
+    smoothing_loss = 0.63
+    raw_base = partner_height / 0.38
+    detected = partner_height > 100_000
+    features = [
+        feature("base", 300, raw_base * smoothing_loss),
+        feature("middle", 307, raw_base * smoothing_loss),
+    ]
+    if detected:
+        features.append(feature("end", 313, partner_height * smoothing_loss))
+    prepared = prepare_delta_mass_candidates(features, settings, scan_interval_sec=1)
+    times = np.array([0.96, 0.98, 1, 1.02, 1.04])
+    shape = np.array([0, 0.5, 1, 0.5, 0])
+    raw_apex = {300: raw_base, 313: partner_height}
+    traces = tuple(XICTrace(times, shape * raw_apex[r.mz]) for r in prepared.requests)
+    completed = complete_delta_mass_candidates(prepared, traces, settings)
+    reject_out_of_range_ratios(completed)
+    (candidate,) = completed
+    assert candidate.positions[2].partner_source == ("table" if detected else "raw")
+    assert candidate.positions[2].height_ratio == pytest.approx(0.38)
+    assert candidate.status == "candidate"
 
 
 def test_out_of_range_ratios_reject_and_unmeasured_ratios_do_not():

@@ -467,8 +467,9 @@ function renderDeltaCard() {
   if (!methodDraft.dmOn) return body.replaceChildren();
   const editor = deltaMassEditor({
     ions: methodDraft.ions,
-    base: "基準＝最輕的離子（Δ 0）；Δm/z 只能 ≥ 0",
+    base: "基準＝最輕的離子（Δ 0）；質量差只能 ≥ 0",
     baseMz: null,
+    charges: methodDraft.source.overrides?.charges || [1],
     allowNegative: false,
     showShape: false,
     ratioRequired: true,
@@ -525,7 +526,7 @@ function renderRoles() {
     input.type = key === "lowest" ? "radio" : "checkbox";
     if (key === "lowest") input.name = "method-lowest";
     input.checked = Boolean(ion[key]);
-    input.setAttribute("aria-label", `${label}（${ion.label || "未填 Δm/z"}）`);
+    input.setAttribute("aria-label", `${label}（${ion.label || "未填質量差"}）`);
     input.onchange = () => {
       if (key === "lowest")
         for (const each of [methodDraft.base, ...methodDraft.ions])
@@ -548,7 +549,7 @@ function renderRoles() {
   for (const ion of methodDraft.ions) {
     const row = el("tr");
     row.append(
-      el("td", ion.label || "（未填 Δm/z）", "mono"),
+      el("td", ion.label || "（未填質量差）", "mono"),
       check(ion, "anchor", "可當搜尋起點"),
       check(ion, "compare_shape", "比對峰形"),
       check(ion, "lowest", "最弱且高於背景"),

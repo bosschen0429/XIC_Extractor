@@ -680,6 +680,7 @@ class RawFileHandle:
             )
         )
         for scan_number in selected:
+            scan_rt = None
             try:
                 scan_rt = float(self._raw_file.RetentionTimeFromScanNumber(scan_number))
                 if crop is not None and not crop[0] <= scan_rt <= crop[1]:
@@ -746,6 +747,7 @@ class RawFileHandle:
                     scan=None,
                     parse_error=str(exc),
                     scan_number=scan_number,
+                    error_rt=scan_rt,
                 )
 
     def ms1_scan_numbers(self) -> tuple[int, ...]:

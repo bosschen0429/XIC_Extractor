@@ -82,7 +82,8 @@
       root.append(gap);
     }
     if (saved.nl_status && !nlResults.length) {
-      const answer = node('p', `中性丟失（依 ${saved.charge}+ 計算）：${nlStatus(saved.nl_status)}`, 'dm-note');
+      const loss = saved.nl_loss ? ` ${saved.nl_loss.tag} · ${mass(saved.nl_loss.neutral_loss_da)} Da` : '';
+      const answer = node('p', `中性丟失${loss}（依 ${saved.charge}+ 計算）：${nlStatus(saved.nl_status)}`, 'dm-note');
       answer.setAttribute('aria-label', '中性丟失判讀');
       root.append(answer);
     }

@@ -51,32 +51,51 @@ export function ionsForOffsets(offsets, existing = []) {
   });
 }
 const unreadableRatios = new WeakSet();
-export function ionsError(ions, { allowNegative }) {
+function chargeSpacings(ions, charges) {
+  const offsets = ions
+    .map((ion) => ion.offset_mz)
+    .filter((offset) => Number.isFinite(offset))
+    .sort((a, b) => a - b);
+  const lines = charges
+    .filter((charge) => charge > 1 && offsets.length)
+    .map(
+      (charge) =>
+        `${charge}+ 的 m/z 間距：${offsets.map((offset) => formatOffset(Number((offset / charge).toFixed(4)))).join("、")}`,
+    );
+  return `搜尋電荷 ${charges.map((charge) => `${charge}+`).join("、")}；離子在 m/z 上相隔質量差 ÷ 電荷。${lines.join("；")}`;
+}
+export function ionsError(ions, { allowNegative, charges }) {
+  const offsetName = charges ? "質量差" : "Δm/z";
   for (const [index, ion] of ions.entries()) {
     const where = `第 ${index + 1} 個伴隨離子`;
     if (unreadableRatios.has(ion))
       return `${where}：強度比請填下限–上限（如 0.2–0.8）或單一數字。`;
     if (ion.offset_mz === null || !Number.isFinite(ion.offset_mz))
-      return `${where}：請填寫 Δm/z。`;
-    if (ion.offset_mz === 0) return `${where}：Δm/z 不可為 0（0 是基準離子）。`;
+      return `${where}：請填寫${offsetName}。`;
+    if (ion.offset_mz === 0)
+      return `${where}：${offsetName}不可為 0（0 是基準離子）。`;
     if (!allowNegative && ion.offset_mz < 0)
-      return `${where}：Untargeted 的 Δm/z 須 ≥ 0（基準為最輕離子）。`;
+      return `${where}：Untargeted 的${offsetName}須 ≥ 0（基準為最輕離子）。`;
     if (!(ion.ratio_min > 0 && ion.ratio_max >= ion.ratio_min))
       return `${where}：強度比須大於 0。`;
   }
   const names = ions.map((ion) => ion.label);
   if (new Set(names).size !== names.length)
-    return "兩個伴隨離子的 Δm/z 取 4 位小數後相同。";
+    return `兩個伴隨離子的${offsetName}取 4 位小數後相同。`;
   return "";
 }
 
 export function deltaMassEditor(options) {
   const root = el("div", undefined, "delta-editor");
+  const offsetName = options.charges ? "質量差" : "Δm/z";
   const render = () => {
     const table = el("table", undefined, "method-ion-table delta-ion-table");
     const head = el("tr");
     for (const [text, cls] of [
-      ["Δm/z（伴隨 − 基準）", "num"],
+      [
+        options.charges ? "質量差 Da（伴隨 − 基準）" : "Δm/z（伴隨 − 基準）",
+        "num",
+      ],
       [
         `強度比（伴隨 ÷ 基準，${options.ratioRequired ? "超出即排除" : "只記錄"}）`,
         "num",
@@ -93,7 +112,7 @@ export function deltaMassEditor(options) {
       const offset = el("input");
       offset.inputMode = "decimal";
       offset.value = ion.offset_mz === null ? "" : formatOffset(ion.offset_mz);
-      offset.setAttribute("aria-label", `Δm/z（${where}）`);
+      offset.setAttribute("aria-label", `${offsetName}（${where}）`);
       offset.addEventListener("change", () => {
         const value = offset.value.trim() === "" ? null : Number(offset.value);
         if (value !== ion.offset_mz) {
@@ -163,10 +182,16 @@ export function deltaMassEditor(options) {
     error.hidden = !problem;
     const hint = el(
       "p",
-      "伴隨離子：同一 RT 一起出現的其他 MS1 離子。Δm/z 填精確質量差，如 +6.0201。",
+      options.charges
+        ? "伴隨離子：同一 RT 一起出現的其他 MS1 離子。質量差填中性質量差（Da），不隨電荷改變，如 +6.0201。"
+        : "伴隨離子：同一 RT 一起出現的其他 MS1 離子。Δm/z 填精確質量差，如 +6.0201。",
       "subtle delta-hint",
     );
     const parts = [hint];
+    if (options.charges)
+      parts.push(
+        el("p", chargeSpacings(options.ions, options.charges), "subtle delta-spacing"),
+      );
     if (!options.ions.length && options.empty)
       parts.push(el("p", options.empty, "delta-empty"));
     root.replaceChildren(...parts, scroll, add, error, previewPlot(options.ions, options));
@@ -179,6 +204,8 @@ export function deltaMassEditor(options) {
       const error = root.querySelector(".inline-status");
       error.textContent = problem;
       error.hidden = !problem;
+      const spacing = root.querySelector(".delta-spacing");
+      if (spacing) spacing.textContent = chargeSpacings(options.ions, options.charges);
       root.querySelector(".delta-plot")?.replaceWith(
         previewPlot(options.ions, options),
       );
@@ -188,7 +215,7 @@ export function deltaMassEditor(options) {
   return root;
 }
 
-export function previewPlot(ions, { baseMz = null } = {}) {
+export function previewPlot(ions, { baseMz = null, charges } = {}) {
   const shown = ions.filter((ion) => Number.isFinite(ion.offset_mz));
   const points = [
     { label: "基準", offset: 0, low: 1, high: 1 },
@@ -219,7 +246,7 @@ export function previewPlot(ions, { baseMz = null } = {}) {
     viewBox: `0 0 ${width} ${height}`,
     class: "delta-plot",
     role: "img",
-    "aria-label": "伴隨離子預覽：橫軸 m/z，縱軸強度比（對數）",
+    "aria-label": `伴隨離子預覽：橫軸${charges ? "質量差（Da）" : " m/z"}，縱軸強度比（對數）`,
   });
   const floor = height - pad.bottom;
   svg.append(

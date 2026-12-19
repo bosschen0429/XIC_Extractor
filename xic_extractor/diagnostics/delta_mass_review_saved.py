@@ -7,6 +7,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from xic_extractor.configuration.cid_nl_profile import NeutralLossProfile
 from xic_extractor.configuration.mass_recalibration import (
     MassRecalibration,
     MassRecalibrationResult,
@@ -52,6 +53,11 @@ def read_saved_delta_mass_review(
         if run is None:
             raise ValueError("No Delta Mass result in this Discovery output")
         method_label, method = run[0], json.loads(run[1])
+        nl_loss = (
+            NeutralLossProfile(**method["neutral_loss"])
+            if method.get("neutral_loss")
+            else None
+        )
         raw_files = {
             stem: Path(filename)
             for stem, filename in db.execute(
@@ -171,6 +177,7 @@ def read_saved_delta_mass_review(
                 base_rt_apex_min=base_rt,
                 charge=charge,
                 nl_status=nl_status,
+                nl_loss=nl_loss,
                 positions=parsed,
                 raw_file="",
                 xic_ppm=ppm,

@@ -14,6 +14,7 @@ from tests.delta_mass_review_fixtures import (
     write_review,
 )
 from tests.xic_inspector_html_fixtures import INSPECTOR_JS
+from xic_extractor.configuration.cid_nl_profile import NeutralLossProfile
 from xic_extractor.diagnostics.delta_mass_review_data import (
     DeltaMassReview,
     NlPositionResult,
@@ -381,12 +382,17 @@ def test_a_doubly_charged_candidate_shows_its_charge_and_m_z_spacing(
 def test_a_stored_neutral_loss_answer_is_shown_until_spectra_are_read(
     review_page, tmp_path
 ):
-    candidate = replace(review_fixture().candidates[0], charge=2, nl_status="no_ms2")
+    candidate = replace(
+        review_fixture().candidates[0],
+        charge=2,
+        nl_status="no_ms2",
+        nl_loss=NeutralLossProfile("RNA_ribose", 132.0423),
+    )
     source = tmp_path / "summary.json"
     write_delta_mass_review(DeltaMassReview("saved", (candidate,)), source)
     root = _mount(review_page, source)
     expect(root.get_by_label("中性丟失判讀")).to_have_text(
-        "中性丟失（依 2+ 計算）：沒有相關 MS2"
+        "中性丟失 RNA_ribose · 132.0423 Da（依 2+ 計算）：沒有相關 MS2"
     )
     write_delta_mass_review(
         DeltaMassReview("saved", (replace(candidate, nl_status=""),)), source

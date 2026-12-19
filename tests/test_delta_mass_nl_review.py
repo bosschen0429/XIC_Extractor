@@ -6,6 +6,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 from tests.delta_mass_review_fixtures import write_discovery
 from tools.diagnostics.delta_mass_review import main
@@ -43,7 +44,15 @@ class _Ms2:
         self.events = [Ms2ScanEvent(scan, None, scan.scan_number) for scan in scans]
         self.events += [Ms2ScanEvent(None, "read failure", n) for n in unreadable]
 
-    def iter_ms2_scans(self, lo, hi):
+    def read_ms2_window(self, lo, hi, *, precursor_scope):
+        return tuple(
+            event
+            for event in self._ms2_events(lo, hi)
+            if event.scan is None
+            or precursor_scope(event.scan.precursor_mz, event.scan.precursor_metadata)
+        )
+
+    def _ms2_events(self, lo, hi):
         yield from self.events
 
     def read_ms1_mass_windows(self, requests):
@@ -109,6 +118,67 @@ def test_missing_peak_and_no_ms2_are_not_negative_nl_findings():
     assert [r.status for r in _answers(_Ms2(), peak=False)] == ["no_peak_bounds"]
     assert [r.status for r in _answers(_Ms2())] == ["no_ms2"]
     assert [r.status for r in _answers(_Ms2(unreadable=(99,)))] == ["incomplete"]
+
+
+@pytest.mark.parametrize(
+    ("recorded", "candidate", "status"),
+    [
+        (2, 2, "supported"),
+        (1, 2, "no_match"),
+        (2, 1, "no_match"),
+        (None, 2, "supported"),
+    ],
+)
+def test_a_recorded_precursor_charge_must_be_the_candidates(
+    recorded, candidate, status
+):
+    product = 100 - 20 / candidate
+    scan = Ms2Scan(
+        11,
+        2.0,
+        100,
+        np.array([product]),
+        np.array([100.0]),
+        100.0,
+        Ms2PrecursorMetadata(charge=recorded),
+    )
+    (result,) = _answers(_Ms2(scan), charge=candidate)
+    assert result.status == status
+
+
+def test_an_unreadable_scan_leaves_only_the_peaks_that_contain_it_incomplete():
+    scan = Ms2Scan(11, 2.0, 100, np.array([55.0]), np.array([100.0]), 100.0)
+
+    def status(error_rt):
+        reader = _Ms2(scan)
+        reader.events.append(Ms2ScanEvent(None, "read failure", 99, error_rt))
+        return _answers(reader)[0].status
+
+    assert [status(2.7), status(2.1), status(None)] == [
+        "no_match",
+        "incomplete",
+        "incomplete",
+    ]
+
+
+def test_spectra_of_unrelated_precursors_are_not_kept():
+    reader = _Ms2(
+        Ms2Scan(11, 2.0, 100, np.array([80.0]), np.array([100.0]), 100.0),
+        Ms2Scan(33, 2.0, 999, np.array([979.0]), np.array([100.0]), 100.0),
+    )
+    candidate = NlCandidate(
+        "sample-a", 1, (NlPosition("M", 100.0, "peak", (1.8, 2.2)),)
+    )
+    evidence = read_neutral_loss_evidence(
+        reader,
+        Path("sample-a.raw"),
+        [candidate],
+        windows=[(1.0, 3.0)],
+        settings=DiscoverySettings(
+            neutral_loss_profiles=(NeutralLossProfile("test", 20.0),)
+        ),
+    )
+    assert set(evidence.spectra) == {11}
 
 
 def test_a_doubly_charged_candidate_reads_the_loss_at_half_its_mass():
@@ -177,7 +247,17 @@ def test_batch_cli_answers_each_candidate_without_manual_scan_selection(
                 for r in requests
             )
 
-        def iter_ms2_scans(self, lo, hi):
+        def read_ms2_window(self, lo, hi, *, precursor_scope):
+            return tuple(
+                event
+                for event in self._ms2_events(lo, hi)
+                if event.scan is None
+                or precursor_scope(
+                    event.scan.precursor_mz, event.scan.precursor_metadata
+                )
+            )
+
+        def _ms2_events(self, lo, hi):
             assert lo <= 1.8 and hi >= 2.2
             precursor = 100.0 if self.name == "sample-a" else 200.0
             product = 80.0 if self.name == "sample-a" else 180.03

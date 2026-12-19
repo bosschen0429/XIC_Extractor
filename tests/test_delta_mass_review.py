@@ -163,7 +163,7 @@ def test_selected_raws_are_batched_and_saved_evidence_is_not_reclassified(
                 for r in requests
             )
 
-        def iter_ms2_scans(self, lo, hi):
+        def read_ms2_window(self, lo, hi, *, precursor_scope):
             pytest.fail("MS2 must not be read without an NL preset")
 
     monkeypatch.setattr(acquisition, "open_raw", lambda path, **kwargs: Reader(path))

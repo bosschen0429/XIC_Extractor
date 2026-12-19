@@ -172,7 +172,7 @@ def prepare_delta_mass_candidates(
                     row.apex_rt_min = match.rt_apex_min
                     row.apex_delta_sec = (match.rt_apex_min - rt) * 60
                     row.height = match.height
-                    _record_ratio(row, ratio_height)
+                    _record_ratio(row, row.height, ratio_height)
                     row.position_status = "pass"
                 results.append(row)
             candidate = DeltaMassCandidate(
@@ -191,12 +191,28 @@ def prepare_delta_mass_candidates(
     requests = []
     request_positions = []
     for index, candidate in enumerate(candidates):
-        needed = {
+        missing = {
             i
             for i, p in enumerate(candidate.positions)
             if p.partner_source == "missing"
-            or p.position_label in settings.discriminating_positions
         }
+        needed = missing | {
+            i
+            for i, p in enumerate(candidate.positions)
+            if p.position_label in settings.discriminating_positions
+        }
+        if missing:
+            ratio_index = next(
+                (
+                    i
+                    for i, p in enumerate(candidate.positions)
+                    if p.position_label == settings.ratio_reference_position
+                ),
+                0,
+            )
+            needed.add(ratio_index)
+            if ratio_index in missing:
+                needed.update(range(len(candidate.positions)))
         if needed:
             needed.add(0)
             needed.add(
@@ -343,8 +359,18 @@ def complete_delta_mass_candidates(
                     if abs(position.apex_delta_sec) > position.apex_threshold_sec:
                         position.position_status = "fail"
                         _reject(candidate, "apex_out_of_range")
-        for position in candidate.positions:
-            _record_ratio(position, candidate.positions[ratio_index].height)
+        ratio_reference = candidate.positions[ratio_index]
+        for position_index, position in enumerate(candidate.positions):
+            position.height_ratio = None
+            position.ratio_status = "unavailable"
+            if "raw" in (position.partner_source, ratio_reference.partner_source):
+                _record_ratio(
+                    position,
+                    _raw_apex(trace_map.get((index, position_index))),
+                    _raw_apex(trace_map.get((index, ratio_index))),
+                )
+            else:
+                _record_ratio(position, position.height, ratio_reference.height)
         if candidate.status == "rejected":
             continue
         for position_index, position in enumerate(candidate.positions):
@@ -495,13 +521,23 @@ def reject_out_of_range_ratios(
                 _reject(candidate, "height_ratio_out_of_range")
 
 
+def _raw_apex(trace: XICTrace | None) -> float | None:
+    return float(np.max(trace.intensity)) if trace and trace.intensity.size else None
+
+
 def _record_ratio(
-    position: DeltaMassPositionResult, reference_height: float | None
+    position: DeltaMassPositionResult,
+    height: float | None,
+    reference_height: float | None,
 ) -> None:
-    """Annotate the measured abundance; admission by it is the caller's policy."""
-    if position.height is None or reference_height is None or reference_height <= 0:
+    """Annotate the measured abundance; admission by it is the caller's policy.
+
+    Both heights are one measurement: detector heights of two detected
+    features, or unsmoothed RAW apexes once either was confirmed in RAW.
+    """
+    if height is None or reference_height is None or reference_height <= 0:
         return
-    ratio = position.height / reference_height
+    ratio = height / reference_height
     position.height_ratio = ratio
     position.ratio_status = (
         "below_range"

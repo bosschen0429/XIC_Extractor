@@ -11,7 +11,10 @@ from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 from typing import Any, TypeVar, cast
 
-from xic_extractor.configuration.cid_nl_profile import CidNlMassPolicy
+from xic_extractor.configuration.cid_nl_profile import (
+    CidNlMassPolicy,
+    NeutralLossProfile,
+)
 from xic_extractor.discovery.delta_mass_neutral_loss import (
     NlMatch,
     NlPositionResult,
@@ -75,6 +78,8 @@ class ReviewCandidate:
     charge: int = 1
     nl_status: str = ""
     """The run's stored answer to its neutral loss; empty when it named none."""
+    nl_loss: NeutralLossProfile | None = None
+    """The neutral loss ``nl_status`` answers."""
 
 
 @dataclass(frozen=True)
@@ -219,6 +224,11 @@ def decode_delta_mass_review(payload: object) -> DeltaMassReview:
                 neutral_losses=losses,
                 ms2_read_errors=errors,
                 rt_window=tuple(row["rt_window"]),
+                nl_loss=(
+                    NeutralLossProfile(**row["nl_loss"])
+                    if row.get("nl_loss") is not None
+                    else None
+                ),
                 envelope=(
                     _record(
                         PtEnvelopeComparison,

@@ -29,7 +29,11 @@ from xic_extractor.peak_detection.cid_nl_method_assessment import (
 from xic_extractor.peak_detection.cid_nl_peak_support import (
     DdaCidNlPeakSupportPolicy,
 )
-from xic_extractor.spectra.ms2_scan_models import Ms2PrecursorMetadata, Ms2ScanEvent
+from xic_extractor.spectra.ms2_scan_models import (
+    Ms2PrecursorMetadata,
+    Ms2PrecursorScope,
+    Ms2ScanEvent,
+)
 from xic_extractor.spectra.precursor_evidence import (
     MS1MassWindowSource,
     PrecursorMassScope,
@@ -79,6 +83,8 @@ class NlReadError:
     scan_number: int
     requested_rt_window: tuple[float, float]
     message: str
+    rt_min: float | None = None
+    """The unreadable scan's RT; unknown when the failure came before it."""
 
 
 @dataclass(frozen=True)
@@ -115,8 +121,8 @@ class NlEvidence:
 
 
 class Ms2Source(MS1MassWindowSource, Protocol):
-    def iter_ms2_scans(
-        self, rt_min: float, rt_max: float
+    def read_ms2_window(
+        self, rt_min: float, rt_max: float, *, precursor_scope: Ms2PrecursorScope
     ) -> Iterable[Ms2ScanEvent]: ...
 
 
@@ -128,7 +134,11 @@ def read_neutral_loss_evidence(
     windows: Sequence[tuple[float, float]],
     settings: DiscoverySettings,
 ) -> NlEvidence:
-    """Read MS2 once over the merged ``windows`` for all ``candidates``."""
+    """Read MS2 once over the merged ``windows`` for all ``candidates``.
+
+    Only spectra whose precursor can reach a candidate position are read. A
+    scan's recorded charge, when known, must be the candidate's.
+    """
     merged: list[tuple[float, float]] = []
     for lo, hi in sorted(windows):
         if merged and lo <= merged[-1][1]:
@@ -159,17 +169,22 @@ def read_neutral_loss_evidence(
                 targets, maximum_inference_radius_da=settings.ms2_precursor_tol_da
             ),
         )
+    any_charge = PrecursorMassScope.around(
+        tuple(target for _, targets, _ in by_charge.values() for target in targets),
+        maximum_inference_radius_da=settings.ms2_precursor_tol_da,
+    )
     spectra: dict[int, NlSpectrum] = {}
     errors: list[NlReadError] = []
     seeds: dict[int, list[DiscoveryEvent]] = defaultdict(list)
-    for lo, hi in merged:
-        for event in reader.iter_ms2_scans(lo, hi):
+    for lo, hi in merged if by_charge else ():
+        for event in reader.read_ms2_window(lo, hi, precursor_scope=any_charge):
             if event.scan is None:
                 errors.append(
                     NlReadError(
                         event.scan_number,
                         (lo, hi),
                         event.parse_error or "MS2 unreadable",
+                        event.error_rt,
                     )
                 )
                 continue
@@ -190,7 +205,10 @@ def read_neutral_loss_evidence(
                 seeds[charge].extend(
                     seed
                     for seed in discovery_events_from_scan(
-                        scan, raw_file=raw_path, settings=charge_settings
+                        scan,
+                        raw_file=raw_path,
+                        settings=charge_settings,
+                        precursor_charge=charge,
                     )
                     if any(
                         abs(seed.scan.precursor_mz - mz) <= tolerance
@@ -338,7 +356,9 @@ def assess_neutral_losses(
             incomplete = not any(
                 start <= lo and hi <= end for start, end in evidence.windows
             ) or any(
-                e.requested_rt_window[0] <= hi and e.requested_rt_window[1] >= lo
+                lo <= e.rt_min <= hi
+                if e.rt_min is not None
+                else e.requested_rt_window[0] <= hi and e.requested_rt_window[1] >= lo
                 for e in evidence.read_errors
             )
             status = (

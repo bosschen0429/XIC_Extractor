@@ -125,7 +125,17 @@ smoothing_window_sec = 1
                 * np.array([0.25, 1, 0.25, 0.125, 0.5, 0.125]),
             )
 
-        def iter_ms2_scans(self, lo, hi):
+        def read_ms2_window(self, lo, hi, *, precursor_scope):
+            return tuple(
+                event
+                for event in self._ms2_events(lo, hi)
+                if event.scan is None
+                or precursor_scope(
+                    event.scan.precursor_mz, event.scan.precursor_metadata
+                )
+            )
+
+        def _ms2_events(self, lo, hi):
             if self.base_mz == 300:
                 scan = Ms2Scan(
                     20,
