@@ -75,6 +75,9 @@ Matrix Curation 與 Statistics 在已發布 Matrix 下游，只讀上游輸出�
 | `Matrix` | 最終發布的 feature × sample 數值表 | 不可指稱樣本基質或未定案集合 |
 | `sample matrix` | 樣本的化學背景（溶劑標準品、組織萃取液等） | 不可簡稱為 `Matrix` |
 | `SDO/LEK` | 雙標準品儀器檢查組 | 正文不寫 `SDOLEK` |
+| 鍵結物（adduct） | 化學物質與 DNA、RNA 等生物分子共價結合的產物，例如 DNA adduct | 不可譯為「加合物」 |
+| 鍵結體學（adductomics） | 全面分析鍵結物的方法；adductome 為鍵結體 | 不可譯為「加合物體學」 |
+| 人工加合物（artificial adduct） | 量測過程中形成的加成離子，例如 `[M+Na]⁺`、`[M+K]⁺`；上下文明確時可簡稱加合物 | 不可指 DNA、RNA 鍵結物 |
 | `revisit` | 單次有語境導引的 Backfill 嘗試（`ObservationRevisit*`） | 非「修復既有峰」 |
 | `recovery` | 執行期失敗後的續跑或收尾 | 非 Backfill、非召回率 |
 | `recall` | 命中 oracle 參考化合物的比例 | — |
