@@ -54,7 +54,7 @@ def removal_cause(relations: Iterable[str]) -> str:
             or key in {"+116.047_dR", "+132.042_R"}
         ):
             causes.add("insource_loss")
-        elif key.startswith("delta_mz="):
+        elif key.startswith(("delta_mz=", "MS2_core=")):
             causes.add("recurring")
         elif key.startswith(("[2M", "[3M")):
             causes.add("multimer")

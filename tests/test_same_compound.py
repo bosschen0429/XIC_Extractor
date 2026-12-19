@@ -1029,6 +1029,82 @@ def test_carbon_envelope_needs_a_measured_parent_and_plausible_carbon_count():
     assert outcomes(0.1, spectra) is None
 
 
+def test_unknown_product_requires_repeated_delta_and_two_paths_in_same_injection():
+    from xic_extractor.matrix_curation.fragment_groups import FragmentWitness
+
+    rows = [
+        row("light", 300.1604),
+        row("heavy", 344.1677, scale=0.02),
+        row("first", 255.1280, base_rt=20.0),
+        row("second", 299.1353, base_rt=20.0),
+        row("third", 233.0360, base_rt=30.0),
+        row("fourth", 277.0433, base_rt=30.0),
+        row("first_protonated", 233.146056, base_rt=20.0),
+        row("third_protonated", 211.054056, base_rt=30.0),
+    ]
+
+    def spectra(*heavy):
+        return [
+            FragmentWitness(s, n, rows[i][0].matrix_mz, i, (), peaks)
+            for s in SAMPLES
+            for n, peaks in enumerate(((184.1131,), *heavy))
+            for i in [int(n > 0)]
+        ]
+
+    together = spectra((228.1202, 184.1129))
+    assert _measured_group(rows, together)[0]["heavy"] is None
+    roots, result = _measured_group(rows, together, chemical_families=True)
+    assert roots["heavy"] == "light"
+    assert result.decisions[1].reason == "shared_fragment_core"
+    assert roots["second"] is None
+    assert (
+        _measured_group(rows[:2], together, chemical_families=True)[0]["heavy"] is None
+    )
+    for weak in (spectra((228.1202,), (184.1129,)), spectra((228.13, 184.1129))):
+        assert _measured_group(rows, weak, chemical_families=True)[0]["heavy"] is None
+
+
+def test_sequential_losses_allow_width_variation_only_with_full_support():
+    from xic_extractor.matrix_curation.fragment_groups import FragmentWitness
+
+    def model(width, paired):
+        rows = [
+            row("intermediate", 433.1327, scale=0.1),
+            row("parent", 565.1750),
+            row("other1", 461.1100, base_rt=20.0),
+            row("other2", 509.1700, base_rt=30.0),
+        ]
+        features, cells = zip(*rows, strict=True)
+        for group in cells:
+            _isotope_trace(group)
+        for s, c in cells[0].items():
+            times, _ = c.peak
+            signal = tuple(c.value * max(0, width - abs(i)) for i in range(-5, 6))
+            cells[0][s] = replace(c, peak=(times, signal))
+        fragments = [
+            FragmentWitness(s, i, f.matrix_mz, i, (), products)
+            for s in SAMPLES
+            for i, f in enumerate(features)
+            for products in [
+                (433.1327, 301.0904) if i == 1 else (f.matrix_mz - 132.0423,)
+            ]
+            if i != 1 or s in SAMPLES[:paired]
+        ]
+        return collapse_same_compound(
+            features,
+            cells,
+            batches=(ResponseBatch(SAMPLES),),
+            chemical_families=True,
+            fragments=fragments,
+        )
+
+    result = model(3, 6)
+    assert result.decisions[0].representative == 1
+    assert result.decisions[0].reason == "shared_fragment_core"
+    assert model(3, 5).decisions[0].keep
+    assert model(2, 6).decisions[0].keep
+
+
 def test_metal_exchange_prediction_cannot_displace_the_measured_carriers():
     rows = [
         row("Mg", 231.0717),

@@ -15,7 +15,7 @@ from dataclasses import dataclass, replace
 from graphlib import CycleError, TopologicalSorter
 
 from xic_extractor.mass_accuracy import mz_window, signed_ppm_error
-from xic_extractor.matrix_curation import mass_balance, peak_response
+from xic_extractor.matrix_curation import fragment_cores, mass_balance, peak_response
 from xic_extractor.matrix_curation.fragment_groups import (
     FragmentLink,
     FragmentWitness,
@@ -381,6 +381,7 @@ class SameCompoundResult:
     review_rows: tuple[dict[str, object], ...]
     fragments: tuple[FragmentLink, ...] = ()
     assignments: Mapping[int, mass_balance.Assignment] | None = None
+    core_paths: tuple[tuple[fragment_cores.CorePath, str], ...] = ()
 
 
 def peak_features(
@@ -479,6 +480,21 @@ def collapse_same_compound(
         links,
         assignments,
     )
+    core_paths = (
+        _select_fragment_cores(
+            features,
+            cells,
+            fragments,
+            batches,
+            decisions,
+            pair,
+            assignments,
+            matches,
+            by_key,
+        )
+        if assignments is not None and fragments
+        else ()
+    )
     if assignments:
         for i, d in enumerate(decisions):
             if d.reason != "derived_representative_undetermined" or len(d.via) < 2:
@@ -529,6 +545,7 @@ def collapse_same_compound(
         tuple(reviews),
         tuple(links),
         assignments,
+        core_paths,
     )
 
 
@@ -1278,6 +1295,32 @@ class _GroupEvidence:
         )
 
 
+def _attach_member(
+    decisions: list[RowDecision],
+    children: Mapping[int, list[int]],
+    member: int,
+    root: int,
+    reason: str,
+    key: str,
+) -> None:
+    decisions[member] = RowDecision(
+        False,
+        reason,
+        root,
+        (key,),
+        undetermined=True,
+    )
+    for child in children.get(member, ()):
+        previous = decisions[child]
+        decisions[child] = replace(
+            previous,
+            representative=root,
+            undetermined=True,
+            via=tuple(sorted({*previous.via, member})),
+            reason="derived_through_group",
+        )
+
+
 def _select_groups(
     features: Sequence[FeatureIdentity],
     cells: Sequence[Mapping[str, CellEvidence]],
@@ -1307,7 +1350,9 @@ def _select_groups(
         for key in keys
         if by_key[key].kind == "sugar_loss"
     }
-    for cluster in _recurring_clusters(features, cells, matches, removed):
+    for cluster in _recurring_clusters(
+        _coeluting_deltas(features, cells, matches, removed)
+    ):
         delta = _median_delta(cluster)
         key = f"delta_mz={delta:.4f}"
         by_key[key] = _shift(key, "recurring", delta)
@@ -1513,22 +1558,7 @@ def _select_groups(
                 if item.sugar
                 else "recurring_mass_difference"
             )
-            decisions[member] = RowDecision(
-                False,
-                reason,
-                root,
-                (key,),
-                undetermined=True,
-            )
-            for child in children.get(member, ()):
-                previous = decisions[child]
-                decisions[child] = replace(
-                    previous,
-                    representative=root,
-                    undetermined=True,
-                    via=tuple(sorted({*previous.via, member})),
-                    reason="derived_through_group",
-                )
+            _attach_member(decisions, children, member, root, reason, key)
             if item.fragment or item.balanced:
                 continue
             used.add((root, member, key))
@@ -1561,12 +1591,133 @@ def _select_groups(
             )
 
 
-def _recurring_clusters(
+def _select_fragment_cores(
+    features: Sequence[FeatureIdentity],
+    cells: Sequence[Mapping[str, CellEvidence]],
+    fragments: Sequence[FragmentWitness],
+    batches: tuple[peak_response.ResponseBatch, ...],
+    decisions: list[RowDecision],
+    pair: Callable[[int, int], PairEvidence],
+    assigned: Mapping[int, mass_balance.Assignment],
+    matches: Mapping[tuple[int, int], Mapping[str, float]],
+    by_key: Mapping[str, Relation],
+) -> tuple[tuple[fragment_cores.CorePath, str], ...]:
+    """Group remaining representatives with independent, measured product paths."""
+    study = {s for batch in batches for s in batch.study}
+    retained = {i for i, d in enumerate(decisions) if d.keep}
+    children: dict[int, list[int]] = defaultdict(list)
+    for i, d in enumerate(decisions):
+        if d.representative is not None:
+            children[d.representative].append(i)
+    paths = fragment_cores.infer(
+        features,
+        fragments,
+        study,
+        _coeluting_deltas(features, cells, {}, (), study),
+        retained,
+        MIN_SUPPORT_SAMPLES,
+        MIN_SUPPORT_FRACTION,
+        RECURRING_MIN_PAIRS,
+    )
+    chosen: dict[int, tuple[float, set[str], list[int]]] = {}
+    absorbed: set[int] = set()
+
+    def rank(i: int):
+        return (
+            decisions[i].ion_form != CONFIRMED_MH,
+            -len(study.intersection(cells[i])),
+            -sum(c.origin == "detected" for s, c in cells[i].items() if s in study),
+            -len(children.get(i, ())),
+            -statistics.median(c.value for s, c in cells[i].items() if s in study),
+            features[i].feature_id,
+        )
+
+    def evaluate(path: fragment_cores.CorePath) -> str:
+        a, b = path.light, path.heavy
+        if any(by_key[k].kind == "isotope" for k in matches.get((a, b), ())):
+            return "isotope_candidate"
+        evidence = pair(a, b)
+        support = path.samples.intersection(evidence.direct_support)
+        if not evidence.coelutes_directly or len(support) < MIN_SUPPORT_SAMPLES:
+            return "coelution_insufficient"
+        root, member = sorted((a, b), key=rank)
+        if (
+            member in assigned
+            or decisions[member].ion_form == CONFIRMED_MH
+            or any(decisions[i].undetermined for i in (a, b))
+        ):
+            return "competing_source"
+        if root in absorbed or member in absorbed or member in chosen:
+            return "competing_path"
+        core, common, peers = chosen.get(root, (path.core, support, []))
+        if abs(path.core - core) > core * fragment_cores.MASS_TOLERANCE:
+            return "competing_path"
+        support = support.intersection(common)
+        for peer in peers:
+            if not pair(peer, member).direct_consistent:
+                return "competing_path"
+            support.intersection_update(pair(peer, member).direct_support)
+        paired = max(len(support.intersection(batch.study)) for batch in batches)
+        if paired < MIN_SUPPORT_SAMPLES:
+            return "coelution_insufficient"
+        if any(
+            pair(i, root).both_direct and not pair(i, root).direct_consistent
+            for i in children.get(member, ())
+        ):
+            return "inconsistent_member"
+        comparable = study.intersection(cells[a], cells[b])
+        if len(
+            comparable.intersection(evidence.aligned_samples)
+        ) < MIN_SUPPORT_FRACTION * len(comparable):
+            return "coverage_insufficient"
+        if peak_response.independent_response(
+            cells[member], {root: cells[root]}, batches
+        ):
+            return "independent_response"
+        intermediate = features[a].matrix_mz
+        ladder = (
+            abs(path.shifted - intermediate)
+            <= intermediate * fragment_cores.MASS_TOLERANCE
+            and paired >= peak_response.MIN_PAIRS
+        )
+        if not peak_response.profile_support(
+            cells[member],
+            cells[root],
+            batches,
+            MIN_SUPPORT_SAMPLES,
+            MIN_SUPPORT_FRACTION,
+            max_log_mad=ISOTOPE_MAX_LOG_MAD,
+            max_shape_distance=fragment_cores.MAX_LADDER_DISTANCE
+            if ladder
+            else peak_response.MAX_SHAPE_DISTANCE,
+        ):
+            return "profile_rejected"
+        chosen[root] = (core, support, [*peers, member])
+        absorbed.add(member)
+        _attach_member(
+            decisions, children, member, root, "shared_fragment_core", path.key
+        )
+        return "collapse"
+
+    ordered = sorted(
+        paths,
+        key=lambda p: (
+            -len(p.samples),
+            -p.core,
+            features[p.light].feature_id,
+            features[p.heavy].feature_id,
+        ),
+    )
+    return tuple((p, evaluate(p)) for p in ordered)
+
+
+def _coeluting_deltas(
     features: Sequence[FeatureIdentity],
     cells: Sequence[Mapping[str, CellEvidence]],
     matches: Mapping[tuple[int, int], Mapping[str, float]],
     removed: Container[int],
-) -> list[list[tuple[float, int, int]]]:
+    study: set[str] | None = None,
+) -> list[tuple[float, int, int]]:
     """Mass differences between co-eluting kept rows that no relation explains.
 
     Removed rows are left out: their differences to other rows follow from
@@ -1579,7 +1730,7 @@ def _recurring_clusters(
         if index in removed:
             continue
         for sample, cell in row.items():
-            if cell.origin != "detected":
+            if cell.origin != "detected" or (study is not None and sample not in study):
                 continue
             direct_mask[index] |= 1 << ordinal.setdefault(sample, len(ordinal))
             if cell.apex_rt_min is not None:
@@ -1614,6 +1765,12 @@ def _recurring_clusters(
             features[item[2]].feature_id,
         )
     )
+    return deltas
+
+
+def _recurring_clusters(
+    deltas: list[tuple[float, int, int]],
+) -> list[list[tuple[float, int, int]]]:
     clusters: list[list[tuple[float, int, int]]] = []
     start = 0
     while start < len(deltas):
@@ -1854,14 +2011,24 @@ class SameCompoundStep:
                 ),
                 "removed_by_relation": dict(sorted(used.items())),
                 **(
-                    {"mass_balance": mass_balance.summary(result.assignments)}
+                    {
+                        "mass_balance": {
+                            **mass_balance.summary(result.assignments),
+                            **fragment_cores.summary(result.core_paths),
+                        }
+                    }
                     if result.assignments is not None
                     else {}
                 ),
             },
             tables={
                 **(
-                    {"mass_balance.tsv": mass_balance.table(fid, result.assignments)}
+                    {
+                        "mass_balance.tsv": mass_balance.table(fid, result.assignments),
+                        "fragment_cores.tsv": fragment_cores.table(
+                            matrix.features, result.core_paths
+                        ),
+                    }
                     if result.assignments is not None
                     else {}
                 ),

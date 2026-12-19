@@ -118,6 +118,7 @@ def profile_support(
     fraction: float,
     *,
     max_log_mad: float | None = None,
+    max_shape_distance: float = MAX_SHAPE_DISTANCE,
 ) -> int:
     """Test common scans, including observations outside the direct subset.
 
@@ -141,7 +142,7 @@ def profile_support(
         if max_log_mad is not None:
             center = median(r for _, r, _ in observed)
             if (
-                median(d for d, _, _ in observed) > MAX_SHAPE_DISTANCE
+                median(d for d, _, _ in observed) > max_shape_distance
                 or median(abs(r - center) for _, r, _ in observed) > max_log_mad
             ):
                 return 0
@@ -151,7 +152,7 @@ def profile_support(
         matches = [
             detected
             for distance, ratio, detected in observed
-            if distance <= MAX_SHAPE_DISTANCE
+            if distance <= max_shape_distance
             and abs(ratio - center) <= MAX_LOG_DEVIATION
         ]
         if sum(matches) < fraction * len(direct) or len(matches) < fraction * len(
