@@ -987,14 +987,6 @@ def test_matrix_curation_from_a_run_and_from_an_existing_folder(
     assert len(list(existing.glob("matrix_curation_*"))) == 1
 
 
-def test_chemical_families_are_an_explicit_raw_option(workbench, fake_runs, tmp_path):
-    page = workbench
-    _open_curation_folder(page, tmp_path, fake_runs)
-    preset = page.locator("#curation-same_compound-preset")
-    expect(preset.locator("option[value=family]")).to_have_text("RAW 化學家族")
-    expect(preset).not_to_have_value("family")
-
-
 def test_group_presence_starts_from_a_preset_and_each_gate_can_be_adjusted(
     workbench, fake_runs, tmp_path
 ):

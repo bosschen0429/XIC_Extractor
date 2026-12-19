@@ -15,7 +15,6 @@ from typing import Any
 import numpy as np
 
 from xic_extractor.alignment_explanation.storage import EXPLANATION_ARTIFACT_NAME
-from xic_extractor.matrix_curation import peak_response
 from xic_extractor.matrix_curation.group_presence import (
     GROUP_PRESENCE_STEP,
     group_sizes,
@@ -37,18 +36,15 @@ from xic_extractor.matrix_curation.published import (
     removal_cause,
 )
 from xic_extractor.matrix_curation.same_compound import (
-    PEAK_RADIUS_MIN,
+    REVIEW_NAME as SAME_COMPOUND_REVIEW_NAME,
+)
+from xic_extractor.matrix_curation.same_compound import (
     SAME_COMPOUND_STEP,
     SameCompoundStepResult,
     group_outcome_review,
-    peak_features,
-)
-from xic_extractor.matrix_curation.same_compound import (
-    REVIEW_NAME as SAME_COMPOUND_REVIEW_NAME,
 )
 from xic_extractor.matrix_curation.source import (
     CurationSource,
-    read_fragment_witnesses,
 )
 from xic_extractor.matrix_curation.steps import (
     DEFAULT_PRESET,
@@ -127,10 +123,6 @@ def _curation_inputs(
             matrix_digest or file_sha256(source.matrix_path),
             cell_rows,
             expected_attempt_id=source.processing_attempt_id,
-            peak_features=peak_features(
-                cell_rows, study_response=bool(peak_response.study_batches(binding))
-            ),
-            peak_radius_min=PEAK_RADIUS_MIN,
         )
     except ExplanationError as exc:
         return CurationInputs(
@@ -142,10 +134,7 @@ def _curation_inputs(
     for cell in published_cells:
         if cell.value is not None:
             cells[cell.row - 1][cell.sample] = CellEvidence(
-                origin=cell.origin,
-                value=cell.value,
-                apex_rt_min=cell.apex_rt_min,
-                peak=cell.peak,
+                origin=cell.origin, value=cell.value, apex_rt_min=cell.apex_rt_min
             )
     return CurationInputs(binding, nucleoside_list=reference), cells
 
@@ -306,7 +295,6 @@ def prepare_matrix_curation(
     istd_windows: Sequence[MzRtWindow] | None = None,
     istd_source: str = "",
     nucleoside_list: Path | None = None,
-    dll_dir: Path | None = None,
 ) -> CurationEvaluation:
     """Evaluate once without writing; preview and export consume these decisions.
 
@@ -320,13 +308,6 @@ def prepare_matrix_curation(
 
     snapshot = _read_curation_matrix(source, sample_metadata, enabled, nucleoside_list)
     matrix = snapshot.matrix
-    mode = steps.get(SAME_COMPOUND_STEP.key, {}).get("preset")
-    if mode in ("raw", "family"):
-        matrix = replace(
-            matrix,
-            fragments=read_fragment_witnesses(source, matrix, dll_dir),
-            chemical_families=mode == "family",
-        )
     windows = tuple(istd_windows or ())
     istd_labels = [
         match_labels(feature.matrix_mz, feature.matrix_rt, windows)
@@ -336,8 +317,6 @@ def prepare_matrix_curation(
     export_tables, kept_count = _build_export_tables(
         snapshot, enabled, decisions, istd_labels
     )
-    if matrix.chemical_families:
-        export_tables.update(_family_tables(snapshot, export_tables[DECISIONS_NAME]))
     summary = {
         "steps": [
             {
@@ -575,66 +554,6 @@ def _evaluate_curation_steps(
         step_extras,
         same_compound_undetermined,
     )
-
-
-def _family_tables(
-    snapshot: _CurationSourceSnapshot, decisions: StepTable
-) -> dict[str, StepTable]:
-    """Bind original text values to the final row IDs, even after later filters."""
-    matrix = snapshot.matrix
-    assert matrix.cells is not None
-    samples = matrix.sample_binding.columns
-    members = []
-    gaps = []
-    positions = {f.feature_id: i for i, f in enumerate(matrix.features)}
-    for i, (d, row, cells) in enumerate(
-        zip(decisions.rows, snapshot.rows, matrix.cells, strict=True)
-    ):
-        fid = matrix.features[i].feature_id
-        root = (
-            fid
-            if d["same_compound_decision"] == "keep" or d["istd_label"]
-            else str(d["same_compound_representative_feature_id"])
-        )
-        j = positions[root] if root else None
-        published = j is not None and decisions.rows[j]["decision"] == "keep"
-        member = {
-            "feature_id": fid,
-            "family_id": root,
-            "family_published": "TRUE" if published else "FALSE",
-            "Mz": row["Mz"],
-            "RT": row["RT"],
-        }
-        for s in samples:
-            origin = cells[s].origin if s in cells else ""
-            member["area:" + s] = row[s]
-            member["origin:" + s] = origin
-            if published and j is not None and row[s] and not snapshot.rows[j][s]:
-                gaps.append(
-                    dict(
-                        family_id=root,
-                        feature_id=fid,
-                        sample=s,
-                        area=row[s],
-                        origin=origin,
-                    )
-                )
-        members.append(member)
-    columns = (
-        "feature_id",
-        "family_id",
-        "family_published",
-        "Mz",
-        "RT",
-        *("area:" + s for s in samples),
-        *("origin:" + s for s in samples),
-    )
-    return {
-        "ion_members.tsv": StepTable(columns, tuple(members)),
-        "family_gaps.tsv": StepTable(
-            ("family_id", "feature_id", "sample", "area", "origin"), tuple(gaps)
-        ),
-    }
 
 
 def _build_export_tables(

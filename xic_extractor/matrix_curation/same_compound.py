@@ -1,7 +1,15 @@
-"""Infer supported neutral sources, then select statistical Matrix rows.
+"""Exclude supported derivative ion forms from a statistical Matrix.
 
-Mass matches use row centers. Sample coverage describes observed co-elution,
-not chemical identity or the absence of a protonated molecule.
+Isotope, adduct and dimer rows are excluded when supported derivation paths
+reach them from a root. Neither an exact element identity
+nor a unique root is required to exclude a derivative. Mass relations compare
+row-center m/z; they are not per-sample mass evidence.
+
+A relation says which member of its pair is the protonated molecule, and the
+other one folds into it. For an isotope, adduct or dimer that is the lighter
+row. For an in-source neutral loss it is the heavier row: the lighter one is
+a fragment produced in the source, never an [M+H]+ of its own. Abundance does
+not decide this -- an in-source fragment can be larger than its precursor.
 """
 
 from __future__ import annotations
@@ -10,17 +18,10 @@ import math
 import statistics
 from bisect import bisect_left, bisect_right
 from collections import Counter, defaultdict
-from collections.abc import Callable, Container, Iterable, Mapping, Sequence
+from collections.abc import Callable, Container, Mapping, Sequence
 from dataclasses import dataclass, replace
-from graphlib import CycleError, TopologicalSorter
 
 from xic_extractor.mass_accuracy import mz_window, signed_ppm_error
-from xic_extractor.matrix_curation import fragment_cores, mass_balance, peak_response
-from xic_extractor.matrix_curation.fragment_groups import (
-    FragmentLink,
-    FragmentWitness,
-    fragment_links,
-)
 from xic_extractor.matrix_curation.steps import (
     CellEvidence,
     CurationInputs,
@@ -32,26 +33,7 @@ from xic_extractor.matrix_curation.steps import (
     StepTable,
 )
 
-from .ion_forms import (
-    CA_DIMER,
-    DEOXYRIBOSE,
-    DIMER,
-    FAMILY_METAL_DIMERS,
-    FAMILY_METAL_MULTIMER_COUNTS,
-    FAMILY_MONOMERS,
-    FORMS,
-    MG_ACETATE,
-    MG_DIMER,
-    MH,
-    NA,
-    PROTON,
-    RIBOSE,
-    SODIUM_ACETATE,
-    SODIUM_FORMATE,
-    IonForm,
-    K,
-)
-
+PROTON = 1.00727647
 C13_PER_C12 = 0.0107 / 0.9893
 N15_PER_N14 = 0.00364 / 0.99636
 K39_PER_K41 = 13.857
@@ -78,13 +60,51 @@ UNASSIGNED_ISOTOPE_MEDIAN_FACTORS = (0.8, 1.3)
 WEAK_REPRESENTATIVE_RATIO = 0.1
 RECURRING_DELTA_WIDTH = 0.005
 RECURRING_MIN_PAIRS = 3
+RECURRING_SAME_SCAN_SHARE = 0.3
 FAMILY_MIN_MONOMER_FORMS = 3
 
-MIN_SOURCE_COVERAGE = 0.8
-PEAK_RADIUS_MIN = 2 * peak_response.CORE_SEC / 60
+FAMILY_MONOMERS = (
+    ("[M+H]+", 1.007276452321),
+    ("[M+Na]+", 22.989220702091),
+    ("[M+K]+", 38.963157906491),
+    ("[M+NH4]+", 18.033825553441),
+    ("[M+Mg+HCOO]+", 68.982147388461),
+    ("[M+Mg+CH3COO]+", 82.997797452921),
+    ("[M+Ca+HCOO]+", 84.959696554461),
+    ("[M+Ca+CH3COO]+", 98.975346618921),
+)
+FAMILY_DIMER_H_OFFSET = 1.007276452321
+FAMILY_METAL_MULTIMER_COUNTS = (2, 3)
+MG_MINUS_H_ION_OFFSET = 22.976668084861
+CA_MINUS_H_ION_OFFSET = 38.954217250861
+FAMILY_METAL_DIMERS = (
+    ("[2M-H+Mg]+", MG_MINUS_H_ION_OFFSET),
+    ("[2M-H+Ca]+", CA_MINUS_H_ION_OFFSET),
+    ("[2M-2H+Na+Mg]+", 44.958612334631),
+    ("[2M-2H+2Mg+HCOO]+", 90.951539021001),
+    ("[2M-2H+2Mg+CH3COO]+", 104.967189085461),
+)
 
 CONFIRMED_MH = "confirmed_[M+H]+"
 UNCONFIRMED = "unconfirmed"
+
+
+@dataclass(frozen=True)
+class IonForm:
+    """An ion of a neutral mass M has m/z = (count * M + offset) / charge."""
+
+    offset: float
+    count: int = 1
+    charge: int = 1
+
+    def mz(self, neutral: float) -> float:
+        return (self.count * neutral + self.offset) / self.charge
+
+    def neutral(self, mz: float) -> float:
+        return (mz * self.charge - self.offset) / self.count
+
+
+MH = IonForm(PROTON)
 
 
 @dataclass(frozen=True)
@@ -97,13 +117,12 @@ class Relation:
     reference: IonForm = MH
     abundance: tuple[float, float, int] | None = None
     confirms_mh: bool = False
-    test_response: bool = False
 
     @property
     def reference_is_light(self) -> bool:
         return (
             self.member.count > self.reference.count
-            or self.member.offset + self.member.isotope > self.reference.offset
+            or self.member.offset > self.reference.offset
         )
 
     def ordered(self, light: int, heavy: int) -> tuple[int, int]:
@@ -113,22 +132,6 @@ class Relation:
         if self.reference_is_light:
             return self.member.mz(self.reference.neutral(light_mz))
         return self.reference.mz(self.member.neutral(light_mz))
-
-    def extend(self, carrier: IonForm) -> IonForm | None:
-        """Propagate a relative shift, never reinterpret a carrier as a fresh [M+H]+."""
-        if carrier.charge != self.reference.charge:
-            return None
-        if self.kind == "isotope":
-            return replace(carrier, isotope=carrier.isotope + self.member.isotope)
-        if self.reference == replace(carrier, isotope=0.0) and (
-            not carrier.isotope or self.member.count == 1
-        ):
-            return replace(self.member, isotope=carrier.isotope)
-        if self.confirms_mh or self.reference != MH or self.kind == "insource_loss":
-            return None
-        return replace(
-            carrier, offset=carrier.offset + self.member.offset - self.reference.offset
-        )
 
     def abundance_ceiling(
         self, light_mz: float, metal_carrier: bool = False
@@ -156,22 +159,11 @@ def _shift(
     mass: float,
     *,
     charge: int = 1,
-    test_response: bool = False,
     abundance: tuple[float, float, int] | None = None,
 ) -> Relation:
     reference = IonForm(charge * PROTON, charge=charge)
-    member = (
-        replace(reference, isotope=mass)
-        if kind == "isotope"
-        else replace(reference, offset=reference.offset + mass)
-    )
     return Relation(
-        key,
-        kind,
-        member,
-        reference,
-        abundance,
-        test_response=test_response,
+        key, kind, IonForm(reference.offset + mass, charge=charge), reference, abundance
     )
 
 
@@ -179,33 +171,44 @@ RELATIONS = (
     _shift("13C_M+1", "isotope", 1.003355, abundance=(12.0, C13_PER_C12, 1)),
     _shift("15N_M+1", "isotope", 0.997035, abundance=(14.0, N15_PER_N14, 1)),
     _shift("13C2_M+2", "isotope", 2.006710, abundance=(12.0, C13_PER_C12, 2)),
-    _shift("13C_z2", "isotope", 1.003355, charge=2, abundance=(12.0, C13_PER_C12, 1)),
+    _shift("13C_z2", "isotope", 1.003356, charge=2, abundance=(12.0, C13_PER_C12, 1)),
     _shift("41K", "isotope", 1.998119),
     _shift("M+2_unassigned", "isotope", 1.997551),
-    *(
-        Relation(key, "adduct", FORMS[key], confirms_mh=True)
-        for key in (
-            *FAMILY_MONOMERS,
-            "[2M+H]+",
-            "[2M-H+Mg]+",
-            "[2M-H+Ca]+",
-            "[M+Fe+CH3COO]+",
-        )
-        if key != "[M+H]+"
+    Relation("[M+Na]+", "adduct", IonForm(PROTON + 21.981944), confirms_mh=True),
+    Relation("[M+K]+", "adduct", IonForm(PROTON + 37.955882), confirms_mh=True),
+    Relation("[M+NH4]+", "adduct", IonForm(PROTON + 17.026549), confirms_mh=True),
+    Relation("[2M+H]+", "adduct", IonForm(PROTON, 2), confirms_mh=True),
+    Relation(
+        "[2M-H+Mg]+",
+        "adduct",
+        IonForm(2 * PROTON + 20.962115180219, 2),
+        confirms_mh=True,
     ),
-    _shift("+NaHCOO", "adduct", SODIUM_FORMATE),
-    _shift("+NaCH3COO", "adduct", SODIUM_ACETATE),
-    Relation("[M+K]+/[M+Na]+", "adduct", K, NA),
-    _shift("Ca/Mg", "adduct", CA_DIMER.offset - MG_DIMER.offset),
-    Relation("[M+Mg+CH3COO]+/[M+Na]+", "adduct", MG_ACETATE, NA),
-    _shift("+CH2", "adduct", 14.015650, test_response=True),
-    _shift("+CH2O", "adduct", 30.010565, test_response=True),
-    _shift("+CH3OH", "adduct", 32.026215, test_response=True),
-    _shift("H2_loss", "insource_loss", -2.015650, test_response=True),
-    _shift("H2O_loss", "insource_loss", -18.010565, test_response=True),
-    _shift("H2O2_loss", "insource_loss", -34.005479, test_response=True),
-    _shift("+116.047_dR", "sugar_loss", -DEOXYRIBOSE),
-    _shift("+132.042_R", "sugar_loss", -RIBOSE),
+    Relation(
+        "[2M-H+Ca]+",
+        "adduct",
+        IonForm(2 * PROTON + 36.939664346219, 2),
+        confirms_mh=True,
+    ),
+    _shift("+NaHCOO", "adduct", 67.987423553370),
+    _shift("+NaCH3COO", "adduct", 82.003073617830),
+    Relation("[M+Mg+HCOO]+", "adduct", IonForm(PROTON + 67.974871), confirms_mh=True),
+    Relation("[M+Mg+CH3COO]+", "adduct", IonForm(PROTON + 81.990521), confirms_mh=True),
+    Relation("[M+Ca+HCOO]+", "adduct", IonForm(PROTON + 83.952420), confirms_mh=True),
+    Relation("[M+Ca+CH3COO]+", "adduct", IonForm(PROTON + 97.968070), confirms_mh=True),
+    Relation(
+        "[M+Fe+CH3COO]+", "adduct", IonForm(PROTON + 113.940417), confirms_mh=True
+    ),
+    _shift("[M+K]+/[M+Na]+", "adduct", 15.973938),
+    _shift("Ca/Mg", "adduct", 15.977549),
+    _shift("[M+Mg+CH3COO]+/[M+Na]+", "adduct", 60.008577),
+    _shift("+CH2", "adduct", 14.015650),
+    _shift("+CH2O", "adduct", 30.010565),
+    _shift("+CH3OH", "adduct", 32.026215),
+    _shift("H2_loss", "insource_loss", -2.015650),
+    _shift("H2O_loss", "insource_loss", -18.010565),
+    _shift("H2O2_loss", "insource_loss", -34.005479),
+    _shift("+116.047_dR", "annotation", 116.04734),
 )
 
 
@@ -215,7 +218,6 @@ class PairEvidence:
     support: tuple[str, ...]
     direct_support: tuple[str, ...]
     max_apex_diff_sec: float | None
-    aligned_samples: frozenset[str]
     backfill_apex_unavailable: int
     ratios: tuple[float, ...]
 
@@ -255,10 +257,7 @@ class PairEvidence:
 
 
 def pair_evidence(
-    light: Mapping[str, CellEvidence],
-    heavy: Mapping[str, CellEvidence],
-    *,
-    isotope: bool = False,
+    light: Mapping[str, CellEvidence], heavy: Mapping[str, CellEvidence]
 ) -> PairEvidence:
     """Same-sample co-elution of two rows from each cell's recorded apex.
 
@@ -269,7 +268,7 @@ def pair_evidence(
     """
     both_direct = 0
     backfill_unavailable = 0
-    coeluting: list[tuple[str, float, bool]] = []
+    coeluting: list[tuple[str, float, float | None, bool]] = []
     for sample in sorted(light.keys() & heavy.keys()):
         a, b = light[sample], heavy[sample]
         direct = a.origin == b.origin == "detected"
@@ -279,26 +278,20 @@ def pair_evidence(
             continue
         apart = abs(a.apex_rt_min - b.apex_rt_min) * 60.0
         if apart <= MAX_APEX_SEC:
-            coeluting.append((sample, apart, direct))
-    direct_support = tuple(sample for sample, _, direct in coeluting if direct)
-    aligned_samples = frozenset(sample for sample, _, _ in coeluting)
-    if _direct_coelution(len(direct_support), both_direct):
-        coeluting = [item for item in coeluting if item[2]]
-    ratios = []
-    for sample, _, _ in coeluting:
-        a, b = light[sample], heavy[sample]
-        if _positive(a.value) and _positive(b.value):
-            ratios.append(
-                peak_response.isotope_ratio(a, b) if isotope else a.value / b.value
+            ratio = (
+                a.value / b.value if _positive(a.value) and _positive(b.value) else None
             )
+            coeluting.append((sample, apart, ratio, direct))
+    direct_support = tuple(sample for sample, *_, direct in coeluting if direct)
+    if _direct_coelution(len(direct_support), both_direct):
+        coeluting = [item for item in coeluting if item[3]]
     return PairEvidence(
         both_direct=both_direct,
-        aligned_samples=aligned_samples,
         support=tuple(sample for sample, *_ in coeluting),
         direct_support=direct_support,
         max_apex_diff_sec=max((apart for _, apart, *_ in coeluting), default=None),
         backfill_apex_unavailable=backfill_unavailable,
-        ratios=tuple(ratios),
+        ratios=tuple(ratio for _, _, ratio, _ in coeluting if ratio is not None),
     )
 
 
@@ -316,7 +309,7 @@ def relation_outcome(
     metal_carrier: bool = False,
 ) -> str:
     """Check the evidence independently of the preferred representative."""
-    if relation.kind == "sugar_loss":
+    if relation.kind == "annotation":
         return "annotation_only"
     if not pair.coelutes:
         return "coelution_insufficient"
@@ -379,173 +372,66 @@ class SameCompoundResult:
     decisions: tuple[RowDecision, ...]
     relation_rows: tuple[dict[str, object], ...]
     review_rows: tuple[dict[str, object], ...]
-    fragments: tuple[FragmentLink, ...] = ()
-    assignments: Mapping[int, mass_balance.Assignment] | None = None
-    core_paths: tuple[tuple[fragment_cores.CorePath, str], ...] = ()
-
-
-def peak_features(
-    rows: Sequence[tuple[str, float]], *, study_response: bool
-) -> set[str]:
-    """Recurring pairs have no predefined mass window to prune study rows."""
-    if study_response:
-        return {key for key, _ in rows}
-    matches = _mass_matches(
-        [mz for _, mz in rows],
-        [r for r in RELATIONS if r.kind == "isotope"],
-    )
-    return {rows[i][0] for pair in matches for i in pair}
 
 
 def collapse_same_compound(
     features: Sequence[FeatureIdentity],
     cells: Sequence[Mapping[str, CellEvidence]],
     relations: Sequence[Relation] = RELATIONS,
-    *,
-    fragments: Sequence[FragmentWitness] = (),
-    batches: tuple[peak_response.ResponseBatch, ...] = (),
-    chemical_families: bool = False,
 ) -> SameCompoundResult:
-    """Infer sources before projecting any of them onto statistical rows."""
+    """Decide which rows fold into which representative.
+
+    A removed row is reached from a root through folding relations, each
+    passing its own checks. Its representative is the one root whose direct
+    detections do not contradict co-elution with it; with none or several, its
+    attribution is blank, not its artifact classification undecided. Results
+    depend only on m/z, cells and relations, never on row order, feature ID or
+    the order of the relation list.
+    """
     if len(features) != len(cells):
         raise ValueError("features and cells must describe the same rows")
     mz = [feature.matrix_mz for feature in features]
     matches = _mass_matches(mz, relations)
     by_key = {relation.key: relation for relation in relations}
-    evidence: dict[tuple[int, int], PairEvidence] = {}
+    evidence = {pair: pair_evidence(cells[pair[0]], cells[pair[1]]) for pair in matches}
 
-    def pair(i: int, j: int) -> PairEvidence:
-        key = (i, j) if mz[i] <= mz[j] else (j, i)
-        if key not in evidence:
-            evidence[key] = pair_evidence(
-                cells[key[0]],
-                cells[key[1]],
-                isotope=any(by_key[k].kind == "isotope" for k in matches.get(key, ())),
-            )
-        return evidence[key]
+    outcomes, metal_isotope_pairs = _evaluate_relations(mz, matches, by_key, evidence)
+    edges = _folding_edges(outcomes, by_key)
 
-    for i, j in matches:
-        pair(i, j)
-    assignments = (
-        mass_balance.assignments(
-            mz, cells, fragments, batches, MIN_SUPPORT_SAMPLES, MIN_SUPPORT_FRACTION
-        )
-        if chemical_families
-        else None
+    def direct_consistent(root: int, heavy: int) -> bool:
+        if (root, heavy) not in evidence:
+            evidence[(root, heavy)] = pair_evidence(cells[root], cells[heavy])
+        return evidence[(root, heavy)].direct_consistent
+
+    parents, representative, ambiguous_roots, uncertain_paths = _folding_paths(
+        len(features), mz, edges, direct_consistent
     )
-    if assignments:
-        mass_balance.corroborate_forms(
-            assignments,
-            mz,
-            {s for batch in batches for s in batch.study},
-            lambda i, j: (
-                pair(i, j).direct_support if pair(i, j).coelutes_directly else ()
-            ),
-            MIN_SUPPORT_SAMPLES,
-        )
-    outcomes, metal_pairs = _evaluate_relations(
-        mz, matches, by_key, evidence, assignments
+    decisions = _derivative_decisions(
+        len(features), edges, parents, representative, ambiguous_roots, uncertain_paths
     )
-    _joint_isotopes(mz, cells, by_key, outcomes, evidence)
-    metals = {a for a, b in metal_pairs if pair(a, b).coelutes_directly}
-    families = (
-        _find_ion_families(mz, lambda a, b: pair(a, b).coelutes_directly, metals)
-        if metals
-        else ()
+
+    decisions, family_reviews = _ion_family_decisions(
+        features, cells, decisions, evidence, metal_isotope_pairs
     )
-    inference = _infer_sources(
-        features, cells, by_key, outcomes, families, pair, batches
+    decisions = _recurring_difference_decisions(features, cells, decisions, matches)
+    removed, representative = _annotate_representatives(decisions, edges, by_key)
+    relation_rows = _relation_rows(
+        features, matches, outcomes, evidence, removed, by_key
     )
-    decisions, reviews, used = _project_sources(
-        inference, features, by_key, families, pair
-    )
-    links = fragment_links(
-        fragments,
-        {s for batch in batches for s in batch.study},
-        cells,
-        MIN_SUPPORT_SAMPLES,
-        MIN_SUPPORT_FRACTION,
-    )
-    _select_groups(
+    review_rows = _review_rows(
         features,
-        cells,
-        decisions,
-        reviews,
-        pair,
         matches,
         outcomes,
-        by_key,
-        used,
-        batches,
-        links,
-        assignments,
-    )
-    core_paths = (
-        _select_fragment_cores(
-            features,
-            cells,
-            fragments,
-            batches,
-            decisions,
-            pair,
-            assignments,
-            matches,
-            by_key,
-        )
-        if assignments is not None and fragments
-        else ()
-    )
-    if assignments:
-        for i, d in enumerate(decisions):
-            if d.reason != "derived_representative_undetermined" or len(d.via) < 2:
-                continue
-            anchors = {
-                j if decisions[j].keep else decisions[j].representative for j in d.via
-            }
-            if len(anchors) != 1:
-                continue
-            target = next(iter(anchors))
-            if target is None or target not in assignments:
-                continue
-            decisions[i] = replace(
-                d, representative=target, reason="derived_through_group"
-            )
-            reviews[:] = [
-                r
-                for r in reviews
-                if not (
-                    r["review_kind"] == d.reason
-                    and r["feature_id"] == features[i].feature_id
-                )
-            ]
-    counts = Counter(
-        d.representative for d in decisions if d.representative is not None
-    )
-    for i, d in enumerate(decisions):
-        if d.keep:
-            decisions[i] = replace(
-                d,
-                member_count=counts[i],
-                reason="representative"
-                if counts[i] and not d.undetermined
-                else d.reason,
-            )
-    reviews.extend(_review_rows(features, matches, outcomes, evidence, decisions))
-    reviews.sort(
-        key=lambda row: (
-            str(row["review_kind"]),
-            str(row["feature_id"]),
-            str(row["related_feature_ids"]),
-            str(row["relation"]),
-        )
+        evidence,
+        edges,
+        representative,
+        removed,
+        ambiguous_roots,
     )
     return SameCompoundResult(
         tuple(decisions),
-        _relation_rows(features, matches, outcomes, evidence, used, by_key),
-        tuple(reviews),
-        tuple(links),
-        assignments,
-        core_paths,
+        relation_rows,
+        review_rows + family_reviews,
     )
 
 
@@ -554,7 +440,6 @@ def _evaluate_relations(
     matches: Mapping[tuple[int, int], Mapping[str, float]],
     by_key: Mapping[str, Relation],
     evidence: Mapping[tuple[int, int], PairEvidence],
-    assignments: Mapping[int, mass_balance.Assignment] | None,
 ) -> tuple[dict[tuple[int, int], dict[str, str]], set[tuple[int, int]]]:
     outcomes: dict[tuple[int, int], dict[str, str]] = {}
     for pair, matched in matches.items():
@@ -562,39 +447,6 @@ def _evaluate_relations(
             key: relation_outcome(by_key[key], mz[pair[0]], evidence[pair])
             for key in matched
         }
-    if assignments:
-        carbon = set()
-        for (i, j), choices in outcomes.items():
-            if j in assignments and assignments[j].scans:
-                for key in choices:
-                    if by_key[key].kind == "isotope":
-                        choices[key] = "competing_carrier_spectrum"
-                continue
-            if i not in assignments:
-                continue
-            carrier = assignments[i]
-            obs = evidence[i, j]
-            if carrier.isotope == j and obs.coelutes and "M+2_unassigned" in choices:
-                choices["M+2_unassigned"] = "collapse"
-            if (
-                choices.get("13C_M+1") == "collapse"
-                and carrier.scans
-                and obs.coelutes_directly
-                and abs(
-                    math.log10(
-                        statistics.median(obs.ratios) * carrier.carbons * C13_PER_C12
-                    )
-                )
-                <= ISOTOPE_MAX_LOG_MAD
-            ):
-                carbon.add(j)
-        for (i, j), choices in outcomes.items():
-            if (
-                j in carbon
-                and choices.get("M+2_unassigned") == "collapse"
-                and (i not in assignments or assignments[i].isotope != j)
-            ):
-                choices["M+2_unassigned"] = "competing_carbon_envelope"
     metal_isotope_pairs = {
         pair
         for pair, pair_outcomes in outcomes.items()
@@ -612,62 +464,178 @@ def _evaluate_relations(
     return outcomes, metal_isotope_pairs
 
 
-def _joint_isotopes(
-    mz: Sequence[float],
-    cells: Sequence[Mapping[str, CellEvidence]],
+def _folding_edges(
+    outcomes: Mapping[tuple[int, int], Mapping[str, str]],
     by_key: Mapping[str, Relation],
-    outcomes: dict[tuple[int, int], dict[str, str]],
-    evidence: Mapping[tuple[int, int], PairEvidence],
-) -> None:
-    """Test one isotope ratio across disjoint, directly observed carriers."""
-    groups: dict[tuple[int, str], list[int]] = defaultdict(list)
-    for (a, b), matches in outcomes.items():
-        for key, outcome in matches.items():
-            if (
-                by_key[key].kind == "isotope"
-                and outcome in {"collapse", "coelution_insufficient"}
-                and len(evidence[a, b].direct_support) >= MIN_SUPPORT_SAMPLES
-            ):
-                groups[b, key].append(a)
-    for (member, key), parents in groups.items():
-        if len(parents) < 2:
+) -> dict[tuple[int, int], tuple[str, ...]]:
+    """Folding edges as (root, folded row).
+
+    A pair whose collapsing relations disagree on which row is the protonated
+    molecule folds neither way: the contradiction is not evidence.
+    """
+    edges: dict[tuple[int, int], tuple[str, ...]] = {}
+    for (light, heavy), pair_outcomes in outcomes.items():
+        by_direction: dict[tuple[int, int], list[str]] = defaultdict(list)
+        for key, value in pair_outcomes.items():
+            if value == "collapse":
+                by_direction[by_key[key].ordered(light, heavy)].append(key)
+        if len(by_direction) == 1:
+            ((direction, keys),) = by_direction.items()
+            edges[direction] = tuple(sorted(keys))
+    return edges
+
+
+def _folding_paths(
+    feature_count: int,
+    mz: Sequence[float],
+    edges: Mapping[tuple[int, int], tuple[str, ...]],
+    direct_consistent: Callable[[int, int], bool],
+) -> tuple[dict[int, set[int]], dict[int, int], dict[int, set[int]], set[int]]:
+    parents: dict[int, set[int]] = defaultdict(set)
+    children: dict[int, set[int]] = defaultdict(set)
+    for root, folded in edges:
+        parents[folded].add(root)
+        children[root].add(folded)
+    roots = {index for index in range(feature_count) if not parents.get(index)}
+    reached_from: dict[int, set[int]] = defaultdict(set)
+    for root in roots:
+        stack = [root]
+        seen = {root}
+        while stack:
+            for child in children.get(stack.pop(), ()):
+                if child not in seen:
+                    seen.add(child)
+                    stack.append(child)
+                    reached_from[child].add(root)
+    representative: dict[int, int] = {}
+    ambiguous_roots: dict[int, set[int]] = {}
+    for heavy in parents:
+        coeluting_roots = set()
+        for root in reached_from[heavy]:
+            if direct_consistent(root, heavy):
+                coeluting_roots.add(root)
+        if len(coeluting_roots) == 1:
+            representative[heavy] = next(iter(coeluting_roots))
+        else:
+            ambiguous_roots[heavy] = coeluting_roots or reached_from[heavy]
+
+    order, in_cycle = _derivation_order(feature_count, mz, children)
+    uncertain_paths: set[int] = set(in_cycle)
+    for index in order:
+        if index not in parents:
             continue
-        anchors = [i for i in parents if outcomes[i, member][key] == "collapse"]
-        if not anchors or len(anchors) == len(parents):
-            continue
-        direct = {s for s, c in cells[member].items() if c.origin == "detected"}
-        covered = {s for i in anchors for s in evidence[i, member].aligned_samples}
-        if len(covered & direct) >= MIN_SOURCE_COVERAGE * len(direct):
-            continue
-        low, high = min(mz[i] for i in parents), max(mz[i] for i in parents)
-        if signed_ppm_error(high, low) > MZ_PPM:
-            continue
-        pooled = {
-            s: cells[i][s] for i in parents for s in evidence[i, member].direct_support
-        }
-        if len(pooled) != sum(len(evidence[i, member].direct_support) for i in parents):
-            continue
-        if len(pooled) < MIN_SOURCE_COVERAGE * len(direct):
-            continue
-        combined = pair_evidence(pooled, cells[member], isotope=True)
-        if relation_outcome(by_key[key], low, combined) != "collapse":
-            continue
-        if any(
-            relation_outcome(
-                by_key[key],
-                mz[i],
-                pair_evidence(
-                    {s: cells[i][s] for s in evidence[i, member].direct_support},
-                    cells[member],
-                    isotope=True,
-                ),
-            )
-            != "collapse"
-            for i in parents
+        if index in ambiguous_roots or any(
+            parent in uncertain_paths
+            or len(edges[(parent, index)]) > 1
+            or "M+2_unassigned" in edges[(parent, index)]
+            for parent in parents[index]
         ):
+            uncertain_paths.add(index)
+    return parents, representative, ambiguous_roots, uncertain_paths
+
+
+def _derivation_order(
+    feature_count: int, mz: Sequence[float], children: Mapping[int, set[int]]
+) -> tuple[list[int], set[int]]:
+    """Rows in derivation order, so a row follows every row it folds into.
+
+    Folding relations point both ways along the mass axis, so m/z order no longer
+    puts a root before what it absorbs. Rows a cycle leaves unordered come last and
+    are reported, because no root among them can be trusted.
+    """
+    indegree: Counter[int] = Counter()
+    for folded_rows in children.values():
+        for folded in folded_rows:
+            indegree[folded] += 1
+    by_mz = sorted(range(feature_count), key=lambda index: (mz[index], index))
+    ready = [index for index in by_mz if not indegree[index]]
+    order: list[int] = []
+    while ready:
+        index = ready.pop(0)
+        order.append(index)
+        for folded in sorted(children.get(index, ()), key=lambda i: (mz[i], i)):
+            indegree[folded] -= 1
+            if not indegree[folded]:
+                ready.append(folded)
+    ordered = set(order)
+    in_cycle = [index for index in by_mz if index not in ordered]
+    return order + in_cycle, set(in_cycle)
+
+
+def _derivative_decisions(
+    feature_count: int,
+    edges: Mapping[tuple[int, int], tuple[str, ...]],
+    parents: Mapping[int, set[int]],
+    representative: Mapping[int, int],
+    ambiguous_roots: Mapping[int, set[int]],
+    uncertain_paths: set[int],
+) -> list[RowDecision]:
+    removed = representative.keys() | ambiguous_roots.keys()
+    assigned_roots = set(representative.values())
+
+    decisions = []
+    for index in range(feature_count):
+        if index in removed:
+            assigned_root = representative.get(index)
+            sources = sorted(parents[index])
+            labels = [edges[(parent, index)] for parent in sources]
+            decisions.append(
+                RowDecision(
+                    keep=False,
+                    reason=(
+                        "derived_representative_undetermined"
+                        if assigned_root is None
+                        else "derived_from_representative"
+                        if (assigned_root, index) in edges
+                        else "derived_through_group"
+                    ),
+                    representative=assigned_root,
+                    relations=tuple(sorted({key for keys in labels for key in keys})),
+                    via=tuple(parent for parent in sources if parent != assigned_root),
+                    undetermined=index in uncertain_paths,
+                )
+            )
             continue
-        for i in parents:
-            outcomes[i, member][key] = "joint_isotope_support"
+        decisions.append(
+            RowDecision(
+                keep=True,
+                reason="representative"
+                if index in assigned_roots
+                else "no_folding_relation",
+            )
+        )
+    return decisions
+
+
+def _annotate_representatives(
+    decisions: list[RowDecision],
+    edges: Mapping[tuple[int, int], tuple[str, ...]],
+    by_key: Mapping[str, Relation],
+) -> tuple[set[int], dict[int, int]]:
+    removed = {index for index, decision in enumerate(decisions) if not decision.keep}
+    representative = {
+        index: decision.representative
+        for index, decision in enumerate(decisions)
+        if decision.representative is not None
+    }
+    member_counts = Counter(representative.values())
+    adduct_roots = {
+        root
+        for member, root in representative.items()
+        if (keys := edges.get((root, member)))
+        and all(
+            by_key[key].kind == "adduct" and by_key[key].confirms_mh for key in keys
+        )
+    }
+    for index, decision in enumerate(decisions):
+        if decision.keep:
+            decisions[index] = replace(
+                decision,
+                member_count=member_counts[index],
+                ion_form=decision.ion_form
+                or (CONFIRMED_MH if index in adduct_roots else UNCONFIRMED),
+            )
+    return removed, representative
 
 
 @dataclass(frozen=True)
@@ -677,359 +645,121 @@ class _IonFamily:
     witnesses: frozenset[int]
 
 
-@dataclass(frozen=True)
-class _Source:
-    """One possible origin and its same-sample witnesses.
+def _ion_family_decisions(
+    features: Sequence[FeatureIdentity],
+    cells: Sequence[Mapping[str, CellEvidence]],
+    decisions: Sequence[RowDecision],
+    evidence: dict[tuple[int, int], PairEvidence],
+    metal_isotope_pairs: set[tuple[int, int]],
+) -> tuple[list[RowDecision], tuple[dict[str, object], ...]]:
+    """Exclude supported non-[M+H]+ families, even without a protonated row.
 
-    The statistical anchor may change without resetting the ion form inherited
-    by descendants. Retaining a row does not establish a new protonated ion.
+    Without an [M+H]+ row, the dimer independently constrains the neutral mass. A
+    sodium-containing neutral salt could be misread as a new protonated molecule.
+    With [M+H]+, parallel Mg/Ca multimers and a metal-isotope companion supply
+    the independent witnesses instead.
+    Cross-sample adduct ratios are not required to be constant in this joint
+    hypothesis; the isotope witness must pass without backfilled evidence.
     """
-
-    neutral: float
-    form: IonForm
-    anchor: int | None
-    witnesses: frozenset[int]
-    relation: str
-    uncertain: bool = False
-
-
-@dataclass(frozen=True)
-class _Inference:
-    sources: dict[int, set[_Source]]
-    forms: dict[int, set[str]]
-    unresolved: dict[int, str]
-    reviews: list[dict[str, object]]
-
-
-def _joint_support(
-    links: Mapping[int, list[tuple[int, Relation]]],
-    pair: Callable[[int, int], PairEvidence],
-) -> dict[int, set[int]]:
-    """Two different slopes in M must agree in the same direct detections."""
-    monomers: dict[int, set[int]] = defaultdict(set)
-    dimers: dict[int, set[int]] = defaultdict(set)
-    for i, parents in links.items():
-        for parent, r in parents:
-            if r.confirms_mh and pair(i, parent).coelutes_directly:
-                group = monomers if r.member.count == 1 else dimers
-                group[parent].add(i)
-    support: dict[int, set[int]] = defaultdict(set)
-    for anchor in monomers.keys() & dimers.keys():
-        for a in monomers[anchor]:
-            for b in dimers[anchor]:
-                together = set(pair(anchor, a).direct_support).intersection(
-                    pair(anchor, b).direct_support, pair(a, b).direct_support
-                )
-                if len(together) >= MIN_SUPPORT_SAMPLES:
-                    support[anchor].update((a, b))
-    return support
-
-
-def _response_reviews(
-    member: int,
-    options: Sequence[_Source],
-    by_key: Mapping[str, Relation],
-    cells: Sequence[Mapping[str, CellEvidence]],
-    batches: tuple[peak_response.ResponseBatch, ...],
-    fid: Sequence[str],
-) -> list[dict[str, object]]:
-    if not batches:
-        return []
-    labels: dict[int, set[str]] = defaultdict(set)
-    for option in options:
-        relation = by_key.get(option.relation)
-        if relation is None or not relation.test_response:
-            return []
-        for w in option.witnesses:
-            labels[w].add(option.relation)
-    contrasts = peak_response.independent_response(
-        cells[member], {w: cells[w] for w in labels}, batches
-    )
-    return [
-        review_row(
-            "independent_signal",
-            fid[member],
-            [fid[w]],
-            relation="|".join(sorted(labels[w])),
-            direct_pairs=c.direct_pairs,
-            shape_pairs=c.shape_pairs,
-            qc_pairs=c.qc_pairs,
-            core_r=f"{c.correlation:.3f}",
-            delay_sec=f"{c.delay:.3f}",
-            inner_delay_sec=f"{c.inner_delay:.3f}",
-            direction_fraction=f"{c.direction:.3f}",
-            raw_min_fold=f"{c.raw_fold:.3f}",
-            min_fold=f"{c.fold:.3f}",
-            shape=c.separated,
-            response=c.variable,
-            decision="keep",
-        )
-        for w, c in contrasts.items()
-    ]
-
-
-def _infer_sources(
-    features: Sequence[FeatureIdentity],
-    cells: Sequence[Mapping[str, CellEvidence]],
-    by_key: Mapping[str, Relation],
-    outcomes: Mapping[tuple[int, int], Mapping[str, str]],
-    families: Sequence[_IonFamily],
-    pair: Callable[[int, int], PairEvidence],
-    batches: tuple[peak_response.ResponseBatch, ...],
-) -> _Inference:
     mz = [feature.matrix_mz for feature in features]
-    fid = [feature.feature_id for feature in features]
-    reviews: list[dict[str, object]] = []
 
-    def report(kind: str, i: int, related: Iterable[int], **detail: object) -> None:
-        reviews.append(
-            review_row(kind, fid[i], sorted(fid[j] for j in related), **detail)
-        )
+    def coelutes(a: int, b: int) -> bool:
+        pair = (a, b) if mz[a] <= mz[b] else (b, a)
+        if pair not in evidence:
+            evidence[pair] = pair_evidence(cells[pair[0]], cells[pair[1]])
+        return evidence[pair].coelutes_directly
 
+    metal_isotopes = {
+        pair[0] for pair in metal_isotope_pairs if evidence[pair].coelutes_directly
+    }
+    if not metal_isotopes:
+        return list(decisions), ()
+    families = _find_ion_families(mz, coelutes, metal_isotopes)
     forms: dict[int, set[str]] = defaultdict(set)
-    sources: dict[int, list[_Source]] = defaultdict(list)
+    witnesses: dict[int, set[int]] = defaultdict(set)
+    protonated: dict[int, set[int]] = defaultdict(set)
     for family in families:
-        anchors = {i for i, key in family.members if key == "[M+H]+"}
-        for i, key in family.members:
-            forms[i].add(key)
-            if key == "[M+H]+":
-                continue
-            candidates = {a for a in anchors if pair(i, a).coelutes_directly}
-            for anchor in candidates or {None}:
-                sources[i].append(
-                    _Source(
-                        family.neutral_mass,
-                        FORMS[key],
-                        anchor,
-                        family.witnesses - {i},
-                        "ion_family:" + key,
-                        True,
-                    )
-                )
-        reviews.append(
-            review_row(
-                "non_protonated_ion_family",
-                "",
-                sorted(fid[w] for w in family.witnesses),
-                neutral_mass=f"{family.neutral_mass:.8f}",
-                models="|".join(
-                    sorted(fid[i] + ":" + key for i, key in family.members)
-                ),
-                decision="evaluate_members",
+        mh = {index for index, model in family.members if model == "[M+H]+"}
+        for index, model in family.members:
+            forms[index].add(model)
+            witnesses[index].update(family.witnesses)
+            protonated[index].update(root for root in mh if coelutes(root, index))
+    excluded = {index for index, models in forms.items() if "[M+H]+" not in models}
+    conflicting_forms = {
+        index: models
+        for index, models in forms.items()
+        if "[M+H]+" in models and len(models) > 1
+    }
+    result = list(decisions)
+    for index, models in conflicting_forms.items():
+        decision = result[index]
+        if not decision.keep and all(key in models for key in decision.relations):
+            result[index] = RowDecision(
+                keep=True,
+                reason="ion_family_form_undetermined",
+                undetermined=True,
+                ion_form=UNCONFIRMED,
             )
+    for index in excluded:
+        roots = {root for root in protonated[index] - excluded if result[root].keep}
+        root = next(iter(roots)) if len(roots) == 1 else None
+        result[index] = RowDecision(
+            keep=False,
+            reason="non_protonated_ion_family",
+            representative=root,
+            relations=tuple(sorted("ion_family:" + model for model in forms[index])),
+            via=tuple(sorted(witnesses[index] - {index, root})),
+            undetermined=True,
         )
-
-    for i, models in forms.items():
-        if "[M+H]+" in models:
-            sources.pop(i, None)
-
-    links: dict[int, list[tuple[int, Relation]]] = defaultdict(list)
-    for (light, heavy), matched in outcomes.items():
-        passing = [
-            by_key[k]
-            for k, v in matched.items()
-            if v in {"collapse", "joint_isotope_support"}
-        ]
-        if len({r.reference_is_light for r in passing}) != 1:
+    for index, decision in enumerate(result):
+        old_root = decision.representative
+        if old_root is None or index in excluded or old_root not in excluded:
             continue
-        parent, i = passing[0].ordered(light, heavy)
-        if i in forms:
-            if "[M+H]+" not in forms[i]:
-                continue
-            passing = [r for r in passing if r.key not in forms[i]]
-        links[i].extend((parent, r) for r in passing)
-
-    unresolved: dict[int, str] = {}
-    for i, witnesses in _joint_support(links, pair).items():
-        if not links.get(i) or any(r.kind == "isotope" for _, r in links[i]):
-            continue
-        parents = {parent for parent, _ in links.pop(i)}
-        unresolved[i] = "competing_neutral_source"
-        report(
-            unresolved[i],
-            i,
-            parents,
-            neutral_mass=f"{MH.neutral(mz[i]):.8f}",
-            support="|".join(sorted(fid[w] for w in witnesses)),
-            decision="keep",
+        new_root = result[old_root].representative
+        if new_root is not None and not coelutes(new_root, index):
+            new_root = None
+        result[index] = replace(
+            decision,
+            representative=new_root,
+            reason="derived_through_non_protonated_family",
+            via=tuple(sorted(set(decision.via) | {old_root})),
+            undetermined=True,
         )
-
-    dependencies = {i: {j for j, _ in links.get(i, ())} for i in range(len(features))}
-    order = TopologicalSorter(dependencies)
-    try:
-        order.prepare()
-    except CycleError:
-        pass
-    assigned: dict[int, set[_Source]] = {}
-    processed = set()
-    while order.is_active():
-        ready = order.get_ready()
-        for i in ready:
-            processed.add(i)
-            for parent, r in links.get(i, ()):
-                mass_pair = (parent, i) if r.reference_is_light else (i, parent)
-                joint = outcomes[mass_pair][r.key] == "joint_isotope_support"
-                if parent not in assigned:
-                    sources[i].append(
-                        _Source(
-                            r.reference.neutral(mz[parent]),
-                            r.member,
-                            None if joint else parent,
-                            frozenset((parent,)),
-                            r.key,
-                            r.key == "M+2_unassigned",
-                        )
-                    )
-                    continue
-                for previous in assigned[parent]:
-                    form = r.extend(previous.form)
-                    if (
-                        form is None
-                        or abs(signed_ppm_error(mz[i], form.mz(previous.neutral)))
-                        > MZ_PPM
-                    ):
-                        continue
-                    sources[i].append(
-                        _Source(
-                            previous.neutral,
-                            form,
-                            None if joint else previous.anchor,
-                            frozenset((parent,)),
-                            r.key,
-                            previous.uncertain or r.key == "M+2_unassigned",
-                        )
-                    )
-            if not sources.get(i):
-                if links.get(i):
-                    unresolved[i] = "source_form_conflict"
-                    report("source_form_conflict", i, dependencies[i], decision="keep")
-                continue
-            witnesses = set().union(*(s.witnesses for s in sources[i]))
-            direct = {
-                sample for sample, c in cells[i].items() if c.origin == "detected"
-            }
-            covered = direct.intersection(
-                set().union(*(pair(i, w).aligned_samples for w in witnesses))
+    for index, models in forms.items():
+        decision = result[index]
+        if decision.keep:
+            result[index] = replace(
+                decision,
+                ion_form=CONFIRMED_MH if models == {"[M+H]+"} else UNCONFIRMED,
+                undetermined=decision.undetermined or len(models) > 1,
             )
-            if len(covered) < MIN_SOURCE_COVERAGE * len(direct):
-                unresolved[i] = "source_coverage_insufficient"
-                report(
-                    "source_coverage_insufficient",
-                    i,
-                    witnesses,
-                    covered=len(covered),
-                    direct=len(direct),
-                    decision="keep",
+    reviews = tuple(
+        review_row(
+            "non_protonated_ion_family",
+            "",
+            sorted(features[index].feature_id for index in family.witnesses),
+            neutral_mass=f"{family.neutral_mass:.8f}",
+            models="|".join(
+                sorted(
+                    features[index].feature_id + ":" + model
+                    for index, model in family.members
                 )
-                continue
-            contrast = _response_reviews(i, sources[i], by_key, cells, batches, fid)
-            if contrast:
-                reviews.extend(contrast)
-                unresolved[i] = "independent_signal"
-                assigned[i] = {replace(x, anchor=i, uncertain=True) for x in sources[i]}
-                continue
-            ambiguous = (
-                len({x.anchor for x in sources[i]}) > 1
-                or len({x.relation for x in sources[i]}) > 1
-            )
-            assigned[i] = {
-                replace(x, uncertain=True) if ambiguous else x for x in sources[i]
-            }
-        order.done(*ready)
-    for i in set(dependencies) - processed:
-        unresolved[i] = "source_cycle_unresolved"
-        report("source_cycle_unresolved", i, dependencies[i], decision="keep")
-
-    return _Inference(
-        {i: v for i, v in assigned.items() if i not in unresolved},
-        forms,
-        unresolved,
-        reviews,
+            ),
+            decision="drop_non_mh",
+        )
+        for family in families
     )
-
-
-def _project_sources(
-    inference: _Inference,
-    features: Sequence[FeatureIdentity],
-    by_key: Mapping[str, Relation],
-    families: Sequence[_IonFamily],
-    pair: Callable[[int, int], PairEvidence],
-) -> tuple[list[RowDecision], list[dict[str, object]], set[tuple[int, int, str]]]:
-    fid = [feature.feature_id for feature in features]
-    forms, assigned = inference.forms, inference.sources
-    used: set[tuple[int, int, str]] = set()
-    reviews = list(inference.reviews)
-
-    def report(kind: str, i: int, related: Iterable[int], **detail: object) -> None:
-        reviews.append(
-            review_row(kind, fid[i], sorted(fid[j] for j in related), **detail)
+    reviews += tuple(
+        review_row(
+            "ion_family_form_undetermined",
+            features[index].feature_id,
+            sorted(features[w].feature_id for w in witnesses[index] - {index}),
+            relation="|".join(sorted(models)),
+            decision="keep_candidate_mh" if result[index].keep else "drop",
         )
-
-    decisions = [
-        RowDecision(
-            True,
-            inference.unresolved.get(i, "no_folding_relation"),
-            undetermined=i in inference.unresolved,
-        )
-        for i in range(len(features))
-    ]
-    confirmed = {i for i, models in forms.items() if models == {"[M+H]+"}}
-    for i, options in assigned.items():
-        anchors = {s.anchor for s in options if s.anchor is not None}
-        candidates = {
-            a for a in anchors if a not in assigned and pair(i, a).direct_consistent
-        }
-        root = next(iter(candidates)) if len(candidates) == 1 else None
-        labels = tuple(sorted({s.relation for s in options}))
-        via = {w for s in options for w in s.witnesses if w != root}
-        family = any(s.relation.startswith("ion_family:") for s in options)
-        if family:
-            reason = "non_protonated_ion_family"
-        elif root is None:
-            reason = "derived_representative_undetermined"
-            report(reason, i, candidates or anchors or via, decision="drop")
-        elif any(root in s.witnesses for s in options):
-            reason = "derived_from_representative"
-            if all(
-                by_key[s.relation].confirms_mh for s in options if root in s.witnesses
-            ):
-                confirmed.add(root)
-        else:
-            reason = "derived_through_group"
-        if not family:
-            for option in options:
-                for w in option.witnesses:
-                    used.add((w, i, option.relation))
-        uncertain = root is None or len(labels) > 1 or any(s.uncertain for s in options)
-        decisions[i] = RowDecision(
-            False, reason, root, labels, tuple(sorted(via)), uncertain
-        )
-    for i, d in enumerate(decisions):
-        conflict = "[M+H]+" in forms.get(i, ()) and len(forms[i]) > 1
-        if conflict:
-            report(
-                "ion_family_form_undetermined",
-                i,
-                {
-                    w
-                    for f in families
-                    if any(k == i for k, _ in f.members)
-                    for w in f.witnesses
-                }
-                - {i},
-                relation="|".join(sorted(forms[i])),
-                decision="keep_candidate_mh" if d.keep else "drop",
-            )
-        if d.keep:
-            decisions[i] = replace(
-                d,
-                reason="ion_family_form_undetermined" if conflict else d.reason,
-                undetermined=d.undetermined or conflict,
-                ion_form=CONFIRMED_MH
-                if i in confirmed and not conflict
-                else UNCONFIRMED,
-            )
-    return decisions, reviews, used
+        for index, models in conflicting_forms.items()
+    )
+    return result, reviews
 
 
 def _find_ion_families(
@@ -1053,15 +783,15 @@ def _find_ion_families(
 
     found: dict[tuple[tuple[int, str], ...], _IonFamily] = {}
     for seed in order:
-        neutral = MH.neutral(mz[seed])
+        neutral = mz[seed] - FAMILY_DIMER_H_OFFSET
         if neutral > 0:
             for count in FAMILY_METAL_MULTIMER_COUNTS:
                 mg = [
                     index
-                    for index in matching(FORMS[f"[{count}M-H+Mg]+"].mz(neutral), seed)
+                    for index in matching(count * neutral + MG_MINUS_H_ION_OFFSET, seed)
                     if index in metal_isotopes
                 ]
-                ca = matching(FORMS[f"[{count}M-H+Ca]+"].mz(neutral), seed)
+                ca = matching(count * neutral + CA_MINUS_H_ION_OFFSET, seed)
                 for magnesium in mg:
                     for calcium in ca:
                         if not coelutes(magnesium, calcium):
@@ -1078,18 +808,18 @@ def _find_ion_families(
                         found[signature] = _IonFamily(
                             neutral, signature, frozenset((seed, magnesium, calcium))
                         )
-        for seed_form in FAMILY_MONOMERS.values():
-            neutral = seed_form.neutral(mz[seed])
+        for _, seed_offset in FAMILY_MONOMERS:
+            neutral = mz[seed] - seed_offset
             if neutral <= 0:
                 continue
             monomers = [
                 (index, model)
-                for model, form in FAMILY_MONOMERS.items()
-                for index in matching(form.mz(neutral), seed)
+                for model, offset in FAMILY_MONOMERS
+                for index in matching(neutral + offset, seed)
             ]
             if len({model for _, model in monomers}) < FAMILY_MIN_MONOMER_FORMS:
                 continue
-            for dimer in matching(DIMER.mz(neutral), seed):
+            for dimer in matching(2 * neutral + FAMILY_DIMER_H_OFFSET, seed):
                 core = [
                     (i, model)
                     for i, model in monomers
@@ -1106,10 +836,10 @@ def _find_ion_families(
                     continue
                 members = core + [(dimer, "[2M+H]+")]
                 witnesses = frozenset(index for index, _ in members)
-                for model, form in FAMILY_METAL_DIMERS.items():
+                for model, offset in FAMILY_METAL_DIMERS:
                     members.extend(
                         (index, model)
-                        for index in matching(form.mz(neutral), seed)
+                        for index in matching(2 * neutral + offset, seed)
                         if index in metal_isotopes and coelutes(index, dimer)
                     )
                 signature = tuple(sorted(set(members)))
@@ -1145,7 +875,7 @@ def _relation_rows(
     matches: Mapping[tuple[int, int], Mapping[str, float]],
     outcomes: Mapping[tuple[int, int], Mapping[str, str]],
     evidence: Mapping[tuple[int, int], PairEvidence],
-    used: set[tuple[int, int, str]],
+    removed: Container[int],
     by_key: Mapping[str, Relation],
 ) -> tuple[dict[str, object], ...]:
     rows: list[dict[str, object]] = []
@@ -1180,10 +910,8 @@ def _relation_rows(
                     "outcome": outcome,
                     "used_for_collapse": (
                         "TRUE"
-                        if (*relation.ordered(light, heavy), key) in used
-                        or (
-                            relation.kind == "recurring" and (heavy, light, key) in used
-                        )
+                        if outcome == "collapse"
+                        and relation.ordered(light, heavy)[1] in removed
                         else "FALSE"
                     ),
                 }
@@ -1205,14 +933,11 @@ def _review_rows(
     matches: Mapping[tuple[int, int], Mapping[str, float]],
     outcomes: Mapping[tuple[int, int], Mapping[str, str]],
     evidence: Mapping[tuple[int, int], PairEvidence],
-    decisions: Sequence[RowDecision],
-) -> list[dict[str, object]]:
-    removed = {i for i, d in enumerate(decisions) if not d.keep}
-    representative = {
-        i: d.representative
-        for i, d in enumerate(decisions)
-        if d.representative is not None
-    }
+    edges: Mapping[tuple[int, int], tuple[str, ...]],
+    representative: Mapping[int, int],
+    removed: Container[int],
+    ambiguous_roots: Mapping[int, set[int]],
+) -> tuple[dict[str, object], ...]:
     fid = [feature.feature_id for feature in features]
     rows: list[dict[str, object]] = []
 
@@ -1252,473 +977,103 @@ def _review_rows(
                 add("unexplained_1998_not_41K", heavy, [light], **detail)
             elif outcome in {"ratio_unstable", "ratio_unavailable"}:
                 add("unstable_ratio", heavy, [light], **detail)
-    for member, root in representative.items():
-        a, b = sorted((root, member), key=lambda i: features[i].matrix_mz)
-        pair = evidence.get((a, b))
-        ratio = pair.median_ratio if pair else None
-        if (
-            ratio is not None
-            and (ratio if root == a else 1 / ratio) <= WEAK_REPRESENTATIVE_RATIO
-        ):
+    for heavy, root in representative.items():
+        root_pair = evidence.get((root, heavy))
+        ratio = None if root_pair is None else root_pair.median_ratio
+        if ratio is not None and ratio <= WEAK_REPRESENTATIVE_RATIO:
             add(
                 "representative_weaker_than_member",
                 root,
-                [member],
-                relation="|".join(decisions[member].relations),
+                [heavy],
+                relation="|".join(edges.get((root, heavy), ("via_group",))),
                 median_light_heavy_ratio=_number(ratio),
             )
-    return rows
-
-
-@dataclass(frozen=True)
-class _GroupEvidence:
-    key: str
-    support: int
-    sugar: bool
-    fragment: FragmentLink | None
-    balanced: bool = False
-
-    @property
-    def directed(self) -> bool:
-        return (
-            self.fragment is not None
-            and self.fragment.precursor == self.fragment.second
+    for heavy, candidates in ambiguous_roots.items():
+        add(
+            "derived_representative_undetermined",
+            heavy,
+            sorted(candidates, key=lambda index: fid[index]),
+            decision="drop",
         )
-
-    def order(self):
-        return (
-            not self.balanced,
-            not self.directed,
-            self.fragment is None,
-            not self.sugar,
-            -self.support,
+    rows.sort(
+        key=lambda row: (
+            str(row["review_kind"]),
+            str(row["feature_id"]),
+            str(row["related_feature_ids"]),
+            str(row["relation"]),
         )
-
-
-def _attach_member(
-    decisions: list[RowDecision],
-    children: Mapping[int, list[int]],
-    member: int,
-    root: int,
-    reason: str,
-    key: str,
-) -> None:
-    decisions[member] = RowDecision(
-        False,
-        reason,
-        root,
-        (key,),
-        undetermined=True,
     )
-    for child in children.get(member, ()):
-        previous = decisions[child]
-        decisions[child] = replace(
-            previous,
-            representative=root,
-            undetermined=True,
-            via=tuple(sorted({*previous.via, member})),
-            reason="derived_through_group",
-        )
+    return tuple(rows)
 
 
-def _select_groups(
+def _recurring_difference_decisions(
     features: Sequence[FeatureIdentity],
     cells: Sequence[Mapping[str, CellEvidence]],
-    decisions: list[RowDecision],
-    reviews: list[dict[str, object]],
-    pair: Callable[[int, int], PairEvidence],
-    matches: dict[tuple[int, int], dict[str, float]],
-    outcomes: dict[tuple[int, int], dict[str, str]],
-    by_key: dict[str, Relation],
-    used: set[tuple[int, int, str]],
-    batches: tuple[peak_response.ResponseBatch, ...],
-    links: Sequence[FragmentLink],
-    assignments: Mapping[int, mass_balance.Assignment] | None,
-) -> None:
-    """Choose disjoint stars. A recurring difference never implies a neutral mass."""
-    fid = [f.feature_id for f in features]
-    removed = {i for i, d in enumerate(decisions) if not d.keep}
-    children: dict[int, list[int]] = defaultdict(list)
-    for i in removed:
-        root = decisions[i].representative
-        if root is not None:
-            children[root].append(i)
-    candidates = {
-        (a, b): key
-        for (a, b), keys in matches.items()
-        if a not in removed and b not in removed
-        for key in keys
-        if by_key[key].kind == "sugar_loss"
-    }
-    for cluster in _recurring_clusters(
-        _coeluting_deltas(features, cells, matches, removed)
-    ):
-        delta = _median_delta(cluster)
-        key = f"delta_mz={delta:.4f}"
-        by_key[key] = _shift(key, "recurring", delta)
-        for _, a, b in cluster:
-            matches[a, b] = {
-                key: signed_ppm_error(
-                    features[b].matrix_mz, features[a].matrix_mz + delta
-                )
-            }
-            outcomes[a, b] = {key: "review"}
-            candidates[a, b] = key
-
-    direct = [{s for s, c in row.items() if c.origin == "detected"} for row in cells]
-    study = {s for batch in batches for s in batch.study}
-    required = [samples & study for samples in direct]
-    for parent, members in children.items():
-        for child in members:
-            required[parent].update(direct[child] & study & cells[parent].keys())
-    groups: dict[int, dict[int, _GroupEvidence]] = defaultdict(dict)
-    offers = [(a, b, key, None) for (a, b), key in candidates.items()]
-    for x in sorted(
-        links,
-        key=lambda link: (
-            link.precursor == link.second,
-            link.hits,
-            link.hits / link.tested,
-        ),
-    ):
-        if x.first in removed or x.second in removed:
-            continue
-        if x.precursor is not None and x.precursor != x.second:
-            anchor = decisions[x.precursor].representative
-            if anchor not in (x.first, x.second):
-                continue
-        offers.append((x.first, x.second, x.key, x))
-
-    for a, b, key, link in offers:
-        evidence = pair(a, b)
-        if not evidence.coelutes_directly:
-            continue
-        sugar = link is None and by_key[key].kind == "sugar_loss"
-        directions = [(a, b), (b, a)]
-        if sugar or (link and link.precursor == b):
-            directions = [(a, b)]
-        elif link and link.precursor is not None:
-            directions = (
-                [(a, b)] if decisions[link.precursor].representative == b else [(b, a)]
-            )
-        for member, root in directions:
-            decision = decisions[member]
-            if decision.undetermined or decision.ion_form == CONFIRMED_MH:
-                continue
-            if decisions[root].undetermined:
-                continue
-            spectral_family = link is not None and assignments is not None
-            if not spectral_family and not required[member].issubset(cells[root]):
-                continue
-            comparable = (
-                direct[member] & cells[root].keys()
-                if spectral_family
-                else direct[member]
-            )
-            if len(
-                direct[member] & evidence.aligned_samples
-            ) < MIN_SOURCE_COVERAGE * len(comparable):
-                continue
-            if any(
-                not pair(child, root).direct_consistent
-                for child in children.get(member, ())
-            ):
-                continue
-            if link:
-                confirmed = {s for s, _ in link.scans} & set(evidence.direct_support)
-                if len(confirmed) < MIN_SUPPORT_SAMPLES:
-                    continue
-            minimum = peak_response.MIN_PAIRS if sugar else MIN_SUPPORT_SAMPLES
-            support = peak_response.profile_support(
-                cells[member],
-                cells[root],
-                batches,
-                minimum,
-                MIN_SUPPORT_FRACTION,
-                max_log_mad=None if sugar else ISOTOPE_MAX_LOG_MAD,
-            )
-            if link and assignments is not None and not support:
-                support = mass_balance.common_profile(
-                    cells[member], cells[root], batches, MIN_SUPPORT_FRACTION
-                )
-            if not support:
-                continue
-            if peak_response.independent_response(
-                cells[member], {root: cells[root]}, batches
-            ):
-                continue
-            groups[root][member] = _GroupEvidence(
-                key, link.hits if link else support, sugar, link
-            )
-            if not link:
-                outcomes[a, b][key] = "supported"
-
-    if assignments:
-        for member, carrier in assignments.items():
-            if member in removed or decisions[member].ion_form == CONFIRMED_MH:
-                continue
-            for root, anchor in assignments.items():
-                if (
-                    root in removed
-                    or anchor.anchors
-                    or carrier.label == anchor.label
-                    or (carrier.anchors and root not in carrier.anchors)
-                    or not carrier.compatible(anchor)
-                ):
-                    continue
-                evidence = pair(member, root)
-                support = len(set(evidence.direct_support) & study)
-                if support < MIN_SUPPORT_SAMPLES or not evidence.coelutes_directly:
-                    continue
-                if peak_response.independent_response(
-                    cells[member], {root: cells[root]}, batches
-                ):
-                    continue
-                if any(
-                    pair(child, root).both_direct
-                    and not pair(child, root).direct_consistent
-                    for child in children.get(member, ())
-                ):
-                    continue
-                groups[root][member] = _GroupEvidence(
-                    "ion_family:" + carrier.label, support, False, None, True
-                )
-
-    for root, neighbors in groups.items():
-        chosen: list[int] = []
-        common: set[tuple[str, int]] | None = None
-        shared = study
-        for member in sorted(neighbors, key=lambda i: (neighbors[i].order(), fid[i])):
-            if neighbors[member].balanced:
-                together_ions = shared.intersection(pair(member, root).direct_support)
-                for j in chosen:
-                    if (
-                        assignments is not None
-                        and assignments[member].label == assignments[j].label
-                    ):
-                        together_ions.clear()
-                        break
-                    together_ions.intersection_update(pair(member, j).direct_support)
-                if len(together_ions) < MIN_SUPPORT_SAMPLES:
-                    del neighbors[member]
-                    continue
-            fragment = neighbors[member].fragment
-            if fragment:
-                together = (
-                    set(fragment.scans)
-                    if common is None
-                    else common.intersection(fragment.scans)
-                )
-                if len({s for s, _ in together}) < MIN_SUPPORT_SAMPLES:
-                    del neighbors[member]
-                    continue
-            if any(
-                direct[member] & direct[j] and not pair(member, j).direct_consistent
-                for j in chosen
-            ):
-                del neighbors[member]
-            else:
-                chosen.append(member)
-                if neighbors[member].balanced:
-                    shared = together_ions
-                if fragment:
-                    common = together
-
-    def rank(root: int):
-        neighbors = groups[root]
-        balanced = sum(item.balanced for item in neighbors.values())
-        return (
-            not balanced,
-            -len(study.intersection(cells[root])) if balanced else 0,
-            -balanced,
-            -len(direct[root] & study) if balanced else 0,
-            -sum(item.directed for item in neighbors.values()),
-            -sum(item.fragment is not None for item in neighbors.values()),
-            -sum(item.sugar for item in neighbors.values()),
-            -len(neighbors),
-            -sum(item.support for item in neighbors.values()),
-            -len(cells[root]),
-            -len(children.get(root, ())),
-            -len(direct[root]),
-            -statistics.median(c.value for c in cells[root].values()),
-            fid[root],
-        )
-
-    while groups:
-        root = min(groups, key=rank)
-        group = groups[root]
-        for member, item in group.items():
-            key = item.key
-            reason = (
-                "mass_balance"
-                if item.balanced
-                else "common_precursor"
-                if item.fragment
-                else "derived_from_representative"
-                if item.sugar
-                else "recurring_mass_difference"
-            )
-            _attach_member(decisions, children, member, root, reason, key)
-            if item.fragment or item.balanced:
-                continue
-            used.add((root, member, key))
-            edge = (
-                (root, member)
-                if features[root].matrix_mz < features[member].matrix_mz
-                else (member, root)
-            )
-            outcomes[edge][key] = "collapse"
-        taken = {root, *group}
-        for i in list(groups):
-            if i in taken:
-                del groups[i]
-                continue
-            for j in taken:
-                groups[i].pop(j, None)
-            if not groups[i]:
-                del groups[i]
-
-    for (a, b), key in candidates.items():
-        if by_key[key].kind == "recurring" and outcomes[a, b][key] != "collapse":
-            reviews.append(
-                review_row(
-                    "recurring_mass_difference",
-                    fid[a],
-                    [fid[b]],
-                    relation=key,
-                    decision="review",
-                )
-            )
-
-
-def _select_fragment_cores(
-    features: Sequence[FeatureIdentity],
-    cells: Sequence[Mapping[str, CellEvidence]],
-    fragments: Sequence[FragmentWitness],
-    batches: tuple[peak_response.ResponseBatch, ...],
-    decisions: list[RowDecision],
-    pair: Callable[[int, int], PairEvidence],
-    assigned: Mapping[int, mass_balance.Assignment],
+    decisions: Sequence[RowDecision],
     matches: Mapping[tuple[int, int], Mapping[str, float]],
-    by_key: Mapping[str, Relation],
-) -> tuple[tuple[fragment_cores.CorePath, str], ...]:
-    """Group remaining representatives with independent, measured product paths."""
-    study = {s for batch in batches for s in batch.study}
-    retained = {i for i, d in enumerate(decisions) if d.keep}
-    children: dict[int, list[int]] = defaultdict(list)
-    for i, d in enumerate(decisions):
-        if d.representative is not None:
-            children[d.representative].append(i)
-    paths = fragment_cores.infer(
-        features,
-        fragments,
-        study,
-        _coeluting_deltas(features, cells, {}, (), study),
-        retained,
-        MIN_SUPPORT_SAMPLES,
-        MIN_SUPPORT_FRACTION,
-        RECURRING_MIN_PAIRS,
-    )
-    chosen: dict[int, tuple[float, set[str], list[int]]] = {}
-    absorbed: set[int] = set()
+) -> list[RowDecision]:
+    """Fold the weaker row of each co-eluting pair whose mass difference recurs.
 
-    def rank(i: int):
-        return (
-            decisions[i].ion_form != CONFIRMED_MH,
-            -len(study.intersection(cells[i])),
-            -sum(c.origin == "detected" for s, c in cells[i].items() if s in study),
-            -len(children.get(i, ())),
-            -statistics.median(c.value for s, c in cells[i].items() if s in study),
-            features[i].feature_id,
+    No relation names the difference, so nothing says which row is the
+    molecule; the stronger one stands for the pair.
+    """
+    removed = {index for index, decision in enumerate(decisions) if not decision.keep}
+    mz = [feature.matrix_mz for feature in features]
+    stronger: dict[int, dict[int, str]] = defaultdict(dict)
+    for cluster in _recurring_clusters(features, cells, matches, removed):
+        label = f"delta_mz={_median_delta(cluster):.4f}"
+        for _, light, heavy in cluster:
+            ratio = pair_evidence(cells[light], cells[heavy]).median_ratio
+            weak, strong = (
+                (heavy, light) if ratio is None or ratio >= 1.0 else (light, heavy)
+            )
+            stronger[weak][strong] = label
+
+    def root_of(index: int) -> int | None:
+        seen = {index}
+        while index in stronger:
+            index = min(stronger[index], key=lambda other: (mz[other], other))
+            if index in seen:
+                return None
+            seen.add(index)
+        return index
+
+    roots = {weak: root_of(weak) for weak in stronger}
+    folded = {weak: root for weak, root in roots.items() if root is not None}
+    result = list(decisions)
+    for weak, root in folded.items():
+        result[weak] = RowDecision(
+            keep=False,
+            reason="recurring_mass_difference",
+            representative=root,
+            relations=tuple(sorted(set(stronger[weak].values()))),
+            via=tuple(sorted(set(stronger[weak]) - {root})),
+            undetermined=True,
         )
-
-    def evaluate(path: fragment_cores.CorePath) -> str:
-        a, b = path.light, path.heavy
-        if any(by_key[k].kind == "isotope" for k in matches.get((a, b), ())):
-            return "isotope_candidate"
-        evidence = pair(a, b)
-        support = path.samples.intersection(evidence.direct_support)
-        if not evidence.coelutes_directly or len(support) < MIN_SUPPORT_SAMPLES:
-            return "coelution_insufficient"
-        root, member = sorted((a, b), key=rank)
-        if (
-            member in assigned
-            or decisions[member].ion_form == CONFIRMED_MH
-            or any(decisions[i].undetermined for i in (a, b))
-        ):
-            return "competing_source"
-        if root in absorbed or member in absorbed or member in chosen:
-            return "competing_path"
-        core, common, peers = chosen.get(root, (path.core, support, []))
-        if abs(path.core - core) > core * fragment_cores.MASS_TOLERANCE:
-            return "competing_path"
-        support = support.intersection(common)
-        for peer in peers:
-            if not pair(peer, member).direct_consistent:
-                return "competing_path"
-            support.intersection_update(pair(peer, member).direct_support)
-        paired = max(len(support.intersection(batch.study)) for batch in batches)
-        if paired < MIN_SUPPORT_SAMPLES:
-            return "coelution_insufficient"
-        if any(
-            pair(i, root).both_direct and not pair(i, root).direct_consistent
-            for i in children.get(member, ())
-        ):
-            return "inconsistent_member"
-        comparable = study.intersection(cells[a], cells[b])
-        if len(
-            comparable.intersection(evidence.aligned_samples)
-        ) < MIN_SUPPORT_FRACTION * len(comparable):
-            return "coverage_insufficient"
-        if peak_response.independent_response(
-            cells[member], {root: cells[root]}, batches
-        ):
-            return "independent_response"
-        intermediate = features[a].matrix_mz
-        ladder = (
-            abs(path.shifted - intermediate)
-            <= intermediate * fragment_cores.MASS_TOLERANCE
-            and paired >= peak_response.MIN_PAIRS
-        )
-        if not peak_response.profile_support(
-            cells[member],
-            cells[root],
-            batches,
-            MIN_SUPPORT_SAMPLES,
-            MIN_SUPPORT_FRACTION,
-            max_log_mad=ISOTOPE_MAX_LOG_MAD,
-            max_shape_distance=fragment_cores.MAX_LADDER_DISTANCE
-            if ladder
-            else peak_response.MAX_SHAPE_DISTANCE,
-        ):
-            return "profile_rejected"
-        chosen[root] = (core, support, [*peers, member])
-        absorbed.add(member)
-        _attach_member(
-            decisions, children, member, root, "shared_fragment_core", path.key
-        )
-        return "collapse"
-
-    ordered = sorted(
-        paths,
-        key=lambda p: (
-            -len(p.samples),
-            -p.core,
-            features[p.light].feature_id,
-            features[p.heavy].feature_id,
-        ),
-    )
-    return tuple((p, evaluate(p)) for p in ordered)
+    for index, decision in enumerate(result):
+        old_root = decision.representative
+        if index not in folded and old_root in folded:
+            result[index] = replace(
+                decision,
+                representative=folded[old_root],
+                reason="derived_through_group",
+                via=tuple(sorted(set(decision.via) | {old_root})),
+                undetermined=True,
+            )
+    return result
 
 
-def _coeluting_deltas(
+def _recurring_clusters(
     features: Sequence[FeatureIdentity],
     cells: Sequence[Mapping[str, CellEvidence]],
     matches: Mapping[tuple[int, int], Mapping[str, float]],
     removed: Container[int],
-    study: set[str] | None = None,
-) -> list[tuple[float, int, int]]:
-    """Mass differences between co-eluting kept rows that no relation explains.
+) -> list[list[tuple[float, int, int]]]:
+    """Mass differences between kept rows peaking in the same scans, unexplained.
+
+    Ions of one compound enter the source together, so their apexes share an
+    MS1 scan; rows that only elute side by side stay a scan apart and their
+    differences recur no more often than those of rows that never co-elute.
 
     Removed rows are left out: their differences to other rows follow from
     their representative's and would repeat it once per removed ion.
@@ -1730,12 +1085,13 @@ def _coeluting_deltas(
         if index in removed:
             continue
         for sample, cell in row.items():
-            if cell.origin != "detected" or (study is not None and sample not in study):
+            if cell.origin != "detected":
                 continue
             direct_mask[index] |= 1 << ordinal.setdefault(sample, len(ordinal))
             if cell.apex_rt_min is not None:
                 by_sample[sample].append((cell.apex_rt_min, index))
     together: Counter[tuple[int, int]] = Counter()
+    same_scan: Counter[tuple[int, int]] = Counter()
     for detections in by_sample.values():
         detections.sort()
         for position, (apex, index) in enumerate(detections):
@@ -1743,7 +1099,9 @@ def _coeluting_deltas(
                 other_apex, other = detections[later]
                 if (other_apex - apex) * 60.0 > MAX_APEX_SEC:
                     break
-                together[(min(index, other), max(index, other))] += 1
+                pair = (min(index, other), max(index, other))
+                together[pair] += 1
+                same_scan[pair] += other_apex == apex
     mz = [feature.matrix_mz for feature in features]
     deltas: list[tuple[float, int, int]] = []
     for (first, second), support in together.items():
@@ -1757,6 +1115,8 @@ def _coeluting_deltas(
         both_direct = (direct_mask[light] & direct_mask[heavy]).bit_count()
         if support < MIN_SUPPORT_FRACTION * both_direct:
             continue
+        if same_scan[first, second] < RECURRING_SAME_SCAN_SHARE * both_direct:
+            continue
         deltas.append((mz[heavy] - mz[light], light, heavy))
     deltas.sort(
         key=lambda item: (
@@ -1765,12 +1125,6 @@ def _coeluting_deltas(
             features[item[2]].feature_id,
         )
     )
-    return deltas
-
-
-def _recurring_clusters(
-    deltas: list[tuple[float, int, int]],
-) -> list[list[tuple[float, int, int]]]:
     clusters: list[list[tuple[float, int, int]]] = []
     start = 0
     while start < len(deltas):
@@ -1882,26 +1236,13 @@ class SameCompoundStep:
     key = "same_compound"
     label = "同化合物收斂"
     description = (
-        "依質量與共沖提判斷同位素、加合物、聚集離子與源內碎片，優先保留 [M+H]⁺。"
-        f"候選來源須能解釋該列至少 {MIN_SOURCE_COVERAGE:.0%} 的直接偵測才移除。"
-        "重複質量差及失糖候選依實測峰形與跨針比例選擇共同代表。"
+        "移除同一化合物的同位素、Na⁺／K⁺／NH₄⁺ 與 Mg／Ca adduct、鹽簇與聚集離子，"
+        "以及離子源內丟失 H₂／H₂O／H₂O₂ 的碎片，保留有證據的 [M+H]⁺。"
+        "判定依據是同一樣本出峰時間相差 ≤5.5 秒，且質量差與強度比例符合預期。"
+        "源內碎片可能比 [M+H]⁺ 更高，所以方向由質量差決定，不看強度。"
     )
     parameters: tuple[StepParameter, ...] = ()
-    presets: tuple[StepPreset, ...] = (
-        StepPreset("default", "矩陣與峰形", "從已存的對齊結果判斷。", {}),
-        StepPreset(
-            "raw",
-            "RAW 共同前驅",
-            "另讀研究樣本 RAW 的 MS1、MS2，搜尋矩陣內外共同前驅。",
-            {},
-        ),
-        StepPreset(
-            "family",
-            "RAW 化學家族",
-            "依金屬、鹽類、核苷、聚集體和碎裂譜選代表，另存所有離子的面積及來源。",
-            {},
-        ),
-    )
+    presets: tuple[StepPreset, ...] = ()
     needs_cell_evidence = True
 
     def unavailable_reason(self, inputs: CurationInputs) -> str:
@@ -1912,13 +1253,7 @@ class SameCompoundStep:
     ) -> SameCompoundStepResult:
         if matrix.cells is None:
             raise ValueError("同化合物收斂需要每格直接偵測證據。")
-        result = collapse_same_compound(
-            matrix.features,
-            matrix.cells,
-            batches=peak_response.study_batches(matrix.sample_binding),
-            fragments=matrix.fragments,
-            chemical_families=matrix.chemical_families,
-        )
+        result = collapse_same_compound(matrix.features, matrix.cells)
         fid = [feature.feature_id for feature in matrix.features]
         rows = tuple(
             {
@@ -1957,19 +1292,6 @@ class SameCompoundStep:
                     "max_apex_sec": MAX_APEX_SEC,
                     "min_support_samples": MIN_SUPPORT_SAMPLES,
                     "min_support_fraction": MIN_SUPPORT_FRACTION,
-                    "min_source_coverage": MIN_SOURCE_COVERAGE,
-                    "recurring_min_pairs": RECURRING_MIN_PAIRS,
-                    "recurring_delta_width": RECURRING_DELTA_WIDTH,
-                    "profile_max_distance": peak_response.MAX_SHAPE_DISTANCE,
-                    "profile_max_log_deviation": peak_response.MAX_LOG_DEVIATION,
-                    "response_min_pairs": peak_response.MIN_PAIRS,
-                    "response_min_fold": peak_response.MIN_FOLD,
-                    "response_core_sec": peak_response.CORE_SEC,
-                    "response_inner_sec": peak_response.INNER_SEC,
-                    "response_max_correlation": peak_response.MAX_CORRELATION,
-                    "response_min_delay_sec": peak_response.MIN_DELAY_SEC,
-                    "response_min_inner_delay_sec": peak_response.MIN_INNER_DELAY_SEC,
-                    "min_direction_fraction": peak_response.MIN_DIRECTION_FRACTION,
                     "isotope_max_log_ratio_mad": ISOTOPE_MAX_LOG_MAD,
                     "k41_median_light_heavy_range": list(K41_MEDIAN_RANGE),
                     "k41_sample_factor": ISOTOPE_RATIO_SAMPLE_FACTOR,
@@ -2010,77 +1332,12 @@ class SameCompoundStep:
                     for decision in result.decisions
                 ),
                 "removed_by_relation": dict(sorted(used.items())),
-                **(
-                    {
-                        "mass_balance": {
-                            **mass_balance.summary(result.assignments),
-                            **fragment_cores.summary(result.core_paths),
-                        }
-                    }
-                    if result.assignments is not None
-                    else {}
-                ),
             },
             tables={
-                **(
-                    {
-                        "mass_balance.tsv": mass_balance.table(fid, result.assignments),
-                        "fragment_cores.tsv": fragment_cores.table(
-                            matrix.features, result.core_paths
-                        ),
-                    }
-                    if result.assignments is not None
-                    else {}
-                ),
-                **(
-                    {"same_compound_fragments.tsv": _fragment_table(fid, result)}
-                    if matrix.fragments
-                    else {}
-                ),
                 RELATIONS_NAME: StepTable(RELATION_COLUMNS, result.relation_rows),
                 REVIEW_NAME: StepTable(REVIEW_COLUMNS, result.review_rows),
             },
         )
-
-
-def _fragment_table(fid: list[str], result: SameCompoundResult) -> StepTable:
-    rows = []
-    for link in result.fragments:
-        i, j = link.first, link.second
-        selected = any(
-            result.decisions[m].representative == r
-            and link.key in result.decisions[m].relations
-            for m, r in ((i, j), (j, i))
-        )
-        rows.append(
-            dict(
-                first_feature_id=fid[i],
-                second_feature_id=fid[j],
-                precursor_feature_id=fid[link.precursor]
-                if link.precursor is not None
-                else "",
-                precursor_mz=repr(link.mass),
-                relation=link.key,
-                support_samples=link.hits,
-                tested_samples=link.tested,
-                scans=";".join(f"{s}#{n}" for s, n in link.scans),
-                used_for_collapse="TRUE" if selected else "FALSE",
-            )
-        )
-    return StepTable(
-        (
-            "first_feature_id",
-            "second_feature_id",
-            "precursor_feature_id",
-            "precursor_mz",
-            "relation",
-            "support_samples",
-            "tested_samples",
-            "scans",
-            "used_for_collapse",
-        ),
-        tuple(rows),
-    )
 
 
 SAME_COMPOUND_STEP = SameCompoundStep()

@@ -146,8 +146,6 @@ def _remembered[T](
     ]
     if source.raw_dir is not None:
         inputs.append(sample_annotations_path(config_dir, source.raw_dir))
-        if read is _evaluate and source.raw_dir.is_dir():
-            inputs.extend(source.raw_dir.glob("*.raw"))
     stamps = tuple(
         (str(path), path.stat().st_mtime_ns, path.stat().st_size)
         if path.is_file()

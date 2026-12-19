@@ -4,17 +4,14 @@ import json
 from dataclasses import replace
 from pathlib import Path
 
-import numpy as np
 import pytest
 
 from tests.matrix_curation_fixtures import (
     write_cell_evidence,
     write_matrix_identity_metadata,
 )
-from xic_extractor.matrix_curation.fragment_groups import match_sample
 from xic_extractor.matrix_curation.istd import windows_from_target_snapshot
 from xic_extractor.matrix_curation.mass_rt_windows import MzRtWindow, mz_rt_window
-from xic_extractor.matrix_curation.peak_response import ResponseBatch
 from xic_extractor.matrix_curation.published import read_published_curation
 from xic_extractor.matrix_curation.same_compound import (
     CONFIRMED_MH,
@@ -30,13 +27,6 @@ from xic_extractor.output.alignment.matrix_output_contract import (
     public_matrix_mz_text,
 )
 from xic_extractor.samples.metadata import SAMPLE_METADATA_COLUMNS, load_sample_metadata
-from xic_extractor.spectra.fragment_events import fragment_events
-from xic_extractor.spectra.ms1_scan_index import MS1Scan
-from xic_extractor.spectra.ms2_scan_models import (
-    Ms2PrecursorMetadata,
-    Ms2Scan,
-    Ms2ScanEvent,
-)
 from xic_extractor.tabular_io import read_tsv_with_header_snapshot, write_tsv
 
 SAMPLES = tuple(f"s{index}" for index in range(1, 7))
@@ -200,85 +190,6 @@ def test_dr95_15n_mass_with_too_strong_heavy_row_is_not_an_isotope(
 
     assert decisions["H"][:2] == (True, "no_folding_relation")
     assert outcome(result, "15N_M+1") == {"isotope_abundance_exceeded"}
-
-
-@pytest.mark.parametrize(
-    "spike,expected", [(False, "collapse"), (True, "isotope_abundance_exceeded")]
-)
-def test_isotope_export_compares_only_shared_scans_even_in_three_samples(
-    tmp_path, spike, expected
-):
-    samples = SAMPLES[:3]
-    light = row("light", 364.1869, samples=samples)
-    heavy = row("heavy", 365.190255, samples=samples, scale=0.42)
-    source = tmp_path / "alignment"
-    source.mkdir()
-    matrix = source / "alignment_matrix.tsv"
-    write_tsv(
-        matrix,
-        [
-            {
-                "Mz": public_matrix_mz_text(str(f.matrix_mz)),
-                "RT": "10",
-                **{s: str(c.value) for s, c in cells.items()},
-            }
-            for f, cells in (light, heavy)
-        ],
-        ("Mz", "RT", *samples),
-    )
-    write_matrix_identity_metadata(
-        matrix, [(f.feature_id, f.matrix_mz) for f, _ in (light, heavy)]
-    )
-    _samples(tmp_path / "samples.tsv", samples)
-    curves = {"light": {}, "heavy": {}}
-    for s, cell in light[1].items():
-        times = [cell.apex_rt_min + i / 60 for i in range(-15, 16)]
-        signal = [max(0, 5 - abs(i)) for i in range(-15, 16)]
-        factor = 0.5 if spike and s == samples[0] else 0.2
-        curves["light"][s] = (times, signal)
-        curves["heavy"][s] = (times, [factor * y for y in signal[:-1]] + [1000])
-    write_cell_evidence(source, {"light": light[1], "heavy": heavy[1]}, curves=curves)
-    folder, decisions, _ = _export(tmp_path, "curated", {"same_compound": {}})
-    _, links, _ = read_tsv_with_header_snapshot(folder / "same_compound_relations.tsv")
-    assert links[0]["outcome"] == expected
-    assert float(links[0]["median_light_heavy_ratio"]) == pytest.approx(5)
-    assert decisions["heavy"]["decision"] == ("keep" if spike else "drop")
-
-
-def _isotope_trace(cells, scale=None):
-    for s, cell in cells.items():
-        times = tuple(cell.apex_rt_min + i / 30 for i in range(-5, 6))
-        height = cell.value if scale is None else scale
-        signal = tuple(height * (6 - abs(i)) for i in range(-5, 6))
-        cells[s] = replace(cell, peak=(times, signal))
-
-
-def test_unmeasurable_shared_window_preserves_the_individual_area_veto():
-    light = row("light", 300)
-    heavy = row("heavy", 301.003355, scale=0.9)
-    _isotope_trace(light[1], 1)
-    _isotope_trace(heavy[1], 0.15)
-    last = heavy[1][SAMPLES[-1]]
-    heavy[1][SAMPLES[-1]] = replace(last, peak=tuple(x[:3] for x in last.peak))
-    decisions, result = decide(light, heavy)
-    assert decisions["heavy"][0]
-    assert outcome(result, "13C_M+1") == {"isotope_abundance_exceeded"}
-    assert result.relation_rows[0]["ratio_samples"] == 6
-    assert float(result.relation_rows[0]["median_light_heavy_ratio"]) == pytest.approx(
-        1 / 0.15, rel=1e-5
-    )
-
-
-def test_joint_carriers_use_the_same_scan_ratio_as_individual_isotopes():
-    first = only_in(row("first", 326.13496), SAMPLES[:3])
-    second = row("second", 326.13492, shifts=(20, 20, 20, 0, 0, 0))
-    heavy = row("heavy", 327.13835, scale=0.6)
-    _isotope_trace(first[1], 1)
-    _isotope_trace(second[1], 1)
-    _isotope_trace(heavy[1], 0.15)
-    decisions, result = decide(first, second, heavy)
-    assert not decisions["heavy"][0]
-    assert outcome(result, "13C_M+1") == {"joint_isotope_support"}
 
 
 def test_each_sample_must_fit_the_isotope_abundance_ceiling():
@@ -726,15 +637,15 @@ def only_in(scenario, samples):
     return feature, {sample: cells[sample] for sample in samples}
 
 
-def test_sparse_root_cannot_explain_the_whole_adduct_row():
+def test_a_sparse_root_without_contradiction_still_represents_the_chain():
     decisions, _ = decide(
         only_in(row("L", 300.0), SAMPLES[:3]),
         row("N", 321.981944, scale=0.5),
         only_in(row("H", 322.985299, scale=0.08), SAMPLES[:1] + SAMPLES[3:]),
     )
 
-    assert decisions["N"][:3] == (True, "source_coverage_insufficient", None)
-    assert decisions["H"][:3] == (False, "derived_from_representative", "N")
+    assert decisions["N"][:3] == (False, "derived_from_representative", "L")
+    assert decisions["H"][:3] == (False, "derived_through_group", "L")
 
 
 def without_apex(scenario, samples):
@@ -917,434 +828,60 @@ def test_representative_much_weaker_than_removed_member_is_reviewed():
     assert review_kinds(result) == [("representative_weaker_than_member", "L")]
 
 
-@pytest.mark.parametrize("scale", [0.5, 2.0])
-def test_unknown_recurring_difference_without_peak_data_only_reports_the_pair(scale):
+def test_recurring_unexplained_difference_folds_the_weaker_row():
     rows = [
         member
         for index, base_rt in enumerate((10.0, 20.0, 30.0))
         for member in (
             row(f"L{index}", 300.0 + 50 * index, base_rt=base_rt),
-            row(f"H{index}", 310.0 + 50 * index, base_rt=base_rt, scale=scale),
+            row(f"H{index}", 310.0 + 50 * index, base_rt=base_rt, scale=0.5),
         )
     ]
     decisions, result = decide(*rows)
-    assert all(d[0] and d[2] is None for d in decisions.values())
-    assert {
-        (r["feature_id"], r["related_feature_ids"], r["relation"])
-        for r in result.review_rows
-    } == {(f"L{i}", f"H{i}", "delta_mz=10.0000") for i in range(3)}
 
-
-def _measured_group(rows, fragments=(), *, chemical_families=False):
-    features, cells = zip(*rows, strict=True)
-    for group in cells:
-        _isotope_trace(group)
-    result = collapse_same_compound(
-        features,
-        cells,
-        batches=(ResponseBatch(SAMPLES),),
-        fragments=fragments,
-        chemical_families=chemical_families,
-    )
-    roots = {
-        feature.feature_id: (
-            features[d.representative].feature_id
-            if d.representative is not None
-            else None
+    for index in range(3):
+        assert decisions[f"H{index}"][:4] == (
+            False,
+            "recurring_mass_difference",
+            f"L{index}",
+            ("delta_mz=10.0000",),
         )
-        for feature, d in zip(features, result.decisions, strict=True)
-    }
-    return roots, result
+        assert decisions[f"L{index}"][0] is True
+    assert result.review_rows == ()
 
 
-def test_family_uses_metal_isotope_spacing_and_abundance_together():
-    rows = [row("light", 265.022026), row("heavy", 267.017455, scale=0.38)]
-    assert _measured_group(rows)[0]["heavy"] is None
-    assert _measured_group(rows, chemical_families=True)[0]["heavy"] == "light"
-    wrong = [rows[0], row("other", 267.02001, scale=0.38)]
-    assert _measured_group(wrong, chemical_families=True)[0]["other"] is None
-
-
-def test_sodium_salt_loss_and_sugar_loss_must_share_a_spectrum():
-    from xic_extractor.matrix_curation.fragment_groups import FragmentWitness
-
-    rows = [row("dimer", 551.1357)]
-
-    def identify(*spectra):
-        hits = [
-            FragmentWitness(s, n, 551.1357, 0, (), peaks)
-            for s in SAMPLES
-            for n, peaks in enumerate(spectra)
-        ]
-        return _measured_group(rows, hits, chemical_families=True)[1].assignments
-
-    assert not identify((287.0626,), (435.0871,))
-    assert not identify((435.0871, 171.0153))
-    salt = identify((287.0626, 435.0871))
-    assert salt and salt[0].label == "[2M-2H+3Na]+"
-    assert salt[0].core == "dT"
-
-
-def test_balanced_oligomers_need_fragment_series_and_common_elution():
-    from xic_extractor.matrix_curation.fragment_groups import FragmentWitness
-
-    rows = [row("dimer", 541.1083), row("trimer", 827.1654, scale=0.2)]
-
-    def spectra(products):
-        return [
-            FragmentWitness(s, number, rows[i][0].matrix_mz, i, (), peaks)
-            for s in SAMPLES
-            for i, number, peaks in (
-                (0, 1, (425.0604, 309.0129)),
-                (1, 2, products),
-            )
-        ]
-
-    hits = spectra((711.1143, 585.0714, 469.0241, 352.9767))
-    assert _measured_group(rows, hits, chemical_families=True)[0]["trimer"] == "dimer"
-    weak = spectra((711.1143,))
-    assert _measured_group(rows, weak, chemical_families=True)[0]["trimer"] is None
-    rows[1] = row("trimer", 827.1654, scale=0.2, shift_sec=8)
-    assert _measured_group(rows, hits, chemical_families=True)[0]["trimer"] is None
-
-
-def test_carbon_envelope_needs_a_measured_parent_and_plausible_carbon_count():
-    from xic_extractor.matrix_curation.fragment_groups import FragmentWitness
-
-    spectra = [
-        FragmentWitness(s, 1, 827.1654, 1, (), (711.1143, 585.0714, 469.0241, 352.9767))
-        for s in SAMPLES
-    ]
-
-    def outcomes(abundance, scans):
-        rows = [
-            row("competing", 826.1667, scale=3.5 * abundance),
-            row("trimer", 827.1654),
-            row("isotope", 828.1667, scale=abundance),
-        ]
-        return _measured_group(rows, scans, chemical_families=True)[0]["isotope"]
-
-    assert outcomes(0.35, spectra) == "trimer"
-    assert outcomes(0.35, ()) == "competing"
-    assert outcomes(0.1, spectra) is None
-
-
-def test_unknown_product_requires_repeated_delta_and_two_paths_in_same_injection():
-    from xic_extractor.matrix_curation.fragment_groups import FragmentWitness
-
+def test_recurring_difference_between_rows_a_scan_apart_keeps_both():
     rows = [
-        row("light", 300.1604),
-        row("heavy", 344.1677, scale=0.02),
-        row("first", 255.1280, base_rt=20.0),
-        row("second", 299.1353, base_rt=20.0),
-        row("third", 233.0360, base_rt=30.0),
-        row("fourth", 277.0433, base_rt=30.0),
-        row("first_protonated", 233.146056, base_rt=20.0),
-        row("third_protonated", 211.054056, base_rt=30.0),
-    ]
-
-    def spectra(*heavy):
-        return [
-            FragmentWitness(s, n, rows[i][0].matrix_mz, i, (), peaks)
-            for s in SAMPLES
-            for n, peaks in enumerate(((184.1131,), *heavy))
-            for i in [int(n > 0)]
-        ]
-
-    together = spectra((228.1202, 184.1129))
-    assert _measured_group(rows, together)[0]["heavy"] is None
-    roots, result = _measured_group(rows, together, chemical_families=True)
-    assert roots["heavy"] == "light"
-    assert result.decisions[1].reason == "shared_fragment_core"
-    assert roots["second"] is None
-    assert (
-        _measured_group(rows[:2], together, chemical_families=True)[0]["heavy"] is None
-    )
-    for weak in (spectra((228.1202,), (184.1129,)), spectra((228.13, 184.1129))):
-        assert _measured_group(rows, weak, chemical_families=True)[0]["heavy"] is None
-
-
-def test_sequential_losses_allow_width_variation_only_with_full_support():
-    from xic_extractor.matrix_curation.fragment_groups import FragmentWitness
-
-    def model(width, paired):
-        rows = [
-            row("intermediate", 433.1327, scale=0.1),
-            row("parent", 565.1750),
-            row("other1", 461.1100, base_rt=20.0),
-            row("other2", 509.1700, base_rt=30.0),
-        ]
-        features, cells = zip(*rows, strict=True)
-        for group in cells:
-            _isotope_trace(group)
-        for s, c in cells[0].items():
-            times, _ = c.peak
-            signal = tuple(c.value * max(0, width - abs(i)) for i in range(-5, 6))
-            cells[0][s] = replace(c, peak=(times, signal))
-        fragments = [
-            FragmentWitness(s, i, f.matrix_mz, i, (), products)
-            for s in SAMPLES
-            for i, f in enumerate(features)
-            for products in [
-                (433.1327, 301.0904) if i == 1 else (f.matrix_mz - 132.0423,)
-            ]
-            if i != 1 or s in SAMPLES[:paired]
-        ]
-        return collapse_same_compound(
-            features,
-            cells,
-            batches=(ResponseBatch(SAMPLES),),
-            chemical_families=True,
-            fragments=fragments,
+        member
+        for index, base_rt in enumerate((10.0, 20.0, 30.0))
+        for member in (
+            row(f"L{index}", 300.0 + 50 * index, base_rt=base_rt),
+            row(f"H{index}", 310.0 + 50 * index, base_rt=base_rt, shift_sec=2.5),
         )
-
-    result = model(3, 6)
-    assert result.decisions[0].representative == 1
-    assert result.decisions[0].reason == "shared_fragment_core"
-    assert model(3, 5).decisions[0].keep
-    assert model(2, 6).decisions[0].keep
-
-
-def test_metal_exchange_prediction_cannot_displace_the_measured_carriers():
-    rows = [
-        row("Mg", 231.0717),
-        row("Ni", 265.0220, scale=0.2),
-        row("Ni60", 267.01745, scale=0.077),
-        row("Zn", 271.0158, scale=0.4),
-        row("Zn66", 273.0127, scale=0.226),
     ]
-    roots, result = _measured_group(rows, chemical_families=True)
-    assert result.assignments and result.assignments[0].anchors == (1, 3)
-    assert roots["Mg"] == roots["Ni"] == "Zn"
-    assert roots["Zn"] is None
-    assert _measured_group(rows[:3], chemical_families=True)[0]["Mg"] is None
+    decisions, _ = decide(*rows)
+
+    assert all(keep for keep, *_ in decisions.values())
 
 
-def _fragment_run(rows, spectra, *, purity=0.95, samples=SAMPLES, parent=487.19377):
-    features, cells = zip(*rows, strict=True)
-    witnesses = []
-    for index, s in enumerate(samples):
-        rt = 10 + index * 0.5
-        survey = MS1Scan(
-            1, rt, np.array([parent, parent + 0.3]), np.array([purity, 1 - purity])
+def test_recurring_difference_keeps_the_stronger_row_even_when_it_is_heavier():
+    rows = [
+        member
+        for index, base_rt in enumerate((10.0, 20.0, 30.0))
+        for member in (
+            row(f"L{index}", 300.0 + 50 * index, base_rt=base_rt, scale=0.5),
+            row(f"H{index}", 310.0 + 50 * index, base_rt=base_rt),
         )
-        events = []
-        for number, products in enumerate(spectra, 2):
-            scan = Ms2Scan(
-                number,
-                rt,
-                parent,
-                np.array(products),
-                np.ones(len(products)),
-                1,
-                Ms2PrecursorMetadata(isolation_width_da=1.6, master_scan_number=1),
-            )
-            events.append(Ms2ScanEvent(scan, None, number))
-        raw = list(fragment_events([survey], events))
-        witnesses.extend(match_sample(features, cells, s, raw))
-    return _measured_group(rows, witnesses)
-
-
-def test_raw_precursor_without_matrix_row_selects_a_real_quantified_product():
-    rows = [row("low", 371.1564, scale=3), row("high", 469.1935)]
-    for order in [rows, rows[::-1]]:
-        roots, result = _fragment_run(order, [[371.1564, 469.1935]])
-        assert roots == {"low": None, "high": "low"}
-        (link,) = result.fragments
-        assert link.precursor is None and link.hits == 6
-        assert link.scans[0] == ("s1", 2)
-
-
-def test_fragment_group_requires_purity_independent_injections_and_same_scan():
-    rows = [row("low", 371.1564), row("high", 469.1935)]
-    both = [371.1564, 469.1935]
-    for spectra, options in [
-        ([both], {"purity": 0.79}),
-        ([both] * 4, {"samples": SAMPLES[:2]}),
-        ([[371.1564], [469.1935]], {}),
-    ]:
-        roots, _ = _fragment_run(rows, spectra, **options)
-        assert all(x is None for x in roots.values())
-
-
-def test_different_scans_cannot_bridge_two_product_groups():
-    rows = [row("A", 311.123), row("B", 371.1564, scale=3), row("C", 469.1935)]
-    roots, _ = _fragment_run(rows, [[311.123, 371.1564], [371.1564, 469.1935]])
-    assert sum(x is not None for x in roots.values()) == 1
-    roots, _ = _fragment_run(rows, [[311.123, 371.1564, 469.1935]])
-    assert roots == {"A": "B", "B": None, "C": "B"}
-
-
-def test_measured_parent_precedes_stronger_products_without_filling_missing_cells():
-    rows = [
-        row("A", 371.1564, scale=4),
-        row("B", 469.1935, scale=3),
-        row("parent", 487.19377),
     ]
-    roots, _ = _fragment_run(rows, [[371.1564, 469.1935]])
-    assert roots == {"A": "parent", "B": "parent", "parent": None}
-    del rows[2][1][SAMPLES[-1]]
-    roots, _ = _fragment_run(rows, [[371.1564, 469.1935]])
-    assert all(x is None for x in roots.values())
+    decisions, _ = decide(*rows)
 
-
-def _repeats():
-    return [
-        row(f"{prefix}{i}", mz + i * 50, base_rt=10 + 10 * i, scale=scale)
-        for i in range(3)
-        for prefix, mz, scale in [("L", 300, 1), ("H", 310, 2)]
-    ]
-
-
-def test_recurrent_group_prefers_central_support_without_chaining():
-    rows = _repeats() + [row("C", 320, scale=4)]
-    for order in [rows, rows[::-1]]:
-        roots, result = _measured_group(order)
-        assert roots["L0"] == roots["C"] == "H0"
-        assert roots["H0"] is None
-        assert sum(d.member_count for d in result.decisions) == 4
-        assert sum(r["used_for_collapse"] == "TRUE" for r in result.relation_rows) == 4
-        assert all(d.undetermined for d in result.decisions if not d.keep)
-
-
-def test_evidence_cannot_be_carried_across_an_unmeasured_chain():
-    rows = _repeats() + [row("C", 320, scale=4), row("D", 330, scale=0.5)]
-    roots, _ = _measured_group(rows)
-    assert sum(roots[k] is None for k in ("L0", "H0", "C", "D")) == 2
-    assert roots["L0"] != "C" and roots["D"] != "H0"
-
-
-@pytest.mark.parametrize("gap", [116.047344, 132.042259])
-def test_supported_sugar_loss_precedes_an_intense_recurrent_neighbor(gap):
-    rows = _repeats() + [row("parent", 300 + gap, scale=0.5)]
-    roots, result = _measured_group(rows)
-    assert roots["L0"] == "parent"
-    assert roots["parent"] is roots["H0"] is None
-    assert any(
-        r["relation_kind"] == "sugar_loss" and r["used_for_collapse"] == "TRUE"
-        for r in result.relation_rows
-    )
-
-
-def test_recurrent_representative_cannot_discard_a_direct_study_measurement():
-    rows = _repeats()
-    del rows[1][1][SAMPLES[-1]]
-    roots, _ = _measured_group(rows)
-    assert roots["H0"] == "L0"
-    assert roots["L0"] is None
-
-
-def test_recurrent_group_reassigns_the_existing_isotope_and_its_witness():
-    rows = _repeats() + [row("isotope", 301.003355, scale=0.10)]
-    rows[0][1].pop(SAMPLES[-1])
-    roots, result = _measured_group(rows)
-    assert roots["isotope"] == roots["L0"] == "H0"
-    assert result.decisions[-1].via == (0,)
-    assert result.decisions[1].member_count == 2
-
-
-def test_repeated_mass_does_not_override_diverging_ratios():
-    rows = _repeats()
-    rows[0] = row("L0", 300, ratios=(1, 1, 1, 3, 3, 3))
-    roots, _ = _measured_group(rows)
-    assert roots["H0"] is roots["L0"] is None
-    assert roots["L1"] == "H1"
-
-
-def test_common_anchor_does_not_bridge_separate_member_apices():
-    rows = _repeats() + [row("other", 320, scale=0.5)]
-    features, cells = zip(*rows, strict=True)
-    for group in cells:
-        _isotope_trace(group, 1)
-    for member, shift in [(0, -4), (-1, 4)]:
-        for s, c in cells[member].items():
-            cells[member][s] = replace(c, apex_rt_min=c.apex_rt_min + shift / 60)
-    result = collapse_same_compound(features, cells, batches=(ResponseBatch(SAMPLES),))
-    assert sum(result.decisions[i].keep for i in (0, 1, -1)) == 2
-
-
-def test_partial_source_evidence_does_not_remove_an_independent_signal():
-    decisions, result = decide(
-        row("A", 471.173598, samples=SAMPLES[:3]),
-        only_in(row("B", 490.215840), SAMPLES[1:4]),
-        row("X", 488.200279),
-        row("C", 505.226865, scale=0.75),
-        row("isotope", 489.203634, scale=0.15),
-    )
-    assert decisions["X"][:3] == (True, "source_coverage_insufficient", None)
-    assert decisions["C"][2] == decisions["isotope"][2] == "X"
-    review = next(r for r in result.review_rows if r["feature_id"] == "X")
-    assert review["related_feature_ids"] == "A;B"
-    assert "covered=4" in review["detail"] and "direct=6" in review["detail"]
-    assert all(
-        r["used_for_collapse"] == "FALSE"
-        for r in result.relation_rows
-        if r["heavy_feature_id"] == "X" or r["relation"] == "H2_loss"
-    )
-
-
-def test_disjoint_candidates_cover_the_member_without_a_unique_representative():
-    decisions, _ = decide(
-        row("A", 471.173598, samples=SAMPLES[:3]),
-        only_in(row("B", 490.215840), SAMPLES[3:]),
-        row("X", 488.200279),
-    )
-    assert decisions["X"][:3] == (False, "derived_representative_undetermined", None)
-
-
-def test_backfill_covers_only_the_same_sample_and_matching_apex():
-    parent = row(
-        "A",
-        300.0,
-        direct=(True, True, True, False, False, False),
-        shifts=(0, 0, 0, 0, 0, 12),
-    )
-    member = row("B", 321.981944)
-    assert decide(parent, member)[0]["B"][2] == "A"
-    assert decide(without_apex(parent, SAMPLES[4:]), member)[0]["B"][0]
-
-
-@pytest.mark.parametrize("dimer_direct", [True, TWO_DIRECT])
-def test_joint_monomer_and_dimer_identify_a_competing_source(dimer_direct):
-    decisions, result = decide(
-        row("MH", 252.10888),
-        row("possible_parent", 254.12453),
-        row("MgAc", 334.09940),
-        row("MgDimer", 525.17988, direct=dimer_direct),
-    )
-    if dimer_direct is True:
-        assert decisions["MH"][0] and decisions["MH"][4] == CONFIRMED_MH
-        assert decisions["MgAc"][2] == decisions["MgDimer"][2] == "MH"
-        assert ("competing_neutral_source", "MH") in review_kinds(result)
-        assert relation_row(result, "H2_loss")["used_for_collapse"] == "FALSE"
-    else:
-        assert not decisions["MH"][0]
-
-
-@pytest.mark.parametrize(
-    "second_ratio,removed", [(0.15, True), (0.03, False), (0.6, False)]
-)
-def test_isotope_support_can_span_alternate_carriers_without_assigning_either(
-    second_ratio, removed
-):
-    decisions, result = decide(
-        only_in(row("first", 326.13496), SAMPLES[:3]),
-        row("second", 326.13492, shifts=(20, 20, 20, 0, 0, 0)),
-        row("isotope", 327.13835, ratios=(0.15,) * 3 + (second_ratio,) * 3),
-    )
-    assert decisions["first"][0] and decisions["second"][0]
-    assert decisions["isotope"][0] is not removed
-    assert decisions["isotope"][2] is None
-    assert all(
-        r["used_for_collapse"] == ("TRUE" if removed else "FALSE")
-        for r in result.relation_rows
-    )
-
-
-def test_two_protonated_adduct_assignments_do_not_compose():
-    decisions, _ = decide(row("A", 300), row("Na", 321.981944), row("B", 339.008493))
-    assert decisions["Na"][2] == "A"
-    assert decisions["B"][:3] == (True, "source_form_conflict", None)
+    for index in range(3):
+        assert decisions[f"L{index}"][:3] == (
+            False,
+            "recurring_mass_difference",
+            f"H{index}",
+        )
+        assert decisions[f"H{index}"][0] is True
 
 
 def _scenario():
@@ -1494,7 +1031,7 @@ def _curation_folder(folder: Path, *, with_cells: bool = True) -> Path:
     return folder
 
 
-def _samples(path: Path, samples=STUDY) -> Path:
+def _samples(path: Path) -> Path:
     write_tsv(
         path,
         [
@@ -1507,7 +1044,7 @@ def _samples(path: Path, samples=STUDY) -> Path:
                 "excluded": "FALSE",
                 "exclusion_reason": "",
             }
-            for sample in samples
+            for sample in STUDY
         ],
         SAMPLE_METADATA_COLUMNS,
     )
@@ -1535,35 +1072,6 @@ def _export(tmp_path, name, steps, istd=None, *, nucleoside_list=None):
         {row["feature_id"]: row for row in decisions},
         json.loads(summary.read_text(encoding="utf-8")),
     )
-
-
-def test_family_publishes_original_areas_and_flags_missing_representative(
-    tmp_path, monkeypatch
-):
-    _curation_folder(tmp_path / "alignment")
-    _samples(tmp_path / "samples.tsv")
-    monkeypatch.setattr(
-        "xic_extractor.matrix_curation.export.read_fragment_witnesses", lambda *args: ()
-    )
-    path, decisions, _ = _export(
-        tmp_path, "family", {"same_compound": {"preset": "family"}}
-    )
-    assert decisions["F000002"]["decision"] == "drop"
-    saved = read_published_curation(path)
-    _, main, _ = read_tsv_with_header_snapshot(saved.matrix_path)
-    assert [main[0][s] for s in STUDY] == ["", "", "5"]
-    _, members, _ = read_tsv_with_header_snapshot(path / "ion_members.tsv")
-    assert len(members) == 4
-    assert members[1]["family_id"] == "F000001"
-    assert members[1]["family_published"] == "TRUE"
-    assert [members[1]["area:" + s] for s in STUDY] == ["2", "4", "6"]
-    _, gaps, _ = read_tsv_with_header_snapshot(path / "family_gaps.tsv")
-    assert [(g["sample"], g["area"], g["origin"]) for g in gaps] == [
-        ("S1", "2", "detected"),
-        ("S2", "4", "detected"),
-    ]
-    legacy, _, _ = _export(tmp_path, "raw", {"same_compound": {"preset": "raw"}})
-    assert not (legacy / "ion_members.tsv").exists()
 
 
 @pytest.mark.parametrize("protect_member", [False, True])
@@ -1667,203 +1175,6 @@ def test_nucleoside_removal_is_attributed_only_to_rows_entering_the_step(tmp_pat
         tmp_path, "alone", {"known_nucleosides": {}}, nucleoside_list=listing
     )
     assert alone["F000002"]["decision"] == "keep"
-
-
-@pytest.mark.parametrize(
-    "contrast",
-    ["delay", "response", "area_only", "sparse", "shared", "qc", "batch", "outlier"],
-)
-def test_export_tests_independent_signal_before_assigning_isotopes(tmp_path, contrast):
-    source = tmp_path / "alignment"
-    source.mkdir()
-    ratios = (
-        (1, 1, 1, 10, 10, 10)
-        if contrast in {"response", "area_only", "qc", "batch"}
-        else (1,) * 6
-    )
-    if contrast == "outlier":
-        ratios = (1, 1, 1, 1, 1, 100)
-    shift_sec = 5 if contrast in {"delay", "sparse"} else 0
-    features = (
-        row("parent", 356.12042),
-        row("loss", 338.109855, ratios=ratios, shift_sec=shift_sec),
-        row(
-            "isotope",
-            339.11321,
-            ratios=tuple(v * 0.1 for v in ratios),
-            shift_sec=shift_sec,
-        ),
-        row(
-            "second_loss",
-            336.094205,
-            ratios=ratios,
-            shift_sec=shift_sec,
-        ),
-    )
-    matrix = source / "alignment_matrix.tsv"
-    write_tsv(
-        matrix,
-        [
-            {
-                "Mz": public_matrix_mz_text(repr(f.matrix_mz)),
-                "RT": "10",
-                **{s: str(c.value) for s, c in cells.items()},
-            }
-            for f, cells in features
-        ],
-        ("Mz", "RT", *SAMPLES),
-    )
-    write_matrix_identity_metadata(
-        matrix, [(f.feature_id, f.matrix_mz) for f, _ in features]
-    )
-    metadata = _samples(tmp_path / "samples.tsv", SAMPLES)
-    if contrast in {"qc", "batch"}:
-        header, records, _ = read_tsv_with_header_snapshot(metadata)
-        for r in records[3:]:
-            r["sample_role" if contrast == "qc" else "batch_id"] = (
-                "qc" if contrast == "qc" else "second"
-            )
-        write_tsv(metadata, records, header)
-    curves = {}
-    for feature, cells in features:
-        curves[feature.feature_id] = {}
-        for i, (sample, cell) in enumerate(cells.items()):
-            if contrast == "sparse" and i == 5:
-                continue
-            apex = 10 + i * 0.5
-            scale = cell.value
-            if contrast == "area_only":
-                scale = SAMPLE_SCALE[i] * (
-                    0.1 if feature.feature_id == "isotope" else 1
-                )
-            shift = 2 if shift_sec and feature.feature_id != "parent" else 0
-            curves[feature.feature_id][sample] = (
-                [apex + j / 24 for j in range(-7, 8)],
-                [scale * max(0, 3 - abs(j - shift)) for j in range(-7, 8)],
-            )
-    write_cell_evidence(source, {f.feature_id: c for f, c in features}, curves=curves)
-    folder, decisions, _ = _export(tmp_path, "curated", {"same_compound": {}})
-    retain = contrast in {"delay", "response"}
-    assert decisions["loss"]["decision"] == ("keep" if retain else "drop")
-    assert decisions["isotope"]["decision"] == "drop"
-    assert decisions["isotope"]["same_compound_representative_feature_id"] == (
-        "loss" if retain else "parent"
-    )
-    _, kept, _ = read_tsv_with_header_snapshot(folder / "analysis_matrix.tsv")
-    assert decisions["second_loss"]["decision"] == "keep"
-    assert len(kept) == 2 + int(retain)
-    if retain:
-        assert kept[1]["s6"] == str(features[1][1]["s6"].value)
-        _, reviews, _ = read_tsv_with_header_snapshot(
-            folder / "same_compound_review.tsv"
-        )
-        assert any(
-            r["review_kind"] == "independent_signal" and r["feature_id"] == "loss"
-            for r in reviews
-        )
-
-
-@pytest.mark.parametrize(
-    ("other_mz", "other_ratios", "keep"),
-    [
-        (302.01565, (1,) * 6, True),
-        (302.01565, (1, 1, 1, 20, 20, 20), False),
-        (302.01565, (1, 1, 1, 400, 400, 400), False),
-        (278.018056, (1,) * 6, False),
-    ],
-)
-def test_contrast_must_survive_all_sources_in_the_same_injections(
-    other_mz, other_ratios, keep
-):
-    features, cells = zip(
-        row("member", 300, ratios=(1, 1, 1, 20, 20, 20)),
-        row("source", 318.010565),
-        row("other", other_mz, ratios=other_ratios),
-        strict=True,
-    )
-    for group in cells:
-        for key, c in group.items():
-            times = tuple(c.apex_rt_min + i / 24 for i in range(-4, 5))
-            y = tuple(c.value * (5 - abs(i)) for i in range(-4, 5))
-            group[key] = replace(c, peak=(times, y))
-    result = collapse_same_compound(features, cells, batches=(ResponseBatch(SAMPLES),))
-    assert result.decisions[0].keep is keep
-
-
-@pytest.mark.parametrize(
-    ("direct_shift", "backfill_shift", "high_ratio", "qc_ratio", "expected_pairs"),
-    [
-        pytest.param(1, 2, 1, 1, 14, id="expanded-shapes-confirm-offset"),
-        pytest.param(2, -2, 1, 1, 6, id="direct-offset-survives-opposite-backfills"),
-        pytest.param(0, 2, 1, 1, 0, id="only-backfills-delayed"),
-        pytest.param(0, 0, 1, 1, 0, id="only-backfill-areas-vary"),
-        pytest.param(0, 0, 6, 2, 0, id="threefold-beyond-qc"),
-        pytest.param(0, 0, 8, 2, 6, id="exactly-fourfold-beyond-qc"),
-    ],
-)
-def test_export_separates_measured_shapes_from_direct_response(
-    tmp_path, direct_shift, backfill_shift, high_ratio, qc_ratio, expected_pairs
-):
-    source = tmp_path / "alignment"
-    source.mkdir()
-    extra_count = 24 if direct_shift == 0 and backfill_shift else 8
-    samples = (
-        *SAMPLES,
-        *(f"extra{i}" for i in range(extra_count)),
-        "q1",
-        "q2",
-        "other",
-    )
-    metadata = _samples(tmp_path / "samples.tsv", samples)
-    header, records, _ = read_tsv_with_header_snapshot(metadata)
-    for r in records[-3:]:
-        r["sample_role"] = "qc"
-    records[-1]["batch_id"] = "another batch"
-    write_tsv(metadata, records, header)
-
-    rows, evidence, curves = [], {}, {}
-    identities = [("member", 300.0), ("source", 318.010565)]
-    for feature, mz in identities:
-        cells, traces = {}, {}
-        for i, s in enumerate(samples):
-            extra = s.startswith("extra")
-            shift, value = 0, 1
-            if feature == "member":
-                shift = backfill_shift if extra else direct_shift
-                value = {"q1": 1, "q2": qc_ratio, "other": 100}.get(
-                    s, 100 if extra else (high_ratio if i >= 3 else 1)
-                )
-            cells[s] = CellEvidence(
-                "backfilled" if extra else "detected", value, 10 + shift / 24
-            )
-            traces[s] = (
-                [10 + j / 24 for j in range(-7, 8)],
-                [value * max(0, 3 - abs(j - shift)) for j in range(-7, 8)],
-            )
-        rows.append(
-            {
-                "Mz": public_matrix_mz_text(repr(mz)),
-                "RT": "10",
-                **{s: str(c.value) for s, c in cells.items()},
-            }
-        )
-        evidence[feature], curves[feature] = cells, traces
-    matrix = source / "alignment_matrix.tsv"
-    write_tsv(matrix, rows, ("Mz", "RT", *samples))
-    write_matrix_identity_metadata(matrix, identities)
-    write_cell_evidence(source, evidence, curves=curves)
-    folder, decisions, _ = _export(tmp_path, "curated", {"same_compound": {}})
-    assert decisions["member"]["decision"] == ("keep" if expected_pairs else "drop")
-    if expected_pairs:
-        _, reviews, _ = read_tsv_with_header_snapshot(
-            folder / "same_compound_review.tsv"
-        )
-        detail = next(
-            r["detail"] for r in reviews if r["review_kind"] == "independent_signal"
-        )
-        assert f"direct_pairs=6;shape_pairs={expected_pairs};qc_pairs=2;" in detail
-        if high_ratio == 8:
-            assert "raw_min_fold=8.000;min_fold=4.000" in detail
 
 
 def test_export_excludes_unassigned_derivative_without_inventing_a_parent(tmp_path):
@@ -2027,7 +1338,7 @@ def test_production_output_without_backfill_ledger_is_curated(tmp_path, monkeypa
 
 
 def test_recurring_difference_counts_a_pair_once_whichever_row_elutes_first():
-    flip = (1.0, 1.0, 1.0, -1.0, -1.0, -1.0)
+    flip = (0.0, 0.0, 0.0, 0.0, 1.0, -1.0)
     rows = [
         member
         for index, base_rt in enumerate((10.0, 20.0, 30.0))
@@ -2036,8 +1347,11 @@ def test_recurring_difference_counts_a_pair_once_whichever_row_elutes_first():
             row(f"H{index}", 310.0 + 50 * index, base_rt=base_rt, shifts=flip),
         )
     ]
-    _, result = decide(*rows)
-    assert len(result.review_rows) == 3
+    decisions, _ = decide(*rows)
+
+    assert [decisions[f"H{index}"][1] for index in range(3)] == [
+        "recurring_mass_difference"
+    ] * 3
 
 
 def test_removed_ions_neither_repeat_differences_nor_review_pairs():
@@ -2090,10 +1404,6 @@ def test_frequency_table_needs_most_shared_direct_samples_to_coelute():
     ("relations", "cause"),
     [
         (("13C_M+1",), "isotope"),
-        (("H2_loss",), "insource_loss"),
-        (("+116.047_dR",), "insource_loss"),
-        (("+132.042_R",), "insource_loss"),
-        (("H2O_loss", "[M+NH4]+"), "several"),
         (("[M+Na]+",), "cation_adduct"),
         (("ion_family:[M+K]+",), "cation_adduct"),
         (("13C_M+1", "[M+Na]+"), "several"),

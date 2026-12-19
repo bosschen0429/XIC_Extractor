@@ -5,15 +5,12 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal, Protocol
+from typing import Any, Literal, Protocol
 
 import numpy as np
 
 from xic_extractor.matrix_curation.mass_rt_windows import MzRtWindow
 from xic_extractor.samples.metadata import SampleMetadata
-
-if TYPE_CHECKING:
-    from .fragment_groups import FragmentWitness
 
 
 @dataclass(frozen=True)
@@ -62,12 +59,11 @@ class FeatureIdentity:
 
 @dataclass(frozen=True)
 class CellEvidence:
-    """One published cell and, when available, its measured peak window."""
+    """One published cell: its recorded origin, value and apex."""
 
     origin: str
     value: float
     apex_rt_min: float | None
-    peak: tuple[tuple[float, ...], tuple[float, ...]] | None = None
 
 
 @dataclass(frozen=True)
@@ -94,8 +90,6 @@ class CurationMatrix:
     features: tuple[FeatureIdentity, ...] = ()
     cells: tuple[Mapping[str, CellEvidence], ...] | None = None
     nucleoside_windows: tuple[MzRtWindow, ...] = ()
-    fragments: tuple[FragmentWitness, ...] = ()
-    chemical_families: bool = False
     members: tuple[tuple[FeatureIdentity, ...], ...] = ()
     """Per remaining row, the rows an earlier step folded into it."""
 

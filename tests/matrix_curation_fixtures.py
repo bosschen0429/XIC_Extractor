@@ -25,11 +25,9 @@ def write_cell_evidence(
     by_feature: dict[str, dict[str, CellEvidence]],
     *,
     attempt_id: str = "fixture",
-    curves=None,
 ) -> Path:
-    """Publish evidence bound to this fixture's Matrix."""
+    """Publish scalar evidence bound to this fixture's Matrix."""
     from tests.alignment_explanation_fixtures import explanation_summary
-    from xic_extractor.alignment_explanation.curves import encode_review_curve
     from xic_extractor.alignment_explanation.writer import ExplanationReportWriter
 
     matrix = folder / "alignment_matrix.tsv"
@@ -56,8 +54,6 @@ def write_cell_evidence(
                     for key, cell in cells.items()
                 ],
             )
-            for sample, trace in (curves or {}).get(feature, {}).items():
-                writer.set_cell_curve(feature, sample, encode_review_curve(*trace))
         writer.finalize(
             explanation_summary(
                 {

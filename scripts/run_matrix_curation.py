@@ -124,7 +124,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         evaluation = prepare_matrix_curation(
             source=source,
             sample_metadata=metadata,
-            dll_dir=args.dll_dir,
             sample_source=sample_source,
             steps=steps,
             nucleoside_list=args.nucleoside_list,
