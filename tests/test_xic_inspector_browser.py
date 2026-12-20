@@ -1681,6 +1681,44 @@ def test_the_chart_is_read_and_released_from_the_keyboard(review_page):
     expect(chart).to_be_focused()
 
 
+def test_a_weak_scan_beside_a_dominant_peak_reads_its_acquired_value(review_page):
+    payload = build_peak_comparison_payload()
+    acquired = [0, 1, 1234, 1e8, 65, 10, 0]
+    curve = payload["items"][0]["curves"][1]
+    curve["raw_intensities"] = acquired
+    curve["processed_curves"][0]["intensities"] = acquired
+    root = _mount_peaks(review_page, payload)
+    root.locator("svg[data-curve-chart]").focus()
+    tip = root.get_by_role("tooltip")
+    review_page.keyboard.press("ArrowRight")
+    for key, reading in (
+        ("ArrowLeft", "距中心 -12.0 秒 · 平滑訊號 1.23E+03"),
+        ("ArrowLeft", "距中心 -30.0 秒 · 平滑訊號 1.00E+00"),
+        ("ArrowRight", "平滑訊號 1.23E+03"),
+        ("ArrowRight", "平滑訊號 1.00E+08"),
+        ("ArrowRight", "距中心 24.0 秒 · 平滑訊號 6.50E+01"),
+    ):
+        review_page.keyboard.press(key)
+        expect(tip).to_contain_text(reading)
+
+
+def test_escape_drops_the_keyboard_reading_before_the_enlarged_chart(review_page):
+    page = review_page
+    root = _mount_peaks(page)
+    root.get_by_role("button", name="放大層析圖").click()
+    dialog, tip = root.locator("dialog"), root.get_by_role("tooltip")
+    chart = dialog.locator("svg[data-curve-chart]")
+    chart.focus()
+    page.keyboard.press("ArrowRight")
+    expect(tip).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(tip).to_be_hidden()
+    expect(dialog).to_be_visible()
+    expect(chart).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(dialog).to_be_hidden()
+
+
 def test_the_trajectory_is_walked_in_injection_order(review_page):
     page = review_page
     root = _mount_peaks(page, _trajectory_payload())

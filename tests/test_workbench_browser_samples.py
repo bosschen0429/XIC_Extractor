@@ -332,6 +332,58 @@ def test_targeted_reports_sequence_warnings_before_analysis_and_after_reload(
     expect(page.locator("#t-samples-conflicts")).to_be_hidden()
 
 
+@pytest.mark.parametrize("next_batch", ["raw2", "raw"])
+def test_a_finished_run_reports_only_on_the_files_it_read(
+    workbench, tmp_path, monkeypatch, next_batch
+):
+    from tests.analysis_set_fixtures import header
+    from tests.targeted_cli_fixtures import install_gaussian_reader
+    from xic_extractor.raw.errors import RawReaderError
+
+    page = workbench
+    install_gaussian_reader(monkeypatch, lambda _path: 1000)
+    stems = ("A", "B", "C", "D")
+    _placeholder_batch(tmp_path / "raw", stems[:2])
+    (tmp_path / "raw2").mkdir()
+    _placeholder_batch(tmp_path / "raw2", stems[2:])
+
+    def read_header(path, dll):
+        if path.stem == "Blank_bad":
+            raise RawReaderError("unreadable test header")
+        return header(str(path), 11 * stems.index(path.stem)), "sample", path.stem
+
+    monkeypatch.setattr("xic_extractor.raw.sequence._analysis_header", read_header)
+    conflicts = page.locator("#t-samples-conflicts")
+    if next_batch == "raw2":
+        sequence = tmp_path / "sequence.csv"
+        sequence.write_text(
+            "File Name,Sample Name,Order\nA,A,7\nB,B,7\n", encoding="utf-8"
+        )
+        _choose_sequence(
+            page, "#t-injection_order_source", str(sequence), list_samples=False
+        )
+    page.locator("#targeted-start").click()
+    expect(page.locator("#target-result")).to_be_visible(
+        timeout=BACKGROUND_JOB_TIMEOUT_MS
+    )
+    if next_batch == "raw2":
+        expect(conflicts).to_have_text("序號 7 出現 2 次：A、B")
+        page.locator("#target-new").click()
+    (tmp_path / next_batch / "Blank_bad.raw").touch()
+    _choose_sequence(page, "#t-data_dir", str(tmp_path / next_batch))
+    unreadable = "讀不到檔頭（分析前會停止）：Blank_bad.raw"
+    expect(conflicts).to_have_text(unreadable, timeout=BACKGROUND_JOB_TIMEOUT_MS)
+    with page.expect_response(lambda r: r.url.endswith("/api/targeted/save")):
+        page.locator("#target-save").click()
+    page.wait_for_function(
+        "async () => !(await import('/assets/analysis_state.js')).state.dirty.targeted"
+    )
+    expect(conflicts).to_have_text(unreadable)
+    page.reload()
+    expect(page.locator("#t-role-summary")).to_contain_text("Sample")
+    expect(conflicts).to_have_text(unreadable, timeout=BACKGROUND_JOB_TIMEOUT_MS)
+
+
 def test_template_batch_folder_reads_as_unselected_and_still_saves(
     workbench, config_dir, tmp_path
 ):

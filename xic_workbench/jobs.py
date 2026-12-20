@@ -164,6 +164,8 @@ class AnalysisJobs:
             }
             if kind == "samples":
                 self._current["page"] = values.get("page") or "untargeted"
+            if kind == "targeted":
+                self._current["input_paths"] = _targeted_input_paths(values)
             self._pending = self._executor.submit(self._execute, kind, run)
             return self.state()
 
@@ -325,6 +327,8 @@ class AnalysisJobs:
                 ),
                 "dll_dir": str(inputs.get("dll_dir") or ""),
             }
+            if kind == "targeted":
+                result["input_paths"] = _targeted_input_paths(values)
             return result
         if kind == "statistics":
             from xic_workbench.statistics import run_statistics
@@ -408,6 +412,14 @@ class AnalysisJobs:
         self._executor.shutdown(wait=True, cancel_futures=True)
         if self._tables is not None:
             self._tables.cleanup()
+
+
+def _targeted_input_paths(values: dict[str, Any]) -> dict[str, str]:
+    settings = values["settings"]
+    return {
+        "raw_dir": str(settings.get("data_dir") or ""),
+        "sequence_source": str(settings.get("injection_order_source") or ""),
+    }
 
 
 class TargetedRun:

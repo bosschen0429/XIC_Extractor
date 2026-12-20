@@ -1143,6 +1143,24 @@ def test_target_rows_are_chosen_from_the_keyboard_and_escape_leaves_in_layers(
     expect(editor).to_be_hidden()
 
 
+def test_a_released_row_can_be_chosen_again_from_the_keyboard(workbench):
+    page = workbench
+    page.locator("#target-edit").click()
+    chosen = page.locator("#target-rows tr.selected .target-handle")
+    handle = page.locator("#target-rows td.target-handle")
+    page.locator("#target-table").focus()
+    page.keyboard.press("ArrowDown")
+    expect(chosen).to_have_text(["1"])
+    page.keyboard.press("Escape")
+    expect(chosen).to_have_count(0)
+    page.keyboard.press("ArrowDown")
+    expect(chosen).to_have_text(["1"])
+    handle.click()
+    expect(chosen).to_have_count(0)
+    page.keyboard.press("ArrowUp")
+    expect(chosen).to_have_text(["1"])
+
+
 def test_redrawing_the_target_list_keeps_the_keyboard_where_it_was(workbench):
     page = workbench
     page.locator("#target-edit").click()

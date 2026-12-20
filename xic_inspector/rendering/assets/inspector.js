@@ -197,6 +197,8 @@
   function curvesForPlot(item){
     return (item.curves||[]).filter(c=>shown(c.sample_id));
   }
+  const drawnSeries=(item,axis,signal)=>curvesForPlot(item).flatMap(curve=>seriesList(curve,axis,signal).map(series=>({curve,series})));
+  const acquiredPoints=({rts,intensities})=>rts.map((rt,i)=>({rt,intensity:intensities[i]})).filter(({rt,intensity})=>finite(rt)&&finite(intensity));
 
   const cellExplain=(notes,risks)=>notes.length||risks.length?`<div class="cell-explain" title="${esc([...notes,...risks].join('；'))}">${notes.length?`<span class="cell-note">${esc(notes.join('；'))}</span>`:''}${risks.length?`<span class="cell-risk">${esc(risks.join('；'))}</span>`:''}</div>`:'';
   function curveAcquisitionLabel(curve){
@@ -349,11 +351,9 @@
     showCurveTooltip(id,point,{detail:`進樣順序 ${order}`});
   }
   function showReading(svg,{line,points,apex},index,pointer=null){
-    const chart=svg.dataset,{x,y}=points[index];
-    const rt=+chart.domainStart+(+chart.domainEnd-(+chart.domainStart))*(x-chart.chartLeft)/chart.chartWidth;
-    const signal=+chart.signalLow+(+chart.signalHigh-(+chart.signalLow))*(+chart.chartTop+ +chart.chartHeight-y)/chart.chartHeight;
+    const chart=svg.dataset,{x,y,rt,intensity}=points[index];
     const marker=chartRect(svg,x,y,5),name=line.dataset.kind==='raw'?'原始訊號':'平滑訊號';
-    showCurveTooltip(line.dataset.sampleId,svg,{detail:`距中心 ${timeValue(rt,'centered')} · ${name} ${scientific(signal)}`,origin:line.dataset.curveOrigin,
+    showCurveTooltip(line.dataset.sampleId,svg,{detail:`距中心 ${timeValue(rt,'centered')} · ${name} ${scientific(intensity)}`,origin:line.dataset.curveOrigin,
       near:pointer?joinRects(marker,pointRect(pointer.clientX,pointer.clientY)):marker,keep:chartRect(svg,points[apex].x,points[apex].y,8)});
     svg.querySelector('.chart-cursor')?.remove();
     const cursor=document.createElementNS('http://www.w3.org/2000/svg','g');cursor.classList.add('chart-cursor');
@@ -498,8 +498,9 @@
     curveUi.geometry??=new WeakMap();
     if(!curveUi.geometry.has(svg)){
       const left=+svg.dataset.chartLeft,right=left+ +svg.dataset.chartWidth;
-      curveUi.geometry.set(svg,[...svg.querySelectorAll('polyline[data-sample-id]')].map(line=>{
-        const path=Array.from(line.points,({x,y})=>({x,y})),points=path.filter(({x})=>x>=left-.01&&x<=right+.01);
+      const drawn=drawnSeries(curveUi.model.item,'centered');
+      curveUi.geometry.set(svg,[...svg.querySelectorAll('polyline[data-sample-id]')].map((line,i)=>{
+        const path=acquiredPoints(drawn[i].series).map((point,at)=>({...point,x:line.points[at].x,y:line.points[at].y})),points=path.filter(({x})=>x>=left-.01&&x<=right+.01);
         return {line,path,points,apex:points.reduce((best,{y},i)=>y<points[best].y?i:best,0)};
       }).filter(({points})=>points.length));
     }
@@ -578,7 +579,7 @@
     });
   }
   function plot(item,axis,wide=false,width=0,signal=display.signal,presentation={}){
-    const shown=curvesForPlot(item),drawable=shown.flatMap(curve=>seriesList(curve,axis,signal).map(series=>({curve,series})));
+    const shown=curvesForPlot(item),drawable=drawnSeries(item,axis,signal);
     if(!drawable.length&&presentation.emptyMessage)return `<div class="empty-state">${esc(presentation.emptyMessage)}</div>`;
     if(!drawable.length){const chosen=signal==='raw'?'原始訊號':'平滑訊號',noCenter=axis==='centered'&&shown.some(c=>!finite(curveCenter(c)));return `<div class="empty-state"><strong>${noCenter?'未記錄峰頂或完整峰界，無法置中':shown.length?`所選來源未保存${chosen}`:'目前沒有可顯示的曲線'}</strong>${noCenter||!shown.length?'':'<p>可在上方切換訊號。</p>'}</div>`;}
     const savedWindow=axis==='raw'&&Array.isArray(item.review_rt_window)?item.review_rt_window:null;
@@ -597,7 +598,7 @@
     const dash=lineDash(item);
     drawable.forEach(({curve,series:s})=>{
       const opacity=mode==='curves'?curveLineOpacity(curve.sample_id):.92;
-      const points=s.rts.map((v,i)=>finite(v)&&finite(s.intensities[i])?`${x(v)},${y(s.intensities[i])}`:'').filter(Boolean).join(' ');
+      const points=acquiredPoints(s).map(({rt,intensity})=>`${x(rt)},${y(intensity)}`).join(' ');
       const signalName={raw:'原始訊號',smoothed:'平滑訊號'}[s.kind]||'處理訊號',origin=curveOrigin(item,curve.sample_id);
       const title=mode==='curves'?'':`<title>${esc(sampleName(curve.sample_id))} · ${signalName} · ${esc(originLabel(origin))} · ${esc(curve.stage_label||curve.kind||'保留曲線')}</title>`;
       const style=presentation.curveStyle?.(curve)||{},stroke=style.stroke??curveColor(item,curve.sample_id);
@@ -696,7 +697,8 @@
   root.addEventListener('keydown',event=>{
     const dialog=root.querySelector('dialog[open]');
     if(dialog&&event.key==='Escape'){
-      event.preventDefault();event.stopPropagation();dialog.close();
+      event.preventDefault();event.stopPropagation();
+      if(curveUi.reading?.keyed)hideCurveTooltip();else dialog.close();
     }
   });
   function syncSignalSwitch(){

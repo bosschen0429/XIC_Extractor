@@ -87,18 +87,23 @@ function summaryNotes(summary) {
     );
   return notes;
 }
-function runSummary() {
-  if (state.dirty.targeted || !analysis) return null;
+function runOfChosenBatch() {
+  if (!analysis) return null;
   const { job, results } = analysis.snapshot;
-  return job?.kind === "targeted"
-    ? job.sample_summary
-    : results.targeted?.sample_summary;
+  const run = job?.kind === "targeted" ? job : results.targeted;
+  if (run?.input_paths?.raw_dir !== $("t-data_dir").value) return null;
+  const sequence = $("t-injection_order_source").value;
+  const reloaded = !sequence && !state.dirty.targeted;
+  return reloaded || run.input_paths.sequence_source === sequence ? run : null;
 }
 export function renderConflicts(page) {
   const listed = sampleMetadata.forPage(page).summary;
-  const run = page === "targeted" ? runSummary() : null;
-  const matched = listed?.sequence_source && !listed.chronology_pending;
-  const summary = matched ? listed : run || listed;
+  const run = page === "targeted" ? runOfChosenBatch() : null;
+  const complete =
+    listed &&
+    !listed.chronology_pending &&
+    (listed.sequence_source || !run?.input_paths.sequence_source);
+  const summary = complete ? listed : run?.sample_summary || listed;
   const notes = summary ? summaryNotes(summary) : [];
   const list = $(sampleId(page, "samples-conflicts"));
   list.replaceChildren(...notes.map((note) => el("li", note)));

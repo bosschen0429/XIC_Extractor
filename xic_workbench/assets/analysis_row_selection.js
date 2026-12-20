@@ -112,7 +112,9 @@ export function createRowSelection(options) {
   }
   function step(order, direction, extend) {
     const at = order.indexOf(selection.cursor);
-    const next = at < 0 ? (direction > 0 ? 0 : order.length - 1) : at + direction;
+    const last = order.length - 1;
+    const next =
+      at < 0 ? (direction > 0 ? 0 : last) : Math.max(0, Math.min(last, at + direction));
     if (!order[next]) return;
     selection.cursor = order[next];
     if (!extend || !order.includes(selection.anchor)) selection.anchor = order[next];
