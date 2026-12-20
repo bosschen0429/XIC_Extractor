@@ -1451,8 +1451,8 @@ def test_targeted_result_opens_on_the_rows_to_check_first(review_page, tmp_path)
     page.set_content('<div id="host"></div>')
     _load_view_assets(page)
     page.evaluate(
-        """payload => XicInspector.mount(
-        document.getElementById('host'), payload, {mode:'result'})""",
+        """payload => XicInspector.mount(document.getElementById('host'), payload,
+        {mode:'result', attentionOnly:payload.selection.attention_only})""",
         payload,
     )
     review = page.locator("#host")

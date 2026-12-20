@@ -135,7 +135,7 @@
     cleanups.push(() => observer.disconnect());
   }
 
-  function renderTargetedWorkbook(payload, {root, onRequestCurves, badges, onFocusChange}) {
+  function renderTargetedWorkbook(payload, {root, onRequestCurves, badges, attentionOnly, onFocusChange}) {
     const groupOf = new Map((payload.samples || []).map(sample => [sample.id, sample]));
     const element = (tag, text, className) => {
       const node = document.createElement(tag);
@@ -257,8 +257,7 @@
         bar.append(button);
       }
       if (bar.children.length > 1) section.append(bar);
-      const readFirst = payload.selection?.attention_only || payload.selection?.strategy === 'attention';
-      applyFilter(readFirst && filters[1].count ? filters[1] : filters[0]);
+      applyFilter(attentionOnly && filters[1].count ? filters[1] : filters[0]);
       table.append(thead, body);
       const scroll = element('div', undefined, 'tgt-table-scroll');scroll.append(table);
       section.append(scroll);

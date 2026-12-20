@@ -237,8 +237,8 @@ function renderSelection() {
     .forPage(editing)
     .rows.filter((row) => selection.keys.has(row.raw_stem));
   const disabled = !sampleMetadata.canEdit;
-  $("sample-actions").hidden = !count;
-  $("sample-file-actions").hidden = Boolean(count);
+  $("sample-actions").classList.toggle("reserved", !count);
+  $("sample-file-actions").classList.toggle("reserved", Boolean(count));
   const leftover =
     unmatched?.size === count && [...unmatched].every((key) => selection.keys.has(key));
   $("sample-selection").textContent = `${leftover ? "未對到關鍵字" : "已選"} ${count}`;

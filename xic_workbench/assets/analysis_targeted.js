@@ -44,7 +44,7 @@ import {
 let pendingTargetImport = null;
 
 export function dirtyTargeted(value = true) {
-  $("targeted-warnings").replaceChildren();
+  $("targeted-warnings").classList.add("reserved");
   dirty("targeted", value);
 }
 export function settingsValues() {
@@ -305,7 +305,7 @@ function renderSelection() {
   selection.retain(new Set(state.targets));
   const count = selection.keys.size;
   $("target-selection").textContent = count ? `已選 ${count} 個目標` : "";
-  $("target-bulk").hidden = !count;
+  $("target-bulk").classList.toggle("reserved", !count);
   for (const tr of $("target-rows").querySelectorAll("tr[data-target]"))
     tr.classList.toggle(
       "selected",

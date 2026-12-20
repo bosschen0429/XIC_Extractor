@@ -54,6 +54,7 @@
   font-variant-numeric: tabular-nums;
 }
 .curation-custom {
+  min-width: 3em;
   color: var(--warn);
   font-weight: 600;
 }
@@ -240,7 +241,8 @@
   height: 2.375rem;
 }
 .target-selection {
-  align-self: center;
+  min-width: 8em;
+  line-height: 2.375rem;
   color: var(--muted);
   font-size: 0.8125rem;
 }
@@ -260,6 +262,18 @@
 .target-bulk input {
   width: 13em;
   height: 2.125rem;
+}
+@media (max-width: 760px) {
+  .target-bulk {
+    flex: 1 1 100%;
+  }
+  .target-bulk label {
+    flex: 1 1 8rem;
+  }
+  .target-bulk input {
+    width: 100%;
+    min-width: 0;
+  }
 }
 #target-table {
   position: relative;

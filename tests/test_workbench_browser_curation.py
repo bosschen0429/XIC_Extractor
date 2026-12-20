@@ -1000,7 +1000,12 @@ def test_group_presence_starts_from_a_preset_and_each_gate_can_be_adjusted(
     expect(page.locator("#curation-group_presence-stable_min")).to_have_value("0.2")
     expect(page.locator("#curation-group_presence-mnar_high")).to_have_value("0.3")
     expect(preview).to_contain_text("保留 3 列")
+    marker, groups = step.locator(".curation-custom"), step.get_by_text("組別（未排除")
+    expect(marker).to_have_text("")
+    before = groups.bounding_box()
     page.locator("#curation-group_presence-mnar").uncheck()
+    expect(marker).to_have_text("已自訂")
+    assert groups.bounding_box() == before
     expect(preview).to_contain_text("保留 1 列")
     expect(preview).to_contain_text("Stable 通過 1 列、MNAR 未套用、QC 刪除 0 列")
 

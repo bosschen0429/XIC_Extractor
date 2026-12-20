@@ -11,15 +11,18 @@ export function createCurveReview(state, {action, controls, status, curveStatus,
     $(id).replaceChildren();
     delete $(id).dataset.viewId;
   }
+  function holdHeight(id) {
+    const host = $(id);
+    host.style.minHeight = host.offsetHeight ? `${host.offsetHeight}px` : "";
+  }
   async function mountReview(id, view, mode, read = null) {
     const previous = reviewSlots.get(id);
     if (previous?.view === view && previous.handle) return true;
-    const host = $(id);
-    host.style.minHeight = host.offsetHeight ? `${host.offsetHeight}px` : "";
+    holdHeight(id);
     try {
       return await replaceReview(id, view, mode, read);
     } finally {
-      host.style.minHeight = "";
+      $(id).style.minHeight = "";
     }
   }
   async function replaceReview(id, view, mode, read) {
@@ -46,6 +49,7 @@ export function createCurveReview(state, {action, controls, status, curveStatus,
           if (reviewSlots.get(id) === slot && state.detail === slot.detail)
             requestCurves(request);
         },
+        attentionOnly: Boolean(state.filters.attention_only),
         onFocusChange,
       });
       $(id).dataset.viewId = view;
@@ -79,7 +83,7 @@ export function createCurveReview(state, {action, controls, status, curveStatus,
 
   function showRecorded() {
     const targeted = state.page.source_kind === "targeted_workbook";
-    $("inline-curves").hidden = targeted;
+    $("inline-curves").hidden = $("curve-activity").hidden = targeted;
     if (targeted) mountReview("recorded-review", state.detail.view_id, "result");
     else if (!state.samples.size) mountReview("inline-curve-review", state.detail.view_id, "curves");
   }
@@ -224,8 +228,7 @@ export function createCurveReview(state, {action, controls, status, curveStatus,
       progress.max = job.total;
       progress.value = job.completed;
     } else progress.removeAttribute("value");
-    $("job-message").textContent =
-      `${job.phase}${job.total ? ` · ${job.completed}/${job.total}` : ""}`;
+    $("job-message").textContent = job.total ? `${job.completed}/${job.total}` : "";
     curveStatus(job.message, job.status === "failed" ? "error" : "working");
   }
   async function pollJob(jobId, view) {
@@ -338,7 +341,7 @@ export function createCurveReview(state, {action, controls, status, curveStatus,
   }
 
   return {
-    bindDialog, bindSources, clearReview, curveMessage, curveSequence, pollJob,
-    setCurveJob, showCurveView, showRecorded, startCurves,
+    bindDialog, bindSources, clearReview, curveMessage, curveSequence, holdHeight,
+    pollJob, setCurveJob, showCurveView, showRecorded, startCurves,
   };
 }
