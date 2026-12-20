@@ -498,7 +498,7 @@
     if(!drawable.length&&presentation.emptyMessage)return `<div class="empty-state">${esc(presentation.emptyMessage)}</div>`;
     if(!drawable.length){const chosen=signal==='raw'?'原始訊號':'平滑訊號',noCenter=axis==='centered'&&shown.some(c=>!finite(curveCenter(c)));return `<div class="empty-state"><strong>${noCenter?'未記錄峰頂或完整峰界，無法置中':shown.length?`所選來源未保存${chosen}`:'目前沒有可顯示的曲線'}</strong>${noCenter?'':`<p>${shown.length?'可在上方切換訊號。':'請勾選樣本，或確認來源有保存曲線。'}</p>`}</div>`;}
     const savedWindow=axis==='raw'&&Array.isArray(item.review_rt_window)?item.review_rt_window:null;
-    const reviewWindow=mode==='curves'?curveViewWindow(item,axis):axis==='raw'?(state.plotWindow||savedWindow):null;
+    const reviewWindow=presentation.window??(mode==='curves'?curveViewWindow(item,axis):savedWindow);
     let lo=reviewWindow?.[0]??Infinity,hi=reviewWindow?.[1]??-Infinity,lowY=0,highY=0;
     drawable.forEach(({series:s})=>s.rts.forEach((v,i)=>{const y=s.intensities[i];if(finite(v)&&finite(y)&&(!reviewWindow||v>=lo&&v<=hi)){if(!reviewWindow){lo=Math.min(lo,v);hi=Math.max(hi,v);}lowY=Math.min(lowY,y);highY=Math.max(highY,y);}}));
     if(!finite(lo)||!finite(hi))return '<div class="empty-state">未提供成對的時間與訊號數值。</div>';if(lo===hi){lo-=.5;hi+=.5;}if(lowY===highY)highY=lowY+1;
@@ -579,8 +579,7 @@
           ? () => onRequestCurves({item_id:item.id, sample_ids:[item.title]})
           : null,
         renderXic(target,window,width,presentation){
-          state.plotWindow=window;
-          setHTML(target,plot(item,'raw',true,width,'raw',presentation));
+          setHTML(target,plot(item,'raw',true,width,'raw',{...presentation,window}));
         },
       });
       return;

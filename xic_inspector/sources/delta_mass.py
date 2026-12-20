@@ -15,6 +15,7 @@ from xic_extractor.diagnostics.delta_mass_review_data import (
     ReviewCandidate,
     decode_delta_mass_review,
 )
+from xic_extractor.discovery.delta_mass_neutral_loss import candidate_nl_status
 from xic_extractor.discovery.store import DISCOVERY_ARTIFACT_NAME
 from xic_inspector.selection.canonical import (
     CanonicalItem,
@@ -141,7 +142,6 @@ class DeltaMassReviewSource:
                         "witnesses": [asdict(w) for w in item.witnesses],
                     },
                     candidate,
-                    self.review.discovery_directory,
                     can_read_xic=self.locator.is_discovery,
                 )
             )
@@ -151,7 +151,6 @@ class DeltaMassReviewSource:
 def render_candidate(
     item: dict[str, Any],
     candidate: ReviewCandidate,
-    discovery_directory: str,
     *,
     can_read_xic: bool = False,
 ) -> dict[str, Any]:
@@ -191,10 +190,37 @@ def render_candidate(
         ],
         "delta_mass": {
             **saved,
-            "discovery_directory": discovery_directory,
+            "nl_answers": _nl_answers(candidate),
             "can_read_xic": can_read_xic,
         },
     }
+
+
+def _nl_answers(candidate: ReviewCandidate) -> list[dict[str, Any]]:
+    """One answer per neutral loss, with the MS2 matches that support it.
+
+    Before MS2 is read, the run's stored answer stands alone.
+    """
+    answers: list[dict[str, Any]] = []
+    for tag in dict.fromkeys(n.tag for n in candidate.neutral_losses):
+        results = [n for n in candidate.neutral_losses if n.tag == tag]
+        matches = [
+            {"position_label": n.position_label, **asdict(m)}
+            for n in results
+            for m in n.matches
+            if m.status == "supported"
+        ]
+        answers.append(
+            {
+                "tag": tag,
+                "status": candidate_nl_status(results),
+                "matches": sorted(matches, key=lambda m: m["scan_number"]),
+            }
+        )
+    if not answers and candidate.nl_status:
+        tag = candidate.nl_loss.tag if candidate.nl_loss else "NL"
+        answers.append({"tag": tag, "status": candidate.nl_status, "matches": []})
+    return answers
 
 
 def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:

@@ -1,7 +1,10 @@
 """Open a completed Delta Mass result and request one diagnostic view."""
 
-from contextlib import contextmanager
+import json
+import sqlite3
+from contextlib import closing, contextmanager
 
+import numpy as np
 import pytest
 from playwright.sync_api import expect
 
@@ -19,6 +22,8 @@ from tests.workbench_browser_fixtures import reader_ready as reader_ready
 from tests.workbench_browser_fixtures import workbench as workbench
 from tests.workbench_browser_fixtures import workbench_defaults as workbench_defaults
 from xic_extractor.diagnostics import delta_mass_review_acquisition as acquisition
+from xic_extractor.discovery.store import DISCOVERY_ARTIFACT_NAME
+from xic_extractor.spectra.ms2_scan_models import Ms2Scan, Ms2ScanEvent
 from xic_extractor.spectra.xic_models import XICTrace
 
 pytestmark = pytest.mark.browser_e2e
@@ -30,6 +35,12 @@ def test_reopen_delta_mass_folder_and_read_only_the_requested_candidate(
 ):
     directory = tmp_path / "published"
     write_discovery(directory)
+    with closing(sqlite3.connect(directory / DISCOVERY_ARTIFACT_NAME)) as db, db:
+        db.execute(
+            "UPDATE delta_mass_run "
+            "SET method=json_set(method,'$.neutral_loss',json(?))",
+            (json.dumps({"tag": "saved-loss", "neutral_loss_da": 20.0}),),
+        )
     original = {p.name: p.read_bytes() for p in directory.iterdir()}
     reads = []
 
@@ -42,6 +53,13 @@ def test_reopen_delta_mass_folder_and_read_only_the_requested_candidate(
                 XICTrace.from_arrays([1.0, 2.0, 3.0], [0.0, request.mz, 0.0])
                 for request in requests
             )
+
+        def read_ms2_window(self, lo, hi, *, precursor_scope):
+            scan = Ms2Scan(
+                11, 2.0, 200.0, np.array([50.0, 180.0]), np.array([100.0, 40.0]), 100.0
+            )
+            assert lo <= scan.rt <= hi and precursor_scope(scan.precursor_mz, None)
+            return (Ms2ScanEvent(scan, None, 11),)
 
     @contextmanager
     def open_reader(path, **_kwargs):
@@ -67,9 +85,7 @@ def test_reopen_delta_mass_folder_and_read_only_the_requested_candidate(
     expect(items.first).to_contain_text("m/z 200.0000")
     expect(page.locator("#list-summary")).to_contain_text("1 / 3")
     review = page.locator(".dm-review")
-    expect(review.get_by_label("Δm/z partner − M", exact=True)).to_have_text(
-        "+3 (0.0 mDa)"
-    )
+    expect(review.get_by_role("heading")).to_have_text("m/z 200.0000 · 1+ · 2.00 min")
     assert reads == []
     expect(page.locator("#raw-dir")).not_to_be_visible()
     expect(review.locator(".dm-xic svg")).to_have_count(0)
@@ -85,6 +101,15 @@ def test_reopen_delta_mass_folder_and_read_only_the_requested_candidate(
     expect(review.locator(".dm-tooltip")).to_contain_text("RT 2 min")
     expect(review.locator(".dm-tooltip")).to_contain_text("partner")
     expect(review.locator(".dm-tooltip")).to_contain_text("2.03E+02")
+    pattern = review.locator(".dm-pattern")
+    top = pattern.bounding_box()["y"]
+    review.locator(".dm-stick").nth(1).click()
+    expect(review.locator(".dm-stick[aria-pressed='true']")).to_have_count(1)
+    assert pattern.bounding_box()["y"] == top
+    review.get_by_role("button", name="saved-loss ✓ 有支持").click()
+    expect(review.locator("[data-spectrum-scan]")).to_have_attribute(
+        "data-spectrum-scan", "11"
+    )
     assert reads == ["sample-b.raw"]
     assert {p.name: p.read_bytes() for p in directory.iterdir()} == original
 
