@@ -7,7 +7,7 @@
 
 目錄清單看 `git ls-files`，各 package 的責任看 module docstring 與[模組責任](architecture/module-ownership.md)。
 `xic_extractor/output/` 是輸出**程式**；根目錄 `output/` 是不追蹤的執行**產物**。
-`alignment/` 同時容納演算法、流程、I/O 與交付 adapter，不是純計算層。`docs/` 根目錄只放 `ui-design.md` 與本檔。
+`alignment/` 同時容納演算法、流程、I/O 與交付 adapter，不是純計算層。`docs/` 根目錄檔案與禁追蹤本機家目錄路徑由 `scripts/check_architecture_census.py` 把關。
 
 ## 新檔案放哪裡
 

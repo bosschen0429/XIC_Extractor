@@ -1,6 +1,6 @@
 # Triage Labels
 
-本頁定義 repo workflows、模板與 `/triage` 共用的 GitHub issue 標籤詞彙（不可自造同義標籤，使用前確認標籤已存在於 GitHub repo 設定）：
+本頁定義 repo workflows、模板與 `/triage` 共用的 GitHub issue 標籤詞彙（`.github/ISSUE_TEMPLATE/*.yml` 標籤由 `scripts/check_repository_docs.py` 核對，使用前確認標籤已存在於 GitHub repo 設定）：
 
 | Label | Meaning |
 | --- | --- |
