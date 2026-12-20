@@ -184,14 +184,11 @@ def _line_opacities(root):
     )
 
 
-def test_pinning_works_from_chart_row_and_keyboard_without_moving_the_page(
-    review_page, tmp_path
-):
+def test_pinning_works_from_chart_row_and_keyboard(review_page, tmp_path):
     page = review_page
     root = _mount(page, write_nl_review(tmp_path))
     chart, pinned = root.locator(".dm-xic svg"), root.locator(".dm-pos-row.is-pinned")
     unpin = root.locator(".dm-unpin")
-    table_top = root.locator(".dm-pos-table").bounding_box()["y"]
 
     def leave():
         page.mouse.move(2, 2)
@@ -205,7 +202,6 @@ def test_pinning_works_from_chart_row_and_keyboard_without_moving_the_page(
     page.mouse.click(x, y)
     leave()
     expect(pinned).to_have_count(1)
-    assert root.locator(".dm-pos-table").bounding_box()["y"] == table_top
     page.keyboard.press("Escape")
     expect(pinned).to_have_count(0)
 

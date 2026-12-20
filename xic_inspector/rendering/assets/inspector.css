@@ -260,10 +260,11 @@
 .xic-inspector .dm-review button.dm-read-btn { border-color:var(--accent);background:var(--accent);color:var(--on-accent,var(--surface));font-weight:600; }
 .xic-inspector .dm-review button.dm-read-btn:hover { border-color:var(--accent-hover);background:var(--accent-hover); }
 .xic-inspector .dm-chart-area { position:relative;min-width:0; }
-.xic-inspector .dm-review button.dm-unpin { position:absolute;top:0;right:1.625rem;min-height:0;padding:0 0.375rem;border-color:transparent;background:transparent;color:var(--accent);font-size:0.75rem;line-height:1.25rem; }
+.xic-inspector .dm-review button.dm-unpin { position:absolute;top:24px;right:26px;transform:translateY(-100%);min-height:0;padding:0 0.375rem;border-color:transparent;background:transparent;color:var(--accent);font-size:0.75rem;line-height:1.25rem; }
 .xic-inspector .dm-review button.dm-unpin:hover { background:var(--surface-2);border-color:transparent; }
 .xic-inspector .dm-xic { min-width:0; }
 .xic-inspector .dm-xic svg { cursor:crosshair; }
+.xic-inspector :is(.dm-xic,.dm-spectrum) svg:focus:not(:focus-visible) { outline:none; }
 .xic-inspector .dm-xic [data-ms2-scan] { cursor:pointer; }
 .xic-inspector .dm-limitation { color:var(--warn);font-size:0.8125rem; }
 .xic-inspector .dm-muted, .xic-inspector .dm-muted-line { color:var(--muted);font-size:0.75rem; }
@@ -274,10 +275,10 @@
 .xic-inspector .dm-pos-table th:first-child, .xic-inspector .dm-pos-table td:first-child { padding-left:0.25rem; }
 .xic-inspector .dm-pos-table th:last-child, .xic-inspector .dm-pos-table td:last-child { padding-right:0.25rem; }
 .xic-inspector .dm-pos-row.is-focusable { cursor:pointer; }
-.xic-inspector .dm-pos-row { transition:background-color 110ms ease,opacity 110ms ease; }
+.xic-inspector .dm-pos-row { transition:background-color 110ms ease; }
 .xic-inspector .dm-pos-row.is-hovered { background:var(--surface-2); }
 .xic-inspector .dm-pos-row.is-pinned { background:var(--accent-soft);box-shadow:inset 2.5px 0 0 var(--accent); }
-.xic-inspector .dm-pos-row.is-dimmed { opacity:0.62; }
+.xic-inspector .dm-pos-row.is-dimmed :is(.dm-swatch,.dm-env-svg) { opacity:0.38; }
 .xic-inspector .dm-review button.dm-pos-id { min-height:0;padding:0;border:0;background:transparent;font-size:inherit; }
 .xic-inspector .dm-pos-id { display:inline-flex;align-items:center;gap:0.5rem;color:var(--ink);font-weight:600; }
 .xic-inspector .dm-pos-id.is-missing { color:var(--muted);font-weight:500; }
