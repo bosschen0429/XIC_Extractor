@@ -270,7 +270,8 @@ def test_selecting_a_sample_does_not_move_the_sample_editor(
     page.locator("#t-samples-edit").click()
     settle(page)
     watch_position(page, "#sample-editor .dialog-foot")
-    page.locator("#sample-rows tr").first.click()
-    expect(page.locator("#sample-actions")).to_be_visible()
-    expect(page.locator("#sample-file-actions")).to_be_hidden()
+    page.locator("#sample-all").check()
+    page.locator(".family .file").first.click()
+    page.locator("#sample-rows .member").first.click(modifiers=["Control"])
+    expect(page.locator("#sample-picked")).to_be_visible()
     assert len(watched_positions(page)) == 1

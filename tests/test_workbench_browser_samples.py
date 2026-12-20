@@ -35,7 +35,7 @@ from tests.workbench_browser_fixtures import workbench_defaults as workbench_def
 from xic_extractor.configuration.settings_schema import CANONICAL_SETTINGS_DEFAULTS
 from xic_extractor.samples.metadata import SampleMetadata, load_sample_metadata
 from xic_workbench.config_io import read_settings, write_application_settings
-from xic_workbench.samples import sample_annotations_path, save_batch_samples
+from xic_workbench.samples import sample_annotations_path
 
 pytestmark = pytest.mark.browser_e2e
 pytest_plugins = ("tests.browser_diagnostics",)
@@ -470,10 +470,9 @@ def test_reload_lists_current_samples_not_the_previous_job(
         "Sample 2", timeout=BACKGROUND_JOB_TIMEOUT_MS
     )
     page.locator("#t-samples-edit").click()
-    _sample_row(page, "B").click()
-    with page.expect_response("**/api/samples/save"):
-        _sample_action(page, "QC").click()
-    page.get_by_role("button", name="完成", exact=True).click()
+    page.locator("#sample-all").check()
+    _family(page, "B").locator("select").select_option("QC")
+    _finish(page)
     (raw / "C.raw").touch()
 
     page.reload()
@@ -535,237 +534,275 @@ def _choose_sequence(page, field, value, *, list_samples=True):
     )
 
 
-def _sample_row(page, stem):
-    return page.locator(f'#sample-rows tr[data-stem="{stem}"]')
+def _family(page, name):
+    return page.locator("#sample-rows .family > .line").filter(
+        has=page.get_by_role("checkbox", name=f"選取 {name}", exact=True)
+    )
 
 
-def _sample_action(page, name):
-    return page.locator("#sample-actions").get_by_role("button", name=name, exact=True)
+def _finish(page):
+    with page.expect_response("**/api/samples/save") as saved:
+        page.locator("#sample-done").click()
+    assert saved.value.ok
+    expect(page.locator("#sample-editor")).to_be_hidden()
+    return saved.value.request.post_data_json["edits"]
 
 
-def test_sample_role_applies_to_the_selection_with_one_click(
+def test_sample_families_combine_filename_parts_and_keep_exceptions(
     workbench, config_dir, tmp_path, monkeypatch
+):
+    page = workbench
+    install_fake_raw_headers(monkeypatch)
+    batch = tmp_path / "raw"
+    expected = {
+        f"Study-{site}_{time}.{n}": f"{site} · {time}"
+        for site in ("East", "West")
+        for time in ("Day", "Night")
+        for n in (1, 2)
+    }
+    _placeholder_batch(
+        batch, (*expected, "Study_control", "QC_1", "QC_2", "Outside_1", "Outside_2")
+    )
+    _relist_samples(page)
+    expect(page.locator("#t-role-summary")).to_contain_text("QC 2")
+    page.locator("#t-samples-edit").click()
+    expect(page.locator("#sample-done")).to_be_disabled()
+    _family(page, "Study").locator(".checkName").click()
+    _family(page, "QC").locator(".checkName").click()
+    page.locator("#sample-rows .axis").filter(has_text="East").click()
+    page.locator("#sample-rows .axis").filter(has_text="Day").click()
+    expect(page.locator("#sample-rows .tight")).to_have_count(4)
+    expect(page.locator("#sample-stats")).to_contain_text("分析 11")
+    page.locator(".tight .packtitle").first.drag_to(page.locator(".tight").nth(1))
+    expect(page.locator("#sample-note")).to_contain_text("3 組")
+    page.keyboard.press("Control+z")
+    expect(page.locator("#sample-note")).to_contain_text("4 組")
+    path = sample_annotations_path(config_dir, batch)
+    assert not path.exists()
+    edits = _finish(page)
+    assert edits == {
+        **{stem: {"group": group} for stem, group in expected.items()},
+        "Outside_1": {"excluded": True},
+        "Outside_2": {"excluded": True},
+    }
+    samples = load_sample_metadata(path)
+    assert {s.raw_stem: s.group for s in samples if s.group} == expected
+    assert {s.raw_stem for s in samples if not s.excluded} == set(expected) | {
+        "QC_1",
+        "QC_2",
+        "Study_control",
+    }
+
+
+def _open_study(page, tmp_path, monkeypatch):
+    install_fake_raw_headers(monkeypatch)
+    expected = {
+        f"Study-{site}_{time}.{n}": site
+        for site in ("East", "West")
+        for time in ("Day", "Night")
+        for n in (1, 2)
+    }
+    _placeholder_batch(tmp_path / "raw", (*expected, "Outside_1", "Outside_2"))
+    _relist_samples(page)
+    expect(page.locator("#t-role-summary")).to_have_text("Sample 10")
+    page.locator("#t-samples-edit").click()
+    _family(page, "Study").locator(".checkName").click()
+    return expected
+
+
+def _check_study_groups(page, config_dir, tmp_path, expected):
+    saved = load_sample_metadata(sample_annotations_path(config_dir, tmp_path / "raw"))
+    assert {r.raw_stem: r.group for r in saved if not r.excluded} == expected
+    groups = list(expected.values())
+    expect(page.locator("#t-group-summary .group-chip")).to_have_text(
+        [f"East {groups.count('East')}", f"West {groups.count('West')}"]
+    )
+    page.locator("#t-samples-edit").click()
+    _family(page, "Study").locator(".file").click()
+    expect(page.locator("#sample-rows .pack .member")).to_have_count(8)
+    expect(page.locator("#sample-rows .pack")).to_have_count(2)
+
+
+def test_sample_group_preview_preserves_confirmed_groups_on_unchanged_apply(
+    workbench, config_dir, tmp_path, monkeypatch
+):
+    page = workbench
+    expected = _open_study(page, tmp_path, monkeypatch)
+    page.locator("#sample-rows .axis").filter(has_text="East").click()
+    _finish(page)
+    page.locator("#t-samples-edit").click()
+    _family(page, "Study").locator(".byHand").click()
+    expect(page.locator("#sample-group")).to_have_attribute("placeholder", "維持各組")
+    page.locator("#sample-editForm .primary").click()
+    page.locator("#sample-done").click()
+    expect(page.locator("#sample-editor")).to_be_hidden()
+    _check_study_groups(page, config_dir, tmp_path, expected)
+
+
+def test_sample_group_preview_reselect_applies_skipped_rule_and_keeps_manual_moves(
+    workbench, config_dir, tmp_path, monkeypatch
+):
+    page = workbench
+    expected = _open_study(page, tmp_path, monkeypatch)
+    member = page.get_by_role("button", name="Study-East_Day.2", exact=True)
+    member.click()
+    page.locator("#sample-keepOne").click()
+    page.locator("#sample-rows .axis").filter(has_text="East").click()
+    select = _family(page, "Study").locator("input")
+    select.check()
+    packs = page.locator("#sample-rows .pack")
+    expect(packs).to_have_count(2)
+    page.locator("#sample-undo").click()
+    select.check()
+    expect(packs).to_have_count(2)
+    west = packs.filter(has=page.locator(".packtitle").filter(has_text="West"))
+    member.drag_to(west)
+    member.click()
+    page.locator("#sample-keepOne").click()
+    select.check()
+    expect(west.locator(".member")).to_have_count(5)
+    expected["Study-East_Day.2"] = "West"
+    _finish(page)
+    _check_study_groups(page, config_dir, tmp_path, expected)
+
+
+def test_sample_group_preview_uses_saved_group_identity(
+    workbench, config_dir, tmp_path, monkeypatch
+):
+    page = workbench
+    expected = _open_study(page, tmp_path, monkeypatch)
+    page.locator("#sample-rows .axis").filter(has_text="East").click()
+    page.get_by_role("button", name="Study-East_Day.2", exact=True).click()
+    page.locator("#sample-group").fill("east")
+    page.locator("#sample-editForm .primary").click()
+    expect(page.locator("#sample-rows .pack")).to_have_count(2)
+    expect(page.locator("#sample-note")).to_contain_text("2 組")
+    _finish(page)
+    _check_study_groups(page, config_dir, tmp_path, expected)
+
+
+def test_sample_group_preview_normalizes_names_without_editing_other_members(
+    workbench, config_dir, tmp_path, monkeypatch
+):
+    page = workbench
+    expected = _open_study(page, tmp_path, monkeypatch)
+    page.locator("#sample-rows .axis").filter(has_text="East").click()
+    _finish(page)
+    page.locator("#t-samples-edit").click()
+    _family(page, "Study").locator(".file").click()
+    for stem, name in (
+        ("Study-East_Day.1", "EAST"),
+        ("Study-West_Day.1", " Case   A "),
+        ("Study-West_Day.2", "case a"),
+        ("Study-West_Night.1", "other"),
+        ("Study-West_Night.2", ""),
+    ):
+        page.get_by_role("button", name=stem, exact=True).click()
+        page.locator("#sample-group").fill(name)
+        page.locator("#sample-editForm .primary").click()
+    expect(page.locator("#sample-note")).to_contain_text("2 組")
+    expect(page.locator("#sample-rows .pack")).to_have_count(3)
+    edits = _finish(page)
+    assert {stem for stem in edits if stem.startswith("Study-East")} == {
+        "Study-East_Day.1"
+    }
+    saved = load_sample_metadata(sample_annotations_path(config_dir, tmp_path / "raw"))
+    assert {r.raw_stem: r.group for r in saved if not r.excluded} == {
+        stem: "EAST" if site == "East" else "Case A" if "_Day" in stem else ""
+        for stem, site in expected.items()
+    }
+
+
+def test_keyword_preview_waits_for_apply_then_marquee_moves_only_the_picked_files(
+    workbench, config_dir, tmp_path, monkeypatch
+):
+    page = workbench
+    install_fake_raw_headers(monkeypatch)
+    batch = tmp_path / "raw"
+    _placeholder_batch(
+        batch,
+        (
+            "Cell+CP",
+            "Cell+AqCP",
+            "Cell+oil",
+            "Cell+OO",
+            "Cell+PO",
+            "Cell+SBO",
+            "Outside_1",
+        ),
+    )
+    _relist_samples(page)
+    expect(page.locator("#t-role-summary")).to_have_text("Sample 7")
+    page.set_viewport_size({"width": 854, "height": 681})
+    page.locator("#t-samples-edit").click()
+    query = page.locator("#sample-query")
+    query.fill("CP, AqCP, oil")
+    expect(page.locator(".kwcount")).to_have_text(["1 針"] * 3)
+    expect(page.locator("#sample-matches [draggable=true]")).to_have_count(0)
+    page.locator("#sample-cancelKw").click()
+    expect(page.locator("#sample-done")).to_be_disabled()
+    query.fill("CP, oil")
+    page.locator("#sample-applyKw").click()
+    extra = page.locator("#sample-rows .available .member")
+    expect(extra).to_have_count(3)
+    oil = page.locator("#sample-rows .pack").filter(
+        has=page.locator(".packtitle").filter(has_text="oil")
+    )
+    first, second = extra.first.bounding_box(), extra.nth(1).bounding_box()
+    names = set(extra.all_text_contents()[:2])
+    page.mouse.move(first["x"] + 120, first["y"] - 2)
+    page.mouse.down()
+    page.mouse.move(second["x"] - 3, second["y"] + second["height"] - 1, steps=8)
+    page.mouse.up()
+    expect(page.locator("#sample-picked")).to_contain_text("已選 2 針")
+    extra.first.drag_to(oil)
+    expect(extra).to_have_count(1)
+    expect(oil.locator(".member")).to_have_count(3)
+    page.locator("#sample-undo").click()
+    expect(extra).to_have_count(3)
+    for i in (0, 1):
+        extra.nth(i).click(modifiers=["Control"])
+    extra.nth(1).drag_to(oil)
+    _finish(page)
+    rows = load_sample_metadata(sample_annotations_path(config_dir, batch))
+    assert {
+        r.raw_stem for r in rows if not r.excluded and r.group == "oil"
+    } == names | {"Cell+oil"}
+    assert {r.raw_stem for r in rows if not r.excluded and r.group == "CP"} == {
+        "Cell+CP",
+        "Cell+AqCP",
+    }
+    assert sum(r.excluded for r in rows) == 2
+
+
+def test_failed_sample_save_keeps_draft_for_retry(
+    workbench, tmp_path, config_dir, monkeypatch, browser_errors
 ):
     page = workbench
     install_fake_raw_headers(monkeypatch)
     batch = tmp_path / "raw"
     _placeholder_batch(batch, ("Tumor_A", "Normal_A"))
     _relist_samples(page)
-    expect(page.locator("#t-role-summary")).to_have_text(
-        "Sample 2", timeout=BACKGROUND_JOB_TIMEOUT_MS
-    )
+    expect(page.locator("#t-role-summary")).to_have_text("Sample 2")
     page.locator("#t-samples-edit").click()
-    expect(page.locator("#sample-actions")).to_be_hidden()
-    _sample_row(page, "Tumor_A").click()
-    expect(page.locator("#sample-selection")).to_have_text("已選 1")
-    pending = []
-    page.route("**/api/samples/save", lambda route: pending.append(route))
-    _sample_action(page, "QC").click()
-    expect(_sample_row(page, "Tumor_A").locator("td").nth(2)).to_have_text("QC")
-    expect(_sample_row(page, "Tumor_A")).not_to_have_class(re.compile("selected"))
-    expect(page.locator("#sample-actions")).to_be_hidden()
-    assert len(pending) == 1
-    with page.expect_response(lambda r: r.url.endswith("/api/samples/save")):
-        pending.pop().continue_()
-    page.unroute("**/api/samples/save")
-    saved = load_sample_metadata(sample_annotations_path(config_dir, batch))
-    assert {row.raw_stem: row.sample_role for row in saved} == {
-        "Tumor_A": "qc",
-        "Normal_A": "sample",
-    }
-    page.keyboard.press("Escape")
-    expect(page.locator("#t-role-summary")).to_have_text("Sample 1 · QC 1")
-
-
-def test_sample_editor_selects_by_drag_search_and_shift_and_marks_other_rows(
-    workbench, config_dir, tmp_path, monkeypatch
-):
-    page = workbench
-    install_fake_raw_headers(monkeypatch)
-    batch = tmp_path / "raw"
-    stems = ("Tumor_1", "QC_1", "Tumor_2", "QC_2", "Run_17", "Tumor_3")
-    _placeholder_batch(batch, stems)
-    save_batch_samples(
-        config_dir,
-        batch,
-        [
-            asdict(
-                SampleMetadata(
-                    stem,
-                    stem,
-                    sample_role="other"
-                    if stem == "Run_17"
-                    else "qc"
-                    if stem.startswith("QC")
-                    else "sample",
-                )
-            )
-            for stem in stems
-        ],
+    _family(page, "Tumor_A").locator("input").check()
+    page.route(
+        "**/api/samples/save",
+        lambda route: route.fulfill(status=400, json={"error": "disk full"}),
+        times=1,
     )
-    _relist_samples(page)
-    expect(page.locator("#t-role-summary")).to_have_text(
-        "Sample 3 · QC 2 · Other 1", timeout=BACKGROUND_JOB_TIMEOUT_MS
+    with page.expect_response("**/api/samples/save"):
+        page.locator("#sample-done").click()
+    expect(page.locator("#toasts")).to_contain_text("disk full")
+    browser_errors.remove(
+        "Failed to load resource: the server responded with a status of "
+        "400 (Bad Request)"
     )
-    page.locator("#t-samples-edit").click()
-    other = _sample_row(page, "Run_17").locator("td").first
-    plain = _sample_row(page, "Tumor_1").locator("td").first
-    assert other.evaluate("n => getComputedStyle(n).backgroundColor") != plain.evaluate(
-        "n => getComputedStyle(n).backgroundColor"
-    )
-
-    page.locator("#sample-filter").fill("QC")
-    expect(page.locator("#sample-rows tr[data-stem]")).to_have_count(2)
-    expect(page.locator("#sample-selection")).to_have_text("已選 2")
-    with page.expect_response(lambda r: r.url.endswith("/api/samples/save")):
-        _sample_action(page, "STD").click()
-    expect(page.locator("#sample-rows tr[data-stem] td:nth-child(3)")).to_have_text(
-        ["STD", "STD"]
-    )
-    page.locator("#sample-filter").fill("")
-
-    _sample_row(page, "Tumor_1").hover()
-    first = _sample_row(page, "Tumor_1").bounding_box()
-    last = _sample_row(page, "Tumor_2").bounding_box()
-    page.mouse.move(first["x"] + 20, first["y"] + first["height"] / 2)
-    page.mouse.down()
-    page.mouse.move(last["x"] + 20, last["y"] + last["height"] / 2, steps=6)
-    page.mouse.up()
-    expect(page.locator("#sample-selection")).to_have_text("已選 2")
-    with page.expect_response(lambda r: r.url.endswith("/api/samples/save")):
-        page.keyboard.press("4")
-    expect(_sample_row(page, "Tumor_2").locator("td").nth(2)).to_have_text("Blank")
-
-    _sample_row(page, "Tumor_2").click()
-    _sample_row(page, "Tumor_3").click(modifiers=["Shift"])
-    _sample_row(page, "Run_17").click(modifiers=["Control"])
-    expect(page.locator("#sample-selection")).to_have_text("已選 3")
-    expect(_sample_action(page, "排除")).to_be_enabled()
-    with page.expect_response(lambda r: r.url.endswith("/api/samples/save")):
-        _sample_action(page, "排除").click()
-    expect(page.locator("#sample-rows tr.excluded")).to_have_count(3)
-    _sample_row(page, "Run_17").click()
-    expect(_sample_action(page, "取消排除")).to_be_visible()
-    saved = {
-        row.raw_stem: row
-        for row in load_sample_metadata(sample_annotations_path(config_dir, batch))
-    }
-    assert {stem: (row.sample_role, row.excluded) for stem, row in saved.items()} == {
-        "Tumor_1": ("blank", False),
-        "QC_1": ("std", False),
-        "Tumor_2": ("blank", True),
-        "QC_2": ("std", False),
-        "Run_17": ("other", True),
-        "Tumor_3": ("sample", True),
-    }
-
-
-def test_sample_editor_lists_raw_names_in_file_explorer_order(
-    workbench, config_dir, tmp_path, monkeypatch
-):
-    page = workbench
-    install_fake_raw_headers(monkeypatch)
-    batch = tmp_path / "raw"
-    injected = (
-        "Blank_10",
-        "SDOL_2",
-        "Blank_2",
-        "Tumor_1",
-        "blank_1",
-        "SDOL_1",
-        "Blank-waste",
-    )
-    _placeholder_batch(batch, injected)
-    _relist_samples(page)
-    expect(page.locator("#t-role-summary")).not_to_have_text(
-        "尚未讀取樣本", timeout=BACKGROUND_JOB_TIMEOUT_MS
-    )
-    page.locator("#t-samples-edit").click()
-    rows = page.locator("#sample-rows tr[data-stem] td:first-child")
-    expect(rows).to_have_text(
-        [
-            "blank_1",
-            "Blank_2",
-            "Blank_10",
-            "Blank-waste",
-            "SDOL_1",
-            "SDOL_2",
-            "Tumor_1",
-        ]
-    )
-    expect(page.locator("#sample-actions")).to_be_hidden()
-
-    _sample_row(page, "blank_1").click()
-    _sample_row(page, "Blank-waste").click(modifiers=["Shift"])
-    expect(page.locator("#sample-selection")).to_have_text("已選 4")
-    expect(page.locator("#sample-actions kbd")).to_have_text(["1", "2", "3", "4", "5"])
-    for name in ("Sample", "QC", "STD", "Blank", "Other"):
-        expect(_sample_action(page, name)).to_be_visible()
-    page.locator("#sample-filter").fill("SDOL")
-    expect(rows).to_have_text(["SDOL_1", "SDOL_2"])
-    expect(page.locator("#sample-selection")).to_have_text("已選 2")
-    with page.expect_response(lambda r: r.url.endswith("/api/samples/save")):
-        _sample_action(page, "排除").click()
-    page.locator("#sample-filter").fill("blank")
-    expect(rows).to_have_text(["blank_1", "Blank_2", "Blank_10", "Blank-waste"])
-    with page.expect_response(lambda r: r.url.endswith("/api/samples/save")):
-        _sample_action(page, "排除").click()
-    page.locator("#sample-filter").fill("")
-    expect(page.locator("#sample-rows tr.excluded")).to_have_count(6)
-
-    saved = load_sample_metadata(sample_annotations_path(config_dir, batch))
-    assert [row.raw_stem for row in saved] == list(injected)
-    assert [row.raw_stem for row in saved if not row.excluded] == ["Tumor_1"]
-
-
-def test_sample_click_right_after_a_drag_selects_that_row(
-    workbench, tmp_path, monkeypatch
-):
-    page = workbench
-    install_fake_raw_headers(monkeypatch)
-    batch = tmp_path / "drag-samples"
-    stems = ("S1", "S2", "S3", "S4", "S5")
-    _placeholder_batch(batch, stems)
-    page.locator("#t-data_dir").fill(str(batch))
-    _relist_samples(page)
-    expect(page.locator("#t-role-summary")).to_have_text(
-        "Sample 5", timeout=BACKGROUND_JOB_TIMEOUT_MS
-    )
-    page.locator("#t-samples-edit").click()
-    _sample_row(page, "S1").hover()
-    selections = page.evaluate(
-        """() => {
-          const first = document.querySelector('tr[data-stem="S1"] td');
-          const last = document.querySelector('tr[data-stem="S3"] td');
-          const pointer = (node, type) => {
-            const rect = node.getBoundingClientRect();
-            node.dispatchEvent(new PointerEvent(type, {
-              bubbles: true, button: 0, clientY: rect.y + rect.height / 2,
-            }));
-          };
-          const click = () => last.dispatchEvent(
-            new MouseEvent("click", { bubbles: true, detail: 1 })
-          );
-          const selected = () => Array.from(
-            document.querySelectorAll("#sample-rows tr.selected"),
-            row => row.dataset.stem
-          );
-          pointer(first, "pointerdown");
-          pointer(last, "pointermove");
-          pointer(last, "pointerup");
-          click();
-          const dragged = selected();
-          pointer(last, "pointerdown");
-          pointer(last, "pointerup");
-          click();
-          return [dragged, selected()];
-        }"""
-    )
-    assert selections == [["S1", "S2", "S3"], ["S3"]]
-    _sample_row(page, "S4").click(modifiers=["Shift"])
-    expect(page.locator("#sample-rows tr.selected")).to_have_text(
-        [re.compile("S3"), re.compile("S4")]
-    )
+    expect(page.locator("#sample-done")).to_be_enabled()
+    expect(page.locator("#sample-stats")).to_contain_text("分析 1")
+    expect(page.locator("#t-role-summary")).to_have_text("Sample 2")
+    assert not sample_annotations_path(config_dir, batch).exists()
+    assert _finish(page) == {"Normal_A": {"excluded": True}}
 
 
 def test_an_open_sample_editor_follows_another_tabs_job(
@@ -780,69 +817,20 @@ def test_an_open_sample_editor_follows_another_tabs_job(
         "Sample 2", timeout=BACKGROUND_JOB_TIMEOUT_MS
     )
     page.locator("#t-samples-edit").click()
-    _sample_row(page, "Tumor_A").click()
-    role = _sample_action(page, "QC")
-    expect(role).to_be_enabled()
+    content = page.locator("#sample-content")
+    expect(content).not_to_have_attribute("inert", "")
     other = page.context.new_page()
     try:
         other.goto(page.url)
         expect(other.locator("body")).not_to_have_class("booting")
         _start(other, "targeted")
-        expect(role).to_be_disabled()
-        expect(_sample_action(page, "排除")).to_be_disabled()
+        expect(content).to_have_attribute("inert", "")
         fake_runs.release.set()
-        expect(role).to_be_enabled()
-        expect(_sample_row(page, "Tumor_A").locator("td").nth(2)).to_have_text("Sample")
+        expect(content).not_to_have_attribute("inert", "")
+        expect(_family(page, "Tumor_A").locator("select")).to_have_value("sample")
     finally:
         fake_runs.release.set()
         other.close()
-
-
-def test_sample_edits_save_in_order_and_persist_the_latest_role(
-    workbench, config_dir, tmp_path, monkeypatch
-):
-    page = workbench
-    install_fake_raw_headers(monkeypatch)
-    batch = tmp_path / "raw"
-    _placeholder_batch(batch, ("Tumor_A", "Normal_A"))
-    _relist_samples(page)
-    expect(page.locator("#t-role-summary")).to_have_text(
-        "Sample 2", timeout=BACKGROUND_JOB_TIMEOUT_MS
-    )
-    page.locator("#t-samples-edit").click()
-    pending = []
-
-    def hold_save(route):
-        pending.append(route)
-        page.evaluate("window.heldSampleSaves = (window.heldSampleSaves || 0) + 1")
-
-    page.route("**/api/samples/save", hold_save)
-    try:
-        row = _sample_row(page, "Tumor_A")
-        row.click()
-        with page.expect_request("**/api/samples/save"):
-            _sample_action(page, "QC").click()
-        row.click()
-        with page.expect_response("**/api/analysis") as observed:
-            _sample_action(page, "Blank").click()
-        observed.value.finished()
-        assert len(pending) == 1, "Overlapping saves can publish an older edit last"
-        with page.expect_request("**/api/samples/save"):
-            pending.pop(0).continue_()
-        page.wait_for_function("window.heldSampleSaves === 2")
-        with page.expect_response("**/api/samples/save") as saved:
-            pending.pop(0).continue_()
-        saved.value.finished()
-        persisted = load_sample_metadata(sample_annotations_path(config_dir, batch))
-        assert {row.raw_stem: row.sample_role for row in persisted} == {
-            "Tumor_A": "blank",
-            "Normal_A": "sample",
-        }
-        expect(row.locator("td").nth(2)).to_have_text("Blank")
-    finally:
-        for route in pending:
-            route.continue_()
-        page.unroute("**/api/samples/save")
 
 
 def test_two_stale_pages_save_fields_without_overwriting_other_edits(
@@ -865,38 +853,18 @@ def test_two_stale_pages_save_fields_without_overwriting_other_edits(
         expect(other.locator("#t-role-summary")).to_have_text("Sample 2")
         page.locator("#t-samples-edit").click()
         other.locator("#t-samples-edit").click()
-        _sample_row(page, "Tumor_A").click()
-        with page.expect_response("**/api/samples/save") as first:
-            _sample_action(page, "QC").click()
-        assert first.value.ok
-        sent = first.value.request.post_data_json
-        assert (sent["stems"], sent["changes"]) == (["Tumor_A"], {"sample_role": "qc"})
-        assert "samples" not in sent
-
-        expect(_sample_row(other, "Tumor_A").locator("td").nth(2)).to_have_text(
-            "Sample"
-        )
-        _sample_row(other, "Tumor_A").click()
+        for tab in (page, other):
+            tab.locator("#sample-all").check()
+        _family(page, "Normal_A").locator("select").select_option("QC")
+        assert _finish(page) == {"Normal_A": {"sample_role": "qc"}}
+        _family(other, "Tumor_A").locator(".byHand").click()
         other.locator("#sample-group").fill("Tumor")
-        with other.expect_response("**/api/samples/save") as second:
-            other.locator("#sample-apply-group").click()
-        assert second.value.ok
-        expect(_sample_row(other, "Tumor_A").locator("td").nth(2)).to_have_text("QC")
-
-        expect(_sample_row(page, "Tumor_A").locator("td").last).to_have_text("")
-        _sample_row(page, "Normal_A").click()
-        with page.expect_response("**/api/samples/save") as third:
-            _sample_action(page, "排除").click()
-        assert third.value.ok
-        expect(_sample_row(page, "Tumor_A").locator("td").last).to_have_text("Tumor")
-        assert {
-            row.raw_stem: (row.sample_role, row.group, row.excluded)
-            for row in load_sample_metadata(source)
-        } == {"Tumor_A": ("qc", "Tumor", False), "Normal_A": ("sample", "", True)}
-
-        other.reload()
-        expect(other.locator("#t-role-summary")).to_have_text("QC 1 · 排除 1")
-        expect(other.locator("#t-group-summary .group-chip")).to_have_text("Tumor 1")
+        other.locator("#sample-editForm .primary").click()
+        assert _finish(other) == {"Tumor_A": {"group": "Tumor"}}
+        saved = {r.raw_stem: r for r in load_sample_metadata(source)}
+        assert saved["Normal_A"].sample_role == "qc"
+        assert saved["Tumor_A"].group == "Tumor"
+        expect(other.locator("#t-role-summary")).to_have_text("Sample 1 · QC 1")
     finally:
         other.close()
 
@@ -926,28 +894,18 @@ def test_reopening_the_sample_editor_reads_other_tabs_confirmed_annotations(
     try:
         other.goto(page.url)
         other.locator("#t-samples-edit").click()
-        tumor = _sample_row(other, "Tumor_A")
-        normal = _sample_row(other, "Normal_A")
-        expect(tumor.locator("td").nth(1)).to_have_text("Acquired Tumor_A")
-        expect(normal.locator("td").nth(2)).to_have_text("Blank")
-        expect(normal).not_to_have_class(re.compile(r"\bexcluded\b"))
-        other.get_by_role("button", name="完成", exact=True).click()
+        tumor = _family(other, "Tumor_A")
+        normal = _family(other, "Normal_A")
+        expect(normal.locator("select")).to_have_value("blank")
+        tumor.locator(".single").click()
+        expect(other.locator("#sample-sub")).to_contain_text("Acquired Tumor_A")
+        other.locator("#sample-closeEdit").click()
+        other.keyboard.press("Escape")
 
         page.locator("#t-samples-edit").click()
-        _sample_row(page, "Tumor_A").click()
-        with page.expect_response("**/api/samples/save") as role_save:
-            _sample_action(page, "QC").click()
-        assert role_save.value.ok
-        _sample_row(page, "Tumor_A").click()
-        page.locator("#sample-group").fill("Tumor")
-        with page.expect_response("**/api/samples/save") as group_save:
-            page.locator("#sample-apply-group").click()
-        assert group_save.value.ok
-        _sample_row(page, "Normal_A").click()
-        with page.expect_response("**/api/samples/save") as exclusion_save:
-            _sample_action(page, "排除").click()
-        assert exclusion_save.value.ok
-
+        page.locator("#sample-query").fill("Tumor")
+        page.locator("#sample-applyKw").click()
+        _finish(page)
         held = []
         other.route("**/api/samples/preview", lambda route: held.append(route))
         with other.expect_request("**/api/samples/preview"):
@@ -955,10 +913,9 @@ def test_reopening_the_sample_editor_reads_other_tabs_confirmed_annotations(
         expect(other.locator("#sample-editor")).not_to_be_visible()
         held.pop().continue_()
         other.unroute("**/api/samples/preview")
-        expect(normal).to_have_class(re.compile(r"\bexcluded\b"))
-        expect(tumor.locator("td")).to_have_text(
-            ["Tumor_A", "Acquired Tumor_A", "QC", "Tumor"]
-        )
+        expect(normal.locator("input")).not_to_be_checked()
+        expect(tumor.locator("input")).to_be_checked()
+        expect(tumor.locator(".byHand")).to_have_text("Tumor")
 
         exported = tmp_path / "samples.tsv"
         other.locator("#sample-export").click()
@@ -972,52 +929,10 @@ def test_reopening_the_sample_editor_reads_other_tabs_confirmed_annotations(
         } == {"Tumor_A": ("Acquired Tumor_A", 1), "Normal_A": ("Acquired Normal_A", 2)}
 
         other.get_by_role("button", name="完成", exact=True).click()
-        expect(other.locator("#t-role-summary")).to_have_text("QC 1 · 排除 1")
+        expect(other.locator("#t-role-summary")).to_have_text("Sample 1 · 排除 1")
         expect(other.locator("#t-group-summary .group-chip")).to_have_text("Tumor 1")
     finally:
         other.close()
-
-
-def test_group_chips_select_and_clear_groups(
-    workbench, config_dir, tmp_path, monkeypatch
-):
-    page = workbench
-    install_fake_raw_headers(monkeypatch)
-    batch = tmp_path / "raw"
-    _placeholder_batch(batch, ("Ctrl_1", "Ctrl_2", "Exp-1", "Exp-2", "TumorBC101_DNA"))
-    _relist_samples(page)
-    expect(page.locator("#t-role-summary")).to_have_text(
-        "Sample 5", timeout=BACKGROUND_JOB_TIMEOUT_MS
-    )
-    page.locator("#t-samples-edit").click()
-    chips = page.locator("#sample-groups .group-chip")
-    expect(page.locator("#sample-actions")).to_be_hidden()
-
-    page.locator("#sample-keywords").fill("Ctrl, Exp")
-    with page.expect_response(lambda r: r.url.endswith("/api/samples/save")):
-        page.get_by_role("button", name="依關鍵字分組", exact=True).click()
-    expect(chips).to_have_text(["Ctrl 2", "Exp 2", "未分組 1"])
-
-    chips.filter(has_text="未分組").click()
-    expect(page.locator("#sample-selection")).to_have_text("已選 1")
-    expect(_sample_row(page, "TumorBC101_DNA")).to_have_class(re.compile("selected"))
-
-    chips.filter(has_text="Ctrl").click()
-    expect(page.locator("#sample-rows tr.selected")).to_have_count(2)
-    with page.expect_response(lambda r: r.url.endswith("/api/samples/save")):
-        _sample_action(page, "清空組別").click()
-    expect(chips).to_have_text(["Exp 2", "未分組 3"])
-    expect(page.locator("#sample-actions")).to_be_hidden()
-    assert {
-        row.raw_stem: row.group
-        for row in load_sample_metadata(sample_annotations_path(config_dir, batch))
-    } == {
-        "Ctrl_1": "",
-        "Ctrl_2": "",
-        "Exp-1": "Exp",
-        "Exp-2": "Exp",
-        "TumorBC101_DNA": "",
-    }
 
 
 def test_both_flows_share_roles_and_exclusions(
@@ -1035,13 +950,12 @@ def test_both_flows_share_roles_and_exclusions(
     checklist = page.locator("#target-checklist")
     page.locator("#t-samples-edit").click()
     editor = page.locator("#sample-editor")
-    _sample_row(page, "NormalBC1_DNA").click()
-    with page.expect_response(lambda r: r.url.endswith("/api/samples/save")):
-        _sample_action(page, "Blank").click()
-    _sample_row(page, "TumorBC2_DNA").click()
-    with page.expect_response(lambda r: r.url.endswith("/api/samples/save")):
-        _sample_action(page, "排除").click()
-    expect(_sample_row(page, "TumorBC2_DNA")).to_have_class(re.compile("excluded"))
+    page.locator("#sample-all").check()
+    _family(page, "NormalBC1_DNA").locator(".single").click()
+    page.locator("#sample-type").select_option("Blank")
+    page.locator("#sample-editForm .primary").click()
+    _family(page, "TumorBC2_DNA").locator(".single").click()
+    page.locator("#sample-keepOne").click()
     exported = tmp_path / "exported.tsv"
     editor.get_by_role("button", name="匯出樣本表", exact=True).click()
     page.locator("#path-dialog-value").fill(str(exported))
@@ -1052,7 +966,7 @@ def test_both_flows_share_roles_and_exclusions(
         exported_rows["NormalBC1_DNA"].sample_role,
         exported_rows["TumorBC2_DNA"].excluded,
     ) == ("blank", True)
-    page.keyboard.press("Escape")
+    _finish(page)
     expect(page.locator("#t-role-summary")).to_have_text(
         "Sample 1 · QC 1 · Blank 1 · 排除 1"
     )
@@ -1074,10 +988,10 @@ def test_both_flows_share_roles_and_exclusions(
         timeout=BACKGROUND_JOB_TIMEOUT_MS,
     )
     page.locator("#samples-edit").click()
-    expect(_sample_row(page, "TumorBC2_DNA")).to_have_class(re.compile("excluded"))
-    expect(_sample_row(page, "NormalBC1_DNA").locator("td").nth(2)).to_have_text(
-        "Blank"
-    )
+    expect(_family(page, "TumorBC2_DNA").locator("input")).not_to_be_checked()
+    _family(page, "NormalBC1_DNA").locator(".single").click()
+    expect(page.locator("#sample-type")).to_have_value("blank")
+    page.locator("#sample-closeEdit").click()
     page.keyboard.press("Escape")
     expect(page.locator("#untargeted-checklist")).to_contain_text(
         "排除的樣本1 個：TumorBC2_DNA"
@@ -1149,19 +1063,9 @@ def test_groups_set_in_sample_info_reach_the_run_and_colour_review(
     )
     expect(page.locator("#t-group-summary")).to_be_hidden()
     page.locator("#t-samples-edit").click()
-    expect(page.locator("#sample-groups .group-chip")).to_have_text(["未分組 3"])
-    page.locator("#sample-keywords").fill("tumor")
-    with page.expect_response(lambda r: r.url.endswith("/api/samples/save")):
-        page.locator("#sample-keywords").press("Enter")
-    expect(page.locator("#sample-selection")).to_have_text("未對到關鍵字 1")
-    expect(_sample_row(page, "NormalBC101_DNA")).to_have_class(re.compile("selected"))
-    page.locator("#sample-group").fill("Normal")
-    with page.expect_response(lambda r: r.url.endswith("/api/samples/save")):
-        page.locator("#sample-group").press("Enter")
-    expect(page.locator("#sample-rows tr[data-stem] td:last-child")).to_have_text(
-        ["Normal", "tumor", "tumor"]
-    )
-    page.keyboard.press("Escape")
+    page.locator("#sample-query").fill("tumor, Normal")
+    page.locator("#sample-applyKw").click()
+    _finish(page)
     chips = page.locator("#t-group-summary .group-chip")
     expect(chips).to_have_text(["Normal 1", "tumor 2"])
     assert {
@@ -1420,7 +1324,7 @@ def test_an_edit_during_the_background_header_read_is_kept_and_read_again(
         page.evaluate(
             """async () => {
             const {sampleMetadata} = await import('/assets/analysis_samples.js');
-            sampleMetadata.edit('targeted', ['Tumor_1'], {group: 'Tumor'});
+            sampleMetadata.edit('targeted', {Tumor_1:{group: 'Tumor'}});
         }"""
         )
     held.pop().continue_()
@@ -1453,22 +1357,13 @@ def test_samples_are_chosen_and_given_a_role_from_the_keyboard(
         "Sample 4", timeout=BACKGROUND_JOB_TIMEOUT_MS
     )
     page.locator("#t-samples-edit").click()
-    selected = page.locator("#sample-rows tr.selected td:first-child")
-    expect(page.locator("#sample-filter")).to_be_visible()
-    page.locator("#sample-filter").focus()
-    page.keyboard.press("Tab")
-    expect(page.locator("#sample-table")).to_be_focused()
-    page.keyboard.press("ArrowDown")
-    page.keyboard.press("ArrowDown")
-    page.keyboard.press("Shift+ArrowDown")
-    expect(selected).to_have_text(["S2", "S3"])
-    with page.expect_response(lambda r: r.url.endswith("/api/samples/save")):
-        page.keyboard.press("2")
-    expect(_sample_row(page, "S3").locator("td").nth(2)).to_have_text("QC")
-    page.keyboard.press("ArrowDown")
-    expect(selected).to_have_text(["S4"])
-    page.keyboard.press("Escape")
-    expect(selected).to_have_count(0)
     expect(page.locator("#sample-editor")).to_be_visible()
+    page.get_by_role("checkbox", name="全選樣本").press("Space")
+    expect(page.locator("#sample-stats")).to_contain_text("分析 4")
+    page.get_by_role("button", name="編輯 S3").press("Enter")
+    page.locator("#sample-type").press("ArrowDown")
+    page.locator("#sample-editForm .primary").press("Enter")
+    expect(page.locator("#sample-note")).to_contain_text("QC 1")
     page.keyboard.press("Escape")
     expect(page.locator("#sample-editor")).to_be_hidden()
+    assert not sample_annotations_path(config_dir, batch).exists()

@@ -553,8 +553,7 @@ class AnalysisWorkspace:
         return edit_batch_samples(
             self.config_dir,
             Path(raw_dir),
-            values.get("stems"),
-            values.get("changes"),
+            values.get("edits"),
             dll_dir=Path(values["dll_dir"]) if values.get("dll_dir") else None,
             sequence_source=Path(values["sequence_source"])
             if values.get("sequence_source")
