@@ -2,6 +2,8 @@
 
 import csv
 import json
+import sqlite3
+from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
 
@@ -25,6 +27,7 @@ from xic_extractor.discovery.delta_mass_neutral_loss import (
     read_neutral_loss_evidence,
 )
 from xic_extractor.discovery.settings import DiscoverySettings
+from xic_extractor.discovery.store import DISCOVERY_ARTIFACT_NAME
 from xic_extractor.peak_detection.cid_nl_method_assessment import (
     CidNlCandidateInterval,
 )
@@ -363,3 +366,23 @@ def test_batch_cli_answers_each_candidate_without_manual_scan_selection(
         for p in discovery.rglob("*")
         if p.is_file()
     }
+
+    with closing(sqlite3.connect(discovery / DISCOVERY_ARTIFACT_NAME)) as db, db:
+        db.execute(
+            "UPDATE delta_mass_run "
+            "SET method=json_set(method,'$.neutral_loss',json(?))",
+            (json.dumps({"tag": "saved-loss", "neutral_loss_da": 20.0}),),
+        )
+    (reread,) = acquisition.acquire_delta_mass_review(
+        discovery,
+        candidate_ids=[ids[0]],
+        raw_directory=raw,
+        dll_directory=tmp_path,
+        use_method_nl=True,
+    ).candidates
+    assert [(n.tag, n.status) for n in reread.neutral_losses] == [
+        ("saved-loss", "supported"),
+        ("saved-loss", "supported"),
+        ("saved-loss", "no_ms2"),
+    ]
+    assert {s.scan_number for s in reread.spectra} == {11, 12}

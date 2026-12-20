@@ -145,6 +145,7 @@ def _prepare_delta_mass_curves(
         candidate_ids=(candidate_id,),
         raw_directory=raw_dir,
         dll_directory=dll_dir,
+        use_method_nl=True,
     )
     (candidate,) = review.candidates
     item = render_candidate(

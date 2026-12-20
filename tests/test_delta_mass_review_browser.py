@@ -27,14 +27,14 @@ pytest_plugins = ("tests.browser_diagnostics",)
 
 
 def _mount(page, source, index=0):
-    """Mount one candidate in result mode, as Workbench shows a selected item."""
+    """Mount one candidate in curves mode, as Workbench shows a selected item."""
     css = files("xic_inspector.rendering").joinpath("assets", "inspector.css")
     page.set_content('<div id="host"></div>')
     page.add_style_tag(content=css.read_text("utf-8"))
     page.add_script_tag(content=INSPECTOR_JS)
     page.evaluate(
         "payload => XicInspector.mount("
-        "document.getElementById('host'), payload, {mode:'result'})",
+        "document.getElementById('host'), payload, {mode:'curves'})",
         review_payload(source, index),
     )
     return page.locator(".dm-review")
@@ -132,6 +132,11 @@ def test_nl_result_opens_exact_support_without_scan_search(review_page, tmp_path
                 && box.x+box.width<=svg.viewBox.baseVal.width;
         }""")
     expect(root.locator(".dm-xic [data-nl-boundary]")).to_have_count(2)
+    chart = root.locator(".dm-xic svg")
+    start, end = (
+        float(chart.get_attribute(f"data-domain-{edge}")) for edge in ("start", "end")
+    )
+    assert 1.0 < start < 1.8 and 2.2 < end < 3.0
     root.get_by_role("button", name="下一筆支持").click()
     expect(root.locator("[data-spectrum-scan]")).to_have_attribute(
         "data-spectrum-scan", "22"
@@ -139,12 +144,125 @@ def test_nl_result_opens_exact_support_without_scan_search(review_page, tmp_path
     expect(root.locator(".dm-ms2-meta")).to_contain_text("37.5%")
     expect(root.get_by_label("MS2 scan", exact=True)).to_have_count(0)
     expect(root.get_by_label("顯示 RT 起點")).to_have_count(0)
+    root.get_by_role("button", name="關閉 MS2").click()
+    expect(root.locator("[data-spectrum-scan]")).to_have_count(0)
+    root.locator(".dm-xic rect[data-ms2-scan='22']").click()
+    expect(root.locator("[data-spectrum-scan]")).to_have_attribute(
+        "data-spectrum-scan", "22"
+    )
     root = _mount(page, source, 1)
     expect(root.locator("[data-spectrum-scan]")).to_have_count(0)
     expect(root.locator("[data-nl-header]")).to_have_count(0)
     expect(root.get_by_role("button", name="下一筆支持")).not_to_be_visible()
     page.set_viewport_size({"width": 420, "height": 900})
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+def test_positions_without_support_say_whether_ms2_existed(review_page, tmp_path):
+    root = _mount(review_page, write_nl_review(tmp_path))
+    cells = root.locator(".dm-nl-td")
+    expect(cells.nth(1)).to_have_text("無相關 MS2")
+    expect(cells.nth(2)).to_have_text("未見支持")
+
+
+def test_a_position_without_a_measured_mz_is_shown_as_configured(review_page, tmp_path):
+    candidate = review_fixture().candidates[0]
+    first, *rest = candidate.positions
+    candidate = replace(
+        candidate, positions=(replace(first, feature_mz=None, observed_mz=None), *rest)
+    )
+    source = tmp_path / "unmeasured.json"
+    write_delta_mass_review(DeltaMassReview("saved", (candidate,)), source)
+    rows = _mount(review_page, source).locator(".dm-pos-row")
+    expect(rows.nth(0).locator("td").nth(1)).to_have_text("設定 100")
+    expect(rows.nth(1).locator("td").nth(1)).to_have_text("103.000321")
+
+
+def _line_opacities(root):
+    return root.locator(".dm-xic polyline").evaluate_all(
+        "lines => lines.map(line => Number(line.style.opacity))"
+    )
+
+
+def test_pinning_works_from_chart_row_and_keyboard_without_moving_the_page(
+    review_page, tmp_path
+):
+    page = review_page
+    root = _mount(page, write_nl_review(tmp_path))
+    chart, pinned = root.locator(".dm-xic svg"), root.locator(".dm-pos-row.is-pinned")
+    unpin = root.locator(".dm-unpin")
+    table_top = root.locator(".dm-pos-table").bounding_box()["y"]
+
+    def leave():
+        page.mouse.move(2, 2)
+
+    x, y = chart.evaluate("""svg => {
+        const point = svg.querySelectorAll('polyline')[2].points[2];
+        const at = new DOMPoint(point.x, point.y + 28)
+            .matrixTransform(svg.getScreenCTM());
+        return [at.x, at.y];
+    }""")
+    page.mouse.click(x, y)
+    leave()
+    expect(pinned).to_have_count(1)
+    assert root.locator(".dm-pos-table").bounding_box()["y"] == table_top
+    page.keyboard.press("Escape")
+    expect(pinned).to_have_count(0)
+
+    root.locator(".dm-pos-row").nth(1).locator("td").nth(1).click()
+    leave()
+    expect(pinned).to_contain_text("partner")
+    dimmed = _line_opacities(root)
+    assert dimmed[1] > dimmed[0] == dimmed[2]
+    root.get_by_text("詳細資料", exact=True).click()
+    assert _line_opacities(root) == dimmed
+    unpin.click()
+    expect(pinned).to_have_count(0)
+    root.locator(".dm-pos-row").nth(1).locator("td").nth(1).click()
+    page.keyboard.press("Escape")
+    expect(pinned).to_have_count(0)
+
+    root.get_by_role("button", name="third", exact=True).press("Enter")
+    expect(pinned).to_contain_text("third")
+
+
+def test_the_candidate_peak_is_marked_until_one_position_is_focused(
+    review_page, tmp_path
+):
+    page = review_page
+    root = _mount(page, write_nl_review(tmp_path))
+    peak = root.locator("[data-dm-candidate-peak]")
+    expect(peak).to_be_visible()
+    expect(peak.locator("[data-dm-apex='2']")).to_have_count(1)
+    root.locator(".dm-pos-row").nth(0).hover()
+    expect(peak.locator("rect")).to_be_hidden()
+    expect(root.locator("[data-dm-bound='0']")).to_be_visible()
+
+
+def test_the_readout_names_a_real_scan_and_leaves_with_focus(review_page, tmp_path):
+    page = review_page
+    root = _open(page, tmp_path)
+    chart, tooltip = root.locator(".dm-xic svg"), root.locator(".dm-tooltip")
+    x, y = chart.evaluate("""svg => {
+        const d = svg.dataset, at = new DOMPoint(
+            +d.chartLeft + 0.7 * +d.chartWidth, +d.chartTop + 0.6 * +d.chartHeight
+        ).matrixTransform(svg.getScreenCTM());
+        return [at.x, at.y];
+    }""")
+    page.mouse.move(x, y)
+    expect(tooltip.locator("strong")).to_have_text("RT 2.1 min")
+    assert chart.evaluate("""svg => {
+        const dot = svg.querySelector('[data-dm-focus-dot]');
+        const cx = dot.getAttribute('cx'), cy = dot.getAttribute('cy');
+        return [...svg.querySelectorAll('polyline')].some(line =>
+            [...line.points].some(p => Math.hypot(p.x - cx, p.y - cy) < .01));
+    }""")
+    page.mouse.move(2, 2)
+    chart.focus()
+    chart.press("ArrowRight")
+    expect(tooltip).to_be_visible()
+    root.get_by_text("詳細資料", exact=True).focus()
+    expect(tooltip).to_be_hidden()
 
 
 def _open(page, tmp_path):
@@ -342,6 +460,48 @@ def test_narrow_layout_keeps_positions_together(review_page, tmp_path, with_nl):
         root.locator(".dm-xic svg").evaluate("svg => svg.viewBox.baseVal.height") == 280
     )
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+def test_split_view_shows_observed_and_expected_envelope_values(review_page, tmp_path):
+    from xic_extractor.evidence.pt_envelope import PtEnvelopeComparison
+
+    candidate = review_fixture().candidates[0]
+    base = candidate.positions[0]
+    deltas = {"base": 0.0, "plus_1": 1.002111, "plus_2": 2.002271, "plus_4": 4.005214}
+    candidate = replace(
+        candidate,
+        positions=tuple(
+            replace(
+                base,
+                label=label,
+                delta_da=delta,
+                expected_mz=808.146532 + delta,
+                feature_mz=808.146532 + delta,
+            )
+            for label, delta in deltas.items()
+        ),
+        neutral_losses=tuple(
+            NlPositionResult(label, "DNA_dR", 116.0474, "incomplete", (), ())
+            for label in deltas
+        ),
+        envelope=PtEnvelopeComparison(
+            "available",
+            model="Pt+C",
+            carbon_count=27,
+            spread=1.079,
+            core_scan_count=55,
+            observed_relative=(1.0, 1.28, 1.07, 0.27),
+            expected_relative=(1.0, 1.32, 1.11, 0.26),
+        ),
+    )
+    source = tmp_path / "split.json"
+    write_delta_mass_review(DeltaMassReview("saved", (candidate,)), source)
+    review_page.set_viewport_size({"width": 577, "height": 900})
+    root = _mount(review_page, source)
+    assert root.locator(".dm-pos-scroll").evaluate(
+        "box => box.scrollWidth <= box.clientWidth"
+    )
+    expect(root.locator(".dm-env-values").nth(1)).to_have_text("128 / 132")
 
 
 def test_missing_xic_and_failed_ms2_remain_unavailable_not_negative(
