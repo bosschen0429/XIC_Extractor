@@ -40,18 +40,24 @@ def istd_rt(sample: str) -> float:
 def judged_curves() -> dict[
     tuple[str, str], tuple[tuple[float, ...], tuple[float, ...]]
 ]:
-    """Each sample's traces; the counted Analyte peak carries one raw spike."""
+    """Each sample's traces; the counted Analyte peak carries one raw spike.
+
+    Where Analyte is not counted its only peak elutes away from the ISTD, and the
+    blank recorded no signal for it.
+    """
     curves = {}
     for sample in SAMPLES:
         apex = istd_rt(sample)
-        counted = list(_peak(apex + 0.05, 4000.0))
-        counted[_RT.index(round(apex + 0.05, 6))] = SPIKE
         curves[sample, "ISTD"] = (_RT, _peak(apex, 20000.0))
         curves[sample, "Steady"] = (_RT, _peak(apex, 8000.0))
-        curves[sample, "Analyte"] = (
-            _RT,
-            tuple(counted) if sample == COUNTED_SAMPLE else (0.0,) * len(_RT),
-        )
+        if sample == COUNTED_SAMPLE:
+            signal = list(_peak(apex + 0.05, 4000.0))
+            signal[_RT.index(round(apex + 0.05, 6))] = SPIKE
+        elif sample == "Blank_01":
+            signal = [0.0] * len(_RT)
+        else:
+            signal = list(_peak(apex + 0.5, 3000.0))
+        curves[sample, "Analyte"] = (_RT, tuple(signal))
     return curves
 
 
@@ -105,9 +111,9 @@ def write_review_workbook(path: Path, *, curves: bool = True) -> Path:
             row = [apex + 0.05, 55.5, apex - 0.05, apex + 0.15]
             row += ["ISTD 確認", "無 MS2、峰形不完整", "TRUE"]
         elif sample == UNRECORDED_SAMPLE:
-            row = ["ND", "ND", "ND", "ND", "未符方法條件", None, None]
+            row = ["ND", "ND", "ND", "ND", "偏離 ISTD 位置", None, None]
         else:
-            row = ["ND", "ND", "ND", "ND", "未符方法條件", None, "FALSE"]
+            row = ["ND", "ND", "ND", "ND", "偏離 ISTD 位置", None, "FALSE"]
         results.append([sample, group, "Analyte", *row])
     metadata = book.create_sheet("Run Metadata")
     metadata.append(["Key", "Value"])

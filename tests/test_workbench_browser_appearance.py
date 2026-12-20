@@ -176,7 +176,7 @@ def test_targeted_labels_to_check_are_readable(workbench, tmp_path, theme):
     for selector in (
         ".tgr-chip",
         ".tgr-unknown",
-        ".tgr-r-note b",
+        ".tgr-doubt .tgr-r-value",
         ".tgr-reason b",
         ".tgr-method",
         '.tgr-t[aria-current="true"]',

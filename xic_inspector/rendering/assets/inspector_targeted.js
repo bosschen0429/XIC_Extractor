@@ -6,7 +6,7 @@
     saved: () => '這筆結果沒有保存曲線。',
   };
   const EVIDENCE_STATUS = {matched: '符合', not_matched: '不符合', not_acquired: '沒有 MS2', not_evaluated: '未評估', TRUE: '是', FALSE: '否', pass: '通過', fail: '未通過'};
-  const THUMB = {width: 136, height: 44};
+  const THUMB = {width: 136, height: 42};
 
   function mountReview(container, batch, host) {
     const esc = text => String(text).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'})[c]);
@@ -149,19 +149,8 @@
       return `<svg viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" class="${s.counted === true ? '' : 'tgr-off'} ${m.isIstd ? 'tgr-as-istd' : ''}" aria-hidden="true">${marks}</svg>`;
     }
 
-    function nameHtml(name) {
-      if (name.length <= 20) return `<span class="tgr-head">${esc(name)}</span>`;
-      const mark = Math.max(name.lastIndexOf('_'), name.lastIndexOf('-'));
-      const cut = mark > 0 && name.length - mark <= 10 ? mark : name.length - 7;
-      return `<span class="tgr-head">${esc(name.slice(0, cut))}</span><span class="tgr-tail">${esc(name.slice(cut))}</span>`;
-    }
-    function noteHtml(s) {
-      const parts = [];
-      if (s.counted !== true && s.basis) parts.push(s.look.includes(s.basis) ? `<b>${esc(s.basis)}</b>` : esc(s.basis));
-      for (const label of s.look) if (label !== s.basis || s.counted === true) parts.push(`<b>${esc(label)}</b>`);
-      if (s.istd?.look.length) parts.push(`<b>ISTD ${esc(s.istd.look.join('、'))}</b>`);
-      return parts.join('、');
-    }
+    const nameHtml = name => esc(name).replace(/[_-]/g, '$&<wbr>');
+    const doubted = s => [...s.look, ...(s.istd?.look.length ? [`ISTD ${s.istd.look.join('、')}`] : []), ...(s.counted === null ? ['未記錄判定'] : [])];
     function methodHtml(cfg) {
       const low = cfg['RT min'], high = cfg['RT max'];
       return [
@@ -174,8 +163,8 @@
     }
 
     function renderRail() {
-      const item = t => `<button type="button" class="tgr-t" data-target="${esc(t.label)}" aria-current="${t.label === state.target}" title="${esc(t.label)}">
-        <span class="tgr-dot ${t.focus.length ? 'tgr-look' : ''}"></span><span class="tgr-name">${t.isIstd && t.focus.length ? '<small>ISTD</small>' : ''}${esc(t.label)}</span>
+      const item = t => `<button type="button" class="tgr-t" data-target="${esc(t.label)}" aria-current="${t.label === state.target}">
+        <span class="tgr-dot ${t.focus.length ? 'tgr-look' : ''}"></span><span class="tgr-name">${t.isIstd && t.focus.length ? '<small>ISTD</small>' : ''}${nameHtml(t.label)}</span>
         <span class="tgr-frac">${t.counted}/${t.total}</span></button>`;
       rail.innerHTML = railSections.map(([title, list], index) =>
         `<h2><span>${title}</span>${index ? '' : '<span>計入</span>'}</h2>${list.map(item).join('')}`).join('');
@@ -197,9 +186,9 @@
       const rowHtml = s => {
         const picture = s.curve && s.ref !== null ? thumb(m, s, half, tops)
           : s.area !== null ? `<i class="tgr-bar" style="width:${Math.max(2, s.area / widest * 100).toFixed(1)}%"></i>` : '';
-        const note = noteHtml(s);
-        return `<button type="button" class="tgr-row ${s.counted === true ? '' : 'tgr-off'}" data-sample="${esc(s.name)}" aria-current="${s.name === state.sample}" title="${esc(s.title)}">
-          <span class="tgr-r-text"><span class="tgr-r-name">${first.has(s.name) ? '<i class="tgr-dot tgr-look"></i>' : ''}${nameHtml(s.title)}</span>${note ? `<span class="tgr-r-note">${note}</span>` : ''}</span>
+        const doubts = doubted(s);
+        return `<button type="button" class="tgr-row ${s.counted === true ? '' : 'tgr-off'} ${doubts.length ? 'tgr-doubt' : ''}" data-sample="${esc(s.name)}" aria-current="${s.name === state.sample}" title="${esc(doubts.join('、'))}">
+          <span class="tgr-dot ${first.has(s.name) ? 'tgr-look' : ''}"></span><span class="tgr-name">${nameHtml(s.title)}</span>
           <span class="tgr-r-thumb">${picture}</span><span class="tgr-r-value">${valueText(s)}</span></button>`;
       };
       const sections = m.groups.map(([name, list]) => [name, list.filter(s => shown.has(s))]).filter(([, list]) => list.length);
@@ -512,6 +501,8 @@
         const at = plot.panels[0];
         if (reading) showReading(reading.index + step, reading.panel);
         else showReading(at.raw.reduce((best, value, i) => i >= at.a && i < at.b && value > at.raw[best] ? i : best, at.a));
+      } else if (step && !root.contains(el) && el !== document.body) {
+        return;
       } else if (event.key === 'ArrowLeft') {
         rail.querySelector('.tgr-t[aria-current="true"]')?.focus();
       } else if (event.key === 'ArrowRight') {

@@ -92,9 +92,18 @@ def test_result_opens_on_the_sample_to_check_with_every_saved_xic_in_view(
             for sample in SAMPLES
         ]
     )
-    expect(
-        page.locator(f'.tgr-row[data-sample="{COUNTED_SAMPLE}"] .tgr-r-note')
-    ).to_have_text("無 MS2、峰形不完整")
+    marked = {
+        sample: rows.locator(".tgr-r-value")
+        .nth(index)
+        .evaluate("node => getComputedStyle(node).backgroundColor")
+        for index, sample in enumerate(SAMPLES)
+    }
+    plain = marked.pop("Tumor_01")
+    assert {sample for sample, colour in marked.items() if colour != plain} == {
+        COUNTED_SAMPLE,
+        UNRECORDED_SAMPLE,
+    }
+    expect(page.locator(".tgr-samples")).not_to_contain_text("峰形不完整")
     detail = page.locator(".tgr-detail")
     expect(detail.locator(".tgr-d-head")).to_have_text(
         re.compile(rf"{COUNTED_SAMPLE}\s*計入\s*ISTD 確認 · 無 MS2、峰形不完整")

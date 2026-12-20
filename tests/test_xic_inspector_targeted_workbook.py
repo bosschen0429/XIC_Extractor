@@ -620,6 +620,29 @@ def test_review_preserves_group_colors_when_workbook_rows_are_reordered(tmp_path
     assert by_sample["S5"] == "var(--group-other)"
 
 
+@pytest.mark.parametrize("chosen", ["curves", "folder"])
+def test_choosing_the_curve_file_or_its_folder_opens_the_result(workbook, chosen):
+    curves = save_judged_curves(workbook, _JUDGED)
+
+    with workbench_client(review_workspace()) as request:
+        page, _, item = _open_target(
+            request, curves if chosen == "curves" else workbook.parent
+        )
+
+    assert page["source"] == str(workbook)
+    assert item["saved_curves"]["state"] == "saved"
+
+
+def test_a_curve_file_without_its_result_names_the_file_to_open(workbook):
+    curves = save_judged_curves(workbook, _JUDGED)
+    workbook.unlink()
+
+    with workbench_client(review_workspace()) as request:
+        status, refused, _ = request("/api/open", {"source": str(curves)})
+
+    assert (status, workbook.name in refused["error"]) == (400, True)
+
+
 def test_first_look_counts_study_samples_and_names_the_rest(tmp_path):
     path = _written_workbook(
         tmp_path,
