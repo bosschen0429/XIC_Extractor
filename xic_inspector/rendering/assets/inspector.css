@@ -124,8 +124,8 @@
 .xic-inspector .tgt-table tr.focus .tgt-badge { margin-left:0.5rem; }
 .xic-inspector .tgt-istd { color:var(--muted); }
 .xic-inspector .tgt-istd .tgt-badge { display:block;width:fit-content;margin:0.25rem auto 0; }
-.xic-inspector .tgt-method, .xic-inspector .tgt-provenance { border-top:1px solid var(--line);padding:0.875rem 0; }
-.xic-inspector .tgt-method summary, .xic-inspector .tgt-provenance summary { cursor:pointer;font-size:0.875rem;color:var(--muted);font-weight:600; }
+.xic-inspector .tgt-method { border-top:1px solid var(--line);padding:0.875rem 0; }
+.xic-inspector .tgt-method summary { cursor:pointer;font-size:0.875rem;color:var(--muted);font-weight:600; }
 
     @media(max-width:760px) {.xic-inspector .tgt-review { padding:0.875rem 0.375rem; }
 .xic-inspector .tgt-facts { grid-template-columns:1fr; }

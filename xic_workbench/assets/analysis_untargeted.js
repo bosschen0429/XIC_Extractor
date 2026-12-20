@@ -467,7 +467,7 @@ function renderDeltaCard() {
   if (!methodDraft.dmOn) return body.replaceChildren();
   const editor = deltaMassEditor({
     ions: methodDraft.ions,
-    base: "基準＝最輕的離子（Δ 0）；質量差只能 ≥ 0",
+    base: "基準＝最輕的離子（Δ 0）",
     baseMz: null,
     charges: methodDraft.source.overrides?.charges || [1],
     allowNegative: false,

@@ -61,24 +61,14 @@ def test_overview_summarizes_decisions_not_numeric_availability():
     assert (overview.sample_count, overview.result_count) == (2, 4)
     assert [target.label for target in overview.targets] == ["ISTD", "Analyte"]
     istd, analyte = overview.targets
-    assert (
-        analyte.counted,
-        analyte.median_area,
-        analyte.rt_min,
-    ) == (0, None, None)
-    assert (
-        istd.counted,
-        istd.median_area,
-        istd.rt_min,
-        istd.rt_max,
-    ) == (2, 50, 9, 9.2)
+    assert (analyte.counted, analyte.total) == (0, 2)
+    assert (istd.counted, istd.total) == (2, 2)
 
 
 def test_overview_does_not_infer_missing_legacy_decisions():
     row = _rows()[0] | {"Counted Detection": None}
     overview = summarize_targeted_results([row], istd_targets=set())
     assert overview.count_unknown == 1
-    assert overview.targets[0].median_area is None
     empty = summarize_targeted_results([], istd_targets=set())
     assert empty.result_count == 0
     assert empty.targets == ()

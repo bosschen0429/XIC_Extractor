@@ -302,21 +302,15 @@ def test_targeted_reports_sequence_warnings_before_analysis_and_after_reload(
     )
     page.locator("#targeted-start").click()
     try:
-        expect(page.locator("#target-samples-conflicts")).to_contain_text(
-            "序號 7 出現 2 次"
-        )
+        expect(page.locator("#t-samples-conflicts")).to_contain_text("序號 7 出現 2 次")
         page.reload()
         expect(page.locator("body")).not_to_have_class("booting")
-        expect(page.locator("#target-samples-conflicts")).to_contain_text(
-            "序號 7 出現 2 次"
-        )
+        expect(page.locator("#t-samples-conflicts")).to_contain_text("序號 7 出現 2 次")
     finally:
         release.set()
     expect(page.locator("#target-result")).to_be_visible()
     page.reload()
-    expect(page.locator("#target-samples-conflicts")).to_contain_text(
-        "序號 7 出現 2 次"
-    )
+    expect(page.locator("#t-samples-conflicts")).to_contain_text("序號 7 出現 2 次")
     (raw / "Blank_bad.raw").touch()
     page.locator("#targeted-start").click()
     expect(page.locator("#analysis-job-title")).to_contain_text("執行失敗")
@@ -332,7 +326,9 @@ def test_targeted_reports_sequence_warnings_before_analysis_and_after_reload(
     )
     page.locator("#targeted-start").click()
     expect(page.locator("#target-result")).to_be_visible()
-    expect(page.locator("#target-samples-conflicts")).to_contain_text("Blank_bad.raw")
+    expect(page.locator("#t-samples-conflicts")).to_contain_text("Blank_bad.raw")
+    page.locator("#target-new").click()
+    expect(page.locator("#t-samples-conflicts")).to_be_hidden()
 
 
 def test_template_batch_folder_reads_as_unselected_and_still_saves(

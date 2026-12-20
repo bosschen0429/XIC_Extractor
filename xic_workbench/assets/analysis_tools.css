@@ -263,18 +263,6 @@
   width: 13em;
   height: 2.125rem;
 }
-@media (max-width: 760px) {
-  .target-bulk {
-    flex: 1 1 100%;
-  }
-  .target-bulk label {
-    flex: 1 1 8rem;
-  }
-  .target-bulk input {
-    width: 100%;
-    min-width: 0;
-  }
-}
 #target-table {
   position: relative;
 }
@@ -575,7 +563,6 @@
   white-space: normal;
 }
 .ms-replay .mr-names .num { text-align: right; }
-.ms-replay .timeline-table td.mr-high,
 .ic-detail .ic-low {
   color: var(--danger);
   background: var(--danger-soft);
@@ -585,36 +572,6 @@
 .ms-replay .table-scroll {
   max-height: 20rem;
   overflow: auto;
-}
-.ms-replay .timeline-table th {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  white-space: nowrap;
-  background: var(--surface-2);
-}
-.ms-replay .timeline-table th { text-align: right; }
-.ms-replay .timeline-table th:first-child { left: 0; z-index: 3; }
-.ms-replay .timeline-table td:first-child {
-  position: sticky;
-  left: 0;
-  z-index: 1;
-  background: var(--surface);
-}
-.ms-replay .review-link {
-  height: auto;
-  width: 100%;
-  border: 0;
-  color: var(--accent);
-  text-align: right;
-  background: transparent;
-}
-.ms-replay .timeline-table tr[aria-current] td {
-  box-shadow: inset 0 1px var(--accent), inset 0 -1px var(--accent);
-}
-.ms-replay .timeline-table tr[aria-current] td:not(.mr-high) {
-  background: var(--accent-soft);
-  font-weight: 700;
 }
 #instrument-form,
 #instrument-options {
@@ -756,6 +713,5 @@
   .ic-chart .ic-cursor { stroke: CanvasText; }
   .ms-replay .mr-plot line.mr-high { stroke: Highlight; }
   .ms-replay .mr-plot circle.mr-high, .ms-replay .mr-ion-flag { fill: Highlight; }
-  .ms-replay tr[aria-current] { outline: 2px solid Highlight; }
   .ms-replay .mr-high:not(svg *), .ic-detail .ic-low { text-decoration: underline double; }
 }

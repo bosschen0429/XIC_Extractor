@@ -151,7 +151,11 @@ def test_selected_injection_replays_its_shift_and_ions(
     expect(result.locator(".mr-plot .mr-waste")).to_have_count(2)
     summary = result.get_by_text("數值", exact=True)
     summary.click()
-    expect(result).to_contain_text("197–800 m/z · Easy-IC · 管柱 32.00 °C")
+    readings = result.locator(".ic-numbers .subtle", has_text="Easy-IC")
+    expect(readings).to_have_text(
+        "197–800 m/z · Easy-IC · MS1 3 張 · 末張編號 5 · 間隔 5.00 s · 管柱 — °C"
+    )
+    expect(result.locator(".ic-numbers")).not_to_contain_text("結束 RT")
     cards = result.locator(".mr-ions tbody tr")
     expect(cards.nth(0)).to_contain_text("D5")
     expect(cards.nth(0).locator("th")).to_have_attribute("title", "m/z 371.10123")
@@ -181,6 +185,7 @@ def test_selected_injection_replays_its_shift_and_ions(
     expect(instrument).to_contain_text("泵壓 (psi)876")
     expect(instrument).to_contain_text("梯度 (%B)0.5")
     expect(instrument).to_contain_text("MS1 (張)3")
+    expect(readings).to_contain_text("末張編號 2 · 間隔 5.00 s · 管柱 32.00 °C")
     slider.press("ArrowRight")
     for expected in ("-10.00", "+10.00"):
         slider.press("ArrowRight")
@@ -199,31 +204,14 @@ def test_selected_injection_replays_its_shift_and_ions(
     expect(result.locator(".mr-reading .mr-ion-note")).to_have_text("▾ D5 +10.00")
     expect(result.locator(".mr-ions")).to_contain_text("-9.999")
     expect(result.locator(".mr-ions .mr-high")).to_have_count(1)
-    expect(result.locator("tbody td.mr-high")).to_have_count(13)
     slider.press("End")
     expect(result).to_contain_text("此區間無 MS1 掃描")
     expect(instrument).to_contain_text("泵壓 (psi)—")
-    current = result.locator('tbody tr[aria-current="time"]')
-    expect(current).to_contain_text("60.00")
-    current.evaluate(
-        "node => node.closest('.table-scroll').scrollIntoView({block: 'nearest'})"
-    )
-    expect(current).to_be_in_viewport()
-    current.get_by_role("button").focus()
-    expect(current.get_by_role("button")).to_be_focused()
-    page.keyboard.press("ArrowUp")
-    expect(current).to_contain_text("59.75")
-    expect(current.get_by_role("button")).to_be_focused()
-    expect(slider).to_have_value("238")
-    expect(result.locator('tbody button[tabindex="0"]')).to_have_count(1)
-    result.get_by_role("button", name="跳至 0.50 min").click()
-    expect(current).to_contain_text("0.50")
+    expect(readings).to_contain_text("MS1 0 張 · 末張編號 — · 間隔 — s · 管柱 — °C")
+    expect(result.locator(".mr-tracks")).to_contain_text("RT (min)60.00")
+    slider.fill("1")
     expect(result.locator(".mr-tracks")).to_contain_text("RT (min)0.50")
     expect(result.locator(".mr-reading")).to_contain_text("質量偏移 (ppm)+12.00")
-    result.get_by_role("button", name="跳至 1.50 min").click()
-    expect(slider).to_have_value("5")
-    expect(current).to_contain_text("1.50")
-    expect(result.locator(".mr-ions .mr-high")).to_have_count(1)
 
 
 def _measurement(path, *, shift=0, level=100, areas=()):

@@ -963,6 +963,7 @@ def test_matrix_curation_from_a_run_and_from_an_existing_folder(
     expect(source_row).to_contain_text("未找到；依組別檢出率篩選無法使用")
     curation = page.locator("#result-curation").inner_text()
     assert curation.count("依組別檢出率篩選無法使用") == 1
+    expect(page.locator("#curation-preview")).not_to_contain_text("未執行")
     samples = tmp_path / "samples.tsv"
     write_tsv(samples, sample_rows(), SAMPLE_METADATA_COLUMNS)
     page.route(

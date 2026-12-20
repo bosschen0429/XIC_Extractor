@@ -1314,7 +1314,6 @@ def test_targeted_curve_rendering_preserves_raw_spikes_and_independent_scales(
         "積分 8.9000–9.1000 min"
     )
     expect(review.locator(".tx-support-note")).to_contain_text("原始訊號支撐不足")
-    expect(review.locator(".tx-support-note")).to_contain_text("僅依本次讀取的 XIC")
     raw = review.locator(".tx-chart").first.locator('circle[data-kind="raw"]')
     assert (
         sum(
@@ -1403,6 +1402,8 @@ def test_targeted_rows_keep_rare_detection_and_labels_in_place(review_page, tmp_
     expect(method).to_contain_text("NL (Da)未提供")
     expect(method).not_to_contain_text("NL 容差")
     expect(method).not_to_contain_text("樣本適用範圍")
+    expect(method).not_to_contain_text("平滑")
+    expect(review).not_to_contain_text("執行資訊")
 
 
 def test_paired_istd_badge_preserves_missing_and_negative_decisions(

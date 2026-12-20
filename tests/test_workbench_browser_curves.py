@@ -357,7 +357,8 @@ def test_saved_curves_show_without_raw_and_unsaved_items_wait_for_a_request(
     expect(page.locator("#item-list .item[aria-current=true]")).to_have_count(1)
     _wait_for_curve_report(page, inline=True)
     curve_requests.clear()
-    page.locator("#item-list button").filter(has_text="3 / 3").click()
+    with page.expect_request("**/api/curves"):
+        page.locator("#item-list button").filter(has_text="3 / 3").click()
     review = _wait_for_curve_report(page, inline=True)
     expect(review.locator("[data-inspector-id='svg-raw'] polyline")).to_have_count(3)
     assert len(curve_requests) == 1

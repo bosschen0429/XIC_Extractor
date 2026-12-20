@@ -80,11 +80,6 @@
         </div>
         <div class="step-body">
           <ul id="target-checklist" class="checklist"></ul>
-          <div id="target-samples-review" hidden>
-            <h3>最近一次 Targeted 樣本檢查</h3>
-            <p id="target-samples-summary" class="subtle"></p>
-            <ul id="target-samples-conflicts" class="sequence-conflicts" hidden></ul>
-          </div>
           <button type="button" id="targeted-start" class="primary large block" data-analysis-idle>
             <svg class="icon"><use href="#i-play" /></svg>開始 Targeted 分析
           </button>
@@ -204,7 +199,6 @@
       <section id="instrument-result" class="tool-result" aria-label="儀器檢查結果" hidden></section>
     </section>
     <section id="tool-exclusion" class="tool-panel" aria-label="DDA 排除清單" hidden>
-      <p class="subtle">每次在配方旁建立新結果資料夾，不覆寫舊結果。</p>
       <form id="exclusion-form">
         <div class="path-line">
           <label for="exclusion-recipe">排除清單配方（TOML）</label>
@@ -221,9 +215,7 @@
         </div>
       </form>
       <p class="subtle">
-        第一次使用？
-        <a href="/examples/exclusion_recipe.toml" download>下載配方範本</a>，
-        用純文字編輯器填入方法與所有 inclusion lists。
+        <a href="/examples/exclusion_recipe.toml" download>下載配方範本</a> ·
         <a href="/help/#dda-排除清單" target="_blank" rel="noopener">設定說明</a>
       </p>
       <div class="tool-run">
@@ -337,7 +329,7 @@
       </button>
       <button type="button" data-part="sequence-remove" class="text-button" data-analysis-idle hidden>移除</button>
     </div>
-    <ul data-part="samples-conflicts" class="sequence-conflicts" hidden></ul>
+    <ul data-part="samples-conflicts" class="sequence-conflicts" title="注射順序與樣本名稱以 RAW 為準" hidden></ul>
   </div>
 </template>
 
@@ -345,7 +337,6 @@
   <div class="dialog-head"><h2 id="target-import-title">確認匯入</h2></div>
   <div class="dialog-body">
     <p id="target-import-summary"></p>
-    <p class="subtle">RAW 資料夾與上機資訊不變。</p>
     <div class="table-scroll"><table><thead><tr><th>目標</th><th>m/z</th><th>預期 RT</th><th>角色</th><th>ISTD 配對</th><th>特異性</th></tr></thead><tbody id="target-import-rows"></tbody></table></div>
   </div>
   <div class="dialog-foot"><button type="button" data-close="target-import-preview">取消</button><button id="target-import-confirm" type="button" class="primary">匯入</button></div>
@@ -505,7 +496,6 @@
       >
       <p id="method-combine-fixed" class="method-combine-fixed" hidden>組合：兩者都要符合</p>
     </div>
-    <p class="subtle">套用只影響本批次；保存批次設定才會保留。</p>
     <section class="evidence-card">
       <label class="evidence-toggle"><input id="method-cid-on" type="checkbox" /> <strong>CID-NL 中性丟失</strong> <span class="subtle">MS2 失去固定質量的片段</span></label>
       <div id="method-cid-body"></div>

@@ -1,4 +1,4 @@
-import { button, el as element, scrollTable, svgNode, ui } from "./analysis_ui.js";
+import { el as element, scrollTable, svgNode, ui } from "./analysis_ui.js";
 
 export const plotGutter = () =>
   8.5 * parseFloat(getComputedStyle(document.documentElement).fontSize);
@@ -289,63 +289,6 @@ function referenceNames(data) {
   return wrap;
 }
 
-function evidenceTable(data, choose) {
-  const { isHigh, signed, warningLabel } = judge(data);
-  const ppmCell = (value) =>
-    element("td", signed(value), isHigh(value) ? "num mr-high" : "num");
-  const { wrap: scroll, head: header, body } = scrollTable(["結束 RT (min)", "共同偏移 (ppm)",
-    "提醒", "MS1 張數", "末張編號", "間隔 (s)", "泵壓 (psi)", "管柱溫度 (°C)"]);
-  data.references.forEach((ref, i) => {
-    const th = element("th", refLabel(data, i, "補充"));
-    th.append(element("br"), document.createTextNode(ref.center.toFixed(5)));
-    header.append(th);
-  });
-  const times = data.windows.map((w, index) => {
-    const row = body.insertRow();
-    const time = button(minutes(w.end), () => choose(index), "review-link");
-    time.tabIndex = -1;
-    time.setAttribute("aria-label", "跳至 " + minutes(w.end) + " min");
-    time.onkeydown = (e) => {
-      if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
-      e.preventDefault();
-      const next = index + (e.key === "ArrowUp" ? -1 : 1);
-      if (!times[next]) return;
-      choose(next);
-      times[next].focus({preventScroll:true});
-    };
-    const cell = row.insertCell();
-    cell.className = "num";
-    cell.append(time);
-    row.append(ppmCell(w.ppm));
-    for (const value of [warningLabel(w), w.scan_count, w.last_scan ?? "—",
-      ui.fmt(w.interval_s, 2), ui.fmt(w.pressure_psi, 0), ui.fmt(w.temperature_c, 2)])
-      row.append(element("td", value, "num"));
-    row.append(...w.ions.map(ppmCell));
-    return time;
-  });
-  let current;
-  function reveal() {
-    if (current == null || !scroll.checkVisibility()) return;
-    const box = body.rows[current].getBoundingClientRect();
-    const top = header.cells[0].getBoundingClientRect().bottom;
-    const bottom = scroll.getBoundingClientRect().bottom;
-    if (box.top < top || box.bottom > bottom)
-      scroll.scrollTop += (box.top + box.bottom - top - bottom) / 2;
-  }
-  function select(index) {
-    if (current === index) return;
-    if (current != null) {
-      times[current].tabIndex = -1;
-      body.rows[current].removeAttribute("aria-current");
-    }
-    current = index;
-    times[index].tabIndex = 0;
-    body.rows[index].setAttribute("aria-current", "time");
-    reveal();
-  }
-  return {table: scroll, reveal, select};
-}
-
 const cleanup = new WeakMap();
 
 export function renderReplay(host, numbers, data) {
@@ -357,10 +300,7 @@ function renderView(host, numbers, data) {
   const {windows, panel} = data;
   const { isHigh, ionWarning, signed, warningLabel, readingStatus } = judge(data);
   const groups = events(windows);
-  const temperatures = windows.flatMap((w) => w.temperature_c ?? []);
-  const coolest = ui.fmt(Math.min(...temperatures), 2), warmest = ui.fmt(Math.max(...temperatures), 2);
-  const context = element("p", [panel, ...(temperatures.length
-    ? ["管柱 " + (coolest === warmest ? "" : coolest + "–") + warmest + " °C"] : [])].join(" · "), "subtle");
+  const context = element("p", undefined, "subtle");
   const svg = svgNode("svg", {class:"mr-plot", role:"img", "aria-label":"共同偏移隨 RT 的變化"});
   const seek = element("input");
   seek.type = "range";
@@ -400,7 +340,6 @@ function renderView(host, numbers, data) {
     cell.append(label, value);
     return [{cell, value, extra, i}];
   });
-  const evidence = evidenceTable(data, choose);
   const longest = groups.reduce((a,b) => !a || b.end-b.start > a.end-a.start ? b : a, null);
   let selected = longest?.start ?? Math.max(0, windows.findIndex((w) => w.ppm != null && !w.waste));
   let graph, shown;
@@ -412,10 +351,9 @@ function renderView(host, numbers, data) {
     graph?.highlight(index);
     seek.setAttribute("aria-valuetext",
       [minutes(w.end) + " 分鐘", readingStatus(w) + (w.ppm == null ? "" : " ppm"), warningLabel(w)].filter(Boolean).join("，"));
-    if (!preview) {
-      evidence.select(index);
-    }
     read(w);
+    context.textContent = [panel, `MS1 ${w.scan_count} 張`, `末張編號 ${w.last_scan ?? "—"}`,
+      `間隔 ${ui.fmt(w.interval_s, 2)} s`, `管柱 ${ui.fmt(w.temperature_c, 2)} °C`].join(" · ");
     instruments(w);
     for (const {cell, value, extra, i} of cards) {
       const idle = extra && !w.supplemented;
@@ -438,13 +376,11 @@ function renderView(host, numbers, data) {
   const tracks = element("div", undefined, "mr-tracks");
   tracks.append(svg, seek, reading, instrument, readout("time", "RT", "min", time));
   host.replaceChildren(tracks);
-  numbers.replaceChildren(context, ions, evidence.table, referenceNames(data));
+  numbers.replaceChildren(context, ions, referenceNames(data));
   const resize = new ResizeObserver(() => {
     graph = plot(svg, data, flagged, selected);
-    evidence.reveal();
   });
   resize.observe(svg);
-  resize.observe(evidence.table);
   display(selected);
   return () => resize.disconnect();
 }

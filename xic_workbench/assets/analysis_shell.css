@@ -266,14 +266,6 @@
 .sample-commands > * {
   grid-area: 1 / 1;
 }
-.sample-commands .toolbar-group {
-  flex-wrap: wrap;
-}
-@media (max-width: 760px) {
-  .sample-editor-body {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
 .sample-groups .group-chip {
   justify-content: flex-start;
   min-height: 1.875rem;

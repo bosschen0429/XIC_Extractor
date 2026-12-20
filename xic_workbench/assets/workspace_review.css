@@ -189,9 +189,6 @@ th.num {
 .overview-table th, .overview-table td { padding: 0.875rem 1rem; border-bottom: 1px solid var(--line); }
 .overview-table .text-button { padding: 0; text-align: center; }
 .overview-table .focus-link { padding: 2px 0.625rem; border-radius: 999px; background: var(--warn-soft); color: var(--warn); font-weight: 600; }
-.overview-quantities { margin: 1.5rem 0; }
-.overview-quantities summary { cursor: pointer; color: var(--muted); }
-.overview-quantities table { margin-top: 0.875rem; }
 .overview-unknown { color: var(--warn); font-size: 0.8125rem; }
 .overview-lead { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 1.25rem 3rem; margin-bottom: 1.25rem; }
 .overview-lead:last-child { margin-bottom: 0; }

@@ -1,4 +1,4 @@
-import { $, count, fmt, meter, node } from "./workspace_ui.js";
+import { $, count, meter, node } from "./workspace_ui.js";
 
 export function renderTargetedOverview(summary, openResults) {
   const host = $("targeted-overview");
@@ -67,22 +67,6 @@ export function renderTargetedOverview(summary, openResults) {
   const scroll = node("div", undefined, "overview-table-scroll");
   scroll.append(table);
   host.append(scroll);
-  const quantities = node("details", undefined, "overview-quantities");
-  quantities.append(node("summary", "量值摘要（僅計入偵測）"));
-  const values = node("table", undefined, "overview-table");
-  const valueHeader = node("tr");
-  for (const text of ["目標", "RT 範圍 (min)", "Area 中位數"]) valueHeader.append(node("th", text));
-  const valueHead = node("thead");
-  valueHead.append(valueHeader);
-  const valueBody = node("tbody");
-  for (const target of summary.targets) {
-    const row = node("tr");
-    row.append(node("td", target.label), node("td", target.rt_min === null ? "—" : `${fmt(target.rt_min, 4)}–${fmt(target.rt_max, 4)}`), node("td", Number.isFinite(target.median_area) ? scientific(target.median_area) : "—"));
-    valueBody.append(row);
-  }
-  values.append(valueHead, valueBody);
-  quantities.append(values);
-  host.append(quantities);
 }
 export function renderUntargetedOverview(awaitingPreview) {
   $("targeted-overview").replaceChildren(

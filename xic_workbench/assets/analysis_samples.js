@@ -87,21 +87,21 @@ function summaryNotes(summary) {
     );
   return notes;
 }
-function renderNotes(list, notes) {
+function runSummary() {
+  if (state.dirty.targeted || !analysis) return null;
+  const { job, results } = analysis.snapshot;
+  return job?.kind === "targeted"
+    ? job.sample_summary
+    : results.targeted?.sample_summary;
+}
+export function renderConflicts(page) {
+  const summary =
+    sampleMetadata.forPage(page).summary ||
+    (page === "targeted" ? runSummary() : null);
+  const notes = summary ? summaryNotes(summary) : [];
+  const list = $(sampleId(page, "samples-conflicts"));
   list.replaceChildren(...notes.map((note) => el("li", note)));
   list.hidden = !notes.length;
-}
-export function renderSampleSummary(summary, prefix = "samples") {
-  const notes = summaryNotes(summary);
-  const unmatched = summary.unmatched_sequence_names?.length;
-  $(`${prefix}-summary`).textContent =
-    `讀取 ${summary.raw_count} 個 RAW` +
-    (summary.sequence_source ? ` · 上機資訊配對 ${summary.matched_count} 個` : "") +
-    (unmatched ? ` · ${unmatched} 筆上機資訊未配對` : "") +
-    (notes.length
-      ? ` · ${notes.length} 處要確認，注射順序與樣本名稱以 RAW 為準`
-      : "");
-  renderNotes($(`${prefix}-conflicts`), notes);
 }
 export function mountSampleSteps() {
   for (const [page, spec] of Object.entries(samplePages)) {
@@ -371,11 +371,7 @@ function toggleExclusion() {
 export function bindSamples() {
   sampleMetadata.subscribe(({ pages, replaced }) => {
     for (const page of pages) {
-      const summary = sampleMetadata.forPage(page).summary;
-      renderNotes(
-        $(sampleId(page, "samples-conflicts")),
-        summary ? summaryNotes(summary) : [],
-      );
+      renderConflicts(page);
       renderRoleSummary(page);
     }
     if (pages.includes(editing) && $("sample-editor").open) {

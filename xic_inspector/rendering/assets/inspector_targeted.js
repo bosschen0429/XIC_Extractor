@@ -67,11 +67,11 @@
         head.append(identity, metadata); card.append(head);
         const failures = flags.reference_support_failures || [];
         const supportReason = failures.includes('insufficient_original_xic_support')
-          ? '原始訊號支撐不足：近 ISTD 段少於 2 個高於基線的原始 scan；平滑後的鐘形不代表完整峰。'
+          ? '原始訊號支撐不足：近 ISTD 段少於 2 個高於基線的原始 scan。'
           : failures.includes('insufficient_original_xic_continuity')
           ? '原始訊號支撐不足：近 ISTD 段沒有連續的有效原始 scan。' : '';
         if (supportReason) {
-          card.append(node('p', `ND 訊號檢查 · ${supportReason} 僅依本次讀取的 XIC，不改寫判定。`, 'tx-support-note'));
+          card.append(node('p', `ND 訊號檢查 · ${supportReason}`, 'tx-support-note'));
         }
         const series = curve.processed_curves.find(s => s.kind === 'smoothed');
         const points = series?.rts.flatMap((rt, i) => rt >= lo && rt <= hi && finite(series.intensities[i]) ? [[rt, series.intensities[i]]] : []) || [];
@@ -160,7 +160,8 @@
       return cell;
     };
     const isNumber = v => typeof v === 'number' && Number.isFinite(v);
-    const savedArea = v => isNumber(v) ? scientific(v) : value(v);
+    const saved = v => v === null || v === undefined || v === '' ? '—' : value(v);
+    const savedArea = v => isNumber(v) ? scientific(v) : saved(v);
     const facts = pairs => {
       const grid = element('dl', undefined, 'tgt-facts');
       for (const [label, saved] of pairs) {
@@ -216,7 +217,7 @@
           badge = element('span', focus.kind === 'mixed' ? badges.check_first : '與多數不同', 'tgt-badge attention');
           sampleCell.append(badge);
         }
-        row.append(sampleCell, element('td', value(record.RT), 'tgt-number'), element('td', savedArea(record.Area), 'tgt-number'), element('td', counted(record['Counted Detection']), 'tgt-counted'));
+        row.append(sampleCell, element('td', saved(record.RT), 'tgt-number'), element('td', savedArea(record.Area), 'tgt-number'), element('td', counted(record['Counted Detection']), 'tgt-counted'));
         if (paired) {
           const istd = istdRecords[record.SampleName];
           const istdArea = element('td', istd ? savedArea(istd.Area) : '—', 'tgt-number tgt-istd');
@@ -265,7 +266,7 @@
       method.append(element('summary', '方法設定'));
       const provided = v => v !== null && v !== undefined && v !== '';
       method.append(facts([
-        ['目標 m/z', target['m/z']], ['m/z 容差 (ppm)', target['ppm tol']],
+        ['m/z 容差 (ppm)', target['ppm tol']],
         ['NL (Da)', target['NL (Da)']],
         ['NL 容差 warn / max (ppm)', provided(target['NL ppm warn']) || provided(target['NL ppm max'])
           ? `${value(target['NL ppm warn'])} / ${value(target['NL ppm max'])}` : null],
@@ -300,25 +301,10 @@
           const scroll = element('div', undefined, 'tgt-table-scroll'); scroll.append(table); evidence.append(scroll); section.append(evidence);
         }
       }
-      const labels = {
-        signal_processing_method: '平滑方法', signal_processing_window_points: '平滑視窗 (points)',
-        ms2_precursor_tol_da: 'MS2 precursor 容差 (Da)', nl_min_intensity_ratio: 'NL 最低相對強度',
-        nl_rt_anchor_search_margin_min: 'NL 錨定搜尋半徑 (min)', nl_rt_anchor_half_window_min: '錨定後 XIC 半寬 (min)',
-        nl_fallback_half_window_min: 'NL fallback 半寬 (min)', rolling_window_size: 'ISTD RT 滾動視窗',
-        dirty_matrix_mode: '髒基質模式', targeted_ms1_shape_identity_activation_policy: 'MS1 shape identity policy',
-      };
-      method.append(facts(payload.summary.method_context.filter(([key]) => labels[key]).map(([key, saved]) => [labels[key], saved])));
       section.append(method);
       review.append(section);
     }
     if (!payload.items.length) review.append(element('p', '沒有符合條件的目標。'));
-    const labels = {generated_at: '建立時間', app_version: '版本', target_config_hash: '目標設定識別', parallel_mode: '執行模式', parallel_workers: 'Workers', limited_identity_gate: 'Limited identity gate'};
-    const runFacts = payload.summary.method_context.filter(([key]) => labels[key]).map(([key, saved]) => [labels[key], saved]);
-    if (runFacts.length) {
-      const provenance = element('details', undefined, 'tgt-provenance');
-      provenance.append(element('summary', '執行資訊'), facts(runFacts));
-      review.append(provenance);
-    }
     root.append(review);
   }
 
