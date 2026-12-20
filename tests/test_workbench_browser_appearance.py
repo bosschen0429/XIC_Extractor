@@ -203,3 +203,33 @@ def test_stepping_through_targeted_samples_keeps_the_chart_still(workbench, tmp_
             page.keyboard.press(key)
             expect(page.locator(".tgr-d-head h2")).to_have_text(sample)
         assert len(watched_positions(page)) == 1, selector
+
+
+@pytest.mark.parametrize("width", [1440, 1000])
+def test_targeted_chart_keeps_its_labels_at_the_largest_text_size(
+    workbench, tmp_path, width
+):
+    page = workbench
+    page.set_viewport_size({"width": width, "height": 900})
+    _open(page, write_review_workbook(tmp_path / "result.xlsx"))
+    chart = page.locator(".tgr-detail figure svg")
+    expect(chart).to_be_visible()
+
+    page.locator("#font-scale-toggle").click()
+    for _ in range(2):
+        with page.expect_response("**/api/preferences"):
+            page.locator("#font-scale-up").click()
+    settle(page)
+
+    cut_off, shrunk = chart.evaluate("""svg => {
+      const frame = svg.getBoundingClientRect();
+      const cut = [...svg.querySelectorAll('text')].filter(text => {
+        const at = text.getBoundingClientRect();
+        return at.width && (at.left < frame.left || at.right > frame.right ||
+          at.top < frame.top || at.bottom > frame.bottom);
+      });
+      const drawn = svg.viewBox.baseVal.width;
+      return [cut.map(text => text.textContent), drawn > frame.width + 1];
+    }""")
+    assert not cut_off
+    assert not shrunk

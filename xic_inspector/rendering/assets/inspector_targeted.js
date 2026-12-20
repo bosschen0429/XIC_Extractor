@@ -204,7 +204,12 @@
       if (hadFocus) samples.querySelector('.tgr-row[aria-current="true"]')?.focus({preventScroll: true});
     }
 
-    const BIG = {width: 800, left: 66, right: 14, top: 26, targetHeight: 215, gap: 32, istdHeight: 92, bottom: 28};
+    const BIG = {top: 26, gap: 32, bottom: 28};
+    function sizeChart(figure) {
+      const em = parseFloat(getComputedStyle(document.documentElement).fontSize) / 16;
+      const targetHeight = Math.round(Math.min(330, Math.max(170, Math.min(detail.clientHeight, window.innerHeight - 150) * 0.34)));
+      Object.assign(BIG, {em, width: Math.max(320, figure.clientWidth), left: 66 * em, right: 14 * em, targetHeight, istdHeight: Math.round(targetHeight * 0.42)});
+    }
     function chartRange(m, s) {
       if (state.zoom) return state.zoom;
       const times = s.curve.rt, centre = m.shared && s.rt !== null ? s.rt : s.ref;
@@ -213,11 +218,11 @@
       return [centre - half, centre + half];
     }
     function bigChart(m, s) {
-      const [lo, hi] = chartRange(m, s), {width, left, right, top, targetHeight, gap, istdHeight, bottom} = BIG;
+      const [lo, hi] = chartRange(m, s), {em, width, left, right, top, targetHeight, gap, istdHeight, bottom} = BIG;
       const istd = s.istd?.curve ? s.istd : null;
       const height = top + targetHeight + (istd ? gap + istdHeight : 0) + bottom, inner = width - left - right;
       const x = rt => left + (rt - lo) / (hi - lo) * inner;
-      const step = [0.05, 0.1, 0.2, 0.25, 0.5, 1, 2, 5, 10].find(v => (hi - lo) / v <= Math.max(4, Math.floor(width / 90))) || 10;
+      const step = [0.05, 0.1, 0.2, 0.25, 0.5, 1, 2, 5, 10].find(v => (hi - lo) / v <= Math.max(4, Math.floor(width / (90 * em)))) || 10;
       const ticks = [];
       for (let v = Math.ceil(lo / step - 1e-9) * step; v <= hi + 1e-9; v += step) ticks.push(v);
       plot = {lo, hi, x, panels: [], scans: false, gaps: false};
@@ -229,7 +234,7 @@
         for (const fraction of signal ? [0, 0.5, 1] : [0]) {
           const at = y(ceiling * fraction);
           marks += `<line class="tgr-grid" x1="${left}" x2="${width - right}" y1="${at}" y2="${at}"/>`;
-          if (fraction !== 0.5) marks += `<text x="${left - 8}" y="${at + 4}" text-anchor="end">${fraction ? scientific(ceiling) : '0'}</text>`;
+          if (fraction !== 0.5) marks += `<text x="${left - 8}" y="${at + 4 * em}" text-anchor="end">${fraction ? scientific(ceiling) : '0'}</text>`;
         }
         for (const v of ticks) marks += `<line class="tgr-grid" x1="${x(v)}" x2="${x(v)}" y1="${base}" y2="${base + 4}"/>`;
         for (const [from, to] of [[lo, Math.min(hi, times[0])], [Math.max(lo, times[times.length - 1]), hi]]) {
@@ -265,10 +270,10 @@
         if (istd.rt !== null && istd.rt >= lo && istd.rt <= hi) marks += `<line class="tgr-ref" x1="${x(istd.rt)}" x2="${x(istd.rt)}" y1="${top + 4}" y2="${istdBase}"/>`;
       }
       const axis = height - bottom, digits = step < 0.1 || step === 0.25 ? 2 : step < 1 ? 1 : 0;
-      for (const v of ticks) marks += `<text x="${x(v)}" y="${axis + 16}" text-anchor="middle">${v.toFixed(digits)}</text>`;
-      marks += `<text x="${left - 8}" y="${axis + 16}" text-anchor="end">min</text>`
+      for (const v of ticks) if (x(v) - left >= 14 * em) marks += `<text x="${x(v)}" y="${axis + 16 * em}" text-anchor="middle">${v.toFixed(digits)}</text>`;
+      marks += `<text x="${left - 8}" y="${axis + 16 * em}" text-anchor="end">min</text>`
         + `<rect class="tgr-brush" y="${top}" height="${axis - top}" width="0" visibility="hidden"/>`
-        + `<g class="tgr-hover" visibility="hidden"><line class="tgr-cursor" y1="${top}" y2="${axis}"/><circle class="tgr-cursor-dot" r="3.5"/><rect class="tgr-readout-bg" height="16" rx="3"/><text class="tgr-readout"></text></g>`;
+        + `<g class="tgr-hover" visibility="hidden"><line class="tgr-cursor" y1="${top}" y2="${axis}"/><circle class="tgr-cursor-dot" r="3.5"/><rect class="tgr-readout-bg" height="${16 * em}" rx="3"/><text class="tgr-readout"></text></g>`;
       return `<svg viewBox="0 0 ${width} ${height}" tabindex="0" role="img" aria-label="${esc(s.title)} ${esc(m.label)} XIC；左右鍵讀取原始 scan">${marks}</svg>`;
     }
 
@@ -338,9 +343,7 @@
       if (s.curve) {
         body.innerHTML = `${head}<figure></figure><div class="tgr-d-foot"></div>`;
         const figure = body.querySelector('figure');
-        BIG.width = Math.max(320, figure.clientWidth);
-        BIG.targetHeight = Math.round(Math.min(330, Math.max(170, Math.min(detail.clientHeight, window.innerHeight - 150) * 0.34)));
-        BIG.istdHeight = Math.round(BIG.targetHeight * 0.42);
+        sizeChart(figure);
         figure.innerHTML = bigChart(m, s);
         const view = (name, text) => `<button type="button" data-view="${name}" aria-pressed="${!state.zoom && state.view === name}">${text}</button>`;
         body.querySelector('.tgr-d-foot').innerHTML = `${plot.scans ? '<span><i class="tgr-legend-dot"></i>原始 scan</span>' : ''}${plot.gaps ? '<span><i class="tgr-legend-gap"></i>分析未擷取</span>' : ''}<span class="tgr-seg">${view('near', '峰附近')}${view('range', '擷取範圍')}</span>`;
@@ -435,7 +438,7 @@
       text.textContent = `${at.times[i].toFixed(3)} min · ${scientific(at.raw[i])}`;
       const wide = text.getComputedTextLength() + 12, edge = BIG.width - BIG.right - wide, baseline = at.base - at.tall - 8;
       text.setAttribute('x', edge + 6); text.setAttribute('y', baseline);
-      box.setAttribute('x', edge); box.setAttribute('y', baseline - 12); box.setAttribute('width', wide);
+      box.setAttribute('x', edge); box.setAttribute('y', baseline - 12 * BIG.em); box.setAttribute('width', wide);
     }
     function hideReading() {
       reading = null;
