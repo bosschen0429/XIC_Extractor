@@ -217,7 +217,7 @@
       const istd = s.istd?.curve ? s.istd : null;
       const height = top + targetHeight + (istd ? gap + istdHeight : 0) + bottom, inner = width - left - right;
       const x = rt => left + (rt - lo) / (hi - lo) * inner;
-      const step = [0.05, 0.1, 0.2, 0.25, 0.5, 1, 2, 5, 10].find(v => (hi - lo) / v <= Math.max(3, Math.floor(width / 110))) || 10;
+      const step = [0.05, 0.1, 0.2, 0.25, 0.5, 1, 2, 5, 10].find(v => (hi - lo) / v <= Math.max(4, Math.floor(width / 90))) || 10;
       const ticks = [];
       for (let v = Math.ceil(lo / step - 1e-9) * step; v <= hi + 1e-9; v += step) ticks.push(v);
       plot = {lo, hi, x, panels: [], scans: false, gaps: false};

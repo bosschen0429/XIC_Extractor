@@ -120,7 +120,8 @@ Local HTML Workbench 負責設定、執行與檢閱 Targeted / Untargeted 分析
 - **任務生命週期不撤回已發布結果**：啟動或取消新工作不會移除既有發布下載；分析完成不會自動切換分頁中正在檢閱的來源或覆寫草稿，須手動開啟新結果。
 - **曲線來源區分**：
   - 已存曲線重現執行當下的處理後訊號（`alignment_explanation.sqlite` 每個樣本只存一次精確 RT 與相同 trace，Workbench 直接讀取而不開 RAW）。
-  - 無已存曲線時重讀 RAW 屬**新診斷視圖**（僅按檔名匹配，不驗證是否為原採集檔）；空儲存格在群組位置讀取的曲線不選峰也不積分。診斷 RAW 資料夾綁定該次開啟結果，切換結果不繼承。
+  - Targeted 只顯示已存曲線，不重讀 RAW。每筆結果判定所用的原始 trace 隨 workbook 發布在同名的 [`.curves.sqlite`](../../xic_extractor/output/targeted_curve_store.py)，平滑線依 `Run Metadata` 記錄的設定重畫；缺檔或不屬於這份 workbook 時只顯示已存數值並說明原因。下載只含 workbook。
+  - Untargeted 無已存曲線時重讀 RAW 屬**新診斷視圖**（僅按檔名匹配，不驗證是否為原採集檔）；空儲存格在群組位置讀取的曲線不選峰也不積分。診斷 RAW 資料夾綁定該次開啟結果，切換結果不繼承。
 - **狀態嚴格區分**：`NULL`、數值 `0`、文字 `ND`、Targeted 空白格與無曲線證據在表格、圖例與匯出中保持區分；缺曲線不等於零訊號。
 - **`alignment_explanation.sqlite` 只負責解釋**：記錄決策、檢閱與 Matrix 外資訊（Workbench 分析亦帶寫入列序與執行設定），不授權任何 writer；schema 不符即拒絕，不自動升級。
 
