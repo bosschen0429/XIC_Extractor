@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import tempfile
 from collections.abc import Callable
@@ -14,6 +15,10 @@ from xic_extractor.applications.targeted.application import (
     WorkbookCollisionPolicy,
 )
 from xic_extractor.output.excel_pipeline import write_excel_from_run_output
+from xic_extractor.output.targeted_curve_store import (
+    curve_store_path,
+    write_curve_store,
+)
 
 if TYPE_CHECKING:
     from xic_extractor.applications.targeted.application import TargetedBatchResult
@@ -30,7 +35,11 @@ def publish_targeted_outputs(
     collision_policy: WorkbookCollisionPolicy = WorkbookCollisionPolicy.REFUSE,
     should_cancel: Callable[[], bool] | None = None,
 ) -> tuple[Path, ...]:
-    """Publish a completed workbook atomically, honoring cancellation until commit."""
+    """Publish a completed workbook atomically, honoring cancellation until commit.
+
+    The curves the run judged follow the committed workbook under its final name;
+    they are bound to it by content, so a workbook left without them still opens.
+    """
 
     if excel_output_path is None or (should_cancel is not None and should_cancel()):
         return ()
@@ -48,12 +57,25 @@ def publish_targeted_outputs(
                 batch.report,
                 output_path=stage_excel,
             )
+            stage_curves = Path(stage_dir) / "__targeted_output__.curves"
+            write_curve_store(
+                stage_curves,
+                workbook_sha256=hashlib.sha256(stage_excel.read_bytes()).hexdigest(),
+                traces=(
+                    (file.sample_name, target.label, trace.rt, trace.intensity)
+                    for file in batch.report.file_results
+                    for target in batch.targets
+                    if (result := file.results.get(target.label)) is not None
+                    and (trace := result.acquisition_trace) is not None
+                ),
+            )
             suffix = 2
             while True:
                 if should_cancel is not None and should_cancel():
                     return ()
                 if collision_policy is WorkbookCollisionPolicy.REPLACE:
                     stage_excel.replace(final)
+                    stage_curves.replace(curve_store_path(final))
                     return (final,)
                 try:
                     os.link(stage_excel, final)
@@ -67,6 +89,7 @@ def publish_targeted_outputs(
                     )
                     suffix += 1
                 else:
+                    stage_curves.replace(curve_store_path(final))
                     return (final,)
     except TargetedOutputBoundaryError:
         raise

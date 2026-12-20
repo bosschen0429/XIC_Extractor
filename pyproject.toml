@@ -530,9 +530,6 @@ type = "forbidden"
 source_modules = ["xic_inspector"]
 forbidden_modules = ["xic_extractor.raw.reader"]
 allow_indirect_imports = false
-ignore_imports = [
-    "xic_inspector.targeted_curves -> xic_extractor.acquisition.review_xics",
-]
 
 [[tool.importlinter.contracts]]
 id = "processing-spec-stays-off-runtime"
@@ -624,6 +621,3 @@ forbidden_modules = [
     "xic_extractor.untargeted_execution",
 ]
 allow_indirect_imports = false
-ignore_imports = [
-    "xic_inspector.targeted_curves -> xic_extractor.acquisition.review_xics",
-]

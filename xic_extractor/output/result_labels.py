@@ -171,6 +171,15 @@ def basis_needs_look(basis: object, *, is_istd: bool) -> bool:
     return needs_look(basis, "", is_istd=is_istd)
 
 
+def attention_labels(basis: object, doubts: object, *, is_istd: bool) -> list[str]:
+    """The saved labels a reader should weigh before using the row."""
+    saved = str(basis or "")
+    return [
+        *([saved] if saved and basis_needs_look(saved, is_istd=is_istd) else []),
+        *(label for label in str(doubts or "").split(DOUBT_SEPARATOR) if label),
+    ]
+
+
 def _label_name(label: str) -> str:
     """`共用離子區段（A / B）` is the parameterised `共用離子區段`."""
     return label.partition("（")[0]
