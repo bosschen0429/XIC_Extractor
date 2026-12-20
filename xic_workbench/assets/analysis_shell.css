@@ -205,15 +205,6 @@
 .target-preview table {
   font-size: 0.8125rem;
 }
-#target-preview th,
-#target-preview td,
-#target-editor table th,
-#target-editor table td,
-#target-editor table input,
-#target-editor table select {
-  text-align: center;
-  vertical-align: middle;
-}
 .target-preview .table-scroll {
   margin: 0;
   max-height: none;
@@ -251,7 +242,7 @@
 }
 .sample-groups {
   display: grid;
-  gap: 0.125rem;
+  gap: 0.25rem;
 }
 .sample-groups[hidden] {
   display: none;
@@ -270,17 +261,12 @@
   justify-content: flex-start;
   min-height: 1.875rem;
   padding: 0 0.5rem;
-  border: 0;
-  background: transparent;
   text-align: left;
 }
 .sample-groups .group-count {
   margin-left: auto;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
-}
-.sample-groups .group-chip:hover {
-  background: var(--accent-soft);
 }
 .sample-groups .ungrouped .group-swatch {
   border: 1px dashed var(--subtle);
@@ -320,9 +306,6 @@
 #sample-table {
   position: relative;
   user-select: none;
-}
-#sample-table:focus {
-  outline: none;
 }
 #sample-rows tr[data-stem] {
   cursor: default;
@@ -381,7 +364,7 @@
   text-align: left;
   white-space: normal;
 }
-.check-item:hover {
+button.check-item:hover {
   background: var(--surface-2);
 }
 .checklist li:last-child {

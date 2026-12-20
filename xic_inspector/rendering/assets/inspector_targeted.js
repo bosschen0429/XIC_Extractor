@@ -1,5 +1,5 @@
 (() => {
-  function renderTargetedCurves(payload, {root, setHTML, cleanups}) {
+  function renderTargetedCurves(payload, {root, setHTML, cleanups, reading}) {
     const node = (tag, text, cls) => {
       const el = document.createElement(tag);
       if (text !== undefined) el.textContent = text;
@@ -40,8 +40,50 @@
     nearby.type = full.type = 'button';
     range.append(node('span', 'RT'), start, node('span', '–'), end, node('span', 'min'), apply, nearby, full);
     review.append(toolbar, range);
-    const charts = node('div', undefined, 'tx-charts'); review.append(charts);
-    let item, sample, rtWindow;
+    const charts = node('div', undefined, 'tx-charts');
+    const tip = node('div', undefined, 'curve-tooltip'); tip.setAttribute('role', 'tooltip'); tip.hidden = true;
+    review.append(charts, tip);
+    let item, sample, rtWindow, plotted = [], shown = null;
+    function hideReading() {
+      shown = null; tip.hidden = true;
+      for (const {cursor} of plotted) cursor.style.display = 'none';
+    }
+    function showReading(plot, index, pointer = null) {
+      const [rt, intensity] = plot.points[index], at = plot.x(rt), marker = reading.chartRect(plot.svg, at, plot.y(intensity), 5);
+      shown = {plot, index, keyed: !pointer};
+      for (const each of plotted) {
+        const [line, dot] = each.cursor.children;
+        line.setAttribute('x1', at); line.setAttribute('x2', at);
+        dot.style.display = each === plot ? '' : 'none';
+        each.cursor.style.display = '';
+      }
+      const dot = plot.cursor.lastElementChild;
+      dot.setAttribute('cx', at); dot.setAttribute('cy', plot.y(intensity));
+      tip.replaceChildren(node('strong', `RT ${rt.toFixed(4)} min`), node('span', `原始 scan ${scientific(intensity)}`));
+      tip.hidden = false;
+      reading.placeTooltip(tip, review, pointer ? reading.joinRects(marker, reading.pointRect(pointer.clientX, pointer.clientY)) : marker,
+        reading.chartRect(plot.svg, plot.x(plot.points[plot.apex][0]), plot.y(plot.points[plot.apex][1]), 8));
+    }
+    function bindReading(plot) {
+      plot.svg.addEventListener('pointermove', event => {
+        const at = new DOMPoint(event.clientX, event.clientY).matrixTransform(plot.svg.getScreenCTM().inverse());
+        if (at.x < plot.left || at.x > plot.right) return hideReading();
+        const away = index => Math.abs(plot.x(plot.points[index][0]) - at.x);
+        showReading(plot, plot.points.reduce((best, _, index) => away(index) < away(best) ? index : best, 0), event);
+      });
+      plot.svg.addEventListener('pointerleave', hideReading);
+      plot.svg.addEventListener('blur', hideReading);
+      plot.svg.addEventListener('keydown', event => {
+        const step = {ArrowLeft: -1, ArrowRight: 1}[event.key];
+        if (!step) return;
+        event.preventDefault(); event.stopPropagation();
+        showReading(plot, shown?.plot === plot ? Math.max(0, Math.min(plot.points.length - 1, shown.index + step)) : plot.apex);
+      });
+    }
+    cleanups.push(reading.listenEscape(root, () => {
+      if (!shown?.keyed) return false;
+      hideReading(); return true;
+    }));
     const traces = () => item.curves.filter(curve => curve.sample_id === sample);
     const extent = () => [Math.min(...traces().map(c => c.raw_rts[0])), Math.max(...traces().map(c => c.raw_rts[c.raw_rts.length - 1]))];
     function setWindow(value) {
@@ -52,6 +94,7 @@
       draw();
     }
     function draw() {
+      hideReading(); plotted = [];
       charts.replaceChildren();
       const width = Math.max(300, root.clientWidth - 34), height = 200;
       const [lo, hi] = rtWindow, left = 58, right = width - 14, top = 14, bottom = height - 30;
@@ -85,7 +128,7 @@
         const y = value => bottom - (value - low) / (high - low) * (bottom - top);
         const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
         svg.setAttribute('viewBox', `0 0 ${width} ${height}`); svg.setAttribute('role', 'img');
-        svg.setAttribute('aria-label', `${flags.target_label} XIC，RT ${number(lo)} 到 ${number(hi)} 分鐘`);
+        svg.setAttribute('aria-label', `${flags.target_label} XIC，RT ${number(lo)} 到 ${number(hi)} 分鐘${rawPoints.length ? '；左右鍵讀取原始 scan' : ''}`);
         let markup = '';
         for (let i = 0; i <= 3; i++) {
           const value = low + (high - low) * i / 3, yp = y(value);
@@ -101,8 +144,13 @@
           if (finite(curve.apex_rt) && curve.apex_rt >= lo && curve.apex_rt <= hi) markup += `<line class="tx-apex" x1="${x(curve.apex_rt)}" x2="${x(curve.apex_rt)}" y1="${top}" y2="${bottom}"/>`;
         }
         markup += `<polyline data-kind="smoothed" points="${points.map(([rt, intensity]) => `${x(rt)},${y(intensity)}`).join(' ')}"/>`;
-        markup += rawPoints.map(([rt, intensity]) => `<circle data-kind="raw" cx="${x(rt)}" cy="${y(intensity)}" r="2.2"><title>RT ${rt.toFixed(4)} min · ${scientific(intensity)}</title></circle>`).join('');
+        markup += rawPoints.map(([rt, intensity]) => `<circle data-kind="raw" cx="${x(rt)}" cy="${y(intensity)}" r="2.2"/>`).join('');
+        markup += `<g class="chart-cursor" style="display:none"><line y1="${top}" y2="${bottom}"/><circle r="4"/></g>`;
         setHTML(svg, markup); card.append(svg); charts.append(card);
+        if (!rawPoints.length) continue;
+        svg.tabIndex = 0;
+        const plot = {svg, x, y, left, right, points: rawPoints, cursor: svg.lastElementChild, apex: rawPoints.reduce((best, [, value], index) => value > rawPoints[best][1] ? index : best, 0)};
+        plotted.push(plot); bindReading(plot);
       }
     }
     function selectSample() {
@@ -152,11 +200,8 @@
     const labelNote = record => [record['依據'] && `依據：${record['依據']}`, record['疑點'] && `疑點：${record['疑點']}`]
       .filter(Boolean).join('　');
     const labelCell = text => {
-      const cell = element('td', undefined, 'tgt-reason');
-      String(text).split('、').forEach((label, index) => {
-        if (index) cell.append('、');
-        cell.append(element('span', label, 'tgt-label'));
-      });
+      const cell = element('td', text, 'tgt-reason');
+      cell.title = text;
       return cell;
     };
     const isNumber = v => typeof v === 'number' && Number.isFinite(v);
@@ -193,8 +238,9 @@
       const paired = Object.keys(istdRecords).length > 0;
       const canLoadCurves = Boolean(onRequestCurves);
       const titles = ['樣本', 'RT (min)', '面積', '結果', ...(paired ? ['ISTD 面積'] : []), '依據', '疑點', ...(canLoadCurves ? ['操作'] : [])];
+      const numeric = ['RT (min)', '面積', 'ISTD 面積'];
       for (const title of titles) {
-        const cell = element('th', title === '操作' ? undefined : title, title === '操作' ? 'tgt-action' : '');
+        const cell = element('th', title === '操作' ? undefined : title, title === '操作' ? 'tgt-action' : numeric.includes(title) ? 'tgt-number' : '');
         if (title === '操作') cell.append(element('span', title, 'sr-only'));
         head.append(cell);
       }
@@ -217,20 +263,20 @@
           badge = element('span', focus.kind === 'mixed' ? badges.check_first : '與多數不同', 'tgt-badge attention');
           sampleCell.append(badge);
         }
-        row.append(sampleCell, element('td', saved(record.RT), 'tgt-number'), element('td', savedArea(record.Area), 'tgt-number'), element('td', counted(record['Counted Detection']), 'tgt-counted'));
+        row.append(sampleCell, element('td', saved(record.RT), 'tgt-number'), element('td', savedArea(record.Area), 'tgt-number'), element('td', counted(record['Counted Detection'])));
         if (paired) {
           const istd = istdRecords[record.SampleName];
           const istdArea = element('td', istd ? savedArea(istd.Area) : '—', 'tgt-number tgt-istd');
           if (istd) {
             const outcome = counted(istd['Counted Detection']);
-            if (outcome !== '已計入') istdArea.append(element('span', `ISTD ${outcome}`, 'tgt-badge'));
+            if (outcome !== '已計入') istdArea.prepend(element('span', `ISTD ${outcome}`, 'tgt-badge'));
           }
           row.append(istdArea);
         }
         row.append(labelCell(record['依據'] || '—'), labelCell(record['疑點'] || ''));
         if (canLoadCurves) {
           const cell = element('td', undefined, 'tgt-action');
-          const view = element('button', '看 XIC', 'tgt-xic');
+          const view = element('button', '看 XIC');
           view.type = 'button';view.setAttribute('aria-label', `看 ${record.SampleName} 的 ${item.title} XIC`);
           view.addEventListener('click', () => {
             const shown = rows.filter(entry => !entry.row.hidden).map(entry => entry.record.SampleName);

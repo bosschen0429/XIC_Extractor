@@ -78,7 +78,7 @@
     }
     return least;
   }
-  function mount(container, item, {renderXic, onRequestXic}) {
+  function mount(container, item, {renderXic, onRequestXic, reading}) {
     const saved = item.delta_mass, root = node('section', undefined, 'dm-review');
     const labelFor = label => positionName(saved, label);
     root.tabIndex = -1;
@@ -195,7 +195,7 @@
       curveStyle: curve => ({stroke: color(curve.position_index), dash: dash(curve.position_index), width: 2}),
     };
     let windowRange = candidateWindow, width = 0, sticks = [];
-    let hoverIndex = null, pinnedIndex = null;
+    let hoverIndex = null, pinnedIndex = null, keyed = false;
     let activeAnswer = null, matchCursor = 0;
 
     const activeMatch = () => activeAnswer?.matches[matchCursor];
@@ -207,11 +207,11 @@
       const dims = label => focused != null && saved.positions[focused].label !== label;
       chart.querySelectorAll('polyline[data-position-label]').forEach(line => {
         const dim = dims(line.dataset.positionLabel);
-        line.style.opacity = dim ? '0.16' : '0.94';
+        line.style.opacity = dim ? '0.38' : '0.94';
         line.style.strokeWidth = dim ? '1.5' : focused != null ? '2.6' : '';
       });
       chart.querySelectorAll('circle[data-position-label]').forEach(circle => {
-        circle.style.opacity = dims(circle.dataset.positionLabel) ? '0.16' : '1';
+        circle.style.opacity = dims(circle.dataset.positionLabel) ? '0.38' : '1';
       });
       chart.querySelectorAll('[data-dm-bound]').forEach(group => {
         group.style.display = Number(group.dataset.dmBound) === shownBound ? '' : 'none';
@@ -233,37 +233,42 @@
       applyFocus();
     }
 
-    root.addEventListener('keydown', event => {
-      if (event.key !== 'Escape' || pinnedIndex == null) return;
-      pinnedIndex = null;
-      applyFocus();
+    const stopEscape = reading.listenEscape(root, () => {
+      if (keyed) clearReadout();
+      else if (activeAnswer) closeSupport();
+      else if (pinnedIndex != null) togglePin(pinnedIndex);
+      else return false;
+      return true;
     });
 
     function hideTooltip() {
       tooltip.hidden = true;
+      keyed = false;
     }
 
-    function placeTooltip(left, top) {
-      const box = root.getBoundingClientRect();
-      tooltip.style.left = `${Math.max(8, Math.min(box.width - tooltip.offsetWidth - 8, left - box.left))}px`;
-      tooltip.style.top = `${Math.max(8, top - box.top)}px`;
+    function clearReadout() {
+      hideXicReadout();
+      spectrum.querySelector('[data-spectrum-highlight]')?.style.setProperty('display', 'none');
+      hover(null);
     }
 
-    function showTooltipAt(nodes, clientX, clientY, announceText) {
+    function showTooltip(nodes, near, {keep, announce, byKey = false} = {}) {
       tooltip.replaceChildren(...nodes);
       tooltip.hidden = false;
-      const box = root.getBoundingClientRect();
-      const fitsRight = clientX + 14 + tooltip.offsetWidth <= box.right - 8;
-      const fitsBelow = clientY + 14 + tooltip.offsetHeight <= box.bottom - 8;
-      placeTooltip(fitsRight ? clientX + 14 : clientX - tooltip.offsetWidth - 14, fitsBelow ? clientY + 14 : clientY - tooltip.offsetHeight - 14);
-      if (announceText !== undefined) liveStatus.textContent = announceText;
+      keyed = byKey;
+      reading.placeTooltip(tooltip, root, near, keep);
+      if (announce !== undefined) liveStatus.textContent = announce;
     }
 
-    function showTooltipAbove(nodes, target) {
+    function showTooltipAbove(nodes, target, byKey) {
       tooltip.replaceChildren(...nodes);
       tooltip.hidden = false;
-      const box = target.getBoundingClientRect();
-      placeTooltip(box.left + (box.width - tooltip.offsetWidth) / 2, box.top - tooltip.offsetHeight - 8);
+      keyed = byKey;
+      const host = root.getBoundingClientRect(), box = target.getBoundingClientRect(), size = tooltip.offsetWidth;
+      const left = Math.max(host.left + 8, Math.min(host.right - size - 8, box.left + (box.width - size) / 2));
+      const under = sticks.map(stick => stick.querySelector('g').getBoundingClientRect()).filter(bar => bar.left < left + size && bar.right > left);
+      tooltip.style.left = `${left - host.left}px`;
+      tooltip.style.top = `${Math.min(box.top, ...under.map(bar => bar.top)) - tooltip.offsetHeight - 8 - host.top}px`;
     }
 
     function drawPattern() {
@@ -311,7 +316,7 @@
         if (notes[i]) stick.append(mark('text', {...text, y:labelY + 16, class:'dm-stick-note'}, notes[i]));
         const show = () => {
           hover(i);
-          showTooltipAbove([node('strong', labelFor(p.label)), ...facts.map(fact => node('span', fact))], bar);
+          showTooltipAbove([node('strong', labelFor(p.label)), ...facts.map(fact => node('span', fact))], bar, stick.matches(':focus-visible'));
         };
         const leave = () => { hover(null); hideTooltip(); };
         stick.addEventListener('pointerenter', show);
@@ -357,7 +362,7 @@
       hideTooltip();
     }
 
-    function showXicAt(svg, rt, focusPosIndex, anchorX, anchorY) {
+    function showXicAt(svg, rt, focusPosIndex, apexes, pointer = null) {
       const d = svg.dataset, lo = +d.domainStart, hi = +d.domainEnd;
       const cx = +d.chartLeft + (rt - lo) / (hi - lo) * +d.chartWidth;
       const crosshair = svg.querySelector('[data-dm-crosshair]'), dot = svg.querySelector('[data-dm-focus-dot]');
@@ -386,12 +391,9 @@
         plain.push(`${name}: RT ${number(scanRt)} · ${rawIntensity(intensity)}`);
       });
 
-      if (anchorX == null) {
-        const at = new DOMPoint(cx, +d.chartTop + 20).matrixTransform(svg.getScreenCTM());
-        anchorX = at.x;
-        anchorY = at.y;
-      }
-      showTooltipAt([node('strong', `RT ${number(rt)} min`), ...rows], anchorX, anchorY, plain.join('　'));
+      const marker = reading.chartRect(svg, cx, dot.style.display ? +d.chartTop : Number(dot.getAttribute('cy')), 5);
+      showTooltip([node('strong', `RT ${number(rt)} min`), ...rows], pointer ? reading.joinRects(marker, reading.pointRect(pointer.clientX, pointer.clientY)) : marker,
+        {keep:apexes.map(({x, y}) => reading.chartRect(svg, x, y, 6)).reduce(reading.joinRects), announce:plain.join('　'), byKey:!pointer});
     }
 
     function drawXic() {
@@ -450,6 +452,8 @@
         const line = [...svg.querySelectorAll('polyline')].find(p => p.dataset.positionLabel === c.position_label);
         return {position: c.position_index, label: c.position_label, scans, rts: scans.map(s => s.rt), points: Array.from(line?.points || [], ({x, y}) => ({x, y}))};
       }).filter(c => c.scans.length);
+      const apexes = visibleCurves.map(c => c.scans.reduce((best, scan) => scan.intensity > best.intensity ? scan : best))
+        .map(scan => ({x: x(scan.rt), y: y(scan.intensity)}));
       function probe(event) {
         const at = new DOMPoint(event.clientX, event.clientY).matrixTransform(svg.getScreenCTM().inverse());
         if (at.x < +d.chartLeft || at.x > +d.chartLeft + +d.chartWidth || at.y < top || at.y > bottom) return null;
@@ -478,13 +482,14 @@
         const marker = event.target.closest('[data-ms2-scan]');
         if (marker) {
           const scan = scans.find(s => s.scan_number === Number(marker.dataset.ms2Scan));
-          showTooltipAt([node('strong', `MS2 #${scan.scan_number}`), node('span', `RT ${number(scan.rt_min)} min`),
-            ...activeAnswer.matches.filter(m => m.scan_number === scan.scan_number).map(m => node('span', `${labelFor(m.position_label)} · ${mz4(m.precursor_mz)} → ${mz4(m.product_mz)}`))], event.clientX, event.clientY);
+          clearReadout();
+          showTooltip([node('strong', `MS2 #${scan.scan_number}`), node('span', `RT ${number(scan.rt_min)} min`),
+            ...activeAnswer.matches.filter(m => m.scan_number === scan.scan_number).map(m => node('span', `${labelFor(m.position_label)} · ${mz4(m.precursor_mz)} → ${mz4(m.product_mz)}`))], marker.getBoundingClientRect());
           return;
         }
         const hit = probe(event);
         hover(hit?.position ?? null);
-        if (hit) showXicAt(svg, hit.rt, hit.position, event.clientX, event.clientY);
+        if (hit) showXicAt(svg, hit.rt, hit.position, apexes, event);
         else hideXicReadout();
       });
       svg.addEventListener('pointerleave', () => { hideXicReadout(); hover(null); });
@@ -496,7 +501,7 @@
         if (!['ArrowLeft', 'ArrowRight'].includes(event.key) || !scanRts.length) return;
         event.preventDefault(); event.stopPropagation();
         cursor = Math.max(0, Math.min(scanRts.length - 1, cursor + (event.key === 'ArrowRight' ? 1 : -1)));
-        showXicAt(svg, scanRts[cursor], hoverIndex ?? pinnedIndex);
+        showXicAt(svg, scanRts[cursor], hoverIndex ?? pinnedIndex, apexes);
       });
     }
 
@@ -555,7 +560,7 @@
       scan.mz.forEach((mz, i) => {
         svg.append(mark('line', {x1:x(mz), x2:x(mz), y1:B, y2:y(scan.intensity[i]), stroke:'var(--subtle)', 'stroke-width':1.5, opacity:'0.75'}));
       });
-      const highlight = mark('line', {stroke:'var(--ink)', 'stroke-width':3, 'pointer-events':'none', style:'display:none'});
+      const highlight = mark('line', {stroke:'var(--ink)', 'stroke-width':3, 'pointer-events':'none', 'data-spectrum-highlight':true, style:'display:none'});
       svg.append(highlight);
 
       const productIndex = scan.mz.indexOf(match.product_mz);
@@ -570,21 +575,16 @@
         spectrum.append(node('p', '保存的 NL 產物不在此 spectrum。', 'dm-limitation'));
       }
 
-      function showPeak(index, clientX, clientY) {
+      function showPeak(index, pointer = null) {
         const mz = scan.mz[index], intensity = scan.intensity[index];
         const px = x(mz), py = y(intensity);
         for (const [key, value] of Object.entries({x1:px, x2:px, y1:B, y2:py})) highlight.setAttribute(key, value);
         highlight.style.display = '';
-        let tx = clientX, ty = clientY;
-        if (tx == null || ty == null) {
-          const box = svg.getBoundingClientRect();
-          const scaleX = box.width / (svg.viewBox.baseVal.width || 1);
-          tx = box.left + px * scaleX;
-          ty = box.top + py * scaleX;
-        }
+        const peak = reading.chartRect(svg, px, py, 5);
         const isProd = mz === match.product_mz;
         const detail = `${rawIntensity(intensity)}${isProd ? ` · NL 產物 (${number(match.product_base_ratio * 100)}%)` : ''}`;
-        showTooltipAt([node('strong', `m/z ${mz4(mz)}`), node('span', detail)], tx, ty, `m/z ${mz} · 原始強度 ${rawIntensity(intensity)}`);
+        showTooltip([node('strong', `m/z ${mz4(mz)}`), node('span', detail)], pointer ? reading.joinRects(peak, reading.pointRect(pointer.clientX, pointer.clientY)) : peak,
+          {announce:`m/z ${mz} · 原始強度 ${rawIntensity(intensity)}`, byKey:!pointer});
       }
 
       svg.addEventListener('pointermove', event => {
@@ -594,7 +594,7 @@
         const target = lo + (vx - L) / (R - L) * (hi - lo);
         let index = 0;
         scan.mz.forEach((mz, i) => { if (Math.abs(mz - target) < Math.abs(scan.mz[index] - target)) index = i; });
-        showPeak(index, event.clientX, event.clientY);
+        showPeak(index, event);
       });
       for (const leave of ['pointerleave', 'blur']) svg.addEventListener(leave, () => { highlight.style.display = 'none'; hideTooltip(); });
 
@@ -611,7 +611,7 @@
     draw();
     const observer = new ResizeObserver(() => { if (Math.max(320, chart.clientWidth) !== width) draw(); });
     observer.observe(chart);
-    return {destroy() { observer.disconnect(); root.remove(); }};
+    return {destroy() { observer.disconnect(); stopEscape(); root.remove(); }};
   }
   window.XicInspectorDeltaMass = Object.freeze({mount});
 })();

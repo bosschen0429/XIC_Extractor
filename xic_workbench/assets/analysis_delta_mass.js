@@ -158,6 +158,8 @@ export function deltaMassEditor(options) {
         () => {
           options.ions.splice(index, 1);
           changed(true);
+          const left = root.querySelectorAll(".icon-button");
+          (left[Math.min(index, left.length - 1)] ?? root.querySelector(".delta-add")).focus();
         },
         "icon-button",
         "x",

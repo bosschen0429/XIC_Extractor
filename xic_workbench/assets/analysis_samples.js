@@ -95,9 +95,10 @@ function runSummary() {
     : results.targeted?.sample_summary;
 }
 export function renderConflicts(page) {
-  const summary =
-    sampleMetadata.forPage(page).summary ||
-    (page === "targeted" ? runSummary() : null);
+  const listed = sampleMetadata.forPage(page).summary;
+  const run = page === "targeted" ? runSummary() : null;
+  const matched = listed?.sequence_source && !listed.chronology_pending;
+  const summary = matched ? listed : run || listed;
   const notes = summary ? summaryNotes(summary) : [];
   const list = $(sampleId(page, "samples-conflicts"));
   list.replaceChildren(...notes.map((note) => el("li", note)));

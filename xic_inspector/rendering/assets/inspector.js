@@ -14,6 +14,41 @@
 <dialog id="zoom-dialog"><div class="dialog-header"><h3 id="zoom-title">放大檢視</h3><button type="button" id="zoom-close" aria-label="關閉放大圖">×</button></div><div class="svg-container zoom-container" id="zoom-container"></div></dialog>
 `;
 
+  function placeTooltip(tip, host, near, keep = null, below = false) {
+    const width = tip.offsetWidth, height = tip.offsetHeight, box = host.getBoundingClientRect();
+    const area = {left: Math.max(box.left, 0) + 8, right: Math.min(box.right, innerWidth) - 8, top: Math.max(box.top, 0) + 8, bottom: Math.min(box.bottom, innerHeight) - 8};
+    const clamp = (value, low, high) => Math.max(low, Math.min(value, high));
+    const both = keep ? joinRects(near, keep) : near;
+    const beside = (rect, right) => ({left: right ? rect.right + 12 : rect.left - 12 - width, top: clamp(near.top, area.top, area.bottom - height)});
+    const stacked = (rect, under) => ({left: clamp(near.left, area.left, area.right - width), top: under ? rect.bottom + 6 : rect.top - 6 - height});
+    const sides = [beside(near, true), beside(near, false), beside(both, true), beside(both, false)];
+    const stacks = [stacked(both, true), stacked(both, false)];
+    const places = below ? [...stacks, ...sides] : [...sides, ...stacks];
+    const covers = (at, rect) => at.left < rect.right && at.left + width > rect.left && at.top < rect.bottom && at.top + height > rect.top;
+    const best = places.find(at => at.left >= area.left && at.left + width <= area.right && at.top >= area.top && at.top + height <= area.bottom
+      && !covers(at, near) && !(keep && covers(at, keep))) ?? places[0];
+    tip.style.left = `${clamp(best.left, area.left, area.right - width) - box.left - host.clientLeft + host.scrollLeft}px`;
+    tip.style.top = `${clamp(best.top, area.top, area.bottom - height) - box.top - host.clientTop + host.scrollTop}px`;
+  }
+  const joinRects = (a, b) => ({left: Math.min(a.left, b.left), right: Math.max(a.right, b.right), top: Math.min(a.top, b.top), bottom: Math.max(a.bottom, b.bottom)});
+  const pointRect = (x, y, reach = 0) => ({left: x - reach, right: x + reach, top: y - reach, bottom: y + reach});
+  function chartRect(svg, x, y, reach = 0) {
+    const at = new DOMPoint(x, y).matrixTransform(svg.getScreenCTM());
+    return pointRect(at.x, at.y, reach);
+  }
+  function listenEscape(root, dismiss) {
+    const listener = event => {
+      if (event.key !== 'Escape' || event.defaultPrevented || !root.checkVisibility() || document.querySelector(':popover-open')) return;
+      const dialog = document.querySelector('dialog[open]');
+      if (dialog && !dialog.contains(root)) return;
+      if (event.target.type === 'search' && event.target.value) return;
+      if (dismiss()) event.preventDefault();
+    };
+    document.addEventListener('keydown', listener);
+    return () => document.removeEventListener('keydown', listener);
+  }
+  const reading = Object.freeze({placeTooltip, joinRects, pointRect, chartRect, listenEscape});
+
   function mount(container, data, options = {}) {
   const mode = options.mode;
   if (!['result', 'curves'].includes(mode)) throw new TypeError('Unknown Inspector mode');
@@ -54,7 +89,7 @@
     return instance;
   }
   if (data.items?.length && data.items.every(item => item.curves?.some(curve => curve.quality_flags?.target_label))) {
-    window.XicInspectorTargeted.renderTargetedCurves(data, {root, setHTML, cleanups});
+    window.XicInspectorTargeted.renderTargetedCurves(data, {root, setHTML, cleanups, reading});
     return instance;
   }
 
@@ -83,7 +118,7 @@
     return [...(named?[title]:[]),...mz,...(finite(item.rt_apex_min)?[`RT ${item.rt_apex_min.toFixed(2)} min`]:[])].join(' · ');
   }
   const state={id:items[0]?.id,plotted:new Set(samples.map(s=>s.id))};
-  const curveUi={model:null,query:'',pinned:null,hidden:new Set(),groupOf:new Map(),hover:null,observer:null};
+  const curveUi={model:null,query:'',pinned:null,hidden:new Set(),groupOf:new Map(),hover:null,reading:null,observer:null};
   const shown=id=>state.plotted.has(id)&&!curveUi.hidden.has(curveUi.groupOf.get(id));
   cleanups.push(()=>curveUi.observer?.disconnect());
   let dialogOpener=null;
@@ -204,10 +239,10 @@
     context.font=`12px ${getComputedStyle(root).fontFamily||'sans-serif'}`;
     const width=text=>text?context.measureText(text).width:0;
     const row=entry=>{
-      const note=curveNote(entry);
-      return Math.min(width(entry.name),340)+(competition(entry.result).length?22:0)+(note?10+width(note):0);
+      const note=curveNote(entry),risks=(entry.result.risk_labels||[]).join('；');
+      return Math.min(width(entry.name),340)+(competition(entry.result).length?22:0)+(risks?10+Math.min(width(risks),160):0)+(note?10+width(note):0);
     };
-    return Math.ceil(Math.max(0,...model.rows.map(row))+127);
+    return (Math.max(0,...model.rows.map(row))+128)/16;
   }
   function curveSampleTable(model){
     const query=curveUi.query.trim().toLocaleLowerCase(),item=model.item,grouped=model.groups.length>1;
@@ -222,14 +257,14 @@
         const result=row.result,valued=has(result,'quantitative_value')&&result.quantitative_value!==null,contested=competition(result);
         const risks=result.risk_labels||[];
         const curve=row.requestable?`<button type="button" class="row-action" data-request-curve="${esc(row.id)}" aria-label="讀 ${esc(row.name)} 的 RAW">讀 RAW</button>`:esc(curveNote(row));
-        return `<tr class="curve-sample-row${row.plotted?'':' curve-unavailable'}" data-sample-id="${esc(row.id)}"><td class="cell-sample"><button type="button" class="curve-sample-focus" data-curve-focus="${esc(row.id)}" aria-label="聚焦 ${esc(row.name)}" aria-pressed="false" ${row.plotted?'':'disabled'}><svg class="curve-swatch" aria-hidden="true" viewBox="0 0 28 8">${row.available?`<line x1="1" y1="4" x2="27" y2="4" stroke="${curveColor(item,row.id)}" stroke-width="${emptySample(item,row.id)?1:2.2}" stroke-dasharray="${row.dash}"/>`:''}</svg><span class="curve-sample-name" aria-hidden="true">${esc(row.name)}</span>${contested.length?'<svg class="competition-mark" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 11.5V1.2"/><path d="M2.5 1.2h7L7.7 3.8l1.8 2.6h-7z"/></svg>':''}</button>${valued?`<span class="sr-only">${esc(originLabel(result.support_origin))}</span>`:''}${cellExplain([],risks)}${curve?`<span class="cell-curve">${curve}</span>`:''}</td><td class="num">${areaText(result)}</td></tr>`;
+        return `<tr class="curve-sample-row${row.plotted?'':' curve-unavailable'}" data-sample-id="${esc(row.id)}"><td class="cell-sample"><button type="button" class="curve-sample-focus" data-curve-focus="${esc(row.id)}" aria-label="聚焦 ${esc(row.name)}" aria-pressed="false" ${row.plotted?'':'disabled'}><svg class="curve-swatch" aria-hidden="true" viewBox="0 0 28 8">${row.available?`<line x1="1" y1="4" x2="27" y2="4" stroke="${curveColor(item,row.id)}" stroke-width="${emptySample(item,row.id)?1:2.2}" stroke-dasharray="${row.dash}"/>`:''}</svg><span class="curve-sample-name" aria-hidden="true" title="${esc(row.name)}">${esc(row.name)}</span>${contested.length?'<svg class="competition-mark" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 11.5V1.2"/><path d="M2.5 1.2h7L7.7 3.8l1.8 2.6h-7z"/></svg>':''}</button>${valued?`<span class="sr-only">${esc(originLabel(result.support_origin))}</span>`:''}${cellExplain([],risks)}${curve?`<span class="cell-curve">${curve}</span>`:''}</td><td class="num">${areaText(result)}</td></tr>`;
       }).join('')}</tbody>`;
     }).join('');
-    return `<table class="curve-sample-table" style="--cell-width:${sampleColumnWidth(model)}px;--cell-max:${columns}"><thead>${labels(true)}${labels(false).repeat(columns-1)}</thead>${body}</table>`;
+    return `<table class="curve-sample-table" style="--cell-width:${sampleColumnWidth(model)}rem;--cell-max:${columns}"><thead>${labels(true)}${labels(false).repeat(columns-1)}</thead>${body}</table>`;
   }
   function curveLineOpacity(id){
     const focused=curveUi.hover||curveUi.pinned;
-    return focused?(id===focused?1:.15):.92;
+    return focused?(id===focused?1:.38):.92;
   }
   function applyCurveEmphasis(){
     const focused=curveUi.hover||curveUi.pinned;
@@ -237,7 +272,7 @@
       line.style.opacity=String(curveLineOpacity(line.dataset.sampleId));
     }
     for(const point of root.querySelectorAll('[data-trajectory-sample]')){
-      point.style.opacity=String(!focused||point.dataset.trajectorySample===focused?1:.2);
+      point.style.opacity=String(!focused||point.dataset.trajectorySample===focused?1:.38);
       point.classList.toggle('is-pinned',point.dataset.trajectorySample===curveUi.pinned);
     }
     for(const bounds of root.querySelectorAll('[data-curve-bounds]')){
@@ -268,10 +303,11 @@
   function hideCurveTooltip(){
     if($('curve-tooltip'))$('curve-tooltip').hidden=true;
     curveUi.describedElement?.removeAttribute('aria-describedby');
-    curveUi.describedElement=null;
+    curveUi.describedElement=null;curveUi.reading=null;
+    root.querySelectorAll('.chart-cursor').forEach(cursor=>cursor.remove());
     curveUi.hover=null;applyCurveEmphasis();
   }
-  function showCurveTooltip(id,event,element,detail='',origin='',fromRow=false){
+  function showCurveTooltip(id,element,{detail='',origin='',fromRow=false,near=element.getBoundingClientRect(),keep=null}={}){
     const row=curveUi.model.rows.find(row=>row.id===id),tip=$('curve-tooltip');
     if(!row||!tip)return;
     const host=element.closest('dialog[open]')||$('curve-workspace');
@@ -301,19 +337,54 @@
     tip.hidden=!lines.length;
     if(!lines.length)return;
     curveUi.describedElement=element;element.setAttribute('aria-describedby',tip.id);
-    const bounds=host.getBoundingClientRect(),anchor=element.getBoundingClientRect();
-    const left=(event?.clientX??anchor.right)-bounds.left+12,top=(event?.clientY??anchor.top)-bounds.top+16;
-    tip.style.left=`${host.scrollLeft+Math.max(8,Math.min(left,bounds.width-tip.offsetWidth-8))}px`;
-    tip.style.top=`${host.scrollTop+Math.max(8,Math.min(top,bounds.height-tip.offsetHeight-8))}px`;
+    placeTooltip(tip,host,near,keep,fromRow);
+  }
+  function showRowTooltip(row,element){
+    showCurveTooltip(row.dataset.sampleId,element,{fromRow:true,near:row.getBoundingClientRect()});
+  }
+  function showPointTooltip(id){
+    const point=root.querySelector(`[data-trajectory-sample="${CSS.escape(id)}"][data-support-origin]`);
+    if(!point)return;
+    const order=curveUi.model.item.trajectory.points.find(p=>p.sample_key===id).injection_order;
+    showCurveTooltip(id,point,{detail:`進樣順序 ${order}`});
+  }
+  function showReading(svg,{line,points,apex},index,pointer=null){
+    const chart=svg.dataset,{x,y}=points[index];
+    const rt=+chart.domainStart+(+chart.domainEnd-(+chart.domainStart))*(x-chart.chartLeft)/chart.chartWidth;
+    const signal=+chart.signalLow+(+chart.signalHigh-(+chart.signalLow))*(+chart.chartTop+ +chart.chartHeight-y)/chart.chartHeight;
+    const marker=chartRect(svg,x,y,5),name=line.dataset.kind==='raw'?'原始訊號':'平滑訊號';
+    showCurveTooltip(line.dataset.sampleId,svg,{detail:`距中心 ${timeValue(rt,'centered')} · ${name} ${scientific(signal)}`,origin:line.dataset.curveOrigin,
+      near:pointer?joinRects(marker,pointRect(pointer.clientX,pointer.clientY)):marker,keep:chartRect(svg,points[apex].x,points[apex].y,8)});
+    svg.querySelector('.chart-cursor')?.remove();
+    const cursor=document.createElementNS('http://www.w3.org/2000/svg','g');cursor.classList.add('chart-cursor');
+    setHTML(cursor,`<line x1="${x}" x2="${x}" y1="${chart.chartTop}" y2="${+chart.chartTop+ +chart.chartHeight}"/><circle cx="${x}" cy="${y}" r="4" style="stroke:${line.getAttribute('stroke')}"/>`);
+    svg.append(cursor);
+    curveUi.reading={svg,line,index,keyed:!pointer};
+  }
+  function stepReading(svg,step){
+    const lines=curveGeometry(svg);if(!lines.length)return;
+    const current=curveUi.reading?.svg===svg?curveUi.reading:null;
+    const highest=()=>lines.reduce((best,entry)=>entry.points[entry.apex].y<best.points[best.apex].y?entry:best);
+    const entry=lines.find(({line})=>current?line===current.line:line.dataset.sampleId===curveUi.pinned)??highest();
+    showReading(svg,entry,current?Math.max(0,Math.min(entry.points.length-1,current.index+step)):entry.apex);
+  }
+  function stepTrajectory(step){
+    const ids=trajectoryPoints(curveUi.model.item).filter(p=>shown(p.sample_key)).sort((a,b)=>a.injection_order-b.injection_order).map(p=>p.sample_key);
+    const at=ids.indexOf(curveUi.hover??curveUi.pinned);
+    if(!ids.length)return;
+    showPointTooltip(ids[at<0?0:Math.max(0,Math.min(ids.length-1,at+step))]);
+    curveUi.reading={keyed:true};
   }
   function drawCurveWorkspacePlot(){
     if(destroyed)return;
     const item=curveUi.model.item,track=$('trajectory-plot'),element=$('svg-raw');
+    const focused=[track,element].find(host=>host?.contains(document.activeElement));
     if(track)setHTML(track,trajectoryPlot(item,Math.max(240,track.clientWidth),track.clientHeight));
     if(element){
-      setHTML(element,plot(item,'centered',true,Math.max(280,element.clientWidth))+curveWindowNotes(item));
+      setHTML(element,plot(item,'centered',true,Math.max(280,element.clientWidth),display.signal,{height:parseFloat(getComputedStyle(element).minHeight)})+curveWindowNotes(item));
       curveUi.geometry=new WeakMap();
     }
+    focused?.querySelector('svg')?.focus({preventScroll:true});
     applyCurveEmphasis();
   }
   function timeAxisTitle(axis){return axis==='centered'?'峰頂置中':'原始時間';}
@@ -369,11 +440,12 @@
     const sized=$('svg-raw')||$('trajectory-plot');
     if(!sized)return;
     drawCurveWorkspacePlot();
-    let width=sized.clientWidth;
+    const extent=()=>`${sized.clientWidth} ${getComputedStyle(sized).minHeight}`;
+    let drawn=extent();
     curveUi.observer=new ResizeObserver(()=>{
-      if(sized.clientWidth!==width){width=sized.clientWidth;drawCurveWorkspacePlot();}
+      if(extent()!==drawn){drawn=extent();drawCurveWorkspacePlot();}
     });
-    curveUi.observer.observe(sized);
+    curveUi.observer.observe($('curve-workspace'));
   }
   function curveWorkspaceClick(event){
     const request=event.target.closest('[data-request-curve],[data-request-curve-all]');
@@ -397,7 +469,7 @@
     const svg=event.target.closest('svg[data-curve-chart]');
     if(svg){
       const nearest=nearestCurve(svg,event);
-      if(nearest)pinSample(nearest.line.dataset.sampleId);
+      if(nearest)pinSample(nearest.entry.line.dataset.sampleId);
       return true;
     }
     return false;
@@ -425,33 +497,50 @@
     }
     return nearest;
   }
+  function curveGeometry(svg){
+    curveUi.geometry??=new WeakMap();
+    if(!curveUi.geometry.has(svg)){
+      const left=+svg.dataset.chartLeft,right=left+ +svg.dataset.chartWidth;
+      curveUi.geometry.set(svg,[...svg.querySelectorAll('polyline[data-sample-id]')].map(line=>{
+        const path=Array.from(line.points,({x,y})=>({x,y})),points=path.filter(({x})=>x>=left-.01&&x<=right+.01);
+        return {line,path,points,apex:points.reduce((best,{y},i)=>y<points[best].y?i:best,0)};
+      }).filter(({points})=>points.length));
+    }
+    return curveUi.geometry.get(svg);
+  }
   function nearestCurve(svg,event){
     const point=svg.createSVGPoint();point.x=event.clientX;point.y=event.clientY;
     const position=point.matrixTransform(svg.getScreenCTM().inverse()),chart=svg.dataset;
     const left=+chart.chartLeft,top=+chart.chartTop,width=+chart.chartWidth,height=+chart.chartHeight;
     if(position.x<left||position.x>left+width||position.y<top||position.y>top+height)return null;
-    let lines=curveUi.geometry?.get(svg);
-    if(!lines){
-      lines=[...svg.querySelectorAll('polyline[data-sample-id]')].map(line=>({line,points:Array.from(line.points,point=>({x:point.x,y:point.y}))}));
-      curveUi.geometry??=new WeakMap();curveUi.geometry.set(svg,lines);
-    }
     let nearest=null,distance=Infinity;
-    for(const {line,points} of lines){
-      if(!points.length||position.x<points[0].x||position.x>points[points.length-1].x)continue;
-      let start=0,end=points.length-1;
-      while(end-start>1){const middle=(start+end)>>1;if(points[middle].x<=position.x)start=middle;else end=middle;}
-      const a=points[start],b=points[end],y=a.y+(b.y-a.y)*(b.x===a.x?0:(position.x-a.x)/(b.x-a.x));
+    for(const entry of curveGeometry(svg)){
+      const {path}=entry;
+      if(position.x<path[0].x||position.x>path[path.length-1].x)continue;
+      let start=0,end=path.length-1;
+      while(end-start>1){const middle=(start+end)>>1;if(path[middle].x<=position.x)start=middle;else end=middle;}
+      const a=path[start],b=path[end],y=a.y+(b.y-a.y)*(b.x===a.x?0:(position.x-a.x)/(b.x-a.x));
       const gap=Math.abs(position.y-y);
-      if(gap<distance){distance=gap;nearest={line,y,rt:+chart.domainStart+(+chart.domainEnd-(+chart.domainStart))*(position.x-left)/width};}
+      if(gap<distance){distance=gap;nearest=entry;}
     }
-    if(nearest)nearest.signal=+chart.signalLow+(+chart.signalHigh-(+chart.signalLow))*(top+height-nearest.y)/height;
-    return nearest;
+    if(!nearest)return null;
+    const away=({x})=>Math.abs(x-position.x);
+    return {entry:nearest,index:nearest.points.reduce((best,point,i)=>away(point)<away(nearest.points[best])?i:best,0)};
   }
   if(mode==='curves'){
+    cleanups.push(listenEscape(root,()=>{
+      if(!curveUi.pinned&&!curveUi.hover)return false;
+      if(!curveUi.reading?.keyed)curveUi.pinned=null;
+      hideCurveTooltip();return true;
+    }));
     root.addEventListener('keydown',event=>{
-      if(event.key==='Escape'&&!root.querySelector('dialog[open]')&&(curveUi.pinned||curveUi.hover)){
-        event.preventDefault();event.stopPropagation();curveUi.pinned=null;hideCurveTooltip();
-      }
+      const svg=event.target;
+      if(!svg.matches('svg[data-curve-chart],svg[data-trajectory]'))return;
+      const step={ArrowLeft:-1,ArrowRight:1}[event.key];
+      if(step){if(svg.dataset.trajectory)stepTrajectory(step);else stepReading(svg,step);}
+      else if(['Enter',' '].includes(event.key)&&curveUi.hover)pinSample(curveUi.hover);
+      else return;
+      event.preventDefault();event.stopPropagation();
     });
     root.addEventListener('click',event=>{
       if(curveWorkspaceClick(event))event.stopPropagation();
@@ -468,16 +557,14 @@
     });
     root.addEventListener('pointerover',event=>{
       const row=event.target.closest('.curve-sample-row');
-      if(row)showCurveTooltip(row.dataset.sampleId,event,row.querySelector('[data-curve-focus]'),'','',true);
+      if(row)showRowTooltip(row,row.querySelector('[data-curve-focus]'));
       const point=event.target.closest('[data-trajectory-sample]');
-      if(!point)return;
-      const id=point.dataset.trajectorySample,p=curveUi.model.item.trajectory.points.find(p=>p.sample_key===id);
-      showCurveTooltip(id,event,point,`進樣順序 ${p.injection_order}`);
+      if(point)showPointTooltip(point.dataset.trajectorySample);
     });
     root.addEventListener('pointermove',event=>{
       const svg=event.target.closest('svg[data-curve-chart]');if(!svg)return;
       const nearest=nearestCurve(svg,event);
-      if(nearest)showCurveTooltip(nearest.line.dataset.sampleId,event,svg,`距中心 ${timeValue(nearest.rt,'centered')} · 訊號 ≈ ${scientific(nearest.signal)}`,nearest.line.dataset.curveOrigin);
+      if(nearest)showReading(svg,nearest.entry,nearest.index,event);
       else hideCurveTooltip();
     });
     root.addEventListener('pointerout',event=>{
@@ -486,11 +573,11 @@
     });
     root.addEventListener('focusin',event=>{
       const row=event.target.closest('.curve-sample-row');
-      if(row)showCurveTooltip(row.dataset.sampleId,null,event.target,'','',true);else hideCurveTooltip();
+      if(row)showRowTooltip(row,event.target);else if(!event.target.matches('svg'))hideCurveTooltip();
     });
     root.addEventListener('focusout',event=>{
-      const row=event.target.closest('.curve-sample-row');
-      if(row&&!row.contains(event.relatedTarget))hideCurveTooltip();
+      const region=event.target.closest('.curve-sample-row,svg');
+      if(region&&!region.contains(event.relatedTarget))hideCurveTooltip();
     });
   }
   function plot(item,axis,wide=false,width=0,signal=display.signal,presentation={}){
@@ -528,7 +615,7 @@
     });
     const coordinates=mode==='curves'||presentation.coordinateData,sampleChart=mode==='curves'&&!presentation.coordinateData;
     const hoverData=coordinates?`${sampleChart?'data-curve-chart="true" ':''}data-domain-start="${lo}" data-domain-end="${hi}" data-signal-low="${lowY}" data-signal-high="${highY}" data-chart-left="${L}" data-chart-width="${IW}" data-chart-top="${T}" data-chart-height="${IH}"`:'';
-    return `<svg role="img" ${hoverData} aria-label="${timeAxisTitle(axis)}層析圖" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">${svg}<text x="${L+IW/2}" y="${H-6}" text-anchor="middle" class="plot-label">${axis==='centered'?'距峰頂時間（秒）':`原始 RT（min）`}</text></svg>`;
+    return `<svg role="img" ${hoverData} ${sampleChart?'tabindex="0" ':''}aria-label="${timeAxisTitle(axis)}層析圖${sampleChart?'；左右鍵讀取採集點':''}" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">${svg}<text x="${L+IW/2}" y="${H-6}" text-anchor="middle" class="plot-label">${axis==='centered'?'距峰頂時間（秒）':`原始 RT（min）`}</text></svg>`;
   }
   const farShift=deviation=>`${deviation>0?'+':'−'}${fixed(Math.abs(deviation),1)} min`;
   const trajectoryPoints=item=>(item.trajectory?.points||[]).filter(p=>finite(p.injection_order)&&finite(p.apex_rt_min));
@@ -568,13 +655,14 @@
       if(circled){const end=cx>L+IW*.6,name=sampleById.has(sid)?sampleName(sid):p.sample_stem;labels+=`<text class="far-label" data-far-label="${esc(sid)}" x="${cx+(end?-12:12)}" y="${cy+4}" text-anchor="${end?'end':'start'}">${esc(name)} ${farShift(deviation.get(sid))}</text>`;}
     });
     svg+=hits+marks+labels;
-    return `<svg role="img" data-trajectory="true" data-rt-low="${y0}" data-rt-high="${y1}" data-order-low="${x0}" data-order-high="${x1}" data-chart-left="${L}" data-chart-top="${T}" data-chart-width="${IW}" data-chart-height="${IH}" aria-label="進樣順序對峰頂 RT" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">${svg}</svg>`;
+    return `<svg role="img" data-trajectory="true" data-rt-low="${y0}" data-rt-high="${y1}" data-order-low="${x0}" data-order-high="${x1}" data-chart-left="${L}" data-chart-top="${T}" data-chart-width="${IW}" data-chart-height="${IH}" tabindex="0" aria-label="進樣順序對峰頂 RT；左右鍵切換樣本" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">${svg}</svg>`;
   }
   function detail(){
     deltaView?.destroy();deltaView=null;
     const item=items.find(i=>i.id===state.id);if(!item){setHTML($('workspace-content'),'<p class="empty-state">沒有可檢閱的項目。</p>');return;}
     if(item.delta_mass){
       deltaView=window.XicInspectorDeltaMass.mount($('workspace-content'),item,{
+        reading,
         onRequestXic:item.delta_mass.can_read_xic && requestableSamples.has(item.title)
           ? () => onRequestCurves({item_id:item.id, sample_ids:[item.title]})
           : null,

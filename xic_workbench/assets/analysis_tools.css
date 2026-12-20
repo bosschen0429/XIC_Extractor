@@ -128,7 +128,8 @@
   width: 3rem;
 }
 .delta-plot {
-  width: min(32.5rem, 100%);
+  width: 32.5rem;
+  max-width: 100%;
   height: auto;
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
@@ -143,7 +144,7 @@
 }
 .delta-plot .tick {
   fill: var(--subtle);
-  font-size: 0.625rem;
+  font-size: 12px;
 }
 .delta-plot .band {
   fill: var(--accent-soft);
@@ -607,6 +608,9 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.ic-detail .ic-findings {
+  padding-bottom: 0.25rem;
+}
 .ic-head {
   flex-wrap: nowrap;
   justify-content: space-between;
@@ -650,6 +654,7 @@
 .ic-chart :is(rect, circle):is(.ic-ms, .ic-temperature, .ic-pressure, .ic-column, .ic-channel) { fill: currentColor; }
 .ic-chart .ic-unread { fill: var(--border); opacity: 0.6; }
 .ic-chart .ic-cursor { fill: none; stroke: var(--accent); stroke-width: 1.5; }
+.ic-chart .ic-hover { fill: none; stroke: var(--subtle); stroke-dasharray: 3 3; }
 .ic-detail {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -710,7 +715,7 @@
   .ms-replay .mr-plot text, .ic-chart text { fill: CanvasText; }
   .ic-chart :is(rect, circle):is(.ic-ms, .ic-temperature, .ic-pressure, .ic-column, .ic-channel) { fill: Highlight; }
   .ic-chart .ic-unread { fill: GrayText; }
-  .ic-chart .ic-cursor { stroke: CanvasText; }
+  .ic-chart :is(.ic-cursor, .ic-hover) { stroke: CanvasText; }
   .ms-replay .mr-plot line.mr-high { stroke: Highlight; }
   .ms-replay .mr-plot circle.mr-high, .ms-replay .mr-ion-flag { fill: Highlight; }
   .ms-replay .mr-high:not(svg *), .ic-detail .ic-low { text-decoration: underline double; }

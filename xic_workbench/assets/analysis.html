@@ -369,7 +369,7 @@
     </div>
     <datalist id="cid-nl-losses"></datalist>
     <p class="subtle">CID-NL 與 Delta Mass 都空白為 MS1 only；都填則須同時符合。</p>
-    <div id="target-table" class="table-scroll editor-table" tabindex="-1">
+    <div id="target-table" class="table-scroll editor-table" tabindex="0" role="group" aria-label="目標；上下鍵選列、Shift 連選、Ctrl+A 全選">
       <table>
         <thead id="target-head"></thead>
         <tbody id="target-rows"></tbody>
@@ -423,7 +423,7 @@
         type="search"
         placeholder="以檔名或樣品名稱選取"
       />
-      <div class="table-scroll editor-table" id="sample-table" tabindex="-1">
+      <div class="table-scroll editor-table" id="sample-table" tabindex="0" role="group" aria-label="樣本；上下鍵選列、Shift 連選、Ctrl+A 全選">
         <table>
           <colgroup>
             <col class="col-stem" /><col class="col-name" /><col
@@ -454,7 +454,7 @@
       </button>
     </span>
     <div class="sample-actions reserved" id="sample-actions">
-      <span id="sample-selection"></span>
+      <span id="sample-selection" aria-live="polite"></span>
       <span class="toolbar-group" id="sample-roles"></span>
       <span class="toolbar-group">
         <input

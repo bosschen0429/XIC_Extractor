@@ -70,18 +70,17 @@ def test_targeted_exposes_intent_only_and_editor_round_trips(
     expect(page.locator("#targeted-form")).not_to_contain_text("版本")
     step = page.locator("#targeted-form section.step").nth(1)
     expect(step.locator("button:visible, a:visible, select:visible")).to_have_count(2)
-    for cell in page.locator("#target-preview th, #target-preview td").all():
-        expect(cell).to_have_css("text-align", "center")
+    preview = page.locator("#target-preview")
+    expect(preview.locator("th").first).to_have_css("text-align", "left")
+    for cell in preview.locator("tr > :nth-child(2)").all():
+        expect(cell).to_have_css("text-align", "right")
     expect(page.locator("#t-parallel_workers")).to_have_count(0)
     page.locator("#target-edit").click()
     expect(page.locator("#target-editor")).to_be_visible()
-    editor_cells = page.locator(
-        "#target-editor table th, #target-editor table td, "
-        "#target-editor table input, #target-editor table select"
-    )
-    assert editor_cells.count() > 0
-    for cell in editor_cells.all():
-        expect(cell).to_have_css("text-align", "center")
+    editor = page.locator("#target-editor")
+    for name, align in (("名稱", "start"), ("m/z", "right")):
+        field = editor.get_by_role("textbox", name=f"{name}（第 1 列）", exact=True)
+        expect(field).to_have_css("text-align", align)
     page.get_by_role("textbox", name="預期 RT（min）（第 1 列）", exact=True).fill(
         "2.75"
     )
@@ -1105,3 +1104,71 @@ def test_untargeted_istd_applicability_tracks_method_not_nd(workbench, tmp_path)
     expect(page.locator("#istd-preview")).not_to_contain_text("ND")
     page.locator("#u-preset").select_option("dna_dr")
     expect(page.locator("#istd-summary")).to_contain_text("1 個適用 ISTD")
+
+
+def test_target_rows_are_chosen_from_the_keyboard_and_escape_leaves_in_layers(
+    workbench,
+):
+    page = workbench
+    page.locator("#target-edit").click()
+    for row, label in enumerate(("Second", "Third"), start=2):
+        page.locator("#target-add").click()
+        _fill_target(page, row, label, "600")
+    editor, chosen = page.locator("#target-editor"), page.locator("#target-selection")
+    page.locator("#target-table").focus()
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("ArrowDown")
+    expect(page.locator("#target-rows tr.selected .target-handle")).to_have_text(["2"])
+    page.keyboard.press("Shift+ArrowDown")
+    expect(chosen).to_have_text("已選 2 個目標")
+    page.keyboard.press("Control+a")
+    expect(chosen).to_have_text("已選 3 個目標")
+
+    opener = page.get_by_role("button", name="編輯 Delta Mass Δm/z（第 2 列）")
+    opener.focus()
+    page.keyboard.press("Enter")
+    expect(opener).to_have_attribute("aria-expanded", "true")
+    expect(opener).to_be_focused()
+    page.get_by_role("button", name="＋ 伴隨離子").click()
+    page.get_by_role("button", name="移除第 1 個伴隨離子").press("Enter")
+    expect(page.get_by_role("button", name="＋ 伴隨離子")).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(page.locator(".target-delta-row")).to_have_count(0)
+    expect(opener).to_be_focused()
+    expect(chosen).to_have_text("已選 3 個目標")
+    page.keyboard.press("Escape")
+    expect(chosen).to_have_text("")
+    expect(editor).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(editor).to_be_hidden()
+
+
+def test_redrawing_the_target_list_keeps_the_keyboard_where_it_was(workbench):
+    page = workbench
+    page.locator("#target-edit").click()
+    page.locator("#target-add").click()
+    _fill_target(page, 2, "Second", "600")
+    role = page.get_by_role("combobox", name="角色／ISTD 配對（第 2 列）")
+    role.focus()
+    role.select_option("role:istd")
+    expect(role).to_be_focused()
+    page.get_by_role("button", name="刪除第 1 列").press("Enter")
+    expect(page.locator("#target-rows tr")).to_have_count(1)
+    expect(page.get_by_role("button", name="刪除第 1 列")).to_be_focused()
+
+
+def test_the_delta_mass_editor_aligns_the_same_in_both_dialogs(workbench):
+    page = workbench
+    page.locator("#target-edit").click()
+    page.get_by_role("button", name="編輯 Delta Mass Δm/z（第 1 列）").click()
+    page.get_by_role("button", name="＋ 伴隨離子").click()
+    editor = page.locator("#target-editor .delta-ion-table")
+    offset = editor.get_by_role("textbox", name="Δm/z（第 1 個伴隨離子）")
+    expect(offset).to_have_css("text-align", "right")
+    expect(editor.locator("th.num").first).to_have_css("text-align", "right")
+    expect(editor.locator("th.center")).to_have_css("text-align", "center")
+    tick = page.locator("#target-editor .delta-plot .tick").first
+    assert tick.evaluate("""node => {
+        const scale = node.ownerSVGElement.getScreenCTM().a;
+        return parseFloat(getComputedStyle(node).fontSize) * scale;
+    }""") == pytest.approx(12, abs=0.2)

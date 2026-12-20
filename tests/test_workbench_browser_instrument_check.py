@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 from playwright.sync_api import expect
 
+from tests.browser_appearance import settle, watch_position, watched_positions
 from tests.injection_timeline_fixtures import header
 from tests.workbench_browser_fixtures import browser_errors as browser_errors
 from tests.workbench_browser_fixtures import config_dir as config_dir
@@ -340,3 +341,63 @@ def test_raw_folder_follows_the_analysis_page(workbench, tmp_path):
     workbench.locator("#t-data_dir").fill(str(tmp_path))
     workbench.locator("#open-tools").click()
     expect(workbench.locator("#instrument-raw")).to_have_value(str(tmp_path))
+
+
+def test_pointing_at_another_injection_keeps_the_open_one_marked_and_the_page_still(
+    workbench, tmp_path, monkeypatch
+):
+    page = workbench
+    folder = tmp_path / "batch"
+    folder.mkdir()
+    names = ["QC1", "QC2", "QC3", "QC4", "S5", "QC6"]
+    for name in names:
+        (folder / f"{name}.raw").touch()
+    _headers(monkeypatch, {name: (i * 62, 60) for i, name in enumerate(names)})
+    _channels(monkeypatch)
+    monkeypatch.setattr(
+        instrument_check,
+        "measure_injection",
+        lambda path, dll, *, compare, targets, config: _measurement(
+            path,
+            shift=8 if path.stem in {"S5", "QC6"} else 0,
+            level=40 if path.stem == "QC6" else 100,
+            areas=tuple(100.0 for _ in targets),
+        ),
+    )
+    result = _check(page, folder)
+    detail = result.get_by_role("region", name="選到的針")
+    reasons = detail.get_by_role("listitem")
+    expect(detail).to_contain_text("第 5 針")
+    chart = result.get_by_role("slider", name="選擇要看的針")
+    pinned, hovered = chart.locator(".ic-cursor"), chart.locator(".ic-hover")
+    held = pinned.get_attribute("x")
+    box = chart.bounding_box()
+    left = 8.5 * 16
+    step = min(48, (box["width"] - left - 8) / len(names))
+    page.mouse.move(box["x"] + left + step * 0.5, box["y"] + 60)
+    expect(hovered).to_be_visible()
+    assert pinned.get_attribute("x") == held != hovered.get_attribute("x")
+    page.mouse.move(2, 2)
+    expect(hovered).to_be_hidden()
+
+    page.set_viewport_size({"width": 620, "height": 900})
+    settle(page)
+    expect(reasons).to_have_count(1)
+    watch_position(page, ".ic-numbers")
+    chart.press("End")
+    expect(reasons).to_have_count(2)
+    settle(page)
+    assert len(watched_positions(page)) == 1
+
+
+def test_escape_folds_the_comparison_settings_back_into_their_button(workbench):
+    page = workbench
+    page.locator("#open-tools").click()
+    settings = page.get_by_role("button", name="QC 比較設定")
+    settings.click()
+    option = page.get_by_role("checkbox", name="比較範本內標")
+    option.focus()
+    page.keyboard.press("Escape")
+    expect(option).to_be_hidden()
+    expect(settings).to_be_focused()
+    expect(settings).to_have_attribute("aria-expanded", "false")

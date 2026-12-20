@@ -372,7 +372,6 @@ function renderView(host, numbers, data) {
   svg.onpointerleave = () => display(selected);
   svg.onclick = (e) => { if (graph) choose(graph.nearest(e)); };
   for (const part of [host, numbers]) part.classList.add("ms-replay");
-  host.hidden = false;
   const tracks = element("div", undefined, "mr-tracks");
   tracks.append(svg, seek, reading, instrument, readout("time", "RT", "min", time));
   host.replaceChildren(tracks);

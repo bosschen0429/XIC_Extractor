@@ -73,3 +73,11 @@ def watched_positions(page) -> list[int | None]:
     """Every distinct top since ``watch_position``; None while it was not shown."""
     settle(page)
     return page.evaluate("window.watchedTops")
+
+
+def overlap(first, second) -> float:
+    """Area in px² that two painted boxes share."""
+    a, b = first.bounding_box(), second.bounding_box()
+    width = min(a["x"] + a["width"], b["x"] + b["width"]) - max(a["x"], b["x"])
+    height = min(a["y"] + a["height"], b["y"] + b["height"]) - max(a["y"], b["y"])
+    return max(0.0, width) * max(0.0, height)

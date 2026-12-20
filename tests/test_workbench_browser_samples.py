@@ -304,12 +304,13 @@ def test_targeted_reports_sequence_warnings_before_analysis_and_after_reload(
     try:
         expect(page.locator("#t-samples-conflicts")).to_contain_text("序號 7 出現 2 次")
         page.reload()
-        expect(page.locator("body")).not_to_have_class("booting")
+        expect(page.locator("#t-role-summary")).to_have_text("Sample 2")
         expect(page.locator("#t-samples-conflicts")).to_contain_text("序號 7 出現 2 次")
     finally:
         release.set()
     expect(page.locator("#target-result")).to_be_visible()
     page.reload()
+    expect(page.locator("#t-role-summary")).to_have_text("Sample 2")
     expect(page.locator("#t-samples-conflicts")).to_contain_text("序號 7 出現 2 次")
     (raw / "Blank_bad.raw").touch()
     page.locator("#targeted-start").click()
@@ -1386,3 +1387,35 @@ def test_an_edit_during_the_background_header_read_is_kept_and_read_again(
     while rows() != [["Tumor_1", "Tumor", 1], ["QC_1", "", 2]]:
         assert time.monotonic() < deadline, rows()
         page.wait_for_timeout(100)
+
+
+def test_samples_are_chosen_and_given_a_role_from_the_keyboard(
+    workbench, config_dir, tmp_path, monkeypatch
+):
+    page = workbench
+    install_fake_raw_headers(monkeypatch)
+    batch = tmp_path / "raw"
+    _placeholder_batch(batch, ("S1", "S2", "S3", "S4"))
+    _relist_samples(page)
+    expect(page.locator("#t-role-summary")).to_have_text(
+        "Sample 4", timeout=BACKGROUND_JOB_TIMEOUT_MS
+    )
+    page.locator("#t-samples-edit").click()
+    selected = page.locator("#sample-rows tr.selected td:first-child")
+    page.locator("#sample-filter").focus()
+    page.keyboard.press("Tab")
+    expect(page.locator("#sample-table")).to_be_focused()
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("Shift+ArrowDown")
+    expect(selected).to_have_text(["S2", "S3"])
+    with page.expect_response(lambda r: r.url.endswith("/api/samples/save")):
+        page.keyboard.press("2")
+    expect(_sample_row(page, "S3").locator("td").nth(2)).to_have_text("QC")
+    page.keyboard.press("ArrowDown")
+    expect(selected).to_have_text(["S4"])
+    page.keyboard.press("Escape")
+    expect(selected).to_have_count(0)
+    expect(page.locator("#sample-editor")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(page.locator("#sample-editor")).to_be_hidden()
