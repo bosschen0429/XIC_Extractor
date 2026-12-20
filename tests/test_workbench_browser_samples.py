@@ -1131,7 +1131,7 @@ def _grouped_workbook(path: Path, groups: dict[str, str]) -> Path:
     return path
 
 
-def test_groups_set_in_sample_info_reach_the_run_and_colour_review(
+def test_groups_set_in_sample_info_reach_the_run_and_group_the_review(
     workbench, fake_runs, config_dir, tmp_path, monkeypatch
 ):
     page = workbench
@@ -1183,37 +1183,22 @@ def test_groups_set_in_sample_info_reach_the_run_and_colour_review(
     fake_runs.release.set()
     _wait_for_analysis_status(page, "已完成")
 
-    def colour(locator):
-        return locator.evaluate("node => getComputedStyle(node).backgroundColor")
-
     workbook = _grouped_workbook(tmp_path / "saved.xlsx", groups)
     _open_results(page)
     page.locator("#source").fill(str(workbook))
     page.locator("#open-form button[type=submit]").click()
-    page.locator("#targeted-overview td button", has_text="Analyte").click()
-    review = page.locator("#recorded-review")
-    palettes = []
-    for change_theme in (False, True):
-        if change_theme:
-            initial = page.locator("html").get_attribute("data-theme")
-            page.locator("#theme-toggle").click()
-            expect(page.locator("html")).to_have_attribute(
-                "data-theme", "light" if initial == "dark" else "dark"
-            )
-        palette = {}
-        for sample, group in groups.items():
-            cell = review.locator("tr", has_text=sample)
-            expected = colour(cell.locator(".sample-dot"))
-            expect(cell.locator(".sample-group")).to_have_text(group)
-            expect(cell.locator(".sample-dot")).to_be_visible()
-            expect(cell.locator(".sample-dot")).to_have_css(
-                "background-color", expected
-            )
-            assert expected != "rgba(0, 0, 0, 0)"
-            palette[group] = expected
-        assert palette["tumor"] != palette["Normal"]
-        palettes.append(palette)
-    assert palettes[0] != palettes[1]
+    shown = list(dict.fromkeys(groups.values()))
+    expect(page.locator(".tgr-group")).to_have_text(
+        [f"{group} · {list(groups.values()).count(group)}" for group in shown]
+    )
+    expect(page.locator(".tgr-row")).to_have_text(
+        [
+            re.compile(sample)
+            for group in shown
+            for sample in groups
+            if groups[sample] == group
+        ]
+    )
 
 
 def test_an_import_reaches_the_other_flow_and_its_run(

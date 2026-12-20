@@ -6,6 +6,7 @@ import hashlib
 import os
 import tempfile
 from collections.abc import Callable
+from contextlib import suppress
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -37,8 +38,9 @@ def publish_targeted_outputs(
 ) -> tuple[Path, ...]:
     """Publish a completed workbook atomically, honoring cancellation until commit.
 
-    The curves the run judged follow the committed workbook under its final name;
-    they are bound to it by content, so a workbook left without them still opens.
+    The curves the run judged follow the committed workbook under its final name.
+    They are bound to it by content: if they cannot be placed, the workbook stays
+    published and its review reports that it has no curves.
     """
 
     if excel_output_path is None or (should_cancel is not None and should_cancel()):
@@ -75,7 +77,7 @@ def publish_targeted_outputs(
                     return ()
                 if collision_policy is WorkbookCollisionPolicy.REPLACE:
                     stage_excel.replace(final)
-                    stage_curves.replace(curve_store_path(final))
+                    _place_curves(stage_curves, final)
                     return (final,)
                 try:
                     os.link(stage_excel, final)
@@ -89,7 +91,7 @@ def publish_targeted_outputs(
                     )
                     suffix += 1
                 else:
-                    stage_curves.replace(curve_store_path(final))
+                    _place_curves(stage_curves, final)
                     return (final,)
     except TargetedOutputBoundaryError:
         raise
@@ -103,3 +105,8 @@ __all__ = [
     "TargetedOutputBoundaryError",
     "publish_targeted_outputs",
 ]
+
+
+def _place_curves(stage_curves: Path, workbook: Path) -> None:
+    with suppress(OSError):
+        stage_curves.replace(curve_store_path(workbook))

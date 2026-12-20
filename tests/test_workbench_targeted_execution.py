@@ -14,6 +14,7 @@ from tests.targeted_cli_fixtures import TARGET, synthetic_batch
 from xic_extractor.configuration.loader import prepare_targeted_config
 from xic_extractor.configuration.target_list_files import create_target_list
 from xic_extractor.configuration.workspace_state import save_workspace
+from xic_extractor.output.targeted_curve_store import curve_store_path
 from xic_extractor.samples.analysis_set import discover_raw_files
 from xic_workbench.jobs import TargetedRun
 
@@ -51,8 +52,9 @@ def test_targeted_run_publishes_workbook_and_warns_about_istd_across_the_batch(
 
     summary = run.execute()
 
-    (workbook,) = output_dir.iterdir()
+    (workbook,) = output_dir.glob("*.xlsx")
     assert re.fullmatch(r"xic_results_\d{8}_\d{4}\.xlsx", workbook.name)
+    assert set(output_dir.iterdir()) == {workbook, curve_store_path(workbook)}
     assert summary["published_paths"] == [str(workbook)]
     assert summary["excel_path"] == str(workbook)
     assert summary["total_files"] == 2
@@ -118,8 +120,8 @@ def test_targeted_run_keeps_success_when_cancellation_arrives_after_publication(
 
     summary = run.execute()
 
-    (workbook,) = run.output_dir.iterdir()
-    assert cancelled and workbook.suffix == ".xlsx"
+    (workbook,) = run.output_dir.glob("*.xlsx")
+    assert cancelled
     assert summary["published_paths"] == [str(workbook)]
 
 

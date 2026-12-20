@@ -1,9 +1,9 @@
 (() => {
   const FOCUS_QUESTION = {minority_counted: '是否抓錯峰', minority_not_counted: '是否漏抓'};
   const NO_CURVES = {
-    absent: '這份結果檔沒有保存曲線，重新分析後即可看 XIC。',
-    unbound: '旁邊的曲線檔不屬於這份結果檔（結果檔可能被另存或修改），未顯示曲線。',
-    saved: '這筆結果沒有保存曲線。',
+    absent: file => `找不到這份結果的曲線檔 ${file}。把分析輸出的同名曲線檔放在結果檔旁邊，或重新分析，即可看 XIC。`,
+    unbound: file => `${file} 不是這份結果檔的曲線（結果檔另存或修改過就對不上），未顯示。重新分析即可看 XIC。`,
+    saved: () => '這筆結果沒有保存曲線。',
   };
   const EVIDENCE_STATUS = {matched: '符合', not_matched: '不符合', not_acquired: '沒有 MS2', not_evaluated: '未評估', TRUE: '是', FALSE: '否', pass: '通過', fail: '未通過'};
   const THUMB = {width: 136, height: 44};
@@ -77,7 +77,7 @@
       }
       return {
         ...target, cfg, pair, pairCfg: d.istd_target, shared: !pair, samples: all, groups,
-        istdFocus: pair ? targetOf.get(pair)?.focus || [] : [], curveState: curves.state,
+        istdFocus: pair ? targetOf.get(pair)?.focus || [] : [], noCurves: NO_CURVES[curves.state](curves.file),
         methodEvidence: d.method_evidence || [], deltaEvidence: d.delta_mass_evidence || [], deltaIons: d.delta_mass_ions || [],
       };
     }
@@ -356,7 +356,7 @@
         const view = (name, text) => `<button type="button" data-view="${name}" aria-pressed="${!state.zoom && state.view === name}">${text}</button>`;
         body.querySelector('.tgr-d-foot').innerHTML = `${plot.scans ? '<span><i class="tgr-legend-dot"></i>原始 scan</span>' : ''}${plot.gaps ? '<span><i class="tgr-legend-gap"></i>分析未擷取</span>' : ''}<span class="tgr-seg">${view('near', '峰附近')}${view('range', '擷取範圍')}</span>`;
       } else {
-        body.innerHTML = `${head}<p class="tgr-empty">${esc(NO_CURVES[m.curveState])}</p>`;
+        body.innerHTML = `${head}<p class="tgr-empty">${esc(m.noCurves)}</p>`;
       }
       more.open = state.moreOpen || !s.curve;
       more.lastElementChild.innerHTML = `<div class="tgr-more-grid"><section><h3>${esc(m.label)}</h3>${savedFacts(s, false)}</section>
@@ -494,7 +494,7 @@
     document.addEventListener('keydown', event => {
       const el = event.target;
       if (!root.checkVisibility() || document.querySelector('dialog[open], :popover-open')
-        || (el !== document.body && !root.contains(el)) || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey
+        || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey
         || el.closest?.('input, textarea, select, summary, [contenteditable]')) return;
       const inChart = Boolean(el.closest?.('figure svg')), inRail = rail.contains(el);
       const step = {ArrowUp: -1, ArrowDown: 1, ArrowLeft: -1, ArrowRight: 1}[event.key];
@@ -563,18 +563,16 @@
       }
       root.style.setProperty('--tgr-top', `${Math.round(box.top + window.scrollY + below)}px`);
     }
-    let chartWidth = 0;
+    let chartWidth = 0, chartHeight = 0;
     const observer = new ResizeObserver(() => {
       fit();
-      if (detail.clientWidth === chartWidth) return;
+      if (detail.clientWidth === chartWidth && detail.clientHeight === chartHeight) return;
       chartWidth = detail.clientWidth;
+      chartHeight = detail.clientHeight;
       if (chartWidth) renderDetail();
     });
     observer.observe(detail);
-    window.addEventListener('resize', () => {
-      fit();
-      if (detail.clientWidth) renderDetail();
-    }, {signal});
+    observer.observe(document.body);
 
     fit();
     selectTarget(targetOf.has(host.position?.target) ? host.position.target : railOrder[0], host.position?.sample || null);

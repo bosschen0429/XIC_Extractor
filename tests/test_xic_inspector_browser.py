@@ -16,7 +16,6 @@ from tests.xic_inspector_html_fixtures import (
     build_origin_curve_payload,
     build_peak_comparison_payload,
 )
-from tests.xic_inspector_targeted_workbook_fixtures import write_rare_detection_workbook
 from xic_inspector.api import SelectionRequest, prepare_curve_view, prepare_report
 from xic_inspector.sources.curve_bundle import (
     CurveBundle,
@@ -1121,45 +1120,6 @@ def test_multiple_views_keep_controls_theme_dialogs_and_lifetime_local(review_pa
     expect(page.locator("#host-button")).to_be_visible()
 
 
-def test_targeted_result_shows_saved_values_and_requests_xic_from_its_host(
-    review_page, tmp_path
-):
-    page = review_page
-    source = write_rare_detection_workbook(tmp_path / "saved.xlsx")
-    prepared = prepare_report(
-        source, SelectionRequest(strategy="query", target_ids=("Analyte",))
-    )
-    page.set_content('<div id="online"></div>')
-    _load_view_assets(page)
-    page.evaluate(
-        """payload => {
-            window.requests = [];
-            const onRequestCurves = ({item_id, sample_id, opener}) =>
-                window.requests.push({
-                    item_id, sample_id, label: opener.getAttribute('aria-label'),
-                });
-            window.online = XicInspector.mount(
-                document.getElementById('online'), payload,
-                {mode:'result', onRequestCurves});
-        }""",
-        prepared.payload,
-    )
-    online = page.locator("#online")
-    online_rows = _targeted_rows(online)
-    expect(online_rows).to_have_count(5)
-    expect(online_rows.nth(0).locator("td").nth(2)).to_have_text("ND")
-    expect(online_rows.nth(2).locator("td").nth(2)).to_have_text("5.55E+01")
-    expect(online_rows.nth(2).locator("td").nth(4)).to_contain_text("1.00E+03")
-    online.get_by_role("button", name="看 S3 的 Analyte XIC", exact=True).click()
-    assert page.evaluate("window.requests") == [
-        {
-            "item_id": prepared.payload["items"][0]["id"],
-            "sample_id": "S3",
-            "label": "看 S3 的 Analyte XIC",
-        }
-    ]
-
-
 def _signal_payload():
     """Items whose raw and smoothed curves differ; the last retains raw only."""
 
@@ -1294,172 +1254,6 @@ def paired_curve_payload():
             }
         ]
     }
-
-
-def test_targeted_curve_rendering_preserves_raw_spikes_and_independent_scales(
-    review_page, paired_curve_payload
-):
-    page = review_page
-    page.set_content('<div id="host"></div>')
-    _load_view_assets(page)
-    page.evaluate(
-        """payload => XicInspector.mount(
-        document.getElementById('host'), payload, {mode:'curves'})""",
-        paired_curve_payload,
-    )
-    review = page.locator("#host")
-    expect(review.locator(".tx-chart-title")).to_have_text(["Analyte", "ISTD"])
-    expect(review.locator(".tx-chart-meta").first).to_contain_text("面積 ND")
-    expect(review.locator(".tx-chart-meta").first).not_to_contain_text("積分")
-    expect(review.locator(".tx-chart-meta").nth(1)).to_contain_text(
-        "積分 8.9000–9.1000 min"
-    )
-    expect(review.locator(".tx-support-note")).to_contain_text("原始訊號支撐不足")
-    raw = review.locator(".tx-chart").first.locator('circle[data-kind="raw"]')
-    heights = raw.evaluate_all("points => points.map(p => p.cy.baseVal.value)")
-    assert sum(height < max(heights) for height in heights) == 1
-    assert raw.evaluate_all("""points => points.every(point => {
-        const svg = point.ownerSVGElement;
-        const y = point.cy.baseVal.value;
-        return y >= 0 && y <= svg.viewBox.baseVal.height;
-    })""")
-    expect(review.locator('polyline[data-kind="smoothed"]')).to_have_count(2)
-    review.get_by_label("樣本", exact=True).select_option("S2")
-    expect(review.locator(".tx-support-note")).to_have_count(0)
-    lines = review.locator('polyline[data-kind="smoothed"]')
-    ys = lines.evaluate_all("""lines => lines.map(line =>
-        [...line.points].map(point => point.y))""")
-    assert ys[0] == ys[1]
-    assert max(ys[0]) - min(ys[0]) > 100
-
-
-def test_targeted_curve_range_changes_and_restores_the_drawn_points(
-    review_page, paired_curve_payload
-):
-    page = review_page
-    page.set_content('<div id="host"></div>')
-    _load_view_assets(page)
-    page.evaluate(
-        """payload => XicInspector.mount(
-        document.getElementById('host'), payload, {mode:'curves'})""",
-        paired_curve_payload,
-    )
-    review = page.locator("#host")
-    line = review.locator('polyline[data-kind="smoothed"]').first
-    original_points = line.get_attribute("points")
-    review.get_by_label("顯示 RT 起點", exact=True).fill("8.95")
-    review.get_by_label("顯示 RT 終點", exact=True).fill("9.05")
-    review.get_by_role("button", name="套用範圍", exact=True).click()
-    assert line.get_attribute("points") != original_points
-    review.get_by_role("button", name="完整 RT", exact=True).click()
-    expect(review.get_by_label("顯示 RT 起點", exact=True)).to_have_value("0")
-    expect(review.get_by_label("顯示 RT 終點", exact=True)).to_have_value("12")
-    review.get_by_role("button", name="峰附近", exact=True).click()
-    expect(line).to_have_attribute("points", original_points)
-
-
-def test_targeted_rows_keep_rare_detection_and_labels_in_place(review_page, tmp_path):
-    from openpyxl import load_workbook
-
-    from tests.xic_inspector_targeted_workbook_fixtures import (
-        write_rare_detection_workbook,
-    )
-
-    page = review_page
-    workbook = write_rare_detection_workbook(tmp_path / "rare.xlsx")
-    book = load_workbook(workbook)
-    book["Targets"]["E2"] = book["Targets"]["F2"] = 9.25
-    results = book["XIC Results"]
-    results.cell(2, 7, "偏離 ISTD 位置")
-    results.cell(2, 8, "多個候選峰")
-    book.save(workbook)
-    book.close()
-    payload = prepare_report(
-        workbook, SelectionRequest(strategy="query", target_ids=("Analyte",))
-    ).payload
-    page.set_content('<div id="host"></div>')
-    _load_view_assets(page)
-    page.evaluate(
-        """payload => XicInspector.mount(
-        document.getElementById('host'), payload, {mode:'result'})""",
-        payload,
-    )
-    review = page.locator("#host")
-    expect(review.locator(".tgt-context")).to_contain_text("預期 RT 9.25 min")
-    first = review.locator(".tgt-table tbody tr").first
-    expect(first.locator(".tgt-reason").nth(0)).to_have_text("偏離 ISTD 位置")
-    expect(first.locator(".tgt-reason").nth(1)).to_have_text("多個候選峰")
-    rows = review.locator(".tgt-table tbody tr")
-    expect(rows.nth(2).locator(".tgt-sample")).to_have_text("S3")
-    expect(rows.nth(2).locator(".tgt-badge")).to_have_text("與多數不同")
-    expect(rows.nth(2).locator(".tgt-istd").first).to_contain_text("1.00E+03")
-    method = review.locator(".tgt-method")
-    method.locator("summary").first.click()
-    expect(method).to_contain_text("NL (Da)未提供")
-    expect(method).not_to_contain_text("NL 容差")
-    expect(method).not_to_contain_text("樣本適用範圍")
-    expect(method).not_to_contain_text("平滑")
-    expect(review).not_to_contain_text("執行資訊")
-
-
-def test_paired_istd_badge_preserves_missing_and_negative_decisions(
-    review_page, tmp_path
-):
-    from openpyxl import load_workbook
-
-    path = write_rare_detection_workbook(tmp_path / "missing-count.xlsx")
-    book = load_workbook(path)
-    results = book["XIC Results"]
-    results["I3"].value = None
-    results["I5"] = False
-    book.save(path)
-    book.close()
-    payload = prepare_report(
-        path, SelectionRequest(strategy="query", target_ids=("Analyte", "ISTD"))
-    ).payload
-    page = review_page
-    page.set_content('<div id="host"></div>')
-    _load_view_assets(page)
-    page.evaluate(
-        """payload => XicInspector.mount(
-        document.getElementById('host'), payload, {mode:'result'})""",
-        payload,
-    )
-    analyte, istd = page.locator(".tgt-table").all()
-    outcomes = istd.locator("tbody tr > :nth-child(4)")
-    for index, outcome in enumerate(("未記錄", "未計入", "已計入")):
-        expect(outcomes.nth(index)).to_have_text(outcome)
-        badge = analyte.locator(".tgt-istd").nth(index).locator(".tgt-badge")
-        if outcome == "已計入":
-            expect(badge).to_have_count(0)
-        else:
-            expect(badge).to_have_text(f"ISTD {outcome}")
-
-
-def test_targeted_result_opens_on_the_rows_to_check_first(review_page, tmp_path):
-    from tests.xic_inspector_targeted_workbook_fixtures import (
-        write_rare_detection_workbook,
-    )
-
-    page = review_page
-    workbook = write_rare_detection_workbook(tmp_path / "rare.xlsx")
-    payload = prepare_report(
-        workbook, SelectionRequest(strategy="query", attention_only=True)
-    ).payload
-    page.set_content('<div id="host"></div>')
-    _load_view_assets(page)
-    page.evaluate(
-        """payload => XicInspector.mount(document.getElementById('host'), payload,
-        {mode:'result', attentionOnly:payload.selection.attention_only})""",
-        payload,
-    )
-    review = page.locator("#host")
-    expect(review.locator(".tgt-filter [aria-pressed=true]")).to_have_text(
-        "需先看（1）"
-    )
-    expect(review.locator(".tgt-badge.attention:visible")).to_have_count(0)
-    review.locator(".tgt-filter [data-filter=all]").click()
-    expect(review.locator(".tgt-badge.attention:visible")).to_have_text(["與多數不同"])
 
 
 def test_low_snr_hint_is_sample_scoped_and_does_not_replace_matrix_value(
@@ -1755,32 +1549,6 @@ def test_paired_plots_keep_one_time_axis_line_at_every_font_scale(review_page):
         )
 
 
-def test_targeted_xic_reads_recorded_scans_by_pointer_and_keyboard(
-    review_page, paired_curve_payload
-):
-    page = review_page
-    root = _mount_peaks(page, paired_curve_payload | {"samples": []})
-    chart, tip = root.locator(".tx-chart svg").first, root.get_by_role("tooltip")
-    peak = chart.locator('circle[data-kind="raw"]').nth(1)
-    peak.hover(force=True)
-    expect(tip).to_contain_text("RT 9.0000 min")
-    expect(tip).to_contain_text("原始 scan 1.30E+04")
-    assert overlap(tip, peak) == 0
-    cursors = root.locator(".chart-cursor")
-    shown = "all => all.filter(c => getComputedStyle(c).display !== 'none').length"
-    assert cursors.evaluate_all(shown) == 2
-    page.mouse.move(2, 2)
-    expect(tip).to_be_hidden()
-    chart.focus()
-    page.keyboard.press("ArrowRight")
-    expect(tip).to_contain_text("RT 9.0000 min")
-    page.keyboard.press("ArrowRight")
-    expect(tip).to_contain_text("RT 9.1000 min")
-    page.keyboard.press("Escape")
-    expect(tip).to_be_hidden()
-    assert cursors.evaluate_all(shown) == 0
-
-
 def test_sample_rows_share_one_height_whatever_they_carry(review_page):
     page = review_page
     page.set_viewport_size({"width": 1440, "height": 900})
@@ -1801,37 +1569,3 @@ def test_sample_rows_share_one_height_whatever_they_carry(review_page):
     assert risk.evaluate(
         "node => node.offsetWidth <= node.parentElement.clientWidth + 1"
     )
-
-
-def test_targeted_rows_align_numbers_and_keep_one_height(review_page, tmp_path):
-    from openpyxl import load_workbook
-
-    workbook = write_rare_detection_workbook(tmp_path / "rare.xlsx")
-    book = load_workbook(workbook)
-    reason = "偏離 ISTD 位置、多個候選峰、訊號支撐不足、峰形異常、配對未確認"
-    book["XIC Results"].cell(2, 8, reason)
-    book.save(workbook)
-    book.close()
-    payload = prepare_report(
-        workbook, SelectionRequest(strategy="query", target_ids=("Analyte",))
-    ).payload
-    page = review_page
-    page.set_viewport_size({"width": 1000, "height": 800})
-    page.set_content('<div id="host"></div>')
-    _load_view_assets(page)
-    page.evaluate(
-        "payload => XicInspector.mount(document.getElementById('host'), payload,"
-        "{mode:'result'})",
-        payload,
-    )
-    table = page.locator(".tgt-table")
-    rows = table.locator("tbody tr")
-    heights = rows.evaluate_all(
-        "rows => rows.map(row => Math.round(row.getBoundingClientRect().height))"
-    )
-    assert max(heights) - min(heights) <= 1
-    for column, align in ((1, "left"), (2, "right"), (3, "right"), (4, "left")):
-        for cell in table.locator(f"tr > :nth-child({column})").all():
-            expect(cell).to_have_css("text-align", align)
-            expect(cell).to_have_css("vertical-align", "middle")
-    expect(rows.first.locator(f'td[title="{reason}"]')).to_have_count(1)

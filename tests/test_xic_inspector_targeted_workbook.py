@@ -3,9 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import os
-from contextlib import contextmanager
-from time import monotonic, sleep
 from unittest.mock import Mock
 
 import pytest
@@ -14,7 +11,7 @@ from openpyxl import Workbook, load_workbook
 from tests.workbench_http import workbench_client
 from tests.workbench_review_fixtures import review_workspace
 from tests.xic_inspector_targeted_workbook_fixtures import (
-    install_targeted_raws,
+    save_judged_curves,
     write_rare_detection_workbook,
 )
 from xic_inspector.api import (
@@ -94,357 +91,103 @@ def workbook(tmp_path):
     return path
 
 
-def _start_targeted_curve(request, workbook, sample_ids, raw_dir, dll_dir):
+def _open_target(request, workbook, target="Analyte"):
     status, page, _ = request("/api/open", {"source": str(workbook)})
     assert status == 200, page
-    item = next(item for item in page["items"] if item["title"] == "Analyte")
+    status, listed, _ = request(
+        "/api/query",
+        {"result_id": page["result_id"], "target_id": target, "offset": 0, "limit": 1},
+    )
+    assert status == 200, listed
     status, detail, _ = request(
-        "/api/detail", {"page_id": page["page_id"], "item_id": item["id"]}
+        "/api/detail",
+        {"page_id": listed["page_id"], "item_id": listed["items"][0]["id"]},
     )
     assert status == 200, detail
-    status, job, _ = request(
-        "/api/curves",
-        {
-            "view_id": detail["view_id"],
-            "sample_ids": sample_ids,
-            "raw_dir": str(raw_dir),
-            "dll_dir": str(dll_dir),
-        },
-    )
-    assert status == 202, job
-    return page, detail, job
+    status, view, _ = request(f"/api/views/{detail['view_id']}")
+    assert status == 200, view
+    return page, detail, view["items"][0]
 
 
-def _finish_curve_job(request, job):
-    deadline = monotonic() + 10
-    while job["status"] in {"running", "cancelling"} and monotonic() < deadline:
-        sleep(0.02)
-        _, job, _ = request(f"/api/jobs/{job['id']}")
-    return job
+_RT = tuple(8.0 + index / 100 for index in range(25))
+_PEAK = tuple(1000.0 * 0.5 ** (abs(index - 12) / 2) for index in range(25))
+_JUDGED = {
+    ("Sample B", "Analyte"): (_RT, _PEAK),
+    ("Sample B", "ISTD"): (_RT, tuple(2 * value for value in _PEAK)),
+    ("Sample A", "ISTD"): (_RT[:5], _PEAK[:5]),
+    ("Sample A", "Analyte"): (_RT, (0.0,) * 25),
+    ("Sample B", "Unpaired"): (_RT, _PEAK),
+}
 
 
-def test_review_reuses_calibration_only_for_the_current_raw_file(tmp_path, monkeypatch):
-    from xic_extractor.acquisition import review_xics
-    from xic_extractor.configuration.mass_recalibration import MassRecalibration
-    from xic_extractor.configuration.signal_processing_profile import (
-        DEFAULT_SIGNAL_PROCESSING_PROFILE,
-    )
+def test_opening_a_target_shows_the_xic_the_run_saved_for_it_and_its_istd(workbook):
+    save_judged_curves(workbook, _JUDGED)
+    before = workbook.read_bytes()
 
-    raw_dir = tmp_path / "raw"
-    install_targeted_raws(monkeypatch, raw_dir, {"Sample A": 100})
-    opened = Mock(wraps=review_xics.open_raw)
-    monkeypatch.setattr(review_xics, "open_raw", opened)
-
-    def acquire():
-        (curve,) = review_xics.acquire_review_xics(
-            raw_dir=raw_dir,
-            dll_dir=tmp_path,
-            sample_ids=("Sample A",),
-            coordinates={"Analyte": (258.1085, 5.0)},
-            mass_policy=MassRecalibration.NONE,
-            profile=DEFAULT_SIGNAL_PROCESSING_PROFILE,
-            support_reference_rts={},
-            verified_raws=cache,
+    with workbench_client(review_workspace()) as request:
+        _, detail, item = _open_target(request, workbook)
+        status, refused, _ = request(
+            "/api/curves", {"view_id": detail["view_id"], "sample_ids": ["Sample B"]}
         )
-        return curve.acquisition_source_id
 
-    cache = {}
-    original = acquire()
-    assert opened.call_args.kwargs["prepared_mass_recalibration"] is None
-    assert acquire() == original
-    assert opened.call_args.kwargs["prepared_mass_recalibration"] is not None
-    (raw_dir / "Sample A.raw").write_bytes(b"new acquisition between reviews")
-    assert acquire() != original
-    assert opened.call_args.kwargs["prepared_mass_recalibration"] is None
+    saved = item["saved_curves"]
+    assert saved["state"] == "saved"
+    assert set(saved["samples"]) == {"Sample A", "Sample B"}
+    shown = saved["samples"]["Sample B"]
+    assert set(shown) == {"target", "istd"}
+    assert (tuple(shown["target"]["rt"]), tuple(shown["target"]["raw"])) == _JUDGED[
+        "Sample B", "Analyte"
+    ]
+    assert tuple(shown["istd"]["raw"]) == _JUDGED["Sample B", "ISTD"][1]
+    smoothed = shown["target"]["smoothed"]
+    assert len(smoothed) == len(_RT)
+    assert 0 < max(smoothed) < max(_PEAK)
+    assert smoothed.index(max(smoothed)) == 12
+    assert saved["samples"]["Sample A"]["target"]["smoothed"] is None
+    assert saved["samples"]["Sample A"]["istd"]["smoothed"] is None
+    assert (status, "RAW" in refused["error"]) == (400, True)
+    assert workbook.read_bytes() == before
 
 
-@pytest.mark.parametrize(
-    ("policy", "nested"),
-    [
-        ("none", False),
-        ("none", True),
-        ("easy_ic_probe", False),
-        ("easy_ic_restore", False),
-    ],
-)
-def test_targeted_http_loads_saved_values_and_diagnostic_pair_without_writes(
-    workbook, tmp_path, monkeypatch, policy, nested
-):
-    import openpyxl
-
-    from xic_extractor.configuration.mass_recalibration import MassRecalibration
-
-    expected = MassRecalibration(policy)
+def test_saved_curves_are_redrawn_with_the_smoothing_the_run_recorded(workbook):
     book = load_workbook(workbook)
-    book["Run Metadata"]["B5"] = policy
+    book["Run Metadata"]["B4"] = 31
     book.save(workbook)
     book.close()
-    before = workbook.read_bytes()
-    loader = Mock(wraps=openpyxl.load_workbook)
-    monkeypatch.setattr(openpyxl, "load_workbook", loader)
-    raw_dir = tmp_path / "raw"
-    reads = install_targeted_raws(
-        monkeypatch,
-        raw_dir,
-        {"Sample A": 100, "Sample B": 300, "Unselected": 99999},
-        pair_scale=0.5,
-        expected_mass_policy=expected,
-    )
-    if nested:
-        for sample in ("Sample A", "Sample B"):
-            batch = raw_dir / sample / "batch"
-            batch.mkdir(parents=True)
-            (raw_dir / f"{sample}.raw").rename(batch / f"{sample}.RAW")
+    save_judged_curves(workbook, _JUDGED)
+
     with workbench_client(review_workspace()) as request:
-        _, _, job = _start_targeted_curve(
-            request, workbook, ["Sample A", "Sample B"], raw_dir, tmp_path
-        )
-        job = _finish_curve_job(request, job)
-        assert job["status"] == "succeeded", job
-        _, payload, _ = request(f"/api/views/{job['view_id']}")
-        curves = payload["items"][0]["curves"]
-    assert loader.call_count == 1
-    assert [(c["sample_id"], c["quality_flags"]["target_label"]) for c in curves] == [
-        ("Sample A", "Analyte"),
-        ("Sample A", "ISTD"),
-        ("Sample B", "Analyte"),
-        ("Sample B", "ISTD"),
-    ]
-    assert [max(c["raw_intensities"]) for c in curves] == pytest.approx(
-        [100, 50, 300, 150]
-    )
-    assert [c["quality_flags"]["saved_area"] for c in curves] == [
-        "ND",
-        0,
-        123.456,
-        None,
-    ]
-    assert curves[0]["bound_left_rt"] is None
-    assert (
-        curves[2]["bound_left_rt"],
-        curves[2]["apex_rt"],
-        curves[2]["bound_right_rt"],
-    ) == (9.0, 9.1, 9.2)
+        _, _, item = _open_target(request, workbook)
+
+    shown = item["saved_curves"]["samples"]["Sample B"]["target"]
+    assert tuple(shown["raw"]) == _PEAK
+    assert shown["smoothed"] is None
+
+
+@pytest.mark.parametrize("left", ["nothing", "curves_of_an_edited_workbook"])
+def test_a_workbook_without_its_own_curves_still_shows_its_saved_values(workbook, left):
+    if left == "curves_of_an_edited_workbook":
+        save_judged_curves(workbook, _JUDGED)
+        book = load_workbook(workbook)
+        book["XIC Results"]["E4"] = 999
+        book.save(workbook)
+        book.close()
+
+    with workbench_client(review_workspace()) as request:
+        page, _, item = _open_target(request, workbook)
+
+    assert page["overview"]["targets"][0]["counted"] == 1
+    assert item["saved_curves"] == {
+        "state": "absent" if left == "nothing" else "unbound",
+        "file": "targeted.curves.sqlite",
+        "samples": {},
+    }
     assert [
-        c["quality_flags"]["support_reference_rt"] for c in (curves[0], curves[2])
-    ] == [8.8, 9.0]
-    assert all(
-        c["quality_flags"]["source_binding_basis"] == "workbook_sample_name_unverified"
-        for c in curves
-    )
-    assert all(not c["quality_flags"]["original_acquisition_verified"] for c in curves)
-    assert reads == [
-        (sample, mz, 0.0, 12.0, ppm)
-        for sample in ("Sample A", "Sample B")
-        for mz, ppm in ((258.1085, 7.5), (261.127, 13.0))
+        (r["SampleName"], r["RT"], r["Area"]) for r in item["details"]["records"]
+    ] == [
+        ("Sample A", "ND", "ND"),
+        ("Sample B", 9.1, 999 if left != "nothing" else 123.456),
     ]
-    assert workbook.read_bytes() == before
-
-
-_MISSING = object()
-
-
-@pytest.mark.parametrize(
-    ("field", "value"),
-    [
-        pytest.param("ppm tol", _MISSING, id="no-ppm-column"),
-        pytest.param("ppm tol", None, id="blank-paired-ppm"),
-        pytest.param("ppm tol", 0, id="zero-paired-ppm"),
-        pytest.param("mass_recalibration", _MISSING, id="no-mass-policy"),
-        pytest.param("mass_recalibration", "unsupported", id="invalid-mass-policy"),
-        pytest.param("signal_processing_method", " ", id="blank-smoothing"),
-        pytest.param("signal_processing_method", "unsupported", id="invalid-smoothing"),
-        pytest.param("signal_processing_window_points", None, id="blank-window"),
-        pytest.param("signal_processing_window_points", 0, id="zero-window"),
-    ],
-)
-def test_saved_targeted_result_is_reviewable_without_rebuilding_raw_curves(
-    workbook, tmp_path, monkeypatch, field, value
-):
-    book = load_workbook(workbook)
-    if field == "ppm tol":
-        if value is _MISSING:
-            book["Targets"].delete_cols(7)
-        else:
-            book["Targets"]["G3"] = value
-    else:
-        sheet = book["Run Metadata"]
-        (row,) = (key.row for key, _ in sheet.iter_rows() if key.value == field)
-        if value is _MISSING:
-            sheet.delete_rows(row)
-        else:
-            sheet[f"B{row}"] = value
-    book.save(workbook)
-    book.close()
-    original = workbook.read_bytes()
-    raw_dir = tmp_path / "raw"
-    reads = install_targeted_raws(monkeypatch, raw_dir, {"Sample B": 300})
-    with workbench_client(review_workspace()) as request:
-        page, detail, job = _start_targeted_curve(
-            request, workbook, ["Sample B"], raw_dir, tmp_path
-        )
-        assert page["overview"]["targets"][0]["counted"] == 1
-        view = f"/api/views/{detail['view_id']}"
-        status, payload, _ = request(view)
-        assert status == 200, payload
-        records = payload["items"][0]["details"]["records"]
-        assert [(r["SampleName"], r["RT"], r["Area"]) for r in records] == [
-            ("Sample A", "ND", "ND"),
-            ("Sample B", 9.1, 123.456),
-        ]
-
-        job = _finish_curve_job(request, job)
-        assert job["status"] == "failed", job
-        setting_name = (
-            "signal-processing method"
-            if value == "unsupported" and field.endswith("method")
-            else field
-        )
-        assert setting_name in job["message"]
-        assert "RAW" in job["message"]
-        assert "view_id" not in job
-        assert request(view)[:2] == (200, payload)
-        assert request(page["result_artifact"]["url"])[:2] == (200, original)
-    assert not reads
-    assert workbook.read_bytes() == original
-
-
-@pytest.mark.parametrize("copies", ["same_injection", "distinct", "unreadable"])
-def test_targeted_curve_resolves_raw_copies(workbook, tmp_path, monkeypatch, copies):
-    from tests.raw_header_fakes import install_fake_raw_headers
-    from xic_extractor.acquisition import review_xics
-    from xic_extractor.raw.errors import RawReaderError
-
-    raw_dir = tmp_path / "raw"
-    reads = install_targeted_raws(
-        monkeypatch, raw_dir, {"Sample A": 100, "Sample B": 300}
-    )
-    original = raw_dir / "Sample A.raw"
-    copy = raw_dir / "other-batch" / "Sample A.RAW"
-    copy.parent.mkdir()
-    copy.write_bytes(original.read_bytes())
-    stamp = original.stat().st_mtime
-    os.utime(copy, (stamp, stamp if copies == "same_injection" else stamp + 600))
-    if copies == "unreadable":
-
-        def unreadable(path, _dll_dir):
-            raise RawReaderError(f"cannot open {path.name}")
-
-        monkeypatch.setattr("xic_extractor.raw.sequence.read_raw_headers", unreadable)
-    else:
-        install_fake_raw_headers(monkeypatch)
-
-    opened = Mock(wraps=review_xics.open_raw)
-    monkeypatch.setattr(review_xics, "open_raw", opened)
-    with workbench_client(review_workspace()) as request:
-        _, _, job = _start_targeted_curve(
-            request, workbook, ["Sample B", "Sample A"], raw_dir, tmp_path
-        )
-        job = _finish_curve_job(request, job)
-
-    if copies == "same_injection":
-        assert job["status"] == "succeeded", job
-        assert {call.args[0].resolve() for call in opened.call_args_list} == {
-            original.resolve(),
-            (raw_dir / "Sample B.raw").resolve(),
-        }
-        assert {sample for sample, *_ in reads} == {"Sample A", "Sample B"}
-    else:
-        assert job["status"] == "failed", job
-        assert "view_id" not in job
-        assert "Sample A" in job["message"]
-        assert ("不同的進樣" if copies == "distinct" else "讀不到") in job["message"]
-        opened.assert_not_called()
-
-
-def test_nd_support_uses_saved_istd_rt_through_http(tmp_path, monkeypatch):
-    workbook = write_rare_detection_workbook(tmp_path / "nd.xlsx")
-    book = load_workbook(workbook)
-    book["Targets"]["E2"], book["Targets"]["F2"] = 6, 8
-    book.save(workbook)
-    book.close()
-    before = workbook.read_bytes()
-    raw_dir = tmp_path / "raw"
-    install_targeted_raws(
-        monkeypatch, raw_dir, {"S1": 13000, "S2": 1000}, impulse_samples=("S1",)
-    )
-    with workbench_client(review_workspace()) as request:
-        _, _, job = _start_targeted_curve(
-            request, workbook, ["S1", "S2"], raw_dir, tmp_path
-        )
-        job = _finish_curve_job(request, job)
-        assert job["status"] == "succeeded", job
-        _, payload, _ = request(f"/api/views/{job['view_id']}")
-        curves = {
-            c["sample_id"]: c
-            for c in payload["items"][0]["curves"]
-            if c["quality_flags"]["target_label"] == "Analyte"
-        }
-    assert sum(value != 0 for value in curves["S1"]["raw_intensities"]) == 1
-    assert (
-        "insufficient_original_xic_support"
-        in curves["S1"]["quality_flags"]["reference_support_failures"]
-    )
-    assert not curves["S2"]["quality_flags"]["reference_support_failures"]
-    assert [
-        curves[s]["quality_flags"]["support_reference_rt"] for s in ("S1", "S2")
-    ] == [9.0, 9.1]
-    assert curves["S1"]["quality_flags"]["saved_area"] == "ND"
-    assert workbook.read_bytes() == before
-
-
-@pytest.mark.parametrize("failure", ["missing_raw", "cancelled"])
-def test_targeted_curve_failure_does_not_publish_or_modify_results(
-    workbook, tmp_path, monkeypatch, failure
-):
-    import threading
-
-    from xic_extractor.acquisition import review_xics
-
-    entered, release = threading.Event(), threading.Event()
-    closed = []
-    if failure == "cancelled":
-        install_targeted_raws(monkeypatch, tmp_path, {"Sample A": 100})
-        open_raw = review_xics.open_raw
-
-        @contextmanager
-        def blocked_raw(*args, **kwargs):
-            with open_raw(*args, **kwargs) as raw:
-                extract = raw.extract_xic
-
-                def blocked_extract(*args):
-                    entered.set()
-                    assert release.wait(10), "cancel handoff timed out"
-                    return extract(*args)
-
-                raw.extract_xic = blocked_extract
-                try:
-                    yield raw
-                finally:
-                    closed.append(True)
-
-        monkeypatch.setattr(review_xics, "open_raw", blocked_raw)
-    before = workbook.read_bytes()
-    with workbench_client(review_workspace()) as request:
-        _, _, job = _start_targeted_curve(
-            request, workbook, ["Sample A"], tmp_path, tmp_path
-        )
-        if failure == "cancelled":
-            try:
-                assert entered.wait(10)
-                status, job, _ = request(f"/api/jobs/{job['id']}/cancel", {})
-                assert status == 200
-                assert job["status"] == "cancelling"
-            finally:
-                release.set()
-        job = _finish_curve_job(request, job)
-        assert job["status"] == ("cancelled" if failure == "cancelled" else "failed"), (
-            job
-        )
-        assert "view_id" not in job
-    if failure == "cancelled":
-        assert closed == [True]
-    assert workbook.read_bytes() == before
 
 
 def test_targeted_http_review_preserves_values_scope_and_source(workbook):
@@ -682,8 +425,22 @@ def test_review_filter_opens_the_rare_detection_not_the_shared_absence(tmp_path)
     }
     assert details["istd_records"]["S3"] == {
         "Target": "ISTD",
+        "RT": 9.2,
+        "PeakStart": None,
+        "PeakEnd": None,
         "Area": 1002,
         "Counted Detection": "TRUE",
+        "依據": "方法確認",
+        "疑點": None,
+        "attention_labels": [],
+    }
+    assert details["istd_target"]["m/z"] == 261.127
+    assert details["attention_labels"] == {
+        "S1": ["未符方法條件"],
+        "S2": ["未符方法條件"],
+        "S3": [],
+        "S4": ["未符方法條件"],
+        "S5": ["未符方法條件"],
     }
 
 

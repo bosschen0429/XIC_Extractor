@@ -257,23 +257,14 @@ class TargetedWorkbookSource:
         )
 
         metadata = dict(cast(list[tuple[str, Any]], self.summary["method_context"]))
-        keys = ("signal_processing_method", "signal_processing_window_points")
-        missing = [
-            key
-            for key in keys
-            if (value := metadata.get(key)) is None
-            or (isinstance(value, str) and not value.strip())
-        ]
-        if missing:
-            raise ExplanationError(
-                f"工作簿 Run Metadata 缺少重畫曲線所需設定：{'、'.join(missing)}。"
-            )
         try:
             return resolve_signal_processing_profile(
-                signal_processing_method=metadata[keys[0]],
-                signal_processing_window_points=metadata[keys[1]],
+                signal_processing_method=metadata["signal_processing_method"],
+                signal_processing_window_points=metadata[
+                    "signal_processing_window_points"
+                ],
             )
-        except (TypeError, ValueError) as exc:
+        except (KeyError, TypeError, ValueError) as exc:
             raise ExplanationError(
                 f"工作簿 Run Metadata 的曲線設定無效：{exc}"
             ) from exc

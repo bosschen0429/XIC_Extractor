@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
@@ -36,6 +37,10 @@ from xic_extractor.configuration.models import ExtractionConfig, Target
 from xic_extractor.extraction import target_extraction
 from xic_extractor.extraction.targeted_product_projection import project_targeted_result
 from xic_extractor.output.messages import DiagnosticRecord
+from xic_extractor.output.targeted_curve_store import (
+    curve_store_path,
+    open_curve_store,
+)
 from xic_extractor.processing_identity import build_local_acquisition_source_identity
 from xic_extractor.spectra.ms2_scan_models import Ms2Scan, Ms2ScanEvent
 
@@ -112,7 +117,45 @@ def test_workbook_only_delivery_embeds_method_settings(
     workbook.close()
     assert metadata["signal_processing_method"] == config.signal_processing_method
     assert "targeted_strategy" in metadata
-    assert set(config.output_dir.iterdir()) == {excel_path}
+    assert set(config.output_dir.iterdir()) == {
+        excel_path,
+        curve_store_path(excel_path),
+    }
+
+
+@pytest.mark.parametrize("previous_run", [False, True])
+def test_publication_saves_each_judged_xic_bound_to_its_workbook(
+    tmp_path: Path, previous_run: bool
+) -> None:
+    config, target, output = production_case(tmp_path)
+    excel_path = config.output_dir / "xic_results.xlsx"
+    request = build_targeted_application_request(
+        config, [target], injection_order={"SampleA": 1}, excel_output_path=excel_path
+    )
+    finalized = complete_targeted_fixture(request, output)
+    if previous_run:
+        config.output_dir.mkdir(parents=True, exist_ok=True)
+        excel_path.write_bytes(_write_previous_workbook(excel_path))
+        curve_store_path(excel_path).write_bytes(b"curves of the previous run")
+
+    publish_targeted_outputs(
+        finalized,
+        excel_output_path=excel_path,
+        collision_policy=WorkbookCollisionPolicy.REPLACE,
+    )
+
+    digest = hashlib.sha256(excel_path.read_bytes()).hexdigest()
+    store = open_curve_store(excel_path, digest)
+    assert store.state == "saved"
+    (file_result,) = finalized.report.file_results
+    judged = file_result.results[target.label].acquisition_trace
+    assert store.curves([target.label]) == {
+        (file_result.sample_name, target.label): (
+            tuple(judged.rt.tolist()),
+            tuple(judged.intensity.tolist()),
+        )
+    }
+    assert open_curve_store(excel_path, "0" * 64).state == "unbound"
 
 
 @pytest.mark.parametrize("acquired_provenance", [False, True])
@@ -428,7 +471,7 @@ def test_destination_created_at_link_time_is_not_replaced(
                 assert "XIC Results" in workbook.sheetnames
             finally:
                 workbook.close()
-        expected_paths = {*occupied, *publication}
+        expected_paths = {*occupied, *publication, *map(curve_store_path, publication)}
     else:
         with pytest.raises(TargetedOutputBoundaryError, match="already exists"):
             publish_targeted_outputs(completed, excel_output_path=preferred)
@@ -506,7 +549,10 @@ def test_concurrent_non_replacing_publications_are_collision_atomic(
     assert (
         sum(marker in events_text for marker in ("concurrent-a", "concurrent-b")) == 1
     )
-    assert set(config.output_dir.iterdir()) == expected_paths
+    assert set(config.output_dir.iterdir()) == {
+        request.excel_output_path,
+        curve_store_path(request.excel_output_path),
+    }
 
 
 def _write_previous_workbook(path: Path) -> bytes:

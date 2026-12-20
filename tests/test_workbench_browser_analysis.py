@@ -22,7 +22,6 @@ from tests.workbench_browser_fixtures import (
     _start,
     _view,
     _wait_for_analysis_status,
-    _wait_for_curve_report,
 )
 from tests.workbench_browser_fixtures import browser_errors as browser_errors
 from tests.workbench_browser_fixtures import config_dir as config_dir
@@ -720,13 +719,12 @@ def test_analysis_review_uses_run_paths_even_after_batch_edit(
     workbench, fake_runs, tmp_path, monkeypatch
 ):
     from tests.xic_inspector_targeted_workbook_fixtures import (
-        install_targeted_raws,
         write_rare_detection_workbook,
     )
 
     page = workbench
     raw_dir = tmp_path / "run-raw"
-    install_targeted_raws(monkeypatch, raw_dir, {"S1": 13000})
+    raw_dir.mkdir()
     fake_runs.targeted_workbook = write_rare_detection_workbook(tmp_path / "run.xlsx")
     fake_runs.release.set()
     page.locator("#t-data_dir").fill(str(raw_dir))
@@ -749,13 +747,7 @@ def test_analysis_review_uses_run_paths_even_after_batch_edit(
     )
     expect(page.locator("#raw-dir")).to_have_value(str(raw_dir))
     expect(page.locator("#dll-dir")).to_have_value(str(tmp_path))
-    page.locator("#targeted-overview td button", has_text="Analyte").click()
-    page.locator("#recorded-review").get_by_role(
-        "button", name="看 S1 的 Analyte XIC", exact=True
-    ).click()
-    review = _wait_for_curve_report(page)
-    expect(review.locator('.tx-chart polyline[data-kind="smoothed"]')).to_have_count(2)
-    expect(page.locator("#curve-source-status")).to_be_empty()
+    expect(page.locator(".tgr-s-head h1")).to_have_text("Analyte")
 
 
 @pytest.mark.parametrize("kind", ["targeted", "untargeted"])

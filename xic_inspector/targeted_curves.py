@@ -33,7 +33,7 @@ def saved_target_curves(
         for (sample, label), (rt, raw) in saved.items():
             role = "target" if label == target_id else "istd"
             samples.setdefault(sample, {})[role] = _series(rt, raw, profile)
-    return {"state": store.state, "samples": samples}
+    return {"state": store.state, "file": store.path.name, "samples": samples}
 
 
 def _series(
