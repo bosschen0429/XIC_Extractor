@@ -374,6 +374,9 @@ function renderView(host, numbers, data) {
   for (const part of [host, numbers]) part.classList.add("ms-replay");
   const tracks = element("div", undefined, "mr-tracks");
   tracks.append(svg, seek, reading, instrument, readout("time", "RT", "min", time));
+  const replacedHeight = host.querySelector(".mr-plot")?.getAttribute("height");
+  if (replacedHeight) svg.setAttribute("height", replacedHeight);
+  display(selected);
   host.replaceChildren(tracks);
   numbers.replaceChildren(context, ions, referenceNames(data));
   const draw = () => {
@@ -382,6 +385,5 @@ function renderView(host, numbers, data) {
   draw();
   const resize = new ResizeObserver(draw);
   resize.observe(svg);
-  display(selected);
   return () => resize.disconnect();
 }
