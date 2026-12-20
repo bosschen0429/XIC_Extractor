@@ -1,8 +1,12 @@
-"""A Targeted result with the XICs its run saved, for review tests and guide shots.
+"""The eight-sample Targeted result the user guide walks through, and its XICs.
 
-Three tumor and three normal samples plus one blank. ``Analyte`` is counted in
-one sample only, one of its decisions was not recorded, and its paired ``ISTD``
-is counted everywhere. ``Steady`` is counted in every sample.
+Review tests open it, and ``docs/user/assets/targeted-review.png`` shows it.
+Every saved area is the trapezoid of its own trace between the saved bounds.
+
+- ``5-hmdC`` is counted in the tumors and QCs. ``Sample_03`` is counted on its
+  ISTD, but its peak is split.
+- ``8-oxodG`` is counted in one study sample only.
+- ``5-medC`` and every ISTD are counted throughout.
 """
 
 from __future__ import annotations
@@ -15,112 +19,163 @@ from openpyxl import Workbook
 from tests.xic_inspector_targeted_workbook_fixtures import save_judged_curves
 
 SAMPLES = {
-    "Tumor_01": "Tumor",
-    "Tumor_02": "Tumor",
-    "Tumor_03": "Tumor",
-    "Normal_01": "Normal",
-    "Normal_02": "Normal",
-    "Normal_03": "Normal",
-    "Blank_01": "Blank",
+    "Sample_01": "Tumor",
+    "Sample_02": "Tumor",
+    "Sample_03": "Tumor",
+    "Sample_04": "Normal",
+    "Sample_05": "Normal",
+    "Sample_06": "Normal",
+    "Sample_07": "QC",
+    "Sample_08": "QC",
 }
-COUNTED_SAMPLE = "Tumor_02"
-UNRECORDED_SAMPLE = "Normal_02"
-SPIKE = 13000.0
-_RT = tuple(round(6 + index / 60, 6) for index in range(361))
+DOUBTED = "Sample_03"
+TARGETS = {
+    "5-hmdC": ("Analyte", "d3-5-hmdC", 258.1085, 8.2, 9.8),
+    "d3-5-hmdC": ("ISTD", None, 261.1272, 8.2, 9.8),
+    "5-medC": ("Analyte", "d3-5-medC", 242.1136, 11.7, 13.3),
+    "d3-5-medC": ("ISTD", None, 245.1324, 11.7, 13.3),
+    "8-oxodG": ("Analyte", "15N5-8-oxodG", 284.0989, 16.2, 17.8),
+    "15N5-8-oxodG": ("ISTD", None, 289.0841, 16.2, 17.8),
+}
+SPECIFICITY = "CID-NL 116.0474"
+SCAN_MIN = 0.02
+_WIDTH = 0.07
+_BOUND = 0.15
+_ISTD_AREA = {"d3-5-hmdC": 497_000.0, "d3-5-medC": 820_000.0, "15N5-8-oxodG": 264_000.0}
+_COUNTED = {
+    ("Sample_01", "5-hmdC"): 84_300.0,
+    ("Sample_02", "5-hmdC"): 61_800.0,
+    ("Sample_03", "5-hmdC"): 31_200.0,
+    ("Sample_07", "5-hmdC"): 72_400.0,
+    ("Sample_08", "5-hmdC"): 70_900.0,
+    ("Sample_02", "8-oxodG"): 13_300.0,
+    **{
+        (sample, "5-medC"): 410_000.0 + 9_000 * index
+        for index, sample in enumerate(SAMPLES)
+    },
+}
+_WITHOUT_SIGNAL = {("Sample_06", "5-hmdC"), ("Sample_05", "8-oxodG")}
+
+type Trace = tuple[tuple[float, ...], tuple[float, ...]]
 
 
-def _peak(apex: float, height: float) -> tuple[float, ...]:
-    return tuple(height * math.exp(-(((rt - apex) / 0.08) ** 2)) for rt in _RT)
+def _istd_rt(sample: str, label: str) -> float:
+    centre = sum(TARGETS[label][3:]) / 2
+    drift = (0.04, 0.07, -0.03, 0.02, 0.06, 0.01, -0.05, 0.03)
+    return round(centre + drift[list(SAMPLES).index(sample)], 2)
 
 
-def istd_rt(sample: str) -> float:
-    return 9.0 + list(SAMPLES).index(sample) / 10
+def _apex(sample: str, label: str) -> float:
+    role, pair, *_ = TARGETS[label]
+    if role == "ISTD":
+        return _istd_rt(sample, label)
+    if (sample, label) == (DOUBTED, "5-hmdC"):
+        return 9.02
+    return round(_istd_rt(sample, pair) - 0.02, 2)
 
 
-def judged_curves() -> dict[
-    tuple[str, str], tuple[tuple[float, ...], tuple[float, ...]]
-]:
-    """Each sample's traces; the counted Analyte peak carries one raw spike.
-
-    Where Analyte is not counted its only peak elutes away from the ISTD, and the
-    blank recorded no signal for it.
-    """
-    curves = {}
-    for sample in SAMPLES:
-        apex = istd_rt(sample)
-        curves[sample, "ISTD"] = (_RT, _peak(apex, 20000.0))
-        curves[sample, "Steady"] = (_RT, _peak(apex, 8000.0))
-        if sample == COUNTED_SAMPLE:
-            signal = list(_peak(apex + 0.05, 4000.0))
-            signal[_RT.index(round(apex + 0.05, 6))] = SPIKE
-        elif sample == "Blank_01":
-            signal = [0.0] * len(_RT)
-        else:
-            signal = list(_peak(apex + 0.5, 3000.0))
-        curves[sample, "Analyte"] = (_RT, tuple(signal))
-    return curves
+def _area_between(trace: Trace, start: float, end: float) -> float:
+    """Counts × seconds under the scans inside the saved bounds."""
+    inside = [
+        (rt, value)
+        for rt, value in zip(*trace, strict=True)
+        if start - 1e-9 <= rt <= end + 1e-9
+    ]
+    return 60 * sum(
+        (right[0] - left[0]) * (left[1] + right[1]) / 2
+        for left, right in zip(inside, inside[1:], strict=False)
+    )
 
 
-def write_review_workbook(path: Path, *, curves: bool = True) -> Path:
+def _scaled(trace: Trace, apex: float, area: float) -> Trace:
+    scale = area / _area_between(trace, apex - _BOUND, apex + _BOUND)
+    return trace[0], tuple(scale * value for value in trace[1])
+
+
+def _trace(sample: str, label: str) -> Trace:
+    low, high = TARGETS[label][3:]
+    first = round((low + high) / 2 - 3, 2)
+    times = tuple(round(first + SCAN_MIN * index, 2) for index in range(301))
+
+    def peak(apex: float, width: float = _WIDTH) -> list[float]:
+        return [math.exp(-(((rt - apex) / width) ** 2) / 2) for rt in times]
+
+    apex = _apex(sample, label)
+    if TARGETS[label][0] == "ISTD":
+        return _scaled((times, tuple(peak(apex))), apex, _ISTD_AREA[label])
+    if (sample, label) in _WITHOUT_SIGNAL:
+        return times, (0.0,) * len(times)
+    if (sample, label) not in _COUNTED:
+        return _scaled((times, tuple(peak(apex + 0.46))), apex + 0.46, 28_000.0)
+    signal = peak(apex)
+    if (sample, label) == (DOUBTED, "5-hmdC"):
+        lost = {9.04: 0.28, 9.12: 0.62, 9.14: 0.6}
+        signal = [
+            (main + 0.55 * late) * lost.get(rt, 1.0)
+            for rt, main, late in zip(
+                times, peak(9.03, 0.05), peak(9.18, 0.05), strict=True
+            )
+        ]
+    return _scaled((times, tuple(signal)), apex, _COUNTED[sample, label])
+
+
+def judged_curves() -> dict[tuple[str, str], Trace]:
+    return {
+        (sample, label): _trace(sample, label)
+        for sample in SAMPLES
+        for label in TARGETS
+    }
+
+
+def _result(sample: str, label: str) -> list[object]:
+    """RT, Area, PeakStart, PeakEnd, 依據, 疑點, Counted Detection."""
+    istd = TARGETS[label][0] == "ISTD"
+    if not istd and (sample, label) not in _COUNTED:
+        empty = (sample, label) in _WITHOUT_SIGNAL
+        basis = "無可用 MS1 峰" if empty else "偏離 ISTD 位置"
+        return ["ND", "ND", "ND", "ND", basis, None, "FALSE"]
+    apex = _apex(sample, label)
+    area = _ISTD_AREA[label] if istd else _COUNTED[sample, label]
+    basis, doubts = {
+        (DOUBTED, "5-hmdC"): ("ISTD 確認", "峰形不完整、未符方法條件"),
+        ("Sample_02", "8-oxodG"): ("ISTD 確認", "無 MS2"),
+    }.get((sample, label), ("方法確認", None))
+    bounds = [round(apex - _BOUND, 2), round(apex + _BOUND, 2)]
+    return [apex, area, *bounds, basis, doubts, "TRUE"]
+
+
+def write_review_workbook(
+    path: Path, *, curves: bool = True, unrecorded: tuple[str, str] | None = None
+) -> Path:
+    """``unrecorded`` is the one (sample, target) saved without a decision."""
     book = Workbook()
     targets = book.active
     targets.title = "Targets"
     targets.append(
-        [
-            "Label",
-            "Role",
-            "ISTD Pair",
-            "m/z",
-            "RT min",
-            "RT max",
-            "ppm tol",
-            "Specificity",
-        ]
+        "Label,Role,ISTD Pair,m/z,RT min,RT max,ppm tol,Specificity".split(",")
     )
-    targets.append(
-        ["Analyte", "Analyte", "ISTD", 258.1085, 9, 9, 20, "CID-NL 116.0474"]
-    )
-    targets.append(["Steady", "Analyte", "ISTD", 242.1136, 9, 9, 20, "CID-NL 116.0474"])
-    targets.append(["ISTD", "ISTD", None, 261.127, 9, 9, 20, None])
+    for label, (role, pair, mz, low, high) in TARGETS.items():
+        targets.append([label, role, pair, mz, low, high, 20, SPECIFICITY])
     results = book.create_sheet("XIC Results")
     results.append(
-        [
-            "SampleName",
-            "Group",
-            "Target",
-            "RT",
-            "Area",
-            "PeakStart",
-            "PeakEnd",
-            "依據",
-            "疑點",
-            "Counted Detection",
-        ]
+        "SampleName,Group,Target,RT,Area,PeakStart,PeakEnd,依據,疑點,"
+        "Counted Detection".split(",")
     )
-    for index, (sample, group) in enumerate(SAMPLES.items()):
-        apex = istd_rt(sample)
-        results.append(
-            [sample, group, "ISTD", apex, 1000 + index, apex - 0.1, apex + 0.1]
-            + ["方法確認", None, "TRUE"]
-        )
-        results.append(
-            [sample, group, "Steady", apex, 500 + index, apex - 0.1, apex + 0.1]
-            + ["ISTD 確認", None, "TRUE"]
-        )
-        if sample == COUNTED_SAMPLE:
-            row = [apex + 0.05, 55.5, apex - 0.05, apex + 0.15]
-            row += ["ISTD 確認", "無 MS2、峰形不完整", "TRUE"]
-        elif sample == UNRECORDED_SAMPLE:
-            row = ["ND", "ND", "ND", "ND", "偏離 ISTD 位置", None, None]
-        else:
-            row = ["ND", "ND", "ND", "ND", "偏離 ISTD 位置", None, "FALSE"]
-        results.append([sample, group, "Analyte", *row])
+    for sample, group in SAMPLES.items():
+        for label in TARGETS:
+            row = _result(sample, label)
+            if (sample, label) == unrecorded:
+                row[-1] = None
+            results.append([sample, group, label, *row])
     metadata = book.create_sheet("Run Metadata")
-    metadata.append(["Key", "Value"])
-    metadata.append(["targeted_output_schema_version", "targeted_output"])
-    metadata.append(["mass_recalibration", "none"])
-    metadata.append(["signal_processing_method", "gaussian"])
-    metadata.append(["signal_processing_window_points", 15])
+    for row in (
+        ["Key", "Value"],
+        ["targeted_output_schema_version", "targeted_output"],
+        ["mass_recalibration", "none"],
+        ["signal_processing_method", "gaussian"],
+        ["signal_processing_window_points", 15],
+    ):
+        metadata.append(row)
     book.save(path)
     book.close()
     if curves:

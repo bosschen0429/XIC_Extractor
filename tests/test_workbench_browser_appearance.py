@@ -170,7 +170,12 @@ def test_selecting_a_sample_does_not_move_the_sample_editor(
 def test_targeted_labels_to_check_are_readable(workbench, tmp_path, theme):
     page = workbench
     _theme(page, theme)
-    _open(page, write_review_workbook(tmp_path / "result.xlsx"))
+    _open(
+        page,
+        write_review_workbook(
+            tmp_path / "result.xlsx", unrecorded=("Sample_05", "5-hmdC")
+        ),
+    )
     expect(page.locator(".tgr-row")).not_to_have_count(0)
     settle(page)
     for selector in (
@@ -194,7 +199,7 @@ def test_stepping_through_targeted_samples_keeps_the_chart_still(workbench, tmp_
     settle(page)
     for selector in (".tgr-detail figure", ".tgr-s-list", ".tgr-more"):
         watch_position(page, selector)
-        for key, sample in (("ArrowDown", "Tumor_03"), ("ArrowUp", "Tumor_02")):
+        for key, sample in (("ArrowDown", "Sample_04"), ("ArrowUp", "Sample_03")):
             page.keyboard.press(key)
             expect(page.locator(".tgr-d-head h2")).to_have_text(sample)
         assert len(watched_positions(page)) == 1, selector
