@@ -253,8 +253,11 @@ export function createCurveReview(state, {action, controls, status, curveStatus,
     }
   }
 
-  function curveSequence() {
-    return state.curveSequence?.length ? state.curveSequence : state.item?.curve_sample_ids || [];
+  const curveSequence = () => [...$("xic-sample").options].map((option) => option.value);
+  function listCurveSamples(ids) {
+    $("xic-sample").replaceChildren(...ids.map((id) => new Option(
+      state.page.samples.find((sample) => sample.id === id)?.label || id, id,
+    )));
   }
   function requestCurves({item_id, sample_id, opener, sample_ids, notes}) {
     if (item_id !== state.item?.id) return;
@@ -272,7 +275,7 @@ export function createCurveReview(state, {action, controls, status, curveStatus,
       return;
     }
     if (!state.item.curve_sample_ids.includes(sample_id)) return;
-    state.curveSequence = (sample_ids || []).filter(id => state.item.curve_sample_ids.includes(id));
+    listCurveSamples(sample_ids.filter(id => state.item.curve_sample_ids.includes(id)));
     state.curveNotes = notes || {};
     state.curveOpener = opener;
     action(() => selectCurveSample(sample_id));
@@ -339,7 +342,7 @@ export function createCurveReview(state, {action, controls, status, curveStatus,
   }
 
   return {
-    bindDialog, bindSources, clearReview, curveMessage, curveSequence, holdHeight,
+    bindDialog, bindSources, clearReview, curveMessage, curveSequence, holdHeight, listCurveSamples,
     pollJob, setCurveJob, showCurveView, showRecorded, startCurves,
   };
 }

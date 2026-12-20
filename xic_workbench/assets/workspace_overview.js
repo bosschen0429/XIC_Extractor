@@ -37,7 +37,7 @@ export function renderTargetedOverview(page, openTarget) {
   key("missed", "未計入");
   if (summary.count_unknown) key("unknown", `未記錄 ${count(summary.count_unknown)}`);
   const readout = node("span", "", "matrix-readout");
-  legend.append(readout);
+  readout.hidden = true;
 
   const blocks = sampleBlocks(page.all_samples, summary.other_samples);
   const table = node("table", undefined, "target-matrix");
@@ -73,6 +73,7 @@ export function renderTargetedOverview(page, openTarget) {
         const outcome = summary.outcomes[target.label][sample.index];
         const state = outcome === true ? "counted" : outcome === false ? "missed" : "unknown";
         const cell = node("td", undefined, position ? "" : "block-start");
+        cell.dataset.sample = sample.label;
         const mark = node("i", undefined,
           `matrix-mark ${state}${istd ? " istd" : ""}${focus.has(sample.id) ? " focus" : ""}`);
         mark.role = "img";
@@ -87,25 +88,28 @@ export function renderTargetedOverview(page, openTarget) {
       const button = node("button", question[target.focus_kind] || `${count(focus.size)} 筆有疑點`, "text-button focus-link");
       button.type = "button";
       button.dataset.idle = "";
-      button.addEventListener("click", (event) => {
-        event.stopPropagation();
-        openTarget(target.label, true);
-      });
       check.append(button);
     }
     row.append(check);
-    row.addEventListener("click", () => openTarget(target.label, false));
+    row.addEventListener("click", (event) => openTarget(target.label,
+      Boolean(event.target.closest("td")?.querySelector(".focus, .focus-link"))));
     body.append(row);
   }
   table.addEventListener("pointerover", (event) => {
-    readout.textContent = event.target.closest("td")?.querySelector(".matrix-mark")?.ariaLabel || "";
+    const cell = event.target.closest("td[data-sample]");
+    readout.hidden = !cell;
+    if (!cell) return;
+    readout.textContent = cell.dataset.sample;
+    const at = cell.firstChild.getBoundingClientRect(), frame = host.getBoundingClientRect();
+    readout.style.left = `${at.left + at.width / 2 - frame.left}px`;
+    readout.style.top = `${at.top - frame.top}px`;
   });
-  table.addEventListener("pointerleave", () => { readout.textContent = ""; });
+  table.addEventListener("pointerleave", () => { readout.hidden = true; });
   if (blocks.length > 1) table.append(head);
   table.append(body);
   const scroll = node("div", undefined, "overview-table-scroll");
   scroll.append(table);
-  host.append(title, legend, scroll);
+  host.append(title, legend, scroll, readout);
 }
 export function renderUntargetedOverview(awaitingPreview) {
   $("targeted-overview").replaceChildren(

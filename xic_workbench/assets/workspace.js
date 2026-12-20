@@ -65,7 +65,7 @@ function curveStatus(message, kind = "", detail = "") {
     status(message, kind, "curves");
 }
 const {
-  bindDialog, bindSources, clearReview, curveMessage, curveSequence, holdHeight,
+  bindDialog, bindSources, clearReview, curveMessage, curveSequence, holdHeight, listCurveSamples,
   pollJob, setCurveJob, showCurveView, showRecorded, startCurves,
 } = createCurveReview(state, {action, controls, status, curveStatus, onFocusChange: (attention) => {
   clearQueryTimer();
@@ -779,9 +779,7 @@ function restoreDetail(detail) {
         .slice(0, 2)
         .map((sample) => sample.id),
     );
-  $("xic-sample").replaceChildren(...detail.item.curve_sample_ids.map(id => new Option(
-    state.page.samples.find(sample => sample.id === id)?.label || id, id,
-  )));
+  listCurveSamples(detail.item.curve_sample_ids);
   showRecorded();
   status("");
   syncReviewUrl();

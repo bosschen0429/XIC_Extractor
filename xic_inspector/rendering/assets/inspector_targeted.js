@@ -266,8 +266,11 @@
         node.style.left = place(rt);
         return node;
       };
-      const areaBar = (area, largest, className) => {
-        const bar = element('span', undefined, `tgt-bar ${className}`);
+      const isCounted = record => counted(record['Counted Detection']) === '已計入';
+      const areaMark = (record, largest, className) => {
+        const area = record?.Area;
+        if (isNumber(area) && !isCounted(record)) return element('span', counted(record['Counted Detection']), 'tgt-uncounted');
+        const bar = element('span', undefined, `tgt-bar${className}`);
         if (isNumber(area) && area > 0) {
           const fill = element('i');
           fill.style.width = `${area / largest * 100}%`;
@@ -275,9 +278,9 @@
         }
         return bar;
       };
-      const largest = values => Math.max(0, ...values.filter(isNumber));
-      const topArea = largest(records.map(record => record.Area));
-      const topIstdArea = largest(Object.values(istdRecords).map(record => record.Area));
+      const largestCounted = list => Math.max(0, ...list.filter(isCounted).map(record => record.Area).filter(isNumber));
+      const topArea = largestCounted(records);
+      const topIstdArea = largestCounted(Object.values(istdRecords));
 
       const legend = element('p', undefined, 'tgt-legend');
       const key = (className, text) => {
@@ -301,7 +304,8 @@
         sampleHead.append(entry);
       }
       const rtHead = element('th', undefined, 'tgt-rt'), ticks = element('div', undefined, 'tgt-axis');
-      rtHead.append(element('span', 'RT (min)', 'sr-only'), ticks);
+      const readout = element('span', undefined, 'tgt-reading');
+      rtHead.append(element('span', 'RT (min)', 'sr-only'), readout, ticks);
       for (const tick of axis.ticks) {
         const label = element('span', tick.toFixed(axis.digits));
         label.style.left = place(tick);
@@ -356,21 +360,23 @@
         }
         if (record['依據']) reading.push(`依據 ${record['依據']}`);
         if (extraLabels.length) reading.push(`+${extraLabels.length}：${extraLabels.join('、')}`);
-        if (reading.length) strip.append(element('span', reading.join(' · '), 'tgt-reading'));
         rtCell.append(strip);
 
         const areaCell = element('td', undefined, 'tgt-area');
-        areaCell.append(areaBar(record.Area, topArea, `${outcome === '已計入' ? 'counted' : 'missed'}${own}`), element('span', savedArea(record.Area), isNumber(record.Area) ? 'tgt-value' : 'tgt-value tgt-none'));
+        areaCell.append(areaMark(record, topArea, own), element('span', savedArea(record.Area), isCounted(record) ? 'tgt-value' : 'tgt-value tgt-none'));
         row.append(sampleCell, rtCell, areaCell);
         if (paired) {
           const istdCell = element('td', undefined, 'tgt-istd');
           istdCell.title = `ISTD 面積 ${savedArea(istd?.Area)}`;
-          istdCell.append(areaBar(istd?.Area, topIstdArea, 'counted istd'), element('span', savedArea(istd?.Area), 'sr-only'));
+          istdCell.append(areaMark(istd, topIstdArea, ' istd'), element('span', savedArea(istd?.Area), 'sr-only'));
           row.append(istdCell);
         }
         const doubts = element('td', undefined, 'tgt-doubts');
-        labels.slice(0, 2).forEach((label, index) =>
-          doubts.append(element('span', label, unusual && !index ? 'tgt-badge attention' : 'tgt-badge')));
+        labels.slice(0, 2).forEach((label, index) => {
+          const badge = element('span', label, unusual && !index ? 'tgt-badge attention' : 'tgt-badge');
+          badge.title = label;
+          doubts.append(badge);
+        });
         if (extraLabels.length) doubts.append(element('span', `+${extraLabels.length}`, 'tgt-badge'));
         row.append(doubts);
         if (canLoadCurves) {
@@ -379,12 +385,15 @@
             if (!view.contains(event.target) && String(window.getSelection())) return;
             const shown = rows.filter(entry => !entry.row.hidden).map(entry => entry.record.SampleName);
             onRequestCurves({item_id: item.id, sample_id: record.SampleName, opener: view, sample_ids: shown,
-              notes: Object.fromEntries(rows.filter(entry => !entry.row.hidden).map(entry => [entry.record.SampleName, labelNote(entry.record)]))});
+              notes: Object.fromEntries(records.map(entry => [entry.SampleName, labelNote(entry)]))});
           });
         }
         body.append(row);
-        return {record, row};
+        return {record, row, reading: reading.join(' · ')};
       });
+      const read = row => { readout.textContent = rows.find(entry => entry.row === row)?.reading || ''; };
+      for (const type of ['pointerover', 'focusin']) body.addEventListener(type, event => read(event.target.closest('tr')));
+      for (const type of ['pointerleave', 'focusout']) body.addEventListener(type, () => read(body.querySelector('tr:focus-within')));
       const applyFilter = active => {
         for (const {record, row} of rows) row.hidden = !active.keep(record);
         for (const button of bar.children) button.setAttribute('aria-pressed', String(button.dataset.filter === active.key));
@@ -402,7 +411,7 @@
       section.append(top);
       applyFilter(attentionOnly && filters[1].count ? filters[1] : filters[0]);
       table.append(thead, body);
-      const scroll = element('div', undefined, 'tgt-table-scroll');scroll.append(table);
+      const scroll = element('div', undefined, 'tgt-rows');scroll.append(table);
       section.append(scroll);
       const method = element('details', undefined, 'tgt-method');
       method.append(element('summary', '方法設定'));

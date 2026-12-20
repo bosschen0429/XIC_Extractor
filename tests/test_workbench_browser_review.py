@@ -351,6 +351,36 @@ def test_targeted_overview_opens_and_leaves_single_target_review(workbench, tmp_
     page.locator("#target-id").select_option("")
     expect(page.locator("#item-list")).to_be_visible()
     expect(page.locator("#review")).to_have_class("review-grid")
+    page.locator("#list-toggle").click()
+    page.locator("#batch-title").click()
+    overview.locator("th button", has_text="Analyte").click()
+    expect(page.locator("#target-id")).to_be_visible()
+
+
+def test_the_target_list_leaves_every_column_of_a_result_reachable(workbench, tmp_path):
+    from openpyxl import load_workbook
+
+    from tests.xic_inspector_targeted_workbook_fixtures import (
+        write_rare_detection_workbook,
+    )
+
+    page = workbench
+    page.set_viewport_size({"width": 1240, "height": 800})
+    workbook = write_rare_detection_workbook(tmp_path / "names.xlsx")
+    book = load_workbook(workbook)
+    for name, *_, doubt, _counted in book["XIC Results"].iter_rows(min_row=2):
+        name.value = f"Breast_Cancer_Tissue_pooled_{name.value}"
+        doubt.value = "多個候選峰"
+    book.save(workbook)
+    book.close()
+    _open_results(page)
+    page.locator("#source").fill(str(workbook))
+    page.locator("#open-form button[type=submit]").click()
+    _list_targets(page)
+    expect(page.locator("#item-list")).to_be_visible()
+    doubt = page.locator("#recorded-review .tgt-badge", has_text="多個候選峰").first
+    doubt.scroll_into_view_if_needed()
+    expect(doubt).to_be_in_viewport(ratio=1)
 
 
 def test_saved_method_and_delta_evidence_is_visible_and_readonly(workbench, tmp_path):
@@ -710,10 +740,16 @@ def test_overview_marks_each_result_and_sets_uncounted_samples_apart(
         "S5 · 已計入",
         "是否抓錯峰",
     ]
-    expect(analyte.locator(".focus")).to_have_attribute("aria-label", "S3 · 已計入")
     analyte.locator("[role=img]").first.click()
     expect(page.locator("#item-title")).to_contain_text("Analyte")
     expect(page.locator(".tgt-filter [aria-pressed=true]")).to_contain_text("全部")
+    page.locator("#batch-title").click()
+    framed = analyte.locator(".focus")
+    framed.hover()
+    expect(page.locator(".matrix-readout")).to_have_text("S3")
+    framed.click()
+    expect(page.locator(".tgt-filter [aria-pressed=true]")).to_contain_text("需先看")
+    expect(page.locator(".tgt-table tbody tr:not([hidden])")).to_have_count(1)
 
 
 def test_delayed_review_payload_cannot_replace_newer_sample_selection(

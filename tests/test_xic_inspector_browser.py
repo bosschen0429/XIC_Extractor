@@ -1407,15 +1407,14 @@ def test_targeted_rows_keep_rare_detection_and_labels_in_place(review_page, tmp_
     first = review.locator(".tgt-table tbody tr").first
     expect(first.locator(".tgt-badge")).to_have_text(["多個候選峰"])
     first.hover()
-    expect(first.locator(".tgt-reading")).to_be_visible()
-    expect(first.locator(".tgt-reading")).to_contain_text("依據 偏離 ISTD 位置")
+    expect(review.locator(".tgt-reading")).to_contain_text("依據 偏離 ISTD 位置")
+    expect(review.locator(".tgt-reading")).not_to_contain_text("多個候選峰")
     rows = review.locator(".tgt-table tbody tr")
     expect(rows.nth(2).locator(".tgt-sample")).to_have_text("S3")
     expect(rows.nth(2).locator(".tgt-badge")).to_have_text("與多數不同")
     expect(rows.nth(2).locator(".tgt-istd")).to_have_attribute(
         "title", "ISTD 面積 1.00E+03"
     )
-    expect(first.locator(".tgt-reading")).not_to_contain_text("多個候選峰")
     method = review.locator(".tgt-method")
     method.locator("summary").first.click()
     expect(method).to_contain_text("NL (Da)未提供")
@@ -1863,15 +1862,12 @@ def test_targeted_rows_keep_one_height_and_count_the_extra_doubts(
     expect(rows.first.locator(".tgt-badge")).to_have_text(
         ["未符方法條件", "偏離 ISTD 位置", "+4"]
     )
-    reading = rows.first.locator(".tgt-reading")
+    rows.first.hover()
+    reading = page.locator(".tgt-reading")
     expect(reading).to_contain_text(
         "+4：多個候選峰、訊號支撐不足、峰形異常、配對未確認"
     )
-    rows.first.hover()
-    expect(reading).to_be_visible()
-    box = reading.bounding_box()
-    scroll = page.locator(".tgt-table-scroll")
-    assert overlap(reading, scroll) == pytest.approx(box["width"] * box["height"])
+    assert overlap(reading, table.locator("tbody")) == 0
 
 
 def test_targeted_marks_sit_at_the_saved_retention_times(review_page, tmp_path):
@@ -1928,6 +1924,9 @@ def test_targeted_marks_sit_at_the_saved_retention_times(review_page, tmp_path):
         " return style.backgroundColor === style.borderTopColor; })"
     )
     assert (rejected, counted) == (False, True)
-    expect(_targeted_rows(page).first.locator(".tgt-reading")).to_contain_text(
+    uncounted = _targeted_rows(page).first
+    expect(uncounted.locator(".tgt-area")).to_have_text("未計入1.20E+01")
+    uncounted.hover()
+    expect(page.locator(".tgt-reading")).to_contain_text(
         "8.6000 min · 積分 8.50–8.75 · 距 ISTD −24.0 秒"
     )

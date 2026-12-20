@@ -775,6 +775,16 @@ def test_cached_curve_history_restores_focus_range_and_drawer(cached_paired_curv
     assert len(reads) == 4 and len(posts) == 2
 
 
+def test_curve_menu_lists_the_samples_the_arrows_step_through(cached_paired_curves):
+    page, *_ = cached_paired_curves
+    page.locator("#xic-close").click()
+    page.get_by_role("button", name=re.compile("^需先看")).click()
+    page.get_by_role("button", name="看 S3 的 Analyte XIC", exact=True).click()
+    _wait_for_curve_report(page)
+    expect(page.locator("#xic-sample option")).to_have_text(["S3"])
+    expect(page.locator("#xic-next")).to_be_disabled()
+
+
 def test_missing_curve_recovers_to_cached_sample_feedback(cached_paired_curves):
     page, views, reads, posts = cached_paired_curves
     page.locator("#xic-next").click()
