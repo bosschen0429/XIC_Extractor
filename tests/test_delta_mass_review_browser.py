@@ -63,7 +63,7 @@ def test_empty_nl_results_are_omitted_not_moved_into_details(
     page = review_page
     page.set_viewport_size({"width": 792, "height": 884})
     root = _mount(page, source)
-    expect(page.get_by_label("各位置 NL 判讀")).to_have_count(0)
+    expect(root.locator("[data-nl-header]")).to_have_count(0)
     expect(root.get_by_text(full, exact=False)).to_have_count(0)
 
 
@@ -93,7 +93,7 @@ def test_evidence_limitations_remain_visible_when_empty_results_are_silent(
     source = tmp_path / "incomplete.json"
     write_delta_mass_review(DeltaMassReview("saved", (candidate,)), source)
     _mount(review_page, source)
-    expect(review_page.get_by_label("各位置 NL 判讀")).to_contain_text(label)
+    expect(review_page.locator(".dm-nl-td").first).to_contain_text(label)
     expect(review_page.locator(".dm-nl-support")).to_have_count(0)
 
 
@@ -102,9 +102,9 @@ def test_nl_result_opens_exact_support_without_scan_search(review_page, tmp_path
     source = write_nl_review(tmp_path)
     root = _mount(page, source)
     expect(root.get_by_label("Δm/z partner − M", exact=True)).to_have_text(
-        "Δm/z partner − M：實測 3.000321 · 設定 3"
+        "+3.000321 (+0.3 mDa)"
     )
-    expect(root.get_by_label("各位置 NL 判讀").locator("tbody tr")).to_have_count(1)
+    expect(root.locator(".dm-nl-support")).to_have_count(1)
     expect(root.get_by_label("MS2 scan", exact=True)).not_to_be_visible()
     expect(root.get_by_label("顯示 RT 起點")).not_to_be_visible()
     expect(root.get_by_role("heading", name="NL 證據", exact=True)).not_to_be_visible()
@@ -116,7 +116,7 @@ def test_nl_result_opens_exact_support_without_scan_search(review_page, tmp_path
     expect(root.locator("[data-nl-product-mz]")).to_have_attribute(
         "data-nl-product-mz", "60"
     )
-    expect(root.locator(".dm-nl-measurement").first).to_contain_text("實測 NL 40 Da")
+    expect(root.locator(".dm-nl-measurement")).to_contain_text("實測 NL 40 Da")
     expect(root.locator("[data-nl-product-label]")).to_have_text("NL 產物 m/z 60")
     expect(root.locator("[data-nl-leader]")).to_have_count(1)
     for width in (420, 1915):
@@ -136,12 +136,12 @@ def test_nl_result_opens_exact_support_without_scan_search(review_page, tmp_path
     expect(root.locator("[data-spectrum-scan]")).to_have_attribute(
         "data-spectrum-scan", "22"
     )
-    expect(root.locator(".dm-nl-measurement").last).to_contain_text("37.5%")
+    expect(root.locator(".dm-ms2-meta")).to_contain_text("37.5%")
     expect(root.get_by_label("MS2 scan", exact=True)).to_have_count(0)
     expect(root.get_by_label("顯示 RT 起點")).to_have_count(0)
     root = _mount(page, source, 1)
     expect(root.locator("[data-spectrum-scan]")).to_have_count(0)
-    expect(root.get_by_label("各位置 NL 判讀")).to_have_count(0)
+    expect(root.locator("[data-nl-header]")).to_have_count(0)
     expect(root.get_by_role("button", name="下一筆支持")).not_to_be_visible()
     page.set_viewport_size({"width": 420, "height": 900})
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
@@ -174,13 +174,27 @@ def test_pt_envelope_is_compared_without_reclassifying_candidates(
             ),
             replace(
                 candidates[1],
+                positions=tuple(
+                    replace(
+                        candidates[1].positions[0],
+                        label=label,
+                        delta_da=delta,
+                        expected_mz=candidates[1].base_mz + delta,
+                    )
+                    for label, delta in (
+                        ("base", 0.0),
+                        ("plus_1", 1.002111),
+                        ("plus_2", 2.002271),
+                        ("plus_4", 4.005214),
+                    )
+                ),
                 envelope=PtEnvelopeComparison(
                     "available",
                     model="Pt+C+S",
                     carbon_count=8,
                     spread=1.2,
                     core_scan_count=10,
-                    observed_relative=(1.0, 1.1, 0.8, 0.3),
+                    observed_relative=(1.0, 1.48, 0.52, 0.3),
                     expected_relative=(1.0, 1.1, 0.8, 0.3),
                 ),
             ),
@@ -197,15 +211,12 @@ def test_pt_envelope_is_compared_without_reclassifying_candidates(
     page = review_page
     _mount(page, source, 1)
     expect(page.get_by_label("Pt 包絡比較")).to_contain_text("Pt+C+S")
-    expect(page.get_by_label("Pt 包絡比較")).to_contain_text("不改原候選判定")
-    expect(page.get_by_label("Pt 包絡比較")).to_contain_text("同步 10 scans")
-    envelope = page.get_by_label("Pt 包絡比較")
-    expect(
-        envelope.get_by_role("columnheader", name="實測（BASE = 100）")
-    ).to_be_visible()
-    expect(
-        envelope.get_by_role("row", name=re.compile(r"PLUS 1\s+110\s+110"))
-    ).to_be_visible()
+    expect(page.get_by_label("Pt 包絡比較")).to_contain_text("10 scans")
+    plus1 = page.locator(".dm-pos-row", has_text="PLUS 1")
+    expect(plus1).to_contain_text("148 / 110")
+    expect(plus1.locator(".dm-env-spacer")).to_have_count(1)
+    plus2 = page.locator(".dm-pos-row", has_text="PLUS 2")
+    expect(plus2.locator(".dm-env-expected.is-under")).to_have_count(1)
     _mount(page, source, 2)
     expect(page.get_by_label("Pt 包絡比較")).to_contain_text("四位置 scan 時間不一致")
 
@@ -245,7 +256,7 @@ def test_position_names_and_colors_distinguish_every_curve(
     original = source.read_bytes()
     page = review_page
     _mount(page, source)
-    assert page.locator(".dm-legend > span").all_text_contents() == list(display)
+    assert page.locator(".dm-pos-label").all_text_contents() == list(display)
     for theme in ("light", "dark"):
         page.evaluate("theme => document.documentElement.dataset.theme = theme", theme)
         colors = page.locator(".dm-xic polyline").evaluate_all(
@@ -255,8 +266,9 @@ def test_position_names_and_colors_distinguish_every_curve(
         page.screenshot(path=str(tmp_path / f"position-colors-{theme}.png"))
     page.locator(".dm-xic svg").focus()
     page.locator(".dm-xic svg").press("ArrowRight")
-    expect(page.locator(".dm-readout").first).to_contain_text("BASE: RT")
-    expect(page.locator(".dm-readout").first).to_contain_text(display[1] + ": RT")
+    expect(page.locator(".dm-tooltip")).to_be_visible()
+    expect(page.locator(".dm-tooltip")).to_contain_text("BASE")
+    expect(page.locator(".dm-tooltip")).to_contain_text(display[1])
     assert source.read_bytes() == original
 
 
@@ -297,9 +309,17 @@ def test_positions_share_a_scale_and_keep_original_scan_values(review_page, tmp_
     })""") == pytest.approx([100.0, 200.0, 300.0])
     chart.focus()
     chart.press("ArrowRight")
-    expect(root.locator(".dm-readout").first).to_contain_text(
-        "partner: RT 1.9 · 4.00E+01"
+    expect(root.locator(".dm-tooltip")).to_be_visible()
+    expect(root.locator(".dm-tooltip")).to_contain_text("RT 1.9 min")
+    expect(root.locator(".dm-tooltip")).to_contain_text("partner")
+    expect(root.locator(".dm-tooltip")).to_contain_text("4.00E+01")
+    root.locator(".dm-pos-row", has_text="partner").click()
+    expect(root.locator(".dm-pos-row", has_text="partner")).to_have_class(
+        re.compile(r"\bis-pinned\b")
     )
+    expect(root.locator(".dm-unpin")).to_be_visible()
+    root.locator(".dm-unpin").click()
+    expect(root.locator(".dm-unpin")).to_be_hidden()
     root.locator(".dm-data summary").first.click()
     expect(root.locator(".dm-data").first).to_contain_text("200")
     assert not requests
@@ -319,7 +339,7 @@ def test_narrow_layout_keeps_positions_together(review_page, tmp_path, with_nl):
     expect(root.get_by_label("保存的 Delta Mass 位置證據")).not_to_be_visible()
     expect(root.locator(".dm-xic svg")).to_be_visible()
     assert (
-        root.locator(".dm-xic svg").evaluate("svg => svg.viewBox.baseVal.height") == 260
+        root.locator(".dm-xic svg").evaluate("svg => svg.viewBox.baseVal.height") == 280
     )
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
@@ -342,9 +362,9 @@ def test_missing_xic_and_failed_ms2_remain_unavailable_not_negative(
     write_delta_mass_review(DeltaMassReview("saved-discovery", (candidate,)), source)
     page = review_page
     root = _mount(page, source)
-    expect(root).to_contain_text("來源判定：rejected")
+    expect(root.locator(".dm-badge-warn")).to_have_text("rejected · saved rejection")
     expect(root).to_contain_text("沒有可用的 RAW XIC")
-    expect(root).to_contain_text("third（無曲線）")
+    expect(root.locator(".dm-pos-row", has_text="third")).to_contain_text("無曲線")
     expect(root.locator(".dm-xic polyline")).to_have_count(0)
     expect(root.locator(".dm-errors summary")).to_be_visible()
     root.locator(".dm-errors summary").click()
@@ -375,7 +395,7 @@ def test_a_doubly_charged_candidate_shows_its_charge_and_m_z_spacing(
         root.get_by_role("heading", name="m/z 100 · 2+ · 2 min", exact=True)
     ).to_be_visible()
     expect(root.get_by_label("Δm/z partner − M", exact=True)).to_have_text(
-        "Δm/z partner − M：實測 1.5 · 設定 1.5"
+        "+1.5 (0.0 mDa)"
     )
 
 
@@ -392,7 +412,7 @@ def test_a_stored_neutral_loss_answer_is_shown_until_spectra_are_read(
     write_delta_mass_review(DeltaMassReview("saved", (candidate,)), source)
     root = _mount(review_page, source)
     expect(root.get_by_label("中性丟失判讀")).to_have_text(
-        "中性丟失 RNA_ribose · 132.0423 Da（依 2+ 計算）：沒有相關 MS2"
+        "RNA_ribose · 132.0423 Da：無相關 MS2"
     )
     write_delta_mass_review(
         DeltaMassReview("saved", (replace(candidate, nl_status=""),)), source

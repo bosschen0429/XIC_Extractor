@@ -68,7 +68,7 @@ def test_reopen_delta_mass_folder_and_read_only_the_requested_candidate(
     expect(page.locator("#list-summary")).to_contain_text("1 / 3")
     review = page.locator(".dm-review")
     expect(review.get_by_label("Δm/z partner − M", exact=True)).to_have_text(
-        "Δm/z partner − M：實測 3 · 設定 3"
+        "+3 (0.0 mDa)"
     )
     assert reads == []
     expect(page.locator("#raw-dir")).not_to_be_visible()
@@ -78,13 +78,13 @@ def test_reopen_delta_mass_folder_and_read_only_the_requested_candidate(
     page.locator("#dll-dir").fill(str(dll))
     page.locator("#dll-dir").press("Tab")
     expect(review.locator(".dm-xic polyline")).to_have_count(3)
-    expect(review.get_by_text("RAW 診斷曲線 · 不改候選判定")).to_be_visible()
     chart = review.locator(".dm-xic svg")
     chart.focus()
     chart.press("ArrowRight")
-    expect(review.locator(".dm-readout").first).to_contain_text(
-        "partner: RT 2 · 2.03E+02"
-    )
+    expect(review.locator(".dm-tooltip")).to_be_visible()
+    expect(review.locator(".dm-tooltip")).to_contain_text("RT 2 min")
+    expect(review.locator(".dm-tooltip")).to_contain_text("partner")
+    expect(review.locator(".dm-tooltip")).to_contain_text("2.03E+02")
     assert reads == ["sample-b.raw"]
     assert {p.name: p.read_bytes() for p in directory.iterdir()} == original
 
