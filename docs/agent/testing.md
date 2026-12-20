@@ -53,4 +53,4 @@
 ## Browser 與 RAW 驗證分工
 
 - **Browser E2E**（`tests/test_workbench_browser_<topic>.py`）：以 Playwright sync API 透過 ephemeral loopback server 與假 runner 測真實元件與 DOM/SVG；資料規則留在 Python 層。CI 用內建 Chromium（本機可選 `XIC_PLAYWRIGHT_CHANNEL=chrome|msedge`）。失敗產物見 `output/browser-failures/`（`browser-trace.zip`、`browser-events.json`）。Workbench console error 與 page exception 均判失敗。背景分頁會節流動畫，動效與時序改用 headless Playwright 檢驗。
-- **RAW 科學驗證**：預設 pytest 不可依賴本機 RAW 路徑（由 `scripts/check_architecture_census.py` 把關）；單元測試只代表工程回歸。實跑 RAW 請見 [local-execution.md](local-execution.md#validation-scale)。
+- **RAW 科學驗證**：預設 pytest 不可依賴本機 RAW 路徑（其中硬寫 `local_raw_samples`／`local_validation_raw` 由 `scripts/check_architecture_census.py` 把關）；單元測試只代表工程回歸。實跑 RAW 請見 [local-execution.md](local-execution.md#validation-scale)。

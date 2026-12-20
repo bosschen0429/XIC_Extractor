@@ -27,6 +27,7 @@ CSS_STRIP_NON_CODE = re.compile(
 CSS_CUSTOM_PROP_DEF = re.compile(r"(--[a-zA-Z0-9_-]+)\s*:")
 CSS_VAR_USE = re.compile(r"\bvar\(\s*(--[a-zA-Z0-9_-]+)\s*(?P<fallback>,)?")
 CSS_HEX_COLOR = re.compile(r"(?<![a-zA-Z0-9_-])#[0-9a-fA-F]{3,8}\b")
+CSS_DECLARATION_CHUNK = re.compile(r"[^{};]+")
 ASSET_FETCH = re.compile(r"""\bfetch\s*\(\s*["'](/assets/[^"']+)["']""")
 JAVASCRIPT = """
 import { readFileSync } from "node:fs";
@@ -173,26 +174,43 @@ def check_css_tokens(stylesheets: dict[str, str]) -> list[str]:
         )
         cleaned[route] = stripped
         defined.update(CSS_CUSTOM_PROP_DEF.findall(stripped))
-    problems: list[str] = []
+    problems: list[tuple[str, int, str]] = []
     for route, stripped in sorted(cleaned.items()):
-        for line_number, line in enumerate(stripped.splitlines(), start=1):
-            for match in CSS_VAR_USE.finditer(line):
-                token = match.group(1)
-                if match.group("fallback") is None and token not in defined:
-                    problems.append(
-                        f"{route}:{line_number}: undefined CSS token {token}"
+        for match in CSS_VAR_USE.finditer(stripped):
+            token = match.group(1)
+            if match.group("fallback") is None and token not in defined:
+                line_number = stripped.count("\n", 0, match.start()) + 1
+                problems.append(
+                    (
+                        route,
+                        line_number,
+                        f"{route}:{line_number}: undefined CSS token {token}",
                     )
-            for declaration in line.split(";"):
-                body = declaration.split("{")[-1].strip()
-                if not body or body.startswith("--") or ":" not in body:
-                    continue
-                _, value = body.split(":", 1)
-                for hex_match in CSS_HEX_COLOR.finditer(value):
-                    problems.append(
+                )
+        for chunk in CSS_DECLARATION_CHUNK.finditer(stripped):
+            if chunk.end() < len(stripped) and stripped[chunk.end()] == "{":
+                continue
+            raw = chunk.group(0)
+            trimmed = raw.lstrip()
+            if not trimmed or trimmed.startswith("--") or ":" not in trimmed:
+                continue
+            colon_index = raw.find(":")
+            value = raw[colon_index + 1 :]
+            value_offset = chunk.start() + colon_index + 1
+            for hex_match in CSS_HEX_COLOR.finditer(value):
+                line_number = (
+                    stripped.count("\n", 0, value_offset + hex_match.start()) + 1
+                )
+                problems.append(
+                    (
+                        route,
+                        line_number,
                         f"{route}:{line_number}: raw hex color {hex_match.group(0)} "
-                        "outside a semantic CSS token definition"
+                        "outside a semantic CSS token definition",
                     )
-    return problems
+                )
+    problems.sort(key=lambda item: (item[0], item[1], item[2]))
+    return [message for _, _, message in problems]
 
 
 def main() -> int:

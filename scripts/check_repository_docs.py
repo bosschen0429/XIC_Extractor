@@ -87,7 +87,7 @@ def unknown_issue_template_labels(root: Path, tracked: set[str]) -> list[str]:
         source = root / path
         if not source.is_file():
             continue
-        data = yaml.safe_load(source.read_text(encoding="utf-8"))
+        data = yaml.load(source.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
         if not isinstance(data, dict):
             continue
         labels = data.get("labels")
@@ -96,7 +96,7 @@ def unknown_issue_template_labels(root: Path, tracked: set[str]) -> list[str]:
         if not isinstance(labels, list):
             continue
         for label in labels:
-            if isinstance(label, str) and label not in allowed:
+            if not isinstance(label, str) or label not in allowed:
                 problems.append(
                     f"{path}: label {label!r} is not declared in {triage_path}"
                 )

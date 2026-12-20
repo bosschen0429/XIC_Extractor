@@ -99,7 +99,7 @@ def test_issue_template_labels_must_be_declared_in_triage_labels(
             ".github/ISSUE_TEMPLATE/ok.yml": "name: Ok\nlabels:\n  - needs-triage\n",
             ".github/ISSUE_TEMPLATE/str.yml": "name: Str\nlabels: needs-info\n",
             ".github/ISSUE_TEMPLATE/bad.yml": (
-                "name: Bad\nlabels:\n  - needs-triage\n  - custom-typo\n"
+                "name: Bad\nlabels:\n  - needs-triage\n  - custom-typo\n  - no\n"
             ),
             ".github/ISSUE_TEMPLATE/config.yml": "blank_issues_enabled: false\n",
         },
@@ -107,5 +107,7 @@ def test_issue_template_labels_must_be_declared_in_triage_labels(
 
     assert docs_check.check(root) == [
         ".github/ISSUE_TEMPLATE/bad.yml: label 'custom-typo' "
-        "is not declared in docs/agent/triage-labels.md"
+        "is not declared in docs/agent/triage-labels.md",
+        ".github/ISSUE_TEMPLATE/bad.yml: label 'no' "
+        "is not declared in docs/agent/triage-labels.md",
     ]

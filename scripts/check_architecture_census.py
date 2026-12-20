@@ -388,7 +388,7 @@ CODE_NAME_SOURCE_SUFFIXES = frozenset(
 )
 ALLOWED_DOCS_ROOT_FILES = frozenset({"project-layout.md", "ui-design.md"})
 LOCAL_USER_HOME_PATH = re.compile(
-    r"(?<![A-Za-z0-9_])(?:[A-Za-z]:[/\\]Users[/\\][A-Za-z0-9._-]+[/\\][^\s\"'`<>|]+|"
+    r"(?<![A-Za-z0-9_])(?:[A-Za-z]:[/\\]+Users[/\\]+[A-Za-z0-9._-]+[/\\]+[^\s\"'`<>|]+|"
     r"/(?:Users|home)/[A-Za-z0-9._-]+/[^\s\"'`<>|]+)"
 )
 PRIVATE_RAW_DIRS = ("local_raw_samples", "local_validation_raw")
@@ -408,6 +408,7 @@ TEXT_SCAN_SUFFIXES = frozenset(
         ".spec",
         ".ps1",
         ".sh",
+        ".example",
     }
 )
 

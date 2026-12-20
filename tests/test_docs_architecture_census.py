@@ -302,24 +302,32 @@ def test_local_path_gate_rejects_user_home_paths_and_allows_placeholders(
 ) -> None:
     clean = Path("docs/agent/ok.md")
     dirty = Path("docs/agent/bad.md")
-    for path in (clean, dirty):
+    env_template = Path("config/env.example")
+    for path in (clean, dirty, env_template):
         (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
     (tmp_path / clean).write_text(
         "Use `C:\\lists\\my-targets.xlsx` or `%LOCALAPPDATA%\\XIC_Extractor`.\n",
         encoding="utf-8",
     )
     win_home = "C:" + "\\Users\\" + "alice\\raw"
+    win_escaped = "C:" + "\\\\Users\\\\" + "alice\\\\raw"
     mac_home = "/Us" + "ers/" + "bob/work"
     linux_home = "/ho" + "me/" + "carol/repo"
     (tmp_path / dirty).write_text(
-        f"win={win_home}\nmac={mac_home}\nlinux={linux_home}\n",
+        f"win={win_home}\nesc={win_escaped}\nmac={mac_home}\nlinux={linux_home}\n",
+        encoding="utf-8",
+    )
+    (tmp_path / env_template).write_text(
+        f"XIC_RAW_ROOT={win_home}\n",
         encoding="utf-8",
     )
 
-    assert census.validate_no_local_paths(tmp_path, (clean, dirty)) == [
+    assert census.validate_no_local_paths(tmp_path, (clean, dirty, env_template)) == [
         f"docs/agent/bad.md:1: machine-local path {win_home}",
-        f"docs/agent/bad.md:2: machine-local path {mac_home}",
-        f"docs/agent/bad.md:3: machine-local path {linux_home}",
+        f"docs/agent/bad.md:2: machine-local path {win_escaped}",
+        f"docs/agent/bad.md:3: machine-local path {mac_home}",
+        f"docs/agent/bad.md:4: machine-local path {linux_home}",
+        f"config/env.example:1: machine-local path {win_home}",
     ]
 
 
