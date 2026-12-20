@@ -7,6 +7,7 @@ from importlib.resources import files
 import pytest
 from playwright.sync_api import expect
 
+from tests.browser_appearance import contrast, settle
 from tests.delta_mass_review_fixtures import (
     nl_review_fixture,
     review_fixture,
@@ -599,3 +600,33 @@ def test_a_stored_neutral_loss_answer_is_shown_until_spectra_are_read(
     )
     root = _mount(review_page, source)
     expect(_answer(root)).to_have_count(0)
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_an_answer_badge_keeps_its_support_colour_under_the_pointer(
+    review_page, tmp_path, theme
+):
+    page = review_page
+    root = _mount(page, write_nl_review(tmp_path))
+    page.evaluate("theme => document.documentElement.dataset.theme = theme", theme)
+    answer = _answer(root)
+    resting = answer.evaluate("node => getComputedStyle(node).backgroundColor")
+    answer.hover()
+    settle(page)
+    expect(answer).to_have_css("background-color", resting)
+    assert contrast(answer) >= 4.5
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_position_labels_keep_their_emphasis_in_both_themes(
+    review_page, tmp_path, theme
+):
+    page = review_page
+    root = _mount_candidate(
+        page, tmp_path, _pt_candidate((1.0, 0.8, 0.4, 0.1), (1.0, 0.7, 0.5, 0.2))
+    )
+    page.evaluate("theme => document.documentElement.dataset.theme = theme", theme)
+    colour = "node => getComputedStyle(node).fill"
+    label = root.locator(".dm-stick-mz").first
+    ink = root.locator("h2").first.evaluate("node => getComputedStyle(node).color")
+    assert label.evaluate(colour) == ink
