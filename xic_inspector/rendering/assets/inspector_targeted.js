@@ -295,7 +295,8 @@
       if (expected.length) key('tgt-expected', rtSetting(...expected));
 
       const head = element('tr');
-      const sampleHead = element('th', '樣本');
+      const sampleHead = element('th', '樣本'), readout = element('span', undefined, 'tgt-reading');
+      sampleHead.append(readout);
       const groups = new Map([...groupOf.values()].filter(sample => 'group' in sample).map(sample => [sample.group || 'Other', sample.group_color]));
       if (groups.size > 1) for (const [name, color] of groups) {
         const entry = element('span', undefined, 'tgt-group'), dot = element('span', undefined, 'sample-dot');
@@ -304,8 +305,7 @@
         sampleHead.append(entry);
       }
       const rtHead = element('th', undefined, 'tgt-rt'), ticks = element('div', undefined, 'tgt-axis');
-      const readout = element('span', undefined, 'tgt-reading');
-      rtHead.append(element('span', 'RT (min)', 'sr-only'), readout, ticks);
+      rtHead.append(element('span', 'RT (min)', 'sr-only'), ticks);
       for (const tick of axis.ticks) {
         const label = element('span', tick.toFixed(axis.digits));
         label.style.left = place(tick);

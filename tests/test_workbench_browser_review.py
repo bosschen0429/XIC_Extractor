@@ -365,12 +365,12 @@ def test_the_target_list_leaves_every_column_of_a_result_reachable(workbench, tm
     )
 
     page = workbench
-    page.set_viewport_size({"width": 1240, "height": 800})
+    page.set_viewport_size({"width": 1000, "height": 800})
     workbook = write_rare_detection_workbook(tmp_path / "names.xlsx")
     book = load_workbook(workbook)
     for name, *_, doubt, _counted in book["XIC Results"].iter_rows(min_row=2):
         name.value = f"Breast_Cancer_Tissue_pooled_{name.value}"
-        doubt.value = "多個候選峰"
+        doubt.value = "偏離 ISTD 位置、多個候選峰、峰形不完整、訊號支撐不足"
     book.save(workbook)
     book.close()
     _open_results(page)
@@ -378,7 +378,12 @@ def test_the_target_list_leaves_every_column_of_a_result_reachable(workbench, tm
     page.locator("#open-form button[type=submit]").click()
     _list_targets(page)
     expect(page.locator("#item-list")).to_be_visible()
-    doubt = page.locator("#recorded-review .tgt-badge", has_text="多個候選峰").first
+    first = page.locator("#recorded-review .tgt-table tbody tr").first
+    first.hover()
+    reading = page.locator("#recorded-review .tgt-reading")
+    expect(reading).to_contain_text("訊號支撐不足")
+    expect(reading).to_be_in_viewport(ratio=1)
+    doubt = first.locator(".tgt-badge").last
     doubt.scroll_into_view_if_needed()
     expect(doubt).to_be_in_viewport(ratio=1)
 

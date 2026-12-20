@@ -105,7 +105,8 @@
 .xic-inspector .tgt-table { width:100%;border-collapse:collapse;font-size:0.875rem; }
 .xic-inspector .tgt-table th, .xic-inspector .tgt-table td { height:2.5rem;padding:0 0.75rem;border:0;background:none;white-space:nowrap;vertical-align:middle;text-align:left; }
 .xic-inspector .tgt-table thead th { position:sticky;top:0;z-index:1;height:3.25rem;padding-bottom:0.375rem;background:var(--surface);color:var(--muted);font-size:0.8125rem;font-weight:500;vertical-align:bottom; }
-.xic-inspector .tgt-table thead .tgt-rt { z-index:2;padding-bottom:0.375rem; }
+.xic-inspector .tgt-table thead th:first-child { z-index:2; }
+.xic-inspector .tgt-table thead .tgt-rt { padding-bottom:0.375rem; }
 .xic-inspector .tgt-table tbody tr { --row:var(--surface); }
 .xic-inspector .tgt-table tbody tr:has(button) { cursor:pointer; }
 .xic-inspector .tgt-table tbody tr:is(:hover, :focus-within) { --row:var(--surface-2); }
@@ -126,7 +127,7 @@
 .xic-inspector .tgt-expected { width:0;height:100%;border-left:1px dashed var(--subtle); }
 .xic-inspector .tgt-strip .tgt-expected { top:0; }
 .xic-inspector .tgt-legend .tgt-expected { height:1rem; }
-.xic-inspector .tgt-reading { position:absolute;top:0.375rem;left:1.25rem;color:var(--ink);font-variant-numeric:tabular-nums; }
+.xic-inspector .tgt-reading { position:absolute;top:0.375rem;left:0.75rem;color:var(--ink);font-variant-numeric:tabular-nums; }
 @container (min-width:68.75rem) {
   .xic-inspector .tgt-rows { overflow:visible;max-height:none; }
   .xic-inspector .tgt-table thead th { top:var(--topbar-h, 0); }
