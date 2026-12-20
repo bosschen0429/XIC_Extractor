@@ -678,6 +678,7 @@ kbd {
 .list-collapsed .list-panel,
 .single-target .list-toggle,
 .single-target #targeted-filters label:not(:has(#target-id, option:checked:not([value=""]))) { display: none; }
+.single-target #targeted-filters:not([hidden]) { flex-direction: row; flex-wrap: wrap; gap: 0.75rem; }
 .list-toggle {
   flex: none;
   min-width: 2rem;

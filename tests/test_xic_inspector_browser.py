@@ -1360,6 +1360,13 @@ def test_targeted_curve_range_changes_and_restores_the_drawn_points(
     )
     assert first == second
     assert 8.9 < float(first[0]) < float(first[-1]) < 9.1
+    nearby.click()
+    charts.last.focus()
+    page.keyboard.press("+")
+    expect(line).not_to_have_attribute("points", original_points)
+    expect(charts.last).to_be_focused()
+    page.keyboard.press("-")
+    expect(line).to_have_attribute("points", original_points)
     full.click()
     ticks = charts.first.locator('text[text-anchor="middle"]')
     expect(ticks.first).to_have_text("0.00")
@@ -1853,12 +1860,26 @@ def test_targeted_rows_keep_one_height_and_count_the_extra_doubts(
     expect(rows.first.locator(".tgt-badge")).to_have_text(
         ["未符方法條件", "偏離 ISTD 位置", "+4"]
     )
-    expect(rows.first.locator(".tgt-reading")).to_contain_text(f"疑點 {reason}")
+    reading = rows.first.locator(".tgt-reading")
+    expect(reading).to_contain_text(f"疑點 {reason}")
+    rows.first.hover()
+    expect(reading).to_be_visible()
+    box = reading.bounding_box()
+    scroll = page.locator(".tgt-table-scroll")
+    assert overlap(reading, scroll) == pytest.approx(box["width"] * box["height"])
 
 
 def test_targeted_marks_sit_at_the_saved_retention_times(review_page, tmp_path):
+    from openpyxl import load_workbook
+
+    workbook = write_rare_detection_workbook(tmp_path / "rare.xlsx")
+    book = load_workbook(workbook)
+    for column, saved in enumerate((8.6, 12.0, 8.5, 8.75), start=3):
+        book["XIC Results"].cell(2, column, saved)
+    book.save(workbook)
+    book.close()
     payload = prepare_report(
-        write_rare_detection_workbook(tmp_path / "rare.xlsx"),
+        workbook,
         SelectionRequest(strategy="query", target_ids=("Analyte",)),
     ).payload
     page = review_page
@@ -1893,7 +1914,15 @@ def test_targeted_marks_sit_at_the_saved_retention_times(review_page, tmp_path):
     assert centres("tbody .tgt-istd-apex") == pytest.approx(
         [expected(rt) for rt in (9.0, 9.1, 9.2, 9.3, 9.4)], abs=1
     )
-    assert centres("tbody .tgt-apex") == pytest.approx([expected(9.4)], abs=1)
-    expect(_targeted_rows(page).nth(2).locator(".tgt-apex")).to_have_class(
-        "tgt-apex counted"
+    assert centres("tbody .tgt-apex") == pytest.approx(
+        [expected(8.6), expected(9.4)], abs=1
+    )
+    assert centres("tbody .tgt-span") == pytest.approx([expected(8.625)], abs=1)
+    rejected, counted = page.locator("tbody .tgt-apex").evaluate_all(
+        "nodes => nodes.map(node => { const style = getComputedStyle(node);"
+        " return style.backgroundColor === style.borderTopColor; })"
+    )
+    assert (rejected, counted) == (False, True)
+    expect(_targeted_rows(page).first.locator(".tgt-reading")).to_contain_text(
+        "8.6000 min · 積分 8.50–8.75 · 距 ISTD −24.0 秒"
     )

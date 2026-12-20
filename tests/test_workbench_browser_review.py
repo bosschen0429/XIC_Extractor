@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import expect
 
+from tests.browser_appearance import overlap
 from tests.inspector_fixtures import create_inspector_report, witness_member
 from tests.workbench_browser_fixtures import (
     HANDSHAKE_TIMEOUT_S,
@@ -823,7 +824,10 @@ def test_targeted_role_change_preserves_other_filter_inputs(role_review):
     page.locator("#target-id").select_option("Alpha")
     expect(page.locator("#item-title")).to_contain_text("Alpha")
     expect(page.locator("#review")).to_have_class("review-grid single-target")
-    expect(page.locator("#target-sample")).to_be_visible()
+    controls = [page.locator(f"#target-{name}") for name in ("role", "id", "sample")]
+    assert len({control.bounding_box()["y"] for control in controls}) == 1
+    table = page.locator("#recorded-review .tgt-top")
+    assert [overlap(control, table) for control in controls] == [0, 0, 0]
     expect(names).to_have_text(["全部目標", "Alpha", "Beta"])
     with page.expect_request("**/api/query") as grouped:
         role.select_option("ISTD")

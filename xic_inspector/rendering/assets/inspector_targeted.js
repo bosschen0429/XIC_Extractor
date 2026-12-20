@@ -86,6 +86,15 @@
       });
       plot.svg.addEventListener('blur', hideReading);
       plot.svg.addEventListener('keydown', event => {
+        const scale = {'+': 0.5, '=': 0.5, '-': 2}[event.key];
+        if (scale && !event.ctrlKey && !event.metaKey && (scale > 1 || plot.points.length > 2)) {
+          event.preventDefault();
+          const [first, last] = extent(), half = (rtWindow[1] - rtWindow[0]) * scale / 2;
+          const at = plot.points[shown?.plot === plot ? shown.index : plot.apex][0];
+          setWindow([Math.max(first, at - half), Math.min(last, at + half)]);
+          plotted.find(each => each.label === plot.label).svg.focus();
+          return;
+        }
         const step = {ArrowLeft: -1, ArrowRight: 1}[event.key];
         if (!step) return;
         event.preventDefault(); event.stopPropagation();
@@ -144,7 +153,7 @@
         const y = value => bottom - (value - low) / (high - low) * (bottom - top);
         const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
         svg.setAttribute('viewBox', `0 0 ${width} ${height}`); svg.setAttribute('role', 'img');
-        svg.setAttribute('aria-label', `${flags.target_label} XIC，RT ${number(lo)} 到 ${number(hi)} 分鐘${rawPoints.length ? '；左右鍵讀取原始 scan' : ''}`);
+        svg.setAttribute('aria-label', `${flags.target_label} XIC，RT ${number(lo)} 到 ${number(hi)} 分鐘${rawPoints.length ? '；左右鍵讀取原始 scan，加減鍵縮放' : ''}`);
         let markup = '';
         for (let i = 0; i <= 3; i++) {
           const value = low + (high - low) * i / 3, yp = y(value);
@@ -165,7 +174,7 @@
         setHTML(svg, markup); card.append(svg); charts.append(card);
         if (!rawPoints.length) continue;
         svg.tabIndex = 0;
-        const plot = {svg, x, y, left, right, timeAt: at => lo + (at - left) / (right - left) * (hi - lo), points: rawPoints, cursor: svg.lastElementChild, apex: rawPoints.reduce((best, [, value], index) => value > rawPoints[best][1] ? index : best, 0)};
+        const plot = {label: flags.target_label, svg, x, y, left, right, timeAt: at => lo + (at - left) / (right - left) * (hi - lo), points: rawPoints, cursor: svg.lastElementChild, apex: rawPoints.reduce((best, [, value], index) => value > rawPoints[best][1] ? index : best, 0)};
         plotted.push(plot); bindReading(plot);
       }
     }
@@ -326,9 +335,10 @@
             const span = mark(`tgt-span${own}`, record.PeakStart);
             span.style.width = `${(record.PeakEnd - record.PeakStart) / (axis.hi - axis.lo) * 100}%`;
             strip.append(span);
+            reading.push(`積分 ${record.PeakStart.toFixed(2)}–${record.PeakEnd.toFixed(2)}`);
           }
           strip.append(mark(`tgt-apex ${outcome === '已計入' ? 'counted' : 'missed'}${own}`, record.RT));
-          reading.push(`${record.RT.toFixed(4)} min`);
+          reading.unshift(`${record.RT.toFixed(4)} min`);
           if (istd && isNumber(istd.RT)) {
             const seconds = (record.RT - istd.RT) * 60;
             reading.push(`距 ISTD ${seconds < 0 ? '−' : '+'}${Math.abs(seconds).toFixed(1)} 秒`);
