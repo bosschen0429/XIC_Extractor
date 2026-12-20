@@ -1402,6 +1402,7 @@ def test_samples_are_chosen_and_given_a_role_from_the_keyboard(
     )
     page.locator("#t-samples-edit").click()
     selected = page.locator("#sample-rows tr.selected td:first-child")
+    expect(page.locator("#sample-filter")).to_be_visible()
     page.locator("#sample-filter").focus()
     page.keyboard.press("Tab")
     expect(page.locator("#sample-table")).to_be_focused()
