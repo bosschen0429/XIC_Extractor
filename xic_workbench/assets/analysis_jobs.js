@@ -5,7 +5,7 @@ import {
 } from "./analysis_results.js";
 import {
   sampleMetadata,
-  renderSampleSummary,
+  renderConflicts,
   resumeSampleListing,
 } from "./analysis_samples.js";
 import { renderStatisticsResult } from "./analysis_statistics.js";
@@ -108,12 +108,7 @@ const curationResultShown = () =>
 export function renderJob() {
   const snapshot = analysis.snapshot;
   const job = snapshot.job;
-  const sampleSummary =
-    job?.kind === "targeted"
-      ? job.sample_summary
-      : snapshot.results.targeted?.sample_summary;
-  $("target-samples-review").hidden = !sampleSummary;
-  if (sampleSummary) renderSampleSummary(sampleSummary, "target-samples");
+  renderConflicts("targeted");
   const card = $("analysis-job");
   const onResult = showingResult();
   const tool = toolJobs.has(job?.kind);

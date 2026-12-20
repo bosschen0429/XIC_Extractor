@@ -25,6 +25,13 @@ export function bindInstrumentCheck() {
     $("instrument-error").hidden = $("instrument-result").hidden = true;
   };
   $("instrument-settings").onclick = () => showSettings($("instrument-options").hidden);
+  $("instrument-form").addEventListener("keydown", (event) => {
+    const within = $("instrument-options").contains(event.target) || event.target === $("instrument-settings");
+    if (event.key !== "Escape" || $("instrument-options").hidden || !within) return;
+    event.preventDefault();
+    showSettings(false);
+    $("instrument-settings").focus();
+  });
   bindJobButton($("instrument-start"), async () => {
     $("instrument-error").hidden = true;
     try {
@@ -156,12 +163,15 @@ function chart(data, choose) {
       if (i === 0 || ((i + 1) % every === 0 && i * step >= 24))
         marks.push(text(x(i) + step / 2, foot, row.order, "", "middle"));
     });
-    const cursor = svgNode("rect", { y: top - 4, width: step, height: foot - top - 12, rx: 2, class: "ic-cursor" });
+    const frame = (cls) => svgNode("rect", { y: top - 4, width: step, height: foot - top - 12, rx: 2, class: cls });
+    const pinned = frame("ic-cursor"), hovered = frame("ic-hover");
     const tag = text(0, 11, "", "ic-name");
-    svg.replaceChildren(...marks, cursor, tag);
+    svg.replaceChildren(...marks, hovered, pinned, tag);
     point = (row) => {
       const i = rows.indexOf(row), middle = x(i) + step / 2;
-      cursor.setAttribute("x", x(i));
+      pinned.setAttribute("x", x(rows.indexOf(current)));
+      hovered.setAttribute("x", x(i));
+      hovered.style.display = row === current ? "none" : "";
       tag.textContent = row === current ? "" : label(row);
       const size = tag.getComputedTextLength();
       tag.setAttribute("x", Math.max(left, Math.min(width - right - size, middle - size / 2)));
@@ -296,7 +306,7 @@ export function renderInstrumentCheck(data, table) {
     title.append(button("準備 RawFileReader", () => focusField("reader-setup")));
   head.append(table);
 
-  const name = el("strong"), when = el("span", undefined, "subtle"), why = el("ul");
+  const name = el("strong"), when = el("span", undefined, "subtle"), why = el("ul", undefined, "ic-findings");
   const replay = el("div"), failed = el("p", undefined, "ic-caution");
   const numbers = el("details", undefined, "ic-numbers");
   const curve = el("div"), batch = el("div");
@@ -313,14 +323,26 @@ export function renderInstrumentCheck(data, table) {
   };
   const previous = jump(-1, "‹", "上一個要留意"), next = jump(1, "›", "下一個要留意");
   const bar = el("div", undefined, "ic-head"), heading = el("div"), nav = el("div", undefined, "ic-nav");
-  heading.append(name, when, why);
+  heading.append(name, when);
   nav.append(previous, next);
   nav.hidden = !flagged.length;
   bar.append(heading, nav);
   const detail = el("section", undefined, "ic-detail");
   detail.setAttribute("aria-label", "選到的針");
-  detail.append(bar, failed, replay, numbers);
+  failed.hidden = replay.hidden = curve.hidden = true;
+  detail.append(bar, why, failed, replay, numbers);
   const view = chart(data, choose);
+  const reserveFindings = () => {
+    const probe = why.cloneNode();
+    probe.style.cssText = `position:absolute;visibility:hidden;width:${why.clientWidth}px`;
+    detail.append(probe);
+    const heights = rows.map((row) => {
+      probe.replaceChildren(...reasons(data, row));
+      return probe.offsetHeight;
+    });
+    probe.remove();
+    why.style.minHeight = `${Math.max(...heights)}px`;
+  };
 
   async function choose(row) {
     selected = row;
@@ -336,12 +358,16 @@ export function renderInstrumentCheck(data, table) {
       ...(row.channels.length ? [channelTable(row)] : []),
     );
     numbers.hidden = !row.replay_id && !batch.childElementCount;
-    replay.hidden = curve.hidden = !row.replay_id;
-    failed.hidden = true;
-    if (!row.replay_id) return;
+    if (!row.replay_id) {
+      replay.hidden = curve.hidden = failed.hidden = true;
+      return;
+    }
     try {
       const run = await api(`/api/instrument/${row.replay_id}`);
-      if (selected === row) renderReplay(replay, curve, run);
+      if (selected !== row) return;
+      replay.hidden = curve.hidden = false;
+      failed.hidden = true;
+      renderReplay(replay, curve, run);
     } catch (error) {
       if (selected !== row) return;
       replay.hidden = curve.hidden = true;
@@ -350,7 +376,10 @@ export function renderInstrumentCheck(data, table) {
     }
   }
   root.replaceChildren(head, view.wrap, detail);
-  resize = new ResizeObserver(view.draw);
+  resize = new ResizeObserver(() => {
+    view.draw();
+    reserveFindings();
+  });
   resize.observe(view.wrap);
   const longest = rows.reduce((a, row) => (row.shift_windows > (a?.shift_windows ?? 0) ? row : a), null);
   view.draw();

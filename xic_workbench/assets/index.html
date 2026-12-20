@@ -446,20 +446,22 @@
                 aria-controls="list-panel" aria-expanded="true" aria-label="收合清單" title="收合清單"
                 ><svg class="icon"><use href="#i-list" /></svg
               ></button>
-              <div>
+              <div class="detail-title">
                 <span class="eyebrow" id="item-kind"></span>
                 <h2 id="item-title"></h2>
                 <button type="button" id="item-kept" class="text-button" data-idle hidden></button>
               </div>
+              <div id="curve-activity" class="curve-activity" hidden>
+                <p id="inline-curve-status" role="status"></p>
+                <div id="job-progress" class="job-progress" hidden>
+                  <progress id="progress"></progress><span id="job-message"></span>
+                  <button id="cancel" type="button" hidden>
+                    <svg class="icon"><use href="#i-stop" /></svg>取消載入
+                  </button>
+                </div>
+              </div>
             </div>
             <section id="inline-curves" hidden aria-label="feature XIC">
-              <p id="inline-curve-status" role="status"></p>
-              <div id="job-progress" class="job-progress" hidden>
-                <progress id="progress"></progress><span id="job-message"></span>
-                <button id="cancel" type="button" hidden>
-                  <svg class="icon"><use href="#i-stop" /></svg>取消載入
-                </button>
-              </div>
               <div id="inline-curve-review" aria-label="feature 樣本 XIC"></div>
             </section>
             <details class="acquisition-panel" id="curve-settings">
@@ -530,7 +532,6 @@
         <label><span class="sr-only">檢閱樣本</span><select id="xic-sample"></select></label>
         <button id="xic-next" type="button" aria-label="下一個樣本">→</button>
       </div>
-      <p id="xic-note" class="xic-note" hidden></p>
       <div id="xic-loading" class="xic-loading" role="status" aria-live="polite">
         <svg class="icon"><use href="#i-peak" /></svg>
         <p id="xic-status">讀取所選樣本的曲線…</p>
@@ -538,6 +539,7 @@
         <button id="xic-retry" type="button" hidden>重試</button>
       </div>
       <div id="xic-review" aria-label="樣本 XIC 圖表" hidden></div>
+      <p id="xic-note" class="xic-note" hidden></p>
     </dialog>
 
     <div id="toasts" class="toasts" aria-live="polite"></div>
@@ -590,6 +592,9 @@
           <span><kbd>Ctrl</kbd> <kbd>.</kbd></span><span>停止目前工作</span>
           <span><kbd>↑</kbd> <kbd>↓</kbd></span
           ><span>在檢閱清單中切換項目</span>
+          <span><kbd>←</kbd> <kbd>→</kbd></span
+          ><span>在圖表上逐點讀值</span>
+          <span><kbd>Esc</kbd></span><span>先收起讀值或展開列，再解除鎖定或選取</span>
         </div>
       </div>
     </dialog>

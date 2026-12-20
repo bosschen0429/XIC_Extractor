@@ -342,7 +342,7 @@ function renderPreview(snapshot) {
       breakdown.append(
         el(
           "p",
-          `${step.label}：QC ${step.qc_sample_count} 針；輸入 ${step.input} 列中 ` +
+          `QC ${step.qc_sample_count} 針：` +
             [
               ["Stable", "通過", step.gate_counts.stable],
               ["MNAR", "通過", step.gate_counts.mnar],
@@ -351,21 +351,9 @@ function renderPreview(snapshot) {
               .map(([gate, verb, count]) =>
                 count == null ? `${gate} 未套用` : `${gate} ${verb} ${count} 列`,
               )
-              .join("、") +
-            "。",
+              .join("、"),
         ),
       );
-  }
-  for (const step of snapshot.detection.steps.filter(
-    (step) => step.unavailable_reason,
-  )) {
-    host.append(
-      el(
-        "p",
-        `${step.label}：未執行，${preview.feature_count} 列無法判定。`,
-        "subtle",
-      ),
-    );
   }
   breakdown.open = breakdownOpen;
   breakdown.addEventListener("toggle", () => {

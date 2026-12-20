@@ -283,7 +283,7 @@ def test_saved_targeted_result_is_reviewable_without_rebuilding_raw_curves(
         page, detail, job = _start_targeted_curve(
             request, workbook, ["Sample B"], raw_dir, tmp_path
         )
-        assert page["overview"]["targets"][0]["median_area"] == 123.456
+        assert page["overview"]["targets"][0]["counted"] == 1
         view = f"/api/views/{detail['view_id']}"
         status, payload, _ = request(view)
         assert status == 200, payload
@@ -456,7 +456,7 @@ def test_targeted_http_review_preserves_values_scope_and_source(workbook):
         assert page["source_kind"] == "targeted_workbook"
         overview = page["overview"]
         assert overview["result_count"] == 4
-        assert overview["targets"][0]["median_area"] == 123.456
+        assert overview["targets"][0]["counted"] == 1
         assert [item["title"] for item in page["items"]] == ["Analyte", "ISTD"]
         assert all(not item["observed_sample_ids"] for item in page["items"])
         _, detail, _ = request(

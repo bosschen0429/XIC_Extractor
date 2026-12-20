@@ -54,6 +54,7 @@
   font-variant-numeric: tabular-nums;
 }
 .curation-custom {
+  min-width: 3em;
   color: var(--warn);
   font-weight: 600;
 }
@@ -127,7 +128,8 @@
   width: 3rem;
 }
 .delta-plot {
-  width: min(32.5rem, 100%);
+  width: 32.5rem;
+  max-width: 100%;
   height: auto;
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
@@ -142,7 +144,7 @@
 }
 .delta-plot .tick {
   fill: var(--subtle);
-  font-size: 0.625rem;
+  font-size: 12px;
 }
 .delta-plot .band {
   fill: var(--accent-soft);
@@ -240,7 +242,8 @@
   height: 2.375rem;
 }
 .target-selection {
-  align-self: center;
+  min-width: 8em;
+  line-height: 2.375rem;
   color: var(--muted);
   font-size: 0.8125rem;
 }
@@ -561,7 +564,6 @@
   white-space: normal;
 }
 .ms-replay .mr-names .num { text-align: right; }
-.ms-replay .timeline-table td.mr-high,
 .ic-detail .ic-low {
   color: var(--danger);
   background: var(--danger-soft);
@@ -571,36 +573,6 @@
 .ms-replay .table-scroll {
   max-height: 20rem;
   overflow: auto;
-}
-.ms-replay .timeline-table th {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  white-space: nowrap;
-  background: var(--surface-2);
-}
-.ms-replay .timeline-table th { text-align: right; }
-.ms-replay .timeline-table th:first-child { left: 0; z-index: 3; }
-.ms-replay .timeline-table td:first-child {
-  position: sticky;
-  left: 0;
-  z-index: 1;
-  background: var(--surface);
-}
-.ms-replay .review-link {
-  height: auto;
-  width: 100%;
-  border: 0;
-  color: var(--accent);
-  text-align: right;
-  background: transparent;
-}
-.ms-replay .timeline-table tr[aria-current] td {
-  box-shadow: inset 0 1px var(--accent), inset 0 -1px var(--accent);
-}
-.ms-replay .timeline-table tr[aria-current] td:not(.mr-high) {
-  background: var(--accent-soft);
-  font-weight: 700;
 }
 #instrument-form,
 #instrument-options {
@@ -635,6 +607,9 @@
   gap: 0.25rem 0.75rem;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+.ic-detail .ic-findings {
+  padding-bottom: 0.25rem;
 }
 .ic-head {
   flex-wrap: nowrap;
@@ -679,6 +654,7 @@
 .ic-chart :is(rect, circle):is(.ic-ms, .ic-temperature, .ic-pressure, .ic-column, .ic-channel) { fill: currentColor; }
 .ic-chart .ic-unread { fill: var(--border); opacity: 0.6; }
 .ic-chart .ic-cursor { fill: none; stroke: var(--accent); stroke-width: 1.5; }
+.ic-chart .ic-hover { fill: none; stroke: var(--subtle); stroke-dasharray: 3 3; }
 .ic-detail {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -739,9 +715,8 @@
   .ms-replay .mr-plot text, .ic-chart text { fill: CanvasText; }
   .ic-chart :is(rect, circle):is(.ic-ms, .ic-temperature, .ic-pressure, .ic-column, .ic-channel) { fill: Highlight; }
   .ic-chart .ic-unread { fill: GrayText; }
-  .ic-chart .ic-cursor { stroke: CanvasText; }
+  .ic-chart :is(.ic-cursor, .ic-hover) { stroke: CanvasText; }
   .ms-replay .mr-plot line.mr-high { stroke: Highlight; }
   .ms-replay .mr-plot circle.mr-high, .ms-replay .mr-ion-flag { fill: Highlight; }
-  .ms-replay tr[aria-current] { outline: 2px solid Highlight; }
   .ms-replay .mr-high:not(svg *), .ic-detail .ic-low { text-decoration: underline double; }
 }

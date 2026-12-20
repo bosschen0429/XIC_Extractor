@@ -87,21 +87,27 @@ function summaryNotes(summary) {
     );
   return notes;
 }
-function renderNotes(list, notes) {
+function runOfChosenBatch() {
+  if (!analysis) return null;
+  const { job, results } = analysis.snapshot;
+  const run = job?.kind === "targeted" ? job : results.targeted;
+  if (run?.input_paths?.raw_dir !== $("t-data_dir").value) return null;
+  const sequence = $("t-injection_order_source").value;
+  const reloaded = !sequence && !state.dirty.targeted;
+  return reloaded || run.input_paths.sequence_source === sequence ? run : null;
+}
+export function renderConflicts(page) {
+  const listed = sampleMetadata.forPage(page).summary;
+  const run = page === "targeted" ? runOfChosenBatch() : null;
+  const complete =
+    listed &&
+    !listed.chronology_pending &&
+    (listed.sequence_source || !run?.input_paths.sequence_source);
+  const summary = complete ? listed : run?.sample_summary || listed;
+  const notes = summary ? summaryNotes(summary) : [];
+  const list = $(sampleId(page, "samples-conflicts"));
   list.replaceChildren(...notes.map((note) => el("li", note)));
   list.hidden = !notes.length;
-}
-export function renderSampleSummary(summary, prefix = "samples") {
-  const notes = summaryNotes(summary);
-  const unmatched = summary.unmatched_sequence_names?.length;
-  $(`${prefix}-summary`).textContent =
-    `讀取 ${summary.raw_count} 個 RAW` +
-    (summary.sequence_source ? ` · 上機資訊配對 ${summary.matched_count} 個` : "") +
-    (unmatched ? ` · ${unmatched} 筆上機資訊未配對` : "") +
-    (notes.length
-      ? ` · ${notes.length} 處要確認，注射順序與樣本名稱以 RAW 為準`
-      : "");
-  renderNotes($(`${prefix}-conflicts`), notes);
 }
 export function mountSampleSteps() {
   for (const [page, spec] of Object.entries(samplePages)) {
@@ -237,8 +243,8 @@ function renderSelection() {
     .forPage(editing)
     .rows.filter((row) => selection.keys.has(row.raw_stem));
   const disabled = !sampleMetadata.canEdit;
-  $("sample-actions").hidden = !count;
-  $("sample-file-actions").hidden = Boolean(count);
+  $("sample-actions").classList.toggle("reserved", !count);
+  $("sample-file-actions").classList.toggle("reserved", Boolean(count));
   const leftover =
     unmatched?.size === count && [...unmatched].every((key) => selection.keys.has(key));
   $("sample-selection").textContent = `${leftover ? "未對到關鍵字" : "已選"} ${count}`;
@@ -371,11 +377,7 @@ function toggleExclusion() {
 export function bindSamples() {
   sampleMetadata.subscribe(({ pages, replaced }) => {
     for (const page of pages) {
-      const summary = sampleMetadata.forPage(page).summary;
-      renderNotes(
-        $(sampleId(page, "samples-conflicts")),
-        summary ? summaryNotes(summary) : [],
-      );
+      renderConflicts(page);
       renderRoleSummary(page);
     }
     if (pages.includes(editing) && $("sample-editor").open) {

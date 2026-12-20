@@ -111,6 +111,7 @@ export function deltaMassEditor(options) {
       const row = el("tr");
       const offset = el("input");
       offset.inputMode = "decimal";
+      offset.placeholder = "+6.0201";
       offset.value = ion.offset_mz === null ? "" : formatOffset(ion.offset_mz);
       offset.setAttribute("aria-label", `${offsetName}（${where}）`);
       offset.addEventListener("change", () => {
@@ -157,6 +158,8 @@ export function deltaMassEditor(options) {
         () => {
           options.ions.splice(index, 1);
           changed(true);
+          const left = root.querySelectorAll(".icon-button");
+          (left[Math.min(index, left.length - 1)] ?? root.querySelector(".delta-add")).focus();
         },
         "icon-button",
         "x",
@@ -180,15 +183,8 @@ export function deltaMassEditor(options) {
     const problem = ionsError(options.ions, options);
     error.textContent = problem;
     error.hidden = !problem;
-    const hint = el(
-      "p",
-      options.charges
-        ? "伴隨離子：同一 RT 一起出現的其他 MS1 離子。質量差填中性質量差（Da），不隨電荷改變，如 +6.0201。"
-        : "伴隨離子：同一 RT 一起出現的其他 MS1 離子。Δm/z 填精確質量差，如 +6.0201。",
-      "subtle delta-hint",
-    );
-    const parts = [hint];
-    if (options.charges)
+    const parts = [];
+    if (options.charges?.some((charge) => charge > 1))
       parts.push(
         el("p", chargeSpacings(options.ions, options.charges), "subtle delta-spacing"),
       );

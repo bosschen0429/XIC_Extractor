@@ -5,8 +5,6 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
-from math import isfinite
-from statistics import median
 from typing import TYPE_CHECKING
 
 from xic_extractor.output.result_labels import needs_look
@@ -27,9 +25,6 @@ class TargetOverview:
     count_unknown: int
     focus_kind: str
     focus_samples: tuple[str, ...]
-    median_area: float | None
-    rt_min: float | None
-    rt_max: float | None
 
 
 @dataclass(frozen=True)
@@ -179,8 +174,6 @@ def _summarize_target(
                 if needs_look(row.get("依據"), row.get("疑點"), is_istd=is_istd)
             )
         )
-    areas = [v for row in counted if (v := _number(row.get("Area"))) is not None]
-    rts = [v for row in counted if (v := _number(row.get("RT"))) is not None]
     return TargetOverview(
         label=label,
         role="ISTD" if is_istd else "Analyte",
@@ -189,21 +182,8 @@ def _summarize_target(
         count_unknown=len(records) - decided,
         focus_kind=kind,
         focus_samples=samples,
-        median_area=median(areas) if areas else None,
-        rt_min=min(rts, default=None),
-        rt_max=max(rts, default=None),
     )
 
 
 def _counted(row: Mapping[str, object]) -> str:
     return str(row.get("Counted Detection", "")).strip().upper()
-
-
-def _number(value: object) -> float | None:
-    if not isinstance(value, (str, int, float)) or isinstance(value, bool):
-        return None
-    try:
-        number = float(value)
-    except ValueError:
-        return None
-    return number if isfinite(number) else None

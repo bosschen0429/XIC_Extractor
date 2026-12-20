@@ -9,6 +9,7 @@ from importlib.resources import files
 import pytest
 from playwright.sync_api import expect
 
+from tests.browser_appearance import overlap
 from tests.xic_inspector_curve_bundle_fixtures import _fixture_bundle
 from tests.xic_inspector_html_fixtures import (
     INSPECTOR_JS,
@@ -164,7 +165,7 @@ def test_workbench_curves_open_on_the_counted_peaks_not_the_saved_window(
     )
     root = page.locator("#host")
     chart = _control(root, "svg-raw").locator("svg")
-    expect(chart).to_have_attribute("aria-label", "峰頂置中層析圖")
+    expect(chart).to_have_attribute("aria-label", "峰頂置中層析圖；左右鍵讀取採集點")
     assert float(chart.get_attribute("data-domain-start")) == pytest.approx(-45)
     assert float(chart.get_attribute("data-domain-end")) == pytest.approx(45)
     assert float(chart.get_attribute("data-signal-high")) < 200
@@ -369,7 +370,7 @@ def test_curve_review_shows_raw_rt_trajectory_beside_the_centered_overlay(
     order = "rows=>rows.map(row=>row.dataset.sampleId)"
     assert listed.evaluate_all(order) == ["A", "B", "C", "D"]
     expect(_control(root, "svg-raw").locator("svg")).to_have_attribute(
-        "aria-label", "峰頂置中層析圖"
+        "aria-label", "峰頂置中層析圖；左右鍵讀取採集點"
     )
     expect(root.locator("[data-time-axis]")).to_have_count(0)
     values = _trajectory_values(root)
@@ -423,7 +424,7 @@ def test_curve_review_shows_raw_rt_trajectory_beside_the_centered_overlay(
             "lines=>Object.fromEntries(lines.map(l=>[l.dataset.sampleId,l.style.opacity]))"
         )
     )
-    assert opacity == {"A": "0.15", "B": "1", "C": "0.15"}
+    assert opacity == {"A": "0.38", "B": "1", "C": "0.38"}
 
 
 def test_curve_review_states_origin_competition_and_outliers_by_marks(review_page):
@@ -796,7 +797,7 @@ def test_sample_table_focus_names_and_colours_stay_bound_to_each_sample(review_p
     expect(line).to_have_css("opacity", "1")
     expect(
         _control(root, "svg-raw").locator('polyline[data-sample-id="sample-4"]')
-    ).to_have_css("opacity", "0.15")
+    ).to_have_css("opacity", "0.38")
     button.click()
     page.mouse.move(5, 5)
     expect(button).to_have_attribute("aria-pressed", "true")
@@ -817,7 +818,7 @@ def test_sample_table_focus_names_and_colours_stay_bound_to_each_sample(review_p
     page.mouse.move(point["x"], point["y"])
     expect(root.get_by_role("tooltip")).to_contain_text(catalog[4]["label"])
     expect(root.get_by_role("tooltip")).to_contain_text("空值樣本的檢閱曲線")
-    expect(line).to_have_css("opacity", "0.15")
+    expect(line).to_have_css("opacity", "0.38")
     page.mouse.click(point["x"], point["y"])
     page.mouse.move(5, 5)
     pinned = root.get_by_role("button", name=f"聚焦 {catalog[4]['label']}", exact=True)
@@ -893,7 +894,7 @@ def test_enlarged_curves_pin_and_unpin_samples_without_hiding_other_curves(revie
         expect(button).to_have_attribute("aria-pressed", str(pressed).lower())
         expect(line).to_have_css("opacity", "1" if pressed else "0.92")
         expect(dialog.locator('polyline[data-sample-id="sample-4"]')).to_have_css(
-            "opacity", "0.15" if pressed else "0.92"
+            "opacity", "0.38" if pressed else "0.92"
         )
         expect(dialog.locator("polyline")).to_have_count(8)
         assert (
@@ -1314,15 +1315,9 @@ def test_targeted_curve_rendering_preserves_raw_spikes_and_independent_scales(
         "積分 8.9000–9.1000 min"
     )
     expect(review.locator(".tx-support-note")).to_contain_text("原始訊號支撐不足")
-    expect(review.locator(".tx-support-note")).to_contain_text("僅依本次讀取的 XIC")
     raw = review.locator(".tx-chart").first.locator('circle[data-kind="raw"]')
-    assert (
-        sum(
-            not value.endswith("· 0")
-            for value in raw.locator("title").all_text_contents()
-        )
-        == 1
-    )
+    heights = raw.evaluate_all("points => points.map(p => p.cy.baseVal.value)")
+    assert sum(height < max(heights) for height in heights) == 1
     assert raw.evaluate_all("""points => points.every(point => {
         const svg = point.ownerSVGElement;
         const y = point.cy.baseVal.value;
@@ -1403,6 +1398,8 @@ def test_targeted_rows_keep_rare_detection_and_labels_in_place(review_page, tmp_
     expect(method).to_contain_text("NL (Da)未提供")
     expect(method).not_to_contain_text("NL 容差")
     expect(method).not_to_contain_text("樣本適用範圍")
+    expect(method).not_to_contain_text("平滑")
+    expect(review).not_to_contain_text("執行資訊")
 
 
 def test_paired_istd_badge_preserves_missing_and_negative_decisions(
@@ -1429,8 +1426,9 @@ def test_paired_istd_badge_preserves_missing_and_negative_decisions(
         payload,
     )
     analyte, istd = page.locator(".tgt-table").all()
+    outcomes = istd.locator("tbody tr > :nth-child(4)")
     for index, outcome in enumerate(("未記錄", "未計入", "已計入")):
-        expect(istd.locator(".tgt-counted").nth(index)).to_have_text(outcome)
+        expect(outcomes.nth(index)).to_have_text(outcome)
         badge = analyte.locator(".tgt-istd").nth(index).locator(".tgt-badge")
         if outcome == "已計入":
             expect(badge).to_have_count(0)
@@ -1451,8 +1449,8 @@ def test_targeted_result_opens_on_the_rows_to_check_first(review_page, tmp_path)
     page.set_content('<div id="host"></div>')
     _load_view_assets(page)
     page.evaluate(
-        """payload => XicInspector.mount(
-        document.getElementById('host'), payload, {mode:'result'})""",
+        """payload => XicInspector.mount(document.getElementById('host'), payload,
+        {mode:'result', attentionOnly:payload.selection.attention_only})""",
         payload,
     )
     review = page.locator("#host")
@@ -1575,8 +1573,265 @@ def test_clear_focus_button_restores_curve_emphasis(review_page):
     row_a.locator("[data-curve-focus]").click()
     expect(clear).to_be_visible()
     expect(row_a).to_have_class(re.compile(r"\bis-pinned\b"))
-    expect(line_b).to_have_css("opacity", "0.15")
+    expect(line_b).to_have_css("opacity", "0.38")
     clear.click()
     expect(clear).to_be_hidden()
     expect(row_a).not_to_have_class(re.compile(r"\bis-pinned\b"))
     expect(line_b).to_have_css("opacity", "0.92")
+
+
+def _mount_peaks(page, payload=None):
+    page.set_content('<button id="outside">outside</button><div id="host"></div>')
+    _load_view_assets(page)
+    page.evaluate(
+        "payload=>XicInspector.mount(document.getElementById('host'),payload,"
+        "{mode:'curves',samples:payload.samples})",
+        payload or build_peak_comparison_payload(),
+    )
+    return page.locator("#host")
+
+
+def _chart_point(chart, seconds, intensity):
+    return chart.evaluate(
+        """(svg, [seconds, intensity]) => {
+            const d = svg.dataset, at = new DOMPoint(
+                +d.chartLeft + (seconds - d.domainStart)
+                    / (d.domainEnd - d.domainStart) * d.chartWidth,
+                +d.chartTop + (1 - (intensity - d.signalLow)
+                    / (d.signalHigh - d.signalLow)) * d.chartHeight
+            ).matrixTransform(svg.getScreenCTM());
+            return [at.x, at.y];
+        }""",
+        [seconds, intensity],
+    )
+
+
+def test_the_pointer_reads_the_recorded_scan_nearest_to_it(review_page):
+    """B was acquired 0 s (200) and 24 s (110) from its apex, never in between."""
+    root = _mount_peaks(review_page)
+    chart = root.locator("svg[data-curve-chart]")
+    tip = root.get_by_role("tooltip")
+    for seconds, drawn, reading in (
+        (9, 166, "距中心 0.0 秒 · 平滑訊號 2.00E+02"),
+        (15, 144, "距中心 24.0 秒 · 平滑訊號 1.10E+02"),
+    ):
+        review_page.mouse.move(*_chart_point(chart, seconds, drawn))
+        expect(tip).to_contain_text(reading)
+        expect(tip).to_contain_text("原始 RT 7.000 min")
+
+
+@pytest.mark.parametrize("seconds,drawn", [(0, 200), (24, 110), (60, 50)])
+def test_the_reading_stays_clear_of_its_scan_and_the_apex(review_page, seconds, drawn):
+    page = review_page
+    page.set_viewport_size({"width": 900, "height": 700})
+    root = _mount_peaks(page)
+    chart, tip = root.locator("svg[data-curve-chart]"), root.get_by_role("tooltip")
+    page.mouse.move(*_chart_point(chart, seconds, drawn))
+    expect(tip).to_be_visible()
+    scan = chart.locator(".chart-cursor circle")
+    assert overlap(tip, scan) == 0
+    apex = _chart_point(chart, 0, 200)
+    box = tip.bounding_box()
+    assert not (
+        box["x"] < apex[0] < box["x"] + box["width"]
+        and box["y"] < apex[1] < box["y"] + box["height"]
+    )
+    assert box["x"] >= 0 and box["x"] + box["width"] <= 900
+
+
+def test_a_row_reading_leaves_its_area_value_in_view(review_page):
+    root = _mount_peaks(review_page)
+    row = root.locator('.curve-sample-row[data-sample-id="A"]')
+    row.hover()
+    expect(root.get_by_role("tooltip")).to_be_visible()
+    assert overlap(root.get_by_role("tooltip"), row) == 0
+
+
+def test_escape_releases_the_pinned_sample_wherever_focus_is(review_page):
+    page = review_page
+    root = _mount_peaks(page)
+    chart = root.locator("svg[data-curve-chart]")
+    pinned = root.locator('[data-curve-focus="B"]')
+    page.mouse.click(*_chart_point(chart, 24, 110))
+    page.mouse.move(2, 2)
+    expect(pinned).to_have_attribute("aria-pressed", "true")
+    page.locator("#outside").focus()
+    page.keyboard.press("Escape")
+    expect(pinned).to_have_attribute("aria-pressed", "false")
+
+
+def test_the_chart_is_read_and_released_from_the_keyboard(review_page):
+    page = review_page
+    root = _mount_peaks(page)
+    chart, tip = root.locator("svg[data-curve-chart]"), root.get_by_role("tooltip")
+    chart.focus()
+    page.keyboard.press("ArrowRight")
+    expect(tip).to_contain_text("平滑訊號 2.00E+02")
+    page.keyboard.press("Enter")
+    pinned = root.locator('[data-curve-focus="B"]')
+    expect(pinned).to_have_attribute("aria-pressed", "true")
+    page.keyboard.press("ArrowRight")
+    expect(tip).to_contain_text("平滑訊號 1.10E+02")
+    page.keyboard.press("Escape")
+    expect(tip).to_be_hidden()
+    expect(chart.locator(".chart-cursor")).to_have_count(0)
+    expect(pinned).to_have_attribute("aria-pressed", "true")
+    page.keyboard.press("Escape")
+    expect(pinned).to_have_attribute("aria-pressed", "false")
+    expect(chart).to_be_focused()
+
+
+def test_a_weak_scan_beside_a_dominant_peak_reads_its_acquired_value(review_page):
+    payload = build_peak_comparison_payload()
+    acquired = [0, 1, 1234, 1e8, 65, 10, 0]
+    curve = payload["items"][0]["curves"][1]
+    curve["raw_intensities"] = acquired
+    curve["processed_curves"][0]["intensities"] = acquired
+    root = _mount_peaks(review_page, payload)
+    root.locator("svg[data-curve-chart]").focus()
+    tip = root.get_by_role("tooltip")
+    review_page.keyboard.press("ArrowRight")
+    for key, reading in (
+        ("ArrowLeft", "距中心 -12.0 秒 · 平滑訊號 1.23E+03"),
+        ("ArrowLeft", "距中心 -30.0 秒 · 平滑訊號 1.00E+00"),
+        ("ArrowRight", "平滑訊號 1.23E+03"),
+        ("ArrowRight", "平滑訊號 1.00E+08"),
+        ("ArrowRight", "距中心 24.0 秒 · 平滑訊號 6.50E+01"),
+    ):
+        review_page.keyboard.press(key)
+        expect(tip).to_contain_text(reading)
+
+
+def test_escape_drops_the_keyboard_reading_before_the_enlarged_chart(review_page):
+    page = review_page
+    root = _mount_peaks(page)
+    root.get_by_role("button", name="放大層析圖").click()
+    dialog, tip = root.locator("dialog"), root.get_by_role("tooltip")
+    chart = dialog.locator("svg[data-curve-chart]")
+    chart.focus()
+    page.keyboard.press("ArrowRight")
+    expect(tip).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(tip).to_be_hidden()
+    expect(dialog).to_be_visible()
+    expect(chart).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(dialog).to_be_hidden()
+
+
+def test_the_trajectory_is_walked_in_injection_order(review_page):
+    page = review_page
+    root = _mount_peaks(page, _trajectory_payload())
+    track, tip = root.locator("svg[data-trajectory]"), root.get_by_role("tooltip")
+    track.focus()
+    for order, rt in ((1, "5.000"), (2, "7.000")):
+        page.keyboard.press("ArrowRight")
+        expect(tip).to_contain_text(f"進樣順序 {order}")
+        expect(tip).to_contain_text(f"原始 RT {rt} min")
+
+
+def test_paired_plots_keep_one_time_axis_line_at_every_font_scale(review_page):
+    page = review_page
+    page.set_viewport_size({"width": 1440, "height": 900})
+    root = _mount_peaks(page, _trajectory_payload())
+    axis_line = """svg => {
+        const d = svg.dataset;
+        return new DOMPoint(0, +d.chartTop + +d.chartHeight)
+            .matrixTransform(svg.getScreenCTM()).y;
+    }"""
+    track = root.locator("svg[data-trajectory]")
+    overlay = root.locator("svg[data-curve-chart]")
+    for percent, height in ((100, 420), (120, 504), (140, 588), (80, 336)):
+        page.evaluate(
+            "percent => document.documentElement.style.fontSize = `${percent}%`",
+            percent,
+        )
+        for chart in (track, overlay):
+            expect(chart).to_have_attribute(
+                "viewBox", re.compile(rf"^0 0 [\d.]+ {height}$")
+            )
+        assert track.evaluate(axis_line) == pytest.approx(
+            overlay.evaluate(axis_line), abs=0.5
+        )
+
+
+def test_targeted_xic_reads_recorded_scans_by_pointer_and_keyboard(
+    review_page, paired_curve_payload
+):
+    page = review_page
+    root = _mount_peaks(page, paired_curve_payload | {"samples": []})
+    chart, tip = root.locator(".tx-chart svg").first, root.get_by_role("tooltip")
+    peak = chart.locator('circle[data-kind="raw"]').nth(1)
+    peak.hover(force=True)
+    expect(tip).to_contain_text("RT 9.0000 min")
+    expect(tip).to_contain_text("原始 scan 1.30E+04")
+    assert overlap(tip, peak) == 0
+    cursors = root.locator(".chart-cursor")
+    shown = "all => all.filter(c => getComputedStyle(c).display !== 'none').length"
+    assert cursors.evaluate_all(shown) == 2
+    page.mouse.move(2, 2)
+    expect(tip).to_be_hidden()
+    chart.focus()
+    page.keyboard.press("ArrowRight")
+    expect(tip).to_contain_text("RT 9.0000 min")
+    page.keyboard.press("ArrowRight")
+    expect(tip).to_contain_text("RT 9.1000 min")
+    page.keyboard.press("Escape")
+    expect(tip).to_be_hidden()
+    assert cursors.evaluate_all(shown) == 0
+
+
+def test_sample_rows_share_one_height_whatever_they_carry(review_page):
+    page = review_page
+    page.set_viewport_size({"width": 1440, "height": 900})
+    payload, catalog = _sample_table_payload()
+    long_name = "20260106_CSMU_NAA_Tissue_R_" * 4
+    catalog[0]["label"] = payload["samples"][0]["label"] = long_name
+    payload["items"][0]["samples"][3]["risk_labels"] = ["RT 支持弱", "身分證據弱"]
+    root = _mount_peaks(page, payload)
+    rows = root.locator(".curve-sample-row")
+    heights = rows.evaluate_all(
+        "rows => rows.map(row => row.getBoundingClientRect().height)"
+    )
+    assert len(set(heights)) == 1
+    name = rows.first.locator(".curve-sample-name")
+    expect(name).to_have_attribute("title", long_name)
+    risk = root.locator(".cell-risk")
+    expect(risk).to_have_text("RT 支持弱；身分證據弱")
+    assert risk.evaluate(
+        "node => node.offsetWidth <= node.parentElement.clientWidth + 1"
+    )
+
+
+def test_targeted_rows_align_numbers_and_keep_one_height(review_page, tmp_path):
+    from openpyxl import load_workbook
+
+    workbook = write_rare_detection_workbook(tmp_path / "rare.xlsx")
+    book = load_workbook(workbook)
+    reason = "偏離 ISTD 位置、多個候選峰、訊號支撐不足、峰形異常、配對未確認"
+    book["XIC Results"].cell(2, 8, reason)
+    book.save(workbook)
+    book.close()
+    payload = prepare_report(
+        workbook, SelectionRequest(strategy="query", target_ids=("Analyte",))
+    ).payload
+    page = review_page
+    page.set_viewport_size({"width": 1000, "height": 800})
+    page.set_content('<div id="host"></div>')
+    _load_view_assets(page)
+    page.evaluate(
+        "payload => XicInspector.mount(document.getElementById('host'), payload,"
+        "{mode:'result'})",
+        payload,
+    )
+    table = page.locator(".tgt-table")
+    rows = table.locator("tbody tr")
+    heights = rows.evaluate_all(
+        "rows => rows.map(row => Math.round(row.getBoundingClientRect().height))"
+    )
+    assert max(heights) - min(heights) <= 1
+    for column, align in ((1, "left"), (2, "right"), (3, "right"), (4, "left")):
+        for cell in table.locator(f"tr > :nth-child({column})").all():
+            expect(cell).to_have_css("text-align", align)
+            expect(cell).to_have_css("vertical-align", "middle")
+    expect(rows.first.locator(f'td[title="{reason}"]')).to_have_count(1)

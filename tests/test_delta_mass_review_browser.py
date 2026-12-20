@@ -7,6 +7,7 @@ from importlib.resources import files
 import pytest
 from playwright.sync_api import expect
 
+from tests.browser_appearance import contrast, overlap, settle
 from tests.delta_mass_review_fixtures import (
     nl_review_fixture,
     review_fixture,
@@ -599,3 +600,105 @@ def test_a_stored_neutral_loss_answer_is_shown_until_spectra_are_read(
     )
     root = _mount(review_page, source)
     expect(_answer(root)).to_have_count(0)
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_an_answer_badge_keeps_its_support_colour_under_the_pointer(
+    review_page, tmp_path, theme
+):
+    page = review_page
+    root = _mount(page, write_nl_review(tmp_path))
+    page.evaluate("theme => document.documentElement.dataset.theme = theme", theme)
+    answer = _answer(root)
+    resting = answer.evaluate("node => getComputedStyle(node).backgroundColor")
+    answer.hover()
+    settle(page)
+    expect(answer).to_have_css("background-color", resting)
+    assert contrast(answer) >= 4.5
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_position_labels_keep_their_emphasis_in_both_themes(
+    review_page, tmp_path, theme
+):
+    page = review_page
+    root = _mount_candidate(
+        page, tmp_path, _pt_candidate((1.0, 0.8, 0.4, 0.1), (1.0, 0.7, 0.5, 0.2))
+    )
+    page.evaluate("theme => document.documentElement.dataset.theme = theme", theme)
+    colour = "node => getComputedStyle(node).fill"
+    label = root.locator(".dm-stick-mz").first
+    ink = root.locator("h2").first.evaluate("node => getComputedStyle(node).color")
+    assert label.evaluate(colour) == ink
+
+
+def test_escape_folds_ms2_before_it_releases_the_pinned_position(review_page, tmp_path):
+    page = review_page
+    root = _mount_candidate(page, tmp_path, nl_review_fixture().candidates[0])
+    pinned = root.locator(".dm-stick[aria-pressed='true']")
+    _focus_position(root, "partner").click()
+    _answer(root).click()
+    page.mouse.move(2, 2)
+    expect(root.locator(".dm-ms2")).to_be_visible()
+    spectrum = root.locator(".dm-spectrum svg")
+    spectrum.focus()
+    page.keyboard.press("ArrowRight")
+    expect(root.locator(".dm-tooltip")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(root.locator(".dm-tooltip")).to_be_hidden()
+    expect(root.locator("[data-spectrum-highlight]")).to_be_hidden()
+    expect(root.locator(".dm-ms2")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(root.locator(".dm-ms2")).to_be_hidden()
+    expect(_answer(root)).to_be_focused()
+    expect(pinned).to_have_count(1)
+    page.keyboard.press("Escape")
+    expect(pinned).to_have_count(0)
+
+
+def test_an_ms2_marker_takes_over_from_the_xic_reading(review_page, tmp_path):
+    page = review_page
+    root = _mount_candidate(page, tmp_path, nl_review_fixture().candidates[0])
+    _answer(root).click()
+    chart = root.locator(".dm-xic svg")
+    marker = root.locator(".dm-xic rect[data-ms2-scan='11']")
+    box = marker.bounding_box()
+    x = box["x"] + box["width"] / 2
+    page.mouse.move(x, box["y"] + box["height"] + 30)
+    crosshair = chart.locator("[data-dm-crosshair]")
+    expect(crosshair).not_to_have_css("display", "none")
+    assert len(set(_line_opacities(root))) == 2
+    page.mouse.move(x, box["y"] + box["height"] / 2)
+    expect(root.locator(".dm-tooltip")).to_contain_text("MS2 #11")
+    expect(crosshair).to_have_css("display", "none")
+    expect(chart.locator("[data-dm-focus-dot]")).to_be_hidden()
+    assert set(_line_opacities(root)) == {0.94}
+    assert overlap(root.locator(".dm-tooltip"), marker) == 0
+
+
+def test_readings_leave_every_apex_and_neighbouring_bar_in_view(review_page, tmp_path):
+    page = review_page
+    page.set_viewport_size({"width": 1000, "height": 900})
+    root = _mount_candidate(
+        page, tmp_path, _pt_candidate((1.0, 1.48, 1.2, 0.4), (1.0, 1.1, 1.3, 0.4))
+    )
+    chart, tip = root.locator(".dm-xic svg"), root.locator(".dm-tooltip")
+    apexes = chart.evaluate("""svg => [...svg.querySelectorAll('polyline')]
+        .map(line => {
+        const top = [...line.points].reduce((a, b) => a.y < b.y ? a : b);
+        const at = new DOMPoint(top.x, top.y).matrixTransform(svg.getScreenCTM());
+        return [at.x, at.y];
+    })""")
+    chart.focus()
+    for _ in range(4):
+        page.keyboard.press("ArrowRight")
+        box = tip.bounding_box()
+        for x, y in apexes:
+            assert not (
+                box["x"] < x < box["x"] + box["width"]
+                and box["y"] < y < box["y"] + box["height"]
+            )
+    for index in range(4):
+        _positions(root).nth(index).hover()
+        for bar in root.locator(".dm-stick-observed").all():
+            assert overlap(tip, bar) == 0

@@ -1,4 +1,4 @@
-import { sampleMetadata, samplePages } from "./analysis_samples.js";
+import { renderConflicts, sampleMetadata, samplePages } from "./analysis_samples.js";
 import {
   deltaMassEditor,
   formatOffsets,
@@ -44,8 +44,9 @@ import {
 let pendingTargetImport = null;
 
 export function dirtyTargeted(value = true) {
-  $("targeted-warnings").replaceChildren();
+  $("targeted-warnings").classList.add("reserved");
   dirty("targeted", value);
+  renderConflicts("targeted");
 }
 export function settingsValues() {
   const values = { ...state.config.settings };
@@ -288,6 +289,14 @@ const selection = createRowSelection({
   keyOf: (tr) => state.targets[Number(tr.dataset.target)],
   order: () => visibleTargets(),
   onChange: () => renderSelection(),
+  onEscape: () => {
+    if (!expandedRow) return false;
+    const index = state.targets.indexOf(expandedRow);
+    expandedRow = null;
+    renderTargets();
+    $("target-rows").querySelector(`tr[data-target="${index}"] .target-delta-cell`)?.focus();
+    return true;
+  },
 });
 let expandedRow = null;
 function visibleTargets() {
@@ -305,7 +314,7 @@ function renderSelection() {
   selection.retain(new Set(state.targets));
   const count = selection.keys.size;
   $("target-selection").textContent = count ? `已選 ${count} 個目標` : "";
-  $("target-bulk").hidden = !count;
+  $("target-bulk").classList.toggle("reserved", !count);
   for (const tr of $("target-rows").querySelectorAll("tr[data-target]"))
     tr.classList.toggle(
       "selected",
@@ -315,28 +324,31 @@ function renderSelection() {
 const targetColumns = [
   ["label", "名稱"],
   ["pairing", "角色／ISTD 配對"],
-  ["mz", "m/z"],
-  ["expected_rt_min", "預期 RT（min）"],
-  ["cid_nl_loss_da", "CID-NL 中性丟失（Da）"],
+  ["mz", "m/z", "num"],
+  ["expected_rt_min", "預期 RT（min）", "num"],
+  ["cid_nl_loss_da", "CID-NL 中性丟失（Da）", "num"],
   ["delta_mass_mz", "Delta Mass Δm/z"],
 ];
 function renderTargets() {
   const head = el("tr");
   head.append(el("th", "#", "target-handle"));
-  for (const [, label] of targetColumns) head.append(el("th", label));
+  for (const [, label, cls] of targetColumns) head.append(el("th", label, cls));
   head.append(el("th", ""));
   $("target-head").replaceChildren(head);
   const body = $("target-rows");
+  const focused = body.contains(document.activeElement)
+    ? document.activeElement.getAttribute("aria-label")
+    : null;
   body.replaceChildren();
   for (const row of visibleTargets()) {
     const index = state.targets.indexOf(row);
     const tr = el("tr");
     tr.dataset.target = String(index);
     const handle = el("td", String(index + 1), "target-handle");
-    handle.title = "點選、拖曳框選；Ctrl 加選、Shift 連選";
+    handle.title = "點選、拖曳框選；Ctrl 加選、Shift 連選、上下鍵移動";
     tr.append(handle);
-    for (const [key, label] of targetColumns) {
-      const td = el("td");
+    for (const [key, label, cls] of targetColumns) {
+      const td = el("td", undefined, cls);
       const where = `${label}（第 ${index + 1} 列）`;
       if (key === "delta_mass_mz") {
         const open = button(
@@ -393,6 +405,9 @@ function renderTargets() {
     body.append(tr);
     if (expandedRow === row) renderExpanded(tr, row);
   }
+  if (focused)
+    (body.querySelector(`[aria-label="${CSS.escape(focused)}"]`) ?? $("target-table"))
+      .focus({ preventScroll: true });
   renderSelection();
   targetCount();
 }
@@ -444,7 +459,7 @@ function renderExpanded(tr, row) {
       baseMz: Number.isFinite(mz) && mz > 0 ? mz : null,
       allowNegative: true,
       showShape: true,
-      empty: "尚未啟用；加第一個伴隨離子即啟用，基準為本列 m/z。",
+      empty: "尚未啟用；加第一個伴隨離子即啟用。",
       onChange: () => {
         const valid = ions.filter((ion) => Number.isFinite(ion.offset_mz));
         updateTarget(row, { delta_mass_mz: formatOffsets(valid) });

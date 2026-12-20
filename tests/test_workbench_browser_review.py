@@ -341,6 +341,7 @@ def test_targeted_overview_opens_and_leaves_single_target_review(workbench, tmp_
     page.locator("#open-form button[type=submit]").click()
     overview = page.locator("#targeted-overview")
     expect(overview.locator("h2")).to_have_text("先看 1 筆結果")
+    expect(overview.locator("table")).to_have_count(1)
     overview.locator("td button", has_text="Analyte").click()
     expect(page.locator("#item-list")).to_be_hidden()
     expect(page.locator("#target-id")).to_be_visible()

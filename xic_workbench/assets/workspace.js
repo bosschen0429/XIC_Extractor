@@ -56,7 +56,7 @@ function curveStatus(message, kind = "", detail = "") {
   $("xic-status").textContent = message;
   $("inline-curve-status").textContent = message;
   $("inline-curve-status").className = kind;
-  $("inline-curve-status").title = detail;
+  $("inline-curve-status").title = detail || message;
   if (state.page?.source_kind !== "targeted_workbook" || $("xic-dialog").open) {
     if (statusOwner === "curves") status("", "", "curves");
     return;
@@ -65,8 +65,8 @@ function curveStatus(message, kind = "", detail = "") {
     status(message, kind, "curves");
 }
 const {
-  bindDialog, bindSources, clearReview, curveMessage, curveSequence, pollJob,
-  setCurveJob, showCurveView, showRecorded, startCurves,
+  bindDialog, bindSources, clearReview, curveMessage, curveSequence, holdHeight,
+  pollJob, setCurveJob, showCurveView, showRecorded, startCurves,
 } = createCurveReview(state, {action, controls, status, curveStatus, onFocusChange: (attention) => {
   clearQueryTimer();
   const current = state.item?.id;
@@ -604,7 +604,7 @@ function showUntargetedSummary() {
   controls();
 }
 const keptLabel = (kept) => `屬於 m/z ${fmt(kept.mz, 3)}`;
-function renderPage(page) {
+function renderPage(page, keepOpen = false) {
   state.page = page;
   const targeted = page.source_kind === "targeted_workbook";
   const nearest = Number.isFinite(page.nearest_mz);
@@ -637,7 +637,8 @@ function renderPage(page) {
   const selectedSample = state.filters.sample_id || "";
   $("target-sample").replaceChildren(new Option("全部樣本", ""), ...(page.all_samples || page.samples).map(s => new Option(s.label, s.id)));
   $("target-sample").value = selectedSample;
-  clearSelection();
+  if (!keepOpen) clearSelection();
+  else if (!state.curveView?.id) state.curveView = null;
   $("review").hidden = false;
   document.querySelector(".result-path").hidden = false;
   $("batch-title").textContent = targeted ? "Targeted 結果" : deltaMass ? "Delta Mass 候選" : "Untargeted 結果";
@@ -658,11 +659,11 @@ function renderPage(page) {
   const narrowed = ["nearest_mz", "mz_min", "mz_max", "rt_min", "rt_max"].some((key) => key in state.filters) || Boolean(state.filters.group_ids?.length);
   renderScopes(page);
   renderActiveFilters(page);
-  $("list-summary").replaceChildren(
-    node("strong", untargetedScope ? "" : noun),
-    node("span", untargetedScope ? (narrowed ? `${count(page.matched_count)} 筆` : "")
-      : filtered ? `${count(page.matched_count)} / ${count(page.run_total)}` : count(page.run_total)),
-  );
+  $("list-summary").hidden = untargetedScope && !narrowed;
+  $("list-summary").replaceChildren(...(untargetedScope
+    ? (narrowed ? [node("span", `${count(page.matched_count)} 筆`)] : [])
+    : [node("strong", noun), node("span", filtered
+      ? `${count(page.matched_count)} / ${count(page.run_total)}` : count(page.run_total))]));
   syncPath();
   $("nearest-results-note").hidden = !(nearest && page.missing_mz_count);
   $("nearest-results-note").textContent = nearest && page.missing_mz_count
@@ -675,7 +676,7 @@ function renderPage(page) {
     button.type = "button";
     button.className = "item";
     button.dataset.itemId = item.id;
-    button.setAttribute("aria-current", "false");
+    button.setAttribute("aria-current", String(item.id === state.item?.id));
     const top = document.createElement("span");
     top.className = "item-top";
     const title = document.createElement("strong");
@@ -730,6 +731,7 @@ async function selectItem(item) {
   }
 }
 function restoreDetail(detail) {
+  holdHeight("inline-curve-review");
   clearReview("inline-curve-review");
   clearReview("xic-review");
   state.curveView = null;
@@ -842,10 +844,10 @@ async function query(offset, filters = state.filters, select = null) {
   }
   if (!current()) return false;
   state.filters = filters;
-  renderPage(page);
-  if (page.items.length)
-    await selectItem(select === "last" ? page.items.at(-1)
-      : page.items.find((item) => item.id === select) ?? page.items[0]);
+  const keepOpen = page.items.some((item) => item.id === select);
+  renderPage(page, keepOpen);
+  if (!keepOpen && page.items.length)
+    await selectItem(select === "last" ? page.items.at(-1) : page.items[0]);
   return current();
 }
 function itemIndex() {
@@ -897,17 +899,20 @@ $("query-form").addEventListener("keydown", (event) => {
   $("query-form").requestSubmit();
 });
 $("target-role").addEventListener("change", () => {
+  clearQueryTimer();
   $("target-id").value = "";
   state.filters = { ...state.filters, attention_only: false };
   action(() => query(0, queryFields()), "正在更新類別結果…");
 });
 $("target-id").addEventListener("change", () => {
+  clearQueryTimer();
   state.filters = { ...state.filters, attention_only: false };
   action(() => query(0, queryFields()), "正在更新結果…");
 });
-$("target-sample").addEventListener("change", () =>
-  action(() => query(0, queryFields()), "正在更新結果…"),
-);
+$("target-sample").addEventListener("change", () => {
+  clearQueryTimer();
+  action(() => query(0, queryFields()), "正在更新結果…");
+});
 $("batch-title").addEventListener("click", () => {
   if (showingCuration()) {
     const scope = state.page?.review_scope;

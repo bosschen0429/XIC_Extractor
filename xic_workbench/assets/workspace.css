@@ -74,6 +74,9 @@ body.booting main {
 [hidden] {
   display: none !important;
 }
+.reserved {
+  visibility: hidden;
+}
 h1,
 h2,
 h3,

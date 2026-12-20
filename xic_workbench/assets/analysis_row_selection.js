@@ -5,6 +5,7 @@ export function createRowSelection(options) {
   const selection = {
     keys: new Set(),
     anchor: null,
+    cursor: null,
     clear() {
       selection.keys = new Set();
       selection.anchor = null;
@@ -17,12 +18,9 @@ export function createRowSelection(options) {
       if (!known.has(selection.anchor)) selection.anchor = null;
     },
     click(key, event) {
+      selection.cursor = key;
       if (event.shiftKey && selection.anchor !== null) {
-        const order = options.order();
-        const [a, b] = [order.indexOf(selection.anchor), order.indexOf(key)].sort(
-          (x, y) => x - y,
-        );
-        if (a >= 0) for (const each of order.slice(a, b + 1)) selection.keys.add(each);
+        for (const each of between(selection.anchor, key)) selection.keys.add(each);
       } else if (event.ctrlKey || event.metaKey) {
         if (!selection.keys.delete(key)) selection.keys.add(key);
         selection.anchor = key;
@@ -33,6 +31,11 @@ export function createRowSelection(options) {
       }
       options.onChange();
     },
+  };
+  const between = (from, to) => {
+    const order = options.order();
+    const [a, b] = [order.indexOf(from), order.indexOf(to)].sort((x, y) => x - y);
+    return a < 0 ? [] : order.slice(a, b + 1);
   };
   let drag = null;
   let suppressDragClick = false;
@@ -94,7 +97,7 @@ export function createRowSelection(options) {
     drag = null;
     ended.band?.remove();
     if (ended.moved && ended.last !== null) {
-      selection.anchor = ended.last;
+      selection.anchor = selection.cursor = ended.last;
       suppressDragClick = true;
     }
   }
@@ -107,7 +110,45 @@ export function createRowSelection(options) {
     }
     selection.click(options.keyOf(tr), event);
   }
+  function step(order, direction, extend) {
+    const at = order.indexOf(selection.cursor);
+    const last = order.length - 1;
+    const next =
+      at < 0 ? (direction > 0 ? 0 : last) : Math.max(0, Math.min(last, at + direction));
+    if (!order[next]) return;
+    selection.cursor = order[next];
+    if (!extend || !order.includes(selection.anchor)) selection.anchor = order[next];
+    selection.keys = new Set(between(selection.anchor, selection.cursor));
+    options.onChange();
+    [...options.box().querySelectorAll(options.rowSelector)]
+      .find((tr) => options.keyOf(tr) === selection.cursor)
+      ?.scrollIntoView({ block: "nearest" });
+  }
+  function onKeyDown(event) {
+    if (event.target !== options.box() || event.altKey) return;
+    const order = options.order();
+    const command = event.ctrlKey || event.metaKey;
+    const direction = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+    if (command && event.key.toLowerCase() === "a") {
+      selection.keys = new Set(order);
+      options.onChange();
+    } else if (!command && direction) step(order, direction, event.shiftKey);
+    else return;
+    event.preventDefault();
+  }
+  function onEscape(event) {
+    if (event.key !== "Escape" || event.defaultPrevented) return;
+    if (event.target.type === "search" && event.target.value) return;
+    if (!options.onEscape?.()) {
+      if (!selection.keys.size) return;
+      selection.clear();
+      options.onChange();
+    }
+    event.preventDefault();
+  }
   selection.bind = (rows) => {
+    options.box().addEventListener("keydown", onKeyDown);
+    rows.closest("dialog").addEventListener("keydown", onEscape);
     rows.addEventListener("pointerdown", start);
     rows.addEventListener("click", onClick);
     document.addEventListener("pointermove", move);
