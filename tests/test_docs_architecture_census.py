@@ -281,3 +281,62 @@ def test_census_cli_enforces_current_source_without_commits(
     assert "xic_extractor/example.py:2: __init_subclass__ is not allowed" in errors
     assert "xic_extractor/example.py:5: __post_init__ must not raise" in errors
     assert "tests/test_example.py:1: " in errors
+
+
+def test_docs_root_gate_allows_only_designated_top_level_docs() -> None:
+    tracked = (
+        Path("docs/project-layout.md"),
+        Path("docs/ui-design.md"),
+        Path("docs/agent/testing.md"),
+        Path("docs/stray-notes.md"),
+    )
+
+    assert census.validate_docs_root(tracked) == [
+        "docs/stray-notes.md: unexpected file at docs/ root; "
+        "move into a docs/ subdirectory"
+    ]
+
+
+def test_local_path_gate_rejects_user_home_paths_and_allows_placeholders(
+    tmp_path: Path,
+) -> None:
+    clean = Path("docs/agent/ok.md")
+    dirty = Path("docs/agent/bad.md")
+    for path in (clean, dirty):
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+    (tmp_path / clean).write_text(
+        "Use `C:\\lists\\my-targets.xlsx` or `%LOCALAPPDATA%\\XIC_Extractor`.\n",
+        encoding="utf-8",
+    )
+    win_home = "C:" + "\\Users\\" + "alice\\raw"
+    mac_home = "/Us" + "ers/" + "bob/work"
+    linux_home = "/ho" + "me/" + "carol/repo"
+    (tmp_path / dirty).write_text(
+        f"win={win_home}\nmac={mac_home}\nlinux={linux_home}\n",
+        encoding="utf-8",
+    )
+
+    assert census.validate_no_local_paths(tmp_path, (clean, dirty)) == [
+        f"docs/agent/bad.md:1: machine-local path {win_home}",
+        f"docs/agent/bad.md:2: machine-local path {mac_home}",
+        f"docs/agent/bad.md:3: machine-local path {linux_home}",
+    ]
+
+
+def test_private_raw_dir_gate_rejects_test_references(tmp_path: Path) -> None:
+    test_file = Path("tests/test_sample_case.py")
+    prod_file = Path("scripts/helper.py")
+    for path in (test_file, prod_file):
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+    private_name = "local_" + "raw_samples"
+    (tmp_path / test_file).write_text(
+        f'PATH = "{private_name}/a.raw"\n', encoding="utf-8"
+    )
+    (tmp_path / prod_file).write_text(
+        f'PATH = "{private_name}/a.raw"\n', encoding="utf-8"
+    )
+
+    assert census.validate_sources(tmp_path, (test_file, prod_file)) == [
+        "tests/test_sample_case.py:1: default test must not reference "
+        f"private RAW directory {private_name!r}"
+    ]

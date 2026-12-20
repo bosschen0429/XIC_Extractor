@@ -1,0 +1,41 @@
+from __future__ import annotations
+
+from scripts import check_frontend_assets as frontend
+
+
+def test_css_tokens_accept_semantic_tokens_fallbacks_and_non_code_hex() -> None:
+    stylesheets = {
+        "/assets/base.css": (
+            ":root { --ink: #131c1a; --surface: #ffffff; --shadow: 0 2px 8px #0002; }\n"
+            ':root[data-theme="dark"] { --ink: #e5e8ee; --surface: #1e2127; }\n'
+            "/* comment #ff00ff is ignored */\n"
+        ),
+        "/assets/view.css": (
+            ".panel { color: var(--ink); background: var(--surface); "
+            "box-shadow: var(--shadow); }\n"
+            ".grid { width: var(--cell-width, 320px); }\n"
+            ".icon { background-image: url('/assets/icon.svg#mark'); }\n"
+            ".note::before { content: '#123456'; }\n"
+        ),
+    }
+
+    assert frontend.check_css_tokens(stylesheets) == []
+
+
+def test_css_tokens_reject_raw_hex_and_undefined_vars() -> None:
+    stylesheets = {
+        "/assets/base.css": ":root { --ink: #131c1a; }\n",
+        "/assets/view.css": (
+            ".bad-bg { background: #fafbfb; color: var(--ink); }\n"
+            ".bad-shadow { box-shadow: 0 4px 16px #0002; }\n"
+            ".bad-var { color: var(--missing-token); }\n"
+        ),
+    }
+
+    assert frontend.check_css_tokens(stylesheets) == [
+        "/assets/view.css:1: raw hex color #fafbfb "
+        "outside a semantic CSS token definition",
+        "/assets/view.css:2: raw hex color #0002 "
+        "outside a semantic CSS token definition",
+        "/assets/view.css:3: undefined CSS token --missing-token",
+    ]

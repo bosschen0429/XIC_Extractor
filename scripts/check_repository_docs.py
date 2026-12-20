@@ -15,6 +15,8 @@ import re
 import sys
 from pathlib import Path
 
+import yaml
+
 from tools.repository_files import tracked_paths
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -68,6 +70,39 @@ def missing_named_documents(source: str, text: str, names: set[str]) -> list[str
     ]
 
 
+_TRIAGE_LABEL_RE = re.compile(r"^\|\s*`([a-z0-9-]+)`\s*\|", re.MULTILINE)
+
+
+def unknown_issue_template_labels(root: Path, tracked: set[str]) -> list[str]:
+    triage_path = "docs/agent/triage-labels.md"
+    if triage_path not in tracked or not (root / triage_path).is_file():
+        return []
+    allowed = set(
+        _TRIAGE_LABEL_RE.findall((root / triage_path).read_text(encoding="utf-8"))
+    )
+    problems: list[str] = []
+    for path in sorted(tracked):
+        if not path.startswith(".github/ISSUE_TEMPLATE/") or not path.endswith(".yml"):
+            continue
+        source = root / path
+        if not source.is_file():
+            continue
+        data = yaml.safe_load(source.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            continue
+        labels = data.get("labels")
+        if isinstance(labels, str):
+            labels = [labels]
+        if not isinstance(labels, list):
+            continue
+        for label in labels:
+            if isinstance(label, str) and label not in allowed:
+                problems.append(
+                    f"{path}: label {label!r} is not declared in {triage_path}"
+                )
+    return problems
+
+
 def check(root: Path) -> list[str]:
     paths = tracked_paths(root)
     tracked = set(paths)
@@ -86,6 +121,7 @@ def check(root: Path) -> list[str]:
         problems.extend(broken_links(path, text, tracked, directories))
         if path.endswith(".md"):
             problems.extend(missing_named_documents(path, text, names))
+    problems.extend(unknown_issue_template_labels(root, tracked))
     return problems
 
 
