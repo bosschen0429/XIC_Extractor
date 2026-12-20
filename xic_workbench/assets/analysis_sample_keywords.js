@@ -1,4 +1,4 @@
-import { esc, study } from "./analysis_sample_groups.js";
+import { esc, groupKey, study } from "./analysis_sample_groups.js";
 export function bindSampleKeywords({
   dialog,
   $,
@@ -136,7 +136,9 @@ export function bindSampleKeywords({
       const name = distinct[0];
       if (!skipped.has(i)) proposal.set(i, name);
       const previous =
-        r.group && r.group !== name ? "<em>原組 " + esc(r.group) + "</em>" : "";
+        r.group && groupKey(r.group) !== groupKey(name)
+          ? "<em>原組 " + esc(r.group) + "</em>"
+          : "";
       bins[names.indexOf(name)].push(
         '<label><input type="checkbox" ' +
           (skipped.has(i) ? "" : "checked") +
@@ -191,13 +193,13 @@ export function bindSampleKeywords({
   function totals() {
     const added = [...proposal.keys()].filter((i) => !rows()[i].keep).length;
     const changed = [...proposal].filter(
-      ([i, t]) => rows()[i].group && rows()[i].group !== t,
+      ([i, t]) => rows()[i].group && groupKey(rows()[i].group) !== groupKey(t),
     ).length;
     $("kwNote").textContent = !$("query").value.trim()
       ? "比對檔名，不分大小寫"
       : proposal.size +
         " 針 · " +
-        new Set(proposal.values()).size +
+        new Set([...proposal.values()].map(groupKey).filter(Boolean)).size +
         " 組" +
         (added ? "　新勾選 " + added + " 針" : "") +
         (changed ? "　改組 " + changed + " 針" : "");
@@ -238,12 +240,12 @@ export function bindSampleKeywords({
     save();
     for (const [i, group] of proposal) {
       rows()[i].keep = true;
-      rows()[i].group = group;
+      rows()[i].groupInput = group;
     }
     const affected = tree().filter((f) => f.ids.some((i) => proposal.has(i)));
     for (const f of affected) {
       for (const s of f.sets)
-        if (s.ids.some((i) => proposal.has(i))) delete draft().keys[s.key];
+        if (s.ids.some((i) => proposal.has(i))) delete draft().rules[s.key];
       if (f.ids.length > 1) {
         draft().open.add(f.ids[0]);
         draft().compact.add(f.ids[0]);

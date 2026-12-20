@@ -2,6 +2,7 @@ import {
   buckets,
   esc,
   parseIds,
+  previewGroups,
   sampleFamilies,
   study,
   tokenize,
@@ -61,16 +62,19 @@ export function createSampleEditor({ roleLabels, lock }) {
       file: r.raw_stem,
       role: roleLabels[r.sample_role],
       keep: set.source !== "raw" && !r.excluded,
-      group: r.group || "",
+      groupInput: r.group || "",
       ...tokenize(r.raw_stem),
     }));
     tree = sampleFamilies(rows);
+    for (const set of tree.flatMap((f) => f.sets)) {
+      for (const i of set.ids) rows[i].pattern = set.key;
+    }
     db = {
-      keys: {},
+      rules: {},
       open: new Set(),
       compact: new Set(
         tree
-          .filter((f) => f.ids.some((i) => rows[i].group))
+          .filter((f) => f.ids.some((i) => rows[i].groupInput))
           .map((f) => f.ids[0]),
       ),
       history: [],
@@ -90,6 +94,7 @@ export function createSampleEditor({ roleLabels, lock }) {
     rows.forEach((row, i) => {
       const before = source.rows[i],
         changes = values(row);
+      if (row.groupInput === (before.group || "")) delete changes.group;
       for (const key of Object.keys(changes)) {
         if (changes[key] === (before[key] ?? (key === "group" ? "" : false)))
           delete changes[key];
@@ -100,8 +105,8 @@ export function createSampleEditor({ roleLabels, lock }) {
   }
   function save() {
     db.history.push({
-      data: rows.map((r) => [r.keep, r.role, r.group]),
-      keys: structuredClone(db.keys),
+      data: rows.map((r) => [r.keep, r.role, r.groupInput]),
+      rules: structuredClone(db.rules),
       open: new Set(db.open),
       compact: new Set(db.compact),
     });
@@ -110,9 +115,9 @@ export function createSampleEditor({ roleLabels, lock }) {
     const h = db.history.pop();
     if (!h) return;
     rows.forEach((r, i) => {
-      [r.keep, r.role, r.group] = h.data[i];
+      [r.keep, r.role, r.groupInput] = h.data[i];
     });
-    db.keys = h.keys;
+    db.rules = h.rules;
     db.open = h.open;
     db.compact = h.compact;
     picked.clear();
@@ -126,9 +131,20 @@ export function createSampleEditor({ roleLabels, lock }) {
       f.sets.some((s) => s.axis.length && s.ids.some((i) => study(rows[i])))
     );
   }
+  function applyRule(i, rule) {
+    const r = rows[i];
+    if (!r.keep || !study(r)) return;
+    rule.pending.delete(i);
+    r.groupInput = rule.columns.map((j) => r.parts[j]).join(" · ");
+  }
   function check(ids, keep, scope = "") {
     save();
-    for (const i of ids) rows[i].keep = keep;
+    for (const i of ids) {
+      const r = rows[i];
+      r.keep = keep;
+      const rule = db.rules[r.pattern];
+      if (rule?.pending.has(i)) applyRule(i, rule);
+    }
     if (scope === "all") {
       db.open.clear();
       const main = tree.find(hasOptions);
@@ -146,30 +162,30 @@ export function createSampleEditor({ roleLabels, lock }) {
     save();
     for (let i of ids) {
       const r = rows[i];
+      const rule = db.rules[r.pattern];
       if (include) r.keep = true;
       if (role) r.role = role;
       if (!study(r)) {
         if (role && r.role !== roleLabels[source.rows[i].sample_role])
-          r.group = "";
-      } else if (group !== undefined) r.group = group;
-      else if (role && !r.group) {
-        const s = tree.flatMap((f) => f.sets).find((s) => s.ids.includes(i));
-        r.group = (db.keys[s.key] || []).map((j) => r.parts[j]).join(" · ");
+          r.groupInput = "";
+      } else if (group !== undefined) {
+        rule?.pending.delete(i);
+        r.groupInput = group;
+      } else if (role && rule && (!r.group || rule.pending.has(i))) {
+        applyRule(i, rule);
       }
     }
     render();
   }
   function column(set, j) {
-    const basis = db.keys[set.key] || [];
-    let next = basis.includes(j)
+    const basis = db.rules[set.key]?.columns || [];
+    const next = basis.includes(j)
       ? basis.filter((v) => v !== j)
       : [...basis, j].sort((a, b) => a - b);
     save();
-    db.keys[set.key] = next;
-    for (const i of set.ids) {
-      const r = rows[i];
-      if (study(r) && r.keep) r.group = next.map((c) => r.parts[c]).join(" · ");
-    }
+    const rule = { columns: next, pending: new Set(set.ids) };
+    db.rules[set.key] = rule;
+    for (const i of set.ids) applyRule(i, rule);
     picked.clear();
     render();
   }
@@ -344,7 +360,7 @@ export function createSampleEditor({ roleLabels, lock }) {
               line(a, rows[a[0]].file) +
               "</div>"
             );
-          const keys = db.keys[s.key] || [];
+          const keys = db.rules[s.key]?.columns || [];
           const subjects = a.filter((i) => study(rows[i]));
           const controls =
             subjects.some((i) => rows[i].keep) && s.axis.length
@@ -403,6 +419,7 @@ export function createSampleEditor({ roleLabels, lock }) {
   }
   function render() {
     drag.cancel();
+    previewGroups(rows);
     $("popover").hidePopover();
     const active = rows.filter(used),
       dropped = rows.filter((r) => !r.keep).length,
@@ -506,9 +523,9 @@ export function createSampleEditor({ roleLabels, lock }) {
     $("groupLabel").hidden =
       !groupOnly && !!$("type").value && $("type").value !== "Sample";
     const mixedGroup = ids.some((i) => rows[i].group !== first.group);
-    $("group").value = mixedGroup ? "" : first.group;
+    $("group").defaultValue = mixedGroup ? "" : first.group;
+    $("group").value = $("group").defaultValue;
     $("group").placeholder = mixedGroup ? "維持各組" : "未分組";
-    $("group").dataset.changed = groupOnly ? "yes" : "";
     $("known").innerHTML = [
       ...new Set(rows.map((r) => r.group).filter(Boolean)),
     ]
@@ -527,20 +544,26 @@ export function createSampleEditor({ roleLabels, lock }) {
     if (groupOnly) $("group").select();
     else $("type").focus({ preventScroll: true });
   }
-  $("group").oninput = () => {
-    $("group").dataset.changed = "yes";
-  };
   $("type").onchange = () => {
     $("groupLabel").hidden = !!$("type").value && $("type").value !== "Sample";
   };
   $("closeEdit").onclick = () => $("popover").hidePopover();
   $("editForm").onsubmit = (e) => {
     e.preventDefault();
-    assign(
-      editIds,
-      $("typeLabel").hidden ? "" : $("type").value,
-      $("group").dataset.changed ? $("group").value.trim() : undefined,
-    );
+    const role = $("typeLabel").hidden ? "" : $("type").value;
+    const field = $("group");
+    const group =
+      field.value.trim() === field.defaultValue
+        ? undefined
+        : field.value.trim();
+    if (
+      group === undefined &&
+      (!role || editIds.every((i) => rows[i].role === role))
+    ) {
+      $("popover").hidePopover();
+      return;
+    }
+    assign(editIds, role, group);
   };
   $("keepOne").onclick = () =>
     check(

@@ -594,6 +594,125 @@ def test_sample_families_combine_filename_parts_and_keep_exceptions(
     }
 
 
+def _open_study(page, tmp_path, monkeypatch):
+    install_fake_raw_headers(monkeypatch)
+    expected = {
+        f"Study-{site}_{time}.{n}": site
+        for site in ("East", "West")
+        for time in ("Day", "Night")
+        for n in (1, 2)
+    }
+    _placeholder_batch(tmp_path / "raw", (*expected, "Outside_1", "Outside_2"))
+    _relist_samples(page)
+    expect(page.locator("#t-role-summary")).to_have_text("Sample 10")
+    page.locator("#t-samples-edit").click()
+    _family(page, "Study").locator(".checkName").click()
+    return expected
+
+
+def _check_study_groups(page, config_dir, tmp_path, expected):
+    saved = load_sample_metadata(sample_annotations_path(config_dir, tmp_path / "raw"))
+    assert {r.raw_stem: r.group for r in saved if not r.excluded} == expected
+    groups = list(expected.values())
+    expect(page.locator("#t-group-summary .group-chip")).to_have_text(
+        [f"East {groups.count('East')}", f"West {groups.count('West')}"]
+    )
+    page.locator("#t-samples-edit").click()
+    _family(page, "Study").locator(".file").click()
+    expect(page.locator("#sample-rows .pack .member")).to_have_count(8)
+    expect(page.locator("#sample-rows .pack")).to_have_count(2)
+
+
+def test_sample_group_preview_preserves_confirmed_groups_on_unchanged_apply(
+    workbench, config_dir, tmp_path, monkeypatch
+):
+    page = workbench
+    expected = _open_study(page, tmp_path, monkeypatch)
+    page.locator("#sample-rows .axis").filter(has_text="East").click()
+    _finish(page)
+    page.locator("#t-samples-edit").click()
+    _family(page, "Study").locator(".byHand").click()
+    expect(page.locator("#sample-group")).to_have_attribute("placeholder", "維持各組")
+    page.locator("#sample-editForm .primary").click()
+    page.locator("#sample-done").click()
+    expect(page.locator("#sample-editor")).to_be_hidden()
+    _check_study_groups(page, config_dir, tmp_path, expected)
+
+
+def test_sample_group_preview_reselect_applies_skipped_rule_and_keeps_manual_moves(
+    workbench, config_dir, tmp_path, monkeypatch
+):
+    page = workbench
+    expected = _open_study(page, tmp_path, monkeypatch)
+    member = page.get_by_role("button", name="Study-East_Day.2", exact=True)
+    member.click()
+    page.locator("#sample-keepOne").click()
+    page.locator("#sample-rows .axis").filter(has_text="East").click()
+    select = _family(page, "Study").locator("input")
+    select.check()
+    packs = page.locator("#sample-rows .pack")
+    expect(packs).to_have_count(2)
+    page.locator("#sample-undo").click()
+    select.check()
+    expect(packs).to_have_count(2)
+    west = packs.filter(has=page.locator(".packtitle").filter(has_text="West"))
+    member.drag_to(west)
+    member.click()
+    page.locator("#sample-keepOne").click()
+    select.check()
+    expect(west.locator(".member")).to_have_count(5)
+    expected["Study-East_Day.2"] = "West"
+    _finish(page)
+    _check_study_groups(page, config_dir, tmp_path, expected)
+
+
+def test_sample_group_preview_uses_saved_group_identity(
+    workbench, config_dir, tmp_path, monkeypatch
+):
+    page = workbench
+    expected = _open_study(page, tmp_path, monkeypatch)
+    page.locator("#sample-rows .axis").filter(has_text="East").click()
+    page.get_by_role("button", name="Study-East_Day.2", exact=True).click()
+    page.locator("#sample-group").fill("east")
+    page.locator("#sample-editForm .primary").click()
+    expect(page.locator("#sample-rows .pack")).to_have_count(2)
+    expect(page.locator("#sample-note")).to_contain_text("2 組")
+    _finish(page)
+    _check_study_groups(page, config_dir, tmp_path, expected)
+
+
+def test_sample_group_preview_normalizes_names_without_editing_other_members(
+    workbench, config_dir, tmp_path, monkeypatch
+):
+    page = workbench
+    expected = _open_study(page, tmp_path, monkeypatch)
+    page.locator("#sample-rows .axis").filter(has_text="East").click()
+    _finish(page)
+    page.locator("#t-samples-edit").click()
+    _family(page, "Study").locator(".file").click()
+    for stem, name in (
+        ("Study-East_Day.1", "EAST"),
+        ("Study-West_Day.1", " Case   A "),
+        ("Study-West_Day.2", "case a"),
+        ("Study-West_Night.1", "other"),
+        ("Study-West_Night.2", ""),
+    ):
+        page.get_by_role("button", name=stem, exact=True).click()
+        page.locator("#sample-group").fill(name)
+        page.locator("#sample-editForm .primary").click()
+    expect(page.locator("#sample-note")).to_contain_text("2 組")
+    expect(page.locator("#sample-rows .pack")).to_have_count(3)
+    edits = _finish(page)
+    assert {stem for stem in edits if stem.startswith("Study-East")} == {
+        "Study-East_Day.1"
+    }
+    saved = load_sample_metadata(sample_annotations_path(config_dir, tmp_path / "raw"))
+    assert {r.raw_stem: r.group for r in saved if not r.excluded} == {
+        stem: "EAST" if site == "East" else "Case A" if "_Day" in stem else ""
+        for stem, site in expected.items()
+    }
+
+
 def test_keyword_preview_waits_for_apply_then_marquee_moves_only_the_picked_files(
     workbench, config_dir, tmp_path, monkeypatch
 ):

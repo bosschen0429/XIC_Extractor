@@ -6,6 +6,24 @@ export const esc = (s) =>
     .replaceAll('"', "&quot;");
 export const parseIds = (text) => text.split(",").map(Number);
 export const study = (r) => r.role === "Sample";
+const groupName = (name) => name.trim().replace(/\s+/gu, " ");
+
+export function groupKey(name) {
+  const key = Array.from(groupName(name), (c) =>
+    c === "ı" ? c : c.toLowerCase().toUpperCase(),
+  ).join("");
+  return key === "OTHER" ? "" : key;
+}
+
+export function previewGroups(rows) {
+  const names = new Map([["", ""]]);
+  for (const r of rows) {
+    const key = groupKey(r.groupInput);
+    if (!names.has(key)) names.set(key, groupName(r.groupInput));
+    r.group = names.get(key);
+  }
+}
+
 export function tokenize(file) {
   const parts = [];
   for (let m of file.matchAll(
