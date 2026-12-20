@@ -280,7 +280,7 @@ def test_result_without_its_own_curves_keeps_its_values_and_says_what_to_do(
     expect(detail.locator(".tgr-more-grid section").first).to_contain_text("31,200.00")
 
 
-def test_a_target_that_loads_late_does_not_replace_the_one_chosen_after_it(
+def test_the_shown_target_stays_until_the_next_is_ready_and_late_ones_are_dropped(
     workbench, tmp_path
 ):
     page = workbench
@@ -294,7 +294,14 @@ def test_a_target_that_loads_late_does_not_replace_the_one_chosen_after_it(
             route.continue_()
 
     page.route("**/api/query", hold)
-    page.locator('.tgr-t[data-target="5-medC"]').click()
+    still_shown = page.locator('.tgr-t[data-target="5-medC"]').evaluate(
+        """target => {
+          target.click();
+          return [document.querySelectorAll('.tgr-row').length,
+            document.querySelectorAll('.tgr-detail figure svg').length];
+        }"""
+    )
+    assert still_shown == [len(SAMPLES), 1]
     expect(page.locator(".tgr-samples .tgr-empty")).to_have_text("讀取中…")
     _choose(page, "d3-5-hmdC")
 

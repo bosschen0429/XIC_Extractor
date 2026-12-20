@@ -7,6 +7,7 @@
   };
   const EVIDENCE_STATUS = {matched: '符合', not_matched: '不符合', not_acquired: '沒有 MS2', not_evaluated: '未評估', TRUE: '是', FALSE: '否', pass: '通過', fail: '未通過'};
   const THUMB = {width: 136, height: 42};
+  const LOADING_NOTICE_MS = 150;
 
   function mountReview(container, batch, host) {
     const esc = text => String(text).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'})[c]);
@@ -33,13 +34,13 @@
 
     const state = {target: null, sample: null, wanted: null, entering: false, onlyLook: false, view: 'near', zoom: null, moreOpen: false};
     const loaded = new Map();
-    let plot = null, reading = null, drag = null, destroyed = false;
+    let plot = null, reading = null, drag = null, waiting = 0, destroyed = false;
 
     const root = document.createElement('div');
     root.className = 'xic-inspector tgr';
     root.innerHTML = '<nav class="tgr-rail" aria-label="目標"></nav><section class="tgr-samples" aria-label="樣本"></section>'
       + '<section class="tgr-detail" aria-label="所選樣本的 XIC"><div class="tgr-d-body"></div>'
-      + '<details class="tgr-more"><summary>明細</summary><div class="tgr-more-body"></div></details></section>';
+      + '<details class="tgr-more" hidden><summary>明細</summary><div class="tgr-more-body"></div></details></section>';
     const [rail, samples, detail] = root.children;
     const [body, more] = detail.children;
     container.replaceChildren(root);
@@ -374,18 +375,22 @@
       if (at.left < frame.left) box.scrollLeft -= frame.left - at.left;
       else if (at.right > frame.right) box.scrollLeft += at.right - frame.right;
     }
-    const revealCurrent = () => {
-      reveal(rail, rail.querySelector('.tgr-t[aria-current="true"]'));
-      reveal(samples, samples.querySelector('.tgr-row[aria-current="true"]'));
-    };
-    function renderAll() {
-      settle();
-      const railFocus = rail.contains(document.activeElement);
+    const revealSample = () => reveal(samples, samples.querySelector('.tgr-row[aria-current="true"]'));
+    function renderTargets() {
+      const hadFocus = rail.contains(document.activeElement);
       renderRail();
-      if (railFocus) rail.querySelector('.tgr-t[aria-current="true"]')?.focus({preventScroll: true});
+      const chosen = rail.querySelector('.tgr-t[aria-current="true"]');
+      if (hadFocus) chosen?.focus({preventScroll: true});
+      reveal(rail, chosen);
+    }
+    function renderAll() {
+      clearTimeout(waiting);
+      if (state.entering) samples.scrollTop = 0;
+      settle();
+      renderTargets();
       renderSamples();
       renderDetail();
-      revealCurrent();
+      revealSample();
       host.onPosition?.({target: state.target, sample: model() ? state.sample : state.wanted});
     }
     function load(label) {
@@ -403,15 +408,18 @@
       if (changed) Object.assign(state, {onlyLook: false, zoom: null, entering: true, wanted: null});
       if (sample) state.wanted = sample;
       if (!loaded.has(label)) load(label);
-      if (changed) samples.scrollTop = 0;
-      renderAll();
+      const entry = loaded.get(label);
+      if (entry.model || entry.error) return renderAll();
+      renderTargets();
+      clearTimeout(waiting);
+      waiting = setTimeout(renderAll, LOADING_NOTICE_MS);
     }
     function selectSample(name) {
       state.sample = name;
       state.zoom = null;
       renderSamples();
       renderDetail();
-      revealCurrent();
+      revealSample();
       host.onPosition?.({target: state.target, sample: name});
     }
     function moveSample(step) {
@@ -575,6 +583,7 @@
       select: selectTarget,
       destroy() {
         destroyed = true;
+        clearTimeout(waiting);
         stop.abort();
         observer.disconnect();
         root.remove();
