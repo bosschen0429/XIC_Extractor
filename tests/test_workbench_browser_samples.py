@@ -827,7 +827,7 @@ def test_an_open_sample_editor_follows_another_tabs_job(
         expect(content).to_have_attribute("inert", "")
         fake_runs.release.set()
         expect(content).not_to_have_attribute("inert", "")
-        expect(_family(page, "Tumor_A").locator("select")).to_have_value("Sample")
+        expect(_family(page, "Tumor_A").locator("select")).to_have_value("sample")
     finally:
         fake_runs.release.set()
         other.close()
@@ -896,7 +896,7 @@ def test_reopening_the_sample_editor_reads_other_tabs_confirmed_annotations(
         other.locator("#t-samples-edit").click()
         tumor = _family(other, "Tumor_A")
         normal = _family(other, "Normal_A")
-        expect(normal.locator("select")).to_have_value("Blank")
+        expect(normal.locator("select")).to_have_value("blank")
         tumor.locator(".single").click()
         expect(other.locator("#sample-sub")).to_contain_text("Acquired Tumor_A")
         other.locator("#sample-closeEdit").click()
@@ -990,7 +990,7 @@ def test_both_flows_share_roles_and_exclusions(
     page.locator("#samples-edit").click()
     expect(_family(page, "TumorBC2_DNA").locator("input")).not_to_be_checked()
     _family(page, "NormalBC1_DNA").locator(".single").click()
-    expect(page.locator("#sample-type")).to_have_value("Blank")
+    expect(page.locator("#sample-type")).to_have_value("blank")
     page.locator("#sample-closeEdit").click()
     page.keyboard.press("Escape")
     expect(page.locator("#untargeted-checklist")).to_contain_text(

@@ -5,7 +5,7 @@ export const esc = (s) =>
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;");
 export const parseIds = (text) => text.split(",").map(Number);
-export const study = (r) => r.role === "Sample";
+export const study = (r) => r.sample_role === "sample";
 const groupName = (name) => name.trim().replace(/\s+/gu, " ");
 
 export function groupKey(name) {
@@ -38,9 +38,9 @@ export function tokenize(file) {
 }
 export function sampleFamilies(rows) {
   function shared(ids) {
-    let s = rows[ids[0]].file;
+    let s = rows[ids[0]].raw_stem;
     for (let i of ids)
-      while (s && !rows[i].file.startsWith(s)) s = s.slice(0, -1);
+      while (s && !rows[i].raw_stem.startsWith(s)) s = s.slice(0, -1);
     return s.replace(/[-_.+ ]+$/, "") || "多個檔名";
   }
 
@@ -59,11 +59,11 @@ export function sampleFamilies(rows) {
   let clusters = buckets(
     rows,
     ids,
-    (r) => r.file.split(/[-_.+\s]/)[0] || r.file,
+    (r) => r.raw_stem.split(/[-_.+\s]/)[0] || r.raw_stem,
   );
   if (
     new Set(rows.map((r) => r.shape)).size === 1 &&
-    new Set(rows.map((r) => r.role)).size === 1 &&
+    new Set(rows.map((r) => r.sample_role)).size === 1 &&
     (clusters.length === 1 || partsFor(ids).length > 0)
   )
     clusters = [ids];
@@ -76,15 +76,15 @@ export function sampleFamilies(rows) {
       list === single
         ? "其他檔案"
         : list.length === 1
-          ? rows[list[0]].file
+          ? rows[list[0]].raw_stem
           : shared(list);
     const shapes =
       list === single ? [list] : buckets(rows, list, (r) => r.shape);
     const sets = shapes.map((set) => {
       let axis = list === single ? [] : partsFor(set);
       let prefix = shared(set);
-      if (!set.every((i) => rows[i].file.startsWith(prefix))) prefix = "";
-      if (prefix && set.every((i) => rows[i].file.startsWith(prefix + "_")))
+      if (!set.every((i) => rows[i].raw_stem.startsWith(prefix))) prefix = "";
+      if (prefix && set.every((i) => rows[i].raw_stem.startsWith(prefix + "_")))
         prefix += "_";
       return { ids: set, axis, prefix, key: set.join(",") };
     });
@@ -94,12 +94,12 @@ export function sampleFamilies(rows) {
     (f) =>
       f.ids !== single &&
       f.sets.some((s) => s.axis.length) &&
-      f.ids.some((i) => rows[i].role === "Sample"),
+      f.ids.some((i) => study(rows[i])),
   );
   const rank = (f) =>
     f.ids === single
       ? 4
-      : f.ids.every((i) => rows[i].role === "QC")
+      : f.ids.every((i) => rows[i].sample_role === "qc")
         ? 0
         : f === main
           ? 1

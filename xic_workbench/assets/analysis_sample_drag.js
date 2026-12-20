@@ -1,5 +1,5 @@
 import { parseIds, study } from "./analysis_sample_groups.js";
-export function bindSampleDrag({ dialog, $, rows, picked, paint, assign }) {
+export function bindSampleDrag({ dialog, $, draft, picked, paint, assign }) {
   const board = $("rows");
   let dragging = null;
 
@@ -135,12 +135,13 @@ export function bindSampleDrag({ dialog, $, rows, picked, paint, assign }) {
       : picked.has(i)
         ? [...picked]
         : [i];
-    const adding = ids.some((k) => !rows()[k].keep);
+    const rows = draft.rows;
+    const adding = ids.some((k) => rows[k].excluded);
     if (
       !ids.every(
         (k) =>
-          study(rows()[k]) &&
-          (rows()[k].keep ||
+          study(rows[k]) &&
+          (!rows[k].excluded ||
             (adding &&
               board.querySelector(
                 '.available .member[data-index="' + k + '"]',
@@ -154,11 +155,11 @@ export function bindSampleDrag({ dialog, $, rows, picked, paint, assign }) {
       ...board.querySelectorAll(".pack[data-destination]"),
     ].filter(
       (el) =>
-        (!adding || rows()[+el.dataset.destination].group) &&
+        (!adding || rows[+el.dataset.destination].group) &&
         ids.some(
           (k) =>
-            !rows()[k].keep ||
-            rows()[k].group !== rows()[+el.dataset.destination].group,
+            rows[k].excluded ||
+            rows[k].group !== rows[+el.dataset.destination].group,
         ),
     );
     if (!targets.length) {
@@ -168,7 +169,7 @@ export function bindSampleDrag({ dialog, $, rows, picked, paint, assign }) {
     const ghost = document.createElement("div");
     ghost.id = "sample-ghost";
     ghost.textContent =
-      ids.length === 1 ? rows()[ids[0]].file : ids.length + " 針";
+      ids.length === 1 ? rows[ids[0]].raw_stem : ids.length + " 針";
     dialog.append(ghost);
     e.dataTransfer.effectAllowed = "move";
     e.dataTransfer.setData("application/x-sample-move", String(ids.length));
@@ -192,7 +193,8 @@ export function bindSampleDrag({ dialog, $, rows, picked, paint, assign }) {
       dragging.ids.length +
       " 針" +
       (target
-        ? " → " + (rows()[+target.dataset.destination].group || "未分組")
+        ? " → " +
+          (draft.rows[+target.dataset.destination].group || "未分組")
         : "");
   }
   board.ondragover = (e) => {
@@ -213,9 +215,9 @@ export function bindSampleDrag({ dialog, $, rows, picked, paint, assign }) {
       ids = dragging.ids;
     endMove();
     if (!target) return;
-    const group = rows()[+target.dataset.destination].group;
+    const group = draft.rows[+target.dataset.destination].group;
     picked.clear();
-    assign(ids, "", group, true);
+    assign(ids, { group, include: true });
     for (const el of board.querySelectorAll(".member"))
       if (ids.includes(+el.dataset.index)) el.classList.add("arrived");
   };

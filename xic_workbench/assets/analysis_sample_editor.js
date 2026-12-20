@@ -13,118 +13,115 @@ import { bindSampleKeywords } from "./analysis_sample_keywords.js";
 export function createSampleEditor({ roleLabels, lock }) {
   const dialog = document.getElementById("sample-editor");
   const $ = (id) => document.getElementById("sample-" + id);
-  const roles = Object.values(roleLabels);
-  let db,
-    rows = [],
-    tree = [],
-    editIds,
-    source,
-    analyzed,
-    mode;
+  const roles = Object.keys(roleLabels);
+  const rows = [],
+    tree = [];
+  const draft = {
+    rows,
+    tree,
+    rules: {},
+    open: new Set(),
+    compact: new Set(),
+    history: [],
+  };
+  let source, page, analyzed, editIds;
   const picked = new Set();
-  const drag = bindSampleDrag({
-    dialog,
-    $,
-    rows: () => rows,
-    picked,
-    paint,
-    assign,
-  });
+  const drag = bindSampleDrag({ dialog, $, draft, picked, paint, assign });
   const closeKeywords = bindSampleKeywords({
     dialog,
     $,
-    rows: () => rows,
-    tree: () => tree,
-    draft: () => db,
-    allIds: () => allIds(),
-    picked,
-    paint,
-    save,
-    render,
+    draft,
+    onOpen() {
+      picked.clear();
+      paint();
+      $("popover").hidePopover();
+    },
+    onApply: applyKeywordGroups,
   });
   const triangle =
     '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"><path d="M5 3l5 5-5 5"/></svg>';
   const pen =
     '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M3 10L11 2 14 5 6 13 2 14Z M9 4L12 7"/></svg>';
-
   const svg = (d) =>
-    '<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="' +
-    d +
-    '" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round"/></svg>';
+    `<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="${d}" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round"/></svg>`;
+  const roleOptions = (selected) =>
+    roles
+      .map(
+        (k) =>
+          `<option value="${k}" ${k === selected ? "selected" : ""}>${roleLabels[k]}</option>`,
+      )
+      .join("");
 
-  function load(set, page, analysisRoles) {
+  function load(set, forPage, analysisRoles) {
     source = set;
-    mode = page === "targeted" ? "Targeted" : "Untargeted";
+    page = forPage;
     analyzed = new Set(analysisRoles);
     closeKeywords();
     picked.clear();
-    rows = set.rows.map((r) => ({
-      file: r.raw_stem,
-      role: roleLabels[r.sample_role],
-      keep: set.source !== "raw" && !r.excluded,
-      groupInput: r.group || "",
-      ...tokenize(r.raw_stem),
-    }));
-    tree = sampleFamilies(rows);
+    rows.splice(
+      0,
+      rows.length,
+      ...set.rows.map((r) => ({
+        raw_stem: r.raw_stem,
+        sample_role: r.sample_role,
+        excluded: set.source === "raw" || Boolean(r.excluded),
+        groupInput: r.group || "",
+        ...tokenize(r.raw_stem),
+      })),
+    );
+    tree.splice(0, tree.length, ...sampleFamilies(rows));
     for (const set of tree.flatMap((f) => f.sets)) {
       for (const i of set.ids) rows[i].pattern = set.key;
     }
-    db = {
-      rules: {},
-      open: new Set(),
-      compact: new Set(
-        tree
-          .filter((f) => f.ids.some((i) => rows[i].groupInput))
-          .map((f) => f.ids[0]),
-      ),
-      history: [],
-    };
+    draft.rules = {};
+    draft.open = new Set();
+    draft.compact = new Set(
+      tree
+        .filter((f) => f.ids.some((i) => rows[i].groupInput))
+        .map((f) => f.ids[0]),
+    );
+    draft.history = [];
     $("rows").scrollTop = 0;
     render();
   }
-  function values(r) {
-    return {
-      sample_role: r.role.toLowerCase(),
-      group: r.group,
-      excluded: !r.keep,
-    };
-  }
   function patches() {
-    const out = new Map();
+    const edits = {};
     rows.forEach((row, i) => {
       const before = source.rows[i],
-        changes = values(row);
-      if (row.groupInput === (before.group || "")) delete changes.group;
-      for (const key of Object.keys(changes)) {
-        if (changes[key] === (before[key] ?? (key === "group" ? "" : false)))
-          delete changes[key];
-      }
-      if (Object.keys(changes).length) out.set(row.file, changes);
+        group = before.group || "",
+        changes = {};
+      if (row.sample_role !== before.sample_role)
+        changes.sample_role = row.sample_role;
+      if (row.groupInput !== group && row.group !== group)
+        changes.group = row.group;
+      if (row.excluded !== Boolean(before.excluded))
+        changes.excluded = row.excluded;
+      if (Object.keys(changes).length) edits[row.raw_stem] = changes;
     });
-    return Object.fromEntries(out);
+    return edits;
   }
   function save() {
-    db.history.push({
-      data: rows.map((r) => [r.keep, r.role, r.groupInput]),
-      rules: structuredClone(db.rules),
-      open: new Set(db.open),
-      compact: new Set(db.compact),
+    draft.history.push({
+      data: rows.map((r) => [r.excluded, r.sample_role, r.groupInput]),
+      rules: structuredClone(draft.rules),
+      open: new Set(draft.open),
+      compact: new Set(draft.compact),
     });
   }
   function restore() {
-    const h = db.history.pop();
+    const h = draft.history.pop();
     if (!h) return;
     rows.forEach((r, i) => {
-      [r.keep, r.role, r.groupInput] = h.data[i];
+      [r.excluded, r.sample_role, r.groupInput] = h.data[i];
     });
-    db.rules = h.rules;
-    db.open = h.open;
-    db.compact = h.compact;
+    draft.rules = h.rules;
+    draft.open = h.open;
+    draft.compact = h.compact;
     picked.clear();
     render();
   }
-  const used = (r) => r.keep && analyzed.has(r.role.toLowerCase());
-  const allIds = () => rows.map((_, i) => i);
+  const used = (r) => !r.excluded && analyzed.has(r.sample_role);
+  const allExcluded = (ids) => ids.every((i) => rows[i].excluded);
   function hasOptions(f) {
     return (
       f.sets.length <= 2 &&
@@ -133,40 +130,51 @@ export function createSampleEditor({ roleLabels, lock }) {
   }
   function applyRule(i, rule) {
     const r = rows[i];
-    if (!r.keep || !study(r)) return;
+    if (r.excluded || !study(r)) return;
     rule.pending.delete(i);
     r.groupInput = rule.columns.map((j) => r.parts[j]).join(" · ");
   }
-  function check(ids, keep, scope = "") {
+  function setChecked(ids, checked) {
+    for (const i of ids) {
+      const r = rows[i];
+      r.excluded = !checked;
+      const rule = draft.rules[r.pattern];
+      if (rule?.pending.has(i)) applyRule(i, rule);
+    }
+  }
+  function check(ids, checked) {
+    save();
+    setChecked(ids, checked);
+    render();
+  }
+  function checkAll(checked) {
+    save();
+    setChecked(
+      rows.map((_, i) => i),
+      checked,
+    );
+    draft.open.clear();
+    const main = tree.find(hasOptions);
+    if (checked && main) draft.open.add(main.ids[0]);
+    render();
+  }
+  function checkFamily(f, checked) {
+    const id = f.ids[0];
+    save();
+    setChecked(f.ids, checked);
+    if (checked && (hasOptions(f) || draft.compact.has(id))) draft.open.add(id);
+    if (!checked) draft.open.delete(id);
+    render();
+  }
+  function assign(ids, { role, group, include = false }) {
     save();
     for (const i of ids) {
       const r = rows[i];
-      r.keep = keep;
-      const rule = db.rules[r.pattern];
-      if (rule?.pending.has(i)) applyRule(i, rule);
-    }
-    if (scope === "all") {
-      db.open.clear();
-      const main = tree.find(hasOptions);
-      if (keep && main) db.open.add(main.ids[0]);
-    }
-    if (scope === "family") {
-      const f = tree.find((f) => f.ids[0] === ids[0]);
-      if (keep && (hasOptions(f) || db.compact.has(ids[0])))
-        db.open.add(ids[0]);
-      if (!keep) db.open.delete(ids[0]);
-    }
-    render();
-  }
-  function assign(ids, role, group, include = false) {
-    save();
-    for (let i of ids) {
-      const r = rows[i];
-      const rule = db.rules[r.pattern];
-      if (include) r.keep = true;
-      if (role) r.role = role;
+      const rule = draft.rules[r.pattern];
+      if (include) r.excluded = false;
+      if (role) r.sample_role = role;
       if (!study(r)) {
-        if (role && r.role !== roleLabels[source.rows[i].sample_role])
+        if (role && r.sample_role !== source.rows[i].sample_role)
           r.groupInput = "";
       } else if (group !== undefined) {
         rule?.pending.delete(i);
@@ -177,14 +185,34 @@ export function createSampleEditor({ roleLabels, lock }) {
     }
     render();
   }
+  function applyKeywordGroups(proposal) {
+    save();
+    for (const [i, group] of proposal) {
+      rows[i].excluded = false;
+      rows[i].groupInput = group;
+    }
+    const affected = tree.filter((f) => f.ids.some((i) => proposal.has(i)));
+    for (const f of affected) {
+      for (const s of f.sets)
+        if (s.ids.some((i) => proposal.has(i))) delete draft.rules[s.key];
+      if (f.ids.length > 1) {
+        draft.open.add(f.ids[0]);
+        draft.compact.add(f.ids[0]);
+      }
+    }
+    render();
+    const item = $("rows").children[tree.indexOf(affected[0])];
+    $("rows").scrollTop +=
+      item.getBoundingClientRect().top - $("rows").getBoundingClientRect().top;
+  }
   function column(set, j) {
-    const basis = db.rules[set.key]?.columns || [];
+    const basis = draft.rules[set.key]?.columns || [];
     const next = basis.includes(j)
       ? basis.filter((v) => v !== j)
       : [...basis, j].sort((a, b) => a - b);
     save();
     const rule = { columns: next, pending: new Set(set.ids) };
-    db.rules[set.key] = rule;
+    draft.rules[set.key] = rule;
     for (const i of set.ids) applyRule(i, rule);
     picked.clear();
     render();
@@ -196,19 +224,43 @@ export function createSampleEditor({ roleLabels, lock }) {
       return [...groups][0];
     return groups.size + " 組";
   }
-  function line(ids, title, canOpen = false, options = "", root = false) {
-    const id = ids[0],
-      open = canOpen && db.open.has(id);
-    const n = ids.filter((i) => rows[i].keep).length;
-    const types = new Set(ids.map((i) => rows[i].role));
-    const one = types.size === 1 ? rows[id].role : "";
+  function checkbox(ids, name) {
+    const n = ids.filter((i) => !rows[i].excluded).length;
+    return `<input type="checkbox" aria-label="選取 ${name}" ${n === ids.length ? "checked" : n ? "data-some" : ""}>`;
+  }
+  function familyLine(f) {
+    const id = f.ids[0],
+      name = esc(f.name),
+      canOpen = f.ids.length > 1,
+      open = canOpen && draft.open.has(id);
+    const detail = canOpen
+      ? `<button class="file" aria-expanded="${open}" aria-label="${open ? "收合" : "展開"} ${name}" title="查看樣本">${triangle}</button>`
+      : `<button data-index="${id}" class="single" aria-label="編輯 ${name}" title="編輯這一針">${pen}</button>`;
+    return line(
+      f.ids,
+      name,
+      `<label class="checkName">${checkbox(f.ids, name)}<span>${name}</span></label>${detail}`,
+      open,
+    );
+  }
+  function memberLine(ids, title, options = "") {
+    const name = esc(title);
+    const file =
+      ids.length === 1
+        ? `<button class="file single" data-index="${ids[0]}">${name}</button>`
+        : `<span class="file">${name}</span>`;
+    return line(ids, name, checkbox(ids, name) + (options || file));
+  }
+  function line(ids, name, content, open = false) {
+    const id = ids[0];
+    const n = ids.filter((i) => !rows[i].excluded).length;
+    const types = new Set(ids.map((i) => rows[i].sample_role));
+    const one = types.size === 1 ? rows[id].sample_role : "";
     const subjects = ids.filter((i) => study(rows[i]));
-    const active = subjects.filter((i) => rows[i].keep);
+    const active = subjects.filter((i) => !rows[i].excluded);
     const members = active.length ? active : subjects;
     const group = label(members);
-    const name = esc(title),
-      compact = db.compact.has(id);
-    const checkbox = `<input type="checkbox" aria-label="選取 ${name}" ${n === ids.length ? "checked" : n ? "data-some" : ""}>`;
+    const compact = draft.compact.has(id);
     let groupControl = '<span class="dash">—</span>';
     if (subjects.length) {
       groupControl = `<button class="byHand ${group === "未分組" ? "" : "mark"}" data-members="${members}" title="指定組別">${esc(group)}${pen}</button>`;
@@ -218,57 +270,49 @@ export function createSampleEditor({ roleLabels, lock }) {
             ? `<button class="switchView" data-id="${id}">${compact ? "依檔名檢視" : "依組別檢視"}</button>`
             : "";
     }
-    let content;
-    if (root) {
-      const detail = canOpen
-        ? `<button class="file" aria-expanded="${open}" aria-label="${open ? "收合" : "展開"} ${name}" title="查看樣本">${triangle}</button>`
-        : `<button data-index="${id}" class="single" aria-label="編輯 ${name}" title="編輯這一針">${pen}</button>`;
-      content = `<label class="checkName">${checkbox}<span>${name}</span></label>${detail}`;
-    } else {
-      const file =
-        ids.length === 1
-          ? `<button class="file single" data-index="${id}">${name}</button>`
-          : `<span class="file">${name}</span>`;
-      content = checkbox + (options || file);
-    }
-    const choices = roles
-      .map((k) => `<option ${k === one ? "selected" : ""}>${k}</option>`)
-      .join("");
     return `<div class="grid line ${n ? "" : "off"} ${open ? "open" : ""}" data-ids="${ids}">
       <div class="name">${content}</div>
       <div class="count">${n && n < ids.length ? n + "/" : ""}${ids.length}</div>
-      <select class="role ${one === "QC" ? "qc" : ""}" aria-label="${name} 類型">
-        ${one ? "" : "<option disabled selected>多種</option>"}${choices}
+      <select class="role ${one === "qc" ? "qc" : ""}" aria-label="${name} 類型">
+        ${one ? "" : "<option disabled selected>多種</option>"}${roleOptions(one)}
       </select>
       <div>${groupControl}</div>
     </div>`;
   }
+  function packName(head, available, selected) {
+    if (available) return "未勾選";
+    if (head.excluded && selected) return "已排除";
+    if (!study(head)) return roleLabels[head.sample_role];
+    return head.group || "未分組";
+  }
   function preview(s) {
+    const kept = (i) => !rows[i].excluded;
     const hasGroup =
       s.combined &&
-      s.ids.some((k) => rows[k].keep && study(rows[k]) && rows[k].group);
-    const offer = (i) => hasGroup && study(rows[i]) && !rows[i].keep;
+      s.ids.some((k) => kept(k) && study(rows[k]) && rows[k].group);
+    const offer = (i) => hasGroup && study(rows[i]) && !kept(i);
     const ids = s.ids,
-      selected = ids.some((i) => rows[i].keep),
-      memberName = (i) => rows[i].file.slice(s.prefix.length) || rows[i].file;
+      selected = ids.some(kept),
+      memberName = (i) =>
+        rows[i].raw_stem.slice(s.prefix.length) || rows[i].raw_stem;
     function member(i, text) {
       const r = rows[i];
       const drag = offer(i)
         ? 'draggable="true" title="拖入組別即可勾選"'
-        : r.keep && study(r)
+        : kept(i) && study(r)
           ? 'draggable="true" title="拖曳換組，點一下編輯"'
           : "";
-      const muted = !r.keep && selected && !offer(i);
-      return `<button ${drag} class="member ${/^\d+$/.test(text) ? "num" : ""} ${muted ? "muted" : ""}" data-index="${i}" aria-label="${esc(r.file)}">${esc(text)}</button>`;
+      const muted = !kept(i) && selected && !offer(i);
+      return `<button ${drag} class="member ${/^\d+$/.test(text) ? "num" : ""} ${muted ? "muted" : ""}" data-index="${i}" aria-label="${esc(r.raw_stem)}">${esc(text)}</button>`;
     }
     const packs = buckets(rows, ids, (r) =>
       JSON.stringify([
-        r.keep,
-        r.keep || !selected || s.combined ? r.role : "",
-        (r.keep || !selected) && study(r) ? r.group : "",
+        !r.excluded,
+        !r.excluded || !selected || s.combined ? r.sample_role : "",
+        (!r.excluded || !selected) && study(r) ? r.group : "",
       ]),
     ).sort((a, b) => {
-      const rank = (g) => (!rows[g[0]].keep ? 2 : !study(rows[g[0]]) ? 1 : 0);
+      const rank = (g) => (!kept(g[0]) ? 2 : !study(rows[g[0]]) ? 1 : 0);
       return rank(a) - rank(b) || a[0] - b[0];
     });
     const uniform = packs.length === 1,
@@ -278,14 +322,8 @@ export function createSampleEditor({ roleLabels, lock }) {
       .map((p) => {
         const available = offer(p[0]),
           head = rows[p[0]],
-          name = available
-            ? "未勾選"
-            : !head.keep && selected
-              ? "已排除"
-              : !study(head)
-                ? head.role
-                : head.group || "未分組";
-        const named = (head.keep || !selected) && study(head);
+          name = packName(head, available, selected);
+        const named = (!head.excluded || !selected) && study(head);
         const runs = new Map();
         for (const i of p) {
           const text = memberName(i),
@@ -311,8 +349,8 @@ export function createSampleEditor({ roleLabels, lock }) {
             .filter(Boolean)
             .join(" · ") === name &&
           p.length <= 5;
-        const movable = named && head.keep;
-        const destination = movable ? ' data-destination="' + p[0] + '"' : "";
+        const movable = named && !head.excluded;
+        const destination = movable ? ` data-destination="${p[0]}"` : "";
         const handle = movable
           ? 'draggable="true" title="拖曳整組，點一下修改組名"'
           : 'title="修改組名"';
@@ -340,135 +378,89 @@ export function createSampleEditor({ roleLabels, lock }) {
       .join("");
     return `<div class="groups" style="--n:${cols(packs.length)}">${cards}</div>`;
   }
+  function axisOptions(s) {
+    if (
+      !s.axis.length ||
+      !s.ids.some((i) => study(rows[i]) && !rows[i].excluded)
+    )
+      return "";
+    const keys = draft.rules[s.key]?.columns || [];
+    const controls = s.axis
+      .map((c) => {
+        const text =
+          c.values.slice(0, 4).map(esc).join(" / ") +
+          (c.values.length > 4 ? " …" : "");
+        const chosen = keys.includes(c.j);
+        return `<button class="axis" data-axis="${c.j}" aria-pressed="${chosen}" title="${esc(c.values.join("、"))}">${svg(chosen ? "M2 8l4 4L14 4" : "M3 8h10M8 3v10")}${text}</button>`;
+      })
+      .join("");
+    return `<div class="options"><strong>分組依據</strong>${controls}</div>`;
+  }
   function panel(f) {
-    if (db.compact.has(f.ids[0]))
-      return (
-        '<div class="panel combined">' +
-        preview({ ids: f.ids, prefix: "", combined: true }) +
-        "</div>"
-      );
-    return (
-      '<div class="panel">' +
-      f.sets
-        .map((s, num) => {
-          const a = s.ids;
-          if (a.length === 1)
-            return (
-              '<div class="' +
-              (num ? "separate" : "") +
-              '">' +
-              line(a, rows[a[0]].file) +
-              "</div>"
-            );
-          const keys = db.rules[s.key]?.columns || [];
-          const subjects = a.filter((i) => study(rows[i]));
-          const controls =
-            subjects.some((i) => rows[i].keep) && s.axis.length
-              ? s.axis
-                  .map((c) => {
-                    const text =
-                      c.values.slice(0, 4).map(esc).join(" / ") +
-                      (c.values.length > 4 ? " …" : "");
-                    const chosen = keys.includes(c.j);
-                    return (
-                      '<button class="axis" data-axis="' +
-                      c.j +
-                      '" aria-pressed="' +
-                      chosen +
-                      '" title="' +
-                      esc(c.values.join("、")) +
-                      '">' +
-                      svg(chosen ? "M2 8l4 4L14 4" : "M3 8h10M8 3v10") +
-                      text +
-                      "</button>"
-                    );
-                  })
-                  .join("")
-              : "";
-          const sharedName = s.prefix.replace(/[-+_.\s]+$/, "");
-          const options = controls
-            ? '<div class="options"><strong>分組依據</strong>' +
-              controls +
-              "</div>"
-            : "";
-          const own =
-            f.sets.length > 1
-              ? line(
-                  a,
-                  sharedName && sharedName !== f.name
-                    ? sharedName + "…"
-                    : f.name + " 系列",
-                  false,
-                  options,
-                )
-              : options;
-          return (
-            '<div data-pattern="' +
-            s.key +
-            '" class="' +
-            (num ? "separate" : "") +
-            '">' +
-            own +
-            preview(s) +
-            "</div>"
-          );
-        })
-        .join("") +
-      "</div>"
-    );
+    if (draft.compact.has(f.ids[0]))
+      return `<div class="panel combined">${preview({ ids: f.ids, prefix: "", combined: true })}</div>`;
+    const sets = f.sets.map((s, num) => {
+      const separate = num ? "separate" : "";
+      if (s.ids.length === 1)
+        return `<div class="${separate}">${memberLine(s.ids, rows[s.ids[0]].raw_stem)}</div>`;
+      const options = axisOptions(s);
+      const sharedName = s.prefix.replace(/[-+_.\s]+$/, "");
+      const title =
+        sharedName && sharedName !== f.name
+          ? sharedName + "…"
+          : f.name + " 系列";
+      const own = f.sets.length > 1 ? memberLine(s.ids, title, options) : options;
+      return `<div data-pattern="${s.key}" class="${separate}">${own}${preview(s)}</div>`;
+    });
+    return `<div class="panel">${sets.join("")}</div>`;
   }
   function render() {
     drag.cancel();
     previewGroups(rows);
     $("popover").hidePopover();
     const active = rows.filter(used),
-      dropped = rows.filter((r) => !r.keep).length,
+      dropped = rows.filter((r) => r.excluded).length,
       excludedRole = rows.length - dropped - active.length;
     const selected = rows.length - dropped;
     $("stats").innerHTML = !rows.length
       ? "<span>請先選擇 RAW 資料夾</span>"
       : !selected
         ? '<span class="zero">尚未選取樣本</span>'
-        : "<span><strong>分析 " +
-          active.length +
-          "</strong> 針</span>" +
-          (dropped ? "<span>排除 " + dropped + "</span>" : "") +
+        : `<span><strong>分析 ${active.length}</strong> 針</span>` +
+          (dropped ? `<span>排除 ${dropped}</span>` : "") +
           (excludedRole
-            ? '<span title="此分析模式不處理的類型">類型不納入 ' +
-              excludedRole +
-              "</span>"
+            ? `<span title="此分析模式不處理的類型">類型不納入 ${excludedRole}</span>`
             : "");
     $("all").disabled = !rows.length;
     $("query").disabled = !rows.length;
     $("all").checked = !!rows.length && !dropped;
     $("all").indeterminate = selected > 0 && dropped > 0;
     $("total").textContent = rows.length + " 針";
-    $("undo").disabled = !db.history.length;
+    $("undo").disabled = !draft.history.length;
     $("done").disabled = !active.length;
-    $("reset").disabled = !db.history.length;
-    let nGroups = new Set(
+    $("reset").disabled = !draft.history.length;
+    const nGroups = new Set(
       active.filter((r) => study(r) && r.group).map((r) => r.group),
     ).size;
-    $("note").textContent =
-      roles
-        .map((k) => {
-          let n = active.filter((r) => r.role === k).length;
-          return n ? k + " " + n : "";
-        })
-        .filter(Boolean)
-        .join(" · ") + (nGroups ? "　｜　" + nGroups + " 組" : "");
-    if (!selected) $("note").textContent = "";
-    else if (!active.length) $("note").textContent = "所選類型未納入 " + mode;
+    const counts = roles
+      .map((k) => {
+        const n = active.filter((r) => r.sample_role === k).length;
+        return n ? `${roleLabels[k]} ${n}` : "";
+      })
+      .filter(Boolean)
+      .join(" · ");
+    $("note").textContent = !selected
+      ? ""
+      : !active.length
+        ? `所選類型未納入 ${page === "targeted" ? "Targeted" : "Untargeted"}`
+        : counts + (nGroups ? `　｜　${nGroups} 組` : "");
     $("note").dataset.normal = $("note").textContent;
     const box = $("rows"),
       top = box.scrollTop;
     box.innerHTML = tree
       .map(
         (f) =>
-          '<div class="family">' +
-          line(f.ids, f.name, f.ids.length > 1, "", true) +
-          (db.open.has(f.ids[0]) ? panel(f) : "") +
-          "</div>",
+          `<div class="family">${familyLine(f)}${draft.open.has(f.ids[0]) ? panel(f) : ""}</div>`,
       )
       .join("");
     for (const c of box.querySelectorAll("[data-some]")) c.indeterminate = true;
@@ -477,27 +469,23 @@ export function createSampleEditor({ roleLabels, lock }) {
     lock();
   }
   function paint() {
-    for (let b of $("rows").querySelectorAll("[data-index]"))
+    for (const b of $("rows").querySelectorAll("[data-index]"))
       b.setAttribute("aria-pressed", picked.has(+b.dataset.index));
     const ids = [...picked];
     $("picked").hidden = !ids.length;
     $("note").hidden = !!ids.length;
     if (!ids.length) return;
     $("picked").innerHTML =
-      "<strong>已選 " +
-      ids.length +
-      ' 針</strong><button data-action="modify">類型與組別</button><button data-action="toggle">' +
-      (ids.every((i) => !rows[i].keep) ? "選取" : "排除") +
-      '</button><button data-action="clear">取消</button>';
+      `<strong>已選 ${ids.length} 針</strong><button data-action="modify">類型與組別</button><button data-action="toggle">${allExcluded(ids) ? "選取" : "排除"}</button><button data-action="clear">取消</button>`;
   }
 
   function editor(ids, el, groupOnly = false) {
     editIds = ids;
     const single = ids.length === 1,
       first = rows[ids[0]],
-      allOff = ids.every((i) => !rows[i].keep);
+      allOff = allExcluded(ids);
     $("ident").textContent = single
-      ? first.file + ".raw"
+      ? first.raw_stem + ".raw"
       : (groupOnly ? "設定組別" : "編輯樣本") + " · " + ids.length + " 針";
     $("sub").textContent = single
       ? [
@@ -509,19 +497,18 @@ export function createSampleEditor({ roleLabels, lock }) {
           .filter(Boolean)
           .join(" · ") +
         " · " +
-        (!first.keep ? "未選取" : used(first) ? "納入分析" : "類型不納入")
+        (first.excluded ? "未選取" : used(first) ? "納入分析" : "類型不納入")
       : "";
     $("typeLabel").hidden = groupOnly;
     $("keepOne").hidden = groupOnly;
     $("keepOne").textContent = allOff ? "選取" : single ? "排除這一針" : "排除";
     $("keepOne").className = allOff ? "back" : "";
-    const mixed = ids.some((i) => rows[i].role !== first.role);
+    const mixed = ids.some((i) => rows[i].sample_role !== first.sample_role);
     $("type").innerHTML =
-      (mixed ? '<option value="">維持原類型</option>' : "") +
-      roles.map((k) => "<option>" + k + "</option>").join("");
-    $("type").value = mixed ? "" : first.role;
+      (mixed ? '<option value="">維持原類型</option>' : "") + roleOptions();
+    $("type").value = mixed ? "" : first.sample_role;
     $("groupLabel").hidden =
-      !groupOnly && !!$("type").value && $("type").value !== "Sample";
+      !groupOnly && !!$("type").value && $("type").value !== "sample";
     const mixedGroup = ids.some((i) => rows[i].group !== first.group);
     $("group").defaultValue = mixedGroup ? "" : first.group;
     $("group").value = $("group").defaultValue;
@@ -529,7 +516,7 @@ export function createSampleEditor({ roleLabels, lock }) {
     $("known").innerHTML = [
       ...new Set(rows.map((r) => r.group).filter(Boolean)),
     ]
-      .map((x) => '<option value="' + esc(x) + '"></option>')
+      .map((x) => `<option value="${esc(x)}"></option>`)
       .join("");
     const rect = el.getBoundingClientRect(),
       p = $("popover");
@@ -545,7 +532,7 @@ export function createSampleEditor({ roleLabels, lock }) {
     else $("type").focus({ preventScroll: true });
   }
   $("type").onchange = () => {
-    $("groupLabel").hidden = !!$("type").value && $("type").value !== "Sample";
+    $("groupLabel").hidden = !!$("type").value && $("type").value !== "sample";
   };
   $("closeEdit").onclick = () => $("popover").hidePopover();
   $("editForm").onsubmit = (e) => {
@@ -558,26 +545,18 @@ export function createSampleEditor({ roleLabels, lock }) {
         : field.value.trim();
     if (
       group === undefined &&
-      (!role || editIds.every((i) => rows[i].role === role))
+      (!role || editIds.every((i) => rows[i].sample_role === role))
     ) {
       $("popover").hidePopover();
       return;
     }
-    assign(editIds, role, group);
+    assign(editIds, { role, group });
   };
-  $("keepOne").onclick = () =>
-    check(
-      editIds,
-      editIds.every((i) => !rows[i].keep),
-    );
+  $("keepOne").onclick = () => check(editIds, allExcluded(editIds));
   $("picked").onclick = (e) => {
     const ids = [...picked];
     if (e.target.dataset.action === "modify") editor(ids, e.target);
-    if (e.target.dataset.action === "toggle")
-      check(
-        ids,
-        ids.every((i) => !rows[i].keep),
-      );
+    if (e.target.dataset.action === "toggle") check(ids, allExcluded(ids));
     if (e.target.dataset.action === "clear") {
       picked.clear();
       paint();
@@ -602,8 +581,8 @@ export function createSampleEditor({ roleLabels, lock }) {
     }
     if (b.matches(".switchView")) {
       const k = +b.dataset.id;
-      if (db.compact.has(k)) db.compact.delete(k);
-      else db.compact.add(k);
+      if (draft.compact.has(k)) draft.compact.delete(k);
+      else draft.compact.add(k);
       render();
       return;
     }
@@ -613,7 +592,7 @@ export function createSampleEditor({ roleLabels, lock }) {
       column(s, +b.dataset.axis);
       $("rows")
         .querySelector(
-          '[data-pattern="' + key + '"] [data-axis="' + b.dataset.axis + '"]',
+          `[data-pattern="${key}"] [data-axis="${b.dataset.axis}"]`,
         )
         ?.focus({ preventScroll: true });
       return;
@@ -634,34 +613,35 @@ export function createSampleEditor({ roleLabels, lock }) {
       paint();
       editor(parseIds(b.dataset.members), b, true);
     } else if (b.matches(".file")) {
-      let id = parseIds(b.closest(".line").dataset.ids)[0];
-      if (db.open.has(id)) db.open.delete(id);
-      else db.open.add(id);
+      const id = parseIds(b.closest(".line").dataset.ids)[0];
+      if (draft.open.has(id)) draft.open.delete(id);
+      else draft.open.add(id);
       render();
     }
   };
   $("rows").onchange = (e) => {
-    let ids = parseIds(e.target.closest(".line").dataset.ids);
+    const line = e.target.closest(".line");
+    const ids = parseIds(line.dataset.ids);
     picked.clear();
-    if (e.target.matches("input"))
-      check(
-        ids,
+    if (!e.target.matches("input")) assign(ids, { role: e.target.value });
+    else if (line.matches(".family>.line"))
+      checkFamily(
+        tree.find((f) => f.ids[0] === ids[0]),
         e.target.checked,
-        e.target.closest(".family>.line") ? "family" : "",
       );
-    else assign(ids, e.target.value);
+    else check(ids, e.target.checked);
   };
   $("all").onchange = (e) => {
     picked.clear();
-    check(allIds(), e.target.checked, "all");
+    checkAll(e.target.checked);
   };
 
   $("undo").onclick = restore;
-  $("reset").onclick = () => load(source, mode.toLowerCase(), analyzed);
+  $("reset").onclick = () => load(source, page, analyzed);
   $("rows").addEventListener("pointerover", (e) => {
     const b = e.target.closest("[data-index]");
     if (b && !picked.size && !drag.active)
-      $("note").textContent = rows[+b.dataset.index].file + ".raw";
+      $("note").textContent = rows[+b.dataset.index].raw_stem + ".raw";
   });
   $("rows").addEventListener("pointerout", (e) => {
     if (!drag.active && e.target.closest("[data-index]"))
@@ -711,10 +691,15 @@ export function createSampleEditor({ roleLabels, lock }) {
     load,
     patches,
     get dirty() {
-      return !!db?.history.length;
+      return !!draft.history.length;
     },
     get exportRows() {
-      return rows.map((r, i) => ({ ...source.rows[i], ...values(r) }));
+      return rows.map((r, i) => ({
+        ...source.rows[i],
+        sample_role: r.sample_role,
+        group: r.group,
+        excluded: r.excluded,
+      }));
     },
     setBusy(busy) {
       $("content").inert = busy;
