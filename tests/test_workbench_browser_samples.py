@@ -1238,7 +1238,9 @@ def test_samples_are_chosen_and_given_a_role_from_the_keyboard(
         "Sample 4", timeout=BACKGROUND_JOB_TIMEOUT_MS
     )
     page.locator("#t-samples-edit").click()
-    page.locator("#sample-all").press("Space")
+    expect(page.locator("#sample-editor")).to_be_visible()
+    page.get_by_role("checkbox", name="全選樣本").press("Space")
+    expect(page.locator("#sample-stats")).to_contain_text("分析 4")
     page.get_by_role("button", name="編輯 S3").press("Enter")
     page.locator("#sample-type").press("ArrowDown")
     page.locator("#sample-editForm .primary").press("Enter")
