@@ -214,6 +214,21 @@ def test_selected_injection_replays_its_shift_and_ions(
     expect(result.locator(".mr-tracks")).to_contain_text("RT (min)0.50")
     expect(result.locator(".mr-reading")).to_contain_text("質量偏移 (ppm)+12.00")
 
+    page.set_viewport_size({"width": 1280, "height": 500})
+    chart = checked.get_by_role("slider", name="選擇要看的針")
+    chart.evaluate("node => node.focus()")
+    page.evaluate("scrollTo(0, document.documentElement.scrollHeight)")
+    settle(page)
+    held = page.evaluate("scrollY")
+    assert held > 0
+    watch_position(page, ".ic-numbers")
+    with page.expect_response("**/api/instrument/*"):
+        page.keyboard.press("Home")
+    expect(slider).to_have_value("1")
+    expect(result.locator(".mr-plot .mr-alert")).to_have_count(1)
+    assert len(watched_positions(page)) == 1
+    assert page.evaluate("scrollY") == held
+
 
 def _measurement(path, *, shift=0, level=100, areas=()):
     number = int(path.stem[-1])

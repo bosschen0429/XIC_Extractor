@@ -477,7 +477,7 @@
   function pinSample(id){
     curveUi.pinned=curveUi.pinned===id?null:id;
     if(curveUi.pinned&&!shown(id))showGroup(curveUi.groupOf.get(id),true);
-    applyCurveEmphasis();revealPinnedRow();
+    applyCurveEmphasis();
   }
   function showGroup(name,on){
     if(on)curveUi.hidden.delete(name);else curveUi.hidden.add(name);
@@ -485,9 +485,6 @@
     if(input)input.checked=on;
     if(curveUi.pinned&&!shown(curveUi.pinned))curveUi.pinned=null;
     drawCurveWorkspacePlot();hideCurveTooltip();
-  }
-  function revealPinnedRow(){
-    if(curveUi.pinned)root.querySelector(`.curve-sample-row[data-sample-id="${CSS.escape(curveUi.pinned)}"]`)?.scrollIntoView({block:'nearest'});
   }
   function nearestTrajectoryPoint(event){
     let nearest=null,distance=Infinity;

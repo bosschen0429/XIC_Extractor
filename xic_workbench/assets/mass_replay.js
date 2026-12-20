@@ -376,9 +376,11 @@ function renderView(host, numbers, data) {
   tracks.append(svg, seek, reading, instrument, readout("time", "RT", "min", time));
   host.replaceChildren(tracks);
   numbers.replaceChildren(context, ions, referenceNames(data));
-  const resize = new ResizeObserver(() => {
+  const draw = () => {
     graph = plot(svg, data, flagged, selected);
-  });
+  };
+  draw();
+  const resize = new ResizeObserver(draw);
   resize.observe(svg);
   display(selected);
   return () => resize.disconnect();

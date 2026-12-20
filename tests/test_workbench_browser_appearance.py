@@ -193,6 +193,27 @@ def test_stepping_through_items_keeps_the_page_still(workbench, tmp_path):
         assert len(watched_positions(page)) == 1, selector
 
 
+def test_pinning_a_curve_leaves_the_chart_and_rows_where_they_were(workbench, tmp_path):
+    page = workbench
+    page.set_viewport_size({"width": 1000, "height": 700})
+    report, _ = create_review_batch(tmp_path, sample_count=3, keep_curves=True)
+    _open(page, report)
+    chart = page.locator("#inline-curve-review svg[data-curve-chart]")
+    row = page.locator("#inline-curve-review .curve-sample-row").last
+    chart.scroll_into_view_if_needed()
+    settle(page)
+    before = [chart.bounding_box(), row.bounding_box()]
+    assert before[1]["y"] > 700
+    chart.click()
+    expect(page.locator("#inline-curve-review .is-pinned")).not_to_have_count(0)
+    settle(page)
+    assert [chart.bounding_box(), row.bounding_box()] == before
+    page.keyboard.press("Escape")
+    expect(page.locator("#inline-curve-review .is-pinned")).to_have_count(0)
+    settle(page)
+    assert [chart.bounding_box(), row.bounding_box()] == before
+
+
 def test_targeted_xic_stays_put_whatever_the_sample_note_says(
     workbench, tmp_path, monkeypatch
 ):
