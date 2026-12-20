@@ -172,6 +172,7 @@ export async function listSamples(page, importSequence = false) {
   const spec = samplePages[page];
   if (!$(spec.rawDir).value.trim()) return;
   if (!importSequence) {
+    sampleMetadata.interrupt(page);
     if ($(spec.dll).value.trim()) await sampleMetadata.readHeaders(page);
     else await sampleMetadata.preview(page);
     return;

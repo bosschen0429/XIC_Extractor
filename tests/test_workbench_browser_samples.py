@@ -496,6 +496,42 @@ def test_reload_lists_current_samples_not_the_previous_job(
     assert sorted(opened) == ["A", "B", "C"]
 
 
+def test_choosing_the_folder_again_lists_files_added_during_a_read(
+    workbench, tmp_path, monkeypatch
+):
+    page = workbench
+    install_fake_raw_headers(monkeypatch)
+    raw = tmp_path / "raw"
+    _placeholder_batch(raw, ("A",))
+    held, reads = [], []
+
+    def hold_the_first_listing(route):
+        reads.append(route.request.post_data_json["raw_dir"])
+        if len(reads) == 1:
+            held.append((route, route.fetch()))
+        else:
+            route.continue_()
+
+    page.route("**/api/samples/read", hold_the_first_listing)
+    page.reload()
+    deadline = time.monotonic() + 10
+    while not held and time.monotonic() < deadline:
+        page.wait_for_timeout(50)
+    route, listed_before = held.pop()
+    assert [row["raw_stem"] for row in listed_before.json()["samples"]] == ["A"]
+
+    _placeholder_batch(raw, ("A", "B"))
+    page.evaluate(
+        """async () => {
+        const {listSamples} = await import('/assets/analysis_samples.js');
+        listSamples('targeted');
+    }"""
+    )
+    route.fulfill(response=listed_before)
+    expect(page.locator("#t-role-summary")).to_have_text("Sample 2")
+    assert reads == [str(raw)] * 2
+
+
 def test_raw_folder_typed_for_targeted_opens_untargeted_on_it(
     workbench, config_dir, tmp_path, monkeypatch
 ):
