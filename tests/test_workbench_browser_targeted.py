@@ -157,10 +157,12 @@ def test_the_question_chip_narrows_the_samples_to_the_ones_to_check(
     page = workbench
     _open(page, write_review_workbook(tmp_path / "result.xlsx"))
     chip = page.locator(".tgr-chip")
+    unpressed = chip.evaluate("node => getComputedStyle(node).backgroundColor")
 
     chip.click()
 
     expect(chip).to_have_attribute("aria-pressed", "true")
+    expect(chip).not_to_have_css("background-color", unpressed)
     expect(page.locator(".tgr-row")).to_have_text([re.compile(COUNTED_SAMPLE)])
     chip.click()
     expect(page.locator(".tgr-row")).to_have_count(len(SAMPLES))
