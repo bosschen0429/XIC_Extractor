@@ -14,6 +14,8 @@
   };
   const number = value => value == null ? '—' : Number(value.toPrecision(7)).toLocaleString('en-US');
   const mz4 = value => value.toFixed(4);
+  const rawIntensity = value => value.toLocaleString('en-US', {maximumSignificantDigits: 9});
+  const precursorBasis = source => ({parent_ms1:'parent MS1', scan_precursor:'scan precursor', scan_monoisotopic:'monoisotopic precursor'}[source] || source);
   const percent = ratio => {
     const value = ratio * 100;
     return value.toLocaleString('en-US', {maximumFractionDigits: value > 0 && value < 10 ? 1 : 0});
@@ -66,6 +68,15 @@
     let lo = 0, hi = values.length - 1;
     while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (values[mid] < target) lo = mid; else hi = mid; }
     return Math.abs(values[lo] - target) <= Math.abs(values[hi] - target) ? lo : hi;
+  }
+  function distanceToLine(points, at) {
+    let least = Infinity;
+    for (let i = 0; i < points.length; i++) {
+      const a = points[Math.max(0, i - 1)], b = points[i], dx = b.x - a.x, dy = b.y - a.y;
+      const along = Math.max(0, Math.min(1, ((at.x - a.x) * dx + (at.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
+      least = Math.min(least, Math.hypot(at.x - a.x - along * dx, at.y - a.y - along * dy));
+    }
+    return least;
   }
   function mount(container, item, {renderXic, onRequestXic}) {
     const saved = item.delta_mass, root = node('section', undefined, 'dm-review');
@@ -370,9 +381,9 @@
         const row = node('span', undefined, active ? 'dm-tip-row is-active' : 'dm-tip-row');
         const id = node('span', undefined, 'dm-tip-id'), name = labelFor(c.position_label);
         id.append(swatch(c.position_index, 14), document.createTextNode(name));
-        row.append(id, node('span', `${scanRt === rt ? '' : `RT ${number(scanRt)} · `}${scientific(intensity)}`));
+        row.append(id, node('span', `${scanRt === rt ? '' : `RT ${number(scanRt)} · `}${rawIntensity(intensity)}`));
         rows.push(row);
-        plain.push(`${name}: RT ${number(scanRt)} · ${scientific(intensity)}`);
+        plain.push(`${name}: RT ${number(scanRt)} · ${rawIntensity(intensity)}`);
       });
 
       if (anchorX == null) {
@@ -436,24 +447,28 @@
 
       const visibleCurves = item.curves.map(c => {
         const scans = c.raw_rts.map((rt, i) => ({rt, intensity: c.raw_intensities[i]})).filter(s => s.rt >= lo && s.rt <= hi);
-        return {position: c.position_index, scans, rts: scans.map(s => s.rt)};
+        const line = [...svg.querySelectorAll('polyline')].find(p => p.dataset.positionLabel === c.position_label);
+        return {position: c.position_index, label: c.position_label, scans, rts: scans.map(s => s.rt), points: Array.from(line?.points || [], ({x, y}) => ({x, y}))};
       }).filter(c => c.scans.length);
       function probe(event) {
         const at = new DOMPoint(event.clientX, event.clientY).matrixTransform(svg.getScreenCTM().inverse());
         if (at.x < +d.chartLeft || at.x > +d.chartLeft + +d.chartWidth || at.y < top || at.y > bottom) return null;
         const target = lo + (at.x - +d.chartLeft) / +d.chartWidth * (hi - lo);
-        let found = null, minGap = Infinity;
-        for (const {position, scans, rts} of visibleCurves) {
-          const scan = scans[nearest(rts, target)], gap = Math.abs(at.y - y(scan.intensity));
-          if (gap < minGap) { minGap = gap; found = {rt: scan.rt, position}; }
+        let found = visibleCurves.find(c => c.label === event.target.dataset.positionLabel), minGap = Infinity;
+        if (!found) for (const curve of visibleCurves) {
+          const gap = distanceToLine(curve.points, at);
+          if (gap < minGap) { minGap = gap; found = curve; }
         }
-        return found;
+        return found && {rt: found.rts[nearest(found.rts, target)], position: found.position};
       }
 
       svg.addEventListener('click', event => {
         const marker = event.target.closest('[data-ms2-scan]');
         if (marker) {
-          selectMatch(activeAnswer.matches.findIndex(m => m.scan_number === Number(marker.dataset.ms2Scan)));
+          const current = activeMatch(), scanNumber = Number(marker.dataset.ms2Scan);
+          if (scanNumber === current.scan_number) return;
+          const matches = activeAnswer.matches, onScan = matches.filter(m => m.scan_number === scanNumber);
+          selectMatch(matches.indexOf(onScan.find(m => m.position_label === current.position_label) || onScan[0]));
           return;
         }
         const hit = probe(event);
@@ -463,7 +478,8 @@
         const marker = event.target.closest('[data-ms2-scan]');
         if (marker) {
           const scan = scans.find(s => s.scan_number === Number(marker.dataset.ms2Scan));
-          showTooltipAt([node('strong', `MS2 #${scan.scan_number}`), node('span', `RT ${number(scan.rt_min)} min · m/z ${mz4(scan.precursor_mz)}`)], event.clientX, event.clientY);
+          showTooltipAt([node('strong', `MS2 #${scan.scan_number}`), node('span', `RT ${number(scan.rt_min)} min`),
+            ...activeAnswer.matches.filter(m => m.scan_number === scan.scan_number).map(m => node('span', `${labelFor(m.position_label)} · ${mz4(m.precursor_mz)} → ${mz4(m.product_mz)}`))], event.clientX, event.clientY);
           return;
         }
         const hit = probe(event);
@@ -503,7 +519,12 @@
       if (!match) return;
       const count = activeAnswer.matches.length, scan = scanFor(match);
       ms2Heading.textContent = `${labelFor(match.position_label)} · NL ${mz4(match.observed_loss_da)} Da`;
-      ms2Meta.textContent = `#${match.scan_number}${scan ? ` · ${scan.rt_min.toFixed(2)} min` : ''}`;
+      const recorded = scan && mz4(scan.precursor_mz), precursor = mz4(match.precursor_mz);
+      ms2Meta.textContent = [
+        `${precursor}（${precursorBasis(match.reference_source)}） → ${mz4(match.product_mz)}`,
+        ...(recorded && recorded !== precursor ? [`scan 記錄前驅 ${recorded}`] : []),
+        `#${match.scan_number}`, ...(scan ? [`${scan.rt_min.toFixed(2)} min`] : []),
+      ].join(' · ');
       supportNav.hidden = count < 2;
       supportIndex.textContent = `${matchCursor + 1} / ${count}`;
       previous.disabled = matchCursor === 0;
@@ -562,8 +583,8 @@
           ty = box.top + py * scaleX;
         }
         const isProd = mz === match.product_mz;
-        const detail = `${scientific(intensity)}${isProd ? ` · NL 產物 (${number(match.product_base_ratio * 100)}%)` : ''}`;
-        showTooltipAt([node('strong', `m/z ${mz4(mz)}`), node('span', detail)], tx, ty, `m/z ${mz} · 原始強度 ${scientific(intensity)}`);
+        const detail = `${rawIntensity(intensity)}${isProd ? ` · NL 產物 (${number(match.product_base_ratio * 100)}%)` : ''}`;
+        showTooltipAt([node('strong', `m/z ${mz4(mz)}`), node('span', detail)], tx, ty, `m/z ${mz} · 原始強度 ${rawIntensity(intensity)}`);
       }
 
       svg.addEventListener('pointermove', event => {

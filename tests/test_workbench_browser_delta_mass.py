@@ -100,7 +100,7 @@ def test_reopen_delta_mass_folder_and_read_only_the_requested_candidate(
     expect(review.locator(".dm-tooltip")).to_be_visible()
     expect(review.locator(".dm-tooltip")).to_contain_text("RT 2 min")
     expect(review.locator(".dm-tooltip")).to_contain_text("partner")
-    expect(review.locator(".dm-tooltip")).to_contain_text("2.03E+02")
+    expect(review.locator(".dm-tooltip")).to_contain_text("203")
     pattern = review.locator(".dm-pattern")
     top = pattern.bounding_box()["y"]
     review.locator(".dm-stick").nth(1).click()

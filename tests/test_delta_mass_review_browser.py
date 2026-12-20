@@ -8,6 +8,7 @@ import pytest
 from playwright.sync_api import expect
 
 from tests.delta_mass_review_fixtures import (
+    nl_review_fixture,
     review_fixture,
     review_payload,
     write_nl_review,
@@ -17,6 +18,7 @@ from tests.xic_inspector_html_fixtures import INSPECTOR_JS
 from xic_extractor.configuration.cid_nl_profile import NeutralLossProfile
 from xic_extractor.diagnostics.delta_mass_review_data import (
     DeltaMassReview,
+    NlMatch,
     NlPositionResult,
     NlReadError,
     write_delta_mass_review,
@@ -158,7 +160,9 @@ def test_nl_result_opens_exact_support_without_scan_search(review_page, tmp_path
         "data-nl-product-mz", "60"
     )
     expect(heading).to_have_text("M · NL 40.0000 Da")
-    expect(root.locator(".dm-ms2-meta")).to_have_text("#11 · 1.90 min")
+    expect(root.locator(".dm-ms2-meta")).to_have_text(
+        "100.0000（scan precursor） → 60.0000 · #11 · 1.90 min"
+    )
     expect(root.locator("[data-nl-product-label]")).to_have_text("NL 產物 60.0000")
     expect(root.locator("[data-nl-leader]")).to_have_count(1)
     for width in (420, 1915):
@@ -228,6 +232,81 @@ def test_pinning_works_from_chart_bar_and_keyboard(review_page, tmp_path):
 
     _positions(root).nth(2).press("Enter")
     expect(pinned).to_have_attribute("data-position-name", "third")
+
+
+def test_a_click_pins_the_curve_drawn_under_the_pointer(review_page, tmp_path):
+    """At RT 1.94 the drawn lines are at 52/104/156; scan 1.9 has 20/40/60."""
+    root = _open(review_page, tmp_path)
+    pinned = root.locator(".dm-stick[aria-pressed='true']")
+    for name, intensity in (("M", 52), ("partner", 104), ("third", 156)):
+        x, y = root.locator(".dm-xic svg").evaluate(
+            """(svg, intensity) => {
+                const d = svg.dataset, at = new DOMPoint(
+                    +d.chartLeft + (1.94 - d.domainStart)
+                        / (d.domainEnd - d.domainStart) * d.chartWidth,
+                    +d.chartTop + (1 - intensity / d.signalHigh) * d.chartHeight
+                ).matrixTransform(svg.getScreenCTM());
+                return [at.x, at.y];
+            }""",
+            intensity,
+        )
+        review_page.mouse.click(x, y)
+        expect(pinned).to_have_attribute("data-position-name", name)
+        expect(root.locator(".dm-tooltip strong")).to_have_text("RT 1.9 min")
+
+
+def test_a_scan_supporting_two_positions_keeps_the_chosen_match(review_page, tmp_path):
+    candidate = nl_review_fixture().candidates[0]
+    first, partner, third = candidate.neutral_losses
+    match = NlMatch(11, 103.5, 63.5, 1.0, 40.0, 0.0, "parent_ms1", "supported")
+    candidate = replace(
+        candidate,
+        spectra=(
+            replace(
+                candidate.spectra[0],
+                mz=(60.0, 63.5, 90.0),
+                intensity=(20.0, 9.0, 100.0),
+            ),
+            candidate.spectra[1],
+        ),
+        neutral_losses=(
+            first,
+            replace(partner, status="supported", matches=(match,)),
+            third,
+        ),
+    )
+    root = _mount_candidate(review_page, tmp_path, candidate)
+    heading, meta = root.locator(".dm-nl-measurement"), root.locator(".dm-ms2-meta")
+    _answer(root).click()
+    root.get_by_role("button", name="下一筆支持").click()
+    expected = (
+        "103.5000（parent MS1） → 63.5000 · scan 記錄前驅 100.0000 · #11 · 1.90 min"
+    )
+    expect(heading).to_have_text("partner · NL 40.0000 Da")
+    expect(meta).to_have_text(expected)
+
+    marker = root.locator(".dm-xic rect[data-ms2-scan='11']")
+    marker.hover()
+    tooltip = root.locator(".dm-tooltip")
+    expect(tooltip).to_contain_text("M · 100.0000 → 60.0000")
+    expect(tooltip).to_contain_text("partner · 103.5000 → 63.5000")
+    marker.click()
+    expect(heading).to_have_text("partner · NL 40.0000 Da")
+    expect(meta).to_have_text(expected)
+
+
+def test_the_readout_tells_neighbouring_intensities_apart(review_page, tmp_path):
+    candidate = review_fixture().candidates[0]
+    first, *rest = candidate.positions
+    raw = (0.0, 828541.0, 829175.6875, 20.0, 0.0)
+    candidate = replace(candidate, positions=(replace(first, raw_intensity=raw), *rest))
+    root = _mount_candidate(review_page, tmp_path, candidate)
+    chart, tooltip = root.locator(".dm-xic svg"), root.locator(".dm-tooltip")
+    chart.focus()
+    chart.press("ArrowRight")
+    expect(tooltip).to_contain_text("828,541")
+    chart.press("ArrowRight")
+    expect(tooltip).to_contain_text("829,175.688")
 
 
 def test_the_candidate_peak_fills_the_chart_and_its_surroundings_are_one_click_away(
@@ -427,7 +506,7 @@ def test_positions_share_a_scale_and_keep_original_scan_values(review_page, tmp_
     expect(root.locator(".dm-tooltip")).to_be_visible()
     expect(root.locator(".dm-tooltip")).to_contain_text("RT 1.9 min")
     expect(root.locator(".dm-tooltip")).to_contain_text("partner")
-    expect(root.locator(".dm-tooltip")).to_contain_text("4.00E+01")
+    expect(root.locator(".dm-tooltip")).to_contain_text("partner40")
     assert not requests
 
 
