@@ -43,8 +43,20 @@
     const charts = node('div', undefined, 'tx-charts'); review.append(charts);
     let item, sample, rtWindow;
     const traces = () => item.curves.filter(curve => curve.sample_id === sample);
-    const extent = () => [Math.min(...traces().map(c => c.raw_rts[0])), Math.max(...traces().map(c => c.raw_rts[c.raw_rts.length - 1]))];
+    const extent = () => {
+      const current = traces().filter(c => c.raw_rts.length > 0);
+      if (!current.length) return null;
+      return [Math.min(...current.map(c => c.raw_rts[0])), Math.max(...current.map(c => c.raw_rts[c.raw_rts.length - 1]))];
+    };
     function setWindow(value) {
+      if (!value || !finite(value[0]) || !finite(value[1]) || value[0] >= value[1]) {
+        rtWindow = null;
+        start.value = '';
+        end.value = '';
+        start.setCustomValidity('');
+        draw();
+        return;
+      }
       rtWindow = value;
       start.value = String(Number(value[0].toFixed(4)));
       end.value = String(Number(value[1].toFixed(4)));
@@ -53,6 +65,7 @@
     }
     function draw() {
       charts.replaceChildren();
+      if (!rtWindow) return;
       const width = Math.max(300, root.clientWidth - 34), height = 200;
       const [lo, hi] = rtWindow, left = 58, right = width - 14, top = 14, bottom = height - 30;
       const x = value => left + (value - lo) / (hi - lo) * (right - left);

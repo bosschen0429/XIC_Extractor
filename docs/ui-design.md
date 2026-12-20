@@ -67,7 +67,9 @@ the same problem across the rest of the view, and leave unrelated layout alone.
 
 ## Styling And Themes
 
-Choose style tokens by semantic role rather than current colour; extend owning
+Choose style tokens by semantic role rather than current colour
+(`scripts/check_frontend_assets.py` rejects raw hex outside token definitions
+and undefined `var(--...)` tokens); extend owning
 definitions and fallbacks instead of borrowing unrelated tokens. Build
 hierarchy by stepping surface lightness and dimming secondary text before
 adding borders, size or weight, keeping secondary values readable for repeat

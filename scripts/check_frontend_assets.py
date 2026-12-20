@@ -20,6 +20,14 @@ CSS_REFERENCE = re.compile(
     r"""|\burl\(\s*(?P<url>"[^"]*"|'[^']*'|[^)]+?)\s*\)|"[^"]*"|'[^']*'""",
     re.IGNORECASE | re.DOTALL,
 )
+CSS_STRIP_NON_CODE = re.compile(
+    r"""/\*.*?\*/|\burl\(\s*(?:"[^"]*"|'[^']*'|[^)]+?)\s*\)|"[^"]*"|'[^']*'""",
+    re.IGNORECASE | re.DOTALL,
+)
+CSS_CUSTOM_PROP_DEF = re.compile(r"(--[a-zA-Z0-9_-]+)\s*:")
+CSS_VAR_USE = re.compile(r"\bvar\(\s*(--[a-zA-Z0-9_-]+)\s*(?P<fallback>,)?")
+CSS_HEX_COLOR = re.compile(r"(?<![a-zA-Z0-9_-])#[0-9a-fA-F]{3,8}\b")
+CSS_DECLARATION_CHUNK = re.compile(r"[^{};]+")
 ASSET_FETCH = re.compile(r"""\bfetch\s*\(\s*["'](/assets/[^"']+)["']""")
 JAVASCRIPT = """
 import { readFileSync } from "node:fs";
@@ -156,6 +164,55 @@ class PageAssets(HTMLParser):
         return path
 
 
+def check_css_tokens(stylesheets: dict[str, str]) -> list[str]:
+    """Require CSS vars to resolve and reject raw hex outside token defs."""
+    defined: set[str] = set()
+    cleaned: dict[str, str] = {}
+    for route, source in stylesheets.items():
+        stripped = CSS_STRIP_NON_CODE.sub(
+            lambda match: "\n" * match.group(0).count("\n"), source
+        )
+        cleaned[route] = stripped
+        defined.update(CSS_CUSTOM_PROP_DEF.findall(stripped))
+    problems: list[tuple[str, int, str]] = []
+    for route, stripped in sorted(cleaned.items()):
+        for match in CSS_VAR_USE.finditer(stripped):
+            token = match.group(1)
+            if match.group("fallback") is None and token not in defined:
+                line_number = stripped.count("\n", 0, match.start()) + 1
+                problems.append(
+                    (
+                        route,
+                        line_number,
+                        f"{route}:{line_number}: undefined CSS token {token}",
+                    )
+                )
+        for chunk in CSS_DECLARATION_CHUNK.finditer(stripped):
+            if chunk.end() < len(stripped) and stripped[chunk.end()] == "{":
+                continue
+            raw = chunk.group(0)
+            trimmed = raw.lstrip()
+            if not trimmed or trimmed.startswith("--") or ":" not in trimmed:
+                continue
+            colon_index = raw.find(":")
+            value = raw[colon_index + 1 :]
+            value_offset = chunk.start() + colon_index + 1
+            for hex_match in CSS_HEX_COLOR.finditer(value):
+                line_number = (
+                    stripped.count("\n", 0, value_offset + hex_match.start()) + 1
+                )
+                problems.append(
+                    (
+                        route,
+                        line_number,
+                        f"{route}:{line_number}: raw hex color {hex_match.group(0)} "
+                        "outside a semantic CSS token definition",
+                    )
+                )
+    problems.sort(key=lambda item: (item[0], item[1], item[2]))
+    return [message for _, _, message in problems]
+
+
 def main() -> int:
     node = shutil.which("node")
     if node is None:
@@ -163,6 +220,7 @@ def main() -> int:
     assets = mounted_assets()
     sources = {}
     pages = {}
+    stylesheets: dict[str, str] = {}
     unlinked_styles = {route for route, path in assets.items() if path.suffix == ".css"}
     for route, path in sorted(assets.items()):
         if path.suffix not in SOURCE_EXTENSIONS:
@@ -176,6 +234,7 @@ def main() -> int:
             pages[route] = page.scripts
             unlinked_styles.difference_update(page.linked)
         elif path.suffix == ".css":
+            stylesheets[route] = source
             for match in CSS_REFERENCE.finditer(source):
                 if value := match["import"] or match["url"]:
                     reference = check_reference(
@@ -187,6 +246,9 @@ def main() -> int:
             sources[route] = source
     if unlinked_styles:
         raise ValueError(f"stylesheet not linked: {', '.join(sorted(unlinked_styles))}")
+    css_problems = check_css_tokens(stylesheets)
+    if css_problems:
+        raise ValueError("\n".join(css_problems))
     for route, source in sources.items():
         for match in ASSET_FETCH.finditer(source):
             check_reference(assets, route, match[1])

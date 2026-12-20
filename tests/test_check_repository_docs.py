@@ -82,3 +82,32 @@ def test_markdown_naming_a_retired_document_is_reported(tmp_path: Path) -> None:
         "docs/a.md: names missing document -> docs/agent/retired.md",
         "docs/a.md: names missing document -> decision-policy.md",
     ]
+
+
+def test_issue_template_labels_must_be_declared_in_triage_labels(
+    tmp_path: Path,
+) -> None:
+    root = _repo(
+        tmp_path,
+        {
+            "docs/agent/triage-labels.md": (
+                "| Label | Meaning |\n"
+                "| --- | --- |\n"
+                "| `needs-triage` | triage |\n"
+                "| `needs-info` | info |\n"
+            ),
+            ".github/ISSUE_TEMPLATE/ok.yml": "name: Ok\nlabels:\n  - needs-triage\n",
+            ".github/ISSUE_TEMPLATE/str.yml": "name: Str\nlabels: needs-info\n",
+            ".github/ISSUE_TEMPLATE/bad.yml": (
+                "name: Bad\nlabels:\n  - needs-triage\n  - custom-typo\n  - no\n"
+            ),
+            ".github/ISSUE_TEMPLATE/config.yml": "blank_issues_enabled: false\n",
+        },
+    )
+
+    assert docs_check.check(root) == [
+        ".github/ISSUE_TEMPLATE/bad.yml: label 'custom-typo' "
+        "is not declared in docs/agent/triage-labels.md",
+        ".github/ISSUE_TEMPLATE/bad.yml: label 'no' "
+        "is not declared in docs/agent/triage-labels.md",
+    ]

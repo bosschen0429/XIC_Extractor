@@ -562,3 +562,68 @@ forbidden_modules = [
     "xic_extractor.discovery.delta_mass_pipeline",
 ]
 allow_indirect_imports = false
+
+[[tool.importlinter.contracts]]
+id = "spectra-stays-pure"
+name = "Spectra models and in-memory math do not acquire RAW, schedule workers, or write outputs"
+type = "forbidden"
+source_modules = ["xic_extractor.spectra"]
+forbidden_modules = [
+    "xic_extractor.raw.reader",
+    "xic_extractor.raw.source_binding",
+    "xic_extractor.raw.sequence",
+    "xic_extractor.output",
+    "xic_extractor.applications",
+    "xic_extractor.execution",
+]
+allow_indirect_imports = false
+
+[[tool.importlinter.contracts]]
+id = "samples-stays-inner"
+name = "Sample metadata and injection timeline stay free of RAW acquisition, alignment, discovery, and output"
+type = "forbidden"
+source_modules = ["xic_extractor.samples"]
+forbidden_modules = [
+    "xic_extractor.raw.reader",
+    "xic_extractor.raw.source_binding",
+    "xic_extractor.raw.sequence",
+    "xic_extractor.alignment",
+    "xic_extractor.discovery",
+    "xic_extractor.output",
+    "xic_extractor.applications",
+    "xic_extractor.extraction",
+    "xic_extractor.untargeted_execution",
+]
+allow_indirect_imports = false
+
+[[tool.importlinter.contracts]]
+id = "exclusion-list-independent"
+name = "DDA exclusion list stays independent of untargeted discovery, alignment, and applications"
+type = "forbidden"
+source_modules = ["xic_extractor.exclusion_list"]
+forbidden_modules = [
+    "xic_extractor.alignment",
+    "xic_extractor.discovery",
+    "xic_extractor.untargeted_execution",
+    "xic_extractor.applications",
+]
+allow_indirect_imports = false
+
+[[tool.importlinter.contracts]]
+id = "inspector-stays-readonly"
+name = "Inspector review does not import writers, pipelines, or execution"
+type = "forbidden"
+source_modules = ["xic_inspector"]
+forbidden_modules = [
+    "xic_extractor.output.alignment",
+    "xic_extractor.output.excel_pipeline",
+    "xic_extractor.alignment_explanation.writer",
+    "xic_extractor.applications",
+    "xic_extractor.execution",
+    "xic_extractor.extraction",
+    "xic_extractor.untargeted_execution",
+]
+allow_indirect_imports = false
+ignore_imports = [
+    "xic_inspector.targeted_curves -> xic_extractor.acquisition.review_xics",
+]

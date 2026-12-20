@@ -9,6 +9,7 @@
   --decor: rgb(21 94 117 / 28%);
   --decor-glow: 0%;
   --on-accent: #ffffff;
+  --on-danger: #ffffff;
   --lc: #5b48b0;
   --shadow-sm: 0 1px 2px rgb(16 28 26 / 5%);
   --shadow-md: 0 6px 20px rgb(16 28 26 / 8%);
@@ -42,6 +43,7 @@
   --decor: rgb(163 194 239 / 16%);
   --decor-glow: 60%;
   --on-accent: #0f1c2e;
+  --on-danger: #2a1418;
   --lc: #a78bfa;
   --shadow-sm: 0 1px 2px rgb(0 0 0 / 30%);
   --shadow-md: 0 8px 24px rgb(0 0 0 / 35%);
@@ -215,16 +217,13 @@ summary:focus-visible {
 .danger-button {
   border-color: var(--danger);
   background: var(--danger);
-  color: #fff;
-}
-:root[data-theme="dark"] .danger-button {
-  color: #2a1418;
+  color: var(--on-danger);
 }
 .danger-button:hover {
   border-color: var(--danger);
   background: var(--danger);
   filter: brightness(1.08);
-  color: #fff;
+  color: var(--on-danger);
 }
 .icon-button {
   width: 2.125rem;

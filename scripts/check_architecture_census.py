@@ -38,6 +38,8 @@ def validate_repository(repo_root: Path) -> list[str]:
         validate_sources(repo_root, tracked)
         + validate_documented_code_names(repo_root, tracked)
         + validate_frozen_entrypoints(repo_root)
+        + validate_docs_root(tracked)
+        + validate_no_local_paths(repo_root, tracked)
     )
 
 
@@ -384,6 +386,62 @@ DOCUMENTED_CODE_NAME_DOCS = ("docs/product/", "docs/user/")
 CODE_NAME_SOURCE_SUFFIXES = frozenset(
     {".py", ".js", ".html", ".css", ".toml", ".json", ".yml", ".yaml", ".csv", ".tsv"}
 )
+ALLOWED_DOCS_ROOT_FILES = frozenset({"project-layout.md", "ui-design.md"})
+LOCAL_USER_HOME_PATH = re.compile(
+    r"(?<![A-Za-z0-9_])(?:[A-Za-z]:[/\\]+Users[/\\]+[A-Za-z0-9._-]+[/\\]+[^\s\"'`<>|]+|"
+    r"/(?:Users|home)/[A-Za-z0-9._-]+/[^\s\"'`<>|]+)"
+)
+PRIVATE_RAW_DIRS = ("local_raw_samples", "local_validation_raw")
+TEXT_SCAN_SUFFIXES = frozenset(
+    {
+        ".py",
+        ".md",
+        ".js",
+        ".css",
+        ".html",
+        ".toml",
+        ".json",
+        ".yml",
+        ".yaml",
+        ".txt",
+        ".rules",
+        ".spec",
+        ".ps1",
+        ".sh",
+        ".example",
+    }
+)
+
+
+def validate_docs_root(tracked: Sequence[Path]) -> list[str]:
+    """Keep docs/ root limited to top-level reference guides."""
+    return sorted(
+        f"{path.as_posix()}: unexpected file at docs/ root; "
+        "move into a docs/ subdirectory"
+        for path in tracked
+        if len(path.parts) == 2
+        and path.parts[0] == "docs"
+        and path.parts[1] not in ALLOWED_DOCS_ROOT_FILES
+    )
+
+
+def validate_no_local_paths(repo_root: Path, tracked: Sequence[Path]) -> list[str]:
+    """Reject machine-local user-home paths in tracked text files."""
+    problems: list[str] = []
+    for path in tracked:
+        if path.suffix.lower() not in TEXT_SCAN_SUFFIXES:
+            continue
+        try:
+            text = (repo_root / path).read_text(encoding="utf-8")
+        except OSError, UnicodeDecodeError:
+            continue
+        for line_number, line in enumerate(text.splitlines(), start=1):
+            for match in LOCAL_USER_HOME_PATH.finditer(line):
+                problems.append(
+                    f"{path.as_posix()}:{line_number}: "
+                    f"machine-local path {match.group(0)}"
+                )
+    return problems
 
 
 def validate_documented_code_names(
@@ -441,6 +499,14 @@ def validate_sources(repo_root: Path, paths: Sequence[Path]) -> list[str]:
                 continue
             if package == "tests":
                 problems.extend(_test_source_boundary_problems(tree, relative_path))
+                for node in ast.walk(tree):
+                    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                        for private_dir in PRIVATE_RAW_DIRS:
+                            if private_dir in node.value:
+                                problems.append(
+                                    f"{path_key}:{node.lineno}: default test must not "
+                                    f"reference private RAW directory {private_dir!r}"
+                                )
             if package in REPOSITORY_ROOTS:
                 if path_key != PPM_ARITHMETIC_OWNER:
                     problems.extend(_ppm_problems(tree, path_key))
