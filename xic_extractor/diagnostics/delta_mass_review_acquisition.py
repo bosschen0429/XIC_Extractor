@@ -28,7 +28,6 @@ from xic_extractor.discovery.delta_mass_neutral_loss import (
     assess_neutral_losses,
     read_neutral_loss_evidence,
 )
-from xic_extractor.discovery.settings import DiscoverySettings
 from xic_extractor.discovery.store import DISCOVERY_ARTIFACT_NAME
 from xic_extractor.evidence.pt_envelope import EnvelopeTrace, compare_pt_envelope
 from xic_extractor.presets.apply import apply_to_discovery
@@ -46,13 +45,11 @@ def acquire_delta_mass_review(
     dll_directory: Path,
     padding_min: float = 2.0,
     nl_preset: str | None = None,
-    use_method_nl: bool = False,
 ) -> DeltaMassReview:
     """Read each selected RAW once; batch XICs and merge overlapping MS2 windows.
 
-    MS2 is read only for an NL preset, or with ``use_method_nl`` for the neutral
-    loss the saved method names. It is retained solely as evidence for the
-    unchanged candidate-level NL assessment.
+    Without an NL preset only XICs are acquired. MS2 is retained solely as
+    evidence for the unchanged candidate-level NL assessment.
     """
     if not math.isfinite(padding_min) or padding_min <= 0:
         raise ValueError("padding_min must be positive and finite")
@@ -61,19 +58,12 @@ def acquire_delta_mass_review(
         candidate_ids=candidate_ids,
         padding_min=padding_min,
         include_mass_results=True,
-        include_nl_features=nl_preset is not None or use_method_nl,
+        include_nl_features=nl_preset is not None,
     )
     selected = saved.review.candidates
     if not selected:
         raise ValueError("No saved Delta Mass candidates to review")
-    method_loss = selected[0].nl_loss if use_method_nl else None
-    nl_settings = (
-        apply_to_discovery(load_preset(nl_preset))
-        if nl_preset
-        else DiscoverySettings(neutral_loss_profiles=(method_loss,))
-        if method_loss
-        else None
-    )
+    nl_settings = apply_to_discovery(load_preset(nl_preset)) if nl_preset else None
     by_sample: dict[str, list[ReviewCandidate]] = defaultdict(list)
     for candidate in selected:
         by_sample[candidate.sample_stem].append(candidate)

@@ -25,7 +25,6 @@
     return pct.toLocaleString('en-US', {maximumFractionDigits: pct > 0 && pct < 10 ? 1 : 0});
   };
   const relExact = ratio => (ratio * 100).toLocaleString('en-US', {maximumFractionDigits: 1});
-  const DIMMED = '0.38';
   const color = index => `var(--dm-series-${Math.min(index + 1, 4)})`;
   const dash = index => index === 0 ? '' : index === 1 ? '7 4' : index === 2 ? '2 3' : `${index * 3} 4 2 4`;
   const positionName = (saved, label) => {
@@ -91,7 +90,7 @@
     wrap.dataset.envObserved = relExact(observed);
     wrap.dataset.envExpected = relExact(expected);
     wrap.dataset.envDiff = diffText;
-    const svg = mark('svg', {viewBox:`0 0 ${W} ${H}`, height:H, preserveAspectRatio:'none', class:'dm-env-svg', 'aria-hidden':'true'});
+    const svg = mark('svg', {viewBox:`0 0 ${W} ${H}`, width:W, height:H, class:'dm-env-svg', 'aria-hidden':'true'});
     svg.append(mark('line', {x1:0, x2:W, y1:barY + barH / 2, y2:barY + barH / 2, class:'dm-env-guide'}));
     svg.append(mark('path', {d:`M0,${barY} H${ex.toFixed(1)} V${barY + barH} H0 Z`, class:under ? 'dm-env-expected is-under' : 'dm-env-expected'}));
     svg.append(mark('path', {d:`M0,${barY} H${(ox - r).toFixed(1)} A${r},${r} 0 0 1 ${ox.toFixed(1)},${barY + r} V${barY + barH - r} A${r},${r} 0 0 1 ${(ox - r).toFixed(1)},${barY + barH} H0 Z`, fill:color(index), class:'dm-env-actual'}));
@@ -108,6 +107,7 @@
     const labelFor = label => positionName(saved, label);
     const nlResults = saved.neutral_losses || [];
     const charge = saved.charge || 1;
+    root.tabIndex = -1;
     container.replaceChildren(root);
     root.addEventListener('change', event => event.stopPropagation());
 
@@ -117,7 +117,7 @@
     if (saved.status !== 'candidate') {
       headMain.append(node('span', rejectText(saved), 'dm-badge dm-badge-warn'));
     }
-    if (saved.nl_status && !findings(saved).length) {
+    if (saved.nl_status && !nlResults.length) {
       const loss = saved.nl_loss ? `${saved.nl_loss.tag} · ${mass(saved.nl_loss.neutral_loss_da)} Da：` : '';
       const badgeCls = saved.nl_status === 'supported'
         ? 'dm-badge dm-badge-ok'
@@ -129,6 +129,10 @@
       headMain.append(nlChip);
     }
     const headActions = node('div', undefined, 'dm-head-actions');
+    const unpinBtn = node('button', '解除聚焦 ×', 'dm-unpin');
+    unpinBtn.type = 'button';
+    unpinBtn.hidden = true;
+    headActions.append(unpinBtn);
     if (saved.can_read_xic && onRequestXic) {
       const read = node('button', '讀取 XIC', 'primary dm-read-btn');
       read.type = 'button';
@@ -140,14 +144,7 @@
     root.append(head);
 
     const chart = node('div', undefined, 'svg-container dm-xic');
-    const unpinBtn = node('button', '解除聚焦 ×', 'dm-unpin');
-    unpinBtn.type = 'button';
-    unpinBtn.hidden = true;
-    if (!saved.can_read_xic) {
-      const chartArea = node('div', undefined, 'dm-chart-area');
-      chartArea.append(chart, unpinBtn);
-      root.append(chartArea);
-    }
+    if (!saved.can_read_xic) root.append(chart);
 
     const envelope = saved.envelope;
     const envelopeAvailable = envelope?.status === 'available';
@@ -180,7 +177,7 @@
     }
 
     const supportButtons = [];
-    const positionRows = [], positionButtons = [];
+    const positionRows = [];
     const posWrap = node('div', undefined, 'dm-pos-scroll');
     const posTable = node('table', undefined, 'dm-pos-table');
     posTable.setAttribute('aria-label', 'Delta Mass 位置');
@@ -214,23 +211,16 @@
       const hasCurve = Boolean(item.curves[index]?.raw_rts.length);
 
       const tdName = node('td', undefined, 'dm-pos-name');
-      const id = node(hasCurve ? 'button' : 'span', undefined, hasCurve || saved.can_read_xic ? 'dm-pos-id' : 'dm-pos-id is-missing');
-      id.append(swatch(index), node('span', name, 'dm-pos-label'));
-      tdName.append(id);
-      if (hasCurve) {
-        id.type = 'button';
-        id.setAttribute('aria-pressed', 'false');
-        tr.classList.add('is-focusable');
-      }
-      positionButtons.push(hasCurve ? id : null);
-      if (!saved.can_read_xic && !hasCurve) tdName.append(node('span', '無曲線', 'dm-pos-tag'));
+      const nameWrap = node('span', undefined, hasCurve || saved.can_read_xic ? 'dm-pos-id' : 'dm-pos-id is-missing');
+      nameWrap.append(swatch(index), node('span', name, 'dm-pos-label'));
+      if (!saved.can_read_xic && !hasCurve) nameWrap.append(node('span', '無曲線', 'dm-pos-tag'));
       else if (p.position_status && !['pass', 'detected'].includes(p.position_status)) {
-        tdName.append(node('span', p.position_status, 'dm-pos-tag is-warn'));
+        nameWrap.append(node('span', p.position_status, 'dm-pos-tag is-warn'));
       }
+      tdName.append(nameWrap);
       tr.append(tdName);
 
-      const tdMz = node('td', undefined, 'num');
-      tdMz.append(p.feature_mz != null ? mass(p.feature_mz) : node('span', `設定 ${mass(p.expected_mz)}`, 'dm-muted'));
+      const tdMz = node('td', mass(p.feature_mz ?? p.expected_mz), 'num');
       if (p.feature_mz != null && p.feature_mz !== p.expected_mz) tdMz.title = `擷取 m/z ${mass(p.expected_mz)}`;
       tr.append(tdMz);
 
@@ -265,7 +255,7 @@
 
       for (const group of nlLossGroups) {
         const tdNl = node('td', undefined, 'num dm-nl-td');
-        const result = nlResults.find(n => n.position_label === p.label && nlLossKey(n) === group.key);
+        const result = visibleFindings.find(n => n.position_label === p.label && nlLossKey(n) === group.key);
         if (!result) {
           tdNl.append(node('span', '—', 'dm-muted'));
         } else {
@@ -284,7 +274,7 @@
             supportButtons.push([btn, result]);
             tdNl.append(btn);
           } else {
-            tdNl.append(node('span', nlStatus(result.status), ['no_match', 'no_ms2'].includes(result.status) ? 'dm-muted' : 'dm-nl-limit'));
+            tdNl.append(node('span', nlStatus(result.status), 'dm-nl-limit'));
           }
         }
         tr.append(tdNl);
@@ -360,7 +350,6 @@
       ['Candidate', saved.candidate_id], ['電荷', `${charge}+`], ['保存狀態', saved.status], ['保存原因', saved.reject_reason || '—'],
       ['方法', saved.method_label],
       ['Discovery', saved.discovery_directory], ['本次 RAW', saved.raw_file || '—'],
-      ['RAW 對應', '依樣本名稱選檔；未驗證是否為原分析檔'],
       ['m/z tolerance', `${number(saved.xic_ppm)} ppm`],
       ['RT 視窗', saved.rt_window.map(number).join('–') + ' min'],
     ]));
@@ -393,37 +382,29 @@
           const posIdx = saved.positions.findIndex(p => p.label === line.dataset.positionLabel);
           const i = posIdx >= 0 ? posIdx : idx;
           const dim = focused != null && focused !== i;
-          line.style.opacity = dim ? DIMMED : '0.94';
+          line.style.opacity = dim ? '0.16' : '0.94';
           line.style.strokeWidth = dim ? '1.5' : focused === i ? '2.6' : '';
         });
         svg.querySelectorAll('circle[data-position-label]').forEach(circle => {
           const i = saved.positions.findIndex(p => p.label === circle.dataset.positionLabel);
           if (i < 0) return;
-          circle.style.opacity = focused != null && focused !== i ? DIMMED : '1';
+          circle.style.opacity = focused != null && focused !== i ? '0.16' : '1';
         });
         svg.querySelectorAll('[data-dm-bound]').forEach(group => {
           const i = Number(group.dataset.dmBound);
           group.style.display = (focused != null ? i === focused : i === nlPosIndex) ? '' : 'none';
         });
-        const candidateBand = svg.querySelector('[data-dm-candidate-peak] rect');
-        if (candidateBand) candidateBand.style.display = focused == null && nlPosIndex < 0 ? '' : 'none';
       }
       positionRows.forEach((row, i) => {
         row.classList.toggle('is-hovered', hoverIndex === i);
         row.classList.toggle('is-pinned', pinnedIndex === i);
         row.classList.toggle('is-dimmed', focused != null && focused !== i);
-        positionButtons[i]?.setAttribute('aria-pressed', String(pinnedIndex === i));
       });
       unpinBtn.hidden = pinnedIndex == null;
     }
 
     function hideTooltip() {
       tooltip.hidden = true;
-    }
-
-    function hideXicReadout() {
-      chart.querySelectorAll('[data-dm-crosshair], [data-dm-focus-dot]').forEach(element => { element.style.display = 'none'; });
-      hideTooltip();
     }
 
     function placeTooltip(clientX, clientY) {
@@ -444,11 +425,9 @@
     }
 
     positionRows.forEach((row, idx) => {
-      if (!positionButtons[idx]) return;
       row.addEventListener('pointerenter', () => { hoverIndex = idx; applyFocus(); });
       row.addEventListener('pointerleave', () => { if (hoverIndex === idx) { hoverIndex = null; applyFocus(); } });
       row.addEventListener('click', () => {
-        positionButtons[idx].focus({preventScroll:true});
         pinnedIndex = pinnedIndex === idx ? null : idx;
         applyFocus();
       });
@@ -463,11 +442,7 @@
       cell.addEventListener('pointerleave', hideTooltip);
     });
 
-    unpinBtn.addEventListener('click', () => {
-      positionButtons[pinnedIndex]?.focus({preventScroll:true});
-      pinnedIndex = null;
-      applyFocus();
-    });
+    unpinBtn.addEventListener('click', () => { pinnedIndex = null; applyFocus(); });
     const onEscape = event => {
       if (event.key === 'Escape' && pinnedIndex != null) {
         pinnedIndex = null;
@@ -477,7 +452,6 @@
     root.addEventListener('keydown', onEscape);
 
     function closeSupport() {
-      supportButtons.find(([, answer]) => answer === activeNl)?.[0].focus({preventScroll:true});
       activeNl = null;
       selectedScan = null;
       supportMatches = [];
@@ -522,9 +496,10 @@
     }
     rawTable.addEventListener('toggle', updateRawTable);
 
-    function showXicAt(svg, rt, focusPosIndex, anchorX, anchorY) {
+    function showXicAt(svg, target, focusPosIndex, anchorX, anchorY) {
       const d = svg.dataset, lo = +d.domainStart, hi = +d.domainEnd;
-      const cx = +d.chartLeft + (rt - lo) / (hi - lo) * +d.chartWidth;
+      const clampedRt = Math.max(lo, Math.min(hi, target));
+      const cx = +d.chartLeft + (clampedRt - lo) / (hi - lo) * +d.chartWidth;
       let crosshair = svg.querySelector('[data-dm-crosshair]');
       if (!crosshair) {
         crosshair = mark('line', {'data-dm-crosshair':true, stroke:'var(--subtle)', 'stroke-width':1, 'pointer-events':'none'});
@@ -542,10 +517,10 @@
       const rows = [];
       const plain = [];
       let dotY = null;
-      const headNode = node('strong', `RT ${number(rt)} min`);
+      const headNode = node('strong', `RT ${number(clampedRt)} min`);
       item.curves.forEach(c => {
         if (!c.raw_rts.length) return;
-        const idx = nearest(c.raw_rts, rt);
+        const idx = nearest(c.raw_rts, clampedRt);
         const rtVal = c.raw_rts[idx], intVal = c.raw_intensities[idx];
         const posName = labelFor(c.position_label);
         const isNearest = focusPosIndex != null && c.position_index === focusPosIndex;
@@ -560,7 +535,7 @@
         const row = node('span', undefined, isNearest ? 'dm-tip-row is-active' : 'dm-tip-row');
         const idSpan = node('span', undefined, 'dm-tip-id');
         idSpan.append(swatch(c.position_index, 14), document.createTextNode(posName));
-        row.append(idSpan, node('span', `${rtVal === rt ? '' : `RT ${number(rtVal)} · `}${scientific(intVal)}`));
+        row.append(idSpan, node('span', scientific(intVal)));
         rows.push(row);
         plain.push(`${posName}: RT ${number(rtVal)} · ${scientific(intVal)}`);
       });
@@ -577,7 +552,6 @@
     }
 
     function drawXic() {
-      hideTooltip();
       width = Math.max(320, chart.clientWidth);
       renderXic(chart, windowRange, width, xicPresentation);
       const svg = chart.querySelector('svg');
@@ -591,14 +565,6 @@
       const y = value => bottom - (value - lowY) / (highY - lowY || 1) * +d.chartHeight;
 
       const boundsLayer = mark('g', {'aria-hidden':'true', 'pointer-events':'none'});
-      const apex = saved.base_rt_apex_min;
-      const candidatePeak = mark('g', {'data-dm-candidate-peak':true});
-      const peakWindows = saved.positions.map(p => p.peak_rt_window).filter(Boolean);
-      const peakStart = Math.max(lo, Math.min(...peakWindows.map(w => w[0])));
-      const peakEnd = Math.min(hi, Math.max(...peakWindows.map(w => w[1])));
-      if (peakEnd > peakStart) candidatePeak.append(mark('rect', {x:x(peakStart), y:top, width:x(peakEnd) - x(peakStart), height:bottom - top, fill:'var(--accent)', opacity:'0.1'}));
-      if (apex >= lo && apex <= hi) candidatePeak.append(mark('line', {x1:x(apex), x2:x(apex), y1:top, y2:bottom, stroke:'var(--subtle)', 'stroke-dasharray':'2 4', 'data-dm-apex':apex}));
-      boundsLayer.append(candidatePeak);
       const activeNlPos = activeNl?.position_label;
       saved.positions.forEach((p, idx) => {
         const bounds = p.peak_rt_window;
@@ -645,24 +611,21 @@
       }
       svg.append(ticks);
 
-      const visibleScansByCurve = item.curves.map(c => ({
-        position: c.position_index,
-        scans: c.raw_rts.map((rt, i) => ({rt, intensity: c.raw_intensities[i]})).filter(s => s.rt >= lo && s.rt <= hi),
-      }));
       function probe(event) {
         const box = svg.getBoundingClientRect();
         const vx = (event.clientX - box.left) / box.width * svg.viewBox.baseVal.width;
         const vy = (event.clientY - box.top) / box.height * svg.viewBox.baseVal.height;
         if (vx < +d.chartLeft || vx > +d.chartLeft + +d.chartWidth || vy < top || vy > bottom) return null;
-        const target = lo + (vx - +d.chartLeft) / +d.chartWidth * (hi - lo);
-        let found = null, minGap = Infinity;
-        visibleScansByCurve.forEach(({position, scans}) => {
-          if (!scans.length) return;
-          const scan = scans[nearest(scans.map(s => s.rt), target)];
-          const gap = Math.abs(vy - y(scan.intensity));
-          if (gap < minGap) { minGap = gap; found = {rt: scan.rt, nearestPos: position}; }
+        const rt = lo + (vx - +d.chartLeft) / +d.chartWidth * (hi - lo);
+        let nearestPos = null, minGap = Infinity;
+        item.curves.forEach(c => {
+          if (!c.raw_rts.length) return;
+          const ci = nearest(c.raw_rts, rt);
+          const py = y(c.raw_intensities[ci]);
+          const gap = Math.abs(vy - py);
+          if (gap < minGap) { minGap = gap; nearestPos = c.position_index; }
         });
-        return found;
+        return {rt, nearestPos};
       }
 
       svg.addEventListener('click', event => {
@@ -702,7 +665,9 @@
         }
         const hit = probe(event);
         if (!hit) {
-          hideXicReadout();
+          const ch = svg.querySelector('[data-dm-crosshair]'); if (ch) ch.style.display = 'none';
+          const dt = svg.querySelector('[data-dm-focus-dot]'); if (dt) dt.style.display = 'none';
+          hideTooltip();
           if (hoverIndex != null) { hoverIndex = null; applyFocus(); }
           return;
         }
@@ -711,10 +676,11 @@
       });
 
       svg.addEventListener('pointerleave', () => {
-        hideXicReadout();
+        const ch = svg.querySelector('[data-dm-crosshair]'); if (ch) ch.style.display = 'none';
+        const dt = svg.querySelector('[data-dm-focus-dot]'); if (dt) dt.style.display = 'none';
+        hideTooltip();
         if (hoverIndex != null) { hoverIndex = null; applyFocus(); }
       });
-      svg.addEventListener('blur', hideXicReadout);
 
       const scanRts = [...new Set(item.curves.flatMap(c => c.raw_rts).filter(rt => rt >= lo && rt <= hi))].sort((a, b) => a - b);
       let cursor = 0;
@@ -834,7 +800,7 @@
         scan.mz.forEach((mz, i) => { if (Math.abs(mz - target) < Math.abs(scan.mz[index] - target)) index = i; });
         showPeak(index, event.clientX, event.clientY);
       });
-      for (const leave of ['pointerleave', 'blur']) svg.addEventListener(leave, () => { highlight.style.display = 'none'; hideTooltip(); });
+      svg.addEventListener('pointerleave', () => { highlight.style.display = 'none'; hideTooltip(); });
 
       let cursor = 0;
       svg.addEventListener('keydown', event => {
