@@ -89,7 +89,7 @@ _METADATA_DESCRIPTIONS = {
     "targeted_output_schema_version": (
         "已保存結果的資料格式，供 Inspector 與其他讀取工具使用。"
     ),
-    "raw_dir": "分析讀取的 RAW 資料夾；檢閱看 XIC 時從這裡讀。",
+    "raw_dir": "分析讀取的 RAW 資料夾。",
     "mass_recalibration": "質量校正政策；重讀 RAW 曲線時沿用此值。",
     "targeted_strategy": "Targeted 選峰與計入規則的完整設定（JSON），供追查使用。",
     "parallel_mode": "樣本處理方式；serial 表示循序處理。",

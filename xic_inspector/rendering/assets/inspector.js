@@ -3,7 +3,6 @@
   const mounted = new WeakMap();
   const display = {signal: 'smoothed'};
   const displayViews = new Set();
-  const badges = Object.freeze({attention: '需先看', check_first: '需先看', excluded: '已排除', recorded: '已記錄', diagnostic: '診斷曲線'});
   const originLabels = Object.freeze({detected: 'detected', backfilled: 'MS1-only', unavailable: '來源未記錄'});
   const blankReasons = Object.freeze({not_searched: '未搜尋', searched_no_observation: '無可用 MS1 峰', unresolved: '跨列競用', held_by_other_row: '與鄰列共峰', not_quantifiable: '不足以定量', unavailable: '無法評估'});
   const signalSwitchMarkup = `<div class="signal-switch" role="group" aria-label="曲線訊號（套用所有項目）" title="套用到所有項目與檢視" hidden><div class="axis-switch"><button type="button" data-signal="raw">原始</button><button type="button" data-signal="smoothed">平滑</button></div></div>`;
@@ -82,16 +81,6 @@
   }
   container.append(root);
   mounted.set(container, instance);
-
-  if (data.summary?.source_kind === 'targeted_workbook') {
-    window.XicInspectorTargeted.renderTargetedWorkbook(data, {root, onRequestCurves, badges, attentionOnly: options.attentionOnly,
-      onFocusChange: typeof options.onFocusChange === 'function' ? options.onFocusChange : null});
-    return instance;
-  }
-  if (data.items?.length && data.items.every(item => item.curves?.some(curve => curve.quality_flags?.target_label))) {
-    window.XicInspectorTargeted.renderTargetedCurves(data, {root, setHTML, cleanups, reading});
-    return instance;
-  }
 
   setHTML(root, detailMarkup + dialogMarkup);
   const items=Array.isArray(data.items)?data.items:[], samples=Array.isArray(data.samples)?data.samples:[];
@@ -720,5 +709,5 @@
   detail();
   return instance;
   }
-  window.XicInspector = Object.freeze({mount, badges});
+  window.XicInspector = Object.freeze({mount});
 })();
