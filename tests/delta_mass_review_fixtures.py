@@ -196,7 +196,7 @@ def write_review(directory: Path) -> Path:
     return path
 
 
-def write_nl_review(directory: Path) -> Path:
+def nl_review_fixture() -> DeltaMassReview:
     review = review_fixture()
     a, b = review.candidates
     a = replace(
@@ -235,6 +235,10 @@ def write_nl_review(directory: Path) -> Path:
     b = replace(
         b, neutral_losses=(NlPositionResult("M", "test-NL", 40.0, "no_ms2", (), ()),)
     )
+    return replace(review, candidates=(a, b))
+
+
+def write_nl_review(directory: Path) -> Path:
     path = directory / "nl-review.json"
-    write_delta_mass_review(replace(review, candidates=(a, b)), path)
+    write_delta_mass_review(nl_review_fixture(), path)
     return path
