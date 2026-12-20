@@ -325,6 +325,16 @@
         const view = element(canLoadCurves ? 'button' : 'span', record.SampleName, 'tgt-sample');
         sampleCell.append(view, element('span', outcome, 'sr-only'));
 
+        const focused = focusSet.has(record.SampleName), unusual = focused && focus.kind !== 'mixed';
+        row.classList.toggle('focus', focused);
+        const labels = [
+          ...(unusual ? ['與多數不同'] : []),
+          ...(istd && counted(istd['Counted Detection']) !== '已計入' ? [`ISTD ${counted(istd['Counted Detection'])}`] : []),
+          ...(outcome === '未記錄' ? [outcome] : []),
+          ...item.details.attention_labels[record.SampleName],
+        ];
+        const extraLabels = labels.slice(2);
+
         const rtCell = element('td', undefined, 'tgt-rt'), strip = element('div', undefined, 'tgt-strip');
         for (const tick of axis.ticks) strip.append(mark('tgt-tick', tick));
         if (expected.length) strip.append(mark('tgt-expected', (expected[0] + expected[1]) / 2));
@@ -344,9 +354,8 @@
             reading.push(`距 ISTD ${seconds < 0 ? '−' : '+'}${Math.abs(seconds).toFixed(1)} 秒`);
           }
         }
-        if (istd && isNumber(istd.Area)) reading.push(`ISTD 面積 ${savedArea(istd.Area)}`);
         if (record['依據']) reading.push(`依據 ${record['依據']}`);
-        if (record['疑點']) reading.push(`疑點 ${record['疑點']}`);
+        if (extraLabels.length) reading.push(`+${extraLabels.length}：${extraLabels.join('、')}`);
         if (reading.length) strip.append(element('span', reading.join(' · '), 'tgt-reading'));
         rtCell.append(strip);
 
@@ -355,21 +364,14 @@
         row.append(sampleCell, rtCell, areaCell);
         if (paired) {
           const istdCell = element('td', undefined, 'tgt-istd');
-          istdCell.append(areaBar(istd?.Area, topIstdArea, 'counted istd'));
+          istdCell.title = `ISTD 面積 ${savedArea(istd?.Area)}`;
+          istdCell.append(areaBar(istd?.Area, topIstdArea, 'counted istd'), element('span', savedArea(istd?.Area), 'sr-only'));
           row.append(istdCell);
         }
         const doubts = element('td', undefined, 'tgt-doubts');
-        const focused = focusSet.has(record.SampleName), unusual = focused && focus.kind !== 'mixed';
-        row.classList.toggle('focus', focused);
-        const labels = [
-          ...(unusual ? ['與多數不同'] : []),
-          ...(istd && counted(istd['Counted Detection']) !== '已計入' ? [`ISTD ${counted(istd['Counted Detection'])}`] : []),
-          ...(outcome === '未記錄' ? [outcome] : []),
-          ...item.details.attention_labels[record.SampleName],
-        ];
         labels.slice(0, 2).forEach((label, index) =>
           doubts.append(element('span', label, unusual && !index ? 'tgt-badge attention' : 'tgt-badge')));
-        if (labels.length > 2) doubts.append(element('span', `+${labels.length - 2}`, 'tgt-badge'));
+        if (extraLabels.length) doubts.append(element('span', `+${extraLabels.length}`, 'tgt-badge'));
         row.append(doubts);
         if (canLoadCurves) {
           view.type = 'button';view.setAttribute('aria-label', `看 ${record.SampleName} 的 ${item.title} XIC`);

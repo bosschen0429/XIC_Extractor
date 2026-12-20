@@ -1412,7 +1412,10 @@ def test_targeted_rows_keep_rare_detection_and_labels_in_place(review_page, tmp_
     rows = review.locator(".tgt-table tbody tr")
     expect(rows.nth(2).locator(".tgt-sample")).to_have_text("S3")
     expect(rows.nth(2).locator(".tgt-badge")).to_have_text("與多數不同")
-    expect(rows.nth(2).locator(".tgt-reading")).to_contain_text("ISTD 面積 1.00E+03")
+    expect(rows.nth(2).locator(".tgt-istd")).to_have_attribute(
+        "title", "ISTD 面積 1.00E+03"
+    )
+    expect(first.locator(".tgt-reading")).not_to_contain_text("多個候選峰")
     method = review.locator(".tgt-method")
     method.locator("summary").first.click()
     expect(method).to_contain_text("NL (Da)未提供")
@@ -1861,7 +1864,9 @@ def test_targeted_rows_keep_one_height_and_count_the_extra_doubts(
         ["未符方法條件", "偏離 ISTD 位置", "+4"]
     )
     reading = rows.first.locator(".tgt-reading")
-    expect(reading).to_contain_text(f"疑點 {reason}")
+    expect(reading).to_contain_text(
+        "+4：多個候選峰、訊號支撐不足、峰形異常、配對未確認"
+    )
     rows.first.hover()
     expect(reading).to_be_visible()
     box = reading.bounding_box()
